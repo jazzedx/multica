@@ -415,7 +415,9 @@ for ((i = 0; i < ${#args[@]}; i++)); do
 done
 files=()
 for ((i = 0; i < ${#args[@]}; i++)); do
-  if [ "${args[i]}" = "-f" ]; then files+=(-f "${args[i + 1]}"); fi
+  case "${args[i]}" in
+  -f | --profile) files+=("${args[i]}" "${args[i + 1]}") ;;
+  esac
 done
 case "$sub" in
 version) echo "2.30.0" ;;
@@ -430,6 +432,7 @@ process.stdin.on("end", () => {
   }
   console.log("postgres_password=" + config.services.postgres.environment.POSTGRES_PASSWORD);
   console.log("local_upload_base_url=" + (config.services.backend.environment.LOCAL_UPLOAD_BASE_URL ?? ""));
+  console.log("services=" + Object.keys(config.services).sort().join(","));
 });
 ' >>"$STUB_PUBLISHED_RECORD"
   ;;
@@ -604,6 +607,19 @@ node -e '
     if (args[name] !== want) throw new Error(`collab build arg ${name}: want ${want}, got ${args[name]}`);
   }
 ' "$config"
+
+# MULTICA_ADDONS and COMPOSE_PROFILES are separate switches: an add-on must not
+# keep a profile set in .env from starting its service.
+cp docker-compose.proxy.yml "$recipe_dir/"
+run_recipe selfhost \
+  's/^MULTICA_ADDONS=.*/MULTICA_ADDONS=proxy/;s/^# COLLAB_SECRET=$/COLLAB_SECRET=collab-secret-from-env/;s/^# COMPOSE_PROFILES=collab$/COMPOSE_PROFILES=collab/' \
+  'PROXY_HOST=10.0.0.5' '' >/dev/null
+started_services="$(grep '^services=' "$record" | tail -n 1 | cut -d= -f2)"
+if [ "$started_services" != "backend,collab,frontend,postgres,proxy" ]; then
+  echo "MULTICA_ADDONS=proxy with COMPOSE_PROFILES=collab must start both the proxy and the collab service"
+  echo "  started: ${started_services:-<none>}"
+  exit 1
+fi
 
 # Runs a make target in a copy of the recipe that has no .env.
 run_target_without_env() {
