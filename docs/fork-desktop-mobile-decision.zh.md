@@ -56,7 +56,8 @@
 
 1. 从 `pnpm-workspace.yaml` 去掉排除，重新生成锁文件。
 2. 跑一遍类型检查。二开往共享代码里加了功能，桌面端源码没有跟着改，加回工作区后可能要补几处。
-3. 打开网页端的桌面端入口：把 `apps/web/platform/deployment.ts` 里的 `desktopApp` 改为 `true`。
+3. 打开网页端的桌面端入口：把 `apps/web/platform/deployment.ts` 里的 `desktopApp` 改为 `true`，
+   见 [私有部署的开关](fork-deployment.zh.md)。
 
 ## 不在本结论范围内
 
