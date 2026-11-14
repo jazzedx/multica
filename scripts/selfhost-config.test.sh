@@ -608,6 +608,14 @@ node -e '
   }
 ' "$config"
 
+# The squad-templates part mounts the operator's directory read-only into the
+# backend and tells the server where it is.
+templates_files=(-f docker-compose.selfhost.yml -f docker-compose.squad-templates.yml)
+config="$(MULTICA_SQUAD_TEMPLATES_PATH=/srv/squad-templates docker compose --env-file "$tmp_env" "${templates_files[@]}" config)"
+require_config "$config" 'MULTICA_SQUAD_TEMPLATES_DIR: /squad-templates'
+require_config "$config" 'source: /srv/squad-templates'
+require_config "$config" 'read_only: true'
+
 # MULTICA_ADDONS and COMPOSE_PROFILES are separate switches: an add-on must not
 # keep a profile set in .env from starting its service.
 cp docker-compose.proxy.yml "$recipe_dir/"

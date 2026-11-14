@@ -1,5 +1,6 @@
 {
   "page": {
+    "template_button": "Start from a template",
     "title": "Squads",
     "new_button": "Novo squad",
     "empty_no_match": "Nenhum squad corresponde aos seus filtros.",
