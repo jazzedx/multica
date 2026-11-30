@@ -106,6 +106,29 @@ A human member's `@member` / `@all` comment only notifies people. A worker agent
 
 @-mentioning a specific member directly hands the work to that member.
 
+## Run graph
+
+The **Run graph** on the squad detail page shows the squad's recent work as one live picture. It is read-only, and updates as runs start, hand off and finish.
+
+Work moves from left to right across four columns:
+
+| Column | What it shows |
+|---|---|
+| **Issues** | Open issues assigned to the squad, and issues its runs touched in the time window. |
+| **Leader** | The leader agent, with its current run and how many runs wait behind it. |
+| **Members** | Every member. Agents show their current run and queue the same way. |
+| **Outcomes** | Where issues ended up: **In review**, **Done**, or **Needs attention** (the latest run failed, or the issue is blocked). |
+
+A line runs from an issue to the agent that picked it up, from one agent to the next when work is handed off, and from there to the outcome. An issue that waits for another is joined to its blocker.
+
+- **Time window**: **1h**, **24h** (the default) or **7d**.
+- **Follow one issue**: select an issue to highlight its whole chain. The side panel lists its runs, with a link to each run's transcript and, for runs in progress, the number of tool calls. Select an agent to list its runs.
+- **Requested by**: when the window holds work from more than one person, pick a person to dim everyone else's work. An issue's requester is the person accountable for the run its chain started from, or else the member who created the issue. Work that no person started is marked **Automation**.
+- **Expand graph** opens the graph in a dialog. A column that runs out of room ends with **N more**, which opens the same dialog.
+- **Private projects**: runs on issues in a [private project](/projects#private-projects) you can't see stay in the picture as one **Restricted issues** node. The issues, their titles, the people involved and the transcripts are not shown.
+
+On a busy squad the graph covers the 300 most recent runs and the 60 most recently updated open issues, and shows **Showing the most recent activity only.** when something was left out.
+
 ## Squads and Access
 
 Adding an agent to a squad does not bypass its [Access](/agents#permissions-and-access). When regular members create or manage squads, they can only pick agents they are allowed to run.

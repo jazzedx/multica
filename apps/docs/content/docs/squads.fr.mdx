@@ -106,6 +106,29 @@ Un commentaire `@membre` / `@all` rédigé par un membre humain ne fait que noti
 
 @mentionner directement un membre précis lui confie le travail.
 
+## Graphe des exécutions
+
+Le **Run graph** (graphe des exécutions) de la page de détail du squad montre le travail récent du squad en une seule image, en direct. Il est en lecture seule et se met à jour quand des exécutions démarrent, passent la main ou se terminent. Les libellés de cette section s'affichent pour l'instant en anglais.
+
+Le travail avance de gauche à droite sur quatre colonnes :
+
+| Colonne | Ce qu'elle montre |
+|---|---|
+| **Issues** | Les tâches ouvertes assignées au squad, et celles que ses exécutions ont touchées pendant la période. |
+| **Leader** | L'agent chef, avec son exécution en cours et le nombre d'exécutions qui attendent derrière. |
+| **Members** | Tous les membres. Les agents affichent de la même façon leur exécution en cours et leur file d'attente. |
+| **Outcomes** | Là où les tâches ont abouti : **In review**, **Done** ou **Needs attention** (la dernière exécution a échoué, ou la tâche est bloquée). |
+
+Une ligne va d'une tâche à l'agent qui l'a prise, d'un agent au suivant lors d'un passage de main, puis jusqu'au résultat. Une tâche qui en attend une autre est reliée à celle qui la bloque.
+
+- **Période** : **1h**, **24h** (par défaut) ou **7d**.
+- **Suivre une tâche** : sélectionnez une tâche pour mettre en évidence toute sa chaîne. Le panneau latéral liste ses exécutions, avec un lien vers la transcription de chacune et, pour les exécutions en cours, le nombre d'appels d'outils. Sélectionnez un agent pour lister ses exécutions.
+- **Requested by** : quand la période contient le travail de plusieurs personnes, choisissez-en une pour estomper le travail des autres. Le demandeur d'une tâche est la personne responsable de l'exécution dont part sa chaîne, ou à défaut le membre qui a créé la tâche. Le travail qu'aucune personne n'a lancé est marqué **Automation**.
+- **Expand graph** ouvre le graphe dans une boîte de dialogue. Une colonne qui manque de place se termine par **N more**, qui ouvre la même boîte de dialogue.
+- **Projets privés** : les exécutions sur les tâches d'un [projet privé](/projects#private-projects) que vous ne pouvez pas voir restent dans l'image sous la forme d'un seul nœud **Restricted issues**. Les tâches, leurs titres, les personnes concernées et les transcriptions ne sont pas affichés.
+
+Pour un squad très actif, le graphe couvre les 300 exécutions les plus récentes et les 60 tâches ouvertes mises à jour le plus récemment, et affiche **Showing the most recent activity only.** quand quelque chose a été omis.
+
 ## Squads et Accès
 
 Ajouter un agent à un squad ne contourne pas son [Accès](/agents#permissions-et-accès). Lorsque des membres ordinaires créent ou gèrent des squads, ils ne peuvent choisir que les agents qu'ils sont autorisés à exécuter.
