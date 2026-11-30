@@ -1,0 +1,110 @@
+import { z } from "zod";
+
+// The snapshot a squad's run graph is drawn from. Statuses stay plain strings
+// so a status this client has never heard of still parses; the graph draws
+// what it does not know as neutral.
+
+const nullable = <T extends z.ZodType>(schema: T) =>
+  schema.nullable().optional().transform((value) => value ?? null);
+
+const SquadGraphIssueSchema = z
+  .object({
+    id: z.string(),
+    identifier: z.string(),
+    title: z.string().default(""),
+    status: z.string().default(""),
+    status_category: z.string().default(""),
+    assignee_type: nullable(z.string()),
+    assignee_id: nullable(z.string()),
+    parent_issue_id: nullable(z.string()),
+    assigned_to_squad: z.boolean().default(false),
+    blocked_by: z.array(z.string()).default([]),
+    blocked_count: z.number().default(0),
+    updated_at: z.string().default(""),
+  })
+  .loose();
+
+const SquadGraphRunSchema = z
+  .object({
+    id: z.string(),
+    agent_id: z.string(),
+    issue_id: z.string(),
+    status: z.string().default(""),
+    is_leader_task: z.boolean().default(false),
+    upstream_task_id: nullable(z.string()),
+    upstream_agent_id: nullable(z.string()),
+    trigger_author_type: nullable(z.string()),
+    trigger_author_id: nullable(z.string()),
+    retry_of_task_id: nullable(z.string()),
+    rerun_of_task_id: nullable(z.string()),
+    created_at: z.string().default(""),
+    started_at: nullable(z.string()),
+    completed_at: nullable(z.string()),
+    failure_reason: nullable(z.string()),
+    tool_calls: z.number().default(0),
+    last_tool: nullable(z.string()),
+    last_tool_seq: z.number().default(0),
+  })
+  .loose();
+
+export const SquadGraphSchema = z
+  .object({
+    squad_id: z.string(),
+    window_hours: z.number().default(24),
+    generated_at: z.string().default(""),
+    issues: z.array(SquadGraphIssueSchema).default([]),
+    runs: z.array(SquadGraphRunSchema).default([]),
+    truncated: z.boolean().default(false),
+  })
+  .loose();
+
+export interface SquadGraphIssue {
+  id: string;
+  identifier: string;
+  title: string;
+  status: string;
+  status_category: string;
+  assignee_type: string | null;
+  assignee_id: string | null;
+  parent_issue_id: string | null;
+  /** The squad's own intake, as opposed to an issue its agents were pulled into. */
+  assigned_to_squad: boolean;
+  /** Blockers that are themselves on the graph. */
+  blocked_by: string[];
+  /** Every open blocker, on the graph or not. */
+  blocked_count: number;
+  updated_at: string;
+}
+
+export interface SquadGraphRun {
+  id: string;
+  agent_id: string;
+  issue_id: string;
+  status: string;
+  is_leader_task: boolean;
+  /** The run whose comment or delegation caused this one. */
+  upstream_task_id: string | null;
+  upstream_agent_id: string | null;
+  trigger_author_type: string | null;
+  trigger_author_id: string | null;
+  retry_of_task_id: string | null;
+  rerun_of_task_id: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  failure_reason: string | null;
+  tool_calls: number;
+  last_tool: string | null;
+  /** `seq` of `last_tool`; streamed frames at or below it are already counted. */
+  last_tool_seq: number;
+}
+
+export interface SquadGraph {
+  squad_id: string;
+  window_hours: number;
+  generated_at: string;
+  issues: SquadGraphIssue[];
+  runs: SquadGraphRun[];
+  /** A server cap dropped runs or backlog issues. */
+  truncated: boolean;
+}

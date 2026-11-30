@@ -341,6 +341,7 @@ import { type Logger, noopLogger } from "../logger";
 import { createRequestId, createSafeId } from "../utils";
 import { getCurrentSlug } from "../platform/workspace-storage";
 import { parseWithFallback } from "./schema";
+import { SquadGraphSchema, type SquadGraph } from "../squads/graph-schema";
 import { getApiRequestObserver } from "./request-observer";
 import {
   RuntimeProfileSchema,
@@ -5840,6 +5841,17 @@ export class ApiClient {
     return parseWithFallback(raw, SquadMemberStatusListResponseSchema, EMPTY_SQUAD_MEMBER_STATUS_LIST, {
       endpoint: "GET /api/squads/:id/members/status",
     }) as SquadMemberStatusListResponse;
+  }
+
+  // The issues and runs a squad's run graph draws. A body that does not
+  // parse fails the request: an empty fallback would read as a quiet squad.
+  async getSquadGraph(squadId: string, windowHours: number): Promise<SquadGraph> {
+    const raw = await this.fetch<unknown>(`/api/squads/${squadId}/graph?window_hours=${windowHours}`);
+    const parsed = parseWithFallback<SquadGraph | null>(raw, SquadGraphSchema, null, {
+      endpoint: "GET /api/squads/:id/graph",
+    });
+    if (!parsed) throw new Error("GET /api/squads/:id/graph returned a malformed body");
+    return parsed;
   }
 
   // What each agent of the squad receives as squad context on its runs.
