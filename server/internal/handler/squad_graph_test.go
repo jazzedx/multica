@@ -44,6 +44,7 @@ func TestGetSquadGraph(t *testing.T) {
 	}
 	leaderRun := task(leader, intake, testutil.Cols{
 		"status": "completed", "is_leader_task": true, "squad_id": squadID,
+		"originator_user_id": testUserID, "accountable_user_id": testUserID,
 		"started_at": testutil.Raw("now() - interval '10 minutes'"), "completed_at": testutil.Raw("now() - interval '9 minutes'"),
 	})
 	handoff := dbfx.Comment(t, intake, "over to the worker", testutil.Cols{
@@ -98,12 +99,18 @@ func TestGetSquadGraph(t *testing.T) {
 	if !gotLeader.IsLeaderTask || gotLeader.AgentID != leader || gotLeader.IssueID != intake || gotLeader.UpstreamTaskID != nil || gotLeader.CompletedAt == nil {
 		t.Errorf("leader run = %+v", gotLeader)
 	}
+	if gotLeader.OriginatorUserID == nil || *gotLeader.OriginatorUserID != testUserID {
+		t.Errorf("leader run originator = %v, want %s", gotLeader.OriginatorUserID, testUserID)
+	}
 	gotWorker, ok := runs[workerRun]
 	if !ok {
 		t.Fatalf("worker run %s is missing from %+v", workerRun, graph.Runs)
 	}
 	if gotWorker.UpstreamTaskID == nil || *gotWorker.UpstreamTaskID != leaderRun || gotWorker.UpstreamAgentID == nil || *gotWorker.UpstreamAgentID != leader {
 		t.Errorf("worker run upstream = %v by %v, want run %s by %s", gotWorker.UpstreamTaskID, gotWorker.UpstreamAgentID, leaderRun, leader)
+	}
+	if gotWorker.OriginatorUserID != nil {
+		t.Errorf("worker run originator = %v, want none", *gotWorker.OriginatorUserID)
 	}
 	if gotWorker.TriggerAuthorType == nil || *gotWorker.TriggerAuthorType != "agent" {
 		t.Errorf("worker run trigger author type = %v, want agent", gotWorker.TriggerAuthorType)
@@ -128,6 +135,9 @@ func TestGetSquadGraph(t *testing.T) {
 	}
 	if !gotIntake.AssignedToSquad || gotIntake.StatusCategory == "" || gotIntake.Identifier == "" || len(gotIntake.BlockedBy) != 0 {
 		t.Errorf("intake issue = %+v", gotIntake)
+	}
+	if gotIntake.CreatorType != "member" || gotIntake.CreatorID == nil || *gotIntake.CreatorID != testUserID {
+		t.Errorf("intake issue creator = %s %v, want member %s", gotIntake.CreatorType, gotIntake.CreatorID, testUserID)
 	}
 	gotWaiting, ok := issues[waiting]
 	if !ok {

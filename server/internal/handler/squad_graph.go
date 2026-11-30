@@ -41,6 +41,10 @@ type SquadGraphIssue struct {
 	AssigneeType   *string `json:"assignee_type"`
 	AssigneeID     *string `json:"assignee_id"`
 	ParentIssueID  *string `json:"parent_issue_id"`
+	// CreatorType is "member" or "agent"; the graph falls back to a member
+	// creator when no run on the issue names who asked for it.
+	CreatorType string  `json:"creator_type"`
+	CreatorID   *string `json:"creator_id"`
 	// AssignedToSquad separates the squad's own intake from issues its agents
 	// were pulled into by a mention or a hand-off.
 	AssignedToSquad bool `json:"assigned_to_squad"`
@@ -67,12 +71,15 @@ type SquadGraphRun struct {
 	TriggerAuthorID   *string `json:"trigger_author_id"`
 	RetryOfTaskID     *string `json:"retry_of_task_id"`
 	RerunOfTaskID     *string `json:"rerun_of_task_id"`
-	CreatedAt         string  `json:"created_at"`
-	StartedAt         *string `json:"started_at"`
-	CompletedAt       *string `json:"completed_at"`
-	FailureReason     *string `json:"failure_reason"`
-	ToolCalls         int     `json:"tool_calls"`
-	LastTool          *string `json:"last_tool"`
+	// OriginatorUserID is the person at the top of the chain that led to this
+	// run; null when nobody is, as with an autopilot.
+	OriginatorUserID *string `json:"originator_user_id"`
+	CreatedAt        string  `json:"created_at"`
+	StartedAt        *string `json:"started_at"`
+	CompletedAt      *string `json:"completed_at"`
+	FailureReason    *string `json:"failure_reason"`
+	ToolCalls        int     `json:"tool_calls"`
+	LastTool         *string `json:"last_tool"`
 	// LastToolSeq is the task_message seq of LastTool, so a client applying
 	// streamed task:message frames can skip the ones already counted here.
 	LastToolSeq int `json:"last_tool_seq"`
@@ -192,6 +199,8 @@ func (h *Handler) GetSquadGraph(w http.ResponseWriter, r *http.Request) {
 			AssigneeType:    textToPtr(issue.AssigneeType),
 			AssigneeID:      uuidToPtr(issue.AssigneeID),
 			ParentIssueID:   uuidToPtr(issue.ParentIssueID),
+			CreatorType:     issue.CreatorType,
+			CreatorID:       uuidToPtr(issue.CreatorID),
 			AssignedToSquad: assigned,
 			BlockedBy:       []string{},
 			UpdatedAt:       timestampToString(issue.UpdatedAt),
@@ -256,6 +265,7 @@ func (h *Handler) GetSquadGraph(w http.ResponseWriter, r *http.Request) {
 			TriggerAuthorID:   uuidToPtr(run.TriggerAuthorID),
 			RetryOfTaskID:     uuidToPtr(run.RetryOfTaskID),
 			RerunOfTaskID:     uuidToPtr(run.RerunOfTaskID),
+			OriginatorUserID:  uuidToPtr(run.OriginatorUserID),
 			CreatedAt:         timestampToString(run.CreatedAt),
 			StartedAt:         timestampToPtr(run.StartedAt),
 			CompletedAt:       timestampToPtr(run.CompletedAt),

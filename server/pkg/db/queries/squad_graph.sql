@@ -18,6 +18,7 @@ SELECT
     atq.failure_reason,
     atq.retry_of_task_id,
     atq.rerun_of_task_id,
+    atq.originator_user_id,
     up.id          AS upstream_task_id,
     up.agent_id    AS upstream_agent_id,
     c.author_type  AS trigger_author_type,
@@ -82,6 +83,8 @@ SELECT
     i.assignee_id,
     i.parent_issue_id,
     i.project_id,
+    i.creator_type,
+    i.creator_id,
     i.updated_at
 FROM issue i
 WHERE i.workspace_id = sqlc.arg('workspace_id')

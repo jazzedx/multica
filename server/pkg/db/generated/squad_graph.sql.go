@@ -37,6 +37,8 @@ SELECT
     i.assignee_id,
     i.parent_issue_id,
     i.project_id,
+    i.creator_type,
+    i.creator_id,
     i.updated_at
 FROM issue i
 WHERE i.workspace_id = $1
@@ -63,6 +65,8 @@ type ListSquadGraphIssuesRow struct {
 	AssigneeID    pgtype.UUID        `json:"assignee_id"`
 	ParentIssueID pgtype.UUID        `json:"parent_issue_id"`
 	ProjectID     pgtype.UUID        `json:"project_id"`
+	CreatorType   string             `json:"creator_type"`
+	CreatorID     pgtype.UUID        `json:"creator_id"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
@@ -93,6 +97,8 @@ func (q *Queries) ListSquadGraphIssues(ctx context.Context, arg ListSquadGraphIs
 			&i.AssigneeID,
 			&i.ParentIssueID,
 			&i.ProjectID,
+			&i.CreatorType,
+			&i.CreatorID,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -118,6 +124,7 @@ SELECT
     atq.failure_reason,
     atq.retry_of_task_id,
     atq.rerun_of_task_id,
+    atq.originator_user_id,
     up.id          AS upstream_task_id,
     up.agent_id    AS upstream_agent_id,
     c.author_type  AS trigger_author_type,
@@ -158,6 +165,7 @@ type ListSquadGraphRunsRow struct {
 	FailureReason     pgtype.Text        `json:"failure_reason"`
 	RetryOfTaskID     pgtype.UUID        `json:"retry_of_task_id"`
 	RerunOfTaskID     pgtype.UUID        `json:"rerun_of_task_id"`
+	OriginatorUserID  pgtype.UUID        `json:"originator_user_id"`
 	UpstreamTaskID    pgtype.UUID        `json:"upstream_task_id"`
 	UpstreamAgentID   pgtype.UUID        `json:"upstream_agent_id"`
 	TriggerAuthorType pgtype.Text        `json:"trigger_author_type"`
@@ -197,6 +205,7 @@ func (q *Queries) ListSquadGraphRuns(ctx context.Context, arg ListSquadGraphRuns
 			&i.FailureReason,
 			&i.RetryOfTaskID,
 			&i.RerunOfTaskID,
+			&i.OriginatorUserID,
 			&i.UpstreamTaskID,
 			&i.UpstreamAgentID,
 			&i.TriggerAuthorType,
