@@ -115,6 +115,7 @@ const listSquadGraphRuns = `-- name: ListSquadGraphRuns :many
 SELECT
     atq.id,
     atq.agent_id,
+    atq.runtime_id,
     atq.issue_id,
     atq.status,
     atq.is_leader_task,
@@ -156,6 +157,7 @@ type ListSquadGraphRunsParams struct {
 type ListSquadGraphRunsRow struct {
 	ID                pgtype.UUID        `json:"id"`
 	AgentID           pgtype.UUID        `json:"agent_id"`
+	RuntimeID         pgtype.UUID        `json:"runtime_id"`
 	IssueID           pgtype.UUID        `json:"issue_id"`
 	Status            string             `json:"status"`
 	IsLeaderTask      bool               `json:"is_leader_task"`
@@ -196,6 +198,7 @@ func (q *Queries) ListSquadGraphRuns(ctx context.Context, arg ListSquadGraphRuns
 		if err := rows.Scan(
 			&i.ID,
 			&i.AgentID,
+			&i.RuntimeID,
 			&i.IssueID,
 			&i.Status,
 			&i.IsLeaderTask,

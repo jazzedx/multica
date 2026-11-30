@@ -56,8 +56,10 @@ type SquadGraphIssue struct {
 }
 
 type SquadGraphRun struct {
-	ID           string `json:"id"`
-	AgentID      string `json:"agent_id"`
+	ID      string `json:"id"`
+	AgentID string `json:"agent_id"`
+	// RuntimeID lets a client open the run's transcript without another read.
+	RuntimeID    string `json:"runtime_id"`
 	IssueID      string `json:"issue_id"`
 	Status       string `json:"status"`
 	IsLeaderTask bool   `json:"is_leader_task"`
@@ -256,6 +258,7 @@ func (h *Handler) GetSquadGraph(w http.ResponseWriter, r *http.Request) {
 		resp.Runs = append(resp.Runs, SquadGraphRun{
 			ID:                uuidToString(run.ID),
 			AgentID:           uuidToString(run.AgentID),
+			RuntimeID:         uuidToString(run.RuntimeID),
 			IssueID:           uuidToString(run.IssueID),
 			Status:            run.Status,
 			IsLeaderTask:      run.IsLeaderTask,

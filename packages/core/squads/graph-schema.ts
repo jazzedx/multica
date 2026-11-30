@@ -30,6 +30,7 @@ const SquadGraphRunSchema = z
   .object({
     id: z.string(),
     agent_id: z.string(),
+    runtime_id: z.string().default(""),
     issue_id: z.string(),
     status: z.string().default(""),
     is_leader_task: z.boolean().default(false),
@@ -84,6 +85,8 @@ export interface SquadGraphIssue {
 export interface SquadGraphRun {
   id: string;
   agent_id: string;
+  /** Empty from a server that predates it. */
+  runtime_id: string;
   issue_id: string;
   status: string;
   is_leader_task: boolean;

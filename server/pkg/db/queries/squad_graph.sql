@@ -9,6 +9,7 @@
 SELECT
     atq.id,
     atq.agent_id,
+    atq.runtime_id,
     atq.issue_id,
     atq.status,
     atq.is_leader_task,

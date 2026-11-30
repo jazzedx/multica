@@ -38,6 +38,7 @@ const issue = (id: string, over: Partial<SquadGraphIssue> = {}): SquadGraphIssue
 const run = (id: string, agent: string, on: string, status: string, over: Partial<SquadGraphRun> = {}): SquadGraphRun => ({
   id,
   agent_id: agent,
+  runtime_id: "runtime-1",
   issue_id: on,
   status,
   is_leader_task: false,

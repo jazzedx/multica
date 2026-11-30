@@ -99,6 +99,9 @@ func TestGetSquadGraph(t *testing.T) {
 	if !gotLeader.IsLeaderTask || gotLeader.AgentID != leader || gotLeader.IssueID != intake || gotLeader.UpstreamTaskID != nil || gotLeader.CompletedAt == nil {
 		t.Errorf("leader run = %+v", gotLeader)
 	}
+	if gotLeader.RuntimeID != runtimeID {
+		t.Errorf("leader run runtime = %q, want %s", gotLeader.RuntimeID, runtimeID)
+	}
 	if gotLeader.OriginatorUserID == nil || *gotLeader.OriginatorUserID != testUserID {
 		t.Errorf("leader run originator = %v, want %s", gotLeader.OriginatorUserID, testUserID)
 	}

@@ -17,6 +17,7 @@ const fetchGraph = (body: unknown) => {
 const run = (over: Partial<SquadGraphRun> = {}): SquadGraphRun => ({
   id: "run-1",
   agent_id: "agent-1",
+  runtime_id: "runtime-1",
   issue_id: "issue-1",
   status: "running",
   is_leader_task: false,
@@ -77,6 +78,7 @@ describe("getSquadGraph", () => {
     });
     expect(parsed.runs[0]).toMatchObject({
       status: "paused_by_admin",
+      runtime_id: "",
       upstream_task_id: null,
       originator_user_id: null,
       tool_calls: 0,
