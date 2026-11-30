@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -374,6 +375,44 @@ func TestGetSquadGraphRestrictsPrivateProjectRuns(t *testing.T) {
 	if !found {
 		t.Errorf("private issue %s is missing from a project member's graph", f.secretIssue)
 	}
+}
+
+// A long backlog is cut to the most recently updated issues, and says so.
+func TestGetSquadGraphSaysWhenTheBacklogIsCut(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+	leader := createHandlerTestAgent(t, "squad-graph-backlog-leader", []byte(`{}`))
+	squadID := dbfx.Squad(t, "Squad graph backlog", leader)
+	squadIssue := testutil.Cols{"assignee_type": "squad", "assignee_id": squadID}
+	oldest := dbfx.Issue(t, "squad graph backlog oldest", squadIssue, testutil.Cols{"updated_at": testutil.Raw("now() - interval '1 day'")})
+	for i := 0; i < squadGraphAssignedIssueLimit; i++ {
+		dbfx.Issue(t, "squad graph backlog", squadIssue)
+	}
+
+	var graph SquadGraphResponse
+	squadGraphForTest(t, squadID, "").Want(http.StatusOK).JSON(&graph)
+	if !graph.Truncated || len(graph.Issues) != squadGraphAssignedIssueLimit {
+		t.Fatalf("graph has %d issues, truncated=%v; want %d and true", len(graph.Issues), graph.Truncated, squadGraphAssignedIssueLimit)
+	}
+	for _, issue := range graph.Issues {
+		if issue.ID == oldest {
+			t.Errorf("the least recently updated issue %s survived the cut", oldest)
+		}
+	}
+}
+
+// A squad is read through the workspace it belongs to and no other.
+func TestGetSquadGraphOfAnotherWorkspaceIsNotFound(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+	leader := createHandlerTestAgent(t, "squad-graph-foreign-leader", []byte(`{}`))
+	slug := fmt.Sprintf("squad-graph-other-%d", time.Now().UnixNano())
+	otherWorkspaceID := dbfx.Insert(t, "workspace", testutil.Cols{"name": "Squad graph other", "slug": slug, "description": "", "issue_prefix": "SGO"})
+	foreign := dbfx.Squad(t, "Squad graph foreign", leader, testutil.Cols{"workspace_id": otherWorkspaceID})
+
+	squadGraphForTest(t, foreign, "").Want(http.StatusNotFound)
 }
 
 func TestGetSquadGraphRejectsBadWindow(t *testing.T) {

@@ -87,11 +87,13 @@ GROUP BY tm.task_id;
 
 -- name: ListSquadGraphIssues :many
 -- The issues on a squad's graph: the ones its runs touched, and the open ones
--- assigned to the squad whether or not a run has started. assigned_rank caps
--- the second set to the most recently updated so a long backlog cannot swamp
--- the picture; issues with runs are always kept.
+-- assigned to the squad whether or not a run has started. The second set is
+-- capped to the most recently updated so a long backlog cannot swamp the
+-- picture. assigned_rank is an issue's place in that set, newest first, and 0
+-- for an issue that is here only because a run touched it; the caller asks
+-- for one row past its cap to learn whether the backlog was cut.
 WITH assigned AS (
-    SELECT i.id
+    SELECT i.id, ROW_NUMBER() OVER (ORDER BY i.updated_at DESC, i.id DESC) AS rank
     FROM issue i
     WHERE i.workspace_id = sqlc.arg('workspace_id')
       AND i.assignee_type = 'squad'
@@ -103,7 +105,7 @@ WITH assigned AS (
               AND s.key = i.status
               AND s.category IN ('done', 'closed')
       )
-    ORDER BY i.updated_at DESC
+    ORDER BY i.updated_at DESC, i.id DESC
     LIMIT sqlc.arg('assigned_limit')
 )
 SELECT
@@ -117,11 +119,13 @@ SELECT
     i.project_id,
     i.creator_type,
     i.creator_id,
-    i.updated_at
+    i.updated_at,
+    COALESCE(a.rank, 0)::int AS assigned_rank
 FROM issue i
+LEFT JOIN assigned a ON a.id = i.id
 WHERE i.workspace_id = sqlc.arg('workspace_id')
   AND (
         i.id = ANY(sqlc.arg('issue_ids')::uuid[])
-     OR i.id IN (SELECT id FROM assigned)
+     OR a.id IS NOT NULL
   )
 ORDER BY i.number;

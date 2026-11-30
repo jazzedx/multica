@@ -232,19 +232,17 @@ func (h *Handler) GetSquadGraph(w http.ResponseWriter, r *http.Request) {
 	visibleIssue := map[pgtype.UUID]int{}
 	hiddenIssue := map[pgtype.UUID]struct{}{}
 	visibleIDs := make([]pgtype.UUID, 0, len(issues))
-	assignedWithoutRun := 0
 	for _, issue := range issues {
 		if !hidden.CanSeeProject(issue.ProjectID) {
 			hiddenIssue[issue.ID] = struct{}{}
 			continue
 		}
 		assigned := issue.AssigneeType.Valid && issue.AssigneeType.String == "squad" && issue.AssigneeID == squad.ID
-		if _, hasRun := seenIssue[issue.ID]; !hasRun {
-			// The query reads one row past the cap to learn whether the
-			// backlog was cut; that extra row is not drawn.
-			assignedWithoutRun++
-			if assignedWithoutRun > squadGraphAssignedIssueLimit {
-				truncated = true
+		// The query reads one row past the cap to learn whether the backlog
+		// was cut. That row is drawn only when a run touched it.
+		if issue.AssignedRank > squadGraphAssignedIssueLimit {
+			truncated = true
+			if _, hasRun := seenIssue[issue.ID]; !hasRun {
 				continue
 			}
 		}
