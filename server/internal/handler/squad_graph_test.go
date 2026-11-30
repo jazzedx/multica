@@ -1,17 +1,61 @@
 package handler
 
 import (
+	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func squadGraphForTest(t *testing.T, squadID, query string) *testutil.Response {
 	t.Helper()
-	req := squadScopeReq("", http.MethodGet, "/api/squads/"+squadID+"/graph"+query, nil, map[string]string{"id": squadID})
+	return squadGraphAsForTest(t, "", squadID, query)
+}
+
+// squadGraphAsForTest reads the graph as userID; "" is the workspace owner.
+func squadGraphAsForTest(t *testing.T, userID, squadID, query string) *testutil.Response {
+	t.Helper()
+	req := squadScopeReq(userID, http.MethodGet, "/api/squads/"+squadID+"/graph"+query, nil, map[string]string{"id": squadID})
 	return testutil.Call(t, testHandler.GetSquadGraph, req)
+}
+
+func squadGraphRunByID(t *testing.T, graph SquadGraphResponse, id string) SquadGraphRun {
+	t.Helper()
+	for _, run := range graph.Runs {
+		if run.ID == id {
+			return run
+		}
+	}
+	t.Fatalf("run %s is missing from %+v", id, graph.Runs)
+	return SquadGraphRun{}
+}
+
+// squadGraphSourcesForTest renders a run's sources as "via:task by agent" so a
+// failure names the whole list.
+func squadGraphSourcesForTest(run SquadGraphRun) []string {
+	out := make([]string, 0, len(run.Sources))
+	for _, source := range run.Sources {
+		out = append(out, source.Via+":"+source.TaskID+" by "+source.AgentID)
+	}
+	return out
+}
+
+func wantSquadGraphSources(t *testing.T, run SquadGraphRun, want ...string) {
+	t.Helper()
+	got := squadGraphSourcesForTest(run)
+	if len(got) != len(want) {
+		t.Fatalf("run %s sources = %v, want %v", run.ID, got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("run %s sources = %v, want %v", run.ID, got, want)
+		}
+	}
 }
 
 func TestGetSquadGraph(t *testing.T) {
@@ -56,6 +100,12 @@ func TestGetSquadGraph(t *testing.T) {
 	for seq, tool := range []string{"read_file", "bash"} {
 		dbfx.Insert(t, "task_message", testutil.Cols{"task_id": workerRun, "seq": seq + 1, "type": "tool_use", "tool": tool})
 	}
+	dbfx.Insert(t, "task_message", testutil.Cols{"task_id": leaderRun, "seq": 1, "type": "tool_use", "tool": "read_issue"})
+	// No comment names this run's upstream; its lineage column does.
+	delegatedRun := task(leader, waiting, testutil.Cols{
+		"status": "completed", "delegated_from_task_id": workerRun,
+		"started_at": testutil.Raw("now()"), "completed_at": testutil.Raw("now()"),
+	})
 	dbfx.Insert(t, "task_message", testutil.Cols{"task_id": workerRun, "seq": 3, "type": "text", "content": "thinking"})
 
 	// A run that never left the queue is drawn however old it is; a finished
@@ -96,8 +146,15 @@ func TestGetSquadGraph(t *testing.T) {
 	if !ok {
 		t.Fatalf("leader run %s is missing from %+v", leaderRun, graph.Runs)
 	}
-	if !gotLeader.IsLeaderTask || gotLeader.AgentID != leader || gotLeader.IssueID != intake || gotLeader.UpstreamTaskID != nil || gotLeader.CompletedAt == nil {
+	if !gotLeader.IsLeaderTask || gotLeader.AgentID != leader || gotLeader.IssueID != intake || gotLeader.Restricted || gotLeader.CompletedAt == nil {
 		t.Errorf("leader run = %+v", gotLeader)
+	}
+	wantSquadGraphSources(t, gotLeader)
+	if gotLeader.AccountableUserID == nil || *gotLeader.AccountableUserID != testUserID {
+		t.Errorf("leader run accountable = %v, want %s", gotLeader.AccountableUserID, testUserID)
+	}
+	if gotLeader.ToolCalls != 0 || gotLeader.LastTool != nil {
+		t.Errorf("finished leader run tools = %d calls, last %v; want none counted", gotLeader.ToolCalls, gotLeader.LastTool)
 	}
 	if gotLeader.RuntimeID != runtimeID {
 		t.Errorf("leader run runtime = %q, want %s", gotLeader.RuntimeID, runtimeID)
@@ -109,9 +166,11 @@ func TestGetSquadGraph(t *testing.T) {
 	if !ok {
 		t.Fatalf("worker run %s is missing from %+v", workerRun, graph.Runs)
 	}
-	if gotWorker.UpstreamTaskID == nil || *gotWorker.UpstreamTaskID != leaderRun || gotWorker.UpstreamAgentID == nil || *gotWorker.UpstreamAgentID != leader {
-		t.Errorf("worker run upstream = %v by %v, want run %s by %s", gotWorker.UpstreamTaskID, gotWorker.UpstreamAgentID, leaderRun, leader)
+	wantSquadGraphSources(t, gotWorker, "trigger:"+leaderRun+" by "+leader)
+	if gotWorker.Sources[0].CommentID == nil || *gotWorker.Sources[0].CommentID != handoff {
+		t.Errorf("worker run source comment = %v, want %s", gotWorker.Sources[0].CommentID, handoff)
 	}
+	wantSquadGraphSources(t, squadGraphRunByID(t, graph, delegatedRun), "delegated:"+workerRun+" by "+worker)
 	if gotWorker.OriginatorUserID != nil {
 		t.Errorf("worker run originator = %v, want none", *gotWorker.OriginatorUserID)
 	}
@@ -159,6 +218,161 @@ func TestGetSquadGraph(t *testing.T) {
 	}
 	if !found || wide.WindowHours != 168 {
 		t.Errorf("7-day graph (window %d) is missing run %s", wide.WindowHours, staleRun)
+	}
+}
+
+// A queued run that absorbs later comments answers all of them, so every run
+// that wrote one stays an upstream. The comments are folded in through the
+// real merge path: if it changes how it rewrites a run, this fails.
+func TestGetSquadGraphKeepsSourcesOfCoalescedComments(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+	ctx := context.Background()
+	runtimeID := handlerTestRuntimeID(t)
+	leader := createHandlerTestAgent(t, "squad-graph-merge-leader", []byte(`{}`))
+	reviewer := createHandlerTestAgent(t, "squad-graph-merge-reviewer", []byte(`{}`))
+	worker := createHandlerTestAgent(t, "squad-graph-merge-worker", []byte(`{}`))
+	squadID := dbfx.Squad(t, "Squad graph merge", leader)
+	for _, agentID := range []string{leader, reviewer, worker} {
+		dbfx.SquadMember(t, squadID, "agent", agentID)
+	}
+	issueID := dbfx.Issue(t, "squad graph merge", testutil.Cols{"assignee_type": "squad", "assignee_id": squadID})
+
+	finished := func(agentID string, over testutil.Cols) string {
+		return dbfx.Task(t, agentID, testutil.Cols{
+			"runtime_id": runtimeID, "issue_id": issueID, "usage_squad_id": squadID, "status": "completed",
+			"originator_user_id": testUserID, "accountable_user_id": testUserID,
+			"started_at": testutil.Raw("now() - interval '5 minutes'"), "completed_at": testutil.Raw("now() - interval '4 minutes'"),
+		}, over)
+	}
+	leaderRun := finished(leader, testutil.Cols{"is_leader_task": true, "squad_id": squadID})
+	reviewerRun := finished(reviewer, nil)
+	handoff := dbfx.Comment(t, issueID, "over to the worker", testutil.Cols{
+		"author_type": "agent", "author_id": leader, "source_task_id": leaderRun,
+		"created_at": testutil.Raw("now() - interval '3 minutes'"),
+	})
+	workerRun := dbfx.Task(t, worker, testutil.Cols{
+		"runtime_id": runtimeID, "issue_id": issueID, "usage_squad_id": squadID,
+		"trigger_comment_id": handoff, "originator_user_id": testUserID, "accountable_user_id": testUserID,
+	})
+
+	agent, err := testHandler.Queries.GetAgent(ctx, parseUUID(worker))
+	if err != nil {
+		t.Fatalf("get agent: %v", err)
+	}
+	issue := db.Issue{ID: parseUUID(issueID), WorkspaceID: parseUUID(testWorkspaceID)}
+	fold := func(commentID string) {
+		t.Helper()
+		trigger := commentAgentTrigger{Agent: agent, Source: commentTriggerSourceMentionAgent}
+		if result := testHandler.mergeCommentIntoPendingTask(ctx, issue, trigger, parseUUID(commentID), pgtype.Text{}); result != commentMergeSucceeded {
+			t.Fatalf("merge of comment %s = %d, want commentMergeSucceeded", commentID, result)
+		}
+	}
+	graphRun := func() SquadGraphRun {
+		t.Helper()
+		var graph SquadGraphResponse
+		squadGraphForTest(t, squadID, "").Want(http.StatusOK).JSON(&graph)
+		return squadGraphRunByID(t, graph, workerRun)
+	}
+
+	// Another agent's comment in the same thread: two upstream runs.
+	review := dbfx.Comment(t, issueID, "one thing to fix first", testutil.Cols{
+		"author_type": "agent", "author_id": reviewer, "source_task_id": reviewerRun, "parent_id": handoff,
+		"created_at": testutil.Raw("now() - interval '2 minutes'"),
+	})
+	fold(review)
+	wantSquadGraphSources(t, graphRun(), "coalesced:"+leaderRun+" by "+leader, "trigger:"+reviewerRun+" by "+reviewer)
+
+	// A person's comment becomes the trigger. It names no run, and the two
+	// agents' hand-offs are still what the run answers.
+	nudge := dbfx.Comment(t, issueID, "please keep it small", testutil.Cols{"parent_id": handoff})
+	fold(nudge)
+	got := graphRun()
+	wantSquadGraphSources(t, got, "coalesced:"+leaderRun+" by "+leader, "coalesced:"+reviewerRun+" by "+reviewer)
+	if got.TriggerAuthorType == nil || *got.TriggerAuthorType != "member" || got.Status != "queued" {
+		t.Errorf("worker run after a person's comment = %+v, want a queued run triggered by a member", got)
+	}
+}
+
+// A run on an issue in a private project keeps its place in the chain for
+// someone outside the project, and tells them nothing about the issue.
+func TestGetSquadGraphRestrictsPrivateProjectRuns(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+	f := newPrivateProjectFixture(t)
+	runtimeID := handlerTestRuntimeID(t)
+	leader := createHandlerTestAgent(t, "squad-graph-private-leader", []byte(`{}`))
+	worker := createHandlerTestAgent(t, "squad-graph-private-worker", []byte(`{}`))
+	squadID := dbfx.Squad(t, "Squad graph private", leader)
+	dbfx.SquadMember(t, squadID, "agent", leader)
+	dbfx.SquadMember(t, squadID, "agent", worker)
+	dbfx.Exec(t, "UPDATE issue SET assignee_type = 'squad', assignee_id = $1 WHERE id = ANY($2::uuid[])", squadID, []string{f.secretIssue, f.publicIssue})
+
+	task := func(agentID, issueID string, over testutil.Cols) string {
+		return dbfx.Task(t, agentID, testutil.Cols{"runtime_id": runtimeID, "issue_id": issueID, "usage_squad_id": squadID}, over)
+	}
+	secretLeaderRun := task(leader, f.secretIssue, testutil.Cols{
+		"status": "completed", "is_leader_task": true, "squad_id": squadID,
+		"originator_user_id": f.insider, "accountable_user_id": f.insider,
+		"started_at": testutil.Raw("now() - interval '10 minutes'"), "completed_at": testutil.Raw("now() - interval '9 minutes'"),
+	})
+	handoff := dbfx.Comment(t, f.secretIssue, f.marker+" secret handoff", testutil.Cols{
+		"author_type": "agent", "author_id": leader, "source_task_id": secretLeaderRun,
+	})
+	secretWorkerRun := task(worker, f.secretIssue, testutil.Cols{
+		"status": "running", "trigger_comment_id": handoff, "started_at": testutil.Raw("now()"),
+	})
+	dbfx.Insert(t, "task_message", testutil.Cols{"task_id": secretWorkerRun, "seq": 1, "type": "tool_use", "tool": "secret_tool"})
+	publicRun := task(leader, f.publicIssue, testutil.Cols{"status": "running", "is_leader_task": true, "squad_id": squadID, "started_at": testutil.Raw("now()")})
+
+	var outside SquadGraphResponse
+	resp := squadGraphAsForTest(t, f.outsider, squadID, "").Want(http.StatusOK)
+	resp.JSON(&outside)
+	for what, secret := range map[string]string{
+		"issue": f.secretIssue, "issue title": f.marker + " secret", "comment": handoff, "requester": f.insider, "tool": "secret_tool",
+	} {
+		if strings.Contains(resp.Text(), secret) {
+			t.Fatalf("graph for an outsider names the private %s %q: %s", what, secret, resp.Text())
+		}
+	}
+	for _, issue := range outside.Issues {
+		if issue.ID == f.secretIssue {
+			t.Fatalf("private issue %s is on an outsider's graph", f.secretIssue)
+		}
+	}
+	gotWorker := squadGraphRunByID(t, outside, secretWorkerRun)
+	if !gotWorker.Restricted || gotWorker.IssueID != "" || gotWorker.RuntimeID != "" || gotWorker.TriggerAuthorID != nil ||
+		gotWorker.OriginatorUserID != nil || gotWorker.ToolCalls != 0 || gotWorker.LastTool != nil {
+		t.Errorf("restricted worker run = %+v", gotWorker)
+	}
+	if gotWorker.AgentID != worker || gotWorker.Status != "running" || gotWorker.StartedAt == nil {
+		t.Errorf("restricted worker run lost what the chain needs: %+v", gotWorker)
+	}
+	wantSquadGraphSources(t, gotWorker, "trigger:"+secretLeaderRun+" by "+leader)
+	if gotWorker.Sources[0].CommentID != nil {
+		t.Errorf("restricted run names its trigger comment %s", *gotWorker.Sources[0].CommentID)
+	}
+	if gotLeader := squadGraphRunByID(t, outside, secretLeaderRun); !gotLeader.Restricted || !gotLeader.IsLeaderTask || gotLeader.AccountableUserID != nil {
+		t.Errorf("restricted leader run = %+v", gotLeader)
+	}
+	if gotPublic := squadGraphRunByID(t, outside, publicRun); gotPublic.Restricted || gotPublic.IssueID != f.publicIssue {
+		t.Errorf("public run for an outsider = %+v", gotPublic)
+	}
+
+	var inside SquadGraphResponse
+	squadGraphAsForTest(t, f.insider, squadID, "").Want(http.StatusOK).JSON(&inside)
+	gotWorker = squadGraphRunByID(t, inside, secretWorkerRun)
+	if gotWorker.Restricted || gotWorker.IssueID != f.secretIssue || gotWorker.ToolCalls != 1 || gotWorker.Sources[0].CommentID == nil {
+		t.Errorf("worker run for a project member = %+v", gotWorker)
+	}
+	found := false
+	for _, issue := range inside.Issues {
+		found = found || issue.ID == f.secretIssue
+	}
+	if !found {
+		t.Errorf("private issue %s is missing from a project member's graph", f.secretIssue)
 	}
 }
 

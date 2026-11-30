@@ -58,39 +58,97 @@ type SquadGraphIssue struct {
 type SquadGraphRun struct {
 	ID      string `json:"id"`
 	AgentID string `json:"agent_id"`
+	// Restricted marks a run on an issue in a project the caller cannot see.
+	// It keeps its place in the chain and says how it is going, and nothing
+	// about what it is working on: IssueID is empty and the fields below
+	// that describe the issue, the people or the work are left out.
+	Restricted bool `json:"restricted"`
 	// RuntimeID lets a client open the run's transcript without another read.
 	RuntimeID    string `json:"runtime_id"`
 	IssueID      string `json:"issue_id"`
 	Status       string `json:"status"`
 	IsLeaderTask bool   `json:"is_leader_task"`
-	// UpstreamTaskID and UpstreamAgentID name the run whose comment or
-	// delegation caused this one; both are null when a person or the
-	// assignment itself started it.
-	UpstreamTaskID  *string `json:"upstream_task_id"`
-	UpstreamAgentID *string `json:"upstream_agent_id"`
+	// Sources names the runs that caused this one. It is empty when a person,
+	// an automation or the assignment itself started it.
+	Sources []SquadGraphRunSource `json:"sources"`
 	// TriggerAuthorType is "member" or "agent" when a comment started the run.
 	TriggerAuthorType *string `json:"trigger_author_type"`
 	TriggerAuthorID   *string `json:"trigger_author_id"`
 	RetryOfTaskID     *string `json:"retry_of_task_id"`
 	RerunOfTaskID     *string `json:"rerun_of_task_id"`
-	// OriginatorUserID is the person at the top of the chain that led to this
-	// run; null when nobody is, as with an autopilot.
-	OriginatorUserID *string `json:"originator_user_id"`
-	CreatedAt        string  `json:"created_at"`
-	StartedAt        *string `json:"started_at"`
-	CompletedAt      *string `json:"completed_at"`
-	FailureReason    *string `json:"failure_reason"`
-	ToolCalls        int     `json:"tool_calls"`
-	LastTool         *string `json:"last_tool"`
+	// OriginatorUserID and AccountableUserID are the person at the top of the
+	// chain that led to this run; null when nobody is, as with an autopilot.
+	// A queued run that absorbs a later comment takes that comment's people,
+	// so read them from the run a chain starts at.
+	OriginatorUserID  *string `json:"originator_user_id"`
+	AccountableUserID *string `json:"accountable_user_id"`
+	CreatedAt         string  `json:"created_at"`
+	StartedAt         *string `json:"started_at"`
+	CompletedAt       *string `json:"completed_at"`
+	FailureReason     *string `json:"failure_reason"`
+	// ToolCalls, LastTool and LastToolSeq are filled for runs in flight only;
+	// a finished run's calls are in its transcript.
+	ToolCalls int     `json:"tool_calls"`
+	LastTool  *string `json:"last_tool"`
 	// LastToolSeq is the task_message seq of LastTool, so a client applying
 	// streamed task:message frames can skip the ones already counted here.
 	LastToolSeq int `json:"last_tool_seq"`
 }
 
+// SquadGraphRunSource is one run that caused another. Via says how:
+// "trigger" for the comment that started the run, "coalesced" for an earlier
+// comment folded into it while it waited, "delegated" when no comment names
+// an upstream and the run's own lineage column does.
+type SquadGraphRunSource struct {
+	TaskID    string  `json:"task_id"`
+	AgentID   string  `json:"agent_id"`
+	Via       string  `json:"via"`
+	CommentID *string `json:"comment_id"`
+}
+
+// squadGraphRunInFlight reports whether a run can still be calling tools.
+func squadGraphRunInFlight(status string) bool {
+	switch status {
+	case "dispatched", "running", "waiting_local_directory":
+		return true
+	}
+	return false
+}
+
+// squadGraphRunSources groups the upstream runs of each task. Rows arrive per
+// answered comment, oldest first; a run that reached the task through several
+// comments is named once, as the trigger when any of them is.
+func squadGraphRunSources(rows []db.ListSquadGraphRunSourcesRow) map[pgtype.UUID][]SquadGraphRunSource {
+	out := map[pgtype.UUID][]SquadGraphRunSource{}
+	at := map[[2]pgtype.UUID]int{}
+	for _, row := range rows {
+		via := "coalesced"
+		if row.IsTrigger {
+			via = "trigger"
+		}
+		key := [2]pgtype.UUID{row.TaskID, row.SourceTaskID}
+		if index, seen := at[key]; seen {
+			if row.IsTrigger {
+				out[row.TaskID][index].Via = via
+				out[row.TaskID][index].CommentID = uuidToPtr(row.CommentID)
+			}
+			continue
+		}
+		at[key] = len(out[row.TaskID])
+		out[row.TaskID] = append(out[row.TaskID], SquadGraphRunSource{
+			TaskID:    uuidToString(row.SourceTaskID),
+			AgentID:   uuidToString(row.SourceAgentID),
+			Via:       via,
+			CommentID: uuidToPtr(row.CommentID),
+		})
+	}
+	return out
+}
+
 // GetSquadGraph returns the issues and runs a squad's graph draws: who picked
 // up what, who handed work to whom, what waits on what, and how each run is
-// going. Issues in projects the caller cannot see are left out together with
-// their runs.
+// going. Issues in projects the caller cannot see are left out; their runs
+// stay as restricted entries so a chain through them is not cut.
 func (h *Handler) GetSquadGraph(w http.ResponseWriter, r *http.Request) {
 	squad, workspaceID, ok := h.loadSquadInWorkspace(w, r)
 	if !ok {
@@ -138,9 +196,7 @@ func (h *Handler) GetSquadGraph(w http.ResponseWriter, r *http.Request) {
 
 	seenIssue := map[pgtype.UUID]struct{}{}
 	runIssueIDs := make([]pgtype.UUID, 0, len(runs))
-	taskIDs := make([]pgtype.UUID, 0, len(runs))
 	for _, run := range runs {
-		taskIDs = append(taskIDs, run.ID)
 		if _, seen := seenIssue[run.IssueID]; !seen {
 			seenIssue[run.IssueID] = struct{}{}
 			runIssueIDs = append(runIssueIDs, run.IssueID)
@@ -174,10 +230,12 @@ func (h *Handler) GetSquadGraph(w http.ResponseWriter, r *http.Request) {
 	}
 
 	visibleIssue := map[pgtype.UUID]int{}
+	hiddenIssue := map[pgtype.UUID]struct{}{}
 	visibleIDs := make([]pgtype.UUID, 0, len(issues))
 	assignedWithoutRun := 0
 	for _, issue := range issues {
 		if !hidden.CanSeeProject(issue.ProjectID) {
+			hiddenIssue[issue.ID] = struct{}{}
 			continue
 		}
 		assigned := issue.AssigneeType.Valid && issue.AssigneeType.String == "squad" && issue.AssigneeID == squad.ID
@@ -229,14 +287,42 @@ func (h *Handler) GetSquadGraph(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A run on a hidden issue is drawn without its issue; one whose issue is
+	// gone is not drawn at all.
+	drawn := make([]db.ListSquadGraphRunsRow, 0, len(runs))
+	drawnIDs := make([]pgtype.UUID, 0, len(runs))
+	inFlightIDs := make([]pgtype.UUID, 0, len(runs))
+	for _, run := range runs {
+		_, visible := visibleIssue[run.IssueID]
+		_, restricted := hiddenIssue[run.IssueID]
+		if !visible && !restricted {
+			continue
+		}
+		drawn = append(drawn, run)
+		drawnIDs = append(drawnIDs, run.ID)
+		if visible && squadGraphRunInFlight(run.Status) {
+			inFlightIDs = append(inFlightIDs, run.ID)
+		}
+	}
+
+	sources := map[pgtype.UUID][]SquadGraphRunSource{}
+	if len(drawnIDs) > 0 {
+		rows, err := h.Queries.ListSquadGraphRunSources(r.Context(), drawnIDs)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to list run sources")
+			return
+		}
+		sources = squadGraphRunSources(rows)
+	}
+
 	type toolStats struct {
 		calls   int
 		lastSeq int
 		last    string
 	}
 	tools := map[pgtype.UUID]toolStats{}
-	if len(taskIDs) > 0 {
-		rows, err := h.Queries.ListSquadGraphToolCalls(r.Context(), taskIDs)
+	if len(inFlightIDs) > 0 {
+		rows, err := h.Queries.ListSquadGraphToolCalls(r.Context(), inFlightIDs)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to list tool calls")
 			return
@@ -246,8 +332,38 @@ func (h *Handler) GetSquadGraph(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	for _, run := range runs {
-		if _, visible := visibleIssue[run.IssueID]; !visible {
+	for _, run := range drawn {
+		runSources := sources[run.ID]
+		if len(runSources) == 0 && run.DelegatedFromTaskID.Valid {
+			runSources = []SquadGraphRunSource{{
+				TaskID:  uuidToString(run.DelegatedFromTaskID),
+				AgentID: uuidToString(run.DelegatedFromAgentID),
+				Via:     "delegated",
+			}}
+		}
+		if runSources == nil {
+			runSources = []SquadGraphRunSource{}
+		}
+		if _, restricted := hiddenIssue[run.IssueID]; restricted {
+			// An allowlist, as restrictedTaskResponse is: a field added to
+			// the full entry below stays out of this one until it is put here.
+			for i := range runSources {
+				runSources[i].CommentID = nil
+			}
+			resp.Runs = append(resp.Runs, SquadGraphRun{
+				ID:            uuidToString(run.ID),
+				AgentID:       uuidToString(run.AgentID),
+				Restricted:    true,
+				Status:        run.Status,
+				IsLeaderTask:  run.IsLeaderTask,
+				Sources:       runSources,
+				RetryOfTaskID: uuidToPtr(run.RetryOfTaskID),
+				RerunOfTaskID: uuidToPtr(run.RerunOfTaskID),
+				CreatedAt:     timestampToString(run.CreatedAt),
+				StartedAt:     timestampToPtr(run.StartedAt),
+				CompletedAt:   timestampToPtr(run.CompletedAt),
+				FailureReason: textToPtr(run.FailureReason),
+			})
 			continue
 		}
 		stats := tools[run.ID]
@@ -262,13 +378,13 @@ func (h *Handler) GetSquadGraph(w http.ResponseWriter, r *http.Request) {
 			IssueID:           uuidToString(run.IssueID),
 			Status:            run.Status,
 			IsLeaderTask:      run.IsLeaderTask,
-			UpstreamTaskID:    uuidToPtr(run.UpstreamTaskID),
-			UpstreamAgentID:   uuidToPtr(run.UpstreamAgentID),
+			Sources:           runSources,
 			TriggerAuthorType: textToPtr(run.TriggerAuthorType),
 			TriggerAuthorID:   uuidToPtr(run.TriggerAuthorID),
 			RetryOfTaskID:     uuidToPtr(run.RetryOfTaskID),
 			RerunOfTaskID:     uuidToPtr(run.RerunOfTaskID),
 			OriginatorUserID:  uuidToPtr(run.OriginatorUserID),
+			AccountableUserID: uuidToPtr(run.AccountableUserID),
 			CreatedAt:         timestampToString(run.CreatedAt),
 			StartedAt:         timestampToPtr(run.StartedAt),
 			CompletedAt:       timestampToPtr(run.CompletedAt),

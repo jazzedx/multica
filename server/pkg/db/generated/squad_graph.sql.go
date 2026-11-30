@@ -111,6 +111,68 @@ func (q *Queries) ListSquadGraphIssues(ctx context.Context, arg ListSquadGraphIs
 	return items, nil
 }
 
+const listSquadGraphRunSources = `-- name: ListSquadGraphRunSources :many
+SELECT
+    atq.id                                              AS task_id,
+    c.id                                                AS comment_id,
+    (c.id IS NOT DISTINCT FROM atq.trigger_comment_id)::bool AS is_trigger,
+    up.id                                               AS source_task_id,
+    up.agent_id                                         AS source_agent_id
+FROM agent_task_queue atq
+JOIN comment c
+  ON c.id = ANY(
+        CASE
+            WHEN atq.status IN ('queued', 'deferred') OR cardinality(atq.delivered_comment_ids) = 0
+                THEN array_append(atq.coalesced_comment_ids, atq.trigger_comment_id)
+            ELSE array_append(atq.delivered_comment_ids, atq.trigger_comment_id)
+        END
+     )
+JOIN agent_task_queue up
+  ON up.id = c.source_task_id
+WHERE atq.id = ANY($1::uuid[])
+  AND c.author_type = 'agent'
+ORDER BY atq.id, c.created_at, c.id
+`
+
+type ListSquadGraphRunSourcesRow struct {
+	TaskID        pgtype.UUID `json:"task_id"`
+	CommentID     pgtype.UUID `json:"comment_id"`
+	IsTrigger     bool        `json:"is_trigger"`
+	SourceTaskID  pgtype.UUID `json:"source_task_id"`
+	SourceAgentID pgtype.UUID `json:"source_agent_id"`
+}
+
+// The runs that caused each run on the graph, one row per agent-written
+// comment the run answers: that comment's source_task_id is an upstream run.
+// A run answers its trigger comment and the earlier ones folded into it while
+// it was queued; once claimed, delivered_comment_ids is the receipt of what
+// it was actually handed. An upstream older than the window is still named.
+func (q *Queries) ListSquadGraphRunSources(ctx context.Context, taskIds []pgtype.UUID) ([]ListSquadGraphRunSourcesRow, error) {
+	rows, err := q.db.Query(ctx, listSquadGraphRunSources, taskIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSquadGraphRunSourcesRow{}
+	for rows.Next() {
+		var i ListSquadGraphRunSourcesRow
+		if err := rows.Scan(
+			&i.TaskID,
+			&i.CommentID,
+			&i.IsTrigger,
+			&i.SourceTaskID,
+			&i.SourceAgentID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSquadGraphRuns = `-- name: ListSquadGraphRuns :many
 SELECT
     atq.id,
@@ -126,15 +188,16 @@ SELECT
     atq.retry_of_task_id,
     atq.rerun_of_task_id,
     atq.originator_user_id,
-    up.id          AS upstream_task_id,
-    up.agent_id    AS upstream_agent_id,
+    atq.accountable_user_id,
+    df.id          AS delegated_from_task_id,
+    df.agent_id    AS delegated_from_agent_id,
     c.author_type  AS trigger_author_type,
     c.author_id    AS trigger_author_id
 FROM agent_task_queue atq
 LEFT JOIN comment c
        ON c.id = atq.trigger_comment_id
-LEFT JOIN agent_task_queue up
-       ON up.id = COALESCE(atq.delegated_from_task_id, c.source_task_id)
+LEFT JOIN agent_task_queue df
+       ON df.id = atq.delegated_from_task_id
 WHERE atq.agent_id = ANY($1::uuid[])
   AND COALESCE(atq.usage_squad_id, atq.squad_id) = $2::uuid
   AND atq.issue_id IS NOT NULL
@@ -155,32 +218,34 @@ type ListSquadGraphRunsParams struct {
 }
 
 type ListSquadGraphRunsRow struct {
-	ID                pgtype.UUID        `json:"id"`
-	AgentID           pgtype.UUID        `json:"agent_id"`
-	RuntimeID         pgtype.UUID        `json:"runtime_id"`
-	IssueID           pgtype.UUID        `json:"issue_id"`
-	Status            string             `json:"status"`
-	IsLeaderTask      bool               `json:"is_leader_task"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
-	StartedAt         pgtype.Timestamptz `json:"started_at"`
-	CompletedAt       pgtype.Timestamptz `json:"completed_at"`
-	FailureReason     pgtype.Text        `json:"failure_reason"`
-	RetryOfTaskID     pgtype.UUID        `json:"retry_of_task_id"`
-	RerunOfTaskID     pgtype.UUID        `json:"rerun_of_task_id"`
-	OriginatorUserID  pgtype.UUID        `json:"originator_user_id"`
-	UpstreamTaskID    pgtype.UUID        `json:"upstream_task_id"`
-	UpstreamAgentID   pgtype.UUID        `json:"upstream_agent_id"`
-	TriggerAuthorType pgtype.Text        `json:"trigger_author_type"`
-	TriggerAuthorID   pgtype.UUID        `json:"trigger_author_id"`
+	ID                   pgtype.UUID        `json:"id"`
+	AgentID              pgtype.UUID        `json:"agent_id"`
+	RuntimeID            pgtype.UUID        `json:"runtime_id"`
+	IssueID              pgtype.UUID        `json:"issue_id"`
+	Status               string             `json:"status"`
+	IsLeaderTask         bool               `json:"is_leader_task"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	StartedAt            pgtype.Timestamptz `json:"started_at"`
+	CompletedAt          pgtype.Timestamptz `json:"completed_at"`
+	FailureReason        pgtype.Text        `json:"failure_reason"`
+	RetryOfTaskID        pgtype.UUID        `json:"retry_of_task_id"`
+	RerunOfTaskID        pgtype.UUID        `json:"rerun_of_task_id"`
+	OriginatorUserID     pgtype.UUID        `json:"originator_user_id"`
+	AccountableUserID    pgtype.UUID        `json:"accountable_user_id"`
+	DelegatedFromTaskID  pgtype.UUID        `json:"delegated_from_task_id"`
+	DelegatedFromAgentID pgtype.UUID        `json:"delegated_from_agent_id"`
+	TriggerAuthorType    pgtype.Text        `json:"trigger_author_type"`
+	TriggerAuthorID      pgtype.UUID        `json:"trigger_author_id"`
 }
 
 // The runs a squad's graph draws: every run attributed to the squad that is
 // still in flight, plus the ones created or finished inside the window, newest
 // first. Scoped by the squad's agents first because agent_id is the indexed
 // column; the squad attribution then drops what those agents ran elsewhere.
-// upstream_* names the run whose comment or delegation caused this one. It is
-// read through the lineage column and falls back to the trigger comment's
-// author, so an edge survives an upstream run older than the window.
+// delegated_from_* is the lineage column's own upstream. It is only the
+// fallback: a queued run that absorbed a later comment has it rewritten to
+// that comment's source, so the upstreams are read per comment by
+// ListSquadGraphRunSources.
 func (q *Queries) ListSquadGraphRuns(ctx context.Context, arg ListSquadGraphRunsParams) ([]ListSquadGraphRunsRow, error) {
 	rows, err := q.db.Query(ctx, listSquadGraphRuns,
 		arg.AgentIds,
@@ -209,8 +274,9 @@ func (q *Queries) ListSquadGraphRuns(ctx context.Context, arg ListSquadGraphRuns
 			&i.RetryOfTaskID,
 			&i.RerunOfTaskID,
 			&i.OriginatorUserID,
-			&i.UpstreamTaskID,
-			&i.UpstreamAgentID,
+			&i.AccountableUserID,
+			&i.DelegatedFromTaskID,
+			&i.DelegatedFromAgentID,
 			&i.TriggerAuthorType,
 			&i.TriggerAuthorID,
 		); err != nil {
@@ -243,9 +309,11 @@ type ListSquadGraphToolCallsRow struct {
 	LastTool  string      `json:"last_tool"`
 }
 
-// Tool-call totals for the runs on a squad's graph, with the newest call so a
-// running node can name what it is doing. last_seq lets a client ignore a
-// streamed frame the snapshot already counted.
+// Tool-call totals for runs in flight, with the newest call so a running node
+// can name what it is doing. last_seq lets a client ignore a streamed frame
+// the snapshot already counted. The caller passes only runs in flight: this
+// reads every message of each run, and a finished run's calls are in its
+// transcript.
 func (q *Queries) ListSquadGraphToolCalls(ctx context.Context, taskIds []pgtype.UUID) ([]ListSquadGraphToolCallsRow, error) {
 	rows, err := q.db.Query(ctx, listSquadGraphToolCalls, taskIds)
 	if err != nil {
