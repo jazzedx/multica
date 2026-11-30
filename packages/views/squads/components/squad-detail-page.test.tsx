@@ -102,9 +102,11 @@ vi.mock("../../editor/title-editor", () => ({
 }));
 // The run graph has its own tests; here it would need a live socket.
 vi.mock("../../squad-graph", () => ({
-  useSquadRunGraph: () => ({}),
-  SquadRunGraphSection: () => null,
-  SquadRunGraphPanel: () => null,
+  useSquadRunGraph: (input: { squadId: string; leaderId?: string }) => input,
+  SquadRunGraphSection: ({ run }: { run: { squadId: string; leaderId?: string } }) => (
+    <section data-testid="squad-run-graph" data-squad={run.squadId} data-leader={run.leaderId} />
+  ),
+  SquadRunGraphPanel: () => <div data-testid="squad-run-graph-panel" />,
 }));
 vi.mock("@multica/ui/lib/clipboard", () => ({ copyText: mocks.copyText }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -228,6 +230,16 @@ beforeEach(() => {
 });
 
 describe("SquadDetailPage", () => {
+  // The page's only knowledge of the run graph is these two mounts; a merge
+  // that drops them must fail here.
+  it("mounts the run graph for this squad, and its selection in the side panel", () => {
+    renderPage();
+    const graph = screen.getByTestId("squad-run-graph");
+    expect(graph).toHaveAttribute("data-squad", "sq-1");
+    expect(graph).toHaveAttribute("data-leader", "agent-lead");
+    expect(screen.getByTestId("squad-run-graph-panel")).toBeInTheDocument();
+  });
+
   it("puts the squads list in the breadcrumb and the squad in the leaf", () => {
     renderPage();
     const header = screen.getByRole("banner");

@@ -57,13 +57,28 @@ export interface SquadOutcomeNode extends NodeBase {
   issues: SquadGraphIssue[];
 }
 
+/**
+ * Stands in for the issues the viewer may not see. Their runs keep their
+ * place in the chain; what they are about is not known here.
+ */
+export interface SquadRestrictedNode extends NodeBase {
+  kind: "restricted";
+  /** Newest first. */
+  runs: SquadGraphRun[];
+}
+
 /** Stands in for the intake issues past the cap. */
 export interface SquadOverflowNode extends NodeBase {
   kind: "overflow";
   hidden: number;
 }
 
-export type SquadGraphNode = SquadIssueNode | SquadActorNode | SquadOutcomeNode | SquadOverflowNode;
+export type SquadGraphNode =
+  | SquadIssueNode
+  | SquadRestrictedNode
+  | SquadActorNode
+  | SquadOutcomeNode
+  | SquadOverflowNode;
 
 export type SquadEdgeKind =
   /** An issue reached an agent without another squad agent in between. */
@@ -83,7 +98,8 @@ export interface SquadGraphEdge {
   state: Exclude<SquadFlowState, "idle">;
   /**
    * The issues whose work travels along the edge; a blocker edge names both
-   * ends. Several issues between the same two nodes share one edge.
+   * ends. Several issues between the same two nodes share one edge. Work the
+   * viewer may not see travels as `RESTRICTED_ISSUE_ID`.
    */
   issues: string[];
 }
@@ -129,18 +145,30 @@ export const issueNodeId = (id: string) => `issue:${id}`;
 export const actorNodeId = (type: "agent" | "member", id: string) => `${type}:${id}`;
 export const outcomeNodeId = (key: SquadOutcomeKey) => `outcome:${key}`;
 export const OVERFLOW_NODE_ID = "overflow:issues";
+export const RESTRICTED_NODE_ID = "restricted:issues";
+/** What a restricted run's issue is called on an edge; no real issue has it. */
+export const RESTRICTED_ISSUE_ID = "restricted";
+
+/** The issue a run counts under: its own, or the shared restricted one. */
+export const runIssueId = (run: SquadGraphRun) => (run.restricted ? RESTRICTED_ISSUE_ID : run.issue_id);
 
 const newestFirst = (a: SquadGraphRun, b: SquadGraphRun) =>
   a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0;
 
 /**
- * The person at the top of the chain that first brought the issue to the
- * squad. Before any run names one, the member who created the issue stands in.
+ * Who asked for the issue: the person accountable for the run its chain
+ * starts at, the earliest run no other run caused. Later runs are not asked,
+ * because a queued run that absorbs a comment takes the commenter's name.
+ * When that root is older than the snapshot or names nobody, the member who
+ * created the issue stands in.
  */
 function issueRequester(issue: SquadGraphIssue, newestFirstRuns: SquadGraphRun[]): string {
   for (let index = newestFirstRuns.length - 1; index >= 0; index -= 1) {
-    const originator = newestFirstRuns[index]!.originator_user_id;
-    if (originator) return originator;
+    const run = newestFirstRuns[index]!;
+    if (run.sources.length > 0) continue;
+    const person = run.accountable_user_id ?? run.originator_user_id;
+    if (person) return person;
+    break;
   }
   return issue.creator_type === "member" && issue.creator_id ? issue.creator_id : NO_REQUESTER;
 }
@@ -163,7 +191,8 @@ export function buildSquadGraphModel({
   const runsByIssue = new Map<string, SquadGraphRun[]>();
   const runsByAgent = new Map<string, SquadGraphRun[]>();
   for (const run of [...graph.runs].sort(newestFirst)) {
-    (runsByIssue.get(run.issue_id) ?? runsByIssue.set(run.issue_id, []).get(run.issue_id)!).push(run);
+    const issue = runIssueId(run);
+    (runsByIssue.get(issue) ?? runsByIssue.set(issue, []).get(issue)!).push(run);
     (runsByAgent.get(run.agent_id) ?? runsByAgent.set(run.agent_id, []).get(run.agent_id)!).push(run);
   }
   const inFlight = (runs: SquadGraphRun[]) =>
@@ -228,6 +257,9 @@ export function buildSquadGraphModel({
   }
   const shownIssues = new Set(shown.map((node) => node.issue.id));
 
+  const restrictedRuns = (runsByIssue.get(RESTRICTED_ISSUE_ID) ?? []).filter((run) => squadAgents.has(run.agent_id));
+  if (restrictedRuns.length > 0) shownIssues.add(RESTRICTED_ISSUE_ID);
+
   const openByRequester = new Map<string, number>();
   for (const node of intake) openByRequester.set(node.requester, (openByRequester.get(node.requester) ?? 0) + 1);
   const requesters = [...openByRequester]
@@ -276,11 +308,17 @@ export function buildSquadGraphModel({
     if (!squadAgents.has(run.agent_id)) continue;
     const state = runFlowState(run.status);
     const to = actorNodeId("agent", run.agent_id);
-    const upstream = run.upstream_agent_id;
-    if (upstream && upstream !== run.agent_id && squadAgents.has(upstream)) {
-      link(actorNodeId("agent", upstream), to, "handoff", state, run.issue_id);
-    } else if (shownIssues.has(run.issue_id)) {
-      link(issueNodeId(run.issue_id), to, "assign", state, run.issue_id);
+    const issue = runIssueId(run);
+    // One hand-off per squad agent whose run caused this one. A run can have
+    // several: every comment folded into it while it waited names its own.
+    let handed = false;
+    for (const source of run.sources) {
+      if (source.agent_id === run.agent_id || !squadAgents.has(source.agent_id)) continue;
+      link(actorNodeId("agent", source.agent_id), to, "handoff", state, issue);
+      handed = true;
+    }
+    if (!handed && shownIssues.has(issue)) {
+      link(run.restricted ? RESTRICTED_NODE_ID : issueNodeId(issue), to, "assign", state, issue);
     }
   }
 
@@ -301,6 +339,16 @@ export function buildSquadGraphModel({
   }
 
   const nodes: SquadGraphNode[] = [...shown];
+  if (restrictedRuns.length > 0) {
+    const states = restrictedRuns.map((run) => runFlowState(run.status));
+    nodes.push({
+      id: RESTRICTED_NODE_ID,
+      kind: "restricted",
+      column: 0,
+      state: states.includes("running") ? "running" : states.includes("queued") ? "queued" : states[0] === "failed" ? "failed" : "done",
+      runs: restrictedRuns,
+    });
+  }
   if (shown.length < intake.length) {
     nodes.push({ id: OVERFLOW_NODE_ID, kind: "overflow", column: 0, state: "idle", hidden: intake.length - shown.length });
   }
@@ -337,7 +385,8 @@ export interface SquadGraphFocus {
 /**
  * What stays lit under a selection and a requester filter; the rest dims.
  * A selected issue lights its whole chain (every edge its work travelled),
- * any other node lights what is one edge away. The filter keeps only edges
+ * as does the restricted node for the work behind it; any other node lights
+ * what is one edge away. The filter keeps only edges
  * carrying that requester's issues. With neither, everything is lit.
  */
 export function squadGraphLit(
@@ -353,7 +402,7 @@ export function squadGraphLit(
   }
 
   const picked = model.nodes.find((node) => node.id === selected);
-  const pickedIssue = picked?.kind === "issue" ? picked.issue.id : null;
+  const pickedIssue = picked?.kind === "issue" ? picked.issue.id : picked?.kind === "restricted" ? RESTRICTED_ISSUE_ID : null;
   if (picked) nodes.add(picked.id);
   for (const edge of model.edges) {
     if (requester && !edge.issues.some((issue) => model.requesterByIssue.get(issue) === requester)) continue;

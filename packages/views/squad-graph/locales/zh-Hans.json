@@ -1,0 +1,54 @@
+{
+  "title": "运行图",
+  "running_count": "{{count}} 个运行中",
+  "expand": "放大运行图",
+  "window": {
+    "hour": "1 小时",
+    "day": "24 小时",
+    "week": "7 天"
+  },
+  "columns": {
+    "issues": "任务",
+    "leader": "队长",
+    "members": "成员",
+    "outcomes": "产出"
+  },
+  "outcome": {
+    "review": "评审中",
+    "done": "已完成",
+    "attention": "需要处理"
+  },
+  "state": {
+    "running": "运行中",
+    "queued": "排队中",
+    "failed": "失败",
+    "done": "已完成",
+    "cancelled": "已取消",
+    "idle": "空闲",
+    "waiting": "等待中"
+  },
+  "requester": {
+    "label": "发起人",
+    "all": "全部",
+    "automation": "自动化"
+  },
+  "more": "还有 {{count}} 个",
+  "empty": "这个时间范围内没有运行。",
+  "error": "运行图加载失败。",
+  "retry": "重试",
+  "truncated": "仅显示最近的活动。",
+  "detail": {
+    "title": "所选节点",
+    "clear": "清除选择",
+    "hint": "选择一个节点查看它的运行。",
+    "runs": "运行",
+    "waiting_for": "等待",
+    "tool_calls": "工具调用：{{count}}",
+    "view_transcript": "查看执行记录"
+  },
+  "restricted": {
+    "title": "无权查看的任务",
+    "runs_other": "{{count}} 次运行",
+    "hint": "你无权查看这些运行所属的任务。"
+  }
+}

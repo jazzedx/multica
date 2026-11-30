@@ -2,17 +2,19 @@
 
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import { CircleCheck, Eye, Hourglass, TriangleAlert, Zap, type IconComponent } from "@multica/ui/icons";
+import { CircleCheck, Eye, Hourglass, Lock, TriangleAlert, Zap, type IconComponent } from "@multica/ui/icons";
 import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { cn } from "@multica/ui/lib/utils";
 import { useReducedMotion } from "@multica/core/appearance";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
+import type { SquadGraphRun } from "@multica/core/squads";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { ActorAvatar } from "../common/actor-avatar";
 import { useT } from "../i18n";
 import { StatusIcon } from "../issues/components/status-icon";
 import { useRunAnimationVisibility } from "../issues/components/use-run-comment-motion";
+import { useSquadGraphT } from "./i18n";
 import { layoutSquadGraph, type PlacedSquadEdge, type SquadGraphSize } from "./squad-graph-layout";
 import {
   NO_REQUESTER,
@@ -23,6 +25,7 @@ import {
   type SquadIssueNode,
   type SquadOutcomeKey,
   type SquadOutcomeNode,
+  type SquadRestrictedNode,
 } from "./squad-graph-model";
 
 /** Fits the object page's reading column without scrolling sideways. */
@@ -121,7 +124,7 @@ export function SquadGraphCanvas({
   /** Makes the "more" node a way to the surface that shows the rest. */
   onShowAll?: () => void;
 }) {
-  const { t } = useT("squads");
+  const { t } = useSquadGraphT();
   const reduced = useReducedMotion();
   const { ref, visible } = useRunAnimationVisibility<HTMLDivElement>();
   const layout = useMemo(() => layoutSquadGraph(model, size), [model, size]);
@@ -139,7 +142,7 @@ export function SquadGraphCanvas({
           className="absolute top-0 truncate text-caption font-medium text-muted-foreground"
           style={{ left: x, width: size.nodeWidth }}
         >
-          {t(($) => $.run_graph.columns[COLUMN_KEYS[column]!])}
+          {t(($) => $.columns[COLUMN_KEYS[column]!])}
         </div>
       ))}
       <svg
@@ -210,10 +213,12 @@ export function SquadGraphCanvas({
                     className={cn(
                       "flex h-full w-full flex-col justify-center gap-0.5 rounded-md border px-2.5 text-left text-caption outline-none transition-colors hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring",
                       NODE_CLASS[node.state],
+                      node.kind === "restricted" && "bg-muted/40",
                       selected === node.id && "border-solid border-foreground ring-1 ring-foreground",
                     )}
                   >
                     {node.kind === "issue" ? <IssueNode node={node} /> : null}
+                    {node.kind === "restricted" ? <RestrictedNode node={node} /> : null}
                     {node.kind === "actor" ? <ActorNode node={node} model={model} /> : null}
                     {node.kind === "outcome" ? <OutcomeNode node={node} /> : null}
                   </button>
@@ -297,7 +302,7 @@ function NodeShell({
 }
 
 function IssueNode({ node }: { node: SquadIssueNode }) {
-  const { t } = useT("squads");
+  const { t } = useSquadGraphT();
   const wsId = useWorkspaceId();
   const { colorOf, iconOf, categoryOf } = useIssueStatuses(wsId);
   const { issue } = node;
@@ -314,7 +319,7 @@ function IssueNode({ node }: { node: SquadIssueNode }) {
         <span className="min-w-0 truncate tabular-nums text-muted-foreground">{issue.identifier}</span>
         {node.waiting ? (
           <Hourglass
-            aria-label={t(($) => $.run_graph.state.waiting)}
+            aria-label={t(($) => $.state.waiting)}
             className="size-3 shrink-0 text-muted-foreground"
           />
         ) : null}
@@ -327,14 +332,30 @@ function IssueNode({ node }: { node: SquadIssueNode }) {
   );
 }
 
+/** The issues the viewer may not see: no title, no identifier, no requester. */
+function RestrictedNode({ node }: { node: SquadRestrictedNode }) {
+  const { t } = useSquadGraphT();
+  return (
+    <>
+      <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+        <Lock aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate">{t(($) => $.restricted.title)}</span>
+      </span>
+      <span className="truncate tabular-nums text-muted-foreground">
+        {t(($) => $.restricted.runs, { count: node.runs.length })}
+      </span>
+    </>
+  );
+}
+
 /** Who asked: a member's avatar, or the automation mark when nobody did. */
 export function RequesterMark({ requester }: { requester: string }) {
-  const { t } = useT("squads");
+  const { t } = useSquadGraphT();
   const { getActorName } = useActorName();
   if (requester === NO_REQUESTER) {
     return (
-      <span title={t(($) => $.run_graph.requester.automation)} className="flex size-4 items-center justify-center text-muted-foreground">
-        <Zap aria-label={t(($) => $.run_graph.requester.automation)} className="size-3" />
+      <span title={t(($) => $.requester.automation)} className="flex size-4 items-center justify-center text-muted-foreground">
+        <Zap aria-label={t(($) => $.requester.automation)} className="size-3" />
       </span>
     );
   }
@@ -346,28 +367,31 @@ export function RequesterMark({ requester }: { requester: string }) {
 }
 
 function ActorNode({ node, model }: { node: SquadActorNode; model: SquadGraphModel }) {
-  const { t } = useT("squads");
+  const { t } = useSquadGraphT();
+  const { t: tSquads } = useT("squads");
   const { actor, current } = node;
-  const identifierOf = (issueId: string | undefined) => (issueId ? model.issueById.get(issueId)?.identifier : undefined) ?? "";
+  /** What a run is on: the issue's identifier, or that it may not be named. */
+  const identifierOf = (run: SquadGraphRun | undefined) =>
+    run?.restricted ? t(($) => $.restricted.title) : ((run && model.issueById.get(run.issue_id)?.identifier) ?? "");
   const inFlight = node.running + node.queued;
 
   let activity: string;
   if (current) {
-    const identifier = identifierOf(current.issue_id);
+    const identifier = identifierOf(current);
     activity =
       node.state === "running"
         ? [identifier, current.last_tool].filter(Boolean).join(" · ")
-        : [t(($) => $.run_graph.state.queued), identifier].filter(Boolean).join(" · ");
+        : [t(($) => $.state.queued), identifier].filter(Boolean).join(" · ");
   } else if (node.state === "failed") {
-    activity = [t(($) => $.run_graph.state.failed), identifierOf(node.runs[0]?.issue_id)].filter(Boolean).join(" · ");
+    activity = [t(($) => $.state.failed), identifierOf(node.runs[0])].filter(Boolean).join(" · ");
   } else if (actor.type === "member") {
-    activity = t(($) => $.member_type.member);
+    activity = tSquads(($) => $.member_type.member);
   } else {
     const presence = actor.presence as keyof typeof PRESENCE_LABEL_KEYS | null;
     activity =
       presence && presence in PRESENCE_LABEL_KEYS
-        ? t(($) => $.members_tab[PRESENCE_LABEL_KEYS[presence]])
-        : t(($) => $.run_graph.state.idle);
+        ? tSquads(($) => $.members_tab[PRESENCE_LABEL_KEYS[presence]])
+        : t(($) => $.state.idle);
   }
 
   return (
@@ -380,7 +404,7 @@ function ActorNode({ node, model }: { node: SquadActorNode; model: SquadGraphMod
         <span className={cn("min-w-0 truncate", ACTIVITY_CLASS[node.state])}>{activity}</span>
         {inFlight > 1 ? (
           <span
-            title={t(($) => $.run_graph.more, { count: inFlight - 1 })}
+            title={t(($) => $.more, { count: inFlight - 1 })}
             className="ml-auto shrink-0 tabular-nums text-muted-foreground"
           >
             +{inFlight - 1}
@@ -392,7 +416,7 @@ function ActorNode({ node, model }: { node: SquadActorNode; model: SquadGraphMod
 }
 
 function OutcomeNode({ node }: { node: SquadOutcomeNode }) {
-  const { t } = useT("squads");
+  const { t } = useSquadGraphT();
   const Icon = OUTCOME_ICON[node.outcome];
   const empty = node.issues.length === 0;
   return (
@@ -403,7 +427,7 @@ function OutcomeNode({ node }: { node: SquadOutcomeNode }) {
           className={cn("size-3.5 shrink-0", empty ? "text-faint-foreground" : OUTCOME_ICON_CLASS[node.outcome])}
         />
         <span className={cn("min-w-0 truncate font-medium", empty ? "text-muted-foreground" : "text-foreground")}>
-          {t(($) => $.run_graph.outcome[node.outcome])}
+          {t(($) => $.outcome[node.outcome])}
         </span>
         <span className="ml-auto shrink-0 tabular-nums text-muted-foreground">{node.issues.length}</span>
       </span>
@@ -415,8 +439,8 @@ function OutcomeNode({ node }: { node: SquadOutcomeNode }) {
 }
 
 function OverflowNode({ hidden, onShowAll }: { hidden: number; onShowAll?: () => void }) {
-  const { t } = useT("squads");
-  const label = t(($) => $.run_graph.more, { count: hidden });
+  const { t } = useSquadGraphT();
+  const label = t(($) => $.more, { count: hidden });
   const className =
     "flex h-full w-full items-center justify-center rounded-md border border-dashed text-caption text-muted-foreground";
   if (!onShowAll) return <div className={className}>{label}</div>;

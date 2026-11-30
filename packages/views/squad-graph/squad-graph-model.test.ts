@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { SquadGraph, SquadGraphIssue, SquadGraphRun } from "@multica/core/squads";
 import {
   OVERFLOW_NODE_ID,
+  RESTRICTED_ISSUE_ID,
+  RESTRICTED_NODE_ID,
   actorNodeId,
   buildSquadGraphModel,
   issueNodeId,
@@ -41,14 +43,15 @@ const run = (id: string, agent: string, on: string, status: string, over: Partia
   runtime_id: "runtime-1",
   issue_id: on,
   status,
+  restricted: false,
   is_leader_task: false,
-  upstream_task_id: null,
-  upstream_agent_id: null,
+  sources: [],
   trigger_author_type: null,
   trigger_author_id: null,
   retry_of_task_id: null,
   rerun_of_task_id: null,
   originator_user_id: null,
+  accountable_user_id: null,
   created_at: new Date(Date.UTC(2026, 10, 30, 10, clock++)).toISOString(),
   started_at: null,
   completed_at: null,
@@ -58,6 +61,20 @@ const run = (id: string, agent: string, on: string, status: string, over: Partia
   last_tool_seq: 0,
   ...over,
 });
+
+/** Caused by a run of each of these agents; the last one wrote the trigger comment. */
+const from = (...agents: string[]): Pick<SquadGraphRun, "sources"> => ({
+  sources: agents.map((id, index) => ({
+    task_id: `${id}-run`,
+    agent_id: id,
+    via: index === agents.length - 1 ? "trigger" : "coalesced",
+    comment_id: null,
+  })),
+});
+
+/** A run on an issue the viewer may not see: no issue, no people. */
+const restricted = (id: string, agent: string, status: string, over: Partial<SquadGraphRun> = {}) =>
+  run(id, agent, "", status, { restricted: true, runtime_id: "", ...over });
 
 const agent = (id: string): SquadGraphMemberInput => ({ type: "agent", id, name: id, role: "", presence: "idle" });
 const ROSTER = [agent("lead"), agent("dev"), agent("qa"), { type: "member", id: "mia", name: "Mia", role: "", presence: null } as const];
@@ -96,7 +113,7 @@ describe("buildSquadGraphModel", () => {
       [issue("1")],
       [
         run("r1", "lead", "1", "completed", { is_leader_task: true }),
-        run("r2", "dev", "1", "running", { upstream_task_id: "r1", upstream_agent_id: "lead", last_tool: "bash" }),
+        run("r2", "dev", "1", "running", { ...from("lead"), last_tool: "bash" }),
       ],
     );
 
@@ -117,9 +134,9 @@ describe("buildSquadGraphModel", () => {
     const { edge } = build(
       [issue("1"), issue("2")],
       [
-        run("r1", "dev", "1", "completed", { upstream_agent_id: "lead" }),
-        run("r2", "dev", "2", "queued", { upstream_agent_id: "lead" }),
-        run("r3", "dev", "2", "failed", { upstream_agent_id: "lead" }),
+        run("r1", "dev", "1", "completed", from("lead")),
+        run("r2", "dev", "2", "queued", from("lead")),
+        run("r3", "dev", "2", "failed", from("lead")),
       ],
     );
     expect(edge(actorNodeId("agent", "lead"), actorNodeId("agent", "dev"))).toMatchObject({ state: "queued", issues: ["1", "2"] });
@@ -129,8 +146,8 @@ describe("buildSquadGraphModel", () => {
     const { edge } = build(
       [issue("1")],
       [
-        run("r1", "lead", "1", "completed", { upstream_agent_id: "dev" }),
-        run("r2", "qa", "1", "queued", { upstream_agent_id: "dev" }),
+        run("r1", "lead", "1", "completed", from("dev")),
+        run("r2", "qa", "1", "queued", from("dev")),
       ],
     );
     expect(edge(actorNodeId("agent", "dev"), actorNodeId("agent", "lead"))?.kind).toBe("handoff");
@@ -138,8 +155,23 @@ describe("buildSquadGraphModel", () => {
   });
 
   it("treats a run caused by an agent outside the squad as coming from the issue", () => {
-    const { edge } = build([issue("1")], [run("r1", "dev", "1", "running", { upstream_agent_id: "stranger" })]);
+    const { edge } = build([issue("1")], [run("r1", "dev", "1", "running", from("stranger"))]);
     expect(edge(issueNodeId("1"), actorNodeId("agent", "dev"))?.kind).toBe("assign");
+  });
+
+  // A queued run that absorbed a second comment answers both; when a person
+  // wrote the newest one, the agents' hand-offs are still what brought it here.
+  it("draws a hand-off from every agent whose run a coalesced run answers", () => {
+    const { edge } = build([issue("1")], [run("r1", "dev", "1", "queued", from("lead", "qa"))]);
+    expect(edge(actorNodeId("agent", "lead"), actorNodeId("agent", "dev"))).toMatchObject({ kind: "handoff", state: "queued" });
+    expect(edge(actorNodeId("agent", "qa"), actorNodeId("agent", "dev"))).toMatchObject({ kind: "handoff", state: "queued" });
+    expect(edge(issueNodeId("1"), actorNodeId("agent", "dev"))).toBeUndefined();
+  });
+
+  it("does not draw an agent's retry of its own run as a hand-off", () => {
+    const { model, edge } = build([issue("1")], [run("r1", "dev", "1", "running", from("dev"))]);
+    expect(edge(issueNodeId("1"), actorNodeId("agent", "dev"))?.kind).toBe("assign");
+    expect(model.edges).toHaveLength(1);
   });
 
   it("marks an issue whose newest run failed and sends it to the attention outcome", () => {
@@ -204,13 +236,57 @@ describe("buildSquadGraphModel", () => {
   });
 });
 
+describe("restricted runs", () => {
+  const scene = () =>
+    build(
+      [issue("1")],
+      [
+        run("r1", "lead", "1", "completed"),
+        restricted("r2", "lead", "completed"),
+        restricted("r3", "dev", "running", from("lead")),
+        restricted("r4", "stranger", "running"),
+      ],
+    );
+
+  it("stands one untitled node in for every issue the viewer may not see", () => {
+    const { model, node, edge } = scene();
+    const hidden = node(RESTRICTED_NODE_ID, "restricted");
+    expect(hidden).toMatchObject({ column: 0, state: "running" });
+    // Only the squad's own agents: a stranger's run has no node to reach.
+    expect(hidden.runs.map((entry) => entry.id)).toEqual(["r3", "r2"]);
+    expect(edge(RESTRICTED_NODE_ID, actorNodeId("agent", "lead"))).toMatchObject({ kind: "assign", issues: [RESTRICTED_ISSUE_ID] });
+    expect(edge(actorNodeId("agent", "lead"), actorNodeId("agent", "dev"))).toMatchObject({
+      kind: "handoff",
+      state: "running",
+      issues: [RESTRICTED_ISSUE_ID],
+    });
+    // The agent is busy whether or not the viewer may know with what.
+    expect(node(actorNodeId("agent", "dev"), "actor")).toMatchObject({ state: "running", running: 1 });
+    // Nobody is named as having asked for it.
+    expect(model.requesters).toEqual([{ id: "jazzed", issues: 1 }]);
+    expect(model.requesterByIssue.has(RESTRICTED_ISSUE_ID)).toBe(false);
+  });
+
+  it("lights the chain behind the restricted node when it is selected", () => {
+    const { model } = scene();
+    const lit = squadGraphLit(model, { selected: RESTRICTED_NODE_ID });
+    expect([...lit.nodes].sort()).toEqual([RESTRICTED_NODE_ID, actorNodeId("agent", "lead"), actorNodeId("agent", "dev")].sort());
+    expect(lit.edges.has(`${issueNodeId("1")}>${actorNodeId("agent", "lead")}`)).toBe(false);
+  });
+
+  it("draws no restricted node when every run is visible", () => {
+    const { model } = build([issue("1")], [run("r1", "lead", "1", "running")]);
+    expect(model.nodes.some((entry) => entry.kind === "restricted")).toBe(false);
+  });
+});
+
 describe("requesters", () => {
-  it("names who asked for an issue: the first run's originator, else the member who created it", () => {
+  it("names who asked for an issue: whoever answers for the run its chain starts at, else the member who created it", () => {
     const { model, node } = build(
       [issue("1"), issue("2"), issue("3", { creator_type: "agent", creator_id: "lead" }), issue("4", { status_category: "done" })],
       [
-        run("r1", "lead", "1", "completed", { originator_user_id: "lin" }),
-        run("r2", "dev", "1", "running", { upstream_agent_id: "lead", originator_user_id: "chen" }),
+        run("r1", "lead", "1", "completed", { originator_user_id: "lin", accountable_user_id: "lin" }),
+        run("r2", "dev", "1", "running", { ...from("lead"), originator_user_id: "chen", accountable_user_id: "chen" }),
         run("r3", "dev", "4", "completed", { originator_user_id: "lin" }),
       ],
     );
@@ -224,6 +300,28 @@ describe("requesters", () => {
       { id: NO_REQUESTER, issues: 1 },
     ]);
     expect(model.requesterByIssue.get("4")).toBe("lin");
+  });
+
+  // A queued run that absorbs a comment takes the commenter's name, so only
+  // the run a chain starts at says who asked.
+  it("does not let a later run in the chain rename the requester", () => {
+    const { node } = build(
+      [issue("1", { creator_id: "lin" }), issue("2", { creator_id: "lin" })],
+      [
+        // The chain's first run is older than the snapshot.
+        run("r1", "dev", "1", "queued", { ...from("lead"), originator_user_id: "chen", accountable_user_id: "chen" }),
+        // An automation started this one; a person's comment came later.
+        run("r2", "lead", "2", "completed"),
+        run("r3", "dev", "2", "queued", { ...from("lead"), originator_user_id: "chen", accountable_user_id: "chen" }),
+      ],
+    );
+    expect(node(issueNodeId("1"), "issue").requester).toBe("lin");
+    expect(node(issueNodeId("2"), "issue").requester).toBe("lin");
+  });
+
+  it("prefers the accountable person of the first run", () => {
+    const { node } = build([issue("1")], [run("r1", "lead", "1", "running", { originator_user_id: null, accountable_user_id: "mia" })]);
+    expect(node(issueNodeId("1"), "issue").requester).toBe("mia");
   });
 
   it("folds other people's issues away before the picked requester's", () => {
@@ -246,10 +344,10 @@ describe("squadGraphLit", () => {
       [issue("1"), issue("2", { creator_id: "lin" }), issue("3", { creator_id: "lin" })],
       [
         run("r1", "lead", "1", "completed"),
-        run("r2", "dev", "1", "running", { upstream_agent_id: "lead" }),
-        run("r3", "qa", "1", "queued", { upstream_agent_id: "dev" }),
+        run("r2", "dev", "1", "running", from("lead")),
+        run("r3", "qa", "1", "queued", from("dev")),
         run("r4", "lead", "2", "completed"),
-        run("r5", "dev", "2", "queued", { upstream_agent_id: "lead" }),
+        run("r5", "dev", "2", "queued", from("lead")),
       ],
     );
   const lead = actorNodeId("agent", "lead");

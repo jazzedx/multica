@@ -16,8 +16,8 @@ import { cn } from "@multica/ui/lib/utils";
 import { SQUAD_GRAPH_WINDOWS, type SquadGraphWindow } from "@multica/core/squads";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { SegmentedToggle } from "../common/segmented-toggle";
-import { useT } from "../i18n";
 import { ObjectPanelSection, ObjectSection, ObjectSectionEmpty } from "../layout/object-page";
+import { useSquadGraphT } from "./i18n";
 import {
   RequesterMark,
   SQUAD_GRAPH_EXPANDED_SIZE,
@@ -52,21 +52,21 @@ const LEGEND = [
  * with a dialog for graphs wider or taller than the reading column.
  */
 export function SquadRunGraphSection({ run }: { run: SquadRunGraph }) {
-  const { t } = useT("squads");
+  const { t } = useSquadGraphT();
   const [expanded, setExpanded] = useState(false);
   const running = run.full?.running ?? 0;
   const quiet = run.status === "ready" && run.graph!.issues.length === 0 && run.graph!.runs.length === 0;
 
   return (
     <ObjectSection
-      title={t(($) => $.run_graph.title)}
-      count={running > 0 ? t(($) => $.run_graph.running_count, { count: running }) : undefined}
+      title={t(($) => $.title)}
+      count={running > 0 ? t(($) => $.running_count, { count: running }) : undefined}
       action={
         <>
           <SegmentedToggle
             value={String(run.windowHours) as `${SquadGraphWindow}`}
             options={SQUAD_GRAPH_WINDOWS.map(
-              (hours) => [String(hours) as `${SquadGraphWindow}`, t(($) => $.run_graph.window[WINDOW_KEYS[hours]])] as const,
+              (hours) => [String(hours) as `${SquadGraphWindow}`, t(($) => $.window[WINDOW_KEYS[hours]])] as const,
             )}
             onChange={(value) => run.setWindowHours(Number(value) as SquadGraphWindow)}
             buttonClassName="px-2 py-0.5 text-caption"
@@ -75,7 +75,7 @@ export function SquadRunGraphSection({ run }: { run: SquadRunGraph }) {
             <DialogTrigger
               render={
                 <IconButton
-                  label={t(($) => $.run_graph.expand)}
+                  label={t(($) => $.expand)}
                   size="icon-sm"
                   className="text-muted-foreground"
                   disabled={run.status !== "ready" || quiet}
@@ -94,15 +94,15 @@ export function SquadRunGraphSection({ run }: { run: SquadRunGraph }) {
       ) : run.status === "error" ? (
         <ObjectSectionEmpty
           icon={TriangleAlert}
-          description={t(($) => $.run_graph.error)}
+          description={t(($) => $.error)}
           action={
             <Button variant="outline" size="sm" onClick={run.retry}>
-              {t(($) => $.run_graph.retry)}
+              {t(($) => $.retry)}
             </Button>
           }
         />
       ) : quiet ? (
-        <ObjectSectionEmpty icon={Workflow} description={t(($) => $.run_graph.empty)} />
+        <ObjectSectionEmpty icon={Workflow} description={t(($) => $.empty)} />
       ) : (
         <div
           className={cn(
@@ -127,14 +127,14 @@ export function SquadRunGraphSection({ run }: { run: SquadRunGraph }) {
  * side panel. Takes no room until something is picked.
  */
 export function SquadRunGraphPanel({ run }: { run: SquadRunGraph }) {
-  const { t } = useT("squads");
+  const { t } = useSquadGraphT();
   if (!run.full || (!run.selected && !run.requester)) return null;
   return (
     <ObjectPanelSection
-      title={t(($) => $.run_graph.detail.title)}
+      title={t(($) => $.detail.title)}
       action={
         <IconButton
-          label={t(($) => $.run_graph.detail.clear)}
+          label={t(($) => $.detail.clear)}
           size="icon-xs"
           className="text-muted-foreground"
           onClick={() => run.setRequester(null)}
@@ -172,7 +172,7 @@ function GraphBody({
   maxIssues: number;
   onShowAll?: () => void;
 }) {
-  const { t } = useT("squads");
+  const { t } = useSquadGraphT();
   const { model, lit } = useGraphView(run, maxIssues);
   if (!model || !lit) return null;
   return (
@@ -192,10 +192,10 @@ function GraphBody({
         {LEGEND.map(([state, line]) => (
           <span key={state} className="flex items-center gap-1.5">
             <span aria-hidden="true" className={cn("w-5 border-t-2", line)} />
-            {t(($) => $.run_graph.state[state])}
+            {t(($) => $.state[state])}
           </span>
         ))}
-        {run.graph?.truncated ? <span className="ml-auto">{t(($) => $.run_graph.truncated)}</span> : null}
+        {run.graph?.truncated ? <span className="ml-auto">{t(($) => $.truncated)}</span> : null}
       </div>
     </>
   );
@@ -211,7 +211,7 @@ function RequesterFilter({
   requester: string | null;
   onChange: (requester: string | null) => void;
 }) {
-  const { t } = useT("squads");
+  const { t } = useSquadGraphT();
   const { getActorName } = useActorName();
   // With one requester there is nothing to tell apart.
   if (model.requesters.length < 2) return null;
@@ -222,10 +222,10 @@ function RequesterFilter({
       active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
     );
   return (
-    <div role="group" aria-label={t(($) => $.run_graph.requester.label)} className="flex flex-wrap items-center gap-1">
-      <span className="mr-1 text-caption text-muted-foreground">{t(($) => $.run_graph.requester.label)}</span>
+    <div role="group" aria-label={t(($) => $.requester.label)} className="flex flex-wrap items-center gap-1">
+      <span className="mr-1 text-caption text-muted-foreground">{t(($) => $.requester.label)}</span>
       <button type="button" aria-pressed={requester === null} className={chip(requester === null)} onClick={() => onChange(null)}>
-        {t(($) => $.run_graph.requester.all)}
+        {t(($) => $.requester.all)}
         <span className="tabular-nums text-muted-foreground">{total}</span>
       </button>
       {model.requesters.map((entry) => (
@@ -238,7 +238,7 @@ function RequesterFilter({
         >
           <RequesterMark requester={entry.id} />
           <span className="min-w-0 truncate">
-            {entry.id === NO_REQUESTER ? t(($) => $.run_graph.requester.automation) : getActorName("member", entry.id)}
+            {entry.id === NO_REQUESTER ? t(($) => $.requester.automation) : getActorName("member", entry.id)}
           </span>
           <span className="tabular-nums text-muted-foreground">{entry.issues}</span>
         </button>
@@ -248,7 +248,7 @@ function RequesterFilter({
 }
 
 function ExpandedGraph({ run }: { run: SquadRunGraph }) {
-  const { t } = useT("squads");
+  const { t } = useSquadGraphT();
   const size = SQUAD_GRAPH_EXPANDED_SIZE;
   const canvasWidth = size.marginLeft + 4 * size.nodeWidth + 3 * size.gapX;
   return (
@@ -260,7 +260,7 @@ function ExpandedGraph({ run }: { run: SquadRunGraph }) {
       style={{ width: `min(calc(100% - 2rem), ${canvasWidth + EXPANDED_DETAIL_WIDTH + EXPANDED_CHROME}px)` }}
     >
       <DialogHeader>
-        <DialogTitle>{t(($) => $.run_graph.title)}</DialogTitle>
+        <DialogTitle>{t(($) => $.title)}</DialogTitle>
       </DialogHeader>
       <div className="flex max-h-[70vh] min-h-0 gap-4">
         <div className="min-w-0 flex-1 space-y-3 overflow-y-auto">
@@ -270,7 +270,7 @@ function ExpandedGraph({ run }: { run: SquadRunGraph }) {
           {run.full && (run.selected || run.requester) ? (
             <SquadGraphDetail model={run.full} selected={run.selected} requester={run.requester} />
           ) : (
-            <p className="text-caption text-muted-foreground">{t(($) => $.run_graph.detail.hint)}</p>
+            <p className="text-caption text-muted-foreground">{t(($) => $.detail.hint)}</p>
           )}
         </aside>
       </div>
