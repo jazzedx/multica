@@ -26,6 +26,7 @@ const run = (over: Partial<SquadGraphRun> = {}): SquadGraphRun => ({
   trigger_author_id: null,
   retry_of_task_id: null,
   rerun_of_task_id: null,
+  originator_user_id: null,
   created_at: "2026-11-30T10:00:00Z",
   started_at: null,
   completed_at: null,
@@ -66,10 +67,18 @@ describe("getSquadGraph", () => {
     expect(String(fetch.mock.calls[0]![0])).toContain("/api/squads/squad-1/graph?window_hours=24");
     expect(parsed.window_hours).toBe(24);
     expect(parsed.truncated).toBe(false);
-    expect(parsed.issues[0]).toMatchObject({ status: "on_hold", blocked_by: [], blocked_count: 0, assignee_id: null });
+    expect(parsed.issues[0]).toMatchObject({
+      status: "on_hold",
+      blocked_by: [],
+      blocked_count: 0,
+      assignee_id: null,
+      creator_type: "",
+      creator_id: null,
+    });
     expect(parsed.runs[0]).toMatchObject({
       status: "paused_by_admin",
       upstream_task_id: null,
+      originator_user_id: null,
       tool_calls: 0,
       last_tool: null,
       last_tool_seq: 0,

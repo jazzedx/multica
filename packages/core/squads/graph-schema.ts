@@ -17,6 +17,8 @@ const SquadGraphIssueSchema = z
     assignee_type: nullable(z.string()),
     assignee_id: nullable(z.string()),
     parent_issue_id: nullable(z.string()),
+    creator_type: z.string().default(""),
+    creator_id: nullable(z.string()),
     assigned_to_squad: z.boolean().default(false),
     blocked_by: z.array(z.string()).default([]),
     blocked_count: z.number().default(0),
@@ -37,6 +39,7 @@ const SquadGraphRunSchema = z
     trigger_author_id: nullable(z.string()),
     retry_of_task_id: nullable(z.string()),
     rerun_of_task_id: nullable(z.string()),
+    originator_user_id: nullable(z.string()),
     created_at: z.string().default(""),
     started_at: nullable(z.string()),
     completed_at: nullable(z.string()),
@@ -67,6 +70,8 @@ export interface SquadGraphIssue {
   assignee_type: string | null;
   assignee_id: string | null;
   parent_issue_id: string | null;
+  creator_type: string;
+  creator_id: string | null;
   /** The squad's own intake, as opposed to an issue its agents were pulled into. */
   assigned_to_squad: boolean;
   /** Blockers that are themselves on the graph. */
@@ -89,6 +94,8 @@ export interface SquadGraphRun {
   trigger_author_id: string | null;
   retry_of_task_id: string | null;
   rerun_of_task_id: string | null;
+  /** The person at the top of the chain that led to this run; null when nobody is. */
+  originator_user_id: string | null;
   created_at: string;
   started_at: string | null;
   completed_at: string | null;
