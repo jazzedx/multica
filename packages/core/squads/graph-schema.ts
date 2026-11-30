@@ -26,21 +26,31 @@ const SquadGraphIssueSchema = z
   })
   .loose();
 
+const SquadGraphRunSourceSchema = z
+  .object({
+    task_id: z.string(),
+    agent_id: z.string(),
+    via: z.string().default(""),
+    comment_id: nullable(z.string()),
+  })
+  .loose();
+
 const SquadGraphRunSchema = z
   .object({
     id: z.string(),
     agent_id: z.string(),
+    restricted: z.boolean().default(false),
     runtime_id: z.string().default(""),
-    issue_id: z.string(),
+    issue_id: z.string().default(""),
     status: z.string().default(""),
     is_leader_task: z.boolean().default(false),
-    upstream_task_id: nullable(z.string()),
-    upstream_agent_id: nullable(z.string()),
+    sources: z.array(SquadGraphRunSourceSchema).default([]),
     trigger_author_type: nullable(z.string()),
     trigger_author_id: nullable(z.string()),
     retry_of_task_id: nullable(z.string()),
     rerun_of_task_id: nullable(z.string()),
     originator_user_id: nullable(z.string()),
+    accountable_user_id: nullable(z.string()),
     created_at: z.string().default(""),
     started_at: nullable(z.string()),
     completed_at: nullable(z.string()),
@@ -82,27 +92,53 @@ export interface SquadGraphIssue {
   updated_at: string;
 }
 
+/** One run that caused another. */
+export interface SquadGraphRunSource {
+  task_id: string;
+  agent_id: string;
+  /**
+   * `trigger` for the comment that started the run, `coalesced` for an earlier
+   * comment folded into it while it waited, `delegated` when no comment names
+   * the upstream. Plain string: a kind this client does not know is still an
+   * upstream.
+   */
+  via: string;
+  comment_id: string | null;
+}
+
 export interface SquadGraphRun {
   id: string;
   agent_id: string;
-  /** Empty from a server that predates it. */
+  /**
+   * A run on an issue in a project the viewer cannot see. It keeps its place
+   * in the chain; `issue_id`, `runtime_id`, the people and the tool fields
+   * are empty.
+   */
+  restricted: boolean;
+  /** Empty on a restricted run. */
   runtime_id: string;
+  /** Empty on a restricted run. */
   issue_id: string;
   status: string;
   is_leader_task: boolean;
-  /** The run whose comment or delegation caused this one. */
-  upstream_task_id: string | null;
-  upstream_agent_id: string | null;
+  /** The runs that caused this one; empty when a person or the assignment did. */
+  sources: SquadGraphRunSource[];
   trigger_author_type: string | null;
   trigger_author_id: string | null;
   retry_of_task_id: string | null;
   rerun_of_task_id: string | null;
-  /** The person at the top of the chain that led to this run; null when nobody is. */
+  /**
+   * The person at the top of the chain that led to this run; null when nobody
+   * is. A queued run that absorbs a later comment takes that comment's
+   * people, so read them from the run a chain starts at.
+   */
   originator_user_id: string | null;
+  accountable_user_id: string | null;
   created_at: string;
   started_at: string | null;
   completed_at: string | null;
   failure_reason: string | null;
+  /** Counted while the run is in flight; zero once it has finished. */
   tool_calls: number;
   last_tool: string | null;
   /** `seq` of `last_tool`; streamed frames at or below it are already counted. */

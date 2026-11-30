@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
+import { setApiInstance } from "../api";
 import { ApiClient } from "../api/client";
 import type { TaskMessagePayload } from "../types";
-import { applyToolCallToSquadGraph, invalidateSquadGraphQueries, squadGraphKeys } from "./graph";
+import { applyToolCallToSquadGraph, fetchSquadGraph, invalidateSquadGraphQueries, squadGraphKeys } from "./graph";
 import type { SquadGraph, SquadGraphRun } from "./graph-schema";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -11,7 +12,8 @@ afterEach(() => vi.unstubAllGlobals());
 const fetchGraph = (body: unknown) => {
   const fetch = vi.fn().mockResolvedValue(Response.json(body));
   vi.stubGlobal("fetch", fetch);
-  return { fetch, graph: new ApiClient("https://api.example.test").getSquadGraph("squad-1", 24) };
+  setApiInstance(new ApiClient("https://api.example.test"));
+  return { fetch, graph: fetchSquadGraph("squad-1", 24) };
 };
 
 const run = (over: Partial<SquadGraphRun> = {}): SquadGraphRun => ({
@@ -20,14 +22,15 @@ const run = (over: Partial<SquadGraphRun> = {}): SquadGraphRun => ({
   runtime_id: "runtime-1",
   issue_id: "issue-1",
   status: "running",
+  restricted: false,
   is_leader_task: false,
-  upstream_task_id: null,
-  upstream_agent_id: null,
+  sources: [],
   trigger_author_type: null,
   trigger_author_id: null,
   retry_of_task_id: null,
   rerun_of_task_id: null,
   originator_user_id: null,
+  accountable_user_id: null,
   created_at: "2026-11-30T10:00:00Z",
   started_at: null,
   completed_at: null,
@@ -56,12 +59,15 @@ const frame = (over: Partial<TaskMessagePayload> = {}): TaskMessagePayload => ({
   ...over,
 });
 
-describe("getSquadGraph", () => {
+describe("fetchSquadGraph", () => {
   it("asks for the window and fills what an older server leaves out", async () => {
     const { fetch, graph: result } = fetchGraph({
       squad_id: "squad-1",
       issues: [{ id: "issue-1", identifier: "MUL-1", status: "on_hold", extra: true }],
-      runs: [{ id: "run-1", agent_id: "agent-1", issue_id: "issue-1", status: "paused_by_admin" }],
+      runs: [
+        { id: "run-1", agent_id: "agent-1", issue_id: "issue-1", status: "paused_by_admin" },
+        { id: "run-2", agent_id: "agent-2", restricted: true, sources: [{ task_id: "run-1", agent_id: "agent-1", via: "relayed" }] },
+      ],
     });
     const parsed = await result;
 
@@ -78,12 +84,21 @@ describe("getSquadGraph", () => {
     });
     expect(parsed.runs[0]).toMatchObject({
       status: "paused_by_admin",
+      restricted: false,
       runtime_id: "",
-      upstream_task_id: null,
+      sources: [],
       originator_user_id: null,
+      accountable_user_id: null,
       tool_calls: 0,
       last_tool: null,
       last_tool_seq: 0,
+    });
+    // A restricted run has no issue, and a source kind this client has never
+    // heard of is still an upstream.
+    expect(parsed.runs[1]).toMatchObject({
+      restricted: true,
+      issue_id: "",
+      sources: [{ task_id: "run-1", agent_id: "agent-1", via: "relayed", comment_id: null }],
     });
   });
 
@@ -93,6 +108,7 @@ describe("getSquadGraph", () => {
     ["a missing squad id", { issues: [], runs: [] }],
     ["runs that are not a list", { squad_id: "squad-1", runs: "none" }],
     ["a run without an agent", { squad_id: "squad-1", runs: [{ id: "run-1", issue_id: "issue-1" }] }],
+    ["a source without a run", { squad_id: "squad-1", runs: [{ id: "run-1", agent_id: "agent-1", sources: [{ via: "trigger" }] }] }],
   ])("fails for %s", async (_name, body) => {
     await expect(fetchGraph(body).graph).rejects.toThrow("malformed");
   });

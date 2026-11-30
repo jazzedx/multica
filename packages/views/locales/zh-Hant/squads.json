@@ -169,54 +169,5 @@
       "role_testing": "測試",
       "role_product": "產品"
     }
-  },
-  "run_graph": {
-    "title": "執行圖",
-    "running_count": "{{count}} 個執行中",
-    "expand": "放大執行圖",
-    "window": {
-      "hour": "1 小時",
-      "day": "24 小時",
-      "week": "7 天"
-    },
-    "columns": {
-      "issues": "任務",
-      "leader": "隊長",
-      "members": "成員",
-      "outcomes": "產出"
-    },
-    "outcome": {
-      "review": "審查中",
-      "done": "已完成",
-      "attention": "需要處理"
-    },
-    "state": {
-      "running": "執行中",
-      "queued": "排隊中",
-      "failed": "失敗",
-      "done": "已完成",
-      "cancelled": "已取消",
-      "idle": "閒置",
-      "waiting": "等待中"
-    },
-    "requester": {
-      "label": "發起人",
-      "all": "全部",
-      "automation": "自動化"
-    },
-    "more": "還有 {{count}} 個",
-    "empty": "這個時間範圍內沒有執行。",
-    "error": "執行圖載入失敗。",
-    "retry": "重試",
-    "truncated": "僅顯示最近的活動。",
-    "detail": {
-      "title": "所選節點",
-      "clear": "清除選擇",
-      "hint": "選擇一個節點查看它的執行。",
-      "runs": "執行",
-      "waiting_for": "等待",
-      "tool_calls": "工具呼叫：{{count}}",
-      "view_transcript": "查看執行記錄"
-    }
   }
 }

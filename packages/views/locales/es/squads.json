@@ -171,54 +171,5 @@
       "role_testing": "Pruebas",
       "role_product": "Producto"
     }
-  },
-  "run_graph": {
-    "title": "Grafo de ejecución",
-    "running_count": "{{count}} en ejecución",
-    "expand": "Ampliar grafo",
-    "window": {
-      "hour": "1 h",
-      "day": "24 h",
-      "week": "7 d"
-    },
-    "columns": {
-      "issues": "Tareas",
-      "leader": "Líder",
-      "members": "Miembros",
-      "outcomes": "Resultados"
-    },
-    "outcome": {
-      "review": "En revisión",
-      "done": "Hecho",
-      "attention": "Requiere atención"
-    },
-    "state": {
-      "running": "En ejecución",
-      "queued": "En cola",
-      "failed": "Fallo",
-      "done": "Hecho",
-      "cancelled": "Cancelado",
-      "idle": "Inactivo",
-      "waiting": "En espera"
-    },
-    "requester": {
-      "label": "Solicitado por",
-      "all": "Todos",
-      "automation": "Automatización"
-    },
-    "more": "{{count}} más",
-    "empty": "No hay ejecuciones en este periodo.",
-    "error": "No se pudo cargar el grafo de ejecución.",
-    "retry": "Reintentar",
-    "truncated": "Solo se muestra la actividad más reciente.",
-    "detail": {
-      "title": "Selección",
-      "clear": "Borrar selección",
-      "hint": "Selecciona un nodo para ver sus ejecuciones.",
-      "runs": "Ejecuciones",
-      "waiting_for": "Esperando a",
-      "tool_calls": "Llamadas a herramientas: {{count}}",
-      "view_transcript": "Ver transcripción"
-    }
   }
 }

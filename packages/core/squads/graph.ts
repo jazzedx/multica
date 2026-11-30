@@ -1,10 +1,10 @@
 import { useCallback } from "react";
 import { queryOptions, useQueryClient } from "@tanstack/react-query";
-import { api } from "../api";
+import { api, parseWithFallback } from "../api";
 import { useWSEvent } from "../realtime/hooks";
 import type { IssueUpdatedPayload, TaskMessagePayload } from "../types";
 import { squadGraphKeys } from "./graph-keys";
-import type { SquadGraph } from "./graph-schema";
+import { SquadGraphSchema, type SquadGraph } from "./graph-schema";
 
 export { squadGraphKeys, invalidateSquadGraphQueries } from "./graph-keys";
 
@@ -12,13 +12,26 @@ export { squadGraphKeys, invalidateSquadGraphQueries } from "./graph-keys";
 export const SQUAD_GRAPH_WINDOWS = [1, 24, 168] as const;
 export type SquadGraphWindow = (typeof SQUAD_GRAPH_WINDOWS)[number];
 
+/**
+ * The issues and runs a squad's run graph draws. A body that does not parse
+ * fails the request: an empty fallback would read as a quiet squad.
+ */
+export async function fetchSquadGraph(squadId: string, windowHours: SquadGraphWindow): Promise<SquadGraph> {
+  const raw = await api.request(`/api/squads/${squadId}/graph?window_hours=${windowHours}`);
+  const parsed = parseWithFallback<SquadGraph | null>(raw, SquadGraphSchema, null, {
+    endpoint: "GET /api/squads/:id/graph",
+  });
+  if (!parsed) throw new Error("GET /api/squads/:id/graph returned a malformed body");
+  return parsed;
+}
+
 // Task events invalidate this through use-realtime-sync and issue events
 // through useSquadGraphLive; the staleTime is the tab-focus safety net the
 // members status uses too.
 export function squadGraphOptions(wsId: string, squadId: string, windowHours: SquadGraphWindow) {
   return queryOptions({
     queryKey: squadGraphKeys.window(wsId, squadId, windowHours),
-    queryFn: () => api.getSquadGraph(squadId, windowHours),
+    queryFn: () => fetchSquadGraph(squadId, windowHours),
     enabled: !!wsId && !!squadId,
     staleTime: 30 * 1000,
     refetchOnWindowFocus: true,

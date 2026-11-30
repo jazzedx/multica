@@ -171,54 +171,5 @@
       "role_testing": "Testing",
       "role_product": "Product"
     }
-  },
-  "run_graph": {
-    "title": "Run graph",
-    "running_count": "{{count}} running",
-    "expand": "Expand graph",
-    "window": {
-      "hour": "1h",
-      "day": "24h",
-      "week": "7d"
-    },
-    "columns": {
-      "issues": "Issues",
-      "leader": "Leader",
-      "members": "Members",
-      "outcomes": "Outcomes"
-    },
-    "outcome": {
-      "review": "In review",
-      "done": "Done",
-      "attention": "Needs attention"
-    },
-    "state": {
-      "running": "Running",
-      "queued": "Queued",
-      "failed": "Failed",
-      "done": "Done",
-      "cancelled": "Cancelled",
-      "idle": "Idle",
-      "waiting": "Waiting"
-    },
-    "requester": {
-      "label": "Requested by",
-      "all": "All",
-      "automation": "Automation"
-    },
-    "more": "{{count}} more",
-    "empty": "No runs in this time window.",
-    "error": "Couldn't load the run graph.",
-    "retry": "Retry",
-    "truncated": "Showing the most recent activity only.",
-    "detail": {
-      "title": "Selection",
-      "clear": "Clear selection",
-      "hint": "Select a node to see its runs.",
-      "runs": "Runs",
-      "waiting_for": "Waiting for",
-      "tool_calls": "Tool calls: {{count}}",
-      "view_transcript": "View transcript"
-    }
   }
 }
