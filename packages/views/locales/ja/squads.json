@@ -169,5 +169,54 @@
       "role_testing": "テスト",
       "role_product": "プロダクト"
     }
+  },
+  "run_graph": {
+    "title": "実行グラフ",
+    "running_count": "{{count}} 件実行中",
+    "expand": "グラフを拡大",
+    "window": {
+      "hour": "1時間",
+      "day": "24時間",
+      "week": "7日"
+    },
+    "columns": {
+      "issues": "タスク",
+      "leader": "リーダー",
+      "members": "メンバー",
+      "outcomes": "結果"
+    },
+    "outcome": {
+      "review": "レビュー中",
+      "done": "完了",
+      "attention": "要対応"
+    },
+    "state": {
+      "running": "実行中",
+      "queued": "待機中",
+      "failed": "失敗",
+      "done": "完了",
+      "cancelled": "キャンセル済み",
+      "idle": "アイドル",
+      "waiting": "待ち"
+    },
+    "requester": {
+      "label": "依頼者",
+      "all": "すべて",
+      "automation": "自動化"
+    },
+    "more": "他 {{count}} 件",
+    "empty": "この期間に実行はありません。",
+    "error": "実行グラフを読み込めませんでした。",
+    "retry": "再試行",
+    "truncated": "最近のアクティビティのみ表示しています。",
+    "detail": {
+      "title": "選択中",
+      "clear": "選択を解除",
+      "hint": "ノードを選択すると実行を確認できます。",
+      "runs": "実行",
+      "waiting_for": "待ち先",
+      "tool_calls": "ツール呼び出し: {{count}}",
+      "view_transcript": "トランスクリプトを表示"
+    }
   }
 }

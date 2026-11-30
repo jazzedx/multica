@@ -100,6 +100,7 @@ import { toast } from "sonner";
 import type { Issue, Squad, SquadHandoffMode, SquadMember, SquadMemberStatus, Agent, MemberWithUser } from "@multica/core/types";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { SquadBriefsSection, SquadHandoffSection } from "./squad-handoff-sections";
+import { SquadRunGraphPanel, SquadRunGraphSection, useSquadRunGraph } from "../../squad-graph";
 
 const RECENT_WORK_LIMIT = 5;
 
@@ -140,6 +141,7 @@ export function SquadDetailPage() {
     for (const s of memberStatusResp?.members ?? []) map.set(s.member_id, s);
     return map;
   }, [memberStatusResp]);
+  const runGraph = useSquadRunGraph({ wsId, squadId, leaderId: squad?.leader_id, members, memberStatusById });
 
   const { data: recentWork, isPending: recentWorkPending } = useQuery({
     queryKey: [...workspaceKeys.squads(wsId), squadId, "recent-issues"],
@@ -382,17 +384,20 @@ export function SquadDetailPage() {
         </>
       }
       panel={
-        <ObjectPanelSection title={tLayout(($) => $.object_page.properties)}>
-          <SquadProperties
-            squad={squad}
-            members={members}
-            canManage={canManage && !archived}
-            isArchived={isArchived}
-            getEntityName={getEntityName}
-            onSetLeader={(id) => setLeaderMut.mutate(id)}
-            setLeaderPending={setLeaderMut.isPending}
-          />
-        </ObjectPanelSection>
+        <div className="space-y-4">
+          <ObjectPanelSection title={tLayout(($) => $.object_page.properties)}>
+            <SquadProperties
+              squad={squad}
+              members={members}
+              canManage={canManage && !archived}
+              isArchived={isArchived}
+              getEntityName={getEntityName}
+              onSetLeader={(id) => setLeaderMut.mutate(id)}
+              setLeaderPending={setLeaderMut.isPending}
+            />
+          </ObjectPanelSection>
+          <SquadRunGraphPanel run={runGraph} />
+        </div>
       }
     >
       <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
@@ -448,6 +453,8 @@ export function SquadDetailPage() {
             ) : undefined
           }
         />
+
+        <SquadRunGraphSection run={runGraph} />
 
         <SquadMembersSection
           members={members}

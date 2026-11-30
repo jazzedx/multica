@@ -100,6 +100,12 @@ vi.mock("../../editor/title-editor", () => ({
     />
   ),
 }));
+// The run graph has its own tests; here it would need a live socket.
+vi.mock("../../squad-graph", () => ({
+  useSquadRunGraph: () => ({}),
+  SquadRunGraphSection: () => null,
+  SquadRunGraphPanel: () => null,
+}));
 vi.mock("@multica/ui/lib/clipboard", () => ({ copyText: mocks.copyText }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 

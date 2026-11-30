@@ -29,6 +29,8 @@ export interface PlacedSquadEdge extends SquadGraphEdge {
   path: string;
   /** Where the edge arrives, for the end marker. */
   end: { x: number; y: number };
+  /** The curve's midpoint, where a count sits. */
+  mid: { x: number; y: number };
 }
 
 export interface SquadGraphLayout {
@@ -76,6 +78,7 @@ export function layoutSquadGraph(model: SquadGraphModel, size: SquadGraphSize): 
     const paired = ids.has(`${edge.to}>${edge.from}`);
     let path: string;
     let end: { x: number; y: number };
+    let mid: { x: number; y: number };
     if (from.column === to.column) {
       // Within a column the edge bows out to the side that has room: issues to
       // the left margin, everyone else into the gap on the right.
@@ -87,6 +90,8 @@ export function layoutSquadGraph(model: SquadGraphModel, size: SquadGraphSize): 
       const y2 = to.y + half - (paired ? PAIR_OFFSET : 0);
       path = curve(x, y1, x + reach, x + reach, x, y2);
       end = { x, y: y2 };
+      // Both control points sit `reach` out, so the curve peaks at 3/4 of it.
+      mid = { x: x + reach * 0.75, y: (y1 + y2) / 2 };
     } else {
       const forward = from.column < to.column;
       const x1 = forward ? from.x + size.nodeWidth : from.x;
@@ -97,8 +102,9 @@ export function layoutSquadGraph(model: SquadGraphModel, size: SquadGraphSize): 
       const bend = (size.gapX / 2 + 4) * (forward ? 1 : -1);
       path = curve(x1, y1, x1 + bend, x2 - bend, x2, y2);
       end = { x: x2, y: y2 };
+      mid = { x: (x1 + x2) / 2, y: (y1 + y2) / 2 };
     }
-    edges.push({ ...edge, path, end });
+    edges.push({ ...edge, path, end, mid });
   }
 
   return {

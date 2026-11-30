@@ -9,7 +9,7 @@ const node = (id: string, column: 0 | 1 | 2 | 3) => ({ id, column, state: "idle"
 const edge = (from: string, to: string): SquadGraphEdge => ({ id: `${from}>${to}`, from, to, kind: "handoff", state: "done", issues: [] });
 
 function layout(nodes: SquadGraphNode[], edges: SquadGraphEdge[] = []) {
-  const model: SquadGraphModel = { nodes, edges, running: 0, requesters: [], requesterByIssue: new Map() };
+  const model: SquadGraphModel = { nodes, edges, running: 0, requesters: [], requesterByIssue: new Map(), issueById: new Map() };
   const result = layoutSquadGraph(model, SIZE);
   const at = (id: string) => result.nodes.find((placed) => placed.id === id)!;
   const path = (from: string, to: string) => result.edges.find((placed) => placed.from === from && placed.to === to)!;
@@ -37,6 +37,7 @@ describe("layoutSquadGraph", () => {
     const { path } = layout([node("lead", 1), node("m1", 2)], [edge("lead", "m1")]);
     expect(path("lead", "m1").path).toBe("M 236 44 C 250 44, 242 44, 256 44");
     expect(path("lead", "m1").end).toEqual({ x: 256, y: 44 });
+    expect(path("lead", "m1").mid).toEqual({ x: 246, y: 44 });
   });
 
   it("draws a hand-off and the report back as two lanes", () => {

@@ -105,6 +105,8 @@ export interface SquadGraphModel {
   requesters: SquadGraphRequester[];
   /** Requester of every issue on the graph, closed ones included. */
   requesterByIssue: Map<string, string>;
+  /** Every issue in the snapshot, for naming the one a run belongs to. */
+  issueById: Map<string, SquadGraphIssue>;
 }
 
 /** The requester of work nobody asked for in person, such as an autopilot's. */
@@ -321,6 +323,7 @@ export function buildSquadGraphModel({
     running: graph.runs.filter((run) => runFlowState(run.status) === "running").length,
     requesters,
     requesterByIssue,
+    issueById: new Map(graph.issues.map((issue) => [issue.id, issue])),
   };
 }
 

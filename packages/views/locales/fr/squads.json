@@ -171,5 +171,54 @@
       "role_testing": "Tests",
       "role_product": "Produit"
     }
+  },
+  "run_graph": {
+    "title": "Graphe d'exécution",
+    "running_count": "{{count}} en cours",
+    "expand": "Agrandir le graphe",
+    "window": {
+      "hour": "1 h",
+      "day": "24 h",
+      "week": "7 j"
+    },
+    "columns": {
+      "issues": "Tâches",
+      "leader": "Chef",
+      "members": "Membres",
+      "outcomes": "Résultats"
+    },
+    "outcome": {
+      "review": "En relecture",
+      "done": "Terminé",
+      "attention": "À traiter"
+    },
+    "state": {
+      "running": "En cours",
+      "queued": "En file d'attente",
+      "failed": "Échec",
+      "done": "Terminé",
+      "cancelled": "Annulé",
+      "idle": "Inactif",
+      "waiting": "En attente"
+    },
+    "requester": {
+      "label": "Demandé par",
+      "all": "Tous",
+      "automation": "Automatisation"
+    },
+    "more": "{{count}} de plus",
+    "empty": "Aucune exécution sur cette période.",
+    "error": "Impossible de charger le graphe d'exécution.",
+    "retry": "Réessayer",
+    "truncated": "Seule l'activité la plus récente est affichée.",
+    "detail": {
+      "title": "Sélection",
+      "clear": "Effacer la sélection",
+      "hint": "Sélectionnez un nœud pour voir ses exécutions.",
+      "runs": "Exécutions",
+      "waiting_for": "En attente de",
+      "tool_calls": "Appels d'outils : {{count}}",
+      "view_transcript": "Voir la transcription"
+    }
   }
 }
