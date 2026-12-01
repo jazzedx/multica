@@ -115,6 +115,7 @@ export const issueKeys = {
   /** All Project Gantt queries — prefix-match key for cross-project invalidation. */
   projectGanttAll: (wsId: string) =>
     [...issueKeys.all(wsId), "project-gantt"] as const,
+  overview: (wsId: string) => [...issueKeys.all(wsId), "overview"] as const,
   /**
    * Per-project Gantt issue list (scheduled-only). Uses its own cache key
    * rather than reusing the bucketed `myList` cache so WS handlers and
@@ -390,6 +391,32 @@ export function issueListOptions(wsId: string, sort?: IssueSortParam) {
     queryFn: () => fetchFirstPages({}, sort),
     select: flattenIssueBuckets,
     placeholderData: keepPreviousData,
+  });
+}
+
+const WORKSPACE_OVERVIEW_PAGE_SIZE = 100;
+const WORKSPACE_OVERVIEW_MAX_ISSUES = 10_000;
+
+async function fetchWorkspaceOverviewIssues(wsId: string) {
+  const issues: Issue[] = [];
+  for (let offset = 0; offset < WORKSPACE_OVERVIEW_MAX_ISSUES;) {
+    const page = await api.listIssues({
+      workspace_id: wsId,
+      limit: WORKSPACE_OVERVIEW_PAGE_SIZE,
+      offset,
+    });
+    issues.push(...page.issues);
+    if (page.issues.length < WORKSPACE_OVERVIEW_PAGE_SIZE || issues.length >= page.total) break;
+    offset += page.issues.length;
+  }
+  return issues;
+}
+
+export function workspaceOverviewIssuesOptions(wsId: string) {
+  return queryOptions({
+    queryKey: issueKeys.overview(wsId),
+    queryFn: () => fetchWorkspaceOverviewIssues(wsId),
+    enabled: !!wsId,
   });
 }
 

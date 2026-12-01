@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "Resumen",
     "inbox": "Bandeja de entrada",
     "chat": "Chat",
     "my_issues": "Mis tareas",
@@ -196,7 +197,11 @@
       "guest_badge": "Invitado",
       "guest_badge_hint": "Puedes ver y comentar los proyectos compartidos contigo.",
       "involved": "Mis tareas",
-      "shared_projects": "Compartidos contigo"
+      "shared_projects": "Compartidos contigo",
+      "boards": "Tableros",
+      "board_agents": "Relaciones entre agentes",
+      "board_squads": "Vista de escuadrones",
+      "board_tasks": "Vista de tareas"
     },
     "team": {
       "new_agent": "Nuevo agente",

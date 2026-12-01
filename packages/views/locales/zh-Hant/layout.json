@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "總覽",
     "inbox": "收件箱",
     "chat": "聊天",
     "my_issues": "我的任務",
@@ -192,7 +193,11 @@
       "guest_badge": "訪客",
       "guest_badge_hint": "你可以查看和評論分享給你的專案。",
       "involved": "我參與的",
-      "shared_projects": "分享給你的專案"
+      "shared_projects": "分享給你的專案",
+      "boards": "看板",
+      "board_agents": "智能體關係協同",
+      "board_squads": "小隊視角",
+      "board_tasks": "任務視角"
     },
     "team": {
       "new_agent": "新建 AI 代理",

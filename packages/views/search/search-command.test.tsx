@@ -524,6 +524,23 @@ describe("SearchCommand", () => {
       }
     });
 
+    it("keeps the Web-only Overview page out of desktop search", async () => {
+      Object.defineProperty(window, "desktopAPI", {
+        configurable: true,
+        value: { pickDirectory: vi.fn() },
+      });
+      try {
+        const user = userEvent.setup();
+        renderSearch();
+        await user.type(input(), enLayout.nav.overview);
+
+        await waitFor(() => expect(input().value).toBe(enLayout.nav.overview));
+        expect(renderedValues()).not.toContain("page:overview");
+      } finally {
+        Reflect.deleteProperty(window, "desktopAPI");
+      }
+    });
+
     it("leaves Apps out when the server has no connected apps", async () => {
       composio.available = false;
       const user = userEvent.setup();
