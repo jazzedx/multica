@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { ChevronRight, PanelRight, type IconComponent } from "@multica/ui/icons";
-import { Button } from "@multica/ui/components/ui/button";
+import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import {
@@ -23,6 +23,7 @@ import { useIsMobile } from "@multica/ui/hooks/use-mobile";
 import { cn } from "@multica/ui/lib/utils";
 import { ActionShortcutKeycaps } from "../common/shortcut-keycaps";
 import { useT } from "../i18n";
+import { AppLink } from "../navigation";
 import { useRestoredScrollRef } from "../platform/scroll-restoration";
 import {
   AnimatedRightSidebar,
@@ -336,6 +337,8 @@ export function ObjectSection({
   );
 }
 
+const SECTION_ACTION = "h-7 gap-1.5 px-2 text-muted-foreground";
+
 /** A quiet text action for a section title: icon plus a short verb. */
 export function ObjectSectionAction({
   icon: Icon,
@@ -344,15 +347,25 @@ export function ObjectSectionAction({
   ...props
 }: Omit<ComponentProps<typeof Button>, "variant" | "size"> & { icon?: IconComponent }) {
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className={cn("h-7 gap-1.5 px-2 text-muted-foreground", className)}
-      {...props}
-    >
+    <Button variant="ghost" size="sm" className={cn(SECTION_ACTION, className)} {...props}>
       {Icon ? <Icon className="size-3.5" /> : null}
       {children}
     </Button>
+  );
+}
+
+/** The same, for a destination: a link, so it can be opened in a new tab. */
+export function ObjectSectionLink({
+  icon: Icon,
+  children,
+  className,
+  ...props
+}: ComponentProps<typeof AppLink> & { icon?: IconComponent }) {
+  return (
+    <AppLink className={cn(buttonVariants({ variant: "ghost", size: "sm" }), SECTION_ACTION, className)} {...props}>
+      {Icon ? <Icon className="size-3.5" /> : null}
+      {children}
+    </AppLink>
   );
 }
 

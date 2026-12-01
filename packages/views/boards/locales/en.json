@@ -1,0 +1,138 @@
+{
+  "title": "Collaboration",
+  "nav": {
+    "section": "Collaboration",
+    "agents": "Agent collaboration",
+    "squads": "Squad collaboration",
+    "tasks": "Issue progress"
+  },
+  "tabs": {
+    "agents": "Agents",
+    "squads": "Squads",
+    "tasks": "Issues"
+  },
+  "window": {
+    "hour": "1 hour",
+    "day": "24 hours",
+    "week": "7 days"
+  },
+  "as_of": "As of {{time}}",
+  "summary": {
+    "running": "Running",
+    "queued": "Queued",
+    "attention": "Needs attention",
+    "handoffs": "Handoffs",
+    "agents": "Agents with runs",
+    "unattached": "Runs outside issues",
+    "unattached_hint": "Chats, autopilots and quick creates. Not drawn.",
+    "show_attention": "Show the issues that need attention",
+    "outside_running_one": "+{{count}} outside issues",
+    "outside_running_other": "+{{count}} outside issues",
+    "outside_failed_one": "{{count}} failed",
+    "outside_failed_other": "{{count}} failed"
+  },
+  "columns": {
+    "requesters": "Requested by",
+    "agents": "Agents",
+    "squads": "Squads",
+    "members": "Members",
+    "outcomes": "Outcomes"
+  },
+  "outcome": {
+    "review": "In review",
+    "done": "Done",
+    "attention": "Needs attention"
+  },
+  "state": {
+    "running": "Running",
+    "queued": "Queued",
+    "failed": "Failed",
+    "done": "Done",
+    "cancelled": "Cancelled",
+    "waiting": "Waiting"
+  },
+  "standing": {
+    "attention": "Needs attention",
+    "review": "In review",
+    "running": "Running",
+    "queued": "Queued",
+    "backlog": "No runs in range"
+  },
+  "no_squad": "No squad",
+  "unknown_squad": "Unknown squad",
+  "leader": "Leader",
+  "automation": "Automation",
+  "all_requesters": "All",
+  "restricted": "Issue you cannot see",
+  "restricted_issues": {
+    "title": "Restricted issues",
+    "hint": "You don't have access to the issues these runs belong to."
+  },
+  "counts": {
+    "issues_one": "{{count}} issue",
+    "issues_other": "{{count}} issues",
+    "runs_one": "{{count}} run",
+    "runs_other": "{{count}} runs",
+    "running_one": "{{count}} running",
+    "running_other": "{{count}} running",
+    "queued_one": "{{count}} queued",
+    "queued_other": "{{count}} queued",
+    "agents_one": "{{count}} agent",
+    "agents_other": "{{count}} agents",
+    "attention_one": "{{count}} needs attention",
+    "attention_other": "{{count}} need attention",
+    "more_one": "{{count}} more",
+    "more_other": "{{count}} more"
+  },
+  "detail": {
+    "title": "Selection",
+    "hint": "Select a node to see what is behind it.",
+    "clear": "Clear selection",
+    "issues": "Issues",
+    "agents": "Agents",
+    "open_squad": "Open squad",
+    "open_agent": "Open agent",
+    "open_issues": "Open issues",
+    "failed_runs": "Failed runs",
+    "internal_handoffs": "Handoffs inside the squad",
+    "show_all_runs": "Show all {{count}} runs",
+    "guest": "Not a member of this squad",
+    "waiting_for": "Waiting for",
+    "tool_calls": "Tool calls: {{count}}",
+    "view_transcript": "View transcript"
+  },
+  "tasks": {
+    "columns": {
+      "task": "Issue",
+      "progress": "Sub-issues",
+      "agents": "Agents",
+      "runs": "Runs",
+      "time": "Run time",
+      "handoffs": "Handoffs",
+      "last": "Last activity"
+    },
+    "failed_runs_one": "{{count}} failed",
+    "failed_runs_other": "{{count}} failed",
+    "empty": "No issue has agent work in this time range.",
+    "timeline_hint": "A bar is one run, as wide as it took. The thin line before it is the wait in the queue. A line between lanes is a handoff.",
+    "timeline_empty": "No runs yet.",
+    "timeline_aria": "Runs of {{identifier}} over time",
+    "wait": "Queued wait",
+    "waited": "Waited {{span}}",
+    "ran": "Ran {{span}}",
+    "selected_run": "Selected run"
+  },
+  "squad": {
+    "title": "Run graph",
+    "close": "Close run graph",
+    "fold": "Show fewer issues",
+    "empty": "No runs in this time range.",
+    "error": "Couldn't load the run graph."
+  },
+  "empty": "No runs on issues in this time range.",
+  "empty_unattached_one": "{{count}} run in this time range, not on an issue.",
+  "empty_unattached_other": "{{count}} runs in this time range, none on an issue.",
+  "error": "The boards failed to load.",
+  "retry": "Retry",
+  "truncated": "Showing recent activity only."
+}

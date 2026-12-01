@@ -22,6 +22,7 @@ import {
   ObjectProperty,
   ObjectSection,
   ObjectSectionAction,
+  ObjectSectionLink,
   ObjectSectionCard,
   ObjectSectionEmpty,
 } from "../../layout/object-page";
@@ -42,6 +43,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  Workflow,
 } from "@multica/ui/icons";
 import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -100,6 +102,8 @@ import { toast } from "sonner";
 import type { Issue, Squad, SquadHandoffMode, SquadMember, SquadMemberStatus, Agent, MemberWithUser } from "@multica/core/types";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { SquadBriefsSection, SquadHandoffSection } from "./squad-handoff-sections";
+import { squadBoardSearch } from "../../boards/board-views";
+import { useBoardsT } from "../../boards/i18n";
 
 const RECENT_WORK_LIMIT = 5;
 
@@ -452,6 +456,7 @@ export function SquadDetailPage() {
         <SquadMembersSection
           members={members}
           memberStatusById={memberStatusById}
+          runGraphHref={`${p.boards()}${squadBoardSearch(squad.id)}`}
           canManage={canManage && !archived}
           isLeader={isLeader}
           isArchived={isArchived}
@@ -593,6 +598,7 @@ const SQUAD_STATUS_LABEL_KEYS = {
 function SquadMembersSection({
   members,
   memberStatusById,
+  runGraphHref,
   canManage,
   isLeader,
   isArchived,
@@ -605,6 +611,8 @@ function SquadMembersSection({
 }: {
   members: SquadMember[];
   memberStatusById: Map<string, SquadMemberStatus>;
+  /** The squads board with this squad's run graph open. */
+  runGraphHref: string;
   // When false, add/leader/remove controls and role editing are hidden; the
   // roster stays visible and read-only. See canManageSquad in
   // server/internal/handler/squad.go.
@@ -619,6 +627,7 @@ function SquadMembersSection({
   setLeaderPending: boolean;
 }) {
   const { t } = useT("squads");
+  const { t: tBoards } = useBoardsT();
   const timeAgo = useTimeAgo();
   const p = useWorkspacePaths();
   const { push } = useNavigation();
@@ -628,11 +637,16 @@ function SquadMembersSection({
       title={t(($) => $.members_tab.section_title)}
       count={members.length}
       action={
-        canManage ? (
-          <ObjectSectionAction icon={UserPlus} onClick={onAddMemberClick}>
-            {t(($) => $.members_tab.add_member_button)}
-          </ObjectSectionAction>
-        ) : null
+        <>
+          <ObjectSectionLink icon={Workflow} href={runGraphHref}>
+            {tBoards(($) => $.squad.title)}
+          </ObjectSectionLink>
+          {canManage ? (
+            <ObjectSectionAction icon={UserPlus} onClick={onAddMemberClick}>
+              {t(($) => $.members_tab.add_member_button)}
+            </ObjectSectionAction>
+          ) : null}
+        </>
       }
     >
       {members.length > 0 ? (

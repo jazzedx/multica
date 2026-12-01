@@ -1,0 +1,127 @@
+{
+  "title": "协作看板",
+  "nav": {
+    "section": "协作看板",
+    "agents": "智能体协作",
+    "squads": "小队协作",
+    "tasks": "任务进展"
+  },
+  "tabs": {
+    "agents": "智能体",
+    "squads": "小队",
+    "tasks": "任务"
+  },
+  "window": {
+    "hour": "1 小时",
+    "day": "24 小时",
+    "week": "7 天"
+  },
+  "as_of": "截至 {{time}}",
+  "summary": {
+    "running": "运行中",
+    "queued": "排队中",
+    "attention": "需要处理",
+    "handoffs": "交接",
+    "agents": "有运行的智能体",
+    "unattached": "任务外的运行",
+    "unattached_hint": "聊天、自动化和快速创建，不画在图上。",
+    "show_attention": "查看需要处理的任务",
+    "outside_running_other": "另有 {{count}} 个在任务外",
+    "outside_failed_other": "{{count}} 次失败"
+  },
+  "columns": {
+    "requesters": "发起人",
+    "agents": "智能体",
+    "squads": "小队",
+    "members": "成员",
+    "outcomes": "产出"
+  },
+  "outcome": {
+    "review": "评审中",
+    "done": "已完成",
+    "attention": "需要处理"
+  },
+  "state": {
+    "running": "运行中",
+    "queued": "排队中",
+    "failed": "失败",
+    "done": "已完成",
+    "cancelled": "已取消",
+    "waiting": "等待中"
+  },
+  "standing": {
+    "attention": "需要处理",
+    "review": "评审中",
+    "running": "运行中",
+    "queued": "排队中",
+    "backlog": "范围内无运行"
+  },
+  "no_squad": "不属于小队",
+  "unknown_squad": "未知小队",
+  "leader": "队长",
+  "automation": "自动化",
+  "all_requesters": "全部",
+  "restricted": "无权查看的任务",
+  "restricted_issues": {
+    "title": "无权查看的任务",
+    "hint": "你无权查看这些运行所属的任务。"
+  },
+  "counts": {
+    "issues_other": "{{count}} 个任务",
+    "runs_other": "{{count}} 次运行",
+    "running_other": "{{count}} 个运行中",
+    "queued_other": "{{count}} 个排队中",
+    "agents_other": "{{count}} 个智能体",
+    "attention_other": "{{count}} 个需要处理",
+    "more_other": "还有 {{count}} 个"
+  },
+  "detail": {
+    "title": "所选节点",
+    "hint": "选择一个节点查看它背后的任务和运行。",
+    "clear": "清除选择",
+    "issues": "任务",
+    "agents": "智能体",
+    "open_squad": "打开小队",
+    "open_agent": "打开智能体",
+    "open_issues": "在手任务",
+    "failed_runs": "失败的运行",
+    "internal_handoffs": "队内交接",
+    "show_all_runs": "显示全部 {{count}} 次运行",
+    "guest": "不是本小队的成员",
+    "waiting_for": "等待",
+    "tool_calls": "工具调用：{{count}}",
+    "view_transcript": "查看执行记录"
+  },
+  "tasks": {
+    "columns": {
+      "task": "任务",
+      "progress": "子任务",
+      "agents": "智能体",
+      "runs": "运行",
+      "time": "运行时长",
+      "handoffs": "交接",
+      "last": "最近活动"
+    },
+    "failed_runs_other": "{{count}} 次失败",
+    "empty": "这个时间范围内没有任务有智能体的工作。",
+    "timeline_hint": "一条横条是一次运行，宽度是它的耗时；横条前的细线是排队等待；泳道之间的连线是一次交接。",
+    "timeline_empty": "还没有运行。",
+    "timeline_aria": "{{identifier}} 的运行时间线",
+    "wait": "排队等待",
+    "waited": "排队 {{span}}",
+    "ran": "运行 {{span}}",
+    "selected_run": "所选运行"
+  },
+  "squad": {
+    "title": "运行图",
+    "close": "关闭运行图",
+    "fold": "收起任务",
+    "empty": "这个时间范围内没有运行。",
+    "error": "运行图加载失败。"
+  },
+  "empty": "这个时间范围内没有任务上的运行。",
+  "empty_unattached_other": "这个时间范围内有 {{count}} 次运行，都不在任务上。",
+  "error": "看板加载失败。",
+  "retry": "重试",
+  "truncated": "仅显示最近的活动。"
+}

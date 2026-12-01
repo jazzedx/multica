@@ -75,6 +75,7 @@ const WORKSPACE_ROUTES: readonly RoutePattern[] = [
   ["my-issues"],
   ["views"],
   ["usage"],
+  ["boards"],
   ["billing"],
   ["runtimes"],
   ["runtimes", ":id"],

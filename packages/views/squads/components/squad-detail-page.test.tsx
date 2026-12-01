@@ -11,6 +11,8 @@ type QueryResult = { data?: unknown; isError?: boolean; isPending?: boolean };
 
 const mocks = vi.hoisted(() => ({
   queries: {} as Record<string, QueryResult>,
+  // Every query the page mounted, by key.
+  asked: new Set<string>(),
   userId: "creator",
   openModal: vi.fn(),
   copyText: vi.fn(),
@@ -22,12 +24,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: (options: { queryKey?: readonly unknown[] }) => ({
-    isError: false,
-    isPending: false,
-    refetch: vi.fn(),
-    ...mocks.queries[(options.queryKey ?? []).join("/")],
-  }),
+  useQuery: (options: { queryKey?: readonly unknown[] }) => {
+    const key = (options.queryKey ?? []).join("/");
+    mocks.asked.add(key);
+    return { isError: false, isPending: false, refetch: vi.fn(), ...mocks.queries[key] };
+  },
   useQueryClient: () => ({ invalidateQueries: vi.fn(), setQueryData: vi.fn() }),
   useMutation: ({ mutationFn }: { mutationFn: (input?: unknown) => Promise<unknown> }) => ({
     mutate: (input?: unknown) => void mutationFn(input),
@@ -52,6 +53,7 @@ vi.mock("@multica/core/paths", () => ({
   useCurrentWorkspace: () => ({ id: "ws-1", slug: "acme" }),
   useWorkspacePaths: () => ({
     squads: () => "/acme/squads",
+    boards: () => "/acme/boards",
     newAgent: () => "/acme/agents/new",
     agentDetail: (id: string) => `/acme/agents/${id}`,
     issueDetail: (id: string) => `/acme/issues/${id}`,
@@ -213,6 +215,7 @@ function section(name: string) {
 
 beforeEach(() => {
   seed();
+  mocks.asked.clear();
   mocks.userId = "creator";
   mocks.openModal.mockReset();
   mocks.copyText.mockReset().mockResolvedValue(true);
@@ -222,6 +225,25 @@ beforeEach(() => {
 });
 
 describe("SquadDetailPage", () => {
+  // The run graph lives on the squads board; the page's part of it is the way there.
+  it("links to the squad's run graph on the squads board, and draws none of its own", () => {
+    renderPage();
+    const link = within(section("Members")).getByRole("link", { name: "Run graph" });
+    expect(link).toHaveAttribute("href", "/acme/boards?view=squads&squad=sq-1");
+    expect(screen.getAllByRole("link", { name: "Run graph" })).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "Run graph" })).toBeNull();
+    // The page reads its roster and no collaboration snapshot: the board draws the graph.
+    expect(mocks.asked).toContain("squads/sq-1/members");
+    expect([...mocks.asked].filter((key) => key.includes("collaboration"))).toEqual([]);
+  });
+
+  it("offers the run graph to someone who cannot manage the squad", () => {
+    mocks.userId = "viewer";
+    renderPage();
+    expect(within(section("Members")).getByRole("link", { name: "Run graph" })).toBeInTheDocument();
+    expect(within(section("Members")).queryByRole("button", { name: "Add member" })).toBeNull();
+  });
+
   it("puts the squads list in the breadcrumb and the squad in the leaf", () => {
     renderPage();
     const header = screen.getByRole("banner");

@@ -20,6 +20,7 @@ import { IssueContextMenuProvider } from "../../issues/actions";
 import { useIssueViewActions } from "../../issue-views/use-view-actions";
 import { useT } from "../../i18n";
 import { PanelBody, PanelHeader, isPathWithin } from "../panel-nav";
+import { BoardsSection } from "./boards-section";
 import { INBOX_LIST, InboxSection, useInboxSectionRows } from "./inbox-section";
 import { PinnedSection, usePanelPins } from "./pinned-section";
 import { useKeptActiveItem } from "./sidebar-tree";
@@ -256,6 +257,8 @@ export function WorkPanel() {
               actions={viewActions}
             />
           )}
+
+          {wsId && <BoardsSection pathname={pathname} searchParams={searchParams} />}
 
           {wsId && (
             <ProjectsSection
