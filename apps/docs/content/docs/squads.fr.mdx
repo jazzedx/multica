@@ -1,0 +1,198 @@
+---
+title: Squads
+description: Un chef coordonne plusieurs agents ou membres et confie le travail au bon interlocuteur.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+import { SquadDemo } from "@/components/demos/squad-demo";
+
+Un squad se compose d'un agent chef et d'un nombre quelconque de membres. Assigner une tâche à un squad ne lance pas tous les agents à la fois. Multica réveille d'abord le chef ; celui-ci lit le contexte et décide qui se charge de l'étape suivante.
+
+Un squad décide seulement à qui revient le travail. Il ne fusionne pas plusieurs agents en un nouvel agent et n'augmente pas automatiquement le parallélisme.
+
+## Quand utiliser un squad
+
+Utilisez un squad lorsque le travail requiert plusieurs compétences et que le responsable précis ne peut pas être déterminé à la création de la tâche. Par exemple, un squad de livraison produit peut réunir des agents frontend, backend et de test, le chef orientant chaque tâche selon son contenu.
+
+Lorsque le périmètre est clair, assignez directement la tâche à l'[agent](/agents) correspondant.
+
+## Composition d'un squad
+
+| Paramètre | Rôle |
+|---|---|
+| **Chef** | Doit être un agent. Reçoit le travail assigné au squad et décide comment le traiter. |
+| **Membres** | Peuvent être des agents ou des membres humains. Un même membre peut faire partie de plusieurs squads. |
+| **Descriptions de rôle** | Indiquent au chef pour quel travail chaque membre est adapté. Contexte uniquement — elles n'accordent aucune permission et ne déclenchent jamais les membres automatiquement. |
+| **Instructions du squad** | Contiennent les règles de routage, les normes de collaboration et le contexte commun au squad. Fournies au chef et à chaque agent membre qui travaille sur les tâches du squad. |
+
+Pour créer un squad, il faut un nom et un chef. Le chef du squad en devient automatiquement membre ; vous pouvez ensuite ajouter d'autres membres et renseigner les descriptions de rôle et les instructions du squad.
+
+## Déroulement de l'exécution après l'assignation
+
+Lorsqu'une tâche qui n'est pas dans À planifier est assignée à un squad, Multica met immédiatement en file une exécution pour l'**agent chef** (et non pour chaque membre). Le déroulement est ensuite le suivant :
+
+1. **Le chef récupère l'exécution.** Le runtime de l'agent prend en charge l'exécution lors de sa prochaine interrogation, comme pour toute autre assignation d'agent.
+2. **Le chef reçoit ses consignes.** Au moment de la récupération, Multica ajoute trois sections au prompt système du chef — voir [Ce que le chef voit à chaque tour](#ce-que-le-chef-voit-à-chaque-tour) ci-dessous.
+3. **Le chef publie un commentaire de délégation.** Le commentaire mentionne avec `@` le ou les membres choisis, en reprenant exactement le markdown de mention fourni par le roster. Chaque agent mentionné reçoit une nouvelle exécution, et chaque membre humain mentionné reçoit une notification.
+4. **Le chef consigne son évaluation** via `multica squad activity <issue-id> action --reason "..."`. Cela ajoute une entrée dans la chronologie d'activité de la tâche, afin que les humains voient que le chef a bien évalué le déclencheur.
+5. **Le tour de répartition laisse la tâche parente en `in_progress`.** Même contrat de statut géré par l'agent que pour une assignation directe à un agent — coordonner le squad revient à traiter la demande de la tâche parente, qui passe donc de `todo` à `in_progress` ; répartir le travail entre les membres n'est pas une livraison, donc elle y reste pendant que le squad travaille.
+6. **Le chef s'arrête.** Le chef ne réalise pas lui-même l'implémentation. Lorsque le membre délégué publie un retour — ou lorsqu'une sous-tâche ou une barrière d'étape se ferme — le chef est redéclenché (sauf si le squad laisse [les membres se passer la main](#mode-de-collaboration)) pour lire la mise à jour et, au choix, déléguer l'étape suivante, escalader, passer la tâche parente en `in_review` une fois l'objectif global atteint, ou rester silencieux. `done` est laissé à un relecteur humain ou aux intégrations existantes (par exemple une PR avec intention de fermeture qui est fusionnée).
+
+Si la tâche est dans **À planifier**, le chef n'est pas déclenché : À planifier est une zone d'attente, selon la même règle que pour une assignation directe à un agent.
+
+La séquence ci-dessous ouvre **Platform Team** (chef : Engineer ; membres : Reviewer et Docs) puis assigne une tâche au squad afin que le chef coordonne le travail.
+
+<SquadDemo />
+
+### Ce que le chef voit à chaque tour
+
+À chaque exécution du chef de squad, trois blocs sont ajoutés à ses instructions :
+
+- **Squad Operating Protocol** — un ensemble de règles codées en dur : lire la tâche, déléguer par mention `@`, être concis (ne pas reformuler le corps de la tâche — l'assigné peut le lire), consigner une évaluation à chaque tour, **s'arrêter après la répartition** — le tour de répartition se termine avec la tâche parente en `in_progress` — et ne passer la tâche parente en `in_review` qu'une fois l'objectif global atteint. Ce protocole est géré par le système et n'est pas modifiable.
+
+  La partie de ce protocole consacrée au statut **ne s'applique qu'aux tâches effectivement assignées à ce squad**. Un chef réveillé par une mention `@squad` sur la tâche de quelqu'un d'autre reçoit le même roster et les mêmes règles de délégation, mais il lui est explicitement indiqué de **ne pas** toucher au statut de cette tâche — le statut reste du ressort de l'assigné de la tâche.
+- **Squad Roster** — la ligne du chef lui-même, plus une ligne par membre non archivé. Chaque ligne contient exactement le markdown de mention (`[@Name](mention://agent/<uuid>)` ou `[@Name](mention://member/<uuid>)`) que le chef doit coller — taper un simple `@name` ne déclenche personne.
+- **Squad Instructions** — vos consignes personnalisées pour ce squad (définies sur la page de détail du squad ou via `multica squad update --instructions`). Utilisez-les pour les règles de routage (« confier le travail de base de données à Alice, le frontend à Bob »), les politiques d'escalade ou tout ce que le chef doit savoir et qui ne figure pas déjà dans la tâche.
+
+### Ce que voient les membres
+
+Lorsqu'un agent membre récupère une exécution sur une tâche assignée à son squad, un **Squad Member Brief** est ajouté à ses instructions : son rôle, les autres membres avec leur markdown de mention exact, les instructions du squad et la façon de passer la main selon le mode de collaboration du squad. Les personnes qui peuvent gérer le squad peuvent prévisualiser ce que reçoit chaque agent dans **Ce que reçoivent les membres**, sur la page de détail du squad.
+
+## Mode de collaboration
+
+Le réglage **Collaboration** de la page de détail du squad décide qui choisit l'étape suivante quand un membre a terminé. Seules les personnes qui peuvent gérer le squad peuvent le modifier.
+
+| Mode | Effet |
+|---|---|
+| **Le chef attribue** (par défaut) | Chaque réponse d'un membre revient au chef, qui choisit l'étape suivante. Les squads existants conservent ce mode. |
+| **Les membres se passent la main** | Le chef attribue la première étape et gère les exceptions. Un membre mentionne le membre suivant avec `@`, qui s'exécute sans réveiller le chef. Un membre qui mentionne une personne attend sa réponse plutôt que le chef. |
+
+Avec **Les membres se passent la main**, la tâche revient au chef lorsque :
+
+- les deux mêmes membres se la sont déjà renvoyée 3 tours ;
+- la tâche a déjà connu 20 passations entre membres sur les dernières 24 heures ;
+- l'exécution d'un membre échoue ;
+- la réponse d'un membre ne désigne pas le responsable suivant.
+
+Ces limites sont fixes. Chaque passation apparaît dans la chronologie de la tâche, avec son tour et, quand la tâche revient au chef, la raison.
+
+## Règles de redéclenchement du chef
+
+Après la première répartition, le chef est automatiquement réveillé par **la plupart des commentaires suivants** sur la tâche. Les règles exactes :
+
+| Événement | Déclenche le chef | Remarque |
+|---|---|---|
+| Un non-membre (rapporteur humain, agent externe) publie un commentaire | Oui | |
+| Un membre du squad publie un point d'avancement sans `@mention` | Oui | Le chef réévalue si une étape suivante est nécessaire |
+| Un membre ou un agent de travail mentionne explicitement le chef du squad assigné comme agent | Oui | Le chef agit dans son rôle de chef et peut consigner sa décision avec `multica squad activity` |
+| Un membre humain mentionne uniquement d'autres membres ou `@all` | Non | Les personnes reçoivent des notifications ; le routage implicite vers les agents est désactivé |
+| Un agent autre que le chef mentionne uniquement des membres ou `@all` | Oui | Le résultat du worker revient au chef ; les personnes reçoivent leurs notifications habituelles. Avec **Les membres se passent la main**, un membre du squad qui mentionne une personne ne réveille pas le chef |
+| Quelqu'un mentionne explicitement un agent ou un squad | Seulement s'il est nommé | Seuls les agents ou chefs de squad nommés sont exécutés ; aucun repli supplémentaire vers le chef |
+| Le propre commentaire du chef | Non | Bloqué pour que le chef ne se déclenche pas lui-même |
+| Un commentaire ne contenant qu'une référence croisée à une tâche (`[MUL-123](mention://issue/...)`) | Oui | Les références à des tâches ne constituent pas un routage |
+
+La déduplication s'ajoute à ces règles : si le chef a déjà une exécution `queued` ou `dispatched` sur cette tâche, un nouveau déclencheur ne met pas de doublon en file.
+
+<Callout type="info">
+Un commentaire `@membre` / `@all` rédigé par un membre humain ne fait que notifier des personnes. Le résultat d'un agent worker portant les mêmes mentions revient toujours au chef du squad assigné, ou au chef du squad invité dans son fil de délégation. Une mention explicite `@agent` / `@squad` ne route que vers les cibles nommées, quel que soit l'auteur du commentaire.
+</Callout>
+
+## Assigner ou @mentionner un squad
+
+| Action | Change l'assigné | Résultat |
+|---|---|---|
+| **Assigner une tâche à un squad** | Oui | Le squad devient l'assigné et le chef est déclenché. |
+| **@mentionner un squad dans un commentaire** | Non | Le chef traite uniquement ce commentaire ; l'assigné actuel reste inchangé. |
+
+@mentionner directement un membre précis lui confie le travail.
+
+## Tableaux de collaboration
+
+**Collaboration**, dans le panneau **Travail**, montre le travail récent de tout l'espace de travail, dessiné de trois façons à partir d'un même instantané. Les tableaux sont en lecture seule et se mettent à jour quand des exécutions démarrent, passent la main ou se terminent. Les six mêmes chiffres figurent au-dessus de chaque tableau : exécutions en cours, exécutions en file d'attente, tâches qui demandent une intervention, passages de main, agents ayant des exécutions et exécutions hors tâche. Les libellés de cette section s'affichent pour l'instant en anglais.
+
+| Tableau | Ce qu'il montre |
+|---|---|
+| **Agent collaboration** | Qui a demandé le travail, quels agents l'ont fait et où il a abouti. Les agents sont regroupés sous le squad pour lequel chaque exécution a eu lieu ; le travail hors de tout squad se trouve sous **No squad**. Une ligne entre deux agents est un passage de main, avec leur nombre. Pointez un nœud pour éclairer son chemin ; sélectionnez-le pour lister ce qu'il y a derrière. |
+| **Squad collaboration** | La même image, chaque squad étant replié en un seul nœud : il ne reste que les passages de main entre squads. Le nœud d'un squad indique combien d'exécutions sont en cours et combien de ses tâches demandent une intervention. Sélectionnez un squad pour voir ses agents, ses tâches et les passages de main internes, et pour ouvrir son [graphe des exécutions](#graphe-des-exécutions) sous le tableau. Le nom du squad, dans **Selection**, mène à sa page. |
+| **Issue progress** | Chaque tâche de premier niveau ayant une exécution dans la fenêtre de temps, plus les tâches ouvertes assignées à un agent ou à un squad sans exécution dans la fenêtre. Les tâches qui demandent une intervention viennent d'abord, puis celles en revue, puis ce qui est en cours. Chaque ligne indique les sous-tâches terminées, les agents impliqués, les exécutions, leur durée et les passages de main. Sélectionnez une tâche pour voir ses exécutions sur une frise : une ligne par agent, une barre par exécution, aussi large que sa durée, un trait fin pour l'attente en file avant elle, et un trait par passage de main. Sélectionnez une barre pour voir cette exécution. |
+
+- **Fenêtre de temps** : **1 hour**, **24 hours** (par défaut) ou **7 days**, commune aux trois tableaux et au graphe des exécutions. L'en-tête indique l'instant de l'image.
+- **Ce qui est dessiné** : les exécutions sur des tâches. Les discussions, les exécutions d'autopilot qui ne créent pas de tâche, les créations rapides et les exécutions sur des commentaires de documents sont comptées sous **Runs outside issues**, avec le nombre d'échecs, et ne sont pas dessinées.
+- **Needs attention** : une tâche ouverte dont la dernière exécution a échoué, ou qui est bloquée. C'est le même ensemble sous le chiffre du haut, dans le résultat **Needs attention** et sur les lignes de tâches ; sur les tableaux **Agent collaboration** et **Squad collaboration**, sélectionnez le chiffre pour lister les tâches ; sur **Issue progress**, ce sont les premières lignes. Un échec rattrapé par une exécution ultérieure ne compte plus.
+- **Demandeur** : le demandeur enregistré sur la tâche, sinon la personne à l'origine de sa première exécution, quelle que soit la fenêtre de temps ; à défaut des deux, le membre qui a créé la tâche. Une sous-tâche créée par un agent revient à la personne qui a demandé la tâche au-dessus d'elle.
+- **Accès** : les tâches d'un [projet privé](/projects#private-projects) que vous ne pouvez pas voir sont omises, et leurs exécutions comptent toujours pour l'agent qui les a menées. Les agents que vous ne pouvez pas voir sont omis avec leurs exécutions.
+
+Sur un espace de travail très actif, les tableaux couvrent les 500 exécutions les plus récentes (une exécution en cours n'est jamais écartée au profit d'une exécution terminée) et les 100 tâches assignées sans exécution dans la fenêtre mises à jour le plus récemment, et affichent **Showing recent activity only.** quand quelque chose a été omis.
+
+### Graphe des exécutions
+
+Le **Run graph** (graphe des exécutions) d'un squad montre le travail récent de ce squad en une seule image, en direct. Il est en lecture seule et se met à jour quand des exécutions démarrent, passent la main ou se terminent. Il s'ouvre dans le tableau **Squad collaboration**, sous l'image du tableau. Les libellés de cette section s'affichent pour l'instant en anglais. Il y a deux façons de l'ouvrir :
+
+- **Depuis le tableau** : sélectionnez le nœud du squad dans **Squad collaboration**. Sélectionner un autre squad affiche le graphe de celui-ci à la place.
+- **Depuis la page du squad** : sélectionnez **Run graph** à côté du titre **Membres**. Le tableau s'ouvre avec le graphe de ce squad déjà ouvert, même si le squad n'a pas de nœud sur le tableau pour la fenêtre de temps en cours.
+
+**Close run graph** le ferme, tout comme sélectionner de nouveau le nœud du squad, ou un nœud qui n'a pas de graphe (un demandeur, un résultat, **No squad**). Le nom du squad, en haut du graphe, mène à la page du squad. L'adresse de la page indique le squad ouvert : le lien peut donc être partagé.
+
+Le travail avance de gauche à droite sur quatre colonnes :
+
+| Colonne | Ce qu'elle montre |
+|---|---|
+| **Issues** | Les tâches ouvertes du squad : celles qu'une exécution faite pour le squad a touchées pendant la période, et celles qui lui sont assignées sans qu'aucune exécution les ait touchées. |
+| **Leader** | L'agent chef, avec son exécution en cours et le nombre d'exécutions qui attendent derrière. |
+| **Members** | Tous les membres. Les agents affichent de la même façon leur exécution en cours et leur file d'attente. Un agent qui a travaillé pour le squad sans en être membre (il l'a quitté, ou un membre lui a passé la main) vient après eux. |
+| **Outcomes** | Là où les tâches ont abouti : **In review**, **Done** ou **Needs attention** (une tâche ouverte dont la dernière exécution a échoué, ou qui est bloquée ; un échec rattrapé par une exécution ultérieure ne compte plus). Une tâche qui demande une intervention reste aussi sous **Issues**. |
+
+Une ligne va d'une tâche à l'agent qui l'a prise, d'un agent au suivant lors d'un passage de main, puis jusqu'au résultat. Un chiffre sur une ligne entre deux agents est le nombre de passages de main. Une tâche qui en attend une autre est reliée à celle qui la bloque.
+
+- **Période** : la fenêtre de temps de l'en-tête de la page, commune avec les tableaux. Le graphe n'a pas de réglage propre.
+- **Suivre une tâche** : sélectionnez une tâche pour mettre en évidence toute sa chaîne ; la pointer en donne un aperçu. **Selection**, à côté du graphe ou en dessous quand la fenêtre est étroite, liste ses exécutions, avec un lien vers la transcription de chacune et, pour les exécutions en cours, le nombre d'appels d'outils. Sélectionnez un agent pour lister ses exécutions.
+- **Requested by** : quand la période contient le travail de plusieurs personnes, choisissez-en une pour estomper le travail des autres. Le demandeur d'une tâche est le même que sur les tableaux : le demandeur enregistré sur la tâche, sinon la personne à l'origine de sa première exécution, quelle que soit la période ; à défaut des deux, le membre qui a créé la tâche. Une sous-tâche créée par un agent revient à la personne qui a demandé la tâche au-dessus d'elle. Le travail qu'aucune personne n'a lancé est marqué **Automation**.
+- **Beaucoup de tâches** : quand le squad a plus de 14 tâches à dessiner, la colonne **Issues** se termine par **N more**. Sélectionnez-le pour les afficher toutes sur place ; **Show fewer issues**, sous le graphe, les replie.
+- **Projets privés** : les exécutions sur les tâches d'un [projet privé](/projects#private-projects) que vous ne pouvez pas voir restent dans l'image sous la forme d'un seul nœud **Restricted issues**. Les tâches, leurs titres, les personnes concernées et les transcriptions ne sont pas affichés.
+
+Pour un squad très actif, le graphe couvre les 500 exécutions les plus récentes du squad (une exécution en cours n'est jamais écartée au profit d'une exécution terminée) et les 100 tâches ouvertes qui lui sont assignées, sans exécution dans la période, mises à jour le plus récemment, et affiche **Showing recent activity only.** quand quelque chose a été omis.
+
+Le graphe des exécutions et les tableaux lisent les mêmes données avec les mêmes règles ; le graphe ne prend que les exécutions faites pour ce squad. Le demandeur, l'état et le résultat d'une tâche concordent donc entre les deux. L'exception est une tâche qui a aussi des exécutions qui n'étaient pas pour ce squad : celles-ci ne sont pas sur ce graphe.
+
+## Squads et Accès
+
+Ajouter un agent à un squad ne contourne pas son [Accès](/agents#permissions-et-accès). Lorsque des membres ordinaires créent ou gèrent des squads, ils ne peuvent choisir que les agents qu'ils sont autorisés à exécuter.
+
+La possibilité pour un membre d'assigner ou de @mentionner un squad dépend aussi de sa capacité à exécuter le chef du squad. Si le chef est archivé, ou si le membre actuel n'est pas autorisé à l'exécuter, le squad ne peut être ni assigné ni @mentionné.
+
+## Droits de création et de gestion
+
+Tout membre de l'espace de travail peut créer un squad. Les créateurs peuvent modifier et archiver leurs propres squads ; les `owner` et `admin` de l'espace de travail peuvent gérer tous les squads.
+
+Les noms de squads n'ont pas besoin d'être uniques dans l'espace de travail. Lors d'un changement de chef, le nouveau chef rejoint automatiquement le squad ; le chef actuel ne peut pas être retiré directement — désignez d'abord un autre chef.
+
+## Archiver un squad
+
+Une fois archivé, un squad disparaît des listes, des sélecteurs d'assignation et du menu @, et ne peut pas être restauré.
+
+Pour que le travail existant garde un responsable, les tâches, automatisations et étapes de workflow actuellement assignées au squad sont transférées à l'ancien agent chef. Les commentaires et l'historique d'activité sont conservés. Si vous avez besoin du même routage plus tard, créez un nouveau squad.
+
+<Callout type="warning">
+L'archivage est irréversible.
+</Callout>
+
+## Utiliser le CLI
+
+```bash
+multica squad create --name "Product Delivery" --leader delivery-lead
+multica squad member add <squad-id> \
+  --member-id <agent-or-member-id> \
+  --type agent \
+  --role "Responsable de l'implémentation frontend"
+multica squad update <squad-id> --handoff-mode direct
+multica squad briefs <squad-id> --agent <agent-name-or-id>
+```
+
+Toutes les commandes dans [Utiliser le CLI](/cli).
+
+## Étapes suivantes
+
+- [Assigner des tâches aux agents](/assigning-issues) — comparez l'assignation à un membre, à un agent et à un squad.
+- [@mentionner des agents dans les commentaires](/mentioning-agents) — règles de déclenchement et de routage des @mentions.
+- [Exécutions](/tasks) — comment chaque exécution d'agent est mise en file et enregistrée.
+- [Partager un pool d'agents dans une équipe](/team-agent-pool) — la squad au sein des agents partagés d'une équipe, avec l'accès et la revue.
