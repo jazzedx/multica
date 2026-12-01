@@ -75,6 +75,7 @@ import {
   notificationPreferenceKeys,
 } from "../notification-preferences/queries";
 import { workspaceKeys, workspaceListOptions } from "../workspace/queries";
+import { invalidateCollaborationQueries } from "../collaboration/keys";
 import { memberLimitKeys } from "../billing/member-limit";
 import { guestLimitKeys } from "../billing/guest-limit";
 import { isWorkspaceDeletePending } from "../workspace/pending-delete";
@@ -1133,6 +1134,9 @@ export function useRealtimeSync(
         // Squad members-status reads the same task lifecycle to flip
         // working ↔ idle for each agent member.
         invalidateSquadMemberStatusQueries(qc, wsId);
+        // The workspace boards and each squad's run graph draw every run on
+        // an issue.
+        invalidateCollaborationQueries(qc, wsId);
         // Comment trigger previews answer "who would a send wake right
         // now" — the pending-task dedup guard makes that answer
         // queue-dependent, so any task lifecycle change must refresh an

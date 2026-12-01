@@ -25,6 +25,7 @@ import {
 import { setApiInstance } from "../api";
 import type { ApiClient } from "../api/client";
 import type { AgentTask, Invitation, IssueTableQuerySpec } from "../types";
+import { collaborationKeys } from "../collaboration/keys";
 import { getCurrentWsId } from "../platform/workspace-storage";
 import { forgetLocalSearchIndex } from "../search-index/instance";
 import { useRealtimeSync, type RealtimeSyncStores } from "./use-realtime-sync";
@@ -774,6 +775,20 @@ describe("useRealtimeSync — Table server membership invalidation", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     for (const key of affected) expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
     for (const key of untouched) expect(qc.getQueryState(key)?.isInvalidated).toBe(false);
+  });
+
+  // Every run on an issue is on the boards and on its squad's run graph: a
+  // task event refetches them, for the workspace it happened in.
+  it.each(["task:queued", "task:dispatch", "task:completed", "task:failed"])("refetches the collaboration boards on %s", async (event) => {
+    const { emit } = mountRealtime();
+    qc.setQueryData(collaborationKeys.window("ws-1", 24), {});
+    qc.setQueryData(collaborationKeys.squad("ws-1", "squad-1", 168), {});
+    qc.setQueryData(collaborationKeys.window("ws-2", 24), {});
+    emit(event);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(qc.getQueryState(collaborationKeys.window("ws-1", 24))?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(collaborationKeys.squad("ws-1", "squad-1", 168))?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(collaborationKeys.window("ws-2", 24))?.isInvalidated).toBe(false);
   });
 
   it.each(["facet", "snapshot"])("coalesces a continuous lifecycle stream for the %s and clears the final completed run", async (kind) => {
