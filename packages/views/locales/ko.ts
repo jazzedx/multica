@@ -24,6 +24,7 @@ import koLayout from "./ko/layout.json";
 import koUsage from "./ko/usage.json";
 import koUi from "./ko/ui.json";
 import koSquads from "./ko/squads.json";
+import koOverview from "./ko/overview.json";
 import koBilling from "./ko/billing.json";
 
 const resources: LocaleResources = {
@@ -52,6 +53,7 @@ const resources: LocaleResources = {
   usage: koUsage,
   ui: koUi,
   squads: koSquads,
+  overview: koOverview,
   billing: koBilling,
 };
 

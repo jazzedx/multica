@@ -24,6 +24,7 @@ import ruLayout from "./ru/layout.json";
 import ruUsage from "./ru/usage.json";
 import ruUi from "./ru/ui.json";
 import ruSquads from "./ru/squads.json";
+import ruOverview from "./ru/overview.json";
 import ruBilling from "./ru/billing.json";
 
 const resources: LocaleResources = {
@@ -52,6 +53,7 @@ const resources: LocaleResources = {
   usage: ruUsage,
   ui: ruUi,
   squads: ruSquads,
+  overview: ruOverview,
   billing: ruBilling,
 };
 

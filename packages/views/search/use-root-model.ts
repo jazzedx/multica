@@ -22,6 +22,7 @@ import { useObjectSearch, type ObjectHits, type PaletteDoc, type Scored } from "
 import { useRecentItems, type RecentItem } from "./use-recent-items";
 import { useServerSearch, type SearchResults } from "./use-server-search";
 import { useDocSearch } from "./use-doc-search";
+import { isDesktopShell } from "../platform/local-directory";
 
 // The palette's Pages group is generated from WORKSPACE_PAGES, the same
 // registry the sidebar nav and the desktop tab bar read. It used to be a
@@ -38,6 +39,7 @@ import { useDocSearch } from "./use-doc-search";
 // total Record so adding a workspace page is a compile error until its
 // keywords are filled in.
 const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
+  overview: ["overview", "pulse", "execution", "collaboration", "总览", "协作"],
   inbox: ["inbox", "notifications", "收件箱", "通知"],
   chat: ["chat", "messages", "conversation", "聊天", "消息", "对话"],
   myIssues: ["my", "issues", "assigned", "mine", "我的", "任务"],
@@ -204,14 +206,19 @@ export function useRootModel(
   const recent = useRecentItems(active && !rawQuery.trim());
 
   const appsAvailable = useComposioAvailable();
+  const desktop = isDesktopShell();
   const navPages = useMemo<NavPage[]>(
     () =>
-      NAV_PAGE_KEYS.filter((key) => (key !== "docs" || docsEnabled) && (key !== "apps" || appsAvailable)).map((key) => ({
+      NAV_PAGE_KEYS.filter((key) =>
+        (key !== "overview" || !desktop) &&
+        (key !== "docs" || docsEnabled) &&
+        (key !== "apps" || appsAvailable)
+      ).map((key) => ({
         key,
         label: tNav(($) => $.nav[WORKSPACE_PAGES[key].navKey]),
         keywords: PAGE_KEYWORDS[key],
       })),
-    [docsEnabled, tNav, appsAvailable],
+    [docsEnabled, tNav, appsAvailable, desktop],
   );
 
   return useMemo<RootModel>(() => {

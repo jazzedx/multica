@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "概要",
     "inbox": "インボックス",
     "chat": "チャット",
     "my_issues": "マイタスク",
@@ -192,7 +193,11 @@
       "guest_badge": "ゲスト",
       "guest_badge_hint": "共有されたプロジェクトを閲覧・コメントできます。",
       "involved": "関わっているタスク",
-      "shared_projects": "共有されたプロジェクト"
+      "shared_projects": "共有されたプロジェクト",
+      "boards": "ボード",
+      "board_agents": "エージェント関係",
+      "board_squads": "スクワッド視点",
+      "board_tasks": "タスク視点"
     },
     "team": {
       "new_agent": "新規エージェント",

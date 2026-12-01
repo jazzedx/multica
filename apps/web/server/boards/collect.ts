@@ -1,0 +1,112 @@
+import { BoardsApi, type SquadMemberRow, type SquadRow, type TaskRow, type TimelineRow } from "./api";
+import { buildCollab, compactCollab, type CollabCompact } from "./build-collab";
+import { buildSquads, compactSquads, type SquadsCompact } from "./build-squads";
+import type { BoardsConfig } from "./config";
+import { mapLimit } from "./shared";
+import type { RawWorkspace } from "./workspace";
+
+export type BoardPayloads = { collab: CollabCompact; squads: SquadsCompact };
+
+const CONCURRENCY = 6;
+
+export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspace> {
+  const api = new BoardsApi(config);
+  const warnings: string[] = [];
+
+  const [members, agents, squadList, projects, autopilots, issues] = await Promise.all([
+    api.members(),
+    api.agents(),
+    api.squads(),
+    api.projects(),
+    api.autopilots().catch((error: unknown) => {
+      warnings.push(`autopilot list: ${describe(error)}`);
+      return [];
+    }),
+    api.issues(),
+  ]);
+
+  const timelines = new Map(
+    await mapLimit(issues, CONCURRENCY, async (issue): Promise<[string, TimelineRow[]]> => {
+      try {
+        return [issue.id, await api.timeline(issue.id)];
+      } catch (error) {
+        warnings.push(`timeline ${issue.identifier}: ${describe(error)}`);
+        return [issue.id, []];
+      }
+    }),
+  );
+
+  const runs = new Map<string, TaskRow>();
+  const agentTasks = await mapLimit(agents, CONCURRENCY, async (agent) => {
+    try {
+      return await api.agentTasks(agent.id);
+    } catch (error) {
+      warnings.push(`agent tasks ${agent.name}: ${describe(error)}`);
+      return [] as TaskRow[];
+    }
+  });
+  for (const chunk of agentTasks) {
+    for (const run of chunk) if (!runs.has(run.id)) runs.set(run.id, run);
+  }
+
+  // Squads referenced by runs, issue assignment, or timeline but missing from
+  // the list (deleted squads) still get their name and seats resolved.
+  const known = new Set(squadList.map((squad) => squad.id));
+  const referenced = new Set<string>();
+  for (const run of runs.values()) if (run.squad_id) referenced.add(run.squad_id);
+  for (const issue of issues) {
+    if (issue.assignee_type === "squad" && issue.assignee_id) referenced.add(issue.assignee_id);
+  }
+  for (const timeline of timelines.values()) {
+    for (const event of timeline) {
+      const details = event.details ?? {};
+      if (typeof details.squad_id === "string") referenced.add(details.squad_id);
+      if (details.to_type === "squad" && typeof details.to_id === "string") referenced.add(details.to_id);
+    }
+  }
+  const extraSquads: SquadRow[] = [];
+  const missing = [...referenced].filter((id) => !known.has(id)).sort();
+  for (const id of missing) {
+    const squad = await api.squad(id);
+    if (squad) extraSquads.push(squad);
+  }
+  const squads = [...squadList, ...extraSquads];
+
+  const squadMembers = new Map(
+    await mapLimit(squads, CONCURRENCY, async (squad): Promise<[string, SquadMemberRow[]]> => {
+      try {
+        return [squad.id, await api.squadMembers(squad.id)];
+      } catch (error) {
+        warnings.push(`squad members ${squad.name}: ${describe(error)}`);
+        return [squad.id, []];
+      }
+    }),
+  );
+
+  return {
+    workspaceId: members[0]?.workspace_id ?? null,
+    members,
+    agents,
+    squads,
+    squadMembers,
+    projects,
+    autopilots,
+    issues,
+    timelines,
+    runs,
+    generatedAt: new Date(),
+    warnings,
+  };
+}
+
+export async function collectBoardPayloads(config: BoardsConfig): Promise<BoardPayloads> {
+  const raw = await collectWorkspace(config);
+  return {
+    collab: compactCollab(buildCollab(raw, raw.generatedAt)),
+    squads: compactSquads(buildSquads(raw, raw.generatedAt)),
+  };
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
