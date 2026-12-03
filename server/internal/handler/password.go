@@ -14,6 +14,17 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
+func (h *Handler) passwordHTTPHost(r *http.Request) string {
+	peer, ok := parseNetIPAddr(remoteAddrHost(r.RemoteAddr))
+	if forwarded := r.Header.Values("X-Forwarded-Host"); ok && addrInPrefixes(peer, h.cfg.TrustedProxies) && len(forwarded) > 0 {
+		if len(forwarded) != 1 {
+			return ""
+		}
+		return forwarded[0]
+	}
+	return r.Host
+}
+
 func (h *Handler) passwordBody(w http.ResponseWriter, r *http.Request, out any) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	origin := auth.PasswordOrigin()
@@ -21,7 +32,11 @@ func (h *Handler) passwordBody(w http.ResponseWriter, r *http.Request, out any) 
 		writeError(w, 503, "password login unavailable")
 		return false
 	}
-	if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != origin || (!auth.PasswordHTTPAllowed() && !h.PoissonRequestHTTPS(r)) {
+	transportAllowed := h.PoissonRequestHTTPS(r)
+	if auth.PasswordHTTPAllowed() {
+		transportAllowed = strings.EqualFold(h.passwordHTTPHost(r), strings.TrimPrefix(origin, "http://"))
+	}
+	if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != origin || !transportAllowed {
 		writeError(w, 403, "configured sign-in origin required")
 		return false
 	}
@@ -116,7 +131,7 @@ func (h *Handler) PasswordLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, "sign-in unavailable")
 		return
 	}
-	if h.CFSigner != nil {
+	if h.CFSigner != nil && !auth.PasswordHTTPAllowed() {
 		for _, cookie := range h.CFSigner.SignedCookies(time.Now().Add(auth.AuthTokenTTL())) {
 			http.SetCookie(w, cookie)
 		}

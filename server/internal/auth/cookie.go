@@ -148,6 +148,9 @@ func AuthTokenTTL() time.Duration {
 // Domain attribute, so browsers silently drop Set-Cookie headers that carry
 // one. An IP value here is almost always a misconfiguration.
 func cookieDomain() string {
+	if PasswordHTTPAllowed() {
+		return ""
+	}
 	raw := strings.TrimSpace(os.Getenv("COOKIE_DOMAIN"))
 	if raw == "" {
 		return ""

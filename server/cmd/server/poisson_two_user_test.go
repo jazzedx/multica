@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/gorilla/websocket"
 	"io"
 	"net/http"
@@ -372,6 +373,14 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 	}
 	expect(a, "alice")
 	if mode == "password" {
+		// Tokens issued by the email-login deployment have no credential version.
+		legacy, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": alice.id, "exp": time.Now().Add(time.Hour).Unix()}).SignedString(auth.JWTSecret())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{"/api/me", "/api/daemon/workspaces"} {
+			api.request(t, "GET", path, "", "Bearer "+legacy, nil, 401, nil)
+		}
 		userURL, _ := url.Parse(server.URL)
 		wsURL := "wss" + strings.TrimPrefix(server.URL, "https")
 		dial := websocket.Dialer{Jar: alice.browser.client.Jar, TLSClientConfig: server.Client().Transport.(*http.Transport).TLSClientConfig}
@@ -413,17 +422,14 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 		}
 		api.request(t, "GET", "/api/daemon/workspaces", "", alice.daemonAuth, nil, 401, nil)
 		api.request(t, "POST", "/api/auth/refresh", "", alice.daemonAuth, nil, 401, nil)
+		privateRuntime := testutil.New(pool, shared, alice.id).Runtime(t, "Private local runtime", testutil.Cols{"daemon_id": "fixture-runtime", "runtime_mode": "local"})
 		for _, token := range []string{pat.Token, daemonToken} {
 			api.request(t, "GET", "/api/daemon/workspaces", "", "Bearer "+token, nil, 200, nil)
-			c, _, err := daemonDial.DialContext(t.Context(), wsURL+"/api/daemon/ws?runtime_id="+sharedAgent.runtime, http.Header{"Authorization": []string{"Bearer " + token}})
-			if token == pat.Token {
-				if err != nil {
-					t.Fatal(err)
-				}
-				c.Close()
-			} else if c != nil {
-				c.Close()
+			c, _, err := daemonDial.DialContext(t.Context(), wsURL+"/api/daemon/ws?runtime_id="+privateRuntime, http.Header{"Authorization": []string{"Bearer " + token}})
+			if err != nil {
+				t.Fatal("native credential could not reconnect private runtime", err)
 			}
+			c.Close()
 		}
 		bob.browser.request(t, "GET", "/api/me", "", "", nil, 200, nil)
 		creds := map[string]string{"identifier": "ALICE@example.test", "password": alice.pass}
@@ -439,4 +445,53 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 		}
 	}
 	expect(b, "bob")
+	if mode == "password" {
+		t.Run("http opt-in", func(t *testing.T) {
+			plain := httptest.NewServer(router)
+			defer plain.Close()
+			t.Setenv("FRONTEND_ORIGIN", plain.URL)
+			t.Setenv("MULTICA_ALLOW_HTTP_PASSWORD_LOGIN", "")
+			jar, _ := cookiejar.New(nil)
+			browser := poissonClient{&http.Client{Jar: jar}, plain.URL}
+			creds := map[string]string{"identifier": "bob", "password": bob.pass}
+			path := "/auth/password/login"
+			browser.request(t, "POST", path, "", "", creds, 503, nil)
+			t.Setenv("MULTICA_ALLOW_HTTP_PASSWORD_LOGIN", "true")
+			var cfg struct {
+				PasswordAuth bool `json:"password_auth"`
+				HTTPAllowed  bool `json:"password_http_allowed"`
+			}
+			browser.request(t, "GET", "/api/config", "", "", nil, 200, &cfg)
+			if !cfg.PasswordAuth || !cfg.HTTPAllowed {
+				t.Fatal("missing password capabilities")
+			}
+			browser.request(t, "POST", path, "", "", creds, 200, nil)
+			u, _ := url.Parse(plain.URL)
+			for _, cookie := range jar.Cookies(u) {
+				if cookie.Name == auth.AuthCookieName {
+					claims, err := auth.ParseSessionToken(cookie.Value)
+					if err != nil || claims[auth.VerifiedLoginClaim] != nil {
+						t.Fatal("HTTP sign-in carries verified claim")
+					}
+				}
+			}
+			browser.request(t, "GET", settings, "", "", nil, 503, nil)
+			for _, tc := range []struct{ origin, host, path string }{{"", u.Host, path}, {"http://other.test", u.Host, path}, {plain.URL, "other.test", path}, {plain.URL, u.Host, "/api/me/password"}} {
+				req, _ := http.NewRequestWithContext(t.Context(), "POST", plain.URL+tc.path, strings.NewReader("{}"))
+				req.Host = tc.host
+				req.Header.Set("Origin", tc.origin)
+				req.Header.Set("X-Forwarded-Host", u.Host)
+				req.Header.Set("Content-Type", "application/json")
+				resp, err := browser.client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				if resp.StatusCode != 403 {
+					t.Fatalf("host/origin/CSRF gate returned %d", resp.StatusCode)
+				}
+			}
+		})
+	}
+
 }
