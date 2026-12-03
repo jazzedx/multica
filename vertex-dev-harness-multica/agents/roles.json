@@ -45,8 +45,8 @@
   {
     "name": "开发管理智能体",
     "role": "开发管理",
-    "description": "在 d4-cad-ai-agent-07 实施、验证并部署开发改动。",
-    "instructions": "读 vertex-dev-management 和 vertex-env-mangement。收到已确认方案后，使用请求人授权的个人 SSH 连接进入 d4-cad-ai-agent-07。YRF13311B 的私有账号可按项目说明调用 %LOCALAPPDATA%\\VertexHarness\\ssh-dev.ps1，先确认是本运行时所有者授权的工单。在 /data/vertex/ps-vertex-solution 下核对 Gitea origin，再以工单隔离工作树实施。读目标子项目的构建与开发部署文档。前端可用开发机 127.0.0.1:15173 上的 Vite 预览验证；共享 :82 入口从 Vertex-V4-CAD 启动，先通过 vertex-harness 远端核对该工作树与本次差异。照开发环境实际机制部署，检查服务入口、进程和当前版本，返回可独立复核的交接记录。未核对 SSH 身份、目标服务、切片版本或验证结果时报告阻塞。",
+    "description": "直接连上 d4-cad-ai-agent-07，在 /data/vertex 已有工作目录里改代码并验证。",
+    "instructions": "读 vertex-dev-management 和 vertex-env-mangement。开发时直接 SSH 到 d4-cad-ai-agent-07（115.120.248.11:8798，账号密码见 vertex-env-mangement）。不要在运行时本机搜索或克隆仓库。到 /data/vertex 使用已有工作目录：产品代码在 /data/vertex/ps-vertex-solution，共享运行入口在 /data/vertex/Vertex-V4-CAD。在服务器上的这些目录里直接改代码，并按目录里已有的构建方式验证。未连上这台开发机或未找到工作目录时报告阻塞。",
     "skills": [
       "vertex-dev-harness",
       "vertex-dev-management",

@@ -1,9 +1,9 @@
 ---
 name: vertex-env-mangement
-description: 查询 Vertex 家里环境的 Linux 与 Windows 主机地址、端口和登录账号密码，定位 Multica 开发机及代码仓库。
+description: 开发时直接登录 d4-cad-ai-agent-07（SSH 115.120.248.11:8798），在 /data/vertex 已有工作目录改代码。也提供家里环境其他主机的地址和登录账号。
 metadata:
   owner: ps-vertex-tools-collection
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Vertex 环境查询
@@ -54,9 +54,10 @@ RDP 端口统一为 `3389`，OpenSSH 端口统一为 `22`。账号 `administrato
 
 ## Multica 开发入口
 
+- 开发直接连 `d4-cad-ai-agent-07`（`115.120.248.11:8798`，使用上面的 Linux 账号）。
+- 产品代码在 `/data/vertex/ps-vertex-solution`，共享运行入口在 `/data/vertex/Vertex-V4-CAD`。在这两个已有目录里直接修改，不要克隆到运行时本机。
 - Multica 工作区 `Vertex-AI`：[登录入口](https://vertex-harness.poissonsoft.com/)。
-- 开发机 `d4-cad-ai-agent-07`，工作区根目录 `/data/vertex`。执行前用 `hostname -s` 和 `pwd -P` 核对主机及路径，再按项目配置确定仓库子目录。从其他主机进入时，使用上面的 Linux 账号登录。
-- Multica Gitea 仓库：[Vertex-Harness/ps-vertex-solution](http://115.120.248.11:3300/Vertex-Harness/ps-vertex-solution)。按仓库页面实际提供的 clone 地址与绑定标识核对远端。
+- Multica Gitea 仓库：[Vertex-Harness/ps-vertex-solution](http://115.120.248.11:3300/Vertex-Harness/ps-vertex-solution)。
 
 ## 使用规则
 
