@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -2615,8 +2616,14 @@ func (s *TaskService) sendDirectChatMessage(
 		// Locking the turn serializes the binding with every terminal transition.
 		privateSender, _ := ctx.Value(privateQuerySenderKey{}).(string)
 		trustedSender := privateSender != "" && uploaderType == "member" && uploaderID == initiatorUserID && uploaderID == currentSession.CreatorID && privateSender == uploaderID.String()
+		// A verified member must send the exact reviewed digest in its own turn.
+		digest, approval := strings.CutPrefix(content, "CONFIRM GITLAB SYNC ")
+		if approval {
+			_, decodeErr := hex.DecodeString(digest)
+			approval = trustedSender && len(attachmentIDs) == 0 && len(digest) == 64 && decodeErr == nil && strings.ToLower(digest) == digest
+		}
 		var task db.AgentTaskQueue
-		if steer && uploaderType == "member" && len(attachmentIDs) == 0 && !strings.Contains(content, "](slash://skill/") {
+		if steer && !approval && uploaderType == "member" && len(attachmentIDs) == 0 && !strings.Contains(content, "](slash://skill/") {
 			task, err = qtx.LockRunningChatTaskForSupplement(ctx, session.ID)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("find running chat turn: %w", err)
@@ -2640,6 +2647,9 @@ func (s *TaskService) sendDirectChatMessage(
 			sender := map[string]string{"chat_input_actor_type": uploaderType}
 			if trustedSender {
 				sender["private_query_sender"] = privateSender
+				if approval {
+					sender["gitlab_sync_digest"] = digest
+				}
 			}
 			chatContext, _ := json.Marshal(sender)
 			task, err = qtx.CreateChatTask(ctx, db.CreateChatTaskParams{

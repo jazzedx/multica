@@ -118,7 +118,7 @@ func TestPoissonQueryPrivateClaim(t *testing.T) {
 		if https {
 			url = origin + "/messages"
 		}
-		r := withURLParam(withChatTestWorkspaceCtx(t, newRequest("POST", url, map[string]any{"content": "list my tasks"})), "sessionId", chat)
+		r := withURLParam(withChatTestWorkspaceCtx(t, newRequest("POST", url, map[string]any{"content": "CONFIRM GITLAB SYNC " + strings.Repeat("a", 64)})), "sessionId", chat)
 		cookies := httptest.NewRecorder()
 		if err := auth.SetAuthCookies(cookies, login); err != nil {
 			t.Fatal(err)
@@ -139,7 +139,7 @@ func TestPoissonQueryPrivateClaim(t *testing.T) {
 	for _, c := range []struct{ verified, https, bearer bool }{{false, true, false}, {true, false, false}, {true, true, true}} {
 		rejected := send(c.verified, c.https, c.bearer)
 		var stamp bool
-		dbfx.QueryRow(t, `SELECT context ? 'private_query_sender' FROM agent_task_queue WHERE id=$1`, rejected.TaskID).Scan(&stamp)
+		dbfx.QueryRow(t, `SELECT context ? 'private_query_sender' OR context ? 'gitlab_sync_digest' FROM agent_task_queue WHERE id=$1`, rejected.TaskID).Scan(&stamp)
 		if stamp {
 			t.Fatal("unverified chat acquired a personal query stamp")
 		}
@@ -199,6 +199,35 @@ func TestPoissonQueryPrivateClaim(t *testing.T) {
 	if !ok {
 		t.Fatal("missing test run")
 	}
+	g := testHandler.poissonQuery
+	args := map[string]json.RawMessage{}
+	for key, value := range map[string]string{"component": "ps-vertex-webs", "pr": "7", "before": strings.Repeat("b", 40), "merge": strings.Repeat("c", 40), "ticket": "VERT-7", "reviewers": "alice", "test_evidence": "passed"} {
+		args[key], _ = json.Marshal(value)
+	}
+	if h := rpc(bearer, "tools/list", "{}", 200); strings.Contains(h.Body.String(), syncPreview) || testHandler.allowSync(ctx, run, syncPreview, args) {
+		t.Fatal("sync available on unconfigured agent")
+	}
+	g.syncAgent = run.Agent
+	if testHandler.allowSync(ctx, run, syncPreview, args) {
+		t.Fatal("sync permitted without a pinned daemon")
+	}
+	g.runtimeID = run.Runtime
+	g.dispatch = func(context.Context, string, []byte) ([]byte, error) {
+		t.Fatal("unexpected private runtime dispatch")
+		return nil, nil
+	}
+	if !strings.Contains(rpc(bearer, "tools/list", "{}", 200).Body.String(), syncPublish) || !testHandler.allowSync(ctx, run, syncPreview, args) {
+		t.Fatal("sync preview unavailable")
+	}
+	args["digest"], _ = json.Marshal(strings.Repeat("f", 64))
+	if testHandler.allowSync(ctx, run, syncPublish, args) {
+		t.Fatal("wrong digest accepted")
+	}
+	args["digest"], _ = json.Marshal(strings.Repeat("a", 64))
+	if !testHandler.allowSync(ctx, run, syncPublish, args) || testHandler.allowSync(ctx, run, syncPublish, args) {
+		t.Fatal("browser confirmation must authorize exactly once")
+	}
+	g.syncAgent, g.dispatch = "", nil
 	sign := func(run poissonRun, expiry time.Time) string {
 		t.Helper()
 		claims := poissonClaims{Run: run, RegisteredClaims: jwt.RegisteredClaims{Issuer: "multica-poisson-query", ExpiresAt: jwt.NewNumericDate(expiry)}}

@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -32,10 +34,12 @@ var poissonToolList json.RawMessage
 type poissonAccountReader func(context.Context, string) (string, string, error)
 
 type poissonQueryGateway struct {
-	mcpURL, brokerURL, serviceToken string
-	signingKey                      []byte
-	client                          *http.Client
-	getAccount                      poissonAccountReader
+	mcpURL, brokerURL, serviceToken, syncAgent string
+	signingKey                                 []byte
+	client                                     *http.Client
+	getAccount                                 poissonAccountReader
+	runtimeID                                  string
+	dispatch                                   func(context.Context, string, []byte) ([]byte, error)
 }
 
 // ConfigurePoissonQuery runs at startup. The public API origin and the private
@@ -68,13 +72,28 @@ func (h *Handler) ConfigurePoissonQuery(publicURL, endpoint, token string, get p
 	h.poissonQuery = &poissonQueryGateway{
 		mcpURL:    origin.Scheme + "://" + origin.Host + poissonMCPPath,
 		brokerURL: broker.String(), serviceToken: token,
-		signingKey: mac.Sum(nil), getAccount: get,
+		signingKey: mac.Sum(nil), getAccount: get, syncAgent: os.Getenv("MULTICA_POISSON_SYNC_AGENT_ID"),
 		client: &http.Client{
 			Transport: transport, Timeout: 35 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
 	return nil
+}
+
+// ConfigurePoissonRuntimeDispatch binds all personal tools to an operator-pinned runtime.
+// Call at startup, before accepting requests. The callback uses its authenticated daemon channel.
+func (h *Handler) ConfigurePoissonRuntimeDispatch(runtimeID string, dispatch func(context.Context, string, []byte) ([]byte, error)) error {
+	id, err := util.ParseUUID(runtimeID)
+	if h.poissonQuery == nil || err != nil || dispatch == nil {
+		return errors.New("configured gateway, runtime UUID and private dispatch required")
+	}
+	h.poissonQuery.runtimeID, h.poissonQuery.dispatch = util.UUIDToString(id), dispatch
+	return nil
+}
+
+func (g *poissonQueryGateway) syncEnabled(run poissonRun) bool {
+	return g.dispatch != nil && run.Runtime == g.runtimeID && g.syncAgent != "" && run.Agent == g.syncAgent
 }
 
 func (h *Handler) PoissonQueryHealth(w http.ResponseWriter, r *http.Request) {
@@ -202,7 +221,11 @@ func (h *Handler) PoissonQueryMCP(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		response["result"] = struct{}{}
 	case "tools/list":
-		response["result"] = map[string]any{"tools": poissonToolList}
+		if g.syncEnabled(run) {
+			response["result"] = map[string]any{"tools": gitlabSyncTools()}
+		} else {
+			response["result"] = map[string]any{"tools": poissonToolList}
+		}
 	case "tools/call":
 		var params struct {
 			Name      string                     `json:"name"`
@@ -212,14 +235,14 @@ func (h *Handler) PoissonQueryMCP(w http.ResponseWriter, r *http.Request) {
 		// MCP permits protocol metadata outside arguments.
 		decoder := json.NewDecoder(bytes.NewReader(rpc.Params))
 		decoder.DisallowUnknownFields()
-		if decoder.Decode(&params) != nil || !poissonArgumentsAllowed(params.Name, params.Arguments) {
+		if decoder.Decode(&params) != nil || (!poissonArgumentsAllowed(params.Name, params.Arguments) && !h.allowSync(r.Context(), run, params.Name, params.Arguments)) {
 			response["error"] = map[string]any{"code": -32602, "message": "Unknown tool or invalid arguments"}
 			break
 		}
 		if params.Arguments == nil {
 			params.Arguments = map[string]json.RawMessage{}
 		}
-		text, success := g.call(r.Context(), run.User, params.Name, params.Arguments)
+		text, success := g.call(r.Context(), run, params.Name, params.Arguments)
 		response["result"] = map[string]any{"isError": !success, "content": []map[string]string{{"type": "text", "text": text}}}
 	default:
 		response["error"] = map[string]any{"code": -32601, "message": "Method not found"}
@@ -272,14 +295,28 @@ func poissonArgumentsAllowed(name string, args map[string]json.RawMessage) bool 
 	return true
 }
 
-func (g *poissonQueryGateway) call(ctx context.Context, user, name string, args map[string]json.RawMessage) (string, bool) {
-	username, password, err := g.getAccount(ctx, user)
+func (g *poissonQueryGateway) call(ctx context.Context, run poissonRun, name string, args map[string]json.RawMessage) (string, bool) {
+	if (g.syncAgent != "" && g.dispatch == nil) || (g.dispatch != nil && run.Runtime != g.runtimeID) || ((name == syncPreview || name == syncPublish) && !g.syncEnabled(run)) {
+		return "Private runtime unavailable.", false
+	}
+	username, password, err := g.getAccount(ctx, run.User)
 	if err != nil || username == "" || password == "" {
 		return "Personal account unavailable. Check your Poisson account in personal settings.", false
 	}
-	payload, err := json.Marshal(map[string]any{"name": name, "arguments": args, "username": username, "password": password})
+	body := map[string]any{"name": name, "arguments": args, "username": username, "password": password}
+	if name == syncPreview || name == syncPublish {
+		body["scope"] = syncScope(run)
+	}
+	payload, err := json.Marshal(body)
 	if err != nil {
 		return "Invalid query arguments.", false
+	}
+	if g.dispatch != nil {
+		result, err := g.dispatch(ctx, run.Runtime, payload)
+		if err != nil {
+			return "Private runtime operation failed. Check your account and service access.", false
+		}
+		return poissonResult(result)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.brokerURL, bytes.NewReader(payload))
 	if err != nil {
@@ -300,8 +337,12 @@ func (g *poissonQueryGateway) call(ctx context.Context, user, name string, args 
 	if err != nil || len(result) > limit {
 		return "Invalid response from query service.", false
 	}
+	return poissonResult(result)
+}
+
+func poissonResult(result []byte) (string, bool) {
 	result = bytes.TrimSpace(result)
-	if len(result) == 0 || result[0] != '{' || !json.Valid(result) {
+	if len(result) > 2<<20 || len(result) == 0 || result[0] != '{' || !json.Valid(result) {
 		return "Invalid response from query service.", false
 	}
 	return string(result), true

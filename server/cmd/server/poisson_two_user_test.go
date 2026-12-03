@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/hex"
@@ -330,6 +331,25 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 		return ep
 	}
 	sharedAgent := setup(shared)
+	t.Setenv("MULTICA_POISSON_SYNC_AGENT_ID", sharedAgent.agent)
+	baselineRouter := router
+	syncRouter, syncHandler := NewRouterWithOptions(pool, hub, events.New(), analytics.NoopClient{}, nil, RouterOptions{EmailService: email})
+	// Substitute the daemon tunnel while exercising the on-demand helper through real pipes.
+	if err := syncHandler.ConfigurePoissonRuntimeDispatch(sharedAgent.runtime, func(ctx context.Context, runtime string, payload []byte) ([]byte, error) {
+		if runtime != sharedAgent.runtime {
+			return nil, fmt.Errorf("wrong runtime")
+		}
+		python := os.Getenv("POISSON_TEST_PYTHON")
+		if python == "" {
+			python = "python3"
+		}
+		cmd := exec.CommandContext(ctx, python, "-I", "-B", "testdata/poisson_test_broker.py", "--stdio")
+		cmd.Stdin = bytes.NewReader(payload)
+		return cmd.Output()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	router = syncRouter
 	a, b, a2 := claim(alice, sharedAgent), claim(bob, sharedAgent), claim(alice, setup(second))
 	type rpcReply struct {
 		Error  *struct{ Code int }
@@ -338,12 +358,35 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 			Content []struct{ Text string }
 		}
 	}
-	query := func(ep endpoint, args map[string]any) rpcReply {
+	tool := func(ep endpoint, name string, args map[string]any) rpcReply {
 		t.Helper()
 		var reply rpcReply
-		api.request(t, "POST", strings.TrimPrefix(ep.URL, server.URL), "", ep.Headers["Authorization"], map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "ones_search_tasks", "arguments": args}}, 200, &reply)
+		api.request(t, "POST", strings.TrimPrefix(ep.URL, server.URL), "", ep.Headers["Authorization"], map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}}, 200, &reply)
 		return reply
 	}
+	query := func(ep endpoint, args map[string]any) rpcReply { return tool(ep, "ones_search_tasks", args) }
+	syncArgs := map[string]any{"component": "ps-vertex-webs", "pr": "7", "before": strings.Repeat("b", 40), "merge": strings.Repeat("c", 40), "ticket": "VERT-7", "reviewers": "reviewer", "test_evidence": "fixture"}
+	for _, call := range []struct {
+		ep   endpoint
+		name string
+	}{{a, "alice"}, {b, "bob"}, {a, "alice"}} {
+		reply := tool(call.ep, "gitlab_sync_preview", syncArgs)
+		if reply.Result == nil || reply.Result.IsError || len(reply.Result.Content) != 1 {
+			t.Fatal("sync preview not available")
+		}
+		var plan struct{ Branch, Status, Digest string }
+		if json.Unmarshal([]byte(reply.Result.Content[0].Text), &plan) != nil || plan.Status != "preview" || plan.Branch != call.name+"/fea_VERT-7_pr7" || len(plan.Digest) != 64 {
+			t.Fatal("incorrect member sync preview")
+		}
+	}
+	if tool(a2, "gitlab_sync_preview", syncArgs).Error == nil {
+		t.Fatal("sync exposed on another agent")
+	}
+	syncArgs["digest"] = strings.Repeat("0", 64)
+	if tool(a, "gitlab_sync_publish", syncArgs).Error == nil {
+		t.Fatal("unconfirmed publish accepted")
+	}
+	router = baselineRouter
 	mine := map[string]any{"mine": true}
 	expect := func(ep endpoint, name string) {
 		t.Helper()

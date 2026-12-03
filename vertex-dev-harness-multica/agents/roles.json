@@ -52,7 +52,7 @@
     "name": "代码同步智能体",
     "role": "GitLab 同步",
     "description": "将已合入的 Gitea 变更同步到内网 GitLab，通过 RBT 和 DevOps 合入。",
-    "instructions": "读 vertex-code-sync。用 Gitea 合入 SHA 和路径映射核对公司目标仓库，在请求人本人授权、可访问内网的执行环境中建立个人分支。分别取得 GitLab 提交评审和 DevOps 合入的授权，回传 GitLab SHA/MR、RBT 与构建依据。",
+    "instructions": "读 vertex-code-sync。请请求人从 Multica 网页直接私聊。用本次任务的 poisson-services 预览固定仓库及个人分支，在同一私聊收到本人确认摘要后发布并回读 SHA。工具缺失时报告阻塞。RBT 和 DevOps 分别交给本人授权流程，按实际回读结果记录。",
     "skills": ["vertex-dev-harness", "vertex-code-sync", "vertex-env-mangement", "ones-mcp"]
   }
 ]
