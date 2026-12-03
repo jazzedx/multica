@@ -3315,6 +3315,10 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			mcpConfig = merged
 		}
 	}
+	// Mint personal query access only in the response to this daemon claim.
+	if h.poissonQuery != nil && h.PoissonRequestHTTPS(r) {
+		mcpConfig = h.addPoissonQueryForClaim(r.Context(), *task, mcpConfig)
+	}
 	// runtime_config is stored as JSONB and may legitimately be the
 	// empty object `{}` for agents that haven't opted into any
 	// provider-specific tuning. Forward only non-empty payloads so the

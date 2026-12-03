@@ -1,0 +1,119 @@
+[
+  {
+    "name": "ones_search_tasks",
+    "description": "List up to 20 visible ONES tasks by title or number.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Optional search text. Omit for the default list."
+        },
+        "mine": {
+          "type": "boolean",
+          "description": "Only tasks assigned to the caller."
+        },
+        "team": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Select a team UUID from the authenticated user\u2019s memberships."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "confluence_search_pages",
+    "description": "Search visible Confluence page titles, newest update first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Optional search text. Omit for the default list."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "confluence_get_page",
+    "description": "Read a Confluence page and its storage-format body.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "page_id": {
+          "type": "string",
+          "pattern": "^[0-9]+$",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "Numeric Confluence page ID."
+        }
+      },
+      "required": [
+        "page_id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "sonarqube_search_projects",
+    "description": "Search visible SonarQube projects by name or key.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Optional search text. Omit for the default list."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "sonarqube_get_quality_gate",
+    "description": "Read the default branch quality gate for a SonarQube project.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project_key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]+$",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "SonarQube project key."
+        }
+      },
+      "required": [
+        "project_key"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  }
+]

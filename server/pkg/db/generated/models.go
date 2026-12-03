@@ -2213,6 +2213,19 @@ type UserComposioConnection struct {
 	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
 }
 
+type UserPassword struct {
+	UserID              pgtype.UUID        `json:"user_id"`
+	SessionVersion      pgtype.UUID        `json:"session_version"`
+	PasswordVerifier    []byte             `json:"password_verifier"`
+	ActivationDigest    []byte             `json:"activation_digest"`
+	ActivationExpiresAt pgtype.Timestamptz `json:"activation_expires_at"`
+}
+
+type UserPoissonAccount struct {
+	UserID        pgtype.UUID `json:"user_id"`
+	SealedAccount []byte      `json:"sealed_account"`
+}
+
 type VcsCommitStatus struct {
 	ConnectionID pgtype.UUID        `json:"connection_id"`
 	Sha          string             `json:"sha"`

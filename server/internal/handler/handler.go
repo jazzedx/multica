@@ -42,6 +42,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/realtime"
 	"github.com/multica-ai/multica/server/internal/seatcapacity"
@@ -224,6 +225,7 @@ type RuntimeRecoveryNotifier interface {
 }
 
 type Handler struct {
+	PoissonAccounts        *poissonaccount.Store
 	InboxReads             *inboxread.Guard
 	InboxTrimmer           *inbox.Trimmer // nil leaves inboxes untrimmed
 	Queries                *db.Queries
@@ -273,6 +275,7 @@ type Handler struct {
 	IssueStatusCatalog issuestatus.Querier
 	LivenessStore      LivenessStore
 	HeartbeatScheduler HeartbeatScheduler
+	poissonQuery       *poissonQueryGateway
 	Storage            storage.Storage
 	CFSigner           *auth.CloudFrontSigner
 	Analytics          analytics.Client

@@ -1,4 +1,19 @@
 {
+  "poisson": {
+    "title": "Compte Poisson",
+    "loading": "Chargement du statut…",
+    "connected": "Configuré",
+    "empty": "Aucun compte configuré",
+    "username": "Identifiant Poisson",
+    "password": "Mot de passe Poisson",
+    "save": "Enregistrer",
+    "replace": "Remplacer le compte",
+    "remove": "Révoquer l’accès",
+    "confirm": "Confirmer la révocation",
+    "cancel": "Annuler",
+    "failed": "Échec de la mise à jour. Réessayez.",
+    "unavailable": "Reconnectez-vous sur le site HTTPS. Si le problème persiste, contactez votre administrateur."
+  },
   "issue_statuses": {
     "title": "États des tâches",
     "loading": "Chargement des états…",

@@ -1,4 +1,19 @@
 {
+  "poisson": {
+    "title": "Poisson アカウント",
+    "loading": "状態を読み込み中…",
+    "connected": "設定済み",
+    "empty": "未設定",
+    "username": "Poisson ユーザー名",
+    "password": "Poisson パスワード",
+    "save": "保存",
+    "replace": "アカウントを変更",
+    "remove": "アクセスを取り消す",
+    "confirm": "取り消しを確定",
+    "cancel": "キャンセル",
+    "failed": "更新できませんでした。もう一度お試しください。",
+    "unavailable": "HTTPS のウェブアプリで再ログインしてください。解決しない場合は管理者にお問い合わせください。"
+  },
   "issue_statuses": {
     "title": "タスクステータス",
     "loading": "ステータスを読み込み中…",

@@ -20,6 +20,7 @@ import {
   InputOTPSlot,
 } from "@multica/ui/components/ui/input-otp";
 import { useAuthStore } from "@multica/core/auth";
+import { useConfigStore } from "@multica/core/config";
 import { workspaceKeys } from "@multica/core/workspace/queries";
 import { api } from "@multica/core/api";
 import type { User } from "@multica/core/types";
@@ -29,6 +30,7 @@ import {
   formatCliCallbackHost,
   redirectToCliCallback,
 } from "./cli-callback";
+import { AppPasswordForm } from "./app-password-form";
 import { CliAuthorizeCard } from "./cli-authorize-card";
 import {
   createGoogleOAuthState,
@@ -87,6 +89,7 @@ export function LoginPage({
 }: LoginPageProps) {
   const { t } = useT("auth");
   const qc = useQueryClient();
+  const passwordAuth = useConfigStore((state) => state.passwordAuth);
   const [step, setStep] = useState<"email" | "code" | "cli_confirm">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -309,6 +312,45 @@ export function LoginPage({
           setStep("email");
         }}
       />
+    );
+  }
+
+  if (passwordAuth) {
+    return (
+      <div className="flex min-h-svh items-center justify-center">
+        <Card className="w-full max-w-sm">
+          <CardHeader className="text-center">
+            {logo && <div className="mx-auto mb-4">{logo}</div>}
+            <CardTitle className="text-display-sm">{t(($) => $.signin.title)}</CardTitle>
+            <CardDescription>{t(($) => $.member.hint)}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {sessionExpired && <Alert><AlertDescription>{accessNotAllowed
+              ? t(($) => $.errors.access_not_allowed) : t(($) => $.errors.session_expired)}</AlertDescription></Alert>}
+            {onGoogleLogin ? (
+              <Button className="w-full" onClick={onGoogleLogin}>{t(($) => $.member.browser)}</Button>
+            ) : (
+              <AppPasswordForm onSignIn={async (user) => {
+                // All subsequent requests must use the newly issued browser cookie.
+                localStorage.removeItem("multica_token");
+                api.setToken(null);
+                onTokenObtained?.();
+                if (cliCallback) {
+                  authSourceRef.current = "cookie";
+                  setExistingUser(user);
+                  setStep("cli_confirm");
+                  return;
+                }
+                useAuthStore.getState().setUser(user);
+                const list = await api.listWorkspaces().catch(() => []);
+                qc.setQueryData(workspaceKeys.list(), list);
+                onSuccess();
+              }} />
+            )}
+          </CardContent>
+          {extra && <CardFooter>{extra}</CardFooter>}
+        </Card>
+      </div>
     );
   }
 

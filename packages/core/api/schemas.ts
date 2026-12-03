@@ -1056,6 +1056,8 @@ export interface AppConfigResponse {
   // (MUL-3254). Older servers omit the field; treat that as false.
   cdn_signed?: boolean;
   allow_signup: boolean;
+  password_auth?: boolean;
+  password_http_allowed?: boolean;
   google_client_id?: string;
   /** Whether this deployment explicitly opts in to RFC 1918 IPv4 CLI callbacks
    * (self-host LAN only; off by default so only loopback callbacks are allowed). */
@@ -1371,6 +1373,8 @@ export const AppConfigSchema = z.object({
   attachment_public_url: OptionalStringSchema,
   cdn_signed: BooleanWithDefaultSchema(false),
   allow_signup: BooleanWithDefaultSchema(true),
+  password_auth: z.boolean().catch(false),
+  password_http_allowed: z.boolean().catch(false),
   google_client_id: OptionalStringSchema,
   allow_private_cli_callback: BooleanWithDefaultSchema(false).optional(),
   posthog_key: OptionalStringSchema,
@@ -1396,6 +1400,8 @@ export const EMPTY_APP_CONFIG: AppConfigResponse = {
   attachment_public_url: "",
   cdn_signed: false,
   allow_signup: true,
+  password_auth: false,
+  password_http_allowed: false,
   google_client_id: "",
   allow_private_cli_callback: false,
   daemon_server_url: "",

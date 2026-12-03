@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SidebarProvider, useSidebar } from "@multica/ui/components/ui/sidebar";
@@ -85,8 +85,13 @@ vi.mock("@multica/core/workspace/avatar-url", () => ({
 vi.mock("@multica/core/permissions", () => ({
   useCurrentMember: () => ({ role: shell.role, isLoading: false }),
 }));
+const memberAuth = vi.hoisted(() => ({ changePassword: vi.fn(), logout: vi.fn() }));
+vi.mock("@multica/core/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/api")>()),
+  api: { passwordTransportAvailable: () => true, getToken: () => null, changePassword: memberAuth.changePassword },
+}));
 vi.mock("@multica/core/auth", () => {
-  const state = { user: { id: "user-1", name: "Ada Lovelace", avatar_url: null } };
+  const state = { logout: memberAuth.logout, user: { id: "user-1", name: "Ada Lovelace", avatar_url: null } };
   const useAuthStore = Object.assign(
     (selector?: (s: typeof state) => unknown) =>
       selector ? selector(state) : state,
@@ -138,6 +143,7 @@ beforeEach(() => {
   shell.appsAvailable = false;
   shell.role = "owner";
   tabs.channelDetail = false;
+  configStore.setState({ passwordAuth: false });
   configStore.getState().setFeatureFlags({});
   replace.mockClear();
   push.mockClear();
@@ -342,6 +348,27 @@ describe("SettingsPage workspace subscription feature flag", () => {
 });
 
 describe("SettingsPage information architecture", () => {
+  it("changes an activated member's password through Personal settings and signs out after success", async () => {
+    configStore.setState({ passwordAuth: true });
+    navigationState.search = "tab=change-password";
+    renderWithI18n(<SettingsPage />);
+    const personal = within(nav()).getByRole("region", { name: "Personal" });
+    expect(within(personal).getByRole("link", { name: "Change password" })).toHaveAttribute("aria-current", "page");
+    const save = screen.getByRole("button", { name: "Change password" });
+    fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "existing passphrase" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "short" } });
+    fireEvent.click(save);
+    expect(memberAuth.changePassword).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "replacement phrase" } });
+    memberAuth.changePassword.mockRejectedValueOnce(new Error("unavailable"));
+    fireEvent.click(save);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check your details");
+    expect(memberAuth.logout).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    await waitFor(() => expect(memberAuth.logout).toHaveBeenCalledOnce());
+    expect(memberAuth.changePassword).toHaveBeenLastCalledWith("existing passphrase", "replacement phrase");
+  });
+
   it("lists pages in flat sections under a single level of headings", () => {
     renderWithI18n(<SettingsPage />);
     const sections = within(nav()).getAllByRole("region");
@@ -352,6 +379,7 @@ describe("SettingsPage information architecture", () => {
       "Connections & extensions",
     ]);
     const personal = within(nav()).getByRole("region", { name: "Personal" });
+    expect(within(personal).queryByRole("link", { name: "Change password" })).toBeNull();
     expect(within(personal).getByRole("link", { name: "Preferences" })).toBeInTheDocument();
     expect(within(personal).getByRole("link", { name: "API tokens" })).toBeInTheDocument();
 

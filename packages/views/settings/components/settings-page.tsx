@@ -26,7 +26,7 @@ import {
 } from "@multica/ui/icons";
 import { prefersReducedMotion } from "@multica/core/appearance";
 import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
-import { useFeatureEnabled } from "@multica/core/config";
+import { useConfigStore, useFeatureEnabled } from "@multica/core/config";
 import { useCurrentMember } from "@multica/core/permissions";
 import {
   BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG,
@@ -37,9 +37,11 @@ import { cn } from "@multica/ui/lib/utils";
 import { movedAppsHref, resolveSettingsLocation, settingsHref } from "./settings-navigation";
 import { AppLink, useNavigation } from "../../navigation";
 import { useRestoredScrollRef } from "../../platform/scroll-restoration";
+import { ChangePasswordTab } from "./change-password-tab";
 import { AccountTab } from "./account-tab";
 import { PreferencesTab } from "./preferences-tab";
 import { AppearanceTab } from "./appearance-tab";
+import { PoissonAccountTab } from "./poisson-account-tab";
 import { TokensTab } from "./tokens-tab";
 import { WorkspaceTab } from "./workspace-tab";
 import { MembersTab } from "./members-tab";
@@ -126,6 +128,8 @@ const ANCHOR_WAIT_MS = 1500;
 
 export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
   const { t } = useT("settings");
+  const { t: authText } = useT("auth");
+  const passwordAuth = useConfigStore((state) => state.passwordAuth);
   const workspace = useCurrentWorkspace();
   const workspaceName = workspace?.name ?? t(($) => $.page.workspace_fallback);
   const { role } = useCurrentMember(workspace?.id ?? "");
@@ -185,6 +189,8 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
             ...(voiceInputAvailable
               ? [entry("voice-input", t(($) => $.page.tabs.voice_input), Mic, <VoiceInputTab />)]
               : []),
+            ...(passwordAuth ? [entry("change-password", authText(($) => $.member.change), Lock, <ChangePasswordTab />)] : []),
+            entry("poisson-account", t(($) => $.poisson.title), KeyRound, <PoissonAccountTab />),
             entry("tokens", t(($) => $.page.tabs.tokens), KeyRound, <TokensTab />),
           ],
         },

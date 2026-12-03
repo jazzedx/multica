@@ -294,6 +294,10 @@ func DaemonAuth(queries *db.Queries, patCache *auth.PATCache, daemonCache *auth.
 				writeError(w, http.StatusUnauthorized, "invalid claims")
 				return
 			}
+			if !auth.PasswordSessionValid(r.Context(), queries, claims) {
+				writeError(w, 401, "session expired")
+				return
+			}
 			email, _ := claims["email"].(string)
 			if rejectDeniedUser(w, r, sub, email, DaemonAuthPathJWT) {
 				return

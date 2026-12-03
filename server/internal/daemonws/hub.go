@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
@@ -21,7 +22,8 @@ const (
 
 // ClientIdentity captures the already-authenticated daemon connection scope.
 type ClientIdentity struct {
-	DaemonID string
+	SessionGuard auth.SessionGuard `json:"-"`
+	DaemonID     string
 	// DaemonTokenHash is the hash of the mdt_ token that authenticated the
 	// connection (empty for user credentials). RPCs replay requests without
 	// an Authorization header, so credential-specific checks such as Qoder
@@ -998,6 +1000,9 @@ func (c *client) readPump() {
 			}
 			return
 		}
+		if !c.identity.SessionGuard.Valid() {
+			return
+		}
 		c.handleFrame(raw)
 	}
 }
@@ -1185,11 +1190,17 @@ func (c *client) writePump() {
 				c.conn.WriteMessage(websocket.CloseMessage, []byte{})
 				return
 			}
+			if !c.identity.SessionGuard.Valid() {
+				return
+			}
 			if err := c.conn.WriteMessage(websocket.TextMessage, message); err != nil {
 				slog.Debug("daemon websocket write error", "error", err, "daemon_id", c.identity.DaemonID)
 				return
 			}
 		case <-ticker.C:
+			if !c.identity.SessionGuard.Valid() {
+				return
+			}
 			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return

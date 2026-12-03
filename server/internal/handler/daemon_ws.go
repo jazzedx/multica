@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -26,6 +27,17 @@ func (h *Handler) DaemonWebSocket(w http.ResponseWriter, r *http.Request) {
 	identity, ok := h.buildDaemonWebSocketIdentity(w, r, runtimeIDs, userID)
 	if !ok {
 		return
+	}
+	if middleware.DaemonAuthPathFromContext(r.Context()) == middleware.DaemonAuthPathJWT {
+		raw, _ := sessionTokenFromRequest(r)
+		claims, err := auth.ParseSessionToken(raw)
+		if err != nil {
+			writeError(w, 401, "invalid session")
+			return
+		}
+		if _, ok := claims[auth.PasswordVersionClaim]; ok || auth.PasswordMode() {
+			identity.SessionGuard = func(ctx context.Context) bool { return auth.PasswordSessionValid(ctx, h.Queries, claims) }
+		}
 	}
 	h.DaemonHub.HandleWebSocket(w, r, identity)
 }

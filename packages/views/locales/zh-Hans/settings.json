@@ -1,4 +1,19 @@
 {
+  "poisson": {
+    "title": "泊松域账号",
+    "loading": "正在加载账号状态…",
+    "connected": "已配置",
+    "empty": "尚未配置泊松域账号",
+    "username": "域账号",
+    "password": "域密码",
+    "save": "保存账号",
+    "replace": "替换账号",
+    "remove": "撤销授权",
+    "confirm": "确认撤销",
+    "cancel": "取消",
+    "failed": "未能更新泊松域账号，请重试。",
+    "unavailable": "请通过 HTTPS 网页重新登录。如果仍无法使用，请联系管理员启用个人泊松域账号。"
+  },
   "issue_statuses": {
     "title": "任务状态",
     "loading": "正在加载状态...",

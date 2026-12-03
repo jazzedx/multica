@@ -45,6 +45,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/integrations/weixin"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/realtime"
 	"github.com/multica-ai/multica/server/internal/seatcapacity"
@@ -502,6 +503,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		GitExtraCACerts:                gitca.Load(slog.Default()),
 	}
 	h := handler.New(queries, pool, hub, bus, emailSvc, store, cfSigner, analyticsClient, signupConfig, daemonHub)
+	h.PoissonAccounts = poissonaccount.FromEnv(pool, signupConfig.PublicURL, signupConfig.AppURL)
 	h.RegisterIssueEscalationListeners()
 	invitationRateLimits := handler.DefaultInvitationRateLimits()
 	invitationRateLimits.Actor.Limit = envNonNegativeInt("RATE_LIMIT_INVITATION_ACTOR_10M", invitationRateLimits.Actor.Limit)
@@ -1749,9 +1751,14 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	contactSalesRL := middleware.RateLimit(rdb, envPositiveInt("RATE_LIMIT_CONTACT_SALES", 5), time.Hour, trustedProxies)
 	siteStarReadRL := middleware.RateLimit(rdb, envPositiveInt("RATE_LIMIT_SITE_STAR_READ", 30), time.Minute, trustedProxies)
 	siteStarSpinRL := middleware.RateLimit(rdb, envPositiveInt("RATE_LIMIT_SITE_STAR_SPIN", 40), time.Minute, trustedProxies)
-	r.With(authRL).Post("/auth/send-code", h.SendCode)
-	r.With(authVerifyRL).Post("/auth/verify-code", h.VerifyCode)
-	r.With(authRL).Post("/auth/google", h.GoogleLogin)
+	if auth.PasswordMode() {
+		r.With(authVerifyRL).Post("/auth/password/login", h.PasswordLogin)
+		r.With(authRL).Post("/auth/password/activate", h.ActivatePassword)
+	} else {
+		r.With(authRL).Post("/auth/send-code", h.SendCode)
+		r.With(authVerifyRL).Post("/auth/verify-code", h.VerifyCode)
+		r.With(authRL).Post("/auth/google", h.GoogleLogin)
+	}
 	r.Post("/auth/logout", h.Logout)
 
 	// Public API
@@ -1799,6 +1806,14 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// Auth group made a missing cookie a hard 401, breaking the flow for exactly
 	// the browsers above; the other four composio endpoints stay session-gated.
 	r.Get("/api/integrations/composio/callback", h.ComposioCallback)
+	// The native query gateway authenticates each request with its task bearer.
+	if h.PoissonAccounts != nil {
+		if err := h.ConfigurePoissonQuery(signupConfig.PublicURL, os.Getenv("MULTICA_POISSON_QUERY_URL"), os.Getenv("MULTICA_POISSON_BROKER_TOKEN"), h.PoissonAccounts.Get); err != nil {
+			slog.Error("personal query configuration invalid", "error", err)
+		}
+	}
+	r.Get("/api/poisson/health", h.PoissonQueryHealth)
+	r.Post("/api/poisson/mcp", h.PoissonQueryMCP)
 	// Apps MCP gateway (MUL-8516). Outside the Auth group: a run presents its
 	// task-scoped bearer token, verified by the gateway itself.
 	r.Post("/api/apps/mcp", h.AppsGateway)
@@ -1917,6 +1932,12 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Get("/api/theme-store/themes/{themeId}/package", h.GetStoreThemePackage)
 		r.Get("/api/theme-store/themes/{themeId}/screenshots/{mode}", h.GetStoreThemeScreenshot)
 		r.Get("/api/me", h.GetMe)
+		if auth.PasswordMode() {
+			r.With(authVerifyRL).Post("/api/me/password", h.ChangePassword)
+		}
+		r.Get("/api/me/poisson-account", h.PersonalPoissonAccount)
+		r.Put("/api/me/poisson-account", h.PersonalPoissonAccount)
+		r.Delete("/api/me/poisson-account", h.PersonalPoissonAccount)
 		// The CLI on a self-hosted machine collects the binary from the server's
 		// own build here; the goos / goarch query parameters pick the platform.
 		// Uses the same login session as /api/me.
@@ -3135,6 +3156,10 @@ func (mc *membershipChecker) Members(ctx context.Context, identities []realtime.
 type patResolver struct {
 	queries *db.Queries
 	cache   *auth.PATCache
+}
+
+func (pr *patResolver) CurrentPasswordSession(ctx context.Context, id, version string) bool {
+	return auth.PasswordSessionValid(ctx, pr.queries, map[string]any{"sub": id, auth.PasswordVersionClaim: version})
 }
 
 func (pr *patResolver) ResolveToken(ctx context.Context, token string) (string, bool) {

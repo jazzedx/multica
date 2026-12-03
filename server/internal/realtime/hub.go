@@ -228,13 +228,14 @@ func sk(t, id string) scopeKey { return scopeKey{Type: t, ID: id} }
 // Client represents a single WebSocket connection with identity and the set
 // of scopes it is currently subscribed to.
 type Client struct {
-	hub         *Hub
-	conn        *websocket.Conn
-	send        chan []byte
-	userID      string
-	workspaceID string
-	writeMu     sync.Mutex // serializes application writes and the final removal notice
-	stopped     atomic.Bool
+	sessionGuard auth.SessionGuard
+	hub          *Hub
+	conn         *websocket.Conn
+	send         chan []byte
+	userID       string
+	workspaceID  string
+	writeMu      sync.Mutex // serializes application writes and the final removal notice
+	stopped      atomic.Bool
 
 	// sendMu guards sendClosed so a late inbound-response or fanout send
 	// can never write to the closed send channel. closeSend flips
@@ -700,22 +701,22 @@ func (h *Hub) Snapshot() map[string]any {
 }
 
 // authenticateToken validates a JWT or PAT string and returns the user ID.
-func authenticateToken(tokenStr string, pr PATResolver, ctx context.Context) (string, string) {
+func authenticateToken(tokenStr string, pr PATResolver, ctx context.Context) (string, auth.SessionGuard, string) {
 	if strings.HasPrefix(tokenStr, "mul_") {
 		if pr == nil {
-			return "", `{"error":"invalid token"}`
+			return "", nil, `{"error":"invalid token"}`
 		}
 		uid, ok := pr.ResolveToken(ctx, tokenStr)
 		if !ok {
-			return "", `{"error":"invalid token"}`
+			return "", nil, `{"error":"invalid token"}`
 		}
 		if auth.IsTemporarilyDisabledUserID(uid) {
-			return "", wsAccountDisabledMessage
+			return "", nil, wsAccountDisabledMessage
 		}
 		if msg := accessDeniedMessage(ctx, uid, ""); msg != "" {
-			return "", msg
+			return "", nil, msg
 		}
-		return uid, ""
+		return uid, nil, ""
 	}
 
 	token, err := jwt.Parse(tokenStr, func(token *jwt.Token) (any, error) {
@@ -725,26 +726,40 @@ func authenticateToken(tokenStr string, pr PATResolver, ctx context.Context) (st
 		return auth.JWTSecret(), nil
 	})
 	if err != nil || !token.Valid {
-		return "", `{"error":"invalid token"}`
+		return "", nil, `{"error":"invalid token"}`
 	}
 
 	claims, ok := token.Claims.(jwt.MapClaims)
 	if !ok {
-		return "", `{"error":"invalid claims"}`
+		return "", nil, `{"error":"invalid claims"}`
 	}
 
 	uid, ok := claims["sub"].(string)
 	if !ok || strings.TrimSpace(uid) == "" {
-		return "", `{"error":"invalid claims"}`
+		return "", nil, `{"error":"invalid claims"}`
 	}
 	email, _ := claims["email"].(string)
 	if auth.IsTemporarilyDisabledUser(uid, email) {
-		return "", wsAccountDisabledMessage
+		return "", nil, wsAccountDisabledMessage
 	}
 	if msg := accessDeniedMessage(ctx, uid, email); msg != "" {
-		return "", msg
+		return "", nil, msg
 	}
-	return uid, ""
+	version, _ := claims[auth.PasswordVersionClaim].(string)
+	if version == "" && !auth.PasswordMode() {
+		return uid, nil, ""
+	}
+	checker, ok := pr.(interface {
+		CurrentPasswordSession(context.Context, string, string) bool
+	})
+	if !ok || version == "" {
+		return "", nil, `{"error":"session expired"}`
+	}
+	guard := func(ctx context.Context) bool { return checker.CurrentPasswordSession(ctx, uid, version) }
+	if !guard(ctx) {
+		return "", nil, `{"error":"session expired"}`
+	}
+	return uid, guard, ""
 }
 
 const (
@@ -852,8 +867,9 @@ func HandleWebSocket(hub *Hub, mc MembershipChecker, pr PATResolver, resolveSlug
 	}
 
 	var userID string
+	var guard auth.SessionGuard
 	if cookie, err := r.Cookie(auth.AuthCookieName); err == nil && cookie.Value != "" {
-		uid, errMsg := authenticateToken(cookie.Value, pr, r.Context())
+		uid, check, errMsg := authenticateToken(cookie.Value, pr, r.Context())
 		if errMsg != "" {
 			http.Error(w, errMsg, handshakeAuthStatus(errMsg))
 			return
@@ -868,6 +884,7 @@ func HandleWebSocket(hub *Hub, mc MembershipChecker, pr PATResolver, resolveSlug
 			return
 		}
 		userID = uid
+		guard = check
 	}
 
 	conn, err := upgrader.Upgrade(w, r, nil)
@@ -890,7 +907,7 @@ func HandleWebSocket(hub *Hub, mc MembershipChecker, pr PATResolver, resolveSlug
 			writeWSAuthErrorAndClose(conn, []byte(errMsg), "workspace_id", workspaceID)
 			return
 		}
-		uid, errMsg := authenticateToken(tokenStr, pr, r.Context())
+		uid, check, errMsg := authenticateToken(tokenStr, pr, r.Context())
 		if errMsg != "" {
 			writeWSAuthErrorAndClose(conn, []byte(errMsg), "workspace_id", workspaceID)
 			return
@@ -910,6 +927,7 @@ func HandleWebSocket(hub *Hub, mc MembershipChecker, pr PATResolver, resolveSlug
 			return
 		}
 		userID = uid
+		guard = check
 
 		if !writeWSAuthFrame(
 			conn,
@@ -939,11 +957,12 @@ func HandleWebSocket(hub *Hub, mc MembershipChecker, pr PATResolver, resolveSlug
 	)
 
 	client := &Client{
-		hub:         hub,
-		conn:        conn,
-		send:        make(chan []byte, 256),
-		userID:      userID,
-		workspaceID: workspaceID,
+		sessionGuard: guard,
+		hub:          hub,
+		conn:         conn,
+		send:         make(chan []byte, 256),
+		userID:       userID,
+		workspaceID:  workspaceID,
 	}
 	hub.register <- client
 
@@ -991,6 +1010,9 @@ func (c *Client) readPump() {
 			case websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseNormalClosure):
 				slog.Debug("websocket read error", "error", err, "user_id", c.userID, "workspace_id", c.workspaceID)
 			}
+			break
+		}
+		if !c.sessionGuard.Valid() {
 			break
 		}
 		c.handleFrame(raw)
@@ -1155,10 +1177,13 @@ func (c *Client) writePump() {
 				c.writeMu.Unlock()
 				return
 			}
-			if !c.writeBatch(message) {
+			if !c.sessionGuard.Valid() || !c.writeBatch(message) {
 				return
 			}
 		case <-ticker.C:
+			if !c.sessionGuard.Valid() {
+				return
+			}
 			c.writeMu.Lock()
 			if c.stopped.Load() {
 				c.writeMu.Unlock()

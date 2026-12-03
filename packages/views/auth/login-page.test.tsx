@@ -61,6 +61,7 @@ vi.mock("@multica/core/auth", () => ({
       getState: () => ({
         sendCode: mockSendCode,
         verifyCode: mockVerifyCode,
+        setUser: vi.fn(),
       }),
     },
   ),
@@ -69,6 +70,9 @@ vi.mock("@multica/core/auth", () => ({
 vi.mock("@multica/core/api", () => ({
   api: {
     listWorkspaces: mockApiListWorkspaces,
+    passwordTransportAvailable: vi.fn(() => true),
+    activatePassword: vi.fn(),
+    loginWithPassword: vi.fn(),
     verifyCode: mockApiVerifyCode,
     setToken: mockApiSetToken,
     getMe: mockApiGetMe,
@@ -83,6 +87,8 @@ vi.mock("@multica/core/types", () => ({}));
 // ---------------------------------------------------------------------------
 
 import { LoginPage, validateCliCallback } from "./login-page";
+import { api } from "@multica/core/api";
+import { configStore } from "@multica/core/config";
 import { consumeGoogleOAuthState } from "./google-oauth-state";
 
 // ---------------------------------------------------------------------------
@@ -104,6 +110,7 @@ describe("LoginPage", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.clearAllMocks();
+    configStore.setState({ passwordAuth: false });
     mockAuthState.expired = false;
     mockAuthState.accessNotAllowed = false;
     // Default: no existing session (getMe rejects when no auth)
@@ -124,6 +131,44 @@ describe("LoginPage", () => {
   // -------------------------------------------------------------------------
   // Email step rendering
   // -------------------------------------------------------------------------
+
+  it.each([true, false])("signs in through the password form (activation=%s)", async (activate) => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const identifier = activate ? "member" : "member@example.test";
+    const passphrase = "a sample test phrase";
+    mockApiListWorkspaces.mockResolvedValue([]);
+    configStore.setState({ passwordAuth: true });
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+    expect(screen.queryByText(/get a sign-in code/i)).toBeNull();
+    if (activate) await user.click(screen.getByRole("button", { name: "Activate account" }));
+    await user.type(screen.getByLabelText("Email or username"), identifier);
+    if (activate) await user.type(screen.getByLabelText("Activation code"), "example-code");
+    await user.type(screen.getByLabelText(activate ? "New password" : "Password"), passphrase);
+    await user.click(screen.getByRole("button", { name: activate ? "Activate and sign in" : "Sign in" }));
+    if (activate) expect(api.activatePassword).toHaveBeenCalledWith(identifier, "example-code", passphrase);
+    expect(api.loginWithPassword).toHaveBeenCalledWith(identifier, passphrase);
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(mockSendCode).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("requires explicit CLI authorization after a fresh member sign-in", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    configStore.setState({ passwordAuth: true });
+    const account = { id: "member", email: "member@example.test", name: "Member" };
+    vi.mocked(api.loginWithPassword).mockResolvedValueOnce(account as Awaited<ReturnType<typeof api.loginWithPassword>>);
+    mockApiIssueCliToken.mockResolvedValueOnce({ token: "cli-session" });
+    renderWithI18n(<LoginPage onSuccess={onSuccess} cliCallback={{ url: "http://127.0.0.1:44321/callback", state: "example" }} />);
+    await user.type(screen.getByLabelText("Email or username"), "member");
+    await user.type(screen.getByLabelText("Password"), "example passphrase");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    const authorize = await screen.findByRole("button", { name: "Authorize" });
+    expect(mockApiIssueCliToken).not.toHaveBeenCalled();
+    await user.click(authorize);
+    expect(mockApiIssueCliToken).toHaveBeenCalledOnce();
+    expect(window.location.href).not.toContain("passphrase");
+  });
 
   it("says the session expired when that is why the user is here", () => {
     mockAuthState.expired = true;

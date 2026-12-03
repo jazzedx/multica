@@ -1,4 +1,19 @@
 {
+  "poisson": {
+    "title": "Poisson domain account",
+    "loading": "Loading account status…",
+    "connected": "Configured",
+    "empty": "No Poisson domain account configured",
+    "username": "Domain username",
+    "password": "Domain password",
+    "save": "Save account",
+    "replace": "Replace account",
+    "remove": "Revoke access",
+    "confirm": "Confirm revocation",
+    "cancel": "Cancel",
+    "failed": "Could not update your Poisson domain account. Try again.",
+    "unavailable": "Sign in again through the secure web app. Ask your administrator to enable personal Poisson domain accounts if this continues."
+  },
   "issue_statuses": {
     "title": "Issue statuses",
     "loading": "Loading statuses...",

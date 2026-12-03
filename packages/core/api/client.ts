@@ -338,6 +338,9 @@ import { type Logger, noopLogger } from "../logger";
 import { createRequestId, createSafeId } from "../utils";
 import { getCurrentSlug } from "../platform/workspace-storage";
 import { parseWithFallback } from "./schema";
+import { z } from "zod";
+
+const poissonStatusSchema = z.object({ configured: z.boolean() });
 import { getApiRequestObserver } from "./request-observer";
 import {
   RuntimeProfileSchema,
@@ -1211,6 +1214,7 @@ export class ApiClient {
     await this.fetch(`/api/doc-folders/${id}`, { method: "DELETE" });
   }
   private baseUrl: string;
+  private passwordHttpAllowed = false;
   private token: string | null = null;
   private logger: Logger;
   private options: ApiClientOptions;
@@ -1513,6 +1517,92 @@ export class ApiClient {
       EMPTY_REFRESH_SESSION_RESPONSE,
       { endpoint: "POST /api/auth/refresh" },
     );
+  }
+
+  passwordTransportAvailable(): boolean {
+    if (typeof window === "undefined") return false;
+    const page = window.location;
+    const destination = new URL(`${this.baseUrl}/auth/password/login`, page.href);
+    if (destination.origin !== page.origin || destination.username || destination.password) return false;
+    return (page.protocol === "https:" && window.isSecureContext) ||
+      (page.protocol === "http:" && this.passwordHttpAllowed);
+  }
+
+  private async passwordRequest(
+    path: "/auth/password/login" | "/auth/password/activate" | "/api/me/password",
+    body: Record<string, string>,
+  ) {
+    if (!this.passwordTransportAvailable()) throw new Error("Protected browser connection required");
+    if (getApiRequestObserver()?.refuse?.({ method: "POST", path, readOnly: false })) {
+      throw new Error("Request unavailable");
+    }
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (path === "/api/me/password") {
+      const csrf = this.readCsrfValue();
+      if (!csrf || this.getToken()) throw new Error("Browser session required");
+      headers[CSRF_HEADER] = csrf;
+    }
+    // The generic request path records bodies and can replay a request on CSRF failure.
+    const response = await fetch(new URL(`${this.baseUrl}${path}`, window.location.href), {
+      method: "POST", credentials: "same-origin", mode: "same-origin", cache: "no-store",
+      redirect: "error", referrerPolicy: "no-referrer", headers, body: JSON.stringify(body),
+    });
+    if (!response.ok || (path !== "/auth/password/login" && response.status !== 204)) {
+      throw new Error("Account request failed");
+    }
+    return response;
+  }
+
+  async loginWithPassword(identifier: string, password: string): Promise<User> {
+    const response = await this.passwordRequest("/auth/password/login", { identifier, password });
+    const result = z.object({ user: UserSchema.strip() }).safeParse(await response.json());
+    if (!result.success || !result.data.user.id) throw new Error("Invalid sign-in response");
+    return result.data.user;
+  }
+
+  async activatePassword(identifier: string, activation: string, newPassword: string): Promise<void> {
+    await this.passwordRequest("/auth/password/activate", { identifier, activation, new_password: newPassword });
+  }
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await this.passwordRequest("/api/me/password", { current_password: currentPassword, new_password: newPassword });
+  }
+
+  // This request carries a password. Keep its body out of the dev recorder,
+  // avoid redirect replay, and use only the browser session and CSRF cookies.
+  private async poissonRequest(method: "GET" | "PUT" | "DELETE", account?: { username: string; password: string }) {
+    const path = "/api/me/poisson-account";
+    if (typeof window === "undefined" || window.location.protocol !== "https:") throw new Error("HTTPS required");
+    const url = new URL(`${this.baseUrl}${path}`, window.location.href);
+    if (url.protocol !== "https:" || this.getToken()) throw new Error("Secure browser session required");
+    if (getApiRequestObserver()?.refuse?.({ method, path, readOnly: method === "GET" })) throw new Error("Request unavailable");
+    const csrf = this.readCsrfValue();
+    if (method !== "GET" && !csrf) throw new Error("Browser session required");
+    const response = await fetch(url, {
+      method, credentials: "include", cache: "no-store", redirect: "error",
+      headers: { "Content-Type": "application/json", ...(csrf ? { [CSRF_HEADER]: csrf } : {}) },
+      body: account ? JSON.stringify(account) : undefined,
+    });
+    if (!response.ok) throw new Error("Personal account unavailable");
+    return response;
+  }
+
+  async poissonAccountConfigured(): Promise<boolean> {
+    const response = await this.poissonRequest("GET");
+    const raw: unknown = await response.json();
+    // The schema logger includes its input. Project the status flag before validation.
+    const status = { configured: typeof raw === "object" && raw !== null && "configured" in raw && typeof raw.configured === "boolean" ? raw.configured : undefined };
+    const parsed = parseWithFallback<{ configured: boolean } | null>(status, poissonStatusSchema, null, { endpoint: "GET /api/me/poisson-account" });
+    if (!parsed) throw new Error("Personal account status unavailable");
+    return parsed.configured;
+  }
+
+  async savePoissonAccount(username: string, password: string): Promise<void> {
+    await this.poissonRequest("PUT", { username, password });
+  }
+
+  async removePoissonAccount(): Promise<void> {
+    await this.poissonRequest("DELETE");
   }
 
   async getMe(): Promise<User> {
@@ -3885,9 +3975,11 @@ export class ApiClient {
   // App Config
   async getConfig(): Promise<AppConfigResponse> {
     const raw = await this.fetch<unknown>("/api/config");
-    return parseWithFallback<AppConfigResponse>(raw, AppConfigSchema, EMPTY_APP_CONFIG, {
+    const config = parseWithFallback<AppConfigResponse>(raw, AppConfigSchema, EMPTY_APP_CONFIG, {
       endpoint: "GET /api/config",
     });
+    this.passwordHttpAllowed = config.password_auth === true && config.password_http_allowed === true;
+    return config;
   }
 
   // Theme store

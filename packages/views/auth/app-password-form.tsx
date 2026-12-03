@@ -1,0 +1,100 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { api } from "@multica/core/api";
+import type { User } from "@multica/core/types";
+import { Button } from "@multica/ui/components/ui/button";
+import { Input } from "@multica/ui/components/ui/input";
+import { useT } from "../i18n";
+
+type Props = { onSignIn: (user: User) => Promise<void> } | { onChanged: () => void };
+
+export function AppPasswordForm(props: Props) {
+  const { t } = useT("auth");
+  const changing = "onChanged" in props;
+  const [activating, setActivating] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const settingPassword = activating || changing;
+
+  if (!api.passwordTransportAvailable() || (changing && api.getToken())) {
+    return <p role="alert">{t(($) => $.member.connection)}</p>;
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const identifier = String(data.get("identifier") ?? "").trim();
+    const passphrase = String(data.get("passphrase") ?? "");
+    if (settingPassword && (Array.from(passphrase).length < 15 || new TextEncoder().encode(passphrase).length > 1024)) {
+      setError(t(($) => $.member.policy));
+      return;
+    }
+    setError("");
+    setBusy(true);
+    let activated = false;
+    try {
+      if ("onChanged" in props) {
+        await api.changePassword(String(data.get("current")), passphrase);
+        form.reset();
+        props.onChanged();
+        return;
+      }
+      if (activating) {
+        await api.activatePassword(identifier, String(data.get("activation")), passphrase);
+        activated = true;
+      }
+      const user = await api.loginWithPassword(identifier, passphrase);
+      form.reset();
+      await props.onSignIn(user);
+    } catch {
+      if (activated) {
+        form.reset();
+        setActivating(false);
+        setError(t(($) => $.member.activated));
+      } else {
+        setError(t(($) => $.member.failed));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form key={String(activating)} method="post" onSubmit={submit} className="space-y-4 ph-no-capture">
+      <fieldset disabled={busy} className="space-y-4">
+        {!changing && (
+          <label className="grid gap-2">{t(($) => $.member.identifier)}
+            <Input name="identifier" autoComplete="username" autoCapitalize="none" spellCheck={false} required />
+          </label>
+        )}
+        {activating && (
+          <label className="grid gap-2">{t(($) => $.member.activation)}
+            <Input name="activation" type="password" autoComplete="one-time-code" required />
+          </label>
+        )}
+        {changing && (
+          <label className="grid gap-2">{t(($) => $.member.current)}
+            <Input name="current" type="password" autoComplete="current-password" required />
+          </label>
+        )}
+        <label className="grid gap-2">{settingPassword ? t(($) => $.member.new) : t(($) => $.member.secret)}
+          <Input name="passphrase" type="password" autoComplete={settingPassword ? "new-password" : "current-password"} required />
+        </label>
+        {settingPassword && <p className="text-body text-muted-foreground">{t(($) => $.member.policy)}</p>}
+        {error && <p role="alert" className="text-body text-destructive">{error}</p>}
+        <Button type="submit" className={changing ? undefined : "w-full"}>
+          {changing ? t(($) => $.member.change) : activating ? t(($) => $.member.activate_signin) : t(($) => $.member.signin)}
+        </Button>
+        {!changing && (
+          <Button type="button" className="w-full" variant="ghost" onClick={() => {
+            setActivating(!activating);
+            setError("");
+          }}>{activating ? t(($) => $.web.callback.back_to_login) : t(($) => $.member.activate)}</Button>
+        )}
+      </fieldset>
+    </form>
+  );
+}

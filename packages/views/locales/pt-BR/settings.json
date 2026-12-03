@@ -1,4 +1,19 @@
 {
+  "poisson": {
+    "title": "Conta Poisson",
+    "loading": "Carregando status…",
+    "connected": "Configurada",
+    "empty": "Nenhuma conta configurada",
+    "username": "Usuário Poisson",
+    "password": "Senha Poisson",
+    "save": "Salvar conta",
+    "replace": "Substituir conta",
+    "remove": "Revogar acesso",
+    "confirm": "Confirmar revogação",
+    "cancel": "Cancelar",
+    "failed": "Não foi possível atualizar a conta. Tente novamente.",
+    "unavailable": "Entre novamente pelo site HTTPS. Se o problema persistir, fale com o administrador."
+  },
   "issue_statuses": {
     "title": "Status de tarefas",
     "loading": "Carregando status...",

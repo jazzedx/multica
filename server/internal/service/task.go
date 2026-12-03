@@ -2512,6 +2512,14 @@ func (s *TaskService) SendDirectChatMessage(
 	return s.sendDirectChatMessage(ctx, session, agent, initiatorUserID, content, attachmentIDs, uploaderType, uploaderID, nil, len(steer) > 0 && steer[0])
 }
 
+type privateQuerySenderKey struct{}
+
+// WithPrivateQuerySender carries the authenticated interactive chat sender into
+// the same transaction that creates the direct task and seals its input.
+func WithPrivateQuerySender(ctx context.Context, userID string) context.Context {
+	return context.WithValue(ctx, privateQuerySenderKey{}, userID)
+}
+
 func (s *TaskService) sendDirectChatMessage(
 	ctx context.Context,
 	session db.ChatSession,
@@ -2605,6 +2613,8 @@ func (s *TaskService) sendDirectChatMessage(
 
 		// Only plain human messages use the text-only supplement transport.
 		// Locking the turn serializes the binding with every terminal transition.
+		privateSender, _ := ctx.Value(privateQuerySenderKey{}).(string)
+		trustedSender := privateSender != "" && uploaderType == "member" && uploaderID == initiatorUserID && uploaderID == currentSession.CreatorID && privateSender == uploaderID.String()
 		var task db.AgentTaskQueue
 		if steer && uploaderType == "member" && len(attachmentIDs) == 0 && !strings.Contains(content, "](slash://skill/") {
 			task, err = qtx.LockRunningChatTaskForSupplement(ctx, session.ID)
@@ -2612,6 +2622,13 @@ func (s *TaskService) sendDirectChatMessage(
 				return fmt.Errorf("find running chat turn: %w", err)
 			}
 			out.Steered = err == nil
+			if out.Steered && !trustedSender && len(task.Context) > 0 {
+				var prior struct {
+					PrivateSender string `json:"private_query_sender"`
+				}
+				// Queue a separate turn if this input lacks personal query authority.
+				out.Steered = json.Unmarshal(task.Context, &prior) == nil && prior.PrivateSender == ""
+			}
 		}
 		if out.Steered {
 			out.Queued = false
@@ -2620,7 +2637,11 @@ func (s *TaskService) sendDirectChatMessage(
 			// using the chat API can have a human originator too. Old tasks without
 			// this stamp keep text-only skill hints. Retries copy the task context.
 			// A string-to-string map has no fallible JSON encoders.
-			chatContext, _ := json.Marshal(map[string]string{"chat_input_actor_type": uploaderType})
+			sender := map[string]string{"chat_input_actor_type": uploaderType}
+			if trustedSender {
+				sender["private_query_sender"] = privateSender
+			}
+			chatContext, _ := json.Marshal(sender)
 			task, err = qtx.CreateChatTask(ctx, db.CreateChatTaskParams{
 				Context:              chatContext,
 				ID:                   dbid.NewV7(),

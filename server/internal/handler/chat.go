@@ -1029,6 +1029,13 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	// creator-only), so they are the task initiator and the run's originator —
 	// surfaced to the agent under `## On Behalf Of`. actorType/actorID were
 	// resolved above for the invoke gate.
+	// Stamp only the session owner's verified browser send. Auth middleware has
+	// already validated cookie CSRF and resolved the member's identity.
+	if h.poissonQuery != nil && actorType == "member" && h.PoissonRequestHTTPS(r) {
+		if uid, verified := poissonVerifiedBrowserUser(r); verified && uid == actorID && uid == userID {
+			r = r.WithContext(service.WithPrivateQuerySender(r.Context(), uid))
+		}
+	}
 	var sent *service.DirectChatSendResult
 	if submissionID.Valid {
 		sent, err = h.TaskService.SendDirectChatMessageWithSubmission(r.Context(), session, agent, parseUUID(userID), req.Content, attachmentIDs, actorType, parseUUID(actorID), submissionID, req.Steer)

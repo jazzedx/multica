@@ -36,6 +36,7 @@ RUN cd server && mkdir -p bin/cli && for platform in ${CLI_PLATFORMS}; do \
         -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}" \
         -o "bin/cli/${goos}-${goarch}/multica${ext}" ./cmd/multica || exit 1; \
     done
+RUN cd server && CGO_ENABLED=0 go build -ldflags "-s -w" -o bin/password-enroll ./cmd/password-enroll
 RUN cd server && CGO_ENABLED=0 go build -ldflags "-s -w" -o bin/migrate ./cmd/migrate
 RUN cd server && CGO_ENABLED=0 go build -ldflags "-s -w" -o bin/maintenance ./cmd/maintenance
 RUN cd server && CGO_ENABLED=0 go build -ldflags "-s -w" -o bin/backfill_task_usage_hourly ./cmd/backfill_task_usage_hourly
@@ -56,6 +57,7 @@ COPY --from=builder /src/server/bin/server .
 COPY --from=builder /src/server/bin/multica .
 COPY --from=builder /src/server/bin/cli ./cli
 COPY --from=builder /src/server/bin/migrate .
+COPY --from=builder /src/server/bin/password-enroll .
 COPY --from=builder /src/server/bin/maintenance .
 COPY --from=builder /src/server/bin/backfill_task_usage_hourly .
 COPY --from=builder /src/server/bin/backfill_codex_usage_cache .

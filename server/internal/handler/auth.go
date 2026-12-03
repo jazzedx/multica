@@ -206,7 +206,11 @@ func isSixDigitCode(code string) bool {
 	return true
 }
 
-func (h *Handler) issueJWT(user db.User) (string, error) {
+func (h *Handler) issueJWT(user db.User, verifiedBrowserLogin bool) (string, error) {
+	return h.issueSessionJWT(user, verifiedBrowserLogin, "")
+}
+
+func (h *Handler) issueSessionJWT(user db.User, verifiedBrowserLogin bool, version string) (string, error) {
 	if auth.IsTemporarilyDisabledUser(uuidToString(user.ID), user.Email) {
 		return "", auth.ErrTemporarilyDisabledUser
 	}
@@ -219,15 +223,21 @@ func (h *Handler) issueJWT(user db.User) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+	claims := jwt.MapClaims{
 		"sub":   uuidToString(user.ID),
 		"email": user.Email,
 		"name":  user.Name,
 		"sid":   sid,
 		"exp":   time.Now().Add(auth.AuthTokenTTL()).Unix(),
 		"iat":   time.Now().Unix(),
-	})
-	return token.SignedString(auth.JWTSecret())
+	}
+	if version != "" {
+		claims[auth.PasswordVersionClaim] = version
+	}
+	if verifiedBrowserLogin {
+		claims[auth.VerifiedLoginClaim] = true
+	}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(auth.JWTSecret())
 }
 
 // findOrCreateUser returns the existing user for an email, or creates one if
@@ -514,7 +524,8 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	matched := isDevVerificationCode(code)
+	sharedCode := isDevVerificationCode(code)
+	matched := sharedCode
 	if !matched {
 		if dbCode.CodeHash != "" {
 			matched = auth.VerifyVerificationCodeHash(email, code, dbCode.CodeHash)
@@ -563,7 +574,7 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 		obsmetrics.RecordEvent(h.Analytics, h.Metrics, analytics.Signup(uuidToString(user.ID), user.Email, signupSourceFromRequest(r)))
 	}
 
-	tokenString, err := h.issueJWT(user)
+	tokenString, err := h.issueJWT(user, !sharedCode && h.PoissonAccounts != nil && h.PoissonRequestHTTPS(r))
 	if err != nil {
 		if errors.Is(err, auth.ErrTemporarilyDisabledUser) {
 			writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
@@ -635,9 +646,10 @@ type googleTokenResponse struct {
 }
 
 type googleUserInfo struct {
-	Email   string `json:"email"`
-	Name    string `json:"name"`
-	Picture string `json:"picture"`
+	VerifiedEmail bool   `json:"verified_email"`
+	Email         string `json:"email"`
+	Name          string `json:"name"`
+	Picture       string `json:"picture"`
 }
 
 func writeGoogleLoginActionableError(w http.ResponseWriter, err error) bool {
@@ -840,7 +852,7 @@ func (h *Handler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	tokenString, err := h.issueJWT(user)
+	tokenString, err := h.issueJWT(user, gUser.VerifiedEmail && h.PoissonAccounts != nil && h.PoissonRequestHTTPS(r))
 	if err != nil {
 		if writeGoogleLoginActionableError(w, err) {
 			return
@@ -890,7 +902,17 @@ func (h *Handler) IssueCliToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tokenString, err := h.issueJWT(user)
+	var version string
+	if auth.PasswordMode() {
+		raw, cookie := sessionTokenFromRequest(r)
+		claims, err := auth.ParseSessionToken(raw)
+		version, _ = claims[auth.PasswordVersionClaim].(string)
+		if !cookie || err != nil || version == "" || claims["sub"] != userID || !auth.ValidateCSRF(r) {
+			writeError(w, 403, "browser session required")
+			return
+		}
+	}
+	tokenString, err := h.issueSessionJWT(user, false, version)
 	if err != nil {
 		if errors.Is(err, auth.ErrTemporarilyDisabledUser) {
 			writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)

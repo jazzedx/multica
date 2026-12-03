@@ -203,7 +203,7 @@ function LoginPageContent() {
       : {}),
   };
 
-  if (awaitingPrivateCliConfig) {
+  if (!invalidCliCallback && (configStatus === "loading" || configStatus === "idle")) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <Card className="w-full max-w-sm">
