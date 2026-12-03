@@ -159,6 +159,11 @@ services:
       # intentionally NOT used to derive this value, to avoid Host /
       # X-Forwarded-Host spoofing on misconfigured proxies.
       MULTICA_PUBLIC_URL: ${MULTICA_PUBLIC_URL:-}
+      # Paths refer to read-only files mounted into the backend by the deployment.
+      MULTICA_POISSON_ACCOUNT_KEY_FILE: ${MULTICA_POISSON_ACCOUNT_KEY_FILE:-}
+      MULTICA_POISSON_RUNTIME_KEY_FILE: ${MULTICA_POISSON_RUNTIME_KEY_FILE:-}
+      MULTICA_POISSON_RUNTIME_ID: ${MULTICA_POISSON_RUNTIME_ID:-}
+      MULTICA_POISSON_SYNC_AGENT_ID: ${MULTICA_POISSON_SYNC_AGENT_ID:-}
       # Surface HTML must use a second, cookie-free browser origin routed to
       # this backend. Both settings are optional only in the sense that leaving
       # either empty disables plugin surfaces rather than weakening isolation.

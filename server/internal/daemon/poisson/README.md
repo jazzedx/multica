@@ -21,7 +21,7 @@
 
 `gitlab_sync_preview` 读取 `Vertex-Harness/ps-vertex-solution` 已合入 `main` 的双亲 merge commit，逐组件列出增删改、GitLab 基线、目标个人分支和预计提交 SHA。本人在同一网页私聊另发 `CONFIRM GITLAB SYNC <摘要>` 后，`gitlab_sync_publish` 才能创建个人分支并回读远端 SHA。每次确认只消费一次。现有分支必须精确匹配，冲突、非普通文件和超限内容需人工处理。评审、构建及合入另行授权。
 
-配置仅记载 Gitea 的明文站点 `http://115.120.248.11:3300`。YRF13311B 的站点批准私有 Gitea API 入口待提供并验证。就绪前保持 `POISSON_SYNC_GITEA_ORIGIN` 未设置。可接受的入口是获准的 HTTPS 根地址，或由既有受信 SSH 连接独占的 `http://127.0.0.1:<端口>`。回环转发需固定 SSH 主机密钥，并保证隧道断开时端口不能被其他进程接管。私有源仓可通过 `POISSON_SYNC_GITEA_TOKEN_FILE` 指定只读令牌文件，Windows ACL 仅授权受信 daemon 账户。成员 GitLab 账号仅用于公司 GitLab。
+配置仅记载 Gitea 的明文站点 `http://115.120.248.11:3300`。YRF13311B 的站点批准私有 Gitea API 入口待提供并验证。就绪前保持 `POISSON_SYNC_GITEA_ORIGIN` 未设置。可接受的入口是获准的 HTTPS 根地址，或由既有受信 SSH 连接独占的 `http://127.0.0.1:<端口>`。回环转发需固定 SSH 主机密钥，并保证隧道断开时端口不能被其他进程接管。私有源仓使用 HTTPS 根地址时，可通过 `POISSON_SYNC_GITEA_TOKEN_FILE` 指定只读令牌文件，Windows ACL 仅授权受信 daemon 账户。使用回环入口时须留空该配置。成员 GitLab 账号仅用于公司 GitLab。
 
 上线前核对六个固定目标项目对 OAuth 密码授权、`read_api`、`read_repository`、`write_repository`、撤销和 Git smart HTTP 的支持。工具通过 upload-pack 校验基线树，通过 receive-pack 发布个人分支。管理员需核验项目分支保护、服务端 hooks 和 `[skip ci]` 策略。
 
