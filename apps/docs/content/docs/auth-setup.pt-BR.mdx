@@ -8,6 +8,32 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 O Multica autentica usuários com códigos de verificação por e-mail por padrão; o OAuth do Google pode ser adicionado em seguida. As restrições de cadastro definem apenas se novas contas podem ser criadas — usuários existentes continuam podendo entrar, a menos que você também configure uma lista de permissão de acesso para toda a instância com `ACCESS_ALLOWED_EMAILS`.
 
+## Senhas para membros existentes [#member-passwords]
+
+Na instância auto-hospedada, defina `MULTICA_AUTH_MODE=password` e configure `FRONTEND_ORIGIN` com a origem HTTPS exata acessada pelos membros (esquema, host e porta, se houver). Mantenha um `JWT_SECRET` forte e persistente de pelo menos 32 caracteres e remova `MULTICA_DEV_VERIFICATION_CODE` do ambiente. Aplique as migrações e recrie o backend com essa configuração. Cada membro escolhe sua senha. Os códigos por e-mail e o login com Google ficam desativados. O login funciona sem SMTP nem Resend.
+
+Ao usar encaminhamento de porta por SSH, configure o endereço exato do navegador, por exemplo `FRONTEND_ORIGIN=http://127.0.0.1:3000`, e ative `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. Use o túnel durante toda a sessão. O proxy deve preservar o host e a porta do navegador ou sobrescrever `X-Forwarded-Host` ao se conectar de um endereço em `MULTICA_TRUSTED_PROXIES`. As credenciais do Poisson exigem HTTPS.
+
+Antes de mudar de modo, verifique a credencial do runtime privado usando a conta de serviço e o perfil da CLI do daemon. Um PAT `mul_` válido continua funcionando após a mudança de modo ou de senha. Um daemon que usa um JWT de sessão de usuário precisa trocar de credencial. Crie um PAT do proprietário em **Configurações → Token de API** e insira-o no prompt de `multica login --token` no host do runtime. Quando o runtime estiver ocioso, execute `multica daemon restart` e confirme a reconexão. A lista de PATs do proprietário não identifica a credencial do daemon em execução.
+
+Emita um código para cada membro autorizado. No contêiner do backend configurado com `DATABASE_URL`, use o e-mail completo exatamente como está cadastrado e um novo nome de arquivo.
+
+```sh
+umask 077
+activation_dir=$(mktemp -d)
+/app/password-enroll -email member@example.com -out "$activation_dir/member.code"
+```
+
+Entregue o arquivo em particular ao membro correspondente. O código vale por 24 horas e só pode ser usado uma vez. Antes da ativação, emitir um novo código em outro arquivo invalida o anterior. Se o arquivo já existir, a operação falha e o código pendente continua válido. Esse comando não redefine a senha de uma conta já ativada.
+
+Na página de login, escolha a ativação da conta, informe seu e-mail completo e o código e escolha uma senha de pelo menos 15 caracteres e no máximo 1024 bytes em UTF-8. Depois, entre com o e-mail ou com o trecho antes de `@` se ele for único em toda a instância. Ambos aceitam maiúsculas e minúsculas. Para alterar a senha, informe a senha atual em **Configurações → Pessoal → Alterar senha**. Entre novamente em cada dispositivo após a alteração.
+
+## Cadastro com nome de usuário [#username-signup]
+
+No modo de senha, `MULTICA_ALLOW_NEW_HANDLES=true` permite o cadastro com nome de usuário mesmo com `ALLOW_SIGNUP=false`. Deixe `ALLOWED_EMAILS`, `ALLOWED_EMAIL_DOMAINS` e `ACCESS_ALLOWED_EMAILS` vazios para habilitá-lo.
+
+Digite um nome disponível de 1 a 64 caracteres ASCII, começando com uma letra ou um dígito. O restante pode incluir ponto, hífen e sublinhado. Escolha sua senha na tela seguinte. Se fechar a tela, a reserva expira em 15 minutos e você pode recomeçar. A nova conta começa sem participação em workspaces e sem convites por e-mail. Você pode criar seu próprio workspace se a instância permitir.
+
 ## Códigos de verificação por e-mail [#email-verification-codes]
 
 Depois que o usuário informa um endereço de e-mail, o Multica envia um código de verificação de 6 dígitos (no máximo um código a cada 60 segundos por e-mail; solicitar um novo código invalida códigos anteriores não utilizados). O código vale por 10 minutos e permite até 5 tentativas de verificação; 10 falhas consecutivas entre códigos bloqueiam a verificação para esse e-mail por 15 minutos. Os códigos são armazenados como resumos HMAC-SHA256 vinculados ao e-mail (`MULTICA_VERIFICATION_CODE_SECRET`, ou derivados de `JWT_SECRET` quando não definido). Após a confirmação, o navegador recebe um cookie de login.

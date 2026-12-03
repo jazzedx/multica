@@ -8,6 +8,32 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 Par défaut, Multica connecte les utilisateurs au moyen de codes de vérification envoyés par e-mail ; Google OAuth peut être ajouté en complément. Les restrictions d'inscription décident uniquement si de nouveaux comptes peuvent être créés — les utilisateurs existants peuvent toujours se reconnecter, sauf si vous configurez aussi une liste d'autorisation d'accès à l'échelle de l'instance avec `ACCESS_ALLOWED_EMAILS`.
 
+## Connexion des membres existants par mot de passe [#member-passwords]
+
+Sur une instance auto-hébergée, définissez `MULTICA_AUTH_MODE=password` et donnez à `FRONTEND_ORIGIN` l’origine HTTPS exacte qu’ouvrent les membres (schéma, hôte et port éventuel). Conservez un `JWT_SECRET` robuste d’au moins 32 caractères et supprimez `MULTICA_DEV_VERIFICATION_CODE` de l’environnement. Appliquez les migrations puis recréez le backend avec ces paramètres. Chaque membre choisit son mot de passe. Les codes par e-mail et la connexion Google sont désactivés. La connexion fonctionne sans SMTP ni Resend.
+
+Pour une redirection de port SSH, utilisez l’adresse exacte du navigateur, par exemple `FRONTEND_ORIGIN=http://127.0.0.1:3000`, et activez `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. Utilisez le tunnel pendant toute la session. Le proxy doit conserver l’hôte et le port du navigateur, ou réécrire `X-Forwarded-Host` depuis une adresse déclarée dans `MULTICA_TRUSTED_PROXIES`. Les identifiants Poisson nécessitent HTTPS.
+
+Avant la bascule, vérifiez les identifiants du runtime privé avec son compte de service et son profil CLI. Un PAT `mul_` valide reste utilisable après la bascule et après un changement de mot de passe. Un daemon utilisant un JWT de session utilisateur doit changer d’identifiant. Créez un PAT du propriétaire sous **Paramètres → Jeton API**, puis saisissez-le à l’invite de `multica login --token` sur l’hôte du runtime. Lorsqu’il est inactif, lancez `multica daemon restart` et vérifiez la reconnexion. La liste des PAT du propriétaire ne suffit pas à identifier le jeton du daemon actif.
+
+Émettez un code par membre autorisé. Dans le conteneur backend configuré avec `DATABASE_URL`, utilisez l’adresse e-mail complète telle qu’elle est enregistrée et un nouveau nom de fichier.
+
+```sh
+umask 077
+activation_dir=$(mktemp -d)
+/app/password-enroll -email member@example.com -out "$activation_dir/member.code"
+```
+
+Remettez le fichier en privé au membre concerné. Le code est valable 24 heures et utilisable une seule fois. Avant l’activation, vous pouvez en émettre un nouveau dans un autre fichier, ce qui invalide le précédent. Si le fichier existe déjà, l’opération échoue et le code en attente reste valable. Cette commande ne réinitialise pas un compte déjà activé.
+
+Sur la page de connexion, choisissez l’activation du compte, entrez votre adresse complète, le code et un mot de passe d’au moins 15 caractères et d’au plus 1024 octets en UTF-8. Ensuite, utilisez votre adresse ou sa partie avant `@` si elle est unique dans l’instance. La casse est ignorée dans les deux cas. Sous **Paramètres → Personnel → Modifier le mot de passe**, saisissez votre mot de passe actuel, puis reconnectez-vous sur chaque appareil après la modification.
+
+## Créer un compte avec un identifiant [#username-signup]
+
+En mode mot de passe, `MULTICA_ALLOW_NEW_HANDLES=true` ouvre les inscriptions par identifiant même avec `ALLOW_SIGNUP=false`. Laissez `ALLOWED_EMAILS`, `ALLOWED_EMAIL_DOMAINS` et `ACCESS_ALLOWED_EMAILS` vides pour les autoriser.
+
+Saisissez un identifiant disponible de 1 à 64 caractères ASCII. Commencez par une lettre ou un chiffre. Les points, tirets et tirets bas sont aussi acceptés ensuite. Choisissez votre mot de passe à l’écran suivant. Si vous fermez cet écran, la réservation expire au bout de 15 minutes et vous pouvez recommencer. Le nouveau compte ne reçoit aucune invitation par e-mail et ne rejoint aucun espace. Vous pouvez créer votre propre espace si l’instance le permet.
+
 ## Codes de vérification par e-mail
 
 Une fois que l'utilisateur a saisi une adresse e-mail, Multica envoie un code de vérification à 6 chiffres (au plus un code toutes les 60 secondes par adresse ; toute nouvelle demande invalide les codes précédents non utilisés). Le code est valable 10 minutes et autorise jusqu'à 5 tentatives ; 10 échecs consécutifs sur un ou plusieurs codes verrouillent la vérification pour cette adresse pendant 15 minutes. Les codes sont stockés sous forme de condensats HMAC-SHA256 liés à l'adresse (`MULTICA_VERIFICATION_CODE_SECRET`, ou dérivés de `JWT_SECRET` s'il est vide). Une fois le code vérifié, le navigateur reçoit un cookie de connexion.

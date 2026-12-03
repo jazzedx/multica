@@ -70,6 +70,9 @@ KMS ラップ済みデータ鍵の追加、ローテーション、ロールア�
 
 | 変数 | デフォルト | 説明 |
 |---|---|---|
+| `MULTICA_AUTH_MODE` | `email` | メール認証コード（`email`）または既存メンバーのパスワード（`password`）を選択します。 |
+| `MULTICA_ALLOW_NEW_HANDLES` | `false` | パスワードモードでユーザー名による新規登録を許可します。 |
+| `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN` | `false` | 設定した正確な HTTP オリジンでアプリのパスワードログインを許可します。 |
 | `FRONTEND_ORIGIN` | 空 | ユーザーがアクセスするフロントエンドの origin。CORS、cookie、招待リンクに使われます |
 | `MULTICA_APP_URL` | `FRONTEND_ORIGIN` にフォールバック | ユーザーが到達できる Web アドレス。CLI ログインとアカウント連携リンクが使います |
 | `MULTICA_PUBLIC_URL` | 空 | 公開 API アドレス。webhook URL とランタイム接続案内に使われます |

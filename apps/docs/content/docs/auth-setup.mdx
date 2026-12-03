@@ -8,6 +8,32 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 Multica signs users in with email verification codes by default; Google OAuth can be added on top. Signup restrictions only decide whether new accounts can be created — existing users can keep signing in unless you also configure an instance-wide access allowlist with `ACCESS_ALLOWED_EMAILS`.
 
+## Passwords for existing members [#member-passwords]
+
+For an existing self-hosted instance, set `MULTICA_AUTH_MODE=password` and set `FRONTEND_ORIGIN` to the exact HTTPS origin members visit (scheme, host and optional port). Keep a strong, persistent `JWT_SECRET` of at least 32 characters and unset `MULTICA_DEV_VERIFICATION_CODE`. Apply the database migrations and recreate the backend with this environment. Members use individual passwords. Email codes and Google sign-in are disabled. Sign-in works without SMTP or Resend.
+
+For a site reached through SSH port forwarding, use the exact browser address, for example `FRONTEND_ORIGIN=http://127.0.0.1:3000`, and explicitly set `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. Use the tunnel for the entire session. A proxy must preserve the browser host and port, or overwrite `X-Forwarded-Host` when it connects from `MULTICA_TRUSTED_PROXIES`. Poisson account credentials require HTTPS.
+
+Before switching modes, check the private runtime under its service account and CLI profile. A valid `mul_` PAT survives the switch and password changes. A daemon using a human session JWT must switch credentials. Create an owner PAT under **Settings → API Token**, enter it at the `multica login --token` prompt on the runtime host, then use `multica daemon restart` when the runtime is idle and verify that it reconnects. The owner's PAT list alone does not identify the running daemon's credential.
+
+Issue one activation code per approved member. Run this in the backend container with its `DATABASE_URL`, using the full email exactly as stored and a new output file.
+
+```sh
+umask 077
+activation_dir=$(mktemp -d)
+/app/password-enroll -email member@example.com -out "$activation_dir/member.code"
+```
+
+Deliver the file privately to that member. The code expires after 24 hours and works once. Before activation, reissue to a new filename to invalidate the previous code. An existing filename causes the operation to fail and keeps the pending code valid. Enrollment cannot reset an activated account.
+
+On the sign-in page, choose **Activate account**, enter your full email and code, and choose a password of at least 15 characters and at most 1024 UTF-8 bytes. For later sign-ins use your email or the part before `@` if it uniquely identifies an account across the instance. Both are case-insensitive. Change your password under **Settings → Personal → Change password** using your current password. Sign in again on each device.
+
+## New accounts by username [#username-signup]
+
+In password mode, `MULTICA_ALLOW_NEW_HANDLES=true` opens registration by username even when `ALLOW_SIGNUP=false`. Leave `ALLOWED_EMAILS`, `ALLOWED_EMAIL_DOMAINS` and `ACCESS_ALLOWED_EMAILS` empty to enable it.
+
+Enter an unused username (1–64 ASCII letters, digits, periods, underscores or hyphens, starting with a letter or digit). Choose a personal password on the next screen. If you close that screen, the reservation expires after 15 minutes and you can start again. Your account starts without memberships or email invitations. You can create your own workspace if the instance allows it.
+
 ## Email verification codes
 
 After the user enters an email address, Multica sends a 6-digit verification code (at most one code per 60 seconds per email; requesting a new code invalidates earlier unused ones). The code is valid for 10 minutes and allows up to 5 verification attempts; 10 consecutive failed attempts across codes lock verification for that email for 15 minutes. Codes are stored as HMAC-SHA256 digests bound to the email (`MULTICA_VERIFICATION_CODE_SECRET`, or derived from `JWT_SECRET` when unset). Once the code verifies, the browser receives a sign-in cookie.

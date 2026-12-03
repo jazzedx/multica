@@ -243,6 +243,8 @@ docker compose -f docker-compose.selfhost.yml logs backend \
 - **Resend** : vérifiez que la clé d'API est valide et que le domaine de l'adresse de l'expéditeur est vérifié.
 - **SMTP** : vérifiez l'hôte, le port, les identifiants et l'adresse de l'expéditeur, et utilisez le journal d'erreurs pour déterminer si l'échec est survenu à l'étape de la connexion, de TLS, de l'authentification ou de la remise.
 
+En [mode mot de passe](/auth-setup#member-passwords), demandez votre code d’activation initial à l’administrateur. La connexion ne nécessite aucun e-mail. [Créer un compte avec un identifiant](/auth-setup#username-signup).
+
 Lorsque `SMTP_HOST` et Resend sont tous deux configurés, Multica privilégie SMTP. Pour la configuration, consultez [Connexion et inscription](/auth-setup#codes-de-vérification-par-e-mail).
 
 <Callout type="warning">

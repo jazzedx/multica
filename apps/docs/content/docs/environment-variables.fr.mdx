@@ -70,6 +70,9 @@ L'ajout de clés de données encapsulées par KMS, la rotation, le déploiement 
 
 | Variable | Valeur par défaut | Description |
 |---|---|---|
+| `MULTICA_AUTH_MODE` | `email` | Sélectionne les codes par e-mail (`email`) ou les mots de passe des membres existants (`password`). |
+| `MULTICA_ALLOW_NEW_HANDLES` | `false` | Autorise l’inscription par identifiant en mode mot de passe. |
+| `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN` | `false` | Autorise la connexion par mot de passe de l’application sur l’origine HTTP exacte configurée. |
 | `FRONTEND_ORIGIN` | vide | Origine du frontend visitée par les utilisateurs ; utilisée pour CORS, les cookies et les liens d'invitation |
 | `MULTICA_APP_URL` | se rabat sur `FRONTEND_ORIGIN` | URL web accessible aux utilisateurs ; utilisée par les URL de connexion du CLI et de liaison de compte |
 | `MULTICA_PUBLIC_URL` | vide | URL publique de l'API ; utilisée pour les URL de webhook et les instructions de connexion des runtimes |

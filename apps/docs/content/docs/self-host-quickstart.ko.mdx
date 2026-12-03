@@ -227,6 +227,8 @@ curl -fsS https://app.example.com/api/config | grep -o '"daemon_server_url":"[^"
 
 ## 로그인 및 워크스페이스 만들기 [#4-로그인-및-워크스페이스-만들기]
 
+관리자가 [멤버 비밀번호](/auth-setup#member-passwords)를 활성화했다면 기존 계정을 활성화한 뒤 비밀번호로 로그인하세요. 아래의 이메일 인증 코드 절차는 기본 로그인 모드에 해당합니다. [사용자 이름으로 가입](/auth-setup#username-signup).
+
 로컬 `http://localhost:3000` 또는 앞에서 설정한 `https://app.example.com`을 열고 이메일을 입력해 인증 코드를 받습니다.
 
 기본 설정에는 이메일 서비스가 없습니다. 인증 코드를 요청한 뒤 backend 로그에서 확인할 수 있습니다.

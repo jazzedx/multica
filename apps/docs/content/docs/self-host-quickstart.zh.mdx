@@ -227,6 +227,8 @@ curl -fsS https://app.example.com/api/config | grep -o '"daemon_server_url":"[^"
 
 ## 登录并创建工作区 [#4-登录并创建工作区]
 
+如果管理员启用了[成员密码](/auth-setup#member-passwords)，请激活已有账号后使用密码登录。下方邮箱验证码步骤适用于默认登录模式。 [使用用户名注册](/auth-setup#username-signup).
+
 打开本机的 `http://localhost:3000`，或刚才配置的 `https://app.example.com`，输入邮箱获取验证码。
 
 默认没有配置邮件服务。请求验证码后，可以从 backend 日志中读取：

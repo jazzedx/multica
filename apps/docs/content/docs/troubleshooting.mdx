@@ -243,6 +243,8 @@ docker compose -f docker-compose.selfhost.yml logs backend \
 - **Resend**: confirm the API key is valid and the sender address's domain is verified.
 - **SMTP**: confirm the host, port, credentials, and sender address, and use the error log to tell whether the failure happened at the connection, TLS, authentication, or delivery stage.
 
+In [member password mode](/auth-setup#member-passwords), ask your administrator for your initial activation code. Email delivery is not part of sign-in. [New accounts by username](/auth-setup#username-signup).
+
 When `SMTP_HOST` and Resend are both configured, Multica prefers SMTP. For configuration, see [Sign-in and signup](/auth-setup#email-verification-codes).
 
 <Callout type="warning">
