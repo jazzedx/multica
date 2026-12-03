@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import stat
 import sys
+from urllib.parse import urlsplit
 
 # -I omits the script directory. Import exclusively from the admin-owned bundle.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -41,6 +42,11 @@ def dispatch(body):
     origin = os.environ.get('POISSON_SYNC_GITEA_ORIGIN')
     if not origin:
         return {'status': 'blocked', 'reason': 'GitLab sync source is not configured.'}
+    if os.environ.get('POISSON_SYNC_GITEA_TOKEN_FILE'):
+        source = urlsplit(origin)
+        if (source.scheme != 'https' or not source.hostname or source.username is not None
+                or source.path or source.query or source.fragment):
+            return {'status': 'blocked', 'reason': 'GitLab sync source configuration is unavailable.'}
     try:
         return run(name, body['arguments'], body['scope'], body['username'], body['password'], Source(origin, source_token()))
     except Blocked as exc:

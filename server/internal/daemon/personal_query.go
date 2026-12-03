@@ -4,14 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/multica-ai/multica/server/internal/personalroute"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
+
+	"github.com/multica-ai/multica/server/internal/personalroute"
 )
 
 type personalProvider struct {
@@ -76,9 +76,6 @@ func (p *personalProvider) run(ctx context.Context, input []byte) []byte {
 		if v := os.Getenv(k); v != "" {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}
-	}
-	if os.Getenv("POISSON_SYNC_GITEA_TOKEN_FILE") != "" && !strings.HasPrefix(os.Getenv("POISSON_SYNC_GITEA_ORIGIN"), "https://") {
-		return nil
 	}
 	cmd.Stdin = bytes.NewReader(input)
 	out := new(cappedPersonalOutput)

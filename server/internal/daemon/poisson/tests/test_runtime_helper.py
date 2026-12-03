@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 HELPER_DIR = Path(__file__).resolve().parents[1]
 FIXTURE = HELPER_DIR.parents[2] / 'cmd/server/testdata/poisson_test_helper.py'
@@ -42,6 +43,19 @@ class RuntimeHelperTests(unittest.TestCase):
                         {'password': 'fixture-bob'}, {'name': 'unknown'}):
             with self.subTest(updates=list(updates)):
                 self.assert_private_failure(self.request('alice', **updates))
+
+    def test_token_file_on_loopback_blocks_only_sync_before_reading_secret(self):
+        with patch.dict(os.environ, {'POISSON_SYNC_GITEA_TOKEN_FILE': 'nonexistent-test-token',
+                                     'POISSON_SYNC_GITEA_ORIGIN': 'http://127.0.0.1:9999'}):
+            self.assertEqual(self.request('alice').returncode, 0)
+            for name in ('gitlab_sync_preview', 'gitlab_sync_publish'):
+                body = {'name': name, 'scope': 'test', 'username': 'alice', 'arguments': {},
+                        'password': 'fixture-alice'}
+                response = self.invoke(json.dumps(body).encode(), HELPER_DIR / 'runtime_helper.py')
+                self.assertEqual(response.returncode, 0)
+                self.assertEqual(json.loads(response.stdout), {'status': 'blocked', 'reason':
+                                 'GitLab sync source configuration is unavailable.'})
+                self.assertEqual(response.stderr, b'')
 
     def test_malformed_and_oversized_input(self):
         for data in (b'{}{}', b'invalid', b' ' * 32769):
