@@ -2345,6 +2345,29 @@ describe("ApiClient explicit workspace targeting", () => {
     return (init.headers as Record<string, string>)["X-Workspace-Slug"];
   }
 
+  it.each(["agent", "squad"] as const)("targets the settings workspace for %s updates when the ambient workspace differs", async (entity) => {
+    const client = new ApiClient("https://api.example.test");
+    const scope = { workspaceId: "original-id" };
+    setCurrentWorkspace("other-workspace", "other-id");
+    try {
+      const fetchMock = stubOk({ id: "item-1" });
+      if (entity === "agent") {
+        await client.updateAgent("item-1", { permission_mode: "public_to", invocation_targets: [{ target_type: "workspace" }] }, scope);
+      } else {
+        await client.updateSquad("item-1", { handoff_mode: "direct" }, scope);
+      }
+      expect(fetchMock).toHaveBeenCalledWith(
+        `https://api.example.test/api/${entity}s/item-1`,
+        expect.objectContaining({
+          method: "PUT",
+          headers: expect.objectContaining({ "X-Workspace-ID": "original-id", "X-Workspace-Slug": "" }),
+        }),
+      );
+    } finally {
+      setCurrentWorkspace(null, null);
+    }
+  });
+
   it("sends the given slug on Mika creation", async () => {
     const fetchMock = stubOk({ id: "agent-1" });
     await new ApiClient("https://api.example.test").createMikaAgent(

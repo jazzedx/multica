@@ -278,6 +278,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
         const updatedAgent = await api.updateAgent(
           id,
           data as UpdateAgentRequest,
+          { workspaceId: wsId },
         );
         cacheAgentResponse(qc, wsId, updatedAgent, { insertIntoList: false });
         void qc.invalidateQueries({ queryKey });

@@ -2644,10 +2644,11 @@ export class ApiClient {
     );
   }
 
-  async updateAgent(id: string, data: UpdateAgentRequest): Promise<Agent> {
+  async updateAgent(id: string, data: UpdateAgentRequest, workspace?: WorkspaceScope): Promise<Agent> {
     assertAgentConversationStartersWriteSupported(data);
     return this.fetch(`/api/agents/${id}`, {
       method: "PUT",
+      headers: workspaceHeader(workspace),
       body: JSON.stringify(data),
     });
   }
@@ -5890,8 +5891,12 @@ export class ApiClient {
     }) as Squad;
   }
 
-  async updateSquad(id: string, data: { name?: string; description?: string; instructions?: string; leader_id?: string; avatar_url?: string; handoff_mode?: SquadHandoffMode }): Promise<Squad> {
-    const raw = await this.fetch<unknown>(`/api/squads/${id}`, { method: "PUT", body: JSON.stringify(data) });
+  async updateSquad(id: string, data: { name?: string; description?: string; instructions?: string; leader_id?: string; avatar_url?: string; handoff_mode?: SquadHandoffMode }, workspace?: WorkspaceScope): Promise<Squad> {
+    const raw = await this.fetch<unknown>(`/api/squads/${id}`, {
+      method: "PUT",
+      headers: workspaceHeader(workspace),
+      body: JSON.stringify(data),
+    });
     return parseWithFallback(raw, SquadSchema, EMPTY_SQUAD, {
       endpoint: "PUT /api/squads/:id",
     }) as Squad;

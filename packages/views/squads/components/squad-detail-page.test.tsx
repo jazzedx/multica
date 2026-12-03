@@ -308,7 +308,7 @@ describe("SquadDetailPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Actions for Kappa" }));
     await user.click(await screen.findByRole("menuitem", { name: "Make squad leader" }));
-    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { leader_id: "agent-2" });
+    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { leader_id: "agent-2" }, { workspaceId: "ws-1" });
 
     await user.click(screen.getByRole("button", { name: "Actions for Kappa" }));
     await user.click(await screen.findByRole("menuitem", { name: "Open agent detail" }));
@@ -330,7 +330,7 @@ describe("SquadDetailPage", () => {
     expect(within(collaboration).getByRole("radio", { name: /Leader assigns/ })).toHaveAttribute("aria-checked", "true");
     expect(within(collaboration).queryByText(/up to 3 rounds/)).toBeNull();
     await user.click(within(collaboration).getByRole("radio", { name: /Members hand off directly/ }));
-    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { handoff_mode: "direct" });
+    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { handoff_mode: "direct" }, { workspaceId: "ws-1" });
 
     const preview = section("What members receive");
     expect(within(preview).getByRole("tab", { name: "Kappa" })).toHaveAttribute("aria-selected", "true");
@@ -358,7 +358,7 @@ describe("SquadDetailPage", () => {
     await user.clear(editor);
     await user.type(editor, "Ship small.");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { instructions: "Ship small." });
+    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { instructions: "Ship small." }, { workspaceId: "ws-1" });
   });
 
   it("renames the squad in place and keeps the name when it is cleared", async () => {
@@ -369,7 +369,7 @@ describe("SquadDetailPage", () => {
     await user.clear(name);
     await user.type(name, "  Night Shift ");
     await user.tab();
-    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { name: "Night Shift" });
+    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { name: "Night Shift" }, { workspaceId: "ws-1" });
 
     mocks.api.updateSquad.mockClear();
     await user.clear(screen.getByRole("textbox", { name: "Squad name" }));
@@ -401,7 +401,7 @@ describe("SquadDetailPage", () => {
     await user.tab();
     expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", {
       description: "Ships the risky stuff carefully",
-    });
+    }, { workspaceId: "ws-1" });
 
     mocks.api.updateSquad.mockClear();
     await user.click(screen.getByRole("button", { name: /Ships the risky stuff/ }));
@@ -430,7 +430,7 @@ describe("SquadDetailPage", () => {
     expect(mocks.api.updateSquad).toHaveBeenCalledTimes(2);
     expect(mocks.api.updateSquad).toHaveBeenLastCalledWith("sq-1", {
       description: "Ships the risky stuff carefully",
-    });
+    }, { workspaceId: "ws-1" });
   });
 
   it("lists the squad's properties in the panel", () => {

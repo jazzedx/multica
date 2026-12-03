@@ -112,7 +112,7 @@ export function AgentBatchToolbar({
         api.updateAgent(id, {
           permission_mode: change.permission_mode,
           invocation_targets: change.invocation_targets,
-        }),
+        }, { workspaceId: wsId }),
       ownedRows,
     );
     if (summary.failed > 0) {

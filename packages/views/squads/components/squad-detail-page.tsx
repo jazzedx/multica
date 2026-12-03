@@ -188,7 +188,7 @@ export function SquadDetailPage() {
     queryClient.invalidateQueries({ queryKey: workspaceKeys.squadBriefs(wsId, squadId) });
 
   const updateSquadMut = useMutation({
-    mutationFn: (data: { name?: string; description?: string; instructions?: string; avatar_url?: string; leader_id?: string; handoff_mode?: SquadHandoffMode }) => api.updateSquad(squadId, data),
+    mutationFn: (data: { name?: string; description?: string; instructions?: string; avatar_url?: string; leader_id?: string; handoff_mode?: SquadHandoffMode }) => api.updateSquad(squadId, data, { workspaceId: wsId }),
     onSuccess: (updated) => {
       queryClient.setQueryData([...workspaceKeys.squads(wsId), squadId], updated);
       refetchSquad();
@@ -231,7 +231,7 @@ export function SquadDetailPage() {
   });
 
   const setLeaderMut = useMutation({
-    mutationFn: (agentId: string) => api.updateSquad(squadId, { leader_id: agentId }),
+    mutationFn: (agentId: string) => api.updateSquad(squadId, { leader_id: agentId }, { workspaceId: wsId }),
     onSuccess: () => {
       refetchSquad();
       refetchMembers();
