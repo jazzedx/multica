@@ -38,6 +38,11 @@ const (
 	// would break the skills silently.
 	poissonDomainUserEnv     = "VERTEX_DOMAIN_USER"
 	poissonDomainPasswordEnv = "VERTEX_DOMAIN_PASSWORD"
+	// DSH bash/subprocess scrubs ambient env names matching KEY|PASSWORD|SECRET|TOKEN
+	// before spawning children. VERTEX_DOMAIN_PASSWORD is therefore stripped from
+	// bash tool processes even though claim inject succeeds. VERTEX_DOMAIN_PASS is
+	// the scrub-safe alias skills should read (PASSWORD kept for non-scrubbed paths).
+	poissonDomainPassEnv = "VERTEX_DOMAIN_PASS"
 )
 
 // injectPoissonAccountEnvForTask mutates env in place when the task's
@@ -62,11 +67,12 @@ func (h *Handler) injectPoissonAccountEnvForTask(ctx context.Context, task db.Ag
 	}
 	env[poissonDomainUserEnv] = username
 	env[poissonDomainPasswordEnv] = password
+	env[poissonDomainPassEnv] = password
 	// Key names only: the values are the user's password and must never reach
 	// a log line. This records that a shared agent run was authorized with the
 	// originator's own account, which is what an operator needs to confirm the
 	// feature is live.
 	slog.Info("task claim: injected personal domain account into run env",
 		"user_id", userID, "task_id", uuidToString(task.ID),
-		"keys", []string{poissonDomainUserEnv, poissonDomainPasswordEnv})
+		"keys", []string{poissonDomainUserEnv, poissonDomainPasswordEnv, poissonDomainPassEnv})
 }

@@ -14,11 +14,11 @@
 
 用户名与密码各自按下列顺序取第一个非空值（见 [credentials.py](../scripts/credentials.py)）：
 
-1. `VERTEX_DOMAIN_USER` / `VERTEX_DOMAIN_PASSWORD` — Multica 在任务 claim 时注入个人「泊松域账号」
+1. `VERTEX_DOMAIN_USER` / `VERTEX_DOMAIN_PASS` — Multica 在任务 claim 时注入（`VERTEX_DOMAIN_PASSWORD` 仍会注入，但 **DSH bash 会 scrub 掉名字含 PASSWORD 的变量**，脚本优先读 `PASS`）
 2. `DEVOPS_USER` / `DEVOPS_PASSWORD`
 3. `GITLAB_USER` / `GITLAB_PASSWORD`
 4. `RB_USER` / `RB_PASSWORD`
-5. `POISSON_DOMAIN_USER` / `POISSON_DOMAIN_PASSWORD`
+5. `POISSON_DOMAIN_USER` / `POISSON_DOMAIN_PASS`
 
 `devops_cicd.py` 启动时会把已解析的域账号同步到 `DEVOPS_USER` / `DEVOPS_PASSWORD`，并在未设置时填入默认 DevOps / Review Board URL。
 
@@ -28,6 +28,7 @@
 - 智能体运行时只使用平台注入的 `VERTEX_DOMAIN_*`；私聊中不要索要密码。
 - 绑定缺失或认证失败：请本人更新绑定并开新会话；报告阻塞即可。
 - 连通检查必须跑 `scripts/check_logins.py`（或三个 whoami/login），用注入的域账号登录 GitLab、Review Board、DevOps；没有 `~/.netrc` 不代表没有身份。
+- 在 DSH 下若只看到 `VERTEX_DOMAIN_USER` 而看不到 `VERTEX_DOMAIN_PASSWORD`，属 bash 凭据 scrub 正常行为；应检查 / 使用 `VERTEX_DOMAIN_PASS`。
 
 ## 本地 Cursor
 

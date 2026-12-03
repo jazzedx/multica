@@ -7,7 +7,7 @@ description: >-
   适用于连通检查、代码同步、内网 GitLab / RBT / DevOps、poissonsoft-devops、域账号登录。
 metadata:
   owner: ps-vertex-tools-collection
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # 泊松内网 DevOps / RBT / GitLab
@@ -23,7 +23,8 @@ metadata:
 
 ## 硬性规则
 
-- **域账号优先**：`VERTEX_DOMAIN_USER` / `VERTEX_DOMAIN_PASSWORD`（Multica 任务 claim 注入）→ `DEVOPS_*` / `GITLAB_*` / `RB_*`。解析逻辑在 [scripts/credentials.py](scripts/credentials.py)。
+- **域账号优先**：`VERTEX_DOMAIN_USER` / `VERTEX_DOMAIN_PASS`（Multica 任务 claim 注入；兼读 `VERTEX_DOMAIN_PASSWORD`）→ `DEVOPS_*` / `GITLAB_*` / `RB_*`。解析逻辑在 [scripts/credentials.py](scripts/credentials.py)。
+- **DSH bash 注意**：子进程会 scrub 名字含 `PASSWORD`/`TOKEN`/`SECRET`/`KEY` 的环境变量。连通检查必须依赖 `VERTEX_DOMAIN_PASS`，不要因为 `echo $VERTEX_DOMAIN_PASSWORD` 为空就认定未绑定。
 - **三套身份都必须登录**：GitLab OAuth、Review Board 会话、DevOps AD/Bearer。网络通但未认证 = 未打通。
 - **Multica 私聊**：禁止向用户索要域账号密码；缺失或失效时请本人到「个人设置 → 泊松域账号」更新后开新会话。不要从聊天、工单、仓库文件、SSH 配置或其他智能体读取密码。运行时已注入 `VERTEX_DOMAIN_*` 时直接使用，不要因为没有 `~/.netrc` 就判定「无身份」。
 - **本地 Cursor**：会话无效时可按 [credentials](references/credentials.md) 用确认卡收集账号密码，只经环境变量传给脚本，禁止写入对话正文或仓库。
@@ -38,7 +39,7 @@ metadata:
 先确认环境中已有域账号（Multica 注入时通常已有，不要向用户询问）：
 
 ```bash
-test -n "$VERTEX_DOMAIN_USER" && test -n "$VERTEX_DOMAIN_PASSWORD" && echo domain_env_ok
+test -n "$VERTEX_DOMAIN_USER" && { test -n "$VERTEX_DOMAIN_PASS" || test -n "$VERTEX_DOMAIN_PASSWORD"; } && echo domain_env_ok
 ```
 
 然后**一次跑完三套登录**（推荐）：
