@@ -1,0 +1,19 @@
+{
+  "url": "http://115.120.248.11:3000",
+  "workspace": "vertex-ai",
+  "reference_agent": "Vertex-Harness",
+  "reference_agent_id": "a011ea00-e4a1-4f6e-acca-fa69e89f77bf",
+  "squad": {
+    "name": "Vertex Harness",
+    "description": "Vertex 研发流水线，从需求分析和方案设计到开发、验收、Gitea 合入与 GitLab 同步。",
+    "leader": "Vertex Harness"
+  },
+  "development": {
+    "host": "d4-cad-ai-agent-07",
+    "workspace": "/data/vertex",
+    "checkout": "/data/vertex/ps-vertex-solution",
+    "gitea": "http://115.120.248.11:3300",
+    "repository": "http://115.120.248.11:3300/Vertex-Harness/ps-vertex-solution.git",
+    "default_branch": "main"
+  }
+}
