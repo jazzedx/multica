@@ -3249,6 +3249,13 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	}
 	customEnv, envErr := h.agentCustomEnv(agent)
 	customArgs, argsErr := h.agentCustomArgs(agent)
+	// Layer the initiating member's own domain account onto THIS claim only.
+	// The map is assembled per claim and never written back to the agent row,
+	// so a shared agent serves every member with their own credentials and one
+	// member's password can never reach another member's run.
+	if envErr == nil {
+		h.injectPoissonAccountEnvForTask(r.Context(), *task, customEnv)
+	}
 	mcpConfig, mcpErr := h.agentMcpConfig(agent)
 	if err := errors.Join(envErr, argsErr, mcpErr); err != nil {
 		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)

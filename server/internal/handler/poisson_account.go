@@ -4,12 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/auth"
-	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/poissonaccount"
 )
 
@@ -95,29 +93,8 @@ func (h *Handler) PersonalPoissonAccount(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		err = h.PoissonAccounts.Set(r.Context(), userID, account.Username, account.Password)
-		if err == nil {
-			// The personal account is stored for the server-side gateway; the
-			// user's own agents read the same login from their execution
-			// settings when a run calls the ONES/Confluence/SonarQube skills.
-			// Mirroring here is what makes one save cover both, and it only
-			// touches agents this user owns and only they may invoke.
-			if syncErr := h.syncPoissonAccountEnv(r.Context(), userID, account.Username, account.Password); syncErr != nil {
-				slog.Error("poisson account saved but agent env mirror failed",
-					append(logger.RequestAttrs(r), "error", syncErr, "user_id", userID)...)
-				writeError(w, http.StatusServiceUnavailable, "account saved but agent env sync failed; save again to retry")
-				return
-			}
-		}
 	case http.MethodDelete:
 		err = h.PoissonAccounts.Delete(r.Context(), userID)
-		if err == nil {
-			if syncErr := h.clearPoissonAccountEnv(r.Context(), userID); syncErr != nil {
-				slog.Error("poisson account revoked but agent env cleanup failed",
-					append(logger.RequestAttrs(r), "error", syncErr, "user_id", userID)...)
-				writeError(w, http.StatusServiceUnavailable, "account revoked but agent env cleanup failed; revoke again to retry")
-				return
-			}
-		}
 	default:
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
