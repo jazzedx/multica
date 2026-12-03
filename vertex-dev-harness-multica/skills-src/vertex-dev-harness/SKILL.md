@@ -139,10 +139,18 @@ AI 原生的研发节奏很快，流程只保留对结果有用的部分：开�
 
 ## vdh 命令
 
-`vdh` 是本技能目录下的 `scripts/vdh.py`，用 uv 运行，依赖由脚本头部声明：
+`vdh` 是本技能目录下的 `scripts/vdh.py`，依赖由脚本头部声明。**跨平台调用方式**：
+
+- **Linux / macOS**（有 uv 时推荐）：
 
 ```bash
 uv run <本技能目录>/scripts/vdh.py <子命令> [参数]
+```
+
+- **Windows 或 uv 不可用时**（先确保依赖已安装：`pip install markdown-it-py PyYAML`）：
+
+```powershell
+python "<本技能目录>\scripts\vdh.py" <子命令> [参数]
 ```
 
 | 子命令 | 用途 |
@@ -159,12 +167,23 @@ uv run <本技能目录>/scripts/vdh.py <子命令> [参数]
 
 ## 文档配图
 
-`scripts/vdh_figure.py` 把绘图脚本画成风格统一的图片，同样用 uv 运行：
+`scripts/vdh_figure.py` 把绘图脚本画成风格统一的图片，跨平台运行方式：
+
+- **Linux / macOS**（有 uv 时推荐）：
 
 ```bash
 uv run <本技能目录>/scripts/vdh_figure.py examples <工作项目录>/figures   # 复制各类图的示例脚本，照着改
 uv run <本技能目录>/scripts/vdh_figure.py render <工作项目录>             # 运行 figures/ 下的脚本，图片生成到 images/
 ```
+
+- **Windows 或 uv 不可用时**（先确保依赖已安装：`pip install resvg-py`）：
+
+```powershell
+python "<本技能目录>\scripts\vdh_figure.py" examples "<工作项目录>\figures"
+python "<本技能目录>\scripts\vdh_figure.py" render "<工作项目录>"
+```
+
+路径分隔符在 Windows 上使用反斜杠（`\`），在 Linux/macOS 上使用正斜杠（`/`）。
 
 架构图、能力全景图、流程图、时序图、状态流转图、计划图等各有成图函数，给出内容即可，不用自己算坐标。用哪个函数、怎样画得清楚见 [figures.md](references/figures.md)。生成后逐张打开看一遍，再插入文档。
 

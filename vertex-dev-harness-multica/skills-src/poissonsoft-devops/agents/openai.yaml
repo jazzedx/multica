@@ -1,3 +1,0 @@
-interface:
-  display_name: "泊松内网 DevOps"
-  short_description: "域账号打通 DevOps、Review Board 与 GitLab，支撑内网同步与合入"

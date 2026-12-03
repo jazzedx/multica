@@ -1,73 +1,65 @@
 ---
 name: poissonsoft-devops
 description: >-
-  打通泊松内网 DevOps（devops.poissonsoft.com）、Review Board / RBT（rb.poissonsoft.com）与
-  GitLab（gl.poissonsoft.com）：必须用 Multica 注入的 VERTEX_DOMAIN_USER / VERTEX_DOMAIN_PASSWORD
-  （或本地 DEVOPS_*）完成三套服务的身份登录校验，再做 GitLab 查询、rbt 评审与 DevOps 构建/合入。
-  适用于连通检查、代码同步、内网 GitLab / RBT / DevOps、poissonsoft-devops、域账号登录。
+  在 Multica 私聊中校验域账号登录，并查询或操作公司 GitLab、Review Board 与 DevOps
+  （项目/分支/提交/MR、应用、流水线、构建/合入、评审）。
 metadata:
   owner: ps-vertex-tools-collection
-  version: "1.1.1"
+  version: "1.4.0"
 ---
 
-# 泊松内网 DevOps / RBT / GitLab
+# 泊松 DevOps / GitLab / Review Board
 
-把公司三套内网研发服务接到同一套域账号上。凭证解析见 [域账号与地址](references/credentials.md)；各服务细则见对应参考文件。
+在请求人当前的 Multica 私聊中，直接调用本轮 `poisson-services` 提供的个人工具。服务端按本轮发起人选择账号，工具参数只传业务字段。工单或群聊中的个人操作请发起人转到私聊。
 
-## 选择执行流程
+## 连通
 
-- **连通 / 能否登录**：必须执行「三套身份登录」，不得只做 DNS/TCP/curl 首页。
-- GitLab 项目 / 分支查询、确认个人分支 SHA：执行 [GitLab](references/gitlab.md)。Multica 代码同步预览与发布仍优先用 `poisson-services` 的 `gitlab_sync_preview` / `gitlab_sync_publish`，本技能脚本不替代它们。
-- Review Board 登录、`rbt post` / 更新评审、只读 AI 评审：执行 [Review Board](references/reviewboard.md)。
-- DevOps 构建、单元测试、构建并合入、查日志：执行 [DevOps 流水线](references/devops-cicd.md)。
+调用 `devops_check_logins`（`{}`）。`ok` 为真才算 GitLab、Review Board、DevOps 三套身份均已打通。也可用 `gitlab_whoami` 单独确认 GitLab。
 
-## 硬性规则
+## GitLab（对标 git 查询 / 推送 / 合并）
 
-- **域账号优先**：`VERTEX_DOMAIN_USER` / `VERTEX_DOMAIN_PASS`（Multica 任务 claim 注入；兼读 `VERTEX_DOMAIN_PASSWORD`）→ `DEVOPS_*` / `GITLAB_*` / `RB_*`。解析逻辑在 [scripts/credentials.py](scripts/credentials.py)。
-- **DSH bash 注意**：子进程会 scrub 名字含 `PASSWORD`/`TOKEN`/`SECRET`/`KEY` 的环境变量。连通检查必须依赖 `VERTEX_DOMAIN_PASS`，不要因为 `echo $VERTEX_DOMAIN_PASSWORD` 为空就认定未绑定。
-- **三套身份都必须登录**：GitLab OAuth、Review Board 会话、DevOps AD/Bearer。网络通但未认证 = 未打通。
-- **Multica 私聊**：禁止向用户索要域账号密码；缺失或失效时请本人到「个人设置 → 泊松域账号」更新后开新会话。不要从聊天、工单、仓库文件、SSH 配置或其他智能体读取密码。运行时已注入 `VERTEX_DOMAIN_*` 时直接使用，不要因为没有 `~/.netrc` 就判定「无身份」。
-- **本地 Cursor**：会话无效时可按 [credentials](references/credentials.md) 用确认卡收集账号密码，只经环境变量传给脚本，禁止写入对话正文或仓库。
-- 禁止打印密码、token、`session.json`、`.rbtools-cookies` 内容。
-- 写操作（`rbt post`、DevOps `build` / `merge` / `stop`、推送个人分支）必须先预览并取得本轮明确确认；脚本默认不加 `--yes` 只预览。
-- 内网服务只能在已接入内网的运行时上执行。无连通时报告阻塞，不要改连外网替代地址。
+无本地 checkout：读操作用 REST；写操作经 Commits / Branches / Merge Requests API（推送与合并等价物）。`project` 为 `path_with_namespace`（如 `yf25006/ps-vertex-actor`）。
 
-## 三套身份登录（连通检查的唯一合格标准）
+| 工具 | 用途 |
+|------|------|
+| `gitlab_whoami` | 当前 GitLab 登录名 |
+| `gitlab_list_projects` | 列出可见项目；可用 `query` |
+| `gitlab_get_project` | 读单个项目 |
+| `gitlab_list_branches` / `gitlab_get_branch` | 分支列表 / 尖端提交 |
+| `gitlab_create_branch` | 预览或从 `ref` 建分支；`confirm=true` 提交 |
+| `gitlab_list_commits` / `gitlab_get_commit` | 提交列表 / 单次提交 |
+| `gitlab_compare` | 对比 `target...source`（拉取/diff 等价） |
+| `gitlab_repository_tree` | 列目录（拉取树等价） |
+| `gitlab_get_file` | 读文本文件（拉取文件等价） |
+| `gitlab_list_merge_requests` / `gitlab_get_merge_request` | MR 列表 / 详情 |
+| `gitlab_create_merge_request` | 预览或创建 MR |
+| `gitlab_merge_merge_request` | 预览或接受/合并 MR |
+| `gitlab_create_commit` | 预览或推送提交；`actions` 为 JSON 数组字符串 |
 
-根据当前已加载技能的绝对路径定位脚本。WSL / Linux 用 `python3`，Windows 用 `python` 或 `py -3`。
+写操作默认先 `confirm=false` 预览，取得本人确认后再 `confirm=true`。个人分支从 Gitea 同步仍用 `gitlab_sync_preview` / `gitlab_sync_publish`（仅代码同步智能体挂载）。
 
-先确认环境中已有域账号（Multica 注入时通常已有，不要向用户询问）：
+## DevOps（对标 team-code-submit）
 
-```bash
-test -n "$VERTEX_DOMAIN_USER" && { test -n "$VERTEX_DOMAIN_PASS" || test -n "$VERTEX_DOMAIN_PASSWORD"; } && echo domain_env_ok
-```
+| 工具 | 用途 |
+|------|------|
+| `devops_list_apps` | 列出可见应用；可用 `query` 过滤 |
+| `devops_get_options` | 读构建环境、步骤、部署环境、分支；传 `app` 或 `repo` |
+| `devops_list_logs` | 查构建/合并/部署日志；`kind`=`build`\|`merge`\|`deploy` |
+| `devops_get_build` | 单次构建状态；可选 `tail` 控制台尾行 |
+| `devops_build` | 预览或触发构建；必须 `branch`+`confirm`；`confirm=false` 只预览 |
+| `devops_merge` | 预览或触发构建并合入；可带 `review_id`/`commit` 门禁 |
+| `devops_stop_build` | 预览或停止构建 |
+| `devops_get_ai_review` | 读平台 AI 评审结论 |
 
-然后**一次跑完三套登录**（推荐）：
+## Review Board
 
-```bash
-S="/技能绝对路径/scripts"
-python3 "$S/check_logins.py"
-```
+| 工具 | 用途 |
+|------|------|
+| `reviewboard_search_reviews` | 列出本人最近评审 |
+| `reviewboard_get_review` | 读评审状态、最新差异、Ship It |
+| `reviewboard_create_review` | 从 `repository`+`commit_id` 创建并发布评审 |
+| `reviewboard_update_review` | 更新差异/摘要/审批人；可 `publish` |
 
-`check_logins.py` 会对 GitLab、Review Board、DevOps 分别用域账号完成认证并回读当前用户，输出 JSON；`ok: true` 才算打通。也可分步：
+不要用 shell、环境变量或本地脚本绕过。仅向请求人回复实际返回结果。
 
-```bash
-python3 "$S/gitlab_api.py" whoami
-python3 "$S/rbt_auth.py" login
-python3 "$S/rbt_auth.py" whoami
-python3 "$S/devops_cicd.py" whoami --relogin
-```
-
-报告时列出三套服务各自的登录用户名与失败原因。任一失败：报告失败步骤与脱敏原因并停止，不重试密码。  
-**禁止**把「首页 HTTP 200 / 302 到登录页」写成已连通身份。
-
-## 代码同步智能体用法
-
-在 `vertex-code-sync` 完成 `gitlab_sync_publish` 且回读个人分支 SHA 之后：
-
-1. 若本轮尚未做三套身份登录，先执行 `check_logins.py`。
-2. 按项目配置发起或更新 RBT 评审，回读评审编号与差异版本。
-3. 向本人确认后，用 [devops_cicd.py](scripts/devops_cicd.py) 触发构建或「构建并合入」，回读任务 ID、MR、最终 SHA 与评审状态。
-4. 只记录已取得的证据；缺权限、缺内网或工具失败时标为阻塞，不要伪造结果。
-
-详细命令与确认方式见各参考文件；仓库名单、审批人、应用对照仍以项目配置为准。
+工具缺失时报告本轮缺少的工具名。账号未绑定或认证失效时，请本人打开「个人设置 → 泊松域账号」更新后开新会话。服务拒绝时报告脱敏错误并停止。不要从聊天索取凭据、执行命令、直连服务或借用本机连接。

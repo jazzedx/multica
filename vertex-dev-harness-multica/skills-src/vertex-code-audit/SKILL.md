@@ -41,9 +41,19 @@ metadata:
 
 对每个仓库运行。扫描结果放在工作项目录之外的临时目录（多个仓库时每个仓库一个子目录），读完后把结论与关键数据写进报告，原始结果不保存进工作项：
 
+- **Linux / macOS**（有 uv 时推荐）：
+
 ```bash
 uv run <本技能目录>/scripts/audit.py scan <仓库> --out /tmp/vdh-audit/<工作项短名> [--base <基线>]
 ```
+
+- **Windows 或 uv 不可用时**（先确保依赖已安装：`pip install PyYAML`；输出目录改用 Windows 临时路径）：
+
+```powershell
+python "<本技能目录>\scripts\audit.py" scan <仓库> --out "$env:TEMP\vdh-audit\<工作项短名>" [--base <基线>]
+```
+
+路径分隔符在 Windows 上使用反斜杠（`\`），在 Linux/macOS 上使用正斜杠（`/`）。
 
 脚本用 Trivy 扫描，按项目配置的 `audit` 策略生成 `audit-summary.md`（汇总、阻断项、自主可控率、需关注的组件、三方源码、漏洞、疑似密钥），并保存原始结果 `audit-trivy.json` 与 SBOM `audit-sbom.cdx.json`。脚本还会用临时 worktree 扫描基线（默认是与 main 或 master 的合并基点），区分本次新增与存量问题。Trivy 的安装、离线漏洞库和没有 Trivy 时的替代办法见 [tools.md](references/tools.md)。
 

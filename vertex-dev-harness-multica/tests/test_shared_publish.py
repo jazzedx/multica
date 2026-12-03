@@ -63,6 +63,7 @@ class SharedPublishTest(unittest.TestCase):
             'ones-mcp': ['ones_search_tasks'],
             'confluence-mcp': ['confluence_search_pages', 'confluence_get_page'],
             'sonarqube-mcp': ['sonarqube_search_projects', 'sonarqube_get_quality_gate'],
+            'poissonsoft-devops': ['devops_check_logins', 'devops_list_apps', 'reviewboard_get_review', 'gitlab_list_projects'],
         }.items():
             with self.subTest(skill=skill_name):
                 skill = pub.load_skill(skill_name, '')

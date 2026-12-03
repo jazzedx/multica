@@ -6,7 +6,7 @@ import http.client
 import re
 import ssl
 
-from adapters import confluence as _confluence, ones as _ones, sonarqube as _sonar
+from adapters import confluence as _confluence, devops as _devops, gitlab as _gitlab, ones as _ones, sonarqube as _sonar
 
 
 class ToolInputError(ValueError):
@@ -51,6 +51,53 @@ _OPS = {'type': 'array', 'maxItems': 8,
         'description': 'insert: {markdown}. edit: {block_id, old, new}. replace block: {block_id, markdown}.'}
 
 
+
+_APP = {'type': 'string', 'pattern': r'^[A-Za-z0-9_.:-]{1,128}$', 'minLength': 1, 'maxLength': 128,
+        'description': 'DevOps application name.'}
+_REPO = {'type': 'string', 'pattern': r'^[A-Za-z0-9_.:-]{1,128}$', 'minLength': 1, 'maxLength': 128,
+         'description': 'Git repository name mapped from the GitLab URL.'}
+_BRANCH = {'type': 'string', 'pattern': r'^[A-Za-z0-9_./-]{1,200}$', 'minLength': 1, 'maxLength': 200,
+           'description': 'Git branch name.'}
+_NUM = {'type': 'string', 'pattern': r'^[1-9][0-9]{0,8}$', 'minLength': 1, 'maxLength': 9,
+        'description': 'Numeric identifier.'}
+_SIZE = {'type': 'string', 'pattern': r'^[1-9][0-9]{0,1}$', 'minLength': 1, 'maxLength': 2,
+         'description': 'Result size 1-30.'}
+_TAIL = {'type': 'string', 'pattern': r'^[0-9]{1,4}$', 'minLength': 1, 'maxLength': 4,
+         'description': 'Console log tail line count.'}
+_STAGES = {'type': 'string', 'pattern': r'^[A-Za-z0-9_,]{1,400}$', 'minLength': 1, 'maxLength': 400,
+           'description': 'Comma-separated DevOps stage names.'}
+_COMMIT = {'type': 'string', 'pattern': r'^[0-9a-f]{40}$', 'minLength': 40, 'maxLength': 40,
+           'description': 'Full lowercase Git commit SHA.'}
+_TEXT120 = {'type': 'string', 'maxLength': 120,
+            'pattern': r'^(?!.*//)[^\u0000-\u001f\u007f-\u009f\ud800-\udfff]*$',
+            'description': 'Short text field.'}
+_TEXT2K = {'type': 'string', 'maxLength': 2000,
+           'pattern': r'^(?!.*//)[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ud800-\udfff]*$',
+           'description': 'Longer text field; newlines allowed.'}
+_PEOPLE = {'type': 'string', 'pattern': r'^[A-Za-z0-9_.-]{1,64}(?:,[A-Za-z0-9_.-]{1,64}){0,7}$',
+           'minLength': 1, 'maxLength': 600, 'description': 'Comma-separated Review Board reviewers.'}
+_BUGS = {'type': 'string', 'pattern': r'^[A-Za-z0-9_-]{1,32}(?:,[A-Za-z0-9_-]{1,32}){0,15}$',
+         'minLength': 1, 'maxLength': 600, 'description': 'Comma-separated bug/ticket ids.'}
+_KIND = {'type': 'string', 'pattern': r'^(build|merge|deploy)$', 'minLength': 5, 'maxLength': 6,
+         'description': 'DevOps log kind.'}
+_RB_STATUS = {'type': 'string', 'pattern': r'^(pending|submitted|discarded|all)$', 'minLength': 3, 'maxLength': 10,
+              'description': 'Review Board status filter.'}
+_BOOL = {'type': 'boolean'}
+
+_PROJECT_PATH = {'type': 'string', 'pattern': r'^[A-Za-z0-9_./-]{1,200}$', 'minLength': 1, 'maxLength': 200,
+                 'description': 'GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor.'}
+_REF = {'type': 'string', 'pattern': r'^[A-Za-z0-9_./-]{1,200}$', 'minLength': 1, 'maxLength': 200,
+        'description': 'Branch, tag, or commit-ish.'}
+_FILE = {'type': 'string', 'pattern': r'^(?!.*//)[A-Za-z0-9_./-]{1,400}$', 'minLength': 1, 'maxLength': 400,
+         'description': 'Repository-relative file path.'}
+_MR_STATE = {'type': 'string', 'pattern': r'^(opened|closed|merged|all)$', 'minLength': 3, 'maxLength': 7,
+             'description': 'Merge request state filter.'}
+_ACTIONS = {'type': 'string', 'maxLength': 120000,
+            'pattern': r'^(?!.*//)[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ud800-\udfff]*$',
+            'description': 'JSON array string of commit actions.'}
+_SHA = {'type': 'string', 'pattern': r'^[0-9a-f]{40}$', 'minLength': 40, 'maxLength': 40,
+        'description': 'Full lowercase Git commit SHA.'}
+
 def _tool(name, description, properties, required=(), read_only=True):
     return {'name': name, 'description': description,
             'inputSchema': {'type': 'object', 'properties': properties, 'required': list(required),
@@ -67,6 +114,75 @@ _TOOLS = {tool['name']: tool for tool in (
     _tool('sonarqube_search_projects', 'Search visible SonarQube projects by name or key.', {'query': _QUERY}),
     _tool('sonarqube_get_quality_gate', 'Read the default branch quality gate for a SonarQube project.',
           {'project_key': _PROJECT}, ('project_key',)),
+    
+
+    _tool('gitlab_whoami', 'Return the caller GitLab username after domain login.', {}),
+    _tool('gitlab_list_projects', 'List GitLab projects visible to the caller.', {'query': _QUERY}),
+    _tool('gitlab_get_project', 'Read one GitLab project by path_with_namespace.',
+          {'project': _PROJECT_PATH}, ('project',)),
+    _tool('gitlab_list_branches', 'List branches in a GitLab project.',
+          {'project': _PROJECT_PATH, 'query': _QUERY}, ('project',)),
+    _tool('gitlab_get_branch', 'Read one GitLab branch tip commit.',
+          {'project': _PROJECT_PATH, 'branch': _BRANCH}, ('project', 'branch')),
+    _tool('gitlab_create_branch', 'Preview or create a GitLab branch. confirm=true submits.',
+          {'project': _PROJECT_PATH, 'branch': _BRANCH, 'ref': _REF, 'confirm': _BOOL},
+          ('project', 'branch', 'ref', 'confirm'), read_only=False),
+    _tool('gitlab_list_commits', 'List recent commits on a ref.',
+          {'project': _PROJECT_PATH, 'ref': _REF, 'query': _QUERY}, ('project',)),
+    _tool('gitlab_get_commit', 'Read one commit by full SHA.',
+          {'project': _PROJECT_PATH, 'sha': _SHA}, ('project', 'sha')),
+    _tool('gitlab_compare', 'Compare two refs (pull/diff equivalent): what source adds over target.',
+          {'project': _PROJECT_PATH, 'source': _REF, 'target': _REF}, ('project', 'source', 'target')),
+    _tool('gitlab_repository_tree', 'List files/directories at a path (pull tree equivalent).',
+          {'project': _PROJECT_PATH, 'ref': _REF, 'path': _FILE}, ('project',)),
+    _tool('gitlab_get_file', 'Read one text file from the repository (pull file equivalent).',
+          {'project': _PROJECT_PATH, 'file_path': _FILE, 'ref': _REF}, ('project', 'file_path')),
+    _tool('gitlab_list_merge_requests', 'List merge requests for a project or assigned to the caller.',
+          {'project': _PROJECT_PATH, 'state': _MR_STATE, 'query': _QUERY}),
+    _tool('gitlab_get_merge_request', 'Read one merge request by IID.',
+          {'project': _PROJECT_PATH, 'iid': _NUM}, ('project', 'iid')),
+    _tool('gitlab_create_merge_request', 'Preview or create a merge request. confirm=true submits.',
+          {'project': _PROJECT_PATH, 'source_branch': _BRANCH, 'target_branch': _BRANCH,
+           'title': _TEXT120, 'description': _TEXT2K, 'confirm': _BOOL},
+          ('project', 'source_branch', 'target_branch', 'title', 'confirm'), read_only=False),
+    _tool('gitlab_merge_merge_request', 'Preview or accept/merge a merge request. confirm=true submits.',
+          {'project': _PROJECT_PATH, 'iid': _NUM, 'confirm': _BOOL},
+          ('project', 'iid', 'confirm'), read_only=False),
+    _tool('gitlab_create_commit', 'Preview or push a commit with file actions (Commits API). confirm=true submits.',
+          {'project': _PROJECT_PATH, 'branch': _BRANCH, 'commit_message': _TEXT120,
+           'actions': _ACTIONS, 'confirm': _BOOL},
+          ('project', 'branch', 'commit_message', 'actions', 'confirm'), read_only=False),
+
+    _tool('devops_check_logins', 'Verify domain login to GitLab, Review Board, and DevOps for the caller.', {}),
+    _tool('devops_list_apps', 'List DevOps applications visible to the caller.', {'query': _QUERY}),
+    _tool('devops_get_options', 'Read build/deploy options for a DevOps application.',
+          {'app': _APP, 'repo': _REPO, 'branch': _BRANCH}),
+    _tool('devops_list_logs', 'List recent DevOps build, merge, or deploy logs.',
+          {'kind': _KIND, 'app': _APP, 'branch': _BRANCH, 'size': _SIZE}, ('kind',)),
+    _tool('devops_get_build', 'Read one DevOps build status and optional console tail.',
+          {'build_id': _NUM, 'tail': _TAIL}, ('build_id',)),
+    _tool('devops_build', 'Preview or trigger a DevOps build. confirm=true submits.',
+          {'app': _APP, 'repo': _REPO, 'branch': _BRANCH, 'env': _TEXT120, 'stages': _STAGES,
+           'deploy': _TEXT120, 'confirm': _BOOL}, ('branch', 'confirm'), read_only=False),
+    _tool('devops_merge', 'Preview or trigger DevOps build-and-merge. confirm=true submits.',
+          {'app': _APP, 'repo': _REPO, 'branch': _BRANCH, 'trunk': _BRANCH, 'review_id': _NUM,
+           'commit': _COMMIT, 'keep_branch': _BOOL, 'confirm': _BOOL}, ('branch', 'confirm'), read_only=False),
+    _tool('devops_stop_build', 'Preview or stop a DevOps build. confirm=true submits.',
+          {'build_id': _NUM, 'confirm': _BOOL}, ('build_id', 'confirm'), read_only=False),
+    _tool('devops_get_ai_review', 'Read DevOps-hosted AI review status for a Review Board request.',
+          {'review_id': _NUM}, ('review_id',)),
+    _tool('reviewboard_get_review', 'Read a Review Board request status, latest diff and Ship It.',
+          {'review_id': _NUM}, ('review_id',)),
+    _tool('reviewboard_search_reviews', 'List recent Review Board requests for the caller.',
+          {'query': _QUERY, 'status': _RB_STATUS}),
+    _tool('reviewboard_create_review', 'Preview or create a Review Board request from a commit. confirm=true submits.',
+          {'repository': _TEXT120, 'commit_id': _COMMIT, 'summary': _TEXT120, 'description': _TEXT2K,
+           'testing_done': _TEXT2K, 'target_people': _PEOPLE, 'bugs_closed': _BUGS, 'confirm': _BOOL},
+          ('repository', 'commit_id', 'summary', 'confirm'), read_only=False),
+    _tool('reviewboard_update_review', 'Preview or update a Review Board request. confirm=true submits.',
+          {'review_id': _NUM, 'commit_id': _COMMIT, 'summary': _TEXT120, 'description': _TEXT2K,
+           'testing_done': _TEXT2K, 'target_people': _PEOPLE, 'bugs_closed': _BUGS, 'publish': _BOOL, 'confirm': _BOOL},
+          ('review_id', 'confirm'), read_only=False),
     _tool('wiki_tool_info', 'Describe ONES wiki tools. Does not connect to ONES or return secrets.', {}),
     _tool('wiki_list_spaces', 'List ONES wiki spaces visible to the caller after domain login.', {'team': _TEAM}),
     _tool('wiki_read_page', 'Read an ONES wiki page outline and base_revision.',
@@ -117,6 +233,17 @@ def _validate_arguments(name, arguments):
             # Only echo field names after matching against the trusted schema.
             raise ToolInputError(f'Invalid {key} argument. Check the tool schema.')
 
+    # DevOps / Review Board argument rules beyond the generic schema loop.
+    if name in ('devops_get_options', 'devops_build', 'devops_merge') and not (arguments.get('app') or arguments.get('repo')):
+        raise ToolInputError('Provide app or repo.')
+
+    if name in ('gitlab_create_branch', 'gitlab_create_merge_request', 'gitlab_merge_merge_request', 'gitlab_create_commit'):
+        if 'confirm' not in arguments or type(arguments.get('confirm')) is not bool:
+            raise ToolInputError('confirm boolean is required.')
+    if name in ('devops_build', 'devops_merge', 'devops_stop_build', 'reviewboard_create_review', 'reviewboard_update_review'):
+        if 'confirm' not in arguments or type(arguments.get('confirm')) is not bool:
+            raise ToolInputError('confirm boolean is required.')
+
 
 def call_tool(name, arguments, username, password):
     """Run a fixed service operation with the supplied identity and return a dict."""
@@ -138,7 +265,86 @@ def call_tool(name, arguments, username, password):
             return _ones.run(username, password, keyword or '', arguments.get('mine', False), arguments.get('team'))
         if name in ('confluence_search_pages', 'confluence_get_page'):
             return _confluence_query(username, password, keyword, arguments.get('page_id'))
+
+        if name == 'gitlab_whoami':
+            return _gitlab.whoami(username, password)
+        if name == 'gitlab_list_projects':
+            return _gitlab.list_projects(username, password, keyword)
+        if name == 'gitlab_get_project':
+            return _gitlab.get_project(username, password, arguments['project'])
+        if name == 'gitlab_list_branches':
+            return _gitlab.list_branches(username, password, arguments['project'], keyword)
+        if name == 'gitlab_get_branch':
+            return _gitlab.get_branch(username, password, arguments['project'], arguments['branch'])
+        if name == 'gitlab_create_branch':
+            return _gitlab.create_branch(username, password, arguments['project'], arguments['branch'], arguments['ref'], bool(arguments.get('confirm')))
+        if name == 'gitlab_list_commits':
+            return _gitlab.list_commits(username, password, arguments['project'], arguments.get('ref'), keyword)
+        if name == 'gitlab_get_commit':
+            return _gitlab.get_commit(username, password, arguments['project'], arguments['sha'])
+        if name == 'gitlab_compare':
+            return _gitlab.compare(username, password, arguments['project'], arguments['source'], arguments['target'])
+        if name == 'gitlab_repository_tree':
+            return _gitlab.repository_tree(username, password, arguments['project'], arguments.get('ref'), arguments.get('path'))
+        if name == 'gitlab_get_file':
+            return _gitlab.get_file(username, password, arguments['project'], arguments['file_path'], arguments.get('ref'))
+        if name == 'gitlab_list_merge_requests':
+            return _gitlab.list_merge_requests(username, password, arguments.get('project'), arguments.get('state') or 'opened', keyword)
+        if name == 'gitlab_get_merge_request':
+            return _gitlab.get_merge_request(username, password, arguments['project'], arguments['iid'])
+        if name == 'gitlab_create_merge_request':
+            return _gitlab.create_merge_request(username, password, arguments['project'], arguments['source_branch'],
+                                                arguments['target_branch'], arguments['title'],
+                                                arguments.get('description') or '', bool(arguments.get('confirm')))
+        if name == 'gitlab_merge_merge_request':
+            return _gitlab.merge_merge_request(username, password, arguments['project'], arguments['iid'], bool(arguments.get('confirm')))
+        if name == 'gitlab_create_commit':
+            return _gitlab.create_commit(username, password, arguments['project'], arguments['branch'],
+                                         arguments['commit_message'], arguments['actions'], bool(arguments.get('confirm')))
+
+        if name == 'devops_check_logins':
+            return _devops.check_logins(username, password)
+        if name == 'devops_list_apps':
+            return _devops.list_apps(username, password, keyword)
+        if name == 'devops_get_options':
+            return _devops.get_options(username, password, arguments.get('app'), arguments.get('repo'), arguments.get('branch'))
+        if name == 'devops_list_logs':
+            return _devops.list_logs(username, password, arguments['kind'], arguments.get('app'), arguments.get('branch'), arguments.get('size') or '10')
+        if name == 'devops_get_build':
+            return _devops.get_build(username, password, arguments['build_id'], arguments.get('tail') or '0')
+        if name == 'devops_build':
+            return _devops.build_job(username, password, app=arguments.get('app'), repo=arguments.get('repo'),
+                                     branch=arguments['branch'], env=arguments.get('env'), stages=arguments.get('stages'),
+                                     deploy=arguments.get('deploy'), confirm=bool(arguments.get('confirm')))
+        if name == 'devops_merge':
+            return _devops.merge_job(username, password, app=arguments.get('app'), repo=arguments.get('repo'),
+                                     branch=arguments['branch'], trunk=arguments.get('trunk') or 'main',
+                                     review_id=arguments.get('review_id'), commit=arguments.get('commit'),
+                                     keep_branch=bool(arguments.get('keep_branch')), confirm=bool(arguments.get('confirm')))
+        if name == 'devops_stop_build':
+            return _devops.stop_build(username, password, arguments['build_id'], bool(arguments.get('confirm')))
+        if name == 'devops_get_ai_review':
+            return _devops.get_ai_review(username, password, arguments['review_id'])
+        if name == 'reviewboard_get_review':
+            return _devops.get_review(username, password, arguments['review_id'])
+        if name == 'reviewboard_search_reviews':
+            return _devops.search_reviews(username, password, keyword, arguments.get('status') or 'pending')
+        if name == 'reviewboard_create_review':
+            return _devops.create_review(username, password, repository=arguments['repository'], commit_id=arguments['commit_id'],
+                                         summary=arguments['summary'], description=arguments.get('description') or '',
+                                         testing_done=arguments.get('testing_done') or '',
+                                         target_people=arguments.get('target_people') or '',
+                                         bugs_closed=arguments.get('bugs_closed') or '',
+                                         confirm=bool(arguments.get('confirm')))
+        if name == 'reviewboard_update_review':
+            return _devops.update_review(username, password, review_id=arguments['review_id'],
+                                         commit_id=arguments.get('commit_id'), summary=arguments.get('summary'),
+                                         description=arguments.get('description'), testing_done=arguments.get('testing_done'),
+                                         target_people=arguments.get('target_people'), bugs_closed=arguments.get('bugs_closed'),
+                                         publish=bool(arguments.get('publish')), confirm=bool(arguments.get('confirm')))
         return _sonar.run_query(username, password, keyword, arguments.get('project_key'))
+    except (_devops.QueryError, _gitlab.QueryError) as exc:
+        raise ToolExecutionError(str(exc)) from None
     except Exception:
         # HTTP, TLS and parsing errors can contain private URLs, credentials,
         # account data or response bodies. Drop the original exception chain.

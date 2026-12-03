@@ -20,7 +20,7 @@
           "pattern": "^[A-Za-z0-9_-]+$",
           "minLength": 1,
           "maxLength": 128,
-          "description": "Select a team UUID from the authenticated user\u2019s memberships."
+          "description": "Select a team UUID from the authenticated user’s memberships."
         }
       },
       "required": [],
@@ -117,21 +117,1086 @@
     }
   },
   {
+    "name": "gitlab_whoami",
+    "description": "Return the caller GitLab username after domain login.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "gitlab_list_projects",
+    "description": "List GitLab projects visible to the caller.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Optional search text. Omit for the default list."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "gitlab_get_project",
+    "description": "Read one GitLab project by path_with_namespace.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "gitlab_list_branches",
+    "description": "List branches in a GitLab project.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Optional search text. Omit for the default list."
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "gitlab_get_branch",
+    "description": "Read one GitLab branch tip commit.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        },
+        "branch": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Git branch name."
+        }
+      },
+      "required": [
+        "project",
+        "branch"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "gitlab_create_branch",
+    "description": "Preview or create a GitLab branch. confirm=true submits.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        },
+        "branch": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Git branch name."
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Branch, tag, or commit-ish."
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project",
+        "branch",
+        "ref",
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "gitlab_list_commits",
+    "description": "List recent commits on a ref.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Branch, tag, or commit-ish."
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Optional search text. Omit for the default list."
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "gitlab_get_commit",
+    "description": "Read one commit by full SHA.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        },
+        "sha": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "minLength": 40,
+          "maxLength": 40,
+          "description": "Full lowercase Git commit SHA."
+        }
+      },
+      "required": [
+        "project",
+        "sha"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "gitlab_compare",
+    "description": "Compare two refs (pull/diff equivalent): what source adds over target.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Branch, tag, or commit-ish."
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Branch, tag, or commit-ish."
+        }
+      },
+      "required": [
+        "project",
+        "source",
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "gitlab_repository_tree",
+    "description": "List files/directories at a path (pull tree equivalent).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Branch, tag, or commit-ish."
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^(?!.*//)[A-Za-z0-9_./-]{1,400}$",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "Repository-relative file path."
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "gitlab_get_file",
+    "description": "Read one text file from the repository (pull file equivalent).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        },
+        "file_path": {
+          "type": "string",
+          "pattern": "^(?!.*//)[A-Za-z0-9_./-]{1,400}$",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "Repository-relative file path."
+        },
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Branch, tag, or commit-ish."
+        }
+      },
+      "required": [
+        "project",
+        "file_path"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "gitlab_list_merge_requests",
+    "description": "List merge requests for a project or assigned to the caller.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^(opened|closed|merged|all)$",
+          "minLength": 3,
+          "maxLength": 7,
+          "description": "Merge request state filter."
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Optional search text. Omit for the default list."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "gitlab_get_merge_request",
+    "description": "Read one merge request by IID.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        },
+        "iid": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}$",
+          "minLength": 1,
+          "maxLength": 9,
+          "description": "Numeric identifier."
+        }
+      },
+      "required": [
+        "project",
+        "iid"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "gitlab_create_merge_request",
+    "description": "Preview or create a merge request. confirm=true submits.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        },
+        "source_branch": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Git branch name."
+        },
+        "target_branch": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Git branch name."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Short text field."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "^(?!.*//)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Longer text field; newlines allowed."
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project",
+        "source_branch",
+        "target_branch",
+        "title",
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "gitlab_merge_merge_request",
+    "description": "Preview or accept/merge a merge request. confirm=true submits.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        },
+        "iid": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}$",
+          "minLength": 1,
+          "maxLength": 9,
+          "description": "Numeric identifier."
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project",
+        "iid",
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "gitlab_create_commit",
+    "description": "Preview or push a commit with file actions (Commits API). confirm=true submits.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "GitLab project path_with_namespace, e.g. yf25006/ps-vertex-actor."
+        },
+        "branch": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Git branch name."
+        },
+        "commit_message": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Short text field."
+        },
+        "actions": {
+          "type": "string",
+          "maxLength": 120000,
+          "pattern": "^(?!.*//)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "JSON array string of commit actions."
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project",
+        "branch",
+        "commit_message",
+        "actions",
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "devops_check_logins",
+    "description": "Verify domain login to GitLab, Review Board, and DevOps for the caller.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "devops_list_apps",
+    "description": "List DevOps applications visible to the caller.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Optional search text. Omit for the default list."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "devops_get_options",
+    "description": "Read build/deploy options for a DevOps application.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "DevOps application name."
+        },
+        "repo": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Git repository name mapped from the GitLab URL."
+        },
+        "branch": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Git branch name."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "devops_list_logs",
+    "description": "List recent DevOps build, merge, or deploy logs.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "pattern": "^(build|merge|deploy)$",
+          "minLength": 5,
+          "maxLength": 6,
+          "description": "DevOps log kind."
+        },
+        "app": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "DevOps application name."
+        },
+        "branch": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Git branch name."
+        },
+        "size": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,1}$",
+          "minLength": 1,
+          "maxLength": 2,
+          "description": "Result size 1-30."
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "devops_get_build",
+    "description": "Read one DevOps build status and optional console tail.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "build_id": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}$",
+          "minLength": 1,
+          "maxLength": 9,
+          "description": "Numeric identifier."
+        },
+        "tail": {
+          "type": "string",
+          "pattern": "^[0-9]{1,4}$",
+          "minLength": 1,
+          "maxLength": 4,
+          "description": "Console log tail line count."
+        }
+      },
+      "required": [
+        "build_id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "devops_build",
+    "description": "Preview or trigger a DevOps build. confirm=true submits.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "DevOps application name."
+        },
+        "repo": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Git repository name mapped from the GitLab URL."
+        },
+        "branch": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Git branch name."
+        },
+        "env": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Short text field."
+        },
+        "stages": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_,]{1,400}$",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "Comma-separated DevOps stage names."
+        },
+        "deploy": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Short text field."
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "branch",
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "devops_merge",
+    "description": "Preview or trigger DevOps build-and-merge. confirm=true submits.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "DevOps application name."
+        },
+        "repo": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,128}$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Git repository name mapped from the GitLab URL."
+        },
+        "branch": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Git branch name."
+        },
+        "trunk": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_./-]{1,200}$",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Git branch name."
+        },
+        "review_id": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}$",
+          "minLength": 1,
+          "maxLength": 9,
+          "description": "Numeric identifier."
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "minLength": 40,
+          "maxLength": 40,
+          "description": "Full lowercase Git commit SHA."
+        },
+        "keep_branch": {
+          "type": "boolean"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "branch",
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "devops_stop_build",
+    "description": "Preview or stop a DevOps build. confirm=true submits.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "build_id": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}$",
+          "minLength": 1,
+          "maxLength": 9,
+          "description": "Numeric identifier."
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "build_id",
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "devops_get_ai_review",
+    "description": "Read DevOps-hosted AI review status for a Review Board request.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "review_id": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}$",
+          "minLength": 1,
+          "maxLength": 9,
+          "description": "Numeric identifier."
+        }
+      },
+      "required": [
+        "review_id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "reviewboard_get_review",
+    "description": "Read a Review Board request status, latest diff and Ship It.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "review_id": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}$",
+          "minLength": 1,
+          "maxLength": 9,
+          "description": "Numeric identifier."
+        }
+      },
+      "required": [
+        "review_id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "reviewboard_search_reviews",
+    "description": "List recent Review Board requests for the caller.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 256,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Optional search text. Omit for the default list."
+        },
+        "status": {
+          "type": "string",
+          "pattern": "^(pending|submitted|discarded|all)$",
+          "minLength": 3,
+          "maxLength": 10,
+          "description": "Review Board status filter."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "reviewboard_create_review",
+    "description": "Preview or create a Review Board request from a commit. confirm=true submits.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Short text field."
+        },
+        "commit_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "minLength": 40,
+          "maxLength": 40,
+          "description": "Full lowercase Git commit SHA."
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Short text field."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "^(?!.*//)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Longer text field; newlines allowed."
+        },
+        "testing_done": {
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "^(?!.*//)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Longer text field; newlines allowed."
+        },
+        "target_people": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}(?:,[A-Za-z0-9_.-]{1,64}){0,7}$",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Comma-separated Review Board reviewers."
+        },
+        "bugs_closed": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,32}(?:,[A-Za-z0-9_-]{1,32}){0,15}$",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Comma-separated bug/ticket ids."
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "repository",
+        "commit_id",
+        "summary",
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "reviewboard_update_review",
+    "description": "Preview or update a Review Board request. confirm=true submits.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "review_id": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}$",
+          "minLength": 1,
+          "maxLength": 9,
+          "description": "Numeric identifier."
+        },
+        "commit_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "minLength": 40,
+          "maxLength": 40,
+          "description": "Full lowercase Git commit SHA."
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^(?!.*//)[^\\u0000-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Short text field."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "^(?!.*//)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Longer text field; newlines allowed."
+        },
+        "testing_done": {
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "^(?!.*//)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Longer text field; newlines allowed."
+        },
+        "target_people": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]{1,64}(?:,[A-Za-z0-9_.-]{1,64}){0,7}$",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Comma-separated Review Board reviewers."
+        },
+        "bugs_closed": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,32}(?:,[A-Za-z0-9_-]{1,32}){0,15}$",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Comma-separated bug/ticket ids."
+        },
+        "publish": {
+          "type": "boolean"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "review_id",
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false
+    }
+  },
+  {
     "name": "wiki_tool_info",
     "description": "Describe ONES wiki tools. Does not connect to ONES or return secrets.",
-    "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
-    "annotations": {"readOnlyHint": true}
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
   },
   {
     "name": "wiki_list_spaces",
     "description": "List ONES wiki spaces visible to the caller after domain login.",
     "inputSchema": {
       "type": "object",
-      "properties": {"team": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128, "description": "Select a team UUID from the authenticated user’s memberships."}},
+      "properties": {
+        "team": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Select a team UUID from the authenticated user’s memberships."
+        }
+      },
       "required": [],
       "additionalProperties": false
     },
-    "annotations": {"readOnlyHint": true}
+    "annotations": {
+      "readOnlyHint": true
+    }
   },
   {
     "name": "wiki_read_page",
@@ -139,14 +1204,33 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "page_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128, "description": "ONES page ID."},
-        "team": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128, "description": "Select a team UUID from the authenticated user’s memberships."},
-        "include_content": {"type": "boolean", "description": "Include the Wiz document when it is small."}
+        "page_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "ONES identifier."
+        },
+        "team": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Select a team UUID from the authenticated user’s memberships."
+        },
+        "include_content": {
+          "type": "boolean",
+          "description": "Include the Wiz document when it is small."
+        }
       },
-      "required": ["page_id"],
+      "required": [
+        "page_id"
+      ],
       "additionalProperties": false
     },
-    "annotations": {"readOnlyHint": true}
+    "annotations": {
+      "readOnlyHint": true
+    }
   },
   {
     "name": "wiki_preview_edit",
@@ -154,62 +1238,179 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "page_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
-        "team": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
-        "title": {"type": "string", "maxLength": 120},
-        "base_revision": {"type": "string", "pattern": "^[a-f0-9]{64}$", "minLength": 64, "maxLength": 64},
-        "operations": {"type": "array", "maxItems": 8, "description": "insert {markdown}; replace {block_id, old, new}; replace block {block_id, markdown}."}
+        "page_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "ONES identifier."
+        },
+        "team": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Select a team UUID from the authenticated user’s memberships."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Page title."
+        },
+        "base_revision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 64,
+          "maxLength": 64,
+          "description": "base_revision from wiki_read_page or wiki_preview_edit."
+        },
+        "operations": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "insert: {markdown}. edit: {block_id, old, new}. replace block: {block_id, markdown}."
+        }
       },
-      "required": ["page_id", "operations"],
+      "required": [
+        "page_id",
+        "operations"
+      ],
       "additionalProperties": false
     },
-    "annotations": {"readOnlyHint": true}
+    "annotations": {
+      "readOnlyHint": true
+    }
   },
   {
     "name": "wiki_edit_page",
-    "description": "Save an ONES wiki title or block edit and read it back. Requires base_revision from wiki_read_page.",
+    "description": "Save an ONES wiki title or block edit and read it back. Requires base_revision.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "page_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
-        "team": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
-        "request_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
-        "base_revision": {"type": "string", "pattern": "^[a-f0-9]{64}$", "minLength": 64, "maxLength": 64},
-        "title": {"type": "string", "maxLength": 120},
-        "operations": {"type": "array", "maxItems": 8}
+        "page_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "ONES identifier."
+        },
+        "team": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Select a team UUID from the authenticated user’s memberships."
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "ONES identifier."
+        },
+        "base_revision": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 64,
+          "maxLength": 64,
+          "description": "base_revision from wiki_read_page or wiki_preview_edit."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Page title."
+        },
+        "operations": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "insert: {markdown}. edit: {block_id, old, new}. replace block: {block_id, markdown}."
+        }
       },
-      "required": ["page_id", "request_id", "base_revision"],
+      "required": [
+        "page_id",
+        "request_id",
+        "base_revision"
+      ],
       "additionalProperties": false
     },
-    "annotations": {"readOnlyHint": false}
+    "annotations": {
+      "readOnlyHint": false
+    }
   },
   {
     "name": "wiki_operation_status",
-    "description": "Read the stored result of a previous wiki edit or create request.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {"request_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128}},
-      "required": ["request_id"],
-      "additionalProperties": false
-    },
-    "annotations": {"readOnlyHint": true}
-  },
-  {
-    "name": "wiki_create_page",
-    "description": "Create an ONES collaboration page. Domain login maintains a personal API key named multica-ones-mcp-plus. Pass space_id or parent_page_id.",
+    "description": "Read the stored result of a previous wiki_edit_page or wiki_create_page request.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "team": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
-        "space_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
-        "parent_page_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
-        "title": {"type": "string", "maxLength": 120},
-        "markdown": {"type": "string", "maxLength": 4000},
-        "request_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128}
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "ONES identifier."
+        }
       },
-      "required": ["title"],
+      "required": [
+        "request_id"
+      ],
       "additionalProperties": false
     },
-    "annotations": {"readOnlyHint": false}
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "wiki_create_page",
+    "description": "Create an ONES collaboration page with the caller personal API key.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "team": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Select a team UUID from the authenticated user’s memberships."
+        },
+        "space_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "ONES identifier."
+        },
+        "parent_page_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "ONES identifier."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Page title."
+        },
+        "markdown": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Plain markdown paragraphs. Newlines separate blocks."
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "ONES identifier."
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false
+    }
   }
 ]

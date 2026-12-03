@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -217,17 +216,75 @@ func (h *Handler) PoissonQueryMCP(w http.ResponseWriter, r *http.Request) {
 }
 
 var poissonFields = map[string][]string{
-	"ones_search_tasks":          {"query", "team", "mine"},
-	"confluence_search_pages":    {"query"},
-	"confluence_get_page":        {"page_id"},
-	"sonarqube_search_projects":  {"query"},
-	"sonarqube_get_quality_gate": {"project_key"},
+	"ones_search_tasks":            {"query", "team", "mine"},
+	"confluence_search_pages":      {"query"},
+	"confluence_get_page":          {"page_id"},
+	"sonarqube_search_projects":    {"query"},
+	"sonarqube_get_quality_gate":   {"project_key"},
+	"gitlab_whoami":                {},
+	"gitlab_list_projects":         {"query"},
+	"gitlab_get_project":           {"project"},
+	"gitlab_list_branches":         {"project", "query"},
+	"gitlab_get_branch":            {"project", "branch"},
+	"gitlab_create_branch":         {"project", "branch", "ref", "confirm"},
+	"gitlab_list_commits":          {"project", "ref", "query"},
+	"gitlab_get_commit":            {"project", "sha"},
+	"gitlab_compare":               {"project", "source", "target"},
+	"gitlab_repository_tree":       {"project", "ref", "path"},
+	"gitlab_get_file":              {"project", "file_path", "ref"},
+	"gitlab_list_merge_requests":   {"project", "state", "query"},
+	"gitlab_get_merge_request":     {"project", "iid"},
+	"gitlab_create_merge_request":  {"project", "source_branch", "target_branch", "title", "description", "confirm"},
+	"gitlab_merge_merge_request":   {"project", "iid", "confirm"},
+	"gitlab_create_commit":         {"project", "branch", "commit_message", "actions", "confirm"},
+	"devops_check_logins":          {},
+	"devops_list_apps":             {"query"},
+	"devops_get_options":           {"app", "repo", "branch"},
+	"devops_list_logs":             {"kind", "app", "branch", "size"},
+	"devops_get_build":             {"build_id", "tail"},
+	"devops_build":                 {"app", "repo", "branch", "env", "stages", "deploy", "confirm"},
+	"devops_merge":                 {"app", "repo", "branch", "trunk", "review_id", "commit", "keep_branch", "confirm"},
+	"devops_stop_build":            {"build_id", "confirm"},
+	"devops_get_ai_review":         {"review_id"},
+	"reviewboard_get_review":       {"review_id"},
+	"reviewboard_search_reviews":   {"query", "status"},
+	"reviewboard_create_review":    {"repository", "commit_id", "summary", "description", "testing_done", "target_people", "bugs_closed", "confirm"},
+	"reviewboard_update_review":    {"review_id", "commit_id", "summary", "description", "testing_done", "target_people", "bugs_closed", "publish", "confirm"},
 }
 
 var poissonIDs = map[string]*regexp.Regexp{
-	"page_id":     regexp.MustCompile(`^[0-9]{1,20}$`),
-	"team":        regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`),
-	"project_key": regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,400}$`),
+	"page_id":         regexp.MustCompile(`^[0-9]{1,20}$`),
+	"team":            regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`),
+	"project_key":     regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,400}$`),
+	"project":         regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"app":             regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`),
+	"repo":            regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`),
+	"branch":          regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"source_branch":   regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"target_branch":   regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"ref":             regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"source":          regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"target":          regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"trunk":           regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"path":            regexp.MustCompile(`^[A-Za-z0-9_./-]{1,400}$`),
+	"file_path":       regexp.MustCompile(`^[A-Za-z0-9_./-]{1,400}$`),
+	"build_id":        regexp.MustCompile(`^[1-9][0-9]{0,8}$`),
+	"review_id":       regexp.MustCompile(`^[1-9][0-9]{0,8}$`),
+	"iid":             regexp.MustCompile(`^[1-9][0-9]{0,8}$`),
+	"size":            regexp.MustCompile(`^[1-9][0-9]{0,1}$`),
+	"tail":            regexp.MustCompile(`^[0-9]{1,4}$`),
+	"kind":            regexp.MustCompile(`^(build|merge|deploy)$`),
+	"status":          regexp.MustCompile(`^(pending|submitted|discarded|all)$`),
+	"state":           regexp.MustCompile(`^(opened|closed|merged|all)$`),
+	"stages":          regexp.MustCompile(`^[A-Za-z0-9_,]{1,400}$`),
+	"commit":          regexp.MustCompile(`^[0-9a-f]{40}$`),
+	"commit_id":       regexp.MustCompile(`^[0-9a-f]{40}$`),
+	"sha":             regexp.MustCompile(`^[0-9a-f]{40}$`),
+	"env":             regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`),
+	"deploy":          regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`),
+	"repository":      regexp.MustCompile(`^[A-Za-z0-9_.:/-]{1,120}$`),
+	"target_people":   regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}(?:,[A-Za-z0-9_.-]{1,64}){0,7}$`),
+	"bugs_closed":     regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}(?:,[A-Za-z0-9_-]{1,32}){0,15}$`),
 }
 
 var onesArgID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
@@ -246,6 +303,28 @@ var wikiSpec = map[string]struct {
 	"wiki_create_page":      {required: []string{"title"}, fields: []string{"team", "space_id", "parent_page_id", "title", "markdown", "request_id"}},
 }
 
+func (g *poissonQueryGateway) call(ctx context.Context, run poissonRun, name string, args map[string]json.RawMessage) (string, bool) {
+	if g.dispatch == nil || (run.Runtime != g.runtimeID && (run.Egress != g.runtimeID || run.RuntimeOwner == "" || run.Daemon == "")) || ((name == syncPreview || name == syncPublish) && !g.syncEnabled(run)) {
+		return "Private runtime unavailable.", false
+	}
+	username, password, err := g.getAccount(ctx, run.User)
+	if err != nil || username == "" || password == "" {
+		return "Personal account unavailable. Check your Poisson account in personal settings.", false
+	}
+	body := map[string]any{"name": name, "arguments": args, "username": username, "password": password}
+	if name == syncPreview || name == syncPublish {
+		body["scope"] = syncScope(run)
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return "Invalid query arguments.", false
+	}
+	result, err := g.dispatch(ctx, g.runtimeID, payload)
+	if err != nil {
+		return "Private runtime operation failed. Check your account and service access.", false
+	}
+	return poissonResult(result)
+}
 func wikiArgumentsAllowed(name string, args map[string]json.RawMessage) bool {
 	spec, ok := wikiSpec[name]
 	if !ok {
@@ -379,55 +458,142 @@ func poissonArgumentsAllowed(name string, args map[string]json.RawMessage) bool 
 		return wikiArgumentsAllowed(name, args)
 	}
 	fields, ok := poissonFields[name]
-	if !ok || (name == "confluence_get_page" && args["page_id"] == nil) || (name == "sonarqube_get_quality_gate" && args["project_key"] == nil) {
+	if !ok {
 		return false
+	}
+	required := map[string]bool{}
+	switch name {
+	case "confluence_get_page":
+		required["page_id"] = true
+	case "sonarqube_get_quality_gate":
+		required["project_key"] = true
+	case "gitlab_get_project", "gitlab_list_branches", "gitlab_list_commits", "gitlab_repository_tree":
+		required["project"] = true
+	case "gitlab_get_branch":
+		required["project"] = true
+		required["branch"] = true
+	case "gitlab_create_branch":
+		required["project"] = true
+		required["branch"] = true
+		required["ref"] = true
+		required["confirm"] = true
+	case "gitlab_get_commit":
+		required["project"] = true
+		required["sha"] = true
+	case "gitlab_compare":
+		required["project"] = true
+		required["source"] = true
+		required["target"] = true
+	case "gitlab_get_file":
+		required["project"] = true
+		required["file_path"] = true
+	case "gitlab_get_merge_request":
+		required["project"] = true
+		required["iid"] = true
+	case "gitlab_merge_merge_request":
+		required["project"] = true
+		required["iid"] = true
+		required["confirm"] = true
+	case "gitlab_create_merge_request":
+		required["project"] = true
+		required["source_branch"] = true
+		required["target_branch"] = true
+		required["title"] = true
+		required["confirm"] = true
+	case "gitlab_create_commit":
+		required["project"] = true
+		required["branch"] = true
+		required["commit_message"] = true
+		required["actions"] = true
+		required["confirm"] = true
+	case "devops_list_logs":
+		required["kind"] = true
+	case "devops_get_build", "devops_stop_build":
+		required["build_id"] = true
+	case "devops_build", "devops_merge":
+		required["branch"] = true
+		required["confirm"] = true
+	case "devops_get_ai_review", "reviewboard_get_review":
+		required["review_id"] = true
+	case "reviewboard_create_review":
+		required["repository"] = true
+		required["commit_id"] = true
+		required["summary"] = true
+		required["confirm"] = true
+	case "reviewboard_update_review":
+		required["review_id"] = true
+		required["confirm"] = true
+	}
+	if name == "devops_stop_build" {
+		required["confirm"] = true
+	}
+	for key := range required {
+		if args[key] == nil {
+			return false
+		}
+	}
+	if name == "devops_get_options" || name == "devops_build" || name == "devops_merge" {
+		if args["app"] == nil && args["repo"] == nil {
+			return false
+		}
 	}
 	for key, value := range args {
 		if !slices.Contains(fields, key) {
 			return false
 		}
-		if key == "mine" {
+		switch key {
+		case "mine", "confirm", "keep_branch", "publish":
 			if string(value) != "true" && string(value) != "false" {
 				return false
 			}
-			continue
-		}
-		var text string
-		if len(value) == 0 || value[0] != '"' || json.Unmarshal(value, &text) != nil {
-			return false
-		}
-		if key == "query" {
-			if utf8.RuneCountInString(text) > 256 || strings.Contains(text, "//") || strings.IndexFunc(text, unicode.IsControl) >= 0 {
+		case "query", "summary", "description", "testing_done", "env", "deploy", "repository", "title", "commit_message", "actions":
+			var text string
+			if len(value) == 0 || value[0] != '"' || json.Unmarshal(value, &text) != nil {
 				return false
 			}
-		} else if !poissonIDs[key].MatchString(text) {
-			return false
+			limit := 256
+			newlines := false
+			switch key {
+			case "summary", "env", "deploy", "repository", "title", "commit_message":
+				limit = 120
+			case "description", "testing_done":
+				limit = 2000
+				newlines = true
+			case "actions":
+				limit = 120000
+				newlines = true
+			}
+			if utf8.RuneCountInString(text) > limit || strings.Contains(text, "//") {
+				return false
+			}
+			for _, char := range text {
+				if (char == '\n' || char == '\t') && newlines {
+					continue
+				}
+				if char < 32 || char == 127 {
+					return false
+				}
+			}
+			if key == "env" || key == "deploy" || key == "repository" {
+				if !poissonIDs[key].MatchString(text) {
+					return false
+				}
+			}
+		default:
+			var text string
+			if len(value) == 0 || value[0] != '"' || json.Unmarshal(value, &text) != nil {
+				return false
+			}
+			if (key == "path" || key == "file_path") && strings.Contains(text, "//") {
+				return false
+			}
+			re := poissonIDs[key]
+			if re == nil || !re.MatchString(text) {
+				return false
+			}
 		}
 	}
 	return true
-}
-
-func (g *poissonQueryGateway) call(ctx context.Context, run poissonRun, name string, args map[string]json.RawMessage) (string, bool) {
-	if g.dispatch == nil || (run.Runtime != g.runtimeID && (run.Egress != g.runtimeID || run.RuntimeOwner == "" || run.Daemon == "")) || ((name == syncPreview || name == syncPublish) && !g.syncEnabled(run)) {
-		return "Private runtime unavailable.", false
-	}
-	username, password, err := g.getAccount(ctx, run.User)
-	if err != nil || username == "" || password == "" {
-		return "Personal account unavailable. Check your Poisson account in personal settings.", false
-	}
-	body := map[string]any{"name": name, "arguments": args, "username": username, "password": password}
-	if name == syncPreview || name == syncPublish {
-		body["scope"] = syncScope(run)
-	}
-	payload, err := json.Marshal(body)
-	if err != nil {
-		return "Invalid query arguments.", false
-	}
-	result, err := g.dispatch(ctx, g.runtimeID, payload)
-	if err != nil {
-		return "Private runtime operation failed. Check your account and service access.", false
-	}
-	return poissonResult(result)
 }
 
 func poissonResult(result []byte) (string, bool) {

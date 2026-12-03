@@ -71,11 +71,20 @@ def get_json(opener, path):
     return result
 
 
+def _identity_matches(username, candidate):
+    return isinstance(candidate, str) and (
+        candidate == username
+        or (candidate.isascii() and username.isascii() and candidate.lower() == username.lower())
+    )
+
+
 def query_projects(get, username, keyword, detail=None):
     user = get("/api/users/current")
     login = user.get("login")
+    # LDAP users often authenticate with sAMAccountName while SonarQube's
+    # login is a distinct local id; externalIdentity keeps the directory name.
     if user.get("isLoggedIn") is not True or not isinstance(login, str) or not (
-        login == username or (login.isascii() and username.isascii() and login.lower() == username.lower())
+        _identity_matches(username, login) or _identity_matches(username, user.get("externalIdentity"))
     ):
         raise QueryError("The authenticated SonarQube login does not match the requested account.")
     if detail is not None:
@@ -115,6 +124,10 @@ def self_test():
         with check.assertRaises(QueryError):
             query_projects(get, "demo", None)
         get.assert_called_once_with("/api/users/current")
+    get = Mock(side_effect=[{"isLoggedIn": True, "login": "demo87010", "externalIdentity": "demo"},
+                            {"components": [{"key": "prj", "name": "Demo"}]}])
+    check.assertEqual(query_projects(get, "DEMO", None),
+                      {"username": "demo87010", "projects": [{"key": "prj", "name": "Demo"}]})
     gate = {"status": "ERROR", "conditions": [{"metricKey": "coverage", "status": "ERROR"}]}
     get = Mock(side_effect=[{"isLoggedIn": True, "login": "demo"}, {"projectStatus": gate}])
     check.assertEqual(query_projects(get, "demo", None, "sample:app"),

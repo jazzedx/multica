@@ -8,8 +8,16 @@
 
 1. 在工作项目录下建 `figures/`，一张图一个脚本，文件名用英文短名，例如 `figures/architecture.py`。可以先把示例复制过来照着改：
 
+   - **Linux / macOS**（有 uv 时）：
+
    ```bash
    uv run <本技能目录>/scripts/vdh_figure.py examples <工作项目录>/figures
+   ```
+
+   - **Windows 或 uv 不可用时**（先确保依赖已安装：`pip install resvg-py`）：
+
+   ```powershell
+   python "<本技能目录>\scripts\vdh_figure.py" examples "<工作项目录>\figures"
    ```
 
    复制后只保留用得上的脚本，其余删除。
