@@ -162,7 +162,7 @@ func (h *Handler) PoissonQueryMCP(w http.ResponseWriter, r *http.Request) {
 		Method  string          `json:"method"`
 		Params  json.RawMessage `json:"params"`
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<10))
 	if err != nil || json.Unmarshal(raw, &rpc) != nil || rpc.JSONRPC != "2.0" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -230,8 +230,154 @@ var poissonIDs = map[string]*regexp.Regexp{
 	"project_key": regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,400}$`),
 }
 
+var onesArgID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+var wikiRevision = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+var wikiSpec = map[string]struct {
+	required []string
+	fields   []string
+}{
+	"wiki_tool_info":        {},
+	"wiki_list_spaces":      {fields: []string{"team"}},
+	"wiki_read_page":        {required: []string{"page_id"}, fields: []string{"page_id", "team", "include_content"}},
+	"wiki_preview_edit":     {required: []string{"page_id", "operations"}, fields: []string{"page_id", "team", "operations", "title", "base_revision"}},
+	"wiki_edit_page":        {required: []string{"page_id", "request_id", "base_revision"}, fields: []string{"page_id", "team", "request_id", "base_revision", "operations", "title"}},
+	"wiki_operation_status": {required: []string{"request_id"}, fields: []string{"request_id"}},
+	"wiki_create_page":      {required: []string{"title"}, fields: []string{"team", "space_id", "parent_page_id", "title", "markdown", "request_id"}},
+}
+
+func wikiArgumentsAllowed(name string, args map[string]json.RawMessage) bool {
+	spec, ok := wikiSpec[name]
+	if !ok {
+		return false
+	}
+	for _, key := range spec.required {
+		if args[key] == nil {
+			return false
+		}
+	}
+	for key := range args {
+		if !slices.Contains(spec.fields, key) {
+			return false
+		}
+	}
+	if name == "wiki_edit_page" && args["title"] == nil && args["operations"] == nil {
+		return false
+	}
+	if name == "wiki_create_page" && args["space_id"] == nil && args["parent_page_id"] == nil {
+		return false
+	}
+	for key, value := range args {
+		switch key {
+		case "include_content":
+			if string(value) != "true" && string(value) != "false" {
+				return false
+			}
+		case "operations":
+			if !wikiOperationsAllowed(value) {
+				return false
+			}
+		case "base_revision":
+			if !wikiTextAllowed(value, 64, false) || !wikiRevision.MatchString(unquote(value)) {
+				return false
+			}
+		case "title":
+			if !wikiTextAllowed(value, 120, false) {
+				return false
+			}
+		case "markdown":
+			if !wikiTextAllowed(value, 4000, true) {
+				return false
+			}
+		default:
+			if !wikiTextAllowed(value, 128, false) || !onesArgID.MatchString(unquote(value)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func unquote(value json.RawMessage) string {
+	var text string
+	if json.Unmarshal(value, &text) != nil {
+		return ""
+	}
+	return text
+}
+
+func wikiTextAllowed(value json.RawMessage, limit int, newlines bool) bool {
+	text := unquote(value)
+	if text == "" || utf8.RuneCountInString(text) > limit || strings.Contains(text, "//") || len(value) == 0 || value[0] != '"' {
+		return false
+	}
+	for _, char := range text {
+		if (char == '\n' || char == '\t') && newlines {
+			continue
+		}
+		if char < 32 || char == 127 {
+			return false
+		}
+	}
+	return true
+}
+
+func wikiOperationsAllowed(value json.RawMessage) bool {
+	var operations []map[string]json.RawMessage
+	if json.Unmarshal(value, &operations) != nil || len(operations) == 0 || len(operations) > 8 {
+		return false
+	}
+	for _, item := range operations {
+		if len(item) == 0 {
+			return false
+		}
+		for key := range item {
+			if !slices.Contains([]string{"block_id", "old", "new", "markdown", "before", "after"}, key) {
+				return false
+			}
+		}
+		_, old := item["old"]
+		_, newText := item["new"]
+		_, markdown := item["markdown"]
+		_, block := item["block_id"]
+		switch {
+		case old || newText:
+			if !old || !newText || !block || len(item) > 3 {
+				return false
+			}
+		case block && markdown:
+			if len(item) != 2 {
+				return false
+			}
+		case markdown:
+			if _, before := item["before"]; before {
+				if _, after := item["after"]; after {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+		for key, raw := range item {
+			if key == "block_id" || key == "before" || key == "after" {
+				if !wikiTextAllowed(raw, 128, false) || !onesArgID.MatchString(unquote(raw)) {
+					return false
+				}
+				continue
+			}
+			if !wikiTextAllowed(raw, 2000, true) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Match the runtime helper's public tool schema before reading the user's password.
 func poissonArgumentsAllowed(name string, args map[string]json.RawMessage) bool {
+	if strings.HasPrefix(name, "wiki_") {
+		return wikiArgumentsAllowed(name, args)
+	}
 	fields, ok := poissonFields[name]
 	if !ok || (name == "confluence_get_page" && args["page_id"] == nil) || (name == "sonarqube_get_quality_gate" && args["project_key"] == nil) {
 		return false

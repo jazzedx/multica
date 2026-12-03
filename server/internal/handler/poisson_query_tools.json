@@ -115,5 +115,101 @@
     "annotations": {
       "readOnlyHint": true
     }
+  },
+  {
+    "name": "wiki_tool_info",
+    "description": "Describe ONES wiki tools. Does not connect to ONES or return secrets.",
+    "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
+    "annotations": {"readOnlyHint": true}
+  },
+  {
+    "name": "wiki_list_spaces",
+    "description": "List ONES wiki spaces visible to the caller after domain login.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"team": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128, "description": "Select a team UUID from the authenticated user’s memberships."}},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {"readOnlyHint": true}
+  },
+  {
+    "name": "wiki_read_page",
+    "description": "Read an ONES wiki page outline and base_revision.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "page_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128, "description": "ONES page ID."},
+        "team": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128, "description": "Select a team UUID from the authenticated user’s memberships."},
+        "include_content": {"type": "boolean", "description": "Include the Wiz document when it is small."}
+      },
+      "required": ["page_id"],
+      "additionalProperties": false
+    },
+    "annotations": {"readOnlyHint": true}
+  },
+  {
+    "name": "wiki_preview_edit",
+    "description": "Preview an ONES wiki edit without saving.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "page_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
+        "team": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
+        "title": {"type": "string", "maxLength": 120},
+        "base_revision": {"type": "string", "pattern": "^[a-f0-9]{64}$", "minLength": 64, "maxLength": 64},
+        "operations": {"type": "array", "maxItems": 8, "description": "insert {markdown}; replace {block_id, old, new}; replace block {block_id, markdown}."}
+      },
+      "required": ["page_id", "operations"],
+      "additionalProperties": false
+    },
+    "annotations": {"readOnlyHint": true}
+  },
+  {
+    "name": "wiki_edit_page",
+    "description": "Save an ONES wiki title or block edit and read it back. Requires base_revision from wiki_read_page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "page_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
+        "team": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
+        "request_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
+        "base_revision": {"type": "string", "pattern": "^[a-f0-9]{64}$", "minLength": 64, "maxLength": 64},
+        "title": {"type": "string", "maxLength": 120},
+        "operations": {"type": "array", "maxItems": 8}
+      },
+      "required": ["page_id", "request_id", "base_revision"],
+      "additionalProperties": false
+    },
+    "annotations": {"readOnlyHint": false}
+  },
+  {
+    "name": "wiki_operation_status",
+    "description": "Read the stored result of a previous wiki edit or create request.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {"request_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128}},
+      "required": ["request_id"],
+      "additionalProperties": false
+    },
+    "annotations": {"readOnlyHint": true}
+  },
+  {
+    "name": "wiki_create_page",
+    "description": "Create an ONES collaboration page. Domain login maintains a personal API key named multica-ones-mcp-plus. Pass space_id or parent_page_id.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "team": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
+        "space_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
+        "parent_page_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128},
+        "title": {"type": "string", "maxLength": 120},
+        "markdown": {"type": "string", "maxLength": 4000},
+        "request_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$", "minLength": 1, "maxLength": 128}
+      },
+      "required": ["title"],
+      "additionalProperties": false
+    },
+    "annotations": {"readOnlyHint": false}
   }
 ]

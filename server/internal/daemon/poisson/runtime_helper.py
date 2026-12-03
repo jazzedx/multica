@@ -26,7 +26,7 @@ def source_token():
 
 
 def dispatch(body):
-    from query_tools import call_tool
+    from query_tools import ToolExecutionError, ToolInputError, call_tool
     if type(body) is not dict:
         raise ValueError()
     name = body.get('name')
@@ -37,7 +37,10 @@ def dispatch(body):
     if set(body) != fields or any(type(body[k]) is not str or not body[k] for k in fields - {'arguments'}) or type(body['arguments']) is not dict:
         raise ValueError()
     if not sync:
-        return call_tool(name, body['arguments'], body['username'], body['password'])
+        try:
+            return call_tool(name, body['arguments'], body['username'], body['password'])
+        except (ToolInputError, ToolExecutionError) as exc:
+            return {'error': str(exc)}
     from gitlab_sync import Blocked, Source, run
     origin = os.environ.get('POISSON_SYNC_GITEA_ORIGIN')
     if not origin:

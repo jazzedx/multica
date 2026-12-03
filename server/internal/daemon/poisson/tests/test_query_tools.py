@@ -30,6 +30,14 @@ class QueryToolsTest(unittest.TestCase):
             'confluence_get_page': ({'page_id'}, {'page_id'}),
             'sonarqube_search_projects': ({'query'}, set()),
             'sonarqube_get_quality_gate': ({'project_key'}, {'project_key'}),
+            'wiki_tool_info': (set(), set()),
+            'wiki_list_spaces': ({'team'}, set()),
+            'wiki_read_page': ({'page_id', 'team', 'include_content'}, {'page_id'}),
+            'wiki_preview_edit': ({'page_id', 'team', 'title', 'base_revision', 'operations'}, {'page_id', 'operations'}),
+            'wiki_edit_page': ({'page_id', 'team', 'request_id', 'base_revision', 'title', 'operations'},
+                               {'page_id', 'request_id', 'base_revision'}),
+            'wiki_operation_status': ({'request_id'}, {'request_id'}),
+            'wiki_create_page': ({'team', 'space_id', 'parent_page_id', 'title', 'markdown', 'request_id'}, {'title'}),
         }
         descriptors = tools.list_tools()
         self.assertEqual(len(descriptors), len(expected))
@@ -97,7 +105,10 @@ class QueryToolsTest(unittest.TestCase):
                  ('confluence_search_pages', {'query': 'https://example.invalid/x'}),
                  ('confluence_get_page', {}), ('confluence_get_page', {'page_id': 42}),
                  ('confluence_get_page', {'page_id': '４２'}), ('confluence_get_page', {'page_id': '42?a=1'}),
-                 ('sonarqube_get_quality_gate', {}), ('sonarqube_get_quality_gate', {'project_key': 'https://example.invalid'})]
+                 ('sonarqube_get_quality_gate', {}), ('sonarqube_get_quality_gate', {'project_key': 'https://example.invalid'}),
+                 ('wiki_read_page', {}), ('wiki_read_page', {'page_id': '../x'}), ('wiki_create_page', {'title': '测试'}),
+                 ('wiki_edit_page', {'page_id': 'page1', 'request_id': 'req1', 'base_revision': 'ab'}),
+                 ('wiki_tool_info', {'token': 'secret'})]
         for descriptor in tools.list_tools():
             for key in ('username', 'password', 'assignee', 'identity', 'url', 'base_url', 'headers'):
                 cases.append((descriptor['name'], {key: 'private-value'}))
@@ -106,6 +117,21 @@ class QueryToolsTest(unittest.TestCase):
                 tools.call_tool(name, arguments, 'caller', 'fixture')
             self.assertNotIn('private-value', str(error.exception))
             self.assertNotIn('bad-tool-secret', str(error.exception))
+
+    def test_wiki_info_does_not_call_ones(self):
+        self.assertEqual(tools.call_tool('wiki_tool_info', {}, 'caller', 'fixture')['apiKeyName'], 'multica-ones-mcp-plus')
+
+    def test_wiki_scopes_accept_colon_names(self):
+        from adapters import ones_wiki
+        payload = [
+            {'category': 'wiki', 'scopes': [
+                {'value': 'read:wiki:page'}, {'value': 'read:wiki:space'}, {'value': 'create:wiki:page'},
+            ]},
+            {'category': 'project', 'scopes': [{'value': 'read:project:issue'}, {'value': 'https://example.invalid/scope'}]},
+        ]
+        with patch.object(ones_wiki, '_open', return_value=payload):
+            values = ones_wiki._wiki_scopes(Mock(), 'bearer', 'org1')
+        self.assertEqual(values, ['create:wiki:page', 'read:wiki:page', 'read:wiki:space'])
 
     def test_no_environment_credential_fallback(self):
         with patch.dict(os.environ, {'VERTEX_DOMAIN_USER': 'env-user', 'VERTEX_DOMAIN_PASSWORD': 'env-password'}), patch.object(

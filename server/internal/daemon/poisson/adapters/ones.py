@@ -217,6 +217,7 @@ def login(client, username, password):
                           'state': urllib.parse.urlencode({'org_uuid': org, 'nonce': secrets.token_urlsafe(24)})})
     tokens = client.request('/identity/oauth/token', form={**common, 'grant_type': 'authorization_code',
                             'code': code, 'code_verifier': verifier})
+    client.org_uuid = org
     return text(tokens, 'access_token')
 
 
