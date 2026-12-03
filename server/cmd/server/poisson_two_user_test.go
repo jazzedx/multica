@@ -3,17 +3,12 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
-	"github.com/golang-jwt/jwt/v5"
-	"github.com/gorilla/websocket"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -22,17 +17,22 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/gorilla/websocket"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/events"
+	"github.com/multica-ai/multica/server/internal/handler"
+	"github.com/multica-ai/multica/server/internal/personalroute"
 	"github.com/multica-ai/multica/server/internal/realtime"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 func poissonKey() string {
@@ -41,52 +41,76 @@ func poissonKey() string {
 	return hex.EncodeToString(key[:])
 }
 
-// The real broker and dispatcher use HTTPS. Give the broker the same test
-// certificate as Multica so both endpoints use the test client's trust store.
-func poissonBroker(t *testing.T, server *httptest.Server, token string) string {
+type poissonEndpoint struct {
+	URL     string
+	Headers map[string]string
+}
+
+func poissonClaim(t *testing.T, server *httptest.Server, route *personalroute.Route, authorization, runtimeID, taskID string) poissonEndpoint {
 	t.Helper()
-	dir := t.TempDir()
-	cert := server.TLS.Certificates[0]
-	key, err := x509.MarshalPKCS8PrivateKey(cert.PrivateKey)
+	dialer := websocket.Dialer{TLSClientConfig: server.Client().Transport.(*http.Transport).TLSClientConfig}
+	address := "wss" + strings.TrimPrefix(server.URL, "https") + "/api/daemon/ws?runtime_id=" + runtimeID
+	headers := http.Header{"Authorization": {authorization}, "X-Client-Capabilities": {personalroute.Capability}}
+	ws, upgrade, err := dialer.DialContext(t.Context(), address, headers)
 	if err != nil {
 		t.Fatal(err)
 	}
-	write := func(name string, data []byte) string {
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, data, 0600); err != nil {
+	defer ws.Close()
+	challenge := upgrade.Header.Get(personalroute.ChallengeHeader)
+	if route.RuntimeID == runtimeID {
+		proof, err := route.Seal(personalroute.Proof, challenge, nil)
+		if err != nil {
+			t.Fatal("missing or invalid host challenge")
+		}
+		if err := ws.WriteMessage(websocket.TextMessage, proof); err != nil {
 			t.Fatal(err)
 		}
-		return path
+	} else if challenge != "" {
+		t.Fatal("unrelated runtime received a host challenge")
 	}
-	certFile := write("cert.pem", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Certificate[0]}))
-	keyFile := write("key.pem", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}))
-	t.Setenv("POISSON_BROKER_TOKEN_FILE", write("token", []byte(token)))
-	python := os.Getenv("POISSON_TEST_PYTHON")
-	if python == "" {
-		python = "python3"
+	if err := ws.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
 	}
-	if !filepath.IsAbs(os.Getenv("POISSON_BROKER_DIR")) {
-		t.Fatal("set POISSON_BROKER_DIR to the absolute personal-connections directory")
-	}
-	cmd := exec.CommandContext(t.Context(), python, "-B", "testdata/poisson_test_broker.py", certFile, keyFile)
-	cmd.Stderr = os.Stderr
-	out, err := cmd.StdoutPipe()
+	err = ws.WriteJSON(map[string]any{"type": protocol.EventDaemonRPCRequest, "payload": map[string]any{
+		"request_id": taskID, "method": "tasks.claim", "timeout_ms": 5000,
+		"body": map[string]any{"daemon_id": "fixture-claim", "runtime_ids": []string{runtimeID}, "max_tasks": 1},
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+	for {
+		var msg protocol.Message
+		if err := ws.ReadJSON(&msg); err != nil {
+			t.Fatal(err)
+		}
+		if msg.Type != protocol.EventDaemonRPCResponse {
+			continue
+		}
+		var rpc protocol.RPCResponsePayload
+		if err := json.Unmarshal(msg.Payload, &rpc); err != nil {
+			t.Fatal(err)
+		}
+		if rpc.RequestID != taskID || rpc.Status != http.StatusOK {
+			t.Fatalf("unexpected claim response, status %d", rpc.Status)
+		}
+		var batch struct {
+			Tasks []struct {
+				ID    string
+				Agent struct {
+					MCP struct {
+						Servers map[string]poissonEndpoint `json:"mcpServers"`
+					} `json:"mcp_config"`
+				}
+			}
+		}
+		if err := json.Unmarshal(rpc.Body, &batch); err != nil {
+			t.Fatal(err)
+		}
+		if len(batch.Tasks) != 1 || batch.Tasks[0].ID != taskID {
+			t.Fatal("daemon did not claim the submitted task")
+		}
+		return batch.Tasks[0].Agent.MCP.Servers["poisson-services"]
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	scanner := bufio.NewScanner(out)
-	if !scanner.Scan() {
-		t.Fatal("test broker did not announce a listening port")
-	}
-	port, err := strconv.Atoi(scanner.Text())
-	if err != nil || port <= 0 || port > 65535 {
-		t.Fatal("invalid broker port")
-	}
-	return fmt.Sprintf("https://127.0.0.1:%d/internal/query", port)
 }
 
 type poissonClient struct {
@@ -94,7 +118,7 @@ type poissonClient struct {
 	origin string
 }
 
-func (p poissonClient) request(t *testing.T, method, path, workspace, authorization string, body any, status int, dst any) {
+func (p poissonClient) request(t *testing.T, method, path, workspace, authorization string, body any, status int, dst any) []*http.Cookie {
 	t.Helper()
 	var payload io.Reader
 	if body != nil {
@@ -136,6 +160,24 @@ func (p poissonClient) request(t *testing.T, method, path, workspace, authorizat
 			t.Fatal(err)
 		}
 	}
+	return res.Cookies()
+}
+
+func checkPasswordCookies(t *testing.T, cookies []*http.Cookie, secure bool) {
+	t.Helper()
+	seen := map[string]bool{}
+	for _, c := range cookies {
+		switch c.Name {
+		case auth.AuthCookieName, auth.CSRFCookieName, auth.SessionCSRFCookieName:
+			seen[c.Name] = true
+			if c.HttpOnly != (c.Name == auth.AuthCookieName) || c.Domain != "" || c.Secure != secure || c.SameSite != http.SameSiteStrictMode {
+				t.Fatalf("wrong %s cookie attributes", c.Name)
+			}
+		}
+	}
+	if len(seen) != 3 {
+		t.Fatal("missing auth or CSRF cookie")
+	}
 }
 
 func TestPoissonTwoUserChat(t *testing.T) {
@@ -153,7 +195,16 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 	var router http.Handler
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { router.ServeHTTP(w, r) }))
 	defer server.Close()
-	token := poissonKey()
+	var ordinary poissonClient
+	if mode == "password" {
+		plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { router.ServeHTTP(w, r) }))
+		defer plain.Close()
+		jar, _ := cookiejar.New(nil)
+		ordinary = poissonClient{&http.Client{Jar: jar}, strings.Replace(plain.URL, "127.0.0.1", "localhost", 1)}
+		t.Setenv("MULTICA_HTTP_PASSWORD_ORIGIN", ordinary.origin)
+		t.Setenv("MULTICA_ALLOW_HTTP_PASSWORD_LOGIN", "true")
+		t.Setenv("CORS_ALLOWED_ORIGINS", server.URL+","+ordinary.origin)
+	}
 	t.Setenv("APP_ENV", "production")
 	t.Setenv("JWT_SECRET", poissonKey())
 	t.Setenv("SMTP_HOST", "fixture.invalid")
@@ -167,18 +218,14 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 	for _, key := range []string{"MULTICA_PUBLIC_URL", "MULTICA_APP_URL", "FRONTEND_ORIGIN"} {
 		t.Setenv(key, server.URL)
 	}
-	t.Setenv("MULTICA_POISSON_QUERY_URL", poissonBroker(t, server, token))
-	t.Setenv("MULTICA_POISSON_BROKER_TOKEN", token)
-	saved := http.DefaultTransport
-	http.DefaultTransport = server.Client().Transport.(*http.Transport).Clone()
-	defer func() { http.DefaultTransport = saved }()
 	type message struct{ email, code string }
 	mail := make(chan message, 2)
 	email := service.NewEmailService()
 	email.SetVerificationCodeSender(func(to, code string) error { mail <- message{to, code}; return nil })
 	hub := realtime.NewHub()
 	go hub.Run()
-	router, _ = NewRouterWithOptions(pool, hub, events.New(), analytics.NoopClient{}, nil, RouterOptions{EmailService: email})
+	var firstHandler *handler.Handler
+	router, firstHandler = NewRouterWithOptions(pool, hub, events.New(), analytics.NoopClient{}, nil, RouterOptions{EmailService: email})
 	type member struct {
 		browser              poissonClient
 		id, daemonAuth, pass string
@@ -236,7 +283,34 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 			browser.request(t, "POST", "/auth/verify-code", "", "", nil, 404, nil)
 			browser.request(t, "POST", "/auth/google", "", "", nil, 404, nil)
 			browser.request(t, "POST", "/auth/password/login", "", "", credentials, 401, nil)
-			browser.request(t, "POST", "/auth/password/activate", "", "", activationBody, 204, nil)
+			f.Exec(t, `UPDATE user_password SET activation_expires_at = now() - interval '1 minute' WHERE user_id = $1`, id)
+			browser.request(t, "POST", "/auth/password/activate", "", "", activationBody, 401, nil)
+			reissued := filepath.Join(dir, "reissued")
+			enroll(reissued, true)
+			browser.request(t, "POST", "/auth/password/activate", "", "", activationBody, 401, nil)
+			raw, err = os.ReadFile(reissued)
+			if err != nil {
+				t.Fatal(err)
+			}
+			activationBody["activation"] = strings.TrimSpace(string(raw))
+			if name == "bob" {
+				ordinary.request(t, "POST", "/auth/password/activate", "", "", activationBody, 204, nil)
+				checkPasswordCookies(t, ordinary.request(t, "POST", "/auth/password/login", "", "", credentials, 200, nil), false)
+				ordinary.request(t, "GET", "/api/me", "", "", nil, 200, nil)
+				ordinary.request(t, "GET", settings, "", "", nil, 503, nil)
+				ordinary.request(t, "PUT", settings, "", "", map[string]string{"username": name, "password": "fixture-" + name}, 503, nil)
+				u, _ := url.Parse(ordinary.origin)
+				for _, c := range ordinary.client.Jar.Cookies(u) {
+					if c.Name == auth.AuthCookieName {
+						claims, err := auth.ParseSessionToken(c.Value)
+						if err != nil || claims[auth.VerifiedLoginClaim] != nil {
+							t.Fatal("ordinary session must not carry verified login")
+						}
+					}
+				}
+			} else {
+				browser.request(t, "POST", "/auth/password/activate", "", "", activationBody, 204, nil)
+			}
 			browser.request(t, "GET", "/api/me", "", "", nil, 401, nil)
 			browser.request(t, "POST", "/auth/password/activate", "", "", activationBody, 401, nil)
 			enroll(filepath.Join(dir, "second"), false)
@@ -250,7 +324,7 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 				Token string
 				User  struct{ ID string }
 			}
-			browser.request(t, "POST", "/auth/password/login", "", "", credentials, 200, &logged)
+			checkPasswordCookies(t, browser.request(t, "POST", "/auth/password/login", "", "", credentials, 200, &logged), true)
 			if logged.User.ID != id || logged.Token != "" {
 				t.Fatal("missing member or token leaked into response")
 			}
@@ -293,10 +367,6 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 	f.Member(t, shared, alice.id, "owner")
 	f.Member(t, shared, bob.id, "member")
 	f.Member(t, second, alice.id, "owner")
-	type endpoint struct {
-		URL     string
-		Headers map[string]string
-	}
 	type target struct{ runtime, agent, workspace string }
 	setup := func(ws string) target {
 		fx := testutil.New(pool, ws, alice.id)
@@ -305,7 +375,7 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 		fx.Exec(t, `INSERT INTO agent_invocation_target (agent_id,target_type,target_id) VALUES ($1,'workspace',$2)`, ag, ws)
 		return target{rt, ag, ws}
 	}
-	claim := func(user member, dst target) endpoint {
+	claim := func(gateway *httptest.Server, route *personalroute.Route, user member, dst target) poissonEndpoint {
 		t.Helper()
 		var session struct{ ID string }
 		user.browser.request(t, "POST", "/api/chat/sessions", dst.workspace, "", map[string]string{"agent_id": dst.agent}, 201, &session)
@@ -313,44 +383,59 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 			TaskID string `json:"task_id"`
 		}
 		user.browser.request(t, "POST", "/api/chat/sessions/"+session.ID+"/messages", dst.workspace, "", map[string]string{"content": "Show my tasks"}, 201, &sent)
-		var claim struct {
-			Task struct {
-				ID    string
-				Agent struct {
-					MCP struct {
-						Servers map[string]endpoint `json:"mcpServers"`
-					} `json:"mcp_config"`
-				}
-			}
-		}
-		api.request(t, "POST", "/api/daemon/runtimes/"+dst.runtime+"/tasks/claim", dst.workspace, alice.daemonAuth, nil, 200, &claim)
-		ep := claim.Task.Agent.MCP.Servers["poisson-services"]
-		if sent.TaskID == "" || claim.Task.ID != sent.TaskID || ep.URL != server.URL+"/api/poisson/mcp" || !strings.HasPrefix(ep.Headers["Authorization"], "Bearer ") {
-			t.Fatal("daemon did not claim the submitted task with its MCP endpoint and authorization")
-		}
-		return ep
+		return poissonClaim(t, gateway, route, alice.daemonAuth, dst.runtime, sent.TaskID)
 	}
-	sharedAgent := setup(shared)
+	sharedAgent, secondAgent := setup(shared), setup(second)
 	t.Setenv("MULTICA_POISSON_SYNC_AGENT_ID", sharedAgent.agent)
-	baselineRouter := router
-	syncRouter, syncHandler := NewRouterWithOptions(pool, hub, events.New(), analytics.NoopClient{}, nil, RouterOptions{EmailService: email})
-	// Substitute the daemon tunnel while exercising the on-demand helper through real pipes.
-	if err := syncHandler.ConfigurePoissonRuntimeDispatch(sharedAgent.runtime, func(ctx context.Context, runtime string, payload []byte) ([]byte, error) {
-		if runtime != sharedAgent.runtime {
-			return nil, fmt.Errorf("wrong runtime")
-		}
-		python := os.Getenv("POISSON_TEST_PYTHON")
-		if python == "" {
-			python = "python3"
-		}
-		cmd := exec.CommandContext(ctx, python, "-I", "-B", "testdata/poisson_test_broker.py", "--stdio")
-		cmd.Stdin = bytes.NewReader(payload)
-		return cmd.Output()
-	}); err != nil {
-		t.Fatal(err)
+	python := os.Getenv("POISSON_TEST_PYTHON")
+	if python == "" {
+		python = "python3"
 	}
-	router = syncRouter
-	a, b, a2 := claim(alice, sharedAgent), claim(bob, sharedAgent), claim(alice, setup(second))
+	var accountReads atomic.Int32
+	configure := func(h *handler.Handler, origin, pin string) *personalroute.Route {
+		t.Helper()
+		if h.PoissonAccounts == nil {
+			t.Fatal("missing personal account store")
+		}
+		get := func(ctx context.Context, user string) (string, string, error) {
+			accountReads.Add(1)
+			return h.PoissonAccounts.Get(ctx, user)
+		}
+		dispatch := func(ctx context.Context, runtime string, payload []byte) ([]byte, error) {
+			if runtime != pin {
+				return nil, fmt.Errorf("unexpected runtime")
+			}
+			cmd := exec.CommandContext(ctx, python, "-I", "-B", "testdata/poisson_test_helper.py")
+			cmd.Stdin = bytes.NewReader(payload)
+			return cmd.Output()
+		}
+		keyFile := filepath.Join(t.TempDir(), "host-key")
+		if err := os.WriteFile(keyFile, []byte(poissonKey()), 0600); err != nil {
+			t.Fatal(err)
+		}
+		route, err := personalroute.Load(pin, keyFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.DaemonHub.ConfigurePersonalRoute(route)
+		if err := h.ConfigurePoissonRuntimeQuery(origin, pin, []byte(poissonKey()), get, dispatch); err != nil {
+			t.Fatal(err)
+		}
+		return route
+	}
+	firstRoute := configure(firstHandler, server.URL, sharedAgent.runtime)
+	bob.browser.request(t, "POST", "/api/chat/sessions", second, "", map[string]string{"agent_id": secondAgent.agent}, 404, nil)
+	if ep := claim(server, firstRoute, alice, secondAgent); ep.URL != "" || len(ep.Headers) != 0 || accountReads.Load() != 0 {
+		t.Fatal("first gateway exposed personal tools or read an account for another workspace runtime")
+	}
+	// Each workspace owns its own runtime registration. A second gateway pinned
+	// to that registration checks account portability against the same database.
+	secondRouter, secondHandler := NewRouterWithOptions(pool, hub, events.New(), analytics.NoopClient{}, nil, RouterOptions{EmailService: email})
+	secondServer := httptest.NewTLSServer(secondRouter)
+	defer secondServer.Close()
+	secondRoute := configure(secondHandler, secondServer.URL, secondAgent.runtime)
+	a, b := claim(server, firstRoute, alice, sharedAgent), claim(server, firstRoute, bob, sharedAgent)
+	a2 := claim(secondServer, secondRoute, alice, secondAgent)
 	type rpcReply struct {
 		Error  *struct{ Code int }
 		Result *struct {
@@ -358,16 +443,25 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 			Content []struct{ Text string }
 		}
 	}
-	tool := func(ep endpoint, name string, args map[string]any) rpcReply {
+	tool := func(ep poissonEndpoint, name string, args map[string]any) rpcReply {
 		t.Helper()
 		var reply rpcReply
-		api.request(t, "POST", strings.TrimPrefix(ep.URL, server.URL), "", ep.Headers["Authorization"], map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}}, 200, &reply)
+		client := api
+		if ep.URL == secondServer.URL+"/api/poisson/mcp" {
+			client = poissonClient{secondServer.Client(), secondServer.URL}
+		} else if ep.URL != server.URL+"/api/poisson/mcp" {
+			t.Fatal("unexpected task MCP endpoint")
+		}
+		if !strings.HasPrefix(ep.Headers["Authorization"], "Bearer ") {
+			t.Fatal("missing task authorization")
+		}
+		client.request(t, "POST", "/api/poisson/mcp", "", ep.Headers["Authorization"], map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}}, 200, &reply)
 		return reply
 	}
-	query := func(ep endpoint, args map[string]any) rpcReply { return tool(ep, "ones_search_tasks", args) }
+	query := func(ep poissonEndpoint, args map[string]any) rpcReply { return tool(ep, "ones_search_tasks", args) }
 	syncArgs := map[string]any{"component": "ps-vertex-webs", "pr": "7", "before": strings.Repeat("b", 40), "merge": strings.Repeat("c", 40), "ticket": "VERT-7", "reviewers": "reviewer", "test_evidence": "fixture"}
 	for _, call := range []struct {
-		ep   endpoint
+		ep   poissonEndpoint
 		name string
 	}{{a, "alice"}, {b, "bob"}, {a, "alice"}} {
 		reply := tool(call.ep, "gitlab_sync_preview", syncArgs)
@@ -386,9 +480,8 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 	if tool(a, "gitlab_sync_publish", syncArgs).Error == nil {
 		t.Fatal("unconfirmed publish accepted")
 	}
-	router = baselineRouter
 	mine := map[string]any{"mine": true}
-	expect := func(ep endpoint, name string) {
+	expect := func(ep poissonEndpoint, name string) {
 		t.Helper()
 		reply := query(ep, mine)
 		if reply.Error != nil || reply.Result == nil || reply.Result.IsError || len(reply.Result.Content) != 1 {
@@ -481,7 +574,7 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 		alice.browser.request(t, "POST", "/auth/password/login", "", "", creds, 200, nil)
 	}
 	alice.browser.request(t, "DELETE", settings, "", "", nil, 204, nil)
-	for _, ep := range []endpoint{a, a2} {
+	for _, ep := range []poissonEndpoint{a, a2} {
 		reply := query(ep, mine)
 		if reply.Error != nil || reply.Result == nil || !reply.Result.IsError || len(reply.Result.Content) != 1 || !strings.Contains(reply.Result.Content[0].Text, "Personal account unavailable") {
 			t.Fatal("deleted account remained available to an existing chat")
@@ -490,6 +583,7 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 	expect(b, "bob")
 	if mode == "password" {
 		t.Run("http opt-in", func(t *testing.T) {
+			t.Setenv("MULTICA_HTTP_PASSWORD_ORIGIN", "")
 			plain := httptest.NewServer(router)
 			defer plain.Close()
 			t.Setenv("FRONTEND_ORIGIN", plain.URL)
