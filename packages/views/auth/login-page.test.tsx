@@ -72,6 +72,8 @@ vi.mock("@multica/core/api", () => ({
     listWorkspaces: mockApiListWorkspaces,
     passwordTransportAvailable: vi.fn(() => true),
     activatePassword: vi.fn(),
+    startPasswordLogin: vi.fn(),
+    finishFirstPassword: vi.fn(),
     loginWithPassword: vi.fn(),
     verifyCode: mockApiVerifyCode,
     setToken: mockApiSetToken,
@@ -110,7 +112,7 @@ describe("LoginPage", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.clearAllMocks();
-    configStore.setState({ passwordAuth: false });
+    configStore.setState({ passwordAuth: false, passwordFirstLogin: false, allowSignup: true });
     mockAuthState.expired = false;
     mockAuthState.accessNotAllowed = false;
     // Default: no existing session (getMe rejects when no auth)
@@ -138,6 +140,7 @@ describe("LoginPage", () => {
     const passphrase = "a sample test phrase";
     mockApiListWorkspaces.mockResolvedValue([]);
     configStore.setState({ passwordAuth: true });
+    vi.mocked(api.loginWithPassword).mockResolvedValueOnce({ id: "member" } as NonNullable<Awaited<ReturnType<typeof api.loginWithPassword>>>);
     renderWithI18n(<LoginPage onSuccess={onSuccess} />);
     expect(screen.queryByText(/get a sign-in code/i)).toBeNull();
     if (activate) await user.click(screen.getByRole("button", { name: "Activate account" }));
@@ -151,6 +154,48 @@ describe("LoginPage", () => {
     expect(mockSendCode).not.toHaveBeenCalled();
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it.each([true, false])("requires first change before CLI consent (new=%s)", async (fresh) => {
+    // The generic allowSignup flag may remain false in password mode.
+    configStore.setState({ passwordAuth: true, passwordFirstLogin: true, allowSignup: false });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const temporary = "temp-only-in-memory";
+    vi.mocked(api.startPasswordLogin).mockResolvedValueOnce(fresh ? temporary : null);
+    if (!fresh) vi.mocked(api.loginWithPassword).mockResolvedValueOnce(null);
+    vi.mocked(api.finishFirstPassword).mockResolvedValueOnce({ id: "member", email: "member@example.test" } as Awaited<ReturnType<typeof api.finishFirstPassword>>);
+    renderWithI18n(<LoginPage onSuccess={onSuccess} cliCallback={{ url: "http://127.0.0.1:44321/callback", state: "example" }} />);
+    await user.type(screen.getByLabelText("Email or username"), "member");
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(api.startPasswordLogin).toHaveBeenCalledWith("member");
+    if (!fresh) {
+      await user.type(screen.getByLabelText("Password"), temporary);
+      await user.click(screen.getByRole("button", { name: "Sign in" }));
+    }
+    expect(screen.queryByLabelText("Activation code")).toBeNull();
+    expect(screen.queryByDisplayValue(temporary)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Authorize" })).toBeNull();
+    expect(mockApiIssueCliToken).not.toHaveBeenCalled();
+    expect(mockApiListWorkspaces).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    const permanent = "a permanent test credential";
+    await user.type(screen.getByLabelText("New password"), permanent);
+    await user.click(screen.getByRole("button", { name: "Set password and sign in" }));
+    expect(api.finishFirstPassword).toHaveBeenCalledWith("member", temporary, permanent);
+    expect(await screen.findByRole("button", { name: "Authorize" })).toBeTruthy();
+    expect(mockApiIssueCliToken).not.toHaveBeenCalled();
+    expect(localStorage.length + sessionStorage.length).toBe(0);
+    expect(window.location.href).not.toContain(temporary);
+  });
+
+  it("keeps legacy first access available on first-login servers", async () => {
+    configStore.setState({ passwordAuth: true, passwordFirstLogin: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+    await user.click(screen.getByRole("button", { name: "I have an activation code" }));
+    expect(screen.getByLabelText("Activation code")).toBeTruthy();
+    expect(api.startPasswordLogin).not.toHaveBeenCalled();
   });
 
   it("requires explicit CLI authorization after a fresh member sign-in", async () => {

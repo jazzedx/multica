@@ -22,6 +22,7 @@ it.each([
   ["https://app.test", "http://app.test", true, false],
   ["https://app.test", "https://other.test", true, false],
   ["https://app.test", "https://app.test", false, true],
+  ["https://app.test", "https://app.test", true, true],
 ] as const)("checks the configured connection %s / %s (opt-in %s)", async (origin, base, flag, allowed) => {
   page(origin);
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({ password_auth: true, password_http_allowed: flag }));
@@ -47,7 +48,7 @@ it("sends each credential in a POST body, bypasses recording and projects the lo
   vi.stubGlobal("fetch", fetch);
   await client.activatePassword("member", "one-time", "first passphrase");
   const user = await client.loginWithPassword("member", "first passphrase");
-  expect(user.id).toBe("member");
+  expect(user?.id).toBe("member");
   expect(user).not.toHaveProperty("unexpected");
   await expect(client.changePassword("first passphrase", "second passphrase")).rejects.toThrow();
   document.cookie = "multica_csrf=example";
@@ -69,4 +70,31 @@ it("sends each credential in a POST body, bypasses recording and projects the lo
   observer.refuse.mockReturnValueOnce("writes disabled");
   await expect(client.loginWithPassword("member", "first passphrase")).rejects.toThrow();
   expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("recognizes first-login responses and keeps temporary credentials out of recording", async () => {
+  page("https://app.test");
+  const client = new ApiClient("");
+  const observer = { onStart: vi.fn(), onEnd: vi.fn() };
+  setApiRequestObserver(observer);
+  const fresh = { must_change_password: true, temporary_password: "generated" };
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json(fresh, { status: 201 }))
+    .mockResolvedValueOnce(Response.json({ must_change_password: false }))
+    .mockResolvedValueOnce(Response.json(fresh))
+    .mockResolvedValueOnce(Response.json({ must_change_password: true, user: { id: "ignore" } }))
+    .mockResolvedValueOnce(Response.json({ user: { id: "member" } }));
+  vi.stubGlobal("fetch", fetch);
+  expect(await client.startPasswordLogin("member")).toBe("generated");
+  expect(await client.startPasswordLogin("member")).toBeNull();
+  await expect(client.startPasswordLogin("member")).rejects.toThrow();
+  expect(await client.loginWithPassword("member", "generated")).toBeNull();
+  expect((await client.finishFirstPassword("member", "generated", "permanent")).id).toBe("member");
+  expect(JSON.parse(fetch.mock.calls[4]?.[1].body)).toEqual({ identifier: "member", current_password: "generated", new_password: "permanent" });
+  for (const [url, options] of fetch.mock.calls) {
+    expect(url.search).toBe("");
+    expect(options).toMatchObject({ method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error" });
+  }
+  expect(observer.onStart).not.toHaveBeenCalled();
+  expect(observer.onEnd).not.toHaveBeenCalled();
 });

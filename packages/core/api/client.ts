@@ -1529,7 +1529,7 @@ export class ApiClient {
   }
 
   private async passwordRequest(
-    path: "/auth/password/login" | "/auth/password/activate" | "/api/me/password",
+    path: "/auth/password/login" | "/auth/password/start" | "/auth/password/first-change" | "/auth/password/activate" | "/api/me/password",
     body: Record<string, string>,
   ) {
     if (!this.passwordTransportAvailable()) throw new Error("Protected browser connection required");
@@ -1547,15 +1547,39 @@ export class ApiClient {
       method: "POST", credentials: "same-origin", mode: "same-origin", cache: "no-store",
       redirect: "error", referrerPolicy: "no-referrer", headers, body: JSON.stringify(body),
     });
-    if (!response.ok || (path !== "/auth/password/login" && response.status !== 204)) {
+    const noContent = path === "/api/me/password" || path === "/auth/password/activate";
+    if (!response.ok || (noContent && response.status !== 204)) {
       throw new Error("Account request failed");
     }
     return response;
   }
 
-  async loginWithPassword(identifier: string, password: string): Promise<User> {
+  async startPasswordLogin(identifier: string): Promise<string | null> {
+    const response = await this.passwordRequest("/auth/password/start", { identifier });
+    const raw: unknown = await response.json();
+    if (response.status === 200 && z.object({ must_change_password: z.literal(false) }).safeParse(raw).success) return null;
+    const created = z.object({ must_change_password: z.literal(true), temporary_password: z.string().min(1) }).safeParse(raw);
+    if (response.status !== 201 || !created.success) throw new Error("Invalid first-login response");
+    return created.data.temporary_password;
+  }
+
+  // A temporary credential only permits the first change. No user session exists yet.
+  async loginWithPassword(identifier: string, password: string): Promise<User | null> {
     const response = await this.passwordRequest("/auth/password/login", { identifier, password });
-    const result = z.object({ user: UserSchema.strip() }).safeParse(await response.json());
+    const raw: unknown = await response.json();
+    if (z.object({ must_change_password: z.literal(true) }).safeParse(raw).success) return null;
+    return this.passwordUser(raw);
+  }
+
+  async finishFirstPassword(identifier: string, currentPassword: string, newPassword: string): Promise<User> {
+    const response = await this.passwordRequest("/auth/password/first-change", {
+      identifier, current_password: currentPassword, new_password: newPassword,
+    });
+    return this.passwordUser(await response.json());
+  }
+
+  private passwordUser(raw: unknown): User {
+    const result = z.object({ user: UserSchema.strip() }).safeParse(raw);
     if (!result.success || !result.data.user.id) throw new Error("Invalid sign-in response");
     return result.data.user;
   }

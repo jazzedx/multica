@@ -89,6 +89,7 @@ export function LoginPage({
 }: LoginPageProps) {
   const { t } = useT("auth");
   const qc = useQueryClient();
+  const firstLogin = useConfigStore((state) => state.passwordFirstLogin);
   const passwordAuth = useConfigStore((state) => state.passwordAuth);
   const [step, setStep] = useState<"email" | "code" | "cli_confirm">("email");
   const [email, setEmail] = useState("");
@@ -322,7 +323,7 @@ export function LoginPage({
           <CardHeader className="text-center">
             {logo && <div className="mx-auto mb-4">{logo}</div>}
             <CardTitle className="text-display-sm">{t(($) => $.signin.title)}</CardTitle>
-            <CardDescription>{t(($) => $.member.hint)}</CardDescription>
+            <CardDescription>{firstLogin && !onGoogleLogin ? t(($) => $.member.first_hint) : t(($) => $.member.hint)}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {sessionExpired && <Alert><AlertDescription>{accessNotAllowed
@@ -330,7 +331,7 @@ export function LoginPage({
             {onGoogleLogin ? (
               <Button className="w-full" onClick={onGoogleLogin}>{t(($) => $.member.browser)}</Button>
             ) : (
-              <AppPasswordForm onSignIn={async (user) => {
+              <AppPasswordForm firstLogin={firstLogin} onSignIn={async (user) => {
                 // All subsequent requests must use the newly issued browser cookie.
                 localStorage.removeItem("multica_token");
                 api.setToken(null);
