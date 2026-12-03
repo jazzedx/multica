@@ -61,7 +61,7 @@ func (h *Handler) rpcClaimTasks(ctx context.Context, identity daemonws.ClientIde
 	}
 	reqCtx := ctx
 	if identity.SecureTransport && identity.PersonalVerified {
-		reqCtx = context.WithValue(reqCtx, secureDaemonClaimKey{}, true)
+		reqCtx = context.WithValue(reqCtx, secureDaemonClaimKey{}, identity)
 	}
 	// A daemon-token connection is workspace-scoped: pin the daemon context so
 	// the reused handler's daemon_id + workspace checks behave exactly like the

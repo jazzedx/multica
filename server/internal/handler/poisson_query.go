@@ -16,6 +16,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/daemonws"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -54,6 +55,10 @@ type poissonRun struct {
 	Chat      string `json:"chat"`
 	Runtime   string `json:"runtime"`
 	Dispatch  int64  `json:"dispatch"`
+	// A secondary origin is authorized by the stored registration of the pinned host.
+	Egress       string `json:"egress,omitempty"`
+	RuntimeOwner string `json:"runtime_owner,omitempty"`
+	Daemon       string `json:"daemon,omitempty"`
 }
 
 type poissonClaims struct {
@@ -84,15 +89,35 @@ func (h *Handler) poissonRun(ctx context.Context, taskID string) (poissonRun, bo
 	if err != nil || auth.CheckAccountAccess(ctx, run.User, "") != nil || !h.CanActFor(ctx, parseUUID(run.Workspace), parseUUID(run.Agent), parseUUID(run.User)) {
 		return poissonRun{}, false
 	}
+	if run.Runtime != h.poissonQuery.runtimeID {
+		err := h.DB.QueryRow(ctx, `SELECT pin.id, pin.owner_id, pin.daemon_id
+			FROM agent_runtime pin JOIN agent_runtime origin ON origin.daemon_id=pin.daemon_id AND origin.owner_id=pin.owner_id
+			JOIN member mp ON mp.workspace_id=pin.workspace_id AND mp.user_id=pin.owner_id
+			JOIN member mo ON mo.workspace_id=origin.workspace_id AND mo.user_id=origin.owner_id
+			WHERE pin.id=$1 AND origin.id=$2 AND origin.workspace_id=$3 AND btrim(pin.daemon_id)<>''`,
+			h.poissonQuery.runtimeID, run.Runtime, run.Workspace).Scan(&run.Egress, &run.RuntimeOwner, &run.Daemon)
+		if err != nil {
+			return poissonRun{}, false
+		}
+	}
 	return run, true
 }
 
-func (h *Handler) addPoissonQueryForClaim(ctx context.Context, task db.AgentTaskQueue, base json.RawMessage) json.RawMessage {
+func (h *Handler) addPoissonQueryForClaim(ctx context.Context, task db.AgentTaskQueue, base json.RawMessage, socket daemonws.ClientIdentity) json.RawMessage {
 	if h.poissonQuery == nil || !task.ChatSessionID.Valid {
 		return base
 	}
 	run, ok := h.poissonRun(ctx, uuidToString(task.ID))
 	if !ok || run.Dispatch != task.DispatchedAt.Time.UnixMicro() || run.Runtime != uuidToString(task.RuntimeID) {
+		return base
+	}
+	if !slices.Contains(socket.RuntimeIDs, h.poissonQuery.runtimeID) || !slices.Contains(socket.RuntimeIDs, run.Runtime) {
+		return base
+	}
+	if socket.Subscribed != nil && (!socket.Subscribed(h.poissonQuery.runtimeID) || !socket.Subscribed(run.Runtime)) {
+		return base
+	}
+	if run.Runtime != h.poissonQuery.runtimeID && (socket.Subscribed == nil || run.RuntimeOwner != socket.UserID) {
 		return base
 	}
 	claims := poissonClaims{Run: run, RegisteredClaims: jwt.RegisteredClaims{Issuer: "multica-poisson-query", ExpiresAt: jwt.NewNumericDate(time.Now().Add(12 * time.Hour))}}
@@ -237,7 +262,7 @@ func poissonArgumentsAllowed(name string, args map[string]json.RawMessage) bool 
 }
 
 func (g *poissonQueryGateway) call(ctx context.Context, run poissonRun, name string, args map[string]json.RawMessage) (string, bool) {
-	if g.dispatch == nil || run.Runtime != g.runtimeID || ((name == syncPreview || name == syncPublish) && !g.syncEnabled(run)) {
+	if g.dispatch == nil || (run.Runtime != g.runtimeID && (run.Egress != g.runtimeID || run.RuntimeOwner == "" || run.Daemon == "")) || ((name == syncPreview || name == syncPublish) && !g.syncEnabled(run)) {
 		return "Private runtime unavailable.", false
 	}
 	username, password, err := g.getAccount(ctx, run.User)
@@ -252,7 +277,7 @@ func (g *poissonQueryGateway) call(ctx context.Context, run poissonRun, name str
 	if err != nil {
 		return "Invalid query arguments.", false
 	}
-	result, err := g.dispatch(ctx, run.Runtime, payload)
+	result, err := g.dispatch(ctx, g.runtimeID, payload)
 	if err != nil {
 		return "Private runtime operation failed. Check your account and service access.", false
 	}

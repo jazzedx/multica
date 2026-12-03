@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -17,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -46,18 +46,21 @@ type poissonEndpoint struct {
 	Headers map[string]string
 }
 
-func poissonClaim(t *testing.T, server *httptest.Server, route *personalroute.Route, authorization, runtimeID, taskID string) poissonEndpoint {
+func poissonSocket(t *testing.T, server *httptest.Server, route *personalroute.Route, authorization string, ids ...string) *websocket.Conn {
 	t.Helper()
 	dialer := websocket.Dialer{TLSClientConfig: server.Client().Transport.(*http.Transport).TLSClientConfig}
-	address := "wss" + strings.TrimPrefix(server.URL, "https") + "/api/daemon/ws?runtime_id=" + runtimeID
-	headers := http.Header{"Authorization": {authorization}, "X-Client-Capabilities": {personalroute.Capability}}
+	address := "wss" + strings.TrimPrefix(server.URL, "https") + "/api/daemon/ws?runtime_ids=" + strings.Join(ids, ",")
+	headers := http.Header{"Authorization": {authorization}}
+	if route != nil {
+		headers.Set("X-Client-Capabilities", personalroute.Capability)
+	}
 	ws, upgrade, err := dialer.DialContext(t.Context(), address, headers)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ws.Close()
+	t.Cleanup(func() { ws.Close() })
 	challenge := upgrade.Header.Get(personalroute.ChallengeHeader)
-	if route.RuntimeID == runtimeID {
+	if route != nil && slices.Contains(ids, route.RuntimeID) {
 		proof, err := route.Seal(personalroute.Proof, challenge, nil)
 		if err != nil {
 			t.Fatal("missing or invalid host challenge")
@@ -66,14 +69,19 @@ func poissonClaim(t *testing.T, server *httptest.Server, route *personalroute.Ro
 			t.Fatal(err)
 		}
 	} else if challenge != "" {
-		t.Fatal("unrelated runtime received a host challenge")
+		t.Fatal("ineligible socket received a host challenge")
 	}
+	return ws
+}
+
+func poissonClaim(t *testing.T, ws *websocket.Conn, daemonID, runtimeID, taskID string) poissonEndpoint {
+	t.Helper()
 	if err := ws.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	err = ws.WriteJSON(map[string]any{"type": protocol.EventDaemonRPCRequest, "payload": map[string]any{
+	err := ws.WriteJSON(map[string]any{"type": protocol.EventDaemonRPCRequest, "payload": map[string]any{
 		"request_id": taskID, "method": "tasks.claim", "timeout_ms": 5000,
-		"body": map[string]any{"daemon_id": "fixture-claim", "runtime_ids": []string{runtimeID}, "max_tasks": 1},
+		"body": map[string]any{"daemon_id": daemonID, "runtime_ids": []string{runtimeID}, "max_tasks": 1},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -367,15 +375,23 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 	f.Member(t, shared, alice.id, "owner")
 	f.Member(t, shared, bob.id, "member")
 	f.Member(t, second, alice.id, "owner")
-	type target struct{ runtime, agent, workspace string }
-	setup := func(ws string) target {
+	type target struct{ runtime, agent, workspace, daemon string }
+	var daemonPAT struct{ Token string }
+	alice.browser.request(t, "POST", "/api/tokens", "", "", map[string]string{"name": "personal daemon"}, 201, &daemonPAT)
+	daemonAuth := "Bearer " + daemonPAT.Token
+	setup := func(ws, daemonID string) target {
 		fx := testutil.New(pool, ws, alice.id)
-		rt := fx.Runtime(t, "Chat runtime")
-		ag := fx.Agent(t, "Chat agent", rt, testutil.Cols{"visibility": "workspace", "permission_mode": "public_to", "max_concurrent_tasks": 3})
+		var registered struct{ Runtimes []struct{ ID string } }
+		api.request(t, "POST", "/api/daemon/register", "", daemonAuth, map[string]any{"workspace_id": ws, "daemon_id": daemonID, "device_name": "Private daemon", "runtimes": []map[string]string{{"name": "codex", "type": "codex", "status": "online"}}}, 200, &registered)
+		if len(registered.Runtimes) != 1 || registered.Runtimes[0].ID == "" {
+			t.Fatal("missing runtime registration")
+		}
+		rt := registered.Runtimes[0].ID
+		ag := fx.Agent(t, "Chat agent "+daemonID, rt, testutil.Cols{"visibility": "workspace", "permission_mode": "public_to", "max_concurrent_tasks": 3})
 		fx.Exec(t, `INSERT INTO agent_invocation_target (agent_id,target_type,target_id) VALUES ($1,'workspace',$2)`, ag, ws)
-		return target{rt, ag, ws}
+		return target{rt, ag, ws, daemonID}
 	}
-	claim := func(gateway *httptest.Server, route *personalroute.Route, user member, dst target) poissonEndpoint {
+	claim := func(ws *websocket.Conn, user member, dst target) poissonEndpoint {
 		t.Helper()
 		var session struct{ ID string }
 		user.browser.request(t, "POST", "/api/chat/sessions", dst.workspace, "", map[string]string{"agent_id": dst.agent}, 201, &session)
@@ -383,59 +399,90 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 			TaskID string `json:"task_id"`
 		}
 		user.browser.request(t, "POST", "/api/chat/sessions/"+session.ID+"/messages", dst.workspace, "", map[string]string{"content": "Show my tasks"}, 201, &sent)
-		return poissonClaim(t, gateway, route, alice.daemonAuth, dst.runtime, sent.TaskID)
+		return poissonClaim(t, ws, dst.daemon, dst.runtime, sent.TaskID)
 	}
-	sharedAgent, secondAgent := setup(shared), setup(second)
+	sharedAgent, secondAgent := setup(shared, "fixture-claim"), setup(second, "fixture-claim")
+	if sharedAgent.runtime == secondAgent.runtime {
+		t.Fatal("registrations must be distinct")
+	}
+	otherDaemon := setup(second, "another-daemon")
 	t.Setenv("MULTICA_POISSON_SYNC_AGENT_ID", sharedAgent.agent)
 	python := os.Getenv("POISSON_TEST_PYTHON")
 	if python == "" {
 		python = "python3"
 	}
 	var accountReads atomic.Int32
-	configure := func(h *handler.Handler, origin, pin string) *personalroute.Route {
-		t.Helper()
-		if h.PoissonAccounts == nil {
-			t.Fatal("missing personal account store")
-		}
-		get := func(ctx context.Context, user string) (string, string, error) {
-			accountReads.Add(1)
-			return h.PoissonAccounts.Get(ctx, user)
-		}
-		dispatch := func(ctx context.Context, runtime string, payload []byte) ([]byte, error) {
-			if runtime != pin {
-				return nil, fmt.Errorf("unexpected runtime")
-			}
-			cmd := exec.CommandContext(ctx, python, "-I", "-B", "testdata/poisson_test_helper.py")
-			cmd.Stdin = bytes.NewReader(payload)
-			return cmd.Output()
-		}
-		keyFile := filepath.Join(t.TempDir(), "host-key")
-		if err := os.WriteFile(keyFile, []byte(poissonKey()), 0600); err != nil {
-			t.Fatal(err)
-		}
-		route, err := personalroute.Load(pin, keyFile)
-		if err != nil {
-			t.Fatal(err)
-		}
-		h.DaemonHub.ConfigurePersonalRoute(route)
-		if err := h.ConfigurePoissonRuntimeQuery(origin, pin, []byte(poissonKey()), get, dispatch); err != nil {
-			t.Fatal(err)
-		}
-		return route
+	h := firstHandler
+	get := func(ctx context.Context, user string) (string, string, error) {
+		accountReads.Add(1)
+		return h.PoissonAccounts.Get(ctx, user)
 	}
-	firstRoute := configure(firstHandler, server.URL, sharedAgent.runtime)
+	keyFile := filepath.Join(t.TempDir(), "host-key")
+	if err := os.WriteFile(keyFile, []byte(poissonKey()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	route, err := personalroute.Load(sharedAgent.runtime, keyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.DaemonHub.ConfigurePersonalRoute(route)
+	if err := h.ConfigurePoissonRuntimeQuery(server.URL, route.RuntimeID, []byte(poissonKey()), get, h.DaemonHub.DispatchPersonalQuery); err != nil {
+		t.Fatal(err)
+	}
 	bob.browser.request(t, "POST", "/api/chat/sessions", second, "", map[string]string{"agent_id": secondAgent.agent}, 404, nil)
-	if ep := claim(server, firstRoute, alice, secondAgent); ep.URL != "" || len(ep.Headers) != 0 || accountReads.Load() != 0 {
-		t.Fatal("first gateway exposed personal tools or read an account for another workspace runtime")
+	assertNoGrant := func(ws *websocket.Conn, dst target) {
+		t.Helper()
+		ep := claim(ws, alice, dst)
+		if ep.URL != "" || len(ep.Headers) != 0 || accountReads.Load() != 0 {
+			t.Fatal("unauthorized claim received a grant or read an account")
+		}
 	}
-	// Each workspace owns its own runtime registration. A second gateway pinned
-	// to that registration checks account portability against the same database.
-	secondRouter, secondHandler := NewRouterWithOptions(pool, hub, events.New(), analytics.NoopClient{}, nil, RouterOptions{EmailService: email})
-	secondServer := httptest.NewTLSServer(secondRouter)
-	defer secondServer.Close()
-	secondRoute := configure(secondHandler, secondServer.URL, secondAgent.runtime)
-	a, b := claim(server, firstRoute, alice, sharedAgent), claim(server, firstRoute, bob, sharedAgent)
-	a2 := claim(secondServer, secondRoute, alice, secondAgent)
+	unproved := poissonSocket(t, server, nil, daemonAuth, sharedAgent.runtime, secondAgent.runtime)
+	assertNoGrant(unproved, secondAgent)
+	pinOnly := poissonSocket(t, server, route, daemonAuth, sharedAgent.runtime)
+	assertNoGrant(pinOnly, secondAgent)
+	pinOnly.Close()
+	socket := poissonSocket(t, server, route, daemonAuth, sharedAgent.runtime, secondAgent.runtime, otherDaemon.runtime)
+	assertNoGrant(socket, otherDaemon)
+	a, b := claim(socket, alice, sharedAgent), claim(socket, bob, sharedAgent)
+	a2 := claim(socket, alice, secondAgent)
+	if err := socket.SetReadDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	// This peer represents the enrolled host. Only it decrypts the real hub
+	// dispatch and runs the isolated helper with fixture upstream responses.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			var msg protocol.Message
+			if socket.ReadJSON(&msg) != nil {
+				return
+			}
+			if msg.Type != personalroute.Request {
+				continue
+			}
+			var frame personalroute.Frame
+			if json.Unmarshal(msg.Payload, &frame) != nil {
+				return
+			}
+			payload, err := route.Open(personalroute.Request, frame)
+			if err != nil {
+				return
+			}
+			cmd := exec.CommandContext(t.Context(), python, "-I", "-B", "testdata/poisson_test_helper.py")
+			cmd.Stdin = bytes.NewReader(payload)
+			out, err := cmd.Output()
+			if err != nil {
+				return
+			}
+			reply, err := route.Seal(personalroute.Response, frame.ID, out)
+			if err != nil || socket.WriteMessage(websocket.TextMessage, reply) != nil {
+				return
+			}
+		}
+	}()
+	defer func() { socket.Close(); <-done }()
 	type rpcReply struct {
 		Error  *struct{ Code int }
 		Result *struct {
@@ -446,16 +493,13 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 	tool := func(ep poissonEndpoint, name string, args map[string]any) rpcReply {
 		t.Helper()
 		var reply rpcReply
-		client := api
-		if ep.URL == secondServer.URL+"/api/poisson/mcp" {
-			client = poissonClient{secondServer.Client(), secondServer.URL}
-		} else if ep.URL != server.URL+"/api/poisson/mcp" {
+		if ep.URL != server.URL+"/api/poisson/mcp" {
 			t.Fatal("unexpected task MCP endpoint")
 		}
 		if !strings.HasPrefix(ep.Headers["Authorization"], "Bearer ") {
 			t.Fatal("missing task authorization")
 		}
-		client.request(t, "POST", "/api/poisson/mcp", "", ep.Headers["Authorization"], map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}}, 200, &reply)
+		api.request(t, "POST", "/api/poisson/mcp", "", ep.Headers["Authorization"], map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}}, 200, &reply)
 		return reply
 	}
 	query := func(ep poissonEndpoint, args map[string]any) rpcReply { return tool(ep, "ones_search_tasks", args) }
@@ -503,6 +547,41 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 	expect(a2, "alice")
 	expect(b, "bob")
 	expect(a, "alice")
+	// An RPC response on the unproved subscriber follows any earlier frames in
+	// its send queue. Check that the personal queries reached only the proved peer.
+	if err := unproved.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := unproved.WriteJSON(map[string]any{"type": protocol.EventDaemonRPCRequest, "payload": map[string]string{"request_id": "barrier", "method": "unknown"}}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		var msg protocol.Message
+		if err := unproved.ReadJSON(&msg); err != nil {
+			t.Fatal(err)
+		}
+		if msg.Type == personalroute.Request {
+			t.Fatal("unproved subscriber received a personal frame")
+		}
+		if msg.Type == protocol.EventDaemonRPCResponse {
+			break
+		}
+	}
+	unproved.Close()
+	assertRevoked := func() {
+		t.Helper()
+		before := accountReads.Load()
+		api.request(t, "POST", "/api/poisson/mcp", "", a2.Headers["Authorization"], map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "ones_search_tasks", "arguments": mine}}, 403, nil)
+		if accountReads.Load() != before {
+			t.Fatal("revoked registration read an account")
+		}
+	}
+	f.Exec(t, `UPDATE agent_runtime SET owner_id=$2 WHERE id=$1`, sharedAgent.runtime, bob.id)
+	assertRevoked()
+	f.Exec(t, `UPDATE agent_runtime SET owner_id=$2 WHERE id=$1`, sharedAgent.runtime, alice.id)
+	f.Exec(t, `UPDATE agent_runtime SET daemon_id='different-registration' WHERE id IN ($1,$2)`, secondAgent.runtime, sharedAgent.runtime)
+	assertRevoked()
+	f.Exec(t, `UPDATE agent_runtime SET daemon_id='fixture-claim' WHERE id IN ($1,$2)`, secondAgent.runtime, sharedAgent.runtime)
 	invalid := query(a, map[string]any{"mine": true, "user_id": bob.id})
 	if invalid.Error == nil || invalid.Error.Code != -32602 || invalid.Result != nil {
 		t.Fatal("expected an invalid-arguments error for a caller-supplied user")

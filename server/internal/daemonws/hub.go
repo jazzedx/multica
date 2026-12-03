@@ -44,6 +44,8 @@ type ClientIdentity struct {
 	WorkspaceID  string
 	WorkspaceIDs []string
 	RuntimeIDs   []string
+	// Subscribed checks the live connection scope when handling a proved claim.
+	Subscribed func(string) bool `json:"-"`
 	// RuntimeLeases is populated from the connection-time batch authorization
 	// query. Entries are retained for the lifetime of the connection to avoid
 	// concurrent map writes; they are not an authorization source. client.runtimes
@@ -1099,7 +1101,12 @@ func (c *client) handleRPCFrame(raw json.RawMessage) {
 		completion := &rpcCompletion{}
 		hctx = context.WithValue(hctx, rpcCompletionKey{}, completion)
 		defer completion.run()
-		status, body, err := handler(hctx, c.identity, req.Method, req.Body)
+		identity := c.identity
+		// Runtime-gone events remove subscriptions while a proved socket stays open.
+		if identity.PersonalVerified && req.Method == "tasks.claim" {
+			identity.Subscribed = c.allowsRuntime
+		}
+		status, body, err := handler(hctx, identity, req.Method, req.Body)
 		if err != nil {
 			if status < 400 {
 				status = http.StatusInternalServerError
