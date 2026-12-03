@@ -18,23 +18,23 @@ Pour conserver la connexion HTTP ordinaire en parallèle de HTTPS, indiquez dans
 
 Avant la bascule, vérifiez les identifiants du runtime privé avec son compte de service et son profil CLI. Un PAT `mul_` valide reste utilisable après la bascule et après un changement de mot de passe. Un daemon utilisant un JWT de session utilisateur doit changer d’identifiant. Créez un PAT du propriétaire sous **Paramètres → Jeton API**, puis saisissez-le à l’invite de `multica login --token` sur l’hôte du runtime. Lorsqu’il est inactif, lancez `multica daemon restart` et vérifiez la reconnexion. La liste des PAT du propriétaire ne suffit pas à identifier le jeton du daemon actif.
 
-Émettez un code par membre autorisé. Dans le conteneur backend configuré avec `DATABASE_URL`, utilisez l’adresse e-mail complète telle qu’elle est enregistrée et un nouveau nom de fichier.
+Pour un membre existant sans mot de passe local, exécutez la commande suivante dans le conteneur backend configuré avec `DATABASE_URL`. Utilisez l’adresse e-mail complète enregistrée et un nouveau nom de fichier.
 
 ```sh
 umask 077
-activation_dir=$(mktemp -d)
-/app/password-enroll -email member@example.com -out "$activation_dir/member.code"
+credential_dir=$(mktemp -d)
+/app/password-enroll -email member@example.com -out "$credential_dir/member-password"
 ```
 
-Remettez le fichier en privé au membre concerné. Le code est valable 24 heures et utilisable une seule fois. Avant l’activation, vous pouvez en émettre un nouveau dans un autre fichier, ce qui invalide le précédent. Si le fichier existe déjà, l’opération échoue et le code en attente reste valable. Cette commande ne réinitialise pas un compte déjà activé.
+La commande écrit un mot de passe aléatoire dans un nouveau fichier que seul son propriétaire peut lire. Elle refuse d’écraser un mot de passe ou un fichier existant. Vérifiez l’identité du membre et remettez-lui le fichier en privé.
 
-Sur la page de connexion, choisissez l’activation du compte, entrez votre adresse complète, le code et un mot de passe d’au moins 15 caractères et d’au plus 1024 octets en UTF-8. Ensuite, utilisez votre adresse ou sa partie avant `@` si elle est unique dans l’instance. La casse est ignorée dans les deux cas. Sous **Paramètres → Personnel → Modifier le mot de passe**, saisissez votre mot de passe actuel, puis reconnectez-vous sur chaque appareil après la modification.
+Connectez-vous avec votre mot de passe et votre adresse e-mail complète, ou la partie avant `@` si elle est unique sur l’instance. Les deux identifiants sont insensibles à la casse. Dans **Paramètres → Personnel → Modifier le mot de passe**, saisissez le mot de passe actuel et un nouveau mot de passe non vide. Reconnectez-vous sur chaque appareil.
 
 ## Créer un compte avec un identifiant [#username-signup]
 
 En mode mot de passe, `MULTICA_ALLOW_NEW_HANDLES=true` ouvre les inscriptions par identifiant même avec `ALLOW_SIGNUP=false`. Laissez `ALLOWED_EMAILS`, `ALLOWED_EMAIL_DOMAINS` et `ACCESS_ALLOWED_EMAILS` vides pour les autoriser.
 
-Saisissez un identifiant disponible de 1 à 64 caractères ASCII. Commencez par une lettre ou un chiffre. Les points, tirets et tirets bas sont aussi acceptés ensuite. Choisissez votre mot de passe à l’écran suivant. Si vous fermez cet écran, la réservation expire au bout de 15 minutes et vous pouvez recommencer. Le nouveau compte ne reçoit aucune invitation par e-mail et ne rejoint aucun espace. Vous pouvez créer votre propre espace si l’instance le permet.
+Saisissez un identifiant disponible de 1 à 64 caractères ASCII commençant par une lettre ou un chiffre. Les points, tirets et tirets bas sont aussi acceptés ensuite. La connexion est immédiate. Le mot de passe généré ne s’affiche qu’une fois, y compris si vous arrivez directement sur la page de création d’un espace. Enregistrez-le puis modifiez-le dans vos paramètres personnels. Le nouveau compte ne reçoit aucune invitation par e-mail et ne rejoint aucun espace. Vous pouvez créer votre propre espace si l’instance le permet.
 
 ## Codes de vérification par e-mail
 

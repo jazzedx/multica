@@ -273,6 +273,7 @@ function LoginPageContent() {
   return (
     <LoginPage
       onSuccess={handleSuccess}
+      desktopHandoff={isDesktopHandoff}
       google={
         googleClientId
           ? {

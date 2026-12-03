@@ -18,23 +18,23 @@ To keep ordinary HTTP sign-in alongside HTTPS, set `MULTICA_HTTP_PASSWORD_ORIGIN
 
 Before switching modes, check the private runtime under its service account and CLI profile. A valid `mul_` PAT survives the switch and password changes. A daemon using a human session JWT must switch credentials. Create an owner PAT under **Settings → API Token**, enter it at the `multica login --token` prompt on the runtime host, then use `multica daemon restart` when the runtime is idle and verify that it reconnects. The owner's PAT list alone does not identify the running daemon's credential.
 
-Issue one activation code per approved member. Run this in the backend container with its `DATABASE_URL`, using the full email exactly as stored and a new output file.
+For an existing member who has no local password, run the following command in the backend container configured with `DATABASE_URL`. Use the full email address as stored and a new output filename.
 
 ```sh
 umask 077
-activation_dir=$(mktemp -d)
-/app/password-enroll -email member@example.com -out "$activation_dir/member.code"
+credential_dir=$(mktemp -d)
+/app/password-enroll -email member@example.com -out "$credential_dir/member-password"
 ```
 
-Deliver the file privately to that member. The code expires after 24 hours and works once. Before activation, reissue to a new filename to invalidate the previous code. An existing filename causes the operation to fail and keeps the pending code valid. Enrollment cannot reset an activated account.
+The command writes a random password to a new file readable only by its owner. It refuses to overwrite an existing password or file. Verify the member’s identity and deliver the file privately to them.
 
-On the sign-in page, choose **Activate account**, enter your full email and code, and choose a password of at least 15 characters and at most 1024 UTF-8 bytes. For later sign-ins use your email or the part before `@` if it uniquely identifies an account across the instance. Both are case-insensitive. Change your password under **Settings → Personal → Change password** using your current password. Sign in again on each device.
+Sign in with the password and your full email address, or the part before `@` if it is unique on the instance. Both identifiers are case-insensitive. In **Settings → Personal → Change password**, enter the current password and a nonempty new password. Sign in again on each device.
 
 ## New accounts by username [#username-signup]
 
 In password mode, `MULTICA_ALLOW_NEW_HANDLES=true` opens registration by username even when `ALLOW_SIGNUP=false`. Leave `ALLOWED_EMAILS`, `ALLOWED_EMAIL_DOMAINS` and `ACCESS_ALLOWED_EMAILS` empty to enable it.
 
-Enter an unused username (1–64 ASCII letters, digits, periods, underscores or hyphens, starting with a letter or digit). Choose a personal password on the next screen. If you close that screen, the reservation expires after 15 minutes and you can start again. Your account starts without memberships or email invitations. You can create your own workspace if the instance allows it.
+Enter an unused username (1–64 ASCII letters, digits, periods, underscores or hyphens, starting with a letter or digit). You are signed in immediately. Save the generated password when it is shown, including on the workspace creation screen. It is shown only once. Change it in personal settings. Your account starts without memberships or email invitations. You can create your own workspace if the instance allows it.
 
 ## Email verification codes
 

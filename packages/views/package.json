@@ -66,6 +66,7 @@
     "./common/pill-button": "./common/pill-button.tsx",
     "./layout/route-icon-components": "./layout/route-icon-components.tsx",
     "./auth": "./auth/index.ts",
+    "./auth/generated-password-notice": "./auth/generated-password-notice.tsx",
     "./search": "./search/index.ts",
     "./chat": "./chat/index.ts",
     "./chat/floating-chat": "./chat/floating-chat.tsx",

@@ -18,23 +18,23 @@ Para manter o login HTTP comum junto com o HTTPS, defina `MULTICA_HTTP_PASSWORD_
 
 Antes de mudar de modo, verifique a credencial do runtime privado usando a conta de serviço e o perfil da CLI do daemon. Um PAT `mul_` válido continua funcionando após a mudança de modo ou de senha. Um daemon que usa um JWT de sessão de usuário precisa trocar de credencial. Crie um PAT do proprietário em **Configurações → Token de API** e insira-o no prompt de `multica login --token` no host do runtime. Quando o runtime estiver ocioso, execute `multica daemon restart` e confirme a reconexão. A lista de PATs do proprietário não identifica a credencial do daemon em execução.
 
-Emita um código para cada membro autorizado. No contêiner do backend configurado com `DATABASE_URL`, use o e-mail completo exatamente como está cadastrado e um novo nome de arquivo.
+Para um membro existente sem senha local, execute o comando a seguir no contêiner do backend configurado com `DATABASE_URL`. Use o e-mail completo cadastrado e um novo nome de arquivo.
 
 ```sh
 umask 077
-activation_dir=$(mktemp -d)
-/app/password-enroll -email member@example.com -out "$activation_dir/member.code"
+credential_dir=$(mktemp -d)
+/app/password-enroll -email member@example.com -out "$credential_dir/member-password"
 ```
 
-Entregue o arquivo em particular ao membro correspondente. O código vale por 24 horas e só pode ser usado uma vez. Antes da ativação, emitir um novo código em outro arquivo invalida o anterior. Se o arquivo já existir, a operação falha e o código pendente continua válido. Esse comando não redefine a senha de uma conta já ativada.
+O comando grava uma senha aleatória em um novo arquivo que só o proprietário pode ler. Ele se recusa a sobrescrever senhas ou arquivos existentes. Confirme a identidade do membro e entregue o arquivo a ele em particular.
 
-Na página de login, escolha a ativação da conta, informe seu e-mail completo e o código e escolha uma senha de pelo menos 15 caracteres e no máximo 1024 bytes em UTF-8. Depois, entre com o e-mail ou com o trecho antes de `@` se ele for único em toda a instância. Ambos aceitam maiúsculas e minúsculas. Para alterar a senha, informe a senha atual em **Configurações → Pessoal → Alterar senha**. Entre novamente em cada dispositivo após a alteração.
+Entre com a senha e o e-mail completo, ou com a parte antes de `@` se ela for única na instância. Ambos os identificadores ignoram diferenças entre maiúsculas e minúsculas. Em **Configurações → Pessoal → Alterar senha**, informe a senha atual e uma nova senha com pelo menos um caractere. Entre novamente em cada dispositivo.
 
 ## Cadastro com nome de usuário [#username-signup]
 
 No modo de senha, `MULTICA_ALLOW_NEW_HANDLES=true` permite o cadastro com nome de usuário mesmo com `ALLOW_SIGNUP=false`. Deixe `ALLOWED_EMAILS`, `ALLOWED_EMAIL_DOMAINS` e `ACCESS_ALLOWED_EMAILS` vazios para habilitá-lo.
 
-Digite um nome disponível de 1 a 64 caracteres ASCII, começando com uma letra ou um dígito. O restante pode incluir ponto, hífen e sublinhado. Escolha sua senha na tela seguinte. Se fechar a tela, a reserva expira em 15 minutos e você pode recomeçar. A nova conta começa sem participação em workspaces e sem convites por e-mail. Você pode criar seu próprio workspace se a instância permitir.
+Digite um nome disponível de 1 a 64 caracteres ASCII, começando com uma letra ou um dígito. O restante pode incluir ponto, hífen e sublinhado. Você entra imediatamente. A senha gerada aparece uma única vez, mesmo ao entrar diretamente na tela de criação do workspace. Salve-a e altere-a nas configurações pessoais. A nova conta começa sem participação em workspaces e sem convites por e-mail. Você pode criar seu próprio workspace se a instância permitir.
 
 ## Códigos de verificação por e-mail [#email-verification-codes]
 

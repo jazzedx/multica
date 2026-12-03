@@ -17,6 +17,7 @@ import {
 } from "@/features/auth/auth-cookie";
 import { detectWebOS } from "@/platform/client-os";
 import { useUserLocaleSyncEnabled } from "@/platform/user-locale-sync";
+import { GeneratedPasswordNoticeProvider } from "@multica/views/auth/generated-password-notice";
 import { MotionProvider } from "@multica/views/common/motion-provider";
 
 // Client-only: every reading is a live client measurement the server cannot
@@ -101,7 +102,9 @@ export function WebProviders({
             syncUserLocale={syncUserLocale}
           >
             <WebNavigationProvider>
-              <WebScrollRestorationProvider>{children}</WebScrollRestorationProvider>
+              <GeneratedPasswordNoticeProvider>
+                <WebScrollRestorationProvider>{children}</WebScrollRestorationProvider>
+              </GeneratedPasswordNoticeProvider>
               {process.env.NODE_ENV === "development" && devToolbarApiUrl && (
                 <WebDevToolbar apiUrl={devToolbarApiUrl} />
               )}

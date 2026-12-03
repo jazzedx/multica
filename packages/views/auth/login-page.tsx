@@ -30,6 +30,7 @@ import {
   formatCliCallbackHost,
   redirectToCliCallback,
 } from "./cli-callback";
+import { useGeneratedPasswordNotice } from "./generated-password-notice";
 import { AppPasswordForm } from "./app-password-form";
 import { CliAuthorizeCard } from "./cli-authorize-card";
 import {
@@ -61,6 +62,8 @@ interface LoginPageProps {
   /** Called after successful login. The workspace list is seeded into React
    *  Query before this fires, so the caller can compute a destination URL. */
   onSuccess: () => void;
+  /** A native desktop handoff can leave the browser as soon as the user is set. */
+  desktopHandoff?: boolean;
   /** Google OAuth config. Omit to disable Google login. */
   google?: GoogleAuthConfig;
   /** CLI callback config for authorizing CLI tools. */
@@ -81,6 +84,7 @@ interface LoginPageProps {
 export function LoginPage({
   logo,
   onSuccess,
+  desktopHandoff,
   google,
   cliCallback,
   onTokenObtained,
@@ -89,6 +93,7 @@ export function LoginPage({
 }: LoginPageProps) {
   const { t } = useT("auth");
   const qc = useQueryClient();
+  const showGeneratedPassword = useGeneratedPasswordNotice();
   const firstLogin = useConfigStore((state) => state.passwordFirstLogin);
   const passwordAuth = useConfigStore((state) => state.passwordAuth);
   const [step, setStep] = useState<"email" | "code" | "cli_confirm">("email");
@@ -331,7 +336,7 @@ export function LoginPage({
             {onGoogleLogin ? (
               <Button className="w-full" onClick={onGoogleLogin}>{t(($) => $.member.browser)}</Button>
             ) : (
-              <AppPasswordForm firstLogin={firstLogin} onSignIn={async (user) => {
+              <AppPasswordForm firstLogin={firstLogin} handoff={desktopHandoff || Boolean(cliCallback)} onSignIn={async (user, reminder) => {
                 // All subsequent requests must use the newly issued browser cookie.
                 localStorage.removeItem("multica_token");
                 api.setToken(null);
@@ -343,6 +348,7 @@ export function LoginPage({
                   return;
                 }
                 useAuthStore.getState().setUser(user);
+                if (reminder) showGeneratedPassword?.({ ...reminder, userId: user.id });
                 const list = await api.listWorkspaces().catch(() => []);
                 qc.setQueryData(workspaceKeys.list(), list);
                 onSuccess();

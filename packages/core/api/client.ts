@@ -1554,21 +1554,35 @@ export class ApiClient {
     return response;
   }
 
-  async startPasswordLogin(identifier: string): Promise<string | null> {
+  async startPasswordLogin(identifier: string): Promise<
+    | { kind: "existing" }
+    | { kind: "registered"; user: User; temporary: string }
+    | { kind: "first-change"; temporary: string }
+  > {
     const response = await this.passwordRequest("/auth/password/start", { identifier });
     const raw: unknown = await response.json();
-    if (response.status === 200 && z.object({ must_change_password: z.literal(false) }).safeParse(raw).success) return null;
-    const created = z.object({ must_change_password: z.literal(true), temporary_password: z.string().min(1) }).safeParse(raw);
+    if (response.status === 200 && z.object({ must_change_password: z.literal(false) }).safeParse(raw).success) {
+      return { kind: "existing" };
+    }
+    const created = z.object({ temporary_password: z.string().min(1) }).safeParse(raw);
     if (response.status !== 201 || !created.success) throw new Error("Invalid first-login response");
-    return created.data.temporary_password;
+    const temporary = created.data.temporary_password;
+    // Older servers reserve the handle until first-change succeeds.
+    if (z.object({ user: z.undefined(), must_change_password: z.literal(true) }).safeParse(raw).success) {
+      return { kind: "first-change", temporary };
+    }
+    return { kind: "registered", user: this.passwordUser(raw), temporary };
   }
 
-  // A temporary credential only permits the first change. No user session exists yet.
-  async loginWithPassword(identifier: string, password: string): Promise<User | null> {
+  async loginWithPassword(identifier: string, password: string): Promise<{ user: User; mustChangePassword: boolean } | null> {
     const response = await this.passwordRequest("/auth/password/login", { identifier, password });
     const raw: unknown = await response.json();
-    if (z.object({ must_change_password: z.literal(true) }).safeParse(raw).success) return null;
-    return this.passwordUser(raw);
+    const flags = z.object({ must_change_password: z.boolean().optional() }).safeParse(raw);
+    if (!flags.success) throw new Error("Invalid sign-in response");
+    const mustChangePassword = flags.data.must_change_password === true;
+    // Older servers require first-change before issuing a session.
+    if (mustChangePassword && z.object({ user: z.undefined() }).safeParse(raw).success) return null;
+    return { user: this.passwordUser(raw), mustChangePassword };
   }
 
   async finishFirstPassword(identifier: string, currentPassword: string, newPassword: string): Promise<User> {

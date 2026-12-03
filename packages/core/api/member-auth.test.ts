@@ -47,9 +47,9 @@ it("sends each credential in a POST body, bypasses recording and projects the lo
     .mockResolvedValueOnce(new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", fetch);
   await client.activatePassword("member", "one-time", "first passphrase");
-  const user = await client.loginWithPassword("member", "first passphrase");
-  expect(user?.id).toBe("member");
-  expect(user).not.toHaveProperty("unexpected");
+  const result = await client.loginWithPassword("member", "first passphrase");
+  expect(result?.user.id).toBe("member");
+  expect(result?.user).not.toHaveProperty("unexpected");
   await expect(client.changePassword("first passphrase", "second passphrase")).rejects.toThrow();
   document.cookie = "multica_csrf=example";
   await client.changePassword("first passphrase", "second passphrase");
@@ -72,6 +72,35 @@ it("sends each credential in a POST body, bypasses recording and projects the lo
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
+it("returns the new account and its generated credential separately", async () => {
+  page("https://app.test");
+  const client = new ApiClient("");
+  const observer = { onStart: vi.fn(), onEnd: vi.fn() };
+  setApiRequestObserver(observer);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+    user: { id: "member", extra: "private" }, temporary_password: "generated",
+  }, { status: 201 })));
+  const result = await client.startPasswordLogin("member");
+  expect(result).toMatchObject({ kind: "registered", user: { id: "member" }, temporary: "generated" });
+  if (result.kind === "registered") {
+    expect(result.user).not.toHaveProperty("temporary_password");
+    expect(result.user).not.toHaveProperty("extra");
+  }
+  expect(observer.onStart).not.toHaveBeenCalled();
+  expect(observer.onEnd).not.toHaveBeenCalled();
+});
+
+it.each([
+  { user: null, must_change_password: true, temporary_password: "generated" },
+  { user: { id: "" }, temporary_password: "generated" },
+  { user: { id: "member" }, temporary_password: "" },
+  { user: { id: "member" } },
+])("rejects incomplete account creation responses", async (body) => {
+  page("https://app.test");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(body, { status: 201 })));
+  await expect(new ApiClient("").startPasswordLogin("member")).rejects.toThrow(/Invalid/);
+});
+
 it("recognizes first-login responses and keeps temporary credentials out of recording", async () => {
   page("https://app.test");
   const client = new ApiClient("");
@@ -82,11 +111,11 @@ it("recognizes first-login responses and keeps temporary credentials out of reco
     .mockResolvedValueOnce(Response.json(fresh, { status: 201 }))
     .mockResolvedValueOnce(Response.json({ must_change_password: false }))
     .mockResolvedValueOnce(Response.json(fresh))
-    .mockResolvedValueOnce(Response.json({ must_change_password: true, user: { id: "ignore" } }))
+    .mockResolvedValueOnce(Response.json({ must_change_password: true }))
     .mockResolvedValueOnce(Response.json({ user: { id: "member" } }));
   vi.stubGlobal("fetch", fetch);
-  expect(await client.startPasswordLogin("member")).toBe("generated");
-  expect(await client.startPasswordLogin("member")).toBeNull();
+  expect(await client.startPasswordLogin("member")).toEqual({ kind: "first-change", temporary: "generated" });
+  expect(await client.startPasswordLogin("member")).toEqual({ kind: "existing" });
   await expect(client.startPasswordLogin("member")).rejects.toThrow();
   expect(await client.loginWithPassword("member", "generated")).toBeNull();
   expect((await client.finishFirstPassword("member", "generated", "permanent")).id).toBe("member");
@@ -97,4 +126,12 @@ it("recognizes first-login responses and keeps temporary credentials out of reco
   }
   expect(observer.onStart).not.toHaveBeenCalled();
   expect(observer.onEnd).not.toHaveBeenCalled();
+});
+
+it("keeps the authenticated session when a password change is recommended", async () => {
+  page("https://app.test");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ user: { id: "member" }, must_change_password: true })));
+  expect(await new ApiClient("").loginWithPassword("member", "issued")).toMatchObject({
+    user: { id: "member" }, mustChangePassword: true,
+  });
 });
