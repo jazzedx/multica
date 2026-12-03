@@ -263,7 +263,7 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 			if err := os.Chmod(dir, 0700); err != nil {
 				t.Fatal(err)
 			}
-			path := filepath.Join(dir, "activation")
+			path := filepath.Join(dir, "initial-password")
 			enroll := func(file string, success bool) {
 				t.Helper()
 				cmd := exec.CommandContext(t.Context(), enrollmentBinary, "-email", addr, "-out", file)
@@ -277,32 +277,19 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 			enroll(path, false)
 			info, err := os.Stat(path)
 			if err != nil || info.Mode().Perm() != 0600 {
-				t.Fatal("activation file must be private")
+				t.Fatal("initial password file must be private")
 			}
 			raw, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			activation := strings.TrimSpace(string(raw))
-			pass := poissonKey()
-			activationBody := map[string]string{"identifier": strings.ToUpper(name), "activation": activation, "new_password": pass}
+			pass := strings.TrimSpace(string(raw))
 			credentials := map[string]string{"identifier": addr, "password": pass}
 			browser.request(t, "POST", "/auth/send-code", "", "", map[string]string{"email": addr}, 404, nil)
 			browser.request(t, "POST", "/auth/verify-code", "", "", nil, 404, nil)
 			browser.request(t, "POST", "/auth/google", "", "", nil, 404, nil)
-			browser.request(t, "POST", "/auth/password/login", "", "", credentials, 401, nil)
-			f.Exec(t, `UPDATE user_password SET activation_expires_at = now() - interval '1 minute' WHERE user_id = $1`, id)
-			browser.request(t, "POST", "/auth/password/activate", "", "", activationBody, 401, nil)
-			reissued := filepath.Join(dir, "reissued")
-			enroll(reissued, true)
-			browser.request(t, "POST", "/auth/password/activate", "", "", activationBody, 401, nil)
-			raw, err = os.ReadFile(reissued)
-			if err != nil {
-				t.Fatal(err)
-			}
-			activationBody["activation"] = strings.TrimSpace(string(raw))
+			browser.request(t, "POST", "/auth/password/activate", "", "", nil, 404, nil)
 			if name == "bob" {
-				ordinary.request(t, "POST", "/auth/password/activate", "", "", activationBody, 204, nil)
 				checkPasswordCookies(t, ordinary.request(t, "POST", "/auth/password/login", "", "", credentials, 200, nil), false)
 				ordinary.request(t, "GET", "/api/me", "", "", nil, 200, nil)
 				ordinary.request(t, "GET", settings, "", "", nil, 503, nil)
@@ -316,11 +303,8 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 						}
 					}
 				}
-			} else {
-				browser.request(t, "POST", "/auth/password/activate", "", "", activationBody, 204, nil)
 			}
 			browser.request(t, "GET", "/api/me", "", "", nil, 401, nil)
-			browser.request(t, "POST", "/auth/password/activate", "", "", activationBody, 401, nil)
 			enroll(filepath.Join(dir, "second"), false)
 			if name == "alice" {
 				f.User(t, "Other Alice", "alice@other.test")
@@ -329,11 +313,12 @@ func runPoissonTwoUserChat(t *testing.T, mode string) {
 				credentials["identifier"] = strings.ToUpper(name)
 			}
 			var logged struct {
-				Token string
-				User  struct{ ID string }
+				Token  string
+				User   struct{ ID string }
+				Change bool `json:"must_change_password"`
 			}
 			checkPasswordCookies(t, browser.request(t, "POST", "/auth/password/login", "", "", credentials, 200, &logged), true)
-			if logged.User.ID != id || logged.Token != "" {
+			if logged.User.ID != id || logged.Token != "" || !logged.Change {
 				t.Fatal("missing member or token leaked into response")
 			}
 			browser.request(t, "PUT", settings, "", "", map[string]string{"username": name, "password": "fixture-" + name}, 204, nil)

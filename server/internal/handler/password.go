@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -151,73 +152,33 @@ func (h *Handler) PasswordLogin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.completePasswordLogin(w, r, u, uuidToString(credential.SessionVersion))
+	h.completePasswordLogin(w, r, u, uuidToString(credential.SessionVersion), credential.MustChangePassword)
 }
 
-func (h *Handler) completePasswordLogin(w http.ResponseWriter, r *http.Request, u db.User, version string) {
+func (h *Handler) completePasswordLogin(w http.ResponseWriter, r *http.Request, u db.User, version string, mustChange bool) {
+	if h.setPasswordLoginCookies(w, r, u, version) {
+		user := h.userToResponse(u)
+		writeJSON(w, http.StatusOK, handleLoginResponse{User: &user, MustChangePassword: mustChange})
+	}
+}
+
+func (h *Handler) setPasswordLoginCookies(w http.ResponseWriter, r *http.Request, u db.User, version string) bool {
 	token, err := h.issueSessionJWT(u, h.secureBrowserRequest(r), version)
 	if err != nil {
 		writeError(w, 503, "sign-in unavailable")
-		return
+		return false
 	}
 	if err := auth.SetRequestAuthCookies(w, r, token); err != nil {
 		auth.ClearAuthCookies(w, r)
 		writeError(w, 503, "sign-in unavailable")
-		return
+		return false
 	}
 	if h.CFSigner != nil && h.secureBrowserRequest(r) {
 		for _, cookie := range h.CFSigner.SignedCookies(time.Now().Add(auth.AuthTokenTTL())) {
 			http.SetCookie(w, cookie)
 		}
 	}
-	writeJSON(w, 200, struct {
-		User UserResponse `json:"user"`
-	}{h.userToResponse(u)})
-}
-
-func (h *Handler) ActivatePassword(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Identifier  string `json:"identifier"`
-		Activation  string `json:"activation"`
-		NewPassword string `json:"new_password"`
-	}
-	if !h.passwordBody(w, r, &req) {
-		return
-	}
-	if !auth.NewPasswordValid(req.NewPassword) {
-		writeError(w, 400, "password must have at least 15 characters and at most 1024 bytes")
-		return
-	}
-	ctx := r.Context()
-	u, err := h.passwordUser(r, req.Identifier)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, 401, "invalid activation")
-		return
-	}
-	if err != nil {
-		writeError(w, 503, "activation unavailable")
-		return
-	}
-	digest := auth.ActivationDigest(req.Activation)
-	valid, err := h.Queries.PasswordActivationValid(ctx, db.PasswordActivationValidParams{UserID: u.ID, ActivationDigest: digest})
-	if err != nil {
-		writeError(w, 503, "activation unavailable")
-		return
-	}
-	if !valid {
-		writeError(w, 401, "invalid activation")
-		return
-	}
-	n, err := h.Queries.ConsumePasswordActivation(ctx, db.ConsumePasswordActivationParams{UserID: u.ID, ActivationDigest: digest, PasswordVerifier: auth.HashPassword(req.NewPassword)})
-	if err != nil {
-		writeError(w, 503, "activation unavailable")
-		return
-	}
-	if n != 1 {
-		writeError(w, 401, "invalid activation")
-		return
-	}
-	w.WriteHeader(204)
+	return true
 }
 
 func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
@@ -236,7 +197,7 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !auth.NewPasswordValid(req.New) || req.Current == req.New {
-		writeError(w, 400, "choose a different password of at least 15 characters and at most 1024 bytes")
+		writeError(w, 400, "choose a different password that is not empty")
 		return
 	}
 	ctx := r.Context()
@@ -253,15 +214,22 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 401, "session expired")
 		return
 	}
-	n, err := h.Queries.ReplacePassword(ctx, db.ReplacePasswordParams{UserID: u.ID, SessionVersion: credential.SessionVersion, PasswordVerifier: auth.HashPassword(req.New)})
-	if err != nil {
-		writeError(w, 503, "password change unavailable")
-		return
-	}
-	if n != 1 {
-		writeError(w, 401, "session expired")
+	if _, ok := h.replacePassword(w, r, u, credential, req.New); !ok {
 		return
 	}
 	auth.ClearAuthCookies(w, r)
 	w.WriteHeader(204)
+}
+
+func (h *Handler) replacePassword(w http.ResponseWriter, r *http.Request, u db.User, credential db.PasswordCredentialRow, value string) (pgtype.UUID, bool) {
+	version, err := h.Queries.ReplacePassword(r.Context(), db.ReplacePasswordParams{UserID: u.ID, SessionVersion: credential.SessionVersion, PasswordVerifier: auth.HashPassword(value)})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, 401, "session expired")
+		return version, false
+	}
+	if err != nil {
+		writeError(w, 503, "password change unavailable")
+		return version, false
+	}
+	return version, true
 }

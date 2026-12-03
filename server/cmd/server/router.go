@@ -1755,7 +1755,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	siteStarSpinRL := middleware.RateLimit(rdb, envPositiveInt("RATE_LIMIT_SITE_STAR_SPIN", 40), time.Minute, trustedProxies)
 	if auth.PasswordMode() {
 		r.With(authVerifyRL).Post("/auth/password/login", h.PasswordLogin)
-		r.With(authRL).Post("/auth/password/activate", h.ActivatePassword)
 		r.With(authRL).Post("/auth/password/start", h.StartPasswordHandle)
 		r.With(authVerifyRL).Post("/auth/password/first-change", h.CompletePasswordHandle)
 	} else {

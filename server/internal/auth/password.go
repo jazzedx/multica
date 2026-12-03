@@ -12,7 +12,6 @@ import (
 	"os"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -79,7 +78,7 @@ func PasswordHTTPAllowed() bool {
 	return PasswordMode() && (strings.HasPrefix(PasswordOrigin(), "http://") || SecondaryPasswordOrigin() != "")
 }
 func NewPasswordValid(value string) bool {
-	return utf8.ValidString(value) && utf8.RuneCountInString(value) >= 15 && len(value) <= 1024
+	return value != ""
 }
 
 // Version 1 stores a random 128-bit salt followed by a 256-bit PBKDF2-HMAC-SHA256 verifier.
@@ -104,11 +103,10 @@ func VerifyPassword(value string, verifier []byte) bool {
 	return valid && match == 1
 }
 
-func NewActivation() (string, []byte) {
+func NewTemporaryPassword() string {
 	var raw [32]byte
 	rand.Read(raw[:])
-	code := base64.RawURLEncoding.EncodeToString(raw[:])
-	return code, ActivationDigest(code)
+	return base64.RawURLEncoding.EncodeToString(raw[:])
 }
 func ActivationDigest(code string) []byte { sum := sha256.Sum256([]byte(code)); return sum[:] }
 

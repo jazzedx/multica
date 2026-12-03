@@ -1,11 +1,13 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"regexp"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/multica-ai/multica/server/internal/auth"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -40,8 +42,9 @@ func (h *Handler) handleSignupEnabled() bool {
 }
 
 type handleLoginResponse struct {
-	MustChangePassword bool   `json:"must_change_password"`
-	TemporaryPassword  string `json:"temporary_password,omitempty"`
+	User               *UserResponse `json:"user,omitempty"`
+	MustChangePassword bool          `json:"must_change_password"`
+	TemporaryPassword  string        `json:"temporary_password,omitempty"`
 }
 
 func (h *Handler) StartPasswordHandle(w http.ResponseWriter, r *http.Request) {
@@ -56,18 +59,40 @@ func (h *Handler) StartPasswordHandle(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, handleLoginResponse{})
 		return
 	}
-	// Until rotation, this row reserves only the handle. No account or mailbox exists.
-	temporary, digest := auth.NewActivation()
-	n, err := h.Queries.ReservePasswordHandle(r.Context(), db.ReservePasswordHandleParams{Handle: handle, Digest: digest})
+	ctx := r.Context()
+	tx, err := h.TxStarter.Begin(ctx)
 	if err != nil {
 		writeError(w, 503, "sign-in unavailable")
 		return
 	}
-	if n == 0 {
+	defer tx.Rollback(ctx)
+	q := db.New(tx)
+	u, err := q.CreateUserForNewHandle(ctx, db.CreateUserForNewHandleParams{Handle: handle, Email: randomID() + handleEmailSuffix})
+	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSON(w, http.StatusOK, handleLoginResponse{})
 		return
 	}
-	writeJSON(w, http.StatusCreated, handleLoginResponse{MustChangePassword: true, TemporaryPassword: temporary})
+	if err != nil {
+		writeError(w, 503, "sign-in unavailable")
+		return
+	}
+	temporary := auth.NewTemporaryPassword()
+	version, err := q.CreateHandlePassword(ctx, db.CreateHandlePasswordParams{UserID: u.ID, PasswordVerifier: auth.HashPassword(temporary), MustChangePassword: true})
+	if err != nil {
+		writeError(w, 503, "sign-in unavailable")
+		return
+	}
+	// Prepare the cookies before committing so a signing failure cannot strand the new account.
+	if !h.setPasswordLoginCookies(w, r, u, uuidToString(version)) {
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		w.Header().Del("Set-Cookie")
+		writeError(w, 503, "sign-in unavailable")
+		return
+	}
+	user := h.userToResponse(u)
+	writeJSON(w, http.StatusCreated, handleLoginResponse{User: &user, MustChangePassword: true, TemporaryPassword: temporary})
 }
 
 func (h *Handler) pendingPasswordHandle(r *http.Request, identifier, temporary string) (bool, error) {
@@ -88,7 +113,7 @@ func (h *Handler) CompletePasswordHandle(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !auth.NewPasswordValid(req.New) || req.New == req.Current {
-		writeError(w, 400, "choose a different password of at least 15 characters and at most 1024 bytes")
+		writeError(w, 400, "choose a different password that is not empty")
 		return
 	}
 	pending, err := h.pendingPasswordHandle(r, req.Identifier, req.Current)
@@ -97,7 +122,7 @@ func (h *Handler) CompletePasswordHandle(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !pending {
-		writeError(w, 401, "invalid credentials")
+		h.rotateInitialHandlePassword(w, r, req.Identifier, req.Current, req.New)
 		return
 	}
 	handle := handleIdentifier(req.Identifier)
@@ -129,5 +154,33 @@ func (h *Handler) CompletePasswordHandle(w http.ResponseWriter, r *http.Request)
 		writeError(w, 503, "sign-in unavailable")
 		return
 	}
-	h.completePasswordLogin(w, r, u, uuidToString(version))
+	h.completePasswordLogin(w, r, u, uuidToString(version), false)
+}
+
+// Older clients call first-change even when start already established a session.
+func (h *Handler) rotateInitialHandlePassword(w http.ResponseWriter, r *http.Request, identifier, current, next string) {
+	if handleIdentifier(identifier) == "" {
+		writeError(w, 401, "invalid credentials")
+		return
+	}
+	u, err := h.passwordUser(r, identifier)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !isHandleEmail(u.Email)) {
+		writeError(w, 401, "invalid credentials")
+		return
+	}
+	if err != nil {
+		writeError(w, 503, "sign-in unavailable")
+		return
+	}
+	credential, ok := h.checkPassword(w, r, u, current)
+	if !ok {
+		return
+	}
+	if !credential.MustChangePassword {
+		writeError(w, 401, "invalid credentials")
+		return
+	}
+	if version, ok := h.replacePassword(w, r, u, credential, next); ok {
+		h.completePasswordLogin(w, r, u, uuidToString(version), false)
+	}
 }

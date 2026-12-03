@@ -31,71 +31,104 @@ func (q *Queries) CompletePasswordHandle(ctx context.Context, arg CompletePasswo
 	return result.RowsAffected(), nil
 }
 
-const consumePasswordActivation = `-- name: ConsumePasswordActivation :execrows
-UPDATE user_password SET password_verifier = $3, activation_digest = NULL, activation_expires_at = NULL,
-session_version = gen_random_uuid() WHERE user_id = $1 AND activation_digest = $2 AND activation_expires_at > now()
+const createHandlePassword = `-- name: CreateHandlePassword :one
+INSERT INTO user_password (user_id, password_verifier, must_change_password) VALUES ($1, $2, $3) RETURNING session_version
 `
 
-type ConsumePasswordActivationParams struct {
-	UserID           pgtype.UUID `json:"user_id"`
-	ActivationDigest []byte      `json:"activation_digest"`
-	PasswordVerifier []byte      `json:"password_verifier"`
+type CreateHandlePasswordParams struct {
+	UserID             pgtype.UUID `json:"user_id"`
+	PasswordVerifier   []byte      `json:"password_verifier"`
+	MustChangePassword bool        `json:"must_change_password"`
 }
 
-func (q *Queries) ConsumePasswordActivation(ctx context.Context, arg ConsumePasswordActivationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, consumePasswordActivation, arg.UserID, arg.ActivationDigest, arg.PasswordVerifier)
+func (q *Queries) CreateHandlePassword(ctx context.Context, arg CreateHandlePasswordParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, createHandlePassword, arg.UserID, arg.PasswordVerifier, arg.MustChangePassword)
+	var session_version pgtype.UUID
+	err := row.Scan(&session_version)
+	return session_version, err
+}
+
+const createUserForNewHandle = `-- name: CreateUserForNewHandle :one
+WITH claimed AS (
+    INSERT INTO password_handle (handle, user_id)
+    SELECT $1::text, gen_random_uuid()
+    WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE lower(split_part(email, '@', 1)) = $1::text)
+    ON CONFLICT (handle) DO UPDATE SET user_id = excluded.user_id, temporary_digest = NULL, expires_at = NULL
+    WHERE password_handle.user_id IS NULL AND password_handle.expires_at <= now()
+    RETURNING user_id
+)
+INSERT INTO "user" (id, name, email)
+SELECT user_id, $1::text, $2::text FROM claimed
+RETURNING id, name, email, avatar_url, created_at, updated_at, onboarded_at, onboarding_questionnaire, cloud_waitlist_email, cloud_waitlist_reason, starter_content_state, language, profile_description, timezone, whats_new_seen_version, star_prompt_shown_count, star_prompt_last_shown_at, star_prompt_starred_at
+`
+
+type CreateUserForNewHandleParams struct {
+	Handle string `json:"handle"`
+	Email  string `json:"email"`
+}
+
+func (q *Queries) CreateUserForNewHandle(ctx context.Context, arg CreateUserForNewHandleParams) (User, error) {
+	row := q.db.QueryRow(ctx, createUserForNewHandle, arg.Handle, arg.Email)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.AvatarUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.OnboardedAt,
+		&i.OnboardingQuestionnaire,
+		&i.CloudWaitlistEmail,
+		&i.CloudWaitlistReason,
+		&i.StarterContentState,
+		&i.Language,
+		&i.ProfileDescription,
+		&i.Timezone,
+		&i.WhatsNewSeenVersion,
+		&i.StarPromptShownCount,
+		&i.StarPromptLastShownAt,
+		&i.StarPromptStarredAt,
+	)
+	return i, err
+}
+
+const initializeMemberPassword = `-- name: InitializeMemberPassword :execrows
+INSERT INTO user_password (user_id, password_verifier, must_change_password)
+SELECT id, $1::bytea, true FROM "user" WHERE email = $2::text
+ON CONFLICT (user_id) DO UPDATE SET password_verifier = excluded.password_verifier,
+    must_change_password = true, activation_digest = NULL, activation_expires_at = NULL, session_version = gen_random_uuid()
+WHERE user_password.password_verifier IS NULL
+`
+
+type InitializeMemberPasswordParams struct {
+	PasswordVerifier []byte `json:"password_verifier"`
+	Email            string `json:"email"`
+}
+
+func (q *Queries) InitializeMemberPassword(ctx context.Context, arg InitializeMemberPasswordParams) (int64, error) {
+	result, err := q.db.Exec(ctx, initializeMemberPassword, arg.PasswordVerifier, arg.Email)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const createHandlePassword = `-- name: CreateHandlePassword :one
-INSERT INTO user_password (user_id, password_verifier) VALUES ($1, $2) RETURNING session_version
-`
-
-type CreateHandlePasswordParams struct {
-	UserID           pgtype.UUID `json:"user_id"`
-	PasswordVerifier []byte      `json:"password_verifier"`
-}
-
-func (q *Queries) CreateHandlePassword(ctx context.Context, arg CreateHandlePasswordParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, createHandlePassword, arg.UserID, arg.PasswordVerifier)
-	var session_version pgtype.UUID
-	err := row.Scan(&session_version)
-	return session_version, err
-}
-
-const passwordActivationValid = `-- name: PasswordActivationValid :one
-SELECT EXISTS (SELECT 1 FROM user_password WHERE user_id = $1 AND activation_digest = $2 AND activation_expires_at > now())
-`
-
-type PasswordActivationValidParams struct {
-	UserID           pgtype.UUID `json:"user_id"`
-	ActivationDigest []byte      `json:"activation_digest"`
-}
-
-func (q *Queries) PasswordActivationValid(ctx context.Context, arg PasswordActivationValidParams) (bool, error) {
-	row := q.db.QueryRow(ctx, passwordActivationValid, arg.UserID, arg.ActivationDigest)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const passwordCredential = `-- name: PasswordCredential :one
-SELECT password_verifier, session_version FROM user_password
+SELECT password_verifier, session_version, must_change_password FROM user_password
 WHERE user_id = $1 AND password_verifier IS NOT NULL
 `
 
 type PasswordCredentialRow struct {
-	PasswordVerifier []byte      `json:"password_verifier"`
-	SessionVersion   pgtype.UUID `json:"session_version"`
+	PasswordVerifier   []byte      `json:"password_verifier"`
+	SessionVersion     pgtype.UUID `json:"session_version"`
+	MustChangePassword bool        `json:"must_change_password"`
 }
 
 func (q *Queries) PasswordCredential(ctx context.Context, userID pgtype.UUID) (PasswordCredentialRow, error) {
 	row := q.db.QueryRow(ctx, passwordCredential, userID)
 	var i PasswordCredentialRow
-	err := row.Scan(&i.PasswordVerifier, &i.SessionVersion)
+	err := row.Scan(&i.PasswordVerifier, &i.SessionVersion, &i.MustChangePassword)
 	return i, err
 }
 
@@ -131,29 +164,9 @@ func (q *Queries) PendingPasswordHandle(ctx context.Context, arg PendingPassword
 	return exists, err
 }
 
-const preparePasswordActivation = `-- name: PreparePasswordActivation :execrows
-INSERT INTO user_password (user_id, activation_digest, activation_expires_at)
-SELECT id, $2, now() + interval '24 hours' FROM "user" WHERE email = $1
-ON CONFLICT (user_id) DO UPDATE SET activation_digest = excluded.activation_digest,
-activation_expires_at = excluded.activation_expires_at WHERE user_password.password_verifier IS NULL
-`
-
-type PreparePasswordActivationParams struct {
-	Email            string `json:"email"`
-	ActivationDigest []byte `json:"activation_digest"`
-}
-
-func (q *Queries) PreparePasswordActivation(ctx context.Context, arg PreparePasswordActivationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, preparePasswordActivation, arg.Email, arg.ActivationDigest)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const replacePassword = `-- name: ReplacePassword :execrows
-UPDATE user_password SET password_verifier = $3, session_version = gen_random_uuid()
-WHERE user_id = $1 AND session_version = $2 AND password_verifier IS NOT NULL
+const replacePassword = `-- name: ReplacePassword :one
+UPDATE user_password SET password_verifier = $3, session_version = gen_random_uuid(), must_change_password = false
+WHERE user_id = $1 AND session_version = $2 AND password_verifier IS NOT NULL RETURNING session_version
 `
 
 type ReplacePasswordParams struct {
@@ -162,33 +175,11 @@ type ReplacePasswordParams struct {
 	PasswordVerifier []byte      `json:"password_verifier"`
 }
 
-func (q *Queries) ReplacePassword(ctx context.Context, arg ReplacePasswordParams) (int64, error) {
-	result, err := q.db.Exec(ctx, replacePassword, arg.UserID, arg.SessionVersion, arg.PasswordVerifier)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const reservePasswordHandle = `-- name: ReservePasswordHandle :execrows
-INSERT INTO password_handle (handle, temporary_digest, expires_at)
-SELECT $1::text, $2::bytea, now() + interval '15 minutes'
-WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE lower(split_part(email, '@', 1)) = $1::text)
-ON CONFLICT (handle) DO UPDATE SET temporary_digest = excluded.temporary_digest, expires_at = excluded.expires_at
-WHERE password_handle.user_id IS NULL AND password_handle.expires_at <= now()
-`
-
-type ReservePasswordHandleParams struct {
-	Handle string `json:"handle"`
-	Digest []byte `json:"digest"`
-}
-
-func (q *Queries) ReservePasswordHandle(ctx context.Context, arg ReservePasswordHandleParams) (int64, error) {
-	result, err := q.db.Exec(ctx, reservePasswordHandle, arg.Handle, arg.Digest)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) ReplacePassword(ctx context.Context, arg ReplacePasswordParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, replacePassword, arg.UserID, arg.SessionVersion, arg.PasswordVerifier)
+	var session_version pgtype.UUID
+	err := row.Scan(&session_version)
+	return session_version, err
 }
 
 const resolvePasswordIdentity = `-- name: ResolvePasswordIdentity :one

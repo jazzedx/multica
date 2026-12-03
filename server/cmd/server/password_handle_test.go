@@ -3,11 +3,13 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/multica-ai/multica/server/internal/analytics"
@@ -48,15 +50,21 @@ func TestPasswordHandleFirstLogin(t *testing.T) {
 	jar, _ := cookiejar.New(nil)
 	browser := poissonClient{&http.Client{Transport: site.Client().Transport, Jar: jar}, site.URL}
 	type result struct {
-		Change bool   `json:"must_change_password"`
-		Temp   string `json:"temporary_password"`
+		Change bool                        `json:"must_change_password"`
+		Temp   string                      `json:"temporary_password"`
+		User   *struct{ ID, Email string } `json:"user"`
 	}
 	start := func(identifier string, status int) result {
 		t.Helper()
 		var resp result
-		browser.request(t, "POST", "/auth/password/start", "", "", map[string]string{"identifier": identifier}, status, &resp)
-		if (status == 201) != (resp.Change && len(resp.Temp) >= 32) || status == 200 && resp.Temp != "" {
-			t.Fatal("unexpected first-login response")
+		cookies := browser.request(t, "POST", "/auth/password/start", "", "", map[string]string{"identifier": identifier}, status, &resp)
+		if status == 201 {
+			if !resp.Change || len(resp.Temp) < 32 || resp.User == nil || resp.User.ID == "" {
+				t.Fatal("missing new handle session")
+			}
+			checkPasswordCookies(t, cookies, true)
+		} else if resp.Change || resp.Temp != "" || resp.User != nil || len(cookies) != 0 {
+			t.Fatal("existing or restricted identifier received credentials")
 		}
 		return resp
 	}
@@ -106,26 +114,71 @@ func TestPasswordHandleFirstLogin(t *testing.T) {
 	start("EXISTING", 200)
 	start("existing@example.test", 200)
 	start(handle+"@example.test", 200)
-	temp := start(handle, 201).Temp
+	// Two clients arriving as a legacy reservation expires can both attempt signup.
+	f.Exec(t, `INSERT INTO password_handle (handle, temporary_digest, expires_at) VALUES ('contested',$1,now() - interval '1 minute')`, auth.ActivationDigest(poissonKey()))
+	var attempts [2]*httptest.ResponseRecorder
+	var clients sync.WaitGroup
+	for i := range attempts {
+		clients.Go(func() {
+			req := httptest.NewRequest(http.MethodPost, site.URL+"/auth/password/start", strings.NewReader(`{"identifier":"CONTESTED"}`))
+			req.Header.Set("Origin", site.URL)
+			req.Header.Set("Content-Type", "application/json")
+			attempts[i] = httptest.NewRecorder()
+			router.ServeHTTP(attempts[i], req)
+		})
+	}
+	clients.Wait()
+	winners := 0
+	for _, attempt := range attempts {
+		var response result
+		if err := json.Unmarshal(attempt.Body.Bytes(), &response); err != nil {
+			t.Fatal(err)
+		}
+		switch attempt.Code {
+		case http.StatusCreated:
+			winners++
+			if response.User == nil || response.Temp == "" || !response.Change {
+				t.Fatal("missing winning credentials")
+			}
+			checkPasswordCookies(t, attempt.Result().Cookies(), true)
+			// Installed clients still exchange this verified initial password at first-change.
+			change := map[string]string{"identifier": "contested", "current_password": response.Temp, "new_password": "x"}
+			browser.request(t, "POST", "/auth/password/first-change", "", "", change, 200, nil)
+			browser.request(t, "POST", "/auth/password/first-change", "", "", change, 401, nil)
+		case http.StatusOK:
+			if response.Temp != "" || response.User != nil || len(attempt.Result().Cookies()) != 0 {
+				t.Fatal("second signup received credentials")
+			}
+		default:
+			t.Fatalf("concurrent signup returned %d", attempt.Code)
+		}
+	}
+	if winners != 1 {
+		t.Fatalf("concurrent signups created %d accounts", winners)
+	}
+	logged := start(handle, 201)
 	start("NEW.PERSON", 200)
-	browser.request(t, "GET", "/api/me", "", "", nil, 401, nil)
-	browser.request(t, "POST", "/auth/password/login", "", "", map[string]string{"identifier": handle, "password": temp}, 200, nil)
-	browser.request(t, "GET", "/api/me", "", "", nil, 401, nil)
-	f.Exec(t, `UPDATE password_handle SET expires_at = now() WHERE handle = $1`, handle)
-	next := start(handle, 201).Temp
-	if next == temp {
-		t.Fatal("expired temporary password reused")
+	var me struct{ ID string }
+	browser.request(t, "GET", "/api/me", "", "", nil, 200, &me)
+	if me.ID != logged.User.ID || !strings.HasSuffix(logged.User.Email, "@handles.multica.invalid") {
+		t.Fatal("session does not belong to the new handle")
 	}
-	rotate := map[string]string{"identifier": "NEW.PERSON", "current_password": temp, "new_password": poissonKey()}
-	browser.request(t, "POST", "/auth/password/first-change", "", "", rotate, 401, nil)
-	rotate["current_password"] = next
-	var logged struct{ User struct{ ID, Email string } }
-	browser.request(t, "POST", "/auth/password/first-change", "", "", rotate, 200, &logged)
-	if logged.User.ID == "" || !strings.HasSuffix(logged.User.Email, "@handles.multica.invalid") {
-		t.Fatal("missing fresh handle identity")
+	var returning result
+	browser.request(t, "POST", "/auth/password/login", "", "", map[string]string{"identifier": handle, "password": logged.Temp}, 200, &returning)
+	if !returning.Change || returning.Temp != "" || returning.User == nil || returning.User.ID != me.ID {
+		t.Fatal("initial password login must prompt for rotation without redisclosing the secret")
 	}
-	browser.request(t, "POST", "/auth/password/first-change", "", "", rotate, 401, nil)
-	start(handle, 200)
+	legacy := "pending-handle"
+	oldSecret := poissonKey()
+	f.Exec(t, `INSERT INTO password_handle (handle, temporary_digest, expires_at) VALUES ($1,$2,now() + interval '1 minute')`, legacy, auth.ActivationDigest(oldSecret))
+	start(legacy, 200)
+	legacyJar, _ := cookiejar.New(nil)
+	legacyClient := poissonClient{&http.Client{Transport: site.Client().Transport, Jar: legacyJar}, site.URL}
+	rotate := map[string]string{"identifier": legacy, "current_password": poissonKey(), "new_password": "x"}
+	legacyClient.request(t, "POST", "/auth/password/first-change", "", "", rotate, 401, nil)
+	rotate["current_password"] = oldSecret
+	legacyClient.request(t, "POST", "/auth/password/first-change", "", "", rotate, 200, nil)
+	legacyClient.request(t, "POST", "/auth/password/first-change", "", "", rotate, 401, nil)
 	var rows []map[string]any
 	browser.request(t, "GET", "/api/workspaces", "", "", nil, 200, &rows)
 	if len(rows) != 0 {
@@ -150,8 +203,6 @@ func TestPasswordHandleFirstLogin(t *testing.T) {
 		t.Fatal("missing new workspace")
 	}
 	browser.request(t, "POST", "/api/workspaces/"+own.ID+"/members", own.ID, "", map[string]string{"email": logged.User.Email, "role": "member"}, 400, nil)
-	browser.request(t, "POST", "/auth/password/login", "", "", map[string]string{"identifier": handle, "password": next}, 401, nil)
-	browser.request(t, "POST", "/auth/password/login", "", "", map[string]string{"identifier": handle, "password": rotate["new_password"]}, 200, nil)
 
 	for _, tc := range []struct {
 		name, origin   string
@@ -165,24 +216,32 @@ func TestPasswordHandleFirstLogin(t *testing.T) {
 			path := "/auth/password/"
 			var pending result
 			startCookies := member.request(t, "POST", path+"start", "", "", map[string]string{"identifier": id}, 201, &pending)
-			if !pending.Change || pending.Temp == "" {
+			if !pending.Change || pending.Temp == "" || pending.User == nil {
 				t.Fatal("missing temporary password")
 			}
-			temporaryCookies := member.request(t, "POST", path+"login", "", "", map[string]string{"identifier": id, "password": pending.Temp}, 200, nil)
-			member.request(t, "GET", "/api/me", "", "", nil, 401, nil)
-			if len(startCookies)+len(temporaryCookies) != 0 {
-				t.Fatal("issued cookies before password rotation")
-			}
-			fresh := poissonKey()
-			cookies := member.request(t, "POST", path+"first-change", "", "", map[string]string{"identifier": id, "current_password": pending.Temp, "new_password": fresh}, 200, nil)
-			checkPasswordCookies(t, cookies, tc.secure)
+			checkPasswordCookies(t, startCookies, tc.secure)
 			member.request(t, "GET", "/api/me", "", "", nil, 200, nil)
 			member.request(t, "GET", "/api/me/poisson-account", "", "", nil, tc.settingsStatus, nil)
 			if !tc.secure {
 				member.request(t, "PUT", "/api/me/poisson-account", "", "", map[string]string{"username": "synthetic", "password": poissonKey()}, 503, nil)
 			}
+			fresh := "x"
+			if tc.secure {
+				fresh = strings.Repeat("界", 1025)
+			}
+			change := map[string]string{"current_password": pending.Temp, "new_password": ""}
+			member.request(t, "POST", "/api/me/password", "", "", change, 400, nil)
+			change["new_password"] = strings.Repeat("x", 16<<10)
+			member.request(t, "POST", "/api/me/password", "", "", change, 400, nil)
+			change["new_password"] = fresh
+			member.request(t, "POST", "/api/me/password", "", "", change, 204, nil)
+			member.request(t, "GET", "/api/me", "", "", nil, 401, nil)
 			member.request(t, "POST", path+"login", "", "", map[string]string{"identifier": id, "password": pending.Temp}, 401, nil)
-			member.request(t, "POST", path+"login", "", "", map[string]string{"identifier": id, "password": fresh}, 200, nil)
+			var changed result
+			member.request(t, "POST", path+"login", "", "", map[string]string{"identifier": id, "password": fresh}, 200, &changed)
+			if changed.Change || changed.Temp != "" || changed.User == nil || changed.User.ID != pending.User.ID {
+				t.Fatal("unexpected identity or rotation prompt after password change")
+			}
 		})
 	}
 }

@@ -1,4 +1,4 @@
-// Command password-enroll issues an existing member's initial activation secret.
+// Command password-enroll sets an existing member's first local password.
 package main
 
 import (
@@ -46,23 +46,34 @@ func enroll(ctx context.Context, dsn, email, path string) error {
 		return errors.New("database transaction failed")
 	}
 	defer tx.Rollback(ctx)
-	code, digest := auth.NewActivation()
-	count, err := db.New(tx).PreparePasswordActivation(ctx, db.PreparePasswordActivationParams{Email: strings.TrimSpace(email), ActivationDigest: digest})
+	initial := auth.NewTemporaryPassword()
+	count, err := db.New(tx).InitializeMemberPassword(ctx, db.InitializeMemberPasswordParams{
+		Email: strings.TrimSpace(email), PasswordVerifier: auth.HashPassword(initial),
+	})
 	if err != nil || count != 1 {
-		return errors.New("member unavailable, already activated, or migration incomplete")
+		return errors.New("member unavailable, password already set, or migration incomplete")
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return errors.New("cannot create new private activation file")
+		return errors.New("cannot create new private password file")
 	}
-	_, writeErr := fmt.Fprintln(f, code)
+	_, writeErr := fmt.Fprintln(f, initial)
 	syncErr := f.Sync()
 	closeErr := f.Close()
 	if writeErr != nil || syncErr != nil || closeErr != nil {
-		return errors.New("activation file incomplete; retry with a new path")
+		return errors.New("password file incomplete; retry with a new path")
+	}
+	// Persist the new directory entry before the password becomes usable.
+	directory, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return errors.New("cannot open password directory for sync")
+	}
+	defer directory.Close()
+	if err := directory.Sync(); err != nil {
+		return errors.New("cannot sync password directory")
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return errors.New("activation commit unconfirmed; retry with a new path to replace the pending code")
+		return errors.New("password commit unconfirmed; retain the private file and verify enrollment before retrying")
 	}
 	return nil
 }

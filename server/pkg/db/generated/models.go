@@ -2226,6 +2226,7 @@ type UserPassword struct {
 	PasswordVerifier    []byte             `json:"password_verifier"`
 	ActivationDigest    []byte             `json:"activation_digest"`
 	ActivationExpiresAt pgtype.Timestamptz `json:"activation_expires_at"`
+	MustChangePassword  bool               `json:"must_change_password"`
 }
 
 type UserPoissonAccount struct {
