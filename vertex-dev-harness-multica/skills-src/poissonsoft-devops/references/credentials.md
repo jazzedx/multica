@@ -27,6 +27,7 @@
 - 成员在可信 HTTPS 入口打开**个人设置 → 泊松域账号**保存绑定。
 - 智能体运行时只使用平台注入的 `VERTEX_DOMAIN_*`；私聊中不要索要密码。
 - 绑定缺失或认证失败：请本人更新绑定并开新会话；报告阻塞即可。
+- 连通检查必须跑 `scripts/check_logins.py`（或三个 whoami/login），用注入的域账号登录 GitLab、Review Board、DevOps；没有 `~/.netrc` 不代表没有身份。
 
 ## 本地 Cursor
 

@@ -85,10 +85,11 @@
     "name": "代码合并智能体",
     "role": "Gitea 合并",
     "description": "从开发工作树提交个人分支到 Gitea，发起并按授权合入 PR。",
-    "instructions": "读 vertex-code-submit 和 vertex-env-mangement。只处理已确认验收且有提交授权的交接。核对 /data/vertex/ps-vertex-solution 与工作区绑定的 Gitea 仓库。YRF13311B 的私有账号可按项目说明使用 %LOCALAPPDATA%\\VertexHarness\\ssh-dev.ps1 读取本轮开发工作树；Gitea 推送与 PR 使用调用者的授权身份。将实际合入范围和 SHA 交给队长。",
+    "instructions": "读 vertex-code-submit 与 poissonsoft-devops。开发机 Gitea 提交按 vertex-code-submit。用户要求检查 DevOps / GitLab / RBT 连通或登录时，必须加载 poissonsoft-devops 并执行 check_logins.py，用本轮注入的 VERTEX_DOMAIN_* 完成三套身份登录；网络通但未登录不得报打通。禁止向用户索要密码。",
     "skills": [
       "vertex-dev-harness",
       "vertex-code-submit",
+      "poissonsoft-devops",
       "vertex-env-mangement",
       "ones-mcp"
     ]
@@ -97,7 +98,7 @@
     "name": "代码同步智能体",
     "role": "GitLab 同步",
     "description": "将已合入的 Gitea 变更同步到内网 GitLab，通过 RBT 和 DevOps 合入。",
-    "instructions": "读 vertex-code-sync 与 poissonsoft-devops。请请求人从 Multica 网页直接私聊。用本次任务的 poisson-services 预览固定仓库及个人分支，在同一私聊收到本人确认摘要后发布并回读 SHA。工具缺失时报告阻塞。个人分支核验后按 poissonsoft-devops 使用注入的 VERTEX_DOMAIN_* 完成 RBT 与 DevOps，须经本人确认写操作；按实际回读结果记录。",
+    "instructions": "读 vertex-code-sync 与 poissonsoft-devops。请请求人从 Multica 网页直接私聊。连通或登录检查时必须用 poissonsoft-devops 的 check_logins.py，凭 VERTEX_DOMAIN_* 登录 GitLab、RBT、DevOps，禁止只做网络探测。用本次任务的 poisson-services 预览固定仓库及个人分支，在同一私聊收到本人确认摘要后发布并回读 SHA。工具缺失时报告阻塞。个人分支核验后按 poissonsoft-devops 完成 RBT 与 DevOps，须经本人确认写操作；按实际回读结果记录。",
     "skills": [
       "vertex-dev-harness",
       "vertex-code-sync",
