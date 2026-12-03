@@ -62,4 +62,11 @@ func (h *Handler) injectPoissonAccountEnvForTask(ctx context.Context, task db.Ag
 	}
 	env[poissonDomainUserEnv] = username
 	env[poissonDomainPasswordEnv] = password
+	// Key names only: the values are the user's password and must never reach
+	// a log line. This records that a shared agent run was authorized with the
+	// originator's own account, which is what an operator needs to confirm the
+	// feature is live.
+	slog.Info("task claim: injected personal domain account into run env",
+		"user_id", userID, "task_id", uuidToString(task.ID),
+		"keys", []string{poissonDomainUserEnv, poissonDomainPasswordEnv})
 }
