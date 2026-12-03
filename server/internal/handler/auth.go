@@ -245,6 +245,9 @@ func (h *Handler) issueSessionJWT(user db.User, verifiedBrowserLogin bool, versi
 // event fires on that edge, covering both the verification-code and Google
 // OAuth entry points.
 func (h *Handler) findOrCreateUser(ctx context.Context, email string) (user db.User, isNew bool, err error) {
+	if isHandleEmail(email) {
+		return db.User{}, false, ErrEmailNotAllowed
+	}
 	if auth.IsTemporarilyDisabledUserEmail(email) {
 		return db.User{}, false, auth.ErrTemporarilyDisabledUser
 	}
@@ -381,6 +384,11 @@ func (h *Handler) SendCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !auth.IsEmailAccessAllowed(email) {
+		writeError(w, http.StatusForbidden, ErrEmailNotAllowed.Error())
+		return
+	}
+
+	if isHandleEmail(email) {
 		writeError(w, http.StatusForbidden, ErrEmailNotAllowed.Error())
 		return
 	}

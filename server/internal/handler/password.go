@@ -109,6 +109,15 @@ func (h *Handler) PasswordLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := h.passwordUser(r, req.Identifier)
 	if errors.Is(err, pgx.ErrNoRows) {
+		pending, lookupErr := h.pendingPasswordHandle(r, req.Identifier, req.Password)
+		if lookupErr != nil {
+			writeError(w, 503, "sign-in unavailable")
+			return
+		}
+		if pending {
+			writeJSON(w, 200, handleLoginResponse{MustChangePassword: true})
+			return
+		}
 		auth.VerifyPassword(req.Password, nil)
 		writeError(w, 401, "invalid credentials")
 		return
@@ -121,7 +130,11 @@ func (h *Handler) PasswordLogin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	token, err := h.issueSessionJWT(u, !auth.PasswordHTTPAllowed() && h.PoissonRequestHTTPS(r), uuidToString(credential.SessionVersion))
+	h.completePasswordLogin(w, r, u, uuidToString(credential.SessionVersion))
+}
+
+func (h *Handler) completePasswordLogin(w http.ResponseWriter, r *http.Request, u db.User, version string) {
+	token, err := h.issueSessionJWT(u, !auth.PasswordHTTPAllowed() && h.PoissonRequestHTTPS(r), version)
 	if err != nil {
 		writeError(w, 503, "sign-in unavailable")
 		return

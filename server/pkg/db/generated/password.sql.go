@@ -11,6 +11,26 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const completePasswordHandle = `-- name: CompletePasswordHandle :execrows
+UPDATE password_handle SET user_id = $1, temporary_digest = NULL, expires_at = NULL
+WHERE handle = $2 AND temporary_digest = $3 AND expires_at > now()
+AND NOT EXISTS (SELECT 1 FROM "user" WHERE lower(split_part(email, '@', 1)) = $2)
+`
+
+type CompletePasswordHandleParams struct {
+	UserID pgtype.UUID `json:"user_id"`
+	Handle string      `json:"handle"`
+	Digest []byte      `json:"digest"`
+}
+
+func (q *Queries) CompletePasswordHandle(ctx context.Context, arg CompletePasswordHandleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, completePasswordHandle, arg.UserID, arg.Handle, arg.Digest)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const consumePasswordActivation = `-- name: ConsumePasswordActivation :execrows
 UPDATE user_password SET password_verifier = $3, activation_digest = NULL, activation_expires_at = NULL,
 session_version = gen_random_uuid() WHERE user_id = $1 AND activation_digest = $2 AND activation_expires_at > now()
@@ -28,6 +48,22 @@ func (q *Queries) ConsumePasswordActivation(ctx context.Context, arg ConsumePass
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const createHandlePassword = `-- name: CreateHandlePassword :one
+INSERT INTO user_password (user_id, password_verifier) VALUES ($1, $2) RETURNING session_version
+`
+
+type CreateHandlePasswordParams struct {
+	UserID           pgtype.UUID `json:"user_id"`
+	PasswordVerifier []byte      `json:"password_verifier"`
+}
+
+func (q *Queries) CreateHandlePassword(ctx context.Context, arg CreateHandlePasswordParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, createHandlePassword, arg.UserID, arg.PasswordVerifier)
+	var session_version pgtype.UUID
+	err := row.Scan(&session_version)
+	return session_version, err
 }
 
 const passwordActivationValid = `-- name: PasswordActivationValid :one
@@ -79,6 +115,22 @@ func (q *Queries) PasswordSessionCurrent(ctx context.Context, arg PasswordSessio
 	return exists, err
 }
 
+const pendingPasswordHandle = `-- name: PendingPasswordHandle :one
+SELECT EXISTS (SELECT 1 FROM password_handle WHERE handle = $1 AND temporary_digest = $2 AND expires_at > now())
+`
+
+type PendingPasswordHandleParams struct {
+	Handle          string `json:"handle"`
+	TemporaryDigest []byte `json:"temporary_digest"`
+}
+
+func (q *Queries) PendingPasswordHandle(ctx context.Context, arg PendingPasswordHandleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, pendingPasswordHandle, arg.Handle, arg.TemporaryDigest)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const preparePasswordActivation = `-- name: PreparePasswordActivation :execrows
 INSERT INTO user_password (user_id, activation_digest, activation_expires_at)
 SELECT id, $2, now() + interval '24 hours' FROM "user" WHERE email = $1
@@ -118,11 +170,35 @@ func (q *Queries) ReplacePassword(ctx context.Context, arg ReplacePasswordParams
 	return result.RowsAffected(), nil
 }
 
+const reservePasswordHandle = `-- name: ReservePasswordHandle :execrows
+INSERT INTO password_handle (handle, temporary_digest, expires_at)
+SELECT $1::text, $2::bytea, now() + interval '15 minutes'
+WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE lower(split_part(email, '@', 1)) = $1::text)
+ON CONFLICT (handle) DO UPDATE SET temporary_digest = excluded.temporary_digest, expires_at = excluded.expires_at
+WHERE password_handle.user_id IS NULL AND password_handle.expires_at <= now()
+`
+
+type ReservePasswordHandleParams struct {
+	Handle string `json:"handle"`
+	Digest []byte `json:"digest"`
+}
+
+func (q *Queries) ReservePasswordHandle(ctx context.Context, arg ReservePasswordHandleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reservePasswordHandle, arg.Handle, arg.Digest)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const resolvePasswordIdentity = `-- name: ResolvePasswordIdentity :one
-SELECT min(id::text)::uuid AS id FROM "user"
-WHERE lower(email) = lower($1::text) OR
-    (strpos($1::text, '@') = 0 AND lower(split_part(email, '@', 1)) = lower($1::text))
-HAVING count(*) = 1
+SELECT min(identity.id::text)::uuid AS id FROM (
+    SELECT id FROM "user" WHERE lower(email) NOT LIKE '%@handles.multica.invalid' AND
+        (lower(email) = lower($1::text) OR
+        (strpos($1::text, '@') = 0 AND lower(split_part(email, '@', 1)) = lower($1::text)))
+    UNION ALL
+    SELECT user_id FROM password_handle WHERE handle = lower($1::text) AND user_id IS NOT NULL
+) AS identity HAVING count(*) = 1
 `
 
 // Count all matching accounts, including unactivated ones. Display names are mutable.

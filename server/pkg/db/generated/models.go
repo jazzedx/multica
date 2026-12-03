@@ -1658,6 +1658,13 @@ type NotificationPreference struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type PasswordHandle struct {
+	Handle          string             `json:"handle"`
+	UserID          pgtype.UUID        `json:"user_id"`
+	TemporaryDigest []byte             `json:"temporary_digest"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+}
+
 type PersonalAccessToken struct {
 	ID          pgtype.UUID        `json:"id"`
 	UserID      pgtype.UUID        `json:"user_id"`
