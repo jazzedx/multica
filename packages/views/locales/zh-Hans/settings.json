@@ -6,13 +6,14 @@
     "empty": "尚未配置泊松域账号",
     "username": "域账号",
     "password": "域密码",
-    "save": "保存账号",
-    "replace": "替换账号",
+    "save": "保存",
     "remove": "撤销授权",
     "confirm": "确认撤销",
     "cancel": "取消",
     "failed": "未能更新泊松域账号，请重试。",
-    "unavailable": "请通过 HTTPS 网页重新登录。如果仍无法使用，请联系管理员启用个人泊松域账号。"
+    "unavailable": "请通过 HTTPS 网页重新登录。如果仍无法使用，请联系管理员启用个人泊松域账号。",
+    "manage": "账号管理",
+    "remove_hint": "清除已保存的域账号后，私聊个人工具将不可用，需重新配置。"
   },
   "issue_statuses": {
     "title": "任务状态",

@@ -6,13 +6,14 @@
     "empty": "No Poisson domain account configured",
     "username": "Domain username",
     "password": "Domain password",
-    "save": "Save account",
-    "replace": "Replace account",
+    "save": "Save",
     "remove": "Revoke access",
     "confirm": "Confirm revocation",
     "cancel": "Cancel",
     "failed": "Could not update your Poisson domain account. Try again.",
-    "unavailable": "Sign in again through the secure web app. Ask your administrator to enable personal Poisson domain accounts if this continues."
+    "unavailable": "Sign in again through the secure web app. Ask your administrator to enable personal Poisson domain accounts if this continues.",
+    "manage": "Account management",
+    "remove_hint": "Clears the saved domain account. Personal tools will stop working until you configure it again."
   },
   "issue_statuses": {
     "title": "Issue statuses",

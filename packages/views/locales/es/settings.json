@@ -6,13 +6,14 @@
     "empty": "Ninguna cuenta configurada",
     "username": "Usuario de Poisson",
     "password": "Contraseña de Poisson",
-    "save": "Guardar cuenta",
-    "replace": "Reemplazar cuenta",
+    "save": "Guardar",
     "remove": "Revocar acceso",
     "confirm": "Confirmar revocación",
     "cancel": "Cancelar",
     "failed": "No se pudo actualizar la cuenta. Inténtalo de nuevo.",
-    "unavailable": "Vuelve a iniciar sesión en la web mediante HTTPS. Si el problema persiste, contacta con tu administrador."
+    "unavailable": "Vuelve a iniciar sesión en la web mediante HTTPS. Si el problema persiste, contacta con tu administrador.",
+    "manage": "Gestión de cuenta",
+    "remove_hint": "Borra la cuenta de dominio guardada. Las herramientas personales dejarán de funcionar hasta que la configures de nuevo."
   },
   "issue_statuses": {
     "title": "Estados de tarea",

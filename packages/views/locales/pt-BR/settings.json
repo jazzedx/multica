@@ -6,13 +6,14 @@
     "empty": "Nenhuma conta configurada",
     "username": "Usuário Poisson",
     "password": "Senha Poisson",
-    "save": "Salvar conta",
-    "replace": "Substituir conta",
+    "save": "Salvar",
     "remove": "Revogar acesso",
     "confirm": "Confirmar revogação",
     "cancel": "Cancelar",
     "failed": "Não foi possível atualizar a conta. Tente novamente.",
-    "unavailable": "Entre novamente pelo site HTTPS. Se o problema persistir, fale com o administrador."
+    "unavailable": "Entre novamente pelo site HTTPS. Se o problema persistir, fale com o administrador.",
+    "manage": "Gerenciar conta",
+    "remove_hint": "Remove a conta de domínio salva. As ferramentas pessoais ficam indisponíveis até uma nova configuração."
   },
   "issue_statuses": {
     "title": "Status de tarefas",

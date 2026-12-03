@@ -10,6 +10,9 @@ import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../../i18n";
 import { SettingsCard, SettingsRow, SettingsSection, SettingsTab } from "./settings-layout";
 
+/** Visual stand-in for a stored secret; never the real password. */
+const CONFIGURED_PLACEHOLDER = "••••••••";
+
 export function PoissonAccountTab() {
   const userID = useAuthStore((s) => s.user?.id);
   return <AccountForm key={userID} userID={userID} />;
@@ -28,6 +31,7 @@ function AccountForm({ userID }: { userID?: string }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [dirty, setDirty] = useState(false);
 
   async function update(form?: HTMLFormElement) {
     setBusy(true);
@@ -36,12 +40,14 @@ function AccountForm({ userID }: { userID?: string }) {
       if (form) {
         const data = new FormData(form);
         form.reset();
+        setDirty(false);
         await api.savePoissonAccount(
           String(data.get("username")),
           String(data.get("password")),
         );
       } else {
         await api.removePoissonAccount();
+        setDirty(false);
       }
       client.setQueryData(key, !!form);
       setConfirmRemove(false);
@@ -54,6 +60,7 @@ function AccountForm({ userID }: { userID?: string }) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!dirty || busy) return;
     void update(event.currentTarget);
   }
 
@@ -77,6 +84,9 @@ function AccountForm({ userID }: { userID?: string }) {
     );
   }
 
+  const configured = !!status.data;
+  const placeholder = configured ? CONFIGURED_PLACEHOLDER : undefined;
+
   return (
     <SettingsTab title={t(($) => $.poisson.title)} scope="all-workspaces">
       {/* ── Status card ── */}
@@ -85,7 +95,7 @@ function AccountForm({ userID }: { userID?: string }) {
           <SettingsRow
             label={t(($) => $.poisson.title)}
             description={
-              status.data
+              configured
                 ? t(($) => $.poisson.connected)
                 : t(($) => $.poisson.empty)
             }
@@ -93,12 +103,12 @@ function AccountForm({ userID }: { userID?: string }) {
             <span
               className={cn(
                 "inline-flex h-6 items-center rounded-full px-2.5 text-caption font-medium",
-                status.data
+                configured
                   ? "bg-success/12 text-success"
                   : "bg-muted text-muted-foreground",
               )}
             >
-              {status.data
+              {configured
                 ? t(($) => $.poisson.connected)
                 : t(($) => $.poisson.empty)}
             </span>
@@ -108,11 +118,7 @@ function AccountForm({ userID }: { userID?: string }) {
 
       {/* ── Credential form card ── */}
       <SettingsSection
-        title={
-          status.data
-            ? t(($) => $.poisson.replace)
-            : t(($) => $.poisson.save)
-        }
+        title={t(($) => $.poisson.manage)}
         anchor="poisson-credentials"
       >
         <form onSubmit={submit}>
@@ -129,6 +135,12 @@ function AccountForm({ userID }: { userID?: string }) {
                 required
                 maxLength={512}
                 disabled={busy}
+                placeholder={placeholder}
+                aria-label={t(($) => $.poisson.username)}
+                className={cn(configured && !dirty && "placeholder:text-foreground")}
+                onChange={() => {
+                  if (!dirty) setDirty(true);
+                }}
               />
             </SettingsRow>
             <SettingsRow
@@ -144,6 +156,12 @@ function AccountForm({ userID }: { userID?: string }) {
                 required
                 maxLength={4096}
                 disabled={busy}
+                placeholder={placeholder}
+                aria-label={t(($) => $.poisson.password)}
+                className={cn(configured && !dirty && "placeholder:text-foreground")}
+                onChange={() => {
+                  if (!dirty) setDirty(true);
+                }}
               />
             </SettingsRow>
             <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-3">
@@ -154,10 +172,8 @@ function AccountForm({ userID }: { userID?: string }) {
               ) : (
                 <span />
               )}
-              <Button type="submit" disabled={busy}>
-                {status.data
-                  ? t(($) => $.poisson.replace)
-                  : t(($) => $.poisson.save)}
+              <Button type="submit" disabled={busy || !dirty}>
+                {t(($) => $.poisson.save)}
               </Button>
             </div>
           </SettingsCard>
@@ -165,12 +181,12 @@ function AccountForm({ userID }: { userID?: string }) {
       </SettingsSection>
 
       {/* ── Remove account card (only when connected) ── */}
-      {status.data && (
+      {configured && (
         <SettingsSection anchor="poisson-remove">
           <SettingsCard>
             <SettingsRow
               label={t(($) => $.poisson.remove)}
-              description={t(($) => $.poisson.empty)}
+              description={t(($) => $.poisson.remove_hint)}
             >
               <div className="flex flex-wrap items-center gap-2">
                 <Button

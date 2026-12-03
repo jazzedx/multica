@@ -6,13 +6,14 @@
     "empty": "설정된 계정 없음",
     "username": "Poisson 사용자 이름",
     "password": "Poisson 비밀번호",
-    "save": "계정 저장",
-    "replace": "계정 교체",
+    "save": "저장",
     "remove": "권한 철회",
     "confirm": "철회 확인",
     "cancel": "취소",
     "failed": "계정을 업데이트하지 못했습니다. 다시 시도하세요.",
-    "unavailable": "HTTPS 웹 앱에서 다시 로그인하세요. 문제가 지속되면 관리자에게 문의하세요."
+    "unavailable": "HTTPS 웹 앱에서 다시 로그인하세요. 문제가 지속되면 관리자에게 문의하세요.",
+    "manage": "계정 관리",
+    "remove_hint": "저장된 도메인 계정을 지웁니다. 다시 설정하기 전까지 개인 도구를 사용할 수 없습니다."
   },
   "issue_statuses": {
     "title": "태스크 상태",
