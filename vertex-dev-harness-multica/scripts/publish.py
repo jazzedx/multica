@@ -19,7 +19,7 @@ SHARED_MARKER = f"<!-- {MARKER}:shared-native -->"
 RUNTIME_FIELDS = ("runtime_id", "model", "thinking_level", "max_concurrent_tasks", "service_tier")
 IDENTITY = (
     "以请求人自己的泊松域账号操作。ONES 工作项、Confluence 页面和 SonarQube 项目查询按对应技能执行。"
-    "在本人私有会话直接使用本轮提供的个人凭据入口或已核对身份的个人 MCP；缺少 MCP 时运行技能附件。"
+    "只在请求人当前私聊调用本轮 poisson-services 工具，参数只传查询条件。工具缺失时报告阻塞。"
     "只向请求者返回该账号有权查看的结果。失败时报告具体步骤，工单、日志和回复不复制密码或令牌。"
 )
 
@@ -92,7 +92,9 @@ def skill_source(name):
     if not (directory / "SKILL.md").is_file():
         raise RuntimeError(f"技能目录不存在或缺 SKILL.md：{name}")
     files = []
-    for path in sorted(directory.rglob("*")):
+    # Personal query implementations are used by the server-side broker only.
+    attachments = () if name in {"ones-mcp", "confluence-mcp", "sonarqube-mcp"} else sorted(directory.rglob("*"))
+    for path in attachments:
         if path.is_file() and not path.is_symlink() and path.name != "SKILL.md":
             rel = path.relative_to(directory)
             if "__pycache__" in rel.parts or rel.parts[0] not in {"references", "scripts", "assets"}:
@@ -121,9 +123,6 @@ def ensure_project_config(skill):
 
 def load_skill(name, protocol):
     skill = skill_source(name)
-    if name in {"ones-mcp", "confluence-mcp", "sonarqube-mcp"}:
-        launcher = (PROJECT / "scripts/invoke-service.ps1").read_text(encoding="utf-8")
-        skill["files"].append({"path": "scripts/invoke-service.ps1", "content": launcher})
     if name == "vertex-dev-harness":
         targets = {file["path"]: file for file in skill["files"]}
         protocol_file = {"path": "references/multica-harness-protocol.md", "content": protocol}

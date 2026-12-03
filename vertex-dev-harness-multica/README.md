@@ -41,7 +41,7 @@ Multica 小队使用的 15 个技能全部在本目录 `skills-src/` 归档，�
 
 发布时从 `Vertex-Harness` 读取运行时 ID、模型、思考、并发与服务等级。当前基准为个人私有的 DeepSeek Harness（YRF13311B），模型 `codex/codex%2Fgpt-6.2-astra`，High，并发 6。小队智能体的调用权限跟随该私有运行时的所有者。其他成员可将共享技能绑定到自己的 Multica 智能体与独立运行时，使用本人获授权的公司账号。团队共用小队需要部署按请求者隔离的运行环境或经本人授权的分发方式。
 
-队长可在私聊查询 ONES 工作项、搜索及读取 Confluence 页面、查询 SonarQube 项目和质量门。已绑定且核对过身份的个人 MCP 仍可执行其余工具。通过 HTTPS 或受保护的隧道打开 Multica，在私有队长（Only me）的执行设置中填写环境变量 `VERTEX_DOMAIN_USER` 和 `VERTEX_DOMAIN_PASSWORD`，然后开始新运行。也可由专属运行时在启动时注入这两个变量。普通聊天只填域账号与查询目标。Multica 自托管版会把智能体环境变量存入服务端数据库，静态加密取决于部署配置；当前清单中的入口使用 HTTP，请通过可信的加密入口配置这些值，或使用专属运行时注入。同步到 GitLab 时在个人内网环境中使用原团队 DevOps 脚本。
+在 YRF13311B 上，用户通过当前 Multica 私聊的 `poisson-services` 查询 ONES、Confluence 与 SonarQube。用户本人在个人设置绑定账号，工具由平台按本轮发起人提供。GitLab 同步按[代码同步技能](skills-src/vertex-code-sync/SKILL.md)执行。
 
 环境技能只记录地址、端口和登录账号，**不记录密码**。需要登录时按主机名到 ONES「环境地址」页的「账号密码」字段查询，取到后只在本次连接使用并存入个人加密凭据。共享技能发布到 Multica 公共工作区，任何凭据都不得写入技能正文。
 
@@ -62,7 +62,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $connector 'hostname -s 
 
 ## 私有小队重复发布与核验
 
-在完整的工具仓 Git 工作树中执行。发布程序读取本目录 `skills-src/` 的正文与附件，把 [Windows 查询入口](scripts/invoke-service.ps1) 放进三个服务技能各自的 `scripts/` 目录。入口技能的协议与项目配置取自 `harness-protocol.md` 和 `profiles/vertex-multica.md`。`plan` 只生成本地清单，`apply` 为本小队增量创建或更新，`verify` 从 Multica 读回校验。令牌用个人 `MULTICA_TOKEN` 或 `--token-file` 传入。令牌文件由调用者拥有，只允许本人读写。
+在完整的工具仓 Git 工作树中执行。发布程序读取本目录 `skills-src/` 的正文与附件。三个个人查询技能仅发布技能正文，服务端代理从源码加载内部查询实现。入口技能的协议与项目配置取自 `harness-protocol.md` 和 `profiles/vertex-multica.md`。`plan` 只生成本地清单，`apply` 为本小队增量创建或更新，`verify` 从 Multica 读回校验。令牌用个人 `MULTICA_TOKEN` 或 `--token-file` 传入。令牌文件由调用者拥有，只允许本人读写。
 
 ```bash
 cd vertex-dev-harness-multica

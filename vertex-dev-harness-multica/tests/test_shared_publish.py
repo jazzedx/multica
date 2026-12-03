@@ -58,6 +58,19 @@ class FakeMultica:
 
 
 class SharedPublishTest(unittest.TestCase):
+    def test_personal_query_skills_publish_only_chat_dispatch(self):
+        for skill_name, tools in {
+            'ones-mcp': ['ones_search_tasks'],
+            'confluence-mcp': ['confluence_search_pages', 'confluence_get_page'],
+            'sonarqube-mcp': ['sonarqube_search_projects', 'sonarqube_get_quality_gate'],
+        }.items():
+            with self.subTest(skill=skill_name):
+                skill = pub.load_skill(skill_name, '')
+                self.assertEqual(skill['files'], [])
+                self.assertIn('poisson-services', skill['content'])
+                for tool in tools:
+                    self.assertIn(tool, skill['content'])
+
     def test_lifecycle_idempotency_and_private_roster(self):
         api = FakeMultica()
         original_workers = copy.deepcopy(api.agents[1:])
