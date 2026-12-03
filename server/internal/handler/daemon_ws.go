@@ -48,6 +48,7 @@ func (h *Handler) DaemonWebSocket(w http.ResponseWriter, r *http.Request) {
 // this fixed scope without re-reading agent_runtime every 15 seconds.
 func (h *Handler) buildDaemonWebSocketIdentity(w http.ResponseWriter, r *http.Request, runtimeIDs []string, userID string) (daemonws.ClientIdentity, bool) {
 	identity := daemonws.ClientIdentity{
+		SecureTransport:    h.PoissonRequestHTTPS(r),
 		DaemonID:           middleware.DaemonIDFromContext(r.Context()),
 		DaemonTokenHash:    daemonTokenHashForRequest(r),
 		DaemonTokenOwnerID: middleware.DaemonTokenOwnerIDFromContext(r.Context()),

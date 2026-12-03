@@ -51,11 +51,18 @@ func (h *Handler) DaemonRPCHandler(ctx context.Context, identity daemonws.Client
 	}
 }
 
+// secureDaemonClaimKey carries the upgrade's verified transport through a synthetic
+// tasks.claim request. Only the in-process RPC dispatcher can supply it.
+type secureDaemonClaimKey struct{}
+
 func (h *Handler) rpcClaimTasks(ctx context.Context, identity daemonws.ClientIdentity, body json.RawMessage) (int, json.RawMessage, error) {
 	if len(body) == 0 {
 		body = json.RawMessage("{}")
 	}
 	reqCtx := ctx
+	if identity.SecureTransport && identity.PersonalVerified {
+		reqCtx = context.WithValue(reqCtx, secureDaemonClaimKey{}, true)
+	}
 	// A daemon-token connection is workspace-scoped: pin the daemon context so
 	// the reused handler's daemon_id + workspace checks behave exactly like the
 	// HTTP path. A PAT/cloud connection (no daemon id) authorizes per-workspace

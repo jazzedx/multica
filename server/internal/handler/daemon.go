@@ -3316,7 +3316,8 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		}
 	}
 	// Mint personal query access only in the response to this daemon claim.
-	if h.poissonQuery != nil && h.PoissonRequestHTTPS(r) {
+	secureWS, _ := r.Context().Value(secureDaemonClaimKey{}).(bool)
+	if h.poissonQuery != nil && secureWS && h.poissonQuery.runtimeID == uuidToString(task.RuntimeID) {
 		mcpConfig = h.addPoissonQueryForClaim(r.Context(), *task, mcpConfig)
 	}
 	// runtime_config is stored as JSONB and may legitimately be the

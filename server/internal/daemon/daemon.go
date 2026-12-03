@@ -463,6 +463,7 @@ type repoCacheBackend interface {
 
 // Daemon is the local agent runtime that polls for and executes tasks.
 type Daemon struct {
+	personal   *personalProvider
 	cfg        Config
 	client     *Client
 	repoCache  repoCacheBackend
@@ -2122,6 +2123,10 @@ func (d *Daemon) RunWithHealthListener(ctx context.Context, healthLn net.Listene
 
 func (d *Daemon) run(ctx context.Context, healthLn net.Listener) error {
 	var err error
+	d.personal, err = loadPersonalProvider(d.cfg.ServerBaseURL)
+	if err != nil {
+		d.logger.Warn("personal queries disabled: check verified HTTPS origin and protected provider installation")
+	}
 	// Wrap context so handleUpdate can cancel the daemon for restart.
 	ctx, cancel := context.WithCancel(ctx)
 	d.cancelFunc = cancel

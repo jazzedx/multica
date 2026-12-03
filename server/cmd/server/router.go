@@ -45,6 +45,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/integrations/weixin"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/personalroute"
 	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/realtime"
@@ -1810,8 +1811,17 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	r.Get("/api/integrations/composio/callback", h.ComposioCallback)
 	// The native query gateway authenticates each request with its task bearer.
 	if h.PoissonAccounts != nil {
-		if err := h.ConfigurePoissonQuery(signupConfig.PublicURL, os.Getenv("MULTICA_POISSON_QUERY_URL"), os.Getenv("MULTICA_POISSON_BROKER_TOKEN"), h.PoissonAccounts.Get); err != nil {
-			slog.Error("personal query configuration invalid", "error", err)
+		id, keyFile := os.Getenv("MULTICA_POISSON_RUNTIME_ID"), os.Getenv("MULTICA_POISSON_RUNTIME_KEY_FILE")
+		if id != "" || keyFile != "" {
+			route, err := personalroute.Load(id, keyFile)
+			if err == nil {
+				err = h.ConfigurePoissonRuntimeQuery(signupConfig.PublicURL, id, auth.JWTSecret(), h.PoissonAccounts.Get, daemonHub.DispatchPersonalQuery)
+			}
+			if err != nil {
+				slog.Error("personal runtime configuration invalid", "error", err)
+			} else {
+				daemonHub.ConfigurePersonalRoute(route)
+			}
 		}
 	}
 	r.Get("/api/poisson/health", h.PoissonQueryHealth)

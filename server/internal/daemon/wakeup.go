@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/multica-ai/multica/server/internal/personalroute"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
@@ -117,7 +118,12 @@ func (d *Daemon) runTaskWakeupConnection(ctx context.Context, runtimeIDs []strin
 	}
 	// WS claims use the common capabilities plus scheduling hints that only the
 	// healthy-connection poller can consume.
-	headers.Set("X-Client-Capabilities", daemonClientCapabilities())
+	caps := daemonClientCapabilities()
+	personalEnabled := d.personal.enabled(runtimeIDs) && strings.HasPrefix(wsURL, "wss://")
+	if personalEnabled {
+		caps += "," + personalroute.Capability
+	}
+	headers.Set("X-Client-Capabilities", caps)
 
 	// A hand-built websocket.Dialer has Proxy == nil, which gorilla reads as
 	// "dial direct" — unlike websocket.DefaultDialer, it does not fall back to
@@ -131,9 +137,23 @@ func (d *Daemon) runTaskWakeupConnection(ctx context.Context, runtimeIDs []strin
 		HandshakeTimeout: 10 * time.Second,
 		Proxy:            http.ProxyFromEnvironment,
 	}
-	conn, _, err := dialer.DialContext(ctx, wsURL, headers)
+	conn, response, err := dialer.DialContext(ctx, wsURL, headers)
 	if err != nil {
 		return 0, err
+	}
+	challenge := response.Header.Get(personalroute.ChallengeHeader)
+	personalEnabled = personalEnabled && challenge != ""
+	if personalEnabled {
+		proof, err := d.personal.route.Seal(personalroute.Proof, challenge, nil)
+		if err != nil {
+			conn.Close()
+			return 0, personalroute.ErrUnavailable
+		}
+		conn.SetWriteDeadline(time.Now().Add(taskWakeupWriteWait))
+		if err = conn.WriteMessage(websocket.TextMessage, proof); err != nil {
+			conn.Close()
+			return 0, personalroute.ErrUnavailable
+		}
 	}
 	connectedAt := time.Now()
 	uptime := func() time.Duration { return time.Since(connectedAt) }
@@ -182,7 +202,7 @@ func (d *Daemon) runTaskWakeupConnection(ctx context.Context, runtimeIDs []strin
 	// close(writes), and the sender holds sendMu across its non-blocking send.
 	var sendMu sync.Mutex
 	sendClosed := false
-	wsRPCGeneration := d.wsRPC.attach(func(frame []byte) (*wsOutbound, error) {
+	sendFrame := func(frame []byte) (*wsOutbound, error) {
 		sendMu.Lock()
 		defer sendMu.Unlock()
 		if sendClosed {
@@ -195,7 +215,8 @@ func (d *Daemon) runTaskWakeupConnection(ctx context.Context, runtimeIDs []strin
 		default:
 			return nil, errWSRPCWriteBufferFull
 		}
-	})
+	}
+	wsRPCGeneration := d.wsRPC.attach(sendFrame)
 	// A (re)connect may be a freshly-upgraded server: re-probe the batch claim
 	// route rather than staying on the legacy fallback forever (MUL-4257).
 	d.batchClaimUnsupported.Store(false)
@@ -209,7 +230,11 @@ func (d *Daemon) runTaskWakeupConnection(ctx context.Context, runtimeIDs []strin
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- d.readTaskWakeupMessagesForConnection(conn, taskWakeups, wsRPCGeneration)
+		var handlePersonal func(json.RawMessage)
+		if personalEnabled {
+			handlePersonal = func(raw json.RawMessage) { d.personal.handle(heartbeatCtx, raw, sendFrame) }
+		}
+		errCh <- d.readWakeupFrames(conn, taskWakeups, wsRPCGeneration, handlePersonal)
 	}()
 
 	// Defer cleanup must shut goroutines down in this order:
@@ -380,6 +405,10 @@ func (d *Daemon) readTaskWakeupMessages(conn *websocket.Conn, taskWakeups chan<-
 }
 
 func (d *Daemon) readTaskWakeupMessagesForConnection(conn *websocket.Conn, taskWakeups chan<- taskWakeup, wsRPCGeneration uint64) error {
+	return d.readWakeupFrames(conn, taskWakeups, wsRPCGeneration, nil)
+}
+
+func (d *Daemon) readWakeupFrames(conn *websocket.Conn, taskWakeups chan<- taskWakeup, wsRPCGeneration uint64, handlePersonal func(json.RawMessage)) error {
 	d.configureTaskWakeupReadLiveness(conn)
 	for {
 		_, raw, err := conn.ReadMessage()
@@ -395,6 +424,10 @@ func (d *Daemon) readTaskWakeupMessagesForConnection(conn *websocket.Conn, taskW
 			continue
 		}
 		switch msg.Type {
+		case personalroute.Request:
+			if handlePersonal != nil {
+				handlePersonal(msg.Payload)
+			}
 		case protocol.EventDaemonTaskAvailable:
 			var payload protocol.TaskAvailablePayload
 			if len(msg.Payload) > 0 {
