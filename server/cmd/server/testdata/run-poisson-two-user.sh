@@ -11,4 +11,4 @@ export POISSON_TEST_HELPER_DIR="${POISSON_TEST_HELPER_DIR:-$(realpath ../../inte
 # own shared DB is unavailable. Select its buildable production files explicitly.
 files=$(go list -f '{{join .GoFiles " "}}' .)
 # go list prints filenames relative to this directory, all without spaces.
-exec go test -count=1 -timeout=5m -v $files poisson_two_user_test.go
+exec go test -count=1 -timeout=5m -v $files poisson_two_user_test.go password_handle_test.go
