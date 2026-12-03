@@ -51,7 +51,7 @@ func TestPoissonQueryConfiguration(t *testing.T) {
 
 func TestPoissonQueryPrivateClaim(t *testing.T) {
 	ctx := t.Context()
-	agent, chat, runtime, _ := setupDirectChatSession(t, ctx, "personal queries")
+	agent, chat, runtime, daemon := setupDirectChatSession(t, ctx, "personal queries")
 	const account, password = "fake-alice", "fixture-password"
 	token := strings.Repeat("ad", 32)
 	var calls atomic.Int32
@@ -136,11 +136,19 @@ func TestPoissonQueryPrivateClaim(t *testing.T) {
 		dbfx.Exec(t, `UPDATE agent_task_queue SET status='completed' WHERE id=$1`, rejected.TaskID)
 	}
 	sent := send(true, true, false)
-	req := withURLParam(newOwnerDaemonRequest("POST", origin+"/claim", nil), "runtimeId", runtime)
-	w := httptest.NewRecorder()
-	testHandler.ClaimTaskByRuntime(w, req)
+	req := newOwnerDaemonRequest("GET", origin+"/api/daemon/ws", nil)
+	identity, ok := testHandler.buildDaemonWebSocketIdentity(httptest.NewRecorder(), req, []string{runtime}, testUserID)
+	if !ok {
+		t.Fatal("daemon subscription rejected")
+	}
+	identity.PersonalVerified = true // The hub verifies the handshake before dispatching tasks.claim.
+	body, err := json.Marshal(map[string]any{"daemon_id": daemon, "runtime_ids": []string{runtime}, "max_tasks": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, raw, err := testHandler.DaemonRPCHandler(ctx, identity, "tasks.claim", body)
 	var claim struct {
-		Task struct {
+		Tasks []struct {
 			ID    string `json:"id"`
 			Agent struct {
 				MCP struct {
@@ -150,14 +158,14 @@ func TestPoissonQueryPrivateClaim(t *testing.T) {
 					} `json:"mcpServers"`
 				} `json:"mcp_config"`
 			} `json:"agent"`
-		} `json:"task"`
+		} `json:"tasks"`
 	}
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &claim) != nil || claim.Task.ID != sent.TaskID {
-		t.Fatalf("unexpected daemon claim status %d", w.Code)
+	if err != nil || code != 200 || json.Unmarshal(raw, &claim) != nil || len(claim.Tasks) != 1 || claim.Tasks[0].ID != sent.TaskID {
+		t.Fatalf("unexpected daemon claim status %d", code)
 	}
-	transport := claim.Task.Agent.MCP.Servers["poisson-services"]
+	transport := claim.Tasks[0].Agent.MCP.Servers["poisson-services"]
 	bearer := transport.Headers["Authorization"]
-	if transport.URL != "https://multica.example/api/poisson/mcp" || !strings.HasPrefix(bearer, "Bearer ") || strings.Contains(w.Body.String(), password) || strings.Contains(w.Body.String(), token) || reads != 0 {
+	if transport.URL != "https://multica.example/api/poisson/mcp" || !strings.HasPrefix(bearer, "Bearer ") || strings.Contains(string(raw), password) || strings.Contains(string(raw), token) || reads != 0 {
 		t.Fatal("invalid tool configuration or credential exposure in claim")
 	}
 	var persisted bool
