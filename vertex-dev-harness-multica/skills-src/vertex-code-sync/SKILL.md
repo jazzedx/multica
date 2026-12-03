@@ -8,6 +8,10 @@ metadata:
 
 # 将 Gitea 合入内容同步到 GitLab 个人分支
 
+**前提条件：须经用户明确同意后才触发本流程。** Gitea 合入完成后，不自动发起 GitLab 同步。只有在用户明确提出需要同步到内网时，才执行以下步骤。
+
+**内网中转说明。** 公司 GitLab（`https://gl.poissonsoft.com`）和 DevOps 系统（`https://devops.poissonsoft.com`）均位于内网，无法从外部直接访问。智能体绑定的运行时机器已同时接入内网和开发机 `d4-cad-ai-agent-07`，承担两个网络的中转：指令在该运行时上执行时，既可通过 SSH 操作开发机上的聚合仓，也可直接访问内网的 GitLab、RBT（`https://rb.poissonsoft.com`）和 DevOps。所有内网操作——push 个人分支到 GitLab、发布 RBT 评审、调用 DevOps 触发构建与合入——都在该运行时上执行，不能在其他无内网连通的环境里直接完成。智能体负责在运行时上执行这些操作并回读任务 ID、MR 编号和最终 SHA，只记录已取得的证据。
+
 请工单发起人在 Multica 网页中直接私聊代码同步智能体。成员在「个人设置 → 泊松域账号」维护自己的绑定。只使用该次私聊的 `poisson-services` 工具。私聊工具缺失、绑定失效或认证失败时，报告阻塞。不要从聊天、工单、环境变量、文件、SSH、Git 凭据助手、终端或其他智能体取得登录信息。
 
 1. 读取 `vertex-code-submit` 的交接，取得聚合仓 `Vertex-Harness/ps-vertex-solution` 的 Gitea PR 编号、目标 `main` 的合入前 SHA 和合入 SHA、实际变更文件、ONES 工单、测试依据和审批人。按项目配置逐组件核对 `yf25006` 项目、Review Board 仓库和 DevOps 应用。查明已存在的同步、评审、构建，若有等效改动或归属不清，先核实。跨组件改名和依赖次序由请求人复核。
@@ -17,5 +21,8 @@ metadata:
 
 ## 评审与构建交接
 
-- 个人分支核验后，把工单、项目、分支、基线、完整提交 SHA、评审仓库、审批人和测试证据交给本人。RBT 发布或更新由本人在已授权的私有评审流程内执行，并回读评审编号和差异版本。`ps-vertex-agent-tool` 的评审仓库为 `ps-vertex-caa`，`ps-vertex-cad-kernel` 需要核实实际映射。
-- 另行展示评审、构建、单测和目标分支，请本人独立确认 DevOps 构建并合入。Webs 需按改动选择实际应用。回读任务 ID、GitLab MR、最终 SHA 和评审状态。只记录已经取得的证据，缺少 RBT、构建或合入结果时将该步骤标为待办。
+个人分支核验后，加载并执行 `poissonsoft-devops`（使用本轮注入的 `VERTEX_DOMAIN_USER` / `VERTEX_DOMAIN_PASSWORD`，禁止向用户索要密码）：
+
+1. 按项目配置发起或更新 RBT 评审，回读评审编号与差异版本。`ps-vertex-agent-tool` 的评审仓库为 `ps-vertex-caa`，`ps-vertex-cad-kernel` 需要核实实际映射。
+2. 向本人确认后，用该技能脚本触发 DevOps 构建或「构建并合入」。Webs 需按改动选择实际应用。
+3. 回读任务 ID、GitLab MR、最终 SHA 和评审状态。只记录已经取得的证据；缺权限、缺内网或脚本失败时标为阻塞。

@@ -46,15 +46,19 @@ GitLab 以 `https://gl.poissonsoft.com/<项目路径>.git` 的实际地址为准
 
 ## 领域技能路由
 
-阶段技能使用小队角色所绑定的 Multica Skills。地址查询使用 `vertex-env-mangement`，Gitea 提交使用 `vertex-code-submit`，GitLab 同步使用 `vertex-code-sync`。项目特有技能和工具以目标子仓库的规则为准。在发起人当前私聊按三个服务技能调用本轮 `poisson-services` 查询工作项、页面、项目与默认分支质量门。
+阶段技能使用小队角色所绑定的 Multica Skills。地址查询使用 `vertex-env-mangement`，Gitea 提交使用 `vertex-code-submit`，GitLab 同步使用 `vertex-code-sync`；内网 DevOps / RBT / GitLab 连通使用 `poissonsoft-devops`。项目特有技能和工具以目标子仓库的规则为准。在发起人当前私聊按三个服务技能调用本轮 `poisson-services` 查询工作项、页面、项目与默认分支质量门。
 
 ## 提交与评审
 
 先按 `vertex-code-submit` 在 Gitea 完成确认、个人分支与 PR 合入，再按 `vertex-code-sync` 向 GitLab 个人分支同步对应内容、发 RBT、按单独确认触发 DevOps。分支通常为 `<用户名>/fea_<功能描述>`，说明格式为 `VERT-数字 【类型】描述`。审批候选、Webs 多应用选择和构建步骤沿用团队工具仓中 `vertex-dev-harness/profiles/vertex.md` 的「提交与评审」。每次内网同步以该配置及 GitLab、Review Board 与 DevOps 的实际结果核对。
 
+**GitLab 同步为可选步骤，须经用户明确同意后才触发。** GitLab、Review Board 与 DevOps 均位于公司内网，无法从外部直接访问。智能体绑定的运行时机器同时接入内网和开发机网络（既连 `d4-cad-ai-agent-07`，也连内网），承担两个网络的中转：指令在该运行时上执行时，既可通过 SSH 操作开发机上的聚合仓，也可直接访问内网的 GitLab、RBT 和 DevOps。Gitea 合入完成后，不主动发起 GitLab 同步；只有在用户明确提出需要同步到内网时，才按 `vertex-code-sync` 的流程在该运行时上执行同步、发 RBT 和触发 DevOps 构建。
+
 ## 验证环境
 
 开发与模块自测在目标开发机已确认的子项目内运行。开发还原依赖时按子项目锁文件执行。前端用户端已经有 `/data/vertex/ps-vertex-solution/ps-vertex-webs/apps/ps-vertex-ui-vue3` 的 Vite 预览，监听 `127.0.0.1:15173`，从本人授权的 SSH 连接转发。用 `tmux list-panes -a` 和当前服务的 HTTP 响应复核工作目录和目标。并行开发时保持各自的 Git 工作树，验证环境切换按工单串行。
+
+**部署验证顺序（强制）。** 所有产品代码改动都在 `d4-cad-ai-agent-07:/data/vertex/ps-vertex-solution` 下开发。每个开发任务完成后，主动触发受影响模块的构建部署，使代码修改实时在服务器上生效（以 `Vertex-V4-CAD` 工作树和 `:82` 开发入口为准），通过实际运行版本、受影响接口或 UI 冒烟确认效果。**服务器上验证确认无误后，才允许合入 Gitea 聚合仓主干**；验证不通过时修复并重新部署验证，不发起合入。
 
 共享 `:82` 开发入口依赖 `Vertex-V4-CAD` 工作树的在线进程。该工作树的 `vertex-harness` 远端指向本流水线的 Gitea 聚合仓。部署前核对两个工作树基线和变更，使用受影响模块现有启动机制更新指定版本。部署后通过实际运行版本、受影响接口或 UI 进行冒烟，再把依据交给验收角色。CAD 真机验证仅使用个人已获得访问权且本轮明确允许的设备。
 

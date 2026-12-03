@@ -30,6 +30,7 @@ Multica 小队使用的 15 个技能全部在本目录 `skills-src/` 归档，�
 | [vertex-code-audit](skills-src/vertex-code-audit/SKILL.md) | 可选代码审计 |
 | [vertex-code-submit](skills-src/vertex-code-submit/SKILL.md) | 提交到 Gitea 并联 PR |
 | [vertex-code-sync](skills-src/vertex-code-sync/SKILL.md) | Gitea 改动同步到 GitLab，走 RBT 与 DevOps |
+| [poissonsoft-devops](skills-src/poissonsoft-devops/SKILL.md) | 域账号打通 DevOps / RBT / GitLab |
 | [vertex-env-mangement](skills-src/vertex-env-mangement/SKILL.md) | 环境地址与账号查询，密码指向 ONES |
 | [ui-prototype](skills-src/ui-prototype/SKILL.md) | 界面原型 |
 | [ui-ux-design](skills-src/ui-ux-design/SKILL.md) | 界面设计评审 |
