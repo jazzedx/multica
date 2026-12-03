@@ -31,7 +31,17 @@ func TestPasswordHandleFirstLogin(t *testing.T) {
 	var router http.Handler
 	site := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { router.ServeHTTP(w, r) }))
 	defer site.Close()
+	plain := httptest.NewServer(site.Config.Handler)
+	defer plain.Close()
+	httpOrigin := strings.Replace(plain.URL, "127.0.0.1", "localhost", 1)
 	t.Setenv("FRONTEND_ORIGIN", site.URL)
+	t.Setenv("MULTICA_PUBLIC_URL", site.URL)
+	t.Setenv("MULTICA_APP_URL", site.URL)
+	t.Setenv("MULTICA_HTTP_PASSWORD_ORIGIN", httpOrigin)
+	t.Setenv("MULTICA_ALLOW_HTTP_PASSWORD_LOGIN", "true")
+	t.Setenv("CORS_ALLOWED_ORIGINS", site.URL+","+httpOrigin)
+	t.Setenv("MULTICA_POISSON_ACCOUNT_KEY", poissonKey())
+	t.Setenv("MULTICA_POISSON_ACCOUNT_KEY_FILE", "")
 	hub := realtime.NewHub()
 	go hub.Run()
 	router, _ = NewRouterWithOptions(pool, hub, events.New(), analytics.NoopClient{}, nil, RouterOptions{})
@@ -142,4 +152,37 @@ func TestPasswordHandleFirstLogin(t *testing.T) {
 	browser.request(t, "POST", "/api/workspaces/"+own.ID+"/members", own.ID, "", map[string]string{"email": logged.User.Email, "role": "member"}, 400, nil)
 	browser.request(t, "POST", "/auth/password/login", "", "", map[string]string{"identifier": handle, "password": next}, 401, nil)
 	browser.request(t, "POST", "/auth/password/login", "", "", map[string]string{"identifier": handle, "password": rotate["new_password"]}, 200, nil)
+
+	for _, tc := range []struct {
+		name, origin   string
+		secure         bool
+		settingsStatus int
+	}{{"HTTPS", site.URL, true, 200}, {"HTTP", httpOrigin, false, 503}} {
+		t.Run(tc.name, func(t *testing.T) {
+			base, _ := cookiejar.New(nil)
+			member := poissonClient{&http.Client{Transport: site.Client().Transport, Jar: base}, tc.origin}
+			id := "fresh-" + tc.name
+			path := "/auth/password/"
+			var pending result
+			startCookies := member.request(t, "POST", path+"start", "", "", map[string]string{"identifier": id}, 201, &pending)
+			if !pending.Change || pending.Temp == "" {
+				t.Fatal("missing temporary password")
+			}
+			temporaryCookies := member.request(t, "POST", path+"login", "", "", map[string]string{"identifier": id, "password": pending.Temp}, 200, nil)
+			member.request(t, "GET", "/api/me", "", "", nil, 401, nil)
+			if len(startCookies)+len(temporaryCookies) != 0 {
+				t.Fatal("issued cookies before password rotation")
+			}
+			fresh := poissonKey()
+			cookies := member.request(t, "POST", path+"first-change", "", "", map[string]string{"identifier": id, "current_password": pending.Temp, "new_password": fresh}, 200, nil)
+			checkPasswordCookies(t, cookies, tc.secure)
+			member.request(t, "GET", "/api/me", "", "", nil, 200, nil)
+			member.request(t, "GET", "/api/me/poisson-account", "", "", nil, tc.settingsStatus, nil)
+			if !tc.secure {
+				member.request(t, "PUT", "/api/me/poisson-account", "", "", map[string]string{"username": "synthetic", "password": poissonKey()}, 503, nil)
+			}
+			member.request(t, "POST", path+"login", "", "", map[string]string{"identifier": id, "password": pending.Temp}, 401, nil)
+			member.request(t, "POST", path+"login", "", "", map[string]string{"identifier": id, "password": fresh}, 200, nil)
+		})
+	}
 }

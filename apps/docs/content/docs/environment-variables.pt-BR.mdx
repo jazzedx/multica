@@ -73,6 +73,7 @@ A adição de chaves de dados protegidas por KMS, rotação, rollout e rollback 
 | `MULTICA_AUTH_MODE` | `email` | Seleciona códigos por e-mail (`email`) ou senhas para membros existentes (`password`). |
 | `MULTICA_ALLOW_NEW_HANDLES` | `false` | Permite novos cadastros com nome de usuário no modo de senha. |
 | `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN` | `false` | Permite login com a senha do aplicativo na origem HTTP exata configurada. |
+| `MULTICA_HTTP_PASSWORD_ORIGIN` | — | Origem HTTP adicional opcional com outro nome de host. Requer `FRONTEND_ORIGIN` em HTTPS e `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. |
 | `FRONTEND_ORIGIN` | vazio | Origem do frontend acessada pelos usuários; usada para CORS, cookies e links de convite |
 | `MULTICA_APP_URL` | recai em `FRONTEND_ORIGIN` | URL web acessível pelo usuário; usada pelo login da CLI e links de vinculação de conta |
 | `MULTICA_PUBLIC_URL` | vazio | URL pública da API; usada para URLs de webhook e instruções de conexão de runtimes |

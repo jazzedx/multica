@@ -73,6 +73,7 @@ Adding KMS-wrapped data keys, rotation, rollout, and rollback (`./agent_secrets 
 | `MULTICA_AUTH_MODE` | `email` | Selects email codes (`email`) or passwords for existing members (`password`). |
 | `MULTICA_ALLOW_NEW_HANDLES` | `false` | Enables first-time registration by username in password mode. |
 | `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN` | `false` | Allows application password sign-in over HTTP at the exact configured origin. |
+| `MULTICA_HTTP_PASSWORD_ORIGIN` | — | Optional second HTTP sign-in origin on a different hostname. Requires an HTTPS `FRONTEND_ORIGIN` and `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. |
 | `FRONTEND_ORIGIN` | empty | Frontend origin users visit; used for CORS, cookies, and invitation links |
 | `MULTICA_APP_URL` | falls back to `FRONTEND_ORIGIN` | User-reachable web URL; CLI sign-in and account-link URLs use it |
 | `MULTICA_PUBLIC_URL` | empty | Public API URL; used for webhook URLs and runtime connection instructions |

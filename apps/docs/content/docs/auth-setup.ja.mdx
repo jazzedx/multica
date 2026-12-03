@@ -14,6 +14,8 @@ Multica はデフォルトでメール認証コードによるログインを使
 
 SSH ポート転送を使う場合は `FRONTEND_ORIGIN` に `http://127.0.0.1:3000` などブラウザで開く正確なアドレスを指定し、`MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true` を明示します。ログイン後もトンネルを使用してください。プロキシは元のホストとポートを保持するか、`MULTICA_TRUSTED_PROXIES` のアドレスから接続して `X-Forwarded-Host` を上書きします。Poisson の認証情報には HTTPS が必要です。
 
+通常の HTTP ログインも提供するには、別のホスト名の正確な HTTP オリジンを `MULTICA_HTTP_PASSWORD_ORIGIN` に設定し、`MULTICA_ALLOW_HTTP_PASSWORD_LOGIN` を有効にします。`CORS_ALLOWED_ORIGINS` に両方のオリジンを指定してください。個人の Poisson 認証情報を使うメンバーは初回から毎回 HTTPS でログインしてください。
+
 モードを切り替える前に、プライベートランタイムのサービスアカウントと CLI プロファイルで認証情報を確認します。有効な `mul_` PAT は切り替え後もパスワード変更後も使えます。ユーザーセッションの JWT を使っているデーモンには認証情報の変更が必要です。所有者が **設定 → API トークン** で PAT を作成し、ランタイムホストで `multica login --token` のプロンプトに入力します。実行中の作業がないときに `multica daemon restart` を実行し、再接続を確認します。所有者の PAT 一覧だけではデーモンの認証情報を特定できません。
 
 承認したメンバーごとに有効化コードを発行します。`DATABASE_URL` を設定したバックエンドコンテナ内で、保存済みの完全なメールアドレスをそのまま指定し、新しいファイル名を使用します。

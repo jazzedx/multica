@@ -14,6 +14,8 @@ For an existing self-hosted instance, set `MULTICA_AUTH_MODE=password` and set `
 
 For a site reached through SSH port forwarding, use the exact browser address, for example `FRONTEND_ORIGIN=http://127.0.0.1:3000`, and explicitly set `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. Use the tunnel for the entire session. A proxy must preserve the browser host and port, or overwrite `X-Forwarded-Host` when it connects from `MULTICA_TRUSTED_PROXIES`. Poisson account credentials require HTTPS.
 
+To keep ordinary HTTP sign-in alongside HTTPS, set `MULTICA_HTTP_PASSWORD_ORIGIN` to the exact HTTP origin on a different hostname and enable `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN`. Include both origins in `CORS_ALLOWED_ORIGINS`. Members who use personal Poisson credentials should use HTTPS for first sign-in and all subsequent sessions.
+
 Before switching modes, check the private runtime under its service account and CLI profile. A valid `mul_` PAT survives the switch and password changes. A daemon using a human session JWT must switch credentials. Create an owner PAT under **Settings → API Token**, enter it at the `multica login --token` prompt on the runtime host, then use `multica daemon restart` when the runtime is idle and verify that it reconnects. The owner's PAT list alone does not identify the running daemon's credential.
 
 Issue one activation code per approved member. Run this in the backend container with its `DATABASE_URL`, using the full email exactly as stored and a new output file.

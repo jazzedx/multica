@@ -1031,7 +1031,7 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	// resolved above for the invoke gate.
 	// Stamp only the session owner's verified browser send. Auth middleware has
 	// already validated cookie CSRF and resolved the member's identity.
-	if h.poissonQuery != nil && actorType == "member" && h.PoissonRequestHTTPS(r) {
+	if h.poissonQuery != nil && actorType == "member" && h.secureBrowserRequest(r) {
 		if uid, verified := poissonVerifiedBrowserUser(r); verified && uid == actorID && uid == userID {
 			r = r.WithContext(service.WithPrivateQuerySender(r.Context(), uid))
 		}

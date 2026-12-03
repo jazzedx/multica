@@ -25,6 +25,27 @@ func (h *Handler) passwordHTTPHost(r *http.Request) string {
 	return r.Host
 }
 
+func (h *Handler) ordinaryPasswordHTTP(r *http.Request) bool {
+	if !auth.PasswordHTTPAllowed() || h.requestScheme(r) != "http" {
+		return false
+	}
+	origin := auth.SecondaryPasswordOrigin()
+	if origin == "" {
+		origin = auth.PasswordOrigin()
+	}
+	return strings.EqualFold(h.passwordHTTPHost(r), strings.TrimPrefix(origin, "http://"))
+}
+
+// PasswordCookiePolicy carries the approved HTTP exception through login, logout and renewal.
+func (h *Handler) PasswordCookiePolicy(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h.ordinaryPasswordHTTP(r) {
+			r = auth.WithHTTPPasswordCookies(r)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (h *Handler) passwordBody(w http.ResponseWriter, r *http.Request, out any) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	origin := auth.PasswordOrigin()
@@ -32,11 +53,11 @@ func (h *Handler) passwordBody(w http.ResponseWriter, r *http.Request, out any) 
 		writeError(w, 503, "password login unavailable")
 		return false
 	}
-	transportAllowed := h.PoissonRequestHTTPS(r)
-	if auth.PasswordHTTPAllowed() {
-		transportAllowed = strings.EqualFold(h.passwordHTTPHost(r), strings.TrimPrefix(origin, "http://"))
+	if secondary := auth.SecondaryPasswordOrigin(); secondary != "" && r.Header.Get("Origin") == secondary {
+		origin = secondary
 	}
-	if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != origin || !transportAllowed {
+	scheme, host, _ := strings.Cut(origin, "://")
+	if len(r.Header.Values("Origin")) != 1 || r.Header.Get("Origin") != origin || scheme != h.requestScheme(r) || !strings.EqualFold(host, h.passwordHTTPHost(r)) {
 		writeError(w, 403, "configured sign-in origin required")
 		return false
 	}
@@ -134,17 +155,17 @@ func (h *Handler) PasswordLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) completePasswordLogin(w http.ResponseWriter, r *http.Request, u db.User, version string) {
-	token, err := h.issueSessionJWT(u, !auth.PasswordHTTPAllowed() && h.PoissonRequestHTTPS(r), version)
+	token, err := h.issueSessionJWT(u, h.secureBrowserRequest(r), version)
 	if err != nil {
 		writeError(w, 503, "sign-in unavailable")
 		return
 	}
-	if err := auth.SetAuthCookies(w, token); err != nil {
-		auth.ClearAuthCookies(w)
+	if err := auth.SetRequestAuthCookies(w, r, token); err != nil {
+		auth.ClearAuthCookies(w, r)
 		writeError(w, 503, "sign-in unavailable")
 		return
 	}
-	if h.CFSigner != nil && !auth.PasswordHTTPAllowed() {
+	if h.CFSigner != nil && h.secureBrowserRequest(r) {
 		for _, cookie := range h.CFSigner.SignedCookies(time.Now().Add(auth.AuthTokenTTL())) {
 			http.SetCookie(w, cookie)
 		}
@@ -241,6 +262,6 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 401, "session expired")
 		return
 	}
-	auth.ClearAuthCookies(w)
+	auth.ClearAuthCookies(w, r)
 	w.WriteHeader(204)
 }

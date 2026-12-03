@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -248,10 +249,29 @@ func verifyCSRFToken(presented string, sign func(nonce []byte) []byte) bool {
 	return hmac.Equal(sign(nonce), sig)
 }
 
+type httpPasswordCookieKey struct{}
+
+// WithHTTPPasswordCookies is called after the trusted transport and ordinary HTTP host match.
+func WithHTTPPasswordCookies(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), httpPasswordCookieKey{}, true))
+}
+
+func requestSecureCookies(r *http.Request) bool {
+	plain, _ := r.Context().Value(httpPasswordCookieKey{}).(bool)
+	return !plain && isSecureCookie()
+}
+
+func SetRequestAuthCookies(w http.ResponseWriter, r *http.Request, token string) error {
+	return setAuthCookies(w, token, requestSecureCookies(r))
+}
+
 // SetAuthCookies sets the HttpOnly auth cookie and both readable CSRF cookies
 // on the response.
 func SetAuthCookies(w http.ResponseWriter, token string) error {
-	secure := isSecureCookie()
+	return setAuthCookies(w, token, isSecureCookie())
+}
+
+func setAuthCookies(w http.ResponseWriter, token string, secure bool) error {
 	domain := cookieDomain()
 	ttl := AuthTokenTTL()
 	now := time.Now()
@@ -307,9 +327,9 @@ func SetAuthCookies(w http.ResponseWriter, token string) error {
 }
 
 // ClearAuthCookies removes the auth cookie and both CSRF cookies.
-func ClearAuthCookies(w http.ResponseWriter) {
+func ClearAuthCookies(w http.ResponseWriter, r *http.Request) {
 	domain := cookieDomain()
-	secure := isSecureCookie()
+	secure := requestSecureCookies(r)
 
 	expire := func(name string, httpOnly bool) {
 		http.SetCookie(w, &http.Cookie{

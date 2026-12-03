@@ -155,7 +155,7 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	if auth.PasswordMode() {
 		config.PasswordAuth = true
 		config.PasswordFirstLogin = h.handleSignupEnabled()
-		config.PasswordHTTPAllowed = auth.PasswordHTTPAllowed()
+		config.PasswordHTTPAllowed = h.ordinaryPasswordHTTP(r)
 		config.AllowSignup = false
 		config.GoogleClientID = ""
 	}

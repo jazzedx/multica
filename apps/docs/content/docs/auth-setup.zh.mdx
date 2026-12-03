@@ -14,6 +14,8 @@ Multica 默认使用邮箱验证码登录，也可以增加 Google OAuth。注�
 
 通过 SSH 端口转发访问时，将 `FRONTEND_ORIGIN` 设为浏览器中的确切地址，例如 `http://127.0.0.1:3000`，并显式设置 `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`。整个会话都通过隧道访问。代理需保留浏览器访问的主机和端口，或从 `MULTICA_TRUSTED_PROXIES` 中的地址连接并覆盖 `X-Forwarded-Host`。Poisson 账号凭据仍需通过 HTTPS 提交。
 
+如需同时保留普通 HTTP 登录，将 `MULTICA_HTTP_PASSWORD_ORIGIN` 设为另一主机名的完整 HTTP 来源，启用 `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN`，并在 `CORS_ALLOWED_ORIGINS` 中列出两个来源。使用个人 Poisson 凭据的成员应始终通过 HTTPS 登录，包括首次登录。
+
 切换模式前，用私有运行时的系统账号和 CLI 配置检查其凭据。有效的 `mul_` PAT 在切换模式或修改密码后仍然有效。使用用户会话 JWT 的守护进程需要更换凭据。用运行时所有者的账号在 **设置 → API 令牌** 创建 PAT，在运行时主机上执行 `multica login --token` 并按提示输入。运行时空闲时执行 `multica daemon restart`，确认重新连接。仅凭所有者的 PAT 列表无法判断守护进程正在使用哪个凭据。
 
 为每位获准使用的成员单独签发激活码。在已配置 `DATABASE_URL` 的后端容器中运行以下命令，使用数据库中原样保存的完整邮箱和新的输出文件名。

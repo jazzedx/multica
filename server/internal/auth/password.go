@@ -24,7 +24,10 @@ const PasswordVersionClaim = "password_version"
 func PasswordMode() bool { return os.Getenv("MULTICA_AUTH_MODE") == "password" }
 
 func PasswordOrigin() string {
-	raw := os.Getenv("FRONTEND_ORIGIN")
+	return passwordOrigin(os.Getenv("FRONTEND_ORIGIN"))
+}
+
+func passwordOrigin(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" || u.User != nil || raw != u.Scheme+"://"+u.Host {
 		return ""
@@ -46,6 +49,9 @@ func ValidatePasswordMode() error {
 	if PasswordOrigin() == "" {
 		return errors.New("password mode requires an exact HTTPS FRONTEND_ORIGIN or explicit staging HTTP opt-in")
 	}
+	if os.Getenv("MULTICA_HTTP_PASSWORD_ORIGIN") != "" && SecondaryPasswordOrigin() == "" {
+		return errors.New("MULTICA_HTTP_PASSWORD_ORIGIN requires an exact opted-in HTTP origin on a different hostname from the primary HTTPS origin")
+	}
 	if secret := strings.TrimSpace(os.Getenv("JWT_SECRET")); len(secret) < 32 || ValidateJWTSecret(secret) != nil {
 		return errors.New("password mode requires a strong JWT_SECRET of at least 32 characters")
 	}
@@ -55,8 +61,22 @@ func ValidatePasswordMode() error {
 	return nil
 }
 
+// SecondaryPasswordOrigin is an optional ordinary HTTP sign-in on a distinct cookie host.
+func SecondaryPasswordOrigin() string {
+	raw := os.Getenv("MULTICA_HTTP_PASSWORD_ORIGIN")
+	if raw == "" || !PasswordMode() || !strings.HasPrefix(passwordOrigin(raw), "http://") {
+		return ""
+	}
+	primary, err := url.Parse(PasswordOrigin())
+	secondary, _ := url.Parse(raw)
+	if err != nil || primary.Scheme != "https" || strings.EqualFold(strings.TrimSuffix(primary.Hostname(), "."), strings.TrimSuffix(secondary.Hostname(), ".")) {
+		return ""
+	}
+	return raw
+}
+
 func PasswordHTTPAllowed() bool {
-	return PasswordMode() && strings.HasPrefix(PasswordOrigin(), "http://")
+	return PasswordMode() && (strings.HasPrefix(PasswordOrigin(), "http://") || SecondaryPasswordOrigin() != "")
 }
 func NewPasswordValid(value string) bool {
 	return utf8.ValidString(value) && utf8.RuneCountInString(value) >= 15 && len(value) <= 1024

@@ -59,7 +59,7 @@ func renewCookieSession(w http.ResponseWriter, r *http.Request, claims jwt.MapCl
 
 	// Headers must be written before the handler starts the response body,
 	// which is why this runs ahead of next.ServeHTTP rather than after.
-	if err := auth.SetAuthCookies(w, token); err != nil {
+	if err := auth.SetRequestAuthCookies(w, r, token); err != nil {
 		slog.Warn("auth: failed to set renewed session cookies", "path", r.URL.Path, "error", err)
 		return r
 	}

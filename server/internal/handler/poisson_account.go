@@ -14,12 +14,37 @@ import (
 // PoissonRequestHTTPS accepts a forwarded scheme only from a configured TLS
 // terminator. A terminator must overwrite the header on every request.
 func (h *Handler) PoissonRequestHTTPS(r *http.Request) bool {
+	return h.requestScheme(r) == "https"
+}
+
+func (h *Handler) requestScheme(r *http.Request) string {
 	peer, ok := parseNetIPAddr(remoteAddrHost(r.RemoteAddr))
 	values := r.Header.Values("X-Forwarded-Proto")
 	if ok && addrInPrefixes(peer, h.cfg.TrustedProxies) && len(values) > 0 {
-		return len(values) == 1 && strings.EqualFold(values[0], "https")
+		if len(values) == 1 {
+			return strings.ToLower(values[0])
+		}
+		return ""
 	}
-	return r.TLS != nil
+	if r.TLS != nil {
+		return "https"
+	}
+	return "http"
+}
+
+func (h *Handler) secureBrowserRequest(r *http.Request) bool {
+	if !h.PoissonRequestHTTPS(r) {
+		return false
+	}
+	if !auth.PasswordMode() {
+		return true
+	}
+	origin := auth.PasswordOrigin()
+	if !strings.HasPrefix(origin, "https://") || !strings.EqualFold(h.passwordHTTPHost(r), strings.TrimPrefix(origin, "https://")) {
+		return false
+	}
+	values := r.Header.Values("Origin")
+	return (len(values) == 0 && auth.IsSafeMethod(r.Method)) || (len(values) == 1 && values[0] == origin)
 }
 
 func poissonVerifiedBrowserUser(r *http.Request) (string, bool) {
@@ -34,7 +59,7 @@ func poissonVerifiedBrowserUser(r *http.Request) (string, bool) {
 
 func (h *Handler) PersonalPoissonAccount(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !h.PoissonRequestHTTPS(r) || h.PoissonAccounts == nil {
+	if !h.secureBrowserRequest(r) || h.PoissonAccounts == nil {
 		writeError(w, http.StatusServiceUnavailable, "secure personal accounts unavailable")
 		return
 	}

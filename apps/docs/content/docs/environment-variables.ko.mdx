@@ -73,6 +73,7 @@ KMS로 래핑된 데이터 키 추가, 키 회전, 롤아웃 및 롤백 절차(`
 | `MULTICA_AUTH_MODE` | `email` | 이메일 인증 코드(`email`) 또는 기존 멤버의 비밀번호(`password`)를 선택합니다. |
 | `MULTICA_ALLOW_NEW_HANDLES` | `false` | 비밀번호 모드에서 사용자 이름으로 새 계정을 만들 수 있습니다. |
 | `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN` | `false` | 설정된 정확한 HTTP 출처에서 앱 비밀번호 로그인을 허용합니다. |
+| `MULTICA_HTTP_PASSWORD_ORIGIN` | — | 다른 호스트 이름을 사용하는 선택적 HTTP 로그인 출처입니다. HTTPS `FRONTEND_ORIGIN`과 `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`가 필요합니다. |
 | `FRONTEND_ORIGIN` | 비어 있음 | 사용자가 접근하는 프런트엔드 origin. CORS, cookie, 초대 링크에 사용 |
 | `MULTICA_APP_URL` | `FRONTEND_ORIGIN`으로 fallback | 사용자가 접근할 수 있는 Web 주소. CLI 로그인과 계정 연결 링크에 사용 |
 | `MULTICA_PUBLIC_URL` | 비어 있음 | 공개 API 주소. webhook URL과 런타임 연결 안내에 사용 |

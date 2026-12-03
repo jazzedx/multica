@@ -14,6 +14,8 @@ Multica 預設使用信箱驗證碼登入，也可以增加 Google OAuth。註�
 
 使用 SSH 連接埠轉送時，將 `FRONTEND_ORIGIN` 設為瀏覽器中的確切位址，例如 `http://127.0.0.1:3000`，並明確設定 `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`。整個工作階段都透過通道連線。代理伺服器須保留瀏覽器使用的主機與連接埠，或從 `MULTICA_TRUSTED_PROXIES` 中的位址連線並覆寫 `X-Forwarded-Host`。Poisson 帳號憑證仍需透過 HTTPS 提交。
 
+若需同時保留一般 HTTP 登入，將 `MULTICA_HTTP_PASSWORD_ORIGIN` 設為另一主機名稱的完整 HTTP 來源，啟用 `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN`，並在 `CORS_ALLOWED_ORIGINS` 列出兩個來源。使用個人 Poisson 憑證的成員應一律透過 HTTPS 登入，包括首次登入。
+
 切換模式前，使用私有執行環境的服務帳號與 CLI 設定檔檢查憑證。有效的 `mul_` PAT 在切換模式或變更密碼後仍然有效。使用使用者工作階段 JWT 的常駐程式需要更換憑證。以擁有者身分在 **設定 → API 權杖** 建立 PAT，在執行主機上執行 `multica login --token` 並依提示輸入。待執行環境閒置時執行 `multica daemon restart`，確認重新連線。僅憑擁有者的 PAT 清單無法判斷常駐程式正在使用哪個憑證。
 
 為每位獲准使用的成員分別核發啟用碼。在已設定 `DATABASE_URL` 的後端容器內執行下列命令，使用資料庫中原樣儲存的完整電子郵件地址及新的輸出檔名。

@@ -14,6 +14,8 @@ Sur une instance auto-hébergée, définissez `MULTICA_AUTH_MODE=password` et do
 
 Pour une redirection de port SSH, utilisez l’adresse exacte du navigateur, par exemple `FRONTEND_ORIGIN=http://127.0.0.1:3000`, et activez `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. Utilisez le tunnel pendant toute la session. Le proxy doit conserver l’hôte et le port du navigateur, ou réécrire `X-Forwarded-Host` depuis une adresse déclarée dans `MULTICA_TRUSTED_PROXIES`. Les identifiants Poisson nécessitent HTTPS.
 
+Pour conserver la connexion HTTP ordinaire en parallèle de HTTPS, indiquez dans `MULTICA_HTTP_PASSWORD_ORIGIN` l’origine HTTP exacte sur un autre nom d’hôte et activez `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN`. Ajoutez les deux origines à `CORS_ALLOWED_ORIGINS`. Les membres qui utilisent leurs identifiants Poisson personnels devraient toujours se connecter en HTTPS, dès leur première connexion.
+
 Avant la bascule, vérifiez les identifiants du runtime privé avec son compte de service et son profil CLI. Un PAT `mul_` valide reste utilisable après la bascule et après un changement de mot de passe. Un daemon utilisant un JWT de session utilisateur doit changer d’identifiant. Créez un PAT du propriétaire sous **Paramètres → Jeton API**, puis saisissez-le à l’invite de `multica login --token` sur l’hôte du runtime. Lorsqu’il est inactif, lancez `multica daemon restart` et vérifiez la reconnexion. La liste des PAT du propriétaire ne suffit pas à identifier le jeton du daemon actif.
 
 Émettez un code par membre autorisé. Dans le conteneur backend configuré avec `DATABASE_URL`, utilisez l’adresse e-mail complète telle qu’elle est enregistrée et un nouveau nom de fichier.

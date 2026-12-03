@@ -73,6 +73,7 @@ MULTICA_PUBLIC_URL=https://api.multica.example.com
 | `MULTICA_AUTH_MODE` | `email` | 选择邮箱验证码（`email`）或已有成员的密码（`password`）。 |
 | `MULTICA_ALLOW_NEW_HANDLES` | `false` | 在密码模式下允许新用户使用用户名注册。 |
 | `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN` | `false` | 允许在配置的确切 HTTP 源上使用应用密码登录。 |
+| `MULTICA_HTTP_PASSWORD_ORIGIN` | — | 可选的第二个 HTTP 登录来源，须使用不同的主机名、HTTPS `FRONTEND_ORIGIN` 和 `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`。 |
 | `FRONTEND_ORIGIN` | 空 | 用户访问的前端 origin；用于 CORS、cookie 和邀请链接 |
 | `MULTICA_APP_URL` | 回退到 `FRONTEND_ORIGIN` | 用户可访问的 Web 地址；CLI 登录和账号绑定链接使用它 |
 | `MULTICA_PUBLIC_URL` | 空 | 公网 API 地址；用于 webhook URL 和运行时连接说明 |

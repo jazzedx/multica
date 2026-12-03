@@ -14,6 +14,8 @@ Na instância auto-hospedada, defina `MULTICA_AUTH_MODE=password` e configure `F
 
 Ao usar encaminhamento de porta por SSH, configure o endereço exato do navegador, por exemplo `FRONTEND_ORIGIN=http://127.0.0.1:3000`, e ative `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. Use o túnel durante toda a sessão. O proxy deve preservar o host e a porta do navegador ou sobrescrever `X-Forwarded-Host` ao se conectar de um endereço em `MULTICA_TRUSTED_PROXIES`. As credenciais do Poisson exigem HTTPS.
 
+Para manter o login HTTP comum junto com o HTTPS, defina `MULTICA_HTTP_PASSWORD_ORIGIN` como a origem HTTP exata em outro nome de host e ative `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN`. Inclua as duas origens em `CORS_ALLOWED_ORIGINS`. Quem usa credenciais pessoais do Poisson deve entrar sempre por HTTPS, desde o primeiro acesso.
+
 Antes de mudar de modo, verifique a credencial do runtime privado usando a conta de serviço e o perfil da CLI do daemon. Um PAT `mul_` válido continua funcionando após a mudança de modo ou de senha. Um daemon que usa um JWT de sessão de usuário precisa trocar de credencial. Crie um PAT do proprietário em **Configurações → Token de API** e insira-o no prompt de `multica login --token` no host do runtime. Quando o runtime estiver ocioso, execute `multica daemon restart` e confirme a reconexão. A lista de PATs do proprietário não identifica a credencial do daemon em execução.
 
 Emita um código para cada membro autorizado. No contêiner do backend configurado com `DATABASE_URL`, use o e-mail completo exatamente como está cadastrado e um novo nome de arquivo.

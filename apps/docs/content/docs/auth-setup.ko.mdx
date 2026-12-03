@@ -14,6 +14,8 @@ Multica는 기본적으로 이메일 인증 코드로 로그인하며 Google OAu
 
 SSH 포트 포워딩을 사용할 때는 `FRONTEND_ORIGIN`에 `http://127.0.0.1:3000`처럼 브라우저에서 여는 정확한 주소를 지정하고 `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`를 설정합니다. 로그인 후에도 터널을 사용하세요. 프록시는 브라우저의 호스트와 포트를 유지하거나 `MULTICA_TRUSTED_PROXIES`에 등록된 주소에서 연결해 `X-Forwarded-Host`를 덮어써야 합니다. Poisson 계정 자격 증명에는 HTTPS가 필요합니다.
 
+일반 HTTP 로그인도 제공하려면 다른 호스트 이름의 정확한 HTTP 출처를 `MULTICA_HTTP_PASSWORD_ORIGIN`에 설정하고 `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN`을 켭니다. 두 출처를 `CORS_ALLOWED_ORIGINS`에 추가하세요. 개인 Poisson 자격 증명을 사용하는 구성원은 첫 로그인을 포함해 항상 HTTPS로 로그인해야 합니다.
+
 모드 전환 전에 비공개 런타임의 서비스 계정과 CLI 프로필에서 자격 증명을 확인합니다. 유효한 `mul_` PAT는 모드 전환과 비밀번호 변경 후에도 사용할 수 있습니다. 사용자 세션 JWT를 쓰는 데몬은 자격 증명을 변경해야 합니다. 소유자가 **설정 → API 토큰** 에서 PAT를 만든 뒤 런타임 호스트에서 `multica login --token`을 실행하고 프롬프트에 입력합니다. 런타임이 유휴 상태일 때 `multica daemon restart`를 실행해 재연결을 확인합니다. 소유자의 PAT 목록만으로는 실행 중인 데몬의 자격 증명을 확인할 수 없습니다.
 
 승인된 멤버마다 활성화 코드를 하나씩 발급합니다. `DATABASE_URL`이 설정된 백엔드 컨테이너에서 저장된 전체 이메일 주소를 그대로 입력하고 새 출력 파일명을 사용합니다.
