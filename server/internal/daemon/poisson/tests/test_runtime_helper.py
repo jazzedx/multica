@@ -8,7 +8,7 @@ import sys
 import unittest
 
 HELPER_DIR = Path(__file__).resolve().parents[1]
-FIXTURE = HELPER_DIR.parents[1] / 'server/cmd/server/testdata/poisson_test_helper.py'
+FIXTURE = HELPER_DIR.parents[2] / 'cmd/server/testdata/poisson_test_helper.py'
 
 
 class RuntimeHelperTests(unittest.TestCase):

@@ -12,9 +12,9 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode
 
-SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
-sys.path.insert(0, str(SCRIPTS))
-import query
+ADAPTERS = Path(__file__).resolve().parents[1] / 'adapters'
+sys.path.insert(0, str(ADAPTERS))
+import ones as query
 
 
 class Reply(io.BytesIO):
@@ -201,7 +201,7 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(self.seen, ['/api/project/auth/login_support'])
 
     def cli(self, *args, **kwargs):
-        return subprocess.run([sys.executable,'-I','-B',str(SCRIPTS/'query.py'),*args], capture_output=True, **kwargs)
+        return subprocess.run([sys.executable,'-I','-B',str(ADAPTERS/'ones.py'),*args], capture_output=True, **kwargs)
 
     def test_help_needs_no_credentials(self):
         p = self.cli('--help', input=b'')

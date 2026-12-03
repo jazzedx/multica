@@ -2,7 +2,7 @@
 
 把 [Vertex 研发方法论](skills-src/vertex-dev-harness/SKILL.md) 迁到 Multica 的工单、小队和 Skills。队长维护验收标准和用户确认，按阶段分派工作。开发在 `d4-cad-ai-agent-07` 执行，经过 Gitea 合入，再按组件同步到公司 GitLab、Review Board 与 DevOps。
 
-- [Multica 小队](http://115.120.248.11:3000/vertex-ai/squads/b63cfc86-e148-4bf2-ae73-9afe5dffbdce)
+- [Multica 小队](https://vertex-harness.poissonsoft.com/vertex-ai/squads/b63cfc86-e148-4bf2-ae73-9afe5dffbdce)
 - [小队角色与技能配置](agents/roles.json) · [Harness 协议](harness-protocol.md) · [Vertex 项目配置](profiles/vertex-multica.md)
 - [Multica 发布目标](multica.json) · [Gitea 聚合仓](http://115.120.248.11:3300/Vertex-Harness/ps-vertex-solution)
 
@@ -62,7 +62,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $connector 'hostname -s 
 
 ## 私有小队重复发布与核验
 
-在完整的工具仓 Git 工作树中执行。发布程序读取本目录 `skills-src/` 的正文与附件。三个个人查询技能仅发布技能正文，服务端代理从源码加载内部查询实现。入口技能的协议与项目配置取自 `harness-protocol.md` 和 `profiles/vertex-multica.md`。`plan` 只生成本地清单，`apply` 为本小队增量创建或更新，`verify` 从 Multica 读回校验。令牌用个人 `MULTICA_TOKEN` 或 `--token-file` 传入。令牌文件由调用者拥有，只允许本人读写。
+在 Multica 仓库的 Git 工作树中执行。发布程序读取本目录 `skills-src/` 的正文与附件。三个个人查询技能只发布技能正文。新版 YRF13311B daemon 在每次调用时启动查询程序，调用结束后程序退出。入口技能的协议与项目配置取自 `harness-protocol.md` 和 `profiles/vertex-multica.md`。`plan` 只生成本地清单，`apply` 为本小队增量创建或更新，`verify` 从 Multica 读回校验。令牌用个人 `MULTICA_TOKEN` 或 `--token-file` 传入。令牌文件由调用者拥有，只允许本人读写。
 
 ```bash
 cd vertex-dev-harness-multica

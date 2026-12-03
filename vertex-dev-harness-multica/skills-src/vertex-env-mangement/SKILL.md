@@ -56,7 +56,7 @@ RDP 端口统一为 `3389`，OpenSSH 端口统一为 `22`，账号统一为 `adm
 
 ## Multica 开发入口
 
-- Multica 工作区 `Vertex-AI`：[登录入口](http://115.120.248.11:3000/)。
+- Multica 工作区 `Vertex-AI`：[登录入口](https://vertex-harness.poissonsoft.com/)。
 - 开发机 `d4-cad-ai-agent-07`，工作区根目录 `/data/vertex`。执行前用 `hostname -s` 和 `pwd -P` 核对主机及路径，再按项目配置确定仓库子目录。若运行时在其他主机，使用调用者授权的 SSH 身份进入开发机。
 - Multica Gitea 仓库：[Vertex-Harness/ps-vertex-solution](http://115.120.248.11:3300/Vertex-Harness/ps-vertex-solution)。按仓库页面实际提供的 clone 地址与绑定标识核对远端。
 

@@ -1,18 +1,12 @@
-"""Synchronous read operations for the shared-identity broker.
-
-For MCP tools/list, return {"tools": list_tools()}. For tools/call, resolve the
-verified caller's username and password in the broker, then pass both separately
-from the JSON arguments. call_tool returns the packaged query's result dict.
-ToolInputError and ToolExecutionError carry messages safe to send to the caller.
-"""
+"""Member-scoped read operations for the Multica daemon."""
 
 import base64
 from copy import deepcopy
 import http.client
-import importlib.util
-from pathlib import Path
 import re
 import ssl
+
+from adapters import confluence as _confluence, ones as _ones, sonarqube as _sonar
 
 
 class ToolInputError(ValueError):
@@ -21,21 +15,6 @@ class ToolInputError(ValueError):
 
 class ToolExecutionError(RuntimeError):
     """The requested read failed, including authentication or identity checks."""
-
-
-def _load_packaged_query(skill):
-    # These standalone scripts have the same basename. Resolve each relative
-    # to this installation so calls cannot select code via cwd or sys.path.
-    path = Path(__file__).resolve().parents[1] / 'skills-src' / skill / 'scripts' / 'query.py'
-    spec = importlib.util.spec_from_file_location(f'vertex_{skill.replace("-", "_")}_query', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_ones = _load_packaged_query('ones-mcp')
-_confluence = _load_packaged_query('confluence-mcp')
-_sonar = _load_packaged_query('sonarqube-mcp')
 
 
 def _confluence_query(username, password, keyword, page_id):

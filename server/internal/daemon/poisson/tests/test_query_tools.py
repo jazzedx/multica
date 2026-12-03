@@ -1,7 +1,7 @@
 """Offline checks for the shared-identity broker's service boundary."""
 
 import base64
-import importlib.util
+import sys
 import json
 import os
 from pathlib import Path
@@ -10,9 +10,8 @@ from unittest.mock import Mock, call, patch
 from urllib.parse import parse_qs, urlsplit
 
 
-spec = importlib.util.spec_from_file_location('query_tools', Path(__file__).resolve().parents[1] / 'query_tools.py')
-tools = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(tools)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import query_tools as tools
 
 
 class QueryToolsTest(unittest.TestCase):
