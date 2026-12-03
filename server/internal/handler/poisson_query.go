@@ -3,16 +3,10 @@ package handler
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
-	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,7 +16,6 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/multica-ai/multica/server/internal/auth"
-	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -34,62 +27,10 @@ var poissonToolList json.RawMessage
 type poissonAccountReader func(context.Context, string) (string, string, error)
 
 type poissonQueryGateway struct {
-	mcpURL, brokerURL, serviceToken, syncAgent string
-	signingKey                                 []byte
-	client                                     *http.Client
-	getAccount                                 poissonAccountReader
-	runtimeID                                  string
-	dispatch                                   func(context.Context, string, []byte) ([]byte, error)
-}
-
-// ConfigurePoissonQuery runs at startup. The public API origin and the private
-// broker destination are operator-controlled and never read from a request.
-func (h *Handler) ConfigurePoissonQuery(publicURL, endpoint, token string, get poissonAccountReader) error {
-	h.poissonQuery = nil
-	if endpoint == "" && token == "" {
-		return nil
-	}
-	parse := func(raw string) (*url.URL, bool) {
-		u, err := url.Parse(raw)
-		return u, err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && !u.ForceQuery && u.RawQuery == "" && u.Fragment == "" && u.RawPath == ""
-	}
-	origin, ok := parse(publicURL)
-	if !ok || (origin.Path != "" && origin.Path != "/") {
-		return errors.New("MULTICA_PUBLIC_URL must be an HTTPS origin")
-	}
-	broker, ok := parse(endpoint)
-	if !ok || broker.Path != "/internal/query" {
-		return errors.New("MULTICA_POISSON_QUERY_URL must be an HTTPS endpoint at /internal/query")
-	}
-	key, err := hex.DecodeString(token)
-	if err != nil || len(key) != 32 || get == nil {
-		return errors.New("a 32-byte hex broker token and account store are required")
-	}
-	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte("multica-poisson-private-query:dispatch:v1"))
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
-	h.poissonQuery = &poissonQueryGateway{
-		mcpURL:    origin.Scheme + "://" + origin.Host + poissonMCPPath,
-		brokerURL: broker.String(), serviceToken: token,
-		signingKey: mac.Sum(nil), getAccount: get, syncAgent: os.Getenv("MULTICA_POISSON_SYNC_AGENT_ID"),
-		client: &http.Client{
-			Transport: transport, Timeout: 35 * time.Second,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
-	}
-	return nil
-}
-
-// ConfigurePoissonRuntimeDispatch binds all personal tools to an operator-pinned runtime.
-// Call at startup, before accepting requests. The callback uses its authenticated daemon channel.
-func (h *Handler) ConfigurePoissonRuntimeDispatch(runtimeID string, dispatch func(context.Context, string, []byte) ([]byte, error)) error {
-	id, err := util.ParseUUID(runtimeID)
-	if h.poissonQuery == nil || err != nil || dispatch == nil {
-		return errors.New("configured gateway, runtime UUID and private dispatch required")
-	}
-	h.poissonQuery.runtimeID, h.poissonQuery.dispatch = util.UUIDToString(id), dispatch
-	return nil
+	mcpURL, syncAgent, runtimeID string
+	signingKey                   []byte
+	getAccount                   poissonAccountReader
+	dispatch                     func(context.Context, string, []byte) ([]byte, error)
 }
 
 func (g *poissonQueryGateway) syncEnabled(run poissonRun) bool {
@@ -264,7 +205,7 @@ var poissonIDs = map[string]*regexp.Regexp{
 	"project_key": regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,400}$`),
 }
 
-// Match the broker's public tool schema before reading the user's password.
+// Match the runtime helper's public tool schema before reading the user's password.
 func poissonArgumentsAllowed(name string, args map[string]json.RawMessage) bool {
 	fields, ok := poissonFields[name]
 	if !ok || (name == "confluence_get_page" && args["page_id"] == nil) || (name == "sonarqube_get_quality_gate" && args["project_key"] == nil) {
@@ -296,7 +237,7 @@ func poissonArgumentsAllowed(name string, args map[string]json.RawMessage) bool 
 }
 
 func (g *poissonQueryGateway) call(ctx context.Context, run poissonRun, name string, args map[string]json.RawMessage) (string, bool) {
-	if (g.syncAgent != "" && g.dispatch == nil) || (g.dispatch != nil && run.Runtime != g.runtimeID) || ((name == syncPreview || name == syncPublish) && !g.syncEnabled(run)) {
+	if g.dispatch == nil || run.Runtime != g.runtimeID || ((name == syncPreview || name == syncPublish) && !g.syncEnabled(run)) {
 		return "Private runtime unavailable.", false
 	}
 	username, password, err := g.getAccount(ctx, run.User)
@@ -311,31 +252,9 @@ func (g *poissonQueryGateway) call(ctx context.Context, run poissonRun, name str
 	if err != nil {
 		return "Invalid query arguments.", false
 	}
-	if g.dispatch != nil {
-		result, err := g.dispatch(ctx, run.Runtime, payload)
-		if err != nil {
-			return "Private runtime operation failed. Check your account and service access.", false
-		}
-		return poissonResult(result)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.brokerURL, bytes.NewReader(payload))
+	result, err := g.dispatch(ctx, run.Runtime, payload)
 	if err != nil {
-		return "Query service unavailable.", false
-	}
-	req.Header.Set("Authorization", "Bearer "+g.serviceToken)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := g.client.Do(req)
-	if err != nil {
-		return "Query service unavailable.", false
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "Query failed. Check your account and service access.", false
-	}
-	const limit = 2 << 20
-	result, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || len(result) > limit {
-		return "Invalid response from query service.", false
+		return "Private runtime operation failed. Check your account and service access.", false
 	}
 	return poissonResult(result)
 }

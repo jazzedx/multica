@@ -1,39 +1,36 @@
-# Multica 个人域账号
+# Multica 成员私聊工具
 
-每个成员在 Multica 的个人设置保存自己的域账号和密码。账号跟随 Multica 用户，在其参加的工作区中共用。成员可以更新或清除自己的设置。对话里的用户名、队长所有者和工作区管理员身份都不能选择另一条个人记录。
+成员在个人设置保存、更新或清除自己的泊松域账号。绑定以 Multica 用户 ID 为主键，在该成员加入的工作区共用。只有经过网页会话验证的本人直接私聊可以调用。每次工具调用重新读取绑定，解除绑定后，已领取的任务也无法再次使用该账号。
 
-## 调用链
+## 从私聊到 YRF13311B
 
-成员在智能体私聊中发出查询。Multica 后端用本次任务的可信身份核对私聊发起人，在调用时读取其最新绑定，再把只读操作交给内网查询服务。只有 Multica 后端和这个服务处理域密码。模型看到的是工具名称、业务参数和查询结果。
+1. Multica 为合格的私聊任务提供 `poisson-services` MCP 工具。后端核对任务、成员、工作区、智能体和运行时，再读取发起人的绑定。
+2. 请求经 YRF13311B 已有 daemon 的认证出站连接抵达 Windows。daemon 按次直接启动私有 `runtime_helper.py`，将一次操作和当前成员账号写入匿名 stdin 管道，关闭写端。成员密码不进入命令行、环境或聊天。helper 输出一个 JSON 结果后退出。模型只能看到工具参数和业务结果。
+3. ONES 工作项、Confluence 页面、SonarQube 项目及质量门、公司 GitLab 均由 YRF13311B 直接通过 TLS 访问。每次操作独立认证。daemon 超时、断线或权限不足时调用失败。
 
-查询服务提供五个操作：查询 ONES 工作项（可限定本人）、搜索 Confluence 页面、按 ID 读取页面、搜索 SonarQube 项目、读取项目默认分支质量门。目标站点固定，默认信任操作系统的证书链。服务端根据每次传入的账号独立登录，查询结束即关闭会话。更改或删除绑定影响后续工具调用，已完成的对话仍按 Multica 的历史记录策略保存。
+## 部署与验收
 
-## 部署内网查询服务
+- 在 Multica 生产配置中设置可信的 HTTPS 公开地址和前端来源。TLS 终止代理须覆盖 `X-Forwarded-Proto`，并把 `MULTICA_TRUSTED_PROXIES` 限制在实际代理。使用独立 `JWT_SECRET`，关闭固定开发验证码，配置可用的邮件投递，由成员完成邮箱验证。
+- 执行数据库迁移。迁移 763 创建 `user_poisson_account`。通过 `MULTICA_POISSON_ACCOUNT_KEY_FILE` 或 `MULTICA_POISSON_ACCOUNT_KEY` 提供专用 32 字节密钥，支持 hex 和标准 Base64。将数据库备份和加密密钥分开保管。
+- 在后端固定 YRF13311B 的 runtime UUID。需要同步时另设 `MULTICA_POISSON_SYNC_AGENT_ID` 为代码同步智能体的 UUID。`GET /api/poisson/health` 可核对配置，站点连通性和成员真实权限需通过私聊验收。
+- 随现有 daemon 分发私有 Python 环境、`personal-connections/{runtime_helper.py,gitlab_sync.py,query_tools.py}` 和 `skills-src/{ones-mcp,confluence-mcp,sonarqube-mcp}/scripts/query.py`，保留相对路径并安装 `requirements.txt`。运行账户必须信任公司 TLS 证书。把解释器、辅助模块、源仓令牌和子进程管道与模型终端账户隔离。安装路径和工作目录由管理员控制。
+- daemon 使用固定解释器及脚本绝对路径，按 `python -I -B <脚本>` 启动。stdin 至多 32 KiB，stdout 至多 2 MiB。错误退出不得向模型返回 stderr；日志、APM 和崩溃转储不得收录凭据或请求正文。
+- 用两名有不同权限的成员并发查询自己的工作项、页面和项目，检查换绑与解绑。运行时断线、错误 runtime、工单评论、频道和未验邮箱都应无法借用个人账号。
 
-选择一台能验证三个泊松站点 TLS 证书、且允许 Multica 后端通过 HTTPS 访问的机器。仓库中的 `personal-connections` 与 `skills-src` 须保持当前相对路径。用独立的服务身份运行，凭据文件和数据库加密密钥分别管理。共享智能体的 shell 运行身份不能读取它们。
+## GitLab 同步
 
-1. 在连接服务上安装 Python 3.10 或以上，在独立虚拟环境中执行 `python -m pip install -r requirements.txt`。
-2. 生成一个 32 字节随机数的十六进制编码，作为专用服务令牌。将其写入服务账户专用文件，POSIX 权限设为 `0600`，Windows 使用仅服务账户可读的 ACL。设置环境变量 `POISSON_BROKER_TOKEN_FILE` 指向这个文件。通过部署密钥管理系统给 Multica 后端注入相同的 `MULTICA_POISSON_BROKER_TOKEN`。
-3. 从 `personal-connections` 目录运行 `waitress-serve --listen=127.0.0.1:8789 --threads=8 --call broker:from_environment`，以服务管理器保持运行。
-4. 在同机受信任 HTTPS 反向代理上，只向 Multica 后端开放 `/internal/query`，转发到上述回环端口。平台必须信任代理证书；使用企业 CA 时将其加入平台证书库。关闭代理与 APM 的请求正文、授权头捕获。后端的 `MULTICA_POISSON_QUERY_URL` 设为这个完整 HTTPS 地址。
-5. 在 Multica 后端的实际网络命名空间中验证内网连接服务入口。无令牌的空 JSON POST 应返回 `401`。这是路由和 TLS 探测，真实服务登录需在成员私聊中验证。
+`gitlab_sync_preview` 读取 `Vertex-Harness/ps-vertex-solution` 已合入 `main` 的双亲 merge commit，逐组件列出增删改、GitLab 基线、目标个人分支和预计提交 SHA。本人在同一网页私聊另发 `CONFIRM GITLAB SYNC <摘要>` 后，`gitlab_sync_publish` 才能创建个人分支并回读远端 SHA。每次确认只消费一次。现有分支必须精确匹配，冲突、非普通文件和超限内容需人工处理。评审、构建及合入另行授权。
 
-## 上线顺序
+配置仅记载 Gitea 的明文站点 `http://115.120.248.11:3300`。YRF13311B 的站点批准私有 Gitea API 入口待提供并验证。就绪前保持 `POISSON_SYNC_GITEA_ORIGIN` 未设置。可接受的入口是获准的 HTTPS 根地址，或由既有受信 SSH 连接独占的 `http://127.0.0.1:<端口>`。回环转发需固定 SSH 主机密钥，并保证隧道断开时端口不能被其他进程接管。私有源仓可通过 `POISSON_SYNC_GITEA_TOKEN_FILE` 指定只读令牌文件，Windows ACL 仅授权受信 daemon 账户。成员 GitLab 账号仅用于公司 GitLab。
 
-- `APP_ENV` 使用生产环境，`MULTICA_PUBLIC_URL`、`MULTICA_APP_URL` 和 `FRONTEND_ORIGIN` 使用可信 HTTPS。TLS 在代理终止时，`MULTICA_TRUSTED_PROXIES` 只包含实际代理的来源地址，代理覆盖 `X-Forwarded-Proto`。关闭固定的 `MULTICA_DEV_VERIFICATION_CODE`，使用独立且足够强的 `JWT_SECRET`。配置实际可用的 `SMTP_HOST` 或 `RESEND_API_KEY`，成员重新完成个人邮箱验证。已有开发环境会话无法获取个人查询授权。
-- 从本仓库的部署分支构建。个人设置、任务授权和内网调用均随 Multica 源码维护。数据库迁移 763 创建以成员 ID 为主键的 `user_poisson_account` 表。通过 `MULTICA_POISSON_ACCOUNT_KEY_FILE` 或 `MULTICA_POISSON_ACCOUNT_KEY` 提供专用 32 字节加密密钥，二选一，支持 hex 或标准 Base64。该密钥和查询服务令牌分别生成；数据库备份与密钥分开管理。构建前端与后端，以验证后的镜像部署。
-- 查询 `GET /api/poisson/health` 的配置状态，再用两个独立的 Multica 成员各自绑定有不同权限的测试域账号。两人同时私聊同一智能体查“我负责的工作项”，并各自查询一个已知权限不同的页面和项目。换工作区复查，然后让其中一人清除绑定；检查该用户的下一次查询提示配置账号，另一人仍能查询。工单评论和群聊不能调用个人工具。
-- 通过验收后，在已隔离的共享执行环境上开放队长。使用个人设置可以隔离域凭据；共享 shell 的文件、日志和历史运行目录仍需平台或沙箱分别隔离。
+上线前核对六个固定目标项目对 OAuth 密码授权、`read_api`、`read_repository`、`write_repository`、撤销和 Git smart HTTP 的支持。工具通过 upload-pack 校验基线树，通过 receive-pack 发布个人分支。管理员需核验项目分支保护、服务端 hooks 和 `[skip ci]` 策略。
 
 ## 本地验证
 
-在 `vertex-dev-harness-multica` 目录执行：
+从 `vertex-dev-harness-multica` 目录执行：
 
 ```sh
-uv run --with-requirements personal-connections/requirements.txt python -B -m unittest discover -s personal-connections/tests -v
-python -B -m unittest discover -s skills-src/ones-mcp/tests -v
+python -B -m unittest discover -s personal-connections/tests -v
 ```
 
-在本目录的上一级运行 `bash personal-connections/verify_source.sh`。事先设置 `POISSON_TEST_DATABASE_URL`，指向可丢弃且允许创建数据库的 PostgreSQL 实例，并通过 `POISSON_TEST_PYTHON` 指定已安装上述依赖的 Python 解释器绝对路径。脚本执行迁移、运行双用户 HTTPS 集成测试并编译服务端。上游源码及许可见 [Multica](https://github.com/multica-ai/multica/tree/6d28d5201c6685a24966c34dd270f160a704d26a)。
-
-双用户测试覆盖独立登录、真实数据库和查询桥。内网服务响应由测试替身提供。真实域登录及页面、项目的可见范围需在上线验收时核对。
+测试使用已安装固定依赖的 Python 及本地 Git。完整服务端验证使用可丢弃且允许创建数据库的 PostgreSQL。设置 `POISSON_TEST_DATABASE_URL` 和 `POISSON_TEST_PYTHON`（已安装依赖的解释器绝对路径），运行 `bash personal-connections/verify_source.sh`。测试脚本执行迁移、账号与私聊授权测试、双成员集成测试和 Go 服务端构建。

@@ -1,11 +1,9 @@
-"""Run the production broker against a closed, two-account ONES fixture."""
+"""Exercise the one-shot runtime helper with local two-account upstream fixtures."""
 import os
 import sys
 
-from werkzeug.serving import make_server
-
-sys.path.insert(0, os.environ['POISSON_BROKER_DIR'])
-from broker import from_environment
+sys.path.insert(0, os.environ['POISSON_TEST_HELPER_DIR'])
+from runtime_helper import main
 from query_tools import _ones
 
 
@@ -27,8 +25,7 @@ class OnesService:
                 'project': {'name': 'Fixture'}, 'status': {'name': 'Open'}}]}}
 
 
-# Replace only downstream adapters. Broker authentication, schema, projection,
-# identity selection and the review digest use the production path.
+# Keep request validation, projection and review digest on their production paths.
 import gitlab_sync as sync
 from dulwich.objects import Blob, Tree
 
@@ -71,10 +68,4 @@ sync.Target = FixtureTarget
 os.environ['POISSON_SYNC_GITEA_ORIGIN'] = 'https://fixture.invalid'
 _ones.Client = OnesService
 _ones.login = login
-if sys.argv[1:] == ['--stdio']:
-    from runtime_helper import main
-    sys.exit(main())
-server = make_server('127.0.0.1', 0, from_environment(),
-                     ssl_context=(sys.argv[1], sys.argv[2]))
-print(server.server_port, flush=True)
-server.serve_forever()
+sys.exit(main())

@@ -2,9 +2,9 @@
 # Run against a disposable PostgreSQL instance with CREATEDB privileges.
 set -euo pipefail
 : "${POISSON_TEST_DATABASE_URL:?Set the DSN for a disposable PostgreSQL database}"
-export POISSON_BROKER_DIR
-POISSON_BROKER_DIR=$(realpath "$(dirname "$0")")
-root=$(realpath "$POISSON_BROKER_DIR/../..")
+export POISSON_TEST_HELPER_DIR
+POISSON_TEST_HELPER_DIR=$(realpath "$(dirname "$0")")
+root=$(realpath "$POISSON_TEST_HELPER_DIR/../..")
 export DATABASE_URL="$POISSON_TEST_DATABASE_URL"
 cd "$root/server"
 go run ./cmd/migrate up

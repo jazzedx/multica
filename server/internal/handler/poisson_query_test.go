@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
@@ -21,19 +20,20 @@ import (
 
 func TestPoissonQueryConfiguration(t *testing.T) {
 	h := &Handler{}
-	token := strings.Repeat("31", 32)
+	secret := []byte(strings.Repeat("s", 32))
+	runtime := uuid.NewString()
 	get := func(context.Context, string) (string, string, error) { return "", "", nil }
-	for _, bad := range []struct{ public, endpoint, token string }{
-		{"http://public", "https://broker/internal/query", token}, {"https://public", "http://broker/internal/query", token},
-		{"https://public", "https://user:pass@broker/internal/query", token}, {"https://public", "https://broker/internal/query?q=x", token},
-		{"https://public", "https://broker/different", token}, {"https://public", "https://broker/internal/query", "bad"},
+	dispatch := func(context.Context, string, []byte) ([]byte, error) { return nil, nil }
+	for _, bad := range []struct {
+		origin, runtime string
+		secret          []byte
+	}{
+		{"http://public", runtime, secret}, {"https://public/route", runtime, secret},
+		{"https://public", "invalid", secret}, {"https://public", runtime, nil},
 	} {
-		if h.ConfigurePoissonQuery(bad.public, bad.endpoint, bad.token, get) == nil || h.poissonQuery != nil {
+		if h.ConfigurePoissonRuntimeQuery(bad.origin, bad.runtime, bad.secret, get, dispatch) == nil || h.poissonQuery != nil {
 			t.Fatal("invalid configuration enabled")
 		}
-	}
-	if err := h.ConfigurePoissonQuery("", "", "", nil); err != nil {
-		t.Fatal(err)
 	}
 	health := func(want int, configured bool) {
 		w := httptest.NewRecorder()
@@ -43,16 +43,10 @@ func TestPoissonQueryConfiguration(t *testing.T) {
 		}
 	}
 	health(503, false)
-	if err := h.ConfigurePoissonQuery("https://public/", "https://broker/internal/query", token, get); err != nil {
+	if err := h.ConfigurePoissonRuntimeQuery("https://public", runtime, secret, get, dispatch); err != nil {
 		t.Fatal(err)
 	}
 	health(200, true)
-	if h.poissonQuery.client.Transport.(*http.Transport).Proxy != nil {
-		t.Fatal("environment proxies enabled")
-	}
-	if h.poissonQuery.client.CheckRedirect(nil, nil) != http.ErrUseLastResponse {
-		t.Fatal("redirects enabled")
-	}
 }
 
 func TestPoissonQueryPrivateClaim(t *testing.T) {
@@ -63,20 +57,17 @@ func TestPoissonQueryPrivateClaim(t *testing.T) {
 	var calls atomic.Int32
 	var status atomic.Int32
 	status.Store(200)
-	broker := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	dispatch := func(_ context.Context, target string, payload []byte) ([]byte, error) {
 		calls.Add(1)
 		var body map[string]json.RawMessage
-		if r.Method != "POST" || r.URL.RequestURI() != "/internal/query" || r.Header.Get("Authorization") != "Bearer "+token || json.NewDecoder(r.Body).Decode(&body) != nil || len(body) != 4 || string(body["username"]) != `"fake-alice"` || string(body["password"]) != `"fixture-password"` || string(body["name"]) != `"ones_search_tasks"` || string(body["arguments"]) != `{"mine":true}` {
-			t.Error("unexpected private broker request")
+		if target != runtime || json.Unmarshal(payload, &body) != nil || len(body) != 4 || string(body["username"]) != `"fake-alice"` || string(body["password"]) != `"fixture-password"` || string(body["name"]) != `"ones_search_tasks"` || string(body["arguments"]) != `{"mine":true}` {
+			t.Error("unexpected private runtime request")
 		}
-		w.WriteHeader(int(status.Load()))
 		if status.Load() != 200 {
-			fmt.Fprint(w, password)
-			return
+			return nil, fmt.Errorf("upstream: %s", password)
 		}
-		fmt.Fprint(w, `{"tasks":["example"]}`)
-	}))
-	defer broker.Close()
+		return []byte(`{"tasks":["example"]}`), nil
+	}
 	old := testHandler.poissonQuery
 	t.Cleanup(func() { testHandler.poissonQuery = old })
 	const origin = "https://multica.example"
@@ -93,17 +84,16 @@ func TestPoissonQueryPrivateClaim(t *testing.T) {
 	}
 	dbfx.Cleanup(t, `DELETE FROM user_poisson_account WHERE user_id=$1`, testUserID)
 	reads := 0
-	err := testHandler.ConfigurePoissonQuery("https://multica.example", broker.URL+"/internal/query", token, func(_ context.Context, user string) (string, string, error) {
+	err := testHandler.ConfigurePoissonRuntimeQuery(origin, runtime, []byte(token), func(_ context.Context, user string) (string, string, error) {
 		reads++
 		if user != testUserID {
 			t.Fatal("used wrong account owner")
 		}
 		return store.Get(ctx, user)
-	})
+	}, dispatch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	testHandler.poissonQuery.client.Transport.(*http.Transport).TLSClientConfig = broker.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
 	user, err := testHandler.Queries.GetUser(ctx, parseUUID(testUserID))
 	if err != nil {
 		t.Fatal(err)
@@ -208,13 +198,13 @@ func TestPoissonQueryPrivateClaim(t *testing.T) {
 		t.Fatal("sync available on unconfigured agent")
 	}
 	g.syncAgent = run.Agent
-	if testHandler.allowSync(ctx, run, syncPreview, args) {
-		t.Fatal("sync permitted without a pinned daemon")
+	wrong := run
+	wrong.Runtime = uuid.NewString()
+	if testHandler.allowSync(ctx, wrong, syncPreview, args) {
+		t.Fatal("sync permitted on another runtime")
 	}
-	g.runtimeID = run.Runtime
-	g.dispatch = func(context.Context, string, []byte) ([]byte, error) {
-		t.Fatal("unexpected private runtime dispatch")
-		return nil, nil
+	if _, success := g.call(ctx, wrong, "ones_search_tasks", nil); success || reads != 0 || calls.Load() != 0 {
+		t.Fatal("wrong runtime reached member credentials")
 	}
 	if !strings.Contains(rpc(bearer, "tools/list", "{}", 200).Body.String(), syncPublish) || !testHandler.allowSync(ctx, run, syncPreview, args) {
 		t.Fatal("sync preview unavailable")
@@ -227,7 +217,7 @@ func TestPoissonQueryPrivateClaim(t *testing.T) {
 	if !testHandler.allowSync(ctx, run, syncPublish, args) || testHandler.allowSync(ctx, run, syncPublish, args) {
 		t.Fatal("browser confirmation must authorize exactly once")
 	}
-	g.syncAgent, g.dispatch = "", nil
+	g.syncAgent = ""
 	sign := func(run poissonRun, expiry time.Time) string {
 		t.Helper()
 		claims := poissonClaims{Run: run, RegisteredClaims: jwt.RegisteredClaims{Issuer: "multica-poisson-query", ExpiresAt: jwt.NewNumericDate(expiry)}}
@@ -258,7 +248,7 @@ func TestPoissonQueryPrivateClaim(t *testing.T) {
 	}
 	status.Store(500)
 	if !strings.Contains(rpc(bearer, "tools/call", valid, 200).Body.String(), `"isError":true`) {
-		t.Fatal("broker failure returned success")
+		t.Fatal("runtime failure returned success")
 	}
 	if err := store.Delete(ctx, testUserID); err != nil {
 		t.Fatal(err)

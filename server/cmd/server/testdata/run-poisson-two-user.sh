@@ -1,11 +1,11 @@
 #!/bin/sh
-# Run from any directory after applying the native settings and dispatcher patches.
+# Run from any directory in the integrated Multica checkout.
 # POISSON_TEST_DATABASE_URL: disposable PostgreSQL DSN with CREATEDB privilege.
-# POISSON_BROKER_DIR: absolute personal-connections path in the harness checkout.
-# POISSON_TEST_PYTHON: optional Python executable with the broker's Flask installed.
+# POISSON_TEST_HELPER_DIR: absolute personal-connections path in the harness checkout.
+# POISSON_TEST_PYTHON: optional Python executable with the pinned helper dependencies installed.
 set -eu
 : "${POISSON_TEST_DATABASE_URL:?set the DSN of your disposable PostgreSQL instance}"
-: "${POISSON_BROKER_DIR:?set the absolute path to personal-connections}"
+: "${POISSON_TEST_HELPER_DIR:?set the absolute path to personal-connections}"
 cd "$(dirname "$0")/.."
 # The upstream package TestMain may exit zero before running any test when its
 # own shared DB is unavailable. Select its buildable production files explicitly.
