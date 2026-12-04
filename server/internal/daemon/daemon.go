@@ -821,10 +821,11 @@ func New(cfg Config, logger *slog.Logger) *Daemon {
 	// Tag every daemon HTTP request with the daemon's CLI version so the
 	// server can split logs/metrics by client version (parallel to the CLI).
 	client.SetVersion(cfg.CLIVersion)
+	cache := repocache.New(cacheRoot, logger)
 	d := &Daemon{
 		cfg:                         cfg,
 		client:                      client,
-		repoCache:                   repocache.New(cacheRoot, logger),
+		repoCache:                   cache,
 		skillCache:                  NewSkillBundleCache(skillCacheRoot),
 		warmPool:                    agent.NewWarmSessionPoolFromEnv(logger),
 		logger:                      logger,
@@ -863,6 +864,7 @@ func New(cfg Config, logger *slog.Logger) *Daemon {
 		wsRPC:                       newWSRPCClient(wsRPCResponseGrace),
 		environments:                newEnvironmentService(cfg, client, environmentIgnoreCommands(cfg.Agents), logger),
 	}
+	cache.SetRemoteAuth(d.lookupRepoGitAuth)
 	d.activeEnvRootsCond = sync.NewCond(&d.activeEnvRootsMu)
 	d.activeStoresCond = sync.NewCond(&d.activeStoresMu)
 	// Seed the copy-on-write availability set from the startup probe. Callers
@@ -3639,6 +3641,25 @@ func (d *Daemon) clearTaskRepoRefs(workspaceID, taskID string) {
 // cleanup and surface as an unrelated "directory not empty" failure.
 func (d *Daemon) waitBackgroundSyncs() {
 	d.bgSyncs.Wait()
+}
+
+// lookupRepoGitAuth asks the server for the code-host credential of one
+// repository. A 404 means the host is not connected, so git keeps the
+// machine credentials. The returned value is a secret and is not logged.
+func (d *Daemon) lookupRepoGitAuth(ctx context.Context, workspaceID, repoURL string) (string, error) {
+	if d == nil || d.client == nil {
+		return "", nil
+	}
+	cred, err := d.client.RepoGitCredential(ctx, workspaceID, repoURL)
+	if err != nil {
+		var reqErr *requestError
+		if errors.As(err, &reqErr) && reqErr.StatusCode == http.StatusNotFound {
+			return "", nil
+		}
+		d.logger.Warn("repo credential lookup failed", "workspace_id", workspaceID, "url", repoURL, "error", err)
+		return "", err
+	}
+	return strings.TrimSpace(cred.Authorization), nil
 }
 
 func (d *Daemon) syncWorkspaceRepos(workspaceID string, repos []RepoData) {

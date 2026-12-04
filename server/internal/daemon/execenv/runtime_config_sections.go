@@ -483,7 +483,8 @@ func writeRepositories(b *strings.Builder, ctx TaskContextForEnv) {
 		return
 	}
 	b.WriteString("## Repositories\n\n")
-	b.WriteString("Available in this workspace — `multica repo checkout <url> [--ref <branch-or-sha>]` to fetch (creates a repository checkout on a dedicated branch).\n\n")
+	b.WriteString("Available in this workspace — `multica repo checkout <url> [--ref <branch-or-sha>]` to fetch (creates a repository checkout on a dedicated branch).\n")
+	b.WriteString("A repository on a code host connected in Settings → Code is fetched with that host's account. Do not send a Poisson domain password to that host. Domain credentials stay on the intranet GitLab, DevOps, and Review Board tools.\n\n")
 	pinned := false
 	for _, repo := range ctx.Repos {
 		line := "- " + repo.URL

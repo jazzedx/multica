@@ -1256,6 +1256,18 @@ type WorkspaceReposResponse struct {
 	CACerts string `json:"ca_certs,omitempty"`
 }
 
+// RepoGitCredential is the code-host Authorization value for one repository.
+// A 404 means the URL is not on a connected code host.
+type RepoGitCredential struct {
+	Authorization string `json:"authorization"`
+}
+
+func (c *Client) RepoGitCredential(ctx context.Context, workspaceID, repoURL string) (RepoGitCredential, error) {
+	var resp RepoGitCredential
+	err := c.postJSON(ctx, fmt.Sprintf("/api/daemon/workspaces/%s/repo-credential", workspaceID), map[string]string{"url": repoURL}, &resp)
+	return resp, err
+}
+
 func (c *Client) GetWorkspaceRepos(ctx context.Context, workspaceID string) (*WorkspaceReposResponse, error) {
 	var resp WorkspaceReposResponse
 	if err := c.getJSON(ctx, fmt.Sprintf("/api/daemon/workspaces/%s/repos", workspaceID), &resp); err != nil {
