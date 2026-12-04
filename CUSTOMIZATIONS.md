@@ -39,7 +39,7 @@ Seams in upstream files:
 | `packages/views/search/use-root-model.ts` | `overview` entry in `PAGE_KEYWORDS` + Web-only filter in the palette's nav pages |
 | `packages/views/layout/panels/team-panel.tsx` | Overview link in the Squads & members section (Web shell only) |
 | `packages/views/layout/panels/work-panel.tsx` | `<BoardsSection />` mount between Views and Projects |
-| `packages/views/layout/panels/boards-section.tsx` | mount-point component (stays in views: it uses views' `panel-nav` primitives and must not create a views ↔ custom-overview dependency cycle) |
+| `packages/views/layout/panels/boards-panel.tsx` | Boards rail-space panel (stays in views: it uses views' `panel-nav` primitives and must not create a views ↔ custom-overview dependency cycle) |
 | `packages/views/layout/panels/work-panel.test.tsx` | section order expectation includes `Boards` |
 | `packages/views/search/search-command.test.tsx` | desktop-filter regression test for the Overview page |
 | `packages/views/package.json` | exports `./layout/page-header` and `./issues/utils/status-label` consumed by `@multica/custom-overview` |

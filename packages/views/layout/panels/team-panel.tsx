@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, BarChart3, BookOpenText, Bot, LayoutDashboard, MessageSquare, Monitor, Plug, Plus, User, UserPlus, Users } from "@multica/ui/icons";
+import { ArrowUpRight, BarChart3, BookOpenText, Bot, MessageSquare, Monitor, Plug, Plus, User, UserPlus, Users } from "@multica/ui/icons";
 import { DropdownMenuItem } from "@multica/ui/components/ui/dropdown-menu";
 import { cn } from "@multica/ui/lib/utils";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
@@ -43,7 +43,6 @@ import {
   panelRowStateClass,
 } from "../panel-nav";
 import { useTeamAgentStatus } from "./team-status";
-import { isDesktopShell } from "../../platform/local-directory";
 
 const EMPTY_TASKS: AgentTask[] = [];
 const MEMBER_AVATAR_LIMIT = 4;
@@ -565,14 +564,6 @@ export function TeamPanel() {
 
         <PanelSection label={t(($) => $.panels.team.squads_and_members)}>
           <PanelList>
-            {!isDesktopShell() && (
-              <PanelLink
-                href={p.overview()}
-                icon={<LayoutDashboard />}
-                label={t(($) => $.nav.overview)}
-                active={isPathWithin(pathname, p.overview())}
-              />
-            )}
             <PanelLink
               href={p.squads()}
               icon={<Users />}

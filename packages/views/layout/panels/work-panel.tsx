@@ -20,9 +20,7 @@ import { IssueContextMenuProvider } from "../../issues/actions";
 import { useIssueViewActions } from "../../issue-views/use-view-actions";
 import { useT } from "../../i18n";
 import { PanelBody, PanelHeader, isPathWithin } from "../panel-nav";
-import { isDesktopShell } from "../../platform/local-directory";
 import { INBOX_LIST, InboxSection, useInboxSectionRows } from "./inbox-section";
-import { BoardsSection } from "./boards-section";
 import { PinnedSection, usePanelPins } from "./pinned-section";
 import { useKeptActiveItem } from "./sidebar-tree";
 import { ProjectsSection, useIssueInTree } from "./work-tree";
@@ -258,8 +256,6 @@ export function WorkPanel() {
               actions={viewActions}
             />
           )}
-
-          {wsId && !isDesktopShell() && <BoardsSection />}
 
           {wsId && (
             <ProjectsSection

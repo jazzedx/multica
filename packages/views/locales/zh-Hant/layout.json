@@ -98,12 +98,14 @@
   },
   "spaces": {
     "work": "工作",
+    "boards": "看板",
     "team": "團隊"
   },
   "rail": {
     "label": "應用導覽",
     "sheet_description": "切換檢視與工作區。",
     "work": "工作",
+    "boards": "看板",
     "team": "團隊",
     "chat": "聊天",
     "autopilots": "自動化",

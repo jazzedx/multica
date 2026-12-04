@@ -54,6 +54,7 @@ import {
 } from "@multica/ui/components/ui/dropdown-menu";
 import { useAppForeground } from "../common/use-app-foreground";
 import { useRowMenu } from "../common/point-menu";
+import { isDesktopShell } from "../platform/local-directory";
 import { useT } from "../i18n";
 import { AppLink, useIntentNavigate, useNavigation } from "../navigation";
 import { AccountMenu } from "./account-menu";
@@ -413,6 +414,11 @@ export function AppRail({
     () => (docsEnabled ? order : order.filter((id) => id !== "docs")),
     [docsEnabled, order],
   );
+  // The desktop shell keeps the overview boards hidden, as the panels do.
+  const spaces = useMemo(
+    () => (isDesktopShell() ? visibleOrder.filter((id) => id !== "boards") : visibleOrder),
+    [visibleOrder],
+  );
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const { arm: armClickGuard, release: releaseClickGuard } = useDragClickGuard();
 
@@ -420,12 +426,12 @@ export function AppRail({
     ({ active, over }: DragEndEvent) => {
       releaseClickGuard();
       if (!over || active.id === over.id) return;
-      const from = order.indexOf(active.id as RailSpaceId);
-      const to = order.indexOf(over.id as RailSpaceId);
+      const from = spaces.indexOf(active.id as RailSpaceId);
+      const to = spaces.indexOf(over.id as RailSpaceId);
       if (from === -1 || to === -1) return;
-      setOrder(arrayMove(order, from, to));
+      setOrder(arrayMove(spaces, from, to));
     },
-    [order, releaseClickGuard, setOrder],
+    [spaces, releaseClickGuard, setOrder],
   );
 
   const items: Record<RailSpaceId, { href: string; icon: IconComponent; label: string; fullLabel: string }> = {
@@ -434,6 +440,12 @@ export function AppRail({
       icon: routeIconForPath(p.issues()),
       label: t(($) => $.rail.work),
       fullLabel: t(($) => $.spaces.work),
+    },
+    boards: {
+      href: p.overview(),
+      icon: routeIconForPath(p.overview()),
+      label: t(($) => $.rail.boards),
+      fullLabel: t(($) => $.spaces.boards),
     },
     docs: {
       href: p.docs(),
@@ -490,9 +502,9 @@ export function AppRail({
           onDragEnd={onDragEnd}
           onDragCancel={releaseClickGuard}
         >
-          <SortableContext items={visibleOrder} strategy={verticalListSortingStrategy}>
+          <SortableContext items={spaces} strategy={verticalListSortingStrategy}>
             <ul className="flex flex-col items-center gap-0.5">
-              {visibleOrder.map((id) => (
+              {spaces.map((id) => (
                 <SortableRailItem key={id} id={id}>
                   <RailSpaceLink
                     space={id}

@@ -99,12 +99,14 @@
   },
   "spaces": {
     "work": "Trabajo",
+    "boards": "Tableros",
     "team": "Equipo"
   },
   "rail": {
     "label": "Navegación de la app",
     "sheet_description": "Cambia de vista y de espacio de trabajo.",
     "work": "Trabajo",
+    "boards": "Tableros",
     "team": "Equipo",
     "chat": "Chat",
     "autopilots": "Auto",

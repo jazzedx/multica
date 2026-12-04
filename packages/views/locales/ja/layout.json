@@ -98,12 +98,14 @@
   },
   "spaces": {
     "work": "作業",
+    "boards": "ボード",
     "team": "チーム"
   },
   "rail": {
     "label": "アプリナビゲーション",
     "sheet_description": "ビューとワークスペースを切り替えます。",
     "work": "作業",
+    "boards": "ボード",
     "team": "チーム",
     "chat": "チャット",
     "autopilots": "自動化",

@@ -99,12 +99,14 @@
   },
   "spaces": {
     "work": "Work",
+    "boards": "Boards",
     "team": "Team"
   },
   "rail": {
     "label": "App navigation",
     "sheet_description": "Switch views and workspaces.",
     "work": "Work",
+    "boards": "Boards",
     "team": "Team",
     "chat": "Chat",
     "autopilots": "Auto",
