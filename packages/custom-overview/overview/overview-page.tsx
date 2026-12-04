@@ -229,16 +229,18 @@ export function OverviewPage() {
   useEffect(() => {
     setScope(urlScope);
   }, [urlScope]);
+  const isBoardView = view === "agents" || view === "squads" || view === "tasks";
   const changeScope = (next: BoardsScope) => {
     setScope(next);
+    if (!isBoardView) setView("agents");
     if (!navigation) return;
     const params = new URLSearchParams(navigation.searchParams);
+    if (!isBoardView) params.set("board", "agents");
     if (next === "global") params.set("scope", "global");
     else params.delete("scope");
     const query = params.toString();
     navigation.replace(`${navigation.pathname}${query ? `?${query}` : ""}`);
   };
-  const isBoardView = view === "agents" || view === "squads" || view === "tasks";
   const scopeParam = scope === "global" ? "scope=global" : `ws=${encodeURIComponent(wsId)}`;
   const scopeLabels: Record<BoardsScope, string> = {
     workspace: t(($) => $.scope_workspace),
@@ -324,26 +326,25 @@ export function OverviewPage() {
                 ))}
               </div>
 
-              {isBoardView && (
-                <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t(($) => $.scope_switcher)}>
-                  {(["workspace", "global"] as const).map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      aria-pressed={scope === option}
-                      onClick={() => changeScope(option)}
-                      className={cn(
-                        "rounded-md border px-2.5 py-1 text-caption transition-colors",
-                        scope === option
-                          ? "border-foreground bg-surface text-foreground"
-                          : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
-                      )}
-                    >
-                      {scopeLabels[option]}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t(($) => $.scope_switcher)}>
+                <span className="text-caption text-muted-foreground">{t(($) => $.scope_switcher)}</span>
+                {(["workspace", "global"] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={scope === option}
+                    onClick={() => changeScope(option)}
+                    className={cn(
+                      "rounded-md border px-2.5 py-1 text-caption transition-colors",
+                      scope === option
+                        ? "border-foreground bg-surface text-foreground"
+                        : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )}
+                  >
+                    {scopeLabels[option]}
+                  </button>
+                ))}
+              </div>
 
               {view === "missions" ? (
                 <MissionControl
