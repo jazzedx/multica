@@ -20,8 +20,6 @@ export const workspaceKeys = {
   // `["workspaces", wsId, "squads"]` invalidation covers it.
   squadMemberStatus: (wsId: string, squadId: string) =>
     ["workspaces", wsId, "squads", squadId, "members-status"] as const,
-  squadMembers: (wsId: string, squadId: string) =>
-    ["workspaces", wsId, "squads", squadId, "members"] as const,
   squadBriefs: (wsId: string, squadId: string) =>
     ["workspaces", wsId, "squads", squadId, "briefs"] as const,
   skills: (wsId: string) => ["workspaces", wsId, "skills"] as const,
@@ -133,14 +131,6 @@ export function squadMemberStatusOptions(wsId: string, squadId: string) {
     enabled: !!wsId && !!squadId,
     staleTime: 30 * 1000,
     refetchOnWindowFocus: true,
-  });
-}
-
-export function squadMembersOptions(wsId: string, squadId: string) {
-  return queryOptions({
-    queryKey: workspaceKeys.squadMembers(wsId, squadId),
-    queryFn: () => api.listSquadMembers(squadId),
-    enabled: !!wsId && !!squadId,
   });
 }
 

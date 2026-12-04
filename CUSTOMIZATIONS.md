@@ -1,0 +1,52 @@
+# Customization integration seams (CUST-*)
+
+This repository is a downstream fork of Multica. Product customizations live in
+dedicated packages (currently `packages/custom-overview`) so upstream merges
+stay cheap. Everything else a customization needs from upstream code is a
+small, enumerated "seam" edit listed here. When merging upstream, re-apply any
+seam the merge dropped; when adding a customization, add its seams to this
+list.
+
+## packages/custom-overview (CUST-3, workspace overview boards)
+
+Owns `packages/custom-overview/overview` (React overview page + models),
+`packages/custom-overview/queries.ts` (TanStack Query options with their own
+key objects, shaped to sit under upstream `["issues", wsId]` /
+`["workspaces", wsId, "squads"]` invalidation prefixes), and
+`packages/custom-overview/server/boards` (snapshot builder for the standalone
+`/boards/*` HTML artifacts). Consumed only by `apps/web`.
+
+Seams in upstream files:
+
+| File | Change |
+| --- | --- |
+| `packages/core/paths/route-icons.ts` | `overview` entry in `RouteIconName`, `NavLabelKey`, `WorkspacePageKey`, `WORKSPACE_PAGES` |
+| `packages/core/paths/paths.ts` | `overview()` path builder in `workspaceScoped` |
+| `packages/views/layout/route-icon-components.tsx` | `LayoutDashboard` icon mapping |
+| `packages/views/locales/*.ts` (all 8 locales) | import + register the `overview` namespace from `locales/<locale>/overview.json` |
+| `packages/views/i18n/resources-types.ts` | declare the `overview` namespace in the global `Resources` interface |
+| `packages/views/locales/*/layout.json` | `nav.overview` label (read via `WORKSPACE_PAGES` `navKey` by nav rendering and the search palette) |
+| `packages/views/locales/*/overview.json` | overview/board copy (owned content, upstream-independent files) |
+| `packages/views/search/use-root-model.ts` | `overview` entry in `PAGE_KEYWORDS` + Web-only filter in the palette's nav pages |
+| `packages/views/layout/panels/team-panel.tsx` | Overview link in the Squads & members section (Web shell only) |
+| `packages/views/layout/panels/work-panel.tsx` | `<BoardsSection />` mount between Views and Projects |
+| `packages/views/layout/panels/boards-section.tsx` | mount-point component (stays in views: it uses views' `panel-nav` primitives and must not create a views ↔ custom-overview dependency cycle) |
+| `packages/views/layout/panels/work-panel.test.tsx` | section order expectation includes `Boards` |
+| `packages/views/search/search-command.test.tsx` | desktop-filter regression test for the Overview page |
+| `packages/views/package.json` | exports `./layout/page-header` and `./issues/utils/status-label` consumed by `@multica/custom-overview` |
+| `apps/web/package.json` | `@multica/custom-overview` dependency |
+| `apps/web/next.config.ts` | `@multica/custom-overview` in `transpilePackages` |
+| `apps/web/app/[workspaceSlug]/(dashboard)/overview/page.tsx` | one-line route re-export |
+| `apps/web/app/boards/[board]/route.ts` | thin Next route adapter over `@multica/custom-overview/server/boards/*` |
+| `apps/web/public/boards/*.html` | standalone board artifacts served by the route above |
+
+Rules of thumb:
+
+- New customization UI, models, queries, and server helpers go in the
+  customization package, never inside `packages/core` or `packages/views`.
+- Seams stay additive and minimal (one to a few lines), ideally in registry
+  shapes (`WORKSPACE_PAGES`, export maps, i18n namespace registration) so an
+  upstream change nearby merges cleanly.
+- Do not import `@multica/custom-overview` from `packages/views` or
+  `packages/core`; the dependency direction is
+  `custom-overview -> core + ui + views -> core + ui`.

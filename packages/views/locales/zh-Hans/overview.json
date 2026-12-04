@@ -77,5 +77,6 @@
   "loading": "正在加载工作区总览",
   "board_tab_agents": "智能体关系协同",
   "board_tab_squads": "小队视角",
-  "board_tab_tasks": "任务视角"
+  "board_tab_tasks": "任务视角",
+  "boards_panel": "看板"
 }

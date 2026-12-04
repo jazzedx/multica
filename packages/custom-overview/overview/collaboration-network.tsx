@@ -6,8 +6,8 @@ import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
 import { cn } from "@multica/ui/lib/utils";
 import type { Squad } from "@multica/core/types";
 import { useWorkspacePaths } from "@multica/core/paths";
-import { AppLink } from "../navigation";
-import { useT } from "../i18n";
+import { AppLink } from "@multica/views/navigation";
+import { useT } from "@multica/views/i18n";
 import type { AgentExecution, CollaborationEdge } from "./model";
 
 interface CollaborationNetworkProps {

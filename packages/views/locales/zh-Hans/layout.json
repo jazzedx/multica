@@ -193,11 +193,7 @@
       "guest_badge": "访客",
       "guest_badge_hint": "你可以查看和评论分享给你的项目。",
       "involved": "我参与的",
-      "shared_projects": "分享给你的项目",
-      "boards": "看板",
-      "board_agents": "智能体关系协同",
-      "board_squads": "小队视角",
-      "board_tasks": "任务视角"
+      "shared_projects": "分享给你的项目"
     },
     "team": {
       "new_agent": "新建智能体",

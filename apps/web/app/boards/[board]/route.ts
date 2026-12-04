@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { getBoardPayload } from "@/server/boards/store";
-import { injectSnapshot } from "@/server/boards/inject";
+import { getBoardPayload } from "@multica/custom-overview/server/boards/store";
+import { injectSnapshot } from "@multica/custom-overview/server/boards/inject";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

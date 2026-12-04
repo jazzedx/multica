@@ -193,11 +193,7 @@
       "guest_badge": "게스트",
       "guest_badge_hint": "공유된 프로젝트를 보고 댓글을 남길 수 있습니다.",
       "involved": "참여 중",
-      "shared_projects": "공유된 프로젝트",
-      "boards": "보드",
-      "board_agents": "에이전트 관계",
-      "board_squads": "스쿼드 관점",
-      "board_tasks": "작업 관점"
+      "shared_projects": "공유된 프로젝트"
     },
     "team": {
       "new_agent": "새 에이전트",

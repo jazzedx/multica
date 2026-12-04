@@ -197,11 +197,7 @@
       "guest_badge": "Invité",
       "guest_badge_hint": "Vous pouvez consulter et commenter les projets partagés avec vous.",
       "involved": "Mes tâches",
-      "shared_projects": "Partagés avec vous",
-      "boards": "Tableaux",
-      "board_agents": "Relations entre agents",
-      "board_squads": "Vue des équipes",
-      "board_tasks": "Vue des tâches"
+      "shared_projects": "Partagés avec vous"
     },
     "team": {
       "new_agent": "Nouvel agent",

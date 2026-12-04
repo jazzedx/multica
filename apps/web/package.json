@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@multica/core": "workspace:*",
+    "@multica/custom-overview": "workspace:*",
     "@multica/ee": "workspace:*",
     "@multica/ui": "workspace:*",
     "@multica/views": "workspace:*",

@@ -77,5 +77,6 @@
   "loading": "Chargement de la vue d’ensemble",
   "board_tab_agents": "Relations entre agents",
   "board_tab_squads": "Vue des équipes",
-  "board_tab_tasks": "Vue des tâches"
+  "board_tab_tasks": "Vue des tâches",
+  "boards_panel": "Tableaux"
 }

@@ -77,5 +77,6 @@
   "loading": "Cargando el resumen del espacio de trabajo",
   "board_tab_agents": "Relaciones entre agentes",
   "board_tab_squads": "Vista de escuadrones",
-  "board_tab_tasks": "Vista de tareas"
+  "board_tab_tasks": "Vista de tareas",
+  "boards_panel": "Tableros"
 }

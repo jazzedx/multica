@@ -77,5 +77,6 @@
   "loading": "ワークスペース概要を読み込み中",
   "board_tab_agents": "エージェント関係",
   "board_tab_squads": "スクワッド視点",
-  "board_tab_tasks": "タスク視点"
+  "board_tab_tasks": "タスク視点",
+  "boards_panel": "ボード"
 }

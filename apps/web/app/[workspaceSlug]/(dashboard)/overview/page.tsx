@@ -1,1 +1,1 @@
-export { OverviewPage as default } from "@multica/views/overview";
+export { OverviewPage as default } from "@multica/custom-overview/overview";

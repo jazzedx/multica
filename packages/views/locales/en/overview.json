@@ -77,5 +77,6 @@
   "loading": "Loading workspace overview",
   "board_tab_agents": "Agent relationships",
   "board_tab_squads": "Squad view",
-  "board_tab_tasks": "Task view"
+  "board_tab_tasks": "Task view",
+  "boards_panel": "Boards"
 }

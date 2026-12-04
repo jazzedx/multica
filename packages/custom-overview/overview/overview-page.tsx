@@ -19,16 +19,13 @@ import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePresenceMap } from "@multica/core/agents";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
-import { issueStatusCategory, workspaceOverviewIssuesOptions } from "@multica/core/issues";
-import {
-  agentListOptions,
-  squadListOptions,
-  squadMembersOptions,
-} from "@multica/core/workspace/queries";
+import { issueStatusCategory } from "@multica/core/issues";
+import { agentListOptions, squadListOptions } from "@multica/core/workspace/queries";
+import { squadMembersOptions, workspaceOverviewIssuesOptions } from "../queries";
 import type { Issue, SquadMember } from "@multica/core/types";
-import { AppLink, useOptionalNavigation } from "../navigation";
-import { PageHeader } from "../layout/page-header";
-import { useTimeAgo, useT } from "../i18n";
+import { AppLink, useOptionalNavigation } from "@multica/views/navigation";
+import { PageHeader } from "@multica/views/layout/page-header";
+import { useTimeAgo, useT } from "@multica/views/i18n";
 import { buildWorkspaceOverview, type SquadExecution } from "./model";
 import { ArtifactBoard } from "./artifact-board";
 import { CollaborationNetwork } from "./collaboration-network";
