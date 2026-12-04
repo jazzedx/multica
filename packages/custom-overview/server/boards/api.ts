@@ -129,7 +129,7 @@ export class BoardsApi {
     const headers: Record<string, string> = {};
     // A self-hosted browser session is forwarded from the incoming request;
     // bare-metal runs keep using the CLI/env token.
-    if (this.config.sessionCookie) headers.Cookie = `multica_session=${this.config.sessionCookie}`;
+    if (this.config.sessionCookie) headers.Cookie = `multica_auth=${this.config.sessionCookie}`;
     else if (this.config.token) headers.Authorization = `Bearer ${this.config.token}`;
     if (this.config.workspaceId) headers["X-Workspace-ID"] = this.config.workspaceId;
     const res = await fetch(`${this.config.serverUrl}${path}`, {

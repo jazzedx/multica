@@ -41,7 +41,7 @@ describe("board scope", () => {
   });
 
   it("extracts the session cookie from a cookie header", () => {
-    expect(sessionCookieValue("theme=dark; multica_session=abc123; other=x")).toBe("abc123");
+    expect(sessionCookieValue("theme=dark; multica_auth=abc123; other=x")).toBe("abc123");
     expect(sessionCookieValue("theme=dark")).toBeNull();
   });
 

@@ -19,7 +19,7 @@ key objects, shaped to sit under upstream `["issues", wsId]` /
 The boards support two scopes selected in the overview UI: `workspace` uses the
 current workspace UUID passed as `?ws=`, and `global` enumerates
 `GET /api/workspaces` and merges every accessible workspace. The Next route
-forwards the browser's `multica_session` cookie when present; CLI/env tokens
+forwards the browser's `multica_auth` cookie when present; CLI/env tokens
 remain a fallback for bare-metal runs. Cookie-authenticated snapshots are never
 cached.
 

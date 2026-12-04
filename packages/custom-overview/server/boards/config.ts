@@ -28,7 +28,7 @@ export function sessionCookieValue(cookieHeader: string | null | undefined): str
   if (!cookieHeader) return null;
   for (const part of cookieHeader.split(";")) {
     const [name, ...rest] = part.trim().split("=");
-    if (name === "multica_session") return rest.join("=") || null;
+    if (name === "multica_auth") return rest.join("=") || null;
   }
   return null;
 }
