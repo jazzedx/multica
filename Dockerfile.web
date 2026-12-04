@@ -16,6 +16,7 @@ COPY apps/web/source.config.ts apps/web/source.config.ts
 COPY apps/mobile/patches/ apps/mobile/patches/
 COPY patches/ patches/
 COPY packages/core/package.json packages/core/
+COPY packages/custom-overview/package.json packages/custom-overview/
 COPY packages/ui/package.json packages/ui/
 COPY packages/views/package.json packages/views/
 COPY packages/ee/package.json packages/ee/
