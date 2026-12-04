@@ -211,6 +211,12 @@ describe("LoginPage", () => {
     expect(localStorage.length + sessionStorage.length).toBe(0);
     expect(window.location.href).not.toContain("session-only");
     await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("session-only");
+    expect(screen.getByRole("dialog")).toHaveTextContent("shown only once");
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Save your sign-in password");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(screen.getByRole("button", { name: "I have saved it" }));
     expect(screen.queryByText("session-only")).toBeNull();
     view.rerender(<main>Workspace</main>);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -253,6 +259,7 @@ describe("LoginPage", () => {
     expect(mockAuthState.user).toBeNull();
     expect(mockApiIssueCliToken).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(screen.getByRole("button", { name: "I have saved it" }));
     if (mode === "desktop") expect(mockAuthState.user).toEqual(account);
     else expect(await screen.findByRole("button", { name: "Authorize" })).toBeVisible();
     expect(mockApiIssueCliToken).not.toHaveBeenCalled();

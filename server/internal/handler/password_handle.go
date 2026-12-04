@@ -3,11 +3,14 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"net/mail"
 	"os"
 	"regexp"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -54,9 +57,13 @@ func (h *Handler) StartPasswordHandle(w http.ResponseWriter, r *http.Request) {
 	if !h.passwordBody(w, r, &req) {
 		return
 	}
-	handle := handleIdentifier(req.Identifier)
-	if handle == "" || !h.handleSignupEnabled() {
+	if !h.handleSignupEnabled() {
 		writeJSON(w, http.StatusOK, handleLoginResponse{})
+		return
+	}
+	handle := handleIdentifier(req.Identifier)
+	if handle == "" {
+		h.startMemberEmail(w, r, req.Identifier)
 		return
 	}
 	ctx := r.Context()
@@ -83,6 +90,67 @@ func (h *Handler) StartPasswordHandle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Prepare the cookies before committing so a signing failure cannot strand the new account.
+	if !h.setPasswordLoginCookies(w, r, u, uuidToString(version)) {
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		w.Header().Del("Set-Cookie")
+		writeError(w, 503, "sign-in unavailable")
+		return
+	}
+	user := h.userToResponse(u)
+	writeJSON(w, http.StatusCreated, handleLoginResponse{User: &user, MustChangePassword: true, TemporaryPassword: temporary})
+}
+
+func memberEmail(input string) string {
+	input = strings.ToLower(strings.TrimSpace(input))
+	addr, err := mail.ParseAddress(input)
+	if err != nil || addr.Address != input || strings.HasSuffix(input, handleEmailSuffix) {
+		return ""
+	}
+	return input
+}
+
+// startMemberEmail opens a first session for an address that has no account yet.
+// The temporary password is returned once; an existing address stays on the password form.
+func (h *Handler) startMemberEmail(w http.ResponseWriter, r *http.Request, identifier string) {
+	email := memberEmail(identifier)
+	if email == "" || !auth.IsEmailAccessAllowed(email) {
+		writeJSON(w, http.StatusOK, handleLoginResponse{})
+		return
+	}
+	ctx := r.Context()
+	if _, err := h.Queries.ResolvePasswordIdentity(ctx, email); err == nil {
+		writeJSON(w, http.StatusOK, handleLoginResponse{})
+		return
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, 503, "sign-in unavailable")
+		return
+	}
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		writeError(w, 503, "sign-in unavailable")
+		return
+	}
+	defer tx.Rollback(ctx)
+	q := db.New(tx)
+	name := email[:strings.IndexByte(email, '@')]
+	u, err := q.CreateUser(ctx, db.CreateUserParams{Name: name, Email: email, AvatarUrl: pgtype.Text{}})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		writeJSON(w, http.StatusOK, handleLoginResponse{})
+		return
+	}
+	if err != nil {
+		writeError(w, 503, "sign-in unavailable")
+		return
+	}
+	temporary := auth.NewTemporaryPassword()
+	version, err := q.CreateHandlePassword(ctx, db.CreateHandlePasswordParams{UserID: u.ID, PasswordVerifier: auth.HashPassword(temporary), MustChangePassword: true})
+	if err != nil {
+		writeError(w, 503, "sign-in unavailable")
+		return
+	}
 	if !h.setPasswordLoginCookies(w, r, u, uuidToString(version)) {
 		return
 	}

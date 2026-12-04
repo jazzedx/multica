@@ -113,7 +113,10 @@ func TestPasswordHandleFirstLogin(t *testing.T) {
 	f.Exec(t, `INSERT INTO workspace_invitation (workspace_id,inviter_id,invitee_email,role) VALUES ($1,$2,$3,'member')`, ws, owner, handle+"@example.test")
 	start("EXISTING", 200)
 	start("existing@example.test", 200)
-	start(handle+"@example.test", 200)
+	created := start(handle+"@example.test", 201)
+	if created.User.Email != handle+"@example.test" {
+		t.Fatal("new email did not open its own account")
+	}
 	// Two clients arriving as a legacy reservation expires can both attempt signup.
 	f.Exec(t, `INSERT INTO password_handle (handle, temporary_digest, expires_at) VALUES ('contested',$1,now() - interval '1 minute')`, auth.ActivationDigest(poissonKey()))
 	var attempts [2]*httptest.ResponseRecorder

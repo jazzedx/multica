@@ -36,16 +36,29 @@ function SessionNotice({ notice, clear }: { notice: Notice; clear: () => void })
 
 export function GeneratedPasswordNotice({ value, onDone }: { value?: string; onDone: () => void }) {
   const { t } = useT("auth");
+  const [confirming, setConfirming] = useState(false);
   return (
-    <Dialog open>
+    <Dialog open onOpenChange={(open, details) => {
+      if (!open && value) {
+        details.cancel();
+        setConfirming(true);
+      }
+    }}>
       <DialogContent showCloseButton={false} className="ph-no-capture ph-no-record">
         <DialogHeader>
-          <DialogTitle>{value ? t(($) => $.member.generated_title) : t(($) => $.member.change)}</DialogTitle>
-          <DialogDescription>{value ? t(($) => $.member.generated_hint) : t(($) => $.member.change_hint)}</DialogDescription>
+          <DialogTitle>{confirming ? t(($) => $.member.confirm_title) : value ? t(($) => $.member.generated_title) : t(($) => $.member.change)}</DialogTitle>
+          <DialogDescription>{confirming ? t(($) => $.member.confirm_hint) : value ? t(($) => $.member.generated_hint) : t(($) => $.member.change_hint)}</DialogDescription>
         </DialogHeader>
         {value && <code className="ph-mask select-all whitespace-pre-wrap break-all rounded-md bg-muted p-2 font-mono" dir="ltr">{value}</code>}
         <DialogFooter>
-          <Button onClick={onDone}>{t(($) => $.signin.continue)}</Button>
+          {confirming ? (
+            <>
+              <Button variant="outline" onClick={() => setConfirming(false)}>{t(($) => $.member.confirm_back)}</Button>
+              <Button onClick={onDone}>{t(($) => $.member.confirm_close)}</Button>
+            </>
+          ) : (
+            <Button onClick={() => value ? setConfirming(true) : onDone()}>{t(($) => $.signin.continue)}</Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
