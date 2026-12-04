@@ -48,11 +48,28 @@ func gitEnvWithAuth(ctx context.Context) []string {
 		return env
 	}
 	// An empty helper resets the list so a stored domain password is not
-	// offered to this host. The header is scoped to the code host's origin.
-	return appendGitConfig(env,
+	// offered to this host. The header is not scoped to the original URL:
+	// the machine gitconfig may rewrite that URL onto another host before
+	// the request is sent. The machine gitconfig is ignored for this command
+	// so that rewrite cannot also pin a different username.
+	env = appendGitConfig(env,
 		"credential.helper", "",
-		"http."+auth.origin+"/.extraHeader", "Authorization: "+auth.authorization,
+		"http.extraHeader", "Authorization: "+auth.authorization,
 	)
+	env = setEnv(env, "GIT_CONFIG_NOSYSTEM", "1")
+	env = setEnv(env, "GIT_CONFIG_GLOBAL", "/dev/null")
+	return env
+}
+
+func setEnv(env []string, key, value string) []string {
+	prefix := key + "="
+	for i, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			env[i] = prefix + value
+			return env
+		}
+	}
+	return append(env, prefix+value)
 }
 
 func appendGitConfig(env []string, pairs ...string) []string {
