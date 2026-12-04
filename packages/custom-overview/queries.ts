@@ -48,3 +48,79 @@ export function squadMembersOptions(wsId: string, squadId: string) {
     enabled: !!wsId && !!squadId,
   });
 }
+
+/**
+ * Token usage board. Every query stays under the workspace/issue prefixes
+ * above so upstream websocket invalidations refresh them too.
+ *
+ * Dashboard rollups are workspace-scoped through the ambient
+ * `X-Workspace-Slug` header; `wsId` is part of the key so switching workspaces
+ * never reuses another workspace's numbers.
+ */
+const usageKeys = {
+  dashboard: (wsId: string, part: string, days: number, projectId: string | null, tz: string) =>
+    ["dashboard", wsId, part, days, projectId, tz] as const,
+  projects: (wsId: string) => ["workspaces", wsId, "projects", "overview-usage"] as const,
+  issueUsage: (issueId: string) => ["issues", issueId, "usage", "overview"] as const,
+  issueRuns: (issueId: string) => ["issues", issueId, "task-runs", "overview"] as const,
+};
+
+/** The viewer's calendar, used for the dashboard's day-boundary cut. */
+export function viewerTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
+export function dashboardUsageDailyOptions(wsId: string, days: number, projectId: string | null) {
+  const tz = viewerTimeZone();
+  return queryOptions({
+    queryKey: usageKeys.dashboard(wsId, "usage-daily", days, projectId, tz),
+    queryFn: () => api.getDashboardUsageDaily({ days, project_id: projectId ?? undefined, tz }),
+    enabled: !!wsId,
+  });
+}
+
+export function dashboardUsageByAgentOptions(wsId: string, days: number, projectId: string | null) {
+  const tz = viewerTimeZone();
+  return queryOptions({
+    queryKey: usageKeys.dashboard(wsId, "usage-by-agent", days, projectId, tz),
+    queryFn: () => api.getDashboardUsageByAgent({ days, project_id: projectId ?? undefined, tz }),
+    enabled: !!wsId,
+  });
+}
+
+export function dashboardRunTimeOptions(wsId: string, days: number, projectId: string | null) {
+  const tz = viewerTimeZone();
+  return queryOptions({
+    queryKey: usageKeys.dashboard(wsId, "agent-runtime", days, projectId, tz),
+    queryFn: () => api.getDashboardAgentRunTime({ days, project_id: projectId ?? undefined, tz }),
+    enabled: !!wsId,
+  });
+}
+
+export function usageProjectListOptions(wsId: string) {
+  return queryOptions({
+    queryKey: usageKeys.projects(wsId),
+    queryFn: async () => (await api.listProjects()).projects,
+    enabled: !!wsId,
+  });
+}
+
+export function issueUsageOptions(issueId: string) {
+  return queryOptions({
+    queryKey: usageKeys.issueUsage(issueId),
+    queryFn: () => api.getIssueUsage(issueId),
+    enabled: !!issueId,
+  });
+}
+
+export function issueRunsOptions(issueId: string) {
+  return queryOptions({
+    queryKey: usageKeys.issueRuns(issueId),
+    queryFn: () => api.listTasksByIssue(issueId),
+    enabled: !!issueId,
+  });
+}

@@ -49,6 +49,19 @@ Seams in upstream files:
 | `apps/web/app/boards/[board]/route.ts` | thin Next route adapter over `@multica/custom-overview/server/boards/*` |
 | `apps/web/public/boards/*.html` | standalone board artifacts served by the route above |
 
+### Token usage board (MULT-3)
+
+`packages/custom-overview/overview/usage-board.tsx` adds a fourth deep-linkable
+view, `?board=usage`, to the overview page. It drills down
+workspace → project → task → role (the executing agent) and uses only existing
+authenticated APIs: `/api/dashboard/usage/daily`, `/api/dashboard/usage/by-agent`,
+`/api/dashboard/agent-runtime`, `/api/issues/:id/usage` and
+`/api/issues/:id/task-runs`. No backend change and no new seam are required;
+the board is workspace-scoped, so the workspace/global scope switcher is hidden
+while it is active. Aggregation helpers live in `overview/usage-model.ts` with
+unit tests; the `overview` i18n namespace gained the `usage_*` keys in all eight
+supported locales.
+
 Rules of thumb:
 
 - New customization UI, models, queries, and server helpers go in the

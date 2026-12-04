@@ -6,6 +6,7 @@ import {
   Activity,
   ArrowUpRight,
   CircleDot,
+  Coins,
   Gauge,
   GitBranch,
   LayoutDashboard,
@@ -30,13 +31,14 @@ import { buildWorkspaceOverview, type SquadExecution } from "./model";
 import { ArtifactBoard } from "./artifact-board";
 import { CollaborationNetwork } from "./collaboration-network";
 import { MissionControl } from "./mission-control";
+import { UsageBoard } from "./usage-board";
 
-type OverviewView = "workspace" | "agents" | "squads" | "tasks" | "missions";
+type OverviewView = "workspace" | "agents" | "squads" | "tasks" | "usage" | "missions";
 type BoardsScope = "workspace" | "global";
 
-/** The three boards deep-link through `?board=`; the other views stay local. */
+/** The boards deep-link through `?board=`; the other views stay local. */
 function boardView(value: string | null): OverviewView | null {
-  return value === "agents" || value === "squads" || value === "tasks" ? value : null;
+  return value === "agents" || value === "squads" || value === "tasks" || value === "usage" ? value : null;
 }
 
 function MetricCard({ icon: Icon, label, value, detail, tone }: {
@@ -219,7 +221,7 @@ export function OverviewPage() {
     setView(next);
     if (!navigation) return;
     const params = new URLSearchParams(navigation.searchParams);
-    if (next === "agents" || next === "squads" || next === "tasks") params.set("board", next);
+    if (next === "agents" || next === "squads" || next === "tasks" || next === "usage") params.set("board", next);
     else params.delete("board");
     const query = params.toString();
     navigation.replace(`${navigation.pathname}${query ? `?${query}` : ""}`);
@@ -229,7 +231,7 @@ export function OverviewPage() {
   useEffect(() => {
     setScope(urlScope);
   }, [urlScope]);
-  const isBoardView = view === "agents" || view === "squads" || view === "tasks";
+  const isBoardView = view === "agents" || view === "squads" || view === "tasks" || view === "usage";
   const changeScope = (next: BoardsScope) => {
     setScope(next);
     if (!isBoardView) setView("agents");
@@ -251,6 +253,7 @@ export function OverviewPage() {
     { key: "agents", label: t(($) => $.board_tab_agents), icon: Network },
     { key: "squads", label: t(($) => $.board_tab_squads), icon: Users },
     { key: "tasks", label: t(($) => $.board_tab_tasks), icon: GitBranch },
+    { key: "usage", label: t(($) => $.board_tab_usage), icon: Coins },
     { key: "missions", label: t(($) => $.view_missions), icon: Workflow },
   ];
   const [squadFilter, setSquadFilter] = useState<string | null>(null);
@@ -326,25 +329,27 @@ export function OverviewPage() {
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t(($) => $.scope_switcher)}>
-                <span className="text-caption text-muted-foreground">{t(($) => $.scope_switcher)}</span>
-                {(["workspace", "global"] as const).map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    aria-pressed={scope === option}
-                    onClick={() => changeScope(option)}
-                    className={cn(
-                      "rounded-md border px-2.5 py-1 text-caption transition-colors",
-                      scope === option
-                        ? "border-foreground bg-surface text-foreground"
-                        : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
-                    )}
-                  >
-                    {scopeLabels[option]}
-                  </button>
-                ))}
-              </div>
+              {view !== "usage" && (
+                <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t(($) => $.scope_switcher)}>
+                  <span className="text-caption text-muted-foreground">{t(($) => $.scope_switcher)}</span>
+                  {(["workspace", "global"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      aria-pressed={scope === option}
+                      onClick={() => changeScope(option)}
+                      className={cn(
+                        "rounded-md border px-2.5 py-1 text-caption transition-colors",
+                        scope === option
+                          ? "border-foreground bg-surface text-foreground"
+                          : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
+                      )}
+                    >
+                      {scopeLabels[option]}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {view === "missions" ? (
                 <MissionControl
@@ -368,6 +373,13 @@ export function OverviewPage() {
                 <ArtifactBoard
                   src={`/boards/task-river?full=1&${scopeParam}`}
                   title={t(($) => $.board_tab_tasks)}
+                />
+              ) : view === "usage" ? (
+                <UsageBoard
+                  wsId={wsId}
+                  issues={issuesQuery.data ?? []}
+                  agents={agentsQuery.data ?? []}
+                  squads={squads}
                 />
               ) : (
                 <>
