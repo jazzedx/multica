@@ -2,8 +2,10 @@
 
 This repository is a downstream fork of Multica. Product customizations live in
 dedicated packages (currently `packages/custom-overview`) so upstream merges
-stay cheap. Everything else a customization needs from upstream code is a
-small, enumerated "seam" edit listed here. When merging upstream, re-apply any
+stay cheap. The `Customization Boundary` section of `AGENTS.md` is the rule:
+customization code belongs in `packages/custom-*/`, and upstream files may hold
+only thin adapters. Everything else a customization needs from upstream code is
+a small, enumerated "seam" edit listed here. When merging upstream, re-apply any
 seam the merge dropped; when adding a customization, add its seams to this
 list.
 
