@@ -14,7 +14,7 @@ import (
 )
 
 var (
-	version = "dev"
+	version = "0.14.0"
 	commit  = "unknown"
 	date    = "unknown"
 	// Separate full revision metadata from the existing display commit.
