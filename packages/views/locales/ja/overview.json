@@ -78,5 +78,8 @@
   "board_tab_agents": "エージェント関係",
   "board_tab_squads": "スクワッド視点",
   "board_tab_tasks": "タスク視点",
-  "boards_panel": "ボード"
+  "boards_panel": "ボード",
+  "scope_switcher": "データ範囲",
+  "scope_workspace": "このワークスペース",
+  "scope_global": "すべてのワークスペース"
 }

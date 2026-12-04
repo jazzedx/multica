@@ -16,6 +16,13 @@ key objects, shaped to sit under upstream `["issues", wsId]` /
 `packages/custom-overview/server/boards` (snapshot builder for the standalone
 `/boards/*` HTML artifacts). Consumed only by `apps/web`.
 
+The boards support two scopes selected in the overview UI: `workspace` uses the
+current workspace UUID passed as `?ws=`, and `global` enumerates
+`GET /api/workspaces` and merges every accessible workspace. The Next route
+forwards the browser's `multica_session` cookie when present; CLI/env tokens
+remain a fallback for bare-metal runs. Cookie-authenticated snapshots are never
+cached.
+
 Seams in upstream files:
 
 | File | Change |

@@ -109,18 +109,31 @@ export type TaskRow = {
 };
 
 export type AutopilotRow = { name?: string | null; title?: string | null; status?: string | null };
+export type WorkspaceRow = { id: string; slug?: string | null; name?: string | null };
 
 type PageOf<T> = { issues?: T[]; has_more?: boolean };
 
 export class BoardsApi {
   constructor(private readonly config: BoardsConfig) {}
 
+  withWorkspace(workspaceId: string): BoardsApi {
+    return new BoardsApi({ ...this.config, workspaceId });
+  }
+
+  private workspaceId(): string {
+    if (!this.config.workspaceId) throw new Error("boards: workspace id required for this endpoint");
+    return this.config.workspaceId;
+  }
+
   private async request<T>(path: string): Promise<{ data: T; headers: Headers }> {
+    const headers: Record<string, string> = {};
+    // A self-hosted browser session is forwarded from the incoming request;
+    // bare-metal runs keep using the CLI/env token.
+    if (this.config.sessionCookie) headers.Cookie = `multica_session=${this.config.sessionCookie}`;
+    else if (this.config.token) headers.Authorization = `Bearer ${this.config.token}`;
+    if (this.config.workspaceId) headers["X-Workspace-ID"] = this.config.workspaceId;
     const res = await fetch(`${this.config.serverUrl}${path}`, {
-      headers: {
-        Authorization: `Bearer ${this.config.token}`,
-        "X-Workspace-ID": this.config.workspaceId,
-      },
+      headers,
       cache: "no-store",
     });
     if (!res.ok) {
@@ -134,8 +147,12 @@ export class BoardsApi {
     return (await this.request<T>(path)).data;
   }
 
+  workspaces(): Promise<WorkspaceRow[]> {
+    return this.get("/api/workspaces");
+  }
+
   members(): Promise<MemberRow[]> {
-    return this.get(`/api/workspaces/${encodeURIComponent(this.config.workspaceId)}/members`);
+    return this.get(`/api/workspaces/${encodeURIComponent(this.workspaceId())}/members`);
   }
 
   agents(): Promise<AgentRow[]> {

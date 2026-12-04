@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { getBoardPayload } from "@multica/custom-overview/server/boards/store";
 import { injectSnapshot } from "@multica/custom-overview/server/boards/inject";
+import { parseBoardsScope, sessionCookieValue } from "@multica/custom-overview/server/boards/config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,13 +38,16 @@ export async function GET(
   const entry = BOARDS[board];
   if (!entry) return new Response("not found", { status: 404 });
 
-  const workspaceId = new URL(request.url).searchParams.get("ws");
+  const url = new URL(request.url);
+  const workspaceId = url.searchParams.get("ws");
+  const scope = parseBoardsScope(url.searchParams.get("scope"));
+  const sessionCookie = sessionCookieValue(request.headers.get("cookie"));
   let html = await readArtifact(entry.file);
   try {
-    html = injectSnapshot(html, await getBoardPayload(entry.kind, workspaceId));
+    html = injectSnapshot(html, await getBoardPayload(entry.kind, { workspaceId, scope, sessionCookie }));
   } catch (error) {
-    // Without local credentials the page keeps the snapshot embedded at build
-    // time instead of failing to render.
+    // Without an API server or credentials the page keeps the snapshot
+    // embedded at build time instead of failing to render.
     console.warn("[boards] serving embedded snapshot:", error instanceof Error ? error.message : error);
   }
   return new Response(html, {

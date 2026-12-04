@@ -32,6 +32,7 @@ import { CollaborationNetwork } from "./collaboration-network";
 import { MissionControl } from "./mission-control";
 
 type OverviewView = "workspace" | "agents" | "squads" | "tasks" | "missions";
+type BoardsScope = "workspace" | "global";
 
 /** The three boards deep-link through `?board=`; the other views stay local. */
 function boardView(value: string | null): OverviewView | null {
@@ -223,6 +224,26 @@ export function OverviewPage() {
     const query = params.toString();
     navigation.replace(`${navigation.pathname}${query ? `?${query}` : ""}`);
   };
+  const urlScope: BoardsScope = navigation?.searchParams.get("scope") === "global" ? "global" : "workspace";
+  const [scope, setScope] = useState<BoardsScope>(urlScope);
+  useEffect(() => {
+    setScope(urlScope);
+  }, [urlScope]);
+  const changeScope = (next: BoardsScope) => {
+    setScope(next);
+    if (!navigation) return;
+    const params = new URLSearchParams(navigation.searchParams);
+    if (next === "global") params.set("scope", "global");
+    else params.delete("scope");
+    const query = params.toString();
+    navigation.replace(`${navigation.pathname}${query ? `?${query}` : ""}`);
+  };
+  const isBoardView = view === "agents" || view === "squads" || view === "tasks";
+  const scopeParam = scope === "global" ? "scope=global" : `ws=${encodeURIComponent(wsId)}`;
+  const scopeLabels: Record<BoardsScope, string> = {
+    workspace: t(($) => $.scope_workspace),
+    global: t(($) => $.scope_global),
+  };
   const views: Array<{ key: OverviewView; label: string; icon: typeof LayoutDashboard }> = [
     { key: "workspace", label: t(($) => $.view_workspace), icon: LayoutDashboard },
     { key: "agents", label: t(($) => $.board_tab_agents), icon: Network },
@@ -303,6 +324,27 @@ export function OverviewPage() {
                 ))}
               </div>
 
+              {isBoardView && (
+                <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t(($) => $.scope_switcher)}>
+                  {(["workspace", "global"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      aria-pressed={scope === option}
+                      onClick={() => changeScope(option)}
+                      className={cn(
+                        "rounded-md border px-2.5 py-1 text-caption transition-colors",
+                        scope === option
+                          ? "border-foreground bg-surface text-foreground"
+                          : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
+                      )}
+                    >
+                      {scopeLabels[option]}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {view === "missions" ? (
                 <MissionControl
                   issues={issuesQuery.data ?? []}
@@ -313,17 +355,17 @@ export function OverviewPage() {
                 />
               ) : view === "agents" ? (
                 <ArtifactBoard
-                  src={`/boards/agent-relations?full=1&ws=${encodeURIComponent(wsId)}`}
+                  src={`/boards/agent-relations?full=1&${scopeParam}`}
                   title={t(($) => $.board_tab_agents)}
                 />
               ) : view === "squads" ? (
                 <ArtifactBoard
-                  src={`/boards/squad-roundtable?full=1&ws=${encodeURIComponent(wsId)}`}
+                  src={`/boards/squad-roundtable?full=1&${scopeParam}`}
                   title={t(($) => $.board_tab_squads)}
                 />
               ) : view === "tasks" ? (
                 <ArtifactBoard
-                  src={`/boards/task-river?full=1&ws=${encodeURIComponent(wsId)}`}
+                  src={`/boards/task-river?full=1&${scopeParam}`}
                   title={t(($) => $.board_tab_tasks)}
                 />
               ) : (

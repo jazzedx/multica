@@ -78,5 +78,8 @@
   "board_tab_agents": "Relaciones entre agentes",
   "board_tab_squads": "Vista de escuadrones",
   "board_tab_tasks": "Vista de tareas",
-  "boards_panel": "Tableros"
+  "boards_panel": "Tableros",
+  "scope_switcher": "Ámbito de datos",
+  "scope_workspace": "Este espacio de trabajo",
+  "scope_global": "Todos los espacios de trabajo"
 }

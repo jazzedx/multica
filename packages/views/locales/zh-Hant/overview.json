@@ -78,5 +78,8 @@
   "board_tab_agents": "智能體關係協同",
   "board_tab_squads": "小隊視角",
   "board_tab_tasks": "任務視角",
-  "boards_panel": "看板"
+  "boards_panel": "看板",
+  "scope_switcher": "資料範圍",
+  "scope_workspace": "目前工作空間",
+  "scope_global": "所有工作空間"
 }

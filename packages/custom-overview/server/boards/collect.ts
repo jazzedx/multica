@@ -1,9 +1,9 @@
 import { BoardsApi, type SquadMemberRow, type SquadRow, type TaskRow, type TimelineRow } from "./api";
 import { buildCollab, compactCollab, type CollabCompact } from "./build-collab";
 import { buildSquads, compactSquads, type SquadsCompact } from "./build-squads";
-import type { BoardsConfig } from "./config";
+import type { BoardsConfig, BoardsScope } from "./config";
 import { mapLimit } from "./shared";
-import type { RawWorkspace } from "./workspace";
+import { mergeRawWorkspaces, type RawWorkspace } from "./workspace";
 
 export type BoardPayloads = { collab: CollabCompact; squads: SquadsCompact };
 
@@ -99,12 +99,24 @@ export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspa
   };
 }
 
-export async function collectBoardPayloads(config: BoardsConfig): Promise<BoardPayloads> {
-  const raw = await collectWorkspace(config);
+export async function collectBoardPayloads(
+  config: BoardsConfig,
+  scope: BoardsScope = "workspace",
+): Promise<BoardPayloads> {
+  const raw = scope === "global" ? await collectAllWorkspaces(config) : await collectWorkspace(config);
   return {
     collab: compactCollab(buildCollab(raw, raw.generatedAt)),
     squads: compactSquads(buildSquads(raw, raw.generatedAt)),
   };
+}
+
+async function collectAllWorkspaces(config: BoardsConfig): Promise<RawWorkspace> {
+  const api = new BoardsApi(config);
+  const workspaces = await api.workspaces();
+  const snapshots = await mapLimit(workspaces, 3, (workspace) =>
+    collectWorkspace({ ...config, workspaceId: workspace.id }),
+  );
+  return mergeRawWorkspaces(snapshots);
 }
 
 function describe(error: unknown): string {

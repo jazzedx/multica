@@ -78,5 +78,8 @@
   "board_tab_agents": "Relations entre agents",
   "board_tab_squads": "Vue des équipes",
   "board_tab_tasks": "Vue des tâches",
-  "boards_panel": "Tableaux"
+  "boards_panel": "Tableaux",
+  "scope_switcher": "Portée des données",
+  "scope_workspace": "Cet espace de travail",
+  "scope_global": "Tous les espaces de travail"
 }

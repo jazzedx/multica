@@ -78,5 +78,8 @@
   "board_tab_agents": "Связи агентов",
   "board_tab_squads": "Взгляд отрядов",
   "board_tab_tasks": "Взгляд задач",
-  "boards_panel": "Доски"
+  "boards_panel": "Доски",
+  "scope_switcher": "Область данных",
+  "scope_workspace": "Это рабочее пространство",
+  "scope_global": "Все рабочие пространства"
 }

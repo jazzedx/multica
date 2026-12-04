@@ -78,5 +78,8 @@
   "board_tab_agents": "Agent relationships",
   "board_tab_squads": "Squad view",
   "board_tab_tasks": "Task view",
-  "boards_panel": "Boards"
+  "boards_panel": "Boards",
+  "scope_switcher": "Data scope",
+  "scope_workspace": "This workspace",
+  "scope_global": "All workspaces"
 }
