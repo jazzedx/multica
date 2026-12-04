@@ -22,7 +22,7 @@ name: Mobile Verify
 
 on:
   push:
-    branches: [main]
+    branches: [vertex-dev]
     paths:
       - "apps/mobile/**"
       - "packages/core/**"
@@ -33,7 +33,7 @@ on:
       - "turbo.json"
       - ".github/workflows/mobile-verify.yml"
   pull_request:
-    branches: [main]
+    branches: [vertex-dev]
     paths:
       - "apps/mobile/**"
       - "packages/core/**"
@@ -52,7 +52,7 @@ concurrency:
 
 jobs:
   mobile:
-    runs-on: ubuntu-latest
+    runs-on: multica-07
     steps:
       - name: Checkout
         uses: actions/checkout@v6

@@ -8,13 +8,13 @@ name: Migration numbers
 # PR head, so a stale green turns red before anyone merges it.
 on:
   pull_request:
-    branches: [main]
+    branches: [vertex-dev]
     paths:
       - "server/migrations/**"
       - "scripts/check-migration-numbers.mjs"
       - ".github/workflows/migration-numbers.yml"
   push:
-    branches: [main]
+    branches: [vertex-dev]
     paths:
       - "server/migrations/**"
   workflow_dispatch:
@@ -30,7 +30,7 @@ permissions:
 jobs:
   pull-request:
     if: ${{ github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
+    runs-on: multica-07
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -41,11 +41,11 @@ jobs:
       - name: Check against the latest main
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/check-migration-numbers.mjs --base origin/main --head "$HEAD_SHA"
+        run: node scripts/check-migration-numbers.mjs --base origin/vertex-dev --head "$HEAD_SHA"
 
   open-prs:
     if: ${{ github.event_name != 'pull_request' }}
-    runs-on: ubuntu-latest
+    runs-on: multica-07
     permissions:
       contents: read
       pull-requests: read
@@ -56,7 +56,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          ref: main
+          ref: vertex-dev
           fetch-depth: 0
           filter: blob:none
 
@@ -64,7 +64,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh pr list --repo "$GITHUB_REPOSITORY" --base main --state open --limit 2000 \
+          gh pr list --repo "$GITHUB_REPOSITORY" --base vertex-dev --state open --limit 2000 \
             --json number --jq '.[].number' > "$RUNNER_TEMP/prs.txt"
           echo "$(wc -l < "$RUNNER_TEMP/prs.txt") open PRs"
           sed 's|.*|+refs/pull/&/head:refs/remotes/pull/&|' "$RUNNER_TEMP/prs.txt" \
@@ -75,7 +75,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          base=$(git rev-parse origin/main)
+          base=$(git rev-parse origin/vertex-dev)
           context="Migration numbers vs latest main"
           passed=0
           failed=0
@@ -88,7 +88,7 @@ jobs:
             [ -n "$(git diff --name-only --no-renames "$base...$head" -- server/migrations/)" ] || continue
 
             code=0
-            result=$(node scripts/check-migration-numbers.mjs --base origin/main --head "$head" --json) || code=$?
+            result=$(node scripts/check-migration-numbers.mjs --base origin/vertex-dev --head "$head" --json) || code=$?
             case "$code" in
               0) state=success ;;
               1) state=failure ;;

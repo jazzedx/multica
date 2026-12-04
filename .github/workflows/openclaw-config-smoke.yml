@@ -15,7 +15,7 @@ concurrency:
 jobs:
   managed-mcp-isolation:
     name: Managed MCP isolation (${{ matrix.channel }})
-    runs-on: ubuntu-latest
+    runs-on: multica-07
     timeout-minutes: 20
     strategy:
       fail-fast: false

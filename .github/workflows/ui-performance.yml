@@ -42,7 +42,7 @@ jobs:
   # A job's image is fixed before its steps run, so this one reads the tag off
   # the @playwright/test the lockfile pins, and the two never drift.
   playwright-image:
-    runs-on: ubuntu-latest
+    runs-on: multica-07
     outputs:
       image: ${{ steps.image.outputs.image }}
     steps:
@@ -58,7 +58,7 @@ jobs:
 
   compare:
     needs: playwright-image
-    runs-on: ubuntu-latest
+    runs-on: multica-07
     container:
       image: ${{ needs.playwright-image.outputs.image }}
       # The runner's user, who owns the checkout: as root, git refuses it as

@@ -52,6 +52,7 @@ type poissonRun struct {
 	Workspace string `json:"workspace"`
 	Agent     string `json:"agent"`
 	Chat      string `json:"chat"`
+	Issue     string `json:"issue,omitempty"`
 	Runtime   string `json:"runtime"`
 	Dispatch  int64  `json:"dispatch"`
 	// A secondary origin is authorized by the stored registration of the pinned host.
@@ -85,7 +86,35 @@ func (h *Handler) poissonRun(ctx context.Context, taskID string) (poissonRun, bo
 		AND EXISTS (SELECT 1 FROM chat_message m WHERE m.task_id=t.id AND m.chat_session_id=s.id AND m.role='user' AND m.message_kind='message' AND NOT m.channel_ingested AND m.wakeup_id IS NULL)
 		AND NOT EXISTS (SELECT 1 FROM channel_chat_session_binding b WHERE b.chat_session_id=s.id)
 		AND NOT EXISTS (SELECT 1 FROM channel_task_delivery d WHERE d.task_id=t.id)`, taskID).Scan(&run.Task, &run.User, &run.Workspace, &run.Agent, &run.Chat, &run.Runtime, &run.Dispatch)
-	if err != nil || auth.CheckAccountAccess(ctx, run.User, "") != nil || !h.CanActFor(ctx, parseUUID(run.Workspace), parseUUID(run.Agent), parseUUID(run.User)) {
+	if err != nil {
+		return h.poissonIssueRun(ctx, taskID)
+	}
+	return h.acceptPoissonRun(ctx, run)
+}
+
+// poissonIssueRun authorizes the same personal-query tools for a member-created
+// issue task. Issue enqueue does not stamp chat_session_id, initiator_user_id,
+// or private_query_sender, so those chat predicates cannot be reused. The
+// originator is still the member whose domain account is injected into the claim.
+func (h *Handler) poissonIssueRun(ctx context.Context, taskID string) (poissonRun, bool) {
+	var run poissonRun
+	err := h.DB.QueryRow(ctx, `SELECT t.id, t.originator_user_id, i.workspace_id, a.id, i.id, t.runtime_id, (extract(epoch from t.dispatched_at)*1000000)::bigint
+		FROM agent_task_queue t
+		JOIN issue i ON i.id=t.issue_id
+		JOIN agent a ON a.id=t.agent_id AND a.workspace_id=i.workspace_id AND a.runtime_id=t.runtime_id
+		WHERE t.id=$1 AND t.status IN ('dispatched','running') AND t.dispatched_at IS NOT NULL AND a.archived_at IS NULL
+		AND t.chat_session_id IS NULL AND t.doc_id IS NULL AND t.originator_user_id IS NOT NULL
+		AND t.channel_context_revision IS NULL
+		AND NOT EXISTS (SELECT 1 FROM channel_task_delivery d WHERE d.task_id=t.id)`, taskID).Scan(
+		&run.Task, &run.User, &run.Workspace, &run.Agent, &run.Issue, &run.Runtime, &run.Dispatch)
+	if err != nil {
+		return poissonRun{}, false
+	}
+	return h.acceptPoissonRun(ctx, run)
+}
+
+func (h *Handler) acceptPoissonRun(ctx context.Context, run poissonRun) (poissonRun, bool) {
+	if auth.CheckAccountAccess(ctx, run.User, "") != nil || !h.CanActFor(ctx, parseUUID(run.Workspace), parseUUID(run.Agent), parseUUID(run.User)) {
 		return poissonRun{}, false
 	}
 	if run.Runtime != h.poissonQuery.runtimeID {
@@ -103,7 +132,7 @@ func (h *Handler) poissonRun(ctx context.Context, taskID string) (poissonRun, bo
 }
 
 func (h *Handler) addPoissonQueryForClaim(ctx context.Context, task db.AgentTaskQueue, base json.RawMessage, socket daemonws.ClientIdentity) json.RawMessage {
-	if h.poissonQuery == nil || !task.ChatSessionID.Valid {
+	if h.poissonQuery == nil || (!task.ChatSessionID.Valid && !task.IssueID.Valid) {
 		return base
 	}
 	run, ok := h.poissonRun(ctx, uuidToString(task.ID))

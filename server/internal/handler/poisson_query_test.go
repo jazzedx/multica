@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/daemonws"
 	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
@@ -293,5 +294,49 @@ func TestPoissonQueryPrivateClaim(t *testing.T) {
 	rpc(bearer, "tools/call", valid, 403)
 	if calls.Load() != 2 || reads != 3 {
 		t.Fatal("unauthorized call reached personal credentials")
+	}
+}
+
+func TestPoissonQueryIssueClaim(t *testing.T) {
+	ctx := t.Context()
+	agent, runtime, daemon := createRuntimeGuardAgent(t, ctx)
+	issue := dbfx.Issue(t, "ones issue")
+	taskID := dbfx.Task(t, agent, testutil.Cols{
+		"runtime_id":          runtime,
+		"issue_id":            issue,
+		"status":              "running",
+		"originator_user_id":  testUserID,
+		"accountable_user_id": testUserID,
+		"dispatched_at":       testutil.Raw("now()"),
+	})
+	const origin = "https://multica.example"
+	old := testHandler.poissonQuery
+	t.Cleanup(func() { testHandler.poissonQuery = old })
+	if err := testHandler.ConfigurePoissonRuntimeQuery(origin, runtime, []byte(strings.Repeat("ad", 32)), func(context.Context, string) (string, string, error) {
+		return "", "", nil
+	}, func(context.Context, string, []byte) ([]byte, error) {
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := testHandler.Queries.GetAgentTask(ctx, parseUUID(taskID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay := testHandler.addPoissonQueryForClaim(ctx, task, nil, daemonws.ClientIdentity{
+		RuntimeIDs:       []string{runtime},
+		PersonalVerified: true,
+		DaemonID:         daemon,
+	})
+	if !strings.Contains(string(overlay), "poisson-services") || !strings.Contains(string(overlay), "/api/poisson/mcp") {
+		t.Fatalf("issue claim missing poisson-services: %s", overlay)
+	}
+	run, ok := testHandler.poissonRun(ctx, taskID)
+	if !ok || run.Issue != issue || run.Chat != "" || run.User != testUserID {
+		t.Fatalf("issue run = %+v ok=%v", run, ok)
+	}
+	dbfx.Exec(t, `UPDATE agent_task_queue SET originator_user_id=NULL WHERE id=$1`, taskID)
+	if _, ok := testHandler.poissonRun(ctx, taskID); ok {
+		t.Fatal("issue task without an originator was authorized")
 	}
 }
