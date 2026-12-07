@@ -32,7 +32,9 @@ function stylesheets(): string[] {
 }
 
 const sheets = Object.fromEntries(
-  stylesheets().map((path) => [path, readFileSync(join(ROOT, path), "utf8")]),
+  // A Windows checkout (core.autocrlf) hands these over with CRLF; the rules
+  // below match on the LF the repository stores.
+  stylesheets().map((path) => [path, readFileSync(join(ROOT, path), "utf8").replace(/\r\n/g, "\n")]),
 );
 const css = sheets["packages/ui/styles/base.css"]!;
 const attachmentCss = sheets["packages/views/editor/styles/attachment.css"]!;
@@ -232,9 +234,9 @@ describe("stillMoving", () => {
   });
 
   it("flags a class whose reduced rule was deleted", () => {
-    const covered = ".animate-chat-enter-prev,\n  .animate-chat-enter-fade {";
+    const covered = ".animate-chat-enter-next,\n  .animate-chat-enter-prev,\n  .animate-chat-enter-fade {";
     expect(css).toContain(covered);
-    const source = css.replace(covered, ".animate-chat-enter-prev {");
+    const source = css.replace(covered, ".animate-chat-enter-next,\n  .animate-chat-enter-prev {");
     expect(stillMoving(source, baseExceptions)).toEqual([".animate-chat-enter-fade"]);
   });
 
