@@ -55,7 +55,6 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-router-dom": "^7.6.0",
-    "shadcn": "catalog:",
     "sonner": "catalog:",
     "tw-animate-css": "catalog:",
     "zustand": "catalog:"
@@ -78,6 +77,7 @@
     "electron-vite": "^5.0.0",
     "globals": "^16.0.0",
     "jsdom": "catalog:",
+    "shadcn": "catalog:",
     "sherpa-onnx-node": "2.0.1",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",

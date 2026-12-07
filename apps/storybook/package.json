@@ -14,7 +14,6 @@
     "@multica/ui": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "shadcn": "catalog:",
     "tw-animate-css": "catalog:"
   },
   "devDependencies": {
@@ -26,6 +25,7 @@
     "@types/react-dom": "catalog:",
     "@typescript/native": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "shadcn": "catalog:",
     "storybook": "^10.6.7",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
