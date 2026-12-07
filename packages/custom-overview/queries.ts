@@ -124,3 +124,11 @@ export function issueRunsOptions(issueId: string) {
     enabled: !!issueId,
   });
 }
+
+/**
+ * On-demand run details for the stage drill-down. Both endpoints already
+ * carry their own workspace-scoped query keys upstream; reusing them keeps
+ * the stage view on the same cache as the transcript and receipt dialogs.
+ */
+export { taskMessagesOptions as stageMessagesOptions } from "@multica/core/chat/queries";
+export { taskContextReceiptOptions as stageReceiptOptions } from "@multica/core/agents/queries";

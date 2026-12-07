@@ -16,9 +16,22 @@ import {
   dashboardUsageDailyOptions,
   issueRunsOptions,
   issueUsageOptions,
+  stageMessagesOptions,
+  stageReceiptOptions,
   usageProjectListOptions,
   viewerTimeZone,
 } from "../queries";
+import {
+  buildRunStages,
+  buildStageRows,
+  collectStageAdvice,
+  type StageAdviceId,
+  type StageId,
+  type StageRow,
+  type StageSignal,
+  type StageSignalId,
+  type StageSource,
+} from "./stage-model";
 import {
   buildProjectUsage,
   dailyTrend,
@@ -46,6 +59,10 @@ import {
 const RANGES = [7, 30, 90] as const;
 /** Guard against a pathological number of issues/projects fanning out queries. */
 const MAX_SCOPED_ROWS = 100;
+/** Cross-task comparison is opt-in, so only a bounded sibling fan-out is paid. */
+const STAGE_CROSS_TASK_LIMIT = 6;
+
+const STAGE_IDS: StageId[] = ["queue", "dispatch", "context", "execution"];
 
 type UsageState = {
   projectId: string | null;
@@ -241,6 +258,263 @@ function AgentTimeCard({
   );
 }
 
+function stageSignalValue(signal: StageSignal, unreported: string): string {
+  if (!signal.reported) return unreported;
+  if (signal.id === "prompt_bytes" || signal.id === "brief_bytes" || signal.id === "context_bytes") {
+    return `${formatTokenCount(Number(signal.value))} B`;
+  }
+  return signal.value;
+}
+
+function StageBreakdownCard({
+  rows,
+  messagesLoaded,
+  messagesError,
+  receiptLoaded,
+  receiptError,
+  onClose,
+}: {
+  rows: StageRow[];
+  messagesLoaded: boolean;
+  messagesError: boolean;
+  receiptLoaded: boolean;
+  receiptError: boolean;
+  onClose: () => void;
+}) {
+  const { t } = useT("overview");
+  const stageLabels: Record<StageId, string> = {
+    queue: t(($) => $.usage_stage_queue),
+    dispatch: t(($) => $.usage_stage_dispatch),
+    context: t(($) => $.usage_stage_context),
+    execution: t(($) => $.usage_stage_execution),
+  };
+  const stageHints: Record<StageId, string> = {
+    queue: t(($) => $.usage_stage_queue_hint),
+    dispatch: t(($) => $.usage_stage_dispatch_hint),
+    context: t(($) => $.usage_stage_context_hint),
+    execution: t(($) => $.usage_stage_execution_hint),
+  };
+  const signalLabel = (id: StageSignalId): string => {
+    switch (id) {
+      case "status": return t(($) => $.usage_stage_signal_status);
+      case "attempt": return t(($) => $.usage_stage_signal_attempt);
+      case "failure": return t(($) => $.usage_stage_signal_failure);
+      case "runtime": return t(($) => $.usage_stage_signal_runtime);
+      case "prompt_bytes": return t(($) => $.usage_stage_signal_prompt_bytes);
+      case "brief_bytes": return t(($) => $.usage_stage_signal_brief_bytes);
+      case "context_bytes": return t(($) => $.usage_stage_signal_context_bytes);
+      case "context_sources": return t(($) => $.usage_stage_signal_context_sources);
+      case "mcp_servers": return t(($) => $.usage_stage_signal_mcp_servers);
+      case "session": return t(($) => $.usage_stage_signal_session);
+      case "recorded_at": return t(($) => $.usage_stage_signal_recorded_at);
+      case "models": return t(($) => $.usage_stage_signal_models);
+      case "tool_calls": return t(($) => $.usage_stage_signal_tool_calls);
+      case "tool_results": return t(($) => $.usage_stage_signal_tool_results);
+      case "tool_latency": return t(($) => $.usage_stage_signal_tool_latency);
+      case "thinking": return t(($) => $.usage_stage_signal_thinking);
+      case "errors": return t(($) => $.usage_stage_signal_errors);
+      case "token_scope": return t(($) => $.usage_stage_signal_token_scope);
+    }
+  };
+  const adviceLabel = (id: StageAdviceId): string => {
+    switch (id) {
+      case "none": return t(($) => $.usage_stage_advice_none);
+      case "queue_backlog": return t(($) => $.usage_stage_advice_queue_backlog);
+      case "retry": return t(($) => $.usage_stage_advice_retry);
+      case "context_size": return t(($) => $.usage_stage_advice_context_size);
+      case "context_sources": return t(($) => $.usage_stage_advice_context_sources);
+      case "session_reuse": return t(($) => $.usage_stage_advice_session_reuse);
+      case "failures": return t(($) => $.usage_stage_advice_failures);
+      case "tools": return t(($) => $.usage_stage_advice_tools);
+      case "tool_latency": return t(($) => $.usage_stage_advice_tool_latency);
+      case "models": return t(($) => $.usage_stage_advice_models);
+    }
+  };
+  const sourceLabel = (id: StageSource): string => {
+    switch (id) {
+      case "task_timestamps": return t(($) => $.usage_stage_source_task_timestamps);
+      case "context_receipt": return t(($) => $.usage_stage_source_context_receipt);
+      case "task_messages": return t(($) => $.usage_stage_source_task_messages);
+      case "task_usage": return t(($) => $.usage_stage_source_task_usage);
+    }
+  };
+  const advice = collectStageAdvice(rows);
+  const unreported = t(($) => $.usage_unreported);
+
+  return (
+    <Card className="gap-2 shadow-none" data-testid="stage-breakdown">
+      <CardHeader className="flex flex-row items-start justify-between gap-3 pb-1">
+        <div>
+          <CardTitle>{t(($) => $.usage_stage_title)}</CardTitle>
+          <p className="text-caption text-muted-foreground">{t(($) => $.usage_stage_hint)}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-md border px-2.5 py-1 text-caption hover:bg-muted"
+        >
+          {t(($) => $.usage_stage_close)}
+        </button>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {(messagesError || receiptError) && (
+          <p className="rounded-md bg-destructive/10 p-2 text-caption text-destructive">
+            {t(($) => $.usage_stage_detail_error)}
+          </p>
+        )}
+        {!messagesLoaded && !messagesError && (
+          <p className="text-caption text-muted-foreground">{t(($) => $.usage_stage_messages_loading)}</p>
+        )}
+        {!receiptLoaded && !receiptError && (
+          <p className="text-caption text-muted-foreground">{t(($) => $.usage_stage_receipt_loading)}</p>
+        )}
+        <div className="rounded-lg bg-muted/30 p-3">
+          <p className="text-body font-medium">{t(($) => $.usage_stage_advice_title)}</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-caption">
+            {advice.map((id) => <li key={id}>{adviceLabel(id)}</li>)}
+          </ul>
+        </div>
+        {STAGE_IDS.map((id) => {
+          const row = rows.find((stage) => stage.id === id);
+          if (!row) return null;
+          return (
+            <div key={id} className="rounded-lg border p-3" data-testid={`stage-row-${id}`}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-body font-medium">{stageLabels[id]}</p>
+                  <p className="text-caption text-muted-foreground">{stageHints[id]}</p>
+                </div>
+                <div className="flex shrink-0 gap-4 text-right">
+                  <div>
+                    <span className="block text-caption text-muted-foreground">{t(($) => $.usage_time_spent)}</span>
+                    <span className="font-semibold tabular-nums">
+                      {row.seconds === null ? unreported : formatDuration(row.seconds)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-caption text-muted-foreground">{t(($) => $.usage_total_tokens)}</span>
+                    <span className="font-semibold tabular-nums">
+                      {row.tokens === null ? unreported : formatTokenCount(row.tokens.tokens)}
+                    </span>
+                    {row.tokenScope === "run" && (
+                      <span className="block text-caption text-muted-foreground">
+                        {t(($) => $.usage_stage_tokens_run_level)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {row.signals.map((signal) => (
+                  <span
+                    key={signal.id}
+                    className={cn(
+                      "rounded border px-1.5 py-0.5 text-caption",
+                      signal.reported ? "bg-muted/40" : "border-dashed text-muted-foreground",
+                    )}
+                  >
+                    {signalLabel(signal.id)}: {stageSignalValue(signal, unreported)}
+                  </span>
+                ))}
+              </div>
+              {row.advice.length > 0 && (
+                <p className="mt-2 text-caption text-info">
+                  {row.advice.map((id) => adviceLabel(id)).join(" · ")}
+                </p>
+              )}
+              <p className="mt-2 text-caption text-muted-foreground">
+                {t(($) => $.usage_stage_source)}: {row.sources.map((source) => sourceLabel(source)).join(", ")}
+              </p>
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}
+
+function StageComparisonCard({
+  rows,
+  scope,
+  onScope,
+  crossLoading,
+}: {
+  rows: ReturnType<typeof buildRunStages>;
+  scope: "runs" | "cross";
+  onScope: (scope: "runs" | "cross") => void;
+  crossLoading: boolean;
+}) {
+  const { t } = useT("overview");
+  const cells = (row: ReturnType<typeof buildRunStages>[number]) => [
+    row.queueSeconds === null ? t(($) => $.usage_unreported) : formatDuration(row.queueSeconds),
+    row.dispatchSeconds === null ? t(($) => $.usage_unreported) : formatDuration(row.dispatchSeconds),
+    row.executionSeconds === null ? t(($) => $.usage_unreported) : formatDuration(row.executionSeconds),
+    row.tokens === null ? t(($) => $.usage_unreported) : formatTokenCount(row.tokens),
+  ];
+  return (
+    <Card className="gap-2 shadow-none" data-testid="stage-comparison">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-1">
+        <div>
+          <CardTitle>{t(($) => $.usage_stage_compare)}</CardTitle>
+          <p className="text-caption text-muted-foreground">{t(($) => $.usage_stage_compare_hint)}</p>
+        </div>
+        <div className="flex items-center gap-1 rounded-lg border bg-surface p-1" role="group" aria-label={t(($) => $.usage_stage_compare)}>
+          {(["runs", "cross"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={scope === value}
+              onClick={() => onScope(value)}
+              className={cn(
+                "rounded-md px-2.5 py-1 text-caption transition-colors",
+                scope === value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
+              )}
+            >
+              {value === "runs" ? t(($) => $.usage_stage_compare_same) : t(($) => $.usage_stage_compare_cross)}
+            </button>
+          ))}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-1">
+        <div className="flex flex-wrap gap-2 border-b pb-1 text-caption text-muted-foreground">
+          <span className="min-w-24 flex-1">{t(($) => $.usage_stage_col_run)}</span>
+          <span className="w-16 text-right">{t(($) => $.usage_stage_col_queue)}</span>
+          <span className="w-16 text-right">{t(($) => $.usage_stage_col_dispatch)}</span>
+          <span className="w-16 text-right">{t(($) => $.usage_stage_col_execution)}</span>
+          <span className="w-16 text-right">{t(($) => $.usage_stage_col_tokens)}</span>
+        </div>
+        {rows.length === 0 ? (
+          <div className="flex min-h-20 items-center justify-center text-body text-muted-foreground">
+            {t(($) => $.usage_no_runs)}
+          </div>
+        ) : rows.map((row) => {
+          const [queue, dispatch, execution, tokens] = cells(row);
+          return (
+            <div key={row.taskId} className="flex flex-wrap items-center gap-2 py-1.5">
+              <span className="min-w-24 flex-1 truncate text-caption">
+                {row.issueLabel ? `${row.issueLabel} · ` : ""}{row.taskId.slice(0, 8)}
+                {row.isRetry ? ` · ${t(($) => $.usage_stage_retry)}` : ""}
+                {row.models.length ? ` · ${row.models.join(", ")}` : ""}
+              </span>
+              <span className="w-16 text-right text-caption tabular-nums">{queue}</span>
+              <span className="w-16 text-right text-caption tabular-nums">{dispatch}</span>
+              <span className="w-16 text-right text-caption tabular-nums text-success">{execution}</span>
+              <span className="w-16 text-right text-caption tabular-nums">{tokens}</span>
+            </div>
+          );
+        })}
+        {scope === "cross" && (
+          <p className="text-caption text-muted-foreground">
+            {crossLoading
+              ? t(($) => $.usage_stage_cross_loading)
+              : t(($) => $.usage_stage_cross_note, { count: STAGE_CROSS_TASK_LIMIT })}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function TrendCard({ points, noData }: { points: ReturnType<typeof dailyTrend>; noData: boolean }) {
   const { t } = useT("overview");
   const max = Math.max(1, ...points.map((point) => point.tokens));
@@ -371,6 +645,11 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   const paths = useWorkspacePaths();
   const [days, setDays] = useState<number>(30);
   const [state, setState] = useState<UsageState>({ projectId: null, issueId: null, showRoles: false });
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [stageScope, setStageScope] = useState<"runs" | "cross">("runs");
+
+  const stageMessagesQuery = useQuery(stageMessagesOptions(selectedRunId ?? ""));
+  const stageReceiptQuery = useQuery(stageReceiptOptions(wsId, selectedRunId ?? ""));
 
   const dailyQuery = useQuery(dashboardUsageDailyOptions(wsId, days, state.projectId));
   const byAgentQuery = useQuery(dashboardUsageByAgentOptions(wsId, days, state.projectId));
@@ -414,6 +693,50 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
     () => (issueRunsQuery.data ?? []) as AgentTask[],
     [issueRunsQuery.data],
   );
+
+  // Stage drill-down is opt-in per run; the two expensive detail endpoints
+  // are only fetched for the selected run, never for every row.
+  const selectedRun = useMemo(
+    () => runTasks.find((task) => task.id === selectedRunId) ?? null,
+    [runTasks, selectedRunId],
+  );
+  const stageRows = useMemo(
+    () => selectedRun
+      ? buildStageRows(selectedRun, {
+          messages: stageMessagesQuery.data,
+          receipt: stageReceiptQuery.data,
+        })
+      : [],
+    [selectedRun, stageMessagesQuery.data, stageReceiptQuery.data],
+  );
+  const siblingIssues = useMemo(
+    () => issues
+      .filter((issue) => issue.project_id === state.projectId && issue.id !== state.issueId)
+      .slice(0, STAGE_CROSS_TASK_LIMIT),
+    [issues, state.projectId, state.issueId],
+  );
+  const siblingRunQueries = useQueries({
+    queries: stageScope === "cross"
+      ? siblingIssues.map((issue) => issueRunsOptions(issue.id))
+      : [],
+  });
+  const comparisonTasks = useMemo(() => {
+    const own = runTasks.map((task) => ({
+      ...task,
+      issue_identifier: selectedIssue?.identifier ?? task.issue_identifier ?? "",
+    }));
+    if (stageScope !== "cross") return own;
+    const others = siblingRunQueries.flatMap((query, index) =>
+      (query.data ?? []).map((task) => ({
+        ...task,
+        issue_identifier: siblingIssues[index]?.identifier ?? "",
+      })),
+    );
+    return [...own, ...others];
+  }, [runTasks, selectedIssue, stageScope, siblingRunQueries, siblingIssues]);
+  const comparisonRows = useMemo(() => buildRunStages(comparisonTasks), [comparisonTasks]);
+  const stageCrossLoading = stageScope === "cross" && siblingRunQueries.some((query) => query.isLoading);
+
   const roles = useMemo(
     () => withRoleModels(foldRunsByRole(runTasks.map(runUsage)), runTasks),
     [runTasks],
@@ -446,9 +769,13 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   const anyError = dailyQuery.isError || byAgentQuery.isError || projectsQuery.isError;
   const loading = dailyQuery.isLoading || projectsQuery.isLoading;
 
-  const goGlobal = () => setState({ projectId: null, issueId: null, showRoles: false });
-  const goProject = () => setState({ projectId: state.projectId, issueId: null, showRoles: false });
-  const goTask = () => setState({ projectId: state.projectId, issueId: state.issueId, showRoles: false });
+  const resetStageDrill = () => {
+    setSelectedRunId(null);
+    setStageScope("runs");
+  };
+  const goGlobal = () => { resetStageDrill(); setState({ projectId: null, issueId: null, showRoles: false }); };
+  const goProject = () => { resetStageDrill(); setState({ projectId: state.projectId, issueId: null, showRoles: false }); };
+  const goTask = () => { resetStageDrill(); setState({ projectId: state.projectId, issueId: state.issueId, showRoles: false }); };
 
   const breadcrumb = (
     <div className="flex flex-wrap items-center gap-1 text-label">
@@ -642,7 +969,10 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                     const usage = runUsage(task);
                     const run = runTime(task);
                     return (
-                      <div key={task.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+                      <div key={task.id} className={cn(
+                        "flex flex-wrap items-center gap-3 px-3 py-2.5",
+                        selectedRunId === task.id && "bg-muted/40",
+                      )}>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-body font-medium">
                             {agentNames.get(task.agent_id) ?? task.agent_id}
@@ -672,11 +1002,38 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                             {t(($) => $.usage_time_spent)}
                           </span>
                         </span>
+                        <button
+                          type="button"
+                          aria-pressed={selectedRunId === task.id}
+                          onClick={() => setSelectedRunId((current) => current === task.id ? null : task.id)}
+                          className="shrink-0 rounded-md border px-2 py-1 text-caption text-muted-foreground hover:bg-muted hover:text-foreground"
+                        >
+                          {t(($) => $.usage_stage_drill)}
+                        </button>
                       </div>
                     );
                   })}
                 </CardContent>
               </Card>
+              {!selectedRun && (
+                <p className="text-caption text-muted-foreground">{t(($) => $.usage_stage_select_hint)}</p>
+              )}
+              {selectedRun && (
+                <StageBreakdownCard
+                  rows={stageRows}
+                  messagesLoaded={!!stageMessagesQuery.data}
+                  messagesError={stageMessagesQuery.isError}
+                  receiptLoaded={!!stageReceiptQuery.data}
+                  receiptError={stageReceiptQuery.isError}
+                  onClose={() => setSelectedRunId(null)}
+                />
+              )}
+              <StageComparisonCard
+                rows={comparisonRows}
+                scope={stageScope}
+                onScope={setStageScope}
+                crossLoading={stageCrossLoading}
+              />
               <div className="grid items-start gap-5 xl:grid-cols-2">
                 <TimeTrendCard points={timeTrend} noData={timeSummary.reportedRuns === 0} />
                 <AgentTimeCard
@@ -732,7 +1089,10 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                         <button
                           key={issue.id}
                           type="button"
-                          onClick={() => setState({ projectId: state.projectId, issueId: issue.id, showRoles: false })}
+                          onClick={() => {
+                            resetStageDrill();
+                            setState({ projectId: state.projectId, issueId: issue.id, showRoles: false });
+                          }}
                           className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-muted/45"
                         >
                           <span className="min-w-0 flex-1">
