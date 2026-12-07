@@ -32,6 +32,9 @@ const mentionsIn = (content: string) =>
   [...content.matchAll(/mention:\/\/(member|agent)\/([0-9a-f-]{36})/g)].map((m) => `${m[1]}:${m[2]}`);
 /** When set, stores wait for it before answering. */
 let storeGate: { requested: number; release: Promise<void> } | null = null;
+/** Requests the fake API is still answering: a store from one test must not
+ *  land in the next test's document. */
+let apiBusy = 0;
 let apiServer: HttpServer;
 let apiUrl = "";
 
@@ -41,63 +44,73 @@ let collab: ReturnType<typeof createCollabServer>;
 let collabUrl = "";
 const providers: HocuspocusProvider[] = [];
 
+// Editors, the service and the fake API all run on real sockets and timers,
+// and a full-suite run loads the machine: give every wait room to finish
+// instead of letting a busy scheduler turn into a failure.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 beforeAll(async () => {
   apiServer = createServer(async (req, res) => {
-    if (req.headers["x-collab-secret"] !== SECRET) {
-      res.writeHead(401).end();
-      return;
-    }
-    const chunks: Buffer[] = [];
-    for await (const chunk of req) chunks.push(chunk as Buffer);
-    const send = (status: number, body: unknown) => {
-      res.writeHead(status, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(body));
-    };
-    const route = /^\/internal\/collab\/(docs|issues)\/([^/]+)(\/store)?$/.exec(req.url ?? "");
-    const issue = route?.[1] === "issues";
-    const target = route && route[2] === (issue ? ISSUE_ID : DOC_ID) ? (issue ? fakeIssue : fake) : null;
-    if (!route || !target) return send(404, {});
-    // Issues have no title; their stores answer with the mentions stored.
-    const stored = () =>
-      issue ? { revision: target.revision, mentions: mentionsIn(target.content) } : { revision: target.revision, title: "T" };
-    if (req.method === "GET" && !route[3]) {
-      return send(200, {
-        workspace_id: "ws",
-        title: issue ? "" : "T",
-        content: target.content,
-        revision: target.revision,
-        ystate: target.ystate,
-        ystate_revision: target.ystateRevision,
-      });
-    }
-    if (req.method === "POST" && route[3]) {
-      const body = JSON.parse(Buffer.concat(chunks).toString());
-      if (storeGate && !body.state_only) {
-        storeGate.requested += 1;
-        await storeGate.release;
+    apiBusy += 1;
+    try {
+      if (req.headers["x-collab-secret"] !== SECRET) {
+        res.writeHead(401).end();
+        return;
       }
-      if (body.base_revision !== target.revision) {
-        return send(409, { revision: target.revision, content: target.content });
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const send = (status: number, body: unknown) => {
+        res.writeHead(status, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(body));
+      };
+      const route = /^\/internal\/collab\/(docs|issues)\/([^/]+)(\/store)?$/.exec(req.url ?? "");
+      const issue = route?.[1] === "issues";
+      const target = route && route[2] === (issue ? ISSUE_ID : DOC_ID) ? (issue ? fakeIssue : fake) : null;
+      if (!route || !target) return send(404, {});
+      // Issues have no title; their stores answer with the mentions stored.
+      const stored = () =>
+        issue ? { revision: target.revision, mentions: mentionsIn(target.content) } : { revision: target.revision, title: "T" };
+      if (req.method === "GET" && !route[3]) {
+        return send(200, {
+          workspace_id: "ws",
+          title: issue ? "" : "T",
+          content: target.content,
+          revision: target.revision,
+          ystate: target.ystate,
+          ystate_revision: target.ystateRevision,
+        });
       }
-      if (body.state_only) {
+      if (req.method === "POST" && route[3]) {
+        const body = JSON.parse(Buffer.concat(chunks).toString());
+        if (storeGate && !body.state_only) {
+          storeGate.requested += 1;
+          await storeGate.release;
+        }
+        if (body.base_revision !== target.revision) {
+          return send(409, { revision: target.revision, content: target.content });
+        }
+        if (body.state_only) {
+          target.ystate = body.ystate;
+          target.ystateRevision = target.revision;
+          return send(200, stored());
+        }
+        target.revision += 1;
+        target.content = body.content;
         target.ystate = body.ystate;
         target.ystateRevision = target.revision;
+        target.stores.push({
+          contributors: body.contributors.map((c: Actor) => c.id),
+          content: body.content,
+          message: body.message,
+          live: body.live,
+          seen: body.seen_mentions,
+        });
         return send(200, stored());
       }
-      target.revision += 1;
-      target.content = body.content;
-      target.ystate = body.ystate;
-      target.ystateRevision = target.revision;
-      target.stores.push({
-        contributors: body.contributors.map((c: Actor) => c.id),
-        content: body.content,
-        message: body.message,
-        live: body.live,
-        seen: body.seen_mentions,
-      });
-      return send(200, stored());
+      send(404, {});
+    } finally {
+      apiBusy -= 1;
     }
-    send(404, {});
   });
   await new Promise<void>((resolve) => apiServer.listen(0, resolve));
   apiUrl = `http://127.0.0.1:${(apiServer.address() as AddressInfo).port}`;
@@ -119,7 +132,10 @@ afterAll(async () => {
 afterEach(async () => {
   for (const provider of providers.splice(0)) provider.destroy();
   // Let the documents unload so every test starts from the fake API.
-  await waitFor(() => collab.server.hocuspocus.getDocumentsCount() === 0, 3000);
+  await waitFor(() => collab.server.hocuspocus.getDocumentsCount() === 0);
+  // ...and let whatever they were saving land before the next test resets the
+  // fake: a store still in flight would otherwise answer for the new document.
+  await waitFor(() => apiBusy === 0);
 });
 
 function resetDoc(content: string) {
@@ -149,11 +165,11 @@ async function connect(actor: Actor, opts: { document?: Y.Doc; epoch?: string; n
     token: () => JSON.stringify({ ticket: ticket(actor, name), epoch: opts.epoch }),
   });
   providers.push(provider);
-  await waitFor(() => provider.isSynced, 3000);
+  await waitFor(() => provider.isSynced);
   return { provider, document };
 }
 
-async function waitFor(check: () => boolean, timeout = 3000) {
+async function waitFor(check: () => boolean, timeout = 10_000) {
   const start = Date.now();
   while (!check()) {
     if (Date.now() - start > timeout) throw new Error("timed out");
@@ -162,6 +178,15 @@ async function waitFor(check: () => boolean, timeout = 3000) {
 }
 
 const markdown = (doc: Y.Doc) => codec.ydocToMarkdown(doc);
+/** The Markdown the service holds for a loaded document, or null while it is
+ *  not loaded. */
+const serverText = (name = NAME) => {
+  const document = collab.server.hocuspocus.documents.get(name);
+  return document ? codec.ydocToMarkdown(document) : null;
+};
+/** Waits until the service has applied what an editor typed. A server-side
+ *  write that follows then sees it, instead of racing the socket. */
+const waitForServer = (expected: string, name = NAME) => waitFor(() => serverText(name) === expected);
 /** Types into the text of the n-th top-level block. */
 function typeInto(doc: Y.Doc, block: number, offset: number, text: string) {
   const element = doc.getXmlFragment(COLLAB_FIELD).get(block) as Y.XmlElement;
@@ -184,17 +209,24 @@ describe("collaboration server", () => {
     const b = await connect(bob);
     typeInto(a.document, 0, 5, ", Ada");
     typeInto(b.document, 0, 11, "!");
-    await waitFor(() => markdown(a.document) === markdown(b.document) && markdown(a.document).includes("!"));
-    expect(markdown(a.document)).toBe("Hello, Ada world!\n\nSecond");
-    await waitFor(() => fake.stores.length > 0, 2000);
-    expect(fake.content).toBe("Hello, Ada world!\n\nSecond");
-    expect(fake.stores.at(-1)!.contributors.sort()).toEqual([ada.id, bob.id].sort());
+    const merged = "Hello, Ada world!\n\nSecond";
+    await waitFor(() => markdown(a.document) === merged && markdown(b.document) === merged);
+    // A first save may carry only one editor's typing; the one that carries
+    // both must credit both, in whatever order their changes arrived.
+    await waitFor(() => fake.stores.some((store) => store.content === merged));
+    expect(fake.content).toBe(merged);
+    expect([...fake.stores.find((store) => store.content === merged)!.contributors].sort()).toEqual(
+      [ada.id, bob.id].sort(),
+    );
   });
 
   it("applies an agent's find-and-replace edit live, as its own version", async () => {
     resetDoc("Intro\n\nStatus: draft\n\nOutro");
     const a = await connect(ada);
     typeInto(a.document, 0, 5, " (Ada)");
+    // The service must hold Ada's typing before the agent's edit arrives, so
+    // the edit saves her pending change as a version of its own first.
+    await waitForServer("Intro (Ada)\n\nStatus: draft\n\nOutro");
     const result = await internal("edit", {
       actor: agent,
       edits: [{ old_text: "Status: draft", new_text: "Status: approved" }],
@@ -223,11 +255,11 @@ describe("collaboration server", () => {
     const a = await connect(ada);
     const b = await connect(bob);
     typeInto(a.document, 0, 5, " by Ada");
-    await waitFor(() => gate.requested === 1, 2000);
+    await waitFor(() => gate.requested === 1);
     typeInto(b.document, 1, 4, " by Bob");
     await waitFor(() => markdown(a.document).includes("by Bob"));
     release();
-    await waitFor(() => fake.stores.some((store) => store.content.includes("by Bob")), 3000);
+    await waitFor(() => fake.stores.some((store) => store.content.includes("by Bob")));
     const bobsSave = fake.stores.find((store) => store.content.includes("by Bob"))!;
     expect(fake.stores[0]!.contributors).toEqual([ada.id]);
     expect(bobsSave.contributors).toContain(bob.id);
@@ -252,7 +284,7 @@ describe("collaboration server", () => {
     resetDoc("Status: draft");
     const a = await connect(ada);
     typeInto(a.document, 0, 13, " v2");
-    await waitFor(() => markdown(a.document) === "Status: draft v2");
+    await waitForServer("Status: draft v2");
     const result = await internal("edit", {
       actor: agent,
       edits: [{ old_text: "Status: draft\n", new_text: "x" }],
@@ -267,7 +299,7 @@ describe("collaboration server", () => {
     resetDoc("One\n\nTwo\n\nThree");
     const a = await connect(ada);
     typeInto(a.document, 2, 5, " (live)");
-    await waitFor(() => markdown(a.document).includes("live"));
+    await waitForServer("One\n\nTwo\n\nThree (live)");
     const result = await internal("write", {
       actor: agent,
       base_revision: 1,
@@ -286,7 +318,7 @@ describe("collaboration server", () => {
     resetDoc(original);
     const a = await connect(ada);
     typeInto(a.document, 2, 5, " (live)");
-    await waitFor(() => markdown(a.document).includes("live"));
+    await waitForServer(original.replace("Three", "Three (live)"));
     const result = await internal("write", {
       actor: agent,
       base_revision: 1,
@@ -302,7 +334,7 @@ describe("collaboration server", () => {
     resetDoc("One\n\nTwo");
     const a = await connect(ada);
     typeInto(a.document, 1, 3, " (Ada)");
-    await waitFor(() => markdown(a.document).includes("Ada"));
+    await waitForServer("One\n\nTwo (Ada)");
     const result = await internal("write", {
       actor: agent,
       base_revision: 1,
@@ -319,7 +351,7 @@ describe("collaboration server", () => {
     resetDoc("Old body");
     const a = await connect(ada);
     typeInto(a.document, 0, 8, " (Ada)");
-    await waitFor(() => markdown(a.document).includes("Ada"));
+    await waitForServer("Old body (Ada)");
     // The caller read revision 1; Ada's pending edit is saved as revision 2
     // before the restore is checked.
     const stale = await internal("write", {
@@ -399,24 +431,26 @@ describe("collaboration server", () => {
 
   it("serializes concurrent agent edits so neither is lost", async () => {
     resetDoc("Alpha\n\nBeta\n\nGamma");
+    const kappa: Actor = { ...agent, id: "44444444-4444-4444-4444-444444444444", name: "Kappa" };
     const [first, second] = await Promise.all([
       internal("edit", { actor: agent, edits: [{ old_text: "Alpha", new_text: "Alpha 1" }] }),
-      internal("edit", { actor: { ...agent, id: "44444444-4444-4444-4444-444444444444", name: "Kappa" }, edits: [{ old_text: "Gamma", new_text: "Gamma 2" }] }),
+      internal("edit", { actor: kappa, edits: [{ old_text: "Gamma", new_text: "Gamma 2" }] }),
     ]);
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
     expect(fake.content).toBe("Alpha 1\n\nBeta\n\nGamma 2");
-    expect(fake.stores.map((s) => s.contributors)).toEqual([
-      [agent.id],
-      ["44444444-4444-4444-4444-444444444444"],
-    ]);
+    // Which of the two takes the document's queue first is up to the
+    // scheduler; both must still end up as a version of their own.
+    expect(fake.stores.map((store) => store.contributors)).toEqual(
+      expect.arrayContaining([[agent.id], [kappa.id]]),
+    );
   });
 
   it("reuses the saved state on reload instead of rebuilding", async () => {
     resetDoc("Saved text");
     const a = await connect(ada);
     typeInto(a.document, 0, 10, " more");
-    await waitFor(() => fake.content === "Saved text more", 2000);
+    await waitFor(() => fake.content === "Saved text more");
     const epoch = a.document.getMap("meta").get("epoch");
     a.provider.destroy();
     await waitFor(() => collab.server.hocuspocus.getDocumentsCount() === 0);
@@ -445,7 +479,7 @@ describe("collaboration server", () => {
     const expected = "First (agent)\n\nSecond (Ada offline)";
     await waitFor(() => markdown(back.document) === expected && markdown(watcher.document) === expected);
     expect(back.document.getMap("meta").get("epoch")).toBe(epoch);
-    await waitFor(() => fake.content === expected, 2000);
+    await waitFor(() => fake.content === expected);
 
     // The caught-up state was saved, so a later load does not replay it.
     back.provider.destroy();
@@ -464,7 +498,7 @@ describe("collaboration server", () => {
       fake.content = stored;
       fake.revision += 1;
       typeInto(a.document, 1, 3, " (Ada)");
-      await waitFor(() => fake.stores.length > 0, 2000);
+      await waitFor(() => fake.stores.length > 0);
       return a;
     }
 
@@ -524,7 +558,7 @@ describe("collaboration server", () => {
     resetDoc("Before");
     const a = await connect(ada);
     typeInto(a.document, 0, 6, " after");
-    await waitFor(() => collab.store !== undefined);
+    await waitForServer("Before after");
     const result = await internal("flush", {});
     expect(result.body.loaded).toBe(true);
     expect(fake.content).toBe("Before after");
@@ -534,6 +568,7 @@ describe("collaboration server", () => {
     resetDoc("Quiet");
     const a = await connect(ada);
     typeInto(a.document, 0, 5, " doc");
+    await waitForServer("Quiet doc");
     await internal("flush", {});
     const stores = fake.stores.length;
     const serialize = vi.spyOn(codec, "ydocToMarkdown");
@@ -546,6 +581,7 @@ describe("collaboration server", () => {
       serialize.mockRestore();
     }
     typeInto(a.document, 0, 9, "!");
+    await waitForServer("Quiet doc!");
     await internal("flush", {});
     expect(fake.content).toBe("Quiet doc!");
   });
@@ -571,12 +607,14 @@ describe("issue descriptions", () => {
     const a = await connect(ada, { name: ISSUE_NAME });
     const b = await connect(bob, { name: ISSUE_NAME });
     typeInto(a.document, 1, 6, " line");
-    await waitFor(() => fakeIssue.stores.length === 1, 2000);
+    await waitFor(() => fakeIssue.stores.length === 1);
     expect(fakeIssue.stores[0]).toMatchObject({ contributors: [ada.id], live: true, seen: [] });
     expect(fakeIssue.content).toContain("Second line");
 
+    // Bob types where Ada's text now is, so his editor must hold it first.
+    await waitFor(() => markdown(b.document).includes("Second line"));
     typeInto(b.document, 1, 11, "!");
-    await waitFor(() => fakeIssue.stores.length === 2, 2000);
+    await waitFor(() => fakeIssue.stores.length === 2);
     expect(fakeIssue.stores[1]).toMatchObject({ contributors: [bob.id], live: true, seen: [`member:${bob.id}`] });
   });
 
@@ -649,6 +687,13 @@ describe("access after joining", () => {
     await access.server.destroy();
   });
 
+  afterEach(async () => {
+    // This service holds its own documents: they must be gone before the next
+    // test resets the fake API they were loaded from.
+    for (const provider of providers.splice(0)) provider.destroy();
+    await waitFor(() => access.server.hocuspocus.getDocumentsCount() === 0);
+  });
+
   /** Joins with a ticket expiring in `ttl` seconds; later tickets come from
    *  `next`, which may refuse by throwing. */
   async function join(actor: Actor, ttl: number, next: () => string) {
@@ -690,7 +735,7 @@ describe("access after joining", () => {
     const a = await join(ada, 2, () => {
       throw new Error("access revoked");
     });
-    await waitFor(() => a.reasons.includes("reauthenticate"), 4000);
+    await waitFor(() => a.reasons.includes("reauthenticate"));
     expect(connections()).toBe(0);
   });
 
