@@ -60,6 +60,21 @@ while it is active. Aggregation helpers live in `overview/usage-model.ts` with
 unit tests; the `overview` i18n namespace gained the `usage_*` keys in all eight
 supported locales.
 
+#### Per-task time consumption (MULT-15)
+
+The task drill-down of `?board=usage` now shows Token and time side by side:
+totals, per-run detail, a daily trend and a per-agent split. Time is derived
+from `started_at` / `completed_at` on the same
+`/api/issues/:id/task-runs` rows MULT-3 already reads — no new collection chain
+and no backend change. Helpers live in `overview/time-model.ts` with unit
+tests. Only terminal runs (completed/failed/cancelled) with both timestamps
+contribute, matching the server's `ListDashboardAgentRunTime` /
+`ListDashboardRunTimeDaily` SQL: duration is `completed_at - started_at`
+truncated to whole seconds. Runs without a finite duration are labelled
+"未上报" (terminal, missing timestamps) or "进行中" (non-terminal) instead of
+being counted as zero; the UI states the source next to each time panel. The
+`usage_time_*` copy was added to all eight supported locales.
+
 Rules of thumb:
 
 - New customization UI, models, queries, and server helpers go in the

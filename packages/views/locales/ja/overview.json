@@ -120,5 +120,16 @@
   "usage_back_task": "タスクに戻る",
   "usage_drill_role": "役割で分割",
   "usage_open_task": "タスクを開く",
-  "usage_load_error": "トークン統計を読み込めませんでした。"
+  "usage_load_error": "トークン統計を読み込めませんでした。",
+  "usage_time_spent": "所要時間",
+  "usage_time_total": "合計時間",
+  "usage_time_metered_runs": "計測済み実行",
+  "usage_time_coverage": "計測済み {{metered}} · 未報告 {{unreported}} · 実行中 {{inflight}}",
+  "usage_time_source": "出典：実行記録の started_at / completed_at（終了した実行のみ）",
+  "usage_time_no_data": "時間データのある実行はまだありません。",
+  "usage_time_trend": "時間の推移",
+  "usage_time_by_agent": "エージェント別の時間",
+  "usage_time_run_detail": "実行ごとの詳細（Token × 時間）",
+  "usage_time_compare_hint": "同じタスクの Token と時間を並べて表示します。",
+  "usage_time_in_flight": "実行中"
 }

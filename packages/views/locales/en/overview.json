@@ -120,5 +120,16 @@
   "usage_back_task": "Back to task",
   "usage_drill_role": "Split by role",
   "usage_open_task": "Open task",
-  "usage_load_error": "Token statistics could not be loaded."
+  "usage_load_error": "Token statistics could not be loaded.",
+  "usage_time_spent": "Time spent",
+  "usage_time_total": "Total time",
+  "usage_time_metered_runs": "Timed runs",
+  "usage_time_coverage": "Timed {{metered}} · Not reported {{unreported}} · In flight {{inflight}}",
+  "usage_time_source": "Source: started_at / completed_at on task runs (terminal runs only)",
+  "usage_time_no_data": "No runs with timing data yet.",
+  "usage_time_trend": "Time trend",
+  "usage_time_by_agent": "Time by agent",
+  "usage_time_run_detail": "Per-run detail (Tokens × Time)",
+  "usage_time_compare_hint": "Tokens and time for the same task, side by side.",
+  "usage_time_in_flight": "In flight"
 }

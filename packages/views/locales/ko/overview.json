@@ -120,5 +120,16 @@
   "usage_back_task": "작업으로 돌아가기",
   "usage_drill_role": "역할별로 분리",
   "usage_open_task": "작업 열기",
-  "usage_load_error": "토큰 통계를 불러올 수 없습니다."
+  "usage_load_error": "토큰 통계를 불러올 수 없습니다.",
+  "usage_time_spent": "소요 시간",
+  "usage_time_total": "총 시간",
+  "usage_time_metered_runs": "측정된 실행",
+  "usage_time_coverage": "측정됨 {{metered}} · 미보고 {{unreported}} · 진행 중 {{inflight}}",
+  "usage_time_source": "출처: 실행 기록의 started_at / completed_at (완료된 실행만)",
+  "usage_time_no_data": "아직 시간 데이터가 있는 실행이 없습니다.",
+  "usage_time_trend": "시간 추이",
+  "usage_time_by_agent": "에이전트별 시간",
+  "usage_time_run_detail": "실행별 상세 (Token × 시간)",
+  "usage_time_compare_hint": "동일 작업의 Token과 시간을 나란히 표시합니다.",
+  "usage_time_in_flight": "진행 중"
 }

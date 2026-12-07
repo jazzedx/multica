@@ -120,5 +120,16 @@
   "usage_back_task": "К задаче",
   "usage_drill_role": "Разделить по ролям",
   "usage_open_task": "Открыть задачу",
-  "usage_load_error": "Не удалось загрузить статистику токенов."
+  "usage_load_error": "Не удалось загрузить статистику токенов.",
+  "usage_time_spent": "Затраченное время",
+  "usage_time_total": "Общее время",
+  "usage_time_metered_runs": "Засечённые запуски",
+  "usage_time_coverage": "Засечено {{metered}} · Не сообщено {{unreported}} · В процессе {{inflight}}",
+  "usage_time_source": "Источник: started_at / completed_at запусков (только завершённые запуски)",
+  "usage_time_no_data": "Пока нет запусков с данными о времени.",
+  "usage_time_trend": "Динамика времени",
+  "usage_time_by_agent": "Время по агентам",
+  "usage_time_run_detail": "Детали по запускам (Token × время)",
+  "usage_time_compare_hint": "Token и время одной задачи рядом.",
+  "usage_time_in_flight": "В процессе"
 }

@@ -120,5 +120,16 @@
   "usage_back_task": "返回任務",
   "usage_drill_role": "依角色拆分",
   "usage_open_task": "開啟任務",
-  "usage_load_error": "無法載入 token 統計。"
+  "usage_load_error": "無法載入 token 統計。",
+  "usage_time_spent": "時間消耗",
+  "usage_time_total": "總耗時",
+  "usage_time_metered_runs": "已計時執行",
+  "usage_time_coverage": "已計時 {{metered}} · 未回報 {{unreported}} · 進行中 {{inflight}}",
+  "usage_time_source": "來源：執行記錄的 started_at / completed_at（僅終態執行）",
+  "usage_time_no_data": "暫無可計時的執行記錄。",
+  "usage_time_trend": "耗時趨勢",
+  "usage_time_by_agent": "依智慧體拆分耗時",
+  "usage_time_run_detail": "每次執行明細（Token × 時間）",
+  "usage_time_compare_hint": "同一任務的 Token 與耗時對照展示。",
+  "usage_time_in_flight": "進行中"
 }

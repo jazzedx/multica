@@ -17,6 +17,7 @@ import {
   issueRunsOptions,
   issueUsageOptions,
   usageProjectListOptions,
+  viewerTimeZone,
 } from "../queries";
 import {
   buildProjectUsage,
@@ -30,6 +31,17 @@ import {
   withRoleModels,
   type TokenBreakdown,
 } from "./usage-model";
+import {
+  dailyRunTimeTrend,
+  foldRunTimesByRole,
+  formatDuration,
+  runTime,
+  summarizeRunTimes,
+  type DailyTimePoint,
+  type RoleTimeRow,
+  type RunTimeRow,
+  type RunTimeSummary,
+} from "./time-model";
 
 const RANGES = [7, 30, 90] as const;
 /** Guard against a pathological number of issues/projects fanning out queries. */
@@ -89,6 +101,143 @@ function TokenTiles({
         </Card>
       ))}
     </section>
+  );
+}
+
+function TimeTiles({ summary, coverage }: { summary: RunTimeSummary; coverage: string }) {
+  const { t } = useT("overview");
+  const tiles: Array<{ label: string; value: string; detail?: string; tone?: "info" | "success" }> = [
+    {
+      label: t(($) => $.usage_time_total),
+      value: formatDuration(summary.totalSeconds),
+      tone: "info",
+    },
+    {
+      label: t(($) => $.usage_runs),
+      value: formatTokenCount(summary.reportedRuns),
+      detail: t(($) => $.usage_time_metered_runs),
+      tone: "success",
+    },
+  ];
+  return (
+    <section className="space-y-1.5" aria-label={t(($) => $.usage_time_spent)}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {tiles.map((tile) => (
+          <Card key={tile.label} size="sm" className="relative gap-2 overflow-hidden shadow-none">
+            <div className={cn(
+              "absolute inset-y-0 left-0 w-0.5",
+              tile.tone === "info" && "bg-info",
+              tile.tone === "success" && "bg-success",
+            )} />
+            <CardHeader className="pb-0">
+              <span className="text-label text-muted-foreground">{tile.label}</span>
+            </CardHeader>
+            <CardContent className="flex items-end justify-between gap-2">
+              <span className="font-heading text-2xl font-semibold tabular-nums">{tile.value}</span>
+              {tile.detail && <span className="pb-1 text-caption text-muted-foreground">{tile.detail}</span>}
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+      <p className="text-caption text-muted-foreground">{coverage}</p>
+    </section>
+  );
+}
+
+function TimeTrendCard({ points, noData }: { points: DailyTimePoint[]; noData: boolean }) {
+  const { t } = useT("overview");
+  const max = Math.max(1, ...points.map((point) => point.seconds));
+  return (
+    <Card className="gap-2 shadow-none">
+      <CardHeader className="flex flex-row items-center justify-between gap-3 pb-1">
+        <CardTitle className="flex items-center gap-2">
+          <BarChart3 className="size-4 text-muted-foreground" aria-hidden="true" />
+          {t(($) => $.usage_time_trend)}
+        </CardTitle>
+        <span className="text-caption text-muted-foreground">{t(($) => $.usage_time_source)}</span>
+      </CardHeader>
+      <CardContent>
+        {noData ? (
+          <div className="flex min-h-32 items-center justify-center text-body text-muted-foreground">
+            {t(($) => $.usage_time_no_data)}
+          </div>
+        ) : (
+          <div className="flex h-32 items-end gap-1" role="img" aria-label={t(($) => $.usage_time_trend)}>
+            {points.map((point) => (
+              <div key={point.date} className="group flex min-w-0 flex-1 flex-col items-center justify-end gap-1">
+                <span
+                  className="w-full rounded-t-sm bg-success/80 transition-colors group-hover:bg-success"
+                  style={{ height: `${Math.max(2, (point.seconds / max) * 100)}%` }}
+                  title={`${point.date}: ${formatDuration(point.seconds)} · ${point.runs}`}
+                />
+                <span className="w-full truncate text-center text-[9px] text-muted-foreground">
+                  {point.date.slice(5)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function AgentTimeCard({
+  rows,
+  agentNames,
+  squadNames,
+  noData,
+}: {
+  rows: RoleTimeRow[];
+  agentNames: Map<string, string>;
+  squadNames: Map<string, string>;
+  noData: string;
+}) {
+  const { t } = useT("overview");
+  const max = Math.max(1, ...rows.map((row) => row.seconds));
+  return (
+    <Card className="gap-2 shadow-none">
+      <CardHeader className="pb-1">
+        <CardTitle>{t(($) => $.usage_time_by_agent)}</CardTitle>
+        <p className="text-caption text-muted-foreground">{t(($) => $.usage_time_source)}</p>
+      </CardHeader>
+      <CardContent className="divide-y divide-border/60">
+        {rows.length === 0 ? (
+          <div className="flex min-h-24 items-center justify-center text-body text-muted-foreground">{noData}</div>
+        ) : rows.map((row) => (
+          <div key={row.agentId} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-body font-medium">
+                {agentNames.get(row.agentId) ?? row.agentId}
+              </span>
+              <span className="mt-0.5 block truncate text-caption text-muted-foreground">
+                {t(($) => $.usage_run_count, { count: row.reportedRuns })}
+                {row.unreportedRuns > 0
+                  ? ` · ${t(($) => $.usage_unreported)} ${row.unreportedRuns}`
+                  : ""}
+                {row.inFlightRuns > 0
+                  ? ` · ${t(($) => $.usage_time_in_flight)} ${row.inFlightRuns}`
+                  : ""}
+                {row.squadIds.length
+                  ? ` · ${row.squadIds.map((id) => squadNames.get(id) ?? id).join(", ")}`
+                  : ""}
+              </span>
+            </span>
+            <span className="hidden w-20 shrink-0 sm:block">
+              <span className="block h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <span
+                  className="block h-full rounded-full bg-success/70"
+                  style={{ width: `${Math.round((row.seconds / max) * 100)}%` }}
+                />
+              </span>
+            </span>
+            <span className="w-24 shrink-0 text-right text-body font-semibold tabular-nums">
+              {row.reportedRuns > 0 ? formatDuration(row.seconds) : t(($) => $.usage_unreported)}
+            </span>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -269,6 +418,15 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
     () => withRoleModels(foldRunsByRole(runTasks.map(runUsage)), runTasks),
     [runTasks],
   );
+  const runTimes = useMemo<RunTimeRow[]>(() => runTasks.map(runTime), [runTasks]);
+  const timeSummary = useMemo(() => summarizeRunTimes(runTimes), [runTimes]);
+  const timeByAgent = useMemo(() => foldRunTimesByRole(runTimes), [runTimes]);
+  const timeTrend = useMemo(() => dailyRunTimeTrend(runTimes, viewerTimeZone()), [runTimes]);
+  const timeCoverage = t(($) => $.usage_time_coverage, {
+    metered: timeSummary.reportedRuns,
+    unreported: timeSummary.unreportedRuns,
+    inflight: timeSummary.inFlightRuns,
+  });
 
   const dailyRows = dailyQuery.data ?? [];
   const totals = sumDailyUsage(dailyRows);
@@ -446,14 +604,15 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                 runLabel={t(($) => $.usage_runs)}
                 coverage={issueCoverage}
               />
+              <TimeTiles summary={timeSummary} coverage={timeCoverage} />
               <Card className="gap-2 shadow-none">
                 <CardHeader className="flex flex-row items-center justify-between gap-3 pb-1">
                   <div>
                     <CardTitle className="flex items-center gap-2">
                       <Activity className="size-4 text-muted-foreground" aria-hidden="true" />
-                      {t(($) => $.usage_by_role)}
+                      {t(($) => $.usage_time_run_detail)}
                     </CardTitle>
-                    <p className="text-caption text-muted-foreground">{t(($) => $.usage_run_hint)}</p>
+                    <p className="text-caption text-muted-foreground">{t(($) => $.usage_time_compare_hint)}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -481,6 +640,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                     </div>
                   ) : runTasks.map((task) => {
                     const usage = runUsage(task);
+                    const run = runTime(task);
                     return (
                       <div key={task.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
                         <span className="min-w-0 flex-1">
@@ -492,7 +652,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                             {task.squad_id ? ` · ${squadNames.get(task.squad_id) ?? task.squad_id}` : ""}
                           </span>
                         </span>
-                        <span className="text-right">
+                        <span className="w-20 shrink-0 text-right">
                           <span className="block text-body font-semibold tabular-nums">
                             {usage.reported ? formatTokenCount(usage.tokens) : t(($) => $.usage_unreported)}
                           </span>
@@ -500,11 +660,32 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                             {usage.models} {t(($) => $.usage_models).toLowerCase()}
                           </span>
                         </span>
+                        <span className="w-24 shrink-0 text-right">
+                          <span className="block text-body font-semibold tabular-nums text-success">
+                            {run.inFlight
+                              ? t(($) => $.usage_time_in_flight)
+                              : run.seconds === null
+                                ? t(($) => $.usage_unreported)
+                                : formatDuration(run.seconds)}
+                          </span>
+                          <span className="block text-caption text-muted-foreground">
+                            {t(($) => $.usage_time_spent)}
+                          </span>
+                        </span>
                       </div>
                     );
                   })}
                 </CardContent>
               </Card>
+              <div className="grid items-start gap-5 xl:grid-cols-2">
+                <TimeTrendCard points={timeTrend} noData={timeSummary.reportedRuns === 0} />
+                <AgentTimeCard
+                  rows={timeByAgent}
+                  agentNames={agentNames}
+                  squadNames={squadNames}
+                  noData={t(($) => $.usage_time_no_data)}
+                />
+              </div>
               {selectedIssue && (
                 <AppLink
                   href={paths.issueDetail(issueRouteRef(selectedIssue))}

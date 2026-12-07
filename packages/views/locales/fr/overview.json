@@ -120,5 +120,16 @@
   "usage_back_task": "Retour à la tâche",
   "usage_drill_role": "Ventiler par rôle",
   "usage_open_task": "Ouvrir la tâche",
-  "usage_load_error": "Impossible de charger les statistiques de tokens."
+  "usage_load_error": "Impossible de charger les statistiques de tokens.",
+  "usage_time_spent": "Temps passé",
+  "usage_time_total": "Temps total",
+  "usage_time_metered_runs": "Exécutions chronométrées",
+  "usage_time_coverage": "Chronométrées {{metered}} · Non rapportées {{unreported}} · En cours {{inflight}}",
+  "usage_time_source": "Source : started_at / completed_at des exécutions (exécutions terminées uniquement)",
+  "usage_time_no_data": "Aucune exécution avec données de temps pour l'instant.",
+  "usage_time_trend": "Tendance du temps",
+  "usage_time_by_agent": "Temps par agent",
+  "usage_time_run_detail": "Détail par exécution (Token × Temps)",
+  "usage_time_compare_hint": "Tokens et temps de la même tâche, côte à côte.",
+  "usage_time_in_flight": "En cours"
 }
