@@ -1,0 +1,342 @@
+// Package repoactivity reads a configured repository through its hosting API.
+package repoactivity
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+)
+
+const (
+	providerPage = 25
+	maxPages     = 4
+	maxBody      = 4 << 20
+	maxPatch     = 96 << 10
+)
+
+var (
+	errEmptyRepository = errors.New("empty git repository")
+	ErrDenied          = errors.New("repository access denied by provider")
+	ErrMissing         = errors.New("repository or revision not found")
+	ErrProvider        = errors.New("repository provider unavailable or returned invalid data")
+	ErrLimited         = errors.New("repository response exceeds the size limit")
+	ErrRate            = errors.New("repository provider rate limit exceeded")
+	SHA                = regexp.MustCompile(`^(?:[a-f0-9]{40}|[a-f0-9]{64})$`)
+)
+
+type Commit struct {
+	firstParent string
+	parentCount int
+	SHA         string    `json:"sha"`
+	Subject     string    `json:"subject"`
+	Author      string    `json:"author"`
+	CommittedAt time.Time `json:"committed_at"`
+	Additions   *int      `json:"additions"`
+	Deletions   *int      `json:"deletions"`
+	Attribution string    `json:"attribution"`
+	AgentName   string    `json:"agent_name,omitempty"`
+	AgentID     string    `json:"agent_id,omitempty"`
+}
+
+func (c Commit) statsKnown() bool { return c.Additions != nil && c.Deletions != nil }
+
+type Merge struct {
+	squash      bool
+	baseSHA     string
+	StatsSource string `json:"stats_source"`
+	sourceTip   string
+	Number      int       `json:"number"`
+	Title       string    `json:"title"`
+	MergedAt    time.Time `json:"merged_at"`
+	SHA         string    `json:"sha"`
+	Author      string    `json:"author"`
+	Attribution string    `json:"attribution"`
+	AgentName   string    `json:"agent_name,omitempty"`
+	AgentID     string    `json:"agent_id,omitempty"`
+	Additions   *int      `json:"additions"`
+	Deletions   *int      `json:"deletions"`
+	Branch      string    `json:"-"`
+	Head        string    `json:"-"`
+}
+type File struct {
+	ID         string `json:"id"`
+	Path       string `json:"path"`
+	OldPath    string `json:"old_path,omitempty"`
+	Status     string `json:"status"`
+	Additions  int    `json:"additions"`
+	Deletions  int    `json:"deletions"`
+	Binary     bool   `json:"binary"`
+	Truncated  bool   `json:"truncated"`
+	Patch      string `json:"-"`
+	incomplete bool
+}
+type Detail struct {
+	Commit  Commit
+	Files   []File
+	Partial bool
+}
+type History struct {
+	Commits []Commit
+	Merges  []Merge
+	Partial bool
+}
+type Client struct{ Provider, Base, Token string }
+
+var client = &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+func Key(input string) string {
+	sum := sha256.Sum256([]byte(input))
+	return hex.EncodeToString(sum[:16])
+}
+func (c Client) read(ctx context.Context, path string, q url.Values) ([]byte, http.Header, error) {
+	endpoint := c.Base + path
+	if len(q) > 0 {
+		endpoint += "?" + q.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, nil, ErrProvider
+	}
+	switch c.Provider {
+	case "gitlab":
+		req.Header.Set("PRIVATE-TOKEN", c.Token)
+	case "github":
+		if c.Token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.Token)
+		}
+	default:
+		req.Header.Set("Authorization", "token "+c.Token)
+	}
+	res, err := client.Do(req)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, nil, context.DeadlineExceeded
+	}
+	if err != nil {
+		return nil, nil, ErrProvider
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case 200:
+	case 401, 403:
+		if res.Header.Get("X-RateLimit-Remaining") == "0" {
+			return nil, nil, ErrRate
+		}
+		return nil, nil, ErrDenied
+	case 404:
+		return nil, nil, ErrMissing
+	case 429:
+		return nil, nil, ErrRate
+	case 409:
+		if path == "/commits" && (c.Provider == "github" || c.Provider == "gitea" || c.Provider == "forgejo") {
+			var info struct {
+				Message string `json:"message"`
+			}
+			if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&info) == nil && strings.Contains(strings.ToLower(info.Message), "repository is empty") {
+				return nil, nil, errEmptyRepository
+			}
+		}
+		fallthrough
+	default:
+		return nil, nil, ErrProvider
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, nil, context.DeadlineExceeded
+	}
+	if err != nil {
+		return nil, nil, ErrProvider
+	}
+	if len(data) > maxBody {
+		return nil, nil, ErrLimited
+	}
+	return data, res.Header, nil
+}
+func (c Client) json(ctx context.Context, path string, q url.Values, v any) (http.Header, error) {
+	b, h, err := c.read(ctx, path, q)
+	if err != nil {
+		return nil, err
+	}
+	if json.Unmarshal(b, v) != nil {
+		return nil, ErrProvider
+	}
+	return h, nil
+}
+func (c Client) page(p int) url.Values {
+	key := "per_page"
+	if c.Provider == "gitea" || c.Provider == "forgejo" {
+		key = "limit"
+	}
+	return url.Values{"page": {strconv.Itoa(p)}, key: {strconv.Itoa(providerPage)}}
+}
+func hasNext(header http.Header, count int) bool {
+	if v := header.Get("Link"); v != "" {
+		return strings.Contains(v, `rel="next"`)
+	}
+	if _, ok := header["X-Next-Page"]; ok {
+		return header.Get("X-Next-Page") != ""
+	}
+	return count >= providerPage
+}
+func inside(t, since, until time.Time) bool { return !t.Before(since) && t.Before(until) }
+func (c Client) History(ctx context.Context, since, until time.Time) (History, error) {
+	h := History{Commits: []Commit{}, Merges: []Merge{}}
+	seen := map[string]bool{}
+
+	for p := 1; p <= maxPages; p++ {
+		q := c.page(p)
+		q.Set("since", since.Format(time.RFC3339Nano))
+		q.Set("until", until.Format(time.RFC3339Nano))
+		q.Set("stat", "true")
+		if c.Provider == "gitea" || c.Provider == "forgejo" {
+			q.Set("files", "false")
+			q.Set("verification", "false")
+		}
+		path := "/commits"
+		if c.Provider == "gitlab" {
+			path = "/repository/commits"
+			q.Set("with_stats", "true")
+		}
+		var rows []wireCommit
+		headers, err := c.json(ctx, path, q, &rows)
+		if errors.Is(err, errEmptyRepository) {
+			return h, nil
+		}
+		if err != nil {
+			return h, err
+		}
+		if len(rows) > providerPage {
+			return h, ErrLimited
+		}
+		for _, r := range rows {
+			v, err := r.commit(c.Provider)
+			if err != nil {
+				return h, err
+			}
+			if inside(v.CommittedAt, since, until) && !seen[v.SHA] {
+				seen[v.SHA] = true
+				h.Commits = append(h.Commits, v)
+			}
+		}
+		if !hasNext(headers, len(rows)) {
+			break
+		}
+		if p == maxPages {
+			h.Partial = true
+		}
+	}
+	merges, mergePartial, err := c.MergedPulls(ctx, since, until)
+	if err != nil {
+		return h, err
+	}
+	h.Merges = merges
+	h.Partial = h.Partial || mergePartial
+	// Keep landing stats in this authorized request so a merge and its
+	// commit row share the same immutable comparison and provider response.
+	cached := map[string]Commit{}
+	for _, v := range h.Commits {
+		if v.statsKnown() {
+			cached[v.SHA] = v
+		}
+	}
+	group, gctx := errgroup.WithContext(ctx)
+	group.SetLimit(4)
+	for i := range h.Commits {
+		v := &h.Commits[i]
+		if v.statsKnown() {
+			continue
+		}
+		group.Go(func() error {
+			row, err := c.commitAt(gctx, v.SHA)
+			if err != nil {
+				return err
+			}
+			if v.Additions == nil {
+				v.Additions = row.Additions
+			}
+			if v.Deletions == nil {
+				v.Deletions = row.Deletions
+			}
+			return nil
+		})
+	}
+	for i := range h.Merges {
+		group.Go(func() error { return c.mergeStats(gctx, &h.Merges[i], cached) })
+	}
+	if err := group.Wait(); err != nil {
+		return h, err
+	}
+	for _, v := range h.Commits {
+		if !v.statsKnown() {
+			h.Partial = true
+		}
+	}
+	for _, v := range h.Merges {
+		if v.Additions == nil || v.Deletions == nil {
+			h.Partial = true
+		}
+	}
+	sort.SliceStable(h.Commits, func(i, j int) bool { return h.Commits[i].CommittedAt.After(h.Commits[j].CommittedAt) })
+	sort.SliceStable(h.Merges, func(i, j int) bool { return h.Merges[i].MergedAt.After(h.Merges[j].MergedAt) })
+	return h, nil
+}
+
+// MergedPulls returns a bounded set of provider-confirmed merges. Gitea's
+// commit-to-pull endpoint recognizes a landing SHA but may return 404 for
+// intermediate commits, so a detail lookup can also use this candidate set.
+func (c Client) MergedPulls(ctx context.Context, since, until time.Time) ([]Merge, bool, error) {
+	merges := []Merge{}
+	numbers := map[int]bool{}
+	partial := false
+	for p := 1; p <= maxPages; p++ {
+		q := c.page(p)
+		q.Set("state", "closed")
+		q.Set("sort", "recentupdate")
+		path := "/pulls"
+		switch c.Provider {
+		case "github":
+			q.Set("sort", "updated")
+			q.Set("direction", "desc")
+		case "gitlab":
+			path = "/merge_requests"
+			q.Set("state", "merged")
+			q.Set("scope", "all")
+			q.Set("updated_after", since.Format(time.RFC3339Nano))
+			q.Set("order_by", "updated_at")
+			q.Set("sort", "desc")
+		}
+		var rows []wireMerge
+		headers, err := c.json(ctx, path, q, &rows)
+		if err != nil {
+			return nil, false, err
+		}
+		if len(rows) > providerPage {
+			return nil, false, ErrLimited
+		}
+		for _, r := range rows {
+			v := r.merge(c.Provider)
+			if inside(v.MergedAt, since, until) && !numbers[v.Number] && v.Number > 0 {
+				numbers[v.Number] = true
+				merges = append(merges, v)
+			}
+		}
+		if !hasNext(headers, len(rows)) || len(rows) > 0 && !rows[len(rows)-1].UpdatedAt.IsZero() && rows[len(rows)-1].UpdatedAt.Before(since) {
+			break
+		}
+		if p == maxPages {
+			partial = true
+		}
+	}
+	return merges, partial, nil
+}

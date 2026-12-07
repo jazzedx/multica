@@ -95,6 +95,7 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 	"skills/{skillId}":               {why: "a workspace skill"},
 	"files/{fileId}":                 {why: "a skill file"},
 	"versions/{version}":             {why: "a skill version"},
+	"servers/{serverId}":             {why: "a workspace-owned server connection shared with all agents in the workspace"},
 	"mcp-servers/{serverId}":         {why: "a workspace MCP server"},
 	"squads/{id}":                    {why: "a workspace squad"},
 	"labels/{id}":                    {why: "a workspace label"},

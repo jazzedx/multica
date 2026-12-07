@@ -1031,13 +1031,17 @@ var errGitHubAppPermissionsNotGranted = errors.New("github app installation has 
 // the repository explicitly, and the response must confirm exactly that
 // repository; anything wider is discarded.
 func createRepositoryInstallationToken(ctx context.Context, appJWT string, installationID int64, owner, repo string) (string, error) {
-	client := &http.Client{Timeout: 15 * time.Second}
+	return createScopedRepositoryToken(ctx, appJWT, installationID, owner, repo, "write")
+}
+
+func createScopedRepositoryToken(ctx context.Context, appJWT string, installationID int64, owner, repo, access string) (string, error) {
+	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	endpoint := fmt.Sprintf("%s/app/installations/%d/access_tokens", strings.TrimRight(githubAPIBase, "/"), installationID)
 	// The repository list is explicit and singular: GitHub refuses a name the
 	// installation cannot access, so the grant can never widen past one repo.
 	body, err := json.Marshal(map[string]any{
 		"repositories": []string{repo},
-		"permissions":  map[string]string{"contents": "write", "pull_requests": "write", "metadata": "read"},
+		"permissions":  map[string]string{"contents": access, "pull_requests": access, "metadata": "read"},
 	})
 	if err != nil {
 		return "", err

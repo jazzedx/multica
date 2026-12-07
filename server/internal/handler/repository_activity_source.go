@@ -1,0 +1,229 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/repoactivity"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+type repositorySource struct {
+	ID                    string `json:"id"`
+	Name                  string `json:"name"`
+	Provider              string `json:"provider"`
+	Description           string `json:"description"`
+	Status                string `json:"status"`
+	base, tokenCiphertext string
+	installations         []int64
+}
+
+func repositoryURL(raw string) (*url.URL, bool) {
+	s := strings.TrimSpace(raw)
+	if !strings.Contains(s, "://") {
+		host, path, ok := strings.Cut(s, ":")
+		if !ok || strings.ContainsAny(host, "/\\") {
+			return nil, false
+		}
+		s = "ssh://" + host + "/" + path
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Hostname() == "" || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" {
+		return nil, false
+	}
+	switch u.Scheme {
+	case "http", "https":
+		if u.User != nil {
+			return nil, false
+		}
+	case "ssh":
+		u.User = nil
+	default:
+		return nil, false
+	}
+	u.Host = strings.ToLower(u.Host)
+	u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), ".git")
+	parts := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
+	if len(parts) < 2 {
+		return nil, false
+	}
+	for _, p := range parts {
+		if p == "" || p == "." || p == ".." || strings.ContainsAny(p, "\\%?#") || strings.IndexFunc(p, unicode.IsControl) >= 0 {
+			return nil, false
+		}
+	}
+	return u, true
+}
+
+func sourceConnection(u *url.URL, conns []db.VcsConnection) (db.VcsConnection, bool) {
+	if u.Scheme != "ssh" {
+		return matchingCodeHost(conns, u.String())
+	}
+	var best db.VcsConnection
+	bestLen := -1
+	unique := false
+	for _, v := range conns {
+		inst, err := url.Parse(v.InstanceUrl)
+		if err != nil || (inst.Scheme != "https" && inst.Scheme != "http") || !strings.EqualFold(inst.Hostname(), u.Hostname()) {
+			continue
+		}
+		base := strings.TrimSuffix(inst.Path, "/")
+		if !strings.HasPrefix(u.Path, base+"/") {
+			continue
+		}
+		if len(base) > bestLen {
+			best, bestLen, unique = v, len(base), true
+		} else if len(base) == bestLen {
+			unique = false
+		}
+	}
+	return best, unique
+}
+func repositorySources(ws db.Workspace, conns []db.VcsConnection, insts []db.GithubInstallation, vcsReady bool) ([]repositorySource, error) {
+	var refs []workspaceRepoRef
+	if len(ws.Repos) > 0 {
+		if err := json.Unmarshal(ws.Repos, &refs); err != nil {
+			return nil, err
+		}
+	}
+	seen := map[string]bool{}
+	out := make([]repositorySource, 0, len(refs))
+	for _, ref := range refs {
+		v := repositorySource{Name: "Unknown repository", Provider: "unknown", Status: "unsupported", Description: ref.Description}
+		identity := ref.URL
+		u, ok := repositoryURL(ref.URL)
+		if ok {
+			v.Name = strings.TrimPrefix(u.Path, "/")
+			identity = u.Scheme + "://" + u.Host + u.Path
+			if conn, found := sourceConnection(u, conns); found {
+				inst, err := url.Parse(conn.InstanceUrl)
+				if err != nil {
+					return nil, err
+				}
+				base := strings.TrimRight(conn.InstanceUrl, "/")
+				v.Name = strings.TrimPrefix(strings.TrimPrefix(u.Path, strings.TrimRight(inst.Path, "/")), "/")
+				v.Provider = conn.Provider
+				v.tokenCiphertext = conn.AccessTokenEncrypted
+				identity = inst.Scheme + "://" + strings.ToLower(inst.Host) + strings.TrimRight(inst.Path, "/") + "/" + v.Name
+				parts := strings.Split(v.Name, "/")
+				switch {
+				case v.Provider == "gitlab" && len(parts) >= 2:
+					v.base = base + "/api/v4/projects/" + url.PathEscape(v.Name)
+				case (v.Provider == "gitea" || v.Provider == "forgejo") && len(parts) == 2:
+					v.base = base + "/api/v1/repos/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1])
+				}
+				if v.base != "" {
+					v.Status = "unconfigured"
+					if vcsReady && v.tokenCiphertext != "" {
+						v.Status = "ready"
+					}
+				}
+			} else if u.Host == "github.com" && len(strings.Split(v.Name, "/")) == 2 {
+				v.Provider = "github"
+				v.Status = "unconfigured"
+				owner, name, _ := strings.Cut(v.Name, "/")
+				v.base = strings.TrimRight(githubAPIBase, "/") + "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name)
+				if githubFeaturesEnabled(ws) && isGitHubRepositoryBrowseConfigured() {
+					for _, inst := range insts {
+						if strings.EqualFold(inst.AccountLogin, owner) {
+							v.installations = append(v.installations, inst.InstallationID)
+						}
+					}
+					if len(v.installations) > 0 {
+						v.Status = "ready"
+					}
+				}
+			} else {
+				v.Status = "unconfigured"
+			}
+		}
+		v.ID = repoactivity.Key(uuidToString(ws.ID) + "\x00" + identity)
+		if !seen[v.ID] {
+			seen[v.ID] = true
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+func (h *Handler) activitySources(w http.ResponseWriter, r *http.Request) ([]repositorySource, pgtype.UUID, bool) {
+	id := chi.URLParam(r, "id")
+	wsID, ok := parseUUIDOrBadRequest(w, id, "workspace id")
+	if !ok {
+		return nil, wsID, false
+	}
+	member, ok := h.workspaceMember(w, r, id)
+	if !ok {
+		return nil, wsID, false
+	}
+	if member.WorkspaceID != wsID || member.Role == "guest" {
+		writeError(w, 403, "workspace repository access denied")
+		return nil, wsID, false
+	}
+	ws, err := h.Queries.GetWorkspace(r.Context(), wsID)
+	if err != nil {
+		writeError(w, 404, "workspace not found")
+		return nil, wsID, false
+	}
+	conns, err := h.Queries.ListVCSConnectionsByWorkspace(r.Context(), wsID)
+	if err != nil {
+		writeError(w, 500, "failed to load workspace connections")
+		return nil, wsID, false
+	}
+	insts, err := h.Queries.ListGitHubInstallationsByWorkspace(r.Context(), wsID)
+	if err != nil {
+		writeError(w, 500, "failed to load workspace installations")
+		return nil, wsID, false
+	}
+	sources, err := repositorySources(ws, conns, insts, h.isVCSAvailable() && h.isVCSConfigured())
+	if err != nil {
+		writeError(w, 500, "invalid workspace repository configuration")
+		return nil, wsID, false
+	}
+	return sources, wsID, true
+}
+func (h *Handler) activityClient(ctx context.Context, v repositorySource) (repoactivity.Client, func(), error) {
+	c := repoactivity.Client{Provider: v.Provider, Base: v.base}
+	done := func() {}
+	if v.Status != "ready" {
+		return c, done, repoactivity.ErrDenied
+	}
+	if v.Provider != "github" {
+		token, err := h.openVCSSecret(v.tokenCiphertext)
+		if err != nil || strings.TrimSpace(token) == "" {
+			return c, done, repoactivity.ErrDenied
+		}
+		c.Token = token
+		return c, done, nil
+	}
+	jwt, err := signGitHubAppJWT(time.Now())
+	if err != nil || jwt == "" {
+		return c, done, repoactivity.ErrDenied
+	}
+	owner, repo, _ := strings.Cut(v.Name, "/")
+	for _, id := range v.installations {
+		token, err := createScopedRepositoryToken(ctx, jwt, id, owner, repo, "read")
+		if errors.Is(err, errGitHubRepositoryNotCovered) {
+			continue
+		}
+		if errors.Is(err, errGitHubAppPermissionsNotGranted) {
+			return c, done, repoactivity.ErrDenied
+		}
+		if err != nil {
+			return c, done, repoactivity.ErrProvider
+		}
+		c.Token = token
+		return c, func() {
+			revokeGitHubInstallationToken(&http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, token)
+		}, nil
+	}
+	return c, done, repoactivity.ErrDenied
+}

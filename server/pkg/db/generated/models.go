@@ -2442,6 +2442,16 @@ type WorkspaceMcpServer struct {
 	ConfigSealed []byte `json:"config_sealed"`
 }
 
+type WorkspaceServer struct {
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	ID           pgtype.UUID        `json:"id"`
+	Target       []byte             `json:"target"`
+	Credential   []byte             `json:"credential"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	Sample       []byte             `json:"sample"`
+	NextSampleAt pgtype.Timestamptz `json:"next_sample_at"`
+}
+
 type WorkspaceShareLink struct {
 	ID          pgtype.UUID        `json:"id"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`

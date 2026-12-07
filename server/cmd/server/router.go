@@ -2035,6 +2035,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// the handler strips the management handle and adds a
 					// can_manage hint so the UI can gate connect/disconnect.
 					r.Get("/github/installations", h.ListGitHubInstallations)
+					h.RegisterRepositoryActivity(r)
 					// VCS connections (Forgejo / Gitea / GitLab) — member-visible
 					// for the same reason as GitHub installations; connect /
 					// disconnect are admin-gated in the group below.
@@ -2051,6 +2052,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// The payload is names and transports only; the stored
 					// entries are write-only.
 					r.Get("/mcp-servers", h.ListWorkspaceMcpServers)
+					r.Get("/servers", h.ListWorkspaceServers)
+					r.Get("/servers/{serverId}", h.GetWorkspaceServer)
+					r.Get("/servers/{serverId}/sample", h.SampleWorkspaceServer)
+					r.Post("/servers/{serverId}/operations", h.UseWorkspaceServer)
 					// Installed Plugins are member-visible so a member can
 					// see what is mounted in their workspace and which scopes
 					// it holds; install / configure / remove stay admin-only.
@@ -2084,6 +2089,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// Creating an entry binds it to no agent; an agent owner
 					// adds it to their own agent through the agent routes.
 					r.With(handler.RequireHumanActor).Post("/mcp-servers", h.CreateWorkspaceMcpServer)
+					r.With(handler.RequireHumanActor).Post("/servers", h.SaveWorkspaceServer)
+					r.With(handler.RequireHumanActor).Put("/servers/{serverId}", h.SaveWorkspaceServer)
+					r.With(handler.RequireHumanActor).Delete("/servers/{serverId}", h.DeleteWorkspaceServer)
+					r.With(handler.RequireHumanActor).Post("/servers/test", h.TestWorkspaceServer)
+					r.With(handler.RequireHumanActor).Post("/servers/{serverId}/test", h.TestWorkspaceServer)
 					r.With(handler.RequireHumanActor).Put("/mcp-servers/{serverId}", h.UpdateWorkspaceMcpServer)
 					r.With(handler.RequireHumanActor).Delete("/mcp-servers/{serverId}", h.DeleteWorkspaceMcpServer)
 					r.With(handler.RequireHumanActor).Post("/share-links", h.CreateShareLink)
