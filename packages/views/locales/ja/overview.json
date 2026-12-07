@@ -194,5 +194,19 @@
   "usage_stage_cross_loading": "Loading sibling tasks...",
   "usage_stage_cross_note": "Comparing up to {{count}} sibling tasks in this project.",
   "usage_stage_signal_tool_latency": "Tool latency (paired calls)",
-  "usage_stage_advice_tool_latency": "A tool call is slow: inspect the tool or external API it reached."
+  "usage_stage_advice_tool_latency": "A tool call is slow: inspect the tool or external API it reached.",
+  "usage_phase_title": "計測済みフェーズ内訳",
+  "usage_phase_hint": "各行はこの実行に対する daemon の計測値です。所要時間は実行全体の経過時間を分割し、トークンはフェーズごとの増分です。",
+  "usage_phase_historical": "この実行はフェーズ収集より前のため、フェーズデータがありません。推定も埋め戻しも行いません。",
+  "usage_phase_tokens_metered": "フェーズごとに計測",
+  "usage_phase_prepare": "準備",
+  "usage_phase_waiting": "モデル待ち",
+  "usage_phase_reasoning": "推論 / 出力",
+  "usage_phase_tool": "ツール実行",
+  "usage_phase_finalize": "後処理",
+  "usage_phase_prepare_hint": "環境準備、スキル解決、プロンプト構築。",
+  "usage_phase_waiting_hint": "エージェントプロセスは起動済みだがツール実行中ではなく出力もない状態: 起動と最初のトークン待ち。",
+  "usage_phase_reasoning_hint": "ツールが実行中でない間にエージェントが思考やテキストを出力。",
+  "usage_phase_tool_hint": "ツール呼び出しを発行し結果が未返却: 実行はモデルではなくツールで待機中。",
+  "usage_phase_finalize_hint": "ターン完了から終端レポートまで: worktree の破棄とトランスクリプトのフラッシュ。"
 }

@@ -194,5 +194,19 @@
   "usage_stage_cross_loading": "正在加载同项目任务...",
   "usage_stage_cross_note": "最多对照本项目 {{count}} 个同级任务。",
   "usage_stage_signal_tool_latency": "工具延迟（配对调用）",
-  "usage_stage_advice_tool_latency": "某次工具调用耗时偏高：检查对应工具或外部 API。"
+  "usage_stage_advice_tool_latency": "某次工具调用耗时偏高：检查对应工具或外部 API。",
+  "usage_phase_title": "实测阶段拆解",
+  "usage_phase_hint": "每一行都是 daemon 对本次运行的实测值。耗时切分整次运行的墙钟时间，Token 为分阶段增量。",
+  "usage_phase_historical": "该运行早于阶段采集，没有阶段数据；不做估算，也不回填。",
+  "usage_phase_tokens_metered": "按阶段实测",
+  "usage_phase_prepare": "准备",
+  "usage_phase_waiting": "等待模型",
+  "usage_phase_reasoning": "推理 / 输出",
+  "usage_phase_tool": "工具执行",
+  "usage_phase_finalize": "收尾",
+  "usage_phase_prepare_hint": "环境准备、skill 解析与提示词构建。",
+  "usage_phase_waiting_hint": "Agent 进程已启动但无工具在执行、也无输出：进程启动加首 token 等待。",
+  "usage_phase_reasoning_hint": "无工具在执行时，Agent 流式输出思考或文本。",
+  "usage_phase_tool_hint": "工具调用已发出但结果未返回：运行阻塞在工具上，而非模型。",
+  "usage_phase_finalize_hint": "回合完成到终态上报：worktree 拆除与转录刷盘。"
 }

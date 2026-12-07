@@ -194,5 +194,19 @@
   "usage_stage_cross_loading": "Loading sibling tasks...",
   "usage_stage_cross_note": "Comparing up to {{count}} sibling tasks in this project.",
   "usage_stage_signal_tool_latency": "Tool latency (paired calls)",
-  "usage_stage_advice_tool_latency": "A tool call is slow: inspect the tool or external API it reached."
+  "usage_stage_advice_tool_latency": "A tool call is slow: inspect the tool or external API it reached.",
+  "usage_phase_title": "Measured phase breakdown",
+  "usage_phase_hint": "Every row is a daemon measurement of this run. Durations partition the run's wall time; tokens are per-phase deltas.",
+  "usage_phase_historical": "This run predates phase collection, so it has no phase data. Nothing is estimated or backfilled.",
+  "usage_phase_tokens_metered": "measured per phase",
+  "usage_phase_prepare": "Prepare",
+  "usage_phase_waiting": "Waiting for the model",
+  "usage_phase_reasoning": "Reasoning / output",
+  "usage_phase_tool": "Tool execution",
+  "usage_phase_finalize": "Finalize",
+  "usage_phase_prepare_hint": "Environment preparation, skill resolution and prompt construction.",
+  "usage_phase_waiting_hint": "Agent process running with no tool in flight and no output yet: startup plus time to first token.",
+  "usage_phase_reasoning_hint": "The agent streaming thinking or text while no tool is in flight.",
+  "usage_phase_tool_hint": "A tool call issued and its result still pending: the run is blocked on a tool, not on the model.",
+  "usage_phase_finalize_hint": "Turn completion through the terminal report: worktree teardown and transcript flush."
 }

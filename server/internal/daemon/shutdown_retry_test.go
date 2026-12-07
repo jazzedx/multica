@@ -45,6 +45,11 @@ func TestHandleTask_ShutdownDisposition(t *testing.T) {
 						t.Error(err)
 					}
 				case strings.HasSuffix(r.URL.Path, "/progress"):
+				case strings.HasSuffix(r.URL.Path, "/phases"):
+					// The phase report is not a terminal disposition: recording
+					// its path here would overwrite the endpoint this test is
+					// asserting on.
+					_, _ = io.Copy(io.Discard, r.Body)
 				default:
 					endpoint = r.URL.Path
 					if err := json.NewDecoder(r.Body).Decode(&terminal); err != nil {

@@ -194,5 +194,19 @@
   "usage_stage_cross_loading": "Loading sibling tasks...",
   "usage_stage_cross_note": "Comparing up to {{count}} sibling tasks in this project.",
   "usage_stage_signal_tool_latency": "Tool latency (paired calls)",
-  "usage_stage_advice_tool_latency": "A tool call is slow: inspect the tool or external API it reached."
+  "usage_stage_advice_tool_latency": "A tool call is slow: inspect the tool or external API it reached.",
+  "usage_phase_title": "Desglose medido por fase",
+  "usage_phase_hint": "Cada fila es una medición del daemon para esta ejecución. Las duraciones reparten el tiempo real de la ejecución; los tokens son deltas por fase.",
+  "usage_phase_historical": "Esta ejecución es anterior a la recopilación de fases: no hay datos de fase. No se estima ni se rellena retrospectivamente.",
+  "usage_phase_tokens_metered": "medido por fase",
+  "usage_phase_prepare": "Preparación",
+  "usage_phase_waiting": "Esperando al modelo",
+  "usage_phase_reasoning": "Razonamiento / salida",
+  "usage_phase_tool": "Ejecución de herramientas",
+  "usage_phase_finalize": "Finalización",
+  "usage_phase_prepare_hint": "Preparación del entorno, resolución de habilidades y construcción del prompt.",
+  "usage_phase_waiting_hint": "Proceso del agente iniciado sin herramienta en curso ni salida: arranque y espera del primer token.",
+  "usage_phase_reasoning_hint": "El agente emite razonamiento o texto mientras ninguna herramienta está en curso.",
+  "usage_phase_tool_hint": "Llamada a herramienta emitida con resultado pendiente: la ejecución está bloqueada en una herramienta, no en el modelo.",
+  "usage_phase_finalize_hint": "Del fin del turno al informe terminal: desmontaje del worktree y vaciado de la transcripción."
 }

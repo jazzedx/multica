@@ -194,5 +194,19 @@
   "usage_stage_cross_loading": "Loading sibling tasks...",
   "usage_stage_cross_note": "Comparing up to {{count}} sibling tasks in this project.",
   "usage_stage_signal_tool_latency": "Tool latency (paired calls)",
-  "usage_stage_advice_tool_latency": "A tool call is slow: inspect the tool or external API it reached."
+  "usage_stage_advice_tool_latency": "A tool call is slow: inspect the tool or external API it reached.",
+  "usage_phase_title": "Измеренная разбивка по фазам",
+  "usage_phase_hint": "Каждая строка — измерение daemon для этого запуска. Длительности делят реальное время запуска; токены — приращения по фазам.",
+  "usage_phase_historical": "Этот запуск старше сбора фаз, поэтому данных о фазах нет. Оценки и дозаполнение не выполняются.",
+  "usage_phase_tokens_metered": "измерено по фазам",
+  "usage_phase_prepare": "Подготовка",
+  "usage_phase_waiting": "Ожидание модели",
+  "usage_phase_reasoning": "Рассуждение / вывод",
+  "usage_phase_tool": "Выполнение инструментов",
+  "usage_phase_finalize": "Завершение",
+  "usage_phase_prepare_hint": "Подготовка окружения, разрешение навыков и сборка промпта.",
+  "usage_phase_waiting_hint": "Процесс агента запущен, инструмент не выполняется и вывода нет: запуск и ожидание первого токена.",
+  "usage_phase_reasoning_hint": "Агент выдаёт рассуждения или текст, пока ни один инструмент не выполняется.",
+  "usage_phase_tool_hint": "Вызов инструмента отправлен, результат ещё не получен: запуск ждёт инструмент, а не модель.",
+  "usage_phase_finalize_hint": "От завершения хода до финального отчёта: удаление worktree и сброс транскрипта."
 }

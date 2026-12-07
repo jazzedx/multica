@@ -23,6 +23,20 @@ const (
 	taskPhaseFinished            taskPhase = "finished"
 )
 
+// taskPhaseOrder is the lifecycle order every report uses, so two runs of the
+// same shape compare row by row without the reader sorting.
+var taskPhaseOrder = []taskPhase{
+	taskPhaseClaimed,
+	taskPhasePrepareStarted,
+	taskPhaseSkillsReady,
+	taskPhaseEnvironmentReady,
+	taskPhaseRuntimeStarted,
+	taskPhaseFirstOutputReceived,
+	taskPhaseFirstToolUse,
+	taskPhaseTurnCompleted,
+	taskPhaseFinished,
+}
+
 type taskPhaseSample struct {
 	Phase        taskPhase
 	PhaseElapsed time.Duration
@@ -40,6 +54,7 @@ type taskPhaseRecorder struct {
 	started  time.Time
 	previous time.Time
 	marked   map[taskPhase]struct{}
+	samples  []taskPhaseSample
 }
 
 func newTaskPhaseRecorder(logger *slog.Logger, now func() time.Time) *taskPhaseRecorder {
@@ -79,6 +94,7 @@ func (r *taskPhaseRecorder) Mark(phase taskPhase) taskPhaseSample {
 	}
 	r.marked[phase] = struct{}{}
 	r.previous = now
+	r.samples = append(r.samples, sample)
 	if r.logger != nil {
 		r.logger.Info("task phase recorded",
 			"task_phase", phase,
@@ -87,6 +103,19 @@ func (r *taskPhaseRecorder) Mark(phase taskPhase) taskPhaseSample {
 		)
 	}
 	return sample
+}
+
+// Samples returns every recorded phase in the order it was marked, as a copy so
+// a caller cannot mutate the recorder's own record. It is what the daemon
+// reports alongside its existing log lines — the log behaviour is unchanged,
+// this only makes the same measurements available to the server.
+func (r *taskPhaseRecorder) Samples() []taskPhaseSample {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]taskPhaseSample(nil), r.samples...)
 }
 
 type taskPhaseRecorderContextKey struct{}

@@ -6111,7 +6111,26 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot *taskSlotLease)
 	phaseRecorder := newTaskPhaseRecorder(taskLog.With("task_id", task.ID, "runtime_id", task.RuntimeID), time.Now)
 	ctx = withTaskPhaseRecorder(ctx, phaseRecorder)
 	phaseRecorder.Mark(taskPhaseClaimed)
-	defer phaseRecorder.Mark(taskPhaseFinished)
+	// The activity meter partitions this run's wall time and token consumption
+	// across real phases (prepare / waiting / reasoning / tool / finalize), so
+	// the board can answer "why did this run take 34 minutes" instead of
+	// restating the run total. Diagnostic-only, same contract as the recorder.
+	phaseMeter := newTaskPhaseMeter(provider, time.Now)
+	ctx = withTaskPhaseMeter(ctx, phaseMeter)
+	// Report the measured phases on every exit path, including early returns
+	// after the claim — a run that died before the agent started still spent
+	// real time in prepare, and dropping it would make the board's breakdown
+	// disagree with the run's own duration.
+	defer func() {
+		phaseRecorder.Mark(taskPhaseFinished)
+		phaseMeter.close()
+		reportCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), terminalTaskReportTimeout)
+		defer cancel()
+		if err := d.client.ReportTaskPhases(reportCtx, task.ID,
+			taskPhaseTimingEntries(phaseRecorder.Samples()), phaseMeter.timings(), phaseMeter.usage()); err != nil {
+			taskLog.Warn("report task phases failed", "error", err)
+		}
+	}()
 	agentName := "agent"
 	if task.Agent != nil {
 		agentName = task.Agent.Name
@@ -8304,6 +8323,7 @@ func qualifyTaskModel(
 func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot int, taskLog *slog.Logger) (taskResult TaskResult, returnErr error) {
 	phaseRecorder := taskPhaseRecorderFromContext(ctx)
 	phaseRecorder.Mark(taskPhasePrepareStarted)
+	phaseMeter := taskPhaseMeterFromContext(ctx)
 	// A claim carries the task-row agent id both at the top level and inside
 	// the expanded agent configuration. The top-level id is authoritative
 	// because it is also bound into the task-scoped token. Never prepare or
@@ -9643,6 +9663,10 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// goroutine owns the HTTP call and its cadence.
 	var liveUsage atomic.Value // []TaskUsageEntry
 	execOpts.OnUsage = func(usage map[string]agent.TokenUsage) {
+		// Attribute the advance in these cumulative counters to whichever
+		// activity phase is open right now, so per-phase tokens are measured
+		// deltas rather than the run total repeated on every phase.
+		phaseMeter.observe(usage)
 		if entries := taskUsageEntries(provider, usage); len(entries) > 0 {
 			liveUsage.Store(entries)
 		}
@@ -9768,6 +9792,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		}
 	}
 	phaseRecorder.Mark(taskPhaseTurnCompleted)
+	// The turn is over; whatever wall time remains before the terminal report
+	// is finalization (worktree teardown, transcript flush), not agent work.
+	phaseMeter.enter(taskActivityFinalize)
 
 	stopCursorMcpAuthMirror()
 	// Cursor records a server's OAuth challenge only after connecting to it, so
@@ -10391,6 +10418,7 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 		}
 	}()
 	phaseRecorder := taskPhaseRecorderFromContext(ctx)
+	phaseMeter := taskPhaseMeterFromContext(ctx)
 	// Wrap the caller's ctx so the idle watchdog (below) can interrupt both
 	// the agent subprocess (via the ctx passed to backend.Execute) AND the
 	// drain loop with a single cancel. Without this layer the backend would
@@ -10414,6 +10442,10 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 	d.runningTasks.Add(1)
 	defer d.runningTasks.Add(-1)
 	phaseRecorder.Mark(taskPhaseRuntimeStarted)
+	// The agent process is up but has produced nothing: until the first output
+	// arrives this is startup plus the model's time-to-first-token, which is
+	// exactly the "waiting" bucket the board needs to separate from reasoning.
+	phaseMeter.enter(taskActivityWaiting)
 	outputObserver := taskOutputObserverFromContext(ctx)
 	outputObserver.begin()
 	taskLog.Debug("backend started, draining messages")
@@ -10640,6 +10672,23 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 				}
 				if isTaskToolUse(msg) {
 					phaseRecorder.Mark(taskPhaseFirstToolUse)
+				}
+				// Classify the wall time this message closes into the real
+				// activity it belongs to. A tool_use means the run is now
+				// blocked on a tool; a tool_result with nothing else in flight
+				// means the model is thinking again; any other output while no
+				// tool is pending is the model reasoning.
+				switch msg.Type {
+				case agent.MessageToolUse:
+					phaseMeter.enter(taskActivityTool)
+				case agent.MessageToolResult:
+					if inFlightTools.Load() <= 1 {
+						phaseMeter.enter(taskActivityReasoning)
+					}
+				default:
+					if inFlightTools.Load() == 0 {
+						phaseMeter.enter(taskActivityReasoning)
+					}
 				}
 				// Stamp activity as soon as a message lands. The idle
 				// watchdog reads this to decide whether the backend has

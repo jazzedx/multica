@@ -194,5 +194,19 @@
   "usage_stage_cross_loading": "Loading sibling tasks...",
   "usage_stage_cross_note": "Comparing up to {{count}} sibling tasks in this project.",
   "usage_stage_signal_tool_latency": "Tool latency (paired calls)",
-  "usage_stage_advice_tool_latency": "A tool call is slow: inspect the tool or external API it reached."
+  "usage_stage_advice_tool_latency": "A tool call is slow: inspect the tool or external API it reached.",
+  "usage_phase_title": "측정된 단계 분해",
+  "usage_phase_hint": "모든 행은 이 실행에 대한 daemon 측정값입니다. 소요 시간은 실행 전체의 벽시계 시간을 분할하고, 토큰은 단계별 증분입니다.",
+  "usage_phase_historical": "이 실행은 단계 수집 이전이라 단계 데이터가 없습니다. 추정하거나 채워 넣지 않습니다.",
+  "usage_phase_tokens_metered": "단계별 측정",
+  "usage_phase_prepare": "준비",
+  "usage_phase_waiting": "모델 대기",
+  "usage_phase_reasoning": "추론 / 출력",
+  "usage_phase_tool": "도구 실행",
+  "usage_phase_finalize": "마무리",
+  "usage_phase_prepare_hint": "환경 준비, 스킬 해석, 프롬프트 구성.",
+  "usage_phase_waiting_hint": "에이전트 프로세스가 실행 중이지만 도구가 진행 중이지 않고 출력도 없음: 시작과 첫 토큰 대기.",
+  "usage_phase_reasoning_hint": "도구가 진행 중이지 않을 때 에이전트가 사고나 텍스트를 스트리밍.",
+  "usage_phase_tool_hint": "도구 호출을 보냈지만 결과가 아직 없음: 실행이 모델이 아니라 도구에서 대기 중.",
+  "usage_phase_finalize_hint": "턴 완료부터 종료 보고까지: worktree 정리와 트랜스크립트 플러시."
 }

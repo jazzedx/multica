@@ -11,16 +11,16 @@ import { runUsage, type TokenBreakdown } from "./usage-model";
  * persisted and returned by `GET /api/issues/:id/task-runs` (plus the two
  * on-demand run-detail endpoints for context receipts and transcripts).
  *
- * The daemon records finer phases (prepare / skills / environment / runtime /
- * first output / first tool use) in `taskPhaseRecorder`, but only logs them —
- * nothing is stored and no token counter has a phase dimension. This model
- * therefore never invents a phase duration or a per-stage token split:
+ * The daemon's measured per-phase breakdown lives in `phase-model.ts`; this
+ * model covers the surrounding lifecycle stages and never invents a phase
+ * duration or a per-stage token split:
  *
  * - queue / dispatch / execution durations are real timestamp spans;
  * - the context stage has no duration boundary, so its time is `null`;
- * - tokens exist only at run level (per task/provider/model), so they are
- *   shown on the execution stage with `tokenScope: "run"` and are `null`
- *   everywhere else.
+ * - tokens exist at run level (per task/provider/model), so they are shown on
+ *   the execution stage with `tokenScope: "run"` and are `null` everywhere
+ *   else. When the run reported real phases, the phase card is what splits
+ *   them — this row keeps showing the run total, labelled as such.
  *
  * Anything missing stays `null` / `reported: false` and the UI renders it as
  * "Not reported" rather than zero.

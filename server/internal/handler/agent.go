@@ -643,6 +643,24 @@ type AgentTaskResponse struct {
 	// model call, genuinely has no number, and showing 0 would assert it was
 	// free. omitempty keeps both off the wire.
 	Usage []TaskUsageData `json:"usage,omitempty"`
+	// PhaseTimings is this run's measured activity breakdown (prepare /
+	// waiting / reasoning / tool / finalize) — the phases that partition its
+	// wall time, so the board can say WHERE a run's minutes went instead of
+	// restating the run total. Every row is a daemon measurement.
+	//
+	// Absent means the run never reported phases (it predates phase collection
+	// or its daemon is older). That is NOT the same as an empty breakdown: the
+	// UI must render it as "not reported", never as zeros.
+	PhaseTimings []TaskPhaseTimingData `json:"phase_timings,omitempty"`
+	// PhaseMarks are the one-shot lifecycle boundaries the daemon already logs
+	// (claimed, prepare_started, ..., finished). phase_elapsed_ms on a mark is
+	// the time since the previous mark, not the duration of the named phase.
+	PhaseMarks []TaskPhaseTimingData `json:"phase_marks,omitempty"`
+	// PhaseUsage is this run's per-phase token consumption, one entry per
+	// (phase, provider, model). The counters are deltas attributed to the phase
+	// that was open when the backend's cumulative counters advanced, so summing
+	// every row reconstructs the run's own usage total.
+	PhaseUsage []TaskPhaseUsageData `json:"phase_usage,omitempty"`
 	// AuthToken is the task-scoped `mat_` token the daemon must inject as
 	// MULTICA_TOKEN in the agent process environment. The server binds it to
 	// this (agent_id, task_id) pair at claim time and treats any request
@@ -856,6 +874,33 @@ type TaskUsageData struct {
 	CacheWriteTokens int64  `json:"cache_write_tokens"`
 	CostUsdTicks     *int64 `json:"cost_usd_ticks,omitempty"`
 	CreditsMicros    *int64 `json:"credits_micros,omitempty"`
+}
+
+// TaskPhaseTimingData is one measured phase of a run's wall time.
+//
+// Kind discriminates the two grains so a reader never has to guess which one it
+// is holding: "activity" rows partition the run's time (phase_elapsed_ms is the
+// accumulated time in that phase), while "mark" rows are the one-shot lifecycle
+// boundaries (phase_elapsed_ms is the time since the previous mark).
+type TaskPhaseTimingData struct {
+	Kind           string `json:"kind"`
+	Phase          string `json:"phase"`
+	PhaseElapsedMs int64  `json:"phase_elapsed_ms"`
+	TotalElapsedMs int64  `json:"total_elapsed_ms"`
+}
+
+// TaskPhaseUsageData is one (phase, provider, model) slice of a run's token
+// consumption. cost_usd_ticks is nil when the provider reported no price for
+// this phase, which keeps "unpriced" distinct from "free".
+type TaskPhaseUsageData struct {
+	Phase            string `json:"phase"`
+	Provider         string `json:"provider,omitempty"`
+	Model            string `json:"model"`
+	InputTokens      int64  `json:"input_tokens"`
+	OutputTokens     int64  `json:"output_tokens"`
+	CacheReadTokens  int64  `json:"cache_read_tokens"`
+	CacheWriteTokens int64  `json:"cache_write_tokens"`
+	CostUsdTicks     *int64 `json:"cost_usd_ticks,omitempty"`
 }
 
 // TaskAgentData holds agent info included in claim responses so the daemon

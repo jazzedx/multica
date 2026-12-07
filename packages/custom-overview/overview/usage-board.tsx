@@ -33,6 +33,11 @@ import {
   type StageSource,
 } from "./stage-model";
 import {
+  buildPhaseBreakdown,
+  phaseBreakdownReported,
+  type PhaseBreakdownRow,
+} from "./phase-model";
+import {
   buildProjectUsage,
   dailyTrend,
   foldRunsByRole,
@@ -264,6 +269,89 @@ function stageSignalValue(signal: StageSignal, unreported: string): string {
     return `${formatTokenCount(Number(signal.value))} B`;
   }
   return signal.value;
+}
+
+/**
+ * The measured phase breakdown — the answer to "why did this run take 34
+ * minutes". Every row is a daemon measurement; a run that never reported phases
+ * shows the historical notice instead of a fabricated zero breakdown.
+ */
+function PhaseBreakdownCard({ rows, reported }: { rows: PhaseBreakdownRow[]; reported: boolean }) {
+  const { t } = useT("overview");
+  const unreported = t(($) => $.usage_unreported);
+  const phaseLabel = (phase: string): string => {
+    switch (phase) {
+      case "prepare": return t(($) => $.usage_phase_prepare);
+      case "waiting": return t(($) => $.usage_phase_waiting);
+      case "reasoning": return t(($) => $.usage_phase_reasoning);
+      case "tool": return t(($) => $.usage_phase_tool);
+      case "finalize": return t(($) => $.usage_phase_finalize);
+      // A newer daemon's phase is real measurement; show its raw name rather
+      // than hiding it.
+      default: return phase;
+    }
+  };
+  const phaseHint = (phase: string): string => {
+    switch (phase) {
+      case "prepare": return t(($) => $.usage_phase_prepare_hint);
+      case "waiting": return t(($) => $.usage_phase_waiting_hint);
+      case "reasoning": return t(($) => $.usage_phase_reasoning_hint);
+      case "tool": return t(($) => $.usage_phase_tool_hint);
+      case "finalize": return t(($) => $.usage_phase_finalize_hint);
+      default: return "";
+    }
+  };
+
+  return (
+    <Card className="gap-2 shadow-none" data-testid="phase-breakdown">
+      <CardHeader className="pb-1">
+        <CardTitle>{t(($) => $.usage_phase_title)}</CardTitle>
+        <p className="text-caption text-muted-foreground">{t(($) => $.usage_phase_hint)}</p>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {!reported ? (
+          <p className="rounded-md border border-dashed p-3 text-caption text-muted-foreground" data-testid="phase-unreported">
+            {t(($) => $.usage_phase_historical)}
+          </p>
+        ) : rows.map((row) => (
+          <div key={row.phase} className="rounded-lg border p-3" data-testid={`phase-row-${row.phase}`}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-body font-medium">{phaseLabel(row.phase)}</p>
+                {phaseHint(row.phase) && (
+                  <p className="text-caption text-muted-foreground">{phaseHint(row.phase)}</p>
+                )}
+              </div>
+              <div className="flex shrink-0 gap-4 text-right">
+                <div>
+                  <span className="block text-caption text-muted-foreground">{t(($) => $.usage_time_spent)}</span>
+                  <span className="font-semibold tabular-nums">
+                    {row.seconds === null ? unreported : formatDuration(row.seconds)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-caption text-muted-foreground">{t(($) => $.usage_total_tokens)}</span>
+                  <span className="font-semibold tabular-nums">
+                    {row.tokens === null ? unreported : formatTokenCount(row.tokens.tokens)}
+                  </span>
+                  {row.tokenScope === "phase" && (
+                    <span className="block text-caption text-muted-foreground">
+                      {t(($) => $.usage_phase_tokens_metered)}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+            {row.models.length > 0 && (
+              <p className="mt-2 text-caption text-muted-foreground">
+                {t(($) => $.usage_stage_signal_models)}: {row.models.join(", ")}
+              </p>
+            )}
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
 }
 
 function StageBreakdownCard({
@@ -709,6 +797,11 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
       : [],
     [selectedRun, stageMessagesQuery.data, stageReceiptQuery.data],
   );
+  const phaseRows = useMemo(
+    () => (selectedRun ? buildPhaseBreakdown(selectedRun) : []),
+    [selectedRun],
+  );
+  const phaseReported = selectedRun ? phaseBreakdownReported(selectedRun) : false;
   const siblingIssues = useMemo(
     () => issues
       .filter((issue) => issue.project_id === state.projectId && issue.id !== state.issueId)
@@ -1019,14 +1112,17 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                 <p className="text-caption text-muted-foreground">{t(($) => $.usage_stage_select_hint)}</p>
               )}
               {selectedRun && (
-                <StageBreakdownCard
-                  rows={stageRows}
-                  messagesLoaded={!!stageMessagesQuery.data}
-                  messagesError={stageMessagesQuery.isError}
-                  receiptLoaded={!!stageReceiptQuery.data}
-                  receiptError={stageReceiptQuery.isError}
-                  onClose={() => setSelectedRunId(null)}
-                />
+                <>
+                  <PhaseBreakdownCard rows={phaseRows} reported={phaseReported} />
+                  <StageBreakdownCard
+                    rows={stageRows}
+                    messagesLoaded={!!stageMessagesQuery.data}
+                    messagesError={stageMessagesQuery.isError}
+                    receiptLoaded={!!stageReceiptQuery.data}
+                    receiptError={stageReceiptQuery.isError}
+                    onClose={() => setSelectedRunId(null)}
+                  />
+                </>
               )}
               <StageComparisonCard
                 rows={comparisonRows}

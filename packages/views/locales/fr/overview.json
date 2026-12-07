@@ -194,5 +194,19 @@
   "usage_stage_cross_loading": "Loading sibling tasks...",
   "usage_stage_cross_note": "Comparing up to {{count}} sibling tasks in this project.",
   "usage_stage_signal_tool_latency": "Tool latency (paired calls)",
-  "usage_stage_advice_tool_latency": "A tool call is slow: inspect the tool or external API it reached."
+  "usage_stage_advice_tool_latency": "A tool call is slow: inspect the tool or external API it reached.",
+  "usage_phase_title": "Répartition mesurée par phase",
+  "usage_phase_hint": "Chaque ligne est une mesure du daemon pour cette exécution. Les durées répartissent le temps réel de l'exécution ; les jetons sont des deltas par phase.",
+  "usage_phase_historical": "Cette exécution précède la collecte des phases : aucune donnée de phase. Rien n'est estimé ni rétroactivement rempli.",
+  "usage_phase_tokens_metered": "mesuré par phase",
+  "usage_phase_prepare": "Préparation",
+  "usage_phase_waiting": "Attente du modèle",
+  "usage_phase_reasoning": "Raisonnement / sortie",
+  "usage_phase_tool": "Exécution d'outils",
+  "usage_phase_finalize": "Finalisation",
+  "usage_phase_prepare_hint": "Préparation de l'environnement, résolution des compétences et construction du prompt.",
+  "usage_phase_waiting_hint": "Processus agent lancé, aucun outil en cours et aucune sortie : démarrage et attente du premier jeton.",
+  "usage_phase_reasoning_hint": "L'agent émet du raisonnement ou du texte alors qu'aucun outil n'est en cours.",
+  "usage_phase_tool_hint": "Appel d'outil émis, résultat encore en attente : l'exécution est bloquée sur un outil, pas sur le modèle.",
+  "usage_phase_finalize_hint": "De la fin du tour au rapport terminal : démontage du worktree et vidage de la transcription."
 }

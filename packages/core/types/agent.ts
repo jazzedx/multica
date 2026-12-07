@@ -480,6 +480,61 @@ export interface AgentTask {
    * reporting was not free, we just don't know what it cost.
    */
   usage?: TaskUsage[];
+  /**
+   * This run's measured activity breakdown (prepare / waiting / reasoning /
+   * tool / finalize) — the phases that partition its wall time, so the board can
+   * say WHERE a run's minutes went instead of restating the run total.
+   *
+   * `undefined` means the run never reported phases: it predates phase
+   * collection, or its daemon is older. That is NOT an empty breakdown — render
+   * it as "not reported", never as zeros.
+   */
+  phase_timings?: TaskPhaseTiming[];
+  /**
+   * One-shot lifecycle boundaries the daemon records (claimed,
+   * prepare_started, ..., finished). `phase_elapsed_ms` on a mark is the time
+   * since the previous mark, not the duration of the named phase.
+   */
+  phase_marks?: TaskPhaseTiming[];
+  /**
+   * This run's per-phase token consumption, one entry per
+   * (phase, provider, model). The counters are deltas attributed to the phase
+   * that was open when the backend's cumulative counters advanced, so summing
+   * every row reconstructs the run's own usage total.
+   */
+  phase_usage?: TaskPhaseUsage[];
+}
+
+/**
+ * One measured phase of a run's wall time.
+ *
+ * `kind` discriminates the two grains so a reader never has to guess which one
+ * it holds: `"activity"` rows partition the run's time (`phase_elapsed_ms` is
+ * the accumulated time in that phase), while `"mark"` rows are one-shot
+ * lifecycle boundaries (`phase_elapsed_ms` is the time since the previous mark).
+ */
+export interface TaskPhaseTiming {
+  kind: "activity" | "mark" | (string & {});
+  phase: string;
+  phase_elapsed_ms: number;
+  total_elapsed_ms: number;
+}
+
+/**
+ * One (phase, provider, model) slice of a run's token consumption.
+ *
+ * `cost_usd_ticks` is absent when the provider reported no price for this
+ * phase, which keeps "unpriced" distinct from "free".
+ */
+export interface TaskPhaseUsage {
+  phase: string;
+  provider?: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd_ticks?: number;
 }
 
 /**

@@ -194,5 +194,19 @@
   "usage_stage_cross_loading": "正在載入同專案任務...",
   "usage_stage_cross_note": "最多對照本專案 {{count}} 個同級任務。",
   "usage_stage_signal_tool_latency": "工具延遲（配對呼叫）",
-  "usage_stage_advice_tool_latency": "某次工具呼叫耗時偏高：檢查對應工具或外部 API。"
+  "usage_stage_advice_tool_latency": "某次工具呼叫耗時偏高：檢查對應工具或外部 API。",
+  "usage_phase_title": "實測階段拆解",
+  "usage_phase_hint": "每一行都是 daemon 對本次執行的實測值。耗時切分整次執行的牆鐘時間，Token 為分階段增量。",
+  "usage_phase_historical": "該執行早於階段採集，沒有階段資料；不做估算，也不回填。",
+  "usage_phase_tokens_metered": "按階段實測",
+  "usage_phase_prepare": "準備",
+  "usage_phase_waiting": "等待模型",
+  "usage_phase_reasoning": "推理 / 輸出",
+  "usage_phase_tool": "工具執行",
+  "usage_phase_finalize": "收尾",
+  "usage_phase_prepare_hint": "環境準備、skill 解析與提示詞建構。",
+  "usage_phase_waiting_hint": "Agent 行程已啟動但無工具在執行、也無輸出：行程啟動加首 token 等待。",
+  "usage_phase_reasoning_hint": "無工具在執行時，Agent 串流輸出思考或文字。",
+  "usage_phase_tool_hint": "工具呼叫已發出但結果未回傳：執行阻塞在工具上，而非模型。",
+  "usage_phase_finalize_hint": "回合完成到終態回報：worktree 拆除與轉錄刷寫。"
 }
