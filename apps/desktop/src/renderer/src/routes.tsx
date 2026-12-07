@@ -1,7 +1,7 @@
 import { DocsHomePage } from "@multica/views/docs";
 import { DocRoute, DocHistoryRoute, DocFolderRoute } from "./pages/doc-pages";
 import { useLayoutEffect } from "react";
-import { createMemoryRouter, Outlet, useLocation } from "react-router-dom";
+import { createMemoryRouter, Outlet, useLocation, useParams } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
 import { IssueDetailPage } from "./pages/issue-detail-page";
 import { ProjectDetailPage } from "./pages/project-detail-page";
@@ -18,6 +18,13 @@ import {
 import { AttachmentPreviewRoute } from "./pages/attachment-preview-page";
 import { IssuesPage } from "@multica/views/issues/components";
 import { ProjectsPage } from "@multica/views/projects/components";
+import {
+  RepositoriesPage,
+  RepositoryDetailPage,
+  RepositoryActivityPage,
+  ServersPage,
+  ServerDetailPage,
+} from "@multica/views/resources";
 import { DashboardPage } from "@multica/views/dashboard";
 import { AutopilotsPage } from "@multica/views/autopilots/components";
 import { MyIssuesPage } from "@multica/views/my-issues";
@@ -41,6 +48,24 @@ import { WorkspaceRouteLayout } from "./components/workspace-route-layout";
 import { DesktopRouteErrorPage } from "./components/route-error-page";
 import { IssueViewUrlSync } from "./platform/issue-view-tabs";
 import { useRenderedRouteStore } from "./stores/rendered-route-store";
+
+function RepositoryDetailRoute() {
+  const { repositoryId } = useParams();
+  if (!repositoryId) return null;
+  return <RepositoryDetailPage repositoryId={repositoryId} />;
+}
+
+function RepositoryActivityRoute() {
+  const { repositoryId, activityId } = useParams();
+  if (!repositoryId || !activityId) return null;
+  return <RepositoryActivityPage repositoryId={repositoryId} activityId={activityId} />;
+}
+
+function ServerDetailRoute() {
+  const { connectionId } = useParams();
+  if (!connectionId) return null;
+  return <ServerDetailPage connectionId={connectionId} />;
+}
 
 const WORKSPACE_VIEW_SCOPE = { scope_type: "workspace" } as const;
 const MY_VIEW_SCOPE = { scope_type: "my" } as const;
@@ -184,7 +209,13 @@ export const appRoutes: RouteObject[] = [
           { path: "inbox", element: <InboxPage /> },
           { path: "chat", element: <ChatPage /> },
           { path: "attachments/:id/preview", element: <AttachmentPreviewRoute /> },
+          { path: "repositories", element: <RepositoriesPage /> },
+          { path: "repositories/:repositoryId", element: <RepositoryDetailRoute /> },
+          { path: "repositories/:repositoryId/activity/:activityId", element: <RepositoryActivityRoute /> },
+          { path: "servers", element: <ServersPage /> },
+          { path: "servers/:connectionId", element: <ServerDetailRoute /> },
           { path: "usage", element: <DashboardPage /> },
+          { path: "settings/servers", element: <DesktopSettingsRoute /> },
           { path: "settings", element: <DesktopSettingsRoute /> },
         ],
       },

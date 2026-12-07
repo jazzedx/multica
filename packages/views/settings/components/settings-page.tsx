@@ -45,6 +45,7 @@ import { PoissonAccountTab } from "./poisson-account-tab";
 import { TokensTab } from "./tokens-tab";
 import { WorkspaceTab } from "./workspace-tab";
 import { MembersTab } from "./members-tab";
+import { ServersSettingsTab } from "./servers-settings-tab";
 import { CodeTab } from "./code-tab";
 import { ChannelsTab } from "./channels-tab";
 import { NotificationsTab } from "./notifications-tab";
@@ -255,6 +256,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
             entry("code", t(($) => $.page.tabs.code), FolderGit2, <CodeTab />, {
               adminOnly: true,
             }),
+            entry("servers", t(($) => $.resources.servers), Server, <ServersSettingsTab />, { adminOnly: true }),
             entry(
               "channels",
               t(($) => $.page.tabs.channels),
@@ -291,7 +293,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
   const allEntries = groups.flatMap((group) =>
     group.subgroups.flatMap((subgroup) => subgroup.entries),
   );
-  const location = resolveSettingsLocation(navigation.searchParams);
+  const location = resolveSettingsLocation(navigation.searchParams, navigation.pathname);
   // Wakeup defaults moved to the issue wakeups list; old links land there.
   const wakeupsMoved = location.tab === "wakeups";
   const wakeupsTarget = wakeupsHref(paths.autopilots());

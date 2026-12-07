@@ -444,6 +444,18 @@ export function AppRail({
       label: t(($) => $.rail.chat),
       fullLabel: t(($) => $.nav.chat),
     },
+    repositories: {
+      href: p.repositories(),
+      icon: routeIconForPath(p.repositories()),
+      label: t(($) => $.rail.repositories),
+      fullLabel: t(($) => $.nav.repositories),
+    },
+    servers: {
+      href: p.servers(),
+      icon: routeIconForPath(p.servers()),
+      label: t(($) => $.rail.servers),
+      fullLabel: t(($) => $.nav.servers),
+    },
     autopilots: {
       href: p.autopilots(),
       icon: routeIconForPath(p.autopilots()),

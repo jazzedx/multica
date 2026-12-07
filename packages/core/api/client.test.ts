@@ -12,6 +12,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("sends server credentials to the endpoint and redacts the recording", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  const observer = { onStart: vi.fn(), onEnd: vi.fn() };
+  setApiRequestObserver(observer);
+  try {
+    const body = JSON.stringify({ secret: "test credential" });
+    const path = "/api/workspaces/workspace/servers/test";
+    await new ApiClient("https://api.example.test").request(path, { method: "POST", body, sensitiveBody: true });
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({body});
+    expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty("sensitiveBody");
+    expect(observer.onStart).toHaveBeenCalledWith(expect.objectContaining({path, body: null}));
+  } finally {
+    setApiRequestObserver(null);
+  }
+});
+
 describe("ApiClient status reorder", () => {
   it("opts into built-in ordering and tolerates malformed responses", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ statuses: "invalid" }), {

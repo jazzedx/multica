@@ -1,5 +1,7 @@
 {
   "nav": {
+    "repositories": "Dépôts",
+    "servers": "Serveurs",
     "inbox": "Boîte de réception",
     "chat": "Discussion",
     "my_issues": "Mes tâches",
@@ -102,6 +104,8 @@
     "team": "Équipe"
   },
   "rail": {
+    "repositories": "Dépôts",
+    "servers": "Serv.",
     "label": "Navigation de l'application",
     "sheet_description": "Changer de vue et d'espace de travail.",
     "work": "Travail",

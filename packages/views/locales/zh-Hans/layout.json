@@ -1,5 +1,7 @@
 {
   "nav": {
+    "repositories": "代码仓",
+    "servers": "服务器",
     "inbox": "收件箱",
     "chat": "聊天",
     "my_issues": "我的任务",
@@ -101,6 +103,8 @@
     "team": "团队"
   },
   "rail": {
+    "repositories": "代码仓",
+    "servers": "服务器",
     "label": "应用导航",
     "sheet_description": "切换视图和工作区。",
     "work": "工作",

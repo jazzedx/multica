@@ -80,6 +80,12 @@ function NavigationProviderInner({
   const adapter: NavigationAdapter = {
     push: router.push,
     replace: router.replace,
+    replaceSearch(params) {
+      const url = new URL(window.location.href);
+      url.search = params.toString();
+      // Next patches the native History API to keep useSearchParams in sync.
+      window.history.replaceState(null, "", url);
+    },
     back: router.back,
     forward: router.forward,
     canGoBack: canGoBackInApp,

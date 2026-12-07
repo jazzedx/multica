@@ -1,0 +1,54 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import {
+  serverSchema,
+  sampleSchema,
+  changesSchema,
+  diffSchema,
+} from "./schemas";
+
+describe("workspace resources", () => {
+  it("keeps unknown metrics distinct from zero and preserves stale samples", () => {
+    const sample = sampleSchema.parse({
+      status: "stale",
+      cpu_percent: 0,
+      last_success_at: "2026-01-01T00:00:00Z",
+    });
+    expect(sample.cpu_percent).toBe(0);
+    expect(sample.memory).toBeNull();
+    expect(sample.load_average).toBeNull();
+    const load_average = { one: 0, five: 0.2, fifteen: 1.1 };
+    expect(
+      sampleSchema.parse({
+        load_average,
+        services_available: false,
+        ports_available: false,
+      }),
+    ).toMatchObject({
+      load_average,
+      services_available: false,
+      ports_available: false,
+    });
+    expect(sample.services).toEqual([]);
+    expect(sample.last_success_at).toBe("2026-01-01T00:00:00Z");
+    expect(sampleSchema.parse({ status: "future" }).status).toBe("unknown");
+  });
+  it("strips unexpected credentials from server summaries", () => {
+    const server = serverSchema.parse({
+      id: "s",
+      name: "build",
+      protocol: "ssh",
+      host: "host",
+      port: 22,
+      secret: "fixture",
+    });
+    expect(server).not.toHaveProperty("secret");
+    expect(serverSchema.safeParse({ id: "s" }).success).toBe(false);
+  });
+  it("rejects unusable commit and diff payloads", () => {
+    expect(changesSchema.safeParse({ commit: {}, files: [] }).success).toBe(
+      false,
+    );
+    expect(diffSchema.safeParse({ patch: null }).success).toBe(false);
+  });
+});

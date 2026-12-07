@@ -1,5 +1,7 @@
 {
   "nav": {
+    "repositories": "リポジトリ",
+    "servers": "サーバー",
     "inbox": "インボックス",
     "chat": "チャット",
     "my_issues": "マイタスク",
@@ -101,6 +103,8 @@
     "team": "チーム"
   },
   "rail": {
+    "repositories": "リポ",
+    "servers": "サーバー",
     "label": "アプリナビゲーション",
     "sheet_description": "ビューとワークスペースを切り替えます。",
     "work": "作業",

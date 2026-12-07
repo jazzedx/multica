@@ -65,8 +65,9 @@ function isPersonalComposioCallback(params: URLSearchParams) {
  */
 export function resolveSettingsLocation(
   params: URLSearchParams,
+  pathname = "",
 ): SettingsLocation {
-  const tab = params.get("tab") ?? "profile";
+  const tab = params.get("tab") ?? (/\/settings\/servers\/?$/.test(pathname) ? "servers" : "profile");
   const section = params.get("section");
   const integration = params.get("integration");
   switch (tab) {
@@ -137,7 +138,7 @@ export function settingsHref(
   params.delete("scope");
   if (detail.section) params.set("section", detail.section);
   if (detail.integration) params.set("integration", detail.integration);
-  return `${pathname}?${params.toString()}`;
+  return `${pathname.replace(/\/settings\/servers\/?$/, "/settings")}?${params.toString()}`;
 }
 
 /** The Apps page for a retired settings link, keeping the connect result. */

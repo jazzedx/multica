@@ -9,6 +9,7 @@
     "test": "vitest run"
   },
   "exports": {
+    "./resources": "./resources/index.ts",
     "./navigation": "./navigation/index.ts",
     "./dev-toolbar": "./dev-toolbar/index.ts",
     "./common/actor-avatar": "./common/actor-avatar.tsx",

@@ -10,3 +10,4 @@ export {
 export type {
   SettingsSaveStatus,
 } from "./components/settings-layout";
+export { ServersSettingsTab } from "./components/servers-settings-tab";

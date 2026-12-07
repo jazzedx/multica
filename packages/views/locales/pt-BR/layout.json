@@ -1,5 +1,7 @@
 {
   "nav": {
+    "repositories": "Repositórios",
+    "servers": "Servidores",
     "inbox": "Caixa de entrada",
     "chat": "Chat",
     "my_issues": "Minhas tarefas",
@@ -102,6 +104,8 @@
     "team": "Equipe"
   },
   "rail": {
+    "repositories": "Repos",
+    "servers": "Serv.",
     "label": "Navegação do app",
     "sheet_description": "Alterne entre visualizações e espaços de trabalho.",
     "work": "Tarefas",

@@ -1,5 +1,7 @@
 {
   "nav": {
+    "repositories": "Repositories",
+    "servers": "Servers",
     "inbox": "Inbox",
     "chat": "Chat",
     "my_issues": "My issues",
@@ -102,6 +104,8 @@
     "team": "Team"
   },
   "rail": {
+    "repositories": "Repos",
+    "servers": "Servers",
     "label": "App navigation",
     "sheet_description": "Switch views and workspaces.",
     "work": "Work",

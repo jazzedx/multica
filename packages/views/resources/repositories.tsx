@@ -1,0 +1,425 @@
+"use client";
+
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useWorkspaceId } from "@multica/core/hooks";
+import { useWorkspacePaths } from "@multica/core/paths";
+import {
+  activityOptions,
+  changesOptions,
+  diffOptions,
+  useRepositories,
+  type Repository,
+  type RepositoryActivity,
+} from "@multica/core/resources";
+import { ChevronRight, FileCode, FolderGit2 } from "@multica/ui/icons";
+import { Button, buttonVariants } from "@multica/ui/components/ui/button";
+import { cn } from "@multica/ui/lib/utils";
+import { AppLink, useNavigation } from "../navigation";
+import { Patch } from "./patch";
+import {
+  ActivitySummary,
+  Contributors,
+  RangePicker,
+  Timeline,
+  useFilters,
+} from "./repository-activity";
+import {
+  Delta,
+  Pager,
+  pageNumber,
+  panel,
+  QueryState,
+  ResourcePage,
+  Section,
+  selectClass,
+  useResourceText,
+  withParams,
+  patchedParams,
+} from "./shared";
+
+export function RepositoriesPage() {
+  const ws = useWorkspaceId();
+  const { searchParams } = useNavigation();
+  const t = useResourceText();
+  const repos = useRepositories(ws);
+  const { update } = useFilters();
+  const all = repos.data?.repositories ?? [];
+  const id = searchParams.get("repository") || "";
+  const selected = id ? all.filter((r) => r.id === id) : all;
+  return (
+    <ResourcePage
+      title={t("repositories")}
+      actions={
+        <>
+          <select
+            className={selectClass}
+            aria-label={t("repository")}
+            value={id}
+            onChange={(e) => update({ repository: e.target.value || null })}
+          >
+            <option value="">{t("all_repos")}</option>
+            {all.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+          <RangePicker />
+        </>
+      }
+    >
+      <RepositoryDashboard repositories={selected} origin="list" list={repos} />
+    </ResourcePage>
+  );
+}
+
+export function RepositoryDetailPage({
+  repositoryId,
+}: {
+  repositoryId: string;
+}) {
+  const ws = useWorkspaceId();
+  const paths = useWorkspacePaths();
+  const t = useResourceText();
+  const { searchParams } = useNavigation();
+  const list = useRepositories(ws);
+  const repo = list.data?.repositories.find((r) => r.id === repositoryId);
+  return (
+    <ResourcePage
+      title={repo?.name || t("repository")}
+      breadcrumb={t("repositories")}
+      back={{
+        href: withParams(paths.repositories(), searchParams, {
+          page: null,
+          focus: null,
+        }),
+        label: t("repositories"),
+      }}
+      actions={<RangePicker />}
+    >
+      <RepositoryDashboard
+        repositories={repo ? [repo] : []}
+        origin="repo"
+        list={list}
+      />
+    </ResourcePage>
+  );
+}
+
+function RepositoryDashboard({
+  repositories,
+  origin,
+  list,
+}: {
+  repositories: Repository[];
+  origin: "list" | "repo";
+  list: ReturnType<typeof useRepositories>;
+}) {
+  const ws = useWorkspaceId();
+  const paths = useWorkspacePaths();
+  const t = useResourceText();
+  const { searchParams } = useNavigation();
+  const { range, kind, update } = useFilters();
+  const pageParam = origin === "list" ? "listPage" : "page";
+  const page = pageNumber(searchParams.get(pageParam));
+  const ready = repositories.filter((r) => r.status === "ready");
+  const client = useQueryClient();
+  const options = ready.map((r) => activityOptions(ws, r.id, range, page));
+  const timeline = useQueries({ queries: options });
+  // Every page includes the full interval aggregates. Reuse a cached page for
+  // the same workspace, repository and dates while the requested page loads.
+  const summaries = timeline.map(
+    (q, i) =>
+      q.data ??
+      client
+        .getQueriesData<RepositoryActivity>({
+          queryKey: options[i]!.queryKey.slice(0, -1),
+        })
+        .find(([, data]) => data)?.[1],
+  );
+  const rows = summaries.flatMap((data, i) =>
+    data ? [{ repository: ready[i]!, data }] : [],
+  );
+  const timelineRows = timeline.flatMap((q, i) =>
+    q.data ? [{ repository: ready[i]!, data: q.data }] : [],
+  );
+  const noRepos = origin === "list" && list.data?.repositories.length === 0;
+  const unavailableRepo =
+    origin === "repo" && repositories[0]?.status !== "ready"
+      ? repositories[0]
+      : undefined;
+  const repositoryState = (
+    <QueryState
+      loading={list.isPending}
+      error={list.error}
+      retry={list.refetch}
+      empty={
+        noRepos
+          ? t("no_repos")
+          : !repositories.length
+            ? t("missing")
+            : unavailableRepo
+              ? t(unavailableRepo.status)
+              : undefined
+      }
+    />
+  );
+  const settingsLink = (noRepos || unavailableRepo) && (
+    <AppLink
+      href={`${paths.settings()}?tab=code&section=repositories`}
+      className={buttonVariants({ variant: "outline", size: "sm" })}
+    >
+      {t("code_settings")}
+    </AppLink>
+  );
+  const summariesById = new Map(
+    ready.map((r, i) => [r.id, { data: summaries[i], query: timeline[i]! }]),
+  );
+  const hasMore = timelineRows.some(
+    ({ data }) =>
+      (kind !== "merge" && data.has_more) ||
+      (kind !== "commit" && data.has_more_merges),
+  );
+
+  return (
+    <>
+      <ActivitySummary
+        rows={rows}
+        repositoryCount={list.data ? repositories.length : undefined}
+      />
+      {origin === "repo" && (
+        <>
+          {repositoryState}
+          {settingsLink}
+        </>
+      )}
+      {page === 1 && origin === "repo" && timeline[0]?.error && (
+        <QueryState error={timeline[0].error} retry={timeline[0].refetch} />
+      )}
+      <div
+        className={cn(
+          "grid min-w-0 items-start gap-6",
+          origin === "list" && "xl:grid-cols-2",
+        )}
+      >
+        {origin === "list" && (
+          <Section title={t("connected_repos")}>
+            {repositoryState}
+            {settingsLink}
+            {repositories.length > 0 && (
+              <div className={cn(panel, "min-w-0 divide-y")}>
+                {repositories.map((r) => {
+                  const q = summariesById.get(r.id);
+                  return (
+                    <div key={r.id}>
+                      <AppLink
+                        className="flex min-w-0 items-center gap-3 rounded-xl px-4 py-3 hover:bg-surface-hover focus-visible:outline-ring"
+                        href={withParams(
+                          paths.repositoryDetail(r.id),
+                          searchParams,
+                          { focus: null, page: null },
+                        )}
+                      >
+                        <FolderGit2
+                          aria-hidden="true"
+                          className="size-8 shrink-0 rounded-md bg-info/10 p-1.5 text-info"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <strong className="block break-words text-body">
+                            {r.name}
+                          </strong>
+                          <p className="truncate text-caption text-muted-foreground">
+                            {r.description || r.provider}
+                          </p>
+                          <p className="break-words text-caption text-muted-foreground">
+                            {q?.data
+                              ? `${t("commits")} ${q.data.summary.commits.toLocaleString()} · ${t("merges")} ${q.data.summary.merges.toLocaleString()}`
+                              : t(r.status)}
+                          </p>
+                        </div>
+                        <ChevronRight
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
+                      </AppLink>
+                      {page === 1 && q?.query.error && (
+                        <QueryState
+                          error={q.query.error}
+                          retry={q.query.refetch}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Section>
+        )}
+        <div className="min-w-0">
+          <Contributors
+            rows={rows}
+            loading={
+              list.isPending ||
+              timeline.some((q, i) => q.isPending && !summaries[i])
+            }
+          />
+        </div>
+      </div>
+      <Timeline
+        rows={timelineRows}
+        origin={origin}
+        loading={list.isPending || timeline.some((q) => q.isPending)}
+      />
+      {page > 1 &&
+        timeline.map(
+          (q, i) =>
+            q.error && (
+              <div key={ready[i]!.id} className="space-y-1">
+                <span className="text-body font-medium">{ready[i]!.name}</span>
+                <QueryState error={q.error} retry={q.refetch} />
+              </div>
+            ),
+        )}
+      <Pager
+        page={page}
+        more={hasMore}
+        change={(n) => update({ [pageParam]: String(n) })}
+      />
+    </>
+  );
+}
+export function RepositoryActivityPage({
+  repositoryId,
+  activityId,
+}: {
+  repositoryId: string;
+  activityId: string;
+}) {
+  const ws = useWorkspaceId();
+  const paths = useWorkspacePaths();
+  const nav = useNavigation();
+  const t = useResourceText();
+  const page = pageNumber(nav.searchParams.get("files"));
+  const query = useQuery(changesOptions(ws, repositoryId, activityId, page));
+  const data = query.data;
+  const selected = nav.searchParams.get("file");
+  const file = data?.files.find((f) => f.id === selected) ?? data?.files[0];
+  const diff = useQuery(
+    diffOptions(
+      ws,
+      repositoryId,
+      activityId,
+      file?.binary ? "" : (file?.id ?? ""),
+    ),
+  );
+  const list = nav.searchParams.get("origin") === "list";
+  const back = withParams(
+    list ? paths.repositories() : paths.repositoryDetail(repositoryId),
+    nav.searchParams,
+    { origin: null, file: null, files: null },
+  );
+  const update = (patch: Record<string, string | null>) =>
+    nav.replaceSearch?.(patchedParams(nav.searchParams, patch));
+  return (
+    <ResourcePage
+      title={data?.commit.subject || t("changes")}
+      breadcrumb={t("repositories")}
+      back={{ href: back, label: t(list ? "repositories" : "timeline") }}
+    >
+      <QueryState
+        loading={query.isPending}
+        error={query.error}
+        retry={query.refetch}
+      >
+        {data && (
+          <>
+            <div
+              className={cn(
+                panel,
+                "flex flex-wrap items-center gap-3 p-4 text-body",
+              )}
+            >
+              <code className="break-all">{data.commit.sha}</code>
+              <span>{data.commit.author}</span>
+              <span>
+                {data.commit.agent_name || t(data.commit.attribution)}
+              </span>
+              <time dateTime={data.commit.committed_at}>
+                {new Date(data.commit.committed_at).toLocaleString()}
+              </time>
+              <Delta
+                added={data.commit.additions}
+                removed={data.commit.deletions}
+              />
+            </div>
+            {data.partial && <QueryState empty={t("partial_activity")} />}
+            <Section title={t("changes")}>
+              <div className={cn(panel, "overflow-hidden")}>
+                <div className="flex flex-wrap gap-2 border-b p-3">
+                  {data.files.map((f) => (
+                    <Button
+                      key={f.id}
+                      size="sm"
+                      variant={file?.id === f.id ? "brandSubtle" : "ghost"}
+                      aria-pressed={file?.id === f.id}
+                      title={f.old_path ? `${f.old_path} → ${f.path}` : f.path}
+                      onClick={() => update({ file: f.id })}
+                    >
+                      <FileCode className="shrink-0" />
+                      <span className="truncate">{f.path}</span>
+                    </Button>
+                  ))}
+                </div>
+                {file ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+                      <code className="break-all">
+                        {file.old_path ? `${file.old_path} → ` : ""}
+                        {file.path}
+                      </code>
+                      <Delta added={file.additions} removed={file.deletions} />
+                    </div>
+                    {file.binary ? (
+                      <QueryState empty={t("binary")} />
+                    ) : (
+                      <QueryState
+                        loading={diff.isPending}
+                        error={diff.error}
+                        retry={diff.refetch}
+                      >
+                        {diff.data && (
+                          <>
+                            {(diff.data.file.truncated || file.truncated) && (
+                              <QueryState empty={t("truncated")} />
+                            )}
+                            {diff.data.file.binary ? (
+                              <QueryState empty={t("binary")} />
+                            ) : diff.data.patch ? (
+                              <Patch
+                                patch={diff.data.patch}
+                                label={t("changes")}
+                              />
+                            ) : (
+                              <QueryState empty={t("no_patch")} />
+                            )}
+                          </>
+                        )}
+                      </QueryState>
+                    )}
+                  </>
+                ) : (
+                  <QueryState empty={t("no_files")} />
+                )}
+              </div>
+              <Pager
+                page={page}
+                more={data.has_more}
+                change={(n) => update({ files: String(n), file: null })}
+              />
+            </Section>
+          </>
+        )}
+      </QueryState>
+    </ResourcePage>
+  );
+}

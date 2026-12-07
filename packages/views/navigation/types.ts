@@ -1,6 +1,8 @@
 export interface NavigationAdapter {
   push(path: string): void;
   replace(path: string): void;
+  /** Update only this route’s query parameters, preserving its history entry. */
+  replaceSearch?(params: URLSearchParams): void;
   back(): void;
   pathname: string;
   searchParams: URLSearchParams;

@@ -1,0 +1,518 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { useWorkspaceId } from "@multica/core/hooks";
+import { useWorkspacePaths } from "@multica/core/paths";
+import { useCurrentMember } from "@multica/core/permissions";
+import {
+  sampleOptions,
+  serverOptions,
+  useServers,
+  useServerSample,
+  type ResourcePort,
+  type ResourceService,
+  type ServerSample,
+} from "@multica/core/resources";
+import {
+  Activity,
+  Box,
+  ChevronRight,
+  Cpu,
+  HardDrive,
+  Layers,
+  Server,
+  type IconComponent,
+} from "@multica/ui/icons";
+import { buttonVariants } from "@multica/ui/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@multica/ui/components/ui/dialog";
+import { cn } from "@multica/ui/lib/utils";
+import { AppLink } from "../navigation";
+import {
+  panel,
+  QueryState,
+  ResourcePage,
+  rowClass,
+  Section,
+  useResourceText,
+} from "./shared";
+
+const rate = (used: number, total: number) =>
+  total > 0 ? (100 * used) / total : null;
+const percent = (value: number | null) =>
+  value == null ? "—" : `${Math.round(value)}%`;
+function diskRate(sample: ServerSample) {
+  return rate(
+    sample.storage.reduce((n, s) => n + s.used_bytes, 0),
+    sample.storage.reduce((n, s) => n + s.total_bytes, 0),
+  );
+}
+const memoryRate = (sample: ServerSample) =>
+  sample.memory
+    ? rate(sample.memory.used_bytes, sample.memory.total_bytes)
+    : null;
+function mean(values: (number | null)[]) {
+  const known = values.filter((n): n is number => n !== null);
+  return known.length ? known.reduce((s, n) => s + n, 0) / known.length : null;
+}
+function bytes(n: number) {
+  if (n < 1024) return `${n} B`;
+  const units = ["KiB", "MiB", "GiB", "TiB", "PiB"];
+  const idx = Math.min(units.length - 1, Math.floor(Math.log2(n) / 10) - 1);
+  return `${(n / 1024 ** (idx + 1)).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[idx]}`;
+}
+function Metric({
+  icon: Icon,
+  title,
+  value,
+  usage,
+  detail,
+}: {
+  icon: IconComponent;
+  title: string;
+  value: string;
+  usage?: number | null;
+  detail?: ReactNode;
+}) {
+  return (
+    <div className={cn(panel, "min-w-0 space-y-2 p-4")}>
+      <h3 className="flex items-center gap-2 text-body text-muted-foreground">
+        <Icon className="size-4 text-info" />
+        {title}
+      </h3>
+      <p className="text-display-sm font-semibold tabular-nums">{value}</p>
+      {detail && (
+        <div className="text-caption text-muted-foreground">{detail}</div>
+      )}
+      {usage != null && (
+        <div
+          aria-hidden="true"
+          className="h-1.5 overflow-hidden rounded-md bg-muted"
+        >
+          <div
+            className="h-full bg-chart-2"
+            style={{ width: `${Math.min(100, Math.max(0, usage))}%` }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+function SampleStatus({ sample }: { sample: ServerSample }) {
+  const t = useResourceText();
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 text-caption font-medium",
+        sample.status === "available"
+          ? "text-success"
+          : sample.status === "unavailable"
+            ? "text-destructive"
+            : "text-muted-foreground",
+      )}
+    >
+      <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+      {t(sample.status)}
+    </span>
+  );
+}
+function Timestamp({ value }: { value?: string | null }) {
+  return value && Number.isFinite(Date.parse(value)) ? (
+    <time dateTime={value}>{new Date(value).toLocaleString()}</time>
+  ) : (
+    <>—</>
+  );
+}
+export function ServersPage() {
+  const ws = useWorkspaceId();
+  const paths = useWorkspacePaths();
+  const t = useResourceText();
+  const { role } = useCurrentMember(ws);
+  const manage = role === "admin" || role === "owner";
+  const list = useServers(ws);
+  const servers = list.data ?? [];
+  const queries = useQueries({
+    queries: servers.map((s) => sampleOptions(ws, s.id)),
+  });
+  const samples = queries.flatMap((q) =>
+    q.data &&
+    (q.data.status === "available" || q.data.status === "partial") &&
+    q.data.capabilities?.system !== false
+      ? [q.data]
+      : [],
+  );
+  const cpu = mean(samples.map((s) => s.cpu_percent));
+  const mem = mean(samples.map(memoryRate));
+  const disk = mean(samples.map(diskRate));
+  const sampledServices = samples.filter(
+    (s) => s.services_available ?? s.services.length > 0,
+  );
+  const services = sampledServices.flatMap((s) => s.services);
+  const hasServices = sampledServices.length > 0;
+  return (
+    <ResourcePage
+      title={t("servers")}
+      actions={
+        manage && (
+          <AppLink
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+            href={`${paths.settings()}?tab=servers`}
+          >
+            {t("manage_connections")}
+          </AppLink>
+        )
+      }
+    >
+      <QueryState
+        loading={list.isPending}
+        error={list.error}
+        retry={list.refetch}
+        empty={servers.length ? undefined : t("no_servers")}
+      >
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Metric
+            title={t("avg_cpu")}
+            icon={Cpu}
+            value={percent(cpu)}
+            usage={cpu}
+          />
+          <Metric
+            title={t("avg_memory")}
+            icon={Layers}
+            value={percent(mem)}
+            usage={mem}
+          />
+          <Metric
+            title={t("avg_disk")}
+            icon={HardDrive}
+            value={percent(disk)}
+            usage={disk}
+          />
+          <Metric
+            title={t("healthy_services")}
+            icon={Activity}
+            value={
+              hasServices
+                ? `${services.filter((s) => s.health === "healthy").length}/${services.length}`
+                : "—"
+            }
+          />
+        </div>
+        <Section title={t("hosts")}>
+          <div className={cn(panel, "divide-y overflow-hidden")}>
+            {servers.map((s, i) => {
+              const q = queries[i]!;
+              return (
+                <div key={s.id}>
+                  <AppLink className={rowClass} href={paths.serverDetail(s.id)}>
+                    <Server className="size-8 shrink-0 rounded-md bg-info/10 p-1.5 text-info" />
+                    <div className="min-w-0 flex-1">
+                      <strong className="block truncate text-body">
+                        {s.name}
+                      </strong>
+                      <span className="text-caption text-muted-foreground">
+                        {s.protocol.toUpperCase()} · {s.host}:{s.port}
+                      </span>
+                    </div>
+                    {q.data && (
+                      <div className="text-right">
+                        <SampleStatus sample={q.data} />
+                        <div className="text-caption text-muted-foreground">
+                          <Timestamp value={q.data.sampled_at} />
+                        </div>
+                      </div>
+                    )}
+                    {q.isPending && <small>{t("loading")}</small>}
+                    <ChevronRight className="size-4" />
+                  </AppLink>
+                  {q.error && <QueryState error={q.error} retry={q.refetch} />}
+                </div>
+              );
+            })}
+          </div>
+        </Section>
+      </QueryState>
+    </ResourcePage>
+  );
+}
+export function ServerDetailPage({ connectionId }: { connectionId: string }) {
+  const ws = useWorkspaceId();
+  const paths = useWorkspacePaths();
+  const t = useResourceText();
+  const server = useQuery(serverOptions(ws, connectionId));
+  const sample = useServerSample(ws, connectionId);
+  const data = sample.data;
+  return (
+    <ResourcePage
+      title={server.data?.name || t("servers")}
+      breadcrumb={t("servers")}
+      back={{ href: paths.servers(), label: t("servers") }}
+      actions={data && <SampleStatus sample={data} />}
+    >
+      <QueryState
+        error={server.error}
+        loading={server.isPending}
+        retry={server.refetch}
+      >
+        {server.data && (
+          <p className="break-all text-body text-muted-foreground">
+            {server.data.host} · {server.data.protocol.toUpperCase()} /{" "}
+            {server.data.port} · {t("all_agents")}
+          </p>
+        )}
+        <QueryState
+          error={sample.error}
+          loading={sample.isPending}
+          retry={sample.refetch}
+        >
+          {data && <SampleDetails key={connectionId} sample={data} />}
+        </QueryState>
+      </QueryState>
+    </ResourcePage>
+  );
+}
+function SampleDetails({ sample: s }: { sample: ServerSample }) {
+  const t = useResourceText();
+  const [detail, setDetail] = useState<
+    { service: ResourceService } | { port: ResourcePort } | null
+  >(null);
+  const reasons = [
+    "connection_failed",
+    "file_transfer_only",
+    "system_data_unavailable",
+    "incomplete_system_data",
+  ] as const;
+  const reason = reasons.find((r) => s.reason === r);
+  const serviceMsg = (value: string) => {
+    const keys = [
+      "healthy",
+      "unhealthy",
+      "unknown",
+      "active",
+      "inactive",
+      "failed",
+      "activating",
+      "deactivating",
+    ] as const;
+    const match = keys.find((k) => k === value);
+    return match ? t(match) : value;
+  };
+  const portsKnown = s.ports_available ?? s.ports.length > 0;
+  const servicesKnown = s.services_available ?? s.services.length > 0;
+  const portText = (p: ResourcePort) =>
+    `${p.address || "*"}:${p.port} / ${p.protocol.toUpperCase()}`;
+  const owners = (p: ResourcePort) =>
+    s.services
+      .filter((v) =>
+        v.ports.some(
+          (a) =>
+            a.port === p.port &&
+            a.protocol === p.protocol &&
+            a.address === p.address,
+        ),
+      )
+      .map((v) => v.name)
+      .join(", ") || t("unknown");
+  const field = (label: string, value: ReactNode) => (
+    <div>
+      <dt className="text-caption text-muted-foreground">{label}</dt>
+      <dd className="break-words text-body">{value}</dd>
+    </div>
+  );
+  return (
+    <>
+      <div className={cn(panel, "space-y-2 p-4 text-body")}>
+        <dl className="flex flex-wrap gap-x-8 gap-y-2">
+          {field(t("sampled"), <Timestamp value={s.sampled_at} />)}
+          {field(t("last_success"), <Timestamp value={s.last_success_at} />)}
+        </dl>
+        {reason && <p className="text-muted-foreground">{t(reason)}</p>}
+      </div>
+      {s.capabilities?.system === false ? null : (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Metric
+              title={t("load_average")}
+              icon={Activity}
+              value={
+                s.load_average
+                  ? [
+                      s.load_average.one,
+                      s.load_average.five,
+                      s.load_average.fifteen,
+                    ]
+                      .map((n) =>
+                        n.toLocaleString(undefined, {
+                          maximumFractionDigits: 2,
+                        }),
+                      )
+                      .join(" / ")
+                  : "—"
+              }
+              detail={t("load_intervals")}
+            />
+            <Metric
+              title={t("cpu")}
+              icon={Cpu}
+              value={percent(s.cpu_percent)}
+              usage={s.cpu_percent}
+            />
+            <Metric
+              title={t("memory")}
+              icon={Layers}
+              value={percent(memoryRate(s))}
+              usage={memoryRate(s)}
+              detail={
+                s.memory &&
+                `${bytes(s.memory.used_bytes)} / ${bytes(s.memory.total_bytes)}`
+              }
+            />
+            <Metric
+              title={t("disk")}
+              icon={HardDrive}
+              value={percent(diskRate(s))}
+              usage={diskRate(s)}
+            />
+          </div>
+          <Section title={t("mounts")}>
+            {s.storage.length ? (
+              <div className={cn(panel, "divide-y")}>
+                {s.storage.map((d) => (
+                  <div
+                    key={d.mount}
+                    className="flex flex-wrap justify-between gap-2 p-3 text-body"
+                  >
+                    <code>{d.mount}</code>
+                    <span>
+                      {bytes(d.used_bytes)} / {bytes(d.total_bytes)} ·{" "}
+                      {percent(rate(d.used_bytes, d.total_bytes))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <QueryState empty={t("metric_unavailable")} />
+            )}
+          </Section>
+          <Section title={t("services")}>
+            {servicesKnown && s.services.length ? (
+              <div className={cn(panel, "divide-y")}>
+                {s.services.map((v) => (
+                  <button
+                    type="button"
+                    key={v.name}
+                    className={cn(rowClass, "w-full text-left")}
+                    onClick={() => setDetail({ service: v })}
+                  >
+                    <Box className="size-4 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate text-body font-medium">
+                      {v.name}
+                    </span>
+                    <span className="text-caption text-muted-foreground">
+                      {serviceMsg(v.state)} · {serviceMsg(v.health)}
+                    </span>
+                    <ChevronRight className="size-4" />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <QueryState
+                empty={t(servicesKnown ? "no_services" : "metric_unavailable")}
+              />
+            )}
+          </Section>
+          <Section title={t("ports")}>
+            {portsKnown && s.ports.length ? (
+              <div className={cn(panel, "divide-y")}>
+                {s.ports.map((p, i) => (
+                  <button
+                    key={`${portText(p)}-${i}`}
+                    className={cn(rowClass, "w-full text-left")}
+                    type="button"
+                    onClick={() => setDetail({ port: p })}
+                  >
+                    <code className="min-w-0 flex-1 break-all text-body">
+                      {portText(p)}
+                    </code>
+                    <span className="truncate text-caption text-muted-foreground">
+                      {owners(p)}
+                    </span>
+                    <ChevronRight className="size-4" />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <QueryState
+                empty={t(portsKnown ? "no_ports" : "metric_unavailable")}
+              />
+            )}
+          </Section>
+        </>
+      )}
+      <Dialog
+        open={detail !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetail(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {detail &&
+                ("service" in detail
+                  ? detail.service.name
+                  : portText(detail.port))}
+            </DialogTitle>
+            <DialogDescription>
+              {t(
+                detail && "service" in detail
+                  ? "service_details"
+                  : "port_details",
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          {detail && (
+            <dl className="grid gap-4 sm:grid-cols-2">
+              {"service" in detail ? (
+                <>
+                  {field(t("state"), serviceMsg(detail.service.state))}
+                  {field(t("health"), serviceMsg(detail.service.health))}
+                  {field(
+                    t("ports"),
+                    portsKnown && detail.service.ports.length
+                      ? detail.service.ports.map((p) => (
+                          <p key={portText(p)}>{portText(p)}</p>
+                        ))
+                      : t(portsKnown ? "no_ports" : "metric_unavailable"),
+                  )}
+                  {field(
+                    t("sampled"),
+                    <Timestamp
+                      value={detail.service.sampled_at || s.sampled_at}
+                    />,
+                  )}
+                </>
+              ) : (
+                <>
+                  {field(
+                    t("services"),
+                    servicesKnown
+                      ? owners(detail.port)
+                      : t("metric_unavailable"),
+                  )}
+                  {field(t("sampled"), <Timestamp value={s.sampled_at} />)}
+                </>
+              )}
+            </dl>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

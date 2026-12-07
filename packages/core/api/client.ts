@@ -978,7 +978,7 @@ function subscriberTarget(
 type WorkspaceScope = string | { workspaceId: string };
 
 /** `readOnly` marks a POST that changes nothing on the server. */
-type ApiRequestInit = RequestInit & { readOnly?: boolean };
+type ApiRequestInit = RequestInit & { readOnly?: boolean; sensitiveBody?: boolean };
 
 function workspaceHeader(
   scope?: WorkspaceScope,
@@ -1385,10 +1385,10 @@ export class ApiClient {
       requestId: rid,
       method,
       path,
-      body: typeof init?.body === "string" ? init.body : null,
+      body: !init?.sensitiveBody && typeof init?.body === "string" ? init.body : null,
     });
 
-    const { readOnly: _readOnly, ...requestInit } = init ?? {};
+    const { readOnly: _readOnly, sensitiveBody: _sensitiveBody, ...requestInit } = init ?? {};
     const send = async () => {
       try {
         return await fetch(`${this.baseUrl}${path}`, {
@@ -1464,7 +1464,7 @@ export class ApiClient {
    * same auth, workspace scoping and errors. For packages that own their
    * endpoints (packages/ee); parse the result before using it.
    */
-  request(path: string, init?: RequestInit): Promise<unknown> {
+  request(path: string, init?: ApiRequestInit): Promise<unknown> {
     return this.fetch<unknown>(path, init);
   }
 

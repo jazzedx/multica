@@ -48,6 +48,8 @@ const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
   usage: ["usage", "analytics", "stats", "metrics", "统计", "分析", "用量"],
   boards: ["collaboration", "boards", "handoffs", "timeline", "协作", "看板", "交接"],
   runtimes: ["runtimes", "environments", "machines", "运行时"],
+  repositories: ["repositories", "git", "commits", "merges", "代码仓", "提交"],
+  servers: ["servers", "hosts", "ssh", "服务器", "主机"],
   docs: ["docs", "knowledge", "知识库"],
   skills: ["skills", "library", "技能"],
   apps: ["apps", "integrations", "connected", "accounts", "composio", "应用", "集成"],

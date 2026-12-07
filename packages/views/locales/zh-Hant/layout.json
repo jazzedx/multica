@@ -1,5 +1,7 @@
 {
   "nav": {
+    "repositories": "程式碼倉庫",
+    "servers": "伺服器",
     "inbox": "收件箱",
     "chat": "聊天",
     "my_issues": "我的任務",
@@ -101,6 +103,8 @@
     "team": "團隊"
   },
   "rail": {
+    "repositories": "程式碼庫",
+    "servers": "伺服器",
     "label": "應用導覽",
     "sheet_description": "切換檢視與工作區。",
     "work": "工作",
