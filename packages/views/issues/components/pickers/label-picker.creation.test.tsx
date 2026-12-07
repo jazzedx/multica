@@ -1,6 +1,6 @@
 import { Toaster } from "sonner";
 import { useState } from "react";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiClient, setApiInstance } from "@multica/core/api";
@@ -26,6 +26,15 @@ afterEach(() => {
   qc?.clear();
   vi.unstubAllGlobals();
 });
+
+// Every case drives a real create mutation through synthetic fetch, so a wait
+// covers fetch -> mutation -> cache write -> re-render. The default 1s poll
+// window is not a hang detector, and a saturated whole-repo `turbo test`
+// starves jsdom past it: "appends once after 'unchanged selection'" lost the
+// poll and reported "Unable to find role="button" and name "Alpha"" there.
+// Widen the window for this file; the defaults stay in force everywhere else
+// (Vitest isolates config per file).
+configure({ asyncUtilTimeout: 10_000 });
 
 // Keep the production picker, Query mutations, providers and ApiClient. Only
 // fetch is synthetic, so resolving POST exercises the real mutation callbacks.

@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Issue } from "@multica/core/types";
@@ -22,6 +22,15 @@ const TEST_RESOURCES = {
   // `editor` carries the shared upload-gate copy ("Uploading...").
   en: { common: enCommon, modals: enModals, editor: enEditor, issues: enIssues },
 };
+
+// The modal mounts the whole create form plus the parent-issue lookup, so a
+// wait here covers several query hops. The default 1s poll window is not a
+// hang detector, and a saturated whole-repo `turbo test` starves jsdom past
+// it: "applies selected parent fields..." lost the poll and reported "Unable to
+// find role="button" and name "Copy parent fields"" there. Widen the window for
+// this file; the defaults stay in force everywhere else (Vitest isolates
+// config per file).
+configure({ asyncUtilTimeout: 10_000 });
 
 function I18nWrapper({ children }: { children: ReactNode }) {
   return (

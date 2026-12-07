@@ -142,7 +142,11 @@ describe("GFM autolink literals in a long paragraph", () => {
     const withBracket = time(content);
 
     expect(withBracket).toBeLessThan(withoutBracket * 3);
-  }, 60_000);
+    // 10s on an idle machine, 65s when a whole-repo `turbo test` saturates it:
+    // this case renders a 150k-character paragraph twice and can only be judged
+    // by timing the two renders, so the work itself cannot shrink without
+    // weakening the comparison. The ceiling is a hang detector, not a budget.
+  }, 120_000);
 
   it("still links a URL that follows a label which became a link", () => {
     const { container } = render(<RichContent content="[(b)](https://e.com)https://example.com/a" />);

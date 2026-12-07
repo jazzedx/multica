@@ -667,9 +667,20 @@ describe("cron grammar — the editor against a reference robfig parser", () => 
   });
 
   it("never throws, whatever it is handed", () => {
+    // One assertion over the whole corpus instead of one `expect` per
+    // expression: the per-expression form spent most of this case building
+    // 10k+ assertion objects, which is what pushed it past this file's 30s
+    // ceiling once a whole-repo `turbo test` saturated the machine (36s there,
+    // under 2s here). The offenders are still named — they are the entries.
+    const thrown: string[] = [];
     for (const expr of CORPUS) {
-      expect(() => parseCron(expr, "UTC"), expr).not.toThrow();
+      try {
+        parseCron(expr, "UTC");
+      } catch {
+        thrown.push(expr);
+      }
     }
+    expect(thrown).toEqual([]);
   });
 
   it("never structures an expression whose fields the server cannot parse", () => {

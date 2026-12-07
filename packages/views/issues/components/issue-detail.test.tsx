@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useRef, useState, useImperativeHandle } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AgentTask, Attachment, InboxItem, Issue, IssueStatusEntry, Label, TimelineEntry } from "@multica/core/types";
 import { issueKeys } from "@multica/core/issues/queries";
@@ -25,6 +25,16 @@ import { useAppearanceStore } from "@multica/core/appearance";
 import { useInboxSelectionStore } from "@multica/core/inbox/selection-store";
 
 const TEST_RESOURCES = { en: { agents: enAgents, common: enCommon, inbox: enInbox, issues: enIssues } };
+
+// A case here renders the whole issue page — timeline, run blocks, sidebar —
+// and then waits for a run block to settle after a query cache write. The
+// default 1s `waitFor`/`findBy*` budget is a poll window, not a hang detector,
+// and a saturated whole-repo `turbo test` starves jsdom past it: the run-slot
+// cases measured 7-10s in total and still lost the poll, reporting "Unable to
+// find an element with the text: pnpm test" and a Virtuoso realignment that had
+// not been measured yet. Widen the poll window for this file; the defaults stay
+// in force everywhere else (Vitest isolates config per file).
+configure({ asyncUtilTimeout: 10_000 });
 
 const mockViewport = vi.hoisted(() => ({ isMobile: false }));
 const mockLocalDirectoryHint = vi.hoisted(() => vi.fn());
