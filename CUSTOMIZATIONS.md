@@ -117,7 +117,7 @@ Seams in upstream files:
 | `server/cmd/migrate/main.go` | four `concurrentIndexCleanups` entries for the phase indexes | Low. Required by the migration rule. |
 | `server/pkg/db/queries/task_phase_timing.sql` + `generated/` | upsert/list queries for both tables | Low. sqlc-generated; regenerate with `make sqlc`. |
 | `server/pkg/db/queries/issue.sql`, `workspace_delete.sql` + `generated/` | phase-row sweeps for issue deletion and workspace teardown (no FKs, per repo rule) | Low. Additive CTEs. |
-| `server/migrations/764`–`768` | `task_phase_timing` / `task_phase_usage` tables and their concurrent indexes | Numbering only. Renumbered from 757–761 because the deployed database already carries upstream 757–763; renumber against the latest `origin/main` before any future merge, per the migration rule. |
+| `server/migrations/782`–`786` | `task_phase_timing` / `task_phase_usage` tables and their concurrent indexes | Numbering only. Renumbered from 757–761 because the deployed database already carries upstream 757–763 and upstream `main` has since taken 764–781; renumber again against the latest `origin/main` before any future merge, per the migration rule. |
 | `packages/core/types/agent.ts`, `types/index.ts` | `TaskPhaseTiming` / `TaskPhaseUsage` response types | Low. Additive. |
 | `packages/views/locales/*/overview.json` (all 8 locales) | `usage_phase_*` copy | Low. Owned content. |
 | `packages/custom-overview/overview/phase-model.ts` + `usage-board.tsx` | the board's phase breakdown, built from daemon measurements only | Own package. |
