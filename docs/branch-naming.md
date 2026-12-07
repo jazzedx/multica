@@ -57,6 +57,27 @@ Rejected:
 | `agent/developerbot/mult-5` | two slashes, wrong prefix, hyphen |
 | `xhb/fea_5` | user segment is not `git config user.name` |
 
+## Known gap: the spec above is not the whole hook
+
+On 2026-12-07 `xuhaibo/fea_5` was pushed with `git config user.name` = `xuhaibo`, and
+the hook still rejected it:
+
+```
+remote: Current branch: xuhaibo/fea_5, does not conform to the branch naming specification, please modify the branch name again
+ ! [remote rejected]     HEAD -> xuhaibo/fea_5 (pre-receive hook declined)
+```
+
+That name satisfies every clause above — lowercase, no hyphen, 13 characters, one
+underscore, `fea_` prefix, identifier `5` within the budget of `10 − 7 = 3`. So the hook
+enforces at least one constraint this file does not yet describe. The remote carries
+only `main` and `rel_1`, so there is no accepted `user/fea_*` branch to compare against.
+
+Until the missing constraint is recorded here, treat a passing `check-branch-name.mjs`
+result as necessary but not sufficient. The leading hypothesis is that the hook wants
+the pushing account's name rather than `git config user.name` — the remote namespace is
+`gl.poissonsoft.com/yf26003/...` — but that is unverified and contradicts the spec as
+given, so it has not been tried.
+
 ## Check a name before pushing
 
 ```bash
