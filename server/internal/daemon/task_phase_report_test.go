@@ -151,15 +151,15 @@ func TestRunTaskPhaseMeterSeesLiveUsageCounters(t *testing.T) {
 
 	// The live flush path stores entries; the meter must see the raw counters.
 	opts := agent.ExecOptions{OnUsage: func(usage map[string]agent.TokenUsage) {
-		meter.observe(usage)
+		meter.Observe(usage)
 	}}
 	opts.OnUsage(map[string]agent.TokenUsage{"m": {InputTokens: 40, OutputTokens: 12}})
-	meter.close()
+	meter.Close()
 
 	if got := taskPhaseMeterFromContext(ctx); got != meter {
 		t.Fatalf("meter did not travel in context")
 	}
-	usage := meter.usage()
+	usage := meter.Usage()
 	if len(usage) != 1 || usage[0].InputTokens != 40 || usage[0].OutputTokens != 12 {
 		t.Fatalf("usage = %+v, want the observed counters", usage)
 	}

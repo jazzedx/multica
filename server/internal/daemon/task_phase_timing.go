@@ -23,20 +23,6 @@ const (
 	taskPhaseFinished            taskPhase = "finished"
 )
 
-// taskPhaseOrder is the lifecycle order every report uses, so two runs of the
-// same shape compare row by row without the reader sorting.
-var taskPhaseOrder = []taskPhase{
-	taskPhaseClaimed,
-	taskPhasePrepareStarted,
-	taskPhaseSkillsReady,
-	taskPhaseEnvironmentReady,
-	taskPhaseRuntimeStarted,
-	taskPhaseFirstOutputReceived,
-	taskPhaseFirstToolUse,
-	taskPhaseTurnCompleted,
-	taskPhaseFinished,
-}
-
 type taskPhaseSample struct {
 	Phase        taskPhase
 	PhaseElapsed time.Duration

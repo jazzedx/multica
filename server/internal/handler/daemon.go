@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/custom/taskphase"
 	"github.com/multica-ai/multica/server/internal/daemonws"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/integrations/lark"
@@ -5742,37 +5743,17 @@ func authoritativeCostTicks(ticks int64) pgtype.Int8 {
 	return pgtype.Int8{Int64: ticks, Valid: true}
 }
 
-// TaskPhaseTimingPayload is one measured phase of a run's wall time, as the
-// daemon reports it.
-type TaskPhaseTimingPayload struct {
-	Phase          string `json:"phase"`
-	PhaseElapsedMs int64  `json:"phase_elapsed_ms"`
-	TotalElapsedMs int64  `json:"total_elapsed_ms"`
-}
+// TaskPhaseTimingPayload and TaskPhaseUsagePayload are the daemon's report
+// shapes; the custom package owns them.
+type TaskPhaseTimingPayload = taskphase.TimingPayload
 
-// TaskPhaseUsagePayload is one (phase, provider, model) token delta.
-type TaskPhaseUsagePayload struct {
-	Phase            string `json:"phase"`
-	Provider         string `json:"provider"`
-	Model            string `json:"model"`
-	InputTokens      int64  `json:"input_tokens"`
-	OutputTokens     int64  `json:"output_tokens"`
-	CacheReadTokens  int64  `json:"cache_read_tokens"`
-	CacheWriteTokens int64  `json:"cache_write_tokens"`
-	CostUSDTicks     int64  `json:"cost_usd_ticks"`
-}
+type TaskPhaseUsagePayload = taskphase.UsagePayload
 
 // ReportTaskPhases stores a finished run's measured phase breakdown (MULT-17).
 //
-// Every row is a daemon measurement; nothing here is derived or estimated, and
-// a run that reported nothing stores nothing — which is what lets the read side
-// answer "not reported" rather than fabricating an empty breakdown.
-//
-// The rows are upserted per (task, kind, phase) and (task, phase, provider,
-// model), so a retried terminal report replaces its previous figures instead of
-// adding to them. Phase names are NOT validated against a known set: a newer
-// daemon's phase is real measurement, and rejecting it would silently shrink
-// the reported run time.
+// The write rules — overwrite rather than accumulate, keep unknown phase names,
+// store nothing for a run that reported nothing — live in
+// server/internal/custom/taskphase.
 func (h *Handler) ReportTaskPhases(w http.ResponseWriter, r *http.Request) {
 	taskID := chi.URLParam(r, "taskId")
 
@@ -5781,12 +5762,8 @@ func (h *Handler) ReportTaskPhases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct {
-		Marks   []TaskPhaseTimingPayload `json:"marks"`
-		Timings []TaskPhaseTimingPayload `json:"timings"`
-		Usage   []TaskPhaseUsagePayload  `json:"usage"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	report, err := taskphase.DecodeReport(r)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -5796,64 +5773,25 @@ func (h *Handler) ReportTaskPhases(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to resolve workspace")
 		return
 	}
-	issueUUID := task.IssueID
 
-	// A phase whose name is blank carries no information; skipping it keeps a
-	// malformed row from becoming an unlabelled measurement.
-	writeTiming := func(kind string, entries []TaskPhaseTimingPayload) {
-		for _, entry := range entries {
-			if entry.Phase == "" {
-				continue
-			}
-			if err := h.Queries.UpsertTaskPhaseTiming(r.Context(), db.UpsertTaskPhaseTimingParams{
-				TaskID:         task.ID,
-				WorkspaceID:    workspaceUUID,
-				IssueID:        issueUUID,
-				Kind:           kind,
-				Phase:          entry.Phase,
-				PhaseElapsedMs: entry.PhaseElapsedMs,
-				TotalElapsedMs: entry.TotalElapsedMs,
-			}); err != nil {
-				slog.Warn("upsert task phase timing failed",
-					"task_id", taskID, "kind", kind, "phase", entry.Phase, "error", err)
-			}
-		}
-	}
-	writeTiming("mark", req.Marks)
-	writeTiming("activity", req.Timings)
-
-	for _, entry := range req.Usage {
-		if entry.Phase == "" {
-			continue
-		}
-		// Provider is lowercased on write for the same reason task_usage does it:
-		// client-side pricing lookups must tolerate case drift. An empty provider
-		// is stamped from the task's runtime so a generic model id still prices.
-		provider := normalizeProvider(entry.Provider)
-		if provider == "" {
-			if rt, err := h.getAgentRuntime(r.Context(), obsmetrics.RuntimeLookupSourceTask, task.RuntimeID); err == nil {
-				provider = normalizeProvider(rt.Provider)
-			}
-		}
-		if err := h.Queries.UpsertTaskPhaseUsage(r.Context(), db.UpsertTaskPhaseUsageParams{
-			TaskID:           task.ID,
-			WorkspaceID:      workspaceUUID,
-			IssueID:          issueUUID,
-			Phase:            entry.Phase,
-			Provider:         provider,
-			Model:            entry.Model,
-			InputTokens:      entry.InputTokens,
-			OutputTokens:     entry.OutputTokens,
-			CacheReadTokens:  entry.CacheReadTokens,
-			CacheWriteTokens: entry.CacheWriteTokens,
-			CostUsdTicks:     authoritativeCostTicks(entry.CostUSDTicks),
-		}); err != nil {
-			slog.Warn("upsert task phase usage failed",
-				"task_id", taskID, "phase", entry.Phase, "model", entry.Model, "error", err)
-		}
-	}
+	taskphase.Store{Queries: h.Queries}.Write(r.Context(), taskphase.TaskRef{
+		ID:          task.ID,
+		WorkspaceID: workspaceUUID,
+		IssueID:     task.IssueID,
+		RuntimeID:   task.RuntimeID,
+	}, report, h.taskPhaseRuntimeProvider)
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// taskPhaseRuntimeProvider resolves a task's runtime provider, attributed to the
+// same lookup source every other task-path runtime read uses.
+func (h *Handler) taskPhaseRuntimeProvider(ctx context.Context, runtimeID pgtype.UUID) string {
+	rt, err := h.getAgentRuntime(ctx, obsmetrics.RuntimeLookupSourceTask, runtimeID)
+	if err != nil {
+		return ""
+	}
+	return rt.Provider
 }
 
 // hydrateTaskPhases attaches each run's measured phase breakdown. Like usage, it
@@ -5867,62 +5805,21 @@ func (h *Handler) hydrateTaskPhases(ctx context.Context, tasks []db.AgentTaskQue
 	for i, task := range tasks {
 		ids[i] = task.ID
 	}
-	timingRows, err := h.Queries.ListTaskPhaseTimingByTaskIDs(ctx, ids)
+	byTask, err := taskphase.Store{Queries: h.Queries}.Load(ctx, ids)
 	if err != nil {
 		return
-	}
-	usageRows, err := h.Queries.ListTaskPhaseUsageByTaskIDs(ctx, ids)
-	if err != nil {
-		return
-	}
-	marks := make(map[string][]TaskPhaseTimingData, len(resp))
-	activities := make(map[string][]TaskPhaseTimingData, len(resp))
-	for _, row := range timingRows {
-		id := uuidToString(row.TaskID)
-		entry := TaskPhaseTimingData{
-			Kind:           row.Kind,
-			Phase:          row.Phase,
-			PhaseElapsedMs: row.PhaseElapsedMs,
-			TotalElapsedMs: row.TotalElapsedMs,
-		}
-		if row.Kind == "mark" {
-			marks[id] = append(marks[id], entry)
-			continue
-		}
-		activities[id] = append(activities[id], entry)
-	}
-	usage := make(map[string][]TaskPhaseUsageData, len(resp))
-	for _, row := range usageRows {
-		var cost *int64
-		if row.CostUsdTicks.Valid {
-			value := row.CostUsdTicks.Int64
-			cost = &value
-		}
-		id := uuidToString(row.TaskID)
-		usage[id] = append(usage[id], TaskPhaseUsageData{
-			Phase:            row.Phase,
-			Provider:         row.Provider,
-			Model:            row.Model,
-			InputTokens:      row.InputTokens,
-			OutputTokens:     row.OutputTokens,
-			CacheReadTokens:  row.CacheReadTokens,
-			CacheWriteTokens: row.CacheWriteTokens,
-			CostUsdTicks:     cost,
-		})
 	}
 	for i := range resp {
 		// Only attach what exists. A run with no rows keeps all three fields
 		// absent, which is how the client tells "never collected" from
 		// "collected and empty".
-		if rows, ok := activities[resp[i].ID]; ok {
-			resp[i].PhaseTimings = rows
+		phases, ok := byTask[resp[i].ID]
+		if !ok {
+			continue
 		}
-		if rows, ok := marks[resp[i].ID]; ok {
-			resp[i].PhaseMarks = rows
-		}
-		if rows, ok := usage[resp[i].ID]; ok {
-			resp[i].PhaseUsage = rows
-		}
+		resp[i].PhaseTimings = phases.Timings
+		resp[i].PhaseMarks = phases.Marks
+		resp[i].PhaseUsage = phases.Usage
 	}
 }
 

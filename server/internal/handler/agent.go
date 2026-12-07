@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/attribution"
+	"github.com/multica-ai/multica/server/internal/custom/taskphase"
 	"github.com/multica-ai/multica/server/internal/entitlement"
 	"github.com/multica-ai/multica/server/internal/logger"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
@@ -881,27 +882,15 @@ type TaskUsageData struct {
 // Kind discriminates the two grains so a reader never has to guess which one it
 // is holding: "activity" rows partition the run's time (phase_elapsed_ms is the
 // accumulated time in that phase), while "mark" rows are the one-shot lifecycle
-// boundaries (phase_elapsed_ms is the time since the previous mark).
-type TaskPhaseTimingData struct {
-	Kind           string `json:"kind"`
-	Phase          string `json:"phase"`
-	PhaseElapsedMs int64  `json:"phase_elapsed_ms"`
-	TotalElapsedMs int64  `json:"total_elapsed_ms"`
-}
+// boundaries (phase_elapsed_ms is the time since the previous mark). The shape
+// is owned by the custom package.
+type TaskPhaseTimingData = taskphase.TimingData
 
 // TaskPhaseUsageData is one (phase, provider, model) slice of a run's token
 // consumption. cost_usd_ticks is nil when the provider reported no price for
-// this phase, which keeps "unpriced" distinct from "free".
-type TaskPhaseUsageData struct {
-	Phase            string `json:"phase"`
-	Provider         string `json:"provider,omitempty"`
-	Model            string `json:"model"`
-	InputTokens      int64  `json:"input_tokens"`
-	OutputTokens     int64  `json:"output_tokens"`
-	CacheReadTokens  int64  `json:"cache_read_tokens"`
-	CacheWriteTokens int64  `json:"cache_write_tokens"`
-	CostUsdTicks     *int64 `json:"cost_usd_ticks,omitempty"`
-}
+// this phase, which keeps "unpriced" distinct from "free". The shape is owned
+// by the custom package.
+type TaskPhaseUsageData = taskphase.UsageData
 
 // TaskAgentData holds agent info included in claim responses so the daemon
 // can set up the execution environment (branch naming, skill files, instructions).

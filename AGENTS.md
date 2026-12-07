@@ -52,6 +52,18 @@ Keep custom query keys in the custom package and custom copy in dedicated i18n
 namespace files; only the namespace registration line may appear in an
 upstream locale module.
 
+Go backend customizations follow the same rule with their own landing spot:
+customization-owned Go logic lives in `server/internal/custom/<name>/`
+(`server/internal/custom/taskphase/` today), never in `server/internal/daemon/`
+or `server/internal/handler/`. A Go custom package may import `server/pkg/...`
+and `server/internal/util`, but must not import the upstream packages it is
+called from, so the graph stays acyclic. The upstream files it is reached
+through hold only a thin adapter: a single-line call, a type alias over a custom
+type, a route registration, a migration entry, or a generated-query passthrough.
+When a customization must hook an upstream function body that has no extension
+point, keep that hook to one line and register it in `CUSTOMIZATIONS.md` as a
+high-risk seam.
+
 Every upstream file touched by a customization is an integration seam and must
 be listed in `CUSTOMIZATIONS.md` with a one-line rationale. Review the diff
 against upstream before delivery: each seam must be additive and minimal. If

@@ -85,3 +85,49 @@ Rules of thumb:
 - Do not import `@multica/custom-overview` from `packages/views` or
   `packages/core`; the dependency direction is
   `custom-overview -> core + ui + views -> core + ui`.
+
+## server/internal/custom/taskphase (CUST-4, per-phase run measurement)
+
+Owns the daemon's activity meter and the server's phase store. `meter.go`
+partitions a run's wall time across real activity phases (prepare / waiting /
+reasoning / tool / finalize) and attributes token deltas to whichever phase was
+open when the backend's cumulative counters advanced, so per-phase tokens sum
+back to the run total. `store.go` writes and reads the `task_phase_timing` /
+`task_phase_usage` rows.
+
+Nothing here is derived from server timestamps, and a run that reported nothing
+stores nothing — which is what lets the read side answer "not reported" instead
+of fabricating an empty breakdown. Historical runs are not backfilled.
+
+This is the first Go-side customization package. It exists because
+`packages/custom-*/` is a pnpm/TypeScript workspace that Go code cannot live in,
+so `server/` had no customization landing spot at all before this.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/daemon/daemon.go` | 1 import + 6 single-line calls: `taskphase.WithNewMeter` + `defer d.reportTaskPhases` in `handleTask`, `Observe` in `runTask`'s `OnUsage`, `Enter` at turn completion and at runtime start, `observeTaskPhaseMessage` in `executeAndDrain`'s drain loop | **High.** All six are inside function bodies, and `executeAndDrain`'s message loop and `runTask`'s `OnUsage` are upstream's most active code. Upstream has no extension point at either place, so these cannot be moved out; re-apply them by hand after any merge that touches those functions. |
+| `server/internal/daemon/task_phase_meter.go` | thin adapter only: meter constructor/context wrappers, the recorder-sample → `taskphase.MarkSample` conversion, and type aliases for the wire shapes | Low. Own file, no upstream counterpart. |
+| `server/internal/daemon/task_phase_timing.go` | `samples` field + `Samples()` on the upstream `taskPhaseRecorder`, so the marks it already logs can be reported without a second measurement path | Medium. The recorder is upstream and its log behaviour is unchanged. |
+| `server/internal/daemon/client.go` | `ReportTaskPhases` POST to `/api/daemon/tasks/:id/phases`; skips the request entirely for a run that measured nothing | Low. New method beside `ReportTaskUsage`. |
+| `server/internal/handler/daemon.go` | `ReportTaskPhases` handler delegating to `taskphase.Store.Write`, `hydrateTaskPhases` delegating to `taskphase.Store.Load`, `taskPhaseRuntimeProvider` | Low. New functions; the one in-body call is a single line in `ListTasksByIssue`. |
+| `server/internal/handler/agent.go` | `PhaseTimings` / `PhaseMarks` / `PhaseUsage` fields on `AgentTaskResponse` plus two type aliases over the custom package's shapes | Low. Additive fields, `omitempty` so a run with no rows omits them entirely. |
+| `server/cmd/server/router.go` | one route line: `POST /tasks/{taskId}/phases` | Low. Registry shape. |
+| `server/cmd/migrate/main.go` | four `concurrentIndexCleanups` entries for the phase indexes | Low. Required by the migration rule. |
+| `server/pkg/db/queries/task_phase_timing.sql` + `generated/` | upsert/list queries for both tables | Low. sqlc-generated; regenerate with `make sqlc`. |
+| `server/pkg/db/queries/issue.sql`, `workspace_delete.sql` + `generated/` | phase-row sweeps for issue deletion and workspace teardown (no FKs, per repo rule) | Low. Additive CTEs. |
+| `server/migrations/757`–`761` | `task_phase_timing` / `task_phase_usage` tables and their concurrent indexes | Numbering only. Renumber against the latest `origin/main` before merging, per the migration rule. |
+| `packages/core/types/agent.ts`, `types/index.ts` | `TaskPhaseTiming` / `TaskPhaseUsage` response types | Low. Additive. |
+| `packages/views/locales/*/overview.json` (all 8 locales) | `usage_phase_*` copy | Low. Owned content. |
+| `packages/custom-overview/overview/phase-model.ts` + `usage-board.tsx` | the board's phase breakdown, built from daemon measurements only | Own package. |
+
+Known limitation, stated plainly: the six `daemon.go` hooks do not satisfy
+`AGENTS.md`'s rule that a customization must not require resolving a conflict
+inside an upstream function. They are inside function bodies because the
+upstream drain loop and `OnUsage` callback expose no extension point, and
+measurement has to attach to exactly those two places. The rule's remedy — move
+it back into the custom package — is already applied to everything that could be
+moved; what remains is six single-line registrations that must be re-applied by
+hand after a merge touching those functions. Verify all six after every upstream
+merge.

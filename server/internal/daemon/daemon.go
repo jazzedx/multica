@@ -30,6 +30,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/internal/custom/taskphase"
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 	"github.com/multica-ai/multica/server/internal/daemon/localenv"
 	"github.com/multica-ai/multica/server/internal/daemon/repocache"
@@ -6112,25 +6113,11 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot *taskSlotLease)
 	ctx = withTaskPhaseRecorder(ctx, phaseRecorder)
 	phaseRecorder.Mark(taskPhaseClaimed)
 	// The activity meter partitions this run's wall time and token consumption
-	// across real phases (prepare / waiting / reasoning / tool / finalize), so
-	// the board can answer "why did this run take 34 minutes" instead of
-	// restating the run total. Diagnostic-only, same contract as the recorder.
-	phaseMeter := newTaskPhaseMeter(provider, time.Now)
-	ctx = withTaskPhaseMeter(ctx, phaseMeter)
-	// Report the measured phases on every exit path, including early returns
-	// after the claim — a run that died before the agent started still spent
-	// real time in prepare, and dropping it would make the board's breakdown
-	// disagree with the run's own duration.
-	defer func() {
-		phaseRecorder.Mark(taskPhaseFinished)
-		phaseMeter.close()
-		reportCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), terminalTaskReportTimeout)
-		defer cancel()
-		if err := d.client.ReportTaskPhases(reportCtx, task.ID,
-			taskPhaseTimingEntries(phaseRecorder.Samples()), phaseMeter.timings(), phaseMeter.usage()); err != nil {
-			taskLog.Warn("report task phases failed", "error", err)
-		}
-	}()
+	// across real phases, and reports them on every exit path — a run that died
+	// before the agent started still spent real time in prepare. See
+	// server/internal/custom/taskphase.
+	ctx, phaseMeter := taskphase.WithNewMeter(ctx, provider, time.Now)
+	defer d.reportTaskPhases(ctx, task.ID, phaseRecorder, phaseMeter, taskLog)
 	agentName := "agent"
 	if task.Agent != nil {
 		agentName = task.Agent.Name
@@ -9666,7 +9653,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		// Attribute the advance in these cumulative counters to whichever
 		// activity phase is open right now, so per-phase tokens are measured
 		// deltas rather than the run total repeated on every phase.
-		phaseMeter.observe(usage)
+		phaseMeter.Observe(usage)
 		if entries := taskUsageEntries(provider, usage); len(entries) > 0 {
 			liveUsage.Store(entries)
 		}
@@ -9794,7 +9781,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	phaseRecorder.Mark(taskPhaseTurnCompleted)
 	// The turn is over; whatever wall time remains before the terminal report
 	// is finalization (worktree teardown, transcript flush), not agent work.
-	phaseMeter.enter(taskActivityFinalize)
+	phaseMeter.Enter(taskActivityFinalize)
 
 	stopCursorMcpAuthMirror()
 	// Cursor records a server's OAuth challenge only after connecting to it, so
@@ -10445,7 +10432,7 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 	// The agent process is up but has produced nothing: until the first output
 	// arrives this is startup plus the model's time-to-first-token, which is
 	// exactly the "waiting" bucket the board needs to separate from reasoning.
-	phaseMeter.enter(taskActivityWaiting)
+	phaseMeter.Enter(taskActivityWaiting)
 	outputObserver := taskOutputObserverFromContext(ctx)
 	outputObserver.begin()
 	taskLog.Debug("backend started, draining messages")
@@ -10674,22 +10661,8 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 					phaseRecorder.Mark(taskPhaseFirstToolUse)
 				}
 				// Classify the wall time this message closes into the real
-				// activity it belongs to. A tool_use means the run is now
-				// blocked on a tool; a tool_result with nothing else in flight
-				// means the model is thinking again; any other output while no
-				// tool is pending is the model reasoning.
-				switch msg.Type {
-				case agent.MessageToolUse:
-					phaseMeter.enter(taskActivityTool)
-				case agent.MessageToolResult:
-					if inFlightTools.Load() <= 1 {
-						phaseMeter.enter(taskActivityReasoning)
-					}
-				default:
-					if inFlightTools.Load() == 0 {
-						phaseMeter.enter(taskActivityReasoning)
-					}
-				}
+				// activity it belongs to.
+				observeTaskPhaseMessage(phaseMeter, msg, inFlightTools.Load())
 				// Stamp activity as soon as a message lands. The idle
 				// watchdog reads this to decide whether the backend has
 				// gone silent — stamping before processing makes sure a
