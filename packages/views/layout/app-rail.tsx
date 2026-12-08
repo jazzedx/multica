@@ -22,8 +22,6 @@ import { useChatStore } from "@multica/core/chat";
 import { useMarkAllChatSessionsRead } from "@multica/core/chat/mutations";
 import { chatSessionsOptions } from "@multica/core/chat/queries";
 import { countUnreadChatMessages } from "@multica/core/chat/unread";
-import { useFeatureEnabled } from "@multica/core/config";
-import { DOCS_V1_FLAG } from "@multica/core/feature-flags";
 import {
   deduplicateInboxItems,
   inboxListOptions,
@@ -407,18 +405,12 @@ export function AppRail({
   const savedOrder = useRailOrderStore((s) => s.order);
   const setOrder = useRailOrderStore((s) => s.setOrder);
   const order = useMemo(() => resolveRailOrder(savedOrder), [savedOrder]);
-  // Docs stays in the saved order while docs_v1 is off, so it comes back in
-  // place when the flag is turned on; it is only left out of what renders.
-  const docsEnabled = useFeatureEnabled(DOCS_V1_FLAG, false);
-  const visibleOrder = useMemo(
-    () => (docsEnabled ? order : order.filter((id) => id !== "docs")),
-    [docsEnabled, order],
-  );
   // The desktop shell keeps the overview boards hidden, as the panels do.
   const spaces = useMemo(
-    () => (isDesktopShell() ? visibleOrder.filter((id) => id !== "boards") : visibleOrder),
-    [visibleOrder],
+    () => (isDesktopShell() ? order.filter((id) => id !== "boards") : order),
+    [order],
   );
+
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
   const { arm: armClickGuard, release: releaseClickGuard } = useDragClickGuard();
 

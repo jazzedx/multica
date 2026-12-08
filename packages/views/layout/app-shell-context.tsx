@@ -2,8 +2,6 @@
 
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { spaceForPath, type AppSpaceId } from "@multica/core/paths";
-import { useFeatureEnabled } from "@multica/core/config";
-import { DOCS_V1_FLAG } from "@multica/core/feature-flags";
 import { useSidebarSafe } from "@multica/ui/components/ui/sidebar";
 import { isDesktopShell } from "../platform/local-directory";
 import { useNavigation } from "../navigation";
@@ -76,14 +74,10 @@ export function AppShellProvider({
   // Keyed by `${workspaceSlug}/${space}`. The fragment is left out so a
   // comment deep link is not replayed on every return to the space.
   const [spaceUrls, setSpaceUrls] = useState<Record<string, string>>({});
-  const docsEnabled = useFeatureEnabled(DOCS_V1_FLAG, false);
   // The desktop shell keeps the overview boards hidden, so it gets no panel
   // for the boards space even when a boards route is open.
   const hasPanel =
-    space !== null &&
-    PANEL_SPACES.has(space) &&
-    (space !== "docs" || docsEnabled) &&
-    !(space === "boards" && isDesktopShell());
+    space !== null && PANEL_SPACES.has(space) && !(space === "boards" && isDesktopShell());
   const [listCollapsed, setListCollapsed] = useState(false);
   const [peekSpace, setPeekSpace] = useState<AppSpaceId | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
