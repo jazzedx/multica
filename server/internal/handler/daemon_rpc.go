@@ -60,7 +60,9 @@ func (h *Handler) rpcClaimTasks(ctx context.Context, identity daemonws.ClientIde
 		body = json.RawMessage("{}")
 	}
 	reqCtx := ctx
-	if identity.SecureTransport && identity.PersonalVerified {
+	// Relay MCP/Git and other claim-time minting need a TLS-proved daemon socket.
+	// Personal host-key verification is required only for poisson-services overlay.
+	if identity.SecureTransport {
 		reqCtx = context.WithValue(reqCtx, secureDaemonClaimKey{}, identity)
 	}
 	// A daemon-token connection is workspace-scoped: pin the daemon context so

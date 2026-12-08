@@ -197,7 +197,7 @@ func (h *Handler) poissonRun(ctx context.Context, taskID string) (poissonRun, bo
 }
 
 func (h *Handler) addPoissonQueryForClaim(ctx context.Context, task db.AgentTaskQueue, base json.RawMessage, socket daemonws.ClientIdentity) json.RawMessage {
-	if h.poissonQuery == nil || (!task.ChatSessionID.Valid && !task.IssueID.Valid) {
+	if h.poissonQuery == nil || !socket.PersonalVerified || (!task.ChatSessionID.Valid && !task.IssueID.Valid) {
 		return base
 	}
 	run, ok := h.poissonRun(ctx, uuidToString(task.ID))
