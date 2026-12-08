@@ -189,6 +189,21 @@ const delegatedRelayIssueEvidence = `
        AND EXISTS (SELECT 1 FROM comment c WHERE c.id=t.trigger_comment_id AND c.issue_id=i.id
                    AND c.workspace_id=i.workspace_id AND c.deleted_at IS NULL AND c.via_plugin_id IS NULL)))`
 
+// memberRelayIssueRerunEvidence covers explicit member reruns on an assigned issue.
+// rerun rows carry rerun_of_task_id, which directRelayIssueEvidence excludes so
+// automatic retries do not inherit personal relay; a member-initiated issue rerun
+// still binds to the same accountable human at claim time.
+const memberRelayIssueRerunEvidence = `
+ AND t.originator_source='direct_human'
+ AND t.rerun_of_task_id IS NOT NULL AND t.retry_of_task_id IS NULL
+ AND t.initiator_user_id IS NOT NULL AND t.initiator_user_id=t.originator_user_id
+ AND t.accountable_user_id IS NOT NULL AND t.accountable_user_id=t.originator_user_id
+ AND t.autopilot_run_id IS NULL AND t.rule_version_id IS NULL AND t.squad_id IS NULL
+ AND t.parent_task_id IS NULL AND t.escalation_for_task_id IS NULL AND t.delegated_from_task_id IS NULL
+ AND t.trigger_evidence_kind='issue_assignment' AND t.trigger_comment_id IS NULL
+ AND t.trigger_evidence_ref_id=COALESCE(i.id, t.issue_id)
+ AND i.id IS NOT NULL AND i.assignee_type='agent' AND i.assignee_id=a.id`
+
 func (h *Handler) poissonIssueRun(ctx context.Context, taskID string, requireDirectMember bool) (poissonRun, bool) {
 	var run poissonRun
 	var projectID, ownerID pgtype.UUID
@@ -201,7 +216,7 @@ func (h *Handler) poissonIssueRun(ctx context.Context, taskID string, requireDir
 		AND t.channel_context_revision IS NULL
 		AND NOT EXISTS (SELECT 1 FROM channel_task_delivery d WHERE d.task_id=t.id)`
 	if requireDirectMember {
-		query += ` AND ((` + strings.TrimPrefix(directRelayIssueEvidence, " AND ") + `) OR (` + strings.TrimPrefix(delegatedRelayIssueEvidence, " AND ") + `))`
+		query += ` AND ((` + strings.TrimPrefix(directRelayIssueEvidence, " AND ") + `) OR (` + strings.TrimPrefix(delegatedRelayIssueEvidence, " AND ") + `) OR (` + strings.TrimPrefix(memberRelayIssueRerunEvidence, " AND ") + `))`
 	}
 	err := h.DB.QueryRow(ctx, query, taskID).Scan(&run.Task, &run.User, &run.Workspace, &run.Agent, &run.Issue, &run.Runtime, &run.Dispatch, &projectID, &ownerID)
 	if err != nil {
