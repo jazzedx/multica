@@ -39,6 +39,7 @@ func TestRelayIssuePrincipal(t *testing.T) {
 		{"delegated assignment", testutil.Cols{"originator_source": "delegation", "delegated_from_task_id": uuid.NewString(), "initiator_user_id": nil, "trigger_evidence_kind": "issue_assignment", "trigger_evidence_ref_id": issue}, true},
 		{"rerun", testutil.Cols{"rerun_of_task_id": uuid.NewString()}, false},
 		{"member comment", testutil.Cols{"initiator_user_id": nil, "trigger_comment_id": comment, "trigger_evidence_kind": "comment", "trigger_evidence_ref_id": comment}, true},
+		{"manual issue work", testutil.Cols{"initiator_user_id": nil, "trigger_evidence_kind": nil, "trigger_evidence_ref_id": nil, "trigger_comment_id": nil}, true},
 		{"another issue comment", testutil.Cols{"trigger_comment_id": unrelated, "trigger_evidence_kind": "comment", "trigger_evidence_ref_id": unrelated}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

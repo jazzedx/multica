@@ -77,7 +77,7 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 			run, _ = h.relayGitRun(ctx, task.ID.String(), conn.AuthMode == "personal")
 			byMode[conn.AuthMode] = run
 		}
-		if run.Task == "" || run.Workspace != resp.WorkspaceID || run.Dispatch != task.DispatchedAt.Time.UnixMicro() || run.Runtime != uuidToString(task.RuntimeID) {
+		if run.Task == "" || run.Workspace != resp.WorkspaceID || !relayClaimBoundToTask(task, run) {
 			continue
 		}
 		if !relayHTTPS(h.cfg.PublicURL) {

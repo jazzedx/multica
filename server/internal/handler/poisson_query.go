@@ -115,7 +115,10 @@ const directRelayIssueEvidence = `
    OR (t.trigger_evidence_kind='comment' AND t.trigger_comment_id=t.trigger_evidence_ref_id
        AND EXISTS (SELECT 1 FROM comment c WHERE c.id=t.trigger_comment_id AND c.issue_id=i.id
                    AND c.workspace_id=i.workspace_id AND c.author_type='member' AND c.author_id=t.originator_user_id
-                   AND c.source_task_id IS NULL AND c.via_plugin_id IS NULL AND c.deleted_at IS NULL)))`
+                   AND c.source_task_id IS NULL AND c.via_plugin_id IS NULL AND c.deleted_at IS NULL))
+   OR (t.trigger_evidence_kind IS NULL AND t.trigger_comment_id IS NULL AND t.delegated_from_task_id IS NULL
+       AND t.accountable_user_id IS NOT NULL AND t.accountable_user_id=t.originator_user_id
+       AND i.assignee_type='agent' AND i.assignee_id=a.id))`
 
 // Worker tasks delegated from a leader keep the accountable human on the row.
 // Personal relay MCP/Git credentials follow that human without treating the run

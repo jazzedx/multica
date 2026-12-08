@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -56,7 +57,7 @@ func (h *Handler) addRelayMCPForClaim(ctx context.Context, task db.AgentTaskQueu
 		return base, nil
 	}
 	run, ok := h.relayMCPTask(ctx, uuidToString(task.ID))
-	if !ok || run.Dispatch != task.DispatchedAt.Time.UnixMicro() || run.Runtime != uuidToString(task.RuntimeID) {
+	if !ok || !relayClaimBoundToTask(task, run) {
 		return base, nil
 	}
 	resources, err := h.Queries.ListEnabledAgentRelayMcpServers(ctx, db.ListEnabledAgentRelayMcpServersParams{WorkspaceID: parseUUID(run.Workspace), AgentID: task.AgentID})
@@ -67,6 +68,12 @@ func (h *Handler) addRelayMCPForClaim(ctx context.Context, task db.AgentTaskQueu
 	if slices.ContainsFunc(resources, func(r db.WorkspaceMcpServer) bool { return r.PersonalAuth }) {
 		personal, ok = h.relayTaskPrincipal(ctx, run.Task)
 		if !ok || personal.Dispatch != run.Dispatch || personal.Runtime != run.Runtime || personal.Agent != run.Agent || personal.Workspace != run.Workspace {
+			slog.Warn("daemon claim: relay MCP personal principal unavailable; omitting personal resources",
+				"task_id", uuidToString(task.ID),
+				"issue_id", uuidToString(task.IssueID),
+				"trigger_evidence_kind", task.TriggerEvidenceKind.String,
+				"principal_ok", ok,
+			)
 			resources = slices.DeleteFunc(resources, func(r db.WorkspaceMcpServer) bool { return r.PersonalAuth })
 			if len(resources) == 0 {
 				return base, nil
