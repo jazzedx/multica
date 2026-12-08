@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -240,7 +241,8 @@ func TestRelayMCPPrivateClaim(t *testing.T) {
 		}
 		servers := result.Tasks[0].Agent.MCP.Servers
 		for name, id := range expected {
-			if servers[name].URL != relayTestOrigin+"/api/relay/mcp/"+id || !strings.HasPrefix(servers[name].Headers["Authorization"], "Bearer ") {
+			parsed, err := url.Parse(servers[name].URL)
+			if err != nil || parsed.Path != "/api/relay/mcp/"+id || parsed.Query().Get("task") != taskID || !strings.HasPrefix(servers[name].Headers["Authorization"], "Bearer ") {
 				t.Fatalf("missing %s relay transport", name)
 			}
 		}

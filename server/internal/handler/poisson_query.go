@@ -85,6 +85,21 @@ func (h *Handler) relayTaskPrincipalForClaim(ctx context.Context, task db.AgentT
 	return h.relayDelegatedIssuePrincipalFromTask(ctx, task, bound)
 }
 
+// relayPersonalPrincipalForBroker revalidates personal relay MCP/Git callers with
+// the same principal resolution as addRelayMCPForClaim. Broker requests carry only
+// the task-scoped JWT, not the daemon claim context.
+func (h *Handler) relayPersonalPrincipalForBroker(ctx context.Context, taskID string) (poissonRun, bool) {
+	bound, ok := h.relayMCPTask(ctx, taskID)
+	if !ok {
+		return poissonRun{}, false
+	}
+	task, err := h.Queries.GetAgentTask(ctx, parseUUID(taskID))
+	if err != nil {
+		return poissonRun{}, false
+	}
+	return h.relayTaskPrincipalForClaim(ctx, task, bound)
+}
+
 // relayDelegatedIssuePrincipalFromTask authorizes personal relay when a leader
 // delegated work with an issue_assignment target before the issue row exists.
 func (h *Handler) relayDelegatedIssuePrincipalFromTask(ctx context.Context, task db.AgentTaskQueue, bound poissonRun) (poissonRun, bool) {

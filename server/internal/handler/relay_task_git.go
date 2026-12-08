@@ -131,7 +131,7 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 
 func (h *Handler) relayGitRun(ctx context.Context, taskID string, personal bool) (poissonRun, bool) {
 	if personal {
-		return h.relayTaskPrincipal(ctx, taskID)
+		return h.relayPersonalPrincipalForBroker(ctx, taskID)
 	}
 	return h.relayMCPTask(ctx, taskID)
 }

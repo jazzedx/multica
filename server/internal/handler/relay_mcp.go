@@ -100,7 +100,11 @@ func (h *Handler) addRelayMCPForClaim(ctx context.Context, task db.AgentTaskQueu
 		if err != nil {
 			return base, err
 		}
-		servers[resource.Name] = map[string]any{"type": "http", "url": endpoint.JoinPath("api/relay/mcp", id).String(), "headers": map[string]string{"Authorization": "Bearer " + token}}
+		serverURL := endpoint.JoinPath("api/relay/mcp", id)
+		q := url.Values{}
+		q.Set("task", uuidToString(task.ID))
+		serverURL.RawQuery = q.Encode()
+		servers[resource.Name] = map[string]any{"type": "http", "url": serverURL.String(), "headers": map[string]string{"Authorization": "Bearer " + token}}
 	}
 	overlay, err := json.Marshal(map[string]any{"mcpServers": servers})
 	if err != nil {
@@ -140,11 +144,17 @@ func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var run poissonRun
 	if claims.Run.User != "" {
-		run, ok = h.relayTaskPrincipal(ctx, claims.Run.Task)
+		run, ok = h.relayPersonalPrincipalForBroker(ctx, claims.Run.Task)
 	} else {
 		run, ok = h.relayMCPTask(ctx, claims.Run.Task)
 	}
 	if !ok || !relayBrokerPrincipalMatches(claims.Run, run) {
+		slog.Warn("relay MCP broker denied",
+			"resource_id", id,
+			"task_id", claims.Run.Task,
+			"personal", claims.Run.User != "",
+			"principal_ok", ok,
+		)
 		writeErrorCode(w, http.StatusForbidden, "relay_access_denied", "relay access denied")
 		return
 	}
