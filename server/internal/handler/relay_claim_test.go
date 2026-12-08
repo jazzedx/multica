@@ -27,3 +27,19 @@ func TestRelayClaimBoundToTaskDispatchSkew(t *testing.T) {
 		t.Fatal("expected runtime mismatch to reject binding")
 	}
 }
+
+func TestRelayBrokerPrincipalMatchesIgnoresDispatchSkew(t *testing.T) {
+	claims := poissonRun{
+		Task: "task-1", User: "user-1", Workspace: "ws-1", Agent: "agent-1",
+		Issue: "issue-1", Runtime: "runtime-1", Dispatch: 1000,
+	}
+	live := claims
+	live.Dispatch = 1001
+	if !relayBrokerPrincipalMatches(claims, live) {
+		t.Fatal("dispatch skew on the same task should still authorize")
+	}
+	live.User = "other"
+	if relayBrokerPrincipalMatches(claims, live) {
+		t.Fatal("user mismatch must reject")
+	}
+}

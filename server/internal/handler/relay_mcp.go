@@ -66,8 +66,8 @@ func (h *Handler) addRelayMCPForClaim(ctx context.Context, task db.AgentTaskQueu
 	}
 	var personal poissonRun
 	if slices.ContainsFunc(resources, func(r db.WorkspaceMcpServer) bool { return r.PersonalAuth }) {
-		personal, ok = h.relayTaskPrincipal(ctx, run.Task)
-		if !ok || personal.Dispatch != run.Dispatch || personal.Runtime != run.Runtime || personal.Agent != run.Agent || personal.Workspace != run.Workspace {
+		personal, ok = h.relayTaskPrincipalForClaim(ctx, task, run)
+		if !ok || !relayPersonalPrincipalMatches(task, run, personal) {
 			slog.Warn("daemon claim: relay MCP personal principal unavailable; omitting personal resources",
 				"task_id", uuidToString(task.ID),
 				"issue_id", uuidToString(task.IssueID),
@@ -144,7 +144,7 @@ func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		run, ok = h.relayMCPTask(ctx, claims.Run.Task)
 	}
-	if !ok || run != claims.Run {
+	if !ok || !relayBrokerPrincipalMatches(claims.Run, run) {
 		writeErrorCode(w, http.StatusForbidden, "relay_access_denied", "relay access denied")
 		return
 	}

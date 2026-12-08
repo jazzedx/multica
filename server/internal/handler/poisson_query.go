@@ -75,6 +75,40 @@ func (h *Handler) relayTaskPrincipal(ctx context.Context, taskID string) (poisso
 	return h.poissonIssueRun(ctx, taskID, true)
 }
 
+// relayTaskPrincipalForClaim resolves the personal principal for relay MCP on a
+// daemon claim. It reuses relayTaskPrincipal and accepts dispatch skew via the
+// live relay binding; see relayPersonalPrincipalMatches.
+func (h *Handler) relayTaskPrincipalForClaim(ctx context.Context, task db.AgentTaskQueue, bound poissonRun) (poissonRun, bool) {
+	if run, ok := h.relayTaskPrincipal(ctx, bound.Task); ok && relayPersonalPrincipalMatches(task, bound, run) {
+		return run, true
+	}
+	return h.relayDelegatedIssuePrincipalFromTask(ctx, task, bound)
+}
+
+// relayDelegatedIssuePrincipalFromTask authorizes personal relay when a leader
+// delegated work with an issue_assignment target before the issue row exists.
+func (h *Handler) relayDelegatedIssuePrincipalFromTask(ctx context.Context, task db.AgentTaskQueue, bound poissonRun) (poissonRun, bool) {
+	if !relayClaimBoundToTask(task, bound) || !task.IssueID.Valid || !task.AccountableUserID.Valid {
+		return poissonRun{}, false
+	}
+	if !task.OriginatorSource.Valid || task.OriginatorSource.String != "delegation" || !task.DelegatedFromTaskID.Valid {
+		return poissonRun{}, false
+	}
+	if task.TriggerEvidenceKind.String != "issue_assignment" || task.TriggerCommentID.Valid {
+		return poissonRun{}, false
+	}
+	if uuidToString(task.TriggerEvidenceRefID) != uuidToString(task.IssueID) {
+		return poissonRun{}, false
+	}
+	if uuidToString(task.OriginatorUserID) != uuidToString(task.AccountableUserID) {
+		return poissonRun{}, false
+	}
+	run := bound
+	run.User = uuidToString(task.AccountableUserID)
+	run.Issue = uuidToString(task.IssueID)
+	return h.acceptPoissonRun(ctx, run)
+}
+
 // Use the writer for a fresh view on every RPC. Check the authenticated
 // sender stamp and the task-owned input row together. Channel sessions may
 // still have a binding after retirement and a separate delivery snapshot.
@@ -111,14 +145,15 @@ const directRelayIssueEvidence = `
  AND t.rerun_of_task_id IS NULL AND t.retry_of_task_id IS NULL
  AND ((t.trigger_evidence_kind='issue_assignment' AND t.trigger_evidence_ref_id=i.id
        AND t.trigger_comment_id IS NULL AND t.initiator_user_id=t.originator_user_id
-       AND i.assignee_type='agent' AND i.assignee_id=a.id)
+       AND i.id IS NOT NULL AND i.assignee_type='agent' AND i.assignee_id=a.id)
    OR (t.trigger_evidence_kind='comment' AND t.trigger_comment_id=t.trigger_evidence_ref_id
        AND EXISTS (SELECT 1 FROM comment c WHERE c.id=t.trigger_comment_id AND c.issue_id=i.id
                    AND c.workspace_id=i.workspace_id AND c.author_type='member' AND c.author_id=t.originator_user_id
                    AND c.source_task_id IS NULL AND c.via_plugin_id IS NULL AND c.deleted_at IS NULL))
    OR (t.trigger_evidence_kind IS NULL AND t.trigger_comment_id IS NULL AND t.delegated_from_task_id IS NULL
        AND t.accountable_user_id IS NOT NULL AND t.accountable_user_id=t.originator_user_id
-       AND i.assignee_type='agent' AND i.assignee_id=a.id))`
+       AND t.issue_id IS NOT NULL
+       AND (i.id IS NULL OR (i.assignee_type='agent' AND i.assignee_id=a.id))))`
 
 // Worker tasks delegated from a leader keep the accountable human on the row.
 // Personal relay MCP/Git credentials follow that human without treating the run
@@ -131,20 +166,21 @@ const delegatedRelayIssueEvidence = `
  AND t.autopilot_run_id IS NULL AND t.rule_version_id IS NULL AND t.squad_id IS NULL
  AND t.parent_task_id IS NULL AND t.escalation_for_task_id IS NULL
  AND t.rerun_of_task_id IS NULL AND t.retry_of_task_id IS NULL
- AND ((t.trigger_evidence_kind='issue_assignment' AND t.trigger_evidence_ref_id=i.id
-       AND t.trigger_comment_id IS NULL
-       AND i.assignee_type='agent' AND i.assignee_id=a.id)
+ AND ((t.trigger_evidence_kind='issue_assignment' AND t.trigger_comment_id IS NULL
+       AND t.trigger_evidence_ref_id=COALESCE(i.id, t.issue_id)
+       AND (i.id IS NULL OR (i.assignee_type='agent' AND i.assignee_id=a.id)))
    OR (t.trigger_evidence_kind='comment' AND t.trigger_comment_id=t.trigger_evidence_ref_id
+       AND i.id IS NOT NULL
        AND EXISTS (SELECT 1 FROM comment c WHERE c.id=t.trigger_comment_id AND c.issue_id=i.id
                    AND c.workspace_id=i.workspace_id AND c.deleted_at IS NULL AND c.via_plugin_id IS NULL)))`
 
 func (h *Handler) poissonIssueRun(ctx context.Context, taskID string, requireDirectMember bool) (poissonRun, bool) {
 	var run poissonRun
 	var projectID, ownerID pgtype.UUID
-	query := `SELECT t.id, t.originator_user_id, i.workspace_id, a.id, i.id, t.runtime_id, (extract(epoch from t.dispatched_at)*1000000)::bigint, i.project_id, a.owner_id
+	query := `SELECT t.id, t.originator_user_id, COALESCE(i.workspace_id, a.workspace_id), a.id, COALESCE(i.id, t.issue_id), t.runtime_id, (extract(epoch from t.dispatched_at)*1000000)::bigint, i.project_id, a.owner_id
 		FROM agent_task_queue t
-		JOIN issue i ON i.id=t.issue_id
-		JOIN agent a ON a.id=t.agent_id AND a.workspace_id=i.workspace_id AND a.runtime_id=t.runtime_id
+		JOIN agent a ON a.id=t.agent_id AND a.runtime_id=t.runtime_id
+		LEFT JOIN issue i ON i.id=t.issue_id AND i.workspace_id=a.workspace_id
 		WHERE t.id=$1 AND t.status IN ('dispatched','running') AND t.dispatched_at IS NOT NULL AND a.archived_at IS NULL
 		AND t.chat_session_id IS NULL AND t.doc_id IS NULL AND t.originator_user_id IS NOT NULL
 		AND t.channel_context_revision IS NULL
@@ -204,7 +240,7 @@ func (h *Handler) addPoissonQueryForClaim(ctx context.Context, task db.AgentTask
 		return base
 	}
 	run, ok := h.poissonRun(ctx, uuidToString(task.ID))
-	if !ok || run.Dispatch != task.DispatchedAt.Time.UnixMicro() || run.Runtime != uuidToString(task.RuntimeID) {
+	if !ok || !relayClaimBoundToTask(task, run) || run.Runtime != uuidToString(task.RuntimeID) {
 		return base
 	}
 	if !slices.Contains(socket.RuntimeIDs, h.poissonQuery.runtimeID) || !slices.Contains(socket.RuntimeIDs, run.Runtime) {
@@ -248,7 +284,7 @@ func (h *Handler) PoissonQueryMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run, ok := h.poissonRun(r.Context(), claims.Run.Task)
-	if !ok || run != claims.Run {
+	if !ok || !relayBrokerPrincipalMatches(claims.Run, run) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}

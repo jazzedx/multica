@@ -30,3 +30,37 @@ func relayClaimBoundToTask(task db.AgentTaskQueue, run poissonRun) bool {
 	}
 	return true
 }
+
+// relayPersonalPrincipalMatches checks the personal principal against the relay
+// task binding. Dispatch may differ in microsecond rounding between the claim
+// snapshot and PostgreSQL epoch extraction; relayClaimBoundToTask already
+// trusts the database generation for the fixed credential.
+func relayPersonalPrincipalMatches(task db.AgentTaskQueue, bound, personal poissonRun) bool {
+	if personal.Task == "" || personal.Runtime != bound.Runtime || personal.Agent != bound.Agent || personal.Workspace != bound.Workspace {
+		return false
+	}
+	if personal.Dispatch != bound.Dispatch {
+		return relayClaimBoundToTask(task, bound)
+	}
+	return true
+}
+
+// relayBrokerPrincipalMatches authorizes relay MCP/Git requests against the
+// live task principal. JWT minting and later PostgreSQL lookups can disagree on
+// dispatch microsecond rounding, so callers must not compare poissonRun structs
+// with ==.
+func relayBrokerPrincipalMatches(claims, live poissonRun) bool {
+	if live.Task == "" || live.Task != claims.Task || live.Workspace != claims.Workspace || live.Agent != claims.Agent || live.Runtime != claims.Runtime {
+		return false
+	}
+	if (claims.User != "") != (live.User != "") {
+		return false
+	}
+	if claims.User != "" && live.User != claims.User {
+		return false
+	}
+	if claims.Issue != "" && live.Issue != claims.Issue {
+		return false
+	}
+	return true
+}

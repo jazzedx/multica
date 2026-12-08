@@ -224,7 +224,7 @@ func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	run, ok := h.relayGitRun(ctx, claims.Run.Task, claims.Run.User != "")
-	if !ok || run != claims.Run {
+	if !ok || !relayBrokerPrincipalMatches(claims.Run, run) {
 		w.WriteHeader(403)
 		return
 	}
