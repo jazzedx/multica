@@ -4198,7 +4198,15 @@ func (d *Daemon) ensureRepoReady(ctx context.Context, workspaceID, repoURL strin
 		return registeredURL, nil
 	}
 
-	syncErr := d.syncWorkspaceReposContext(ctx, workspaceID, resp.Repos)
+	reposToSync := resp.Repos
+	// Relay Git and other task-scoped URLs are not listed in the daemon's
+	// workspace repo payload (GitLab entries are filtered server-side). The
+	// checkout path must still clone the resolved URL the task registered.
+	if registeredURL != "" && !workspaceRepoListIncludes(reposToSync, registeredURL) {
+		reposToSync = append(reposToSync, RepoData{URL: registeredURL})
+	}
+
+	syncErr := d.syncWorkspaceReposContext(ctx, workspaceID, reposToSync)
 	if err := ctx.Err(); err != nil {
 		return "", context.Cause(ctx)
 	}
@@ -4212,6 +4220,19 @@ func (d *Daemon) ensureRepoReady(ctx context.Context, workspaceID, repoURL strin
 	}
 
 	return "", fmt.Errorf("repo is configured but not synced")
+}
+
+func workspaceRepoListIncludes(repos []RepoData, url string) bool {
+	want := strings.TrimSpace(url)
+	if want == "" {
+		return false
+	}
+	for _, repo := range repos {
+		if strings.TrimSpace(repo.URL) == want {
+			return true
+		}
+	}
+	return false
 }
 
 // DefaultTokenRenewalInterval is how often the daemon asks the server to

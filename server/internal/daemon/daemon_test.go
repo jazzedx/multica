@@ -5243,6 +5243,33 @@ func TestEnsureRepoReadyReportsSyncFailure(t *testing.T) {
 	}
 }
 
+func TestEnsureRepoReadySyncsResolvedURLNotInServerPayload(t *testing.T) {
+	t.Parallel()
+
+	sourceRepo := createDaemonTestRepo(t)
+	d := newRepoReadyTestDaemon(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(WorkspaceReposResponse{
+			WorkspaceID:  "ws-1",
+			Repos:        nil,
+			ReposVersion: "v1",
+		})
+	})
+	ws := newWorkspaceState("ws-1", nil, "v1", nil, nil)
+	ws.taskRepoURLs = map[string]struct{}{sourceRepo: {}}
+	d.workspaces["ws-1"] = ws
+
+	got, err := d.ensureRepoReady(context.Background(), "ws-1", sourceRepo)
+	if err != nil {
+		t.Fatalf("ensureRepoReady: %v", err)
+	}
+	if got != sourceRepo {
+		t.Fatalf("registered URL = %q, want %q", got, sourceRepo)
+	}
+	if d.repoCache.Lookup("ws-1", sourceRepo) == "" {
+		t.Fatal("expected task-scoped repo to be cloned even when server payload is empty")
+	}
+}
+
 // syncRaceRepoCache fails the sync of failURL and, on the Lookup that
 // follows, runs a successful background sync of another repo: the window in
 // which a shared per-workspace error slot used to be cleared.

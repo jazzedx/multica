@@ -47,16 +47,10 @@ func (d *Daemon) relayGitToken(workspace, task, repo string) string {
 	return ""
 }
 func (d *Daemon) ensureTaskRepoReady(ctx context.Context, workspace, task, repo string) (string, error) {
-	if wire.GitTaskID(repo) == "" {
-		return d.ensureRepoReady(ctx, workspace, repo)
-	}
-	if d.relayGitToken(workspace, task, repo) == "" {
+	if wire.GitTaskID(repo) != "" && d.relayGitToken(workspace, task, repo) == "" {
 		return "", ErrRepoNotConfigured
 	}
-	if err := d.syncWorkspaceReposContext(ctx, workspace, []RepoData{{URL: repo}}); err != nil {
-		return "", err
-	}
-	return repo, nil
+	return d.ensureRepoReady(ctx, workspace, repo)
 }
 func directTaskRepos(repos []RepoData, tokens map[string]string) []RepoData {
 	if len(tokens) == 0 {
