@@ -263,8 +263,14 @@ def call_tool(name, arguments, username, password):
     try:
         if name == 'ones_search_tasks':
             return _ones.run(username, password, keyword or '', arguments.get('mine', False), arguments.get('team'))
-        if name in ('confluence_search_pages', 'confluence_get_page'):
-            return _confluence_query(username, password, keyword, arguments.get('page_id'))
+        if name == 'confluence_search_pages':
+            return _confluence_query(username, password, keyword, None)
+        if name == 'confluence_get_page':
+            return _confluence_query(username, password, None, arguments.get('page_id'))
+        if name == 'sonarqube_search_projects':
+            return _sonar.run_query(username, password, keyword, None)
+        if name == 'sonarqube_get_quality_gate':
+            return _sonar.run_query(username, password, None, arguments.get('project_key'))
 
         if name == 'gitlab_whoami':
             return _gitlab.whoami(username, password)
@@ -342,8 +348,8 @@ def call_tool(name, arguments, username, password):
                                          description=arguments.get('description'), testing_done=arguments.get('testing_done'),
                                          target_people=arguments.get('target_people'), bugs_closed=arguments.get('bugs_closed'),
                                          publish=bool(arguments.get('publish')), confirm=bool(arguments.get('confirm')))
-        return _sonar.run_query(username, password, keyword, arguments.get('project_key'))
-    except (_devops.QueryError, _gitlab.QueryError) as exc:
+        raise ToolInputError('Unknown query tool.')
+    except (_ones.QueryError, _confluence.QueryError, _sonar.QueryError, _devops.QueryError, _gitlab.QueryError) as exc:
         raise ToolExecutionError(str(exc)) from None
     except Exception:
         # HTTP, TLS and parsing errors can contain private URLs, credentials,

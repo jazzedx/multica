@@ -126,12 +126,13 @@ func TestWorkspaceRelayGitTaskScope(t *testing.T) {
 			t.Fatal("missing chat project credential", err)
 		}
 		f.Exec(t, "UPDATE chat_session SET project_id=NULL WHERE id=$1", chat)
-		if _, err := h.currentGitProject(ctx, live); err == nil {
-			t.Fatal("chat without project obtained workspace repos")
+		workspaceCtx, err := h.currentGitProject(ctx, live)
+		if err != nil || len(workspaceCtx.Repos) != 1 || workspaceCtx.Repos[0].URL != "https://git.example.test/team/repo.git" {
+			t.Fatal("chat without project should fall back to workspace repos", err, workspaceCtx.Repos)
 		}
 		result = AgentTaskResponse{WorkspaceID: ws}
-		if err := h.addRelayGitForClaim(ctx, row, claimProjectContext{Repos: project.Repos}, &result); err != nil || len(result.Repos) != 0 || len(result.RelayGitTokens) != 0 {
-			t.Fatal("chat without project received checkout", err)
+		if err := h.addRelayGitForClaim(ctx, row, workspaceCtx, &result); err != nil || len(result.Repos) != 1 || len(result.RelayGitTokens) != 1 {
+			t.Fatal("chat without project should receive workspace relay checkout", err, len(result.Repos), len(result.RelayGitTokens))
 		}
 	})
 	call("team/repo", token, 502)

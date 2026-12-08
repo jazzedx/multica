@@ -41,6 +41,7 @@ func TestRelayIssuePrincipal(t *testing.T) {
 		{"delegated assignment before issue row", testutil.Cols{"originator_source": "delegation", "delegated_from_task_id": uuid.NewString(), "initiator_user_id": nil, "trigger_evidence_kind": "issue_assignment", "trigger_evidence_ref_id": uuid.NewString(), "issue_id": uuid.NewString()}, true},
 		{"rerun without issue evidence", testutil.Cols{"rerun_of_task_id": uuid.NewString()}, false},
 		{"member issue rerun", testutil.Cols{"rerun_of_task_id": uuid.NewString(), "trigger_evidence_kind": "issue_assignment", "trigger_evidence_ref_id": issue}, true},
+		{"member issue rerun from comment task", testutil.Cols{"rerun_of_task_id": uuid.NewString(), "trigger_evidence_kind": "issue_assignment", "trigger_evidence_ref_id": issue, "trigger_comment_id": comment}, true},
 		{"member comment", testutil.Cols{"initiator_user_id": nil, "trigger_comment_id": comment, "trigger_evidence_kind": "comment", "trigger_evidence_ref_id": comment}, true},
 		{"manual issue work", testutil.Cols{"initiator_user_id": nil, "trigger_evidence_kind": nil, "trigger_evidence_ref_id": nil, "trigger_comment_id": nil}, true},
 		{"another issue comment", testutil.Cols{"trigger_comment_id": unrelated, "trigger_evidence_kind": "comment", "trigger_evidence_ref_id": unrelated}, false},

@@ -69,7 +69,7 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 			continue
 		}
 		replacements[repo.URL] = ""
-		if !ok || h.RelaySessions == nil || task.ChatSessionID.Valid && project.ProjectID == "" {
+		if !ok || h.RelaySessions == nil {
 			continue
 		}
 		run, checked := byMode[conn.AuthMode]
@@ -158,7 +158,7 @@ func (h *Handler) currentGitProject(ctx context.Context, run poissonRun) (claimP
 			return claimProjectContext{}, unavailable
 		}
 		projectID, err = h.chatRunProjectID(ctx, session, task, agent.OwnerID)
-		if err != nil || !projectID.Valid {
+		if err != nil {
 			return claimProjectContext{}, unavailable
 		}
 	case task.IssueID.Valid:

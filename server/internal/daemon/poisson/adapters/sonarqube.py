@@ -72,10 +72,18 @@ def get_json(opener, path):
 
 
 def _identity_matches(username, candidate):
-    return isinstance(candidate, str) and (
+    return isinstance(candidate, str) and candidate and (
         candidate == username
         or (candidate.isascii() and username.isascii() and candidate.lower() == username.lower())
     )
+
+
+def _login_name(username):
+    if "@" in username:
+        return username.split("@", 1)[0]
+    if "\\" in username:
+        return username.rsplit("\\", 1)[-1]
+    return username
 
 
 def query_projects(get, username, keyword, detail=None):
@@ -192,7 +200,7 @@ def run_query(username, password, keyword, detail):
         NoRedirect(), urllib.request.HTTPCookieProcessor(cookies),
     )
     try:
-        form = urlencode({"login": username, "password": password}).encode("ascii")
+        form = urlencode({"login": _login_name(username), "password": password}).encode("ascii")
         fetch(opener, "/api/authentication/login", form)
         if not list(cookies):
             raise QueryError("SonarQube login returned no session cookie.")

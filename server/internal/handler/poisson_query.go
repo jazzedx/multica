@@ -85,7 +85,52 @@ func (h *Handler) relayTaskPrincipalForClaim(ctx context.Context, task db.AgentT
 	if run, ok := h.relayDelegatedIssuePrincipalFromTask(ctx, task, bound); ok {
 		return run, true
 	}
+	if run, ok := h.relayMemberIssueRerunPrincipalFromTask(ctx, task, bound); ok {
+		return run, true
+	}
 	return h.relayIssueCommentPrincipalFromTask(ctx, task, bound)
+}
+
+// relayMemberIssueRerunPrincipalFromTask authorizes personal relay for a
+// member-initiated issue rerun. Rerun rows reset trigger_evidence_kind to
+// issue_assignment but may retain trigger_comment_id from the source comment
+// task; memberRelayIssueRerunEvidence must not treat that lineage as a live
+// comment trigger.
+func (h *Handler) relayMemberIssueRerunPrincipalFromTask(ctx context.Context, task db.AgentTaskQueue, bound poissonRun) (poissonRun, bool) {
+	if !relayClaimBoundToTask(task, bound) || !task.IssueID.Valid || !task.OriginatorUserID.Valid {
+		return poissonRun{}, false
+	}
+	if task.OriginatorSource.String != "direct_human" || !task.RerunOfTaskID.Valid || task.RetryOfTaskID.Valid {
+		return poissonRun{}, false
+	}
+	if !task.InitiatorUserID.Valid || uuidToString(task.InitiatorUserID) != uuidToString(task.OriginatorUserID) {
+		return poissonRun{}, false
+	}
+	if !task.AccountableUserID.Valid || uuidToString(task.AccountableUserID) != uuidToString(task.OriginatorUserID) {
+		return poissonRun{}, false
+	}
+	if task.AutopilotRunID.Valid || task.RuleVersionID.Valid || task.SquadID.Valid ||
+		task.ParentTaskID.Valid || task.EscalationForTaskID.Valid || task.DelegatedFromTaskID.Valid {
+		return poissonRun{}, false
+	}
+	if task.TriggerEvidenceKind.String != "issue_assignment" {
+		return poissonRun{}, false
+	}
+	if uuidToString(task.TriggerEvidenceRefID) != uuidToString(task.IssueID) {
+		return poissonRun{}, false
+	}
+	var assigneeType string
+	var assigneeID pgtype.UUID
+	err := h.DB.QueryRow(ctx, `SELECT assignee_type, assignee_id FROM issue
+		WHERE id=$1 AND workspace_id=$2`,
+		task.IssueID, parseUUID(bound.Workspace)).Scan(&assigneeType, &assigneeID)
+	if err != nil || assigneeType != "agent" || uuidToString(assigneeID) != bound.Agent {
+		return poissonRun{}, false
+	}
+	run := bound
+	run.User = uuidToString(task.OriginatorUserID)
+	run.Issue = uuidToString(task.IssueID)
+	return h.acceptPoissonRun(ctx, run)
 }
 
 // relayIssueCommentPrincipalFromTask authorizes personal relay for a
@@ -236,7 +281,7 @@ const memberRelayIssueRerunEvidence = `
  AND t.accountable_user_id IS NOT NULL AND t.accountable_user_id=t.originator_user_id
  AND t.autopilot_run_id IS NULL AND t.rule_version_id IS NULL AND t.squad_id IS NULL
  AND t.parent_task_id IS NULL AND t.escalation_for_task_id IS NULL AND t.delegated_from_task_id IS NULL
- AND t.trigger_evidence_kind='issue_assignment' AND t.trigger_comment_id IS NULL
+ AND t.trigger_evidence_kind='issue_assignment'
  AND t.trigger_evidence_ref_id=COALESCE(i.id, t.issue_id)
  AND i.id IS NOT NULL AND i.assignee_type='agent' AND i.assignee_id=a.id`
 

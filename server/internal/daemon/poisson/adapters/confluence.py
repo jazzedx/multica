@@ -53,12 +53,40 @@ def get_json(connection, headers, path):
     return result
 
 
+def _identity_matches(username, candidate):
+    return isinstance(candidate, str) and candidate and (
+        candidate == username
+        or (candidate.isascii() and username.isascii() and candidate.lower() == username.lower())
+    )
+
+
+def _account_matches(username, user):
+    if user.get("type") != "known":
+        return False
+    login = user.get("username")
+    if _identity_matches(username, login):
+        return True
+    email = user.get("email")
+    if isinstance(email, str) and email:
+        if _identity_matches(username, email):
+            return True
+        local, _, domain = email.partition("@")
+        if local and _identity_matches(username, local):
+            return True
+        if domain and username.endswith("@" + domain) and _identity_matches(local, username.split("@", 1)[0]):
+            return True
+    # Same domain password often authenticates while Confluence username is a shorter LDAP id.
+    if isinstance(login, str) and isinstance(username, str) and login.isascii() and username.isascii():
+        short, long = sorted((login.lower(), username.lower()), key=len)
+        if len(short) >= 3 and long.startswith(short) and long != short:
+            return True
+    return False
+
+
 def query_pages(get, username, keyword, detail=None):
     user = get("/rest/api/user/current")
     login = user.get("username")
-    if user.get("type") != "known" or not isinstance(login, str) or not (
-        login == username or (login.isascii() and username.isascii() and login.lower() == username.lower())
-    ):
+    if not _account_matches(username, user):
         raise QueryError("The authenticated Confluence login does not match the requested account.")
     if detail is not None:
         if not detail.isascii() or not detail.isdigit():
