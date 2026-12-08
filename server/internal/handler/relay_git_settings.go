@@ -42,8 +42,8 @@ func (h *Handler) relayGitSecret(w http.ResponseWriter, mode string, supplied *s
 
 func (h *Handler) createRelayVCS(w http.ResponseWriter, r *http.Request, workspace pgtype.UUID, req connectVCSRequest, id pgtype.UUID) {
 	target := vcs.NormalizeInstanceURL(req.InstanceURL)
-	if req.Provider != "gitlab" || !relayHTTPS(target) {
-		writeError(w, 400, "relay requires an HTTPS GitLab instance")
+	if !relayGitProvider(req.Provider) || !relayVCSInstanceURL(req.Provider, target) {
+		writeError(w, 400, "relay requires a supported Git host instance URL")
 		return
 	}
 	mode := req.AuthMode
@@ -143,8 +143,8 @@ func (h *Handler) UpdateVCSRelay(w http.ResponseWriter, r *http.Request) {
 	if req.AuthMode != nil {
 		mode = *req.AuthMode
 	}
-	if relayID.Valid && (conn.Provider != "gitlab" || !relayHTTPS(conn.InstanceUrl)) || !relayID.Valid && mode == "personal" {
-		writeError(w, 400, "invalid GitLab binding")
+	if relayID.Valid && (!relayGitProvider(conn.Provider) || !relayVCSInstanceURL(conn.Provider, conn.InstanceUrl)) || !relayID.Valid && mode == "personal" {
+		writeError(w, 400, "invalid Git relay binding")
 		return
 	}
 	if !checkRelayBinding(w, ctx, q, ws, relayID) {

@@ -64,8 +64,8 @@ func gitExchange(r *http.Request, path string) (op, repo, media string) {
 }
 func (h *Handler) relayGitConnection(w http.ResponseWriter, r *http.Request, ws, id pgtype.UUID) (db.VcsConnection, bool) {
 	conn, err := h.Queries.GetVCSConnectionByID(r.Context(), id)
-	if err != nil || conn.WorkspaceID != ws || !conn.RelayID.Valid || conn.Provider != "gitlab" {
-		writeError(w, 404, "GitLab relay connection not found")
+	if err != nil || conn.WorkspaceID != ws || !conn.RelayID.Valid || !relayGitProvider(conn.Provider) {
+		writeError(w, 404, "Git relay connection not found")
 		return conn, false
 	}
 	return conn, true
@@ -113,7 +113,15 @@ func (h *Handler) relayGitAuth(ctx context.Context, conn db.VcsConnection, user 
 		}
 		auth.Username, auth.Secret, err = h.PoissonAccounts.Get(ctx, user)
 	case "fixed":
-		auth.Username = "oauth2"
+		switch conn.Provider {
+		case "gitea", "forgejo":
+			auth.Username = strings.TrimSpace(conn.AccountLogin)
+			if auth.Username == "" {
+				auth.Username = "oauth2"
+			}
+		default:
+			auth.Username = "oauth2"
+		}
 		auth.Secret, err = h.openVCSSecret(conn.AccessTokenEncrypted)
 	default:
 		return relay.Auth{}, errors.New("invalid authentication mode")

@@ -42,7 +42,7 @@ func relayGitKey() ([]byte, error) {
 }
 func boundGitRepo(conns []db.VcsConnection, raw string) (db.VcsConnection, string, bool) {
 	c, ok := matchingCodeHost(conns, raw)
-	if !ok || !c.RelayID.Valid || c.Provider != "gitlab" || !relayHTTPS(raw) {
+	if !ok || !c.RelayID.Valid || !relayGitProvider(c.Provider) || !relayVCSInstanceURL(c.Provider, c.InstanceUrl) || !relayVCSInstanceURL(c.Provider, raw) {
 		return c, "", false
 	}
 	target, _ := url.Parse(c.InstanceUrl)

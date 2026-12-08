@@ -117,6 +117,24 @@ const directRelayIssueEvidence = `
                    AND c.workspace_id=i.workspace_id AND c.author_type='member' AND c.author_id=t.originator_user_id
                    AND c.source_task_id IS NULL AND c.via_plugin_id IS NULL AND c.deleted_at IS NULL)))`
 
+// Worker tasks delegated from a leader keep the accountable human on the row.
+// Personal relay MCP/Git credentials follow that human without treating the run
+// as an automatic or trigger-owned execution.
+const delegatedRelayIssueEvidence = `
+ AND t.originator_source='delegation'
+ AND t.delegated_from_task_id IS NOT NULL
+ AND t.accountable_user_id IS NOT NULL
+ AND t.originator_user_id=t.accountable_user_id
+ AND t.autopilot_run_id IS NULL AND t.rule_version_id IS NULL AND t.squad_id IS NULL
+ AND t.parent_task_id IS NULL AND t.escalation_for_task_id IS NULL
+ AND t.rerun_of_task_id IS NULL AND t.retry_of_task_id IS NULL
+ AND ((t.trigger_evidence_kind='issue_assignment' AND t.trigger_evidence_ref_id=i.id
+       AND t.trigger_comment_id IS NULL
+       AND i.assignee_type='agent' AND i.assignee_id=a.id)
+   OR (t.trigger_evidence_kind='comment' AND t.trigger_comment_id=t.trigger_evidence_ref_id
+       AND EXISTS (SELECT 1 FROM comment c WHERE c.id=t.trigger_comment_id AND c.issue_id=i.id
+                   AND c.workspace_id=i.workspace_id AND c.deleted_at IS NULL AND c.via_plugin_id IS NULL)))`
+
 func (h *Handler) poissonIssueRun(ctx context.Context, taskID string, requireDirectMember bool) (poissonRun, bool) {
 	var run poissonRun
 	var projectID, ownerID pgtype.UUID
@@ -129,7 +147,7 @@ func (h *Handler) poissonIssueRun(ctx context.Context, taskID string, requireDir
 		AND t.channel_context_revision IS NULL
 		AND NOT EXISTS (SELECT 1 FROM channel_task_delivery d WHERE d.task_id=t.id)`
 	if requireDirectMember {
-		query += directRelayIssueEvidence
+		query += ` AND ((` + strings.TrimPrefix(directRelayIssueEvidence, " AND ") + `) OR (` + strings.TrimPrefix(delegatedRelayIssueEvidence, " AND ") + `))`
 	}
 	err := h.DB.QueryRow(ctx, query, taskID).Scan(&run.Task, &run.User, &run.Workspace, &run.Agent, &run.Issue, &run.Runtime, &run.Dispatch, &projectID, &ownerID)
 	if err != nil {

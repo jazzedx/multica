@@ -29,7 +29,7 @@ type UpstreamError struct{ Status int }
 func (err *UpstreamError) Error() string { return fmt.Sprintf("GitLab returned HTTP %d", err.Status) }
 
 func validInstance(instance *url.URL) bool {
-	return instance != nil && instance.Scheme == "https" && instance.Hostname() != "" && instance.User == nil && instance.RawQuery == "" && instance.Fragment == "" && instance.Opaque == ""
+	return instance != nil && (instance.Scheme == "https" || instance.Scheme == "http") && instance.Hostname() != "" && instance.User == nil && instance.RawQuery == "" && instance.Fragment == "" && instance.Opaque == ""
 }
 
 func validProject(repository string) bool {

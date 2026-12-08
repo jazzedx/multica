@@ -46,6 +46,27 @@ func relayHTTPS(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Fragment == "" && u.RawQuery == "" && !u.ForceQuery && !strings.ContainsAny(raw, "\\\r\n")
 }
+
+func relayGitProvider(provider string) bool {
+	switch provider {
+	case "gitlab", "gitea", "forgejo":
+		return true
+	default:
+		return false
+	}
+}
+
+func relayVCSInstanceURL(provider, raw string) bool {
+	if !relayGitProvider(provider) {
+		return false
+	}
+	if provider == "gitlab" {
+		return relayHTTPS(raw)
+	}
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil && u.Fragment == "" && u.RawQuery == "" && !u.ForceQuery && !strings.ContainsAny(raw, "\\\r\n")
+}
+
 func checkRelayMCPConfig(w http.ResponseWriter, config json.RawMessage, id pgtype.UUID, personal bool) bool {
 	transport := mcpTransportOf(config)
 	if !id.Valid {
