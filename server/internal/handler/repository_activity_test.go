@@ -60,6 +60,23 @@ func TestRepositoryActivityNullableOverview(t *testing.T) {
 	check(activityOverview(repoactivity.History{Partial: true}, a)["summary"], counts, "0 0 0 0 0 0")
 }
 
+func TestRepositoryActivityBucketsHonorTimezone(t *testing.T) {
+	var hist repoactivity.History
+	if err := json.Unmarshal([]byte(`{"commits":[{"committed_at":"2026-01-01T16:00:00Z","author":"A","additions":1}]}`), &hist); err != nil {
+		t.Fatal(err)
+	}
+	a := activityQuery{page: 1, size: 20}
+	utcBuckets := activityOverview(hist, a)["buckets"].([]*activityBucket)
+	if len(utcBuckets) != 1 || utcBuckets[0].Date != "2026-01-01" {
+		t.Fatalf("UTC buckets = %#v, want 2026-01-01", utcBuckets)
+	}
+	a.tz = "Asia/Shanghai"
+	shBuckets := activityOverview(hist, a)["buckets"].([]*activityBucket)
+	if len(shBuckets) != 1 || shBuckets[0].Date != "2026-01-02" {
+		t.Fatalf("Asia/Shanghai buckets = %#v, want 2026-01-02", shBuckets)
+	}
+}
+
 func TestRepositoryActivityRoutes(t *testing.T) {
 	box := withVCSBox(t)
 	sha := strings.Repeat("a", 40)

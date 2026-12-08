@@ -14,6 +14,7 @@ import {
 import { ChevronRight, FileCode, FolderGit2 } from "@multica/ui/icons";
 import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
+import { useViewingTimezone } from "../common/use-viewing-timezone";
 import { AppLink, useNavigation } from "../navigation";
 import { Patch } from "./patch";
 import {
@@ -120,11 +121,14 @@ function RepositoryDashboard({
   const t = useResourceText();
   const { searchParams } = useNavigation();
   const { range, kind, update } = useFilters();
+  const viewTZ = useViewingTimezone();
   const pageParam = origin === "list" ? "listPage" : "page";
   const page = pageNumber(searchParams.get(pageParam));
   const ready = repositories.filter((r) => r.status === "ready");
   const client = useQueryClient();
-  const options = ready.map((r) => activityOptions(ws, r.id, range, page));
+  const options = ready.map((r) =>
+    activityOptions(ws, r.id, range, page, viewTZ),
+  );
   const timeline = useQueries({ queries: options });
   // Every page includes the full interval aggregates. Reuse a cached page for
   // the same workspace, repository and dates while the requested page loads.

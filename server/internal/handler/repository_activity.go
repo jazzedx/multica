@@ -25,6 +25,7 @@ func (h *Handler) RegisterRepositoryActivity(r chi.Router) {
 type activityQuery struct {
 	since, until time.Time
 	page, size   int
+	tz           string
 }
 
 func parseActivityQuery(q url.Values, detail bool, now time.Time) (activityQuery, bool) {
@@ -64,6 +65,11 @@ func parseActivityQuery(q url.Values, detail bool, now time.Time) (activityQuery
 			} else {
 				a.since = t.UTC()
 			}
+		case "tz":
+			if detail {
+				return a, false
+			}
+			a.tz = s
 		default:
 			return a, false
 		}
@@ -243,13 +249,25 @@ func (c *activityCounts) add(merge bool, adds, dels *int) {
 		c.CommitDeletions = addActivityLines(c.CommitDeletions, dels)
 	}
 }
+func activityLocation(tz string) *time.Location {
+	if tz == "" {
+		return time.UTC
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
 func activityOverview(hist repoactivity.History, a activityQuery) map[string]any {
+	loc := activityLocation(a.tz)
 	summary := emptyActivityCounts()
 	contributors := map[string]*activityContributor{}
 	days := map[string]*activityBucket{}
 	record := func(merge bool, date time.Time, author, kind, agent, id string, adds, dels *int) {
 		summary.add(merge, adds, dels)
-		day := date.UTC().Format(time.DateOnly)
+		day := date.In(loc).Format(time.DateOnly)
 		if days[day] == nil {
 			days[day] = &activityBucket{Date: day, activityCounts: emptyActivityCounts()}
 		}

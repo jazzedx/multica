@@ -11,6 +11,10 @@ vi.mock("@multica/core/api", () => ({
   api: { request: vi.fn(), listWorkspaceRelays: vi.fn() },
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
+vi.mock("../common/use-viewing-timezone", () => ({
+  useViewingTimezone: () => "UTC",
+}));
+vi.mock("../i18n/use-locale", () => ({ useLocale: () => "en" }));
 vi.mock("@multica/core/paths", () => ({
   useWorkspacePaths: () => ({
     settings: () => "/acme/settings",

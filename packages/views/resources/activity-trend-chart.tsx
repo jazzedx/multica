@@ -17,6 +17,10 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@multica/ui/components/ui/chart";
+import {
+  formatActivityChartDay,
+  formatActivityChartTooltipDay,
+} from "./activity-time";
 export type ModePoint = {
   date: string;
   values: (number | null)[];
@@ -30,17 +34,17 @@ function compactTick(value: number) {
   }).format(value);
 }
 
-function fullDateLabel(date: string) {
-  return `${date} (UTC)`;
-}
-
 export function ActivityTrendChart({
   mode,
   points,
+  locale,
+  timeZone,
   labels,
 }: {
   mode: "trend_events" | "trend_lines";
   points: ModePoint[];
+  locale: string;
+  timeZone: string;
   labels: {
     events: string;
     added: string;
@@ -59,7 +63,7 @@ export function ActivityTrendChart({
         const toPlot = (v: number | null) => v;
         return {
           date: p.date,
-          label: p.date.slice(5),
+          label: formatActivityChartDay(p.date, locale),
           events: toPlot(events),
           eventsLine: toPlot(events),
           added: toPlot(added),
@@ -67,7 +71,7 @@ export function ActivityTrendChart({
           total: toPlot(p.total),
         };
       }),
-    [mode, points],
+    [locale, mode, points],
   );
 
   const config = useMemo((): ChartConfig => {
@@ -128,7 +132,9 @@ export function ActivityTrendChart({
             <ChartTooltipContent
               labelFormatter={(_, payload) => {
                 const row = payload?.[0]?.payload as { date?: string } | undefined;
-                return row?.date ? fullDateLabel(row.date) : null;
+                return row?.date
+                  ? formatActivityChartTooltipDay(row.date, locale, timeZone)
+                  : null;
               }}
               formatter={(value, name) => {
                 const label =

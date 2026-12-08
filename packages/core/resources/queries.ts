@@ -48,14 +48,16 @@ export const activityOptions = (
   id: string,
   range: ActivityRange,
   page: number,
+  tz: string,
 ) => {
   const params = new URLSearchParams({
     ...range,
     page: String(page),
     per_page: "20",
+    tz,
   });
   return queryOptions({
-    queryKey: ["repository-activity", ws, id, range, page],
+    queryKey: ["repository-activity", ws, id, range, page, tz],
     queryFn: ({ signal }) =>
       read(`${repo(ws, id)}?${params}`, activitySchema, signal),
     enabled: !!ws && !!id,

@@ -3,6 +3,16 @@
 import { useEffect } from "react";
 import type { Repository, RepositoryActivity } from "@multica/core/resources";
 import { useWorkspacePaths } from "@multica/core/paths";
+import { useLocale } from "../i18n/use-locale";
+import { useViewingTimezone } from "../common/use-viewing-timezone";
+import {
+  calendarDateInTz,
+  formatActivityClock,
+  formatActivityDayHeading,
+  localCalendarDayRange,
+  shiftCalendarDay,
+  todayInTz,
+} from "./activity-time";
 import { Input } from "@multica/ui/components/ui/input";
 import { GitBranch, GitMerge } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
@@ -24,39 +34,27 @@ export type RepoData = { repository: Repository; data: RepositoryActivity };
 
 const presetDays = new Set([1, 3, 7, 30]);
 
-function utcDateString(date: Date) {
-  return date.toISOString().slice(0, 10);
-}
-
-function utcDayStart(dateStr: string) {
-  return new Date(`${dateStr}T00:00:00.000Z`);
-}
-
-function utcDayEnd(dateStr: string) {
-  return new Date(`${dateStr}T23:59:59.999Z`);
-}
-
-function parseUtcDate(dateStr: string | null) {
+function parseCalendarDate(dateStr: string | null) {
   if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
-  const date = utcDayStart(dateStr);
-  return Number.isNaN(date.getTime()) ? null : date;
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const date = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1));
+  return Number.isNaN(date.getTime()) ? null : dateStr;
 }
 
-function defaultCustomRange(until = new Date()) {
-  const end = new Date(until);
-  end.setUTCHours(23, 59, 59, 999);
-  const start = new Date(end);
-  start.setUTCDate(start.getUTCDate() - 6);
-  start.setUTCHours(0, 0, 0, 0);
+function defaultCustomRange(tz: string) {
+  const untilDate = todayInTz(tz);
+  const sinceDate = shiftCalendarDay(untilDate, -6);
+  const range = localCalendarDayRange(sinceDate, untilDate);
   return {
-    since: utcDateString(start),
-    until: utcDateString(end),
+    sinceDate,
+    untilDate,
     dayCount: 7,
-    range: { since: start.toISOString(), until: end.toISOString() },
+    range,
   };
 }
 
 export function useFilters() {
+  const viewTZ = useViewingTimezone();
   const nav = useNavigation();
   const params = nav.searchParams;
   const daysParam = params.get("days");
@@ -73,51 +71,52 @@ export function useFilters() {
     );
 
   if (daysParam === "custom") {
-    const sinceDate = params.get("since");
-    const untilDate = params.get("until");
-    const since = parseUtcDate(sinceDate);
-    const until = parseUtcDate(untilDate);
-    if (since && until && since.getTime() <= until.getTime()) {
-      const start = utcDayStart(utcDateString(since));
-      const end = utcDayEnd(utcDateString(until));
+    const sinceDate = parseCalendarDate(params.get("since"));
+    const untilDate = parseCalendarDate(params.get("until"));
+    if (sinceDate && untilDate && sinceDate <= untilDate) {
+      const range = localCalendarDayRange(sinceDate, untilDate);
+      const [sy, sm, sd] = sinceDate.split("-").map(Number);
+      const [ey, em, ed] = untilDate.split("-").map(Number);
       const dayCount =
-        Math.floor((end.getTime() - start.getTime()) / 86_400_000) + 1;
+        Math.floor(
+          (Date.UTC(ey ?? 1970, (em ?? 1) - 1, ed ?? 1) -
+            Date.UTC(sy ?? 1970, (sm ?? 1) - 1, sd ?? 1)) /
+            86_400_000,
+        ) + 1;
       return {
         period: "custom" as const,
         dayCount,
         kind,
-        range: { since: start.toISOString(), until: end.toISOString() },
-        sinceDate: utcDateString(start),
-        untilDate: utcDateString(end),
+        range,
+        sinceDate,
+        untilDate,
         update,
       };
     }
-    const fallback = defaultCustomRange();
+    const fallback = defaultCustomRange(viewTZ);
     return {
       period: "custom" as const,
       dayCount: fallback.dayCount,
       kind,
       range: fallback.range,
-      sinceDate: fallback.since,
-      untilDate: fallback.until,
+      sinceDate: fallback.sinceDate,
+      untilDate: fallback.untilDate,
       update,
     };
   }
 
   const parsed = Number(daysParam);
   const dayCount = presetDays.has(parsed) ? parsed : 7;
-  const until = new Date();
-  until.setUTCHours(23, 59, 59, 999);
-  const since = new Date(until);
-  since.setUTCDate(since.getUTCDate() - dayCount + 1);
-  since.setUTCHours(0, 0, 0, 0);
+  const untilDate = todayInTz(viewTZ);
+  const sinceDate = shiftCalendarDay(untilDate, -(dayCount - 1));
+  const range = localCalendarDayRange(sinceDate, untilDate);
   return {
     period: String(dayCount),
     dayCount,
     kind,
-    range: { since: since.toISOString(), until: until.toISOString() },
-    sinceDate: utcDateString(since),
-    untilDate: utcDateString(until),
+    range,
+    sinceDate,
+    untilDate,
     update,
   };
 }
@@ -303,6 +302,8 @@ export function Timeline({
   loading?: boolean;
 }) {
   const t = useResourceText();
+  const locale = useLocale();
+  const viewTZ = useViewingTimezone();
   const paths = useWorkspacePaths();
   const { searchParams } = useNavigation();
   const { kind, update } = useFilters();
@@ -372,13 +373,11 @@ export function Timeline({
       ) : (
         <div className={cn(panel, "overflow-hidden divide-y")}>
           {events.map((e, idx) => {
-            const date = new Date(e.time);
-            const day = date.toLocaleDateString(undefined, { timeZone: "UTC" });
+            const dayKey = calendarDateInTz(e.time, viewTZ);
+            const day = formatActivityDayHeading(e.time, locale, viewTZ);
             const first =
               idx === 0 ||
-              new Date(events[idx - 1]!.time).toLocaleDateString(undefined, {
-                timeZone: "UTC",
-              }) !== day;
+              calendarDateInTz(events[idx - 1]!.time, viewTZ) !== dayKey;
             const id = `activity-${e.repository.id}-${e.type}-${e.id}`;
             const Icon = e.type === "merge" ? GitMerge : GitBranch;
             const body = (
@@ -387,11 +386,7 @@ export function Timeline({
                   className="text-caption tabular-nums text-muted-foreground"
                   dateTime={e.time}
                 >
-                  {date.toLocaleTimeString(undefined, {
-                    timeZone: "UTC",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
+                  {formatActivityClock(e.time, locale, viewTZ)}
                 </time>
                 <Icon
                   className={cn(
@@ -419,7 +414,7 @@ export function Timeline({
               <div key={id}>
                 {first && (
                   <h3 className="bg-muted/40 px-4 py-1.5 text-caption font-medium text-muted-foreground">
-                    {`${day} (UTC)`}
+                    {day}
                   </h3>
                 )}
                 {e.sha ? (

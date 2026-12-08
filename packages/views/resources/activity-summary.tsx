@@ -4,6 +4,9 @@ import { useMemo, useState } from "react";
 import type { RepositoryActivity } from "@multica/core/resources";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
+import { useLocale } from "../i18n/use-locale";
+import { useViewingTimezone } from "../common/use-viewing-timezone";
+import { shiftCalendarDay, calendarDateInTz } from "./activity-time";
 import { ActivityTrendChart } from "./activity-trend-chart";
 import type { RepoData } from "./repository-activity";
 import { panel, useResourceText } from "./shared";
@@ -84,20 +87,22 @@ export function ActivityMetrics({
   since: string;
 }) {
   const t = useResourceText();
+  const locale = useLocale();
+  const viewTZ = useViewingTimezone();
   const [mode, setMode] = useState<Mode>("trend_events");
   const metrics = series[mode];
   const points = useMemo(
-    () =>
-      Array.from({ length: days }, (_, i) => {
-        const day = new Date(since);
-        day.setUTCDate(day.getUTCDate() + i);
-        const date = day.toISOString().slice(0, 10);
+    () => {
+      const firstDay = calendarDateInTz(since, viewTZ);
+      return Array.from({ length: days }, (_, i) => {
+        const date = shiftCalendarDay(firstDay, i);
         const values = metrics.map(({ keys }) =>
           aggregateKeys(rows, keys, date),
         );
         return { date, values, total: trendTotal(values) };
-      }),
-    [days, metrics, rows, since],
+      });
+    },
+    [days, metrics, rows, since, viewTZ],
   );
 
   const partial =
@@ -168,6 +173,8 @@ export function ActivityMetrics({
         <ActivityTrendChart
           mode={mode}
           points={points}
+          locale={locale}
+          timeZone={viewTZ}
           labels={{
             events: t("events"),
             added: t("added"),
