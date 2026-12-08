@@ -1,0 +1,7 @@
+# Site-specific overlay for vertex-harness.poissonsoft.com (not portable).
+services:
+  backend:
+    environment:
+      MULTICA_RELAY_PERSONAL_TARGETS: '{"a6ad3370-f94c-40bd-bdab-758d43008196":["https://gl.poissonsoft.com"]}'
+    volumes:
+      - /data/workspace/multica-private-config/account-key:/run/secrets/multica-poisson-account-key:ro
