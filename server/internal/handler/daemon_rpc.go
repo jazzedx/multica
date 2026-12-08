@@ -55,6 +55,23 @@ func (h *Handler) DaemonRPCHandler(ctx context.Context, identity daemonws.Client
 // tasks.claim request. Only the in-process RPC dispatcher can supply it.
 type secureDaemonClaimKey struct{}
 
+// attachHTTPSClaimIdentity lets the HTTP /tasks/claim fallbacks mint relay MCP/Git
+// on TLS-terminated daemon auth when WS RPC is unavailable. Poisson-services still
+// requires PersonalVerified from the WebSocket host-key handshake.
+func (h *Handler) attachHTTPSClaimIdentity(r *http.Request, runtimeIDs []string) *http.Request {
+	if _, ok := r.Context().Value(secureDaemonClaimKey{}).(daemonws.ClientIdentity); ok {
+		return r
+	}
+	if !h.PoissonRequestHTTPS(r) {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), secureDaemonClaimKey{}, daemonws.ClientIdentity{
+		SecureTransport: true,
+		DaemonID:        middleware.DaemonIDFromContext(r.Context()),
+		RuntimeIDs:      runtimeIDs,
+	}))
+}
+
 func (h *Handler) rpcClaimTasks(ctx context.Context, identity daemonws.ClientIdentity, body json.RawMessage) (int, json.RawMessage, error) {
 	if len(body) == 0 {
 		body = json.RawMessage("{}")

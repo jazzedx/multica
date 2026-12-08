@@ -2381,6 +2381,11 @@ func (h *Handler) ClaimTasksByRuntime(w http.ResponseWriter, r *http.Request) {
 		respondEmpty()
 		return
 	}
+	authorizedRuntimeIDs := make([]string, 0, len(authorized))
+	for _, id := range authorized {
+		authorizedRuntimeIDs = append(authorizedRuntimeIDs, uuidToString(id))
+	}
+	r = h.attachHTTPSClaimIdentity(r, authorizedRuntimeIDs)
 
 	// Restrict the force-recheck set (#7452) to runtimes this daemon is
 	// authorized for: an unknown or malformed id is skipped (matching this
@@ -4720,6 +4725,7 @@ func (h *Handler) ClaimTaskByRuntime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runtimeWorkspaceID := uuidToString(runtime.WorkspaceID)
+	r = h.attachHTTPSClaimIdentity(r, []string{runtimeID})
 	authMs = time.Since(start).Milliseconds()
 
 	claimStart := time.Now()
