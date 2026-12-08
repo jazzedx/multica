@@ -58,19 +58,12 @@ class FakeMultica:
 
 
 class SharedPublishTest(unittest.TestCase):
-    def test_personal_query_skills_publish_only_chat_dispatch(self):
-        for skill_name, tools in {
-            'ones-mcp': ['ones_search_tasks'],
-            'confluence-mcp': ['confluence_search_pages', 'confluence_get_page'],
-            'sonarqube-mcp': ['sonarqube_search_projects', 'sonarqube_get_quality_gate'],
-            'poissonsoft-devops': ['devops_check_logins', 'devops_list_apps', 'reviewboard_get_review', 'gitlab_list_projects'],
-        }.items():
-            with self.subTest(skill=skill_name):
-                skill = pub.load_skill(skill_name, '')
-                self.assertEqual(skill['files'], [])
-                self.assertIn('poisson-services', skill['content'])
-                for tool in tools:
-                    self.assertIn(tool, skill['content'])
+    def test_removed_mcp_skills_excluded_from_publish_set(self):
+        roles = pub.read_json(PROJECT / "agents/roles.json")
+        names = {name for role in roles for name in role["skills"]}
+        self.assertFalse(names & pub.REMOVED_SKILLS)
+        for role in roles:
+            self.assertIn("mcp_servers", role)
 
     def test_lifecycle_idempotency_and_private_roster(self):
         api = FakeMultica()

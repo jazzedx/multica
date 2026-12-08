@@ -18,10 +18,18 @@ MARKER = "vertex-dev-harness-multica"
 SHARED_MARKER = f"<!-- {MARKER}:shared-native -->"
 RUNTIME_FIELDS = ("runtime_id", "model", "thinking_level", "max_concurrent_tasks", "service_tier")
 IDENTITY = (
-    "以请求人自己的泊松域账号操作。ONES 工作项、Confluence 页面和 SonarQube 项目查询按对应技能执行。"
-    "只在请求人当前私聊调用本轮 poisson-services 工具，参数只传查询条件。工具缺失时报告阻塞。"
-    "只向请求者返回该账号有权查看的结果。失败时报告具体步骤，工单、日志和回复不复制密码或令牌。"
+    "以请求人自己的泊松域账号操作。ONES / Confluence / SonarQube 通过智能体已绑定的工作区中转 MCP 工具查询"
+    "（ones、ones-plus、confluence、sonarqube），在私聊或工单任务中只传查询条件，不索取凭据。"
+    "工具未注入或调用失败时报告具体阻塞。只向请求者返回该账号有权查看的结果；日志与回复不复制密码或令牌。"
 )
+
+MCP_SERVER_NAMES = {
+    "ones": "99352c9b-d2cc-4dd6-a263-d83f0373b59d",
+    "ones-plus": "176546b9-3a18-44b3-aa82-180f3cdd2b16",
+    "confluence": "f762a96f-9a16-40fd-ad86-0c3bf1fd2ab2",
+    "sonarqube": "977f3d5d-8992-449b-8d53-9fdba0a9fb22",
+}
+REMOVED_SKILLS = frozenset({"ones-mcp", "ones-mcp-plus", "confluence-mcp", "sonarqube-mcp"})
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -93,7 +101,7 @@ def skill_source(name):
         raise RuntimeError(f"技能目录不存在或缺 SKILL.md：{name}")
     files = []
     # Personal query implementations are used by the server-side broker only.
-    attachments = () if name in {"ones-mcp", "confluence-mcp", "sonarqube-mcp"} else sorted(directory.rglob("*"))
+    attachments = sorted(directory.rglob("*"))
     for path in attachments:
         if path.is_file() and not path.is_symlink() and path.name != "SKILL.md":
             rel = path.relative_to(directory)
@@ -175,6 +183,53 @@ def agent_instructions(role, protocol):
     if role["role"] == "leader":
         instructions += f"\n\n{protocol}"
     return instructions
+
+
+def publish_mcp_bindings(api, workspace_id, roles, agents, apply):
+    """Bind workspace relay MCP servers listed on each role (by server name)."""
+    library = indexed(api.request("GET", f"/api/workspaces/{workspace_id}/mcp-servers"), "name")
+    for role in roles:
+        desired_names = role.get("mcp_servers") or []
+        agent_id = agents[role["name"]]
+        base = f"/api/agents/{agent_id}/mcp-servers"
+        current = {item["name"]: item for item in api.request("GET", base)}
+        want_names = set(desired_names)
+        for name in desired_names:
+            if name not in library:
+                raise RuntimeError(f"工作区未配置 MCP 服务器：{name}")
+        if apply:
+            for name, item in list(current.items()):
+                if name not in want_names:
+                    api.request("DELETE", f"{base}/{item['id']}")
+            for name in desired_names:
+                if name not in current:
+                    api.request("POST", base, {"server_id": library[name]["id"]})
+                elif not current[name].get("enabled", True):
+                    api.request("PUT", f"{base}/{library[name]['id']}/enabled", {"enabled": True})
+        observed = {item["name"]: item for item in api.request("GET", base)}
+        if set(observed) != want_names or any(not observed[n].get("enabled", True) for n in want_names):
+            raise RuntimeError(f"智能体 {role['name']} MCP 绑定读回失败")
+        print(f"MCP {role['name']} · {', '.join(desired_names) or '无'}", flush=True)
+
+
+def archive_removed_skills(api, apply, *, expect_absent=False):
+    existing = indexed(api.request("GET", "/api/skills"))
+    for name in sorted(REMOVED_SKILLS):
+        entry = existing.get(name)
+        if entry is None:
+            if expect_absent:
+                continue
+            continue
+        managed = (entry.get("config") or {}).get("managed_by") == MARKER
+        if not managed:
+            raise RuntimeError(f"技能 {name} 非本发布包管理，请手工处理")
+        if expect_absent:
+            raise RuntimeError(f"技能 {name} 仍存在于工作区，应已删除")
+        if apply:
+            api.request("DELETE", f"/api/skills/{entry['id']}")
+            print(f"已删除技能 {name}", flush=True)
+        else:
+            raise RuntimeError(f"计划删除技能：{name}（使用 apply 执行）")
 
 
 def publish_agents(api, roles, skills, settings, protocol, apply):
@@ -402,7 +457,8 @@ def main():
     roles = read_json(PROJECT / "agents/roles.json")
     protocol = (PROJECT / "harness-protocol.md").read_text(encoding="utf-8").strip()
     if not is_shared:
-        specs = {name: load_skill(name, protocol) for name in sorted({name for role in roles for name in role["skills"]})}
+        skill_names = {name for role in roles for name in role["skills"]} - REMOVED_SKILLS
+        specs = {name: load_skill(name, protocol) for name in sorted(skill_names)}
     if args.mode == "plan":
         print(f"{config['workspace']} / {config['squad']['name']} · {len(roles)} 个智能体 · {len(specs)} 个技能")
         for name, spec in specs.items():
@@ -439,6 +495,11 @@ def main():
     apply = args.mode == "apply"
     ids = publish_skills(api, specs, apply)
     agents = publish_agents(api, roles, ids, settings, protocol, apply)
+    publish_mcp_bindings(api, workspace["id"], roles, agents, apply)
+    if args.mode == "verify":
+        archive_removed_skills(api, False, expect_absent=True)
+    elif apply:
+        archive_removed_skills(api, True)
     publish_squad(api, config["squad"], roles, agents, protocol, apply)
     bind_repo(api, workspace, config["development"], apply)
 

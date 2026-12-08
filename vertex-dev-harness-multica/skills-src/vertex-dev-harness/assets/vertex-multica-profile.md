@@ -46,7 +46,7 @@ GitLab 以 `https://gl.poissonsoft.com/<项目路径>.git` 的实际地址为准
 
 ## 领域技能路由
 
-阶段技能使用小队角色所绑定的 Multica Skills。地址查询使用 `vertex-env-mangement`，Gitea 提交使用 `vertex-code-submit`，GitLab 同步使用 `vertex-code-sync`。项目特有技能和工具以目标子仓库的规则为准。在发起人当前私聊按三个服务技能调用本轮 `poisson-services` 查询工作项、页面、项目与默认分支质量门。
+阶段技能使用小队角色所绑定的 Multica Skills。地址查询使用 `vertex-env-mangement`，Gitea 提交使用 `vertex-code-submit`，GitLab 同步使用 `vertex-code-sync`。项目特有技能和工具以目标子仓库的规则为准。ONES / Confluence / SonarQube 查询使用各角色已绑定的工作区 MCP 工具（`ones`、`ones-plus`、`confluence`、`sonarqube`），在私聊或工单任务中执行。
 
 ## 提交与评审
 
@@ -64,7 +64,7 @@ GitLab 以 `https://gl.poissonsoft.com/<项目路径>.git` 的实际地址为准
 
 ## 代码审计
 
-可选，默认跳过。用户选择时基于本轮差异核对代码质量、规范、许可证、自主可控和安全。按 `sonarqube-mcp` 查询项目与默认分支质量门；需要其他 SonarQube 数据时说明本轮工具覆盖范围。
+可选，默认跳过。用户选择时基于本轮差异核对代码质量、规范、许可证、自主可控和安全。按绑定的 `sonarqube` MCP 查询项目与默认分支质量门；需要其他 SonarQube 数据时说明本轮工具覆盖范围。
 
 ## 安全规则
 

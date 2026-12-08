@@ -38,6 +38,6 @@ Vertex Harness 队长接收需求，代表小队与请求人对齐和答复。�
 
 ## 个人身份
 
-ONES、Confluence 和 SonarQube 的个人查询在请求人当前 Multica 私聊中进行。按对应技能调用本轮 `poisson-services` 工具，只传查询条件。身份来自服务端记录的发起人。结果留在本人私聊，工单只记录请求人授权共享的内容。
+ONES、Confluence 和 SonarQube 使用智能体已绑定的工作区中转 MCP（`ones`、`ones-plus`、`confluence`、`sonarqube`）。在私聊或工单任务中只传查询条件；身份由服务端按发起人注入泊松域账号。结果按授权范围返回，工单只记录可共享摘要。
 
 本轮缺少工具时报告工具名。未绑定或认证失效时，请本人在可信 Multica 入口的「个人设置 → 泊松域账号」更新绑定并开始新运行。禁止从聊天、文件、终端、环境变量或其他连接取得凭据或代查。GitLab 同步按 `vertex-code-sync` 执行。Review Board 与 DevOps 按该技能的评审与构建交接处理。
