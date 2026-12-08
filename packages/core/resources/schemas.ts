@@ -13,6 +13,7 @@ export type ConnectionInput = {
   port: number;
   username: string;
   auth_type: AuthType;
+  relay_id?: string | null;
   secret?: string;
   host_fingerprint?: string;
   root_path?: string;
@@ -26,6 +27,7 @@ export const serverSchema = z.object({
   port: count,
   username: z.string().default(""),
   auth_type: z.enum(["password", "private_key", "unknown"]).catch("unknown"),
+  relay_id: z.string().min(1).nullable().default(null),
   host_fingerprint: optionalText,
   root_path: optionalText,
   has_secret: z.boolean().default(false),

@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "Resumen",
     "repositories": "Repositorios",
     "servers": "Servidores",
     "inbox": "Bandeja de entrada",
@@ -100,10 +101,12 @@
     "close": "Cerrar"
   },
   "spaces": {
+    "boards": "Tableros",
     "work": "Trabajo",
     "team": "Equipo"
   },
   "rail": {
+    "boards": "Tableros",
     "repositories": "Repos",
     "servers": "Serv.",
     "label": "Navegación de la app",

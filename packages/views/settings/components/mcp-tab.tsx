@@ -28,8 +28,11 @@ import {
   useUpdateWorkspaceMcpServer,
 } from "@multica/core/workspace/mutations";
 import type { WorkspaceMcpServer } from "@multica/core/types";
+import { AccessSettingsDialog, RelayAccessFields, AccessSummary, directAccess, useValidateRelay } from "./relay-access";
 import { McpServerDialog } from "../../agents/components/tabs/mcp-server-dialog";
 import type { ManagedMcpServer } from "../../agents/components/tabs/mcp-config-model";
+import { adapterLabels } from "../../common/mcp-transport";
+import { SettingsCopyButton } from "./settings-copy-button";
 import { McpServerRow } from "../../common/mcp-server-row";
 import { useT } from "../../i18n";
 import {
@@ -57,10 +60,15 @@ import { settingsHref } from "./settings-navigation";
  *    complete configuration again. Renaming stays separate and never touches
  *    the write-only entry.
  */
+function supportsRelay(config: Record<string, unknown>) {
+  return config.type === "relay-adapter" || (!config.command && typeof config.url === "string" && /^https:\/\//i.test(config.url));
+}
+
 export function McpTab() {
   const { t } = useT("settings");
   const workspace = useCurrentWorkspace();
   const wsId = workspace?.id ?? "";
+  const validateRelay = useValidateRelay(wsId);
   const currentMember = useCurrentMember(wsId);
   const canManage =
     currentMember.role === "owner" || currentMember.role === "admin";
@@ -76,6 +84,8 @@ export function McpTab() {
     [servers],
   );
 
+  const [access, setAccess] = useState(directAccess);
+  const [routingServer, setRoutingServer] = useState<WorkspaceMcpServer | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingServer, setEditingServer] = useState<WorkspaceMcpServer | null>(
     null,
@@ -117,7 +127,14 @@ export function McpTab() {
       if (editingServer) {
         await updateServer.mutateAsync({ serverId: editingServer.id, config });
       } else {
-        await createServer.mutateAsync({ name, config });
+        if (config.type === "relay-adapter" && !access.relayId) throw new Error(t(($) => $.relays.choose));
+        const relayId = supportsRelay(config) ? access.relayId : null;
+        await validateRelay(relayId);
+        await createServer.mutateAsync({
+          name,
+          config,
+          ...(relayId ? { relay_id: relayId, personal_auth: access.personal } : {}),
+        });
       }
       toast.success(
         editingServer
@@ -223,6 +240,7 @@ export function McpTab() {
               onClick={() => {
                 cancelRename();
                 setEditingServer(null);
+                setAccess(directAccess);
                 setEditorOpen(true);
               }}
             >
@@ -258,13 +276,25 @@ export function McpTab() {
                         ? t(($) => $.mcp_usage.agent_count, { count: server.agent_count })
                         : t(($) => $.mcp_usage.none)
                   }
-                  status={
-                    server.enabled === false ? (
+                  accessAction={<>
+                    {server.relay_id && (
+                      <SettingsCopyButton value={server.id} label={t(($) => $.relays.copy_resource_id, { name: server.name })} />
+                    )}
+                    {canManage && (server.relay_id || ["http", "sse", "relay-adapter"].includes(server.transport)) && (
+                      <Button type="button" size="sm" variant="ghost" disabled={renamePending} aria-label={`${t(($) => $.relays.edit)} ${server.name}`} onClick={() => setRoutingServer(server)}>
+                        {t(($) => $.relays.edit)}
+                      </Button>
+                    )}
+                  </>}
+                  status={<>
+                    {server.adapter && <span className="text-caption">{adapterLabels[server.adapter]}</span>}
+                    <AccessSummary wsId={wsId} service="mcp" relayId={server.relay_id} personal={server.personal_auth === true} />
+                    {server.enabled === false ? (
                       <Badge variant="secondary">
                         {t(($) => $.mcp.disabled_badge)}
                       </Badge>
-                    ) : undefined
-                  }
+                    ) : undefined}
+                  </>}
                   canManage={canManage}
                   actionsDisabled={renamePending}
                   rename={
@@ -309,8 +339,13 @@ export function McpTab() {
         </SettingsCard>
       </SettingsSection>
 
+      {routingServer && canManage && <AccessSettingsDialog wsId={wsId} service="mcp" name={routingServer.name} requireRelay={routingServer.transport === "relay-adapter"}
+        initial={{ relayId: routingServer.relay_id ?? null, personal: routingServer.personal_auth === true }} onClose={() => setRoutingServer(null)}
+        onSave={async (draft) => { await updateServer.mutateAsync({ serverId: routingServer.id, relay_id: draft.relayId, personal_auth: draft.personal }); }} />}
       <McpServerDialog
-        open={editorOpen}
+        allowAdapters={!editingServer || editingServer.transport === "relay-adapter"}
+        additionalFields={!editingServer ? (config, saving) => supportsRelay(config) && <div className="mt-4"><RelayAccessFields wsId={wsId} service="mcp" requireRelay={config.type === "relay-adapter"} draft={access} onChange={setAccess} disabled={saving} /></div> : undefined}
+        open={editorOpen && canManage}
         server={dialogServer}
         existingNames={existingNames}
         replacementMode={editingServer !== null}

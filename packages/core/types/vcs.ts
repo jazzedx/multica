@@ -8,7 +8,15 @@
 
 export type VCSProvider = "forgejo" | "gitea" | "gitlab";
 
+export interface VcsRoutingUpdate {
+  relay_id: string | null;
+  auth_mode: "personal" | "fixed";
+  access_token?: string;
+}
+
 export interface VCSConnection {
+  relay_id?: string | null;
+  auth_mode?: string;
   id: string;
   workspace_id: string;
   provider: VCSProvider;
@@ -41,7 +49,9 @@ export interface ListVCSConnectionsResponse {
 export interface ConnectVCSRequest {
   provider: VCSProvider;
   instance_url: string;
-  access_token: string;
+  access_token?: string;
+  relay_id?: string | null;
+  auth_mode?: "fixed" | "personal";
 }
 
 export interface ConnectVCSResponse extends VCSConnection {

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithI18n } from "../../test/i18n";
 
 const mockConnect = vi.hoisted(() => vi.fn());
+const mockUpdate = vi.hoisted(() => vi.fn());
 const mockRotate = vi.hoisted(() => vi.fn());
 const mockDelete = vi.hoisted(() => vi.fn());
 const listing = vi.hoisted(() => ({
@@ -13,6 +14,7 @@ const listing = vi.hoisted(() => ({
       provider: "forgejo" | "gitea" | "gitlab";
       instance_url: string;
       account_login: string;
+      relay_id?: string;
     }[],
     configured: true,
     can_manage: true,
@@ -20,7 +22,11 @@ const listing = vi.hoisted(() => ({
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: listing.current }),
+  useQuery: (options: { queryKey: string[] }) => {
+    const data = options.queryKey.at(-1) === "relays"
+      ? { relays: [{ id: "r1", name: "Workshop", status: "online" }] } : listing.current;
+    return { data, refetch: async () => ({ data }) };
+  },
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
   queryOptions: <T,>(opts: T) => opts,
 }));
@@ -28,6 +34,7 @@ vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/api", () => ({
   api: {
     connectVCS: mockConnect,
+    updateVCSRouting: mockUpdate,
     rotateVCSWebhook: mockRotate,
     deleteVCSConnection: mockDelete,
   },
@@ -76,6 +83,35 @@ describe("VCSConnectionRows", () => {
     expect(within(webhook).getByDisplayValue("s3cret")).toBeInTheDocument();
     await user.click(within(webhook).getByRole("button", { name: "I've saved it" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("changes an existing GitLab connection to a personal relay identity without rewriting its token", async () => {
+    listing.current.connections = [{ ...CONNECTION, provider: "gitlab" }];
+    const user = userEvent.setup();
+    renderWithI18n(<VCSConnectionRows />);
+    await user.click(screen.getByRole("button", { name: /Actions for/ }));
+    await user.click(screen.getByRole("menuitem", { name: "Access settings" }));
+    await user.click(screen.getByRole("combobox", { name: "Relay" }));
+    await user.click(await screen.findByRole("option", { name: /Workshop/ }));
+    expect(screen.getByText(/bind GitLab connections here/i)).toBeVisible();
+    await user.click(screen.getByRole("radio", { name: /Poisson/ }));
+    expect(screen.queryByText(/bind GitLab connections here/i)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith("ws-1", "vcs-1", { relay_id: "r1", auth_mode: "personal" }));
+  });
+
+  it("copies the bound GitLab connection ID from its row", async () => {
+    const id = "14cb6c64-e146-4525-b527-692d8f73a17f";
+    listing.current.connections = [
+      { ...CONNECTION, id, provider: "gitlab", relay_id: "r1" },
+      { ...CONNECTION, id: "direct", provider: "gitlab", instance_url: "https://direct.example" },
+      { ...CONNECTION, id: "other", relay_id: "r1", instance_url: "https://other.example" },
+    ];
+    const user = userEvent.setup();
+    renderWithI18n(<VCSConnectionRows />);
+    expect(screen.getAllByRole("button", { name: /Copy resource ID/ })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: `Copy resource ID for ${CONNECTION.instance_url}` }));
+    expect(await navigator.clipboard.readText()).toBe(id);
   });
 
   it("lists connected instances with their actions", async () => {

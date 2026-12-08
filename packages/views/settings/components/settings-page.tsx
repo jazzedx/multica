@@ -46,6 +46,7 @@ import { TokensTab } from "./tokens-tab";
 import { WorkspaceTab } from "./workspace-tab";
 import { MembersTab } from "./members-tab";
 import { ServersSettingsTab } from "./servers-settings-tab";
+import { RelaysTab } from "./relays-tab";
 import { CodeTab } from "./code-tab";
 import { ChannelsTab } from "./channels-tab";
 import { NotificationsTab } from "./notifications-tab";
@@ -253,6 +254,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
           key: "connections",
           label: t(($) => $.page.groups.connections),
           entries: [
+            entry("relays", t(($) => $.relays.title), Server, <RelaysTab />, { adminOnly: true }),
             entry("code", t(($) => $.page.tabs.code), FolderGit2, <CodeTab />, {
               adminOnly: true,
             }),

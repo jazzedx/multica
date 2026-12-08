@@ -29,6 +29,66 @@ it("sends server credentials to the endpoint and redacts the recording", async (
   }
 });
 
+describe("workspace relay contract", () => {
+  const client = new ApiClient("https://api.example.test");
+
+  it("preserves a relay with an unfamiliar status and defaults missing permissions to read-only", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ relays: [
+      { id: "relay-1", name: "Lab", status: "upgrading", enrollment_token: "private" },
+    ] })));
+    expect(await client.listWorkspaceRelays("ws-1")).toEqual({
+      can_manage: false,
+      relays: [{ id: "relay-1", name: "Lab", status: "unknown", platform: null, last_seen_at: null }],
+    });
+  });
+
+  it("keeps upgrade reports isolated from malformed records and older servers", async () => {
+    const report = { status: "outdated", running_version: "1.0.0", goos: "windows", goarch: "amd64", target_release: "1.1.0" };
+    const row = { id: "station", name: "Station", status: "online" };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ relays: [
+      { ...row, upgrade: report }, { ...row }, { ...row, upgrade: null },
+      { ...row, upgrade: { status: "future", running_version: 123, target_release: "1.1.0" } },
+    ] })));
+    const result = await client.listWorkspaceRelays("ws-1");
+    expect(result.relays.map((relay) => relay.upgrade)).toEqual([
+      report, undefined, undefined, { status: "unknown", target_release: "1.1.0" },
+    ]);
+  });
+
+  it("deletes only the revoked record through its dedicated endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await client.deleteWorkspaceRelay("ws-1", "record/2");
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/workspaces/ws-1/relays/record%2F2/record", expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it("lists GitLab projects for a connection and encodes the search term", async () => {
+    const project = { id: 19, path_with_namespace: "engineering/tools" };
+    const fetchMock = vi.fn().mockResolvedValue(Response.json([{ ...project, extra: "ignored" }]));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await client.listGitLabProjects("ws-1", "conn/2", "C++ & Go")).toEqual([project]);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "https://api.example.test/api/workspaces/ws-1/vcs/connections/conn%2F2/projects?query=C%2B%2B+%26+Go",
+    );
+  });
+
+  it("distinguishes empty GitLab access from an invalid project list", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json([{ id: 8, path_with_namespace: 42 }])));
+    expect(await client.listGitLabProjects("ws-1", "conn")).toEqual([]);
+    await expect(client.listGitLabProjects("ws-1", "conn")).rejects.toThrow("Invalid GitLab repository list");
+  });
+
+  it("rejects incomplete registration results without showing a made-up code", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ enrollment_token: "private" }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(client.registerWorkspaceRelay("ws-1", "Lab")).rejects.toThrow();
+    expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/workspaces/ws-1/relays");
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({ name: "Lab" });
+  });
+});
+
 describe("ApiClient status reorder", () => {
   it("opts into built-in ordering and tolerates malformed responses", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ statuses: "invalid" }), {

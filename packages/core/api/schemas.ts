@@ -1,3 +1,4 @@
+import { relayAdapters } from "../types/workspace";
 import { z } from "zod";
 import { normalizeIssueStatusCategory } from "../issues/config/status";
 import type {
@@ -4995,6 +4996,9 @@ export const WorkspaceMcpServerSchema = z.object({
   // Older servers omit it; a malformed value drops to "unknown" rather than
   // failing the whole list.
   agent_count: z.number().int().nonnegative().optional().catch(undefined),
+  relay_id: z.string().nullable().optional(),
+  personal_auth: z.boolean().optional(),
+  adapter: z.enum(relayAdapters).optional().catch(undefined),
   created_at: z.string().default(""),
   updated_at: z.string().default(""),
 });

@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@multica/core/api";
+import { api, ApiError, errorCode } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
@@ -13,6 +13,14 @@ import { SettingsCard, SettingsRow, SettingsSection, SettingsTab } from "./setti
 /** Visual stand-in for a stored secret; never the real password. */
 const CONFIGURED_PLACEHOLDER = "••••••••";
 
+function accountErrorKey(error: unknown, fallback: "load_failed" | "failed") {
+  if (error instanceof ApiError) {
+    if (error.status === 401 || error.status === 403 || errorCode(error) === "secure_browser_required") return "session_required";
+    if (error.status === 503) return "unavailable";
+  }
+  return fallback;
+}
+
 export function PoissonAccountTab() {
   const userID = useAuthStore((s) => s.user?.id);
   return <AccountForm key={userID} userID={userID} />;
@@ -21,21 +29,23 @@ export function PoissonAccountTab() {
 function AccountForm({ userID }: { userID?: string }) {
   const { t } = useT("settings");
   const client = useQueryClient();
+  const signedOut = useAuthStore((s) => s.status === "unauthenticated");
   const key = ["poisson-account", userID] as const;
   const status = useQuery({
     queryKey: key,
     queryFn: () => api.poissonAccountConfigured(),
     enabled: !!userID,
     retry: false,
+    networkMode: "always",
   });
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<ReturnType<typeof accountErrorKey> | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [dirty, setDirty] = useState(false);
 
   async function update(form?: HTMLFormElement) {
     setBusy(true);
-    setFailed(false);
+    setFailure(null);
     try {
       if (form) {
         const data = new FormData(form);
@@ -51,8 +61,8 @@ function AccountForm({ userID }: { userID?: string }) {
       }
       client.setQueryData(key, !!form);
       setConfirmRemove(false);
-    } catch {
-      setFailed(true);
+    } catch (err) {
+      setFailure(accountErrorKey(err, "failed"));
     } finally {
       setBusy(false);
     }
@@ -64,17 +74,23 @@ function AccountForm({ userID }: { userID?: string }) {
     void update(event.currentTarget);
   }
 
-  if (status.isError || !userID) {
+  if (status.isError || (!userID && signedOut)) {
+    const message = !userID ? "session_required" : accountErrorKey(status.error, "load_failed");
     return (
       <SettingsTab title={t(($) => $.poisson.title)} scope="all-workspaces">
-        <p role="alert" className="text-body text-destructive">
-          {t(($) => $.poisson.unavailable)}
-        </p>
+        <div className="space-y-3">
+          <p role="alert" className="text-body text-destructive">{t(($) => $.poisson[message])}</p>
+          {userID && (
+            <Button variant="outline" size="sm" disabled={status.isFetching} onClick={() => void status.refetch()}>
+              {t(($) => $.poisson.retry)}
+            </Button>
+          )}
+        </div>
       </SettingsTab>
     );
   }
 
-  if (status.isPending) {
+  if (!userID || status.isPending) {
     return (
       <SettingsTab title={t(($) => $.poisson.title)} scope="all-workspaces">
         <p role="status" className="text-body text-muted-foreground">
@@ -165,9 +181,9 @@ function AccountForm({ userID }: { userID?: string }) {
               />
             </SettingsRow>
             <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-3">
-              {failed ? (
+              {failure ? (
                 <p role="alert" className="text-caption text-destructive">
-                  {t(($) => $.poisson.failed)}
+                  {t(($) => $.poisson[failure])}
                 </p>
               ) : (
                 <span />

@@ -1,3 +1,6 @@
+import { type GitLabProjects, GitLabProjectsSchema, WorkspaceRelaysSchema, RelayRegistrationSchema, VcsConnectionListSchema, VcsWebhookSchema, type WorkspaceRelays, type RelayRegistration } from "../workspace/relay-schemas";
+import type { McpRouting } from "../types/workspace";
+import type { VcsRoutingUpdate } from "../types/vcs";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
 import { ListWeixinInstallationsSchema, WeixinLoginSchema, EMPTY_WEIXIN_INSTALLATIONS, INVALID_WEIXIN_LOGIN } from "../weixin/schema";
 import {
@@ -1610,18 +1613,19 @@ export class ApiClient {
   // avoid redirect replay, and use only the browser session and CSRF cookies.
   private async poissonRequest(method: "GET" | "PUT" | "DELETE", account?: { username: string; password: string }) {
     const path = "/api/me/poisson-account";
-    if (typeof window === "undefined" || window.location.protocol !== "https:") throw new Error("HTTPS required");
+    const browserRequired = () => new ApiError("Secure browser session required", 0, "", { code: "secure_browser_required" });
+    if (typeof window === "undefined" || window.location.protocol !== "https:") throw browserRequired();
     const url = new URL(`${this.baseUrl}${path}`, window.location.href);
-    if (url.protocol !== "https:" || this.getToken()) throw new Error("Secure browser session required");
+    if (url.protocol !== "https:" || this.getToken()) throw browserRequired();
     if (getApiRequestObserver()?.refuse?.({ method, path, readOnly: method === "GET" })) throw new Error("Request unavailable");
     const csrf = this.readCsrfValue();
-    if (method !== "GET" && !csrf) throw new Error("Browser session required");
+    if (method !== "GET" && !csrf) throw browserRequired();
     const response = await fetch(url, {
       method, credentials: "include", cache: "no-store", redirect: "error",
       headers: { "Content-Type": "application/json", ...(csrf ? { [CSRF_HEADER]: csrf } : {}) },
       body: account ? JSON.stringify(account) : undefined,
     });
-    if (!response.ok) throw new Error("Personal account unavailable");
+    if (!response.ok) throw new ApiError("Personal account unavailable", response.status, "");
     return response;
   }
 
@@ -4104,6 +4108,7 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/mcp-servers`);
     return parseWithFallback(raw, WorkspaceMcpServerListSchema, [] as WorkspaceMcpServer[], {
       endpoint: "GET /api/workspaces/{id}/mcp-servers",
+      sensitive: true,
     });
   }
 
@@ -4115,13 +4120,15 @@ export class ApiClient {
     workspaceId: string,
     name: string,
     config: Record<string, unknown>,
+    routing?: McpRouting,
   ): Promise<WorkspaceMcpServer> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/mcp-servers`, {
       method: "POST",
-      body: JSON.stringify({ name, config }),
+      body: JSON.stringify({ name, config, ...routing }),
     });
     return parseWithFallback(raw, WorkspaceMcpServerSchema, EMPTY_WORKSPACE_MCP_SERVER, {
       endpoint: "POST /api/workspaces/{id}/mcp-servers",
+      sensitive: true,
     });
   }
 
@@ -4132,7 +4139,7 @@ export class ApiClient {
   async updateWorkspaceMcpServer(
     workspaceId: string,
     serverId: string,
-    update: { name?: string; config?: Record<string, unknown> },
+    update: McpRouting & { name?: string; config?: Record<string, unknown> },
   ): Promise<WorkspaceMcpServer> {
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/mcp-servers/${encodeURIComponent(serverId)}`,
@@ -4140,6 +4147,7 @@ export class ApiClient {
     );
     return parseWithFallback(raw, WorkspaceMcpServerSchema, EMPTY_WORKSPACE_MCP_SERVER, {
       endpoint: "PUT /api/workspaces/{id}/mcp-servers/{serverId}",
+      sensitive: true,
     });
   }
 
@@ -6399,19 +6407,63 @@ export class ApiClient {
     );
   }
 
+  async listWorkspaceRelays(wsId: string): Promise<WorkspaceRelays> {
+    const endpoint = `/api/workspaces/${wsId}/relays`;
+    const result = parseWithFallback<WorkspaceRelays | null>(await this.fetch(endpoint), WorkspaceRelaysSchema, null, { endpoint, sensitive: true });
+    if (!result) throw new Error("Invalid relay list");
+    return result;
+  }
+
+  async registerWorkspaceRelay(wsId: string, name: string): Promise<RelayRegistration> {
+    const endpoint = `/api/workspaces/${wsId}/relays`;
+    const raw = await this.fetch(endpoint, { method: "POST", body: JSON.stringify({ name }) });
+    const result = parseWithFallback<RelayRegistration | null>(raw, RelayRegistrationSchema, null, { endpoint, sensitive: true });
+    if (!result) throw new Error("Invalid relay registration response");
+    return result;
+  }
+
+  async revokeWorkspaceRelay(wsId: string, relayId: string): Promise<void> {
+    await this.fetch(`/api/workspaces/${wsId}/relays/${encodeURIComponent(relayId)}`, { method: "DELETE" });
+  }
+
+  async deleteWorkspaceRelay(wsId: string, relayId: string): Promise<void> {
+    await this.fetch(`/api/workspaces/${encodeURIComponent(wsId)}/relays/${encodeURIComponent(relayId)}/record`, { method: "DELETE" });
+  }
+
+  private readVcsWebhook(raw: unknown, endpoint: string): ConnectVCSResponse {
+    const result = parseWithFallback<ConnectVCSResponse | null>(raw, VcsWebhookSchema, null, { endpoint, sensitive: true });
+    if (!result) throw new Error("Invalid webhook setup response");
+    return result;
+  }
+
+  async updateVCSRouting(wsId: string, id: string, update: VcsRoutingUpdate): Promise<void> {
+    await this.fetch(`/api/workspaces/${wsId}/vcs/connections/${encodeURIComponent(id)}`, {
+      method: "PUT", body: JSON.stringify(update),
+    });
+  }
+
   // VCS integration (Forgejo / Gitea / GitLab)
   async listVCSConnections(workspaceId: string): Promise<ListVCSConnectionsResponse> {
-    return this.fetch(`/api/workspaces/${workspaceId}/vcs/connections`);
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections`;
+    return parseWithFallback(await this.fetch(endpoint), VcsConnectionListSchema, { connections: [] }, { endpoint, sensitive: true });
+  }
+
+  async listGitLabProjects(wsId: string, connectionId: string, query = "") {
+    const endpoint = `/api/workspaces/${wsId}/vcs/connections/${encodeURIComponent(connectionId)}/projects`;
+    const params = query ? `?${new URLSearchParams({ query })}` : "";
+    const raw = await this.fetch<unknown>(endpoint + params);
+    const projects = parseWithFallback<GitLabProjects | null>(raw, GitLabProjectsSchema.nullable(), null, { endpoint, sensitive: true });
+    if (!projects) throw new Error("Invalid GitLab repository list");
+    return projects;
   }
 
   async connectVCS(
     workspaceId: string,
     body: ConnectVCSRequest,
   ): Promise<ConnectVCSResponse> {
-    return this.fetch(`/api/workspaces/${workspaceId}/vcs/connections`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections`;
+    const raw = await this.fetch(endpoint, { method: "POST", body: JSON.stringify(body) });
+    return this.readVcsWebhook(raw, endpoint);
   }
 
   async deleteVCSConnection(workspaceId: string, connectionId: string): Promise<void> {
@@ -6424,10 +6476,8 @@ export class ApiClient {
     workspaceId: string,
     connectionId: string,
   ): Promise<ConnectVCSResponse> {
-    return this.fetch(
-      `/api/workspaces/${workspaceId}/vcs/connections/${connectionId}/rotate-webhook`,
-      { method: "POST" },
-    );
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${connectionId}/rotate-webhook`;
+    return this.readVcsWebhook(await this.fetch(endpoint, { method: "POST" }), endpoint);
   }
 
   // Lark integration

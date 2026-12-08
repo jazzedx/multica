@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "Vue d’ensemble",
     "repositories": "Dépôts",
     "servers": "Serveurs",
     "inbox": "Boîte de réception",
@@ -100,10 +101,12 @@
     "show_fewer_pins": "Afficher moins"
   },
   "spaces": {
+    "boards": "Tableaux",
     "work": "Travail",
     "team": "Équipe"
   },
   "rail": {
+    "boards": "Tableaux",
     "repositories": "Dépôts",
     "servers": "Serv.",
     "label": "Navigation de l'application",

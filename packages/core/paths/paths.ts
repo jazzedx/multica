@@ -70,6 +70,7 @@ function workspaceScoped(slug: string) {
     usage: () => `${ws}/usage`,
     // The workspace's collaboration boards; `?view=` picks one.
     boards: () => `${ws}/boards`,
+    overview: () => `${ws}/overview`,
     issues: () => `${ws}/issues`,
     issueDetail: (ref: IssueRouteRef) => `${ws}/issues/${encode(ref)}`,
     // Opens the newest upload of the deliverable named `filename` on this

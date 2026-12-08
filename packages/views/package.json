@@ -56,6 +56,8 @@
     "./billing": "./billing/index.ts",
     "./boards": "./boards/index.ts",
     "./dashboard": "./dashboard/index.ts",
+    "./layout/page-header": "./layout/page-header.tsx",
+    "./issues/utils/status-label": "./issues/utils/status-label.ts",
     "./squads": "./squads/index.ts",
     "./squads/components": "./squads/components/index.ts",
     "./workspace/workspace-avatar": "./workspace/workspace-avatar.tsx",

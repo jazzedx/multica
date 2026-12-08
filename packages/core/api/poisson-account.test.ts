@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, expect, it, vi } from "vitest";
-import { ApiClient } from "./client";
+import { ApiClient, ApiError } from "./client";
 import { setApiRequestObserver } from "./request-observer";
 
 afterEach(() => { setApiRequestObserver(null); vi.unstubAllGlobals(); });
@@ -17,6 +17,30 @@ it("requires HTTPS on both ends and rejects bearer sessions before sending", asy
     const client = new ApiClient(apiUrl); client.setToken(bearer || null);
     await expect(client.savePoissonAccount("sample", "synthetic-password")).rejects.toThrow();
   }
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([401, 403, 500, 502, 503])("preserves HTTP %i without exposing the personal account response", async (status) => {
+  page("https:");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("private-response-detail", { status })));
+  const client = new ApiClient("https://api.example.test");
+  const error = await client.poissonAccountConfigured().catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(ApiError);
+  expect(error).toMatchObject({ status, body: undefined });
+  expect(String(error)).not.toContain("private-response-detail");
+});
+
+it("identifies local browser-session requirements without sending a request", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const client = new ApiClient("https://api.example.test");
+  page("http:");
+  const localFailure = { name: "ApiError", status: 0, body: { code: "secure_browser_required" } };
+  await expect(client.poissonAccountConfigured()).rejects.toMatchObject(localFailure);
+  page("https:");
+  await expect(client.removePoissonAccount()).rejects.toMatchObject(localFailure);
+  client.setToken("synthetic");
+  await expect(client.poissonAccountConfigured()).rejects.toMatchObject(localFailure);
   expect(fetch).not.toHaveBeenCalled();
 });
 

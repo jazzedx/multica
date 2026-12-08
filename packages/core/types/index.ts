@@ -41,6 +41,8 @@ export type {
   AgentInvocationTargetInput,
   AgentTask,
   TaskUsage,
+  TaskPhaseTiming,
+  TaskPhaseUsage,
   ContextReceipt,
   ContextReceiptLoad,
   ContextReceiptSource,

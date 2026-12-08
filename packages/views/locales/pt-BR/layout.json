@@ -100,10 +100,12 @@
     "show_fewer_pins": "Mostrar menos"
   },
   "spaces": {
+    "boards": "Quadros",
     "work": "Trabalho",
     "team": "Equipe"
   },
   "rail": {
+    "boards": "Quadros",
     "repositories": "Repos",
     "servers": "Serv.",
     "label": "Navegação do app",

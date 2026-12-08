@@ -1,0 +1,127 @@
+// @vitest-environment node
+
+import { describe, expect, it } from "vitest";
+import type {
+  AgentTask,
+  DashboardUsageByAgent,
+  DashboardUsageDaily,
+  IssueUsageSummary,
+} from "@multica/core/types";
+import {
+  buildProjectUsage,
+  dailyTrend,
+  foldRunsByRole,
+  foldUsageByAgent,
+  formatTokenCount,
+  runUsage,
+  sumDailyUsage,
+  sumIssueUsage,
+  withRoleModels,
+} from "./usage-model";
+
+function daily(date: string, input: number, output: number, cacheRead = 0, cacheWrite = 0, taskCount = 1): DashboardUsageDaily {
+  return {
+    date,
+    provider: "test",
+    model: "m",
+    input_tokens: input,
+    output_tokens: output,
+    cache_read_tokens: cacheRead,
+    cache_write_tokens: cacheWrite,
+    task_count: taskCount,
+  } as DashboardUsageDaily;
+}
+
+describe("usage-model", () => {
+  it("sums all four token classes into one total", () => {
+    const totals = sumDailyUsage([daily("2026-01-01", 100, 20, 5, 2), daily("2026-01-01", 50, 10)]);
+    expect(totals).toEqual({ input: 150, output: 30, cacheRead: 5, cacheWrite: 2, tokens: 187 });
+  });
+
+  it("folds daily rows into one point per calendar day, ascending", () => {
+    const trend = dailyTrend([
+      daily("2026-01-02", 10, 1),
+      daily("2026-01-01", 20, 2),
+      daily("2026-01-02", 5, 1),
+    ]);
+    expect(trend.map((p) => p.date)).toEqual(["2026-01-01", "2026-01-02"]);
+    expect(trend[1]!.tokens).toBe(17);
+    expect(trend[1]!.bucketTaskCount).toBe(2);
+  });
+
+  it("folds per-agent rows and ranks by tokens desc", () => {
+    const rows = [
+      { agent_id: "a", input_tokens: 10, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, task_count: 1 },
+      { agent_id: "b", input_tokens: 5, output_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, task_count: 1 },
+      { agent_id: "a", input_tokens: 20, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, task_count: 1 },
+    ] as DashboardUsageByAgent[];
+    const folded = foldUsageByAgent(rows);
+    expect(folded.map((r) => r.agentId)).toEqual(["a", "b"]);
+    expect(folded[0]!.tokens).toBe(30);
+    expect(folded[0]!.bucketTaskCount).toBe(2);
+  });
+
+  it("reads issue totals from the summary shape", () => {
+    const summary = {
+      total_input_tokens: 10,
+      total_output_tokens: 20,
+      total_cache_read_tokens: 5,
+      total_cache_write_tokens: 1,
+      task_count: 2,
+    } as IssueUsageSummary;
+    expect(sumIssueUsage(summary).tokens).toBe(36);
+    expect(sumIssueUsage(null).tokens).toBe(0);
+  });
+
+  it("distinguishes an unreported run from a zero-token run", () => {
+    const unreported = runUsage({ id: "t1", agent_id: "a", usage: undefined } as unknown as AgentTask);
+    const zero = runUsage({
+      id: "t2",
+      agent_id: "a",
+      usage: [{ model: "m", input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 }],
+    } as unknown as AgentTask);
+    expect(unreported.reported).toBe(false);
+    expect(unreported.tokens).toBe(0);
+    expect(zero.reported).toBe(true);
+    expect(zero.tokens).toBe(0);
+  });
+
+  it("groups a task's runs by the executing agent as the role dimension", () => {
+    const makeRun = (id: string, agentId: string, tokens: number, squadId?: string) =>
+      ({
+        id,
+        agent_id: agentId,
+        squad_id: squadId,
+        usage: [{ model: "m", input_tokens: tokens, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 }],
+      }) as unknown as AgentTask;
+    const tasks = [makeRun("t1", "a", 10, "s1"), makeRun("t2", "b", 5), makeRun("t3", "a", 7, "s1")];
+    const roles = withRoleModels(foldRunsByRole(tasks.map(runUsage)), tasks);
+    expect(roles.map((r) => r.agentId)).toEqual(["a", "b"]);
+    expect(roles[0]!.tokens).toBe(17);
+    expect(roles[0]!.runCount).toBe(2);
+    expect(roles[0]!.reportedRunCount).toBe(2);
+    expect(roles[0]!.squadIds).toEqual(["s1"]);
+    expect(roles[0]!.models).toEqual(["m"]);
+  });
+
+  it("formats token counts compactly", () => {
+    expect(formatTokenCount(999)).toBe("999");
+    expect(formatTokenCount(1_500)).toBe("1.5k");
+    expect(formatTokenCount(2_000_000)).toBe("2M");
+    expect(formatTokenCount(Number.NaN)).toBe("—");
+  });
+
+  it("builds project rows, sorting by usage and keeping empty projects visible", () => {
+    const projects = [
+      { id: "p1", title: "One" },
+      { id: "p2", title: "Two" },
+    ] as Array<{ id: string; title: string }>;
+    // buildProjectUsage accepts Project[]; cast through unknown for test fixtures.
+    const rows = buildProjectUsage(
+      projects as never,
+      new Map([["p2", { input: 5, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 5 }]]),
+    );
+    expect(rows.map((r) => r.projectId)).toEqual(["p2", "p1"]);
+    expect(rows[1]!.tokens).toBe(0);
+  });
+});

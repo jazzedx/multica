@@ -59,6 +59,7 @@ vi.mock("./properties-tab", stub("PropertiesTab"));
 vi.mock("./quick-actions-tab", stub("QuickActionsTab"));
 vi.mock("./keyboard-shortcuts-tab", stub("KeyboardShortcutsTab"));
 vi.mock("./plugins-tab", stub("PluginsTab"));
+vi.mock("./relays-tab", stub("RelaysTab"));
 vi.mock("./mcp-tab", stub("McpTab"));
 vi.mock("./billing-tab", stub("BillingTab"));
 // The search index reads cached notification preferences; the shell has none.
@@ -203,6 +204,7 @@ describe("SettingsPage header", () => {
     { search: "tab=shortcuts", label: "Shortcuts" },
     { search: "tab=members", label: "Members" },
     { search: "tab=channels", label: "Messaging" },
+    { search: "tab=relays", label: "Relays" },
     { search: "tab=mcp", label: "MCP servers" },
   ])("names the $label section in the page header", ({ search, label }) => {
     navigationState.search = search;
@@ -356,7 +358,7 @@ describe("SettingsPage information architecture", () => {
     expect(within(personal).getByRole("link", { name: "Change password" })).toHaveAttribute("aria-current", "page");
     const save = screen.getByRole("button", { name: "Change password" });
     fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "existing passphrase" } });
-    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "short" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "" } });
     fireEvent.click(save);
     expect(memberAuth.changePassword).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("New password"), { target: { value: "replacement phrase" } });

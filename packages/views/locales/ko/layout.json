@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "개요",
     "repositories": "저장소",
     "servers": "서버",
     "inbox": "인박스",
@@ -99,10 +100,12 @@
     "show_fewer_pins": "접기"
   },
   "spaces": {
+    "boards": "보드",
     "work": "작업",
     "team": "팀"
   },
   "rail": {
+    "boards": "보드",
     "repositories": "저장소",
     "servers": "서버",
     "label": "앱 탐색",

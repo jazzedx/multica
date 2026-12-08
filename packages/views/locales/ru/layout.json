@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "Обзор",
     "repositories": "Репозитории",
     "servers": "Серверы",
     "inbox": "Входящие",
@@ -70,10 +71,12 @@
     "show_fewer_pins": "Показать меньше"
   },
   "spaces": {
+    "boards": "Доски",
     "work": "Работа",
     "team": "Команда"
   },
   "rail": {
+    "boards": "Доски",
     "repositories": "Репо",
     "servers": "Сервер",
     "label": "Навигация по приложению",

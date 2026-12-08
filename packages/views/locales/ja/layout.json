@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "概要",
     "repositories": "リポジトリ",
     "servers": "サーバー",
     "inbox": "インボックス",
@@ -99,10 +100,12 @@
     "show_fewer_pins": "表示を減らす"
   },
   "spaces": {
+    "boards": "ボード",
     "work": "作業",
     "team": "チーム"
   },
   "rail": {
+    "boards": "ボード",
     "repositories": "リポ",
     "servers": "サーバー",
     "label": "アプリナビゲーション",

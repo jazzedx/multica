@@ -7,7 +7,9 @@ import { renderWithI18n } from "../test/i18n";
 import { NavigationProvider } from "../navigation";
 import { RepositoriesPage, RepositoryActivityPage } from "./repositories";
 import { ServerDetailPage } from "./servers";
-vi.mock("@multica/core/api", () => ({ api: { request: vi.fn() } }));
+vi.mock("@multica/core/api", () => ({
+  api: { request: vi.fn(), listWorkspaceRelays: vi.fn() },
+}));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/paths", () => ({
   useWorkspacePaths: () => ({
@@ -142,6 +144,37 @@ describe("workspace resource details", () => {
       "href",
       "/acme/repositories?days=3&type=commit&focus=ref",
     );
+  });
+  it("shows the configured relay on the server detail page even when its sample fails", async () => {
+    vi.mocked(api.listWorkspaceRelays).mockResolvedValue({
+      can_manage: false,
+      relays: [
+        {
+          id: "r1",
+          name: "Workshop",
+          status: "offline",
+          platform: null,
+          last_seen_at: null,
+        },
+      ],
+    });
+    vi.mocked(api.request).mockImplementation(async (path) => {
+      if (path.endsWith("/sample")) throw new Error("unavailable");
+      return {
+        id: "s",
+        name: "Build",
+        protocol: "ssh",
+        host: "host",
+        port: 22,
+        relay_id: "r1",
+      };
+    });
+    renderWithI18n(
+      <Page url="/acme/servers/s">
+        <ServerDetailPage connectionId="s" />
+      </Page>,
+    );
+    expect(await screen.findByText(/Workshop · Offline/)).toBeVisible();
   });
   it("displays load independently of CPU and distinguishes unsampled services from a known empty port list", async () => {
     vi.spyOn(api, "request").mockImplementation(async (path) =>

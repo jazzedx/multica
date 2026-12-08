@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { FolderGit2, GitBranch, MoreHorizontal, RefreshCw, Unplug } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
-import { CopyCheckIcon } from "@multica/ui/components/common/copy-check-icon";
+import { SettingsCopyButton } from "./settings-copy-button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Label } from "@multica/ui/components/ui/label";
@@ -18,6 +18,7 @@ import {
 } from "@multica/ui/components/ui/select";
 import {
   Dialog,
+  DialogTrigger,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -44,9 +45,10 @@ import {
 import { useWorkspaceId } from "@multica/core/hooks";
 import { vcsConnectionsOptions } from "@multica/core/vcs";
 import { api } from "@multica/core/api";
-import type { ConnectVCSResponse, VCSProvider } from "@multica/core/types";
+import type { ConnectVCSResponse, VCSConnection, VCSProvider } from "@multica/core/types";
 import { useT } from "../../i18n";
 import { SettingsRow } from "./settings-layout";
+import { AccessSettingsDialog, RelayAccessFields, AccessSummary, directAccess, useValidateRelay } from "./relay-access";
 import { HostMark, HostStatus } from "./code-host";
 
 const PROVIDERS: VCSProvider[] = ["forgejo", "gitea", "gitlab"];
@@ -80,6 +82,10 @@ export function VCSConnectionRows() {
   const [provider, setProvider] = useState<VCSProvider>("forgejo");
   const [instanceUrl, setInstanceUrl] = useState("");
   const [token, setToken] = useState("");
+  const [access, setAccess] = useState(directAccess);
+  const [editTarget, setEditTarget] = useState<VCSConnection | null>(null);
+  const validateRelay = useValidateRelay(wsId);
+  const personal = provider === "gitlab" && access.personal;
   const [connecting, setConnecting] = useState(false);
   const [webhook, setWebhook] = useState<ConnectVCSResponse | null>(null);
   const [rotateTarget, setRotateTarget] = useState<string | null>(null);
@@ -88,17 +94,20 @@ export function VCSConnectionRows() {
   const [deleting, setDeleting] = useState(false);
 
   async function handleConnect() {
-    if (connecting || !instanceUrl.trim() || !token.trim()) return;
+    if (!canManage || connecting || !instanceUrl.trim() || (!personal && !token.trim())) return;
     setConnecting(true);
     try {
+      if (provider === "gitlab") await validateRelay(access.relayId);
       const resp = await api.connectVCS(wsId, {
         provider,
         instance_url: instanceUrl.trim(),
-        access_token: token.trim(),
+        ...(!personal ? { access_token: token.trim() } : {}),
+        ...(provider === "gitlab" && access.relayId ? { relay_id: access.relayId, auth_mode: personal ? "personal" : "fixed" } : {}),
       });
       await qc.invalidateQueries({ queryKey: ["vcs", wsId] });
       setInstanceUrl("");
       setToken("");
+      setAccess(directAccess);
       setConnectOpen(false);
       setWebhook(resp);
     } catch (e) {
@@ -138,15 +147,6 @@ export function VCSConnectionRows() {
     }
   }
 
-  async function copy(value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      toast.success(t(($) => $.vcs.copied));
-    } catch {
-      toast.error(t(($) => $.vcs.copy_failed));
-    }
-  }
-
   const connectDetail = !canManage
     ? connections.length === 0
       ? t(($) => $.vcs.contact_admin)
@@ -182,36 +182,57 @@ export function VCSConnectionRows() {
           }
           description={
             <span className="block break-all pl-12">
-              {t(($) => $.vcs.connected_as, { login: c.account_login })}
+              {c.account_login && t(($) => $.vcs.connected_as, { login: c.account_login })}
+              {c.provider === "gitlab" && <AccessSummary wsId={wsId} service="gitlab" relayId={c.relay_id} personal={c.auth_mode === "personal"} unknown={!!c.auth_mode && !["fixed", "personal"].includes(c.auth_mode)} />}
             </span>
           }
         >
-          {canManage ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <IconButton
-                    variant="ghost"
-                    size="icon-sm"
-                    label={t(($) => $.vcs.connection_actions, { url: c.instance_url })}
-                  />
-                }
-              >
-                <MoreHorizontal />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-auto">
-                <DropdownMenuItem onClick={() => setRotateTarget(c.id)}>
-                  <RefreshCw />
-                  {t(($) => $.vcs.regenerate_webhook)}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onClick={() => setDeleteTarget(c.id)}>
-                  <Unplug />
-                  {t(($) => $.vcs.disconnect)}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
+          <div className="flex items-center gap-1">
+            {c.provider === "gitlab" && c.relay_id && (
+              <SettingsCopyButton value={c.id} label={t(($) => $.relays.copy_resource_id, { name: c.instance_url })} />
+            )}
+            {c.provider === "gitlab" && c.relay_id && (
+              <Dialog>
+                <DialogTrigger render={<Button size="sm" variant="outline" />}>
+                  {t(($) => $.relays.browse_projects)}
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>{t(($) => $.relays.browse_projects)}</DialogTitle>
+                    <DialogDescription>{c.instance_url}</DialogDescription>
+                  </DialogHeader>
+                  <GitLabProjectList wsId={wsId} connection={c} />
+                </DialogContent>
+              </Dialog>
+            )}
+            {canManage ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <IconButton
+                      variant="ghost"
+                      size="icon-sm"
+                      label={t(($) => $.vcs.connection_actions, { url: c.instance_url })}
+                    />
+                  }
+                >
+                  <MoreHorizontal />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-auto">
+                  {c.provider === "gitlab" && (!c.auth_mode || ["fixed", "personal"].includes(c.auth_mode)) && <DropdownMenuItem onClick={() => setEditTarget(c)}>{t(($) => $.relays.edit)}</DropdownMenuItem>}
+                  <DropdownMenuItem onClick={() => setRotateTarget(c.id)}>
+                    <RefreshCw />
+                    {t(($) => $.vcs.regenerate_webhook)}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onClick={() => setDeleteTarget(c.id)}>
+                    <Unplug />
+                    {t(($) => $.vcs.disconnect)}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </div>
         </SettingsRow>
       ))}
 
@@ -253,8 +274,14 @@ export function VCSConnectionRows() {
         </SettingsRow>
       ) : null}
 
+      {editTarget && canManage && <AccessSettingsDialog wsId={wsId} service="gitlab" name={editTarget.instance_url}
+        initial={{ relayId: editTarget.relay_id ?? null, personal: editTarget.auth_mode === "personal" }}
+        onClose={() => setEditTarget(null)} onSave={async (draft, newToken) => {
+          await api.updateVCSRouting(wsId, editTarget.id, { relay_id: draft.relayId, auth_mode: draft.personal ? "personal" : "fixed", ...(newToken ? { access_token: newToken } : {}) });
+          await qc.invalidateQueries({ queryKey: ["vcs", wsId] });
+        }} />}
       <Dialog
-        open={connectOpen}
+        open={connectOpen && canManage}
         onOpenChange={(open) => {
           if (!open && !connecting) setConnectOpen(false);
         }}
@@ -276,7 +303,7 @@ export function VCSConnectionRows() {
               <Select
                 items={PROVIDER_OPTIONS}
                 value={provider}
-                onValueChange={(v) => setProvider(v as VCSProvider)}
+                onValueChange={(v) => { setProvider(v as VCSProvider); setAccess(directAccess); }}
               >
                 <SelectTrigger id="vcs-provider" className="w-full" disabled={connecting}>
                   <SelectValue />
@@ -300,7 +327,8 @@ export function VCSConnectionRows() {
                 disabled={connecting}
               />
             </div>
-            <div className="space-y-1.5">
+            {provider === "gitlab" && <RelayAccessFields wsId={wsId} service="gitlab" draft={access} onChange={setAccess} disabled={connecting} />}
+            {!personal && <div className="space-y-1.5">
               <Label htmlFor="vcs-token">{t(($) => $.vcs.form_token_label)}</Label>
               <Input
                 id="vcs-token"
@@ -312,7 +340,7 @@ export function VCSConnectionRows() {
                 disabled={connecting}
               />
               <p className="text-caption text-muted-foreground">{t(($) => $.vcs.form_token_hint)}</p>
-            </div>
+            </div>}
             <DialogFooter>
               <Button
                 type="button"
@@ -324,7 +352,7 @@ export function VCSConnectionRows() {
               </Button>
               <Button
                 type="submit"
-                disabled={connecting || !instanceUrl.trim() || !token.trim()}
+                disabled={connecting || !instanceUrl.trim() || (!personal && !token.trim())}
                 aria-busy={connecting || undefined}
               >
                 {connecting ? t(($) => $.vcs.connecting) : t(($) => $.vcs.connect)}
@@ -351,14 +379,12 @@ export function VCSConnectionRows() {
                 id="vcs-webhook-url"
                 label={t(($) => $.vcs.webhook_url_label)}
                 value={webhook.webhook_url || webhook.webhook_path}
-                onCopy={copy}
                 copyLabel={t(($) => $.vcs.copy)}
               />
               <CopyField
                 id="vcs-webhook-secret"
                 label={t(($) => $.vcs.webhook_secret_label)}
                 value={webhook.webhook_secret}
-                onCopy={copy}
                 copyLabel={t(($) => $.vcs.copy)}
                 mono
               />
@@ -426,33 +452,15 @@ function CopyField({
   id,
   label,
   value,
-  onCopy,
   copyLabel,
   mono,
 }: {
   id: string;
   label: string;
   value: string;
-  onCopy: (v: string) => void;
   copyLabel: string;
   mono?: boolean;
 }) {
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  const handleClick = () => {
-    onCopy(value);
-    setCopied(true);
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setCopied(false), 2000);
-  };
-
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id} className="text-caption">
@@ -465,16 +473,49 @@ function CopyField({
           value={value}
           className={mono ? "min-w-0 font-mono text-caption" : "min-w-0 text-caption"}
         />
-        <IconButton
-          variant="outline"
-          size="icon-sm"
-          className="shrink-0"
-          onClick={handleClick}
-          label={`${copyLabel}: ${label}`}
-        >
-          <CopyCheckIcon copied={copied} />
-        </IconButton>
+        <SettingsCopyButton variant="outline" value={value} label={`${copyLabel}: ${label}`} />
       </div>
     </div>
+  );
+}
+
+function GitLabProjectList({ wsId, connection }: { wsId: string; connection: VCSConnection }) {
+  const { t } = useT("settings");
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  const projects = useQuery({
+    queryKey: ["vcs", wsId, "projects", connection.id, connection.auth_mode, connection.relay_id, query],
+    queryFn: () => api.listGitLabProjects(wsId, connection.id, query),
+    gcTime: 0,
+    retry: false,
+  });
+  return (
+    <>
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setQuery(draft.trim());
+        }}
+      >
+        <Input
+          aria-label={t(($) => $.relays.search_projects)}
+          placeholder={t(($) => $.relays.search_projects)}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <Button type="submit" variant="outline">{t(($) => $.relays.search_projects)}</Button>
+      </form>
+      {projects.isPending ? <p role="status">{t(($) => $.repositories.github_loading)}</p> : projects.isError ? (
+        <div role="alert" className="flex items-center justify-between gap-2">
+          {t(($) => $.relays.projects_failed)}
+          <Button variant="outline" onClick={() => void projects.refetch()}>{t(($) => $.relays.retry)}</Button>
+        </div>
+      ) : projects.data.length ? (
+        <ul className="max-h-72 divide-y overflow-y-auto text-body">
+          {projects.data.map((project) => <li className="break-all py-2" key={project.id}>{project.path_with_namespace}</li>)}
+        </ul>
+      ) : <p role="status">{t(($) => $.relays.no_projects)}</p>}
+    </>
   );
 }

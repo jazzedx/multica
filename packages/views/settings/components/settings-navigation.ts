@@ -129,13 +129,15 @@ export function settingsHref(
   pathname: string,
   searchParams: URLSearchParams,
   tab: string,
-  detail: { section?: string; integration?: string } = {},
+  detail: { section?: string; integration?: string; relay?: string } = {},
 ) {
   const params = new URLSearchParams(searchParams);
   params.set("tab", tab);
   params.delete("section");
   params.delete("integration");
   params.delete("scope");
+  params.delete("relay");
+  if (detail.relay) params.set("relay", detail.relay);
   if (detail.section) params.set("section", detail.section);
   if (detail.integration) params.set("integration", detail.integration);
   return `${pathname.replace(/\/settings\/servers\/?$/, "/settings")}?${params.toString()}`;

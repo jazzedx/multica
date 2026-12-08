@@ -33,6 +33,7 @@ import {
   DialogDescription,
 } from "@multica/ui/components/ui/dialog";
 import { cn } from "@multica/ui/lib/utils";
+import { RelayRouteName } from "../settings/components/relay-access";
 import { AppLink } from "../navigation";
 import {
   panel,
@@ -217,7 +218,8 @@ export function ServersPage() {
                         {s.name}
                       </strong>
                       <span className="text-caption text-muted-foreground">
-                        {s.protocol.toUpperCase()} · {s.host}:{s.port}
+                        {s.protocol.toUpperCase()} · {s.host}:{s.port} ·{" "}
+                        <RelayRouteName wsId={ws} relayId={s.relay_id} />
                       </span>
                     </div>
                     {q.data && (
@@ -263,7 +265,8 @@ export function ServerDetailPage({ connectionId }: { connectionId: string }) {
         {server.data && (
           <p className="break-all text-body text-muted-foreground">
             {server.data.host} · {server.data.protocol.toUpperCase()} /{" "}
-            {server.data.port} · {t("all_agents")}
+            {server.data.port} · {t("all_agents")} ·{" "}
+            <RelayRouteName wsId={ws} relayId={server.data.relay_id} />
           </p>
         )}
         <QueryState

@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "总览",
     "repositories": "代码仓",
     "servers": "服务器",
     "inbox": "收件箱",
@@ -99,10 +100,12 @@
     "show_fewer_pins": "收起"
   },
   "spaces": {
+    "boards": "看板",
     "work": "工作",
     "team": "团队"
   },
   "rail": {
+    "boards": "看板",
     "repositories": "代码仓",
     "servers": "服务器",
     "label": "应用导航",

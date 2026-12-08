@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "Overview",
     "repositories": "Repositories",
     "servers": "Servers",
     "inbox": "Inbox",
@@ -100,10 +101,12 @@
     "show_fewer_pins": "Show fewer"
   },
   "spaces": {
+    "boards": "Boards",
     "work": "Work",
     "team": "Team"
   },
   "rail": {
+    "boards": "Boards",
     "repositories": "Repos",
     "servers": "Servers",
     "label": "App navigation",

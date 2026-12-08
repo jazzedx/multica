@@ -63,12 +63,13 @@ function ChangePasswordForm() {
           <SettingsCard>
             {/* Current password */}
             <SettingsRow
-              label={t(($) => $.member.current)}
+              label={<label htmlFor="member-current">{t(($) => $.member.current)}</label>}
               size="text"
               align="center"
               anchor="current-password"
             >
               <Input
+                id="member-current"
                 name="current"
                 type="password"
                 autoComplete="current-password"
@@ -79,12 +80,13 @@ function ChangePasswordForm() {
 
             {/* New password */}
             <SettingsRow
-              label={t(($) => $.member.new)}
+              label={<label htmlFor="member-new">{t(($) => $.member.new)}</label>}
               size="text"
               align="center"
               anchor="new-password"
             >
               <Input
+                id="member-new"
                 name="passphrase"
                 type="password"
                 autoComplete="new-password"

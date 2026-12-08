@@ -61,6 +61,7 @@ export type NavLabelKey =
   | "squads"
   | "usage"
   | "boards"
+  | "overview"
   | "runtimes"
   | "docs"
   | "skills"
@@ -82,6 +83,7 @@ export type WorkspacePageKey =
   | "squads"
   | "usage"
   | "boards"
+  | "overview"
   | "runtimes"
   | "docs"
   | "skills"
@@ -115,6 +117,7 @@ export const WORKSPACE_PAGES: Record<WorkspacePageKey, WorkspacePage> = {
   servers: { segment: "servers", icon: "Server", navKey: "servers" },
   usage: { segment: "usage", icon: "BarChart3", navKey: "usage" },
   boards: { segment: "boards", icon: "LayoutDashboard", navKey: "boards" },
+  overview: { segment: "overview", icon: "LayoutDashboard", navKey: "overview" },
   runtimes: { segment: "runtimes", icon: "Monitor", navKey: "runtimes" },
   docs: { segment: "docs", icon: "FileText", navKey: "docs" },
   skills: { segment: "skills", icon: "BookOpenText", navKey: "skills" },

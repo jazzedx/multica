@@ -43,6 +43,16 @@ describe("workspace resources", () => {
       secret: "fixture",
     });
     expect(server).not.toHaveProperty("secret");
+    expect(server.relay_id).toBeNull();
+    expect(
+      serverSchema.parse({ ...server, relay_id: "relay-1" }).relay_id,
+    ).toBe("relay-1");
+    expect(
+      serverSchema.parse({ ...server, relay_id: null }).relay_id,
+    ).toBeNull();
+    expect(serverSchema.safeParse({ ...server, relay_id: 42 }).success).toBe(
+      false,
+    );
     expect(serverSchema.safeParse({ id: "s" }).success).toBe(false);
   });
   it("rejects unusable commit and diff payloads", () => {

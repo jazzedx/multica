@@ -489,6 +489,12 @@ export interface AgentTask {
    * reporting was not free, we just don't know what it cost.
    */
   usage?: TaskUsage[];
+  /** Per-phase timing entries reported by the harness runtime (activity phases, marks, totals). */
+  phase_timings?: TaskPhaseTiming[];
+  /** Runner-emitted phase marks with elapsed times. */
+  phase_marks?: TaskPhaseTiming[];
+  /** Per-phase token usage deltas reported by the harness runtime. */
+  phase_usage?: TaskPhaseUsage[];
 }
 
 /**
@@ -509,6 +515,24 @@ export interface AgentTask {
  * instead of exposing tokens (Qoder Cloud Agents), in millionths of a credit.
  * It has no USD rate and is shown beside the cost, never folded into it.
  */
+export interface TaskPhaseTiming {
+  kind: "activity" | "mark" | (string & {});
+  phase: string;
+  phase_elapsed_ms: number;
+  total_elapsed_ms: number;
+}
+
+export interface TaskPhaseUsage {
+  phase: string;
+  provider?: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd_ticks?: number;
+}
+
 export interface TaskUsage {
   provider?: string;
   model: string;

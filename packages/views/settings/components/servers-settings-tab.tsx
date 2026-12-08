@@ -35,6 +35,12 @@ import {
   selectClass,
   useResourceText,
 } from "../../resources/shared";
+import { useT } from "../../i18n";
+import {
+  RelayRouteField,
+  RelayRouteName,
+  useValidateRelay,
+} from "./relay-access";
 import { SettingsTab } from "./settings-layout";
 
 export function ServersSettingsTab() {
@@ -102,7 +108,8 @@ function ConnectionList({ ws }: { ws: string }) {
                 <h3 className="break-words text-body font-medium">{s.name}</h3>
                 <p className="break-all text-caption text-muted-foreground">
                   {s.protocol.toUpperCase()} · {s.host}:{s.port} ·{" "}
-                  {t("all_agents")}
+                  {t("all_agents")} ·{" "}
+                  <RelayRouteName wsId={ws} relayId={s.relay_id} />
                 </p>
               </div>
               <AppLink
@@ -199,6 +206,9 @@ function ConnectionForm({
 }) {
   const t = useResourceText();
   const actions = useServerActions(ws);
+  const validateRelay = useValidateRelay(ws);
+  const { t: settingsText } = useT("settings");
+  const [relayId, setRelayId] = useState(server?.relay_id ?? null);
   const form = useRef<HTMLFormElement>(null);
   const [protocol, setProtocol] = useState<Protocol>(
     server?.protocol && server.protocol !== "unknown" ? server.protocol : "ssh",
@@ -223,10 +233,12 @@ function ConnectionForm({
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [result, setResult] = useState<
+    | "relay_unavailable"
     | "connected"
     | "test_error"
     | "save_error"
     | "invalid_connection"
+    | "relay_host_untrusted"
     | "denied"
     | null
   >(null);
@@ -235,6 +247,11 @@ function ConnectionForm({
   const transfer = protocol === "sftp" || protocol === "ftp";
   const sameTarget =
     !!server &&
+    relayId === (server.relay_id ?? null) &&
+    (!relayId ||
+      !transfer ||
+      (root.trim() || DEFAULT_TRANSFER_ROOT) ===
+        (server.root_path || DEFAULT_TRANSFER_ROOT)) &&
     protocol === server.protocol &&
     Number(port) === server.port &&
     host.trim() === server.host &&
@@ -275,6 +292,7 @@ function ConnectionForm({
     }
     const input: ConnectionInput = {
       name: name.trim(),
+      relay_id: relayId,
       host: host.trim(),
       port: Number(port),
       protocol,
@@ -294,6 +312,14 @@ function ConnectionForm({
     setChallenge(null);
     setResult(null);
     try {
+      if (relayId) {
+        try {
+          await validateRelay(relayId);
+        } catch {
+          setResult("relay_unavailable");
+          return;
+        }
+      }
       if (intent === "test") {
         await actions.test(input, server?.id);
         setResult("connected");
@@ -306,16 +332,22 @@ function ConnectionForm({
     } catch (e) {
       const fp = requestedFingerprint(e);
       if (fp) setChallenge({ fingerprint: fp, intent });
-      else
+      else if (
+        relayId &&
+        e instanceof ApiError &&
+        e.status === 503 &&
+        e.message === "workspace relay unavailable"
+      )
+        setResult("relay_unavailable");
+      else if (e instanceof ApiError && e.status === 403)
         setResult(
-          e instanceof ApiError && e.status === 403
-            ? "denied"
-            : e instanceof ApiError && e.status === 400
-              ? "invalid_connection"
-              : intent === "test"
-                ? "test_error"
-                : "save_error",
+          e.message === "SSH host is not trusted by the relay"
+            ? "relay_host_untrusted"
+            : "denied",
         );
+      else if (e instanceof ApiError && e.status === 400)
+        setResult("invalid_connection");
+      else setResult(intent === "test" ? "test_error" : "save_error");
     } finally {
       pending.current = false;
       setBusy(false);
@@ -370,6 +402,27 @@ function ConnectionForm({
                 ))}
               </select>
             </Field>
+            <div className="sm:col-span-2">
+              <RelayRouteField
+                wsId={ws}
+                relayId={relayId}
+                disabled={busy}
+                onChange={(next) => {
+                  if (next === relayId) return;
+                  setRelayId(next);
+                  setFingerprint("");
+                  setSecret("");
+                  clear();
+                }}
+              />
+              {relayId && (
+                <p className="mt-1.5 text-caption text-muted-foreground">
+                  {secure
+                    ? settingsText(($) => $.relays.ssh_target_hint)
+                    : settingsText(($) => $.relays.server_target_hint)}
+                </p>
+              )}
+            </div>
             <Field title={t("host")}>
               <Input
                 required
@@ -512,7 +565,9 @@ function ConnectionForm({
                 result === "connected" ? "text-success" : "text-destructive",
               )}
             >
-              {t(result)}
+              {result === "relay_unavailable"
+                ? settingsText(($) => $.relays.choose)
+                : t(result)}
             </p>
           )}
           <DialogFooter>
