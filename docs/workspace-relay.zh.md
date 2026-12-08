@@ -1,0 +1,195 @@
+# 工作区中转站部署
+
+## 路由
+
+当前版本由一个 API 进程持有中转站的控制 WebSocket、待接入的调用和数据 WebSocket。最简单的部署是把中转站功能交给一个 API 实例。反向代理需要支持 WebSocket 升级、流式请求和响应，并为长期连接保留超过 90 秒的空闲超时。中转站客户端使用 HTTPS 注册、WSS 连接，服务端签发的任务 Git 地址也要求 HTTPS。
+
+在多副本部署中，以下流量必须到达同一个持有控制连接的进程：
+
+- 中转站客户端控制 `/api/relay/connect` 与数据 `/api/relay/calls/*`
+- 工作区成员的 `/api/workspaces/*/vcs/connections/*/projects` 和 `/api/workspaces/*/vcs/connections/*/git/*`
+- 任务 Git `/api/relay/git/*` 与 MCP `/api/relay/mcp/*`
+- 服务器连接 `/api/workspaces/*/servers` 及其子路径。负责定时采样的 API 进程也需要能调用对应中转站；使用服务器中转时推荐单 API 实例部署。
+
+单独按客户端 IP 或 Cookie 粘滞不能保证成员、任务和中转站客户端到达同一进程。PostgreSQL 保存中转站身份和当前会话编号，通知旧连接退出。其他进程收到调用时会返回中转站不可用错误。进程重启会中断进行中的调用，中转站客户端可使用原凭证重连。
+
+## 注册与资源绑定
+
+工作区 owner 或 admin 创建中转站，并将一次性、限时的注册码交给中转站客户端。注册成功后中转站客户端应持久保管返回的中转站凭证。撤销会使凭证失效，并关闭活动连接。启用工作区连接后，管理员可以直接绑定 GitLab 和服务器。使用显式 GitLab 或 MCP 资源时，先绑定中转站，取得资源 UUID 后再更新站端清单。
+
+进入工作区「设置 → 连接与扩展 → 中转站」，点击「注册中转站」。按站端操作系统选择安装指引，将安装、登记、后台启动三步命令依次复制到同一台主机执行。登记命令已包含当前服务器的 HTTPS 地址。在终端提示时粘贴登记码。站点上线后可关闭终端；关闭 WSL 发行版或主机会停止站端。已撤销的站点可从列表或详情中删除。若仍有关联资源，先到相应资源设置中更改绑定。
+
+手工使用命名配置时，在站端用运行中转站的系统账号执行 `multica --profile station relay register --server-url https://multica.example.org`，在终端输入注册码。显式配置 GitLab 资源时使用连接 UUID，四类 MCP 各用自己的 MCP 资源 UUID，两端使用相同值。服务器连接的站端授权方式见下文「通过中转站连接内网服务器」。服务端的内置 MCP 资源选择 `relay-adapter`，填写对应的 `adapter` 名称。每个 MCP 资源可以独立选择 `fixed` 或 `personal`，包括 ONES Wiki。
+
+升级已有中转站时，在列表点击**可升级**；版本未知时，点击**查看升级指令**。用原账号在站点主机执行安装命令，沿用原安装目录，再用原配置和原启动方式重启中转站进程，无需重新注册。列表会在站点重新连接并上报版本后更新。
+
+### 一次启用工作区连接
+
+在中转站当前使用的配置目录中编辑 `relay/resources.json`，在与 `resources` 同级的位置设置 `"trust_workspace_connections": true`，保留已有条目。如果还没有清单，可使用下面的最小配置。
+
+```json
+{
+  "trust_workspace_connections": true,
+  "resources": []
+}
+```
+
+按原启动方式重启一次中转站。此后，在工作区设置中新增 GitLab 连接，填写该连接专用的令牌并选择该中转站，即可访问绑定的实例。新增服务器时同样可直接绑定中转站，无需为每个目标编辑站端清单。首次使用 SSH 或 SFTP 时，将设置中显示的主机指纹与服务器管理员提供的值比对，核实后确认，无需预先写入 `known_hosts`。机构共享的个人凭据仍只发送到该中转站获授权的精确端点，详见下文「个人认证」。
+
+## 安装站端程序和适配器
+
+Linux 和 Windows 使用对应平台的 `multica` CLI。也可以用与 [Go 模块](../server/go.mod) 匹配的 Go 工具链从仓库根目录构建，Linux 执行 `go -C server build -o ../multica ./cmd/multica`，Windows 执行 `go -C server build -o ../multica.exe ./cmd/multica`。从构建目录调用本地产物时，分别使用 `./multica` 和 `./multica.exe`。
+
+内置适配器还需要站端 Python。将本次发布的 [poisson 目录](../server/internal/daemon/poisson/) 部署为一个完整目录，保留 [入口脚本](../server/internal/daemon/poisson/relay_mcp.py)、[工具描述](../server/internal/daemon/poisson/query_tools.py) 和 [adapters 子目录](../server/internal/daemon/poisson/adapters/)。`bundle_dir` 填这个目录在站端的**绝对路径**，`python` 填站端解释器的绝对路径。中转站每次调用都会执行 `python -I -B <bundle_dir>/relay_mcp.py`。上游服务地址由所部署的适配器定义，部署前请核对站端到对应服务的网络和证书信任。
+
+### 选择 Wiki 能力
+
+| 站端解释器 | ONES | ONES Wiki | Confluence | SonarQube | 合计 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 轻量环境 | 1 | 7 | 2 | 2 | 12 |
+| 已安装并可导入 `ones-mcp-plus==0.5.0` | 1 | 11 | 2 | 2 | 16 |
+
+表中为放行全部工具时的数量。只需轻量功能时，可使用新建的 Python 3.11+ 虚拟环境，跳过下面的 wheel 安装。完整版需要发行方或站点批准的制品库提供 `ones_mcp_plus-0.5.0-py3-none-any.whl`。部署只使用该发行包及其依赖，Multica 仓库提供适配器。部署流程不需要发布或安装 Skill。
+
+**准备离线制品。** 在与站端操作系统、架构和 Python 版本匹配的备包机上，按发行方提供的 SHA-256 清单核对扩展 wheel。可使用 Linux 的 `sha256sum` 或 PowerShell 的 `Get-FileHash -Algorithm SHA256`。用配置了受信任依赖索引的同版本 Python 收集全部依赖 wheel，将生成的 `wheelhouse` 和校验清单交给站端。以下命令假定发行包已放在当前目录的 `release` 下。
+
+```shell
+python -m pip download --only-binary=:all: --dest wheelhouse ./release/ones_mcp_plus-0.5.0-py3-none-any.whl
+```
+
+**安装到指定解释器。** 以下命令从仓库根目录执行，在当前目录新建 `.relay-venv`。`wheelhouse` 由备包机提供。站端使用匹配平台的文件，按清单校验后离线安装。`pip check` 检查传递依赖，随后的命令检查包版本、关键接口，以及模块是否位于这个虚拟环境。指向开发机源码目录的 editable 安装无法通过最后一项检查。
+
+Linux 示例：
+
+```sh
+python3.11 -m venv .relay-venv
+PY="$(pwd)/.relay-venv/bin/python"
+BUNDLE="$(pwd)/server/internal/daemon/poisson"
+"$PY" -m pip install --no-index --only-binary=:all: --find-links ./wheelhouse ./wheelhouse/ones_mcp_plus-0.5.0-py3-none-any.whl
+"$PY" -m pip check
+"$PY" -I -B -c "import sys; from pathlib import Path; from importlib.metadata import version; from ones_mcp_plus import service; from ones_mcp_plus.service import EditorService; from ones_mcp_plus.movement import PageMovementService; assert version('ones-mcp-plus') == '0.5.0' and Path(service.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())"
+```
+
+Windows PowerShell 示例：
+
+```powershell
+py -3.11 -m venv .relay-venv
+$py = (Resolve-Path .relay-venv/Scripts/python.exe).Path
+$bundle = (Resolve-Path server/internal/daemon/poisson).Path
+& $py -m pip install --no-index --only-binary=:all: --find-links ./wheelhouse ./wheelhouse/ones_mcp_plus-0.5.0-py3-none-any.whl
+& $py -m pip check
+& $py -I -B -c "import sys; from pathlib import Path; from importlib.metadata import version; from ones_mcp_plus import service; from ones_mcp_plus.service import EditorService; from ones_mcp_plus.movement import PageMovementService; assert version('ones-mcp-plus') == '0.5.0' and Path(service.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())"
+```
+
+**离线核对发现结果。** 在同一终端发出 `tools/list`。这里的空账号字段仅用于查询本地工具清单。Linux 可将结果交给同一解释器统计，Windows 可用 PowerShell 解析 JSON。
+
+```sh
+printf '%s' '{"adapter":"ones-wiki","username":"","secret":"","rpc":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}' | "$PY" -I -B "$BUNDLE/relay_mcp.py" | "$PY" -c 'import json,sys; tools=json.load(sys.stdin)["result"]["tools"]; print(len(tools), *(t["name"] for t in tools))'
+```
+
+```powershell
+$probe = '{"adapter":"ones-wiki","username":"","secret":"","rpc":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}'
+$list = ($probe | & $py -I -B "$bundle/relay_mcp.py") | ConvertFrom-Json
+$list.result.tools.Count
+$list.result.tools.name
+```
+
+轻量环境应返回 7 项，完整版应返回 11 项。若安装后仍返回 7 项，先检查资源使用的解释器、上面的版本及导入检查。站端探测成功后，实际 MCP 客户端只会看到资源 `tools` 放行的工具。
+
+## 站端资源清单
+
+默认 profile 的清单位于运行账号主目录下的 `.multica/relay/resources.json`，命名 profile `station` 使用 `.multica/profiles/station/relay/resources.json`。用下面的 JSON 作模板，替换五个示例 UUID、GitLab 地址，以及解释器、目录和凭证文件的绝对路径。示例假定仓库部署在 `/opt/multica`，虚拟环境按上节命令建在仓库根目录。Windows 使用同一结构，可把路径写成 `C:/Multica/.relay-venv/Scripts/python.exe`、`C:/Multica/server/internal/daemon/poisson` 和运行账号私有目录中的凭证文件路径。JSON 不展开环境变量、波浪线或 shell 命令。
+
+```json
+{
+  "resources": [
+    {
+      "id": "20000000-0000-4000-8000-000000000001", "kind": "gitlab",
+      "target": "https://gitlab.example.org"
+    },
+    {
+      "id": "20000000-0000-4000-8000-000000000002", "kind": "mcp", "adapter": "ones",
+      "python": "/opt/multica/.relay-venv/bin/python", "bundle_dir": "/opt/multica/server/internal/daemon/poisson",
+      "tools": ["ones_search_tasks"]
+    },
+    {
+      "id": "20000000-0000-4000-8000-000000000003", "kind": "mcp", "adapter": "ones-wiki",
+      "python": "/opt/multica/.relay-venv/bin/python", "bundle_dir": "/opt/multica/server/internal/daemon/poisson",
+      "credential_file": "/var/lib/multica/credentials/wiki.json",
+      "tools": [
+        "wiki_tool_info", "wiki_list_spaces", "wiki_read_page", "wiki_create_page",
+        "wiki_preview_edit", "wiki_edit_page", "wiki_operation_status",
+        "wiki_read_page_tree", "wiki_move_page", "wiki_upload_file", "wiki_resume_upload"
+      ]
+    },
+    {
+      "id": "20000000-0000-4000-8000-000000000004", "kind": "mcp", "adapter": "confluence",
+      "python": "/opt/multica/.relay-venv/bin/python", "bundle_dir": "/opt/multica/server/internal/daemon/poisson",
+      "tools": ["confluence_search_pages", "confluence_get_page"]
+    },
+    {
+      "id": "20000000-0000-4000-8000-000000000005", "kind": "mcp", "adapter": "sonarqube",
+      "python": "/opt/multica/.relay-venv/bin/python", "bundle_dir": "/opt/multica/server/internal/daemon/poisson",
+      "tools": ["sonarqube_search_projects", "sonarqube_get_quality_gate"]
+    }
+  ]
+}
+```
+
+模板中的 Wiki 使用固定账号，另外三个内置 MCP 资源使用个人账号。切换任何内置 MCP 到固定账号时，在服务端选择 `fixed`，在该资源增加 `credential_file`。文件由站端管理员创建，内容如下，部署时替换示例值。切换为 `personal` 时，在服务端选择个人身份，移除该资源的 `credential_file`，并配置下一节的服务端许可。GitLab 固定身份在工作区连接中配置访问令牌，个人模式使用成员自己的凭证。
+
+```json
+{"username":"example-service-account","secret":"REPLACE_WITH_UPSTREAM_SECRET"}
+```
+
+Linux 上以中转站账号持有 `relay` 私有目录及清单和凭证文件，目录使用 `0700`，文件使用 `0600`。Windows 上用运行中转站的账号创建文件，设置私有 DACL，仅给该账号、SYSTEM 和本机 Administrators 必需的访问权。站端读取配置后才接收调用；保存清单后，用注册时的 profile 重新启动 `multica --profile station relay run`。
+
+### 通过中转站连接内网服务器
+
+Multica API 用 `MULTICA_VCS_SECRET_KEY` 加密保存服务器凭据。部署管理员应为该实例持久配置此密钥（32 个随机字节，标准 Base64 编码）。API 重启或更换容器时需继续加载同一密钥，才能读取已保存的连接凭据。
+
+使用独立的 SSH known_hosts 模式时，站点操作员可在 `relay/resources.json` 顶层设置 `"trust_ssh_known_hosts": true`。显式服务器资源优先。没有匹配的资源时，中转站只接受运行账号的 `~/.ssh/known_hosts` 中与目标主机和端口完全匹配的普通主机公钥。请通过服务器管理渠道核实公钥后再记录，非默认端口使用 `[host]:port`。新增或移除信任记录从下次连接起生效，无需重启中转站。
+
+若使用固定资源模式，由站点管理员在 `resources` 数组中添加服务器，例如下面的 SFTP 连接。将示例主机、账号、目录和指纹换成实际值。指纹应通过服务器管理渠道独立核实。服务器条目的资源键由协议、主机、端口、用户名、认证方式和根目录共同确定，清单里省略 `id`。相同端点可在不同站点分别配置。
+
+```json
+{
+  "kind": "server",
+  "server": {
+    "protocol": "sftp",
+    "host": "files.example.org",
+    "port": 22,
+    "username": "reader",
+    "auth_type": "private_key",
+    "root_path": "/srv/multica",
+    "host_fingerprint": "SHA256:<已核实的主机公钥指纹>"
+  }
+}
+```
+
+1. 修改 `relay/resources.json` 后，重新启动该 profile 的 `relay run`，确认工作区设置显示站点在线。
+2. 在工作区的「设置 → 服务器」中新建或编辑连接，选择该中转站。填写目标、账号和凭据。对已获站端信任的 SSH 主机，新建或撤销工作区连接无需重启中转站。
+3. 点击「测试连接」。若使用 known_hosts 模式且提示主机尚未受信任，请联系站点操作员核对主机和端口，记录可信公钥后再试。网页要求确认 SSH 或 SFTP 指纹时，对照管理员提供的指纹，核实后确认即可固定指纹并继续测试。看到连接成功后保存。
+4. 打开连接详情查看状态采样。SSH 和 Telnet 提供既有的系统指标及有限的 `/proc` 读取，SFTP 和 FTP 提供传输连接状态及所配根目录内的只读访问。工作区中的其他服务器可以独立选择直连或不同中转站。
+
+SSH 和 Telnet 的读目录为 `/proc`。SFTP 和 FTP 使用管理员指定的非根目录。FTP 和 Telnet 沿用原协议的明文认证，在受信任的内网使用。切换中转站时重新填写凭据，SSH 和 SFTP 还需核对该站点看到的主机指纹。站点断开后，新测试会失败；状态页可能暂时显示最近一次成功采样，核对采样时间及状态即可辨别。
+
+### Wiki 调用约定
+
+- 原生块编辑先用 `wiki_read_page` 并设置 `native=true`，将返回的 `base_revision` 用于预览或保存。同空间移动先用 `wiki_read_page_tree` 取得 `tree_revision`。
+- 上传使用 `filename`（显示文件名）和 `content_base64`（标准 Base64）。解码后上限为 **512 KiB，即 524288 字节**。站端只接收调用方提供的字节。修改正文时需提供原生 `base_revision`。上传已成功但正文尚待保存时，`wiki_resume_upload` 使用原上传编号、当前阅读基线和新的保存编号。
+- 写入中断时，用原 `request_id` 调用 `wiki_operation_status`。遇到重叠修改先确认差异，再基于新读取的版本提交。Wiki 按 ONES 验证的站点、组织、成员和团队管理记录。使用同一固定账号的调用共享该上游身份的记录。
+
+## 个人认证
+
+在 **Multica API 服务进程**设置 `MULTICA_RELAY_PERSONAL_TARGETS`，选择允许接收成员凭证的中转站和目标。JSON 对象的键是小写规范格式的中转站 UUID，数组元素是精确匹配的 HTTPS 目标地址或带 `adapter:` 前缀的内置适配器名。将示例键替换为已注册的中转站 UUID，仅保留本站要启用个人身份的目标，然后重启 API 服务以加载环境变量。默认拒绝个人认证。
+
+```json
+{"11111111-1111-4111-8111-111111111111":["https://gitlab.example.org","https://mcp.example.org/rpc","adapter:ones","adapter:ones-wiki","adapter:confluence","adapter:sonarqube"]}
+```
+
+任务领取时，服务端返回与该任务和仓库绑定的 Git URL 及独立的短期凭证。每次 Git 请求均重新核对任务、当前调度、工作区、仓库和连接绑定。固定身份使用工作区配置的 GitLab 凭证。个人身份还会核验发起成员及其授权记录。聊天任务需要关联可见项目。中转站控制连接只接收调用标识、资源标识、类型及操作。实际 Git 或 MCP 凭证仅通过该次请求的数据连接传输。
+
+## 数据库回滚
+
+回滚第 774 步主键迁移时，请一并回滚第 773 步索引迁移，再执行升级。PostgreSQL 撤销主键时会删除该主键接管的索引，第 773 步升级会并发重建它。

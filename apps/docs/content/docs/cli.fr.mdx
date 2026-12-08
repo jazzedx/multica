@@ -79,6 +79,20 @@ multica login --token
 
 La commande vous invite à coller le jeton dans le terminal, ce qui évite que sa valeur complète n'apparaisse dans l'historique du shell.
 
+### Gérer les connexions GitLab et serveur dans l’espace de travail
+
+Ajoutez `"trust_workspace_connections": true` à la racine de `relay/resources.json` dans le profil actif du relais. Conservez les entrées de `resources` et redémarrez une fois le relais selon sa méthode habituelle. Dans les paramètres de l’espace de travail, les administrateurs peuvent ensuite lier au relais une connexion GitLab avec son propre jeton ou une connexion serveur, sans modifier le relais pour chaque cible. À la première connexion SSH ou SFTP, comparez l’empreinte affichée à celle fournie par l’administrateur du serveur, puis confirmez-la dans les paramètres. Aucune entrée préalable dans `known_hosts` n’est nécessaire. Les identifiants personnels partagés ne sont transmis qu’aux points de terminaison exacts autorisés pour ce relais.
+
+Dans **Paramètres → Serveurs**, choisissez un relais en ligne pour chaque connexion SSH, SFTP, FTP ou Telnet. Les tests de connexion, l’échantillonnage et les opérations en lecture seule prises en charge par le protocole passent par le relais choisi.
+
+En mode SSH known_hosts indépendant, l’opérateur peut définir `"trust_ssh_known_hosts": true` à la racine de `relay/resources.json`. En l’absence de ressource serveur explicite correspondante, le relais accepte uniquement une clé publique d’hôte ordinaire enregistrée pour cet hôte et ce port exacts dans le fichier `~/.ssh/known_hosts` du compte qui exécute le relais. Vérifiez la clé par un canal indépendant avant de l’enregistrer. Pour un port autre que celui par défaut, utilisez `[host]:port`.
+
+L’ajout ou le retrait d’une clé de confiance prend effet dès la connexion suivante sans redémarrer le relais. Les administrateurs de l’espace de travail peuvent aussi créer ou révoquer des connexions à cet hôte de confiance sans redémarrer le relais. Lorsque le formulaire web affiche l’empreinte, vérifiez-la et confirmez-la pour la fixer à cette connexion.
+
+Pour définir les ressources serveur explicitement, laissez la confiance dans les connexions de l’espace de travail désactivée. Ajoutez sur le relais une ressource dont le champ `kind` vaut `server`. Dans son objet `server`, reprenez les valeurs de la connexion pour `protocol`, `host`, `port`, `username`, `auth_type` et `root_path`. Omettez `id`, car le relais déduit la clé de ressource de ces champs. Pour SSH et SFTP, indiquez aussi dans `host_fingerprint` l’empreinte SHA256 vérifiée de la clé d’hôte du serveur.
+
+Pour un relais existant, choisissez **Mise à niveau disponible**, ou **Voir les instructions de mise à niveau** si sa version est inconnue. Exécutez la commande sur l’hôte avec le compte et le répertoire d’installation d’origine. Redémarrez le processus avec son profil et sa méthode de démarrage habituels. Son enregistrement est conservé. La liste se met à jour lorsque le relais se reconnecte et signale sa version.
+
 ## Choisir un espace de travail
 
 Listez les espaces de travail et changez celui par défaut :

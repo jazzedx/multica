@@ -46,6 +46,13 @@ RUN cd server && CGO_ENABLED=0 go build -ldflags "-s -w" -o bin/backfill_codex_u
 RUN cd server && CGO_ENABLED=0 go build -ldflags "-s -w" -o bin/agent_secrets ./cmd/agent_secrets
 RUN cd server && CGO_ENABLED=0 go build -ldflags "-s -w" -o bin/rekey_secrets ./cmd/rekey_secrets
 
+# Stamp the freshly built downloads with trusted predecessor digests. Keep Python
+# in the builder and update the checked-in baseline after each CLI publication.
+RUN apk add --no-cache python3
+COPY scripts/prepare-relay-release-history.py docker/relay-release-history.json ./
+RUN if [ -n "${CLI_PLATFORMS}" ]; then python3 prepare-relay-release-history.py \
+      --current server/bin/cli --baseline relay-release-history.json; fi
+
 # --- Runtime stage ---
 FROM alpine:3.21
 

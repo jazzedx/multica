@@ -49,4 +49,5 @@ coverage
 # Repository-only tooling
 /.github/
 /deploy/
-/scripts/
+/scripts/*
+!/scripts/prepare-relay-release-history.py

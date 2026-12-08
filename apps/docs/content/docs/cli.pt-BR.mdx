@@ -79,6 +79,20 @@ multica login --token
 
 O comando solicita que você cole o token no terminal, mantendo o valor completo fora do histórico do shell.
 
+### Gerenciar conexões do GitLab e de servidores no espaço de trabalho
+
+Defina `"trust_workspace_connections": true` no nível superior de `relay/resources.json` no perfil ativo do relé. Mantenha as entradas de `resources` e reinicie o relé uma vez pelo método habitual. Depois, nas configurações do espaço de trabalho, os administradores podem vincular ao relé uma conexão do GitLab com token próprio ou uma conexão de servidor, sem editar o relé para cada destino. No primeiro acesso por SSH ou SFTP, compare a impressão digital exibida com a fornecida pelo administrador do servidor e confirme nas configurações. Não é preciso cadastrar a chave em `known_hosts` previamente. Credenciais pessoais compartilhadas são enviadas somente aos endpoints exatos autorizados para esse relé.
+
+Em **Configurações → Servidores**, escolha um relé online para cada conexão SSH, SFTP, FTP ou Telnet. Os testes de conexão, a amostragem e as operações de somente leitura compatíveis com o protocolo passam pelo relé selecionado.
+
+No modo SSH known_hosts independente, o operador pode definir `"trust_ssh_known_hosts": true` no nível superior de `relay/resources.json`. Quando nenhum recurso de servidor explícito corresponde à conexão, o relé aceita apenas uma chave pública comum de host registrada para o host e a porta exatos no arquivo `~/.ssh/known_hosts` da conta que executa o relé. Verifique a chave por um canal independente antes de registrá-la. Para portas diferentes da padrão, use `[host]:port`.
+
+A inclusão ou remoção de uma chave confiável vale a partir da próxima conexão, sem reiniciar o relé. Os administradores do espaço de trabalho também podem criar ou revogar conexões com esse host confiável sem reiniciar o relé. Quando o formulário web exibir a impressão digital, verifique e confirme o valor para fixá-lo nessa conexão.
+
+Para configurar recursos de servidor explicitamente, mantenha desativada a opção de confiar nas conexões do espaço de trabalho. Adicione ao relé um recurso com `kind` definido como `server`. No objeto `server`, use os mesmos valores da conexão para `protocol`, `host`, `port`, `username`, `auth_type` e `root_path`. Omita `id`, pois o relé gera a chave do recurso a partir desses campos. Para SSH e SFTP, defina também `host_fingerprint` com a impressão digital SHA256 verificada da chave do host.
+
+Para atualizar um relé existente, selecione **Atualização disponível** ou, se a versão for desconhecida, **Ver instruções de atualização**. Execute o comando no host usando a conta e o diretório de instalação originais. Reinicie o processo com o mesmo perfil e método de inicialização. O registro é preservado. A lista é atualizada quando o relé se reconecta e informa sua versão.
+
 ## Escolhendo um espaço de trabalho
 
 Liste espaços de trabalho e troque o padrão:
