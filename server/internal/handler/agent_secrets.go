@@ -91,6 +91,10 @@ func (h *Handler) workspaceMcpServerConfig(workspaceID, serverID pgtype.UUID, pl
 	return json.RawMessage(raw), nil
 }
 
+func (h *Handler) storedWorkspaceMcpConfig(server db.WorkspaceMcpServer) (json.RawMessage, error) {
+	return h.workspaceMcpServerConfig(server.WorkspaceID, server.ID, server.Config, server.ConfigSealed)
+}
+
 // mcpServerTransport opens a stored entry just far enough to name its
 // transport; an entry that cannot be opened reports "unknown".
 func (h *Handler) mcpServerTransport(workspaceID, serverID pgtype.UUID, plain, sealed []byte) string {

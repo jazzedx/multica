@@ -27,7 +27,20 @@ ON CONFLICT (workspace_id, instance_url) DO UPDATE SET
     webhook_secret_encrypted = EXCLUDED.webhook_secret_encrypted,
     connected_by_id          = EXCLUDED.connected_by_id,
     updated_at               = now()
+WHERE vcs_connection.relay_id IS NULL
 RETURNING *;
+
+-- name: CreateRelayVCSConnection :one
+INSERT INTO vcs_connection (workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, relay_id, auth_mode)
+VALUES (sqlc.arg(workspace_id), 'gitlab', sqlc.arg(instance_url), '', sqlc.arg(access_token_encrypted), sqlc.arg(webhook_secret_encrypted), sqlc.narg(connected_by_id), sqlc.arg(relay_id)::uuid, sqlc.arg(auth_mode))
+RETURNING *;
+
+-- name: GetWorkspaceVCSConnectionForUpdate :one
+SELECT * FROM vcs_connection WHERE id = $1 AND workspace_id = $2 FOR UPDATE;
+
+-- name: SetWorkspaceVCSRelay :exec
+UPDATE vcs_connection SET relay_id = sqlc.narg(relay_id)::uuid, auth_mode = sqlc.arg(auth_mode), access_token_encrypted = sqlc.arg(access_token_encrypted), updated_at = now()
+WHERE id = sqlc.arg(id) AND workspace_id = sqlc.arg(workspace_id);
 
 -- name: DeleteVCSConnection :exec
 -- These tables carry no FKs, so the cascade that once removed the connection's

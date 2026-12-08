@@ -97,6 +97,7 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 	"versions/{version}":             {why: "a skill version"},
 	"servers/{serverId}":             {why: "a workspace-owned server connection shared with all agents in the workspace"},
 	"mcp-servers/{serverId}":         {why: "a workspace MCP server"},
+	"relays/{relayID}":               {why: "a workspace relay station"},
 	"squads/{id}":                    {why: "a workspace squad"},
 	"labels/{id}":                    {why: "a workspace label"},
 	"labels/{labelId}":               {why: "a workspace label", value: func(f *privateRouteFixture) string { return f.shared.labelID }},
@@ -140,6 +141,9 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 // with the reason.
 var routePrefixesNotProbed = map[string]string{
 	"/api/daemon/":           "daemon credentials: a runtime reaches the runs it executes, scoped by runtime ownership",
+	"/api/relay/git/":        "task-scoped Git bearer credentials, covered by TestWorkspaceRelayGitTaskScope",
+	"/api/relay/mcp/":        "task-scoped MCP bearer credentials, covered by TestRelayMCPPrivateClaim",
+	"/api/relay/calls/":      "a station opens a data socket using the credential of its active control session",
 	"/v1/":                   "Plugin API: plugin installation tokens only",
 	"/api/plugin-bridge/v1/": "plugin actions need an installed plugin, and the plugin API applies no project visibility yet (left as a decision in #10316)",
 	"/api/webhooks/":         "inbound webhooks, authenticated by their own token or signature",

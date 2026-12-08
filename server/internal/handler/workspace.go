@@ -1609,6 +1609,10 @@ func (h *Handler) DeleteWorkspace(w http.ResponseWriter, r *http.Request) {
 			run:  func() error { return qtx.DeleteWorkspacePullRequests(ctx, requester.WorkspaceID) },
 		},
 		{
+			name: "delete workspace relays",
+			run:  func() error { return qtx.DeleteWorkspaceRelays(ctx, requester.WorkspaceID) },
+		},
+		{
 			name: "delete integrations",
 			run:  func() error { return qtx.DeleteWorkspaceConnections(ctx, requester.WorkspaceID) },
 		},

@@ -83,7 +83,13 @@ func activityError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, repoactivity.ErrMissing):
 		code = 404
-	case errors.Is(err, repoactivity.ErrDenied):
+	case errors.Is(err, errActivityRelayOffline), errors.Is(err, errActivityRelayHTTPS):
+		code = 503
+	case errors.Is(err, errActivityRelayTimeout):
+		code = 504
+	case errors.Is(err, errActivityRelayOperation):
+		code = 502
+	case errors.Is(err, errActivityRelayDenied), errors.Is(err, repoactivity.ErrDenied):
 		code = 403
 	case errors.Is(err, repoactivity.ErrRate):
 		code = 429
@@ -98,6 +104,7 @@ func activityError(w http.ResponseWriter, err error) {
 }
 
 func (h *Handler) repositoryActivity(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	repoID, sha, fileID := chi.URLParam(r, "repoId"), chi.URLParam(r, "sha"), chi.URLParam(r, "fileId")
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	a, valid := parseActivityQuery(q, sha != "", time.Now())

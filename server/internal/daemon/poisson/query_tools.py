@@ -198,7 +198,7 @@ _TOOLS = {tool['name']: tool for tool in (
           {'request_id': _ID}, ('request_id',)),
     _tool('wiki_create_page', 'Create an ONES collaboration page with the caller personal API key.',
           {'team': _TEAM, 'space_id': _ID, 'parent_page_id': _ID, 'title': _TITLE, 'markdown': _MARKDOWN, 'request_id': _ID},
-          ('title',), read_only=False),
+          ('title', 'request_id'), read_only=False),
 )}
 
 

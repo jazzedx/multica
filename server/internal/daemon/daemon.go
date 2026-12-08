@@ -40,6 +40,7 @@ import (
 	"github.com/multica-ai/multica/server/pkg/awakeclock"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/redact"
+	wire "github.com/multica-ai/multica/server/pkg/relayprotocol"
 	"github.com/multica-ai/multica/server/pkg/skillbundle"
 	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
@@ -389,6 +390,7 @@ type workspaceState struct {
 	reposVersion    string // stored for future use: skip refresh when version unchanged
 	allowedRepoURLs map[string]struct{}
 	taskRepoURLs    map[string]struct{}
+	relayGitTokens  map[string]map[string]string
 	taskRepoRefs    map[string]map[string]string // taskID -> repo URL -> checkout ref
 	settings        json.RawMessage              // workspace settings (JSONB)
 	repoRefreshMu   contextLock
@@ -3649,6 +3651,13 @@ func (d *Daemon) waitBackgroundSyncs() {
 func (d *Daemon) lookupRepoGitAuth(ctx context.Context, workspaceID, repoURL string) (string, error) {
 	if d == nil || d.client == nil {
 		return "", nil
+	}
+	if taskID := wire.GitTaskID(repoURL); taskID != "" {
+		token := d.relayGitToken(workspaceID, taskID, repoURL)
+		if token == "" {
+			return "", ErrRepoNotConfigured
+		}
+		return "Bearer " + token, nil
 	}
 	cred, err := d.client.RepoGitCredential(ctx, workspaceID, repoURL)
 	if err != nil {
@@ -8469,7 +8478,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// in the per-workspace allowlist and the local cache, otherwise
 	// `multica repo checkout` would reject project-only URLs that aren't also
 	// bound at the workspace level.
-	d.registerTaskRepos(task.WorkspaceID, task.ID, task.Repos)
+	releaseRelayGit := d.registerRelayGit(&task)
+	defer releaseRelayGit()
+	d.registerTaskRepos(task.WorkspaceID, task.ID, directTaskRepos(task.Repos, task.RelayGitTokens))
 	defer d.clearTaskRepoRefs(task.WorkspaceID, task.ID)
 
 	entry, ok := d.agents()[provider]
@@ -9427,6 +9438,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		agentCustomEnv = task.Agent.CustomEnv
 	}
 	layerCustomEnvAndHermesHome(agentEnv, agentCustomEnv, env.HermesHome, d.logger)
+	relayConfigKeys := applyRelayGitEnv(agentEnv, task.RelayGitTokens)
 	// In the user's repository, keep the runtime brief's rule files out of
 	// the agent's own `git add -A`. After custom env, which may carry its own
 	// GIT_CONFIG_* entries.
@@ -9451,6 +9463,10 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		agentEnv["DSH_TELEMETRY_DISABLED"] = "1"
 	}
 	taskWarmPool := selectTaskWarmPool(d.warmPool, usesCustomProfileCommand, env.LocalWorktree != nil)
+	// A running relay task owns its Git authorization environment for exactly one process lifetime.
+	if len(relayConfigKeys) > 0 {
+		taskWarmPool = nil
+	}
 	codexShellEnv := agentEnv
 	if provider == "codex" && taskWarmPool != nil {
 		// Ensure Codex's managed shell_environment_policy allowlist permits
@@ -9462,7 +9478,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		}
 		codexShellEnv[agent.TaskEnvFileEnv] = "1"
 	}
-	if err := configureCodexTaskShellEnvironment(provider, env.CodexHome, os.Environ(), codexShellEnv, agentCustomEnv, d.logger); err != nil {
+	if err := configureCodexTaskShellEnvironment(provider, env.CodexHome, os.Environ(), codexShellEnv, agentCustomEnv, d.logger, relayConfigKeys...); err != nil {
 		return TaskResult{}, err
 	}
 	// The overlay is authoritative once built, so nothing on the command line
@@ -11940,7 +11956,7 @@ func selectTaskWarmPool(pool *agent.WarmSessionPool, usesCustomProfileCommand, w
 // credentials.
 // Failure is fatal: launching with an unowned or malformed policy could either
 // drop the task-scoped token again or expose inherited daemon credentials.
-func configureCodexTaskShellEnvironment(provider, codexHome string, inherited []string, agentEnv, agentCustomEnv map[string]string, logger *slog.Logger) error {
+func configureCodexTaskShellEnvironment(provider, codexHome string, inherited []string, agentEnv, agentCustomEnv map[string]string, logger *slog.Logger, taskKeys ...string) error {
 	if provider != "codex" {
 		return nil
 	}
@@ -11948,7 +11964,7 @@ func configureCodexTaskShellEnvironment(provider, codexHome string, inherited []
 		return errors.New("configure Codex shell environment: task CODEX_HOME is missing")
 	}
 	authorizedExplicit := codexShellAuthorizedCustomEnvNames(agentCustomEnv)
-	includeOnly := execenv.CodexShellEnvAllowlist(inherited, agentEnv, authorizedExplicit)
+	includeOnly := execenv.CodexShellEnvAllowlist(inherited, agentEnv, append(authorizedExplicit, taskKeys...))
 	configPath := filepath.Join(codexHome, "config.toml")
 	if err := execenv.EnsureCodexShellEnvPolicyConfig(configPath, includeOnly, logger); err != nil {
 		return fmt.Errorf("configure Codex shell environment: %w", err)

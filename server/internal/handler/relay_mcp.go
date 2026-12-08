@@ -1,0 +1,263 @@
+package handler
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/poissonaccount"
+	"github.com/multica-ai/multica/server/internal/relay"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+const relayMCPIssuer = "multica-workspace-relay-mcp"
+
+type relayMCPClaims struct {
+	Run      poissonRun `json:"run"`
+	Resource string     `json:"resource"`
+	Relay    string     `json:"relay"`
+	jwt.RegisteredClaims
+}
+
+func relayMCPKey() ([]byte, error) {
+	secret := auth.JWTSecret()
+	if err := auth.ValidateJWTSecret(string(secret)); err != nil {
+		return nil, err
+	}
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(relayMCPIssuer))
+	return mac.Sum(nil), nil
+}
+
+// Fixed resources use the workspace credential and only require the active
+// task binding. A personal resource additionally binds the initiating member.
+func (h *Handler) relayMCPTask(ctx context.Context, taskID string) (poissonRun, bool) {
+	var run poissonRun
+	err := h.DB.QueryRow(ctx, `SELECT t.id,a.workspace_id,a.id,t.runtime_id,(extract(epoch from t.dispatched_at)*1000000)::bigint
+ FROM agent_task_queue t JOIN agent a ON a.id=t.agent_id AND a.runtime_id=t.runtime_id
+ WHERE t.id=$1 AND a.archived_at IS NULL AND t.status IN ('dispatched','running') AND t.dispatched_at IS NOT NULL`, taskID).Scan(&run.Task, &run.Workspace, &run.Agent, &run.Runtime, &run.Dispatch)
+	return run, err == nil
+}
+
+func (h *Handler) addRelayMCPForClaim(ctx context.Context, task db.AgentTaskQueue, base json.RawMessage) (json.RawMessage, error) {
+	if h.RelaySessions == nil {
+		return base, nil
+	}
+	run, ok := h.relayMCPTask(ctx, uuidToString(task.ID))
+	if !ok || run.Dispatch != task.DispatchedAt.Time.UnixMicro() || run.Runtime != uuidToString(task.RuntimeID) {
+		return base, nil
+	}
+	resources, err := h.Queries.ListEnabledAgentRelayMcpServers(ctx, db.ListEnabledAgentRelayMcpServersParams{WorkspaceID: parseUUID(run.Workspace), AgentID: task.AgentID})
+	if err != nil || len(resources) == 0 {
+		return base, err
+	}
+	var personal poissonRun
+	if slices.ContainsFunc(resources, func(r db.WorkspaceMcpServer) bool { return r.PersonalAuth }) {
+		personal, ok = h.relayTaskPrincipal(ctx, run.Task)
+		if !ok || personal.Dispatch != run.Dispatch || personal.Runtime != run.Runtime || personal.Agent != run.Agent || personal.Workspace != run.Workspace {
+			resources = slices.DeleteFunc(resources, func(r db.WorkspaceMcpServer) bool { return r.PersonalAuth })
+			if len(resources) == 0 {
+				return base, nil
+			}
+		}
+	}
+	endpoint, err := url.Parse(h.cfg.PublicURL)
+	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
+		return base, errors.New("configure an HTTPS public URL for relay MCP")
+	}
+	key, err := relayMCPKey()
+	if err != nil {
+		return base, err
+	}
+	servers := map[string]any{}
+	for _, resource := range resources {
+		id := uuidToString(resource.ID)
+		principal := run
+		if resource.PersonalAuth {
+			principal = personal
+		}
+		claims := relayMCPClaims{Run: principal, Resource: id, Relay: uuidToString(resource.RelayID), RegisteredClaims: jwt.RegisteredClaims{Issuer: relayMCPIssuer, Audience: jwt.ClaimStrings{relayMCPIssuer}, ExpiresAt: jwt.NewNumericDate(time.Now().Add(12 * time.Hour))}}
+		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(key)
+		if err != nil {
+			return base, err
+		}
+		servers[resource.Name] = map[string]any{"type": "http", "url": endpoint.JoinPath("api/relay/mcp", id).String(), "headers": map[string]string{"Authorization": "Bearer " + token}}
+	}
+	overlay, err := json.Marshal(map[string]any{"mcpServers": servers})
+	if err != nil {
+		return base, err
+	}
+	return mergeMCPOverlay(base, overlay)
+}
+
+func relayMCPAuthorize(bearer, resource string, key []byte) (relayMCPClaims, bool) {
+	var claims relayMCPClaims
+	if bearer == "" || len(bearer) > 4096 || len(key) == 0 {
+		return claims, false
+	}
+	_, err := jwt.ParseWithClaims(bearer, &claims, func(*jwt.Token) (any, error) { return key, nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithAudience(relayMCPIssuer), jwt.WithIssuer(relayMCPIssuer), jwt.WithExpirationRequired())
+	return claims, err == nil && claims.Resource == resource
+}
+
+// RelayMCP revalidates the task and assignment before resolving the member credential.
+func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !h.PoissonRequestHTTPS(r) || h.RelaySessions == nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	id := chi.URLParam(r, "resourceID")
+	key, err := relayMCPKey()
+	bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if err != nil || !ok {
+		writeErrorCode(w, http.StatusUnauthorized, "invalid_relay_credential", "invalid relay credential")
+		return
+	}
+	claims, ok := relayMCPAuthorize(bearer, id, key)
+	if !ok {
+		writeErrorCode(w, http.StatusUnauthorized, "invalid_relay_credential", "invalid relay credential")
+		return
+	}
+	ctx := r.Context()
+	var run poissonRun
+	if claims.Run.User != "" {
+		run, ok = h.relayTaskPrincipal(ctx, claims.Run.Task)
+	} else {
+		run, ok = h.relayMCPTask(ctx, claims.Run.Task)
+	}
+	if !ok || run != claims.Run {
+		writeErrorCode(w, http.StatusForbidden, "relay_access_denied", "relay access denied")
+		return
+	}
+	resources, err := h.Queries.ListEnabledAgentRelayMcpServers(ctx, db.ListEnabledAgentRelayMcpServersParams{WorkspaceID: parseUUID(run.Workspace), AgentID: parseUUID(run.Agent)})
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	var selected *db.WorkspaceMcpServer
+	for i := range resources {
+		if uuidToString(resources[i].ID) == id && uuidToString(resources[i].RelayID) == claims.Relay {
+			selected = &resources[i]
+			break
+		}
+	}
+	if selected == nil || selected.PersonalAuth != (run.User != "") {
+		writeErrorCode(w, http.StatusForbidden, "relay_access_denied", "relay access denied")
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		return
+	}
+	var rpc struct{ JSONRPC, Method string }
+	if json.Unmarshal(raw, &rpc) != nil || rpc.JSONRPC != "2.0" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	switch rpc.Method {
+	case "initialize", "notifications/initialized", "tools/list", "tools/call":
+	default:
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	config, err := h.storedWorkspaceMcpConfig(*selected)
+	if err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	request, err := relayMCPRequest(config, id, selected.PersonalAuth)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	request.ContentLength = int64(len(raw))
+	if selected.PersonalAuth {
+		if !h.relayPersonalAllowed(claims.Relay, request.Target, request.Adapter) {
+			writeErrorCode(w, http.StatusForbidden, "relay_access_denied", "relay access denied")
+			return
+		}
+		request.Auth.Username, request.Auth.Secret, err = h.PoissonAccounts.Get(ctx, run.User)
+		if errors.Is(err, poissonaccount.ErrNotConfigured) {
+			writeErrorCode(w, http.StatusForbidden, "personal_account_required", "personal account required")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "personal accounts unavailable")
+			return
+		}
+	}
+	res, err := h.RelaySessions.Dispatch(ctx, run.Workspace, claims.Relay, request, io.NopCloser(bytes.NewReader(raw)))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "relay upstream unavailable")
+		return
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+		writeErrorCode(w, res.StatusCode, "relay_upstream_access_denied", "relay upstream access denied")
+		return
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		writeError(w, http.StatusBadGateway, "relay upstream unavailable")
+		return
+	}
+	const limit = 2 << 20
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil || len(data) > limit || (len(data) > 0 && !json.Valid(data)) {
+		writeError(w, http.StatusBadGateway, "relay upstream unavailable")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(res.StatusCode)
+	_, _ = w.Write(data)
+}
+
+func relayMCPRequest(config json.RawMessage, id string, personal bool) (relay.Request, error) {
+	var entry struct {
+		URL, Adapter string
+		Headers      map[string]string
+	}
+	request := relay.Request{ResourceID: id, Kind: "mcp", Operation: "rpc", Auth: relay.Auth{Mode: "fixed"}}
+	invalid := errors.New("unsupported relay MCP configuration")
+	if json.Unmarshal(config, &entry) != nil {
+		return request, invalid
+	}
+	switch mcpTransportOf(config) {
+	case "relay-adapter":
+		switch entry.Adapter {
+		case "ones", "ones-wiki", "confluence", "sonarqube":
+		default:
+			return request, invalid
+		}
+		if entry.URL != "" || len(entry.Headers) > 0 {
+			return request, invalid
+		}
+		request.Adapter = entry.Adapter
+	case "http":
+		target, err := url.Parse(entry.URL)
+		if err != nil || target.Scheme != "https" || target.Hostname() == "" || target.User != nil || target.Fragment != "" || entry.Adapter != "" {
+			return request, invalid
+		}
+		request.Target = entry.URL
+	default:
+		return request, invalid
+	}
+	if personal {
+		request.Auth.Mode = "personal"
+	} else {
+		request.Auth.Headers = entry.Headers
+	}
+	return request, nil
+}

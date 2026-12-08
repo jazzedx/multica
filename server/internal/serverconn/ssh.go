@@ -9,24 +9,138 @@ import (
 	"io"
 	"net"
 	"path"
+	"strconv"
 	"strings"
 )
 
 func validatePrivateKey(secret string) error { _, e := ssh.ParsePrivateKey([]byte(secret)); return e }
 
-func useSSH(ctx context.Context, c net.Conn, t Target, secret string, o Operation) (any, error) {
-	var method ssh.AuthMethod
-	if t.AuthType == "private_key" {
+// ProbeHostKey completes key exchange but stops before SSH user authentication.
+func ProbeHostKey(ctx context.Context, t Target) (string, error) {
+	return probeHostKey(ctx, t, DialTarget)
+}
+
+func probeHostKey(ctx context.Context, t Target, dial dialFunc) (string, error) {
+	if err := t.Validate(); err != nil || !t.Secure() {
+		return "", ErrConfig
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	c, err := dial(ctx, "tcp", net.JoinHostPort(t.Host, strconv.Itoa(t.Port)))
+	if err != nil {
+		return "", err
+	}
+	defer c.Close()
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	deadline, _ := ctx.Deadline()
+	c.SetDeadline(deadline)
+	var key string
+	cfg := ssh.ClientConfig{User: t.Username, HostKeyCallback: func(_ string, _ net.Addr, public ssh.PublicKey) error {
+		key = ssh.FingerprintSHA256(public)
+		return &HostKey{key}
+	}}
+	_, _, _, _ = ssh.NewClientConn(c, c.RemoteAddr().String(), &cfg)
+	if key == "" {
+		return "", ErrUnavailable
+	}
+	return key, nil
+}
+
+var ErrSSHHostUntrusted = errors.New("SSH host key is not trusted at this station")
+
+type sshHostTrust struct {
+	keys       map[string]bool
+	algorithms []string
+}
+
+// ExecuteKnownHostSSH uses only the endpoint's approved plain keys. A test
+// without a pin stops at key exchange and returns the HostKey to confirm.
+func ExecuteKnownHostSSH(ctx context.Context, t Target, secret string, o Operation, keys []ssh.PublicKey) (any, error) {
+	return executeKnownHostSSH(ctx, t, secret, o, keys, DialTarget)
+}
+
+func executeKnownHostSSH(ctx context.Context, t Target, secret string, o Operation, keys []ssh.PublicKey, dial dialFunc) (any, error) {
+	if t.Protocol != "ssh" || t.Validate() != nil {
+		return nil, ErrConfig
+	}
+	if err := validateShellOperation(o); err != nil {
+		return nil, err
+	}
+	if t.Fingerprint == "" {
+		if o.Operation != "test" || secret != "" {
+			return nil, ErrConfig
+		}
+	} else if t.ValidateCredential(secret) != nil {
+		return nil, ErrConfig
+	}
+	trust := &sshHostTrust{keys: make(map[string]bool)}
+	types := make(map[string]bool)
+	for _, key := range keys {
+		if _, cert := key.(*ssh.Certificate); cert || key == nil {
+			continue
+		}
+		if t.Fingerprint != "" && t.Fingerprint != ssh.FingerprintSHA256(key) {
+			continue
+		}
+		trust.keys[string(key.Marshal())] = true
+		types[key.Type()] = true
+	}
+	for _, alg := range ssh.SupportedAlgorithms().HostKeys {
+		keyType := alg
+		if alg == ssh.KeyAlgoRSASHA256 || alg == ssh.KeyAlgoRSASHA512 {
+			keyType = ssh.KeyAlgoRSA
+		}
+		if types[keyType] {
+			trust.algorithms = append(trust.algorithms, alg)
+		}
+	}
+	if len(trust.algorithms) == 0 {
+		return nil, ErrSSHHostUntrusted
+	}
+	return executeWithTrust(ctx, t, secret, o, dial, trust)
+}
+
+func validateShellOperation(o Operation) error {
+	p, err := virtualPath(o.Path)
+	if err != nil {
+		return err
+	}
+	switch o.Operation {
+	case "test", "sample":
+		if o.Path != "" {
+			return ErrPath
+		}
+	case "list":
+		if p != "/" {
+			return ErrPath
+		}
+	case "read":
+		if _, ok := procReads[p]; !ok {
+			return ErrPath
+		}
+	default:
+		return ErrOperation
+	}
+	return nil
+}
+
+func useSSH(ctx context.Context, c net.Conn, t Target, secret string, o Operation, trust *sshHostTrust) (any, error) {
+	var methods []ssh.AuthMethod
+	if secret != "" && t.AuthType == "private_key" {
 		signer, e := ssh.ParsePrivateKey([]byte(secret))
 		if e != nil {
 			return nil, ErrConfig
 		}
-		method = ssh.PublicKeys(signer)
-	} else {
-		method = ssh.Password(secret)
+		methods = []ssh.AuthMethod{ssh.PublicKeys(signer)}
+	} else if secret != "" {
+		methods = []ssh.AuthMethod{ssh.Password(secret)}
 	}
 	var observed *HostKey
-	cfg := &ssh.ClientConfig{User: t.Username, Auth: []ssh.AuthMethod{method}, HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+	cfg := &ssh.ClientConfig{User: t.Username, Auth: methods, HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+		if trust != nil && !trust.keys[string(key.Marshal())] {
+			return ErrSSHHostUntrusted
+		}
 		fp := ssh.FingerprintSHA256(key)
 		if fp != t.Fingerprint {
 			observed = &HostKey{fp}
@@ -34,7 +148,16 @@ func useSSH(ctx context.Context, c net.Conn, t Target, secret string, o Operatio
 		}
 		return nil
 	}}
+	if trust != nil {
+		cfg.HostKeyAlgorithms = trust.algorithms
+	}
 	conn, chans, reqs, e := ssh.NewClientConn(c, c.RemoteAddr().String(), cfg)
+	if trust != nil && e != nil {
+		var negotiation *ssh.AlgorithmNegotiationError
+		if errors.Is(e, ErrSSHHostUntrusted) || errors.As(e, &negotiation) && negotiation.What == "host key" {
+			return nil, ErrSSHHostUntrusted
+		}
+	}
 	if observed != nil {
 		return nil, observed
 	}

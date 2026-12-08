@@ -87,6 +87,10 @@ func TestEnqueueTaskForIssueStampsDirectHumanAttribution(t *testing.T) {
 		t.Fatalf("EnqueueTaskForIssue: %v", err)
 	}
 
+	if task.InitiatorUserID.Valid {
+		t.Fatal("an implicit assignment must have no initiating member")
+	}
+
 	// Read the stored row so we assert what actually persisted, not just the
 	// returned struct.
 	var source pgtype.Text
@@ -153,6 +157,9 @@ func TestEnqueueTaskForIssueByActorAttributesToActor(t *testing.T) {
 	}, util.MustParseUUID(actorID))
 	if err != nil {
 		t.Fatalf("EnqueueTaskForIssueByActor: %v", err)
+	}
+	if task.InitiatorUserID != util.MustParseUUID(actorID) {
+		t.Fatal("explicit assignment must record the assigning member as initiator")
 	}
 
 	var source pgtype.Text

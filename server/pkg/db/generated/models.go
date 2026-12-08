@@ -2255,6 +2255,8 @@ type VcsConnection struct {
 	ConnectedByID          pgtype.UUID        `json:"connected_by_id"`
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	RelayID                pgtype.UUID        `json:"relay_id"`
+	AuthMode               string             `json:"auth_mode"`
 }
 
 type VcsPullRequest struct {
@@ -2439,7 +2441,23 @@ type WorkspaceMcpServer struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	// AES-256-GCM sealed config JSON (agentsecret v1). Authoritative when non-NULL; config then holds NULL.
-	ConfigSealed []byte `json:"config_sealed"`
+	ConfigSealed []byte      `json:"config_sealed"`
+	RelayID      pgtype.UUID `json:"relay_id"`
+	PersonalAuth bool        `json:"personal_auth"`
+}
+
+type WorkspaceRelay struct {
+	ID                  pgtype.UUID        `json:"id"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	Name                string             `json:"name"`
+	Platform            pgtype.Text        `json:"platform"`
+	EnrollmentHash      pgtype.Text        `json:"enrollment_hash"`
+	EnrollmentExpiresAt pgtype.Timestamptz `json:"enrollment_expires_at"`
+	CredentialHash      pgtype.Text        `json:"credential_hash"`
+	SessionID           pgtype.UUID        `json:"session_id"`
+	LastSeenAt          pgtype.Timestamptz `json:"last_seen_at"`
+	RevokedAt           pgtype.Timestamptz `json:"revoked_at"`
+	RuntimeReport       []byte             `json:"runtime_report"`
 }
 
 type WorkspaceServer struct {
@@ -2450,6 +2468,7 @@ type WorkspaceServer struct {
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 	Sample       []byte             `json:"sample"`
 	NextSampleAt pgtype.Timestamptz `json:"next_sample_at"`
+	RelayID      pgtype.UUID        `json:"relay_id"`
 }
 
 type WorkspaceShareLink struct {

@@ -1,0 +1,292 @@
+//go:build linux || windows
+
+package relayclient
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/multica-ai/multica/server/internal/relaygit"
+	"github.com/multica-ai/multica/server/internal/serverconn"
+	"github.com/multica-ai/multica/server/pkg/relayprotocol"
+)
+
+type calls struct {
+	site                      identity
+	resources                 map[string]resource
+	trustSSHKnownHosts        bool
+	trustWorkspaceConnections bool
+	workspaceHTTP             *http.Client
+	seen                      map[string]struct{}
+	recent                    [4096]string
+	next                      int
+	http                      *http.Client
+	active                    chan struct{}
+}
+
+func (c *Client) newCalls(id identity) (*calls, error) {
+	resources, err := loadResources(c.directory)
+	if err != nil {
+		return nil, err
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{RootCAs: c.roots, MinVersion: tls.VersionTLS12}
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var workspaceHTTP *http.Client
+	if resources.trustWorkspaceConnections {
+		t := transport.Clone()
+		t.Proxy = nil
+		t.DialContext = serverconn.DialTarget
+		workspaceHTTP = &http.Client{Transport: t, CheckRedirect: client.CheckRedirect}
+	}
+	return &calls{trustWorkspaceConnections: resources.trustWorkspaceConnections, workspaceHTTP: workspaceHTTP, site: id, resources: resources.fixed, trustSSHKnownHosts: resources.trustSSHKnownHosts, seen: make(map[string]struct{}), http: client, active: make(chan struct{}, 8)}, nil
+}
+
+func (c *Client) invoke(ctx context.Context, group *sync.WaitGroup, state *calls, i relayprotocol.Invoke) {
+	if _, seen := state.seen[i.ID]; seen {
+		return
+	}
+	// The broker consumes each ID once. Suppress duplicate control frames locally too.
+	delete(state.seen, state.recent[state.next])
+	state.recent[state.next] = i.ID
+	state.next = (state.next + 1) % len(state.recent)
+	state.seen[i.ID] = struct{}{}
+	select {
+	case state.active <- struct{}{}:
+	default:
+		// Bound both the number of sockets and the time spent reporting overload.
+		busyCtx, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		ws, err := c.callSocket(busyCtx, state, i.ID)
+		if err == nil {
+			defer ws.Close()
+			stop := context.AfterFunc(busyCtx, func() { ws.Close() })
+			defer stop()
+			writeCallResult(ws, i.Operation, nil, errBusy)
+		}
+		return
+	}
+	group.Go(func() { defer func() { <-state.active }(); c.call(ctx, state, i) })
+}
+
+var errBusy = errors.New("relay call limit reached")
+
+func (c *Client) callSocket(ctx context.Context, state *calls, id string) (*websocket.Conn, error) {
+	endpoint := "wss" + strings.TrimPrefix(state.site.ServerURL, "https") + "/api/relay/calls/" + id
+	return c.connect(ctx, endpoint, state.site.Token)
+}
+
+func (c *Client) call(parent context.Context, state *calls, i relayprotocol.Invoke) {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
+	defer cancel()
+	ws, err := c.callSocket(ctx, state, i.ID)
+	if err != nil {
+		return
+	}
+	defer ws.Close()
+	stop := context.AfterFunc(ctx, func() { ws.Close() })
+	defer stop()
+	ws.SetReadLimit(relayprotocol.MaxFrameBytes)
+	ws.SetReadDeadline(time.Now().Add(15 * time.Second))
+	kind, data, err := ws.ReadMessage()
+	if err != nil {
+		return
+	}
+	ws.SetReadDeadline(time.Time{})
+	var metadata struct {
+		relayprotocol.Request
+		Length *int64 `json:"content_length"`
+	}
+	if kind != websocket.TextMessage || strictJSON(data, &metadata) != nil || metadata.Type != "request" || metadata.ResourceID != i.ResourceID || metadata.Operation != i.Operation || metadata.Kind != i.Kind || metadata.Length == nil || *metadata.Length < -1 {
+		writeCallResult(ws, i.Operation, nil, errInvalid)
+		return
+	}
+	req := metadata.Request
+	req.ContentLength = *metadata.Length
+	r, allowed := state.resourceFor(i, req)
+	if !allowed {
+		writeCallResult(ws, i.Operation, nil, errDenied)
+		return
+	}
+	if req.Kind == "mcp" && req.ContentLength > maxRPCInput {
+		writeCallResult(ws, i.Operation, nil, errInvalid)
+		return
+	}
+	body, writer := io.Pipe()
+	defer body.Close()
+	stopBody := context.AfterFunc(ctx, func() { writer.CloseWithError(ctx.Err()) })
+	defer stopBody()
+	readDone := make(chan struct{})
+	go func() { defer close(readDone); readCallBody(ws, writer, req.ContentLength); cancel() }()
+	// Closing the connection unblocks the reader even after the end-of-body marker.
+	defer func() { cancel(); body.Close(); ws.Close(); <-readDone }()
+	res, err := state.perform(ctx, r, req, body)
+	if res != nil {
+		defer res.Body.Close()
+	}
+	writeCallResult(ws, i.Operation, res, err)
+}
+
+func (s *calls) resourceFor(i relayprotocol.Invoke, req relayprotocol.Request) (resource, bool) {
+	r, fixed := s.resources[i.ResourceID]
+	if !fixed {
+		switch {
+		case (s.trustWorkspaceConnections || s.trustSSHKnownHosts) && req.ValidServerCall():
+			r = resource{Kind: "server", ID: i.ResourceID, workspace: s.trustWorkspaceConnections}
+		case s.trustWorkspaceConnections && relaygit.ValidWorkspaceRequest(req):
+			r = resource{Kind: "gitlab", ID: i.ResourceID, Target: req.Target, workspace: true}
+		}
+	}
+	return r, r.accepts(i) && r.Target == req.Target && r.Adapter == req.Adapter
+}
+
+func readCallBody(ws *websocket.Conn, writer *io.PipeWriter, remaining int64) {
+	defer writer.CloseWithError(errInvalid)
+	ended := false
+	for {
+		kind, data, err := ws.ReadMessage()
+		if err != nil || ended {
+			return
+		}
+		switch kind {
+		case websocket.BinaryMessage:
+			if remaining >= 0 {
+				if int64(len(data)) > remaining {
+					return
+				}
+				remaining -= int64(len(data))
+			}
+			if _, err := writer.Write(data); err != nil {
+				return
+			}
+		case websocket.TextMessage:
+			var end relayprotocol.End
+			if strictJSON(data, &end) != nil || end.Type != "end" || remaining > 0 {
+				return
+			}
+			writer.Close()
+			ended = true
+		default:
+			return
+		}
+	}
+}
+
+func (s *calls) perform(ctx context.Context, r resource, req relayprotocol.Request, body io.Reader) (*http.Response, error) {
+	if req.ActivityPath != "" && (r.Kind != "gitlab" || req.Operation != string(relaygit.RepositoryActivity)) {
+		return nil, errInvalid
+	}
+	if req.Operation == string(relaygit.RepositoryActivity) && len(req.Auth.Headers) != 0 {
+		return nil, errInvalid
+	}
+	if r.Kind == "server" {
+		return s.performServer(ctx, r, req, body)
+	}
+	auth := req.Auth
+	if auth.Mode != "personal" && auth.Mode != "fixed" {
+		return nil, errDenied
+	}
+	if auth.Mode == "fixed" && r.CredentialFile != "" {
+		data, err := privateData(r.CredentialFile, maxIdentityBytes)
+		if err != nil {
+			return nil, errDenied
+		}
+		var local relayprotocol.Auth
+		if strictJSON(data, &local) != nil {
+			return nil, errDenied
+		}
+		local.Mode = "fixed"
+		auth = local
+	}
+	if r.Kind == "mcp" {
+		return runMCP(ctx, s.http, r, auth, body)
+	}
+	if len(auth.Headers) != 0 {
+		return nil, errDenied
+	}
+	instance, err := url.Parse(r.Target)
+	if err != nil {
+		return nil, errDenied
+	}
+	switch req.Operation {
+	case "fetch", "push":
+	default:
+		if req.ContentLength > 0 {
+			return nil, errInvalid
+		}
+		b, err := io.ReadAll(io.LimitReader(body, 1))
+		if err != nil || len(b) > 0 {
+			return nil, errInvalid
+		}
+		body = nil
+	}
+	client := s.http
+	if r.workspace {
+		client = s.workspaceHTTP
+	}
+	return relaygit.Perform(ctx, client, instance, relaygit.Request{Operation: relaygit.Operation(req.Operation), Repository: req.Repository, ActivityPath: req.ActivityPath, Query: req.Query, Mode: auth.Mode, Username: auth.Username, Secret: auth.Secret, VersionTwo: req.VersionTwo, ContentLength: req.ContentLength}, body)
+}
+
+func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, callErr error) {
+	status, media := http.StatusBadGateway, "application/octet-stream"
+	var nextPage *int
+	var body io.Reader
+	if callErr == nil && res != nil {
+		status = res.StatusCode
+		media = res.Header.Get("Content-Type")
+		body = res.Body
+		if operation == string(relaygit.RepositoryActivity) && res.Header.Values("X-Next-Page") != nil {
+			n, _ := strconv.Atoi(res.Header.Get("X-Next-Page"))
+			nextPage = &n
+		}
+	} else {
+		var upstream *relaygit.UpstreamError
+		switch {
+		case operation == string(relaygit.RepositoryActivity) && errors.Is(callErr, context.DeadlineExceeded):
+			status = http.StatusGatewayTimeout
+		case errors.Is(callErr, errBusy):
+			status = http.StatusTooManyRequests
+		case errors.Is(callErr, errDenied):
+			status = http.StatusForbidden
+		case errors.Is(callErr, errInvalid):
+			status = http.StatusBadRequest
+		case errors.Is(callErr, errUnauthorized):
+			status = http.StatusUnauthorized
+		case errors.As(callErr, &upstream):
+			status = upstream.Status
+		}
+	}
+	ws.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	if ws.WriteJSON(relayprotocol.Response{Type: "response", Status: status, ContentType: media, ActivityNextPage: nextPage}) != nil {
+		return
+	}
+	if body != nil {
+		buf := make([]byte, relayprotocol.MaxFrameBytes)
+		for {
+			n, err := body.Read(buf)
+			if n > 0 {
+				ws.SetWriteDeadline(time.Now().Add(30 * time.Second))
+				if ws.WriteMessage(websocket.BinaryMessage, buf[:n]) != nil {
+					return
+				}
+			}
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return
+			}
+		}
+	}
+	ws.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	ws.WriteJSON(relayprotocol.End{Type: "end"})
+}

@@ -92,7 +92,11 @@ type History struct {
 	Merges  []Merge
 	Partial bool
 }
-type Client struct{ Provider, Base, Token string }
+type Client struct {
+	Provider, Base, Token string
+	// ReadProject receives a provider-generated, project-relative GET path including its query.
+	ReadProject func(context.Context, string) (*http.Response, error)
+}
 
 var client = &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
@@ -100,14 +104,13 @@ func Key(input string) string {
 	sum := sha256.Sum256([]byte(input))
 	return hex.EncodeToString(sum[:16])
 }
-func (c Client) read(ctx context.Context, path string, q url.Values) ([]byte, http.Header, error) {
-	endpoint := c.Base + path
-	if len(q) > 0 {
-		endpoint += "?" + q.Encode()
+func (c Client) get(ctx context.Context, path string) (*http.Response, error) {
+	if c.ReadProject != nil {
+		return c.ReadProject(ctx, path)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Base+path, nil)
 	if err != nil {
-		return nil, nil, ErrProvider
+		return nil, ErrProvider
 	}
 	switch c.Provider {
 	case "gitlab":
@@ -121,10 +124,22 @@ func (c Client) read(ctx context.Context, path string, q url.Values) ([]byte, ht
 	}
 	res, err := client.Do(req)
 	if errors.Is(err, context.DeadlineExceeded) {
-		return nil, nil, context.DeadlineExceeded
+		return nil, context.DeadlineExceeded
 	}
 	if err != nil {
-		return nil, nil, ErrProvider
+		return nil, ErrProvider
+	}
+	return res, nil
+}
+
+func (c Client) read(ctx context.Context, path string, q url.Values) ([]byte, http.Header, error) {
+	suffix := path
+	if len(q) > 0 {
+		suffix += "?" + q.Encode()
+	}
+	res, err := c.get(ctx, suffix)
+	if err != nil {
+		return nil, nil, err
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
@@ -152,7 +167,7 @@ func (c Client) read(ctx context.Context, path string, q url.Values) ([]byte, ht
 		return nil, nil, ErrProvider
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, nil, context.DeadlineExceeded
 	}
 	if err != nil {

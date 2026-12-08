@@ -14,16 +14,19 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/serverconn"
 )
 
 type serverSummary struct {
 	serverconn.Target
-	ID        string    `json:"id"`
-	Workspace string    `json:"workspace_id"`
-	HasSecret bool      `json:"has_secret"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        string      `json:"id"`
+	Workspace string      `json:"workspace_id"`
+	RelayID   pgtype.UUID `json:"relay_id"`
+	HasSecret bool        `json:"has_secret"`
+	UpdatedAt time.Time   `json:"updated_at"`
 }
 type savedServer struct {
 	serverSummary
@@ -34,7 +37,8 @@ type savedServer struct {
 }
 type serverInput struct {
 	serverconn.Target
-	Secret *string `json:"secret"`
+	RelayID json.RawMessage `json:"relay_id"`
+	Secret  *string         `json:"secret"`
 }
 
 func decodeServer(w http.ResponseWriter, r *http.Request, dest any) bool {
@@ -98,7 +102,7 @@ func (h *Handler) loadServer(w http.ResponseWriter, r *http.Request, ws string) 
 	}
 	s.ID = uuidToString(id)
 	s.Workspace = ws
-	e := h.DB.QueryRow(r.Context(), `SELECT target,credential,updated_at,sample FROM workspace_server WHERE workspace_id=$1 AND id=$2`, ws, s.ID).Scan(&s.Target, &s.cipher, &s.UpdatedAt, &s.sample)
+	e := h.DB.QueryRow(r.Context(), `SELECT target,credential,updated_at,sample,relay_id FROM workspace_server WHERE workspace_id=$1 AND id=$2`, ws, s.ID).Scan(&s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID)
 	if e != nil {
 		if errors.Is(e, pgx.ErrNoRows) {
 			writeError(w, 404, "server not found")
@@ -131,7 +135,7 @@ func (h *Handler) ListWorkspaceServers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	rows, e := h.DB.Query(r.Context(), `SELECT id::text,target,updated_at FROM workspace_server WHERE workspace_id=$1 ORDER BY target->>'name',id LIMIT $2 OFFSET $3`, ws, limit+1, offset)
+	rows, e := h.DB.Query(r.Context(), `SELECT id::text,target,updated_at,relay_id FROM workspace_server WHERE workspace_id=$1 ORDER BY target->>'name',id LIMIT $2 OFFSET $3`, ws, limit+1, offset)
 	if e != nil {
 		writeError(w, 500, "failed to list servers")
 		return
@@ -140,7 +144,7 @@ func (h *Handler) ListWorkspaceServers(w http.ResponseWriter, r *http.Request) {
 	list := []serverSummary{}
 	for rows.Next() {
 		s := serverSummary{Workspace: ws, HasSecret: true}
-		if rows.Scan(&s.ID, &s.Target, &s.UpdatedAt) != nil {
+		if rows.Scan(&s.ID, &s.Target, &s.UpdatedAt, &s.RelayID) != nil {
 			writeError(w, 500, "failed to list servers")
 			return
 		}
@@ -168,7 +172,11 @@ func (h *Handler) GetWorkspaceServer(w http.ResponseWriter, r *http.Request) {
 }
 func (s savedServer) aad() []byte {
 	// Bind the ciphertext to its authorized endpoint as well as its owner.
-	data, _ := json.Marshal([]any{"workspace_server", s.Workspace, s.ID, s.Protocol, s.Host, s.Port, s.Username, s.AuthType, s.Fingerprint})
+	binding := []any{"workspace_server", s.Workspace, s.ID, s.Protocol, s.Host, s.Port, s.Username, s.AuthType, s.Fingerprint}
+	if s.RelayID.Valid {
+		binding = append(binding, s.RelayID.String(), s.Root)
+	}
+	data, _ := json.Marshal(binding)
 	return data
 }
 func (h *Handler) openServer(w http.ResponseWriter, s savedServer) (string, bool) {
@@ -211,11 +219,16 @@ func (h *Handler) serverDraft(w http.ResponseWriter, r *http.Request, ws string,
 		writeError(w, 400, e.Error())
 		return s, "", false
 	}
+	route, ok := resourceRelayID(w, in.RelayID, s.RelayID)
+	if !ok {
+		return s, "", false
+	}
+	sameBinding := route == s.RelayID && s.Target.SameCredentialTarget(in.Target) && (!route.Valid || s.Root == in.Root)
 	var secret string
 	if in.Secret != nil {
 		s.rotation = editing
 		secret = *in.Secret
-	} else if editing && s.Target.SameCredentialTarget(in.Target) {
+	} else if editing && sameBinding {
 		var ok bool
 		secret, ok = h.openServer(w, s)
 		if !ok {
@@ -230,22 +243,27 @@ func (h *Handler) serverDraft(w http.ResponseWriter, r *http.Request, ws string,
 		writeError(w, 400, "invalid credential format")
 		return s, "", false
 	}
-	s.verifyIdentity = in.Target.Secure() && (!editing || !s.Target.SameCredentialTarget(in.Target))
+	s.verifyIdentity = route.Valid || in.Target.Secure() && (!editing || !sameBinding)
+	s.RelayID = route
 	s.Target = in.Target
 	return s, secret, true
 }
 
 var serverSlots = make(chan struct{}, 32)
 var errServerBusy = errors.New("server connections busy")
+var errRelaySSHHostUntrusted = errors.New("SSH host is not trusted by the relay")
 
-func runServer(ctx context.Context, t serverconn.Target, secret string, o serverconn.Operation) (any, error) {
+func (h *Handler) runServer(ctx context.Context, s savedServer, secret string, o serverconn.Operation) (any, error) {
 	select {
 	case serverSlots <- struct{}{}:
 		defer func() { <-serverSlots }()
 	default:
 		return nil, errServerBusy
 	}
-	return serverconn.Execute(ctx, t, secret, o)
+	if s.RelayID.Valid {
+		return h.relayServerCall(ctx, s, secret, o)
+	}
+	return serverconn.Execute(ctx, s.Target, secret, o)
 }
 func serverFailure(w http.ResponseWriter, e error, admin bool) {
 	var key *serverconn.HostKey
@@ -254,6 +272,10 @@ func serverFailure(w http.ResponseWriter, e error, admin bool) {
 		writeJSON(w, 409, map[string]string{"error": key.Error(), "host_fingerprint": key.Fingerprint})
 	case errors.Is(e, serverconn.ErrPath), errors.Is(e, serverconn.ErrOperation), errors.Is(e, serverconn.ErrConfig):
 		writeError(w, 400, e.Error())
+	case errors.Is(e, relay.ErrOffline):
+		writeError(w, 503, "workspace relay unavailable")
+	case errors.Is(e, errRelaySSHHostUntrusted):
+		writeError(w, http.StatusForbidden, errRelaySSHHostUntrusted.Error())
 	case errors.Is(e, errServerBusy):
 		writeError(w, 429, e.Error())
 	default:
@@ -269,7 +291,7 @@ func (h *Handler) TestWorkspaceServer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	result, e := runServer(r.Context(), s.Target, secret, serverconn.Operation{Operation: "test"})
+	result, e := h.runServer(r.Context(), s, secret, serverconn.Operation{Operation: "test"})
 	if e != nil {
 		serverAudit(r, s, "test", "failed")
 		serverFailure(w, e, true)
@@ -292,7 +314,7 @@ func (h *Handler) SaveWorkspaceServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.verifyIdentity {
-		if _, e := runServer(r.Context(), s.Target, secret, serverconn.Operation{Operation: "test"}); e != nil {
+		if _, e := h.runServer(r.Context(), s, secret, serverconn.Operation{Operation: "test"}); e != nil {
 			serverAudit(r, s, "test", "failed")
 			serverFailure(w, e, true)
 			return
@@ -303,14 +325,23 @@ func (h *Handler) SaveWorkspaceServer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 503, "server credential key unavailable")
 		return
 	}
+	// Keep the relay active through this write, including when it was revoked after the test call.
+	const bindingAvailable = `($5::uuid IS NULL OR EXISTS (
+		SELECT 1 FROM workspace_relay WHERE workspace_id=$1 AND id=$5
+			AND revoked_at IS NULL AND session_id IS NOT NULL AND last_seen_at > now() - interval '90 seconds'
+		FOR SHARE))`
 	status := 200
 	if chi.URLParam(r, "serverId") == "" {
 		status = 201
 		// Serialize resource creation with workspace teardown; workspace-owned rows
 		// use explicit deletion rather than foreign keys in this schema.
-		e = h.DB.QueryRow(r.Context(), `WITH live AS (SELECT id FROM workspace WHERE id=$1 FOR KEY SHARE) INSERT INTO workspace_server(workspace_id,id,target,credential) SELECT live.id,$2,$3,$4 FROM live RETURNING updated_at`, ws, s.ID, s.Target, cipher).Scan(&s.UpdatedAt)
+		e = h.DB.QueryRow(r.Context(), `WITH live AS (SELECT id FROM workspace WHERE id=$1 FOR KEY SHARE)
+			INSERT INTO workspace_server(workspace_id,id,target,credential,relay_id)
+			SELECT live.id,$2,$3,$4,$5 FROM live WHERE `+bindingAvailable+` RETURNING updated_at`, ws, s.ID, s.Target, cipher, s.RelayID).Scan(&s.UpdatedAt)
 	} else {
-		e = h.DB.QueryRow(r.Context(), `UPDATE workspace_server SET target=$3,credential=$4,updated_at=clock_timestamp(),sample=NULL,next_sample_at=now() WHERE workspace_id=$1 AND id=$2 AND updated_at=$5 RETURNING updated_at`, ws, s.ID, s.Target, cipher, s.UpdatedAt).Scan(&s.UpdatedAt)
+		e = h.DB.QueryRow(r.Context(), `UPDATE workspace_server
+			SET target=$3,credential=$4,relay_id=$5,updated_at=clock_timestamp(),sample=NULL,next_sample_at=now()
+			WHERE workspace_id=$1 AND id=$2 AND updated_at=$6 AND `+bindingAvailable+` RETURNING updated_at`, ws, s.ID, s.Target, cipher, s.RelayID, s.UpdatedAt).Scan(&s.UpdatedAt)
 	}
 	if errors.Is(e, pgx.ErrNoRows) {
 		writeError(w, 409, "workspace or server changed")
@@ -388,7 +419,7 @@ func (h *Handler) UseWorkspaceServer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v, e := runServer(r.Context(), s.Target, secret, o)
+	v, e := h.runServer(r.Context(), s, secret, o)
 	if e != nil {
 		serverAudit(r, s, o.Operation, "failed")
 		serverFailure(w, e, false)
@@ -424,7 +455,7 @@ func (h *Handler) collectServerSample(ctx context.Context, s savedServer) (serve
 	} else if b, e := h.VCSSecretBox.OpenWithAAD(s.cipher, s.aad()); e != nil {
 		result.Reason = "credential_key_unavailable"
 	} else {
-		v, e := runServer(ctx, s.Target, string(b), serverconn.Operation{Operation: "sample"})
+		v, e := h.runServer(ctx, s, string(b), serverconn.Operation{Operation: "sample"})
 		if e == nil {
 			result = v.(serverconn.Sample)
 		} else {
@@ -474,14 +505,14 @@ func (h *Handler) RunWorkspaceServerSampler(ctx context.Context) {
 	}
 }
 func (h *Handler) refreshDueServers(ctx context.Context) error {
-	rows, e := h.DB.Query(ctx, `WITH due AS (SELECT workspace_id,id FROM workspace_server WHERE next_sample_at<=now() ORDER BY next_sample_at LIMIT 4 FOR UPDATE SKIP LOCKED) UPDATE workspace_server s SET next_sample_at=now()+interval '60 seconds' FROM due WHERE s.workspace_id=due.workspace_id AND s.id=due.id RETURNING s.workspace_id::text,s.id::text,s.target,s.credential,s.updated_at,s.sample`)
+	rows, e := h.DB.Query(ctx, `WITH due AS (SELECT workspace_id,id FROM workspace_server WHERE next_sample_at<=now() ORDER BY next_sample_at LIMIT 4 FOR UPDATE SKIP LOCKED) UPDATE workspace_server s SET next_sample_at=now()+interval '60 seconds' FROM due WHERE s.workspace_id=due.workspace_id AND s.id=due.id RETURNING s.workspace_id::text,s.id::text,s.target,s.credential,s.updated_at,s.sample,s.relay_id`)
 	if e != nil {
 		return e
 	}
 	var targets []savedServer
 	for rows.Next() {
 		var s savedServer
-		if e = rows.Scan(&s.Workspace, &s.ID, &s.Target, &s.cipher, &s.UpdatedAt, &s.sample); e != nil {
+		if e = rows.Scan(&s.Workspace, &s.ID, &s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID); e != nil {
 			rows.Close()
 			return e
 		}

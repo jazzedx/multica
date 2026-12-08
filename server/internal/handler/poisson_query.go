@@ -14,8 +14,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/daemonws"
+	"github.com/multica-ai/multica/server/internal/projectaccess"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -66,18 +68,26 @@ type poissonClaims struct {
 	jwt.RegisteredClaims
 }
 
+func (h *Handler) relayTaskPrincipal(ctx context.Context, taskID string) (poissonRun, bool) {
+	if run, ok := h.privateChatRun(ctx, taskID); ok {
+		return run, true
+	}
+	return h.poissonIssueRun(ctx, taskID, true)
+}
+
 // Use the writer for a fresh view on every RPC. Check the authenticated
 // sender stamp and the task-owned input row together. Channel sessions may
 // still have a binding after retirement and a separate delivery snapshot.
-func (h *Handler) poissonRun(ctx context.Context, taskID string) (poissonRun, bool) {
+func (h *Handler) privateChatRun(ctx context.Context, taskID string) (poissonRun, bool) {
 	var run poissonRun
+	var projectID, ownerID pgtype.UUID
 	err := h.DB.QueryRow(ctx, `SELECT t.id, t.originator_user_id, a.workspace_id, a.id, s.id, t.runtime_id,
-		(extract(epoch from t.dispatched_at)*1000000)::bigint
+		(extract(epoch from t.dispatched_at)*1000000)::bigint, s.project_id, a.owner_id
 		FROM agent_task_queue t JOIN chat_session s ON s.id=t.chat_session_id
 		JOIN agent a ON a.id=t.agent_id AND a.id=s.agent_id AND a.workspace_id=s.workspace_id AND a.runtime_id=t.runtime_id
 		WHERE t.id=$1 AND t.status IN ('dispatched','running') AND t.dispatched_at IS NOT NULL
 		AND a.archived_at IS NULL AND s.status='active' AND s.creator_id=t.originator_user_id
-		AND t.originator_user_id=t.initiator_user_id AND t.chat_input_task_id=t.id
+		AND t.originator_user_id=t.initiator_user_id AND t.originator_source='direct_human' AND t.chat_input_task_id=t.id
 		AND t.context->>'chat_input_actor_type'='member' AND t.trigger_evidence_kind='chat' AND t.trigger_evidence_ref_id=s.id
 		AND t.issue_id IS NULL AND t.doc_id IS NULL AND t.trigger_comment_id IS NULL AND t.autopilot_run_id IS NULL
 		AND t.rule_version_id IS NULL AND t.squad_id IS NULL AND t.escalation_for_task_id IS NULL AND t.parent_task_id IS NULL
@@ -85,36 +95,73 @@ func (h *Handler) poissonRun(ctx context.Context, taskID string) (poissonRun, bo
 		AND t.channel_context_revision IS NULL AND t.context->>'private_query_sender'=s.creator_id::text
 		AND EXISTS (SELECT 1 FROM chat_message m WHERE m.task_id=t.id AND m.chat_session_id=s.id AND m.role='user' AND m.message_kind='message' AND NOT m.channel_ingested AND m.wakeup_id IS NULL)
 		AND NOT EXISTS (SELECT 1 FROM channel_chat_session_binding b WHERE b.chat_session_id=s.id)
-		AND NOT EXISTS (SELECT 1 FROM channel_task_delivery d WHERE d.task_id=t.id)`, taskID).Scan(&run.Task, &run.User, &run.Workspace, &run.Agent, &run.Chat, &run.Runtime, &run.Dispatch)
-	if err != nil {
-		return h.poissonIssueRun(ctx, taskID)
+		AND NOT EXISTS (SELECT 1 FROM channel_task_delivery d WHERE d.task_id=t.id)`, taskID).Scan(&run.Task, &run.User, &run.Workspace, &run.Agent, &run.Chat, &run.Runtime, &run.Dispatch, &projectID, &ownerID)
+	if err != nil || (projectID.Valid && !h.relayProjectVisible(ctx, run, projectID, ownerID)) {
+		return poissonRun{}, false
 	}
 	return h.acceptPoissonRun(ctx, run)
 }
 
-// poissonIssueRun authorizes the same personal-query tools for a member-created
-// issue task. Issue enqueue does not stamp chat_session_id, initiator_user_id,
-// or private_query_sender, so those chat predicates cannot be reused. The
-// originator is still the member whose domain account is injected into the claim.
-func (h *Handler) poissonIssueRun(ctx context.Context, taskID string) (poissonRun, bool) {
+// Relay assignments carry the explicit actor at enqueue. For a comment, the
+// original member-authored row independently identifies the initiating member.
+const directRelayIssueEvidence = `
+ AND t.originator_source='direct_human'
+ AND t.autopilot_run_id IS NULL AND t.rule_version_id IS NULL AND t.squad_id IS NULL
+ AND t.parent_task_id IS NULL AND t.escalation_for_task_id IS NULL AND t.delegated_from_task_id IS NULL
+ AND t.rerun_of_task_id IS NULL AND t.retry_of_task_id IS NULL
+ AND ((t.trigger_evidence_kind='issue_assignment' AND t.trigger_evidence_ref_id=i.id
+       AND t.trigger_comment_id IS NULL AND t.initiator_user_id=t.originator_user_id
+       AND i.assignee_type='agent' AND i.assignee_id=a.id)
+   OR (t.trigger_evidence_kind='comment' AND t.trigger_comment_id=t.trigger_evidence_ref_id
+       AND EXISTS (SELECT 1 FROM comment c WHERE c.id=t.trigger_comment_id AND c.issue_id=i.id
+                   AND c.workspace_id=i.workspace_id AND c.author_type='member' AND c.author_id=t.originator_user_id
+                   AND c.source_task_id IS NULL AND c.via_plugin_id IS NULL AND c.deleted_at IS NULL)))`
+
+func (h *Handler) poissonIssueRun(ctx context.Context, taskID string, requireDirectMember bool) (poissonRun, bool) {
 	var run poissonRun
-	err := h.DB.QueryRow(ctx, `SELECT t.id, t.originator_user_id, i.workspace_id, a.id, i.id, t.runtime_id, (extract(epoch from t.dispatched_at)*1000000)::bigint
+	var projectID, ownerID pgtype.UUID
+	query := `SELECT t.id, t.originator_user_id, i.workspace_id, a.id, i.id, t.runtime_id, (extract(epoch from t.dispatched_at)*1000000)::bigint, i.project_id, a.owner_id
 		FROM agent_task_queue t
 		JOIN issue i ON i.id=t.issue_id
 		JOIN agent a ON a.id=t.agent_id AND a.workspace_id=i.workspace_id AND a.runtime_id=t.runtime_id
 		WHERE t.id=$1 AND t.status IN ('dispatched','running') AND t.dispatched_at IS NOT NULL AND a.archived_at IS NULL
 		AND t.chat_session_id IS NULL AND t.doc_id IS NULL AND t.originator_user_id IS NOT NULL
 		AND t.channel_context_revision IS NULL
-		AND NOT EXISTS (SELECT 1 FROM channel_task_delivery d WHERE d.task_id=t.id)`, taskID).Scan(
-		&run.Task, &run.User, &run.Workspace, &run.Agent, &run.Issue, &run.Runtime, &run.Dispatch)
+		AND NOT EXISTS (SELECT 1 FROM channel_task_delivery d WHERE d.task_id=t.id)`
+	if requireDirectMember {
+		query += directRelayIssueEvidence
+	}
+	err := h.DB.QueryRow(ctx, query, taskID).Scan(&run.Task, &run.User, &run.Workspace, &run.Agent, &run.Issue, &run.Runtime, &run.Dispatch, &projectID, &ownerID)
 	if err != nil {
+		return poissonRun{}, false
+	}
+	if requireDirectMember && !h.relayProjectVisible(ctx, run, projectID, ownerID) {
 		return poissonRun{}, false
 	}
 	return h.acceptPoissonRun(ctx, run)
 }
 
+func (h *Handler) relayProjectVisible(ctx context.Context, run poissonRun, projectID, ownerID pgtype.UUID) bool {
+	hidden, err := projectaccess.ForPrincipals(ctx, h.Queries, parseUUID(run.Workspace), parseUUID(run.User), ownerID)
+	return err == nil && hidden.CanSeeProject(projectID)
+}
+
 func (h *Handler) acceptPoissonRun(ctx context.Context, run poissonRun) (poissonRun, bool) {
 	if auth.CheckAccountAccess(ctx, run.User, "") != nil || !h.CanActFor(ctx, parseUUID(run.Workspace), parseUUID(run.Agent), parseUUID(run.User)) {
+		return poissonRun{}, false
+	}
+	return run, true
+}
+
+func (h *Handler) poissonRun(ctx context.Context, taskID string) (poissonRun, bool) {
+	if h.poissonQuery == nil {
+		return poissonRun{}, false
+	}
+	run, ok := h.privateChatRun(ctx, taskID)
+	if !ok {
+		run, ok = h.poissonIssueRun(ctx, taskID, false)
+	}
+	if !ok {
 		return poissonRun{}, false
 	}
 	if run.Runtime != h.poissonQuery.runtimeID {
@@ -215,11 +262,23 @@ func (h *Handler) PoissonQueryMCP(w http.ResponseWriter, r *http.Request) {
 	case "ping":
 		response["result"] = struct{}{}
 	case "tools/list":
-		if g.syncEnabled(run) {
-			response["result"] = map[string]any{"tools": gitlabSyncTools()}
-		} else {
-			response["result"] = map[string]any{"tools": poissonToolList}
+		registered, err := h.registeredRelayAdapters(r.Context(), run.Workspace)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "tool library unavailable")
+			return
 		}
+		var tools []any
+		if g.syncEnabled(run) {
+			tools = gitlabSyncTools()
+		} else if err := json.Unmarshal(poissonToolList, &tools); err != nil {
+			writeError(w, http.StatusInternalServerError, "tool library unavailable")
+			return
+		}
+		tools = slices.DeleteFunc(tools, func(tool any) bool {
+			name := tool.(map[string]any)["name"].(string)
+			return registered[poissonRelayAdapter(name)]
+		})
+		response["result"] = map[string]any{"tools": tools}
 	case "tools/call":
 		var params struct {
 			Name      string                     `json:"name"`
@@ -233,6 +292,17 @@ func (h *Handler) PoissonQueryMCP(w http.ResponseWriter, r *http.Request) {
 			response["error"] = map[string]any{"code": -32602, "message": "Unknown tool or invalid arguments"}
 			break
 		}
+		if adapter := poissonRelayAdapter(params.Name); adapter != "" {
+			registered, err := h.registeredRelayAdapters(r.Context(), run.Workspace)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "tool library unavailable")
+				return
+			}
+			if registered[adapter] {
+				response["error"] = map[string]any{"code": -32602, "message": "Unknown tool or invalid arguments"}
+				break
+			}
+		}
 		if params.Arguments == nil {
 			params.Arguments = map[string]json.RawMessage{}
 		}
@@ -244,76 +314,124 @@ func (h *Handler) PoissonQueryMCP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
+func poissonRelayAdapter(tool string) string {
+	prefix, _, _ := strings.Cut(tool, "_")
+	switch prefix {
+	case "ones", "confluence", "sonarqube":
+		return prefix
+	case "wiki":
+		return "ones-wiki"
+	}
+	return ""
+}
+
+// A registered adapter owns its tool family even after an agent binding or the
+// relay is revoked. Removing the last registration restores the legacy tools.
+func (h *Handler) registeredRelayAdapters(ctx context.Context, workspace string) (map[string]bool, error) {
+	ws := parseUUID(workspace)
+	rows, err := h.DB.Query(ctx, `SELECT id, config, config_sealed FROM workspace_mcp_server
+		WHERE workspace_id=$1 AND relay_id IS NOT NULL`, ws)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	registered := map[string]bool{}
+	for rows.Next() {
+		var id pgtype.UUID
+		var config, sealed []byte
+		if err := rows.Scan(&id, &config, &sealed); err != nil {
+			return nil, err
+		}
+		if len(sealed) > 0 {
+			config, err = h.workspaceMcpServerConfig(ws, id, config, sealed)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if mcpTransportOf(config) != "relay-adapter" {
+			continue
+		}
+		var entry struct{ Adapter string }
+		if err := json.Unmarshal(config, &entry); err != nil {
+			return nil, err
+		}
+		if entry.Adapter != "" {
+			registered[entry.Adapter] = true
+		}
+	}
+	return registered, rows.Err()
+}
+
 var poissonFields = map[string][]string{
-	"ones_search_tasks":            {"query", "team", "mine"},
-	"confluence_search_pages":      {"query"},
-	"confluence_get_page":          {"page_id"},
-	"sonarqube_search_projects":    {"query"},
-	"sonarqube_get_quality_gate":   {"project_key"},
-	"gitlab_whoami":                {},
-	"gitlab_list_projects":         {"query"},
-	"gitlab_get_project":           {"project"},
-	"gitlab_list_branches":         {"project", "query"},
-	"gitlab_get_branch":            {"project", "branch"},
-	"gitlab_create_branch":         {"project", "branch", "ref", "confirm"},
-	"gitlab_list_commits":          {"project", "ref", "query"},
-	"gitlab_get_commit":            {"project", "sha"},
-	"gitlab_compare":               {"project", "source", "target"},
-	"gitlab_repository_tree":       {"project", "ref", "path"},
-	"gitlab_get_file":              {"project", "file_path", "ref"},
-	"gitlab_list_merge_requests":   {"project", "state", "query"},
-	"gitlab_get_merge_request":     {"project", "iid"},
-	"gitlab_create_merge_request":  {"project", "source_branch", "target_branch", "title", "description", "confirm"},
-	"gitlab_merge_merge_request":   {"project", "iid", "confirm"},
-	"gitlab_create_commit":         {"project", "branch", "commit_message", "actions", "confirm"},
-	"devops_check_logins":          {},
-	"devops_list_apps":             {"query"},
-	"devops_get_options":           {"app", "repo", "branch"},
-	"devops_list_logs":             {"kind", "app", "branch", "size"},
-	"devops_get_build":             {"build_id", "tail"},
-	"devops_build":                 {"app", "repo", "branch", "env", "stages", "deploy", "confirm"},
-	"devops_merge":                 {"app", "repo", "branch", "trunk", "review_id", "commit", "keep_branch", "confirm"},
-	"devops_stop_build":            {"build_id", "confirm"},
-	"devops_get_ai_review":         {"review_id"},
-	"reviewboard_get_review":       {"review_id"},
-	"reviewboard_search_reviews":   {"query", "status"},
-	"reviewboard_create_review":    {"repository", "commit_id", "summary", "description", "testing_done", "target_people", "bugs_closed", "confirm"},
-	"reviewboard_update_review":    {"review_id", "commit_id", "summary", "description", "testing_done", "target_people", "bugs_closed", "publish", "confirm"},
+	"ones_search_tasks":           {"query", "team", "mine"},
+	"confluence_search_pages":     {"query"},
+	"confluence_get_page":         {"page_id"},
+	"sonarqube_search_projects":   {"query"},
+	"sonarqube_get_quality_gate":  {"project_key"},
+	"gitlab_whoami":               {},
+	"gitlab_list_projects":        {"query"},
+	"gitlab_get_project":          {"project"},
+	"gitlab_list_branches":        {"project", "query"},
+	"gitlab_get_branch":           {"project", "branch"},
+	"gitlab_create_branch":        {"project", "branch", "ref", "confirm"},
+	"gitlab_list_commits":         {"project", "ref", "query"},
+	"gitlab_get_commit":           {"project", "sha"},
+	"gitlab_compare":              {"project", "source", "target"},
+	"gitlab_repository_tree":      {"project", "ref", "path"},
+	"gitlab_get_file":             {"project", "file_path", "ref"},
+	"gitlab_list_merge_requests":  {"project", "state", "query"},
+	"gitlab_get_merge_request":    {"project", "iid"},
+	"gitlab_create_merge_request": {"project", "source_branch", "target_branch", "title", "description", "confirm"},
+	"gitlab_merge_merge_request":  {"project", "iid", "confirm"},
+	"gitlab_create_commit":        {"project", "branch", "commit_message", "actions", "confirm"},
+	"devops_check_logins":         {},
+	"devops_list_apps":            {"query"},
+	"devops_get_options":          {"app", "repo", "branch"},
+	"devops_list_logs":            {"kind", "app", "branch", "size"},
+	"devops_get_build":            {"build_id", "tail"},
+	"devops_build":                {"app", "repo", "branch", "env", "stages", "deploy", "confirm"},
+	"devops_merge":                {"app", "repo", "branch", "trunk", "review_id", "commit", "keep_branch", "confirm"},
+	"devops_stop_build":           {"build_id", "confirm"},
+	"devops_get_ai_review":        {"review_id"},
+	"reviewboard_get_review":      {"review_id"},
+	"reviewboard_search_reviews":  {"query", "status"},
+	"reviewboard_create_review":   {"repository", "commit_id", "summary", "description", "testing_done", "target_people", "bugs_closed", "confirm"},
+	"reviewboard_update_review":   {"review_id", "commit_id", "summary", "description", "testing_done", "target_people", "bugs_closed", "publish", "confirm"},
 }
 
 var poissonIDs = map[string]*regexp.Regexp{
-	"page_id":         regexp.MustCompile(`^[0-9]{1,20}$`),
-	"team":            regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`),
-	"project_key":     regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,400}$`),
-	"project":         regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
-	"app":             regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`),
-	"repo":            regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`),
-	"branch":          regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
-	"source_branch":   regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
-	"target_branch":   regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
-	"ref":             regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
-	"source":          regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
-	"target":          regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
-	"trunk":           regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
-	"path":            regexp.MustCompile(`^[A-Za-z0-9_./-]{1,400}$`),
-	"file_path":       regexp.MustCompile(`^[A-Za-z0-9_./-]{1,400}$`),
-	"build_id":        regexp.MustCompile(`^[1-9][0-9]{0,8}$`),
-	"review_id":       regexp.MustCompile(`^[1-9][0-9]{0,8}$`),
-	"iid":             regexp.MustCompile(`^[1-9][0-9]{0,8}$`),
-	"size":            regexp.MustCompile(`^[1-9][0-9]{0,1}$`),
-	"tail":            regexp.MustCompile(`^[0-9]{1,4}$`),
-	"kind":            regexp.MustCompile(`^(build|merge|deploy)$`),
-	"status":          regexp.MustCompile(`^(pending|submitted|discarded|all)$`),
-	"state":           regexp.MustCompile(`^(opened|closed|merged|all)$`),
-	"stages":          regexp.MustCompile(`^[A-Za-z0-9_,]{1,400}$`),
-	"commit":          regexp.MustCompile(`^[0-9a-f]{40}$`),
-	"commit_id":       regexp.MustCompile(`^[0-9a-f]{40}$`),
-	"sha":             regexp.MustCompile(`^[0-9a-f]{40}$`),
-	"env":             regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`),
-	"deploy":          regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`),
-	"repository":      regexp.MustCompile(`^[A-Za-z0-9_.:/-]{1,120}$`),
-	"target_people":   regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}(?:,[A-Za-z0-9_.-]{1,64}){0,7}$`),
-	"bugs_closed":     regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}(?:,[A-Za-z0-9_-]{1,32}){0,15}$`),
+	"page_id":       regexp.MustCompile(`^[0-9]{1,20}$`),
+	"team":          regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`),
+	"project_key":   regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,400}$`),
+	"project":       regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"app":           regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`),
+	"repo":          regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`),
+	"branch":        regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"source_branch": regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"target_branch": regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"ref":           regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"source":        regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"target":        regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"trunk":         regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`),
+	"path":          regexp.MustCompile(`^[A-Za-z0-9_./-]{1,400}$`),
+	"file_path":     regexp.MustCompile(`^[A-Za-z0-9_./-]{1,400}$`),
+	"build_id":      regexp.MustCompile(`^[1-9][0-9]{0,8}$`),
+	"review_id":     regexp.MustCompile(`^[1-9][0-9]{0,8}$`),
+	"iid":           regexp.MustCompile(`^[1-9][0-9]{0,8}$`),
+	"size":          regexp.MustCompile(`^[1-9][0-9]{0,1}$`),
+	"tail":          regexp.MustCompile(`^[0-9]{1,4}$`),
+	"kind":          regexp.MustCompile(`^(build|merge|deploy)$`),
+	"status":        regexp.MustCompile(`^(pending|submitted|discarded|all)$`),
+	"state":         regexp.MustCompile(`^(opened|closed|merged|all)$`),
+	"stages":        regexp.MustCompile(`^[A-Za-z0-9_,]{1,400}$`),
+	"commit":        regexp.MustCompile(`^[0-9a-f]{40}$`),
+	"commit_id":     regexp.MustCompile(`^[0-9a-f]{40}$`),
+	"sha":           regexp.MustCompile(`^[0-9a-f]{40}$`),
+	"env":           regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`),
+	"deploy":        regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`),
+	"repository":    regexp.MustCompile(`^[A-Za-z0-9_.:/-]{1,120}$`),
+	"target_people": regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}(?:,[A-Za-z0-9_.-]{1,64}){0,7}$`),
+	"bugs_closed":   regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}(?:,[A-Za-z0-9_-]{1,32}){0,15}$`),
 }
 
 var onesArgID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
@@ -329,7 +447,7 @@ var wikiSpec = map[string]struct {
 	"wiki_preview_edit":     {required: []string{"page_id", "operations"}, fields: []string{"page_id", "team", "operations", "title", "base_revision"}},
 	"wiki_edit_page":        {required: []string{"page_id", "request_id", "base_revision"}, fields: []string{"page_id", "team", "request_id", "base_revision", "operations", "title"}},
 	"wiki_operation_status": {required: []string{"request_id"}, fields: []string{"request_id"}},
-	"wiki_create_page":      {required: []string{"title"}, fields: []string{"team", "space_id", "parent_page_id", "title", "markdown", "request_id"}},
+	"wiki_create_page":      {required: []string{"title", "request_id"}, fields: []string{"team", "space_id", "parent_page_id", "title", "markdown", "request_id"}},
 }
 
 func (g *poissonQueryGateway) call(ctx context.Context, run poissonRun, name string, args map[string]json.RawMessage) (string, bool) {

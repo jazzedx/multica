@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -24,6 +25,9 @@ type repositorySource struct {
 	Status                string `json:"status"`
 	base, tokenCiphertext string
 	installations         []int64
+	relayConnection       *db.VcsConnection
+	relayMember           string
+	relayError            error
 }
 
 func repositoryURL(raw string) (*url.URL, bool) {
@@ -111,16 +115,19 @@ func repositorySources(ws db.Workspace, conns []db.VcsConnection, insts []db.Git
 				base := strings.TrimRight(conn.InstanceUrl, "/")
 				v.Name = strings.TrimPrefix(strings.TrimPrefix(u.Path, strings.TrimRight(inst.Path, "/")), "/")
 				v.Provider = conn.Provider
-				v.tokenCiphertext = conn.AccessTokenEncrypted
 				identity = inst.Scheme + "://" + strings.ToLower(inst.Host) + strings.TrimRight(inst.Path, "/") + "/" + v.Name
 				parts := strings.Split(v.Name, "/")
 				switch {
+				case conn.RelayID.Valid:
+					v.relayConnection = &conn
+					v.Status = "unconfigured"
 				case v.Provider == "gitlab" && len(parts) >= 2:
 					v.base = base + "/api/v4/projects/" + url.PathEscape(v.Name)
 				case (v.Provider == "gitea" || v.Provider == "forgejo") && len(parts) == 2:
 					v.base = base + "/api/v1/repos/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1])
 				}
 				if v.base != "" {
+					v.tokenCiphertext = conn.AccessTokenEncrypted
 					v.Status = "unconfigured"
 					if vcsReady && v.tokenCiphertext != "" {
 						v.Status = "ready"
@@ -188,13 +195,39 @@ func (h *Handler) activitySources(w http.ResponseWriter, r *http.Request) ([]rep
 		writeError(w, 500, "invalid workspace repository configuration")
 		return nil, wsID, false
 	}
+	personalConfigured := sync.OnceValue(func() bool {
+		userID, verified := poissonVerifiedBrowserUser(r)
+		if !verified || userID != member.UserID.String() || !h.secureBrowserRequest(r) {
+			return false
+		}
+		configured, err := h.PoissonAccounts.Configured(r.Context(), userID)
+		return err == nil && configured
+	})
+	for i := range sources {
+		s := &sources[i]
+		if s.relayConnection == nil {
+			continue
+		}
+		s.relayMember = member.UserID.String()
+		s.relayError = h.activityRelayAccess(r, member, *s, personalConfigured)
+		if s.relayError == nil {
+			s.Status = "ready"
+		}
+	}
 	return sources, wsID, true
 }
 func (h *Handler) activityClient(ctx context.Context, v repositorySource) (repoactivity.Client, func(), error) {
 	c := repoactivity.Client{Provider: v.Provider, Base: v.base}
 	done := func() {}
+	if v.relayError != nil {
+		return c, done, v.relayError
+	}
 	if v.Status != "ready" {
 		return c, done, repoactivity.ErrDenied
+	}
+	if v.relayConnection != nil {
+		client, err := h.activityRelayClient(ctx, v)
+		return client, done, err
 	}
 	if v.Provider != "github" {
 		token, err := h.openVCSSecret(v.tokenCiphertext)

@@ -8,7 +8,10 @@ call the wiki with that key. The key stays in the daemon private directory.
 import hashlib
 import json
 import os
-import pwd
+from contextlib import closing, contextmanager
+from pathlib import Path
+import sqlite3
+import stat
 import re
 import secrets
 import urllib.error
@@ -20,6 +23,12 @@ from adapters import ones
 
 class WikiError(Exception):
     """Safe message for the model. Never include tokens, passwords, or response bodies."""
+
+
+class WikiHTTPError(WikiError):
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f'ONES wiki HTTP {status}.')
 
 
 _ID = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
@@ -35,7 +44,7 @@ _SPEC = {
     'wiki_edit_page': ({'page_id', 'request_id', 'base_revision'},
                        {'page_id', 'team', 'request_id', 'base_revision', 'operations', 'title'}),
     'wiki_operation_status': ({'request_id'}, {'request_id'}),
-    'wiki_create_page': ({'title'}, {'team', 'space_id', 'parent_page_id', 'title', 'markdown', 'request_id'}),
+    'wiki_create_page': ({'title', 'request_id'}, {'team', 'space_id', 'parent_page_id', 'title', 'markdown', 'request_id'}),
 }
 
 
@@ -99,67 +108,94 @@ def _operations(value):
                 _plain(text, 2000, newlines=True, label='operations')
 
 
-def call(name, arguments, username, password):
+def call(name, arguments, username, passphrase):
     validate(name, arguments)
     if name == 'wiki_tool_info':
         return {'name': 'ones-mcp-plus', 'apiKeyName': KEY_NAME,
                 'authentication': 'Domain login creates or reuses one personal ONES API key. The key is not returned.',
                 'operations': ['append {markdown}', 'replace text {block_id, old, new}', 'replace block {block_id, markdown}']}
-    if name == 'wiki_operation_status':
-        return _status(arguments['request_id'])
+    with authenticated_member(username, passphrase) as (client, bearer, member, teams, store):
+        return _dispatch(client, bearer, store, teams, name, arguments)
+
+
+@contextmanager
+def authenticated_member(username, passphrase):
     client = ones.Client()
     try:
-        bearer = ones.login(client, username, password)
-        team = _team(client, bearer, arguments.get('team'))
-        key = _api_key(client, bearer, username, team, client.org_uuid)
+        bearer = ones.login(client, username, passphrase)
+        identity = client.request('/project/api/project/auth/token_info', bearer=bearer)
+        member = ones.identifier(identity.get('user'), 'uuid')
+        teams = [ones.identifier(team, 'uuid') for team in identity.get('teams') or []]
     except ones.QueryError:
         raise WikiError('ONES login failed. Check the bound domain account and service access.') from None
+    try:
+        with _member_store(client.org_uuid, member) as store:
+            yield client, bearer, member, teams, store
+    except (sqlite3.Error, OSError):
+        raise WikiError('Could not access the private wiki state on this relay.') from None
+
+
+def _dispatch(client, bearer, store, teams, name, arguments):
+    request_id = arguments.get('request_id')
+    if name == 'wiki_operation_status':
+        return _lookup(store, request_id, teams)
+    team = _team(teams, arguments.get('team'))
+    fingerprint = None
+    if request_id:
+        payload = [name, {**arguments, 'team': team}]
+        fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+        existing = _lookup(store, request_id, [team], fingerprint)
+        if existing is not None:
+            return existing
+        # Older daemons stored results by request ID without recording the owner.
+        # Never disclose the record or re-execute a write with that ID.
+        _check_unowned_request_id(request_id)
+    key = _api_key(client, bearer, store, team)
     if name == 'wiki_list_spaces':
         return {'team': team, 'spaces': _spaces(client, key, team)}
     if name == 'wiki_create_page':
-        created = _create(client, key, team, arguments)
-        _remember(arguments.get('request_id') or created['page_id'], created)
-        return created
+        parent = arguments.get('parent_page_id') or _home_page(client, key, team, arguments.get('space_id'))
+        if not parent:
+            raise WikiError('The wiki space has no root page. Pass parent_page_id.')
+
+        def write():
+            return _create(client, key, team, {**arguments, 'parent_page_id': parent})
+        return _run_once(store, team, request_id, fingerprint, write)
     page_id = arguments['page_id']
     page = _read(client, key, team, page_id)
     if name == 'wiki_read_page':
-        shown = dict(page)
         if not arguments.get('include_content'):
-            shown.pop('content', None)
-        return shown
-    content = json.loads(json.dumps(page['content']))
-    title = arguments.get('title', page['title'])
-    content = _apply(content, arguments.get('operations') or [])
-    preview = _public(page_id, title, content, team, page)
-    preview.pop('content', None)
-    preview['saved'] = False
-    if name == 'wiki_preview_edit':
-        if arguments.get('base_revision') not in (None, page['base_revision']):
-            return {'page_id': page_id, 'saved': False, 'state': 'conflict', 'base_revision': page['base_revision']}
-        return preview
-    if arguments['base_revision'] != page['base_revision']:
-        result = {'page_id': page_id, 'request_id': arguments['request_id'], 'saved': False,
-                  'state': 'conflict', 'base_revision': page['base_revision']}
-        _remember(arguments['request_id'], result)
+            page.pop('content', None)
+        return page
+    if arguments.get('base_revision', page['base_revision']) != page['base_revision']:
+        result = {'page_id': page_id, 'saved': False, 'state': 'conflict', 'base_revision': page['base_revision']}
+        if request_id:
+            return _run_once(store, team, request_id, fingerprint, lambda: result)
         return result
-    _write(client, key, team, page_id, title, content)
+    if 'content' not in page:
+        raise WikiError('This collaboration page is too large to edit with this tool.')
+    title = arguments.get('title', page['title'])
+    content = _apply(page['content'], arguments.get('operations') or [])
+    if name == 'wiki_preview_edit':
+        preview = _public(page_id, title, content, team, page)
+        preview.pop('content', None)
+        return {**preview, 'saved': False}
+
+    def write():
+        _write(client, key, team, page_id, title, content)
+        return _verify(client, key, team, page_id, title, content)
+    return _run_once(store, team, request_id, fingerprint, write)
+
+
+def _verify(client, key, team, page_id, title, content):
     checked = _read(client, key, team, page_id)
-    saved = checked['title'] == title
-    blob = json.dumps(checked.get('content', {}), ensure_ascii=False)
-    for operation in arguments.get('operations') or []:
-        expected = operation.get('new') if 'new' in operation else operation.get('markdown')
-        if expected and expected not in blob:
-            saved = False
-    result = {'page_id': page_id, 'request_id': arguments['request_id'], 'saved': saved, 'verified': saved,
-              'title': checked['title'], 'url': checked['url'], 'base_revision': checked['base_revision'],
-              'state': 'verified' if saved else 'unconfirmed'}
-    _remember(arguments['request_id'], result)
-    return result
+    verified = checked['base_revision'] == _revision(title, content)
+    return {'page_id': page_id, 'title': checked['title'], 'url': checked['url'],
+            'base_revision': checked['base_revision'], 'saved': True if verified else None,
+            'verified': verified, 'state': 'verified' if verified else 'unconfirmed'}
 
 
-def _team(client, bearer, requested):
-    identity = client.request('/project/api/project/auth/token_info', bearer=bearer)
-    teams = [ones.identifier(team, 'uuid') for team in identity.get('teams') or []]
+def _team(teams, requested):
     if not teams:
         raise WikiError('The account has no accessible ONES team.')
     if requested is None and len(teams) == 1:
@@ -169,31 +205,33 @@ def _team(client, bearer, requested):
     raise WikiError('Select team from the authenticated team UUIDs.')
 
 
-def _api_key(client, bearer, username, team, org):
-    path = _key_path(username)
-    cached = _read_json(path)
-    if cached and cached.get('username') == username and isinstance(cached.get('token'), str):
-        if _key_works(client, cached['token'], team):
-            return cached['token']
-        if isinstance(cached.get('key_id'), str) and _ID.fullmatch(cached['key_id']):
-            _delete_key(client, bearer, cached['key_id'])
-    scopes = _wiki_scopes(client, bearer, org)
-    created = _open(client, '/project/api/project/personal_openapi_key', bearer,
-                    json.dumps({'name': KEY_NAME, 'scopes': scopes}).encode('utf-8'),
-                    'application/json', 'PUT')
-    token = created.get('token') if isinstance(created, dict) else None
-    key_id = created.get('id') if isinstance(created, dict) else None
-    if type(token) is not str or not token or any(char.isspace() or ord(char) < 32 for char in token):
-        code = created.get('code') if isinstance(created, dict) else None
-        if code == 'LimitExceeded.PersonalOpenAPIKey':
-            raise WikiError('The personal ONES API key quota is full. Delete an unused key in ONES personal settings.')
-        raise WikiError('ONES did not issue a personal API key for wiki access.')
-    if type(key_id) is not str or _ID.fullmatch(key_id) is None:
-        key_id = ''
-    if not _key_works(client, token, team):
-        raise WikiError('The new personal API key cannot read ONES wiki spaces. Check the key scopes.')
-    _write_json(path, {'username': username, 'key_id': key_id, 'token': token})
-    return token
+def _api_key(client, bearer, store, team):
+    # Hold a process-safe, per-member lock across provisioning. The separate
+    # state database commits the reservation before the non-idempotent PUT.
+    path = store.execute('PRAGMA database_list').fetchone()[2]
+    with closing(sqlite3.connect(path + '.lock', timeout=45)) as lock:
+        lock.execute('BEGIN IMMEDIATE')
+        cached = store.execute('SELECT token FROM personal_key WHERE id=1').fetchone()
+        if cached:
+            if cached[0] is None:
+                raise WikiError('Personal API key creation is unconfirmed. Ask the relay administrator to reconcile the named key.')
+            if _key_works(client, cached[0], team):
+                return cached[0]
+        scopes = _wiki_scopes(client, bearer, client.org_uuid)
+        store.execute('INSERT OR REPLACE INTO personal_key (id, token) VALUES (1, NULL)')
+        created = _open(client, '/project/api/project/personal_openapi_key', bearer,
+                        json.dumps({'name': KEY_NAME, 'scopes': scopes}).encode('utf-8'),
+                        'application/json', 'PUT')
+        token = created.get('token') if isinstance(created, dict) else None
+        if type(token) is not str or not token or any(char.isspace() or ord(char) < 32 for char in token):
+            if isinstance(created, dict) and created.get('code') == 'LimitExceeded.PersonalOpenAPIKey':
+                store.execute('DELETE FROM personal_key WHERE id=1')
+                raise WikiError('The personal ONES API key quota is full. Delete an unused key in ONES personal settings.')
+            raise WikiError('Personal API key creation is unconfirmed. Check the named key in ONES personal settings.')
+        store.execute('UPDATE personal_key SET token=? WHERE id=1', (token,))
+        if not _key_works(client, token, team):
+            raise WikiError('ONES rejected the new personal wiki key. Check its access and scopes.')
+        return token
 
 
 def _wiki_scopes(client, bearer, org):
@@ -217,17 +255,12 @@ def _wiki_scopes(client, bearer, org):
 
 def _key_works(client, token, team):
     try:
-        _data(client.request(f'/openapi/v2/wiki/spaces?teamID={urllib.parse.quote(team)}&limit=1', bearer=token))
-    except (ones.QueryError, WikiError):
-        return False
+        _data(_open(client, f'/openapi/v2/wiki/spaces?teamID={urllib.parse.quote(team)}&limit=1', token))
+    except WikiHTTPError as exc:
+        if exc.status == 401:
+            return False
+        raise
     return True
-
-
-def _delete_key(client, bearer, key_id):
-    try:
-        _open(client, f'/project/api/project/personal_openapi_key/{urllib.parse.quote(key_id)}', bearer, method='DELETE')
-    except WikiError:
-        return
 
 
 def _spaces(client, token, team):
@@ -250,9 +283,7 @@ def _spaces(client, token, team):
 
 
 def _create(client, token, team, arguments):
-    parent = arguments.get('parent_page_id') or _home_page(client, token, team, arguments.get('space_id'))
-    if not parent:
-        raise WikiError('The wiki space has no root page. Pass parent_page_id.')
+    parent = arguments['parent_page_id']
     content = _document(arguments.get('markdown') or arguments['title'])
     body, content_type = _form({'parentPageID': parent, 'title': arguments['title'],
                                'content': json.dumps(content, ensure_ascii=False, separators=(',', ':'))})
@@ -260,9 +291,8 @@ def _create(client, token, team, arguments):
     page_id = created.get('id')
     if type(page_id) is not str or _ID.fullmatch(page_id) is None:
         raise WikiError('ONES did not return the new page id.')
-    return {'page_id': page_id, 'title': arguments['title'], 'parent_page_id': parent,
-            'space_id': created.get('spaceID') if type(created.get('spaceID')) is str else arguments.get('space_id'),
-            'url': _url(team, page_id), 'saved': True}
+    return {**_verify(client, token, team, page_id, arguments['title'], content), 'parent_page_id': parent,
+            'space_id': created.get('spaceID') if type(created.get('spaceID')) is str else arguments.get('space_id')}
 
 
 def _home_page(client, token, team, space_id):
@@ -411,12 +441,19 @@ def _open(client, path, bearer, data=None, content_type=None, method=None):
             raw = reply.read(ones.RESPONSE_LIMIT + 1)
             status = reply.status
     except urllib.error.HTTPError as exc:
-        exc.close()
-        raise WikiError(f'ONES wiki HTTP {exc.code}.') from None
+        with exc:
+            if method == 'PUT' and path == '/project/api/project/personal_openapi_key' and 400 <= exc.code < 500:
+                try:
+                    error = json.loads(exc.read(16384))
+                except (ValueError, RecursionError):
+                    error = None
+                if isinstance(error, dict) and error.get('code') == 'LimitExceeded.PersonalOpenAPIKey':
+                    return {'code': 'LimitExceeded.PersonalOpenAPIKey'}
+        raise WikiHTTPError(exc.code) from None
     except (OSError, urllib.error.URLError):
         raise WikiError('ONES connection failed. Check the network and TLS certificate trust.') from None
     if status != 200:
-        raise WikiError(f'ONES wiki HTTP {status}.')
+        raise WikiHTTPError(status)
     if len(raw) > ones.RESPONSE_LIMIT:
         raise WikiError('ONES wiki response exceeds the size limit.')
     try:
@@ -440,48 +477,65 @@ def _url(team, page_id):
     return f'{ones.SITE}/wiki/#/team/{team}/page/{page_id}'
 
 
-def _private(*parts):
-    home = os.environ.get('HOME') or pwd.getpwuid(os.getuid()).pw_dir
-    path = os.path.join(home, '.multica', 'private', *parts)
-    os.makedirs(path, mode=0o700, exist_ok=True)
-    os.chmod(path, 0o700)
-    return path
+def _state_root():
+    if os.name == 'nt':
+        # LocalAppData is private to the Windows account running the relay.
+        local = os.environ.get('LOCALAPPDATA')
+        if not local or not Path(local).is_absolute():
+            raise WikiError('The relay Windows account requires a local application data directory.')
+        return Path(local) / 'Multica' / 'private' / 'wiki'
+    return Path.home() / '.multica' / 'private' / 'wiki'
 
 
-def _key_path(username):
-    digest = hashlib.sha256(username.encode('utf-8')).hexdigest()
-    return os.path.join(_private('openapi-keys'), digest + '.json')
+@contextmanager
+def _member_store(org, member):
+    owner = hashlib.sha256(json.dumps([ones.SITE, org, member]).encode()).hexdigest()
+    directory = _state_root() / owner
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    mode = directory.lstat()
+    if not stat.S_ISDIR(mode.st_mode) or (os.name != 'nt' and (mode.st_uid != os.getuid() or mode.st_mode & 0o077)):
+        raise WikiError('The private wiki directory must belong to the relay account.')
+    database = directory / 'state.sqlite'
+    if os.name != 'nt':
+        fd = os.open(database, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        os.close(fd)
+    with closing(sqlite3.connect(database, timeout=20, isolation_level=None)) as store:
+        store.execute('PRAGMA synchronous=FULL')
+        store.execute('CREATE TABLE IF NOT EXISTS operations (request_id TEXT PRIMARY KEY, team TEXT NOT NULL, '
+                      'fingerprint TEXT NOT NULL, result TEXT NOT NULL)')
+        store.execute('CREATE TABLE IF NOT EXISTS personal_key (id INTEGER PRIMARY KEY, token TEXT)')
+        yield store
 
 
-def _read_json(path):
+def _check_unowned_request_id(request_id):
+    legacy = Path.home() / '.multica' / 'private' / 'wiki-ops' / (request_id + '.json')
+    if os.name != 'nt' and legacy.exists():
+        raise WikiError('This request_id is unavailable. Verify the page before starting another operation.')
+
+
+def _lookup(store, request_id, teams, fingerprint=None):
+    row = store.execute('SELECT team, fingerprint, result FROM operations WHERE request_id=?', (request_id,)).fetchone()
+    if row and row[0] in teams:
+        if fingerprint is None and row[1].startswith('native:'):
+            raise WikiError('This request_id requires the relay Wiki extension to check its status.')
+        if fingerprint is not None and fingerprint != row[1]:
+            raise WikiError('The request_id already belongs to a different wiki operation.')
+        return json.loads(row[2])
+    if row or fingerprint is None:
+        raise WikiError('No accessible wiki operation uses that request_id.')
+    return None
+
+
+def _run_once(store, team, request_id, fingerprint, write):
+    pending = {'request_id': request_id, 'state': 'unconfirmed', 'saved': None, 'verified': False}
+    claim = store.execute('INSERT INTO operations VALUES (?, ?, ?, ?) ON CONFLICT(request_id) DO NOTHING',
+                          (request_id, team, fingerprint, json.dumps(pending)))
+    if not claim.rowcount:
+        return _lookup(store, request_id, [team], fingerprint)
+    # A crash or lost response after this durable insert must never repeat a write.
     try:
-        with open(path, 'r', encoding='utf-8') as handle:
-            value = json.load(handle)
-    except (OSError, ValueError):
-        return None
-    return value if isinstance(value, dict) else None
-
-
-def _write_json(path, value):
-    temporary = path + '.tmp'
-    with open(temporary, 'w', encoding='utf-8') as handle:
-        json.dump(value, handle, ensure_ascii=False)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.chmod(temporary, 0o600)
-    os.replace(temporary, path)
-
-
-def _remember(request_id, result):
-    if type(request_id) is not str or _ID.fullmatch(request_id) is None:
-        return
-    stored = {key: result.get(key) for key in ('page_id', 'request_id', 'saved', 'verified', 'state', 'title', 'url', 'base_revision')}
-    _write_json(os.path.join(_private('wiki-ops'), request_id + '.json'), stored)
-
-
-def _status(request_id):
-    value = _read_json(os.path.join(_private('wiki-ops'), request_id + '.json'))
-    if not value:
-        raise WikiError('No stored wiki operation uses that request_id.')
-    value['request_id'] = request_id
-    return value
+        result = {**write(), 'request_id': request_id}
+    except (ones.QueryError, WikiError, OSError):
+        return pending
+    store.execute('UPDATE operations SET result=? WHERE request_id=?', (json.dumps(result), request_id))
+    return result

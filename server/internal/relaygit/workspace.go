@@ -1,0 +1,98 @@
+package relaygit
+
+import (
+	"net/netip"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/multica-ai/multica/server/internal/serverconn"
+	"github.com/multica-ai/multica/server/pkg/relayprotocol"
+)
+
+var dnsLabel = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+var instanceSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
+
+// ValidWorkspaceInstance validates the instance base before a managed GitLab request.
+// DNS results are checked again by the transport on every connection.
+func ValidWorkspaceInstance(raw string) bool {
+	if len(raw) > 4096 || !strings.HasPrefix(raw, "https://") || strings.ContainsAny(raw, "?#%\\") {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || !validInstance(u) || u.String() != raw {
+		return false
+	}
+	host := u.Hostname()
+	authority := host
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if ip.String() != host || !serverconn.AllowedTargetIP(ip) {
+			return false
+		}
+		if ip.Is6() {
+			authority = "[" + host + "]"
+		}
+	} else {
+		dnsName := strings.ToLower(host)
+		if len(host) > 253 || dnsName == "localhost" || strings.HasSuffix(dnsName, ".localhost") {
+			return false
+		}
+		for label := range strings.SplitSeq(host, ".") {
+			if !dnsLabel.MatchString(label) {
+				return false
+			}
+		}
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port {
+			return false
+		}
+		authority += ":" + port
+	}
+	if authority != u.Host {
+		return false
+	}
+	if u.Path != "" {
+		for segment := range strings.SplitSeq(strings.TrimPrefix(u.Path, "/"), "/") {
+			if segment == "." || segment == ".." || !instanceSegment.MatchString(segment) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// ValidWorkspaceRequest limits each operation to the fields its GitLab adapter consumes.
+func ValidWorkspaceRequest(r relayprotocol.Request) bool {
+	if r.Kind != "gitlab" || r.Adapter != "" || !ValidWorkspaceInstance(r.Target) || len(r.Auth.Headers) != 0 || r.Auth.Secret == "" {
+		return false
+	}
+	switch r.Auth.Mode {
+	case "fixed":
+		if r.Auth.Username != "" && r.Auth.Username != "oauth2" {
+			return false
+		}
+	case "personal":
+		if r.Auth.Username == "" {
+			return false
+		}
+	default:
+		return false
+	}
+	if r.Operation != string(RepositoryActivity) && r.ActivityPath != "" || r.Operation != string(ListProjects) && r.Query != "" {
+		return false
+	}
+	switch Operation(r.Operation) {
+	case WhoAmI, ListProjects:
+		return r.Repository == "" && !r.VersionTwo && r.ContentLength == 0 && len(r.Query) <= 512
+	case RepositoryActivity:
+		return !r.VersionTwo && r.ContentLength == 0 && ValidRepositoryActivity(r.Repository, r.ActivityPath)
+	case DiscoverFetch, DiscoverPush:
+		return r.ContentLength == 0 && validProject(r.Repository)
+	case Fetch, Push:
+		return r.ContentLength >= -1 && validProject(r.Repository)
+	}
+	return false
+}

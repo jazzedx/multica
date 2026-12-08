@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/analytics"
+	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/logger"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
@@ -1029,9 +1030,8 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	// creator-only), so they are the task initiator and the run's originator —
 	// surfaced to the agent under `## On Behalf Of`. actorType/actorID were
 	// resolved above for the invoke gate.
-	// Stamp only the session owner's verified browser send. Auth middleware has
-	// already validated cookie CSRF and resolved the member's identity.
-	if h.poissonQuery != nil && actorType == "member" && h.secureBrowserRequest(r) {
+	// Personal tools share the session owner's verified browser sender stamp.
+	if actorType == "member" && h.secureBrowserRequest(r) && auth.ValidateCSRF(r) {
 		if uid, verified := poissonVerifiedBrowserUser(r); verified && uid == actorID && uid == userID {
 			r = r.WithContext(service.WithPrivateQuerySender(r.Context(), uid))
 		}

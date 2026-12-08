@@ -27,14 +27,16 @@ import (
 // Secrets are never included; the webhook secret is returned exactly once at
 // create time via VCSConnectResponse.
 type VCSConnectionResponse struct {
-	ID           string `json:"id"`
-	WorkspaceID  string `json:"workspace_id"`
-	Provider     string `json:"provider"`
-	InstanceURL  string `json:"instance_url"`
-	AccountLogin string `json:"account_login"`
-	WebhookURL   string `json:"webhook_url"`
-	WebhookPath  string `json:"webhook_path"`
-	CreatedAt    string `json:"created_at"`
+	RelayID      pgtype.UUID `json:"relay_id"`
+	AuthMode     string      `json:"auth_mode"`
+	ID           string      `json:"id"`
+	WorkspaceID  string      `json:"workspace_id"`
+	Provider     string      `json:"provider"`
+	InstanceURL  string      `json:"instance_url"`
+	AccountLogin string      `json:"account_login"`
+	WebhookURL   string      `json:"webhook_url"`
+	WebhookPath  string      `json:"webhook_path"`
+	CreatedAt    string      `json:"created_at"`
 }
 
 // VCSConnectResponse embeds the stored connection plus the one-time plaintext
@@ -69,9 +71,10 @@ func (h *Handler) vcsWebhookURL(connID string) string {
 func (h *Handler) vcsConnectionToResponse(c db.VcsConnection) VCSConnectionResponse {
 	id := uuidToString(c.ID)
 	return VCSConnectionResponse{
-		ID:           id,
-		WorkspaceID:  uuidToString(c.WorkspaceID),
-		Provider:     c.Provider,
+		ID:          id,
+		WorkspaceID: uuidToString(c.WorkspaceID),
+		Provider:    c.Provider,
+		RelayID:     c.RelayID, AuthMode: c.AuthMode,
 		InstanceURL:  c.InstanceUrl,
 		AccountLogin: c.AccountLogin,
 		WebhookURL:   h.vcsWebhookURL(id),
@@ -148,9 +151,11 @@ func (h *Handler) ListVCSConnections(w http.ResponseWriter, r *http.Request) {
 }
 
 type connectVCSRequest struct {
-	Provider    string `json:"provider"`
-	InstanceURL string `json:"instance_url"`
-	AccessToken string `json:"access_token"`
+	RelayID     json.RawMessage `json:"relay_id"`
+	AuthMode    string          `json:"auth_mode"`
+	Provider    string          `json:"provider"`
+	InstanceURL string          `json:"instance_url"`
+	AccessToken string          `json:"access_token"`
 }
 
 // ConnectVCS (POST /workspaces/{id}/vcs/connections) validates the supplied
@@ -175,6 +180,18 @@ func (h *Handler) ConnectVCS(w http.ResponseWriter, r *http.Request) {
 	var req connectVCSRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	relayID, ok := resourceRelayID(w, req.RelayID, pgtype.UUID{})
+	if !ok {
+		return
+	}
+	if relayID.Valid {
+		h.createRelayVCS(w, r, wsUUID, req, relayID)
+		return
+	}
+	if req.AuthMode != "" && req.AuthMode != "fixed" {
+		writeError(w, 400, "personal access requires a relay")
 		return
 	}
 	provider, ok := vcs.For(req.Provider)

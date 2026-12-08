@@ -1405,7 +1405,8 @@
         }
       },
       "required": [
-        "title"
+        "title",
+        "request_id"
       ],
       "additionalProperties": false
     },

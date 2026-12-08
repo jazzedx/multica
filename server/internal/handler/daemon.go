@@ -430,6 +430,27 @@ func workspaceReposResponse(workspaceID string, raw []byte, settingsRaw []byte, 
 	return resp
 }
 
+// Without a task principal the daemon may prefetch only directly connected repositories.
+func (h *Handler) filterDaemonRelayRepos(ctx context.Context, resp *daemonWorkspaceReposResponse) error {
+	if len(resp.Repos) == 0 {
+		return nil
+	}
+	conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, parseUUID(resp.WorkspaceID))
+	if err != nil {
+		return err
+	}
+	direct := make([]RepoData, 0, len(resp.Repos))
+	for _, repo := range resp.Repos {
+		conn, _ := matchingCodeHost(conns, repo.URL)
+		if !conn.RelayID.Valid {
+			direct = append(direct, repo)
+		}
+	}
+	resp.Repos = direct
+	resp.ReposVersion = workspaceReposVersion(direct)
+	return nil
+}
+
 // normalizeProvider canonicalizes a provider string for storage: trimmed and
 // lowercased so client-side pricing lookups tolerate case drift. Returns "" for
 // a blank input.
@@ -1126,6 +1147,9 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 	repoResp := workspaceReposResponse(req.WorkspaceID, ws.Repos, ws.Settings, h.cfg.GitExtraCACerts)
 	if !h.daemonCredentialSeesWorkspaceConfig(r, req.WorkspaceID) {
 		repoResp = workspaceReposResponse(req.WorkspaceID, nil, nil, h.cfg.GitExtraCACerts)
+	} else if err := h.filterDaemonRelayRepos(r.Context(), &repoResp); err != nil {
+		writeError(w, 503, "repository settings unavailable")
+		return
 	}
 
 	body := map[string]any{
@@ -1349,7 +1373,12 @@ func (h *Handler) GetDaemonWorkspaceRepos(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	writeJSON(w, http.StatusOK, workspaceReposResponse(workspaceID, ws.Repos, ws.Settings, h.cfg.GitExtraCACerts))
+	repoResp := workspaceReposResponse(workspaceID, ws.Repos, ws.Settings, h.cfg.GitExtraCACerts)
+	if err := h.filterDaemonRelayRepos(r.Context(), &repoResp); err != nil {
+		writeError(w, 503, "repository settings unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, repoResp)
 }
 
 // daemonCredentialSeesWorkspaceConfig reports whether a daemon request may
@@ -3327,6 +3356,11 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	if verified && h.poissonQuery != nil {
 		mcpConfig = h.addPoissonQueryForClaim(r.Context(), *task, mcpConfig, identity)
 	}
+	if verified && slices.Contains(identity.RuntimeIDs, uuidToString(task.RuntimeID)) {
+		if mcpConfig, err = h.addRelayMCPForClaim(r.Context(), *task, mcpConfig); err != nil {
+			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
+		}
+	}
 	// runtime_config is stored as JSONB and may legitimately be the
 	// empty object `{}` for agents that haven't opted into any
 	// provider-specific tuning. Forward only non-empty payloads so the
@@ -4604,6 +4638,9 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		resp.InitiatorEmail = originator.Email
 	}
 
+	if err := h.addRelayGitForClaim(r.Context(), *task, claimProjectContext{ProjectID: resp.ProjectID, Repos: resp.Repos}, &resp); err != nil {
+		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, &claimBuildFailure{outcome: "error_relay_git", status: 503, message: "failed to prepare GitLab relay"}
+	}
 	return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, nil
 }
 
@@ -6275,11 +6312,11 @@ func (h *Handler) ReportTaskMessages(w http.ResponseWriter, r *http.Request) {
 			// in order, so the conversion is checked by the compiler and breaks
 			// loudly if the query ever stops returning the whole row.
 			h.Bus.Publish(events.Event{
-				Type:               protocol.EventTaskMessage,
-				WorkspaceID:        workspaceID,
-				ActorType:          "system",
-				TaskID:             taskID,
-				ChatSessionID:      chatSessionID,
+				Type:                  protocol.EventTaskMessage,
+				WorkspaceID:           workspaceID,
+				ActorType:             "system",
+				TaskID:                taskID,
+				ChatSessionID:         chatSessionID,
 				ChatSessionOwnerID:    scope.ChatSessionOwnerID,
 				Payload:               taskMessageToPayload(db.TaskMessage(m), taskID, uuidToString(task.IssueID)),
 				ToolDetailsRestricted: audience.restricted,

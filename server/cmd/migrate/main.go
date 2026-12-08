@@ -142,6 +142,8 @@ var pgBigmOperatorClass = extensionOperatorClass{
 var concurrentIndexCleanups = map[string]string{
 	"771_workspace_server_due":                                  "workspace_server_due",
 	"770_workspace_server_identity":                             "workspace_server_identity",
+	"773_workspace_relay_id_idx":                                "workspace_relay_id_idx",
+	"775_workspace_relay_workspace_idx":                         "workspace_relay_workspace_idx",
 	"767_password_handle_unique":                                "password_handle_unique",
 	"765_user_password_identity":                                "user_password_identity",
 	"758_verification_code_lockout_email_idx":                   "uq_verification_code_lockout_email",

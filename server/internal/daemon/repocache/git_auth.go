@@ -2,6 +2,7 @@ package repocache
 
 import (
 	"context"
+	wire "github.com/multica-ai/multica/server/pkg/relayprotocol"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 // for example "token …". It is a secret.
 type gitHTTPAuth struct {
 	origin        string
+	relayURL      string
 	authorization string
 }
 
@@ -24,7 +26,11 @@ func withGitHTTPAuth(ctx context.Context, repoURL, authorization string) context
 	if origin == "" || authorization == "" {
 		return ctx
 	}
-	return context.WithValue(ctx, gitAuthKey{}, gitHTTPAuth{origin: origin, authorization: authorization})
+	auth := gitHTTPAuth{origin: origin, authorization: authorization}
+	if strings.HasPrefix(authorization, "Bearer ") && wire.GitTaskID(repoURL) != "" {
+		auth.relayURL = repoURL
+	}
+	return context.WithValue(ctx, gitAuthKey{}, auth)
 }
 
 func gitHTTPOrigin(raw string) string {
@@ -52,10 +58,12 @@ func gitEnvWithAuth(ctx context.Context) []string {
 	// the machine gitconfig may rewrite that URL onto another host before
 	// the request is sent. The machine gitconfig is ignored for this command
 	// so that rewrite cannot also pin a different username.
-	env = appendGitConfig(env,
-		"credential.helper", "",
-		"http.extraHeader", "Authorization: "+auth.authorization,
-	)
+	headerKey := "http.extraHeader"
+	if auth.relayURL != "" {
+		headerKey = "http." + auth.relayURL + ".extraHeader"
+		env = appendGitConfig(env, "http.followRedirects", "false")
+	}
+	env = appendGitConfig(env, "credential.helper", "", headerKey, "Authorization: "+auth.authorization)
 	env = setEnv(env, "GIT_CONFIG_NOSYSTEM", "1")
 	env = setEnv(env, "GIT_CONFIG_GLOBAL", "/dev/null")
 	return env

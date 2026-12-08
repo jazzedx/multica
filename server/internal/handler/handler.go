@@ -45,6 +45,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/realtime"
+	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/seatcapacity"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/storage"
@@ -54,6 +55,7 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/featureflag"
 	"github.com/multica-ai/multica/server/pkg/llm"
+	wire "github.com/multica-ai/multica/server/pkg/relayprotocol"
 )
 
 // randomID returns a random 16-byte hex string used as a request ID for
@@ -225,6 +227,8 @@ type RuntimeRecoveryNotifier interface {
 }
 
 type Handler struct {
+	RelaySessions          *relay.Sessions
+	RelayUpgradeStatus     func(wire.RuntimeReport) (status, target string)
 	PoissonAccounts        *poissonaccount.Store
 	InboxReads             *inboxread.Guard
 	InboxTrimmer           *inbox.Trimmer // nil leaves inboxes untrimmed

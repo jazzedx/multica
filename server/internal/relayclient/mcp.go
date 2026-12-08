@@ -1,0 +1,231 @@
+//go:build linux || windows
+
+package relayclient
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/multica-ai/multica/server/pkg/relayprotocol"
+	"github.com/multica-ai/multica/server/pkg/remotemcp"
+	"golang.org/x/net/http/httpguts"
+)
+
+const maxRPCInput = 1 << 20
+const maxRPCOutput = 2 << 20
+
+var errDenied = errors.New("relay resource operation denied")
+var errInvalid = errors.New("invalid relay request")
+var errUpstream = errors.New("relay upstream unavailable")
+
+var errUnauthorized = errors.New("upstream credential rejected")
+
+type rpcMessage struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+func readRPC(r resource, body io.Reader) (rpcMessage, []byte, error) {
+	var rpc rpcMessage
+	raw, err := io.ReadAll(io.LimitReader(body, maxRPCInput+1))
+	if err != nil || len(raw) > maxRPCInput || strictJSON(raw, &rpc) != nil || rpc.JSONRPC != "2.0" {
+		return rpc, nil, errInvalid
+	}
+	if len(rpc.Params) > 0 && rpc.Params[0] != '{' {
+		return rpc, nil, errInvalid
+	}
+	switch rpc.Method {
+	case "initialize", "tools/list":
+	case "notifications/initialized":
+		if len(rpc.ID) != 0 {
+			return rpc, nil, errInvalid
+		}
+	case "tools/call":
+		var params struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments,omitempty"`
+			Meta      json.RawMessage `json:"_meta,omitempty"`
+		}
+		if strictJSON(rpc.Params, &params) != nil || params.Name == "" || !slices.Contains(r.Tools, params.Name) {
+			return rpc, nil, errDenied
+		}
+		if len(params.Arguments) > 0 && params.Arguments[0] != '{' {
+			return rpc, nil, errInvalid
+		}
+		rpc.Params, err = json.Marshal(params)
+		if err != nil {
+			return rpc, nil, errInvalid
+		}
+	default:
+		return rpc, nil, errDenied
+	}
+	if rpc.Method != "notifications/initialized" && (len(rpc.ID) == 0 || !(rpc.ID[0] == '"' || rpc.ID[0] == '-' || rpc.ID[0] >= '0' && rpc.ID[0] <= '9')) {
+		return rpc, nil, errInvalid
+	}
+	raw, err = json.Marshal(rpc)
+	return rpc, raw, err
+}
+
+func rpcResult(status int, data []byte) *http.Response {
+	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(data))}
+}
+
+func runMCP(ctx context.Context, client *http.Client, r resource, auth relayprotocol.Auth, body io.Reader) (*http.Response, error) {
+	rpc, raw, err := readRPC(r, body)
+	if err != nil {
+		return nil, err
+	}
+	var result []byte
+	if r.Adapter != "" {
+		result, err = adapterRPC(ctx, r, auth, raw)
+	} else {
+		result, err = httpsRPC(ctx, client, r, auth, rpc, raw)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(rpc.ID) == 0 {
+		if len(bytes.TrimSpace(result)) != 0 {
+			return nil, errUpstream
+		}
+		return rpcResult(http.StatusAccepted, nil), nil
+	}
+	var response map[string]json.RawMessage
+	if json.Unmarshal(result, &response) != nil || string(response["jsonrpc"]) != `"2.0"` || !bytes.Equal(bytes.TrimSpace(response["id"]), rpc.ID) || (response["result"] == nil) == (response["error"] == nil) || response["method"] != nil {
+		return nil, errUpstream
+	}
+	if rpc.Method == "tools/list" && response["result"] != nil {
+		var list map[string]json.RawMessage
+		var tools []json.RawMessage
+		if json.Unmarshal(response["result"], &list) != nil || json.Unmarshal(list["tools"], &tools) != nil {
+			return nil, errUpstream
+		}
+		approved := make([]json.RawMessage, 0, len(tools))
+		for _, tool := range tools {
+			var entry struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(tool, &entry) != nil {
+				return nil, errUpstream
+			}
+			if slices.Contains(r.Tools, entry.Name) {
+				approved = append(approved, tool)
+			}
+		}
+		list["tools"], _ = json.Marshal(approved)
+		response["result"], _ = json.Marshal(list)
+		result, _ = json.Marshal(response)
+	}
+	return rpcResult(http.StatusOK, result), nil
+}
+
+func httpsRPC(ctx context.Context, client *http.Client, r resource, auth relayprotocol.Auth, rpc rpcMessage, raw []byte) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.Target, bytes.NewReader(raw))
+	if err != nil {
+		return nil, errInvalid
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	switch auth.Mode {
+	case "personal":
+		if !r.PersonalBasic || !basicCredential(auth) {
+			return nil, errDenied
+		}
+		req.SetBasicAuth(auth.Username, auth.Secret)
+	case "fixed":
+		if auth.Secret != "" || auth.Username != "" || len(auth.Headers) > 1 {
+			return nil, errDenied
+		}
+		for name, value := range auth.Headers {
+			if !safeCredentialHeader(name) || !(strings.EqualFold(name, "Authorization") || strings.EqualFold(name, r.CredentialHeader)) || !httpguts.ValidHeaderFieldValue(value) {
+				return nil, errDenied
+			}
+			req.Header.Set(name, value)
+		}
+	default:
+		return nil, errDenied
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, errUpstream
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusUnauthorized:
+		return nil, errUnauthorized
+	case http.StatusForbidden:
+		return nil, errDenied
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 || res.Header.Get("Mcp-Session-Id") != "" {
+		return nil, errUpstream
+	}
+	if len(rpc.ID) == 0 {
+		return io.ReadAll(io.LimitReader(res.Body, 1))
+	}
+	media, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	if err != nil || (media != "application/json" && media != "text/event-stream") {
+		return nil, errUpstream
+	}
+	limited := &io.LimitedReader{R: res.Body, N: maxRPCOutput + 1}
+	res.Body = io.NopCloser(limited)
+	result, err := remotemcp.ReadResponse(res, rpc.ID)
+	if err != nil || limited.N == 0 {
+		return nil, errUpstream
+	}
+	return result, nil
+}
+
+func basicCredential(auth relayprotocol.Auth) bool {
+	return auth.Username != "" && !strings.ContainsAny(auth.Username, ":\r\n") && auth.Secret != "" && len(auth.Headers) == 0
+}
+
+func adapterRPC(ctx context.Context, r resource, auth relayprotocol.Auth, raw []byte) ([]byte, error) {
+	if !basicCredential(auth) || (auth.Mode == "fixed" && r.CredentialFile == "") {
+		return nil, errDenied
+	}
+	input, err := json.Marshal(struct {
+		Adapter  string          `json:"adapter"`
+		Username string          `json:"username"`
+		Secret   string          `json:"secret"`
+		RPC      json.RawMessage `json:"rpc"`
+	}{r.Adapter, auth.Username, auth.Secret, raw})
+	if err != nil {
+		return nil, errInvalid
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, r.Python, "-I", "-B", filepath.Join(r.BundleDir, "relay_mcp.py"))
+	cmd.Dir = r.BundleDir
+	cmd.Stdin = bytes.NewReader(input)
+	cmd.WaitDelay = time.Second
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, errUpstream
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, errUpstream
+	}
+	result, err := io.ReadAll(io.LimitReader(stdout, maxRPCOutput+1))
+	if err != nil || len(result) > maxRPCOutput {
+		cancel()
+		stdout.Close()
+		cmd.Wait()
+		return nil, errUpstream
+	}
+	if cmd.Wait() != nil {
+		return nil, errUpstream
+	}
+	return result, nil
+}

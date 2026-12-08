@@ -49,6 +49,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/realtime"
+	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/seatcapacity"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/storage"
@@ -504,6 +505,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		GitExtraCACerts:                gitca.Load(slog.Default()),
 	}
 	h := handler.New(queries, pool, hub, bus, emailSvc, store, cfSigner, analyticsClient, signupConfig, daemonHub)
+	if pool != nil {
+		h.RelaySessions = relay.NewSessions(pool)
+		h.RelayUpgradeStatus = relayUpgradeStatus
+	}
 	h.PoissonAccounts = poissonaccount.FromEnv(pool, signupConfig.PublicURL, signupConfig.AppURL)
 	h.RegisterIssueEscalationListeners()
 	invitationRateLimits := handler.DefaultInvitationRateLimits()
@@ -1766,6 +1771,13 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 	// Public API
 	r.Get("/api/config", h.GetConfig)
+	relayAuthLimit := authRateLimiter(envPositiveInt("RATE_LIMIT_RELAY_AUTH", 120), time.Minute)
+	r.With(relayAuthLimit).Post("/api/relay/enroll", h.EnrollWorkspaceRelay)
+	r.With(relayAuthLimit).Get("/api/relay/connect", h.RelaySocket)
+	r.Post("/api/relay/mcp/{resourceID}", h.RelayMCP)
+	r.Get("/api/relay/git/{taskID}/{connectionId}/*", h.TaskRelayGit)
+	r.Post("/api/relay/git/{taskID}/{connectionId}/*", h.TaskRelayGit)
+	r.Get("/api/relay/calls/{callID}", h.RelaySocket)
 	r.With(contactSalesRL).Post("/api/contact-sales", h.CreateContactSales)
 	// The marketing site's shared footer star. Reads and spins live on
 	// separate paths because the limiter keys on path and IP.
@@ -2040,6 +2052,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// for the same reason as GitHub installations; connect /
 					// disconnect are admin-gated in the group below.
 					r.Get("/vcs/connections", h.ListVCSConnections)
+					r.With(handler.RequireHumanActor).Get("/vcs/connections/{connectionId}/projects", h.MemberRelayGit)
+					r.With(handler.RequireHumanActor).Get("/vcs/connections/{connectionId}/git/*", h.MemberRelayGit)
+					r.With(handler.RequireHumanActor).Post("/vcs/connections/{connectionId}/git/*", h.MemberRelayGit)
+					r.Get("/relays", h.ListWorkspaceRelays)
+					r.Get("/relays/{relayID}", h.GetWorkspaceRelay)
 					r.Get("/qoder", h.GetQoderConnection)
 					r.Get("/qoder/agents", h.ListQoderAgents)
 					// Custom runtime profiles — listing/reading is member-visible
@@ -2088,6 +2105,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// Curating the shared MCP library is an admin action.
 					// Creating an entry binds it to no agent; an agent owner
 					// adds it to their own agent through the agent routes.
+					r.With(handler.RequireHumanActor).Post("/relays", h.CreateWorkspaceRelay)
+					r.With(handler.RequireHumanActor).Delete("/relays/{relayID}", h.RevokeWorkspaceRelay)
+					r.With(handler.RequireHumanActor).Delete("/relays/{relayID}/record", h.DeleteWorkspaceRelayRecord)
 					r.With(handler.RequireHumanActor).Post("/mcp-servers", h.CreateWorkspaceMcpServer)
 					r.With(handler.RequireHumanActor).Post("/servers", h.SaveWorkspaceServer)
 					r.With(handler.RequireHumanActor).Put("/servers/{serverId}", h.SaveWorkspaceServer)
@@ -2150,6 +2170,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Delete("/github/installations/{installationId}", h.DeleteGitHubInstallation)
 					// VCS connect / disconnect / webhook regeneration (admin-only).
 					r.Post("/vcs/connections", h.ConnectVCS)
+					r.Put("/vcs/connections/{connectionId}", h.UpdateVCSRelay)
 					r.Put("/qoder", h.SaveQoderConnection)
 					r.Post("/qoder/check", h.CheckQoderConnection)
 					r.Post("/qoder/environments", h.ListQoderEnvironments)

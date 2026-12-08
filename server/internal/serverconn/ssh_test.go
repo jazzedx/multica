@@ -3,7 +3,9 @@ package serverconn
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/pem"
 	"errors"
@@ -60,74 +62,17 @@ func TestSSHAndSFTP(t *testing.T) {
 		return nil, nil
 	}
 	cfg.AddHostKey(signer)
-	ln, e := net.Listen("tcp", "127.0.0.1:0")
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer ln.Close()
-	go func() {
-		for {
-			raw, e := ln.Accept()
-			if e != nil {
-				return
-			}
-			go func() {
-				defer raw.Close()
-				c, ch, req, e := ssh.NewServerConn(raw, &cfg)
-				if e != nil {
-					return
-				}
-				defer c.Close()
-				go ssh.DiscardRequests(req)
-				for incoming := range ch {
-					chanIO, requests, e := incoming.Accept()
-					if e != nil {
-						return
-					}
-					go func() {
-						defer chanIO.Close()
-						for r := range requests {
-							var body struct{ Cmd string }
-							ssh.Unmarshal(r.Payload, &body)
-							switch r.Type {
-							case "subsystem":
-								r.Reply(true, nil)
-								srv, e := sftp.NewServer(chanIO, sftp.ReadOnly())
-								if e == nil {
-									srv.Serve()
-									srv.Close()
-								}
-								return
-							case "exec":
-								var output string
-								switch body.Cmd {
-								case sampleCommand:
-									output = fixtureSample
-								case "printf 'connected\\n'":
-									output = "connected\n"
-								case procList:
-									output = "meminfo\nuptime\n"
-								case procReads["/uptime"]:
-									output = "10.25 9.00\n"
-								default:
-									r.Reply(false, nil)
-									return
-								}
-								r.Reply(true, nil)
-								io.WriteString(chanIO, output)
-								chanIO.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
-								return
-							default:
-								r.Reply(false, nil)
-							}
-						}
-					}()
-				}
-			}()
-		}
-	}()
+	ln := startTestSSHServer(t, &cfg)
 	target := Target{Name: "fixture", Protocol: "ssh", Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port, Username: "fixture", AuthType: "password"}
 	ctx := context.Background()
+	for _, protocol := range []string{"ssh", "sftp"} {
+		unconfirmed := target
+		unconfirmed.Protocol = protocol
+		observed, err := probeHostKey(ctx, unconfirmed, loopDial)
+		if err != nil || observed != ssh.FingerprintSHA256(signer.PublicKey()) || passwords.Load() != 0 {
+			t.Fatalf("%s key exchange did not return the unauthenticated fingerprint: %v", protocol, err)
+		}
+	}
 	run := func(op, p string) (any, error) { return execute(ctx, target, "fixture-pw", Operation{op, p}, loopDial) }
 	_, e = run("test", "")
 	var key *HostKey
@@ -189,4 +134,148 @@ func TestSSHAndSFTP(t *testing.T) {
 	if e != nil || v.(Sample).Reason != "file_transfer_only" {
 		t.Fatal(v, e)
 	}
+}
+
+func TestKnownHostNegotiationAndPin(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ec, err := ssh.NewSignerFromKey(ecPriv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var auth atomic.Int32
+	cfg := ssh.ServerConfig{PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) { auth.Add(1); return nil, nil }}
+	cfg.AddHostKey(ec)
+	cfg.AddHostKey(ed)
+	ln := startTestSSHServer(t, &cfg)
+	target := Target{Name: "fixture", Protocol: "ssh", Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port, Username: "reader", AuthType: "password"}
+	trusted := []ssh.PublicKey{ed.PublicKey()}
+	run := func(op Operation, secret string, keys []ssh.PublicKey) (any, error) {
+		return executeKnownHostSSH(t.Context(), target, secret, op, keys, loopDial)
+	}
+	test := Operation{Operation: "test"}
+	var observed *HostKey
+	if _, err := run(test, "", trusted); !errors.As(err, &observed) || observed.Fingerprint != ssh.FingerprintSHA256(ed.PublicKey()) || auth.Load() != 0 {
+		t.Fatalf("unexpected key exchange: %v", err)
+	}
+	target.Fingerprint = observed.Fingerprint
+	if _, err := run(test, "fixture", []ssh.PublicKey{ec.PublicKey(), ed.PublicKey()}); err != nil || auth.Load() != 1 {
+		t.Fatalf("pinned credentialed test: %v", err)
+	}
+	if result, err := run(Operation{Operation: "read", Path: "/uptime"}, "fixture", trusted); err != nil || string(result.(File).Content) != "10.25 9.00\n" {
+		t.Fatalf("read: %v", err)
+	}
+	if _, err := run(test, "fixture", []ssh.PublicKey{ec.PublicKey()}); !errors.Is(err, ErrSSHHostUntrusted) {
+		t.Fatalf("removed pin: %v", err)
+	}
+	other, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherKey, err := ssh.NewPublicKey(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.Fingerprint = ssh.FingerprintSHA256(otherKey)
+	if _, err := run(test, "fixture", []ssh.PublicKey{otherKey}); !errors.Is(err, ErrSSHHostUntrusted) || auth.Load() != 2 {
+		t.Fatalf("same algorithm with different key: %v, auth count %d", err, auth.Load())
+	}
+	target.Fingerprint = ""
+	ecOnly := ssh.ServerConfig{NoClientAuth: true}
+	ecOnly.AddHostKey(ec)
+	target.Port = startTestSSHServer(t, &ecOnly).Addr().(*net.TCPAddr).Port
+	if _, err := run(test, "", trusted); !errors.Is(err, ErrSSHHostUntrusted) {
+		t.Fatalf("server removed trusted algorithm: %v", err)
+	}
+	denyDial := func(context.Context, string, string) (net.Conn, error) {
+		t.Fatal("dialed before authorization")
+		return nil, nil
+	}
+	target.Fingerprint = ssh.FingerprintSHA256(ed.PublicKey())
+	for _, op := range []Operation{{Operation: "exec"}, {Operation: "read", Path: "/passwd"}, {Operation: "list", Path: "/etc"}, {Operation: "sample", Path: "/unexpected"}} {
+		if _, err := executeKnownHostSSH(t.Context(), target, "fixture", op, trusted, denyDial); err == nil {
+			t.Fatalf("accepted %+v", op)
+		}
+	}
+}
+
+func startTestSSHServer(t *testing.T, cfg *ssh.ServerConfig) net.Listener {
+	t.Helper()
+	ln, e := net.Listen("tcp", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			raw, e := ln.Accept()
+			if e != nil {
+				return
+			}
+			go func() {
+				defer raw.Close()
+				c, ch, req, e := ssh.NewServerConn(raw, cfg)
+				if e != nil {
+					return
+				}
+				defer c.Close()
+				go ssh.DiscardRequests(req)
+				for incoming := range ch {
+					chanIO, requests, e := incoming.Accept()
+					if e != nil {
+						return
+					}
+					go func() {
+						defer chanIO.Close()
+						for r := range requests {
+							var body struct{ Cmd string }
+							ssh.Unmarshal(r.Payload, &body)
+							switch r.Type {
+							case "subsystem":
+								r.Reply(true, nil)
+								srv, e := sftp.NewServer(chanIO, sftp.ReadOnly())
+								if e == nil {
+									srv.Serve()
+									srv.Close()
+								}
+								return
+							case "exec":
+								var output string
+								switch body.Cmd {
+								case sampleCommand:
+									output = fixtureSample
+								case "printf 'connected\\n'":
+									output = "connected\n"
+								case procList:
+									output = "meminfo\nuptime\n"
+								case procReads["/uptime"]:
+									output = "10.25 9.00\n"
+								default:
+									r.Reply(false, nil)
+									return
+								}
+								r.Reply(true, nil)
+								io.WriteString(chanIO, output)
+								chanIO.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
+								return
+							default:
+								r.Reply(false, nil)
+							}
+						}
+					}()
+				}
+			}()
+		}
+	}()
+	return ln
 }

@@ -51,7 +51,7 @@ func (h *Handler) DaemonRepoGitCredential(w http.ResponseWriter, r *http.Request
 		return
 	}
 	conn, matched := matchingCodeHost(conns, req.URL)
-	if !matched {
+	if !matched || conn.RelayID.Valid || conn.AuthMode == "personal" {
 		writeError(w, http.StatusNotFound, "no code host for repository")
 		return
 	}

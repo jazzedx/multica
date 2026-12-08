@@ -180,27 +180,36 @@ func (*HostKey) Error() string { return "host_key_confirmation_required" }
 
 type dialFunc func(context.Context, string, string) (net.Conn, error)
 
-func allowedIP(a netip.Addr) bool {
+// AllowedTargetIP permits private networks but excludes local and cloud infrastructure addresses.
+func AllowedTargetIP(a netip.Addr) bool {
 	a = a.Unmap()
 	return a.IsGlobalUnicast() && !a.IsLoopback() && !a.IsLinkLocalUnicast() && !a.IsUnspecified() && a.String() != "100.100.100.200" && a.String() != "fd00:ec2::254" && a.String() != "168.63.129.16"
 }
-func dialTarget(ctx context.Context, network, addr string) (net.Conn, error) {
+
+// DialTarget checks every DNS answer and connects only to a validated numeric address.
+func DialTarget(ctx context.Context, network, addr string) (net.Conn, error) {
 	host, port, e := net.SplitHostPort(addr)
 	if e != nil {
 		return nil, ErrConfig
 	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	ips, e := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	if e != nil {
 		return nil, ErrUnavailable
 	}
+	var d net.Dialer
+	return dialResolved(ctx, network, port, ips, d.DialContext)
+}
+
+func dialResolved(ctx context.Context, network, port string, ips []netip.Addr, dial dialFunc) (net.Conn, error) {
 	for _, ip := range ips {
-		if !allowedIP(ip) {
+		if !AllowedTargetIP(ip) {
 			return nil, ErrConfig
 		}
 	}
-	var d net.Dialer
 	for _, ip := range ips {
-		c, e := d.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		c, e := dial(ctx, network, net.JoinHostPort(ip.String(), port))
 		if e == nil {
 			return c, nil
 		}
@@ -208,18 +217,27 @@ func dialTarget(ctx context.Context, network, addr string) (net.Conn, error) {
 	return nil, ErrUnavailable
 }
 func Execute(ctx context.Context, t Target, secret string, o Operation) (any, error) {
-	return execute(ctx, t, secret, o, dialTarget)
+	return execute(ctx, t, secret, o, DialTarget)
 }
 func execute(ctx context.Context, t Target, secret string, o Operation, dial dialFunc) (any, error) {
+	return executeWithTrust(ctx, t, secret, o, dial, nil)
+}
+
+func executeWithTrust(ctx context.Context, t Target, secret string, o Operation, dial dialFunc, trust *sshHostTrust) (any, error) {
 	if err := t.Validate(); err != nil {
 		return nil, err
 	}
-	if o.Operation != "test" {
+	if !t.Transfer() {
+		if err := validateShellOperation(o); err != nil {
+			return nil, err
+		}
+	} else if o.Operation != "test" {
 		if err := o.Validate(); err != nil {
 			return nil, err
 		}
 	}
-	if len(secret) == 0 || len(secret) > 65536 || (!t.Secure() && strings.IndexFunc(secret, unicode.IsControl) >= 0) {
+	probe := trust != nil && t.Fingerprint == "" && o.Operation == "test"
+	if probe && secret != "" || !probe && secret == "" || len(secret) > 65536 || (!t.Secure() && strings.IndexFunc(secret, unicode.IsControl) >= 0) {
 		return nil, ErrConfig
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -238,7 +256,7 @@ func execute(ctx context.Context, t Target, secret string, o Operation, dial dia
 	o.Path = p
 	switch t.Protocol {
 	case "ssh", "sftp":
-		return useSSH(ctx, c, t, secret, o)
+		return useSSH(ctx, c, t, secret, o, trust)
 	case "ftp":
 		return useFTP(ctx, c, t, secret, o)
 	default:

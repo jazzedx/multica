@@ -38,7 +38,7 @@ func TestRemoteResourceBounds(t *testing.T) {
 		t.Fatal(len(l.Entries))
 	}
 	for _, ip := range []string{"127.0.0.1", "::ffff:127.0.0.1", "169.254.169.254", "fd00:ec2::254", "168.63.129.16"} {
-		if allowedIP(netip.MustParseAddr(ip)) {
+		if AllowedTargetIP(netip.MustParseAddr(ip)) {
 			t.Fatal(ip)
 		}
 	}
