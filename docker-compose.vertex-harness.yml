@@ -2,6 +2,6 @@
 services:
   backend:
     environment:
-      MULTICA_RELAY_PERSONAL_TARGETS: '{"a6ad3370-f94c-40bd-bdab-758d43008196":["https://gl.poissonsoft.com"]}'
+      MULTICA_RELAY_PERSONAL_TARGETS: '{"a6ad3370-f94c-40bd-bdab-758d43008196":["https://gl.poissonsoft.com","adapter:ones","adapter:ones-wiki","adapter:confluence","adapter:sonarqube"]}'
     volumes:
       - /data/workspace/multica-private-config/account-key:/run/secrets/multica-poisson-account-key:ro
