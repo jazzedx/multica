@@ -354,13 +354,13 @@ func (h *Handler) addPoissonQueryForClaim(ctx context.Context, task db.AgentTask
 	if !ok || !relayClaimBoundToTask(task, run) || run.Runtime != uuidToString(task.RuntimeID) {
 		return base
 	}
-	if !slices.Contains(socket.RuntimeIDs, h.poissonQuery.runtimeID) || !slices.Contains(socket.RuntimeIDs, run.Runtime) {
+	// DispatchPersonalQuery always targets the configured operator runtime on
+	// whichever daemon hosts it; the claiming machine only needs to run the
+	// task itself.
+	if !slices.Contains(socket.RuntimeIDs, run.Runtime) {
 		return base
 	}
-	if socket.Subscribed != nil && (!socket.Subscribed(h.poissonQuery.runtimeID) || !socket.Subscribed(run.Runtime)) {
-		return base
-	}
-	if run.Runtime != h.poissonQuery.runtimeID && (socket.Subscribed == nil || run.RuntimeOwner != socket.UserID) {
+	if socket.Subscribed != nil && !socket.Subscribed(run.Runtime) {
 		return base
 	}
 	claims := poissonClaims{Run: run, RegisteredClaims: jwt.RegisteredClaims{Issuer: "multica-poisson-query", ExpiresAt: jwt.NewNumericDate(time.Now().Add(12 * time.Hour))}}
@@ -619,7 +619,14 @@ var wikiSpec = map[string]struct {
 }
 
 func (g *poissonQueryGateway) call(ctx context.Context, run poissonRun, name string, args map[string]json.RawMessage) (string, bool) {
-	if g.dispatch == nil || (run.Runtime != g.runtimeID && (run.Egress != g.runtimeID || run.RuntimeOwner == "" || run.Daemon == "")) || ((name == syncPreview || name == syncPublish) && !g.syncEnabled(run)) {
+	if g.dispatch == nil {
+		return "Private runtime unavailable.", false
+	}
+	if name == syncPreview || name == syncPublish {
+		if !g.syncEnabled(run) {
+			return "Private runtime unavailable.", false
+		}
+	} else if run.User == "" || run.Task == "" {
 		return "Private runtime unavailable.", false
 	}
 	username, password, err := g.getAccount(ctx, run.User)

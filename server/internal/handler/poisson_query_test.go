@@ -340,3 +340,40 @@ func TestPoissonQueryIssueClaim(t *testing.T) {
 		t.Fatal("issue task without an originator was authorized")
 	}
 }
+
+func TestPoissonQueryIssueClaimWithoutLocalPoissonRuntime(t *testing.T) {
+	ctx := t.Context()
+	agent, taskRuntime, daemon := createRuntimeGuardAgent(t, ctx)
+	poissonRuntime := dbfx.Runtime(t, "poisson-query-host", testutil.Cols{"provider": "dsh", "daemon_id": daemon})
+	issue := dbfx.Issue(t, "gitlab projects")
+	taskID := dbfx.Task(t, agent, testutil.Cols{
+		"runtime_id":          taskRuntime,
+		"issue_id":            issue,
+		"status":              "running",
+		"originator_user_id":  testUserID,
+		"accountable_user_id": testUserID,
+		"dispatched_at":       testutil.Raw("now()"),
+	})
+	const origin = "https://multica.example"
+	old := testHandler.poissonQuery
+	t.Cleanup(func() { testHandler.poissonQuery = old })
+	if err := testHandler.ConfigurePoissonRuntimeQuery(origin, poissonRuntime, []byte(strings.Repeat("bd", 32)), func(context.Context, string) (string, string, error) {
+		return "", "", nil
+	}, func(context.Context, string, []byte) ([]byte, error) {
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := testHandler.Queries.GetAgentTask(ctx, parseUUID(taskID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay := testHandler.addPoissonQueryForClaim(ctx, task, nil, daemonws.ClientIdentity{
+		RuntimeIDs:       []string{taskRuntime},
+		PersonalVerified: true,
+		DaemonID:         daemon,
+	})
+	if !strings.Contains(string(overlay), "poisson-services") {
+		t.Fatalf("expected poisson-services on task runtime without local poisson runtime: %s", overlay)
+	}
+}
