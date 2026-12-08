@@ -9,9 +9,8 @@
     "leader": "Vertex Harness"
   },
   "development": {
-    "host": "d4-cad-ai-agent-07",
-    "workspace": "/data/vertex",
-    "checkout": "/data/vertex/ps-vertex-solution",
+    "workspace_root": "/data/workspace",
+    "checkout": "/data/workspace",
     "gitea": "http://115.120.248.11:3300",
     "repository": "http://115.120.248.11:3300/Vertex-Harness/ps-vertex-solution.git",
     "default_branch": "main"

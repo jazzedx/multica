@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import type { Repository, RepositoryActivity } from "@multica/core/resources";
 import { useWorkspacePaths } from "@multica/core/paths";
+import { Input } from "@multica/ui/components/ui/input";
 import { GitBranch, GitMerge } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { ActivityMetrics } from "./activity-summary";
@@ -20,47 +21,170 @@ import {
 } from "./shared";
 
 export type RepoData = { repository: Repository; data: RepositoryActivity };
+
+const presetDays = new Set([1, 3, 7, 30]);
+
+function utcDateString(date: Date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function utcDayStart(dateStr: string) {
+  return new Date(`${dateStr}T00:00:00.000Z`);
+}
+
+function utcDayEnd(dateStr: string) {
+  return new Date(`${dateStr}T23:59:59.999Z`);
+}
+
+function parseUtcDate(dateStr: string | null) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const date = utcDayStart(dateStr);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function defaultCustomRange(until = new Date()) {
+  const end = new Date(until);
+  end.setUTCHours(23, 59, 59, 999);
+  const start = new Date(end);
+  start.setUTCDate(start.getUTCDate() - 6);
+  start.setUTCHours(0, 0, 0, 0);
+  return {
+    since: utcDateString(start),
+    until: utcDateString(end),
+    dayCount: 7,
+    range: { since: start.toISOString(), until: end.toISOString() },
+  };
+}
+
 export function useFilters() {
   const nav = useNavigation();
   const params = nav.searchParams;
-  const rawDays = Number(params.get("days"));
-  const days = rawDays === 1 || rawDays === 3 ? rawDays : 7;
+  const daysParam = params.get("days");
+  const filter = params.get("type");
+  const kind = filter === "commit" || filter === "merge" ? filter : "all";
+  const update = (patch: Record<string, string | null>) =>
+    nav.replaceSearch?.(
+      patchedParams(params, {
+        page: null,
+        ...(nav.pathname.endsWith("/repositories") ? { listPage: null } : {}),
+        focus: null,
+        ...patch,
+      }),
+    );
+
+  if (daysParam === "custom") {
+    const sinceDate = params.get("since");
+    const untilDate = params.get("until");
+    const since = parseUtcDate(sinceDate);
+    const until = parseUtcDate(untilDate);
+    if (since && until && since.getTime() <= until.getTime()) {
+      const start = utcDayStart(utcDateString(since));
+      const end = utcDayEnd(utcDateString(until));
+      const dayCount =
+        Math.floor((end.getTime() - start.getTime()) / 86_400_000) + 1;
+      return {
+        period: "custom" as const,
+        dayCount,
+        kind,
+        range: { since: start.toISOString(), until: end.toISOString() },
+        sinceDate: utcDateString(start),
+        untilDate: utcDateString(end),
+        update,
+      };
+    }
+    const fallback = defaultCustomRange();
+    return {
+      period: "custom" as const,
+      dayCount: fallback.dayCount,
+      kind,
+      range: fallback.range,
+      sinceDate: fallback.since,
+      untilDate: fallback.until,
+      update,
+    };
+  }
+
+  const parsed = Number(daysParam);
+  const dayCount = presetDays.has(parsed) ? parsed : 7;
   const until = new Date();
   until.setUTCHours(23, 59, 59, 999);
   const since = new Date(until);
-  since.setUTCDate(since.getUTCDate() - days + 1);
+  since.setUTCDate(since.getUTCDate() - dayCount + 1);
   since.setUTCHours(0, 0, 0, 0);
-  const filter = params.get("type");
-  const kind = filter === "commit" || filter === "merge" ? filter : "all";
   return {
-    days,
+    period: String(dayCount),
+    dayCount,
     kind,
     range: { since: since.toISOString(), until: until.toISOString() },
-    update: (patch: Record<string, string | null>) =>
-      nav.replaceSearch?.(
-        patchedParams(params, {
-          page: null,
-          ...(nav.pathname.endsWith("/repositories") ? { listPage: null } : {}),
-          focus: null,
-          ...patch,
-        }),
-      ),
+    sinceDate: utcDateString(since),
+    untilDate: utcDateString(until),
+    update,
   };
 }
 export function RangePicker() {
   const text = useResourceText();
-  const { days, update } = useFilters();
+  const { period, sinceDate, untilDate, update } = useFilters();
   return (
-    <select
-      className={selectClass}
-      aria-label={text("period")}
-      value={days}
-      onChange={(e) => update({ days: e.target.value })}
-    >
-      <option value={7}>{text("week")}</option>
-      <option value={3}>{text("three_days")}</option>
-      <option value={1}>{text("today")}</option>
-    </select>
+    <div className="flex flex-wrap items-center gap-2">
+      <select
+        className={selectClass}
+        aria-label={text("period")}
+        value={period}
+        onChange={(e) => {
+          const value = e.target.value;
+          if (value === "custom") {
+            update({
+              days: "custom",
+              since: sinceDate,
+              until: untilDate,
+            });
+            return;
+          }
+          update({ days: value, since: null, until: null });
+        }}
+      >
+        <option value="7">{text("week")}</option>
+        <option value="30">{text("thirty_days")}</option>
+        <option value="3">{text("three_days")}</option>
+        <option value="1">{text("today")}</option>
+        <option value="custom">{text("period_custom")}</option>
+      </select>
+      {period === "custom" && (
+        <>
+          <Input
+            type="date"
+            aria-label={text("range_start")}
+            className="h-9 w-[10.5rem]"
+            value={sinceDate}
+            max={untilDate}
+            onChange={(e) =>
+              update({
+                days: "custom",
+                since: e.target.value || sinceDate,
+                until: untilDate,
+              })
+            }
+          />
+          <span className="text-caption text-muted-foreground" aria-hidden>
+            —
+          </span>
+          <Input
+            type="date"
+            aria-label={text("range_end")}
+            className="h-9 w-[10.5rem]"
+            value={untilDate}
+            min={sinceDate}
+            onChange={(e) =>
+              update({
+                days: "custom",
+                since: sinceDate,
+                until: e.target.value || untilDate,
+              })
+            }
+          />
+        </>
+      )}
+    </div>
   );
 }
 export function ActivitySummary({
@@ -70,11 +194,11 @@ export function ActivitySummary({
   rows: RepoData[];
   repositoryCount?: number;
 }) {
-  const { days, range } = useFilters();
+  const { dayCount, range } = useFilters();
   return (
     <ActivityMetrics
       rows={rows}
-      days={days}
+      days={dayCount}
       since={range.since}
       repositoryCount={repositoryCount}
     />

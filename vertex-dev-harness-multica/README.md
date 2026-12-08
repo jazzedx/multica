@@ -1,6 +1,6 @@
 # vertex-dev-harness-multica
 
-把 [Vertex 研发方法论](skills-src/vertex-dev-harness/SKILL.md) 迁到 Multica 的工单、小队和 Skills。队长维护验收标准和用户确认，按阶段分派工作。开发在 `d4-cad-ai-agent-07` 执行，经过 Gitea 合入，再按组件同步到公司 GitLab、Review Board 与 DevOps。
+把 [Vertex 研发方法论](skills-src/vertex-dev-harness/SKILL.md) 迁到 Multica 的工单、小队和 Skills。队长维护验收标准和用户确认，按阶段分派工作。开发管理智能体在运行时 `/data/workspace` 本地实施；远端环境经工作区「服务器」连接访问。再经 Gitea 合入，按组件同步到公司 GitLab、Review Board 与 DevOps。
 
 - [Multica 小队](https://vertex-harness.poissonsoft.com/vertex-ai/squads/b63cfc86-e148-4bf2-ae73-9afe5dffbdce)
 - [小队角色与技能配置](agents/roles.json) · [Harness 协议](harness-protocol.md) · [Vertex 项目配置](profiles/vertex-multica.md)
@@ -18,20 +18,19 @@
 
 ## 技能资产
 
-Multica 小队使用的 15 个技能全部在本目录 `skills-src/` 归档，代码仓是唯一来源，`scripts/publish.py` 只负责把它们发布到 Multica。改技能时改这里，再执行 `apply`。
+Multica 小队使用的技能全部在本目录 `skills-src/` 归档，代码仓是唯一来源，`scripts/publish.py` 只负责把它们发布到 Multica。改技能时改这里，再执行 `apply`。
 
 | 技能 | 用途 |
 |---|---|
 | [vertex-dev-harness](skills-src/vertex-dev-harness/SKILL.md) | 方法论入口，含 Multica 协议与项目配置附件 |
 | [vertex-requirement-analysis](skills-src/vertex-requirement-analysis/SKILL.md) | 需求分析与验收 Checklist |
 | [vertex-solution-design](skills-src/vertex-solution-design/SKILL.md) | HLD/LLD 与界面原型 |
-| [vertex-dev-management](skills-src/vertex-dev-management/SKILL.md) | 开发、自测与部署 |
 | [vertex-acceptance-test](skills-src/vertex-acceptance-test/SKILL.md) | 独立验收 |
 | [vertex-code-audit](skills-src/vertex-code-audit/SKILL.md) | 可选代码审计 |
 | [vertex-code-submit](skills-src/vertex-code-submit/SKILL.md) | 提交到 Gitea 并联 PR |
 | [vertex-code-sync](skills-src/vertex-code-sync/SKILL.md) | Gitea 改动同步到 GitLab，走 RBT 与 DevOps |
 | [poissonsoft-devops](skills-src/poissonsoft-devops/SKILL.md) | 域账号打通 DevOps / RBT / GitLab |
-| [vertex-env-mangement](skills-src/vertex-env-mangement/SKILL.md) | 环境地址与账号查询，密码指向 ONES |
+| [vertex-env-mangement](skills-src/vertex-env-mangement/SKILL.md) | 工作区服务器连接、采样与远端文件 |
 | [ui-prototype](skills-src/ui-prototype/SKILL.md) | 界面原型 |
 | [ui-ux-design](skills-src/ui-ux-design/SKILL.md) | 界面设计评审 |
 | [ones-mcp](skills-src/ones-mcp/SKILL.md)、[ones-mcp-plus](skills-src/ones-mcp-plus/SKILL.md)、[confluence-mcp](skills-src/confluence-mcp/SKILL.md)、[sonarqube-mcp](skills-src/sonarqube-mcp/SKILL.md) | 个人域账号连接说明 |
@@ -48,18 +47,10 @@ Multica 小队使用的 15 个技能全部在本目录 `skills-src/` 归档，�
 
 ## 开发工作树与预览
 
-- 工作树为 `d4-cad-ai-agent-07:/data/vertex/ps-vertex-solution`，`origin` 指向绑定的 Gitea 聚合仓。开发或部署前核对执行主机、身份、工作树与目标服务。根据工单创建隔离工作树，核对共享预览应加载的提交或精确差异。
-- 用户端独立 Vite 预览使用 `127.0.0.1:15173` 和 `tmux` 会话 `vertex-harness-ui-dev`。通过已授权的 SSH 可在自己的终端做端口转发，再打开 `http://127.0.0.1:15173/`。`ps-vertex-solution` 工作树中的修改可在该预览中验证。切换预览到工单工作树前核对占用者，与其他工单串行操作。
-- 现有 `:82` 环境由 `Vertex-V4-CAD` 工作树的进程提供服务。该工作树已增加 `vertex-harness` Gitea 远端，可以读取聚合仓的版本。它的分支与聚合仓主干分叉。需要共享正式开发入口生效时，在具体工单核对差异、服务与依赖，按目标子项目的现有部署方式更新已确认版本。
-- 任一角色在其他主机运行时，经调用者的个人 SSH 连接进入开发机。当前 Windows 私有运行时安装 [PowerShell 包装器](scripts/ssh-dev.ps1) 和 [SSH 连接脚本](scripts/ssh-dev.py)，以 Windows 当前用户保护连接信息，并检查目标主机指纹。运行时没有相应 SSH 会话时，在工单回报该阻塞。
+- 开发管理智能体默认在运行时 `/data/workspace` 下的检出目录改代码，`origin` 指向绑定的 Gitea 聚合仓（见 [multica.json](multica.json)）。开发或部署前核对仓库根、身份与目标服务。根据工单创建隔离工作树。
+- 需要远端主机、采样或读远端文件时，使用 Multica「设置 → 连接与扩展 → 服务器」中为工作区配置的连接，按 [vertex-env-mangement](skills-src/vertex-env-mangement/SKILL.md) 执行 `multica server` 子命令。
+- 工单若指定共享预览、`:82` 入口等验证环境，在对应服务器连接上按 [项目配置](profiles/vertex-multica.md) 部署与冒烟。
 - 公司 GitLab 同步使用 [项目配置](profiles/vertex-multica.md) 中核验过的六个项目，按 Gitea 聚合仓的 `ps-vertex-*` 路径拆分。
-
-从已配置的私有 Windows 运行时核对开发机，无需交互式登录。
-
-```powershell
-$connector = Join-Path $env:LOCALAPPDATA 'VertexHarness\ssh-dev.ps1'
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File $connector 'hostname -s && git -C /data/vertex/ps-vertex-solution rev-parse --show-toplevel'
-```
 
 ## 私有小队重复发布与核验
 

@@ -49,7 +49,7 @@ function Page({ url, children }: { url: string; children: ReactNode }) {
   );
 }
 describe("workspace resource details", () => {
-  it("keeps all six commit and merge metrics separate across repositories", async () => {
+  it("aggregates commit and merge metrics on three summary cards", async () => {
     const repositories = ["alpha", "beta"].map((id) => ({
       id,
       name: id,
@@ -82,14 +82,11 @@ describe("workspace resource details", () => {
         <RepositoriesPage />
       </Page>,
     );
-    await screen.findAllByText("1,234");
+    await screen.findByText("21,234");
     for (const [label, value] of [
-      ["Commit count", "37"],
-      ["Lines added in commits", "1,234"],
-      ["Lines deleted in commits", "0"],
-      ["Merge count", "8"],
-      ["Lines added in merges", "20,000"],
-      ["Lines deleted in merges", "4,000"],
+      ["Commit count", "45"],
+      ["Lines added", "21,234"],
+      ["Lines deleted", "4,000"],
     ] as const) {
       const card = screen.getByText(label, { selector: "dt" }).parentElement;
       expect(card?.querySelector("dd")).toHaveTextContent(value);
@@ -97,7 +94,7 @@ describe("workspace resource details", () => {
     expect(
       screen.getByRole("heading", { name: "Activity trend" }),
     ).toBeInTheDocument();
-    for (const mode of ["Commit lines", "Merge lines", "Event counts"]) {
+    for (const mode of ["Line changes", "Event counts"]) {
       const button = screen.getByRole("button", { name: mode });
       fireEvent.click(button);
       expect(button).toHaveAttribute("aria-pressed", "true");

@@ -2363,8 +2363,11 @@
     "merge_lines_added": "Lignes ajoutées par fusion",
     "merge_lines_deleted": "Lignes supprimées par fusion",
     "trend_events": "Nombre d’événements",
-    "trend_commit_lines": "Lignes des commits",
-    "trend_merge_lines": "Lignes des fusions",
+    "trend_lines": "Modifications de lignes",
+    "trend_total": "Total des modifications",
+    "events": "Événements",
+    "lines_added": "Lignes ajoutées",
+    "lines_deleted": "Lignes supprimées",
     "activity_scope": "Les indicateurs, les tendances et les contributions couvrent la période sélectionnée.",
     "activity_coverage": "Dépôts avec des données d’activité",
     "timeline_scope": "Les commits et les fusions sont paginés séparément pour chaque dépôt.",
@@ -2485,6 +2488,10 @@
     "relay_host_untrusted": "Demandez à l’opérateur du relais de vérifier l’hôte et le port, puis d’inscrire la clé d’hôte vérifiée dans le fichier ~/.ssh/known_hosts du compte qui exécute le relais.",
     "invalid_connection": "Vérifiez l’hôte, l’authentification et le répertoire autorisé.",
     "test_connection": "Tester la connexion",
-    "save": "Enregistrer la connexion"
+    "save": "Enregistrer la connexion",
+    "thirty_days": "30 derniers jours",
+    "period_custom": "Personnalisé",
+    "range_start": "Date de début",
+    "range_end": "Date de fin"
   }
 }

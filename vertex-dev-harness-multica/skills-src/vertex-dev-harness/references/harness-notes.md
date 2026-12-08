@@ -24,7 +24,7 @@
 
 ## 子智能体与并行
 
-- 三个 Harness 的子智能体都从空白上下文开始，看不到父会话的对话历史和已加载的技能。委派时写清目标、输入文件路径、要读取的技能路径、边界、检查命令和返回格式（任务书模板见 `vertex-dev-management/references/worker-brief.md`）。
+- 三个 Harness 的子智能体都从空白上下文开始，看不到父会话的对话历史和已加载的技能。委派时写清目标、输入文件路径、要读取的技能路径、边界、检查命令和返回格式（任务书模板见 `references/worker-brief.md`）。
 - Claude Code：子智能体默认最多嵌套三层；设置 `isolation: worktree` 或在调用时要求隔离，可以让子智能体在独立的 git worktree 中修改代码。
 - Cursor：父会话与其直接子智能体可以再启动子智能体；要求「每个子智能体在独立环境中运行」时，每个子智能体获得独立的 worktree 或云端环境。
 - Codex：子智能体继承当前沙箱与审批设置；`codex exec --worktree` 在新的 git worktree 中运行整个会话。

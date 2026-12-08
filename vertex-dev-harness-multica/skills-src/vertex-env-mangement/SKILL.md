@@ -1,12 +1,14 @@
 ---
 name: vertex-env-mangement
-description: 查询 Multica 当前工作区授权的服务器、运行状态和文件。通过已配置的连接访问目标资源。
+description: 查询 Multica 当前工作区授权的服务器、运行状态和文件。开发管理智能体在本地 /data/workspace 之外需要访问远端时使用本技能。
 metadata:
   owner: ps-vertex-tools-collection
   version: "2.0.0"
 ---
 
 # Vertex 环境查询
+
+开发管理智能体默认在运行时本机 `/data/workspace` 开发；只有工单或方案要求访问远端主机、采样指标或读远端文件时，才使用本节命令。
 
 运行 `multica server list`，按本次任务指定的连接名称和协议找到目标，记录返回的连接 ID。管理员在「设置 → 连接与扩展 → 服务器」中维护地址、账号和认证信息，任务使用当前工作区授权。
 

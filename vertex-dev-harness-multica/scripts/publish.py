@@ -29,7 +29,15 @@ MCP_SERVER_NAMES = {
     "confluence": "f762a96f-9a16-40fd-ad86-0c3bf1fd2ab2",
     "sonarqube": "977f3d5d-8992-449b-8d53-9fdba0a9fb22",
 }
-REMOVED_SKILLS = frozenset({"ones-mcp", "ones-mcp-plus", "confluence-mcp", "sonarqube-mcp"})
+REMOVED_SKILLS = frozenset(
+    {
+        "ones-mcp",
+        "ones-mcp-plus",
+        "confluence-mcp",
+        "sonarqube-mcp",
+        "vertex-dev-management",
+    }
+)
 
 
 class NoRedirect(HTTPRedirectHandler):

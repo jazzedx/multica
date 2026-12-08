@@ -29,7 +29,7 @@ audit:
 
 ## 仓库
 
-- 开发机 `d4-cad-ai-agent-07`，工作目录 `/data/vertex`，本流水线检出位置 `/data/vertex/ps-vertex-solution`。YRF13311B 的私有 Windows 帐户可以调用 `$env:LOCALAPPDATA\VertexHarness\ssh-dev.ps1`，传入一个远端命令。包装器验证 SSH 主机指纹并在 Windows 用户范围内解封个人登入配置。只可用于运行时所有者授权的工单。
+- 开发管理智能体默认在运行时本机 `/data/workspace` 下开发；聚合仓与各子项目以该目录下已有检出为准。需要访问远端主机、指标或文件时，使用 Multica 工作区「设置 → 连接与扩展 → 服务器」中的授权连接，按 `vertex-env-mangement` 调用 `multica server` 命令，不硬编码固定 SSH 开发机。
 - Gitea clone URL 为 `http://115.120.248.11:3300/Vertex-Harness/ps-vertex-solution.git`，默认分支 `main`。此仓库是聚合源码树，子目录不是各自独立的 Git 仓库。看根目录说明及涉及子目录的 `README.md`、`AGENTS.md` 和项目规则。
 - GitLab 的候选目标由下表逐目录决策。同一 Gitea PR 跨多个目录时，按子项目拆分差异并去掉路径的第一段，分别复核各仓库的 GitLab 基线和测试。聚合仓根目录文件需要单独明确归属，跨目录 rename 需要逐仓复核变更与影响。
 
@@ -52,15 +52,15 @@ GitLab 以 `https://gl.poissonsoft.com/<项目路径>.git` 的实际地址为准
 
 先按 `vertex-code-submit` 在 Gitea 完成确认、个人分支与 PR 合入，再按 `vertex-code-sync` 向 GitLab 个人分支同步对应内容、发 RBT、按单独确认触发 DevOps。分支通常为 `<用户名>/fea_<功能描述>`，说明格式为 `VERT-数字 【类型】描述`。审批候选、Webs 多应用选择和构建步骤沿用团队工具仓中 `vertex-dev-harness/profiles/vertex.md` 的「提交与评审」。每次内网同步以该配置及 GitLab、Review Board 与 DevOps 的实际结果核对。
 
-**GitLab 同步为可选步骤，须经用户明确同意后才触发。** GitLab、Review Board 与 DevOps 均位于公司内网，无法从外部直接访问。智能体绑定的运行时机器同时接入内网和开发机网络（既连 `d4-cad-ai-agent-07`，也连内网），承担两个网络的中转：指令在该运行时上执行时，既可通过 SSH 操作开发机上的聚合仓，也可直接访问内网的 GitLab、RBT 和 DevOps。Gitea 合入完成后，不主动发起 GitLab 同步；只有在用户明确提出需要同步到内网时，才按 `vertex-code-sync` 的流程在该运行时上执行同步、发 RBT 和触发 DevOps 构建。
+**GitLab 同步为可选步骤，须经用户明确同意后才触发。** GitLab、Review Board 与 DevOps 均位于公司内网，无法从外部直接访问。智能体绑定的运行时若可访问内网，则在该运行时上按 `vertex-code-sync` 与 `poissonsoft-devops` 操作；远端开发或验证环境通过工作区服务器连接访问。Gitea 合入完成后，不主动发起 GitLab 同步；只有在用户明确提出需要同步到内网时，才按 `vertex-code-sync` 的流程执行同步、发 RBT 和触发 DevOps 构建。
 
 ## 验证环境
 
-开发与模块自测在目标开发机已确认的子项目内运行。开发还原依赖时按子项目锁文件执行。前端用户端已经有 `/data/vertex/ps-vertex-solution/ps-vertex-webs/apps/ps-vertex-ui-vue3` 的 Vite 预览，监听 `127.0.0.1:15173`，从本人授权的 SSH 连接转发。用 `tmux list-panes -a` 和当前服务的 HTTP 响应复核工作目录和目标。并行开发时保持各自的 Git 工作树，验证环境切换按工单串行。
+开发与模块自测在 `/data/workspace` 下已确认的子项目内运行；工单若指定共享预览或 `:82` 等环境，通过工作区服务器连接在远端按项目说明部署与验证。开发还原依赖时按子项目锁文件执行。用当前服务的 HTTP 响应或 `multica server sample` 复核工作目录和目标。并行开发时保持各自的 Git 工作树，验证环境切换按工单串行。
 
-**部署验证顺序（强制）。** 所有产品代码改动都在 `d4-cad-ai-agent-07:/data/vertex/ps-vertex-solution` 下开发。每个开发任务完成后，主动触发受影响模块的构建部署，使代码修改实时在服务器上生效（以 `Vertex-V4-CAD` 工作树和 `:82` 开发入口为准），通过实际运行版本、受影响接口或 UI 冒烟确认效果。**服务器上验证确认无误后，才允许合入 Gitea 聚合仓主干**；验证不通过时修复并重新部署验证，不发起合入。
+**部署验证顺序（强制）。** 产品代码改动在工单写明的仓库根（默认 `/data/workspace` 下对应检出）完成。每个开发任务完成后，按受影响模块现有机制构建并在约定环境冒烟（本地或经服务器连接可达的预览入口）。**验证确认无误后，才允许合入 Gitea 聚合仓主干**；验证不通过时修复并重新验证，不发起合入。
 
-共享 `:82` 开发入口依赖 `Vertex-V4-CAD` 工作树的在线进程。该工作树的 `vertex-harness` 远端指向本流水线的 Gitea 聚合仓。部署前核对两个工作树基线和变更，使用受影响模块现有启动机制更新指定版本。部署后通过实际运行版本、受影响接口或 UI 进行冒烟，再把依据交给验收角色。CAD 真机验证仅使用个人已获得访问权且本轮明确允许的设备。
+共享开发入口（若工单启用）依赖项目配置中的工作树与在线进程；部署前核对基线和变更，使用受影响模块现有启动机制更新指定版本。部署后通过实际运行版本、受影响接口或 UI 进行冒烟，再把依据交给验收角色。CAD 真机验证仅使用个人已获得访问权且本轮明确允许的设备。
 
 ## 设计检查补充
 
