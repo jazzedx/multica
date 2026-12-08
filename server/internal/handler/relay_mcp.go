@@ -67,12 +67,14 @@ func (h *Handler) addRelayMCPForClaim(ctx context.Context, task db.AgentTaskQueu
 	var personal poissonRun
 	if slices.ContainsFunc(resources, func(r db.WorkspaceMcpServer) bool { return r.PersonalAuth }) {
 		personal, ok = h.relayTaskPrincipalForClaim(ctx, task, run)
-		if !ok || !relayPersonalPrincipalMatches(task, run, personal) {
+		matches := ok && relayPersonalPrincipalMatches(task, run, personal)
+		if !matches {
 			slog.Warn("daemon claim: relay MCP personal principal unavailable; omitting personal resources",
 				"task_id", uuidToString(task.ID),
 				"issue_id", uuidToString(task.IssueID),
 				"trigger_evidence_kind", task.TriggerEvidenceKind.String,
 				"principal_ok", ok,
+				"principal_matches", matches,
 			)
 			resources = slices.DeleteFunc(resources, func(r db.WorkspaceMcpServer) bool { return r.PersonalAuth })
 			if len(resources) == 0 {

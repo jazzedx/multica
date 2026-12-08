@@ -82,7 +82,43 @@ func (h *Handler) relayTaskPrincipalForClaim(ctx context.Context, task db.AgentT
 	if run, ok := h.relayTaskPrincipal(ctx, bound.Task); ok && relayPersonalPrincipalMatches(task, bound, run) {
 		return run, true
 	}
-	return h.relayDelegatedIssuePrincipalFromTask(ctx, task, bound)
+	if run, ok := h.relayDelegatedIssuePrincipalFromTask(ctx, task, bound); ok {
+		return run, true
+	}
+	return h.relayIssueCommentPrincipalFromTask(ctx, task, bound)
+}
+
+// relayIssueCommentPrincipalFromTask authorizes personal relay for a
+// direct-human issue comment trigger when the stricter SQL evidence is not
+// available yet at claim time (for example comment-row visibility ordering).
+func (h *Handler) relayIssueCommentPrincipalFromTask(ctx context.Context, task db.AgentTaskQueue, bound poissonRun) (poissonRun, bool) {
+	if !relayClaimBoundToTask(task, bound) || !task.IssueID.Valid || !task.OriginatorUserID.Valid {
+		return poissonRun{}, false
+	}
+	if task.OriginatorSource.String != "direct_human" || task.TriggerEvidenceKind.String != "comment" {
+		return poissonRun{}, false
+	}
+	if !task.TriggerCommentID.Valid || task.TriggerCommentID != task.TriggerEvidenceRefID {
+		return poissonRun{}, false
+	}
+	if task.AutopilotRunID.Valid || task.RuleVersionID.Valid || task.SquadID.Valid ||
+		task.ParentTaskID.Valid || task.EscalationForTaskID.Valid || task.DelegatedFromTaskID.Valid ||
+		task.RerunOfTaskID.Valid || task.RetryOfTaskID.Valid {
+		return poissonRun{}, false
+	}
+	var authorType string
+	var authorID pgtype.UUID
+	err := h.DB.QueryRow(ctx, `SELECT author_type, author_id FROM comment
+		WHERE id=$1 AND issue_id=$2 AND workspace_id=(SELECT workspace_id FROM issue WHERE id=$2)
+		AND deleted_at IS NULL AND source_task_id IS NULL AND via_plugin_id IS NULL`,
+		task.TriggerCommentID, task.IssueID).Scan(&authorType, &authorID)
+	if err != nil || authorType != "member" || uuidToString(authorID) != uuidToString(task.OriginatorUserID) {
+		return poissonRun{}, false
+	}
+	run := bound
+	run.User = uuidToString(task.OriginatorUserID)
+	run.Issue = uuidToString(task.IssueID)
+	return h.acceptPoissonRun(ctx, run)
 }
 
 // relayPersonalPrincipalForBroker revalidates personal relay MCP/Git callers with

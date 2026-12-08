@@ -34,6 +34,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 	"github.com/multica-ai/multica/server/internal/daemon/localenv"
 	"github.com/multica-ai/multica/server/internal/daemon/repocache"
+	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/selfexec"
 	"github.com/multica-ai/multica/server/internal/util"
 	"github.com/multica-ai/multica/server/pkg/agent"
@@ -7370,6 +7371,23 @@ func gateResumeToReachableSession(task *Task, taskCtx *execenv.TaskContextForEnv
 	return reachable
 }
 
+// gateResumeForTaskScopedRelayMCP drops provider session resume when the claim
+// carries per-task relay MCP broker credentials. A resumed DSH/HTTP MCP client
+// would otherwise keep Authorization for a completed task row and every tool
+// call would fail with broker 403.
+func gateResumeForTaskScopedRelayMCP(task *Task, taskCtx *execenv.TaskContextForEnv, mcpConfig json.RawMessage, taskLog *slog.Logger) {
+	if task.PriorSessionID == "" || !relay.ConfigIncludesBrokerMCP(mcpConfig) {
+		return
+	}
+	taskLog.Info("dropping prior session: relay MCP credentials are scoped to one task row",
+		"session_id", task.PriorSessionID,
+	)
+	task.PriorSessionID = ""
+	taskCtx.PriorSessionResumed = false
+	taskCtx.PriorSessionResumeUnavailable = true
+	task.PriorSessionResumeUnavailable = true
+}
+
 func providerUsesPiSessionFile(provider string) bool {
 	if provider == "pi" {
 		return true
@@ -9327,6 +9345,12 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// conversation Codex will silently restart from scratch.
 	if resumeReachable {
 		gateCodexResumeToRolloutPresence(&task, &taskCtx, provider, env.CodexHome, taskLog)
+	}
+	if resumeReachable && task.PriorSessionID != "" {
+		gateResumeForTaskScopedRelayMCP(&task, &taskCtx, effectiveMcpConfig, taskLog)
+		if task.PriorSessionID == "" {
+			resumeReachable = false
+		}
 	}
 
 	// Build the runtime brief and inject it into the provider-specific
