@@ -85,7 +85,7 @@ export function VCSConnectionRows() {
   const [access, setAccess] = useState(directAccess);
   const [editTarget, setEditTarget] = useState<VCSConnection | null>(null);
   const validateRelay = useValidateRelay(wsId);
-  const personal = provider === "gitlab" && access.personal;
+  const personal = access.personal;
   const [connecting, setConnecting] = useState(false);
   const [webhook, setWebhook] = useState<ConnectVCSResponse | null>(null);
   const [rotateTarget, setRotateTarget] = useState<string | null>(null);
@@ -97,12 +97,13 @@ export function VCSConnectionRows() {
     if (!canManage || connecting || !instanceUrl.trim() || (!personal && !token.trim())) return;
     setConnecting(true);
     try {
-      if (provider === "gitlab") await validateRelay(access.relayId);
+      await validateRelay(access.relayId);
       const resp = await api.connectVCS(wsId, {
         provider,
         instance_url: instanceUrl.trim(),
+        auth_mode: personal ? "personal" : "fixed",
         ...(!personal ? { access_token: token.trim() } : {}),
-        ...(provider === "gitlab" && access.relayId ? { relay_id: access.relayId, auth_mode: personal ? "personal" : "fixed" } : {}),
+        ...(access.relayId ? { relay_id: access.relayId } : {}),
       });
       await qc.invalidateQueries({ queryKey: ["vcs", wsId] });
       setInstanceUrl("");
@@ -183,15 +184,15 @@ export function VCSConnectionRows() {
           description={
             <span className="block break-all pl-12">
               {c.account_login && t(($) => $.vcs.connected_as, { login: c.account_login })}
-              {c.provider === "gitlab" && <AccessSummary wsId={wsId} service="gitlab" relayId={c.relay_id} personal={c.auth_mode === "personal"} unknown={!!c.auth_mode && !["fixed", "personal"].includes(c.auth_mode)} />}
+              <AccessSummary wsId={wsId} service="vcs" relayId={c.relay_id} personal={c.auth_mode === "personal"} unknown={!!c.auth_mode && !["fixed", "personal"].includes(c.auth_mode)} />
             </span>
           }
         >
           <div className="flex items-center gap-1">
-            {c.provider === "gitlab" && c.relay_id && (
+            {c.relay_id && (
               <SettingsCopyButton value={c.id} label={t(($) => $.relays.copy_resource_id, { name: c.instance_url })} />
             )}
-            {c.provider === "gitlab" && c.relay_id && (
+            {c.relay_id && (
               <Dialog>
                 <DialogTrigger render={<Button size="sm" variant="outline" />}>
                   {t(($) => $.relays.browse_projects)}
@@ -219,7 +220,7 @@ export function VCSConnectionRows() {
                   <MoreHorizontal />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-auto">
-                  {c.provider === "gitlab" && (!c.auth_mode || ["fixed", "personal"].includes(c.auth_mode)) && <DropdownMenuItem onClick={() => setEditTarget(c)}>{t(($) => $.relays.edit)}</DropdownMenuItem>}
+                  {(!c.auth_mode || ["fixed", "personal"].includes(c.auth_mode)) && <DropdownMenuItem onClick={() => setEditTarget(c)}>{t(($) => $.relays.edit)}</DropdownMenuItem>}
                   <DropdownMenuItem onClick={() => setRotateTarget(c.id)}>
                     <RefreshCw />
                     {t(($) => $.vcs.regenerate_webhook)}
@@ -274,7 +275,7 @@ export function VCSConnectionRows() {
         </SettingsRow>
       ) : null}
 
-      {editTarget && canManage && <AccessSettingsDialog wsId={wsId} service="gitlab" name={editTarget.instance_url}
+      {editTarget && canManage && <AccessSettingsDialog wsId={wsId} service="vcs" name={editTarget.instance_url}
         initial={{ relayId: editTarget.relay_id ?? null, personal: editTarget.auth_mode === "personal" }}
         onClose={() => setEditTarget(null)} onSave={async (draft, newToken) => {
           await api.updateVCSRouting(wsId, editTarget.id, { relay_id: draft.relayId, auth_mode: draft.personal ? "personal" : "fixed", ...(newToken ? { access_token: newToken } : {}) });
@@ -327,7 +328,7 @@ export function VCSConnectionRows() {
                 disabled={connecting}
               />
             </div>
-            {provider === "gitlab" && <RelayAccessFields wsId={wsId} service="gitlab" draft={access} onChange={setAccess} disabled={connecting} />}
+            <RelayAccessFields wsId={wsId} service="vcs" draft={access} onChange={setAccess} disabled={connecting} />
             {!personal && <div className="space-y-1.5">
               <Label htmlFor="vcs-token">{t(($) => $.vcs.form_token_label)}</Label>
               <Input

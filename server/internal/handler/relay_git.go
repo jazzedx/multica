@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/integrations/vcs"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/relaygit"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -19,6 +20,18 @@ import (
 	"strings"
 	"time"
 )
+
+// errPersonalIdentityMissing is returned to the agent, so it names the fix.
+var errPersonalIdentityMissing = errors.New("this code host acts as the requesting member, who has not bound a token for it; bind one under Settings → Identity")
+
+// relayProvider is the wire provider of a code host; GitLab stays empty so
+// older stations keep accepting its calls.
+func relayProvider(provider string) string {
+	if provider == "gitlab" {
+		return ""
+	}
+	return provider
+}
 
 var relayRepository = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$`)
 
@@ -104,8 +117,32 @@ func (h *Handler) MemberRelayGit(w http.ResponseWriter, r *http.Request) {
 	}
 	h.serveRelayGit(w, r, conn, member.UserID.String(), op, repo, media)
 }
+// relayGitPersonalAllowed reports whether a relay GitLab may sign user in with
+// their Poisson domain account, the fallback when they bound no token.
 func (h *Handler) relayGitPersonalAllowed(conn db.VcsConnection, user string) bool {
-	return user != "" && h.PoissonAccounts != nil && h.relayPersonalAllowed(conn.RelayID.String(), conn.InstanceUrl, "")
+	return user != "" && h.PoissonAccounts != nil && conn.Provider == "gitlab" && conn.RelayID.Valid && h.relayPersonalAllowed(conn.RelayID.String(), conn.InstanceUrl, "")
+}
+
+// codeHostIdentity returns the token user bound for conn's instance in
+// identity settings, or ok=false when they bound none.
+func (h *Handler) codeHostIdentity(ctx context.Context, conn db.VcsConnection, user string) (login, token string, ok bool, err error) {
+	if user == "" || h.PoissonAccounts == nil {
+		return "", "", false, nil
+	}
+	login, token, err = h.PoissonAccounts.CodeHostToken(ctx, user, vcs.NormalizeInstanceURL(conn.InstanceUrl))
+	if errors.Is(err, poissonaccount.ErrNotConfigured) {
+		return "", "", false, nil
+	}
+	return login, token, err == nil, err
+}
+
+// gitUsername is the Basic-auth user for a token. Stations accept only
+// oauth2, which Gitea and Forgejo ignore for token passwords.
+func gitUsername(conn db.VcsConnection, login string) string {
+	if !conn.RelayID.Valid && (conn.Provider == "gitea" || conn.Provider == "forgejo") && strings.TrimSpace(login) != "" {
+		return strings.TrimSpace(login)
+	}
+	return "oauth2"
 }
 
 func (h *Handler) relayGitAuth(ctx context.Context, conn db.VcsConnection, user string) (relay.Auth, error) {
@@ -113,20 +150,18 @@ func (h *Handler) relayGitAuth(ctx context.Context, conn db.VcsConnection, user 
 	var err error
 	switch auth.Mode {
 	case "personal":
-		if !h.relayGitPersonalAllowed(conn, user) {
-			return relay.Auth{}, errors.New("personal access unavailable")
+		login, token, ok, lookupErr := h.codeHostIdentity(ctx, conn, user)
+		switch {
+		case lookupErr != nil:
+			return relay.Auth{}, errors.New("credential unavailable")
+		case ok:
+			return relay.Auth{Mode: "token", Username: gitUsername(conn, login), Secret: token}, nil
+		case !h.relayGitPersonalAllowed(conn, user):
+			return relay.Auth{}, errPersonalIdentityMissing
 		}
 		auth.Username, auth.Secret, err = h.PoissonAccounts.Get(ctx, user)
 	case "fixed":
-		switch conn.Provider {
-		case "gitea", "forgejo":
-			auth.Username = strings.TrimSpace(conn.AccountLogin)
-			if auth.Username == "" {
-				auth.Username = "oauth2"
-			}
-		default:
-			auth.Username = "oauth2"
-		}
+		auth.Username = gitUsername(conn, conn.AccountLogin)
 		auth.Secret, err = h.openVCSSecret(conn.AccessTokenEncrypted)
 	default:
 		return relay.Auth{}, errors.New("invalid authentication mode")
@@ -165,11 +200,11 @@ var directGitClient = &http.Client{Transport: http.DefaultTransport.(*http.Trans
 
 // serveDirectGit forwards Git smart HTTP to a code host the API reaches
 // itself, so runtimes without a route to that host still clone and push.
-func (h *Handler) serveDirectGit(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, op, repo, media string) {
+func (h *Handler) serveDirectGit(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, user, op, repo, media string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	ctx := r.Context()
-	auth, err := h.relayGitAuth(ctx, conn, "")
+	auth, err := h.relayGitAuth(ctx, conn, user)
 	if err != nil {
 		writeError(w, 403, err.Error())
 		return
@@ -218,7 +253,7 @@ func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.
 		writeError(w, 403, err.Error())
 		return
 	}
-	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Target: conn.InstanceUrl, Operation: op, Repository: repo, VersionTwo: r.Header.Get("Git-Protocol") == "version=2", Auth: auth}
+	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Provider: relayProvider(conn.Provider), Target: conn.InstanceUrl, Operation: op, Repository: repo, VersionTwo: r.Header.Get("Git-Protocol") == "version=2", Auth: auth}
 	var body io.ReadCloser
 	if r.Method == http.MethodPost {
 		body = r.Body

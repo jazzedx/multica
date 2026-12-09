@@ -1964,6 +1964,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Get("/api/me/poisson-account", h.PersonalPoissonAccount)
 		r.Put("/api/me/poisson-account", h.PersonalPoissonAccount)
 		r.Delete("/api/me/poisson-account", h.PersonalPoissonAccount)
+		r.Delete("/api/me/code-host-identities", h.DeleteCodeHostIdentity)
 		// The CLI on a self-hosted machine collects the binary from the server's
 		// own build here; the goos / goarch query parameters pick the platform.
 		// Uses the same login session as /api/me.
@@ -2054,6 +2055,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// disconnect are admin-gated in the group below.
 					r.Get("/vcs/connections", h.ListVCSConnections)
 					r.With(handler.RequireHumanActor).Get("/vcs/connections/{connectionId}/projects", h.MemberRelayGit)
+					r.With(handler.RequireHumanActor).Get("/vcs/identities", h.ListCodeHostIdentities)
+					r.With(handler.RequireHumanActor).Put("/vcs/connections/{connectionId}/identity", h.CodeHostIdentity)
+					r.With(handler.RequireHumanActor).Delete("/vcs/connections/{connectionId}/identity", h.CodeHostIdentity)
 					r.With(handler.RequireHumanActor).Get("/vcs/connections/{connectionId}/git/*", h.MemberRelayGit)
 					r.With(handler.RequireHumanActor).Post("/vcs/connections/{connectionId}/git/*", h.MemberRelayGit)
 					r.Get("/relays", h.ListWorkspaceRelays)

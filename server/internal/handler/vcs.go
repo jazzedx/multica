@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/integrations/vcs"
 	"github.com/multica-ai/multica/server/internal/middleware"
@@ -190,8 +191,13 @@ func (h *Handler) ConnectVCS(w http.ResponseWriter, r *http.Request) {
 		h.createRelayVCS(w, r, wsUUID, req, relayID)
 		return
 	}
-	if req.AuthMode != "" && req.AuthMode != "fixed" {
-		writeError(w, 400, "personal access requires a relay")
+	switch req.AuthMode {
+	case "", "fixed":
+	case "personal":
+		h.createDirectPersonalVCS(w, r, wsUUID, req)
+		return
+	default:
+		writeError(w, http.StatusBadRequest, "invalid auth_mode")
 		return
 	}
 	provider, ok := vcs.For(req.Provider)
@@ -267,6 +273,58 @@ func (h *Handler) ConnectVCS(w http.ResponseWriter, r *http.Request) {
 		VCSConnectionResponse: resp,
 		WebhookSecret:         webhookSecret,
 	})
+}
+
+// createDirectPersonalVCS connects an instance the server reaches itself that
+// acts as each requesting member, so it stores no token: there is nothing to
+// validate until a member binds their own under identity settings.
+func (h *Handler) createDirectPersonalVCS(w http.ResponseWriter, r *http.Request, workspace pgtype.UUID, req connectVCSRequest) {
+	provider, ok := vcs.For(req.Provider)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "unsupported provider")
+		return
+	}
+	if strings.TrimSpace(req.AccessToken) != "" {
+		writeError(w, http.StatusBadRequest, "personal mode uses the initiating member's credential")
+		return
+	}
+	instanceURL := vcs.NormalizeInstanceURL(req.InstanceURL)
+	if !relayVCSInstanceURL(string(provider.Kind()), instanceURL, false) {
+		writeError(w, http.StatusBadRequest, "instance_url must be an absolute http(s) URL")
+		return
+	}
+	webhookSecret, err := newVCSWebhookSecret()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to mint webhook secret")
+		return
+	}
+	secretEnc, err := h.sealVCSSecret(webhookSecret)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to encrypt webhook secret")
+		return
+	}
+	var connectedBy pgtype.UUID
+	if member, ok := middleware.MemberFromContext(r.Context()); ok {
+		connectedBy = member.UserID
+	}
+	conn, err := h.Queries.UpsertPersonalVCSConnection(r.Context(), db.UpsertPersonalVCSConnectionParams{
+		WorkspaceID:            workspace,
+		Provider:               string(provider.Kind()),
+		InstanceUrl:            instanceURL,
+		WebhookSecretEncrypted: secretEnc,
+		ConnectedByID:          connectedBy,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusConflict, "this instance is connected through a relay; change its access settings instead")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save connection")
+		return
+	}
+	resp := h.vcsConnectionToResponse(conn)
+	h.publish(protocol.EventVCSConnectionCreated, workspace.String(), "system", "", map[string]any{"id": resp.ID})
+	writeJSON(w, http.StatusOK, VCSConnectResponse{VCSConnectionResponse: resp, WebhookSecret: webhookSecret})
 }
 
 // vcsValidationFailureMessage explains a ValidateToken failure other than a

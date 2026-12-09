@@ -490,14 +490,14 @@ function LinkedServices({ wsId, relayId, canManage }: { wsId: string; relayId: s
   const servers = useServers(wsId);
   const rows = [
     ...(git.data?.connections ?? [])
-      .filter((c) => c.provider === "gitlab" && c.relay_id === relayId)
+      .filter((c) => c.relay_id === relayId)
       .map((c) => ({
         tab: "code",
         id: c.id,
-        label: `GitLab · ${c.instance_url}`,
+        label: `${{ gitlab: "GitLab", gitea: "Gitea", forgejo: "Forgejo" }[c.provider] ?? c.provider} · ${c.instance_url}`,
         identity:
           c.auth_mode === "personal"
-            ? t(($) => $.relays.personal)
+            ? t(($) => $.relays.personal_token)
             : c.auth_mode && c.auth_mode !== "fixed"
               ? t(($) => $.relays.unknown)
               : t(($) => $.relays.fixed),

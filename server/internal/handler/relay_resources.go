@@ -56,11 +56,13 @@ func relayGitProvider(provider string) bool {
 	}
 }
 
-func relayVCSInstanceURL(provider, raw string) bool {
+// relayVCSInstanceURL validates a code host URL; stations reach instances
+// only over HTTPS, while the server itself also proxies plain HTTP.
+func relayVCSInstanceURL(provider, raw string, relayed bool) bool {
 	if !relayGitProvider(provider) {
 		return false
 	}
-	if provider == "gitlab" {
+	if relayed {
 		return relayHTTPS(raw)
 	}
 	u, err := url.Parse(raw)

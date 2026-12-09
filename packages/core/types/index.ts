@@ -288,6 +288,7 @@ export type {
   ListVCSConnectionsResponse,
   ConnectVCSRequest,
   ConnectVCSResponse,
+  CodeHostIdentity,
 } from "./vcs";
 export type {
   LarkInstallation,

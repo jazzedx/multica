@@ -41,12 +41,15 @@ func ValidToken(token string) bool {
 }
 
 type Request struct {
-	Type          string `json:"type"`
-	ResourceID    string `json:"resource_id"`
-	Kind          string `json:"kind"`
-	Operation     string `json:"operation"`
-	Target        string `json:"target"`
-	Adapter       string `json:"adapter,omitempty"`
+	Type       string `json:"type"`
+	ResourceID string `json:"resource_id"`
+	Kind       string `json:"kind"`
+	Operation  string `json:"operation"`
+	Target     string `json:"target"`
+	Adapter    string `json:"adapter,omitempty"`
+	// Provider names the code host API behind a gitlab-kind call: empty for
+	// GitLab, "gitea" or "forgejo" otherwise. Older stations know only GitLab.
+	Provider      string `json:"provider,omitempty"`
 	Repository    string `json:"repository,omitempty"`
 	Query         string `json:"query,omitempty"`
 	ActivityPath  string `json:"activity_path,omitempty"`
@@ -75,7 +78,7 @@ func IsServerOperation(op string) bool {
 }
 
 func (r Request) ValidServerCall() bool {
-	return r.Kind == "server" && IsServerOperation(r.Operation) && r.Auth.Mode == "fixed" && r.Auth.Username == "" && r.Auth.Secret == "" && len(r.Auth.Headers) == 0 && r.Auth.Token == "" && r.ContentLength > 0 && r.ContentLength <= MaxServerCallBytes && r.Target == "" && r.Adapter == "" && r.Repository == "" && r.Query == "" && r.ActivityPath == "" && !r.VersionTwo && r.ReleaseSHA256 == ""
+	return r.Kind == "server" && IsServerOperation(r.Operation) && r.Auth.Mode == "fixed" && r.Auth.Username == "" && r.Auth.Secret == "" && len(r.Auth.Headers) == 0 && r.Auth.Token == "" && r.ContentLength > 0 && r.ContentLength <= MaxServerCallBytes && r.Target == "" && r.Adapter == "" && r.Provider == "" && r.Repository == "" && r.Query == "" && r.ActivityPath == "" && !r.VersionTwo && r.ReleaseSHA256 == ""
 }
 
 // MaxStationUpgradeBytes bounds the CLI archive a station installs.
@@ -86,7 +89,7 @@ const MaxStationUpgradeBytes = 80 << 20
 // resource is the station's own relay ID.
 func (r Request) ValidStationUpgrade() bool {
 	goos, goarch, _ := strings.Cut(r.Target, "/")
-	return r.Kind == "station" && r.Operation == "upgrade" && r.Auth.Mode == "fixed" && r.Auth.Username == "" && r.Auth.Secret == "" && len(r.Auth.Headers) == 0 && r.Auth.Token == "" && r.ContentLength > 0 && r.ContentLength <= MaxStationUpgradeBytes && SupportedPlatform(goos, goarch) && validSHA256(r.ReleaseSHA256) && r.Adapter == "" && r.Repository == "" && r.Query == "" && r.ActivityPath == "" && !r.VersionTwo
+	return r.Kind == "station" && r.Operation == "upgrade" && r.Auth.Mode == "fixed" && r.Auth.Username == "" && r.Auth.Secret == "" && len(r.Auth.Headers) == 0 && r.Auth.Token == "" && r.ContentLength > 0 && r.ContentLength <= MaxStationUpgradeBytes && SupportedPlatform(goos, goarch) && validSHA256(r.ReleaseSHA256) && r.Adapter == "" && r.Provider == "" && r.Repository == "" && r.Query == "" && r.ActivityPath == "" && !r.VersionTwo
 }
 
 func validSHA256(s string) bool {

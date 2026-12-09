@@ -8,12 +8,12 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../../i18n";
-import { SettingsCard, SettingsRow, SettingsSection, SettingsTab } from "./settings-layout";
+import { SettingsCard, SettingsRow, SettingsSection } from "./settings-layout";
 
 /** Visual stand-in for a stored secret; never the real password. */
 const CONFIGURED_PLACEHOLDER = "••••••••";
 
-function accountErrorKey(error: unknown, fallback: "load_failed" | "failed") {
+export function accountErrorKey(error: unknown, fallback: "load_failed" | "failed") {
   if (error instanceof ApiError) {
     if (error.status === 401 || error.status === 403 || errorCode(error) === "secure_browser_required") return "session_required";
     if (error.status === 503) return "unavailable";
@@ -21,7 +21,8 @@ function accountErrorKey(error: unknown, fallback: "load_failed" | "failed") {
   return fallback;
 }
 
-export function PoissonAccountTab() {
+/** The member's Poisson domain account, one section of the identity tab. */
+export function PoissonAccountSection() {
   const userID = useAuthStore((s) => s.user?.id);
   return <AccountForm key={userID} userID={userID} />;
 }
@@ -77,7 +78,7 @@ function AccountForm({ userID }: { userID?: string }) {
   if (status.isError || (!userID && signedOut)) {
     const message = !userID ? "session_required" : accountErrorKey(status.error, "load_failed");
     return (
-      <SettingsTab title={t(($) => $.poisson.title)} scope="all-workspaces">
+      <SettingsSection title={t(($) => $.poisson.title)} anchor="poisson-status">
         <div className="space-y-3">
           <p role="alert" className="text-body text-destructive">{t(($) => $.poisson[message])}</p>
           {userID && (
@@ -86,17 +87,17 @@ function AccountForm({ userID }: { userID?: string }) {
             </Button>
           )}
         </div>
-      </SettingsTab>
+      </SettingsSection>
     );
   }
 
   if (!userID || status.isPending) {
     return (
-      <SettingsTab title={t(($) => $.poisson.title)} scope="all-workspaces">
+      <SettingsSection title={t(($) => $.poisson.title)} anchor="poisson-status">
         <p role="status" className="text-body text-muted-foreground">
           {t(($) => $.poisson.loading)}
         </p>
-      </SettingsTab>
+      </SettingsSection>
     );
   }
 
@@ -104,9 +105,9 @@ function AccountForm({ userID }: { userID?: string }) {
   const placeholder = configured ? CONFIGURED_PLACEHOLDER : undefined;
 
   return (
-    <SettingsTab title={t(($) => $.poisson.title)} scope="all-workspaces">
+    <>
       {/* ── Status card ── */}
-      <SettingsSection anchor="poisson-status">
+      <SettingsSection title={t(($) => $.poisson.title)} anchor="poisson-status">
         <SettingsCard>
           <SettingsRow
             label={t(($) => $.poisson.title)}
@@ -234,6 +235,6 @@ function AccountForm({ userID }: { userID?: string }) {
           </SettingsCard>
         </SettingsSection>
       )}
-    </SettingsTab>
+    </>
   );
 }

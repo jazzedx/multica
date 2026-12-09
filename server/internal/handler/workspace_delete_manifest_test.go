@@ -170,6 +170,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"user_composio_connection":           workspaceDelete,     // personal accounts made in the workspace; older rows have no workspace and stay
 	"user_poisson_account":               workspaceDeleteKeep, // per-user domain account, shared by every workspace
 	"user_poisson_service_token":         workspaceDeleteKeep, // tokens issued for that account; cleared with it
+	"user_code_host_token":               workspaceDeleteKeep, // per-user code host identity, shared by every workspace
 	"vcs_commit_status":                  workspaceDelete,
 	"vcs_connection":                     workspaceDelete,
 	"vcs_pull_request":                   workspaceDelete,

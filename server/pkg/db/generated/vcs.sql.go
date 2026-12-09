@@ -13,12 +13,13 @@ import (
 
 const createRelayVCSConnection = `-- name: CreateRelayVCSConnection :one
 INSERT INTO vcs_connection (workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, relay_id, auth_mode)
-VALUES ($1, 'gitlab', $2, '', $3, $4, $5, $6::uuid, $7)
+VALUES ($1, $2, $3, '', $4, $5, $6, $7::uuid, $8)
 RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode
 `
 
 type CreateRelayVCSConnectionParams struct {
 	WorkspaceID            pgtype.UUID `json:"workspace_id"`
+	Provider               string      `json:"provider"`
 	InstanceUrl            string      `json:"instance_url"`
 	AccessTokenEncrypted   string      `json:"access_token_encrypted"`
 	WebhookSecretEncrypted string      `json:"webhook_secret_encrypted"`
@@ -30,6 +31,7 @@ type CreateRelayVCSConnectionParams struct {
 func (q *Queries) CreateRelayVCSConnection(ctx context.Context, arg CreateRelayVCSConnectionParams) (VcsConnection, error) {
 	row := q.db.QueryRow(ctx, createRelayVCSConnection,
 		arg.WorkspaceID,
+		arg.Provider,
 		arg.InstanceUrl,
 		arg.AccessTokenEncrypted,
 		arg.WebhookSecretEncrypted,
@@ -612,14 +614,16 @@ func (q *Queries) RotateVCSConnectionWebhookSecret(ctx context.Context, arg Rota
 }
 
 const setWorkspaceVCSRelay = `-- name: SetWorkspaceVCSRelay :exec
-UPDATE vcs_connection SET relay_id = $1::uuid, auth_mode = $2, access_token_encrypted = $3, updated_at = now()
-WHERE id = $4 AND workspace_id = $5
+UPDATE vcs_connection SET relay_id = $1::uuid, auth_mode = $2, access_token_encrypted = $3,
+  account_login = COALESCE($4::text, account_login), updated_at = now()
+WHERE id = $5 AND workspace_id = $6
 `
 
 type SetWorkspaceVCSRelayParams struct {
 	RelayID              pgtype.UUID `json:"relay_id"`
 	AuthMode             string      `json:"auth_mode"`
 	AccessTokenEncrypted string      `json:"access_token_encrypted"`
+	AccountLogin         pgtype.Text `json:"account_login"`
 	ID                   pgtype.UUID `json:"id"`
 	WorkspaceID          pgtype.UUID `json:"workspace_id"`
 }
@@ -629,6 +633,7 @@ func (q *Queries) SetWorkspaceVCSRelay(ctx context.Context, arg SetWorkspaceVCSR
 		arg.RelayID,
 		arg.AuthMode,
 		arg.AccessTokenEncrypted,
+		arg.AccountLogin,
 		arg.ID,
 		arg.WorkspaceID,
 	)
@@ -651,6 +656,61 @@ func (q *Queries) UnlinkIssueFromVCSPullRequest(ctx context.Context, arg UnlinkI
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertPersonalVCSConnection = `-- name: UpsertPersonalVCSConnection :one
+INSERT INTO vcs_connection (
+    workspace_id, provider, instance_url, account_login,
+    access_token_encrypted, webhook_secret_encrypted, connected_by_id, auth_mode
+) VALUES (
+    $1, $2, $3, '', '', $4, $5, 'personal'
+)
+ON CONFLICT (workspace_id, instance_url) DO UPDATE SET
+    provider                 = EXCLUDED.provider,
+    account_login            = '',
+    access_token_encrypted   = '',
+    webhook_secret_encrypted = EXCLUDED.webhook_secret_encrypted,
+    connected_by_id          = EXCLUDED.connected_by_id,
+    auth_mode                = 'personal',
+    updated_at               = now()
+WHERE vcs_connection.relay_id IS NULL
+RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode
+`
+
+type UpsertPersonalVCSConnectionParams struct {
+	WorkspaceID            pgtype.UUID `json:"workspace_id"`
+	Provider               string      `json:"provider"`
+	InstanceUrl            string      `json:"instance_url"`
+	WebhookSecretEncrypted string      `json:"webhook_secret_encrypted"`
+	ConnectedByID          pgtype.UUID `json:"connected_by_id"`
+}
+
+// A direct connection that acts as each requesting member holds no token of
+// its own; members bind theirs under identity settings.
+func (q *Queries) UpsertPersonalVCSConnection(ctx context.Context, arg UpsertPersonalVCSConnectionParams) (VcsConnection, error) {
+	row := q.db.QueryRow(ctx, upsertPersonalVCSConnection,
+		arg.WorkspaceID,
+		arg.Provider,
+		arg.InstanceUrl,
+		arg.WebhookSecretEncrypted,
+		arg.ConnectedByID,
+	)
+	var i VcsConnection
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Provider,
+		&i.InstanceUrl,
+		&i.AccountLogin,
+		&i.AccessTokenEncrypted,
+		&i.WebhookSecretEncrypted,
+		&i.ConnectedByID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RelayID,
+		&i.AuthMode,
+	)
+	return i, err
 }
 
 const upsertVCSCommitStatus = `-- name: UpsertVCSCommitStatus :exec
@@ -710,6 +770,7 @@ ON CONFLICT (workspace_id, instance_url) DO UPDATE SET
     access_token_encrypted   = EXCLUDED.access_token_encrypted,
     webhook_secret_encrypted = EXCLUDED.webhook_secret_encrypted,
     connected_by_id          = EXCLUDED.connected_by_id,
+    auth_mode                = 'fixed',
     updated_at               = now()
 WHERE vcs_connection.relay_id IS NULL
 RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode

@@ -80,7 +80,11 @@
     "unknown": "Inconnu",
     "seen": "Dernier contact le {{time}}",
     "loading": "Chargement…",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "personal_token": "Jeton de l’initiateur",
+    "personal_token_hint": "Chaque initiateur lie son propre jeton dans Paramètres → Identité. Les connexions GitLab via un relais utilisent le compte Poisson à défaut.",
+    "token_required": "Saisissez le jeton utilisé par cette connexion.",
+    "token_keep_hint": "Laissez vide pour conserver le jeton actuel."
   },
   "poisson": {
     "title": "Compte Poisson",
@@ -2497,5 +2501,26 @@
     "period_custom": "Personnalisé",
     "range_start": "Date de début",
     "range_end": "Date de fin"
+  },
+  "identity": {
+    "title": "Identité",
+    "description": "Vos propres identifiants. Les agents ne les utilisent que pour les tâches et discussions que vous lancez.",
+    "code_hosts": "Jetons d’hébergement de code",
+    "code_hosts_hint": "Les hébergeurs de code configurés avec le jeton de l’initiateur agissent en votre nom avec le jeton lié ici. Chaque membre lie le sien.",
+    "empty": "Aucun hébergeur de code n’utilise le jeton de l’initiateur",
+    "empty_hint": "Les administrateurs le choisissent dans Paramètres → Code.",
+    "bound": "Lié",
+    "not_bound": "Non lié",
+    "bound_as": "Agit en tant que {{login}}",
+    "other_workspace": "Lié dans un autre espace de travail",
+    "bind": "Lier un jeton",
+    "rebind": "Remplacer le jeton",
+    "unbind": "Délier",
+    "confirm_unbind": "Confirmer",
+    "bind_title": "Lier un jeton · {{name}}",
+    "token_label": "Jeton d’accès personnel",
+    "token_hint": "Utilisez un jeton avec accès en lecture et écriture aux dépôts. Il est vérifié auprès de l’hébergeur, stocké chiffré et n’est plus affiché.",
+    "token_rejected": "L’hébergeur de code a refusé ce jeton. Vérifiez-le et réessayez.",
+    "saved": "Lié en tant que {{login}}"
   }
 }

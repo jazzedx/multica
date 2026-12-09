@@ -37,7 +37,10 @@ type pendingCall struct {
 }
 
 func validRequest(r Request) bool {
-	if _, err := uuid.Parse(r.ResourceID); err != nil || r.ContentLength < -1 || (r.Auth.Mode != "personal" && r.Auth.Mode != "fixed") {
+	if _, err := uuid.Parse(r.ResourceID); err != nil || r.ContentLength < -1 || (r.Auth.Mode != "personal" && r.Auth.Mode != "fixed" && r.Auth.Mode != "token") {
+		return false
+	}
+	if r.Auth.Mode == "token" && r.Kind != "gitlab" || !relaygit.ValidProviderRequest(r) {
 		return false
 	}
 	if r.Auth.Token != "" && (r.Auth.Mode != "personal" || r.Kind != "gitlab" && r.Kind != "mcp" || !wire.ValidToken(r.Auth.Token)) {

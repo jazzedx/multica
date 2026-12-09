@@ -2205,6 +2205,15 @@ type User struct {
 	StarPromptStarredAt   pgtype.Timestamptz `json:"star_prompt_starred_at"`
 }
 
+type UserCodeHostToken struct {
+	UserID      pgtype.UUID        `json:"user_id"`
+	InstanceUrl string             `json:"instance_url"`
+	Provider    string             `json:"provider"`
+	Login       string             `json:"login"`
+	SealedToken []byte             `json:"sealed_token"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type UserComposioConnection struct {
 	ID                 pgtype.UUID        `json:"id"`
 	UserID             pgtype.UUID        `json:"user_id"`
@@ -2232,6 +2241,13 @@ type UserPassword struct {
 type UserPoissonAccount struct {
 	UserID        pgtype.UUID `json:"user_id"`
 	SealedAccount []byte      `json:"sealed_account"`
+}
+
+type UserPoissonServiceToken struct {
+	UserID      pgtype.UUID        `json:"user_id"`
+	Service     string             `json:"service"`
+	SealedToken []byte             `json:"sealed_token"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 type VcsCommitStatus struct {

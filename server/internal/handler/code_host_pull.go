@@ -152,12 +152,8 @@ func (h *Handler) relayPullRequest(w http.ResponseWriter, r *http.Request, conn 
 		writeError(w, 503, "relay unavailable")
 		return
 	}
-	if conn.Provider != "gitlab" {
-		writeError(w, 400, "code host does not support relay pull requests")
-		return
-	}
 	body, _ := json.Marshal(in)
-	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Target: conn.InstanceUrl, Operation: "merge_requests", Repository: path, ContentLength: int64(len(body)), Auth: auth}
+	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Provider: relayProvider(conn.Provider), Target: conn.InstanceUrl, Operation: "merge_requests", Repository: path, ContentLength: int64(len(body)), Auth: auth}
 	ctx := h.withRelayToken(r.Context(), conn.RelayID.String(), user, &req)
 	res, err := h.RelaySessions.Dispatch(ctx, conn.WorkspaceID.String(), conn.RelayID.String(), req, io.NopCloser(bytes.NewReader(body)))
 	if err != nil {

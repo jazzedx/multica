@@ -80,7 +80,11 @@
     "unknown": "Desconhecido",
     "seen": "Último contato em {{time}}",
     "loading": "Carregando…",
-    "retry": "Tentar novamente"
+    "retry": "Tentar novamente",
+    "personal_token": "Token do próprio solicitante",
+    "personal_token_hint": "Cada solicitante vincula o próprio token em Configurações → Identidade. Conexões GitLab via relay usam a conta Poisson quando não há token.",
+    "token_required": "Informe o token que esta conexão deve usar.",
+    "token_keep_hint": "Deixe vazio para manter o token atual."
   },
   "poisson": {
     "title": "Conta Poisson",
@@ -2497,5 +2501,26 @@
     "invalid_connection": "Verifique o host, a autenticação e o diretório autorizado.",
     "test_connection": "Testar conexão",
     "save": "Salvar conexão"
+  },
+  "identity": {
+    "title": "Identidade",
+    "description": "Suas próprias credenciais. Os agentes só as usam em tarefas e conversas que você inicia.",
+    "code_hosts": "Tokens de hospedagem de código",
+    "code_hosts_hint": "Hospedagens de código configuradas com o token do solicitante agem como você com o token vinculado aqui. Cada membro vincula o seu.",
+    "empty": "Nenhuma hospedagem de código usa o token do solicitante",
+    "empty_hint": "Administradores escolhem isso em Configurações → Código.",
+    "bound": "Vinculado",
+    "not_bound": "Não vinculado",
+    "bound_as": "Age como {{login}}",
+    "other_workspace": "Vinculado em outro workspace",
+    "bind": "Vincular token",
+    "rebind": "Substituir token",
+    "unbind": "Desvincular",
+    "confirm_unbind": "Confirmar",
+    "bind_title": "Vincular token · {{name}}",
+    "token_label": "Token de acesso pessoal",
+    "token_hint": "Use um token com acesso de leitura e escrita a repositórios. Ele é verificado na hospedagem, armazenado criptografado e não é exibido novamente.",
+    "token_rejected": "A hospedagem de código recusou este token. Verifique e tente novamente.",
+    "saved": "Vinculado como {{login}}"
   }
 }

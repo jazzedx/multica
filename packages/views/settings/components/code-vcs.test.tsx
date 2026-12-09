@@ -76,6 +76,7 @@ describe("VCSConnectionRows", () => {
       expect(mockConnect).toHaveBeenCalledWith("ws-1", {
         provider: "forgejo",
         instance_url: "https://git.acme.dev",
+        auth_mode: "fixed",
         access_token: "tok",
       }),
     );
@@ -93,14 +94,32 @@ describe("VCSConnectionRows", () => {
     await user.click(screen.getByRole("menuitem", { name: "Access settings" }));
     await user.click(screen.getByRole("combobox", { name: "Relay" }));
     await user.click(await screen.findByRole("option", { name: /Workshop/ }));
-    expect(screen.getByText(/bind GitLab connections here/i)).toBeVisible();
-    await user.click(screen.getByRole("radio", { name: /Poisson/ }));
-    expect(screen.queryByText(/bind GitLab connections here/i)).toBeNull();
+    expect(screen.getByText(/bind code host connections here/i)).toBeVisible();
+    await user.click(screen.getByRole("radio", { name: "Initiator’s own token" }));
+    expect(screen.queryByText(/bind code host connections here/i)).toBeNull();
+    expect(screen.getByText(/Settings → Identity/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith("ws-1", "vcs-1", { relay_id: "r1", auth_mode: "personal" }));
   });
 
-  it("copies the bound GitLab connection ID from its row", async () => {
+  it("connects a direct Gitea instance that acts as each initiator without a shared token", async () => {
+    mockConnect.mockResolvedValue({ ...CONNECTION, webhook_url: "", webhook_path: "/webhooks/vcs/vcs-1", webhook_secret: "s3cret" });
+    const user = userEvent.setup();
+    renderWithI18n(<VCSConnectionRows />);
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    const form = await screen.findByRole("dialog");
+    await user.click(within(form).getByRole("combobox", { name: "Provider" }));
+    await user.click(await screen.findByRole("option", { name: "Gitea" }));
+    await user.type(within(form).getByLabelText("Instance URL"), "https://git.acme.dev");
+    await user.click(within(form).getByRole("radio", { name: "Initiator’s own token" }));
+    expect(within(form).queryByLabelText("Access token")).toBeNull();
+    await user.click(within(form).getByRole("button", { name: "Connect" }));
+    await waitFor(() =>
+      expect(mockConnect).toHaveBeenCalledWith("ws-1", { provider: "gitea", instance_url: "https://git.acme.dev", auth_mode: "personal" }),
+    );
+  });
+
+  it("copies relay-bound connection IDs from their rows", async () => {
     const id = "14cb6c64-e146-4525-b527-692d8f73a17f";
     listing.current.connections = [
       { ...CONNECTION, id, provider: "gitlab", relay_id: "r1" },
@@ -109,7 +128,7 @@ describe("VCSConnectionRows", () => {
     ];
     const user = userEvent.setup();
     renderWithI18n(<VCSConnectionRows />);
-    expect(screen.getAllByRole("button", { name: /Copy resource ID/ })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /Copy resource ID/ })).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: `Copy resource ID for ${CONNECTION.instance_url}` }));
     expect(await navigator.clipboard.readText()).toBe(id);
   });

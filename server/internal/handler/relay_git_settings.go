@@ -1,7 +1,11 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"time"
+
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/integrations/vcs"
@@ -40,9 +44,47 @@ func (h *Handler) relayGitSecret(w http.ResponseWriter, mode string, supplied *s
 	return "", false
 }
 
+// directVCSLogin checks a replacement token for a connection that will be
+// direct and fixed against the code host before the update, and returns the
+// account it authenticates as; other updates keep the stored login.
+func (h *Handler) directVCSLogin(w http.ResponseWriter, r *http.Request, id, ws pgtype.UUID, rawRelay json.RawMessage, mode, token *string) (pgtype.Text, bool) {
+	if token == nil || strings.TrimSpace(*token) == "" || mode != nil && *mode != "fixed" {
+		return pgtype.Text{}, true
+	}
+	conn, err := h.Queries.GetVCSConnectionByID(r.Context(), id)
+	if err != nil || conn.WorkspaceID != ws {
+		writeError(w, 404, "connection not found")
+		return pgtype.Text{}, false
+	}
+	relayed := conn.RelayID.Valid
+	if len(rawRelay) > 0 {
+		relayed = string(rawRelay) != "null"
+	}
+	if relayed || mode == nil && conn.AuthMode != "fixed" {
+		return pgtype.Text{}, true
+	}
+	provider, ok := vcs.For(conn.Provider)
+	if !ok {
+		writeError(w, 400, "unsupported provider")
+		return pgtype.Text{}, false
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	account, err := provider.ValidateToken(ctx, vcs.NormalizeInstanceURL(conn.InstanceUrl), strings.TrimSpace(*token))
+	if errors.Is(err, vcs.ErrUnauthorized) {
+		writeError(w, 400, "the code host rejected the token")
+		return pgtype.Text{}, false
+	}
+	if err != nil {
+		writeError(w, 502, vcsValidationFailureMessage(err))
+		return pgtype.Text{}, false
+	}
+	return pgtype.Text{String: account.Login, Valid: true}, true
+}
+
 func (h *Handler) createRelayVCS(w http.ResponseWriter, r *http.Request, workspace pgtype.UUID, req connectVCSRequest, id pgtype.UUID) {
 	target := vcs.NormalizeInstanceURL(req.InstanceURL)
-	if !relayGitProvider(req.Provider) || !relayVCSInstanceURL(req.Provider, target) {
+	if !relayVCSInstanceURL(req.Provider, target, true) {
 		writeError(w, 400, "relay requires a supported Git host instance URL")
 		return
 	}
@@ -84,7 +126,7 @@ func (h *Handler) createRelayVCS(w http.ResponseWriter, r *http.Request, workspa
 	if !checkRelayBinding(w, ctx, q, workspace, id) {
 		return
 	}
-	conn, err := q.CreateRelayVCSConnection(ctx, db.CreateRelayVCSConnectionParams{WorkspaceID: workspace, InstanceUrl: target, AccessTokenEncrypted: encrypted, WebhookSecretEncrypted: encHook, ConnectedByID: member.UserID, RelayID: id, AuthMode: mode})
+	conn, err := q.CreateRelayVCSConnection(ctx, db.CreateRelayVCSConnectionParams{WorkspaceID: workspace, Provider: req.Provider, InstanceUrl: target, AccessTokenEncrypted: encrypted, WebhookSecretEncrypted: encHook, ConnectedByID: member.UserID, RelayID: id, AuthMode: mode})
 	if isUniqueViolation(err) {
 		writeError(w, 409, "connection already exists")
 		return
@@ -123,6 +165,10 @@ func (h *Handler) UpdateVCSRelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	login, ok := h.directVCSLogin(w, r, id, ws, req.RelayID, req.AuthMode, req.AccessToken)
+	if !ok {
+		return
+	}
 	tx, err := h.TxStarter.Begin(ctx)
 	if err != nil {
 		writeError(w, 503, "connection storage unavailable")
@@ -143,7 +189,7 @@ func (h *Handler) UpdateVCSRelay(w http.ResponseWriter, r *http.Request) {
 	if req.AuthMode != nil {
 		mode = *req.AuthMode
 	}
-	if relayID.Valid && (!relayGitProvider(conn.Provider) || !relayVCSInstanceURL(conn.Provider, conn.InstanceUrl)) || !relayID.Valid && mode == "personal" {
+	if relayID.Valid && !relayVCSInstanceURL(conn.Provider, conn.InstanceUrl, true) {
 		writeError(w, 400, "invalid Git relay binding")
 		return
 	}
@@ -154,7 +200,10 @@ func (h *Handler) UpdateVCSRelay(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := q.SetWorkspaceVCSRelay(ctx, db.SetWorkspaceVCSRelayParams{ID: id, WorkspaceID: ws, RelayID: relayID, AuthMode: mode, AccessTokenEncrypted: secret}); err != nil || tx.Commit(ctx) != nil {
+	if mode == "personal" {
+		login = pgtype.Text{Valid: true}
+	}
+	if err := q.SetWorkspaceVCSRelay(ctx, db.SetWorkspaceVCSRelayParams{ID: id, WorkspaceID: ws, RelayID: relayID, AuthMode: mode, AccessTokenEncrypted: secret, AccountLogin: login}); err != nil || tx.Commit(ctx) != nil {
 		writeError(w, 500, "failed to store connection")
 		return
 	}

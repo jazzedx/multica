@@ -56,7 +56,7 @@ func boundGitRepo(conns []db.VcsConnection, raw string) (db.VcsConnection, strin
 // host-relative repository path.
 func codeHostRepo(conns []db.VcsConnection, raw string) (db.VcsConnection, string, bool) {
 	c, ok := matchingCodeHost(conns, raw)
-	if !ok || !relayVCSInstanceURL(c.Provider, c.InstanceUrl) || !relayVCSInstanceURL(c.Provider, raw) {
+	if !ok || !relayVCSInstanceURL(c.Provider, c.InstanceUrl, c.RelayID.Valid) || !relayVCSInstanceURL(c.Provider, raw, c.RelayID.Valid) {
 		return c, "", false
 	}
 	target, _ := url.Parse(c.InstanceUrl)
@@ -66,7 +66,7 @@ func codeHostRepo(conns []db.VcsConnection, raw string) (db.VcsConnection, strin
 }
 
 func proxiedGitConnection(c db.VcsConnection) bool {
-	return relayGitProvider(c.Provider) && (c.RelayID.Valid || c.AuthMode == "fixed")
+	return relayGitProvider(c.Provider) && (c.RelayID.Valid || c.AuthMode == "fixed" || c.AuthMode == "personal")
 }
 
 func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueue, project claimProjectContext, resp *AgentTaskResponse) error {
@@ -296,7 +296,7 @@ func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 			if conn.RelayID.Valid {
 				h.serveRelayGit(w, r, conn, run.User, op, path, media)
 			} else {
-				h.serveDirectGit(w, r, conn, op, path, media)
+				h.serveDirectGit(w, r, conn, run.User, op, path, media)
 			}
 			return
 		}

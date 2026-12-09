@@ -75,13 +75,31 @@ func validAPIRequest(r relayprotocol.Request) bool {
 // ValidAPIRequest reports whether r is a well-formed api operation.
 func ValidAPIRequest(r relayprotocol.Request) bool { return validAPIRequest(r) }
 
+func giteaAPI(provider string) bool { return provider == "gitea" || provider == "forgejo" }
+
+// ValidProviderRequest limits Gitea and Forgejo calls to the operations their
+// adapter implements; GitLab password-grant login and activity stay GitLab-only.
+func ValidProviderRequest(r relayprotocol.Request) bool {
+	switch {
+	case r.Provider == "":
+		return true
+	case !giteaAPI(r.Provider) || r.Kind != "gitlab" || r.Auth.Mode == "personal" || r.Auth.Token != "":
+		return false
+	}
+	switch Operation(r.Operation) {
+	case WhoAmI, ListProjects, DiscoverFetch, DiscoverPush, Fetch, Push, MergeRequests, API:
+		return true
+	}
+	return false
+}
+
 // ValidWorkspaceRequest limits each operation to the fields its GitLab adapter consumes.
 func ValidWorkspaceRequest(r relayprotocol.Request) bool {
-	if r.Kind != "gitlab" || r.Adapter != "" || !ValidWorkspaceInstance(r.Target) || len(r.Auth.Headers) != 0 || r.Auth.Secret == "" {
+	if r.Kind != "gitlab" || r.Adapter != "" || !ValidWorkspaceInstance(r.Target) || len(r.Auth.Headers) != 0 || r.Auth.Secret == "" || !ValidProviderRequest(r) {
 		return false
 	}
 	switch r.Auth.Mode {
-	case "fixed":
+	case "fixed", "token":
 		if r.Auth.Username != "" && r.Auth.Username != "oauth2" {
 			return false
 		}

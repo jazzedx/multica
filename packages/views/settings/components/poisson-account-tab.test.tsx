@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { api, ApiError } from "@multica/core/api";
 import enSettings from "../../locales/en/settings.json";
-import { PoissonAccountTab } from "./poisson-account-tab";
+import { PoissonAccountSection } from "./poisson-account-tab";
 
 vi.mock("@multica/core/api", async (original) => ({ ...(await original<typeof import("@multica/core/api")>()), api: { poissonAccountConfigured: vi.fn(), savePoissonAccount: vi.fn(), removePoissonAccount: vi.fn() } }));
 const auth = vi.hoisted(() => ({ user: { id: "test-member" } as { id: string } | null, status: "authenticated" }));
@@ -19,7 +19,7 @@ afterEach(() => { cleanup(); vi.resetAllMocks(); auth.user = { id: "test-member"
 
 function setup() {
   const client = new QueryClient();
-  const view = render(<PoissonAccountTab />, {
+  const view = render(<PoissonAccountSection />, {
     wrapper: ({ children }) => (
       <I18nProvider locale="en" resources={{ en: { settings: enSettings } }}>
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -89,7 +89,7 @@ it("waits for the user before querying personal account status", async () => {
   expect(api.poissonAccountConfigured).not.toHaveBeenCalled();
   auth.user = { id: "test-member" };
   auth.status = "authenticated";
-  rerender(<PoissonAccountTab />);
+  rerender(<PoissonAccountSection />);
   expect(await screen.findByRole("button", { name: "Save" })).toBeVisible();
   expect(api.poissonAccountConfigured).toHaveBeenCalledTimes(1);
 });

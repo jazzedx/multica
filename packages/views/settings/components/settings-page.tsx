@@ -41,7 +41,7 @@ import { ChangePasswordTab } from "./change-password-tab";
 import { AccountTab } from "./account-tab";
 import { PreferencesTab } from "./preferences-tab";
 import { AppearanceTab } from "./appearance-tab";
-import { PoissonAccountTab } from "./poisson-account-tab";
+import { IdentityTab } from "./identity-tab";
 import { TokensTab } from "./tokens-tab";
 import { WorkspaceTab } from "./workspace-tab";
 import { MembersTab } from "./members-tab";
@@ -192,7 +192,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
               ? [entry("voice-input", t(($) => $.page.tabs.voice_input), Mic, <VoiceInputTab />)]
               : []),
             ...(passwordAuth ? [entry("change-password", authText(($) => $.member.change), Lock, <ChangePasswordTab />)] : []),
-            entry("poisson-account", t(($) => $.poisson.title), KeyRound, <PoissonAccountTab />),
+            entry("poisson-account", t(($) => $.identity.title), KeyRound, <IdentityTab />),
             entry("tokens", t(($) => $.page.tabs.tokens), KeyRound, <TokensTab />),
           ],
         },

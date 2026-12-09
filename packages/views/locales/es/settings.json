@@ -80,7 +80,11 @@
     "unknown": "Desconocido",
     "seen": "Último contacto el {{time}}",
     "loading": "Cargando…",
-    "retry": "Reintentar"
+    "retry": "Reintentar",
+    "personal_token": "Token propio del iniciador",
+    "personal_token_hint": "Cada iniciador vincula su propio token en Configuración → Identidad. Las conexiones de GitLab mediante un relay usan la cuenta de Poisson si no hay token.",
+    "token_required": "Introduce el token que usará esta conexión.",
+    "token_keep_hint": "Déjalo vacío para conservar el token actual."
   },
   "poisson": {
     "title": "Cuenta de Poisson",
@@ -2497,5 +2501,26 @@
     "invalid_connection": "Revisa el host, la autenticación y el directorio autorizado.",
     "test_connection": "Probar conexión",
     "save": "Guardar conexión"
+  },
+  "identity": {
+    "title": "Identidad",
+    "description": "Tus propias credenciales. Los agentes solo las usan en las tareas y chats que inicias.",
+    "code_hosts": "Tokens de alojamiento de código",
+    "code_hosts_hint": "Los alojamientos de código configurados con el token del iniciador actúan como tú con el token que vincules aquí. Cada miembro vincula el suyo.",
+    "empty": "Ningún alojamiento de código usa el token del iniciador",
+    "empty_hint": "Los administradores lo eligen en Configuración → Código.",
+    "bound": "Vinculado",
+    "not_bound": "Sin vincular",
+    "bound_as": "Actúa como {{login}}",
+    "other_workspace": "Vinculado en otro espacio de trabajo",
+    "bind": "Vincular token",
+    "rebind": "Reemplazar token",
+    "unbind": "Desvincular",
+    "confirm_unbind": "Confirmar desvinculación",
+    "bind_title": "Vincular token · {{name}}",
+    "token_label": "Token de acceso personal",
+    "token_hint": "Usa un token con acceso de lectura y escritura a repositorios. Se verifica con el alojamiento, se guarda cifrado y no se vuelve a mostrar.",
+    "token_rejected": "El alojamiento de código rechazó este token. Revísalo e inténtalo de nuevo.",
+    "saved": "Vinculado como {{login}}"
   }
 }

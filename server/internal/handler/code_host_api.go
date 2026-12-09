@@ -115,7 +115,7 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 	auth, err := h.relayGitAuth(ctx, conn, user)
 	if err != nil {
 		if conn.AuthMode == "personal" && h.relayGitPersonalAllowed(conn, user) {
-			writeError(w, 403, "this code host signs in with the requester's own Poisson domain account, and none is usable for "+vcs.NormalizeInstanceURL(conn.InstanceUrl)+"; check the Poisson account in personal settings")
+			writeError(w, 403, "this code host signs in with the requester's own identity, and none is usable for "+vcs.NormalizeInstanceURL(conn.InstanceUrl)+"; bind a token or check the Poisson account under Settings → Identity")
 			return
 		}
 		writeError(w, 403, err.Error())
@@ -170,7 +170,7 @@ func (h *Handler) relayCodeHostAPI(w http.ResponseWriter, r *http.Request, conn 
 		return
 	}
 	body, _ := json.Marshal(in)
-	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Target: conn.InstanceUrl, Operation: "api", ContentLength: int64(len(body)), Auth: auth}
+	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Provider: relayProvider(conn.Provider), Target: conn.InstanceUrl, Operation: "api", ContentLength: int64(len(body)), Auth: auth}
 	ctx := h.withRelayToken(r.Context(), conn.RelayID.String(), user, &req)
 	res, err := h.RelaySessions.Dispatch(ctx, conn.WorkspaceID.String(), conn.RelayID.String(), req, io.NopCloser(bytes.NewReader(body)))
 	if err != nil {

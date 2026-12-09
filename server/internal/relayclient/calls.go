@@ -205,7 +205,12 @@ func (s *calls) perform(ctx context.Context, r resource, req relayprotocol.Reque
 		return s.performUpgrade(ctx, req, body)
 	}
 	auth := req.Auth
-	if auth.Mode != "personal" && auth.Mode != "fixed" || auth.Token != "" && (auth.Mode != "personal" || !relayprotocol.ValidToken(auth.Token)) {
+	if auth.Mode != "personal" && auth.Mode != "fixed" && auth.Mode != "token" || auth.Token != "" && (auth.Mode != "personal" || !relayprotocol.ValidToken(auth.Token)) {
+		return nil, errDenied
+	}
+	// A token-mode call carries the requesting member's own code host token;
+	// the station's configured credential must never stand in for it.
+	if auth.Mode == "token" && (r.Kind != "gitlab" || auth.Secret == "" || len(auth.Headers) != 0) || !relaygit.ValidProviderRequest(req) {
 		return nil, errDenied
 	}
 	if auth.Mode == "fixed" && r.CredentialFile != "" {
@@ -246,7 +251,7 @@ func (s *calls) perform(ctx context.Context, r resource, req relayprotocol.Reque
 	if r.workspace {
 		client = s.workspaceHTTP
 	}
-	return relaygit.Perform(ctx, client, instance, relaygit.Request{Operation: relaygit.Operation(req.Operation), Repository: req.Repository, ActivityPath: req.ActivityPath, Query: req.Query, Mode: auth.Mode, Username: auth.Username, Secret: auth.Secret, Token: auth.Token, VersionTwo: req.VersionTwo, ContentLength: req.ContentLength}, body)
+	return relaygit.Perform(ctx, client, instance, relaygit.Request{Operation: relaygit.Operation(req.Operation), Repository: req.Repository, ActivityPath: req.ActivityPath, Query: req.Query, Mode: auth.Mode, Provider: req.Provider, Username: auth.Username, Secret: auth.Secret, Token: auth.Token, VersionTwo: req.VersionTwo, ContentLength: req.ContentLength}, body)
 }
 
 func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, callErr error) {

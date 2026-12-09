@@ -47,9 +47,9 @@
     "copy_resource_id": "複製 {{name}} 的資源 ID",
     "copy_relay_id": "複製 {{name}} 的中轉站 ID",
     "browse_projects": "瀏覽程式碼儲存庫",
-    "search_projects": "搜尋 GitLab",
+    "search_projects": "搜尋儲存庫",
     "no_projects": "找不到符合的程式碼儲存庫。",
-    "projects_failed": "無法載入 GitLab 儲存庫。",
+    "projects_failed": "無法載入儲存庫。",
     "adapter": "預裝配接器",
     "choose": "請選擇在線中轉站",
     "title": "中轉站",
@@ -70,7 +70,7 @@
     "direct": "直接連線",
     "identity": "存取身分",
     "personal": "發起人的泊松網域身分",
-    "fixed": "固定 GitLab 帳號",
+    "fixed": "固定權杖",
     "service_identity": "服務原有身分",
     "edit": "存取設定",
     "pending": "待註冊",
@@ -80,7 +80,11 @@
     "unknown": "未知",
     "seen": "上次連線於 {{time}}",
     "loading": "載入中…",
-    "retry": "重試"
+    "retry": "重試",
+    "personal_token": "發起人的身分權杖",
+    "personal_token_hint": "每位發起人需在「設定 → 身分管理」綁定自己的權杖。經中轉站的 GitLab 連線未綁定時，改用泊松網域帳號。",
+    "token_required": "請填寫此連線使用的權杖。",
+    "token_keep_hint": "留空則保留目前的權杖。"
   },
   "poisson": {
     "title": "泊松域帳號",
@@ -2476,5 +2480,26 @@
     "invalid_connection": "請檢查主機、驗證方式及授權目錄。",
     "test_connection": "測試連線",
     "save": "儲存連線"
+  },
+  "identity": {
+    "title": "身分管理",
+    "description": "你自己的憑證。智慧代理僅在你發起的任務和對話中使用。",
+    "code_hosts": "程式碼託管身分權杖",
+    "code_hosts_hint": "存取身分為「發起人的身分權杖」的程式碼託管服務，會使用你在此綁定的權杖以你的身分操作。每位成員綁定自己的權杖。",
+    "empty": "暫無使用發起人身分權杖的程式碼託管服務",
+    "empty_hint": "工作區管理員可在「設定 → 程式碼」中設定。",
+    "bound": "已綁定",
+    "not_bound": "未綁定",
+    "bound_as": "身分：{{login}}",
+    "other_workspace": "在其他工作區綁定",
+    "bind": "綁定權杖",
+    "rebind": "更換權杖",
+    "unbind": "解除綁定",
+    "confirm_unbind": "確認解除",
+    "bind_title": "綁定權杖 · {{name}}",
+    "token_label": "個人存取權杖",
+    "token_hint": "請使用具備儲存庫讀寫權限的權杖。儲存前會向程式碼託管服務驗證，儲存後加密保存，不會再次顯示。",
+    "token_rejected": "程式碼託管服務拒絕了此權杖，請檢查後重試。",
+    "saved": "已綁定為 {{login}}"
   }
 }

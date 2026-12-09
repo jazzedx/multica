@@ -18,6 +18,8 @@ import (
 type Request struct {
 	Operation                                               Operation
 	Repository, Query, ActivityPath, Mode, Username, Secret string
+	// Provider is empty for GitLab, else "gitea" or "forgejo".
+	Provider string
 	// Token is the OAuth token issued by an earlier personal call.
 	Token         string
 	VersionTwo    bool
@@ -57,6 +59,9 @@ func Perform(ctx context.Context, client *http.Client, instance *url.URL, input 
 	default:
 		return nil, errors.New("unsupported GitLab operation")
 	}
+	if !ValidProviderRequest(relayprotocol.Request{Kind: "gitlab", Provider: input.Provider, Operation: string(input.Operation), Auth: relayprotocol.Auth{Mode: input.Mode, Token: input.Token}}) {
+		return nil, errors.New("unsupported code host operation")
+	}
 	var call pullrequest.APIRequest
 	if input.Operation == API {
 		var err error
@@ -69,7 +74,7 @@ func Perform(ctx context.Context, client *http.Client, instance *url.URL, input 
 	user := "oauth2"
 	issued := ""
 	switch input.Mode {
-	case "fixed":
+	case "fixed", "token":
 		if input.Token != "" {
 			return nil, errors.New("unexpected GitLab token")
 		}
@@ -152,10 +157,14 @@ func perform(ctx context.Context, scoped *http.Client, instance *url.URL, input 
 		return activityGET(ctx, scoped, instance, input, credential)
 	}
 	if input.Operation == MergeRequests {
-		return mergeRequests(ctx, scoped, instance, credential, input.Repository, body)
+		return mergeRequests(ctx, scoped, instance, input.Provider, credential, input.Repository, body)
+	}
+	provider := "gitlab"
+	if giteaAPI(input.Provider) {
+		provider = input.Provider
 	}
 	if input.Operation == API {
-		result, err := pullrequest.API(ctx, scoped, "gitlab", instance, pullrequest.Authorization("gitlab", credential), call)
+		result, err := pullrequest.API(ctx, scoped, provider, instance, pullrequest.Authorization(provider, credential), call)
 		if err != nil {
 			return nil, err
 		}
@@ -164,6 +173,9 @@ func perform(ctx context.Context, scoped *http.Client, instance *url.URL, input 
 			return nil, err
 		}
 		return jsonResponse(data), nil
+	}
+	if provider != "gitlab" && (input.Operation == ListProjects || input.Operation == WhoAmI) {
+		return giteaAccount(ctx, scoped, instance, input, credential)
 	}
 	if input.Operation == ListProjects || input.Operation == WhoAmI {
 		endpoint := instance.JoinPath("api/v4/user")
@@ -184,7 +196,7 @@ func perform(ctx context.Context, scoped *http.Client, instance *url.URL, input 
 	return Exchange(ctx, scoped, instance, input.Repository, input.Operation, user, credential, input.VersionTwo, body, input.ContentLength)
 }
 
-func mergeRequests(ctx context.Context, client *http.Client, instance *url.URL, credential, project string, body io.Reader) (*http.Response, error) {
+func mergeRequests(ctx context.Context, client *http.Client, instance *url.URL, provider, credential, project string, body io.Reader) (*http.Response, error) {
 	if body == nil || !validProject(project) {
 		return nil, errors.New("invalid GitLab merge request")
 	}
@@ -198,7 +210,11 @@ func mergeRequests(ctx context.Context, client *http.Client, instance *url.URL, 
 	if dec.Decode(&req) != nil || req.Validate() != nil {
 		return nil, errors.New("invalid GitLab merge request")
 	}
-	result, err := pullrequest.GitLab(ctx, client, instance, credential, project, req)
+	create := pullrequest.GitLab
+	if giteaAPI(provider) {
+		create = pullrequest.Gitea
+	}
+	result, err := create(ctx, client, instance, credential, project, req)
 	var upstream *pullrequest.UpstreamError
 	if errors.As(err, &upstream) {
 		data, _ := json.Marshal(map[string]string{"error": upstream.Error()})

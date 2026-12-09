@@ -54,6 +54,18 @@ export interface ConnectVCSRequest {
   auth_mode?: "fixed" | "personal";
 }
 
+/** A code host the member acts on as themselves, with their own bound token.
+ * `connection_id` is absent for a token bound through another workspace. */
+export interface CodeHostIdentity {
+  connection_id?: string;
+  provider: VCSProvider;
+  instance_url: string;
+  relay_id?: string;
+  bound: boolean;
+  login?: string;
+  updated_at?: string;
+}
+
 export interface ConnectVCSResponse extends VCSConnection {
   /** One-time plaintext webhook secret to paste into the provider (HMAC secret
    * for Forgejo/Gitea, X-Gitlab-Token value for GitLab). Not retrievable

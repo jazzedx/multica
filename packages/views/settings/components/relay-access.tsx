@@ -26,7 +26,8 @@ import { useT } from "../../i18n";
 
 export type AccessDraft = { relayId: string | null; personal: boolean };
 export const directAccess: AccessDraft = { relayId: null, personal: false };
-type AccessProps = { wsId: string; service: "gitlab" | "mcp" };
+/** "vcs" is a code host, whose members act with their own bound token. */
+type AccessProps = { wsId: string; service: "vcs" | "mcp" };
 
 export function useValidateRelay(wsId: string) {
   const { t } = useT("settings");
@@ -75,9 +76,13 @@ export function AccessSummary({
   const nav = useOptionalNavigation();
   const route = <RelayRouteName wsId={wsId} relayId={relayId} />;
   const fixed =
-    service === "gitlab"
+    service === "vcs"
       ? t(($) => $.relays.fixed)
       : t(($) => $.relays.service_identity);
+  const personalLabel =
+    service === "vcs"
+      ? t(($) => $.relays.personal_token)
+      : t(($) => $.relays.personal);
   return (
     <span className="block break-all text-caption text-muted-foreground">
       {nav ? (
@@ -94,7 +99,7 @@ export function AccessSummary({
       {unknown
         ? t(($) => $.relays.unknown)
         : personal
-          ? t(($) => $.relays.personal)
+          ? personalLabel
           : fixed}
     </span>
   );
@@ -200,10 +205,10 @@ export function RelayAccessFields({
 }) {
   const { t } = useT("settings");
   const id = useId();
-  const fixedLabel =
-    service === "gitlab"
-      ? t(($) => $.relays.fixed)
-      : t(($) => $.relays.service_identity);
+  const vcs = service === "vcs";
+  const fixedLabel = vcs
+    ? t(($) => $.relays.fixed)
+    : t(($) => $.relays.service_identity);
   return (
     <fieldset disabled={disabled} className="space-y-3">
       <RelayRouteField
@@ -212,34 +217,46 @@ export function RelayAccessFields({
         disabled={disabled}
         requireRelay={requireRelay}
         onChange={(relayId) =>
-          onChange(relayId ? { ...draft, relayId } : directAccess)
+          onChange(
+            relayId || vcs ? { ...draft, relayId } : directAccess,
+          )
         }
       />
-      {service === "gitlab" && draft.relayId && !draft.personal && (
+      {vcs && draft.relayId && !draft.personal && (
         <p className="text-caption text-muted-foreground">
           {t(($) => $.relays.gitlab_target_hint)}
         </p>
       )}
-      {(draft.relayId || draft.personal || requireRelay) && (
+      {(vcs || draft.relayId || draft.personal || requireRelay) && (
         <fieldset className="space-y-1.5">
           <legend className="text-body font-medium">
             {t(($) => $.relays.identity)}
           </legend>
           {[
             { personal: false, label: fixedLabel },
-            { personal: true, label: t(($) => $.relays.personal) },
+            {
+              personal: true,
+              label: vcs
+                ? t(($) => $.relays.personal_token)
+                : t(($) => $.relays.personal),
+            },
           ].map((o) => (
             <label key={o.label} className="flex items-center gap-2 text-body">
               <input
                 type="radio"
                 name={`${id}-identity`}
-                disabled={o.personal && !draft.relayId}
+                disabled={o.personal && !vcs && !draft.relayId}
                 checked={draft.personal === o.personal}
                 onChange={() => onChange({ ...draft, personal: o.personal })}
               />
               {o.label}
             </label>
           ))}
+          {vcs && draft.personal && (
+            <p className="text-caption text-muted-foreground">
+              {t(($) => $.relays.personal_token_hint)}
+            </p>
+          )}
         </fieldset>
       )}
     </fieldset>
@@ -268,8 +285,8 @@ export function AccessSettingsDialog({
   const [error, setError] = useState("");
   const id = useId();
   const validateRelay = useValidateRelay(wsId);
-  const tokenAllowed =
-    service === "gitlab" && initial.personal && !draft.personal;
+  const tokenAllowed = service === "vcs" && !draft.personal;
+  const tokenRequired = tokenAllowed && initial.personal;
   async function save() {
     if (saving) return;
     setSaving(true);
@@ -277,6 +294,8 @@ export function AccessSettingsDialog({
     try {
       if (requireRelay && !draft.relayId)
         throw new Error(t(($) => $.relays.choose));
+      if (tokenRequired && !token.trim())
+        throw new Error(t(($) => $.relays.token_required));
       if (draft.relayId !== initial.relayId) await validateRelay(draft.relayId);
       await onSave(
         draft,
@@ -330,6 +349,11 @@ export function AccessSettingsDialog({
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
               />
+              {!tokenRequired && (
+                <p className="text-caption text-muted-foreground">
+                  {t(($) => $.relays.token_keep_hint)}
+                </p>
+              )}
             </div>
           )}
           {error && (
@@ -351,7 +375,8 @@ export function AccessSettingsDialog({
               disabled={
                 saving ||
                 (draft.personal === initial.personal &&
-                  draft.relayId === initial.relayId)
+                  draft.relayId === initial.relayId &&
+                  !(tokenAllowed && token.trim()))
               }
               aria-busy={saving}
             >

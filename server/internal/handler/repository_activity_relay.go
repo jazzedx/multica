@@ -32,6 +32,9 @@ func (h *Handler) activityRelayAccess(r *http.Request, member db.Member, source 
 	}
 	switch conn.AuthMode {
 	case "personal":
+		if _, _, ok, _ := h.codeHostIdentity(r.Context(), *conn, source.relayMember); ok {
+			return nil
+		}
 		if h.relayGitPersonalAllowed(*conn, source.relayMember) && personalConfigured() {
 			return nil
 		}

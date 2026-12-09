@@ -1,6 +1,6 @@
 import { type GitLabProjects, GitLabProjectsSchema, WorkspaceRelaysSchema, RelayRegistrationSchema, VcsConnectionListSchema, VcsWebhookSchema, type WorkspaceRelays, type RelayRegistration } from "../workspace/relay-schemas";
 import type { McpRouting } from "../types/workspace";
-import type { VcsRoutingUpdate } from "../types/vcs";
+import type { CodeHostIdentity, VcsRoutingUpdate } from "../types/vcs";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
 import { ListWeixinInstallationsSchema, WeixinLoginSchema, EMPTY_WEIXIN_INSTALLATIONS, INVALID_WEIXIN_LOGIN } from "../weixin/schema";
 import {
@@ -344,6 +344,17 @@ import { parseWithFallback } from "./schema";
 import { z } from "zod";
 
 const poissonStatusSchema = z.object({ configured: z.boolean() });
+const codeHostIdentitiesSchema = z.object({
+  identities: z.array(z.object({
+    connection_id: z.string().optional(),
+    provider: z.enum(["forgejo", "gitea", "gitlab"]),
+    instance_url: z.string(),
+    relay_id: z.string().optional(),
+    bound: z.boolean(),
+    login: z.string().optional(),
+    updated_at: z.string().optional(),
+  }).strip()),
+});
 import { getApiRequestObserver } from "./request-observer";
 import {
   RuntimeProfileSchema,
@@ -1612,7 +1623,10 @@ export class ApiClient {
   // This request carries a password. Keep its body out of the dev recorder,
   // avoid redirect replay, and use only the browser session and CSRF cookies.
   private async poissonRequest(method: "GET" | "PUT" | "DELETE", account?: { username: string; password: string }) {
-    const path = "/api/me/poisson-account";
+    return this.personalSecretRequest(method, "/api/me/poisson-account", account);
+  }
+
+  private async personalSecretRequest(method: "GET" | "PUT" | "DELETE", path: string, body?: object) {
     const browserRequired = () => new ApiError("Secure browser session required", 0, "", { code: "secure_browser_required" });
     if (typeof window === "undefined" || window.location.protocol !== "https:") throw browserRequired();
     const url = new URL(`${this.baseUrl}${path}`, window.location.href);
@@ -1623,10 +1637,40 @@ export class ApiClient {
     const response = await fetch(url, {
       method, credentials: "include", cache: "no-store", redirect: "error",
       headers: { "Content-Type": "application/json", ...(csrf ? { [CSRF_HEADER]: csrf } : {}) },
-      body: account ? JSON.stringify(account) : undefined,
+      body: body ? JSON.stringify(body) : undefined,
     });
-    if (!response.ok) throw new ApiError("Personal account unavailable", response.status, "");
+    if (!response.ok) {
+      let message = "Personal account unavailable";
+      if (response.status === 400 || response.status === 409 || response.status === 502) {
+        const raw: unknown = await response.json().catch(() => null);
+        if (typeof raw === "object" && raw !== null && "error" in raw && typeof raw.error === "string") message = raw.error;
+      }
+      throw new ApiError(message, response.status, "");
+    }
     return response;
+  }
+
+  async listCodeHostIdentities(wsId: string): Promise<CodeHostIdentity[]> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/identities`;
+    const raw: unknown = await (await this.personalSecretRequest("GET", endpoint)).json();
+    const parsed = parseWithFallback<{ identities: CodeHostIdentity[] } | null>(raw, codeHostIdentitiesSchema, null, { endpoint, sensitive: true });
+    if (!parsed) throw new Error("Code host identities unavailable");
+    return parsed.identities;
+  }
+
+  // The token travels only in this request body and is never returned.
+  async bindCodeHostIdentity(wsId: string, connectionId: string, token: string): Promise<string> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/connections/${encodeURIComponent(connectionId)}/identity`;
+    const raw: unknown = await (await this.personalSecretRequest("PUT", endpoint, { token })).json();
+    return typeof raw === "object" && raw !== null && "login" in raw && typeof raw.login === "string" ? raw.login : "";
+  }
+
+  async unbindCodeHostIdentity(wsId: string, connectionId: string): Promise<void> {
+    await this.personalSecretRequest("DELETE", `/api/workspaces/${encodeURIComponent(wsId)}/vcs/connections/${encodeURIComponent(connectionId)}/identity`);
+  }
+
+  async removeCodeHostIdentity(instanceUrl: string): Promise<void> {
+    await this.personalSecretRequest("DELETE", `/api/me/code-host-identities?${new URLSearchParams({ instance_url: instanceUrl })}`);
   }
 
   async poissonAccountConfigured(): Promise<boolean> {
