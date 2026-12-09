@@ -1,0 +1,143 @@
+import type { AdapterDispatchResult, MulticaCollabAdapter } from "../dispatch/adapter";
+import { gateOf } from "./config";
+import { COLLAB_COPY } from "./copy";
+import type { DispatchRecord, FlowConfig, GateRule } from "./contract";
+import type { FlowPosition, WorkbenchAction, WorkbenchEffect } from "./workbench-state";
+
+/** How an effect reports its outcome: the reducer's own dispatch. */
+export type Send = (action: WorkbenchAction) => void;
+
+/**
+ * Runs what the reducer asks for. Every write goes through the MULT-32
+ * adapter; this module holds no state and decides nothing about what a
+ * dispatch means — it only sequences the calls and reports what came back.
+ */
+
+export interface WorkbenchPorts {
+  adapter: Pick<
+    MulticaCollabAdapter,
+    "dispatch" | "reconcile" | "enterStep" | "acceptStep" | "recordReturn"
+  >;
+  rootIssueId: string;
+  /** Posts a comment on the root issue. */
+  post: (input: { content: string }) => Promise<unknown>;
+  config: () => FlowConfig;
+  /** Where the flow stands right now. */
+  position: () => FlowPosition;
+}
+
+/** The platform's own note prefix: a note is stored like any comment and never starts a run. */
+const NOTE = "/note";
+
+export function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * The comment that approves a gate. It carries the same marker the MULT-28
+ * pipeline reads, so both pages agree on what has been approved.
+ */
+export function gateApprovalComment(gate: Pick<GateRule, "id" | "title">, note: string): string {
+  const lines = [NOTE, `<!-- pipeline:gate gate=${gate.id} -->`, "", `人工门禁「${gate.title}」已通过。`];
+  if (note) lines.push("", note);
+  return lines.join("\n");
+}
+
+/**
+ * A dispatch that threw left no answer. Only the adapter's read-only
+ * `reconcile` settles it, so the same intent is never created twice; when
+ * even that read fails the outcome stays unknown and the step is locked.
+ */
+export async function settleThrownDispatch(
+  adapter: Pick<MulticaCollabAdapter, "reconcile">,
+  rootIssueId: string,
+  error: unknown,
+  command: Pick<DispatchRecord, "dispatch_key" | "source_step" | "target" | "stage" | "start_mode">,
+): Promise<AdapterDispatchResult> {
+  try {
+    const settled = await adapter.reconcile(rootIssueId, command.dispatch_key);
+    // A refusal means nothing holds the key, so nothing was created: the
+    // error itself is the answer and no run waits to be reconciled.
+    if (settled.status === "rejected") {
+      return { status: "rejected", error: { code: "invalid_command", message: errorText(error) } };
+    }
+    return settled;
+  } catch {
+    return {
+      status: "unknown",
+      record: {
+        ...command,
+        dispatch_key: command.dispatch_key,
+        parent_issue_id: rootIssueId,
+        child_issue_id: null,
+        status: "unknown",
+      },
+      message: errorText(error),
+    };
+  }
+}
+
+/** Runs one effect and reports how it ended. Resolves even when the platform refuses. */
+export async function runWorkbenchEffect(
+  effect: WorkbenchEffect,
+  ports: WorkbenchPorts,
+  send: Send,
+): Promise<void> {
+  switch (effect.type) {
+    case "dispatch": {
+      const stepId = effect.command.source_step;
+      let result: AdapterDispatchResult;
+      try {
+        // Entering the step is what makes its dispatches current; one raised
+        // for a step the root issue has left is refused as stale.
+        if (ports.position().currentStep !== stepId) await ports.adapter.enterStep(ports.rootIssueId, stepId);
+        result = await ports.adapter.dispatch(effect.command);
+      } catch (error) {
+        result = await settleThrownDispatch(ports.adapter, ports.rootIssueId, error, effect.command);
+      }
+      send({ type: "dispatch_settled", stepId, result });
+      return;
+    }
+    case "send_chat": {
+      // The selected node travels with the message as a quoted line.
+      const quote = effect.context ? `${COLLAB_COPY.chat.quotePrefix}${effect.context}\n\n` : "";
+      try {
+        await ports.post({ content: `${quote}${effect.text}` });
+        send({ type: "chat_settled", ok: true, error: null, text: effect.text });
+      } catch (error) {
+        send({ type: "chat_settled", ok: false, error: errorText(error), text: effect.text });
+      }
+      return;
+    }
+    case "decide_gate": {
+      try {
+        const gate = gateOf(ports.config(), effect.gateId);
+        if (!gate) throw new Error(`未知门禁：${effect.gateId}`);
+        if (effect.decision === "approve") {
+          await ports.post({ content: gateApprovalComment(gate, effect.note) });
+        } else {
+          // The gate sends the work it unlocked back to the step it reviews,
+          // and the root issue goes back to that step to take the rework.
+          const to = gate.afterStep;
+          const from = gate.unlocks[0];
+          if (!from || from === to) throw new Error("这道门禁没有可退回的后续步骤");
+          await ports.adapter.recordReturn(ports.rootIssueId, from, to);
+          await ports.adapter.enterStep(ports.rootIssueId, to);
+        }
+        send({ type: "gate_settled", gateId: effect.gateId, ok: true, error: null });
+      } catch (error) {
+        send({ type: "gate_settled", gateId: effect.gateId, ok: false, error: errorText(error) });
+      }
+      return;
+    }
+    case "accept_step": {
+      try {
+        await ports.adapter.acceptStep(ports.rootIssueId, effect.stepId);
+        send({ type: "accept_settled", stepId: effect.stepId, ok: true, error: null });
+      } catch (error) {
+        send({ type: "accept_settled", stepId: effect.stepId, ok: false, error: errorText(error) });
+      }
+      return;
+    }
+  }
+}

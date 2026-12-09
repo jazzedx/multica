@@ -13,37 +13,44 @@ import {
 import { cn } from "@multica/ui/lib/utils";
 import { STATUS_META } from "./network";
 import { COLLAB_COPY } from "./copy";
+import type { FlowChainItem, StepRunStatus } from "./contract";
 import type {
-  CollabDensity,
-  CollabEdge,
-  CollabEdgeKind,
-  CollabFlowConfig,
-  CollabNode,
-  CollabNodeKind,
-  CollabSelection,
-  CollabSnapshot,
-  CollabStatus,
-} from "./types";
+  Network,
+  NetworkEdge,
+  NetworkEdgeKind,
+  NetworkNode,
+  NetworkNodeKind,
+  WorkbenchDensity,
+  WorkbenchSelection,
+} from "./workbench-types";
 
-/** Which node a selection points at, or null when the selection is not a node. */
-export function selectionNodeId(selection: CollabSelection | null, config: CollabFlowConfig): string | null {
+const STEP_REF = "step:";
+const GATE_REF = "gate:";
+
+/** Which node a selection points at, or null when the selection is not drawn. */
+export function selectionNodeId(selection: WorkbenchSelection | null, network: Network): string | null {
   if (!selection) return null;
   if (selection.kind === "step") {
-    const step = config.steps.find((candidate) => candidate.id === selection.id);
-    return step?.kind === "gate" ? `gate:${step.id}` : null;
+    return (
+      network.nodes.find((node) => node.ref === `${GATE_REF}${selection.id}`)?.id ??
+      network.nodes.find((node) => node.ref === `${STEP_REF}${selection.id}`)?.id ??
+      network.nodes.find((node) => node.kind === "leader" && node.stepIds.includes(selection.id))?.id ??
+      null
+    );
   }
-  if (selection.kind === "artifact") return `artifact:${selection.id}`;
-  if (selection.kind === "task") return `task:${selection.id}`;
-  return selection.id;
+  if (selection.kind === "leader") {
+    return network.nodes.find((node) => node.kind === "leader" && node.actorId === selection.id)?.id ?? null;
+  }
+  return network.nodes.some((node) => node.ref === selection.id) ? selection.id : null;
 }
 
 /** The selection a clicked node stands for. */
-export function nodeSelection(node: CollabNode, config: CollabFlowConfig): CollabSelection {
+export function nodeSelection(node: NetworkNode): WorkbenchSelection {
   if (node.kind === "gate") return { kind: "step", id: node.stepIds[0] ?? "" };
-  if (node.kind === "artifact") return { kind: "artifact", id: node.id.slice("artifact:".length) };
-  if (node.kind === "task") return { kind: "task", id: node.id.slice("task:".length) };
-  void config;
-  return { kind: "actor", id: node.id };
+  if (node.kind === "artifact") return { kind: "artifact", id: node.ref };
+  if (node.kind === "task") return { kind: "task", id: node.ref.slice("task:".length) };
+  if (node.kind === "leader") return { kind: "leader", id: node.actorId ?? "" };
+  return { kind: "step", id: node.stepIds[0] ?? "" };
 }
 
 function clip(text: string, max: number): string {
@@ -57,35 +64,36 @@ function onActivate(event: KeyboardEvent<SVGGElement>, activate: () => void) {
   }
 }
 
-/** The numbered chain along the top: one button per step, gates included. */
+/** The numbered chain along the top: one button per chain item, gates included. */
 export function StepChain({
-  config,
-  snapshot,
-  currentStepId,
-  selectedStepId,
+  chain,
+  statuses,
+  currentId,
+  selectedId,
   onSelect,
 }: {
-  config: CollabFlowConfig;
-  snapshot: CollabSnapshot;
-  currentStepId: string | null;
-  selectedStepId: string | null;
-  onSelect: (stepId: string) => void;
+  chain: readonly FlowChainItem[];
+  /** The status of each chain node, keyed by the network node id. */
+  statuses: Readonly<Record<string, StepRunStatus>>;
+  currentId: string | null;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
 }) {
   return (
     <ol aria-label={COLLAB_COPY.chain.title} className="flex items-stretch overflow-x-auto">
-      {config.steps.map((step, index) => {
-        const status = snapshot.steps[step.id]?.status ?? "idle";
+      {chain.map((item, index) => {
+        const status = statuses[`${item.kind}:${item.id}`] ?? "not_started";
         const meta = STATUS_META[status];
-        const current = step.id === currentStepId;
-        const selected = step.id === selectedStepId;
+        const current = item.kind === "step" && item.id === currentId;
+        const selected = item.id === selectedId;
         return (
-          <li key={step.id} className="flex items-center">
+          <li key={item.id} className="flex items-center">
             {index > 0 ? (
               <span
                 aria-hidden="true"
                 className={cn(
                   "h-px w-6 shrink-0 bg-border sm:w-10",
-                  status !== "idle" && "bg-emerald-500/60",
+                  status === "completed" && "bg-emerald-500/60",
                 )}
               />
             ) : null}
@@ -93,8 +101,8 @@ export function StepChain({
               type="button"
               aria-current={current ? "step" : undefined}
               aria-pressed={selected}
-              aria-label={COLLAB_COPY.chain.stepLabel(index + 1, step.title)}
-              onClick={() => onSelect(step.id)}
+              aria-label={COLLAB_COPY.chain.stepLabel(item.index, item.title)}
+              onClick={() => onSelect(item.id)}
               className={cn(
                 "flex shrink-0 flex-col items-center gap-1.5 rounded-xl px-3 py-2 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
                 "hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
@@ -106,18 +114,17 @@ export function StepChain({
                   "flex size-10 items-center justify-center rounded-full border-2 bg-background",
                   meta.ring,
                   meta.text,
-                  status === "idle" && "border-dashed",
-                  status === "returned" && "border-dashed",
+                  status === "not_started" && "border-dashed",
                   current && "ring-4 ring-primary/15",
                 )}
               >
-                {step.kind === "gate" ? (
+                {item.kind === "gate" ? (
                   <ShieldCheck className="size-5" />
                 ) : (
-                  <span className="text-label font-semibold">{index + 1}</span>
+                  <span className="text-label font-semibold">{item.index}</span>
                 )}
               </span>
-              <span className="text-label font-medium text-foreground">{step.title}</span>
+              <span className="text-label font-medium text-foreground">{item.title}</span>
               <span className={cn("text-caption", meta.text)}>{meta.label}</span>
               {current ? (
                 <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-caption text-primary">
@@ -132,7 +139,7 @@ export function StepChain({
   );
 }
 
-const KIND_ICON: Record<CollabNodeKind, IconComponent> = {
+const KIND_ICON: Record<NetworkNodeKind, IconComponent> = {
   member: User,
   agent: Bot,
   leader: Crown,
@@ -141,7 +148,7 @@ const KIND_ICON: Record<CollabNodeKind, IconComponent> = {
   task: ListChecks,
 };
 
-const EDGE_CLASS: Record<CollabEdgeKind, string> = {
+const EDGE_CLASS: Record<NetworkEdgeKind, string> = {
   flow: "stroke-border",
   link: "stroke-border",
   handoff: "stroke-violet-400 dark:stroke-violet-500",
@@ -159,21 +166,21 @@ interface Anchors {
  * How far from a node's centre its border is, so a line starts and ends on the
  * border rather than inside the shape.
  */
-function reach(node: CollabNode, sideways: boolean): number {
+function reach(node: NetworkNode, sideways: boolean): number {
   if (node.kind === "task") return sideways ? 100 : 20;
   if (node.kind === "artifact") return sideways ? 76 : 20;
   return node.kind === "gate" ? 44 : 42;
 }
 
 /** Where the captions under a node end: a line leaves below them rather than through them. */
-function underside(node: CollabNode): number {
+function underside(node: NetworkNode): number {
   if (node.kind === "gate") return 82;
   if (node.kind === "artifact" || node.kind === "task") return 20;
   return 78;
 }
 
 /** The curve between two nodes, leaving and entering on the sides that face each other. */
-function anchors(from: CollabNode, to: CollabNode, kind: CollabEdgeKind): Anchors {
+function anchors(from: NetworkNode, to: NetworkNode, kind: NetworkEdgeKind): Anchors {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   if (kind === "return") {
@@ -227,16 +234,16 @@ function EdgeView({
   dimmed,
   markerId,
 }: {
-  edge: CollabEdge;
-  from: CollabNode;
-  to: CollabNode;
-  density: CollabDensity;
+  edge: NetworkEdge;
+  from: NetworkNode;
+  to: NetworkNode;
+  density: WorkbenchDensity;
   animate: boolean;
   dimmed: boolean;
   markerId: string;
 }) {
   const { path, label } = anchors(from, to, edge.kind);
-  const settled = from.status === "done" && to.status === "done";
+  const settled = from.status === "completed" && to.status === "completed";
   const labelled =
     edge.kind === "handoff" || edge.kind === "return" || (edge.kind === "link" && density === "detail");
   return (
@@ -283,25 +290,24 @@ function EdgeView({
             ? COLLAB_COPY.network.notHandedOff
             : edge.kind === "return"
               ? COLLAB_COPY.network.returnPath
-              : edge.label}
+              : COLLAB_COPY.network.handoff}
         </text>
       ) : null}
     </g>
   );
 }
 
-const STATUS_DOT: Record<CollabStatus, string> = {
-  idle: "fill-muted-foreground/40",
-  pending: "fill-sky-400",
+const STATUS_DOT: Record<StepRunStatus, string> = {
+  not_started: "fill-muted-foreground/40",
+  unscheduled: "fill-sky-300",
   queued: "fill-sky-500",
   running: "fill-indigo-500",
   waiting_human: "fill-amber-400",
   failed: "fill-red-500",
-  returned: "fill-rose-400",
-  done: "fill-emerald-500",
+  completed: "fill-emerald-500",
 };
 
-function StatusDot({ x, y, status }: { x: number; y: number; status: CollabStatus }) {
+function StatusDot({ x, y, status }: { x: number; y: number; status: StepRunStatus }) {
   return <circle cx={x} cy={y} r={4} className={STATUS_DOT[status]} />;
 }
 
@@ -312,9 +318,9 @@ function ActorNode({
   animate,
   onSelect,
 }: {
-  node: CollabNode;
+  node: NetworkNode;
   selected: boolean;
-  density: CollabDensity;
+  density: WorkbenchDensity;
   animate: boolean;
   onSelect: () => void;
 }) {
@@ -345,7 +351,7 @@ function ActorNode({
       <circle
         r={ring}
         className={cn("fill-background stroke-[3px] transition-colors duration-200", meta.ring)}
-        strokeDasharray={node.status === "idle" || node.status === "returned" ? "3 6" : undefined}
+        strokeDasharray={node.status === "not_started" ? "3 6" : undefined}
       />
       {animate && meta.animated ? (
         <circle r={ring} fill="none" className="stroke-indigo-300 dark:stroke-indigo-400" strokeDasharray="5 11" strokeWidth={3}>
@@ -393,17 +399,15 @@ function GateNode({
   density,
   onSelect,
 }: {
-  node: CollabNode;
+  node: NetworkNode;
   selected: boolean;
-  density: CollabDensity;
+  density: WorkbenchDensity;
   onSelect: () => void;
 }) {
   const meta = STATUS_META[node.status];
   const half = 21;
   const activate = () => onSelect();
-  const detail = node.detail
-    ? `${COLLAB_COPY.network.confirmBy}${COLLAB_COPY.separator}${node.detail}`
-    : COLLAB_COPY.network.noConfirmBy;
+  const detail = COLLAB_COPY.network.humanGate;
   return (
     <g
       role="button"
@@ -424,7 +428,7 @@ function GateNode({
         rx={8}
         transform="rotate(45)"
         className={cn("fill-background stroke-[3px] transition-colors duration-200", meta.ring)}
-        strokeDasharray={node.status === "idle" ? "3 6" : undefined}
+        strokeDasharray={node.status === "not_started" ? "3 6" : undefined}
       />
       <rect
         x={-half}
@@ -458,7 +462,7 @@ function ChipNode({
   selected,
   onSelect,
 }: {
-  node: CollabNode;
+  node: NetworkNode;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -500,10 +504,10 @@ function ChipNode({
         width={width}
         height={height}
         rx={8}
-        strokeDasharray={node.status === "idle" ? "3 5" : undefined}
+        strokeDasharray={node.status === "not_started" ? "3 5" : undefined}
         className={cn(
           "fill-background stroke transition-colors duration-200",
-          node.status === "idle" ? "stroke-border" : meta.ring,
+          node.status === "not_started" ? "stroke-border" : meta.ring,
         )}
       />
       <g transform={`translate(${-width / 2 + 8}, -8)`}>
@@ -526,15 +530,14 @@ function ChipNode({
 }
 
 export interface CollabNetworkProps {
-  network: { nodes: CollabNode[]; edges: CollabEdge[]; width: number; height: number };
+  network: Network;
   /** True on a phone-sized screen: the graph then keeps its natural width. */
   stacked?: boolean;
   selectedId: string | null;
-  density: CollabDensity;
+  density: WorkbenchDensity;
   /** False under reduced motion: nothing on the graph then moves. */
   animate: boolean;
-  onSelect: (selection: CollabSelection) => void;
-  config?: CollabFlowConfig;
+  onSelect: (selection: WorkbenchSelection) => void;
 }
 
 /**
@@ -549,7 +552,6 @@ export function CollabNetwork({
   animate,
   onSelect,
   stacked = false,
-  config,
 }: CollabNetworkProps) {
   const patternId = useId();
   const markerId = `${patternId}-arrow`;
@@ -594,7 +596,7 @@ export function CollabNetwork({
       {network.nodes.map((node) => {
         const transform = `translate(${node.x}, ${node.y})`;
         const selected = node.id === selectedId;
-        const open = () => onSelect(nodeSelection(node, config ?? ({ steps: [] } as CollabFlowConfig)));
+        const open = () => onSelect(nodeSelection(node));
         if (node.kind === "gate") {
           return (
             <g key={node.id} transform={transform}>

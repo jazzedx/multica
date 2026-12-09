@@ -1,30 +1,35 @@
+import { flowChain, gatesLocking, isStepUnlocked, setStepHandler, stepOf } from "./config";
+import { dispatchKey, stepEntryCommand } from "./dispatch";
+import type { AdapterDispatchResult } from "../dispatch/adapter";
 import { COLLAB_COPY } from "./copy";
-import { stepOf, stepOrder } from "./network";
 import type {
-  CollabDensity,
-  CollabFlowConfig,
-  CollabGateDecision,
-  CollabHandlerKind,
-  CollabPanel,
-  CollabSelection,
-  CollabStartMode,
-  CollabStepConfig,
   DispatchCommand,
-  DispatchResult,
-} from "./types";
+  DispatchInstructions,
+  FlowConfig,
+  FlowStep,
+  HandlerKind,
+  StartMode,
+} from "./contract";
+import type { WorkbenchDensity, WorkbenchPanel, WorkbenchSelection } from "./workbench-types";
 
 /**
  * The workbench's whole behaviour is one pure reducer: every action returns
  * the next state and the side effects it asks for. The components only render
  * the state and run the effects, which is what lets a test state "editing a
  * configuration asks for no dispatch" without a browser.
+ *
+ * The configuration is the contract's `FlowConfig` and the dispatch is the
+ * contract's `DispatchCommand`; both are handed to the MULT-32 adapter and
+ * nowhere else.
  */
+
+export type GateDecision = "approve" | "return";
+
 export interface HandlerDraft {
   stepId: string;
-  kind: CollabHandlerKind;
+  kind: HandlerKind;
   id: string;
-  name: string;
-  startMode: CollabStartMode;
+  startMode: StartMode;
 }
 
 export interface WorkbenchNotice {
@@ -32,146 +37,148 @@ export interface WorkbenchNotice {
   text: string;
 }
 
+/** The flow position the reducer guards dispatches against; synced from the adapter's facts. */
+export interface FlowPosition {
+  currentStep: string | null;
+  approvedGates: string[];
+}
+
 export interface WorkbenchState {
-  /** The configuration the page shows, including edits not saved yet. */
-  config: CollabFlowConfig;
-  /** The configuration as last saved on the root issue. */
-  savedConfig: CollabFlowConfig;
+  /** The configuration the page shows, including edits not applied to a draft yet. */
+  config: FlowConfig;
+  /** The start mode of each step's next dispatch; the contract's command carries it, the configuration does not. */
+  startModes: Record<string, StartMode>;
   /** The root issue's UUID, as the dispatch contract's `parent_issue_id`. */
   rootIssueId: string;
   /** The root issue's identifier (e.g. `MULT-40`), as a person reads it. */
   rootIssueKey: string;
   briefTitle: string | null;
-  selection: CollabSelection | null;
-  density: CollabDensity;
+  position: FlowPosition;
+  selection: WorkbenchSelection | null;
+  density: WorkbenchDensity;
   expandedSquads: string[];
   draft: HandlerDraft | null;
   /** The effect in flight, e.g. `dispatch:research`; one at a time. */
   busyKey: string | null;
   notice: WorkbenchNotice | null;
-  /** Steps whose last dispatch came back uncertain; they are not retried blindly. */
+  /** Steps whose last dispatch came back unknown; they are not retried blindly. */
   lockedSteps: string[];
-  /** Accepted dispatches per step; part of the dispatch key. */
+  /** Accepted dispatches per step; a retry gets a new dispatch_key. */
   attempts: Record<string, number>;
   chatText: string;
   gateNote: string;
 }
 
 export type WorkbenchEffect =
-  | { type: "save_config"; config: CollabFlowConfig }
-  | { type: "dispatch"; command: DispatchCommand }
+  | { type: "dispatch"; command: DispatchCommand; stepId: string }
   | { type: "send_chat"; text: string; context: string | null }
-  | { type: "decide_gate"; stepId: string; decision: CollabGateDecision; note: string };
+  | { type: "decide_gate"; gateId: string; decision: GateDecision; note: string }
+  | { type: "accept_step"; stepId: string };
 
 export type WorkbenchAction =
-  | { type: "select"; selection: CollabSelection | null }
-  | { type: "set_density"; density: CollabDensity }
+  | { type: "select"; selection: WorkbenchSelection | null }
+  | { type: "set_density"; density: WorkbenchDensity }
   | { type: "toggle_squad"; squadId: string }
-  | {
-      type: "edit_handler";
-      stepId: string;
-      kind: CollabHandlerKind;
-      id: string;
-      name: string;
-      startMode: CollabStartMode;
-    }
+  | { type: "sync_position"; position: FlowPosition }
+  | { type: "edit_handler"; stepId: string; kind: HandlerKind; id: string; startMode: StartMode }
+  | { type: "set_start_mode"; stepId: string; startMode: StartMode }
   | { type: "cancel_draft" }
   | { type: "apply_draft" }
-  | { type: "save_config" }
-  | { type: "save_settled"; ok: boolean; error: string | null }
   | { type: "start_step"; stepId: string }
-  | { type: "dispatch_settled"; stepId: string; result: DispatchResult }
+  | { type: "dispatch_settled"; stepId: string; result: AdapterDispatchResult }
   | { type: "set_chat_text"; text: string }
   | { type: "send_chat" }
   | { type: "chat_settled"; ok: boolean; error: string | null; text: string }
   | { type: "set_gate_note"; text: string }
-  | { type: "decide_gate"; stepId: string; decision: CollabGateDecision }
-  | { type: "gate_settled"; stepId: string; ok: boolean; error: string | null }
+  | { type: "decide_gate"; gateId: string; decision: GateDecision }
+  | { type: "gate_settled"; gateId: string; ok: boolean; error: string | null }
+  | { type: "accept_step"; stepId: string }
+  | { type: "accept_settled"; stepId: string; ok: boolean; error: string | null }
   | { type: "dismiss_notice" };
 
 const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"];
 
-function chainLabel(config: CollabFlowConfig, stepId: string): string {
-  const step = stepOf(config, stepId);
-  if (!step) return stepId;
-  const order = stepOrder(config, stepId);
-  return `${CIRCLED[order - 1] ?? `${order}.`} ${step.title}`;
+/** The chain label of a step or gate, e.g. `② 材料确认`. */
+export function chainLabel(config: FlowConfig, id: string): string {
+  const index = flowChain(config).findIndex((item) => item.id === id);
+  if (index < 0) return id;
+  return `${CIRCLED[index] ?? `${index + 1}.`} ${flowChain(config)[index]!.title}`;
 }
 
 /** The line a chat message quotes so a reader knows which node it is about. */
-export function chatContext(
-  selection: CollabSelection | null,
-  config: CollabFlowConfig,
-  labels: Readonly<Record<string, string>> = {},
-): string | null {
+export function chatContext(selection: WorkbenchSelection | null, config: FlowConfig): string | null {
   if (!selection) return null;
-  if (selection.kind === "step") {
-    const step = stepOf(config, selection.id);
-    // A squad owns a step through its leader; the squad's name adds nothing here.
-    const named = step?.handler && step.handler.kind !== "squad" ? `${COLLAB_COPY.dot}${step.handler.name}` : "";
-    return chainLabel(config, selection.id) + named;
-  }
-  if (selection.kind === "actor") {
-    const [, kind, id] = selection.id.split(":");
-    const handler = config.steps
-      .map((step) => step.handler)
-      .find((candidate) => candidate && candidate.id === id && (kind === "leader" ? candidate.kind === "squad" : candidate.kind === kind));
-    return handler ? `${handler.name}${handler.kind === "squad" ? " Leader" : ""}` : labels[selection.id] ?? null;
-  }
-  return labels[selection.id] ?? null;
+  if (selection.kind === "step") return chainLabel(config, selection.id);
+  if (selection.kind === "leader") return COLLAB_COPY.network.leader;
+  return COLLAB_COPY.network[selection.kind];
 }
 
 /** Which side panel a selection opens. */
-export function panelFor(selection: CollabSelection | null, config: CollabFlowConfig): CollabPanel {
+export function panelFor(selection: WorkbenchSelection | null, config: FlowConfig): WorkbenchPanel {
   if (!selection) return "overview";
-  if (selection.kind === "step") return stepOf(config, selection.id)?.kind === "gate" ? "gate_form" : "step_config";
+  if (selection.kind === "step") return stepOf(config, selection.id) ? "step_config" : "gate_form";
   if (selection.kind === "artifact") return "artifact";
   if (selection.kind === "task") return "task";
   return "actor";
 }
 
-/** The command the page hands to the dispatch adapter for one step. */
-export function buildDispatchCommand(input: {
-  rootIssueId: string;
-  rootIssueKey: string;
-  step: CollabStepConfig;
-  order: number;
-  attempt: number;
-  briefTitle: string | null;
-}): DispatchCommand {
-  const { step } = input;
-  if (!step.handler) throw new Error(`步骤 ${step.id} 没有执行者，不能派发`);
-  const lines = [`${step.title}：${step.summary}`];
-  if (step.artifactLabel) lines.push(`预期产物：${step.artifactLabel}`);
-  if (input.briefTitle) lines.push(`输入材料：${input.briefTitle}`);
+/** What a step's handler is told when the step is dispatched. */
+export function stepInstructions(step: FlowStep, briefTitle: string | null): DispatchInstructions {
   return {
-    parent_issue_id: input.rootIssueId,
-    source_step: step.id,
-    title: `${step.title} · ${input.rootIssueKey}`,
-    instructions: lines.join("\n"),
-    target: { kind: step.handler.kind, id: step.handler.id },
-    stage: input.order,
-    start_mode: step.startMode,
-    expected_outputs: step.artifactLabel ? [step.artifactLabel] : [],
-    dispatch_key: `${input.rootIssueKey}:${step.id}:${input.attempt}`,
+    inputs: briefTitle ? `${COLLAB_COPY.panel.stepConfig.briefInput}${briefTitle}` : COLLAB_COPY.panel.stepConfig.noBriefInput,
+    scope: step.summary,
+    constraints: "",
+    acceptance: step.expectedOutputs.map((output) => `${COLLAB_COPY.panel.stepConfig.expected}${output}`).join("\n"),
+  };
+}
+
+/**
+ * The command the page hands to the dispatch adapter for one step. The first
+ * attempt is the contract's own step-entry command; a later attempt is the
+ * same intent under a new key, so a retry is never mistaken for a duplicate.
+ */
+export function stepDispatchCommand(input: {
+  config: FlowConfig;
+  stepId: string;
+  startMode: StartMode;
+  rootIssueId: string;
+  briefTitle: string | null;
+  attempt: number;
+}): DispatchCommand | null {
+  const { config, stepId } = input;
+  const step = stepOf(config, stepId);
+  const handler = step?.handler;
+  if (!step || !handler) return null;
+  const entry = stepEntryCommand(config, stepId, {
+    parentIssueId: input.rootIssueId,
+    instructions: stepInstructions(step, input.briefTitle),
+  });
+  if (!entry) return null;
+  return {
+    ...entry,
+    start_mode: input.startMode,
+    dispatch_key:
+      input.attempt === 0
+        ? entry.dispatch_key
+        : dispatchKey({ sourceStep: stepId, target: handler, purpose: `retry${input.attempt}` }),
   };
 }
 
 export function initialWorkbenchState(input: {
-  config: CollabFlowConfig;
-  savedConfig?: CollabFlowConfig;
-  currentStepId: string | null;
+  config: FlowConfig;
+  position?: FlowPosition;
   rootIssueId: string;
   rootIssueKey?: string;
   briefTitle?: string | null;
 }): WorkbenchState {
   return {
     config: input.config,
-    savedConfig: input.savedConfig ?? input.config,
+    startModes: {},
     rootIssueId: input.rootIssueId,
     rootIssueKey: input.rootIssueKey ?? input.rootIssueId,
     briefTitle: input.briefTitle ?? null,
-    selection: input.currentStepId ? { kind: "step", id: input.currentStepId } : null,
+    position: input.position ?? { currentStep: null, approvedGates: [] },
+    selection: input.position?.currentStep ? { kind: "step", id: input.position.currentStep } : null,
     density: "overview",
     expandedSquads: [],
     draft: null,
@@ -182,10 +189,6 @@ export function initialWorkbenchState(input: {
     chatText: "",
     gateNote: "",
   };
-}
-
-function sameConfig(a: CollabFlowConfig, b: CollabFlowConfig): boolean {
-  return JSON.stringify(a.steps) === JSON.stringify(b.steps);
 }
 
 function errorState(state: WorkbenchState, text: string): WorkbenchState {
@@ -211,122 +214,93 @@ export function workbenchReducer(
         },
         effects: [],
       };
+    case "sync_position":
+      return { state: { ...state, position: action.position }, effects: [] };
     case "edit_handler": {
       const step = stepOf(state.config, action.stepId);
-      // A gate is decided by a person; it has nothing to dispatch to.
-      if (!step || step.kind === "gate") return { state, effects: [] };
+      if (!step) return { state, effects: [] };
       return {
         state: {
           ...state,
-          draft: {
-            stepId: action.stepId,
-            kind: action.kind,
-            id: action.id,
-            name: action.name,
-            startMode: action.startMode,
-          },
+          draft: { stepId: action.stepId, kind: action.kind, id: action.id, startMode: action.startMode },
           notice: null,
         },
         effects: [],
       };
     }
+    case "set_start_mode":
+      return { state: { ...state, startModes: { ...state.startModes, [action.stepId]: action.startMode } }, effects: [] };
     case "cancel_draft":
       return { state: { ...state, draft: null }, effects: [] };
     case "apply_draft": {
       if (!state.draft) return { state, effects: [] };
-      const { draft } = state;
+      const draft = state.draft;
+      // A configuration edit and nothing more: the next dispatch reads the new
+      // handler, and no run is started here.
       return {
         state: {
           ...state,
           draft: null,
-          config: {
-            steps: state.config.steps.map((step) =>
-              step.id === draft.stepId
-                ? { ...step, handler: { kind: draft.kind, id: draft.id, name: draft.name }, startMode: draft.startMode }
-                : step,
-            ),
-          },
-        },
-        effects: [],
-      };
-    }
-    case "save_config": {
-      if (sameConfig(state.config, state.savedConfig)) return { state, effects: [] };
-      return {
-        state: { ...state, busyKey: "save", notice: null },
-        effects: [{ type: "save_config", config: state.config }],
-      };
-    }
-    case "save_settled": {
-      if (state.busyKey !== "save") return { state, effects: [] };
-      if (!action.ok) {
-        return {
-          state: {
-            ...errorState(state, COLLAB_COPY.notice.saveFailed + COLLAB_COPY.separator + (action.error ?? "")),
-            busyKey: null,
-          },
-          effects: [],
-        };
-      }
-      return {
-        state: {
-          ...state,
-          savedConfig: state.config,
-          busyKey: null,
-          notice: { tone: "info", text: COLLAB_COPY.notice.saved },
+          config: setStepHandler(state.config, draft.stepId, { kind: draft.kind, id: draft.id }),
+          startModes: { ...state.startModes, [draft.stepId]: draft.startMode },
         },
         effects: [],
       };
     }
     case "start_step": {
       const step = stepOf(state.config, action.stepId);
-      if (!step || step.kind === "gate") return { state: errorState(state, COLLAB_COPY.notice.gateNotStartable), effects: [] };
+      if (!step) return { state, effects: [] };
       if (state.lockedSteps.includes(action.stepId)) return { state, effects: [] };
       if (state.busyKey) return { state, effects: [] };
       if (state.draft) return { state: errorState(state, COLLAB_COPY.panel.stepConfig.draftPending), effects: [] };
       if (!step.handler) return { state: errorState(state, COLLAB_COPY.notice.noHandler), effects: [] };
-      const attempt = state.attempts[action.stepId] ?? 0;
+      const current = state.position.currentStep ? stepOf(state.config, state.position.currentStep) : undefined;
+      if (current && step.order < current.order) {
+        return { state: errorState(state, COLLAB_COPY.notice.stepPassed(current.title)), effects: [] };
+      }
+      if (!isStepUnlocked(state.config, step.id, state.position.approvedGates)) {
+        const gates = gatesLocking(state.config, step.id).map((gate) => gate.title).join("、");
+        return { state: errorState(state, COLLAB_COPY.notice.gateLocked(gates)), effects: [] };
+      }
+      const command = stepDispatchCommand({
+        config: state.config,
+        stepId: action.stepId,
+        startMode: state.startModes[action.stepId] ?? "now",
+        rootIssueId: state.rootIssueId,
+        briefTitle: state.briefTitle,
+        attempt: state.attempts[action.stepId] ?? 0,
+      });
+      if (!command) return { state: errorState(state, COLLAB_COPY.notice.noHandler), effects: [] };
       return {
         state: { ...state, busyKey: `dispatch:${action.stepId}`, notice: null },
-        effects: [
-          {
-            type: "dispatch",
-            command: buildDispatchCommand({
-              rootIssueId: state.rootIssueId,
-              rootIssueKey: state.rootIssueKey,
-              step,
-              order: stepOrder(state.config, action.stepId),
-              attempt,
-              briefTitle: state.briefTitle,
-            }),
-          },
-        ],
+        effects: [{ type: "dispatch", command, stepId: action.stepId }],
       };
     }
     case "dispatch_settled": {
       if (state.busyKey !== `dispatch:${action.stepId}`) return { state, effects: [] };
-      if (action.result.accepted) {
+      const { result } = action;
+      if (result.status === "created" || result.status === "accepted") {
         return {
           state: {
             ...state,
             busyKey: null,
             attempts: { ...state.attempts, [action.stepId]: (state.attempts[action.stepId] ?? 0) + 1 },
-            notice: { tone: "success", text: COLLAB_COPY.notice.accepted },
+            notice: { tone: "success", text: COLLAB_COPY.notice.dispatched(result.status) },
           },
           effects: [],
         };
       }
-      const uncertain = action.result.code === "uncertain";
+      const unknown = result.status === "unknown" || result.error.code === "outcome_unknown";
+      const message =
+        result.status === "unknown"
+          ? COLLAB_COPY.notice.dispatchUncertain +
+            ("message" in result && result.message ? COLLAB_COPY.separator + result.message : "")
+          : COLLAB_COPY.notice.dispatchRejected + COLLAB_COPY.separator + result.error.message;
       return {
         state: {
-          ...errorState(
-            state,
-            uncertain
-              ? COLLAB_COPY.notice.dispatchUncertain
-              : COLLAB_COPY.notice.dispatchRejected + COLLAB_COPY.separator + action.result.message,
-          ),
+          ...errorState(state, message),
           busyKey: null,
-          lockedSteps: uncertain ? [...state.lockedSteps, action.stepId] : state.lockedSteps,
+          lockedSteps: unknown ? [...new Set([...state.lockedSteps, action.stepId])] : state.lockedSteps,
         },
         effects: [],
       };
@@ -356,19 +330,18 @@ export function workbenchReducer(
     case "set_gate_note":
       return { state: { ...state, gateNote: action.text }, effects: [] };
     case "decide_gate": {
-      const step = stepOf(state.config, action.stepId);
-      if (!step || step.kind !== "gate" || state.busyKey) return { state, effects: [] };
+      if (state.busyKey) return { state, effects: [] };
       const note = state.gateNote.trim();
       if (action.decision === "return" && !note) {
         return { state: errorState(state, COLLAB_COPY.notice.returnNeedsNote), effects: [] };
       }
       return {
-        state: { ...state, busyKey: `gate:${action.stepId}`, notice: null },
-        effects: [{ type: "decide_gate", stepId: action.stepId, decision: action.decision, note }],
+        state: { ...state, busyKey: `gate:${action.gateId}`, notice: null },
+        effects: [{ type: "decide_gate", gateId: action.gateId, decision: action.decision, note }],
       };
     }
     case "gate_settled": {
-      if (state.busyKey !== `gate:${action.stepId}`) return { state, effects: [] };
+      if (state.busyKey !== `gate:${action.gateId}`) return { state, effects: [] };
       if (!action.ok) {
         return {
           state: {
@@ -379,6 +352,26 @@ export function workbenchReducer(
         };
       }
       return { state: { ...state, busyKey: null, gateNote: "" }, effects: [] };
+    }
+    case "accept_step": {
+      if (state.busyKey || !stepOf(state.config, action.stepId)) return { state, effects: [] };
+      return {
+        state: { ...state, busyKey: `accept:${action.stepId}`, notice: null },
+        effects: [{ type: "accept_step", stepId: action.stepId }],
+      };
+    }
+    case "accept_settled": {
+      if (state.busyKey !== `accept:${action.stepId}`) return { state, effects: [] };
+      if (!action.ok) {
+        return {
+          state: { ...errorState(state, COLLAB_COPY.notice.acceptFailed + COLLAB_COPY.separator + (action.error ?? "")), busyKey: null },
+          effects: [],
+        };
+      }
+      return {
+        state: { ...state, busyKey: null, notice: { tone: "success", text: COLLAB_COPY.notice.accepted } },
+        effects: [],
+      };
     }
     case "dismiss_notice":
       return { state: { ...state, notice: null }, effects: [] };

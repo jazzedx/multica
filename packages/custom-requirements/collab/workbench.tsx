@@ -9,23 +9,15 @@ import { cn } from "@multica/ui/lib/utils";
 import { useIsMobile } from "@multica/ui/hooks/use-mobile";
 import { COLLAB_COPY } from "./copy";
 import { CollabNetwork, StepChain, selectionNodeId } from "./graph";
-import { STATUS_META, buildNetwork } from "./network";
+import { STATUS_META, STATUS_ORDER, buildNetwork } from "./network";
 import { ChatPanel, InputsAndPeople, SidePanel } from "./side-panel";
 import type { ChatMessage } from "./panels";
 import type { WorkbenchAction, WorkbenchState } from "./workbench-state";
-import type { CollabDensity, CollabDirectory, CollabSnapshot, CollabStatus } from "./types";
+import type { CollabGraph } from "./contract";
+import type { WorkbenchDensity, WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
 
 /** The statuses a reader has to tell apart at a glance, in the legend's order. */
-const LEGEND: readonly CollabStatus[] = [
-  "idle",
-  "pending",
-  "queued",
-  "running",
-  "waiting_human",
-  "failed",
-  "returned",
-  "done",
-];
+const LEGEND = STATUS_ORDER;
 
 const NOTICE_ICON = {
   error: AlertCircle,
@@ -39,17 +31,19 @@ const NOTICE_CLASS = {
   info: "border-border bg-muted/40 text-foreground",
 } as const;
 
-const DENSITIES: readonly CollabDensity[] = ["overview", "detail"];
+const DENSITIES: readonly WorkbenchDensity[] = ["overview", "detail"];
 
 export interface CollabWorkbenchProps {
   state: WorkbenchState;
-  snapshot: CollabSnapshot;
-  directory: CollabDirectory;
-  /** Where the flow stands; the chain marks it as the current step. */
-  currentStepId: string | null;
+  /** The contract's projection of the configuration and the adapter's run facts. */
+  graph: CollabGraph;
+  snapshot: WorkbenchSnapshot;
+  directory: WorkbenchDirectory;
   comments: readonly ChatMessage[];
   dispatch: (action: WorkbenchAction) => void;
   brief?: { title: string; href: string } | null;
+  /** Roles of the default template the workspace could not bind. */
+  setupIssues?: readonly string[];
   /** Overrides the Appearance setting; tests pass it to keep the output still. */
   animate?: boolean;
 }
@@ -63,12 +57,13 @@ export interface CollabWorkbenchProps {
  */
 export function CollabWorkbench({
   state,
+  graph,
   snapshot,
   directory,
-  currentStepId,
   comments,
   dispatch,
   brief = null,
+  setupIssues = [],
   animate,
 }: CollabWorkbenchProps) {
   const reduced = useReducedMotion();
@@ -76,14 +71,20 @@ export function CollabWorkbench({
   const stacked = useIsMobile();
   const network = useMemo(
     () =>
-      buildNetwork(state.config, snapshot, directory, {
-        expandedSquads: state.expandedSquads,
-        layout: stacked ? "stacked" : "wide",
-      }),
-    [state.config, snapshot, directory, state.expandedSquads, stacked],
+      buildNetwork(
+        { config: state.config, graph, snapshot, directory },
+        {
+          expandedSquads: state.expandedSquads,
+          layout: stacked ? "stacked" : "wide",
+        },
+      ),
+    [state.config, graph, snapshot, directory, state.expandedSquads, stacked],
   );
-  const selectedId = selectionNodeId(state.selection, state.config);
+  const selectedId = selectionNodeId(state.selection, network);
   const selectedStepId = state.selection?.kind === "step" ? state.selection.id : null;
+  const chainStatuses = Object.fromEntries(
+    graph.nodes.filter((node) => node.id.startsWith("step:") || node.id.startsWith("gate:")).map((node) => [node.id, node.status]),
+  );
   const NoticeIcon = state.notice ? NOTICE_ICON[state.notice.tone] : null;
   const leader = network.nodes.find((node) => node.kind === "leader" && node.squadId);
 
@@ -145,11 +146,11 @@ export function CollabWorkbench({
         </CardHeader>
         <CardContent>
           <StepChain
-            config={state.config}
-            snapshot={snapshot}
-            currentStepId={currentStepId}
-            selectedStepId={selectedStepId}
-            onSelect={(stepId) => dispatch({ type: "select", selection: { kind: "step", id: stepId } })}
+            chain={graph.chain}
+            statuses={chainStatuses}
+            currentId={graph.current?.slice("step:".length) ?? null}
+            selectedId={selectedStepId}
+            onSelect={(id) => dispatch({ type: "select", selection: { kind: "step", id } })}
           />
         </CardContent>
       </Card>
@@ -173,7 +174,7 @@ export function CollabWorkbench({
                   <span
                     className={cn(
                       "size-2 rounded-full",
-                      status === "idle" ? "bg-muted-foreground/40" : STATUS_META[status].ring.replace("stroke-", "bg-"),
+                      status === "not_started" ? "bg-muted-foreground/40" : STATUS_META[status].ring.replace("stroke-", "bg-"),
                     )}
                   />
                   {STATUS_META[status].label}
@@ -213,11 +214,16 @@ export function CollabWorkbench({
         </Card>
 
         <aside className="order-2 min-w-0 lg:order-3" aria-label={COLLAB_COPY.panel.overviewTitle}>
-          <SidePanel state={state} snapshot={snapshot} directory={directory} dispatch={dispatch} />
+          <SidePanel state={state} graph={graph} snapshot={snapshot} directory={directory} dispatch={dispatch} />
         </aside>
 
         <aside className="order-3 flex min-w-0 flex-col gap-4 lg:order-1" aria-label={COLLAB_COPY.inputs.title}>
-          <InputsAndPeople config={state.config} directory={directory} brief={brief} />
+          <InputsAndPeople
+            config={state.config}
+            directory={directory}
+            brief={brief}
+            setupIssues={setupIssues}
+          />
           <ChatPanel state={state} comments={comments} dispatch={dispatch} />
         </aside>
       </div>

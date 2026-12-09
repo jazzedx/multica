@@ -196,6 +196,9 @@ export function RequirementPipelinePage() {
               <Field>
                 <FieldLabel htmlFor="pipeline-title">
                   {PIPELINE_COPY.start.fields.title}
+                  <span aria-hidden="true" className="ml-0.5 text-destructive">
+                    *
+                  </span>
                 </FieldLabel>
                 <Input
                   id="pipeline-title"
@@ -230,8 +233,8 @@ export function RequirementPipelinePage() {
                 />
               </Field>
 
-              <div className="flex flex-wrap gap-4">
-                <Field className="w-48">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field>
                   <FieldLabel>{PIPELINE_COPY.start.fields.source}</FieldLabel>
                   <Select
                     items={sourceItems}
@@ -253,7 +256,7 @@ export function RequirementPipelinePage() {
                   </Select>
                 </Field>
 
-                <Field className="w-48">
+                <Field>
                   <FieldLabel>{PIPELINE_COPY.start.fields.priority}</FieldLabel>
                   <Select
                     items={priorityItems}
@@ -275,7 +278,7 @@ export function RequirementPipelinePage() {
                   </Select>
                 </Field>
 
-                <Field className="w-48">
+                <Field>
                   <FieldLabel htmlFor="pipeline-version">
                     {PIPELINE_COPY.start.fields.targetVersion}
                   </FieldLabel>

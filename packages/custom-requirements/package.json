@@ -12,7 +12,8 @@
     "./model": "./model.ts",
     "./coverage-panel": "./coverage-panel.tsx",
     "./pipeline": "./pipeline/index.ts",
-    "./collab": "./collab/index.ts"
+    "./collab": "./collab/index.ts",
+    "./dispatch": "./dispatch/index.ts"
   },
   "dependencies": {
     "@multica/core": "workspace:*",

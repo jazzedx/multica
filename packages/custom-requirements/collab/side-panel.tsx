@@ -1,71 +1,65 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { Loader2, Send, X } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { Textarea } from "@multica/ui/components/ui/textarea";
-import { cn } from "@multica/ui/lib/utils";
 import { AppLink } from "@multica/views/navigation";
 import { COLLAB_COPY } from "./copy";
-import { STATUS_META, stepOf } from "./network";
-import {
-  ArtifactPanel,
-  GateFormPanel,
-  List,
-  Section,
-  StepConfigPanel,
-  type ChatMessage,
-} from "./panels";
+import { ArtifactPanel, GateFormPanel, List, Section, StepConfigPanel, TaskRows, type ChatMessage } from "./panels";
+import { handlerName, taskRows } from "./workbench-facts";
 import { chatContext, panelFor, type WorkbenchAction, type WorkbenchState } from "./workbench-state";
-import type {
-  CollabArtifactFact,
-  CollabDirectory,
-  CollabFlowConfig,
-  CollabRunState,
-  CollabSnapshot,
-  CollabStatus,
-} from "./types";
+import type { CollabGraph } from "./contract";
+import type { WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
 
-const PRIMARY_LINK =
-  "inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-label font-medium text-primary-foreground transition-opacity duration-150 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+function chainStatuses(state: WorkbenchState, graph: CollabGraph) {
+  return state.config.steps.map((step) => graph.nodes.find((node) => node.id === `step:${step.id}`)?.status ?? "not_started");
+}
 
-/** The status a finished run leaves its step in until a person accepts the product. */
-const RUN_STATUS: Record<CollabRunState, CollabStatus> = {
-  queued: "queued",
-  running: "running",
-  completed: "waiting_human",
-  failed: "failed",
-  cancelled: "idle",
-};
-
-function OverviewPanel({ state, snapshot }: { state: WorkbenchState; snapshot: CollabSnapshot }) {
-  const statuses = state.config.steps.map((step) => snapshot.steps[step.id]?.status ?? "idle");
-  const count = (matching: readonly CollabStatus[]) =>
-    statuses.filter((status) => matching.includes(status)).length;
-  const taskCount = Object.values(snapshot.steps).reduce((sum, step) => sum + step.tasks.length, 0);
+function OverviewPanel({ state, graph, snapshot }: { state: WorkbenchState; graph: CollabGraph; snapshot: WorkbenchSnapshot }) {
+  const statuses = chainStatuses(state, graph);
+  const count = (matching: readonly string[]) => statuses.filter((status) => matching.includes(status)).length;
   const stats: [string, number][] = [
     [COLLAB_COPY.panel.stat.running, count(["running", "queued"])],
     [COLLAB_COPY.panel.stat.waiting, count(["waiting_human"])],
-    [COLLAB_COPY.panel.stat.failed, count(["failed", "returned"])],
-    [COLLAB_COPY.panel.stat.done, count(["done"])],
+    [COLLAB_COPY.panel.stat.failed, count(["failed"])],
+    [COLLAB_COPY.panel.stat.done, count(["completed"])],
     [COLLAB_COPY.panel.stat.handoffs, snapshot.handoffs.length],
-    [COLLAB_COPY.panel.stat.tasks, taskCount],
+    [COLLAB_COPY.panel.stat.tasks, snapshot.facts.tasks.length],
   ];
+  const artifacts = graph.nodes.filter((node) => node.kind === "artifact");
   return (
     <div className="flex flex-col gap-5">
       <Section title={COLLAB_COPY.panel.artifacts}>
-        {snapshot.artifacts.length === 0 ? (
+        {artifacts.length === 0 ? (
           <p className="text-label text-muted-foreground">{COLLAB_COPY.panel.noArtifacts}</p>
         ) : (
           <List>
-            {snapshot.artifacts.map((artifact) => (
-              <ArtifactRow
-                key={artifact.id}
-                artifact={artifact}
-                suffix={stepOf(state.config, artifact.stepId)?.title}
-              />
-            ))}
+            {artifacts.map((artifact) => {
+              const href = snapshot.docHref(artifact.docId);
+              const row = (
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="size-2 shrink-0 rounded-full bg-emerald-500" />
+                  <span className="min-w-0 flex-1 truncate text-label">{artifact.label}</span>
+                  {artifact.step ? (
+                    <span className="shrink-0 text-caption text-muted-foreground">
+                      {state.config.steps.find((step) => step.id === artifact.step)?.title}
+                    </span>
+                  ) : null}
+                </span>
+              );
+              return (
+                <li key={artifact.id} className="flex min-w-0 items-center">
+                  {href ? (
+                    <AppLink href={href} className="flex min-w-0 flex-1 rounded-md hover:text-primary">
+                      {row}
+                    </AppLink>
+                  ) : (
+                    row
+                  )}
+                </li>
+              );
+            })}
           </List>
         )}
       </Section>
@@ -83,42 +77,29 @@ function OverviewPanel({ state, snapshot }: { state: WorkbenchState; snapshot: C
   );
 }
 
-function ArtifactRow({ artifact, suffix }: { artifact: CollabArtifactFact; suffix?: string }) {
-  const row = (
-    <span className="flex min-w-0 flex-1 items-center gap-2">
-      <span className="size-2 shrink-0 rounded-full bg-emerald-500" />
-      <span className="min-w-0 flex-1 truncate text-label">{artifact.title}</span>
-      {suffix ? <span className="shrink-0 text-caption text-muted-foreground">{suffix}</span> : null}
-    </span>
-  );
-  return (
-    <li className="flex min-w-0 items-center">
-      {artifact.href ? (
-        <AppLink href={artifact.href} className="flex min-w-0 flex-1 rounded-md hover:text-primary">
-          {row}
-        </AppLink>
-      ) : (
-        row
-      )}
-    </li>
-  );
-}
-
-function TaskPanel({ state, snapshot }: { state: WorkbenchState; snapshot: CollabSnapshot }) {
+function TaskPanel({
+  state,
+  snapshot,
+  directory,
+}: {
+  state: WorkbenchState;
+  snapshot: WorkbenchSnapshot;
+  directory: WorkbenchDirectory;
+}) {
   const id = state.selection?.kind === "task" ? state.selection.id : "";
-  const task = Object.values(snapshot.steps)
-    .flatMap((step) => step.tasks)
-    .find((candidate) => candidate.id === id);
+  const row = taskRows(snapshot).find((candidate) => candidate.key === id);
   const copy = COLLAB_COPY.panel.task;
-  if (!task) return <p className="text-label text-muted-foreground">{COLLAB_COPY.panel.stepConfig.noTasks}</p>;
-  const rows: [string, ReactNode][] = [
-    [copy.identifier, task.identifier],
-    [copy.state, COLLAB_COPY.panel.taskState[task.state]],
-    [copy.assignee, task.assigneeName ?? copy.unassigned],
+  if (!row) return <p className="text-label text-muted-foreground">{COLLAB_COPY.panel.stepConfig.noTasks}</p>;
+  const issueState = COLLAB_COPY.panel.taskState as Record<string, string>;
+  const rows: [string, string][] = [
+    [copy.identifier, row.identifier],
+    [copy.state, row.issueStatus ? (issueState[row.issueStatus] ?? row.issueStatus) : COLLAB_COPY.inputs.unknown],
+    [COLLAB_COPY.panel.run.latest, row.run ? COLLAB_COPY.panel.run.state[row.run.status] ?? row.run.status : COLLAB_COPY.panel.run.noRun],
+    [copy.assignee, handlerName(row.target, directory)],
   ];
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-title-sm font-semibold break-words">{task.title}</p>
+      <p className="text-title-sm font-semibold break-words">{row.title}</p>
       <dl className="flex flex-col gap-2">
         {rows.map(([label, value]) => (
           <div key={label} className="flex items-baseline justify-between gap-3">
@@ -127,7 +108,14 @@ function TaskPanel({ state, snapshot }: { state: WorkbenchState; snapshot: Colla
           </div>
         ))}
       </dl>
-      {task.href ? <AppLink href={task.href} className={PRIMARY_LINK}>{copy.open}</AppLink> : null}
+      {row.href ? (
+        <AppLink
+          href={row.href}
+          className="inline-flex h-8 items-center justify-center rounded-lg bg-primary px-3 text-label font-medium text-primary-foreground transition-opacity duration-150 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          {copy.open}
+        </AppLink>
+      ) : null}
     </div>
   );
 }
@@ -138,78 +126,50 @@ function ActorPanel({
   directory,
 }: {
   state: WorkbenchState;
-  snapshot: CollabSnapshot;
-  directory: CollabDirectory;
+  snapshot: WorkbenchSnapshot;
+  directory: WorkbenchDirectory;
 }) {
-  const id = state.selection?.kind === "actor" ? state.selection.id : "";
-  const [, kind, actorId = ""] = id.split(":");
   const copy = COLLAB_COPY.panel.actor;
-  const isLeader = kind === "leader";
-  const stepIds = state.config.steps
-    .filter((step) => step.handler && (isLeader ? step.handler.kind === "squad" && step.handler.id === actorId : step.handler.id === actorId))
-    .map((step) => step.id);
-  const squad = directory.squads.find((candidate) =>
-    isLeader ? candidate.id === actorId : candidate.members.some((member) => member.id === actorId),
+  const agentId = state.selection?.kind === "leader" ? state.selection.id : "";
+  // The leader takes a step through its squad; an agent member takes its own.
+  const stepTitles = state.config.steps
+    .flatMap((step) => (step.handler ? [{ title: step.title, handler: step.handler }] : []))
+    .filter(
+      ({ handler }) =>
+        handler.kind === "agent"
+          ? handler.id === agentId
+          : handler.kind === "squad" &&
+            (snapshot.squadLeaders?.[handler.id] ??
+              directory.squads.find((squad) => squad.id === handler.id)?.leaderId) === agentId,
+    )
+    .map(({ title }) => title);
+  const squad = directory.squads.find((candidate) => candidate.leaderId === agentId);
+  const name = directory.agents.find((agent) => agent.id === agentId)?.name ?? COLLAB_COPY.inputs.unknown;
+  const rows = taskRows(
+    snapshot,
+    (fact) =>
+      fact.dispatchedBy?.id === agentId || (fact.record.target.kind === "agent" && fact.record.target.id === agentId),
   );
-  const role = isLeader
-    ? COLLAB_COPY.network.leader
-    : kind === "agent"
-      ? (squad?.members.find((member) => member.id === actorId)?.role ?? COLLAB_COPY.network.agent)
-      : COLLAB_COPY.network.member;
-  const name = isLeader
-    ? squad?.name
-    : state.config.steps.find((step) => step.handler?.id === actorId)?.handler?.name;
-  const runs = stepIds.flatMap((stepId) => snapshot.steps[stepId]?.runs ?? []).slice(-6).reverse();
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
-        <p className="text-caption text-muted-foreground">{role}</p>
-        <p className="text-title-sm font-semibold break-words">{name ?? COLLAB_COPY.inputs.unknown}</p>
+        <p className="text-caption text-muted-foreground">{copy.role}</p>
+        <p className="text-title-sm font-semibold break-words">{name}</p>
       </div>
       <dl className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-3">
           <dt className="shrink-0 text-label text-muted-foreground">{copy.steps}</dt>
-          <dd className="min-w-0 text-right text-label">
-            {stepIds.map((stepId) => stepOf(state.config, stepId)?.title).join("、") || COLLAB_COPY.inputs.noInput}
-          </dd>
+          <dd className="min-w-0 text-right text-label">{stepTitles.join("、") || COLLAB_COPY.inputs.noInput}</dd>
         </div>
         <div className="flex items-baseline justify-between gap-3">
           <dt className="shrink-0 text-label text-muted-foreground">{copy.squad}</dt>
           <dd className="text-right text-label">{squad?.name ?? copy.noSquad}</dd>
         </div>
       </dl>
-      <Section title={copy.runs}>
-        {runs.length === 0 ? (
-          <p className="text-label text-muted-foreground">{copy.noRuns}</p>
-        ) : (
-          <List>
-            {runs.map((run) => {
-              const meta = STATUS_META[RUN_STATUS[run.state]];
-              return (
-                <li key={run.id} className="flex flex-col gap-0.5 rounded-lg border border-border/60 px-3 py-2">
-                  <span className="flex items-center justify-between gap-2 text-label">
-                    <span className={cn("inline-flex items-center gap-1.5", meta.text)}>
-                      <span className="size-2 rounded-full bg-current" />
-                      {COLLAB_COPY.panel.run.state[run.state]}
-                    </span>
-                    <span className="text-caption text-muted-foreground">
-                      {run.durationSec === null
-                        ? COLLAB_COPY.panel.run.noDuration
-                        : COLLAB_COPY.panel.run.duration(run.durationSec)}
-                    </span>
-                  </span>
-                  {run.error ? (
-                    <span className="text-caption break-words text-destructive">
-                      {COLLAB_COPY.panel.run.error}
-                      {COLLAB_COPY.separator}
-                      {run.error}
-                    </span>
-                  ) : null}
-                </li>
-              );
-            })}
-          </List>
-        )}
+      <Section title={COLLAB_COPY.panel.stat.tasks}>
+        <List>
+          <TaskRows rows={rows} />
+        </List>
       </Section>
     </div>
   );
@@ -227,13 +187,15 @@ const PANEL_TITLE = {
 /** The right-hand workbench: whichever form or preview the selection opens. */
 export function SidePanel({
   state,
+  graph,
   snapshot,
   directory,
   dispatch,
 }: {
   state: WorkbenchState;
-  snapshot: CollabSnapshot;
-  directory: CollabDirectory;
+  graph: CollabGraph;
+  snapshot: WorkbenchSnapshot;
+  directory: WorkbenchDirectory;
   dispatch: (action: WorkbenchAction) => void;
 }) {
   const panel = panelFor(state.selection, state.config);
@@ -254,19 +216,16 @@ export function SidePanel({
         ) : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        {panel === "overview" ? <OverviewPanel state={state} snapshot={snapshot} /> : null}
-        {panel === "artifact" ? <ArtifactPanel state={state} snapshot={snapshot} /> : null}
-        {panel === "task" ? <TaskPanel state={state} snapshot={snapshot} /> : null}
+        {panel === "overview" ? <OverviewPanel state={state} graph={graph} snapshot={snapshot} /> : null}
+        {panel === "artifact" ? <ArtifactPanel state={state} graph={graph} snapshot={snapshot} /> : null}
+        {panel === "task" ? <TaskPanel state={state} snapshot={snapshot} directory={directory} /> : null}
         {panel === "actor" ? <ActorPanel state={state} snapshot={snapshot} directory={directory} /> : null}
         {panel === "step_config" ? (
-          <StepConfigPanel
-            state={state}
-            snapshot={snapshot}
-            directory={directory}
-            dispatch={dispatch}
-          />
+          <StepConfigPanel state={state} graph={graph} snapshot={snapshot} directory={directory} dispatch={dispatch} />
         ) : null}
-        {panel === "gate_form" ? <GateFormPanel state={state} snapshot={snapshot} dispatch={dispatch} /> : null}
+        {panel === "gate_form" ? (
+          <GateFormPanel state={state} graph={graph} snapshot={snapshot} dispatch={dispatch} />
+        ) : null}
       </CardContent>
     </Card>
   );
@@ -343,11 +302,7 @@ export function ChatPanel({
             aria-busy={sending}
             onClick={() => dispatch({ type: "send_chat" })}
           >
-            {sending ? (
-              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-            ) : (
-              <Send className="size-4" />
-            )}
+            {sending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Send className="size-4" />}
             {sending ? copy.sending : copy.send}
           </Button>
         </div>
@@ -360,10 +315,13 @@ export function InputsAndPeople({
   config,
   directory,
   brief,
+  setupIssues,
 }: {
-  config: CollabFlowConfig;
-  directory: CollabDirectory;
+  config: WorkbenchState["config"];
+  directory: WorkbenchDirectory;
   brief: { title: string; href: string } | null;
+  /** Roles of the default template the workspace could not bind. */
+  setupIssues: readonly string[];
 }) {
   const copy = COLLAB_COPY.inputs;
   const stepsOf = (personId: string) =>
@@ -386,7 +344,7 @@ export function InputsAndPeople({
               className="flex items-center gap-2 rounded-md px-1 py-0.5 text-label hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
             >
               <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-caption text-primary">
-                {COLLAB_COPY.page.brief.slice(0, 1)}
+                {brief.title.slice(0, 1)}
               </span>
               <span className="truncate">{brief.title}</span>
             </AppLink>
@@ -414,6 +372,18 @@ export function InputsAndPeople({
             </ul>
           )}
         </div>
+        {setupIssues.length > 0 ? (
+          <div className="flex flex-col gap-1.5">
+            <p className="text-caption text-muted-foreground">{copy.setup}</p>
+            <List>
+              {setupIssues.map((issue) => (
+                <li key={issue} className="text-caption break-words text-muted-foreground">
+                  {issue}
+                </li>
+              ))}
+            </List>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );
