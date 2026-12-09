@@ -1,1 +1,1 @@
-export { RequirementWizardPage as default } from "@multica/custom-requirements/wizard";
+export { RequirementPipelinePage as default } from "@multica/custom-requirements/pipeline";
