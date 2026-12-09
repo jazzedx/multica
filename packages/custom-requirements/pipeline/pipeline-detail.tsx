@@ -1,0 +1,325 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useWorkspaceId } from "@multica/core/hooks";
+import {
+  childIssuesOptions,
+  issueDetailOptions,
+  issueTimelineOptions,
+  useCreateComment,
+} from "@multica/core/issues";
+import { docDetailOptions } from "@multica/core/docs";
+import { agentListOptions } from "@multica/core/workspace/queries";
+import { issueRouteRef, useWorkspacePaths, useWorkspaceSlug } from "@multica/core/paths";
+import { AppLink } from "@multica/views/navigation";
+import { Badge } from "@multica/ui/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
+import { Progress, ProgressLabel, ProgressValue } from "@multica/ui/components/ui/progress";
+import {
+  acceptanceCoverage,
+  parseAcceptanceCriteria,
+  subIssueCoverage,
+} from "../model";
+import { FlowDiagram } from "./flow-diagram";
+import { PIPELINE_COPY } from "./copy";
+import {
+  PIPELINE_STAGES,
+  ROLE_AGENT_NAME,
+  actionKey,
+  derivePipelineState,
+  dispatchComment,
+  firstDocMention,
+  gateComment,
+  gateOf,
+  missingRolesForStage,
+  nextActions,
+  pipelinePath,
+  resolvePipelineAgents,
+  stageOf,
+  type PipelineAction,
+  type PipelineContext,
+} from "./model";
+
+/**
+ * One requirement's pipeline: the flow diagram with its live status, the
+ * products each stage registered, the human gates, and the coverage check
+ * that closes the loop. Every button writes a comment on the requirement
+ * issue — that comment is both the record and the trigger for the next agent.
+ */
+export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
+  const wsId = useWorkspaceId();
+  const slug = useWorkspaceSlug();
+  const paths = useWorkspacePaths();
+  const { data: issue } = useQuery(issueDetailOptions(wsId, issueId));
+  const { data: timeline } = useQuery(issueTimelineOptions(issueId));
+  const { data: children } = useQuery(childIssuesOptions(wsId, issueId));
+  const { data: agentList } = useQuery(agentListOptions(wsId));
+  const createComment = useCreateComment(issueId);
+
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const comments = useMemo(
+    () => (timeline ?? []).filter((entry) => entry.type === "comment"),
+    [timeline],
+  );
+  const subIssues = useMemo(() => children ?? [], [children]);
+  const state = useMemo(
+    () => derivePipelineState({ comments, childIssueCount: subIssues.length }),
+    [comments, subIssues.length],
+  );
+  const agents = useMemo(() => resolvePipelineAgents(agentList ?? []), [agentList]);
+  const brief = firstDocMention(issue?.description);
+  const actions = useMemo(() => nextActions(state), [state]);
+
+  const context: PipelineContext = useMemo(
+    () => ({
+      issueIdentifier: issue?.identifier ?? issueId,
+      topic: issue?.title ?? "",
+      agents,
+      brief: brief ?? undefined,
+      artifacts: {
+        research: state.artifacts.research?.docId
+          ? { id: state.artifacts.research.docId, title: state.artifacts.research.title ?? "" }
+          : undefined,
+        prd: state.artifacts.prd?.docId
+          ? { id: state.artifacts.prd.docId, title: state.artifacts.prd.title ?? "" }
+          : undefined,
+        uiDraft: state.artifacts.ui_draft?.docId
+          ? { id: state.artifacts.ui_draft.docId, title: state.artifacts.ui_draft.title ?? "" }
+          : undefined,
+        uiFinal: state.artifacts.ui_final?.docId
+          ? { id: state.artifacts.ui_final.docId, title: state.artifacts.ui_final.title ?? "" }
+          : undefined,
+      },
+    }),
+    [issue?.identifier, issue?.title, issueId, agents, brief, state.artifacts],
+  );
+
+  const blockedReasons = useMemo(() => {
+    const reasons: Record<string, string> = {};
+    for (const action of actions) {
+      const missing = missingRolesForStage(
+        action.kind === "dispatch" ? action.stage : action.gate,
+        agents,
+      );
+      if (missing.length > 0) {
+        reasons[actionKey(action)] =
+          PIPELINE_COPY.action.missingAgent +
+          missing.map((role) => ROLE_AGENT_NAME[role]).join("、");
+      }
+    }
+    return reasons;
+  }, [actions, agents]);
+
+  const prdDocId = state.artifacts.prd?.docId;
+  const { data: prd } = useQuery({
+    ...docDetailOptions(wsId, prdDocId ?? ""),
+    enabled: Boolean(prdDocId),
+  });
+  const coverage = subIssueCoverage(subIssues);
+  const criteria = useMemo(
+    () => acceptanceCoverage(parseAcceptanceCriteria(prd?.content ?? ""), subIssues),
+    [prd?.content, subIssues],
+  );
+
+  async function run(action: PipelineAction) {
+    setBusyKey(actionKey(action));
+    setError(null);
+    try {
+      const content =
+        action.kind === "dispatch"
+          ? dispatchComment(action.stage, context)
+          : gateComment(action.gate, context);
+      await createComment.mutateAsync({ content });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  const products = PIPELINE_STAGES.flatMap((stage) => {
+    const artifact = state.artifacts[stage.id];
+    if (!artifact) return [];
+    if (artifact.docId) {
+      return [
+        {
+          key: stage.id,
+          label: stage.title,
+          href: paths.docDetail(artifact.docId),
+          text: artifact.title ?? stage.artifactLabel ?? stage.title,
+        },
+      ];
+    }
+    if (artifact.subIssueCount !== undefined) {
+      return [
+        {
+          key: stage.id,
+          label: stage.title,
+          href: paths.issueDetail(issueRouteRef({ id: issueId, identifier: issue?.identifier })),
+          text: `${artifact.subIssueCount}${PIPELINE_COPY.diagram.subIssues}`,
+        },
+      ];
+    }
+    return [];
+  });
+
+  return (
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center gap-3">
+        {slug ? (
+          <AppLink
+            href={pipelinePath(slug)}
+            className="text-caption text-muted-foreground hover:text-foreground"
+          >
+            {PIPELINE_COPY.detail.back}
+          </AppLink>
+        ) : null}
+        {issue ? (
+          <AppLink
+            href={paths.issueDetail(issueRouteRef(issue))}
+            className="text-caption text-primary hover:underline"
+          >
+            {PIPELINE_COPY.detail.requirement}
+            {PIPELINE_COPY.separator}
+            {issue.identifier}
+          </AppLink>
+        ) : null}
+        {brief ? (
+          <AppLink
+            href={paths.docDetail(brief.id)}
+            className="text-caption text-primary hover:underline"
+          >
+            {PIPELINE_COPY.detail.brief}
+            {PIPELINE_COPY.separator}
+            {brief.title}
+          </AppLink>
+        ) : null}
+      </div>
+
+      <FlowDiagram
+        state={state}
+        actions={actions}
+        busyKey={busyKey}
+        blockedReasons={blockedReasons}
+        onDispatch={(stage) => void run({ kind: "dispatch", stage })}
+        onApproveGate={(gate) => void run({ kind: "gate", gate })}
+      />
+
+      {error ? (
+        <p className="text-body text-destructive">
+          {PIPELINE_COPY.action.failed}
+          {error}
+        </p>
+      ) : null}
+
+      <Card className="shadow-none">
+        <CardHeader>
+          <CardTitle>{PIPELINE_COPY.detail.nextStep}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {actions.length === 0 ? (
+            <p className="text-body text-muted-foreground">
+              {state.artifacts.research ? PIPELINE_COPY.detail.noNextStep : PIPELINE_COPY.detail.waiting}
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-1">
+              {actions.map((action) => (
+                <li key={actionKey(action)} className="text-body text-muted-foreground">
+                  {action.kind === "dispatch"
+                    ? `${PIPELINE_COPY.action.dispatch}：${stageOf(action.stage).title}`
+                    : gateOf(action.gate).title}
+                  {blockedReasons[actionKey(action)] ? ` — ${blockedReasons[actionKey(action)]}` : ""}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="shadow-none">
+        <CardHeader>
+          <CardTitle>{PIPELINE_COPY.detail.products}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          {products.length === 0 ? (
+            <p className="text-body text-muted-foreground">{PIPELINE_COPY.diagram.noProduct}</p>
+          ) : (
+            products.map((product) => (
+              <div key={product.key} className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline">{product.label}</Badge>
+                <AppLink
+                  href={product.href}
+                  className="text-body text-primary hover:underline"
+                >
+                  {product.text}
+                </AppLink>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="shadow-none">
+        <CardHeader>
+          <CardTitle>{PIPELINE_COPY.detail.coverage.title}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <Progress value={Math.round(coverage.ratio * 100)}>
+            <ProgressLabel>{PIPELINE_COPY.detail.coverage.subIssues}</ProgressLabel>
+            <ProgressValue>
+              {() =>
+                PIPELINE_COPY.detail.coverage.progress(coverage.done, coverage.total)
+              }
+            </ProgressValue>
+          </Progress>
+
+          <div className="flex flex-col gap-2">
+            <p className="text-body font-medium">
+              {PIPELINE_COPY.detail.coverage.acceptance}
+            </p>
+            {criteria.length === 0 ? (
+              <p className="text-caption text-muted-foreground">
+                {prdDocId
+                  ? PIPELINE_COPY.detail.coverage.noCriteria
+                  : PIPELINE_COPY.detail.coverage.noPrd}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {criteria.map((criterion, index) => (
+                  <li key={`${criterion.text}-${index}`} className="flex flex-col gap-1">
+                    <div className="flex items-start gap-2">
+                      <Badge variant={criterion.done ? "default" : "outline"}>
+                        {criterion.covered
+                          ? criterion.done
+                            ? PIPELINE_COPY.detail.coverage.done
+                            : PIPELINE_COPY.detail.coverage.covered
+                          : PIPELINE_COPY.detail.coverage.uncovered}
+                      </Badge>
+                      <span className="text-body">{criterion.text}</span>
+                    </div>
+                    {criterion.issues.length > 0 ? (
+                      <div className="flex flex-wrap gap-2 pl-2">
+                        {criterion.issues.map((child) => (
+                          <AppLink
+                            key={child.id}
+                            href={paths.issueDetail(issueRouteRef(child))}
+                            className="text-caption text-muted-foreground hover:text-foreground"
+                          >
+                            {child.identifier}
+                          </AppLink>
+                        ))}
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
