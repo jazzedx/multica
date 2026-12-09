@@ -3432,6 +3432,11 @@ func (d *Daemon) resolveWorkspaceRepoURL(workspaceID, repoURL string) string {
 	if _, allowed := ws.taskRepoURLs[repoURL]; allowed {
 		return repoURL
 	}
+	for _, tokens := range ws.relayGitTokens {
+		if tokens[repoURL] != "" {
+			return repoURL
+		}
+	}
 	identity := repoIdentity(repoURL)
 	if registeredURL := repoURLForIdentity(ws.allowedRepoURLs, identity); registeredURL != "" {
 		return registeredURL
@@ -3462,11 +3467,11 @@ func repoURLForIdentity[V any](repos map[string]V, identity string) string {
 // stale while the caller runs git and filesystem work on each repo in turn,
 // which is exactly the window in which a workspace can re-attach one.
 //
-// It mirrors resolveWorkspaceRepoURL by unioning both sources: allowedRepoURLs
+// It mirrors resolveWorkspaceRepoURL by unioning its sources: allowedRepoURLs
 // (workspace-level bindings) and taskRepoURLs (project repos the server
-// surfaced through a task claim, which never appear in GetWorkspaceRepos).
-// Missing the second set would make the GC evict repos that tasks actively
-// check out.
+// surfaced through a task claim, which never appear in GetWorkspaceRepos),
+// plus the proxied URLs of running tasks. Missing either task set would make
+// the GC evict repos that tasks actively check out.
 //
 // Read from in-memory state on purpose. The alternative — asking the server
 // for each workspace's repo list during GC — would make a transient API
@@ -3492,6 +3497,13 @@ func (d *Daemon) repoBarePathIsLive(barePath string) bool {
 		for url := range ws.taskRepoURLs {
 			if matches(url) {
 				return true
+			}
+		}
+		for _, tokens := range ws.relayGitTokens {
+			for url := range tokens {
+				if matches(url) {
+					return true
+				}
 			}
 		}
 	}
@@ -9494,6 +9506,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			return TaskResult{}, fmt.Errorf("exclude runtime brief rule files from git: %w", err)
 		}
 	}
+	execenv.FoldGitConfigEnv(agentEnv, os.Environ())
 	if provider == "reasonix" {
 		reasonixStateHome, err := prepareReasonixTaskStateHome(d.cfg.Profile, task.RuntimeID, task.AgentID)
 		if err != nil {
