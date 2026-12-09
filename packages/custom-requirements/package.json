@@ -11,7 +11,8 @@
   "exports": {
     "./model": "./model.ts",
     "./coverage-panel": "./coverage-panel.tsx",
-    "./pipeline": "./pipeline/index.ts"
+    "./pipeline": "./pipeline/index.ts",
+    "./dispatch": "./dispatch/index.ts"
   },
   "dependencies": {
     "@multica/core": "workspace:*",
