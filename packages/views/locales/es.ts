@@ -25,6 +25,7 @@ import esUsage from "./es/usage.json";
 import esUi from "./es/ui.json";
 import esSquads from "./es/squads.json";
 import esOverview from "./es/overview.json";
+import esRequirements from "./es/requirements.json";
 import esBilling from "./es/billing.json";
 
 const resources: LocaleResources = {
@@ -54,6 +55,7 @@ const resources: LocaleResources = {
   ui: esUi,
   squads: esSquads,
   overview: esOverview,
+  requirements: esRequirements,
   billing: esBilling,
 };
 

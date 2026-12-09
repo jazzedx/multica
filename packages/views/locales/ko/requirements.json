@@ -1,0 +1,36 @@
+{
+  "wizard": {
+    "title": "새 요구사항",
+    "name": "요구사항 이름",
+    "priority": "우선순위",
+    "source": "출처",
+    "target_version": "목표 버전",
+    "research_title": "조사 제목",
+    "submit": "요구사항 만들기",
+    "submitting": "만드는 중...",
+    "not_seeded": "이 워크스페이스에는 요구사항 관리 기본 설정이 아직 없습니다. 관리자에게 요구사항 관리 백필을 요청하세요.",
+    "failed": "생성 실패: {{message}}",
+    "created": "요구사항을 만들었습니다",
+    "open_issue": "{{identifier}} 열기",
+    "open_prd": "PRD 열기",
+    "open_research": "조사 기록 열기"
+  },
+  "priority": {
+    "urgent": "긴급",
+    "high": "높음",
+    "medium": "보통",
+    "low": "낮음",
+    "none": "우선순위 없음"
+  },
+  "coverage": {
+    "title": "요구사항 커버리지",
+    "sub_issues": "하위 작업",
+    "progress": "{{done}} / {{total}}",
+    "acceptance": "인수 기준",
+    "covered": "커버됨",
+    "uncovered": "커버되지 않음",
+    "done": "완료",
+    "no_criteria": "PRD에 인수 기준이 아직 없습니다.",
+    "no_prd": "이 요구사항은 아직 PRD를 링크하지 않았습니다."
+  }
+}

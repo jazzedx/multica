@@ -1,0 +1,285 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import type { Issue, IssueProperty, Label } from "@multica/core/types";
+import {
+  acceptanceCoverage,
+  isRequirementIssue,
+  parseAcceptanceCriteria,
+  prdDocContent,
+  prdDocIdOf,
+  prdDocTitle,
+  requirementDescription,
+  requirementPropertyValues,
+  researchDocContent,
+  researchDocTitle,
+  resolveRequirementLabels,
+  resolveRequirementProperties,
+  sourceLabelName,
+  subIssueCoverage,
+  type RequirementDraft,
+} from "./model";
+
+const draft: RequirementDraft = {
+  title: "导出报表",
+  priority: "high",
+  source: "客户",
+  targetVersion: "v2.4",
+  researchTitle: "客户访谈",
+};
+
+function issue(over: Partial<Issue>): Issue {
+  return {
+    id: "issue-1",
+    identifier: "MUL-1",
+    status: "todo",
+    ...over,
+  } as Issue;
+}
+
+function property(over: Partial<IssueProperty>): IssueProperty {
+  return {
+    id: "prop-1",
+    name: "类型",
+    type: "select",
+    config: {},
+    ...over,
+  } as IssueProperty;
+}
+
+describe("titles and label names", () => {
+  it("derives the PRD and research doc titles from the requirement title", () => {
+    expect(prdDocTitle(draft)).toBe("导出报表 PRD");
+    expect(researchDocTitle(draft)).toBe("客户访谈");
+  });
+
+  it("falls back to the requirement title when no research title is given", () => {
+    expect(researchDocTitle({ ...draft, researchTitle: "" })).toBe("导出报表 调研");
+  });
+
+  it("names the source label the way the seeded catalog does", () => {
+    expect(sourceLabelName("客户")).toBe("来源:客户");
+    expect(sourceLabelName("用户反馈")).toBe("来源:用户反馈");
+  });
+});
+
+describe("doc content", () => {
+  it("links the research doc to the PRD that cites it", () => {
+    const content = researchDocContent(draft, prdDocTitle(draft), "doc-prd");
+    expect(content).toContain("# 客户访谈 原始调研记录");
+    expect(content).toContain("- 来源：客户");
+    expect(content).toContain("[导出报表 PRD](mention://doc/doc-prd)");
+    expect(content).toContain("## 可信度与局限");
+  });
+
+  it("leaves the research doc's PRD link empty until a PRD exists", () => {
+    const content = researchDocContent(draft, prdDocTitle(draft), null);
+    expect(content).not.toContain("mention://doc/");
+  });
+
+  it("links the PRD to its research doc and requirement issue", () => {
+    const content = prdDocContent(draft, "doc-research", "MUL-7");
+    expect(content).toContain("# 导出报表 PRD");
+    expect(content).toContain("[客户访谈](mention://doc/doc-research)");
+    expect(content).toContain("[MUL-7](mention://issue/MUL-7)");
+    expect(content).toContain("## 验收标准");
+    expect(content).toContain("- [ ] 标准 1");
+  });
+
+  it("keeps the PRD's mention slots empty before the links exist", () => {
+    const content = prdDocContent(draft, null, null);
+    expect(content).not.toContain("mention://");
+  });
+
+  it("writes the requirement description with the PRD link and source", () => {
+    const description = requirementDescription(draft, prdDocTitle(draft), "doc-prd");
+    expect(description).toContain("[导出报表 PRD](mention://doc/doc-prd)");
+    expect(description).toContain("来源：客户");
+    expect(description).toContain("目标版本：v2.4");
+  });
+
+  it("omits an empty target version", () => {
+    const description = requirementDescription({ ...draft, targetVersion: "" }, "PRD", "doc-prd");
+    expect(description).not.toContain("目标版本");
+  });
+});
+
+describe("label and property resolution", () => {
+  const labels: Label[] = [
+    { id: "l-req", name: "需求", color: "#3b82f6" } as Label,
+    { id: "l-customer", name: "来源:客户", color: "#6b7280" } as Label,
+    { id: "l-other", name: "来源:其他", color: "#6b7280" } as Label,
+  ];
+
+  it("finds the requirement and source labels", () => {
+    expect(resolveRequirementLabels(labels, "客户")).toEqual({
+      requirement: "l-req",
+      source: "l-customer",
+    });
+  });
+
+  it("reports a missing label instead of guessing one", () => {
+    expect(resolveRequirementLabels(labels, "工单")).toEqual({
+      requirement: "l-req",
+      source: undefined,
+    });
+    expect(resolveRequirementLabels([], "客户")).toEqual({
+      requirement: undefined,
+      source: undefined,
+    });
+  });
+
+  const definitions: IssueProperty[] = [
+    property({
+      id: "p-type",
+      name: "类型",
+      type: "select",
+      config: {
+        options: [
+          { id: "o-req", name: "需求", color: "#3b82f6" },
+          { id: "o-task", name: "任务", color: "#6b7280" },
+        ],
+      },
+    }),
+    property({
+      id: "p-source",
+      name: "来源",
+      type: "select",
+      config: { options: [{ id: "o-customer", name: "客户", color: "#6b7280" }] },
+    }),
+    property({ id: "p-version", name: "目标版本", type: "text" }),
+  ];
+
+  it("resolves the seeded property definitions and option ids", () => {
+    expect(resolveRequirementProperties(definitions, "客户")).toEqual({
+      typePropertyId: "p-type",
+      typeOptionId: "o-req",
+      sourcePropertyId: "p-source",
+      sourceOptionId: "o-customer",
+      targetVersionPropertyId: "p-version",
+    });
+  });
+
+  it("leaves a property unset when the workspace has none", () => {
+    expect(resolveRequirementProperties([], "客户")).toEqual({
+      typePropertyId: undefined,
+      typeOptionId: undefined,
+      sourcePropertyId: undefined,
+      sourceOptionId: undefined,
+      targetVersionPropertyId: undefined,
+    });
+  });
+
+  it("writes property values only for the definitions that exist", () => {
+    expect(
+      requirementPropertyValues(resolveRequirementProperties(definitions, "客户"), "v2.4"),
+    ).toEqual({
+      "p-type": "o-req",
+      "p-source": "o-customer",
+      "p-version": "v2.4",
+    });
+    expect(requirementPropertyValues(resolveRequirementProperties([], "客户"), "v2.4")).toEqual({});
+  });
+
+  it("skips an empty target version", () => {
+    expect(
+      requirementPropertyValues(resolveRequirementProperties(definitions, "客户"), ""),
+    ).toEqual({ "p-type": "o-req", "p-source": "o-customer" });
+  });
+});
+
+describe("sub-issue coverage", () => {
+  it("counts done sub-issues over the total", () => {
+    const coverage = subIssueCoverage([
+      issue({ id: "a", status: "done" }),
+      issue({ id: "b", status: "in_progress" }),
+      issue({ id: "c", status: "todo" }),
+    ]);
+    expect(coverage).toEqual({ total: 3, done: 1, ratio: 1 / 3 });
+  });
+
+  it("trusts the server status category over the status key", () => {
+    const coverage = subIssueCoverage([
+      issue({ id: "a", status: "shipped", status_category: "done" }),
+      issue({ id: "b", status: "done", status_category: "started" }),
+    ]);
+    expect(coverage).toEqual({ total: 2, done: 1, ratio: 0.5 });
+  });
+
+  it("does not count a cancelled sub-issue as done", () => {
+    expect(subIssueCoverage([issue({ status: "cancelled" })])).toEqual({
+      total: 1,
+      done: 0,
+      ratio: 0,
+    });
+  });
+
+  it("reports zero ratio for a requirement without sub-issues", () => {
+    expect(subIssueCoverage([])).toEqual({ total: 0, done: 0, ratio: 0 });
+  });
+});
+
+describe("acceptance criteria", () => {
+  const prd = `# 导出报表 PRD
+
+## 验收标准
+
+- [ ] 支持按时间范围导出 [MUL-2](mention://issue/MUL-2)
+- [x] 导出失败有提示 [MUL-3](mention://issue/MUL-3) [MUL-4](mention://issue/MUL-4)
+- [ ] 权限校验
+
+## 决策记录
+
+- [ ] 这不是验收标准 [MUL-9](mention://issue/MUL-9)
+`;
+
+  it("reads only the checklist under 验收标准", () => {
+    const criteria = parseAcceptanceCriteria(prd);
+    expect(criteria).toHaveLength(3);
+    expect(criteria[0]!.text).toBe("支持按时间范围导出");
+    expect(criteria[0]!.refs).toEqual(["MUL-2"]);
+    expect(criteria[1]!.checked).toBe(true);
+    expect(criteria[1]!.refs).toEqual(["MUL-3", "MUL-4"]);
+    expect(criteria[2]!.refs).toEqual([]);
+  });
+
+  it("returns nothing when the PRD has no acceptance section", () => {
+    expect(parseAcceptanceCriteria("# PRD\n\n## 背景\n")).toEqual([]);
+  });
+
+  it("matches mentioned sub-issues by identifier and by id", () => {
+    const children = [
+      issue({ id: "uuid-2", identifier: "MUL-2", status: "done" }),
+      issue({ id: "uuid-3", identifier: "MUL-3", status: "todo" }),
+      issue({ id: "uuid-4", identifier: "MUL-4", status: "done" }),
+    ];
+    const items = acceptanceCoverage(parseAcceptanceCriteria(prd), children);
+
+    expect(items[0]).toMatchObject({ covered: true, done: true });
+    expect(items[1]).toMatchObject({ covered: true, done: false });
+    expect(items[2]).toMatchObject({ covered: false, done: false, issues: [] });
+  });
+
+  it("keeps a criterion uncovered when it mentions an issue that is not a sub-issue", () => {
+    const items = acceptanceCoverage(parseAcceptanceCriteria(prd), []);
+    expect(items.every((item) => !item.covered)).toBe(true);
+  });
+});
+
+describe("requirement detection", () => {
+  it("reads the PRD doc id out of an issue description", () => {
+    expect(prdDocIdOf("PRD：[导出报表 PRD](mention://doc/doc-prd)")).toBe("doc-prd");
+    expect(prdDocIdOf("PRD：[导出报表 PRD](mention://doc/doc-prd)\n来源：客户")).toBe("doc-prd");
+  });
+
+  it("reports no PRD when the description links none", () => {
+    expect(prdDocIdOf("只有文字")).toBeNull();
+    expect(prdDocIdOf(null)).toBeNull();
+  });
+
+  it("recognizes a requirement by its 需求 label", () => {
+    expect(isRequirementIssue([{ id: "l", name: "需求" } as Label])).toBe(true);
+    expect(isRequirementIssue([{ id: "l", name: "来源:客户" } as Label])).toBe(false);
+    expect(isRequirementIssue([])).toBe(false);
+    expect(isRequirementIssue(undefined)).toBe(false);
+  });
+});

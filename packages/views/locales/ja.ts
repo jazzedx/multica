@@ -25,6 +25,7 @@ import jaUsage from "./ja/usage.json";
 import jaUi from "./ja/ui.json";
 import jaSquads from "./ja/squads.json";
 import jaOverview from "./ja/overview.json";
+import jaRequirements from "./ja/requirements.json";
 import jaBilling from "./ja/billing.json";
 
 const resources: LocaleResources = {
@@ -54,6 +55,7 @@ const resources: LocaleResources = {
   ui: jaUi,
   squads: jaSquads,
   overview: jaOverview,
+  requirements: jaRequirements,
   billing: jaBilling,
 };
 

@@ -25,6 +25,7 @@ import zhHansUsage from "./zh-Hans/usage.json";
 import zhHansUi from "./zh-Hans/ui.json";
 import zhHansSquads from "./zh-Hans/squads.json";
 import zhHansOverview from "./zh-Hans/overview.json";
+import zhHansRequirements from "./zh-Hans/requirements.json";
 import zhHansBilling from "./zh-Hans/billing.json";
 
 const resources: LocaleResources = {
@@ -54,6 +55,7 @@ const resources: LocaleResources = {
   ui: zhHansUi,
   squads: zhHansSquads,
   overview: zhHansOverview,
+  requirements: zhHansRequirements,
   billing: zhHansBilling,
 };
 

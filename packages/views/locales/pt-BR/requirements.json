@@ -1,0 +1,36 @@
+{
+  "wizard": {
+    "title": "Novo requisito",
+    "name": "Nome do requisito",
+    "priority": "Prioridade",
+    "source": "Origem",
+    "target_version": "Versão alvo",
+    "research_title": "Título da pesquisa",
+    "submit": "Criar requisito",
+    "submitting": "Criando...",
+    "not_seeded": "Este espaço de trabalho ainda não tem a configuração padrão de gestão de requisitos. Peça a um administrador para executar o preenchimento retroativo.",
+    "failed": "Falha ao criar: {{message}}",
+    "created": "Requisito criado",
+    "open_issue": "Abrir {{identifier}}",
+    "open_prd": "Abrir PRD",
+    "open_research": "Abrir registros de pesquisa"
+  },
+  "priority": {
+    "urgent": "Urgente",
+    "high": "Alta",
+    "medium": "Média",
+    "low": "Baixa",
+    "none": "Sem prioridade"
+  },
+  "coverage": {
+    "title": "Cobertura do requisito",
+    "sub_issues": "Subtarefas",
+    "progress": "{{done}} / {{total}}",
+    "acceptance": "Critérios de aceitação",
+    "covered": "Coberto",
+    "uncovered": "Não coberto",
+    "done": "Concluído",
+    "no_criteria": "O PRD ainda não tem critérios de aceitação.",
+    "no_prd": "Este requisito ainda não vincula um PRD."
+  }
+}

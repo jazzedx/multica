@@ -1,0 +1,36 @@
+{
+  "wizard": {
+    "title": "新建需求",
+    "name": "需求名称",
+    "priority": "优先级",
+    "source": "来源",
+    "target_version": "目标版本",
+    "research_title": "调研标题",
+    "submit": "创建需求",
+    "submitting": "创建中...",
+    "not_seeded": "当前工作区还没有需求管理默认配置。请联系管理员执行需求管理回填。",
+    "failed": "创建失败：{{message}}",
+    "created": "需求已创建",
+    "open_issue": "打开 {{identifier}}",
+    "open_prd": "打开 PRD",
+    "open_research": "打开调研记录"
+  },
+  "priority": {
+    "urgent": "紧急",
+    "high": "高",
+    "medium": "中",
+    "low": "低",
+    "none": "无优先级"
+  },
+  "coverage": {
+    "title": "需求覆盖率",
+    "sub_issues": "子任务",
+    "progress": "{{done}} / {{total}}",
+    "acceptance": "验收标准",
+    "covered": "已覆盖",
+    "uncovered": "未覆盖",
+    "done": "已完成",
+    "no_criteria": "PRD 还没有验收标准。",
+    "no_prd": "该需求还没有链接 PRD。"
+  }
+}
