@@ -115,6 +115,14 @@ export function useRevokeWorkspaceRelay(wsId: string) {
   });
 }
 
+export function useUpgradeWorkspaceRelay(wsId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.upgradeWorkspaceRelay(wsId, id),
+    onSettled: () => client.invalidateQueries({ queryKey: workspaceKeys.relays(wsId) }),
+  });
+}
+
 export function useDeleteWorkspaceRelay(wsId: string) {
   const client = useQueryClient();
   return useMutation({

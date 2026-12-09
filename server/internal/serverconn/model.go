@@ -1,4 +1,5 @@
-// Package serverconn implements read-only operations against configured server accounts.
+// Package serverconn implements operations against configured server accounts:
+// read-only inspection for every protocol and command execution over SSH.
 package serverconn
 
 import (
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -21,6 +23,14 @@ const (
 	maxEntries = 256
 	maxOutput  = 512 << 10
 	timeout    = 12 * time.Second
+
+	maxCommand    = 16 << 10
+	maxExecStdout = 256 << 10
+	maxExecStderr = 64 << 10
+	// DefaultExecSeconds and MaxExecSeconds bound one command. The maximum
+	// leaves room for connection setup inside a relay call's 90s deadline.
+	DefaultExecSeconds = 30
+	MaxExecSeconds     = 75
 )
 
 var (
@@ -114,9 +124,39 @@ func virtualPath(raw string) (string, error) {
 type Operation struct {
 	Operation string `json:"operation"`
 	Path      string `json:"path,omitempty"`
+	Command   string `json:"command,omitempty"`
+	Timeout   int    `json:"timeout_seconds,omitempty"`
+}
+
+func (o Operation) validExec() error {
+	if o.Path != "" || strings.TrimSpace(o.Command) == "" || len(o.Command) > maxCommand || !utf8.ValidString(o.Command) || strings.ContainsRune(o.Command, 0) || o.Timeout < 0 || o.Timeout > MaxExecSeconds {
+		return ErrOperation
+	}
+	return nil
+}
+
+// ExecDuration is how long the command itself may run.
+func (o Operation) ExecDuration() time.Duration {
+	if o.Timeout == 0 {
+		return DefaultExecSeconds * time.Second
+	}
+	return time.Duration(o.Timeout) * time.Second
+}
+
+func (o Operation) deadline() time.Duration {
+	if o.Operation == "exec" {
+		return o.ExecDuration() + 10*time.Second
+	}
+	return timeout
 }
 
 func (o Operation) Validate() error {
+	if o.Operation == "exec" {
+		return o.validExec()
+	}
+	if o.Command != "" || o.Timeout != 0 {
+		return ErrOperation
+	}
 	p, e := virtualPath(o.Path)
 	if e != nil {
 		return e
@@ -227,6 +267,9 @@ func executeWithTrust(ctx context.Context, t Target, secret string, o Operation,
 	if err := t.Validate(); err != nil {
 		return nil, err
 	}
+	if o.Operation == "exec" && t.Protocol != "ssh" {
+		return nil, ErrOperation
+	}
 	if !t.Transfer() {
 		if err := validateShellOperation(o); err != nil {
 			return nil, err
@@ -240,7 +283,7 @@ func executeWithTrust(ctx context.Context, t Target, secret string, o Operation,
 	if probe && secret != "" || !probe && secret == "" || len(secret) > 65536 || (!t.Secure() && strings.IndexFunc(secret, unicode.IsControl) >= 0) {
 		return nil, ErrConfig
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, o.deadline())
 	defer cancel()
 	addr := net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
 	c, e := dial(ctx, "tcp", addr)

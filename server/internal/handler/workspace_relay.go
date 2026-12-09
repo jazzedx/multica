@@ -1,12 +1,17 @@
 package handler
 
 import (
+	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
@@ -15,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	wire "github.com/multica-ai/multica/server/pkg/relayprotocol"
@@ -283,4 +289,70 @@ func (h *Handler) RelaySocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.RelaySessions.Connect(w, r, ws, id, hash)
+}
+
+// UpgradeWorkspaceRelay sends the server's CLI build to an online relay
+// station, which verifies and installs it and then restarts itself.
+func (h *Handler) UpgradeWorkspaceRelay(w http.ResponseWriter, r *http.Request) {
+	ws, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "id"), "workspace id")
+	if !ok {
+		return
+	}
+	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "relayID"), "relay id")
+	if !ok {
+		return
+	}
+	if h.RelaySessions == nil || h.RelayUpgradeArchive == nil {
+		writeError(w, 503, "relay upgrades are unavailable")
+		return
+	}
+	rows, err := h.Queries.ListWorkspaceRelays(r.Context(), db.ListWorkspaceRelaysParams{WorkspaceID: ws, RelayID: id})
+	if err != nil {
+		writeError(w, 500, "failed to load relay")
+		return
+	}
+	if len(rows) == 0 {
+		writeError(w, 404, "relay not found")
+		return
+	}
+	view := h.workspaceRelayView(rows[0])
+	if view.Status != "online" || view.Upgrade == nil || view.Upgrade.GOOS == "" {
+		writeError(w, 409, "relay is not online")
+		return
+	}
+	if view.Upgrade.Status == "current" {
+		writeError(w, 409, "relay already runs this server's build")
+		return
+	}
+	archive, sum, version, err := h.RelayUpgradeArchive(view.Upgrade.GOOS, view.Upgrade.GOARCH)
+	if err != nil || len(archive) > wire.MaxStationUpgradeBytes {
+		writeError(w, 404, "no relay build is available for "+view.Upgrade.GOOS+"/"+view.Upgrade.GOARCH)
+		return
+	}
+	req := relay.Request{Kind: "station", Operation: "upgrade", ResourceID: uuidToString(id), Target: view.Upgrade.GOOS + "/" + view.Upgrade.GOARCH, ContentLength: int64(len(archive)), ReleaseSHA256: sum, Auth: relay.Auth{Mode: "fixed"}}
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Minute)
+	defer cancel()
+	res, err := h.RelaySessions.Dispatch(ctx, uuidToString(ws), uuidToString(id), req, io.NopCloser(bytes.NewReader(archive)))
+	if err != nil {
+		writeError(w, 502, "relay did not respond")
+		return
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+	switch res.StatusCode {
+	case 200:
+		slog.Info("relay upgrade installed", "workspace_id", uuidToString(ws), "relay_id", uuidToString(id), "from", view.Upgrade.RunningVersion, "to", version)
+		writeJSON(w, 200, map[string]string{"status": "restarting", "target_release": version})
+	case 400, 403:
+		writeError(w, 409, "this relay version cannot be upgraded remotely; upgrade it once on its machine")
+	default:
+		var failure struct {
+			Error string `json:"error"`
+		}
+		msg := "relay upgrade failed"
+		if json.Unmarshal(data, &failure) == nil && failure.Error != "" {
+			msg = "relay upgrade failed: " + failure.Error
+		}
+		writeError(w, 502, msg)
+	}
 }

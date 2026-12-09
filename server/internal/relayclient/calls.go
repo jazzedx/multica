@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -31,6 +32,8 @@ type calls struct {
 	next                      int
 	http                      *http.Client
 	active                    chan struct{}
+	installed                 atomic.Pointer[string]
+	upgraded                  chan string
 }
 
 func (c *Client) newCalls(id identity) (*calls, error) {
@@ -48,7 +51,7 @@ func (c *Client) newCalls(id identity) (*calls, error) {
 		t.DialContext = serverconn.DialTarget
 		workspaceHTTP = &http.Client{Transport: t, CheckRedirect: client.CheckRedirect}
 	}
-	return &calls{trustWorkspaceConnections: resources.trustWorkspaceConnections, workspaceHTTP: workspaceHTTP, site: id, resources: resources.fixed, trustSSHKnownHosts: resources.trustSSHKnownHosts, seen: make(map[string]struct{}), http: client, active: make(chan struct{}, 8)}, nil
+	return &calls{trustWorkspaceConnections: resources.trustWorkspaceConnections, workspaceHTTP: workspaceHTTP, site: id, resources: resources.fixed, trustSSHKnownHosts: resources.trustSSHKnownHosts, seen: make(map[string]struct{}), http: client, active: make(chan struct{}, 8), upgraded: make(chan string, 1)}, nil
 }
 
 func (c *Client) invoke(ctx context.Context, group *sync.WaitGroup, state *calls, i relayprotocol.Invoke) {
@@ -117,7 +120,7 @@ func (c *Client) call(parent context.Context, state *calls, i relayprotocol.Invo
 		writeCallResult(ws, i.Operation, nil, errDenied)
 		return
 	}
-	if req.Kind == "mcp" && req.ContentLength > maxRPCInput {
+	if req.Kind == "mcp" && req.ContentLength > maxRPCInput || req.Kind == "station" && req.ContentLength > relayprotocol.MaxStationUpgradeBytes {
 		writeCallResult(ws, i.Operation, nil, errInvalid)
 		return
 	}
@@ -134,9 +137,16 @@ func (c *Client) call(parent context.Context, state *calls, i relayprotocol.Invo
 		defer res.Body.Close()
 	}
 	writeCallResult(ws, i.Operation, res, err)
+	if r.Kind == "station" {
+		state.announceUpgrade()
+	}
 }
 
 func (s *calls) resourceFor(i relayprotocol.Invoke, req relayprotocol.Request) (resource, bool) {
+	if i.Kind == "station" {
+		r, ok := s.stationResource(i, req)
+		return r, ok && r.accepts(i) && r.Target == req.Target
+	}
 	r, fixed := s.resources[i.ResourceID]
 	if !fixed {
 		switch {
@@ -191,6 +201,9 @@ func (s *calls) perform(ctx context.Context, r resource, req relayprotocol.Reque
 	if r.Kind == "server" {
 		return s.performServer(ctx, r, req, body)
 	}
+	if r.Kind == "station" {
+		return s.performUpgrade(ctx, req, body)
+	}
 	auth := req.Auth
 	if auth.Mode != "personal" && auth.Mode != "fixed" {
 		return nil, errDenied
@@ -218,7 +231,7 @@ func (s *calls) perform(ctx context.Context, r resource, req relayprotocol.Reque
 		return nil, errDenied
 	}
 	switch req.Operation {
-	case "fetch", "push":
+	case "fetch", "push", "merge_requests":
 	default:
 		if req.ContentLength > 0 {
 			return nil, errInvalid

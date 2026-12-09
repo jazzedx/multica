@@ -103,6 +103,33 @@ absent, you are not in the normal agent checkout path. When a project
 ref by default for the current task; an explicit
 `repo checkout <url> --ref <branch-or-sha>` overrides it.
 
+## Code hosts: Git and pull requests
+
+Repositories on a code host configured under Settings → Code (Gitea, Forgejo
+or GitLab) work in issue tasks and chats alike. When the runtime cannot reach
+the host, or the host is behind a relay, the task receives the repository as a
+`<server>/api/relay/git/...` URL with a short-lived credential already set for
+Git. Treat that URL as the repository: `git fetch`, `git pull`, `git push`,
+branches, tags and rebases all work through it, and `repo checkout` accepts
+either form. Never replace the remote with a URL that embeds a password or
+token, and never ask the user for one.
+
+Pull requests (Gitea, Forgejo) and merge requests (GitLab) use the same
+credential:
+
+```bash
+multica repo pr list [--state open|closed|merged|all]
+multica repo pr view <number>
+multica repo pr create --base main --title "..." [--head <branch>] [--body-file notes.md] [--delete-branch]
+multica repo pr merge <number> [--method merge|squash|rebase] [--delete-branch]
+```
+
+Run them inside the checkout, or pass `--repo <url>`. `--head` defaults to the
+current branch, so push it first. In a task only the repositories of the task's
+project are allowed. Output is JSON; an error carries the code host's own
+reason, such as a merge conflict or a missing approval. `rebase` merges exist
+on Gitea and Forgejo only; GitLab applies the project's merge method.
+
 ## Task CLI boundary
 
 The daemon injects a task-scoped `mat_` credential for Multica API commands and

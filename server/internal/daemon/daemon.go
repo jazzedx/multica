@@ -392,9 +392,11 @@ type workspaceState struct {
 	allowedRepoURLs map[string]struct{}
 	taskRepoURLs    map[string]struct{}
 	relayGitTokens  map[string]map[string]string
-	taskRepoRefs    map[string]map[string]string // taskID -> repo URL -> checkout ref
-	settings        json.RawMessage              // workspace settings (JSONB)
-	repoRefreshMu   contextLock
+	// relayGitUpstreams: taskID -> proxied repo URL -> configured code-host URL
+	relayGitUpstreams map[string]map[string]string
+	taskRepoRefs      map[string]map[string]string // taskID -> repo URL -> checkout ref
+	settings          json.RawMessage              // workspace settings (JSONB)
+	repoRefreshMu     contextLock
 	// coAuthorPublishMu serializes publication of the Co-authored-by verdict
 	// for this workspace. Unlike the fields above it is NOT guarded by
 	// Daemon.mu: it exists precisely so the verdict can be read and written as

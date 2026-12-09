@@ -252,6 +252,7 @@ func (h *Handler) serverDraft(w http.ResponseWriter, r *http.Request, ws string,
 var serverSlots = make(chan struct{}, 32)
 var errServerBusy = errors.New("server connections busy")
 var errRelaySSHHostUntrusted = errors.New("SSH host is not trusted by the relay")
+var errRelayUpgradeRequired = errors.New("the relay station rejected the command; stations older than this server cannot run commands and must be upgraded")
 
 func (h *Handler) runServer(ctx context.Context, s savedServer, secret string, o serverconn.Operation) (any, error) {
 	select {
@@ -278,6 +279,8 @@ func serverFailure(w http.ResponseWriter, e error, admin bool) {
 		writeError(w, http.StatusForbidden, errRelaySSHHostUntrusted.Error())
 	case errors.Is(e, errServerBusy):
 		writeError(w, 429, e.Error())
+	case errors.Is(e, errRelayUpgradeRequired):
+		writeError(w, 502, e.Error())
 	default:
 		writeError(w, 502, "remote operation unavailable")
 	}

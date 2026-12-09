@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func loopDial(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -73,7 +74,9 @@ func TestSSHAndSFTP(t *testing.T) {
 			t.Fatalf("%s key exchange did not return the unauthenticated fingerprint: %v", protocol, err)
 		}
 	}
-	run := func(op, p string) (any, error) { return execute(ctx, target, "fixture-pw", Operation{op, p}, loopDial) }
+	run := func(op, p string) (any, error) {
+		return execute(ctx, target, "fixture-pw", Operation{Operation: op, Path: p}, loopDial)
+	}
 	_, e = run("test", "")
 	var key *HostKey
 	if !errors.As(e, &key) || key.Fingerprint != ssh.FingerprintSHA256(signer.PublicKey()) {
@@ -133,6 +136,49 @@ func TestSSHAndSFTP(t *testing.T) {
 	v, e = run("sample", "")
 	if e != nil || v.(Sample).Reason != "file_transfer_only" {
 		t.Fatal(v, e)
+	}
+	if _, e = execute(ctx, target, "fixture-pw", Operation{Operation: "exec", Command: "fixture-fail"}, loopDial); !errors.Is(e, ErrOperation) {
+		t.Fatalf("sftp exec: %v", e)
+	}
+}
+
+func TestSSHExec(t *testing.T) {
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := ssh.ServerConfig{PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) { return nil, nil }}
+	cfg.AddHostKey(signer)
+	ln := startTestSSHServer(t, &cfg)
+	target := Target{Name: "fixture", Protocol: "ssh", Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port, Username: "fixture", AuthType: "password", Fingerprint: ssh.FingerprintSHA256(signer.PublicKey())}
+	v, err := execute(t.Context(), target, "pw", Operation{Operation: "exec", Command: "fixture-fail"}, loopDial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := v.(ExecResult); r.ExitCode != 3 || r.Stdout != "partial\n" || r.Stderr != "boom\n" || r.TimedOut {
+		t.Fatalf("exec result %+v", r)
+	}
+	start := time.Now()
+	v, err = execute(t.Context(), target, "pw", Operation{Operation: "exec", Command: "fixture-hang", Timeout: 1}, loopDial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := v.(ExecResult); !r.TimedOut || r.ExitCode != -1 || r.Stdout != "started\n" || time.Since(start) > 5*time.Second {
+		t.Fatalf("timeout result %+v after %v", r, time.Since(start))
+	}
+	telnet := target
+	telnet.Protocol, telnet.Fingerprint = "telnet", ""
+	for _, op := range []Operation{{Operation: "exec"}, {Operation: "exec", Command: "x", Path: "/"}, {Operation: "exec", Command: "x", Timeout: MaxExecSeconds + 1}, {Operation: "list", Path: "/", Command: "x"}} {
+		if op.Validate() == nil {
+			t.Fatalf("accepted %+v", op)
+		}
+	}
+	if _, err := execute(t.Context(), telnet, "pw", Operation{Operation: "exec", Command: "id"}, loopDial); !errors.Is(err, ErrOperation) {
+		t.Fatalf("telnet exec: %v", err)
 	}
 }
 
@@ -260,6 +306,18 @@ func startTestSSHServer(t *testing.T, cfg *ssh.ServerConfig) net.Listener {
 									output = "meminfo\nuptime\n"
 								case procReads["/uptime"]:
 									output = "10.25 9.00\n"
+								case "fixture-fail":
+									r.Reply(true, nil)
+									io.WriteString(chanIO, "partial\n")
+									io.WriteString(chanIO.Stderr(), "boom\n")
+									chanIO.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{3}))
+									return
+								case "fixture-hang":
+									r.Reply(true, nil)
+									io.WriteString(chanIO, "started\n")
+									for range requests {
+									}
+									return
 								default:
 									r.Reply(false, nil)
 									return

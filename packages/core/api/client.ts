@@ -6426,6 +6426,10 @@ export class ApiClient {
     await this.fetch(`/api/workspaces/${wsId}/relays/${encodeURIComponent(relayId)}`, { method: "DELETE" });
   }
 
+  async upgradeWorkspaceRelay(wsId: string, relayId: string): Promise<{ status: string; target_release?: string }> {
+    return this.fetch(`/api/workspaces/${encodeURIComponent(wsId)}/relays/${encodeURIComponent(relayId)}/upgrade`, { method: "POST" });
+  }
+
   async deleteWorkspaceRelay(wsId: string, relayId: string): Promise<void> {
     await this.fetch(`/api/workspaces/${encodeURIComponent(wsId)}/relays/${encodeURIComponent(relayId)}/record`, { method: "DELETE" });
   }

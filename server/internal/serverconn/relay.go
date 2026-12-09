@@ -14,7 +14,9 @@ func (t Target) RelayResourceID() string {
 }
 
 type RelayCall struct {
-	Target Target `json:"target"`
-	Path   string `json:"path,omitempty"`
-	Secret string `json:"secret"`
+	Target  Target `json:"target"`
+	Path    string `json:"path,omitempty"`
+	Command string `json:"command,omitempty"`
+	Timeout int    `json:"timeout_seconds,omitempty"`
+	Secret  string `json:"secret"`
 }

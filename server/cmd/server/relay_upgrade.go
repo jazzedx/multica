@@ -109,3 +109,11 @@ func relayUpgradeStatus(report wire.RuntimeReport) (status, target string) {
 	}
 	return "unknown", version
 }
+
+func relayUpgradeArchive(goos, goarch string) ([]byte, string, string, error) {
+	packed, err := loadServerCLIRelease(goos, goarch)
+	if err != nil {
+		return nil, "", "", err
+	}
+	return packed.archive, packed.release.SHA256, packed.release.Version, nil
+}

@@ -400,6 +400,9 @@ type TaskCancellationActor struct {
 
 type AgentTaskResponse struct {
 	RelayGitTokens map[string]string `json:"relay_git_tokens,omitempty"`
+	// RelayGitUpstreams maps each proxied repository URL to the configured
+	// code-host URL it stands for, so the daemon also resolves the latter.
+	RelayGitUpstreams map[string]string `json:"relay_git_upstreams,omitempty"`
 	// Restricted marks a run on an issue in a private project the caller
 	// cannot see (MUL-8472): only identity, status, timing and usage remain.
 	Restricted bool `json:"restricted,omitempty"`

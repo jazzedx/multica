@@ -139,7 +139,7 @@ func TestKnownHostStationCall(t *testing.T) {
 	metadata.Query = "unexpected"
 	invoke(enabled, metadata, call, 403, "")
 	metadata = req
-	metadata.Operation = "exec"
+	metadata.Operation = "shell"
 	invoke(enabled, metadata, call, 403, "")
 	pinned := target
 	pinned.Fingerprint = ssh.FingerprintSHA256(key)

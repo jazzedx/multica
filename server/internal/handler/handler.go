@@ -227,8 +227,10 @@ type RuntimeRecoveryNotifier interface {
 }
 
 type Handler struct {
-	RelaySessions          *relay.Sessions
-	RelayUpgradeStatus     func(wire.RuntimeReport) (status, target string)
+	RelaySessions      *relay.Sessions
+	RelayUpgradeStatus func(wire.RuntimeReport) (status, target string)
+	// RelayUpgradeArchive returns the server's CLI archive for a platform.
+	RelayUpgradeArchive    func(goos, goarch string) (archive []byte, sha256, version string, err error)
 	PoissonAccounts        *poissonaccount.Store
 	InboxReads             *inboxread.Guard
 	InboxTrimmer           *inbox.Trimmer // nil leaves inboxes untrimmed

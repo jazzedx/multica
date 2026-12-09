@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/multica-ai/multica/server/internal/pullrequest"
 	"github.com/multica-ai/multica/server/internal/serverconn"
 	"github.com/multica-ai/multica/server/pkg/relayprotocol"
 )
@@ -93,6 +94,8 @@ func ValidWorkspaceRequest(r relayprotocol.Request) bool {
 		return r.ContentLength == 0 && validProject(r.Repository)
 	case Fetch, Push:
 		return r.ContentLength >= -1 && validProject(r.Repository)
+	case MergeRequests:
+		return !r.VersionTwo && r.ContentLength > 0 && r.ContentLength <= pullrequest.MaxRequestBytes && validProject(r.Repository)
 	}
 	return false
 }

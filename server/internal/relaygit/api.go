@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/multica-ai/multica/server/internal/pullrequest"
 )
 
 type Request struct {
@@ -24,6 +26,7 @@ const (
 	RepositoryActivity Operation = "repository_activity"
 	WhoAmI             Operation = "whoami"
 	ListProjects       Operation = "list_projects"
+	MergeRequests      Operation = "merge_requests"
 )
 
 // Perform uses an instance selected by the host's resource configuration.
@@ -39,7 +42,7 @@ func Perform(ctx context.Context, client *http.Client, instance *url.URL, input 
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
-	case WhoAmI, ListProjects, DiscoverFetch, DiscoverPush, Fetch, Push:
+	case WhoAmI, ListProjects, DiscoverFetch, DiscoverPush, Fetch, Push, MergeRequests:
 		if input.ActivityPath != "" {
 			return nil, errors.New("unexpected GitLab activity path")
 		}
@@ -59,6 +62,9 @@ func Perform(ctx context.Context, client *http.Client, instance *url.URL, input 
 		scope := "read_api read_repository"
 		if input.Operation == Push || input.Operation == DiscoverPush {
 			scope = "read_api write_repository"
+		}
+		if input.Operation == MergeRequests {
+			scope = "api"
 		}
 		data, err := apiRequest(ctx, &scoped, instance.JoinPath("oauth/token"), "", url.Values{"grant_type": {"password"}, "username": {input.Username}, "password": {input.Secret}, "scope": {scope}})
 		if err != nil {
@@ -101,6 +107,12 @@ func Perform(ctx context.Context, client *http.Client, instance *url.URL, input 
 		}
 		return activityGET(ctx, &scoped, instance, input, credential)
 	}
+	if input.Operation == MergeRequests {
+		if cleanup != nil {
+			defer cleanup()
+		}
+		return mergeRequests(ctx, &scoped, instance, credential, input.Repository, body)
+	}
 	if input.Operation == ListProjects || input.Operation == WhoAmI {
 		if cleanup != nil {
 			defer cleanup()
@@ -129,6 +141,36 @@ func Perform(ctx context.Context, client *http.Client, instance *url.URL, input 
 		}
 	}
 	return res, err
+}
+
+func mergeRequests(ctx context.Context, client *http.Client, instance *url.URL, credential, project string, body io.Reader) (*http.Response, error) {
+	if body == nil || !validProject(project) {
+		return nil, errors.New("invalid GitLab merge request")
+	}
+	raw, err := io.ReadAll(io.LimitReader(body, pullrequest.MaxRequestBytes+1))
+	if err != nil || len(raw) > pullrequest.MaxRequestBytes {
+		return nil, errors.New("invalid GitLab merge request")
+	}
+	var req pullrequest.Request
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&req) != nil || req.Validate() != nil {
+		return nil, errors.New("invalid GitLab merge request")
+	}
+	result, err := pullrequest.GitLab(ctx, client, instance, credential, project, req)
+	var upstream *pullrequest.UpstreamError
+	if errors.As(err, &upstream) {
+		data, _ := json.Marshal(map[string]string{"error": upstream.Error()})
+		return &http.Response{StatusCode: upstream.Status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(data)), ContentLength: int64(len(data))}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		return nil, err
+	}
+	return jsonResponse(data), nil
 }
 
 func asciiEqualFold(a, b string) bool {

@@ -66,7 +66,7 @@ func TestTelnetActualOperations(t *testing.T) {
 		}
 		fmt.Fprintf(c, "%s\r\nstart%s\r\n%s\r\nend%s 0\r\n", cmd, m[1], out, m[1])
 	})
-	for _, o := range []Operation{{"test", ""}, {"list", "/"}, {"read", "uptime"}, {"sample", ""}} {
+	for _, o := range []Operation{{Operation: "test"}, {Operation: "list", Path: "/"}, {Operation: "read", Path: "uptime"}, {Operation: "sample"}} {
 		v, e := execute(context.Background(), target, "test-pw", o, loopDial)
 		if e != nil {
 			t.Fatal(o, e)
@@ -86,7 +86,7 @@ func TestTelnetActualOperations(t *testing.T) {
 			}
 		}
 	}
-	if _, e := execute(context.Background(), target, "bad", Operation{"test", ""}, loopDial); e == nil {
+	if _, e := execute(context.Background(), target, "bad", Operation{Operation: "test"}, loopDial); e == nil {
 		t.Fatal("bad telnet credential accepted")
 	}
 }
@@ -144,7 +144,7 @@ func TestFTPActualOperations(t *testing.T) {
 			fmt.Fprintf(c, "%s\r\n", reply)
 		}
 	})
-	for _, o := range []Operation{{"test", ""}, {"list", "/"}, {"read", "/report.txt"}, {"sample", ""}} {
+	for _, o := range []Operation{{Operation: "test"}, {Operation: "list", Path: "/"}, {Operation: "read", Path: "/report.txt"}, {Operation: "sample"}} {
 		v, e := execute(context.Background(), target, "test-pw", o, loopDial)
 		if e != nil {
 			t.Fatal(o, e)
@@ -164,10 +164,10 @@ func TestFTPActualOperations(t *testing.T) {
 			}
 		}
 	}
-	if _, e := execute(context.Background(), target, "bad", Operation{"test", ""}, loopDial); e == nil {
+	if _, e := execute(context.Background(), target, "bad", Operation{Operation: "test"}, loopDial); e == nil {
 		t.Fatal("bad ftp credential accepted")
 	}
-	if _, e := execute(context.Background(), target, "test-pw", Operation{"read", "/link"}, loopDial); e == nil {
+	if _, e := execute(context.Background(), target, "test-pw", Operation{Operation: "read", Path: "/link"}, loopDial); e == nil {
 		t.Fatal("accepted symlink")
 	}
 }

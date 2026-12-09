@@ -14,6 +14,7 @@ import {
   useDeleteWorkspaceRelay,
   useRegisterWorkspaceRelay,
   useRevokeWorkspaceRelay,
+  useUpgradeWorkspaceRelay,
 } from "@multica/core/workspace/mutations";
 import { useServers } from "@multica/core/resources";
 import { vcsConnectionsOptions } from "@multica/core/vcs";
@@ -195,7 +196,7 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
                   label={<span className="break-words">{r.name}</span>}
                   description={<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span>{[r.platform, t(($) => $.relays[r.status])].filter(Boolean).join(" · ")}</span>
-                    {(r.status === "online" || r.status === "offline") && <RelayUpgrade site={r} />}
+                    {(r.status === "online" || r.status === "offline") && <RelayUpgrade wsId={wsId} site={r} canManage={canManage} />}
                   </div>}
                 >
                   <SettingsCopyButton value={r.id} label={t(($) => $.relays.copy_relay_id, { name: r.name })} />
@@ -243,9 +244,22 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
   );
 }
 
-function RelayUpgrade({ site }: { site: WorkspaceRelay }) {
+function RelayUpgrade({ wsId, site, canManage }: { wsId: string; site: WorkspaceRelay; canManage: boolean }) {
   const { t } = useT("settings");
   const upgrade = site.upgrade;
+  const remote = useUpgradeWorkspaceRelay(wsId);
+  const [remoteError, setRemoteError] = useState("");
+  const remoteAvailable = canManage && site.status === "online" && Boolean(upgrade?.goos) && Boolean(upgrade?.target_release);
+  async function upgradeRemotely() {
+    setRemoteError("");
+    try {
+      await remote.mutateAsync(site.id);
+      toast.success(t(($) => $.relays.upgrade_remote_started, { name: site.name }));
+    } catch (ex) {
+      const detail = ex instanceof Error ? ex.message : "";
+      setRemoteError(detail ? `${t(($) => $.relays.upgrade_remote_failed)}: ${detail}` : t(($) => $.relays.upgrade_remote_failed));
+    }
+  }
   const version = upgrade?.running_version ?? t(($) => $.relays.version_unknown);
   if (upgrade?.status === "current") return <span>{version}</span>;
   const outdated = upgrade?.status === "outdated";
@@ -263,6 +277,17 @@ function RelayUpgrade({ site }: { site: WorkspaceRelay }) {
               {[t(($) => $.relays[site.status]), version, upgrade?.target_release && t(($) => $.relays.upgrade_target, { version: upgrade.target_release })].filter(Boolean).join(" · ")}
             </DialogDescription>
           </DialogHeader>
+          {remoteAvailable && (
+            <div className="flex flex-col gap-2 rounded-md border p-3">
+              <p className="text-caption text-muted-foreground">{t(($) => $.relays.upgrade_remote_hint)}</p>
+              {remoteError && <p role="alert" className="text-caption text-destructive">{remoteError}</p>}
+              <div>
+                <Button type="button" size="sm" disabled={remote.isPending} aria-busy={remote.isPending} onClick={() => void upgradeRemotely()}>
+                  {remote.isPending ? t(($) => $.relays.loading) : t(($) => $.relays.upgrade_remote)}
+                </Button>
+              </div>
+            </div>
+          )}
           <UpgradeCommands platform={upgrade?.goos ?? site.platform} relayId={site.id} />
         </DialogContent>
       </Dialog>

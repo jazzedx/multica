@@ -81,7 +81,7 @@ func TestServerResourceRequiresExactBinding(t *testing.T) {
 	if _, err := loadResources(dir); err == nil {
 		t.Fatal("duplicate station resource accepted")
 	}
-	if site.accepts(relayprotocol.Invoke{ResourceID: id, Kind: "server", Operation: "exec"}) {
+	if site.accepts(relayprotocol.Invoke{ResourceID: id, Kind: "server", Operation: "shell"}) {
 		t.Fatal("unscoped operation accepted")
 	}
 }

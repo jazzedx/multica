@@ -130,7 +130,7 @@ func (h *Handler) relayMemberIssueRerunPrincipalFromTask(ctx context.Context, ta
 	run := bound
 	run.User = uuidToString(task.OriginatorUserID)
 	run.Issue = uuidToString(task.IssueID)
-	return h.acceptPoissonRun(ctx, run)
+	return h.acceptRelayIssueRun(ctx, run)
 }
 
 // relayIssueCommentPrincipalFromTask authorizes personal relay for a
@@ -163,7 +163,7 @@ func (h *Handler) relayIssueCommentPrincipalFromTask(ctx context.Context, task d
 	run := bound
 	run.User = uuidToString(task.OriginatorUserID)
 	run.Issue = uuidToString(task.IssueID)
-	return h.acceptPoissonRun(ctx, run)
+	return h.acceptRelayIssueRun(ctx, run)
 }
 
 // relayPersonalPrincipalForBroker revalidates personal relay MCP/Git callers with
@@ -202,7 +202,7 @@ func (h *Handler) relayDelegatedIssuePrincipalFromTask(ctx context.Context, task
 	run := bound
 	run.User = uuidToString(task.AccountableUserID)
 	run.Issue = uuidToString(task.IssueID)
-	return h.acceptPoissonRun(ctx, run)
+	return h.acceptRelayIssueRun(ctx, run)
 }
 
 // Use the writer for a fresh view on every RPC. Check the authenticated
@@ -285,6 +285,12 @@ const memberRelayIssueRerunEvidence = `
  AND t.trigger_evidence_ref_id=COALESCE(i.id, t.issue_id)
  AND i.id IS NOT NULL AND i.assignee_type='agent' AND i.assignee_id=a.id`
 
+// relayEvidenceClause strips the leading "AND" from an evidence fragment so
+// fragments can be OR-ed together.
+func relayEvidenceClause(fragment string) string {
+	return strings.TrimPrefix(strings.TrimSpace(fragment), "AND ")
+}
+
 func (h *Handler) poissonIssueRun(ctx context.Context, taskID string, requireDirectMember bool) (poissonRun, bool) {
 	var run poissonRun
 	var projectID, ownerID pgtype.UUID
@@ -297,7 +303,7 @@ func (h *Handler) poissonIssueRun(ctx context.Context, taskID string, requireDir
 		AND t.channel_context_revision IS NULL
 		AND NOT EXISTS (SELECT 1 FROM channel_task_delivery d WHERE d.task_id=t.id)`
 	if requireDirectMember {
-		query += ` AND ((` + strings.TrimPrefix(directRelayIssueEvidence, " AND ") + `) OR (` + strings.TrimPrefix(delegatedRelayIssueEvidence, " AND ") + `) OR (` + strings.TrimPrefix(memberRelayIssueRerunEvidence, " AND ") + `))`
+		query += ` AND ((` + relayEvidenceClause(directRelayIssueEvidence) + `) OR (` + relayEvidenceClause(delegatedRelayIssueEvidence) + `) OR (` + relayEvidenceClause(memberRelayIssueRerunEvidence) + `))`
 	}
 	err := h.DB.QueryRow(ctx, query, taskID).Scan(&run.Task, &run.User, &run.Workspace, &run.Agent, &run.Issue, &run.Runtime, &run.Dispatch, &projectID, &ownerID)
 	if err != nil {
@@ -312,6 +318,18 @@ func (h *Handler) poissonIssueRun(ctx context.Context, taskID string, requireDir
 func (h *Handler) relayProjectVisible(ctx context.Context, run poissonRun, projectID, ownerID pgtype.UUID) bool {
 	hidden, err := projectaccess.ForPrincipals(ctx, h.Queries, parseUUID(run.Workspace), parseUUID(run.User), ownerID)
 	return err == nil && hidden.CanSeeProject(projectID)
+}
+
+// acceptRelayIssueRun applies poissonIssueRun's project visibility check to a
+// principal resolved from the task row, then accepts it.
+func (h *Handler) acceptRelayIssueRun(ctx context.Context, run poissonRun) (poissonRun, bool) {
+	var projectID, ownerID pgtype.UUID
+	err := h.DB.QueryRow(ctx, `SELECT i.project_id, a.owner_id FROM issue i JOIN agent a ON a.id=$3 AND a.workspace_id=i.workspace_id
+		WHERE i.id=$1 AND i.workspace_id=$2`, run.Issue, run.Workspace, run.Agent).Scan(&projectID, &ownerID)
+	if err != nil || !h.relayProjectVisible(ctx, run, projectID, ownerID) {
+		return poissonRun{}, false
+	}
+	return h.acceptPoissonRun(ctx, run)
 }
 
 func (h *Handler) acceptPoissonRun(ctx context.Context, run poissonRun) (poissonRun, bool) {
@@ -619,7 +637,7 @@ var wikiSpec = map[string]struct {
 }
 
 func (g *poissonQueryGateway) call(ctx context.Context, run poissonRun, name string, args map[string]json.RawMessage) (string, bool) {
-	if g.dispatch == nil {
+	if g.dispatch == nil || run.Runtime != g.runtimeID && run.Egress != g.runtimeID {
 		return "Private runtime unavailable.", false
 	}
 	if name == syncPreview || name == syncPublish {

@@ -182,9 +182,11 @@ func (r resource) accepts(i relayprotocol.Invoke) bool {
 		return relayprotocol.IsServerOperation(i.Operation)
 	case "mcp":
 		return i.Operation == "rpc"
+	case "station":
+		return i.Operation == "upgrade"
 	case "gitlab":
 		switch i.Operation {
-		case "whoami", "list_projects", "repository_activity", "discover_fetch", "discover_push", "fetch", "push":
+		case "whoami", "list_projects", "repository_activity", "discover_fetch", "discover_push", "fetch", "push", "merge_requests":
 			return true
 		}
 	}

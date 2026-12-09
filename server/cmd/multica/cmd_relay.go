@@ -100,5 +100,14 @@ func runRelay(cmd *cobra.Command, args []string) error {
 	if errors.Is(err, context.Canceled) {
 		return nil
 	}
+	var upgraded *relayclient.UpgradeInstalled
+	if errors.As(err, &upgraded) {
+		fmt.Fprintln(cmd.ErrOrStderr(), "relay upgraded remotely; restarting")
+		cancel()
+		if err := restartRelay(upgraded.Path); err != nil {
+			return fmt.Errorf("restart upgraded relay: %w", err)
+		}
+		return nil
+	}
 	return err
 }

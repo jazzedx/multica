@@ -11,6 +11,8 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 func validatePrivateKey(secret string) error { _, e := ssh.ParsePrivateKey([]byte(secret)); return e }
@@ -102,6 +104,12 @@ func executeKnownHostSSH(ctx context.Context, t Target, secret string, o Operati
 }
 
 func validateShellOperation(o Operation) error {
+	if o.Operation == "exec" {
+		return o.validExec()
+	}
+	if o.Command != "" || o.Timeout != 0 {
+		return ErrOperation
+	}
 	p, err := virtualPath(o.Path)
 	if err != nil {
 		return err
@@ -191,6 +199,9 @@ func useSSH(ctx context.Context, c net.Conn, t Target, secret string, o Operatio
 		}
 		defer fs.Close()
 		return sftpOp(ctx, fs, t, o)
+	}
+	if o.Operation == "exec" {
+		return runExec(ctx, client, o)
 	}
 	return shellOp(t, o, func(cmd string) ([]byte, error) {
 		sess, e := client.NewSession()
@@ -315,4 +326,84 @@ func sftpOp(ctx context.Context, fs *sftp.Client, t Target, o Operation) (any, e
 		return readFile(f)
 	}
 	return nil, ErrOperation
+}
+
+// ExecResult is the outcome of one command. ExitCode is -1 when the command
+// timed out or ended without reporting a status.
+type ExecResult struct {
+	ExitCode        int    `json:"exit_code"`
+	Stdout          string `json:"stdout"`
+	Stderr          string `json:"stderr"`
+	StdoutTruncated bool   `json:"stdout_truncated,omitempty"`
+	StderrTruncated bool   `json:"stderr_truncated,omitempty"`
+	TimedOut        bool   `json:"timed_out,omitempty"`
+}
+
+type cappedBuffer struct {
+	mu        sync.Mutex
+	buf       bytes.Buffer
+	max       int
+	truncated bool
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	room := c.max - c.buf.Len()
+	if len(p) > room {
+		c.truncated = true
+		p = p[:max(room, 0)]
+	}
+	c.buf.Write(p)
+	return len(p), nil
+}
+
+func (c *cappedBuffer) text() (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return strings.ToValidUTF8(c.buf.String(), "\uFFFD"), c.truncated
+}
+
+func runExec(ctx context.Context, client *ssh.Client, o Operation) (any, error) {
+	sess, err := client.NewSession()
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	defer sess.Close()
+	stdout, stderr := &cappedBuffer{max: maxExecStdout}, &cappedBuffer{max: maxExecStderr}
+	sess.Stdout, sess.Stderr = stdout, stderr
+	if err := sess.Start(o.Command); err != nil {
+		return nil, ErrUnavailable
+	}
+	done := make(chan error, 1)
+	go func() { done <- sess.Wait() }()
+	timer := time.NewTimer(o.ExecDuration())
+	defer timer.Stop()
+	var result ExecResult
+	select {
+	case err = <-done:
+	case <-timer.C:
+		result.TimedOut = true
+		_ = sess.Signal(ssh.SIGKILL)
+		_ = sess.Close()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+	case <-ctx.Done():
+		return nil, ErrUnavailable
+	}
+	var exit *ssh.ExitError
+	switch {
+	case result.TimedOut:
+		result.ExitCode = -1
+	case err == nil:
+	case errors.As(err, &exit):
+		result.ExitCode = exit.ExitStatus()
+	default:
+		result.ExitCode = -1
+	}
+	result.Stdout, result.StdoutTruncated = stdout.text()
+	result.Stderr, result.StderrTruncated = stderr.text()
+	return result, nil
 }

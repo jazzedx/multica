@@ -9,11 +9,12 @@ import (
 )
 
 func TestRelayClaimBoundToTaskDispatchSkew(t *testing.T) {
-	run := poissonRun{Task: "task-1", Agent: "agent-1", Runtime: "runtime-1", Dispatch: 1796717041946654}
+	agent, runtime := "02000000-0000-0000-0000-000000000001", "03000000-0000-0000-0000-000000000001"
+	run := poissonRun{Task: "task-1", Agent: agent, Runtime: runtime, Dispatch: 1796717041946654}
 	task := db.AgentTaskQueue{
 		ID:        parseUUID("01000000-0000-0000-0000-000000000001"),
-		AgentID:   parseUUID("agent-1"),
-		RuntimeID: parseUUID("runtime-1"),
+		AgentID:   parseUUID(agent),
+		RuntimeID: parseUUID(runtime),
 		DispatchedAt: pgtype.Timestamptz{
 			Valid: true,
 			Time:  time.Unix(0, 1796717041946654*1000), // differs by rounding path but same micro
@@ -22,7 +23,7 @@ func TestRelayClaimBoundToTaskDispatchSkew(t *testing.T) {
 	if !relayClaimBoundToTask(task, run) {
 		t.Fatal("expected binding to accept matching runtime and agent")
 	}
-	task.RuntimeID = parseUUID("other")
+	task.RuntimeID = parseUUID("03000000-0000-0000-0000-000000000002")
 	if relayClaimBoundToTask(task, run) {
 		t.Fatal("expected runtime mismatch to reject binding")
 	}

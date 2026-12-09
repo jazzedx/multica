@@ -24,12 +24,16 @@ func (h *Handler) relayServerCall(ctx context.Context, s savedServer, secret str
 		}
 		secret = ""
 	}
-	body, err := json.Marshal(serverconn.RelayCall{Target: s.Target, Path: op.Path, Secret: secret})
+	body, err := json.Marshal(serverconn.RelayCall{Target: s.Target, Path: op.Path, Command: op.Command, Timeout: op.Timeout, Secret: secret})
 	if err != nil {
 		return nil, err
 	}
 	req := relay.Request{Kind: "server", ResourceID: s.Target.RelayResourceID(), Operation: op.Operation, ContentLength: int64(len(body)), Auth: relay.Auth{Mode: "fixed"}}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	budget := 30 * time.Second
+	if op.Operation == "exec" {
+		budget = op.ExecDuration() + 15*time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	resp, err := h.RelaySessions.Dispatch(ctx, s.Workspace, s.RelayID.String(), req, io.NopCloser(bytes.NewReader(body)))
 	if err != nil {
@@ -45,8 +49,14 @@ func (h *Handler) relayServerCall(ctx context.Context, s savedServer, secret str
 		if s.Protocol == "ssh" && readErr == nil && len(data) <= 256 && json.Unmarshal(data, &reason) == nil && reason.Error == relayprotocol.SSHHostUntrusted {
 			return nil, errRelaySSHHostUntrusted
 		}
+		if op.Operation == "exec" {
+			return nil, errRelayUpgradeRequired
+		}
 		return nil, serverconn.ErrUnavailable
 	case http.StatusBadRequest:
+		if op.Operation == "exec" {
+			return nil, errRelayUpgradeRequired
+		}
 		return nil, serverconn.ErrOperation
 	case http.StatusTooManyRequests:
 		return nil, errServerBusy
@@ -91,6 +101,11 @@ func (h *Handler) relayServerCall(ctx context.Context, s savedServer, secret str
 	case "list":
 		var reply serverconn.Listing
 		if json.Unmarshal(data, &reply) == nil && reply.Entries != nil {
+			return reply, nil
+		}
+	case "exec":
+		var reply serverconn.ExecResult
+		if json.Unmarshal(data, &reply) == nil {
 			return reply, nil
 		}
 	case "sample":

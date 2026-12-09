@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -126,8 +127,21 @@ func (c *Client) serve(ctx context.Context, ws *websocket.Conn, state *calls) er
 	if err := ws.SetReadDeadline(time.Now().Add(c.idleTimeout)); err != nil {
 		return errReconnect
 	}
+	var installed atomic.Pointer[string]
+	go func() {
+		select {
+		case path := <-state.upgraded:
+			installed.Store(&path)
+			closeFrame(websocket.CloseGoingAway)
+			ws.Close()
+		case <-callCtx.Done():
+		}
+	}()
 	for {
 		kind, raw, err := ws.ReadMessage()
+		if path := installed.Load(); path != nil {
+			return &UpgradeInstalled{Path: *path}
+		}
 		if err != nil {
 			if websocket.IsCloseError(err, websocket.ClosePolicyViolation) {
 				return ErrCredentialRejected

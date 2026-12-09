@@ -16,6 +16,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/pullrequest"
 	"github.com/multica-ai/multica/server/internal/relaygit"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -42,7 +43,7 @@ func validRequest(r Request) bool {
 	if r.Operation == string(relaygit.RepositoryActivity) {
 		return r.Kind == "gitlab" && r.Target != "" && r.Adapter == "" && r.Query == "" && !r.VersionTwo && r.ContentLength == 0 && len(r.Auth.Headers) == 0 && relaygit.ValidRepositoryActivity(r.Repository, r.ActivityPath)
 	}
-	if r.ActivityPath != "" {
+	if r.ActivityPath != "" || r.ReleaseSHA256 != "" && r.Kind != "station" {
 		return false
 	}
 	switch r.Kind {
@@ -50,9 +51,13 @@ func validRequest(r Request) bool {
 		switch r.Operation {
 		case "whoami", "list_projects", "discover_fetch", "discover_push", "fetch", "push":
 			return r.Adapter == ""
+		case "merge_requests":
+			return r.Adapter == "" && r.ContentLength > 0 && r.ContentLength <= pullrequest.MaxRequestBytes
 		}
 	case "server":
 		return r.ValidServerCall()
+	case "station":
+		return r.ValidStationUpgrade()
 	case "mcp":
 		return r.Operation == "rpc" && r.ContentLength <= 1<<20
 	}
@@ -147,19 +152,24 @@ func (s *Sessions) Dispatch(ctx context.Context, workspaceID, relayID string, re
 			finish()
 		}
 	}()
-	_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
+	// A station upgrade first uploads a CLI archive of tens of megabytes.
+	head := 90 * time.Second
+	if request.Kind == "station" {
+		head = 5 * time.Minute
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(head))
 	typ, data, err := conn.ReadMessage()
 	if err != nil {
 		finish()
 		return nil, err
 	}
-	var head wire.Response
-	if typ != websocket.TextMessage || json.Unmarshal(data, &head) != nil || head.Type != "response" || head.Status < 200 || head.Status > 599 || strings.ContainsAny(head.ContentType, "\r\n") {
+	var response wire.Response
+	if typ != websocket.TextMessage || json.Unmarshal(data, &response) != nil || response.Type != "response" || response.Status < 200 || response.Status > 599 || strings.ContainsAny(response.ContentType, "\r\n") {
 		finish()
 		return nil, errProtocol
 	}
-	if head.ContentType != "" {
-		if _, _, err := mime.ParseMediaType(head.ContentType); err != nil {
+	if response.ContentType != "" {
+		if _, _, err := mime.ParseMediaType(response.ContentType); err != nil {
 			finish()
 			return nil, errProtocol
 		}
@@ -170,11 +180,13 @@ func (s *Sessions) Dispatch(ctx context.Context, workspaceID, relayID string, re
 		result.remaining = 2 << 20
 	} else if request.Kind == "server" {
 		result.remaining = wire.MaxServerResultBytes
+	} else if request.Kind == "station" {
+		result.remaining = 64 << 10
 	}
 	headers := make(http.Header)
 	if request.Operation == string(relaygit.RepositoryActivity) {
 		result.remaining = relaygit.MaxActivityBody
-		if next := head.ActivityNextPage; next != nil {
+		if next := response.ActivityNextPage; next != nil {
 			if *next < 0 || *next > 5 {
 				finish()
 				return nil, errProtocol
@@ -186,10 +198,10 @@ func (s *Sessions) Dispatch(ctx context.Context, workspaceID, relayID string, re
 			headers.Set("X-Next-Page", value)
 		}
 	}
-	if head.ContentType != "" {
-		headers.Set("Content-Type", head.ContentType)
+	if response.ContentType != "" {
+		headers.Set("Content-Type", response.ContentType)
 	}
-	return &http.Response{StatusCode: head.Status, Header: headers, Body: result, ContentLength: -1}, nil
+	return &http.Response{StatusCode: response.Status, Header: headers, Body: result, ContentLength: -1}, nil
 }
 
 // AcceptCall atomically consumes the invitation and verifies the current fence in PostgreSQL.

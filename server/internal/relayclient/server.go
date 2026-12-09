@@ -23,7 +23,7 @@ func (s *calls) performServer(ctx context.Context, r resource, req relayprotocol
 	if err != nil || int64(len(raw)) != req.ContentLength || strictJSON(raw, &call) != nil {
 		return nil, errInvalid
 	}
-	op := serverconn.Operation{Operation: req.Operation, Path: call.Path}
+	op := serverconn.Operation{Operation: req.Operation, Path: call.Path, Command: call.Command, Timeout: call.Timeout}
 	if op.Operation == "test" && op.Path != "" || op.Operation != "test" && op.Validate() != nil {
 		return nil, errInvalid
 	}

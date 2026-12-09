@@ -40,15 +40,31 @@ func relayGitKey() ([]byte, error) {
 	mac.Write([]byte(relayGitIssuer))
 	return mac.Sum(nil), nil
 }
+
+// boundGitRepo resolves a repository URL to its configured code host and the
+// host-relative repository path served under /api/relay/git. Relay-bound
+// connections are forwarded by their station; direct connections with a
+// workspace credential are forwarded by the API itself.
 func boundGitRepo(conns []db.VcsConnection, raw string) (db.VcsConnection, string, bool) {
+	c, path, ok := codeHostRepo(conns, raw)
+	return c, path, ok && proxiedGitConnection(c)
+}
+
+// codeHostRepo resolves a repository URL to its configured code host and the
+// host-relative repository path.
+func codeHostRepo(conns []db.VcsConnection, raw string) (db.VcsConnection, string, bool) {
 	c, ok := matchingCodeHost(conns, raw)
-	if !ok || !c.RelayID.Valid || !relayGitProvider(c.Provider) || !relayVCSInstanceURL(c.Provider, c.InstanceUrl) || !relayVCSInstanceURL(c.Provider, raw) {
+	if !ok || !relayVCSInstanceURL(c.Provider, c.InstanceUrl) || !relayVCSInstanceURL(c.Provider, raw) {
 		return c, "", false
 	}
 	target, _ := url.Parse(c.InstanceUrl)
 	repo, _ := url.Parse(raw)
 	path := strings.TrimSuffix(strings.TrimPrefix(repo.Path, strings.TrimRight(target.Path, "/")+"/"), ".git")
 	return c, path, len(path) <= 4096 && relayRepository.MatchString(path)
+}
+
+func proxiedGitConnection(c db.VcsConnection) bool {
+	return relayGitProvider(c.Provider) && (c.RelayID.Valid || c.AuthMode == "fixed")
 }
 
 func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueue, project claimProjectContext, resp *AgentTaskResponse) error {
@@ -64,12 +80,18 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 	replacements := map[string]string{}
 	for _, repo := range project.Repos {
 		conn, path, ok := boundGitRepo(conns, repo.URL)
-		if !conn.RelayID.Valid {
-			retained = append(retained, repo)
-			continue
+		relayed := conn.RelayID.Valid
+		// A direct repository that cannot be proxied keeps its own URL and the
+		// daemon's direct credential; a relay-bound one is never reachable directly.
+		unproxied := func() {
+			if relayed {
+				replacements[repo.URL] = ""
+			} else {
+				retained = append(retained, repo)
+			}
 		}
-		replacements[repo.URL] = ""
-		if !ok || h.RelaySessions == nil {
+		if !ok || relayed && h.RelaySessions == nil || !relayed && !relayHTTPS(h.cfg.PublicURL) {
+			unproxied()
 			continue
 		}
 		run, checked := byMode[conn.AuthMode]
@@ -78,6 +100,7 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 			byMode[conn.AuthMode] = run
 		}
 		if run.Task == "" || run.Workspace != resp.WorkspaceID || !relayClaimBoundToTask(task, run) {
+			unproxied()
 			continue
 		}
 		if !relayHTTPS(h.cfg.PublicURL) {
@@ -101,6 +124,10 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 			resp.RelayGitTokens = map[string]string{}
 		}
 		resp.RelayGitTokens[repo.URL] = token
+		if resp.RelayGitUpstreams == nil {
+			resp.RelayGitUpstreams = map[string]string{}
+		}
+		resp.RelayGitUpstreams[repo.URL] = upstream
 	}
 	if len(replacements) > 0 {
 		resources := make([]ProjectResourceData, 0, len(resp.ProjectResources))
@@ -241,7 +268,11 @@ func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 	for _, repo := range project.Repos {
 		conn, name, ok := boundGitRepo(conns, repo.URL)
 		if ok && (conn.AuthMode == "personal") == (run.User != "") && name == path && conn.ID.String() == claims.Connection && conn.RelayID.String() == claims.Relay {
-			h.serveRelayGit(w, r, conn, run.User, op, path, media)
+			if conn.RelayID.Valid {
+				h.serveRelayGit(w, r, conn, run.User, op, path, media)
+			} else {
+				h.serveDirectGit(w, r, conn, op, path, media)
+			}
 			return
 		}
 	}

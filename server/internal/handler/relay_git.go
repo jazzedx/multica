@@ -5,12 +5,15 @@ import (
 	"errors"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/integrations/vcs"
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/relay"
+	"github.com/multica-ai/multica/server/internal/relaygit"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -130,6 +133,50 @@ func (h *Handler) relayGitAuth(ctx context.Context, conn db.VcsConnection, user 
 		return relay.Auth{}, errors.New("credential unavailable")
 	}
 	return auth, nil
+}
+
+var directGitClient = &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
+
+// serveDirectGit forwards Git smart HTTP to a code host the API reaches
+// itself, so runtimes without a route to that host still clone and push.
+func (h *Handler) serveDirectGit(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, op, repo, media string) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	ctx := r.Context()
+	auth, err := h.relayGitAuth(ctx, conn, "")
+	if err != nil {
+		writeError(w, 403, err.Error())
+		return
+	}
+	instance, err := url.Parse(vcs.NormalizeInstanceURL(conn.InstanceUrl))
+	if err != nil {
+		writeError(w, 502, "invalid code host")
+		return
+	}
+	var body io.Reader
+	length := int64(-1)
+	if r.Method == http.MethodPost {
+		body = r.Body
+		length = r.ContentLength
+		_ = http.NewResponseController(w).EnableFullDuplex()
+	}
+	res, err := relaygit.Exchange(ctx, directGitClient, instance, repo, relaygit.Operation(op), auth.Username, auth.Secret, r.Header.Get("Git-Protocol") == "version=2", body, length)
+	if err != nil {
+		var upstream *relaygit.UpstreamError
+		switch {
+		case errors.As(err, &upstream) && (upstream.Status == 401 || upstream.Status == 403 || upstream.Status == 404 || upstream.Status == 429):
+			w.WriteHeader(upstream.Status)
+		default:
+			writeError(w, 502, "code host unavailable")
+		}
+		return
+	}
+	defer res.Body.Close()
+	w.Header().Set("Content-Type", media)
+	w.WriteHeader(200)
+	if _, err := io.Copy(w, res.Body); err != nil {
+		panic(http.ErrAbortHandler)
+	}
 }
 
 func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, user, op, repo, media string) {

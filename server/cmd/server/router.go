@@ -508,6 +508,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	if pool != nil {
 		h.RelaySessions = relay.NewSessions(pool)
 		h.RelayUpgradeStatus = relayUpgradeStatus
+		h.RelayUpgradeArchive = relayUpgradeArchive
 	}
 	h.PoissonAccounts = poissonaccount.FromEnv(pool, signupConfig.PublicURL, signupConfig.AppURL)
 	h.RegisterIssueEscalationListeners()
@@ -2073,6 +2074,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/servers/{serverId}", h.GetWorkspaceServer)
 					r.Get("/servers/{serverId}/sample", h.SampleWorkspaceServer)
 					r.Post("/servers/{serverId}/operations", h.UseWorkspaceServer)
+					r.Post("/vcs/pull-requests", h.CodeHostPullRequest)
 					// Installed Plugins are member-visible so a member can
 					// see what is mounted in their workspace and which scopes
 					// it holds; install / configure / remove stay admin-only.
@@ -2108,6 +2110,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(handler.RequireHumanActor).Post("/relays", h.CreateWorkspaceRelay)
 					r.With(handler.RequireHumanActor).Delete("/relays/{relayID}", h.RevokeWorkspaceRelay)
 					r.With(handler.RequireHumanActor).Delete("/relays/{relayID}/record", h.DeleteWorkspaceRelayRecord)
+					r.With(handler.RequireHumanActor).Post("/relays/{relayID}/upgrade", h.UpgradeWorkspaceRelay)
 					r.With(handler.RequireHumanActor).Post("/mcp-servers", h.CreateWorkspaceMcpServer)
 					r.With(handler.RequireHumanActor).Post("/servers", h.SaveWorkspaceServer)
 					r.With(handler.RequireHumanActor).Put("/servers/{serverId}", h.SaveWorkspaceServer)
