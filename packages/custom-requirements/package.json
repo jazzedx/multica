@@ -10,7 +10,6 @@
   },
   "exports": {
     "./model": "./model.ts",
-    "./wizard": "./wizard.tsx",
     "./coverage-panel": "./coverage-panel.tsx",
     "./pipeline": "./pipeline/index.ts"
   },

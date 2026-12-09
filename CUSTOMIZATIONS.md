@@ -146,11 +146,19 @@ later edit survives a re-run and an existing workspace can be backfilled in
 place. `server/cmd/backfill_requirement_mgmt` is a new command (own file, no
 upstream counterpart) that seeds every workspace that already exists.
 
-`packages/custom-requirements` owns the requirement wizard (research doc + PRD +
-requirement issue, cross-linked in one pass) and the coverage panel that shows
-sub-issue progress and which PRD acceptance criteria a sub-issue covers. The
-model is pure and unit-tested; the components only orchestrate existing core
+`packages/custom-requirements` owns the requirement pipeline (research brief →
+requirement issue → agent dispatch → human gates) and the coverage panel that
+shows sub-issue progress and which PRD acceptance criteria a sub-issue covers.
+The model is pure and unit-tested; the components only orchestrate existing core
 queries and mutations.
+
+The pipeline replaced the one-pass wizard MULT-25 shipped: `requirements/new`
+renders it and `wizard.tsx` is gone. Its state lives in the requirement issue's
+comment timeline (`<!-- pipeline:artifact|dispatch|gate … -->` markers), so the
+board rebuilds itself after a reload and no server-side state was added for it.
+Each stage's contract travels in the dispatch comment's prompt, so no existing
+agent's instructions were reconfigured. The four human gates are `materials`,
+`scope`, `interface` and `granularity`.
 
 Seams in upstream files:
 
@@ -163,7 +171,10 @@ Seams in upstream files:
 | `packages/views/i18n/resources-types.ts` | declare the `requirements` namespace in the global `Resources` interface | Low. Registry shape. |
 | `apps/web/package.json` | `@multica/custom-requirements` dependency | Low. |
 | `apps/web/next.config.ts` | `@multica/custom-requirements` in `transpilePackages` | Low. |
-| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/new/page.tsx` | one-line route re-export of the wizard | Low. Own route. |
+| `apps/web/app/globals.css` | one `@source` line for `packages/custom-requirements` | Low. Without it the pipeline page's Tailwind classes are never generated (verified: `from-sky-500`, `border-primary/25`, `bg-gradient-to-r` and 7 more appear only here). Re-apply after a merge that rewrites the `@source` block. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/new/page.tsx` | one-line route re-export of the pipeline page | Low. Own route. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/pipeline/page.tsx` | one-line route re-export of the pipeline page | Low. Own route. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/pipeline/[issueId]/page.tsx` | thin client route rendering `RequirementPipelineDetail` | Low. Own route. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | render `RequirementCoveragePanel` above `IssueDetailRoute` | Low. The panel renders nothing for an issue that is not a requirement. |
 
 Rules of thumb, unchanged: customization logic stays in the custom packages;
