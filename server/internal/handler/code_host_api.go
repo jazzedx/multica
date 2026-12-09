@@ -114,6 +114,10 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	auth, err := h.relayGitAuth(ctx, conn, user)
 	if err != nil {
+		if conn.AuthMode == "personal" && h.relayGitPersonalAllowed(conn, user) {
+			writeError(w, 403, "this code host signs in with the requester's own Poisson domain account, and none is usable for "+vcs.NormalizeInstanceURL(conn.InstanceUrl)+"; check the Poisson account in personal settings")
+			return
+		}
 		writeError(w, 403, err.Error())
 		return
 	}

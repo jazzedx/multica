@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"regexp"
@@ -100,7 +102,7 @@ func runRepoAPI(cmd *cobra.Command, args []string) error {
 		defer cancel()
 		var out repoAPIResult
 		err := client.PostJSON(ctx, endpoint, payload, &out)
-		return out, err
+		return out, repoAPIError(err)
 	}
 	first, err := call()
 	if err != nil {
@@ -137,6 +139,20 @@ func runRepoAPI(cmd *cobra.Command, args []string) error {
 		items = []json.RawMessage{}
 	}
 	return cli.PrintJSON(cmd.OutOrStdout(), map[string]any{"status": 200, "pages": pages, "count": len(items), "complete": nextPagePath(path, page.Headers) == "", "body": items})
+}
+
+// repoAPIError shows the endpoint's own refusal (which host to pick, an
+// unbound domain account, a project-scoped shared token) instead of the
+// generic copy for its status; sign-in failures keep the standard handling.
+func repoAPIError(err error) error {
+	var httpErr *cli.HTTPError
+	if !errors.As(err, &httpErr) || httpErr.StatusCode == http.StatusUnauthorized {
+		return err
+	}
+	if msg := cli.ServerMessage(err); msg != "" {
+		return cli.WithUserMessage("Code host API call failed: "+msg, err)
+	}
+	return err
 }
 
 // nextPagePath carries the query of the code host's rel="next" link over to

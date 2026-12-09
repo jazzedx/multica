@@ -1,6 +1,22 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/multica-ai/multica/server/internal/cli"
+)
+
+func TestRepoAPIErrorShowsServerReason(t *testing.T) {
+	refused := &cli.HTTPError{StatusCode: 403, Body: `{"error":"this code host signs in with the requester's own Poisson domain account"}`}
+	if got := cli.FormatError(repoAPIError(refused), false); !strings.Contains(got, "own Poisson domain account") {
+		t.Fatalf("403 message = %q", got)
+	}
+	signIn := &cli.HTTPError{StatusCode: 401, Body: `{"error":"invalid token"}`}
+	if got := cli.FormatError(repoAPIError(signIn), false); strings.Contains(got, "invalid token") {
+		t.Fatalf("401 should keep the sign-in guidance, got %q", got)
+	}
+}
 
 func TestNextPagePath(t *testing.T) {
 	cases := []struct {
