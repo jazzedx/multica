@@ -108,6 +108,7 @@ func loadResources(dir string) (siteResources, error) {
 		return siteResources{}, errors.New("invalid relay resources.json")
 	}
 	resources := make(map[string]resource, len(config.Resources))
+	var bundle string
 	for _, r := range config.Resources {
 		if r.Kind == "server" && r.Server != nil {
 			r.Server.Name = "server"
@@ -118,6 +119,22 @@ func loadResources(dir string) (siteResources, error) {
 		}
 		if !canonicalUUID(r.ID) || resources[r.ID].ID != "" || !validResource(r) {
 			return siteResources{}, errors.New("invalid or duplicate entry in relay resources.json")
+		}
+		if r.Kind == "mcp" && r.Adapter != "" {
+			var err error
+			if r.BundleDir == "" {
+				if bundle == "" {
+					if bundle, err = adapterBundle(dir); err != nil {
+						return siteResources{}, err
+					}
+				}
+				r.BundleDir = bundle
+			}
+			if r.Python == "" {
+				if r.Python, err = defaultPython(); err != nil {
+					return siteResources{}, err
+				}
+			}
 		}
 		resources[r.ID] = r
 	}
@@ -150,7 +167,8 @@ func validResource(r resource) bool {
 		case "":
 			return r.Python == "" && r.BundleDir == "" && (r.CredentialHeader == "" || safeCredentialHeader(r.CredentialHeader))
 		case "ones", "ones-wiki", "confluence", "sonarqube":
-			return filepath.IsAbs(r.Python) && filepath.IsAbs(r.BundleDir) && r.CredentialHeader == ""
+			// Omitted python and bundle_dir select python on PATH and the bundle built into this binary.
+			return (r.Python == "" || filepath.IsAbs(r.Python)) && (r.BundleDir == "" || filepath.IsAbs(r.BundleDir)) && r.CredentialHeader == ""
 		}
 	}
 	return false
@@ -186,7 +204,7 @@ func (r resource) accepts(i relayprotocol.Invoke) bool {
 		return i.Operation == "upgrade"
 	case "gitlab":
 		switch i.Operation {
-		case "whoami", "list_projects", "repository_activity", "discover_fetch", "discover_push", "fetch", "push", "merge_requests":
+		case "whoami", "list_projects", "repository_activity", "discover_fetch", "discover_push", "fetch", "push", "merge_requests", "api":
 			return true
 		}
 	}

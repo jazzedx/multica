@@ -58,7 +58,7 @@ func readRPC(r resource, body io.Reader) (rpcMessage, []byte, error) {
 			Arguments json.RawMessage `json:"arguments,omitempty"`
 			Meta      json.RawMessage `json:"_meta,omitempty"`
 		}
-		if strictJSON(rpc.Params, &params) != nil || params.Name == "" || !slices.Contains(r.Tools, params.Name) {
+		if strictJSON(rpc.Params, &params) != nil || params.Name == "" || !r.allowsTool(params.Name) {
 			return rpc, nil, errDenied
 		}
 		if len(params.Arguments) > 0 && params.Arguments[0] != '{' {
@@ -76,6 +76,12 @@ func readRPC(r resource, body io.Reader) (rpcMessage, []byte, error) {
 	}
 	raw, err = json.Marshal(rpc)
 	return rpc, raw, err
+}
+
+// allowsTool applies the operator's tools list; "*" admits every tool the
+// service offers.
+func (r resource) allowsTool(name string) bool {
+	return slices.Contains(r.Tools, "*") || slices.Contains(r.Tools, name)
 }
 
 func rpcResult(status int, data []byte) *http.Response {
@@ -120,7 +126,7 @@ func runMCP(ctx context.Context, client *http.Client, r resource, auth relayprot
 			if json.Unmarshal(tool, &entry) != nil {
 				return nil, errUpstream
 			}
-			if slices.Contains(r.Tools, entry.Name) {
+			if r.allowsTool(entry.Name) {
 				approved = append(approved, tool)
 			}
 		}

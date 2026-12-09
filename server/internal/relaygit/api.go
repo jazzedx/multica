@@ -27,6 +27,9 @@ const (
 	WhoAmI             Operation = "whoami"
 	ListProjects       Operation = "list_projects"
 	MergeRequests      Operation = "merge_requests"
+	// API carries a pullrequest.APIRequest in the body and answers with a
+	// pullrequest.APIResult, so the wire protocol stays unchanged.
+	API Operation = "api"
 )
 
 // Perform uses an instance selected by the host's resource configuration.
@@ -42,12 +45,19 @@ func Perform(ctx context.Context, client *http.Client, instance *url.URL, input 
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
-	case WhoAmI, ListProjects, DiscoverFetch, DiscoverPush, Fetch, Push, MergeRequests:
+	case WhoAmI, ListProjects, DiscoverFetch, DiscoverPush, Fetch, Push, MergeRequests, API:
 		if input.ActivityPath != "" {
 			return nil, errors.New("unexpected GitLab activity path")
 		}
 	default:
 		return nil, errors.New("unsupported GitLab operation")
+	}
+	var call pullrequest.APIRequest
+	if input.Operation == API {
+		var err error
+		if call, err = readAPIRequest(body); err != nil {
+			return apiFailure(err), nil
+		}
 	}
 	scoped := http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	credential := input.Secret
@@ -65,6 +75,9 @@ func Perform(ctx context.Context, client *http.Client, instance *url.URL, input 
 		}
 		if input.Operation == MergeRequests {
 			scope = "api"
+		}
+		if input.Operation == API {
+			scope = pullrequest.GitLabAPIScope(call)
 		}
 		data, err := apiRequest(ctx, &scoped, instance.JoinPath("oauth/token"), "", url.Values{"grant_type": {"password"}, "username": {input.Username}, "password": {input.Secret}, "scope": {scope}})
 		if err != nil {
@@ -112,6 +125,20 @@ func Perform(ctx context.Context, client *http.Client, instance *url.URL, input 
 			defer cleanup()
 		}
 		return mergeRequests(ctx, &scoped, instance, credential, input.Repository, body)
+	}
+	if input.Operation == API {
+		if cleanup != nil {
+			defer cleanup()
+		}
+		result, err := pullrequest.API(ctx, &scoped, "gitlab", instance, pullrequest.Authorization("gitlab", credential), call)
+		if err != nil {
+			return nil, err
+		}
+		data, err := json.Marshal(result)
+		if err != nil {
+			return nil, err
+		}
+		return jsonResponse(data), nil
 	}
 	if input.Operation == ListProjects || input.Operation == WhoAmI {
 		if cleanup != nil {
@@ -171,6 +198,32 @@ func mergeRequests(ctx context.Context, client *http.Client, instance *url.URL, 
 		return nil, err
 	}
 	return jsonResponse(data), nil
+}
+
+func readAPIRequest(body io.Reader) (pullrequest.APIRequest, error) {
+	var req pullrequest.APIRequest
+	if body == nil {
+		return req, pullrequest.ErrInvalid
+	}
+	raw, err := io.ReadAll(io.LimitReader(body, pullrequest.MaxAPIRequestBytes+4096+1))
+	if err != nil || len(raw) > pullrequest.MaxAPIRequestBytes+4096 {
+		return req, pullrequest.ErrInvalid
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&req) != nil {
+		return req, pullrequest.ErrInvalid
+	}
+	return req, req.Validate()
+}
+
+func apiFailure(err error) *http.Response {
+	message := "invalid code host API request"
+	if errors.Is(err, pullrequest.ErrCredentialEndpoint) {
+		message = err.Error()
+	}
+	data, _ := json.Marshal(map[string]string{"error": message})
+	return &http.Response{StatusCode: 400, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(data)), ContentLength: int64(len(data))}
 }
 
 func asciiEqualFold(a, b string) bool {

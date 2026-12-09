@@ -11,6 +11,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/pullrequest"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
 )
@@ -34,6 +36,14 @@ func TestCodeHostDirectGitAndPullRequests(t *testing.T) {
 		case r.URL.Path == "/api/v1/repos/team/repo/pulls/9/merge":
 			w.WriteHeader(405)
 			io.WriteString(w, `{"message":"Please try again later"}`)
+		case r.URL.Path == "/api/v1/user/repos" && r.Header.Get("Authorization") == "token fixture":
+			w.Header().Set("Link", `<`+r.Host+`/api/v1/user/repos?limit=2&page=2>; rel="next"`)
+			w.Header().Set("X-Total-Count", "3")
+			io.WriteString(w, `[{"full_name":"team/repo"},{"full_name":"team/other"}]`)
+		case r.Method == "POST" && r.URL.Path == "/api/v1/repos/team/repo/issues" && r.Header.Get("Authorization") == "token fixture":
+			body, _ := io.ReadAll(r.Body)
+			w.WriteHeader(201)
+			w.Write(body)
 		default:
 			w.WriteHeader(403)
 		}
@@ -119,5 +129,51 @@ func TestCodeHostDirectGitAndPullRequests(t *testing.T) {
 	}
 	if w := pull(map[string]any{"repo_url": repoURL, "action": "delete"}); w.Code != 400 {
 		t.Fatalf("unknown action returned %d", w.Code)
+	}
+
+	api := func(body map[string]any, asTask bool) (int, pullrequest.APIResult, string) {
+		r := newRequest("POST", "/api/workspaces/"+ws+"/vcs/api", body)
+		r.Header.Set("X-Workspace-ID", ws)
+		route := chi.NewRouteContext()
+		route.URLParams.Add("id", ws)
+		ctx := context.WithValue(r.Context(), chi.RouteCtxKey, route)
+		if asTask {
+			r.Header.Set("X-Actor-Source", "task_token")
+			r.Header.Set("X-Task-ID", id)
+			r.Header.Set("X-Agent-ID", agent)
+			ctx = middleware.WithTaskRun(ctx, middleware.TaskRun{OriginatorID: parseUUID(f.UserID)})
+		}
+		w := httptest.NewRecorder()
+		h.CodeHostAPI(w, r.WithContext(ctx))
+		var out pullrequest.APIResult
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out, w.Body.String()
+	}
+	host := strings.TrimPrefix(gitea.URL, "http://")
+	for _, body := range []map[string]any{
+		{"method": "GET", "path": "user/repos"},
+		{"host": host, "method": "GET", "path": "/user/repos"},
+		{"repo_url": endpoint, "method": "GET", "path": "user/repos"},
+	} {
+		code, out, raw := api(body, false)
+		if code != 200 || out.Status != 200 || out.Headers["x-total-count"] != "3" || !strings.Contains(out.Headers["link"], `rel="next"`) || !strings.Contains(string(out.Body), "team/other") {
+			t.Fatalf("member API %v returned %d %s", body, code, raw)
+		}
+	}
+	if code, _, raw := api(map[string]any{"method": "POST", "path": "user/keys", "body": map[string]any{"key": "ssh-ed25519 x"}}, false); code != 403 || !strings.Contains(raw, "credentials") {
+		t.Fatalf("credential endpoint returned %d %s", code, raw)
+	}
+	if code, _, _ := api(map[string]any{"host": "elsewhere.example", "method": "GET", "path": "user/repos"}, false); code != 404 {
+		t.Fatalf("unknown host returned %d", code)
+	}
+	if code, _, raw := api(map[string]any{"method": "GET", "path": "user/repos"}, true); code != 403 || !strings.Contains(raw, "shared token") {
+		t.Fatalf("task outside project returned %d %s", code, raw)
+	}
+	if code, _, _ := api(map[string]any{"method": "GET", "path": "repos/team/other/issues"}, true); code != 403 {
+		t.Fatalf("task on another repository returned %d", code)
+	}
+	code, out, raw := api(map[string]any{"method": "POST", "path": "repos/team/repo/issues", "body": map[string]any{"title": "from task"}}, true)
+	if code != 200 || out.Status != 201 || !strings.Contains(string(out.Body), "from task") {
+		t.Fatalf("task API in project returned %d %s", code, raw)
 	}
 }

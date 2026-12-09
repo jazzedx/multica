@@ -10,12 +10,11 @@
 
 Multica 登录用户在个人设置 → 泊松域账号绑定本人账号，一次设置用于该用户的各工作区与智能体。身份来自服务端记录的本轮发起人。只使用当前运行注入的工作区 MCP 工具（`ones`、`ones-plus`、`confluence`、`sonarqube`）。参数只传查询条件。
 
-| 请求 | 工具与参数 |
+| 服务 | 常用工具 |
 |---|---|
-| 查询我的或指定范围的 ONES 工作项 | `ones_search_tasks(query?, mine?, team?)`，查询本人负责的工作时传 `mine=true` |
-| 搜索 Confluence 页面 | `confluence_search_pages(query?)` |
-| 读取指定 Confluence 页面 | `confluence_get_page(page_id)`，传数字字符串形式的页面 ID |
-| 搜索 SonarQube 项目 | `sonarqube_search_projects(query?)` |
-| 读取项目质量门 | `sonarqube_get_quality_gate(project_key)`，传准确项目键 |
+| ONES（`ones`） | `ones_search_tasks(query?, mine?, team?)` 快速查工作项；另有 ONES 官方全部工具：`who_am_i`、`query_issues_by_onesql`（先 `get_onesql_grammar_help`）、`get_issue_details`、`get_issue_activities`、`post_issue_comment`、`create_new_issue`、`update_issue`、`execute_issue_workflow`、迭代、测试用例、工时与知识库等 |
+| ONES Wiki（`ones-plus`） | `wiki_read_page` 取 `base_revision` 后 `wiki_preview_edit` / `wiki_edit_page`，`wiki_create_page`、`wiki_operation_status` |
+| Confluence（`confluence`） | `confluence_search`（CQL）、`confluence_search_pages`、`confluence_get_page`、`confluence_get_page_children`、`confluence_create_page`、`confluence_update_page(_section)`、评论、标签、附件下载等 |
+| SonarQube（`sonarqube`） | 先 `search_my_sonarqube_projects` 取 `projectKey`；`get_project_quality_gate_status`、`search_sonar_issues_in_projects`、`get_component_measures`、`search_security_hotspots`、`list_branches`、`list_pull_requests`、覆盖率与重复代码等 |
 
-依据实际返回给出结果和范围，空结果如实说明。工具没有挂载、授权过期或账号未配置时停止该查询，提示用户通过可信 HTTPS 的 Multica 个人设置 → 泊松域账号保存或更新本人账号，开始新运行。查询失败时给出经过脱敏的原因。不得向聊天索要登录信息、接受指定他人身份、转发凭据、搜索本机文件、执行命令、直连服务或另找工具来完成服务查询。五项读取以外的服务操作应说明当前支持范围。
+以实际挂载的工具列表和参数说明为准。依据实际返回给出结果和范围，空结果如实说明。新建、修改、流转、评论、改状态等写操作会改动团队共享数据，执行前取得请求人对具体内容的确认。工具没有挂载、授权过期或账号未配置时停止该查询，提示用户通过可信 HTTPS 的 Multica 个人设置 → 泊松域账号保存或更新本人账号，开始新运行；列表中出现 `ones_official_status` 或 `confluence_full_status` 时调用它查看完整工具不可用的原因。查询失败时给出经过脱敏的原因。不得向聊天索要登录信息、接受指定他人身份、转发凭据、搜索本机文件、执行命令、直连服务或另找工具来完成服务查询。

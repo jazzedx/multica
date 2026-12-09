@@ -34,22 +34,32 @@
 }
 ```
 
-按原启动方式重启一次中转站。此后，在工作区设置中新增 GitLab 连接，填写该连接专用的令牌并选择该中转站，即可访问绑定的实例。新增服务器时同样可直接绑定中转站，无需为每个目标编辑站端清单。首次使用 SSH 或 SFTP 时，将设置中显示的主机指纹与服务器管理员提供的值比对，核实后确认，无需预先写入 `known_hosts`。机构共享的个人凭据仍只发送到该中转站获授权的精确端点，详见下文「个人认证」。
+按原启动方式重启一次中转站。此后，在工作区设置中新增 GitLab 连接，填写该连接专用的令牌并选择该中转站，即可访问绑定的实例：任务里 `git clone/fetch/pull/push` 走 Multica 代理的仓库地址，`multica repo pr` 管理合并请求，`multica repo api` 调用 GitLab REST API（`/api/v4`，创建或读取令牌、密钥、CI 变量与密文的接口除外），全部经该中转站以连接的身份执行。新增服务器时同样可直接绑定中转站，无需为每个目标编辑站端清单。首次使用 SSH 或 SFTP 时，将设置中显示的主机指纹与服务器管理员提供的值比对，核实后确认，无需预先写入 `known_hosts`。机构共享的个人凭据仍只发送到该中转站获授权的精确端点，详见下文「个人认证」。
 
 ## 安装站端程序和适配器
 
 Linux 和 Windows 使用对应平台的 `multica` CLI。也可以用与 [Go 模块](../server/go.mod) 匹配的 Go 工具链从仓库根目录构建，Linux 执行 `go -C server build -o ../multica ./cmd/multica`，Windows 执行 `go -C server build -o ../multica.exe ./cmd/multica`。从构建目录调用本地产物时，分别使用 `./multica` 和 `./multica.exe`。
 
-内置适配器还需要站端 Python。将本次发布的 [poisson 目录](../server/internal/daemon/poisson/) 部署为一个完整目录，保留 [入口脚本](../server/internal/daemon/poisson/relay_mcp.py)、[工具描述](../server/internal/daemon/poisson/query_tools.py) 和 [adapters 子目录](../server/internal/daemon/poisson/adapters/)。`bundle_dir` 填这个目录在站端的**绝对路径**，`python` 填站端解释器的绝对路径。中转站每次调用都会执行 `python -I -B <bundle_dir>/relay_mcp.py`。上游服务地址由所部署的适配器定义，部署前请核对站端到对应服务的网络和证书信任。
+内置适配器还需要站端 Python 3.10+。适配器包（[poisson 目录](../server/internal/daemon/poisson/) 中的 [入口脚本](../server/internal/daemon/poisson/relay_mcp.py)、[工具描述](../server/internal/daemon/poisson/query_tools.py) 和 [adapters 子目录](../server/internal/daemon/poisson/adapters/)）已编入 `multica` 程序：资源省略 `bundle_dir` 时，中转站启动时把它解到 `relay/adapters-<内容摘要>/`，远程升级中转站即同时升级适配器。省略 `python` 时使用 `PATH` 上的 `python3`（Windows 为 `python`）。仍可用 `bundle_dir`、`python` 指定站端自备目录和解释器的**绝对路径**。中转站每次调用都会执行 `python -I -B <bundle_dir>/relay_mcp.py`。上游服务地址由适配器定义，部署前请核对站端到对应服务的网络和证书信任。
+
+资源 `tools` 写 `["*"]` 表示放行该服务提供的全部工具，适配器新增工具后随升级直接可用；写具体名称则只放行所列工具。
+
+### 各服务的工具
+
+适配器以请求成员自己的域账号登录各服务，权限等同本人。
+
+| 服务 | 工具来源 | 数量 | 站端前提 |
+| --- | --- | ---: | --- |
+| ONES | 内置 `ones_search_tasks`，加上域账号登录后代理的 ONES 官方 `/mcp` 全部工具（工作项、流转、迭代、测试用例、工时、知识库等） | 1 + 官方（2026-12 为 71） | 站端可访问 ONES |
+| ONES Wiki | 内置；安装 `ones-mcp-plus==0.5.0` 后增加目录读取、移动与上传 | 7 / 11 | 见下文 |
+| Confluence | 内置 `confluence_search_pages`，加上每次调用以域账号启动的 `mcp-atlassian==0.24.1`（读写页面、评论、标签、附件下载、权限等） | 1 + 33 | 站端安装 `uv`（`uvx` 在 `PATH` 或 `~/.local/bin`），首次运行需能下载该包 |
+| SonarQube | 内置，按官方 SonarQube MCP 的工具名和参数实现于 Web API：项目、分支、PR、问题与状态、安全热点与状态、质量门、规则、度量、覆盖率、重复代码 | 2 + 17 | 站端可访问 SonarQube |
+
+Confluence 的两个附件上传工具读取站端本机文件路径，会让远端调用方把中转站自身的文件（包括中转站凭据）发布到 Wiki，因此不提供。SonarQube 官方的 `analyze_code_snippet` 需要本地分析器，未提供。ONES 或 Confluence 上游暂不可用时，工具列表退回内置工具，并多出 `ones_official_status` 或 `confluence_full_status`，调用即可看到原因。
 
 ### 选择 Wiki 能力
 
-| 站端解释器 | ONES | ONES Wiki | Confluence | SonarQube | 合计 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 轻量环境 | 1 | 7 | 2 | 2 | 12 |
-| 已安装并可导入 `ones-mcp-plus==0.5.0` | 1 | 11 | 2 | 2 | 16 |
-
-表中为放行全部工具时的数量。只需轻量功能时，可使用新建的 Python 3.11+ 虚拟环境，跳过下面的 wheel 安装。完整版需要发行方或站点批准的制品库提供 `ones_mcp_plus-0.5.0-py3-none-any.whl`。部署只使用该发行包及其依赖，Multica 仓库提供适配器。部署流程不需要发布或安装 Skill。
+表中为 ONES Wiki 放行全部工具时的数量。只需轻量功能时，可使用新建的 Python 3.11+ 虚拟环境，跳过下面的 wheel 安装。完整版需要发行方或站点批准的制品库提供 `ones_mcp_plus-0.5.0-py3-none-any.whl`。部署只使用该发行包及其依赖，Multica 仓库提供适配器。部署流程不需要发布或安装 Skill。
 
 **准备离线制品。** 在与站端操作系统、架构和 Python 版本匹配的备包机上，按发行方提供的 SHA-256 清单核对扩展 wheel。可使用 Linux 的 `sha256sum` 或 PowerShell 的 `Get-FileHash -Algorithm SHA256`。用配置了受信任依赖索引的同版本 Python 收集全部依赖 wheel，将生成的 `wheelhouse` 和校验清单交给站端。以下命令假定发行包已放在当前目录的 `release` 下。
 
@@ -98,7 +108,7 @@ $list.result.tools.name
 
 ## 站端资源清单
 
-默认 profile 的清单位于运行账号主目录下的 `.multica/relay/resources.json`，命名 profile `station` 使用 `.multica/profiles/station/relay/resources.json`。用下面的 JSON 作模板，替换五个示例 UUID、GitLab 地址，以及解释器、目录和凭证文件的绝对路径。示例假定仓库部署在 `/opt/multica`，虚拟环境按上节命令建在仓库根目录。Windows 使用同一结构，可把路径写成 `C:/Multica/.relay-venv/Scripts/python.exe`、`C:/Multica/server/internal/daemon/poisson` 和运行账号私有目录中的凭证文件路径。JSON 不展开环境变量、波浪线或 shell 命令。
+默认 profile 的清单位于运行账号主目录下的 `.multica/relay/resources.json`，命名 profile `station` 使用 `.multica/profiles/station/relay/resources.json`。用下面的 JSON 作模板，替换五个示例 UUID、GitLab 地址，以及解释器和凭证文件的绝对路径。示例中 ONES、Confluence、SonarQube 使用内置适配器包和 `PATH` 上的 Python 并放行全部工具；ONES Wiki 指定装有 `ones-mcp-plus` 的虚拟环境（按上节命令建在 `/opt/multica`）。Windows 使用同一结构，可把路径写成 `C:/Multica/.relay-venv/Scripts/python.exe`、`C:/Multica/server/internal/daemon/poisson` 和运行账号私有目录中的凭证文件路径。JSON 不展开环境变量、波浪线或 shell 命令。
 
 ```json
 {
@@ -109,12 +119,11 @@ $list.result.tools.name
     },
     {
       "id": "20000000-0000-4000-8000-000000000002", "kind": "mcp", "adapter": "ones",
-      "python": "/opt/multica/.relay-venv/bin/python", "bundle_dir": "/opt/multica/server/internal/daemon/poisson",
-      "tools": ["ones_search_tasks"]
+      "tools": ["*"]
     },
     {
       "id": "20000000-0000-4000-8000-000000000003", "kind": "mcp", "adapter": "ones-wiki",
-      "python": "/opt/multica/.relay-venv/bin/python", "bundle_dir": "/opt/multica/server/internal/daemon/poisson",
+      "python": "/opt/multica/.relay-venv/bin/python",
       "credential_file": "/var/lib/multica/credentials/wiki.json",
       "tools": [
         "wiki_tool_info", "wiki_list_spaces", "wiki_read_page", "wiki_create_page",
@@ -124,13 +133,11 @@ $list.result.tools.name
     },
     {
       "id": "20000000-0000-4000-8000-000000000004", "kind": "mcp", "adapter": "confluence",
-      "python": "/opt/multica/.relay-venv/bin/python", "bundle_dir": "/opt/multica/server/internal/daemon/poisson",
-      "tools": ["confluence_search_pages", "confluence_get_page"]
+      "tools": ["*"]
     },
     {
       "id": "20000000-0000-4000-8000-000000000005", "kind": "mcp", "adapter": "sonarqube",
-      "python": "/opt/multica/.relay-venv/bin/python", "bundle_dir": "/opt/multica/server/internal/daemon/poisson",
-      "tools": ["sonarqube_search_projects", "sonarqube_get_quality_gate"]
+      "tools": ["*"]
     }
   ]
 }

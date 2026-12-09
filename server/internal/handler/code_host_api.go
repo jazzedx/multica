@@ -1,0 +1,199 @@
+package handler
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/multica-ai/multica/server/internal/integrations/vcs"
+	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/pullrequest"
+	"github.com/multica-ai/multica/server/internal/relay"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+type codeHostAPICall struct {
+	Host    string `json:"host,omitempty"`
+	RepoURL string `json:"repo_url,omitempty"`
+	pullrequest.APIRequest
+}
+
+// codeHostByName matches a connection ID, its instance URL, or its host[:port].
+func codeHostByName(conns []db.VcsConnection, name string) (db.VcsConnection, bool) {
+	name = strings.TrimSpace(name)
+	for _, c := range conns {
+		instance := vcs.NormalizeInstanceURL(c.InstanceUrl)
+		u, _ := url.Parse(instance)
+		if c.ID.String() == name || instance == vcs.NormalizeInstanceURL(name) || u != nil && strings.EqualFold(u.Host, name) {
+			return c, true
+		}
+	}
+	return db.VcsConnection{}, false
+}
+
+func codeHostNames(conns []db.VcsConnection) string {
+	names := make([]string, 0, len(conns))
+	for _, c := range conns {
+		names = append(names, vcs.NormalizeInstanceURL(c.InstanceUrl))
+	}
+	return strings.Join(names, ", ")
+}
+
+// CodeHostAPI calls the REST API of a code host configured under Settings →
+// Code (GitLab /api/v4, Gitea/Forgejo /api/v1) with the connection's identity:
+// the requester's own account in personal mode, the saved token otherwise.
+// GitLab behind a relay station is reached through that station. A task that
+// uses a shared token is held to its project's repositories.
+func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.serverAccess(w, r, false, false)
+	if !ok {
+		return
+	}
+	var in codeHostAPICall
+	dec := json.NewDecoder(io.LimitReader(r.Body, pullrequest.MaxAPIRequestBytes+16384))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&in) != nil || len(in.Host) > 4096 || len(in.RepoURL) > 4096 {
+		writeError(w, 400, "invalid code host API call")
+		return
+	}
+	if err := in.APIRequest.Validate(); err != nil {
+		if errors.Is(err, pullrequest.ErrCredentialEndpoint) {
+			writeError(w, 403, err.Error())
+			return
+		}
+		writeError(w, 400, "invalid code host API call: method must be GET, POST, PUT, PATCH or DELETE and path relative to /api/v4 (GitLab) or /api/v1 (Gitea)")
+		return
+	}
+	ctx := r.Context()
+	conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, parseUUID(ws))
+	if err != nil {
+		writeError(w, 500, "failed to load code hosts")
+		return
+	}
+	var conn db.VcsConnection
+	switch {
+	case in.RepoURL != "":
+		conn, _, ok = h.proxiedCodeHostRepo(conns, in.RepoURL)
+		if !ok {
+			conn, _, ok = codeHostRepo(conns, strings.TrimSpace(in.RepoURL))
+		}
+	case in.Host != "":
+		conn, ok = codeHostByName(conns, in.Host)
+	case len(conns) == 1:
+		conn, ok = conns[0], true
+	default:
+		writeError(w, 400, "several code hosts are configured; pass host (one of: "+codeHostNames(conns)+")")
+		return
+	}
+	if !ok {
+		writeError(w, 404, "no configured code host matches (configured: "+codeHostNames(conns)+")")
+		return
+	}
+	if !relayGitProvider(conn.Provider) {
+		writeError(w, 400, "code host does not support API calls")
+		return
+	}
+	var user string
+	if isMachineCredentialActor(r) {
+		run, ok := h.relayGitRun(ctx, r.Header.Get("X-Task-ID"), conn.AuthMode == "personal")
+		if !ok || run.Workspace != ws {
+			writeError(w, 403, "active workspace task required")
+			return
+		}
+		if conn.AuthMode != "personal" && !h.codeHostAPIInProject(r, run, conns, conn, in.APIRequest) {
+			writeError(w, 403, "this code host uses a shared token; a task may only call paths under its project's repositories (GitLab projects/<url-encoded path>/…, Gitea repos/<owner>/<repo>/…)")
+			return
+		}
+		user = run.User
+	} else if member, ok := middleware.MemberFromContext(ctx); ok {
+		user = member.UserID.String()
+	}
+	auth, err := h.relayGitAuth(ctx, conn, user)
+	if err != nil {
+		writeError(w, 403, err.Error())
+		return
+	}
+	if conn.RelayID.Valid {
+		h.relayCodeHostAPI(w, r, conn, auth, in.APIRequest)
+		return
+	}
+	if auth.Mode != "fixed" {
+		writeError(w, 400, "personal sign-in to this code host requires a relay station")
+		return
+	}
+	instance, err := url.Parse(vcs.NormalizeInstanceURL(conn.InstanceUrl))
+	if err != nil {
+		writeError(w, 502, "invalid code host")
+		return
+	}
+	result, err := pullrequest.API(ctx, directGitClient, conn.Provider, instance, pullrequest.Authorization(conn.Provider, auth.Secret), in.APIRequest)
+	if err != nil {
+		writeError(w, 502, "code host unavailable: "+err.Error())
+		return
+	}
+	writeJSON(w, 200, result)
+}
+
+func (h *Handler) codeHostAPIInProject(r *http.Request, run poissonRun, conns []db.VcsConnection, conn db.VcsConnection, in pullrequest.APIRequest) bool {
+	target := in.Repository(conn.Provider)
+	if target == "" {
+		return false
+	}
+	project, err := h.currentGitProject(r.Context(), run)
+	if err != nil {
+		return false
+	}
+	for _, repo := range project.Repos {
+		c, p, ok := codeHostRepo(conns, repo.URL)
+		if ok && c.ID == conn.ID && strings.EqualFold(p, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Handler) relayCodeHostAPI(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, auth relay.Auth, in pullrequest.APIRequest) {
+	if h.RelaySessions == nil {
+		writeError(w, 503, "relay unavailable")
+		return
+	}
+	if conn.Provider != "gitlab" {
+		writeError(w, 400, "code host does not support relay API calls")
+		return
+	}
+	body, _ := json.Marshal(in)
+	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Target: conn.InstanceUrl, Operation: "api", ContentLength: int64(len(body)), Auth: auth}
+	res, err := h.RelaySessions.Dispatch(r.Context(), conn.WorkspaceID.String(), conn.RelayID.String(), req, io.NopCloser(bytes.NewReader(body)))
+	if err != nil {
+		writeError(w, 502, "GitLab relay unavailable")
+		return
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, 6<<20+1))
+	if err != nil || len(data) > 6<<20 {
+		writeError(w, 502, "invalid GitLab response")
+		return
+	}
+	if res.StatusCode == 200 && json.Valid(data) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(200)
+		_, _ = w.Write(data)
+		return
+	}
+	var failure struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(data, &failure) == nil && failure.Error != "" {
+		writeError(w, pullStatus(res.StatusCode), failure.Error)
+		return
+	}
+	if res.StatusCode == 403 {
+		writeError(w, 403, "GitLab or the relay station denied the request; relay stations older than this server cannot call the GitLab API and must be upgraded")
+		return
+	}
+	writeError(w, pullStatus(res.StatusCode), "GitLab relay request failed")
+}

@@ -65,6 +65,16 @@ func ValidWorkspaceInstance(raw string) bool {
 	return true
 }
 
+// MaxAPIBody bounds the encoded API request carried by an api operation.
+const MaxAPIBody = pullrequest.MaxAPIRequestBytes + 4096
+
+func validAPIRequest(r relayprotocol.Request) bool {
+	return r.Operation == string(API) && r.Repository == "" && !r.VersionTwo && r.Query == "" && r.ContentLength > 0 && r.ContentLength <= MaxAPIBody
+}
+
+// ValidAPIRequest reports whether r is a well-formed api operation.
+func ValidAPIRequest(r relayprotocol.Request) bool { return validAPIRequest(r) }
+
 // ValidWorkspaceRequest limits each operation to the fields its GitLab adapter consumes.
 func ValidWorkspaceRequest(r relayprotocol.Request) bool {
 	if r.Kind != "gitlab" || r.Adapter != "" || !ValidWorkspaceInstance(r.Target) || len(r.Auth.Headers) != 0 || r.Auth.Secret == "" {
@@ -96,6 +106,8 @@ func ValidWorkspaceRequest(r relayprotocol.Request) bool {
 		return r.ContentLength >= -1 && validProject(r.Repository)
 	case MergeRequests:
 		return !r.VersionTwo && r.ContentLength > 0 && r.ContentLength <= pullrequest.MaxRequestBytes && validProject(r.Repository)
+	case API:
+		return validAPIRequest(r)
 	}
 	return false
 }

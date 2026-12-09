@@ -2075,6 +2075,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/servers/{serverId}/sample", h.SampleWorkspaceServer)
 					r.Post("/servers/{serverId}/operations", h.UseWorkspaceServer)
 					r.Post("/vcs/pull-requests", h.CodeHostPullRequest)
+					r.Post("/vcs/api", h.CodeHostAPI)
 					// Installed Plugins are member-visible so a member can
 					// see what is mounted in their workspace and which scopes
 					// it holds; install / configure / remove stay admin-only.

@@ -3,7 +3,7 @@ name: vertex-code-submit
 description: 将 Vertex Multica 工作项已验收的代码提交到「设置 → 代码」中配置的 Gitea 或 GitLab 仓库，并走 PR/MR 合并流程。用于代码合并智能体，工单任务与私聊均适用。
 metadata:
   owner: ps-vertex-tools-collection
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Multica 代码提交与合并（Gitea / GitLab）
@@ -13,7 +13,8 @@ metadata:
 ## 仓库与身份
 
 - 只向工作区「设置 → 代码」中已配置的代码托管写入。`multica repo list` 列出可用仓库；本轮 checkout 的 `origin` 可能是 `<Multica>/api/relay/git/...` 代理地址，平台已为它配好短期凭据，按普通远端使用即可。需要其他已配置仓库时用 `multica repo checkout <url>`。
-- 不把令牌或密码写进 URL、命令、文件或评论，不向用户索要密码，不改用个人保存的凭据。认证失败、仓库不在列表或权限不足时停止写入，报告阻塞并说明需由管理员在「设置 → 代码」处理。
+- 不把令牌或密码写进 URL、命令、文件或评论，不向用户索要密码，不改用个人保存的凭据，也不借用经 `multica server exec` 登录的服务器上保存的 Git 凭据（那不是请求人的身份）。认证失败、仓库不在列表或权限不足时停止写入，报告阻塞并说明需由管理员在「设置 → 代码」处理。
+- GitLab 绑定中转站时，clone/fetch/push、`multica repo pr` 与 `multica repo api` 都经中转站以请求人的域账号执行，运行时不需要直连 GitLab。
 - 在工单任务中只允许本工单项目的仓库；私聊中按当前会话可见的仓库处理。
 
 ## 提交与合并
@@ -27,6 +28,8 @@ metadata:
 ## 常见 Git 操作
 
 `git fetch / pull --rebase / push / branch / tag / cherry-pick / rebase / revert / log / diff` 均直接对代理远端执行。打 tag 和删除远端分支属于写操作，需要用户确认。跨 Gitea 子目录拆分到 GitLab 项目时，按项目配置的映射逐仓创建分支和 MR，分别复核基线与测试。
+
+其余代码托管操作（列出可访问的项目、查看保护分支、流水线、MR 评论与审批、议题等）用 `multica repo api <METHOD> <路径>`，路径相对 GitLab `/api/v4` 或 Gitea `/api/v1`，GitLab 项目路径需 URL 编码（`projects/yf25006%2Fps-vertex-solution/...`）。统计可访问项目：GitLab `multica repo api GET "projects?membership=true&simple=true&per_page=100" --paginate --host gl.poissonsoft.com`，Gitea `multica repo api GET "user/repos?limit=50" --paginate --host 115.120.248.11:3300`，结果里的 `count` 即数量。写操作（POST/PUT/PATCH/DELETE）同样需要用户确认。
 
 ## 交接
 

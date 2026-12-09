@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import query_tools
-from adapters import relay_wiki
+from adapters import confluence_mcp, mcp_client, ones_official, relay_wiki, sonar_tools
 
 TOOLS = {
     'ones': {'ones_search_tasks'},
@@ -16,12 +16,62 @@ TOOLS = {
     'confluence': {'confluence_search_pages', 'confluence_get_page'},
     'sonarqube': {'sonarqube_search_projects', 'sonarqube_get_quality_gate'},
 }
+# Upstream MCP servers proxied with the requester's own sign-in.
+UPSTREAM = {'ones': ones_official, 'confluence': confluence_mcp}
+STATUS = {'ones': 'ones_official_status', 'confluence': 'confluence_full_status'}
 VERSIONS = ('2025-06-18', '2025-03-26', '2024-11-05')
 
 
-def adapter_tools(adapter):
+def basic_tools(adapter):
     basic = [tool for tool in query_tools.list_tools() if tool['name'] in TOOLS[adapter]]
     return relay_wiki.tools(basic) if adapter == 'ones-wiki' else basic
+
+
+def _status_tool(adapter):
+    return {'name': STATUS[adapter], 'description': 'Explains why the full toolset of this service is unavailable right now.',
+            'inputSchema': {'type': 'object', 'properties': {}, 'additionalProperties': False},
+            'annotations': {'readOnlyHint': True}}
+
+
+def adapter_tools(adapter, username=None, secret=None):
+    basic = basic_tools(adapter)
+    if adapter == 'sonarqube':
+        return basic + sonar_tools.TOOLS
+    upstream = UPSTREAM.get(adapter)
+    if upstream is None or username is None:
+        return basic
+    try:
+        extra = upstream.tools(username, secret)
+    except mcp_client.UpstreamError:
+        return basic + [_status_tool(adapter)]
+    names = {tool['name'] for tool in extra}
+    return [tool for tool in basic if tool['name'] not in names] + extra
+
+
+def _local(adapter, name):
+    if name not in TOOLS[adapter]:
+        return False
+    return adapter != 'confluence' or name == 'confluence_search_pages' or not confluence_mcp.available()
+
+
+def _upstream_status(adapter, username, secret):
+    try:
+        UPSTREAM[adapter].tools(username, secret)
+    except mcp_client.UpstreamError as exc:
+        return {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}
+    return {'content': [{'type': 'text', 'text': 'The full toolset is available; list the tools again.'}]}
+
+
+def _proxy(adapter, reply, name, arguments, envelope):
+    try:
+        upstream = UPSTREAM[adapter].call(name, arguments, envelope['username'], envelope['secret'])
+    except mcp_client.UpstreamError as exc:
+        return {**reply, 'result': {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}}
+    if isinstance(upstream.get('result'), dict):
+        return {**reply, 'result': upstream['result']}
+    error = upstream.get('error') if isinstance(upstream.get('error'), dict) else {}
+    code = error.get('code') if type(error.get('code')) is int else -32603
+    return {**reply, 'error': {'code': code, 'message': str(error.get('message') or 'Upstream MCP error')[:500]}}
 
 
 def dispatch(envelope):
@@ -42,14 +92,27 @@ def dispatch(envelope):
         result = {'protocolVersion': version if version in VERSIONS else VERSIONS[0],
                   'serverInfo': {'name': adapter, 'version': '1'}, 'capabilities': {'tools': {}}}
     elif method == 'tools/list':
-        result = {'tools': adapter_tools(adapter)}
+        result = {'tools': adapter_tools(adapter, envelope['username'], envelope['secret'])}
     elif method == 'tools/call':
         name = params.get('name')
-        tool = next((entry for entry in adapter_tools(adapter) if entry['name'] == name), None)
+        arguments = params.get('arguments', {})
+        if type(name) is not str or not name:
+            return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
+        if adapter in STATUS and name == STATUS[adapter]:
+            return {**reply, 'result': _upstream_status(adapter, envelope['username'], envelope['secret'])}
+        if adapter in UPSTREAM and not _local(adapter, name):
+            return _proxy(adapter, reply, name, arguments, envelope)
+        if adapter == 'sonarqube' and name in sonar_tools.NAMES:
+            try:
+                value = sonar_tools.call(name, arguments, envelope['username'], envelope['secret'])
+                result = {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False)}]}
+            except sonar_tools.SonarError as exc:
+                result = {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}
+            return {**reply, 'result': result}
+        tool = next((entry for entry in basic_tools(adapter) if entry['name'] == name), None)
         if tool is None:
             return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
         try:
-            arguments = params.get('arguments', {})
             if adapter == 'ones-wiki':
                 value = relay_wiki.call(tool, arguments, envelope['username'], envelope['secret'])
             else:

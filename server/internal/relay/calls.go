@@ -53,6 +53,8 @@ func validRequest(r Request) bool {
 			return r.Adapter == ""
 		case "merge_requests":
 			return r.Adapter == "" && r.ContentLength > 0 && r.ContentLength <= pullrequest.MaxRequestBytes
+		case "api":
+			return r.Adapter == "" && relaygit.ValidAPIRequest(r)
 		}
 	case "server":
 		return r.ValidServerCall()

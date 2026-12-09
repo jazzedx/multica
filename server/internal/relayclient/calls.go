@@ -231,7 +231,7 @@ func (s *calls) perform(ctx context.Context, r resource, req relayprotocol.Reque
 		return nil, errDenied
 	}
 	switch req.Operation {
-	case "fetch", "push", "merge_requests":
+	case "fetch", "push", "merge_requests", "api":
 	default:
 		if req.ContentLength > 0 {
 			return nil, errInvalid
