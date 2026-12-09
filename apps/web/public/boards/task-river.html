@@ -15,7 +15,7 @@
 :root{--ok:#22a06b;--run:#3b82f6;--rev:#a855f7;--bad:#e5484d;--ask:#e8930c;--test:#0ea5a4}
 *{box-sizing:border-box}
 html,body{margin:0}
-body{background:var(--background);color:var(--foreground);font:13px/1.5 var(--font-sans);padding:10px 12px 14px;min-width:620px}
+body{background:var(--background);color:var(--foreground);font:14px/1.5 var(--font-sans);padding:10px 12px 14px;min-width:0}
 h1{font-size:15px;margin:0;font-weight:650;display:inline}
 .top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .top .when{color:var(--muted-foreground);font-size:12px}
@@ -35,10 +35,10 @@ button:hover{border-color:var(--muted-foreground)}
 .isl.sel .nm{font-weight:700}
 .nm{font-size:12px;font-weight:600;cursor:pointer}
 .ns{font-size:11px}
-.riverwrap{display:flex;align-items:center;gap:8px;margin-top:2px}
-#play{width:30px;height:30px;border-radius:50%;padding:0;flex:none;font-size:12px;line-height:1}
+.riverwrap{display:flex;align-items:center;gap:8px;margin-top:10px}
+#play{width:32px;height:32px;border-radius:50%;padding:0;flex:none;font-size:14px;line-height:1}
 #river{cursor:ew-resize;touch-action:none}
-.legend{color:var(--muted-foreground);font-size:11.5px;margin:4px 0 0;display:flex;gap:4px 14px;flex-wrap:wrap;align-items:center}
+.legend{color:var(--foreground);font-size:14px;margin:4px 0 0;display:flex;gap:6px 16px;flex-wrap:wrap;align-items:center}
 .legend svg{vertical-align:-2px;margin:0 3px 0 9px}
 .legend b+svg{margin-left:2px}
 #sheet{margin-top:12px;border-top:1px solid var(--border);padding-top:10px}
@@ -46,9 +46,9 @@ button:hover{border-color:var(--muted-foreground)}
 .sw button{border-color:transparent;padding:1px 7px;color:var(--muted-foreground)}
 .sw button.on{border-color:var(--border);color:var(--foreground);background:var(--muted);font-weight:600}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:0}
-h2{font-size:14px;margin:0 0 2px;font-weight:650}
-h3{font-size:12px;margin:12px 0 4px;font-weight:650;color:var(--muted-foreground);letter-spacing:.02em}
-.tag{font-size:11px;color:var(--muted-foreground);border:1px solid var(--border);border-radius:4px;padding:0 4px;margin-left:6px;font-weight:400;white-space:nowrap}
+h2{font-size:16px;margin:0 0 2px;font-weight:650}
+h3{font-size:13px;margin:12px 0 4px;font-weight:650;color:var(--muted-foreground);letter-spacing:.02em}
+.tag{font-size:13px;color:var(--muted-foreground);border:1px solid var(--border);border-radius:999px;padding:1px 7px;margin-left:6px;font-weight:500;white-space:nowrap}
 .muted{color:var(--muted-foreground)}
 .facts{margin:2px 0 0}
 .cols{display:grid;grid-template-columns:minmax(0,1fr);gap:0 22px}
@@ -91,7 +91,7 @@ a.j:hover{text-decoration:underline}
 #tstage,#triver{display:block;width:100%;user-select:none;-webkit-user-select:none}
 #tstage text,#triver text,#tsheet svg text{font-family:var(--font-sans);fill:var(--foreground)}
 #tstage .sub,#triver .sub,#tsheet svg .sub{fill:var(--muted-foreground)}
-#tplay{width:30px;height:30px;border-radius:50%;padding:0;flex:none;font-size:12px;line-height:1}
+#tplay{width:32px;height:32px;border-radius:50%;padding:0;flex:none;font-size:14px;line-height:1}
 #triver{cursor:ew-resize;touch-action:none}
 #tsheet{margin-top:12px;border-top:1px solid var(--border);padding-top:10px}
 #tsheet h2 .sg,#tsheet td .sg{display:inline-block;vertical-align:-1px;margin-right:6px}
@@ -105,12 +105,41 @@ a.j:hover{text-decoration:underline}
 .all summary{cursor:pointer;color:var(--muted-foreground);font-size:12px;font-weight:650}
 .all .trow{border-bottom:1px solid var(--border)}
 .all .cnt{width:150px}
+
+html,body{height:100%}
+body{min-width:0}
+body.fill{display:flex;flex-direction:column;height:100%;overflow:hidden;padding:12px 16px 10px}
+body.fill #v-squad,body.fill #v-task{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto}
+body.fill #v-squad[hidden],body.fill #v-task[hidden]{display:none!important}
+body.fill #stage{flex:none;width:100%;height:auto;min-height:0}
+body.fill #tstage{flex:none}
+body.fill #sheet{flex:1 1 200px;min-height:0;overflow:auto}
+body.fill #tsheet{flex:none}
+.lead,.rules,.src{display:none!important}
+h1.gone,.vs.gone{display:none!important}
+button{border-radius:8px;height:28px;padding:0 10px}
+.top{align-items:center;gap:12px}
+.top .when{margin-left:auto}
+#sheet,#tsheet{border-top:1px solid var(--border)}
+
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.tags .pill{display:inline-flex;align-items:baseline;gap:4px;border:1px solid var(--border);border-radius:999px;padding:3px 10px;background:color-mix(in srgb,var(--muted) 72%,var(--background));font-size:13px;line-height:1.45}
+.tags .pill b{font-weight:650}
+.tags .pill span{color:var(--muted-foreground);font-weight:500}
+.hero{margin:0 0 10px}
+.hero-title{font-size:16px;font-weight:650;line-height:1.35}
+.hero-sub{margin-top:4px;color:var(--muted-foreground);font-size:13px}
+.plist{border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.plist .trow{border-bottom:1px solid var(--border);padding:7px 10px}
+.plist .trow:last-child{border-bottom:0}
+.agentchips{display:flex;flex-wrap:wrap;gap:6px}
+.agentchips .chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;border:1px solid var(--border);border-radius:999px;padding:3px 8px;font-size:12px}
+#stage text{paint-order:normal}
 </style>
 </head>
 <body>
 <div class="top"><h1 id="ttl">小队圆桌 · 协同关系</h1><span class="vs" id="vs" role="group" aria-label="切换视角"><a data-v="task" role="button" tabindex="0">任务河道</a><a data-v="squad" role="button" tabindex="0">小队圆桌</a></span><span class="when" id="when"></span><button id="theme" title="切换明暗">明 / 暗</button></div>
 <div id="v-squad">
-<p class="lead"><b>每张圆桌是一个小队</b>：桌心是队长，一圈座位是成员，外环每一段是它处理过的一个任务（颜色是状态，厚度是运行次数）。中间是提需求的成员，桌与桌之间的桥是跨队协作。点一张桌子或一段外环看明细。</p>
 <svg id="stage" role="img" aria-label="小队圆桌全景"></svg>
 <div class="riverwrap"><button id="play" title="回放：按真实发生的顺序重演">▶</button><svg id="river" role="img" aria-label="活动河流，可拖动回放"></svg></div>
 <div class="legend" id="legend"></div>
@@ -118,7 +147,6 @@ a.j:hover{text-decoration:underline}
 <section class="rules" id="rules"></section>
 </div>
 <div id="v-task" hidden>
-<p class="lead"><b>每个主任务是一条河</b>：干流是主任务，支流是子任务；分流口 = 拆分，闸 = 阶段放行，汇回干流 = 子任务关闭。河道里每一小段是一次真实运行，上方弧线是这条河上智能体之间的交接。顶上一排是全部主任务，点一个换河；点一条河道展开它。</p>
 <svg id="tstage" role="img" aria-label="任务河道全景"></svg>
 <div class="riverwrap"><button id="tplay" title="回放：按真实发生的顺序重演这条河">▶</button><svg id="triver" role="img" aria-label="这条河的真实时间，可拖动回放"></svg></div>
 <div class="legend" id="tlegend"></div>
@@ -161,7 +189,7 @@ D.stat.forEach(s => { if (I[s[1]]) I[s[1]].hist.push([s[0], s[2]]); });
 function statusAt(x, t) { let v = x.hist[0][1]; for (const h of x.hist) { if (h[0] <= t) v = h[1]; else break; } return ST[v]; }
 
 /* tables: index 0 is the leaderless independent bench, 1.. are the squads in creation order */
-const G = [{ id: 0, solo: true, name: '独立席', desc: '没有队长的一桌：不属于任何小队的智能体，以及小队成员不经队长、以个人名义接的活。', color: 'var(--muted-foreground)', leader: -1, seats: [] }];
+const G = [{ id: 0, solo: true, name: '独立席', desc: '', color: 'var(--muted-foreground)', leader: -1, seats: [] }];
 D.squads.forEach((q, k) => G.push({ id: k + 1, name: q.name, desc: q.desc, archived: q.archived, handoff: q.handoff, color: 'var(--chart-' + (k % 5 + 1) + ')', leader: q.leader,
   seats: q.seats.filter(s => s[0] !== q.leader).map(s => ({ a: s[0], role: s[1] })) }));
 G.forEach(g => { Object.assign(g, { tasks: [], raised: [], nruns: 0, by: {}, chords: {}, human: [], asks: [], kinds: [0, 0, 0, 0, 0, 0, 0, 0], fail: 0, noact: 0, ran: {}, last: 0 });
@@ -245,22 +273,42 @@ function trim(a, b, ra, rb) { const dx = b[0] - a[0], dy = b[1] - a[1], d = Math
 const lw = (c, k, cap) => c ? Math.min(cap, 0.7 + k * Math.log2(1 + c)) : 0;
 
 let EMB = true; try { EMB = window.self !== window.top && !new URLSearchParams(location.search).has("full"); } catch (e) {}
+function fitLabel(s, px) {
+  s = String(s == null ? '' : s);
+  let w = 0, k = 0;
+  for (; k < s.length; k++) { w += (s.charCodeAt(k) > 255 ? 11 : 6.2); if (w > px) break; }
+  return k >= s.length ? s : s.slice(0, Math.max(0, k - 1)) + '…';
+}
 function layout() {
-  W = Math.max(600, Math.round($('stage').getBoundingClientRect().width) || 900);
-  H = Math.round(clamp(W * 0.44, 330, 600));
-  // a comment embed folds at 480px: keep tables and river above the fold
-  if (EMB) H = Math.min(H, Math.max(300, Math.floor(480 - $('stage').getBoundingClientRect().top - window.scrollY - 52)));
-  const n = G.length, Rmax = Math.min(H * 0.172, W * 0.086), lab = 30, cx = W / 2, cy = H / 2;
-  const mx = Math.max(1, ...G.map(g => g.nruns));
-  const ang = G.map((g, k) => Math.PI - k * 2 * Math.PI / n), ms = Math.max(0.5, ...ang.map(a => Math.abs(Math.sin(a))));
-  const rx = W / 2 - Rmax - 8, ry = (H / 2 - Rmax - lab) / ms;
-  G.forEach((g, k) => {
-    const Rr = Rmax * (0.6 + 0.4 * Math.sqrt(g.nruns / mx)), x = cx + rx * Math.cos(ang[k]), y = cy - ry * Math.sin(ang[k]);
-    const p = P[g.id] = { x, y, R: Rr, rf: Rr * 0.7, rs: Rr * 0.47, r0: Rr * 0.76, top: Math.sin(ang[k]) > 0.3, seat: {}, arcs: {} };
-    const m = g.seats.length; p.sr = Math.min(clamp(Rr * 0.085, 3.2, 7), m ? Math.PI * p.rs / m * 0.8 : 7); p.hr = clamp(Rr * 0.11, 4.5, 9);
-    g.seats.forEach((s, j) => { const a = -Math.PI / 2 + j * 2 * Math.PI / m; p.seat[s.a] = [x + p.rs * Math.cos(a), y + p.rs * Math.sin(a)]; });
+  W = Math.max(320, Math.round($('stage').getBoundingClientRect().width) || 900);
+  const n = Math.max(1, G.length), gap = 12, pad = 52;
+  const head = 8;
+  const cardW = (W - pad * 2 - gap * (n - 1)) / n;
+  let rowsNeed = 1;
+  const plans = G.map(g => {
+    const areaW = Math.max(48, cardW - 96);
+    const cols = Math.max(1, Math.min(g.seats.length || 1, Math.max(1, Math.floor(areaW / 46))));
+    const rows = g.seats.length ? Math.ceil(g.seats.length / cols) : 1;
+    rowsNeed = Math.max(rowsNeed, rows);
+    return { cols, areaW };
   });
-  D.members.forEach((m, j) => { HP[j] = [cx + (j - (D.members.length - 1) / 2) * 34, cy]; });
+  const cardH = Math.max(168, 92 + rowsNeed * 30);
+  H = head + cardH + 14;
+  G.forEach((g, k) => {
+    const left = pad + k * (cardW + gap), plan = plans[k];
+    const box = { x: left, y: head, w: cardW, h: cardH };
+    const cx = left + 42, cy = head + cardH / 2;
+    const p = P[g.id] = { x: cx, y: cy, R: 22, rf: 15, rs: 11, r0: 17, top: false, seat: {}, arcs: {}, box, cols: plan.cols, cell: plan.areaW / plan.cols };
+    p.sr = 6; p.hr = 7;
+    const areaL = left + 84;
+    g.seats.forEach((s, j) => {
+      const col = j % plan.cols, row = Math.floor(j / plan.cols);
+      p.seat[s.a] = [areaL + p.cell * (col + 0.5), head + 76 + row * 30];
+    });
+  });
+  const badge = [16, Math.round(head + cardH / 2)];
+  P.badge = badge;
+  D.members.forEach((m, j) => { HP[j] = badge.slice(); });
 }
 
 function reg(el, meta) { el.classList.add('n'); const m = Object.assign({ el }, meta); NODES.push(m);
@@ -270,80 +318,78 @@ function reg(el, meta) { el.classList.add('n'); const m = Object.assign({ el }, 
   el.addEventListener('click', () => { if (m.k === 'arc') select(m.g, m.i, true); else if (m.g != null) select(m.g, 0, true); });
   return m;
 }
-
 function drawStage() {
   layout();
-  const sv = $('stage'); sv.textContent = ''; sv.setAttribute('viewBox', '0 0 ' + W + ' ' + H); sv.style.height = H + 'px'; NODES.length = 0;
+  const sv = $('stage'); sv.textContent = ''; sv.setAttribute('viewBox', '0 0 ' + W + ' ' + H); sv.setAttribute('width', W); sv.setAttribute('height', H);
+  sv.style.width = '100%'; sv.style.height = H + 'px'; sv.style.maxWidth = '100%'; NODES.length = 0;
   const defs = S('defs', {}, sv);
   LAY = { bridge: S('g', { fill: 'none' }, sv), spoke: S('g', {}, sv), isl: S('g', {}, sv), tie: S('g', { 'pointer-events': 'none' }, sv), tok: S('g', { 'pointer-events': 'none' }, sv) };
-  const cx = W / 2, cy = H / 2;
-  /* bridges */
-  Object.keys(BR).forEach((key, n) => {
-    const b = BR[key], pa = P[b.a], pb = P[b.b], mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2, vx = cx - mx, vy = cy - my, vd = Math.hypot(vx, vy);
-    let qx, qy;
-    if (vd < 44) { const dx = pb.x - pa.x, dy = pb.y - pa.y, d = Math.hypot(dx, dy) || 1, sg = n % 2 ? 1 : -1; qx = mx - dy / d * 58 * sg; qy = my + dx / d * 58 * sg; }
-    else { qx = mx + vx * 0.42; qy = my + vy * 0.42; }
-    const [s, e] = [trim([pa.x, pa.y], [qx, qy], pa.R + 2, 0)[0], trim([qx, qy], [pb.x, pb.y], 0, pb.R + 2)[1]];
-    const gr = S('linearGradient', { id: 'bg' + key, gradientUnits: 'userSpaceOnUse', x1: s[0], y1: s[1], x2: e[0], y2: e[1] }, defs);
-    setPaint(S('stop', { offset: '0' }, gr), 'stop-color', G[b.a].color); setPaint(S('stop', { offset: '1' }, gr), 'stop-color', G[b.b].color);
-    b.d = 'M' + s[0].toFixed(1) + ' ' + s[1].toFixed(1) + 'Q' + qx.toFixed(1) + ' ' + qy.toFixed(1) + ' ' + e[0].toFixed(1) + ' ' + e[1].toFixed(1);
+  const yBus = H - 8;
+  Object.keys(BR).forEach(key => {
+    const b = BR[key], pa = P[b.a], pb = P[b.b];
+    const x1 = pa.box.x + pa.box.w / 2, x2 = pb.box.x + pb.box.w / 2;
+    b.d = 'M' + x1.toFixed(1) + ' ' + (pa.box.y + pa.box.h).toFixed(1) + 'L' + x1.toFixed(1) + ' ' + yBus.toFixed(1) + 'L' + x2.toFixed(1) + ' ' + yBus.toFixed(1) + 'L' + x2.toFixed(1) + ' ' + (pb.box.y + pb.box.h).toFixed(1);
     const derived = b.items.every(it => it.type === 'raised');
-    const hit = S('path', { d: b.d, 'stroke-width': 12, 'pointer-events': 'stroke' }, LAY.bridge); setPaint(hit, 'stroke', 'transparent');
-    b.el = S('path', { d: b.d, 'stroke-linecap': 'round', 'stroke-dasharray': derived ? '5 4' : null, 'pointer-events': 'none', opacity: .8 }, LAY.bridge);
-    setPaint(b.el, 'stroke', Math.abs(s[0] - e[0]) + Math.abs(s[1] - e[1]) < 2 ? G[b.a].color : 'url(#bg' + key + ')');
+    const hit = S('path', { d: b.d, 'stroke-width': 10, 'pointer-events': 'stroke' }, LAY.bridge); setPaint(hit, 'stroke', 'transparent');
+    b.el = S('path', { d: b.d, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': derived ? '4 3' : null, 'pointer-events': 'none', opacity: .45 }, LAY.bridge);
+    setPaint(b.el, 'stroke', 'var(--muted-foreground)');
     const m = reg(hit, { k: 'bridge', br: b }); b.el.classList.add('n'); NODES.push({ el: b.el, k: 'bridge', br: b, twin: m });
   });
-  /* spokes: member <-> table */
+  if (D.members.length) {
+    const x = P.badge[0], y = P.badge[1], gm = S('g', { style: 'cursor:pointer' }, LAY.isl);
+    const c = S('circle', { cx: x, cy: y, r: 11, 'stroke-width': 1.4 }, gm); setPaint(c, 'fill', 'var(--background)'); setPaint(c, 'stroke', 'var(--foreground)');
+    const cap = S('text', { class: 'ns', x: x, y: y + 4, 'text-anchor': 'middle', 'font-size': 10, 'font-weight': 650 }, gm); cap.textContent = String(D.members.length);
+    const lab = S('text', { class: 'ns sub', x: x, y: y + 26, 'text-anchor': 'middle', 'font-size': 10 }, LAY.isl); lab.textContent = '成员';
+    reg(gm, { k: 'human', m: 0 });
+  }
   G.forEach(g => {
-    const p = P[g.id], [s, e] = trim([cx, cy], [p.x, p.y], 16, p.R + 2), dx = e[0] - s[0], dy = e[1] - s[1], d = Math.hypot(dx, dy) || 1, ox = -dy / d * 3.2, oy = dx / d * 3.2;
-    g.spokeEl = S('line', { x1: s[0], y1: s[1], x2: e[0], y2: e[1], 'stroke-linecap': 'round', opacity: .42 }, LAY.spoke); setPaint(g.spokeEl, 'stroke', 'var(--foreground)');
-    g.askEl = S('line', { x1: e[0] + ox, y1: e[1] + oy, x2: s[0] + ox, y2: s[1] + oy, 'stroke-dasharray': '2 3', 'stroke-linecap': 'round' }, LAY.spoke); setPaint(g.askEl, 'stroke', 'var(--ask)');
-    reg(g.spokeEl, { k: 'spoke', g: g.id }); reg(g.askEl, { k: 'spoke', g: g.id });
-  });
-  /* tables */
-  G.forEach(g => {
-    const p = P[g.id], isl = S('g', { class: 'isl' }, LAY.isl); p.isl = isl;
-    const felt = S('circle', { class: 'felt', cx: p.x, cy: p.y, r: p.rf, 'stroke-width': 1.3, 'stroke-dasharray': g.solo ? '3 3' : g.archived ? '7 3' : null }, isl);
-    setPaint(felt, 'fill', 'color-mix(in srgb,' + g.color + ' ' + (g.archived ? 5 : 10) + '%,transparent)'); setPaint(felt, 'stroke', g.color); reg(felt, { k: 'felt', g: g.id });
+    const p = P[g.id], box = p.box, isl = S('g', { class: 'isl' }, LAY.isl); p.isl = isl;
+    const card = S('rect', { x: box.x, y: box.y, width: box.w, height: box.h, rx: 12, 'stroke-width': 1 }, isl);
+    setPaint(card, 'fill', 'color-mix(in srgb,var(--muted) 55%,var(--background))'); setPaint(card, 'stroke', 'var(--border)');
+    const felt = S('circle', { class: 'felt', cx: p.x, cy: p.y, r: p.rf, 'stroke-width': 1.4, 'stroke-dasharray': g.solo ? '3 2.5' : g.archived ? '6 3' : null }, isl);
+    setPaint(felt, 'fill', 'color-mix(in srgb,' + g.color + ' 12%,var(--background))'); setPaint(felt, 'stroke', g.color); reg(felt, { k: 'felt', g: g.id });
+    const title = S('text', { class: 'nm', x: box.x + 78, y: box.y + 18, 'font-size': 13 }, isl);
+    title.textContent = fitLabel(g.solo ? '独立席' : g.name + (g.archived ? ' · 归档' : ''), box.w - 90);
+    reg(title, { k: 'label', g: g.id });
+    const hint = S('text', { class: 'ns sub', x: box.x + 78, y: box.y + 34, 'font-size': 11 }, isl);
+    hint.textContent = fitLabel(g.solo ? '未加入小队' : ('队长 ' + (AG[g.leader] ? AG[g.leader].name : '')), box.w - 90);
+    p.sub = S('text', { class: 'ns sub', x: box.x + 78, y: box.y + 48, 'font-size': 10 }, isl);
+    reg(p.sub, { k: 'label', g: g.id });
     Object.values(g.chords).forEach(c => {
-      const a = pos(g.id, c.a), b = pos(g.id, c.b), hub = c.a === g.leader || c.b === g.leader;
-      const qx = hub ? (a[0] + b[0]) / 2 : (a[0] + b[0]) / 2 * 0.55 + p.x * 0.45, qy = hub ? (a[1] + b[1]) / 2 : (a[1] + b[1]) / 2 * 0.55 + p.y * 0.45;
-      c.el = S('path', { d: 'M' + a[0].toFixed(1) + ' ' + a[1].toFixed(1) + 'Q' + qx.toFixed(1) + ' ' + qy.toFixed(1) + ' ' + b[0].toFixed(1) + ' ' + b[1].toFixed(1), fill: 'none', 'stroke-linecap': 'round', opacity: hub ? .5 : .75, 'stroke-dasharray': hub ? null : '3 2' }, isl);
-      setPaint(c.el, 'stroke', g.color); c.cap = Math.max(1.6, p.R * 0.085); reg(c.el, { k: 'chord', g: g.id, c });
+      const a = pos(g.id, c.a), b = pos(g.id, c.b);
+      c.el = S('path', { d: 'M' + a[0].toFixed(1) + ' ' + a[1].toFixed(1) + 'L' + b[0].toFixed(1) + ' ' + b[1].toFixed(1), fill: 'none', 'stroke-linecap': 'round', opacity: .35 }, isl);
+      setPaint(c.el, 'stroke', g.color); c.cap = 3; reg(c.el, { k: 'chord', g: g.id, c });
     });
-    const order = g.tasks.slice().sort((a, b) => I[a].tc - I[b].tc).concat(g.raised), n = order.length, span = 2 * Math.PI / Math.max(1, n), gap = Math.min(0.06, span * 0.16);
+    const order = g.tasks.slice().sort((a, b) => I[a].tc - I[b].tc).concat(g.raised), span = 2 * Math.PI / Math.max(1, order.length), gapA = Math.min(0.08, span * 0.18);
     order.forEach((num, j) => {
-      const a0 = -Math.PI / 2 + j * span + gap / 2, a1 = a0 + span - gap, ghost = !(g.id in I[num].grp);
+      const a0 = -Math.PI / 2 + j * span + gapA / 2, a1 = a0 + span - gapA, ghost = !(g.id in I[num].grp);
       const el = S('path', { class: 'arc', 'stroke-width': 1 }, isl), mid = (a0 + a1) / 2;
       p.arcs[num] = { el, a0, a1, ghost, mx: p.x + (p.r0 + 4) * Math.cos(mid), my: p.y + (p.r0 + 4) * Math.sin(mid) };
       reg(el, { k: 'arc', g: g.id, i: num });
     });
-    if (!g.solo) { const hub = S('circle', { class: 'hub', cx: p.x, cy: p.y, r: p.hr, 'stroke-width': 1.2 }, isl); setPaint(hub, 'fill', g.color); setPaint(hub, 'stroke', 'var(--background)'); p.hubEl = hub; reg(hub, { k: 'seat', g: g.id, ag: g.leader }); }
+    if (!g.solo && AG[g.leader]) {
+      const hub = S('circle', { class: 'hub', cx: p.x, cy: p.y, r: p.hr, 'stroke-width': 1.2 }, isl);
+      setPaint(hub, 'fill', g.color); setPaint(hub, 'stroke', 'var(--background)'); p.hubEl = hub; reg(hub, { k: 'seat', g: g.id, ag: g.leader });
+    }
     g.seats.forEach(s => {
-      const q = p.seat[s.a], own = g.solo && AG[s.a].tables.length, el = S('circle', { class: 'seat', cx: q[0], cy: q[1], r: p.sr, 'stroke-width': own ? 1.5 : 1 }, isl);
+      const q = p.seat[s.a]; if (!q) return;
+      const own = g.solo && AG[s.a].tables.length, el = S('circle', { class: 'seat', cx: q[0], cy: q[1], r: p.sr, 'stroke-width': 1.2 }, isl);
       setPaint(el, 'fill', own ? 'var(--background)' : catCol(g.id, s.a)); setPaint(el, 'stroke', own ? catCol(g.id, s.a) : 'var(--background)');
-      if (!g.by[s.a]) el.setAttribute('opacity', .32);
+      if (!g.by[s.a]) el.setAttribute('opacity', .4);
       s.el = el; reg(el, { k: 'seat', g: g.id, ag: s.a });
+      if (p.cell >= 40) {
+        const lb = S('text', { class: 'ns sub', x: q[0], y: q[1] + p.sr + 11, 'text-anchor': 'middle', 'font-size': 10 }, isl);
+        lb.textContent = fitLabel(AG[s.a].name, p.cell - 6);
+      }
     });
-    const label = g.name + (g.archived ? '（已归档）' : ''), est = label.length * 12.4, lx = clamp(p.x, est / 2 + 4, W - est / 2 - 4), ly = p.top ? p.y - p.R - 18 : p.y + p.R + 14;
-    const nm = S('text', { class: 'nm', x: lx, y: ly, 'text-anchor': 'middle' }, isl); nm.textContent = label;
-    p.sub = S('text', { class: 'ns sub', x: lx, y: ly + 13.5, 'text-anchor': 'middle' }, isl);
-    reg(nm, { k: 'label', g: g.id }); reg(p.sub, { k: 'label', g: g.id });
-  });
-  /* the requesting member(s) in the middle of the floor */
-  D.members.forEach((m, j) => {
-    const [x, y] = HP[j], gm = S('g', { style: 'cursor:default' }, LAY.isl);
-    const c = S('circle', { cx: x, cy: y, r: 13, 'stroke-width': 1.6 }, gm); setPaint(c, 'fill', 'var(--background)'); setPaint(c, 'stroke', 'var(--foreground)');
-    setPaint(S('circle', { cx: x, cy: y - 3.5, r: 3.2 }, gm), 'fill', 'var(--foreground)');
-    setPaint(S('path', { d: 'M' + (x - 6.5) + ' ' + (y + 7.5) + 'a6.5 6 0 0 1 13 0z' }, gm), 'fill', 'var(--foreground)');
-    const t = S('text', { class: 'ns', x, y: y + 26, 'text-anchor': 'middle' }, gm); t.textContent = '成员 ' + m.name;
-    setPaint(t, 'paint-order', 'stroke'); setPaint(t, 'stroke', 'var(--background)'); setPaint(t, 'stroke-width', '3px');
-    reg(gm, { k: 'human', m: j });
+    const bx = P.badge[0], by = P.badge[1];
+    g.spokeEl = S('line', { x1: bx, y1: by, x2: box.x, y2: p.y, 'stroke-linecap': 'round', opacity: .55 }, LAY.spoke); setPaint(g.spokeEl, 'stroke', 'var(--foreground)');
+    g.askEl = S('line', { x1: bx, y1: by + 5, x2: box.x, y2: p.y + 6, 'stroke-dasharray': '2 2', 'stroke-linecap': 'round' }, LAY.spoke); setPaint(g.askEl, 'stroke', 'var(--ask)');
+    reg(g.spokeEl, { k: 'spoke', g: g.id }); reg(g.askEl, { k: 'spoke', g: g.id });
   });
   markSel(); apply();
 }
 
-/* state of the floor at time T: what existed, in which status, how much had flowed */
 function apply() {
   G.forEach(g => {
     const p = P[g.id]; let vis = 0, on = 0;
@@ -400,7 +446,7 @@ function moveTip(e) {
   if (e.clientY > sb.top + sb.height * 0.5 && e.pageY - h - 12 > window.scrollY + 2) y = e.pageY - h - 12;
   t.style.left = x + 'px'; t.style.top = y + 'px';
 }
-const src = s => '<div class="src">' + s + '</div>';
+const src = () => '';
 function tableStats(g, t) {
   const s = { n: 0, on: 0, done: 0, canc: 0, back: 0, runs: 0, kinds: [0, 0, 0, 0, 0, 0, 0, 0], fail: 0, lead: 0, asks: upto(g.asks, t) };
   g.tasks.forEach(n => { const x = I[n]; if (x.tc > t) return; const st = statusAt(x, t); s.n++; if (ONHAND[st]) s.on++; else if (st === 'done') s.done++; else if (st === 'cancelled') s.canc++; else s.back++; });
@@ -542,7 +588,7 @@ function detail(x, g) {
   if (x.born >= 0) { const b = R[x.born]; h += '<p class="muted">提出时正在跑的运行：' + esc(AG[b.a].name) + '（' + esc(G[b.g].name) + '）' + (b.i && b.i !== x.n ? '，当时在处理 ' + jump(b.i) : '') + '<span class="tag">推导</span></p>'; }
   if (x.rs.length || x.asks.length) {
     h += '<div class="score" style="display:flex;overflow:hidden">' + scoreSvg(x) + '</div>';
-    h += '<p class="muted">流转谱：一行一个参与者，一列一个事件（按先后排，不按时间比例）。圆点 = 一次运行，颜色 = 席位类别；空心 = 队长判定无需动作；红圈 = 失败；虚线圈 = 取消；连线 = 这次运行由哪次运行触发；橙色菱形 = @成员等确认；顶上一条 = 任务状态。</p>';
+    
     const le = x.rs.filter(r => r.x).pop(), la = x.asks[x.asks.length - 1];
     if (le) h += '<p><b>队长最近一次判断</b>（' + fmt(le.t) + '）：' + esc(le.x) + '</p>';
     if (la) h += '<p><b>最近一次等成员确认</b>（' + fmt(la.t) + '，' + esc(AG[la.a].name) + '）：' + esc(la.x) + '</p>';
@@ -552,24 +598,21 @@ function detail(x, g) {
 function renderSheet() {
   const g = G[SEL.g], s = tableStats(g, TEND), el = $('sheet'); SC_TIPS = [];
   let h = '<div class="sw">' + G.map(q => '<button data-g="' + q.id + '"' + (q.id === g.id ? ' class="on"' : '') + '><span class="dot" style="background:' + q.color + '"></span>' + esc(q.name) + '</button>').join('') + '</div>';
-  h += '<h2><span class="dot" style="background:' + g.color + '"></span>' + esc(g.name) + ' · 卷宗' + (g.archived ? '<span class="tag">已归档</span>' : '') + (g.solo ? '<span class="tag">没有队长</span>' : '<span class="tag">队长 ' + esc(AG[g.leader].name) + '</span><span class="tag">' + (g.seats.length + 1) + ' 个座位</span>') + '</h2>';
-  if (g.desc) h += '<p class="facts muted">' + esc(g.desc) + '</p>';
-  const c = { lead: 0, exec: 0, rev: 0, test: 0 }; let loose = 0; R.forEach(r => { if (r.g !== g.id) return; c[cat(g.id, r.a)]++; if (!r.i) loose++; });
-  h += '<p class="facts">到快照为止，这桌处理过 <b>' + s.n + '</b> 个任务：在手 <b>' + s.on + '</b>、已完成 ' + s.done + '、已取消 ' + s.canc + '、待排期 ' + s.back + '。共 <b>' + s.runs + '</b> 次运行' +
-    (g.solo ? '：成员直接触发 ' + s.kinds[0] + ' 次、自己续跑 ' + s.kinds[4] + ' 次、唤醒 ' + s.kinds[5] + ' 次、从别桌交接过来 ' + s.kinds[7] + ' 次；其中 ' + loose + ' 次没有挂任务（对话 / 快速建单）'
-      : '，队长 ' + c.lead + ' 次（其中 ' + g.noact + ' 次判定无需动作）、执行席 ' + c.exec + ' 次、评审席 ' + c.rev + ' 次、测试席 ' + c.test + ' 次。队长派发 ' + s.kinds[1] + ' 次，成员回报 ' + s.kinds[2] + ' 次，成员间接力 ' + s.kinds[3] + ' 次，失败后交回队长 ' + s.kinds[6] + ' 次，成员直接触发 ' + s.kinds[0] + ' 次') +
-    '；@成员等确认 ' + s.asks + ' 次；运行失败 ' + s.fail + ' 次。</p>';
+  h += '<h2><span class="dot" style="background:' + g.color + '"></span>' + esc(g.name) + '' + (g.archived ? '<span class="tag">已归档</span>' : '') + (g.solo ? '<span class="tag">没有队长</span>' : '<span class="tag">队长 ' + esc(AG[g.leader].name) + '</span><span class="tag">' + (g.seats.length + 1) + ' 个座位</span>') + '</h2>';
+  h += '<div class="tags"><span class="pill"><b>' + s.n + '</b><span>任务</span></span><span class="pill"><b>' + s.on + '</b><span>在手</span></span><span class="pill"><b>' + s.done + '</b><span>完成</span></span><span class="pill"><b>' + s.runs + '</b><span>运行</span></span><span class="pill"><b>' + s.fail + '</b><span>失败</span></span></div>';
   const rank = n => { const x = I[n], st = ST[x.s]; return (ONHAND[st] ? 0 : st === 'backlog' ? 1 : 2) * 1e9 - x.tu; };
   const tasks = g.tasks.slice().sort((a, b) => rank(a) - rank(b));
-  h += '<div class="cols"><div><h3>这桌处理的任务（' + tasks.length + '）· 在手的排前面，点一行展开流转谱</h3>' + (tasks.map(n => taskRow(n, g.id, false)).join('') || '<p class="muted">没有任务。</p>');
-  if (g.raised.length) h += '<h3>在这桌的运行里提出、还没人接的任务（' + g.raised.length + '）<span class="tag">推导</span></h3>' + g.raised.map(n => taskRow(n, g.id, true)).join('');
+  h += '<div class="cols"><div><h3>任务</h3>' + (tasks.map(n => taskRow(n, g.id, false)).join('') || '<p class="muted">没有任务。</p>');
+  if (g.raised.length) h += '<h3>待接手 ' + g.raised.length + '</h3>' + g.raised.map(n => taskRow(n, g.id, true)).join('');
   h += '</div><div><h3>座位</h3><ul class="seatl">';
-  (g.solo ? [] : [{ a: g.leader, role: 'leader' }]).concat(g.seats).forEach(sx => { const a = AG[sx.a], k = cat(g.id, sx.a), others = a.tables.filter(t => t !== g.id).map(t => G[t].name);
-    h += '<li><span class="dot" style="background:' + catCol(g.id, sx.a) + '"></span><b>' + esc((a.emoji ? a.emoji + ' ' : '') + a.name) + '</b> <span class="muted">' + (g.solo ? esc(sx.role) : CAT_ZH[k] + (sx.role && k !== 'lead' ? ' · ' + esc(sx.role) : '')) + '</span> — 这桌 ' + (g.by[sx.a] || 0) + ' 次运行' +
-      (others.length ? '<span class="muted"> · 也坐在 ' + esc(others.join('、')) + '</span>' : '') + (!g.solo && a.solo ? '<span class="muted"> · 独立席 ' + a.solo + ' 次</span>' : '') + '</li>'; });
-  h += '</ul><h3>协作往来</h3><ul class="rel"><li>成员直接触发这桌 ' + g.human.length + ' 次运行；这桌 @成员等确认 ' + g.asks.length + ' 次 <span class="tag">记录</span></li>';
+  (g.solo ? [] : [{ a: g.leader, role: 'leader' }]).concat(g.seats).forEach(sx => { const a = AG[sx.a], k = cat(g.id, sx.a), others = a.tables.filter(t => t !== g.id);
+    const role = g.solo ? (sx.role || '未加入') : CAT_ZH[k];
+    h += '<li><span class="dot" style="background:' + catCol(g.id, sx.a) + '"></span><b>' + esc((a.emoji ? a.emoji + ' ' : '') + a.name) + '</b> <span class="tag">' + esc(role) + '</span><span class="tag">' + (g.by[sx.a] || 0) + ' 次</span>' +
+      (others.length ? '<span class="tag">另 ' + others.length + ' 桌</span>' : '') + (!g.solo && a.solo ? '<span class="tag">独立席 ' + a.solo + '</span>' : '') + '</li>'; });
+  h += '</ul><h3>交接</h3><ul class="rel"><li><span class="tag">成员触发 ' + g.human.length + '</span> <span class="tag">待确认 ' + g.asks.length + '</span></li>';
   Object.values(BR).forEach(b => { if (b.a !== g.id && b.b !== g.id) return; const o = b.a === g.id ? b.b : b.a;
-    h += '<li>与 <a class="j" data-g="' + o + '"><span class="dot" style="background:' + G[o].color + '"></span>' + esc(G[o].name) + '</a>：<br>' + bridgeLines(b, TEND).join('<br>') + '</li>'; });
+    const n = b.items.filter(it => it.t <= TEND).length;
+    h += '<li><a class="j" data-g="' + o + '"><span class="dot" style="background:' + G[o].color + '"></span>' + esc(G[o].name) + '</a> <span class="tag">' + n + ' 次</span></li>'; });
   el.innerHTML = h + '</ul></div></div>';
   const sc = el.querySelector('.scroll'); if (sc) sc.scrollLeft = 0;
 }
@@ -595,8 +638,8 @@ function pickLine() {
   let el = $('pick'); if (!el) { el = document.createElement('div'); el.id = 'pick'; el.style.cssText = 'font-size:12px;margin:3px 0 0 38px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'; $('legend').before(el);
     el.addEventListener('click', e => { if (e.target.closest('a.j')) { if (SEL.i) toTask(SEL.i); else $('sheet').scrollIntoView({ block: 'start', behavior: RM ? 'auto' : 'smooth' }); } }); }
   const g = G[SEL.g], x = SEL.i ? I[SEL.i] : null;
-  el.innerHTML = '<span class="dot" style="background:' + g.color + '"></span><b>' + esc(g.name) + '</b>' + (x ? ' › <b>' + x.key + '</b> ' + ST_ZH[ST[x.s]] + ' · ' + (x.grp[g.id] || 0) + ' 次运行 · <a class="j">看它的流转谱 ↓</a> <span class="muted">' + esc(x.title) + '</span>'
-    : ' <span class="muted">已选中 ·</span> <a class="j">看这桌的卷宗 ↓</a>');
+  el.innerHTML = '<span class="dot" style="background:' + g.color + '"></span><b>' + esc(g.name) + '</b>' + (x ? ' › <b>' + x.key + '</b> ' + ST_ZH[ST[x.s]] + ' · ' + (x.grp[g.id] || 0) + ' 次运行 · <a class="j">明细</a> <span class="muted">' + esc(x.title) + '</span>'
+    : ' <span class="muted">已选中 ·</span> <a class="j">明细</a>');
 }
 /* ---------- the score of one task: who handed what to whom, in order ---------- */
 let SC_TIPS = [];
@@ -646,15 +689,14 @@ function scoreSvg(x) {
 
 /* ---------- legend, rules, start-up ---------- */
 function buildLegend() {
-  const sw = (inner) => '<svg width="14" height="12" viewBox="0 0 14 12" aria-hidden="true">' + inner + '</svg>';
+  const sw = (inner) => '<svg width="16" height="16" viewBox="0 0 14 12" aria-hidden="true">' + inner + '</svg>';
   const dot = (c, hollow) => sw('<circle cx="7" cy="6" r="4" style="fill:' + (hollow ? 'none' : c) + ';stroke:' + (hollow ? c : 'none') + ';stroke-width:1.8"/>');
   const bar = (c, o, hollow, dash) => sw('<rect x="1" y="3" width="12" height="6" rx="1.5" style="fill:' + (hollow ? 'none' : c) + ';opacity:' + o + ';stroke:' + (hollow ? c : 'none') + (dash ? ';stroke-dasharray:2 2' : '') + '"/>');
-  $('legend').innerHTML = '<span><b>座位</b> ' + dot('var(--chart-1)') + '队长（桌心，各队一色）' + dot(CAT_COL.exec) + '执行' + dot(CAT_COL.rev) + '评审' + dot(CAT_COL.test) + '测试</span>' +
-    '<span><b>外环</b> ' + bar(ST_COL.in_progress, 1) + '进行中' + bar(ST_COL.in_review, 1) + '待验收' + bar(ST_COL.done, 1) + '已完成' + bar(ST_COL.blocked, 1) + '受阻' + bar(ST_COL.todo, .7) + '待办' + bar(ST_COL.cancelled, .3) + '已取消' + bar(ST_COL.backlog, 1, true) + '待排期' + bar(ST_COL.backlog, 1, true, true) + '提出未接</span>' +
-    '<span><b>飞行的点</b> ' + dot('var(--chart-1)') + '队长派发' + dot('var(--chart-1)', true) + '回报队长' + sw('<rect x="3.6" y="2.6" width="6.8" height="6.8" transform="rotate(45 7 6)" style="fill:var(--chart-1)"/>') + '接力 / 跨桌' + dot('var(--foreground)') + '成员触发' + dot('var(--ask)') + '@成员等确认' + dot('var(--bad)') + '失败交回</span>' +
-    '<span><b>连线</b> 桌内弦 = 交接次数 · 桌间桥 = 涉及的任务数（虚线为推导）· 中心辐条 = 成员触发 / 等确认</span>';
+  $('legend').innerHTML = '<span>' + dot('var(--chart-1)') + '队长' + dot(CAT_COL.exec) + '执行' + dot(CAT_COL.rev) + '评审' + dot(CAT_COL.test) + '测试</span>' +
+    '<span>' + bar(ST_COL.in_progress, 1) + '进行中' + bar(ST_COL.in_review, 1) + '待验收' + bar(ST_COL.done, 1) + '已完成' + bar(ST_COL.blocked, 1) + '受阻' + bar(ST_COL.todo, .7) + '待办' + bar(ST_COL.cancelled, .3) + '已取消</span>';
 }
 function renderRules() {
+  const rulesEl = $('rules'); if (rulesEl) rulesEl.hidden = true; return;
   const c = D.meta.counts, multi = AG.filter(a => a.tables.length > 1), none = AG.filter(a => !a.tables.length), loose = R.filter(r => !r.i).length;
   $('rules').innerHTML = '<b>口径与来源</b> · 数据快照 ' + fmt(TEND, true) + '，由本地看板服务通过 Multica 只读 API 采集：' + c.squads + ' 个小队、' + c.agents + ' 个智能体、' + c.issues + ' 个任务、' + c.runs + ' 次运行、' + c.asks + ' 次 @成员、' + c.status_changes + ' 次状态变化。页面里没有示例或虚构数据。<ul>' +
     '<li><b>哪桌处理了某个任务</b>：任务名下有记在这桌的运行，或任务被指派给过这个小队，就算这桌处理过。一项任务可以同时出现在几张桌上，运行最多的一桌标「主办」，其余标「参与」。</li>' +
@@ -667,9 +709,14 @@ function renderRules() {
     '<li><b>采集命令</b>（全部只读）：' + esc(D.meta.commands.map(s => 'multica ' + s).join(' · ')) + (D.meta.warnings.length ? '；采集告警 ' + D.meta.warnings.length + ' 条：' + esc(D.meta.warnings.join('；')) : '') + '。运行触发文本、队长判断、@成员评论只保留开头若干字。</li></ul>';
 }
 function init() {
-  const off = -new Date(D.meta.generated_ts * 1000).getTimezoneOffset() / 60;
-  $('when').textContent = '数据快照 ' + fmt(TEND, true) + '（UTC' + (off >= 0 ? '+' : '') + off + '）';
-  const tb = $('theme'); if (EMB) tb.style.display = 'none';
+  $('when').textContent = fmt(TEND, true);
+  const tb = $('theme');
+  if (!EMB) document.body.classList.add('fill');
+  if (window.self !== window.top) {
+    tb.style.display = 'none';
+    const title = document.querySelector('h1'); if (title) title.classList.add('gone');
+    const vs = document.getElementById('vs'); if (vs) vs.classList.add('gone');
+  }
   tb.addEventListener('click', () => { const h = document.documentElement, cur = h.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'); h.setAttribute('data-theme', cur === 'dark' ? 'light' : 'dark'); });
   const live = G.slice(1).filter(g => !g.archived).sort((a, b) => b.last - a.last)[0]; SEL.g = live ? live.id : 0;
   buildLegend(); drawStage(); drawRiver(); bindRiver(); bindSheet(); renderSheet(); pickLine(); renderRules();
@@ -769,12 +816,12 @@ function tReg(el, m) {
 const f1 = v => v.toFixed(1);
 
 function drawTask() {
-  const sv = $('tstage'), f = prep(FAM[TV.root]), W = Math.max(600, Math.round(sv.getBoundingClientRect().width) || 900);
+  const sv = $('tstage'), f = prep(FAM[TV.root]), W = Math.max(320, Math.round(sv.getBoundingClientRect().width) || 900);
   sv.textContent = ''; TN = []; TOK.length = 0; PUL.length = 0;
   const L = dead => S('g', dead ? { 'pointer-events': 'none' } : {}, sv);
   TL.rib = L(); TL.band = L(); TL.link = S('g', { fill: 'none' }, sv); TL.seg = L(); TL.mark = L(); TL.veil = L(1); TL.lab = L(); TL.arc = S('g', { fill: 'none' }, sv); TL.cast = L(); TL.head = L(1); TL.tok = L(1);
   LAY.tok = TL.tok;
-  const GW = Math.round(clamp(W * .2, 178, 290)), X0 = GW + 10, X1 = W - 14, RY = 27, CY = 130, Y0 = 191, RS = 1.5;
+  const GW = Math.round(clamp(W * .2, 178, 290)), X0 = GW + 10, X1 = W - 14, RY = 27, CY = 108, Y0 = 188, RS = 1.5;
   f.X = t => X0 + f.u(t) * (X1 - X0);
 
   /* ribbon: every main task in creation order; size = runs on the whole river, dots below = its sub-issues */
@@ -800,8 +847,8 @@ function drawTask() {
   f.cp = {}; cast.forEach((c, k) => { f.cp[c] = [X0 + 18 + step * k, CY]; });
   const x = f.root, hd = S('text', { x: 8, y: CY - 10, 'font-size': 12.5, 'font-weight': 700 }, TL.lab); hd.textContent = x.key + ' ';
   TL.hst = S('tspan', { 'font-size': 11, 'font-weight': 500 }, hd);
-  const h2 = S('text', { x: 8, y: CY + 6, 'font-size': 10.5, class: 'sub' }, TL.lab); h2.textContent = f.kids.length ? f.kids.length + ' 个子任务 · ' + (f.stages.length ? f.stages.length + ' 个阶段' : '不分阶段') : '没有拆子任务';
-  const h3 = S('text', { x: 8, y: CY + 20, 'font-size': 10.5, class: 'sub' }, TL.lab); h3.textContent = (f.agents.length + f.extra.length) + ' 个智能体 · ' + f.runs.length + ' 次运行';
+  const h2 = S('text', { x: 8, y: CY + 6, 'font-size': 10.5, class: 'sub' }, TL.lab); h2.textContent = fit(f.kids.length ? f.kids.length + ' 个子任务 · ' + (f.stages.length ? f.stages.length + ' 个阶段' : '不分阶段') : '没有拆子任务', GW - 18, 10.5);
+  const h3 = S('text', { x: 8, y: CY + 20, 'font-size': 10.5, class: 'sub' }, TL.lab); h3.textContent = fit((f.agents.length + f.extra.length) + ' 个智能体 · ' + f.runs.length + ' 次运行', GW - 18, 10.5);
   f.pEls = [];
   /* half-ellipses whose height grows faster than sqrt(span) nest strictly; shorter arcs are drawn last so they stay hoverable */
   const PS = Object.values(f.pairs).filter(p => f.cp[p.a] && f.cp[p.b]), sp = p => Math.abs(f.cp[p.b][0] - f.cp[p.a][0]), span = Math.max(1, ...PS.map(sp));
@@ -816,7 +863,7 @@ function drawTask() {
     f.pEls.push([p, g, path]); tReg(g, { k: 'pair', p }); });
   cast.forEach(c => { const p = f.cp[c], mem = typeof c === 'string', g = S('g', {}, TL.cast), name = mem ? D.members[+c.slice(1)].name : AG[c].name;
     S('circle', { cx: f1(p[0]), cy: CY, r: mem ? 5.5 : 5, style: mem ? 'fill:var(--foreground);stroke:var(--background);stroke-width:1.5' : f.first[c] == null ? 'fill:var(--background);stroke:var(--muted-foreground);stroke-width:1.4' : 'fill:' + f.col(c) + ';stroke:var(--background);stroke-width:1.5' }, g);
-    const t = S('text', { x: f1(p[0]), y: CY + 50, 'text-anchor': 'middle', 'font-size': 10.5 }, g); if (!mem) t.setAttribute('class', 'sub'); t.textContent = fit(name, step ? step - 6 : 150, 10.5);
+    if (!step || step >= 64) { const t = S('text', { x: f1(p[0]), y: CY + 16, 'text-anchor': 'middle', 'font-size': 10 }, g); if (!mem) t.setAttribute('class', 'sub'); t.textContent = fit(name, (step || 140) - 10, 10); }
     tReg(g, { k: 'cast', c }); });
 
   /* channels: trunk on top, branches below ordered by stage; the picked row is opened into one lane per agent */
@@ -832,7 +879,7 @@ function drawTask() {
   f.ts.forEach(t => { const d = fmt(t).slice(0, 5); if (d === day) return; day = d; const px = f.X(t); if (px - lx < 42 || px > X1 - 28) return; lx = px;
     S('line', { x1: f1(px), y1: Y0, x2: f1(px), y2: ay + 3, style: 'stroke:var(--border);stroke-dasharray:2 3' }, TL.band); const tx = S('text', { class: 'sub', x: f1(px + 3), y: H - 3, 'font-size': 10 }, TL.band); tx.textContent = d; });
   S('line', { x1: X0, y1: ay + .5, x2: X1, y2: ay + .5, style: 'stroke:var(--border)' }, TL.band);
-  const cap = S('text', { class: 'sub', x: 8, y: H - 3, 'font-size': 10 }, TL.lab); cap.textContent = '横轴：事件先后，空闲已压缩';
+  const cap = S('text', { class: 'sub', x: 8, y: H - 3, 'font-size': 10 }, TL.lab); cap.textContent = '';
   f.rp = {};
   rows.forEach((y, k) => drawRow(f, y, k, y === selRow, { W, GW, X0, X1, LH }));
   drawMarks(f, selRow);
@@ -1055,50 +1102,57 @@ function moments(f) {
 }
 function tSheet() {
   const f = FAM[TV.root], x = f.root, el = $('tsheet'), y = f.rows.find(r => r.n === TV.sel) || x; SC_TIPS = [];
-  const staged = f.kids.filter(c => c.sg).length, closed = f.kids.filter(c => c.ct >= 0).length;
-  let h = '<h2>' + glyph(ST[x.s]) + x.key + ' · ' + esc(x.title) + '<span class="tag">' + ST_ZH[ST[x.s]] + '</span><span class="tag">负责人 ' + esc(owner(x)) + '</span></h2>';
-  h += '<p class="facts">' + fmt(x.tc, true) + ' 由 ' + esc(creator(x)) + ' 创建' + (x.pj >= 0 ? ' · 项目 ' + esc(D.projects[x.pj].title) : '') + '。' +
-    (f.kids.length ? '拆成 <b>' + f.kids.length + '</b> 个子任务（' + (staged ? staged + ' 个分在 ' + f.stages.length + ' 个阶段里依次放行' + (staged < f.kids.length ? '，' + (f.kids.length - staged) + ' 个不分阶段' : '') : '都不分阶段') + '），已关闭 ' + closed + ' 个。' : '没有拆子任务，这条河只有干流。') +
-    '共 <b>' + f.runs.length + '</b> 次运行、<b>' + (f.agents.length + f.extra.length) + '</b> 个智能体参与，@成员等确认 ' + f.asks.length + ' 次。</p>';
-  h += '<div class="cols"><div>';
-  if (f.kids.length) h += '<h3>拆分与流转 · 点子任务编号在上面展开它的河道</h3><table class="tt"><thead><tr><th>阶段</th><th>子任务</th><th>谁拆的</th><th>交给谁</th><th>状态怎么走</th><th>运行</th></tr></thead><tbody>' + f.kids.map(kidRow).join('') + '</tbody></table>';
+  const openKids = f.kids.filter(c => ONHAND[ST[c.s]]).length;
+  const pill = (k, v) => '<span class="pill"><b>' + v + '</b><span>' + k + '</span></span>';
+  let h = '<div class="hero"><div class="hero-title">' + glyph(ST[x.s]) + esc(x.key) + ' ' + esc(x.title) + '</div>';
+  h += '<div class="hero-sub">' + ST_ZH[ST[x.s]] + ' · ' + esc(owner(x)) + '</div>';
+  h += '<div class="tags">' + pill('子任务', f.kids.length) + pill('未完成', openKids) + pill('运行', f.runs.length) + pill('智能体', f.agents.length + f.extra.length) + '</div></div>';
+  h += '<h3>' + esc(y.key) + (y !== x ? ' · ' + esc(cut2(y.title, 42)) : '') + '</h3>';
+  if (y.rs.length || y.asks.length) h += '<div class="score" style="display:flex;overflow:hidden">' + scoreSvg(y) + '</div>';
+  else h += '<p class="muted">还没有运行。</p>';
+  if (f.kids.length) {
+    h += '<h3>子任务</h3><div class="plist">';
+    f.kids.forEach(c => {
+      h += '<div class="trow" data-row="' + c.n + '">' + glyph(ST[c.s]) + '<span class="key">' + c.key + '</span><span class="ttl">' + esc(c.title) + '</span>' +
+        (c.sg ? '<span class="tag">阶段 ' + c.sg + '</span>' : '') + '<span class="stx">' + ST_ZH[ST[c.s]] + '</span><span class="cnt">' + c.rs.length + ' 次</span></div>';
+    });
+    h += '</div>';
+  }
   const ms = moments(f);
-  h += '<h3>流转中的关键时刻（' + ms.length + '）· 平台记录，标「推导」的除外</h3>' + (ms.length ? '<ul class="rel mom">' + ms.map(m => '<li><span class="muted">' + fmt(m.t) + '</span> ' + m.h + '</li>').join('') + '</ul>' : '<p class="muted">创建之后还没有状态变化、改派或唤醒。</p>');
-  h += '</div><div><h3>参与的智能体（' + (f.agents.length + f.extra.length) + '）· 按出场先后</h3><ul class="seatl">';
-  f.agents.forEach(a => { h += '<li><span class="dot" style="background:' + f.col(a) + '"></span><b>' + esc(AG[a].name) + '</b> <span class="muted">' + esc(f.catOf(a)) + '</span> — ' + f.by[a] + ' 次运行<span class="muted"> · ' + f.rows.filter(r => r.la.includes(a)).map(r => r.key).join('、') + '</span></li>'; });
-  f.extra.forEach(a => { h += '<li><span class="dot" style="background:none;border:1.5px solid var(--muted-foreground)"></span><b>' + esc(AG[a].name) + '</b> <span class="muted">没有运行：是负责人或创建过子任务</span></li>'; });
-  if (!f.agents.length && !f.extra.length) h += '<li class="muted">还没有智能体参与。</li>';
+  h += '<details class="all"><summary>关键时刻 ' + ms.length + '</summary>' +
+    (ms.length ? '<ul class="rel mom">' + ms.map(m => '<li><span class="muted">' + fmt(m.t) + '</span> ' + m.h + '</li>').join('') + '</ul>' : '<p class="muted">还没有状态变化。</p>') + '</details>';
+  h += '<h3>智能体</h3><div class="agentchips">';
+  f.agents.forEach(a => { h += '<span class="chip"><span class="dot" style="background:' + f.col(a) + '"></span>' + esc(AG[a].name) + ' <span class="muted">' + f.by[a] + '</span></span>'; });
+  f.extra.forEach(a => { h += '<span class="chip"><span class="dot" style="background:transparent;border:1.5px solid var(--muted-foreground)"></span>' + esc(AG[a].name) + '</span>'; });
+  if (!f.agents.length && !f.extra.length) h += '<span class="muted">还没有</span>';
+  h += '</div>';
   const prs = Object.values(f.pairs).sort((a, b) => b.times.length - a.times.length);
-  h += '</ul><h3>谁把活交给谁（' + prs.length + ' 对）<span class="tag">记录</span></h3><ul class="rel">';
-  prs.slice(0, 14).forEach(p => { h += '<li><b>' + esc(nmOf(p.a)) + ' → ' + esc(nmOf(p.b)) + '</b> ' + p.times.length + ' 次 <span class="muted">' + kindsOf(p) + '</span></li>'; });
-  if (prs.length > 14) h += '<li class="muted">另有 ' + (prs.length - 14) + ' 对各 ' + prs[14].times.length + ' 次以下，悬停上方弧线可看。</li>';
-  if (!prs.length) h += '<li class="muted">还没有交接。</li>';
-  h += '</ul></div></div>';
-  h += '<h3>' + y.key + ' 的流转谱' + (y !== x ? ' · ' + esc(cut2(y.title, 40)) : '') + '</h3>';
-  if (y.rs.length || y.asks.length) h += '<div class="score" style="display:flex;overflow:hidden">' + scoreSvg(y) + '</div><p class="muted">一行一个参与者，一列一个事件（按先后排，不按时间比例）。圆点 = 一次运行，颜色 = 席位类别；空心 = 队长判定无需动作；红圈 = 失败；虚线圈 = 取消；连线 = 这次运行由哪次运行触发；橙色菱形 = @成员等确认；顶上一条 = 任务状态。</p>';
-  else h += '<p class="muted">' + y.key + ' 到快照时还没有任何运行。</p>';
+  if (prs.length) {
+    h += '<h3>交接</h3><ul class="rel">';
+    prs.slice(0, 6).forEach(p => { h += '<li><b>' + esc(nmOf(p.a)) + ' → ' + esc(nmOf(p.b)) + '</b> ' + p.times.length + ' 次</li>'; });
+    if (prs.length > 6) h += '<li class="muted">其余 ' + (prs.length - 6) + ' 对</li>';
+    h += '</ul>';
+  }
   const rank = r => (ONHAND[ST[r.s]] ? 0 : ST[r.s] === 'backlog' ? 1 : 2) * 1e9 - r.tu;
-  h += '<details class="all"><summary>全部 ' + ROOTS.length + ' 个主任务 · 在手的排前面，点一行换河</summary>' + ROOTS.slice().sort((a, b) => rank(a) - rank(b)).map(r => { const ff = FAM[r.n];
-    return '<div class="trow" data-root="' + r.n + '">' + glyph(ST[r.s]) + '<span class="key">' + r.key + '</span><span class="ttl">' + esc(r.title) + '</span><span class="cnt">' + (ff.kids.length ? ff.kids.length + ' 个子任务 · ' : '') + ff.runs.length + ' 次运行</span><span class="stx">' + ST_ZH[ST[r.s]] + '</span></div>'; }).join('') + '</details>';
+  h += '<details class="all"><summary>其他主任务 ' + ROOTS.length + '</summary>' + ROOTS.slice().sort((a, b) => rank(a) - rank(b)).map(r => {
+    const ff = FAM[r.n];
+    return '<div class="trow" data-root="' + r.n + '">' + glyph(ST[r.s]) + '<span class="key">' + r.key + '</span><span class="ttl">' + esc(r.title) + '</span><span class="cnt">' + (ff.kids.length ? ff.kids.length + ' 个子任务 · ' : '') + ff.runs.length + ' 次</span><span class="stx">' + ST_ZH[ST[r.s]] + '</span></div>';
+  }).join('') + '</details>';
   el.innerHTML = h;
   const sc = el.querySelector('.scroll'); if (sc) sc.scrollLeft = 0;
 }
 
 /* ---------- legend, rules, view switch, start-up of the task perspective ---------- */
 function tLegend() {
-  const sw = inner => '<svg width="14" height="12" viewBox="0 0 14 12" aria-hidden="true">' + inner + '</svg>';
+  const sw = inner => '<svg width="16" height="16" viewBox="0 0 14 12" aria-hidden="true">' + inner + '</svg>';
   const dot = (c, hollow) => sw('<circle cx="7" cy="6" r="4" style="fill:' + (hollow ? 'none' : c) + ';stroke:' + (hollow ? c : 'none') + ';stroke-width:1.8"/>');
   const seg = st => sw('<rect x="1" y="3.5" width="12" height="5" rx="2" style="' + st + '"/>'), band = st => sw('<rect x="1" y="2" width="12" height="8" rx="2" style="' + BAND[st] + '"/>');
   const ln = (d, st) => sw('<path d="' + d + '" style="fill:none;' + st + '"/>'), dia = c => sw('<rect x="3.6" y="2.6" width="6.8" height="6.8" transform="rotate(45 7 6)" style="fill:' + c + '"/>');
-  $('tlegend').innerHTML = '<span><b>航迹</b>（一小段 = 一次运行）' + seg('fill:var(--chart-1)') + '队长（各队一色）' + seg('fill:' + CAT_COL.exec) + '执行' + seg('fill:' + CAT_COL.rev) + '评审' + seg('fill:' + CAT_COL.test) + '测试' + seg('fill:var(--bad)') + '失败' +
-    seg('fill:none;stroke:var(--chart-1);stroke-width:1.2') + '队长判定无需动作' + sw('<path d="M3 2h8L7 9Z" style="fill:var(--foreground)"/>') + '成员触发' + dia('var(--ask)') + '@成员等确认' + ln('M1 6H13', 'stroke:var(--ask);stroke-width:2.2;stroke-dasharray:.1 4;stroke-linecap:round') + '等成员回应（推导）</span>' +
-    '<span><b>河道</b>（底色 = 任务状态）' + band('todo') + '待办' + band('in_progress') + '进行中' + band('in_review') + '待验收' + band('blocked') + '受阻' + band('backlog') + '待排期' + ln('M1 6H13', 'stroke:var(--ok);stroke-width:3;stroke-opacity:.6') + '已完成（收成细线）</span>' +
-    '<span><b>拆分与流转</b>' + ln('M2 1Q2 9 12 9', 'stroke:var(--foreground);stroke-width:1.8') + '分流 = 拆出子任务' + ln('M2 9Q12 9 12 1', 'stroke:var(--ok);stroke-width:1.8') + '汇流 = 子任务关闭' + ln('M7 0V12', 'stroke:var(--foreground);stroke-width:1.4') + '闸 = 阶段放行（平台记录）' +
-    ln('M7 0V12', 'stroke:var(--foreground);stroke-width:1.4;stroke-dasharray:3 2.5') + '闸（推导）' + dot('var(--foreground)', true) + '平台唤醒</span>' +
-    '<span><b>船队弧线</b> 上弧向右、下弧向左，箭头 = 谁交给谁 · 粗细 = 到当前时刻的交接次数 · 颜色 = 接手方的席位</span>' +
-    '<span><b>飞行的点</b>' + dot('var(--chart-1)') + '队长派发' + dot('var(--chart-1)', true) + '回报队长' + dia('var(--chart-1)') + '接力' + dia('var(--foreground)') + '拆出子任务' + dot('var(--foreground)') + '成员触发' + dot('var(--ask)') + '@成员等确认' + dot('var(--bad)') + '失败交回</span>';
+  $('tlegend').innerHTML = '<span>' + seg('fill:var(--chart-1)') + '队长' + seg('fill:' + CAT_COL.exec) + '执行' + seg('fill:' + CAT_COL.rev) + '评审' + seg('fill:' + CAT_COL.test) + '测试' + seg('fill:var(--bad)') + '失败</span>' +
+    '<span>' + band('in_progress') + '进行中' + band('in_review') + '待验收' + band('blocked') + '受阻' + band('todo') + '待办' + band('done') + '已完成</span>';
 }
 function tRules() {
+  const el = $('trules'); if (el) el.hidden = true; return;
   const c = D.meta.counts, kids = D.issues.filter(x => x.par && I[x.par]), par = ROOTS.filter(x => FAM[x.n].kids.length); par.forEach(x => prep(FAM[x.n]));
   const gates = [].concat(...par.map(x => FAM[x.n].gates)), bornK = kids.filter(y => y.born >= 0).length, loose = R.filter(r => !r.i).length, deep = kids.filter(y => I[y.par].par).length;
   const ah = D.issues.reduce((s, x) => s + x.ah.length, 0), wk = D.issues.reduce((s, x) => s + x.wk.filter(w => w.e === 1).length, 0), ex = ROOTS.reduce((s, x) => s + FAM[x.n].extra.length, 0);

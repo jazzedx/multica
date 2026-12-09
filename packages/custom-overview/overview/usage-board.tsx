@@ -439,7 +439,7 @@ function StageBreakdownCard({
         <button
           type="button"
           onClick={onClose}
-          className="rounded-md border px-2.5 py-1 text-caption hover:bg-muted"
+          className="rounded-md border px-2.5 py-1 text-body hover:bg-muted"
         >
           {t(($) => $.usage_stage_close)}
         </button>
@@ -554,7 +554,7 @@ function StageComparisonCard({
               aria-pressed={scope === value}
               onClick={() => onScope(value)}
               className={cn(
-                "rounded-md px-2.5 py-1 text-caption transition-colors",
+                "rounded-md px-2.5 py-1 text-body transition-colors",
                 scope === value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
               )}
             >
@@ -871,7 +871,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   const goTask = () => { resetStageDrill(); setState({ projectId: state.projectId, issueId: state.issueId, showRoles: false }); };
 
   const breadcrumb = (
-    <div className="flex flex-wrap items-center gap-1 text-label">
+    <div className="flex flex-wrap items-center gap-1 text-body">
       <button type="button" onClick={goGlobal} className={cn(
         "rounded-md px-2 py-1",
         state.projectId === null ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
@@ -911,7 +911,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
 
   const rangePicker = (
     <div className="flex items-center gap-1 rounded-lg border bg-surface p-1" role="group" aria-label={t(($) => $.usage_range)}>
-      <span className="px-2 text-caption text-muted-foreground">{t(($) => $.usage_range)}</span>
+      <span className="px-2 text-body text-muted-foreground">{t(($) => $.usage_range)}</span>
       {RANGES.map((value) => (
         <button
           key={value}
@@ -919,7 +919,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
           aria-pressed={days === value}
           onClick={() => setDays(value)}
           className={cn(
-            "rounded-md px-2.5 py-1 text-caption transition-colors",
+            "rounded-md px-2.5 py-1 text-body transition-colors",
             days === value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted hover:text-foreground",
           )}
         >
@@ -969,9 +969,9 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                   <button
                     type="button"
                     onClick={goTask}
-                    className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-caption hover:bg-muted"
+                    className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-body hover:bg-muted"
                   >
-                    <ArrowLeft className="size-3.5" aria-hidden="true" />
+                    <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
                     {t(($) => $.usage_back_task)}
                   </button>
                 </CardHeader>
@@ -1038,16 +1038,16 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                     <button
                       type="button"
                       onClick={goProject}
-                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-caption hover:bg-muted"
+                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-body hover:bg-muted"
                     >
-                      <ArrowLeft className="size-3.5" aria-hidden="true" />
+                      <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
                       {t(($) => $.usage_back_project)}
                     </button>
                     <button
                       type="button"
                       disabled={runTasks.length === 0}
                       onClick={() => setState({ ...state, showRoles: true })}
-                      className="rounded-md bg-foreground px-2.5 py-1 text-caption text-background disabled:opacity-40"
+                      className="rounded-md bg-foreground px-2.5 py-1 text-body text-background disabled:opacity-40"
                     >
                       {t(($) => $.usage_drill_role)}
                     </button>

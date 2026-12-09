@@ -255,10 +255,10 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
               </div>
               <AppLink
                 href={paths.issueDetail(issueRouteRef(active.root))}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1.5 text-caption hover:bg-muted"
+                className="inline-flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1.5 text-body hover:bg-muted"
               >
                 {t(($) => $.open_root)}
-                <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                <ArrowUpRight className="size-4 shrink-0" aria-hidden="true" />
               </AppLink>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -293,7 +293,7 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
                 aria-pressed={activeAgentId === null}
                 onClick={() => setAgentFilter(null)}
                 className={cn(
-                  "rounded-md border px-2.5 py-1 text-caption",
+                  "rounded-md border px-2.5 py-1 text-body",
                   activeAgentId === null ? "border-foreground bg-foreground text-background" : "hover:bg-muted",
                 )}
               >
@@ -306,7 +306,7 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
                   aria-pressed={activeAgentId === item.agent.id}
                   onClick={() => setAgentFilter(activeAgentId === item.agent.id ? null : item.agent.id)}
                   className={cn(
-                    "inline-flex max-w-48 items-center gap-1.5 truncate rounded-md border px-2.5 py-1 text-caption",
+                    "inline-flex max-w-48 items-center gap-1.5 truncate rounded-md border px-2.5 py-1 text-body",
                     activeAgentId === item.agent.id ? "border-info bg-info/10 text-info" : "hover:bg-muted",
                   )}
                 >
