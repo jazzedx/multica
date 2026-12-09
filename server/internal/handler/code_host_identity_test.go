@@ -13,9 +13,66 @@ import (
 	"github.com/google/uuid"
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/integrations/vcs"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
+
+// A direct connection in personal mode calls the code host API with the
+// requesting member's own bound token.
+func TestCodeHostAPIDirectPersonal(t *testing.T) {
+	const origin = "https://identity.example.test"
+	const bound = "fixture-member-token"
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("FRONTEND_ORIGIN", origin)
+	t.Setenv("MULTICA_DEV_VERIFICATION_CODE", "")
+	t.Setenv("JWT_SECRET", strings.Repeat("s", 32))
+	t.Setenv("SMTP_HOST", "smtp.example.test")
+	t.Setenv("MULTICA_POISSON_ACCOUNT_KEY", strings.Repeat("ab", 32))
+	t.Setenv("MULTICA_POISSON_ACCOUNT_KEY_FILE", "")
+	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/user" || r.Header.Get("Authorization") != "token "+bound {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":1,"login":"alice"}`))
+	}))
+	defer gitea.Close()
+	ctx := context.Background()
+	ws := dbfx.Workspace(t, "Identity API", "identity-api-"+uuid.NewString())
+	user := dbfx.User(t, "Member", "identity-api-member@example.test")
+	dbfx.Member(t, ws, user, "member")
+	dbfx.Cleanup(t, `DELETE FROM user_code_host_token WHERE user_id = $1`, user)
+	dbfx.Insert(t, "vcs_connection", testutil.Cols{"workspace_id": ws, "provider": "gitea", "instance_url": gitea.URL, "auth_mode": "personal", "access_token_encrypted": "", "webhook_secret_encrypted": "fixture", "account_login": ""})
+	h := &Handler{Queries: testHandler.Queries, PoissonAccounts: poissonaccount.FromEnv(testPool, origin, origin)}
+	if h.PoissonAccounts == nil {
+		t.Fatal("secure deployment disabled")
+	}
+	member, err := h.Queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{UserID: parseUUID(user), WorkspaceID: parseUUID(ws)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func() (int, string) {
+		r := newRequestAs(user, "POST", "/api/workspaces/"+ws+"/vcs/api", map[string]any{"method": "GET", "path": "user"})
+		route := chi.NewRouteContext()
+		route.URLParams.Add("id", ws)
+		rctx := middleware.SetMemberContext(context.WithValue(r.Context(), chi.RouteCtxKey, route), ws, member)
+		w := httptest.NewRecorder()
+		h.CodeHostAPI(w, r.WithContext(rctx))
+		return w.Code, w.Body.String()
+	}
+	if code, raw := call(); code != http.StatusForbidden || !strings.Contains(raw, "Settings → Identity") {
+		t.Fatalf("unbound member returned %d %s", code, raw)
+	}
+	if err := h.PoissonAccounts.SetCodeHostToken(ctx, user, vcs.NormalizeInstanceURL(gitea.URL), "gitea", "alice", bound); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := call(); code != http.StatusOK || !strings.Contains(raw, "alice") {
+		t.Fatalf("bound member returned %d %s", code, raw)
+	}
+}
 
 func TestCodeHostIdentity(t *testing.T) {
 	const origin = "https://identity.example.test"

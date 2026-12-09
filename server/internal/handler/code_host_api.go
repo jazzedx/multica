@@ -125,8 +125,8 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 		h.relayCodeHostAPI(w, r, conn, user, auth, in.APIRequest)
 		return
 	}
-	if auth.Mode != "fixed" {
-		writeError(w, 400, "personal sign-in to this code host requires a relay station")
+	if auth.Mode != "fixed" && auth.Mode != "token" {
+		writeError(w, 400, "Poisson account sign-in to this code host requires a relay station; bind a code host token under Settings → Identity")
 		return
 	}
 	instance, err := url.Parse(vcs.NormalizeInstanceURL(conn.InstanceUrl))
@@ -165,22 +165,18 @@ func (h *Handler) relayCodeHostAPI(w http.ResponseWriter, r *http.Request, conn 
 		writeError(w, 503, "relay unavailable")
 		return
 	}
-	if conn.Provider != "gitlab" {
-		writeError(w, 400, "code host does not support relay API calls")
-		return
-	}
 	body, _ := json.Marshal(in)
 	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Provider: relayProvider(conn.Provider), Target: conn.InstanceUrl, Operation: "api", ContentLength: int64(len(body)), Auth: auth}
 	ctx := h.withRelayToken(r.Context(), conn.RelayID.String(), user, &req)
 	res, err := h.RelaySessions.Dispatch(ctx, conn.WorkspaceID.String(), conn.RelayID.String(), req, io.NopCloser(bytes.NewReader(body)))
 	if err != nil {
-		writeError(w, 502, "GitLab relay unavailable")
+		writeError(w, 502, "code host relay unavailable")
 		return
 	}
 	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, 6<<20+1))
 	if err != nil || len(data) > 6<<20 {
-		writeError(w, 502, "invalid GitLab response")
+		writeError(w, 502, "invalid code host response")
 		return
 	}
 	if res.StatusCode == 200 && json.Valid(data) {
@@ -197,8 +193,8 @@ func (h *Handler) relayCodeHostAPI(w http.ResponseWriter, r *http.Request, conn 
 		return
 	}
 	if res.StatusCode == 403 {
-		writeError(w, 403, "GitLab or the relay station denied the request; relay stations older than this server cannot call the GitLab API and must be upgraded")
+		writeError(w, 403, "the code host or the relay station denied the request; relay stations older than this server cannot call code host APIs and must be upgraded")
 		return
 	}
-	writeError(w, pullStatus(res.StatusCode), "GitLab relay request failed")
+	writeError(w, pullStatus(res.StatusCode), "code host relay request failed")
 }
