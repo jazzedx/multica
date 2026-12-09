@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"io"
@@ -31,6 +33,10 @@ func TestCodeHostDirectGitAndPullRequests(t *testing.T) {
 		case r.URL.Path == "/team/repo.git/info/refs" && user == "bot" && pass == "fixture":
 			w.Header().Set("Content-Type", "application/x-git-upload-pack-advertisement")
 			io.WriteString(w, "001e# service=git-upload-pack\n0000")
+		case r.URL.Path == "/team/repo.git/git-upload-pack" && user == "bot" && pass == "fixture" && r.Header.Get("Content-Encoding") == "":
+			body, _ := io.ReadAll(r.Body)
+			w.Header().Set("Content-Type", "application/x-git-upload-pack-result")
+			w.Write(body)
 		case r.URL.Path == "/api/v1/repos/team/repo/pulls" && r.Header.Get("Authorization") == "token fixture":
 			io.WriteString(w, `[{"number":1,"title":"feature","state":"open","head":{"ref":"f"},"base":{"ref":"main"}}]`)
 		case r.URL.Path == "/api/v1/repos/team/repo/pulls/9/merge":
@@ -106,6 +112,25 @@ func TestCodeHostDirectGitAndPullRequests(t *testing.T) {
 	h.TaskRelayGit(w, r)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "service=git-upload-pack") || w.Header().Get("Content-Type") != "application/x-git-upload-pack-advertisement" {
 		t.Fatalf("proxied fetch returned %d %q", w.Code, w.Body.String())
+	}
+	want := "0032want " + strings.Repeat("a", 40) + "\n" + strings.Repeat("0032have "+strings.Repeat("b", 40)+"\n", 40) + "0009done\n"
+	var packed bytes.Buffer
+	zw := gzip.NewWriter(&packed)
+	io.WriteString(zw, want)
+	zw.Close()
+	r = httptest.NewRequest("POST", endpoint+"/git-upload-pack", &packed)
+	route = chi.NewRouteContext()
+	route.URLParams.Add("taskID", id)
+	route.URLParams.Add("connectionId", conn)
+	route.URLParams.Add("*", "team/repo.git/git-upload-pack")
+	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
+	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set("Content-Type", "application/x-git-upload-pack-request")
+	r.Header.Set("Content-Encoding", "gzip")
+	w = httptest.NewRecorder()
+	h.TaskRelayGit(w, r)
+	if w.Code != 200 || w.Body.String() != want {
+		t.Fatalf("gzipped negotiation reached the code host as %d %q", w.Code, w.Body.String())
 	}
 
 	pull := func(body map[string]any) *httptest.ResponseRecorder {

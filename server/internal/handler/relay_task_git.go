@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"compress/gzip"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -14,6 +15,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -264,6 +266,29 @@ func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.WriteHeader(503)
 		return
+	}
+	// Git gzips upload-pack requests over 1 KiB; the code host receives the
+	// body without the client's headers, so it must arrive decoded.
+	if r.Method == http.MethodPost {
+		switch strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding"))) {
+		case "", "identity":
+		case "gzip", "x-gzip":
+			decoded, err := gzip.NewReader(r.Body)
+			if err != nil {
+				w.WriteHeader(400)
+				return
+			}
+			defer decoded.Close()
+			r.Body = struct {
+				io.Reader
+				io.Closer
+			}{decoded, r.Body}
+			r.ContentLength = -1
+			r.Header.Del("Content-Encoding")
+		default:
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return
+		}
 	}
 	for _, repo := range project.Repos {
 		conn, name, ok := boundGitRepo(conns, repo.URL)
