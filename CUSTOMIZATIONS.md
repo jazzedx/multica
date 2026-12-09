@@ -131,3 +131,43 @@ it back into the custom package — is already applied to everything that could 
 moved; what remains is six single-line registrations that must be re-applied by
 hand after a merge touching those functions. Verify all six after every upstream
 merge.
+
+## server/internal/custom/requirementmgmt + packages/custom-requirements (CUST-5, requirement management)
+
+Requirement management is a workspace-level default: every workspace gets the
+`类型` / `来源` / `目标版本` property definitions, the `需求` and `来源:*` labels,
+the `需求池` / `PRD` / `调研` doc folders with their two templates, and the
+`需求池` saved view that lists unplanned requirements by priority.
+
+`server/internal/custom/requirementmgmt` owns the seeding (`Ensure`) and the
+backfill (`Backfill`). Seeding is idempotent and never overwrites a definition,
+label, folder, doc or view whose name the workspace already has, so a member's
+later edit survives a re-run and an existing workspace can be backfilled in
+place. `server/cmd/backfill_requirement_mgmt` is a new command (own file, no
+upstream counterpart) that seeds every workspace that already exists.
+
+`packages/custom-requirements` owns the requirement wizard (research doc + PRD +
+requirement issue, cross-linked in one pass) and the coverage panel that shows
+sub-issue progress and which PRD acceptance criteria a sub-issue covers. The
+model is pure and unit-tested; the components only orchestrate existing core
+queries and mutations.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/workspace.go` | one guarded call to `h.seedRequirementDefaults(...)` after the issue-status seed, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand and keep it after the status seed. |
+| `server/internal/handler/requirement_seed.go` | thin adapter only: the `requirementmgmt.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
+| `packages/views/locales/*/requirements.json` (all 9 locales) | the `requirements` namespace copy | Low. Owned content. |
+| `packages/views/locales/*.ts` (all 9 locales) | import + register the `requirements` namespace | Low. Registry shape. |
+| `packages/views/i18n/resources-types.ts` | declare the `requirements` namespace in the global `Resources` interface | Low. Registry shape. |
+| `apps/web/package.json` | `@multica/custom-requirements` dependency | Low. |
+| `apps/web/next.config.ts` | `@multica/custom-requirements` in `transpilePackages` | Low. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/new/page.tsx` | one-line route re-export of the wizard | Low. Own route. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | render `RequirementCoveragePanel` above `IssueDetailRoute` | Low. The panel renders nothing for an issue that is not a requirement. |
+
+Rules of thumb, unchanged: customization logic stays in the custom packages;
+these seams stay additive. The requirement vocabulary (`需求`, `来源:*`,
+`需求池`, the property names) is defined once in `requirementmgmt` and mirrored
+in `packages/custom-requirements/model.ts` — change both together.
+

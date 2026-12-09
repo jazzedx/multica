@@ -25,6 +25,7 @@ import enUsage from "./en/usage.json";
 import enUi from "./en/ui.json";
 import enSquads from "./en/squads.json";
 import enOverview from "./en/overview.json";
+import enRequirements from "./en/requirements.json";
 import enBilling from "./en/billing.json";
 
 const resources: LocaleResources = {
@@ -54,6 +55,7 @@ const resources: LocaleResources = {
   ui: enUi,
   squads: enSquads,
   overview: enOverview,
+  requirements: enRequirements,
   billing: enBilling,
 };
 

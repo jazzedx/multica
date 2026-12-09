@@ -1,0 +1,307 @@
+import type {
+  Issue,
+  IssuePriority,
+  IssueProperty,
+  IssuePropertyValues,
+  Label,
+} from "@multica/core/types";
+
+/**
+ * The requirement model's vocabulary. The server seeds the same names into
+ * every workspace (`server/internal/custom/requirementmgmt`), so a workspace
+ * that was never seeded simply resolves nothing here and the wizard says so.
+ */
+export const REQUIREMENT_LABEL_NAME = "需求";
+export const SOURCE_LABEL_PREFIX = "来源:";
+export const POOL_FOLDER_TITLE = "需求池";
+export const PRD_FOLDER_TITLE = "PRD";
+export const RESEARCH_FOLDER_TITLE = "调研";
+export const TYPE_PROPERTY_NAME = "类型";
+export const SOURCE_PROPERTY_NAME = "来源";
+export const TARGET_VERSION_PROPERTY_NAME = "目标版本";
+export const REQUIREMENT_TYPE_OPTION_NAME = "需求";
+/** A requirement waits in the backlog until it is planned. */
+export const POOL_STATUS = "backlog";
+
+export const REQUIREMENT_SOURCES = ["客户", "内部", "用户反馈", "工单", "其他"] as const;
+export type RequirementSource = (typeof REQUIREMENT_SOURCES)[number];
+
+export interface RequirementDraft {
+  title: string;
+  priority: IssuePriority;
+  source: RequirementSource;
+  /** Empty when the requirement has no version yet. */
+  targetVersion: string;
+  /** Empty when the requirement has no research doc yet. */
+  researchTitle: string;
+}
+
+export function sourceLabelName(source: RequirementSource): string {
+  return `${SOURCE_LABEL_PREFIX}${source}`;
+}
+
+export function prdDocTitle(draft: RequirementDraft): string {
+  return `${draft.title} PRD`;
+}
+
+export function researchDocTitle(draft: RequirementDraft): string {
+  return draft.researchTitle.trim() || `${draft.title} 调研`;
+}
+
+function docMention(title: string, docId: string): string {
+  return `[${title}](mention://doc/${docId})`;
+}
+
+function issueMention(identifier: string): string {
+  return `[${identifier}](mention://issue/${identifier})`;
+}
+
+/**
+ * The research doc keeps the raw evidence and points at the PRD it supports.
+ * The link slot stays empty until the PRD exists, so a requirement can start
+ * from research alone.
+ */
+export function researchDocContent(
+  draft: RequirementDraft,
+  prdTitle: string,
+  prdDocId: string | null,
+): string {
+  return `# ${researchDocTitle(draft)} 原始调研记录
+
+- 来源：${draft.source}
+- 时间：
+- 样本或范围：
+- 原始链接：
+- 支撑的 PRD：${prdDocId ? docMention(prdTitle, prdDocId) : "待补充"}
+
+## 原始摘录
+
+## 关键发现
+
+## 结论摘要
+
+## 可信度与局限
+`;
+}
+
+/**
+ * The PRD is the requirement's narrative source of truth. It links back to the
+ * research doc and forward to the requirement issue; status and priority stay
+ * out of the body because the issue carries them.
+ */
+export function prdDocContent(
+  draft: RequirementDraft,
+  researchDocId: string | null,
+  issueIdentifier: string | null,
+): string {
+  const issue = issueIdentifier ? issueMention(issueIdentifier) : "待创建";
+  return `# ${draft.title} PRD
+
+- 需求项：${issue}
+- 依据（原始调研）：${researchDocId ? docMention(researchDocTitle(draft), researchDocId) : "暂无"}
+
+## 背景与目标
+
+## 用户场景
+
+## 范围
+
+- In scope：
+- Out of scope：
+
+## 验收标准
+
+- [ ] 标准 1
+- [ ] 标准 2
+
+## 关联需求项
+
+${issue}
+
+## 决策记录
+
+## 变更历史
+`;
+}
+
+export function requirementDescription(
+  draft: RequirementDraft,
+  prdTitle: string,
+  prdDocId: string,
+): string {
+  const lines = [`PRD：${docMention(prdTitle, prdDocId)}`, `来源：${draft.source}`];
+  if (draft.targetVersion.trim()) lines.push(`目标版本：${draft.targetVersion.trim()}`);
+  return lines.join("\n");
+}
+
+export interface RequirementLabelIds {
+  requirement?: string;
+  source?: string;
+}
+
+/** Ids of the labels a requirement item carries; undefined when not seeded. */
+export function resolveRequirementLabels(
+  labels: readonly Label[],
+  source: RequirementSource,
+): RequirementLabelIds {
+  const wanted = sourceLabelName(source);
+  return {
+    requirement: labels.find((l) => l.name === REQUIREMENT_LABEL_NAME)?.id,
+    source: labels.find((l) => l.name === wanted)?.id,
+  };
+}
+
+export interface RequirementPropertyIds {
+  typePropertyId?: string;
+  typeOptionId?: string;
+  sourcePropertyId?: string;
+  sourceOptionId?: string;
+  targetVersionPropertyId?: string;
+}
+
+function optionIdOf(definition: IssueProperty | undefined, optionName: string): string | undefined {
+  return definition?.config?.options?.find((option) => option.name === optionName)?.id;
+}
+
+/** Ids of the seeded property definitions and the options a requirement uses. */
+export function resolveRequirementProperties(
+  definitions: readonly IssueProperty[],
+  source: RequirementSource,
+): RequirementPropertyIds {
+  const type = definitions.find((d) => d.name === TYPE_PROPERTY_NAME);
+  const sourceDefinition = definitions.find((d) => d.name === SOURCE_PROPERTY_NAME);
+  const version = definitions.find((d) => d.name === TARGET_VERSION_PROPERTY_NAME);
+  return {
+    typePropertyId: type?.id,
+    typeOptionId: optionIdOf(type, REQUIREMENT_TYPE_OPTION_NAME),
+    sourcePropertyId: sourceDefinition?.id,
+    sourceOptionId: optionIdOf(sourceDefinition, source),
+    targetVersionPropertyId: version?.id,
+  };
+}
+
+/** Property values for the issue create, omitting what the workspace lacks. */
+export function requirementPropertyValues(
+  ids: RequirementPropertyIds,
+  targetVersion: string,
+): IssuePropertyValues {
+  const values: IssuePropertyValues = {};
+  if (ids.typePropertyId && ids.typeOptionId) values[ids.typePropertyId] = ids.typeOptionId;
+  if (ids.sourcePropertyId && ids.sourceOptionId) values[ids.sourcePropertyId] = ids.sourceOptionId;
+  if (ids.targetVersionPropertyId && targetVersion.trim()) {
+    values[ids.targetVersionPropertyId] = targetVersion.trim();
+  }
+  return values;
+}
+
+export interface SubIssueCoverage {
+  total: number;
+  done: number;
+  ratio: number;
+}
+
+function isDone(issue: Pick<Issue, "status" | "status_category">): boolean {
+  // The server's category wins: a custom status key means nothing on its own.
+  if (issue.status_category) return issue.status_category === "done";
+  return issue.status === "done";
+}
+
+/** 覆盖率 = 已完成子任务 / 全部子任务. */
+export function subIssueCoverage(children: readonly Issue[]): SubIssueCoverage {
+  const done = children.filter(isDone).length;
+  return {
+    total: children.length,
+    done,
+    ratio: children.length === 0 ? 0 : done / children.length,
+  };
+}
+
+export interface AcceptanceCriterion {
+  text: string;
+  checked: boolean;
+  /** Issue ids or identifiers the criterion mentions. */
+  refs: string[];
+}
+
+const ACCEPTANCE_HEADING = /^#{1,6}\s*验收标准\s*$/;
+const HEADING = /^#{1,6}\s/;
+const CHECKLIST_ITEM = /^\s*[-*]\s*\[( |x|X)\]\s*(.*)$/;
+const ISSUE_MENTION = /mention:\/\/issue\/([^)\s]+)/g;
+
+function refsIn(text: string): string[] {
+  const refs: string[] = [];
+  for (const match of text.matchAll(ISSUE_MENTION)) {
+    if (match[1]) refs.push(match[1]);
+  }
+  return refs;
+}
+
+/**
+ * The checklist under the PRD's 验收标准 heading, with the sub-issues each
+ * criterion mentions. A criterion without a mention is not covered, which is
+ * what the coverage panel reports.
+ */
+export function parseAcceptanceCriteria(prdContent: string): AcceptanceCriterion[] {
+  const criteria: AcceptanceCriterion[] = [];
+  let inSection = false;
+  for (const line of prdContent.split(/\r?\n/)) {
+    if (ACCEPTANCE_HEADING.test(line)) {
+      inSection = true;
+      continue;
+    }
+    if (inSection && HEADING.test(line)) break;
+    if (!inSection) continue;
+    const item = CHECKLIST_ITEM.exec(line);
+    if (!item) continue;
+    const body = item[2] ?? "";
+    criteria.push({
+      text: body.replace(ISSUE_MENTION, "").replace(/\[[^\]]*\]\(\s*\)/g, "").trim(),
+      checked: (item[1] ?? " ").toLowerCase() === "x",
+      refs: refsIn(body),
+    });
+  }
+  return criteria;
+}
+
+export interface AcceptanceCoverageItem extends AcceptanceCriterion {
+  /** The mentioned sub-issues that exist under this requirement. */
+  issues: Issue[];
+  /** At least one mentioned sub-issue exists. */
+  covered: boolean;
+  /** Every mentioned sub-issue is done. */
+  done: boolean;
+}
+
+function matchesRef(issue: Issue, ref: string): boolean {
+  return issue.id === ref || issue.identifier.toLowerCase() === ref.toLowerCase();
+}
+
+export function acceptanceCoverage(
+  criteria: readonly AcceptanceCriterion[],
+  children: readonly Issue[],
+): AcceptanceCoverageItem[] {
+  return criteria.map((criterion) => {
+    const issues = criterion.refs
+      .map((ref) => children.find((child) => matchesRef(child, ref)))
+      .filter((issue): issue is Issue => !!issue);
+    return {
+      ...criterion,
+      issues,
+      covered: issues.length > 0,
+      done: issues.length > 0 && issues.every(isDone),
+    };
+  });
+}
+
+const DOC_MENTION = /mention:\/\/doc\/([^)\s]+)/;
+
+/** The PRD doc an issue description links to, or null when it links none. */
+export function prdDocIdOf(text: string | null | undefined): string | null {
+  if (!text) return null;
+  return DOC_MENTION.exec(text)?.[1] ?? null;
+}
+
+/** A requirement item is an issue carrying the seeded 需求 label. */
+export function isRequirementIssue(labels: readonly Label[] | undefined): boolean {
+  return !!labels?.some((label) => label.name === REQUIREMENT_LABEL_NAME);
+}
