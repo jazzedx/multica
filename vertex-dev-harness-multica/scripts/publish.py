@@ -258,19 +258,20 @@ def archive_removed_agents(api, apply, *, expect_absent=False):
         print(f"已归档智能体 {agent['name']}", flush=True)
 
 
-def publish_agents(api, roles, skills, settings, protocol, apply):
+def publish_agents(api, roles, skills, settings, protocol, apply, keep_settings=False):
     existing = indexed([agent for agent in api.request("GET", "/api/agents") if not agent.get("archived_at")])
     agents = {}
     for role in roles:
         name = role["name"]
         skill_ids = [skills[skill] for skill in role["skills"]]
-        desired = dict(
+        full = dict(
             name=name, description=role["description"], instructions=agent_instructions(role, protocol),
             permission_mode="private", invocation_targets=[], visibility="private", **settings,
         )
+        desired = {key: full[key] for key in ("name", "description", "instructions")} if keep_settings else full
         agent = existing.get(name)
         if agent is None and apply:
-            agent = api.request("POST", "/api/agents", {**desired, "skill_ids": skill_ids})
+            agent = api.request("POST", "/api/agents", {**full, "skill_ids": skill_ids})
         if agent is None:
             raise RuntimeError(f"智能体尚未创建：{name}")
         path = f"/api/agents/{agent['id']}"
@@ -475,12 +476,16 @@ def main():
                         help="operator-verified clean dedicated daemon/runtime (see README)")
     parser.add_argument("--member", action="append", type=lambda value: str(UUID(value)), help="pilot member user UUID; supply twice")
     parser.add_argument("--e2e-verified", action="store_true", help="confirm real two-user isolation tests on this deployment")
+    parser.add_argument("--keep-settings", action="store_true",
+                        help="apply/verify: keep existing agents' invocation access and runtime settings")
     args = parser.parse_args()
     is_shared = args.mode.startswith("shared-")
     if is_shared != bool(args.isolated_runtime):
         parser.error("shared-* modes require --isolated-runtime")
     if (args.member and args.mode != "shared-pilot") or (args.e2e_verified and args.mode != "shared-open"):
         parser.error("--member is for shared-pilot; --e2e-verified is for shared-open")
+    if args.keep_settings and args.mode not in ("apply", "verify"):
+        parser.error("--keep-settings is for apply and verify")
     config = read_json(PROJECT / "multica.json")
     roles = read_json(PROJECT / "agents/roles.json")
     protocol = (PROJECT / "harness-protocol.md").read_text(encoding="utf-8").strip()
@@ -514,15 +519,16 @@ def main():
     for agent in api.request("GET", "/api/agents"):
         if agent.get("archived_at") or agent["name"] not in managed_names:
             continue
-        require(not agent["instructions"].startswith(SHARED_MARKER) and private_access(agent),
-                "已有共享或非私有智能体，私有发布已停止；请使用 shared-verify 核对")
+        require(not agent["instructions"].startswith(SHARED_MARKER), "已有共享队长，请使用 shared-verify 核对")
+        require(args.keep_settings or private_access(agent),
+                "已有非私有智能体，私有发布已停止；保留现有调用权限请加 --keep-settings")
     for squad in api.request("GET", "/api/squads"):
         if squad["name"] == config["squad"]["name"] and not squad.get("archived_at"):
             current = api.request("GET", f"/api/squads/{squad['id']}")
             require(not current["instructions"].startswith(SHARED_MARKER), "已有共享小队协议，请使用 shared-verify 核对")
     apply = args.mode == "apply"
     ids = publish_skills(api, specs, apply)
-    agents = publish_agents(api, roles, ids, settings, protocol, apply)
+    agents = publish_agents(api, roles, ids, settings, protocol, apply, args.keep_settings)
     publish_mcp_bindings(api, workspace["id"], roles, agents, apply)
     if args.mode == "verify":
         archive_removed_skills(api, False, expect_absent=True)
