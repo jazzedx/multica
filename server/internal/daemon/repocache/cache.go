@@ -899,6 +899,9 @@ type WorktreeParams struct {
 	AgentName           string // for branch naming
 	TaskID              string // for branch naming uniqueness
 	CoAuthoredByEnabled bool   // install prepare-commit-msg hook for Co-authored-by trailer
+	// CommitIdentity is the task's requester. Empty falls back to the
+	// machine's global/system Git identity.
+	CommitIdentity CommitIdentity
 	// LockWaitTimeout bounds only the wait for another same-repository
 	// operation. Zero preserves the historical unbounded wait for internal and
 	// older callers; retry-aware HTTP checkout requests set a finite value.
@@ -1096,7 +1099,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 		for _, pattern := range agentGitExcludePatterns {
 			_ = excludeFromGitContext(ctx, worktreePath, pattern)
 		}
-		if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath); err != nil {
+		if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath, params.CommitIdentity); err != nil {
 			return nil, fmt.Errorf("isolate checkout Git identity: %w", err)
 		}
 		c.applyCoAuthoredBySettingContext(ctx, worktreePath, params)
@@ -1121,7 +1124,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 			_ = excludeFromGitContext(ctx, worktreePath, pattern)
 		}
 
-		if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath); err != nil {
+		if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath, params.CommitIdentity); err != nil {
 			return nil, fmt.Errorf("isolate checkout Git identity: %w", err)
 		}
 
@@ -1152,7 +1155,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 		_ = excludeFromGitContext(ctx, worktreePath, pattern)
 	}
 
-	if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath); err != nil {
+	if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath, params.CommitIdentity); err != nil {
 		return nil, fmt.Errorf("isolate checkout Git identity: %w", err)
 	}
 

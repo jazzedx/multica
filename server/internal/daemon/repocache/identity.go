@@ -10,24 +10,42 @@ import (
 	"strings"
 )
 
-const identityConfigInclude = "# Multica identity defaults; explicit worktree settings below take precedence.\n[include]\n\tpath = multica-identity.config\n"
+const (
+	identityConfigName    = "multica-identity.config"
+	identityConfigInclude = "# Multica identity defaults; explicit worktree settings below take precedence.\n[include]\n\tpath = " + identityConfigName + "\n"
+)
+
+// CommitIdentity is the human a task's commits are attributed to.
+type CommitIdentity struct {
+	Name  string
+	Email string
+}
+
+func (id CommitIdentity) set() bool { return id.Name != "" && id.Email != "" }
+
+func (id CommitIdentity) config() string {
+	var config strings.Builder
+	for _, section := range []string{"user", "author", "committer"} {
+		fmt.Fprintf(&config, "[%s]\n\tname = %s\n\temail = %s\n", section, quoteGitConfig(id.Name), quoteGitConfig(id.Email))
+	}
+	return config.String()
+}
 
 // isolateWorktreeIdentityContext masks identity inherited from the shared cache
 // without rewriting it: other, possibly running, worktrees must not change.
-// The user's system/global config (including conditional includes evaluated in
-// this checkout) supplies the defaults. Explicit worktree config and Git's
-// command/environment overrides retain their normal precedence. AgentName is
-// deliberately not an author identity, and the co-author hook is independent.
+// The task's requester supplies the defaults when known; otherwise the user's
+// system/global config (including conditional includes evaluated in this
+// checkout) does. Explicit worktree config and Git's command/environment
+// overrides retain their normal precedence. AgentName is deliberately not an
+// author identity, and the co-author hook is independent.
 //
 // Defaults live in an include before the user's worktree settings, so a later
 // checkout can refresh them without overwriting intentional task-local values.
 // Missing identities are masked with empty values: fail at commit time rather
 // than silently attribute work to the shared cache's previous author.
-func isolateWorktreeIdentityContext(ctx context.Context, barePath, checkoutPath string) error {
+func isolateWorktreeIdentityContext(ctx context.Context, barePath, checkoutPath string, requester CommitIdentity) error {
 	if !isGitWorktree(checkoutPath) {
-		// Isolated clones already have private config and do not copy the
-		// cache's identity. Preserve their intentional repository identity.
-		return nil
+		return isolateCloneIdentityContext(ctx, checkoutPath, requester)
 	}
 	out, err := runGitOutputContext(ctx, "-C", checkoutPath, "rev-parse", "--git-common-dir")
 	if err != nil {
@@ -48,10 +66,40 @@ func isolateWorktreeIdentityContext(ctx context.Context, barePath, checkoutPath 
 		return fmt.Errorf("resolve worktree config directory: %w", err)
 	}
 	gitDir := strings.TrimSpace(string(out))
-	out, err = runGitOutputContext(ctx, "-C", checkoutPath, "config", "--null", "--show-scope", "--includes", "--get-regexp", `^(user|author|committer)\.(name|email)$`)
+	config := requester.config()
+	if !requester.set() {
+		if config, err = userIdentityConfigContext(ctx, checkoutPath); err != nil {
+			return err
+		}
+	}
+	return installIdentityConfig(gitDir, "config.worktree", config)
+}
+
+// Isolated clones have private config and do not copy the cache's identity,
+// so their intentional repository identity is preserved and only a requester
+// identity is installed. A reused clone drops an earlier requester's defaults.
+func isolateCloneIdentityContext(ctx context.Context, checkoutPath string, requester CommitIdentity) error {
+	out, err := runGitOutputContext(ctx, "-C", checkoutPath, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return fmt.Errorf("resolve checkout config directory: %w", err)
+	}
+	gitDir := strings.TrimSpace(string(out))
+	if requester.set() {
+		return installIdentityConfig(gitDir, "config", requester.config())
+	}
+	if _, err := os.Stat(filepath.Join(gitDir, identityConfigName)); os.IsNotExist(err) {
+		return nil
+	}
+	return editGitConfigFile(filepath.Join(gitDir, identityConfigName), func(_ []byte, _ string) ([]byte, error) {
+		return nil, nil
+	})
+}
+
+func userIdentityConfigContext(ctx context.Context, checkoutPath string) (string, error) {
+	out, err := runGitOutputContext(ctx, "-C", checkoutPath, "config", "--null", "--show-scope", "--includes", "--get-regexp", `^(user|author|committer)\.(name|email)$`)
 	var exitErr *exec.ExitError
 	if err != nil && !(errors.As(err, &exitErr) && exitErr.ExitCode() == 1) {
-		return fmt.Errorf("read user Git identity: %w", err)
+		return "", fmt.Errorf("read user Git identity: %w", err)
 	}
 	values := make(map[string]string)
 	fields := strings.Split(string(out), "\x00")
@@ -70,12 +118,16 @@ func isolateWorktreeIdentityContext(ctx context.Context, barePath, checkoutPath 
 			fmt.Fprintf(&config, "\t%s = %s\n", field, quoteGitConfig(values[section+"."+field]))
 		}
 	}
-	if err := editGitConfigFile(filepath.Join(gitDir, "multica-identity.config"), func(_ []byte, _ string) ([]byte, error) {
-		return []byte(config.String()), nil
+	return config.String(), nil
+}
+
+func installIdentityConfig(gitDir, includingFile, config string) error {
+	if err := editGitConfigFile(filepath.Join(gitDir, identityConfigName), func(_ []byte, _ string) ([]byte, error) {
+		return []byte(config), nil
 	}); err != nil {
 		return err
 	}
-	return editGitConfigFile(filepath.Join(gitDir, "config.worktree"), func(contents []byte, _ string) ([]byte, error) {
+	return editGitConfigFile(filepath.Join(gitDir, includingFile), func(contents []byte, _ string) ([]byte, error) {
 		if strings.HasPrefix(string(contents), identityConfigInclude) {
 			return contents, nil
 		}
