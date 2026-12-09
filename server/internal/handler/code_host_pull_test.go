@@ -90,6 +90,10 @@ func TestCodeHostDirectGitAndPullRequests(t *testing.T) {
 	if len(resp.Repos) != 1 || resp.Repos[0].URL != endpoint || token == "" || resp.RelayGitUpstreams[endpoint] != repoURL {
 		t.Fatalf("direct repository was not proxied: %+v", resp.Repos)
 	}
+	prefetch := daemonWorkspaceReposResponse{WorkspaceID: ws, Repos: []RepoData{{URL: repoURL}, {URL: "https://github.com/example/direct"}}}
+	if err := h.filterDaemonRelayRepos(ctx, &prefetch); err != nil || len(prefetch.Repos) != 1 || prefetch.Repos[0].URL != "https://github.com/example/direct" {
+		t.Fatalf("daemon prefetches a proxied repository: %+v %v", prefetch.Repos, err)
+	}
 
 	r := httptest.NewRequest("GET", endpoint+"/info/refs?service=git-upload-pack", nil)
 	route := chi.NewRouteContext()

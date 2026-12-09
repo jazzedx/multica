@@ -430,7 +430,10 @@ func workspaceReposResponse(workspaceID string, raw []byte, settingsRaw []byte, 
 	return resp
 }
 
-// Without a task principal the daemon may prefetch only directly connected repositories.
+// Without a task principal the daemon may prefetch only directly connected
+// repositories. Repositories the API proxies are checked out through their
+// task URL, so a direct prefetch would never be used and stalls checkouts on
+// machines that cannot reach the code host.
 func (h *Handler) filterDaemonRelayRepos(ctx context.Context, resp *daemonWorkspaceReposResponse) error {
 	if len(resp.Repos) == 0 {
 		return nil
@@ -442,7 +445,8 @@ func (h *Handler) filterDaemonRelayRepos(ctx context.Context, resp *daemonWorksp
 	direct := make([]RepoData, 0, len(resp.Repos))
 	for _, repo := range resp.Repos {
 		conn, _ := matchingCodeHost(conns, repo.URL)
-		if !conn.RelayID.Valid {
+		_, _, proxied := boundGitRepo(conns, repo.URL)
+		if !conn.RelayID.Valid && !(proxied && relayHTTPS(h.cfg.PublicURL)) {
 			direct = append(direct, repo)
 		}
 	}
