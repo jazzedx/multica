@@ -6,6 +6,8 @@
 export const PIPELINE_COPY = {
   /** The full-width colon the labels are joined with. */
   separator: "：",
+  /** Joins a gate's number and name, in gate titles and on the axis. */
+  gateSeparator: " · ",
   hero: {
     badge: "智能体驱动 · 人工门禁",
     title: "需求流水线",
