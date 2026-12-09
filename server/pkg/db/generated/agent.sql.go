@@ -7767,18 +7767,19 @@ SET coalesced_comment_ids = (
     -- level. accountable comes from the resolved Result (finalizeAttribution already
     -- guaranteed originator ⟹ accountable == originator; the cross-column CHECK backs it).
     originator_user_id = $4::uuid,
-    accountable_user_id = $5::uuid,
-    originator_source = $6,
-    delegated_from_task_id = $7::uuid,
-    rule_version_id = $8::uuid,
-    trigger_evidence_kind = $9,
-    trigger_evidence_ref_id = $10::uuid,
-    runtime_mcp_overlay = $11,
-    runtime_connected_apps = $12
+    initiator_user_id = $5::uuid,
+    accountable_user_id = $6::uuid,
+    originator_source = $7,
+    delegated_from_task_id = $8::uuid,
+    rule_version_id = $9::uuid,
+    trigger_evidence_kind = $10,
+    trigger_evidence_ref_id = $11::uuid,
+    runtime_mcp_overlay = $12,
+    runtime_connected_apps = $13
 WHERE id = (
     SELECT t.id FROM agent_task_queue t
-    WHERE t.context->>'wakeup_id' IS NULL AND t.issue_id = $13
-      AND t.agent_id = $14
+    WHERE t.context->>'wakeup_id' IS NULL AND t.issue_id = $14
+      AND t.agent_id = $15
       -- An unclaimed generic turn can become a leader turn. Never overwrite
       -- a worker obligation or a different squad's leader context.
       AND (
@@ -7797,8 +7798,8 @@ WHERE id = (
       -- into it would give a new-HEAD comment old-HEAD review coverage. Empty/
       -- absent head_sha (no linked PR) matches any task, preserving coalescing.
       AND (
-          COALESCE($15::text, '') = ''
-          OR t.context->>'head_sha' = $15::text
+          COALESCE($16::text, '') = ''
+          OR t.context->>'head_sha' = $16::text
       )
     ORDER BY t.created_at DESC
     LIMIT 1
@@ -7812,6 +7813,7 @@ type MergeCommentIntoPendingTaskParams struct {
 	NewLeaderSquadID        pgtype.UUID `json:"new_leader_squad_id"`
 	NewTriggerSummary       pgtype.Text `json:"new_trigger_summary"`
 	NewOriginatorUserID     pgtype.UUID `json:"new_originator_user_id"`
+	NewInitiatorUserID      pgtype.UUID `json:"new_initiator_user_id"`
 	NewAccountableUserID    pgtype.UUID `json:"new_accountable_user_id"`
 	NewOriginatorSource     pgtype.Text `json:"new_originator_source"`
 	NewDelegatedFromTaskID  pgtype.UUID `json:"new_delegated_from_task_id"`
@@ -7873,6 +7875,7 @@ func (q *Queries) MergeCommentIntoPendingTask(ctx context.Context, arg MergeComm
 		arg.NewLeaderSquadID,
 		arg.NewTriggerSummary,
 		arg.NewOriginatorUserID,
+		arg.NewInitiatorUserID,
 		arg.NewAccountableUserID,
 		arg.NewOriginatorSource,
 		arg.NewDelegatedFromTaskID,

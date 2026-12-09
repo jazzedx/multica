@@ -528,6 +528,20 @@ func (s *TaskService) resolveOriginatorForIssueTask(ctx context.Context, issue d
 // which now delegates here — so there is a single source of truth and
 // authorization is unaffected. agentAuthoredSource labels the agent-authored
 // trigger comment case (see attributionFromTriggerComment).
+// RunInitiator is the member whose own action starts a run: the acting
+// member, else the member who wrote the trigger comment. Agent and system
+// comments start runs on nobody's personal credentials.
+func (s *TaskService) RunInitiator(ctx context.Context, workspaceID, actorUserID, triggerCommentID pgtype.UUID) pgtype.UUID {
+	if actorUserID.Valid || !triggerCommentID.Valid || s == nil || s.Queries == nil {
+		return actorUserID
+	}
+	comment, err := s.Queries.GetCommentInWorkspace(ctx, db.GetCommentInWorkspaceParams{ID: triggerCommentID, WorkspaceID: workspaceID})
+	if err != nil || comment.AuthorType != "member" {
+		return pgtype.UUID{}
+	}
+	return comment.AuthorID
+}
+
 func (s *TaskService) attributionForIssueTask(ctx context.Context, issue db.Issue, triggerCommentID pgtype.UUID, agentAuthoredSource attribution.Source, actorUserID pgtype.UUID) attribution.Result {
 	// A direct member action is the accountable human AND originator, ahead of any
 	// trigger comment, origin, or rule (MUL-4302 §4/§5). This covers assign/promote,
@@ -1426,7 +1440,7 @@ func (s *TaskService) enqueueIssueTaskWithCommentPlan(ctx context.Context, issue
 		ForceFreshSession:    pgtype.Bool{Bool: forceFreshSession, Valid: forceFreshSession},
 		HandoffNote:          pgtype.Text{String: handoffNote, Valid: handoffNote != ""},
 		UsageSquadID:         inheritedSquadID,
-		InitiatorUserID:      actorUserID,
+		InitiatorUserID:      s.RunInitiator(ctx, issue.WorkspaceID, actorUserID, triggerCommentID),
 		OriginatorUserID:     originatorUserID,
 		AccountableUserID:    attr.AccountableUserID,
 		RuleVersionID:        attr.RuleVersionID,
@@ -1610,7 +1624,7 @@ func (s *TaskService) enqueueMentionTaskWithCommentPlan(ctx context.Context, iss
 		HandoffNote:          pgtype.Text{String: handoffNote, Valid: handoffNote != ""},
 		SquadID:              squadID,
 		UsageSquadID:         resolvedSquadID,
-		InitiatorUserID:      actorUserID,
+		InitiatorUserID:      s.RunInitiator(ctx, issue.WorkspaceID, actorUserID, triggerCommentID),
 		OriginatorUserID:     originatorUserID,
 		AccountableUserID:    attr.AccountableUserID,
 		RuleVersionID:        attr.RuleVersionID,

@@ -1962,6 +1962,7 @@ SET coalesced_comment_ids = (
     -- level. accountable comes from the resolved Result (finalizeAttribution already
     -- guaranteed originator ⟹ accountable == originator; the cross-column CHECK backs it).
     originator_user_id = sqlc.narg('new_originator_user_id')::uuid,
+    initiator_user_id = sqlc.narg('new_initiator_user_id')::uuid,
     accountable_user_id = sqlc.narg('new_accountable_user_id')::uuid,
     originator_source = sqlc.narg('new_originator_source'),
     delegated_from_task_id = sqlc.narg('new_delegated_from_task_id')::uuid,
