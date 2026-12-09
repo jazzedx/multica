@@ -36,8 +36,12 @@ REMOVED_SKILLS = frozenset(
         "confluence-mcp",
         "sonarqube-mcp",
         "vertex-dev-management",
+        "vertex-code-sync",
+        "poissonsoft-devops",
+        "vertex-env-mangement",
     }
 )
+REMOVED_AGENTS = frozenset({"代码同步智能体"})
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -240,6 +244,20 @@ def archive_removed_skills(api, apply, *, expect_absent=False):
             raise RuntimeError(f"计划删除技能：{name}（使用 apply 执行）")
 
 
+def archive_removed_agents(api, apply, *, expect_absent=False):
+    for agent in api.request("GET", "/api/agents"):
+        if agent.get("archived_at") or agent["name"] not in REMOVED_AGENTS:
+            continue
+        if not agent.get("instructions", "").startswith(f"<!-- {MARKER} -->"):
+            raise RuntimeError(f"智能体 {agent['name']} 非本发布包管理，请手工处理")
+        if expect_absent:
+            raise RuntimeError(f"智能体 {agent['name']} 仍未归档")
+        if not apply:
+            raise RuntimeError(f"计划归档智能体：{agent['name']}（使用 apply 执行）")
+        api.request("POST", f"/api/agents/{agent['id']}/archive")
+        print(f"已归档智能体 {agent['name']}", flush=True)
+
+
 def publish_agents(api, roles, skills, settings, protocol, apply):
     existing = indexed([agent for agent in api.request("GET", "/api/agents") if not agent.get("archived_at")])
     agents = {}
@@ -303,6 +321,8 @@ def publish_squad(api, squad, roles, agents, protocol, apply):
                 api.request("POST", member_path, body)
             elif member["role"] != role:
                 api.request("PATCH", f"{member_path}/role", body)
+        for member_id in members.keys() - expected.keys():
+            api.request("DELETE", member_path, {"member_type": "agent", "member_id": member_id})
     members = api.request("GET", member_path)
     if any(item["member_type"] != "agent" for item in members) or {item["member_id"]: item["role"] for item in members} != expected:
         raise RuntimeError("小队成员读回失败")
@@ -390,7 +410,7 @@ def shared_publish(api, args, config, roles, protocol, owner, workspace, referen
         if member != role:
             worker = roster[member["name"]]
             require(private_access(worker) and worker["owner_id"] == owner
-                    and worker["instructions"].startswith(f"<!-- {MARKER} -->"), "请先核对七名队员的私有权限和归属")
+                    and worker["instructions"].startswith(f"<!-- {MARKER} -->"), "请先核对全部队员的私有权限和归属")
     squad = indexed([row for row in api.request("GET", "/api/squads") if not row.get("archived_at")])[config["squad"]["name"]]
     squad_path = "/api/squads/" + squad["id"]
     squad = api.request("GET", squad_path)
@@ -509,6 +529,7 @@ def main():
     elif apply:
         archive_removed_skills(api, True)
     publish_squad(api, config["squad"], roles, agents, protocol, apply)
+    archive_removed_agents(api, apply, expect_absent=args.mode == "verify")
     bind_repo(api, workspace, config["development"], apply)
 
 

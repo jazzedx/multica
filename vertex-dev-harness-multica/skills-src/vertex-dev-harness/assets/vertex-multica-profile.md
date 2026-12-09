@@ -9,8 +9,6 @@ ones_archive: confirm
 ones_site: https://ones.poissonsoft.com
 confluence_site: https://wiki.poissonsoft.com
 sonarqube_site: https://sonar.poissonsoft.com
-review_board_url: https://rb.poissonsoft.com
-devops_url: https://devops.poissonsoft.com
 audit:
   block_severities: [CRITICAL, HIGH]
   internal_packages: ["com.vertex*", "com.poissonsoft*", "@vertex/*", "ps-vertex-*", "ps-cad-*"]
@@ -29,30 +27,30 @@ audit:
 
 ## 仓库
 
-- 开发管理智能体默认在运行时本机 `/data/workspace` 下开发；聚合仓与各子项目以该目录下已有检出为准。需要访问远端主机、指标或文件时，使用 Multica 工作区「设置 → 连接与扩展 → 服务器」中的授权连接，按 `vertex-env-mangement` 调用 `multica server` 命令，不硬编码固定 SSH 开发机。
+- 开发管理智能体默认在运行时本机 `/data/workspace` 下开发；聚合仓与各子项目以该目录下已有检出为准。需要访问远端主机、指标或文件时，先 `multica server list`，选 Multica「设置 → 服务器」中已配置的连接，用 `multica server sample / files / read / exec` 操作，不硬编码固定 SSH 开发机。
 - Gitea clone URL 为 `http://115.120.248.11:3300/Vertex-Harness/ps-vertex-solution.git`，默认分支 `main`。此仓库是聚合源码树，子目录不是各自独立的 Git 仓库。看根目录说明及涉及子目录的 `README.md`、`AGENTS.md` 和项目规则。
-- GitLab 的候选目标由下表逐目录决策。同一 Gitea PR 跨多个目录时，按子项目拆分差异并去掉路径的第一段，分别复核各仓库的 GitLab 基线和测试。聚合仓根目录文件需要单独明确归属，跨目录 rename 需要逐仓复核变更与影响。
+- 需要合入公司 GitLab 时，候选目标由下表逐目录决策。同一 Gitea PR 跨多个目录时，按子项目拆分差异并去掉路径的第一段，分别复核各仓库的 GitLab 基线和测试。聚合仓根目录文件需要单独明确归属，跨目录 rename 需要逐仓复核变更与影响。
 
-| Gitea 子目录 | 公司 GitLab 项目路径 | RBT 仓库 | DevOps 构建并合入 |
-|---|---|---|---|
-| `ps-vertex-actor/` | `yf25006/ps-vertex-actor` | `ps-vertex-actor` | `ps-vertex-actor` |
-| `ps-vertex-agent-service/` | `yf25006/ps-vertex-agent-service` | `ps-vertex-agent-service` | `ps-vertex-agent-service` |
-| `ps-vertex-agent-tool/` | `yf25006/ps-vertex-agent-tool` | `ps-vertex-caa` | `ps-vertex-agent-tool` |
-| `ps-vertex-ai-algorithm/` | `yf25006/ps-vertex-ai-algorithm` | `ps-vertex-ai-algorithm` | `ps-vertex-ai-algorithm` |
-| `ps-vertex-cad-kernel/` | `yf25006/ps-vertex-cad-kernel` | 按仓库与服务核对 | 原项目配置没有应用映射，按本人实际 `apps` 核实 |
-| `ps-vertex-webs/` | `yf25006/ps-vertex-webs` | `ps-vertex-webs` | `ps-vertex-ui-vue3`、`ps-vertex-admin`、`ps-vertex-design`，按改动范围选 `--app` |
+| Gitea 子目录 | 公司 GitLab 项目路径 |
+|---|---|
+| `ps-vertex-actor/` | `yf25006/ps-vertex-actor` |
+| `ps-vertex-agent-service/` | `yf25006/ps-vertex-agent-service` |
+| `ps-vertex-agent-tool/` | `yf25006/ps-vertex-agent-tool` |
+| `ps-vertex-ai-algorithm/` | `yf25006/ps-vertex-ai-algorithm` |
+| `ps-vertex-cad-kernel/` | `yf25006/ps-vertex-cad-kernel` |
+| `ps-vertex-webs/` | `yf25006/ps-vertex-webs` |
 
-GitLab 以 `https://gl.poissonsoft.com/<项目路径>.git` 的实际地址为准。表中的 GitLab 项目已核对存在。RBT 与 DevOps 映射继承团队配置，每次同步按本人权限和目标应用实时核对。
+GitLab 以 `https://gl.poissonsoft.com/<项目路径>.git` 的实际地址为准。表中的 GitLab 项目已核对存在。只有在「设置 → 代码」中已配置的 GitLab 仓库才能写入；内网 GitLab 经中转站访问，地址以 `multica repo list` 与本轮 checkout 为准。
 
 ## 领域技能路由
 
-阶段技能使用小队角色所绑定的 Multica Skills。地址查询使用 `vertex-env-mangement`，Gitea 提交使用 `vertex-code-submit`，GitLab 同步使用 `vertex-code-sync`；内网 DevOps / RBT / GitLab 连通使用 `poissonsoft-devops`。项目特有技能和工具以目标子仓库的规则为准。在发起人当前私聊按三个服务技能调用本轮 `poisson-services` 查询工作项、页面、项目与默认分支质量门。
+阶段技能使用小队角色所绑定的 Multica Skills。Gitea 与 GitLab 的提交、PR/MR 和合入使用 `vertex-code-submit`；远端主机使用 `multica server` 命令。项目特有技能和工具以目标子仓库的规则为准。在发起人当前私聊按三个服务技能调用本轮 `poisson-services` 查询工作项、页面、项目与默认分支质量门。
 
 ## 提交与评审
 
-先按 `vertex-code-submit` 在 Gitea 完成确认、个人分支与 PR 合入，再按 `vertex-code-sync` 向 GitLab 个人分支同步对应内容、发 RBT、按单独确认触发 DevOps。分支通常为 `<用户名>/fea_<功能描述>`，说明格式为 `VERT-数字 【类型】描述`。审批候选、Webs 多应用选择和构建步骤沿用团队工具仓中 `vertex-dev-harness/profiles/vertex.md` 的「提交与评审」。每次内网同步以该配置及 GitLab、Review Board 与 DevOps 的实际结果核对。
+按 `vertex-code-submit` 完成确认、个人分支推送与 PR/MR 合入，默认目标是 Gitea 聚合仓。分支通常为 `<用户名>/fea_<功能描述>`，说明格式为 `VERT-数字 【类型】描述`。PR/MR 用 `multica repo pr list / view / create / merge`，以代码托管回读的状态和合入 SHA 为准。
 
-**GitLab 同步为可选步骤，须经用户明确同意后才触发。** GitLab、Review Board 与 DevOps 均位于公司内网，无法从外部直接访问。智能体绑定的运行时若可访问内网，则在该运行时上按 `vertex-code-sync` 与 `poissonsoft-devops` 操作；远端开发或验证环境通过工作区服务器连接访问。Gitea 合入完成后，不主动发起 GitLab 同步；只有在用户明确提出需要同步到内网时，才按 `vertex-code-sync` 的流程执行同步、发 RBT 和触发 DevOps 构建。
+**合入公司 GitLab 为可选步骤，须经用户明确同意后才执行。** Gitea 合入完成后不主动向 GitLab 发起合入；用户明确要求时，按上表把差异拆到对应 GitLab 项目，逐仓推送个人分支、创建 MR，并分别取得确认后合入。
 
 ## 验证环境
 
@@ -72,7 +70,7 @@ GitLab 以 `https://gl.poissonsoft.com/<项目路径>.git` 的实际地址为准
 
 ## 安全规则
 
-共享技能与智能体只提供流程、地址和权限规则。Git、SSH、MCP、RBT、DevOps 都用请求人自己的授权身份。内网服务查询的个人身份由 Multica 按本轮发起人的泊松域账号绑定提供。身份、网络或工作目录无法核对时暂停相关写入。部署限定本工单对应的开发服务和隔离工作树，禁止共享环境生产写入。
+共享技能与智能体只提供流程、地址和权限规则。Git 只使用「设置 → 代码」中配置的连接（个人授权模式下即请求人本人身份），远端主机只使用「设置 → 服务器」中配置的连接，MCP 使用请求人自己的授权身份。内网服务查询的个人身份由 Multica 按本轮发起人的泊松域账号绑定提供。身份、网络或工作目录无法核对时暂停相关写入。部署限定本工单对应的开发服务和隔离工作树，禁止共享环境生产写入。
 
 ## 界面原型
 

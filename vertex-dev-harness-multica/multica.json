@@ -5,7 +5,7 @@
   "reference_agent_id": "aaa0aca5-5271-47ff-ab0b-561f46da9bdb",
   "squad": {
     "name": "Vertex Harness",
-    "description": "Vertex 研发流水线，从需求分析和方案设计到开发、验收、Gitea 合入与 GitLab 同步。",
+    "description": "Vertex 研发流水线，从需求分析和方案设计到开发、验收，以及向 Gitea / GitLab 的 PR/MR 合入。",
     "leader": "Vertex Harness"
   },
   "development": {
