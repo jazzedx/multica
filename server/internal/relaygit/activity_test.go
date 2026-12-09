@@ -63,7 +63,7 @@ func TestRepositoryActivityUpstream(t *testing.T) {
 				steps = append(steps, r.URL.EscapedPath())
 				switch r.URL.Path {
 				case "/gitlab/oauth/token":
-					if r.Method != "POST" || r.FormValue("scope") != "read_api read_repository" || r.FormValue("username") != "alice" || r.FormValue("grant_type") != "password" || r.FormValue("password") != "fixture" {
+					if r.Method != "POST" || r.FormValue("scope") != "api" || r.FormValue("username") != "alice" || r.FormValue("grant_type") != "password" || r.FormValue("password") != "fixture" {
 						t.Error("incorrect personal token request")
 					}
 					io.WriteString(w, `{"access_token":"temporary"}`)
@@ -105,7 +105,7 @@ func TestRepositoryActivityUpstream(t *testing.T) {
 			}
 			expected := "/gitlab/api/v4/projects/group%2Fsub%2Frepo/merge_requests/23/diffs"
 			if mode == "personal" {
-				expected = "/gitlab/oauth/token,/gitlab/api/v4/user," + expected + ",/gitlab/oauth/revoke"
+				expected = "/gitlab/oauth/token,/gitlab/api/v4/user," + expected
 			}
 			if strings.Join(steps, ",") != expected {
 				t.Errorf("calls %q", steps)

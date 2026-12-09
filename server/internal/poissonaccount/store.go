@@ -101,10 +101,90 @@ func (s *Store) Set(ctx context.Context, userID, username, password string) erro
 	if err != nil {
 		return ErrUnavailable
 	}
-	tag, err := s.db.Exec(ctx, `INSERT INTO user_poisson_account (user_id, sealed_account)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `INSERT INTO user_poisson_account (user_id, sealed_account)
  SELECT id, $2 FROM "user" WHERE id = $1
  ON CONFLICT (user_id) DO UPDATE SET sealed_account = EXCLUDED.sealed_account`, userID, sealed)
 	if err != nil || tag.RowsAffected() != 1 {
+		return ErrUnavailable
+	}
+	// Tokens issued for the previous account must not outlive it.
+	if _, err := tx.Exec(ctx, `DELETE FROM user_poisson_service_token WHERE user_id = $1`, userID); err != nil {
+		return ErrUnavailable
+	}
+	if tx.Commit(ctx) != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+type serviceToken struct {
+	Username string `json:"username"`
+	Token    string `json:"token"`
+}
+
+func tokenAAD(userID, service string) []byte { return []byte(userID + "\x00" + service) }
+
+// Token returns the service token a relay station issued for this user's
+// current account, or "" when none is cached.
+func (s *Store) Token(ctx context.Context, userID, service, username string) (string, error) {
+	if s == nil {
+		return "", ErrUnavailable
+	}
+	var sealed []byte
+	err := s.db.QueryRow(ctx, `SELECT sealed_token FROM user_poisson_service_token WHERE user_id = $1 AND service = $2`, userID, service).Scan(&sealed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", ErrUnavailable
+	}
+	plain, err := s.box.OpenWithAAD(sealed, tokenAAD(userID, service))
+	var cached serviceToken
+	if err != nil || json.Unmarshal(plain, &cached) != nil || cached.Username != username {
+		return "", nil
+	}
+	return cached.Token, nil
+}
+
+// SetToken caches a token issued for username, unless the account has
+// changed since the call that issued it started.
+func (s *Store) SetToken(ctx context.Context, userID, service, username, token string) error {
+	if s == nil {
+		return ErrUnavailable
+	}
+	if token == "" || len(service) > 1024 {
+		return ErrInvalidAccount
+	}
+	data, err := json.Marshal(serviceToken{username, token})
+	if err != nil {
+		return ErrInvalidAccount
+	}
+	sealed, err := s.box.SealWithAAD(data, tokenAAD(userID, service))
+	if err != nil {
+		return ErrUnavailable
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer tx.Rollback(ctx)
+	var account []byte
+	if tx.QueryRow(ctx, `SELECT sealed_account FROM user_poisson_account WHERE user_id = $1 FOR UPDATE`, userID).Scan(&account) != nil {
+		return ErrUnavailable
+	}
+	if current, _, err := s.open(userID, account); err != nil || current != username {
+		return ErrUnavailable
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO user_poisson_service_token (user_id, service, sealed_token) VALUES ($1, $2, $3)
+ ON CONFLICT (user_id, service) DO UPDATE SET sealed_token = EXCLUDED.sealed_token, updated_at = now()`, userID, service, sealed); err != nil {
+		return ErrUnavailable
+	}
+	if tx.Commit(ctx) != nil {
 		return ErrUnavailable
 	}
 	return nil
@@ -123,6 +203,10 @@ func (s *Store) Get(ctx context.Context, userID string) (username, password stri
 	if err != nil {
 		return "", "", ErrUnavailable
 	}
+	return s.open(userID, sealed)
+}
+
+func (s *Store) open(userID string, sealed []byte) (username, password string, err error) {
 	plain, err := s.box.OpenWithAAD(sealed, []byte(userID))
 	var account credentials
 	if err != nil || json.Unmarshal(plain, &account) != nil || account.Username == "" || account.Password == "" {
@@ -135,7 +219,8 @@ func (s *Store) Delete(ctx context.Context, userID string) error {
 	if s == nil {
 		return ErrUnavailable
 	}
-	_, err := s.db.Exec(ctx, `DELETE FROM user_poisson_account WHERE user_id = $1`, userID)
+	_, err := s.db.Exec(ctx, `WITH tokens AS (DELETE FROM user_poisson_service_token WHERE user_id = $1)
+ DELETE FROM user_poisson_account WHERE user_id = $1`, userID)
 	if err != nil {
 		return ErrUnavailable
 	}

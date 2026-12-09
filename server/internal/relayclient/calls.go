@@ -205,7 +205,7 @@ func (s *calls) perform(ctx context.Context, r resource, req relayprotocol.Reque
 		return s.performUpgrade(ctx, req, body)
 	}
 	auth := req.Auth
-	if auth.Mode != "personal" && auth.Mode != "fixed" {
+	if auth.Mode != "personal" && auth.Mode != "fixed" || auth.Token != "" && (auth.Mode != "personal" || !relayprotocol.ValidToken(auth.Token)) {
 		return nil, errDenied
 	}
 	if auth.Mode == "fixed" && r.CredentialFile != "" {
@@ -246,17 +246,21 @@ func (s *calls) perform(ctx context.Context, r resource, req relayprotocol.Reque
 	if r.workspace {
 		client = s.workspaceHTTP
 	}
-	return relaygit.Perform(ctx, client, instance, relaygit.Request{Operation: relaygit.Operation(req.Operation), Repository: req.Repository, ActivityPath: req.ActivityPath, Query: req.Query, Mode: auth.Mode, Username: auth.Username, Secret: auth.Secret, VersionTwo: req.VersionTwo, ContentLength: req.ContentLength}, body)
+	return relaygit.Perform(ctx, client, instance, relaygit.Request{Operation: relaygit.Operation(req.Operation), Repository: req.Repository, ActivityPath: req.ActivityPath, Query: req.Query, Mode: auth.Mode, Username: auth.Username, Secret: auth.Secret, Token: auth.Token, VersionTwo: req.VersionTwo, ContentLength: req.ContentLength}, body)
 }
 
 func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, callErr error) {
 	status, media := http.StatusBadGateway, "application/octet-stream"
 	var nextPage *int
 	var body io.Reader
+	issued := ""
 	if callErr == nil && res != nil {
 		status = res.StatusCode
 		media = res.Header.Get("Content-Type")
 		body = res.Body
+		if token := res.Header.Get(relayprotocol.IssuedTokenHeader); relayprotocol.ValidToken(token) {
+			issued = token
+		}
 		if operation == string(relaygit.RepositoryActivity) && res.Header.Values("X-Next-Page") != nil {
 			n, _ := strconv.Atoi(res.Header.Get("X-Next-Page"))
 			nextPage = &n
@@ -279,7 +283,7 @@ func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, c
 		}
 	}
 	ws.SetWriteDeadline(time.Now().Add(30 * time.Second))
-	if ws.WriteJSON(relayprotocol.Response{Type: "response", Status: status, ContentType: media, ActivityNextPage: nextPage}) != nil {
+	if ws.WriteJSON(relayprotocol.Response{Type: "response", Status: status, ContentType: media, ActivityNextPage: nextPage, Token: issued}) != nil {
 		return
 	}
 	if body != nil {

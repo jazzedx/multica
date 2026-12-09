@@ -40,6 +40,9 @@ func validRequest(r Request) bool {
 	if _, err := uuid.Parse(r.ResourceID); err != nil || r.ContentLength < -1 || (r.Auth.Mode != "personal" && r.Auth.Mode != "fixed") {
 		return false
 	}
+	if r.Auth.Token != "" && (r.Auth.Mode != "personal" || r.Kind != "gitlab" && r.Kind != "mcp" || !wire.ValidToken(r.Auth.Token)) {
+		return false
+	}
 	if r.Operation == string(relaygit.RepositoryActivity) {
 		return r.Kind == "gitlab" && r.Target != "" && r.Adapter == "" && r.Query == "" && !r.VersionTwo && r.ContentLength == 0 && len(r.Auth.Headers) == 0 && relaygit.ValidRepositoryActivity(r.Repository, r.ActivityPath)
 	}
@@ -71,6 +74,14 @@ func (s *Sessions) active(ctx context.Context, ws, id pgtype.UUID) (pgtype.UUID,
 		return pgtype.UUID{}, ErrOffline
 	}
 	return session, err
+}
+
+type issuedTokenKey struct{}
+
+// WithIssuedToken passes any service token the station issues during a call
+// dispatched with ctx to store, before Dispatch returns.
+func WithIssuedToken(ctx context.Context, store func(token string)) context.Context {
+	return context.WithValue(ctx, issuedTokenKey{}, store)
 }
 
 // Dispatch accepts a resource resolved and authorized by its GitLab or MCP service.
@@ -177,6 +188,15 @@ func (s *Sessions) Dispatch(ctx context.Context, workspaceID, relayID string, re
 		}
 	}
 	_ = conn.SetReadDeadline(time.Time{})
+	if response.Token != "" {
+		if request.Auth.Mode != "personal" || request.Kind != "gitlab" && request.Kind != "mcp" || !wire.ValidToken(response.Token) {
+			finish()
+			return nil, errProtocol
+		}
+		if store, ok := ctx.Value(issuedTokenKey{}).(func(string)); ok {
+			store(response.Token)
+		}
+	}
 	result := &responseBody{conn: conn, finish: finish, remaining: -1}
 	if request.Kind == "mcp" {
 		result.remaining = 2 << 20

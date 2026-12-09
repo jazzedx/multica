@@ -9,18 +9,23 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/pullrequest"
+	"github.com/multica-ai/multica/server/pkg/relayprotocol"
 )
 
 type Request struct {
 	Operation                                               Operation
 	Repository, Query, ActivityPath, Mode, Username, Secret string
-	VersionTwo                                              bool
-	ContentLength                                           int64
+	// Token is the OAuth token issued by an earlier personal call.
+	Token         string
+	VersionTwo    bool
+	ContentLength int64
 }
+
+// personalScope covers every operation, so one cached token serves them all.
+const personalScope = "api"
 
 const (
 	RepositoryActivity Operation = "repository_activity"
@@ -62,75 +67,95 @@ func Perform(ctx context.Context, client *http.Client, instance *url.URL, input 
 	scoped := http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	credential := input.Secret
 	user := "oauth2"
-	var cleanup func()
+	issued := ""
 	switch input.Mode {
 	case "fixed":
+		if input.Token != "" {
+			return nil, errors.New("unexpected GitLab token")
+		}
 	case "personal":
 		if input.Username == "" {
 			return nil, errors.New("personal GitLab login required")
 		}
-		scope := "read_api read_repository"
-		if input.Operation == Push || input.Operation == DiscoverPush {
-			scope = "read_api write_repository"
-		}
-		if input.Operation == MergeRequests {
-			scope = "api"
-		}
-		if input.Operation == API {
-			scope = pullrequest.GitLabAPIScope(call)
-		}
-		data, err := apiRequest(ctx, &scoped, instance.JoinPath("oauth/token"), "", url.Values{"grant_type": {"password"}, "username": {input.Username}, "password": {input.Secret}, "scope": {scope}})
+		var userData []byte
+		var err error
+		credential, issued, userData, err = personalToken(ctx, &scoped, instance, input)
 		if err != nil {
 			return nil, err
-		}
-		var token struct {
-			AccessToken string `json:"access_token"`
-		}
-		if json.Unmarshal(data, &token) != nil || token.AccessToken == "" {
-			return nil, errors.New("invalid GitLab login response")
-		}
-		credential = token.AccessToken
-		cleanup = sync.OnceFunc(func() {
-			revoke, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			defer cancel()
-			_, _ = apiRequest(revoke, &scoped, instance.JoinPath("oauth/revoke"), "", url.Values{"token": {credential}})
-		})
-		userData, err := apiRequest(ctx, &scoped, instance.JoinPath("api/v4/user"), credential, nil)
-		if err != nil {
-			cleanup()
-			return nil, err
-		}
-		var identity struct {
-			Username string `json:"username"`
-		}
-		if json.Unmarshal(userData, &identity) != nil || !(identity.Username == input.Username || asciiEqualFold(identity.Username, input.Username)) {
-			cleanup()
-			return nil, errors.New("GitLab login does not match member binding")
 		}
 		if input.Operation == WhoAmI {
-			cleanup()
-			return jsonResponse(userData), nil
+			return withIssuedToken(jsonResponse(userData), issued), nil
 		}
 	default:
 		return nil, errors.New("invalid GitLab identity mode")
 	}
-	if input.Operation == RepositoryActivity {
-		if cleanup != nil {
-			defer cleanup()
+	res, err := perform(ctx, &scoped, instance, input, call, user, credential, body)
+	if err != nil {
+		return nil, err
+	}
+	return withIssuedToken(res, issued), nil
+}
+
+// personalToken returns a GitLab token for the bound account: the cached one
+// while GitLab still accepts it, otherwise a newly issued one.
+func personalToken(ctx context.Context, client *http.Client, instance *url.URL, input Request) (credential, issued string, userData []byte, err error) {
+	if input.Token != "" {
+		userData, err = apiRequest(ctx, client, instance.JoinPath("api/v4/user"), input.Token, nil)
+		var upstream *UpstreamError
+		switch {
+		case err == nil && matchesBinding(userData, input.Username):
+			return input.Token, "", userData, nil
+		case err == nil, errors.As(err, &upstream) && upstream.Status == http.StatusUnauthorized:
+		default:
+			return "", "", nil, err
 		}
-		return activityGET(ctx, &scoped, instance, input, credential)
+	}
+	data, err := apiRequest(ctx, client, instance.JoinPath("oauth/token"), "", url.Values{"grant_type": {"password"}, "username": {input.Username}, "password": {input.Secret}, "scope": {personalScope}})
+	if err != nil {
+		return "", "", nil, err
+	}
+	var token struct {
+		AccessToken string `json:"access_token"`
+	}
+	if json.Unmarshal(data, &token) != nil || !relayprotocol.ValidToken(token.AccessToken) {
+		return "", "", nil, errors.New("invalid GitLab login response")
+	}
+	userData, err = apiRequest(ctx, client, instance.JoinPath("api/v4/user"), token.AccessToken, nil)
+	if err != nil {
+		return "", "", nil, err
+	}
+	if !matchesBinding(userData, input.Username) {
+		return "", "", nil, errors.New("GitLab login does not match member binding")
+	}
+	return token.AccessToken, token.AccessToken, userData, nil
+}
+
+func matchesBinding(userData []byte, username string) bool {
+	var identity struct {
+		Username string `json:"username"`
+	}
+	return json.Unmarshal(userData, &identity) == nil && (identity.Username == username || asciiEqualFold(identity.Username, username))
+}
+
+func withIssuedToken(res *http.Response, token string) *http.Response {
+	if token != "" {
+		if res.Header == nil {
+			res.Header = make(http.Header)
+		}
+		res.Header.Set(relayprotocol.IssuedTokenHeader, token)
+	}
+	return res
+}
+
+func perform(ctx context.Context, scoped *http.Client, instance *url.URL, input Request, call pullrequest.APIRequest, user, credential string, body io.Reader) (*http.Response, error) {
+	if input.Operation == RepositoryActivity {
+		return activityGET(ctx, scoped, instance, input, credential)
 	}
 	if input.Operation == MergeRequests {
-		if cleanup != nil {
-			defer cleanup()
-		}
-		return mergeRequests(ctx, &scoped, instance, credential, input.Repository, body)
+		return mergeRequests(ctx, scoped, instance, credential, input.Repository, body)
 	}
 	if input.Operation == API {
-		if cleanup != nil {
-			defer cleanup()
-		}
-		result, err := pullrequest.API(ctx, &scoped, "gitlab", instance, pullrequest.Authorization("gitlab", credential), call)
+		result, err := pullrequest.API(ctx, scoped, "gitlab", instance, pullrequest.Authorization("gitlab", credential), call)
 		if err != nil {
 			return nil, err
 		}
@@ -141,9 +166,6 @@ func Perform(ctx context.Context, client *http.Client, instance *url.URL, input 
 		return jsonResponse(data), nil
 	}
 	if input.Operation == ListProjects || input.Operation == WhoAmI {
-		if cleanup != nil {
-			defer cleanup()
-		}
 		endpoint := instance.JoinPath("api/v4/user")
 		if input.Operation == ListProjects {
 			endpoint = instance.JoinPath("api/v4/projects")
@@ -153,21 +175,13 @@ func Perform(ctx context.Context, client *http.Client, instance *url.URL, input 
 			}
 			endpoint.RawQuery = params.Encode()
 		}
-		data, err := apiRequest(ctx, &scoped, endpoint, credential, nil)
+		data, err := apiRequest(ctx, scoped, endpoint, credential, nil)
 		if err != nil {
 			return nil, err
 		}
 		return jsonResponse(data), nil
 	}
-	res, err := Exchange(ctx, &scoped, instance, input.Repository, input.Operation, user, credential, input.VersionTwo, body, input.ContentLength)
-	if cleanup != nil {
-		if err != nil {
-			cleanup()
-		} else {
-			res.Body = &credentialBody{ReadCloser: res.Body, revoke: cleanup}
-		}
-	}
-	return res, err
+	return Exchange(ctx, scoped, instance, input.Repository, input.Operation, user, credential, input.VersionTwo, body, input.ContentLength)
 }
 
 func mergeRequests(ctx context.Context, client *http.Client, instance *url.URL, credential, project string, body io.Reader) (*http.Response, error) {
@@ -236,13 +250,6 @@ func asciiEqualFold(a, b string) bool {
 	}
 	return strings.EqualFold(a, b)
 }
-
-type credentialBody struct {
-	io.ReadCloser
-	revoke func()
-}
-
-func (b *credentialBody) Close() error { err := b.ReadCloser.Close(); b.revoke(); return err }
 
 func apiRequest(ctx context.Context, client *http.Client, endpoint *url.URL, token string, form url.Values) ([]byte, error) {
 	method := http.MethodGet

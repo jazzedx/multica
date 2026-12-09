@@ -11,11 +11,13 @@ import (
 	"github.com/multica-ai/multica/server/internal/relaygit"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var relayRepository = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$`)
@@ -135,6 +137,30 @@ func (h *Handler) relayGitAuth(ctx context.Context, conn db.VcsConnection, user 
 	return auth, nil
 }
 
+// withRelayToken lends a personal relay call the service token the station
+// issued for this user earlier, and returns a context that caches the token
+// the station issues when that one is missing or rejected.
+func (h *Handler) withRelayToken(ctx context.Context, relayID, user string, req *relay.Request) context.Context {
+	if req.Auth.Mode != "personal" || user == "" || h.PoissonAccounts == nil || req.Kind == "mcp" && req.Adapter == "" {
+		return ctx
+	}
+	service := req.Kind + ":" + relayID + ":" + req.Adapter
+	if req.Kind == "gitlab" {
+		service = req.Kind + ":" + relayID + ":" + vcs.NormalizeInstanceURL(req.Target)
+	}
+	username := req.Auth.Username
+	if token, err := h.PoissonAccounts.Token(ctx, user, service, username); err == nil {
+		req.Auth.Token = token
+	}
+	return relay.WithIssuedToken(ctx, func(token string) {
+		storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := h.PoissonAccounts.SetToken(storeCtx, user, service, username, token); err != nil {
+			slog.Warn("relay service token not cached", "service", service, "error", err)
+		}
+	})
+}
+
 var directGitClient = &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
 
 // serveDirectGit forwards Git smart HTTP to a code host the API reaches
@@ -206,6 +232,7 @@ func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.
 			return
 		}
 	}
+	ctx = h.withRelayToken(ctx, conn.RelayID.String(), user, &req)
 	res, err := h.RelaySessions.Dispatch(ctx, conn.WorkspaceID.String(), conn.RelayID.String(), req, body)
 	if err != nil {
 		writeError(w, 502, "GitLab relay unavailable")

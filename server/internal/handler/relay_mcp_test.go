@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -162,7 +163,7 @@ func TestRelayMCPPrivateClaim(t *testing.T) {
 	hash := auth.HashToken(uuid.NewString())
 	station := dbfx.Insert(t, "workspace_relay", testutil.Cols{"id": uuid.NewString(), "workspace_id": testWorkspaceID, "name": "station", "platform": "linux", "credential_hash": hash})
 	const target = "https://tools.example.test/mcp"
-	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", `{"`+station+`":["`+target+`"]}`)
+	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", `{"`+station+`":["`+target+`","adapter:ones"]}`)
 	bind := func(name string, personal bool) string {
 		config := `{"type":"http","url":"` + target + `"}`
 		if !personal {
@@ -173,6 +174,8 @@ func TestRelayMCPPrivateClaim(t *testing.T) {
 		return id
 	}
 	personal, fixed := bind("personal", true), bind("fixed", false)
+	adapter := dbfx.Insert(t, "workspace_mcp_server", testutil.Cols{"workspace_id": testWorkspaceID, "relay_id": station, "name": "adapter", "config": `{"type":"relay-adapter","adapter":"ones"}`, "personal_auth": true})
+	dbfx.InsertNoID(t, "agent_mcp_server", testutil.Cols{"agent_id": agent, "server_id": adapter}, "agent_id=$1 AND server_id=$2", agent, adapter)
 	user, err := testHandler.Queries.GetUser(ctx, parseUUID(testUserID))
 	if err != nil {
 		t.Fatal(err)
@@ -249,7 +252,7 @@ func TestRelayMCPPrivateClaim(t *testing.T) {
 		}
 		return servers
 	}
-	servers := claim(task, map[string]string{"personal": personal, "fixed": fixed})
+	servers := claim(task, map[string]string{"personal": personal, "fixed": fixed, "adapter": adapter})
 	post := func(id, bearer string, want int, reason string) {
 		t.Helper()
 		w := postTestRelayMCP(id, bearer)
@@ -290,6 +293,35 @@ func TestRelayMCPPrivateClaim(t *testing.T) {
 		w, req := exchange(fixed, fixedAuth, 200)
 		if w.Code != 200 || req.Auth.Mode != "fixed" || req.Auth.Username != "" || req.Auth.Secret != "" || req.Auth.Headers["X-Fixture"] != "fixed-value" {
 			t.Fatal("incorrect fixed identity")
+		}
+		if w, _ := exchange(fixed, fixedAuth, 200, "station-token"); w.Code != 502 {
+			t.Fatalf("token issued on a fixed call returned %d", w.Code)
+		}
+
+		dbfx.Cleanup(t, `DELETE FROM user_poisson_service_token WHERE user_id=$1`, testUserID)
+		adapterAuth := servers["adapter"].Headers["Authorization"]
+		cached := func() int {
+			return dbfx.Count(t, `SELECT count(*) FROM user_poisson_service_token WHERE user_id=$1`, testUserID)
+		}
+		if w, req := exchange(adapter, adapterAuth, 200, "station-token"); w.Code != 200 || req.Auth.Token != "" || cached() != 1 {
+			t.Fatalf("first adapter call: status %d, sent token %t, cached %d", w.Code, req.Auth.Token != "", cached())
+		}
+		var sealed []byte
+		dbfx.QueryRow(t, `SELECT sealed_token FROM user_poisson_service_token WHERE user_id=$1`, testUserID).Scan(&sealed)
+		if bytes.Contains(sealed, []byte("station-token")) {
+			t.Fatal("service token stored in plaintext")
+		}
+		if _, req := exchange(adapter, adapterAuth, 200); req.Auth.Token != "station-token" {
+			t.Fatal("cached service token not reused")
+		}
+		if _, req := exchange(personal, personalAuth, 200); req.Auth.Token != "" {
+			t.Fatal("service token sent to a non-adapter resource")
+		}
+		if err := testHandler.PoissonAccounts.Set(ctx, testUserID, "test-member", "fixture-secret"); err != nil {
+			t.Fatal(err)
+		}
+		if _, req := exchange(adapter, adapterAuth, 200); req.Auth.Token != "" || cached() != 0 {
+			t.Fatal("rebinding the account kept its service tokens")
 		}
 	})
 	if err := testHandler.PoissonAccounts.Delete(ctx, testUserID); err != nil {
@@ -336,7 +368,7 @@ func postTestRelayMCP(id, bearer string) *httptest.ResponseRecorder {
 }
 
 // Exercise the broker and both station sockets with an in-process upstream.
-func relayTestExchange(t *testing.T, station, hash string) func(string, string, int) (*httptest.ResponseRecorder, wire.Request) {
+func relayTestExchange(t *testing.T, station, hash string) func(string, string, int, ...string) (*httptest.ResponseRecorder, wire.Request) {
 	t.Helper()
 	sessions := testHandler.RelaySessions
 	ws, id := parseUUID(testWorkspaceID), parseUUID(station)
@@ -369,7 +401,7 @@ func relayTestExchange(t *testing.T, station, hash string) func(string, string, 
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	return func(resource, bearer string, status int) (*httptest.ResponseRecorder, wire.Request) {
+	return func(resource, bearer string, status int, issued ...string) (*httptest.ResponseRecorder, wire.Request) {
 		t.Helper()
 		done := make(chan *httptest.ResponseRecorder, 1)
 		go func() { done <- postTestRelayMCP(resource, bearer) }()
@@ -393,7 +425,11 @@ func relayTestExchange(t *testing.T, station, hash string) func(string, string, 
 		if err := data.ReadJSON(&end); err != nil || end.Type != "end" {
 			t.Fatal("missing request boundary", err)
 		}
-		if err := data.WriteJSON(wire.Response{Type: "response", Status: status, ContentType: "application/json"}); err != nil {
+		response := wire.Response{Type: "response", Status: status, ContentType: "application/json"}
+		if len(issued) > 0 {
+			response.Token = issued[0]
+		}
+		if err := data.WriteJSON(response); err != nil {
 			t.Fatal(err)
 		}
 		payload := `{"tools":[]}`

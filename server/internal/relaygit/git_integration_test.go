@@ -18,11 +18,23 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/multica-ai/multica/server/pkg/relayprotocol"
 )
 
 type gitTestGrant struct {
 	login, scope            string
 	verified, used, revoked bool
+}
+
+func (s *gitTestUpstream) invalidate(login string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, g := range s.grants {
+		if g.login == login {
+			g.revoked = true
+		}
+	}
 }
 
 // The upstream resolves the Git principal from a PAT or a freshly issued OAuth token.
@@ -36,6 +48,7 @@ type gitTestUpstream struct {
 	deniedPush  map[string]int
 	seenReaders map[string]bool
 	bothReaders chan struct{}
+	revokes     int
 }
 
 func (s *gitTestUpstream) oauth(w http.ResponseWriter, r *http.Request) {
@@ -49,7 +62,7 @@ func (s *gitTestUpstream) oauth(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(401)
 			return
 		}
-		if scope != "read_api read_repository" && scope != "read_api write_repository" {
+		if scope != personalScope {
 			w.WriteHeader(400)
 			return
 		}
@@ -67,12 +80,7 @@ func (s *gitTestUpstream) oauth(w http.ResponseWriter, r *http.Request) {
 		g.verified = true
 		json.NewEncoder(w).Encode(map[string]string{"username": g.login})
 	case "/oauth/revoke":
-		g := s.grants[r.PostFormValue("token")]
-		if r.Method != "POST" || g == nil || g.revoked {
-			w.WriteHeader(400)
-			return
-		}
-		g.revoked = true
+		s.revokes++
 		w.WriteHeader(200)
 	}
 }
@@ -85,11 +93,7 @@ func (s *gitTestUpstream) authorizeGit(token string, push bool) (string, int) {
 		if g.revoked || !g.verified {
 			return "", 401
 		}
-		wantScope := "read_api read_repository"
-		if push {
-			wantScope = "read_api write_repository"
-		}
-		if g.scope != wantScope {
+		if g.scope != personalScope {
 			return "", 403
 		}
 		g.used = true
@@ -205,11 +209,14 @@ func testSmartHTTPMode(t *testing.T, git, mode string) {
 	var bindingsMu sync.RWMutex
 	var deniedStatus atomic.Int32
 	bindings := map[string]string{"writer": upstream.credentials["writer"], "reader": upstream.credentials["reader"]}
+	// The server's per-member token cache.
+	tokens := map[string]string{}
 	station := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// This synthetic member header selects a local binding only on the loopback fixture.
 		member := r.Header.Get("X-Fixture-Member")
 		bindingsMu.RLock()
 		secret, ok := bindings[member]
+		token := tokens[member]
 		bindingsMu.RUnlock()
 		if !ok {
 			w.WriteHeader(403)
@@ -217,7 +224,7 @@ func testSmartHTTPMode(t *testing.T, git, mode string) {
 		}
 		in := Request{Mode: mode, Repository: "team/project", Secret: secret, ContentLength: r.ContentLength}
 		if mode == "personal" {
-			in.Username = member
+			in.Username, in.Token = member, token
 		}
 		var body io.Reader
 		switch r.URL.Path {
@@ -247,6 +254,11 @@ func testSmartHTTPMode(t *testing.T, git, mode string) {
 			return
 		}
 		defer res.Body.Close()
+		if issued := res.Header.Get(relayprotocol.IssuedTokenHeader); issued != "" {
+			bindingsMu.Lock()
+			tokens[member] = issued
+			bindingsMu.Unlock()
+		}
 		w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
 		io.Copy(w, res.Body)
 	}))
@@ -294,6 +306,8 @@ func testSmartHTTPMode(t *testing.T, git, mode string) {
 	upstream.mu.Lock()
 	upstream.credentials["writer"] = replacement
 	upstream.mu.Unlock()
+	// The password change also ends the writer's existing GitLab tokens.
+	upstream.invalidate("writer")
 	previous := run("--git-dir", repo, "rev-parse", "refs/heads/main")
 	commit()
 	deny("writer", 401, "-C", work, "push", remote, "main")
@@ -302,6 +316,8 @@ func testSmartHTTPMode(t *testing.T, git, mode string) {
 	}
 	bindingsMu.Lock()
 	bindings["writer"] = replacement
+	// Rebinding the account drops its cached tokens.
+	delete(tokens, "writer")
 	bindingsMu.Unlock()
 	run(as("writer", "-C", work, "push", remote, "main")...)
 	clone := filepath.Join(root, "reader")
@@ -318,25 +334,16 @@ func testSmartHTTPMode(t *testing.T, git, mode string) {
 	if upstream.seenGit["writer"] == 0 || upstream.seenGit["reader"] == 0 || upstream.deniedPush["reader"] == 0 || len(upstream.seenReaders) != 2 {
 		t.Fatal("missing distinct authenticated upstream operations")
 	}
-	if (len(upstream.grants) > 0) != (mode == "personal") {
+	if (len(upstream.grants) > 0) != (mode == "personal") || upstream.revokes != 0 {
 		t.Fatal("unexpected OAuth flow")
 	}
-	for token, g := range upstream.grants {
-		if !g.verified || !g.used || !g.revoked {
-			t.Fatal("personal grant missing identity verification, Git use, or revocation")
-		}
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/api/v4/user", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		r, err := server.Client().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.Body.Close()
-		if r.StatusCode != 401 {
-			t.Fatalf("revoked grant returned HTTP %d", r.StatusCode)
+	// One token per reader, one per writer binding: every other call reused them.
+	if mode == "personal" && len(upstream.grants) != 3 {
+		t.Fatalf("issued %d tokens, want 3", len(upstream.grants))
+	}
+	for _, g := range upstream.grants {
+		if !g.verified || !g.used {
+			t.Fatal("personal grant missing identity verification or Git use")
 		}
 	}
 }

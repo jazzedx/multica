@@ -218,6 +218,9 @@ func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if selected.PersonalAuth {
+		ctx = h.withRelayToken(ctx, claims.Relay, run.User, &request)
+	}
 	res, err := h.RelaySessions.Dispatch(ctx, run.Workspace, claims.Relay, request, io.NopCloser(bytes.NewReader(raw)))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "relay upstream unavailable")

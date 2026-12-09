@@ -5,6 +5,7 @@ package relayclient
 import (
 	"crypto/rand"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,38 @@ import (
 
 	"github.com/multica-ai/multica/server/pkg/relayprotocol"
 )
+
+func TestAdapterIssuedTokenLeavesTheReply(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("Python interpreter unavailable")
+	}
+	bundle := t.TempDir()
+	script := `import json, sys
+e = json.load(sys.stdin)
+reply = {"jsonrpc": "2.0", "id": e["rpc"]["id"], "result": {"tools": [{"name": "who_am_i"}]}}
+if e.get("token") == "kept":
+    print(json.dumps(reply))
+else:
+    print(json.dumps({"reply": reply, "token": "fresh"}))
+`
+	if err := os.WriteFile(filepath.Join(bundle, "relay_mcp.py"), []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := resource{Kind: "mcp", Adapter: "ones", Python: python, BundleDir: bundle, Tools: []string{"*"}}
+	for cached, issued := range map[string]string{"kept": "", "": "fresh", "expired": "fresh"} {
+		auth := relayprotocol.Auth{Mode: "personal", Username: "reader", Secret: "fixture", Token: cached}
+		res, err := runMCP(t.Context(), nil, r, auth, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if got := res.Header.Get(relayprotocol.IssuedTokenHeader); got != issued || strings.Contains(string(raw), "fresh") || !strings.Contains(string(raw), "who_am_i") {
+			t.Fatalf("cached %q: issued %q, body %s", cached, got, raw)
+		}
+	}
+}
 
 func TestPackagedAdapterDiscovery(t *testing.T) {
 	command := "python3"

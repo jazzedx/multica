@@ -55,6 +55,7 @@ func (h *Handler) activityRelayClient(ctx context.Context, source repositorySour
 	}
 	c.ReadProject = func(ctx context.Context, path string) (*http.Response, error) {
 		req := relay.Request{Kind: "gitlab", Operation: "repository_activity", Target: conn.InstanceUrl, ResourceID: conn.ID.String(), Repository: source.Name, ActivityPath: path, Auth: auth}
+		ctx = h.withRelayToken(ctx, conn.RelayID.String(), source.relayMember, &req)
 		res, err := h.RelaySessions.Dispatch(ctx, conn.WorkspaceID.String(), conn.RelayID.String(), req, nil)
 		if err != nil {
 			switch {

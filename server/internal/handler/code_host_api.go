@@ -122,7 +122,7 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if conn.RelayID.Valid {
-		h.relayCodeHostAPI(w, r, conn, auth, in.APIRequest)
+		h.relayCodeHostAPI(w, r, conn, user, auth, in.APIRequest)
 		return
 	}
 	if auth.Mode != "fixed" {
@@ -160,7 +160,7 @@ func (h *Handler) codeHostAPIInProject(r *http.Request, run poissonRun, conns []
 	return false
 }
 
-func (h *Handler) relayCodeHostAPI(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, auth relay.Auth, in pullrequest.APIRequest) {
+func (h *Handler) relayCodeHostAPI(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, user string, auth relay.Auth, in pullrequest.APIRequest) {
 	if h.RelaySessions == nil {
 		writeError(w, 503, "relay unavailable")
 		return
@@ -171,7 +171,8 @@ func (h *Handler) relayCodeHostAPI(w http.ResponseWriter, r *http.Request, conn 
 	}
 	body, _ := json.Marshal(in)
 	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Target: conn.InstanceUrl, Operation: "api", ContentLength: int64(len(body)), Auth: auth}
-	res, err := h.RelaySessions.Dispatch(r.Context(), conn.WorkspaceID.String(), conn.RelayID.String(), req, io.NopCloser(bytes.NewReader(body)))
+	ctx := h.withRelayToken(r.Context(), conn.RelayID.String(), user, &req)
+	res, err := h.RelaySessions.Dispatch(ctx, conn.WorkspaceID.String(), conn.RelayID.String(), req, io.NopCloser(bytes.NewReader(body)))
 	if err != nil {
 		writeError(w, 502, "GitLab relay unavailable")
 		return

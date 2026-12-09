@@ -124,14 +124,6 @@ func (r APIRequest) Repository(provider string) string {
 	return ""
 }
 
-// GitLabAPIScope is the narrowest OAuth scope a personal login needs for r.
-func GitLabAPIScope(r APIRequest) string {
-	if r.Method == http.MethodGet {
-		return "read_api"
-	}
-	return "api"
-}
-
 // API performs r against the instance. authorization is the full header
 // value ("Bearer …" for GitLab, "token …" for Gitea/Forgejo).
 func API(ctx context.Context, client *http.Client, provider string, instance *url.URL, authorization string, r APIRequest) (APIResult, error) {

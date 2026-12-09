@@ -4,6 +4,7 @@ Names and parameters follow the official SonarQube MCP server so prompts
 written for it keep working. analyze_code_snippet is absent: it needs a local
 analyzer that the relay station does not run.
 """
+import base64
 import json
 import ssl
 import urllib.error
@@ -11,14 +12,21 @@ import urllib.request
 from http.cookiejar import CookieJar
 from urllib.parse import urlencode
 
+from adapters import account as _account
 from adapters import sonarqube as _login
 
 HOST = _login.HOST
 RESPONSE_LIMIT = 2 * 1024 * 1024
+# One user token per account; issuing a new one replaces it.
+TOKEN_NAME = 'multica-relay'
 
 
 class SonarError(Exception):
     """Safe for the model: never carries credentials."""
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 _KEY = {'type': 'string', 'minLength': 1, 'maxLength': 400}
@@ -126,25 +134,29 @@ def _valid(field, value):
 
 
 class Session:
-    def __init__(self, username, password):
+    """Signed in with a user token, or with the password when token is None."""
+
+    def __init__(self, username, password=None, token=None):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_default_certs()
         self.cookies = CookieJar()
+        self.token = token
         self.opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context),
             _login.NoRedirect(), urllib.request.HTTPCookieProcessor(self.cookies))
-        form = urlencode({'login': _login._login_name(username), 'password': password}).encode('ascii')
-        try:
-            _login.fetch(self.opener, '/api/authentication/login', form)
-        except _login.QueryError:
-            raise SonarError('SonarQube sign-in failed for the requesting account.') from None
-        if not list(self.cookies):
-            raise SonarError('SonarQube login returned no session cookie.')
+        if token is None:
+            form = urlencode({'login': _login._login_name(username), 'password': password}).encode('ascii')
+            try:
+                _login.fetch(self.opener, '/api/authentication/login', form)
+            except _login.QueryError:
+                raise SonarError('SonarQube sign-in failed for the requesting account.') from None
+            if not list(self.cookies):
+                raise SonarError('SonarQube login returned no session cookie.')
         user = self.get('/api/users/current')
         if user.get('isLoggedIn') is not True or not (_login._identity_matches(username, user.get('login'))
                                                       or _login._identity_matches(username, user.get('externalIdentity'))):
-            raise SonarError('The authenticated SonarQube login does not match the requested account.')
+            raise SonarError('The authenticated SonarQube login does not match the requested account.', 401)
         self.login = user.get('login')
 
     def _send(self, method, path, params):
@@ -161,6 +173,8 @@ class Session:
             xsrf = next((c.value for c in self.cookies if c.name == 'XSRF-TOKEN'), None)
             if xsrf:
                 headers['X-XSRF-TOKEN'] = xsrf
+        if self.token is not None:
+            headers['Authorization'] = 'Basic ' + base64.b64encode((self.token + ':').encode()).decode('ascii')
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
             with self.opener.open(req, timeout=30) as reply:
@@ -173,7 +187,7 @@ class Session:
             except Exception:
                 pass
             exc.close()
-            raise SonarError(f'SonarQube returned HTTP {exc.code}' + (f': {message}' if message else '.')) from None
+            raise SonarError(f'SonarQube returned HTTP {exc.code}' + (f': {message}' if message else '.'), exc.code) from None
         except (OSError, urllib.error.URLError):
             raise SonarError('SonarQube is unreachable from the relay station.') from None
         if len(body) > RESPONSE_LIMIT:
@@ -192,11 +206,47 @@ class Session:
         return self._send('POST', path, params)
 
     def close(self):
+        if self.token is None:
+            try:
+                self.post('/api/authentication/logout', {})
+            except SonarError:
+                pass
+        self.cookies.clear()
+
+
+def open_session(account):
+    """Sign in with the cached user token; issue a new one when SonarQube rejects it."""
+    if account.token:
         try:
-            self.post('/api/authentication/logout', {})
+            return Session(account.username, token=account.token)
+        except SonarError as exc:
+            if exc.status != 401:
+                raise
+    login = Session(account.username, account.secret)
+    try:
+        try:
+            login.post('/api/user_tokens/revoke', {'name': TOKEN_NAME})
         except SonarError:
             pass
-        self.cookies.clear()
+        token = login.post('/api/user_tokens/generate', {'name': TOKEN_NAME}).get('token')
+    finally:
+        login.close()
+    if not _account.valid_token(token):
+        raise SonarError('SonarQube did not issue a user token for the requesting account.')
+    account.issue(token)
+    return Session(account.username, token=token)
+
+
+def basic(name, arguments, account):
+    """The relay's original project search and quality gate tools."""
+    keyword, detail = (arguments.get('query'), None) if name == 'sonarqube_search_projects' else (None, arguments.get('project_key'))
+    session = open_session(account)
+    try:
+        return _login.query_projects(lambda path: session.get(path), account.username, keyword, detail)
+    except _login.QueryError as exc:
+        raise SonarError(str(exc)) from None
+    finally:
+        session.close()
 
 
 def _scope(args):
@@ -293,9 +343,9 @@ def run(session, name, args):
     raise SonarError('Unknown SonarQube tool.')
 
 
-def call(name, arguments, username, password):
+def call(name, arguments, account):
     args = validate(name, arguments)
-    session = Session(username, password)
+    session = open_session(account)
     try:
         return run(session, name, args)
     finally:

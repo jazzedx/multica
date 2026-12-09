@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import query_tools
-from adapters import confluence_mcp, mcp_client, ones_official, relay_wiki, sonar_tools
+from adapters import account as _account, confluence_mcp, mcp_client, ones_official, relay_wiki, sonar_tools
 
 TOOLS = {
     'ones': {'ones_search_tasks'},
@@ -75,8 +75,19 @@ def _proxy(adapter, reply, name, arguments, envelope):
 
 
 def dispatch(envelope):
-    if type(envelope) is not dict or set(envelope) != {'adapter', 'rpc', 'username', 'secret'}:
+    return respond(envelope)[0]
+
+
+def respond(envelope):
+    """Return the JSON-RPC reply and the service token issued while serving it."""
+    if (type(envelope) is not dict or not {'adapter', 'rpc', 'username', 'secret'} <= set(envelope) <= {'adapter', 'rpc', 'username', 'secret', 'token'}
+            or 'token' in envelope and not _account.valid_token(envelope['token'])):
         raise ValueError('Invalid adapter envelope')
+    account = _account.Account(envelope['username'], envelope['secret'], envelope.get('token'))
+    return _dispatch(envelope, account), account.issued
+
+
+def _dispatch(envelope, account):
     adapter, rpc = envelope['adapter'], envelope['rpc']
     if adapter not in TOOLS or type(rpc) is not dict or rpc.get('jsonrpc') != '2.0':
         raise ValueError('Invalid adapter request')
@@ -102,11 +113,15 @@ def dispatch(envelope):
             return {**reply, 'result': _upstream_status(adapter, envelope['username'], envelope['secret'])}
         if adapter in UPSTREAM and not _local(adapter, name):
             return _proxy(adapter, reply, name, arguments, envelope)
-        if adapter == 'sonarqube' and name in sonar_tools.NAMES:
+        if adapter == 'sonarqube' and (name in sonar_tools.NAMES or name in TOOLS['sonarqube']):
             try:
-                value = sonar_tools.call(name, arguments, envelope['username'], envelope['secret'])
+                if name in sonar_tools.NAMES:
+                    value = sonar_tools.call(name, arguments, account)
+                else:
+                    query_tools._validate_arguments(name, arguments)
+                    value = sonar_tools.basic(name, arguments, account)
                 result = {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False)}]}
-            except sonar_tools.SonarError as exc:
+            except (sonar_tools.SonarError, query_tools.ToolInputError) as exc:
                 result = {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}
             return {**reply, 'result': result}
         tool = next((entry for entry in basic_tools(adapter) if entry['name'] == name), None)
@@ -132,7 +147,9 @@ def main():
         if len(data) > limit:
             return 1
         with open(os.devnull, 'w') as quiet, contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
-            reply = dispatch(json.loads(data))
+            reply, issued = respond(json.loads(data))
+            if issued is not None:
+                reply = {'reply': reply, 'token': issued}
             encoded = json.dumps(reply, ensure_ascii=False, allow_nan=False).encode() if reply is not None else b''
         if len(encoded) > 2 << 20:
             return 1

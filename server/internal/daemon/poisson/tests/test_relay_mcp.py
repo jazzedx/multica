@@ -1,10 +1,12 @@
 import contextlib
+import io
 import json
 from pathlib import Path
 import shutil
 import tempfile
 import subprocess
 import sys
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -74,7 +76,7 @@ class RelayMCPTest(unittest.TestCase):
         self.assertTrue(reply['result']['isError'])
 
     def test_sonarqube_tools_validate_before_sign_in(self):
-        with patch.object(relay_mcp.sonar_tools, 'Session') as session:
+        with patch.object(relay_mcp.sonar_tools, 'open_session') as session:
             reply = self.rpc('sonarqube', 'tools/call', {'name': 'change_security_hotspot_status',
                                                         'arguments': {'hotspotKey': 'h', 'status': 'REVIEWED'}})
             self.assertTrue(reply['result']['isError'])
@@ -85,9 +87,59 @@ class RelayMCPTest(unittest.TestCase):
             session.return_value.get.return_value = {'branches': [{'name': 'main'}]}
             reply = self.rpc('sonarqube', 'tools/call', {'name': 'list_branches', 'arguments': {'projectKey': 'p'}})
         self.assertEqual(json.loads(reply['result']['content'][0]['text']), {'branches': [{'name': 'main'}]})
-        session.assert_called_once_with('first', 'fixture-first')
+        account = session.call_args.args[0]
+        self.assertEqual((account.username, account.secret, account.token), ('first', 'fixture-first', None))
         session.return_value.get.assert_called_once_with('/api/project_branches/list', {'project': 'p'})
         session.return_value.close.assert_called_once()
+
+    def test_sonarqube_reuses_cached_token_and_reissues_when_rejected(self):
+        sonar = relay_mcp.sonar_tools
+        calls = []
+
+        class FakeSession:
+            def __init__(self, username, password=None, token=None):
+                calls.append(('token', token) if token else ('password', password))
+                if token == 'stale':
+                    raise sonar.SonarError('SonarQube returned HTTP 401.', 401)
+                self.token, self.posts = token, []
+
+            def post(self, path, params):
+                calls.append((path, params['name']))
+                return {'token': 'fresh'} if path.endswith('/generate') else {}
+
+            def get(self, path, params=None):
+                return {'branches': []}
+
+            def close(self):
+                pass
+
+        self.enter(patch.object(sonar, 'Session', FakeSession))
+        message = {'jsonrpc': '2.0', 'id': 4, 'method': 'tools/call', 'params': {'name': 'list_branches', 'arguments': {'projectKey': 'p'}}}
+        reply, issued = relay_mcp.respond({'adapter': 'sonarqube', 'username': 'u', 'secret': 'pw', 'token': 'cached', 'rpc': message})
+        self.assertNotIn('isError', reply['result'])
+        self.assertIsNone(issued)
+        self.assertEqual(calls, [('token', 'cached')])
+        calls.clear()
+        reply, issued = relay_mcp.respond({'adapter': 'sonarqube', 'username': 'u', 'secret': 'pw', 'token': 'stale', 'rpc': message})
+        self.assertEqual(issued, 'fresh')
+        self.assertEqual(calls, [('token', 'stale'), ('password', 'pw'), ('/api/user_tokens/revoke', sonar.TOKEN_NAME),
+                                 ('/api/user_tokens/generate', sonar.TOKEN_NAME), ('token', 'fresh')])
+        calls.clear()
+        _, issued = relay_mcp.respond({'adapter': 'sonarqube', 'username': 'u', 'secret': 'pw', 'rpc': {
+            'jsonrpc': '2.0', 'id': 5, 'method': 'tools/call', 'params': {'name': 'sonarqube_search_projects', 'arguments': {}}}})
+        self.assertEqual(issued, 'fresh')
+        self.assertEqual(calls[0], ('password', 'pw'))
+        with self.assertRaises(ValueError):
+            relay_mcp.respond({'adapter': 'sonarqube', 'username': 'u', 'secret': 'pw', 'token': 'has space', 'rpc': message})
+
+    def test_issued_token_is_wrapped_on_stdout(self):
+        message = {'adapter': 'sonarqube', 'username': 'u', 'secret': 'pw',
+                   'rpc': {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list', 'params': {}}}
+        stdin, stdout = SimpleNamespace(buffer=io.BytesIO(json.dumps(message).encode())), SimpleNamespace(buffer=io.BytesIO())
+        with patch.object(relay_mcp, 'respond', return_value=({'jsonrpc': '2.0', 'id': 1, 'result': {}}, 'fresh')), \
+                patch.object(relay_mcp.sys, 'stdin', stdin), patch.object(relay_mcp.sys, 'stdout', stdout):
+            self.assertEqual(relay_mcp.main(), 0)
+        self.assertEqual(json.loads(stdout.buffer.getvalue()), {'reply': {'jsonrpc': '2.0', 'id': 1, 'result': {}}, 'token': 'fresh'})
 
     def test_two_callers_and_real_helper_protocol(self):
         with patch.object(relay_mcp.query_tools, 'call_tool', return_value={'ok': True}) as invoke:

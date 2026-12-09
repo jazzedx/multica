@@ -94,8 +94,11 @@ func runMCP(ctx context.Context, client *http.Client, r resource, auth relayprot
 		return nil, err
 	}
 	var result []byte
+	issued := ""
 	if r.Adapter != "" {
-		result, err = adapterRPC(ctx, r, auth, raw)
+		result, issued, err = adapterRPC(ctx, r, auth, raw)
+	} else if auth.Token != "" {
+		return nil, errDenied
 	} else {
 		result, err = httpsRPC(ctx, client, r, auth, rpc, raw)
 	}
@@ -106,7 +109,7 @@ func runMCP(ctx context.Context, client *http.Client, r resource, auth relayprot
 		if len(bytes.TrimSpace(result)) != 0 {
 			return nil, errUpstream
 		}
-		return rpcResult(http.StatusAccepted, nil), nil
+		return withToken(rpcResult(http.StatusAccepted, nil), issued), nil
 	}
 	var response map[string]json.RawMessage
 	if json.Unmarshal(result, &response) != nil || string(response["jsonrpc"]) != `"2.0"` || !bytes.Equal(bytes.TrimSpace(response["id"]), rpc.ID) || (response["result"] == nil) == (response["error"] == nil) || response["method"] != nil {
@@ -134,7 +137,14 @@ func runMCP(ctx context.Context, client *http.Client, r resource, auth relayprot
 		response["result"], _ = json.Marshal(list)
 		result, _ = json.Marshal(response)
 	}
-	return rpcResult(http.StatusOK, result), nil
+	return withToken(rpcResult(http.StatusOK, result), issued), nil
+}
+
+func withToken(res *http.Response, token string) *http.Response {
+	if token != "" {
+		res.Header.Set(relayprotocol.IssuedTokenHeader, token)
+	}
+	return res
 }
 
 func httpsRPC(ctx context.Context, client *http.Client, r resource, auth relayprotocol.Auth, rpc rpcMessage, raw []byte) ([]byte, error) {
@@ -197,19 +207,43 @@ func basicCredential(auth relayprotocol.Auth) bool {
 	return auth.Username != "" && !strings.ContainsAny(auth.Username, ":\r\n") && auth.Secret != "" && len(auth.Headers) == 0
 }
 
-func adapterRPC(ctx context.Context, r resource, auth relayprotocol.Auth, raw []byte) ([]byte, error) {
+// adapterRPC runs the adapter once. Its output is the JSON-RPC reply, or
+// {"reply": ..., "token": ...} when it issued a service token for the account.
+func adapterRPC(ctx context.Context, r resource, auth relayprotocol.Auth, raw []byte) ([]byte, string, error) {
 	if !basicCredential(auth) || (auth.Mode == "fixed" && r.CredentialFile == "") {
-		return nil, errDenied
+		return nil, "", errDenied
 	}
 	input, err := json.Marshal(struct {
 		Adapter  string          `json:"adapter"`
 		Username string          `json:"username"`
 		Secret   string          `json:"secret"`
+		Token    string          `json:"token,omitempty"`
 		RPC      json.RawMessage `json:"rpc"`
-	}{r.Adapter, auth.Username, auth.Secret, raw})
+	}{r.Adapter, auth.Username, auth.Secret, auth.Token, raw})
 	if err != nil {
-		return nil, errInvalid
+		return nil, "", errInvalid
 	}
+	result, err := runAdapter(ctx, r, input)
+	if err != nil {
+		return nil, "", err
+	}
+	var issued struct {
+		Reply json.RawMessage `json:"reply"`
+		Token string          `json:"token"`
+	}
+	if bytes.HasPrefix(bytes.TrimSpace(result), []byte(`{"reply"`)) {
+		if strictJSON(result, &issued) != nil || !relayprotocol.ValidToken(issued.Token) {
+			return nil, "", errUpstream
+		}
+		if string(issued.Reply) == "null" {
+			issued.Reply = nil
+		}
+		return issued.Reply, issued.Token, nil
+	}
+	return result, "", nil
+}
+
+func runAdapter(ctx context.Context, r resource, input []byte) ([]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, r.Python, "-I", "-B", filepath.Join(r.BundleDir, "relay_mcp.py"))

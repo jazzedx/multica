@@ -18,6 +18,26 @@ type Auth struct {
 	Username string            `json:"username,omitempty"`
 	Secret   string            `json:"secret,omitempty"`
 	Headers  map[string]string `json:"headers,omitempty"`
+	// Token is the service token a station issued earlier for this personal
+	// account; the station validates it and issues a new one when rejected.
+	// Only sent once a station has issued one, so older stations never see it.
+	Token string `json:"token,omitempty"`
+}
+
+// MaxTokenBytes bounds a cached service token in either direction.
+const MaxTokenBytes = 16 << 10
+
+// ValidToken reports whether a station-issued token is safe to cache.
+func ValidToken(token string) bool {
+	if token == "" || len(token) > MaxTokenBytes {
+		return false
+	}
+	for i := 0; i < len(token); i++ {
+		if token[i] < 0x21 || token[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 type Request struct {
@@ -55,7 +75,7 @@ func IsServerOperation(op string) bool {
 }
 
 func (r Request) ValidServerCall() bool {
-	return r.Kind == "server" && IsServerOperation(r.Operation) && r.Auth.Mode == "fixed" && r.Auth.Username == "" && r.Auth.Secret == "" && len(r.Auth.Headers) == 0 && r.ContentLength > 0 && r.ContentLength <= MaxServerCallBytes && r.Target == "" && r.Adapter == "" && r.Repository == "" && r.Query == "" && r.ActivityPath == "" && !r.VersionTwo && r.ReleaseSHA256 == ""
+	return r.Kind == "server" && IsServerOperation(r.Operation) && r.Auth.Mode == "fixed" && r.Auth.Username == "" && r.Auth.Secret == "" && len(r.Auth.Headers) == 0 && r.Auth.Token == "" && r.ContentLength > 0 && r.ContentLength <= MaxServerCallBytes && r.Target == "" && r.Adapter == "" && r.Repository == "" && r.Query == "" && r.ActivityPath == "" && !r.VersionTwo && r.ReleaseSHA256 == ""
 }
 
 // MaxStationUpgradeBytes bounds the CLI archive a station installs.
@@ -66,7 +86,7 @@ const MaxStationUpgradeBytes = 80 << 20
 // resource is the station's own relay ID.
 func (r Request) ValidStationUpgrade() bool {
 	goos, goarch, _ := strings.Cut(r.Target, "/")
-	return r.Kind == "station" && r.Operation == "upgrade" && r.Auth.Mode == "fixed" && r.Auth.Username == "" && r.Auth.Secret == "" && len(r.Auth.Headers) == 0 && r.ContentLength > 0 && r.ContentLength <= MaxStationUpgradeBytes && SupportedPlatform(goos, goarch) && validSHA256(r.ReleaseSHA256) && r.Adapter == "" && r.Repository == "" && r.Query == "" && r.ActivityPath == "" && !r.VersionTwo
+	return r.Kind == "station" && r.Operation == "upgrade" && r.Auth.Mode == "fixed" && r.Auth.Username == "" && r.Auth.Secret == "" && len(r.Auth.Headers) == 0 && r.Auth.Token == "" && r.ContentLength > 0 && r.ContentLength <= MaxStationUpgradeBytes && SupportedPlatform(goos, goarch) && validSHA256(r.ReleaseSHA256) && r.Adapter == "" && r.Repository == "" && r.Query == "" && r.ActivityPath == "" && !r.VersionTwo
 }
 
 func validSHA256(s string) bool {
@@ -87,7 +107,14 @@ type Response struct {
 	ContentType string `json:"content_type"`
 	// Absent when pagination is unknown, zero on a known last page.
 	ActivityNextPage *int `json:"activity_next_page,omitempty"`
+	// Token is a service token the station issued during this call for the
+	// personal account; the server caches it for the next call.
+	Token string `json:"token,omitempty"`
 }
+
+// IssuedTokenHeader carries an issued token from a station operation to the
+// response head; writers move it into Response.Token and never forward it.
+const IssuedTokenHeader = "X-Relay-Issued-Token"
 
 type End struct {
 	Type string `json:"type"`

@@ -110,7 +110,7 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if conn.RelayID.Valid {
-		h.relayPullRequest(w, r, conn, path, auth, in.Request)
+		h.relayPullRequest(w, r, conn, user, path, auth, in.Request)
 		return
 	}
 	instance, err := url.Parse(vcs.NormalizeInstanceURL(conn.InstanceUrl))
@@ -147,7 +147,7 @@ func pullStatus(status int) int {
 	return 502
 }
 
-func (h *Handler) relayPullRequest(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, path string, auth relay.Auth, in pullrequest.Request) {
+func (h *Handler) relayPullRequest(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, user, path string, auth relay.Auth, in pullrequest.Request) {
 	if h.RelaySessions == nil {
 		writeError(w, 503, "relay unavailable")
 		return
@@ -158,7 +158,8 @@ func (h *Handler) relayPullRequest(w http.ResponseWriter, r *http.Request, conn 
 	}
 	body, _ := json.Marshal(in)
 	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Target: conn.InstanceUrl, Operation: "merge_requests", Repository: path, ContentLength: int64(len(body)), Auth: auth}
-	res, err := h.RelaySessions.Dispatch(r.Context(), conn.WorkspaceID.String(), conn.RelayID.String(), req, io.NopCloser(bytes.NewReader(body)))
+	ctx := h.withRelayToken(r.Context(), conn.RelayID.String(), user, &req)
+	res, err := h.RelaySessions.Dispatch(ctx, conn.WorkspaceID.String(), conn.RelayID.String(), req, io.NopCloser(bytes.NewReader(body)))
 	if err != nil {
 		writeError(w, 502, "GitLab relay unavailable")
 		return
