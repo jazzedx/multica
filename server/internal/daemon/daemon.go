@@ -9521,6 +9521,13 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		}
 		agentEnv["MULTICA_DSH_SESSION_ROOT"] = dshSessionRoot
 		agentEnv["DSH_TELEMETRY_DISABLED"] = "1"
+		if env != nil && env.RootDir != "" && task.WorkspaceID != "" {
+			patch, err := writeDshSandboxPatch(env.RootDir, filepath.Join(d.cfg.WorkspacesRoot, ".repos", task.WorkspaceID))
+			if err != nil {
+				return TaskResult{}, fmt.Errorf("prepare dsh sandbox patch: %w", err)
+			}
+			agentEnv[agent.DshPatchEnv] = patch
+		}
 	}
 	taskWarmPool := selectTaskWarmPool(d.warmPool, usesCustomProfileCommand, env.LocalWorktree != nil)
 	// A running relay task owns its Git authorization environment for exactly one process lifetime.
