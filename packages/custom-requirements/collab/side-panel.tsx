@@ -7,6 +7,7 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { AppLink } from "@multica/views/navigation";
 import { COLLAB_COPY } from "./copy";
 import { ArtifactPanel, GateFormPanel, List, Section, StepConfigPanel, TaskRows, type ChatMessage } from "./panels";
+import type { Gatekeeper } from "./materials";
 import { handlerName, taskRows } from "./workbench-facts";
 import { squadRoleOf } from "./workflow";
 import { chatContext, panelFor, type WorkbenchAction, type WorkbenchState } from "./workbench-state";
@@ -195,12 +196,15 @@ export function SidePanel({
   snapshot,
   directory,
   dispatch,
+  gatekeeper = null,
 }: {
   state: WorkbenchState;
   graph: CollabGraph;
   snapshot: WorkbenchSnapshot;
   directory: WorkbenchDirectory;
   dispatch: (action: WorkbenchAction) => void;
+  /** The person a gate waits for, shown on the gate's card. */
+  gatekeeper?: Gatekeeper | null;
 }) {
   const panel = panelFor(state.selection, state.config);
   return (
@@ -228,7 +232,13 @@ export function SidePanel({
           <StepConfigPanel state={state} graph={graph} snapshot={snapshot} directory={directory} dispatch={dispatch} />
         ) : null}
         {panel === "gate_form" ? (
-          <GateFormPanel state={state} graph={graph} snapshot={snapshot} dispatch={dispatch} />
+          <GateFormPanel
+            state={state}
+            graph={graph}
+            snapshot={snapshot}
+            dispatch={dispatch}
+            gatekeeper={gatekeeper}
+          />
         ) : null}
       </CardContent>
     </Card>

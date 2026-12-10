@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MulticaCollabAdapter } from "../dispatch/adapter";
 import { runWorkbenchEffect, settleThrownDispatch } from "./workbench-effects";
+import { gateReturnCommand } from "./materials";
 import { createDefaultFlow } from "./template";
+import type { DispatchCommand } from "./contract";
 import type { FlowPosition, WorkbenchAction } from "./workbench-state";
 
 function makePorts(position: FlowPosition = { currentStep: null, approvedGates: [] }) {
@@ -48,6 +50,7 @@ function makePorts(position: FlowPosition = { currentStep: null, approvedGates: 
       instructions: () => ({ research: "保留的调研说明" }),
       config: () => createDefaultFlow({ member: { kind: "member", id: "u1" } }),
       position: () => position,
+      rework: (_gateId: string, _note: string): DispatchCommand | null => null,
     },
   };
 }
@@ -150,6 +153,68 @@ describe("门禁、验收与对话", () => {
     const { calls, ports } = makePorts({ currentStep: "prd", approvedGates: ["materials"] });
     await runWorkbenchEffect({ type: "decide_gate", gateId: "materials", decision: "return", note: "纪要不全" }, ports, () => {});
     expect(calls).toEqual(["recordReturn:prd", "enterStep:research"]);
+  });
+
+  it("退回后按新的 dispatch_key 重新派发被退回的步骤", async () => {
+    const { calls, ports } = makePorts({ currentStep: "research", approvedGates: [] });
+    const dispatched: string[] = [];
+    ports.rework = (gateId, note) => {
+      const command = gateReturnCommand({
+        config: createDefaultFlow({ member: { kind: "member", id: "u1" } }),
+        gateId,
+        parentIssueId: "root-uuid",
+        briefTitle: null,
+        note,
+        round: 1,
+      });
+      if (command) dispatched.push(command.dispatch_key);
+      return command;
+    };
+    const { sent, send } = collect();
+    await runWorkbenchEffect(
+      { type: "decide_gate", gateId: "materials", decision: "return", note: "纪要不全" },
+      ports,
+      send,
+    );
+    expect(dispatched).toEqual(["research.member-u1.rework1"]);
+    expect(calls).toEqual(["recordReturn:prd", "enterStep:research", "dispatch"]);
+    expect(sent).toEqual([
+      { type: "gate_settled", gateId: "materials", ok: true, error: null, rework: { status: "dispatched" } },
+    ]);
+  });
+
+  it("重新派发被拒绝时如实回报，退回本身仍然成立", async () => {
+    const { ports, adapterMock } = makePorts({ currentStep: "research", approvedGates: [] });
+    ports.rework = (): DispatchCommand => ({
+      parent_issue_id: "root-uuid",
+      source_step: "research",
+      title: "客户调研",
+      instructions: { inputs: "x", scope: "y", constraints: "退回原因：纪要不全", acceptance: "z" },
+      target: { kind: "member", id: "u1" },
+      stage: 1,
+      start_mode: "now",
+      expected_outputs: ["调研纪要"],
+      dispatch_key: "research.member-u1.rework1",
+    });
+    adapterMock.dispatch.mockImplementationOnce((async () => ({
+      status: "rejected",
+      error: { code: "invalid_target", message: "目标成员不在当前工作区" },
+    })) as never);
+    const { sent, send } = collect();
+    await runWorkbenchEffect(
+      { type: "decide_gate", gateId: "materials", decision: "return", note: "纪要不全" },
+      ports,
+      send,
+    );
+    expect(sent).toEqual([
+      {
+        type: "gate_settled",
+        gateId: "materials",
+        ok: true,
+        error: null,
+        rework: { status: "rejected", error: "目标成员不在当前工作区" },
+      },
+    ]);
   });
 
   it("门禁写入失败时如实返回失败", async () => {

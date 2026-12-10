@@ -38,6 +38,17 @@ export interface WorkbenchNotice {
   text: string;
 }
 
+/**
+ * What a gate's return did with the rework. `dispatched` means a new dispatch
+ * record exists; `skipped` means the reviewed step has no handler, so the
+ * return stands and a person picks someone.
+ */
+export type GateReworkOutcome =
+  | { status: "dispatched" }
+  | { status: "skipped" }
+  | { status: "rejected"; error: string }
+  | { status: "unknown"; error: string };
+
 /** The flow position the reducer guards dispatches against; synced from the adapter's facts. */
 export interface FlowPosition {
   currentStep: string | null;
@@ -97,7 +108,7 @@ export type WorkbenchAction =
   | { type: "chat_settled"; ok: boolean; error: string | null; text: string }
   | { type: "set_gate_note"; text: string }
   | { type: "decide_gate"; gateId: string; decision: GateDecision }
-  | { type: "gate_settled"; gateId: string; ok: boolean; error: string | null }
+  | { type: "gate_settled"; gateId: string; ok: boolean; error: string | null; rework?: GateReworkOutcome }
   | { type: "accept_step"; stepId: string }
   | { type: "accept_settled"; stepId: string; ok: boolean; error: string | null }
   | { type: "dismiss_notice" };
@@ -199,6 +210,21 @@ export function initialWorkbenchState(input: {
 
 function errorState(state: WorkbenchState, text: string): WorkbenchState {
   return { ...state, notice: { tone: "error", text } };
+}
+
+/** What a reader is told after a gate's return, including how its rework went. */
+function reworkNotice(rework: GateReworkOutcome): WorkbenchNotice {
+  switch (rework.status) {
+    case "dispatched":
+      return { tone: "success", text: COLLAB_COPY.notice.returnedDispatched };
+    case "skipped":
+      return { tone: "info", text: COLLAB_COPY.notice.returnedOnly };
+    default:
+      return {
+        tone: "error",
+        text: COLLAB_COPY.notice.returnDispatchFailed + COLLAB_COPY.separator + rework.error,
+      };
+  }
 }
 
 export function workbenchReducer(
@@ -416,7 +442,18 @@ export function workbenchReducer(
           effects: [],
         };
       }
-      return { state: { ...state, busyKey: null, gateNote: "" }, effects: [] };
+      // A return also re-dispatches the reviewed step; its outcome is reported
+      // rather than swallowed, because a return without a rework task leaves
+      // the step waiting for a person to start it.
+      return {
+        state: {
+          ...state,
+          busyKey: null,
+          gateNote: "",
+          notice: action.rework ? reworkNotice(action.rework) : state.notice,
+        },
+        effects: [],
+      };
     }
     case "accept_step": {
       if (state.busyKey || !stepOf(state.config, action.stepId)) return { state, effects: [] };

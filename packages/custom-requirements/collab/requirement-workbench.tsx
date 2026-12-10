@@ -13,6 +13,7 @@ import {
   useCreateComment,
 } from "@multica/core/issues";
 import { agentListOptions, memberListOptions, squadListOptions } from "@multica/core/workspace/queries";
+import { projectDetailOptions, projectMembersOptions } from "@multica/core/projects/queries";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import type { TimelineEntry } from "@multica/core/types";
 import { AlertCircle, Loader2 } from "@multica/ui/icons";
@@ -21,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components
 import { firstDocMention } from "../pipeline/model";
 import { createMulticaDispatchAdapter, createCoreApiGateway, type MulticaCollabAdapter } from "../dispatch";
 import { COLLAB_COPY } from "./copy";
+import { gateReturnCommand, resolveGatekeeper, returnRounds, type Gatekeeper } from "./materials";
 import type { FlowConfig, HandlerRef, RunFacts } from "./contract";
 import { errorText, runWorkbenchEffect } from "./workbench-effects";
 import { projectCollabGraph } from "./projection";
@@ -120,6 +122,14 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
   const squads = useQuery(squadListOptions(wsId));
   const statuses = useQuery(issueStatusListOptions(wsId));
   const workflows = useQuery(issueWorkflowListOptions(wsId));
+  // The root issue's project names the gatekeeper: its lead, else its creator,
+  // else one of its members. Both reads are skipped when the issue has none.
+  const projectId = issue.data?.project_id ?? null;
+  const project = useQuery({ ...projectDetailOptions(wsId, projectId ?? ""), enabled: Boolean(projectId) });
+  const projectMembers = useQuery({
+    ...projectMembersOptions(wsId, projectId ?? ""),
+    enabled: Boolean(projectId),
+  });
   const createComment = useCreateComment(issueId);
   // The member list only names people; a workspace that does not return it
   // still gets a workbench, with agents and squads resolved by id.
@@ -186,6 +196,16 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
       }),
     };
   }, [directory, rosters.data]);
+
+  const gatekeeper = useMemo<Gatekeeper | null>(
+    () =>
+      resolveGatekeeper({
+        project: project.data ?? null,
+        projectMemberUserIds: (projectMembers.data?.members ?? []).map((member) => member.user_id),
+        members: directory.members,
+      }),
+    [project.data, projectMembers.data, directory.members],
+  );
 
   const statusNames = useMemo(
     () => Object.fromEntries((statuses.data ?? []).map((entry) => [entry.key, entry.name])),
@@ -269,6 +289,7 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
       squad={setup.squad}
       setupIssues={setup.issues}
       directory={fullDirectory}
+      gatekeeper={gatekeeper}
       timeline={timeline.data ?? []}
       childIssues={children.data ?? []}
       brief={brief}
@@ -355,6 +376,7 @@ interface SessionProps {
   squad: ReturnType<typeof collabSetupFromWorkflow>["squad"];
   setupIssues: readonly string[];
   directory: WorkbenchDirectory;
+  gatekeeper: Gatekeeper | null;
   timeline: readonly TimelineEntry[];
   childIssues: readonly ChildIssueRow[];
   brief: { title: string; href: string } | null;
@@ -378,6 +400,7 @@ function WorkbenchSession({
   squad,
   setupIssues,
   directory,
+  gatekeeper,
   timeline,
   childIssues,
   brief,
@@ -489,6 +512,8 @@ function WorkbenchSession({
 
   // Every write the workbench makes goes through the adapter; the runner
   // only sequences the calls and reports what came back.
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
   const runEffect = useCallback(
     async (effect: WorkbenchEffect, send: Send) => {
       await runWorkbenchEffect(
@@ -501,6 +526,18 @@ function WorkbenchSession({
           instructions: () => instructionsRef.current,
           config: () => configRef.current,
           position: () => positionRef.current,
+          // A gate's return hands the reviewed step back as a new round: the
+          // round counter is the returns already recorded for this gate, so
+          // each return gets its own dispatch_key.
+          rework: (gateId, note) =>
+            gateReturnCommand({
+              config: configRef.current,
+              gateId,
+              parentIssueId: issueId,
+              briefTitle: brief?.title ?? null,
+              note,
+              round: returnRounds(snapshotRef.current.facts, gateId, configRef.current) + 1,
+            }),
         },
         send,
       );
@@ -508,7 +545,7 @@ function WorkbenchSession({
         refreshFacts();
       }
     },
-    [adapter, issueId, post, saveHandler, refreshFacts],
+    [adapter, issueId, post, saveHandler, refreshFacts, brief],
   );
 
   // An effect settles by sending another action (`dispatch_settled`, ...), so
@@ -558,6 +595,7 @@ function WorkbenchSession({
         dispatch={send}
         brief={brief}
         setupIssues={setupIssues}
+        gatekeeper={gatekeeper}
       />
     </>
   );
