@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { issueListOptions } from "@multica/core/issues/queries";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
-import { ChevronDown, ChevronUp } from "@multica/ui/icons";
+import { ChevronDown, ChevronUp, CircleUser } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import type { CollaborationIndex } from "../boards-model";
 import type { TaskBoardFilter } from "../board-views";
@@ -16,10 +16,12 @@ import {
   buildTaskBoardEntries,
   COLUMN_CARD_PREVIEW,
   COLUMN_CARD_SCROLL_MAX_PX,
+  longestLaneWaitMs,
   PINNED_LANE_PREVIEW,
   sortEntriesInColumn,
   type TaskBoardEntry,
 } from "./task-board-data";
+import { formatWaitSpan } from "./task-board-format";
 import { TaskCard, TaskLaneRowItem } from "./task-card";
 
 export function TaskMainPanel({
@@ -75,12 +77,17 @@ export function TaskMainPanel({
   }
 
   const middleColumns = TASK_BOARD_COLUMNS.filter((c) => !c.pinned);
-  const renderColumn = (col: (typeof TASK_BOARD_COLUMNS)[number]) => (
+  const renderColumn = (
+    col: (typeof TASK_BOARD_COLUMNS)[number],
+    opts?: { collapseOptionalWhenEmpty?: boolean; workflowWide?: boolean },
+  ) => (
     <TaskColumn
       key={col.id}
       colId={col.id}
       labelKey={col.labelKey}
       optional={col.optional}
+      workflowWide={opts?.workflowWide === true}
+      collapseOptionalWhenEmpty={opts?.collapseOptionalWhenEmpty ?? true}
       entries={byColumn.get(col.id) ?? []}
       opened={forceExpand || openedCols[col.id] === true}
       cardsExpanded={forceExpand || expandedCards[col.id] === true}
@@ -102,37 +109,37 @@ export function TaskMainPanel({
 
   return (
     <div className="@container space-y-2.5 pt-2">
-      <div className="hidden min-[1600px]:grid min-[1600px]:grid-cols-9 min-[1600px]:items-start min-[1600px]:gap-2.5">
-        {TASK_BOARD_COLUMNS.map(renderColumn)}
-      </div>
       <div
         className={cn(
           "grid items-start gap-2.5 min-[1600px]:hidden",
-          "grid-cols-1 min-[1280px]:grid-cols-7",
+          "min-[1280px]:grid-cols-7",
+          "max-[1279px]:grid-cols-[repeat(auto-fill,minmax(13.75rem,1fr))]",
         )}
       >
-        {middleColumns.map(renderColumn)}
+        {middleColumns.map((col) => renderColumn(col))}
       </div>
-      <div className="space-y-2.5 min-[1600px]:hidden">
-        {TASK_BOARD_COLUMNS.filter((c) => c.pinned === "top").map((col) => (
-          <PinnedRow
-            key={col.id}
-            labelKey={col.labelKey}
-            issues={byColumn.get(col.id) ?? []}
-            nowIso={nowIso}
-            onSelectEntry={onSelectEntry}
-          />
-        ))}
-        {TASK_BOARD_COLUMNS.filter((c) => c.pinned === "bottom").map((col) => (
-          <PinnedRow
-            key={col.id}
-            labelKey={col.labelKey}
-            issues={byColumn.get(col.id) ?? []}
-            nowIso={nowIso}
-            onSelectEntry={onSelectEntry}
-          />
-        ))}
+      <div
+        className="hidden min-[1600px]:grid min-[1600px]:grid-cols-7 min-[1600px]:items-start min-[1600px]:gap-2.5"
+        data-workflow-columns
+      >
+        {middleColumns.map((col) =>
+          renderColumn(col, { collapseOptionalWhenEmpty: false, workflowWide: true }),
+        )}
       </div>
+      <HumanLane
+        laneId="inbox"
+        labelKey="inbox"
+        entries={byColumn.get("inbox") ?? []}
+        nowIso={nowIso}
+        onSelectEntry={onSelectEntry}
+      />
+      <HumanLane
+        laneId="confirm"
+        labelKey="confirm"
+        entries={byColumn.get("confirm") ?? []}
+        nowIso={nowIso}
+        onSelectEntry={onSelectEntry}
+      />
       {entries.length === 0 ? (
         <TaskBoardEmpty filter={filter} onClearFilter={onClearFilter} />
       ) : null}
@@ -166,31 +173,61 @@ function labelFor(t: ReturnType<typeof useBoardsT>["t"], labelKey: string) {
   return t(($) => $.task.columns[labelKey as keyof typeof $.task.columns]);
 }
 
-function PinnedRow({
+function HumanLane({
+  laneId,
   labelKey,
-  issues,
+  entries,
   nowIso,
   onSelectEntry,
 }: {
+  laneId: "inbox" | "confirm";
   labelKey: string;
-  issues: TaskBoardEntry[];
+  entries: TaskBoardEntry[];
   nowIso: string;
   onSelectEntry?: (entry: TaskBoardEntry) => void;
 }) {
   const { t } = useBoardsT();
   const label = labelFor(t, labelKey);
   const [expanded, setExpanded] = useState(false);
-  const hasItems = issues.length > 0;
-  const visible = expanded ? issues : issues.slice(0, PINNED_LANE_PREVIEW);
-  const hidden = issues.length - visible.length;
+  const hasItems = entries.length > 0;
+  const visible = expanded ? entries : entries.slice(0, PINNED_LANE_PREVIEW);
+  const hidden = entries.length - visible.length;
+  const longestMs = longestLaneWaitMs(entries, laneId, nowIso);
+  const ageHint =
+    longestMs != null
+      ? laneId === "confirm"
+        ? t(($) => $.task.summary.longest_wait, { time: formatWaitSpan(longestMs) })
+        : t(($) => $.task.lane_longest_inbox, { time: formatWaitSpan(longestMs) })
+      : null;
 
   return (
-    <section className="rounded-[10px] border bg-card px-3 py-2.5" aria-label={label}>
-      <header className="mb-2 flex min-h-6 items-center gap-2">
+    <section
+      className={cn(
+        "rounded-[10px] border border-border/80 bg-card px-3 py-2.5",
+        "min-[1600px]:border-dashed min-[1600px]:bg-muted/15",
+      )}
+      aria-label={label}
+      data-human-lane={laneId}
+    >
+      <header className="mb-2 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1">
+        <CircleUser
+          className="hidden size-4 shrink-0 text-muted-foreground min-[1600px]:block"
+          aria-hidden
+        />
         <h3 className="text-body font-semibold leading-5">{label}</h3>
         <span className="rounded-full bg-surface-hover px-1.5 font-mono text-caption font-semibold tabular-nums text-muted-foreground">
-          {issues.length}
+          {entries.length}
         </span>
+        {ageHint ? (
+          <span
+            className={cn(
+              "text-caption text-muted-foreground",
+              laneId === "confirm" && "text-warning",
+            )}
+          >
+            {ageHint}
+          </span>
+        ) : null}
       </header>
       {!hasItems ? (
         <p className="pb-1 text-caption leading-[18px] text-faint-foreground">
@@ -198,15 +235,21 @@ function PinnedRow({
         </p>
       ) : (
         <>
-          <div className="rounded-[10px] border border-border/80 bg-page-canvas">
-            <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
-              {visible.map((entry) => (
-                <li key={entry.issueId}>
-                  <TaskLaneRowItem entry={entry} nowIso={nowIso} onSelect={onSelectEntry} />
-                </li>
-              ))}
-            </ul>
-          </div>
+          <ul
+            className={cn(
+              "m-0 flex list-none flex-col divide-y divide-border rounded-[10px] border border-border/80 bg-page-canvas p-0",
+              "min-[1600px]:grid min-[1600px]:grid-cols-[repeat(auto-fill,minmax(13.75rem,1fr))] min-[1600px]:gap-2 min-[1600px]:divide-y-0 min-[1600px]:rounded-none min-[1600px]:border-0 min-[1600px]:bg-transparent",
+            )}
+          >
+            {visible.map((entry) => (
+              <li
+                key={entry.issueId}
+                className="min-w-0 min-[1600px]:rounded-[10px] min-[1600px]:border min-[1600px]:border-border/80 min-[1600px]:bg-card"
+              >
+                <TaskLaneRowItem entry={entry} nowIso={nowIso} onSelect={onSelectEntry} />
+              </li>
+            ))}
+          </ul>
           {hidden > 0 ? (
             <button
               type="button"
@@ -215,7 +258,7 @@ function PinnedRow({
             >
               {t(($) => $.task.column.more, { count: hidden })}
             </button>
-          ) : expanded && issues.length > PINNED_LANE_PREVIEW ? (
+          ) : expanded && entries.length > PINNED_LANE_PREVIEW ? (
             <ColumnCollapseButton
               className="mt-2"
               onClick={() => setExpanded(false)}
@@ -232,6 +275,8 @@ function TaskColumn({
   colId,
   labelKey,
   optional,
+  workflowWide,
+  collapseOptionalWhenEmpty,
   entries,
   opened,
   cardsExpanded,
@@ -246,6 +291,10 @@ function TaskColumn({
   colId: string;
   labelKey: string;
   optional?: boolean;
+  /** Wide workflow grid (≥1600): cap column width like the former nine-column row. */
+  workflowWide?: boolean;
+  /** Empty optional columns collapse behind “Expand”. */
+  collapseOptionalWhenEmpty: boolean;
   entries: TaskBoardEntry[];
   opened: boolean;
   cardsExpanded: boolean;
@@ -260,13 +309,23 @@ function TaskColumn({
   const { t } = useBoardsT();
   const label = labelFor(t, labelKey);
   const bodyCollapsed =
-    optional === true && !forceExpand && !opened && entries.length === 0;
+    collapseOptionalWhenEmpty &&
+    optional === true &&
+    !forceExpand &&
+    !opened &&
+    entries.length === 0;
 
   const visible = cardsExpanded ? entries : entries.slice(0, COLUMN_CARD_PREVIEW);
   const hidden = entries.length - visible.length;
 
   return (
-    <section className="flex min-w-0 flex-col self-start" data-column={colId}>
+    <section
+      className={cn(
+        "flex min-w-0 w-full flex-col self-start",
+        workflowWide && "max-w-[13rem] justify-self-center",
+      )}
+      data-column={colId}
+    >
       <header className="mb-2 flex min-h-[1.625rem] items-baseline gap-1.5 border-b border-border pb-1.5">
         <TruncatedTooltip content={label}>
           <span
@@ -289,7 +348,7 @@ function TaskColumn({
           className="min-h-[4.5rem] py-3"
         />
       ) : entries.length === 0 ? (
-        <div className="min-h-[4.5rem] px-0.5 py-2">
+        <div className="px-0.5 pb-1 pt-0.5">
           <p className="text-caption leading-[18px] text-faint-foreground">
             {t(($) => $.task.lane_empty)}
           </p>

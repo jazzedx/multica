@@ -127,6 +127,25 @@ export const COLUMN_CARD_PREVIEW = 2;
 export const COLUMN_CARD_SCROLL_MAX_PX = 440;
 export const PINNED_LANE_PREVIEW = 5;
 
+/** Oldest wait in a human lane for header hints (confirm: review; inbox: backlog). */
+export function longestLaneWaitMs(
+  entries: TaskBoardEntry[],
+  laneId: "inbox" | "confirm",
+  nowIso: string,
+): number | null {
+  let longest: number | null = null;
+  for (const entry of entries) {
+    const row = entry.row;
+    if (!row?.lastActivity) continue;
+    const standing = row.standing;
+    if (laneId === "confirm" && standing !== "review") continue;
+    if (laneId === "inbox" && standing !== "backlog") continue;
+    const wait = waitMsSince(row.lastActivity, nowIso);
+    longest = longest == null ? wait : Math.max(longest, wait);
+  }
+  return longest;
+}
+
 export type TaskTriageCounts = {
   confirm: number;
   failed: number;

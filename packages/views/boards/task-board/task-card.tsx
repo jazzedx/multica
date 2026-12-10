@@ -5,14 +5,13 @@ import { TruncatedTooltip } from "@multica/ui/components/common/truncated-toolti
 import { cn } from "@multica/ui/lib/utils";
 import { Loader2 } from "@multica/ui/icons";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
-import type { TaskRow, TaskStanding } from "../boards-model";
+import type { TaskStanding } from "../boards-model";
 import { AppLink } from "../../navigation";
 import { BoardStatusIcon } from "../board-issue-link";
 import { useBoardsT } from "../i18n";
-import { formatWaitSpan, waitMsSince } from "./task-board-format";
 import type { TaskBoardEntry } from "./task-board-data";
 import { TaskRelayProgress } from "./task-relay-progress";
-import { formatTaskRelay, taskStandingTone } from "./task-relay-text";
+import { taskCardRelayDisplay, taskLaneRelayText, taskStandingTone } from "./task-relay-text";
 
 const STANDING_CARD: Partial<Record<TaskStanding, string>> = {
   attention: "is-failed",
@@ -44,8 +43,7 @@ export function TaskCard({
   const reduceMotion = useReducedMotion();
   const row = entry.row;
   const standing = row?.standing ?? "backlog";
-  const relay = relayParts(t, row, standing, nowIso);
-  const sub = relaySub(t, row, standing, nowIso);
+  const relay = taskCardRelayDisplay(t, row, standing, entry.columnId, nowIso);
   const stateClass = STANDING_CARD[standing] ?? "";
 
   const body = (
@@ -59,38 +57,45 @@ export function TaskCard({
       <span className="text-body font-medium leading-5 text-foreground [overflow-wrap:anywhere]">
         {entry.title}
       </span>
-      <div
-        className={cn(
-          "flex min-w-0 items-start gap-1.5 text-body font-medium leading-5",
-          standing === "running" && "text-brand",
-          standing === "review" && "text-warning",
-          standing === "attention" && "text-destructive",
-          standing === "queued" && "text-info",
-          standing !== "running" &&
-            standing !== "review" &&
-            standing !== "attention" &&
-            standing !== "queued" &&
-            "text-foreground",
-        )}
-      >
-        {standing === "running" ? (
-          <Loader2
-            className={cn("mt-0.5 size-3.5 shrink-0", !reduceMotion && "animate-spin")}
-            aria-hidden
-          />
-        ) : null}
-        <span className="flex min-w-0 flex-col">
-          <span className="line-clamp-2 [overflow-wrap:anywhere]">{relay.primary}</span>
-          {relay.secondary ? (
-            <span className="line-clamp-2 text-body font-normal text-muted-foreground [overflow-wrap:anywhere]">
-              {relay.secondary}
-            </span>
+      {relay.show ? (
+        <div
+          className={cn(
+            "flex min-w-0 items-start gap-1.5 text-body font-medium leading-5",
+            standing === "running" && "text-brand",
+            standing === "review" && "text-warning",
+            standing === "attention" && "text-destructive",
+            standing === "queued" && "text-info",
+            standing !== "running" &&
+              standing !== "review" &&
+              standing !== "attention" &&
+              standing !== "queued" &&
+              "text-foreground",
+          )}
+        >
+          {standing === "running" ? (
+            <Loader2
+              className={cn("mt-0.5 size-3.5 shrink-0", !reduceMotion && "animate-spin")}
+              aria-hidden
+            />
           ) : null}
-        </span>
-      </div>
-      {sub && density === "column" ? (
-        <p className={cn("line-clamp-2 text-caption leading-[18px] text-muted-foreground", sub.late && "text-warning")}>
-          {sub.text}
+          <span className="flex min-w-0 flex-col">
+            <span className="line-clamp-2 [overflow-wrap:anywhere]">{relay.primary}</span>
+            {relay.secondary ? (
+              <span className="line-clamp-2 text-body font-normal text-muted-foreground [overflow-wrap:anywhere]">
+                {relay.secondary}
+              </span>
+            ) : null}
+          </span>
+        </div>
+      ) : null}
+      {relay.sub && density === "column" ? (
+        <p
+          className={cn(
+            "line-clamp-2 text-caption leading-[18px] text-muted-foreground",
+            relay.sub.late && "text-warning",
+          )}
+        >
+          {relay.sub.text}
         </p>
       ) : null}
       {density === "column" ? (
@@ -155,7 +160,7 @@ export function TaskLaneRowItem({
   const reduceMotion = useReducedMotion();
   const row = entry.row;
   const standing = row?.standing ?? "backlog";
-  const relay = formatTaskRelay(t, row, standing, nowIso);
+  const relay = taskLaneRelayText(t, row, standing, entry.columnId, nowIso);
 
   const rowBody = (
     <>
@@ -170,20 +175,22 @@ export function TaskLaneRowItem({
           {entry.title}
         </span>
       </TruncatedTooltip>
-      <span
-        className={cn(
-          "flex max-w-[42%] shrink-0 items-center gap-1 text-caption font-medium sm:max-w-[38%]",
-          taskStandingTone(standing),
-        )}
-      >
-        {standing === "running" ? (
-          <Loader2
-            className={cn("size-3.5 shrink-0", !reduceMotion && "animate-spin")}
-            aria-hidden
-          />
-        ) : null}
-        <span className="truncate">{relay}</span>
-      </span>
+      {relay ? (
+        <span
+          className={cn(
+            "flex max-w-[42%] shrink-0 items-center gap-1 text-caption font-medium sm:max-w-[38%]",
+            taskStandingTone(standing),
+          )}
+        >
+          {standing === "running" ? (
+            <Loader2
+              className={cn("size-3.5 shrink-0", !reduceMotion && "animate-spin")}
+              aria-hidden
+            />
+          ) : null}
+          <span className="truncate">{relay}</span>
+        </span>
+      ) : null}
     </>
   );
 
@@ -215,33 +222,4 @@ export function TaskLaneRowItem({
       {rowBody}
     </AppLink>
   );
-}
-
-function relayParts(
-  t: ReturnType<typeof useBoardsT>["t"],
-  row: TaskRow | null,
-  standing: TaskStanding,
-  nowIso: string,
-): { primary: string; secondary: string | null } {
-  const full = formatTaskRelay(t, row, standing, nowIso);
-  const split = full.indexOf(" · ");
-  if (split < 0) return { primary: full, secondary: null };
-  return { primary: full.slice(0, split), secondary: full.slice(split + 3) };
-}
-
-function relaySub(
-  t: ReturnType<typeof useBoardsT>["t"],
-  row: TaskRow | null,
-  standing: TaskStanding,
-  nowIso: string,
-): { text: string; late?: boolean } | null {
-  if (!row?.lastActivity) return null;
-  if (standing === "review" || standing === "queued") {
-    const wait = formatWaitSpan(waitMsSince(row.lastActivity, nowIso));
-    return {
-      text: t(($) => $.task.relay.sub_wait, { span: wait }),
-      late: standing === "review",
-    };
-  }
-  return null;
 }
