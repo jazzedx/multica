@@ -330,6 +330,30 @@ func writeShellSafety(b *strings.Builder, kind taskKind) {
 	// every agent checkout of one repo pushes and pops the same list (MUL-8989:
 	// a `git stash pop` applied another agent's edits).
 	b.WriteString(sharedStashRule)
+	writeShellDiscipline(b)
+}
+
+// writeShellDiscipline states the per-call cost model the rest of the brief
+// assumes. A run is billed in tool calls, not keystrokes: every call is a full
+// round trip, so a call that re-establishes a fact the turn already holds is
+// pure loss. The rules are derived from measured run transcripts, where the
+// dominant waste was structural rather than task-specific — shell reprinting
+// files the file tools already address, `cd` into a directory the shell starts
+// in, the same test command re-run, and runtimes provisioned mid-task.
+//
+// It stays inside `## Shell Safety` (a `###` subsection, not a new `##`
+// section) because brief-splitting rule files cut on `## ` headings, and
+// because these rules are about shell calls, which is what that section owns.
+func writeShellDiscipline(b *strings.Builder) {
+	b.WriteString("### Shell Discipline\n\n")
+	b.WriteString("Every tool call is a round trip. Establish a fact once and reuse it; a call that only re-prints what you already hold costs the same as one that makes progress.\n\n")
+	b.WriteString("- Read with the file tools, not the shell: `Read`, `Grep` and `Glob` return addressable, range-limited output, while `cat` / `head` / `tail`, `grep` / `rg` / `sed`, `find` and `ls -R` spend a call to reproduce what those tools already do. Keep the shell for builds, tests, git, `multica`, and process control.\n")
+	b.WriteString("- Do not `cd` into your own working directory. Shell calls already start at the task root, so `cd \"<absolute path>\" && ...` adds a failure mode and no capability; use a command's own `-C` / `--prefix` flag, or an absolute path, to reach anywhere else.\n")
+	b.WriteString("- Never repeat a call whose output you already hold — a second `issue get`, a second identical test run, or a re-read of an unchanged file. If a rerun is genuinely required, the previous failure must have been fixed in between, and say which fix you are verifying.\n")
+	b.WriteString("- Read the narrowest thing that answers the question: one test file or package before the whole suite, and after an edit the changed range rather than the file again.\n")
+	b.WriteString("- Do not provision a language runtime or database server mid-task. Installing the project's own dependencies (`pnpm install`, `go mod download`) is normal; downloading a Go, Node or Postgres distribution is not — report the missing piece as a blocker with what you need, so the environment is fixed once instead of per run.\n")
+	b.WriteString("- On Windows, pick one shell at the start (PowerShell or Git Bash) and stay in it. Checking the same fact in both is two calls for one answer, and each dialect's quoting differs enough to fail differently.\n")
+	b.WriteString("- Independent reads are not a sequence: issue them in the same turn as parallel tool calls, and never split one read into `head`-ed halves that force a re-read.\n\n")
 }
 
 // sharedStashRule keeps agents off the stash list in managed checkouts and

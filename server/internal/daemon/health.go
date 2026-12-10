@@ -469,6 +469,23 @@ func (d *Daemon) serveHealth(ctx context.Context, ln net.Listener, startedAt tim
 	}
 }
 
+// repoCacheHasCommit reports whether the local repo cache can resolve commit to
+// a commit object, i.e. whether asking for it as a checkout ref would succeed.
+//
+// The capability is optional so the many test fakes that implement only
+// CreateWorktree keep compiling: a cache that cannot answer is treated as
+// "cannot resolve", which leaves the checkout on the default-branch path it
+// used before this existed.
+func (d *Daemon) repoCacheHasCommit(workspaceID, repoURL, commit string) bool {
+	if d.repoCache == nil {
+		return false
+	}
+	cache, ok := d.repoCache.(interface {
+		HasCommit(string, string, string) bool
+	})
+	return ok && cache.HasCommit(workspaceID, repoURL, commit)
+}
+
 func (d *Daemon) repoCheckoutHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -562,6 +579,23 @@ func (d *Daemon) repoCheckoutHandler() http.HandlerFunc {
 		checkoutRef := strings.TrimSpace(req.Ref)
 		if checkoutRef == "" {
 			checkoutRef = d.taskRepoDefaultRef(req.WorkspaceID, req.TaskID, req.URL)
+		}
+		if checkoutRef == "" {
+			// Nothing pinned this checkout, so a review run starts on the commit
+			// it is reviewing instead of on whatever the default branch held when
+			// the cache last synced. The delivery under review is normally ahead
+			// of that point, and an agent that has to discover the gap spends its
+			// turn fetching and materializing the tree before it can review it.
+			//
+			// An explicit per-repo ref above still wins — it is the operator's
+			// statement about where this task belongs — and a commit this cache
+			// has not fetched falls back to the default branch. The SHA narrows
+			// the choice; it never turns a checkout that used to succeed into a
+			// failure.
+			if commit := d.taskReviewCommit(req.WorkspaceID, req.TaskID); commit != "" &&
+				d.repoCacheHasCommit(req.WorkspaceID, req.URL, commit) {
+				checkoutRef = commit
+			}
 		}
 
 		params := repocache.WorktreeParams{

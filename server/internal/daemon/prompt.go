@@ -68,6 +68,7 @@ func perTurnContextBlocks(task Task, opts promptOpts) string {
 	b.WriteString(buildSharedLocalDirectoryBlock(opts.sharedLocalDirectory))
 	b.WriteString(buildWorktreeReplayConflictBlock(opts.worktreeReplayConflicts))
 	b.WriteString(buildWorktreeBranchBlock(opts.worktreeBranch, opts.worktreeBase, opts.worktreeCommitsAllLeftovers))
+	b.WriteString(buildReviewTargetBlock(task))
 	if task.PriorSessionResumeUnavailable {
 		b.WriteString(sessionContinuityNoticeFor(task))
 	}
@@ -225,6 +226,28 @@ func buildWorktreeBranchBlock(branch, base string, commitsAllLeftovers bool) str
 		b.WriteString("- If you make no commit, everything you leave that is not gitignored is committed onto the branch for you when the run ends, without running the repository's commit hooks. Delete scratch files and generated output you do not want delivered before you finish.\n")
 	}
 	b.WriteString("- A delivery that is not on this branch, or no longer contains its starting commit, cannot be recorded: the task fails even though the work is done.\n\n")
+	return b.String()
+}
+
+// buildReviewTargetBlock states which commit this run is reviewing.
+//
+// The daemon bases a fresh checkout on that commit when the cache can resolve
+// it (repoCheckoutHandler), but the decision is invisible from inside the
+// worktree: `git log` shows the commit, not why it is there. A resumed session,
+// a checkout the agent created itself, and a cache that could not resolve the
+// commit all leave the turn guessing which tree to read — the failure mode that
+// spends a turn fetching and materializing the delivery before the review
+// starts. Naming the commit costs one line and makes the target a fact the turn
+// does not have to establish for itself.
+func buildReviewTargetBlock(task Task) string {
+	commit := strings.TrimSpace(task.ReviewSHA)
+	if commit == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("[Review target]\n")
+	fmt.Fprintf(&b, "This run is pinned to commit `%s`, the head of the pull request under review. A checkout this run creates starts there when the local repo cache can resolve it.\n", commit)
+	b.WriteString("Review that commit. If your working tree does not contain it, fetch it — do not review whatever the default branch happens to hold, and do not move your task branch onto it.\n\n")
 	return b.String()
 }
 
