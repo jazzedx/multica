@@ -13,6 +13,7 @@ import { initialWorkbenchState, workbenchReducer, type WorkbenchState } from "./
 import { CollabNetwork, StepChain } from "./graph";
 import { CollabWorkbench } from "./workbench";
 import type { WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
+import type { Gatekeeper } from "./materials";
 
 // The page's links need the app's navigation context; a plain anchor is enough
 // to assert on what the workbench renders.
@@ -97,7 +98,12 @@ function stateOf(patch: Partial<WorkbenchState> = {}): WorkbenchState {
   };
 }
 
-function renderWorkbench(state: WorkbenchState, source: WorkbenchSnapshot = snapshot(), dir = directory) {
+function renderWorkbench(
+  state: WorkbenchState,
+  source: WorkbenchSnapshot = snapshot(),
+  dir = directory,
+  gatekeeper: Gatekeeper | null = null,
+) {
   return renderToStaticMarkup(
     <CollabWorkbench
       state={state}
@@ -106,6 +112,7 @@ function renderWorkbench(state: WorkbenchState, source: WorkbenchSnapshot = snap
       directory={dir}
       comments={[]}
       dispatch={noop}
+      gatekeeper={gatekeeper}
     />,
   );
 }
@@ -233,6 +240,19 @@ describe("CollabWorkbench", () => {
     expect(markup).toContain("确认通过");
     expect(markup).toContain("退回修改");
     expect(markup).not.toContain("步骤配置");
+  });
+
+  it("门禁卡显示按项目推导出的把关人及其来源", () => {
+    const gatekeeper: Gatekeeper = { memberId: "u1", name: "张三", origin: "lead" };
+    const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "materials" } }), snapshot(), directory, gatekeeper);
+    expect(markup).toContain("把关人");
+    expect(markup).toContain("张三");
+    expect(markup).toContain("项目负责人");
+  });
+
+  it("没有可指派把关人时门禁卡如实说明", () => {
+    const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "materials" } }));
+    expect(markup).toContain("项目还没有可指派的把关人");
   });
 
   it("选中工作步骤时右侧是步骤配置：有启动与验收，没有会触发执行的保存", () => {

@@ -17,6 +17,7 @@ import { COLLAB_COPY } from "./copy";
 import { STATUS_META } from "./network";
 import { chainLabel, type WorkbenchAction, type WorkbenchState } from "./workbench-state";
 import { handlerName, taskRows, type TaskRow } from "./workbench-facts";
+import type { Gatekeeper } from "./materials";
 import type { CollabGraph, HandlerKind, StepRunStatus } from "./contract";
 import type { WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
 
@@ -287,11 +288,14 @@ export function GateFormPanel({
   graph,
   snapshot,
   dispatch,
+  gatekeeper,
 }: {
   state: WorkbenchState;
   graph: CollabGraph;
   snapshot: WorkbenchSnapshot;
   dispatch: (action: WorkbenchAction) => void;
+  /** Who the gate waits for; null when the project names nobody the workspace can assign. */
+  gatekeeper: Gatekeeper | null;
 }) {
   const gateId = state.selection?.kind === "step" ? state.selection.id : "";
   const gate = state.config.gates.find((candidate) => candidate.id === gateId);
@@ -335,6 +339,18 @@ export function GateFormPanel({
         <p className="text-label text-muted-foreground">
           {upstream?.title ?? COLLAB_COPY.inputs.unknown}
         </p>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <p className="text-label font-medium text-foreground">{copy.gatekeeper}</p>
+        {gatekeeper ? (
+          <p className="flex items-baseline gap-1.5 text-label">
+            <span>{gatekeeper.name}</span>
+            <span className="text-caption text-muted-foreground">{copy.gatekeeperOrigin[gatekeeper.origin]}</span>
+          </p>
+        ) : (
+          <p className="text-label text-muted-foreground">{copy.gatekeeperMissing}</p>
+        )}
       </div>
 
       <div className="flex flex-col gap-1.5">

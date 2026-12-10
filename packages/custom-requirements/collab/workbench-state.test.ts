@@ -314,8 +314,35 @@ describe("门禁、验收与对话", () => {
     expect(ok.gateNote).toBe("");
   });
 
-  it("验收通过适配器完成，失败时如实显示", () => {
-    const accepting = run(start(), { type: "accept_step", stepId: "prd" });
+  it("退回后按重新派发的结果给出提示", () => {
+    const deciding = run(start(), { type: "set_gate_note", text: "纪要不全" }, { type: "decide_gate", gateId: "materials", decision: "return" }).state;
+    const dispatched = run(deciding, {
+      type: "gate_settled",
+      gateId: "materials",
+      ok: true,
+      error: null,
+      rework: { status: "dispatched" },
+    }).state;
+    expect(dispatched.notice).toEqual({ tone: "success", text: "已退回，并按新的派单记录重新派发修改任务。" });
+    const skipped = run(deciding, {
+      type: "gate_settled",
+      gateId: "materials",
+      ok: true,
+      error: null,
+      rework: { status: "skipped" },
+    }).state;
+    expect(skipped.notice?.tone).toBe("info");
+    const rejected = run(deciding, {
+      type: "gate_settled",
+      gateId: "materials",
+      ok: true,
+      error: null,
+      rework: { status: "rejected", error: "目标成员不在当前工作区" },
+    }).state;
+    expect(rejected.notice).toEqual({ tone: "error", text: "已退回，但重新派发失败：目标成员不在当前工作区" });
+  });
+
+  it("验收通过适配器完成，失败时如实显示", () => {    const accepting = run(start(), { type: "accept_step", stepId: "prd" });
     expect(accepting.effects).toEqual([{ type: "accept_step", stepId: "prd" }]);
     const failed = run(accepting.state, { type: "accept_settled", stepId: "prd", ok: false, error: "网络错误" }).state;
     expect(failed.notice).toEqual({ tone: "error", text: "验收失败：网络错误" });

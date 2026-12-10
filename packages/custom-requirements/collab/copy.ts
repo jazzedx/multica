@@ -125,6 +125,13 @@ export const COLLAB_COPY = {
       returned: "已退回到上一步骤，等待修改后重新提交。",
       history: "最近一次决定",
       upstream: "待确认的步骤",
+      gatekeeper: "把关人",
+      gatekeeperOrigin: {
+        lead: "项目负责人",
+        creator: "需求创建人",
+        member: "项目成员",
+      },
+      gatekeeperMissing: "项目还没有可指派的把关人，请在项目里指定负责人。",
     },
     clearSelection: "取消选中",
     artifact: {
@@ -185,6 +192,9 @@ export const COLLAB_COPY = {
     stepPassed: (title: string) => `需求项已离开上一步骤，不能直接回到「${title}」。需要修改时请在门禁处退回。`,
     gateLocked: (gates: string) => `本步骤尚未解锁，需先通过门禁：${gates}。`,
     returnNeedsNote: "退回修改时必须填写原因。",
+    returnedDispatched: "已退回，并按新的派单记录重新派发修改任务。",
+    returnedOnly: "已退回；被退回的步骤还没有配置执行者，请配置后手动启动。",
+    returnDispatchFailed: "已退回，但重新派发失败",
     accepted: "步骤已验收，记为业务完成。",
     acceptFailed: "验收失败",
     handlerSaved: "执行者已写回工作流，刷新页面后仍然有效。",

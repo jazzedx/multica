@@ -1,8 +1,8 @@
 import type { AdapterDispatchResult, MulticaCollabAdapter } from "../dispatch/adapter";
 import { gateOf } from "./config";
 import { COLLAB_COPY } from "./copy";
-import type { DispatchRecord, FlowConfig, GateRule, HandlerRef } from "./contract";
-import type { FlowPosition, WorkbenchAction, WorkbenchEffect } from "./workbench-state";
+import type { DispatchCommand, DispatchRecord, FlowConfig, GateRule, HandlerRef } from "./contract";
+import type { FlowPosition, GateReworkOutcome, WorkbenchAction, WorkbenchEffect } from "./workbench-state";
 
 /** How an effect reports its outcome: the reducer's own dispatch. */
 export type Send = (action: WorkbenchAction) => void;
@@ -21,6 +21,12 @@ export interface WorkbenchPorts {
   rootIssueId: string;
   /** Posts a comment on the root issue. */
   post: (input: { content: string }) => Promise<unknown>;
+  /**
+   * Builds the rework dispatch a gate's return hands back: the reviewed step,
+   * a new round's dispatch_key, and the return reason as a constraint. Null
+   * when that step has no handler, so the return stands without a task.
+   */
+  rework: (gateId: string, note: string) => DispatchCommand | null;
   /**
    * Saves a step's handler on the workflow. The workflow's own instructions are
    * sent back unchanged, because the handoff write replaces the whole step.
@@ -88,6 +94,13 @@ export async function settleThrownDispatch(
   }
 }
 
+/** How a rework dispatch ended, in the words the page reports it with. */
+function reworkOutcome(result: AdapterDispatchResult): GateReworkOutcome {
+  if (result.status === "created" || result.status === "accepted") return { status: "dispatched" };
+  if (result.status === "rejected") return { status: "rejected", error: result.error.message };
+  return { status: "unknown", error: "message" in result && result.message ? result.message : "" };
+}
+
 /** Runs one effect and reports how it ended. Resolves even when the platform refuses. */
 export async function runWorkbenchEffect(
   effect: WorkbenchEffect,
@@ -126,16 +139,31 @@ export async function runWorkbenchEffect(
         if (!gate) throw new Error(`未知门禁：${effect.gateId}`);
         if (effect.decision === "approve") {
           await ports.post({ content: gateApprovalComment(gate, effect.note) });
-        } else {
-          // The gate sends the work it unlocked back to the step it reviews,
-          // and the root issue goes back to that step to take the rework.
-          const to = gate.afterStep;
-          const from = gate.unlocks[0];
-          if (!from || from === to) throw new Error("这道门禁没有可退回的后续步骤");
-          await ports.adapter.recordReturn(ports.rootIssueId, from, to);
-          await ports.adapter.enterStep(ports.rootIssueId, to);
+          send({ type: "gate_settled", gateId: effect.gateId, ok: true, error: null });
+          return;
         }
-        send({ type: "gate_settled", gateId: effect.gateId, ok: true, error: null });
+        // The gate sends the work it unlocked back to the step it reviews,
+        // and the root issue goes back to that step to take the rework.
+        const to = gate.afterStep;
+        const from = gate.unlocks[0];
+        if (!from || from === to) throw new Error("这道门禁没有可退回的后续步骤");
+        await ports.adapter.recordReturn(ports.rootIssueId, from, to);
+        await ports.adapter.enterStep(ports.rootIssueId, to);
+        // A return is a new round of work: the reviewed step is dispatched
+        // again under its own new key, so the rework is a real task instead of
+        // a duplicate of the dispatch the gate rejected.
+        const command = ports.rework(effect.gateId, effect.note);
+        let rework: GateReworkOutcome = { status: "skipped" };
+        if (command) {
+          try {
+            rework = reworkOutcome(await ports.adapter.dispatch(command));
+          } catch (error) {
+            rework = reworkOutcome(
+              await settleThrownDispatch(ports.adapter, ports.rootIssueId, error, command),
+            );
+          }
+        }
+        send({ type: "gate_settled", gateId: effect.gateId, ok: true, error: null, rework });
       } catch (error) {
         send({ type: "gate_settled", gateId: effect.gateId, ok: false, error: errorText(error) });
       }
