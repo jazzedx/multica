@@ -93,3 +93,42 @@ export {
   type FieldIssue,
 } from "./dispatch";
 export { combineRunStatus, projectCollabGraph, runStatusFromTask, stepRunStatus } from "./projection";
+
+// The collaboration workbench (MULT-33). It builds on the contract and the
+// dispatch adapter above and exports only page-level pieces.
+export { CollabWorkbench } from "./workbench";
+export { CollabNetwork, StepChain } from "./graph";
+export { ChatPanel, InputsAndPeople, SidePanel } from "./side-panel";
+export { RequirementWorkbench } from "./requirement-workbench";
+export { buildNetwork, STATUS_META, STATUS_ORDER } from "./network";
+export {
+  chainLabel,
+  chatContext,
+  initialWorkbenchState,
+  panelFor,
+  stepDispatchCommand,
+  workbenchReducer,
+} from "./workbench-state";
+export type {
+  GateDecision,
+  HandlerDraft,
+  WorkbenchAction,
+  WorkbenchEffect,
+  WorkbenchNotice,
+  WorkbenchState,
+} from "./workbench-state";
+export { handlerName, taskRows } from "./workbench-facts";
+export type { TaskRow } from "./workbench-facts";
+export type { ChatMessage } from "./panels";
+export type {
+  Network,
+  NetworkEdge,
+  NetworkNode,
+  WorkbenchDensity,
+  WorkbenchDirectory,
+  WorkbenchPanel,
+  WorkbenchSelection,
+  WorkbenchSnapshot,
+} from "./workbench-types";
+export { errorText, gateApprovalComment, runWorkbenchEffect, settleThrownDispatch } from "./workbench-effects";
+export type { WorkbenchPorts } from "./workbench-effects";
