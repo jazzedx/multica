@@ -4,18 +4,19 @@ import { flowSteps, stepStatusOf } from "./flow-steps";
 import { PIPELINE_STAGES, type PipelineState } from "./model";
 
 function state(over: Partial<PipelineState>): PipelineState {
-  return { artifacts: {}, gates: {}, dispatched: {}, ...over };
+  return { artifacts: {}, gates: {}, dispatched: {}, returns: {}, ...over };
 }
 
 describe("flowSteps", () => {
   it("collapses each parallel group into one numbered step, in stage order", () => {
     const steps = flowSteps(PIPELINE_STAGES);
 
-    expect(steps.map((step) => step.group)).toEqual([1, 2, 3, 4, 5]);
+    expect(steps.map((step) => step.group)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(steps.map((step) => step.stages.map((stage) => stage.id))).toEqual([
       ["research"],
       ["prd", "ui_draft"],
       ["ui_final"],
+      ["features"],
       ["breakdown"],
       ["coverage"],
     ]);
@@ -28,6 +29,7 @@ describe("flowSteps", () => {
       "materials",
       "scope",
       "interface",
+      "feature_list",
       "granularity",
       null,
     ]);

@@ -29,6 +29,8 @@ import {
   actionKey,
   derivePipelineState,
   dispatchComment,
+  featureListProblems,
+  featureRows,
   firstDocMention,
   gateComment,
   gateOf,
@@ -36,7 +38,9 @@ import {
   nextActions,
   pipelinePath,
   resolvePipelineAgents,
+  returnComment,
   stageOf,
+  stageRound,
   type PipelineAction,
   type PipelineContext,
 } from "./model";
@@ -59,6 +63,7 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [returnNote, setReturnNote] = useState("");
 
   const comments = useMemo(
     () => (timeline ?? []).filter((entry) => entry.type === "comment"),
@@ -79,6 +84,7 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
       topic: issue?.title ?? "",
       agents,
       brief: brief ?? undefined,
+      featureCount: subIssues.length,
       artifacts: {
         research: state.artifacts.research?.docId
           ? { id: state.artifacts.research.docId, title: state.artifacts.research.title ?? "" }
@@ -94,7 +100,12 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
           : undefined,
       },
     }),
-    [issue?.identifier, issue?.title, issueId, agents, brief, state.artifacts],
+    [issue?.identifier, issue?.title, issueId, agents, brief, subIssues.length, state.artifacts],
+  );
+
+  const featureProblems = useMemo(
+    () => featureListProblems(subIssues, issue?.id ?? issueId),
+    [subIssues, issue?.id, issueId],
   );
 
   const blockedReasons = useMemo(() => {
@@ -110,8 +121,14 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
           missing.map((role) => ROLE_AGENT_NAME[role]).join("、");
       }
     }
+    // Confirming an incomplete or nested feature list is what the return is for.
+    if (actions.some((action) => action.kind === "gate" && action.gate === "feature_list")) {
+      if (featureProblems.length > 0) {
+        reasons["gate:feature_list"] = featureProblems[0]!;
+      }
+    }
     return reasons;
-  }, [actions, agents]);
+  }, [actions, agents, featureProblems]);
 
   const prdDocId = state.artifacts.prd?.docId;
   const { data: prd } = useQuery({
@@ -119,6 +136,10 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
     enabled: Boolean(prdDocId),
   });
   const coverage = subIssueCoverage(subIssues);
+  const featureTree = useMemo(
+    () => featureRows(subIssues, issue?.id ?? issueId),
+    [subIssues, issue?.id, issueId],
+  );
   const criteria = useMemo(
     () => acceptanceCoverage(parseAcceptanceCriteria(prd?.content ?? ""), subIssues),
     [prd?.content, subIssues],
@@ -131,8 +152,14 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
       const content =
         action.kind === "dispatch"
           ? dispatchComment(action.stage, context)
-          : gateComment(action.gate, context);
+          : action.kind === "return"
+            ? returnComment(action.gate, context, {
+                note: returnNote,
+                round: stageRound(state, "features"),
+              })
+            : gateComment(action.gate, context);
       await createComment.mutateAsync({ content });
+      if (action.kind === "return") setReturnNote("");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -206,6 +233,9 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
         blockedReasons={blockedReasons}
         onDispatch={(stage) => void run({ kind: "dispatch", stage })}
         onApproveGate={(gate) => void run({ kind: "gate", gate })}
+        onReturnGate={(gate) => void run({ kind: "return", gate })}
+        returnNote={returnNote}
+        onReturnNoteChange={setReturnNote}
       />
 
       {error ? (
@@ -230,7 +260,9 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
                 <li key={actionKey(action)} className="text-body text-muted-foreground">
                   {action.kind === "dispatch"
                     ? `${PIPELINE_COPY.action.dispatch}：${stageOf(action.stage).title}`
-                    : gateOf(action.gate).title}
+                    : action.kind === "return"
+                      ? `${PIPELINE_COPY.action.sendBack}：${gateOf(action.gate).title}`
+                      : gateOf(action.gate).title}
                   {blockedReasons[actionKey(action)] ? ` — ${blockedReasons[actionKey(action)]}` : ""}
                 </li>
               ))}
@@ -258,6 +290,39 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
                 </AppLink>
               </div>
             ))
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="shadow-none">
+        <CardHeader>
+          <CardTitle>{PIPELINE_COPY.detail.features.title}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {featureTree.length === 0 ? (
+            <p className="text-body text-muted-foreground">{PIPELINE_COPY.detail.features.empty}</p>
+          ) : (
+            <ul className="flex flex-col gap-1.5">
+              {featureTree.map((row) => (
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-center gap-2"
+                  style={{ paddingLeft: `${(row.depth - 1) * 16}px` }}
+                >
+                  <Badge variant="outline">{PIPELINE_COPY.detail.features.level(row.depth)}</Badge>
+                  <AppLink
+                    href={paths.issueDetail(issueRouteRef(row))}
+                    className="text-caption text-primary hover:underline"
+                  >
+                    {row.identifier}
+                  </AppLink>
+                  <span className="text-body">{row.title}</span>
+                  {row.statusCategory === "done" ? (
+                    <Badge variant="default">{PIPELINE_COPY.detail.coverage.done}</Badge>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
           )}
         </CardContent>
       </Card>
