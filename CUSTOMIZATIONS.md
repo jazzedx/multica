@@ -183,3 +183,22 @@ these seams stay additive. The requirement vocabulary (`需求`, `来源:*`,
 `需求池`, the property names) is defined once in `requirementmgmt` and mirrored
 in `packages/custom-requirements/model.ts` — change both together.
 
+### Project-bound pipeline launch (MULT-41)
+
+`packages/custom-requirements/project-entry` owns the launch entry: it creates
+the project's root requirement issue (with `project_id`, so the collab
+workbench resolves that project's workflow) and opens the workbench. A project
+has one root — the issue description carries
+`<!-- requirement:pipeline:root project=<id> -->` and a click re-reads the
+project's root issues before creating, so a second click opens the existing
+root instead of starting a second pipeline.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/projects/components/project-detail.tsx` | optional `headerAction` slot rendered beside the sidebar toggle in both project headers | Low. Additive prop; without it the page renders exactly as before. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/projects/[id]/page.tsx` | one import + pass `headerAction={<RequirementPipelineLaunchEntry projectId={id} />}` | Low. Thin route adapter; the entry only exists on this page. |
+
+The entry deliberately does not touch `packages/views` internals beyond the
+slot: the launch logic, idempotency marker and copy live in the custom package.

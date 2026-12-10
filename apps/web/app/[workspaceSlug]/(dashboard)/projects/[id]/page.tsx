@@ -2,6 +2,7 @@
 
 import { Suspense, use } from "react";
 import { ProjectDetail } from "@multica/views/projects/components";
+import { RequirementPipelineLaunchEntry } from "@multica/custom-requirements/project-entry";
 import { useIssueViewUrlSync } from "../../../../../platform/use-issue-view-url-sync";
 
 function IssueViewUrlSync({ projectId }: { projectId: string }) {
@@ -21,7 +22,10 @@ export default function ProjectDetailPage({
       <Suspense fallback={null}>
         <IssueViewUrlSync projectId={id} />
       </Suspense>
-      <ProjectDetail projectId={id} />
+      <ProjectDetail
+        projectId={id}
+        headerAction={<RequirementPipelineLaunchEntry projectId={id} />}
+      />
     </>
   );
 }
