@@ -9,6 +9,8 @@ import {
   findDefaultSquad,
   flowFromWorkflow,
   handlerRefOf,
+  isPermissionDenied,
+  squadRoleOf,
   workflowHandlerPatch,
   workflowPosition,
 } from "./workflow";
@@ -119,6 +121,18 @@ describe("findCollabWorkflow", () => {
     expect(findCollabWorkflow([own, bound], "project-1")).toBe(bound);
     expect(findCollabWorkflow([own, bound], "project-2")).toBe(own);
     expect(findCollabWorkflow([own], null)).toBe(own);
+  });
+
+  it("项目绑定的流程叫什么名字都用它，这正是真实工作区的情况", () => {
+    const own = workflow();
+    const renamed = workflow({ id: "wf-2", name: "产品调研与方案交付流程", project_ids: ["project-1"] });
+    expect(findCollabWorkflow([own, renamed], "project-1")).toBe(renamed);
+  });
+
+  it("项目绑定了多个非默认流程且没有已知名字时返回 null，交给人员选择", () => {
+    const first = workflow({ id: "wf-1", name: "流程 A", project_ids: ["project-1"] });
+    const second = workflow({ id: "wf-2", name: "流程 B", project_ids: ["project-1"] });
+    expect(findCollabWorkflow([first, second], "project-1")).toBeNull();
   });
 
   it("没有需求协同流程时返回 null，不回退到 Default", () => {
@@ -255,6 +269,7 @@ describe("collabSetupFromWorkflow", () => {
     expect(setup.issues).toEqual([
       "工作流步骤「PRD 草案」尚未配置 Handler",
       "工作流步骤「交互草案」尚未配置 Handler",
+      "工作流没有指向任何 Squad，协同网络没有可显示的小队",
     ]);
   });
 });
@@ -342,5 +357,26 @@ describe("handlerRefOf", () => {
     expect(handlerRefOf({ type: "none" })).toBeNull();
     expect(handlerRefOf({ type: "creator" })).toBeNull();
     expect(handlerRefOf({ type: "squad", id: " " })).toBeNull();
+  });
+});
+
+describe("squadRoleOf", () => {
+  it("返回 Squad 名册里记录的角色原文", () => {
+    expect(squadRoleOf(directory(), PM_ID)).toBe("ProductManager");
+    expect(squadRoleOf(directory(), DESIGNER_ID)).toBe("Designer");
+  });
+
+  it("名册里没有这个人时返回 null，调用方不编造角色", () => {
+    expect(squadRoleOf(directory(), "agent-unknown")).toBeNull();
+    expect(squadRoleOf(directory({ squads: [] }), LEADER_ID)).toBeNull();
+  });
+});
+
+describe("isPermissionDenied", () => {
+  it("只把 403 当作权限不足，其余错误走通用失败状态", () => {
+    expect(isPermissionDenied(Object.assign(new Error("forbidden"), { status: 403 }))).toBe(true);
+    expect(isPermissionDenied(Object.assign(new Error("boom"), { status: 500 }))).toBe(false);
+    expect(isPermissionDenied(new Error("network"))).toBe(false);
+    expect(isPermissionDenied(null)).toBe(false);
   });
 });

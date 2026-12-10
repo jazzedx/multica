@@ -107,22 +107,28 @@ export function isCollabWorkflow(workflow: Pick<IssueWorkflow, "name">): boolean
 }
 
 /**
- * The requirement workflow the issue's project uses, else the workspace's own
- * requirement workflow, else null. A project bound to the requirement flow
- * keeps that binding; a project bound to another workflow is left alone and
- * the requirement flow is still the one read here.
+ * The workflow the issue's project actually runs: the one its project binds,
+ * else the workspace's requirement flow by name, else null. A project binds a
+ * workflow under any name — the real workspace calls it 产品调研与方案交付流程 —
+ * so the binding wins over the name. Default is never used: it is the platform's
+ * parking/closing board, not this page's pipeline, and an explicitly bound
+ * Default is treated as "no requirement flow" so the page can offer to create one.
  */
 export function findCollabWorkflow(
   workflows: readonly IssueWorkflow[],
   projectId: string | null | undefined,
 ): IssueWorkflow | null {
-  const own = workflows.filter(isCollabWorkflow);
-  if (own.length === 0) return null;
+  const own = workflows.filter((workflow) => !workflow.is_default);
   if (projectId) {
-    const bound = own.find((workflow) => workflow.project_ids.includes(projectId));
-    if (bound) return bound;
+    const bound = own.filter((workflow) => workflow.project_ids.includes(projectId));
+    const namedBound = bound.filter(isCollabWorkflow);
+    if (namedBound.length > 0) return namedBound[0]!;
+    // One binding is the project's flow whatever it is called; several without
+    // a known name is ambiguous, and the page asks a person to pick.
+    if (bound.length === 1) return bound[0]!;
   }
-  return own[0]!;
+  const named = own.filter(isCollabWorkflow);
+  return named.length > 0 ? named[0]! : null;
 }
 
 /** A workflow handler as the workbench's handler reference; unconfigured is null. */
@@ -324,6 +330,9 @@ export function collabSetupFromWorkflow(input: {
   }
 
   const squadId = squadHandlerOf(flow, workflow)?.id ?? null;
+  // A workflow whose columns name no Squad has no network to draw. Say so
+  // instead of rendering an empty middle column that reads as "not loaded".
+  if (!squadId) add("工作流没有指向任何 Squad，协同网络没有可显示的小队");
   const squad = squadId ? directory.squads.find((candidate) => candidate.id === squadId) : undefined;
   const leader = squad ? directory.agents.find((agent) => agent.id === squad.leaderId) : undefined;
   const humanInSquad = Boolean(
@@ -364,6 +373,28 @@ export function findDefaultSquad(directory: WorkbenchDirectory): { id: string; n
   if (candidates.length !== 1) return null;
   const only = candidates[0]!;
   return { id: only.id, name: only.name };
+}
+
+/**
+ * The role a Squad itself records for one actor (`leader`, `ProductManager`,
+ * `Designer`, `产品业务负责人`), in the Squad's own words. Null when no Squad
+ * lists the actor, so the panel says "智能体" rather than inventing a role.
+ */
+export function squadRoleOf(directory: WorkbenchDirectory, actorId: string): string | null {
+  for (const squad of directory.squads) {
+    const row = squad.members.find((member) => member.id === actorId);
+    if (row) return row.role.trim() || null;
+  }
+  return null;
+}
+
+/**
+ * Whether a read was refused for lack of permission. The API client rejects
+ * with an `ApiError` carrying the HTTP status; the page shows a permission
+ * message for 403 instead of the generic load failure.
+ */
+export function isPermissionDenied(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { status?: unknown }).status === 403;
 }
 
 /** The handoff write that saves a step's handler back to the workflow. */

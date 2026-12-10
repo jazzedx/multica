@@ -29,6 +29,7 @@ import {
   collabWorkflowWrite,
   findCollabWorkflow,
   findDefaultSquad,
+  isPermissionDenied,
   workflowHandlerPatch,
   workflowPosition,
 } from "./workflow";
@@ -216,8 +217,8 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
     return (
       <p className="flex items-center gap-2 p-6 text-label text-destructive" role="alert">
         <AlertCircle className="size-4 shrink-0" />
-        {COLLAB_COPY.load.failed}
-        {errorText(failed)}
+        {isPermissionDenied(failed) ? COLLAB_COPY.load.forbidden : COLLAB_COPY.load.failed}
+        {isPermissionDenied(failed) ? null : errorText(failed)}
       </p>
     );
   }

@@ -144,6 +144,7 @@ export const COLLAB_COPY = {
     actor: {
       title: "执行者",
       role: "角色",
+      agentRole: "智能体",
       steps: "负责步骤",
       runs: "运行记录",
       noRuns: "还没有运行记录。",
@@ -199,6 +200,7 @@ export const COLLAB_COPY = {
   },
   load: {
     failed: "工作台数据加载失败：",
+    forbidden: "没有权限读取该工作区的流程配置，请联系工作区管理员开通权限。",
     loading: "正在加载工作台…",
     failedFacts: "运行状态读取失败：",
   },
