@@ -135,6 +135,7 @@ describe("stage and gate catalog", () => {
     // The two run side by side, and the interface gate reviews both.
     expect(architecture?.parallelGroup).toBe(uiFinal?.parallelGroup);
     expect(architecture?.gate).toBe("interface");
+    expect(PIPELINE_STAGES.find((s) => s.id === "features")?.requires).toBe("interface");
     // The requirement breakdown waits for the feature list, not the interface.
     expect(PIPELINE_STAGES.find((s) => s.id === "breakdown")?.requires).toBe("feature_list");
   });
@@ -825,7 +826,7 @@ describe("gate comments", () => {
     expect(content).toContain("[@Designer](mention://agent/a-designer)");
   });
 
-  it("approves the interface after reviewing both the UI final draft and the 4A architecture", () => {
+  it("approves the interface after reviewing both the UI final draft and the 4A architecture, then dispatches the feature split", () => {
     const content = gateComment("interface", context);
     expect(content).toContain("<!-- pipeline:gate gate=interface -->");
     expect(content).toContain("<!-- pipeline:dispatch stage=features -->");

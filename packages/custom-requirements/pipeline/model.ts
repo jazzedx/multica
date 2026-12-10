@@ -530,23 +530,6 @@ function stageContract(stageId: PipelineStageId, ctx: PipelineContext): string {
         "",
         registrationBlock("ui_final", "UI 终稿"),
       ].join("\n");
-    case "architecture":
-      return [
-        `${agentMention(agent)} 请执行需求流水线 **${stage.title}** 阶段（与 UI 终稿并行，不等 UI 终稿）。`,
-        "",
-        `需求项：${ctx.issueIdentifier}`,
-        ctx.artifacts.prd ? `输入产物：${docMention(ctx.artifacts.prd)}` : "输入产物：PRD Doc",
-        ctx.artifacts.research
-          ? `输入产物：${docMention(ctx.artifacts.research)}`
-          : "输入产物：调研 Doc（见本 Issue 评论）",
-        "",
-        "任务",
-        `1. 在「${POOL_FOLDER_TITLE} / ${ARCHITECTURE_FOLDER_TITLE}」目录下新建《${ctx.topic} 4A 架构》Doc；目录不存在时先创建。`,
-        "2. 文档必须包含四部分：业务架构（角色、流程、边界）、应用架构（模块、接口、依赖）、数据架构（数据流、存储、口径）、技术架构（技术栈、部署、约束）。",
-        "3. 每部分写清关键决策与取舍，并链接回 PRD 与本需求项。",
-        "",
-        registrationBlock("architecture", "4A 架构"),
-      ].join("\n");
     case "features":
       return [
         `${agentMention(agent)} 请执行需求流水线 **${stage.title}** 阶段。`,
@@ -565,6 +548,23 @@ function stageContract(stageId: PipelineStageId, ctx: PipelineContext): string {
         "产物登记（必须原样评论到本 Issue，页面据此放行门禁）",
         "<!-- pipeline:artifact stage=features -->",
         "特性清单：已创建 N 个一级特性子 Issue",
+      ].join("\n");
+    case "architecture":
+      return [
+        `${agentMention(agent)} 请执行需求流水线 **${stage.title}** 阶段（与 UI 终稿并行，不等 UI 终稿）。`,
+        "",
+        `需求项：${ctx.issueIdentifier}`,
+        ctx.artifacts.prd ? `输入产物：${docMention(ctx.artifacts.prd)}` : "输入产物：PRD Doc",
+        ctx.artifacts.research
+          ? `输入产物：${docMention(ctx.artifacts.research)}`
+          : "输入产物：调研 Doc（见本 Issue 评论）",
+        "",
+        "任务",
+        `1. 在「${POOL_FOLDER_TITLE} / ${ARCHITECTURE_FOLDER_TITLE}」目录下新建《${ctx.topic} 4A 架构》Doc；目录不存在时先创建。`,
+        "2. 文档必须包含四部分：业务架构（角色、流程、边界）、应用架构（模块、接口、依赖）、数据架构（数据流、存储、口径）、技术架构（技术栈、部署、约束）。",
+        "3. 每部分写清关键决策与取舍，并链接回 PRD 与本需求项。",
+        "",
+        registrationBlock("architecture", "4A 架构"),
       ].join("\n");
     case "breakdown":
       return [
