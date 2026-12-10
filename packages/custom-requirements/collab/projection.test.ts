@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   combineRunStatus,
-  createDefaultCollabSetup,
+  createDefaultFlow,
   projectCollabGraph,
   runStatusFromTask,
   setStepHandler,
@@ -11,26 +11,9 @@ import {
   type HandlerRef,
   type RunStatus,
   type RunTaskFact,
-  type TargetDirectory,
 } from "./index";
 
 const LEADER_ID = "agent-leader";
-const directory: TargetDirectory = {
-  members: [{ id: "member-u1" }],
-  agents: [
-    { id: LEADER_ID, name: "Leader", archived_at: null, runtime_bound: true },
-    { id: "agent-pm", name: "ProductManager", archived_at: null, runtime_bound: true },
-    { id: "agent-designer", name: "Designer", archived_at: null, runtime_bound: true },
-  ],
-  squads: [
-    {
-      id: "squad-dev",
-      leader_id: LEADER_ID,
-      archived_at: null,
-      members: [{ member_type: "agent", member_id: LEADER_ID }],
-    },
-  ],
-};
 
 function task(over: Partial<RunTaskFact> = {}): RunTaskFact {
   return {
@@ -54,10 +37,19 @@ function task(over: Partial<RunTaskFact> = {}): RunTaskFact {
 }
 
 function snapshot(over: Partial<CollabSnapshot> = {}): CollabSnapshot {
-  const setup = createDefaultCollabSetup(directory, { requesterId: "member-u1" });
+  const config = createDefaultFlow({
+    member: { kind: "member", id: "member-u1" },
+    prd: { kind: "agent", id: "agent-pm" },
+    designer: { kind: "agent", id: "agent-designer" },
+  });
   return {
-    config: setup.config,
-    squad: setup.squad,
+    config,
+    squad: {
+      roles: { leader: { kind: "agent", id: LEADER_ID } },
+      squad: { kind: "squad", id: "squad-dev" },
+      humanInSquad: false,
+      unbound: [],
+    },
     facts: { currentStep: null, approvedGates: [], acceptedSteps: [], tasks: [], returns: [], artifacts: [] },
     ...over,
   };

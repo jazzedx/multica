@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import {
   DISPATCH_LIMITS,
-  createDefaultCollabSetup,
   createDefaultFlow,
   createDispatchLedger,
   dispatchIssueDescription,
@@ -49,7 +48,11 @@ const directory: TargetDirectory = {
 };
 
 function setup(approvedGates: string[] = [], currentStep: string | null = "research") {
-  const config = createDefaultCollabSetup(directory, { requesterId: "member-u1" }).config;
+  const config = createDefaultFlow({
+    member: { kind: "member", id: "member-u1" },
+    prd: { kind: "agent", id: "agent-pm" },
+    designer: { kind: "agent", id: "agent-designer" },
+  });
   const context: DispatchContext = {
     config,
     currentStep,

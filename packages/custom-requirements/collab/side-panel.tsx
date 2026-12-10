@@ -8,6 +8,7 @@ import { AppLink } from "@multica/views/navigation";
 import { COLLAB_COPY } from "./copy";
 import { ArtifactPanel, GateFormPanel, List, Section, StepConfigPanel, TaskRows, type ChatMessage } from "./panels";
 import { handlerName, taskRows } from "./workbench-facts";
+import { squadRoleOf } from "./workflow";
 import { chatContext, panelFor, type WorkbenchAction, type WorkbenchState } from "./workbench-state";
 import type { CollabGraph } from "./contract";
 import type { WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
@@ -145,6 +146,8 @@ function ActorPanel({
     .map(({ title }) => title);
   const squad = directory.squads.find((candidate) => candidate.leaderId === agentId);
   const name = directory.agents.find((agent) => agent.id === agentId)?.name ?? COLLAB_COPY.inputs.unknown;
+  // The role comes from the Squad's own roster, not from the agent's name.
+  const role = squadRoleOf(directory, agentId) ?? copy.agentRole;
   const rows = taskRows(
     snapshot,
     (fact) =>
@@ -152,11 +155,12 @@ function ActorPanel({
   );
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <p className="text-caption text-muted-foreground">{copy.role}</p>
-        <p className="text-title-sm font-semibold break-words">{name}</p>
-      </div>
+      <p className="text-title-sm font-semibold break-words">{name}</p>
       <dl className="flex flex-col gap-2">
+        <div className="flex items-baseline justify-between gap-3">
+          <dt className="shrink-0 text-label text-muted-foreground">{copy.role}</dt>
+          <dd className="min-w-0 text-right text-label">{role}</dd>
+        </div>
         <div className="flex items-baseline justify-between gap-3">
           <dt className="shrink-0 text-label text-muted-foreground">{copy.steps}</dt>
           <dd className="min-w-0 text-right text-label">{stepTitles.join("、") || COLLAB_COPY.inputs.noInput}</dd>

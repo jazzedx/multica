@@ -97,13 +97,13 @@ function stateOf(patch: Partial<WorkbenchState> = {}): WorkbenchState {
   };
 }
 
-function renderWorkbench(state: WorkbenchState, source: WorkbenchSnapshot = snapshot()) {
+function renderWorkbench(state: WorkbenchState, source: WorkbenchSnapshot = snapshot(), dir = directory) {
   return renderToStaticMarkup(
     <CollabWorkbench
       state={state}
       graph={projectCollabGraph(source)}
       snapshot={source}
-      directory={directory}
+      directory={dir}
       comments={[]}
       dispatch={noop}
     />,
@@ -247,6 +247,22 @@ describe("CollabWorkbench", () => {
     const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "prd" } }));
     expect(markup).toContain("正在讨论");
     expect(markup).toContain("③ PRD 草案");
+  });
+
+  it("执行者详情显示 Squad 记录的真实角色，不把名字当角色", () => {
+    const roster: WorkbenchDirectory = {
+      ...directory,
+      squads: [
+        {
+          ...directory.squads[0]!,
+          members: [...directory.squads[0]!.members, { kind: "agent", id: "a-lead", role: "leader" }],
+        },
+      ],
+    };
+    const markup = renderWorkbench(stateOf({ selection: { kind: "leader", id: "a-lead" } }), snapshot(), roster);
+    expect(markup).toContain("TechLead");
+    expect(markup).toContain("角色");
+    expect(markup).toContain(">leader<");
   });
 
   it("派发被拒绝时页面显示失败原因，不显示已创建", () => {
