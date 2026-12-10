@@ -117,6 +117,7 @@
   "usage_detail": "消耗明細",
   "usage_no_matches": "沒有符合篩選條件的記錄。",
   "usage_trend": "每日趨勢",
+  "usage_trend_line": "趨勢線",
   "usage_source_rollup": "來源：每小時用量彙總",
   "usage_source_issue": "來源：該任務記錄的全部用量",
   "usage_no_data": "該時間範圍內沒有回報的 token 資料。",

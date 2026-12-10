@@ -2,11 +2,20 @@
 
 import { useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { Bar, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
 import { Activity, ArrowLeft, BarChart3, Users } from "@multica/ui/icons";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
+import {
+  ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@multica/ui/components/ui/chart";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
-import { useT } from "@multica/views/i18n";
+import { useLocale, useT } from "@multica/views/i18n";
 import { estimateCost, formatUsd } from "@multica/views/runtimes/utils";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { AppLink } from "@multica/views/navigation";
@@ -681,6 +690,89 @@ function StageComparisonCard({
   );
 }
 
+function trendTooltipDay(iso: string, locale: string, timeZone: string): string {
+  const [year, month, day] = iso.split("-");
+  const label = `${year}/${month}/${day}`;
+  try {
+    const offset = new Intl.DateTimeFormat(locale, { timeZone, timeZoneName: "shortOffset" })
+      .formatToParts(new Date())
+      .find((part) => part.type === "timeZoneName")?.value;
+    return offset ? `${label} (${offset})` : label;
+  } catch {
+    return label;
+  }
+}
+
+function TokenTrend({ points }: { points: ReturnType<typeof dailyTrend> }) {
+  const { t } = useT("overview");
+  const locale = useLocale();
+  const timeZone = viewerTimeZone();
+  const tokenLabel = t(($) => $.usage_col_tokens);
+  const lineLabel = t(($) => $.usage_trend_line);
+  const data = useMemo(
+    () => points.map((point) => ({
+      date: point.date,
+      label: point.date.slice(5).replace("-", "/"),
+      tokens: point.tokens,
+      trend: point.tokens,
+    })),
+    [points],
+  );
+  const config = useMemo((): ChartConfig => ({
+    tokens: { label: tokenLabel, color: "var(--chart-2)" },
+    trend: { label: lineLabel, color: "var(--chart-4)" },
+  }), [lineLabel, tokenLabel]);
+  return (
+    <ChartContainer config={config} className="aspect-[3/1] h-56 w-full min-w-0" aria-label={t(($) => $.usage_trend)}>
+      <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={10} interval="preserveStartEnd" minTickGap={24} />
+        <YAxis
+          tickLine={false}
+          axisLine={false}
+          tickMargin={8}
+          width="auto"
+          allowDecimals={false}
+          tickFormatter={formatTokenCount}
+        />
+        <ChartTooltip
+          cursor={{ stroke: "var(--border)", strokeWidth: 1, strokeDasharray: "4 4" }}
+          content={
+            <ChartTooltipContent
+              labelFormatter={(_, payload) => {
+                const row = payload?.[0]?.payload as { date?: string } | undefined;
+                return row?.date ? trendTooltipDay(row.date, locale, timeZone) : null;
+              }}
+              formatter={(value, name) => {
+                const series = config[String(name)]?.label ?? String(name);
+                const formatted = typeof value === "number" ? value.toLocaleString(locale) : String(value);
+                return `${formatted} ${series}`;
+              }}
+            />
+          }
+        />
+        <ChartLegend content={<ChartLegendContent />} />
+        <Bar
+          dataKey="tokens"
+          fill="var(--color-tokens)"
+          radius={[4, 4, 0, 0]}
+          maxBarSize={28}
+          isAnimationActive={false}
+        />
+        <Line
+          type="monotone"
+          dataKey="trend"
+          stroke="var(--color-trend)"
+          strokeWidth={2}
+          dot={false}
+          activeDot={{ r: 5, strokeWidth: 2, fill: "var(--background)", stroke: "var(--color-trend)" }}
+          isAnimationActive={false}
+        />
+      </ComposedChart>
+    </ChartContainer>
+  );
+}
+
 function TrendCard({ points, noData }: { points: ReturnType<typeof dailyTrend>; noData: boolean }) {
   const { t } = useT("overview");
   return (
@@ -698,16 +790,7 @@ function TrendCard({ points, noData }: { points: ReturnType<typeof dailyTrend>; 
             {t(($) => $.usage_no_data)}
           </div>
         ) : (
-          <BarTrend
-            label={t(($) => $.usage_trend)}
-            color="var(--chart-1)"
-            formatValue={formatTokenCount}
-            points={points.map((point) => ({
-              date: point.date,
-              value: point.tokens,
-              title: `${point.date}: ${formatTokenCount(point.tokens)}`,
-            }))}
-          />
+          <TokenTrend points={points} />
         )}
       </CardContent>
     </Card>
@@ -841,7 +924,7 @@ function UsageDetailTable({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>{t(($) => $.usage_detail)}</CardTitle>
           <div className="flex items-center gap-1 rounded-lg border bg-surface p-1" role="group" aria-label={t(($) => $.usage_detail)}>
-            {(["project", "agent"] as const).map((value) => (
+            {(["agent", "project"] as const).map((value) => (
               <button
                 key={value}
                 type="button"
@@ -977,7 +1060,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   const paths = useWorkspacePaths();
   const [days, setDays] = useState<number>(30);
   const [state, setState] = useState<UsageState>({ projectId: null, issueId: null, showRoles: false });
-  const [breakdown, setBreakdown] = useState<"project" | "agent">("project");
+  const [breakdown, setBreakdown] = useState<"project" | "agent">("agent");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [stageScope, setStageScope] = useState<"runs" | "cross">("runs");
 

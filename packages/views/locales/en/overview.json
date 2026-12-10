@@ -127,6 +127,7 @@
   "usage_detail": "Usage breakdown",
   "usage_no_matches": "Nothing matches these filters.",
   "usage_trend": "Daily trend",
+  "usage_trend_line": "Trend line",
   "usage_source_rollup": "Source: hourly usage rollup",
   "usage_source_issue": "Source: all recorded task usage for this issue",
   "usage_no_data": "No token data reported for this window.",

@@ -117,6 +117,7 @@
   "usage_detail": "사용 내역",
   "usage_no_matches": "필터와 일치하는 항목이 없습니다.",
   "usage_trend": "일별 추이",
+  "usage_trend_line": "추세선",
   "usage_source_rollup": "출처: 시간별 사용량 롤업",
   "usage_source_issue": "출처: 이 이슈의 모든 기록된 사용량",
   "usage_no_data": "이 기간에 보고된 토큰 데이터가 없습니다.",

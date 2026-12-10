@@ -117,6 +117,7 @@
   "usage_detail": "利用内訳",
   "usage_no_matches": "条件に一致する記録がありません。",
   "usage_trend": "日次推移",
+  "usage_trend_line": "推移線",
   "usage_source_rollup": "出典：時間別利用量ロールアップ",
   "usage_source_issue": "出典：この課題の全実行記録",
   "usage_no_data": "この期間に報告されたトークンデータはありません。",

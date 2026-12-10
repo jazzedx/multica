@@ -127,6 +127,7 @@
   "usage_detail": "消耗明细",
   "usage_no_matches": "没有符合筛选条件的记录。",
   "usage_trend": "每日趋势",
+  "usage_trend_line": "趋势线",
   "usage_source_rollup": "来源：小时级用量汇总",
   "usage_source_issue": "来源：该任务记录的全部用量",
   "usage_no_data": "该时间范围内没有上报的 token 数据。",

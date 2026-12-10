@@ -117,6 +117,7 @@
   "usage_detail": "Détail d'usage",
   "usage_no_matches": "Aucune ligne ne correspond à ces filtres.",
   "usage_trend": "Tendance quotidienne",
+  "usage_trend_line": "Courbe de tendance",
   "usage_source_rollup": "Source : agrégat horaire des usages",
   "usage_source_issue": "Source : tous les usages enregistrés pour cette tâche",
   "usage_no_data": "Aucune donnée de tokens signalée sur cette période.",

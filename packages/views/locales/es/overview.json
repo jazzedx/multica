@@ -117,6 +117,7 @@
   "usage_detail": "Desglose de uso",
   "usage_no_matches": "Nada coincide con estos filtros.",
   "usage_trend": "Tendencia diaria",
+  "usage_trend_line": "Línea de tendencia",
   "usage_source_rollup": "Fuente: resumen horario de uso",
   "usage_source_issue": "Fuente: todo el uso registrado de esta tarea",
   "usage_no_data": "No se han informado datos de tokens en este periodo.",
