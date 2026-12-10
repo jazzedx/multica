@@ -85,16 +85,91 @@ describe("选择与联动", () => {
   });
 });
 
-describe("修改配置不派发", () => {
-  it("修改执行者与应用修改都不产生任何副作用", () => {
+describe("修改配置只写回工作流，不派发", () => {
+  it("修改执行者只把新 Handler 写回工作流，原 Handler 一并带上去回退", () => {
     const edited = run(
       start(),
       { type: "edit_handler", stepId: "prd", kind: "agent", id: "a-design", startMode: "backlog" },
     );
     expect(edited.effects).toEqual([]);
     const applied = run(edited.state, { type: "apply_draft" });
-    expect(applied.effects).toEqual([]);
+    expect(applied.effects).toEqual([
+      {
+        type: "save_handler",
+        stepId: "prd",
+        handler: { kind: "agent", id: "a-design" },
+        previous: { kind: "agent", id: "a-prd" },
+      },
+    ]);
+    expect(applied.state.busyKey).toBe("handler:prd");
     expect(applied.state.config.steps.find((step) => step.id === "prd")?.handler).toEqual({ kind: "agent", id: "a-design" });
+  });
+
+  it("选择原来的 Handler 不写回", () => {
+    const base = start();
+    const edited = run(base, {
+      type: "edit_handler",
+      stepId: "prd",
+      kind: "agent",
+      id: "a-prd",
+      startMode: "now",
+    });
+    expect(run(edited.state, { type: "apply_draft" }).effects).toEqual([]);
+  });
+
+  it("写回失败时回退到原来的 Handler", () => {
+    const applied = run(
+      run(start(), { type: "edit_handler", stepId: "prd", kind: "agent", id: "a-design", startMode: "now" }).state,
+      { type: "apply_draft" },
+    );
+    const settled = run(applied.state, {
+      type: "handler_settled",
+      stepId: "prd",
+      ok: false,
+      error: "无权限",
+      previous: { kind: "agent", id: "a-prd" },
+    });
+    expect(settled.state.config.steps.find((step) => step.id === "prd")?.handler).toEqual({ kind: "agent", id: "a-prd" });
+    expect(settled.state.notice?.tone).toBe("error");
+  });
+
+  it("写回成功后提示已持久化", () => {
+    const applied = run(
+      run(start(), { type: "edit_handler", stepId: "prd", kind: "agent", id: "a-design", startMode: "now" }).state,
+      { type: "apply_draft" },
+    );
+    const settled = run(applied.state, {
+      type: "handler_settled",
+      stepId: "prd",
+      ok: true,
+      error: null,
+      previous: { kind: "agent", id: "a-prd" },
+    });
+    expect(settled.state.notice?.tone).toBe("success");
+    expect(settled.state.busyKey).toBeNull();
+  });
+
+  it("服务端配置变化时同步，不改动本地无关状态", () => {
+    const base = start();
+    const next = {
+      ...base.config,
+      steps: base.config.steps.map((step) =>
+        step.id === "prd" ? { ...step, handler: { kind: "squad" as const, id: "sq-1" } } : step,
+      ),
+    };
+    const { state } = run(base, { type: "sync_config", config: next });
+    expect(state.config.steps.find((step) => step.id === "prd")?.handler).toEqual({
+      kind: "squad",
+      id: "sq-1",
+    });
+  });
+
+  it("没有选中执行者时不写回", () => {
+    const edited = run(start(), { type: "edit_handler", stepId: "prd", kind: "agent", id: "", startMode: "now" });
+    const applied = run(edited.state, { type: "apply_draft" });
+    expect(applied.effects).toEqual([]);
+    expect(applied.state.notice?.tone).toBe("error");
+    expect(applied.state.draft).not.toBeNull();
   });
 
   it("切换启动方式不产生任何副作用", () => {

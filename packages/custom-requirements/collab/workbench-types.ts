@@ -20,7 +20,8 @@ import type { SquadHandoffFact } from "../dispatch/facts";
 /** The workspace's existing agents, people and squads; never created or edited here. */
 export interface WorkbenchDirectory {
   agents: { id: string; name: string; system_key?: string }[];
-  members: { id: string; name: string }[];
+  /** `id` is the member row; `userId` is what a workflow's member handler stores. */
+  members: { id: string; name: string; userId?: string }[];
   squads: {
     id: string;
     name: string;
