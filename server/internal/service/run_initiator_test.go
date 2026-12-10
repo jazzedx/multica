@@ -61,6 +61,24 @@ func TestRunInitiatorIsTheMemberWhoseActionStartsTheRun(t *testing.T) {
 		}
 	})
 
+	t.Run("automatic retry keeps the member", func(t *testing.T) {
+		row := issue(t)
+		parent, err := svc.TaskService.EnqueueTaskForIssueByActor(ctx, row, util.MustParseUUID(userID))
+		if err != nil {
+			t.Fatalf("enqueue: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE agent_task_queue SET status = 'failed', failure_reason = 'runtime_offline' WHERE id = $1`, parent.ID); err != nil {
+			t.Fatalf("fail parent: %v", err)
+		}
+		child, err := q.CreateRetryTask(ctx, db.CreateRetryTaskParams{ID: parent.ID})
+		if err != nil {
+			t.Fatalf("CreateRetryTask: %v", err)
+		}
+		if got := initiator(t, util.UUIDToString(child.ID)); got != userID {
+			t.Fatalf("retry initiator = %q, want %s", got, userID)
+		}
+	})
+
 	for _, tc := range []struct {
 		author, authorID, want string
 	}{
