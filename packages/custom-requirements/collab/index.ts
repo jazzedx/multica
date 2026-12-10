@@ -139,3 +139,42 @@ export type {
 } from "./workbench-types";
 export { errorText, gateApprovalComment, runWorkbenchEffect, settleThrownDispatch } from "./workbench-effects";
 export type { WorkbenchPorts } from "./workbench-effects";
+
+// The real workflow/Squad source (MULT-36): platform rows in, contract types
+// out, and configuration writes back to the workflow row.
+export {
+  BUILT_IN_STATUS_KEYS,
+  effectiveWorkflow,
+  expectedOutputsFromInstructions,
+  flowSourceDirectory,
+  flowSourceTargets,
+  pipelineSquadIds,
+  pipelineWorkflowSteps,
+  resolveRequirementFlowSource,
+  resolveSquad,
+  resolveWorkflowHandler,
+  stepSummary,
+  type FlowSourceAgentRow,
+  type FlowSourceIssue,
+  type FlowSourceIssueCode,
+  type FlowSourceIssueRow,
+  type FlowSourceMemberRow,
+  type FlowSourceProjectRow,
+  type FlowSourceSquad,
+  type FlowSourceSquadMemberRow,
+  type FlowSourceSquadMembers,
+  type FlowSourceSquadRole,
+  type FlowSourceStatusRow,
+  type RequirementFlowSource,
+  type SettledFlowSourceRows,
+} from "./flow-source";
+export { requirementFlowSourceKeys, useRequirementFlowSource } from "./flow-source-queries";
+export {
+  saveStepHandler,
+  saveWorkflowHandoff,
+  workflowHandlerFromRef,
+  workflowStepsAfterHandoff,
+  workflowWriteRequest,
+  type WorkflowHandoffUpdate,
+  type WorkflowWritePort,
+} from "./flow-source-mutations";
