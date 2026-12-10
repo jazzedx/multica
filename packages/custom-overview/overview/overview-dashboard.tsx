@@ -18,10 +18,11 @@ import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import type { Agent, Issue, Squad } from "@multica/core/types";
 import { AppLink } from "@multica/views/navigation";
 import { useT } from "@multica/views/i18n";
-import { dashboardUsageByAgentOptions, dashboardUsageDailyOptions } from "../queries";
+import { dashboardRunTimeOptions, dashboardUsageByAgentOptions, dashboardUsageDailyOptions } from "../queries";
 import { buildMissionOverview } from "./mission-model";
 import type { WorkspaceOverview } from "./model";
-import { dailyTrend, foldUsageByAgent, formatTokenCount, sumDailyUsage } from "./usage-model";
+import { TokenTiles, TokenTrend } from "./usage-board";
+import { dailyTrend, foldUsageByAgent, formatTokenCount, summarizeUsageRows } from "./usage-model";
 
 const TOKEN_DAYS = 30;
 
@@ -167,8 +168,14 @@ export function OverviewDashboard({
   const paths = useWorkspacePaths();
   const usageQuery = useQuery(dashboardUsageDailyOptions(wsId, TOKEN_DAYS, null));
   const agentUsageQuery = useQuery(dashboardUsageByAgentOptions(wsId, TOKEN_DAYS, null));
+  const runTimeQuery = useQuery(dashboardRunTimeOptions(wsId, TOKEN_DAYS, null));
   const trend = useMemo(() => dailyTrend(usageQuery.data ?? []), [usageQuery.data]);
-  const totals = useMemo(() => sumDailyUsage(usageQuery.data ?? []), [usageQuery.data]);
+  const totals = useMemo(() => summarizeUsageRows(usageQuery.data ?? []), [usageQuery.data]);
+  const runCount = runTimeQuery.data
+    ? runTimeQuery.data.reduce((sum, row) => sum + row.task_count, 0)
+    : null;
+  const scopedSeconds = runTimeQuery.data?.reduce((sum, row) => sum + row.total_seconds, 0) ?? 0;
+  const avgSeconds = runCount ? scopedSeconds / runCount : null;
   const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
   const squadNames = useMemo(() => new Map(squads.map((squad) => [squad.id, squad.name])), [squads]);
   const topAgents = useMemo(
@@ -202,7 +209,6 @@ export function OverviewDashboard({
     { key: "done", label: t(($) => $.done), value: model.summary.done, color: STATUS_COLORS.done },
     { key: "closed", label: t(($) => $.closed), value: model.summary.closed, color: STATUS_COLORS.closed },
   ];
-  const peak = Math.max(1, ...trend.map((point) => point.tokens));
   const handoffPeak = Math.max(1, ...topAgents.map((item) => item.handoffCount));
   const usagePeak = Math.max(1, ...usageLeaders.map((row) => row.tokens));
 
@@ -392,62 +398,51 @@ export function OverviewDashboard({
       </section>
 
       <Panel title={t(($) => $.board_tab_usage)} icon={Coins} action={t(($) => $.open_detail)} onOpen={() => onOpen("usage")}>
-        <div className="mb-1 text-caption text-muted-foreground">{t(($) => $.dash_token_window, { count: TOKEN_DAYS })}</div>
+        <div className="mb-3 text-caption text-muted-foreground">{t(($) => $.dash_token_window, { count: TOKEN_DAYS })}</div>
         {usageQuery.isLoading ? (
-          <Skeleton className="h-28 rounded-lg" />
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+              {[0, 1, 2, 3, 4, 5, 6].map((item) => <Skeleton key={item} className="h-16 rounded-lg" />)}
+            </div>
+            <Skeleton className="h-56 rounded-lg" />
+          </div>
         ) : trend.length === 0 || totals.tokens === 0 ? (
           <p className="flex h-28 items-center justify-center text-body text-muted-foreground">{t(($) => $.dash_token_empty)}</p>
         ) : (
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(220px,0.8fr)]">
+          <div className="space-y-4">
+            <TokenTiles
+              totals={totals}
+              runs={runCount}
+              runLabel={t(($) => $.usage_runs)}
+              costUsd={totals.costUsd}
+              avgSeconds={avgSeconds}
+            />
             <div>
-              <div className="mb-3 flex flex-wrap items-end gap-x-6 gap-y-2">
-                <div>
-                  <div className="text-caption text-muted-foreground">{t(($) => $.usage_total_tokens)}</div>
-                  <div className="font-heading text-3xl font-semibold tabular-nums">{formatTokenCount(totals.tokens)}</div>
-                </div>
-                <div className="text-caption text-muted-foreground">
-                  {t(($) => $.usage_input)} <span className="text-foreground">{formatTokenCount(totals.input)}</span>
-                </div>
-                <div className="text-caption text-muted-foreground">
-                  {t(($) => $.usage_output)} <span className="text-foreground">{formatTokenCount(totals.output)}</span>
-                </div>
-                <div className="text-caption text-muted-foreground">
-                  {t(($) => $.usage_cache)} <span className="text-foreground">{formatTokenCount(totals.cacheRead + totals.cacheWrite)}</span>
-                </div>
+              <div className="mb-1 flex items-center justify-between gap-3">
+                <span className="text-label font-medium">{t(($) => $.usage_trend)}</span>
+                <span className="text-caption text-muted-foreground">{t(($) => $.usage_source_rollup)}</span>
               </div>
-              <div className="flex h-24 items-end gap-px" aria-hidden="true">
-                {trend.map((point) => (
-                  <div key={point.date} className="flex h-full min-w-0 flex-1 items-end">
-                    <div
-                      className="w-full rounded-sm"
-                      style={{
-                        height: `${Math.max(point.tokens > 0 ? 6 : 2, (point.tokens / peak) * 100)}%`,
-                        background: point.tokens > 0 ? "var(--chart-1)" : "var(--muted)",
-                      }}
-                    />
-                  </div>
-                ))}
-              </div>
-              <div className="mt-1.5 flex justify-between text-caption text-muted-foreground">
-                <span>{trend[0]?.date.slice(5)}</span>
-                <span>{trend[trend.length - 1]?.date.slice(5)}</span>
-              </div>
+              <TokenTrend points={trend} />
             </div>
             <div>
-              <div className="mb-3 text-caption text-muted-foreground">{t(($) => $.dash_top_usage)}</div>
+              <div className="mb-2 text-caption text-muted-foreground">{t(($) => $.dash_top_usage)}</div>
               {usageLeaders.length === 0 ? (
                 <p className="text-body text-muted-foreground">{t(($) => $.dash_token_empty)}</p>
               ) : (
-                <ul className="space-y-2.5">
-                  {usageLeaders.map((row) => (
-                    <li key={row.agentId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-                      <div className="min-w-0">
-                        <div className="mb-1 truncate text-label">{agentNames.get(row.agentId) ?? row.agentId}</div>
-                        <Meter value={row.tokens} max={usagePeak} color="var(--chart-1)" />
-                      </div>
-                      <span className="text-caption tabular-nums text-muted-foreground">{formatTokenCount(row.tokens)}</span>
-                    </li>
-                  ))}
+                <ul className="grid gap-2 sm:grid-cols-2">
+                  {usageLeaders.map((row) => {
+                    const share = usagePeak > 0 ? Math.round((row.tokens / usagePeak) * 100) : 0;
+                    return (
+                      <li key={row.agentId} className="flex items-center gap-3">
+                        <span className="min-w-0 flex-1 truncate text-label">{agentNames.get(row.agentId) ?? row.agentId}</span>
+                        <span className="hidden w-24 sm:flex">
+                          <Meter value={row.tokens} max={usagePeak} color="var(--chart-2)" />
+                        </span>
+                        <span className="w-16 shrink-0 text-right text-caption tabular-nums">{formatTokenCount(row.tokens)}</span>
+                        <span className="w-10 shrink-0 text-right text-caption tabular-nums text-muted-foreground">{share}%</span>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>

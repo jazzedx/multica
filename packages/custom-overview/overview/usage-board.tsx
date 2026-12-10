@@ -93,7 +93,7 @@ type UsageState = {
   showRoles: boolean;
 };
 
-function TokenTiles({
+export function TokenTiles({
   totals,
   runs,
   runLabel,
@@ -703,7 +703,7 @@ function trendTooltipDay(iso: string, locale: string, timeZone: string): string 
   }
 }
 
-function TokenTrend({ points }: { points: ReturnType<typeof dailyTrend> }) {
+export function TokenTrend({ points }: { points: ReturnType<typeof dailyTrend> }) {
   const { t } = useT("overview");
   const locale = useLocale();
   const timeZone = viewerTimeZone();
