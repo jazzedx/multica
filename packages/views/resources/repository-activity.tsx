@@ -323,7 +323,9 @@ export function Timeline({
         deletions: c.deletions,
         repository,
       })),
-      ...data.merges.map((m) => ({
+      ...data.merges.flatMap((m) => {
+        if (!m.merged_at) return [];
+        return [{
         type: "merge" as const,
         id: String(m.number),
         sha: m.sha,
@@ -335,7 +337,8 @@ export function Timeline({
         additions: m.additions,
         deletions: m.deletions,
         repository,
-      })),
+      }];
+      }),
     ])
     .filter((e) => kind === "all" || kind === e.type)
     .sort((a, b) => Date.parse(b.time) - Date.parse(a.time));

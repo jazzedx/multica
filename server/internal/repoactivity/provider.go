@@ -81,6 +81,7 @@ type wireMerge struct {
 	Number          int       `json:"number"`
 	IID             int       `json:"iid"`
 	Title           string    `json:"title"`
+	CreatedAt       time.Time `json:"created_at"`
 	MergedAt        time.Time `json:"merged_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
 	MergeBase       string    `json:"merge_base"`
@@ -101,7 +102,10 @@ type wireMerge struct {
 }
 
 func (r wireMerge) merge(provider string) Merge {
-	v := Merge{Number: r.Number, Title: r.Title, MergedAt: r.MergedAt, SHA: r.MergeCommitSHA, Author: r.User.Login, Attribution: "unattributed"}
+	v := Merge{
+		Number: r.Number, Title: r.Title, CreatedAt: r.CreatedAt, MergedAt: r.MergedAt,
+		SHA: r.MergeCommitSHA, Author: r.User.Login, Attribution: "unattributed",
+	}
 	v.baseSHA = r.MergeBase
 	v.sourceTip = r.Head.SHA
 	if r.Head.Repo.FullName != "" && r.Head.Repo.FullName == r.Base.Repo.FullName {

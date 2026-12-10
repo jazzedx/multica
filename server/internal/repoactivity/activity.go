@@ -59,7 +59,8 @@ type Merge struct {
 	sourceTip   string
 	Number      int       `json:"number"`
 	Title       string    `json:"title"`
-	MergedAt    time.Time `json:"merged_at"`
+	CreatedAt   time.Time `json:"pr_created_at,omitempty"`
+	MergedAt    time.Time `json:"merged_at,omitempty"`
 	SHA         string    `json:"sha"`
 	Author      string    `json:"author"`
 	Attribution string    `json:"attribution"`
@@ -67,7 +68,7 @@ type Merge struct {
 	AgentID     string    `json:"agent_id,omitempty"`
 	Additions   *int      `json:"additions"`
 	Deletions   *int      `json:"deletions"`
-	Branch      string    `json:"-"`
+	Branch      string    `json:"branch,omitempty"`
 	Head        string    `json:"-"`
 }
 type File struct {
@@ -353,5 +354,56 @@ func (c Client) MergedPulls(ctx context.Context, since, until time.Time) ([]Merg
 			partial = true
 		}
 	}
+	return merges, partial, nil
+}
+
+// OpenPulls returns currently open merge requests for pipeline boards.
+func (c Client) OpenPulls(ctx context.Context) ([]Merge, bool, error) {
+	merges := []Merge{}
+	numbers := map[int]bool{}
+	partial := false
+	for p := 1; p <= maxPages; p++ {
+		q := c.page(p)
+		q.Set("state", "open")
+		q.Set("sort", "recentupdate")
+		path := "/pulls"
+		switch c.Provider {
+		case "github":
+			q.Set("sort", "created")
+			q.Set("direction", "desc")
+		case "gitlab":
+			path = "/merge_requests"
+			q.Set("scope", "all")
+			q.Set("order_by", "created_at")
+			q.Set("sort", "desc")
+		}
+		var rows []wireMerge
+		headers, err := c.json(ctx, path, q, &rows)
+		if err != nil {
+			return nil, false, err
+		}
+		if len(rows) > providerPage {
+			return nil, false, ErrLimited
+		}
+		for _, r := range rows {
+			v := r.merge(c.Provider)
+			if v.Number > 0 && !numbers[v.Number] {
+				numbers[v.Number] = true
+				merges = append(merges, v)
+			}
+		}
+		if !hasNext(headers, len(rows)) {
+			break
+		}
+		if p == maxPages {
+			partial = true
+		}
+	}
+	sort.SliceStable(merges, func(i, j int) bool {
+		if merges[i].CreatedAt.Equal(merges[j].CreatedAt) {
+			return merges[i].Number > merges[j].Number
+		}
+		return merges[i].CreatedAt.After(merges[j].CreatedAt)
+	})
 	return merges, partial, nil
 }

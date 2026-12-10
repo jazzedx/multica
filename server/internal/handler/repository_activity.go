@@ -26,6 +26,7 @@ type activityQuery struct {
 	since, until time.Time
 	page, size   int
 	tz           string
+	includeOpen  bool
 }
 
 func parseActivityQuery(q url.Values, detail bool, now time.Time) (activityQuery, bool) {
@@ -70,6 +71,11 @@ func parseActivityQuery(q url.Values, detail bool, now time.Time) (activityQuery
 				return a, false
 			}
 			a.tz = s
+		case "include_open":
+			if detail {
+				return a, false
+			}
+			a.includeOpen = s == "true" || s == "1"
 		default:
 			return a, false
 		}
@@ -156,7 +162,24 @@ func (h *Handler) repositoryActivity(w http.ResponseWriter, r *http.Request) {
 				writeError(w, 500, "failed to read task provenance")
 				return
 			}
-			writeJSON(w, 200, activityOverview(hist, a))
+			view := activityOverview(hist, a)
+			if a.includeOpen {
+				open, partialOpen, err := c.OpenPulls(ctx)
+				if err != nil {
+					activityError(w, err)
+					return
+				}
+				openHist := repoactivity.History{Merges: open, Partial: partialOpen}
+				if err := h.attributeActivity(ctx, ws, c, &openHist); err != nil {
+					writeError(w, 500, "failed to read task provenance")
+					return
+				}
+				view["open_merges"] = openHist.Merges
+				if partial, _ := view["partial"].(bool); partial || openHist.Partial {
+					view["partial"] = true
+				}
+			}
+			writeJSON(w, 200, view)
 			return
 		}
 		d, err := c.Detail(ctx, sha)
