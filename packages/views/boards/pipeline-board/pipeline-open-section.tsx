@@ -36,10 +36,16 @@ export function PipelineOpenSection({
   rows,
   blockLabels,
   collaborationIndex,
+  loadError,
+  loading,
+  onRetry,
 }: {
   rows: PipelineOpenRow[];
   blockLabels: OpenBlockCopy[];
   collaborationIndex: CollaborationIndex | null;
+  loadError?: boolean;
+  loading?: boolean;
+  onRetry?: () => void;
 }) {
   const { t } = useBoardsT();
 
@@ -48,7 +54,24 @@ export function PipelineOpenSection({
       <div className="px-4 pt-3">
         <h3 className="text-label font-semibold">{t(($) => $.pipeline.open_title)}</h3>
       </div>
-      {rows.length === 0 ? (
+      {loadError ? (
+        <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-caption text-muted-foreground">
+          <p>{t(($) => $.pipeline.open_load_failed)}</p>
+          {onRetry ? (
+            <button
+              type="button"
+              className="text-brand hover:underline"
+              onClick={() => onRetry()}
+            >
+              {t(($) => $.retry)}
+            </button>
+          ) : null}
+        </div>
+      ) : loading ? (
+        <p className="px-4 py-8 text-center text-caption text-muted-foreground">
+          {t(($) => $.pipeline.open_loading)}
+        </p>
+      ) : rows.length === 0 ? (
         <p className="px-4 py-8 text-center text-caption text-muted-foreground">
           {t(($) => $.pipeline.open_none)}
         </p>

@@ -373,6 +373,7 @@ func (c Client) OpenPulls(ctx context.Context) ([]Merge, bool, error) {
 			q.Set("direction", "desc")
 		case "gitlab":
 			path = "/merge_requests"
+			q.Set("state", "opened")
 			q.Set("scope", "all")
 			q.Set("order_by", "created_at")
 			q.Set("sort", "desc")

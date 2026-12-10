@@ -142,13 +142,14 @@ function usePipelineActivityLive(filters: PipelineFilterState) {
   const hasMore =
     activityQueries.some((q) => q.data?.has_more_merges || q.data?.has_more) ||
     openQuery.data?.has_more_merges;
-  const partial = activityPartial(datasets, scopedRepos.length, readyRepos.length);
+  const openSectionError = openQuery.isError;
+  const partial =
+    activityPartial(datasets, scopedRepos.length, readyRepos.length) || openSectionError;
 
   const noReadyRepos = !repos.isPending && repos.isSuccess && readyRepos.length === 0;
   const activityPending = activityQueries.some((q) => q.isPending && !q.isError);
   const isLoading = repos.isPending || (scopedRepos.length > 0 && activityPending);
-  const isError =
-    repos.isError || activityQueries.some((q) => q.isError) || openQuery.isError;
+  const isError = repos.isError || activityQueries.some((q) => q.isError);
 
   const dataUpdatedAt = Math.max(
     ...activityQueries.map((q) => q.dataUpdatedAt),
@@ -208,6 +209,8 @@ function usePipelineActivityLive(filters: PipelineFilterState) {
     noReadyRepos,
     isLoading,
     isError,
+    openSectionError,
+    openSectionLoading: openQuery.isPending,
     refetch,
     dataUpdatedAt,
     openRows,

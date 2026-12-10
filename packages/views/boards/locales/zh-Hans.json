@@ -177,6 +177,8 @@
     "avg_wait_slower": "比上一段慢约 {{pct}}%",
     "open_mrs": "未合入",
     "open_none": "没有等待中的",
+    "open_load_failed": "未合入列表暂时加载失败，其余数据仍可用",
+    "open_loading": "正在加载未合入…",
     "open_longest": "最久已等 {{time}}",
     "open_title": "未合入",
     "repo_label": "仓库",

@@ -177,6 +177,8 @@
     "avg_wait_slower": "~{{pct}}% slower than prior window",
     "open_mrs": "Open",
     "open_none": "Nothing waiting",
+    "open_load_failed": "Could not load open merge requests. The rest of the board is still available.",
+    "open_loading": "Loading open merge requests…",
     "open_longest": "Longest wait {{time}}",
     "open_title": "Open merge requests",
     "repo_label": "Repository",

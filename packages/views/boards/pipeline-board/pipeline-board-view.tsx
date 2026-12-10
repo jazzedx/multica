@@ -295,6 +295,9 @@ export function PipelineBoardView({
         rows={activity.openRows}
         blockLabels={blockLabels}
         collaborationIndex={activity.collaborationIndex}
+        loadError={activity.openSectionError}
+        loading={activity.openSectionLoading}
+        onRetry={() => void handleRefresh()}
       />
 
       <footer className="text-caption text-muted-foreground">
