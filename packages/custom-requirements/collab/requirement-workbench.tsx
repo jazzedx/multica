@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { issueStatusListOptions } from "@multica/core/issue-statuses";
+import { issueWorkflowKeys, issueWorkflowListOptions } from "@multica/core/issue-workflows";
 import {
   childIssuesOptions,
   issueDetailOptions,
@@ -14,13 +16,22 @@ import { agentListOptions, memberListOptions, squadListOptions } from "@multica/
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import type { TimelineEntry } from "@multica/core/types";
 import { AlertCircle, Loader2 } from "@multica/ui/icons";
+import { Button } from "@multica/ui/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { firstDocMention } from "../pipeline/model";
 import { createMulticaDispatchAdapter, createCoreApiGateway, type MulticaCollabAdapter } from "../dispatch";
 import { COLLAB_COPY } from "./copy";
-import type { RunFacts } from "./contract";
+import type { FlowConfig, HandlerRef, RunFacts } from "./contract";
 import { errorText, runWorkbenchEffect } from "./workbench-effects";
 import { projectCollabGraph } from "./projection";
-import { createDefaultCollabSetup } from "./template";
+import {
+  collabSetupFromWorkflow,
+  collabWorkflowWrite,
+  findCollabWorkflow,
+  findDefaultSquad,
+  workflowHandlerPatch,
+  workflowPosition,
+} from "./workflow";
 import type { SquadHandoffFact } from "../dispatch/facts";
 import type { WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
 import type { ChatMessage } from "./panels";
@@ -77,36 +88,57 @@ function chatMessages(timeline: readonly TimelineEntry[]): ChatMessage[] {
   return messages.slice(-30);
 }
 
+/** The workflow's squad handlers, before the roster is known. */
+function workflowSquadIds(workflow: { steps: { handler: { type: string; id?: string } }[] } | null): string[] {
+  if (!workflow) return [];
+  const ids = workflow.steps
+    .filter((step) => step.handler.type === "squad" && step.handler.id)
+    .map((step) => step.handler.id!);
+  return [...new Set(ids)];
+}
+
 export interface RequirementWorkbenchProps {
   issueId: string;
 }
 
 /**
- * The collaboration workbench for one requirement issue. One MULT-32 adapter
- * is created over the workspace's API client and every dispatch, step entry,
- * acceptance and return goes through it; the components only read the facts it
- * collected.
+ * The collaboration workbench for one requirement issue. The chain comes from
+ * the workflow stored in Multica and every actor from the workspace's real
+ * agents, people and Squads: when the workflow is missing, the page says so
+ * and offers to create it instead of drawing a template.
  */
 export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
+  const qc = useQueryClient();
   const issue = useQuery(issueDetailOptions(wsId, issueId));
   const timeline = useQuery(issueTimelineOptions(issueId));
   const children = useQuery(childIssuesOptions(wsId, issueId));
   const agents = useQuery(agentListOptions(wsId));
   const members = useQuery(memberListOptions(wsId));
   const squads = useQuery(squadListOptions(wsId));
+  const statuses = useQuery(issueStatusListOptions(wsId));
+  const workflows = useQuery(issueWorkflowListOptions(wsId));
   const createComment = useCreateComment(issueId);
   // The member list only names people; a workspace that does not return it
   // still gets a workbench, with agents and squads resolved by id.
   const memberRows = useMemo(() => members.data ?? (members.error ? [] : undefined), [members.data, members.error]);
+
+  const workflow = useMemo(
+    () => (workflows.data ? findCollabWorkflow(workflows.data, issue.data?.project_id) : null),
+    [workflows.data, issue.data?.project_id],
+  );
 
   const directory = useMemo<WorkbenchDirectory>(
     () => ({
       agents: (agents.data ?? [])
         .filter((agent) => !agent.archived_at)
         .map((agent) => ({ id: agent.id, name: agent.name, system_key: agent.system_key })),
-      members: (memberRows ?? []).map((member) => ({ id: member.id, name: member.name })),
+      members: (memberRows ?? []).map((member) => ({
+        id: member.id,
+        name: member.name,
+        userId: member.user_id,
+      })),
       squads: (squads.data ?? [])
         .filter((squad) => !squad.archived_at)
         .map((squad) => ({
@@ -123,119 +155,22 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
     [agents.data, memberRows, squads.data],
   );
 
-  const failed = issue.error ?? timeline.error ?? children.error;
-  if (failed) {
-    return (
-      <p className="flex items-center gap-2 p-6 text-label text-destructive" role="alert">
-        <AlertCircle className="size-4 shrink-0" />
-        {COLLAB_COPY.load.failed}
-        {errorText(failed)}
-      </p>
-    );
-  }
-  if (!issue.data || !agents.data || !squads.data || !memberRows) {
-    return (
-      <p className="flex items-center gap-2 p-6 text-label text-muted-foreground" role="status">
-        <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-        {COLLAB_COPY.load.loading}
-      </p>
-    );
-  }
-
-  // The default template binds its human roles to the person who raised the
-  // requirement, by the member row the directory lists.
-  const requester =
-    issue.data.creator_type === "member"
-      ? (memberRows.find((member) => member.id === issue.data.creator_id || member.user_id === issue.data.creator_id)
-          ?.id ?? issue.data.creator_id)
-      : null;
-  const briefDoc = firstDocMention(issue.data.description);
-  const brief = briefDoc ? { title: briefDoc.title, href: paths.docDetail(briefDoc.id) } : null;
-
-  return (
-    <WorkbenchSession
-      key={issueId}
-      wsId={wsId}
-      issueId={issueId}
-      issueKey={issue.data.identifier}
-      directory={directory}
-      requesterId={requester}
-      timeline={timeline.data ?? []}
-      childIssues={children.data ?? []}
-      brief={brief}
-      docHref={paths.docDetail}
-      issueHref={(child: ChildIssueRow) => paths.issueDetail(issueRouteRef(child))}
-      post={createComment.mutateAsync}
-    />
-  );
-}
-
-interface SessionProps {
-  wsId: string;
-  issueId: string;
-  issueKey: string;
-  directory: WorkbenchDirectory;
-  requesterId: string | null;
-  timeline: readonly TimelineEntry[];
-  childIssues: readonly ChildIssueRow[];
-  brief: { title: string; href: string } | null;
-  docHref: (id: string) => string;
-  issueHref: (child: ChildIssueRow) => string;
-  post: (input: { content: string }) => Promise<unknown>;
-}
-
-type Send = (action: WorkbenchAction) => void;
-
-/** One mounted session: its state, the adapter it dispatches through and the effects it runs. */
-function WorkbenchSession({
-  wsId,
-  issueId,
-  issueKey,
-  directory,
-  requesterId,
-  timeline,
-  childIssues,
-  brief,
-  docHref,
-  issueHref,
-  post,
-}: SessionProps) {
-  const setup = useMemo(
-    () =>
-      createDefaultCollabSetup(
-        {
-          members: directory.members.map((member) => ({ id: member.id })),
-          agents: directory.agents.map((agent) => ({ id: agent.id, name: agent.name, system_key: agent.system_key })),
-          squads: directory.squads.map((squad) => ({
-            id: squad.id,
-            leader_id: squad.leaderId,
-            members: squad.members.map((member) => ({ member_type: member.kind, member_id: member.id })),
-          })),
-        },
-        { requesterId },
-      ),
-    [directory, requesterId],
-  );
-  const squadIds = useMemo(
-    () => [
-      ...new Set([
-        ...setup.config.steps.flatMap((step) => (step.handler?.kind === "squad" ? [step.handler.id] : [])),
-        ...(setup.squad.squad ? [setup.squad.squad.id] : []),
-      ]),
-    ],
-    [setup],
-  );
   // The list endpoint carries only a member preview; the full roster is read
-  // for each squad the flow can route to.
+  // for each squad the workflow's chain hands work to.
+  const rosterIds = useMemo(() => {
+    const ids = workflowSquadIds(workflow);
+    const fallback = findDefaultSquad(directory);
+    return fallback && !ids.includes(fallback.id) ? [...ids, fallback.id] : ids;
+  }, [workflow, directory]);
   const rosters = useQuery({
-    queryKey: ["workspaces", "collab", "squad-members", squadIds] as const,
+    queryKey: ["workspaces", "collab", "squad-members", rosterIds] as const,
     queryFn: async () => {
       const entries = await Promise.all(
-        squadIds.map(async (squadId) => [squadId, await api.listSquadMembers(squadId)] as const),
+        rosterIds.map(async (squadId) => [squadId, await api.listSquadMembers(squadId)] as const),
       );
       return Object.fromEntries(entries) as Record<string, SquadMemberRow[]>;
     },
-    enabled: squadIds.length > 0,
+    enabled: rosterIds.length > 0,
   });
   const fullDirectory = useMemo<WorkbenchDirectory>(() => {
     const roster = rosters.data;
@@ -251,9 +186,208 @@ function WorkbenchSession({
     };
   }, [directory, rosters.data]);
 
+  const statusNames = useMemo(
+    () => Object.fromEntries((statuses.data ?? []).map((entry) => [entry.key, entry.name])),
+    [statuses.data],
+  );
+  // The workflow's member handlers list the requester by user id.
+  const requesterUserId = issue.data?.creator_type === "member" ? issue.data.creator_id : null;
+  // A member handler must name someone the workspace can assign, so the
+  // workflow is only created with a person when that person is a member.
+  const requesterMemberUserId =
+    requesterUserId && memberRows?.some((member) => member.user_id === requesterUserId)
+      ? requesterUserId
+      : null;
+  const setup = useMemo(
+    () =>
+      workflow
+        ? collabSetupFromWorkflow({
+            workflow,
+            statusNames,
+            directory: fullDirectory,
+            requesterUserId,
+          })
+        : null,
+    [workflow, statusNames, fullDirectory, requesterUserId],
+  );
+
+  const failed = issue.error ?? timeline.error ?? children.error ?? statuses.error ?? workflows.error;
+  if (failed) {
+    return (
+      <p className="flex items-center gap-2 p-6 text-label text-destructive" role="alert">
+        <AlertCircle className="size-4 shrink-0" />
+        {COLLAB_COPY.load.failed}
+        {errorText(failed)}
+      </p>
+    );
+  }
+  if (!issue.data || !agents.data || !squads.data || !memberRows || !statuses.data || !workflows.data) {
+    return (
+      <p className="flex items-center gap-2 p-6 text-label text-muted-foreground" role="status">
+        <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+        {COLLAB_COPY.load.loading}
+      </p>
+    );
+  }
+
+  const briefDoc = firstDocMention(issue.data.description);
+  const brief = briefDoc ? { title: briefDoc.title, href: paths.docDetail(briefDoc.id) } : null;
+
+  if (!workflow || !setup) {
+    return (
+      <MissingWorkflow
+        squad={findDefaultSquad(fullDirectory)}
+        memberUserId={requesterMemberUserId}
+        onCreated={() => void qc.invalidateQueries({ queryKey: issueWorkflowKeys.list(wsId) })}
+      />
+    );
+  }
+
+  if (setup.config.steps.length === 0) {
+    return (
+      <p className="flex items-center gap-2 p-6 text-label text-destructive" role="alert">
+        <AlertCircle className="size-4 shrink-0" />
+        {COLLAB_COPY.workflow.missing}
+        {COLLAB_COPY.separator}
+        {workflow.name}
+      </p>
+    );
+  }
+
+  return (
+    <WorkbenchSession
+      key={issueId}
+      wsId={wsId}
+      issueId={issueId}
+      issueKey={issue.data.identifier}
+      issueStatus={issue.data.status}
+      workflowId={setup.workflowId}
+      workflowName={workflow.name}
+      instructions={setup.instructions}
+      config={setup.config}
+      squad={setup.squad}
+      setupIssues={setup.issues}
+      directory={fullDirectory}
+      timeline={timeline.data ?? []}
+      childIssues={children.data ?? []}
+      brief={brief}
+      docHref={paths.docDetail}
+      issueHref={(child: ChildIssueRow) => paths.issueDetail(issueRouteRef(child))}
+      post={createComment.mutateAsync}
+    />
+  );
+}
+
+/** The page without a workflow: what is missing, and the one write that fixes it. */
+function MissingWorkflow({
+  squad,
+  memberUserId,
+  onCreated,
+}: {
+  squad: { id: string; name: string } | null;
+  /** The requester's user id, when that person is a workspace member. */
+  memberUserId: string | null;
+  onCreated: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const copy = COLLAB_COPY.workflow;
+
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      // The member handler stores the requester's user id, so the workflow is
+      // created from the issue that opened the workbench.
+      await api.createIssueWorkflow(
+        collabWorkflowWrite({ squadId: squad?.id ?? null, memberUserId }),
+      );
+      onCreated();
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex w-full flex-col gap-4 p-4 sm:p-6">
+      <Card className="gap-4 shadow-none">
+        <CardHeader>
+          <CardTitle className="font-heading text-title-sm">{copy.missing}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <p className="text-label text-muted-foreground">{copy.missingHint}</p>
+          <p className="text-label">
+            {squad ? `${COLLAB_COPY.network.squad}${COLLAB_COPY.separator}${squad.name}` : copy.noSquad}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" size="sm" disabled={busy} aria-busy={busy} onClick={() => void create()}>
+              {busy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : null}
+              {busy ? copy.creating : copy.create}
+            </Button>
+            <span className="text-caption text-muted-foreground">{copy.createHint}</span>
+          </div>
+          {error ? (
+            <p className="flex items-center gap-2 text-label text-destructive" role="alert">
+              <AlertCircle className="size-4 shrink-0" />
+              {copy.createFailed}
+              {COLLAB_COPY.separator}
+              {error}
+            </p>
+          ) : null}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+interface SessionProps {
+  wsId: string;
+  issueId: string;
+  issueKey: string;
+  issueStatus: string | null;
+  workflowId: string;
+  workflowName: string;
+  instructions: Readonly<Record<string, string>>;
+  config: FlowConfig;
+  squad: ReturnType<typeof collabSetupFromWorkflow>["squad"];
+  setupIssues: readonly string[];
+  directory: WorkbenchDirectory;
+  timeline: readonly TimelineEntry[];
+  childIssues: readonly ChildIssueRow[];
+  brief: { title: string; href: string } | null;
+  docHref: (id: string) => string;
+  issueHref: (child: ChildIssueRow) => string;
+  post: (input: { content: string }) => Promise<unknown>;
+}
+
+type Send = (action: WorkbenchAction) => void;
+
+/** One mounted session: its state, the adapter it dispatches through and the effects it runs. */
+function WorkbenchSession({
+  wsId,
+  issueId,
+  issueKey,
+  issueStatus,
+  workflowId,
+  workflowName,
+  instructions,
+  config,
+  squad,
+  setupIssues,
+  directory,
+  timeline,
+  childIssues,
+  brief,
+  docHref,
+  issueHref,
+  post,
+}: SessionProps) {
+  const qc = useQueryClient();
   const [state, setState] = useState(() =>
     initialWorkbenchState({
-      config: setup.config,
+      config,
       rootIssueId: issueId,
       rootIssueKey: issueKey,
       briefTitle: brief?.title ?? null,
@@ -266,6 +400,8 @@ function WorkbenchSession({
   const configRef = useRef(state.config);
   configRef.current = state.config;
   const positionRef = useRef<FlowPosition>({ currentStep: null, approvedGates: [] });
+  const instructionsRef = useRef(instructions);
+  instructionsRef.current = instructions;
 
   const adapter = useMemo<MulticaCollabAdapter>(
     () => createMulticaDispatchAdapter(createCoreApiGateway(api, wsId), { config: () => configRef.current }),
@@ -286,6 +422,18 @@ function WorkbenchSession({
     };
   }, [childIssues, issueHref]);
 
+  // The root issue's own status is where the flow stands when it is one of the
+  // workflow's columns; markers only speak for statuses outside the flow.
+  const position = useMemo<FlowPosition>(() => {
+    const collected = facts.data;
+    const fromStatus = workflowPosition(state.config, issueStatus);
+    if (fromStatus) return fromStatus;
+    return {
+      currentStep: collected?.currentStep ?? null,
+      approvedGates: collected?.approvedGates ?? [],
+    };
+  }, [state.config, issueStatus, facts.data]);
+
   const snapshot = useMemo<WorkbenchSnapshot>(() => {
     const collected = facts.data ?? { ...EMPTY_FACTS, handoffs: NO_HANDOFFS };
     const taskLinks: Record<string, { identifier: string; href: string }> = {};
@@ -295,11 +443,11 @@ function WorkbenchSession({
     }
     return {
       config: state.config,
-      squad: setup.squad,
-      squadLeaders: Object.fromEntries(fullDirectory.squads.map((squad) => [squad.id, squad.leaderId])),
+      squad,
+      squadLeaders: Object.fromEntries(directory.squads.map((squad) => [squad.id, squad.leaderId])),
       facts: {
-        currentStep: collected.currentStep,
-        approvedGates: collected.approvedGates,
+        currentStep: position.currentStep,
+        approvedGates: position.approvedGates,
         acceptedSteps: collected.acceptedSteps,
         tasks: collected.tasks,
         returns: collected.returns,
@@ -309,10 +457,34 @@ function WorkbenchSession({
       taskLinks,
       docHref: (docId?: string) => (docId ? docHref(docId) : null),
     };
-  }, [state.config, setup.squad, fullDirectory, facts.data, linkOf, docHref]);
+  }, [state.config, squad, directory, facts.data, linkOf, docHref, position]);
   const graph = useMemo(() => projectCollabGraph(snapshot), [snapshot]);
   const messages = useMemo(() => chatMessages(timeline), [timeline]);
   const factsError = facts.error;
+
+  // A handler edit is saved on the workflow, never dispatched: the write only
+  // changes who the next step entry hands work to.
+  const saveHandler = useCallback(
+    async ({
+      statusKey,
+      handler,
+      instructions: raw,
+    }: {
+      statusKey: string;
+      handler: HandlerRef | null;
+      instructions: string;
+    }) => {
+      const userId =
+        handler?.kind === "member"
+          ? (directory.members.find((member) => member.id === handler.id)?.userId ?? handler.id)
+          : null;
+      const stored: HandlerRef | null =
+        handler && handler.kind === "member" && userId ? { kind: "member", id: userId } : handler;
+      await api.setWorkflowHandoff(workflowId, statusKey, workflowHandlerPatch(stored, raw));
+      await qc.invalidateQueries({ queryKey: issueWorkflowKeys.list(wsId) });
+    },
+    [workflowId, directory, qc, wsId],
+  );
 
   // Every write the workbench makes goes through the adapter; the runner
   // only sequences the calls and reports what came back.
@@ -324,14 +496,18 @@ function WorkbenchSession({
           adapter,
           rootIssueId: issueId,
           post,
+          saveHandler,
+          instructions: () => instructionsRef.current,
           config: () => configRef.current,
           position: () => positionRef.current,
         },
         send,
       );
-      if (effect.type !== "send_chat") refreshFacts();
+      if (effect.type === "dispatch" || effect.type === "decide_gate" || effect.type === "accept_step") {
+        refreshFacts();
+      }
     },
-    [adapter, issueId, post, refreshFacts],
+    [adapter, issueId, post, saveHandler, refreshFacts],
   );
 
   // An effect settles by sending another action (`dispatch_settled`, ...), so
@@ -346,15 +522,15 @@ function WorkbenchSession({
     [runEffect],
   );
 
-  // Where the flow stands guards every dispatch, so the reducer is told as
-  // soon as the adapter's facts arrive.
-  const collected = facts.data;
+  // The workflow's own chain is the source of truth: a create, a save or a
+  // reload replaces the page's copy.
   useEffect(() => {
-    if (!collected) return;
-    const position: FlowPosition = { currentStep: collected.currentStep, approvedGates: collected.approvedGates };
+    send({ type: "sync_config", config });
+  }, [config, send]);
+  useEffect(() => {
     positionRef.current = position;
     send({ type: "sync_position", position });
-  }, [collected, send]);
+  }, [position, send]);
 
   return (
     <>
@@ -365,15 +541,22 @@ function WorkbenchSession({
           {errorText(factsError)}
         </p>
       ) : null}
+      <p className="px-4 pt-4 text-caption text-muted-foreground sm:px-6">
+        {COLLAB_COPY.workflow.source}
+        {COLLAB_COPY.separator}
+        {workflowName}
+        {COLLAB_COPY.dot}
+        {workflowId}
+      </p>
       <CollabWorkbench
         state={state}
         graph={graph}
         snapshot={snapshot}
-        directory={fullDirectory}
+        directory={directory}
         comments={messages}
         dispatch={send}
         brief={brief}
-        setupIssues={setup.issues}
+        setupIssues={setupIssues}
       />
     </>
   );

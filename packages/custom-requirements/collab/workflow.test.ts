@@ -1,0 +1,346 @@
+import { describe, expect, it } from "vitest";
+import type { IssueWorkflow, IssueWorkflowStep } from "@multica/core/types";
+import type { WorkbenchDirectory } from "./workbench-types";
+import {
+  COLLAB_WORKFLOW_NAME,
+  collabSetupFromWorkflow,
+  collabWorkflowWrite,
+  findCollabWorkflow,
+  findDefaultSquad,
+  flowFromWorkflow,
+  handlerRefOf,
+  workflowHandlerPatch,
+  workflowPosition,
+} from "./workflow";
+
+const STATUS_NAMES = {
+  backlog: "待办池",
+  todo: "待开始",
+  research: "客户调研",
+  materials: "材料确认",
+  prd: "PRD 草案",
+  ui_draft: "交互草案",
+  done: "已完成",
+  cancelled: "已取消",
+} as const;
+
+const SQUAD_ID = "squad-real";
+const LEADER_ID = "agent-leader";
+const PM_ID = "agent-pm";
+const DESIGNER_ID = "agent-designer";
+const REQUESTER_USER = "user-requester";
+const REQUESTER_ROW = "member-requester";
+
+function step(
+  status_key: string,
+  handler: IssueWorkflowStep["handler"],
+  instructions = "",
+): IssueWorkflowStep {
+  return { status_key, handler, instructions };
+}
+
+function workflow(over: Partial<IssueWorkflow> = {}): IssueWorkflow {
+  return {
+    id: "wf-1",
+    workspace_id: "ws-1",
+    name: COLLAB_WORKFLOW_NAME,
+    description: "",
+    is_default: false,
+    owner_id: "user-1",
+    steps: [
+      step("backlog", { type: "none" }),
+      step("todo", { type: "none" }),
+      step("research", { type: "member", id: REQUESTER_USER }, "人员完成客户访谈并整理纪要"),
+      step("materials", { type: "member", id: REQUESTER_USER }, "人工确认材料可信"),
+      step("prd", { type: "squad", id: SQUAD_ID }, "PRD 角色写 PRD 草案"),
+      step("ui_draft", { type: "squad", id: SQUAD_ID }, "交互设计角色出交互草案"),
+      step("done", { type: "none" }),
+      step("cancelled", { type: "none" }),
+    ],
+    project_ids: [],
+    created_at: "2026-12-10T00:00:00Z",
+    updated_at: "2026-12-10T00:00:00Z",
+    ...over,
+  };
+}
+
+function directory(over: Partial<WorkbenchDirectory> = {}): WorkbenchDirectory {
+  return {
+    agents: [
+      { id: LEADER_ID, name: "Leader" },
+      { id: PM_ID, name: "ProductManager" },
+      { id: DESIGNER_ID, name: "Designer" },
+    ],
+    members: [{ id: REQUESTER_ROW, name: "XHB", userId: REQUESTER_USER }],
+    squads: [
+      {
+        id: SQUAD_ID,
+        name: "产品调研与方案交付小队",
+        leaderId: LEADER_ID,
+        members: [
+          { kind: "agent", id: LEADER_ID, role: "leader" },
+          { kind: "agent", id: PM_ID, role: "ProductManager" },
+          { kind: "agent", id: DESIGNER_ID, role: "Designer" },
+          { kind: "member", id: REQUESTER_USER, role: "产品业务负责人" },
+        ],
+      },
+    ],
+    ...over,
+  };
+}
+
+describe("collabWorkflowWrite", () => {
+  it("持久化四个状态，前两个给人员、后两个给真实 Squad", () => {
+    const write = collabWorkflowWrite({ squadId: SQUAD_ID, memberUserId: REQUESTER_USER });
+    expect(write.name).toBe(COLLAB_WORKFLOW_NAME);
+    expect(write.steps).toEqual([
+      { new_status: { name: "客户调研" }, handler: { type: "member", id: REQUESTER_USER }, instructions: expect.any(String) },
+      { new_status: { name: "材料确认" }, handler: { type: "member", id: REQUESTER_USER }, instructions: expect.any(String) },
+      { new_status: { name: "PRD 草案" }, handler: { type: "squad", id: SQUAD_ID }, instructions: expect.any(String) },
+      { new_status: { name: "交互草案" }, handler: { type: "squad", id: SQUAD_ID }, instructions: expect.any(String) },
+    ]);
+  });
+
+  it("缺少真实 Squad 或人员时不编造 Handler", () => {
+    const write = collabWorkflowWrite({ squadId: null, memberUserId: null });
+    expect(write.steps?.map((entry) => entry.handler?.type ?? null)).toEqual([
+      "none",
+      "none",
+      "none",
+      "none",
+    ]);
+  });
+});
+
+describe("findCollabWorkflow", () => {
+  it("优先项目绑定的需求协同流程，其次工作区自己的", () => {
+    const own = workflow();
+    const bound = workflow({ id: "wf-2", project_ids: ["project-1"] });
+    expect(findCollabWorkflow([own, bound], "project-1")).toBe(bound);
+    expect(findCollabWorkflow([own, bound], "project-2")).toBe(own);
+    expect(findCollabWorkflow([own], null)).toBe(own);
+  });
+
+  it("没有需求协同流程时返回 null，不回退到 Default", () => {
+    const other = workflow({ id: "wf-default", name: "Default", is_default: true });
+    expect(findCollabWorkflow([other], null)).toBeNull();
+    expect(findCollabWorkflow([], "project-1")).toBeNull();
+  });
+});
+
+describe("flowFromWorkflow", () => {
+  it("按工作流列的顺序生成主链，并把材料确认识别为门禁", () => {
+    const { config } = flowFromWorkflow(workflow(), STATUS_NAMES);
+    expect(config.steps.map((entry) => [entry.order, entry.id, entry.title])).toEqual([
+      [1, "research", "客户调研"],
+      [2, "prd", "PRD 草案"],
+      [3, "ui_draft", "交互草案"],
+    ]);
+    expect(config.gates).toEqual([
+      {
+        id: "materials",
+        title: "材料确认",
+        summary: "人工确认材料可信",
+        afterStep: "research",
+        unlocks: ["prd", "ui_draft"],
+      },
+    ]);
+  });
+
+  it("每一步的 Handler 来自工作流本身", () => {
+    const { config } = flowFromWorkflow(workflow(), STATUS_NAMES);
+    expect(config.steps.map((entry) => entry.handler)).toEqual([
+      { kind: "member", id: REQUESTER_USER },
+      { kind: "squad", id: SQUAD_ID },
+      { kind: "squad", id: SQUAD_ID },
+    ]);
+  });
+
+  it("缺少 Handler 的列如实标记，不补默认执行者", () => {
+    const noHandler = workflow({
+      steps: workflow().steps.map((entry) =>
+        entry.status_key === "prd" ? { ...entry, handler: { type: "none" } } : entry,
+      ),
+    });
+    const flow = flowFromWorkflow(noHandler, STATUS_NAMES);
+    expect(flow.unconfigured).toEqual(["prd"]);
+    expect(flow.config.steps.find((entry) => entry.id === "prd")?.handler).toBeNull();
+  });
+
+  it("只有人员列、没有智能体列时没有门禁", () => {
+    const humanOnly = workflow({
+      steps: workflow().steps.map((entry) =>
+        entry.status_key === "prd" || entry.status_key === "ui_draft"
+          ? { ...entry, handler: { type: "member", id: REQUESTER_USER } }
+          : entry,
+      ),
+    });
+    expect(flowFromWorkflow(humanOnly, STATUS_NAMES).config.gates).toEqual([]);
+  });
+
+  it("先人员后人员的列是步骤，不是门禁", () => {
+    const { config } = flowFromWorkflow(workflow(), STATUS_NAMES);
+    expect(config.steps.map((entry) => entry.id)).not.toContain("materials");
+  });
+});
+
+describe("collabSetupFromWorkflow", () => {
+  it("绑定工作流指向的真实 Squad 与 Leader，不创建也不改写", () => {
+    const setup = collabSetupFromWorkflow({
+      workflow: workflow(),
+      statusNames: STATUS_NAMES,
+      directory: directory(),
+      requesterUserId: REQUESTER_USER,
+    });
+    expect(setup.workflowId).toBe("wf-1");
+    expect(setup.squad.squad).toEqual({ kind: "squad", id: SQUAD_ID });
+    expect(setup.squad.roles.leader).toEqual({ kind: "agent", id: LEADER_ID });
+    expect(setup.squad.humanInSquad).toBe(true);
+    expect(setup.issues).toEqual([]);
+  });
+
+  it("把工作流的成员 userId 归一成页面的人员行 id", () => {
+    const setup = collabSetupFromWorkflow({
+      workflow: workflow(),
+      statusNames: STATUS_NAMES,
+      directory: directory(),
+      requesterUserId: REQUESTER_USER,
+    });
+    expect(setup.config.steps[0]?.handler).toEqual({ kind: "member", id: REQUESTER_ROW });
+  });
+
+  it("Squad 不存在时明确报告，不显示假 Leader", () => {
+    const setup = collabSetupFromWorkflow({
+      workflow: workflow(),
+      statusNames: STATUS_NAMES,
+      directory: directory({ squads: [] }),
+      requesterUserId: null,
+    });
+    expect(setup.squad.squad).toBeNull();
+    expect(setup.squad.roles.leader).toBeUndefined();
+    expect(setup.issues).toEqual([
+      "工作流步骤「PRD 草案」指向的 Squad 不存在或已归档",
+      "工作流步骤「交互草案」指向的 Squad 不存在或已归档",
+    ]);
+  });
+
+  it("Leader 不在工作区时报告缺少 Leader", () => {
+    const setup = collabSetupFromWorkflow({
+      workflow: workflow(),
+      statusNames: STATUS_NAMES,
+      directory: directory({
+        agents: [{ id: PM_ID, name: "ProductManager" }],
+      }),
+      requesterUserId: null,
+    });
+    expect(setup.squad.squad).toBeNull();
+    expect(setup.issues).toContain("Squad「产品调研与方案交付小队」没有可用的 Leader");
+  });
+
+  it("没有 Squad Handler 的流程不绑定假 Squad", () => {
+    const humanOnly = workflow({
+      steps: workflow().steps.map((entry) =>
+        entry.status_key === "prd" || entry.status_key === "ui_draft"
+          ? { ...entry, handler: { type: "none" } }
+          : entry,
+      ),
+    });
+    const setup = collabSetupFromWorkflow({
+      workflow: humanOnly,
+      statusNames: STATUS_NAMES,
+      directory: directory(),
+      requesterUserId: REQUESTER_USER,
+    });
+    expect(setup.squad.squad).toBeNull();
+    expect(setup.issues).toEqual([
+      "工作流步骤「PRD 草案」尚未配置 Handler",
+      "工作流步骤「交互草案」尚未配置 Handler",
+    ]);
+  });
+});
+
+describe("findDefaultSquad", () => {
+  it("优先按名字找到默认方案交付小队", () => {
+    expect(findDefaultSquad(directory())).toEqual({ id: SQUAD_ID, name: "产品调研与方案交付小队" });
+  });
+
+  it("没有同名小队时，唯一的 Leader+ProductManager+Designer 小队可用", () => {
+    const renamed = directory({
+      squads: [{ ...directory().squads[0]!, name: "方案小队" }],
+    });
+    expect(findDefaultSquad(renamed)).toEqual({ id: SQUAD_ID, name: "方案小队" });
+  });
+
+  it("有多个候选或缺少角色时返回 null，交给人员配置", () => {
+    const two = directory({
+      squads: [
+        { ...directory().squads[0]!, name: "A" },
+        { ...directory().squads[0]!, id: "squad-b", name: "B" },
+      ],
+    });
+    expect(findDefaultSquad(two)).toBeNull();
+    const missingDesigner = directory({
+      squads: [
+        {
+          ...directory().squads[0]!,
+          name: "无设计",
+          members: [{ kind: "agent", id: PM_ID, role: "ProductManager" }],
+        },
+      ],
+    });
+    expect(findDefaultSquad(missingDesigner)).toBeNull();
+  });
+});
+
+describe("workflowHandlerPatch", () => {
+  it("把页面选中的成员行换成工作流存储的 userId", () => {
+    expect(workflowHandlerPatch({ kind: "member", id: REQUESTER_USER }, "说明")).toEqual({
+      handler: { type: "member", id: REQUESTER_USER },
+      instructions: "说明",
+    });
+  });
+
+  it("清空 Handler 时同时清空说明", () => {
+    expect(workflowHandlerPatch(null, "旧说明")).toEqual({
+      handler: { type: "none" },
+      instructions: "",
+    });
+  });
+});
+
+describe("workflowPosition", () => {
+  const { config } = flowFromWorkflow(workflow(), STATUS_NAMES);
+
+  it("需求项在某个步骤上时，之前的人工门禁都已通过", () => {
+    expect(workflowPosition(config, "prd")).toEqual({
+      currentStep: "prd",
+      approvedGates: ["materials"],
+    });
+    expect(workflowPosition(config, "research")).toEqual({
+      currentStep: "research",
+      approvedGates: [],
+    });
+  });
+
+  it("需求项停在门禁列时，流程等在那道门禁上", () => {
+    expect(workflowPosition(config, "materials")).toEqual({
+      currentStep: "research",
+      approvedGates: [],
+    });
+  });
+
+  it("状态不在流程里时返回 null，调用方保留已有标记", () => {
+    expect(workflowPosition(config, "in_progress")).toBeNull();
+    expect(workflowPosition(config, "done")).toBeNull();
+    expect(workflowPosition(config, null)).toBeNull();
+  });
+});
+
+describe("handlerRefOf", () => {
+  it("只把具体对象当处理者，其余视为未配置", () => {
+    expect(handlerRefOf({ type: "agent", id: "a" })).toEqual({ kind: "agent", id: "a" });
+    expect(handlerRefOf({ type: "none" })).toBeNull();
+    expect(handlerRefOf({ type: "creator" })).toBeNull();
+    expect(handlerRefOf({ type: "squad", id: " " })).toBeNull();
+  });
+});

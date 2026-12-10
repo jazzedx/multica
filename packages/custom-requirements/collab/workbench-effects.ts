@@ -1,7 +1,7 @@
 import type { AdapterDispatchResult, MulticaCollabAdapter } from "../dispatch/adapter";
 import { gateOf } from "./config";
 import { COLLAB_COPY } from "./copy";
-import type { DispatchRecord, FlowConfig, GateRule } from "./contract";
+import type { DispatchRecord, FlowConfig, GateRule, HandlerRef } from "./contract";
 import type { FlowPosition, WorkbenchAction, WorkbenchEffect } from "./workbench-state";
 
 /** How an effect reports its outcome: the reducer's own dispatch. */
@@ -21,6 +21,17 @@ export interface WorkbenchPorts {
   rootIssueId: string;
   /** Posts a comment on the root issue. */
   post: (input: { content: string }) => Promise<unknown>;
+  /**
+   * Saves a step's handler on the workflow. The workflow's own instructions are
+   * sent back unchanged, because the handoff write replaces the whole step.
+   */
+  saveHandler: (input: {
+    statusKey: string;
+    handler: HandlerRef | null;
+    instructions: string;
+  }) => Promise<void>;
+  /** The workflow's raw instructions by status key, as read with the chain. */
+  instructions: () => Readonly<Record<string, string>>;
   config: () => FlowConfig;
   /** Where the flow stands right now. */
   position: () => FlowPosition;
@@ -136,6 +147,25 @@ export async function runWorkbenchEffect(
         send({ type: "accept_settled", stepId: effect.stepId, ok: true, error: null });
       } catch (error) {
         send({ type: "accept_settled", stepId: effect.stepId, ok: false, error: errorText(error) });
+      }
+      return;
+    }
+    case "save_handler": {
+      try {
+        await ports.saveHandler({
+          statusKey: effect.stepId,
+          handler: effect.handler,
+          instructions: ports.instructions()[effect.stepId] ?? "",
+        });
+        send({ type: "handler_settled", stepId: effect.stepId, ok: true, error: null, previous: effect.previous });
+      } catch (error) {
+        send({
+          type: "handler_settled",
+          stepId: effect.stepId,
+          ok: false,
+          error: errorText(error),
+          previous: effect.previous,
+        });
       }
       return;
     }

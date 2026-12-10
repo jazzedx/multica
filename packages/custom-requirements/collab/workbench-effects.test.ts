@@ -21,9 +21,11 @@ function makePorts(position: FlowPosition = { currentStep: null, approvedGates: 
     }) as never);
   }
   const posted: string[] = [];
+  const saved: { statusKey: string; kind: string; id: string | null; instructions: string }[] = [];
   return {
     calls,
     posted,
+    saved,
     adapterMock: adapter,
     ports: {
       adapter: adapter as unknown as Pick<MulticaCollabAdapter, "dispatch" | "reconcile" | "enterStep" | "acceptStep" | "recordReturn">,
@@ -32,6 +34,18 @@ function makePorts(position: FlowPosition = { currentStep: null, approvedGates: 
       post: async ({ content }: { content: string }) => {
         posted.push(content);
       },
+      saveHandler: async ({
+        statusKey,
+        handler,
+        instructions,
+      }: {
+        statusKey: string;
+        handler: { kind: string; id: string } | null;
+        instructions: string;
+      }) => {
+        saved.push({ statusKey, kind: handler?.kind ?? "none", id: handler?.id ?? null, instructions });
+      },
+      instructions: () => ({ research: "保留的调研说明" }),
       config: () => createDefaultFlow({ member: { kind: "member", id: "u1" } }),
       position: () => position,
     },
@@ -162,5 +176,47 @@ describe("门禁、验收与对话", () => {
     await runWorkbenchEffect({ type: "send_chat", text: "范围是否包含导出？", context: "③ PRD 草案" }, ports, send);
     expect(posted[0]).toBe("关联节点：③ PRD 草案\n\n范围是否包含导出？");
     expect(sent).toEqual([{ type: "chat_settled", ok: true, error: null, text: "范围是否包含导出？" }]);
+  });
+
+  it("保存 Handler 写回工作流并保留原有说明，不派发任何任务", async () => {
+    const { calls, saved, ports } = makePorts();
+    const { sent, send } = collect();
+    await runWorkbenchEffect(
+      {
+        type: "save_handler",
+        stepId: "research",
+        handler: { kind: "member", id: "u2" },
+        previous: { kind: "member", id: "u1" },
+      },
+      ports,
+      send,
+    );
+    expect(saved).toEqual([{ statusKey: "research", kind: "member", id: "u2", instructions: "保留的调研说明" }]);
+    expect(calls).toEqual([]);
+    expect(sent).toEqual([
+      { type: "handler_settled", stepId: "research", ok: true, error: null, previous: { kind: "member", id: "u1" } },
+    ]);
+  });
+
+  it("写回失败时返回失败并带上原来的 Handler，界面据此回退", async () => {
+    const { ports } = makePorts();
+    ports.saveHandler = async () => {
+      throw new Error("只有工作流所有者可以修改");
+    };
+    const { sent, send } = collect();
+    await runWorkbenchEffect(
+      { type: "save_handler", stepId: "prd", handler: { kind: "squad", id: "sq-1" }, previous: null },
+      ports,
+      send,
+    );
+    expect(sent).toEqual([
+      {
+        type: "handler_settled",
+        stepId: "prd",
+        ok: false,
+        error: "只有工作流所有者可以修改",
+        previous: null,
+      },
+    ]);
   });
 });

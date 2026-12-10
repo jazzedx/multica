@@ -92,20 +92,6 @@ export interface FlowConfig {
 // ---------------------------------------------------------------------------
 // Default Squad template
 
-export interface SquadTemplateSlot {
-  role: SquadRole;
-  title: string;
-  summary: string;
-  /** Name of the existing agent this slot binds to; null binds the requester. */
-  agentName: string | null;
-}
-
-export interface SquadTemplate {
-  id: string;
-  name: string;
-  slots: SquadTemplateSlot[];
-}
-
 export interface SquadBinding {
   roles: Partial<Record<SquadRole, HandlerRef>>;
   /**
@@ -418,9 +404,6 @@ export interface CollabGraph {
 
 // ---------------------------------------------------------------------------
 // Constants
-
-/** `Agent.system_key` of the built-in Chief of Staff; identity, never the display name. */
-export const MIKA_SYSTEM_KEY = "mika";
 
 /** The step id of each default step. */
 export const DEFAULT_STEP_IDS = { research: "research", prd: "prd", uiDraft: "ui_draft" } as const;

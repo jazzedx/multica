@@ -53,7 +53,7 @@ export const COLLAB_COPY = {
     inputs: "输入",
     people: "人员",
     noInput: "还没有登记输入",
-    setup: "无法绑定的默认角色",
+    setup: "流程配置缺口",
 
     unknown: "未命名",
   },
@@ -95,7 +95,7 @@ export const COLLAB_COPY = {
       noOptions: "工作区没有可选项",
       apply: "应用修改",
       cancel: "取消修改",
-      configHint: "修改配置只在本次打开期间生效，并且不会启动任务；只有点击「启动步骤」才会派发。",
+      configHint: "修改会写回 Multica 的 Workflow，刷新后仍然有效；写配置不会启动任务，只有点击「启动步骤」才会派发。",
       briefInput: "输入材料：",
       noBriefInput: "输入材料：根需求项",
       expected: "产出：",
@@ -186,6 +186,8 @@ export const COLLAB_COPY = {
     returnNeedsNote: "退回修改时必须填写原因。",
     accepted: "步骤已验收，记为业务完成。",
     acceptFailed: "验收失败",
+    handlerSaved: "执行者已写回工作流，刷新页面后仍然有效。",
+    handlerFailed: "执行者写回工作流失败",
     chatFailed: "消息发送失败",
     gateFailed: "门禁提交失败",
     dismiss: "关闭提示",
@@ -199,5 +201,16 @@ export const COLLAB_COPY = {
     failed: "工作台数据加载失败：",
     loading: "正在加载工作台…",
     failedFacts: "运行状态读取失败：",
+  },
+  workflow: {
+    source: "流程来源",
+    missing: "还没有需求协同流程",
+    missingHint:
+      "工作台按 Multica 中的真实 Workflow 渲染。创建后会持久化「客户调研 → 材料确认 → PRD 草案 → 交互草案」，调研与材料确认由人员处理，PRD 与交互草案交给方案交付 Squad 的 Leader。",
+    create: "创建需求协同流程",
+    creating: "正在创建…",
+    createHint: "创建只写入 Workflow 与状态，不会启动任何任务。",
+    createFailed: "创建工作流失败",
+    noSquad: "工作区没有可用的默认方案交付 Squad，创建后请在步骤配置里指定 Handler。",
   },
 } as const;

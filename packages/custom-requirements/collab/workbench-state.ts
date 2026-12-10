@@ -8,6 +8,7 @@ import type {
   FlowConfig,
   FlowStep,
   HandlerKind,
+  HandlerRef,
   StartMode,
 } from "./contract";
 import type { WorkbenchDensity, WorkbenchPanel, WorkbenchSelection } from "./workbench-types";
@@ -73,17 +74,22 @@ export type WorkbenchEffect =
   | { type: "dispatch"; command: DispatchCommand; stepId: string }
   | { type: "send_chat"; text: string; context: string | null }
   | { type: "decide_gate"; gateId: string; decision: GateDecision; note: string }
-  | { type: "accept_step"; stepId: string };
+  | { type: "accept_step"; stepId: string }
+  /** Writes a handler change back to the workflow; it never starts a run. */
+  | { type: "save_handler"; stepId: string; handler: HandlerRef; previous: HandlerRef | null };
 
 export type WorkbenchAction =
   | { type: "select"; selection: WorkbenchSelection | null }
   | { type: "set_density"; density: WorkbenchDensity }
   | { type: "toggle_squad"; squadId: string }
   | { type: "sync_position"; position: FlowPosition }
+  /** Replaces the configuration with the workflow's, after a save or a reload. */
+  | { type: "sync_config"; config: FlowConfig }
   | { type: "edit_handler"; stepId: string; kind: HandlerKind; id: string; startMode: StartMode }
   | { type: "set_start_mode"; stepId: string; startMode: StartMode }
   | { type: "cancel_draft" }
   | { type: "apply_draft" }
+  | { type: "handler_settled"; stepId: string; ok: boolean; error: string | null; previous: HandlerRef | null }
   | { type: "start_step"; stepId: string }
   | { type: "dispatch_settled"; stepId: string; result: AdapterDispatchResult }
   | { type: "set_chat_text"; text: string }
@@ -216,6 +222,24 @@ export function workbenchReducer(
       };
     case "sync_position":
       return { state: { ...state, position: action.position }, effects: [] };
+    case "sync_config": {
+      if (JSON.stringify(action.config) === JSON.stringify(state.config)) return { state, effects: [] };
+      const selection =
+        state.selection?.kind === "step" && stepOf(action.config, state.selection.id)
+          ? state.selection
+          : state.selection?.kind === "step"
+            ? null
+            : state.selection;
+      return {
+        state: {
+          ...state,
+          config: action.config,
+          selection,
+          draft: state.draft && stepOf(action.config, state.draft.stepId) ? state.draft : null,
+        },
+        effects: [],
+      };
+    }
     case "edit_handler": {
       const step = stepOf(state.config, action.stepId);
       if (!step) return { state, effects: [] };
@@ -235,14 +259,55 @@ export function workbenchReducer(
     case "apply_draft": {
       if (!state.draft) return { state, effects: [] };
       const draft = state.draft;
-      // A configuration edit and nothing more: the next dispatch reads the new
-      // handler, and no run is started here.
+      if (!draft.id.trim()) {
+        return { state: errorState(state, COLLAB_COPY.panel.stepConfig.none), effects: [] };
+      }
+      const step = stepOf(state.config, draft.stepId);
+      if (!step) return { state: { ...state, draft: null }, effects: [] };
+      const previous = step.handler;
+      // A configuration edit and nothing more: it is saved to the workflow,
+      // and the next dispatch reads the new handler. No run starts here.
       return {
         state: {
           ...state,
           draft: null,
           config: setStepHandler(state.config, draft.stepId, { kind: draft.kind, id: draft.id }),
           startModes: { ...state.startModes, [draft.stepId]: draft.startMode },
+          busyKey: `handler:${draft.stepId}`,
+        },
+        effects:
+          previous?.kind === draft.kind && previous?.id === draft.id
+            ? []
+            : [
+                {
+                  type: "save_handler",
+                  stepId: draft.stepId,
+                  handler: { kind: draft.kind, id: draft.id },
+                  previous,
+                },
+              ],
+      };
+    }
+    case "handler_settled": {
+      if (state.busyKey !== `handler:${action.stepId}`) return { state, effects: [] };
+      if (!action.ok) {
+        return {
+          state: {
+            ...errorState(
+              state,
+              COLLAB_COPY.notice.handlerFailed + COLLAB_COPY.separator + (action.error ?? ""),
+            ),
+            busyKey: null,
+            config: setStepHandler(state.config, action.stepId, action.previous),
+          },
+          effects: [],
+        };
+      }
+      return {
+        state: {
+          ...state,
+          busyKey: null,
+          notice: { tone: "success", text: COLLAB_COPY.notice.handlerSaved },
         },
         effects: [],
       };
