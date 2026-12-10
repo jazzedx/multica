@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 import type { Issue, IssueProperty, Label } from "@multica/core/types";
 import {
   acceptanceCoverage,
+  coverageReport,
   isRequirementIssue,
   parseAcceptanceCriteria,
   prdDocContent,
   prdDocIdOf,
   prdDocTitle,
+  requirementCoverage,
   requirementDescription,
   requirementPropertyValues,
   researchDocContent,
@@ -246,22 +248,98 @@ describe("acceptance criteria", () => {
     expect(parseAcceptanceCriteria("# PRD\n\n## 背景\n")).toEqual([]);
   });
 
-  it("matches mentioned sub-issues by identifier and by id", () => {
-    const children = [
+  it("matches mentioned requirement items by identifier and by id", () => {
+    const requirements = [
       issue({ id: "uuid-2", identifier: "MUL-2", status: "done" }),
       issue({ id: "uuid-3", identifier: "MUL-3", status: "todo" }),
       issue({ id: "uuid-4", identifier: "MUL-4", status: "done" }),
     ];
-    const items = acceptanceCoverage(parseAcceptanceCriteria(prd), children);
+    const items = acceptanceCoverage(parseAcceptanceCriteria(prd), requirements);
 
     expect(items[0]).toMatchObject({ covered: true, done: true });
     expect(items[1]).toMatchObject({ covered: true, done: false });
-    expect(items[2]).toMatchObject({ covered: false, done: false, issues: [] });
+    expect(items[2]).toMatchObject({ covered: false, done: false, requirements: [] });
   });
 
-  it("keeps a criterion uncovered when it mentions an issue that is not a sub-issue", () => {
+  it("keeps a criterion uncovered when it mentions an issue that is not a requirement item", () => {
     const items = acceptanceCoverage(parseAcceptanceCriteria(prd), []);
     expect(items.every((item) => !item.covered)).toBe(true);
+  });
+
+  it("does not count a task mention as coverage", () => {
+    // MUL-9 is an implementation task, not a second-level requirement item.
+    const items = acceptanceCoverage(parseAcceptanceCriteria(prd), [
+      issue({ id: "uuid-9", identifier: "MUL-9", status: "done" }),
+    ]);
+    expect(items.every((item) => !item.covered)).toBe(true);
+  });
+});
+
+describe("requirement item coverage", () => {
+  const criteria = parseAcceptanceCriteria(`# PRD
+
+## 验收标准
+
+- [ ] 支持按时间范围导出 [MUL-2](mention://issue/MUL-2)
+- [ ] 支持导出失败提示 [MUL-3](mention://issue/MUL-3)
+`);
+
+  it("marks a requirement item covered when a criterion mentions it", () => {
+    const items = requirementCoverage(criteria, [
+      issue({ id: "uuid-2", identifier: "MUL-2" }),
+      issue({ id: "uuid-4", identifier: "MUL-4" }),
+    ]);
+    expect(items).toEqual([
+      { issue: expect.objectContaining({ identifier: "MUL-2" }), criteria: ["支持按时间范围导出"], covered: true },
+      { issue: expect.objectContaining({ identifier: "MUL-4" }), criteria: [], covered: false },
+    ]);
+  });
+
+  it("lists every criterion that mentions the item", () => {
+    const items = requirementCoverage(criteria, [issue({ id: "uuid-3", identifier: "MUL-3" })]);
+    expect(items[0]!.criteria).toEqual(["支持导出失败提示"]);
+  });
+
+  it("keeps the order of the requirement items it was given", () => {
+    const items = requirementCoverage(criteria, [
+      issue({ id: "uuid-4", identifier: "MUL-4" }),
+      issue({ id: "uuid-2", identifier: "MUL-2" }),
+    ]);
+    expect(items.map((item) => item.issue.identifier)).toEqual(["MUL-4", "MUL-2"]);
+  });
+});
+
+describe("coverage report", () => {
+  const criteria = parseAcceptanceCriteria(`# PRD
+
+## 验收标准
+
+- [ ] 支持按时间范围导出 [MUL-2](mention://issue/MUL-2)
+- [ ] 权限校验
+`);
+  const requirements = [
+    issue({ id: "uuid-2", identifier: "MUL-2", status: "todo" }),
+    issue({ id: "uuid-3", identifier: "MUL-3", status: "done" }),
+  ];
+
+  it("judges coverage on requirement items and completion on tasks", () => {
+    const report = coverageReport(criteria, requirements, [
+      issue({ id: "task-1", status: "done" }),
+      issue({ id: "task-2", status: "todo" }),
+    ]);
+
+    expect(report.criteria.map((item) => item.covered)).toEqual([true, false]);
+    expect(report.requirements.map((item) => item.covered)).toEqual([true, false]);
+    // Two tasks, one done — unrelated to the requirement items' own statuses.
+    expect(report.tasks).toEqual({ total: 2, done: 1, ratio: 0.5 });
+  });
+
+  it("reports zero task completion when there are no tasks", () => {
+    expect(coverageReport(criteria, requirements, []).tasks).toEqual({
+      total: 0,
+      done: 0,
+      ratio: 0,
+    });
   });
 });
 

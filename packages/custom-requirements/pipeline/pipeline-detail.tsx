@@ -18,9 +18,8 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { Progress, ProgressLabel, ProgressValue } from "@multica/ui/components/ui/progress";
 import {
-  acceptanceCoverage,
+  coverageReport,
   parseAcceptanceCriteria,
-  subIssueCoverage,
 } from "../model";
 import { FlowDiagram } from "./flow-diagram";
 import { PIPELINE_COPY } from "./copy";
@@ -90,6 +89,19 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
   const requirements = useMemo(
     () => (requirementGroups ? [...requirementGroups.values()].flat() : []),
     [requirementGroups],
+  );
+  // The third level: implementation tasks under second-level requirements.
+  // They only carry the completion ratio (MULT-47).
+  const requirementIds = useMemo(
+    () => [...new Set(requirements.map((requirement) => requirement.id))].sort(),
+    [requirements],
+  );
+  const { data: taskGroups } = useQuery(
+    childrenByParentsOptions(wsId, requirementIds, queryClient),
+  );
+  const tasks = useMemo(
+    () => (taskGroups ? [...taskGroups.values()].flat() : []),
+    [taskGroups],
   );
   const state = useMemo(
     () => derivePipelineState({ comments, childIssueCount: subIssues.length }),
@@ -172,14 +184,17 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
     ...docDetailOptions(wsId, prdDocId ?? ""),
     enabled: Boolean(prdDocId),
   });
-  const coverage = subIssueCoverage(subIssues);
   const featureTree = useMemo(
     () => featureRows([...subIssues, ...requirements], issue?.id ?? issueId),
     [subIssues, requirements, issue?.id, issueId],
   );
-  const criteria = useMemo(
-    () => acceptanceCoverage(parseAcceptanceCriteria(prd?.content ?? ""), subIssues),
-    [prd?.content, subIssues],
+  const report = useMemo(
+    () =>
+      coverageReport(parseAcceptanceCriteria(prd?.content ?? ""), requirements, tasks),
+    [prd?.content, requirements, tasks],
+  );
+  const uncoveredRequirements = report.requirements.filter(
+    (requirement) => !requirement.covered,
   );
 
   async function run(action: PipelineAction) {
@@ -374,11 +389,11 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
           <CardTitle>{PIPELINE_COPY.detail.coverage.title}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <Progress value={Math.round(coverage.ratio * 100)}>
+          <Progress value={Math.round(report.tasks.ratio * 100)}>
             <ProgressLabel>{PIPELINE_COPY.detail.coverage.subIssues}</ProgressLabel>
             <ProgressValue>
               {() =>
-                PIPELINE_COPY.detail.coverage.progress(coverage.done, coverage.total)
+                PIPELINE_COPY.detail.coverage.progress(report.tasks.done, report.tasks.total)
               }
             </ProgressValue>
           </Progress>
@@ -387,7 +402,7 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
             <p className="text-body font-medium">
               {PIPELINE_COPY.detail.coverage.acceptance}
             </p>
-            {criteria.length === 0 ? (
+            {report.criteria.length === 0 ? (
               <p className="text-caption text-muted-foreground">
                 {prdDocId
                   ? PIPELINE_COPY.detail.coverage.noCriteria
@@ -395,7 +410,7 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
               </p>
             ) : (
               <ul className="flex flex-col gap-2">
-                {criteria.map((criterion, index) => (
+                {report.criteria.map((criterion, index) => (
                   <li key={`${criterion.text}-${index}`} className="flex flex-col gap-1">
                     <div className="flex items-start gap-2">
                       <Badge variant={criterion.done ? "default" : "outline"}>
@@ -407,19 +422,54 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
                       </Badge>
                       <span className="text-body">{criterion.text}</span>
                     </div>
-                    {criterion.issues.length > 0 ? (
+                    {criterion.requirements.length > 0 ? (
                       <div className="flex flex-wrap gap-2 pl-2">
-                        {criterion.issues.map((child) => (
+                        {criterion.requirements.map((requirement) => (
                           <AppLink
-                            key={child.id}
-                            href={paths.issueDetail(issueRouteRef(child))}
+                            key={requirement.id}
+                            href={paths.issueDetail(issueRouteRef(requirement))}
                             className="text-caption text-muted-foreground hover:text-foreground"
                           >
-                            {child.identifier}
+                            {requirement.identifier}
                           </AppLink>
                         ))}
                       </div>
                     ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <p className="text-body font-medium">
+              {PIPELINE_COPY.detail.coverage.requirementCoverage}
+            </p>
+            {requirements.length === 0 ? (
+              <p className="text-caption text-muted-foreground">
+                {PIPELINE_COPY.detail.coverage.noRequirements}
+              </p>
+            ) : uncoveredRequirements.length === 0 ? (
+              <p className="text-caption text-muted-foreground">
+                {PIPELINE_COPY.detail.coverage.allRequirementsCovered}
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {uncoveredRequirements.map((requirement) => (
+                  <li
+                    key={requirement.issue.id}
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    <Badge variant="outline">
+                      {PIPELINE_COPY.detail.coverage.uncovered}
+                    </Badge>
+                    <AppLink
+                      href={paths.issueDetail(issueRouteRef(requirement.issue))}
+                      className="text-caption text-primary hover:underline"
+                    >
+                      {PIPELINE_COPY.detail.coverage.locate} {requirement.issue.identifier}
+                    </AppLink>
+                    <span className="text-body">{requirement.issue.title}</span>
                   </li>
                 ))}
               </ul>
