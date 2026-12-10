@@ -135,3 +135,20 @@ it("keeps the authenticated session when a password change is recommended", asyn
     user: { id: "member" }, mustChangePassword: true,
   });
 });
+
+it("uses a browser session for member codes and rejects incomplete responses", async () => {
+  page("https://app.test");
+  const client = new ApiClient("");
+  const observer = { onStart: vi.fn(), onEnd: vi.fn() };
+  setApiRequestObserver(observer);
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ message: "Verification code sent" }))
+    .mockResolvedValueOnce(Response.json({ user: { id: "member" }, must_change_password: false }))
+    .mockResolvedValueOnce(Response.json({ user: { id: "member" } }));
+  vi.stubGlobal("fetch", fetch);
+  await client.sendMemberCode("member@example.test");
+  await expect(client.verifyMemberCode("member@example.test", "123456")).resolves.toMatchObject({ user: { id: "member" }, mustChangePassword: false });
+  await expect(client.verifyMemberCode("member@example.test", "123456")).rejects.toThrow();
+  expect(fetch.mock.calls[1][1]).toMatchObject({ credentials: "same-origin", redirect: "error" });
+  expect(observer.onStart).not.toHaveBeenCalled();
+});

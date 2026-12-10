@@ -40,7 +40,7 @@ func invitationEmail(email string) string {
 }
 
 func (h *Handler) handleSignupEnabled() bool {
-	return auth.PasswordMode() && os.Getenv("MULTICA_ALLOW_NEW_HANDLES") == "true" &&
+	return auth.PasswordMode() && !auth.PasswordEmailMode() && os.Getenv("MULTICA_ALLOW_NEW_HANDLES") == "true" &&
 		len(h.cfg.AllowedEmails) == 0 && len(h.cfg.AllowedEmailDomains) == 0 && !auth.AccessAllowlistConfigured()
 }
 

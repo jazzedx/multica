@@ -20,7 +20,11 @@ import (
 
 const PasswordVersionClaim = "password_version"
 
-func PasswordMode() bool { return os.Getenv("MULTICA_AUTH_MODE") == "password" }
+func PasswordEmailMode() bool { return os.Getenv("MULTICA_AUTH_MODE") == "password-email" }
+
+func PasswordMode() bool {
+	return os.Getenv("MULTICA_AUTH_MODE") == "password" || PasswordEmailMode()
+}
 
 func PasswordOrigin() string {
 	return passwordOrigin(os.Getenv("FRONTEND_ORIGIN"))
@@ -41,6 +45,10 @@ func ValidatePasswordMode() error {
 	switch os.Getenv("MULTICA_AUTH_MODE") {
 	case "", "email":
 		return nil
+	case "password-email":
+		if strings.TrimSpace(os.Getenv("SMTP_HOST")) == "" && strings.TrimSpace(os.Getenv("RESEND_API_KEY")) == "" {
+			return errors.New("password-email mode requires SMTP_HOST or RESEND_API_KEY")
+		}
 	case "password":
 	default:
 		return errors.New("invalid MULTICA_AUTH_MODE")
@@ -127,7 +135,7 @@ func PasswordSessionValid(ctx context.Context, q *db.Queries, claims jwt.MapClai
 	if err != nil {
 		return false
 	}
-	valid, err := q.PasswordSessionCurrent(ctx, db.PasswordSessionCurrentParams{UserID: id, SessionVersion: epoch})
+	valid, err := q.PasswordSessionCurrent(ctx, db.PasswordSessionCurrentParams{UserID: id, SessionVersion: epoch, RequireEmail: PasswordEmailMode()})
 	return valid && err == nil
 }
 

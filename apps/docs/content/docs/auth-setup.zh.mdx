@@ -12,6 +12,10 @@ Multica 默认使用邮箱验证码登录，也可以增加 Google OAuth。注�
 
 自托管实例已有成员时，可以设置 `MULTICA_AUTH_MODE=password`，并将 `FRONTEND_ORIGIN` 设为成员实际访问的 HTTPS 源（协议、主机和可选端口）。保留至少 32 个字符的高强度 `JWT_SECRET`，取消设置 `MULTICA_DEV_VERIFICATION_CODE`。完成数据库迁移后，用新配置重新创建后端容器。成员各自设置密码。此模式关闭邮箱验证码和 Google 登录，登录无需 SMTP 或 Resend。
 
+设置 `MULTICA_AUTH_MODE=password-email` 后，成员首次登录时须使用邮箱验证码。实例允许注册时，新账号会在验证码通过后创建。已有密码的成员只需输入验证码，验证后继续使用原密码。尚无密码的成员可以自行设置密码，也可以留空，由系统生成并显示一次初始密码。以后可使用验证码或完整邮箱和密码登录。请先配置 SMTP 或 Resend 以发送验证码。
+
+`MULTICA_MEMBER_CODE_DOMAINS` 指定可使用验证码的邮箱域名，多个域名用逗号分隔，按完整域名匹配。其他域的已有账号如有访问权限并已开通密码登录，仍可用密码登录。
+
 通过 SSH 端口转发访问时，将 `FRONTEND_ORIGIN` 设为浏览器中的确切地址，例如 `http://127.0.0.1:3000`，并显式设置 `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`。整个会话都通过隧道访问。代理需保留浏览器访问的主机和端口，或从 `MULTICA_TRUSTED_PROXIES` 中的地址连接并覆盖 `X-Forwarded-Host`。Poisson 账号凭据仍需通过 HTTPS 提交。
 
 如需同时保留普通 HTTP 登录，将 `MULTICA_HTTP_PASSWORD_ORIGIN` 设为另一主机名的完整 HTTP 来源，启用 `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN`，并在 `CORS_ALLOWED_ORIGINS` 中列出两个来源。使用个人 Poisson 凭据的成员应始终通过 HTTPS 登录，包括首次登录。

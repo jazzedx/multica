@@ -11,6 +11,48 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const authorizeMemberPassword = `-- name: AuthorizeMemberPassword :one
+INSERT INTO user_password (user_id, password_verifier, must_change_password, password_login_email)
+VALUES ($1, $2::bytea, $3::boolean, $4::text)
+ON CONFLICT (user_id) DO UPDATE SET
+    password_verifier = CASE WHEN user_password.password_verifier IS NULL
+        OR user_password.password_login_email <> excluded.password_login_email THEN excluded.password_verifier ELSE user_password.password_verifier END,
+    must_change_password = CASE WHEN user_password.password_verifier IS NULL
+        OR user_password.password_login_email <> excluded.password_login_email THEN excluded.must_change_password ELSE user_password.must_change_password END,
+    activation_digest = NULL, activation_expires_at = NULL,
+    session_version = CASE WHEN user_password.password_login_email IS DISTINCT FROM excluded.password_login_email
+        THEN gen_random_uuid() ELSE user_password.session_version END,
+    password_login_email = excluded.password_login_email
+RETURNING session_version, must_change_password, (password_verifier = $2::bytea)::boolean AS initialized
+`
+
+type AuthorizeMemberPasswordParams struct {
+	UserID          pgtype.UUID `json:"user_id"`
+	InitialVerifier []byte      `json:"initial_verifier"`
+	Generated       bool        `json:"generated"`
+	Email           string      `json:"email"`
+}
+
+type AuthorizeMemberPasswordRow struct {
+	SessionVersion     pgtype.UUID `json:"session_version"`
+	MustChangePassword bool        `json:"must_change_password"`
+	Initialized        bool        `json:"initialized"`
+}
+
+// A concurrent enrollment may supply a password between the grant and this upsert.
+// Keep it unless the stored grant belongs to a different mailbox.
+func (q *Queries) AuthorizeMemberPassword(ctx context.Context, arg AuthorizeMemberPasswordParams) (AuthorizeMemberPasswordRow, error) {
+	row := q.db.QueryRow(ctx, authorizeMemberPassword,
+		arg.UserID,
+		arg.InitialVerifier,
+		arg.Generated,
+		arg.Email,
+	)
+	var i AuthorizeMemberPasswordRow
+	err := row.Scan(&i.SessionVersion, &i.MustChangePassword, &i.Initialized)
+	return i, err
+}
+
 const completePasswordHandle = `-- name: CompletePasswordHandle :execrows
 UPDATE password_handle SET user_id = $1, temporary_digest = NULL, expires_at = NULL
 WHERE handle = $2 AND temporary_digest = $3 AND expires_at > now()
@@ -93,6 +135,108 @@ func (q *Queries) CreateUserForNewHandle(ctx context.Context, arg CreateUserForN
 	return i, err
 }
 
+const createVerifiedEmailMember = `-- name: CreateVerifiedEmailMember :one
+INSERT INTO "user" (name, email) VALUES (split_part($1::text, '@', 1), $1::text)
+ON CONFLICT (email) DO UPDATE SET email = excluded.email
+RETURNING id, name, email, avatar_url, created_at, updated_at, onboarded_at, onboarding_questionnaire, cloud_waitlist_email, cloud_waitlist_reason, starter_content_state, language, profile_description, timezone, whats_new_seen_version, star_prompt_shown_count, star_prompt_last_shown_at, star_prompt_starred_at
+`
+
+func (q *Queries) CreateVerifiedEmailMember(ctx context.Context, email string) (User, error) {
+	row := q.db.QueryRow(ctx, createVerifiedEmailMember, email)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.AvatarUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.OnboardedAt,
+		&i.OnboardingQuestionnaire,
+		&i.CloudWaitlistEmail,
+		&i.CloudWaitlistReason,
+		&i.StarterContentState,
+		&i.Language,
+		&i.ProfileDescription,
+		&i.Timezone,
+		&i.WhatsNewSeenVersion,
+		&i.StarPromptShownCount,
+		&i.StarPromptLastShownAt,
+		&i.StarPromptStarredAt,
+	)
+	return i, err
+}
+
+const findMemberEmailAccounts = `-- name: FindMemberEmailAccounts :many
+SELECT id, name, email, avatar_url, created_at, updated_at, onboarded_at, onboarding_questionnaire, cloud_waitlist_email, cloud_waitlist_reason, starter_content_state, language, profile_description, timezone, whats_new_seen_version, star_prompt_shown_count, star_prompt_last_shown_at, star_prompt_starred_at FROM "user" WHERE lower(email) = $1::text LIMIT 2
+`
+
+func (q *Queries) FindMemberEmailAccounts(ctx context.Context, email string) ([]User, error) {
+	rows, err := q.db.Query(ctx, findMemberEmailAccounts, email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Email,
+			&i.AvatarUrl,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.OnboardedAt,
+			&i.OnboardingQuestionnaire,
+			&i.CloudWaitlistEmail,
+			&i.CloudWaitlistReason,
+			&i.StarterContentState,
+			&i.Language,
+			&i.ProfileDescription,
+			&i.Timezone,
+			&i.WhatsNewSeenVersion,
+			&i.StarPromptShownCount,
+			&i.StarPromptLastShownAt,
+			&i.StarPromptStarredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const grantExistingMemberPassword = `-- name: GrantExistingMemberPassword :one
+UPDATE user_password
+SET session_version = CASE WHEN password_login_email IS NULL THEN gen_random_uuid() ELSE session_version END,
+    password_login_email = $1::text
+WHERE user_id = $2 AND password_verifier IS NOT NULL
+  AND (password_login_email IS NULL OR password_login_email = $1::text)
+RETURNING session_version, must_change_password
+`
+
+type GrantExistingMemberPasswordParams struct {
+	Email  string      `json:"email"`
+	UserID pgtype.UUID `json:"user_id"`
+}
+
+type GrantExistingMemberPasswordRow struct {
+	SessionVersion     pgtype.UUID `json:"session_version"`
+	MustChangePassword bool        `json:"must_change_password"`
+}
+
+// Bind a legacy password to its verified mailbox and invalidate pre-verification sessions.
+func (q *Queries) GrantExistingMemberPassword(ctx context.Context, arg GrantExistingMemberPasswordParams) (GrantExistingMemberPasswordRow, error) {
+	row := q.db.QueryRow(ctx, grantExistingMemberPassword, arg.Email, arg.UserID)
+	var i GrantExistingMemberPasswordRow
+	err := row.Scan(&i.SessionVersion, &i.MustChangePassword)
+	return i, err
+}
+
 const initializeMemberPassword = `-- name: InitializeMemberPassword :execrows
 INSERT INTO user_password (user_id, password_verifier, must_change_password)
 SELECT id, $1::bytea, true FROM "user" WHERE email = $2::text
@@ -115,7 +259,7 @@ func (q *Queries) InitializeMemberPassword(ctx context.Context, arg InitializeMe
 }
 
 const passwordCredential = `-- name: PasswordCredential :one
-SELECT password_verifier, session_version, must_change_password FROM user_password
+SELECT password_verifier, session_version, must_change_password, password_login_email FROM user_password
 WHERE user_id = $1 AND password_verifier IS NOT NULL
 `
 
@@ -123,26 +267,37 @@ type PasswordCredentialRow struct {
 	PasswordVerifier   []byte      `json:"password_verifier"`
 	SessionVersion     pgtype.UUID `json:"session_version"`
 	MustChangePassword bool        `json:"must_change_password"`
+	PasswordLoginEmail pgtype.Text `json:"password_login_email"`
 }
 
 func (q *Queries) PasswordCredential(ctx context.Context, userID pgtype.UUID) (PasswordCredentialRow, error) {
 	row := q.db.QueryRow(ctx, passwordCredential, userID)
 	var i PasswordCredentialRow
-	err := row.Scan(&i.PasswordVerifier, &i.SessionVersion, &i.MustChangePassword)
+	err := row.Scan(
+		&i.PasswordVerifier,
+		&i.SessionVersion,
+		&i.MustChangePassword,
+		&i.PasswordLoginEmail,
+	)
 	return i, err
 }
 
 const passwordSessionCurrent = `-- name: PasswordSessionCurrent :one
-SELECT EXISTS (SELECT 1 FROM user_password WHERE user_id = $1 AND session_version = $2 AND password_verifier IS NOT NULL)
+SELECT EXISTS (
+    SELECT 1 FROM user_password p JOIN "user" u ON u.id = p.user_id
+    WHERE p.user_id = $1 AND p.session_version = $2 AND p.password_verifier IS NOT NULL
+      AND (NOT $3::boolean OR p.password_login_email = lower(u.email))
+)
 `
 
 type PasswordSessionCurrentParams struct {
 	UserID         pgtype.UUID `json:"user_id"`
 	SessionVersion pgtype.UUID `json:"session_version"`
+	RequireEmail   bool        `json:"require_email"`
 }
 
 func (q *Queries) PasswordSessionCurrent(ctx context.Context, arg PasswordSessionCurrentParams) (bool, error) {
-	row := q.db.QueryRow(ctx, passwordSessionCurrent, arg.UserID, arg.SessionVersion)
+	row := q.db.QueryRow(ctx, passwordSessionCurrent, arg.UserID, arg.SessionVersion, arg.RequireEmail)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

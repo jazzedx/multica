@@ -14,6 +14,7 @@ import (
 
 type AppConfig struct {
 	PasswordFirstLogin  bool   `json:"password_first_login,omitempty"`
+	PasswordEmailCode   bool   `json:"password_email_code,omitempty"`
 	PasswordAuth        bool   `json:"password_auth,omitempty"`
 	PasswordHTTPAllowed bool   `json:"password_http_allowed,omitempty"`
 	CdnDomain           string `json:"cdn_domain"`
@@ -154,9 +155,10 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if auth.PasswordMode() {
 		config.PasswordAuth = true
+		config.PasswordEmailCode = auth.PasswordEmailMode()
 		config.PasswordFirstLogin = h.handleSignupEnabled()
 		config.PasswordHTTPAllowed = h.ordinaryPasswordHTTP(r)
-		config.AllowSignup = false
+		config.AllowSignup = config.AllowSignup && config.PasswordEmailCode
 		config.GoogleClientID = ""
 	}
 	if h.Storage != nil {

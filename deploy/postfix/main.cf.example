@@ -1,0 +1,43 @@
+# Merge these settings into a dedicated Ubuntu Postfix instance.
+# Replace the bridge address, hostnames and certificate paths for your site.
+myhostname = relay.example.org
+inet_interfaces = 172.30.48.1
+inet_protocols = ipv4
+mynetworks = 172.30.48.0/29
+mydestination =
+relay_domains =
+default_transport = smtp
+relay_transport = error
+local_transport = error
+authorized_submit_users = root
+
+# Only the backend's private bridge may submit mail, using the approved sender.
+smtpd_client_restrictions = permit_mynetworks, reject
+smtpd_relay_restrictions = permit_mynetworks, reject
+smtpd_sender_restrictions = check_sender_access hash:/etc/postfix/multica/senders, reject
+smtpd_recipient_restrictions = reject_non_fqdn_recipient, permit_mynetworks, reject
+smtpd_tls_security_level = encrypt
+smtpd_tls_mandatory_protocols = >=TLSv1.2
+smtpd_tls_cert_file = /etc/ssl/certs/relay.example.org-fullchain.pem
+smtpd_tls_key_file = /etc/ssl/private/relay.example.org.key
+header_checks = regexp:/etc/postfix/multica/headers
+
+# Send through NetEase Enterprise Mail using implicit TLS and a client authorization code.
+relayhost = [smtp.qiye.163.com]:465
+smtp_tls_wrappermode = yes
+smtp_tls_security_level = secure
+smtp_tls_mandatory_protocols = >=TLSv1.2
+smtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt
+smtp_sasl_auth_enable = yes
+smtp_sasl_password_maps = hash:/etc/postfix/multica/sasl_passwd
+smtp_sasl_security_options = noanonymous
+smtp_helo_name = app.example.org
+# Let the OS choose the outbound source address independently of the private listener.
+smtp_bind_address = 0.0.0.0
+
+# Verification codes expire after ten minutes.
+queue_run_delay = 30s
+minimal_backoff_time = 30s
+maximal_backoff_time = 2m
+maximal_queue_lifetime = 10m
+bounce_queue_lifetime = 10m

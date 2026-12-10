@@ -1058,6 +1058,7 @@ export interface AppConfigResponse {
   cdn_signed?: boolean;
   allow_signup: boolean;
   password_auth?: boolean;
+  password_email_code?: boolean;
   password_first_login?: boolean;
   password_http_allowed?: boolean;
   google_client_id?: string;
@@ -1376,6 +1377,7 @@ export const AppConfigSchema = z.object({
   cdn_signed: BooleanWithDefaultSchema(false),
   allow_signup: BooleanWithDefaultSchema(true),
   password_auth: z.boolean().catch(false),
+  password_email_code: z.boolean().catch(false),
   password_first_login: z.boolean().catch(false),
   password_http_allowed: z.boolean().catch(false),
   google_client_id: OptionalStringSchema,
@@ -1404,6 +1406,7 @@ export const EMPTY_APP_CONFIG: AppConfigResponse = {
   cdn_signed: false,
   allow_signup: true,
   password_auth: false,
+  password_email_code: false,
   password_first_login: false,
   password_http_allowed: false,
   google_client_id: "",

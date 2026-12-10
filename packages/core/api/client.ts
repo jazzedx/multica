@@ -1543,7 +1543,7 @@ export class ApiClient {
   }
 
   private async passwordRequest(
-    path: "/auth/password/login" | "/auth/password/start" | "/auth/password/first-change" | "/auth/password/activate" | "/api/me/password",
+    path: "/auth/password/login" | "/auth/password/send-code" | "/auth/password/verify-code" | "/auth/password/start" | "/auth/password/first-change" | "/auth/password/activate" | "/api/me/password",
     body: Record<string, string>,
   ) {
     if (!this.passwordTransportAvailable()) throw new Error("Protected browser connection required");
@@ -1563,9 +1563,20 @@ export class ApiClient {
     });
     const noContent = path === "/api/me/password" || path === "/auth/password/activate";
     if (!response.ok || (noContent && response.status !== 204)) {
-      throw new Error("Account request failed");
+      throw new ApiError("Account request failed", response.status, response.statusText, "");
     }
     return response;
+  }
+
+  async sendMemberCode(email: string): Promise<void> {
+    await this.passwordRequest("/auth/password/send-code", { email });
+  }
+
+  async verifyMemberCode(email: string, code: string, newPassword?: string): Promise<{ user: User; mustChangePassword: boolean; temporary?: string }> {
+    const response = await this.passwordRequest("/auth/password/verify-code", newPassword ? { email, code, new_password: newPassword } : { email, code });
+    const raw: unknown = await response.json();
+    const flags = z.object({ must_change_password: z.boolean(), temporary_password: z.string().min(1).optional() }).parse(raw);
+    return { user: this.passwordUser(raw), mustChangePassword: flags.must_change_password, temporary: flags.temporary_password };
   }
 
   async startPasswordLogin(identifier: string): Promise<

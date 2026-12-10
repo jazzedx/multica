@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -77,6 +78,9 @@ func (h *Handler) passwordBody(w http.ResponseWriter, r *http.Request, out any) 
 }
 
 func (h *Handler) passwordUser(r *http.Request, identifier string) (db.User, error) {
+	if auth.PasswordEmailMode() && memberEmail(identifier) == "" {
+		return db.User{}, pgx.ErrNoRows
+	}
 	id, err := h.Queries.ResolvePasswordIdentity(r.Context(), strings.TrimSpace(identifier))
 	if err != nil {
 		return db.User{}, err
@@ -107,6 +111,11 @@ func (h *Handler) checkPassword(w http.ResponseWriter, r *http.Request, u db.Use
 		writeError(w, 503, "sign-in unavailable")
 		return credential, false
 	}
+	if auth.PasswordEmailMode() && (!credential.PasswordLoginEmail.Valid || credential.PasswordLoginEmail.String != strings.ToLower(u.Email)) {
+		auth.VerifyPassword(value, nil)
+		writeError(w, 401, "invalid credentials")
+		return credential, false
+	}
 	if !auth.VerifyPassword(value, credential.PasswordVerifier) {
 		if credential.PasswordVerifier != nil {
 			h.recordVerificationFailure(ctx, u.Email)
@@ -119,6 +128,140 @@ func (h *Handler) checkPassword(w http.ResponseWriter, r *http.Request, u db.Use
 		return credential, false
 	}
 	return credential, true
+}
+
+// Check at send time and again after proof of mailbox ownership. A nil account
+// with no error means this address may register when the code is redeemed.
+func (h *Handler) eligibleMemberEmail(ctx context.Context, q *db.Queries, email string) (*db.User, error) {
+	if email == "" || !auth.IsEmailAccessAllowed(email) || auth.IsTemporarilyDisabledUserEmail(email) {
+		return nil, ErrEmailNotAllowed
+	}
+	users, err := q.FindMemberEmailAccounts(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+	switch len(users) {
+	case 0:
+		return nil, h.checkSignupAllowed(ctx, email, true)
+	case 1:
+		u := users[0]
+		if !auth.IsTemporarilyDisabledUser(uuidToString(u.ID), u.Email) {
+			return &u, nil
+		}
+	}
+	return nil, ErrEmailNotAllowed
+}
+
+func (h *Handler) memberCodeEmail(input string) string {
+	email := memberEmail(input)
+	_, domain, _ := strings.Cut(email, "@")
+	if len(h.cfg.MemberCodeDomains) > 0 && !contains(h.cfg.MemberCodeDomains, domain) {
+		return ""
+	}
+	return email
+}
+
+func (h *Handler) SendMemberCode(w http.ResponseWriter, r *http.Request) {
+	var req SendCodeRequest
+	if !h.passwordBody(w, r, &req) {
+		return
+	}
+	email := h.memberCodeEmail(req.Email)
+	if _, err := h.eligibleMemberEmail(r.Context(), h.Queries, email); err != nil {
+		var policy SignupError
+		if errors.As(err, &policy) {
+			writeJSON(w, http.StatusOK, map[string]string{"message": "Verification code sent"})
+		} else {
+			writeError(w, http.StatusServiceUnavailable, "sign-in unavailable")
+		}
+		return
+	}
+	h.sendVerificationCode(w, r, email)
+}
+
+func (h *Handler) VerifyMemberCode(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		VerifyCodeRequest
+		NewPassword string `json:"new_password"`
+	}
+	if !h.passwordBody(w, r, &req) {
+		return
+	}
+	email := h.memberCodeEmail(req.Email)
+	if email == "" {
+		writeError(w, http.StatusBadRequest, "invalid or expired code")
+		return
+	}
+	if _, ok := h.consumeVerificationCode(w, r, email, strings.TrimSpace(req.Code)); !ok {
+		return
+	}
+	ctx := r.Context()
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "sign-in unavailable")
+		return
+	}
+	defer tx.Rollback(ctx)
+	q := db.New(tx)
+	user, err := h.eligibleMemberEmail(ctx, q, email)
+	if err != nil {
+		var policy SignupError
+		if errors.As(err, &policy) {
+			writeError(w, http.StatusBadRequest, "invalid or expired code")
+		} else {
+			writeError(w, http.StatusServiceUnavailable, "sign-in unavailable")
+		}
+		return
+	}
+	if user == nil {
+		created, err := q.CreateVerifiedEmailMember(ctx, email)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "sign-in unavailable")
+			return
+		}
+		user = &created
+	}
+	version, result, err := grantVerifiedMemberPassword(ctx, q, user.ID, email, req.NewPassword)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "sign-in unavailable")
+		return
+	}
+	if !h.setPasswordLoginCookies(w, r, *user, uuidToString(version)) {
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		w.Header().Del("Set-Cookie")
+		writeError(w, http.StatusServiceUnavailable, "sign-in unavailable")
+		return
+	}
+	resp := h.userToResponse(*user)
+	result.User = &resp
+	writeJSON(w, http.StatusOK, result)
+}
+
+func grantVerifiedMemberPassword(ctx context.Context, q *db.Queries, userID pgtype.UUID, email, initialPassword string) (pgtype.UUID, handleLoginResponse, error) {
+	existing, err := q.GrantExistingMemberPassword(ctx, db.GrantExistingMemberPasswordParams{UserID: userID, Email: email})
+	if err == nil {
+		return existing.SessionVersion, handleLoginResponse{MustChangePassword: existing.MustChangePassword}, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return pgtype.UUID{}, handleLoginResponse{}, err
+	}
+	generated := initialPassword == ""
+	if generated {
+		initialPassword = auth.NewTemporaryPassword()
+	}
+	credential, err := q.AuthorizeMemberPassword(ctx, db.AuthorizeMemberPasswordParams{
+		UserID: userID, Email: email, InitialVerifier: auth.HashPassword(initialPassword), Generated: generated,
+	})
+	if err != nil {
+		return pgtype.UUID{}, handleLoginResponse{}, err
+	}
+	result := handleLoginResponse{MustChangePassword: credential.MustChangePassword}
+	if generated && credential.Initialized {
+		result.TemporaryPassword = initialPassword
+	}
+	return credential.SessionVersion, result, nil
 }
 
 func (h *Handler) PasswordLogin(w http.ResponseWriter, r *http.Request) {

@@ -78,6 +78,7 @@ export function AuthInitializer({
         configStore.getState().setAuthConfig({
           allowSignup: cfg.allow_signup,
           passwordAuth: cfg.password_auth === true,
+          passwordEmailCode: cfg.password_email_code === true,
           passwordFirstLogin: cfg.password_first_login === true,
           googleClientId: cfg.google_client_id,
           // Explicit self-host opt-in; absent/false keeps CLI callbacks loopback-only.

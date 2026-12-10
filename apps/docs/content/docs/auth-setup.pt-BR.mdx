@@ -12,6 +12,10 @@ O Multica autentica usuários com códigos de verificação por e-mail por padr�
 
 Na instância auto-hospedada, defina `MULTICA_AUTH_MODE=password` e configure `FRONTEND_ORIGIN` com a origem HTTPS exata acessada pelos membros (esquema, host e porta, se houver). Mantenha um `JWT_SECRET` forte e persistente de pelo menos 32 caracteres e remova `MULTICA_DEV_VERIFICATION_CODE` do ambiente. Aplique as migrações e recrie o backend com essa configuração. Cada membro escolhe sua senha. Os códigos por e-mail e o login com Google ficam desativados. O login funciona sem SMTP nem Resend.
 
+Com `MULTICA_AUTH_MODE=password-email`, o primeiro acesso exige um código enviado por e-mail. Se o cadastro for permitido, a conta será criada após a confirmação do código. Quem já tem uma senha só precisa inserir o código e pode continuar usando a mesma senha. Quem ainda não tem senha pode escolher uma ou deixar o campo vazio para receber uma senha inicial exibida uma vez. Depois, podem entrar com um código ou com o e-mail completo e a senha. Configure SMTP ou Resend para enviar os códigos.
+
+Para restringir o uso de códigos, informe os domínios de e-mail exatos em `MULTICA_MEMBER_CODE_DOMAINS`, separados por vírgulas. Uma conta de outro domínio ainda pode entrar com a senha se já tiver essa forma de acesso habilitada e tiver permissão para acessar a instância.
+
 Ao usar encaminhamento de porta por SSH, configure o endereço exato do navegador, por exemplo `FRONTEND_ORIGIN=http://127.0.0.1:3000`, e ative `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. Use o túnel durante toda a sessão. O proxy deve preservar o host e a porta do navegador ou sobrescrever `X-Forwarded-Host` ao se conectar de um endereço em `MULTICA_TRUSTED_PROXIES`. As credenciais do Poisson exigem HTTPS.
 
 Para manter o login HTTP comum junto com o HTTPS, defina `MULTICA_HTTP_PASSWORD_ORIGIN` como a origem HTTP exata em outro nome de host e ative `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN`. Inclua as duas origens em `CORS_ALLOWED_ORIGINS`. Quem usa credenciais pessoais do Poisson deve entrar sempre por HTTPS, desde o primeiro acesso.

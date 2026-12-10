@@ -7,9 +7,10 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { useT } from "../i18n";
 
+import { MemberEmailForm } from "./member-email-form";
 import { GeneratedPasswordNotice, type PasswordReminder } from "./generated-password-notice";
 
-type Props = { onSignIn: (user: User, reminder?: PasswordReminder) => Promise<void>; firstLogin?: boolean; handoff?: boolean } | { onChanged: () => void };
+type Props = { onSignIn: (user: User, reminder?: PasswordReminder) => Promise<void>; firstLogin?: boolean; emailCodeLogin?: boolean; handoff?: boolean } | { onChanged: () => void };
 type Step = { kind: "initial" } | { kind: "existing"; identifier: string }
   | { kind: "first-change"; identifier: string; temporary: string };
 
@@ -18,9 +19,12 @@ export function AppPasswordForm(props: Props) {
   const changing = "onChanged" in props;
   const [step, setStep] = useState<Step>({ kind: "initial" });
   const [busy, setBusy] = useState(false);
+  const [loginMethod, setLoginMethod] = useState<"email" | "password">("email");
+  const [identifierDraft, setIdentifierDraft] = useState("");
   const [handoff, setHandoff] = useState<{ user: User; reminder: PasswordReminder } | null>(null);
   const [error, setError] = useState("");
-  const starting = !changing && props.firstLogin && step.kind === "initial";
+  const emailCodeLogin = !changing && props.emailCodeLogin;
+  const starting = !changing && !emailCodeLogin && props.firstLogin && step.kind === "initial";
   const settingPassword = changing || step.kind === "first-change";
 
   if (!api.passwordTransportAvailable() || (changing && api.getToken())) {
@@ -74,7 +78,7 @@ export function AppPasswordForm(props: Props) {
       setStep({ kind: "initial" });
       await signIn(result.user, result.mustChangePassword ? {} : undefined);
     } catch {
-      setError(t(($) => $.member.failed));
+      setError(emailCodeLogin ? t(($) => $.member.email_password_failed) : t(($) => $.member.failed));
     } finally {
       setBusy(false);
     }
@@ -87,13 +91,20 @@ export function AppPasswordForm(props: Props) {
     }} />;
   }
 
+  if (emailCodeLogin && loginMethod === "email") {
+    return <MemberEmailForm defaultEmail={identifierDraft} onUsePassword={(email) => {
+      setIdentifierDraft(email);
+      setLoginMethod("password");
+    }} onSignIn={signIn} />;
+  }
+
   return (
     <form key={step.kind} method="post" onSubmit={submit} className="space-y-4 ph-no-capture">
       <fieldset disabled={busy} className="space-y-4">
         {!changing && (
-          <label className="grid gap-2">{t(($) => $.member.identifier)}
-            <Input name="identifier" autoComplete="username" autoCapitalize="none" spellCheck={false} required
-              defaultValue={"identifier" in step ? step.identifier : ""} readOnly={"identifier" in step} />
+          <label className="grid gap-2">{emailCodeLogin ? t(($) => $.common.email) : t(($) => $.member.identifier)}
+            <Input name="identifier" type={emailCodeLogin ? "email" : "text"} autoComplete="username" autoCapitalize="none" spellCheck={false} required
+              defaultValue={"identifier" in step ? step.identifier : identifierDraft} readOnly={"identifier" in step} />
           </label>
         )}
         {changing && (
@@ -110,6 +121,16 @@ export function AppPasswordForm(props: Props) {
         <Button type="submit" className={changing ? undefined : "w-full"}>
           {starting ? t(($) => $.signin.continue) : step.kind === "first-change" ? t(($) => $.member.set_signin) : changing ? t(($) => $.member.change) : t(($) => $.member.signin)}
         </Button>
+        {emailCodeLogin && step.kind === "initial" && (
+          <Button type="button" variant="outline" className="w-full" onClick={(event) => {
+            const identifier = String(new FormData(event.currentTarget.form ?? undefined).get("identifier") ?? "").trim();
+            setIdentifierDraft(identifier.includes("@") ? identifier : "");
+            setError("");
+            setLoginMethod("email");
+          }}>
+            {t(($) => $.member.email_code_login)}
+          </Button>
+        )}
         {step.kind === "existing" && (
           <Button type="button" className="w-full" variant="ghost" onClick={() => {
             setStep({ kind: "initial" });

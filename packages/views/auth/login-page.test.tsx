@@ -76,6 +76,8 @@ vi.mock("@multica/core/api", () => ({
     passwordTransportAvailable: vi.fn(() => true),
     changePassword: vi.fn(),
     getToken: vi.fn(),
+    sendMemberCode: vi.fn(),
+    verifyMemberCode: vi.fn(),
     startPasswordLogin: vi.fn(),
     finishFirstPassword: vi.fn(),
     loginWithPassword: vi.fn(),
@@ -116,7 +118,7 @@ describe("LoginPage", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.clearAllMocks();
-    configStore.setState({ passwordAuth: false, passwordFirstLogin: false, allowSignup: true });
+    configStore.setState({ passwordAuth: false, passwordFirstLogin: false, passwordEmailCode: false, allowSignup: true });
     mockAuthState.user = null;
     mockAuthState.expired = false;
     mockAuthState.accessNotAllowed = false;
@@ -157,6 +159,55 @@ describe("LoginPage", () => {
     expect(mockSendCode).not.toHaveBeenCalled();
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it("opens with email verification when both sign-in methods are enabled", async () => {
+    configStore.setState({ passwordAuth: true, passwordFirstLogin: true, passwordEmailCode: true, allowSignup: false });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const account = { id: "member", email: "member@example.test" } as Awaited<ReturnType<typeof api.finishFirstPassword>>;
+    vi.mocked(api.verifyMemberCode).mockResolvedValueOnce({ user: account, mustChangePassword: true });
+    mockApiListWorkspaces.mockResolvedValue([]);
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    await user.type(screen.getByLabelText("Email"), account.email);
+    await user.click(screen.getByRole("button", { name: "Send code" }));
+    expect(api.sendMemberCode).toHaveBeenCalledWith(account.email);
+    await user.type(screen.getByLabelText("6-digit code"), "314159");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(api.verifyMemberCode).toHaveBeenCalledWith(account.email, "314159", undefined);
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.startPasswordLogin).not.toHaveBeenCalled();
+  });
+
+  it("carries the address between methods and checks an existing password directly", async () => {
+    configStore.setState({ passwordAuth: true, passwordFirstLogin: true, passwordEmailCode: true, allowSignup: false });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const address = "member@example.test";
+    const account = { id: "member", email: address } as Awaited<ReturnType<typeof api.finishFirstPassword>>;
+    vi.mocked(api.loginWithPassword).mockRejectedValueOnce(new Error("invalid credentials"))
+      .mockResolvedValueOnce({ user: account, mustChangePassword: false });
+    mockApiListWorkspaces.mockResolvedValue([]);
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+
+    await user.type(screen.getByLabelText("Email"), address);
+    await user.click(screen.getByRole("button", { name: "Use password instead" }));
+    expect(screen.getByLabelText("Email")).toHaveValue(address);
+    await user.type(screen.getByLabelText("Password"), "wrong");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("For your first sign-in, use an email code");
+    await user.click(screen.getByRole("button", { name: "Sign in with an email code" }));
+    expect(screen.getByLabelText("Email")).toHaveValue(address);
+    await user.click(screen.getByRole("button", { name: "Use password instead" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+    await user.type(screen.getByLabelText("Password"), "member password");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(api.loginWithPassword).toHaveBeenCalledWith(address, "member password");
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
+    expect(api.startPasswordLogin).not.toHaveBeenCalled();
+    expect(api.sendMemberCode).not.toHaveBeenCalled();
   });
 
   it.each([true, false])("requires first change before CLI consent (new=%s)", async (fresh) => {
@@ -255,7 +306,7 @@ describe("LoginPage", () => {
       cliCallback={mode === "cli" ? { url: "http://127.0.0.1:44321/callback", state: "example" } : undefined} />);
     await user.type(screen.getByLabelText("Email or username"), "member");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(screen.getByRole("dialog")).toHaveTextContent("generated");
+    expect(await screen.findByRole("dialog")).toHaveTextContent("generated");
     expect(mockAuthState.user).toBeNull();
     expect(mockApiIssueCliToken).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Continue" }));

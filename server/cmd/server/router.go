@@ -483,6 +483,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		AllowSignup:                    os.Getenv("ALLOW_SIGNUP") != "false",
 		AllowedEmails:                  splitAndTrim(os.Getenv("ALLOWED_EMAILS")),
 		AllowedEmailDomains:            splitAndTrim(os.Getenv("ALLOWED_EMAIL_DOMAINS")),
+		MemberCodeDomains:              splitAndTrim(os.Getenv("MULTICA_MEMBER_CODE_DOMAINS")),
 		DisableWorkspaceCreation:       os.Getenv("DISABLE_WORKSPACE_CREATION") == "true",
 		WorkspaceCreationAllowedEmails: splitAndTrim(os.Getenv("WORKSPACE_CREATION_ALLOWED_EMAILS")),
 		VCSIntegrationEnabled:          os.Getenv("MULTICA_VCS_INTEGRATION_ENABLED") == "true",
@@ -1761,8 +1762,13 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	siteStarSpinRL := middleware.RateLimit(rdb, envPositiveInt("RATE_LIMIT_SITE_STAR_SPIN", 40), time.Minute, trustedProxies)
 	if auth.PasswordMode() {
 		r.With(authVerifyRL).Post("/auth/password/login", h.PasswordLogin)
-		r.With(authRL).Post("/auth/password/start", h.StartPasswordHandle)
-		r.With(authVerifyRL).Post("/auth/password/first-change", h.CompletePasswordHandle)
+		if auth.PasswordEmailMode() {
+			r.With(authRL).Post("/auth/password/send-code", h.SendMemberCode)
+			r.With(authVerifyRL).Post("/auth/password/verify-code", h.VerifyMemberCode)
+		} else {
+			r.With(authRL).Post("/auth/password/start", h.StartPasswordHandle)
+			r.With(authVerifyRL).Post("/auth/password/first-change", h.CompletePasswordHandle)
+		}
 	} else {
 		r.With(authRL).Post("/auth/send-code", h.SendCode)
 		r.With(authVerifyRL).Post("/auth/verify-code", h.VerifyCode)
