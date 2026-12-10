@@ -363,6 +363,16 @@ export function gateMissingArtifacts(
     .map((stage) => stage.id);
 }
 
+/**
+ * A stage may be dispatched only after the gate it depends on is approved
+ * (MULT-46): the requirement breakdown cannot start until the feature list is
+ * confirmed, so an unready dependency blocks dispatch instead of running early.
+ */
+export function canDispatch(state: PipelineState, stageId: PipelineStageId): boolean {
+  const stage = stageOf(stageId);
+  return !stage.requires || Boolean(state.gates[stage.requires]);
+}
+
 /** What a human can do next, in pipeline order. */
 export function nextActions(state: PipelineState): PipelineAction[] {
   const actions: PipelineAction[] = [];
@@ -370,7 +380,7 @@ export function nextActions(state: PipelineState): PipelineAction[] {
   for (const stage of PIPELINE_STAGES) {
     if (stage.id === "coverage") continue;
     const status = stageStatus(state, stage.id);
-    const unlocked = !stage.requires || Boolean(state.gates[stage.requires]);
+    const unlocked = canDispatch(state, stage.id);
     if (status === "pending" && unlocked) actions.push({ kind: "dispatch", stage: stage.id });
     // A gate that reviews several parallel stages opens only once every one of
     // them has delivered, so the UI final draft cannot carry the 4A gate alone.
@@ -570,13 +580,14 @@ function stageContract(stageId: PipelineStageId, ctx: PipelineContext): string {
           : "输入产物：4A 架构 Doc",
         "",
         "任务",
-        `1. 逐个确认过的一级特性，把特性拆成可独立验收的二级需求，创建为对应特性子 Issue 的子 Issue。`,
-        "2. 回到 PRD 的「验收标准」清单，为每条标准补上对应子任务的 mention 链接，格式：`[MULT-12](mention://issue/MULT-12)`。",
-        "3. 覆盖率组件会校验「验收标准 ↔ 子任务」，每条标准至少要被一个子任务覆盖。",
+        `1. 逐个确认过的一级特性，把特性拆成可独立验收的二级产品需求，创建为对应特性子 Issue 的子 Issue（parent_id 指向该特性）。`,
+        "2. 每个一级特性至少拆出一条二级需求；二级需求下再挂实现任务，不要跨层嵌套。",
+        "3. 回到 PRD 的「验收标准」清单，为每条标准补上对应二级需求的 mention 链接，格式：`[MULT-12](mention://issue/MULT-12)`。",
+        "4. 覆盖率组件会校验「验收标准 ↔ 二级需求」，每条标准至少要被一个二级需求覆盖。",
         "",
         "产物登记（必须原样评论到本 Issue）",
         "<!-- pipeline:artifact stage=breakdown -->",
-        "子任务：已创建 N 个子 Issue",
+        "子任务：已创建 N 个二级需求子 Issue",
       ].join("\n");
     default:
       throw new Error(`阶段 ${stageId} 由平台自动执行，无需派发`);
@@ -697,6 +708,51 @@ export function featureListProblems(
       problems.push(`${child.identifier} 挂在另一特性下：特性清单只能有一级`);
     } else if (parent && parent !== rootIssueId) {
       problems.push(`${child.identifier} 未挂在根需求项下`);
+    }
+  }
+  return problems;
+}
+
+/** A second-level product requirement, as the granularity gate reads it. */
+export interface RequirementListItem {
+  id: string;
+  identifier: string;
+  title: string;
+  parent_issue_id: string | null;
+}
+
+/**
+ * What keeps the requirement split from being confirmed (MULT-46): every
+ * second-level product requirement must hang under a first-level feature, and
+ * every feature must have at least one. A requirement parented to the root or
+ * to another requirement is at the wrong level and would break the coverage
+ * check that reads this level.
+ */
+export function requirementListProblems(
+  features: readonly FeatureListItem[],
+  requirements: readonly RequirementListItem[],
+): string[] {
+  if (features.length === 0) return ["特性清单为空：请先确认一级特性"];
+  if (requirements.length === 0) return ["需求清单为空：请先把特性拆成二级需求"];
+  const featureIds = new Set(features.map((feature) => feature.id));
+  const requirementIds = new Set(requirements.map((requirement) => requirement.id));
+  const problems: string[] = [];
+  const featuresWithRequirements = new Set<string>();
+  for (const requirement of requirements) {
+    const parent = requirement.parent_issue_id;
+    if (!parent) {
+      problems.push(`${requirement.identifier} 没有父特性：二级需求必须挂在一级特性下`);
+    } else if (requirementIds.has(parent)) {
+      problems.push(`${requirement.identifier} 挂在另一需求下：二级需求只能挂在一级特性下`);
+    } else if (!featureIds.has(parent)) {
+      problems.push(`${requirement.identifier} 未挂在一级特性下`);
+    } else {
+      featuresWithRequirements.add(parent);
+    }
+  }
+  for (const feature of features) {
+    if (!featuresWithRequirements.has(feature.id)) {
+      problems.push(`${feature.identifier} 还没有二级需求`);
     }
   }
   return problems;

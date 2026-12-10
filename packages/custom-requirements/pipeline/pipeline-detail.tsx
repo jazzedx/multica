@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useWorkspaceId } from "@multica/core/hooks";
 import {
   childIssuesOptions,
@@ -9,6 +9,7 @@ import {
   issueTimelineOptions,
   useCreateComment,
 } from "@multica/core/issues";
+import { childrenByParentsOptions } from "@multica/core/issues/queries";
 import { docDetailOptions, docTreeOptions, useCreateDocFolder } from "@multica/core/docs";
 import { agentListOptions } from "@multica/core/workspace/queries";
 import { issueRouteRef, useWorkspacePaths, useWorkspaceSlug } from "@multica/core/paths";
@@ -38,6 +39,7 @@ import {
   missingRolesForStage,
   nextActions,
   pipelinePath,
+  requirementListProblems,
   resolvePipelineAgents,
   resolvePipelineFolders,
   returnComment,
@@ -57,6 +59,7 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
   const wsId = useWorkspaceId();
   const slug = useWorkspaceSlug();
   const paths = useWorkspacePaths();
+  const queryClient = useQueryClient();
   const { data: issue } = useQuery(issueDetailOptions(wsId, issueId));
   const { data: timeline } = useQuery(issueTimelineOptions(issueId));
   const { data: children } = useQuery(childIssuesOptions(wsId, issueId));
@@ -74,6 +77,20 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
     [timeline],
   );
   const subIssues = useMemo(() => children ?? [], [children]);
+  // The second level: each confirmed feature's own children are its product
+  // requirements (MULT-46). Fetch them in one batched read, keyed by a sorted,
+  // deduplicated id list so the cache stays stable across renders.
+  const featureIds = useMemo(
+    () => [...new Set(subIssues.map((child) => child.id))].sort(),
+    [subIssues],
+  );
+  const { data: requirementGroups } = useQuery(
+    childrenByParentsOptions(wsId, featureIds, queryClient),
+  );
+  const requirements = useMemo(
+    () => (requirementGroups ? [...requirementGroups.values()].flat() : []),
+    [requirementGroups],
+  );
   const state = useMemo(
     () => derivePipelineState({ comments, childIssueCount: subIssues.length }),
     [comments, subIssues.length],
@@ -115,6 +132,10 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
     () => featureListProblems(subIssues, issue?.id ?? issueId),
     [subIssues, issue?.id, issueId],
   );
+  const requirementProblems = useMemo(
+    () => requirementListProblems(subIssues, requirements),
+    [subIssues, requirements],
+  );
 
   const blockedReasons = useMemo(() => {
     const reasons: Record<string, string> = {};
@@ -136,8 +157,15 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
         reasons["gate:feature_list"] = featureProblems[0]!;
       }
     }
+    // The granularity gate only passes once every feature has a requirement
+    // hanging under it at the second level (MULT-46).
+    if (actions.some((action) => action.kind === "gate" && action.gate === "granularity")) {
+      if (requirementProblems.length > 0) {
+        reasons["gate:granularity"] = requirementProblems[0]!;
+      }
+    }
     return reasons;
-  }, [actions, agents, featureProblems]);
+  }, [actions, agents, featureProblems, requirementProblems]);
 
   const prdDocId = state.artifacts.prd?.docId;
   const { data: prd } = useQuery({
@@ -146,8 +174,8 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
   });
   const coverage = subIssueCoverage(subIssues);
   const featureTree = useMemo(
-    () => featureRows(subIssues, issue?.id ?? issueId),
-    [subIssues, issue?.id, issueId],
+    () => featureRows([...subIssues, ...requirements], issue?.id ?? issueId),
+    [subIssues, requirements, issue?.id, issueId],
   );
   const criteria = useMemo(
     () => acceptanceCoverage(parseAcceptanceCriteria(prd?.content ?? ""), subIssues),
