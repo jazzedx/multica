@@ -424,14 +424,20 @@ var (
 // surfaced each project repo so two projects using the same URL don't leak refs
 // into each other.
 type workspaceState struct {
-	workspaceID     string
-	runtimeIDs      []string
-	reposVersion    string // stored for future use: skip refresh when version unchanged
-	allowedRepoURLs map[string]struct{}
-	taskRepoURLs    map[string]struct{}
-	taskRepoRefs    map[string]map[string]string // taskID -> repo URL -> checkout ref
-	settings        json.RawMessage              // workspace settings (JSONB)
-	repoRefreshMu   contextLock
+	workspaceID       string
+	runtimeIDs        []string
+	reposVersion      string // stored for future use: skip refresh when version unchanged
+	allowedRepoURLs   map[string]struct{}
+	taskRepoURLs      map[string]struct{}
+	taskRepoRefs      map[string]map[string]string // taskID -> repo URL -> checkout ref
+	// taskReviewCommits holds, per task, the commit that task is pinned to (the
+	// reviewed PR head). It is repo-agnostic on purpose: the server resolves one
+	// SHA per issue, and the checkout handler only uses it for a repo whose
+	// cache can actually resolve it. Cleared with taskRepoRefs when the run
+	// ends, so a later run on the same issue cannot inherit a stale target.
+	taskReviewCommits map[string]string
+	settings          json.RawMessage // workspace settings (JSONB)
+	repoRefreshMu     contextLock
 	// coAuthorPublishMu serializes publication of the Co-authored-by verdict
 	// for this workspace. Unlike the fields above it is NOT guarded by
 	// Daemon.mu: it exists precisely so the verdict can be read and written as
@@ -3668,9 +3674,51 @@ func (d *Daemon) clearTaskRepoRefs(workspaceID, taskID string) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if ws, ok := d.workspaces[workspaceID]; ok && ws.taskRepoRefs != nil {
-		delete(ws.taskRepoRefs, taskID)
+	if ws, ok := d.workspaces[workspaceID]; ok {
+		if ws.taskRepoRefs != nil {
+			delete(ws.taskRepoRefs, taskID)
+		}
+		if ws.taskReviewCommits != nil {
+			delete(ws.taskReviewCommits, taskID)
+		}
 	}
+}
+
+// registerTaskReviewCommit records the commit a task is pinned to — the head of
+// the pull request under review — so a checkout this run creates can start
+// there instead of at whatever the repo cache holds for the default branch.
+// Empty is a no-op: an issue with no linked PR keeps the default-branch path.
+func (d *Daemon) registerTaskReviewCommit(workspaceID, taskID, commit string) {
+	taskID = strings.TrimSpace(taskID)
+	commit = strings.TrimSpace(commit)
+	if taskID == "" || commit == "" {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	ws, ok := d.workspaces[workspaceID]
+	if !ok {
+		return
+	}
+	if ws.taskReviewCommits == nil {
+		ws.taskReviewCommits = make(map[string]string, 1)
+	}
+	ws.taskReviewCommits[taskID] = commit
+}
+
+// taskReviewCommit returns the commit this task is pinned to, or "".
+func (d *Daemon) taskReviewCommit(workspaceID, taskID string) string {
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" {
+		return ""
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	ws, ok := d.workspaces[workspaceID]
+	if !ok || ws.taskReviewCommits == nil {
+		return ""
+	}
+	return strings.TrimSpace(ws.taskReviewCommits[taskID])
 }
 
 // waitBackgroundSyncs blocks until every background sync started by
@@ -8485,6 +8533,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// `multica repo checkout` would reject project-only URLs that aren't also
 	// bound at the workspace level.
 	d.registerTaskRepos(task.WorkspaceID, task.ID, task.Repos)
+	d.registerTaskReviewCommit(task.WorkspaceID, task.ID, task.ReviewSHA)
 	defer d.clearTaskRepoRefs(task.WorkspaceID, task.ID)
 
 	entry, ok := d.agents()[provider]
