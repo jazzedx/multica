@@ -115,6 +115,15 @@ type Task struct {
 	ModelOverride                 string                 `json:"model_override,omitempty"` // claim-time snapshot of the agent's persistent OpenClaw model override
 	ConnectedApps                 []ConnectedAppData     `json:"connected_apps,omitempty"` // per-run app capabilities mounted through runtime MCP overlays
 	Repos                         []RepoData             `json:"repos,omitempty"`
+	// ReviewSHA is the commit this run is pinned to: the head of the pull
+	// request under review, empty when the issue has no linked PR. The server
+	// has always resolved it for the reviewer-loop dedup (TEN-356) but never
+	// sent it, so a review run's worktree started at whatever the repo cache
+	// held for the default branch — normally behind the delivery — and the
+	// agent spent its turn fetching and materializing the tree before it could
+	// review anything. Absent on servers that predate the field, which leaves
+	// every checkout on the old default-branch path.
+	ReviewSHA                     string                 `json:"review_sha,omitempty"`
 	ProjectID                     string                 `json:"project_id,omitempty"`                       // active project for this task, when present
 	ProjectTitle                  string                 `json:"project_title,omitempty"`                    // human-readable project title for context injection
 	ProjectDescription            string                 `json:"project_description,omitempty"`              // durable project-level context injected into the brief
