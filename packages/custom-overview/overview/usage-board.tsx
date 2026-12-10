@@ -182,31 +182,63 @@ function TimeTiles({ summary, coverage }: { summary: RunTimeSummary; coverage: s
   );
 }
 
+const TREND_PLOT_HEIGHT = 148;
+
 function BarTrend({
   label,
   points,
-  barClass,
+  color,
+  formatValue,
 }: {
   label: string;
   points: Array<{ date: string; value: number; title: string }>;
-  barClass: string;
+  color: string;
+  formatValue: (value: number) => string;
 }) {
-  const max = Math.max(1, ...points.map((point) => point.value));
+  const max = Math.max(0, ...points.map((point) => point.value));
+  const levels = [1, 0.75, 0.5, 0.25, 0];
   return (
-    <div>
-      {/* The plot has a definite height so each bar's percentage resolves.
-          A percentage on a content-sized flex item collapses to nothing. */}
-      <div className="flex h-36 items-stretch gap-0.5" role="img" aria-label={label}>
-        {points.map((point) => {
-          const percent = point.value > 0 ? Math.max(2, (point.value / max) * 100) : 0;
-          return (
-            <div key={point.date} className="flex h-full min-w-0 flex-1 items-end" title={point.title}>
-              <span className={cn("block w-full rounded-t-sm", barClass)} style={{ height: `${percent}%` }} />
-            </div>
-          );
-        })}
+    <div role="img" aria-label={label}>
+      <div className="flex gap-2">
+        <div className="relative w-14 shrink-0" style={{ height: TREND_PLOT_HEIGHT }}>
+          {levels.map((level) => (
+            <span
+              key={level}
+              className={cn(
+                "absolute right-0 text-[10px] leading-none tabular-nums text-muted-foreground",
+                level === 1 && "top-0",
+                level === 0 && "bottom-0",
+                level !== 1 && level !== 0 && "-translate-y-1/2",
+              )}
+              style={level === 1 || level === 0 ? undefined : { top: `${(1 - level) * 100}%` }}
+            >
+              {formatValue(max * level)}
+            </span>
+          ))}
+        </div>
+        <div className="relative min-w-0 flex-1" style={{ height: TREND_PLOT_HEIGHT }}>
+          {levels.map((level) => (
+            <div
+              key={level}
+              className="pointer-events-none absolute inset-x-0 border-t border-border/70"
+              style={{ top: `${(1 - level) * 100}%` }}
+            />
+          ))}
+          <div className="absolute inset-0 flex items-end gap-1 px-0.5">
+            {points.map((point) => {
+              const height = max > 0 && point.value > 0
+                ? Math.max(3, Math.round((point.value / max) * TREND_PLOT_HEIGHT))
+                : 0;
+              return (
+                <div key={point.date} className="flex h-full min-w-0 flex-1 items-end" title={point.title}>
+                  <span className="block w-full rounded-t-sm" style={{ height, backgroundColor: color }} />
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
-      <div className="mt-1 flex gap-0.5">
+      <div className="mt-1 flex gap-1 pl-16">
         {points.map((point) => (
           <span key={point.date} className="min-w-0 flex-1 truncate text-center text-[9px] text-muted-foreground">
             {point.date.slice(5)}
@@ -236,7 +268,8 @@ function TimeTrendCard({ points, noData }: { points: DailyTimePoint[]; noData: b
         ) : (
           <BarTrend
             label={t(($) => $.usage_time_trend)}
-            barClass="bg-success/80"
+            color="var(--chart-2)"
+            formatValue={(value) => formatDuration(Math.round(value))}
             points={points.map((point) => ({
               date: point.date,
               value: point.seconds,
@@ -667,7 +700,8 @@ function TrendCard({ points, noData }: { points: ReturnType<typeof dailyTrend>; 
         ) : (
           <BarTrend
             label={t(($) => $.usage_trend)}
-            barClass="bg-info/80"
+            color="var(--chart-1)"
+            formatValue={formatTokenCount}
             points={points.map((point) => ({
               date: point.date,
               value: point.tokens,
