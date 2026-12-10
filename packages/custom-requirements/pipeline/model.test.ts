@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { DocFolder, DocTree } from "@multica/core/types";
 import {
+  ARCHITECTURE_FOLDER_TITLE,
   DESIGN_FOLDER_TITLE,
   PIPELINE_GATES,
   PIPELINE_STAGES,
@@ -11,6 +12,7 @@ import {
   dispatchComment,
   firstDocMention,
   gateComment,
+  gateMissingArtifacts,
   hasArtifact,
   missingRolesForStage,
   nextActions,
@@ -53,6 +55,7 @@ const context: PipelineContext = {
     prd: { id: "doc-prd", title: "导出报表 PRD" },
     uiDraft: { id: "doc-ui-draft", title: "导出报表 交互草案" },
     uiFinal: { id: "doc-ui-final", title: "导出报表 UI 终稿" },
+    architecture: { id: "doc-4a", title: "导出报表 4A 架构" },
   },
 };
 
@@ -71,12 +74,13 @@ function folder(over: Partial<DocFolder>): DocFolder {
 }
 
 describe("stage and gate catalog", () => {
-  it("keeps the confirmed order: 调研 → PRD ∥ 交互草案 → UI 终稿 → 需求拆解 → 覆盖率校验", () => {
+  it("keeps the confirmed order: 调研 → PRD ∥ 交互草案 → UI 终稿 ∥ 4A 架构 → 需求拆解 → 覆盖率校验", () => {
     expect(PIPELINE_STAGES.map((stage) => stage.id)).toEqual([
       "research",
       "prd",
       "ui_draft",
       "ui_final",
+      "architecture",
       "breakdown",
       "coverage",
     ]);
@@ -92,6 +96,7 @@ describe("stage and gate catalog", () => {
     expect(PIPELINE_STAGES.find((s) => s.id === "research")?.gate).toBe("materials");
     expect(PIPELINE_STAGES.find((s) => s.id === "prd")?.gate).toBe("scope");
     expect(PIPELINE_STAGES.find((s) => s.id === "ui_final")?.gate).toBe("interface");
+    expect(PIPELINE_STAGES.find((s) => s.id === "architecture")?.gate).toBe("interface");
     expect(PIPELINE_STAGES.find((s) => s.id === "breakdown")?.gate).toBe("granularity");
   });
 
@@ -103,8 +108,15 @@ describe("stage and gate catalog", () => {
     expect(prd?.parallelGroup).toBe(uiDraft?.parallelGroup);
   });
 
-  it("holds the UI final draft until the PRD scope gate is approved", () => {
-    expect(PIPELINE_STAGES.find((s) => s.id === "ui_final")?.requires).toBe("scope");
+  it("holds the UI final draft and the 4A architecture until the PRD scope gate is approved", () => {
+    const uiFinal = PIPELINE_STAGES.find((s) => s.id === "ui_final");
+    const architecture = PIPELINE_STAGES.find((s) => s.id === "architecture");
+    expect(uiFinal?.requires).toBe("scope");
+    expect(architecture?.requires).toBe("scope");
+    expect(architecture?.role).toBe("architect");
+    // The two run side by side, and the interface gate reviews both.
+    expect(architecture?.parallelGroup).toBe(uiFinal?.parallelGroup);
+    expect(architecture?.gate).toBe("interface");
     expect(PIPELINE_STAGES.find((s) => s.id === "breakdown")?.requires).toBe("interface");
   });
 });
@@ -316,7 +328,36 @@ describe("next actions", () => {
       { content: "<!-- pipeline:dispatch stage=ui_draft -->" },
       { content: "<!-- pipeline:gate gate=scope -->" },
     ]);
-    expect(nextActions(afterScope)).toEqual([{ kind: "dispatch", stage: "ui_final" }]);
+    // UI 终稿与 4A 架构同时解锁，两者并行推进。
+    expect(nextActions(afterScope)).toEqual([
+      { kind: "dispatch", stage: "ui_final" },
+      { kind: "dispatch", stage: "architecture" },
+    ]);
+  });
+
+  it("does not offer the interface gate until both the UI final draft and the 4A architecture are registered", () => {
+    const started = [
+      { content: "<!-- pipeline:artifact stage=research -->\n调研：[r](mention://doc/d0)" },
+      { content: "<!-- pipeline:gate gate=materials -->" },
+      { content: "<!-- pipeline:artifact stage=prd -->\nPRD：[p](mention://doc/dp)" },
+      { content: "<!-- pipeline:artifact stage=ui_draft -->\n交互草案：[u](mention://doc/du)" },
+      { content: "<!-- pipeline:gate gate=scope -->" },
+    ];
+    const onlyUi = parsePipelineState([
+      ...started,
+      { content: "<!-- pipeline:artifact stage=ui_final -->\nUI 终稿：[x](mention://doc/d1)" },
+    ]);
+    expect(gateMissingArtifacts(onlyUi, "interface")).toEqual(["architecture"]);
+    // The UI final draft cannot carry the interface gate for the missing 4A.
+    expect(nextActions(onlyUi)).toEqual([{ kind: "dispatch", stage: "architecture" }]);
+
+    const both = parsePipelineState([
+      ...started,
+      { content: "<!-- pipeline:artifact stage=ui_final -->\nUI 终稿：[x](mention://doc/d1)" },
+      { content: "<!-- pipeline:artifact stage=architecture -->\n4A 架构：[y](mention://doc/d2)" },
+    ]);
+    expect(gateMissingArtifacts(both, "interface")).toEqual([]);
+    expect(nextActions(both)).toEqual([{ kind: "gate", gate: "interface" }]);
   });
 
   it("ends with the granularity gate and then no action at all", () => {
@@ -349,7 +390,7 @@ describe("progress", () => {
   it("reports no progress and the first stage as current on an empty pipeline", () => {
     expect(pipelineProgress(parsePipelineState([]))).toEqual({
       done: 0,
-      total: 6,
+      total: 7,
       ratio: 0,
       currentStageId: "research",
     });
@@ -363,8 +404,8 @@ describe("progress", () => {
     ]);
     expect(pipelineProgress(state)).toEqual({
       done: 1,
-      total: 6,
-      ratio: 1 / 6,
+      total: 7,
+      ratio: 1 / 7,
       currentStageId: "prd",
     });
   });
@@ -381,8 +422,8 @@ describe("progress", () => {
       childIssueCount: 1,
     });
     expect(pipelineProgress(state)).toEqual({
-      done: 6,
-      total: 6,
+      done: 7,
+      total: 7,
       ratio: 1,
       currentStageId: null,
     });
@@ -412,6 +453,18 @@ describe("stage contracts", () => {
     const content = dispatchComment("ui_draft", context);
     expect(content).toContain("[@Designer](mention://agent/a-designer)");
     expect(content).toContain("不等 PRD 定稿");
+  });
+
+  it("asks the architect for the four-part 4A document in the architecture folder", () => {
+    const content = dispatchComment("architecture", context);
+    expect(content).toContain("<!-- pipeline:dispatch stage=architecture -->");
+    expect(content).toContain("[@Architect](mention://agent/a-architect)");
+    expect(content).toContain(ARCHITECTURE_FOLDER_TITLE);
+    expect(content).toContain("业务架构");
+    expect(content).toContain("应用架构");
+    expect(content).toContain("数据架构");
+    expect(content).toContain("技术架构");
+    expect(content).toContain("<!-- pipeline:artifact stage=architecture -->");
   });
 
   it("asks the architect to hang sub-issues under the requirement and cite them in the PRD", () => {
@@ -446,11 +499,13 @@ describe("gate comments", () => {
     expect(content).toContain("[@Designer](mention://agent/a-designer)");
   });
 
-  it("approves the interface and dispatches the breakdown", () => {
+  it("approves the interface after reviewing both the UI final draft and the 4A architecture", () => {
     const content = gateComment("interface", context);
     expect(content).toContain("<!-- pipeline:gate gate=interface -->");
     expect(content).toContain("<!-- pipeline:dispatch stage=breakdown -->");
     expect(content).toContain("[@Architect](mention://agent/a-architect)");
+    expect(content).toContain("[导出报表 UI 终稿](mention://doc/doc-ui-final)");
+    expect(content).toContain("[导出报表 4A 架构](mention://doc/doc-4a)");
   });
 
   it("approves the granularity and dispatches nothing further", () => {
@@ -477,6 +532,10 @@ describe("missing agents", () => {
       missingRolesForStage("prd", { ...agents, productManager: undefined }),
     ).toEqual(["productManager"]);
     expect(missingRolesForStage("coverage", {})).toEqual([]);
+    // The 4A stage needs the architect seat; a missing agent is reported, never created.
+    expect(missingRolesForStage("architecture", { ...agents, architect: undefined })).toEqual([
+      "architect",
+    ]);
   });
 
   it("names every role a gate unlocks", () => {
@@ -531,6 +590,7 @@ describe("folders and agents", () => {
       folder({ id: "f-research", title: "调研", parentId: "f-pool" }),
       folder({ id: "f-prd", title: "PRD", parentId: "f-pool" }),
       folder({ id: "f-design", title: DESIGN_FOLDER_TITLE, parentId: "f-pool" }),
+      folder({ id: "f-arch", title: ARCHITECTURE_FOLDER_TITLE, parentId: "f-pool" }),
       folder({ id: "f-other", title: "调研", parentId: null }),
     ],
     docs: [],
@@ -542,7 +602,16 @@ describe("folders and agents", () => {
       research: expect.objectContaining({ id: "f-research" }),
       prd: expect.objectContaining({ id: "f-prd" }),
       design: expect.objectContaining({ id: "f-design" }),
+      architecture: expect.objectContaining({ id: "f-arch" }),
     });
+  });
+
+  it("leaves the architecture folder unresolved until the 4A stage creates it on demand", () => {
+    const withoutArch: DocTree = {
+      folders: tree.folders.filter((entry) => entry.title !== ARCHITECTURE_FOLDER_TITLE),
+      docs: [],
+    };
+    expect(resolvePipelineFolders(withoutArch).architecture).toBeUndefined();
   });
 
   it("resolves nothing when the workspace was never seeded", () => {

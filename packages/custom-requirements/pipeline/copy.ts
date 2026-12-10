@@ -11,7 +11,7 @@ export const PIPELINE_COPY = {
   hero: {
     badge: "智能体驱动 · 人工门禁",
     title: "需求流水线",
-    subtitle: "调研 → PRD ∥ 交互草案 → UI 终稿 → 需求拆解 → 覆盖率校验",
+    subtitle: "调研 → PRD ∥ 交互草案 → UI 终稿 ∥ 4A 架构 → 需求拆解 → 覆盖率校验",
     description:
       "每个阶段由对应智能体产出产物，人工门禁把关；产物之间用 mention 互链，全程可追溯。",
   },
@@ -43,6 +43,7 @@ export const PIPELINE_COPY = {
     dispatching: "派发中…",
     submitting: "提交中…",
     missingAgent: "工作区缺少智能体：",
+    missingAgentHint: "，请指派后再派发（不会自动创建）",
     failed: "操作失败：",
   },
   start: {

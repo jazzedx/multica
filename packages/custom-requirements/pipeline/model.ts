@@ -9,11 +9,15 @@ import {
 /** The folder the interaction / UI design docs live in, under 需求池. */
 export const DESIGN_FOLDER_TITLE = "设计";
 
+/** The folder the 4A architecture doc lives in; created on demand by the 4A stage. */
+export const ARCHITECTURE_FOLDER_TITLE = "架构设计";
+
 export type PipelineStageId =
   | "research"
   | "prd"
   | "ui_draft"
   | "ui_final"
+  | "architecture"
   | "breakdown"
   | "coverage";
 
@@ -86,6 +90,16 @@ export const PIPELINE_STAGES: readonly PipelineStage[] = [
     parallelGroup: 3,
   },
   {
+    id: "architecture",
+    title: "4A 架构",
+    summary: "Architect 与 UI 终稿并行产出业务 / 应用 / 数据 / 技术四部分架构文档",
+    role: "architect",
+    artifactLabel: "4A 架构 Doc",
+    gate: "interface",
+    requires: "scope",
+    parallelGroup: 3,
+  },
+  {
     id: "breakdown",
     title: "需求拆解",
     summary: "Architect 拆出子任务挂到需求项下，并回填验收标准",
@@ -122,9 +136,9 @@ export const PIPELINE_GATES: readonly PipelineGate[] = [
   },
   {
     id: "interface",
-    title: "门禁 3 · 评审界面",
+    title: "门禁 3 · 评审界面与架构",
     action: "评审通过",
-    summary: "人确认 UI 终稿，才进入需求拆解",
+    summary: "人同时评审 UI 终稿与 4A 架构，两者都确认后才进入需求拆解",
   },
   {
     id: "granularity",
@@ -268,15 +282,41 @@ export function actionKey(action: PipelineAction): string {
   return action.kind === "dispatch" ? `dispatch:${action.stage}` : `gate:${action.gate}`;
 }
 
+/** The stages a gate reviews: every stage that names it as its gate. */
+export function stagesGatedBy(gateId: PipelineGateId): PipelineStage[] {
+  return PIPELINE_STAGES.filter((stage) => stage.gate === gateId);
+}
+
+/** The stages of a gate whose product is not registered yet; empty when it may be approved. */
+export function gateMissingArtifacts(
+  state: PipelineState,
+  gateId: PipelineGateId,
+): PipelineStageId[] {
+  return stagesGatedBy(gateId)
+    .filter((stage) => !hasArtifact(state, stage.id))
+    .map((stage) => stage.id);
+}
+
 /** What a human can do next, in pipeline order. */
 export function nextActions(state: PipelineState): PipelineAction[] {
   const actions: PipelineAction[] = [];
+  const offeredGates = new Set<PipelineGateId>();
   for (const stage of PIPELINE_STAGES) {
     if (stage.id === "coverage") continue;
     const status = stageStatus(state, stage.id);
     const unlocked = !stage.requires || Boolean(state.gates[stage.requires]);
     if (status === "pending" && unlocked) actions.push({ kind: "dispatch", stage: stage.id });
-    if (status === "delivered" && stage.gate) actions.push({ kind: "gate", gate: stage.gate });
+    // A gate that reviews several parallel stages opens only once every one of
+    // them has delivered, so the UI final draft cannot carry the 4A gate alone.
+    if (
+      status === "delivered" &&
+      stage.gate &&
+      !offeredGates.has(stage.gate) &&
+      gateMissingArtifacts(state, stage.gate).length === 0
+    ) {
+      offeredGates.add(stage.gate);
+      actions.push({ kind: "gate", gate: stage.gate });
+    }
   }
   return actions;
 }
@@ -322,6 +362,7 @@ export interface PipelineContext {
     prd?: DocRef;
     uiDraft?: DocRef;
     uiFinal?: DocRef;
+    architecture?: DocRef;
   };
 }
 
@@ -409,6 +450,23 @@ function stageContract(stageId: PipelineStageId, ctx: PipelineContext): string {
         "",
         registrationBlock("ui_final", "UI 终稿"),
       ].join("\n");
+    case "architecture":
+      return [
+        `${agentMention(agent)} 请执行需求流水线 **${stage.title}** 阶段（与 UI 终稿并行，不等 UI 终稿）。`,
+        "",
+        `需求项：${ctx.issueIdentifier}`,
+        ctx.artifacts.prd ? `输入产物：${docMention(ctx.artifacts.prd)}` : "输入产物：PRD Doc",
+        ctx.artifacts.research
+          ? `输入产物：${docMention(ctx.artifacts.research)}`
+          : "输入产物：调研 Doc（见本 Issue 评论）",
+        "",
+        "任务",
+        `1. 在「${POOL_FOLDER_TITLE} / ${ARCHITECTURE_FOLDER_TITLE}」目录下新建《${ctx.topic} 4A 架构》Doc；目录不存在时先创建。`,
+        "2. 文档必须包含四部分：业务架构（角色、流程、边界）、应用架构（模块、接口、依赖）、数据架构（数据流、存储、口径）、技术架构（技术栈、部署、约束）。",
+        "3. 每部分写清关键决策与取舍，并链接回 PRD 与本需求项。",
+        "",
+        registrationBlock("architecture", "4A 架构"),
+      ].join("\n");
     case "breakdown":
       return [
         `${agentMention(agent)} 请执行需求流水线 **${stage.title}** 阶段。`,
@@ -418,6 +476,9 @@ function stageContract(stageId: PipelineStageId, ctx: PipelineContext): string {
         ctx.artifacts.uiFinal
           ? `输入产物：${docMention(ctx.artifacts.uiFinal)}`
           : "输入产物：UI 终稿 Doc",
+        ctx.artifacts.architecture
+          ? `输入产物：${docMention(ctx.artifacts.architecture)}`
+          : "输入产物：4A 架构 Doc",
         "",
         "任务",
         `1. 把需求拆成可独立验收的子任务，创建为本需求项（${ctx.issueIdentifier}）的子 Issue。`,
@@ -463,8 +524,13 @@ export function gateComment(gateId: PipelineGateId, ctx: PipelineContext): strin
   if (gateId === "scope" && ctx.artifacts.prd) {
     lines.push("", `已定稿的 PRD：${docMention(ctx.artifacts.prd)}`);
   }
-  if (gateId === "interface" && ctx.artifacts.uiFinal) {
-    lines.push("", `已确认的 UI 终稿：${docMention(ctx.artifacts.uiFinal)}`);
+  if (gateId === "interface") {
+    if (ctx.artifacts.uiFinal) {
+      lines.push("", `已确认的 UI 终稿：${docMention(ctx.artifacts.uiFinal)}`);
+    }
+    if (ctx.artifacts.architecture) {
+      lines.push("", `已确认的 4A 架构：${docMention(ctx.artifacts.architecture)}`);
+    }
   }
 
   for (const stage of unlocked) {
@@ -578,6 +644,8 @@ export interface PipelineFolders {
   research?: DocFolder;
   prd?: DocFolder;
   design?: DocFolder;
+  /** Created on demand when the 4A stage first runs, so it may be missing. */
+  architecture?: DocFolder;
 }
 
 /** The seeded 需求池 folders; empty when the workspace was never seeded. */
@@ -588,7 +656,13 @@ export function resolvePipelineFolders(tree: DocTree | undefined): PipelineFolde
   if (!pool) return {};
   const child = (title: string) =>
     tree?.folders.find((folder) => folder.title === title && folder.parentId === pool.id);
-  return { pool, research: child(RESEARCH_FOLDER_TITLE), prd: child(PRD_FOLDER_TITLE), design: child(DESIGN_FOLDER_TITLE) };
+  return {
+    pool,
+    research: child(RESEARCH_FOLDER_TITLE),
+    prd: child(PRD_FOLDER_TITLE),
+    design: child(DESIGN_FOLDER_TITLE),
+    architecture: child(ARCHITECTURE_FOLDER_TITLE),
+  };
 }
 
 const ROLE_BY_AGENT_NAME: Record<string, PipelineAgentRole> = {
