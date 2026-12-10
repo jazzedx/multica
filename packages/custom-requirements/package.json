@@ -12,6 +12,7 @@
     "./model": "./model.ts",
     "./coverage-panel": "./coverage-panel.tsx",
     "./pipeline": "./pipeline/index.ts",
+    "./project-entry": "./project-entry/index.ts",
     "./collab": "./collab/index.ts",
     "./dispatch": "./dispatch/index.ts"
   },
