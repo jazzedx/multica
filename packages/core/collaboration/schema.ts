@@ -82,6 +82,15 @@ const CollaborationUnattachedSchema = z
   })
   .loose();
 
+const CollaborationIssueDurationSchema = z
+  .object({
+    agent_ms: z.number().default(0),
+    human_ms: z.number().default(0),
+    runtime_ms: z.number().default(0),
+    queue_ms: z.number().default(0),
+  })
+  .loose();
+
 export const CollaborationSchema = z
   .object({
     window_hours: z.number().default(24),
@@ -89,6 +98,7 @@ export const CollaborationSchema = z
     issues: z.array(CollaborationIssueSchema),
     runs: z.array(CollaborationRunSchema),
     unattached: z.array(CollaborationUnattachedSchema).default([]),
+    issue_durations: z.record(z.string(), CollaborationIssueDurationSchema).default({}),
     truncated: z.boolean().default(false),
   })
   .loose();
@@ -197,12 +207,22 @@ export interface CollaborationUnattachedRuns {
   failed: number;
 }
 
+/** Task-board stats: agent work, human confirm wait, runtime wait, queue. */
+export interface CollaborationIssueDuration {
+  agent_ms: number;
+  human_ms: number;
+  runtime_ms: number;
+  queue_ms: number;
+}
+
 export interface Collaboration {
   window_hours: number;
   generated_at: string;
   issues: CollaborationIssue[];
   runs: CollaborationRun[];
   unattached: CollaborationUnattachedRuns[];
+  /** Per-issue duration bands for board stats; empty when omitted by an older server. */
+  issue_durations: Record<string, CollaborationIssueDuration>;
   /** A server cap dropped runs or issues. */
   truncated: boolean;
 }

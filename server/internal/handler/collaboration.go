@@ -38,6 +38,8 @@ type CollaborationResponse struct {
 	// nothing, quick creates. It is the workspace's count: one squad's
 	// snapshot leaves it empty.
 	Unattached []CollaborationUnattachedRuns `json:"unattached"`
+	// IssueDurations holds board stats time in four bands per visible issue.
+	IssueDurations map[string]CollaborationIssueDuration `json:"issue_durations,omitempty"`
 	// Truncated is set when a cap dropped runs, backlog issues or tree rows.
 	Truncated bool `json:"truncated"`
 }
@@ -421,6 +423,15 @@ func (h *Handler) GetCollaboration(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if len(visibleIDs) > 0 {
+		durations, err := h.collaborationIssueDurations(r.Context(), wsUUID, issues, drawn, visibleIssue, now)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to build issue durations")
+			return
+		}
+		resp.IssueDurations = durations
+	}
+
 	resp.Truncated = truncated
 
 	// Runs with no issue are counted for the workspace, not for one squad.

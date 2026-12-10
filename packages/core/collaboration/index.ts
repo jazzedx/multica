@@ -10,6 +10,7 @@ export { collaborationKeys, invalidateCollaborationQueries } from "./keys";
 export type {
   Collaboration,
   CollaborationIssue,
+  CollaborationIssueDuration,
   CollaborationRun,
   CollaborationRunSource,
   CollaborationUnattachedRuns,
