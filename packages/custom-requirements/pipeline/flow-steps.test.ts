@@ -15,7 +15,7 @@ describe("flowSteps", () => {
     expect(steps.map((step) => step.stages.map((stage) => stage.id))).toEqual([
       ["research"],
       ["prd", "ui_draft"],
-      ["ui_final"],
+      ["ui_final", "architecture"],
       ["breakdown"],
       ["coverage"],
     ]);
