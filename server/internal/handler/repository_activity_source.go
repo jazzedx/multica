@@ -28,6 +28,10 @@ type repositorySource struct {
 	relayConnection       *db.VcsConnection
 	relayMember           string
 	relayError            error
+	// personalConnection is a direct code host that acts as each member, so the
+	// token is the requesting member's own binding rather than the connection's.
+	personalConnection *db.VcsConnection
+	personalToken      string
 }
 
 func repositoryURL(raw string) (*url.URL, bool) {
@@ -129,6 +133,11 @@ func repositorySources(ws db.Workspace, conns []db.VcsConnection, insts []db.Git
 				if v.base != "" {
 					v.tokenCiphertext = conn.AccessTokenEncrypted
 					v.Status = "unconfigured"
+					if conn.AuthMode == "personal" {
+						// The connection holds no token of its own: each member
+						// binds theirs, so readiness is per requesting member.
+						v.personalConnection = &conn
+					}
 					if vcsReady && v.tokenCiphertext != "" {
 						v.Status = "ready"
 					}
@@ -214,6 +223,18 @@ func (h *Handler) activitySources(w http.ResponseWriter, r *http.Request) ([]rep
 			s.Status = "ready"
 		}
 	}
+	for i := range sources {
+		s := &sources[i]
+		if s.personalConnection == nil || !h.isVCSAvailable() || isMachineCredentialActor(r) {
+			continue
+		}
+		_, token, ok, err := h.codeHostIdentity(r.Context(), *s.personalConnection, member.UserID.String())
+		if err != nil || !ok || strings.TrimSpace(token) == "" {
+			continue
+		}
+		s.personalToken = strings.TrimSpace(token)
+		s.Status = "ready"
+	}
 	return sources, wsID, true
 }
 func (h *Handler) activityClient(ctx context.Context, v repositorySource) (repoactivity.Client, func(), error) {
@@ -230,6 +251,10 @@ func (h *Handler) activityClient(ctx context.Context, v repositorySource) (repoa
 		return client, done, err
 	}
 	if v.Provider != "github" {
+		if v.personalToken != "" {
+			c.Token = v.personalToken
+			return c, done, nil
+		}
 		token, err := h.openVCSSecret(v.tokenCiphertext)
 		if err != nil || strings.TrimSpace(token) == "" {
 			return c, done, repoactivity.ErrDenied
