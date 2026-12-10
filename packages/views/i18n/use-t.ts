@@ -150,3 +150,12 @@ function useTranslationShared(ns?: string) {
 }
 
 export const useT = useTranslationShared as unknown as typeof useTranslation;
+
+/** Drop memoized `t` for a namespace after its resource bundle is merged in place (e.g. boards HMR). */
+export function invalidateTranslationNamespace(i18n: I18n, namespace: string) {
+  const store = stores.get(i18n);
+  if (!store) return;
+  store.fixedT.delete(namespace);
+  store.revision += 1;
+  for (const listener of store.listeners) listener();
+}

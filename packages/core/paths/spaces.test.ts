@@ -27,6 +27,8 @@ describe("spaceForPath", () => {
     [ws.skills(), "team"],
     [ws.appDetail("gmail"), "team"],
     [ws.usage(), "team"],
+    [ws.boards(), "boards"],
+    [ws.overview(), "boards"],
     [ws.repositoryActivity("r1", "abc"), "repositories"],
     [ws.serverDetail("s1"), "servers"],
     [ws.chatSession("c-1"), "chat"],

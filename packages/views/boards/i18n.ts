@@ -1,8 +1,13 @@
 "use client";
 
-import { useT } from "../i18n";
+import { invalidateTranslationNamespace, useT } from "../i18n";
 import en from "./locales/en.json";
 import zhHans from "./locales/zh-Hans.json";
+
+let boardsBundlesDigest = "";
+function boardsBundlesSignature() {
+  return JSON.stringify(BOARDS_BUNDLES);
+}
 
 // The boards' copy is its own namespace, kept beside the module instead of in
 // the shared locale files. It is written in English and Simplified Chinese;
@@ -27,11 +32,15 @@ export function useBoardsT() {
   const { i18n } = translation;
   // Outside an I18nProvider there is no instance to add to. Asked per
   // language: instances can share one language's resources and not another's.
-  if (typeof i18n.hasResourceBundle === "function") {
+  if (typeof i18n.addResourceBundle === "function") {
+    const signature = boardsBundlesSignature();
+    const bundleChanged = signature !== boardsBundlesDigest;
     for (const [language, bundle] of Object.entries(BOARDS_BUNDLES)) {
-      if (!i18n.hasResourceBundle(language, BOARDS_NAMESPACE)) {
-        i18n.addResourceBundle(language, BOARDS_NAMESPACE, bundle);
-      }
+      i18n.addResourceBundle(language, BOARDS_NAMESPACE, bundle, true, true);
+    }
+    if (bundleChanged) {
+      boardsBundlesDigest = signature;
+      invalidateTranslationNamespace(i18n, BOARDS_NAMESPACE);
     }
   }
   return translation;

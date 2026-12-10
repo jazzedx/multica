@@ -336,7 +336,7 @@ interface PanelLinkProps {
   /** End of the row: a count, a status, a tag. */
   trailing?: React.ReactNode;
   /** Runs before navigation, e.g. to select a list scope the page reads. */
-  onNavigate?: () => void;
+  onNavigate?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
   onContextMenu?: React.MouseEventHandler<HTMLAnchorElement>;
   /** Rendered beside the link, inside the row's list item: a right-click menu,
    *  which must not nest inside the anchor. */
