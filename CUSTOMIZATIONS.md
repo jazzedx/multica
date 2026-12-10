@@ -175,6 +175,7 @@ Seams in upstream files:
 | `apps/web/app/[workspaceSlug]/(dashboard)/requirements/new/page.tsx` | one-line route re-export of the pipeline page | Low. Own route. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/requirements/pipeline/page.tsx` | one-line route re-export of the pipeline page | Low. Own route. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/requirements/pipeline/[issueId]/page.tsx` | thin client route rendering `RequirementPipelineDetail` | Low. Own route. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/collab/[issueId]/page.tsx` | thin client route rendering `RequirementWorkbench` | Low. Own route. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | render `RequirementCoveragePanel` above `IssueDetailRoute` | Low. The panel renders nothing for an issue that is not a requirement. |
 
 Rules of thumb, unchanged: customization logic stays in the custom packages;
