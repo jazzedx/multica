@@ -160,7 +160,7 @@ function asGateId(value: string | undefined): PipelineGateId | null {
 // The pipeline keeps no state of its own: every stage product and every gate
 // decision is a comment on the requirement issue, carrying a machine-readable
 // marker. The page reads the timeline and derives where the pipeline stands.
-const ARTIFACT_MARKER = /<!--\s*pipeline:artifact\s+stage=([a-z_]+)\s*-->/g;
+const ARTIFACT_MARKER = /<!--\s*pipeline:artifact\s+stage=([a-z_]+)(?:\s+kind=([a-z_]+))?\s*-->/g;
 const GATE_MARKER = /<!--\s*pipeline:gate\s+gate=([a-z_]+)\s*-->/g;
 const DISPATCH_MARKER = /<!--\s*pipeline:dispatch\s+stage=([a-z_]+)\s*-->/g;
 /**
@@ -201,6 +201,9 @@ export function parsePipelineState(
       for (const match of content.matchAll(ARTIFACT_MARKER)) {
         const stage = asStageId(match[1]);
         if (!stage) continue;
+        // A stage may register more than one document (MULT-43's PRD + UED);
+        // this page keeps the one that is the stage's own product.
+        if (match[2] && match[2] !== stage) continue;
         const doc = DOC_MENTION.exec(content);
         state.artifacts[stage] = doc ? { docId: doc[2], title: doc[1] } : {};
       }

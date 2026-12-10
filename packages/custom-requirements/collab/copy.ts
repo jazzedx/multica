@@ -126,6 +126,11 @@ export const COLLAB_COPY = {
       history: "最近一次决定",
       upstream: "待确认的步骤",
       gatekeeper: "把关人",
+      scopeTitle: "范围门禁产物",
+      scopePrd: "PRD",
+      scopeUed: "UED",
+      scopeCount: (count: number) => (count > 0 ? `已登记 ${count} 份` : "未登记"),
+      scopeHint: "PRD 与 UED 各一份，挂在根需求项而非每个特性；两者都登记后才能通过。",
       gatekeeperOrigin: {
         lead: "项目负责人",
         creator: "需求创建人",

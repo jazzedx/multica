@@ -134,6 +134,14 @@ describe("comment marker parsing", () => {
     expect(state.artifacts.prd).toEqual({ docId: "doc-2", title: "v2" });
   });
 
+  it("keeps the PRD registration when the product stage also registers a UED", () => {
+    const state = parsePipelineState([
+      { content: "<!-- pipeline:artifact stage=prd kind=prd -->\nPRD：[v1](mention://doc/doc-1)" },
+      { content: "<!-- pipeline:artifact stage=prd kind=ued -->\nUED：[v1](mention://doc/doc-2)" },
+    ]);
+    expect(state.artifacts.prd).toEqual({ docId: "doc-1", title: "v1" });
+  });
+
   it("ignores an artifact example inside our own instruction comment", () => {
     const state = parsePipelineState([
       {

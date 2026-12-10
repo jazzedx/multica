@@ -1,5 +1,6 @@
 import { flowChain, gatesLocking, isStepUnlocked, setStepHandler, stepOf } from "./config";
 import { dispatchKey, stepEntryCommand } from "./dispatch";
+import { isPrdStep, scopeArtifactInstruction } from "./scope";
 import type { AdapterDispatchResult } from "../dispatch/adapter";
 import { COLLAB_COPY } from "./copy";
 import type {
@@ -144,7 +145,9 @@ export function stepInstructions(step: FlowStep, briefTitle: string | null): Dis
   return {
     inputs: briefTitle ? `${COLLAB_COPY.panel.stepConfig.briefInput}${briefTitle}` : COLLAB_COPY.panel.stepConfig.noBriefInput,
     scope: step.summary,
-    constraints: "",
+    // The product step owes two documents on the root issue; its agent gets
+    // the registration contract, so the scope gate can check them.
+    constraints: isPrdStep(step) ? scopeArtifactInstruction(step.id) : "",
     acceptance: step.expectedOutputs.map((output) => `${COLLAB_COPY.panel.stepConfig.expected}${output}`).join("\n"),
   };
 }
