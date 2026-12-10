@@ -206,7 +206,10 @@ function isDone(issue: Pick<Issue, "status" | "status_category">): boolean {
   return issue.status === "done";
 }
 
-/** 覆盖率 = 已完成子任务 / 全部子任务. */
+/**
+ * 完成度 = 已完成 / 全部。覆盖率校验不再用它判定覆盖，只用它表示实现任务的
+ * 完成进度（MULT-47）。
+ */
 export function subIssueCoverage(children: readonly Issue[]): SubIssueCoverage {
   const done = children.filter(isDone).length;
   return {
@@ -237,7 +240,7 @@ function refsIn(text: string): string[] {
 }
 
 /**
- * The checklist under the PRD's 验收标准 heading, with the sub-issues each
+ * The checklist under the PRD's 验收标准 heading, with the issues each
  * criterion mentions. A criterion without a mention is not covered, which is
  * what the coverage panel reports.
  */
@@ -264,11 +267,11 @@ export function parseAcceptanceCriteria(prdContent: string): AcceptanceCriterion
 }
 
 export interface AcceptanceCoverageItem extends AcceptanceCriterion {
-  /** The mentioned sub-issues that exist under this requirement. */
-  issues: Issue[];
-  /** At least one mentioned sub-issue exists. */
+  /** The second-level requirement items this criterion mentions. */
+  requirements: Issue[];
+  /** At least one mentioned requirement item exists under this requirement. */
   covered: boolean;
-  /** Every mentioned sub-issue is done. */
+  /** Every mentioned requirement item is done. */
   done: boolean;
 }
 
@@ -276,21 +279,71 @@ function matchesRef(issue: Issue, ref: string): boolean {
   return issue.id === ref || issue.identifier.toLowerCase() === ref.toLowerCase();
 }
 
+/**
+ * 验收标准的覆盖判定只认二级产品需求 item（特性的子 Issue）：每条标准至少要被
+ * 一个二级需求 mention 才算覆盖，实现任务不参与判定（MULT-47）。
+ */
 export function acceptanceCoverage(
   criteria: readonly AcceptanceCriterion[],
-  children: readonly Issue[],
+  requirements: readonly Issue[],
 ): AcceptanceCoverageItem[] {
   return criteria.map((criterion) => {
-    const issues = criterion.refs
-      .map((ref) => children.find((child) => matchesRef(child, ref)))
-      .filter((issue): issue is Issue => !!issue);
+    const matched = criterion.refs
+      .map((ref) => requirements.find((requirement) => matchesRef(requirement, ref)))
+      .filter((requirement): requirement is Issue => !!requirement);
     return {
       ...criterion,
-      issues,
-      covered: issues.length > 0,
-      done: issues.length > 0 && issues.every(isDone),
+      requirements: matched,
+      covered: matched.length > 0,
+      done: matched.length > 0 && matched.every(isDone),
     };
   });
+}
+
+export interface RequirementCoverageItem {
+  /** A second-level product requirement under the requirement being viewed. */
+  issue: Issue;
+  /** Acceptance criteria that mention this requirement item. */
+  criteria: string[];
+  /** At least one acceptance criterion mentions this requirement item. */
+  covered: boolean;
+}
+
+/**
+ * 从需求 item 一侧看覆盖：每个二级需求是否被某条验收标准 mention。未被任何
+ * 标准覆盖的 item 会在面板里单独列出，并链接回该 item，便于定位补齐（MULT-47）。
+ */
+export function requirementCoverage(
+  criteria: readonly AcceptanceCriterion[],
+  requirements: readonly Issue[],
+): RequirementCoverageItem[] {
+  return requirements.map((issue) => {
+    const matched = criteria
+      .filter((criterion) => criterion.refs.some((ref) => matchesRef(issue, ref)))
+      .map((criterion) => criterion.text);
+    return { issue, criteria: matched, covered: matched.length > 0 };
+  });
+}
+
+export interface CoverageReport {
+  /** Coverage of each acceptance criterion by requirement items. */
+  criteria: AcceptanceCoverageItem[];
+  /** Coverage of each requirement item by acceptance criteria. */
+  requirements: RequirementCoverageItem[];
+  /** Task completion; tasks never decide coverage (MULT-47). */
+  tasks: SubIssueCoverage;
+}
+
+export function coverageReport(
+  criteria: readonly AcceptanceCriterion[],
+  requirements: readonly Issue[],
+  tasks: readonly Issue[],
+): CoverageReport {
+  return {
+    criteria: acceptanceCoverage(criteria, requirements),
+    requirements: requirementCoverage(criteria, requirements),
+    tasks: subIssueCoverage(tasks),
+  };
 }
 
 const DOC_MENTION = /mention:\/\/doc\/([^)\s]+)/;

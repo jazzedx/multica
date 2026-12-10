@@ -123,7 +123,7 @@ export const PIPELINE_STAGES: readonly PipelineStage[] = [
   {
     id: "coverage",
     title: "覆盖率校验",
-    summary: "自动校验每条验收标准是否被子任务覆盖",
+    summary: "自动校验每条验收标准是否被二级需求覆盖，任务只标完成度",
     role: null,
     artifactLabel: null,
     gate: null,
@@ -648,7 +648,7 @@ export function gateComment(gateId: PipelineGateId, ctx: PipelineContext): strin
   if (gateId === "granularity") {
     lines.push(
       "",
-      "需求拆解已定稿。覆盖率组件会自动校验「验收标准 ↔ 子任务」，请在需求项页面查看校验结果。",
+      "需求拆解已定稿。覆盖率组件会自动校验「验收标准 ↔ 二级需求」，任务只标完成度。请在需求项页面查看校验结果。",
     );
   }
   return lines.join("\n");
