@@ -102,7 +102,7 @@ import { toast } from "sonner";
 import type { Issue, Squad, SquadHandoffMode, SquadMember, SquadMemberStatus, Agent, MemberWithUser } from "@multica/core/types";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { SquadBriefsSection, SquadHandoffSection } from "./squad-handoff-sections";
-import { squadBoardSearch } from "../../boards/board-views";
+import { taskBoardSearch } from "../../boards/board-views";
 import { useBoardsT } from "../../boards/i18n";
 
 const RECENT_WORK_LIMIT = 5;
@@ -456,7 +456,7 @@ export function SquadDetailPage() {
         <SquadMembersSection
           members={members}
           memberStatusById={memberStatusById}
-          runGraphHref={`${p.boards()}${squadBoardSearch(squad.id)}`}
+          runGraphHref={`${p.boards()}${taskBoardSearch()}`}
           canManage={canManage && !archived}
           isLeader={isLeader}
           isArchived={isArchived}
@@ -639,7 +639,7 @@ function SquadMembersSection({
       action={
         <>
           <ObjectSectionLink icon={Workflow} href={runGraphHref}>
-            {tBoards(($) => $.squad.title)}
+            {tBoards(($) => $.task.title)}
           </ObjectSectionLink>
           {canManage ? (
             <ObjectSectionAction icon={UserPlus} onClick={onAddMemberClick}>

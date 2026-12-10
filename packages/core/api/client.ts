@@ -4084,7 +4084,12 @@ export class ApiClient {
     const config = parseWithFallback<AppConfigResponse>(raw, AppConfigSchema, EMPTY_APP_CONFIG, {
       endpoint: "GET /api/config",
     });
-    this.passwordHttpAllowed = config.password_auth === true && config.password_http_allowed === true;
+    this.passwordHttpAllowed =
+      config.password_auth === true &&
+      (config.password_http_allowed === true ||
+        (typeof window !== "undefined" &&
+          window.location.protocol === "http:" &&
+          window.location.hostname === "localhost"));
     return config;
   }
 

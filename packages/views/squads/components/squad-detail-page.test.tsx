@@ -229,7 +229,7 @@ describe("SquadDetailPage", () => {
   it("links to the squad's run graph on the squads board, and draws none of its own", () => {
     renderPage();
     const link = within(section("Members")).getByRole("link", { name: "Run graph" });
-    expect(link).toHaveAttribute("href", "/acme/boards?view=squads&squad=sq-1");
+    expect(link).toHaveAttribute("href", "/acme/boards");
     expect(screen.getAllByRole("link", { name: "Run graph" })).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: "Run graph" })).toBeNull();
     // The page reads its roster and no collaboration snapshot: the board draws the graph.
