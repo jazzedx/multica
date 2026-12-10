@@ -1,10 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MulticaCollabAdapter } from "../dispatch/adapter";
 import { runWorkbenchEffect, settleThrownDispatch } from "./workbench-effects";
+import { gateReturnCommand } from "./materials";
 import { createDefaultFlow } from "./template";
+import type { DispatchCommand, FlowConfig, StepArtifact } from "./contract";
 import type { FlowPosition, WorkbenchAction } from "./workbench-state";
+import { withScopeGate } from "./scope";
 
-function makePorts(position: FlowPosition = { currentStep: null, approvedGates: [] }) {
+function makePorts(
+  position: FlowPosition = { currentStep: null, approvedGates: [] },
+  options: { config?: FlowConfig; artifacts?: readonly StepArtifact[] } = {},
+) {
   const adapter = {
     dispatch: vi.fn(),
     reconcile: vi.fn(),
@@ -46,8 +52,10 @@ function makePorts(position: FlowPosition = { currentStep: null, approvedGates: 
         saved.push({ statusKey, kind: handler?.kind ?? "none", id: handler?.id ?? null, instructions });
       },
       instructions: () => ({ research: "保留的调研说明" }),
-      config: () => createDefaultFlow({ member: { kind: "member", id: "u1" } }),
+      config: () => options.config ?? createDefaultFlow({ member: { kind: "member", id: "u1" } }),
       position: () => position,
+      artifacts: () => options.artifacts ?? [],
+      rework: (_gateId: string, _note: string): DispatchCommand | null => null,
     },
   };
 }
@@ -152,6 +160,68 @@ describe("门禁、验收与对话", () => {
     expect(calls).toEqual(["recordReturn:prd", "enterStep:research"]);
   });
 
+  it("退回后按新的 dispatch_key 重新派发被退回的步骤", async () => {
+    const { calls, ports } = makePorts({ currentStep: "research", approvedGates: [] });
+    const dispatched: string[] = [];
+    ports.rework = (gateId, note) => {
+      const command = gateReturnCommand({
+        config: createDefaultFlow({ member: { kind: "member", id: "u1" } }),
+        gateId,
+        parentIssueId: "root-uuid",
+        briefTitle: null,
+        note,
+        round: 1,
+      });
+      if (command) dispatched.push(command.dispatch_key);
+      return command;
+    };
+    const { sent, send } = collect();
+    await runWorkbenchEffect(
+      { type: "decide_gate", gateId: "materials", decision: "return", note: "纪要不全" },
+      ports,
+      send,
+    );
+    expect(dispatched).toEqual(["research.member-u1.rework1"]);
+    expect(calls).toEqual(["recordReturn:prd", "enterStep:research", "dispatch"]);
+    expect(sent).toEqual([
+      { type: "gate_settled", gateId: "materials", ok: true, error: null, rework: { status: "dispatched" } },
+    ]);
+  });
+
+  it("重新派发被拒绝时如实回报，退回本身仍然成立", async () => {
+    const { ports, adapterMock } = makePorts({ currentStep: "research", approvedGates: [] });
+    ports.rework = (): DispatchCommand => ({
+      parent_issue_id: "root-uuid",
+      source_step: "research",
+      title: "客户调研",
+      instructions: { inputs: "x", scope: "y", constraints: "退回原因：纪要不全", acceptance: "z" },
+      target: { kind: "member", id: "u1" },
+      stage: 1,
+      start_mode: "now",
+      expected_outputs: ["调研纪要"],
+      dispatch_key: "research.member-u1.rework1",
+    });
+    adapterMock.dispatch.mockImplementationOnce((async () => ({
+      status: "rejected",
+      error: { code: "invalid_target", message: "目标成员不在当前工作区" },
+    })) as never);
+    const { sent, send } = collect();
+    await runWorkbenchEffect(
+      { type: "decide_gate", gateId: "materials", decision: "return", note: "纪要不全" },
+      ports,
+      send,
+    );
+    expect(sent).toEqual([
+      {
+        type: "gate_settled",
+        gateId: "materials",
+        ok: true,
+        error: null,
+        rework: { status: "rejected", error: "目标成员不在当前工作区" },
+      },
+    ]);
+  });
+
   it("门禁写入失败时如实返回失败", async () => {
     const { ports } = makePorts();
     ports.post = async () => {
@@ -160,6 +230,47 @@ describe("门禁、验收与对话", () => {
     const { sent, send } = collect();
     await runWorkbenchEffect({ type: "decide_gate", gateId: "materials", decision: "approve", note: "" }, ports, send);
     expect(sent).toEqual([{ type: "gate_settled", gateId: "materials", ok: false, error: "无权限" }]);
+  });
+
+  it("范围门禁缺 PRD 或 UED 时拒绝通过，不写任何标记", async () => {
+    const config = withScopeGate(
+      createDefaultFlow({ prd: { kind: "squad", id: "squad-1" }, designer: { kind: "squad", id: "squad-1" } }),
+    );
+    const { posted, ports } = makePorts({ currentStep: "prd", approvedGates: ["materials"] }, { config });
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "decide_gate", gateId: "scope", decision: "approve", note: "" }, ports, send);
+    expect(posted).toEqual([]);
+    expect(sent).toMatchObject([
+      { type: "gate_settled", gateId: "scope", ok: false, error: expect.stringContaining("还没有在根需求项登记 PRD 产物") },
+    ]);
+  });
+
+  it("PRD 与 UED 各一份时才写入范围门禁通过标记", async () => {
+    const config = withScopeGate(
+      createDefaultFlow({ prd: { kind: "squad", id: "squad-1" }, designer: { kind: "squad", id: "squad-1" } }),
+    );
+    const artifacts: StepArtifact[] = [
+      { step: "prd", title: "支付 PRD", docId: "doc-prd", kind: "prd" },
+      { step: "prd", title: "支付 UED", docId: "doc-ued", kind: "ued" },
+    ];
+    const { posted, ports } = makePorts({ currentStep: "prd", approvedGates: ["materials"] }, { config, artifacts });
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "decide_gate", gateId: "scope", decision: "approve", note: "范围确认" }, ports, send);
+    expect(posted[0]).toBe("/note\n<!-- pipeline:gate gate=scope -->\n\n人工门禁「范围确认」已通过。\n\n范围确认");
+    expect(sent).toEqual([{ type: "gate_settled", gateId: "scope", ok: true, error: null }]);
+  });
+
+  it("退回范围门禁把产品步骤交还给 PRD 环节", async () => {
+    const config = withScopeGate(
+      createDefaultFlow({ prd: { kind: "squad", id: "squad-1" }, designer: { kind: "squad", id: "squad-1" } }),
+    );
+    const { calls, ports } = makePorts({ currentStep: "ui_draft", approvedGates: ["materials"] }, { config });
+    await runWorkbenchEffect(
+      { type: "decide_gate", gateId: "scope", decision: "return", note: "范围没有写清导出能力" },
+      ports,
+      () => {},
+    );
+    expect(calls).toEqual(["recordReturn:ui_draft", "enterStep:prd"]);
   });
 
   it("验收通过适配器完成", async () => {

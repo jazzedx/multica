@@ -12,6 +12,7 @@ import { CollabNetwork, StepChain, selectionNodeId } from "./graph";
 import { STATUS_META, STATUS_ORDER, buildNetwork } from "./network";
 import { ChatPanel, InputsAndPeople, SidePanel } from "./side-panel";
 import type { ChatMessage } from "./panels";
+import type { Gatekeeper } from "./materials";
 import type { WorkbenchAction, WorkbenchState } from "./workbench-state";
 import type { CollabGraph } from "./contract";
 import type { WorkbenchDensity, WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
@@ -46,6 +47,8 @@ export interface CollabWorkbenchProps {
   setupIssues?: readonly string[];
   /** Overrides the Appearance setting; tests pass it to keep the output still. */
   animate?: boolean;
+  /** The person a gate waits for, from the root issue's project. */
+  gatekeeper?: Gatekeeper | null;
 }
 
 /**
@@ -65,6 +68,7 @@ export function CollabWorkbench({
   brief = null,
   setupIssues = [],
   animate,
+  gatekeeper = null,
 }: CollabWorkbenchProps) {
   const reduced = useReducedMotion();
   const moving = animate ?? !reduced;
@@ -214,7 +218,14 @@ export function CollabWorkbench({
         </Card>
 
         <aside className="order-2 min-w-0 lg:order-3" aria-label={COLLAB_COPY.panel.overviewTitle}>
-          <SidePanel state={state} graph={graph} snapshot={snapshot} directory={directory} dispatch={dispatch} />
+          <SidePanel
+            state={state}
+            graph={graph}
+            snapshot={snapshot}
+            directory={directory}
+            dispatch={dispatch}
+            gatekeeper={gatekeeper}
+          />
         </aside>
 
         <aside className="order-3 flex min-w-0 flex-col gap-4 lg:order-1" aria-label={COLLAB_COPY.inputs.title}>

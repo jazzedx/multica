@@ -101,6 +101,23 @@ export {
   validateDispatchCommand,
   type FieldIssue,
 } from "./dispatch";
+export {
+  SCOPE_ARTIFACT_KINDS,
+  SCOPE_GATE_ID,
+  SCOPE_GATE_SUMMARY,
+  SCOPE_GATE_TITLE,
+  artifactKind,
+  isPrdStep,
+  isScopeGate,
+  prdStepOf,
+  scopeApprovalProblems,
+  scopeArtifactInstruction,
+  scopeArtifacts,
+  scopeGateOf,
+  withScopeGate,
+  type ScopeArtifactKind,
+  type ScopeArtifactReport,
+} from "./scope";
 export { combineRunStatus, projectCollabGraph, runStatusFromTask, stepRunStatus } from "./projection";
 
 // The collaboration workbench (MULT-33). It builds on the contract and the

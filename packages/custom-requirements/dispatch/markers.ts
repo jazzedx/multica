@@ -14,7 +14,8 @@ const ACCEPT_MARKER = /<!--\s*collab:accept\s+step=([^\s]+)\s*-->/g;
 const RETURN_MARKER = /<!--\s*collab:return\s+from=([^\s]+)\s+to=([^\s]+)\s*-->/g;
 const RESOLVE_RETURN_MARKER = /<!--\s*collab:return-resolved\s+from=([^\s]+)\s+to=([^\s]+)\s*-->/g;
 const GATE_MARKER = /<!--\s*pipeline:gate\s+gate=([^\s]+)\s*-->/g;
-const ARTIFACT_MARKER = /<!--\s*pipeline:artifact\s+stage=([^\s]+)\s*-->/g;
+const ARTIFACT_MARKER =
+  /<!--\s*pipeline:artifact\s+stage=([^\s]+)(?:\s+kind=([A-Za-z0-9_-]+))?\s*-->/g;
 /**
  * A comment that quotes the registration format as an example (see
  * `pipeline/model.ts`) must not be read as a decision.
@@ -97,7 +98,7 @@ export function readRootMarkers(comments: readonly RootCommentLike[]): RootMarke
     if (!instructed) {
       for (const match of content.matchAll(ARTIFACT_MARKER)) {
         const step = markerId(match[1]);
-        if (step) markers.artifacts.push(stepArtifact(step, content));
+        if (step) markers.artifacts.push(stepArtifact(step, content.slice(match.index), match[2]));
       }
     }
     for (const match of content.matchAll(RETURN_MARKER)) {
@@ -118,7 +119,10 @@ export function readRootMarkers(comments: readonly RootCommentLike[]): RootMarke
   return markers;
 }
 
-function stepArtifact(step: string, content: string): StepArtifact {
+function stepArtifact(step: string, content: string, kind?: string): StepArtifact {
   const doc = DOC_MENTION.exec(content);
-  return doc?.[2] ? { step, title: doc[1] ?? step, docId: doc[2] } : { step, title: step };
+  const artifact: StepArtifact = doc?.[2]
+    ? { step, title: doc[1] ?? step, docId: doc[2] }
+    : { step, title: step };
+  return kind ? { ...artifact, kind } : artifact;
 }

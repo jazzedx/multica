@@ -161,6 +161,14 @@ describe("flowFromWorkflow", () => {
     ]);
   });
 
+  it("产品步骤要求 PRD 与 UED 两份产物，各一份挂在根需求项", () => {
+    const { config } = flowFromWorkflow(workflow(), STATUS_NAMES);
+    expect(config.steps.find((entry) => entry.id === "prd")?.expectedOutputs).toEqual([
+      "PRD 草案 Doc",
+      "UED 草案 Doc",
+    ]);
+  });
+
   it("每一步的 Handler 来自工作流本身", () => {
     const { config } = flowFromWorkflow(workflow(), STATUS_NAMES);
     expect(config.steps.map((entry) => entry.handler)).toEqual([
@@ -211,6 +219,21 @@ describe("collabSetupFromWorkflow", () => {
     expect(setup.squad.roles.leader).toEqual({ kind: "agent", id: LEADER_ID });
     expect(setup.squad.humanInSquad).toBe(true);
     expect(setup.issues).toEqual([]);
+  });
+
+  it("装配后带上范围门禁：PRD 之后、交互草案之前", () => {
+    const setup = collabSetupFromWorkflow({
+      workflow: workflow(),
+      statusNames: STATUS_NAMES,
+      directory: directory(),
+      requesterUserId: REQUESTER_USER,
+    });
+    expect(setup.config.gates.map((gate) => gate.id)).toEqual(["materials", "scope"]);
+    expect(setup.config.gates.find((gate) => gate.id === "scope")).toMatchObject({
+      title: "范围确认",
+      afterStep: "prd",
+      unlocks: ["ui_draft"],
+    });
   });
 
   it("把工作流的成员 userId 归一成页面的人员行 id", () => {

@@ -229,6 +229,21 @@ describe("projectCollabGraph", () => {
     expect(graph.nodes.filter((n) => n.kind === "artifact")).toHaveLength(1);
   });
 
+  it("shows the PRD and the UED as two products of the same step", () => {
+    const facts = {
+      ...snapshot().facts,
+      currentStep: "prd",
+      artifacts: [
+        { step: "prd", docId: "doc-prd", title: "导出报表 PRD", kind: "prd" },
+        { step: "prd", docId: "doc-ued", title: "导出报表 UED", kind: "ued" },
+      ],
+    };
+    const graph = projectCollabGraph(snapshot({ facts }));
+    const products = graph.nodes.filter((node) => node.kind === "artifact");
+    expect(products.map((node) => node.docId)).toEqual(["doc-prd", "doc-ued"]);
+    expect(products.every((node) => node.step === "prd")).toBe(true);
+  });
+
   it("drops a closed rework loop's open flag without removing the trail", () => {
     const facts = { ...snapshot().facts, currentStep: "prd", returns: [{ fromStep: "prd", toStep: "research", open: false }] };
     expect(edge(projectCollabGraph(snapshot({ facts })), "step:prd", "step:research")).toMatchObject({ kind: "return", open: false });

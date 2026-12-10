@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  SQUAD_ROLES,
   createDefaultFlow,
   createDispatchLedger,
   flowChain,
@@ -160,5 +161,11 @@ describe("validateFlowConfig", () => {
     expect(
       validateFlowConfig({ ...config, gates: [gate!, { ...gate!, id: "again", unlocks: ["ui_draft"] }] }).map((i) => i.path),
     ).toEqual(["gates[1].afterStep"]);
+  });
+});
+
+describe("squad seats", () => {
+  it("offers the architect seat next to the product roles", () => {
+    expect(SQUAD_ROLES).toContain("architect");
   });
 });
