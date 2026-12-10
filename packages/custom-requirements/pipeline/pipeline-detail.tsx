@@ -9,7 +9,7 @@ import {
   issueTimelineOptions,
   useCreateComment,
 } from "@multica/core/issues";
-import { docDetailOptions } from "@multica/core/docs";
+import { docDetailOptions, docTreeOptions, useCreateDocFolder } from "@multica/core/docs";
 import { agentListOptions } from "@multica/core/workspace/queries";
 import { issueRouteRef, useWorkspacePaths, useWorkspaceSlug } from "@multica/core/paths";
 import { AppLink } from "@multica/views/navigation";
@@ -24,6 +24,7 @@ import {
 import { FlowDiagram } from "./flow-diagram";
 import { PIPELINE_COPY } from "./copy";
 import {
+  ARCHITECTURE_FOLDER_TITLE,
   PIPELINE_STAGES,
   ROLE_AGENT_NAME,
   actionKey,
@@ -38,6 +39,7 @@ import {
   nextActions,
   pipelinePath,
   resolvePipelineAgents,
+  resolvePipelineFolders,
   returnComment,
   stageOf,
   stageRound,
@@ -59,6 +61,8 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
   const { data: timeline } = useQuery(issueTimelineOptions(issueId));
   const { data: children } = useQuery(childIssuesOptions(wsId, issueId));
   const { data: agentList } = useQuery(agentListOptions(wsId));
+  const { data: tree } = useQuery(docTreeOptions(wsId));
+  const createFolder = useCreateDocFolder();
   const createComment = useCreateComment(issueId);
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -75,6 +79,7 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
     [comments, subIssues.length],
   );
   const agents = useMemo(() => resolvePipelineAgents(agentList ?? []), [agentList]);
+  const folders = useMemo(() => resolvePipelineFolders(tree), [tree]);
   const brief = firstDocMention(issue?.description);
   const actions = useMemo(() => nextActions(state), [state]);
 
@@ -98,6 +103,9 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
         uiFinal: state.artifacts.ui_final?.docId
           ? { id: state.artifacts.ui_final.docId, title: state.artifacts.ui_final.title ?? "" }
           : undefined,
+        architecture: state.artifacts.architecture?.docId
+          ? { id: state.artifacts.architecture.docId, title: state.artifacts.architecture.title ?? "" }
+          : undefined,
       },
     }),
     [issue?.identifier, issue?.title, issueId, agents, brief, subIssues.length, state.artifacts],
@@ -118,7 +126,8 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
       if (missing.length > 0) {
         reasons[actionKey(action)] =
           PIPELINE_COPY.action.missingAgent +
-          missing.map((role) => ROLE_AGENT_NAME[role]).join("、");
+          missing.map((role) => ROLE_AGENT_NAME[role]).join("、") +
+          PIPELINE_COPY.action.missingAgentHint;
       }
     }
     // Confirming an incomplete or nested feature list is what the return is for.
@@ -149,6 +158,11 @@ export function RequirementPipelineDetail({ issueId }: { issueId: string }) {
     setBusyKey(actionKey(action));
     setError(null);
     try {
+      // The 4A stage files its document in an architecture folder that is not
+      // part of the seeded defaults; create it the first time that stage runs.
+      if (action.kind === "dispatch" && action.stage === "architecture" && folders.pool && !folders.architecture) {
+        await createFolder.mutateAsync({ title: ARCHITECTURE_FOLDER_TITLE, parentId: folders.pool.id });
+      }
       const content =
         action.kind === "dispatch"
           ? dispatchComment(action.stage, context)

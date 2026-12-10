@@ -50,9 +50,9 @@ export function isHandlerRef(value: unknown): value is HandlerRef {
 // Flow configuration
 
 /** Roles of the default Squad template; a step names the role that takes it. */
-export type SquadRole = "leader" | "prd" | "designer" | "member";
+export type SquadRole = "leader" | "prd" | "designer" | "architect" | "member";
 
-export const SQUAD_ROLES: readonly SquadRole[] = ["leader", "prd", "designer", "member"];
+export const SQUAD_ROLES: readonly SquadRole[] = ["leader", "prd", "designer", "architect", "member"];
 
 export interface FlowStep {
   /** Stable id; the defaults reuse the MULT-28 stage ids so old markers still read. */
@@ -329,6 +329,11 @@ export interface StepArtifact {
   step: string;
   title: string;
   docId?: string;
+  /**
+   * Which document of its step this is (`prd` / `ued`). Absent on markers
+   * written before MULT-43, so readers fall back to the title.
+   */
+  kind?: string;
 }
 
 /**

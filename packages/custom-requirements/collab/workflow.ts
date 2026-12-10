@@ -14,6 +14,7 @@ import type {
   SquadBinding,
 } from "./contract";
 import type { WorkbenchDirectory } from "./workbench-types";
+import { withScopeGate } from "./scope";
 
 /**
  * The requirement collaboration flow as Multica data (MULT-35).
@@ -60,9 +61,9 @@ export const COLLAB_WORKFLOW_SEED: readonly WorkflowStepSeed[] = [
   },
   {
     name: "PRD 草案",
-    summary: "PRD 角色把确认过的材料写成 PRD 草案",
+    summary: "PRD 角色把确认过的材料写成 PRD 与 UED 草案，各一份挂在根需求项",
     role: "squad",
-    expectedOutputs: ["PRD 草案 Doc"],
+    expectedOutputs: ["PRD 草案 Doc", "UED 草案 Doc"],
   },
   {
     name: "交互草案",
@@ -307,13 +308,13 @@ export function collabSetupFromWorkflow(input: {
 }): WorkflowSetup {
   const { workflow, statusNames, directory, requesterUserId } = input;
   const flow = flowFromWorkflow(workflow, statusNames);
-  const config: FlowConfig = {
+  const config: FlowConfig = withScopeGate({
     steps: flow.config.steps.map((step) => ({
       ...step,
       handler: canonicalHandler(step.handler, directory),
     })),
     gates: flow.config.gates,
-  };
+  });
   const issues = flow.unconfigured.map(
     (key) => `工作流步骤「${statusNames[key] ?? key}」尚未配置 Handler`,
   );

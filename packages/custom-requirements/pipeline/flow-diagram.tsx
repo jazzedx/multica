@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import {
+  Blocks,
   Check,
   CircleCheck,
   CircleDashed,
@@ -24,6 +25,7 @@ import {
   ROLE_AGENT_NAME,
   actionKey,
   gateOf,
+  gateMissingArtifacts,
   pipelineProgress,
   stageOf,
   stageStatus,
@@ -43,6 +45,7 @@ const STAGE_ICON: Record<PipelineStageId, IconComponent> = {
   prd: FileText,
   ui_draft: Palette,
   ui_final: Palette,
+  architecture: Blocks,
   features: ListTree,
   breakdown: ListChecks,
   coverage: ShieldCheck,
@@ -464,10 +467,7 @@ export function FlowDiagram({
   const activeGate = active.kind === "gate" ? active.gate : null;
   const gateApproved = activeGate ? Boolean(state.gates[activeGate]) : false;
   const gateUnlocked = activeGate
-    ? steps.some(
-        (step) =>
-          step.gate === activeGate && step.stages.some((stage) => stageStatus(state, stage.id) === "delivered"),
-      )
+    ? steps.some((step) => step.gate === activeGate) && gateMissingArtifacts(state, activeGate).length === 0
     : false;
 
   return (
@@ -522,9 +522,7 @@ export function FlowDiagram({
                 <Connector
                   gateId={gateId}
                   approved={Boolean(state.gates[gateId])}
-                  unlocked={(steps[index - 1]?.stages ?? []).some(
-                    (stage) => stageStatus(state, stage.id) === "delivered",
-                  )}
+                  unlocked={gateMissingArtifacts(state, gateId).length === 0}
                   passed={step.stages.some(
                     (stage) => stageStatus(state, stage.id) !== "pending",
                   )}

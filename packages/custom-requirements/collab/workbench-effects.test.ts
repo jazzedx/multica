@@ -3,10 +3,14 @@ import type { MulticaCollabAdapter } from "../dispatch/adapter";
 import { runWorkbenchEffect, settleThrownDispatch } from "./workbench-effects";
 import { gateReturnCommand } from "./materials";
 import { createDefaultFlow } from "./template";
-import type { DispatchCommand } from "./contract";
+import type { DispatchCommand, FlowConfig, StepArtifact } from "./contract";
 import type { FlowPosition, WorkbenchAction } from "./workbench-state";
+import { withScopeGate } from "./scope";
 
-function makePorts(position: FlowPosition = { currentStep: null, approvedGates: [] }) {
+function makePorts(
+  position: FlowPosition = { currentStep: null, approvedGates: [] },
+  options: { config?: FlowConfig; artifacts?: readonly StepArtifact[] } = {},
+) {
   const adapter = {
     dispatch: vi.fn(),
     reconcile: vi.fn(),
@@ -48,8 +52,9 @@ function makePorts(position: FlowPosition = { currentStep: null, approvedGates: 
         saved.push({ statusKey, kind: handler?.kind ?? "none", id: handler?.id ?? null, instructions });
       },
       instructions: () => ({ research: "保留的调研说明" }),
-      config: () => createDefaultFlow({ member: { kind: "member", id: "u1" } }),
+      config: () => options.config ?? createDefaultFlow({ member: { kind: "member", id: "u1" } }),
       position: () => position,
+      artifacts: () => options.artifacts ?? [],
       rework: (_gateId: string, _note: string): DispatchCommand | null => null,
     },
   };
@@ -225,6 +230,47 @@ describe("门禁、验收与对话", () => {
     const { sent, send } = collect();
     await runWorkbenchEffect({ type: "decide_gate", gateId: "materials", decision: "approve", note: "" }, ports, send);
     expect(sent).toEqual([{ type: "gate_settled", gateId: "materials", ok: false, error: "无权限" }]);
+  });
+
+  it("范围门禁缺 PRD 或 UED 时拒绝通过，不写任何标记", async () => {
+    const config = withScopeGate(
+      createDefaultFlow({ prd: { kind: "squad", id: "squad-1" }, designer: { kind: "squad", id: "squad-1" } }),
+    );
+    const { posted, ports } = makePorts({ currentStep: "prd", approvedGates: ["materials"] }, { config });
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "decide_gate", gateId: "scope", decision: "approve", note: "" }, ports, send);
+    expect(posted).toEqual([]);
+    expect(sent).toMatchObject([
+      { type: "gate_settled", gateId: "scope", ok: false, error: expect.stringContaining("还没有在根需求项登记 PRD 产物") },
+    ]);
+  });
+
+  it("PRD 与 UED 各一份时才写入范围门禁通过标记", async () => {
+    const config = withScopeGate(
+      createDefaultFlow({ prd: { kind: "squad", id: "squad-1" }, designer: { kind: "squad", id: "squad-1" } }),
+    );
+    const artifacts: StepArtifact[] = [
+      { step: "prd", title: "支付 PRD", docId: "doc-prd", kind: "prd" },
+      { step: "prd", title: "支付 UED", docId: "doc-ued", kind: "ued" },
+    ];
+    const { posted, ports } = makePorts({ currentStep: "prd", approvedGates: ["materials"] }, { config, artifacts });
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "decide_gate", gateId: "scope", decision: "approve", note: "范围确认" }, ports, send);
+    expect(posted[0]).toBe("/note\n<!-- pipeline:gate gate=scope -->\n\n人工门禁「范围确认」已通过。\n\n范围确认");
+    expect(sent).toEqual([{ type: "gate_settled", gateId: "scope", ok: true, error: null }]);
+  });
+
+  it("退回范围门禁把产品步骤交还给 PRD 环节", async () => {
+    const config = withScopeGate(
+      createDefaultFlow({ prd: { kind: "squad", id: "squad-1" }, designer: { kind: "squad", id: "squad-1" } }),
+    );
+    const { calls, ports } = makePorts({ currentStep: "ui_draft", approvedGates: ["materials"] }, { config });
+    await runWorkbenchEffect(
+      { type: "decide_gate", gateId: "scope", decision: "return", note: "范围没有写清导出能力" },
+      ports,
+      () => {},
+    );
+    expect(calls).toEqual(["recordReturn:ui_draft", "enterStep:prd"]);
   });
 
   it("验收通过适配器完成", async () => {

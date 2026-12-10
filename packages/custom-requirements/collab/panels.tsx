@@ -18,6 +18,7 @@ import { STATUS_META } from "./network";
 import { chainLabel, type WorkbenchAction, type WorkbenchState } from "./workbench-state";
 import { handlerName, taskRows, type TaskRow } from "./workbench-facts";
 import type { Gatekeeper } from "./materials";
+import { isScopeGate, scopeApprovalProblems, scopeArtifacts } from "./scope";
 import type { CollabGraph, HandlerKind, StepRunStatus } from "./contract";
 import type { WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
 
@@ -312,6 +313,11 @@ export function GateFormPanel({
   const open = status === "waiting_human";
   const deciding = state.busyKey === `gate:${gate.id}`;
   const upstream = state.config.steps.find((step) => step.id === gate.afterStep);
+  // The scope gate confirms the product step's own PRD and UED, so it shows
+  // what has been registered and refuses approval until both are on the root.
+  const scopeGate = isScopeGate(state.config, gate.id);
+  const scopeReport = scopeGate ? scopeArtifacts(state.config, snapshot.facts.artifacts) : null;
+  const scopeProblems = scopeGate ? scopeApprovalProblems(state.config, gate.id, snapshot.facts.artifacts) : [];
 
   return (
     <div className="flex flex-col gap-5">
@@ -340,6 +346,32 @@ export function GateFormPanel({
           {upstream?.title ?? COLLAB_COPY.inputs.unknown}
         </p>
       </div>
+
+      {scopeReport ? (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-label font-medium text-foreground">{copy.scopeTitle}</p>
+          <p className="text-label text-muted-foreground">
+            {copy.scopePrd}
+            {COLLAB_COPY.separator}
+            {copy.scopeCount(scopeReport.prd.length)}
+          </p>
+          <p className="text-label text-muted-foreground">
+            {copy.scopeUed}
+            {COLLAB_COPY.separator}
+            {copy.scopeCount(scopeReport.ued.length)}
+          </p>
+          <p className="text-caption text-muted-foreground">{copy.scopeHint}</p>
+          {scopeProblems.length > 0 ? (
+            <ul className="flex flex-col gap-0.5">
+              {scopeProblems.map((problem) => (
+                <li key={problem} className="text-caption text-destructive">
+                  {problem}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-1.5">
         <p className="text-label font-medium text-foreground">{copy.gatekeeper}</p>
@@ -370,7 +402,7 @@ export function GateFormPanel({
       <div className="flex flex-col gap-2">
         <Button
           type="button"
-          disabled={busy || !open}
+          disabled={busy || !open || scopeProblems.length > 0}
           aria-busy={deciding}
           onClick={() => dispatch({ type: "decide_gate", gateId: gate.id, decision: "approve" })}
         >

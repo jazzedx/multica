@@ -1,7 +1,15 @@
 import type { AdapterDispatchResult, MulticaCollabAdapter } from "../dispatch/adapter";
 import { gateOf } from "./config";
 import { COLLAB_COPY } from "./copy";
-import type { DispatchCommand, DispatchRecord, FlowConfig, GateRule, HandlerRef } from "./contract";
+import type {
+  DispatchCommand,
+  DispatchRecord,
+  FlowConfig,
+  GateRule,
+  HandlerRef,
+  StepArtifact,
+} from "./contract";
+import { scopeApprovalProblems } from "./scope";
 import type { FlowPosition, GateReworkOutcome, WorkbenchAction, WorkbenchEffect } from "./workbench-state";
 
 /** How an effect reports its outcome: the reducer's own dispatch. */
@@ -41,6 +49,8 @@ export interface WorkbenchPorts {
   config: () => FlowConfig;
   /** Where the flow stands right now. */
   position: () => FlowPosition;
+  /** The products registered on the root issue; the scope gate checks them. */
+  artifacts: () => readonly StepArtifact[];
 }
 
 /** The platform's own note prefix: a note is stored like any comment and never starts a run. */
@@ -138,6 +148,12 @@ export async function runWorkbenchEffect(
         const gate = gateOf(ports.config(), effect.gateId);
         if (!gate) throw new Error(`未知门禁：${effect.gateId}`);
         if (effect.decision === "approve") {
+          // The scope gate confirms the product step's own output: a current
+          // PRD and a current UED on the root issue. Approving without them
+          // would finalize a PRD nobody can read, so the approval is refused
+          // and nothing is recorded.
+          const problems = scopeApprovalProblems(ports.config(), gate.id, ports.artifacts());
+          if (problems.length > 0) throw new Error(problems.join("；"));
           await ports.post({ content: gateApprovalComment(gate, effect.note) });
           send({ type: "gate_settled", gateId: effect.gateId, ok: true, error: null });
           return;

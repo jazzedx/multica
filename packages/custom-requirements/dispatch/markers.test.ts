@@ -68,6 +68,27 @@ describe("readRootMarkers", () => {
     expect(markers.artifacts).toEqual([{ step: "prd", title: "支付重构 PRD", docId: "doc-1" }]);
   });
 
+  it("产物标记可带 kind，旧标记不带时保持原样", () => {
+    const markers = readRootMarkers([
+      {
+        content: [
+          "<!-- pipeline:artifact stage=prd kind=prd -->",
+          "PRD：[支付重构 PRD](mention://doc/doc-1)",
+          "<!-- pipeline:artifact stage=prd kind=ued -->",
+          "UED：[支付重构 UED](mention://doc/doc-2)",
+          "<!-- pipeline:artifact stage=research -->",
+          "调研：[支付调研](mention://doc/doc-3)",
+        ].join("\n"),
+        created_at: "2026-12-10T10:00:00Z",
+      },
+    ]);
+    expect(markers.artifacts).toEqual([
+      { step: "prd", title: "支付重构 PRD", docId: "doc-1", kind: "prd" },
+      { step: "prd", title: "支付重构 UED", docId: "doc-2", kind: "ued" },
+      { step: "research", title: "支付调研", docId: "doc-3" },
+    ]);
+  });
+
   it("业务验收只来自 accept 标记，同一步骤重复验收只记一次", () => {
     const markers = readRootMarkers([
       { content: acceptMarker("prd"), created_at: "2026-12-09T10:00:00Z" },
