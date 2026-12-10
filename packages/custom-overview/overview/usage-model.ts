@@ -6,6 +6,7 @@ import type {
   TaskUsage,
 } from "@multica/core/types";
 import type { Project } from "@multica/core/types";
+import { estimateCost } from "@multica/views/runtimes/utils";
 
 /**
  * Token statistics for the overview usage board.
@@ -77,25 +78,77 @@ export function dailyTrend(rows: readonly DashboardUsageDaily[]): DailyPoint[] {
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export interface AgentUsageRow extends TokenBreakdown {
-  agentId: string;
+export interface UsageFacts extends TokenBreakdown {
+  models: string[];
+  providers: string[];
   bucketTaskCount: number;
+  /** Provider-reported cost plus a rate-table estimate for unpriced tokens. */
+  costUsd: number;
+}
+
+export function emptyFacts(): UsageFacts {
+  return { ...emptyBreakdown(), models: [], providers: [], bucketTaskCount: 0, costUsd: 0 };
+}
+
+type PricedUsageRow = {
+  provider?: string;
+  model?: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd_ticks?: number;
+  uncosted_input_tokens?: number;
+  uncosted_output_tokens?: number;
+  uncosted_cache_read_tokens?: number;
+  uncosted_cache_write_tokens?: number;
+  task_count?: number;
+};
+
+/** Folds per-(provider, model) rows into one set of totals, models, and cost. */
+export function summarizeUsageRows(rows: readonly PricedUsageRow[]): UsageFacts {
+  const facts = emptyFacts();
+  const models = new Set<string>();
+  const providers = new Set<string>();
+  for (const row of rows) {
+    addTokens(facts, row.input_tokens, row.output_tokens, row.cache_read_tokens, row.cache_write_tokens);
+    facts.bucketTaskCount += row.task_count ?? 0;
+    facts.costUsd += estimateCost({
+      model: row.model ?? "",
+      provider: row.provider,
+      input_tokens: row.input_tokens,
+      output_tokens: row.output_tokens,
+      cache_read_tokens: row.cache_read_tokens,
+      cache_write_tokens: row.cache_write_tokens,
+      cost_usd_ticks: row.cost_usd_ticks,
+      uncosted_input_tokens: row.uncosted_input_tokens,
+      uncosted_output_tokens: row.uncosted_output_tokens,
+      uncosted_cache_read_tokens: row.uncosted_cache_read_tokens,
+      uncosted_cache_write_tokens: row.uncosted_cache_write_tokens,
+    });
+    if (row.model) models.add(row.model);
+    if (row.provider) providers.add(row.provider);
+  }
+  facts.models = [...models].sort();
+  facts.providers = [...providers].sort();
+  return facts;
+}
+
+export interface AgentUsageRow extends UsageFacts {
+  agentId: string;
 }
 
 /** Folds per-(agent, provider, model) rows into one row per agent. */
 export function foldUsageByAgent(rows: readonly DashboardUsageByAgent[]): AgentUsageRow[] {
-  const byAgent = new Map<string, AgentUsageRow>();
+  const byAgent = new Map<string, DashboardUsageByAgent[]>();
   for (const row of rows) {
-    const entry = byAgent.get(row.agent_id) ?? {
-      agentId: row.agent_id,
-      ...emptyBreakdown(),
-      bucketTaskCount: 0,
-    };
-    addTokens(entry, row.input_tokens, row.output_tokens, row.cache_read_tokens, row.cache_write_tokens);
-    entry.bucketTaskCount += row.task_count;
-    byAgent.set(row.agent_id, entry);
+    const list = byAgent.get(row.agent_id) ?? [];
+    list.push(row);
+    byAgent.set(row.agent_id, list);
   }
-  return [...byAgent.values()].sort((a, b) => b.tokens - a.tokens);
+  return [...byAgent.entries()]
+    .map(([agentId, agentRows]) => ({ agentId, ...summarizeUsageRows(agentRows) }))
+    .sort((a, b) => b.tokens - a.tokens);
 }
 
 /** Totals from GET /api/issues/:id/usage — the un-rolled-up task_usage table. */
@@ -223,24 +276,84 @@ function trimDecimal(value: number): string {
 }
 
 /** Projects that actually have usage rows, sorted by total tokens desc. */
-export interface ProjectUsageRow extends TokenBreakdown {
+export interface ProjectUsageRow extends UsageFacts {
   project: Project | null;
   projectId: string;
-  bucketTaskCount: number;
 }
 
 export function buildProjectUsage(
   projects: readonly Project[],
-  usageByProject: ReadonlyMap<string, TokenBreakdown>,
+  usageByProject: ReadonlyMap<string, UsageFacts>,
 ): ProjectUsageRow[] {
   const rows = projects.map((project) => {
-    const totals = usageByProject.get(project.id) ?? emptyBreakdown();
-    return {
-      project,
-      projectId: project.id,
-      ...totals,
-      bucketTaskCount: 0,
-    };
+    const totals = usageByProject.get(project.id) ?? emptyFacts();
+    return { project, projectId: project.id, ...totals };
   });
   return rows.sort((a, b) => b.tokens - a.tokens);
+}
+
+export interface UsageTableRow {
+  key: string;
+  label: string;
+  models: string[];
+  providers: string[];
+  runs: number;
+  failed: number;
+  cancelled: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  tokens: number;
+  avgSeconds: number | null;
+  costUsd: number;
+}
+
+export type UsageTableSortKey =
+  | "label"
+  | "runs"
+  | "failed"
+  | "cancelled"
+  | "input"
+  | "output"
+  | "cacheRead"
+  | "cacheWrite"
+  | "avgSeconds"
+  | "costUsd"
+  | "tokens";
+
+export type UsagePresence = "all" | "with" | "without";
+
+export function usageTableModels(rows: readonly UsageTableRow[]): string[] {
+  return [...new Set(rows.flatMap((row) => row.models))].sort((a, b) => a.localeCompare(b));
+}
+
+export function filterUsageTable(
+  rows: readonly UsageTableRow[],
+  query: { search: string; model: string; usage: UsagePresence },
+): UsageTableRow[] {
+  const needle = query.search.trim().toLowerCase();
+  return rows.filter((row) => {
+    if (query.model && !row.models.includes(query.model)) return false;
+    const active = row.tokens > 0 || row.costUsd > 0 || row.runs > 0;
+    if (query.usage === "with" && !active) return false;
+    if (query.usage === "without" && active) return false;
+    if (!needle) return true;
+    const haystack = [row.label, ...row.models, ...row.providers].join("\n").toLowerCase();
+    return haystack.includes(needle);
+  });
+}
+
+export function sortUsageTable(
+  rows: readonly UsageTableRow[],
+  key: UsageTableSortKey,
+  direction: "asc" | "desc",
+): UsageTableRow[] {
+  const sign = direction === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    if (key === "label") return a.label.localeCompare(b.label) * sign;
+    const left = a[key] ?? -1;
+    const right = b[key] ?? -1;
+    return (left - right) * sign;
+  });
 }

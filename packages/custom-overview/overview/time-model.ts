@@ -159,6 +159,14 @@ export function dailyRunTimeTrend(
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** Average response time. Sub-10s values keep one decimal so a half-second
+ * mean does not round away to `0s`. */
+export function formatLatency(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds)) return "—";
+  if (seconds < 10) return `${seconds.toFixed(1)}s`;
+  return formatDuration(Math.round(seconds));
+}
+
 /** Language-neutral compact notation (the token board uses the same idea
  * with k/M/B). `null` is rendered by the caller as "未上报". */
 export function formatDuration(seconds: number | null): string {

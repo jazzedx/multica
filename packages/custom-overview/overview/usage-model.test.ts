@@ -10,13 +10,18 @@ import type {
 import {
   buildProjectUsage,
   dailyTrend,
+  emptyFacts,
+  filterUsageTable,
   foldRunsByRole,
   foldUsageByAgent,
   formatTokenCount,
   runUsage,
+  sortUsageTable,
   sumDailyUsage,
   sumIssueUsage,
+  summarizeUsageRows,
   withRoleModels,
+  type UsageTableRow,
 } from "./usage-model";
 
 function daily(date: string, input: number, output: number, cacheRead = 0, cacheWrite = 0, taskCount = 1): DashboardUsageDaily {
@@ -104,6 +109,56 @@ describe("usage-model", () => {
     expect(roles[0]!.models).toEqual(["m"]);
   });
 
+  it("keeps model, provider and provider-priced cost when folding usage", () => {
+    const facts = summarizeUsageRows([
+      {
+        provider: "anthropic",
+        model: "claude",
+        input_tokens: 10,
+        output_tokens: 2,
+        cache_read_tokens: 0,
+        cache_write_tokens: 0,
+        cost_usd_ticks: 20_000_000_000,
+        uncosted_input_tokens: 0,
+        uncosted_output_tokens: 0,
+        uncosted_cache_read_tokens: 0,
+        uncosted_cache_write_tokens: 0,
+        task_count: 3,
+      },
+      {
+        provider: "openai",
+        model: "gpt",
+        input_tokens: 1,
+        output_tokens: 1,
+        cache_read_tokens: 4,
+        cache_write_tokens: 5,
+        cost_usd_ticks: 10_000_000_000,
+        uncosted_input_tokens: 0,
+        uncosted_output_tokens: 0,
+        uncosted_cache_read_tokens: 0,
+        uncosted_cache_write_tokens: 0,
+        task_count: 1,
+      },
+    ]);
+    expect(facts.models).toEqual(["claude", "gpt"]);
+    expect(facts.providers).toEqual(["anthropic", "openai"]);
+    expect(facts.tokens).toBe(23);
+    expect(facts.bucketTaskCount).toBe(4);
+    expect(facts.costUsd).toBeCloseTo(3);
+  });
+
+  it("filters and sorts the usage table", () => {
+    const rows: UsageTableRow[] = [
+      { key: "a", label: "Alpha", models: ["claude"], providers: ["anthropic"], runs: 2, failed: 0, cancelled: 0, input: 10, output: 1, cacheRead: 0, cacheWrite: 0, tokens: 11, avgSeconds: 2, costUsd: 1 },
+      { key: "b", label: "Beta", models: ["gpt"], providers: ["openai"], runs: 0, failed: 1, cancelled: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 0, avgSeconds: null, costUsd: 0 },
+    ];
+    expect(filterUsageTable(rows, { search: "cla", model: "", usage: "all" }).map((row) => row.key)).toEqual(["a"]);
+    expect(filterUsageTable(rows, { search: "", model: "gpt", usage: "all" }).map((row) => row.key)).toEqual(["b"]);
+    expect(filterUsageTable(rows, { search: "", model: "", usage: "with" }).map((row) => row.key)).toEqual(["a"]);
+    expect(sortUsageTable(rows, "label", "desc").map((row) => row.key)).toEqual(["b", "a"]);
+    expect(sortUsageTable(rows, "avgSeconds", "asc").map((row) => row.key)).toEqual(["b", "a"]);
+  });
+
   it("formats token counts compactly", () => {
     expect(formatTokenCount(999)).toBe("999");
     expect(formatTokenCount(1_500)).toBe("1.5k");
@@ -119,7 +174,7 @@ describe("usage-model", () => {
     // buildProjectUsage accepts Project[]; cast through unknown for test fixtures.
     const rows = buildProjectUsage(
       projects as never,
-      new Map([["p2", { input: 5, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 5 }]]),
+      new Map([["p2", { ...emptyFacts(), input: 5, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 5 }]]),
     );
     expect(rows.map((r) => r.projectId)).toEqual(["p2", "p1"]);
     expect(rows[1]!.tokens).toBe(0);
