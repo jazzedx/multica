@@ -124,13 +124,6 @@ export function PipelineBoardView({
   const multiRepo = !activity.repositoryId && activity.readyRepos.length > 1;
   const unconfiguredCount = activity.allRepos.filter((repo) => repo.status !== "ready").length;
 
-  const scopeNames = useMemo(() => {
-    if (activity.scopedRepos.length > 0) {
-      return activity.scopedRepos.map((repo) => repo.name).join("、");
-    }
-    return t(($) => $.pipeline.scope_unknown);
-  }, [activity.scopedRepos, t]);
-
   const toolLine = useMemo(() => {
     const name = activity.picked.tool?.name;
     if (!name || activity.toolCommits <= 0) return null;
@@ -234,9 +227,7 @@ export function PipelineBoardView({
         onRepositoryChange={(id) => filters.update({ repository: id })}
         period={filters.period}
         onPeriodChange={(days) => filters.update({ days })}
-        scopeNames={scopeNames}
         unconfiguredCount={unconfiguredCount}
-        dayCount={filters.dayCount}
         toolLine={toolLine}
       />
 

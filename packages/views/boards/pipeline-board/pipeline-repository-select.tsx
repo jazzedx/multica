@@ -1,8 +1,17 @@
 "use client";
 
 import type { Repository } from "@multica/core/resources";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@multica/ui/select";
 import { cn } from "@multica/ui/lib/utils";
 import { useBoardsT } from "../i18n";
+
+const ALL_REPOS_VALUE = "__all__";
 
 export function PipelineRepositorySelect({
   readyRepos,
@@ -17,23 +26,36 @@ export function PipelineRepositorySelect({
   className?: string;
 }) {
   const { t } = useBoardsT();
+  const selectValue = value ?? ALL_REPOS_VALUE;
+  const items = [
+    { value: ALL_REPOS_VALUE, label: t(($) => $.pipeline.all_repos) },
+    ...readyRepos.map((repo) => ({ value: repo.id, label: repo.name })),
+  ];
 
   return (
-    <label className={cn("flex min-w-0 items-center gap-2 text-caption text-muted-foreground", className)}>
-      <span className="shrink-0">{t(($) => $.pipeline.repo_label)}</span>
-      <select
-        className="max-w-[min(100%,18rem)] truncate rounded-md border bg-background px-2 py-1 text-caption text-foreground"
-        value={value ?? ""}
-        onChange={(event) => onChange(event.target.value ? event.target.value : null)}
-        disabled={readyRepos.length === 0}
+    <Select
+      value={selectValue}
+      onValueChange={(next) => {
+        if (!next) return;
+        onChange(next === ALL_REPOS_VALUE ? null : next);
+      }}
+      items={items}
+      disabled={readyRepos.length === 0}
+    >
+      <SelectTrigger
+        size="sm"
+        className={cn("h-8 max-w-[min(100%,20rem)]", className)}
+        aria-label={t(($) => $.pipeline.repo_label)}
       >
-        <option value="">{t(($) => $.pipeline.all_repos)}</option>
-        {readyRepos.map((repo) => (
-          <option key={repo.id} value={repo.id}>
-            {repo.name}
-          </option>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="start">
+        {items.map((item) => (
+          <SelectItem key={item.value} value={item.value} className="truncate">
+            {item.label}
+          </SelectItem>
         ))}
-      </select>
-    </label>
+      </SelectContent>
+    </Select>
   );
 }
