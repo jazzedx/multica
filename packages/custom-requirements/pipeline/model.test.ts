@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import type { DocFolder, DocTree } from "@multica/core/types";
+import type { DocFolder, DocTree, Issue } from "@multica/core/types";
 import {
   ARCHITECTURE_FOLDER_TITLE,
   DESIGN_FOLDER_TITLE,
@@ -10,6 +10,8 @@ import {
   briefDocContent,
   derivePipelineState,
   dispatchComment,
+  featureListProblems,
+  featureRows,
   firstDocMention,
   gateComment,
   gateMissingArtifacts,
@@ -22,6 +24,8 @@ import {
   pipelineProgress,
   resolvePipelineAgents,
   resolvePipelineFolders,
+  returnComment,
+  stageRound,
   stageStatus,
   type PipelineAgents,
   type PipelineContext,
@@ -74,30 +78,42 @@ function folder(over: Partial<DocFolder>): DocFolder {
 }
 
 describe("stage and gate catalog", () => {
-  it("keeps the confirmed order: 调研 → PRD ∥ 交互草案 → UI 终稿 ∥ 4A 架构 → 需求拆解 → 覆盖率校验", () => {
+  it("keeps the confirmed order: 调研 → PRD ∥ 交互草案 → UI 终稿 ∥ 4A 架构 → 特性拆分 → 需求拆解 → 覆盖率校验", () => {
     expect(PIPELINE_STAGES.map((stage) => stage.id)).toEqual([
       "research",
       "prd",
       "ui_draft",
       "ui_final",
       "architecture",
+      "features",
       "breakdown",
       "coverage",
     ]);
   });
 
-  it("puts the four human gates after the stage they approve", () => {
+  it("puts the five human gates after the stage they approve", () => {
     expect(PIPELINE_GATES.map((gate) => gate.id)).toEqual([
       "materials",
       "scope",
       "interface",
+      "feature_list",
       "granularity",
     ]);
     expect(PIPELINE_STAGES.find((s) => s.id === "research")?.gate).toBe("materials");
     expect(PIPELINE_STAGES.find((s) => s.id === "prd")?.gate).toBe("scope");
     expect(PIPELINE_STAGES.find((s) => s.id === "ui_final")?.gate).toBe("interface");
     expect(PIPELINE_STAGES.find((s) => s.id === "architecture")?.gate).toBe("interface");
+    expect(PIPELINE_STAGES.find((s) => s.id === "features")?.gate).toBe("feature_list");
     expect(PIPELINE_STAGES.find((s) => s.id === "breakdown")?.gate).toBe("granularity");
+  });
+
+  it("lets the product role split the PRD into features after the interface gate", () => {
+    const features = PIPELINE_STAGES.find((s) => s.id === "features");
+    expect(features?.role).toBe("productManager");
+    expect(features?.requires).toBe("interface");
+    expect(features?.artifactLabel).toBe("特性清单");
+    // The requirement breakdown may only start once the feature list is confirmed.
+    expect(PIPELINE_STAGES.find((s) => s.id === "breakdown")?.requires).toBe("feature_list");
   });
 
   it("lets PRD and the interaction draft run in parallel after the materials gate", () => {
@@ -117,7 +133,8 @@ describe("stage and gate catalog", () => {
     // The two run side by side, and the interface gate reviews both.
     expect(architecture?.parallelGroup).toBe(uiFinal?.parallelGroup);
     expect(architecture?.gate).toBe("interface");
-    expect(PIPELINE_STAGES.find((s) => s.id === "breakdown")?.requires).toBe("interface");
+    // The requirement breakdown waits for the feature list, not the interface.
+    expect(PIPELINE_STAGES.find((s) => s.id === "breakdown")?.requires).toBe("feature_list");
   });
 });
 
@@ -178,7 +195,7 @@ describe("comment marker parsing", () => {
       { content: null },
       { content: "" },
     ]);
-    expect(state).toEqual({ artifacts: {}, gates: {}, dispatched: {} });
+    expect(state).toEqual({ artifacts: {}, gates: {}, dispatched: {}, returns: {} });
   });
 
   it("keeps an artifact registration that carries no doc link", () => {
@@ -187,13 +204,14 @@ describe("comment marker parsing", () => {
     expect(hasArtifact(state, "ui_draft")).toBe(true);
   });
 
-  it("treats sub-issues as the breakdown artifact", () => {
+  it("treats the root's direct sub-issues as the feature list", () => {
     const state = derivePipelineState({
-      comments: [{ content: "<!-- pipeline:dispatch stage=breakdown -->" }],
+      comments: [{ content: "<!-- pipeline:dispatch stage=features -->" }],
       childIssueCount: 3,
     });
-    expect(state.artifacts.breakdown).toEqual({ subIssueCount: 3 });
-    expect(hasArtifact(state, "breakdown")).toBe(true);
+    expect(state.artifacts.features).toEqual({ subIssueCount: 3 });
+    expect(hasArtifact(state, "features")).toBe(true);
+    expect(hasArtifact(state, "breakdown")).toBe(false);
   });
 
   it("keeps a registered breakdown artifact when no sub-issue exists yet", () => {
@@ -204,18 +222,82 @@ describe("comment marker parsing", () => {
     expect(state.artifacts.breakdown).toEqual({});
   });
 
-  it("needs both a PRD and sub-issues before the coverage check has anything to verify", () => {
+  it("needs a PRD and a registered breakdown before the coverage check has anything to verify", () => {
     const prdOnly = derivePipelineState({
       comments: [{ content: "<!-- pipeline:artifact stage=prd -->\nPRD：[x](mention://doc/d)" }],
       childIssueCount: 0,
     });
     expect(hasArtifact(prdOnly, "coverage")).toBe(false);
 
-    const both = derivePipelineState({
+    // The root's direct children are features now, not the requirement breakdown.
+    const featuresOnly = derivePipelineState({
       comments: [{ content: "<!-- pipeline:artifact stage=prd -->\nPRD：[x](mention://doc/d)" }],
       childIssueCount: 2,
     });
+    expect(hasArtifact(featuresOnly, "coverage")).toBe(false);
+
+    const both = derivePipelineState({
+      comments: [
+        { content: "<!-- pipeline:artifact stage=prd -->\nPRD：[x](mention://doc/d)" },
+        { content: "<!-- pipeline:artifact stage=breakdown -->" },
+      ],
+      childIssueCount: 2,
+    });
     expect(hasArtifact(both, "coverage")).toBe(true);
+  });
+});
+
+describe("feature list returns", () => {
+  const deliveredFeatures = [
+    { content: "<!-- pipeline:artifact stage=research -->\n调研：[x](mention://doc/d)" },
+    { content: "<!-- pipeline:gate gate=materials -->" },
+    { content: "<!-- pipeline:gate gate=scope -->" },
+    { content: "<!-- pipeline:gate gate=interface -->" },
+    { content: "<!-- pipeline:dispatch stage=features -->" },
+    { content: "<!-- pipeline:artifact stage=features -->\n特性清单：3 个一级特性" },
+  ];
+
+  it("reopens the feature stage when its gate is returned", () => {
+    const state = parsePipelineState([
+      ...deliveredFeatures,
+      { content: "<!-- pipeline:gate gate=feature_list -->" },
+      { content: "<!-- pipeline:return gate=feature_list round=1 -->" },
+    ]);
+
+    expect(state.gates.feature_list).toBeUndefined();
+    expect(state.artifacts.features).toBeUndefined();
+    expect(state.returns.feature_list).toBe(1);
+    // The return carries the rework dispatch, so the stage reads as in progress.
+    expect(state.dispatched.features).toBe(true);
+    expect(stageStatus(state, "features")).toBe("dispatched");
+  });
+
+  it("no longer counts the stale sub-issues as a feature list after a return", () => {
+    const state = derivePipelineState({
+      comments: [{ content: "<!-- pipeline:return gate=feature_list round=1 -->" }],
+      childIssueCount: 3,
+    });
+    expect(state.artifacts.features).toBeUndefined();
+    expect(hasArtifact(state, "features")).toBe(false);
+  });
+
+  it("accepts the re-split registration as the next round", () => {
+    const state = parsePipelineState([
+      ...deliveredFeatures,
+      { content: "<!-- pipeline:return gate=feature_list round=1 -->" },
+      { content: "<!-- pipeline:artifact stage=features -->\n特性清单：2 个一级特性" },
+    ]);
+    expect(hasArtifact(state, "features")).toBe(true);
+    expect(stageStatus(state, "features")).toBe("delivered");
+    expect(stageRound(state, "features")).toBe(2);
+  });
+
+  it("reads the round from the return marker and falls back to counting", () => {
+    expect(stageRound(parsePipelineState([]), "features")).toBe(1);
+    expect(
+      stageRound(parsePipelineState([{ content: "<!-- pipeline:return gate=feature_list round=4 -->" }]), "features"),
+    ).toBe(4);
+    expect(stageRound(parsePipelineState([{ content: "<!-- pipeline:return gate=feature_list -->" }]), "features")).toBe(2);
   });
 });
 
@@ -253,9 +335,12 @@ describe("stage status", () => {
     expect(stageStatus(state, "ui_draft")).toBe("approved");
   });
 
-  it("reports the coverage check as ready once a PRD and sub-issues exist", () => {
+  it("reports the coverage check as ready once a PRD and a breakdown exist", () => {
     const state = derivePipelineState({
-      comments: [{ content: "<!-- pipeline:artifact stage=prd -->\nPRD：[x](mention://doc/d)" }],
+      comments: [
+        { content: "<!-- pipeline:artifact stage=prd -->\nPRD：[x](mention://doc/d)" },
+        { content: "<!-- pipeline:artifact stage=breakdown -->" },
+      ],
       childIssueCount: 1,
     });
     expect(stageStatus(state, "coverage")).toBe("delivered");
@@ -277,6 +362,7 @@ describe("next actions", () => {
   it("keys an action by what it does", () => {
     expect(actionKey({ kind: "dispatch", stage: "prd" })).toBe("dispatch:prd");
     expect(actionKey({ kind: "gate", gate: "materials" })).toBe("gate:materials");
+    expect(actionKey({ kind: "return", gate: "feature_list" })).toBe("return:feature_list");
   });
 
   it("starts by dispatching research", () => {
@@ -368,17 +454,61 @@ describe("next actions", () => {
     expect(nextActions(both)).toEqual([{ kind: "gate", gate: "interface" }]);
   });
 
-  it("ends with the granularity gate and then no action at all", () => {
-    const state = derivePipelineState({
+  it("ends with the feature list gate, then the granularity gate, and then no action at all", () => {
+    const afterInterface = derivePipelineState({
       comments: [
         { content: "<!-- pipeline:gate gate=materials -->" },
         { content: "<!-- pipeline:dispatch stage=ui_draft -->" },
         { content: "<!-- pipeline:gate gate=scope -->" },
         { content: "<!-- pipeline:gate gate=interface -->" },
       ],
+      childIssueCount: 0,
+    });
+    expect(nextActions(afterInterface)).toEqual([{ kind: "dispatch", stage: "features" }]);
+
+    const featuresDelivered = derivePipelineState({
+      comments: [
+        { content: "<!-- pipeline:gate gate=materials -->" },
+        { content: "<!-- pipeline:dispatch stage=ui_draft -->" },
+        { content: "<!-- pipeline:gate gate=scope -->" },
+        { content: "<!-- pipeline:gate gate=interface -->" },
+        { content: "<!-- pipeline:dispatch stage=features -->" },
+        { content: "<!-- pipeline:artifact stage=features -->\n特性清单：2 个一级特性" },
+      ],
       childIssueCount: 2,
     });
-    expect(nextActions(state)).toEqual([{ kind: "gate", gate: "granularity" }]);
+    // A delivered feature list may be approved or sent back for another split.
+    expect(nextActions(featuresDelivered)).toEqual([
+      { kind: "gate", gate: "feature_list" },
+      { kind: "return", gate: "feature_list" },
+    ]);
+
+    const confirmed = derivePipelineState({
+      comments: [
+        { content: "<!-- pipeline:gate gate=materials -->" },
+        { content: "<!-- pipeline:dispatch stage=ui_draft -->" },
+        { content: "<!-- pipeline:gate gate=scope -->" },
+        { content: "<!-- pipeline:gate gate=interface -->" },
+        { content: "<!-- pipeline:artifact stage=features -->\n特性清单：2 个一级特性" },
+        { content: "<!-- pipeline:gate gate=feature_list -->" },
+      ],
+      childIssueCount: 2,
+    });
+    expect(nextActions(confirmed)).toEqual([{ kind: "dispatch", stage: "breakdown" }]);
+
+    const brokenDown = derivePipelineState({
+      comments: [
+        { content: "<!-- pipeline:gate gate=materials -->" },
+        { content: "<!-- pipeline:dispatch stage=ui_draft -->" },
+        { content: "<!-- pipeline:gate gate=scope -->" },
+        { content: "<!-- pipeline:gate gate=interface -->" },
+        { content: "<!-- pipeline:artifact stage=features -->" },
+        { content: "<!-- pipeline:gate gate=feature_list -->" },
+        { content: "<!-- pipeline:artifact stage=breakdown -->" },
+      ],
+      childIssueCount: 2,
+    });
+    expect(nextActions(brokenDown)).toEqual([{ kind: "gate", gate: "granularity" }]);
 
     const done = derivePipelineState({
       comments: [
@@ -386,11 +516,21 @@ describe("next actions", () => {
         { content: "<!-- pipeline:dispatch stage=ui_draft -->" },
         { content: "<!-- pipeline:gate gate=scope -->" },
         { content: "<!-- pipeline:gate gate=interface -->" },
+        { content: "<!-- pipeline:artifact stage=features -->" },
+        { content: "<!-- pipeline:gate gate=feature_list -->" },
+        { content: "<!-- pipeline:artifact stage=breakdown -->" },
         { content: "<!-- pipeline:gate gate=granularity -->" },
       ],
       childIssueCount: 2,
     });
     expect(nextActions(done)).toEqual([]);
+  });
+
+  it("never offers the return action for a gate that cannot re-open its stage", () => {
+    const state = parsePipelineState([
+      { content: "<!-- pipeline:artifact stage=research -->\n调研：[x](mention://doc/d)" },
+    ]);
+    expect(nextActions(state)).toEqual([{ kind: "gate", gate: "materials" }]);
   });
 });
 
@@ -425,6 +565,7 @@ describe("progress", () => {
         { content: "<!-- pipeline:artifact stage=ui_draft -->\n交互草案：[x](mention://doc/d)" },
         { content: "<!-- pipeline:gate gate=scope -->" },
         { content: "<!-- pipeline:gate gate=interface -->" },
+        { content: "<!-- pipeline:gate gate=feature_list -->" },
         { content: "<!-- pipeline:gate gate=granularity -->" },
       ],
       childIssueCount: 1,
@@ -484,8 +625,104 @@ describe("stage contracts", () => {
     expect(content).toContain("[导出报表 UI 终稿](mention://doc/doc-ui-final)");
   });
 
+  it("asks the product role to split the PRD into first-level features under the requirement", () => {
+    const content = dispatchComment("features", context);
+    expect(content).toContain("<!-- pipeline:dispatch stage=features -->");
+    expect(content).toContain("[@ProductManager](mention://agent/a-pm)");
+    expect(content).toContain("[MUL-28](mention://issue/MUL-28)");
+    expect(content).toContain("一级特性");
+    expect(content).toContain("parent");
+    expect(content).toContain("<!-- pipeline:artifact stage=features -->");
+  });
+
   it("refuses to build a dispatch for the automatic coverage stage", () => {
     expect(() => dispatchComment("coverage", context)).toThrow();
+  });
+});
+
+describe("feature list returns", () => {
+  it("writes a return that carries the next round's split dispatch", () => {
+    const content = returnComment("feature_list", { ...context, featureCount: 3 }, {
+      note: "特性粒度过粗，支付与退款应分开",
+      round: 2,
+    });
+    expect(content).toContain("<!-- pipeline:return gate=feature_list round=2 -->");
+    expect(content).toContain("<!-- pipeline:dispatch stage=features round=2 -->");
+    expect(content).toContain("<!-- pipeline:instruction -->");
+    expect(content).toContain("特性粒度过粗，支付与退款应分开");
+    expect(content).toContain("[@ProductManager](mention://agent/a-pm)");
+  });
+
+  it("lets the return marker reopen the stage it came from", () => {
+    const content = returnComment("feature_list", context, { note: "再拆细一点", round: 2 });
+    const state = parsePipelineState([{ content }]);
+    expect(state.returns.feature_list).toBe(1);
+    expect(state.gates.feature_list).toBeUndefined();
+    expect(state.dispatched.features).toBe(true);
+  });
+
+  it("refuses to return a gate that has no rework to send back", () => {
+    expect(() => returnComment("materials", context, { note: "重来", round: 2 })).toThrow();
+  });
+});
+
+function issue(over: Partial<Issue> & { id: string; identifier: string }): Issue {
+  return {
+    title: "特性",
+    status: "todo",
+    status_category: "unstarted",
+    parent_issue_id: null,
+    stage: null,
+    priority: "none",
+    blocked_by: [],
+    ...over,
+  } as Issue;
+}
+
+describe("feature list checks", () => {
+  const rootId = "root-1";
+
+  it("accepts a non-empty list of direct children", () => {
+    const children = [
+      issue({ id: "f1", identifier: "MUL-101", parent_issue_id: rootId }),
+      issue({ id: "f2", identifier: "MUL-102", parent_issue_id: rootId }),
+    ];
+    expect(featureListProblems(children, rootId)).toEqual([]);
+  });
+
+  it("reports an empty list", () => {
+    expect(featureListProblems([], rootId)).toEqual([
+      "特性清单为空：请先创建一级特性子 Issue",
+    ]);
+  });
+
+  it("reports a child that is not hanging under the requirement", () => {
+    const children = [issue({ id: "f1", identifier: "MUL-101", parent_issue_id: "other" })];
+    expect(featureListProblems(children, rootId)[0]).toContain("MUL-101");
+  });
+
+  it("reports a feature that carries features of its own", () => {
+    const children = [
+      issue({ id: "f1", identifier: "MUL-101", parent_issue_id: rootId }),
+      issue({ id: "f2", identifier: "MUL-102", parent_issue_id: "f1" }),
+    ];
+    expect(featureListProblems(children, rootId).join("")).toContain("只能有一级");
+  });
+
+  it("lays the hierarchy out for the board, root children first", () => {
+    const rows = featureRows(
+      [
+        issue({ id: "f1", identifier: "MUL-101", parent_issue_id: rootId, title: "支付" }),
+        issue({ id: "r1", identifier: "MUL-201", parent_issue_id: "f1", title: "支付风控" }),
+        issue({ id: "f2", identifier: "MUL-102", parent_issue_id: rootId, title: "退款" }),
+      ],
+      rootId,
+    );
+    expect(rows.map((row) => [row.identifier, row.depth, row.title])).toEqual([
+      ["MUL-101", 1, "支付"],
+      ["MUL-201", 2, "支付风控"],
+      ["MUL-102", 1, "退款"],
+    ]);
   });
 });
 
@@ -510,7 +747,16 @@ describe("gate comments", () => {
   it("approves the interface after reviewing both the UI final draft and the 4A architecture", () => {
     const content = gateComment("interface", context);
     expect(content).toContain("<!-- pipeline:gate gate=interface -->");
+    expect(content).toContain("<!-- pipeline:dispatch stage=features -->");
+    expect(content).not.toContain("<!-- pipeline:dispatch stage=breakdown -->");
+    expect(content).toContain("[@ProductManager](mention://agent/a-pm)");
+  });
+
+  it("approves the feature list and dispatches the requirement breakdown", () => {
+    const content = gateComment("feature_list", { ...context, featureCount: 3 });
+    expect(content).toContain("<!-- pipeline:gate gate=feature_list -->");
     expect(content).toContain("<!-- pipeline:dispatch stage=breakdown -->");
+    expect(content).toContain("已确认一级特性 3 个");
     expect(content).toContain("[@Architect](mention://agent/a-architect)");
     expect(content).toContain("[导出报表 UI 终稿](mention://doc/doc-ui-final)");
     expect(content).toContain("[导出报表 4A 架构](mention://doc/doc-4a)");

@@ -1,4 +1,4 @@
-import type { DocFolder, DocTree, IssuePriority } from "@multica/core/types";
+import type { DocFolder, DocTree, Issue, IssuePriority } from "@multica/core/types";
 import {
   POOL_FOLDER_TITLE,
   PRD_FOLDER_TITLE,
@@ -18,10 +18,11 @@ export type PipelineStageId =
   | "ui_draft"
   | "ui_final"
   | "architecture"
+  | "features"
   | "breakdown"
   | "coverage";
 
-export type PipelineGateId = "materials" | "scope" | "interface" | "granularity";
+export type PipelineGateId = "materials" | "scope" | "interface" | "feature_list" | "granularity";
 
 export type PipelineAgentRole = "researcher" | "productManager" | "designer" | "architect";
 
@@ -100,14 +101,24 @@ export const PIPELINE_STAGES: readonly PipelineStage[] = [
     parallelGroup: 3,
   },
   {
+    id: "features",
+    title: "特性拆分",
+    summary: "ProductManager 把 PRD 拆成一级产品特性子项，挂在根需求项下",
+    role: "productManager",
+    artifactLabel: "特性清单",
+    gate: "feature_list",
+    requires: "interface",
+    parallelGroup: 4,
+  },
+  {
     id: "breakdown",
     title: "需求拆解",
-    summary: "Architect 拆出子任务挂到需求项下，并回填验收标准",
+    summary: "Architect 把确认过的特性拆成二级需求子任务，并回填验收标准",
     role: "architect",
     artifactLabel: "子任务",
     gate: "granularity",
-    requires: "interface",
-    parallelGroup: 4,
+    requires: "feature_list",
+    parallelGroup: 5,
   },
   {
     id: "coverage",
@@ -117,7 +128,7 @@ export const PIPELINE_STAGES: readonly PipelineStage[] = [
     artifactLabel: null,
     gate: null,
     requires: null,
-    parallelGroup: 5,
+    parallelGroup: 6,
   },
 ];
 
@@ -138,11 +149,17 @@ export const PIPELINE_GATES: readonly PipelineGate[] = [
     id: "interface",
     title: "门禁 3 · 评审界面与架构",
     action: "评审通过",
-    summary: "人同时评审 UI 终稿与 4A 架构，两者都确认后才进入需求拆解",
+    summary: "人同时评审 UI 终稿与 4A 架构，两者都确认后才进入特性拆分",
+  },
+  {
+    id: "feature_list",
+    title: "门禁 4 · 确认特性清单",
+    action: "确认清单",
+    summary: "人确认一级特性清单后，才进入需求拆解；不合格可退回重新拆分",
   },
   {
     id: "granularity",
-    title: "门禁 4 · 确认粒度",
+    title: "门禁 5 · 确认粒度",
     action: "确认粒度",
     summary: "人确认子任务粒度，流水线收口并跑覆盖率校验",
   },
@@ -176,7 +193,13 @@ function asGateId(value: string | undefined): PipelineGateId | null {
 // marker. The page reads the timeline and derives where the pipeline stands.
 const ARTIFACT_MARKER = /<!--\s*pipeline:artifact\s+stage=([a-z_]+)(?:\s+kind=([a-z_]+))?\s*-->/g;
 const GATE_MARKER = /<!--\s*pipeline:gate\s+gate=([a-z_]+)\s*-->/g;
-const DISPATCH_MARKER = /<!--\s*pipeline:dispatch\s+stage=([a-z_]+)\s*-->/g;
+/**
+ * A gate sending its work back for another round (MULT-45). The round lets the
+ * page tell a re-split apart from the first pass, so the rework dispatch never
+ * collides with the original one.
+ */
+const RETURN_MARKER = /<!--\s*pipeline:return\s+gate=([a-z_]+)(?:\s+round=(\d+))?\s*-->/g;
+const DISPATCH_MARKER = /<!--\s*pipeline:dispatch\s+stage=([a-z_]+)(?:\s+round=(\d+))?\s*-->/g;
 /**
  * Our own comments carry the registration format as an example for the agent.
  * `pipeline:instruction` marks such a comment so its example markers are never
@@ -200,12 +223,14 @@ export interface PipelineState {
   artifacts: Partial<Record<PipelineStageId, PipelineArtifact>>;
   gates: Partial<Record<PipelineGateId, true>>;
   dispatched: Partial<Record<PipelineStageId, true>>;
+  /** Rounds each gate has sent back; a return reopens the stage it reviews. */
+  returns: Partial<Record<PipelineGateId, number>>;
 }
 
 export function parsePipelineState(
   comments: readonly PipelineCommentLike[],
 ): PipelineState {
-  const state: PipelineState = { artifacts: {}, gates: {}, dispatched: {} };
+  const state: PipelineState = { artifacts: {}, gates: {}, dispatched: {}, returns: {} };
   for (const comment of comments) {
     const content = comment.content ?? "";
     if (!content.includes("pipeline:")) continue;
@@ -226,6 +251,18 @@ export function parsePipelineState(
       const gate = asGateId(match[1]);
       if (gate) state.gates[gate] = true;
     }
+    // A return cancels the approval and the product it reviewed: the stage has
+    // to be split again and register a new list before the gate can pass.
+    for (const match of content.matchAll(RETURN_MARKER)) {
+      const gate = asGateId(match[1]);
+      if (!gate) continue;
+      const round = Number(match[2] ?? 0);
+      // `round` is the round the return starts, so it counts as one fewer
+      // completed return. Counting keeps a marker without round readable.
+      state.returns[gate] = Math.max((state.returns[gate] ?? 0) + 1, round - 1, 1);
+      delete state.gates[gate];
+      for (const stage of stagesGatedBy(gate)) delete state.artifacts[stage.id];
+    }
     for (const match of content.matchAll(DISPATCH_MARKER)) {
       const stage = asStageId(match[1]);
       if (stage) state.dispatched[stage] = true;
@@ -239,13 +276,42 @@ export interface PipelineSignals {
   childIssueCount: number;
 }
 
-/** Timeline plus sub-issues: the breakdown stage's product is its sub-issues. */
+/**
+ * Timeline plus sub-issues: the first-level feature list is the requirement's
+ * direct child issues. A returned gate means those children are the stale list
+ * that was rejected, so only a fresh registration counts afterwards.
+ */
 export function derivePipelineState(signals: PipelineSignals): PipelineState {
   const state = parsePipelineState(signals.comments);
-  if (!state.artifacts.breakdown && signals.childIssueCount > 0) {
-    state.artifacts.breakdown = { subIssueCount: signals.childIssueCount };
+  if (
+    !state.artifacts.features &&
+    signals.childIssueCount > 0 &&
+    !state.returns.feature_list
+  ) {
+    state.artifacts.features = { subIssueCount: signals.childIssueCount };
   }
   return state;
+}
+
+/** The stages a gate reviews: every stage that names it as its gate. */
+export function stagesGatedBy(gateId: PipelineGateId): PipelineStage[] {
+  return PIPELINE_STAGES.filter((stage) => stage.gate === gateId);
+}
+
+/**
+ * Only the feature list gate can send its work back (MULT-45): splitting the
+ * PRD again is the rework a reviewer asks for. The other gates only pass.
+ */
+const RETURNABLE_GATES: readonly PipelineGateId[] = ["feature_list"];
+
+export function isReturnableGate(gateId: PipelineGateId): boolean {
+  return RETURNABLE_GATES.includes(gateId);
+}
+
+/** Which round of a stage is current: the first pass is round 1. */
+export function stageRound(state: PipelineState, stageId: PipelineStageId): number {
+  const gate = stageOf(stageId).gate;
+  return (gate ? (state.returns[gate] ?? 0) : 0) + 1;
 }
 
 /** The coverage check needs a PRD to read and sub-issues to check it against. */
@@ -278,11 +344,13 @@ export function stageStatus(
 
 export type PipelineAction =
   | { kind: "dispatch"; stage: PipelineStageId }
-  | { kind: "gate"; gate: PipelineGateId };
+  | { kind: "gate"; gate: PipelineGateId }
+  | { kind: "return"; gate: PipelineGateId };
 
 /** A stable key for an action, so a busy button knows which action it is. */
 export function actionKey(action: PipelineAction): string {
-  return action.kind === "dispatch" ? `dispatch:${action.stage}` : `gate:${action.gate}`;
+  if (action.kind === "dispatch") return `dispatch:${action.stage}`;
+  return `${action.kind}:${action.gate}`;
 }
 
 /** The stages a gate reviews: every stage that names it as its gate. */
@@ -319,6 +387,8 @@ export function nextActions(state: PipelineState): PipelineAction[] {
     ) {
       offeredGates.add(stage.gate);
       actions.push({ kind: "gate", gate: stage.gate });
+      // A gate whose product can be redone also offers sending it back.
+      if (isReturnableGate(stage.gate)) actions.push({ kind: "return", gate: stage.gate });
     }
   }
   return actions;
@@ -360,6 +430,8 @@ export interface PipelineContext {
   agents: PipelineAgents;
   /** The research brief the page created when the pipeline was started. */
   brief?: DocRef;
+  /** How many first-level feature issues the split stage produced. */
+  featureCount?: number;
   artifacts: {
     research?: DocRef;
     prd?: DocRef;
@@ -470,6 +542,25 @@ function stageContract(stageId: PipelineStageId, ctx: PipelineContext): string {
         "",
         registrationBlock("architecture", "4A 架构"),
       ].join("\n");
+    case "features":
+      return [
+        `${agentMention(agent)} 请执行需求流水线 **${stage.title}** 阶段。`,
+        "",
+        `需求项：${ctx.issueIdentifier}`,
+        ctx.artifacts.prd ? `输入产物：${docMention(ctx.artifacts.prd)}` : "输入产物：PRD Doc",
+        ctx.artifacts.uiFinal
+          ? `输入产物：${docMention(ctx.artifacts.uiFinal)}`
+          : "输入产物：UI 终稿 Doc",
+        "",
+        "任务",
+        `1. 按 PRD 的范围把需求拆成一级产品特性，每个特性创建一个子 Issue，parent 指向本需求项（${issueMention(ctx.issueIdentifier)}）。`,
+        "2. 特性标题用业务语言；描述里写清它覆盖的 PRD 验收标准与边界。",
+        "3. 特性清单只保留一层：二级需求与任务在「需求拆解」阶段再拆，不要在这里嵌套。",
+        "",
+        "产物登记（必须原样评论到本 Issue，页面据此放行门禁）",
+        "<!-- pipeline:artifact stage=features -->",
+        "特性清单：已创建 N 个一级特性子 Issue",
+      ].join("\n");
     case "breakdown":
       return [
         `${agentMention(agent)} 请执行需求流水线 **${stage.title}** 阶段。`,
@@ -484,7 +575,7 @@ function stageContract(stageId: PipelineStageId, ctx: PipelineContext): string {
           : "输入产物：4A 架构 Doc",
         "",
         "任务",
-        `1. 把需求拆成可独立验收的子任务，创建为本需求项（${ctx.issueIdentifier}）的子 Issue。`,
+        `1. 逐个确认过的一级特性，把特性拆成可独立验收的二级需求，创建为对应特性子 Issue 的子 Issue。`,
         "2. 回到 PRD 的「验收标准」清单，为每条标准补上对应子任务的 mention 链接，格式：`[MULT-12](mention://issue/MULT-12)`。",
         "3. 覆盖率组件会校验「验收标准 ↔ 子任务」，每条标准至少要被一个子任务覆盖。",
         "",
@@ -535,6 +626,14 @@ export function gateComment(gateId: PipelineGateId, ctx: PipelineContext): strin
       lines.push("", `已确认的 4A 架构：${docMention(ctx.artifacts.architecture)}`);
     }
   }
+  if (gateId === "feature_list") {
+    lines.push(
+      "",
+      ctx.featureCount !== undefined
+        ? `已确认一级特性 ${ctx.featureCount} 个。`
+        : "已确认一级特性清单。",
+    );
+  }
 
   for (const stage of unlocked) {
     lines.push("", stageContract(stage.id, ctx));
@@ -547,6 +646,110 @@ export function gateComment(gateId: PipelineGateId, ctx: PipelineContext): strin
     );
   }
   return lines.join("\n");
+}
+
+/**
+ * The comment a reviewer posts to send the feature list back (MULT-45). It
+ * records the round, re-dispatches the split to the product role, and carries
+ * the review note as that round's input, so the next split starts from the
+ * reviewer's objection instead of repeating the rejected one.
+ */
+export function returnComment(
+  gateId: PipelineGateId,
+  ctx: PipelineContext,
+  input: { note: string; round: number },
+): string {
+  if (!isReturnableGate(gateId)) throw new Error(`门禁 ${gateId} 不支持退回`);
+  const gate = gateOf(gateId);
+  const stage = stagesGatedBy(gateId)[0];
+  if (!stage) throw new Error(`门禁 ${gateId} 没有可退回的阶段`);
+  const note = input.note.trim();
+  return [
+    `<!-- pipeline:return gate=${gateId} round=${input.round} -->`,
+    `<!-- pipeline:dispatch stage=${stage.id} round=${input.round} -->`,
+    `<!-- ${INSTRUCTION_MARKER} -->`,
+    "",
+    `人工门禁「${gate.title}」退回，请按意见重新拆分后再次登记。`,
+    ...(note ? ["", `退回意见：${note}`] : []),
+    "",
+    stageContract(stage.id, ctx),
+  ].join("\n");
+}
+
+/** A first-level product feature, as the board and the gate read it. */
+export interface FeatureListItem {
+  id: string;
+  identifier: string;
+  title: string;
+  parent_issue_id: string | null;
+}
+
+/**
+ * What keeps a feature list from being confirmed: it must exist and be exactly
+ * one level under the requirement. Requirements and tasks belong to the later
+ * breakdown stage, not under a feature here.
+ */
+export function featureListProblems(
+  children: readonly FeatureListItem[],
+  rootIssueId: string,
+): string[] {
+  if (children.length === 0) return ["特性清单为空：请先创建一级特性子 Issue"];
+  const problems: string[] = [];
+  const ids = new Set(children.map((child) => child.id));
+  for (const child of children) {
+    const parent = child.parent_issue_id;
+    if (parent && ids.has(parent)) {
+      problems.push(`${child.identifier} 挂在另一特性下：特性清单只能有一级`);
+    } else if (parent && parent !== rootIssueId) {
+      problems.push(`${child.identifier} 未挂在根需求项下`);
+    }
+  }
+  return problems;
+}
+
+export interface FeatureRow extends FeatureListItem {
+  /** 1 for a first-level feature, 2 for a requirement under it. */
+  depth: number;
+  status: string;
+  statusCategory: string | null;
+}
+
+/**
+ * The requirement tree as the board draws it: the root's features first, each
+ * followed by the requirements split out of it, so a reader sees the parent
+ * and child together instead of a flat list.
+ */
+export function featureRows(issues: readonly Issue[], rootIssueId: string): FeatureRow[] {
+  const byParent = new Map<string, Issue[]>();
+  for (const issue of issues) {
+    if (!issue.parent_issue_id) continue;
+    const siblings = byParent.get(issue.parent_issue_id) ?? [];
+    siblings.push(issue);
+    byParent.set(issue.parent_issue_id, siblings);
+  }
+  for (const siblings of byParent.values()) {
+    siblings.sort((left, right) => left.identifier.localeCompare(right.identifier));
+  }
+  const rows: FeatureRow[] = [];
+  const seen = new Set<string>();
+  const walk = (parentId: string, depth: number) => {
+    for (const child of byParent.get(parentId) ?? []) {
+      if (seen.has(child.id)) continue;
+      seen.add(child.id);
+      rows.push({
+        id: child.id,
+        identifier: child.identifier,
+        title: child.title,
+        parent_issue_id: child.parent_issue_id ?? null,
+        depth,
+        status: child.status,
+        statusCategory: child.status_category ?? null,
+      });
+      walk(child.id, depth + 1);
+    }
+  };
+  walk(rootIssueId, 1);
+  return rows;
 }
 
 /** Roles a stage or a gate needs and the workspace does not have. */

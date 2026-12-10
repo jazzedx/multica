@@ -9,6 +9,7 @@ import {
   Compass,
   FileText,
   ListChecks,
+  ListTree,
   Loader2,
   Lock,
   Palette,
@@ -17,6 +18,7 @@ import {
   type IconComponent,
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
+import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import {
   PIPELINE_STAGES,
@@ -44,6 +46,7 @@ const STAGE_ICON: Record<PipelineStageId, IconComponent> = {
   ui_draft: Palette,
   ui_final: Palette,
   architecture: Blocks,
+  features: ListTree,
   breakdown: ListChecks,
   coverage: ShieldCheck,
 };
@@ -184,9 +187,16 @@ interface GatePanelProps {
   approved: boolean;
   unlocked: boolean;
   action: PipelineAction | undefined;
+  /** Present when this gate may send its product back for another round. */
+  returnAction: PipelineAction | undefined;
   busy: boolean;
+  returnBusy: boolean;
   blockedReason: string | undefined;
+  returnBlockedReason: string | undefined;
+  returnNote: string;
+  onReturnNoteChange: ((text: string) => void) | undefined;
   onApproveGate: ((gate: PipelineGateId) => void) | undefined;
+  onReturnGate: ((gate: PipelineGateId) => void) | undefined;
 }
 
 function GatePanel({
@@ -194,9 +204,15 @@ function GatePanel({
   approved,
   unlocked,
   action,
+  returnAction,
   busy,
+  returnBusy,
   blockedReason,
+  returnBlockedReason,
+  returnNote,
+  onReturnNoteChange,
   onApproveGate,
+  onReturnGate,
 }: GatePanelProps) {
   const gate = gateOf(gateId);
   return (
@@ -254,6 +270,35 @@ function GatePanel({
           </Button>
           {blockedReason ? (
             <span className="text-caption text-destructive">{blockedReason}</span>
+          ) : null}
+        </div>
+      ) : null}
+      {returnAction && returnAction.kind === "return" && onReturnGate && !approved ? (
+        <div className="flex flex-col gap-2 border-t border-border/60 pt-2">
+          <label className="text-caption text-muted-foreground" htmlFor={`return-${gateId}`}>
+            {PIPELINE_COPY.action.sendBackNote}
+          </label>
+          <Textarea
+            id={`return-${gateId}`}
+            value={returnNote}
+            rows={2}
+            placeholder={PIPELINE_COPY.action.sendBackNotePlaceholder}
+            onChange={(event) => onReturnNoteChange?.(event.target.value)}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={returnBusy || returnNote.trim() === "" || Boolean(returnBlockedReason)}
+            onClick={() => onReturnGate(gateId)}
+            className="self-start"
+          >
+            {returnBusy ? PIPELINE_COPY.action.submitting : PIPELINE_COPY.action.sendBack}
+          </Button>
+          {returnBlockedReason ? (
+            <span className="text-caption text-destructive">
+              {PIPELINE_COPY.action.sendBackBlocked}
+              {returnBlockedReason}
+            </span>
           ) : null}
         </div>
       ) : null}
@@ -382,6 +427,10 @@ export interface FlowDiagramProps {
   blockedReasons?: Readonly<Record<string, string>>;
   onDispatch?: (stage: PipelineStageId) => void;
   onApproveGate?: (gate: PipelineGateId) => void;
+  onReturnGate?: (gate: PipelineGateId) => void;
+  /** The reviewer's objection, carried by the return. */
+  returnNote?: string;
+  onReturnNoteChange?: (text: string) => void;
 }
 
 /**
@@ -396,6 +445,9 @@ export function FlowDiagram({
   blockedReasons = {},
   onDispatch,
   onApproveGate,
+  onReturnGate,
+  returnNote = "",
+  onReturnNoteChange,
 }: FlowDiagramProps) {
   const steps = useMemo(() => flowSteps(PIPELINE_STAGES), []);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -536,9 +588,15 @@ export function FlowDiagram({
             approved={gateApproved}
             unlocked={gateUnlocked}
             action={actionByKey.get(`gate:${activeGate}`)}
+            returnAction={actionByKey.get(`return:${activeGate}`)}
             busy={busyKey === `gate:${activeGate}`}
+            returnBusy={busyKey === `return:${activeGate}`}
             blockedReason={blockedReasons[`gate:${activeGate}`]}
+            returnBlockedReason={blockedReasons[`return:${activeGate}`]}
+            returnNote={returnNote}
+            onReturnNoteChange={onReturnNoteChange}
             onApproveGate={onApproveGate}
+            onReturnGate={onReturnGate}
           />
         ) : null}
       </div>
