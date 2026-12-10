@@ -8,6 +8,7 @@ import {
   PIPELINE_STAGES,
   actionKey,
   briefDocContent,
+  canDispatch,
   derivePipelineState,
   dispatchComment,
   featureListProblems,
@@ -22,6 +23,7 @@ import {
   pipelineIssueDescription,
   pipelinePath,
   pipelineProgress,
+  requirementListProblems,
   resolvePipelineAgents,
   resolvePipelineFolders,
   returnComment,
@@ -538,7 +540,7 @@ describe("progress", () => {
   it("reports no progress and the first stage as current on an empty pipeline", () => {
     expect(pipelineProgress(parsePipelineState([]))).toEqual({
       done: 0,
-      total: 7,
+      total: 8,
       ratio: 0,
       currentStageId: "research",
     });
@@ -552,8 +554,8 @@ describe("progress", () => {
     ]);
     expect(pipelineProgress(state)).toEqual({
       done: 1,
-      total: 7,
-      ratio: 1 / 7,
+      total: 8,
+      ratio: 1 / 8,
       currentStageId: "prd",
     });
   });
@@ -571,8 +573,8 @@ describe("progress", () => {
       childIssueCount: 1,
     });
     expect(pipelineProgress(state)).toEqual({
-      done: 7,
-      total: 7,
+      done: 8,
+      total: 8,
       ratio: 1,
       currentStageId: null,
     });
@@ -723,6 +725,85 @@ describe("feature list checks", () => {
       ["MUL-201", 2, "支付风控"],
       ["MUL-102", 1, "退款"],
     ]);
+  });
+});
+
+describe("requirement list checks", () => {
+  const features = [
+    { id: "f1", identifier: "MUL-101", title: "支付", parent_issue_id: "root-1" },
+    { id: "f2", identifier: "MUL-102", title: "退款", parent_issue_id: "root-1" },
+  ];
+
+  it("accepts second-level requirements that hang under a feature", () => {
+    const requirements = [
+      { id: "r1", identifier: "MUL-201", title: "支付风控", parent_issue_id: "f1" },
+      { id: "r2", identifier: "MUL-202", title: "退款审核", parent_issue_id: "f2" },
+    ];
+    expect(requirementListProblems(features, requirements)).toEqual([]);
+  });
+
+  it("reports an empty requirement list", () => {
+    expect(requirementListProblems(features, [])).toEqual([
+      "需求清单为空：请先把特性拆成二级需求",
+    ]);
+  });
+
+  it("reports a requirement that is not hanging under a feature", () => {
+    const requirements = [
+      { id: "r1", identifier: "MUL-201", title: "支付风控", parent_issue_id: "root-1" },
+    ];
+    expect(requirementListProblems(features, requirements).join("")).toContain("MUL-201");
+  });
+
+  it("reports a requirement nested under another requirement", () => {
+    const requirements = [
+      { id: "r1", identifier: "MUL-201", title: "支付风控", parent_issue_id: "f1" },
+      { id: "r2", identifier: "MUL-202", title: "风控规则", parent_issue_id: "r1" },
+    ];
+    expect(requirementListProblems(features, requirements).join("")).toContain("只能挂在一级特性下");
+  });
+
+  it("reports a feature that has no requirement yet", () => {
+    const requirements = [
+      { id: "r1", identifier: "MUL-201", title: "支付风控", parent_issue_id: "f1" },
+    ];
+    expect(requirementListProblems(features, requirements).join("")).toContain("MUL-102");
+  });
+});
+
+describe("dispatch dependencies", () => {
+  it("does not let the requirement breakdown run before the feature list is confirmed", () => {
+    const beforeConfirm = derivePipelineState({
+      comments: [
+        { content: "<!-- pipeline:gate gate=materials -->" },
+        { content: "<!-- pipeline:gate gate=scope -->" },
+        { content: "<!-- pipeline:gate gate=interface -->" },
+        { content: "<!-- pipeline:artifact stage=features -->" },
+      ],
+      childIssueCount: 2,
+    });
+    expect(canDispatch(beforeConfirm, "breakdown")).toBe(false);
+    expect(
+      nextActions(beforeConfirm).some(
+        (action) => action.kind === "dispatch" && action.stage === "breakdown",
+      ),
+    ).toBe(false);
+
+    const afterConfirm = derivePipelineState({
+      comments: [
+        { content: "<!-- pipeline:gate gate=materials -->" },
+        { content: "<!-- pipeline:gate gate=scope -->" },
+        { content: "<!-- pipeline:gate gate=interface -->" },
+        { content: "<!-- pipeline:artifact stage=features -->" },
+        { content: "<!-- pipeline:gate gate=feature_list -->" },
+      ],
+      childIssueCount: 2,
+    });
+    expect(canDispatch(afterConfirm, "breakdown")).toBe(true);
+  });
+
+  it("always allows the first stage, which has no dependency", () => {
+    expect(canDispatch(parsePipelineState([]), "research")).toBe(true);
   });
 });
 
