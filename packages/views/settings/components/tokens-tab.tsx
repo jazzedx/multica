@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, type ReactNode } from "react";
 import { Trash2, Info } from "@multica/ui/icons";
 import { CopyCheckIcon } from "@multica/ui/components/common/copy-check-icon";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@multica/ui/components/ui/tooltip";
-import type { PersonalAccessToken } from "@multica/core/types";
+import type { DaemonCredential, PersonalAccessToken } from "@multica/core/types";
+import { Badge } from "@multica/ui/components/ui/badge";
 import { Alert, AlertDescription } from "@multica/ui/components/ui/alert";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Input } from "@multica/ui/components/ui/input";
@@ -43,6 +44,14 @@ import { SettingsSection, SettingsTab } from "./settings-layout";
 
 const EXPIRY_KEYS = ["30", "90", "365", "never"] as const;
 
+type RevokeTarget =
+  | { kind: "token"; token: PersonalAccessToken }
+  | { kind: "daemon"; credential: DaemonCredential };
+
+function isManualToken(token: PersonalAccessToken) {
+  return (token.source ?? "manual") === "manual";
+}
+
 export function TokensTab() {
   const { t } = useT("settings");
   const locale = useLocale();
@@ -58,15 +67,20 @@ export function TokensTab() {
   const [tokenCopied, setTokenCopied] = useState(false);
   const [commandCopied, setCommandCopied] = useState(false);
   const [storedConfirmed, setStoredConfirmed] = useState(false);
+  const [daemonCredentials, setDaemonCredentials] = useState<DaemonCredential[]>([]);
   const [tokenRevoking, setTokenRevoking] = useState<string | null>(null);
-  const [revokeConfirmId, setRevokeConfirmId] = useState<string | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<RevokeTarget | null>(null);
   const [tokensLoading, setTokensLoading] = useState(true);
   const [tokensLoadFailed, setTokensLoadFailed] = useState(false);
 
   const loadTokens = useCallback(async () => {
     try {
-      const list = await api.listPersonalAccessTokens();
+      const [list, credentials] = await Promise.all([
+        api.listPersonalAccessTokens(),
+        api.listDaemonCredentials().catch(() => [] as DaemonCredential[]),
+      ]);
       setTokens(list);
+      setDaemonCredentials(credentials);
       setTokensLoadFailed(false);
     } catch (e) {
       setTokensLoadFailed(true);
@@ -94,18 +108,136 @@ export function TokensTab() {
     }
   };
 
-  const handleRevokeToken = async (id: string) => {
+  const handleRevoke = async (target: RevokeTarget) => {
+    const id = target.kind === "token" ? target.token.id : target.credential.id;
     setTokenRevoking(id);
     try {
-      await api.revokePersonalAccessToken(id);
+      if (target.kind === "token") {
+        await api.revokePersonalAccessToken(id);
+      } else {
+        await api.revokeDaemonCredential(id);
+      }
       await loadTokens();
-      toast.success(t(($) => $.tokens.toast_revoked));
+      toast.success(
+        target.kind === "token"
+          ? t(($) => $.tokens.toast_revoked)
+          : t(($) => $.tokens.toast_daemon_revoked),
+      );
     } catch (e) {
       toast.error(e instanceof Error ? e.message : t(($) => $.tokens.toast_revoke_failed));
     } finally {
       setTokenRevoking(null);
     }
   };
+
+  const manualTokens = tokens.filter(isManualToken);
+  const autoTokens = tokens.filter((token) => !isManualToken(token));
+
+  const formatDate = (value: string) => new Date(value).toLocaleDateString(locale);
+  const lastUsedLabel = (value: string | null) =>
+    value
+      ? t(($) => $.tokens.last_used_with_date, { date: formatDate(value) })
+      : t(($) => $.tokens.last_used_never);
+
+  const daemonName = (credential: DaemonCredential) => {
+    const device = credential.device_name || t(($) => $.tokens.daemon_unknown_device);
+    return credential.profile
+      ? t(($) => $.tokens.daemon_name_with_profile, { device, profile: credential.profile })
+      : device;
+  };
+
+  const tokenMetadata = (token: PersonalAccessToken) => (
+    <>
+      {t(($) => $.tokens.metadata_prefix, {
+        prefix: token.token_prefix,
+        created: formatDate(token.created_at),
+        lastUsed: lastUsedLabel(token.last_used_at),
+      })}
+      {token.expires_at && t(($) => $.tokens.expires_with_date, { date: formatDate(token.expires_at) })}
+    </>
+  );
+
+  const renderRow = (row: {
+    id: string;
+    name: string;
+    badge?: string;
+    metadata: ReactNode;
+    target: RevokeTarget;
+  }) => (
+    <Card key={row.id}>
+      <CardContent className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="text-body font-medium truncate">{row.name}</span>
+            {row.badge && <Badge variant="secondary" className="shrink-0">{row.badge}</Badge>}
+          </div>
+          <div className="text-caption text-muted-foreground">{row.metadata}</div>
+        </div>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setRevokeTarget(row.target)}
+                disabled={tokenRevoking === row.id}
+                aria-label={t(($) => $.tokens.revoke_aria, { name: row.name })}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            }
+          />
+          <TooltipContent>{t(($) => $.tokens.revoke_tooltip)}</TooltipContent>
+        </Tooltip>
+      </CardContent>
+    </Card>
+  );
+
+  const skeletonRows = (
+    <div className="space-y-2">
+      {Array.from({ length: 2 }).map((_, i) => (
+        <Card key={i}>
+          <CardContent className="flex items-center gap-3">
+            <div className="flex-1 space-y-1.5">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-3 w-48" />
+            </div>
+            <Skeleton className="h-8 w-8 rounded-xs" />
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+
+  const emptyCard = (text: string) => (
+    <Card>
+      <CardContent>
+        <p className="text-caption text-muted-foreground">{text}</p>
+      </CardContent>
+    </Card>
+  );
+
+  const revokeDialog = (() => {
+    if (!revokeTarget) return null;
+    if (revokeTarget.kind === "daemon") {
+      return {
+        title: t(($) => $.tokens.revoke_daemon_title),
+        description: t(($) => $.tokens.revoke_daemon_description, { device: daemonName(revokeTarget.credential) }),
+        confirm: t(($) => $.tokens.revoke_daemon_confirm),
+      };
+    }
+    const { token } = revokeTarget;
+    return {
+      title: t(($) => $.tokens.revoke_dialog.title),
+      description:
+        token.source === "cli"
+          ? t(($) => $.tokens.revoke_cli_description, { name: token.name })
+          : token.source === "desktop"
+            ? t(($) => $.tokens.revoke_desktop_description)
+            : t(($) => $.tokens.revoke_dialog.description),
+      confirm: t(($) => $.tokens.revoke_dialog.confirm),
+    };
+  })();
 
   const handleCopyToken = async () => {
     if (!newToken) return;
@@ -133,6 +265,7 @@ export function TokensTab() {
   return (
     <SettingsTab title={t(($) => $.tokens.title)} description={t(($) => $.tokens.purpose)} scope="account">
       <SettingsSection
+        title={t(($) => $.tokens.manual_section_title)}
         description={t(($) => $.tokens.security_note)}
       >
         <details className="text-caption text-muted-foreground">
@@ -176,90 +309,77 @@ export function TokensTab() {
         </Card>
 
         {tokensLoading ? (
-          <div className="space-y-2">
-            {Array.from({ length: 2 }).map((_, i) => (
-              <Card key={i}>
-                <CardContent className="flex items-center gap-3">
-                  <div className="flex-1 space-y-1.5">
-                    <Skeleton className="h-4 w-32" />
-                    <Skeleton className="h-3 w-48" />
-                  </div>
-                  <Skeleton className="h-8 w-8 rounded-xs" />
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        ) : tokens.length === 0 ? (
-          <Card>
-            <CardContent>
-              <p className="text-caption text-muted-foreground">
-                {tokensLoadFailed ? t(($) => $.tokens.load_failed) : t(($) => $.tokens.empty)}
-              </p>
-            </CardContent>
-          </Card>
+          skeletonRows
+        ) : manualTokens.length === 0 ? (
+          emptyCard(tokensLoadFailed ? t(($) => $.tokens.load_failed) : t(($) => $.tokens.empty))
         ) : (
           <div className="space-y-2">
-            {tokens.map((token) => (
-              <Card key={token.id}>
-                <CardContent className="flex items-center gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="text-body font-medium truncate">{token.name}</div>
-                    <div className="text-caption text-muted-foreground">
-                      {t(($) => $.tokens.metadata_prefix, {
-                        prefix: token.token_prefix,
-                        created: new Date(token.created_at).toLocaleDateString(locale),
-                        lastUsed: token.last_used_at
-                          ? t(($) => $.tokens.last_used_with_date, {
-                              date: new Date(token.last_used_at!).toLocaleDateString(locale),
-                            })
-                          : t(($) => $.tokens.last_used_never),
-                      })}
-                      {token.expires_at && t(($) => $.tokens.expires_with_date, {
-                        date: new Date(token.expires_at!).toLocaleDateString(locale),
-                      })}
-                    </div>
-                  </div>
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => setRevokeConfirmId(token.id)}
-                          disabled={tokenRevoking === token.id}
-                          aria-label={t(($) => $.tokens.revoke_aria, { name: token.name })}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      }
-                    />
-                    <TooltipContent>{t(($) => $.tokens.revoke_tooltip)}</TooltipContent>
-                  </Tooltip>
-                </CardContent>
-              </Card>
-            ))}
+            {manualTokens.map((token) =>
+              renderRow({
+                id: token.id,
+                name: token.name,
+                metadata: tokenMetadata(token),
+                target: { kind: "token", token },
+              }),
+            )}
           </div>
         )}
       </SettingsSection>
 
-      <AlertDialog open={!!revokeConfirmId} onOpenChange={(v) => { if (!v) setRevokeConfirmId(null); }}>
+      <SettingsSection
+        title={t(($) => $.tokens.auto_section_title)}
+        description={t(($) => $.tokens.auto_section_description)}
+      >
+        {tokensLoading ? (
+          skeletonRows
+        ) : daemonCredentials.length + autoTokens.length === 0 ? (
+          emptyCard(tokensLoadFailed ? t(($) => $.tokens.load_failed) : t(($) => $.tokens.empty))
+        ) : (
+          <div className="space-y-2">
+            {daemonCredentials.map((credential) =>
+              renderRow({
+                id: credential.id,
+                name: daemonName(credential),
+                badge: t(($) => $.tokens.source_badge.daemon),
+                metadata: t(($) => $.tokens.daemon_metadata, {
+                  created: formatDate(credential.created_at),
+                  lastUsed: lastUsedLabel(credential.last_used_at),
+                }),
+                target: { kind: "daemon", credential },
+              }),
+            )}
+            {autoTokens.map((token) =>
+              renderRow({
+                id: token.id,
+                name: token.name,
+                badge:
+                  token.source === "desktop"
+                    ? t(($) => $.tokens.source_badge.desktop)
+                    : t(($) => $.tokens.source_badge.cli),
+                metadata: tokenMetadata(token),
+                target: { kind: "token", token },
+              }),
+            )}
+          </div>
+        )}
+      </SettingsSection>
+
+      <AlertDialog open={!!revokeTarget} onOpenChange={(v) => { if (!v) setRevokeTarget(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t(($) => $.tokens.revoke_dialog.title)}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t(($) => $.tokens.revoke_dialog.description)}
-            </AlertDialogDescription>
+            <AlertDialogTitle>{revokeDialog?.title}</AlertDialogTitle>
+            <AlertDialogDescription>{revokeDialog?.description}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t(($) => $.tokens.revoke_dialog.cancel)}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={async () => {
-                if (revokeConfirmId) await handleRevokeToken(revokeConfirmId);
-                setRevokeConfirmId(null);
+                if (revokeTarget) await handleRevoke(revokeTarget);
+                setRevokeTarget(null);
               }}
             >
-              {t(($) => $.tokens.revoke_dialog.confirm)}
+              {revokeDialog?.confirm}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

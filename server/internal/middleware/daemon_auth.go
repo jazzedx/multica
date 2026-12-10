@@ -244,6 +244,7 @@ func DaemonAuth(queries *db.Queries, patCache *auth.PATCache, daemonCache *auth.
 					}
 					userID = uuidToString(cred.UserID)
 					patCache.Set(r.Context(), hash, userID, auth.TTLForExpiry(time.Now(), time.Time{}))
+					go queries.UpdateDaemonCredentialLastUsed(context.Background(), cred.ID)
 				}
 				if rejectDeniedUser(w, r, userID, "", DaemonAuthPathCredential) {
 					return

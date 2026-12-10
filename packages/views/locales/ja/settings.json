@@ -1165,7 +1165,24 @@
       "done": "完了"
     },
     "purpose": "CLI と API の認証に使用します。",
-    "usage_help": "使い方"
+    "usage_help": "使い方",
+    "manual_section_title": "自分で作成",
+    "auto_section_title": "自動作成（デーモンと CLI）",
+    "auto_section_description": "マシンを Multica に追加したとき、または CLI やデスクトップアプリでサインインしたときに自動作成されます。取り消すとそのマシンに影響するため、確認してから操作してください。",
+    "source_badge": {
+      "cli": "CLI",
+      "desktop": "デスクトップ",
+      "daemon": "デーモン"
+    },
+    "daemon_unknown_device": "不明なマシン",
+    "daemon_name_with_profile": "{{device}} · プロファイル {{profile}}",
+    "daemon_metadata": "作成日 {{created}} · {{lastUsed}}",
+    "toast_daemon_revoked": "デーモンを切断しました",
+    "revoke_cli_description": "{{name}} はそのマシンで CLI がサインインしたときに自動作成されました。取り消すと、そのマシンの CLI コマンドは再サインインが必要です。最新バージョンのデーモンは独自の認証情報を使うため影響を受けません。",
+    "revoke_desktop_description": "このトークンはデスクトップアプリのサインイン時に自動作成されました。取り消すと、デスクトップアプリは再サインインが必要です。",
+    "revoke_daemon_title": "このデーモンを切断しますか？",
+    "revoke_daemon_description": "{{device}} のデーモンはすぐに切断されオフラインになり、実行中のタスクは失敗します。そのマシンの CLI サインインが有効なら、デーモンを再起動すると新しい認証情報を取得します。",
+    "revoke_daemon_confirm": "切断"
   },
   "workspace": {
     "section_general": "ワークスペース情報",

@@ -2356,6 +2356,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			r.Get("/", h.ListPersonalAccessTokens)
 			r.Post("/", h.CreatePersonalAccessToken)
 			r.Post("/current/renew", h.RenewCurrentPersonalAccessToken)
+			r.Get("/daemon-credentials", h.ListDaemonCredentials)
+			r.Delete("/daemon-credentials/{id}", h.RevokeDaemonCredential)
 			r.Delete("/{id}", h.RevokePersonalAccessToken)
 		})
 

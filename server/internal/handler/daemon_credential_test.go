@@ -44,6 +44,39 @@ func issueTestDaemonCredential(t *testing.T, login, daemonID string) string {
 	return resp.Token
 }
 
+func TestPersonalAccessTokenSource(t *testing.T) {
+	cases := []struct {
+		name     string
+		body     map[string]any
+		platform string
+		want     string
+	}{
+		{"created in settings", map[string]any{"name": "mine"}, "web", "manual"},
+		{"CLI browser sign-in", map[string]any{"name": "CLI (host)", "source": "cli"}, "cli", "cli"},
+		{"CLI build without the source field", map[string]any{"name": "CLI (host)"}, "cli", "cli"},
+		{"desktop sign-in", map[string]any{"name": "Multica Desktop", "source": "desktop"}, "", "desktop"},
+		{"unknown source", map[string]any{"name": "x", "source": "daemon"}, "web", "manual"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := newRequest(http.MethodPost, "/api/tokens", tc.body)
+			if tc.platform != "" {
+				req.Header.Set("X-Client-Platform", tc.platform)
+			}
+			w := httptest.NewRecorder()
+			testHandler.CreatePersonalAccessToken(w, req)
+			var resp CreatePATResponse
+			json.NewDecoder(w.Body).Decode(&resp)
+			t.Cleanup(func() {
+				testPool.Exec(context.Background(), `DELETE FROM personal_access_token WHERE id = $1`, parseUUID(resp.ID))
+			})
+			if w.Code != http.StatusCreated || resp.Source != tc.want {
+				t.Fatalf("status %d source %q, want %q", w.Code, resp.Source, tc.want)
+			}
+		})
+	}
+}
+
 func TestDaemonCredentialSurvivesRevokedLogin(t *testing.T) {
 	ctx := context.Background()
 	daemonID := "daemon-credential-test-" + time.Now().Format("150405.000000")
@@ -93,6 +126,35 @@ func TestDaemonCredentialSurvivesRevokedLogin(t *testing.T) {
 		}
 		if w := daemonRouteStatus(t, replacement, whoami, nil); w.Code != http.StatusOK {
 			t.Fatalf("replacement credential = %d, want 200", w.Code)
+		}
+	})
+
+	t.Run("listed for the owner and revocable", func(t *testing.T) {
+		login3, _ := insertTestPAT(t, time.Now().Add(24*time.Hour))
+		live := issueTestDaemonCredential(t, login3, daemonID)
+		daemonRouteStatus(t, live, whoami, nil)
+
+		w := httptest.NewRecorder()
+		testHandler.ListDaemonCredentials(w, newRequest(http.MethodGet, "/api/tokens/daemon-credentials", nil))
+		var list []DaemonCredentialResponse
+		json.NewDecoder(w.Body).Decode(&list)
+		var listed *DaemonCredentialResponse
+		for i := range list {
+			if list[i].DaemonID == daemonID {
+				listed = &list[i]
+			}
+		}
+		if listed == nil || listed.Profile != "acceptance" {
+			t.Fatalf("credential not listed: %d %+v", w.Code, list)
+		}
+
+		w = httptest.NewRecorder()
+		testHandler.RevokeDaemonCredential(w, withURLParam(newRequest(http.MethodDelete, "/api/tokens/daemon-credentials/"+listed.ID, nil), "id", listed.ID))
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("revoke = %d %s", w.Code, w.Body.String())
+		}
+		if w := daemonRouteStatus(t, live, whoami, nil); w.Code != http.StatusUnauthorized {
+			t.Fatalf("revoked credential = %d, want 401", w.Code)
 		}
 	})
 

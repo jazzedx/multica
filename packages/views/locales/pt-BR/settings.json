@@ -1175,7 +1175,24 @@
       "done": "Concluído"
     },
     "purpose": "Autenticar a CLI e a API.",
-    "usage_help": "Uso"
+    "usage_help": "Uso",
+    "manual_section_title": "Criados por você",
+    "auto_section_title": "Criados automaticamente (daemons e CLI)",
+    "auto_section_description": "Criados ao adicionar uma máquina ao Multica ou ao entrar pela CLI ou pelo app de desktop. Revogar um afeta essa máquina, então confira antes.",
+    "source_badge": {
+      "cli": "CLI",
+      "desktop": "Desktop",
+      "daemon": "Daemon"
+    },
+    "daemon_unknown_device": "Máquina desconhecida",
+    "daemon_name_with_profile": "{{device}} · perfil {{profile}}",
+    "daemon_metadata": "Criado em {{created}} · {{lastUsed}}",
+    "toast_daemon_revoked": "Daemon desconectado",
+    "revoke_cli_description": "{{name}} foi criado automaticamente quando a CLI entrou nessa máquina. Depois de revogá-lo, os comandos da CLI ali precisam de um novo login. Um daemon na versão atual usa a própria credencial e continua funcionando.",
+    "revoke_desktop_description": "Este token foi criado automaticamente quando o app de desktop entrou. Depois de revogá-lo, o app de desktop precisa de um novo login.",
+    "revoke_daemon_title": "Desconectar este daemon?",
+    "revoke_daemon_description": "O daemon em {{device}} se desconecta na hora e aparece offline; as tarefas em execução vão falhar. Se o login da CLI nessa máquina ainda for válido, reiniciar o daemon dá a ele uma nova credencial.",
+    "revoke_daemon_confirm": "Desconectar"
   },
   "workspace": {
     "section_general": "Detalhes do espaço de trabalho",

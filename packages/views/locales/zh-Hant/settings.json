@@ -1165,7 +1165,24 @@
       "done": "完成"
     },
     "purpose": "用於 CLI 和 API 身份驗證。",
-    "usage_help": "使用方法"
+    "usage_help": "使用方法",
+    "manual_section_title": "個人建立",
+    "auto_section_title": "自動建立（守護程序與 CLI）",
+    "auto_section_description": "新增機器、CLI 或桌面端登入時自動建立。撤銷後對應機器會受影響，請確認後再操作。",
+    "source_badge": {
+      "cli": "CLI",
+      "desktop": "桌面端",
+      "daemon": "守護程序"
+    },
+    "daemon_unknown_device": "未知機器",
+    "daemon_name_with_profile": "{{device}} · profile {{profile}}",
+    "daemon_metadata": "建立於 {{created}} · {{lastUsed}}",
+    "toast_daemon_revoked": "已中斷守護程序",
+    "revoke_cli_description": "{{name}} 是該機器上 CLI 登入時自動建立的。撤銷後，該機器上的 CLI 指令需要重新登入；已升級到新版的守護程序使用自己的憑證，不受影響。",
+    "revoke_desktop_description": "此 token 是桌面端登入時自動建立的。撤銷後，桌面端需要重新登入。",
+    "revoke_daemon_title": "確定中斷此守護程序？",
+    "revoke_daemon_description": "{{device}} 上的守護程序會立即中斷並顯示離線，正在執行的任務會失敗。若該機器的 CLI 登入仍有效，重新啟動守護程序後會自動取得新憑證。",
+    "revoke_daemon_confirm": "中斷"
   },
   "workspace": {
     "section_general": "工作區資訊",

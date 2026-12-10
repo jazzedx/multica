@@ -1165,7 +1165,24 @@
       "done": "완료"
     },
     "purpose": "CLI 및 API 인증에 사용합니다.",
-    "usage_help": "사용 방법"
+    "usage_help": "사용 방법",
+    "manual_section_title": "직접 생성",
+    "auto_section_title": "자동 생성 (데몬 및 CLI)",
+    "auto_section_description": "머신을 Multica에 추가하거나 CLI 또는 데스크톱 앱으로 로그인할 때 자동으로 생성됩니다. 취소하면 해당 머신에 영향을 주므로 확인 후 진행하세요.",
+    "source_badge": {
+      "cli": "CLI",
+      "desktop": "데스크톱",
+      "daemon": "데몬"
+    },
+    "daemon_unknown_device": "알 수 없는 머신",
+    "daemon_name_with_profile": "{{device}} · 프로필 {{profile}}",
+    "daemon_metadata": "생성일 {{created}} · {{lastUsed}}",
+    "toast_daemon_revoked": "데몬 연결을 끊었습니다",
+    "revoke_cli_description": "{{name}}은(는) 해당 머신에서 CLI 로그인 시 자동으로 생성되었습니다. 취소하면 그 머신의 CLI 명령은 다시 로그인해야 합니다. 최신 버전의 데몬은 자체 자격 증명을 사용하므로 영향을 받지 않습니다.",
+    "revoke_desktop_description": "이 토큰은 데스크톱 앱 로그인 시 자동으로 생성되었습니다. 취소하면 데스크톱 앱에 다시 로그인해야 합니다.",
+    "revoke_daemon_title": "이 데몬의 연결을 끊을까요?",
+    "revoke_daemon_description": "{{device}}의 데몬은 즉시 연결이 끊기고 오프라인으로 표시되며, 실행 중인 작업은 실패합니다. 해당 머신의 CLI 로그인이 유효하면 데몬을 다시 시작할 때 새 자격 증명을 받습니다.",
+    "revoke_daemon_confirm": "연결 끊기"
   },
   "workspace": {
     "section_general": "워크스페이스 정보",

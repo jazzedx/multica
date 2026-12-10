@@ -1175,7 +1175,24 @@
       "done": "Terminé"
     },
     "purpose": "S’authentifier auprès du CLI et de l’API.",
-    "usage_help": "Utilisation"
+    "usage_help": "Utilisation",
+    "manual_section_title": "Créés par vous",
+    "auto_section_title": "Créés automatiquement (daemons et CLI)",
+    "auto_section_description": "Créés lors de l'ajout d'une machine à Multica ou de la connexion de la CLI ou de l'application de bureau. En révoquer un affecte cette machine : vérifiez avant de le faire.",
+    "source_badge": {
+      "cli": "CLI",
+      "desktop": "Bureau",
+      "daemon": "Daemon"
+    },
+    "daemon_unknown_device": "Machine inconnue",
+    "daemon_name_with_profile": "{{device}} · profil {{profile}}",
+    "daemon_metadata": "Créé le {{created}} · {{lastUsed}}",
+    "toast_daemon_revoked": "Daemon déconnecté",
+    "revoke_cli_description": "{{name}} a été créé automatiquement lors de la connexion de la CLI sur cette machine. Après révocation, les commandes CLI sur cette machine exigent une nouvelle connexion. Un daemon à jour utilise son propre identifiant et continue de fonctionner.",
+    "revoke_desktop_description": "Ce token a été créé automatiquement lors de la connexion de l'application de bureau. Après révocation, l'application de bureau exige une nouvelle connexion.",
+    "revoke_daemon_title": "Déconnecter ce daemon ?",
+    "revoke_daemon_description": "Le daemon de {{device}} se déconnecte immédiatement et apparaît hors ligne ; ses tâches en cours échoueront. Si la connexion CLI de cette machine est toujours valide, redémarrer le daemon lui donne un nouvel identifiant.",
+    "revoke_daemon_confirm": "Déconnecter"
   },
   "workspace": {
     "section_general": "Détails de l'espace de travail",

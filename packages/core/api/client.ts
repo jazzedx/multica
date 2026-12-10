@@ -115,6 +115,7 @@ import type {
   PersonalAccessToken,
   CreatePersonalAccessTokenRequest,
   CreatePersonalAccessTokenResponse,
+  DaemonCredential,
   RuntimeUsage,
   IssueUsageSummary,
   RuntimeUsageByAgent,
@@ -4798,6 +4799,14 @@ export class ApiClient {
 
   async revokePersonalAccessToken(id: string): Promise<void> {
     await this.fetch(`/api/tokens/${id}`, { method: "DELETE" });
+  }
+
+  async listDaemonCredentials(): Promise<DaemonCredential[]> {
+    return this.fetch("/api/tokens/daemon-credentials");
+  }
+
+  async revokeDaemonCredential(id: string): Promise<void> {
+    await this.fetch(`/api/tokens/daemon-credentials/${id}`, { method: "DELETE" });
   }
 
   // File Upload & Attachments

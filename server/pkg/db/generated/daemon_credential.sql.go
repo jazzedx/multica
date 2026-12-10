@@ -12,7 +12,7 @@ import (
 )
 
 const getDaemonCredentialByHash = `-- name: GetDaemonCredentialByHash :one
-SELECT id, user_id, daemon_id, profile, token_hash, created_at FROM daemon_credential
+SELECT id, user_id, daemon_id, profile, token_hash, created_at, last_used_at FROM daemon_credential
 WHERE token_hash = $1
 `
 
@@ -26,6 +26,7 @@ func (q *Queries) GetDaemonCredentialByHash(ctx context.Context, tokenHash strin
 		&i.Profile,
 		&i.TokenHash,
 		&i.CreatedAt,
+		&i.LastUsedAt,
 	)
 	return i, err
 }
@@ -70,4 +71,84 @@ func (q *Queries) IssueDaemonCredential(ctx context.Context, arg IssueDaemonCred
 	var i IssueDaemonCredentialRow
 	err := row.Scan(&i.ID, &i.PreviousHash)
 	return i, err
+}
+
+const listDaemonCredentialsByUser = `-- name: ListDaemonCredentialsByUser :many
+SELECT dc.id, dc.daemon_id, dc.profile, dc.created_at, dc.last_used_at,
+    COALESCE((
+        SELECT split_part(r.device_info, ' · ', 1)
+        FROM agent_runtime r
+        WHERE r.daemon_id = dc.daemon_id AND r.owner_id = dc.user_id AND r.device_info <> ''
+        ORDER BY r.last_seen_at DESC NULLS LAST
+        LIMIT 1
+    ), '')::text AS device_name
+FROM daemon_credential dc
+WHERE dc.user_id = $1
+ORDER BY dc.created_at DESC
+`
+
+type ListDaemonCredentialsByUserRow struct {
+	ID         pgtype.UUID        `json:"id"`
+	DaemonID   string             `json:"daemon_id"`
+	Profile    string             `json:"profile"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	LastUsedAt pgtype.Timestamptz `json:"last_used_at"`
+	DeviceName string             `json:"device_name"`
+}
+
+// device_name is the host the daemon last registered a runtime from.
+func (q *Queries) ListDaemonCredentialsByUser(ctx context.Context, userID pgtype.UUID) ([]ListDaemonCredentialsByUserRow, error) {
+	rows, err := q.db.Query(ctx, listDaemonCredentialsByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDaemonCredentialsByUserRow{}
+	for rows.Next() {
+		var i ListDaemonCredentialsByUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DaemonID,
+			&i.Profile,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.DeviceName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const revokeDaemonCredential = `-- name: RevokeDaemonCredential :one
+DELETE FROM daemon_credential
+WHERE id = $1 AND user_id = $2
+RETURNING token_hash
+`
+
+type RevokeDaemonCredentialParams struct {
+	ID     pgtype.UUID `json:"id"`
+	UserID pgtype.UUID `json:"user_id"`
+}
+
+func (q *Queries) RevokeDaemonCredential(ctx context.Context, arg RevokeDaemonCredentialParams) (string, error) {
+	row := q.db.QueryRow(ctx, revokeDaemonCredential, arg.ID, arg.UserID)
+	var token_hash string
+	err := row.Scan(&token_hash)
+	return token_hash, err
+}
+
+const updateDaemonCredentialLastUsed = `-- name: UpdateDaemonCredentialLastUsed :exec
+UPDATE daemon_credential
+SET last_used_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) UpdateDaemonCredentialLastUsed(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, updateDaemonCredentialLastUsed, id)
+	return err
 }

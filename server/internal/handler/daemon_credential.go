@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/auth"
@@ -69,6 +70,68 @@ func (h *Handler) IssueDaemonCredential(w http.ResponseWriter, r *http.Request) 
 		h.PATCache.Invalidate(r.Context(), row.PreviousHash)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"token": raw})
+}
+
+type DaemonCredentialResponse struct {
+	ID         string  `json:"id"`
+	DaemonID   string  `json:"daemon_id"`
+	Profile    string  `json:"profile"`
+	DeviceName string  `json:"device_name"`
+	CreatedAt  string  `json:"created_at"`
+	LastUsedAt *string `json:"last_used_at"`
+}
+
+// ListDaemonCredentials lists the caller's daemon credentials, one per
+// machine and profile.
+func (h *Handler) ListDaemonCredentials(w http.ResponseWriter, r *http.Request) {
+	userID, ok := requireUserID(w, r)
+	if !ok {
+		return
+	}
+	rows, err := h.Queries.ListDaemonCredentialsByUser(r.Context(), parseUUID(userID))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list daemon credentials")
+		return
+	}
+	resp := make([]DaemonCredentialResponse, len(rows))
+	for i, row := range rows {
+		resp[i] = DaemonCredentialResponse{
+			ID:         uuidToString(row.ID),
+			DaemonID:   row.DaemonID,
+			Profile:    row.Profile,
+			DeviceName: row.DeviceName,
+			CreatedAt:  timestampToString(row.CreatedAt),
+			LastUsedAt: timestampToPtr(row.LastUsedAt),
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// RevokeDaemonCredential disconnects a daemon: its requests fail at once and
+// its WebSocket closes. A restart signs it in again from the machine's CLI
+// login if that login is still valid.
+func (h *Handler) RevokeDaemonCredential(w http.ResponseWriter, r *http.Request) {
+	userID, ok := requireUserID(w, r)
+	if !ok {
+		return
+	}
+	idUUID, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "id"), "credential id")
+	if !ok {
+		return
+	}
+	hash, err := h.Queries.RevokeDaemonCredential(r.Context(), db.RevokeDaemonCredentialParams{
+		ID:     idUUID,
+		UserID: parseUUID(userID),
+	})
+	switch {
+	case err == nil:
+		h.PATCache.Invalidate(r.Context(), hash)
+	case errors.Is(err, pgx.ErrNoRows):
+	default:
+		writeError(w, http.StatusInternalServerError, "failed to revoke daemon credential")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // userTokenStillValid is the WebSocket session guard for PAT and daemon

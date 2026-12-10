@@ -360,6 +360,7 @@ func runAuthLoginBrowser(cmd *cobra.Command) error {
 	err = client.PostJSON(ctx, "/api/tokens", map[string]any{
 		"name":            patName,
 		"expires_in_days": expiresInDays,
+		"source":          "cli",
 	}, &patResp)
 	if err != nil {
 		return cli.WithUserMessageUnlessNetwork("Sign-in did not complete: the server could not issue an access token for the CLI. Run `multica login` again.", err)
