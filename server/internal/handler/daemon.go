@@ -3664,6 +3664,14 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		projectCtx.applyTo(&resp)
 		resp.ProjectWorkflow = projectWorkflow
 
+		// Pin the run to the commit under review. The SHA is already resolved on
+		// this path for the reviewer-loop dedup (TEN-356); until now it stopped
+		// at the server, so the daemon based a fresh worktree on the default
+		// branch and a review run had to discover, fetch and materialize the
+		// delivered commit before it could read a line of it. Empty for an issue
+		// with no linked PR, which leaves the claim byte-identical to before.
+		resp.ReviewSHA = h.TaskService.ResolveIssueReviewSHA(r.Context(), issue.ID)
+
 		// Load every planned input as one chronological, de-duplicated set.
 		// The trigger is included here so the delivery receipt can only contain
 		// comments whose body we successfully embedded. Missing/deleted rows are
