@@ -1859,6 +1859,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	r.Route("/api/daemon", func(r chi.Router) {
 		r.Use(middleware.DaemonAuth(queries, patCache, daemonTokenCache))
 
+		r.Post("/credential", h.IssueDaemonCredential)
+		r.Get("/cli/release", handleCLIRelease)
+		r.Get("/cli/release/archive", handleCLIReleaseArchive)
 		r.Post("/register", h.DaemonRegister)
 		r.Post("/deregister", h.DaemonDeregister)
 		r.Post("/heartbeat", h.DaemonHeartbeat)

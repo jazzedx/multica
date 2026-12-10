@@ -476,6 +476,11 @@ type Daemon struct {
 	warmPool   *agent.WarmSessionPool
 	logger     *slog.Logger
 
+	// userLogin is the profile's `multica login` token. Once the daemon has
+	// traded it for a daemon credential the client uses that instead, so
+	// revoking this token does not take the daemon down.
+	userLogin string
+
 	// gitCALastErr is the last applyGitCACerts failure, so a persistent one
 	// (e.g. on Windows) is logged once rather than on every repo refresh.
 	gitCALastErr atomic.Pointer[string]
@@ -2301,6 +2306,7 @@ func (d *Daemon) resolveAuth() error {
 		d.logger.Warn("not authenticated — run " + loginHint + " to authenticate, then restart the daemon")
 		return fmt.Errorf("not authenticated: run %s first", loginHint)
 	}
+	d.userLogin = cfg.Token
 	d.client.SetToken(cfg.Token)
 	d.logger.Info("authenticated")
 	d.logger.Debug("auth token loaded", "profile", d.cfg.Profile, "token_len", len(cfg.Token))
@@ -4275,8 +4281,13 @@ const DefaultTokenRenewalInterval = 3 * 24 * time.Hour
 // before creating their first workspace, and workspaceSyncLoop will
 // register runtimes once one appears.
 func (d *Daemon) preflightAuth(ctx context.Context) error {
+	d.adoptDaemonCredential(ctx)
 	d.tryRenewToken(ctx)
 	err := d.syncWorkspacesFromAPI(ctx, false)
+	if err != nil && d.recoverRejectedDaemonCredential(ctx, err) {
+		d.tryRenewToken(ctx)
+		err = d.syncWorkspacesFromAPI(ctx, false)
+	}
 	if d.startupMayProceedWithoutRuntimes(err) {
 		d.logger.Warn("starting with no runtimes registered: an automatic DSH runtime profile install is still running; " +
 			"the runtime registers when it finishes")
@@ -4362,6 +4373,9 @@ func (d *Daemon) tokenRenewalLoop(ctx context.Context) {
 // handle them. Failures are debug-level except for 401, which gets a
 // user-actionable warning.
 func (d *Daemon) tryRenewToken(ctx context.Context) {
+	if d.usingDaemonCredential() {
+		return
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 

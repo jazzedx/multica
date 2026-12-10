@@ -28,7 +28,11 @@ func (h *Handler) DaemonWebSocket(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if middleware.DaemonAuthPathFromContext(r.Context()) == middleware.DaemonAuthPathJWT {
+	switch middleware.DaemonAuthPathFromContext(r.Context()) {
+	case middleware.DaemonAuthPathPAT, middleware.DaemonAuthPathCredential:
+		raw, _ := sessionTokenFromRequest(r)
+		identity.SessionGuard = h.userTokenStillValid(raw)
+	case middleware.DaemonAuthPathJWT:
 		raw, _ := sessionTokenFromRequest(r)
 		claims, err := auth.ParseSessionToken(raw)
 		if err != nil {

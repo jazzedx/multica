@@ -169,12 +169,21 @@ func localPlatformQuery() string {
 	return "?goos=" + runtime.GOOS + "&goarch=" + runtime.GOARCH
 }
 
+// serverCLIReleasePath picks the release route a token may read: a daemon
+// credential only authenticates the daemon routes.
+func serverCLIReleasePath(token string) string {
+	if strings.HasPrefix(token, DaemonCredentialPrefix) {
+		return "/api/daemon/cli/release"
+	}
+	return "/api/cli/release"
+}
+
 // FetchServerCLIMetadata reads a self-hosted server's CLI description for this
 // platform without downloading the archive.
 func FetchServerCLIMetadata(ctx context.Context, baseURL, token string) (*ServerCLIRelease, error) {
 	client := NewAPIClient(baseURL, "", token)
 	var rel ServerCLIRelease
-	if err := client.GetJSON(ctx, "/api/cli/release"+localPlatformQuery(), &rel); err != nil {
+	if err := client.GetJSON(ctx, serverCLIReleasePath(token)+localPlatformQuery(), &rel); err != nil {
 		return nil, err
 	}
 	return &rel, nil
@@ -184,7 +193,7 @@ func FetchServerCLIMetadata(ctx context.Context, baseURL, token string) (*Server
 func DownloadServerCLIArchive(ctx context.Context, baseURL, token string) ([]byte, error) {
 	client := NewAPIClient(baseURL, "", token)
 	client.HTTPClient.Timeout = 2 * time.Minute
-	return client.GetBytes(ctx, "/api/cli/release/archive"+localPlatformQuery(), MaxCLIArchiveBytes)
+	return client.GetBytes(ctx, serverCLIReleasePath(token)+"/archive"+localPlatformQuery(), MaxCLIArchiveBytes)
 }
 
 // ApplyServerCLI installs the server's CLI when the commits differ and leaves

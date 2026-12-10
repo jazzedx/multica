@@ -75,6 +75,21 @@ func GenerateDaemonToken() (string, error) {
 	return "mdt_" + hex.EncodeToString(b), nil
 }
 
+// DaemonCredentialPrefix marks a daemon's own login credential. Unlike a PAT
+// it authenticates only the daemon routes, and revoking the PAT the daemon
+// was logged in with leaves it untouched.
+const DaemonCredentialPrefix = "mdc_"
+
+// GenerateDaemonCredential creates a daemon login credential: "mdc_" + 40
+// random hex chars.
+func GenerateDaemonCredential() (string, error) {
+	b := make([]byte, 20)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generate daemon credential: %w", err)
+	}
+	return DaemonCredentialPrefix + hex.EncodeToString(b), nil
+}
+
 // GenerateAgentTaskToken creates a new task-scoped agent auth token:
 // "mat_" + 40 random hex chars. The token is single-purpose — bound to a
 // specific (agent_id, task_id) pair on the server side — and is what the
