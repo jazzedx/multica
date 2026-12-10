@@ -49,6 +49,38 @@ func TestForgeActivity(t *testing.T) {
 	}
 }
 
+func TestGiteaMergedPullWithoutMergedAt(t *testing.T) {
+	closed := "2026-06-10T15:00:00Z"
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/commits":
+			fmt.Fprint(w, "[]")
+		case "/pulls":
+			// List payload sometimes omits merged_at; merged + closed_at still mark a merge.
+			fmt.Fprintf(
+				w,
+				`[{"number":9,"title":"feat","merged":true,"closed_at":%q,"updated_at":%q,"merge_commit_sha":%q,"user":{"login":"liaozijie"}},{"number":10,"title":"abandoned","merged":false,"closed_at":%q,"updated_at":%q,"user":{"login":"liaozijie"}}]`,
+				closed,
+				closed,
+				strings.Repeat("b", 40),
+				closed,
+				closed,
+			)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer s.Close()
+	since, _ := time.Parse(time.RFC3339, "2026-06-10T00:00:00Z")
+	h, err := (Client{Provider: "gitea", Base: s.URL}).History(context.Background(), since, since.Add(24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.Merges) != 1 || h.Merges[0].Number != 9 || h.Merges[0].Author != "liaozijie" || h.Merges[0].MergedAt.IsZero() {
+		t.Fatalf("merges %+v", h.Merges)
+	}
+}
+
 func TestForgeRootCommitDetailWithLogHeader(t *testing.T) {
 	sha := strings.Repeat("a", 40)
 	const patch = "diff --git a/README.md b/README.md\nnew file mode 100644\nindex 0000000..f39fa61\n--- /dev/null\n+++ b/README.md\n@@ -0,0 +1,2 @@\n+# activity-fixture\n+\n"

@@ -341,6 +341,11 @@ func (c Client) MergedPulls(ctx context.Context, since, until time.Time) ([]Merg
 			return nil, false, ErrLimited
 		}
 		for _, r := range rows {
+			if c.Provider == "gitea" || c.Provider == "forgejo" {
+				if !r.Merged {
+					continue
+				}
+			}
 			v := r.merge(c.Provider)
 			if inside(v.MergedAt, since, until) && !numbers[v.Number] && v.Number > 0 {
 				numbers[v.Number] = true

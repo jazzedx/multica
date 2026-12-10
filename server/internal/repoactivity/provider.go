@@ -83,6 +83,8 @@ type wireMerge struct {
 	Title           string    `json:"title"`
 	CreatedAt       time.Time `json:"created_at"`
 	MergedAt        time.Time `json:"merged_at"`
+	Merged          bool      `json:"merged"`
+	ClosedAt        time.Time `json:"closed_at"`
 	UpdatedAt       time.Time `json:"updated_at"`
 	MergeBase       string    `json:"merge_base"`
 	MergeCommitSHA  string    `json:"merge_commit_sha"`
@@ -110,6 +112,15 @@ func (r wireMerge) merge(provider string) Merge {
 	v.sourceTip = r.Head.SHA
 	if r.Head.Repo.FullName != "" && r.Head.Repo.FullName == r.Base.Repo.FullName {
 		v.Head, v.Branch = r.Head.SHA, r.Head.Ref
+	}
+	if provider == "gitea" || provider == "forgejo" {
+		if v.MergedAt.IsZero() && r.Merged {
+			if !r.ClosedAt.IsZero() {
+				v.MergedAt = r.ClosedAt
+			} else if !r.UpdatedAt.IsZero() {
+				v.MergedAt = r.UpdatedAt
+			}
+		}
 	}
 	if provider == "gitlab" {
 		v.squash = r.SquashCommitSHA != "" && (r.MergeCommitSHA == "" || r.MergeCommitSHA == r.SquashCommitSHA)
