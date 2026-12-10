@@ -1,0 +1,279 @@
+import { describe, expect, it } from "vitest";
+import type { AdapterDispatchResult } from "../dispatch/adapter";
+import { setStepHandler } from "./config";
+import { stepEntryCommand } from "./dispatch";
+import type { DispatchCommand, FlowConfig } from "./contract";
+import { createDefaultFlow } from "./template";
+import {
+  chainLabel,
+  chatContext,
+  initialWorkbenchState,
+  panelFor,
+  stepDispatchCommand,
+  workbenchReducer,
+  type WorkbenchAction,
+  type WorkbenchEffect,
+  type WorkbenchState,
+} from "./workbench-state";
+
+function config(): FlowConfig {
+  return createDefaultFlow({
+    member: { kind: "member", id: "u1" },
+    prd: { kind: "agent", id: "a-prd" },
+    designer: { kind: "agent", id: "a-design" },
+  });
+}
+
+function start(input: Partial<Parameters<typeof initialWorkbenchState>[0]> = {}): WorkbenchState {
+  return initialWorkbenchState({ config: config(), rootIssueId: "root-uuid", rootIssueKey: "MULT-40", ...input });
+}
+
+function run(state: WorkbenchState, ...actions: WorkbenchAction[]) {
+  let current = state;
+  const effects: WorkbenchEffect[] = [];
+  for (const action of actions) {
+    const next = workbenchReducer(current, action);
+    current = next.state;
+    effects.push(...next.effects);
+  }
+  return { state: current, effects };
+}
+
+const CREATED: AdapterDispatchResult = {
+  status: "created",
+  record: {
+    dispatch_key: "research.member-u1.enter",
+    parent_issue_id: "root-uuid",
+    child_issue_id: "child-1",
+    source_step: "research",
+    target: { kind: "member" as const, id: "u1" },
+    stage: 1,
+    start_mode: "now" as const,
+    status: "created" as const,
+  },
+};
+
+const dispatchOf = (effects: WorkbenchEffect[]) =>
+  effects.find((effect): effect is Extract<WorkbenchEffect, { type: "dispatch" }> => effect.type === "dispatch");
+
+describe("选择与联动", () => {
+  it("默认选中当前步骤，没有当前步骤时没有选中项", () => {
+    expect(start({ position: { currentStep: "prd", approvedGates: [] } }).selection).toEqual({ kind: "step", id: "prd" });
+    expect(start().selection).toBeNull();
+  });
+
+  it("右侧面板随选中对象切换", () => {
+    expect(panelFor({ kind: "step", id: "prd" }, config())).toBe("step_config");
+    expect(panelFor({ kind: "step", id: "materials" }, config())).toBe("gate_form");
+    expect(panelFor({ kind: "leader", id: "a-lead" }, config())).toBe("actor");
+    expect(panelFor({ kind: "artifact", id: "artifact:research:d-1" }, config())).toBe("artifact");
+    expect(panelFor({ kind: "task", id: "k" }, config())).toBe("task");
+    expect(panelFor(null, config())).toBe("overview");
+  });
+
+  it("主链标签按契约顺序编号，门禁也在其中", () => {
+    expect(chainLabel(config(), "research")).toBe("① 客户调研");
+    expect(chainLabel(config(), "materials")).toBe("② 材料确认");
+    expect(chainLabel(config(), "prd")).toBe("③ PRD 草案");
+    expect(chainLabel(config(), "ui_draft")).toBe("④ 交互草案");
+  });
+
+  it("聊天上下文引用选中的节点", () => {
+    expect(chatContext({ kind: "step", id: "prd" }, config())).toBe("③ PRD 草案");
+    expect(chatContext({ kind: "leader", id: "a-lead" }, config())).toBe("Leader");
+    expect(chatContext(null, config())).toBeNull();
+  });
+});
+
+describe("修改配置不派发", () => {
+  it("修改执行者与应用修改都不产生任何副作用", () => {
+    const edited = run(
+      start(),
+      { type: "edit_handler", stepId: "prd", kind: "agent", id: "a-design", startMode: "backlog" },
+    );
+    expect(edited.effects).toEqual([]);
+    const applied = run(edited.state, { type: "apply_draft" });
+    expect(applied.effects).toEqual([]);
+    expect(applied.state.config.steps.find((step) => step.id === "prd")?.handler).toEqual({ kind: "agent", id: "a-design" });
+  });
+
+  it("切换启动方式不产生任何副作用", () => {
+    const { state, effects } = run(start(), { type: "set_start_mode", stepId: "prd", startMode: "backlog" });
+    expect(effects).toEqual([]);
+    expect(state.startModes.prd).toBe("backlog");
+  });
+
+  it("取消修改保留原配置", () => {
+    const base = start();
+    const { state } = run(
+      base,
+      { type: "edit_handler", stepId: "prd", kind: "agent", id: "a-design", startMode: "now" },
+      { type: "cancel_draft" },
+    );
+    expect(state.config).toBe(base.config);
+  });
+});
+
+describe("启动步骤", () => {
+  it("生成契约的派发命令，首次使用契约的进入步骤 key", () => {
+    const { effects } = run(start(), { type: "start_step", stepId: "research" });
+    const command = dispatchOf(effects)?.command;
+    expect(command).not.toBeUndefined();
+    expect(command).toMatchObject({
+      parent_issue_id: "root-uuid",
+      source_step: "research",
+      target: { kind: "member", id: "u1" },
+      stage: 1,
+      start_mode: "now",
+      dispatch_key: "research.member-u1.enter",
+      expected_outputs: ["调研纪要", "原始材料"],
+    });
+    expect(command?.instructions.inputs).not.toBe("");
+    expect(command?.instructions.scope).not.toBe("");
+    expect(command?.instructions.acceptance).toContain("调研纪要");
+  });
+
+  it("首次派发的命令与契约的 stepEntryCommand 一致", () => {
+    const entry = stepEntryCommand(config(), "prd", { parentIssueId: "root-uuid", instructions: { inputs: "a", scope: "b", constraints: "", acceptance: "c" } });
+    const command = stepDispatchCommand({ config: config(), stepId: "prd", startMode: "now", rootIssueId: "root-uuid", briefTitle: null, attempt: 0 });
+    expect(command?.dispatch_key).toBe(entry?.dispatch_key);
+    expect(command?.target).toEqual(entry?.target);
+  });
+
+  it("门禁未通过时不向被锁定的步骤派发", () => {
+    const { state, effects } = run(start(), { type: "start_step", stepId: "prd" });
+    expect(effects).toEqual([]);
+    expect(state.notice?.tone).toBe("error");
+    expect(state.notice?.text).toContain("材料确认");
+    const unlocked = start({ position: { currentStep: "research", approvedGates: ["materials"] } });
+    expect(dispatchOf(run(unlocked, { type: "start_step", stepId: "prd" }).effects)).not.toBeUndefined();
+  });
+
+  it("需求项已离开的步骤不能直接回到，需走退回", () => {
+    const passed = start({ position: { currentStep: "prd", approvedGates: ["materials"] } });
+    const { state, effects } = run(passed, { type: "start_step", stepId: "research" });
+    expect(effects).toEqual([]);
+    expect(state.notice?.text).toContain("PRD 草案");
+  });
+
+  it("没有执行者、有未应用修改或正在忙碌时不派发", () => {
+    const bare = setStepHandler(config(), "research", null);
+    expect(run(start({ config: bare }), { type: "start_step", stepId: "research" }).effects).toEqual([]);
+    const drafted = run(start(), { type: "edit_handler", stepId: "research", kind: "member", id: "u2", startMode: "now" }).state;
+    expect(run(drafted, { type: "start_step", stepId: "research" }).effects).toEqual([]);
+    const busy = run(start(), { type: "start_step", stepId: "research" }).state;
+    expect(run(busy, { type: "start_step", stepId: "ui_draft" }).effects).toEqual([]);
+  });
+
+  it("启动方式进入命令：backlog 只建待命任务", () => {
+    const unlocked = start({ position: { currentStep: "prd", approvedGates: ["materials"] } });
+    const { effects } = run(unlocked, { type: "set_start_mode", stepId: "ui_draft", startMode: "backlog" }, { type: "start_step", stepId: "ui_draft" });
+    expect(dispatchOf(effects)?.command.start_mode).toBe("backlog");
+  });
+});
+
+describe("派发结果如实显示", () => {
+  it("适配器拒绝时显示失败原因，不显示成功", () => {
+    const busy = run(start(), { type: "start_step", stepId: "research" }).state;
+    const { state } = run(busy, {
+      type: "dispatch_settled",
+      stepId: "research",
+      result: { status: "rejected", error: { code: "permission_denied", message: "没有权限执行该派发" } },
+    });
+    expect(state.notice).toEqual({ tone: "error", text: "派发失败：没有权限执行该派发" });
+    expect(state.busyKey).toBeNull();
+    expect(state.lockedSteps).toEqual([]);
+    // A definite refusal created nothing, so the same intent can be sent again.
+    expect(dispatchOf(run(state, { type: "start_step", stepId: "research" }).effects)?.command.dispatch_key).toBe("research.member-u1.enter");
+  });
+
+  it("只有适配器返回已创建或已受理时才显示成功", () => {
+    const busy = run(start(), { type: "start_step", stepId: "research" }).state;
+    const created = run(busy, { type: "dispatch_settled", stepId: "research", result: CREATED }).state;
+    expect(created.notice?.tone).toBe("success");
+    expect(created.notice?.text).toContain("子任务已创建");
+  });
+
+  it("已创建后的再次派发换用新的 dispatch_key", () => {
+    const busy = run(start(), { type: "start_step", stepId: "research" }).state;
+    const created = run(busy, { type: "dispatch_settled", stepId: "research", result: CREATED }).state;
+    const again = dispatchOf(run(created, { type: "start_step", stepId: "research" }).effects)?.command;
+    expect(again?.dispatch_key).toBe("research.member-u1.retry1");
+  });
+
+  it("结果不明确时锁定步骤，不再盲目重试", () => {
+    const busy = run(start(), { type: "start_step", stepId: "research" }).state;
+    const unknown = run(busy, { type: "dispatch_settled", stepId: "research", result: { status: "unknown" as const, record: { ...CREATED.record, child_issue_id: null, status: "unknown" as const } } });
+    expect(unknown.state.notice?.tone).toBe("error");
+    expect(unknown.state.lockedSteps).toEqual(["research"]);
+    expect(run(unknown.state, { type: "start_step", stepId: "research" }).effects).toEqual([]);
+  });
+
+  it("契约以 outcome_unknown 拒绝时同样锁定步骤", () => {
+    const busy = run(start(), { type: "start_step", stepId: "research" }).state;
+    const { state } = run(busy, {
+      type: "dispatch_settled",
+      stepId: "research",
+      result: { status: "rejected", error: { code: "outcome_unknown", message: "请先对账", existing: CREATED.record } },
+    });
+    expect(state.lockedSteps).toEqual(["research"]);
+  });
+});
+
+describe("门禁、验收与对话", () => {
+  it("退回修改时必须填写原因，通过时不需要", () => {
+    const state = start();
+    expect(run(state, { type: "decide_gate", gateId: "materials", decision: "return" }).effects).toEqual([]);
+    const approved = run(state, { type: "decide_gate", gateId: "materials", decision: "approve" });
+    expect(approved.effects).toEqual([{ type: "decide_gate", gateId: "materials", decision: "approve", note: "" }]);
+    const noted = run(state, { type: "set_gate_note", text: " 纪要缺少访谈对象 " }, { type: "decide_gate", gateId: "materials", decision: "return" });
+    expect(noted.effects).toEqual([{ type: "decide_gate", gateId: "materials", decision: "return", note: "纪要缺少访谈对象" }]);
+  });
+
+  it("门禁写入失败时显示失败，成功后清空备注", () => {
+    const deciding = run(start(), { type: "decide_gate", gateId: "materials", decision: "approve" }).state;
+    const failed = run(deciding, { type: "gate_settled", gateId: "materials", ok: false, error: "无权限" }).state;
+    expect(failed.notice?.tone).toBe("error");
+    expect(failed.busyKey).toBeNull();
+    const ok = run({ ...deciding, gateNote: "备注" }, { type: "gate_settled", gateId: "materials", ok: true, error: null }).state;
+    expect(ok.gateNote).toBe("");
+  });
+
+  it("验收通过适配器完成，失败时如实显示", () => {
+    const accepting = run(start(), { type: "accept_step", stepId: "prd" });
+    expect(accepting.effects).toEqual([{ type: "accept_step", stepId: "prd" }]);
+    const failed = run(accepting.state, { type: "accept_settled", stepId: "prd", ok: false, error: "网络错误" }).state;
+    expect(failed.notice).toEqual({ tone: "error", text: "验收失败：网络错误" });
+    const done = run(accepting.state, { type: "accept_settled", stepId: "prd", ok: true, error: null }).state;
+    expect(done.notice?.tone).toBe("success");
+  });
+
+  it("发消息带上选中节点的上下文，失败时保留输入", () => {
+    const selected = run(start(), { type: "select", selection: { kind: "step", id: "prd" } }).state;
+    const sending = run({ ...selected, chatText: " 范围是否包含导出？ " }, { type: "send_chat" });
+    expect(sending.effects).toEqual([{ type: "send_chat", text: "范围是否包含导出？", context: "③ PRD 草案" }]);
+    const failed = run(sending.state, { type: "chat_settled", ok: false, error: "网络错误", text: "范围是否包含导出？" }).state;
+    expect(failed.chatText).toBe("范围是否包含导出？");
+  });
+});
+
+describe("Squad 展开与显示密度", () => {
+  it("展开与收起 Squad 子任务", () => {
+    const opened = run(start(), { type: "toggle_squad", squadId: "sq-a" }).state;
+    expect(opened.expandedSquads).toEqual(["sq-a"]);
+    expect(run(opened, { type: "toggle_squad", squadId: "sq-a" }).state.expandedSquads).toEqual([]);
+  });
+
+  it("切换显示密度", () => {
+    expect(run(start(), { type: "set_density", density: "detail" }).state.density).toBe("detail");
+  });
+});
+
+describe("派发命令类型", () => {
+  it("生成的命令满足契约的字段", () => {
+    const command: DispatchCommand | undefined = dispatchOf(run(start(), { type: "start_step", stepId: "research" }).effects)?.command;
+    expect(Object.keys(command ?? {}).sort()).toEqual(
+      ["dispatch_key", "expected_outputs", "instructions", "parent_issue_id", "source_step", "stage", "start_mode", "target", "title"].sort(),
+    );
+  });
+});

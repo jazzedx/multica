@@ -1,0 +1,166 @@
+import { describe, expect, it, vi } from "vitest";
+import type { MulticaCollabAdapter } from "../dispatch/adapter";
+import { runWorkbenchEffect, settleThrownDispatch } from "./workbench-effects";
+import { createDefaultFlow } from "./template";
+import type { FlowPosition, WorkbenchAction } from "./workbench-state";
+
+function makePorts(position: FlowPosition = { currentStep: null, approvedGates: [] }) {
+  const adapter = {
+    dispatch: vi.fn(),
+    reconcile: vi.fn(),
+    enterStep: vi.fn(async () => undefined),
+    acceptStep: vi.fn(async () => undefined),
+    recordReturn: vi.fn(async () => undefined),
+  };
+  const calls: string[] = [];
+  for (const name of ["dispatch", "enterStep", "acceptStep", "recordReturn"] as const) {
+    // The four methods return different shapes; the runner only awaits them.
+    adapter[name].mockImplementation((async (...args: unknown[]) => {
+      calls.push(name === "dispatch" ? "dispatch" : `${name}:${String(args[1])}`);
+      return name === "dispatch" ? { status: "created", record: RECORD } : undefined;
+    }) as never);
+  }
+  const posted: string[] = [];
+  return {
+    calls,
+    posted,
+    adapterMock: adapter,
+    ports: {
+      adapter: adapter as unknown as Pick<MulticaCollabAdapter, "dispatch" | "reconcile" | "enterStep" | "acceptStep" | "recordReturn">,
+      adapterMock: adapter,
+      rootIssueId: "root-uuid",
+      post: async ({ content }: { content: string }) => {
+        posted.push(content);
+      },
+      config: () => createDefaultFlow({ member: { kind: "member", id: "u1" } }),
+      position: () => position,
+    },
+  };
+}
+
+const RECORD = {
+  dispatch_key: "research.member-u1.enter",
+  parent_issue_id: "root-uuid",
+  child_issue_id: "child-1",
+  source_step: "research",
+  target: { kind: "member" as const, id: "u1" },
+  stage: 1,
+  start_mode: "now" as const,
+  status: "created" as const,
+};
+
+const COMMAND = {
+  parent_issue_id: "root-uuid",
+  source_step: "research",
+  title: "客户调研",
+  instructions: { inputs: "调研简报", scope: "访谈", constraints: "", acceptance: "纪要" },
+  target: { kind: "member" as const, id: "u1" },
+  stage: 1,
+  start_mode: "now" as const,
+  expected_outputs: ["调研纪要"],
+  dispatch_key: "research.member-u1.enter",
+};
+
+function collect() {
+  const sent: WorkbenchAction[] = [];
+  return { sent, send: (action: WorkbenchAction) => sent.push(action) };
+}
+
+describe("派发通过适配器", () => {
+  it("需求项不在该步骤时先进入步骤，再派发", async () => {
+    const { calls, ports } = makePorts();
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "dispatch", command: COMMAND, stepId: "research" }, ports, send);
+    expect(calls).toEqual(["enterStep:research", "dispatch"]);
+    expect(sent).toEqual([{ type: "dispatch_settled", stepId: "research", result: { status: "created", record: RECORD } }]);
+  });
+
+  it("需求项已在该步骤时不重复进入步骤", async () => {
+    const { calls, ports } = makePorts({ currentStep: "research", approvedGates: [] });
+    await runWorkbenchEffect({ type: "dispatch", command: COMMAND, stepId: "research" }, ports, () => {});
+    expect(calls.some((call) => call.startsWith("enterStep"))).toBe(false);
+  });
+
+  it("适配器的拒绝原样交回页面，不显示为成功", async () => {
+    const { ports, adapterMock } = makePorts();
+    adapterMock.dispatch.mockImplementation(async () => ({ status: "rejected", error: { code: "stale_step", message: "已拒绝过期派发" } }));
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "dispatch", command: COMMAND, stepId: "research" }, ports, send);
+    expect(sent[0]).toMatchObject({ type: "dispatch_settled", result: { status: "rejected", error: { code: "stale_step" } } });
+  });
+
+  it("适配器抛出时只对账，不再次创建", async () => {
+    const { ports, adapterMock } = makePorts();
+    adapterMock.dispatch.mockImplementation(async () => {
+      throw new Error("平台未能完成读取，未创建子任务");
+    });
+    adapterMock.reconcile.mockImplementation(async () => ({ status: "rejected", error: { code: "invalid_command", message: "没有待对账的派发记录" } }));
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "dispatch", command: COMMAND, stepId: "research" }, ports, send);
+    expect(adapterMock.dispatch).toHaveBeenCalledTimes(1);
+    expect(adapterMock.reconcile).toHaveBeenCalledWith("root-uuid", "research.member-u1.enter");
+    expect(sent[0]).toMatchObject({
+      type: "dispatch_settled",
+      result: { status: "rejected", error: { message: "平台未能完成读取，未创建子任务" } },
+    });
+  });
+});
+
+describe("settleThrownDispatch", () => {
+  it("对账发现子任务已存在时记为已创建", async () => {
+    const reconcile = vi.fn(async () => ({ status: "created" as const, record: RECORD }));
+    const result = await settleThrownDispatch({ reconcile }, "root-uuid", new Error("超时"), COMMAND);
+    expect(result.status).toBe("created");
+  });
+
+  it("对账也失败时结果保持不明确", async () => {
+    const reconcile = vi.fn(async () => {
+      throw new Error("网络错误");
+    });
+    const result = await settleThrownDispatch({ reconcile }, "root-uuid", new Error("超时"), COMMAND);
+    expect(result).toMatchObject({ status: "unknown", record: { child_issue_id: null, status: "unknown" } });
+  });
+});
+
+describe("门禁、验收与对话", () => {
+  it("门禁通过写入带 pipeline:gate 标记的备注评论，不派发任何任务", async () => {
+    const { calls, posted, ports } = makePorts();
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "decide_gate", gateId: "materials", decision: "approve", note: "材料完整" }, ports, send);
+    expect(posted[0]).toBe("/note\n<!-- pipeline:gate gate=materials -->\n\n人工门禁「材料确认」已通过。\n\n材料完整");
+    expect(calls).toEqual([]);
+    expect(sent).toEqual([{ type: "gate_settled", gateId: "materials", ok: true, error: null }]);
+  });
+
+  it("退回先记录回路线，再让需求项回到被退回的步骤", async () => {
+    const { calls, ports } = makePorts({ currentStep: "prd", approvedGates: ["materials"] });
+    await runWorkbenchEffect({ type: "decide_gate", gateId: "materials", decision: "return", note: "纪要不全" }, ports, () => {});
+    expect(calls).toEqual(["recordReturn:prd", "enterStep:research"]);
+  });
+
+  it("门禁写入失败时如实返回失败", async () => {
+    const { ports } = makePorts();
+    ports.post = async () => {
+      throw new Error("无权限");
+    };
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "decide_gate", gateId: "materials", decision: "approve", note: "" }, ports, send);
+    expect(sent).toEqual([{ type: "gate_settled", gateId: "materials", ok: false, error: "无权限" }]);
+  });
+
+  it("验收通过适配器完成", async () => {
+    const { calls, ports } = makePorts();
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "accept_step", stepId: "prd" }, ports, send);
+    expect(calls).toEqual(["acceptStep:prd"]);
+    expect(sent).toEqual([{ type: "accept_settled", stepId: "prd", ok: true, error: null }]);
+  });
+
+  it("消息带上选中节点的引用", async () => {
+    const { posted, ports } = makePorts();
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "send_chat", text: "范围是否包含导出？", context: "③ PRD 草案" }, ports, send);
+    expect(posted[0]).toBe("关联节点：③ PRD 草案\n\n范围是否包含导出？");
+    expect(sent).toEqual([{ type: "chat_settled", ok: true, error: null, text: "范围是否包含导出？" }]);
+  });
+});
