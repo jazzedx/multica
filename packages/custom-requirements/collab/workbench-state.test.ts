@@ -4,6 +4,7 @@ import { setStepHandler } from "./config";
 import { stepEntryCommand } from "./dispatch";
 import type { DispatchCommand, FlowConfig } from "./contract";
 import { createDefaultFlow } from "./template";
+import { withScopeGate } from "./scope";
 import {
   chainLabel,
   chatContext,
@@ -215,6 +216,16 @@ describe("启动步骤", () => {
     expect(command?.target).toEqual(entry?.target);
   });
 
+  it("产品步骤的派发说明带上 PRD/UED 登记契约", () => {
+    const prd = stepDispatchCommand({ config: config(), stepId: "prd", startMode: "now", rootIssueId: "root-uuid", briefTitle: null, attempt: 0 });
+    expect(prd?.instructions.constraints).toContain("<!-- pipeline:artifact stage=prd kind=prd -->");
+    expect(prd?.instructions.constraints).toContain("<!-- pipeline:artifact stage=prd kind=ued -->");
+    expect(prd?.instructions.constraints).toContain("挂在根需求项");
+
+    const research = stepDispatchCommand({ config: config(), stepId: "research", startMode: "now", rootIssueId: "root-uuid", briefTitle: null, attempt: 0 });
+    expect(research?.instructions.constraints).toBe("");
+  });
+
   it("门禁未通过时不向被锁定的步骤派发", () => {
     const { state, effects } = run(start(), { type: "start_step", stepId: "prd" });
     expect(effects).toEqual([]);
@@ -222,6 +233,25 @@ describe("启动步骤", () => {
     expect(state.notice?.text).toContain("材料确认");
     const unlocked = start({ position: { currentStep: "research", approvedGates: ["materials"] } });
     expect(dispatchOf(run(unlocked, { type: "start_step", stepId: "prd" }).effects)).not.toBeUndefined();
+  });
+
+  it("范围门禁通过前不向交互草案派发", () => {
+    const scoped = withScopeGate(config());
+    const locked = initialWorkbenchState({
+      config: scoped,
+      rootIssueId: "root-uuid",
+      position: { currentStep: "prd", approvedGates: ["materials"] },
+    });
+    const blocked = run(locked, { type: "start_step", stepId: "ui_draft" });
+    expect(blocked.effects).toEqual([]);
+    expect(blocked.state.notice?.text).toContain("范围确认");
+
+    const approved = initialWorkbenchState({
+      config: scoped,
+      rootIssueId: "root-uuid",
+      position: { currentStep: "prd", approvedGates: ["materials", "scope"] },
+    });
+    expect(dispatchOf(run(approved, { type: "start_step", stepId: "ui_draft" }).effects)).not.toBeUndefined();
   });
 
   it("需求项已离开的步骤不能直接回到，需走退回", () => {

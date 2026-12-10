@@ -329,6 +329,11 @@ export interface StepArtifact {
   step: string;
   title: string;
   docId?: string;
+  /**
+   * Which document of its step this is (`prd` / `ued`). Absent on markers
+   * written before MULT-43, so readers fall back to the title.
+   */
+  kind?: string;
 }
 
 /**

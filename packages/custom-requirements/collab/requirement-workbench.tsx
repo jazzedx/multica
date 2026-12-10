@@ -447,14 +447,21 @@ function WorkbenchSession({
   }, [childIssues, issueHref]);
 
   // The root issue's own status is where the flow stands when it is one of the
-  // workflow's columns; markers only speak for statuses outside the flow.
+  // workflow's columns; markers only speak for statuses outside the flow. A
+  // gate the workflow does not model as a column (the scope gate) is approved
+  // only by its marker, so marker approvals are merged in, never dropped.
   const position = useMemo<FlowPosition>(() => {
     const collected = facts.data;
     const fromStatus = workflowPosition(state.config, issueStatus);
-    if (fromStatus) return fromStatus;
+    const marked = collected?.approvedGates ?? [];
+    if (fromStatus) {
+      const approvedGates = [...fromStatus.approvedGates];
+      for (const gate of marked) if (!approvedGates.includes(gate)) approvedGates.push(gate);
+      return { currentStep: fromStatus.currentStep, approvedGates };
+    }
     return {
       currentStep: collected?.currentStep ?? null,
-      approvedGates: collected?.approvedGates ?? [],
+      approvedGates: [...marked],
     };
   }, [state.config, issueStatus, facts.data]);
 
@@ -526,6 +533,7 @@ function WorkbenchSession({
           instructions: () => instructionsRef.current,
           config: () => configRef.current,
           position: () => positionRef.current,
+          artifacts: () => snapshotRef.current.facts.artifacts,
           // A gate's return hands the reviewed step back as a new round: the
           // round counter is the returns already recorded for this gate, so
           // each return gets its own dispatch_key.
