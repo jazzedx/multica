@@ -14,6 +14,8 @@ For an existing self-hosted instance, set `MULTICA_AUTH_MODE=password` and set `
 
 With `MULTICA_AUTH_MODE=password-email`, members must use an email code on their first sign-in. If registration is allowed, the account is created only after the code is verified. Members who already have a password only need to enter the code. Their password stays the same. Members without a password can choose one or leave the field blank to receive an initial password shown once. For subsequent sign-ins, use a code or the full email address and password. Configure SMTP or Resend for delivery.
 
+To recover a forgotten password, choose **Forgot password?** on the sign-in page. Request a fresh reset code, enter the code and a new password, then sign in again. The code expires after 10 minutes. Resetting the password ends previous password and member email-code sessions.
+
 To restrict which mailboxes can use codes, set `MULTICA_MEMBER_CODE_DOMAINS` to the exact domains, separated by commas. An enrolled password account outside those domains can still sign in with its password if the instance permits access.
 
 For a site reached through SSH port forwarding, use the exact browser address, for example `FRONTEND_ORIGIN=http://127.0.0.1:3000`, and explicitly set `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. Use the tunnel for the entire session. A proxy must preserve the browser host and port, or overwrite `X-Forwarded-Host` when it connects from `MULTICA_TRUSTED_PROXIES`. Poisson account credentials require HTTPS.

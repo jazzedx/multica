@@ -14,6 +14,8 @@ Na instância auto-hospedada, defina `MULTICA_AUTH_MODE=password` e configure `F
 
 Com `MULTICA_AUTH_MODE=password-email`, o primeiro acesso exige um código enviado por e-mail. Se o cadastro for permitido, a conta será criada após a confirmação do código. Quem já tem uma senha só precisa inserir o código e pode continuar usando a mesma senha. Quem ainda não tem senha pode escolher uma ou deixar o campo vazio para receber uma senha inicial exibida uma vez. Depois, podem entrar com um código ou com o e-mail completo e a senha. Configure SMTP ou Resend para enviar os códigos.
 
+Se esquecer a senha, escolha **Esqueceu a senha?** na tela de login. Solicite um código de redefinição, válido por 10 minutos, e informe o código e uma nova senha. Entre novamente com a nova senha. As sessões anteriores iniciadas com senha ou código de e-mail de membro expiram.
+
 Para restringir o uso de códigos, informe os domínios de e-mail exatos em `MULTICA_MEMBER_CODE_DOMAINS`, separados por vírgulas. Uma conta de outro domínio ainda pode entrar com a senha se já tiver essa forma de acesso habilitada e tiver permissão para acessar a instância.
 
 Ao usar encaminhamento de porta por SSH, configure o endereço exato do navegador, por exemplo `FRONTEND_ORIGIN=http://127.0.0.1:3000`, e ative `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. Use o túnel durante toda a sessão. O proxy deve preservar o host e a porta do navegador ou sobrescrever `X-Forwarded-Host` ao se conectar de um endereço em `MULTICA_TRUSTED_PROXIES`. As credenciais do Poisson exigem HTTPS.

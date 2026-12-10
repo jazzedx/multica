@@ -14,6 +14,8 @@ Sur une instance auto-hébergée, définissez `MULTICA_AUTH_MODE=password` et do
 
 Avec `MULTICA_AUTH_MODE=password-email`, un code reçu par e-mail est requis à la première connexion. Si les inscriptions sont autorisées, le compte est créé après validation du code. Les membres qui ont déjà un mot de passe saisissent uniquement le code et conservent leur mot de passe. Les membres sans mot de passe peuvent en choisir un ou laisser le champ vide pour recevoir un mot de passe initial affiché une seule fois. Ensuite, ils peuvent utiliser un code ou leur adresse e-mail complète et leur mot de passe. Configurez SMTP ou Resend pour envoyer les codes.
 
+En cas d’oubli, choisissez **Mot de passe oublié ?** sur la page de connexion. Demandez un code de réinitialisation, valable 10 minutes, puis saisissez le code et un nouveau mot de passe. Reconnectez-vous avec ce mot de passe. Les sessions ouvertes avec le mot de passe ou un code e-mail de membre expirent.
+
 Pour limiter les codes à certains domaines de messagerie, indiquez leurs noms exacts dans `MULTICA_MEMBER_CODE_DOMAINS`, séparés par des virgules. Un compte d’un autre domaine peut toujours utiliser son mot de passe si la connexion par mot de passe est activée pour ce compte et que l’instance lui autorise l’accès.
 
 Pour une redirection de port SSH, utilisez l’adresse exacte du navigateur, par exemple `FRONTEND_ORIGIN=http://127.0.0.1:3000`, et activez `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. Utilisez le tunnel pendant toute la session. Le proxy doit conserver l’hôte et le port du navigateur, ou réécrire `X-Forwarded-Host` depuis une adresse déclarée dans `MULTICA_TRUSTED_PROXIES`. Les identifiants Poisson nécessitent HTTPS.

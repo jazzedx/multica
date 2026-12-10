@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/realtime"
+	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
@@ -35,7 +37,15 @@ func TestVerifiedEmailFirstLogin(t *testing.T) {
 	t.Setenv("FRONTEND_ORIGIN", site.URL)
 	hub := realtime.NewHub()
 	go hub.Run()
-	router, _ = NewRouterWithOptions(pool, hub, events.New(), analytics.NoopClient{}, nil, RouterOptions{})
+	type delivery struct{ email, code string }
+	mail := make(chan delivery, 10)
+	emailService := service.NewEmailService()
+	captureMail := func(to, code string) error {
+		mail <- delivery{to, code}
+		return nil
+	}
+	emailService.SetVerificationCodeSender(captureMail)
+	router, _ = NewRouterWithOptions(pool, hub, events.New(), analytics.NoopClient{}, nil, RouterOptions{EmailService: emailService})
 	jar, _ := cookiejar.New(nil)
 	browser := poissonClient{&http.Client{Transport: site.Client().Transport, Jar: jar}, site.URL}
 	login := func(t *testing.T, identifier, password string, status int) {
@@ -135,4 +145,76 @@ func TestVerifiedEmailFirstLogin(t *testing.T) {
 		t.Fatal("missing newly issued password")
 	}
 	login(t, fresh, generated, 200)
+	t.Run("recover a forgotten generated password", func(t *testing.T) {
+		request := func(email string) {
+			t.Helper()
+			browser.request(t, "POST", "/auth/password/reset/request", "", "", map[string]string{"email": email}, 204, nil)
+		}
+		confirm := func(code, password string, status int) {
+			t.Helper()
+			browser.request(t, "POST", "/auth/password/reset/confirm", "", "", map[string]string{"email": fresh, "code": code, "new_password": password}, status, nil)
+		}
+		readCode := func() string {
+			t.Helper()
+			select {
+			case d := <-mail:
+				if d.email != fresh || len(d.code) != 6 {
+					t.Fatal("unexpected recovery delivery")
+				}
+				return d.code
+			default:
+				t.Fatal("missing recovery delivery")
+				return ""
+			}
+		}
+		for _, email := range []string{"fixture@dev", "unknown@example.test", "new", "someone@external.test"} {
+			request(email)
+		}
+		if len(mail) != 0 {
+			t.Fatal("recovery sent to an ineligible address")
+		}
+		emailService.SetVerificationCodeSender(func(string, string) error { return errors.New("mail temporarily unavailable") })
+		browser.request(t, "POST", "/auth/password/reset/request", "", "", map[string]string{"email": fresh}, 503, nil)
+		emailService.SetVerificationCodeSender(captureMail)
+		request(fresh)
+		reset := readCode()
+		request(fresh)
+		if len(mail) != 0 {
+			t.Fatal("repeated request issued a second code during cooldown")
+		}
+		loginCode := "314159"
+		if loginCode == reset {
+			loginCode = "271828"
+		}
+		if _, err := pool.Exec(t.Context(), `INSERT INTO verification_code(email,code_hash,expires_at) VALUES($1,$2,now()+interval '10 minutes')`, fresh, auth.HashVerificationCode(fresh, loginCode)); err != nil {
+			t.Fatal(err)
+		}
+		const replacement = "replacement chosen by member"
+		confirm(loginCode, replacement, 400)
+		browser.request(t, "POST", "/auth/password/verify-code", "", "", map[string]string{"email": fresh, "code": reset}, 400, nil)
+		browser.request(t, "GET", "/api/me", "", "", nil, 200, nil)
+		confirm(reset, replacement, 204)
+		browser.request(t, "GET", "/api/me", "", "", nil, 401, nil)
+		confirm(reset, "replay", 400)
+		login(t, fresh, generated, 401)
+		login(t, fresh, replacement, 200)
+
+		request(fresh)
+		stale := readCode()
+		if _, err := pool.Exec(t.Context(), `UPDATE user_password SET reset_code_sent_at=now()-interval '11 minutes' WHERE password_login_email=$1`, fresh); err != nil {
+			t.Fatal(err)
+		}
+		confirm(stale, "expired", 400)
+		request(fresh)
+		limited := readCode()
+		wrong := "000000"
+		if limited == wrong {
+			wrong = "000001"
+		}
+		for range 5 {
+			confirm(wrong, "wrong", 400)
+		}
+		confirm(limited, "attempts exhausted", 400)
+		login(t, fresh, replacement, 200)
+	})
 }

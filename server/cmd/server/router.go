@@ -1765,6 +1765,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		if auth.PasswordEmailMode() {
 			r.With(authRL).Post("/auth/password/send-code", h.SendMemberCode)
 			r.With(authVerifyRL).Post("/auth/password/verify-code", h.VerifyMemberCode)
+			r.With(authRL).Post("/auth/password/reset/request", h.RequestMemberPasswordReset)
+			r.With(authVerifyRL).Post("/auth/password/reset/confirm", h.ConfirmMemberPasswordReset)
 		} else {
 			r.With(authRL).Post("/auth/password/start", h.StartPasswordHandle)
 			r.With(authVerifyRL).Post("/auth/password/first-change", h.CompletePasswordHandle)

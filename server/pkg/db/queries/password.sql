@@ -51,8 +51,33 @@ ON CONFLICT (user_id) DO UPDATE SET password_verifier = excluded.password_verifi
 WHERE user_password.password_verifier IS NULL;
 
 -- name: ReplacePassword :one
-UPDATE user_password SET password_verifier = $3, session_version = gen_random_uuid(), must_change_password = false
+UPDATE user_password SET password_verifier = $3, session_version = gen_random_uuid(), must_change_password = false,
+    reset_code_hash = '', reset_code_sent_at = NULL, reset_code_attempts = 0
 WHERE user_id = $1 AND session_version = $2 AND password_verifier IS NOT NULL RETURNING session_version;
+
+-- name: StartMemberPasswordReset :execrows
+UPDATE user_password SET reset_code_hash = @code_hash, reset_code_sent_at = now(), reset_code_attempts = 0
+WHERE user_id = @user_id AND session_version = @session_version AND password_verifier IS NOT NULL
+  AND (reset_code_sent_at IS NULL OR reset_code_sent_at <= now() - interval '60 seconds');
+
+-- name: AttemptMemberPasswordReset :one
+UPDATE user_password SET reset_code_attempts = reset_code_attempts + 1
+WHERE user_id = @user_id AND session_version = @session_version
+  AND reset_code_sent_at > now() - interval '10 minutes' AND reset_code_attempts < 5
+RETURNING reset_code_hash;
+
+-- name: DiscardUndeliveredPasswordReset :exec
+UPDATE user_password SET reset_code_hash = '', reset_code_sent_at = NULL, reset_code_attempts = 0
+WHERE user_id = @user_id AND reset_code_hash = @code_hash;
+
+-- name: CompleteMemberPasswordReset :execrows
+UPDATE user_password p SET password_verifier = @new_verifier, password_login_email = @email::text,
+    session_version = gen_random_uuid(), must_change_password = false,
+    reset_code_hash = '', reset_code_sent_at = NULL, reset_code_attempts = 0
+FROM "user" u
+WHERE p.user_id = u.id AND p.user_id = @user_id AND lower(u.email) = @email::text
+  AND p.session_version = @session_version AND p.reset_code_hash = @code_hash
+  AND p.reset_code_sent_at > now() - interval '10 minutes';
 
 -- name: FindMemberEmailAccounts :many
 SELECT * FROM "user" WHERE lower(email) = @email::text LIMIT 2;

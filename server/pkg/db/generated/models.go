@@ -2237,6 +2237,9 @@ type UserPassword struct {
 	ActivationExpiresAt pgtype.Timestamptz `json:"activation_expires_at"`
 	MustChangePassword  bool               `json:"must_change_password"`
 	PasswordLoginEmail  pgtype.Text        `json:"password_login_email"`
+	ResetCodeHash       string             `json:"reset_code_hash"`
+	ResetCodeSentAt     pgtype.Timestamptz `json:"reset_code_sent_at"`
+	ResetCodeAttempts   int32              `json:"reset_code_attempts"`
 }
 
 type UserPoissonAccount struct {

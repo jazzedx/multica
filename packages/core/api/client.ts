@@ -1543,7 +1543,7 @@ export class ApiClient {
   }
 
   private async passwordRequest(
-    path: "/auth/password/login" | "/auth/password/send-code" | "/auth/password/verify-code" | "/auth/password/start" | "/auth/password/first-change" | "/auth/password/activate" | "/api/me/password",
+    path: "/auth/password/login" | "/auth/password/send-code" | "/auth/password/verify-code" | "/auth/password/start" | "/auth/password/first-change" | "/auth/password/activate" | "/auth/password/reset/request" | "/auth/password/reset/confirm" | "/api/me/password",
     body: Record<string, string>,
   ) {
     if (!this.passwordTransportAvailable()) throw new Error("Protected browser connection required");
@@ -1561,7 +1561,7 @@ export class ApiClient {
       method: "POST", credentials: "same-origin", mode: "same-origin", cache: "no-store",
       redirect: "error", referrerPolicy: "no-referrer", headers, body: JSON.stringify(body),
     });
-    const noContent = path === "/api/me/password" || path === "/auth/password/activate";
+    const noContent = path === "/api/me/password" || path === "/auth/password/activate" || path.startsWith("/auth/password/reset/");
     if (!response.ok || (noContent && response.status !== 204)) {
       throw new ApiError("Account request failed", response.status, response.statusText, "");
     }
@@ -1570,6 +1570,14 @@ export class ApiClient {
 
   async sendMemberCode(email: string): Promise<void> {
     await this.passwordRequest("/auth/password/send-code", { email });
+  }
+
+  async requestPasswordReset(email: string): Promise<void> {
+    await this.passwordRequest("/auth/password/reset/request", { email });
+  }
+
+  async confirmPasswordReset(email: string, code: string, newPassword: string): Promise<void> {
+    await this.passwordRequest("/auth/password/reset/confirm", { email, code, new_password: newPassword });
   }
 
   async verifyMemberCode(email: string, code: string, newPassword?: string): Promise<{ user: User; mustChangePassword: boolean; temporary?: string }> {

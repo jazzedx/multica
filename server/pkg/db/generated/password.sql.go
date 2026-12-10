@@ -11,6 +11,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const attemptMemberPasswordReset = `-- name: AttemptMemberPasswordReset :one
+UPDATE user_password SET reset_code_attempts = reset_code_attempts + 1
+WHERE user_id = $1 AND session_version = $2
+  AND reset_code_sent_at > now() - interval '10 minutes' AND reset_code_attempts < 5
+RETURNING reset_code_hash
+`
+
+type AttemptMemberPasswordResetParams struct {
+	UserID         pgtype.UUID `json:"user_id"`
+	SessionVersion pgtype.UUID `json:"session_version"`
+}
+
+func (q *Queries) AttemptMemberPasswordReset(ctx context.Context, arg AttemptMemberPasswordResetParams) (string, error) {
+	row := q.db.QueryRow(ctx, attemptMemberPasswordReset, arg.UserID, arg.SessionVersion)
+	var reset_code_hash string
+	err := row.Scan(&reset_code_hash)
+	return reset_code_hash, err
+}
+
 const authorizeMemberPassword = `-- name: AuthorizeMemberPassword :one
 INSERT INTO user_password (user_id, password_verifier, must_change_password, password_login_email)
 VALUES ($1, $2::bytea, $3::boolean, $4::text)
@@ -51,6 +70,38 @@ func (q *Queries) AuthorizeMemberPassword(ctx context.Context, arg AuthorizeMemb
 	var i AuthorizeMemberPasswordRow
 	err := row.Scan(&i.SessionVersion, &i.MustChangePassword, &i.Initialized)
 	return i, err
+}
+
+const completeMemberPasswordReset = `-- name: CompleteMemberPasswordReset :execrows
+UPDATE user_password p SET password_verifier = $1, password_login_email = $2::text,
+    session_version = gen_random_uuid(), must_change_password = false,
+    reset_code_hash = '', reset_code_sent_at = NULL, reset_code_attempts = 0
+FROM "user" u
+WHERE p.user_id = u.id AND p.user_id = $3 AND lower(u.email) = $2::text
+  AND p.session_version = $4 AND p.reset_code_hash = $5
+  AND p.reset_code_sent_at > now() - interval '10 minutes'
+`
+
+type CompleteMemberPasswordResetParams struct {
+	NewVerifier    []byte      `json:"new_verifier"`
+	Email          string      `json:"email"`
+	UserID         pgtype.UUID `json:"user_id"`
+	SessionVersion pgtype.UUID `json:"session_version"`
+	CodeHash       string      `json:"code_hash"`
+}
+
+func (q *Queries) CompleteMemberPasswordReset(ctx context.Context, arg CompleteMemberPasswordResetParams) (int64, error) {
+	result, err := q.db.Exec(ctx, completeMemberPasswordReset,
+		arg.NewVerifier,
+		arg.Email,
+		arg.UserID,
+		arg.SessionVersion,
+		arg.CodeHash,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const completePasswordHandle = `-- name: CompletePasswordHandle :execrows
@@ -165,6 +216,21 @@ func (q *Queries) CreateVerifiedEmailMember(ctx context.Context, email string) (
 		&i.StarPromptStarredAt,
 	)
 	return i, err
+}
+
+const discardUndeliveredPasswordReset = `-- name: DiscardUndeliveredPasswordReset :exec
+UPDATE user_password SET reset_code_hash = '', reset_code_sent_at = NULL, reset_code_attempts = 0
+WHERE user_id = $1 AND reset_code_hash = $2
+`
+
+type DiscardUndeliveredPasswordResetParams struct {
+	UserID   pgtype.UUID `json:"user_id"`
+	CodeHash string      `json:"code_hash"`
+}
+
+func (q *Queries) DiscardUndeliveredPasswordReset(ctx context.Context, arg DiscardUndeliveredPasswordResetParams) error {
+	_, err := q.db.Exec(ctx, discardUndeliveredPasswordReset, arg.UserID, arg.CodeHash)
+	return err
 }
 
 const findMemberEmailAccounts = `-- name: FindMemberEmailAccounts :many
@@ -320,7 +386,8 @@ func (q *Queries) PendingPasswordHandle(ctx context.Context, arg PendingPassword
 }
 
 const replacePassword = `-- name: ReplacePassword :one
-UPDATE user_password SET password_verifier = $3, session_version = gen_random_uuid(), must_change_password = false
+UPDATE user_password SET password_verifier = $3, session_version = gen_random_uuid(), must_change_password = false,
+    reset_code_hash = '', reset_code_sent_at = NULL, reset_code_attempts = 0
 WHERE user_id = $1 AND session_version = $2 AND password_verifier IS NOT NULL RETURNING session_version
 `
 
@@ -353,4 +420,24 @@ func (q *Queries) ResolvePasswordIdentity(ctx context.Context, dollar_1 string) 
 	var id pgtype.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const startMemberPasswordReset = `-- name: StartMemberPasswordReset :execrows
+UPDATE user_password SET reset_code_hash = $1, reset_code_sent_at = now(), reset_code_attempts = 0
+WHERE user_id = $2 AND session_version = $3 AND password_verifier IS NOT NULL
+  AND (reset_code_sent_at IS NULL OR reset_code_sent_at <= now() - interval '60 seconds')
+`
+
+type StartMemberPasswordResetParams struct {
+	CodeHash       string      `json:"code_hash"`
+	UserID         pgtype.UUID `json:"user_id"`
+	SessionVersion pgtype.UUID `json:"session_version"`
+}
+
+func (q *Queries) StartMemberPasswordReset(ctx context.Context, arg StartMemberPasswordResetParams) (int64, error) {
+	result, err := q.db.Exec(ctx, startMemberPasswordReset, arg.CodeHash, arg.UserID, arg.SessionVersion)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

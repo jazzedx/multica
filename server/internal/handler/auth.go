@@ -545,6 +545,26 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *Handler) verificationAttemptsAllowed(w http.ResponseWriter, r *http.Request, email string) bool {
+	// Enforce per-email lockout before consuming attempts or verifying any code
+	// (including newly issued codes).
+	lockout, err := h.Queries.GetVerificationCodeLockout(r.Context(), email)
+	if err != nil && !isNotFound(err) {
+		writeError(w, http.StatusInternalServerError, "failed to verify code")
+		return false
+	}
+	if err == nil && lockout.LockedUntil.Valid && lockout.LockedUntil.Time.After(time.Now()) {
+		retryAfter := int(math.Ceil(time.Until(lockout.LockedUntil.Time).Seconds()))
+		if retryAfter < 1 {
+			retryAfter = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+		writeError(w, http.StatusTooManyRequests, "too many failed attempts, please try again later")
+		return false
+	}
+	return true
+}
+
 // consumeVerificationCode returns whether a development code was used and whether verification succeeded.
 func (h *Handler) consumeVerificationCode(w http.ResponseWriter, r *http.Request, email, code string) (bool, bool) {
 	if email == "" || code == "" {
@@ -560,20 +580,7 @@ func (h *Handler) consumeVerificationCode(w http.ResponseWriter, r *http.Request
 		return false, false
 	}
 
-	// Enforce per-email lockout before consuming attempts or verifying any code
-	// (including newly issued codes).
-	lockout, err := h.Queries.GetVerificationCodeLockout(r.Context(), email)
-	if err != nil && !isNotFound(err) {
-		writeError(w, http.StatusInternalServerError, "failed to verify code")
-		return false, false
-	}
-	if err == nil && lockout.LockedUntil.Valid && lockout.LockedUntil.Time.After(time.Now()) {
-		retryAfter := int(math.Ceil(time.Until(lockout.LockedUntil.Time).Seconds()))
-		if retryAfter < 1 {
-			retryAfter = 1
-		}
-		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
-		writeError(w, http.StatusTooManyRequests, "too many failed attempts, please try again later")
+	if !h.verificationAttemptsAllowed(w, r, email) {
 		return false, false
 	}
 

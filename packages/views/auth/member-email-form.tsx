@@ -11,15 +11,20 @@ import type { PasswordReminder } from "./generated-password-notice";
 type Props = {
   defaultEmail: string;
   onUsePassword: (email: string) => void;
+  onForgotPassword: (email: string) => void;
   onSignIn: (user: User, reminder?: PasswordReminder) => Promise<void>;
 };
 
-export function MemberEmailForm({ defaultEmail, onUsePassword, onSignIn }: Props) {
+export function MemberEmailForm({ defaultEmail, onUsePassword, onForgotPassword, onSignIn }: Props) {
   const { t } = useT("auth");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [cooldown, setCooldown] = useState(0);
+
+  function currentEmail(form: HTMLFormElement | null) {
+    return email || String(new FormData(form ?? undefined).get("email") ?? "").trim();
+  }
 
   useEffect(() => {
     if (!cooldown) return;
@@ -89,10 +94,10 @@ export function MemberEmailForm({ defaultEmail, onUsePassword, onSignIn }: Props
         {email && <Button type="button" variant="outline" className="w-full" disabled={cooldown > 0} onClick={() => void send(email)}>
           {cooldown ? t(($) => $.verify.resend_cooldown, { seconds: cooldown }) : t(($) => $.verify.resend)}
         </Button>}
-        <Button type="button" variant="ghost" className="w-full" onClick={(event) => {
-          const address = email || String(new FormData(event.currentTarget.form ?? undefined).get("email") ?? "").trim();
-          onUsePassword(address);
-        }}>{t(($) => $.member.use_password)}</Button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Button type="button" variant="ghost" onClick={(event) => onUsePassword(currentEmail(event.currentTarget.form))}>{t(($) => $.member.use_password)}</Button>
+          <Button type="button" variant="ghost" onClick={(event) => onForgotPassword(currentEmail(event.currentTarget.form))}>{t(($) => $.member.forgot_password)}</Button>
+        </div>
       </fieldset>
     </form>
   );

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor, act, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement, ReactNode } from "react";
 import { I18nProvider } from "@multica/core/i18n/react";
@@ -77,6 +77,8 @@ vi.mock("@multica/core/api", () => ({
     changePassword: vi.fn(),
     getToken: vi.fn(),
     sendMemberCode: vi.fn(),
+    requestPasswordReset: vi.fn(),
+    confirmPasswordReset: vi.fn(),
     verifyMemberCode: vi.fn(),
     startPasswordLogin: vi.fn(),
     finishFirstPassword: vi.fn(),
@@ -179,6 +181,28 @@ describe("LoginPage", () => {
     await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(api.startPasswordLogin).not.toHaveBeenCalled();
+  });
+
+  it("recovers a password with a separate code and returns to password sign-in", async () => {
+    configStore.setState({ passwordAuth: true, passwordEmailCode: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const email = "member@example.test";
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+    await user.type(screen.getByLabelText("Email"), email);
+    await user.click(screen.getByRole("button", { name: "Forgot password?" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByLabelText("Email")).toHaveValue(email);
+    await user.click(dialog.getByRole("button", { name: "Send reset code" }));
+    expect(api.requestPasswordReset).toHaveBeenCalledWith(email);
+    await user.type(dialog.getByLabelText("6-digit code"), "314159");
+    await user.type(dialog.getByLabelText("New password"), "replacement");
+    await user.click(dialog.getByRole("button", { name: "Reset password" }));
+    expect(api.confirmPasswordReset).toHaveBeenCalledWith(email, "314159", "replacement");
+    expect(await screen.findByRole("status")).toHaveTextContent("Password reset");
+    expect(screen.getByLabelText("Email")).toHaveValue(email);
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+    expect(api.verifyMemberCode).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
   });
 
   it("carries the address between methods and checks an existing password directly", async () => {

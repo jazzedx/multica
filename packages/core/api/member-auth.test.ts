@@ -3,6 +3,28 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ApiClient } from "./client";
 import { setApiRequestObserver } from "./request-observer";
 
+it("sends recovery credentials only in same-origin POST bodies and requires an empty success response", async () => {
+  page("https://app.test");
+  const client = new ApiClient("");
+  const observer = { onStart: vi.fn(), onEnd: vi.fn() };
+  setApiRequestObserver(observer);
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(Response.json({}));
+  vi.stubGlobal("fetch", fetch);
+  const email = "member@example.test";
+  await client.requestPasswordReset(email);
+  await client.confirmPasswordReset(email, "314159", "new password");
+  await expect(client.requestPasswordReset(email)).rejects.toThrow();
+  await expect(client.confirmPasswordReset(email, "314159", "new password")).rejects.toThrow();
+  expect(fetch).toHaveBeenNthCalledWith(2, new URL("https://app.test/auth/password/reset/confirm"), expect.objectContaining({
+    method: "POST", mode: "same-origin", redirect: "error", body: JSON.stringify({ email, code: "314159", new_password: "new password" }),
+  }));
+  expect(observer.onStart).not.toHaveBeenCalled();
+});
+
 function page(url: string, secure = url.startsWith("https:")) {
   vi.stubGlobal("window", { location: new URL(url), isSecureContext: secure });
 }
@@ -149,6 +171,6 @@ it("uses a browser session for member codes and rejects incomplete responses", a
   await client.sendMemberCode("member@example.test");
   await expect(client.verifyMemberCode("member@example.test", "123456")).resolves.toMatchObject({ user: { id: "member" }, mustChangePassword: false });
   await expect(client.verifyMemberCode("member@example.test", "123456")).rejects.toThrow();
-  expect(fetch.mock.calls[1][1]).toMatchObject({ credentials: "same-origin", redirect: "error" });
+  expect(fetch).toHaveBeenNthCalledWith(2, expect.any(URL), expect.objectContaining({ credentials: "same-origin", redirect: "error" }));
   expect(observer.onStart).not.toHaveBeenCalled();
 });

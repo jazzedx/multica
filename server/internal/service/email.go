@@ -354,6 +354,14 @@ func (s *EmailService) sendSMTP(to, subject, htmlBody string) error {
 // log-based first sign-in; production deployments configure SMTP or Resend so
 // this fallback is never reached).
 func (s *EmailService) SendVerificationCode(to, code string) error {
+	return s.sendCodeEmail(to, code, false)
+}
+
+func (s *EmailService) SendPasswordResetCode(to, code string) error {
+	return s.sendCodeEmail(to, code, true)
+}
+
+func (s *EmailService) sendCodeEmail(to, code string, passwordReset bool) error {
 	s.codeSenderMu.RLock()
 	sender := s.codeSender
 	s.codeSenderMu.RUnlock()
@@ -361,25 +369,36 @@ func (s *EmailService) SendVerificationCode(to, code string) error {
 		return sender(to, code)
 	}
 
+	subject, title := "Your Multica verification code", "Your verification code"
+	expiry := "This code expires in 10 minutes."
+	notice := "If you didn't request this code, you can safely ignore this email."
+	if passwordReset {
+		subject, title = "Multica 密码重置验证码 / Password reset code", "重置 Multica 密码 / Reset your Multica password"
+		expiry = "请在 10 分钟内输入此验证码以设置新密码。 Enter this code within 10 minutes to set a new password."
+		notice = "如果你没有申请重置密码，请忽略此邮件。 If you didn't request a password reset, ignore this email."
+	}
 	body := fmt.Sprintf(
 		`<div style="font-family: sans-serif; max-width: 400px; margin: 0 auto;">
-			<h2>Your verification code</h2>
+			<h2>%s</h2>
 			<p style="font-size: 32px; font-weight: bold; letter-spacing: 8px; margin: 24px 0;">%s</p>
-			<p>This code expires in 10 minutes.</p>
-			<p style="color: #666; font-size: 14px;">If you didn't request this code, you can safely ignore this email.</p>
-		</div>`, code)
+			<p>%s</p>
+			<p style="color: #666; font-size: 14px;">%s</p>
+		</div>`, title, code, expiry, notice)
 
 	if s.smtpHost != "" {
-		return s.sendSMTP(to, "Your Multica verification code", body)
+		return s.sendSMTP(to, subject, body)
 	}
 	if s.client == nil {
+		if passwordReset {
+			return fmt.Errorf("password recovery requires email delivery")
+		}
 		fmt.Printf("[DEV] Verification code for %s: %s\n", to, code)
 		return nil
 	}
 	params := &resend.SendEmailRequest{
 		From:    s.fromEmail,
 		To:      []string{to},
-		Subject: "Your Multica verification code",
+		Subject: subject,
 		Html:    body,
 	}
 	_, err := s.client.Emails.Send(params)
