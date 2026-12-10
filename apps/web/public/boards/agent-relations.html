@@ -286,7 +286,7 @@ function layout(clientW) {
   });
 }
 
-const S = { win: 30 * DAY, cats: new Set(CATS.map((c) => c[0])), rv: false, sel: null, play: true, speed: 1, t: END };
+const S = { win: 7 * DAY, cats: new Set(CATS.map((c) => c[0])), rv: false, sel: null, play: true, speed: 1, t: END };
 let WIN = [], VIS = [], REL = [], WINC = {};
 const FONT = getComputedStyle(document.body).fontFamily, mctx = document.createElement('canvas').getContext('2d');
 function measure(s, px) { mctx.font = px + 'px ' + FONT; return mctx.measureText(s).width; }
