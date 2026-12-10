@@ -7,6 +7,17 @@ import (
 	"testing"
 )
 
+func TestSampleUnitListenStreamPorts(t *testing.T) {
+	raw := "@uptime\n100.00 42.00\n@units\nId=multica-relay.service\nActiveState=active\nListenStream=127.0.0.1:8080\nListenStream=9090\n@units-ok\n@ports\n@ports-ok\n"
+	s := parseSample(Target{Protocol: "ssh"}, raw)
+	if len(s.Services) != 1 || len(s.Services[0].Ports) != 2 {
+		t.Fatal(s.Services)
+	}
+	if s.Services[0].Ports[0].Port != 8080 || s.Services[0].Ports[1].Port != 9090 {
+		t.Fatal(s.Services[0].Ports)
+	}
+}
+
 func TestSampleHealthRequiresEvidence(t *testing.T) {
 	for _, tc := range []struct{ state, details, health string }{
 		{"inactive", "", "unknown"}, {"active", "", "unknown"}, {"failed", "", "unhealthy"},

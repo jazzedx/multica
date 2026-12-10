@@ -42,6 +42,8 @@ const usage = z.object({ total_bytes: count, used_bytes: count });
 const serviceSchema = z.object({
   name: z.string(),
   state: z.string().default("unknown"),
+  sub_state: optionalText,
+  result: optionalText,
   health: z.string().default("unknown"),
   sampled_at: optionalText,
   ports: z
@@ -122,7 +124,9 @@ const commit = z.object({
 const merge = z.object({
   number: count,
   title: z.string(),
-  merged_at: z.string(),
+  pr_created_at: optionalText,
+  merged_at: optionalText,
+  branch: optionalText,
   sha: optionalText,
   author: z.string(),
   attribution,
@@ -154,6 +158,7 @@ export const activitySchema = z.object({
   per_page: count,
   has_more: z.boolean(),
   has_more_merges: z.boolean().default(false),
+  open_merges: list(merge).default([]),
   partial: z.boolean().default(false),
 });
 const file = z.object({

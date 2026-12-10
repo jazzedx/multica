@@ -11,7 +11,7 @@ import (
 
 // All shell fragments are constants. Service state and sockets are read on the
 // host, so discovering listeners never opens connections to those ports.
-const sampleCommand = `LC_ALL=C; export LC_ALL; printf '\n@cpu\n'; head -1 /proc/stat; sleep 0.25; head -1 /proc/stat; printf '\n@load\n'; cat /proc/loadavg; printf '\n@memory\n'; cat /proc/meminfo; printf '\n@storage\n'; df -Pk; printf '\n@units\n'; systemctl show --all --no-pager -p Id -p ActiveState -p SubState -p Result -p MainPID -p WatchdogUSec -p WatchdogTimestampMonotonic '*.service' && printf '\n@units-ok\n'; printf '\n@ports\n'; ss -H -lntup && printf '\n@ports-ok\n'; printf '\n@uptime\n'; cat /proc/uptime; printf '\n@end\n'`
+const sampleCommand = `LC_ALL=C; export LC_ALL; printf '\n@cpu\n'; head -1 /proc/stat; sleep 0.25; head -1 /proc/stat; printf '\n@load\n'; cat /proc/loadavg; printf '\n@memory\n'; cat /proc/meminfo; printf '\n@storage\n'; df -Pk; printf '\n@units\n'; systemctl show --all --no-pager -p Id -p ActiveState -p SubState -p Result -p MainPID -p WatchdogUSec -p WatchdogTimestampMonotonic -p ListenStream -p ListenDatagram '*.service' && printf '\n@units-ok\n'; printf '\n@ports\n'; ss -H -lntup && printf '\n@ports-ok\n'; printf '\n@uptime\n'; cat /proc/uptime; printf '\n@end\n'`
 
 type Bytes struct {
 	Total int64 `json:"total_bytes"`
@@ -29,6 +29,8 @@ type Port struct {
 type Service struct {
 	Name      string    `json:"name"`
 	State     string    `json:"state"`
+	SubState  string    `json:"sub_state,omitempty"`
+	Result    string    `json:"result,omitempty"`
 	Health    string    `json:"health"`
 	Ports     []Port    `json:"ports"`
 	SampledAt time.Time `json:"sampled_at"`
@@ -88,6 +90,41 @@ func counter(line string) (int64, int64, bool) {
 }
 
 var pidPattern = regexp.MustCompile(`pid=([0-9]+)`)
+
+func portFromUnitListen(kind, value string) (Port, bool) {
+	protocol := "tcp"
+	if kind == "ListenDatagram" {
+		protocol = "udp"
+	}
+	value = strings.TrimSpace(value)
+	if value == "" || value == "-" {
+		return Port{}, false
+	}
+	host := "*"
+	portStr := value
+	if strings.HasPrefix(value, "[") {
+		host, portStr, _ = net.SplitHostPort(value)
+	} else if strings.Count(value, ":") == 1 {
+		host, portStr, _ = net.SplitHostPort(value)
+	}
+	if host == "" {
+		host = "*"
+	}
+	n, e := strconv.Atoi(portStr)
+	if e != nil || n < 1 || n > 65535 {
+		return Port{}, false
+	}
+	return Port{protocol, n, host}, true
+}
+
+func appendUnitPort(ports []Port, p Port) []Port {
+	for _, existing := range ports {
+		if existing.Protocol == p.Protocol && existing.Port == p.Port && existing.Address == p.Address {
+			return ports
+		}
+	}
+	return append(ports, p)
+}
 
 func parseSample(t Target, raw string) Sample {
 	s := EmptySample(t)
@@ -164,11 +201,17 @@ func parseSample(t Target, raw string) Sample {
 	owners := map[string]int{}
 	for _, block := range strings.Split(strings.Join(sec["@units"], "\n"), "\n\n") {
 		p := map[string]string{}
+		var listenRows []string
 		for _, row := range strings.Split(block, "\n") {
 			k, v, ok := strings.Cut(row, "=")
-			if ok {
-				p[k] = v
+			if !ok {
+				continue
 			}
+			if k == "ListenStream" || k == "ListenDatagram" {
+				listenRows = append(listenRows, k+"="+v)
+				continue
+			}
+			p[k] = v
 		}
 		if !strings.HasSuffix(p["Id"], ".service") || len(s.Services) >= maxEntries {
 			continue
@@ -189,7 +232,25 @@ func parseSample(t Target, raw string) Sample {
 		if pid := p["MainPID"]; pid != "" && pid != "0" {
 			owners[pid] = len(s.Services)
 		}
-		s.Services = append(s.Services, Service{p["Id"], p["ActiveState"], health, []Port{}, s.SampledAt})
+		unitPorts := []Port{}
+		for _, row := range listenRows {
+			k, v, ok := strings.Cut(row, "=")
+			if !ok {
+				continue
+			}
+			if port, ok := portFromUnitListen(k, v); ok {
+				unitPorts = appendUnitPort(unitPorts, port)
+			}
+		}
+		s.Services = append(s.Services, Service{
+			Name:      p["Id"],
+			State:     p["ActiveState"],
+			SubState:  p["SubState"],
+			Result:    p["Result"],
+			Health:    health,
+			Ports:     unitPorts,
+			SampledAt: s.SampledAt,
+		})
 	}
 	for _, l := range sec["@ports"] {
 		f := strings.Fields(l)
@@ -209,7 +270,7 @@ func parseSample(t Target, raw string) Sample {
 		seen := map[int]bool{}
 		for _, m := range pidPattern.FindAllStringSubmatch(l, -1) {
 			if idx, ok := owners[m[1]]; ok && !seen[idx] {
-				s.Services[idx].Ports = append(s.Services[idx].Ports, p)
+				s.Services[idx].Ports = appendUnitPort(s.Services[idx].Ports, p)
 				seen[idx] = true
 			}
 		}

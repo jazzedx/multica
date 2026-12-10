@@ -49,17 +49,32 @@ export const activityOptions = (
   range: ActivityRange,
   page: number,
   tz: string,
+  perPage = 20,
+  includeOpen = false,
 ) => {
   const params = new URLSearchParams({
     ...range,
     page: String(page),
-    per_page: "20",
+    per_page: String(perPage),
     tz,
   });
+  const baseParams = new URLSearchParams(params);
+  if (includeOpen) params.set("include_open", "true");
   return queryOptions({
-    queryKey: ["repository-activity", ws, id, range, page, tz],
-    queryFn: ({ signal }) =>
-      read(`${repo(ws, id)}?${params}`, activitySchema, signal),
+    queryKey: ["repository-activity", ws, id, range, page, tz, perPage, includeOpen],
+    queryFn: async ({ signal }) => {
+      if (!includeOpen) {
+        return read(`${repo(ws, id)}?${params}`, activitySchema, signal);
+      }
+      try {
+        return await read(`${repo(ws, id)}?${params}`, activitySchema, signal);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 400) {
+          return read(`${repo(ws, id)}?${baseParams}`, activitySchema, signal);
+        }
+        throw error;
+      }
+    },
     enabled: !!ws && !!id,
     staleTime: 60000,
   });
