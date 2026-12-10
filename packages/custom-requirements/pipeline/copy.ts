@@ -11,7 +11,7 @@ export const PIPELINE_COPY = {
   hero: {
     badge: "智能体驱动 · 人工门禁",
     title: "需求流水线",
-    subtitle: "调研 → PRD ∥ 交互草案 → UI 终稿 ∥ 4A 架构 → 需求拆解 → 覆盖率校验",
+    subtitle: "调研 → PRD ∥ 交互草案 → UI 终稿 ∥ 4A 架构 → 特性拆分 → 需求拆解 → 覆盖率校验",
     description:
       "每个阶段由对应智能体产出产物，人工门禁把关；产物之间用 mention 互链，全程可追溯。",
   },
@@ -25,6 +25,7 @@ export const PIPELINE_COPY = {
     product: "产物",
     noProduct: "暂未登记",
     subIssues: "个子任务",
+    features: "个一级特性",
     openProduct: "打开产物",
   },
   status: {
@@ -40,6 +41,10 @@ export const PIPELINE_COPY = {
   },
   action: {
     dispatch: "派发",
+    sendBack: "退回重拆",
+    sendBackNote: "退回意见",
+    sendBackNotePlaceholder: "说明特性清单哪里不合格：粒度过粗、漏了场景、边界不清……",
+    sendBackBlocked: "特性清单不合格：",
     dispatching: "派发中…",
     submitting: "提交中…",
     missingAgent: "工作区缺少智能体：",
@@ -90,7 +95,12 @@ export const PIPELINE_COPY = {
     brief: "调研简报",
     products: "阶段产物",
     nextStep: "下一步",
-    noNextStep: "四道门禁全部通过，覆盖率校验已收口。",
+    noNextStep: "五道门禁全部通过，覆盖率校验已收口。",
+    features: {
+      title: "特性清单",
+      empty: "还没有一级特性子 Issue。",
+      level: (depth: number) => `第 ${depth} 层`,
+    },
     waiting: "等待智能体产出产物后，门禁按钮才会出现。",
     coverage: {
       title: "覆盖率校验",
