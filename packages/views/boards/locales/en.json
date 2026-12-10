@@ -43,6 +43,7 @@
     "empty_filtered": "No tasks match the current filters.",
     "empty_clear": "Clear filters",
     "lane_empty": "No tasks here",
+    "lane_longest_inbox": "Longest unscheduled {{time}}",
     "filter": {
       "confirm": "Awaiting confirmation",
       "failed": "Failed runs",
@@ -150,7 +151,7 @@
       "legend_runtime": "Waiting for runtime",
       "legend_queue": "Queued",
       "split_aria": "Agent {{agent}}, people {{human}}, runtime {{runtime}}, queue {{queue}}",
-      "snapshot_note": "From the current collaboration snapshot; people-wait segments need VERT-33045 aggregates.",
+      "snapshot_note": "From the current collaboration snapshot; people-wait time uses status-change history (requires issue_durations from the API).",
       "partial_group": "Squad and iteration grouping needs project and label fields from the stats API.",
       "unassigned_group": "Unassigned",
       "group_footer": "{{count}} requirements · longest {{span}}"

@@ -1,6 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useWorkspaceId } from "@multica/core/hooks";
+import { memberListOptions } from "@multica/core/workspace/queries";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { taskBoardSearch } from "../board-views";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
@@ -19,6 +22,7 @@ import {
 } from "./task-stats-data";
 import { TaskStatsTrendChart } from "./task-stats-trend-chart";
 import { taskStandingTone } from "./task-relay-text";
+import { BoardTableScroll } from "../board-table-scroll";
 
 const GROUPS: StatsGroup[] = ["req", "squad", "iter", "requester"];
 
@@ -31,12 +35,27 @@ export function TaskStatsPanel({
 }) {
   const { t } = useBoardsT();
   const paths = useWorkspacePaths();
+  const wsId = useWorkspaceId();
   const [group, setGroup] = useState<StatsGroup>("req");
+  const { data: members = [] } = useQuery(memberListOptions(wsId));
+
+  const memberDisplayName = useCallback(
+    (userId: string) => {
+      const member = members.find((m) => m.user_id === userId);
+      if (!member) return undefined;
+      const label = member.name?.trim();
+      if (label) return label;
+      const email = member.email?.trim();
+      if (email) return email.split("@")[0] ?? email;
+      return undefined;
+    },
+    [members],
+  );
 
   const buckets = useMemo(() => buildDeliveryTrendBuckets(index), [index]);
   const rows = useMemo(
-    () => buildStatsDurationRows(t, index, group, nowIso),
-    [group, index, nowIso, t],
+    () => buildStatsDurationRows(t, index, group, nowIso, memberDisplayName),
+    [group, index, memberDisplayName, nowIso, t],
   );
 
   const stageName = (columnId: string) => {
@@ -79,29 +98,46 @@ export function TaskStatsPanel({
         <p className="px-4 pb-2 text-caption text-muted-foreground">
           {t(($) => $.task.stats.snapshot_note)}
         </p>
-        <div className="max-h-[min(620px,62vh)] overflow-auto">
-          <table className="w-full min-w-[52rem] border-collapse text-caption">
-            <thead className="sticky top-0 z-10 border-b bg-card text-muted-foreground shadow-[0_1px_0_0_var(--border)]">
-              <tr>
-                <th className="px-3 py-2.5 text-left font-medium">{nameCol}</th>
-                <th className="px-3 py-2.5 text-left font-medium">
-                  {t(($) => $.task.stats.col_split)}
-                </th>
-                <th className="px-3 py-2.5 text-right font-medium">
-                  {t(($) => $.task.stats.col_elapsed[group])}
-                </th>
-                <th className="px-3 py-2.5 text-right font-medium">
-                  {t(($) => $.task.stats.col_work_pct)}
-                </th>
-                <th className="px-3 py-2.5 text-right font-medium">
-                  {t(($) => $.task.stats.col_returns)}
-                </th>
-                <th className="px-3 py-2.5 text-left font-medium">
-                  {t(($) => $.task.stats.col_status)}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
+        <BoardTableScroll
+          tableClassName="min-w-[52rem]"
+          colGroup={
+            <colgroup>
+              <col className="w-[22%]" />
+              <col className="w-[28%]" />
+              <col className="w-[12%]" />
+              <col className="w-[10%]" />
+              <col className="w-[10%]" />
+              <col className="w-[18%]" />
+            </colgroup>
+          }
+          headerRow={
+            <>
+              <th className="px-3 py-2.5 text-left font-medium">{nameCol}</th>
+              <th className="px-3 py-2.5 text-left font-medium">
+                {t(($) => $.task.stats.col_split)}
+              </th>
+              <th className="px-3 py-2.5 text-right font-medium">
+                {t(($) => $.task.stats.col_elapsed[group])}
+              </th>
+              <th className="px-3 py-2.5 text-right font-medium">
+                {t(($) => $.task.stats.col_work_pct)}
+              </th>
+              <th className="px-3 py-2.5 text-right font-medium">
+                {t(($) => $.task.stats.col_returns)}
+              </th>
+              <th className="px-3 py-2.5 text-left font-medium">
+                {t(($) => $.task.stats.col_status)}
+              </th>
+            </>
+          }
+          footer={
+            rows.length === 0 ? (
+              <p className="px-4 py-10 text-center text-caption text-muted-foreground">
+                {t(($) => $.task.empty)}
+              </p>
+            ) : null
+          }
+        >
               {rows.map((row) => {
                 const workTone =
                   row.workPct < 5 ? "text-warning font-semibold" : row.workPct >= 25 ? "font-semibold text-foreground" : "text-muted-foreground";
@@ -158,14 +194,7 @@ export function TaskStatsPanel({
                   </tr>
                 );
               })}
-            </tbody>
-          </table>
-          {rows.length === 0 ? (
-            <p className="px-4 py-10 text-center text-caption text-muted-foreground">
-              {t(($) => $.task.empty)}
-            </p>
-          ) : null}
-        </div>
+        </BoardTableScroll>
       </section>
     </div>
   );

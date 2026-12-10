@@ -27,6 +27,7 @@ import { formatTaskRelay, taskStandingTone } from "./task-relay-text";
 import type { CollaborationIndex } from "../boards-model";
 import { TaskListStageFilter } from "./task-list-stage-filter";
 import { sortEntriesInColumn } from "./task-board-data";
+import { BoardTableScroll } from "../board-table-scroll";
 
 const PAGE_SIZES = [10, 20, 50] as const;
 function waitMsForEntry(entry: TaskBoardEntry, nowIso: string): number {
@@ -116,69 +117,92 @@ export function TaskListPanel({
     return <div className="h-40 animate-pulse rounded-lg border bg-muted/30" aria-busy="true" />;
   }
 
+  const listColGroup = (
+    <colgroup>
+      <col className="w-[36%]" />
+      <col className="w-[14%]" />
+      <col className="w-[26%]" />
+      <col className="w-[14%]" />
+      <col className="w-[10%]" />
+    </colgroup>
+  );
+
   return (
     <div className="overflow-hidden rounded-xl border bg-card">
-      <div
-        ref={bodyRef}
-        className="max-h-[min(620px,62vh)] overflow-auto"
-      >
-        <table className="w-full min-w-[56rem] border-collapse text-caption">
-          <thead className="sticky top-0 z-10 border-b bg-card text-muted-foreground shadow-[0_1px_0_0_var(--border)]">
-            <tr>
-              <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.list.col_task)}</th>
-              <th className="px-3 py-2.5 text-left font-medium">
-                <TaskListStageFilter
-                  stageFilter={stageFilter}
-                  stageName={stageName}
-                  onChange={onStageFilterChange}
-                />
-              </th>
-              <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.list.col_relay)}</th>
-              <th className="px-3 py-2.5 text-left font-medium">
-                <button
-                  type="button"
-                  className={cn(
-                    "inline-flex min-h-7 items-center gap-1 rounded-sm font-medium text-muted-foreground outline-none",
-                    "hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-                    waitSort === "wait" && "text-foreground",
-                  )}
-                  onClick={onWaitSortCycle}
-                  aria-label={
-                    waitSort !== "wait"
-                      ? t(($) => $.task.list.sort_wait)
-                      : waitOrder === "asc"
-                        ? t(($) => $.task.list.sort_wait_asc)
-                        : t(($) => $.task.list.sort_wait_desc)
-                  }
-                  title={
-                    waitSort !== "wait"
-                      ? t(($) => $.task.list.sort_wait)
-                      : waitOrder === "asc"
-                        ? t(($) => $.task.list.sort_wait_asc)
-                        : t(($) => $.task.list.sort_wait_desc)
-                  }
-                >
-                  {t(($) => $.task.list.col_wait)}
-                  {waitSort !== "wait" ? (
-                    <ArrowUpDown className="size-3.5 shrink-0 opacity-70" aria-hidden />
-                  ) : waitOrder === "asc" ? (
-                    <ChevronUp className="size-3.5 shrink-0" aria-hidden />
-                  ) : (
-                    <ChevronDown className="size-3.5 shrink-0" aria-hidden />
-                  )}
-                </button>
-              </th>
-              <th className="px-3 py-2.5 text-right font-medium">
-                <span className="inline-flex items-baseline justify-end gap-1">
-                  <span>{t(($) => $.task.list.col_runs)}</span>
-                  <span className="font-normal text-faint-foreground">
-                    ({t(($) => $.task.list.col_runs_unit)})
-                  </span>
+      <BoardTableScroll
+        bodyRef={bodyRef}
+        tableClassName="min-w-[56rem]"
+        colGroup={listColGroup}
+        headerRow={
+          <>
+            <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.list.col_task)}</th>
+            <th className="px-3 py-2.5 text-left font-medium">
+              <TaskListStageFilter
+                stageFilter={stageFilter}
+                stageName={stageName}
+                onChange={onStageFilterChange}
+              />
+            </th>
+            <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.list.col_relay)}</th>
+            <th className="px-3 py-2.5 text-left font-medium">
+              <button
+                type="button"
+                className={cn(
+                  "inline-flex min-h-7 items-center gap-1 rounded-sm font-medium text-muted-foreground outline-none",
+                  "hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+                  waitSort === "wait" && "text-foreground",
+                )}
+                onClick={onWaitSortCycle}
+                aria-label={
+                  waitSort !== "wait"
+                    ? t(($) => $.task.list.sort_wait)
+                    : waitOrder === "asc"
+                      ? t(($) => $.task.list.sort_wait_asc)
+                      : t(($) => $.task.list.sort_wait_desc)
+                }
+                title={
+                  waitSort !== "wait"
+                    ? t(($) => $.task.list.sort_wait)
+                    : waitOrder === "asc"
+                      ? t(($) => $.task.list.sort_wait_asc)
+                      : t(($) => $.task.list.sort_wait_desc)
+                }
+              >
+                {t(($) => $.task.list.col_wait)}
+                {waitSort !== "wait" ? (
+                  <ArrowUpDown className="size-3.5 shrink-0 opacity-70" aria-hidden />
+                ) : waitOrder === "asc" ? (
+                  <ChevronUp className="size-3.5 shrink-0" aria-hidden />
+                ) : (
+                  <ChevronDown className="size-3.5 shrink-0" aria-hidden />
+                )}
+              </button>
+            </th>
+            <th className="px-3 py-2.5 text-right font-medium">
+              <span className="inline-flex items-baseline justify-end gap-1">
+                <span>{t(($) => $.task.list.col_runs)}</span>
+                <span className="font-normal text-faint-foreground">
+                  ({t(($) => $.task.list.col_runs_unit)})
                 </span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+              </span>
+            </th>
+          </>
+        }
+        footer={
+          entries.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-4 py-10">
+              <p className="text-center text-caption text-muted-foreground">
+                {filter === "all" ? t(($) => $.task.empty) : t(($) => $.task.empty_filtered)}
+              </p>
+              {filter !== "all" && onClearFilter ? (
+                <Button type="button" variant="outline" size="sm" onClick={onClearFilter}>
+                  {t(($) => $.task.empty_clear)}
+                </Button>
+              ) : null}
+            </div>
+          ) : null
+        }
+      >
             {slice.map((entry) => {
               const row = entry.row;
               const standing: TaskStanding = row?.standing ?? "backlog";
@@ -235,21 +259,7 @@ export function TaskListPanel({
                 </tr>
               );
             })}
-          </tbody>
-        </table>
-        {entries.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 px-4 py-10">
-            <p className="text-center text-caption text-muted-foreground">
-              {filter === "all" ? t(($) => $.task.empty) : t(($) => $.task.empty_filtered)}
-            </p>
-            {filter !== "all" && onClearFilter ? (
-              <Button type="button" variant="outline" size="sm" onClick={onClearFilter}>
-                {t(($) => $.task.empty_clear)}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
+      </BoardTableScroll>
       {entries.length > 0 ? (
         <TablePager
           page={safePage + 1}

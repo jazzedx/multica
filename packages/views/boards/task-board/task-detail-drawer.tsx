@@ -19,15 +19,18 @@ import { TaskDurationSplitBar, TaskDurationSplitLegend } from "./task-duration-s
 import { TaskRelayProgress } from "./task-relay-progress";
 import { formatTaskRelay, taskStandingTone } from "./task-relay-text";
 import { segmentsForRow } from "./task-stats-data";
+import type { CollaborationIndex } from "../boards-model";
 import { cn } from "@multica/ui/lib/utils";
 
 export function TaskDetailDrawer({
   entry,
+  index,
   nowIso,
   open,
   onOpenChange,
 }: {
   entry: TaskBoardEntry | null;
+  index: CollaborationIndex | null;
   nowIso: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -39,7 +42,7 @@ export function TaskDetailDrawer({
   const row = entry.row;
   const standing = row?.standing ?? "backlog";
   const relay = formatTaskRelay(t, row, standing, nowIso);
-  const segments = row ? segmentsForRow(row, nowIso) : null;
+  const segments = row ? segmentsForRow(row, nowIso, index) : null;
   const stageCol = TASK_BOARD_COLUMNS.find((c) => c.id === entry.columnId);
   const stageLabel = stageCol
     ? t(($) => $.task.columns[stageCol.labelKey as keyof typeof $.task.columns])

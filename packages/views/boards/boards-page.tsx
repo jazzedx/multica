@@ -423,6 +423,7 @@ export function BoardsPage() {
       {boardView === "task" ? (
         <TaskDetailDrawer
           entry={detailEntry}
+          index={index}
           nowIso={query.data?.generated_at ?? new Date().toISOString()}
           open={detailEntry != null}
           onOpenChange={(open) => {

@@ -96,7 +96,16 @@ export interface CollaborationIndex {
    * the issue since.
    */
   standingFailures: Set<string>;
+  /** Board stats duration bands from the server when present. */
+  issueDurationsById: Map<string, IssueDurationSegments>;
 }
+
+export type IssueDurationSegments = {
+  agentMs: number;
+  humanMs: number;
+  runtimeMs: number;
+  queueMs: number;
+};
 
 export function indexCollaboration(snapshot: Collaboration): CollaborationIndex {
   const issueById = new Map(snapshot.issues.map((issue) => [issue.id, issue]));
@@ -157,7 +166,28 @@ export function indexCollaboration(snapshot: Collaboration): CollaborationIndex 
     stateByIssue.set(issue.id, state);
     if (state === "failed") outcomeByIssue.set(issue.id, "attention");
   }
-  return { snapshot, issueById, runById, runsByIssue, requesterByIssue, stateByIssue, outcomeByIssue, standingFailures };
+
+  const issueDurationsById = new Map<string, IssueDurationSegments>();
+  for (const [issueId, bands] of Object.entries(snapshot.issue_durations ?? {})) {
+    issueDurationsById.set(issueId, {
+      agentMs: bands.agent_ms,
+      humanMs: bands.human_ms,
+      runtimeMs: bands.runtime_ms,
+      queueMs: bands.queue_ms,
+    });
+  }
+
+  return {
+    snapshot,
+    issueById,
+    runById,
+    runsByIssue,
+    requesterByIssue,
+    stateByIssue,
+    outcomeByIssue,
+    standingFailures,
+    issueDurationsById,
+  };
 }
 
 /** The squad a run was for. */

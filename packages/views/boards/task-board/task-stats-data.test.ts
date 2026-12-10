@@ -1,8 +1,8 @@
 // @vitest-environment node
 import type { Collaboration } from "@multica/core/collaboration";
 import { describe, expect, it } from "vitest";
-import { indexCollaboration } from "../boards-model";
-import { buildDeliveryTrendBuckets } from "./task-stats-data";
+import { buildTaskRows, indexCollaboration } from "../boards-model";
+import { buildDeliveryTrendBuckets, segmentsForRow } from "./task-stats-data";
 
 describe("buildDeliveryTrendBuckets", () => {
   it("counts completed and failed runs on completed days", () => {
@@ -47,5 +47,36 @@ describe("buildDeliveryTrendBuckets", () => {
     const dec9 = buckets.find((b) => b.date.endsWith("-12-09"));
     expect(dec10?.completed).toBe(1);
     expect(dec9?.failed).toBe(1);
+  });
+});
+
+describe("segmentsForRow", () => {
+  it("uses server issue_durations when the snapshot carries them", () => {
+    const snapshot = {
+      window_hours: 24,
+      truncated: false,
+      generated_at: "2026-12-10T12:00:00.000Z",
+      issues: [
+        {
+          id: "a",
+          identifier: "VTX-1",
+          title: "One",
+          status: "in_review",
+          status_category: "in_review",
+        },
+      ],
+      runs: [],
+      issue_durations: {
+        a: { agent_ms: 1000, human_ms: 5000, runtime_ms: 2000, queue_ms: 3000 },
+      },
+    } as unknown as Collaboration;
+    const index = indexCollaboration(snapshot);
+    const row = buildTaskRows(index)[0]!;
+    expect(segmentsForRow(row, snapshot.generated_at, index)).toEqual({
+      agentMs: 1000,
+      humanMs: 5000,
+      runtimeMs: 2000,
+      queueMs: 3000,
+    });
   });
 });

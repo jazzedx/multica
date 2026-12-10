@@ -43,6 +43,7 @@
     "empty_filtered": "当前筛选下没有任务。",
     "empty_clear": "清除筛选",
     "lane_empty": "当前没有任务",
+    "lane_longest_inbox": "最久未排期 {{time}}",
     "filter": {
       "confirm": "等人确认",
       "failed": "运行失败",
@@ -150,7 +151,7 @@
       "legend_runtime": "等运行时",
       "legend_queue": "排队",
       "split_aria": "时长构成：智能体工作 {{agent}}，等人确认 {{human}}，等运行时 {{runtime}}，排队 {{queue}}",
-      "snapshot_note": "基于当前协作快照；等人确认时长待 VERT-33045 聚合接口。",
+      "snapshot_note": "基于当前协作快照；等人确认时长来自状态变更记录（需后端下发 issue_durations）。",
       "partial_group": "承接组与迭代分组依赖项目、标签字段，接口就绪前暂无法准确汇总。",
       "unassigned_group": "未分组",
       "group_footer": "共 {{count}} 个需求 · 最长 {{span}}"

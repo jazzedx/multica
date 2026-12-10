@@ -37,6 +37,7 @@ export function SegmentedToggle<T extends string>({
   "aria-label"?: string;
 }) {
   const indicatorId = useId();
+  const labelId = useId();
   const prefersReducedMotion = useReducedMotion();
   const transition = prefersReducedMotion ? { duration: 0 } : UI_INDICATOR_SPRING;
   const isBoard = size === "board";
@@ -81,25 +82,33 @@ export function SegmentedToggle<T extends string>({
   });
 
   if (isBoard) {
-    return (
+    const track = (
       <div
         className={cn(
           "inline-flex max-w-full shrink-0 items-center gap-0.5 rounded-[9px] border border-border bg-muted p-0.5",
-          className,
         )}
-        role={label ? undefined : "group"}
-        aria-label={label ? undefined : ariaLabel}
+        role="group"
+        aria-label={label ? ariaLabel : undefined}
+        aria-labelledby={label ? labelId : undefined}
       >
-        {label ? (
-          <span className="shrink-0 pl-2 pr-0.5 text-caption text-muted-foreground">{label}</span>
-        ) : null}
-        <div
-          className="grid auto-cols-fr grid-flow-col gap-0.5"
-          role={label ? "group" : undefined}
-          aria-label={label ? ariaLabel : undefined}
-        >
-          {buttons}
+        <div className="grid auto-cols-fr grid-flow-col gap-0.5">{buttons}</div>
+      </div>
+    );
+
+    if (label) {
+      return (
+        <div className={cn("flex max-w-full flex-wrap items-center gap-2", className)}>
+          <span id={labelId} className="shrink-0 text-caption text-muted-foreground">
+            {label}
+          </span>
+          {track}
         </div>
+      );
+    }
+
+    return (
+      <div className={cn("inline-flex max-w-full shrink-0", className)} aria-label={ariaLabel}>
+        {track}
       </div>
     );
   }

@@ -56,7 +56,11 @@ function runMillis(run: CollaborationRun, nowIso: string): number {
 export function segmentsForRow(
   row: TaskRow,
   nowIso: string,
+  index?: Pick<import("../boards-model").CollaborationIndex, "issueDurationsById"> | null,
 ): DurationSegments {
+  const fromServer = index?.issueDurationsById.get(row.issue.id);
+  if (fromServer) return fromServer;
+
   let agentMs = 0;
   let runtimeMs = 0;
   let queueMs = 0;
@@ -100,8 +104,9 @@ function rowToDuration(
   row: TaskRow,
   nowIso: string,
   name: string,
+  index: CollaborationIndex,
 ): StatsDurationRow {
-  const segments = segmentsForRow(row, nowIso);
+  const segments = segmentsForRow(row, nowIso, index);
   const elapsedMs =
     segments.agentMs + segments.humanMs + segments.runtimeMs + segments.queueMs;
   const workPct = elapsedMs > 0 ? Math.round((segments.agentMs / elapsedMs) * 100) : 0;
@@ -132,11 +137,12 @@ export function buildStatsDurationRows(
   index: CollaborationIndex,
   group: StatsGroup,
   nowIso: string,
+  memberDisplayName?: (userId: string) => string | undefined,
 ): StatsDurationRow[] {
   const rows = buildTaskRows(index);
   if (group === "req") {
     return rows.map((row) =>
-      rowToDuration(t, row, nowIso, row.issue.title || row.issue.identifier),
+      rowToDuration(t, row, nowIso, row.issue.title || row.issue.identifier, index),
     );
   }
 
@@ -153,7 +159,7 @@ export function buildStatsDurationRows(
     const segments: DurationSegments = { agentMs: 0, humanMs: 0, runtimeMs: 0, queueMs: 0 };
     let returns = 0;
     for (const row of members) {
-      const s = segmentsForRow(row, nowIso);
+      const s = segmentsForRow(row, nowIso, index);
       segments.agentMs += s.agentMs;
       segments.humanMs += s.humanMs;
       segments.runtimeMs += s.runtimeMs;
@@ -175,15 +181,19 @@ export function buildStatsDurationRows(
       .slice()
       .sort(
         (a, b) =>
-          segmentsForRow(a, nowIso).agentMs /
-            Math.max(1, sumSegments(segmentsForRow(a, nowIso))) -
-          segmentsForRow(b, nowIso).agentMs /
-            Math.max(1, sumSegments(segmentsForRow(b, nowIso))),
+          segmentsForRow(a, nowIso, index).agentMs /
+            Math.max(1, sumSegments(segmentsForRow(a, nowIso, index))) -
+          segmentsForRow(b, nowIso, index).agentMs /
+            Math.max(1, sumSegments(segmentsForRow(b, nowIso, index))),
       )[0]!;
+    const displayName =
+      key === "—"
+        ? t(($) => $.task.stats.unassigned_group)
+        : (memberDisplayName?.(key) ?? key);
     out.push({
       id: key,
       identifier: "",
-      name: key === "—" ? t(($) => $.task.stats.unassigned_group) : key,
+      name: displayName,
       segments: avgSegments,
       elapsedMs,
       workPct,
@@ -195,7 +205,7 @@ export function buildStatsDurationRows(
       groupFooter: t(($) => $.task.stats.group_footer, {
         count: members.length,
         span: formatWaitSpan(
-          Math.max(0, ...members.map((m) => sumSegments(segmentsForRow(m, nowIso)))),
+          Math.max(0, ...members.map((m) => sumSegments(segmentsForRow(m, nowIso, index)))),
         ),
       }),
     });
