@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>协作看板 · 接力看板原型</title>
+<link rel="stylesheet" href="prototype.css">
+</head>
+<body>
+<svg hidden aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-rows" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+  <symbol id="i-user-check" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
+  <symbol id="i-loader" viewBox="0 0 24 24"><path d="M12 2v4M16.2 7.8l2.9-2.9M18 12h4M16.2 16.2l2.9 2.9M12 18v4M4.9 19.1l2.9-2.9M2 12h4M4.9 4.9l2.9 2.9"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-message" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M3 21v-5h5"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+  <symbol id="i-return" viewBox="0 0 24 24"><path d="m9 10-5 5 5 5"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M8 2v4M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-workflow" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-columns" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-git-pull" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></symbol>
+</svg>
+
+<div class="app">
+  <nav class="rail" aria-label="主导航">
+    <!-- 外壳按现网 Rail 画；本需求不在这里新增任何入口 -->
+    <div class="logo">V</div>
+    <button title="收件箱"><svg class="ic"><use href="#i-inbox"/></svg></button>
+    <button title="搜索"><svg class="ic"><use href="#i-search"/></svg></button>
+    <button class="on" title="工作"><svg class="ic"><use href="#i-grid"/></svg></button>
+    <button title="知识库"><svg class="ic"><use href="#i-book"/></svg></button>
+    <button title="团队"><svg class="ic"><use href="#i-users"/></svg></button>
+    <button title="聊天"><svg class="ic"><use href="#i-message"/></svg></button>
+    <button title="自动化"><svg class="ic"><use href="#i-workflow"/></svg></button>
+    <div class="spacer"></div>
+    <button title="帮助"><svg class="ic"><use href="#i-help"/></svg></button>
+    <button title="设置"><svg class="ic"><use href="#i-sliders"/></svg></button>
+  </nav>
+
+  <aside class="side peek ann" data-note="8" aria-label="工作面板">
+    <div class="side-h">工作</div>
+    <div class="psec">
+      <div class="plabel"><span>收件箱</span><span>…</span></div>
+      <div class="plabel" style="padding-top:10px"><span>视图</span></div>
+      <button class="pitem"><svg class="ic sm"><use href="#i-rows"/></svg>全部任务</button>
+      <button class="pitem"><svg class="ic sm"><use href="#i-user"/></svg>我的工作</button>
+      <div class="plabel" style="padding-top:10px"><span>项目</span></div>
+      <button class="pitem dim"><svg class="ic sm"><use href="#i-folder"/></svg>无项目</button>
+    </div>
+    <div class="psec">
+      <div class="pgroup"><svg class="ic sm"><use href="#i-grid"/></svg>协作看板<span class="badge">4</span></div>
+      <button class="pitem sub on" data-view="task" aria-current="page" data-hot title="任务看板：按工序分列，看任务走到哪、在等谁"><svg class="ic sm"><use href="#i-columns"/></svg>任务看板<span class="badge hot">5</span></button>
+      <button class="pitem sub" data-view="pipeline" data-hot title="流水线看板：提交、合入、贡献与趋势"><svg class="ic sm"><use href="#i-branch"/></svg>流水线看板</button>
+      <button class="pitem sub" data-view="ops" data-hot title="运维看板：机器现在有没有问题、资源用得怎么样"><svg class="ic sm"><use href="#i-server"/></svg>运维看板</button>
+      <button class="pitem sub dim" title="VERT-33058，本阶段占位"><svg class="ic sm"><use href="#i-target"/></svg>内核能力 VGK<span class="badge">建设中</span></button>
+    </div>
+    <div class="psec">
+      <div class="plabel"><span>原三个子项 · 被取代</span></div>
+      <button class="pitem sub was" disabled title="不再保留：它回答的是「活派给了谁」，统计页不展示这一项">智能体协作</button>
+      <button class="pitem sub was" disabled title="不再保留：它回答的是「活派给了谁」，统计页不展示这一项">小队协作</button>
+      <button class="pitem sub was" disabled title="并入「列表」页签">任务进展</button>
+    </div>
+    <div class="side-peekbar" aria-hidden="true">
+      <button class="peekbtn" tabindex="-1" title="收件箱"><svg class="ic sm"><use href="#i-inbox"/></svg></button>
+      <button class="peekbtn" tabindex="-1" title="全部任务"><svg class="ic sm"><use href="#i-rows"/></svg></button>
+      <button class="peekbtn" tabindex="-1" title="协作看板"><svg class="ic sm"><use href="#i-grid"/></svg></button>
+      <button class="peekbtn on" tabindex="-1" title="任务看板，5 张需要我处理" style="position:relative"><svg class="ic sm"><use href="#i-columns"/></svg><span class="n">5</span></button>
+    </div>
+    <button class="side-grip" id="sideGrip" aria-expanded="false" aria-label="固定展开工作面板" title="固定展开工作面板"><svg class="ic sm"><use href="#i-chevron"/></svg></button>
+  </aside>
+
+  <main class="page">
+    <div class="proto">
+      <span class="pill">设计原型</span>
+      <span>示例数据：任务形态取自 12-07 的工作区，请求人均为化名。</span>
+      <span class="grow"></span>
+      <button class="toggle" id="hotToggle" aria-pressed="true" title="给所有能点的控件加虚线框"><i></i>高亮可点区域</button>
+      <button class="toggle" id="noteToggle" aria-pressed="true"><i></i>设计标注</button>
+    </div>
+
+    <!-- 两个视图并列：任务看板（默认）和流水线看板。侧栏「协作看板」下的两个入口切换它们。 -->
+    <div id="view-task">
+    <header class="pagehead">
+      <nav class="tabs" id="tabs" title="切换三个视图" aria-label="视图">
+        <button data-tab="flow" class="on" data-hot title="按工序分列的任务">主面板</button>
+        <button data-tab="list" data-hot title="全部任务的表格">列表</button>
+        <button data-tab="stats" data-hot title="交付趋势与需求时长分析">统计</button>
+      </nav>
+      <span class="iter" title="查看本迭代必须看到的结果，以及各自关联的任务"><svg class="ic sm"><use href="#i-calendar"/></svg>第 1 迭代 · 12 月<span class="iter-due">距评审 23 天</span></span>
+      <div class="filters" aria-label="筛选">
+        <button class="chip">承接组<b>全部</b><svg class="ic xs"><use href="#i-chevron"/></svg></button>
+        <button class="chip">来源<b>全部</b><svg class="ic xs"><use href="#i-chevron"/></svg></button>
+        <button class="chip">请求人<b>全部</b><svg class="ic xs"><use href="#i-chevron"/></svg></button>
+        <button class="chip sw" id="meToggle" aria-pressed="false"><i></i>只看需要我处理</button>
+      </div>
+    </header>
+
+    <section class="triage ann" data-note="1" id="triage" aria-label="需要人处理与机器运转概况"></section>
+    <div class="filterbar" id="filterBar" hidden></div>
+
+    <section id="view-flow">
+      <section class="lane" id="band-top" hidden></section>
+      <div class="board-wrap" id="board-wrap"><div class="board" id="board"></div></div>
+      <section class="lane" id="band-bottom" hidden></section>
+      <div class="donebar ann" data-note="7">
+        <span class="lab"><svg class="ic"><use href="#i-check"/></svg>近 7 天已交付 <span class="n">8</span></span>
+        <span class="item"><b>VTX-23</b>同步 Gitea PR #3 · 今天</span>
+        <span class="item"><b>VTX-11</b>验证内网 ONES 连通性 · 12-04</span>
+        <span class="item">+6</span>
+        <span class="grow"></span>
+        <span class="link ann" data-note="6" style="position:relative"><svg class="ic sm"><use href="#i-inbox"/></svg>已收起 4 个正常完成的例行任务 · 显示</span>
+      </div>
+      <div class="notes" id="notes">
+        <span><b>1</b>行动条：先列要人处理的事和最久等待；「合并请求」一格数据来自已连接的 Gitea，与工序列同页</span>
+        <span><b>2</b>工序列：八道工序对应小队协议的八个角色，外加「待受理」「待人确认」；列就是任务状态</span>
+        <span><b>3</b>接力状态：在谁手里、等了多久</span>
+        <span><b>4</b>七段进度条：一道工序一段，审计按需、可跳过</span>
+        <span><b>5</b>轮到我时直接给动作</span>
+        <span><b>6</b>例行任务收起，失败才浮出</span>
+        <span><b>7</b>已交付收成一条，不占列</span>
+        <span><b>8</b>外壳：工作 → 协作看板，不在侧栏另开「代码仓 / 服务器」；原三个子项被取代</span>
+        <span><b>9</b>任务进列即交接：由平台工作流驱动，VERT-33046 负责配置；配置前列里是示例数据</span>
+        <span><b>10</b>卡片底部的优先级、截止日期、来源：快照接口尚未回传，现在不显示；字段补齐后有值的才显示</span>
+        <span><b>11</b>原「智能体协作」「小队协作」两个桑基图视图不再保留</span>
+        <span><b>12</b>需求时长分析：时长构成与工作占比，可按需求、承接组、迭代、请求人汇总</span>
+      </div>
+    </section>
+
+    <section id="view-list" class="panel" hidden></section>
+
+    <section id="view-stats" hidden>
+      <div class="stats-bar">
+        <div class="seg" role="group" aria-label="汇总粒度">
+          <span class="seg-label">汇总粒度</span>
+          <button class="seg-btn on" data-group="req" data-hot aria-pressed="true" title="按需求汇总，一行一个需求">需求</button>
+          <button class="seg-btn" data-group="squad" data-hot aria-pressed="false" title="按承接组汇总，一行一个项目">承接组</button>
+          <button class="seg-btn" data-group="iter" data-hot aria-pressed="false" title="按迭代汇总，一行一个迭代">迭代</button>
+          <button class="seg-btn" data-group="requester" data-hot aria-pressed="false" title="按请求人汇总，一行一个请求人">请求人</button>
+        </div>
+      </div>
+      <div class="stats">
+
+        <div class="panel span">
+          <h3>交付趋势</h3>
+          <p class="cap">近 7 天每日完成与失败的运行次数</p>
+          <div class="days" id="days"></div>
+          <div class="legend"><span><i class="s-run"></i>完成</span><span><i class="s-bad"></i>失败</span></div>
+        </div>
+
+        <div class="panel span">
+          <h3 class="ann tr" data-note="12"><span id="reqTitle">需求时长分析</span>
+            <span class="split-legend reqlegend"><span><i class="w"></i>智能体工作</span><span><i class="h"></i>等人确认</span><span><i class="m"></i>等运行时</span><span><i class="q"></i>排队</span></span>
+          </h3>
+          <p class="cap" id="reqCap"></p>
+          <table class="reqs">
+            <thead><tr><th id="reqCol0">需求</th><th>时长分布</th><th class="num" id="reqCol2">已用时长</th><th class="num">工作占比</th><th class="num">打回次数</th><th id="reqCol5">当前状态</th></tr></thead>
+            <tbody id="reqRows"></tbody>
+          </table>
+        </div>
+
+      </div>
+    </section>
+    </div><!-- /view-task -->
+
+    <div id="view-pipeline" hidden></div>
+    <div id="view-ops" hidden></div>
+  </main>
+</div>
+
+<div class="hint" id="hint" role="status">
+  <span>这个原型是能点的：顶部页签切换视图；点汇总条里的数字筛选卡片；点「只看需要我处理」只留轮到你的；点任意卡片打开右侧接力详情（VTX-38 填了完整明细）。带虚线框的都能点。</span>
+  <button id="hintClose" title="知道了"><svg class="ic sm"><use href="#i-x"/></svg></button>
+</div>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true" aria-label="任务接力详情">
+  <div class="dw-body">
+    <div>
+      <div class="dw-top">
+        <span class="state red" id="dwState"><svg class="ic xs"><use href="#i-alert"/></svg>运行失败</span>
+        <span class="id" id="dwId">VTX-38</span>
+        <span class="tags" id="dwTags"></span>
+        <button class="close" id="dwClose" title="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <h2 id="dwTitle">转换最小产线：回归集 v0</h2>
+      <div class="dw-meta">
+        <span id="dwReq"><span class="av p">z</span>请求人 zhaolei</span>
+        <span><svg class="ic xs"><use href="#i-users"/></svg>小队 Vertex Harness</span>
+        <span><svg class="ic xs"><use href="#i-clipboard"/></svg>手动建单</span>
+        <span id="dwGoal"><svg class="ic xs"><use href="#i-target"/></svg>迭代目标：读取器跑通首批样本</span>
+      </div>
+    </div>
+    <section>
+      <h3>工序进度 <span>共 7 道工序，已完成 3 道，第 4 道失败</span></h3>
+      <ol class="steps" id="dwSteps" aria-hidden="true"></ol>
+      <ul class="steplist" id="dwStepList"></ul>
+    </section>
+
+    <section id="dwSplit">
+      <h3>时长构成 <span>已用 30 小时 · 工作占比 11%</span></h3>
+      <div class="split" role="img" aria-label="30 小时中，智能体工作 3 小时 15 分，等人 5 小时 9 分，等运行时 21 小时 12 分，排队 24 分">
+        <i class="w" style="width:10.8%"></i><i class="h" style="width:17.2%"></i><i class="m" style="width:70.7%"></i><i class="q" style="width:1.3%"></i>
+      </div>
+      <ul class="split-legend">
+        <li><i class="w"></i>智能体工作 <b class="num">3 小时 15 分</b></li>
+        <li><i class="h"></i>等人确认 <b class="num">5 小时 9 分</b></li>
+        <li><i class="m"></i>等运行时 <b class="num">21 小时 12 分</b></li>
+        <li><i class="q"></i>排队 <b class="num">24 分</b></li>
+      </ul>
+    </section>
+
+    <section id="dwTimeline">
+      <h3>时间线 <span class="num">12-06 09:30 至今</span></h3>
+      <div class="tl" id="tl"></div>
+      <ul class="gaps">
+        <li><em>1</em>等人评审方案 · zhaolei 通过 · <span class="num">3 小时 37 分</span></li>
+        <li><em>2</em>等回归运行时上线 · <span class="num">21 小时 12 分</span></li>
+        <li><em>3</em>失败后等人处理 · <span class="num">1 小时 32 分</span></li>
+      </ul>
+    </section>
+
+    <section id="dwRuns">
+      <h3>接力记录 <span>共 5 步，其中 1 步由人完成</span></h3>
+      <table class="runs">
+        <colgroup><col /><col style="width:92px" /><col style="width:80px" /><col style="width:36%" /></colgroup>
+        <thead><tr><th>谁</th><th>开始</th><th>用时</th><th>结果</th></tr></thead>
+        <tbody id="dwRunRows"></tbody>
+      </table>
+    </section>
+    <p class="muted-note" id="dwOnly" hidden>原型只为「VTX-38」填了接力明细。</p>
+  </div>
+  <div class="dw-foot" id="dwFoot">
+    <button class="btn lg pri brand"><svg class="ic sm"><use href="#i-retry"/></svg>重试验收运行</button>
+    <button class="btn lg">转交人工处理</button>
+    <a class="link" href="#" onclick="return false">打开任务<svg class="ic sm"><use href="#i-external"/></svg></a>
+  </div>
+</aside>
+
+<!-- 运维看板自己的抽屉。外壳样式和上面那个一样，但开关独立（body.ops-open），内容完全由 ops.js 控制。 -->
+<aside class="drawer ops-drawer" id="opsDrawer" aria-hidden="true" aria-label="服务器详情">
+  <div class="dw-body" id="opsDwBody"></div>
+  <div class="dw-foot" id="opsDwFoot"></div>
+</aside>
+
+<script src="prototype-data.js"></script>
+<script src="prototype.js"></script>
+<script src="pipeline-data.js"></script>
+<script src="pipeline.js"></script>
+<script src="ops-data.js"></script>
+<script src="ops.js"></script>
+</body>
+</html>
