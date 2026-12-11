@@ -268,3 +268,58 @@ Seams in upstream files:
 The seams are unchanged by the data-driven seeding: `station_seed.go` still
 calls `stationflow.Ensure` with the same signature, and `workspace.go` still
 makes the same one call.
+
+
+## server/internal/custom/devpipeline (CUST-8, five-stage AI R&D pipeline)
+
+A second pipeline in the same workspace as CUST-7: five R&D stages separated by
+human gates — 确认基线 → AI 设计开发 → 独立验证与候选 → 人类业务验收 → 发布与反馈.
+Where the nine-station pipeline hands a column to one agent, this one hands the
+build, verification and candidate columns to squads, which is why it is a
+separate declaration rather than more `stationSeeds` rows.
+
+Seeding creates, per workspace:
+
+- 9 status columns, all prefixed `dev_` so they never collide with the nine-station
+  keys: `dev_baseline` (gate) → `dev_build` (squad) → `dev_gate_design` (gate) →
+  `dev_verify` (squad) → `dev_gate_evidence` (gate) → `dev_candidate` (squad) →
+  `dev_acceptance` (gate) → `dev_release` (agent) → `dev_released` (`done`).
+- 2 squads — `研发交付小队` (`研发编排 Leader` leading `研发架构 Architect` and
+  `研发实现 Developer`) and `质量保障小队` (`质量审查 Reviewer` leading `质量验证 QA`)
+  — plus a sixth agent, `发布 Agent`, for the release and terminal columns.
+- One workflow, `AI 研发流水线`, and one project of the same title bound to it.
+
+Three gates carry a `BackStatusKey` so a rejection returns work to the stage that
+can fix it: `dev_gate_design` → `dev_build`, `dev_gate_evidence` → `dev_verify`,
+`dev_acceptance` → `dev_build`. No column pins a `NextStatusKey`, so an issue
+advances by board order.
+
+The agent instructions carry the hard constraints as shared constants rather
+than per-agent prose — never advance a gate, a 3-round rework cap past which
+automatic rework stops and escalates, red lines escalate but never auto-downgrade,
+evidence must come from real run records and artifacts, Reviewer may not change
+the acceptance expectations, QA re-verifies the same commit, the candidate build
+is based on the final merge SHA, and release stays inside the G5 authorization
+and promotes the same artifact. Tests assert on that text, so a copy change
+cannot quietly drop a rule.
+
+**Names must stay distinct from CUST-7.** Seeding reuses an existing status,
+agent, squad, workflow or project by key or name, so a collision would hand this
+pipeline's issues to the nine-station executor, whose instructions are a
+different contract. That is why the keys are `dev_*`, the terminal column is
+`研发已发布` rather than `已发布`, and the agents are prefixed 研发/质量/发布.
+`TestTheTwoPipelinesDoNotShareRows` seeds both pipelines into one in-memory store
+and fails if either workflow picks up the other's columns or executors.
+
+Seeding goes through `server/internal/custom/pipeline/`, which owns validation
+and the writes; this package is the declaration and nothing else.
+`server/cmd/backfill_dev_pipeline` seeds every workspace that already exists, in
+one transaction per workspace.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/workspace.go` | one guarded call to `h.seedDevPipeline(...)` right after the nine-station seed, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the station seed (both pipelines take the same status-catalog lock, and each declares its own keys). |
+| `server/internal/handler/dev_pipeline_seed.go` | thin adapter only: the `devpipeline.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
+| `server/internal/handler/dev_pipeline_seed_test.go` | DB-level test: creates a workspace through the real `CreateWorkspace` handler and reads back the five-stage workflow, its handlers, the three fallback routes, the `dev_*` columns, the roster and the project binding, plus the nine-station pipeline in the same workspace | Low. Test file only, no upstream counterpart. It needs `DATABASE_URL`; without one the package's `TestMain` exits before any test runs. |
