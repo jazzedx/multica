@@ -368,15 +368,22 @@ of being told that something went stale.
 
 Two of the five evidence items are explicit about what the platform cannot see:
 
-- **代码版本锁定** compares the pull request's head commit with the candidate
-  build run's completion time. The platform records no commit per build, so the
-  rule is deliberately conservative: it may call a still-valid candidate stale,
-  but it never locks a version it cannot point at.
+- **代码版本锁定** locks only when the build run started after the pull
+  request's last recorded update, and only while exactly one open pull request
+  is linked. The platform records no commit per build, so a run that began
+  before the pull request moved — even one that finished after it — may have
+  read the old head and is left unlocked; equal timestamps are read
+  conservatively as unlocked too, because the server truncates to seconds. The
+  price is calling a possibly still-valid candidate stale; the price of the
+  other direction is claiming a version the build never read.
 - **needs / 用例** have no entity, and no column is recorded against a comment
-  attachment. Both rings read the comment files uploaded before the issue's
-  earliest run — the baseline window the seeded `dev_baseline` gate defines —
-  and the panel says so. `requirements` are child issues and an MR is a linked
-  pull request, both real records.
+  attachment. The needs ring reads the human-uploaded comment files uploaded
+  before the issue's earliest run — the baseline window the seeded
+  `dev_baseline` gate defines — and the panel says so. The 用例 ring states
+  that the platform cannot tell those files apart rather than repeating them as
+  cases. While the issue's runs cannot be read there is no baseline window at
+  all, and neither ring claims one. `requirements` are child issues and an MR
+  is a linked pull request, both real records.
 
 The panel reads only upstream queries and defines no key of its own, so the
 websocket handlers that already invalidate issue, task and pull-request caches

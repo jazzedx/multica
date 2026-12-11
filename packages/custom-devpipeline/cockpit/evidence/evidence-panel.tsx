@@ -24,6 +24,12 @@ export interface EvidencePanelProps {
 
 const LINK_CLASS = "min-w-0 break-all text-caption text-brand hover:underline";
 
+/** An environment's wire state in Chinese; an enum this build does not know reads as unknown. */
+function environmentState(state: string): string {
+  const known: Record<string, string> = EVIDENCE_COPY.environmentStates;
+  return known[state] ?? EVIDENCE_COPY.unknownEnvironmentState;
+}
+
 /**
  * A wire timestamp as a fixed UTC minute. Deliberately not the viewer's locale:
  * this panel is read next to run records and pull requests that are quoted in
@@ -81,7 +87,7 @@ function CandidateBlock({
         </Row>
         <Row label={EVIDENCE_COPY.environment}>
           {environment
-            ? `${environment.label || environment.name} · ${environment.state} · ${environment.id}`
+            ? `${environment.label || environment.name} · ${environmentState(environment.state)} · ${environment.id}`
             : EVIDENCE_COPY.noEnvironment}
         </Row>
       </dl>
@@ -109,7 +115,7 @@ function evidenceDetail(item: EvidenceItem, agentName: (agentId: string) => stri
         : "";
     case "regression":
       return item.environment
-        ? `${item.environment.label || item.environment.name} · ${item.environment.state} · ${item.environment.id}`
+        ? `${item.environment.label || item.environment.name} · ${environmentState(item.environment.state)} · ${item.environment.id}`
         : "";
     case "acceptance":
       return EVIDENCE_COPY.evidence.accepted;
@@ -210,7 +216,11 @@ function TraceList({
               </span>
               {ring.entries.length === 0 && (
                 <span className="text-caption text-muted-foreground">
-                  {EVIDENCE_COPY.trace.unrecorded}
+                  {ring.empty === "unread"
+                    ? EVIDENCE_COPY.trace.unread
+                    : ring.empty === "indistinguishable"
+                      ? EVIDENCE_COPY.trace.indistinguishable
+                      : EVIDENCE_COPY.trace.unrecorded}
                 </span>
               )}
             </span>
@@ -226,6 +236,14 @@ function TraceList({
                     {entry.kind === "file" && entry.versions > 1 && (
                       <span className="text-caption text-muted-foreground">
                         {EVIDENCE_COPY.trace.versions.replace("{count}", String(entry.versions))}
+                      </span>
+                    )}
+                    {entry.kind === "file" && entry.version < entry.versions && (
+                      <span className="text-caption text-muted-foreground">
+                        {EVIDENCE_COPY.trace.pinnedVersion.replace(
+                          "{version}",
+                          String(entry.version),
+                        )}
                       </span>
                     )}
                   </li>

@@ -84,6 +84,17 @@ describe("MetricsBar", () => {
     );
     expect(copy).toContain(COCKPIT_COPY.noValue);
   });
+
+  it("keeps no hint that only restates the metric it sits under", () => {
+    const copy = text(renderToStaticMarkup(<MetricsBar metrics={METRICS} />));
+    expect(copy).not.toContain("有智能体任务正在跑");
+    expect(copy).not.toContain("停在门禁列等人处理");
+  });
+
+  it("still says which columns the waiting count is drawn from", () => {
+    const copy = text(renderToStaticMarkup(<MetricsBar metrics={METRICS} />));
+    expect(copy).toContain(COCKPIT_COPY.metrics.waitingHint);
+  });
 });
 
 describe("StageBar", () => {

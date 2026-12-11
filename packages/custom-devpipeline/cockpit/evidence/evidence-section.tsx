@@ -66,6 +66,9 @@ export function EvidenceSection({ wsId, issue }: EvidenceSectionProps) {
     attachmentsQuery,
     timelineQuery,
     pullRequestsQuery,
+    // The agent roster decides whether "this role has no completed run" can be
+    // said at all, so an unread roster is an unread evidence list.
+    agentsQuery,
   ];
   const loading = enabled && queries.some((query) => query.isPending);
   const failed = enabled && queries.some((query) => query.isError);
@@ -91,19 +94,35 @@ export function EvidenceSection({ wsId, issue }: EvidenceSectionProps) {
     [source],
   );
   const evidence = useMemo(
-    () => (candidate ? buildEvidence(source, candidate) : []),
-    [source, candidate],
+    () =>
+      candidate
+        ? buildEvidence(source, candidate, { rolesRead: agentsQuery.isSuccess })
+        : [],
+    [source, candidate, agentsQuery.isSuccess],
   );
   const trace = useMemo(
     () =>
-      buildTraceChain({
-        attachments: attachmentsQuery.data ?? [],
-        timeline: timelineQuery.data ?? [],
-        runs,
-        children: childrenQuery.data ?? [],
-        pullRequests,
-      }),
-    [attachmentsQuery.data, timelineQuery.data, runs, childrenQuery.data, pullRequests],
+      buildTraceChain(
+        {
+          attachments: attachmentsQuery.data ?? [],
+          timeline: timelineQuery.data ?? [],
+          runs,
+          children: childrenQuery.data ?? [],
+          pullRequests,
+        },
+        // An unread runs list is not an empty one: without it there is no
+        // baseline window, and the panel must not treat every attachment as
+        // the human baseline.
+        runsQuery.isSuccess,
+      ),
+    [
+      attachmentsQuery.data,
+      timelineQuery.data,
+      runs,
+      childrenQuery.data,
+      pullRequests,
+      runsQuery.isSuccess,
+    ],
   );
 
   const agentNames = useMemo(

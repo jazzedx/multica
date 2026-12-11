@@ -2726,4 +2726,16 @@ describe("GitHubPullRequestSchema head_sha", () => {
     expect(parsed.id).toBe("pr-1");
     expect(parsed.head_sha).toBeUndefined();
   });
+
+  it("keeps the pull request when head_sha is null", () => {
+    const parsed = GitHubPullRequestSchema.parse({ ...pr, head_sha: null });
+    expect(parsed.head_sha).toBeUndefined();
+    expect(parsed.id).toBe("pr-1");
+  });
+
+  it("keeps the pull request when head_sha is an object", () => {
+    const parsed = GitHubPullRequestSchema.parse({ ...pr, head_sha: {} });
+    expect(parsed.head_sha).toBeUndefined();
+    expect(parsed.id).toBe("pr-1");
+  });
 });

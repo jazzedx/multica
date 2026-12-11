@@ -6,8 +6,14 @@ import { describe, expect, it } from "vitest";
 import { NavigationProvider, type NavigationAdapter } from "@multica/views/navigation";
 import { EVIDENCE_COPY } from "./copy";
 import { EvidencePanel } from "./evidence-panel";
-import { buildEvidence, selectCandidate, type EvidenceSource } from "./candidate-model";
+import {
+  buildEvidence,
+  selectCandidate,
+  type EnvironmentFact,
+  type EvidenceSource,
+} from "./candidate-model";
 import { buildTraceChain, type TraceSource } from "./trace-model";
+import type { Attachment } from "@multica/core/types";
 
 /** Web adapter: no openInNewTab, so anchors stay route-relative. */
 const ADAPTER: NavigationAdapter = {
@@ -65,7 +71,9 @@ function source(overrides: Partial<EvidenceSource> = {}): EvidenceSource {
         agent_id: "agent-reviewer",
         status: "completed",
         completed_at: "2026-01-03T00:00:00Z",
-        created_at: "2026-01-02T12:00:00Z",
+        // Started no earlier than the build run below, so it is this
+        // candidate's review rather than an earlier version's.
+        created_at: "2026-01-02T13:00:00Z",
       },
       {
         id: "run-qa",
@@ -103,7 +111,31 @@ function trace(overrides: Partial<TraceSource> = {}): TraceSource {
   };
 }
 
-function render(src: EvidenceSource, traceSource: TraceSource = trace()) {
+function attachment(overrides: Partial<Attachment> = {}): Attachment {
+  return {
+    id: "att-1",
+    workspace_id: "ws-1",
+    issue_id: "i-1",
+    comment_id: "c-1",
+    chat_session_id: null,
+    chat_message_id: null,
+    uploader_type: "member",
+    uploader_id: "m-1",
+    filename: "needs.md",
+    url: "/files/needs.md",
+    download_url: "/files/needs.md?dl=1",
+    markdown_url: "/api/attachments/att-1/download",
+    content_type: "text/markdown",
+    size_bytes: 12,
+    created_at: "2026-01-01T00:00:00Z",
+    comment_author_type: "member",
+    comment_author_id: "m-1",
+    comment_created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+function render(src: EvidenceSource, traceSource: TraceSource = trace(), runsRead = true) {
   const candidate = selectCandidate(src);
   return markup(
     <EvidencePanel
@@ -112,7 +144,7 @@ function render(src: EvidenceSource, traceSource: TraceSource = trace()) {
       failed={false}
       candidate={candidate}
       evidence={buildEvidence(src, candidate)}
-      trace={buildTraceChain(traceSource)}
+      trace={buildTraceChain(traceSource, runsRead)}
       agentName={(agentId) => AGENTS.find((agent) => agent.id === agentId)?.name ?? agentId}
       issueHref={(child) => `/issues/${child.identifier}`}
       deliverableHref={(filename) => `/issues/MUL-1/deliverables/${filename}`}
@@ -164,7 +196,7 @@ describe("EvidencePanel", () => {
       failed={false}
         candidate={null}
         evidence={buildEvidence(src, selectCandidate(src))}
-        trace={buildTraceChain(trace())}
+        trace={buildTraceChain(trace(), true)}
         agentName={(id) => id}
         issueHref={() => "/"}
         deliverableHref={() => "/"}
@@ -262,5 +294,92 @@ describe("EvidencePanel", () => {
       />,
     );
     expect(text(html)).toContain(EVIDENCE_COPY.loadError);
+  });
+
+  it("says the role roster was not read instead of that the roles never ran", () => {
+    const src = source();
+    const candidate = selectCandidate(src);
+    const html = markup(
+      <EvidencePanel
+        issue={ISSUE}
+        loading={false}
+        failed
+        candidate={candidate}
+        evidence={buildEvidence(src, candidate, { rolesRead: false })}
+        trace={buildTraceChain(trace(), true)}
+        agentName={(id) => id}
+        issueHref={() => "/"}
+        deliverableHref={() => "/"}
+      />,
+    );
+    const copy = text(html);
+    expect(copy).toContain(EVIDENCE_COPY.evidence.missingReasons.roles_unread);
+    expect(copy).not.toContain(EVIDENCE_COPY.evidence.missingReasons.no_run);
+  });
+
+  it("says the platform cannot tell needs from 用例 instead of repeating the files", () => {
+    const copy = text(
+      render(
+        source(),
+        trace({
+          attachments: [attachment()],
+          runs: [
+            {
+              id: "run-1",
+              agent_id: "agent-dev",
+              status: "completed",
+              completed_at: "2026-01-05T00:00:00Z",
+              created_at: "2026-01-04T00:00:00Z",
+            },
+          ],
+        }),
+      ),
+    );
+    expect(copy).toContain(EVIDENCE_COPY.trace.rings.cases);
+    expect(copy).toContain(EVIDENCE_COPY.trace.indistinguishable);
+  });
+
+  it("marks a ring whose records could not be read apart from one with no record", () => {
+    const copy = text(render(source(), trace({ attachments: [attachment()] }), false));
+    expect(copy).toContain(EVIDENCE_COPY.trace.unread);
+  });
+
+  it("says which version a ring points at when the link opens the newest one", () => {
+    const copy = text(
+      render(
+        source(),
+        trace({
+          attachments: [
+            attachment({ id: "att-v1", created_at: "2026-01-01T00:00:00Z" }),
+            attachment({ id: "att-v2", created_at: "2026-01-09T00:00:00Z" }),
+          ],
+          runs: [
+            {
+              id: "run-1",
+              agent_id: "agent-dev",
+              status: "completed",
+              completed_at: "2026-01-05T00:00:00Z",
+              created_at: "2026-01-04T00:00:00Z",
+            },
+          ],
+        }),
+      ),
+    );
+    expect(copy).toContain(EVIDENCE_COPY.trace.pinnedVersion.replace("{version}", "1"));
+  });
+
+  it("names the environment state in Chinese rather than printing the wire enum", () => {
+    const copy = text(render(source()));
+    expect(copy).toContain(EVIDENCE_COPY.environmentStates.running);
+    expect(copy).not.toContain("· running ·");
+  });
+
+  it("falls back for an environment state this build does not know", () => {
+    const src = source({
+      environments: [
+        { ...source().environments[0]!, state: "hibernating" as EnvironmentFact["state"] },
+      ],
+    });
+    expect(text(render(src))).toContain(EVIDENCE_COPY.unknownEnvironmentState);
   });
 });

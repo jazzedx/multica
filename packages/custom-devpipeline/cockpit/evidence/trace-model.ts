@@ -12,11 +12,12 @@ import type { PullRequestFact, RunFact } from "./candidate-model";
  *
  * Only two of the five rings have an entity of their own (requirements are
  * child issues, an MR is a linked pull request). The platform has no needs or
- * 用例 entity and records no column against a comment attachment, so those
- * rings read the issue's comment files — the form the seeded baseline column
- * requires them to be recorded in — and say so instead of dressing a guess up
- * as a record. A ring with nothing behind it stays empty; the panel renders
- * that as 未记录.
+ * 用例 entity and records no column against a comment attachment, so the needs
+ * ring reads the issue's comment files — the form the seeded baseline column
+ * requires them to be recorded in — and says so instead of dressing a guess up
+ * as a record. The 用例 ring cannot be told apart from it, so it says that
+ * instead of repeating the same files. A ring with nothing behind it stays
+ * empty; the panel renders that as 未记录.
  */
 
 export interface TraceIssue {
@@ -63,6 +64,13 @@ export interface TraceRing {
   key: TraceKey;
   /** Empty when the platform holds no record for this ring. */
   entries: readonly TraceEntry[];
+  /**
+   * Why the ring is empty, when "the platform holds no record" would be a
+   * claim the reader cannot trust: `unread` while the records behind the ring
+   * could not be read, `indistinguishable` when the platform holds the files
+   * but cannot say they belong to this ring.
+   */
+  empty?: "unread" | "indistinguishable";
 }
 
 function at(value: string | null | undefined): number {
@@ -109,20 +117,23 @@ function baselineCutoff(runs: readonly RunFact[]): number | null {
 }
 
 /**
- * The baseline-stage version of each file: the newest upload made before the
- * first run. A file first uploaded after the AI stages began contributes
- * nothing here — under-reporting is safe, and it still shows under 制品.
+ * The baseline-stage version of each file: the newest human upload made before
+ * the first run. A file first uploaded after the AI stages began contributes
+ * nothing here — under-reporting is safe, and it still shows under 制品. So
+ * does a file an agent uploaded: `uploader_type` records who put it there, and
+ * an agent's file is that agent's output, never the human baseline.
  */
 function baselineEntries(files: readonly DeliverableFile[], cutoff: number | null): TraceEntry[] {
   const entries: TraceEntry[] = [];
   for (const file of files) {
-    if (cutoff === null) {
-      entries.push(fileEntry(file, file.versions.length));
-      continue;
-    }
     let index = -1;
     for (let i = 0; i < file.versions.length; i += 1) {
-      if (at(file.versions[i]?.created_at) < cutoff) index = i;
+      const version = file.versions[i];
+      if (!version || version.uploader_type === "agent") continue;
+      // Strictly before the first run: a file uploaded in the same second the
+      // run started may already be that run's output.
+      if (cutoff !== null && at(version.created_at) >= cutoff) continue;
+      index = i;
     }
     if (index >= 0) entries.push(fileEntry(file, index + 1));
   }
@@ -130,16 +141,27 @@ function baselineEntries(files: readonly DeliverableFile[], cutoff: number | nul
 }
 
 /** The five rings in reading order; an empty ring means the platform has no record. */
-export function buildTraceChain(source: TraceSource): TraceRing[] {
+export function buildTraceChain(source: TraceSource, runsRead: boolean): TraceRing[] {
   const files = deliverableFilesOf(source);
-  const baseline = baselineEntries(files, baselineCutoff(source.runs));
+  // Without a successful read of the runs there is no baseline window to speak
+  // of: "no run has started" cannot be told from "the runs were not read", and
+  // treating every attachment as baseline would present AI stage output as the
+  // human baseline. An unread ring says so instead.
+  const baseline = runsRead ? baselineEntries(files, baselineCutoff(source.runs)) : [];
+  const baselineEmpty = runsRead ? undefined : ("unread" as const);
   return [
-    { key: "needs", entries: baseline },
+    { key: "needs", entries: baseline, ...(baselineEmpty ? { empty: baselineEmpty } : {}) },
     {
       key: "requirements",
       entries: source.children.map((child) => ({ kind: "issue" as const, ...child })),
     },
-    { key: "cases", entries: baseline },
+    // The platform records no column against a comment attachment, so the
+    // baseline window holds needs and 用例 as one undifferentiated set. Shown
+    // under needs it is a record; repeated under 用例 it would claim those
+    // files are cases, so this ring says the platform cannot tell them apart.
+    // While the runs are unread there is no baseline window at all, so the
+    // stronger reason wins.
+    { key: "cases", entries: [], empty: runsRead ? "indistinguishable" : "unread" },
     {
       key: "mergeRequest",
       entries: source.pullRequests.map((pullRequest) => ({

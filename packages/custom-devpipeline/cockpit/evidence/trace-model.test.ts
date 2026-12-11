@@ -77,8 +77,8 @@ function source(overrides: Partial<TraceSource> = {}): TraceSource {
   };
 }
 
-function ring(src: TraceSource, key: string) {
-  const found = buildTraceChain(src).find((entry) => entry.key === key);
+function ring(src: TraceSource, key: string, runsRead = true) {
+  const found = buildTraceChain(src, runsRead).find((entry) => entry.key === key);
   if (!found) throw new Error(`no ring for ${key}`);
   return found;
 }
@@ -97,7 +97,65 @@ describe("buildTraceChain", () => {
       entry.kind === "file" ? entry.filename : entry.kind,
     );
     expect(filenames).toEqual(["cases.md", "needs.md"]);
-    expect(ring(src, "cases").entries).toHaveLength(2);
+  });
+
+  it("will not call a file uploaded in the very second the first run started a baseline record", () => {
+    const src = source({
+      attachments: [attachment({ created_at: "2026-01-04T00:00:00Z" })],
+      runs: [run({ created_at: "2026-01-04T00:00:00Z" })],
+    });
+    expect(ring(src, "needs").entries).toEqual([]);
+  });
+
+  it("keeps a file an agent uploaded out of the baseline", () => {
+    const src = source({
+      attachments: [
+        attachment({
+          id: "att-human",
+          filename: "needs.md",
+          uploader_type: "member",
+          created_at: "2026-01-01T00:00:00Z",
+        }),
+        attachment({
+          id: "att-agent",
+          filename: "report.md",
+          uploader_type: "agent",
+          comment_author_type: "agent",
+          created_at: "2026-01-02T00:00:00Z",
+        }),
+      ],
+      runs: [run({ created_at: "2026-01-04T00:00:00Z" })],
+    });
+    const filenames = ring(src, "needs").entries.map((entry) =>
+      entry.kind === "file" ? entry.filename : entry.kind,
+    );
+    expect(filenames).toEqual(["needs.md"]);
+    // The agent's file is still a deliverable of this issue.
+    expect(ring(src, "artifact").entries).toHaveLength(2);
+  });
+
+  it("records nothing for the baseline while the runs could not be read", () => {
+    const src = source({
+      attachments: [attachment({ created_at: "2026-01-01T00:00:00Z" })],
+      runs: [],
+    });
+    const needs = ring(src, "needs", false);
+    expect(needs.entries).toEqual([]);
+    expect(needs.empty).toBe("unread");
+    const cases = ring(src, "cases", false);
+    expect(cases.entries).toEqual([]);
+    expect(cases.empty).toBe("unread");
+  });
+
+  it("never presents the needs files as 用例", () => {
+    const src = source({
+      attachments: [attachment({ created_at: "2026-01-01T00:00:00Z" })],
+      runs: [run({ created_at: "2026-01-04T00:00:00Z" })],
+    });
+    expect(ring(src, "needs").entries).toHaveLength(1);
+    const cases = ring(src, "cases");
+    expect(cases.entries).toEqual([]);
+    expect(cases.empty).toBe("indistinguishable");
   });
 
   it("records nothing for needs and cases when no file predates the first run", () => {
@@ -169,13 +227,13 @@ describe("buildTraceChain", () => {
 
   it("reports an empty ring rather than inventing an entry", () => {
     const src = source();
-    expect(buildTraceChain(src).map((entry) => entry.key)).toEqual([
+    expect(buildTraceChain(src, true).map((entry) => entry.key)).toEqual([
       "needs",
       "requirements",
       "cases",
       "mergeRequest",
       "artifact",
     ]);
-    expect(buildTraceChain(src).every((entry) => entry.entries.length === 0)).toBe(true);
+    expect(buildTraceChain(src, true).every((entry) => entry.entries.length === 0)).toBe(true);
   });
 });
