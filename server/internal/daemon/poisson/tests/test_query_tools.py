@@ -28,6 +28,7 @@ class QueryToolsTest(unittest.TestCase):
             'ones_search_tasks': ({'query', 'mine', 'team'}, set()),
             'confluence_search_pages': ({'query'}, set()),
             'confluence_get_page': ({'page_id'}, {'page_id'}),
+            'confluence_sync_spaces': (set(), set()),
             'confluence_sync_pages': ({'space_key', 'root_page_id'}, set()),
             'confluence_sync_page': ({'page_id'}, {'page_id'}),
             'confluence_sync_attachment': ({'attachment_id'}, {'attachment_id'}),

@@ -19,6 +19,8 @@ import {
   DocSyncSourceListSchema,
   DocSyncRunSchema,
   DocSyncRunListSchema,
+  DocSyncRemoteSpacesSchema,
+  DocSyncRemoteTreeSchema,
 } from "../docs/schemas";
 import type {
   Doc,
@@ -34,6 +36,9 @@ import type {
   CreateDocRequest,
   DocSyncSource,
   DocSyncRun,
+  DocSyncProvider,
+  DocSyncRemoteSpace,
+  DocSyncRemoteNode,
   CreateDocSyncSourceRequest,
   UpdateDocSyncSourceRequest,
   UpdateDocRequest,
@@ -1085,7 +1090,9 @@ export class ApiClient {
         provider: data.provider,
         mcp_server_id: data.mcpServerId,
         remote_space: data.remoteSpace ?? "",
+        remote_space_name: data.remoteSpaceName ?? "",
         remote_root_id: data.remoteRootId ?? "",
+        remote_selection: data.remoteSelection ?? [],
         target_folder_id: data.targetFolderId ?? null,
       }),
     });
@@ -1104,7 +1111,9 @@ export class ApiClient {
         body: JSON.stringify({
           ...(data.name !== undefined ? { name: data.name } : {}),
           ...(data.remoteSpace !== undefined ? { remote_space: data.remoteSpace } : {}),
+          ...(data.remoteSpaceName !== undefined ? { remote_space_name: data.remoteSpaceName } : {}),
           ...(data.remoteRootId !== undefined ? { remote_root_id: data.remoteRootId } : {}),
+          ...(data.remoteSelection !== undefined ? { remote_selection: data.remoteSelection } : {}),
           ...(data.targetFolderId !== undefined ? { target_folder_id: data.targetFolderId } : {}),
           ...(data.enabled !== undefined ? { enabled: data.enabled } : {}),
         }),
@@ -1113,6 +1122,43 @@ export class ApiClient {
     return parseWithFallback(raw, DocSyncSourceSchema, null as unknown as DocSyncSource, {
       endpoint: "PATCH /api/docs/sync/sources/{id}",
     });
+  }
+  /**
+   * Remote spaces of one relay adapter, read with the caller's own domain
+   * account. Runs before a source exists, so this is the "connect" step of the
+   * source picker.
+   */
+  async listDocSyncSpaces(params: {
+    provider: DocSyncProvider;
+    mcpServerId: string;
+  }): Promise<{ account: string; spaces: DocSyncRemoteSpace[] }> {
+    const raw = await this.fetch<unknown>("/api/docs/sync/remote/spaces", {
+      method: "POST",
+      body: JSON.stringify({ provider: params.provider, mcp_server_id: params.mcpServerId }),
+    });
+    return parseWithFallback(raw, DocSyncRemoteSpacesSchema, { account: "", spaces: [] }, {
+      endpoint: "POST /api/docs/sync/remote/spaces",
+    });
+  }
+  /** The page tree of one remote space, for the page picker. */
+  async listDocSyncRemoteTree(params: {
+    provider: DocSyncProvider;
+    mcpServerId: string;
+    spaceId: string;
+    rootId?: string;
+  }): Promise<DocSyncRemoteNode[]> {
+    const raw = await this.fetch<unknown>("/api/docs/sync/remote/tree", {
+      method: "POST",
+      body: JSON.stringify({
+        provider: params.provider,
+        mcp_server_id: params.mcpServerId,
+        space_id: params.spaceId,
+        ...(params.rootId ? { root_id: params.rootId } : {}),
+      }),
+    });
+    return parseWithFallback(raw, DocSyncRemoteTreeSchema, { nodes: [] }, {
+      endpoint: "POST /api/docs/sync/remote/tree",
+    }).nodes;
   }
   async deleteDocSyncSource(id: string): Promise<void> {
     await this.fetch(`/api/docs/sync/sources/${id}`, { method: "DELETE" });

@@ -119,6 +119,8 @@ def query_pages(get, username, keyword, detail=None):
 
 SYNC_PAGE_LIMIT = 1000
 SYNC_PAGE_BATCH = 100
+SYNC_SPACE_LIMIT = 500
+SYNC_SPACE_BATCH = 100
 SYNC_ATTACHMENT_LIMIT = 1024 * 1024
 SYNC_ATTACHMENT_MAX = 200
 _ID = re.compile(r'^[0-9]{1,20}$')
@@ -200,6 +202,29 @@ def list_pages(get, username, space_key=None, root_page_id=None):
             break
         start += len(results)
     return {'username': login, 'pages': pages}
+
+
+def list_spaces(get, username):
+    """List the global spaces the account can read, for the sync space picker."""
+    login = _identity(get, username)
+    spaces = []
+    start = 0
+    while len(spaces) < SYNC_SPACE_LIMIT:
+        params = urlencode({'limit': SYNC_SPACE_BATCH, 'start': start, 'type': 'global'})
+        rows = get('/rest/api/space?' + params).get('results')
+        if not isinstance(rows, list):
+            raise QueryError('Missing Confluence space list.')
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            key, name = item.get('key'), item.get('name')
+            if type(key) is not str or _SPACE.fullmatch(key) is None or not isinstance(name, str):
+                raise QueryError('Unexpected Confluence space fields.')
+            spaces.append({'key': key, 'name': name[:200]})
+        if len(rows) < SYNC_SPACE_BATCH:
+            break
+        start += len(rows)
+    return {'username': login, 'spaces': spaces}
 
 
 def read_page(get, username, page_id):

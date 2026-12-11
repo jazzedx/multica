@@ -160,7 +160,9 @@ export interface DocSyncSource {
   relayId: string;
   mcpServerId: string;
   remoteSpace: string;
+  remoteSpaceName: string;
   remoteRootId: string;
+  remoteSelection: string[];
   targetFolderId: string | null;
   enabled: boolean;
   createdByType: DocAuthorType;
@@ -177,13 +179,33 @@ export interface CreateDocSyncSourceRequest {
   provider: DocSyncProvider;
   mcpServerId: string;
   remoteSpace?: string;
+  remoteSpaceName?: string;
   remoteRootId?: string;
+  remoteSelection?: string[];
   targetFolderId?: string | null;
 }
 export interface UpdateDocSyncSourceRequest {
   name?: string;
   remoteSpace?: string;
+  remoteSpaceName?: string;
   remoteRootId?: string;
+  remoteSelection?: string[];
   targetFolderId?: string | null;
   enabled?: boolean;
+}
+
+/** One remote space (Confluence space or ONES page group) the source picker
+ *  offers after it connects with the member's domain account. */
+export interface DocSyncRemoteSpace {
+  id: string;
+  name: string;
+  rootId: string;
+}
+
+/** One page of a remote space's tree, as the picker shows it. */
+export interface DocSyncRemoteNode {
+  id: string;
+  parentId: string;
+  title: string;
+  hasChildren: boolean;
 }

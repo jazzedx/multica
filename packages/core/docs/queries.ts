@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api, ApiError } from "../api";
+import type { DocSyncProvider } from "../types/doc";
 
 export const docKeys = {
   all: (wsId: string) => ["docs", wsId] as const,
@@ -62,6 +63,46 @@ export function docSyncRunsOptions(wsId: string, sourceId: string) {
     queryKey: [...docKeys.syncSources(wsId), sourceId, "runs"] as const,
     queryFn: () => api.listDocSyncRuns(sourceId),
     staleTime: 5_000,
+  });
+}
+
+/** Remote spaces of one relay adapter. Enabled only once the picker has both a
+ *  provider and a relay server, so selecting them is what triggers "connect". */
+export function docSyncSpacesOptions(
+  wsId: string,
+  provider: DocSyncProvider,
+  mcpServerId: string,
+) {
+  return queryOptions({
+    queryKey: [...docKeys.syncSources(wsId), "remote-spaces", provider, mcpServerId] as const,
+    queryFn: () => api.listDocSyncSpaces({ provider, mcpServerId }),
+    enabled: mcpServerId !== "",
+    // A failed connection is the user's to retry, not a background retry loop.
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+/** One remote space's page tree, read after the picker chooses a space. */
+export function docSyncRemoteTreeOptions(
+  wsId: string,
+  provider: DocSyncProvider,
+  mcpServerId: string,
+  spaceId: string,
+) {
+  return queryOptions({
+    queryKey: [
+      ...docKeys.syncSources(wsId),
+      "remote-tree",
+      provider,
+      mcpServerId,
+      spaceId,
+    ] as const,
+    queryFn: () =>
+      api.listDocSyncRemoteTree({ provider, mcpServerId, spaceId }),
+    enabled: mcpServerId !== "" && spaceId !== "",
+    retry: false,
+    staleTime: 5 * 60 * 1000,
   });
 }
 

@@ -39,14 +39,18 @@ var (
 
 // Source is one configured sync source.
 type Source struct {
-	ID             string
-	WorkspaceID    string
-	RelayID        string
-	MCPServerID    string
-	Name           string
-	Provider       Provider
-	RemoteSpace    string
-	RemoteRootID   string
+	ID           string
+	WorkspaceID  string
+	RelayID      string
+	MCPServerID  string
+	Name         string
+	Provider     Provider
+	RemoteSpace  string
+	RemoteRootID string
+	// Selection holds the remote page ids a source mirrors. Empty means the
+	// whole space; otherwise only the selected pages and the ancestors that
+	// carry them are synced.
+	Selection      []string
 	TargetFolderID *string
 	// OwnerType/OwnerID identify the member whose domain account the sync
 	// signs in with, and who is recorded as the author of every synced doc.
@@ -66,6 +70,9 @@ type Node struct {
 	ParentID  string
 	Title     string
 	UpdatedAt time.Time
+	// Container marks a page kept only to preserve the hierarchy above a
+	// selected page: it becomes a folder, never a doc.
+	Container bool
 }
 
 // Page is one remote page body, already converted to Markdown. Asset
@@ -202,6 +209,7 @@ func (e *Engine) Run(ctx context.Context, source Source, remote Remote) (Result,
 	if err != nil {
 		return result, err
 	}
+	nodes = selectNodes(nodes, source.Selection)
 	if len(nodes) > maxNodes {
 		return result, fmt.Errorf("remote tree has %d pages; the limit is %d", len(nodes), maxNodes)
 	}
@@ -225,6 +233,10 @@ func (e *Engine) Run(ctx context.Context, source Source, remote Remote) (Result,
 		}
 		if node.ID == "" || node.ID == source.RemoteRootID {
 			// The configured root is a container, not a mirrored page.
+			continue
+		}
+		if node.Container {
+			// Kept only to carry selected pages; its children create the folder.
 			continue
 		}
 		folderID, err := e.parentFolder(ctx, source, node, byID, links, folders, &result)
@@ -283,6 +295,51 @@ func (e *Engine) Run(ctx context.Context, source Source, remote Remote) (Result,
 
 	e.deleteMissing(ctx, source, byID, links, &result)
 	return result, nil
+}
+
+// selectNodes narrows a remote tree to the pages a source mirrors. An empty
+// selection keeps the whole tree. Ancestors of a selected page stay in the
+// tree as containers so the remote hierarchy — and the folder structure built
+// from it — survives a partial selection.
+func selectNodes(nodes []Node, selection []string) []Node {
+	wanted := make(map[string]bool, len(selection))
+	for _, id := range selection {
+		if id = strings.TrimSpace(id); id != "" {
+			wanted[id] = true
+		}
+	}
+	if len(wanted) == 0 {
+		return nodes
+	}
+	byID := make(map[string]Node, len(nodes))
+	for _, node := range nodes {
+		byID[node.ID] = node
+	}
+	keep := make(map[string]bool, len(wanted))
+	for id := range wanted {
+		if _, ok := byID[id]; !ok {
+			continue
+		}
+		seen := make(map[string]bool)
+		for current := id; current != "" && !seen[current]; {
+			seen[current] = true
+			keep[current] = true
+			parent := byID[current].ParentID
+			if parent == "" || byID[parent].ID == "" {
+				break
+			}
+			current = parent
+		}
+	}
+	out := make([]Node, 0, len(keep))
+	for _, node := range nodes {
+		if !keep[node.ID] {
+			continue
+		}
+		node.Container = !wanted[node.ID]
+		out = append(out, node)
+	}
+	return out
 }
 
 // parentFolder returns the folder a page's doc belongs in: the source target

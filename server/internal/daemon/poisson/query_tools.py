@@ -41,6 +41,8 @@ def _confluence_sync(username, password, action, arguments):
     connection = http.client.HTTPSConnection(_confluence.HOST, timeout=20, context=context)
     try:
         get = lambda path: _confluence.get_json(connection, headers, path)
+        if action == 'spaces':
+            return _confluence.list_spaces(get, username)
         if action == 'pages':
             return _confluence.list_pages(get, username, arguments.get('space_key'), arguments.get('root_page_id'))
         if action == 'page':
@@ -132,6 +134,7 @@ _TOOLS = {tool['name']: tool for tool in (
            'team': _TEAM}),
     _tool('confluence_search_pages', 'Search visible Confluence page titles, newest update first.', {'query': _QUERY}),
     _tool('confluence_get_page', 'Read a Confluence page and its storage-format body.', {'page_id': _PAGE}, ('page_id',)),
+    _tool('confluence_sync_spaces', 'List the Confluence spaces the caller can read, for a knowledge base sync.', {}),
     _tool('confluence_sync_pages', 'List the pages of a Confluence space or page subtree with their parent page, for a knowledge base sync.',
           {'space_key': _SPACE_KEY, 'root_page_id': _PAGE}),
     _tool('confluence_sync_page', 'Read one Confluence page body and attachment list for a knowledge base sync.',
@@ -294,6 +297,8 @@ def call_tool(name, arguments, username, password):
             return _confluence_query(username, password, keyword, None)
         if name == 'confluence_get_page':
             return _confluence_query(username, password, None, arguments.get('page_id'))
+        if name == 'confluence_sync_spaces':
+            return _confluence_sync(username, password, 'spaces', arguments)
         if name == 'confluence_sync_pages':
             return _confluence_sync(username, password, 'pages', arguments)
         if name == 'confluence_sync_page':
