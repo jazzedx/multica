@@ -119,18 +119,17 @@ describe("VCSConnectionRows", () => {
     );
   });
 
-  it("copies relay-bound connection IDs from their rows", async () => {
+  it("does not offer copy or repository browsing on connected rows", () => {
     const id = "14cb6c64-e146-4525-b527-692d8f73a17f";
     listing.current.connections = [
       { ...CONNECTION, id, provider: "gitlab", relay_id: "r1" },
       { ...CONNECTION, id: "direct", provider: "gitlab", instance_url: "https://direct.example" },
       { ...CONNECTION, id: "other", relay_id: "r1", instance_url: "https://other.example" },
     ];
-    const user = userEvent.setup();
     renderWithI18n(<VCSConnectionRows />);
-    expect(screen.getAllByRole("button", { name: /Copy resource ID/ })).toHaveLength(2);
-    await user.click(screen.getByRole("button", { name: `Copy resource ID for ${CONNECTION.instance_url}` }));
-    expect(await navigator.clipboard.readText()).toBe(id);
+
+    expect(screen.queryAllByRole("button", { name: /Copy resource ID/ })).toHaveLength(0);
+    expect(screen.queryAllByRole("button", { name: /Browse repositories/ })).toHaveLength(0);
   });
 
   it("lists connected instances with their actions", async () => {
