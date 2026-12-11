@@ -450,6 +450,10 @@ export const GitHubPullRequestSchema = z.object({
   pr_created_at: z.string(),
   pr_updated_at: z.string(),
   link_source: z.enum(["manual", "title", "branch", "auto"]).optional().catch(undefined),
+  // Head commit of the PR's source branch. Optional and degrading to undefined:
+  // a malformed value must not throw the whole PR list away through
+  // parseWithFallback, which would hide every PR on the issue.
+  head_sha: z.string().optional().catch(undefined),
   mergeable: z.string().nullable().optional(),
   merge_state_status: z.string().nullable().optional(),
   snapshot_available: z.boolean().optional(),

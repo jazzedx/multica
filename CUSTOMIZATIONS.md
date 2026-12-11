@@ -352,3 +352,48 @@ Seams in upstream files:
 | `packages/views/layout/panels/work-panel.tsx` | one `PanelLink` to the cockpit beside the requirement pipeline entry |
 | `packages/views/search/use-root-model.ts` | `devPipeline` entry in `PAGE_KEYWORDS`, which is a total `Record` over `WorkspacePageKey` |
 | `packages/views/locales/*/layout.json` (all 9 locales) | `nav.dev_pipeline` label |
+
+## packages/custom-devpipeline 证据面板 + PR head SHA (CUST-10, candidate evidence panel)
+
+The cockpit's right column gains the candidate and its evidence chain for the
+selected task: the code version, the build record, the environment, the five
+evidence items and the needs → requirements → 用例 → MR → 制品 trace.
+
+The candidate is not an entity. It is a read over records the platform already
+holds — the issue's column, its linked pull requests, its runs, its environments
+and its comment attachments — recomputed whenever those change. Nothing is
+stored, so a pull request that gains a commit invalidates the previous candidate
+by construction: the panel re-derives the version lock from current data instead
+of being told that something went stale.
+
+Two of the five evidence items are explicit about what the platform cannot see:
+
+- **代码版本锁定** compares the pull request's head commit with the candidate
+  build run's completion time. The platform records no commit per build, so the
+  rule is deliberately conservative: it may call a still-valid candidate stale,
+  but it never locks a version it cannot point at.
+- **needs / 用例** have no entity, and no column is recorded against a comment
+  attachment. Both rings read the comment files uploaded before the issue's
+  earliest run — the baseline window the seeded `dev_baseline` gate defines —
+  and the panel says so. `requirements` are child issues and an MR is a linked
+  pull request, both real records.
+
+The panel reads only upstream queries and defines no key of its own, so the
+websocket handlers that already invalidate issue, task and pull-request caches
+refresh the evidence with no realtime import.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/github.go` | `HeadSHA string \`json:"head_sha,omitempty"\`` on `GitHubPullRequestResponse`, filled from `p.HeadSha` in `issuePullRequestRowToResponse` | **Low.** Additive with `omitempty`, so old clients are unaffected. A merge that rewrites the response struct or the row mapper can drop both lines — re-add them together. |
+| `server/internal/handler/vcs_webhook.go` | `HeadSHA: p.HeadSha` in `vcsPullRequestRowToResponse`, so Forgejo / Gitea / GitLab pull requests on the same issue list carry it too | Low. Additive. |
+| `server/internal/handler/github_test.go` | `TestIssuePullRequestResponseCarriesHeadSHA` — pure mapper test, no database | Low. Test only. |
+| `packages/core/types/github.ts` | optional `head_sha?: string` on `GitHubPullRequest` | Low. Optional field. |
+| `packages/core/api/schemas.ts` | `head_sha: z.string().optional().catch(undefined)` on `GitHubPullRequestSchema` | Low. `catch(undefined)` is required: without it a malformed value throws the whole PR list away through `parseWithFallback`, hiding every PR on the issue. |
+| `packages/core/api/schemas.test.ts` | `GitHubPullRequestSchema head_sha` drift tests | Low. Test only. |
+
+**`head_sha` is not a merge commit.** The platform stores a pull request's head
+commit and nothing else — `merge_commit_sha` appears nowhere outside one GitLab
+webhook test fixture. Fork UI that wants "the final merge SHA" has to say what
+it is actually showing rather than label the head SHA that way.
