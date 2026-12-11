@@ -53,9 +53,7 @@ import { TaskStatsPanel } from "./task-board/task-stats-panel";
 import { TaskFilterBar } from "./task-board/task-filter-bar";
 import { issueListOptions } from "@multica/core/issues/queries";
 import { TaskSummaryStrip } from "./task-board/task-summary-strip";
-import { TaskDetailDrawer } from "./task-board/task-detail-drawer";
 import { TaskBoardSkeleton } from "./board-skeleton";
-import type { TaskBoardEntry } from "./task-board/task-board-data";
 import { buildTaskBoardEntries, computeTriageCounts, computeTriageWaitHints } from "./task-board/task-board-data";
 
 const WINDOW_KEYS = { 1: "hour", 24: "day", 168: "week" } as const satisfies Record<CollaborationWindow, string>;
@@ -89,7 +87,6 @@ export function BoardsPage() {
   }, []);
 
   const [taskSyncing, setTaskSyncing] = useState(false);
-  const [detailEntry, setDetailEntry] = useState<TaskBoardEntry | null>(null);
   const highlightIssueId = navigation.searchParams.get(TASK_ISSUE_PARAM);
 
   const query = useQuery({
@@ -404,23 +401,11 @@ export function BoardsPage() {
                 nowIso={query.data!.generated_at}
                 highlightIssueId={highlightIssueId}
                 onClearFilter={() => setBoardFilter(DEFAULT_TASK_FILTER)}
-                onSelectEntry={setDetailEntry}
               />
             </div>
           )}
         </div>
       </div>
-      {boardView === "task" ? (
-        <TaskDetailDrawer
-          entry={detailEntry}
-          index={index}
-          nowIso={query.data?.generated_at ?? new Date().toISOString()}
-          open={detailEntry != null}
-          onOpenChange={(open) => {
-            if (!open) setDetailEntry(null);
-          }}
-        />
-      ) : null}
     </div>
   );
 }

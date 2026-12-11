@@ -10,6 +10,7 @@ import { PipelineLineDelta } from "./pipeline-line-delta";
 import { PipelineTaskLink } from "./pipeline-task-link";
 import { useBoardsT } from "../i18n";
 import { useLocale } from "../../i18n/use-locale";
+import { EllipsisText } from "../ellipsis-text";
 import { calendarDateInTz, formatActivityClock } from "../../resources/activity-time";
 
 function AuthorCell({ name, isAgent }: { name: string; isAgent: boolean }) {
@@ -124,8 +125,8 @@ export function PipelineMergeTable({
                     }}
                   >
                     {showRepository ? (
-                      <td className="max-w-[10rem] truncate px-3 py-2 text-muted-foreground">
-                        {row.repositoryName ?? "—"}
+                      <td className="max-w-[10rem] px-3 py-2 text-muted-foreground">
+                        <EllipsisText content={row.repositoryName ?? "—"} />
                       </td>
                     ) : null}
                     <td className="max-w-[280px] px-4 py-2">

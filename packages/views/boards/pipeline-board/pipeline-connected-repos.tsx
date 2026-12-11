@@ -8,6 +8,7 @@ import { AppLink, useNavigation } from "../../navigation";
 import { useResourceText, panel, withParams } from "../../resources/shared";
 import type { RepoActivityRow } from "./pipeline-activity-aggregate";
 import { useBoardsT } from "../i18n";
+import { EllipsisText } from "../ellipsis-text";
 
 export function PipelineConnectedRepos({
   repositories,
@@ -47,10 +48,11 @@ export function PipelineConnectedRepos({
                 aria-hidden
               />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-body font-medium">{repo.name}</p>
-                <p className="truncate text-caption text-muted-foreground">
-                  {repo.description || repo.provider}
-                </p>
+                <EllipsisText content={repo.name} className="text-body font-medium" />
+                <EllipsisText
+                  content={repo.description || repo.provider}
+                  className="text-caption text-muted-foreground"
+                />
                 <p className="text-caption text-muted-foreground">
                   {ready && row
                     ? `${rt("commits")} ${row.data.summary.commits.toLocaleString()} · ${rt("merges")} ${row.data.summary.merges.toLocaleString()}`

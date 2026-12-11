@@ -7,6 +7,7 @@ import { PipelineTaskLink } from "./pipeline-task-link";
 import type { CollaborationIndex } from "../boards-model";
 import type { OpenBlockCopy } from "./pipeline-open-block";
 import { useBoardsT } from "../i18n";
+import { EllipsisText } from "../ellipsis-text";
 
 function AuthorCell({ name, isAgent }: { name: string; isAgent: boolean }) {
   const { t } = useBoardsT();
@@ -93,8 +94,10 @@ export function PipelineOpenSection({
                 return (
                   <tr key={row.key} className="border-b last:border-b-0 hover:bg-surface-hover">
                     <td className="max-w-[280px] px-4 py-2">
-                      <span className="font-mono font-semibold">#{row.number}</span>{" "}
-                      <span className="text-body">{row.title}</span>
+                      <EllipsisText content={row.title}>
+                        <span className="font-mono font-semibold">#{row.number}</span>{" "}
+                        <span className="text-body">{row.title}</span>
+                      </EllipsisText>
                     </td>
                     <td className="px-3 py-2">
                       <AuthorCell name={row.author} isAgent={row.isAgent} />

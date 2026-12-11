@@ -30,14 +30,12 @@ export function TaskMainPanel({
   nowIso,
   highlightIssueId,
   onClearFilter,
-  onSelectEntry,
 }: {
   index: CollaborationIndex;
   filter: TaskBoardFilter;
   nowIso: string;
   highlightIssueId?: string | null;
   onClearFilter?: () => void;
-  onSelectEntry?: (entry: TaskBoardEntry) => void;
 }) {
   const wsId = useWorkspaceId();
   const { data: issues = [], isLoading } = useQuery({
@@ -103,7 +101,6 @@ export function TaskMainPanel({
       forceExpand={forceExpand}
       nowIso={nowIso}
       highlightIssueId={highlightIssueId}
-      onSelectEntry={onSelectEntry}
     />
   );
 
@@ -131,14 +128,12 @@ export function TaskMainPanel({
         labelKey="inbox"
         entries={byColumn.get("inbox") ?? []}
         nowIso={nowIso}
-        onSelectEntry={onSelectEntry}
       />
       <HumanLane
         laneId="confirm"
         labelKey="confirm"
         entries={byColumn.get("confirm") ?? []}
         nowIso={nowIso}
-        onSelectEntry={onSelectEntry}
       />
       {entries.length === 0 ? (
         <TaskBoardEmpty filter={filter} onClearFilter={onClearFilter} />
@@ -178,13 +173,11 @@ function HumanLane({
   labelKey,
   entries,
   nowIso,
-  onSelectEntry,
 }: {
   laneId: "inbox" | "confirm";
   labelKey: string;
   entries: TaskBoardEntry[];
   nowIso: string;
-  onSelectEntry?: (entry: TaskBoardEntry) => void;
 }) {
   const { t } = useBoardsT();
   const label = labelFor(t, labelKey);
@@ -246,7 +239,7 @@ function HumanLane({
                 key={entry.issueId}
                 className="min-w-0 min-[1600px]:rounded-[10px] min-[1600px]:border min-[1600px]:border-border/80 min-[1600px]:bg-card"
               >
-                <TaskLaneRowItem entry={entry} nowIso={nowIso} onSelect={onSelectEntry} />
+                <TaskLaneRowItem entry={entry} nowIso={nowIso} />
               </li>
             ))}
           </ul>
@@ -286,7 +279,6 @@ function TaskColumn({
   forceExpand,
   nowIso,
   highlightIssueId,
-  onSelectEntry,
 }: {
   colId: string;
   labelKey: string;
@@ -304,7 +296,6 @@ function TaskColumn({
   forceExpand: boolean;
   nowIso: string;
   highlightIssueId?: string | null;
-  onSelectEntry?: (entry: TaskBoardEntry) => void;
 }) {
   const { t } = useBoardsT();
   const label = labelFor(t, labelKey);
@@ -377,7 +368,6 @@ function TaskColumn({
                   entry={entry}
                   nowIso={nowIso}
                   highlighted={highlightIssueId === entry.issueId}
-                  onSelect={onSelectEntry}
                 />
               </li>
             ))}

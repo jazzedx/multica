@@ -29,14 +29,12 @@ export function TaskCard({
   density = "column",
   className,
   highlighted,
-  onSelect,
 }: {
   entry: TaskBoardEntry;
   nowIso: string;
   density?: "column" | "lane";
   className?: string;
   highlighted?: boolean;
-  onSelect?: (entry: TaskBoardEntry) => void;
 }) {
   const { t } = useBoardsT();
   const paths = useWorkspacePaths();
@@ -113,27 +111,6 @@ export function TaskCard({
     className,
   );
 
-  if (onSelect) {
-    return (
-      <div
-        role="button"
-        tabIndex={0}
-        data-standing={standing}
-        className={cn(surfaceClass, "cursor-pointer")}
-        onClick={() => onSelect(entry)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            onSelect(entry);
-          }
-        }}
-        aria-label={`${entry.identifier} ${entry.title}`}
-      >
-        {body}
-      </div>
-    );
-  }
-
   return (
     <AppLink
       href={paths.issueDetail(issueRouteRef({ id: entry.issueId, identifier: entry.identifier }))}
@@ -149,11 +126,9 @@ export function TaskCard({
 export function TaskLaneRowItem({
   entry,
   nowIso,
-  onSelect,
 }: {
   entry: TaskBoardEntry;
   nowIso: string;
-  onSelect?: (entry: TaskBoardEntry) => void;
 }) {
   const { t } = useBoardsT();
   const paths = useWorkspacePaths();
@@ -198,20 +173,6 @@ export function TaskLaneRowItem({
     "flex min-h-11 items-center gap-2 rounded-[8px] px-2 py-2 text-label outline-none",
     "transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring",
   );
-
-  if (onSelect) {
-    return (
-      <button
-        type="button"
-        data-standing={standing}
-        className={cn(rowClass, "w-full cursor-pointer border-0 bg-transparent text-left")}
-        onClick={() => onSelect(entry)}
-        aria-label={`${entry.identifier} ${entry.title}`}
-      >
-        {rowBody}
-      </button>
-    );
-  }
 
   return (
     <AppLink

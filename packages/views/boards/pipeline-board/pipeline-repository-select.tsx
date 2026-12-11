@@ -10,6 +10,7 @@ import {
 } from "@multica/ui/components/ui/select";
 import { cn } from "@multica/ui/lib/utils";
 import { useBoardsT } from "../i18n";
+import { EllipsisText } from "../ellipsis-text";
 
 const ALL_REPOS_VALUE = "__all__";
 
@@ -31,6 +32,8 @@ export function PipelineRepositorySelect({
     { value: ALL_REPOS_VALUE, label: t(($) => $.pipeline.all_repos) },
     ...readyRepos.map((repo) => ({ value: repo.id, label: repo.name })),
   ];
+  const labelOf = (next: string | null) =>
+    items.find((item) => item.value === (next ?? ALL_REPOS_VALUE))?.label ?? "";
 
   return (
     <Select
@@ -42,20 +45,27 @@ export function PipelineRepositorySelect({
       items={items}
       disabled={readyRepos.length === 0}
     >
+      {/* Repository names are long (`org/repo-with-a-long-name`), so the filter
+          gets a fixed, roomy width and every label that still overflows ends in
+          an ellipsis with the full name on hover. */}
       <SelectTrigger
         size="sm"
-        className={cn("h-8 max-w-[min(100%,20rem)]", className)}
+        className={cn("h-8 w-[17rem] max-w-full min-w-0", className)}
         aria-label={t(($) => $.pipeline.repo_label)}
       >
-        <SelectValue />
+        <SelectValue>
+          {(selected) => (
+            <EllipsisText content={labelOf(selected as string | null)} className="flex-1 text-left" />
+          )}
+        </SelectValue>
       </SelectTrigger>
       {/* The board filter must open below the trigger: Base UI's
           alignItemWithTrigger layout overlays the trigger with the menu, which
           hid the selected repo behind the popup on the pipeline board. */}
       <SelectContent align="start" alignItemWithTrigger={false} side="bottom">
         {items.map((item) => (
-          <SelectItem key={item.value} value={item.value} className="truncate">
-            {item.label}
+          <SelectItem key={item.value} value={item.value}>
+            <EllipsisText content={item.label} className="flex-1" />
           </SelectItem>
         ))}
       </SelectContent>

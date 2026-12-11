@@ -5,6 +5,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { GitBranch, GitMerge, Clock, CirclePause, Unlink } from "@multica/ui/icons";
 import type { ReactNode } from "react";
 import { useBoardsT } from "../i18n";
+import { EllipsisText } from "../ellipsis-text";
 
 type Props = {
   commits: number;
@@ -101,10 +102,12 @@ export function PipelineSummaryStrip({
           <>
             <dt className={label}>
               {item.icon}
-              <span className="truncate">{item.title}</span>
+              <EllipsisText content={item.title} className="flex-1" />
             </dt>
             <dd className={cn(figure, item.warn && "text-warning")}>{item.value}</dd>
-            <dd className="truncate text-caption text-muted-foreground">{item.sub}</dd>
+            <dd className="text-caption text-muted-foreground">
+              <EllipsisText content={item.sub} />
+            </dd>
           </>
         );
         return (
