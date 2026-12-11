@@ -26,6 +26,7 @@ const baseServer = (over: Partial<OpsServerInput>): OpsServerInput => ({
     load_average: null,
     memory: { total_bytes: 100, used_bytes: 20 },
     storage: [{ mount: "/", total_bytes: 100, used_bytes: 10 }],
+    containers: [],
     services: [],
     ports: [],
   },
@@ -91,6 +92,7 @@ describe("ops-board-model", () => {
       load_average: null,
       memory: null,
       storage: [],
+      containers: [],
       services: [
         {
           name: "redis-server.service",
@@ -119,6 +121,7 @@ describe("ops-board-model", () => {
       load_average: null,
       memory: null,
       storage: [],
+      containers: [],
       services: [],
       ports: [
         { port: 3000, protocol: "tcp", address: "0.0.0.0" },
@@ -139,6 +142,7 @@ describe("ops-board-model", () => {
       load_average: null,
       memory: null,
       storage: [],
+      containers: [],
       services: [
         {
           name: "nginx.service",

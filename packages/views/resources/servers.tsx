@@ -308,6 +308,14 @@ function SampleDetails({ sample: s }: { sample: ServerSample }) {
   };
   const portsKnown = s.ports_available ?? s.ports.length > 0;
   const servicesKnown = s.services_available ?? s.services.length > 0;
+  const containersKnown =
+    s.containers_available ?? s.containers.length > 0;
+  const containerState = (state: string) =>
+    state === "running"
+      ? t("active")
+      : state === "exited"
+        ? t("inactive")
+        : state;
   const portText = (p: ResourcePort) =>
     `${p.address || "*"}:${p.port} / ${p.protocol.toUpperCase()}`;
   const owners = (p: ResourcePort) =>
@@ -401,6 +409,35 @@ function SampleDetails({ sample: s }: { sample: ServerSample }) {
               </div>
             ) : (
               <QueryState empty={t("metric_unavailable")} />
+            )}
+          </Section>
+          <Section title={t("containers")}>
+            {containersKnown && s.containers.length ? (
+              <div className={cn(panel, "divide-y")}>
+                {s.containers.map((c) => (
+                  <div
+                    key={c.id || c.name}
+                    className="flex min-w-0 flex-wrap items-center gap-3 px-4 py-3 text-body"
+                  >
+                    <Box className="size-4 shrink-0" />
+                    <strong className="min-w-0 flex-1 truncate font-medium">
+                      {c.name}
+                    </strong>
+                    <code className="min-w-0 truncate text-caption text-muted-foreground">
+                      {c.image}
+                    </code>
+                    <span className="shrink-0 text-caption text-muted-foreground">
+                      {containerState(c.state)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <QueryState
+                empty={t(
+                  containersKnown ? "no_containers" : "metric_unavailable",
+                )}
+              />
             )}
           </Section>
           <Section title={t("services")}>

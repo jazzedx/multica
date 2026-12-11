@@ -33,6 +33,21 @@ describe("workspace resources", () => {
     expect(sample.last_success_at).toBe("2026-01-01T00:00:00Z");
     expect(sampleSchema.parse({ status: "future" }).status).toBe("unknown");
   });
+  it("parses docker containers and defaults a missing list", () => {
+    const sample = sampleSchema.parse({
+      containers_available: true,
+      containers: [
+        { id: "abc", name: "gitea-runner", image: "gitea/runner", state: "running", status: "Up 2 days" },
+        { name: "legacy" },
+      ],
+    });
+    expect(sample.containers).toEqual([
+      { id: "abc", name: "gitea-runner", image: "gitea/runner", state: "running", status: "Up 2 days" },
+      { id: "", name: "legacy", image: "", state: "unknown", status: "" },
+    ]);
+    expect(sample.containers_available).toBe(true);
+    expect(sampleSchema.parse({ status: "available" }).containers).toEqual([]);
+  });
   it("strips unexpected credentials from server summaries", () => {
     const server = serverSchema.parse({
       id: "s",

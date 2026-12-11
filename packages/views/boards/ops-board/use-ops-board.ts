@@ -14,6 +14,7 @@ const emptySample: OpsServerInput["sample"] = {
   load_average: null,
   memory: null,
   storage: [],
+  containers: [],
   services: [],
   ports: [],
 };

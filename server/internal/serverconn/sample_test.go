@@ -7,6 +7,59 @@ import (
 	"testing"
 )
 
+func TestSampleContainers(t *testing.T) {
+	raw := "@docker\n2ed73ee16861|gitea-runner|gitea/runner:5.4.1-dind|Up 10 days\n" +
+		"a1b2c3d4e5f6|api|registry.example/api:1.4|Exited (0) 2 days ago\n" +
+		"broken-line-without-pipes\n" +
+		"||sha256:orphan|\n" +
+		"c0ffee000000|fresh|scratch|Created\n" +
+		"@docker-ok\n@end\n"
+	s := parseSample(Target{Protocol: "ssh"}, raw)
+	if !s.ContainersAvailable || len(s.Containers) != 3 {
+		t.Fatal(s.ContainersAvailable, s.Containers)
+	}
+	want := []Container{
+		{ID: "2ed73ee16861", Name: "gitea-runner", Image: "gitea/runner:5.4.1-dind", State: "running", Status: "Up 10 days"},
+		{ID: "a1b2c3d4e5f6", Name: "api", Image: "registry.example/api:1.4", State: "exited", Status: "Exited (0) 2 days ago"},
+		{ID: "c0ffee000000", Name: "fresh", Image: "scratch", State: "created", Status: "Created"},
+	}
+	for i, w := range want {
+		if s.Containers[i] != w {
+			t.Fatalf("container %d: got %+v want %+v", i, s.Containers[i], w)
+		}
+	}
+}
+
+func TestSampleContainersUnavailable(t *testing.T) {
+	for _, raw := range []string{"", "@docker\ndocker: command not found\n", "@end\n"} {
+		s := parseSample(Target{Protocol: "ssh"}, raw)
+		if s.ContainersAvailable || len(s.Containers) != 0 || s.Containers == nil {
+			t.Fatal(raw, s.ContainersAvailable, s.Containers)
+		}
+	}
+	if transferSample(Target{Protocol: "sftp"}).Containers == nil {
+		t.Fatal("transfer sample must carry an empty container list")
+	}
+}
+
+func TestContainerStateMatrix(t *testing.T) {
+	for status, want := range map[string]string{
+		"Up 3 hours (healthy)":         "running",
+		"up 5 seconds":                 "running",
+		"Exited (137) 4 weeks ago":     "exited",
+		"Created":                      "created",
+		"Restarting (1) 2 seconds ago": "restarting",
+		"Paused":                       "paused",
+		"Dead":                         "dead",
+		"Removal In Progress":          "unknown",
+		"":                             "unknown",
+	} {
+		if got := containerState(status); got != want {
+			t.Fatalf("%q: got %q want %q", status, got, want)
+		}
+	}
+}
+
 func TestSampleUnitListenStreamPorts(t *testing.T) {
 	raw := "@uptime\n100.00 42.00\n@units\nId=multica-relay.service\nActiveState=active\nListenStream=127.0.0.1:8080\nListenStream=9090\n@units-ok\n@ports\n@ports-ok\n"
 	s := parseSample(Target{Protocol: "ssh"}, raw)

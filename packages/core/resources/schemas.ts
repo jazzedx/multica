@@ -39,6 +39,13 @@ export const portSchema = z.object({
   address: z.string().default(""),
 });
 const usage = z.object({ total_bytes: count, used_bytes: count });
+const containerSchema = z.object({
+  id: z.string().default(""),
+  name: z.string(),
+  image: z.string().default(""),
+  state: z.string().default("unknown"),
+  status: z.string().default(""),
+});
 const serviceSchema = z.object({
   name: z.string(),
   state: z.string().default("unknown"),
@@ -67,6 +74,10 @@ export const sampleSchema = z.object({
     .array(usage.extend({ mount: z.string() }))
     .nullish()
     .transform((value) => value ?? []),
+  containers: z
+    .array(containerSchema)
+    .nullish()
+    .transform((value) => value ?? []),
   services: z
     .array(serviceSchema)
     .nullish()
@@ -75,6 +86,7 @@ export const sampleSchema = z.object({
     .array(portSchema)
     .nullish()
     .transform((value) => value ?? []),
+  containers_available: z.boolean().optional(),
   services_available: z.boolean().optional(),
   ports_available: z.boolean().optional(),
   capabilities: z

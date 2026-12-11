@@ -11,7 +11,7 @@ import (
 
 // All shell fragments are constants. Service state and sockets are read on the
 // host, so discovering listeners never opens connections to those ports.
-const sampleCommand = `LC_ALL=C; export LC_ALL; printf '\n@cpu\n'; head -1 /proc/stat; sleep 0.25; head -1 /proc/stat; printf '\n@load\n'; cat /proc/loadavg; printf '\n@memory\n'; cat /proc/meminfo; printf '\n@storage\n'; df -Pk; printf '\n@units\n'; systemctl show --all --no-pager -p Id -p ActiveState -p SubState -p Result -p MainPID -p WatchdogUSec -p WatchdogTimestampMonotonic -p ListenStream -p ListenDatagram '*.service' && printf '\n@units-ok\n'; printf '\n@ports\n'; ss -H -lntup && printf '\n@ports-ok\n'; printf '\n@uptime\n'; cat /proc/uptime; printf '\n@end\n'`
+const sampleCommand = `LC_ALL=C; export LC_ALL; printf '\n@cpu\n'; head -1 /proc/stat; sleep 0.25; head -1 /proc/stat; printf '\n@load\n'; cat /proc/loadavg; printf '\n@memory\n'; cat /proc/meminfo; printf '\n@storage\n'; df -Pk; printf '\n@docker\n'; docker ps -a --format '{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}' 2>/dev/null && printf '\n@docker-ok\n'; printf '\n@units\n'; systemctl show --all --no-pager -p Id -p ActiveState -p SubState -p Result -p MainPID -p WatchdogUSec -p WatchdogTimestampMonotonic -p ListenStream -p ListenDatagram '*.service' && printf '\n@units-ok\n'; printf '\n@ports\n'; ss -H -lntup && printf '\n@ports-ok\n'; printf '\n@uptime\n'; cat /proc/uptime; printf '\n@end\n'`
 
 type Bytes struct {
 	Total int64 `json:"total_bytes"`
@@ -44,24 +44,33 @@ type LoadAverage struct {
 	Five    float64 `json:"five"`
 	Fifteen float64 `json:"fifteen"`
 }
+type Container struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Image  string `json:"image"`
+	State  string `json:"state"`
+	Status string `json:"status"`
+}
 type Sample struct {
-	LoadAverage       *LoadAverage `json:"load_average"`
-	Status            string       `json:"status"`
-	SampledAt         time.Time    `json:"sampled_at"`
-	LastSuccess       *time.Time   `json:"last_success_at"`
-	CPU               *float64     `json:"cpu_percent"`
-	Memory            *Bytes       `json:"memory"`
-	Storage           []Disk       `json:"storage"`
-	Services          []Service    `json:"services"`
-	Ports             []Port       `json:"ports"`
-	Capabilities      Caps         `json:"capabilities"`
-	Reason            string       `json:"reason,omitempty"`
-	ServicesAvailable bool         `json:"services_available"`
-	PortsAvailable    bool         `json:"ports_available"`
+	LoadAverage         *LoadAverage `json:"load_average"`
+	Status              string       `json:"status"`
+	SampledAt           time.Time    `json:"sampled_at"`
+	LastSuccess         *time.Time   `json:"last_success_at"`
+	CPU                 *float64     `json:"cpu_percent"`
+	Memory              *Bytes       `json:"memory"`
+	Storage             []Disk       `json:"storage"`
+	Containers          []Container  `json:"containers"`
+	Services            []Service    `json:"services"`
+	Ports               []Port       `json:"ports"`
+	Capabilities        Caps         `json:"capabilities"`
+	Reason              string       `json:"reason,omitempty"`
+	ContainersAvailable bool         `json:"containers_available"`
+	ServicesAvailable   bool         `json:"services_available"`
+	PortsAvailable      bool         `json:"ports_available"`
 }
 
 func EmptySample(t Target) Sample {
-	return Sample{Status: "unavailable", SampledAt: time.Now().UTC(), Capabilities: Caps{!t.Transfer(), true}, Storage: []Disk{}, Services: []Service{}, Ports: []Port{}, Reason: "connection_failed"}
+	return Sample{Status: "unavailable", SampledAt: time.Now().UTC(), Capabilities: Caps{!t.Transfer(), true}, Storage: []Disk{}, Containers: []Container{}, Services: []Service{}, Ports: []Port{}, Reason: "connection_failed"}
 }
 func transferSample(t Target) Sample {
 	s := EmptySample(t)
@@ -90,6 +99,21 @@ func counter(line string) (int64, int64, bool) {
 }
 
 var pidPattern = regexp.MustCompile(`pid=([0-9]+)`)
+
+// containerState derives a stable state from the human status text, which
+// every Docker version reports; the {{.State}} placeholder needs a newer CLI.
+func containerState(status string) string {
+	s := strings.ToLower(strings.TrimSpace(status))
+	for _, state := range []string{"up", "exited", "created", "restarting", "paused", "dead", "removing"} {
+		if s == state || strings.HasPrefix(s, state+" ") {
+			if state == "up" {
+				return "running"
+			}
+			return state
+		}
+	}
+	return "unknown"
+}
 
 func portFromUnitListen(kind, value string) (Port, bool) {
 	protocol := "tcp"
@@ -194,6 +218,28 @@ func parseSample(t Target, raw string) Sample {
 	}
 	_, s.ServicesAvailable = sec["@units-ok"]
 	_, s.PortsAvailable = sec["@ports-ok"]
+	_, s.ContainersAvailable = sec["@docker-ok"]
+	for _, l := range sec["@docker"] {
+		if len(s.Containers) >= maxEntries {
+			break
+		}
+		f := strings.Split(l, "|")
+		if len(f) != 4 {
+			continue
+		}
+		name := strings.TrimSpace(f[1])
+		if name == "" {
+			continue
+		}
+		status := strings.TrimSpace(f[3])
+		s.Containers = append(s.Containers, Container{
+			ID:     strings.TrimSpace(f[0]),
+			Name:   name,
+			Image:  strings.TrimSpace(f[2]),
+			State:  containerState(status),
+			Status: status,
+		})
+	}
 	uptime := float64(0)
 	if f := strings.Fields(strings.Join(sec["@uptime"], " ")); len(f) > 0 {
 		uptime, _ = strconv.ParseFloat(f[0], 64)
