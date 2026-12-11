@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/pipeline"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -277,29 +278,38 @@ func TestEnsureKeepsWhatTheWorkspaceAlreadyHas(t *testing.T) {
 	}
 }
 
-func TestEnsureLeavesARenamedStatusAlone(t *testing.T) {
-	store := &fakeStore{
-		// The workspace already has its own status under the seeded name, with a
-		// different key: the catalog is unique on the name, so seeding must skip
-		// the station rather than fail.
-		statuses: []db.IssueStatus{{
-			ID:          newUUID(),
-			WorkspaceID: newUUID(),
-			Key:         "own_dev",
-			Name:        "开发",
-			Category:    statusCategoryStarted,
-			Color:       "#000000",
-		}},
+// The workspace already has its own status under a seeded name, under a
+// different key. The catalog is unique on the name, so the station cannot be
+// created and the workflow would point at a key the board does not have:
+// seeding refuses the whole workspace and writes nothing, rather than leaving
+// a workflow with a column that does not exist.
+func TestEnsureRefusesAStatusNameTheWorkspaceAlreadyUses(t *testing.T) {
+	own := db.IssueStatus{
+		ID:          newUUID(),
+		WorkspaceID: newUUID(),
+		Key:         "own_dev",
+		Name:        "开发",
+		Category:    statusCategoryStarted,
+		Color:       "#000000",
 	}
-	seed(t, store)
+	store := &fakeStore{statuses: []db.IssueStatus{own}}
+	workspaceID := newUUID()
 
-	if len(store.statuses) != 19 {
-		t.Fatalf("seeded %d statuses, want 19 (one name was already taken)", len(store.statuses))
+	err := Ensure(context.Background(), store, workspaceID, newUUID())
+	if err == nil {
+		t.Fatal("Ensure seeded a workflow whose station has no status of its own")
 	}
-	for _, row := range store.statuses {
-		if row.Key == "own_dev" && row.Name != "开发" {
-			t.Fatalf("member's status was renamed to %q", row.Name)
+	for _, want := range []string{pipeline.UUIDText(workspaceID), "开发", "station_7"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q does not name %q", err, want)
 		}
+	}
+	if len(store.statuses) != 1 || len(store.agents) != 0 || len(store.workflows) != 0 || len(store.projects) != 0 {
+		t.Fatalf("the refused pass wrote rows: %d statuses, %d agents, %d workflows, %d projects",
+			len(store.statuses), len(store.agents), len(store.workflows), len(store.projects))
+	}
+	if store.statuses[0].Key != "own_dev" || store.statuses[0].Name != "开发" {
+		t.Fatalf("member's status was changed: %+v", store.statuses[0])
 	}
 }
 

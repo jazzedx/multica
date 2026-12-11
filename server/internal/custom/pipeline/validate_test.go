@@ -138,6 +138,38 @@ func TestValidateRejectsAPersonColumnWithNoAgentAfterIt(t *testing.T) {
 	}
 }
 
+// The first column may be handed to a person: it is where an issue enters the
+// pipeline, an entry station rather than a gate between two AI stages.
+func TestValidateAcceptsAPersonColumnAsTheEntryStation(t *testing.T) {
+	decl := validDeclaration()
+	decl.Columns = []Column{decl.Columns[1], decl.Columns[0], decl.Columns[2]}
+	decl.InitialStatusKey = decl.Columns[0].Key
+
+	if err := Validate(decl); err != nil {
+		t.Fatalf("Validate rejected a person-handled entry station: %v", err)
+	}
+}
+
+// A person column no agent or squad column precedes is not a gate: nothing
+// hands work to it, so the workbench draws it as an ordinary station. Only
+// the first column may be handed to a person without one before it.
+func TestValidateRejectsAPersonColumnWithNoAgentOrSquadBeforeIt(t *testing.T) {
+	decl := validDeclaration()
+	second := decl.Columns[1]
+	second.Key = "gate_2"
+	second.Name = "G2 确认"
+	decl.Columns = []Column{decl.Columns[1], second, decl.Columns[2]}
+	decl.InitialStatusKey = decl.Columns[0].Key
+
+	err := Validate(decl)
+	if err == nil {
+		t.Fatal("Validate accepted a person column that no agent or squad column precedes")
+	}
+	if !strings.Contains(err.Error(), "gate_2") {
+		t.Fatalf("error %q does not name the column that is not a gate", err)
+	}
+}
+
 func TestValidateRejectsAnExecutorItCannotResolve(t *testing.T) {
 	cases := map[string]func(*Declaration){
 		"agent without a name": func(d *Declaration) {

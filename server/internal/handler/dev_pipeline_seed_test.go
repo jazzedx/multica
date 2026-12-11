@@ -213,6 +213,143 @@ func TestCreateWorkspaceSeedsFiveStagePipeline(t *testing.T) {
 	}
 }
 
+// TestFiveStagePipelineDispatchesStagesAndStopsAtGates is the behavioural
+// acceptance of the five-stage pipeline: it drives the real UpdateIssue handler
+// against a real database in a workspace CreateWorkspace seeded, so the three
+// promises the pipeline makes are checked against what the platform wrote
+// rather than against the in-memory store the declaration tests use.
+//
+//   - moving an issue into an AI stage column hands it to that column's squad
+//     and queues a real run for the squad's leader;
+//   - moving it into a person-handled gate queues nothing;
+//   - the run that worked the stage cannot move the issue past the gate.
+func TestFiveStagePipelineDispatchesStagesAndStopsAtGates(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+
+	const slug = "handler-tests-dev-pipeline-dispatch"
+	ctx := context.Background()
+	if err := removeSeededWorkspace(ctx, slug); err != nil {
+		t.Fatalf("clear a leftover workspace: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := removeSeededWorkspace(context.Background(), slug); err != nil {
+			t.Logf("cleanup left rows behind: %v", err)
+		}
+	})
+
+	var created WorkspaceResponse
+	testutil.Call(t, testHandler.CreateWorkspace, newRequest("POST", "/api/workspaces", map[string]any{
+		"name": "Dev Pipeline Dispatch",
+		"slug": slug,
+	})).Want(http.StatusCreated).JSON(&created)
+	workspaceID := created.ID
+
+	var ownerID, projectID string
+	dbfx.QueryRow(t,
+		`SELECT user_id::text FROM member WHERE workspace_id = $1 AND role = 'owner' LIMIT 1`,
+		workspaceID,
+	).Scan(&ownerID)
+	dbfx.QueryRow(t,
+		`SELECT id::text FROM project WHERE workspace_id = $1 AND title = 'AI 研发流水线'`,
+		workspaceID,
+	).Scan(&projectID)
+
+	squads := squadRowsByName(t, workspaceID)
+	delivery, ok := squads["研发交付小队"]
+	if !ok {
+		t.Fatalf("workspace holds no squad named %q", "研发交付小队")
+	}
+	agents := agentIDsByName(t, workspaceID)
+	leaderID, ok := agents["研发编排 Leader"]
+	if !ok {
+		t.Fatalf("workspace holds no agent named %q", "研发编排 Leader")
+	}
+	if delivery.leaderID != leaderID {
+		t.Fatalf("研发交付小队 is led by %s, want %s", delivery.leaderID, leaderID)
+	}
+
+	// Seeding creates the roster without a runtime, and a squad handoff only
+	// starts a run when its leader can run. Give the leader one.
+	runtimeID := dbfx.Runtime(t, "Dev pipeline dispatch runtime", testutil.Cols{
+		"workspace_id": workspaceID,
+		"owner_id":     ownerID,
+	})
+	dbfx.Exec(t, `UPDATE agent SET runtime_id = $2 WHERE id = $1`, leaderID, runtimeID)
+	dbfx.Cleanup(t, `UPDATE agent SET runtime_id = NULL WHERE id = $1`, leaderID)
+
+	issueID := dbfx.Issue(t, "进入 AI 阶段", testutil.Cols{
+		"workspace_id": workspaceID,
+		"project_id":   projectID,
+		"status":       "dev_baseline",
+		"creator_id":   ownerID,
+	})
+	dbfx.Cleanup(t, `DELETE FROM agent_task_queue WHERE issue_id = $1`, issueID)
+
+	// --- an AI stage column dispatches to its squad -------------------------
+
+	testutil.Call(t, testHandler.UpdateIssue,
+		pipelineIssueRequest(workspaceID, issueID, map[string]any{"status": "dev_build"}),
+	).Want(http.StatusOK)
+
+	if status, assigneeType, assigneeID := issueStatusAndAssignee(t, issueID); status != "dev_build" || assigneeType != "squad" || assigneeID != delivery.id {
+		t.Fatalf("issue = %s, %s %s; want dev_build handed to squad %s", status, assigneeType, assigneeID, delivery.id)
+	}
+	if got := dbfx.Count(t, `SELECT count(*) FROM agent_task_queue WHERE issue_id = $1`, issueID); got != 1 {
+		t.Fatalf("entering the stage queued %d runs, want 1", got)
+	}
+	var stageTaskID, taskAgentID, taskSquadID, taskStep string
+	var leaderTask bool
+	dbfx.QueryRow(t, `
+		SELECT id::text, agent_id::text, squad_id::text, workflow_step, is_leader_task
+		  FROM agent_task_queue
+		 WHERE issue_id = $1`, issueID,
+	).Scan(&stageTaskID, &taskAgentID, &taskSquadID, &taskStep, &leaderTask)
+	if taskAgentID != leaderID || taskSquadID != delivery.id || taskStep != "dev_build" || !leaderTask {
+		t.Fatalf("stage run = agent %s, squad %s, step %q, leader %v; want agent %s, squad %s, step dev_build, leader true",
+			taskAgentID, taskSquadID, taskStep, leaderTask, leaderID, delivery.id)
+	}
+
+	// --- a person-handled gate column dispatches nothing --------------------
+
+	testutil.Call(t, testHandler.UpdateIssue,
+		pipelineIssueRequest(workspaceID, issueID, map[string]any{"status": "dev_gate_design"}),
+	).Want(http.StatusOK)
+
+	if status, _, _ := issueStatusAndAssignee(t, issueID); status != "dev_gate_design" {
+		t.Fatalf("issue is at %q, want dev_gate_design", status)
+	}
+	if got := dbfx.Count(t, `SELECT count(*) FROM agent_task_queue WHERE issue_id = $1`, issueID); got != 1 {
+		t.Fatalf("entering the gate left %d runs, want the stage's 1 only", got)
+	}
+
+	// --- the stage's run may not move the issue past the gate ---------------
+
+	agentReq := pipelineIssueRequest(workspaceID, issueID, map[string]any{"status": "dev_verify"})
+	agentReq.Header.Set("X-Actor-Source", "task_token")
+	agentReq.Header.Set("X-Agent-ID", leaderID)
+	agentReq.Header.Set("X-Task-ID", stageTaskID)
+	body := testutil.Call(t, testHandler.UpdateIssue, agentReq).Want(http.StatusConflict).Map()
+	if body["code"] != "workflow_step_moved" || body["step"] != "dev_build" || body["current_status"] != "dev_gate_design" {
+		t.Fatalf("refusal = %v, want the run refused for a step the issue has left", body)
+	}
+	if status, _, _ := issueStatusAndAssignee(t, issueID); status != "dev_gate_design" {
+		t.Fatalf("the refused write moved the issue to %q, want dev_gate_design", status)
+	}
+	if got := dbfx.Count(t, `SELECT count(*) FROM agent_task_queue WHERE issue_id = $1 AND workflow_step = 'dev_verify'`, issueID); got != 0 {
+		t.Fatalf("%d runs were queued past the gate, want none", got)
+	}
+}
+
+// pipelineIssueRequest is an issue write in the workspace the pipeline was
+// seeded into: newRequest carries the shared test workspace's id.
+func pipelineIssueRequest(workspaceID, issueID string, body map[string]any) *http.Request {
+	req := withURLParam(newRequest("PUT", "/api/issues/"+issueID, body), "id", issueID)
+	req.Header.Set("X-Workspace-ID", workspaceID)
+	return req
+}
+
 // squadRow is the part of a squad row the pipeline's handlers point at.
 type squadRow struct {
 	id       string

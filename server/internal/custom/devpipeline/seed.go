@@ -47,8 +47,8 @@ const (
 	// ProjectDescription explains what the project is for.
 	ProjectDescription = "五阶段 AI 研发流水线的落地项目：项目内的需求项按阶段推进，AI 阶段由小队或智能体产出，人工门禁放行。"
 
-	// InitialStatusKey is where an issue enters the pipeline: the human gate
-	// that freezes the baseline.
+	// InitialStatusKey is where an issue enters the pipeline: the person-handled
+	// entry station that freezes the baseline.
 	InitialStatusKey = "dev_baseline"
 	// ReleasedStatusKey is the terminal column after release. It is not one of
 	// the platform's built-in statuses, so the workbench keeps it on the main
@@ -269,6 +269,10 @@ var (
 // pipeline seeds each squad once by name.
 var stageSeeds = []stageSeed{
 	{
+		// The entry station, not a gate: it is the first column, so no agent or
+		// squad column precedes it. pipeline.Validate allows a person-handled
+		// first column for exactly this shape; every other person column must
+		// sit between two AI stages to be read as a gate.
 		Key:         InitialStatusKey,
 		Name:        "确认基线",
 		Category:    statusCategoryStarted,
@@ -437,9 +441,10 @@ func Ensure(ctx context.Context, q pipeline.Store, workspaceID, ownerID pgtype.U
 // declaration is the five-stage pipeline as data. It is the only thing this
 // package owns; pipeline validates it and writes it.
 //
-// Every person column is followed by a squad or agent column: the workbench
-// reads a person-handled column as a gate only when an agent or squad handles
-// the column after it, and the terminal column past the last stage is what
+// Every person column but the first is preceded by a squad or agent column and
+// followed by one: the workbench reads a person-handled column as a gate only
+// between two AI stages. The first column is the pipeline's entry station
+// rather than a gate, and the terminal column past the last stage is what
 // keeps the acceptance gate a gate.
 func declaration() pipeline.Declaration {
 	columns := make([]pipeline.Column, 0, len(stageSeeds))

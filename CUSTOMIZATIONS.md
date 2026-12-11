@@ -281,9 +281,10 @@ separate declaration rather than more `stationSeeds` rows.
 Seeding creates, per workspace:
 
 - 9 status columns, all prefixed `dev_` so they never collide with the nine-station
-  keys: `dev_baseline` (gate) → `dev_build` (squad) → `dev_gate_design` (gate) →
-  `dev_verify` (squad) → `dev_gate_evidence` (gate) → `dev_candidate` (squad) →
-  `dev_acceptance` (gate) → `dev_release` (agent) → `dev_released` (`done`).
+  keys: `dev_baseline` (entry station, handed to a person) → `dev_build` (squad) →
+  `dev_gate_design` (gate) → `dev_verify` (squad) → `dev_gate_evidence` (gate) →
+  `dev_candidate` (squad) → `dev_acceptance` (gate) → `dev_release` (agent) →
+  `dev_released` (`done`).
 - 2 squads — `研发交付小队` (`研发编排 Leader` leading `研发架构 Architect` and
   `研发实现 Developer`) and `质量保障小队` (`质量审查 Reviewer` leading `质量验证 QA`)
   — plus a sixth agent, `发布 Agent`, for the release and terminal columns.
@@ -293,6 +294,16 @@ Three gates carry a `BackStatusKey` so a rejection returns work to the stage tha
 can fix it: `dev_gate_design` → `dev_build`, `dev_gate_evidence` → `dev_verify`,
 `dev_acceptance` → `dev_build`. No column pins a `NextStatusKey`, so an issue
 advances by board order.
+
+A person-handled column is a gate only between two AI stages: the workbench
+(`gateIndexesOf` in `packages/custom-requirements/collab/workflow.ts`) reads it
+as one when an agent or squad handles the column after it and a column before it
+already has a handler. `dev_baseline` is the first column, so no AI stage
+precedes it — it is the pipeline's entry station, where a person freezes the
+baseline before any agent runs, and the workbench draws it as a station rather
+than a gate. `pipeline.Validate` states that rule: apart from the first column,
+a person column with no agent or squad column before it is rejected, as is one
+an agent or squad does not follow.
 
 The agent instructions carry the hard constraints as shared constants rather
 than per-agent prose — never advance a gate, a 3-round rework cap past which
@@ -314,7 +325,11 @@ and fails if either workflow picks up the other's columns or executors.
 Seeding goes through `server/internal/custom/pipeline/`, which owns validation
 and the writes; this package is the declaration and nothing else.
 `server/cmd/backfill_dev_pipeline` seeds every workspace that already exists, in
-one transaction per workspace.
+one transaction per workspace. Seeding reuses a status the workspace already has
+under the column's key or name, so a workspace whose catalog cannot give every
+column an active status — an archived row still owns the key or the name — is
+refused with an error naming the workspace, the column and the key, and the pass
+writes nothing at all.
 
 Seams in upstream files:
 
@@ -322,7 +337,7 @@ Seams in upstream files:
 | --- | --- | --- |
 | `server/internal/handler/workspace.go` | one guarded call to `h.seedDevPipeline(...)` right after the nine-station seed, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the station seed (both pipelines take the same status-catalog lock, and each declares its own keys). |
 | `server/internal/handler/dev_pipeline_seed.go` | thin adapter only: the `devpipeline.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
-| `server/internal/handler/dev_pipeline_seed_test.go` | DB-level test: creates a workspace through the real `CreateWorkspace` handler and reads back the five-stage workflow, its handlers, the three fallback routes, the `dev_*` columns, the roster and the project binding, plus the nine-station pipeline in the same workspace | Low. Test file only, no upstream counterpart. It needs `DATABASE_URL`; without one the package's `TestMain` exits before any test runs. |
+| `server/internal/handler/dev_pipeline_seed_test.go` | DB-level tests: one creates a workspace through the real `CreateWorkspace` handler and reads back the five-stage workflow, its handlers, the three fallback routes, the `dev_*` columns, the roster and the project binding, plus the nine-station pipeline in the same workspace; the other drives `UpdateIssue` in that workspace and checks that an AI stage column queues a run for its squad's leader, a gate column queues nothing, and the stage's run cannot move the issue past the gate | Low. Test file only, no upstream counterpart. It needs `DATABASE_URL`; without one the package's `TestMain` exits before any test runs. |
 
 ## packages/custom-devpipeline (CUST-9, R&D pipeline cockpit)
 
