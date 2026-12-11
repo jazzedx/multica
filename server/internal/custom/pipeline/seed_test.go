@@ -1,0 +1,476 @@
+package pipeline
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+var errBoom = errors.New("boom")
+
+func newUUID() pgtype.UUID {
+	return pgtype.UUID{Bytes: uuid.New(), Valid: true}
+}
+
+// fakeStore is an in-memory stand-in for the generated query set: it keeps the
+// rows Ensure reads and writes, mints ids the way the database does, and
+// enforces the uniqueness rules seeding can trip over — a status is unique on
+// key and on lower(name) within a workspace, and so are an agent's and a
+// squad's name, and a squad member on (squad, type, id).
+type fakeStore struct {
+	statuses     []db.IssueStatus
+	agents       []db.Agent
+	squads       []db.Squad
+	squadMembers []db.SquadMember
+	workflows    []db.IssueWorkflow
+	projects     []db.Project
+	locks        int
+	failOn       string
+}
+
+func (f *fakeStore) fail(method string) error {
+	if f.failOn == method {
+		return errBoom
+	}
+	return nil
+}
+
+func (f *fakeStore) LockIssueStatusCatalog(_ context.Context, _ pgtype.UUID) error {
+	if err := f.fail("LockIssueStatusCatalog"); err != nil {
+		return err
+	}
+	f.locks++
+	return nil
+}
+
+func (f *fakeStore) ListIssueStatusEntries(_ context.Context, _ db.ListIssueStatusEntriesParams) ([]db.IssueStatus, error) {
+	if err := f.fail("ListIssueStatusEntries"); err != nil {
+		return nil, err
+	}
+	return append([]db.IssueStatus{}, f.statuses...), nil
+}
+
+func (f *fakeStore) CreateIssueStatusEntry(_ context.Context, arg db.CreateIssueStatusEntryParams) (db.IssueStatus, error) {
+	if err := f.fail("CreateIssueStatusEntry"); err != nil {
+		return db.IssueStatus{}, err
+	}
+	for _, row := range f.statuses {
+		if row.Key == arg.Key || strings.EqualFold(row.Name, arg.Name) {
+			return db.IssueStatus{}, errors.New("duplicate status")
+		}
+	}
+	created := db.IssueStatus{
+		ID:          newUUID(),
+		WorkspaceID: arg.WorkspaceID,
+		Key:         arg.Key,
+		Name:        arg.Name,
+		Description: arg.Description,
+		Category:    arg.Category,
+		Color:       arg.Color,
+		Icon:        arg.Icon,
+	}
+	f.statuses = append(f.statuses, created)
+	return created, nil
+}
+
+func (f *fakeStore) ListAllAgents(_ context.Context, _ pgtype.UUID) ([]db.Agent, error) {
+	if err := f.fail("ListAllAgents"); err != nil {
+		return nil, err
+	}
+	return append([]db.Agent{}, f.agents...), nil
+}
+
+func (f *fakeStore) CreateAgent(_ context.Context, arg db.CreateAgentParams) (db.Agent, error) {
+	if err := f.fail("CreateAgent"); err != nil {
+		return db.Agent{}, err
+	}
+	for _, row := range f.agents {
+		if strings.EqualFold(row.Name, arg.Name) {
+			return db.Agent{}, errors.New("duplicate agent name")
+		}
+	}
+	permissionMode, _ := arg.PermissionMode.(string)
+	created := db.Agent{
+		ID:                 newUUID(),
+		WorkspaceID:        arg.WorkspaceID,
+		Name:               arg.Name,
+		Description:        arg.Description,
+		RuntimeMode:        arg.RuntimeMode,
+		Instructions:       arg.Instructions,
+		Visibility:         arg.Visibility,
+		OwnerID:            arg.OwnerID,
+		PermissionMode:     permissionMode,
+		MaxConcurrentTasks: arg.MaxConcurrentTasks,
+	}
+	f.agents = append(f.agents, created)
+	return created, nil
+}
+
+func (f *fakeStore) ListSquads(_ context.Context, _ pgtype.UUID) ([]db.Squad, error) {
+	if err := f.fail("ListSquads"); err != nil {
+		return nil, err
+	}
+	return append([]db.Squad{}, f.squads...), nil
+}
+
+func (f *fakeStore) CreateSquad(_ context.Context, arg db.CreateSquadParams) (db.Squad, error) {
+	if err := f.fail("CreateSquad"); err != nil {
+		return db.Squad{}, err
+	}
+	for _, row := range f.squads {
+		if strings.EqualFold(row.Name, arg.Name) {
+			return db.Squad{}, errors.New("duplicate squad name")
+		}
+	}
+	created := db.Squad{
+		ID:          newUUID(),
+		WorkspaceID: arg.WorkspaceID,
+		Name:        arg.Name,
+		Description: arg.Description,
+		LeaderID:    arg.LeaderID,
+		CreatorID:   arg.CreatorID,
+		AvatarUrl:   arg.AvatarUrl,
+	}
+	f.squads = append(f.squads, created)
+	return created, nil
+}
+
+func (f *fakeStore) ListSquadMembers(_ context.Context, squadID pgtype.UUID) ([]db.SquadMember, error) {
+	if err := f.fail("ListSquadMembers"); err != nil {
+		return nil, err
+	}
+	members := []db.SquadMember{}
+	for _, row := range f.squadMembers {
+		if row.SquadID == squadID {
+			members = append(members, row)
+		}
+	}
+	return members, nil
+}
+
+func (f *fakeStore) AddSquadMember(_ context.Context, arg db.AddSquadMemberParams) (db.SquadMember, error) {
+	if err := f.fail("AddSquadMember"); err != nil {
+		return db.SquadMember{}, err
+	}
+	for _, row := range f.squadMembers {
+		if row.SquadID == arg.SquadID && row.MemberType == arg.MemberType && row.MemberID == arg.MemberID {
+			return db.SquadMember{}, errors.New("duplicate squad member")
+		}
+	}
+	created := db.SquadMember{
+		ID:         newUUID(),
+		SquadID:    arg.SquadID,
+		MemberType: arg.MemberType,
+		MemberID:   arg.MemberID,
+		Role:       arg.Role,
+	}
+	f.squadMembers = append(f.squadMembers, created)
+	return created, nil
+}
+
+func (f *fakeStore) ListIssueWorkflows(_ context.Context, _ pgtype.UUID) ([]db.IssueWorkflow, error) {
+	if err := f.fail("ListIssueWorkflows"); err != nil {
+		return nil, err
+	}
+	return append([]db.IssueWorkflow{}, f.workflows...), nil
+}
+
+func (f *fakeStore) CreateIssueWorkflow(_ context.Context, arg db.CreateIssueWorkflowParams) (db.IssueWorkflow, error) {
+	if err := f.fail("CreateIssueWorkflow"); err != nil {
+		return db.IssueWorkflow{}, err
+	}
+	for _, row := range f.workflows {
+		if strings.EqualFold(row.Name, arg.Name) {
+			return db.IssueWorkflow{}, errors.New("duplicate workflow name")
+		}
+	}
+	created := db.IssueWorkflow{
+		ID:               newUUID(),
+		WorkspaceID:      arg.WorkspaceID,
+		Name:             arg.Name,
+		Description:      arg.Description,
+		InitialStatusKey: arg.InitialStatusKey,
+		Steps:            arg.Steps,
+		OwnerID:          arg.OwnerID,
+	}
+	f.workflows = append(f.workflows, created)
+	return created, nil
+}
+
+func (f *fakeStore) ListProjects(_ context.Context, _ db.ListProjectsParams) ([]db.Project, error) {
+	if err := f.fail("ListProjects"); err != nil {
+		return nil, err
+	}
+	return append([]db.Project{}, f.projects...), nil
+}
+
+func (f *fakeStore) CreateProject(_ context.Context, arg db.CreateProjectParams) (db.Project, error) {
+	if err := f.fail("CreateProject"); err != nil {
+		return db.Project{}, err
+	}
+	created := db.Project{
+		ID:          newUUID(),
+		WorkspaceID: arg.WorkspaceID,
+		Title:       arg.Title,
+		Status:      arg.Status,
+		Priority:    arg.Priority,
+		WorkflowID:  arg.WorkflowID,
+	}
+	f.projects = append(f.projects, created)
+	return created, nil
+}
+
+func seed(t *testing.T, store *fakeStore, decl Declaration) (pgtype.UUID, pgtype.UUID) {
+	t.Helper()
+	workspaceID, ownerID := newUUID(), newUUID()
+	if err := Ensure(context.Background(), store, workspaceID, ownerID, decl); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	return workspaceID, ownerID
+}
+
+// decodeSteps reads a workflow's stored columns back, so a test asserts what
+// the workbench will read rather than what the encoder intended.
+func decodeSteps(t *testing.T, raw []byte) []StoredStep {
+	t.Helper()
+	var steps []StoredStep
+	if err := json.Unmarshal(raw, &steps); err != nil {
+		t.Fatalf("decode steps: %v", err)
+	}
+	return steps
+}
+
+func agentIDByName(t *testing.T, store *fakeStore, name string) string {
+	t.Helper()
+	for _, row := range store.agents {
+		if row.Name == name {
+			return UUIDText(row.ID)
+		}
+	}
+	t.Fatalf("no agent named %q was seeded", name)
+	return ""
+}
+
+func TestEnsureSeedsWhatTheDeclarationDeclares(t *testing.T) {
+	store := &fakeStore{}
+	workspaceID, ownerID := seed(t, store, validDeclaration())
+
+	if store.locks != 1 {
+		t.Fatalf("status catalog locked %d times, want 1", store.locks)
+	}
+	if len(store.statuses) != 3 {
+		t.Fatalf("seeded %d statuses, want 3", len(store.statuses))
+	}
+	if len(store.agents) != 3 {
+		t.Fatalf("seeded %d agents, want 3", len(store.agents))
+	}
+	if len(store.workflows) != 1 || len(store.projects) != 1 {
+		t.Fatalf("seeded %d workflows and %d projects, want 1 and 1", len(store.workflows), len(store.projects))
+	}
+
+	workflow := store.workflows[0]
+	if workflow.InitialStatusKey != "stage_1" {
+		t.Fatalf("initial status %q, want stage_1", workflow.InitialStatusKey)
+	}
+	if store.projects[0].WorkflowID != workflow.ID {
+		t.Fatal("project is not bound to the seeded workflow")
+	}
+
+	// The roster row a column refers to is the one the workflow hands to.
+	for _, agent := range store.agents {
+		if agent.OwnerID != ownerID || agent.WorkspaceID != workspaceID {
+			t.Fatalf("agent %q was seeded outside the workspace or without its owner", agent.Name)
+		}
+	}
+
+	steps := decodeSteps(t, workflow.Steps)
+	if len(steps) != 3 {
+		t.Fatalf("workflow holds %d steps, want 3", len(steps))
+	}
+	for index, want := range []struct {
+		key     string
+		kind    string
+		id      string
+		summary string
+	}{
+		{key: "stage_1", kind: ExecutorAgent, id: agentIDByName(t, store, "Drafter"), summary: "产出草稿并交付"},
+		{key: "gate_1", kind: ExecutorMember, id: UUIDText(ownerID), summary: "确认草稿可信后放行"},
+		{key: "stage_2", kind: ExecutorSquad, id: UUIDText(store.squads[0].ID), summary: "小队交付实现"},
+	} {
+		step := steps[index]
+		if step.StatusKey != want.key {
+			t.Fatalf("column %d is %s, want %s", index, step.StatusKey, want.key)
+		}
+		if step.Handler.Type != want.kind || step.Handler.ID != want.id {
+			t.Fatalf("column %s is handled by %s %s, want %s %s",
+				step.StatusKey, step.Handler.Type, step.Handler.ID, want.kind, want.id)
+		}
+		if step.Instructions != want.summary {
+			t.Fatalf("column %s carries %q, want %q", step.StatusKey, step.Instructions, want.summary)
+		}
+	}
+}
+
+func TestEnsureEncodesNextAndBack(t *testing.T) {
+	decl := validDeclaration()
+	decl.Columns[0].NextStatusKey = "gate_1"
+	decl.Columns[2].BackStatusKey = "stage_1"
+
+	store := &fakeStore{}
+	seed(t, store, decl)
+
+	steps := decodeSteps(t, store.workflows[0].Steps)
+	if steps[0].NextStatusKey != "gate_1" || steps[0].BackStatusKey != "" {
+		t.Fatalf("first column routes to %q / back %q, want gate_1 / none",
+			steps[0].NextStatusKey, steps[0].BackStatusKey)
+	}
+	if steps[2].BackStatusKey != "stage_1" || steps[2].NextStatusKey != "" {
+		t.Fatalf("last column routes to %q / back %q, want none / stage_1",
+			steps[2].NextStatusKey, steps[2].BackStatusKey)
+	}
+
+	// A column the board order already places correctly stores no route at all,
+	// so the stored JSON stays the plain status/handler/instruction triple.
+	var raw []map[string]any
+	if err := json.Unmarshal(store.workflows[0].Steps, &raw); err != nil {
+		t.Fatalf("decode raw steps: %v", err)
+	}
+	if _, ok := raw[1]["next_status_key"]; ok {
+		t.Fatal("a column without a route stored next_status_key")
+	}
+	if _, ok := raw[1]["back_status_key"]; ok {
+		t.Fatal("a column without a route stored back_status_key")
+	}
+}
+
+func TestEnsureSeedsASquadColumn(t *testing.T) {
+	store := &fakeStore{}
+	workspaceID, ownerID := seed(t, store, validDeclaration())
+
+	if len(store.squads) != 1 {
+		t.Fatalf("seeded %d squads, want 1", len(store.squads))
+	}
+	squad := store.squads[0]
+	if squad.WorkspaceID != workspaceID || squad.CreatorID != ownerID {
+		t.Fatal("squad was seeded outside the workspace or without its creator")
+	}
+	if squad.Name != "交付小队" || squad.Description != "实现与自测" {
+		t.Fatalf("squad is %q / %q, want 交付小队 / 实现与自测", squad.Name, squad.Description)
+	}
+
+	leaderID := agentIDByName(t, store, "Builder")
+	if UUIDText(squad.LeaderID) != leaderID {
+		t.Fatalf("squad leader is %s, want the Builder agent %s", UUIDText(squad.LeaderID), leaderID)
+	}
+
+	roles := map[string]string{}
+	for _, member := range store.squadMembers {
+		if member.SquadID != squad.ID {
+			t.Fatalf("member %s belongs to another squad", UUIDText(member.ID))
+		}
+		if member.MemberType != "agent" {
+			t.Fatalf("member %s is a %q, want an agent", UUIDText(member.ID), member.MemberType)
+		}
+		roles[UUIDText(member.MemberID)] = member.Role
+	}
+	if len(roles) != 2 {
+		t.Fatalf("squad holds %d members, want 2", len(roles))
+	}
+	if roles[leaderID] != "leader" {
+		t.Fatalf("leader role is %q, want leader", roles[leaderID])
+	}
+	if role := roles[agentIDByName(t, store, "Reviewer")]; role != "" {
+		t.Fatalf("worker role is %q, want none", role)
+	}
+}
+
+func TestEnsureKeepsWhatTheWorkspaceAlreadyHas(t *testing.T) {
+	store := &fakeStore{}
+	workspaceID, ownerID := seed(t, store, validDeclaration())
+
+	if err := Ensure(context.Background(), store, workspaceID, ownerID, validDeclaration()); err != nil {
+		t.Fatalf("second Ensure: %v", err)
+	}
+	if len(store.statuses) != 3 || len(store.agents) != 3 || len(store.squads) != 1 ||
+		len(store.squadMembers) != 2 || len(store.workflows) != 1 || len(store.projects) != 1 {
+		t.Fatalf("second pass changed the workspace: %d statuses, %d agents, %d squads, %d squad members, %d workflows, %d projects",
+			len(store.statuses), len(store.agents), len(store.squads), len(store.squadMembers),
+			len(store.workflows), len(store.projects))
+	}
+}
+
+func TestEnsureFillsAMembersOwnSquadInsteadOfCreatingASecondOne(t *testing.T) {
+	builder := db.Agent{ID: newUUID(), Name: "Builder", OwnerID: newUUID()}
+	ownSquad := db.Squad{ID: newUUID(), Name: "交付小队", LeaderID: builder.ID}
+	store := &fakeStore{agents: []db.Agent{builder}, squads: []db.Squad{ownSquad}}
+
+	seed(t, store, validDeclaration())
+
+	if len(store.squads) != 1 || store.squads[0].ID != ownSquad.ID {
+		t.Fatalf("seeded %d squads, want the workspace's own one", len(store.squads))
+	}
+	if len(store.agents) != 3 {
+		t.Fatalf("seeded %d agents, want 3 (the workspace's Builder is reused)", len(store.agents))
+	}
+	members := 0
+	for _, member := range store.squadMembers {
+		if member.SquadID == ownSquad.ID {
+			members++
+		}
+	}
+	if members != 2 {
+		t.Fatalf("squad holds %d members, want 2", members)
+	}
+}
+
+func TestEnsureRejectsAnInvalidDeclarationBeforeTouchingTheStore(t *testing.T) {
+	decl := validDeclaration()
+	decl.Columns[1].Executor = Executor{Kind: ExecutorMember}
+	decl.Columns[2].Executor = Executor{Kind: ExecutorMember}
+
+	store := &fakeStore{}
+	err := Ensure(context.Background(), store, newUUID(), newUUID(), decl)
+	if err == nil {
+		t.Fatal("Ensure seeded a declaration Validate rejects")
+	}
+	var invalid *ValidationError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("Ensure returned %v, want a validation error", err)
+	}
+	if store.locks != 0 || len(store.statuses) != 0 {
+		t.Fatal("Ensure wrote to the store before validating")
+	}
+}
+
+func TestEnsureFailsOnAStoreError(t *testing.T) {
+	methods := []string{
+		"LockIssueStatusCatalog",
+		"ListIssueStatusEntries",
+		"CreateIssueStatusEntry",
+		"ListAllAgents",
+		"CreateAgent",
+		"ListSquads",
+		"CreateSquad",
+		"ListSquadMembers",
+		"AddSquadMember",
+		"ListIssueWorkflows",
+		"CreateIssueWorkflow",
+		"ListProjects",
+		"CreateProject",
+	}
+	for _, method := range methods {
+		t.Run(method, func(t *testing.T) {
+			store := &fakeStore{failOn: method}
+			err := Ensure(context.Background(), store, newUUID(), newUUID(), validDeclaration())
+			if !errors.Is(err, errBoom) {
+				t.Fatalf("Ensure returned %v, want the store error", err)
+			}
+		})
+	}
+}
