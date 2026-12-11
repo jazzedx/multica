@@ -82,6 +82,7 @@ import {
   EMPTY_ISSUE_STATUS_ENTRY,
 } from "./schemas";
 import { IssueUnreadPageSchema, EMPTY_ISSUE_UNREAD_PAGE } from "./schemas";
+import { GitHubPullRequestSchema } from "./schemas";
 import { parseWithFallback } from "./schema";
 
 describe("IssueUnreadPageSchema", () => {
@@ -2690,5 +2691,39 @@ describe("Issue requester compatibility", () => {
     expect(IssueSchema.parse({ ...baseIssue, requester_id: null }).requester_id).toBeNull();
     expect(IssueSchema.parse({ ...baseIssue, requester_id: "member" }).requester_id).toBe("member");
     expect(IssueSchema.parse({ ...baseIssue, requester_id: 42 }).requester_id).toBeUndefined();
+  });
+});
+
+describe("GitHubPullRequestSchema head_sha", () => {
+  const pr = {
+    id: "pr-1",
+    workspace_id: "ws-1",
+    repo_owner: "acme",
+    repo_name: "widget",
+    number: 7,
+    title: "fix login",
+    state: "open",
+    html_url: "https://github.com/acme/widget/pull/7",
+    branch: "fix/login",
+    author_login: null,
+    author_avatar_url: null,
+    merged_at: null,
+    closed_at: null,
+    pr_created_at: "2026-01-01T00:00:00Z",
+    pr_updated_at: "2026-01-02T00:00:00Z",
+  };
+
+  it("reads the head commit a new server sends", () => {
+    expect(GitHubPullRequestSchema.parse({ ...pr, head_sha: "abc123" }).head_sha).toBe("abc123");
+  });
+
+  it("treats an older server's response as no recorded head commit", () => {
+    expect(GitHubPullRequestSchema.parse(pr).head_sha).toBeUndefined();
+  });
+
+  it("keeps the pull request when head_sha is malformed", () => {
+    const parsed = GitHubPullRequestSchema.parse({ ...pr, head_sha: 12345 });
+    expect(parsed.id).toBe("pr-1");
+    expect(parsed.head_sha).toBeUndefined();
   });
 });

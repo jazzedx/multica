@@ -19,6 +19,7 @@ import { AppLink } from "@multica/views/navigation";
 import "./ui-i18n-types";
 import { ApproveDialog } from "./approve-dialog";
 import { ApprovalPanel } from "./approval-panel";
+import { EvidenceSection } from "./evidence/evidence-section";
 import { approvalTarget, approveRequest } from "./approve";
 import { COCKPIT_COPY } from "./copy";
 import { MetricsBar } from "./metrics-bar";
@@ -281,6 +282,7 @@ export function DevPipelineCockpitPage() {
                     pending={updateIssue.isPending}
                     onApprove={openApproval}
                   />
+                  <EvidenceSection wsId={wsId} issue={selected?.issue ?? null} />
                   {selected && (
                     <AppLink
                       href={paths.issueDetail(issueRouteRef(selected.issue))}

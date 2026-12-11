@@ -234,6 +234,26 @@ func TestIssuePullRequestResponseHidesUnavailableSnapshot(t *testing.T) {
 	}
 }
 
+// The issue PR list exposes the head commit so a reader can name the code
+// version a candidate was built from. It is the PR's own head, never a merge
+// commit, and a row without one must report nothing rather than "".
+func TestIssuePullRequestResponseCarriesHeadSHA(t *testing.T) {
+	row := db.ListPullRequestsByIssueRow{State: "open", HeadSha: "B"}
+	if got := issuePullRequestRowToResponse(row, false).HeadSHA; got != "B" {
+		t.Fatalf("head_sha = %q, want %q", got, "B")
+	}
+
+	row.HeadSha = ""
+	if got := issuePullRequestRowToResponse(row, false).HeadSHA; got != "" {
+		t.Fatalf("unrecorded head_sha = %q, want empty so it is omitted from JSON", got)
+	}
+
+	vcsRow := db.ListVCSPullRequestsByIssueRow{State: "open", HeadSha: "C"}
+	if got := vcsPullRequestRowToResponse(vcsRow).HeadSHA; got != "C" {
+		t.Fatalf("vcs head_sha = %q, want %q", got, "C")
+	}
+}
+
 func TestVerifyWebhookSignature(t *testing.T) {
 	secret := "shared-secret"
 	body := []byte(`{"action":"opened"}`)
