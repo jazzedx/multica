@@ -15,7 +15,8 @@ function MetricCard({
 }: {
   icon: ReactNode;
   label: string;
-  hint: string;
+  /** Omitted when the label says everything there is to say. */
+  hint?: string;
   children: ReactNode;
 }) {
   return (
@@ -26,7 +27,7 @@ function MetricCard({
       </CardHeader>
       <CardContent className="flex flex-col gap-1">
         <span className="text-display-sm leading-tight font-semibold tabular-nums">{children}</span>
-        <span className="text-caption text-muted-foreground">{hint}</span>
+        {hint && <span className="text-caption text-muted-foreground">{hint}</span>}
       </CardContent>
     </Card>
   );
@@ -69,7 +70,6 @@ export function MetricsBar({ metrics }: { metrics: PipelineMetrics }) {
       <MetricCard
         icon={<Bot className={ICON_CLASS} aria-hidden="true" />}
         label={copy.aiRunning}
-        hint={copy.aiRunningHint}
       >
         <NumberFlow value={metrics.aiRunning} />
       </MetricCard>
