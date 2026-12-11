@@ -15,6 +15,10 @@ import {
   DocCommentListSchema,
   DocCollabTicketSchema,
   DocTaskRunListSchema,
+  DocSyncSourceSchema,
+  DocSyncSourceListSchema,
+  DocSyncRunSchema,
+  DocSyncRunListSchema,
 } from "../docs/schemas";
 import type {
   Doc,
@@ -28,6 +32,10 @@ import type {
   DocCollabTicket,
   DocTaskRun,
   CreateDocRequest,
+  DocSyncSource,
+  DocSyncRun,
+  CreateDocSyncSourceRequest,
+  UpdateDocSyncSourceRequest,
   UpdateDocRequest,
   CreateDocFolderRequest,
 } from "../types/doc";
@@ -1059,6 +1067,72 @@ export class ApiClient {
       { folders: [], docs: [] },
       { endpoint: "GET /api/docs" },
     );
+  }
+  /** One-way external knowledge base mirrors of this workspace. */
+  async listDocSyncSources(): Promise<DocSyncSource[]> {
+    return parseWithFallback(
+      await this.fetch<unknown>("/api/docs/sync/sources"),
+      DocSyncSourceListSchema,
+      { sources: [] },
+      { endpoint: "GET /api/docs/sync/sources" },
+    ).sources;
+  }
+  async createDocSyncSource(data: CreateDocSyncSourceRequest): Promise<DocSyncSource> {
+    const raw = await this.fetch<unknown>("/api/docs/sync/sources", {
+      method: "POST",
+      body: JSON.stringify({
+        name: data.name,
+        provider: data.provider,
+        mcp_server_id: data.mcpServerId,
+        remote_space: data.remoteSpace ?? "",
+        remote_root_id: data.remoteRootId ?? "",
+        target_folder_id: data.targetFolderId ?? null,
+      }),
+    });
+    return parseWithFallback(raw, DocSyncSourceSchema, null as unknown as DocSyncSource, {
+      endpoint: "POST /api/docs/sync/sources",
+    });
+  }
+  async updateDocSyncSource(
+    id: string,
+    data: UpdateDocSyncSourceRequest,
+  ): Promise<DocSyncSource> {
+    const raw = await this.fetch<unknown>(
+      `/api/docs/sync/sources/${id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          ...(data.name !== undefined ? { name: data.name } : {}),
+          ...(data.remoteSpace !== undefined ? { remote_space: data.remoteSpace } : {}),
+          ...(data.remoteRootId !== undefined ? { remote_root_id: data.remoteRootId } : {}),
+          ...(data.targetFolderId !== undefined ? { target_folder_id: data.targetFolderId } : {}),
+          ...(data.enabled !== undefined ? { enabled: data.enabled } : {}),
+        }),
+      },
+    );
+    return parseWithFallback(raw, DocSyncSourceSchema, null as unknown as DocSyncSource, {
+      endpoint: "PATCH /api/docs/sync/sources/{id}",
+    });
+  }
+  async deleteDocSyncSource(id: string): Promise<void> {
+    await this.fetch(`/api/docs/sync/sources/${id}`, { method: "DELETE" });
+  }
+  /** Starts one run; the sync itself continues in the background. */
+  async runDocSync(id: string): Promise<DocSyncRun> {
+    const raw = await this.fetch<unknown>(`/api/docs/sync/sources/${id}/run`, {
+      method: "POST",
+    });
+    return parseWithFallback(raw, DocSyncRunSchema, null as unknown as DocSyncRun, {
+      endpoint: "POST /api/docs/sync/sources/{id}/run",
+    });
+  }
+  async listDocSyncRuns(id: string): Promise<DocSyncRun[]> {
+    return parseWithFallback(
+      await this.fetch<unknown>(`/api/docs/sync/sources/${id}/runs`),
+      DocSyncRunListSchema,
+      { runs: [] },
+      { endpoint: "GET /api/docs/sync/sources/{id}/runs" },
+    ).runs;
   }
   // Server-side doc search: titles and Markdown content, ranked title-first.
   async searchDocs(params: { q: string; limit?: number; offset?: number; signal?: AbortSignal }): Promise<SearchDocsResponse> {

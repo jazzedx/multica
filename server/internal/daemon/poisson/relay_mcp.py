@@ -13,9 +13,15 @@ TOOLS = {
     'ones': {'ones_search_tasks'},
     'ones-wiki': {'wiki_tool_info', 'wiki_list_spaces', 'wiki_read_page', 'wiki_create_page',
                   'wiki_preview_edit', 'wiki_edit_page', 'wiki_operation_status'},
-    'confluence': {'confluence_search_pages', 'confluence_get_page'},
+    'confluence': {'confluence_search_pages', 'confluence_get_page', 'confluence_sync_pages',
+                   'confluence_sync_page', 'confluence_sync_attachment'},
     'sonarqube': {'sonarqube_search_projects', 'sonarqube_get_quality_gate'},
 }
+# Built-in Confluence reads. Everything else on this adapter is proxied to
+# mcp-atlassian when it is installed; these stay local because the knowledge
+# base sync needs them on every station.
+CONFLUENCE_LOCAL = {'confluence_search_pages', 'confluence_sync_pages', 'confluence_sync_page',
+                    'confluence_sync_attachment'}
 # Upstream MCP servers proxied with the requester's own sign-in.
 UPSTREAM = {'ones': ones_official, 'confluence': confluence_mcp}
 STATUS = {'ones': 'ones_official_status', 'confluence': 'confluence_full_status'}
@@ -51,7 +57,7 @@ def adapter_tools(adapter, username=None, secret=None):
 def _local(adapter, name):
     if name not in TOOLS[adapter]:
         return False
-    return adapter != 'confluence' or name == 'confluence_search_pages' or not confluence_mcp.available()
+    return adapter != 'confluence' or name in CONFLUENCE_LOCAL or not confluence_mcp.available()
 
 
 def _upstream_status(adapter, username, secret):

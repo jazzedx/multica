@@ -14,6 +14,8 @@ export const docKeys = {
     [...docKeys.all(wsId), "comments", id] as const,
   tasks: (wsId: string, id: string) =>
     [...docKeys.all(wsId), "tasks", id] as const,
+  syncSources: (wsId: string) =>
+    [...docKeys.all(wsId), "sync-sources"] as const,
 };
 
 /** Agent runs started from the doc's discussions, newest first. */
@@ -36,6 +38,30 @@ export function docTreeOptions(wsId: string) {
     queryKey: docKeys.tree(wsId),
     queryFn: () => api.listDocTree(),
     staleTime: 30_000,
+  });
+}
+
+/** External knowledge base mirrors. A run finishes in the background, so the
+ *  list polls while any source reports a running sync. */
+export function docSyncSourcesOptions(wsId: string) {
+  return queryOptions({
+    queryKey: docKeys.syncSources(wsId),
+    queryFn: () => api.listDocSyncSources(),
+    staleTime: 5_000,
+    refetchInterval: (query) =>
+      query.state.data?.some(
+        (source) => source.lastStatus === "running" || source.lastRun?.status === "running",
+      )
+        ? 2_000
+        : false,
+  });
+}
+
+export function docSyncRunsOptions(wsId: string, sourceId: string) {
+  return queryOptions({
+    queryKey: [...docKeys.syncSources(wsId), sourceId, "runs"] as const,
+    queryFn: () => api.listDocSyncRuns(sourceId),
+    staleTime: 5_000,
   });
 }
 

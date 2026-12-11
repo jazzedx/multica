@@ -97,5 +97,41 @@
       "resolve": "Impossible de mettre à jour le commentaire"
     },
     "run_waiting_retry": "En attente d'une nouvelle tentative"
+  },
+  "sync": {
+    "action": "Synchroniser depuis un wiki externe",
+    "title": "Synchroniser depuis une base de connaissances externe",
+    "description": "Copie un espace Confluence ou des pages ONES Wiki dans Documents, avec le texte, les images et les pièces jointes. La synchronisation est unidirectionnelle : les changements distants arrivent, les modifications locales sont remplacées au prochain passage.",
+    "name": "Nom",
+    "name_placeholder": "ex. Manuel produit",
+    "provider": "Source",
+    "provider_confluence": "Confluence",
+    "provider_ones": "ONES Wiki",
+    "mcp_server": "Serveur MCP",
+    "mcp_placeholder": "Choisir un serveur MCP relais",
+    "mcp_hint": "Ajoutez dans les Réglages un serveur MCP relié au relais pour ce service, avec connexion par compte de domaine, puis rouvrez cette fenêtre.",
+    "space": "Espace / ID d'espace ONES",
+    "space_placeholder": "Clé ou ID de l'espace",
+    "root": "Page racine (facultatif)",
+    "root_placeholder": "ID de page de départ",
+    "target": "Placer les documents dans",
+    "root_folder": "Documents (racine)",
+    "create": "Enregistrer et synchroniser",
+    "run": "Synchroniser",
+    "delete": "Retirer",
+    "delete_confirm": "Retirer « {{name}} » ? Les documents créés sont conservés.",
+    "empty": "Aucune source externe pour l'instant.",
+    "status_running": "Synchronisation…",
+    "status_succeeded": "Synchronisé",
+    "status_partial": "Partiellement synchronisé",
+    "status_failed": "Échec",
+    "status_never": "Jamais synchronisé",
+    "summary": "Créés {{created}}, mis à jour {{updated}}, supprimés {{deleted}}",
+    "started": "Synchronisation lancée",
+    "errors": {
+      "create": "Impossible d'ajouter la source",
+      "run": "Impossible de lancer la synchronisation",
+      "delete": "Impossible de retirer la source"
+    }
   }
 }

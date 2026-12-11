@@ -97,5 +97,41 @@
       "resolve": "No se pudo actualizar el comentario"
     },
     "run_waiting_retry": "Esperando para reintentar"
+  },
+  "sync": {
+    "action": "Sincronizar desde un wiki externo",
+    "title": "Sincronizar desde una base de conocimiento externa",
+    "description": "Copia un espacio de Confluence o páginas de ONES Wiki en Documentos, con su texto, imágenes y adjuntos. La sincronización es unidireccional: los cambios remotos entran y las ediciones locales se reemplazan en la siguiente ejecución.",
+    "name": "Nombre",
+    "name_placeholder": "p. ej. Manual del producto",
+    "provider": "Origen",
+    "provider_confluence": "Confluence",
+    "provider_ones": "ONES Wiki",
+    "mcp_server": "Servidor MCP",
+    "mcp_placeholder": "Elige un servidor MCP de retransmisión",
+    "mcp_hint": "Añade en Ajustes un servidor MCP de retransmisión para este servicio con inicio de sesión de dominio por miembro y vuelve a abrir este diálogo.",
+    "space": "Espacio / ID de espacio de ONES",
+    "space_placeholder": "Clave o ID del espacio",
+    "root": "Página raíz (opcional)",
+    "root_placeholder": "ID de página por la que empezar",
+    "target": "Guardar documentos en",
+    "root_folder": "Documentos (nivel superior)",
+    "create": "Guardar y sincronizar",
+    "run": "Sincronizar ahora",
+    "delete": "Quitar",
+    "delete_confirm": "¿Quitar «{{name}}»? Los documentos creados se conservan.",
+    "empty": "Aún no hay ningún origen externo.",
+    "status_running": "Sincronizando…",
+    "status_succeeded": "Sincronizado",
+    "status_partial": "Sincronizado en parte",
+    "status_failed": "Falló",
+    "status_never": "Nunca sincronizado",
+    "summary": "Creados {{created}}, actualizados {{updated}}, eliminados {{deleted}}",
+    "started": "Sincronización iniciada",
+    "errors": {
+      "create": "No se pudo añadir el origen",
+      "run": "No se pudo iniciar la sincronización",
+      "delete": "No se pudo quitar el origen"
+    }
   }
 }

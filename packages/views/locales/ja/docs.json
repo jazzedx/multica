@@ -96,5 +96,41 @@
       "resolve": "コメントを更新できませんでした"
     },
     "run_waiting_retry": "再試行を待機中"
+  },
+  "sync": {
+    "action": "外部 Wiki から同期",
+    "title": "外部ナレッジベースから同期",
+    "description": "Confluence スペースまたは ONES Wiki のページを、本文・画像・添付ファイルごとドキュメントに複製します。同期は一方向です。外部の変更は取り込まれ、ローカルの編集は次回の同期で置き換わります。",
+    "name": "名前",
+    "name_placeholder": "例：製品ドキュメント",
+    "provider": "同期元",
+    "provider_confluence": "Confluence",
+    "provider_ones": "ONES Wiki",
+    "mcp_server": "MCP サーバー",
+    "mcp_placeholder": "リレー MCP サーバーを選択",
+    "mcp_hint": "設定でこのサービス用のリレー接続済み・メンバーごとのドメインアカウントでログインする MCP サーバーを追加してから、このダイアログを開き直してください。",
+    "space": "スペース / ONES スペース ID",
+    "space_placeholder": "スペースキーまたは ID",
+    "root": "起点ページ（任意）",
+    "root_placeholder": "開始するページ ID",
+    "target": "保存先",
+    "root_folder": "ドキュメント（最上位）",
+    "create": "保存して同期",
+    "run": "今すぐ同期",
+    "delete": "削除",
+    "delete_confirm": "「{{name}}」を削除しますか？作成されたドキュメントは残ります。",
+    "empty": "外部同期元はまだありません。",
+    "status_running": "同期中…",
+    "status_succeeded": "同期済み",
+    "status_partial": "一部同期",
+    "status_failed": "失敗",
+    "status_never": "未同期",
+    "summary": "作成 {{created}}、更新 {{updated}}、削除 {{deleted}}",
+    "started": "同期を開始しました",
+    "errors": {
+      "create": "同期元を追加できませんでした",
+      "run": "同期を開始できませんでした",
+      "delete": "同期元を削除できませんでした"
+    }
   }
 }

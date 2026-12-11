@@ -32,6 +32,25 @@ def _confluence_query(username, password, keyword, page_id):
         connection.close()
 
 
+def _confluence_sync(username, password, action, arguments):
+    """Knowledge base sync reads: page tree, page body, attachment bytes."""
+    token = base64.b64encode(f'{username}:{password}'.encode('utf-8')).decode('ascii')
+    headers = {'Authorization': 'Basic ' + token, 'Accept': 'application/json'}
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_default_certs()
+    connection = http.client.HTTPSConnection(_confluence.HOST, timeout=20, context=context)
+    try:
+        get = lambda path: _confluence.get_json(connection, headers, path)
+        if action == 'pages':
+            return _confluence.list_pages(get, username, arguments.get('space_key'), arguments.get('root_page_id'))
+        if action == 'page':
+            return _confluence.read_page(get, username, arguments['page_id'])
+        fetch = lambda path: _confluence.get_bytes(connection, headers, path, _confluence.SYNC_ATTACHMENT_LIMIT)
+        return _confluence.read_attachment(get, fetch, username, arguments['attachment_id'])
+    finally:
+        connection.close()
+
+
 _QUERY = {'type': 'string', 'maxLength': 256,
           'pattern': r'^(?!.*//)[^\u0000-\u001f\u007f-\u009f\ud800-\udfff]*$',
           'description': 'Optional search text. Omit for the default list.'}
@@ -39,6 +58,8 @@ _TEAM = {'type': 'string', 'pattern': r'^[A-Za-z0-9_-]+$', 'minLength': 1, 'maxL
          'description': 'Select a team UUID from the authenticated user’s memberships.'}
 _PAGE = {'type': 'string', 'pattern': r'^[0-9]+$', 'minLength': 1, 'maxLength': 20,
          'description': 'Numeric Confluence page ID.'}
+_SPACE_KEY = {'type': 'string', 'pattern': r'^[A-Za-z0-9_.:-]+$', 'minLength': 1, 'maxLength': 200,
+              'description': 'Confluence space key. Omit when syncing one page subtree.'}
 _PROJECT = {'type': 'string', 'pattern': r'^[A-Za-z0-9_.:-]+$', 'minLength': 1, 'maxLength': 400,
             'description': 'SonarQube project key.'}
 _ID = {'type': 'string', 'pattern': r'^[A-Za-z0-9_-]+$', 'minLength': 1, 'maxLength': 128,
@@ -111,6 +132,12 @@ _TOOLS = {tool['name']: tool for tool in (
            'team': _TEAM}),
     _tool('confluence_search_pages', 'Search visible Confluence page titles, newest update first.', {'query': _QUERY}),
     _tool('confluence_get_page', 'Read a Confluence page and its storage-format body.', {'page_id': _PAGE}, ('page_id',)),
+    _tool('confluence_sync_pages', 'List the pages of a Confluence space or page subtree with their parent page, for a knowledge base sync.',
+          {'space_key': _SPACE_KEY, 'root_page_id': _PAGE}),
+    _tool('confluence_sync_page', 'Read one Confluence page body and attachment list for a knowledge base sync.',
+          {'page_id': _PAGE}, ('page_id',)),
+    _tool('confluence_sync_attachment', 'Download one Confluence attachment as base64 (1 MiB limit) for a knowledge base sync.',
+          {'attachment_id': _PAGE}, ('attachment_id',)),
     _tool('sonarqube_search_projects', 'Search visible SonarQube projects by name or key.', {'query': _QUERY}),
     _tool('sonarqube_get_quality_gate', 'Read the default branch quality gate for a SonarQube project.',
           {'project_key': _PROJECT}, ('project_key',)),
@@ -267,6 +294,12 @@ def call_tool(name, arguments, username, password):
             return _confluence_query(username, password, keyword, None)
         if name == 'confluence_get_page':
             return _confluence_query(username, password, None, arguments.get('page_id'))
+        if name == 'confluence_sync_pages':
+            return _confluence_sync(username, password, 'pages', arguments)
+        if name == 'confluence_sync_page':
+            return _confluence_sync(username, password, 'page', arguments)
+        if name == 'confluence_sync_attachment':
+            return _confluence_sync(username, password, 'attachment', arguments)
         if name == 'sonarqube_search_projects':
             return _sonar.run_query(username, password, keyword, None)
         if name == 'sonarqube_get_quality_gate':

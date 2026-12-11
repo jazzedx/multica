@@ -96,5 +96,41 @@
       "resolve": "댓글을 업데이트할 수 없습니다"
     },
     "run_waiting_retry": "재시도 대기 중"
+  },
+  "sync": {
+    "action": "외부 위키에서 동기화",
+    "title": "외부 지식베이스에서 동기화",
+    "description": "Confluence 스페이스 또는 ONES Wiki 페이지를 본문·이미지·첨부 파일과 함께 문서로 복제합니다. 동기화는 단방향입니다. 외부 변경은 가져오고, 로컬 편집은 다음 동기화에서 덮어씁니다.",
+    "name": "이름",
+    "name_placeholder": "예: 제품 문서",
+    "provider": "원본",
+    "provider_confluence": "Confluence",
+    "provider_ones": "ONES Wiki",
+    "mcp_server": "MCP 서버",
+    "mcp_placeholder": "릴레이 MCP 서버 선택",
+    "mcp_hint": "설정에서 이 서비스용 릴레이 연결 MCP 서버를 멤버별 도메인 계정 로그인으로 추가한 뒤 이 대화상자를 다시 여세요.",
+    "space": "스페이스 / ONES 스페이스 ID",
+    "space_placeholder": "스페이스 키 또는 ID",
+    "root": "시작 페이지(선택)",
+    "root_placeholder": "시작할 페이지 ID",
+    "target": "저장 위치",
+    "root_folder": "문서(최상위)",
+    "create": "저장하고 동기화",
+    "run": "지금 동기화",
+    "delete": "삭제",
+    "delete_confirm": "“{{name}}”을(를) 삭제할까요? 만들어진 문서는 남습니다.",
+    "empty": "외부 동기화 원본이 없습니다.",
+    "status_running": "동기화 중…",
+    "status_succeeded": "동기화됨",
+    "status_partial": "부분 동기화",
+    "status_failed": "실패",
+    "status_never": "동기화 안 됨",
+    "summary": "생성 {{created}}, 업데이트 {{updated}}, 삭제 {{deleted}}",
+    "started": "동기화를 시작했습니다",
+    "errors": {
+      "create": "동기화 원본을 추가할 수 없습니다",
+      "run": "동기화를 시작할 수 없습니다",
+      "delete": "동기화 원본을 삭제할 수 없습니다"
+    }
   }
 }

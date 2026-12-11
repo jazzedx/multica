@@ -97,5 +97,41 @@
       "resolve": "Could not update the comment"
     },
     "run_waiting_retry": "Waiting to retry"
+  },
+  "sync": {
+    "action": "Sync from external wiki",
+    "title": "Sync from an external knowledge base",
+    "description": "Mirror a Confluence space or ONES Wiki pages into Docs, with their text, images and attachments. The sync is one-way: remote changes flow in, and local edits are replaced on the next run.",
+    "name": "Name",
+    "name_placeholder": "e.g. Product handbook",
+    "provider": "Source",
+    "provider_confluence": "Confluence",
+    "provider_ones": "ONES Wiki",
+    "mcp_server": "MCP server",
+    "mcp_placeholder": "Choose a relay MCP server",
+    "mcp_hint": "Add a relay-bound MCP server for this service with per-member domain sign-in in Settings, then reopen this dialog.",
+    "space": "Space / ONES space ID",
+    "space_placeholder": "Space key or space ID",
+    "root": "Root page (optional)",
+    "root_placeholder": "Page ID to start from",
+    "target": "Put docs in",
+    "root_folder": "Docs (top level)",
+    "create": "Save and sync",
+    "run": "Sync now",
+    "delete": "Remove",
+    "delete_confirm": "Remove “{{name}}”? The docs it created stay.",
+    "empty": "No external source yet.",
+    "status_running": "Syncing…",
+    "status_succeeded": "Synced",
+    "status_partial": "Partly synced",
+    "status_failed": "Failed",
+    "status_never": "Never synced",
+    "summary": "Created {{created}}, updated {{updated}}, deleted {{deleted}}",
+    "started": "Sync started",
+    "errors": {
+      "create": "Couldn't add the source",
+      "run": "Couldn't start the sync",
+      "delete": "Couldn't remove the source"
+    }
   }
 }

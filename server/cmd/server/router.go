@@ -2616,6 +2616,18 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Get("/", h.ListDocTree)
 				r.Post("/", h.CreateDoc)
 				r.Get("/search", h.SearchDocs)
+				// One-way external knowledge base sync. Creating a source is
+				// a person's act: the sync reads with their domain account.
+				r.Route("/sync", func(r chi.Router) {
+					r.Get("/sources", h.ListDocSyncSources)
+					r.With(handler.RequireHumanActor).Post("/sources", h.CreateDocSyncSource)
+					r.Route("/sources/{id}", func(r chi.Router) {
+						r.Patch("/", h.UpdateDocSyncSource)
+						r.With(handler.RequireHumanActor).Delete("/", h.DeleteDocSyncSource)
+						r.Post("/run", h.RunDocSync)
+						r.Get("/runs", h.ListDocSyncRuns)
+					})
+				})
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", h.GetDoc)
 					r.Patch("/", h.UpdateDoc)

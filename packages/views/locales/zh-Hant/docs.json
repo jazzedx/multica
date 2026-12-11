@@ -96,5 +96,41 @@
       "resolve": "無法更新評論"
     },
     "run_waiting_retry": "等待重試"
+  },
+  "sync": {
+    "action": "從外部知識庫同步",
+    "title": "從外部知識庫同步",
+    "description": "把 Confluence 空間或 ONES Wiki 頁面連同文字、圖片和附件鏡像到知識庫。同步是單向的：外部改動會同步進來，本機修改會在下一次同步時被覆蓋。",
+    "name": "名稱",
+    "name_placeholder": "例如：產品文件",
+    "provider": "來源",
+    "provider_confluence": "Confluence",
+    "provider_ones": "ONES Wiki",
+    "mcp_server": "MCP 伺服器",
+    "mcp_placeholder": "選擇中轉站 MCP 伺服器",
+    "mcp_hint": "請先在設定中為本服務新增綁定中轉站、以成員網域帳號登入的 MCP 伺服器，然後重新開啟此視窗。",
+    "space": "空間 / ONES 空間 ID",
+    "space_placeholder": "空間 Key 或空間 ID",
+    "root": "起始頁面（選填）",
+    "root_placeholder": "從這個頁面 ID 開始",
+    "target": "同步到",
+    "root_folder": "知識庫（頂層）",
+    "create": "儲存並同步",
+    "run": "立即同步",
+    "delete": "移除",
+    "delete_confirm": "移除「{{name}}」？已同步的文件會保留。",
+    "empty": "還沒有外部同步來源。",
+    "status_running": "同步中…",
+    "status_succeeded": "已同步",
+    "status_partial": "部分同步",
+    "status_failed": "失敗",
+    "status_never": "尚未同步",
+    "summary": "新增 {{created}}，更新 {{updated}}，刪除 {{deleted}}",
+    "started": "同步已開始",
+    "errors": {
+      "create": "無法新增同步來源",
+      "run": "無法開始同步",
+      "delete": "無法移除同步來源"
+    }
   }
 }

@@ -220,3 +220,91 @@ export const DocCollabTicketSchema = z
         }
       : { enabled: false as const },
   );
+const syncStatus = z.enum(["running", "succeeded", "partial", "failed"]).catch("failed");
+export const DocSyncRunSchema = z
+  .object({
+    id: z.string().min(1),
+    source_id: z.string().default(""),
+    status: syncStatus,
+    docs_created: z.number().int().nonnegative().catch(0).default(0),
+    docs_updated: z.number().int().nonnegative().catch(0).default(0),
+    docs_deleted: z.number().int().nonnegative().catch(0).default(0),
+    folders_created: z.number().int().nonnegative().catch(0).default(0),
+    folders_deleted: z.number().int().nonnegative().catch(0).default(0),
+    assets_skipped: z.number().int().nonnegative().catch(0).default(0),
+    error: z.string().catch("").default(""),
+    started_at: z.string().default(""),
+    finished_at: z.string().nullable().catch(null).default(null),
+  })
+  .transform((r) => ({
+    id: r.id,
+    sourceId: r.source_id,
+    status: r.status,
+    docsCreated: r.docs_created,
+    docsUpdated: r.docs_updated,
+    docsDeleted: r.docs_deleted,
+    foldersCreated: r.folders_created,
+    foldersDeleted: r.folders_deleted,
+    assetsSkipped: r.assets_skipped,
+    error: r.error,
+    startedAt: r.started_at,
+    finishedAt: r.finished_at,
+  }));
+export const DocSyncSourceSchema = z
+  .object({
+    id: z.string().min(1),
+    workspace_id: z.string().default(""),
+    name: z.string(),
+    provider: z.enum(["ones", "confluence"]).catch("confluence"),
+    relay_id: z.string().default(""),
+    mcp_server_id: z.string().default(""),
+    remote_space: z.string().catch("").default(""),
+    remote_root_id: z.string().catch("").default(""),
+    target_folder_id: z.string().nullable().catch(null).default(null),
+    enabled: z.boolean().catch(true).default(true),
+    created_by_type: actor,
+    created_by_id: z.string().default(""),
+    last_status: syncStatus.nullable().catch(null).default(null),
+    last_error: z.string().catch("").default(""),
+    last_run_at: z.string().nullable().catch(null).default(null),
+    last_run: DocSyncRunSchema.nullable().catch(null).default(null),
+    created_at: z.string().default(""),
+    updated_at: z.string().default(""),
+  })
+  .transform((s) => ({
+    id: s.id,
+    workspaceId: s.workspace_id,
+    name: s.name,
+    provider: s.provider,
+    relayId: s.relay_id,
+    mcpServerId: s.mcp_server_id,
+    remoteSpace: s.remote_space,
+    remoteRootId: s.remote_root_id,
+    targetFolderId: s.target_folder_id,
+    enabled: s.enabled,
+    createdByType: s.created_by_type,
+    createdById: s.created_by_id,
+    lastStatus: s.last_status,
+    lastError: s.last_error,
+    lastRunAt: s.last_run_at,
+    lastRun: s.last_run,
+    createdAt: s.created_at,
+    updatedAt: s.updated_at,
+  }));
+// One unreadable source is dropped rather than failing the whole panel.
+export const DocSyncSourceListSchema = z.object({
+  sources: z.array(z.unknown()).transform((rows) =>
+    rows.flatMap((row) => {
+      const source = DocSyncSourceSchema.safeParse(row);
+      return source.success ? [source.data] : [];
+    }),
+  ),
+});
+export const DocSyncRunListSchema = z.object({
+  runs: z.array(z.unknown()).transform((rows) =>
+    rows.flatMap((row) => {
+      const run = DocSyncRunSchema.safeParse(row);
+      return run.success ? [run.data] : [];
+    }),
+  ),
+});

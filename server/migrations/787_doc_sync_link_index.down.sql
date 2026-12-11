@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS doc_sync_link_source_external_idx;

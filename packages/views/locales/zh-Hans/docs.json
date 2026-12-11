@@ -96,5 +96,41 @@
       "resolve": "无法更新评论状态"
     },
     "run_waiting_retry": "等待重试"
+  },
+  "sync": {
+    "action": "从外部知识库同步",
+    "title": "从外部知识库同步",
+    "description": "把 Confluence 空间或 ONES Wiki 页面连同文字、图片和附件镜像到知识库。同步是单向的：外部改动会同步进来，本地修改会在下一次同步时被覆盖。",
+    "name": "名称",
+    "name_placeholder": "例如：产品文档",
+    "provider": "来源",
+    "provider_confluence": "Confluence",
+    "provider_ones": "ONES Wiki",
+    "mcp_server": "MCP 服务器",
+    "mcp_placeholder": "选择中转站 MCP 服务器",
+    "mcp_hint": "请先在设置中为本服务添加绑定中转站、按成员域账号登录的 MCP 服务器，然后重新打开此窗口。",
+    "space": "空间 / ONES 空间 ID",
+    "space_placeholder": "空间 Key 或空间 ID",
+    "root": "起始页面（可选）",
+    "root_placeholder": "从这个页面 ID 开始",
+    "target": "同步到",
+    "root_folder": "知识库（顶层）",
+    "create": "保存并同步",
+    "run": "立即同步",
+    "delete": "移除",
+    "delete_confirm": "移除“{{name}}”？已同步的文档会保留。",
+    "empty": "还没有外部同步来源。",
+    "status_running": "同步中…",
+    "status_succeeded": "已同步",
+    "status_partial": "部分同步",
+    "status_failed": "失败",
+    "status_never": "尚未同步",
+    "summary": "新建 {{created}}，更新 {{updated}}，删除 {{deleted}}",
+    "started": "同步已开始",
+    "errors": {
+      "create": "无法添加同步来源",
+      "run": "无法开始同步",
+      "delete": "无法移除同步来源"
+    }
   }
 }

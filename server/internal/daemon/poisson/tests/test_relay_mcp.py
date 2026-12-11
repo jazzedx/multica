@@ -27,7 +27,8 @@ class RelayMCPTest(unittest.TestCase):
 
     def test_discovery_is_scoped_and_matches_dispatch(self):
         groups = {'ones': {'ones_search_tasks', 'who_am_i'},
-                  'confluence': {'confluence_get_page', 'confluence_search_pages', 'confluence_search'},
+                  'confluence': {'confluence_get_page', 'confluence_search_pages', 'confluence_search',
+                                 'confluence_sync_pages', 'confluence_sync_page', 'confluence_sync_attachment'},
                   'sonarqube': {'sonarqube_get_quality_gate', 'sonarqube_search_projects'} | relay_mcp.sonar_tools.NAMES,
                   'ones-wiki': {'wiki_tool_info', 'wiki_list_spaces', 'wiki_read_page', 'wiki_create_page',
                                 'wiki_edit_page', 'wiki_operation_status', 'wiki_preview_edit'}}

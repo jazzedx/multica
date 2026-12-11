@@ -4,6 +4,7 @@ import argparse
 import base64
 import http.client
 import json
+import re
 import ssl
 import sys
 from urllib.parse import urlencode
@@ -114,6 +115,141 @@ def query_pages(get, username, keyword, detail=None):
             raise QueryError("Unexpected page fields.")
         pages.append({"id": item["id"], "title": item["title"]})
     return {"username": login, "pages": pages}
+
+
+SYNC_PAGE_LIMIT = 1000
+SYNC_PAGE_BATCH = 100
+SYNC_ATTACHMENT_LIMIT = 1024 * 1024
+SYNC_ATTACHMENT_MAX = 200
+_ID = re.compile(r'^[0-9]{1,20}$')
+_SPACE = re.compile(r'^[A-Za-z0-9_.:-]{1,200}$')
+
+
+def _numeric(value, label):
+    if type(value) is not str or _ID.fullmatch(value) is None:
+        raise QueryError(f'Expected a numeric Confluence {label}.')
+    return value
+
+
+def _identity(get, username):
+    user = get('/rest/api/user/current')
+    login = user.get('username')
+    if not _account_matches(username, user):
+        raise QueryError('The authenticated Confluence login does not match the requested account.')
+    return login
+
+
+def get_bytes(connection, headers, path, limit):
+    """Read a download endpoint with a hard byte cap."""
+    connection.request('GET', path, headers=headers)
+    with connection.getresponse() as response:
+        if response.status != 200:  # http.client never follows redirects.
+            raise QueryError(f'Request refused (HTTP {response.status}).')
+        declared = response.getheader('Content-Length')
+        if type(declared) is str and declared.isdigit() and int(declared) > limit:
+            raise QueryError('Attachment exceeds the size limit.')
+        content_type = response.getheader('Content-Type') or 'application/octet-stream'
+        body = response.read(limit + 1)
+    if len(body) > limit:
+        raise QueryError('Attachment exceeds the size limit.')
+    return body, content_type
+
+
+def list_pages(get, username, space_key=None, root_page_id=None):
+    """List the pages of one space or one page subtree, newest first, with the
+    parent page each descends from."""
+    login = _identity(get, username)
+    clauses = ['type = page']
+    root = None
+    if root_page_id not in (None, ''):
+        root = _numeric(root_page_id, 'page ID')
+        clauses.append(f'(id = {root} OR ancestor = {root})')
+    elif space_key not in (None, ''):
+        if type(space_key) is not str or _SPACE.fullmatch(space_key) is None:
+            raise QueryError('Invalid Confluence space key.')
+        clauses.append(f'space = "{space_key}"')
+    else:
+        raise QueryError('Provide a space key or a root page ID to sync.')
+    cql = ' AND '.join(clauses) + ' ORDER BY created ASC'
+    pages = []
+    start = 0
+    while len(pages) < SYNC_PAGE_LIMIT:
+        params = urlencode({'cql': cql, 'limit': SYNC_PAGE_BATCH, 'start': start, 'expand': 'version,ancestors'})
+        results = get('/rest/api/content/search?' + params).get('results')
+        if not isinstance(results, list):
+            raise QueryError('Missing page search results.')
+        for item in results:
+            if not isinstance(item, dict):
+                raise QueryError('Unexpected page fields.')
+            page_id, title = item.get('id'), item.get('title')
+            if not isinstance(page_id, str) or _ID.fullmatch(page_id) is None or not isinstance(title, str):
+                raise QueryError('Unexpected page fields.')
+            parent = ''
+            ancestors = item.get('ancestors')
+            if isinstance(ancestors, list) and ancestors:
+                nearest = ancestors[-1]
+                if isinstance(nearest, dict) and isinstance(nearest.get('id'), str) and _ID.fullmatch(nearest['id']):
+                    parent = nearest['id']
+            if root is not None and page_id == root:
+                parent = ''
+            version = item.get('version') if isinstance(item.get('version'), dict) else {}
+            pages.append({'id': page_id, 'title': title[:300], 'parent_id': parent,
+                          'version': version.get('number') if type(version.get('number')) is int else None,
+                          'updated_at': version.get('when') if isinstance(version.get('when'), str) else ''})
+        if len(results) < SYNC_PAGE_BATCH:
+            break
+        start += len(results)
+    return {'username': login, 'pages': pages}
+
+
+def read_page(get, username, page_id):
+    """Read one page's storage body and its attachment list."""
+    login = _identity(get, username)
+    page_id = _numeric(page_id, 'page ID')
+    page = get(f'/rest/api/content/{page_id}?expand=body.storage,version')
+    if page.get('type') != 'page' or page.get('id') != page_id or not isinstance(page.get('title'), str):
+        raise QueryError('Unexpected page identity or title.')
+    body = page.get('body')
+    storage = body.get('storage') if isinstance(body, dict) else None
+    if not isinstance(storage, dict) or not isinstance(storage.get('value'), str):
+        raise QueryError('Missing page storage body.')
+    version = page.get('version') if isinstance(page.get('version'), dict) else {}
+    attachments = []
+    start = 0
+    while len(attachments) < SYNC_ATTACHMENT_MAX:
+        params = urlencode({'limit': 100, 'start': start, 'expand': 'metadata,extensions'})
+        rows = get(f'/rest/api/content/{page_id}/child/attachment?' + params).get('results')
+        if not isinstance(rows, list):
+            break
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            attachment_id, filename = row.get('id'), row.get('title')
+            if not isinstance(attachment_id, str) or _ID.fullmatch(attachment_id) is None or not isinstance(filename, str):
+                continue
+            metadata = row.get('metadata') if isinstance(row.get('metadata'), dict) else {}
+            extensions = row.get('extensions') if isinstance(row.get('extensions'), dict) else {}
+            attachments.append({'id': attachment_id, 'filename': filename[:255],
+                                'content_type': metadata.get('mediaType') if isinstance(metadata.get('mediaType'), str) else '',
+                                'size_bytes': extensions.get('fileSize') if type(extensions.get('fileSize')) is int else None})
+        if len(rows) < 100:
+            break
+        start += len(rows)
+    return {'username': login, 'page': {'id': page_id, 'title': page['title'][:300],
+                                        'updated_at': version.get('when') if isinstance(version.get('when'), str) else '',
+                                        'version': version.get('number') if type(version.get('number')) is int else None,
+                                        'storage': storage['value'], 'attachments': attachments}}
+
+
+def read_attachment(get, fetch, username, attachment_id):
+    """Download one attachment as base64, bounded by SYNC_ATTACHMENT_LIMIT."""
+    login = _identity(get, username)
+    attachment_id = _numeric(attachment_id, 'attachment ID')
+    meta = get(f'/rest/api/content/{attachment_id}?expand=metadata')
+    filename = meta.get('title') if isinstance(meta.get('title'), str) and meta.get('title') else attachment_id
+    data, content_type = fetch(f'/rest/api/content/{attachment_id}/download')
+    return {'username': login, 'filename': filename[:255], 'content_type': content_type,
+            'content_base64': base64.b64encode(data).decode('ascii')}
 
 
 def self_test():

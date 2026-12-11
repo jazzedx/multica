@@ -135,3 +135,55 @@ export interface CreateDocFolderRequest {
   title: string;
   parentId?: string | null;
 }
+/** External knowledge base a docs folder mirrors, one-way. */
+export type DocSyncProvider = "ones" | "confluence";
+export type DocSyncStatus = "running" | "succeeded" | "partial" | "failed";
+export interface DocSyncRun {
+  id: string;
+  sourceId: string;
+  status: DocSyncStatus;
+  docsCreated: number;
+  docsUpdated: number;
+  docsDeleted: number;
+  foldersCreated: number;
+  foldersDeleted: number;
+  assetsSkipped: number;
+  error: string;
+  startedAt: string;
+  finishedAt: string | null;
+}
+export interface DocSyncSource {
+  id: string;
+  workspaceId: string;
+  name: string;
+  provider: DocSyncProvider;
+  relayId: string;
+  mcpServerId: string;
+  remoteSpace: string;
+  remoteRootId: string;
+  targetFolderId: string | null;
+  enabled: boolean;
+  createdByType: DocAuthorType;
+  createdById: string;
+  lastStatus: DocSyncStatus | null;
+  lastError: string;
+  lastRunAt: string | null;
+  lastRun: DocSyncRun | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface CreateDocSyncSourceRequest {
+  name: string;
+  provider: DocSyncProvider;
+  mcpServerId: string;
+  remoteSpace?: string;
+  remoteRootId?: string;
+  targetFolderId?: string | null;
+}
+export interface UpdateDocSyncSourceRequest {
+  name?: string;
+  remoteSpace?: string;
+  remoteRootId?: string;
+  targetFolderId?: string | null;
+  enabled?: boolean;
+}

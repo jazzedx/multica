@@ -76,6 +76,7 @@ import { shouldOpenRowMenu, useRowMenu } from "../../common/point-menu";
 import { MoveDialog, type MoveTarget } from "./move-dialog";
 import { useCanDeleteDoc } from "./use-can-delete-doc";
 import { usePrefetchDoc, useWarmDocPage } from "./use-prefetch-doc";
+import { DocSyncDialog } from "./doc-sync-dialog";
 
 type Item =
   | { kind: "doc"; item: DocSummary }
@@ -226,6 +227,7 @@ export function DocTree() {
   const [name, setName] = useState("");
   const [moving, setMoving] = useState<MoveTarget | null>(null);
   const [deleting, setDeleting] = useState<Item | null>(null);
+  const [syncing, setSyncing] = useState(false);
   const canDelete = useCanDeleteDoc();
   const pending =
     createDoc.isPending ||
@@ -484,6 +486,9 @@ export function DocTree() {
             <DropdownMenuItem onClick={() => openForm("folder", null)}>
               {t(($) => $.actions.new_folder)}
             </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setSyncing(true)}>
+              {t(($) => $.sync.action)}
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </PanelHeader>
@@ -570,6 +575,7 @@ export function DocTree() {
           if (!open) setDeleting(null);
         }}
       />
+      <DocSyncDialog open={syncing} onOpenChange={setSyncing} />
     </>
   );
 }
