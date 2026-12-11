@@ -23,10 +23,12 @@ func invalid(format string, args ...any) error {
 // cannot resolve, a person column the platform would not read as a gate, and
 // text the catalog or the workflow engine would reject at write time.
 //
-// The gate rule is the one that would otherwise fail silently: the workbench
-// reads a person-handled column as a gate only when an agent or a squad handles
-// the column after it, so a person column at the end of a pipeline — or one
-// followed by another person column — would be stored as an ordinary column.
+// The gate rules are the ones that would otherwise fail silently: the workbench
+// reads a person-handled column as a gate only between two AI stages — an agent
+// or a squad handles the column after it, and some column before it already has
+// a handler. The first column is the exception: it is where an issue enters the
+// pipeline, an entry station rather than a gate, so it may be handed to a
+// person with nothing before it.
 func Validate(decl Declaration) error {
 	if strings.TrimSpace(decl.WorkflowName) == "" || utf8.RuneCountInString(decl.WorkflowName) > MaxNameRunes {
 		return invalid("workflow name must be 1-%d characters", MaxNameRunes)
@@ -56,6 +58,21 @@ func Validate(decl Declaration) error {
 	}
 	if !keys[decl.InitialStatusKey] {
 		return invalid("initial column %q is not one of the pipeline's columns", decl.InitialStatusKey)
+	}
+
+	// Nothing hands work to a person column that no agent or squad column
+	// precedes, so the workbench would draw it as an ordinary station instead
+	// of a gate. The first column is exempt: it is the pipeline's entry station.
+	handedTo := false
+	for index, column := range decl.Columns {
+		switch column.Executor.Kind {
+		case ExecutorAgent, ExecutorSquad:
+			handedTo = true
+		case ExecutorMember:
+			if index > 0 && !handedTo {
+				return invalid("column %q is handed to a person but no agent or squad handles a column before it: it is only read as a gate between two AI stages, and only the first column may be a person's entry station", column.Key)
+			}
+		}
 	}
 
 	for index, column := range decl.Columns {
