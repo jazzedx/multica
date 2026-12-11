@@ -61,11 +61,18 @@ export interface EvidenceSource {
 export interface Candidate {
   /** The linked pull request the code version comes from; null when none is linked. */
   pullRequest: PullRequestFact | null;
+  /**
+   * True when more than one open pull request is linked. The platform records
+   * no pull request per build, so it cannot say which of them this build came
+   * from — the version lock then stays off rather than naming a head it
+   * cannot tie to the build.
+   */
+  pullRequestAmbiguous: boolean;
   /** That pull request's head commit, or null when it has none recorded. */
   headSha: string | null;
-  /** The issue's latest completed run — the build record. */
+  /** The issue's latest completed run — the record the build is read from. */
   buildRun: RunFact | null;
-  /** The issue's most recently started environment. */
+  /** The environment this build run started, else the most recently started one. */
   environment: EnvironmentFact | null;
 }
 
@@ -79,11 +86,16 @@ export type EvidenceKey =
 /** Why an evidence item is not satisfied. Never a placeholder: each names a real gap. */
 export type EvidenceMissing =
   | "no_run"
+  | "roles_unread"
+  | "run_before_build"
   | "no_pull_request"
+  | "ambiguous_pull_request"
   | "no_head_sha"
   | "no_build_run"
   | "head_moved"
+  | "head_unconfirmed"
   | "no_environment"
+  | "environment_not_running"
   | "not_reached"
   | "gate_pending";
 
@@ -116,38 +128,67 @@ export function candidateExists(statusKey: string): boolean {
   return here >= 0 && here >= from;
 }
 
-function latestPullRequest(
-  pullRequests: readonly PullRequestFact[],
-): PullRequestFact | null {
+/**
+ * The pull request the code version comes from: the most recently updated
+ * open one, falling back to the most recently updated of all when none is
+ * open. `ambiguous` says the platform cannot tie this build to one head —
+ * several open pull requests are linked and no record says which the build
+ * used.
+ */
+function pickPullRequest(pullRequests: readonly PullRequestFact[]): {
+  pullRequest: PullRequestFact | null;
+  ambiguous: boolean;
+} {
+  const open = pullRequests.filter((pullRequest) => pullRequest.state === "open");
   let latest: PullRequestFact | null = null;
-  for (const pullRequest of pullRequests) {
+  for (const pullRequest of open.length > 0 ? open : pullRequests) {
     if (!latest || at(pullRequest.pr_updated_at) > at(latest.pr_updated_at)) latest = pullRequest;
   }
-  return latest;
+  return { pullRequest: latest, ambiguous: open.length > 1 };
 }
 
-/** The latest run that actually finished, optionally narrowed to some agents. */
+/**
+ * The latest run that actually finished, optionally narrowed to some agents
+ * and to runs created no earlier than `notBefore`.
+ */
 function latestCompletedRun(
   runs: readonly RunFact[],
   agentIds?: ReadonlySet<string>,
+  notBefore?: number,
 ): RunFact | null {
   let latest: RunFact | null = null;
   for (const run of runs) {
     if (run.status !== "completed" || !run.completed_at) continue;
     if (agentIds && !agentIds.has(run.agent_id)) continue;
+    if (notBefore !== undefined && at(run.created_at) < notBefore) continue;
     if (!latest || at(run.completed_at) > at(latest.completed_at)) latest = run;
   }
   return latest;
 }
 
-function latestEnvironment(
-  environments: readonly EnvironmentFact[],
-): EnvironmentFact | null {
+function latestStarted(environments: readonly EnvironmentFact[]): EnvironmentFact | null {
   let latest: EnvironmentFact | null = null;
   for (const environment of environments) {
     if (!latest || at(environment.started_at) > at(latest.started_at)) latest = environment;
   }
   return latest;
+}
+
+/**
+ * The environment the isolated regression ran in: the one this build run
+ * started when an environment record names it, else the most recently started
+ * one.
+ */
+function pickEnvironment(
+  environments: readonly EnvironmentFact[],
+  buildRun: RunFact | null,
+): EnvironmentFact | null {
+  if (buildRun) {
+    const own = environments.filter((environment) => environment.task_id === buildRun.id);
+    const started = latestStarted(own);
+    if (started) return started;
+  }
+  return latestStarted(environments);
 }
 
 function idsOf(agents: readonly AgentFact[], name: string): ReadonlySet<string> {
@@ -175,29 +216,42 @@ function item(
  * previous candidate stale — nothing has to be told that it went stale.
  */
 export function selectCandidate(source: EvidenceSource): Candidate {
-  const pullRequest = latestPullRequest(source.pullRequests);
+  const { pullRequest, ambiguous } = pickPullRequest(source.pullRequests);
+  const buildRun = latestCompletedRun(source.runs);
   return {
     pullRequest,
+    pullRequestAmbiguous: ambiguous,
     headSha: pullRequest?.head_sha ? pullRequest.head_sha : null,
-    buildRun: latestCompletedRun(source.runs),
-    environment: latestEnvironment(source.environments),
+    buildRun,
+    environment: pickEnvironment(source.environments, buildRun),
   };
 }
 
 /**
  * The version lock: the candidate's code version is the pull request's head
- * commit, and the build it claims was made from that commit must not predate
- * the pull request's last recorded update. The platform records no commit per
- * build, so this is deliberately conservative — it may call a still-valid
- * candidate stale, but it never locks a version it cannot point at.
+ * commit, and the build it claims was made from that commit must have started
+ * after the pull request's last recorded update. The platform records no
+ * commit per build, so a build that began before the pull request moved —
+ * even one that finished after it — may have read the old head and is not
+ * allowed to lock the new one. Equal timestamps are read conservatively as
+ * unlocked: the server truncates to seconds, so a build that began in the
+ * same second the pull request moved cannot be told apart from one that began
+ * before it. The price is calling a possibly still-valid candidate stale; the
+ * price of the other direction is locking a version the build never read.
  */
 function versionLock(candidate: Candidate): EvidenceItem {
   const { pullRequest, buildRun } = candidate;
   if (!pullRequest) return item("versionLock", "no_pull_request");
+  if (candidate.pullRequestAmbiguous) {
+    return item("versionLock", "ambiguous_pull_request", { pullRequest });
+  }
   if (!pullRequest.head_sha) return item("versionLock", "no_head_sha", { pullRequest });
   if (!buildRun) return item("versionLock", "no_build_run", { pullRequest });
-  if (at(pullRequest.pr_updated_at) > at(buildRun.completed_at)) {
-    return item("versionLock", "head_moved", { pullRequest, run: buildRun });
+  const updated = at(pullRequest.pr_updated_at);
+  const started = at(buildRun.created_at);
+  if (updated > started) return item("versionLock", "head_moved", { pullRequest, run: buildRun });
+  if (updated === started) {
+    return item("versionLock", "head_unconfirmed", { pullRequest, run: buildRun });
   }
   return item("versionLock", null, { pullRequest, run: buildRun });
 }
@@ -216,22 +270,61 @@ function acceptance(statusKey: string): EvidenceItem {
   return item("acceptance", "not_reached");
 }
 
+/** The isolated regression: an environment that exists and is running. */
+function regression(environment: EnvironmentFact | null): EvidenceItem {
+  if (!environment) return item("regression", "no_environment");
+  if (environment.state !== "running") {
+    return item("regression", "environment_not_running", { environment });
+  }
+  return item("regression", null, { environment });
+}
+
+/**
+ * One role's evidence item. A run that started before the candidate build did
+ * is about an earlier version, so it never counts as this candidate's review
+ * or verification — the reason says which of the two gaps it is.
+ */
+function roleItem(
+  key: "review" | "verification",
+  runs: readonly RunFact[],
+  agentIds: ReadonlySet<string>,
+  notBefore: number | undefined,
+): EvidenceItem {
+  const run = latestCompletedRun(runs, agentIds, notBefore);
+  if (run) return item(key, null, { run });
+  const earlier = latestCompletedRun(runs, agentIds);
+  return item(key, earlier ? "run_before_build" : "no_run");
+}
+
 /** The five evidence items, in the order the panel reads them. */
 export function buildEvidence(
   source: EvidenceSource,
   candidate: Candidate,
+  options: { /** False while the workspace's agent roster has not been read. */ rolesRead?: boolean } = {},
 ): EvidenceItem[] {
-  const review = latestCompletedRun(source.runs, idsOf(source.agents, REVIEWER_AGENT_NAME));
-  const verification = latestCompletedRun(source.runs, idsOf(source.agents, QA_AGENT_NAME));
+  const rolesRead = options.rolesRead ?? true;
+  // A role's run only counts for this candidate when it began no earlier than
+  // the build it would be evidence for.
+  const notBefore = candidate.buildRun ? at(candidate.buildRun.created_at) : undefined;
+  const review = roleItem(
+    "review",
+    source.runs,
+    idsOf(source.agents, REVIEWER_AGENT_NAME),
+    notBefore,
+  );
+  const verification = roleItem(
+    "verification",
+    source.runs,
+    idsOf(source.agents, QA_AGENT_NAME),
+    notBefore,
+  );
   return [
-    item("review", review ? null : "no_run", { run: review }),
-    item("verification", verification ? null : "no_run", { run: verification }),
+    // Without the roster, "this role has no completed run" cannot be told from
+    // "this role is not in the workspace" — so neither is claimed.
+    rolesRead ? review : item("review", "roles_unread"),
+    rolesRead ? verification : item("verification", "roles_unread"),
     versionLock(candidate),
-    item(
-      "regression",
-      candidate.environment ? null : "no_environment",
-      { environment: candidate.environment },
-    ),
+    regression(candidate.environment),
     acceptance(source.statusKey),
   ];
 }

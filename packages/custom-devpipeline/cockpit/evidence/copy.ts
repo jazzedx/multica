@@ -21,12 +21,20 @@ export const EVIDENCE_COPY = {
   noCodeVersion: "关联 PR 没有记录 head SHA",
   branch: "分支",
   noBranch: "PR 没有记录分支",
-  buildRun: "构建记录",
-  noBuildRun: "没有已完成的运行记录",
+  buildRun: "构建记录（该任务最近一次已完成的运行）",
+  noBuildRun: "这个任务没有已完成的运行记录",
   environment: "部署环境",
   noEnvironment: "没有环境记录",
+  environmentStates: {
+    starting: "启动中",
+    running: "运行中",
+    exited: "已退出",
+    stopped: "已停止",
+    unreachable: "已失联",
+  } satisfies Record<string, string>,
+  unknownEnvironmentState: "状态未知",
   shaNote: "平台没有 merge commit SHA 字段，这里显示的是该 PR 的 head SHA",
-  stale: "候选构建完成之后 PR 有新提交，旧候选已失效；证据一致性按当前数据重新计算",
+  stale: "候选构建开始之后 PR 有新提交，旧候选已失效；证据一致性按当前数据重新计算",
   evidence: {
     title: "证据清单",
     missing: "未完成",
@@ -40,11 +48,16 @@ export const EVIDENCE_COPY = {
     } satisfies Record<EvidenceKey, string>,
     missingReasons: {
       no_run: "该角色在这个任务上没有已完成的运行记录",
+      roles_unread: "角色名单没有读到，无法判断该角色有没有运行记录",
+      run_before_build: "该角色最近一次完成的运行早于候选构建开始，不能算这一版的证据",
       no_pull_request: "这个任务没有关联 PR",
+      ambiguous_pull_request: "这个任务关联了多个 open PR，平台无法判断本次构建对应哪一个，未锁定版本",
       no_head_sha: "关联 PR 没有记录 head SHA",
       no_build_run: "这个任务没有已完成的运行记录可作为构建记录",
-      head_moved: "候选构建完成之后 PR 有新提交",
+      head_moved: "候选构建开始之后 PR 有新提交",
+      head_unconfirmed: "候选构建与 PR 最后一次更新在同一秒，平台无法确认构建用的是当前 head，未锁定版本",
       no_environment: "这个任务没有环境记录",
+      environment_not_running: "环境当前不在运行状态，这次回归不算通过",
       not_reached: "还没进入「人类业务验收」列",
       gate_pending: "停在「人类业务验收」门禁上，等人审批放行",
     } satisfies Record<EvidenceMissing, string>,
@@ -52,6 +65,8 @@ export const EVIDENCE_COPY = {
   trace: {
     title: "追溯链",
     unrecorded: "未记录",
+    unread: "读取失败，无法判断这一环有没有记录",
+    indistinguishable: "未记录（平台无法区分 needs 与用例）",
     baselineNote:
       "平台没有 needs 与用例实体，也不记录附件产生于哪一列：这两环读的是该任务在 AI 阶段开始之前上传的评论附件",
     rings: {
@@ -62,5 +77,6 @@ export const EVIDENCE_COPY = {
       artifact: "制品",
     } satisfies Record<TraceKey, string>,
     versions: "{count} 个版本",
+    pinnedVersion: "这一环记录的是第 {version} 版；链接打开的是最新版本",
   },
 } as const;
