@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { workspaceWorkingAgentsOptions } from "@multica/core/agents/queries";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -26,7 +26,7 @@ import { MetricsBar } from "./metrics-bar";
 import { buildPipelineMetrics } from "./metrics-model";
 import { PipelineEmptyState } from "./pipeline-empty-state";
 import { QueuePanel, type QueueRow } from "./queue-panel";
-import { devPipelineIssuesOptions } from "./queries";
+import { devPipelineIssuesOptions, invalidateDevPipelineIssues } from "./queries";
 import { StageBar } from "./stage-bar";
 import { SquadCanvas } from "./canvas/squad-canvas";
 import {
@@ -53,6 +53,7 @@ export function DevPipelineCockpitPage() {
   const wsId = useWorkspaceId();
   const userId = useAuthStore((state) => state.user?.id);
   const paths = useWorkspacePaths();
+  const qc = useQueryClient();
   const catalog = useIssueStatuses(wsId);
   const { getActorName } = useActorName();
   const updateIssue = useUpdateIssue();
@@ -190,6 +191,9 @@ export function DevPipelineCockpitPage() {
       await updateIssue.mutateAsync(
         approveRequest(pendingApproval.issueId, pendingApproval.toStatus, stopPreviousRuns),
       );
+      // The mutation patches the upstream issue caches; this page's own list is
+      // not one of them, so its refresh is explicit.
+      void invalidateDevPipelineIssues(qc, wsId, projectIds);
       setDialogOpen(false);
     } catch {
       setWriteError(COCKPIT_COPY.approve.writeError);
