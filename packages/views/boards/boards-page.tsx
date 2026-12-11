@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
-import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@multica/ui/components/ui/tabs";
 import { cn } from "@multica/ui/lib/utils";
 import {
@@ -55,6 +54,7 @@ import { TaskFilterBar } from "./task-board/task-filter-bar";
 import { issueListOptions } from "@multica/core/issues/queries";
 import { TaskSummaryStrip } from "./task-board/task-summary-strip";
 import { TaskDetailDrawer } from "./task-board/task-detail-drawer";
+import { TaskBoardSkeleton } from "./board-skeleton";
 import type { TaskBoardEntry } from "./task-board/task-board-data";
 import { buildTaskBoardEntries, computeTriageCounts, computeTriageWaitHints } from "./task-board/task-board-data";
 
@@ -310,10 +310,7 @@ export function BoardsPage() {
                   }
                 />
               ) : (
-                <div aria-hidden="true" className="space-y-3">
-                  <Skeleton className="h-10 rounded-lg" />
-                  <Skeleton className="h-80 rounded-lg" />
-                </div>
+                <TaskBoardSkeleton tab="list" />
               )
             ) : (
               <div
@@ -356,11 +353,7 @@ export function BoardsPage() {
                   }
                 />
               ) : (
-                <div aria-hidden="true" className="space-y-3">
-                  <Skeleton className="h-10 rounded-lg" />
-                  <Skeleton className="h-64 rounded-lg" />
-                  <Skeleton className="h-80 rounded-lg" />
-                </div>
+                <TaskBoardSkeleton tab="stats" />
               )
             ) : (
               <div
@@ -384,10 +377,7 @@ export function BoardsPage() {
                 }
               />
             ) : (
-              <div aria-hidden="true" className="space-y-5">
-                <Skeleton className="h-20 rounded-lg" />
-                <Skeleton className="h-80 rounded-lg" />
-              </div>
+              <TaskBoardSkeleton tab="panel" />
             )
           ) : (
             <div

@@ -459,5 +459,6 @@
   },
   "error": "Board failed to load.",
   "retry": "Retry",
-  "truncated": "Only recent activity is shown."
+  "truncated": "Only recent activity is shown.",
+  "loading": "Loading board…"
 }

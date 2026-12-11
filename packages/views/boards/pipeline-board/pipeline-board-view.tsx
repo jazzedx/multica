@@ -27,6 +27,7 @@ import type { BoardHeaderSyncState } from "../board-header-sync";
 import { TASK_BOARD_COLUMNS, columnIdForStatus } from "../task-board/columns";
 import { openBlockCopy } from "./pipeline-open-block";
 import { PipelineNoReadyPanel } from "./pipeline-no-ready-panel";
+import { PipelineBoardSkeleton } from "../board-skeleton";
 
 export function PipelineBoardView({
   onHeaderSync,
@@ -172,7 +173,7 @@ export function PipelineBoardView({
   }
 
   if (activity.isLoading) {
-    return <PipelineSkeleton />;
+    return <PipelineBoardSkeleton />;
   }
 
   if (activity.noReadyRepos) {
@@ -295,18 +296,6 @@ export function PipelineBoardView({
         <p>{t(($) => $.pipeline.footer_data_as_of, { time: footerTime })}</p>
         {activity.partial ? <p className="text-warning">{t(($) => $.truncated)}</p> : null}
       </footer>
-    </div>
-  );
-}
-
-function PipelineSkeleton() {
-  return (
-    <div className="space-y-3" aria-busy="true">
-      <div className="h-12 animate-pulse rounded-lg border bg-muted/30" />
-      <div className="h-24 animate-pulse rounded-xl border bg-muted/30" />
-      <div className="h-48 animate-pulse rounded-lg border bg-muted/30" />
-      <div className="h-56 animate-pulse rounded-xl border bg-muted/30" />
-      <div className="h-52 animate-pulse rounded-xl border bg-muted/30" />
     </div>
   );
 }
