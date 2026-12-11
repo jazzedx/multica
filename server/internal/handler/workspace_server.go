@@ -465,6 +465,7 @@ func (h *Handler) collectServerSample(ctx context.Context, s savedServer) (serve
 		v, e := h.runServer(ctx, s, string(b), serverconn.Operation{Operation: "sample"})
 		if e == nil {
 			result = v.(serverconn.Sample)
+			h.fillRelayContainers(ctx, s, string(b), &result)
 		} else {
 			var key *serverconn.HostKey
 			if errors.As(e, &key) {
@@ -490,6 +491,35 @@ func (h *Handler) collectServerSample(ctx context.Context, s savedServer) (serve
 		return result, pgx.ErrNoRows
 	}
 	return result, nil
+}
+
+// relaySampleMissingContainers reports a sample from a station built before
+// container sampling: those stations omit the containers field, which decodes
+// to nil, while every current station sends a list even when it is empty.
+func relaySampleMissingContainers(s savedServer, sample serverconn.Sample) bool {
+	return s.RelayID.Valid && s.Target.Protocol == "ssh" && sample.Containers == nil && sample.Status != "unavailable"
+}
+
+func applyRelayContainers(sample *serverconn.Sample, result serverconn.ExecResult) {
+	sample.Containers = serverconn.ParseContainerLines(result.Stdout)
+	sample.ContainersAvailable = result.ExitCode == 0
+}
+
+// fillRelayContainers reads containers from the same host when an outdated
+// relay station could not report them, so both routes show the same data.
+func (h *Handler) fillRelayContainers(ctx context.Context, s savedServer, secret string, sample *serverconn.Sample) {
+	if !relaySampleMissingContainers(s, *sample) {
+		return
+	}
+	v, e := h.runServer(ctx, s, secret, serverconn.Operation{Operation: "exec", Command: serverconn.ContainerCommand(), Timeout: 10})
+	if e != nil {
+		return
+	}
+	result, ok := v.(serverconn.ExecResult)
+	if !ok || result.TimedOut {
+		return
+	}
+	applyRelayContainers(sample, result)
 }
 
 // Claim a due target before connecting. The lease survives process crashes and

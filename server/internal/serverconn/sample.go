@@ -11,7 +11,14 @@ import (
 
 // All shell fragments are constants. Service state and sockets are read on the
 // host, so discovering listeners never opens connections to those ports.
-const sampleCommand = `LC_ALL=C; export LC_ALL; printf '\n@cpu\n'; head -1 /proc/stat; sleep 0.25; head -1 /proc/stat; printf '\n@load\n'; cat /proc/loadavg; printf '\n@memory\n'; cat /proc/meminfo; printf '\n@storage\n'; df -Pk; printf '\n@docker\n'; docker ps -a --format '{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}' 2>/dev/null && printf '\n@docker-ok\n'; printf '\n@units\n'; systemctl show --all --no-pager -p Id -p ActiveState -p SubState -p Result -p MainPID -p WatchdogUSec -p WatchdogTimestampMonotonic -p ListenStream -p ListenDatagram '*.service' && printf '\n@units-ok\n'; printf '\n@ports\n'; ss -H -lntup && printf '\n@ports-ok\n'; printf '\n@uptime\n'; cat /proc/uptime; printf '\n@end\n'`
+const containerList = `docker ps -a --format '{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}'`
+
+// ContainerCommand lists containers in the same format the sample command
+// reads. The server issues it to hosts reached through a relay station that
+// predates container sampling.
+func ContainerCommand() string { return containerList + " 2>/dev/null" }
+
+const sampleCommand = `LC_ALL=C; export LC_ALL; printf '\n@cpu\n'; head -1 /proc/stat; sleep 0.25; head -1 /proc/stat; printf '\n@load\n'; cat /proc/loadavg; printf '\n@memory\n'; cat /proc/meminfo; printf '\n@storage\n'; df -Pk; printf '\n@docker\n'; ` + containerList + ` 2>/dev/null && printf '\n@docker-ok\n'; printf '\n@units\n'; systemctl show --all --no-pager -p Id -p ActiveState -p SubState -p Result -p MainPID -p WatchdogUSec -p WatchdogTimestampMonotonic -p ListenStream -p ListenDatagram '*.service' && printf '\n@units-ok\n'; printf '\n@ports\n'; ss -H -lntup && printf '\n@ports-ok\n'; printf '\n@uptime\n'; cat /proc/uptime; printf '\n@end\n'`
 
 type Bytes struct {
 	Total int64 `json:"total_bytes"`
@@ -113,6 +120,35 @@ func containerState(status string) string {
 		}
 	}
 	return "unknown"
+}
+
+// ParseContainerLines reads the pipe-separated listing the sample command asks
+// Docker for. It always returns a list, so an available host without containers
+// is distinguishable from one whose containers could not be read.
+func ParseContainerLines(raw string) []Container {
+	containers := []Container{}
+	for _, l := range strings.Split(strings.ReplaceAll(raw, "\r", ""), "\n") {
+		if len(containers) >= maxEntries {
+			break
+		}
+		f := strings.Split(l, "|")
+		if len(f) != 4 {
+			continue
+		}
+		name := strings.TrimSpace(f[1])
+		if name == "" {
+			continue
+		}
+		status := strings.TrimSpace(f[3])
+		containers = append(containers, Container{
+			ID:     strings.TrimSpace(f[0]),
+			Name:   name,
+			Image:  strings.TrimSpace(f[2]),
+			State:  containerState(status),
+			Status: status,
+		})
+	}
+	return containers
 }
 
 func portFromUnitListen(kind, value string) (Port, bool) {
@@ -219,27 +255,7 @@ func parseSample(t Target, raw string) Sample {
 	_, s.ServicesAvailable = sec["@units-ok"]
 	_, s.PortsAvailable = sec["@ports-ok"]
 	_, s.ContainersAvailable = sec["@docker-ok"]
-	for _, l := range sec["@docker"] {
-		if len(s.Containers) >= maxEntries {
-			break
-		}
-		f := strings.Split(l, "|")
-		if len(f) != 4 {
-			continue
-		}
-		name := strings.TrimSpace(f[1])
-		if name == "" {
-			continue
-		}
-		status := strings.TrimSpace(f[3])
-		s.Containers = append(s.Containers, Container{
-			ID:     strings.TrimSpace(f[0]),
-			Name:   name,
-			Image:  strings.TrimSpace(f[2]),
-			State:  containerState(status),
-			Status: status,
-		})
-	}
+	s.Containers = ParseContainerLines(strings.Join(sec["@docker"], "\n"))
 	uptime := float64(0)
 	if f := strings.Fields(strings.Join(sec["@uptime"], " ")); len(f) > 0 {
 		uptime, _ = strconv.ParseFloat(f[0], 64)

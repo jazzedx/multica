@@ -113,3 +113,36 @@ func TestRemoteResourceBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestParseContainerLines(t *testing.T) {
+	raw := "2ed73ee16861|gitea-runner|gitea/runner:5.4.1-dind|Up 10 days\n" +
+		"broken-line\n" +
+		"||sha256:orphan|\n" +
+		"c0ffee000000|fresh|scratch|Created\n"
+	got := ParseContainerLines(raw)
+	want := []Container{
+		{ID: "2ed73ee16861", Name: "gitea-runner", Image: "gitea/runner:5.4.1-dind", State: "running", Status: "Up 10 days"},
+		{ID: "c0ffee000000", Name: "fresh", Image: "scratch", State: "created", Status: "Created"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("container %d: got %+v want %+v", i, got[i], want[i])
+		}
+	}
+	if empty := ParseContainerLines(""); empty == nil || len(empty) != 0 {
+		t.Fatalf("empty output must still report a known empty list: %+v", empty)
+	}
+}
+
+func TestContainerCommandListsEveryContainer(t *testing.T) {
+	cmd := ContainerCommand()
+	if !strings.Contains(cmd, "docker ps -a") || !strings.Contains(cmd, "{{.Names}}") {
+		t.Fatalf("container command does not list every container: %q", cmd)
+	}
+	if _, err := (Operation{Operation: "exec", Command: cmd}).validExec(), error(nil); err != nil {
+		t.Fatalf("container command is not a valid exec: %v", err)
+	}
+}
