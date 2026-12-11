@@ -6592,6 +6592,17 @@ export class ApiClient {
     return this.readVcsWebhook(await this.fetch(endpoint, { method: "POST" }), endpoint);
   }
 
+  // Re-checks a stored code host connection with the credential it acts with
+  // (its saved token, or the calling member's bound token in personal mode)
+  // and returns the account that credential authenticates as.
+  async testVCSConnection(workspaceId: string, connectionId: string): Promise<string> {
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${encodeURIComponent(connectionId)}/test`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST" });
+    return typeof raw === "object" && raw !== null && "login" in raw && typeof raw.login === "string"
+      ? raw.login
+      : "";
+  }
+
   // Lark integration
   async listLarkInstallations(workspaceId: string): Promise<ListLarkInstallationsResponse> {
     const endpoint = `/api/workspaces/${workspaceId}/lark/installations`;

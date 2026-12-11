@@ -43,7 +43,7 @@ import {
 } from "@multica/ui/components/ui/dropdown-menu";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { vcsConnectionsOptions } from "@multica/core/vcs";
-import { api } from "@multica/core/api";
+import { api, ApiError } from "@multica/core/api";
 import type { ConnectVCSResponse, VCSConnection, VCSProvider } from "@multica/core/types";
 import { useT } from "../../i18n";
 import { SettingsRow } from "./settings-layout";
@@ -91,6 +91,47 @@ export function VCSConnectionRows() {
   const [rotating, setRotating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [testing, setTesting] = useState<string | null>(null);
+  const [testResults, setTestResults] = useState<
+    Record<string, { ok: boolean; message: string }>
+  >({});
+
+  // Re-checks a stored connection with the credential it actually uses, so a
+  // rotated token reads differently from an unreachable instance.
+  async function testConnection(conn: VCSConnection) {
+    if (testing) return;
+    setTesting(conn.id);
+    setTestResults((current) => {
+      const next = { ...current };
+      delete next[conn.id];
+      return next;
+    });
+    try {
+      const login = await api.testVCSConnection(wsId, conn.id);
+      setTestResults((current) => ({
+        ...current,
+        [conn.id]: {
+          ok: true,
+          message: login
+            ? t(($) => $.vcs.connected_as, { login })
+            : t(($) => $.resources.connected),
+        },
+      }));
+    } catch (error) {
+      setTestResults((current) => ({
+        ...current,
+        [conn.id]: {
+          ok: false,
+          message:
+            error instanceof ApiError && error.status === 400 && error.message
+              ? error.message
+              : t(($) => $.resources.test_error),
+        },
+      }));
+    } finally {
+      setTesting(null);
+    }
+  }
 
   async function handleConnect() {
     if (!canManage || connecting || !instanceUrl.trim() || (!personal && !token.trim())) return;
@@ -164,7 +205,9 @@ export function VCSConnectionRows() {
 
   return (
     <>
-      {connections.map((c) => (
+      {connections.map((c) => {
+        const testResult = testResults[c.id];
+        return (
         <SettingsRow
           key={c.id}
           label={
@@ -188,6 +231,29 @@ export function VCSConnectionRows() {
           }
         >
           <div className="flex items-center gap-1">
+            {canManage ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={testing === c.id}
+                aria-busy={testing === c.id || undefined}
+                onClick={() => void testConnection(c)}
+              >
+                {t(($) => $.resources.test_connection)}
+              </Button>
+            ) : null}
+            {testResult ? (
+              <span
+                role={testResult.ok ? "status" : "alert"}
+                className={
+                  testResult.ok
+                    ? "text-caption text-success"
+                    : "text-caption text-destructive"
+                }
+              >
+                {testResult.message}
+              </span>
+            ) : null}
             {canManage ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -217,7 +283,8 @@ export function VCSConnectionRows() {
             ) : null}
           </div>
         </SettingsRow>
-      ))}
+        );
+      })}
 
       {canManage || connections.length === 0 ? (
         <SettingsRow

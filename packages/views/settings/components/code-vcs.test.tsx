@@ -7,6 +7,7 @@ const mockConnect = vi.hoisted(() => vi.fn());
 const mockUpdate = vi.hoisted(() => vi.fn());
 const mockRotate = vi.hoisted(() => vi.fn());
 const mockDelete = vi.hoisted(() => vi.fn());
+const mockTestConnection = vi.hoisted(() => vi.fn());
 const listing = vi.hoisted(() => ({
   current: {
     connections: [] as {
@@ -32,11 +33,19 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/api", () => ({
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(message: string, status: number) {
+      super(message);
+      this.status = status;
+    }
+  },
   api: {
     connectVCS: mockConnect,
     updateVCSRouting: mockUpdate,
     rotateVCSWebhook: mockRotate,
     deleteVCSConnection: mockDelete,
+    testVCSConnection: mockTestConnection,
   },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -117,6 +126,28 @@ describe("VCSConnectionRows", () => {
     await waitFor(() =>
       expect(mockConnect).toHaveBeenCalledWith("ws-1", { provider: "gitea", instance_url: "https://git.acme.dev", auth_mode: "personal" }),
     );
+  });
+
+  it("tests a connected instance with its stored credential and reports the account", async () => {
+    mockTestConnection.mockResolvedValue("probe-user");
+    listing.current.connections = [CONNECTION];
+    const user = userEvent.setup();
+    renderWithI18n(<VCSConnectionRows />);
+
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    await waitFor(() => expect(mockTestConnection).toHaveBeenCalledWith("ws-1", "vcs-1"));
+    expect(await screen.findByText("Connected as probe-user")).toBeInTheDocument();
+  });
+
+  it("surfaces a rejected token when the connection test fails", async () => {
+    const ApiError = (await import("@multica/core/api")).ApiError;
+    mockTestConnection.mockRejectedValue(new ApiError("the code host rejected the token", 400, ""));
+    listing.current.connections = [CONNECTION];
+    const user = userEvent.setup();
+    renderWithI18n(<VCSConnectionRows />);
+
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("the code host rejected the token");
   });
 
   it("does not offer copy or repository browsing on connected rows", () => {
