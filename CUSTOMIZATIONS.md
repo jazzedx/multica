@@ -238,6 +238,17 @@ so a concurrent create and backfill cannot both seed one workspace.
 `server/cmd/backfill_station_flow` seeds every workspace that already exists, in
 one transaction per workspace.
 
+Seeding itself is not in this package any more. `stationSeeds` is turned into a
+`pipeline.Declaration` — the columns in flow order, the executor of each column
+(an agent, a squad or a person), its instruction and its optional next and back
+columns — and `server/internal/custom/pipeline/` validates the declaration and
+writes it. The rules above (status-catalog lock first, key-or-name idempotency,
+archived agents reused, a same-named workflow returned untouched, a same-titled
+project kept) live there, and the nine-station rows they write are unchanged.
+A second pipeline is a second declaration, not a second copy of the seeding
+code. `pipeline` is a custom package that imports only `server/pkg/...`, so the
+dependency graph stays acyclic; `stationflow` imports it, never the reverse.
+
 The station order, the gate each station hands to, and the human-confirmation
 rule come from `agent-pipeline/agents/pipeline-lead.md`; the seeded instructions
 are a summary of the pack's agent definitions, not a replacement for them. Change
@@ -253,3 +264,7 @@ Seams in upstream files:
 | --- | --- | --- |
 | `server/internal/handler/workspace.go` | one guarded call to `h.seedStationPipeline(...)` right after `seedRequirementDefaults`, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the requirement seed and after the status seed both packages depend on. |
 | `server/internal/handler/station_seed.go` | thin adapter only: the `stationflow.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
+
+The seams are unchanged by the data-driven seeding: `station_seed.go` still
+calls `stationflow.Ensure` with the same signature, and `workspace.go` still
+makes the same one call.

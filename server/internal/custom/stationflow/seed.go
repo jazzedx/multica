@@ -15,16 +15,21 @@
 // status, agent, workflow or project whose name is taken is left exactly as it
 // is, so a member's later edit survives a re-run and an existing workspace can
 // be backfilled in place.
+//
+// This package is the pipeline's data and nothing else: it turns stationSeeds
+// into a pipeline.Declaration and hands it to server/internal/custom/pipeline,
+// which owns validation and the writes. A new pipeline is a new declaration,
+// not a copy of the seeding code.
 package stationflow
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/pipeline"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -58,20 +63,13 @@ const (
 	statusCategoryStarted = "started"
 	statusCategoryDone    = "done"
 
-	handlerTypeAgent  = "agent"
-	handlerTypeMember = "member"
+	// The handler types the workflow stores, named here so this package's own
+	// tests can assert on them without reaching into the engine.
+	handlerTypeAgent  = pipeline.ExecutorAgent
+	handlerTypeMember = pipeline.ExecutorMember
 
-	actorTypeMember = "member"
-
-	// agentRuntimeMode is the mode a seeded agent records. The stations run
-	// wherever the workspace's own agents run; the mode only has to be one the
-	// agent table accepts.
-	agentRuntimeMode = "local"
 	// agentDescriptionLimit is the agent table's cap on description length.
 	agentDescriptionLimit = 255
-
-	projectStatus   = "planned"
-	projectPriority = "none"
 )
 
 // stationSeed is one station and the gate it hands to. The station is staffed
@@ -336,19 +334,8 @@ var stationSeeds = []stationSeed{
 // find there once the last gate is confirmed.
 const releasedStep = "九个工位与九道门禁全部通过，需求已发布；复盘改进项已回流到对应工位跟踪。"
 
-// stepHandler is who an issue entering a column is handed to, in the shape the
-// workflow stores.
-type stepHandler struct {
-	Type string `json:"type"`
-	ID   string `json:"id"`
-}
-
-// workflowStep is one stored column of a workflow.
-type workflowStep struct {
-	StatusKey    string      `json:"status_key"`
-	Handler      stepHandler `json:"handler"`
-	Instructions string      `json:"instructions"`
-}
+// workflowStep is one stored column of a workflow, as pipeline writes it.
+type workflowStep = pipeline.StoredStep
 
 // statusSeed is one status column seeding creates: a station, a gate, or the
 // terminal column.
@@ -360,36 +347,22 @@ type statusSeed struct {
 	Description string
 }
 
-// statusSeeds is every column the pipeline needs, in flow order. The workbench
-// leaves the platform's built-in statuses out of the chain, so the pipeline
-// owns all of these.
+// statusSeeds is every column the pipeline needs, in flow order, read back off
+// the declaration seeding writes. The workbench leaves the platform's built-in
+// statuses out of the chain, so the pipeline owns all of these.
 func statusSeeds() []statusSeed {
-	seeds := make([]statusSeed, 0, len(stationSeeds)*2+1)
-	for _, station := range stationSeeds {
-		seeds = append(seeds,
-			statusSeed{
-				Key:         stationKey(station.Number),
-				Name:        station.Name,
-				Category:    statusCategoryStarted,
-				Color:       stationColor,
-				Description: station.Work,
-			},
-			statusSeed{
-				Key:         gateKey(station.Number),
-				Name:        station.GateName,
-				Category:    statusCategoryStarted,
-				Color:       gateColor,
-				Description: station.GateCheck,
-			},
-		)
+	columns := declaration().Columns
+	seeds := make([]statusSeed, 0, len(columns))
+	for _, column := range columns {
+		seeds = append(seeds, statusSeed{
+			Key:         column.Key,
+			Name:        column.Name,
+			Category:    column.Category,
+			Color:       column.Color,
+			Description: column.Description,
+		})
 	}
-	return append(seeds, statusSeed{
-		Key:         ReleasedStatusKey,
-		Name:        "已发布",
-		Category:    statusCategoryDone,
-		Color:       releasedColor,
-		Description: releasedStep,
-	})
+	return seeds
 }
 
 func stationKey(number int) string { return fmt.Sprintf("station_%d", number) }
@@ -411,249 +384,116 @@ type Store interface {
 
 var _ Store = (*db.Queries)(nil)
 
+// pipelineStore adapts this package's Store to pipeline.Store. The nine-station
+// pipeline staffs no squad, so pipeline never reaches the squad queries and the
+// methods below only exist to satisfy the interface.
+type pipelineStore struct{ Store }
+
+var errNoSquadQueries = errors.New("this store does not implement the squad queries")
+
+func (pipelineStore) ListSquads(context.Context, pgtype.UUID) ([]db.Squad, error) {
+	return nil, errNoSquadQueries
+}
+
+func (pipelineStore) CreateSquad(context.Context, db.CreateSquadParams) (db.Squad, error) {
+	return db.Squad{}, errNoSquadQueries
+}
+
+func (pipelineStore) ListSquadMembers(context.Context, pgtype.UUID) ([]db.SquadMember, error) {
+	return nil, errNoSquadQueries
+}
+
+func (pipelineStore) AddSquadMember(context.Context, db.AddSquadMemberParams) (db.SquadMember, error) {
+	return db.SquadMember{}, errNoSquadQueries
+}
+
 // Ensure seeds the nine-station pipeline into one workspace. ownerID is the
 // member every gate column is handed to: the workspace owner at creation time,
 // or the owner a backfill pass found.
 //
-// It runs inside the caller's transaction and takes the status-catalog lock
-// first, so a concurrent create and backfill cannot both seed the same
-// workspace. What already exists is left alone: a workspace that renamed a
-// station, re-pointed a gate or dropped the project keeps that.
+// It runs inside the caller's transaction and leaves what a workspace already
+// has alone: a workspace that renamed a station, re-pointed a gate or dropped
+// the project keeps that.
 func Ensure(ctx context.Context, q Store, workspaceID, ownerID pgtype.UUID) error {
-	if err := q.LockIssueStatusCatalog(ctx, workspaceID); err != nil {
-		return fmt.Errorf("lock issue status catalog: %w", err)
-	}
-	if err := ensureStatuses(ctx, q, workspaceID); err != nil {
-		return err
-	}
-	agentIDs, err := ensureAgents(ctx, q, workspaceID, ownerID)
-	if err != nil {
-		return err
-	}
-	workflow, err := ensureWorkflow(ctx, q, workspaceID, ownerID, agentIDs)
-	if err != nil {
-		return err
-	}
-	return ensureProject(ctx, q, workspaceID, ownerID, workflow)
+	return pipeline.Ensure(ctx, pipelineStore{q}, workspaceID, ownerID, declaration())
 }
 
-// sameName compares catalog names the way a member reads them, so a workspace
-// that already has "开发" is not seeded a second "开发".
-func sameName(a, b string) bool {
-	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
-}
-
-// ensureStatuses creates the columns the pipeline is missing. A key that exists
-// is kept even when its name changed, and a name that another key already holds
-// is skipped: the status catalog is unique on both, so creating either would
-// fail, and a member's own status wins over a seeded one.
-func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID) error {
-	existing, err := q.ListIssueStatusEntries(ctx, db.ListIssueStatusEntriesParams{
-		WorkspaceID:     workspaceID,
-		IncludeArchived: true,
-	})
-	if err != nil {
-		return fmt.Errorf("list issue statuses: %w", err)
-	}
-	keys := make(map[string]bool, len(existing))
-	names := make(map[string]bool, len(existing))
-	for _, row := range existing {
-		keys[row.Key] = true
-		names[strings.ToLower(strings.TrimSpace(row.Name))] = true
-	}
-	for _, seed := range statusSeeds() {
-		if keys[seed.Key] || names[strings.ToLower(seed.Name)] {
-			continue
-		}
-		if _, err := q.CreateIssueStatusEntry(ctx, db.CreateIssueStatusEntryParams{
-			WorkspaceID: workspaceID,
-			Key:         seed.Key,
-			Name:        seed.Name,
-			Description: seed.Description,
-			Category:    seed.Category,
-			Color:       seed.Color,
-			Icon:        "",
-		}); err != nil {
-			return fmt.Errorf("create status %q: %w", seed.Key, err)
-		}
-		keys[seed.Key] = true
-		names[strings.ToLower(seed.Name)] = true
-	}
-	return nil
-}
-
-// ensureAgents creates the station agents the workspace lacks and returns every
-// station's agent id, by station name. Archived agents are listed too: the
-// roster is unique on the name, so an archived row still owns it and the
-// workflow has to point at that row rather than fail on a duplicate.
-func ensureAgents(ctx context.Context, q Store, workspaceID, ownerID pgtype.UUID) (map[string]pgtype.UUID, error) {
-	existing, err := q.ListAllAgents(ctx, workspaceID)
-	if err != nil {
-		return nil, fmt.Errorf("list agents: %w", err)
-	}
-	byName := make(map[string]pgtype.UUID, len(existing))
-	for _, row := range existing {
-		byName[strings.ToLower(strings.TrimSpace(row.Name))] = row.ID
-	}
-	ids := make(map[string]pgtype.UUID, len(stationSeeds))
-	for _, station := range stationSeeds {
-		key := strings.ToLower(station.Agent)
-		if id, ok := byName[key]; ok {
-			ids[station.Agent] = id
-			continue
-		}
-		created, err := q.CreateAgent(ctx, db.CreateAgentParams{
-			WorkspaceID:          workspaceID,
-			Name:                 station.Agent,
-			Description:          truncateRunes(station.AgentBrief, agentDescriptionLimit),
-			RuntimeMode:          agentRuntimeMode,
-			RuntimeConfig:        []byte(`{}`),
-			Visibility:           "workspace",
-			MaxConcurrentTasks:   1,
-			OwnerID:              ownerID,
-			Instructions:         station.AgentInstructions,
-			CustomEnv:            []byte(`{}`),
-			CustomArgs:           []byte(`[]`),
-			ConversationStarters: []byte(`[]`),
-			PermissionMode:       "private",
-		})
-		if err != nil {
-			return nil, fmt.Errorf("create agent %q: %w", station.Agent, err)
-		}
-		byName[key] = created.ID
-		ids[station.Agent] = created.ID
-	}
-	return ids, nil
-}
-
-// truncateRunes cuts s to at most limit runes without splitting one, because
-// the agent table counts characters, not bytes.
-func truncateRunes(s string, limit int) string {
-	runes := []rune(strings.TrimSpace(s))
-	if len(runes) <= limit {
-		return string(runes)
-	}
-	return string(runes[:limit])
-}
-
-// ensureWorkflow creates the pipeline workflow and returns it. A workflow of the
-// same name is returned untouched: its columns, handlers and instructions are
-// what a member made of them, and a re-run must not undo that.
-func ensureWorkflow(
-	ctx context.Context,
-	q Store,
-	workspaceID, ownerID pgtype.UUID,
-	agentIDs map[string]pgtype.UUID,
-) (db.IssueWorkflow, error) {
-	existing, err := q.ListIssueWorkflows(ctx, workspaceID)
-	if err != nil {
-		return db.IssueWorkflow{}, fmt.Errorf("list issue workflows: %w", err)
-	}
-	for _, row := range existing {
-		if sameName(row.Name, WorkflowName) {
-			return row, nil
-		}
-	}
-	steps, err := encodeSteps(ownerID, agentIDs)
-	if err != nil {
-		return db.IssueWorkflow{}, err
-	}
-	created, err := q.CreateIssueWorkflow(ctx, db.CreateIssueWorkflowParams{
-		WorkspaceID:      workspaceID,
-		Name:             WorkflowName,
-		Description:      WorkflowDescription,
-		InitialStatusKey: InitialStatusKey,
-		Steps:            steps,
-		OwnerID:          ownerID,
-	})
-	if err != nil {
-		return db.IssueWorkflow{}, fmt.Errorf("create workflow %q: %w", WorkflowName, err)
-	}
-	return created, nil
-}
-
-// encodeSteps lays the columns out in flow order: a station, its gate, the next
-// station, and the released column at the end.
+// declaration is the nine-station pipeline as data: each station column, the
+// gate that confirms it, and the terminal column the last gate hands to. It is
+// the only thing this package owns; pipeline validates it and writes it.
 //
 // The trailing column is not decoration. The workbench reads a person-handled
-// column as a gate only when an agent handles the column after it
-// (gateIndexes in server/internal/custom/workbench/facts.go), so without a
-// column past gate 9 the last gate would read as a station and the pipeline
-// would show eight gates.
-func encodeSteps(ownerID pgtype.UUID, agentIDs map[string]pgtype.UUID) ([]byte, error) {
-	steps := make([]workflowStep, 0, len(stationSeeds)*2+1)
+// column as a gate only when an agent handles the column after it (gateIndexesOf
+// in packages/custom-requirements/collab/workflow.ts), so without a column past
+// gate 9 the last gate would read as a station and the pipeline would show
+// eight gates.
+func declaration() pipeline.Declaration {
+	columns := make([]pipeline.Column, 0, len(stationSeeds)*2+1)
 	for _, station := range stationSeeds {
-		agentID, ok := agentIDs[station.Agent]
-		if !ok {
-			return nil, fmt.Errorf("station %d has no agent %q", station.Number, station.Agent)
-		}
-		steps = append(steps,
-			workflowStep{
-				StatusKey:    stationKey(station.Number),
-				Handler:      stepHandler{Type: handlerTypeAgent, ID: uuidText(agentID)},
+		columns = append(columns,
+			pipeline.Column{
+				Key:          stationKey(station.Number),
+				Name:         station.Name,
+				Category:     statusCategoryStarted,
+				Color:        stationColor,
+				Description:  station.Work,
 				Instructions: station.Work,
+				Executor: pipeline.Executor{
+					Kind: pipeline.ExecutorAgent,
+					Agent: pipeline.Agent{
+						Name:         station.Agent,
+						Brief:        station.AgentBrief,
+						Instructions: station.AgentInstructions,
+					},
+				},
 			},
-			workflowStep{
-				StatusKey:    gateKey(station.Number),
-				Handler:      stepHandler{Type: handlerTypeMember, ID: uuidText(ownerID)},
+			pipeline.Column{
+				Key:          gateKey(station.Number),
+				Name:         station.GateName,
+				Category:     statusCategoryStarted,
+				Color:        gateColor,
+				Description:  station.GateCheck,
 				Instructions: station.GateCheck,
+				Executor:     pipeline.Executor{Kind: pipeline.ExecutorMember},
 			},
 		)
 	}
 	last := stationSeeds[len(stationSeeds)-1]
-	released, ok := agentIDs[last.Agent]
-	if !ok {
-		return nil, fmt.Errorf("terminal column has no agent %q", last.Agent)
-	}
-	steps = append(steps, workflowStep{
-		StatusKey:    ReleasedStatusKey,
-		Handler:      stepHandler{Type: handlerTypeAgent, ID: uuidText(released)},
+	columns = append(columns, pipeline.Column{
+		Key:          ReleasedStatusKey,
+		Name:         "已发布",
+		Category:     statusCategoryDone,
+		Color:        releasedColor,
+		Description:  releasedStep,
 		Instructions: releasedStep,
+		Executor: pipeline.Executor{
+			Kind: pipeline.ExecutorAgent,
+			Agent: pipeline.Agent{
+				Name:         last.Agent,
+				Brief:        last.AgentBrief,
+				Instructions: last.AgentInstructions,
+			},
+		},
 	})
-	encoded, err := json.Marshal(steps)
-	if err != nil {
-		return nil, fmt.Errorf("encode workflow steps: %w", err)
+	return pipeline.Declaration{
+		WorkflowName:        WorkflowName,
+		WorkflowDescription: WorkflowDescription,
+		ProjectTitle:        ProjectTitle,
+		ProjectDescription:  ProjectDescription,
+		InitialStatusKey:    InitialStatusKey,
+		Columns:             columns,
 	}
-	return encoded, nil
 }
 
+// truncateRunes cuts s to at most limit runes without splitting one, because
+// the agent table counts characters, not bytes. Seeding goes through pipeline,
+// which owns the rule; this stays for the package's own tests.
+func truncateRunes(s string, limit int) string {
+	return pipeline.TruncateRunes(s, limit)
+}
+
+// uuidText renders an id the way a workflow step stores it. Seeding goes
+// through pipeline; this stays for the package's own tests.
 func uuidText(id pgtype.UUID) string {
-	return uuid.UUID(id.Bytes).String()
-}
-
-// ensureProject creates the project that binds the workflow to new issues. A
-// project of the same title is kept as it is — its own workflow binding is a
-// person's choice, and an issue outside this project falls back to the
-// workspace's requirement flow.
-func ensureProject(
-	ctx context.Context,
-	q Store,
-	workspaceID, ownerID pgtype.UUID,
-	workflow db.IssueWorkflow,
-) error {
-	existing, err := q.ListProjects(ctx, db.ListProjectsParams{
-		WorkspaceID:     workspaceID,
-		IncludeArchived: true,
-	})
-	if err != nil {
-		return fmt.Errorf("list projects: %w", err)
-	}
-	for _, row := range existing {
-		if sameName(row.Title, ProjectTitle) {
-			return nil
-		}
-	}
-	if _, err := q.CreateProject(ctx, db.CreateProjectParams{
-		WorkspaceID: workspaceID,
-		Title:       ProjectTitle,
-		Description: pgtype.Text{String: ProjectDescription, Valid: true},
-		Status:      projectStatus,
-		Priority:    projectPriority,
-		WorkflowID:  workflow.ID,
-		CreatorType: pgtype.Text{String: actorTypeMember, Valid: true},
-		CreatorID:   ownerID,
-	}); err != nil {
-		return fmt.Errorf("create project %q: %w", ProjectTitle, err)
-	}
-	return nil
+	return pipeline.UUIDText(id)
 }
