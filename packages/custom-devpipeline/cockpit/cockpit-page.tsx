@@ -27,6 +27,7 @@ import { PipelineEmptyState } from "./pipeline-empty-state";
 import { QueuePanel, type QueueRow } from "./queue-panel";
 import { devPipelineIssuesOptions } from "./queries";
 import { StageBar } from "./stage-bar";
+import { SquadCanvas } from "./canvas/squad-canvas";
 import {
   buildStageCounts,
   findDevPipelineWorkflow,
@@ -242,6 +243,13 @@ export function DevPipelineCockpitPage() {
             <>
               <MetricsBar metrics={metrics} />
               <StageBar counts={counts} selectedStageKey={selectedRow?.stageKey ?? null} />
+              <SquadCanvas
+                wsId={wsId}
+                issueId={selected?.issue.id ?? null}
+                statusKey={selected?.issue.status ?? null}
+                workflow={workflow}
+                labelOf={catalog.labelOf}
+              />
               <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
                 <QueuePanel
                   rows={rows}
