@@ -34,6 +34,7 @@
     "columns": {
       "name": "Nombre",
       "harness": "CLI",
+      "cli_version": "Versión de CLI",
       "agents": "Agentes",
       "workload": "Carga",
       "status": "Estado"

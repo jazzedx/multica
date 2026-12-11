@@ -101,6 +101,7 @@ import {
   useHealthLabel,
 } from "./shared";
 import { useT, useTimeAgo } from "../../i18n";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 
 export interface RuntimesPageProps {
   /** Desktop-only daemon id used to identify this device. */
@@ -367,6 +368,12 @@ export function RuntimesPage({
           ) : row.kind === "qoder" ? (
             <CollectionEmptyValue />
           ) : null,
+      },
+      {
+        key: "cli_version",
+        header: t(($) => $.page.columns.cli_version),
+        width: 112,
+        cell: (row) => <RuntimeCliVersionCell row={row} />,
       },
       {
         key: "agents",
@@ -810,6 +817,21 @@ function WorkloadText({
     <span className="truncate tabular-nums text-foreground">
       {t(($) => $.machine.metrics.workload_hint, { running, queued })}
     </span>
+  );
+}
+
+// The daemon CLI version a machine reports — one value per machine, since
+// every runtime on it runs the same bundled `multica` CLI. The machine's
+// detail header already shows it; this column lets a whole workspace compare
+// versions at a glance and spot machines stuck on an old CLI.
+function RuntimeCliVersionCell({ row }: { row: RuntimeRow }) {
+  if (row.kind !== "machine") return null;
+  const version = row.machine.cliVersion;
+  if (!version) return <CollectionEmptyValue />;
+  return (
+    <TruncatedTooltip content={version}>
+      <span className="truncate font-mono">{version}</span>
+    </TruncatedTooltip>
   );
 }
 

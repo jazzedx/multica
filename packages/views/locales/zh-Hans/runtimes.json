@@ -34,6 +34,7 @@
     "columns": {
       "name": "名称",
       "harness": "CLI",
+      "cli_version": "CLI 版本",
       "agents": "智能体",
       "workload": "负载",
       "status": "状态"
