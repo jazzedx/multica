@@ -28,6 +28,7 @@ export type RouteIconName =
   | "FolderKanban"
   | "Layers"
   | "Zap"
+  | "Workflow"
   | "Bot"
   | "Users"
   | "BarChart3"
@@ -54,6 +55,7 @@ export type NavLabelKey =
   | "overview"
   | "projects"
   | "views"
+  | "requirements"
   | "autopilots"
   | "agents"
   | "squads"
@@ -73,6 +75,7 @@ export type WorkspacePageKey =
   | "overview"
   | "projects"
   | "views"
+  | "requirements"
   | "autopilots"
   | "agents"
   | "squads"
@@ -104,6 +107,7 @@ export const WORKSPACE_PAGES: Record<WorkspacePageKey, WorkspacePage> = {
   overview: { segment: "overview", icon: "LayoutDashboard", navKey: "overview" },
   projects: { segment: "projects", icon: "FolderKanban", navKey: "projects" },
   views: { segment: "views", icon: "Layers", navKey: "views" },
+  requirements: { segment: "requirements", icon: "Workflow", navKey: "requirements" },
   autopilots: { segment: "autopilots", icon: "Zap", navKey: "autopilots" },
   agents: { segment: "agents", icon: "Bot", navKey: "agents" },
   squads: { segment: "squads", icon: "Users", navKey: "squads" },

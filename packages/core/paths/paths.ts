@@ -104,6 +104,12 @@ function workspaceScoped(slug: string) {
     myIssues: () => `${ws}/my-issues`,
     myAgents: () => `${ws}/my-issues?scope=${MY_AGENTS_SCOPE}`,
     views: () => `${ws}/views`,
+    // Custom requirement pipeline (fork). Upstream nav links to these pages
+    // without importing a custom package; the custom pages build the same
+    // addresses, so both sides read one path.
+    requirements: () => `${ws}/requirements/pipeline`,
+    requirementWorkbench: (issueId: string) =>
+      `${ws}/requirements/collab/${encode(issueId)}`,
     runtimes: () => `${ws}/runtimes`,
     runtimeDetail: (id: string) => `${ws}/runtimes/${encode(id)}`,
     runtimeSettings: (machineId: string, runtimeId: string) =>

@@ -202,3 +202,54 @@ Seams in upstream files:
 
 The entry deliberately does not touch `packages/views` internals beyond the
 slot: the launch logic, idempotency marker and copy live in the custom package.
+
+
+## server/internal/custom/stationflow (CUST-7, nine-station pipeline)
+
+`agent-pipeline/` is a CodeBuddy team pack: nine stations, nine gates, run from
+inside the IDE with `hooks/gate.py` keeping the gate records in
+`gates/G{n}.json`. This package is the same pipeline expressed as platform data,
+so the requirement workbench draws it and the platform — not a hook script — is
+what stops an issue at a gate.
+
+Seeding creates, per workspace:
+
+- 19 status columns: `station_1`…`station_9` (`started`, blue) each followed by
+  `gate_1`…`gate_9` (`started`, grey), plus `released` (`done`, green). None of
+  them is a built-in status, so the workbench keeps every column on the main
+  chain.
+- 9 agents (`Researcher`, `ProductAnalyst`, `PRDWriter`, `Designer`, `Architect`,
+  `Splitter`, `Developer`, `Tester`, `Releaser`) whose `instructions` are the
+  condensed form of `agent-pipeline/agents/*.md`: what the station produces, what
+  it must leave to a person, and that it must never advance a gate itself.
+- One workflow, `人机协作研发流水线`, whose `steps` alternate agent column and
+  member column and end with `released`. The trailing column is not decoration:
+  `gateIndexesOf` in `packages/custom-requirements/collab/workflow.ts` reads a
+  member-handled column as a gate only when an agent handles the column after it,
+  so without a column past gate 9 the last gate would render as a station.
+- One project, `人机协作研发流水线`, bound to that workflow. `project.workflow_id`
+  is how an issue finds its flow; an issue outside the project falls back to the
+  workspace's requirement flow.
+
+Seeding is idempotent and additive, in the same style as CUST-5: a status, agent,
+workflow or project whose key or name already exists is left exactly as it is, so
+a member's later edit survives a re-run. It takes the status-catalog lock first,
+so a concurrent create and backfill cannot both seed one workspace.
+`server/cmd/backfill_station_flow` seeds every workspace that already exists, in
+one transaction per workspace.
+
+The station order, the gate each station hands to, and the human-confirmation
+rule come from `agent-pipeline/agents/pipeline-lead.md`; the seeded instructions
+are a summary of the pack's agent definitions, not a replacement for them. Change
+the two together.
+
+This is data only: the workbench UI on `main` is the project-bound pipeline
+(MULT-41~47), which resolves a project's workflow the same way, so a seeded
+project's nine stations render without any collab code from this branch.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/workspace.go` | one guarded call to `h.seedStationPipeline(...)` right after `seedRequirementDefaults`, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the requirement seed and after the status seed both packages depend on. |
+| `server/internal/handler/station_seed.go` | thin adapter only: the `stationflow.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |

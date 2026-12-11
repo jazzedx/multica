@@ -19,7 +19,8 @@ import { inboxTabFromParam } from "../../inbox/components/inbox-view";
 import { IssueContextMenuProvider } from "../../issues/actions";
 import { useIssueViewActions } from "../../issue-views/use-view-actions";
 import { useT } from "../../i18n";
-import { PanelBody, PanelHeader, isPathWithin } from "../panel-nav";
+import { Workflow } from "@multica/ui/icons";
+import { PanelBody, PanelHeader, PanelLink, PanelList, isPathWithin } from "../panel-nav";
 import { INBOX_LIST, InboxSection, useInboxSectionRows } from "./inbox-section";
 import { PinnedSection, usePanelPins } from "./pinned-section";
 import { useKeptActiveItem } from "./sidebar-tree";
@@ -255,6 +256,17 @@ export function WorkPanel() {
               litSource={litSource}
               actions={viewActions}
             />
+          )}
+
+          {wsId && (
+            <PanelList className="mt-5">
+              <PanelLink
+                href={p.requirements()}
+                label={t(($) => $.nav.requirements)}
+                active={isPathWithin(pathname, p.requirements())}
+                icon={<Workflow className="size-4" />}
+              />
+            </PanelList>
           )}
 
           {wsId && (

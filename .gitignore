@@ -63,6 +63,10 @@ apps/web/test-results/
 # local settings
 .claude/
 .tool-versions
+# Assistant scratch: browser-debug dumps, local memory, one-off scripts.
+.playwright-cli/
+.workbuddy-ai/
+.scratch/
 
 # feature tracking
 _features/

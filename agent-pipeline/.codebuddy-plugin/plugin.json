@@ -1,0 +1,57 @@
+{
+  "name": "human-agent-pipeline",
+  "version": "1.0.0",
+  "description": "九工位人机协作研发流水线：智能体先行产出草稿与校验结果，人在门禁确认后放行",
+  "author": { "name": "pipeline-owner", "email": "pipeline@example.com" },
+  "agents": [
+    "./agents/pipeline-lead.md",
+    "./agents/w1-research.md",
+    "./agents/w2-product-analysis.md",
+    "./agents/w3-prd.md",
+    "./agents/w4-ued.md",
+    "./agents/w5-architecture.md",
+    "./agents/w6-split.md",
+    "./agents/w7-develop.md",
+    "./agents/w8-test.md",
+    "./agents/w9-release.md"
+  ],
+  "expertType": "team",
+  "agentName": "pipeline-lead",
+  "teamInfo": {
+    "leadAgent": "pipeline-lead",
+    "memberAgents": [
+      "w1-research",
+      "w2-product-analysis",
+      "w3-prd",
+      "w4-ued",
+      "w5-architecture",
+      "w6-split",
+      "w7-develop",
+      "w8-test",
+      "w9-release"
+    ]
+  },
+  "displayName": { "en": "Human-Agent Pipeline", "zh": "人机协作研发流水线" },
+  "profession": { "en": "R&D Delivery Pipeline", "zh": "研发交付流水线" },
+  "displayDescription": {
+    "en": "Nine workstations with agent drafts and human gates",
+    "zh": "九工位，智能体产出草稿，人在门禁确认后放行"
+  },
+  "members": [
+    { "id": "pipeline-lead", "name": { "en": "Lead", "zh": "主理人" }, "profession": { "en": "Orchestrator", "zh": "统筹" }, "role": "lead" },
+    { "id": "w1-research", "name": { "en": "Researcher", "zh": "调研员" }, "profession": { "en": "Requirement Research", "zh": "需求调研" }, "role": "member" },
+    { "id": "w2-product-analysis", "name": { "en": "Product Analyst", "zh": "产品分析师" }, "profession": { "en": "Product Analysis", "zh": "产品分析" }, "role": "member" },
+    { "id": "w3-prd", "name": { "en": "PRD Writer", "zh": "PRD 撰写" }, "profession": { "en": "PRD Authoring", "zh": "PRD 定稿" }, "role": "member" },
+    { "id": "w4-ued", "name": { "en": "UED Designer", "zh": "交互视觉" }, "profession": { "en": "Interaction & Visual Design", "zh": "交互视觉设计" }, "role": "member" },
+    { "id": "w5-architecture", "name": { "en": "Architect", "zh": "架构师" }, "profession": { "en": "Architecture & Contract", "zh": "架构与契约" }, "role": "member" },
+    { "id": "w6-split", "name": { "en": "Splitter", "zh": "拆分排期" }, "profession": { "en": "Task Split & Scheduling", "zh": "任务拆分与排期" }, "role": "member" },
+    { "id": "w7-develop", "name": { "en": "Developer", "zh": "开发工程师" }, "profession": { "en": "Implementation", "zh": "开发实现" }, "role": "member" },
+    { "id": "w8-test", "name": { "en": "Tester", "zh": "测试工程师" }, "profession": { "en": "Test & Integration", "zh": "测试联调" }, "role": "member" },
+    { "id": "w9-release", "name": { "en": "Releaser", "zh": "发布运维" }, "profession": { "en": "Release & Retro", "zh": "发布与复盘" }, "role": "member" }
+  ],
+  "quickPrompts": [
+    "按九工位流水线推进 {需求名称}，从工位1调研开始",
+    "从工位3 PRD 生成校验开始，输入产品方案：{内容}",
+    "只做工位6任务拆分与工位8测试用例生成，输入 PRD：{路径}"
+  ]
+}
