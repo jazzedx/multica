@@ -75,18 +75,26 @@ export type AgentColumnKey =
   | "created";
 
 /** Model stays on by default — comparing which model each agent runs is a
- *  core use of the list (GitHub #9500). Owner, access and created are opt-in
- *  so the default columns fit a 1280px window without horizontal scrolling;
- *  owner is also constant in the default "mine" scope. */
+ *  core use of the list (GitHub #9500). Owner is on by default too: once the
+ *  list is not scoped to "mine" (e.g. "All agents"), owner is the column that
+ *  tells several agents apart. Access and created stay opt-in so the default
+ *  columns fit a 1280px window without horizontal scrolling. */
 export const AGENT_DEFAULT_HIDDEN_COLUMNS: AgentColumnKey[] = [
+  "access",
+  "created",
+];
+
+/** The v2 default (owner, access and created hidden), kept only so the v2 → v3
+ *  migration can recognise a payload the user never customised. */
+const V2_DEFAULT_HIDDEN_COLUMNS: AgentColumnKey[] = [
   "owner",
   "access",
   "created",
 ];
 
 /** Persist schema version. v0 hid the model column by default; v1 shows it;
- *  v2 also hides owner and access by default. */
-const AGENT_VIEW_STORE_VERSION = 2;
+ *  v2 also hid owner and access by default; v3 shows owner by default. */
+const AGENT_VIEW_STORE_VERSION = 3;
 
 export interface AgentsViewState
   extends CollectionViewCore<AgentSortField, AgentColumnKey, AgentListFilters> {
@@ -108,6 +116,8 @@ export const useAgentsViewStore = createCollectionViewStore<
   // on, so un-hide it once; the user can re-hide it from the Display panel.
   // v1 → v2: a payload still on the v1 default (only "created" hidden) moves
   // to the new default; any other column choice is the user's and stays.
+  // v2 → v3: owner went from hidden to shown by default, so a payload still
+  // on the exact v2 default moves to the v3 default; any other choice stays.
   // Other persisted prefs pass through untouched.
   migrate: (persisted, version) => {
     let p = (persisted ?? {}) as Partial<AgentsViewState>;
@@ -121,6 +131,16 @@ export const useAgentsViewStore = createCollectionViewStore<
       p.hiddenColumns[0] === "created"
     ) {
       p = { ...p, hiddenColumns: [...AGENT_DEFAULT_HIDDEN_COLUMNS] };
+    }
+    if (version < 3 && Array.isArray(p.hiddenColumns)) {
+      const onV2Default =
+        p.hiddenColumns.length === 3 &&
+        V2_DEFAULT_HIDDEN_COLUMNS.every((key) =>
+          p.hiddenColumns?.includes(key),
+        );
+      if (onV2Default) {
+        p = { ...p, hiddenColumns: [...AGENT_DEFAULT_HIDDEN_COLUMNS] };
+      }
     }
     return p;
   },
