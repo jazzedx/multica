@@ -22,6 +22,8 @@ fi
 echo "==> Building ${VERSION} (${COMMIT})"
 docker compose "${build[@]}" build backend frontend
 echo "==> Restarting backend and frontend"
-docker compose -f docker-compose.selfhost.yml -f docker-compose.vertex-harness.yml up -d --no-build backend frontend
+# Postgres predates this Compose project here, so a dependency restart would
+# collide with its container name; only the two services this build replaces.
+docker compose -f docker-compose.selfhost.yml -f docker-compose.vertex-harness.yml up -d --no-build --no-deps backend frontend
 bash scripts/selfhost-wait.sh build || true
 curl -fsS http://127.0.0.1:13080/health && echo
