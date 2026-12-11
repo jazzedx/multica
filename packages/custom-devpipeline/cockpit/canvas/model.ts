@@ -105,6 +105,18 @@ export interface CanvasSource {
 
 const PIPELINE_COLUMNS: ReadonlySet<string> = new Set(DEV_PIPELINE_COLUMNS);
 
+/**
+ * Epoch milliseconds of a wire timestamp; 0 when there is none to read.
+ *
+ * Timestamps are compared as numbers, never as text: Go's `time.Time` JSON
+ * omits an all-zero fraction, so `…:00Z` and `…:00.500Z` are the same second
+ * in two spellings, and the one that is later in time sorts first as text.
+ */
+function timeMs(value: string | null | undefined): number {
+  const parsed = Date.parse(value ?? "");
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
 /** Run states that mean the work has not finished yet. */
 const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
   "queued",
@@ -134,14 +146,14 @@ function columnChanges(timeline: readonly TimelineEntry[]): { at: string; status
       const to = entry.details?.to;
       return typeof to === "string" ? [{ at: entry.created_at, status: to }] : [];
     })
-    .sort((a, b) => a.at.localeCompare(b.at));
+    .sort((a, b) => timeMs(a.at) - timeMs(b.at));
 }
 
 /** The column the issue was on at a moment, or null before its first change. */
 function statusAt(changes: readonly { at: string; status: string }[], at: string): string | null {
   let status: string | null = null;
   for (const change of changes) {
-    if (change.at > at) break;
+    if (timeMs(change.at) > timeMs(at)) break;
     status = change.status;
   }
   return status;
@@ -170,7 +182,7 @@ function nodeId(kind: CanvasNodeKind, refId: string): string {
 }
 
 function newestFirst(runs: readonly AgentTask[]): AgentTask[] {
-  return [...runs].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return [...runs].sort((a, b) => timeMs(b.created_at) - timeMs(a.created_at));
 }
 
 function runStateOf(runs: readonly AgentTask[], kind: CanvasNodeKind): CanvasRunState {
@@ -410,7 +422,7 @@ export function latestCanvasAction(input: {
         !entry.deleted_at &&
         (entry.content ?? "").trim() !== "",
     )
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+    .sort((a, b) => timeMs(b.created_at) - timeMs(a.created_at))[0];
   if (!authored) return null;
   return {
     text: (authored.content ?? "").trim(),

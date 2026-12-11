@@ -356,6 +356,55 @@ describe("buildCanvasGraph", () => {
     expect(graph.lanes.map((lane) => lane.statusKey)).toEqual(["dev_candidate"]);
     expect(graph.lanes[0]?.nodes[0]?.latestTaskId).toBe("task-new");
   });
+
+  it("places a run created later in the same second as a column change in the new column", () => {
+    // Go omits an all-zero fraction, so "…:00Z" and "…:00.500Z" are the same
+    // second in two spellings — and the one that is later in time sorts first
+    // as text.
+    const graph = buildCanvasGraph({
+      workflow: WORKFLOW,
+      statusKey: "dev_candidate",
+      runs: [
+        run({
+          id: "task-1",
+          agent_id: "agent-qa",
+          squad_id: "squad-qa",
+          created_at: "2026-01-01T00:30:00.500Z",
+        }),
+      ],
+      timeline: [statusChange("dev_verify", "dev_candidate", "2026-01-01T00:30:00Z")],
+      squadStatus: new Map(),
+      presence: new Map(),
+    });
+
+    expect(graph.lanes.map((lane) => lane.statusKey)).toEqual(["dev_candidate"]);
+  });
+
+  it("takes the newest run by time when one timestamp carries a fraction and the other does not", () => {
+    const graph = buildCanvasGraph({
+      workflow: WORKFLOW,
+      statusKey: "dev_build",
+      runs: [
+        run({
+          id: "task-whole",
+          agent_id: "agent-arch",
+          squad_id: "squad-build",
+          created_at: "2026-01-01T02:00:00Z",
+        }),
+        run({
+          id: "task-fraction",
+          agent_id: "agent-arch",
+          squad_id: "squad-build",
+          created_at: "2026-01-01T02:00:00.500Z",
+        }),
+      ],
+      timeline: [],
+      squadStatus: new Map(),
+      presence: new Map(),
+    });
+
+    expect(graph.lanes[0]?.nodes[0]?.latestTaskId).toBe("task-fraction");
+  });
 });
 
 function node(overrides: Partial<CanvasNode> = {}): CanvasNode {
@@ -460,5 +509,18 @@ describe("latestCanvasAction", () => {
     });
 
     expect(action).toBeNull();
+  });
+
+  it("takes the newest comment by time when one timestamp carries a fraction and the other does not", () => {
+    const action = latestCanvasAction({
+      node: node(),
+      messages: [],
+      timeline: [
+        comment("agent", "agent-arch", "第一版已经提交", "2026-01-01T00:10:00Z"),
+        comment("agent", "agent-arch", "边界用例已补齐", "2026-01-01T00:10:00.500Z"),
+      ],
+    });
+
+    expect(action?.text).toBe("边界用例已补齐");
   });
 });
