@@ -59,7 +59,7 @@ func TestTelnetActualOperations(t *testing.T) {
 			out = "uptime\nmeminfo\n"
 		case strings.Contains(cmd, procReads["/uptime"]):
 			out = "12.34 5.67\n"
-		case strings.Contains(cmd, "printf 'connected"):
+		case strings.Contains(cmd, "echo connected"):
 			out = "connected\n"
 		default:
 			return

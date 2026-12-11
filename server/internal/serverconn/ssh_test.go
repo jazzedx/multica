@@ -300,7 +300,7 @@ func startTestSSHServer(t *testing.T, cfg *ssh.ServerConfig) net.Listener {
 								switch body.Cmd {
 								case sampleCommand:
 									output = fixtureSample
-								case "printf 'connected\\n'":
+								case "echo connected":
 									output = "connected\n"
 								case procList:
 									output = "meminfo\nuptime\n"

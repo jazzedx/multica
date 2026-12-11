@@ -51,6 +51,12 @@ func probeHostKey(ctx context.Context, t Target, dial dialFunc) (string, error) 
 
 var ErrSSHHostUntrusted = errors.New("SSH host key is not trusted at this station")
 
+// errCommandExit reports a command the host started and then ended with a
+// non-zero status. The connection itself is healthy: an SSH target whose shell
+// is not POSIX (a Windows OpenSSH host defaults to cmd.exe) answers every
+// POSIX-only probe this package sends that way.
+var errCommandExit = errors.New("remote command exited with a non-zero status")
+
 type sshHostTrust struct {
 	keys       map[string]bool
 	algorithms []string
@@ -224,6 +230,10 @@ func useSSH(ctx context.Context, c net.Conn, t Target, secret string, o Operatio
 			return b[:maxOutput], nil
 		}
 		if e = sess.Wait(); e != nil {
+			var exit *ssh.ExitError
+			if errors.As(e, &exit) {
+				return b, errCommandExit
+			}
 			return nil, ErrUnavailable
 		}
 		return b, nil
@@ -237,23 +247,27 @@ const procList = `for f in uptime loadavg version meminfo; do if test -r "/proc/
 func shellOp(t Target, o Operation, run func(string) ([]byte, error)) (any, error) {
 	switch o.Operation {
 	case "test":
-		b, e := run("printf 'connected\\n'")
+		// "echo" exists in cmd.exe, PowerShell and every POSIX shell, so one
+		// probe answers for a Linux and a Windows OpenSSH target alike.
+		b, e := run("echo connected")
 		if e != nil || strings.TrimSpace(string(b)) != "connected" {
 			return nil, ErrUnavailable
 		}
 		return map[string]string{"status": "connected"}, nil
 	case "sample":
 		b, e := run(sampleCommand)
-		if e != nil {
+		if e != nil && !errors.Is(e, errCommandExit) {
 			return nil, e
 		}
+		// The shell ran but reported nothing: the host is reachable and the
+		// parse below reports which system data it could not read.
 		return parseSample(t, string(b)), nil
 	case "list":
 		if o.Path != "/" {
 			return nil, ErrPath
 		}
 		b, e := run(procList)
-		if e != nil {
+		if e != nil && !errors.Is(e, errCommandExit) {
 			return nil, e
 		}
 		l := Listing{Entries: []Entry{}}
@@ -270,6 +284,9 @@ func shellOp(t Target, o Operation, run func(string) ([]byte, error)) (any, erro
 		}
 		b, e := run(cmd)
 		if e != nil {
+			if errors.Is(e, errCommandExit) {
+				return nil, ErrUnavailable
+			}
 			return nil, e
 		}
 		return readFile(bytes.NewReader(b))
