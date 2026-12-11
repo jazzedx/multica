@@ -1,0 +1,104 @@
+// Package pipeline seeds a development pipeline into a workspace from a
+// declaration: the columns it runs through, who handles each column (an agent,
+// a squad or a person), the instruction each column carries, and the column an
+// issue moves to next or falls back to. Seeding only writes what the
+// declaration says; a new pipeline is a new declaration, not a new copy of this
+// logic.
+//
+// Seeding is idempotent and never overwrites what a workspace already has: a
+// status, agent, squad, workflow or project whose key or name is taken is left
+// exactly as it is, so a member's later edit survives a re-run and an existing
+// workspace can be backfilled in place.
+package pipeline
+
+// Executor kinds a column can hand an issue to. They are the handler type
+// strings the workflow engine stores.
+const (
+	ExecutorAgent  = "agent"
+	ExecutorSquad  = "squad"
+	ExecutorMember = "member"
+)
+
+// Limits mirrored from the status catalog and the workflow engine, which both
+// reject a longer value at write time. A declaration that overflows one fails
+// here, before anything is stored.
+const (
+	MaxColumns           = 50
+	MaxNameRunes         = 64
+	MaxDescriptionRunes  = 256
+	MaxInstructionsRunes = 8000
+)
+
+// Declaration is one pipeline as data.
+type Declaration struct {
+	// WorkflowName is the pipeline's name as a person reads it in the UI.
+	WorkflowName string
+	// WorkflowDescription is the one line the workflow list shows.
+	WorkflowDescription string
+	// ProjectTitle is the project the workflow is bound to. New issues filed
+	// under it run the pipeline.
+	ProjectTitle string
+	// ProjectDescription explains what the project is for.
+	ProjectDescription string
+	// InitialStatusKey is the column an issue enters the pipeline on. It must
+	// be one of Columns.
+	InitialStatusKey string
+	// Columns are the pipeline's columns in flow order.
+	Columns []Column
+}
+
+// Column is one status column of the pipeline and the handoff stored on it.
+type Column struct {
+	// Key identifies the column in the status catalog and in the workflow.
+	Key string
+	// Name is the column's title in the status catalog.
+	Name string
+	// Category and Color are the status catalog's own fields.
+	Category string
+	Color    string
+	// Description is the status catalog's description of the column.
+	Description string
+	// Instructions is the handoff instruction stored on the column, shown on
+	// the workbench as the step's summary.
+	Instructions string
+	// Executor is who an issue entering the column is handed to.
+	Executor Executor
+	// NextStatusKey and BackStatusKey optionally pin where an issue goes when
+	// it moves on or is sent back. Empty means the board order decides.
+	NextStatusKey string
+	BackStatusKey string
+}
+
+// Executor names who an issue entering a column is handed to. Only the field
+// matching Kind is read.
+type Executor struct {
+	// Kind is ExecutorAgent, ExecutorSquad or ExecutorMember.
+	Kind string
+	// Agent is the roster entry to seed when Kind is ExecutorAgent.
+	Agent Agent
+	// Squad is the squad to seed when Kind is ExecutorSquad.
+	Squad Squad
+}
+
+// Agent is a roster entry a column needs seeded.
+type Agent struct {
+	// Name is the agent's name in the roster, and how a column refers to it.
+	Name string
+	// Brief is the agent's one-line description.
+	Brief string
+	// Instructions is the agent's system prompt.
+	Instructions string
+}
+
+// Squad is a squad a column hands issues to: the agents it staffs and the one
+// that leads them.
+type Squad struct {
+	// Name is the squad's name, and how a column refers to it.
+	Name string
+	// Description is the squad's one-line description.
+	Description string
+	// Leader is the name of the member agent that leads the squad.
+	Leader string
+	// Members are the agents the squad staffs, leader included.
+	Members []Agent
+}

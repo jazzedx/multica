@@ -1,0 +1,127 @@
+package pipeline
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+)
+
+// ValidationError says why a declaration cannot be seeded. It is returned
+// before anything is written, so a broken declaration never lands half-seeded.
+type ValidationError struct {
+	Message string
+}
+
+func (e *ValidationError) Error() string { return e.Message }
+
+func invalid(format string, args ...any) error {
+	return &ValidationError{Message: fmt.Sprintf(format, args...)}
+}
+
+// Validate checks a declaration against the rules seeding cannot recover from:
+// a column key it cannot address, a route out of the workflow, an executor it
+// cannot resolve, a person column the platform would not read as a gate, and
+// text the catalog or the workflow engine would reject at write time.
+//
+// The gate rule is the one that would otherwise fail silently: the workbench
+// reads a person-handled column as a gate only when an agent or a squad handles
+// the column after it, so a person column at the end of a pipeline — or one
+// followed by another person column — would be stored as an ordinary column.
+func Validate(decl Declaration) error {
+	if strings.TrimSpace(decl.WorkflowName) == "" || utf8.RuneCountInString(decl.WorkflowName) > MaxNameRunes {
+		return invalid("workflow name must be 1-%d characters", MaxNameRunes)
+	}
+	if utf8.RuneCountInString(decl.WorkflowDescription) > MaxDescriptionRunes {
+		return invalid("workflow description must be at most %d characters", MaxDescriptionRunes)
+	}
+	if strings.TrimSpace(decl.ProjectTitle) == "" {
+		return invalid("project title must not be empty")
+	}
+	if len(decl.Columns) == 0 {
+		return invalid("a pipeline needs at least one column")
+	}
+	if len(decl.Columns) > MaxColumns {
+		return invalid("a pipeline can have at most %d columns", MaxColumns)
+	}
+
+	keys := make(map[string]bool, len(decl.Columns))
+	for index, column := range decl.Columns {
+		if strings.TrimSpace(column.Key) == "" {
+			return invalid("column %d has no key", index+1)
+		}
+		if keys[column.Key] {
+			return invalid("column key %q appears more than once", column.Key)
+		}
+		keys[column.Key] = true
+	}
+	if !keys[decl.InitialStatusKey] {
+		return invalid("initial column %q is not one of the pipeline's columns", decl.InitialStatusKey)
+	}
+
+	for index, column := range decl.Columns {
+		if strings.TrimSpace(column.Name) == "" || utf8.RuneCountInString(column.Name) > MaxNameRunes {
+			return invalid("column %q name must be 1-%d characters", column.Key, MaxNameRunes)
+		}
+		if utf8.RuneCountInString(column.Description) > MaxDescriptionRunes {
+			return invalid("column %q description must be at most %d characters", column.Key, MaxDescriptionRunes)
+		}
+		if utf8.RuneCountInString(column.Instructions) > MaxInstructionsRunes {
+			return invalid("column %q instructions must be at most %d characters", column.Key, MaxInstructionsRunes)
+		}
+		if err := validateExecutor(column); err != nil {
+			return err
+		}
+		for _, route := range []string{column.NextStatusKey, column.BackStatusKey} {
+			if route != "" && (route == column.Key || !keys[route]) {
+				return invalid("column %q routes to %q, which is not another column of this pipeline", column.Key, route)
+			}
+		}
+		if column.Executor.Kind == ExecutorMember {
+			if index+1 >= len(decl.Columns) {
+				return invalid("column %q is handed to a person but ends the pipeline: it is only read as a gate when an agent or squad handles the column after it", column.Key)
+			}
+			if next := decl.Columns[index+1].Executor.Kind; next != ExecutorAgent && next != ExecutorSquad {
+				return invalid("column %q is handed to a person but the column after it is handled by %q: it is only read as a gate when an agent or squad handles the column after it", column.Key, next)
+			}
+		}
+	}
+	return nil
+}
+
+// validateExecutor checks that the column names someone seeding can resolve: an
+// agent by name, a squad by name with a leader among its own members, or a
+// person, who needs no lookup.
+func validateExecutor(column Column) error {
+	executor := column.Executor
+	switch executor.Kind {
+	case ExecutorAgent:
+		if strings.TrimSpace(executor.Agent.Name) == "" {
+			return invalid("column %q hands off to an agent without a name", column.Key)
+		}
+	case ExecutorSquad:
+		squad := executor.Squad
+		if strings.TrimSpace(squad.Name) == "" {
+			return invalid("column %q hands off to a squad without a name", column.Key)
+		}
+		if len(squad.Members) == 0 {
+			return invalid("squad %q has no members", squad.Name)
+		}
+		members := make(map[string]bool, len(squad.Members))
+		for _, member := range squad.Members {
+			if strings.TrimSpace(member.Name) == "" {
+				return invalid("squad %q has a member without a name", squad.Name)
+			}
+			members[agentKey(member.Name)] = true
+		}
+		if !members[agentKey(squad.Leader)] {
+			return invalid("squad %q is led by %q, which is not one of its members", squad.Name, squad.Leader)
+		}
+	case ExecutorMember:
+	default:
+		return invalid("column %q has unknown executor %q", column.Key, executor.Kind)
+	}
+	return nil
+}
+
+// agentKey is how a declaration refers to an agent already in the roster.
+func agentKey(name string) string { return strings.ToLower(name) }
