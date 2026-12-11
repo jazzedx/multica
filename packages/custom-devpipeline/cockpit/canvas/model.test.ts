@@ -241,6 +241,33 @@ describe("buildCanvasGraph", () => {
     ]);
   });
 
+  it("takes the newest return of a rework edge by time, not by the text of its timestamp", () => {
+    // The later one of the two spells its fraction out and sorts first as text.
+    const graph = buildCanvasGraph({
+      workflow: WORKFLOW,
+      statusKey: "dev_build",
+      runs: [run({ id: "task-1", agent_id: "agent-arch", squad_id: "squad-build" })],
+      timeline: [
+        statusChange("dev_build", "dev_gate_design", "2026-01-01T00:10:00Z"),
+        statusChange("dev_gate_design", "dev_build", "2026-01-01T00:20:00.500Z"),
+        statusChange("dev_gate_design", "dev_build", "2026-01-01T00:20:00Z"),
+      ],
+      squadStatus: new Map(),
+      presence: new Map(),
+    });
+
+    expect(graph.edges.filter((edge) => edge.kind === "rework")).toEqual([
+      {
+        id: "rework:dev_gate_design>dev_build",
+        kind: "rework",
+        fromStatusKey: "dev_gate_design",
+        toStatusKey: "dev_build",
+        count: 2,
+        lastAt: "2026-01-01T00:20:00.500Z",
+      },
+    ]);
+  });
+
   it("draws no rework edge when the issue only ever moved forward", () => {
     const graph = buildCanvasGraph({
       workflow: WORKFLOW,

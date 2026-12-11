@@ -266,7 +266,7 @@ function reworkEdges(
     const existing = moves.get(id);
     if (existing) {
       existing.count += 1;
-      if (existing.lastAt === null || entry.created_at > existing.lastAt) {
+      if (existing.lastAt === null || timeMs(entry.created_at) > timeMs(existing.lastAt)) {
         existing.lastAt = entry.created_at;
       }
       continue;
