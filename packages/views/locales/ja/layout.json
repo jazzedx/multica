@@ -16,6 +16,7 @@
     "settings": "設定",
     "views": "ビュー",
     "requirements": "要件パイプライン",
+    "dev_pipeline": "開発パイプライン",
 
     "docs": "ドキュメント"
   },

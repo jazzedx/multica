@@ -16,6 +16,7 @@
     "settings": "Settings",
     "views": "Views",
     "requirements": "Requirement pipeline",
+    "dev_pipeline": "R&D pipeline",
 
     "docs": "Docs"
   },

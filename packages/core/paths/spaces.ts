@@ -38,6 +38,8 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
   // The requirement pipeline and workbench pages (custom) sit with Work: the
   // rail lights Work and the panel offers the pipeline entry beside the pool.
   requirements: "work",
+  // The R&D pipeline cockpit (custom) sits with Work for the same reason.
+  "dev-pipeline": "work",
   // The workspace overview boards (agent relationships / squads / tasks).
   overview: "boards",
   agents: "team",
