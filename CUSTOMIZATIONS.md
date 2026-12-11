@@ -323,3 +323,32 @@ Seams in upstream files:
 | `server/internal/handler/workspace.go` | one guarded call to `h.seedDevPipeline(...)` right after the nine-station seed, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the station seed (both pipelines take the same status-catalog lock, and each declares its own keys). |
 | `server/internal/handler/dev_pipeline_seed.go` | thin adapter only: the `devpipeline.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
 | `server/internal/handler/dev_pipeline_seed_test.go` | DB-level test: creates a workspace through the real `CreateWorkspace` handler and reads back the five-stage workflow, its handlers, the three fallback routes, the `dev_*` columns, the roster and the project binding, plus the nine-station pipeline in the same workspace | Low. Test file only, no upstream counterpart. It needs `DATABASE_URL`; without one the package's `TestMain` exits before any test runs. |
+
+## packages/custom-devpipeline (CUST-9, R&D pipeline cockpit)
+
+The cockpit page for the pipeline CUST-8 seeds: five stages with what is
+running in each, the task queue by recent activity, the metrics bar, and the
+gate approval that hands a task to the next column. It reads the seeded
+workflow by name, the status catalog and the project's issues; only the
+9 columns -> 5 stages grouping is a constant here, so a renamed column, a
+recoloured status or a gate handed to somebody else shows up without a code
+change. A workspace without the seeded workflow gets an explanatory empty
+state instead of an error.
+
+Its own query key sits under the upstream `["issues", wsId]` prefix, so the
+websocket handlers that invalidate issue caches refresh the cockpit too.
+
+Seams in upstream files:
+
+| File | Change |
+| --- | --- |
+| `apps/web/package.json` | `@multica/custom-devpipeline` dependency |
+| `apps/web/next.config.ts` | `@multica/custom-devpipeline` in `transpilePackages` |
+| `apps/web/app/globals.css` | one `@source` line for `packages/custom-devpipeline`; without it the cockpit's Tailwind classes are never generated |
+| `apps/web/app/[workspaceSlug]/(dashboard)/dev-pipeline/page.tsx` | one-line route re-export of the cockpit page |
+| `packages/core/paths/paths.ts` | `devPipeline()` path builder in `workspaceScoped` |
+| `packages/core/paths/route-icons.ts` | `dev_pipeline` in `NavLabelKey`, `devPipeline` in `WorkspacePageKey` and `WORKSPACE_PAGES` (reuses the existing `Workflow` icon name) |
+| `packages/core/paths/spaces.ts` | `"dev-pipeline": "work"` in `SPACE_BY_SEGMENT` |
+| `packages/views/layout/panels/work-panel.tsx` | one `PanelLink` to the cockpit beside the requirement pipeline entry |
+| `packages/views/search/use-root-model.ts` | `devPipeline` entry in `PAGE_KEYWORDS`, which is a total `Record` over `WorkspacePageKey` |
+| `packages/views/locales/*/layout.json` (all 9 locales) | `nav.dev_pipeline` label |
