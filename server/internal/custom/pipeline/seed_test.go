@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -426,6 +427,64 @@ func TestEnsureFillsAMembersOwnSquadInsteadOfCreatingASecondOne(t *testing.T) {
 	}
 	if members != 2 {
 		t.Fatalf("squad holds %d members, want 2", members)
+	}
+}
+
+// A column the workspace cannot give an active status must stop the whole
+// pass: an archived row still owns its key and its name in the catalog, so
+// seeding would skip the column and the workflow would point at a key the
+// board does not have. The refusal names the workspace, the column and the
+// key, and leaves the workspace exactly as it was.
+func TestEnsureRefusesAColumnWithoutAnActiveStatus(t *testing.T) {
+	archived := func(key, name string) db.IssueStatus {
+		return db.IssueStatus{
+			ID:         newUUID(),
+			Key:        key,
+			Name:       name,
+			ArchivedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		}
+	}
+	cases := map[string][]db.IssueStatus{
+		"an archived status holds the column's name": {archived("old_gate", "G1 确认")},
+		"an archived status holds the column's key":  {archived("gate_1", "旧确认")},
+	}
+	for name, statuses := range cases {
+		t.Run(name, func(t *testing.T) {
+			store := &fakeStore{statuses: statuses}
+			workspaceID := newUUID()
+
+			err := Ensure(context.Background(), store, workspaceID, newUUID(), validDeclaration())
+			if err == nil {
+				t.Fatal("Ensure seeded a workflow whose column has no active status")
+			}
+			for _, want := range []string{UUIDText(workspaceID), "G1 确认", "gate_1"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Fatalf("error %q does not name %q", err, want)
+				}
+			}
+			if len(store.statuses) != len(statuses) || len(store.agents) != 0 || len(store.squads) != 0 ||
+				len(store.squadMembers) != 0 || len(store.workflows) != 0 || len(store.projects) != 0 {
+				t.Fatalf("the refused pass wrote rows: %d statuses, %d agents, %d squads, %d squad members, %d workflows, %d projects",
+					len(store.statuses), len(store.agents), len(store.squads), len(store.squadMembers),
+					len(store.workflows), len(store.projects))
+			}
+		})
+	}
+}
+
+// A member who renamed a column keeps their name: the key is what the workflow
+// addresses, so an active status under the declared key is reused as it is.
+func TestEnsureKeepsAMembersRenamedColumn(t *testing.T) {
+	store := &fakeStore{statuses: []db.IssueStatus{{ID: newUUID(), Key: "gate_1", Name: "成员改过的名字"}}}
+
+	seed(t, store, validDeclaration())
+
+	if len(store.statuses) != 3 {
+		t.Fatalf("seeded %d statuses, want 3 (the workspace's own gate_1 is reused)", len(store.statuses))
+	}
+	steps := decodeSteps(t, store.workflows[0].Steps)
+	if steps[1].StatusKey != "gate_1" || steps[1].Handler.Type != ExecutorMember {
+		t.Fatalf("column 2 is %+v, want the person-handled gate_1", steps[1])
 	}
 }
 

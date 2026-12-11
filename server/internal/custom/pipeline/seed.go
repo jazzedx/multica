@@ -108,6 +108,13 @@ func sameName(a, b string) bool {
 // is kept even when its name changed, and a name that another key already holds
 // is skipped: the status catalog is unique on both, so creating either would
 // fail, and a member's own status wins over a seeded one.
+//
+// Skipping is only safe while the column's key ends up on an active status. An
+// archived row still owns its key and its name, so a workspace that archived
+// such a row would leave the workflow pointing at a key the board does not
+// have. The pass therefore decides everything before it writes anything: one
+// such column fails the whole pass, nothing is created, and the caller's
+// transaction rolls back what it had already written.
 func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl Declaration) error {
 	existing, err := q.ListIssueStatusEntries(ctx, db.ListIssueStatusEntriesParams{
 		WorkspaceID:     workspaceID,
@@ -118,14 +125,41 @@ func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl 
 	}
 	keys := make(map[string]bool, len(existing))
 	names := make(map[string]bool, len(existing))
+	active := make(map[string]bool, len(existing))
 	for _, row := range existing {
 		keys[row.Key] = true
 		names[strings.ToLower(strings.TrimSpace(row.Name))] = true
+		if !row.ArchivedAt.Valid {
+			active[row.Key] = true
+		}
 	}
+	var create []Column
+	var missing []string
 	for _, column := range decl.Columns {
-		if keys[column.Key] || names[strings.ToLower(column.Name)] {
+		switch {
+		case keys[column.Key]:
+			// The workspace already has this key; keep it whatever it is called.
+		case names[strings.ToLower(column.Name)]:
+			// Another key already holds the name, so this one cannot be created.
+		default:
+			create = append(create, column)
+			keys[column.Key] = true
+			names[strings.ToLower(column.Name)] = true
+			active[column.Key] = true
 			continue
 		}
+		if !active[column.Key] {
+			reason := "another status already holds that name"
+			if keys[column.Key] {
+				reason = "the status under that key is archived"
+			}
+			missing = append(missing, fmt.Sprintf("column %q needs an active status under key %q (%s)", column.Name, column.Key, reason))
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("workspace %s cannot seed this pipeline: %s", UUIDText(workspaceID), strings.Join(missing, "; "))
+	}
+	for _, column := range create {
 		if _, err := q.CreateIssueStatusEntry(ctx, db.CreateIssueStatusEntryParams{
 			WorkspaceID: workspaceID,
 			Key:         column.Key,
@@ -137,8 +171,6 @@ func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl 
 		}); err != nil {
 			return fmt.Errorf("create status %q: %w", column.Key, err)
 		}
-		keys[column.Key] = true
-		names[strings.ToLower(column.Name)] = true
 	}
 	return nil
 }
