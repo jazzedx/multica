@@ -214,6 +214,10 @@ func (h *Handler) serverDraft(w http.ResponseWriter, r *http.Request, ws string,
 	}
 	if editing && test && in.Target == (serverconn.Target{}) {
 		in.Target = s.Target
+		// A test that names no target tests the saved one, which includes its
+		// transfer root; without it the saved credential is treated as foreign
+		// to the target and the test demands a replacement secret.
+		in.Root = s.Root
 	}
 	if e := in.Target.Validate(); e != nil {
 		writeError(w, 400, e.Error())
