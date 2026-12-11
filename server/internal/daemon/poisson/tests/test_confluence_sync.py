@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from adapters import confluence
@@ -49,6 +50,36 @@ class FakeConnection:
 
 
 class ConfluenceSyncTest(unittest.TestCase):
+    def test_list_spaces_paginates_and_keeps_valid_keys(self):
+        calls = []
+
+        def get(path):
+            calls.append(path)
+            if path == '/rest/api/user/current':
+                return IDENTITY
+            start = int(parse_qs(urlsplit(path).query).get('start', ['0'])[0])
+            if start == 0:
+                return {'results': [{'key': 'RD', 'name': 'R&D Department'}, {'key': 'CAD', 'name': 'CAD'}]}
+            return {'results': [{'key': 'PSP', 'name': 'PSP'}]}
+
+        with patch.object(confluence, 'SYNC_SPACE_BATCH', 2):
+            result = confluence.list_spaces(get, 'DEMO')
+        self.assertEqual(result['username'], 'demo')
+        self.assertEqual([space['key'] for space in result['spaces']], ['RD', 'CAD', 'PSP'])
+        self.assertEqual(result['spaces'][0]['name'], 'R&D Department')
+        query = parse_qs(urlsplit(calls[1]).query)
+        self.assertEqual(query['type'], ['global'])
+        self.assertEqual(query['limit'], ['2'])
+
+    def test_list_spaces_rejects_malformed_rows(self):
+        def get(path):
+            if path == '/rest/api/user/current':
+                return IDENTITY
+            return {'results': [{'key': 'BAD KEY', 'name': 'x'}]}
+
+        with self.assertRaises(confluence.QueryError):
+            confluence.list_spaces(get, 'demo')
+
     def test_list_pages_builds_cql_and_parents(self):
         calls = []
 

@@ -2621,6 +2621,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Route("/sync", func(r chi.Router) {
 					r.Get("/sources", h.ListDocSyncSources)
 					r.With(handler.RequireHumanActor).Post("/sources", h.CreateDocSyncSource)
+					// The source picker reads remote spaces and page trees with
+					// the caller's own domain account before a source exists.
+					r.With(handler.RequireHumanActor).Post("/remote/spaces", h.ListDocSyncRemoteSpaces)
+					r.With(handler.RequireHumanActor).Post("/remote/tree", h.ListDocSyncRemoteTree)
 					r.Route("/sources/{id}", func(r chi.Router) {
 						r.Patch("/", h.UpdateDocSyncSource)
 						r.With(handler.RequireHumanActor).Delete("/", h.DeleteDocSyncSource)

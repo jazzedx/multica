@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -12,6 +12,7 @@ import {
 } from "@multica/ui/components/ui/dialog";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -19,8 +20,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@multica/ui/components/ui/select";
+import { Spinner } from "@multica/ui/components/ui/spinner";
+import { CircleCheckIcon, OctagonXIcon, SearchIcon } from "@multica/ui/icons";
 import {
+  docSyncRemoteTreeOptions,
   docSyncSourcesOptions,
+  docSyncSpacesOptions,
   docTreeOptions,
   useCreateDocSyncSource,
   useDeleteDocSyncSource,
@@ -28,14 +33,26 @@ import {
 } from "@multica/core/docs";
 import { workspaceMcpServersOptions } from "@multica/core/workspace";
 import { useWorkspaceId } from "@multica/core/hooks";
-import type { DocSyncProvider, DocSyncSource } from "@multica/core/types";
+import type {
+  DocSyncProvider,
+  DocSyncRemoteNode,
+  DocSyncSource,
+  WorkspaceMcpServer,
+} from "@multica/core/types";
 import { useT } from "../../i18n";
 
 const NO_FOLDER = "root";
 const NO_SERVER = "";
 
-/** Mirrors one remote wiki's page tree into Docs. One-way: the remote wiki is
- *  the only author. */
+type Step = "connect" | "space" | "pages";
+
+const adapterFor = (provider: DocSyncProvider) =>
+  provider === "confluence" ? "confluence" : "ones-wiki";
+
+/** Mirrors pages of one remote wiki into Docs. One-way: the remote wiki is the
+ *  only author. The dialog is a three-step picker — connect, choose a page
+ *  group (space), choose the pages — because the remote tree is unknown until
+ *  a live connection exists. */
 export function DocSyncDialog({
   open,
   onOpenChange,
@@ -52,26 +69,46 @@ export function DocSyncDialog({
   const deleteSource = useDeleteDocSyncSource();
   const runSync = useRunDocSync();
 
-  const [name, setName] = useState("");
+  const [step, setStep] = useState<Step>("connect");
   const [provider, setProvider] = useState<DocSyncProvider>("confluence");
   const [mcpServerId, setMcpServerId] = useState(NO_SERVER);
-  const [space, setSpace] = useState("");
-  const [rootId, setRootId] = useState("");
+  const [spaceId, setSpaceId] = useState("");
+  const [name, setName] = useState("");
+  const [nameEdited, setNameEdited] = useState(false);
+  const [selection, setSelection] = useState<Set<string>>(() => new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [targetFolderId, setTargetFolderId] = useState(NO_FOLDER);
+  const [spaceFilter, setSpaceFilter] = useState("");
 
-  const adapter = provider === "confluence" ? "confluence" : "ones-wiki";
-  const candidates = useMemo(
+  const adapter = adapterFor(provider);
+  const spacesQuery = useQuery({
+    ...docSyncSpacesOptions(wsId, provider, mcpServerId),
+    enabled: open && mcpServerId !== "",
+  });
+  const treeQuery = useQuery({
+    ...docSyncRemoteTreeOptions(wsId, provider, mcpServerId, spaceId),
+    enabled: open && spaceId !== "" && mcpServerId !== "",
+  });
+
+  /** Every relay-bound server is listed; ones this source cannot use stay
+   *  visible but disabled with the reason, so the picker is never an empty
+   *  menu that leaves the user guessing. */
+  const relayServers = useMemo(
     () =>
       (servers.data ?? []).filter(
-        (server) =>
-          server.transport === "relay-adapter" &&
-          server.adapter === adapter &&
-          Boolean(server.relay_id) &&
-          server.personal_auth === true,
+        (server) => server.transport === "relay-adapter" && Boolean(server.relay_id),
       ),
-    [servers.data, adapter],
+    [servers.data],
   );
-  const folderOptions = useMemo(() => {
+  const eligible = (server: WorkspaceMcpServer) =>
+    server.adapter === adapter && server.personal_auth !== false;
+
+  const selectedSpace = useMemo(
+    () => (spacesQuery.data?.spaces ?? []).find((space) => space.id === spaceId) ?? null,
+    [spacesQuery.data, spaceId],
+  );
+
+  const folderItems = useMemo(() => {
     const folders = tree.data?.folders ?? [];
     const byId = new Map(folders.map((folder) => [folder.id, folder]));
     const depth = (id: string | null): number => {
@@ -94,28 +131,123 @@ export function DocSyncDialog({
       }));
   }, [tree.data]);
 
-  const reset = () => {
-    setName("");
-    setProvider("confluence");
+  const serverItems = relayServers.map((server) => ({
+    value: server.id,
+    label: server.name,
+  }));
+
+  const resetWizard = () => {
+    setStep("connect");
     setMcpServerId(NO_SERVER);
-    setSpace("");
-    setRootId("");
-    setTargetFolderId(NO_FOLDER);
+    setSpaceId("");
+    setName("");
+    setNameEdited(false);
+    setSelection(new Set());
+    setExpanded(new Set());
+    setSpaceFilter("");
   };
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!name.trim() || !mcpServerId) return;
+  const advanced = useRef<Set<string>>(new Set());
+
+  // A successful connection opens the page-group list; a new provider or
+  // relay server invalidates the space and page choices made before it.
+  useEffect(() => {
+    if (!open) resetWizard();
+  }, [open]);
+  useEffect(() => {
+    setStep("connect");
+    setSpaceId("");
+    setSelection(new Set());
+    setExpanded(new Set());
+  }, [provider, mcpServerId]);
+  // Advance to the page-group list once per connection, so going back to the
+  // connect step to review it does not bounce forward again.
+  useEffect(() => {
+    if (!open || step !== "connect" || !spacesQuery.isSuccess || mcpServerId === "") return;
+    const key = `${provider}:${mcpServerId}`;
+    if (advanced.current.has(key)) return;
+    advanced.current.add(key);
+    setStep("space");
+  }, [open, step, spacesQuery.isSuccess, provider, mcpServerId]);
+  useEffect(() => {
+    if (!open) return;
+    if (spaceId) setStep("pages");
+  }, [open, spaceId]);
+  useEffect(() => {
+    if (!open || !selectedSpace || nameEdited) return;
+    setName(selectedSpace.name);
+  }, [open, selectedSpace, nameEdited]);
+
+  const nodes = useMemo(() => treeQuery.data ?? [], [treeQuery.data]);
+  const { childMap, roots } = useMemo(() => {
+    const byParent = new Map<string, DocSyncRemoteNode[]>();
+    const ids = new Set(nodes.map((node) => node.id));
+    const children = new Map<string, DocSyncRemoteNode[]>();
+    const level0: DocSyncRemoteNode[] = [];
+    for (const node of nodes) {
+      if (node.parentId && ids.has(node.parentId)) {
+        const list = children.get(node.parentId) ?? [];
+        list.push(node);
+        children.set(node.parentId, list);
+      } else {
+        level0.push(node);
+      }
+    }
+    return { childMap: byParent, roots: level0 };
+  }, [nodes]);
+
+  const visibleRows = useMemo(() => {
+    const rows: { node: DocSyncRemoteNode; depth: number }[] = [];
+    const walk = (list: DocSyncRemoteNode[], depth: number) => {
+      for (const node of list) {
+        rows.push({ node, depth });
+        if (expanded.has(node.id)) walk(childMap.get(node.id) ?? [], depth + 1);
+      }
+    };
+    walk(roots, 0);
+    return rows;
+  }, [roots, childMap, expanded]);
+
+  const toggleNode = (node: DocSyncRemoteNode, checked: boolean) => {
+    setSelection((previous) => {
+      const next = new Set(previous);
+      const ids = new Set<string>();
+      const walk = (current: DocSyncRemoteNode) => {
+        ids.add(current.id);
+        for (const child of childMap.get(current.id) ?? []) walk(child);
+      };
+      walk(node);
+      for (const id of ids) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  };
+
+  const allSelected = nodes.length > 0 && selection.size >= nodes.length;
+  const busy = createSource.isPending || runSync.isPending;
+  const connected = spacesQuery.isSuccess && mcpServerId !== "";
+  const connectionError = spacesQuery.error;
+
+  const spaceItems = (spacesQuery.data?.spaces ?? []).filter((space) =>
+    space.name.toLowerCase().includes(spaceFilter.trim().toLowerCase()),
+  );
+
+  const submit = async () => {
+    if (!name.trim() || !mcpServerId || !selection.size) return;
     try {
       const source = await createSource.mutateAsync({
         name: name.trim(),
         provider,
         mcpServerId,
-        remoteSpace: space.trim(),
-        remoteRootId: rootId.trim(),
+        remoteSpace: spaceId,
+        remoteSpaceName: selectedSpace?.name ?? "",
+        remoteRootId: selectedSpace?.rootId ?? "",
+        remoteSelection: [...selection],
         targetFolderId: targetFolderId === NO_FOLDER ? null : targetFolderId,
       });
-      reset();
+      resetWizard();
       try {
         await runSync.mutateAsync(source.id);
         toast.success(t(($) => $.sync.started));
@@ -144,212 +276,496 @@ export function DocSyncDialog({
     }
   };
 
-  const providerItems = [
-    { value: "confluence", label: t(($) => $.sync.provider_confluence) },
-    { value: "ones", label: t(($) => $.sync.provider_ones) },
+  const steps: { key: Step; label: string }[] = [
+    { key: "connect", label: t(($) => $.sync.step_connect) },
+    { key: "space", label: t(($) => $.sync.step_space) },
+    { key: "pages", label: t(($) => $.sync.step_pages) },
   ];
-  const serverItems = candidates.map((server) => ({
-    value: server.id,
-    label: server.name,
-  }));
-  const folderItems = [
-    { value: NO_FOLDER, label: t(($) => $.sync.root_folder) },
-    ...folderOptions,
-  ];
-  const busy = createSource.isPending || runSync.isPending;
+  const order: Step[] = ["connect", "space", "pages"];
+  const activeIndex = order.indexOf(step);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{t(($) => $.sync.title)}</DialogTitle>
-          <DialogDescription>{t(($) => $.sync.description)}</DialogDescription>
+      <DialogContent className="flex max-h-[86vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[680px]">
+        <DialogHeader className="gap-1 border-b border-border px-5 py-4 pr-12">
+          <DialogTitle className="text-body">{t(($) => $.sync.title)}</DialogTitle>
+          <DialogDescription className="text-caption">
+            {t(($) => $.sync.description)}
+          </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={submit} className="space-y-3">
-          <label className="block space-y-1 text-body">
-            <span className="text-muted-foreground">{t(($) => $.sync.name)}</span>
-            <Input
-              value={name}
-              maxLength={120}
-              placeholder={t(($) => $.sync.name_placeholder)}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1 text-body">
-              <span className="text-muted-foreground">{t(($) => $.sync.provider)}</span>
-              <Select
-                items={providerItems}
-                value={provider}
-                onValueChange={(value) => {
-                  if (!value) return;
-                  setProvider(value as DocSyncProvider);
-                  setMcpServerId(NO_SERVER);
-                }}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue>
-                    {providerItems.find((item) => item.value === provider)?.label}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {providerItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1 text-body">
-              <span className="text-muted-foreground">{t(($) => $.sync.mcp_server)}</span>
-              <Select
-                items={serverItems}
-                value={mcpServerId}
-                onValueChange={(value) => setMcpServerId(value ?? NO_SERVER)}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue>
-                    {serverItems.find((item) => item.value === mcpServerId)?.label ??
-                      t(($) => $.sync.mcp_placeholder)}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {serverItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          {servers.isSuccess && candidates.length === 0 && (
-            <p className="text-caption text-muted-foreground">
-              {t(($) => $.sync.mcp_hint)}
-            </p>
-          )}
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block space-y-1 text-body">
-              <span className="text-muted-foreground">{t(($) => $.sync.space)}</span>
-              <Input
-                value={space}
-                maxLength={200}
-                placeholder={t(($) => $.sync.space_placeholder)}
-                onChange={(event) => setSpace(event.target.value)}
-              />
-            </label>
-            <label className="block space-y-1 text-body">
-              <span className="text-muted-foreground">{t(($) => $.sync.root)}</span>
-              <Input
-                value={rootId}
-                maxLength={200}
-                placeholder={t(($) => $.sync.root_placeholder)}
-                onChange={(event) => setRootId(event.target.value)}
-              />
-            </label>
-          </div>
-          <div className="space-y-1 text-body">
-            <span className="text-muted-foreground">{t(($) => $.sync.target)}</span>
-            <Select
-              items={folderItems}
-              value={targetFolderId}
-              onValueChange={(value) => setTargetFolderId(value ?? NO_FOLDER)}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue>
-                  {folderItems.find((item) => item.value === targetFolderId)?.label}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {folderItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              {t(($) => $.actions.cancel)}
-            </Button>
-            <Button type="submit" disabled={busy || !name.trim() || !mcpServerId}>
-              {t(($) => $.sync.create)}
-            </Button>
-          </DialogFooter>
-        </form>
-
-        <div className="mt-2 space-y-2">
-          {sources.isSuccess && !sources.data.length && (
-            <p className="text-caption text-muted-foreground">{t(($) => $.sync.empty)}</p>
-          )}
-          {(sources.data ?? []).map((source) => (
-            <div
-              key={source.id}
-              className="rounded-md border border-border p-3 text-body"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate font-medium">{source.name}</p>
-                  <p className="text-caption text-muted-foreground">
-                    {source.provider === "confluence"
-                      ? t(($) => $.sync.provider_confluence)
-                      : t(($) => $.sync.provider_ones)}
-                    {source.remoteSpace ? ` · ${source.remoteSpace}` : ""}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-caption text-muted-foreground">
-                    {source.lastStatus === "running"
-                      ? t(($) => $.sync.status_running)
-                      : source.lastStatus === "succeeded"
-                        ? t(($) => $.sync.status_succeeded)
-                        : source.lastStatus === "partial"
-                          ? t(($) => $.sync.status_partial)
-                          : source.lastStatus === "failed"
-                            ? t(($) => $.sync.status_failed)
-                            : t(($) => $.sync.status_never)}
+        <div className="flex items-center gap-1.5 border-b border-border px-5 py-2.5">
+          {steps.map((entry, index) => {
+            const done = index < activeIndex;
+            const active = index === activeIndex;
+            return (
+              <div key={entry.key} className="flex items-center gap-1.5">
+                {index > 0 && <span className="text-caption text-muted-foreground">›</span>}
+                <button
+                  type="button"
+                  disabled={index > activeIndex + 1}
+                  onClick={() => setStep(entry.key)}
+                  className={
+                    active
+                      ? "flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-1 text-caption font-medium text-primary"
+                      : done
+                        ? "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-caption text-foreground/80 hover:bg-accent"
+                        : "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-caption text-muted-foreground disabled:opacity-60"
+                  }
+                >
+                  <span
+                    className={
+                      active || done
+                        ? "flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground"
+                        : "flex size-4 items-center justify-center rounded-full border border-border text-[10px]"
+                    }
+                  >
+                    {done ? "✓" : index + 1}
                   </span>
+                  {entry.label}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="min-h-[320px] flex-1 overflow-y-auto px-5 py-4">
+          {step === "connect" && (
+            <div className="space-y-4">
+              <p className="text-caption leading-relaxed text-muted-foreground">
+                {t(($) => $.sync.connect_hint)}
+              </p>
+              <div className="space-y-1.5">
+                <span className="text-caption text-muted-foreground">
+                  {t(($) => $.sync.provider)}
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { value: "confluence", label: t(($) => $.sync.provider_confluence) },
+                      { value: "ones", label: t(($) => $.sync.provider_ones) },
+                    ] as { value: DocSyncProvider; label: string }[]
+                  ).map((item) => (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() => {
+                        setProvider(item.value);
+                        setMcpServerId(NO_SERVER);
+                      }}
+                      className={
+                        provider === item.value
+                          ? "rounded-lg border border-primary bg-primary/5 px-3 py-2.5 text-left text-body font-medium"
+                          : "rounded-lg border border-border px-3 py-2.5 text-left text-body text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+                      }
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-caption text-muted-foreground">
+                  {t(($) => $.sync.mcp_server)}
+                </span>
+                <Select
+                  items={serverItems}
+                  value={mcpServerId}
+                  onValueChange={(value) => setMcpServerId(value ?? NO_SERVER)}
+                >
+                  <SelectTrigger className="h-9 w-full" aria-label={t(($) => $.sync.mcp_server)}>
+                    <SelectValue placeholder={t(($) => $.sync.mcp_placeholder)} />
+                  </SelectTrigger>
+                  <SelectContent align="start" alignItemWithTrigger={false} sideOffset={6} className="max-h-72">
+                    {serverItems.map((item) => {
+                      const server = relayServers.find((entry) => entry.id === item.value);
+                      const usable = server ? eligible(server) : false;
+                      return (
+                        <SelectItem key={item.value} value={item.value} disabled={!usable}>
+                          <span className="truncate">{item.label}</span>
+                          {!usable && (
+                            <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+                              {t(($) => $.sync.relay_ineligible, { adapter })}
+                            </span>
+                          )}
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+                {servers.isSuccess && relayServers.length === 0 && (
+                  <p className="text-caption leading-relaxed text-muted-foreground">
+                    {t(($) => $.sync.no_relay)}
+                  </p>
+                )}
+              </div>
+
+              {mcpServerId !== "" && (
+                <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-caption">
+                  {spacesQuery.isPending ? (
+                    <span className="flex items-center gap-2 text-muted-foreground">
+                      <Spinner className="size-3.5" />
+                      {t(($) => $.sync.connecting)}
+                    </span>
+                  ) : connectionError ? (
+                    <div className="flex items-start gap-2">
+                      <OctagonXIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-destructive">
+                          {connectionError instanceof Error
+                            ? connectionError.message
+                            : t(($) => $.sync.connect_failed)}
+                        </p>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="mt-1 h-6 px-1.5"
+                          onClick={() => void spacesQuery.refetch()}
+                        >
+                          {t(($) => $.sync.retry)}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <span className="flex items-center gap-2 text-foreground/80">
+                      <CircleCheckIcon className="size-3.5 text-emerald-600" />
+                      {t(($) => $.sync.connected_as, {
+                        account: spacesQuery.data?.account || "—",
+                      })}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <SourceList
+                sources={sources.data ?? []}
+                loading={sources.isPending}
+                busy={runSync.isPending || deleteSource.isPending}
+                onRun={(source) => void run(source)}
+                onRemove={(source) => void remove(source)}
+              />
+            </div>
+          )}
+
+          {step === "space" && (
+            <div className="flex h-full min-h-[300px] flex-col">
+              <div className="relative mb-2">
+                <SearchIcon className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={spaceFilter}
+                  onChange={(event) => setSpaceFilter(event.target.value)}
+                  placeholder={t(($) => $.sync.space_search)}
+                  className="h-8 pl-8 text-caption"
+                />
+              </div>
+              <div className="-mx-1 flex-1 overflow-y-auto">
+                {spaceItems.map((space) => (
+                  <button
+                    key={space.id}
+                    type="button"
+                    onClick={() => setSpaceId(space.id)}
+                    className="flex w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-left text-body hover:bg-accent"
+                  >
+                    <span className="truncate">{space.name}</span>
+                    <span className="shrink-0 text-caption text-muted-foreground">{space.id}</span>
+                  </button>
+                ))}
+                {spacesQuery.isSuccess && !spaceItems.length && (
+                  <p className="px-2 py-6 text-center text-caption text-muted-foreground">
+                    {spaceFilter
+                      ? t(($) => $.sync.space_no_match)
+                      : t(($) => $.sync.space_empty)}
+                  </p>
+                )}
+                {spacesQuery.isPending && (
+                  <p className="flex items-center justify-center gap-2 px-2 py-6 text-caption text-muted-foreground">
+                    <Spinner className="size-3.5" />
+                    {t(($) => $.sync.connecting)}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {step === "pages" && (
+            <div className="flex h-full min-h-[300px] flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-caption text-muted-foreground">
+                  {selectedSpace?.name ?? ""} ·{" "}
+                  {t(($) => $.sync.selected_count, { count: selection.size })}
+                </span>
+                <div className="flex shrink-0 items-center gap-1">
                   <Button
                     type="button"
                     size="sm"
-                    variant="outline"
-                    disabled={runSync.isPending || source.lastStatus === "running"}
-                    onClick={() => void run(source)}
+                    variant="ghost"
+                    className="h-6 px-1.5 text-caption"
+                    disabled={!nodes.length || allSelected}
+                    onClick={() => setSelection(new Set(nodes.map((node) => node.id)))}
                   >
-                    {t(($) => $.sync.run)}
+                    {t(($) => $.sync.select_all)}
                   </Button>
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    disabled={deleteSource.isPending}
-                    onClick={() => void remove(source)}
+                    className="h-6 px-1.5 text-caption"
+                    disabled={!selection.size}
+                    onClick={() => setSelection(new Set())}
                   >
-                    {t(($) => $.sync.delete)}
+                    {t(($) => $.sync.clear)}
                   </Button>
                 </div>
               </div>
-              {source.lastRun && (
-                <p className="mt-1 text-caption text-muted-foreground">
-                  {t(($) => $.sync.summary, {
-                    created: String(source.lastRun.docsCreated),
-                    updated: String(source.lastRun.docsUpdated),
-                    deleted: String(source.lastRun.docsDeleted),
-                  })}
-                </p>
-              )}
-              {source.lastError && (
-                <p className="mt-1 whitespace-pre-wrap text-caption text-destructive">
-                  {source.lastError}
-                </p>
-              )}
+              <div className="-mx-1 min-h-0 flex-1 overflow-y-auto rounded-md border border-border">
+                {treeQuery.isPending && (
+                  <p className="flex items-center justify-center gap-2 px-2 py-8 text-caption text-muted-foreground">
+                    <Spinner className="size-3.5" />
+                    {t(($) => $.sync.pages_loading)}
+                  </p>
+                )}
+                {treeQuery.isError && (
+                  <div className="flex items-start gap-2 px-3 py-4 text-caption">
+                    <OctagonXIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-destructive">
+                        {treeQuery.error instanceof Error
+                          ? treeQuery.error.message
+                          : t(($) => $.sync.connect_failed)}
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="mt-1 h-6 px-1.5"
+                        onClick={() => void treeQuery.refetch()}
+                      >
+                        {t(($) => $.sync.retry)}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {treeQuery.isSuccess && !nodes.length && (
+                  <p className="px-2 py-8 text-center text-caption text-muted-foreground">
+                    {t(($) => $.sync.pages_empty)}
+                  </p>
+                )}
+                {visibleRows.map(({ node, depth }) => {
+                  const checked = selection.has(node.id);
+                  const partial =
+                    !checked &&
+                    (childMap.get(node.id) ?? []).some((child) => selection.has(child.id));
+                  const hasChildren = node.hasChildren || (childMap.get(node.id)?.length ?? 0) > 0;
+                  return (
+                    <div
+                      key={node.id}
+                      className="flex items-center gap-1.5 rounded-sm py-1 pr-2 hover:bg-accent/60"
+                      style={{ paddingLeft: 8 + depth * 14 }}
+                    >
+                      <button
+                        type="button"
+                        aria-label={node.title}
+                        disabled={!hasChildren}
+                        onClick={() =>
+                          setExpanded((previous) => {
+                            const next = new Set(previous);
+                            if (next.has(node.id)) next.delete(node.id);
+                            else next.add(node.id);
+                            return next;
+                          })
+                        }
+                        className="flex size-4 shrink-0 items-center justify-center text-muted-foreground disabled:opacity-0"
+                      >
+                        <span className="text-[10px]">
+                          {expanded.has(node.id) ? "▾" : "▸"}
+                        </span>
+                      </button>
+                      <Checkbox
+                        checked={checked}
+                        indeterminate={partial}
+                        onCheckedChange={(value) => toggleNode(node, value === true)}
+                      />
+                      <span className="truncate text-body">{node.title || node.id}</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <label className="block space-y-1">
+                  <span className="text-caption text-muted-foreground">
+                    {t(($) => $.sync.name)}
+                  </span>
+                  <Input
+                    value={name}
+                    maxLength={120}
+                    placeholder={t(($) => $.sync.name_placeholder)}
+                    onChange={(event) => {
+                      setNameEdited(true);
+                      setName(event.target.value);
+                    }}
+                  />
+                </label>
+                <div className="space-y-1">
+                  <span className="text-caption text-muted-foreground">
+                    {t(($) => $.sync.target)}
+                  </span>
+                  <Select
+                    items={[{ value: NO_FOLDER, label: t(($) => $.sync.root_folder) }, ...folderItems]}
+                    value={targetFolderId}
+                    onValueChange={(value) => setTargetFolderId(value ?? NO_FOLDER)}
+                  >
+                    <SelectTrigger className="w-full" aria-label={t(($) => $.sync.target)}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent align="start" alignItemWithTrigger={false} sideOffset={6}>
+                      {[{ value: NO_FOLDER, label: t(($) => $.sync.root_folder) }, ...folderItems].map(
+                        (item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ),
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <p className="text-caption leading-relaxed text-muted-foreground">
+                {t(($) => $.sync.pages_hint)}
+              </p>
             </div>
-          ))}
+          )}
         </div>
+
+        <DialogFooter className="mx-0 mb-0 flex-row justify-between gap-2 border-t border-border px-5 py-3">
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              if (step === "connect") onOpenChange(false);
+              else setStep(order[activeIndex - 1] ?? "connect");
+            }}
+          >
+            {step === "connect" ? t(($) => $.actions.cancel) : t(($) => $.sync.back)}
+          </Button>
+          {step === "connect" && (
+            <Button type="button" disabled={!connected} onClick={() => setStep("space")}>
+              {t(($) => $.sync.next)}
+            </Button>
+          )}
+          {step === "space" && (
+            <Button type="button" disabled={!spaceId} onClick={() => setStep("pages")}>
+              {t(($) => $.sync.next)}
+            </Button>
+          )}
+          {step === "pages" && (
+            <Button
+              type="button"
+              disabled={busy || !name.trim() || selection.size === 0}
+              onClick={() => void submit()}
+            >
+              {busy && <Spinner className="mr-1.5 size-3.5" />}
+              {t(($) => $.sync.create)}
+            </Button>
+          )}
+        </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function SourceList({
+  sources,
+  loading,
+  busy,
+  onRun,
+  onRemove,
+}: {
+  sources: DocSyncSource[];
+  loading: boolean;
+  busy: boolean;
+  onRun: (source: DocSyncSource) => void;
+  onRemove: (source: DocSyncSource) => void;
+}) {
+  const { t } = useT("docs");
+  if (loading) return null;
+  if (!sources.length) {
+    return (
+      <p className="border-t border-border pt-3 text-caption text-muted-foreground">
+        {t(($) => $.sync.empty)}
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-2 border-t border-border pt-3">
+      <p className="text-caption text-muted-foreground">
+        {t(($) => $.sync.connected_sources)}
+      </p>
+      {sources.map((source) => (
+        <div key={source.id} className="rounded-md border border-border px-3 py-2 text-body">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-medium">{source.name}</span>
+              <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                {source.provider === "confluence"
+                  ? t(($) => $.sync.provider_confluence)
+                  : t(($) => $.sync.provider_ones)}
+              </span>
+              {source.remoteSpaceName && (
+                <span className="truncate text-caption text-muted-foreground">
+                  · {source.remoteSpaceName}
+                </span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <span className="text-caption text-muted-foreground">
+                {source.lastStatus === "running"
+                  ? t(($) => $.sync.status_running)
+                  : source.lastStatus === "succeeded"
+                    ? t(($) => $.sync.status_succeeded)
+                    : source.lastStatus === "partial"
+                      ? t(($) => $.sync.status_partial)
+                      : source.lastStatus === "failed"
+                        ? t(($) => $.sync.status_failed)
+                        : t(($) => $.sync.status_never)}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-6 px-2 text-caption"
+                disabled={busy || source.lastStatus === "running"}
+                onClick={() => onRun(source)}
+              >
+                {t(($) => $.sync.run)}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-6 px-2 text-caption"
+                disabled={busy}
+                onClick={() => onRemove(source)}
+              >
+                {t(($) => $.sync.delete)}
+              </Button>
+            </div>
+          </div>
+          {source.lastRun && (
+            <p className="mt-1 text-caption text-muted-foreground">
+              {t(($) => $.sync.summary, {
+                created: String(source.lastRun.docsCreated),
+                updated: String(source.lastRun.docsUpdated),
+                deleted: String(source.lastRun.docsDeleted),
+              })}
+            </p>
+          )}
+          {source.lastError && (
+            <p className="mt-1 line-clamp-2 text-caption text-destructive">{source.lastError}</p>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }

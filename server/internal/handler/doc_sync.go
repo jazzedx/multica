@@ -35,6 +35,8 @@ const (
 	docSyncStaleRunAfter    = 2 * time.Hour
 	docSyncRemoteIDMaxLen   = 200
 	docSyncAssetMaxBytes    = 2 << 20
+	docSyncSelectionMax     = 5000
+	docSyncPreviewTimeout   = 90 * time.Second
 )
 
 // docSyncAdapterFor maps a provider to the relay adapter that can serve it.
@@ -59,44 +61,48 @@ type DocSyncRunResponse struct {
 }
 
 type DocSyncSourceResponse struct {
-	ID             string              `json:"id"`
-	WorkspaceID    string              `json:"workspace_id"`
-	Name           string              `json:"name"`
-	Provider       string              `json:"provider"`
-	RelayID        string              `json:"relay_id"`
-	MCPServerID    string              `json:"mcp_server_id"`
-	RemoteSpace    string              `json:"remote_space"`
-	RemoteRootID   string              `json:"remote_root_id"`
-	TargetFolderID *string             `json:"target_folder_id"`
-	Enabled        bool                `json:"enabled"`
-	CreatedByType  string              `json:"created_by_type"`
-	CreatedByID    string              `json:"created_by_id"`
-	LastStatus     *string             `json:"last_status"`
-	LastError      string              `json:"last_error"`
-	LastRunAt      *string             `json:"last_run_at"`
-	LastRun        *DocSyncRunResponse `json:"last_run"`
-	CreatedAt      string              `json:"created_at"`
-	UpdatedAt      string              `json:"updated_at"`
+	ID              string              `json:"id"`
+	WorkspaceID     string              `json:"workspace_id"`
+	Name            string              `json:"name"`
+	Provider        string              `json:"provider"`
+	RelayID         string              `json:"relay_id"`
+	MCPServerID     string              `json:"mcp_server_id"`
+	RemoteSpace     string              `json:"remote_space"`
+	RemoteSpaceName string              `json:"remote_space_name"`
+	RemoteRootID    string              `json:"remote_root_id"`
+	RemoteSelection []string            `json:"remote_selection"`
+	TargetFolderID  *string             `json:"target_folder_id"`
+	Enabled         bool                `json:"enabled"`
+	CreatedByType   string              `json:"created_by_type"`
+	CreatedByID     string              `json:"created_by_id"`
+	LastStatus      *string             `json:"last_status"`
+	LastError       string              `json:"last_error"`
+	LastRunAt       *string             `json:"last_run_at"`
+	LastRun         *DocSyncRunResponse `json:"last_run"`
+	CreatedAt       string              `json:"created_at"`
+	UpdatedAt       string              `json:"updated_at"`
 }
 
 type docSyncSourceRow struct {
-	ID             string
-	WorkspaceID    string
-	Name           string
-	Provider       string
-	RelayID        string
-	MCPServerID    string
-	RemoteSpace    string
-	RemoteRootID   string
-	TargetFolderID *string
-	Enabled        bool
-	CreatedByType  string
-	CreatedByID    string
-	LastStatus     *string
-	LastError      string
-	LastRunAt      pgtype.Timestamptz
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	ID              string
+	WorkspaceID     string
+	Name            string
+	Provider        string
+	RelayID         string
+	MCPServerID     string
+	RemoteSpace     string
+	RemoteSpaceName string
+	RemoteRootID    string
+	RemoteSelection []string
+	TargetFolderID  *string
+	Enabled         bool
+	CreatedByType   string
+	CreatedByID     string
+	LastStatus      *string
+	LastError       string
+	LastRunAt       pgtype.Timestamptz
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 type docSyncRunRow struct {
@@ -116,8 +122,8 @@ type docSyncRunRow struct {
 }
 
 const docSyncSourceColumns = `id::text, workspace_id::text, name, provider, relay_id::text, mcp_server_id::text,
-remote_space, remote_root_id, target_folder_id::text, enabled, created_by_type, created_by_id::text,
-last_status, last_error, last_run_at, created_at, updated_at`
+remote_space, remote_space_name, remote_root_id, remote_selection, target_folder_id::text, enabled,
+created_by_type, created_by_id::text, last_status, last_error, last_run_at, created_at, updated_at`
 
 const docSyncRunColumns = `id, workspace_id, source_id, status, docs_created, docs_updated, docs_deleted,
 folders_created, folders_deleted, assets_skipped, error, started_at, finished_at`
@@ -125,7 +131,8 @@ folders_created, folders_deleted, assets_skipped, error, started_at, finished_at
 func scanDocSyncSource(scanner interface{ Scan(...any) error }) (docSyncSourceRow, error) {
 	var row docSyncSourceRow
 	err := scanner.Scan(&row.ID, &row.WorkspaceID, &row.Name, &row.Provider, &row.RelayID, &row.MCPServerID,
-		&row.RemoteSpace, &row.RemoteRootID, &row.TargetFolderID, &row.Enabled, &row.CreatedByType, &row.CreatedByID,
+		&row.RemoteSpace, &row.RemoteSpaceName, &row.RemoteRootID, &row.RemoteSelection, &row.TargetFolderID,
+		&row.Enabled, &row.CreatedByType, &row.CreatedByID,
 		&row.LastStatus, &row.LastError, &row.LastRunAt, &row.CreatedAt, &row.UpdatedAt)
 	return row, err
 }
@@ -161,23 +168,25 @@ FROM doc_sync_source WHERE id = $1 AND workspace_id = $2`, id, wsUUID))
 
 func docSyncSourceToResponse(row docSyncSourceRow, lastRun *DocSyncRunResponse) DocSyncSourceResponse {
 	resp := DocSyncSourceResponse{
-		ID:             row.ID,
-		WorkspaceID:    row.WorkspaceID,
-		Name:           row.Name,
-		Provider:       row.Provider,
-		RelayID:        row.RelayID,
-		MCPServerID:    row.MCPServerID,
-		RemoteSpace:    row.RemoteSpace,
-		RemoteRootID:   row.RemoteRootID,
-		TargetFolderID: row.TargetFolderID,
-		Enabled:        row.Enabled,
-		CreatedByType:  row.CreatedByType,
-		CreatedByID:    row.CreatedByID,
-		LastStatus:     row.LastStatus,
-		LastError:      row.LastError,
-		LastRun:        lastRun,
-		CreatedAt:      row.CreatedAt.Format(time.RFC3339),
-		UpdatedAt:      row.UpdatedAt.Format(time.RFC3339),
+		ID:              row.ID,
+		WorkspaceID:     row.WorkspaceID,
+		Name:            row.Name,
+		Provider:        row.Provider,
+		RelayID:         row.RelayID,
+		MCPServerID:     row.MCPServerID,
+		RemoteSpace:     row.RemoteSpace,
+		RemoteSpaceName: row.RemoteSpaceName,
+		RemoteRootID:    row.RemoteRootID,
+		RemoteSelection: row.RemoteSelection,
+		TargetFolderID:  row.TargetFolderID,
+		Enabled:         row.Enabled,
+		CreatedByType:   row.CreatedByType,
+		CreatedByID:     row.CreatedByID,
+		LastStatus:      row.LastStatus,
+		LastError:       row.LastError,
+		LastRun:         lastRun,
+		CreatedAt:       row.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:       row.UpdatedAt.Format(time.RFC3339),
 	}
 	if row.LastRunAt.Valid {
 		formatted := row.LastRunAt.Time.Format(time.RFC3339)
@@ -264,12 +273,36 @@ FROM doc_sync_run WHERE workspace_id = $1 ORDER BY source_id, started_at DESC`, 
 }
 
 type CreateDocSyncSourceRequest struct {
-	Name           string  `json:"name"`
-	Provider       string  `json:"provider"`
-	MCPServerID    string  `json:"mcp_server_id"`
-	RemoteSpace    string  `json:"remote_space"`
-	RemoteRootID   string  `json:"remote_root_id"`
-	TargetFolderID *string `json:"target_folder_id"`
+	Name            string   `json:"name"`
+	Provider        string   `json:"provider"`
+	MCPServerID     string   `json:"mcp_server_id"`
+	RemoteSpace     string   `json:"remote_space"`
+	RemoteSpaceName string   `json:"remote_space_name"`
+	RemoteRootID    string   `json:"remote_root_id"`
+	RemoteSelection []string `json:"remote_selection"`
+	TargetFolderID  *string  `json:"target_folder_id"`
+}
+
+// normalizeDocSyncSelection dedupes the page ids a source mirrors and enforces
+// the same size limits the tree itself has.
+func normalizeDocSyncSelection(selection []string) ([]string, error) {
+	out := make([]string, 0, len(selection))
+	seen := make(map[string]bool, len(selection))
+	for _, raw := range selection {
+		id := strings.TrimSpace(raw)
+		if id == "" || seen[id] {
+			continue
+		}
+		if len([]rune(id)) > docSyncRemoteIDMaxLen {
+			return nil, errors.New("remote selection entries must be at most 200 characters")
+		}
+		if len(out) >= docSyncSelectionMax {
+			return nil, fmt.Errorf("remote selection may list at most %d pages", docSyncSelectionMax)
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out, nil
 }
 
 // CreateDocSyncSource POST /api/docs/sync/sources. Only a workspace
@@ -324,19 +357,27 @@ func (h *Handler) CreateDocSyncSource(w http.ResponseWriter, r *http.Request) {
 		targetFolder = &value
 	}
 	space := strings.TrimSpace(req.RemoteSpace)
+	spaceName := strings.TrimSpace(req.RemoteSpaceName)
 	root := strings.TrimSpace(req.RemoteRootID)
-	if len([]rune(space)) > docSyncRemoteIDMaxLen || len([]rune(root)) > docSyncRemoteIDMaxLen {
-		writeError(w, http.StatusBadRequest, "remote space and root id must be at most 200 characters")
+	if len([]rune(space)) > docSyncRemoteIDMaxLen || len([]rune(root)) > docSyncRemoteIDMaxLen ||
+		len([]rune(spaceName)) > docSyncRemoteIDMaxLen {
+		writeError(w, http.StatusBadRequest, "remote space, name and root id must be at most 200 characters")
+		return
+	}
+	selection, err := normalizeDocSyncSelection(req.RemoteSelection)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	var id string
 	var createdAt, updatedAt time.Time
 	if err := h.DB.QueryRow(r.Context(), `INSERT INTO doc_sync_source
-(workspace_id, name, provider, relay_id, mcp_server_id, remote_space, remote_root_id, target_folder_id, created_by_type, created_by_id)
-VALUES ($1::uuid, $2, $3, $4::uuid, $5::uuid, $6, $7, $8::uuid, 'member', $9::uuid)
+(workspace_id, name, provider, relay_id, mcp_server_id, remote_space, remote_space_name, remote_root_id, remote_selection, target_folder_id, created_by_type, created_by_id)
+VALUES ($1::uuid, $2, $3, $4::uuid, $5::uuid, $6, $7, $8, $9, $10::uuid, 'member', $11::uuid)
 RETURNING id::text, created_at, updated_at`,
-		wsUUID, name, provider, uuidToString(server.RelayID), uuidToString(server.ID), space, root, targetFolder, userID).Scan(&id, &createdAt, &updatedAt); err != nil {
+		wsUUID, name, provider, uuidToString(server.RelayID), uuidToString(server.ID), space, spaceName, root, selection,
+		targetFolder, userID).Scan(&id, &createdAt, &updatedAt); err != nil {
 		slog.Error("create doc sync source", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to create sync source")
 		return
@@ -344,8 +385,9 @@ RETURNING id::text, created_at, updated_at`,
 	row := docSyncSourceRow{
 		ID: id, WorkspaceID: workspaceID, Name: name, Provider: provider,
 		RelayID: uuidToString(server.RelayID), MCPServerID: uuidToString(server.ID),
-		RemoteSpace: space, RemoteRootID: root, TargetFolderID: targetFolder,
-		Enabled: true, CreatedByType: "member", CreatedByID: userID, CreatedAt: createdAt, UpdatedAt: updatedAt,
+		RemoteSpace: space, RemoteSpaceName: spaceName, RemoteRootID: root, RemoteSelection: selection,
+		TargetFolderID: targetFolder,
+		Enabled:        true, CreatedByType: "member", CreatedByID: userID, CreatedAt: createdAt, UpdatedAt: updatedAt,
 	}
 	writeJSON(w, http.StatusCreated, docSyncSourceToResponse(row, nil))
 }
@@ -387,12 +429,228 @@ func (h *Handler) docSyncMcpServer(w http.ResponseWriter, r *http.Request, wsUUI
 	return server, true
 }
 
+type docSyncRemoteSpacesRequest struct {
+	MCPServerID string `json:"mcp_server_id"`
+	Provider    string `json:"provider"`
+}
+
+type docSyncRemoteSpaceResponse struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	RootID string `json:"root_id"`
+}
+
+type docSyncRemoteTreeRequest struct {
+	MCPServerID string `json:"mcp_server_id"`
+	Provider    string `json:"provider"`
+	SpaceID     string `json:"space_id"`
+	RootID      string `json:"root_id"`
+}
+
+type docSyncRemoteNodeResponse struct {
+	ID          string `json:"id"`
+	ParentID    string `json:"parent_id"`
+	Title       string `json:"title"`
+	HasChildren bool   `json:"has_children"`
+}
+
+// docSyncSetup validates the member and relay a discovery request names. The
+// picker runs before a source exists, so it validates the same things a source
+// creation would: an owner/admin, a relay-bound personal-auth adapter for the
+// provider, and the caller's own domain account.
+func (h *Handler) docSyncSetup(w http.ResponseWriter, r *http.Request) (string, pgtype.UUID, string, bool) {
+	userID, wsUUID, workspaceID, ok := h.docWorkspace(w, r)
+	if !ok {
+		return "", pgtype.UUID{}, "", false
+	}
+	member, err := h.getWorkspaceMember(r.Context(), userID, workspaceID)
+	if err != nil {
+		writeError(w, http.StatusForbidden, "not a member of this workspace")
+		return "", pgtype.UUID{}, "", false
+	}
+	if !roleAllowed(member.Role, "owner", "admin") {
+		writeError(w, http.StatusForbidden, "only a workspace owner or admin can configure a sync source")
+		return "", pgtype.UUID{}, "", false
+	}
+	return userID, wsUUID, workspaceID, true
+}
+
+// docSyncPreviewCaller returns a tool caller bound to the member's own domain
+// account for a relay adapter, without a stored source.
+func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, wsUUID pgtype.UUID, server db.WorkspaceMcpServer, userID string) (*docSyncToolCaller, bool) {
+	if h.PoissonAccounts == nil {
+		writeError(w, http.StatusServiceUnavailable, "domain accounts are not configured")
+		return nil, false
+	}
+	username, secret, err := h.PoissonAccounts.Get(r.Context(), userID)
+	if err != nil {
+		if errors.Is(err, poissonaccount.ErrNotConfigured) {
+			writeErrorCode(w, http.StatusForbidden, "personal_account_required", "bind your domain account before connecting")
+			return nil, false
+		}
+		writeError(w, http.StatusServiceUnavailable, "domain accounts are unavailable")
+		return nil, false
+	}
+	config, err := h.storedWorkspaceMcpConfig(server)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "the MCP server configuration is unreadable")
+		return nil, false
+	}
+	request, err := relayMCPRequest(config, uuidToString(server.ID), true)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "the MCP server configuration is invalid")
+		return nil, false
+	}
+	return &docSyncToolCaller{
+		h: h,
+		source: kbsync.Source{
+			WorkspaceID: uuidToString(wsUUID),
+			RelayID:     uuidToString(server.RelayID),
+			MCPServerID: uuidToString(server.ID),
+		},
+		adapter:  request.Adapter,
+		username: username,
+		secret:   secret,
+	}, true
+}
+
+// docSyncDiscoveryError turns a provider failure into a response the picker
+// can show verbatim.
+func docSyncDiscoveryError(w http.ResponseWriter, err error) {
+	if errors.Is(err, kbsync.ErrCapability) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeError(w, http.StatusBadGateway, err.Error())
+}
+
+// ListDocSyncRemoteSpaces POST /api/docs/sync/remote/spaces lists the remote
+// spaces the caller's domain account can read.
+func (h *Handler) ListDocSyncRemoteSpaces(w http.ResponseWriter, r *http.Request) {
+	userID, wsUUID, _, ok := h.docSyncSetup(w, r)
+	if !ok {
+		return
+	}
+	var req docSyncRemoteSpacesRequest
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	provider := strings.TrimSpace(req.Provider)
+	adapter, ok := docSyncAdapterFor[provider]
+	if !ok {
+		writeError(w, http.StatusBadRequest, "provider must be ones or confluence")
+		return
+	}
+	server, ok := h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
+	if !ok {
+		return
+	}
+	caller, ok := h.docSyncPreviewCaller(w, r, wsUUID, server, userID)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), docSyncPreviewTimeout)
+	defer cancel()
+	spaces, err := kbsync.ListSpaces(ctx, caller, kbsync.Provider(provider))
+	if err != nil {
+		docSyncDiscoveryError(w, err)
+		return
+	}
+	response := make([]docSyncRemoteSpaceResponse, 0, len(spaces))
+	for _, space := range spaces {
+		response = append(response, docSyncRemoteSpaceResponse{ID: space.ID, Name: space.Name, RootID: space.RootID})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"account": caller.username, "spaces": response})
+}
+
+// ListDocSyncRemoteTree POST /api/docs/sync/remote/tree returns the page tree
+// of one remote space so the picker can offer the pages a source mirrors.
+func (h *Handler) ListDocSyncRemoteTree(w http.ResponseWriter, r *http.Request) {
+	userID, wsUUID, workspaceID, ok := h.docSyncSetup(w, r)
+	if !ok {
+		return
+	}
+	var req docSyncRemoteTreeRequest
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	provider := strings.TrimSpace(req.Provider)
+	adapter, ok := docSyncAdapterFor[provider]
+	if !ok {
+		writeError(w, http.StatusBadRequest, "provider must be ones or confluence")
+		return
+	}
+	space := strings.TrimSpace(req.SpaceID)
+	root := strings.TrimSpace(req.RootID)
+	if space == "" {
+		writeError(w, http.StatusBadRequest, "space_id is required")
+		return
+	}
+	if len([]rune(space)) > docSyncRemoteIDMaxLen || len([]rune(root)) > docSyncRemoteIDMaxLen {
+		writeError(w, http.StatusBadRequest, "remote space and root id must be at most 200 characters")
+		return
+	}
+	server, ok := h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
+	if !ok {
+		return
+	}
+	caller, ok := h.docSyncPreviewCaller(w, r, wsUUID, server, userID)
+	if !ok {
+		return
+	}
+	source := kbsync.Source{
+		WorkspaceID:  workspaceID,
+		RelayID:      uuidToString(server.RelayID),
+		MCPServerID:  uuidToString(server.ID),
+		Provider:     kbsync.Provider(provider),
+		RemoteSpace:  space,
+		RemoteRootID: root,
+	}
+	remote, err := kbsync.NewRemote(source, caller)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), docSyncPreviewTimeout)
+	defer cancel()
+	nodes, err := remote.Tree(ctx)
+	if err != nil {
+		docSyncDiscoveryError(w, err)
+		return
+	}
+	hasChildren := make(map[string]bool, len(nodes))
+	for _, node := range nodes {
+		if node.ParentID != "" {
+			hasChildren[node.ParentID] = true
+		}
+	}
+	response := make([]docSyncRemoteNodeResponse, 0, len(nodes))
+	for _, node := range nodes {
+		if node.ID == "" || node.ID == root {
+			continue
+		}
+		response = append(response, docSyncRemoteNodeResponse{
+			ID:          node.ID,
+			ParentID:    node.ParentID,
+			Title:       node.Title,
+			HasChildren: hasChildren[node.ID],
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"nodes": response})
+}
+
 type UpdateDocSyncSourceRequest struct {
-	Name           *string `json:"name"`
-	RemoteSpace    *string `json:"remote_space"`
-	RemoteRootID   *string `json:"remote_root_id"`
-	TargetFolderID *string `json:"target_folder_id"`
-	Enabled        *bool   `json:"enabled"`
+	Name            *string   `json:"name"`
+	RemoteSpace     *string   `json:"remote_space"`
+	RemoteSpaceName *string   `json:"remote_space_name"`
+	RemoteRootID    *string   `json:"remote_root_id"`
+	RemoteSelection *[]string `json:"remote_selection"`
+	TargetFolderID  *string   `json:"target_folder_id"`
+	Enabled         *bool     `json:"enabled"`
 }
 
 // UpdateDocSyncSource PATCH /api/docs/sync/sources/{id}
@@ -426,13 +684,27 @@ func (h *Handler) UpdateDocSyncSource(w http.ResponseWriter, r *http.Request) {
 	if req.RemoteSpace != nil {
 		space = strings.TrimSpace(*req.RemoteSpace)
 	}
+	spaceName := row.RemoteSpaceName
+	if req.RemoteSpaceName != nil {
+		spaceName = strings.TrimSpace(*req.RemoteSpaceName)
+	}
 	root := row.RemoteRootID
 	if req.RemoteRootID != nil {
 		root = strings.TrimSpace(*req.RemoteRootID)
 	}
-	if len([]rune(space)) > docSyncRemoteIDMaxLen || len([]rune(root)) > docSyncRemoteIDMaxLen {
-		writeError(w, http.StatusBadRequest, "remote space and root id must be at most 200 characters")
+	if len([]rune(space)) > docSyncRemoteIDMaxLen || len([]rune(root)) > docSyncRemoteIDMaxLen ||
+		len([]rune(spaceName)) > docSyncRemoteIDMaxLen {
+		writeError(w, http.StatusBadRequest, "remote space, name and root id must be at most 200 characters")
 		return
+	}
+	selection := row.RemoteSelection
+	if req.RemoteSelection != nil {
+		normalized, err := normalizeDocSyncSelection(*req.RemoteSelection)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		selection = normalized
 	}
 	targetFolder := row.TargetFolderID
 	if req.TargetFolderID != nil {
@@ -457,13 +729,15 @@ func (h *Handler) UpdateDocSyncSource(w http.ResponseWriter, r *http.Request) {
 	}
 	var updatedAt time.Time
 	if err := h.DB.QueryRow(r.Context(), `UPDATE doc_sync_source SET
-name = $3, remote_space = $4, remote_root_id = $5, target_folder_id = $6::uuid, enabled = $7, updated_at = now()
+name = $3, remote_space = $4, remote_space_name = $5, remote_root_id = $6, remote_selection = $7,
+target_folder_id = $8::uuid, enabled = $9, updated_at = now()
 WHERE id = $1 AND workspace_id = $2 RETURNING updated_at`,
-		parseUUID(row.ID), wsUUID, name, space, root, targetFolder, enabled).Scan(&updatedAt); err != nil {
+		parseUUID(row.ID), wsUUID, name, space, spaceName, root, selection, targetFolder, enabled).Scan(&updatedAt); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update sync source")
 		return
 	}
-	row.Name, row.RemoteSpace, row.RemoteRootID, row.TargetFolderID, row.Enabled, row.UpdatedAt = name, space, root, targetFolder, enabled, updatedAt
+	row.Name, row.RemoteSpace, row.RemoteSpaceName, row.RemoteRootID, row.RemoteSelection = name, space, spaceName, root, selection
+	row.TargetFolderID, row.Enabled, row.UpdatedAt = targetFolder, enabled, updatedAt
 	writeJSON(w, http.StatusOK, docSyncSourceToResponse(row, nil))
 }
 
@@ -554,6 +828,7 @@ WHERE workspace_id = $1 AND source_id = $2 AND status = 'running' AND started_at
 		Provider:       kbsync.Provider(row.Provider),
 		RemoteSpace:    row.RemoteSpace,
 		RemoteRootID:   row.RemoteRootID,
+		Selection:      row.RemoteSelection,
 		TargetFolderID: row.TargetFolderID,
 		OwnerType:      row.CreatedByType,
 		OwnerID:        row.CreatedByID,

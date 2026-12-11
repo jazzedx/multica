@@ -3,6 +3,7 @@ package kbsync
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -387,4 +388,140 @@ func TestParseRemoteTime(t *testing.T) {
 		t.Fatalf("garbage parsed as %v", got)
 	}
 	_ = time.RFC3339
+}
+
+func TestSelectNodesKeepsSelectionAndItsAncestors(t *testing.T) {
+	nodes := []Node{
+		{ID: "A", Title: "Alpha"},
+		{ID: "B", ParentID: "A", Title: "Beta"},
+		{ID: "C", ParentID: "A", Title: "Gamma"},
+		{ID: "D", ParentID: "B", Title: "Delta"},
+	}
+	if got := selectNodes(nodes, nil); len(got) != len(nodes) {
+		t.Fatalf("empty selection should keep the whole tree: %+v", got)
+	}
+	got := selectNodes(nodes, []string{" D ", "D", ""})
+	if len(got) != 3 {
+		t.Fatalf("selection should keep D and its ancestors: %+v", got)
+	}
+	byID := map[string]Node{}
+	for _, node := range got {
+		byID[node.ID] = node
+	}
+	for _, id := range []string{"A", "B"} {
+		if !byID[id].Container {
+			t.Fatalf("%s is only an ancestor and must be a container: %+v", id, byID[id])
+		}
+	}
+	if byID["D"].Container {
+		t.Fatalf("the selected page must stay a doc: %+v", byID["D"])
+	}
+	if _, ok := byID["C"]; ok {
+		t.Fatalf("unselected sibling survived: %+v", got)
+	}
+}
+
+func TestRunMirrorsOnlyTheSelectedPages(t *testing.T) {
+	store := newFakeStore()
+	remote := &fakeRemote{
+		nodes: []Node{
+			{ID: "A", Title: "Alpha"},
+			{ID: "B", ParentID: "A", Title: "Beta"},
+			{ID: "C", ParentID: "A", Title: "Gamma"},
+			{ID: "D", ParentID: "B", Title: "Delta"},
+		},
+		pages: map[string]Page{
+			"A": {ID: "A", Title: "Alpha", Markdown: "alpha body"},
+			"B": {ID: "B", Title: "Beta", Markdown: "beta body"},
+			"C": {ID: "C", Title: "Gamma", Markdown: "gamma body"},
+			"D": {ID: "D", Title: "Delta", Markdown: "delta body"},
+		},
+	}
+	engine := &Engine{Store: store}
+	result, err := engine.Run(context.Background(), Source{ID: "src", Selection: []string{"D", "C"}}, remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.DocsCreated != 2 || result.FoldersCreated != 2 {
+		t.Fatalf("unexpected counts: %+v", result)
+	}
+	byExternal := map[string]Doc{}
+	for _, doc := range store.docs {
+		byExternal[doc.ExternalID] = doc
+	}
+	if _, ok := byExternal["A"]; ok {
+		t.Fatal("an unselected ancestor must not become a doc")
+	}
+	if _, ok := byExternal["B"]; ok {
+		t.Fatal("an unselected ancestor must not become a doc")
+	}
+	if _, ok := byExternal["C"]; !ok {
+		t.Fatal("selected page C is missing")
+	}
+	if _, ok := byExternal["D"]; !ok {
+		t.Fatal("selected page D is missing")
+	}
+	alphaFolder := store.links[linkKey(KindFolder, "A")].LocalID
+	betaFolder := store.links[linkKey(KindFolder, "B")].LocalID
+	if alphaFolder == "" || betaFolder == "" {
+		t.Fatalf("ancestor folders were not created: %+v", store.links)
+	}
+	if got := byExternal["D"].FolderID; got == nil || *got != betaFolder {
+		t.Fatalf("Delta folder = %v, want %s", got, betaFolder)
+	}
+	if got := byExternal["C"].FolderID; got == nil || *got != alphaFolder {
+		t.Fatalf("Gamma folder = %v, want %s", got, alphaFolder)
+	}
+}
+
+type fakeCaller struct {
+	replies map[string]string
+	fail    map[string]error
+	calls   []string
+}
+
+func (c *fakeCaller) CallTool(_ context.Context, tool string, _ map[string]any) (json.RawMessage, error) {
+	c.calls = append(c.calls, tool)
+	if err := c.fail[tool]; err != nil {
+		return nil, err
+	}
+	reply, ok := c.replies[tool]
+	if !ok {
+		return nil, fmt.Errorf("unexpected tool %s", tool)
+	}
+	return json.RawMessage(reply), nil
+}
+
+func TestListSpacesReadsBothProviders(t *testing.T) {
+	caller := &fakeCaller{replies: map[string]string{
+		"confluence_sync_spaces": `{"username":"demo","spaces":[{"key":"RD","name":"R&D"},{"key":"NONAME","name":""}]}`,
+		"wiki_list_spaces":       `{"team":"t1","spaces":[{"id":"s1","title":"示例知识库","home_page_id":"p1"},{"id":"","title":"skip"}]}`,
+	}}
+	spaces, err := ListSpaces(context.Background(), caller, ProviderConfluence)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spaces) != 2 || spaces[0].ID != "RD" || spaces[0].Name != "R&D" || spaces[1].Name != "NONAME" {
+		t.Fatalf("unexpected confluence spaces: %+v", spaces)
+	}
+	spaces, err = ListSpaces(context.Background(), caller, ProviderOnes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spaces) != 1 || spaces[0].ID != "s1" || spaces[0].Name != "示例知识库" || spaces[0].RootID != "p1" {
+		t.Fatalf("unexpected ones spaces: %+v", spaces)
+	}
+}
+
+func TestListSpacesReportsMissingStationTool(t *testing.T) {
+	caller := &fakeCaller{fail: map[string]error{
+		"confluence_sync_spaces": fmt.Errorf("MCP 调用失败：Unknown tool for this service"),
+	}}
+	_, err := ListSpaces(context.Background(), caller, ProviderConfluence)
+	if !errors.Is(err, ErrCapability) {
+		t.Fatalf("unknown tool should be reported as a capability error, got %v", err)
+	}
+	if _, err := ListSpaces(context.Background(), caller, Provider("gitlab")); !errors.Is(err, ErrUnsupportedProvider) {
+		t.Fatalf("unexpected provider should be refused, got %v", err)
+	}
 }

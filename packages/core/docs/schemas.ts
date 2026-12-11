@@ -259,7 +259,9 @@ export const DocSyncSourceSchema = z
     relay_id: z.string().default(""),
     mcp_server_id: z.string().default(""),
     remote_space: z.string().catch("").default(""),
+    remote_space_name: z.string().catch("").default(""),
     remote_root_id: z.string().catch("").default(""),
+    remote_selection: z.array(z.string()).catch([]).default([]),
     target_folder_id: z.string().nullable().catch(null).default(null),
     enabled: z.boolean().catch(true).default(true),
     created_by_type: actor,
@@ -279,7 +281,9 @@ export const DocSyncSourceSchema = z
     relayId: s.relay_id,
     mcpServerId: s.mcp_server_id,
     remoteSpace: s.remote_space,
+    remoteSpaceName: s.remote_space_name,
     remoteRootId: s.remote_root_id,
+    remoteSelection: s.remote_selection,
     targetFolderId: s.target_folder_id,
     enabled: s.enabled,
     createdByType: s.created_by_type,
@@ -305,6 +309,52 @@ export const DocSyncRunListSchema = z.object({
     rows.flatMap((row) => {
       const run = DocSyncRunSchema.safeParse(row);
       return run.success ? [run.data] : [];
+    }),
+  ),
+});
+
+export const DocSyncRemoteSpaceSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().default(""),
+    root_id: z.string().catch("").default(""),
+  })
+  .transform((space) => ({
+    id: space.id,
+    name: space.name || space.id,
+    rootId: space.root_id,
+  }));
+
+// One unreadable space is dropped instead of hiding the whole picker.
+export const DocSyncRemoteSpacesSchema = z.object({
+  account: z.string().catch("").default(""),
+  spaces: z.array(z.unknown()).transform((rows) =>
+    rows.flatMap((row) => {
+      const space = DocSyncRemoteSpaceSchema.safeParse(row);
+      return space.success ? [space.data] : [];
+    }),
+  ),
+});
+
+export const DocSyncRemoteNodeSchema = z
+  .object({
+    id: z.string().min(1),
+    parent_id: z.string().catch("").default(""),
+    title: z.string().catch("").default(""),
+    has_children: z.boolean().catch(false).default(false),
+  })
+  .transform((node) => ({
+    id: node.id,
+    parentId: node.parent_id,
+    title: node.title,
+    hasChildren: node.has_children,
+  }));
+
+export const DocSyncRemoteTreeSchema = z.object({
+  nodes: z.array(z.unknown()).transform((rows) =>
+    rows.flatMap((row) => {
+      const node = DocSyncRemoteNodeSchema.safeParse(row);
+      return node.success ? [node.data] : [];
     }),
   ),
 });
