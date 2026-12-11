@@ -53,6 +53,47 @@ function CodeHostIdentitySection() {
   const [bindTarget, setBindTarget] = useState<CodeHostIdentity | null>(null);
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState<string | null>(null);
+  const [results, setResults] = useState<
+    Record<string, { ok: boolean; message: string }>
+  >({});
+
+  async function testIdentity(identity: CodeHostIdentity, id: string) {
+    if (testing) return;
+    setTesting(id);
+    setResults((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+    try {
+      const login = identity.connection_id
+        ? await api.testCodeHostIdentity(wsId, identity.connection_id)
+        : await api.testStandaloneCodeHostIdentity(identity.instance_url);
+      setResults((current) => ({
+        ...current,
+        [id]: {
+          ok: true,
+          message: login
+            ? t(($) => $.identity.bound_as, { login })
+            : t(($) => $.resources.connected),
+        },
+      }));
+    } catch (error) {
+      setResults((current) => ({
+        ...current,
+        [id]: {
+          ok: false,
+          message:
+            error instanceof ApiError && error.status === 400 && error.message
+              ? error.message
+              : t(($) => $.resources.test_error),
+        },
+      }));
+    } finally {
+      setTesting(null);
+    }
+  }
 
   async function unbind(identity: CodeHostIdentity) {
     setBusy(true);
@@ -121,6 +162,29 @@ function CodeHostIdentitySection() {
                 }
               >
                 <div className="flex flex-wrap items-center gap-2">
+                  {identity.bound && !removing && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={testing === id || busy}
+                      aria-busy={testing === id || undefined}
+                      onClick={() => void testIdentity(identity, id)}
+                    >
+                      {t(($) => $.resources.test_connection)}
+                    </Button>
+                  )}
+                  {results[id] && !removing && (
+                    <span
+                      role={results[id].ok ? "status" : "alert"}
+                      className={
+                        results[id].ok
+                          ? "text-caption text-success"
+                          : "text-caption text-destructive"
+                      }
+                    >
+                      {results[id].message}
+                    </span>
+                  )}
                   {identity.connection_id && !removing && (
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => setBindTarget(identity)}>
                       {identity.bound ? t(($) => $.identity.rebind) : t(($) => $.identity.bind)}

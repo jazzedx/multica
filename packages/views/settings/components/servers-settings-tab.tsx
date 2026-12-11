@@ -63,14 +63,41 @@ function ConnectionList({ ws }: { ws: string }) {
   const t = useResourceText();
   const paths = useWorkspacePaths();
   const connections = useServers(ws);
-  const { revoke } = useServerActions(ws);
+  const { revoke, testStored } = useServerActions(ws);
   const [edit, setEdit] = useState<ServerConnection | "new" | null>(null);
   const [remove, setRemove] = useState<ServerConnection | null>(null);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [testing, setTesting] = useState<string | null>(null);
+  const [results, setResults] = useState<
+    Record<string, { ok: boolean; message: string }>
+  >({});
   const closeDelete = () => {
     setRemove(null);
     setFailed(false);
+  };
+  const performTest = async (server: ServerConnection) => {
+    if (testing) return;
+    setTesting(server.id);
+    setResults((current) => {
+      const next = { ...current };
+      delete next[server.id];
+      return next;
+    });
+    try {
+      await testStored(server.id);
+      setResults((current) => ({
+        ...current,
+        [server.id]: { ok: true, message: t("connected") },
+      }));
+    } catch {
+      setResults((current) => ({
+        ...current,
+        [server.id]: { ok: false, message: t("test_error") },
+      }));
+    } finally {
+      setTesting(null);
+    }
   };
   const performDelete = async () => {
     if (!remove || pending) return;
@@ -101,7 +128,9 @@ function ConnectionList({ ws }: { ws: string }) {
         empty={!connections.data?.length ? t("no_servers") : undefined}
       >
         <div className={cn(panel, "divide-y")}>
-          {connections.data?.map((s) => (
+          {connections.data?.map((s) => {
+            const result = results[s.id];
+            return (
             <div key={s.id} className="flex flex-wrap items-center gap-3 p-4">
               <Server className="size-5 text-muted-foreground" />
               <div className="min-w-0 flex-1">
@@ -111,6 +140,17 @@ function ConnectionList({ ws }: { ws: string }) {
                   {t("all_agents")} ·{" "}
                   <RelayRouteName wsId={ws} relayId={s.relay_id} />
                 </p>
+                {result && (
+                  <p
+                    role={result.ok ? "status" : "alert"}
+                    className={cn(
+                      "mt-1 text-caption",
+                      result.ok ? "text-success" : "text-destructive",
+                    )}
+                  >
+                    {result.message}
+                  </p>
+                )}
               </div>
               <AppLink
                 className={buttonVariants({ variant: "ghost", size: "xs" })}
@@ -118,6 +158,15 @@ function ConnectionList({ ws }: { ws: string }) {
               >
                 {t("view")}
               </AppLink>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={testing === s.id}
+                aria-busy={testing === s.id || undefined}
+                onClick={() => void performTest(s)}
+              >
+                {t("test_connection")}
+              </Button>
               <Button
                 size="xs"
                 variant="outline"
@@ -135,7 +184,8 @@ function ConnectionList({ ws }: { ws: string }) {
                 {t("revoke")}
               </Button>
             </div>
-          ))}
+            );
+          })}
         </div>
       </QueryState>
       {edit && (

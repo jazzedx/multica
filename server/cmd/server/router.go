@@ -1975,7 +1975,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Get("/api/me/poisson-account", h.PersonalPoissonAccount)
 		r.Put("/api/me/poisson-account", h.PersonalPoissonAccount)
 		r.Delete("/api/me/poisson-account", h.PersonalPoissonAccount)
+		r.Post("/api/me/poisson-account/test", h.TestPersonalPoissonAccount)
 		r.Delete("/api/me/code-host-identities", h.DeleteCodeHostIdentity)
+		r.Post("/api/me/code-host-identities/test", h.TestStandaloneCodeHostIdentity)
 		// The CLI on a self-hosted machine collects the binary from the server's
 		// own build here; the goos / goarch query parameters pick the platform.
 		// Uses the same login session as /api/me.
@@ -2069,6 +2071,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(handler.RequireHumanActor).Get("/vcs/identities", h.ListCodeHostIdentities)
 					r.With(handler.RequireHumanActor).Put("/vcs/connections/{connectionId}/identity", h.CodeHostIdentity)
 					r.With(handler.RequireHumanActor).Delete("/vcs/connections/{connectionId}/identity", h.CodeHostIdentity)
+					r.With(handler.RequireHumanActor).Post("/vcs/connections/{connectionId}/identity/test", h.TestCodeHostIdentity)
 					r.With(handler.RequireHumanActor).Get("/vcs/connections/{connectionId}/git/*", h.MemberRelayGit)
 					r.With(handler.RequireHumanActor).Post("/vcs/connections/{connectionId}/git/*", h.MemberRelayGit)
 					r.Get("/relays", h.ListWorkspaceRelays)
@@ -2134,6 +2137,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(handler.RequireHumanActor).Post("/servers/test", h.TestWorkspaceServer)
 					r.With(handler.RequireHumanActor).Post("/servers/{serverId}/test", h.TestWorkspaceServer)
 					r.With(handler.RequireHumanActor).Put("/mcp-servers/{serverId}", h.UpdateWorkspaceMcpServer)
+					r.With(handler.RequireHumanActor).Post("/mcp-servers/{serverId}/test", h.TestWorkspaceMcpServer)
 					r.With(handler.RequireHumanActor).Delete("/mcp-servers/{serverId}", h.DeleteWorkspaceMcpServer)
 					r.With(handler.RequireHumanActor).Post("/share-links", h.CreateShareLink)
 					r.With(handler.RequireHumanActor).Delete("/share-links/{linkId}", h.RevokeShareLink)

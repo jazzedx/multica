@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ArrowRight, Blocks, Loader2, Plug, Plus, Server } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { api } from "@multica/core/api";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -98,6 +99,24 @@ export function McpTab() {
   const [deletingServer, setDeletingServer] = useState<WorkspaceMcpServer | null>(
     null,
   );
+  const [testingServer, setTestingServer] = useState<string | null>(null);
+
+  const handleTest = async (server: WorkspaceMcpServer) => {
+    if (testingServer) return;
+    setTestingServer(server.id);
+    try {
+      await api.testWorkspaceMcpServer(wsId, server.id);
+      toast.success(t(($) => $.resources.connected));
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t(($) => $.resources.test_error),
+      );
+    } finally {
+      setTestingServer(null);
+    }
+  };
 
   // The dialog is shared with the agent MCP tab, which hands it the saved
   // entry to prefill. Here there is nothing to prefill — an edit always
@@ -279,6 +298,18 @@ export function McpTab() {
                   accessAction={<>
                     {server.relay_id && (
                       <SettingsCopyButton value={server.id} label={t(($) => $.relays.copy_resource_id, { name: server.name })} />
+                    )}
+                    {canManage && !renamePending && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={testingServer === server.id}
+                        aria-busy={testingServer === server.id || undefined}
+                        onClick={() => void handleTest(server)}
+                      >
+                        {t(($) => $.resources.test_connection)}
+                      </Button>
                     )}
                     {canManage && (server.relay_id || ["http", "sse", "relay-adapter"].includes(server.transport)) && (
                       <Button type="button" size="sm" variant="ghost" disabled={renamePending} aria-label={`${t(($) => $.relays.edit)} ${server.name}`} onClick={() => setRoutingServer(server)}>

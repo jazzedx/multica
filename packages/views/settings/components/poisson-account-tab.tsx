@@ -43,6 +43,24 @@ function AccountForm({ userID }: { userID?: string }) {
   const [failure, setFailure] = useState<ReturnType<typeof accountErrorKey> | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<
+    { ok: true } | { ok: false; message: ReturnType<typeof accountErrorKey> } | null
+  >(null);
+
+  async function runTest() {
+    if (testing) return;
+    setTesting(true);
+    setTestResult(null);
+    try {
+      await api.testPoissonAccount();
+      setTestResult({ ok: true });
+    } catch (err) {
+      setTestResult({ ok: false, message: accountErrorKey(err, "failed") });
+    } finally {
+      setTesting(false);
+    }
+  }
 
   async function update(form?: HTMLFormElement) {
     setBusy(true);
@@ -117,17 +135,41 @@ function AccountForm({ userID }: { userID?: string }) {
                 : t(($) => $.poisson.empty)
             }
           >
-            <span
-              className={cn(
-                "inline-flex h-6 items-center rounded-full px-2.5 text-caption font-medium",
-                configured
-                  ? "bg-success/12 text-success"
-                  : "bg-muted text-muted-foreground",
-              )}
-            >
-              {configured
-                ? t(($) => $.poisson.connected)
-                : t(($) => $.poisson.empty)}
+            <span className="flex flex-wrap items-center justify-end gap-2">
+              {testResult?.ok ? (
+                <span role="status" className="text-caption text-success">
+                  {t(($) => $.resources.connected)}
+                </span>
+              ) : null}
+              {testResult && !testResult.ok ? (
+                <span role="alert" className="text-caption text-destructive">
+                  {t(($) => $.resources.test_error)}
+                </span>
+              ) : null}
+              {configured ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={testing || busy}
+                  aria-busy={testing || undefined}
+                  onClick={() => void runTest()}
+                >
+                  {t(($) => $.resources.test_connection)}
+                </Button>
+              ) : null}
+              <span
+                className={cn(
+                  "inline-flex h-6 items-center rounded-full px-2.5 text-caption font-medium",
+                  configured
+                    ? "bg-success/12 text-success"
+                    : "bg-muted text-muted-foreground",
+                )}
+              >
+                {configured
+                  ? t(($) => $.poisson.connected)
+                  : t(($) => $.poisson.empty)}
+              </span>
             </span>
           </SettingsRow>
         </SettingsCard>

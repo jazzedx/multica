@@ -1040,6 +1040,10 @@ function isReplayableBody(body: BodyInit | null | undefined): boolean {
   return false;
 }
 
+function identityLogin(raw: unknown): string {
+  return typeof raw === "object" && raw !== null && "login" in raw && typeof raw.login === "string" ? raw.login : "";
+}
+
 export class ApiClient {
   private parseDoc(raw: unknown, endpoint: string): Doc {
     const doc = parseWithFallback<Doc | null>(raw, DocSchema, null, {
@@ -1646,7 +1650,7 @@ export class ApiClient {
     return this.personalSecretRequest(method, "/api/me/poisson-account", account);
   }
 
-  private async personalSecretRequest(method: "GET" | "PUT" | "DELETE", path: string, body?: object) {
+  private async personalSecretRequest(method: "GET" | "PUT" | "POST" | "DELETE", path: string, body?: object) {
     const browserRequired = () => new ApiError("Secure browser session required", 0, "", { code: "secure_browser_required" });
     if (typeof window === "undefined" || window.location.protocol !== "https:") throw browserRequired();
     const url = new URL(`${this.baseUrl}${path}`, window.location.href);
@@ -1691,6 +1695,22 @@ export class ApiClient {
 
   async removeCodeHostIdentity(instanceUrl: string): Promise<void> {
     await this.personalSecretRequest("DELETE", `/api/me/code-host-identities?${new URLSearchParams({ instance_url: instanceUrl })}`);
+  }
+
+  // Re-runs the code host's own identity check against the stored token.
+  async testCodeHostIdentity(wsId: string, connectionId: string): Promise<string> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/connections/${encodeURIComponent(connectionId)}/identity/test`;
+    return identityLogin(await (await this.personalSecretRequest("POST", endpoint)).json());
+  }
+
+  async testStandaloneCodeHostIdentity(instanceUrl: string): Promise<string> {
+    const endpoint = `/api/me/code-host-identities/test?${new URLSearchParams({ instance_url: instanceUrl })}`;
+    return identityLogin(await (await this.personalSecretRequest("POST", endpoint)).json());
+  }
+
+  async testPoissonAccount(): Promise<string> {
+    const raw: unknown = await (await this.personalSecretRequest("POST", "/api/me/poisson-account/test")).json();
+    return typeof raw === "object" && raw !== null && "url" in raw && typeof raw.url === "string" ? raw.url : "";
   }
 
   async poissonAccountConfigured(): Promise<boolean> {
@@ -4226,6 +4246,17 @@ export class ApiClient {
       `/api/workspaces/${workspaceId}/mcp-servers/${encodeURIComponent(serverId)}`,
       { method: "DELETE" },
     );
+  }
+
+  /** Runs one MCP handshake against the stored entry; returns the protocol version. */
+  async testWorkspaceMcpServer(workspaceId: string, serverId: string): Promise<string> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/mcp-servers/${encodeURIComponent(serverId)}/test`,
+      { method: "POST" },
+    );
+    return typeof raw === "object" && raw !== null && "protocol_version" in raw && typeof raw.protocol_version === "string"
+      ? raw.protocol_version
+      : "";
   }
 
   /** The workspace MCP servers assigned to this agent, with their toggles. */

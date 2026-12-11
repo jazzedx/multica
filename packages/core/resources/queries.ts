@@ -167,6 +167,19 @@ export function useServerActions(ws: string) {
         .safeParse(response);
       if (!success.success) throw new Error("Invalid connection test response");
     },
+    // Tests the credentials this server already stores, so the browser never
+    // sees or re-sends the secret.
+    async testStored(id: string) {
+      const response = await api.request(`${path(id)}/test`, {
+        method: "POST",
+        body: "{}",
+        sensitiveBody: true,
+      });
+      const success = z
+        .object({ status: z.literal("connected") })
+        .safeParse(response);
+      if (!success.success) throw new Error("Invalid connection test response");
+    },
     async save(input: ConnectionInput, id?: string) {
       await api.request(path(id), {
         method: id ? "PUT" : "POST",

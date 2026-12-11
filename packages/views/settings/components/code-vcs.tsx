@@ -18,7 +18,6 @@ import {
 } from "@multica/ui/components/ui/select";
 import {
   Dialog,
-  DialogTrigger,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -189,23 +188,6 @@ export function VCSConnectionRows() {
           }
         >
           <div className="flex items-center gap-1">
-            {c.relay_id && (
-              <SettingsCopyButton value={c.id} label={t(($) => $.relays.copy_resource_id, { name: c.instance_url })} />
-            )}
-            {c.relay_id && (
-              <Dialog>
-                <DialogTrigger render={<Button size="sm" variant="outline" />}>
-                  {t(($) => $.relays.browse_projects)}
-                </DialogTrigger>
-                <DialogContent>
-                  <DialogHeader>
-                    <DialogTitle>{t(($) => $.relays.browse_projects)}</DialogTitle>
-                    <DialogDescription>{c.instance_url}</DialogDescription>
-                  </DialogHeader>
-                  <GitLabProjectList wsId={wsId} connection={c} />
-                </DialogContent>
-              </Dialog>
-            )}
             {canManage ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -477,46 +459,5 @@ function CopyField({
         <SettingsCopyButton variant="outline" value={value} label={`${copyLabel}: ${label}`} />
       </div>
     </div>
-  );
-}
-
-function GitLabProjectList({ wsId, connection }: { wsId: string; connection: VCSConnection }) {
-  const { t } = useT("settings");
-  const [draft, setDraft] = useState("");
-  const [query, setQuery] = useState("");
-  const projects = useQuery({
-    queryKey: ["vcs", wsId, "projects", connection.id, connection.auth_mode, connection.relay_id, query],
-    queryFn: () => api.listGitLabProjects(wsId, connection.id, query),
-    gcTime: 0,
-    retry: false,
-  });
-  return (
-    <>
-      <form
-        className="flex gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setQuery(draft.trim());
-        }}
-      >
-        <Input
-          aria-label={t(($) => $.relays.search_projects)}
-          placeholder={t(($) => $.relays.search_projects)}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-        />
-        <Button type="submit" variant="outline">{t(($) => $.relays.search_projects)}</Button>
-      </form>
-      {projects.isPending ? <p role="status">{t(($) => $.repositories.github_loading)}</p> : projects.isError ? (
-        <div role="alert" className="flex items-center justify-between gap-2">
-          {t(($) => $.relays.projects_failed)}
-          <Button variant="outline" onClick={() => void projects.refetch()}>{t(($) => $.relays.retry)}</Button>
-        </div>
-      ) : projects.data.length ? (
-        <ul className="max-h-72 divide-y overflow-y-auto text-body">
-          {projects.data.map((project) => <li className="break-all py-2" key={project.id}>{project.path_with_namespace}</li>)}
-        </ul>
-      ) : <p role="status">{t(($) => $.relays.no_projects)}</p>}
-    </>
   );
 }
