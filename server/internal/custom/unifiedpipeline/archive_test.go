@@ -1,0 +1,295 @@
+package unifiedpipeline
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+type fakeArchiveStore struct {
+	workspace db.Workspace
+	statuses  []db.IssueStatus
+	children  map[string][]db.Issue
+	comments  map[string][]db.Comment
+	docsByID  map[string]db.Doc
+	folders   []db.DocFolder
+	docs      []db.ListDocsRow
+
+	createdFolders   []db.CreateDocFolderParams
+	createdDocs      []db.CreateDocParams
+	createdVersions  []db.InsertDocVersionParams
+	createdRevisions []db.InsertDocRevisionParams
+	lockCalls        int
+	nextID           int
+}
+
+func (f *fakeArchiveStore) nextUUID() pgtype.UUID {
+	f.nextID++
+	return util.MustParseUUID(fmt.Sprintf("00000000-0000-0000-0000-%012d", f.nextID))
+}
+
+func (f *fakeArchiveStore) GetWorkspace(context.Context, pgtype.UUID) (db.Workspace, error) {
+	return f.workspace, nil
+}
+
+func (f *fakeArchiveStore) ListIssueStatusEntries(context.Context, db.ListIssueStatusEntriesParams) ([]db.IssueStatus, error) {
+	return f.statuses, nil
+}
+
+func (f *fakeArchiveStore) ListChildIssues(_ context.Context, parentID pgtype.UUID) ([]db.Issue, error) {
+	return f.children[util.UUIDToString(parentID)], nil
+}
+
+func (f *fakeArchiveStore) ListCommentsForIssue(_ context.Context, arg db.ListCommentsForIssueParams) ([]db.Comment, error) {
+	return f.comments[util.UUIDToString(arg.IssueID)], nil
+}
+
+func (f *fakeArchiveStore) GetDoc(_ context.Context, arg db.GetDocParams) (db.Doc, error) {
+	return f.docsByID[util.UUIDToString(arg.ID)], nil
+}
+
+func (f *fakeArchiveStore) LockDocTree(context.Context, pgtype.UUID) error {
+	f.lockCalls++
+	return nil
+}
+
+func (f *fakeArchiveStore) ListDocFolders(context.Context, pgtype.UUID) ([]db.DocFolder, error) {
+	return f.folders, nil
+}
+
+func (f *fakeArchiveStore) CreateDocFolder(_ context.Context, arg db.CreateDocFolderParams) (db.DocFolder, error) {
+	f.createdFolders = append(f.createdFolders, arg)
+	folder := db.DocFolder{
+		ID:            f.nextUUID(),
+		WorkspaceID:   arg.WorkspaceID,
+		ParentID:      arg.ParentID,
+		Title:         arg.Title,
+		CreatedByType: arg.CreatedByType,
+		CreatedByID:   arg.CreatedByID,
+	}
+	f.folders = append(f.folders, folder)
+	return folder, nil
+}
+
+func (f *fakeArchiveStore) ListDocs(context.Context, pgtype.UUID) ([]db.ListDocsRow, error) {
+	return f.docs, nil
+}
+
+func (f *fakeArchiveStore) CreateDoc(_ context.Context, arg db.CreateDocParams) (db.Doc, error) {
+	f.createdDocs = append(f.createdDocs, arg)
+	doc := db.Doc{
+		ID:            f.nextUUID(),
+		WorkspaceID:   arg.WorkspaceID,
+		FolderID:      arg.FolderID,
+		Title:         arg.Title,
+		Content:       arg.Content,
+		Revision:      1,
+		CreatedByType: arg.AuthorType,
+		CreatedByID:   arg.AuthorID,
+	}
+	f.docs = append(f.docs, db.ListDocsRow{ID: doc.ID, WorkspaceID: doc.WorkspaceID, FolderID: doc.FolderID, Title: doc.Title})
+	return doc, nil
+}
+
+func (f *fakeArchiveStore) InsertDocVersion(_ context.Context, arg db.InsertDocVersionParams) (db.DocVersion, error) {
+	f.createdVersions = append(f.createdVersions, arg)
+	return db.DocVersion{}, nil
+}
+
+func (f *fakeArchiveStore) InsertDocRevision(_ context.Context, arg db.InsertDocRevisionParams) error {
+	f.createdRevisions = append(f.createdRevisions, arg)
+	return nil
+}
+
+type fakeArchiveTransactor struct {
+	store     *fakeArchiveStore
+	commits   int
+	rollbacks int
+}
+
+func (t *fakeArchiveTransactor) Begin(context.Context) (ArchiveStore, Tx, error) {
+	return t.store, t, nil
+}
+func (t *fakeArchiveTransactor) Commit(context.Context) error   { t.commits++; return nil }
+func (t *fakeArchiveTransactor) Rollback(context.Context) error { t.rollbacks++; return nil }
+
+func archiveTestIssue(id, title, status string) db.Issue {
+	return db.Issue{ID: util.MustParseUUID(id), Title: title, Status: status}
+}
+
+func archiveTestStore() *fakeArchiveStore {
+	return &fakeArchiveStore{
+		workspace: db.Workspace{ID: util.MustParseUUID("00000000-0000-0000-0000-000000000001")},
+		statuses: []db.IssueStatus{
+			{Key: "done", Category: "done"},
+			{Key: "todo", Category: "started"},
+		},
+		children: map[string][]db.Issue{},
+		comments: map[string][]db.Comment{},
+		docsByID: map[string]db.Doc{},
+	}
+}
+
+func archiveTestInput(issue db.Issue, prev string) ArchiveInput {
+	return ArchiveInput{
+		WorkspaceID:     issue.WorkspaceID,
+		PrevStatus:      prev,
+		Issue:           issue,
+		WorkflowName:    WorkflowName,
+		IssueIdentifier: "MUL-100",
+		AuthorType:      "member",
+		AuthorID:        util.MustParseUUID("00000000-0000-0000-0000-000000000099"),
+	}
+}
+
+func TestArchiveOnTerminalCreatesOneDocWithConfiguredFolder(t *testing.T) {
+	store := archiveTestStore()
+	store.workspace.Settings = []byte(`{"unified_archive_folder":{"parentTitle":"我的需求池","title":"沉淀区"}}`)
+	root := archiveTestIssue("00000000-0000-0000-0000-000000000010", "导出报表", ArchivedStatusKey)
+	root.WorkspaceID = store.workspace.ID
+	store.comments[util.UUIDToString(root.ID)] = []db.Comment{{
+		Content: "<!-- pipeline:gate gate=gate_1 -->\n<!-- pipeline:artifact stage=station_1 --> [调研报告](mention://doc/doc-1)",
+		CreatedAt: pgtype.Timestamptz{
+			Time:  time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+			Valid: true,
+		},
+	}}
+	starter := &fakeArchiveTransactor{store: store}
+
+	created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ArchiveConfirmKey))
+	if err != nil || !created {
+		t.Fatalf("first archive = %v, %v", created, err)
+	}
+	if len(store.createdDocs) != 1 {
+		t.Fatalf("created %d docs, want 1", len(store.createdDocs))
+	}
+	doc := store.createdDocs[0]
+	if doc.Title != "导出报表 知识沉淀归档" {
+		t.Fatalf("doc title = %q", doc.Title)
+	}
+	if !strings.Contains(doc.Content, "| 需求调研 | [调研报告](mention://doc/doc-1) |") {
+		t.Fatalf("artifact missing from content:\n%s", doc.Content)
+	}
+	if !strings.Contains(doc.Content, "| G1 材料确认 | 已签 |") || !strings.Contains(doc.Content, "| G2 范围确认 | 未签 |") {
+		t.Fatalf("gate approvals missing from content:\n%s", doc.Content)
+	}
+	if len(store.createdFolders) != 2 {
+		t.Fatalf("created %d folders, want parent and child", len(store.createdFolders))
+	}
+	if store.createdFolders[0].Title != "我的需求池" || store.createdFolders[0].ParentID.Valid {
+		t.Fatalf("parent folder = %+v", store.createdFolders[0])
+	}
+	if store.createdFolders[1].Title != "沉淀区" || store.createdFolders[1].ParentID != store.folders[0].ID {
+		t.Fatalf("child folder = %+v", store.createdFolders[1])
+	}
+	if doc.FolderID != store.folders[1].ID {
+		t.Fatalf("doc folder = %v, want %v", doc.FolderID, store.folders[1].ID)
+	}
+	if len(store.createdVersions) != 1 || len(store.createdRevisions) != 1 || starter.commits != 1 {
+		t.Fatalf("versions=%d revisions=%d commits=%d", len(store.createdVersions), len(store.createdRevisions), starter.commits)
+	}
+
+	// Re-entering the terminal column with no status change must not write again.
+	created, err = ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ArchivedStatusKey))
+	if err != nil || created || len(store.createdDocs) != 1 {
+		t.Fatalf("re-entry archive = %v, %v, docs=%d", created, err, len(store.createdDocs))
+	}
+}
+
+func TestArchiveOnTerminalOnlyFiresEnteringTerminalRoot(t *testing.T) {
+	store := archiveTestStore()
+	root := archiveTestIssue("00000000-0000-0000-0000-000000000010", "导出报表", ArchivedStatusKey)
+	root.WorkspaceID = store.workspace.ID
+	starter := &fakeArchiveTransactor{store: store}
+
+	released := root
+	released.Status = ReleasedStatusKey
+	if created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(released, ArchiveConfirmKey)); err != nil || created {
+		t.Fatalf("released archive = %v, %v", created, err)
+	}
+	child := root
+	child.ParentIssueID = util.MustParseUUID("00000000-0000-0000-0000-000000000011")
+	if created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(child, ArchiveConfirmKey)); err != nil || created {
+		t.Fatalf("child archive = %v, %v", created, err)
+	}
+	otherWorkflow := archiveTestInput(root, ArchiveConfirmKey)
+	otherWorkflow.WorkflowName = "人机协作研发流水线"
+	if created, err := ArchiveOnTerminal(context.Background(), starter, otherWorkflow); err != nil || created {
+		t.Fatalf("other workflow archive = %v, %v", created, err)
+	}
+	if len(store.createdDocs) != 0 {
+		t.Fatalf("wrote %d docs for non-triggering writes", len(store.createdDocs))
+	}
+}
+
+func TestArchiveOnTerminalSkipsAnExistingDoc(t *testing.T) {
+	store := archiveTestStore()
+	parentID := util.MustParseUUID("00000000-0000-0000-0000-000000000021")
+	childID := util.MustParseUUID("00000000-0000-0000-0000-000000000022")
+	store.folders = []db.DocFolder{
+		{ID: parentID, WorkspaceID: store.workspace.ID, Title: "需求池"},
+		{ID: childID, WorkspaceID: store.workspace.ID, ParentID: parentID, Title: "知识沉淀"},
+	}
+	store.docs = []db.ListDocsRow{{ID: util.MustParseUUID("00000000-0000-0000-0000-000000000023"), FolderID: childID, Title: "导出报表 知识沉淀归档"}}
+	root := archiveTestIssue("00000000-0000-0000-0000-000000000010", "导出报表", ArchivedStatusKey)
+	root.WorkspaceID = store.workspace.ID
+	starter := &fakeArchiveTransactor{store: store}
+
+	created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ArchiveConfirmKey))
+	if err != nil || created {
+		t.Fatalf("duplicate archive = %v, %v", created, err)
+	}
+	if len(store.createdDocs) != 0 || len(store.createdFolders) != 0 || len(store.createdVersions) != 0 {
+		t.Fatalf("duplicate write: docs=%d folders=%d versions=%d", len(store.createdDocs), len(store.createdFolders), len(store.createdVersions))
+	}
+}
+
+func TestArchiveOnTerminalBuildsDocWithMissingArtifactsAndGates(t *testing.T) {
+	store := archiveTestStore()
+	root := archiveTestIssue("00000000-0000-0000-0000-000000000010", "导出报表", ArchivedStatusKey)
+	root.WorkspaceID = store.workspace.ID
+	starter := &fakeArchiveTransactor{store: store}
+
+	created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ArchiveConfirmKey))
+	if err != nil || !created {
+		t.Fatalf("archive = %v, %v", created, err)
+	}
+	content := store.createdDocs[0].Content
+	if !strings.Contains(content, "暂无阶段产物。") {
+		t.Fatalf("empty artifact section missing:\n%s", content)
+	}
+	if n := strings.Count(content, "未签"); n != 10 {
+		t.Fatalf("unsigned gate count = %d, want 10", n)
+	}
+	parent := store.folders[0]
+	child := store.folders[1]
+	if parent.Title != "需求池" || child.Title != "知识沉淀" {
+		t.Fatalf("default folders = %q / %q", parent.Title, child.Title)
+	}
+}
+
+func TestResolveArchiveFolderDestination(t *testing.T) {
+	tests := []struct {
+		name     string
+		settings []byte
+		want     ArchiveFolderDestination
+	}{
+		{"default when unset", nil, ArchiveFolderDestination{ParentTitle: "需求池", Title: "知识沉淀"}},
+		{"default when malformed", []byte("{not-json"), ArchiveFolderDestination{ParentTitle: "需求池", Title: "知识沉淀"}},
+		{"configured", []byte(`{"unified_archive_folder":{"parentTitle":"我的需求池","title":"沉淀区"}}`), ArchiveFolderDestination{ParentTitle: "我的需求池", Title: "沉淀区"}},
+		{"partial falls back", []byte(`{"unified_archive_folder":{"title":"沉淀区"}}`), ArchiveFolderDestination{ParentTitle: "需求池", Title: "沉淀区"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ResolveArchiveFolderDestination(tt.settings); got != tt.want {
+				t.Fatalf("folder = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
