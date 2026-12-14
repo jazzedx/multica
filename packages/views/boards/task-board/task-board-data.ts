@@ -160,17 +160,48 @@ export type TaskTriageWaitHints = {
   maxFailedRuns: number | null;
 };
 
+/** Workspace rollup for the mine strip (snapshot tasks only; not「需要我处理」counts). */
+export function computeWorkspaceMineSummary(
+  index: CollaborationIndex,
+  nowIso: string,
+): Pick<TaskTriageCounts, "confirm" | "failed" | "blocked"> & { longestConfirmMs: number | null } {
+  let confirm = 0;
+  let failed = 0;
+  let blocked = 0;
+  let longestConfirmMs: number | null = null;
+
+  for (const row of buildTaskRows(index)) {
+    if (row.issue.status_category === "done" || row.standing === "done") continue;
+    if (row.standing === "review") {
+      confirm += 1;
+      if (row.lastActivity) {
+        const wait = waitMsSince(row.lastActivity, nowIso);
+        longestConfirmMs = longestConfirmMs == null ? wait : Math.max(longestConfirmMs, wait);
+      }
+    } else if (row.standing === "attention") {
+      failed += 1;
+    } else if (row.issue.status === "blocked") {
+      blocked += 1;
+    }
+  }
+
+  return { confirm, failed, blocked, longestConfirmMs };
+}
+
 export function computeTriageCounts(
   index: CollaborationIndex | null,
   issues: Issue[],
 ): TaskTriageCounts {
   const counts = { confirm: 0, failed: 0, blocked: 0, running: 0, queued: 0 };
+  if (index) {
+    const rollup = computeWorkspaceMineSummary(index, index.snapshot.generated_at);
+    counts.confirm = rollup.confirm;
+    counts.failed = rollup.failed;
+    counts.blocked = rollup.blocked;
+  }
   for (const entry of buildTaskBoardEntries(index, issues, "all")) {
-    if (entry.status === "blocked") counts.blocked += 1;
     const standing = entry.row?.standing;
-    if (standing === "review") counts.confirm += 1;
-    else if (standing === "attention") counts.failed += 1;
-    else if (standing === "running") counts.running += 1;
+    if (standing === "running") counts.running += 1;
     else if (standing === "queued") counts.queued += 1;
   }
   return counts;
