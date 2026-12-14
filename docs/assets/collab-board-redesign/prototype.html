@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>协作看板 · 接力看板原型</title>
+<title>协作看板 · 任务看板原型</title>
 <link rel="stylesheet" href="prototype.css">
 </head>
 <body>
@@ -62,7 +62,7 @@
     <button title="设置"><svg class="ic"><use href="#i-sliders"/></svg></button>
   </nav>
 
-  <aside class="side peek ann" data-note="8" aria-label="工作面板">
+  <aside class="side peek ann" data-note="9" aria-label="工作面板">
     <div class="side-h">工作</div>
     <div class="psec">
       <div class="plabel"><span>收件箱</span><span>…</span></div>
@@ -74,16 +74,16 @@
     </div>
     <div class="psec">
       <div class="pgroup"><svg class="ic sm"><use href="#i-grid"/></svg>协作看板<span class="badge">4</span></div>
-      <button class="pitem sub on" data-view="task" aria-current="page" data-hot title="任务看板：按工序分列，看任务走到哪、在等谁"><svg class="ic sm"><use href="#i-columns"/></svg>任务看板<span class="badge hot">5</span></button>
+      <button class="pitem sub on" data-view="task" aria-current="page" data-hot title="任务看板：需要我处理的任务，和按工作流切分的统计"><svg class="ic sm"><use href="#i-columns"/></svg>任务看板<span class="badge hot">5</span></button>
       <button class="pitem sub" data-view="pipeline" data-hot title="流水线看板：提交、合入、贡献与趋势"><svg class="ic sm"><use href="#i-branch"/></svg>流水线看板</button>
+      <button class="pitem sub" data-view="delivery" data-hot title="项目交付看板：七个迭代的路线图、里程碑和 36 条计划任务的进度"><svg class="ic sm"><use href="#i-flag"/></svg>项目交付看板</button>
       <button class="pitem sub" data-view="ops" data-hot title="运维看板：机器现在有没有问题、资源用得怎么样"><svg class="ic sm"><use href="#i-server"/></svg>运维看板</button>
-      <button class="pitem sub dim" title="VERT-33058，本阶段占位"><svg class="ic sm"><use href="#i-target"/></svg>内核能力 VGK<span class="badge">建设中</span></button>
     </div>
     <div class="psec">
       <div class="plabel"><span>原三个子项 · 被取代</span></div>
       <button class="pitem sub was" disabled title="不再保留：它回答的是「活派给了谁」，统计页不展示这一项">智能体协作</button>
       <button class="pitem sub was" disabled title="不再保留：它回答的是「活派给了谁」，统计页不展示这一项">小队协作</button>
-      <button class="pitem sub was" disabled title="并入「列表」页签">任务进展</button>
+      <button class="pitem sub was" disabled title="并入平台「全部任务」里已有的列表与看板">任务进展</button>
     </div>
     <div class="side-peekbar" aria-hidden="true">
       <button class="peekbtn" tabindex="-1" title="收件箱"><svg class="ic sm"><use href="#i-inbox"/></svg></button>
@@ -97,103 +97,117 @@
   <main class="page">
     <div class="proto">
       <span class="pill">设计原型</span>
-      <span>示例数据：任务形态取自 12-07 的工作区，请求人均为化名。</span>
+      <span class="text" title="示例数据：任务取自 12-07 的工作区，请求人与负责人为化名；工序与工作流取自 12-11 的线上设置；计划取自 ONES wiki《总体计划和安排》12-07 的快照。">示例数据：任务取自 12-07 的工作区，请求人与负责人为化名；工序与工作流取自 12-11 的线上设置；计划取自 ONES wiki《总体计划和安排》12-07 的快照。</span>
       <span class="grow"></span>
       <button class="toggle" id="hotToggle" aria-pressed="true" title="给所有能点的控件加虚线框"><i></i>高亮可点区域</button>
       <button class="toggle" id="noteToggle" aria-pressed="true"><i></i>设计标注</button>
     </div>
 
-    <!-- 两个视图并列：任务看板（默认）和流水线看板。侧栏「协作看板」下的两个入口切换它们。 -->
+    <!-- 任务看板只有一屏：上面是「需要我处理」的薄层，下面是按工作流切分的统计。
+         阶段看板和任务列表不在这里重复：平台的项目看板随工作流配置显示各列，「全部任务」里有列表。 -->
     <div id="view-task">
     <header class="pagehead">
-      <nav class="tabs" id="tabs" title="切换三个视图" aria-label="视图">
-        <button data-tab="flow" class="on" data-hot title="按工序分列的任务">主面板</button>
-        <button data-tab="list" data-hot title="全部任务的表格">列表</button>
-        <button data-tab="stats" data-hot title="交付趋势与需求时长分析">统计</button>
-      </nav>
-      <span class="iter" title="查看本迭代必须看到的结果，以及各自关联的任务"><svg class="ic sm"><use href="#i-calendar"/></svg>第 1 迭代 · 12 月<span class="iter-due">距评审 23 天</span></span>
+      <div class="ph-title ann" data-note="7"><h1>任务看板</h1></div>
       <div class="filters" aria-label="筛选">
-        <button class="chip">承接组<b>全部</b><svg class="ic xs"><use href="#i-chevron"/></svg></button>
-        <button class="chip">来源<b>全部</b><svg class="ic xs"><use href="#i-chevron"/></svg></button>
-        <button class="chip">请求人<b>全部</b><svg class="ic xs"><use href="#i-chevron"/></svg></button>
-        <button class="chip sw" id="meToggle" aria-pressed="false"><i></i>只看需要我处理</button>
+        <div class="wf ann" data-note="2" id="wf">
+          <button class="chip wfchip" id="wfChip" aria-haspopup="listbox" aria-expanded="false" aria-controls="wfMenu" title="选择统计范围。工作流由项目决定，这里列出工作区在用的流程">工作流<b id="wfValue"></b><svg class="ic xs" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+          <div class="wmenu" id="wfMenu" role="listbox" aria-label="工作流">
+            <button role="option" data-scope="harness" data-hot aria-checked="true">Harness 研发流程<span>10 个步骤 · 1 个项目在用</span></button>
+            <button role="option" data-scope="default" data-hot aria-checked="false">Default<span>5 个步骤 · 没有项目的任务和 1 个项目</span></button>
+            <button role="option" data-scope="all" data-hot aria-checked="false">全部工作流<span>按状态类别汇总：未开始、已开始、已完成</span></button>
+            <p class="wnote">阶段看板和任务列表在「项目看板」「全部任务」里，随工作流配置变化</p>
+          </div>
+        </div>
+        <button class="chip">承接组<b>全部</b><svg class="ic xs" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+        <button class="chip">来源<b>全部</b><svg class="ic xs" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+        <button class="chip">请求人<b>全部</b><svg class="ic xs" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+      </div>
+      <div class="pagehead-meta" aria-label="辅助说明">
+        <span class="cap">跨项目统计 · 近 7 天 · 迭代与里程碑见「项目交付看板」</span>
       </div>
     </header>
 
-    <section class="triage ann" data-note="1" id="triage" aria-label="需要人处理与机器运转概况"></section>
-    <div class="filterbar" id="filterBar" hidden></div>
-
-    <section id="view-flow">
-      <section class="lane" id="band-top" hidden></section>
-      <div class="board-wrap" id="board-wrap"><div class="board" id="board"></div></div>
-      <section class="lane" id="band-bottom" hidden></section>
-      <div class="donebar ann" data-note="7">
-        <span class="lab"><svg class="ic"><use href="#i-check"/></svg>近 7 天已交付 <span class="n">8</span></span>
-        <span class="item"><b>VTX-23</b>同步 Gitea PR #3 · 今天</span>
-        <span class="item"><b>VTX-11</b>验证内网 ONES 连通性 · 12-04</span>
-        <span class="item">+6</span>
-        <span class="grow"></span>
-        <span class="link ann" data-note="6" style="position:relative"><svg class="ic sm"><use href="#i-inbox"/></svg>已收起 4 个正常完成的例行任务 · 显示</span>
+    <section class="mine ann" data-note="1" id="mine" aria-label="需要我处理">
+      <div class="mine-head">
+        <span class="mine-title"><svg class="ic"><use href="#i-user-check"/></svg>需要我处理</span>
+        <div class="mine-cells" id="mineCells" role="group" aria-label="按类别筛选"></div>
+        <div class="mine-ctx ann" data-note="8" id="mineCtx"></div>
+        <button class="mtoggle" id="mineToggle" data-hot aria-expanded="false" aria-controls="mineRows" title="展开或收起需要我处理的任务"><span class="mt-label">展开</span><svg class="ic sm" aria-hidden="true"><use href="#i-chevron"/></svg></button>
       </div>
-      <div class="notes" id="notes">
-        <span><b>1</b>行动条：先列要人处理的事和最久等待；「合并请求」一格数据来自已连接的 Gitea，与工序列同页</span>
-        <span><b>2</b>工序列：八道工序对应小队协议的八个角色，外加「待受理」「待人确认」；列就是任务状态</span>
-        <span><b>3</b>接力状态：在谁手里、等了多久</span>
-        <span><b>4</b>七段进度条：一道工序一段，审计按需、可跳过</span>
-        <span><b>5</b>轮到我时直接给动作</span>
-        <span><b>6</b>例行任务收起，失败才浮出</span>
-        <span><b>7</b>已交付收成一条，不占列</span>
-        <span><b>8</b>外壳：工作 → 协作看板，不在侧栏另开「代码仓 / 服务器」；原三个子项被取代</span>
-        <span><b>9</b>任务进列即交接：由平台工作流驱动，VERT-33046 负责配置；配置前列里是示例数据</span>
-        <span><b>10</b>卡片底部的优先级、截止日期、来源：快照接口尚未回传，现在不显示；字段补齐后有值的才显示</span>
-        <span><b>11</b>原「智能体协作」「小队协作」两个桑基图视图不再保留</span>
-        <span><b>12</b>需求时长分析：时长构成与工作占比，可按需求、承接组、迭代、请求人汇总</span>
-      </div>
+      <div class="mbody" id="mineBody"><div>
+        <div class="mlist" id="mineRows"></div>
+      </div></div>
     </section>
 
-    <section id="view-list" class="panel" hidden></section>
+    <div class="kpis-wrap ann fade" data-note="10"><div class="kpis" id="kpis" role="list" aria-label="概况"></div></div>
 
-    <section id="view-stats" hidden>
-      <div class="stats-bar">
-        <div class="seg" role="group" aria-label="汇总粒度">
+    <div class="stats">
+      <div class="stats-legend span ann" data-note="11" aria-label="时长构成图例">
+        <span class="stats-legend-label">时长构成</span>
+        <span class="split-legend"><span><i class="w"></i>智能体工作</span><span><i class="h"></i>等人确认</span><span><i class="m"></i>等运行时</span><span><i class="q"></i>排队</span></span>
+      </div>
+
+      <div class="panel span fade">
+        <h3 class="ann tr" data-note="3"><span id="flowTitle">工序停留</span></h3>
+        <p class="cap" id="flowCap"></p>
+        <table class="flow">
+          <thead><tr><th>工序</th><th class="num" title="停在这一步的任务数">任务</th><th>时长构成</th><th class="num">平均停留</th><th class="num">最久</th><th class="num">打回</th><th class="num">超过 2 天</th></tr></thead>
+          <tbody id="flowRows"></tbody>
+        </table>
+      </div>
+
+      <div class="panel span fade">
+        <h3 class="ann tr" data-note="5"><span id="reqTitle">需求时长分析</span></h3>
+        <p class="cap" id="reqCap"></p>
+        <div class="stats-bar"><div class="seg" role="group" aria-label="汇总粒度">
           <span class="seg-label">汇总粒度</span>
           <button class="seg-btn on" data-group="req" data-hot aria-pressed="true" title="按需求汇总，一行一个需求">需求</button>
-          <button class="seg-btn" data-group="squad" data-hot aria-pressed="false" title="按承接组汇总，一行一个项目">承接组</button>
-          <button class="seg-btn" data-group="iter" data-hot aria-pressed="false" title="按迭代汇总，一行一个迭代">迭代</button>
           <button class="seg-btn" data-group="requester" data-hot aria-pressed="false" title="按请求人汇总，一行一个请求人">请求人</button>
-        </div>
+        </div></div>
+        <table class="reqs">
+          <thead><tr><th id="reqCol0">需求</th><th>时长分布</th><th class="num" id="reqCol2">已用时长</th><th class="num">工作占比</th><th class="num">打回次数</th><th id="reqCol5">当前状态</th></tr></thead>
+          <tbody id="reqRows"></tbody>
+        </table>
       </div>
-      <div class="stats">
 
-        <div class="panel span">
-          <h3>交付趋势</h3>
-          <p class="cap">近 7 天每日完成与失败的运行次数</p>
-          <div class="days" id="days"></div>
-          <div class="legend"><span><i class="s-run"></i>完成</span><span><i class="s-bad"></i>失败</span></div>
-        </div>
+      <details class="panel fade panel-fold">
+        <summary class="ann tr" data-note="4"><h3>工序积压</h3><span class="fold-hint">次级 · 默认收起</span></summary>
+        <p class="cap">每天结束时停在各道工序的任务数</p>
+        <div class="heat" id="heat"></div>
+        <div class="heat-legend"><span>少</span><i style="--v:0.1"></i><i style="--v:0.3"></i><i style="--v:0.5"></i><i style="--v:0.7"></i><span>多</span><span class="grow"></span><span>已完成一行是当天完成的数量</span></div>
+      </details>
 
-        <div class="panel span">
-          <h3 class="ann tr" data-note="12"><span id="reqTitle">需求时长分析</span>
-            <span class="split-legend reqlegend"><span><i class="w"></i>智能体工作</span><span><i class="h"></i>等人确认</span><span><i class="m"></i>等运行时</span><span><i class="q"></i>排队</span></span>
-          </h3>
-          <p class="cap" id="reqCap"></p>
-          <table class="reqs">
-            <thead><tr><th id="reqCol0">需求</th><th>时长分布</th><th class="num" id="reqCol2">已用时长</th><th class="num">工作占比</th><th class="num">打回次数</th><th id="reqCol5">当前状态</th></tr></thead>
-            <tbody id="reqRows"></tbody>
-          </table>
-        </div>
+      <details class="panel panel-fold">
+        <summary class="ann tr" data-note="6"><h3>每日运行</h3><span class="fold-hint">次级 · 默认收起</span></summary>
+        <p class="cap">近 7 天每天完成与失败的运行次数 · 全部任务</p>
+        <div class="days" id="days"></div>
+        <div class="legend"><span><i class="s-run"></i>完成</span><span><i class="s-bad"></i>失败</span></div>
+      </details>
 
-      </div>
-    </section>
+    </div>
+    <div class="notes" id="notes">
+      <span><b>1</b>需要我处理：三类合在一行，默认收起；点数字筛选并展开，再点一次取消。点一行打开接力详情</span>
+      <span><b>2</b>工作流：统计的第一层范围。工作流由项目决定，这里列出工作区在用的流程；选「全部」时按状态类别汇总</span>
+      <span><b>3</b>工序停留：一行一道工序；时长构成取停在这道工序的任务的平均值；「超过 2 天」用警示黄</span>
+      <span><b>4</b>工序积压：每格是当天结束时停在这道工序的任务数；颜色深浅只表示多少，数字写在格子里</span>
+      <span><b>5</b>需求时长分析：任务页只保留「需求 / 请求人」两种粒度；承接组、迭代放到项目交付看板；点一行打开接力详情</span>
+      <span><b>11</b>时长构成图例：工序停留与需求时长共用，不占标题行</span>
+      <span><b>6</b>每日运行：完成与失败的运行次数，范围是全部任务，不随工作流变化</span>
+      <span><b>7</b>去掉主面板与列表：阶段看板和任务列表用平台已有的「项目看板」「全部任务」，它们随工作流配置变化，不在这里重复</span>
+      <span><b>8</b>全部任务概况：不是我名下的等待与失败，用来看问题的规模</span>
+      <span><b>9</b>外壳：工作 → 协作看板，不在侧栏另开入口；原三个子项被取代</span>
+      <span><b>10</b>数据缺口：按工序统计依赖任务按工作流流转（VERT-33046）；7 天以上的积压依赖定时采集（VERT-33050）。项目与迭代维度在交付看板呈现（VERT-33045）。配置前这里是示例数据</span>
+    </div>
     </div><!-- /view-task -->
 
     <div id="view-pipeline" hidden></div>
+    <div id="view-delivery" hidden></div>
     <div id="view-ops" hidden></div>
   </main>
 </div>
 
 <div class="hint" id="hint" role="status">
-  <span>这个原型是能点的：顶部页签切换视图；点汇总条里的数字筛选卡片；点「只看需要我处理」只留轮到你的；点任意卡片打开右侧接力详情（VTX-38 填了完整明细）。带虚线框的都能点。</span>
+  <span>这个原型是能点的：侧栏可切换四类看板；任务页点「工作流」切换统计范围；项目交付看板点路线图切换迭代、点执行任务数展开；「需要我处理」点数字筛选；工序积压 / 每日运行默认收起；点清单或需求表一行打开接力详情（VTX-38 有完整明细）。带虚线框的都能点。</span>
   <button id="hintClose" title="知道了"><svg class="ic sm"><use href="#i-x"/></svg></button>
 </div>
 <div class="scrim" id="scrim"></div>
@@ -215,7 +229,7 @@
       </div>
     </div>
     <section>
-      <h3>工序进度 <span>共 7 道工序，已完成 3 道，第 4 道失败</span></h3>
+      <h3>工序进度 <span>共 6 道工序，已完成 3 道，第 4 道失败</span></h3>
       <ol class="steps" id="dwSteps" aria-hidden="true"></ol>
       <ul class="steplist" id="dwStepList"></ul>
     </section>
@@ -272,5 +286,7 @@
 <script src="pipeline.js"></script>
 <script src="ops-data.js"></script>
 <script src="ops.js"></script>
+<script src="delivery-data.js"></script>
+<script src="delivery.js"></script>
 </body>
 </html>
