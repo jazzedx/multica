@@ -495,6 +495,22 @@ with the same key-or-name idempotency, status-catalog lock and archived-row
 reuse as CUST-7 and CUST-8. `unifiedpipeline` imports `pipeline`, never the
 reverse, so the dependency graph stays acyclic.
 
+The backfill (`backfill.go`, command `server/cmd/backfill_unified_pipeline`)
+seeds the unified pipeline into a workspace that predates it, then moves issues
+off the two retired lines onto the unified project, one transaction per
+workspace. Nine-station issues share their status keys with this workflow, so
+only their project is rebound. Five-stage issues are re-keyed in flow order:
+`dev_baseline`→`gate_6`, `dev_build`→`station_7`,
+`dev_gate_design`→`gate_7`, `dev_verify`→`station_8`,
+`dev_gate_evidence`→`gate_8`, `dev_candidate`→`station_9`,
+`dev_acceptance`→`gate_9`, `dev_release`→`released`,
+`dev_released`→`archive_summary` (the old terminal enters the new
+knowledge-capture block so a released requirement can receive the archive doc).
+Only `status` and `project_id` are written; `parent_issue_id` and every other
+field are left alone, so the issue tree survives. Re-running is a no-op: moved
+issues are no longer under a legacy project, and seeding leaves a workspace's
+own renamed columns, agents and projects untouched.
+
 The workflow name is defined once here as `WorkflowName`; the unified stage
 model must mirror it as `UNIFIED_WORKFLOW_NAME` — change both sides together.
 
