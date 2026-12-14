@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -93,10 +94,37 @@ type History struct {
 	Merges  []Merge
 	Partial bool
 }
+
+// LineCount is a commit's added and removed lines.
+type LineCount struct {
+	Additions int
+	Deletions int
+}
+
+// StatsStore keeps line counts for commits. A host recomputes a commit's diff
+// on every stats request and a large snapshot commit can take seconds, while a
+// commit's own counts never change, so a store can answer forever.
+type StatsStore interface {
+	Known(ctx context.Context, shas []string) (map[string]LineCount, error)
+	Save(ctx context.Context, counts map[string]LineCount) error
+}
+
 type Client struct {
 	Provider, Base, Token string
 	// ReadProject receives a provider-generated, project-relative GET path including its query.
 	ReadProject func(context.Context, string) (*http.Response, error)
+	// Stats, when set, supplies and keeps commit line counts across windows.
+	Stats StatsStore
+	// budget overrides how long a window waits for line counts. Zero selects
+	// statBudget; tests set it short.
+	budget time.Duration
+}
+
+func (c Client) statWait() time.Duration {
+	if c.budget > 0 {
+		return c.budget
+	}
+	return statBudget
 }
 
 var client = &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -206,6 +234,110 @@ func hasNext(header http.Header, count int) bool {
 	return count >= providerPage
 }
 func inside(t, since, until time.Time) bool { return !t.Before(since) && t.Before(until) }
+
+const (
+	// statBudget bounds how long one window waits for commit line counts. A
+	// diff the host needs longer than this for is warmed in the background
+	// instead of holding the board, so one snapshot commit cannot add seconds.
+	statBudget      = 1200 * time.Millisecond
+	statWarmBudget  = 2 * time.Minute
+	statConcurrency = 8
+)
+
+// resolveCommitStats fills every commit's line count from the store and, for
+// the rest, from the host in parallel.
+func (c Client) resolveCommitStats(ctx context.Context, h *History) {
+	missing := []string{}
+	for _, v := range h.Commits {
+		if !v.statsKnown() {
+			missing = append(missing, v.SHA)
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	if c.Stats != nil {
+		if known, err := c.Stats.Known(ctx, missing); err == nil && len(known) > 0 {
+			applyStats(h, known)
+			unresolved := make([]string, 0, len(missing))
+			for _, sha := range missing {
+				if _, ok := known[sha]; !ok {
+					unresolved = append(unresolved, sha)
+				}
+			}
+			missing = unresolved
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	found := c.readCommitStats(ctx, missing, c.statWait())
+	applyStats(h, found)
+	if c.Stats == nil {
+		return
+	}
+	if len(found) > 0 {
+		_ = c.Stats.Save(ctx, found)
+	}
+	// Whatever the budget cut short is still worth keeping: hand it to a
+	// detached warm so the next load of this window needs no host read. The
+	// commit's counts cannot change while it runs.
+	if len(found) < len(missing) {
+		pending := make([]string, 0, len(missing)-len(found))
+		for _, sha := range missing {
+			if _, ok := found[sha]; !ok {
+				pending = append(pending, sha)
+			}
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statWarmBudget)
+			defer cancel()
+			if counts := c.readCommitStats(ctx, pending, statWarmBudget); len(counts) > 0 {
+				_ = c.Stats.Save(ctx, counts)
+			}
+		}()
+	}
+}
+
+// readCommitStats asks the host for one commit's counts each, in parallel,
+// stopping at budget. An unreadable commit is left out rather than failing the
+// window.
+func (c Client) readCommitStats(ctx context.Context, shas []string, budget time.Duration) map[string]LineCount {
+	out := map[string]LineCount{}
+	var mu sync.Mutex
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	group, gctx := errgroup.WithContext(ctx)
+	group.SetLimit(statConcurrency)
+	for _, sha := range shas {
+		group.Go(func() error {
+			row, err := c.commitAt(gctx, sha)
+			if err != nil || !row.statsKnown() {
+				return nil
+			}
+			mu.Lock()
+			out[sha] = LineCount{Additions: *row.Additions, Deletions: *row.Deletions}
+			mu.Unlock()
+			return nil
+		})
+	}
+	_ = group.Wait()
+	return out
+}
+
+func applyStats(h *History, counts map[string]LineCount) {
+	for i := range h.Commits {
+		v := &h.Commits[i]
+		if v.statsKnown() {
+			continue
+		}
+		if count, ok := counts[v.SHA]; ok {
+			adds, dels := count.Additions, count.Deletions
+			v.Additions, v.Deletions = &adds, &dels
+		}
+	}
+}
+
 func (c Client) History(ctx context.Context, since, until time.Time) (History, error) {
 	h := History{Commits: []Commit{}, Merges: []Merge{}}
 	// Read the first commit page alone: an empty repository answers 409 there and
@@ -243,6 +375,9 @@ func (c Client) History(ctx context.Context, since, until time.Time) (History, e
 	}
 	h.Commits = append(h.Commits, rest...)
 	h.Partial = restPartial || mergesPartial
+	// Line counts cost one diff per commit at the host. Resolve them from the
+	// store first, then read only what is still unknown under a short budget.
+	c.resolveCommitStats(ctx, &h)
 	// Keep landing stats in this authorized request so a merge and its
 	// commit row share the same immutable comparison and provider response.
 	cached := map[string]Commit{}
@@ -253,27 +388,16 @@ func (c Client) History(ctx context.Context, since, until time.Time) (History, e
 	}
 	stats, sctx := errgroup.WithContext(ctx)
 	stats.SetLimit(8)
-	for i := range h.Commits {
-		v := &h.Commits[i]
-		if v.statsKnown() {
-			continue
-		}
-		stats.Go(func() error {
-			row, err := c.commitAt(sctx, v.SHA)
-			if err != nil {
-				return err
-			}
-			if v.Additions == nil {
-				v.Additions = row.Additions
-			}
-			if v.Deletions == nil {
-				v.Deletions = row.Deletions
-			}
-			return nil
-		})
-	}
 	for i := range h.Merges {
-		stats.Go(func() error { return c.mergeStats(sctx, &h.Merges[i], cached) })
+		stats.Go(func() error {
+			// A merge whose diff the host will not serve keeps its counts
+			// unknown; the window reports partial instead of failing.
+			err := c.mergeStats(sctx, &h.Merges[i], cached)
+			if errors.Is(err, ErrMissing) || errors.Is(err, ErrLimited) || errors.Is(err, context.DeadlineExceeded) {
+				return nil
+			}
+			return err
+		})
 	}
 	if err := stats.Wait(); err != nil {
 		return h, err
@@ -299,10 +423,17 @@ func (c Client) commitPage(ctx context.Context, p int, since, until time.Time) (
 	q := c.page(p)
 	q.Set("since", since.Format(time.RFC3339Nano))
 	q.Set("until", until.Format(time.RFC3339Nano))
-	q.Set("stat", "true")
+	// A Gitea host diffs every commit in the page for stat=true, so one
+	// 5M-line snapshot commit makes the whole listing take seconds. Counts are
+	// read per commit afterwards (resolveCommitStats), where they are cached
+	// and bounded. GitLab keeps it: its stats are already computed, and the
+	// relay accepts this path only with them.
 	if c.Provider == "gitea" || c.Provider == "forgejo" {
+		q.Set("stat", "false")
 		q.Set("files", "false")
 		q.Set("verification", "false")
+	} else {
+		q.Set("stat", "true")
 	}
 	path := "/commits"
 	if c.Provider == "gitlab" {

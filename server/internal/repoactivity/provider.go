@@ -156,7 +156,14 @@ func (c Client) commitAt(ctx context.Context, sha string) (Commit, error) {
 		return Commit{}, ErrMissing
 	}
 	var row wireCommit
-	_, err := c.json(ctx, c.commitPath(sha), url.Values{"stat": {"true"}}, &row)
+	q := url.Values{"stat": {"true"}}
+	if c.Provider == "gitea" || c.Provider == "forgejo" {
+		// Without these this endpoint embeds the commit's entire file list, and
+		// a large snapshot commit pushes that past the response limit.
+		q.Set("files", "false")
+		q.Set("verification", "false")
+	}
+	_, err := c.json(ctx, c.commitPath(sha), q, &row)
 	if err != nil {
 		return Commit{}, err
 	}

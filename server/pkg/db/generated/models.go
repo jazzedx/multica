@@ -978,6 +978,60 @@ type DocRevision struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type DocSyncLink struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	SourceID         pgtype.UUID        `json:"source_id"`
+	ExternalID       string             `json:"external_id"`
+	ExternalParentID string             `json:"external_parent_id"`
+	Kind             string             `json:"kind"`
+	LocalID          pgtype.UUID        `json:"local_id"`
+	Title            string             `json:"title"`
+	ContentHash      string             `json:"content_hash"`
+	RemoteUpdatedAt  pgtype.Timestamptz `json:"remote_updated_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type DocSyncRun struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	SourceID       pgtype.UUID        `json:"source_id"`
+	Status         string             `json:"status"`
+	DocsCreated    int32              `json:"docs_created"`
+	DocsUpdated    int32              `json:"docs_updated"`
+	DocsDeleted    int32              `json:"docs_deleted"`
+	FoldersCreated int32              `json:"folders_created"`
+	FoldersDeleted int32              `json:"folders_deleted"`
+	AssetsSkipped  int32              `json:"assets_skipped"`
+	Error          string             `json:"error"`
+	StartedAt      pgtype.Timestamptz `json:"started_at"`
+	FinishedAt     pgtype.Timestamptz `json:"finished_at"`
+}
+
+type DocSyncSource struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	Name            string             `json:"name"`
+	Provider        string             `json:"provider"`
+	RelayID         pgtype.UUID        `json:"relay_id"`
+	McpServerID     pgtype.UUID        `json:"mcp_server_id"`
+	RemoteSpace     string             `json:"remote_space"`
+	RemoteRootID    string             `json:"remote_root_id"`
+	TargetFolderID  pgtype.UUID        `json:"target_folder_id"`
+	Options         []byte             `json:"options"`
+	Enabled         bool               `json:"enabled"`
+	CreatedByType   string             `json:"created_by_type"`
+	CreatedByID     pgtype.UUID        `json:"created_by_id"`
+	LastRunAt       pgtype.Timestamptz `json:"last_run_at"`
+	LastStatus      pgtype.Text        `json:"last_status"`
+	LastError       string             `json:"last_error"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	RemoteSpaceName string             `json:"remote_space_name"`
+	RemoteSelection []string           `json:"remote_selection"`
+}
+
 type DocVersion struct {
 	DocID        pgtype.UUID        `json:"doc_id"`
 	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
@@ -1907,6 +1961,14 @@ type RemoteAppOauthClient struct {
 	ClientSecret            []byte             `json:"client_secret"`
 	TokenEndpointAuthMethod string             `json:"token_endpoint_auth_method"`
 	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+}
+
+type RepositoryCommitStat struct {
+	RepositoryID string             `json:"repository_id"`
+	Sha          string             `json:"sha"`
+	Additions    int64              `json:"additions"`
+	Deletions    int64              `json:"deletions"`
+	ComputedAt   pgtype.Timestamptz `json:"computed_at"`
 }
 
 type RuntimeProfile struct {

@@ -87,7 +87,7 @@ func TestRepositoryActivityRoutes(t *testing.T) {
 	branch := "agent/build-agent/" + task[len(task)-12:]
 	dbfx.Exec(t, `UPDATE agent_task_queue SET branch_name=$1 WHERE id=$2`, branch, task)
 	row := fmt.Sprintf(`{"sha":%q,"commit":{"author":{"name":"original author"},"committer":{"date":%q},"message":"first line\n\nCo-authored-by: vertex-agent <dev@vertex-ai>"},"parents":[{"sha":"parentA"},{"sha":"parentB"}],"stats":{"additions":2,"deletions":1}}`, sha, stamp)
-	pr := fmt.Sprintf(`{"number":2,"merged_at":%q,"title":"actual merge","merge_commit_sha":%q,"base":{"repo":{"full_name":"org/repo"}},"head":{"ref":%q,"sha":%q,"repo":{"full_name":"org/repo"}}}`, stamp, sha, branch, head)
+	pr := fmt.Sprintf(`{"number":2,"merged":true,"merged_at":%q,"title":"actual merge","merge_commit_sha":%q,"base":{"repo":{"full_name":"org/repo"}},"head":{"ref":%q,"sha":%q,"repo":{"full_name":"org/repo"}}}`, stamp, sha, branch, head)
 	mid := strings.Repeat("c", 40)
 	human := strings.Repeat("d", 40)
 	orphan := strings.Repeat("e", 40)

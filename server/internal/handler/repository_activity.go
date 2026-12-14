@@ -231,6 +231,9 @@ var errActivityProvenance = errors.New("failed to read task provenance")
 // once per TTL, so a page turn or an auto-refresh reuses the sweep instead of
 // repeating it against the code host.
 func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Member, repoID string, c repoactivity.Client, a activityQuery) (map[string]any, error) {
+	// Commit line counts survive restarts and replicas here: a host diff that
+	// costs seconds is paid once for that commit, not on every board load.
+	c.Stats = activityStatsStore{h: h, repoID: repoID}
 	loadHistory := func(ctx context.Context) (repoactivity.History, error) {
 		hist, err := c.History(ctx, a.since, a.until)
 		if err != nil {
@@ -320,6 +323,41 @@ func (h *Handler) cachedActivity(ws pgtype.UUID, member db.Member, repoID string
 		a.since.UTC().Format(time.RFC3339Nano), a.until.UTC().Format(time.RFC3339Nano),
 	}, "|")
 	return h.ActivityHistoryCache.History(key, load)
+}
+
+// activityStatsStore keeps line counts for one repository source. Commit
+// counts never change, so an entry is written once and read by every later
+// window that contains the commit.
+type activityStatsStore struct {
+	h      *Handler
+	repoID string
+}
+
+func (s activityStatsStore) Known(ctx context.Context, shas []string) (map[string]repoactivity.LineCount, error) {
+	rows, err := s.h.Queries.ListRepositoryCommitStats(ctx, db.ListRepositoryCommitStatsParams{RepositoryID: s.repoID, Shas: shas})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]repoactivity.LineCount, len(rows))
+	for _, row := range rows {
+		out[row.Sha] = repoactivity.LineCount{Additions: int(row.Additions), Deletions: int(row.Deletions)}
+	}
+	return out, nil
+}
+
+func (s activityStatsStore) Save(ctx context.Context, counts map[string]repoactivity.LineCount) error {
+	for sha, count := range counts {
+		err := s.h.Queries.UpsertRepositoryCommitStats(ctx, db.UpsertRepositoryCommitStatsParams{
+			RepositoryID: s.repoID,
+			Sha:          sha,
+			Additions:    int64(count.Additions),
+			Deletions:    int64(count.Deletions),
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type activityCounts struct {

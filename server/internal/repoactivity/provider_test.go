@@ -182,7 +182,7 @@ func TestForgeMergeFileLimitKeepsOtherMergeStats(t *testing.T) {
 		case "/commits":
 			fmt.Fprint(w, "[]")
 		case "/pulls":
-			fmt.Fprintf(w, `[{"number":1,"merged_at":%q},{"number":2,"merged_at":%q}]`, stamp, stamp)
+			fmt.Fprintf(w, `[{"number":1,"merged":true,"merged_at":%q},{"number":2,"merged":true,"merged_at":%q}]`, stamp, stamp)
 		case "/pulls/1.diff":
 			fmt.Fprint(w, strings.Repeat("diff --git a/f b/f\n", 10001))
 		case "/pulls/2.diff":

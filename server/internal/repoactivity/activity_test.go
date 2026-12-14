@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -102,5 +103,133 @@ func TestForgeRootCommitDetailWithLogHeader(t *testing.T) {
 	f := d.Files[0]
 	if f.Path != "README.md" || f.Status != "added" || f.Patch != patch || f.Additions != 2 || f.Deletions != 0 {
 		t.Fatalf("file %+v", f)
+	}
+}
+
+// memStats is a StatsStore that only lives for one test.
+type memStats struct{ counts map[string]LineCount }
+
+func newMemStats() *memStats { return &memStats{counts: map[string]LineCount{}} }
+
+func (m *memStats) Known(_ context.Context, shas []string) (map[string]LineCount, error) {
+	out := map[string]LineCount{}
+	for _, sha := range shas {
+		if v, ok := m.counts[sha]; ok {
+			out[sha] = v
+		}
+	}
+	return out, nil
+}
+
+func (m *memStats) Save(_ context.Context, counts map[string]LineCount) error {
+	for sha, v := range counts {
+		m.counts[sha] = v
+	}
+	return nil
+}
+
+func TestHistoryKeepsCommitStatsAcrossWindows(t *testing.T) {
+	first, second := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	const stamp = "2026-05-01T12:00:00Z"
+	var reads atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/commits":
+			// The host diffs every commit in the page for stat=true, which is
+			// what made a window with one snapshot commit cost seconds.
+			if r.URL.Query().Get("stat") == "true" {
+				t.Error("commit listing must not ask the host for stats")
+			}
+			fmt.Fprintf(w, `[{"sha":%q,"commit":{"committer":{"date":%q}}},{"sha":%q,"commit":{"committer":{"date":%q}}}]`, first, stamp, second, stamp)
+		case r.URL.Path == "/git/commits/"+first:
+			reads.Add(1)
+			fmt.Fprintf(w, `{"sha":%q,"commit":{"committer":{"date":%q}},"stats":{"additions":5,"deletions":2}}`, first, stamp)
+		case r.URL.Path == "/git/commits/"+second:
+			reads.Add(1)
+			fmt.Fprintf(w, `{"sha":%q,"commit":{"committer":{"date":%q}},"stats":{"additions":1,"deletions":1}}`, second, stamp)
+		case r.URL.Path == "/pulls":
+			fmt.Fprint(w, "[]")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer s.Close()
+	stats := newMemStats()
+	c := Client{Provider: "gitea", Base: s.URL, Stats: stats}
+	since, _ := time.Parse(time.RFC3339, stamp)
+	h, err := c.History(context.Background(), since, since.Add(time.Hour))
+	if err != nil || h.Partial || len(h.Commits) != 2 {
+		t.Fatalf("history %+v err=%v", h, err)
+	}
+	if reads.Load() != 2 {
+		t.Fatalf("host reads = %d, want 2", reads.Load())
+	}
+	checkLineStats(t, h.Commits[0].Additions, h.Commits[0].Deletions, "[5,2]")
+	if len(stats.counts) != 2 {
+		t.Fatalf("stored %v", stats.counts)
+	}
+	// A second window over the same commits answers from the store.
+	if _, err := c.History(context.Background(), since, since.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if reads.Load() != 2 {
+		t.Fatalf("host re-read stats: %d reads", reads.Load())
+	}
+}
+
+func TestHistoryBoundsSlowCommitStats(t *testing.T) {
+	sha := strings.Repeat("c", 40)
+	const stamp = "2026-05-01T12:00:00Z"
+	done := make(chan struct{})
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/commits":
+			fmt.Fprintf(w, `[{"sha":%q,"commit":{"committer":{"date":%q}}}]`, sha, stamp)
+		case "/git/commits/" + sha:
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+			}
+			fmt.Fprintf(w, `{"sha":%q,"commit":{"committer":{"date":%q}},"stats":{"additions":2,"deletions":2}}`, sha, stamp)
+		case "/pulls":
+			fmt.Fprint(w, "[]")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer s.Close()
+	defer close(done)
+	since, _ := time.Parse(time.RFC3339, stamp)
+	start := time.Now()
+	h, err := (Client{Provider: "gitea", Base: s.URL, budget: 40 * time.Millisecond}).
+		History(context.Background(), since, since.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("window waited %v for one slow commit", elapsed)
+	}
+	if !h.Partial || len(h.Commits) != 1 || h.Commits[0].statsKnown() {
+		t.Fatalf("history %+v", h)
+	}
+}
+
+func TestHistoryToleratesUnreadableMergeStats(t *testing.T) {
+	const stamp = "2026-05-01T12:00:00Z"
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/commits":
+			fmt.Fprint(w, "[]")
+		case "/pulls":
+			fmt.Fprintf(w, `[{"number":7,"merged":true,"merged_at":%q}]`, stamp)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer s.Close()
+	since, _ := time.Parse(time.RFC3339, stamp)
+	h, err := (Client{Provider: "gitea", Base: s.URL}).History(context.Background(), since, since.Add(time.Hour))
+	if err != nil || len(h.Merges) != 1 || !h.Partial {
+		t.Fatalf("history %+v err=%v", h, err)
 	}
 }
