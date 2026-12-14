@@ -565,3 +565,18 @@ Seams in upstream files:
 | File | Change | Risk |
 | --- | --- | --- |
 | `apps/web/app/[workspaceSlug]/(dashboard)/workbench/page.tsx` | one-line route re-export of `UnifiedPipelineView` from `@multica/custom-requirements/unified` instead of `NineStationWorkbenchEntry` | **Medium.** Replaces the route body; the path and page key stay `workbench` so installed deep links and the tab title keep resolving. Re-apply after a merge that touches this route. |
+
+### Single sidebar entry
+
+The Work panel's three pipeline rows (`requirements()`, `devPipeline()`,
+`workbench()`) collapse into one row to `workbench()`, which now renders the
+unified view. The other two path builders and their web routes stay in place so
+installed deep links keep resolving; no page key, `spaces`, search keyword or
+locale entry changes. Web and desktop share this panel, so both show the same
+single row.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/layout/panels/work-panel.tsx` | one `PanelLink` to `workbench()` replaces the three pipeline rows | Low. Mount-point-only change; re-apply after a merge that rewrites the Work list. |
