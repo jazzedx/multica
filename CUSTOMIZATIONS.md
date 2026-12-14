@@ -542,7 +542,7 @@ the trailing `archived` agent column keeps it from being mistaken for a plain
 step.
 
 The view is rendered at the existing `/{workspace}/workbench` route so the
-consolidated sidebar entry (CUST-12 work) keeps a stable path while the
+consolidated single-sidebar-entry work keeps a stable path while the
 nine-station entry retires.
 
 Seams in upstream files:
