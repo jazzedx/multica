@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Label } from "@multica/core/types";
 import {
-  collabPath,
   findPipelineRootIssue,
   isPipelineRootIssue,
   pipelineRootDescription,
@@ -95,15 +94,5 @@ describe("requirementLabelIds", () => {
 
   it("returns no labels for a workspace that was never seeded", () => {
     expect(requirementLabelIds([])).toEqual([]);
-  });
-});
-
-describe("collabPath", () => {
-  it("points at the workbench route the collab page owns", () => {
-    expect(collabPath("acme", "issue-1")).toBe("/acme/requirements/collab/issue-1");
-  });
-
-  it("encodes both path segments", () => {
-    expect(collabPath("a b", "i/s")).toBe("/a%20b/requirements/collab/i%2Fs");
   });
 });

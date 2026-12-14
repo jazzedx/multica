@@ -18,7 +18,8 @@ const ARTIFACT_MARKER =
   /<!--\s*pipeline:artifact\s+stage=([^\s]+)(?:\s+kind=([A-Za-z0-9_-]+))?\s*-->/g;
 /**
  * A comment that quotes the registration format as an example (see
- * `pipeline/model.ts`) must not be read as a decision.
+ * `scopeArtifactInstruction` in `collab/scope.ts`) must not be read as a
+ * decision.
  */
 const INSTRUCTION_MARKER = "pipeline:instruction";
 const DOC_MENTION = /\[([^\]]*)\]\(mention:\/\/doc\/([^)\s]+)\)/;

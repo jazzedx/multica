@@ -2,19 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCreateIssue } from "@multica/core/issues";
-import {
-  docTreeOptions,
-  useCreateDoc,
-  useCreateDocFolder,
-  useUpdateDoc,
-} from "@multica/core/docs";
+import { docTreeOptions, useCreateDoc, useUpdateDoc } from "@multica/core/docs";
+import { issueWorkflowListOptions } from "@multica/core/issue-workflows";
 import { labelListOptions } from "@multica/core/labels/queries";
+import { projectListOptions } from "@multica/core/projects/queries";
 import { propertyListOptions } from "@multica/core/properties/queries";
-import { agentListOptions } from "@multica/core/workspace/queries";
-import { issueRouteRef, useWorkspacePaths, useWorkspaceSlug } from "@multica/core/paths";
+import { paths, useWorkspaceSlug } from "@multica/core/paths";
 import type { IssuePriority } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
@@ -28,55 +23,42 @@ import {
   SelectValue,
 } from "@multica/ui/components/ui/select";
 import { Textarea } from "@multica/ui/components/ui/textarea";
-import { AppLink } from "@multica/views/navigation";
+import { useNavigation } from "@multica/views/navigation";
 import {
-  POOL_STATUS,
   REQUIREMENT_SOURCES,
   requirementPropertyValues,
   resolveRequirementLabels,
   resolveRequirementProperties,
   type RequirementSource,
 } from "../model";
-import { FlowDiagram } from "./flow-diagram";
 import { PIPELINE_COPY } from "./copy";
 import {
-  DESIGN_FOLDER_TITLE,
   briefDocContent,
-  dispatchComment,
-  parsePipelineState,
   pipelineIssueDescription,
-  pipelinePath,
-  resolvePipelineAgents,
   resolvePipelineFolders,
+  stationTarget,
   type PipelineDraft,
 } from "./model";
 
 const PRIORITIES: IssuePriority[] = ["urgent", "high", "medium", "low", "none"];
 
-interface StartedPipeline {
-  issueId: string;
-  identifier: string;
-  briefDocId: string;
-  researcherDispatched: boolean;
-}
-
 /**
- * Starts a pipeline: a research brief doc, the requirement issue that carries
- * it, and the comment that hands the research stage to Researcher. The flow
- * diagram above the form shows what the pipeline will do, so the form is
- * filling in the first stage rather than a blank page.
+ * Starts a requirement: a research brief doc, the requirement issue that
+ * carries it, and the workbench that runs it. The issue is filed under a
+ * project bound to the nine-station workflow and starts in that workflow's
+ * first column, so the flow a person lands on is the flow the platform seeded.
  */
 export function RequirementPipelinePage() {
   const wsId = useWorkspaceId();
   const slug = useWorkspaceSlug();
-  const paths = useWorkspacePaths();
-  const { data: tree } = useQuery(docTreeOptions(wsId));
-  const { data: labels } = useQuery(labelListOptions(wsId));
-  const { data: properties } = useQuery(propertyListOptions(wsId));
-  const { data: agentList } = useQuery(agentListOptions(wsId));
+  const router = useNavigation();
+  const tree = useQuery(docTreeOptions(wsId));
+  const labels = useQuery(labelListOptions(wsId));
+  const properties = useQuery(propertyListOptions(wsId));
+  const workflows = useQuery(issueWorkflowListOptions(wsId));
+  const projects = useQuery(projectListOptions(wsId));
   const createDoc = useCreateDoc();
   const updateDoc = useUpdateDoc();
-  const createFolder = useCreateDocFolder();
   const createIssue = useCreateIssue();
 
   const [title, setTitle] = useState("");
@@ -88,12 +70,19 @@ export function RequirementPipelinePage() {
   const [materials, setMaterials] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [started, setStarted] = useState<StartedPipeline | null>(null);
 
-  const folders = useMemo(() => resolvePipelineFolders(tree), [tree]);
-  const agents = useMemo(() => resolvePipelineAgents(agentList ?? []), [agentList]);
-  const emptyState = useMemo(() => parsePipelineState([]), []);
-  const ready = Boolean(folders.pool && folders.research && folders.prd);
+  const folders = useMemo(() => resolvePipelineFolders(tree.data), [tree.data]);
+  const target = useMemo(
+    () => stationTarget(workflows.data ?? [], projects.data ?? []),
+    [workflows.data, projects.data],
+  );
+  const foldersReady = Boolean(folders.pool && folders.research && folders.prd);
+  const reading =
+    tree.isLoading ||
+    labels.isLoading ||
+    properties.isLoading ||
+    workflows.isLoading ||
+    projects.isLoading;
 
   const priorityItems = PRIORITIES.map((value) => ({
     value,
@@ -112,11 +101,12 @@ export function RequirementPipelinePage() {
       targetVersion: targetVersion.trim(),
       materials: materials.trim(),
     };
-    if (!draft.title || !folders.pool || !folders.research || !folders.prd) return;
+    if (!draft.title || !folders.pool || !folders.research || !folders.prd || !target || !slug) {
+      return;
+    }
 
     setPending(true);
     setError(null);
-    setStarted(null);
     try {
       const briefTitle = `${draft.title} 调研简报`;
       const brief = await createDoc.mutateAsync({
@@ -125,17 +115,18 @@ export function RequirementPipelinePage() {
         folderId: folders.research.id,
       });
 
-      const labelIds = resolveRequirementLabels(labels ?? [], draft.source);
+      const labelIds = resolveRequirementLabels(labels.data ?? [], draft.source);
       const issue = await createIssue.mutateAsync({
         title: draft.title,
         description: pipelineIssueDescription(draft, { id: brief.id, title: briefTitle }),
-        status: POOL_STATUS,
+        status: target.initialStatus,
         priority: draft.priority,
+        project_id: target.projectId,
         label_ids: [labelIds.requirement, labelIds.source].filter(
           (id): id is string => typeof id === "string",
         ),
         properties: requirementPropertyValues(
-          resolveRequirementProperties(properties ?? [], draft.source),
+          resolveRequirementProperties(properties.data ?? [], draft.source),
           draft.targetVersion,
         ),
       });
@@ -146,31 +137,7 @@ export function RequirementPipelinePage() {
         content: briefDocContent(draft, issue.identifier),
       });
 
-      // The design folder is not part of the seeded defaults; the pipeline
-      // needs it before the designer can file an interaction draft.
-      if (!folders.design) {
-        await createFolder.mutateAsync({ title: DESIGN_FOLDER_TITLE, parentId: folders.pool.id });
-      }
-
-      let researcherDispatched = false;
-      if (agents.researcher) {
-        const dispatch = dispatchComment("research", {
-          issueIdentifier: issue.identifier,
-          topic: draft.title,
-          agents,
-          brief: { id: brief.id, title: briefTitle },
-          artifacts: {},
-        });
-        await api.createComment(issue.id, dispatch);
-        researcherDispatched = true;
-      }
-
-      setStarted({
-        issueId: issue.id,
-        identifier: issue.identifier,
-        briefDocId: brief.id,
-        researcherDispatched,
-      });
+      router.push(paths.workspace(slug).requirementWorkbench(issue.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -180,8 +147,6 @@ export function RequirementPipelinePage() {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 sm:p-6">
-      <FlowDiagram state={emptyState} />
-
       <Card className="shadow-none">
         <CardHeader>
           <CardTitle>{PIPELINE_COPY.start.title}</CardTitle>
@@ -191,7 +156,7 @@ export function RequirementPipelinePage() {
             {PIPELINE_COPY.start.description}
           </p>
 
-          {ready ? (
+          {reading ? null : foldersReady && target ? (
             <form className="flex flex-col gap-4" onSubmit={submit}>
               <Field>
                 <FieldLabel htmlFor="pipeline-title">
@@ -308,51 +273,16 @@ export function RequirementPipelinePage() {
               </Button>
             </form>
           ) : (
-            <p className="text-body text-muted-foreground">{PIPELINE_COPY.start.notSeeded}</p>
+            <p className="text-body text-muted-foreground">
+              {foldersReady ? PIPELINE_COPY.start.noPipeline : PIPELINE_COPY.start.notSeeded}
+            </p>
           )}
 
           {error ? (
             <p className="mt-4 text-body text-destructive">
-              {PIPELINE_COPY.action.failed}
+              {PIPELINE_COPY.start.failed}
               {error}
             </p>
-          ) : null}
-
-          {started ? (
-            <div className="mt-4 flex flex-col gap-2">
-              <p className="text-body font-medium">{PIPELINE_COPY.start.created}</p>
-              <p className="text-caption text-muted-foreground">
-                {started.researcherDispatched
-                  ? PIPELINE_COPY.start.createdHint
-                  : PIPELINE_COPY.start.missingResearcher}
-              </p>
-              <div className="flex flex-wrap gap-3">
-                {slug ? (
-                  <AppLink
-                    href={pipelinePath(slug, started.issueId)}
-                    className="text-body text-primary hover:underline"
-                  >
-                    {PIPELINE_COPY.start.openPipeline}
-                  </AppLink>
-                ) : null}
-                <AppLink
-                  href={paths.issueDetail(
-                    issueRouteRef({ id: started.issueId, identifier: started.identifier }),
-                  )}
-                  className="text-body text-primary hover:underline"
-                >
-                  {PIPELINE_COPY.start.openIssue}
-                  {PIPELINE_COPY.separator}
-                  {started.identifier}
-                </AppLink>
-                <AppLink
-                  href={paths.docDetail(started.briefDocId)}
-                  className="text-body text-primary hover:underline"
-                >
-                  {PIPELINE_COPY.start.openBrief}
-                </AppLink>
-              </div>
-            </div>
           ) : null}
         </CardContent>
       </Card>

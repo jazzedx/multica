@@ -7,7 +7,6 @@ export { RequirementPipelineLaunchEntry, PipelineLaunchButton } from "./launch";
 export type { PipelineLaunchButtonProps, PipelineLaunchState } from "./launch";
 export {
   PIPELINE_ROOT_MARKER,
-  collabPath,
   findPipelineRootIssue,
   isPipelineRootIssue,
   pipelineRootDescription,

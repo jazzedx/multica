@@ -4,6 +4,8 @@ import type { Issue, IssueProperty, Label } from "@multica/core/types";
 import {
   acceptanceCoverage,
   coverageReport,
+  featureListProblems,
+  firstDocMention,
   isRequirementIssue,
   parseAcceptanceCriteria,
   prdDocContent,
@@ -11,6 +13,7 @@ import {
   prdDocTitle,
   requirementCoverage,
   requirementDescription,
+  requirementListProblems,
   requirementPropertyValues,
   researchDocContent,
   researchDocTitle,
@@ -359,5 +362,103 @@ describe("requirement detection", () => {
     expect(isRequirementIssue([{ id: "l", name: "来源:客户" } as Label])).toBe(false);
     expect(isRequirementIssue([])).toBe(false);
     expect(isRequirementIssue(undefined)).toBe(false);
+  });
+});
+
+describe("doc links", () => {
+  it("reads the first doc a text links to", () => {
+    expect(
+      firstDocMention("调研简报：[简报](mention://doc/doc-brief)\nPRD：[x](mention://doc/d)"),
+    ).toEqual({ id: "doc-brief", title: "简报" });
+    expect(firstDocMention("没有链接")).toBeNull();
+    expect(firstDocMention(null)).toBeNull();
+  });
+});
+
+function treeIssue(
+  over: Partial<Issue> & { id: string; identifier: string },
+): Issue {
+  return {
+    title: "特性",
+    status: "todo",
+    status_category: "unstarted",
+    parent_issue_id: null,
+    ...over,
+  } as Issue;
+}
+
+describe("feature list checks", () => {
+  const rootId = "root-1";
+
+  it("accepts a non-empty list of direct children", () => {
+    const children = [
+      treeIssue({ id: "f1", identifier: "MUL-101", parent_issue_id: rootId }),
+      treeIssue({ id: "f2", identifier: "MUL-102", parent_issue_id: rootId }),
+    ];
+    expect(featureListProblems(children, rootId)).toEqual([]);
+  });
+
+  it("reports an empty list", () => {
+    expect(featureListProblems([], rootId)).toEqual([
+      "特性清单为空：请先创建一级特性子 Issue",
+    ]);
+  });
+
+  it("reports a child that is not hanging under the requirement", () => {
+    const children = [treeIssue({ id: "f1", identifier: "MUL-101", parent_issue_id: "other" })];
+    expect(featureListProblems(children, rootId)[0]).toContain("MUL-101");
+  });
+
+  it("reports a feature that carries features of its own", () => {
+    const children = [
+      treeIssue({ id: "f1", identifier: "MUL-101", parent_issue_id: rootId }),
+      treeIssue({ id: "f2", identifier: "MUL-102", parent_issue_id: "f1" }),
+    ];
+    expect(featureListProblems(children, rootId).join("")).toContain("只能有一级");
+  });
+});
+
+describe("requirement list checks", () => {
+  const features = [
+    { id: "f1", identifier: "MUL-101", title: "支付", parent_issue_id: "root-1" },
+    { id: "f2", identifier: "MUL-102", title: "退款", parent_issue_id: "root-1" },
+  ];
+
+  it("accepts second-level requirements that hang under a feature", () => {
+    const requirements = [
+      { id: "r1", identifier: "MUL-201", title: "支付风控", parent_issue_id: "f1" },
+      { id: "r2", identifier: "MUL-202", title: "退款审核", parent_issue_id: "f2" },
+    ];
+    expect(requirementListProblems(features, requirements)).toEqual([]);
+  });
+
+  it("reports an empty requirement list", () => {
+    expect(requirementListProblems(features, [])).toEqual([
+      "需求清单为空：请先把特性拆成二级需求",
+    ]);
+  });
+
+  it("reports a requirement that is not hanging under a feature", () => {
+    const requirements = [
+      { id: "r1", identifier: "MUL-201", title: "支付风控", parent_issue_id: "root-1" },
+    ];
+    expect(requirementListProblems(features, requirements).join("")).toContain("MUL-201");
+  });
+
+  it("reports a requirement nested under another requirement", () => {
+    const requirements = [
+      { id: "r1", identifier: "MUL-201", title: "支付风控", parent_issue_id: "f1" },
+      { id: "r2", identifier: "MUL-202", title: "风控规则", parent_issue_id: "r1" },
+    ];
+    expect(requirementListProblems(features, requirements).join("")).toContain(
+      "只能挂在一级特性下",
+    );
+  });
+
+  it("reports a feature that has no requirement yet", () => {
+    const requirements = [
+      { id: "r1", identifier: "MUL-201", title: "支付风控", parent_issue_id: "f1" },
+    ];
+    expect(requirementListProblems(features, requirements).join("")).toContain("MUL-102");
   });
 });

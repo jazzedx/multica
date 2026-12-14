@@ -7,13 +7,12 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useCreateIssue } from "@multica/core/issues";
 import { labelListOptions } from "@multica/core/labels/queries";
 import { projectDetailOptions } from "@multica/core/projects/queries";
-import { useWorkspaceSlug } from "@multica/core/paths";
+import { paths, useWorkspaceSlug } from "@multica/core/paths";
 import { Button } from "@multica/ui/components/ui/button";
 import { Workflow } from "@multica/ui/icons";
 import { useNavigation } from "@multica/views/navigation";
 import { PIPELINE_ENTRY_COPY } from "./copy";
 import {
-  collabPath,
   findPipelineRootIssue,
   pipelineRootDescription,
   pipelineRootTitle,
@@ -113,7 +112,7 @@ export function RequirementPipelineLaunchEntry({ projectId }: { projectId: strin
       if (fresh.error) throw fresh.error;
       const existing = findPipelineRootIssue(fresh.data?.issues ?? [], projectId);
       if (existing) {
-        router.push(collabPath(slug, existing.id));
+        router.push(paths.workspace(slug).requirementWorkbench(existing.id));
         return;
       }
 
@@ -128,7 +127,7 @@ export function RequirementPipelineLaunchEntry({ projectId }: { projectId: strin
         label_ids: requirementLabelIds(labels.data ?? []),
       });
       await qc.invalidateQueries({ queryKey: rootsKey });
-      router.push(collabPath(slug, created.id));
+      router.push(paths.workspace(slug).requirementWorkbench(created.id));
     } catch (cause) {
       setFailure(errorMessage(cause));
     } finally {

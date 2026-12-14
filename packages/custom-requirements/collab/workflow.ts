@@ -2,9 +2,9 @@ import { workflowMiddleKeys } from "@multica/core/issue-workflows";
 import type {
   IssueWorkflow,
   IssueWorkflowHandler,
-  IssueWorkflowWriteRequest,
   SetWorkflowHandoffRequest,
 } from "@multica/core/types";
+import { STATION_WORKFLOW_NAME } from "../model";
 import type {
   CollabSetup,
   FlowConfig,
@@ -17,103 +17,28 @@ import type { WorkbenchDirectory } from "./workbench-types";
 import { withScopeGate } from "./scope";
 
 /**
- * The requirement collaboration flow as Multica data (MULT-35).
+ * The requirement flow as Multica data.
  *
- * The page used to build its chain from a front-end template and bind it to
- * whatever agents the workspace happened to hold. That template is gone: the
- * chain is now a real `IssueWorkflow` — a persisted set of columns, each with
- * its own handler — and the Squad is a real workspace Squad named by the
- * workflow's steps. This module only translates between the two shapes and
- * reports what the workspace is missing; it never invents a step, a handler or
- * a leader.
+ * The flow is the nine-station workflow the server seeds
+ * (`server/internal/custom/stationflow`): a persisted set of columns, each
+ * with its own handler, alternating an agent station and a person gate. This
+ * module only translates that workflow into the page's chain and reports what
+ * the workspace is missing; it never invents a step, a handler or a leader,
+ * and it never writes a workflow of its own.
  */
 
-/** The workflow the requirement workbench reads and (on first use) creates. */
-export const COLLAB_WORKFLOW_NAME = "需求协同流程";
-
-export const COLLAB_WORKFLOW_DESCRIPTION =
-  "客户调研 → 材料确认 → PRD 草案 → 交互草案。调研与材料确认由人员处理；PRD 与交互草案的 Handler 是方案交付 Squad，派发只启动它的 Leader。";
-
-/** The Squad the default workflow hands its agent steps to. */
-export const COLLAB_SQUAD_NAME = "产品调研与方案交付小队";
-
-interface WorkflowStepSeed {
-  name: string;
-  summary: string;
-  /** Who takes the step: the requester (a person) or the Squad. */
-  role: "human" | "squad";
-  expectedOutputs: string[];
-}
-
-/** The four columns the requirement flow persists, in board order. */
-export const COLLAB_WORKFLOW_SEED: readonly WorkflowStepSeed[] = [
-  {
-    name: "客户调研",
-    summary: "产品 / 业务人员完成客户访谈并整理纪要；智能体只做可选辅助，不替代人工访谈",
-    role: "human",
-    expectedOutputs: ["调研纪要", "原始材料"],
-  },
-  {
-    name: "材料确认",
-    summary: "人工确认调研材料可信后，才启动 PRD 草案与交互草案",
-    role: "human",
-    expectedOutputs: ["已确认的调研材料"],
-  },
-  {
-    name: "PRD 草案",
-    summary: "PRD 角色把确认过的材料写成 PRD 与 UED 草案，各一份挂在根需求项",
-    role: "squad",
-    expectedOutputs: ["PRD 草案 Doc", "UED 草案 Doc"],
-  },
-  {
-    name: "交互草案",
-    summary: "交互设计角色基于确认过的材料产出交互草案",
-    role: "squad",
-    expectedOutputs: ["交互草案 Doc"],
-  },
-];
-
-const SEED_BY_NAME = new Map(COLLAB_WORKFLOW_SEED.map((seed) => [seed.name, seed]));
-
-/** The workflow write that creates the requirement flow; nothing is started by it. */
-export function collabWorkflowWrite(input: {
-  squadId: string | null;
-  /** The requester's user id: a workflow's member handler stores the user id. */
-  memberUserId: string | null;
-}): IssueWorkflowWriteRequest {
-  return {
-    name: COLLAB_WORKFLOW_NAME,
-    description: COLLAB_WORKFLOW_DESCRIPTION,
-    steps: COLLAB_WORKFLOW_SEED.map((seed) => {
-      const handler: IssueWorkflowHandler =
-        seed.role === "squad"
-          ? input.squadId
-            ? { type: "squad", id: input.squadId }
-            : { type: "none" }
-          : input.memberUserId
-            ? { type: "member", id: input.memberUserId }
-            : { type: "none" };
-      return {
-        new_status: { name: seed.name },
-        handler,
-        instructions: seed.summary,
-      };
-    }),
-  };
-}
-
-/** Whether this workflow is the requirement flow, by the name a person sees. */
-export function isCollabWorkflow(workflow: Pick<IssueWorkflow, "name">): boolean {
-  return workflow.name === COLLAB_WORKFLOW_NAME;
+/** Whether this workflow is the seeded nine-station pipeline, by the name a person sees. */
+function isStationWorkflow(workflow: Pick<IssueWorkflow, "name">): boolean {
+  return workflow.name.trim() === STATION_WORKFLOW_NAME;
 }
 
 /**
  * The workflow the issue's project actually runs: the one its project binds,
- * else the workspace's requirement flow by name, else null. A project binds a
- * workflow under any name — the real workspace calls it 产品调研与方案交付流程 —
- * so the binding wins over the name. Default is never used: it is the platform's
- * parking/closing board, not this page's pipeline, and an explicitly bound
- * Default is treated as "no requirement flow" so the page can offer to create one.
+ * else the workspace's nine-station workflow by name, else null. A project
+ * binds a workflow under any name, so the binding wins over the name. Default
+ * is never used: it is the platform's parking/closing board, not this page's
+ * pipeline, and an explicitly bound Default is treated as "no requirement
+ * flow" so the page can say the workspace was never seeded.
  */
 export function findCollabWorkflow(
   workflows: readonly IssueWorkflow[],
@@ -122,13 +47,13 @@ export function findCollabWorkflow(
   const own = workflows.filter((workflow) => !workflow.is_default);
   if (projectId) {
     const bound = own.filter((workflow) => workflow.project_ids.includes(projectId));
-    const namedBound = bound.filter(isCollabWorkflow);
+    const namedBound = bound.filter(isStationWorkflow);
     if (namedBound.length > 0) return namedBound[0]!;
     // One binding is the project's flow whatever it is called; several without
-    // a known name is ambiguous, and the page asks a person to pick.
+    // a known name is ambiguous, and the page says it has no flow to draw.
     if (bound.length === 1) return bound[0]!;
   }
-  const named = own.filter(isCollabWorkflow);
+  const named = own.filter(isStationWorkflow);
   return named.length > 0 ? named[0]! : null;
 }
 
@@ -170,9 +95,10 @@ function rowsOf(workflow: IssueWorkflow, statusNames: Readonly<Record<string, st
 
 /**
  * A person-handled column that is the last human checkpoint before an agent
- * takes over is the flow's gate. `客户调研` (a person step followed by another
- * person step) is a step; `材料确认` (followed by the Squad) is the gate.
- * Without a step before it or after it there is nothing to gate.
+ * takes over is the flow's gate: in the nine-station workflow every `gate_n`
+ * column sits between two agent stations. A person column followed by another
+ * person column is a step; without a step before it or after it there is
+ * nothing to gate.
  */
 function gateIndexesOf(rows: readonly WorkflowRow[]): Set<number> {
   const indexes = new Set<number>();
@@ -214,15 +140,14 @@ export function flowFromWorkflow(
     if (!row.handler) unconfigured.push(row.key);
     if (gateIndexes.has(index)) return;
     stepIdByRow.set(index, row.key);
-    const seed = SEED_BY_NAME.get(row.title);
     steps.push({
       id: row.key,
       order: steps.length + 1,
       title: row.title,
-      summary: instructionsLine(row.instructions) || seed?.summary || row.title,
+      summary: instructionsLine(row.instructions) || row.title,
       handler: row.handler,
       role: null,
-      expectedOutputs: seed ? [...seed.expectedOutputs] : [row.title],
+      expectedOutputs: [row.title],
       assistants: [],
     });
   });
@@ -331,9 +256,6 @@ export function collabSetupFromWorkflow(input: {
   }
 
   const squadId = squadHandlerOf(flow, workflow)?.id ?? null;
-  // A workflow whose columns name no Squad has no network to draw. Say so
-  // instead of rendering an empty middle column that reads as "not loaded".
-  if (!squadId) add("工作流没有指向任何 Squad，协同网络没有可显示的小队");
   const squad = squadId ? directory.squads.find((candidate) => candidate.id === squadId) : undefined;
   const leader = squad ? directory.agents.find((agent) => agent.id === squad.leaderId) : undefined;
   const humanInSquad = Boolean(
@@ -354,26 +276,6 @@ export function collabSetupFromWorkflow(input: {
     issues,
     instructions: flow.instructions,
   };
-}
-
-/**
- * The workspace's default requirement Squad: the named Squad, else the single
- * Squad that already holds a leader with ProductManager and Designer. Ambiguous
- * or missing is null — the page then asks a person to configure it.
- */
-export function findDefaultSquad(directory: WorkbenchDirectory): { id: string; name: string } | null {
-  const named = directory.squads.find((squad) => squad.name === COLLAB_SQUAD_NAME);
-  if (named) return { id: named.id, name: named.name };
-  const nameOf = (id: string) => directory.agents.find((agent) => agent.id === id)?.name ?? "";
-  const candidates = directory.squads.filter((squad) => {
-    const leader = directory.agents.find((agent) => agent.id === squad.leaderId);
-    if (!leader) return false;
-    const roles = squad.members.filter((row) => row.kind === "agent").map((row) => nameOf(row.id));
-    return roles.includes("ProductManager") && roles.includes("Designer");
-  });
-  if (candidates.length !== 1) return null;
-  const only = candidates[0]!;
-  return { id: only.id, name: only.name };
 }
 
 /**

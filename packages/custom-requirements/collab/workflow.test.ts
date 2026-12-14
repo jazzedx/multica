@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { IssueWorkflow, IssueWorkflowStep } from "@multica/core/types";
+import { STATION_WORKFLOW_NAME } from "../model";
 import type { WorkbenchDirectory } from "./workbench-types";
 import {
-  COLLAB_WORKFLOW_NAME,
   collabSetupFromWorkflow,
-  collabWorkflowWrite,
   findCollabWorkflow,
-  findDefaultSquad,
   flowFromWorkflow,
   handlerRefOf,
   isPermissionDenied,
@@ -45,7 +43,7 @@ function workflow(over: Partial<IssueWorkflow> = {}): IssueWorkflow {
   return {
     id: "wf-1",
     workspace_id: "ws-1",
-    name: COLLAB_WORKFLOW_NAME,
+    name: STATION_WORKFLOW_NAME,
     description: "",
     is_default: false,
     owner_id: "user-1",
@@ -91,31 +89,8 @@ function directory(over: Partial<WorkbenchDirectory> = {}): WorkbenchDirectory {
   };
 }
 
-describe("collabWorkflowWrite", () => {
-  it("持久化四个状态，前两个给人员、后两个给真实 Squad", () => {
-    const write = collabWorkflowWrite({ squadId: SQUAD_ID, memberUserId: REQUESTER_USER });
-    expect(write.name).toBe(COLLAB_WORKFLOW_NAME);
-    expect(write.steps).toEqual([
-      { new_status: { name: "客户调研" }, handler: { type: "member", id: REQUESTER_USER }, instructions: expect.any(String) },
-      { new_status: { name: "材料确认" }, handler: { type: "member", id: REQUESTER_USER }, instructions: expect.any(String) },
-      { new_status: { name: "PRD 草案" }, handler: { type: "squad", id: SQUAD_ID }, instructions: expect.any(String) },
-      { new_status: { name: "交互草案" }, handler: { type: "squad", id: SQUAD_ID }, instructions: expect.any(String) },
-    ]);
-  });
-
-  it("缺少真实 Squad 或人员时不编造 Handler", () => {
-    const write = collabWorkflowWrite({ squadId: null, memberUserId: null });
-    expect(write.steps?.map((entry) => entry.handler?.type ?? null)).toEqual([
-      "none",
-      "none",
-      "none",
-      "none",
-    ]);
-  });
-});
-
 describe("findCollabWorkflow", () => {
-  it("优先项目绑定的需求协同流程，其次工作区自己的", () => {
+  it("优先项目绑定的工作流，其次工作区自己的九工位流水线", () => {
     const own = workflow();
     const bound = workflow({ id: "wf-2", project_ids: ["project-1"] });
     expect(findCollabWorkflow([own, bound], "project-1")).toBe(bound);
@@ -123,19 +98,19 @@ describe("findCollabWorkflow", () => {
     expect(findCollabWorkflow([own], null)).toBe(own);
   });
 
-  it("项目绑定的流程叫什么名字都用它，这正是真实工作区的情况", () => {
+  it("项目绑定的流程叫什么名字都用它", () => {
     const own = workflow();
     const renamed = workflow({ id: "wf-2", name: "产品调研与方案交付流程", project_ids: ["project-1"] });
     expect(findCollabWorkflow([own, renamed], "project-1")).toBe(renamed);
   });
 
-  it("项目绑定了多个非默认流程且没有已知名字时返回 null，交给人员选择", () => {
+  it("项目绑定了多个非默认流程且没有已知名字时返回 null，页面如实说明", () => {
     const first = workflow({ id: "wf-1", name: "流程 A", project_ids: ["project-1"] });
     const second = workflow({ id: "wf-2", name: "流程 B", project_ids: ["project-1"] });
     expect(findCollabWorkflow([first, second], "project-1")).toBeNull();
   });
 
-  it("没有需求协同流程时返回 null，不回退到 Default", () => {
+  it("没有九工位流水线时返回 null，不回退到 Default", () => {
     const other = workflow({ id: "wf-default", name: "Default", is_default: true });
     expect(findCollabWorkflow([other], null)).toBeNull();
     expect(findCollabWorkflow([], "project-1")).toBeNull();
@@ -161,12 +136,9 @@ describe("flowFromWorkflow", () => {
     ]);
   });
 
-  it("产品步骤要求 PRD 与 UED 两份产物，各一份挂在根需求项", () => {
+  it("每一步的产出就是它自己的工位名，不补一份前端模板里的清单", () => {
     const { config } = flowFromWorkflow(workflow(), STATUS_NAMES);
-    expect(config.steps.find((entry) => entry.id === "prd")?.expectedOutputs).toEqual([
-      "PRD 草案 Doc",
-      "UED 草案 Doc",
-    ]);
+    expect(config.steps.find((entry) => entry.id === "prd")?.expectedOutputs).toEqual(["PRD 草案"]);
   });
 
   it("每一步的 Handler 来自工作流本身", () => {
@@ -292,41 +264,48 @@ describe("collabSetupFromWorkflow", () => {
     expect(setup.issues).toEqual([
       "工作流步骤「PRD 草案」尚未配置 Handler",
       "工作流步骤「交互草案」尚未配置 Handler",
-      "工作流没有指向任何 Squad，协同网络没有可显示的小队",
     ]);
   });
-});
 
-describe("findDefaultSquad", () => {
-  it("优先按名字找到默认方案交付小队", () => {
-    expect(findDefaultSquad(directory())).toEqual({ id: SQUAD_ID, name: "产品调研与方案交付小队" });
-  });
+  it("九工位流水线读成九个工位、九道门禁", () => {
+    const names: Record<string, string> = {};
+    const steps: IssueWorkflowStep[] = [];
+    for (let number = 1; number <= 9; number += 1) {
+      names[`station_${number}`] = `工位${number}`;
+      names[`gate_${number}`] = `G${number} 确认`;
+      steps.push(step(`station_${number}`, { type: "agent", id: `agent-${number}` }, `工位${number}的产出`));
+      steps.push(step(`gate_${number}`, { type: "member", id: REQUESTER_USER }, `门禁${number}的检查项`));
+    }
+    names.released = "已发布";
+    steps.push(step("released", { type: "agent", id: "agent-9" }, "已发布"));
 
-  it("没有同名小队时，唯一的 Leader+ProductManager+Designer 小队可用", () => {
-    const renamed = directory({
-      squads: [{ ...directory().squads[0]!, name: "方案小队" }],
-    });
-    expect(findDefaultSquad(renamed)).toEqual({ id: SQUAD_ID, name: "方案小队" });
-  });
-
-  it("有多个候选或缺少角色时返回 null，交给人员配置", () => {
-    const two = directory({
-      squads: [
-        { ...directory().squads[0]!, name: "A" },
-        { ...directory().squads[0]!, id: "squad-b", name: "B" },
-      ],
-    });
-    expect(findDefaultSquad(two)).toBeNull();
-    const missingDesigner = directory({
-      squads: [
-        {
-          ...directory().squads[0]!,
-          name: "无设计",
-          members: [{ kind: "agent", id: PM_ID, role: "ProductManager" }],
-        },
-      ],
-    });
-    expect(findDefaultSquad(missingDesigner)).toBeNull();
+    const { config } = flowFromWorkflow(workflow({ steps }), names);
+    expect(config.steps.map((entry) => entry.id)).toEqual([
+      "station_1",
+      "station_2",
+      "station_3",
+      "station_4",
+      "station_5",
+      "station_6",
+      "station_7",
+      "station_8",
+      "station_9",
+      "released",
+    ]);
+    expect(config.gates.map((gate) => gate.id)).toEqual([
+      "gate_1",
+      "gate_2",
+      "gate_3",
+      "gate_4",
+      "gate_5",
+      "gate_6",
+      "gate_7",
+      "gate_8",
+      "gate_9",
+    ]);
+    expect(config.gates[0]?.afterStep).toBe("station_1");
+    expect(config.gates[0]?.unlocks[0]).toBe("station_2");
+    expect(config.steps[0]?.summary).toBe("工位1的产出");
   });
 });
 

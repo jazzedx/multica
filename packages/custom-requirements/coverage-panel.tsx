@@ -14,9 +14,11 @@ import { Progress, ProgressLabel, ProgressValue } from "@multica/ui/components/u
 import { AppLink } from "@multica/views/navigation";
 import {
   coverageReport,
+  featureListProblems,
   isRequirementIssue,
   parseAcceptanceCriteria,
   prdDocIdOf,
+  requirementListProblems,
 } from "./model";
 
 /** The customization does not take part in i18n (project rule). */
@@ -26,6 +28,7 @@ const COVERAGE_COPY = {
   progress: (done: number, total: number) => `${done} / ${total}`,
   acceptance: "验收标准 ↔ 二级需求",
   requirementCoverage: "二级需求覆盖",
+  hierarchy: "层级问题",
   noPrd: "PRD 尚未登记，暂无验收标准可校验。",
   noCriteria: "PRD 里还没有验收标准清单。",
   noRequirements: "还没有二级需求：先在需求拆解阶段把特性拆成二级需求。",
@@ -90,6 +93,18 @@ export function RequirementCoveragePanel({ issueId }: { issueId: string }) {
     () => coverageReport(parseAcceptanceCriteria(prd?.content ?? ""), requirements, tasks),
     [prd?.content, requirements, tasks],
   );
+
+  // A split at the wrong level breaks the coverage check that reads it, so the
+  // panel names what is misplaced. It only speaks once both levels exist: an
+  // empty level is a split that has not started, which the sections below
+  // already describe in their own words.
+  const hierarchyProblems = useMemo(() => {
+    if (!features?.length || requirements.length === 0) return [];
+    return [
+      ...featureListProblems(features, issue?.id ?? issueId),
+      ...requirementListProblems(features, requirements),
+    ];
+  }, [features, requirements, issue?.id, issueId]);
 
   if (!issue || !isRequirementIssue(labels)) return null;
 
@@ -174,6 +189,19 @@ export function RequirementCoveragePanel({ issueId }: { issueId: string }) {
             </ul>
           )}
         </div>
+
+        {hierarchyProblems.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-body font-medium">{COVERAGE_COPY.hierarchy}</p>
+            <ul className="flex flex-col gap-1">
+              {hierarchyProblems.map((problem, index) => (
+                <li key={`${index}-${problem}`} className="text-caption text-destructive">
+                  {problem}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );

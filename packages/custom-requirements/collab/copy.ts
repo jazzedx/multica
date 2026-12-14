@@ -221,13 +221,9 @@ export const COLLAB_COPY = {
   },
   workflow: {
     source: "流程来源",
-    missing: "还没有需求协同流程",
+    missing: "当前工作区还没有九工位流水线",
     missingHint:
-      "工作台按 Multica 中的真实 Workflow 渲染。创建后会持久化「客户调研 → 材料确认 → PRD 草案 → 交互草案」，调研与材料确认由人员处理，PRD 与交互草案交给方案交付 Squad 的 Leader。",
-    create: "创建需求协同流程",
-    creating: "正在创建…",
-    createHint: "创建只写入 Workflow 与状态，不会启动任何任务。",
-    createFailed: "创建工作流失败",
-    noSquad: "工作区没有可用的默认方案交付 Squad，创建后请在步骤配置里指定 Handler。",
+      "工作台按 Multica 中的真实 Workflow 渲染：需求项所在项目绑定的流程，或工作区的「人机协作研发流水线」。两者都没有时本页不绘制任何流程，请联系工作区管理员播种后再打开。",
+    noSteps: "工作流没有可显示的工位列",
   },
 } as const;

@@ -17,9 +17,7 @@ import { projectDetailOptions, projectMembersOptions } from "@multica/core/proje
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import type { TimelineEntry } from "@multica/core/types";
 import { AlertCircle, Loader2 } from "@multica/ui/icons";
-import { Button } from "@multica/ui/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
-import { firstDocMention } from "../pipeline/model";
+import { firstDocMention } from "../model";
 import { createMulticaDispatchAdapter, createCoreApiGateway, type MulticaCollabAdapter } from "../dispatch";
 import { COLLAB_COPY } from "./copy";
 import { gateReturnCommand, resolveGatekeeper, returnRounds, type Gatekeeper } from "./materials";
@@ -28,9 +26,7 @@ import { errorText, runWorkbenchEffect } from "./workbench-effects";
 import { projectCollabGraph } from "./projection";
 import {
   collabSetupFromWorkflow,
-  collabWorkflowWrite,
   findCollabWorkflow,
-  findDefaultSquad,
   isPermissionDenied,
   workflowHandlerPatch,
   workflowPosition,
@@ -106,14 +102,13 @@ export interface RequirementWorkbenchProps {
 
 /**
  * The collaboration workbench for one requirement issue. The chain comes from
- * the workflow stored in Multica and every actor from the workspace's real
- * agents, people and Squads: when the workflow is missing, the page says so
- * and offers to create it instead of drawing a template.
+ * the nine-station workflow the workspace was seeded with, and every actor from
+ * the workspace's real agents, people and Squads: when that workflow is
+ * missing, the page says so instead of drawing a flow of its own.
  */
 export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
-  const qc = useQueryClient();
   const issue = useQuery(issueDetailOptions(wsId, issueId));
   const timeline = useQuery(issueTimelineOptions(issueId));
   const children = useQuery(childIssuesOptions(wsId, issueId));
@@ -168,11 +163,7 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
 
   // The list endpoint carries only a member preview; the full roster is read
   // for each squad the workflow's chain hands work to.
-  const rosterIds = useMemo(() => {
-    const ids = workflowSquadIds(workflow);
-    const fallback = findDefaultSquad(directory);
-    return fallback && !ids.includes(fallback.id) ? [...ids, fallback.id] : ids;
-  }, [workflow, directory]);
+  const rosterIds = useMemo(() => workflowSquadIds(workflow), [workflow]);
   const rosters = useQuery({
     queryKey: ["workspaces", "collab", "squad-members", rosterIds] as const,
     queryFn: async () => {
@@ -213,12 +204,6 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
   );
   // The workflow's member handlers list the requester by user id.
   const requesterUserId = issue.data?.creator_type === "member" ? issue.data.creator_id : null;
-  // A member handler must name someone the workspace can assign, so the
-  // workflow is only created with a person when that person is a member.
-  const requesterMemberUserId =
-    requesterUserId && memberRows?.some((member) => member.user_id === requesterUserId)
-      ? requesterUserId
-      : null;
   const setup = useMemo(
     () =>
       workflow
@@ -256,11 +241,13 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
 
   if (!workflow || !setup) {
     return (
-      <MissingWorkflow
-        squad={findDefaultSquad(fullDirectory)}
-        memberUserId={requesterMemberUserId}
-        onCreated={() => void qc.invalidateQueries({ queryKey: issueWorkflowKeys.list(wsId) })}
-      />
+      <div className="flex w-full flex-col gap-2 p-6">
+        <p className="flex items-center gap-2 text-label text-destructive" role="alert">
+          <AlertCircle className="size-4 shrink-0" />
+          {COLLAB_COPY.workflow.missing}
+        </p>
+        <p className="text-label text-muted-foreground">{COLLAB_COPY.workflow.missingHint}</p>
+      </div>
     );
   }
 
@@ -268,7 +255,7 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
     return (
       <p className="flex items-center gap-2 p-6 text-label text-destructive" role="alert">
         <AlertCircle className="size-4 shrink-0" />
-        {COLLAB_COPY.workflow.missing}
+        {COLLAB_COPY.workflow.noSteps}
         {COLLAB_COPY.separator}
         {workflow.name}
       </p>
@@ -297,70 +284,6 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
       issueHref={(child: ChildIssueRow) => paths.issueDetail(issueRouteRef(child))}
       post={createComment.mutateAsync}
     />
-  );
-}
-
-/** The page without a workflow: what is missing, and the one write that fixes it. */
-function MissingWorkflow({
-  squad,
-  memberUserId,
-  onCreated,
-}: {
-  squad: { id: string; name: string } | null;
-  /** The requester's user id, when that person is a workspace member. */
-  memberUserId: string | null;
-  onCreated: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const copy = COLLAB_COPY.workflow;
-
-  const create = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      // The member handler stores the requester's user id, so the workflow is
-      // created from the issue that opened the workbench.
-      await api.createIssueWorkflow(
-        collabWorkflowWrite({ squadId: squad?.id ?? null, memberUserId }),
-      );
-      onCreated();
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="flex w-full flex-col gap-4 p-4 sm:p-6">
-      <Card className="gap-4 shadow-none">
-        <CardHeader>
-          <CardTitle className="font-heading text-title-sm">{copy.missing}</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <p className="text-label text-muted-foreground">{copy.missingHint}</p>
-          <p className="text-label">
-            {squad ? `${COLLAB_COPY.network.squad}${COLLAB_COPY.separator}${squad.name}` : copy.noSquad}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" disabled={busy} aria-busy={busy} onClick={() => void create()}>
-              {busy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : null}
-              {busy ? copy.creating : copy.create}
-            </Button>
-            <span className="text-caption text-muted-foreground">{copy.createHint}</span>
-          </div>
-          {error ? (
-            <p className="flex items-center gap-2 text-label text-destructive" role="alert">
-              <AlertCircle className="size-4 shrink-0" />
-              {copy.createFailed}
-              {COLLAB_COPY.separator}
-              {error}
-            </p>
-          ) : null}
-        </CardContent>
-      </Card>
-    </div>
   );
 }
 

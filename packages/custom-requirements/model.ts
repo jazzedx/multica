@@ -23,6 +23,15 @@ export const REQUIREMENT_TYPE_OPTION_NAME = "需求";
 /** A requirement waits in the backlog until it is planned. */
 export const POOL_STATUS = "backlog";
 
+/**
+ * The nine-station workflow `server/internal/custom/stationflow` seeds
+ * (`stationflow.WorkflowName`). It is the one flow a requirement runs: the
+ * workbench resolves an issue's flow through its project's binding and falls
+ * back to this name, and the start page files new requirements under a project
+ * bound to it. Change both together.
+ */
+export const STATION_WORKFLOW_NAME = "人机协作研发流水线";
+
 export const REQUIREMENT_SOURCES = ["客户", "内部", "用户反馈", "工单", "其他"] as const;
 export type RequirementSource = (typeof REQUIREMENT_SOURCES)[number];
 
@@ -352,6 +361,96 @@ const DOC_MENTION = /mention:\/\/doc\/([^)\s]+)/;
 export function prdDocIdOf(text: string | null | undefined): string | null {
   if (!text) return null;
   return DOC_MENTION.exec(text)?.[1] ?? null;
+}
+
+const DOC_MENTION_LINK = /\[([^\]]*)\]\(mention:\/\/doc\/([^)\s]+)\)/;
+
+export interface DocRef {
+  id: string;
+  title: string;
+}
+
+/** The first doc a text links to, or null when it links none. */
+export function firstDocMention(text: string | null | undefined): DocRef | null {
+  if (!text) return null;
+  const match = DOC_MENTION_LINK.exec(text);
+  return match ? { id: match[2]!, title: match[1]! } : null;
+}
+
+/** A first-level product feature, as the requirement tree reads it. */
+export interface FeatureListItem {
+  id: string;
+  identifier: string;
+  title: string;
+  parent_issue_id: string | null;
+}
+
+/**
+ * What keeps a feature list from being usable: it must exist and be exactly
+ * one level under the requirement. Second-level requirements and tasks belong
+ * to the later split, not under a feature here.
+ */
+export function featureListProblems(
+  children: readonly FeatureListItem[],
+  rootIssueId: string,
+): string[] {
+  if (children.length === 0) return ["特性清单为空：请先创建一级特性子 Issue"];
+  const problems: string[] = [];
+  const ids = new Set(children.map((child) => child.id));
+  for (const child of children) {
+    const parent = child.parent_issue_id;
+    if (parent && ids.has(parent)) {
+      problems.push(`${child.identifier} 挂在另一特性下：特性清单只能有一级`);
+    } else if (parent && parent !== rootIssueId) {
+      problems.push(`${child.identifier} 未挂在根需求项下`);
+    }
+  }
+  return problems;
+}
+
+/** A second-level product requirement, as the split reads it. */
+export interface RequirementListItem {
+  id: string;
+  identifier: string;
+  title: string;
+  parent_issue_id: string | null;
+}
+
+/**
+ * What keeps the requirement split from being usable: every second-level
+ * product requirement must hang under a first-level feature, and every feature
+ * must have at least one. A requirement parented to the root or to another
+ * requirement is at the wrong level and would break the coverage check that
+ * reads this level.
+ */
+export function requirementListProblems(
+  features: readonly FeatureListItem[],
+  requirements: readonly RequirementListItem[],
+): string[] {
+  if (features.length === 0) return ["特性清单为空：请先确认一级特性"];
+  if (requirements.length === 0) return ["需求清单为空：请先把特性拆成二级需求"];
+  const featureIds = new Set(features.map((feature) => feature.id));
+  const requirementIds = new Set(requirements.map((requirement) => requirement.id));
+  const problems: string[] = [];
+  const featuresWithRequirements = new Set<string>();
+  for (const requirement of requirements) {
+    const parent = requirement.parent_issue_id;
+    if (!parent) {
+      problems.push(`${requirement.identifier} 没有父特性：二级需求必须挂在一级特性下`);
+    } else if (requirementIds.has(parent)) {
+      problems.push(`${requirement.identifier} 挂在另一需求下：二级需求只能挂在一级特性下`);
+    } else if (!featureIds.has(parent)) {
+      problems.push(`${requirement.identifier} 未挂在一级特性下`);
+    } else {
+      featuresWithRequirements.add(parent);
+    }
+  }
+  for (const feature of features) {
+    if (!featuresWithRequirements.has(feature.id)) {
+      problems.push(`${feature.identifier} 还没有二级需求`);
+    }
+  }
+  return problems;
 }
 
 /** A requirement item is an issue carrying the seeded 需求 label. */

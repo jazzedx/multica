@@ -65,12 +65,3 @@ export function requirementLabelIds(labels: readonly Label[]): string[] {
   const requirement = labels.find((label) => label.name === REQUIREMENT_LABEL_NAME);
   return requirement ? [requirement.id] : [];
 }
-
-/**
- * The workbench route for one root issue. `packages/core/paths` has no builder
- * for customization routes, so the path is built here with every segment
- * encoded, the same way the pipeline page builds its own.
- */
-export function collabPath(slug: string, issueId: string): string {
-  return `/${encodeURIComponent(slug)}/requirements/collab/${encodeURIComponent(issueId)}`;
-}

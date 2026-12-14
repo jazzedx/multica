@@ -146,19 +146,23 @@ later edit survives a re-run and an existing workspace can be backfilled in
 place. `server/cmd/backfill_requirement_mgmt` is a new command (own file, no
 upstream counterpart) that seeds every workspace that already exists.
 
-`packages/custom-requirements` owns the requirement pipeline (research brief →
-requirement issue → agent dispatch → human gates) and the coverage panel that
-shows sub-issue progress and which PRD acceptance criteria a sub-issue covers.
-The model is pure and unit-tested; the components only orchestrate existing core
-queries and mutations.
+`packages/custom-requirements` owns the requirement start page (research brief →
+requirement issue → workbench) and the coverage panel that shows sub-issue
+progress, which PRD acceptance criteria a sub-issue covers, and what is split at
+the wrong level. The model is pure and unit-tested; the components only
+orchestrate existing core queries and mutations.
 
-The pipeline replaced the one-pass wizard MULT-25 shipped: `requirements/new`
-renders it and `wizard.tsx` is gone. Its state lives in the requirement issue's
-comment timeline (`<!-- pipeline:artifact|dispatch|gate … -->` markers), so the
-board rebuilds itself after a reload and no server-side state was added for it.
-Each stage's contract travels in the dispatch comment's prompt, so no existing
-agent's instructions were reconfigured. The four human gates are `materials`,
-`scope`, `interface` and `granularity`.
+The start page replaced the one-pass wizard MULT-25 shipped: `requirements/new`
+and `requirements/pipeline` render it and `wizard.tsx` is gone. It creates the
+research brief and the requirement issue, files the issue under a project bound
+to the nine-station workflow with that workflow's first column as its status
+(`stationTarget`), and opens `/requirements/collab/<issueId>`. It describes no
+flow of its own: the front-end pipeline state machine (8 stages, 5 gates,
+dispatch / gate / return comments) and its detail page are gone, and the
+workflow's own columns and handoff instructions are the flow. The retired state
+machine's markers (`pipeline:dispatch`, `pipeline:return`, its stage and gate
+ids) are no longer parsed and no migration was written; the workbench keeps
+reading the `collab:*` and `pipeline:gate|artifact` records it writes itself.
 
 Seams in upstream files:
 
@@ -172,16 +176,17 @@ Seams in upstream files:
 | `apps/web/package.json` | `@multica/custom-requirements` dependency | Low. |
 | `apps/web/next.config.ts` | `@multica/custom-requirements` in `transpilePackages` | Low. |
 | `apps/web/app/globals.css` | one `@source` line for `packages/custom-requirements` | Low. Without it the pipeline page's Tailwind classes are never generated (verified: `from-sky-500`, `border-primary/25`, `bg-gradient-to-r` and 7 more appear only here). Re-apply after a merge that rewrites the `@source` block. |
-| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/new/page.tsx` | one-line route re-export of the pipeline page | Low. Own route. |
-| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/pipeline/page.tsx` | one-line route re-export of the pipeline page | Low. Own route. |
-| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/pipeline/[issueId]/page.tsx` | thin client route rendering `RequirementPipelineDetail` | Low. Own route. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/new/page.tsx` | one-line route re-export of the start page | Low. Own route. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/pipeline/page.tsx` | one-line route re-export of the start page | Low. Own route. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/requirements/collab/[issueId]/page.tsx` | thin client route rendering `RequirementWorkbench` | Low. Own route. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | render `RequirementCoveragePanel` above `IssueDetailRoute` | Low. The panel renders nothing for an issue that is not a requirement. |
 
 Rules of thumb, unchanged: customization logic stays in the custom packages;
 these seams stay additive. The requirement vocabulary (`需求`, `来源:*`,
 `需求池`, the property names) is defined once in `requirementmgmt` and mirrored
-in `packages/custom-requirements/model.ts` — change both together.
+in `packages/custom-requirements/model.ts`, and the nine-station workflow's
+name is defined once in `stationflow` and mirrored there as
+`STATION_WORKFLOW_NAME` — change both sides together.
 
 ### Project-bound pipeline launch (MULT-41)
 
@@ -201,7 +206,9 @@ Seams in upstream files:
 | `apps/web/app/[workspaceSlug]/(dashboard)/projects/[id]/page.tsx` | one import + pass `headerAction={<RequirementPipelineLaunchEntry projectId={id} />}` | Low. Thin route adapter; the entry only exists on this page. |
 
 The entry deliberately does not touch `packages/views` internals beyond the
-slot: the launch logic, idempotency marker and copy live in the custom package.
+slot: the launch logic, idempotency marker and copy live in the custom package,
+and the workbench address comes from `requirementWorkbench` in
+`packages/core/paths`.
 
 
 ## server/internal/custom/stationflow (CUST-7, nine-station pipeline)
@@ -243,9 +250,11 @@ rule come from `agent-pipeline/agents/pipeline-lead.md`; the seeded instructions
 are a summary of the pack's agent definitions, not a replacement for them. Change
 the two together.
 
-This is data only: the workbench UI on `main` is the project-bound pipeline
-(MULT-41~47), which resolves a project's workflow the same way, so a seeded
-project's nine stations render without any collab code from this branch.
+The workbench reads this workflow: it resolves an issue's flow through its
+project's binding and falls back to `WorkflowName` (`STATION_WORKFLOW_NAME` in
+`packages/custom-requirements/model.ts`), so a seeded project's nine stations
+render and an issue outside the project still finds the pipeline. The page
+creates no workflow of its own; a workspace without this workflow is told so.
 
 Seams in upstream files:
 
