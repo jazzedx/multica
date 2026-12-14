@@ -112,6 +112,19 @@ function gateIndexesOf(rows: readonly WorkflowRow[]): Set<number> {
   return indexes;
 }
 
+/**
+ * The gate columns of a workflow, by status key, under the same rule as
+ * `gateIndexesOf`. A stage grouping that folds the same columns must read
+ * gates the same way the workbench draws the chain.
+ */
+export function gateKeysOf(
+  workflow: IssueWorkflow,
+  statusNames: Readonly<Record<string, string>>,
+): Set<string> {
+  const rows = rowsOf(workflow, statusNames);
+  return new Set([...gateIndexesOf(rows)].map((index) => rows[index]!.key));
+}
+
 export interface WorkflowFlow {
   config: FlowConfig;
   /** The raw handoff instructions by status key, sent back unchanged on a handler edit. */
