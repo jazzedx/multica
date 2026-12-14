@@ -1,15 +1,15 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { memberListOptions } from "@multica/core/workspace/queries";
-import { useWorkspacePaths } from "@multica/core/paths";
-import { taskBoardSearch } from "../board-views";
-import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
+import { ChevronDown } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
+import type { IssueWorkflow, Project } from "@multica/core/types";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import { SegmentedToggle } from "../../common/segmented-toggle";
-import { AppLink } from "../../navigation";
 import type { CollaborationIndex } from "../boards-model";
 import { useBoardsT } from "../i18n";
 import { TASK_BOARD_COLUMNS } from "./columns";
@@ -23,20 +23,34 @@ import {
 import { TaskStatsTrendChart } from "./task-stats-trend-chart";
 import { taskStandingTone } from "./task-relay-text";
 import { BoardTableScroll } from "../board-table-scroll";
+import { filteredTaskRows, type WorkflowScope } from "./task-board-scope";
+import { TaskFlowTable } from "./task-flow-table";
+import { TaskStaleSection } from "./task-stale-section";
+import { TablePager } from "../../common/table-pager";
 
-const GROUPS: StatsGroup[] = ["req", "squad", "iter", "requester"];
+const GROUPS: StatsGroup[] = ["req", "requester"];
+const DURATION_PAGE_SIZES = [10, 20, 50] as const;
 
 export function TaskStatsPanel({
   index,
   nowIso,
+  scope,
+  workflows,
+  projects,
+  onOpenIssue,
 }: {
   index: CollaborationIndex;
   nowIso: string;
+  scope: WorkflowScope;
+  workflows: readonly IssueWorkflow[] | undefined;
+  projects: readonly Pick<Project, "id" | "workflow_id">[] | undefined;
+  onOpenIssue: (issueId: string) => void;
 }) {
   const { t } = useBoardsT();
-  const paths = useWorkspacePaths();
   const wsId = useWorkspaceId();
   const [group, setGroup] = useState<StatsGroup>("req");
+  const [durationPage, setDurationPage] = useState(0);
+  const [durationPerPage, setDurationPerPage] = useState<(typeof DURATION_PAGE_SIZES)[number]>(10);
   const { data: members = [] } = useQuery(memberListOptions(wsId));
 
   const memberDisplayName = useCallback(
@@ -52,11 +66,33 @@ export function TaskStatsPanel({
     [members],
   );
 
+  const scopedTasks = useMemo(
+    () => filteredTaskRows(index, scope, workflows, projects),
+    [index, projects, scope, workflows],
+  );
+
   const buckets = useMemo(() => buildDeliveryTrendBuckets(index), [index]);
   const rows = useMemo(
-    () => buildStatsDurationRows(t, index, group, nowIso, memberDisplayName),
-    [group, index, memberDisplayName, nowIso, t],
+    () => buildStatsDurationRows(t, index, group, nowIso, memberDisplayName, scopedTasks),
+    [group, index, memberDisplayName, nowIso, scopedTasks, t],
   );
+
+  const durationPageCount = Math.max(1, Math.ceil(rows.length / durationPerPage));
+  const safeDurationPage = Math.min(durationPage, durationPageCount - 1);
+  const durationSlice = rows.slice(
+    safeDurationPage * durationPerPage,
+    safeDurationPage * durationPerPage + durationPerPage,
+  );
+
+  useEffect(() => {
+    setDurationPage(0);
+  }, [group]);
+
+  useEffect(() => {
+    if (durationPage > durationPageCount - 1) {
+      setDurationPage(Math.max(0, durationPageCount - 1));
+    }
+  }, [durationPage, durationPageCount]);
 
   const stageName = (columnId: string) => {
     const col = TASK_BOARD_COLUMNS.find((c) => c.id === columnId);
@@ -69,7 +105,18 @@ export function TaskStatsPanel({
 
   return (
     <div className="space-y-3">
-      <TaskStatsTrendChart buckets={buckets} />
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card px-3 py-2">
+        <span className="text-label font-semibold">{t(($) => $.task.stats.legend_title)}</span>
+        <TaskDurationSplitLegend />
+      </div>
+
+      <TaskFlowTable
+        index={index}
+        scope={scope}
+        workflows={workflows}
+        projects={projects}
+        nowIso={nowIso}
+      />
 
       <section className="overflow-hidden rounded-xl border bg-card">
         <div className="flex flex-col gap-2 px-4 pt-3 sm:flex-row sm:items-start sm:justify-between">
@@ -87,17 +134,6 @@ export function TaskStatsPanel({
             className="shrink-0 sm:max-w-full"
           />
         </div>
-        {group === "squad" || group === "iter" ? (
-          <p className="px-4 pb-1 text-caption text-muted-foreground">
-            {t(($) => $.task.stats.partial_group)}
-          </p>
-        ) : null}
-        <div className="px-4 pb-2">
-          <TaskDurationSplitLegend />
-        </div>
-        <p className="px-4 pb-2 text-caption text-muted-foreground">
-          {t(($) => $.task.stats.snapshot_note)}
-        </p>
         <BoardTableScroll
           tableClassName="min-w-[52rem]"
           colGroup={
@@ -113,21 +149,13 @@ export function TaskStatsPanel({
           headerRow={
             <>
               <th className="px-3 py-2.5 text-left font-medium">{nameCol}</th>
-              <th className="px-3 py-2.5 text-left font-medium">
-                {t(($) => $.task.stats.col_split)}
-              </th>
+              <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.stats.col_split)}</th>
               <th className="px-3 py-2.5 text-right font-medium">
                 {t(($) => $.task.stats.col_elapsed[group])}
               </th>
-              <th className="px-3 py-2.5 text-right font-medium">
-                {t(($) => $.task.stats.col_work_pct)}
-              </th>
-              <th className="px-3 py-2.5 text-right font-medium">
-                {t(($) => $.task.stats.col_returns)}
-              </th>
-              <th className="px-3 py-2.5 text-left font-medium">
-                {t(($) => $.task.stats.col_status)}
-              </th>
+              <th className="px-3 py-2.5 text-right font-medium">{t(($) => $.task.stats.col_work_pct)}</th>
+              <th className="px-3 py-2.5 text-right font-medium">{t(($) => $.task.stats.col_returns)}</th>
+              <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.stats.col_status)}</th>
             </>
           }
           footer={
@@ -138,64 +166,113 @@ export function TaskStatsPanel({
             ) : null
           }
         >
-              {rows.map((row) => {
-                const workTone =
-                  row.workPct < 5 ? "text-warning font-semibold" : row.workPct >= 25 ? "font-semibold text-foreground" : "text-muted-foreground";
-                return (
-                  <tr key={row.id} className="border-b last:border-b-0 hover:bg-surface-hover">
-                    <td className="px-3 py-2.5 align-top">
-                      {group === "req" ? (
-                        <AppLink
-                          href={`${paths.boards()}${taskBoardSearch("panel", { issueId: row.issueId })}`}
-                          className="block max-w-[18rem] text-foreground no-underline outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <span className="font-mono text-caption font-semibold tabular-nums">
-                            {row.identifier}
-                          </span>{" "}
-                          <span className="text-body font-medium leading-5 [overflow-wrap:anywhere]">
-                            {row.name}
-                          </span>
-                        </AppLink>
-                      ) : (
-                        <span className="text-body font-medium text-foreground">{row.name}</span>
+          {durationSlice.map((row) => {
+            const workTone =
+              row.workPct < 5
+                ? "text-warning font-semibold"
+                : row.workPct >= 25
+                  ? "font-semibold text-foreground"
+                  : "text-muted-foreground";
+            return (
+              <tr
+                key={row.id}
+                className="border-b last:border-b-0 hover:bg-surface-hover"
+                tabIndex={group === "req" ? 0 : undefined}
+                role={group === "req" ? "button" : undefined}
+                onClick={group === "req" ? () => onOpenIssue(row.issueId) : undefined}
+                onKeyDown={
+                  group === "req"
+                    ? (e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onOpenIssue(row.issueId);
+                        }
+                      }
+                    : undefined
+                }
+              >
+                <td className="px-3 py-2.5 align-top">
+                  {group === "req" ? (
+                    <span className="block max-w-[18rem] cursor-pointer">
+                      <span className="font-mono text-caption font-semibold tabular-nums">{row.identifier}</span>{" "}
+                      <span className="text-body font-medium leading-5 [overflow-wrap:anywhere]">{row.name}</span>
+                    </span>
+                  ) : (
+                    <span className="text-body font-medium text-foreground">{row.name}</span>
+                  )}
+                </td>
+                <td className="px-3 py-2.5 align-middle">
+                  <TaskDurationSplitBar segments={row.segments} />
+                </td>
+                <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
+                  {row.elapsedMs > 0 ? formatWaitSpan(row.elapsedMs) : "—"}
+                </td>
+                <td className={cn("px-3 py-2.5 text-right font-mono tabular-nums", workTone)}>
+                  {row.elapsedMs > 0 ? `${row.workPct}%` : "—"}
+                </td>
+                <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
+                  {row.returns > 0 ? row.returns : "—"}
+                </td>
+                <td className="px-3 py-2.5 align-top">
+                  <TruncatedTooltip content={row.statusLabel}>
+                    <span
+                      className={cn(
+                        "block max-w-[15rem] truncate text-body font-medium",
+                        taskStandingTone(row.standing),
                       )}
-                    </td>
-                    <td className="px-3 py-2.5 align-middle">
-                      <TaskDurationSplitBar segments={row.segments} />
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
-                      {row.elapsedMs > 0 ? formatWaitSpan(row.elapsedMs) : "—"}
-                    </td>
-                    <td className={cn("px-3 py-2.5 text-right font-mono tabular-nums", workTone)}>
-                      {row.elapsedMs > 0 ? `${row.workPct}%` : "—"}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
-                      {row.returns > 0 ? row.returns : "—"}
-                    </td>
-                    <td className="px-3 py-2.5 align-top">
-                      <TruncatedTooltip content={row.statusLabel}>
-                        <span
-                          className={cn(
-                            "block max-w-[15rem] truncate text-body font-medium",
-                            taskStandingTone(row.standing),
-                          )}
-                        >
-                          {row.statusLabel}
-                        </span>
-                      </TruncatedTooltip>
-                      {row.groupFooter ? (
-                        <p className="mt-0.5 text-caption text-muted-foreground">{row.groupFooter}</p>
-                      ) : (
-                        <p className="mt-0.5 text-caption text-muted-foreground">
-                          {stageName(row.columnId)}
-                        </p>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
+                    >
+                      {row.statusLabel}
+                    </span>
+                  </TruncatedTooltip>
+                  {row.groupFooter ? (
+                    <p className="mt-0.5 text-caption text-muted-foreground">{row.groupFooter}</p>
+                  ) : (
+                    <p className="mt-0.5 text-caption text-muted-foreground">{stageName(row.columnId)}</p>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
         </BoardTableScroll>
+        {rows.length > 0 ? (
+          <TablePager
+            page={safeDurationPage + 1}
+            pageSize={durationPerPage}
+            total={rows.length}
+            pageSizeOptions={DURATION_PAGE_SIZES}
+            onPageChange={(next) => setDurationPage(next - 1)}
+            onPageSizeChange={(size) => {
+              setDurationPerPage(size as (typeof DURATION_PAGE_SIZES)[number]);
+              setDurationPage(0);
+            }}
+            ariaLabel={t(($) => $.task.stats.duration_pager_label)}
+          />
+        ) : null}
       </section>
+
+      <TaskStaleSection
+        index={index}
+        scope={scope}
+        workflows={workflows}
+        projects={projects}
+        nowIso={nowIso}
+        onOpenIssue={onOpenIssue}
+      />
+
+      <Collapsible className="overflow-hidden rounded-xl border bg-card" defaultOpen={false}>
+        <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-surface-hover">
+          <span>
+            <span className="text-label font-semibold">{t(($) => $.task.stats.trend_title)}</span>
+            <span className="ml-2 text-caption font-normal text-muted-foreground">
+              {t(($) => $.task.stats.trend_cap)}
+            </span>
+          </span>
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="border-t">
+          <TaskStatsTrendChart buckets={buckets} embedded />
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 }

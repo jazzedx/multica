@@ -5,27 +5,37 @@ import { formatActivityChartDay } from "../../resources/activity-time";
 import { useBoardsT } from "../i18n";
 import type { DeliveryDayBucket } from "./task-stats-data";
 
-export function TaskStatsTrendChart({ buckets }: { buckets: DeliveryDayBucket[] }) {
+export function TaskStatsTrendChart({
+  buckets,
+  embedded = false,
+}: {
+  buckets: DeliveryDayBucket[];
+  embedded?: boolean;
+}) {
   const { t } = useBoardsT();
   const locale = useLocale();
   const maxTotal = Math.max(1, ...buckets.map((b) => b.completed + b.failed));
 
-  return (
-    <section className="overflow-hidden rounded-xl border bg-card">
-      <div className="px-4 pt-3">
-        <h3 className="text-label font-semibold">{t(($) => $.task.stats.trend_title)}</h3>
-        <p className="pb-2 text-caption text-muted-foreground">
-          {t(($) => $.task.stats.trend_cap)}
-        </p>
-      </div>
+  const body = (
+    <>
+      {!embedded ? (
+        <div className="px-4 pt-3">
+          <h3 className="text-label font-semibold">{t(($) => $.task.stats.trend_title)}</h3>
+          <p className="pb-2 text-caption text-muted-foreground">{t(($) => $.task.stats.trend_cap)}</p>
+        </div>
+      ) : null}
       {buckets.length === 0 ? (
-        <p className="px-4 pb-6 text-center text-caption text-muted-foreground">
+        <p
+          className={
+            embedded ? "px-4 pb-6 pt-3 text-center text-caption text-muted-foreground" : "px-4 pb-6 text-center text-caption text-muted-foreground"
+          }
+        >
           {t(($) => $.task.empty)}
         </p>
       ) : (
         <>
           <div
-            className="grid h-[9.375rem] items-end gap-2.5 px-4 pb-1"
+            className={embedded ? "grid h-[9.375rem] items-end gap-2.5 px-4 pt-3 pb-1" : "grid h-[9.375rem] items-end gap-2.5 px-4 pb-1"}
             style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }}
           >
             {buckets.map((bucket) => {
@@ -61,8 +71,11 @@ export function TaskStatsTrendChart({ buckets }: { buckets: DeliveryDayBucket[] 
           </ul>
         </>
       )}
-    </section>
+    </>
   );
+
+  if (embedded) return <div>{body}</div>;
+  return <section className="overflow-hidden rounded-xl border bg-card">{body}</section>;
 }
 
 function TrendDayBar({

@@ -138,8 +138,9 @@ export function buildStatsDurationRows(
   group: StatsGroup,
   nowIso: string,
   memberDisplayName?: (userId: string) => string | undefined,
+  taskRows?: TaskRow[],
 ): StatsDurationRow[] {
-  const rows = buildTaskRows(index);
+  const rows = taskRows ?? buildTaskRows(index);
   if (group === "req") {
     return rows.map((row) =>
       rowToDuration(t, row, nowIso, row.issue.title || row.issue.identifier, index),
