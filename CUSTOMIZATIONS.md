@@ -245,6 +245,17 @@ so a concurrent create and backfill cannot both seed one workspace.
 `server/cmd/backfill_station_flow` seeds every workspace that already exists, in
 one transaction per workspace.
 
+Seeding itself is not in this package any more. `stationSeeds` is turned into a
+`pipeline.Declaration` — the columns in flow order, the executor of each column
+(an agent, a squad or a person), its instruction and its optional next and back
+columns — and `server/internal/custom/pipeline/` validates the declaration and
+writes it. The rules above (status-catalog lock first, key-or-name idempotency,
+archived agents reused, a same-named workflow returned untouched, a same-titled
+project kept) live there, and the nine-station rows they write are unchanged.
+A second pipeline is a second declaration, not a second copy of the seeding
+code. `pipeline` is a custom package that imports only `server/pkg/...`, so the
+dependency graph stays acyclic; `stationflow` imports it, never the reverse.
+
 The station order, the gate each station hands to, and the human-confirmation
 rule come from `agent-pipeline/agents/pipeline-lead.md`; the seeded instructions
 are a summary of the pack's agent definitions, not a replacement for them. Change
@@ -262,3 +273,158 @@ Seams in upstream files:
 | --- | --- | --- |
 | `server/internal/handler/workspace.go` | one guarded call to `h.seedStationPipeline(...)` right after `seedRequirementDefaults`, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the requirement seed and after the status seed both packages depend on. |
 | `server/internal/handler/station_seed.go` | thin adapter only: the `stationflow.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
+
+The seams are unchanged by the data-driven seeding: `station_seed.go` still
+calls `stationflow.Ensure` with the same signature, and `workspace.go` still
+makes the same one call.
+
+
+## server/internal/custom/devpipeline (CUST-8, five-stage AI R&D pipeline)
+
+A second pipeline in the same workspace as CUST-7: five R&D stages separated by
+human gates — 确认基线 → AI 设计开发 → 独立验证与候选 → 人类业务验收 → 发布与反馈.
+Where the nine-station pipeline hands a column to one agent, this one hands the
+build, verification and candidate columns to squads, which is why it is a
+separate declaration rather than more `stationSeeds` rows.
+
+Seeding creates, per workspace:
+
+- 9 status columns, all prefixed `dev_` so they never collide with the nine-station
+  keys: `dev_baseline` (entry station, handed to a person) → `dev_build` (squad) →
+  `dev_gate_design` (gate) → `dev_verify` (squad) → `dev_gate_evidence` (gate) →
+  `dev_candidate` (squad) → `dev_acceptance` (gate) → `dev_release` (agent) →
+  `dev_released` (`done`).
+- 2 squads — `研发交付小队` (`研发编排 Leader` leading `研发架构 Architect` and
+  `研发实现 Developer`) and `质量保障小队` (`质量审查 Reviewer` leading `质量验证 QA`)
+  — plus a sixth agent, `发布 Agent`, for the release and terminal columns.
+- One workflow, `AI 研发流水线`, and one project of the same title bound to it.
+
+Three gates carry a `BackStatusKey` so a rejection returns work to the stage that
+can fix it: `dev_gate_design` → `dev_build`, `dev_gate_evidence` → `dev_verify`,
+`dev_acceptance` → `dev_build`. No column pins a `NextStatusKey`, so an issue
+advances by board order.
+
+A person-handled column is a gate only between two AI stages: the workbench
+(`gateIndexesOf` in `packages/custom-requirements/collab/workflow.ts`) reads it
+as one when an agent or squad handles the column after it and a column before it
+already has a handler. `dev_baseline` is the first column, so no AI stage
+precedes it — it is the pipeline's entry station, where a person freezes the
+baseline before any agent runs, and the workbench draws it as a station rather
+than a gate. `pipeline.Validate` states that rule: apart from the first column,
+a person column with no agent or squad column before it is rejected, as is one
+an agent or squad does not follow.
+
+The agent instructions carry the hard constraints as shared constants rather
+than per-agent prose — never advance a gate, a 3-round rework cap past which
+automatic rework stops and escalates, red lines escalate but never auto-downgrade,
+evidence must come from real run records and artifacts, Reviewer may not change
+the acceptance expectations, QA re-verifies the same commit, the candidate build
+is based on the final merge SHA, and release stays inside the G5 authorization
+and promotes the same artifact. Tests assert on that text, so a copy change
+cannot quietly drop a rule.
+
+**Names must stay distinct from CUST-7.** Seeding reuses an existing status,
+agent, squad, workflow or project by key or name, so a collision would hand this
+pipeline's issues to the nine-station executor, whose instructions are a
+different contract. That is why the keys are `dev_*`, the terminal column is
+`研发已发布` rather than `已发布`, and the agents are prefixed 研发/质量/发布.
+`TestTheTwoPipelinesDoNotShareRows` seeds both pipelines into one in-memory store
+and fails if either workflow picks up the other's columns or executors.
+
+Seeding goes through `server/internal/custom/pipeline/`, which owns validation
+and the writes; this package is the declaration and nothing else.
+`server/cmd/backfill_dev_pipeline` seeds every workspace that already exists, in
+one transaction per workspace. Seeding reuses a status the workspace already has
+under the column's key or name, so a workspace whose catalog cannot give every
+column an active status — an archived row still owns the key or the name — is
+refused with an error naming the workspace, the column and the key, and the pass
+writes nothing at all.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/workspace.go` | one guarded call to `h.seedDevPipeline(...)` right after the nine-station seed, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the station seed (both pipelines take the same status-catalog lock, and each declares its own keys). |
+| `server/internal/handler/dev_pipeline_seed.go` | thin adapter only: the `devpipeline.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
+| `server/internal/handler/dev_pipeline_seed_test.go` | DB-level tests: one creates a workspace through the real `CreateWorkspace` handler and reads back the five-stage workflow, its handlers, the three fallback routes, the `dev_*` columns, the roster and the project binding, plus the nine-station pipeline in the same workspace; the other drives `UpdateIssue` in that workspace and checks that an AI stage column queues a run for its squad's leader, a gate column queues nothing, and the stage's run cannot move the issue past the gate | Low. Test file only, no upstream counterpart. It needs `DATABASE_URL`; without one the package's `TestMain` exits before any test runs. |
+
+## packages/custom-devpipeline (CUST-9, R&D pipeline cockpit)
+
+The cockpit page for the pipeline CUST-8 seeds: five stages with what is
+running in each, the task queue by recent activity, the metrics bar, and the
+gate approval that hands a task to the next column. It reads the seeded
+workflow by name, the status catalog and the project's issues; only the
+9 columns -> 5 stages grouping is a constant here, so a renamed column, a
+recoloured status or a gate handed to somebody else shows up without a code
+change. A workspace without the seeded workflow gets an explanatory empty
+state instead of an error.
+
+Its own query key sits under the upstream `["issues", wsId]` prefix, so the
+websocket handlers that invalidate issue caches refresh the cockpit too.
+
+Seams in upstream files:
+
+| File | Change |
+| --- | --- |
+| `apps/web/package.json` | `@multica/custom-devpipeline` dependency |
+| `apps/web/next.config.ts` | `@multica/custom-devpipeline` in `transpilePackages` |
+| `apps/web/app/globals.css` | one `@source` line for `packages/custom-devpipeline`; without it the cockpit's Tailwind classes are never generated |
+| `apps/web/app/[workspaceSlug]/(dashboard)/dev-pipeline/page.tsx` | one-line route re-export of the cockpit page |
+| `packages/core/paths/paths.ts` | `devPipeline()` path builder in `workspaceScoped` |
+| `packages/core/paths/route-icons.ts` | `dev_pipeline` in `NavLabelKey`, `devPipeline` in `WorkspacePageKey` and `WORKSPACE_PAGES` (reuses the existing `Workflow` icon name) |
+| `packages/core/paths/spaces.ts` | `"dev-pipeline": "work"` in `SPACE_BY_SEGMENT` |
+| `packages/views/layout/panels/work-panel.tsx` | one `PanelLink` to the cockpit beside the requirement pipeline entry |
+| `packages/views/search/use-root-model.ts` | `devPipeline` entry in `PAGE_KEYWORDS`, which is a total `Record` over `WorkspacePageKey` |
+| `packages/views/locales/*/layout.json` (all 9 locales) | `nav.dev_pipeline` label |
+
+## packages/custom-devpipeline 证据面板 + PR head SHA (CUST-10, candidate evidence panel)
+
+The cockpit's right column gains the candidate and its evidence chain for the
+selected task: the code version, the build record, the environment, the five
+evidence items and the needs → requirements → 用例 → MR → 制品 trace.
+
+The candidate is not an entity. It is a read over records the platform already
+holds — the issue's column, its linked pull requests, its runs, its environments
+and its comment attachments — recomputed whenever those change. Nothing is
+stored, so a pull request that gains a commit invalidates the previous candidate
+by construction: the panel re-derives the version lock from current data instead
+of being told that something went stale.
+
+Two of the five evidence items are explicit about what the platform cannot see:
+
+- **代码版本锁定** locks only when the build run started after the pull
+  request's last recorded update, and only while exactly one open pull request
+  is linked. The platform records no commit per build, so a run that began
+  before the pull request moved — even one that finished after it — may have
+  read the old head and is left unlocked; equal timestamps are read
+  conservatively as unlocked too, because the server truncates to seconds. The
+  price is calling a possibly still-valid candidate stale; the price of the
+  other direction is claiming a version the build never read.
+- **needs / 用例** have no entity, and no column is recorded against a comment
+  attachment. The needs ring reads the human-uploaded comment files uploaded
+  before the issue's earliest run — the baseline window the seeded
+  `dev_baseline` gate defines — and the panel says so. The 用例 ring states
+  that the platform cannot tell those files apart rather than repeating them as
+  cases. While the issue's runs cannot be read there is no baseline window at
+  all, and neither ring claims one. `requirements` are child issues and an MR
+  is a linked pull request, both real records.
+
+The panel reads only upstream queries and defines no key of its own, so the
+websocket handlers that already invalidate issue, task and pull-request caches
+refresh the evidence with no realtime import.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/github.go` | `HeadSHA string \`json:"head_sha,omitempty"\`` on `GitHubPullRequestResponse`, filled from `p.HeadSha` in `issuePullRequestRowToResponse` | **Low.** Additive with `omitempty`, so old clients are unaffected. A merge that rewrites the response struct or the row mapper can drop both lines — re-add them together. |
+| `server/internal/handler/vcs_webhook.go` | `HeadSHA: p.HeadSha` in `vcsPullRequestRowToResponse`, so Forgejo / Gitea / GitLab pull requests on the same issue list carry it too | Low. Additive. |
+| `server/internal/handler/github_test.go` | `TestIssuePullRequestResponseCarriesHeadSHA` — pure mapper test, no database | Low. Test only. |
+| `packages/core/types/github.ts` | optional `head_sha?: string` on `GitHubPullRequest` | Low. Optional field. |
+| `packages/core/api/schemas.ts` | `head_sha: z.string().optional().catch(undefined)` on `GitHubPullRequestSchema` | Low. `catch(undefined)` is required: without it a malformed value throws the whole PR list away through `parseWithFallback`, hiding every PR on the issue. |
+| `packages/core/api/schemas.test.ts` | `GitHubPullRequestSchema head_sha` drift tests | Low. Test only. |
+
+**`head_sha` is not a merge commit.** The platform stores a pull request's head
+commit and nothing else — `merge_commit_sha` appears nowhere outside one GitLab
+webhook test fixture. Fork UI that wants "the final merge SHA" has to say what
+it is actually showing rather than label the head SHA that way.

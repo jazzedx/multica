@@ -70,6 +70,7 @@ func vcsPullRequestRowToResponse(p db.ListVCSPullRequestsByIssueRow) GitHubPullR
 		ClosedAt:         timestampToPtr(p.ClosedAt),
 		PRCreatedAt:      timestampToString(p.PrCreatedAt),
 		PRUpdatedAt:      timestampToString(p.PrUpdatedAt),
+		HeadSHA:          p.HeadSha,
 		MergeableState:   nil,
 		ChecksConclusion: aggregateChecksConclusion(p.ChecksFailed, p.ChecksPassed, p.ChecksPending, p.ChecksTotal),
 		ChecksTotal:      p.ChecksTotal,

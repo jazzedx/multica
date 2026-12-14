@@ -81,6 +81,11 @@ type GitHubPullRequestResponse struct {
 	ClosedAt        *string `json:"closed_at"`
 	PRCreatedAt     string  `json:"pr_created_at"`
 	PRUpdatedAt     string  `json:"pr_updated_at"`
+	// HeadSHA is the head commit of the PR's source branch: the code version
+	// the PR is at right now. Omitted when the provider never reported one, so
+	// a reader must treat an absent value as "not recorded", never as an empty
+	// commit. It is NOT the merge commit — the platform does not record one.
+	HeadSHA string `json:"head_sha,omitempty"`
 	// LinkSource explains why the PR is on the issue: "manual", "title",
 	// "branch", or "auto" (an older rule). Only set on the issue PR list.
 	LinkSource string `json:"link_source,omitempty"`
@@ -259,6 +264,7 @@ func issuePullRequestRowToResponse(p db.ListPullRequestsByIssueRow, snapshotEnab
 		ClosedAt:          timestampToPtr(p.ClosedAt),
 		PRCreatedAt:       timestampToString(p.PrCreatedAt),
 		PRUpdatedAt:       timestampToString(p.PrUpdatedAt),
+		HeadSHA:           p.HeadSha,
 		MergeableState:    textToPtr(p.MergeableState),
 		SnapshotAvailable: &snapshotAvailable,
 		FailedCheckNames:  []string{},

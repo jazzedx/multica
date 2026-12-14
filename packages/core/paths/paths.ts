@@ -110,6 +110,8 @@ function workspaceScoped(slug: string) {
     requirements: () => `${ws}/requirements/pipeline`,
     requirementWorkbench: (issueId: string) =>
       `${ws}/requirements/collab/${encode(issueId)}`,
+    // Custom R&D pipeline cockpit (fork), same arrangement as `requirements`.
+    devPipeline: () => `${ws}/dev-pipeline`,
     runtimes: () => `${ws}/runtimes`,
     runtimeDetail: (id: string) => `${ws}/runtimes/${encode(id)}`,
     runtimeSettings: (machineId: string, runtimeId: string) =>
