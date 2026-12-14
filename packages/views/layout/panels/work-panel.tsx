@@ -261,18 +261,6 @@ export function WorkPanel() {
           {wsId && (
             <PanelList className="mt-5">
               <PanelLink
-                href={p.requirements()}
-                label={t(($) => $.nav.requirements)}
-                active={isPathWithin(pathname, p.requirements())}
-                icon={<Workflow className="size-4" />}
-              />
-              <PanelLink
-                href={p.devPipeline()}
-                label={t(($) => $.nav.dev_pipeline)}
-                active={isPathWithin(pathname, p.devPipeline())}
-                icon={<Workflow className="size-4" />}
-              />
-              <PanelLink
                 href={p.workbench()}
                 label={t(($) => $.nav.workbench)}
                 active={isPathWithin(pathname, p.workbench())}

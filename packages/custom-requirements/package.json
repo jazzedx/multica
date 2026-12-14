@@ -12,9 +12,11 @@
     "./model": "./model.ts",
     "./coverage-panel": "./coverage-panel.tsx",
     "./pipeline": "./pipeline/index.ts",
+    "./pipeline/archive-model": "./pipeline/archive-model.ts",
     "./project-entry": "./project-entry/index.ts",
     "./collab": "./collab/index.ts",
-    "./dispatch": "./dispatch/index.ts"
+    "./dispatch": "./dispatch/index.ts",
+    "./unified": "./unified/index.ts"
   },
   "dependencies": {
     "@multica/core": "workspace:*",

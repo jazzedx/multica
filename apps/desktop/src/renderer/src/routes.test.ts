@@ -26,6 +26,11 @@ describe("appRoutes titles", () => {
     expect(parseTabSubject(url).kind).not.toBe("unknown");
   });
 
+  it("exposes the unified pipeline at the workbench path", () => {
+    expect(workspacePaths).toContain("workbench");
+    expect(parseTabSubject("/acme/workbench").kind).not.toBe("unknown");
+  });
+
   it("finds the workspace routes", () => {
     expect(workspacePaths.length).toBeGreaterThan(20);
   });

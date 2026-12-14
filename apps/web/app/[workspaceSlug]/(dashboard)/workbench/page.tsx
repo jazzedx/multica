@@ -1,1 +1,1 @@
-export { NineStationWorkbenchEntry as default } from "@multica/custom-requirements/project-entry";
+export { UnifiedPipelineView as default } from "@multica/custom-requirements/unified";

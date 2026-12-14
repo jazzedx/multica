@@ -104,17 +104,18 @@ function workspaceScoped(slug: string) {
     myIssues: () => `${ws}/my-issues`,
     myAgents: () => `${ws}/my-issues?scope=${MY_AGENTS_SCOPE}`,
     views: () => `${ws}/views`,
-    // Custom requirement pipeline (fork). Upstream nav links to these pages
+    // Custom requirement entry paths (fork). Upstream nav links to these pages
     // without importing a custom package; the custom pages build the same
-    // addresses, so both sides read one path.
+    // addresses, so both sides read one path. `/requirements/pipeline` is a
+    // retired entry path and redirects to `workbench()`.
     requirements: () => `${ws}/requirements/pipeline`,
     requirementWorkbench: (issueId: string) =>
       `${ws}/requirements/collab/${encode(issueId)}`,
-    // Custom R&D pipeline cockpit (fork), same arrangement as `requirements`.
+    // Retired cockpit path (fork); the route redirects to `workbench()` so old
+    // deep links keep resolving.
     devPipeline: () => `${ws}/dev-pipeline`,
-    // Entry to the nine-station workbench (fork): resolves the seeded
-    // station project's root requirement instead of carrying an issue id in
-    // the URL, so the sidebar link has a stable destination in every workspace.
+    // The single unified-pipeline entry (fork): a workspace-level route with no
+    // issue id, so the sidebar link has a stable destination in every workspace.
     workbench: () => `${ws}/workbench`,
     runtimes: () => `${ws}/runtimes`,
     runtimeDetail: (id: string) => `${ws}/runtimes/${encode(id)}`,

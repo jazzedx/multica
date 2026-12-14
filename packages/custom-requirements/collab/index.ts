@@ -73,6 +73,7 @@ export {
   collabSetupFromWorkflow,
   findCollabWorkflow,
   flowFromWorkflow,
+  gateKeysOf,
   handlerRefOf,
   isPermissionDenied,
   squadRoleOf,

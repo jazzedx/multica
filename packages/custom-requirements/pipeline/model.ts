@@ -5,7 +5,7 @@ import {
   POOL_FOLDER_TITLE,
   PRD_FOLDER_TITLE,
   RESEARCH_FOLDER_TITLE,
-  STATION_WORKFLOW_NAME,
+  UNIFIED_WORKFLOW_NAME,
   type DocRef,
   type RequirementSource,
 } from "../model";
@@ -13,7 +13,7 @@ import {
 /**
  * What the start page needs to create one requirement: the research brief the
  * first station reads, and the issue that carries it. The flow itself is not
- * described here — it is the nine-station workflow the server seeds, and the
+ * described here — it is the unified workflow the server seeds, and the
  * workbench reads it from there.
  */
 
@@ -112,7 +112,7 @@ export interface StationTarget {
 }
 
 /**
- * Where a new requirement enters the nine-station pipeline: the seeded workflow
+ * Where a new requirement enters the unified pipeline: the seeded workflow
  * and a live project bound to it, with the workflow's first column as the
  * issue's starting status. Null when the workspace has no such workflow, when
  * no project binds it, or when it has no column to start in — an issue outside
@@ -124,7 +124,7 @@ export function stationTarget(
   projects: readonly StationProjectRow[],
 ): StationTarget | null {
   const workflow = workflows.find(
-    (candidate) => !candidate.is_default && candidate.name.trim() === STATION_WORKFLOW_NAME,
+    (candidate) => !candidate.is_default && candidate.name.trim() === UNIFIED_WORKFLOW_NAME,
   );
   if (!workflow) return null;
   const project = projects.find(

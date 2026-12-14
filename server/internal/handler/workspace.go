@@ -417,17 +417,10 @@ func (h *Handler) CreateWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Seed the nine-station pipeline (workflow, station agents, statuses and the
-	// project that binds them) so the requirement workbench has a flow to draw
-	// from the first visit. See CUSTOMIZATIONS.md, CUST-7.
-	if !h.seedStationPipeline(w, r, qtx, ws.ID, userID) {
-		return
-	}
-
-	// Seed the five-stage AI R&D pipeline (workflow, squads, agents, statuses
-	// and the project that binds them) alongside the nine-station one. See
-	// CUSTOMIZATIONS.md, CUST-8.
-	if !h.seedDevPipeline(w, r, qtx, ws.ID, userID) {
+	// Seed the one full-chain R&D pipeline (workflow, agents, statuses and the
+	// project that binds them) so a new workspace has its single pipeline. See
+	// CUSTOMIZATIONS.md, CUST-11.
+	if !h.seedUnifiedPipeline(w, r, qtx, ws.ID, userID) {
 		return
 	}
 

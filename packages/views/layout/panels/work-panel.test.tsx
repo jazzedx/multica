@@ -321,6 +321,29 @@ describe("WorkPanel sections", () => {
   });
 });
 
+describe("WorkPanel pipeline entry", () => {
+  const pipelineHrefs = ["/acme/requirements/pipeline", "/acme/dev-pipeline", "/acme/workbench"];
+  const pipelineLinks = () =>
+    Array.from(document.querySelectorAll<HTMLAnchorElement>("a[href]")).filter((link) =>
+      pipelineHrefs.includes(link.getAttribute("href") ?? ""),
+    );
+
+  it("offers one pipeline entry, pointing at the unified workbench", () => {
+    renderPanel("/acme/my-issues", [], [PROJECT]);
+
+    expect(pipelineLinks()).toHaveLength(1);
+    expect(pipelineLinks()[0]).toHaveAttribute("href", "/acme/workbench");
+  });
+
+  it("lights the single entry on the workbench route", () => {
+    renderPanel("/acme/workbench", [], [PROJECT]);
+
+    const entry = screen.getByRole("link", { name: "Unified R&D pipeline" });
+    expect(entry).toHaveAttribute("href", "/acme/workbench");
+    expect(entry).toHaveAttribute("aria-current", "page");
+  });
+});
+
 describe("WorkPanel Inbox highlight", () => {
   const inInbox = () => document.querySelector('[data-sidebar-list="inbox"]') as HTMLElement;
   const inMyIssues = () => document.querySelector('[data-sidebar-list="builtin:my_work"]') as HTMLElement;
