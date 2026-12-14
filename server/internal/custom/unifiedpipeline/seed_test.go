@@ -23,13 +23,15 @@ func newUUID() pgtype.UUID {
 // rows Ensure reads and writes, mints ids the way the database does, and
 // enforces the uniqueness rules seeding can trip over.
 type fakeStore struct {
-	statuses  []db.IssueStatus
-	agents    []db.Agent
-	squads    []db.Squad
-	workflows []db.IssueWorkflow
-	projects  []db.Project
-	locks     int
-	failOn    string
+	statuses    []db.IssueStatus
+	agents      []db.Agent
+	squads      []db.Squad
+	workflows   []db.IssueWorkflow
+	projects    []db.Project
+	issues      []migrationIssue
+	issueWrites int
+	locks       int
+	failOn      string
 }
 
 func (f *fakeStore) fail(method string) error {
@@ -187,6 +189,58 @@ func (f *fakeStore) CreateProject(_ context.Context, arg db.CreateProjectParams)
 	}
 	f.projects = append(f.projects, created)
 	return created, nil
+}
+
+// ListIssues filters by project the way the backfill reads a legacy project's
+// issues. The page arguments are honoured so pagination bugs surface in tests.
+func (f *fakeStore) ListIssues(_ context.Context, arg db.ListIssuesParams) ([]db.ListIssuesRow, error) {
+	if err := f.fail("ListIssues"); err != nil {
+		return nil, err
+	}
+	var matched []db.ListIssuesRow
+	for _, issue := range f.issues {
+		if issue.ProjectID != arg.ProjectID {
+			continue
+		}
+		matched = append(matched, db.ListIssuesRow{
+			ID:            issue.ID,
+			WorkspaceID:   arg.WorkspaceID,
+			Status:        issue.Status,
+			ProjectID:     issue.ProjectID,
+			ParentIssueID: issue.ParentIssueID,
+		})
+	}
+	start := int(arg.Offset)
+	if start > len(matched) {
+		start = len(matched)
+	}
+	end := start + int(arg.Limit)
+	if end > len(matched) {
+		end = len(matched)
+	}
+	return matched[start:end], nil
+}
+
+// UpdateIssue applies only the fields the backfill sets and counts writes so a
+// test can prove a second pass does not write anything.
+func (f *fakeStore) UpdateIssue(_ context.Context, arg db.UpdateIssueParams) (db.Issue, error) {
+	if err := f.fail("UpdateIssue"); err != nil {
+		return db.Issue{}, err
+	}
+	f.issueWrites++
+	for i := range f.issues {
+		if f.issues[i].ID != arg.ID {
+			continue
+		}
+		if arg.Status.Valid {
+			f.issues[i].Status = arg.Status.String
+		}
+		if arg.ProjectID.Valid {
+			f.issues[i].ProjectID = arg.ProjectID
+		}
+		return db.Issue{ID: arg.ID, Status: f.issues[i].Status, ProjectID: f.issues[i].ProjectID}, nil
+	}
+	return db.Issue{}, errors.New("issue not found")
 }
 
 func seed(t *testing.T, store *fakeStore) (pgtype.UUID, pgtype.UUID) {
