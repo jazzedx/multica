@@ -431,6 +431,13 @@ func (h *Handler) CreateWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Seed the one full-chain R&D pipeline (workflow, agents, statuses and the
+	// project that binds them) alongside the two legacy lines. See
+	// CUSTOMIZATIONS.md, CUST-11.
+	if !h.seedUnifiedPipeline(w, r, qtx, ws.ID, userID) {
+		return
+	}
+
 	// NOTE: CreateWorkspace deliberately does NOT mark the user as
 	// onboarded. The `onboarded_at` flag is owned by CompleteOnboarding
 	// (Step 3 of the flow) and by AcceptInvitation (invitee joining an
