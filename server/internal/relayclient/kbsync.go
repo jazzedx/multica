@@ -201,6 +201,9 @@ func kbSyncGet(ctx context.Context, client *http.Client, base, path string, cred
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Authorization", authorization)
+	// ONES answers a bearer read only when it is asked for a CSRF token; other
+	// sites ignore the header.
+	request.Header.Set("X-REQUEST-CSRF-TOKEN", "1")
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, errUpstream
@@ -220,6 +223,35 @@ func kbSyncGet(ctx context.Context, client *http.Client, base, path string, cred
 	if json.Unmarshal(raw, &reply) != nil {
 		return nil, errUpstream
 	}
+	return kbSyncEnvelope(reply)
+}
+
+// kbSyncEnvelope unwraps the {"result":"SUCCESS","data":{...}} wrapper ONES
+// puts around every OpenAPI reply, so callers always read the payload the
+// provider documents. A FAIL envelope becomes an error naming what ONES
+// refused, instead of a reply that parses as empty.
+func kbSyncEnvelope(reply map[string]any) (map[string]any, error) {
+	switch result := kbSyncText(reply["result"]); result {
+	case "SUCCESS":
+		if data, ok := reply["data"].(map[string]any); ok {
+			return data, nil
+		}
+	case "FAIL":
+		detail := reply["data"]
+		message := kbSyncText(reply["message"], reply["error"], reply["reason"])
+		if message == "" {
+			if inner, ok := detail.(map[string]any); ok {
+				message = kbSyncText(inner["message"], inner["error"], inner["reason"])
+			}
+		}
+		if message == "" {
+			message = kbSyncText(reply["code"])
+		}
+		if message == "" {
+			message = "the request was refused"
+		}
+		return nil, fmt.Errorf("ONES refused the read: %s", kbSyncClip(message, 300))
+	}
 	return reply, nil
 }
 
@@ -234,6 +266,7 @@ func kbSyncGetBytes(ctx context.Context, client *http.Client, base, path string,
 		return nil, "", errUpstream
 	}
 	request.Header.Set("Authorization", authorization)
+	request.Header.Set("X-REQUEST-CSRF-TOKEN", "1")
 	response, err := client.Do(request)
 	if err != nil {
 		return nil, "", errUpstream

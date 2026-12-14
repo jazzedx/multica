@@ -235,3 +235,35 @@ func TestAdapterResourceAcceptsNativeSync(t *testing.T) {
 		t.Fatal("an unknown sync read must be refused")
 	}
 }
+
+// ONES wraps every OpenAPI reply; reading the raw envelope made a real
+// response look like an empty space list.
+func TestOnesKBSyncUnwrapsTheSuccessEnvelope(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-REQUEST-CSRF-TOKEN") == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		io.WriteString(w, `{"result":"SUCCESS","data":{"spaces":[{"id":"RspKmMRA","title":"Vertex AI","homePageID":"Vapajpsy"}]}}`)
+	}))
+	t.Cleanup(server.Close)
+	reply, err := onesKBSync(context.Background(), server.Client(), server.URL, "spaces", kbSyncArgs{Team: "YM4DjGQY"}, kbSyncCredential{bearer: "ones-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spaces := reply.(kbSyncSpacesReply).Spaces
+	if len(spaces) != 1 || spaces[0].ID != "RspKmMRA" || spaces[0].Name != "Vertex AI" || spaces[0].RootID != "Vapajpsy" {
+		t.Fatalf("spaces = %+v", spaces)
+	}
+}
+
+func TestOnesKBSyncReportsARefusedRead(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"result":"FAIL","data":{"message":"token has no wiki scope"}}`)
+	}))
+	t.Cleanup(server.Close)
+	_, err := onesKBSync(context.Background(), server.Client(), server.URL, "teams", kbSyncArgs{}, kbSyncCredential{bearer: "ones-key"})
+	if err == nil || !strings.Contains(err.Error(), "token has no wiki scope") {
+		t.Fatalf("err = %v", err)
+	}
+}
