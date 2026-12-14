@@ -142,6 +142,21 @@ func (c *Client) call(parent context.Context, state *calls, i relayprotocol.Invo
 	}
 }
 
+// validCallAuth reports whether a code host or sync call may reach the site
+// behind r. A token-mode call carries the requesting member's own code host
+// token, and the station's configured credential must never stand in for it. A
+// provider names the code host API of a git call; a native sync read names its
+// knowledge base provider instead, which ValidKBSyncCall bounds.
+func validCallAuth(r resource, req relayprotocol.Request, auth relayprotocol.Auth) bool {
+	if auth.Mode == "token" && (r.Kind != "gitlab" || auth.Secret == "" || len(auth.Headers) != 0) {
+		return false
+	}
+	if req.Kind == relayprotocol.KBSyncKind {
+		return req.ValidKBSyncCall()
+	}
+	return relaygit.ValidProviderRequest(req)
+}
+
 func (s *calls) resourceFor(i relayprotocol.Invoke, req relayprotocol.Request) (resource, bool) {
 	if i.Kind == "station" {
 		r, ok := s.stationResource(i, req)
@@ -208,9 +223,7 @@ func (s *calls) perform(ctx context.Context, r resource, req relayprotocol.Reque
 	if auth.Mode != "personal" && auth.Mode != "fixed" && auth.Mode != "token" || auth.Token != "" && (auth.Mode != "personal" || !relayprotocol.ValidToken(auth.Token)) {
 		return nil, errDenied
 	}
-	// A token-mode call carries the requesting member's own code host token;
-	// the station's configured credential must never stand in for it.
-	if auth.Mode == "token" && (r.Kind != "gitlab" || auth.Secret == "" || len(auth.Headers) != 0) || !relaygit.ValidProviderRequest(req) {
+	if !validCallAuth(r, req, auth) {
 		return nil, errDenied
 	}
 	if auth.Mode == "fixed" && r.CredentialFile != "" {
