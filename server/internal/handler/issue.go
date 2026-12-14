@@ -4556,6 +4556,7 @@ func (h *Handler) UpdateIssue(w http.ResponseWriter, r *http.Request) {
 
 	// Determine actor identity: agent (via X-Agent-ID header) or member.
 	actorType, actorID := h.resolveActor(r, userID, workspaceID)
+	h.archiveUnifiedPipelineTerminal(r.Context(), prevIssue, issue, actorType, actorID)
 	h.advanceRunStep(r.Context(), callerRun, prevIssue, issue)
 	if liveClient != nil && issue.Description != prevIssue.Description {
 		h.syncIssueDescriptionCollab(r, liveClient, prevIssue, issue, actorType, actorID)

@@ -514,12 +514,27 @@ own renamed columns, agents and projects untouched.
 The workflow name is defined once here as `WorkflowName`; the unified stage
 model must mirror it as `UNIFIED_WORKFLOW_NAME` — change both sides together.
 
+Terminal-column archiving lives here too. `archive-model.go` mirrors the pure
+summarizer in `packages/custom-requirements/pipeline/archive-model.ts`: the four
+gate/stage name tables and the rendered doc must stay identical on both sides.
+`archive.go` loads the four-layer issue tree, gate and artifact markers from the
+root issue's comments, and the PRD body, then files one doc through the same
+doc-row/version/revision sequence as the doc API, inside one transaction. It
+fires only when a root issue enters `archived` under this workflow; re-entry and
+a same-titled doc already in the target folder are no-ops. The logical folder
+`{parentTitle, title}` comes from `workspace.settings.unified_archive_folder`
+(same shape as the TS `ArchiveFolderDestination`), defaulting to
+`需求池 / 知识沉淀`, and is resolved to a real folder id by title. No new table,
+migration or foreign key is involved.
+
 Seams in upstream files:
 
 | File | Change | Risk |
 | --- | --- | --- |
 | `server/internal/handler/workspace.go` | one guarded call to `h.seedUnifiedPipeline(...)` after `seedDevPipeline`, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the two legacy seed calls (all three take the same status-catalog lock). |
 | `server/internal/handler/unified_pipeline_seed.go` | thin adapter only: the `unifiedpipeline.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
+| `server/internal/handler/issue.go` | one call to `h.archiveUnifiedPipelineTerminal(...)` after the actor is resolved in `UpdateIssue`, once the issue write has succeeded | **High.** Inside an upstream function body with no extension point; a merge that rewrites `UpdateIssue` can drop it. The adapter resolves the project workflow name, then delegates all behavior to the custom package. Re-apply after the actor resolution and before the event publish. |
+| `server/internal/handler/unified_pipeline_archive.go` | thin adapter only: project-workflow lookup, transaction-starter bridge and logging | Low. Own file, no upstream counterpart. |
 
 ### Four-block stage grouping (packages/custom-requirements/unified)
 
