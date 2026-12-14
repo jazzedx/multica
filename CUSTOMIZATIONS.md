@@ -1,8 +1,8 @@
 # Customization integration seams (CUST-*)
 
 This repository is a downstream fork of Multica. Product customizations live in
-dedicated packages (currently `packages/custom-overview`) so upstream merges
-stay cheap. The `Customization Boundary` section of `AGENTS.md` is the rule:
+dedicated packages (currently `packages/custom-*` and `server/internal/custom/*`)
+so upstream merges stay cheap. The `Customization Boundary` section of `AGENTS.md` is the rule:
 customization code belongs in `packages/custom-*/`, and upstream files may hold
 only thin adapters. Everything else a customization needs from upstream code is
 a small, enumerated "seam" edit listed here. When merging upstream, re-apply any
@@ -153,12 +153,13 @@ the wrong level. The model is pure and unit-tested; the components only
 orchestrate existing core queries and mutations.
 
 The start page replaced the one-pass wizard MULT-25 shipped: `requirements/new`
-and `requirements/pipeline` render it and `wizard.tsx` is gone. It creates the
-research brief and the requirement issue, files the issue under a project bound
-to the nine-station workflow with that workflow's first column as its status
-(`stationTarget`), and opens `/requirements/collab/<issueId>`. It describes no
-flow of its own: the front-end pipeline state machine (8 stages, 5 gates,
-dispatch / gate / return comments) and its detail page are gone, and the
+renders it and `wizard.tsx` is gone. `requirements/pipeline` is the retired
+entry path and redirects to the unified workbench (see CUST-11). The start page
+creates the research brief and the requirement issue, files the issue under a
+project bound to the nine-station workflow with that workflow's first column as
+its status (`stationTarget`), and opens `/requirements/collab/<issueId>`. It
+describes no flow of its own: the front-end pipeline state machine (8 stages, 5
+gates, dispatch / gate / return comments) and its detail page are gone, and the
 workflow's own columns and handoff instructions are the flow. The retired state
 machine's markers (`pipeline:dispatch`, `pipeline:return`, its stage and gate
 ids) are no longer parsed and no migration was written; the workbench keeps
@@ -177,7 +178,7 @@ Seams in upstream files:
 | `apps/web/next.config.ts` | `@multica/custom-requirements` in `transpilePackages` | Low. |
 | `apps/web/app/globals.css` | one `@source` line for `packages/custom-requirements` | Low. Without it the pipeline page's Tailwind classes are never generated (verified: `from-sky-500`, `border-primary/25`, `bg-gradient-to-r` and 7 more appear only here). Re-apply after a merge that rewrites the `@source` block. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/requirements/new/page.tsx` | one-line route re-export of the start page | Low. Own route. |
-| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/pipeline/page.tsx` | one-line route re-export of the start page | Low. Own route. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/pipeline/page.tsx` | thin redirect to the unified workbench for the retired entry path (deep links keep resolving) | Low. Own route. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/requirements/collab/[issueId]/page.tsx` | thin client route rendering `RequirementWorkbench` | Low. Own route. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | render `RequirementCoveragePanel` above `IssueDetailRoute` | Low. The panel renders nothing for an issue that is not a requirement. |
 
@@ -212,36 +213,6 @@ slot: the launch logic, idempotency marker and copy live in the custom package,
 and the workbench address comes from `requirementWorkbench` in
 `packages/core/paths`.
 
-### Workspace-level workbench entry
-
-A second entry in the same package gives the nine-station workbench a stable
-workspace-level URL: `/{workspace}/workbench`, with no issue id in the path.
-`NineStationWorkbenchEntry` resolves the seeded station workflow (the one with
-`station_1`), the active project bound to it, and that project's root
-requirement, then renders the same `RequirementWorkbench` the collab route
-uses. It only navigates: a workspace that was never seeded, or a project with
-no root yet, sees an explicit message and a "创建根需求项" button rather than a
-silent implicit create. The pure resolution rules live in `workbench-model.ts`
-so they are testable without a DOM or query client.
-
-This entry shares the project page's launch semantics: both file a root issue
-at the project's workflow first column (`initialWorkflowStatus` in `model.ts`),
-never at a hardcoded `backlog` the station workflow has no column for. The two
-entries differ only in depth: the launch button is project-scoped, the sidebar
-link is workspace-scoped.
-
-Seams in upstream files (thin adapters, each re-apply after an upstream merge):
-
-| File | Change | Risk |
-| --- | --- | --- |
-| `packages/core/paths/paths.ts` | one `workbench()` builder beside `requirements`/`devPipeline` | Low. Own builder, no upstream counterpart. |
-| `packages/core/paths/route-icons.ts` | `workbench` in `NavLabelKey`, `WorkspacePageKey` and `WORKSPACE_PAGES` | Low. Type-level registration; omission fails typecheck. |
-| `packages/core/paths/spaces.ts` | `workbench: "work"` | Low. |
-| `packages/views/search/use-root-model.ts` | one keyword row for `workbench` | Low. `Record<WorkspacePageKey, …>` forces it. |
-| `packages/views/layout/panels/work-panel.tsx` | one `PanelLink` in the Work list | Low. |
-| `packages/views/locales/*/layout.json` | `nav.workbench` in all 9 locales | Low. |
-
-
 ## server/internal/custom/stationflow (CUST-7, nine-station pipeline)
 
 `agent-pipeline/` is a CodeBuddy team pack: nine stations, nine gates, run from
@@ -249,6 +220,12 @@ inside the IDE with `hooks/gate.py` keeping the gate records in
 `gates/G{n}.json`. This package is the same pipeline expressed as platform data,
 so the requirement workbench draws it and the platform — not a hook script — is
 what stops an issue at a gate.
+
+It is retired as a new-workspace pipeline: `CreateWorkspace` no longer seeds it
+and the `station_seed.go` adapter is gone (the unified pipeline, CUST-11, is the
+one a new workspace gets). The package, its declaration, `stationflow.Ensure`
+and `server/cmd/backfill_station_flow` stay for reading and migrating workspaces
+that already carry this workflow.
 
 Seeding creates, per workspace:
 
@@ -298,16 +275,9 @@ project's binding and falls back to `WorkflowName` (`STATION_WORKFLOW_NAME` in
 render and an issue outside the project still finds the pipeline. The page
 creates no workflow of its own; a workspace without this workflow is told so.
 
-Seams in upstream files:
-
-| File | Change | Risk |
-| --- | --- | --- |
-| `server/internal/handler/workspace.go` | one guarded call to `h.seedStationPipeline(...)` right after `seedRequirementDefaults`, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the requirement seed and after the status seed both packages depend on. |
-| `server/internal/handler/station_seed.go` | thin adapter only: the `stationflow.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
-
-The seams are unchanged by the data-driven seeding: `station_seed.go` still
-calls `stationflow.Ensure` with the same signature, and `workspace.go` still
-makes the same one call.
+No upstream seams remain: the `CreateWorkspace` call and
+`server/internal/handler/station_seed.go` were removed when the unified pipeline
+replaced this one as the new-workspace seed.
 
 
 ## server/internal/custom/devpipeline (CUST-8, five-stage AI R&D pipeline)
@@ -317,6 +287,12 @@ human gates — 确认基线 → AI 设计开发 → 独立验证与候选 → �
 Where the nine-station pipeline hands a column to one agent, this one hands the
 build, verification and candidate columns to squads, which is why it is a
 separate declaration rather than more `stationSeeds` rows.
+
+It is retired as a new-workspace pipeline: `CreateWorkspace` no longer seeds it
+and the `dev_pipeline_seed.go` adapter and its DB-level test are gone (the
+unified pipeline, CUST-11, is the one a new workspace gets). The package, its
+declaration, `devpipeline.Ensure` and `server/cmd/backfill_dev_pipeline` stay
+for reading and migrating workspaces that already carry this workflow.
 
 Seeding creates, per workspace:
 
@@ -371,78 +347,19 @@ column an active status — an archived row still owns the key or the name — i
 refused with an error naming the workspace, the column and the key, and the pass
 writes nothing at all.
 
-Seams in upstream files:
+No upstream seams remain: the `CreateWorkspace` call,
+`server/internal/handler/dev_pipeline_seed.go` and
+`server/internal/handler/dev_pipeline_seed_test.go` were removed when the
+unified pipeline replaced this one as the new-workspace seed.
 
-| File | Change | Risk |
-| --- | --- | --- |
-| `server/internal/handler/workspace.go` | one guarded call to `h.seedDevPipeline(...)` right after the nine-station seed, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the station seed (both pipelines take the same status-catalog lock, and each declares its own keys). |
-| `server/internal/handler/dev_pipeline_seed.go` | thin adapter only: the `devpipeline.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
-| `server/internal/handler/dev_pipeline_seed_test.go` | DB-level tests: one creates a workspace through the real `CreateWorkspace` handler and reads back the five-stage workflow, its handlers, the three fallback routes, the `dev_*` columns, the roster and the project binding, plus the nine-station pipeline in the same workspace; the other drives `UpdateIssue` in that workspace and checks that an AI stage column queues a run for its squad's leader, a gate column queues nothing, and the stage's run cannot move the issue past the gate | Low. Test file only, no upstream counterpart. It needs `DATABASE_URL`; without one the package's `TestMain` exits before any test runs. |
+## packages/custom-devpipeline retired; PR head SHA retained (CUST-10, API response field)
 
-## packages/custom-devpipeline (CUST-9, R&D pipeline cockpit)
-
-The cockpit page for the pipeline CUST-8 seeds: five stages with what is
-running in each, the task queue by recent activity, the metrics bar, and the
-gate approval that hands a task to the next column. It reads the seeded
-workflow by name, the status catalog and the project's issues; only the
-9 columns -> 5 stages grouping is a constant here, so a renamed column, a
-recoloured status or a gate handed to somebody else shows up without a code
-change. A workspace without the seeded workflow gets an explanatory empty
-state instead of an error.
-
-Its own query key sits under the upstream `["issues", wsId]` prefix, so the
-websocket handlers that invalidate issue caches refresh the cockpit too.
-
-Seams in upstream files:
-
-| File | Change |
-| --- | --- |
-| `apps/web/package.json` | `@multica/custom-devpipeline` dependency |
-| `apps/web/next.config.ts` | `@multica/custom-devpipeline` in `transpilePackages` |
-| `apps/web/app/globals.css` | one `@source` line for `packages/custom-devpipeline`; without it the cockpit's Tailwind classes are never generated |
-| `apps/web/app/[workspaceSlug]/(dashboard)/dev-pipeline/page.tsx` | one-line route re-export of the cockpit page |
-| `packages/core/paths/paths.ts` | `devPipeline()` path builder in `workspaceScoped` |
-| `packages/core/paths/route-icons.ts` | `dev_pipeline` in `NavLabelKey`, `devPipeline` in `WorkspacePageKey` and `WORKSPACE_PAGES` (reuses the existing `Workflow` icon name) |
-| `packages/core/paths/spaces.ts` | `"dev-pipeline": "work"` in `SPACE_BY_SEGMENT` |
-| `packages/views/layout/panels/work-panel.tsx` | one `PanelLink` to the cockpit beside the requirement pipeline entry |
-| `packages/views/search/use-root-model.ts` | `devPipeline` entry in `PAGE_KEYWORDS`, which is a total `Record` over `WorkspacePageKey` |
-| `packages/views/locales/*/layout.json` (all 9 locales) | `nav.dev_pipeline` label |
-
-## packages/custom-devpipeline 证据面板 + PR head SHA (CUST-10, candidate evidence panel)
-
-The cockpit's right column gains the candidate and its evidence chain for the
-selected task: the code version, the build record, the environment, the five
-evidence items and the needs → requirements → 用例 → MR → 制品 trace.
-
-The candidate is not an entity. It is a read over records the platform already
-holds — the issue's column, its linked pull requests, its runs, its environments
-and its comment attachments — recomputed whenever those change. Nothing is
-stored, so a pull request that gains a commit invalidates the previous candidate
-by construction: the panel re-derives the version lock from current data instead
-of being told that something went stale.
-
-Two of the five evidence items are explicit about what the platform cannot see:
-
-- **代码版本锁定** locks only when the build run started after the pull
-  request's last recorded update, and only while exactly one open pull request
-  is linked. The platform records no commit per build, so a run that began
-  before the pull request moved — even one that finished after it — may have
-  read the old head and is left unlocked; equal timestamps are read
-  conservatively as unlocked too, because the server truncates to seconds. The
-  price is calling a possibly still-valid candidate stale; the price of the
-  other direction is claiming a version the build never read.
-- **needs / 用例** have no entity, and no column is recorded against a comment
-  attachment. The needs ring reads the human-uploaded comment files uploaded
-  before the issue's earliest run — the baseline window the seeded
-  `dev_baseline` gate defines — and the panel says so. The 用例 ring states
-  that the platform cannot tell those files apart rather than repeating them as
-  cases. While the issue's runs cannot be read there is no baseline window at
-  all, and neither ring claims one. `requirements` are child issues and an MR
-  is a linked pull request, both real records.
-
-The panel reads only upstream queries and defines no key of its own, so the
-websocket handlers that already invalidate issue, task and pull-request caches
-refresh the evidence with no realtime import.
+The five-stage cockpit and its candidate evidence panel (formerly CUST-9) were
+removed with the five-stage line: `packages/custom-devpipeline` is deleted and
+the `dev-pipeline` route redirects to the unified workbench. The additive
+`head_sha` response field that the evidence panel introduced stays at the API
+boundary as response compatibility (optional / `omitempty`, old clients
+unaffected), with its mapper and schema tests.
 
 Seams in upstream files:
 
@@ -464,12 +381,12 @@ it is actually showing rather than label the head SHA that way.
 ## server/internal/custom/unifiedpipeline (CUST-11, unified full-chain pipeline)
 
 The one full-chain R&D pipeline a new workspace opens onto: a single
-`IssueWorkflow` that runs from customer research through knowledge capture, in
-the same workspace as the two legacy lines (CUST-7, CUST-8) until they retire.
-It is built on the nine-station base — agent station alternating with person
-gate, G1-G9 human gates — and appends an archive block. The four stage blocks
-the UI will fold into are groups of this workflow's column keys, not separate
-workflows.
+`IssueWorkflow` that runs from customer research through knowledge capture. A
+new workspace gets only this pipeline; the legacy stationflow / devpipeline
+packages (CUST-7, CUST-8) stay for the backfill that reads old workspaces. It is
+built on the nine-station base — agent station alternating with person gate,
+G1-G9 human gates — and appends an archive block. The four stage blocks the UI
+folds into are groups of this workflow's column keys, not separate workflows.
 
 Seeding creates, per workspace:
 
@@ -531,7 +448,7 @@ Seams in upstream files:
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/handler/workspace.go` | one guarded call to `h.seedUnifiedPipeline(...)` after `seedDevPipeline`, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the two legacy seed calls (all three take the same status-catalog lock). |
+| `server/internal/handler/workspace.go` | one guarded call to `h.seedUnifiedPipeline(...)` after `seedRequirementDefaults`, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the requirement seed (both take the same status-catalog lock). |
 | `server/internal/handler/unified_pipeline_seed.go` | thin adapter only: the `unifiedpipeline.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
 | `server/internal/handler/issue.go` | one call to `h.archiveUnifiedPipelineTerminal(...)` after the actor is resolved in `UpdateIssue`, once the issue write has succeeded | **High.** Inside an upstream function body with no extension point; a merge that rewrites `UpdateIssue` can drop it. The adapter resolves the project workflow name, then delegates all behavior to the custom package. Re-apply after the actor resolution and before the event publish. |
 | `server/internal/handler/unified_pipeline_archive.go` | thin adapter only: project-workflow lookup, transaction-starter bridge and logging | Low. Own file, no upstream counterpart. |
@@ -556,9 +473,8 @@ has a handler. The archive confirmation therefore reads as the tenth gate and
 the trailing `archived` agent column keeps it from being mistaken for a plain
 step.
 
-The view is rendered at the existing `/{workspace}/workbench` route so the
-consolidated single-sidebar-entry work keeps a stable path while the
-nine-station entry retires.
+The view is rendered at the existing `/{workspace}/workbench` route, which is
+the single pipeline entry.
 
 Seams in upstream files:
 
@@ -566,17 +482,29 @@ Seams in upstream files:
 | --- | --- | --- |
 | `apps/web/app/[workspaceSlug]/(dashboard)/workbench/page.tsx` | one-line route re-export of `UnifiedPipelineView` from `@multica/custom-requirements/unified` instead of `NineStationWorkbenchEntry` | **Medium.** Replaces the route body; the path and page key stay `workbench` so installed deep links and the tab title keep resolving. Re-apply after a merge that touches this route. |
 
-### Single sidebar entry
+### Single sidebar entry and retired paths
 
 The Work panel's three pipeline rows (`requirements()`, `devPipeline()`,
-`workbench()`) collapse into one row to `workbench()`, which now renders the
-unified view. The other two path builders and their web routes stay in place so
-installed deep links keep resolving; no page key, `spaces`, search keyword or
-locale entry changes. Web and desktop share this panel, so both show the same
-single row.
+`workbench()`) collapse into one row to `workbench()`, which renders the unified
+view. The `nav.workbench` label is the unified pipeline's name in every locale.
+Web and desktop share this panel, so both show the same single row.
+
+The two old path builders (`requirements()` → `/requirements/pipeline`,
+`devPipeline()` → `/dev-pipeline`) and their page keys stay in the registry so
+installed deep links and tab titles keep resolving; those two routes now
+redirect to `/workbench` instead of rendering the retired cockpits. The old
+nine-station workspace entry (`NineStationWorkbenchEntry`) and its resolution
+model were deleted once the workbench route rendered the unified view.
 
 Seams in upstream files:
 
 | File | Change | Risk |
 | --- | --- | --- |
+| `packages/core/paths/paths.ts` | `requirements()`, `requirementWorkbench()`, `devPipeline()` and `workbench()` path builders in `workspaceScoped` | Low. Own builders, no upstream counterpart. |
+| `packages/core/paths/route-icons.ts` | `requirements`, `dev_pipeline`, `workbench` in `NavLabelKey`, `WorkspacePageKey` and `WORKSPACE_PAGES` | Low. Type-level registration; omission fails typecheck. |
+| `packages/core/paths/spaces.ts` | `requirements`, `"dev-pipeline"`, `workbench` mapped to `"work"` | Low. |
+| `packages/views/search/use-root-model.ts` | keyword rows for `requirements`, `devPipeline`, `workbench` | Low. `Record<WorkspacePageKey, …>` forces them. |
 | `packages/views/layout/panels/work-panel.tsx` | one `PanelLink` to `workbench()` replaces the three pipeline rows | Low. Mount-point-only change; re-apply after a merge that rewrites the Work list. |
+| `packages/views/layout/panels/work-panel.test.tsx` | one-pipeline-entry regression test, including the unified nav label | Low. Test only. |
+| `packages/views/locales/*/layout.json` (all 9 locales) | `nav.requirements`, `nav.dev_pipeline` and `nav.workbench` (unified pipeline name) | Low. Owned content; locale parity test enforced. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/dev-pipeline/page.tsx` | thin redirect to the unified workbench for the retired cockpit path | Low. Own route. |
