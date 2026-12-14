@@ -208,56 +208,41 @@ func hasNext(header http.Header, count int) bool {
 func inside(t, since, until time.Time) bool { return !t.Before(since) && t.Before(until) }
 func (c Client) History(ctx context.Context, since, until time.Time) (History, error) {
 	h := History{Commits: []Commit{}, Merges: []Merge{}}
-	seen := map[string]bool{}
-
-	for p := 1; p <= maxPages; p++ {
-		q := c.page(p)
-		q.Set("since", since.Format(time.RFC3339Nano))
-		q.Set("until", until.Format(time.RFC3339Nano))
-		q.Set("stat", "true")
-		if c.Provider == "gitea" || c.Provider == "forgejo" {
-			q.Set("files", "false")
-			q.Set("verification", "false")
-		}
-		path := "/commits"
-		if c.Provider == "gitlab" {
-			path = "/repository/commits"
-			q.Set("with_stats", "true")
-		}
-		var rows []wireCommit
-		headers, err := c.json(ctx, path, q, &rows)
-		if errors.Is(err, errEmptyRepository) {
-			return h, nil
-		}
-		if err != nil {
-			return h, err
-		}
-		if len(rows) > providerPage {
-			return h, ErrLimited
-		}
-		for _, r := range rows {
-			v, err := r.commit(c.Provider)
-			if err != nil {
-				return h, err
-			}
-			if inside(v.CommittedAt, since, until) && !seen[v.SHA] {
-				seen[v.SHA] = true
-				h.Commits = append(h.Commits, v)
-			}
-		}
-		if !hasNext(headers, len(rows)) {
-			break
-		}
-		if p == maxPages {
-			h.Partial = true
-		}
+	// Read the first commit page alone: an empty repository answers 409 there and
+	// must not start a pull scan. The remaining commit pages and the merged pulls
+	// are independent, so a board load waits on them together.
+	first, next, err := c.commitPage(ctx, 1, since, until)
+	if errors.Is(err, errEmptyRepository) {
+		return h, nil
 	}
-	merges, mergePartial, err := c.MergedPulls(ctx, since, until)
 	if err != nil {
 		return h, err
 	}
-	h.Merges = merges
-	h.Partial = h.Partial || mergePartial
+	seen := make(map[string]bool, len(first))
+	for _, v := range first {
+		if !seen[v.SHA] {
+			seen[v.SHA] = true
+			h.Commits = append(h.Commits, v)
+		}
+	}
+	var rest []Commit
+	var restPartial, mergesPartial bool
+	group, gctx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		var err error
+		rest, restPartial, err = c.commitPages(gctx, 2, next, since, until, seen)
+		return err
+	})
+	group.Go(func() error {
+		var err error
+		h.Merges, mergesPartial, err = c.MergedPulls(gctx, since, until)
+		return err
+	})
+	if err := group.Wait(); err != nil {
+		return h, err
+	}
+	h.Commits = append(h.Commits, rest...)
+	h.Partial = restPartial || mergesPartial
 	// Keep landing stats in this authorized request so a merge and its
 	// commit row share the same immutable comparison and provider response.
 	cached := map[string]Commit{}
@@ -266,15 +251,15 @@ func (c Client) History(ctx context.Context, since, until time.Time) (History, e
 			cached[v.SHA] = v
 		}
 	}
-	group, gctx := errgroup.WithContext(ctx)
-	group.SetLimit(4)
+	stats, sctx := errgroup.WithContext(ctx)
+	stats.SetLimit(8)
 	for i := range h.Commits {
 		v := &h.Commits[i]
 		if v.statsKnown() {
 			continue
 		}
-		group.Go(func() error {
-			row, err := c.commitAt(gctx, v.SHA)
+		stats.Go(func() error {
+			row, err := c.commitAt(sctx, v.SHA)
 			if err != nil {
 				return err
 			}
@@ -288,9 +273,9 @@ func (c Client) History(ctx context.Context, since, until time.Time) (History, e
 		})
 	}
 	for i := range h.Merges {
-		group.Go(func() error { return c.mergeStats(gctx, &h.Merges[i], cached) })
+		stats.Go(func() error { return c.mergeStats(sctx, &h.Merges[i], cached) })
 	}
-	if err := group.Wait(); err != nil {
+	if err := stats.Wait(); err != nil {
 		return h, err
 	}
 	for _, v := range h.Commits {
@@ -306,6 +291,62 @@ func (c Client) History(ctx context.Context, since, until time.Time) (History, e
 	sort.SliceStable(h.Commits, func(i, j int) bool { return h.Commits[i].CommittedAt.After(h.Commits[j].CommittedAt) })
 	sort.SliceStable(h.Merges, func(i, j int) bool { return h.Merges[i].MergedAt.After(h.Merges[j].MergedAt) })
 	return h, nil
+}
+
+// commitPage reads one page of commits for the window. more reports whether the
+// provider has another page.
+func (c Client) commitPage(ctx context.Context, p int, since, until time.Time) (commits []Commit, more bool, err error) {
+	q := c.page(p)
+	q.Set("since", since.Format(time.RFC3339Nano))
+	q.Set("until", until.Format(time.RFC3339Nano))
+	q.Set("stat", "true")
+	if c.Provider == "gitea" || c.Provider == "forgejo" {
+		q.Set("files", "false")
+		q.Set("verification", "false")
+	}
+	path := "/commits"
+	if c.Provider == "gitlab" {
+		path = "/repository/commits"
+		q.Set("with_stats", "true")
+	}
+	var rows []wireCommit
+	headers, err := c.json(ctx, path, q, &rows)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(rows) > providerPage {
+		return nil, false, ErrLimited
+	}
+	for _, r := range rows {
+		v, err := r.commit(c.Provider)
+		if err != nil {
+			return nil, false, err
+		}
+		if inside(v.CommittedAt, since, until) {
+			commits = append(commits, v)
+		}
+	}
+	return commits, hasNext(headers, len(rows)), nil
+}
+
+// commitPages reads the pages after the first one, stopping at maxPages. A
+// provider that still has pages past the cap makes the history partial.
+func (c Client) commitPages(ctx context.Context, from int, next bool, since, until time.Time, seen map[string]bool) ([]Commit, bool, error) {
+	commits := []Commit{}
+	for p := from; next && p <= maxPages; p++ {
+		rows, more, err := c.commitPage(ctx, p, since, until)
+		if err != nil {
+			return commits, false, err
+		}
+		for _, v := range rows {
+			if !seen[v.SHA] {
+				seen[v.SHA] = true
+				commits = append(commits, v)
+			}
+		}
+		next = more
+	}
+	return commits, next, nil
 }
 
 // MergedPulls returns a bounded set of provider-confirmed merges. Gitea's

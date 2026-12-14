@@ -169,21 +169,6 @@ export function openRowsFromActivity(
   return rows.sort((a, b) => b.waitHours - a.waitHours);
 }
 
-export function sortBuckets(buckets: PipelineDayBucket[]): PipelineDayBucket[] {
-  return [...buckets].sort((a, b) => a.date.localeCompare(b.date));
-}
-
-export function bucketsFromActivity(activity: RepositoryActivity | undefined): PipelineDayBucket[] {
-  if (!activity?.buckets?.length) return [];
-  return sortBuckets(
-    activity.buckets.map((bucket) => ({
-      date: bucket.date,
-      commits: bucket.commits,
-      merges: bucket.merges,
-    })),
-  );
-}
-
 export function mergeRowsFromActivity(
   activity: RepositoryActivity | undefined,
   repository?: Repository,

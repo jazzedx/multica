@@ -13,6 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/repoactivity"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"golang.org/x/sync/errgroup"
 )
 
 func (h *Handler) RegisterRepositoryActivity(r chi.Router) {
@@ -27,6 +29,11 @@ type activityQuery struct {
 	page, size   int
 	tz           string
 	includeOpen  bool
+	// openOnly answers just the open-pull section, and mergesOnly just the
+	// merged pulls of a window. A pipeline board needs both next to its main
+	// window; asking for them alone keeps those companion reads to one provider
+	// page each instead of a second full sweep.
+	openOnly, mergesOnly bool
 }
 
 func parseActivityQuery(q url.Values, detail bool, now time.Time) (activityQuery, bool) {
@@ -71,11 +78,19 @@ func parseActivityQuery(q url.Values, detail bool, now time.Time) (activityQuery
 				return a, false
 			}
 			a.tz = s
-		case "include_open":
+		case "include_open", "open_only", "merges_only":
 			if detail {
 				return a, false
 			}
-			a.includeOpen = s == "true" || s == "1"
+			on := s == "true" || s == "1"
+			switch key {
+			case "include_open":
+				a.includeOpen = on
+			case "open_only":
+				a.openOnly = on
+			default:
+				a.mergesOnly = on
+			}
 		default:
 			return a, false
 		}
@@ -107,6 +122,8 @@ func activityError(w http.ResponseWriter, err error) {
 		code = 429
 	case errors.Is(err, repoactivity.ErrLimited):
 		code = 413
+	case errors.Is(err, errActivityProvenance):
+		code = 500
 	case errors.Is(err, context.DeadlineExceeded):
 		code = 504
 	default:
@@ -134,7 +151,7 @@ func (h *Handler) repositoryActivity(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 35*time.Second)
 	defer cancel()
-	sources, ws, ok := h.activitySources(w, r.WithContext(ctx))
+	sources, ws, member, ok := h.activitySources(w, r.WithContext(ctx))
 	if !ok {
 		return
 	}
@@ -153,31 +170,10 @@ func (h *Handler) repositoryActivity(w http.ResponseWriter, r *http.Request) {
 		}
 		defer done()
 		if sha == "" {
-			hist, err := c.History(ctx, a.since, a.until)
+			view, err := h.activityView(ctx, ws, member, s.ID, c, a)
 			if err != nil {
 				activityError(w, err)
 				return
-			}
-			if err = h.attributeActivity(ctx, ws, c, &hist); err != nil {
-				writeError(w, 500, "failed to read task provenance")
-				return
-			}
-			view := activityOverview(hist, a)
-			if a.includeOpen {
-				open, partialOpen, err := c.OpenPulls(ctx)
-				if err != nil {
-					activityError(w, err)
-					return
-				}
-				openHist := repoactivity.History{Merges: open, Partial: partialOpen}
-				if err := h.attributeActivity(ctx, ws, c, &openHist); err != nil {
-					writeError(w, 500, "failed to read task provenance")
-					return
-				}
-				view["open_merges"] = openHist.Merges
-				if partial, _ := view["partial"].(bool); partial || openHist.Partial {
-					view["partial"] = true
-				}
 			}
 			writeJSON(w, 200, view)
 			return
@@ -227,6 +223,104 @@ func (h *Handler) repositoryActivity(w http.ResponseWriter, r *http.Request) {
 	writeError(w, 404, "repository not found in workspace")
 }
 func activityID(s string) bool { return len(s) == 32 && strings.Trim(s, "0123456789abcdef") == "" }
+
+var errActivityProvenance = errors.New("failed to read task provenance")
+
+// activityView renders one repository window. A pipeline board asks for three
+// shapes — the window, the window before it and the open pulls — and each loads
+// once per TTL, so a page turn or an auto-refresh reuses the sweep instead of
+// repeating it against the code host.
+func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Member, repoID string, c repoactivity.Client, a activityQuery) (map[string]any, error) {
+	loadHistory := func(ctx context.Context) (repoactivity.History, error) {
+		hist, err := c.History(ctx, a.since, a.until)
+		if err != nil {
+			return hist, err
+		}
+		if err := h.attributeActivity(ctx, ws, c, &hist); err != nil {
+			return hist, errActivityProvenance
+		}
+		return hist, nil
+	}
+	loadOpen := func(ctx context.Context) (repoactivity.History, error) {
+		merges, partial, err := c.OpenPulls(ctx)
+		hist := repoactivity.History{Merges: merges, Partial: partial}
+		if err != nil {
+			return hist, err
+		}
+		if err := h.attributeActivity(ctx, ws, c, &hist); err != nil {
+			return hist, errActivityProvenance
+		}
+		return hist, nil
+	}
+	if a.openOnly {
+		open, err := h.cachedActivity(ws, member, repoID, a, "open", func() (repoactivity.History, error) {
+			return loadOpen(ctx)
+		})
+		if err != nil {
+			return nil, err
+		}
+		return activityOverview(open, a), nil
+	}
+	if a.mergesOnly {
+		// The prior-window comparison reads merge timings only, so it skips the
+		// commit sweep and the provenance query.
+		hist, err := h.cachedActivity(ws, member, repoID, a, "merges", func() (repoactivity.History, error) {
+			merges, partial, err := c.MergedPulls(ctx, a.since, a.until)
+			return repoactivity.History{Merges: merges, Partial: partial}, err
+		})
+		if err != nil {
+			return nil, err
+		}
+		return activityOverview(hist, a), nil
+	}
+	var hist, open repoactivity.History
+	var err, openErr error
+	if a.includeOpen {
+		// The open section rides along with the window, so both reads overlap.
+		group, gctx := errgroup.WithContext(ctx)
+		group.Go(func() error {
+			hist, err = h.cachedActivity(ws, member, repoID, a, "history", func() (repoactivity.History, error) {
+				return loadHistory(gctx)
+			})
+			return err
+		})
+		group.Go(func() error {
+			open, openErr = h.cachedActivity(ws, member, repoID, a, "open", func() (repoactivity.History, error) {
+				return loadOpen(gctx)
+			})
+			return openErr
+		})
+		_ = group.Wait()
+	} else {
+		hist, err = h.cachedActivity(ws, member, repoID, a, "history", func() (repoactivity.History, error) {
+			return loadHistory(ctx)
+		})
+	}
+	if err != nil {
+		return nil, err
+	}
+	view := activityOverview(hist, a)
+	if a.includeOpen {
+		if openErr != nil {
+			return nil, openErr
+		}
+		view["open_merges"] = open.Merges
+		if partial, _ := view["partial"].(bool); partial || open.Partial {
+			view["partial"] = true
+		}
+	}
+	return view, nil
+}
+
+// cachedActivity scopes a cache key to the member, because a personal code-host
+// binding can make the same repository readable for one member and not another.
+func (h *Handler) cachedActivity(ws pgtype.UUID, member db.Member, repoID string, a activityQuery, kind string, load func() (repoactivity.History, error)) (repoactivity.History, error) {
+	key := strings.Join([]string{
+		uuidToString(ws), uuidToString(member.UserID), repoID, kind,
+		a.since.UTC().Format(time.RFC3339Nano), a.until.UTC().Format(time.RFC3339Nano),
+	}, "|")
+	return h.ActivityHistoryCache.History(key, load)
+}
 
 type activityCounts struct {
 	Commits         int  `json:"commits"`

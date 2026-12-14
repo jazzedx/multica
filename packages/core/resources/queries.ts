@@ -43,6 +43,12 @@ export const repositoryListOptions = (ws: string) =>
     staleTime: 60000,
   });
 export type ActivityRange = { since: string; until: string };
+/** Extra sections a pipeline board asks for beside the window itself. */
+export type ActivityMode = {
+  includeOpen?: boolean;
+  openOnly?: boolean;
+  mergesOnly?: boolean;
+};
 export const activityOptions = (
   ws: string,
   id: string,
@@ -50,8 +56,9 @@ export const activityOptions = (
   page: number,
   tz: string,
   perPage = 20,
-  includeOpen = false,
+  mode: ActivityMode | boolean = {},
 ) => {
+  const flags: ActivityMode = typeof mode === "boolean" ? { includeOpen: mode } : mode;
   const params = new URLSearchParams({
     ...range,
     page: String(page),
@@ -59,16 +66,30 @@ export const activityOptions = (
     tz,
   });
   const baseParams = new URLSearchParams(params);
-  if (includeOpen) params.set("include_open", "true");
+  if (flags.includeOpen) params.set("include_open", "true");
+  if (flags.openOnly) params.set("open_only", "true");
+  if (flags.mergesOnly) params.set("merges_only", "true");
   return queryOptions({
-    queryKey: ["repository-activity", ws, id, range, page, tz, perPage, includeOpen],
+    queryKey: [
+      "repository-activity",
+      ws,
+      id,
+      range,
+      page,
+      tz,
+      perPage,
+      !!flags.includeOpen,
+      !!flags.openOnly,
+      !!flags.mergesOnly,
+    ],
     queryFn: async ({ signal }) => {
-      if (!includeOpen) {
+      if (params.toString() === baseParams.toString()) {
         return read(`${repo(ws, id)}?${params}`, activitySchema, signal);
       }
       try {
         return await read(`${repo(ws, id)}?${params}`, activitySchema, signal);
       } catch (error) {
+        // A server without the section flags still answers the plain window.
         if (error instanceof ApiError && error.status === 400) {
           return read(`${repo(ws, id)}?${baseParams}`, activitySchema, signal);
         }

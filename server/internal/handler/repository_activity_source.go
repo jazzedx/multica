@@ -170,39 +170,40 @@ func repositorySources(ws db.Workspace, conns []db.VcsConnection, insts []db.Git
 	return out, nil
 }
 
-func (h *Handler) activitySources(w http.ResponseWriter, r *http.Request) ([]repositorySource, pgtype.UUID, bool) {
+func (h *Handler) activitySources(w http.ResponseWriter, r *http.Request) ([]repositorySource, pgtype.UUID, db.Member, bool) {
+	var none db.Member
 	id := chi.URLParam(r, "id")
 	wsID, ok := parseUUIDOrBadRequest(w, id, "workspace id")
 	if !ok {
-		return nil, wsID, false
+		return nil, wsID, none, false
 	}
 	member, ok := h.workspaceMember(w, r, id)
 	if !ok {
-		return nil, wsID, false
+		return nil, wsID, none, false
 	}
 	if member.WorkspaceID != wsID || member.Role == "guest" {
 		writeError(w, 403, "workspace repository access denied")
-		return nil, wsID, false
+		return nil, wsID, none, false
 	}
 	ws, err := h.Queries.GetWorkspace(r.Context(), wsID)
 	if err != nil {
 		writeError(w, 404, "workspace not found")
-		return nil, wsID, false
+		return nil, wsID, none, false
 	}
 	conns, err := h.Queries.ListVCSConnectionsByWorkspace(r.Context(), wsID)
 	if err != nil {
 		writeError(w, 500, "failed to load workspace connections")
-		return nil, wsID, false
+		return nil, wsID, none, false
 	}
 	insts, err := h.Queries.ListGitHubInstallationsByWorkspace(r.Context(), wsID)
 	if err != nil {
 		writeError(w, 500, "failed to load workspace installations")
-		return nil, wsID, false
+		return nil, wsID, none, false
 	}
 	sources, err := repositorySources(ws, conns, insts, h.isVCSAvailable() && h.isVCSConfigured())
 	if err != nil {
 		writeError(w, 500, "invalid workspace repository configuration")
-		return nil, wsID, false
+		return nil, wsID, none, false
 	}
 	personalConfigured := sync.OnceValue(func() bool {
 		userID, verified := poissonVerifiedBrowserUser(r)
@@ -235,7 +236,7 @@ func (h *Handler) activitySources(w http.ResponseWriter, r *http.Request) ([]rep
 		s.personalToken = strings.TrimSpace(token)
 		s.Status = "ready"
 	}
-	return sources, wsID, true
+	return sources, wsID, member, true
 }
 func (h *Handler) activityClient(ctx context.Context, v repositorySource) (repoactivity.Client, func(), error) {
 	c := repoactivity.Client{Provider: v.Provider, Base: v.base}

@@ -506,6 +506,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		GitExtraCACerts:                gitca.Load(slog.Default()),
 	}
 	h := handler.New(queries, pool, hub, bus, emailSvc, store, cfSigner, analyticsClient, signupConfig, daemonHub)
+	h.ActivityHistoryCache = handler.NewActivityHistoryCache(0)
 	if pool != nil {
 		h.RelaySessions = relay.NewSessions(pool)
 		h.RelayUpgradeStatus = relayUpgradeStatus

@@ -9,7 +9,6 @@ import {
   mapMergeRow,
   pickPipelineRepos,
   resolveTaskId,
-  sortBuckets,
 } from "./pipeline-board-model";
 
 describe("pickPipelineRepos", () => {
@@ -40,16 +39,6 @@ describe("countUnlinkedMerges", () => {
       { taskId: null },
     ] as const;
     expect(countUnlinkedMerges([...rows] as never)).toBe(2);
-  });
-});
-
-describe("sortBuckets", () => {
-  it("orders by calendar date ascending", () => {
-    const sorted = sortBuckets([
-      { date: "2026-12-04", commits: 1, merges: 0 },
-      { date: "2026-12-02", commits: 2, merges: 1 },
-    ]);
-    expect(sorted.map((b) => b.date)).toEqual(["2026-12-02", "2026-12-04"]);
   });
 });
 
