@@ -508,3 +508,4 @@ Seams in upstream files:
 | `packages/views/layout/panels/work-panel.test.tsx` | one-pipeline-entry regression test, including the unified nav label | Low. Test only. |
 | `packages/views/locales/*/layout.json` (all 9 locales) | `nav.requirements`, `nav.dev_pipeline` and `nav.workbench` (unified pipeline name) | Low. Owned content; locale parity test enforced. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/dev-pipeline/page.tsx` | thin redirect to the unified workbench for the retired cockpit path | Low. Own route. |
+| `apps/desktop/src/renderer/src/routes.tsx`, `apps/desktop/package.json` | `workbench` child route renders `UnifiedPipelineView`; desktop declares `@multica/custom-requirements` so the shared sidebar entry resolves on desktop too | Low. Thin adapter over the custom package; the route segment and page key stay `workbench` so tab titles keep resolving. |
