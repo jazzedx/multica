@@ -102,14 +102,13 @@
     "action": "Sincronizar de wiki externo",
     "title": "Sincronizar de uma base de conhecimento externa",
     "description": "Espelhe páginas do Confluence ou ONES Wiki — texto, imagens e anexos — em Docs. A sincronização é unidirecional: mudanças remotas entram e edições locais são sobrescritas.",
-    "connect_hint": "Escolha a origem das páginas e a estação de retransmissão que a alcança. A conexão usa sua própria conta de domínio.",
+    "connect_hint": "Escolha a origem das páginas e a estação de relay que chega até ela, depois informe o token de acesso pessoal usado na sincronização.",
     "provider": "Origem",
     "provider_confluence": "Confluence",
     "provider_ones": "ONES Wiki",
     "mcp_server": "Estação de retransmissão",
     "mcp_placeholder": "Escolher estação",
-    "relay_ineligible": "Requer o adaptador {{adapter}} com login por membro",
-    "no_relay": "Ainda não há servidor MCP vinculado a uma estação. Adicione um em Configurações → MCP e vincule-o a uma estação.",
+    "no_relay": "Este workspace ainda não tem estação de relay. Registre uma em Configurações → Relays e deixe-a online.",
     "connecting": "Conectando…",
     "connected_as": "Conectado como {{account}}",
     "connect_failed": "Não foi possível conectar",
@@ -149,6 +148,14 @@
       "create": "Não foi possível adicionar a origem",
       "run": "Não foi possível iniciar a sincronização",
       "delete": "Não foi possível remover a origem"
-    }
+    },
+    "token": "Token de acesso pessoal",
+    "token_placeholder": "Cole um token de acesso pessoal",
+    "token_hint": "Usado apenas nesta conexão. É separado da conta de domínio configurada nas configurações do Multica.",
+    "team": "Equipe do ONES",
+    "team_placeholder": "UUID da equipe",
+    "verify": "Verificar conexão",
+    "verifying": "Verificando…",
+    "relay_missing_adapter": "Esta estação não tem o adaptador {{adapter}}"
   }
 }

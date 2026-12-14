@@ -17,30 +17,56 @@ class ToolExecutionError(RuntimeError):
     """The requested read failed, including authentication or identity checks."""
 
 
-def _confluence_query(username, password, keyword, page_id):
+def _confluence_query(username, password, keyword, page_id, pat=None):
     # The packaged Confluence module's connection setup lives in its CLI main.
-    # Keep Basic auth and the connection local to this invocation.
-    token = base64.b64encode(f'{username}:{password}'.encode('utf-8')).decode('ascii')
-    headers = {'Authorization': 'Basic ' + token, 'Accept': 'application/json'}
+    # Keep the credential and the connection local to this invocation.
+    if pat:
+        headers = _pat_headers(pat)
+    else:
+        token = base64.b64encode(f'{username}:{password}'.encode('utf-8')).decode('ascii')
+        headers = {'Authorization': 'Basic ' + token, 'Accept': 'application/json'}
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.load_default_certs()
     connection = http.client.HTTPSConnection(_confluence.HOST, timeout=20, context=context)
     try:
+        if pat:
+            username = _pat_account(headers, connection)
         return _confluence.query_pages(lambda path: _confluence.get_json(connection, headers, path),
                                        username, keyword, page_id)
     finally:
         connection.close()
 
 
-def _confluence_sync(username, password, action, arguments):
+def _pat_headers(pat):
+    """A personal access token is sent as a bearer credential."""
+    if type(pat) is not str or not pat or pat != pat.strip() or any(0x20 > ord(char) or ord(char) == 0x7f for char in pat):
+        raise ToolInputError('A valid personal access token is required.')
+    return {'Authorization': 'Bearer ' + pat, 'Accept': 'application/json'}
+
+
+def _pat_account(headers, connection):
+    """Resolve the token owner so the identity checks keep their meaning."""
+    user = _confluence.get_json(connection, headers, '/rest/api/user/current')
+    login = user.get('username')
+    if type(login) is not str or not login or login != login.strip() or ':' in login:
+        raise ToolExecutionError('The personal access token has no usable Confluence account.')
+    return login
+
+
+def _confluence_sync(username, password, action, arguments, pat=None):
     """Knowledge base sync reads: page tree, page body, attachment bytes."""
-    token = base64.b64encode(f'{username}:{password}'.encode('utf-8')).decode('ascii')
-    headers = {'Authorization': 'Basic ' + token, 'Accept': 'application/json'}
+    if pat:
+        headers = _pat_headers(pat)
+    else:
+        token = base64.b64encode(f'{username}:{password}'.encode('utf-8')).decode('ascii')
+        headers = {'Authorization': 'Basic ' + token, 'Accept': 'application/json'}
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.load_default_certs()
     connection = http.client.HTTPSConnection(_confluence.HOST, timeout=20, context=context)
     try:
         get = lambda path: _confluence.get_json(connection, headers, path)
+        if pat:
+            username = _pat_account(headers, connection)
         if action == 'spaces':
             return _confluence.list_spaces(get, username)
         if action == 'pages':
@@ -275,36 +301,44 @@ def _validate_arguments(name, arguments):
             raise ToolInputError('confirm boolean is required.')
 
 
-def call_tool(name, arguments, username, password):
-    """Run a fixed service operation with the supplied identity and return a dict."""
+def call_tool(name, arguments, username, password, pat=None):
+    """Run a fixed service operation with the supplied identity and return a dict.
+
+    `pat` is a personal access token standing in for username/password; it only
+    covers the Confluence and ONES wiki operations.
+    """
     _validate_arguments(name, arguments)
-    if (type(username) is not str or not username or username != username.strip()
+    if pat:
+        _pat_headers(pat)
+    elif (type(username) is not str or not username or username != username.strip()
             or ':' in username or not username.isprintable() or type(password) is not str or not password):
         raise ToolInputError('Valid broker credentials are required.')
     keyword = arguments.get('query')
     if name.startswith('wiki_'):
         from adapters import ones_wiki
         try:
-            return ones_wiki.call(name, arguments, username, password)
+            return ones_wiki.call(name, arguments, username, password, pat)
         except ones_wiki.WikiError as exc:
             raise ToolExecutionError(str(exc)) from None
         except Exception:
             raise ToolExecutionError('ONES wiki operation failed. Check account access, the personal API key quota, and page permissions.') from None
     try:
         if name == 'ones_search_tasks':
+            if pat:
+                raise ToolInputError('ONES task search does not accept a personal access token.')
             return _ones.run(username, password, keyword or '', arguments.get('mine', False), arguments.get('team'))
         if name == 'confluence_search_pages':
-            return _confluence_query(username, password, keyword, None)
+            return _confluence_query(username, password, keyword, None, pat)
         if name == 'confluence_get_page':
-            return _confluence_query(username, password, None, arguments.get('page_id'))
+            return _confluence_query(username, password, None, arguments.get('page_id'), pat)
         if name == 'confluence_sync_spaces':
-            return _confluence_sync(username, password, 'spaces', arguments)
+            return _confluence_sync(username, password, 'spaces', arguments, pat)
         if name == 'confluence_sync_pages':
-            return _confluence_sync(username, password, 'pages', arguments)
+            return _confluence_sync(username, password, 'pages', arguments, pat)
         if name == 'confluence_sync_page':
-            return _confluence_sync(username, password, 'page', arguments)
+            return _confluence_sync(username, password, 'page', arguments, pat)
         if name == 'confluence_sync_attachment':
-            return _confluence_sync(username, password, 'attachment', arguments)
+            return _confluence_sync(username, password, 'attachment', arguments, pat)
         if name == 'sonarqube_search_projects':
             return _sonar.run_query(username, password, keyword, None)
         if name == 'sonarqube_get_quality_gate':

@@ -108,14 +108,65 @@ def _operations(value):
                 _plain(text, 2000, newlines=True, label='operations')
 
 
-def call(name, arguments, username, passphrase):
+def call(name, arguments, username, passphrase, pat=None):
     validate(name, arguments)
     if name == 'wiki_tool_info':
         return {'name': 'ones-mcp-plus', 'apiKeyName': KEY_NAME,
-                'authentication': 'Domain login creates or reuses one personal ONES API key. The key is not returned.',
+                'authentication': 'Personal access token.' if pat else
+                'Domain login creates or reuses one personal ONES API key. The key is not returned.',
                 'operations': ['append {markdown}', 'replace text {block_id, old, new}', 'replace block {block_id, markdown}']}
+    if pat:
+        return _pat_call(name, arguments, pat)
     with authenticated_member(username, passphrase) as (client, bearer, member, teams, store):
         return _dispatch(client, bearer, store, teams, name, arguments)
+
+
+# A personal access token is the caller's own ONES openapi key. It proves the
+# member without a domain login, but names no team, so reads require one and
+# writes stay with the domain account.
+_PAT_READS = {'wiki_list_spaces', 'wiki_read_page', 'wiki_read_page_tree'}
+
+
+def _pat_call(name, arguments, pat):
+    if name not in _PAT_READS:
+        raise WikiError('A personal access token can read and sync the wiki only. Use a domain account to edit pages.')
+    team = arguments.get('team')
+    if type(team) is not str or _ID.fullmatch(team) is None:
+        raise WikiError('Connecting with a personal access token needs the ONES team UUID.')
+    client = ones.Client()
+    if name == 'wiki_list_spaces':
+        return {'team': team, 'spaces': _spaces(client, pat, team)}
+    if name == 'wiki_read_page':
+        page = _read(client, pat, team, arguments['page_id'])
+        if not arguments.get('include_content'):
+            page.pop('content', None)
+        return page
+    return {'tree': _space_tree(client, pat, team, arguments.get('space_id'))}
+
+
+def _space_tree(client, token, team, space_id):
+    if type(space_id) is not str or not space_id:
+        raise WikiError('Select a space before reading its pages.')
+    data = _data(client.request(
+        f'/openapi/v2/wiki/spaces/{urllib.parse.quote(space_id)}/pages?teamID={urllib.parse.quote(team)}&limit=500', bearer=token))
+    rows = data.get('pages') if isinstance(data, dict) else None
+    nodes = {}
+    order = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or type(row.get('id')) is not str or _ID.fullmatch(row['id']) is None:
+            continue
+        node = {'id': row['id'], 'title': str(row.get('title') or '')[:300],
+                'parent_page_id': row.get('parentID') if type(row.get('parentID')) is str else '', 'children': []}
+        nodes[node['id']] = node
+        order.append(node)
+    roots = []
+    for node in order:
+        parent = nodes.get(node['parent_page_id'])
+        if parent is None or parent is node:
+            roots.append(node)
+        else:
+            parent['children'].append(node)
+    return roots
 
 
 @contextmanager

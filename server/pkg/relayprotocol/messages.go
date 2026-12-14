@@ -22,7 +22,14 @@ type Auth struct {
 	// account; the station validates it and issues a new one when rejected.
 	// Only sent once a station has issued one, so older stations never see it.
 	Token string `json:"token,omitempty"`
+	// PAT is a personal access token the caller supplied for this call. It
+	// replaces Username/Secret when a sync source stores its own credential,
+	// and the adapter authenticates the upstream service with it directly.
+	PAT string `json:"pat,omitempty"`
 }
+
+// MaxPATBytes bounds a personal access token carried to a station.
+const MaxPATBytes = 4 << 10
 
 // MaxTokenBytes bounds a cached service token in either direction.
 const MaxTokenBytes = 16 << 10

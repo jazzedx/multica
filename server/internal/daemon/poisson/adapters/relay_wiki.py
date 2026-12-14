@@ -105,8 +105,12 @@ def upload_bytes(args):
     return data
 
 
-def call(tool, args, username, secret):
+def call(tool, args, username, secret, pat=None):
     name = tool['name']
+    if pat:
+        # A personal access token cannot open the web session the native
+        # extension needs, so every tool stays on the openapi path.
+        return query_tools.call_tool(name, args, '', '', pat)
     native = extension()
     if native is None:
         return query_tools.call_tool(name, args, username, secret)

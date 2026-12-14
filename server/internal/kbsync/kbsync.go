@@ -56,6 +56,13 @@ type Source struct {
 	// signs in with, and who is recorded as the author of every synced doc.
 	OwnerType string
 	OwnerID   string
+	// Token is the source's own personal access token, opened from storage for
+	// the run. When it is set the sync never touches the owner's domain
+	// account.
+	Token string
+	// Team is the ONES team the token belongs to. ONES tokens name no team, so
+	// a token connection carries one explicitly.
+	Team string
 }
 
 // Link kinds stored in doc_sync_link.

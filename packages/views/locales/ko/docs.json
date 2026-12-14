@@ -101,14 +101,13 @@
     "action": "외부 위키에서 동기화",
     "title": "외부 지식 베이스에서 동기화",
     "description": "Confluence 또는 ONES Wiki 페이지를 본문·이미지·첨부 파일과 함께 문서로 복제합니다. 단방향 동기화로, 외부 변경은 들어오고 로컬 편집은 덮어써집니다.",
-    "connect_hint": "페이지 출처와 연결할 중계 스테이션을 고릅니다. 연결에는 본인 도메인 계정을 사용합니다.",
+    "connect_hint": "페이지 원본과 이를 연결하는 중계 스테이션을 선택한 뒤 동기화에 사용할 개인 액세스 토큰을 입력하세요.",
     "provider": "출처",
     "provider_confluence": "Confluence",
     "provider_ones": "ONES Wiki",
     "mcp_server": "중계 스테이션",
     "mcp_placeholder": "중계 스테이션 선택",
-    "relay_ineligible": "{{adapter}} 어댑터와 구성원별 로그인이 필요합니다",
-    "no_relay": "중계 스테이션에 연결된 MCP 서버가 없습니다. 설정 → MCP에서 추가하고 중계 스테이션을 연결하세요.",
+    "no_relay": "이 워크스페이스에는 아직 중계 스테이션이 없습니다. 설정 → 중계 스테이션에서 등록하고 온라인으로 전환하세요.",
     "connecting": "연결 중…",
     "connected_as": "{{account}}(으)로 연결됨",
     "connect_failed": "연결하지 못했습니다",
@@ -148,6 +147,14 @@
       "create": "동기화 출처를 추가하지 못했습니다",
       "run": "동기화를 시작하지 못했습니다",
       "delete": "동기화 출처를 삭제하지 못했습니다"
-    }
+    },
+    "token": "개인 액세스 토큰",
+    "token_placeholder": "개인 액세스 토큰 붙여넣기",
+    "token_hint": "이 연결에만 사용됩니다. Multica 설정의 도메인 계정과는 별개입니다.",
+    "team": "ONES 팀",
+    "team_placeholder": "팀 UUID",
+    "verify": "연결 확인",
+    "verifying": "확인 중…",
+    "relay_missing_adapter": "이 스테이션에는 {{adapter}} 어댑터가 없습니다"
   }
 }

@@ -101,14 +101,13 @@
     "action": "外部 Wiki から同期",
     "title": "外部ナレッジベースから同期",
     "description": "Confluence または ONES Wiki のページを、本文・画像・添付ファイルごとドキュメントへ複製します。一方向の同期で、外部の変更は取り込まれ、ローカルの編集は上書きされます。",
-    "connect_hint": "ページの取得元と、そこへ接続する中継ステーションを選びます。接続には自分のドメインアカウントを使います。",
+    "connect_hint": "ページの取得元と、それを中継するステーションを選び、同期に使う個人アクセストークンを入力します。",
     "provider": "取得元",
     "provider_confluence": "Confluence",
     "provider_ones": "ONES Wiki",
     "mcp_server": "中継ステーション",
     "mcp_placeholder": "中継ステーションを選択",
-    "relay_ineligible": "{{adapter}} アダプターとメンバー単位のサインインが必要です",
-    "no_relay": "中継ステーションに紐づく MCP サーバーがありません。設定 → MCP で追加し、中継ステーションを紐づけてください。",
+    "no_relay": "このワークスペースにはまだ中継ステーションがありません。設定 → 中継ステーションで登録し、オンラインにしてください。",
     "connecting": "接続中…",
     "connected_as": "{{account}} で接続済み",
     "connect_failed": "接続できませんでした",
@@ -148,6 +147,14 @@
       "create": "同期元を追加できませんでした",
       "run": "同期を開始できませんでした",
       "delete": "同期元を削除できませんでした"
-    }
+    },
+    "token": "個人アクセストークン",
+    "token_placeholder": "個人アクセストークンを貼り付け",
+    "token_hint": "この接続だけに使います。Multica の設定にあるドメインアカウントとは別です。",
+    "team": "ONES チーム",
+    "team_placeholder": "チーム UUID",
+    "verify": "接続を確認",
+    "verifying": "確認中…",
+    "relay_missing_adapter": "このステーションには {{adapter}} アダプターがありません"
   }
 }

@@ -36,6 +36,19 @@ type pendingCall struct {
 	claimed bool
 }
 
+// validPAT accepts a printable, non-empty personal access token.
+func validPAT(token string) bool {
+	if token == "" || strings.TrimSpace(token) != token {
+		return false
+	}
+	for _, char := range token {
+		if char < 0x20 || char == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 func validRequest(r Request) bool {
 	if _, err := uuid.Parse(r.ResourceID); err != nil || r.ContentLength < -1 || (r.Auth.Mode != "personal" && r.Auth.Mode != "fixed" && r.Auth.Mode != "token") {
 		return false
@@ -45,6 +58,14 @@ func validRequest(r Request) bool {
 	}
 	if r.Auth.Token != "" && (r.Auth.Mode != "personal" || r.Kind != "gitlab" && r.Kind != "mcp" || !wire.ValidToken(r.Auth.Token)) {
 		return false
+	}
+	// A personal access token is only meaningful for an adapter call, and it
+	// never travels together with a password.
+	if r.Auth.PAT != "" {
+		if r.Auth.Mode != "personal" || r.Kind != "mcp" || r.Auth.Username != "" || r.Auth.Secret != "" ||
+			len(r.Auth.PAT) > wire.MaxPATBytes || !validPAT(r.Auth.PAT) {
+			return false
+		}
 	}
 	if r.Operation == string(relaygit.RepositoryActivity) {
 		return r.Kind == "gitlab" && r.Target != "" && r.Adapter == "" && r.Query == "" && !r.VersionTwo && r.ContentLength == 0 && len(r.Auth.Headers) == 0 && relaygit.ValidRepositoryActivity(r.Repository, r.ActivityPath)

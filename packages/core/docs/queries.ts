@@ -72,11 +72,13 @@ export function docSyncSpacesOptions(
   wsId: string,
   provider: DocSyncProvider,
   mcpServerId: string,
+  token = "",
+  team = "",
 ) {
   return queryOptions({
-    queryKey: [...docKeys.syncSources(wsId), "remote-spaces", provider, mcpServerId] as const,
-    queryFn: () => api.listDocSyncSpaces({ provider, mcpServerId }),
-    enabled: mcpServerId !== "",
+    queryKey: [...docKeys.syncSources(wsId), "remote-spaces", provider, mcpServerId, token, team] as const,
+    queryFn: () => api.listDocSyncSpaces({ provider, mcpServerId, token, team }),
+    enabled: mcpServerId !== "" && token !== "",
     // A failed connection is the user's to retry, not a background retry loop.
     retry: false,
     staleTime: 5 * 60 * 1000,
@@ -89,6 +91,8 @@ export function docSyncRemoteTreeOptions(
   provider: DocSyncProvider,
   mcpServerId: string,
   spaceId: string,
+  token = "",
+  team = "",
 ) {
   return queryOptions({
     queryKey: [
@@ -97,10 +101,12 @@ export function docSyncRemoteTreeOptions(
       provider,
       mcpServerId,
       spaceId,
+      token,
+      team,
     ] as const,
     queryFn: () =>
-      api.listDocSyncRemoteTree({ provider, mcpServerId, spaceId }),
-    enabled: mcpServerId !== "" && spaceId !== "",
+      api.listDocSyncRemoteTree({ provider, mcpServerId, spaceId, token, team }),
+    enabled: mcpServerId !== "" && spaceId !== "" && token !== "",
     retry: false,
     staleTime: 5 * 60 * 1000,
   });

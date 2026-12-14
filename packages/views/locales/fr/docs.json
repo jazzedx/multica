@@ -102,14 +102,13 @@
     "action": "Synchroniser depuis un wiki externe",
     "title": "Synchroniser depuis une base de connaissances externe",
     "description": "Copiez des pages Confluence ou ONES Wiki — texte, images et pièces jointes — dans Docs. La synchronisation est à sens unique : les modifications distantes arrivent, les modifications locales sont écrasées.",
-    "connect_hint": "Choisissez la provenance des pages et la station relais qui y accède. La connexion utilise votre propre compte de domaine.",
+    "connect_hint": "Choisissez la source des pages et la station de relais qui y mène, puis saisissez le jeton d'accès personnel utilisé pour la synchronisation.",
     "provider": "Source",
     "provider_confluence": "Confluence",
     "provider_ones": "ONES Wiki",
     "mcp_server": "Station relais",
     "mcp_placeholder": "Choisir une station relais",
-    "relay_ineligible": "Nécessite l’adaptateur {{adapter}} et une connexion par membre",
-    "no_relay": "Aucun serveur MCP rattaché à une station relais. Ajoutez-en un dans Réglages → MCP et rattachez-le à une station relais.",
+    "no_relay": "Cet espace de travail n'a pas encore de station de relais. Enregistrez-en une dans Paramètres → Relais et mettez-la en ligne.",
     "connecting": "Connexion…",
     "connected_as": "Connecté en tant que {{account}}",
     "connect_failed": "Connexion impossible",
@@ -149,6 +148,14 @@
       "create": "Impossible d’ajouter la source",
       "run": "Impossible de lancer la synchronisation",
       "delete": "Impossible de retirer la source"
-    }
+    },
+    "token": "Jeton d'accès personnel",
+    "token_placeholder": "Collez un jeton d'accès personnel",
+    "token_hint": "Utilisé uniquement pour cette connexion. Il est indépendant du compte de domaine configuré dans les paramètres Multica.",
+    "team": "Équipe ONES",
+    "team_placeholder": "UUID de l'équipe",
+    "verify": "Vérifier la connexion",
+    "verifying": "Vérification…",
+    "relay_missing_adapter": "Cette station n'a pas d'adaptateur {{adapter}}"
   }
 }

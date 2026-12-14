@@ -101,14 +101,13 @@
     "action": "从外部知识库同步",
     "title": "从外部知识库同步",
     "description": "把 Confluence 或 ONES Wiki 的页面连同文字、图片和附件镜像到知识库。单向同步：外部改动会同步进来，本地修改会被覆盖。",
-    "connect_hint": "选择页面来源和连通它的中转站，连接使用你自己的域账号。",
+    "connect_hint": "选择页面来源和连通它的中转站，再输入用于同步的个人访问令牌。",
     "provider": "来源",
     "provider_confluence": "Confluence",
     "provider_ones": "ONES Wiki",
     "mcp_server": "中转站",
     "mcp_placeholder": "选择中转站",
-    "relay_ineligible": "需要 {{adapter}} 适配器并按成员登录",
-    "no_relay": "还没有绑定中转站的 MCP 资源。请先在设置 → MCP 中添加，并绑定中转站。",
+    "no_relay": "当前工作区还没有中转站。请先在设置 → 中转站中注册并上线一台。",
     "connecting": "连接中…",
     "connected_as": "已连接 · {{account}}",
     "connect_failed": "连接失败",
@@ -148,6 +147,14 @@
       "create": "无法添加同步来源",
       "run": "无法开始同步",
       "delete": "无法移除同步来源"
-    }
+    },
+    "token": "个人访问令牌",
+    "token_placeholder": "粘贴个人访问令牌",
+    "token_hint": "只用于这次连接，与 Multica 设置中配置的域账号和密码无关。",
+    "team": "ONES 团队",
+    "team_placeholder": "团队 UUID",
+    "verify": "验证连接",
+    "verifying": "验证中…",
+    "relay_missing_adapter": "该中转站未配置 {{adapter}} 适配器"
   }
 }

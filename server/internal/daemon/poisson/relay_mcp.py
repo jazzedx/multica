@@ -84,10 +84,18 @@ def dispatch(envelope):
     return respond(envelope)[0]
 
 
+PAT_KEYS = {'adapter', 'rpc', 'username', 'secret', 'token', 'pat'}
+
+
+def _valid_pat(value):
+    return type(value) is str and 0 < len(value) <= 4096 and value == value.strip() and all(0x20 <= ord(char) != 0x7f for char in value)
+
+
 def respond(envelope):
     """Return the JSON-RPC reply and the service token issued while serving it."""
-    if (type(envelope) is not dict or not {'adapter', 'rpc', 'username', 'secret'} <= set(envelope) <= {'adapter', 'rpc', 'username', 'secret', 'token'}
-            or 'token' in envelope and not _account.valid_token(envelope['token'])):
+    if (type(envelope) is not dict or not {'adapter', 'rpc', 'username', 'secret'} <= set(envelope) <= PAT_KEYS
+            or 'token' in envelope and not _account.valid_token(envelope['token'])
+            or 'pat' in envelope and (not _valid_pat(envelope['pat']) or envelope['username'] or envelope['secret'])):
         raise ValueError('Invalid adapter envelope')
     account = _account.Account(envelope['username'], envelope['secret'], envelope.get('token'))
     return _dispatch(envelope, account), account.issued
@@ -109,7 +117,9 @@ def _dispatch(envelope, account):
         result = {'protocolVersion': version if version in VERSIONS else VERSIONS[0],
                   'serverInfo': {'name': adapter, 'version': '1'}, 'capabilities': {'tools': {}}}
     elif method == 'tools/list':
-        result = {'tools': adapter_tools(adapter, envelope['username'], envelope['secret'])}
+        # A personal access token cannot drive the upstream toolset, so only
+        # the built-in tools are advertised.
+        result = {'tools': basic_tools(adapter) if envelope.get('pat') else adapter_tools(adapter, envelope['username'], envelope['secret'])}
     elif method == 'tools/call':
         name = params.get('name')
         arguments = params.get('arguments', {})
@@ -134,7 +144,13 @@ def _dispatch(envelope, account):
         if tool is None:
             return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
         try:
-            if adapter == 'ones-wiki':
+            if envelope.get('pat'):
+                # The source brought its own token; the adapter uses it directly.
+                if adapter == 'ones-wiki':
+                    value = relay_wiki.call(tool, arguments, '', '', envelope['pat'])
+                else:
+                    value = query_tools.call_tool(name, arguments, '', '', envelope['pat'])
+            elif adapter == 'ones-wiki':
                 value = relay_wiki.call(tool, arguments, envelope['username'], envelope['secret'])
             else:
                 value = query_tools.call_tool(name, arguments, envelope['username'], envelope['secret'])

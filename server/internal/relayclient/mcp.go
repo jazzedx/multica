@@ -210,7 +210,13 @@ func basicCredential(auth relayprotocol.Auth) bool {
 // adapterRPC runs the adapter once. Its output is the JSON-RPC reply, or
 // {"reply": ..., "token": ...} when it issued a service token for the account.
 func adapterRPC(ctx context.Context, r resource, auth relayprotocol.Auth, raw []byte) ([]byte, string, error) {
-	if !basicCredential(auth) || (auth.Mode == "fixed" && r.CredentialFile == "") {
+	if auth.PAT != "" {
+		// A personal access token replaces the account pair entirely; the
+		// adapter sends it upstream as its own credential.
+		if auth.Username != "" || auth.Secret != "" || len(auth.PAT) > relayprotocol.MaxPATBytes {
+			return nil, "", errDenied
+		}
+	} else if !basicCredential(auth) || (auth.Mode == "fixed" && r.CredentialFile == "") {
 		return nil, "", errDenied
 	}
 	input, err := json.Marshal(struct {
@@ -218,8 +224,9 @@ func adapterRPC(ctx context.Context, r resource, auth relayprotocol.Auth, raw []
 		Username string          `json:"username"`
 		Secret   string          `json:"secret"`
 		Token    string          `json:"token,omitempty"`
+		PAT      string          `json:"pat,omitempty"`
 		RPC      json.RawMessage `json:"rpc"`
-	}{r.Adapter, auth.Username, auth.Secret, auth.Token, raw})
+	}{r.Adapter, auth.Username, auth.Secret, auth.Token, auth.PAT, raw})
 	if err != nil {
 		return nil, "", errInvalid
 	}

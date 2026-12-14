@@ -61,26 +61,32 @@ type DocSyncRunResponse struct {
 }
 
 type DocSyncSourceResponse struct {
-	ID              string              `json:"id"`
-	WorkspaceID     string              `json:"workspace_id"`
-	Name            string              `json:"name"`
-	Provider        string              `json:"provider"`
-	RelayID         string              `json:"relay_id"`
-	MCPServerID     string              `json:"mcp_server_id"`
-	RemoteSpace     string              `json:"remote_space"`
-	RemoteSpaceName string              `json:"remote_space_name"`
-	RemoteRootID    string              `json:"remote_root_id"`
-	RemoteSelection []string            `json:"remote_selection"`
-	TargetFolderID  *string             `json:"target_folder_id"`
-	Enabled         bool                `json:"enabled"`
-	CreatedByType   string              `json:"created_by_type"`
-	CreatedByID     string              `json:"created_by_id"`
-	LastStatus      *string             `json:"last_status"`
-	LastError       string              `json:"last_error"`
-	LastRunAt       *string             `json:"last_run_at"`
-	LastRun         *DocSyncRunResponse `json:"last_run"`
-	CreatedAt       string              `json:"created_at"`
-	UpdatedAt       string              `json:"updated_at"`
+	ID              string   `json:"id"`
+	WorkspaceID     string   `json:"workspace_id"`
+	Name            string   `json:"name"`
+	Provider        string   `json:"provider"`
+	RelayID         string   `json:"relay_id"`
+	MCPServerID     string   `json:"mcp_server_id"`
+	RemoteSpace     string   `json:"remote_space"`
+	RemoteSpaceName string   `json:"remote_space_name"`
+	RemoteRootID    string   `json:"remote_root_id"`
+	RemoteSelection []string `json:"remote_selection"`
+	TargetFolderID  *string  `json:"target_folder_id"`
+	Enabled         bool     `json:"enabled"`
+	CreatedByType   string   `json:"created_by_type"`
+	CreatedByID     string   `json:"created_by_id"`
+	LastStatus      *string  `json:"last_status"`
+	LastError       string   `json:"last_error"`
+	// HasToken reports that the source authenticates with its own personal
+	// access token. The token itself is write-only.
+	HasToken bool `json:"has_token"`
+	// Team is the ONES team a token connection belongs to. Empty for a
+	// Confluence token and for a domain-account source.
+	Team      string              `json:"team"`
+	LastRunAt *string             `json:"last_run_at"`
+	LastRun   *DocSyncRunResponse `json:"last_run"`
+	CreatedAt string              `json:"created_at"`
+	UpdatedAt string              `json:"updated_at"`
 }
 
 type docSyncSourceRow struct {
@@ -100,6 +106,8 @@ type docSyncSourceRow struct {
 	CreatedByID     string
 	LastStatus      *string
 	LastError       string
+	PATSealed       string
+	PATTeam         string
 	LastRunAt       pgtype.Timestamptz
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
@@ -123,7 +131,7 @@ type docSyncRunRow struct {
 
 const docSyncSourceColumns = `id::text, workspace_id::text, name, provider, relay_id::text, mcp_server_id::text,
 remote_space, remote_space_name, remote_root_id, remote_selection, target_folder_id::text, enabled,
-created_by_type, created_by_id::text, last_status, last_error, last_run_at, created_at, updated_at`
+created_by_type, created_by_id::text, last_status, last_error, pat_sealed, pat_team, last_run_at, created_at, updated_at`
 
 const docSyncRunColumns = `id, workspace_id, source_id, status, docs_created, docs_updated, docs_deleted,
 folders_created, folders_deleted, assets_skipped, error, started_at, finished_at`
@@ -133,7 +141,7 @@ func scanDocSyncSource(scanner interface{ Scan(...any) error }) (docSyncSourceRo
 	err := scanner.Scan(&row.ID, &row.WorkspaceID, &row.Name, &row.Provider, &row.RelayID, &row.MCPServerID,
 		&row.RemoteSpace, &row.RemoteSpaceName, &row.RemoteRootID, &row.RemoteSelection, &row.TargetFolderID,
 		&row.Enabled, &row.CreatedByType, &row.CreatedByID,
-		&row.LastStatus, &row.LastError, &row.LastRunAt, &row.CreatedAt, &row.UpdatedAt)
+		&row.LastStatus, &row.LastError, &row.PATSealed, &row.PATTeam, &row.LastRunAt, &row.CreatedAt, &row.UpdatedAt)
 	return row, err
 }
 
@@ -184,6 +192,8 @@ func docSyncSourceToResponse(row docSyncSourceRow, lastRun *DocSyncRunResponse) 
 		CreatedByID:     row.CreatedByID,
 		LastStatus:      row.LastStatus,
 		LastError:       row.LastError,
+		HasToken:        row.PATSealed != "",
+		Team:            row.PATTeam,
 		LastRun:         lastRun,
 		CreatedAt:       row.CreatedAt.Format(time.RFC3339),
 		UpdatedAt:       row.UpdatedAt.Format(time.RFC3339),
@@ -281,6 +291,12 @@ type CreateDocSyncSourceRequest struct {
 	RemoteRootID    string   `json:"remote_root_id"`
 	RemoteSelection []string `json:"remote_selection"`
 	TargetFolderID  *string  `json:"target_folder_id"`
+	// Token is an optional personal access token for the remote wiki. When it
+	// is set the source syncs with the token rather than the creator's domain
+	// account, and the token is sealed before it is stored.
+	Token string `json:"token"`
+	// Team is the ONES team a token connection belongs to.
+	Team string `json:"team"`
 }
 
 // normalizeDocSyncSelection dedupes the page ids a source mirrors and enforces
@@ -369,15 +385,29 @@ func (h *Handler) CreateDocSyncSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	token, err := normalizeDocSyncToken(req.Token)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	sealed := ""
+	if token != "" {
+		sealed, err = h.sealVCSSecret(token)
+		if err != nil {
+			slog.Error("seal doc sync token", "error", err)
+			writeError(w, http.StatusInternalServerError, "failed to store the personal access token")
+			return
+		}
+	}
 
 	var id string
 	var createdAt, updatedAt time.Time
 	if err := h.DB.QueryRow(r.Context(), `INSERT INTO doc_sync_source
-(workspace_id, name, provider, relay_id, mcp_server_id, remote_space, remote_space_name, remote_root_id, remote_selection, target_folder_id, created_by_type, created_by_id)
-VALUES ($1::uuid, $2, $3, $4::uuid, $5::uuid, $6, $7, $8, $9, $10::uuid, 'member', $11::uuid)
+(workspace_id, name, provider, relay_id, mcp_server_id, remote_space, remote_space_name, remote_root_id, remote_selection, target_folder_id, created_by_type, created_by_id, pat_sealed, pat_team)
+VALUES ($1::uuid, $2, $3, $4::uuid, $5::uuid, $6, $7, $8, $9, $10::uuid, 'member', $11::uuid, $12, $13)
 RETURNING id::text, created_at, updated_at`,
 		wsUUID, name, provider, uuidToString(server.RelayID), uuidToString(server.ID), space, spaceName, root, selection,
-		targetFolder, userID).Scan(&id, &createdAt, &updatedAt); err != nil {
+		targetFolder, userID, sealed, strings.TrimSpace(req.Team)).Scan(&id, &createdAt, &updatedAt); err != nil {
 		slog.Error("create doc sync source", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to create sync source")
 		return
@@ -386,8 +416,8 @@ RETURNING id::text, created_at, updated_at`,
 		ID: id, WorkspaceID: workspaceID, Name: name, Provider: provider,
 		RelayID: uuidToString(server.RelayID), MCPServerID: uuidToString(server.ID),
 		RemoteSpace: space, RemoteSpaceName: spaceName, RemoteRootID: root, RemoteSelection: selection,
-		TargetFolderID: targetFolder,
-		Enabled:        true, CreatedByType: "member", CreatedByID: userID, CreatedAt: createdAt, UpdatedAt: updatedAt,
+		TargetFolderID: targetFolder, PATSealed: sealed, PATTeam: strings.TrimSpace(req.Team),
+		Enabled: true, CreatedByType: "member", CreatedByID: userID, CreatedAt: createdAt, UpdatedAt: updatedAt,
 	}
 	writeJSON(w, http.StatusCreated, docSyncSourceToResponse(row, nil))
 }
@@ -432,6 +462,12 @@ func (h *Handler) docSyncMcpServer(w http.ResponseWriter, r *http.Request, wsUUI
 type docSyncRemoteSpacesRequest struct {
 	MCPServerID string `json:"mcp_server_id"`
 	Provider    string `json:"provider"`
+	// Token is the personal access token the picker collected. It is used for
+	// this call only and is never echoed back.
+	Token string `json:"token"`
+	// Team is the ONES team a token connection belongs to. ONES tokens name no
+	// team, so the picker sends one.
+	Team string `json:"team"`
 }
 
 type docSyncRemoteSpaceResponse struct {
@@ -445,6 +481,11 @@ type docSyncRemoteTreeRequest struct {
 	Provider    string `json:"provider"`
 	SpaceID     string `json:"space_id"`
 	RootID      string `json:"root_id"`
+	// Token is the personal access token the picker collected, used instead of
+	// the caller's domain account for this call only.
+	Token string `json:"token"`
+	// Team is the ONES team a token connection belongs to.
+	Team string `json:"team"`
 }
 
 type docSyncRemoteNodeResponse struct {
@@ -475,21 +516,45 @@ func (h *Handler) docSyncSetup(w http.ResponseWriter, r *http.Request) (string, 
 	return userID, wsUUID, workspaceID, true
 }
 
-// docSyncPreviewCaller returns a tool caller bound to the member's own domain
-// account for a relay adapter, without a stored source.
-func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, wsUUID pgtype.UUID, server db.WorkspaceMcpServer, userID string) (*docSyncToolCaller, bool) {
-	if h.PoissonAccounts == nil {
-		writeError(w, http.StatusServiceUnavailable, "domain accounts are not configured")
-		return nil, false
+// docSyncTokenMaxLen bounds a personal access token. Real tokens are far
+// shorter; the limit only stops a client from storing a document.
+const docSyncTokenMaxLen = 4096
+
+// normalizeDocSyncToken trims a submitted token and rejects anything a header
+// cannot carry. An empty token is allowed and means "use the domain account".
+func normalizeDocSyncToken(raw string) (string, error) {
+	token := strings.TrimSpace(raw)
+	if len(token) > docSyncTokenMaxLen {
+		return "", errors.New("the personal access token is too long")
 	}
-	username, secret, err := h.PoissonAccounts.Get(r.Context(), userID)
-	if err != nil {
-		if errors.Is(err, poissonaccount.ErrNotConfigured) {
-			writeErrorCode(w, http.StatusForbidden, "personal_account_required", "bind your domain account before connecting")
+	for _, char := range token {
+		if char < 0x20 || char == 0x7f {
+			return "", errors.New("the personal access token contains invalid characters")
+		}
+	}
+	return token, nil
+}
+
+// docSyncPreviewCaller returns a tool caller for a relay adapter, without a
+// stored source. A submitted personal access token takes precedence over the
+// member's domain account, so the picker can verify a standalone connection.
+func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, wsUUID pgtype.UUID, server db.WorkspaceMcpServer, userID, token string) (*docSyncToolCaller, bool) {
+	username, secret := "", ""
+	if token == "" {
+		if h.PoissonAccounts == nil {
+			writeError(w, http.StatusServiceUnavailable, "domain accounts are not configured")
 			return nil, false
 		}
-		writeError(w, http.StatusServiceUnavailable, "domain accounts are unavailable")
-		return nil, false
+		bound, boundSecret, err := h.PoissonAccounts.Get(r.Context(), userID)
+		if err != nil {
+			if errors.Is(err, poissonaccount.ErrNotConfigured) {
+				writeErrorCode(w, http.StatusForbidden, "personal_account_required", "bind your domain account or provide a personal access token")
+				return nil, false
+			}
+			writeError(w, http.StatusServiceUnavailable, "domain accounts are unavailable")
+			return nil, false
+		}
+		username, secret = bound, boundSecret
 	}
 	config, err := h.storedWorkspaceMcpConfig(server)
 	if err != nil {
@@ -511,6 +576,7 @@ func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, w
 		adapter:  request.Adapter,
 		username: username,
 		secret:   secret,
+		pat:      token,
 	}, true
 }
 
@@ -547,13 +613,18 @@ func (h *Handler) ListDocSyncRemoteSpaces(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	caller, ok := h.docSyncPreviewCaller(w, r, wsUUID, server, userID)
+	token, err := normalizeDocSyncToken(req.Token)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	caller, ok := h.docSyncPreviewCaller(w, r, wsUUID, server, userID, token)
 	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), docSyncPreviewTimeout)
 	defer cancel()
-	spaces, err := kbsync.ListSpaces(ctx, caller, kbsync.Provider(provider))
+	spaces, err := kbsync.ListSpaces(ctx, caller, kbsync.Provider(provider), req.Team)
 	if err != nil {
 		docSyncDiscoveryError(w, err)
 		return
@@ -598,7 +669,12 @@ func (h *Handler) ListDocSyncRemoteTree(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	caller, ok := h.docSyncPreviewCaller(w, r, wsUUID, server, userID)
+	token, err := normalizeDocSyncToken(req.Token)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	caller, ok := h.docSyncPreviewCaller(w, r, wsUUID, server, userID, token)
 	if !ok {
 		return
 	}
@@ -609,6 +685,7 @@ func (h *Handler) ListDocSyncRemoteTree(w http.ResponseWriter, r *http.Request) 
 		Provider:     kbsync.Provider(provider),
 		RemoteSpace:  space,
 		RemoteRootID: root,
+		Team:         strings.TrimSpace(req.Team),
 	}
 	remote, err := kbsync.NewRemote(source, caller)
 	if err != nil {
@@ -833,6 +910,15 @@ WHERE workspace_id = $1 AND source_id = $2 AND status = 'running' AND started_at
 		OwnerType:      row.CreatedByType,
 		OwnerID:        row.CreatedByID,
 	}
+	if row.PATSealed != "" {
+		token, err := h.openVCSSecret(row.PATSealed)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "the stored personal access token is unreadable")
+			return
+		}
+		source.Token = token
+		source.Team = row.PATTeam
+	}
 	if !h.docSyncAccountReady(w, r, source) {
 		return
 	}
@@ -854,6 +940,10 @@ RETURNING `+docSyncRunColumns, wsUUID, parseUUID(row.ID)))
 // docSyncAccountReady validates that the source owner still has a bound
 // domain account before a run starts.
 func (h *Handler) docSyncAccountReady(w http.ResponseWriter, r *http.Request, source kbsync.Source) bool {
+	// A source with its own personal access token needs no domain account.
+	if source.Token != "" {
+		return true
+	}
 	if h.PoissonAccounts == nil {
 		writeError(w, http.StatusServiceUnavailable, "domain accounts are not configured")
 		return false
@@ -945,12 +1035,18 @@ WHERE id = $1`, parseUUID(source.ID), status, truncateDocSyncText(errorText, 400
 
 // docSyncRemote builds the provider client for a source.
 func (h *Handler) docSyncRemote(ctx context.Context, source kbsync.Source) (kbsync.Remote, error) {
-	if h.PoissonAccounts == nil {
-		return nil, errors.New("域账号功能未配置")
-	}
-	username, secret, err := h.PoissonAccounts.Get(ctx, source.OwnerID)
-	if err != nil {
-		return nil, errors.New("创建者的域账号不可用")
+	// A source with its own personal access token never falls back to a domain
+	// account: the token is the connection it was verified with.
+	username, secret, pat := "", "", source.Token
+	if pat == "" {
+		if h.PoissonAccounts == nil {
+			return nil, errors.New("域账号功能未配置")
+		}
+		bound, boundSecret, err := h.PoissonAccounts.Get(ctx, source.OwnerID)
+		if err != nil {
+			return nil, errors.New("创建者的域账号不可用")
+		}
+		username, secret = bound, boundSecret
 	}
 	id, err := uuid.Parse(source.MCPServerID)
 	if err != nil {
@@ -978,7 +1074,7 @@ func (h *Handler) docSyncRemote(ctx context.Context, source kbsync.Source) (kbsy
 	if !server.RelayID.Valid || uuidToString(server.RelayID) != source.RelayID {
 		return nil, errors.New("同步来源的中转站配置已变化")
 	}
-	caller := &docSyncToolCaller{h: h, source: source, adapter: request.Adapter, username: username, secret: secret}
+	caller := &docSyncToolCaller{h: h, source: source, adapter: request.Adapter, username: username, secret: secret, pat: pat}
 	return kbsync.NewRemote(source, caller)
 }
 
@@ -990,6 +1086,10 @@ type docSyncToolCaller struct {
 	adapter  string
 	username string
 	secret   string
+	// pat is a personal access token standing in for username/secret. The
+	// relay forwards it to the adapter, which authenticates the remote wiki
+	// with it directly.
+	pat string
 }
 
 func (c *docSyncToolCaller) CallTool(ctx context.Context, tool string, arguments map[string]any) (json.RawMessage, error) {
@@ -1007,7 +1107,7 @@ func (c *docSyncToolCaller) CallTool(ctx context.Context, tool string, arguments
 		Kind:          "mcp",
 		Operation:     "rpc",
 		Adapter:       c.adapter,
-		Auth:          relay.Auth{Mode: "personal", Username: c.username, Secret: c.secret},
+		Auth:          relay.Auth{Mode: "personal", Username: c.username, Secret: c.secret, PAT: c.pat},
 		ContentLength: int64(len(body)),
 	}
 	res, err := c.h.RelaySessions.Dispatch(ctx, c.source.WorkspaceID, c.source.RelayID, request, io.NopCloser(bytes.NewReader(body)))

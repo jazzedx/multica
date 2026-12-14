@@ -28,7 +28,12 @@ type WorkspaceMcpServerResponse struct {
 	WorkspaceID  string      `json:"workspace_id"`
 	Name         string      `json:"name"`
 	Transport    string      `json:"transport"`
-	Enabled      *bool       `json:"enabled,omitempty"`
+	// Adapter names the built-in relay adapter a `relay-adapter` entry runs
+	// (ones, ones-wiki, confluence, sonarqube). It is a routing label, not a
+	// credential — the client needs it to match an entry to a feature, which
+	// it cannot infer from the write-only config.
+	Adapter string `json:"adapter,omitempty"`
+	Enabled *bool  `json:"enabled,omitempty"`
 	// AgentCount is how many live agents the entry is assigned to. Only the
 	// workspace library listing reports it; per-agent responses omit it.
 	AgentCount *int64 `json:"agent_count,omitempty"`
@@ -75,12 +80,39 @@ func mcpTransportOf(entry json.RawMessage) string {
 	return "unknown"
 }
 
+// mcpAdapterOf reports the built-in relay adapter an entry runs. It is empty
+// for any other transport, so a caller can treat "" as "not an adapter".
+func mcpAdapterOf(config json.RawMessage) string {
+	var e struct {
+		Adapter string `json:"adapter"`
+	}
+	if json.Unmarshal(config, &e) != nil || mcpTransportOf(config) != "relay-adapter" {
+		return ""
+	}
+	switch e.Adapter {
+	case "ones", "ones-wiki", "confluence", "sonarqube":
+		return e.Adapter
+	}
+	return ""
+}
+
+// workspaceMcpServerAdapter opens a stored entry just far enough to name its
+// adapter; an entry that cannot be opened reports "".
+func (h *Handler) workspaceMcpServerAdapter(workspaceID, serverID pgtype.UUID, plain, sealed []byte) string {
+	config, err := h.workspaceMcpServerConfig(workspaceID, serverID, plain, sealed)
+	if err != nil {
+		return ""
+	}
+	return mcpAdapterOf(config)
+}
+
 func (h *Handler) workspaceMcpServerToResponse(server db.WorkspaceMcpServer) WorkspaceMcpServerResponse {
 	return WorkspaceMcpServerResponse{
 		ID:          uuidToString(server.ID),
 		WorkspaceID: uuidToString(server.WorkspaceID),
 		Name:        server.Name,
 		Transport:   h.workspaceMcpServerTransport(server),
+		Adapter:     h.workspaceMcpServerAdapter(server.WorkspaceID, server.ID, server.Config, server.ConfigSealed),
 		RelayID:     server.RelayID, PersonalAuth: server.PersonalAuth,
 		CreatedAt: timestampToString(server.CreatedAt),
 		UpdatedAt: timestampToString(server.UpdatedAt),
@@ -422,6 +454,7 @@ func (h *Handler) ListAgentMcpServers(w http.ResponseWriter, r *http.Request) {
 			WorkspaceID: uuidToString(row.WorkspaceID),
 			Name:        row.Name,
 			Transport:   h.agentMcpServerTransport(row),
+			Adapter:     h.workspaceMcpServerAdapter(row.WorkspaceID, row.ID, row.Config, row.ConfigSealed),
 			RelayID:     row.RelayID, PersonalAuth: row.PersonalAuth,
 			Enabled:   &enabled,
 			CreatedAt: timestampToString(row.CreatedAt),
@@ -606,6 +639,7 @@ func (h *Handler) writeAgentMcpServers(w http.ResponseWriter, r *http.Request, a
 			WorkspaceID: uuidToString(row.WorkspaceID),
 			Name:        row.Name,
 			Transport:   h.agentMcpServerTransport(row),
+			Adapter:     h.workspaceMcpServerAdapter(row.WorkspaceID, row.ID, row.Config, row.ConfigSealed),
 			RelayID:     row.RelayID, PersonalAuth: row.PersonalAuth,
 			Enabled:   &enabled,
 			CreatedAt: timestampToString(row.CreatedAt),

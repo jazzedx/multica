@@ -101,14 +101,13 @@
     "action": "從外部知識庫同步",
     "title": "從外部知識庫同步",
     "description": "把 Confluence 或 ONES Wiki 的頁面連同文字、圖片和附件鏡像到知識庫。單向同步：外部改動會同步進來，本機修改會被覆蓋。",
-    "connect_hint": "選擇頁面來源與連通它的中轉站，連線使用你自己的網域帳號。",
+    "connect_hint": "選擇頁面來源和連通它的中轉站，再輸入用於同步的個人存取權杖。",
     "provider": "來源",
     "provider_confluence": "Confluence",
     "provider_ones": "ONES Wiki",
     "mcp_server": "中轉站",
     "mcp_placeholder": "選擇中轉站",
-    "relay_ineligible": "需要 {{adapter}} 適配器並按成員登入",
-    "no_relay": "還沒有綁定中轉站的 MCP 資源。請先在設定 → MCP 中新增，並綁定中轉站。",
+    "no_relay": "目前工作區還沒有中轉站。請先在設定 → 中轉站中註冊並上線一台。",
     "connecting": "連線中…",
     "connected_as": "已連線 · {{account}}",
     "connect_failed": "連線失敗",
@@ -148,6 +147,14 @@
       "create": "無法新增同步來源",
       "run": "無法開始同步",
       "delete": "無法移除同步來源"
-    }
+    },
+    "token": "個人存取權杖",
+    "token_placeholder": "貼上個人存取權杖",
+    "token_hint": "只用於這次連線，與 Multica 設定中配置的網域帳號和密碼無關。",
+    "team": "ONES 團隊",
+    "team_placeholder": "團隊 UUID",
+    "verify": "驗證連線",
+    "verifying": "驗證中…",
+    "relay_missing_adapter": "該中轉站未配置 {{adapter}} 適配器"
   }
 }

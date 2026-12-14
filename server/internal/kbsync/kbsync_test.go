@@ -497,14 +497,14 @@ func TestListSpacesReadsBothProviders(t *testing.T) {
 		"confluence_sync_spaces": `{"username":"demo","spaces":[{"key":"RD","name":"R&D"},{"key":"NONAME","name":""}]}`,
 		"wiki_list_spaces":       `{"team":"t1","spaces":[{"id":"s1","title":"示例知识库","home_page_id":"p1"},{"id":"","title":"skip"}]}`,
 	}}
-	spaces, err := ListSpaces(context.Background(), caller, ProviderConfluence)
+	spaces, err := ListSpaces(context.Background(), caller, ProviderConfluence, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(spaces) != 2 || spaces[0].ID != "RD" || spaces[0].Name != "R&D" || spaces[1].Name != "NONAME" {
 		t.Fatalf("unexpected confluence spaces: %+v", spaces)
 	}
-	spaces, err = ListSpaces(context.Background(), caller, ProviderOnes)
+	spaces, err = ListSpaces(context.Background(), caller, ProviderOnes, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -517,11 +517,11 @@ func TestListSpacesReportsMissingStationTool(t *testing.T) {
 	caller := &fakeCaller{fail: map[string]error{
 		"confluence_sync_spaces": fmt.Errorf("MCP 调用失败：Unknown tool for this service"),
 	}}
-	_, err := ListSpaces(context.Background(), caller, ProviderConfluence)
+	_, err := ListSpaces(context.Background(), caller, ProviderConfluence, "")
 	if !errors.Is(err, ErrCapability) {
 		t.Fatalf("unknown tool should be reported as a capability error, got %v", err)
 	}
-	if _, err := ListSpaces(context.Background(), caller, Provider("gitlab")); !errors.Is(err, ErrUnsupportedProvider) {
+	if _, err := ListSpaces(context.Background(), caller, Provider("gitlab"), ""); !errors.Is(err, ErrUnsupportedProvider) {
 		t.Fatalf("unexpected provider should be refused, got %v", err)
 	}
 }

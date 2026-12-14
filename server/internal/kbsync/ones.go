@@ -59,6 +59,10 @@ func (r *onesRemote) Tree(ctx context.Context) ([]Node, error) {
 	if space := strings.TrimSpace(r.source.RemoteSpace); space != "" {
 		arguments["space_id"] = space
 	}
+	// ONES tokens name no team, so a token connection supplies one.
+	if team := strings.TrimSpace(r.source.Team); team != "" {
+		arguments["team"] = team
+	}
 	if root := strings.TrimSpace(r.source.RemoteRootID); root != "" {
 		arguments["parent_page_id"] = root
 	}

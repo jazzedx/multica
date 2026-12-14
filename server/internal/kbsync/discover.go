@@ -21,12 +21,12 @@ type Space struct {
 // ListSpaces asks the relay station which spaces the caller's domain account
 // can read. Confluence needs the confluence_sync_spaces tool; ONES uses
 // wiki_list_spaces, which every ones-wiki station already serves.
-func ListSpaces(ctx context.Context, caller ToolCaller, provider Provider) ([]Space, error) {
+func ListSpaces(ctx context.Context, caller ToolCaller, provider Provider, team string) ([]Space, error) {
 	switch provider {
 	case ProviderConfluence:
 		return listConfluenceSpaces(ctx, caller)
 	case ProviderOnes:
-		return listOnesSpaces(ctx, caller)
+		return listOnesSpaces(ctx, caller, team)
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedProvider, provider)
 	}
@@ -64,8 +64,12 @@ func listConfluenceSpaces(ctx context.Context, caller ToolCaller) ([]Space, erro
 	return spaces, nil
 }
 
-func listOnesSpaces(ctx context.Context, caller ToolCaller) ([]Space, error) {
-	raw, err := caller.CallTool(ctx, "wiki_list_spaces", map[string]any{})
+func listOnesSpaces(ctx context.Context, caller ToolCaller, team string) ([]Space, error) {
+	arguments := map[string]any{}
+	if strings.TrimSpace(team) != "" {
+		arguments["team"] = strings.TrimSpace(team)
+	}
+	raw, err := caller.CallTool(ctx, "wiki_list_spaces", arguments)
 	if err != nil {
 		if isUnknownTool(err) {
 			return nil, fmt.Errorf("%w: 中转站缺少 wiki_list_spaces", ErrCapability)

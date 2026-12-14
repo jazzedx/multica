@@ -102,14 +102,13 @@
     "action": "Sync from external wiki",
     "title": "Sync from an external knowledge base",
     "description": "Mirror pages from Confluence or ONES Wiki — text, images and attachments — into Docs. One-way: remote changes come in and local edits are overwritten.",
-    "connect_hint": "Choose where the pages come from and which relay station reaches it. The connection signs in with your own domain account.",
+    "connect_hint": "Choose the page source and the relay station that reaches it, then enter the personal access token to sync with.",
     "provider": "Source",
     "provider_confluence": "Confluence",
     "provider_ones": "ONES Wiki",
     "mcp_server": "Relay station",
     "mcp_placeholder": "Choose a relay station",
-    "relay_ineligible": "Needs the {{adapter}} adapter with per-member sign-in",
-    "no_relay": "No relay-bound MCP server yet. Add one in Settings → MCP and bind it to a relay station.",
+    "no_relay": "This workspace has no relay station yet. Register one in Settings → Relays and bring it online.",
     "connecting": "Connecting…",
     "connected_as": "Connected as {{account}}",
     "connect_failed": "Couldn't connect",
@@ -149,6 +148,14 @@
       "create": "Couldn't add the source",
       "run": "Couldn't start the sync",
       "delete": "Couldn't remove the source"
-    }
+    },
+    "token": "Personal access token",
+    "token_placeholder": "Paste a personal access token",
+    "token_hint": "Used only for this connection. It is separate from the domain account configured in Multica settings.",
+    "team": "ONES team",
+    "team_placeholder": "Team UUID",
+    "verify": "Verify connection",
+    "verifying": "Verifying…",
+    "relay_missing_adapter": "This station has no {{adapter}} adapter"
   }
 }

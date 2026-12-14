@@ -1131,10 +1131,20 @@ export class ApiClient {
   async listDocSyncSpaces(params: {
     provider: DocSyncProvider;
     mcpServerId: string;
+    /** Personal access token for this connection, used instead of the
+     *  workspace domain account. */
+    token?: string;
+    /** ONES team a token connection belongs to. */
+    team?: string;
   }): Promise<{ account: string; spaces: DocSyncRemoteSpace[] }> {
     const raw = await this.fetch<unknown>("/api/docs/sync/remote/spaces", {
       method: "POST",
-      body: JSON.stringify({ provider: params.provider, mcp_server_id: params.mcpServerId }),
+      body: JSON.stringify({
+        provider: params.provider,
+        mcp_server_id: params.mcpServerId,
+        ...(params.token ? { token: params.token } : {}),
+        ...(params.team ? { team: params.team } : {}),
+      }),
     });
     return parseWithFallback(raw, DocSyncRemoteSpacesSchema, { account: "", spaces: [] }, {
       endpoint: "POST /api/docs/sync/remote/spaces",
@@ -1146,6 +1156,9 @@ export class ApiClient {
     mcpServerId: string;
     spaceId: string;
     rootId?: string;
+    token?: string;
+    /** ONES team a token connection belongs to. */
+    team?: string;
   }): Promise<DocSyncRemoteNode[]> {
     const raw = await this.fetch<unknown>("/api/docs/sync/remote/tree", {
       method: "POST",
@@ -1154,6 +1167,8 @@ export class ApiClient {
         mcp_server_id: params.mcpServerId,
         space_id: params.spaceId,
         ...(params.rootId ? { root_id: params.rootId } : {}),
+        ...(params.token ? { token: params.token } : {}),
+        ...(params.team ? { team: params.team } : {}),
       }),
     });
     return parseWithFallback(raw, DocSyncRemoteTreeSchema, { nodes: [] }, {
