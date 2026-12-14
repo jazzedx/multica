@@ -18,6 +18,8 @@
     "requirements": "Requirement pipeline",
     "dev_pipeline": "R&D pipeline",
 
+
+    "workbench": "Nine-station workbench",
     "docs": "Docs"
   },
   "tab": {

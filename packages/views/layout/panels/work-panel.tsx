@@ -272,6 +272,12 @@ export function WorkPanel() {
                 active={isPathWithin(pathname, p.devPipeline())}
                 icon={<Workflow className="size-4" />}
               />
+              <PanelLink
+                href={p.workbench()}
+                label={t(($) => $.nav.workbench)}
+                active={isPathWithin(pathname, p.workbench())}
+                icon={<Workflow className="size-4" />}
+              />
             </PanelList>
           )}
 

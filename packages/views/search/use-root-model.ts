@@ -45,6 +45,7 @@ const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
   views: ["views", "saved", "filters", "视图", "筛选"],
   requirements: ["requirements", "pipeline", "需求", "流水线"],
   devPipeline: ["dev", "pipeline", "cockpit", "研发", "流水线", "驾驶舱"],
+  workbench: ["nine", "station", "workbench", "九工位", "工作台", "门禁"],
   projects: ["projects", "kanban", "项目"],
   autopilots: ["autopilot", "autopilots", "automation", "schedule", "cron", "webhook", "自动化", "定时"],
   agents: ["agents", "bots", "ai", "智能体"],

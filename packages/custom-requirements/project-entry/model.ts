@@ -65,3 +65,29 @@ export function requirementLabelIds(labels: readonly Label[]): string[] {
   const requirement = labels.find((label) => label.name === REQUIREMENT_LABEL_NAME);
   return requirement ? [requirement.id] : [];
 }
+
+/** The first station column: the structural mark of the nine-station workflow. */
+export const FIRST_STATION_KEY = "station_1";
+
+/** Only the workflow steps an entry needs to choose a creation status. */
+export interface WorkflowStatusSource {
+  steps: readonly { status_key: string }[];
+}
+
+/**
+ * The status a new root issue must be filed in for its project's workflow.
+ * The nine-station workflow has no `backlog` column, so filing there is rejected
+ * by the server; a station workflow starts at `station_1`, a normal workflow at
+ * its own first column. The fallback is only for a workspace with no workflows.
+ */
+export function initialWorkflowStatus(
+  workflow: WorkflowStatusSource | null | undefined,
+  fallback = "backlog",
+): string {
+  if (!workflow) return fallback;
+  return (
+    workflow.steps.find((step) => step.status_key === FIRST_STATION_KEY)?.status_key ??
+    workflow.steps[0]?.status_key ??
+    fallback
+  );
+}

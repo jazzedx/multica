@@ -18,6 +18,8 @@
     "requirements": "要件パイプライン",
     "dev_pipeline": "開発パイプライン",
 
+
+    "workbench": "9工程ワークベンチ",
     "docs": "ドキュメント"
   },
   "tab": {

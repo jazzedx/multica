@@ -18,6 +18,8 @@
     "requirements": "Pipeline des besoins",
     "dev_pipeline": "Pipeline R&D",
 
+
+    "workbench": "Atelier à neuf postes",
     "docs": "Documents"
   },
   "tab": {

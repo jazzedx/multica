@@ -210,6 +210,35 @@ slot: the launch logic, idempotency marker and copy live in the custom package,
 and the workbench address comes from `requirementWorkbench` in
 `packages/core/paths`.
 
+### Workspace-level workbench entry
+
+A second entry in the same package gives the nine-station workbench a stable
+workspace-level URL: `/{workspace}/workbench`, with no issue id in the path.
+`NineStationWorkbenchEntry` resolves the seeded station workflow (the one with
+`station_1`), the active project bound to it, and that project's root
+requirement, then renders the same `RequirementWorkbench` the collab route
+uses. It only navigates: a workspace that was never seeded, or a project with
+no root yet, sees an explicit message and a "创建根需求项" button rather than a
+silent implicit create. The pure resolution rules live in `workbench-model.ts`
+so they are testable without a DOM or query client.
+
+This entry shares the project page's launch semantics: both file a root issue
+at the project's workflow first column (`initialWorkflowStatus` in `model.ts`),
+never at a hardcoded `backlog` the station workflow has no column for. The two
+entries differ only in depth: the launch button is project-scoped, the sidebar
+link is workspace-scoped.
+
+Seams in upstream files (thin adapters, each re-apply after an upstream merge):
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/core/paths/paths.ts` | one `workbench()` builder beside `requirements`/`devPipeline` | Low. Own builder, no upstream counterpart. |
+| `packages/core/paths/route-icons.ts` | `workbench` in `NavLabelKey`, `WorkspacePageKey` and `WORKSPACE_PAGES` | Low. Type-level registration; omission fails typecheck. |
+| `packages/core/paths/spaces.ts` | `workbench: "work"` | Low. |
+| `packages/views/search/use-root-model.ts` | one keyword row for `workbench` | Low. `Record<WorkspacePageKey, …>` forces it. |
+| `packages/views/layout/panels/work-panel.tsx` | one `PanelLink` in the Work list | Low. |
+| `packages/views/locales/*/layout.json` | `nav.workbench` in all 9 locales | Low. |
+
 
 ## server/internal/custom/stationflow (CUST-7, nine-station pipeline)
 

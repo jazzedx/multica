@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCreateIssue } from "@multica/core/issues";
+import { issueWorkflowListOptions } from "@multica/core/issue-workflows";
 import { labelListOptions } from "@multica/core/labels/queries";
 import { projectDetailOptions } from "@multica/core/projects/queries";
 import { paths, useWorkspaceSlug } from "@multica/core/paths";
@@ -14,6 +15,7 @@ import { useNavigation } from "@multica/views/navigation";
 import { PIPELINE_ENTRY_COPY } from "./copy";
 import {
   findPipelineRootIssue,
+  initialWorkflowStatus,
   pipelineRootDescription,
   pipelineRootTitle,
   requirementLabelIds,
@@ -76,6 +78,9 @@ export function RequirementPipelineLaunchEntry({ projectId }: { projectId: strin
   const qc = useQueryClient();
   const project = useQuery(projectDetailOptions(wsId, projectId));
   const labels = useQuery(labelListOptions(wsId));
+  const workflows = useQuery(issueWorkflowListOptions(wsId));
+  const workflow =
+    workflows.data?.find((item) => item.id === project.data?.workflow_id) ?? null;
   const rootsKey = ["custom-requirements", "pipeline-roots", wsId, projectId] as const;
   const roots = useQuery({
     queryKey: rootsKey,
@@ -88,9 +93,13 @@ export function RequirementPipelineLaunchEntry({ projectId }: { projectId: strin
   const unavailable = !project.data || !slug;
   const state: PipelineLaunchState = pending
     ? "pending"
-    : project.isLoading || roots.isLoading || labels.isLoading || unavailable
+    : project.isLoading ||
+        roots.isLoading ||
+        labels.isLoading ||
+        workflows.isLoading ||
+        unavailable
       ? "loading"
-      : failure || project.isError || roots.isError
+      : failure || project.isError || roots.isError || workflows.isError
         ? "error"
         : "ready";
   const message = failure
@@ -99,7 +108,9 @@ export function RequirementPipelineLaunchEntry({ projectId }: { projectId: strin
       ? PIPELINE_ENTRY_COPY.projectFailed
       : roots.isError
         ? `${PIPELINE_ENTRY_COPY.rootsFailed}${errorMessage(roots.error)}`
-        : undefined;
+        : workflows.isError
+          ? `${PIPELINE_ENTRY_COPY.workflowsFailed}${errorMessage(workflows.error)}`
+          : undefined;
 
   async function launch() {
     if (!project.data || !slug || pending) return;
@@ -123,7 +134,9 @@ export function RequirementPipelineLaunchEntry({ projectId }: { projectId: strin
           projectTitle: project.data.title,
         }),
         project_id: projectId,
-        status: "backlog",
+        // The project's workflow decides the first column. A station-bound
+        // project has no backlog column, so a hardcoded backlog is rejected.
+        status: initialWorkflowStatus(workflow),
         label_ids: requirementLabelIds(labels.data ?? []),
       });
       await qc.invalidateQueries({ queryKey: rootsKey });

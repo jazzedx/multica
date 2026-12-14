@@ -8,6 +8,7 @@ export const PIPELINE_ENTRY_COPY = {
   loading: "正在确认…",
   failed: "启动失败：",
   rootsFailed: "无法确认是否已有根需求项：",
+  workflowsFailed: "无法确认项目工作流：",
   projectFailed: "项目尚未加载，无法启动需求流水线。",
   separator: "：",
 } as const;

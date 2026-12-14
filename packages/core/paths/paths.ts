@@ -112,6 +112,10 @@ function workspaceScoped(slug: string) {
       `${ws}/requirements/collab/${encode(issueId)}`,
     // Custom R&D pipeline cockpit (fork), same arrangement as `requirements`.
     devPipeline: () => `${ws}/dev-pipeline`,
+    // Entry to the nine-station workbench (fork): resolves the seeded
+    // station project's root requirement instead of carrying an issue id in
+    // the URL, so the sidebar link has a stable destination in every workspace.
+    workbench: () => `${ws}/workbench`,
     runtimes: () => `${ws}/runtimes`,
     runtimeDetail: (id: string) => `${ws}/runtimes/${encode(id)}`,
     runtimeSettings: (machineId: string, runtimeId: string) =>

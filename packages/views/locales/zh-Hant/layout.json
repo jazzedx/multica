@@ -18,6 +18,8 @@
     "requirements": "需求流水線",
     "dev_pipeline": "研發流水線",
 
+
+    "workbench": "九工位工作台",
     "docs": "知識庫"
   },
   "tab": {

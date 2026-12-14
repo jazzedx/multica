@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Label } from "@multica/core/types";
 import {
   findPipelineRootIssue,
+  initialWorkflowStatus,
   isPipelineRootIssue,
   pipelineRootDescription,
   pipelineRootMarker,
@@ -94,5 +95,31 @@ describe("requirementLabelIds", () => {
 
   it("returns no labels for a workspace that was never seeded", () => {
     expect(requirementLabelIds([])).toEqual([]);
+  });
+});
+
+describe("initialWorkflowStatus", () => {
+  it("files a station root at station_1, not at the backlog the workflow has no column for", () => {
+    expect(
+      initialWorkflowStatus({
+        steps: [
+          { status_key: "station_1" },
+          { status_key: "gate_1" },
+          { status_key: "station_2" },
+        ],
+      }),
+    ).toBe("station_1");
+  });
+
+  it("uses the first column of a normal workflow", () => {
+    expect(initialWorkflowStatus({ steps: [{ status_key: "todo" }, { status_key: "done" }] })).toBe(
+      "todo",
+    );
+  });
+
+  it("falls back to backlog only when the workflow is unknown or empty", () => {
+    expect(initialWorkflowStatus(null)).toBe("backlog");
+    expect(initialWorkflowStatus(undefined, "todo")).toBe("todo");
+    expect(initialWorkflowStatus({ steps: [] })).toBe("backlog");
   });
 });

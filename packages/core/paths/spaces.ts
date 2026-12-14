@@ -40,6 +40,8 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
   requirements: "work",
   // The R&D pipeline cockpit (custom) sits with Work for the same reason.
   "dev-pipeline": "work",
+  // The nine-station workbench (custom) is another Work destination.
+  workbench: "work",
   // The workspace overview boards (agent relationships / squads / tasks).
   overview: "boards",
   agents: "team",

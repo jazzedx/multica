@@ -57,6 +57,7 @@ export type NavLabelKey =
   | "views"
   | "requirements"
   | "dev_pipeline"
+  | "workbench"
   | "autopilots"
   | "agents"
   | "squads"
@@ -78,6 +79,7 @@ export type WorkspacePageKey =
   | "views"
   | "requirements"
   | "devPipeline"
+  | "workbench"
   | "autopilots"
   | "agents"
   | "squads"
@@ -111,6 +113,7 @@ export const WORKSPACE_PAGES: Record<WorkspacePageKey, WorkspacePage> = {
   views: { segment: "views", icon: "Layers", navKey: "views" },
   requirements: { segment: "requirements", icon: "Workflow", navKey: "requirements" },
   devPipeline: { segment: "dev-pipeline", icon: "Workflow", navKey: "dev_pipeline" },
+  workbench: { segment: "workbench", icon: "Workflow", navKey: "workbench" },
   autopilots: { segment: "autopilots", icon: "Zap", navKey: "autopilots" },
   agents: { segment: "agents", icon: "Bot", navKey: "agents" },
   squads: { segment: "squads", icon: "Users", navKey: "squads" },

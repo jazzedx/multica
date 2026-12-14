@@ -1,10 +1,11 @@
 /**
- * The project detail page's requirement pipeline launch entry (MULT-41).
- * The page-level container is the only export: it reads the project's root
- * requirement and creates it when missing.
+ * Requirement pipeline entries: the project detail page's launch button
+ * (MULT-41) and the workspace-level nine-station workbench link. Both resolve
+ * the same root requirement; the sidebar entry only navigates, never seeds.
  */
 export { RequirementPipelineLaunchEntry, PipelineLaunchButton } from "./launch";
 export type { PipelineLaunchButtonProps, PipelineLaunchState } from "./launch";
+export { NineStationWorkbenchEntry } from "./workbench";
 export {
   PIPELINE_ROOT_MARKER,
   findPipelineRootIssue,
