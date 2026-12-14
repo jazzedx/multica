@@ -338,7 +338,7 @@ describe("WorkPanel pipeline entry", () => {
   it("lights the single entry on the workbench route", () => {
     renderPanel("/acme/workbench", [], [PROJECT]);
 
-    const entry = screen.getByRole("link", { name: "Nine-station workbench" });
+    const entry = screen.getByRole("link", { name: "Unified R&D pipeline" });
     expect(entry).toHaveAttribute("href", "/acme/workbench");
     expect(entry).toHaveAttribute("aria-current", "page");
   });
