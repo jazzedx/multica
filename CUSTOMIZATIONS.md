@@ -186,7 +186,9 @@ these seams stay additive. The requirement vocabulary (`需求`, `来源:*`,
 `需求池`, the property names) is defined once in `requirementmgmt` and mirrored
 in `packages/custom-requirements/model.ts`, and the nine-station workflow's
 name is defined once in `stationflow` and mirrored there as
-`STATION_WORKFLOW_NAME` — change both sides together.
+`STATION_WORKFLOW_NAME` — change both sides together. The unified workflow's
+name is defined once in `unifiedpipeline` as `WorkflowName`; the unified stage
+model must mirror it as `UNIFIED_WORKFLOW_NAME` — change both sides together.
 
 ### Project-bound pipeline launch (MULT-41)
 
@@ -457,3 +459,48 @@ Seams in upstream files:
 commit and nothing else — `merge_commit_sha` appears nowhere outside one GitLab
 webhook test fixture. Fork UI that wants "the final merge SHA" has to say what
 it is actually showing rather than label the head SHA that way.
+
+
+## server/internal/custom/unifiedpipeline (CUST-11, unified full-chain pipeline)
+
+The one full-chain R&D pipeline a new workspace opens onto: a single
+`IssueWorkflow` that runs from customer research through knowledge capture, in
+the same workspace as the two legacy lines (CUST-7, CUST-8) until they retire.
+It is built on the nine-station base — agent station alternating with person
+gate, G1-G9 human gates — and appends an archive block. The four stage blocks
+the UI will fold into are groups of this workflow's column keys, not separate
+workflows.
+
+Seeding creates, per workspace:
+
+- 22 status columns: `station_1`…`station_9` (`started`, blue) alternating with
+  `gate_1`…`gate_9` (`started`, grey), then `released` (`done`, green), then
+  `archive_summary` (`started`, purple), `archive_confirm` (`started`, grey) and
+  `archived` (`done`, green). The nine-station keys are shared with CUST-7 so
+  agents and statuses are reused and a backfill maps old rows by key.
+- 10 agents: the nine station agents plus `Archivist`, which drafts and files
+  the archive doc. Station instructions are a condensed form of the same
+  station roles in CUST-7.
+- One workflow, `统一研发流水线`, whose steps alternate agent column and member
+  column and end on the agent terminal `archived`. The trailing agent column is
+  required: `gateIndexesOf` in `packages/custom-requirements/collab/workflow.ts`
+  reads a member-handled column as a gate only when an agent handles the column
+  after it, and `pipeline.Validate` rejects a person column that ends the chain.
+- One project, `统一研发流水线`, bound to that workflow. `project.workflow_id` is
+  how an issue finds its flow.
+
+Seeding is data, not copied logic: a `pipeline.Declaration` is built here and
+handed to `server/internal/custom/pipeline/`, which validates it and writes it
+with the same key-or-name idempotency, status-catalog lock and archived-row
+reuse as CUST-7 and CUST-8. `unifiedpipeline` imports `pipeline`, never the
+reverse, so the dependency graph stays acyclic.
+
+The workflow name is defined once here as `WorkflowName`; the unified stage
+model must mirror it as `UNIFIED_WORKFLOW_NAME` — change both sides together.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/workspace.go` | one guarded call to `h.seedUnifiedPipeline(...)` after `seedDevPipeline`, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the two legacy seed calls (all three take the same status-catalog lock). |
+| `server/internal/handler/unified_pipeline_seed.go` | thin adapter only: the `unifiedpipeline.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
