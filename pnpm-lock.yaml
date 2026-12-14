@@ -348,6 +348,9 @@ importers:
       '@multica/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@multica/custom-requirements':
+        specifier: workspace:*
+        version: link:../../packages/custom-requirements
       '@multica/ee':
         specifier: workspace:*
         version: link:../../packages/ee

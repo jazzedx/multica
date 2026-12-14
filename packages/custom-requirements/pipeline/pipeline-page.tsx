@@ -45,7 +45,7 @@ const PRIORITIES: IssuePriority[] = ["urgent", "high", "medium", "low", "none"];
 /**
  * Starts a requirement: a research brief doc, the requirement issue that
  * carries it, and the workbench that runs it. The issue is filed under a
- * project bound to the nine-station workflow and starts in that workflow's
+ * project bound to the unified workflow and starts in that workflow's
  * first column, so the flow a person lands on is the flow the platform seeded.
  */
 export function RequirementPipelinePage() {

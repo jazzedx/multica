@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { DocFolder, DocTree, IssueWorkflow, IssueWorkflowStep } from "@multica/core/types";
-import { STATION_WORKFLOW_NAME } from "../model";
+import { UNIFIED_WORKFLOW_NAME } from "../model";
 import {
   briefDocContent,
   pipelineIssueDescription,
@@ -42,7 +42,7 @@ function workflow(over: Partial<IssueWorkflow> = {}): IssueWorkflow {
   return {
     id: "wf-station",
     workspace_id: "ws-1",
-    name: STATION_WORKFLOW_NAME,
+    name: UNIFIED_WORKFLOW_NAME,
     description: "",
     is_default: false,
     owner_id: "user-1",
@@ -133,7 +133,18 @@ describe("stationTarget", () => {
     });
   });
 
-  it("resolves nothing when the workspace has no nine-station workflow", () => {
+  it("resolves the target when a new workspace has only the unified workflow", () => {
+    const seeded = workflow({ id: "wf-unified", project_ids: ["project-unified"] });
+    expect(
+      stationTarget([seeded], [{ id: "project-unified", workflow_id: seeded.id }]),
+    ).toEqual({
+      workflowId: "wf-unified",
+      projectId: "project-unified",
+      initialStatus: "station_1",
+    });
+  });
+
+  it("resolves nothing when the workspace has no unified workflow", () => {
     const other = workflow({ id: "wf-other", name: "别的流程" });
     expect(stationTarget([other], [{ id: "p-1", workflow_id: "wf-other" }])).toBeNull();
     expect(stationTarget([], [])).toBeNull();

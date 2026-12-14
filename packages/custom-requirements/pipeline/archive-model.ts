@@ -50,11 +50,11 @@ const STAGE_LABELS: Readonly<Record<string, string>> = {
 export interface ArchiveRequirementTree {
   /** The root requirement: the single status spine of the run. */
   root: Issue;
-  /** 一级特性: issues parented to the root. */
+  /** First-level features: issues parented to the root. */
   features: readonly Issue[];
-  /** 二级需求: issues parented to a feature. */
+  /** Second-level requirements: issues parented to a feature. */
   requirements: readonly Issue[];
-  /** 实现任务: issues parented to a requirement. */
+  /** Implementation tasks: issues parented to a requirement. */
   tasks: readonly Issue[];
 }
 
@@ -71,7 +71,7 @@ export interface ArchiveDocInput {
   artifacts: readonly StepArtifact[];
   /** Approved gate ids read from the root issue's comments (`gate_1`..`gate_9`, `archive_confirm`). */
   approvedGates: readonly string[];
-  /** PRD body; acceptance criteria are parsed from its 验收标准 section. */
+  /** PRD body; acceptance criteria are parsed from its 验收标准 (acceptance criteria) section. */
   prdContent?: string | null;
 }
 
