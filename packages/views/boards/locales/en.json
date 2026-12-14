@@ -35,10 +35,51 @@
     },
     "drawer": {
       "duration_title": "Time breakdown",
-      "relay_title": "Workflow progress",
+      "duration_summary": "{{elapsed}} elapsed · {{pct}}% agent work",
+      "relay_title": "Step progress",
+      "steps_summary": "{{total}} steps · {{done}} done",
+      "steps_summary_failed": "{{total}} steps · {{done}} done · failed at step {{at}}",
+      "step_done": "Done",
+      "step_fail": "Failed",
+      "step_wait": "Awaiting you",
+      "step_cur": "In progress",
+      "step_skip": "Skipped",
+      "step_todo": "Not started",
+      "timeline_title": "Timeline",
+      "timeline_span": "{{from}} – now",
+      "gap": {
+        "queue": "Queued",
+        "runtime": "Waiting for runtime",
+        "human": "Awaiting confirmation",
+        "failed": "Waiting after failure"
+      },
+      "runs_title": "Relay log",
+      "runs_summary": "{{total}} steps · {{human}} by a person",
+      "col_executor": "Executor",
+      "col_start": "Start",
+      "col_duration": "Duration",
+      "col_result": "Outcome",
+      "run_done": "Done",
+      "run_failed": "Failed",
+      "run_running": "Running",
+      "run_queued": "Queued",
       "no_runs": "No runs in the current snapshot.",
-      "timeline_hint": "Full relay timeline and reviews live on the issue page.",
-      "open_issue": "Open issue"
+      "meta_requester": "Requester {{name}}",
+      "meta_manual": "Created manually",
+      "open_issue": "Open issue",
+      "action_view_session": "View conversation",
+      "action_retry": "Retry failed run",
+      "action_handoff": "Hand off to a person",
+      "action_confirm": "Approve",
+      "action_return": "Send back",
+      "confirm_ok": "Confirm",
+      "confirm_cancel": "Cancel",
+      "confirm_approve_title": "Approve?",
+      "confirm_approve_body": "The issue will move to \"{{status}}\".",
+      "confirm_return_title": "Send back?",
+      "confirm_return_body": "The issue will move back to \"{{status}}\".",
+      "action_reassign": "Reassign to an online runtime",
+      "action_cancel_run": "Cancel run"
     },
     "empty_filtered": "No tasks match the current filters.",
     "empty_clear": "Clear filters",
@@ -86,6 +127,68 @@
       "sync": "GitLab sync",
       "confirm": "Awaiting you"
     },
+    "page_meta": "Cross-project stats · workflow and collaboration window filters are above · delivery board for iterations (planned)",
+    "mine": {
+      "aria": "Needs my attention",
+      "title": "Needs my attention",
+      "confirm": "Awaiting my OK",
+      "confirm_hint": "You are the requester at a workflow sign-off step. Confirm on the issue—not just a comment.",
+      "failed": "Failed or blocked",
+      "failed_hint": "You are the requester and the issue has a failed run or is blocked.",
+      "filter_group": "Filter by category",
+      "mention": "Comments @me",
+      "mention_hint": "Someone @mentioned you in discussion. Separate from “Awaiting my OK”.",
+      "mention_preview": "{{actor}}: {{text}}",
+      "workspace_ctx": "All tasks: awaiting confirmation {{confirm}} · failed runs {{failed}} · blocked {{blocked}}",
+      "workspace_ctx_hint": "Open tasks in the collaboration snapshot; not the same as the「Needs me」counts on the left",
+      "collapse": "Collapse",
+      "expand": "Show {{count}}",
+      "empty": "Nothing needs your attention right now."
+    },
+    "kpi": {
+      "aria": "Overview",
+      "wip": "In progress",
+      "work_pct": "Work %",
+      "avg": "Avg elapsed",
+      "done7": "Done (snapshot)",
+      "stale": "Over 2 days",
+      "wip_tip": "Open tasks in the selected workflow scope",
+      "work_pct_tip": "Agent work time as a share of elapsed time on in-progress tasks",
+      "avg_tip": "Average elapsed time on in-progress tasks (collaboration snapshot)",
+      "done7_tip": "Tasks marked done in the current snapshot",
+      "stale_tip": "In-progress tasks with no activity for 48+ hours"
+    },
+    "workflow": {
+      "label": "Workflow",
+      "all": "All workflows",
+      "all_hint": "Roll up as unstarted, started, and done",
+      "unknown": "Unknown workflow",
+      "menu_title": "Stats scope",
+      "step_count": "{{count}} steps",
+      "default_badge": "Default"
+    },
+    "flow": {
+      "title": "Time in step",
+      "cap_all": "By status category: unstarted, started, done",
+      "cap_workflow": "{{name}} · {{count}} steps",
+      "col_step": "Step",
+      "col_wip": "WIP",
+      "col_avg": "Avg dwell",
+      "col_max": "Longest",
+      "col_stale": "Over 2 days",
+      "done_window": "{{count}} done in window",
+      "category": {
+        "unstarted": "Unstarted",
+        "started": "Started",
+        "done": "Done"
+      }
+    },
+    "stale": {
+      "title": "Stalled tasks",
+      "cap": "No progress for 2+ days; longest waits first",
+      "empty": "No stalled tasks in this scope.",
+      "pager_label": "Stalled task pages"
+    },
     "list": {
       "col_task": "Task",
       "col_stage": "Stage",
@@ -106,6 +209,7 @@
       "next": "Next"
     },
     "stats": {
+      "legend_title": "Duration legend",
       "group_label": "Group by",
       "groups": {
         "req": "Requirement",
@@ -113,6 +217,7 @@
         "iter": "Iteration",
         "requester": "Requester"
       },
+      "duration_pager_label": "Duration analysis pages",
       "trend_title": "Delivery trend",
       "trend_cap": "Completed and failed runs per day (last 7 days)",
       "trend_day_tip": "{{completed}} completed · {{failed}} failed",
@@ -151,7 +256,6 @@
       "legend_runtime": "Waiting for runtime",
       "legend_queue": "Queued",
       "split_aria": "Agent {{agent}}, people {{human}}, runtime {{runtime}}, queue {{queue}}",
-      "snapshot_note": "From the current collaboration snapshot; people-wait time uses status-change history (requires issue_durations from the API).",
       "partial_group": "Squad and iteration grouping needs project and label fields from the stats API.",
       "unassigned_group": "Unassigned",
       "group_footer": "{{count}} requirements · longest {{span}}"
