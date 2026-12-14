@@ -47,11 +47,11 @@ describe("boardViewSearch", () => {
     expect(boardViewSearch("task", "panel")).toBe("");
   });
 
-  it("includes view and tab when needed", () => {
+  it("includes view when needed", () => {
     expect(boardViewSearch("pipeline")).toBe("?view=pipeline");
     expect(pipelineBoardSearch()).toBe("?view=pipeline");
     expect(boardViewSearch("ops")).toBe("?view=ops");
-    expect(boardViewSearch("task", "list")).toBe("?tab=list");
+    expect(boardViewSearch("task", "list")).toBe("");
     expect(boardViewSearch("task", "panel", { issueId: "a", filter: "confirm" })).toBe(
       "?filter=confirm&issue=a",
     );
@@ -72,7 +72,7 @@ describe("taskFilterFromParam", () => {
 describe("taskBoardSearch", () => {
   it("links to task board", () => {
     expect(taskBoardSearch()).toBe("");
-    expect(taskBoardSearch("list")).toBe("?tab=list");
+    expect(taskBoardSearch("list")).toBe("");
   });
 });
 

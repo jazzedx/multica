@@ -81,7 +81,6 @@ export function boardViewSearch(view: BoardView, tab?: TaskTab, taskOpts?: TaskB
   const params = new URLSearchParams();
   if (view !== DEFAULT_BOARD_VIEW) params.set(BOARD_VIEW_PARAM, view);
   if (view === "task") {
-    if (tab && tab !== DEFAULT_TASK_TAB) params.set(TASK_TAB_PARAM, tab);
     if (taskOpts?.filter && taskOpts.filter !== DEFAULT_TASK_FILTER) {
       params.set(TASK_FILTER_PARAM, taskOpts.filter);
     }
@@ -109,6 +108,6 @@ export function opsBoardSearch(): string {
 }
 
 /** Deep link to the task board (replaces the old squad run graph link). */
-export function taskBoardSearch(tab: TaskTab = DEFAULT_TASK_TAB, opts?: TaskBoardSearchOpts): string {
-  return boardViewSearch("task", tab, opts);
+export function taskBoardSearch(_tab?: TaskTab, opts?: TaskBoardSearchOpts): string {
+  return boardViewSearch("task", undefined, opts);
 }
