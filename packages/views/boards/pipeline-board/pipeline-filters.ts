@@ -48,7 +48,7 @@ export function usePipelineFilters() {
     nav.replace(search ? `${nav.pathname}?${search}` : nav.pathname);
   };
 
-  let dayCount: PipelineDayCount = 30;
+  let dayCount: PipelineDayCount = 7;
   let sinceDate: string;
   let untilDate: string;
   let range: { since: string; until: string };
@@ -76,7 +76,7 @@ export function usePipelineFilters() {
     }
   } else {
     const parsed = Number(daysParam);
-    dayCount = (PRESET_DAYS.has(parsed) ? parsed : 30) as PipelineDayCount;
+    dayCount = (PRESET_DAYS.has(parsed) ? parsed : 7) as PipelineDayCount;
     untilDate = todayInTz(viewTZ);
     sinceDate = shiftCalendarDay(untilDate, -(dayCount - 1));
     range = localCalendarDayRange(sinceDate, untilDate);
