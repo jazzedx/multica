@@ -43,7 +43,6 @@ func (r *onesRemote) Tree(ctx context.Context) ([]Node, error) {
 	if err := json.Unmarshal(raw, &reply); err != nil {
 		return nil, fmt.Errorf("%s returned an unreadable reply: %w", ActionTree, err)
 	}
-	rootID := strings.TrimSpace(r.source.RemoteRootID)
 	nodes := make([]Node, 0, len(reply.Nodes))
 	for _, entry := range reply.Nodes {
 		id := strings.TrimSpace(entry.ID)
@@ -51,11 +50,9 @@ func (r *onesRemote) Tree(ctx context.Context) ([]Node, error) {
 			continue
 		}
 		parent := strings.TrimSpace(entry.ParentID)
+		// A page that names itself as parent is a root of the returned tree.
 		if parent == id {
 			parent = ""
-		}
-		if rootID != "" && parent == rootID {
-			parent = rootID
 		}
 		nodes = append(nodes, Node{ID: id, ParentID: parent, Title: strings.TrimSpace(entry.Title), UpdatedAt: parseRemoteTime(entry.UpdatedAt)})
 	}
