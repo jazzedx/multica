@@ -39,6 +39,7 @@ import {
 } from "../model";
 import { FlowDiagram } from "./flow-diagram";
 import { PIPELINE_COPY } from "./copy";
+import { PipelineScrollArea } from "./scroll-shell";
 import {
   DESIGN_FOLDER_TITLE,
   briefDocContent,
@@ -179,7 +180,7 @@ export function RequirementPipelinePage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 sm:p-6">
+    <PipelineScrollArea>
       <FlowDiagram state={emptyState} />
 
       <Card className="shadow-none">
@@ -356,6 +357,6 @@ export function RequirementPipelinePage() {
           ) : null}
         </CardContent>
       </Card>
-    </div>
+    </PipelineScrollArea>
   );
 }
