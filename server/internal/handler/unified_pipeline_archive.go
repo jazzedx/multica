@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"log/slog"
-	"strconv"
 
 	"github.com/multica-ai/multica/server/internal/custom/unifiedpipeline"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
@@ -40,13 +39,13 @@ func (h *Handler) archiveUnifiedPipelineTerminal(ctx context.Context, prev, issu
 		return
 	}
 	created, err := unifiedpipeline.ArchiveOnTerminal(ctx, unifiedArchiveStarter{h}, unifiedpipeline.ArchiveInput{
-		WorkspaceID:     issue.WorkspaceID,
-		PrevStatus:      prev.Status,
-		Issue:           issue,
-		WorkflowName:    def.Name,
-		IssueIdentifier: h.getIssuePrefix(ctx, issue.WorkspaceID) + "-" + strconv.Itoa(int(issue.Number)),
-		AuthorType:      actorType,
-		AuthorID:        authorID,
+		WorkspaceID:  issue.WorkspaceID,
+		PrevStatus:   prev.Status,
+		Issue:        issue,
+		WorkflowName: def.Name,
+		IssuePrefix:  h.getIssuePrefix(ctx, issue.WorkspaceID),
+		AuthorType:   actorType,
+		AuthorID:     authorID,
 	})
 	if err != nil {
 		slog.Warn("unified pipeline: archive doc failed",

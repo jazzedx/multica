@@ -120,7 +120,7 @@ func (t *fakeArchiveTransactor) Commit(context.Context) error   { t.commits++; r
 func (t *fakeArchiveTransactor) Rollback(context.Context) error { t.rollbacks++; return nil }
 
 func archiveTestIssue(id, title, status string) db.Issue {
-	return db.Issue{ID: util.MustParseUUID(id), Title: title, Status: status}
+	return db.Issue{ID: util.MustParseUUID(id), Title: title, Status: status, Number: 100}
 }
 
 func archiveTestStore() *fakeArchiveStore {
@@ -138,13 +138,13 @@ func archiveTestStore() *fakeArchiveStore {
 
 func archiveTestInput(issue db.Issue, prev string) ArchiveInput {
 	return ArchiveInput{
-		WorkspaceID:     issue.WorkspaceID,
-		PrevStatus:      prev,
-		Issue:           issue,
-		WorkflowName:    WorkflowName,
-		IssueIdentifier: "MUL-100",
-		AuthorType:      "member",
-		AuthorID:        util.MustParseUUID("00000000-0000-0000-0000-000000000099"),
+		WorkspaceID:  issue.WorkspaceID,
+		PrevStatus:   prev,
+		Issue:        issue,
+		WorkflowName: WorkflowName,
+		IssuePrefix:  "MUL",
+		AuthorType:   "member",
+		AuthorID:     util.MustParseUUID("00000000-0000-0000-0000-000000000099"),
 	}
 }
 
@@ -160,6 +160,10 @@ func TestArchiveOnTerminalCreatesOneDocWithConfiguredFolder(t *testing.T) {
 			Valid: true,
 		},
 	}}
+	feature := archiveTestIssue("00000000-0000-0000-0000-000000000012", "报表配置", "backlog")
+	feature.Number = 101
+	feature.ParentIssueID = util.MustParseUUID("00000000-0000-0000-0000-000000000099")
+	store.children[util.UUIDToString(root.ID)] = []db.Issue{feature}
 	starter := &fakeArchiveTransactor{store: store}
 
 	created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ArchiveConfirmKey))
@@ -178,6 +182,10 @@ func TestArchiveOnTerminalCreatesOneDocWithConfiguredFolder(t *testing.T) {
 	}
 	if !strings.Contains(doc.Content, "| G1 材料确认 | 已签 |") || !strings.Contains(doc.Content, "| G2 范围确认 | 未签 |") {
 		t.Fatalf("gate approvals missing from content:\n%s", doc.Content)
+	}
+	if !strings.Contains(doc.Content, "- 需求项：[MUL-100](mention://issue/MUL-100)") ||
+		!strings.Contains(doc.Content, "  - MUL-101 未挂在根需求项下") {
+		t.Fatalf("issue identifiers missing from content:\n%s", doc.Content)
 	}
 	if len(store.createdFolders) != 2 {
 		t.Fatalf("created %d folders, want parent and child", len(store.createdFolders))

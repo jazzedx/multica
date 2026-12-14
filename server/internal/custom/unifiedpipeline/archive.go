@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -51,13 +52,13 @@ type Transactor interface {
 // ArchiveInput describes the issue write that may have entered the terminal
 // column. The upstream adapter supplies the workflow name and identifier.
 type ArchiveInput struct {
-	WorkspaceID     pgtype.UUID
-	PrevStatus      string
-	Issue           db.Issue
-	WorkflowName    string
-	IssueIdentifier string
-	AuthorType      string
-	AuthorID        pgtype.UUID
+	WorkspaceID  pgtype.UUID
+	PrevStatus   string
+	Issue        db.Issue
+	WorkflowName string
+	IssuePrefix  string
+	AuthorType   string
+	AuthorID     pgtype.UUID
 }
 
 const (
@@ -195,10 +196,10 @@ func prdContent(ctx context.Context, q ArchiveStore, wsID pgtype.UUID, root db.I
 	return doc.Content
 }
 
-func archiveIssueFromDB(issue db.Issue, categories map[string]string) ArchiveIssue {
+func archiveIssueFromDB(issue db.Issue, categories map[string]string, prefix string) ArchiveIssue {
 	return ArchiveIssue{
 		ID:             util.UUIDToString(issue.ID),
-		Identifier:     "",
+		Identifier:     prefix + "-" + strconv.Itoa(int(issue.Number)),
 		Title:          issue.Title,
 		ParentID:       util.UUIDToString(issue.ParentIssueID),
 		Status:         issue.Status,
@@ -206,27 +207,26 @@ func archiveIssueFromDB(issue db.Issue, categories map[string]string) ArchiveIss
 	}
 }
 
-func loadArchiveTree(ctx context.Context, q ArchiveStore, root db.Issue, categories map[string]string, identifier string) (ArchiveRequirementTree, error) {
-	tree := ArchiveRequirementTree{Root: archiveIssueFromDB(root, categories)}
-	tree.Root.Identifier = identifier
+func loadArchiveTree(ctx context.Context, q ArchiveStore, root db.Issue, categories map[string]string, prefix string) (ArchiveRequirementTree, error) {
+	tree := ArchiveRequirementTree{Root: archiveIssueFromDB(root, categories, prefix)}
 	features, err := q.ListChildIssues(ctx, root.ID)
 	if err != nil {
 		return tree, fmt.Errorf("list archive features: %w", err)
 	}
 	for _, feature := range features {
-		tree.Features = append(tree.Features, archiveIssueFromDB(feature, categories))
+		tree.Features = append(tree.Features, archiveIssueFromDB(feature, categories, prefix))
 		requirements, err := q.ListChildIssues(ctx, feature.ID)
 		if err != nil {
 			return tree, fmt.Errorf("list archive requirements: %w", err)
 		}
 		for _, requirement := range requirements {
-			tree.Requirements = append(tree.Requirements, archiveIssueFromDB(requirement, categories))
+			tree.Requirements = append(tree.Requirements, archiveIssueFromDB(requirement, categories, prefix))
 			tasks, err := q.ListChildIssues(ctx, requirement.ID)
 			if err != nil {
 				return tree, fmt.Errorf("list archive tasks: %w", err)
 			}
 			for _, task := range tasks {
-				tree.Tasks = append(tree.Tasks, archiveIssueFromDB(task, categories))
+				tree.Tasks = append(tree.Tasks, archiveIssueFromDB(task, categories, prefix))
 			}
 		}
 	}
@@ -328,7 +328,7 @@ func ArchiveOnTerminal(ctx context.Context, starter Transactor, in ArchiveInput)
 		categories[status.Key] = status.Category
 	}
 
-	tree, err := loadArchiveTree(ctx, store, in.Issue, categories, in.IssueIdentifier)
+	tree, err := loadArchiveTree(ctx, store, in.Issue, categories, in.IssuePrefix)
 	if err != nil {
 		return false, err
 	}
