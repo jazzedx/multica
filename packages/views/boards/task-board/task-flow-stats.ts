@@ -7,6 +7,7 @@ import {
   flowStatRows,
   rowsAtFlowRow,
   type FlowStatRow,
+  type IssueProjectLookup,
   type WorkflowScope,
 } from "./task-board-scope";
 import { waitMsSince } from "./task-board-format";
@@ -48,8 +49,9 @@ export function buildFlowMetrics(
   workflows: readonly IssueWorkflow[] | undefined,
   projects: readonly Pick<Project, "id" | "workflow_id">[] | undefined,
   nowIso: string,
+  projectIdOf?: IssueProjectLookup,
 ): FlowMetricsRow[] {
-  const taskRows = filteredTaskRows(index, scope, workflows, projects);
+  const taskRows = filteredTaskRows(index, scope, workflows, projects, projectIdOf);
   const inProgress = taskRows.filter(
     (r) => r.issue.status !== "backlog" && r.issue.status_category !== "done" && r.issue.status !== "cancelled",
   );
@@ -76,7 +78,7 @@ export function buildFlowMetrics(
       maxElapsedMs,
       returns: atStep.reduce((n, r) => n + r.failedRuns, 0),
       staleCount,
-      doneLast7: flow.isDone ? countDoneInWindow(index, scope, workflows, projects) : null,
+      doneLast7: flow.isDone ? countDoneInWindow(index, scope, workflows, projects, projectIdOf) : null,
     };
   });
 }
@@ -86,9 +88,11 @@ function countDoneInWindow(
   scope: WorkflowScope,
   workflows: readonly IssueWorkflow[] | undefined,
   projects: readonly Pick<Project, "id" | "workflow_id">[] | undefined,
+  projectIdOf?: IssueProjectLookup,
 ): number {
-  return filteredTaskRows(index, scope, workflows, projects).filter((r) => r.issue.status_category === "done")
-    .length;
+  return filteredTaskRows(index, scope, workflows, projects, projectIdOf).filter(
+    (r) => r.issue.status_category === "done",
+  ).length;
 }
 
 export function formatFlowCap(scope: WorkflowScope, stepCount: number, workflowName: string | null): string {

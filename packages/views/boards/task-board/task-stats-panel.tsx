@@ -23,7 +23,7 @@ import {
 import { TaskStatsTrendChart } from "./task-stats-trend-chart";
 import { taskStandingTone } from "./task-relay-text";
 import { BoardTableScroll } from "../board-table-scroll";
-import { filteredTaskRows, type WorkflowScope } from "./task-board-scope";
+import { filteredTaskRows, type IssueProjectLookup, type WorkflowScope } from "./task-board-scope";
 import { TaskFlowTable } from "./task-flow-table";
 import { TaskStaleSection } from "./task-stale-section";
 import { TablePager } from "../../common/table-pager";
@@ -37,6 +37,7 @@ export function TaskStatsPanel({
   scope,
   workflows,
   projects,
+  projectIdOf,
   onOpenIssue,
 }: {
   index: CollaborationIndex;
@@ -44,6 +45,7 @@ export function TaskStatsPanel({
   scope: WorkflowScope;
   workflows: readonly IssueWorkflow[] | undefined;
   projects: readonly Pick<Project, "id" | "workflow_id">[] | undefined;
+  projectIdOf?: IssueProjectLookup;
   onOpenIssue: (issueId: string) => void;
 }) {
   const { t } = useBoardsT();
@@ -67,8 +69,8 @@ export function TaskStatsPanel({
   );
 
   const scopedTasks = useMemo(
-    () => filteredTaskRows(index, scope, workflows, projects),
-    [index, projects, scope, workflows],
+    () => filteredTaskRows(index, scope, workflows, projects, projectIdOf),
+    [index, projectIdOf, projects, scope, workflows],
   );
 
   const buckets = useMemo(() => buildDeliveryTrendBuckets(index), [index]);
@@ -115,6 +117,7 @@ export function TaskStatsPanel({
         scope={scope}
         workflows={workflows}
         projects={projects}
+        projectIdOf={projectIdOf}
         nowIso={nowIso}
       />
 
@@ -255,6 +258,7 @@ export function TaskStatsPanel({
         scope={scope}
         workflows={workflows}
         projects={projects}
+        projectIdOf={projectIdOf}
         nowIso={nowIso}
         onOpenIssue={onOpenIssue}
       />

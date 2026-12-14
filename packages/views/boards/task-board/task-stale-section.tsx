@@ -8,7 +8,7 @@ import type { CollaborationIndex } from "../boards-model";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useStatusLabel } from "../../issues/utils/status-label";
 import { useBoardsT } from "../i18n";
-import { filteredTaskRows, type WorkflowScope } from "./task-board-scope";
+import { filteredTaskRows, type IssueProjectLookup, type WorkflowScope } from "./task-board-scope";
 import { formatWaitSpan, waitMsSince } from "./task-board-format";
 import { formatTaskRelay } from "./task-relay-text";
 import { TablePager } from "../../common/table-pager";
@@ -21,6 +21,7 @@ export function TaskStaleSection({
   scope,
   workflows,
   projects,
+  projectIdOf,
   nowIso,
   onOpenIssue,
 }: {
@@ -28,6 +29,7 @@ export function TaskStaleSection({
   scope: WorkflowScope;
   workflows: readonly IssueWorkflow[] | undefined;
   projects: readonly Pick<Project, "id" | "workflow_id">[] | undefined;
+  projectIdOf?: IssueProjectLookup;
   nowIso: string;
   onOpenIssue: (issueId: string) => void;
 }) {
@@ -38,7 +40,7 @@ export function TaskStaleSection({
   const [perPage, setPerPage] = useState<(typeof STALE_PAGE_SIZES)[number]>(10);
 
   const rows = useMemo(() => {
-    const scoped = filteredTaskRows(index, scope, workflows, projects);
+    const scoped = filteredTaskRows(index, scope, workflows, projects, projectIdOf);
     return scoped
       .filter((row) => {
         if (row.issue.status_category === "done" || row.standing === "done") return false;
@@ -50,7 +52,7 @@ export function TaskStaleSection({
         staleMs: waitMsSince(row.lastActivity, nowIso),
       }))
       .sort((a, b) => b.staleMs - a.staleMs);
-  }, [index, nowIso, projects, scope, workflows]);
+  }, [index, nowIso, projectIdOf, projects, scope, workflows]);
 
   const pageCount = Math.max(1, Math.ceil(rows.length / perPage));
   const safePage = Math.min(page, pageCount - 1);

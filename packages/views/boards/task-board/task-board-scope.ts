@@ -54,15 +54,18 @@ export function workflowForIssue(
   return issueStatusWorkflow(workflows, projects, issue);
 }
 
+export type IssueProjectLookup = (issueId: string) => string | null;
+
 export function taskRowMatchesScope(
   row: TaskRow,
   scope: WorkflowScope,
   workflows: readonly IssueWorkflow[] | undefined,
   projects: readonly Pick<Project, "id" | "workflow_id">[] | undefined,
+  projectIdOf: IssueProjectLookup = () => null,
 ): boolean {
   const target = workflowForScope(scope, workflows);
   if (!target) return true;
-  const wf = workflowForIssue(workflows, projects, row.issue);
+  const wf = workflowForIssue(workflows, projects, { project_id: projectIdOf(row.issue.id) });
   return wf?.id === target.id;
 }
 
@@ -71,8 +74,11 @@ export function filteredTaskRows(
   scope: WorkflowScope,
   workflows: readonly IssueWorkflow[] | undefined,
   projects: readonly Pick<Project, "id" | "workflow_id">[] | undefined,
+  projectIdOf: IssueProjectLookup = () => null,
 ): TaskRow[] {
-  return buildTaskRows(index).filter((row) => taskRowMatchesScope(row, scope, workflows, projects));
+  return buildTaskRows(index).filter((row) =>
+    taskRowMatchesScope(row, scope, workflows, projects, projectIdOf),
+  );
 }
 
 export type FlowStatRow =

@@ -25,6 +25,7 @@ import { buildTaskRows } from "../boards-model";
 import {
   workflowScopeFromParam,
   workflowScopeToParam,
+  type IssueProjectLookup,
   type WorkflowScope,
 } from "./task-board-scope";
 import type { CollaborationWindow } from "@multica/core/collaboration";
@@ -65,6 +66,14 @@ export function TaskBoardView({
 
   const workflows = workflowsQuery.data;
   const projects = projectsQuery.data;
+
+  const projectIdOf = useMemo((): IssueProjectLookup => {
+    const map = new Map<string, string | null>();
+    for (const issue of issuesQuery.data ?? []) {
+      map.set(issue.id, issue.project_id ?? null);
+    }
+    return (issueId) => map.get(issueId) ?? null;
+  }, [issuesQuery.data]);
 
   const openFromIssueId = useCallback(
     (issueId: string) => {
@@ -140,6 +149,7 @@ export function TaskBoardView({
           scope={workflowScope}
           workflows={workflows}
           projects={projects}
+          projectIdOf={projectIdOf}
           nowIso={nowIso}
         />
         <TaskStatsPanel
@@ -148,6 +158,7 @@ export function TaskBoardView({
           scope={workflowScope}
           workflows={workflows}
           projects={projects}
+          projectIdOf={projectIdOf}
           onOpenIssue={openFromIssueId}
         />
       </div>

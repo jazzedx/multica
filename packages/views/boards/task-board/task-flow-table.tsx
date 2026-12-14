@@ -7,29 +7,31 @@ import { cn } from "@multica/ui/lib/utils";
 import type { CollaborationIndex } from "../boards-model";
 import { useStatusLabel } from "../../issues/utils/status-label";
 import { useBoardsT } from "../i18n";
-import { workflowForScope, type WorkflowScope } from "./task-board-scope";
+import { workflowForScope, type IssueProjectLookup, type WorkflowScope } from "./task-board-scope";
 import { TaskDurationSplitBar } from "./task-duration-split-bar";
 import { BoardTableScroll } from "../board-table-scroll";
-import { buildFlowMetrics, formatWaitSpan } from "./task-flow-stats";
+import { buildFlowMetrics, formatWaitSpan, type FlowMetricsRow } from "./task-flow-stats";
 export function TaskFlowTable({
   index,
   scope,
   workflows,
   projects,
+  projectIdOf,
   nowIso,
 }: {
   index: CollaborationIndex;
   scope: WorkflowScope;
   workflows: readonly IssueWorkflow[] | undefined;
   projects: readonly Pick<Project, "id" | "workflow_id">[] | undefined;
+  projectIdOf?: IssueProjectLookup;
   nowIso: string;
 }) {
   const { t } = useBoardsT();
   const wsId = useWorkspaceId() ?? "";
   const statusLabel = useStatusLabel(wsId);
   const metrics = useMemo(
-    () => buildFlowMetrics(index, scope, workflows, projects, nowIso),
-    [index, nowIso, projects, scope, workflows],
+    () => buildFlowMetrics(index, scope, workflows, projects, nowIso, projectIdOf),
+    [index, nowIso, projectIdOf, projects, scope, workflows],
   );
 
   const wf = workflowForScope(scope, workflows);
@@ -39,9 +41,9 @@ export function TaskFlowTable({
   });
 
   const stepLabel = useCallback(
-    (flow: (typeof metrics)[number]["flow"]) => {
-      if (flow.flow.kind !== "step") return "";
-      return statusLabel(flow.flow.statusKey);
+    (row: FlowMetricsRow) => {
+      if (row.flow.kind === "step") return statusLabel(row.flow.statusKey);
+      return row.flow.label;
     },
     [statusLabel],
   );
@@ -54,6 +56,17 @@ export function TaskFlowTable({
       </div>
       <BoardTableScroll
         tableClassName="min-w-[48rem]"
+        colGroup={
+          <colgroup>
+            <col className="w-[18%]" />
+            <col className="w-[8%]" />
+            <col className="w-[24%]" />
+            <col className="w-[12%]" />
+            <col className="w-[12%]" />
+            <col className="w-[10%]" />
+            <col className="w-[10%]" />
+          </colgroup>
+        }
         headerRow={
           <>
             <th className="px-3 py-2.5 text-left font-medium">{t(($) => $.task.flow.col_step)}</th>

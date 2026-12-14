@@ -7,7 +7,7 @@ import type { IssueWorkflow, Project } from "@multica/core/types";
 import type { CollaborationIndex } from "../boards-model";
 import { useBoardsT } from "../i18n";
 import { segmentsForRow } from "./task-stats-data";
-import { filteredTaskRows, type WorkflowScope } from "./task-board-scope";
+import { filteredTaskRows, type IssueProjectLookup, type WorkflowScope } from "./task-board-scope";
 import { formatWaitSpan } from "./task-board-format";
 import { waitMsSince } from "./task-board-format";
 
@@ -18,17 +18,19 @@ export function TaskKpiStrip({
   scope,
   workflows,
   projects,
+  projectIdOf,
   nowIso,
 }: {
   index: CollaborationIndex;
   scope: WorkflowScope;
   workflows: readonly IssueWorkflow[] | undefined;
   projects: readonly Pick<Project, "id" | "workflow_id">[] | undefined;
+  projectIdOf?: IssueProjectLookup;
   nowIso: string;
 }) {
   const { t } = useBoardsT();
   const kpis = useMemo(() => {
-    const rows = filteredTaskRows(index, scope, workflows, projects);
+    const rows = filteredTaskRows(index, scope, workflows, projects, projectIdOf);
     const work = rows.filter(
       (r) =>
         r.issue.status !== "backlog" &&
@@ -67,7 +69,7 @@ export function TaskKpiStrip({
       { key: "done7", value: String(done7), warn: false, tip: t(($) => $.task.kpi.done7_tip) },
       { key: "stale", value: String(stale), warn: stale > 0, tip: t(($) => $.task.kpi.stale_tip) },
     ] as const;
-  }, [index, nowIso, projects, scope, t, workflows]);
+  }, [index, nowIso, projectIdOf, projects, scope, t, workflows]);
 
   return (
     <div
