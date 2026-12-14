@@ -31,6 +31,60 @@ type Auth struct {
 // MaxPATBytes bounds a personal access token carried to a station.
 const MaxPATBytes = 4 << 10
 
+// Knowledge-base sync runs inside the station, not through an MCP server: a
+// kbsync call names the provider and the read it wants, and the station talks
+// to the upstream wiki itself. Reaching a new platform means teaching the
+// station a provider, never installing an MCP package on it.
+const (
+	KBSyncKind       = "kbsync"
+	ProviderOnes     = "ones"
+	ProviderConflue  = "confluence"
+	MaxKBSyncArgSize = 16 << 10
+	// MaxKBSyncReplyBytes bounds one sync read reply — a page tree or body.
+	MaxKBSyncReplyBytes = 8 << 20
+)
+
+// IsKBSyncOperation reports whether op names one native sync read.
+func IsKBSyncOperation(op string) bool {
+	switch op {
+	case "spaces", "tree", "page", "asset":
+		return true
+	}
+	return false
+}
+
+// ValidKBSyncCall describes a native sync read: a provider, one of its reads,
+// and a bounded JSON argument body. Credentials are the caller's own — a
+// personal access token, or the domain account a personal station call carries.
+func (r Request) ValidKBSyncCall() bool {
+	if r.Kind != KBSyncKind || !IsKBSyncOperation(r.Operation) {
+		return false
+	}
+	if r.Provider != ProviderOnes && r.Provider != ProviderConflue {
+		return false
+	}
+	if r.ContentLength <= 0 || r.ContentLength > MaxKBSyncArgSize {
+		return false
+	}
+	if r.Auth.Mode != "personal" || len(r.Auth.Headers) != 0 || r.Auth.Token != "" {
+		return false
+	}
+	if r.Auth.PAT != "" {
+		if len(r.Auth.PAT) > MaxPATBytes {
+			return false
+		}
+		for i := 0; i < len(r.Auth.PAT); i++ {
+			if r.Auth.PAT[i] < 0x21 || r.Auth.PAT[i] > 0x7e {
+				return false
+			}
+		}
+	}
+	if r.Repository != "" || r.Query != "" || r.ActivityPath != "" || r.VersionTwo || r.ReleaseSHA256 != "" {
+		return false
+	}
+	return true
+}
+
 // MaxTokenBytes bounds a cached service token in either direction.
 const MaxTokenBytes = 16 << 10
 

@@ -474,37 +474,41 @@ func TestRunMirrorsOnlyTheSelectedPages(t *testing.T) {
 	}
 }
 
-type fakeCaller struct {
+type fakeClient struct {
 	replies map[string]string
 	fail    map[string]error
 	calls   []string
 }
 
-func (c *fakeCaller) CallTool(_ context.Context, tool string, _ map[string]any) (json.RawMessage, error) {
-	c.calls = append(c.calls, tool)
-	if err := c.fail[tool]; err != nil {
+func (c *fakeClient) Read(_ context.Context, provider Provider, action string, _ map[string]any) (json.RawMessage, error) {
+	key := string(provider) + "/" + action
+	c.calls = append(c.calls, key)
+	if err := c.fail[key]; err != nil {
 		return nil, err
 	}
-	reply, ok := c.replies[tool]
+	reply, ok := c.replies[key]
 	if !ok {
-		return nil, fmt.Errorf("unexpected tool %s", tool)
+		return nil, fmt.Errorf("unexpected read %s", key)
 	}
 	return json.RawMessage(reply), nil
 }
 
 func TestListSpacesReadsBothProviders(t *testing.T) {
-	caller := &fakeCaller{replies: map[string]string{
-		"confluence_sync_spaces": `{"username":"demo","spaces":[{"key":"RD","name":"R&D"},{"key":"NONAME","name":""}]}`,
-		"wiki_list_spaces":       `{"team":"t1","spaces":[{"id":"s1","title":"示例知识库","home_page_id":"p1"},{"id":"","title":"skip"}]}`,
+	client := &fakeClient{replies: map[string]string{
+		"confluence/spaces": `{"account":"demo","spaces":[{"id":"RD","name":"R&D"},{"id":"NONAME","name":""},{"id":"","name":"skip"}]}`,
+		"ones/spaces":       `{"spaces":[{"id":"s1","name":"示例知识库","root_id":"p1"},{"id":"","name":"skip"}]}`,
 	}}
-	spaces, err := ListSpaces(context.Background(), caller, ProviderConfluence, "")
+	account, spaces, err := ListSpaces(context.Background(), client, ProviderConfluence, "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if account != "demo" {
+		t.Fatalf("account = %q, want demo", account)
 	}
 	if len(spaces) != 2 || spaces[0].ID != "RD" || spaces[0].Name != "R&D" || spaces[1].Name != "NONAME" {
 		t.Fatalf("unexpected confluence spaces: %+v", spaces)
 	}
-	spaces, err = ListSpaces(context.Background(), caller, ProviderOnes, "")
+	_, spaces, err = ListSpaces(context.Background(), client, ProviderOnes, "team-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,15 +517,60 @@ func TestListSpacesReadsBothProviders(t *testing.T) {
 	}
 }
 
-func TestListSpacesReportsMissingStationTool(t *testing.T) {
-	caller := &fakeCaller{fail: map[string]error{
-		"confluence_sync_spaces": fmt.Errorf("MCP 调用失败：Unknown tool for this service"),
+func TestProviderRemotesParseStationReplies(t *testing.T) {
+	client := &fakeClient{replies: map[string]string{
+		"confluence/tree": `{"nodes":[{"id":"10","parent_id":"1","title":"Guide","updated_at":"2024-05-01T10:00:00Z"}]}`,
+		"confluence/page": `{"id":"10","title":"Guide","updated_at":"2024-05-01T10:00:00Z","format":"storage","body":"<p>Hello</p>","attachments":[{"id":"20","filename":"a.png","content_type":"image/png","size_bytes":3}]}`,
+		"ones/tree":       `{"nodes":[{"id":"p2","parent_id":"p1","title":"子页面"},{"id":"p1","parent_id":"p1","title":"根"}]}`,
+		"ones/page":       `{"id":"p2","title":"子页面","format":"blocks","body":"{\"blocks\":[{\"type\":\"text\",\"text\":[{\"insert\":\"你好\"}]}]}"}`,
 	}}
-	_, err := ListSpaces(context.Background(), caller, ProviderConfluence, "")
-	if !errors.Is(err, ErrCapability) {
-		t.Fatalf("unknown tool should be reported as a capability error, got %v", err)
+	confluence, err := NewRemote(Source{Provider: ProviderConfluence, RemoteSpace: "RD"}, client)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := ListSpaces(context.Background(), caller, Provider("gitlab"), ""); !errors.Is(err, ErrUnsupportedProvider) {
+	nodes, err := confluence.Tree(context.Background())
+	if err != nil || len(nodes) != 1 || nodes[0].ID != "10" || nodes[0].ParentID != "1" || nodes[0].Title != "Guide" {
+		t.Fatalf("confluence tree = %+v, %v", nodes, err)
+	}
+	if nodes[0].UpdatedAt.IsZero() {
+		t.Fatal("confluence tree dropped the update time")
+	}
+	page, err := confluence.Page(context.Background(), "10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Title != "Guide" || !strings.Contains(page.Markdown, "Hello") {
+		t.Fatalf("confluence page = %+v", page)
+	}
+	ones, err := NewRemote(Source{Provider: ProviderOnes, RemoteSpace: "s1", Team: "team-1"}, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, err = ones.Tree(context.Background())
+	if err != nil || len(nodes) != 2 {
+		t.Fatalf("ones tree = %+v, %v", nodes, err)
+	}
+	if nodes[0].ParentID != "p1" || nodes[1].ParentID != "" {
+		t.Fatalf("ones parents = %+v", nodes)
+	}
+	page, err = ones.Page(context.Background(), "p2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page.Markdown, "你好") {
+		t.Fatalf("ones page markdown = %q", page.Markdown)
+	}
+}
+
+func TestListSpacesReportsStationWithoutSync(t *testing.T) {
+	client := &fakeClient{fail: map[string]error{
+		"confluence/spaces": fmt.Errorf("%w: 中转站需要升级", ErrCapability),
+	}}
+	_, _, err := ListSpaces(context.Background(), client, ProviderConfluence, "")
+	if !errors.Is(err, ErrCapability) {
+		t.Fatalf("a station without sync should be reported as a capability error, got %v", err)
+	}
+	if _, _, err := ListSpaces(context.Background(), client, Provider("gitlab"), ""); !errors.Is(err, ErrUnsupportedProvider) {
 		t.Fatalf("unexpected provider should be refused, got %v", err)
 	}
 }

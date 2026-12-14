@@ -192,6 +192,12 @@ func safeCredentialHeader(name string) bool {
 }
 
 func (r resource) accepts(i relayprotocol.Invoke) bool {
+	if i.Kind == relayprotocol.KBSyncKind {
+		// A knowledge-base sync runs inside the station but reaches the same
+		// site an adapter resource already stands for, so a sync may name that
+		// resource instead of a separate one.
+		return r.Kind == "mcp" && r.Adapter != "" && relayprotocol.IsKBSyncOperation(i.Operation)
+	}
 	if i.Kind != r.Kind || i.ResourceID != r.ID {
 		return false
 	}

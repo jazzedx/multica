@@ -225,6 +225,9 @@ func (s *calls) perform(ctx context.Context, r resource, req relayprotocol.Reque
 		local.Mode = "fixed"
 		auth = local
 	}
+	if req.Kind == "kbsync" {
+		return runKBSync(ctx, s.http, r, req, auth, body)
+	}
 	if r.Kind == "mcp" {
 		return runMCP(ctx, s.http, r, auth, body)
 	}

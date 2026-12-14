@@ -99,8 +99,8 @@ type AssetData struct {
 	Bytes       []byte
 }
 
-// Remote is one provider bound to a source. Implementations do their network
-// work through the relay station.
+// Remote is one provider bound to a source. Implementations name the reads
+// they need; the station behind Client performs them.
 type Remote interface {
 	Tree(ctx context.Context) ([]Node, error)
 	Page(ctx context.Context, externalID string) (Page, error)
@@ -108,10 +108,19 @@ type Remote interface {
 	Asset(ctx context.Context, key string) (AssetData, error)
 }
 
-// ToolCaller invokes one MCP tool on the source's relay resource with the
-// source owner's domain credentials.
-type ToolCaller interface {
-	CallTool(ctx context.Context, tool string, arguments map[string]any) (json.RawMessage, error)
+// Action names one native sync read the station implements for every provider.
+const (
+	ActionSpaces = "spaces"
+	ActionTree   = "tree"
+	ActionPage   = "page"
+	ActionAsset  = "asset"
+)
+
+// Client asks the relay station behind a source for one sync read. The station
+// owns the upstream protocol: adding a knowledge base platform is a station
+// provider, not a new MCP server or adapter on the station.
+type Client interface {
+	Read(ctx context.Context, provider Provider, action string, args map[string]any) (json.RawMessage, error)
 }
 
 // AssetSink stores one fetched attachment and returns the URL a doc body
@@ -121,12 +130,12 @@ type AssetSink interface {
 }
 
 // NewRemote binds a provider implementation to one source.
-func NewRemote(source Source, caller ToolCaller) (Remote, error) {
+func NewRemote(source Source, client Client) (Remote, error) {
 	switch source.Provider {
 	case ProviderConfluence:
-		return &confluenceRemote{caller: caller, source: source}, nil
+		return &confluenceRemote{client: client, source: source}, nil
 	case ProviderOnes:
-		return &onesRemote{caller: caller, source: source}, nil
+		return &onesRemote{client: client, source: source}, nil
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedProvider, source.Provider)
 	}

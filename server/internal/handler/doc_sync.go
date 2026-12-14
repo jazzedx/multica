@@ -538,7 +538,7 @@ func normalizeDocSyncToken(raw string) (string, error) {
 // docSyncPreviewCaller returns a tool caller for a relay adapter, without a
 // stored source. A submitted personal access token takes precedence over the
 // member's domain account, so the picker can verify a standalone connection.
-func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, wsUUID pgtype.UUID, server db.WorkspaceMcpServer, userID, token string) (*docSyncToolCaller, bool) {
+func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, wsUUID pgtype.UUID, server db.WorkspaceMcpServer, userID, token string) (*docSyncClient, bool) {
 	username, secret := "", ""
 	if token == "" {
 		if h.PoissonAccounts == nil {
@@ -566,7 +566,7 @@ func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, w
 		writeError(w, http.StatusBadRequest, "the MCP server configuration is invalid")
 		return nil, false
 	}
-	return &docSyncToolCaller{
+	return &docSyncClient{
 		h: h,
 		source: kbsync.Source{
 			WorkspaceID: uuidToString(wsUUID),
@@ -624,7 +624,7 @@ func (h *Handler) ListDocSyncRemoteSpaces(w http.ResponseWriter, r *http.Request
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), docSyncPreviewTimeout)
 	defer cancel()
-	spaces, err := kbsync.ListSpaces(ctx, caller, kbsync.Provider(provider), req.Team)
+	account, spaces, err := kbsync.ListSpaces(ctx, caller, kbsync.Provider(provider), req.Team)
 	if err != nil {
 		docSyncDiscoveryError(w, err)
 		return
@@ -633,7 +633,7 @@ func (h *Handler) ListDocSyncRemoteSpaces(w http.ResponseWriter, r *http.Request
 	for _, space := range spaces {
 		response = append(response, docSyncRemoteSpaceResponse{ID: space.ID, Name: space.Name, RootID: space.RootID})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"account": caller.username, "spaces": response})
+	writeJSON(w, http.StatusOK, map[string]any{"account": account, "spaces": response})
 }
 
 // ListDocSyncRemoteTree POST /api/docs/sync/remote/tree returns the page tree
@@ -1074,38 +1074,36 @@ func (h *Handler) docSyncRemote(ctx context.Context, source kbsync.Source) (kbsy
 	if !server.RelayID.Valid || uuidToString(server.RelayID) != source.RelayID {
 		return nil, errors.New("同步来源的中转站配置已变化")
 	}
-	caller := &docSyncToolCaller{h: h, source: source, adapter: request.Adapter, username: username, secret: secret, pat: pat}
-	return kbsync.NewRemote(source, caller)
+	client := &docSyncClient{h: h, source: source, adapter: request.Adapter, username: username, secret: secret, pat: pat}
+	return kbsync.NewRemote(source, client)
 }
 
-// docSyncToolCaller speaks MCP to one relay adapter with the source owner's
-// domain account.
-type docSyncToolCaller struct {
+// docSyncClient performs the native sync reads on the source's relay station.
+// The station owns the upstream protocol; this side only names the read.
+type docSyncClient struct {
 	h        *Handler
 	source   kbsync.Source
 	adapter  string
 	username string
 	secret   string
-	// pat is a personal access token standing in for username/secret. The
-	// relay forwards it to the adapter, which authenticates the remote wiki
-	// with it directly.
+	// pat is a personal access token standing in for username/secret; the
+	// station authenticates the upstream wiki with it directly.
 	pat string
 }
 
-func (c *docSyncToolCaller) CallTool(ctx context.Context, tool string, arguments map[string]any) (json.RawMessage, error) {
-	body, err := json.Marshal(map[string]any{
-		"jsonrpc": "2.0",
-		"id":      1,
-		"method":  "tools/call",
-		"params":  map[string]any{"name": tool, "arguments": arguments},
-	})
+func (c *docSyncClient) Read(ctx context.Context, provider kbsync.Provider, action string, arguments map[string]any) (json.RawMessage, error) {
+	if arguments == nil {
+		arguments = map[string]any{}
+	}
+	body, err := json.Marshal(arguments)
 	if err != nil {
 		return nil, err
 	}
 	request := relay.Request{
 		ResourceID:    c.source.MCPServerID,
-		Kind:          "mcp",
-		Operation:     "rpc",
+		Kind:          relay.KBSyncKind,
+		Operation:     action,
+		Provider:      string(provider),
 		Adapter:       c.adapter,
 		Auth:          relay.Auth{Mode: "personal", Username: c.username, Secret: c.secret, PAT: c.pat},
 		ContentLength: int64(len(body)),
@@ -1115,53 +1113,27 @@ func (c *docSyncToolCaller) CallTool(ctx context.Context, tool string, arguments
 		return nil, fmt.Errorf("中转站调用失败：%w", err)
 	}
 	defer res.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(res.Body, 2<<20))
+	data, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
 	if err != nil {
 		return nil, errors.New("中转站返回了无法读取的响应")
 	}
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return nil, fmt.Errorf("中转站拒绝了请求（HTTP %d）", res.StatusCode)
+	switch {
+	case res.StatusCode == http.StatusForbidden, res.StatusCode == http.StatusBadRequest:
+		// A station that predates native sync has no such operation; after an
+		// upgrade the same read succeeds.
+		return nil, fmt.Errorf("%w: 中转站需要升级到支持同步的版本（站端拒绝 %s 读取）", kbsync.ErrCapability, action)
+	case res.StatusCode == http.StatusUnauthorized:
+		return nil, errors.New("外部知识库拒绝了这组凭据，请检查个人访问令牌或域账号")
+	case res.StatusCode < 200 || res.StatusCode >= 300:
+		return nil, fmt.Errorf("中转站读取外部知识库失败（HTTP %d）", res.StatusCode)
 	}
-	var reply struct {
-		JSONRPC string          `json:"jsonrpc"`
-		ID      json.RawMessage `json:"id"`
-		Result  *struct {
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-			IsError bool `json:"isError"`
-		} `json:"result"`
-		Error *struct {
-			Code    int    `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
+	var probe struct {
+		Error string `json:"error"`
 	}
-	if err := json.Unmarshal(data, &reply); err != nil {
-		return nil, errors.New("中转站返回了非 JSON-RPC 响应")
+	if json.Unmarshal(data, &probe) == nil && strings.TrimSpace(probe.Error) != "" {
+		return nil, errors.New(strings.TrimSpace(probe.Error))
 	}
-	if reply.Error != nil {
-		return nil, fmt.Errorf("MCP 调用失败：%s", strings.TrimSpace(reply.Error.Message))
-	}
-	if reply.Result == nil {
-		return nil, errors.New("MCP 调用没有返回结果")
-	}
-	text := ""
-	for _, content := range reply.Result.Content {
-		if content.Type == "text" && text == "" {
-			text = content.Text
-		}
-	}
-	if reply.Result.IsError {
-		if strings.TrimSpace(text) == "" {
-			text = "工具调用失败"
-		}
-		return nil, errors.New(strings.TrimSpace(text))
-	}
-	if strings.TrimSpace(text) == "" {
-		return nil, errors.New("MCP 工具没有返回内容")
-	}
-	return json.RawMessage(text), nil
+	return json.RawMessage(data), nil
 }
 
 // docSyncAssetSink stores a remote attachment as a workspace attachment and

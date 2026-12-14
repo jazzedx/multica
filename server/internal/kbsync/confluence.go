@@ -9,45 +9,44 @@ import (
 	"time"
 )
 
-// confluenceRemote reads a Confluence Data Center wiki through the built-in
-// relay adapter tools. The adapter returns Confluence ids as strings, so the
+// confluenceRemote reads a Confluence Data Center wiki through the station's
+// native sync provider. The station returns Confluence ids as strings, so the
 // external ids stored as links stay stable across runs.
 type confluenceRemote struct {
-	caller ToolCaller
+	client Client
 	source Source
 }
 
 func (c *confluenceRemote) Tree(ctx context.Context) ([]Node, error) {
 	arguments := map[string]any{}
 	if space := strings.TrimSpace(c.source.RemoteSpace); space != "" {
-		arguments["space_key"] = space
+		arguments["space_id"] = space
 	}
 	if root := strings.TrimSpace(c.source.RemoteRootID); root != "" {
-		arguments["root_page_id"] = root
+		arguments["root_id"] = root
 	}
 	var reply struct {
-		Pages []struct {
+		Nodes []struct {
 			ID        string `json:"id"`
-			Title     string `json:"title"`
 			ParentID  string `json:"parent_id"`
-			Version   int64  `json:"version"`
+			Title     string `json:"title"`
 			UpdatedAt string `json:"updated_at"`
-		} `json:"pages"`
+		} `json:"nodes"`
 	}
-	if err := c.call(ctx, "confluence_sync_pages", arguments, &reply); err != nil {
+	if err := c.read(ctx, ActionTree, arguments, &reply); err != nil {
 		return nil, err
 	}
-	nodes := make([]Node, 0, len(reply.Pages))
-	for _, page := range reply.Pages {
-		id := strings.TrimSpace(page.ID)
+	nodes := make([]Node, 0, len(reply.Nodes))
+	for _, node := range reply.Nodes {
+		id := strings.TrimSpace(node.ID)
 		if id == "" {
 			continue
 		}
 		nodes = append(nodes, Node{
 			ID:        id,
-			ParentID:  strings.TrimSpace(page.ParentID),
-			Title:     strings.TrimSpace(page.Title),
-			UpdatedAt: parseRemoteTime(page.UpdatedAt),
+			ParentID:  strings.TrimSpace(node.ParentID),
+			Title:     strings.TrimSpace(node.Title),
+			UpdatedAt: parseRemoteTime(node.UpdatedAt),
 		})
 	}
 	return nodes, nil
@@ -55,24 +54,23 @@ func (c *confluenceRemote) Tree(ctx context.Context) ([]Node, error) {
 
 func (c *confluenceRemote) Page(ctx context.Context, externalID string) (Page, error) {
 	var reply struct {
-		Page struct {
+		ID          string `json:"id"`
+		Title       string `json:"title"`
+		UpdatedAt   string `json:"updated_at"`
+		Format      string `json:"format"`
+		Body        string `json:"body"`
+		Attachments []struct {
 			ID          string `json:"id"`
-			Title       string `json:"title"`
-			UpdatedAt   string `json:"updated_at"`
-			Storage     string `json:"storage"`
-			Attachments []struct {
-				ID          string `json:"id"`
-				Filename    string `json:"filename"`
-				ContentType string `json:"content_type"`
-				SizeBytes   int64  `json:"size_bytes"`
-			} `json:"attachments"`
-		} `json:"page"`
+			Filename    string `json:"filename"`
+			ContentType string `json:"content_type"`
+			SizeBytes   int64  `json:"size_bytes"`
+		} `json:"attachments"`
 	}
-	if err := c.call(ctx, "confluence_sync_page", map[string]any{"page_id": externalID}, &reply); err != nil {
+	if err := c.read(ctx, ActionPage, map[string]any{"page_id": externalID}, &reply); err != nil {
 		return Page{}, err
 	}
-	attachments := make([]StoredAttachment, 0, len(reply.Page.Attachments))
-	for _, attachment := range reply.Page.Attachments {
+	attachments := make([]StoredAttachment, 0, len(reply.Attachments))
+	for _, attachment := range reply.Attachments {
 		if strings.TrimSpace(attachment.ID) == "" {
 			continue
 		}
@@ -80,9 +78,9 @@ func (c *confluenceRemote) Page(ctx context.Context, externalID string) (Page, e
 	}
 	return Page{
 		ID:        externalID,
-		Title:     strings.TrimSpace(reply.Page.Title),
-		Markdown:  StorageToMarkdown(reply.Page.Storage, attachments),
-		UpdatedAt: parseRemoteTime(reply.Page.UpdatedAt),
+		Title:     strings.TrimSpace(reply.Title),
+		Markdown:  StorageToMarkdown(reply.Body, attachments),
+		UpdatedAt: parseRemoteTime(reply.UpdatedAt),
 	}, nil
 }
 
@@ -97,7 +95,7 @@ func (c *confluenceRemote) Asset(ctx context.Context, key string) (AssetData, er
 		ContentBase64 string `json:"content_base64"`
 		TooLarge      bool   `json:"too_large"`
 	}
-	if err := c.call(ctx, "confluence_sync_attachment", map[string]any{"attachment_id": id}, &reply); err != nil {
+	if err := c.read(ctx, ActionAsset, map[string]any{"asset_id": id}, &reply); err != nil {
 		return AssetData{}, err
 	}
 	if reply.TooLarge {
@@ -110,16 +108,13 @@ func (c *confluenceRemote) Asset(ctx context.Context, key string) (AssetData, er
 	return AssetData{Filename: reply.Filename, ContentType: reply.ContentType, Bytes: data}, nil
 }
 
-func (c *confluenceRemote) call(ctx context.Context, tool string, arguments map[string]any, target any) error {
-	raw, err := c.caller.CallTool(ctx, tool, arguments)
+func (c *confluenceRemote) read(ctx context.Context, action string, arguments map[string]any, target any) error {
+	raw, err := c.client.Read(ctx, ProviderConfluence, action, arguments)
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "unknown tool") {
-			return fmt.Errorf("%w: %s", ErrCapability, tool)
-		}
 		return err
 	}
 	if err := json.Unmarshal(raw, target); err != nil {
-		return fmt.Errorf("%s returned an unreadable reply: %w", tool, err)
+		return fmt.Errorf("%s returned an unreadable reply: %w", action, err)
 	}
 	return nil
 }

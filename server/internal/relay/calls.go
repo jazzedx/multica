@@ -26,6 +26,9 @@ import (
 type Request = wire.Request
 type Auth = wire.Auth
 
+// KBSyncKind names a native knowledge-base sync read the station performs.
+const KBSyncKind = wire.KBSyncKind
+
 var ErrInvalidOperation = errors.New("invalid relay operation")
 var errProtocol = errors.New("invalid relay exchange")
 
@@ -59,10 +62,11 @@ func validRequest(r Request) bool {
 	if r.Auth.Token != "" && (r.Auth.Mode != "personal" || r.Kind != "gitlab" && r.Kind != "mcp" || !wire.ValidToken(r.Auth.Token)) {
 		return false
 	}
-	// A personal access token is only meaningful for an adapter call, and it
-	// never travels together with a password.
+	// A personal access token is only meaningful for a station call that uses
+	// it upstream (an adapter call or a native sync read), and it never
+	// travels together with a password.
 	if r.Auth.PAT != "" {
-		if r.Auth.Mode != "personal" || r.Kind != "mcp" || r.Auth.Username != "" || r.Auth.Secret != "" ||
+		if r.Auth.Mode != "personal" || r.Kind != "mcp" && r.Kind != wire.KBSyncKind || r.Auth.Username != "" || r.Auth.Secret != "" ||
 			len(r.Auth.PAT) > wire.MaxPATBytes || !validPAT(r.Auth.PAT) {
 			return false
 		}
@@ -89,6 +93,8 @@ func validRequest(r Request) bool {
 		return r.ValidStationUpgrade()
 	case "mcp":
 		return r.Operation == "rpc" && r.ContentLength <= 1<<20
+	case wire.KBSyncKind:
+		return r.ValidKBSyncCall()
 	}
 	return false
 }
@@ -224,6 +230,8 @@ func (s *Sessions) Dispatch(ctx context.Context, workspaceID, relayID string, re
 	result := &responseBody{conn: conn, finish: finish, remaining: -1}
 	if request.Kind == "mcp" {
 		result.remaining = 2 << 20
+	} else if request.Kind == wire.KBSyncKind {
+		result.remaining = wire.MaxKBSyncReplyBytes
 	} else if request.Kind == "server" {
 		result.remaining = wire.MaxServerResultBytes
 	} else if request.Kind == "station" {
