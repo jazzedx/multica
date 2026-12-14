@@ -32,6 +32,14 @@ export const POOL_STATUS = "backlog";
  */
 export const STATION_WORKFLOW_NAME = "人机协作研发流水线";
 
+/**
+ * The unified full-chain workflow `server/internal/custom/unifiedpipeline`
+ * seeds (`unifiedpipeline.WorkflowName`). The four-block stage model finds it
+ * by this name; the sidebar entry and the backfill command read the same
+ * pipeline. Change both sides together.
+ */
+export const UNIFIED_WORKFLOW_NAME = "统一研发流水线";
+
 export const REQUIREMENT_SOURCES = ["客户", "内部", "用户反馈", "工单", "其他"] as const;
 export type RequirementSource = (typeof REQUIREMENT_SOURCES)[number];
 

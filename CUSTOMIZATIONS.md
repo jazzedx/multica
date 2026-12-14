@@ -504,3 +504,33 @@ Seams in upstream files:
 | --- | --- | --- |
 | `server/internal/handler/workspace.go` | one guarded call to `h.seedUnifiedPipeline(...)` after `seedDevPipeline`, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the two legacy seed calls (all three take the same status-catalog lock). |
 | `server/internal/handler/unified_pipeline_seed.go` | thin adapter only: the `unifiedpipeline.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
+
+### Four-block stage grouping (packages/custom-requirements/unified)
+
+The unified workflow's 22 columns fold into four stage blocks on the page:
+`客户调研与需求` (`station_1`…`station_6` + `gate_1`…`gate_6`), `研发`
+(`station_7`, `gate_7`, `station_8`, `gate_8`), `上线` (`station_9`, `gate_9`,
+`released`) and `知识沉淀` (`archive_summary`, `archive_confirm`, `archived`).
+The grouping is by column key only — `UNIFIED_STAGES` lists every key once, and
+`stageOfStatus` rejects any status outside the chain, so a column cannot land
+in two blocks. Development and test stay two distinct columns behind G7 and
+G8. `UNIFIED_WORKFLOW_NAME` mirrors `unifiedpipeline.WorkflowName` in
+`packages/custom-requirements/model.ts` next to `STATION_WORKFLOW_NAME`; change
+both together.
+
+Gate flags reuse `gateKeysOf` in `packages/custom-requirements/collab/workflow.ts`,
+a thin wrapper over the existing `gateIndexesOf` rule: a member column is a
+gate only when the next column is agent-handled and an earlier column already
+has a handler. The archive confirmation therefore reads as the tenth gate and
+the trailing `archived` agent column keeps it from being mistaken for a plain
+step.
+
+The view is rendered at the existing `/{workspace}/workbench` route so the
+consolidated sidebar entry (CUST-12 work) keeps a stable path while the
+nine-station entry retires.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `apps/web/app/[workspaceSlug]/(dashboard)/workbench/page.tsx` | one-line route re-export of `UnifiedPipelineView` from `@multica/custom-requirements/unified` instead of `NineStationWorkbenchEntry` | **Medium.** Replaces the route body; the path and page key stay `workbench` so installed deep links and the tab title keep resolving. Re-apply after a merge that touches this route. |
