@@ -155,6 +155,11 @@
     "team_placeholder": "팀 UUID",
     "verify": "연결 확인",
     "verifying": "확인 중…",
-    "relay_missing_adapter": "이 스테이션에는 {{adapter}} 어댑터가 없습니다"
+    "relay_missing_adapter": "이 스테이션에는 {{adapter}} 어댑터가 없습니다",
+    "team_select_placeholder": "팀 선택",
+    "team_loading": "이 토큰으로 접근할 수 있는 팀을 읽는 중…",
+    "team_hint": "이 토큰으로 접근할 수 있는 ONES 팀에서 선택합니다.",
+    "team_empty": "이 토큰으로 접근할 수 있는 팀이 없습니다. 팀 UUID를 입력하세요.",
+    "team_manual": "이 스테이션은 팀을 나열할 수 없습니다. 팀 UUID를 입력하세요."
   }
 }

@@ -156,6 +156,11 @@
     "team_placeholder": "UUID del equipo",
     "verify": "Verificar conexión",
     "verifying": "Verificando…",
-    "relay_missing_adapter": "Esta estación no tiene el adaptador {{adapter}}"
+    "relay_missing_adapter": "Esta estación no tiene el adaptador {{adapter}}",
+    "team_select_placeholder": "Elegir un equipo",
+    "team_loading": "Leyendo los equipos a los que da acceso este token…",
+    "team_hint": "Elegido entre los equipos ONES a los que da acceso este token.",
+    "team_empty": "Este token no da acceso a ningún equipo. Escribe el UUID del equipo.",
+    "team_manual": "Esta estación no puede listar equipos. Escribe el UUID del equipo."
   }
 }

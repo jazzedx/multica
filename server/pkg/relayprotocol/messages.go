@@ -47,7 +47,7 @@ const (
 // IsKBSyncOperation reports whether op names one native sync read.
 func IsKBSyncOperation(op string) bool {
 	switch op {
-	case "spaces", "tree", "page", "asset":
+	case "teams", "spaces", "tree", "page", "asset":
 		return true
 	}
 	return false

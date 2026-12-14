@@ -194,6 +194,13 @@ export interface UpdateDocSyncSourceRequest {
   enabled?: boolean;
 }
 
+/** One ONES team a personal access token belongs to; the picker offers these
+ *  instead of asking for a team UUID. */
+export interface DocSyncRemoteTeam {
+  id: string;
+  name: string;
+}
+
 /** One remote space (Confluence space or ONES page group) the source picker
  *  offers after it connects with the member's domain account. */
 export interface DocSyncRemoteSpace {

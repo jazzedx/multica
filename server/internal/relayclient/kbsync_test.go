@@ -25,6 +25,8 @@ func syncFixture(t *testing.T) (*httptest.Server, *http.Client) {
 			return
 		}
 		switch r.URL.Path {
+		case "/openapi/v2/account/teams":
+			io.WriteString(w, `{"teams":[{"uuid":"team-1","name":"研发团队"},{"uuid":"bad id","name":"skip"},{"id":"team-2"}]}`)
 		case "/openapi/v2/wiki/spaces":
 			if r.URL.Query().Get("teamID") == "" {
 				w.WriteHeader(http.StatusBadRequest)
@@ -91,6 +93,32 @@ func TestOnesKBSyncReadsSpacesTreeAndPage(t *testing.T) {
 	body := page.(kbSyncPage)
 	if body.Format != "blocks" || !strings.Contains(body.Body, "你好") || body.Title != "子" {
 		t.Fatalf("page = %+v", body)
+	}
+}
+
+func TestOnesKBSyncListsTheTokensTeams(t *testing.T) {
+	server, client := syncFixture(t)
+	reply, err := onesKBSync(context.Background(), client, server.URL, "teams", kbSyncArgs{}, kbSyncCredential{bearer: "ones-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	teams := reply.(kbSyncTeamsReply).Teams
+	if len(teams) != 2 || teams[0].ID != "team-1" || teams[0].Name != "研发团队" || teams[1].ID != "team-2" || teams[1].Name != "team-2" {
+		t.Fatalf("teams = %+v", teams)
+	}
+	if _, err := onesKBSync(context.Background(), client, server.URL, "teams", kbSyncArgs{}, kbSyncCredential{username: "u", secret: "p"}); err == nil {
+		t.Fatal("listing teams needs the token")
+	}
+}
+
+func TestConfluenceKBSyncHasNoTeams(t *testing.T) {
+	server, client := syncFixture(t)
+	reply, err := confluenceKBSync(context.Background(), client, server.URL, "teams", kbSyncArgs{}, kbSyncCredential{username: "reader", secret: "fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if teams := reply.(kbSyncTeamsReply).Teams; len(teams) != 0 {
+		t.Fatalf("teams = %+v", teams)
 	}
 }
 

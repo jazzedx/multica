@@ -470,6 +470,19 @@ type docSyncRemoteSpacesRequest struct {
 	Team string `json:"team"`
 }
 
+type docSyncRemoteTeamsRequest struct {
+	MCPServerID string `json:"mcp_server_id"`
+	Provider    string `json:"provider"`
+	// Token is the personal access token the picker collected, used for this
+	// call only and never echoed back.
+	Token string `json:"token"`
+}
+
+type docSyncRemoteTeamResponse struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type docSyncRemoteSpaceResponse struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -588,6 +601,53 @@ func docSyncDiscoveryError(w http.ResponseWriter, err error) {
 		return
 	}
 	writeError(w, http.StatusBadGateway, err.Error())
+}
+
+// ListDocSyncRemoteTeams POST /api/docs/sync/remote/teams lists the ONES teams
+// a personal access token can read, so the picker offers them instead of
+// asking for a team UUID. Confluence answers with no teams.
+func (h *Handler) ListDocSyncRemoteTeams(w http.ResponseWriter, r *http.Request) {
+	userID, wsUUID, _, ok := h.docSyncSetup(w, r)
+	if !ok {
+		return
+	}
+	var req docSyncRemoteTeamsRequest
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	provider := strings.TrimSpace(req.Provider)
+	adapter, ok := docSyncAdapterFor[provider]
+	if !ok {
+		writeError(w, http.StatusBadRequest, "provider must be ones or confluence")
+		return
+	}
+	server, ok := h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
+	if !ok {
+		return
+	}
+	token, err := normalizeDocSyncToken(req.Token)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	caller, ok := h.docSyncPreviewCaller(w, r, wsUUID, server, userID, token)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), docSyncPreviewTimeout)
+	defer cancel()
+	teams, err := kbsync.ListTeams(ctx, caller, kbsync.Provider(provider))
+	if err != nil {
+		docSyncDiscoveryError(w, err)
+		return
+	}
+	response := make([]docSyncRemoteTeamResponse, 0, len(teams))
+	for _, team := range teams {
+		response = append(response, docSyncRemoteTeamResponse{ID: team.ID, Name: team.Name})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"teams": response})
 }
 
 // ListDocSyncRemoteSpaces POST /api/docs/sync/remote/spaces lists the remote

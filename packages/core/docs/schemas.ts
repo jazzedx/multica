@@ -313,6 +313,26 @@ export const DocSyncRunListSchema = z.object({
   ),
 });
 
+export const DocSyncRemoteTeamSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().default(""),
+  })
+  .transform((team) => ({
+    id: team.id,
+    name: team.name || team.id,
+  }));
+
+// One unreadable team is dropped instead of hiding the whole list.
+export const DocSyncRemoteTeamsSchema = z.object({
+  teams: z.array(z.unknown()).transform((rows) =>
+    rows.flatMap((row) => {
+      const team = DocSyncRemoteTeamSchema.safeParse(row);
+      return team.success ? [team.data] : [];
+    }),
+  ),
+});
+
 export const DocSyncRemoteSpaceSchema = z
   .object({
     id: z.string().min(1),

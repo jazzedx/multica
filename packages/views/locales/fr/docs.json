@@ -156,6 +156,11 @@
     "team_placeholder": "UUID de l'équipe",
     "verify": "Vérifier la connexion",
     "verifying": "Vérification…",
-    "relay_missing_adapter": "Cette station n'a pas d'adaptateur {{adapter}}"
+    "relay_missing_adapter": "Cette station n'a pas d'adaptateur {{adapter}}",
+    "team_select_placeholder": "Choisir une équipe",
+    "team_loading": "Lecture des équipes accessibles avec ce jeton…",
+    "team_hint": "Choisie parmi les équipes ONES accessibles avec ce jeton.",
+    "team_empty": "Ce jeton ne donne accès à aucune équipe. Saisissez l'UUID de l'équipe.",
+    "team_manual": "Cette station ne peut pas lister les équipes. Saisissez l'UUID de l'équipe."
   }
 }

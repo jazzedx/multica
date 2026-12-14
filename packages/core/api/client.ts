@@ -20,6 +20,7 @@ import {
   DocSyncRunSchema,
   DocSyncRunListSchema,
   DocSyncRemoteSpacesSchema,
+  DocSyncRemoteTeamsSchema,
   DocSyncRemoteTreeSchema,
 } from "../docs/schemas";
 import type {
@@ -39,6 +40,7 @@ import type {
   DocSyncProvider,
   DocSyncRemoteSpace,
   DocSyncRemoteNode,
+  DocSyncRemoteTeam,
   CreateDocSyncSourceRequest,
   UpdateDocSyncSourceRequest,
   UpdateDocRequest,
@@ -1149,6 +1151,25 @@ export class ApiClient {
     return parseWithFallback(raw, DocSyncRemoteSpacesSchema, { account: "", spaces: [] }, {
       endpoint: "POST /api/docs/sync/remote/spaces",
     });
+  }
+  /** The ONES teams a personal access token can read, so the picker can offer
+   *  them instead of a hand-typed team UUID. Read before any space is chosen. */
+  async listDocSyncTeams(params: {
+    provider: DocSyncProvider;
+    mcpServerId: string;
+    token?: string;
+  }): Promise<DocSyncRemoteTeam[]> {
+    const raw = await this.fetch<unknown>("/api/docs/sync/remote/teams", {
+      method: "POST",
+      body: JSON.stringify({
+        provider: params.provider,
+        mcp_server_id: params.mcpServerId,
+        ...(params.token ? { token: params.token } : {}),
+      }),
+    });
+    return parseWithFallback(raw, DocSyncRemoteTeamsSchema, { teams: [] }, {
+      endpoint: "POST /api/docs/sync/remote/teams",
+    }).teams;
   }
   /** The page tree of one remote space, for the page picker. */
   async listDocSyncRemoteTree(params: {

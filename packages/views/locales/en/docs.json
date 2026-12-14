@@ -156,6 +156,11 @@
     "team_placeholder": "Team UUID",
     "verify": "Verify connection",
     "verifying": "Verifying…",
-    "relay_missing_adapter": "This station has no {{adapter}} adapter"
+    "relay_missing_adapter": "This station has no {{adapter}} adapter",
+    "team_select_placeholder": "Choose a team",
+    "team_loading": "Reading the teams this token can access…",
+    "team_hint": "Chosen from the ONES teams this token can read.",
+    "team_empty": "This token can't read any team. Paste the team UUID instead.",
+    "team_manual": "This station can't list teams for it. Paste the team UUID instead."
   }
 }

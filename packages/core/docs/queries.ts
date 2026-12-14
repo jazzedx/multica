@@ -66,6 +66,25 @@ export function docSyncRunsOptions(wsId: string, sourceId: string) {
   });
 }
 
+/** The ONES teams a token can read. Enabled once the picker has a provider,
+ *  a relay station and a token, so the team field is a list rather than a
+ *  UUID a person has to look up. A failure is not fatal: the picker falls back
+ *  to a hand-typed UUID. */
+export function docSyncTeamsOptions(
+  wsId: string,
+  provider: DocSyncProvider,
+  mcpServerId: string,
+  token = "",
+) {
+  return queryOptions({
+    queryKey: [...docKeys.syncSources(wsId), "remote-teams", provider, mcpServerId, token] as const,
+    queryFn: () => api.listDocSyncTeams({ provider, mcpServerId, token }),
+    enabled: mcpServerId !== "" && token !== "",
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
 /** Remote spaces of one relay adapter. Enabled only once the picker has both a
  *  provider and a relay server, so selecting them is what triggers "connect". */
 export function docSyncSpacesOptions(

@@ -110,6 +110,7 @@ type Remote interface {
 
 // Action names one native sync read the station implements for every provider.
 const (
+	ActionTeams  = "teams"
 	ActionSpaces = "spaces"
 	ActionTree   = "tree"
 	ActionPage   = "page"

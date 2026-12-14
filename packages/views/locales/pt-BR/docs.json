@@ -156,6 +156,11 @@
     "team_placeholder": "UUID da equipe",
     "verify": "Verificar conexão",
     "verifying": "Verificando…",
-    "relay_missing_adapter": "Esta estação não tem o adaptador {{adapter}}"
+    "relay_missing_adapter": "Esta estação não tem o adaptador {{adapter}}",
+    "team_select_placeholder": "Escolher um time",
+    "team_loading": "Lendo os times que este token acessa…",
+    "team_hint": "Escolhido entre os times ONES que este token acessa.",
+    "team_empty": "Este token não acessa nenhum time. Informe o UUID do time.",
+    "team_manual": "Esta estação não consegue listar times. Informe o UUID do time."
   }
 }

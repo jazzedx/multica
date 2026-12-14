@@ -26,6 +26,7 @@ import {
   docSyncRemoteTreeOptions,
   docSyncSourcesOptions,
   docSyncSpacesOptions,
+  docSyncTeamsOptions,
   docTreeOptions,
   useCreateDocSyncSource,
   useDeleteDocSyncSource,
@@ -75,6 +76,9 @@ export function DocSyncDialog({
   const [relayId, setRelayId] = useState(NO_RELAY);
   const [token, setToken] = useState("");
   const [team, setTeam] = useState("");
+  // The token is debounced before the team list is read: typing a key must not
+  // fire one station call per character.
+  const [teamLookupToken, setTeamLookupToken] = useState("");
   const [submittedToken, setSubmittedToken] = useState("");
   const [submittedTeam, setSubmittedTeam] = useState("");
   const [spaceId, setSpaceId] = useState("");
@@ -110,6 +114,12 @@ export function DocSyncDialog({
     [servers.data, relayId, adapter],
   );
   const mcpServerId = adapterServer?.id ?? NO_SERVER;
+
+  const teamsQuery = useQuery({
+    ...docSyncTeamsOptions(wsId, provider, mcpServerId, teamLookupToken),
+    enabled: open && provider === "ones" && mcpServerId !== "" && teamLookupToken !== "",
+  });
+  const teams = useMemo(() => teamsQuery.data ?? [], [teamsQuery.data]);
 
   const spacesQuery = useQuery({
     ...docSyncSpacesOptions(wsId, provider, mcpServerId, submittedToken, submittedTeam),
@@ -154,6 +164,7 @@ export function DocSyncDialog({
     setToken("");
     setTeam("");
     setSubmittedToken("");
+    setTeamLookupToken("");
     setSubmittedTeam("");
     setSpaceId("");
     setName("");
@@ -195,6 +206,21 @@ export function DocSyncDialog({
     if (!open) return;
     if (spaceId) setStep("pages");
   }, [open, spaceId]);
+  // Read the token's teams after typing settles; a token that cannot list
+  // teams leaves the field as a hand-typed UUID.
+  useEffect(() => {
+    const trimmed = token.trim();
+    if (!trimmed) {
+      setTeamLookupToken("");
+      return;
+    }
+    const timer = window.setTimeout(() => setTeamLookupToken(trimmed), 600);
+    return () => window.clearTimeout(timer);
+  }, [token]);
+  // A token that reaches exactly one team needs no choice.
+  useEffect(() => {
+    if (teams.length === 1 && !team) setTeam(teams[0]!.id);
+  }, [teams, team]);
   useEffect(() => {
     if (!open || !selectedSpace || nameEdited) return;
     setName(selectedSpace.name);
@@ -447,21 +473,66 @@ export function DocSyncDialog({
                     {t(($) => $.sync.token_hint)}
                   </p>
                   {provider === "ones" && (
-                    <label className="block space-y-1.5">
+                    <div className="space-y-1.5">
                       <span className="text-caption text-muted-foreground">
                         {t(($) => $.sync.team)}
                       </span>
-                      <Input
-                        value={team}
-                        autoComplete="off"
-                        spellCheck={false}
-                        placeholder={t(($) => $.sync.team_placeholder)}
-                        onChange={(event) => {
-                          setTeam(event.target.value);
-                          setSubmittedToken("");
-                        }}
-                      />
-                    </label>
+                      {teams.length > 0 ? (
+                        <Select
+                          items={teams.map((entry) => ({
+                            value: entry.id,
+                            label: entry.name === entry.id ? entry.id : `${entry.name} · ${entry.id}`,
+                          }))}
+                          value={team}
+                          onValueChange={(value) => {
+                            setTeam(value ?? "");
+                            setSubmittedToken("");
+                          }}
+                        >
+                          <SelectTrigger className="h-9 w-full" aria-label={t(($) => $.sync.team)}>
+                            <SelectValue placeholder={t(($) => $.sync.team_select_placeholder)} />
+                          </SelectTrigger>
+                          <SelectContent align="start" alignItemWithTrigger={false} sideOffset={6} className="max-h-72">
+                            {teams.map((entry) => (
+                              <SelectItem key={entry.id} value={entry.id}>
+                                <span className="truncate">{entry.name}</span>
+                                {entry.name !== entry.id && (
+                                  <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+                                    {entry.id}
+                                  </span>
+                                )}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Input
+                          value={team}
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder={t(($) => $.sync.team_placeholder)}
+                          onChange={(event) => {
+                            setTeam(event.target.value);
+                            setSubmittedToken("");
+                          }}
+                        />
+                      )}
+                      {teamsQuery.isFetching && (
+                        <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
+                          <Spinner className="size-3" />
+                          {t(($) => $.sync.team_loading)}
+                        </p>
+                      )}
+                      {!teamsQuery.isFetching && teams.length > 0 && (
+                        <p className="text-caption text-muted-foreground">{t(($) => $.sync.team_hint)}</p>
+                      )}
+                      {!teamsQuery.isFetching && teamsQuery.isSuccess && teams.length === 0 && (
+                        <p className="text-caption text-muted-foreground">{t(($) => $.sync.team_empty)}</p>
+                      )}
+                      {!teamsQuery.isFetching && teamsQuery.isError && (
+                        <p className="text-caption text-muted-foreground">{t(($) => $.sync.team_manual)}</p>
+                      )}
+                    </div>
                   )}
                   <div className="flex flex-wrap items-center gap-2">
                     <Button

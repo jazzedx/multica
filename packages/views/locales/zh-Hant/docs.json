@@ -155,6 +155,11 @@
     "team_placeholder": "團隊 UUID",
     "verify": "驗證連線",
     "verifying": "驗證中…",
-    "relay_missing_adapter": "該中轉站未配置 {{adapter}} 適配器"
+    "relay_missing_adapter": "該中轉站未配置 {{adapter}} 適配器",
+    "team_select_placeholder": "選擇團隊",
+    "team_loading": "正在讀取這個 Key 可存取的團隊…",
+    "team_hint": "從該 Key 可存取的 ONES 團隊中選擇。",
+    "team_empty": "這個 Key 沒有可存取的團隊，請手動填寫團隊 UUID。",
+    "team_manual": "中轉站無法列出團隊，請手動填寫團隊 UUID。"
   }
 }

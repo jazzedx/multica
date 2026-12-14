@@ -155,6 +155,11 @@
     "team_placeholder": "团队 UUID",
     "verify": "验证连接",
     "verifying": "验证中…",
-    "relay_missing_adapter": "该中转站未配置 {{adapter}} 适配器"
+    "relay_missing_adapter": "该中转站未配置 {{adapter}} 适配器",
+    "team_select_placeholder": "选择团队",
+    "team_loading": "正在读取这个 Key 可访问的团队…",
+    "team_hint": "从该 Key 可访问的 ONES 团队中选择。",
+    "team_empty": "这个 Key 没有可访问的团队，请手动填写团队 UUID。",
+    "team_manual": "中转站无法列出团队，请手动填写团队 UUID。"
   }
 }

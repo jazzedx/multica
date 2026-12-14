@@ -55,6 +55,13 @@ type kbSyncSpace struct {
 	RootID string `json:"root_id,omitempty"`
 }
 
+// kbSyncTeam is one ONES team a token belongs to. A token names no team, so
+// the picker offers these before any space read.
+type kbSyncTeam struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
 type kbSyncNode struct {
 	ID        string `json:"id"`
 	ParentID  string `json:"parent_id,omitempty"`
@@ -90,6 +97,10 @@ type kbSyncAsset struct {
 type kbSyncSpacesReply struct {
 	Account string        `json:"account,omitempty"`
 	Spaces  []kbSyncSpace `json:"spaces"`
+}
+
+type kbSyncTeamsReply struct {
+	Teams []kbSyncTeam `json:"teams"`
 }
 
 type kbSyncTreeReply struct {
@@ -302,6 +313,27 @@ func onesKBSync(ctx context.Context, client *http.Client, base, operation string
 	if cred.bearer == "" {
 		return nil, errors.New("ONES sync needs a personal access token")
 	}
+	if operation == "teams" {
+		// The token's own teams, read before a team is chosen.
+		data, err := kbSyncGet(ctx, client, base, "/openapi/v2/account/teams?limit=100", cred)
+		if err != nil {
+			return nil, err
+		}
+		rows := kbSyncRows(data["teams"], data["list"])
+		teams := make([]kbSyncTeam, 0, len(rows))
+		for _, row := range rows {
+			id := kbSyncText(row["uuid"], row["id"])
+			if !validKBSyncID(id) {
+				continue
+			}
+			name := kbSyncText(row["name"], row["title"])
+			if name == "" {
+				name = id
+			}
+			teams = append(teams, kbSyncTeam{ID: id, Name: kbSyncClip(name, 200)})
+		}
+		return kbSyncTeamsReply{Teams: teams}, nil
+	}
 	if !validKBSyncID(args.Team) {
 		return nil, errors.New("ONES sync needs the team the token belongs to")
 	}
@@ -371,6 +403,10 @@ func onesKBSync(ctx context.Context, client *http.Client, base, operation string
 func confluenceKBSync(ctx context.Context, client *http.Client, base, operation string, args kbSyncArgs, cred kbSyncCredential) (any, error) {
 	query := func(values url.Values) string {
 		return "?" + values.Encode()
+	}
+	if operation == "teams" {
+		// Confluence has no team concept: one site is one connection.
+		return kbSyncTeamsReply{}, nil
 	}
 	switch operation {
 	case "spaces":

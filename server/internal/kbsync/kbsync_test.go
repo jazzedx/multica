@@ -574,3 +574,26 @@ func TestListSpacesReportsStationWithoutSync(t *testing.T) {
 		t.Fatalf("unexpected provider should be refused, got %v", err)
 	}
 }
+
+func TestListTeamsReadsTheTokensTeams(t *testing.T) {
+	client := &fakeClient{replies: map[string]string{
+		"ones/teams": `{"teams":[{"id":"YM4DjGQY","name":"研发团队"},{"id":"team-2","name":""},{"id":"YM4DjGQY","name":"duplicate"},{"id":"","name":"skip"}]}`,
+	}}
+	teams, err := ListTeams(context.Background(), client, ProviderOnes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(teams) != 2 || teams[0].ID != "YM4DjGQY" || teams[0].Name != "研发团队" || teams[1].ID != "team-2" || teams[1].Name != "team-2" {
+		t.Fatalf("teams = %+v", teams)
+	}
+	if _, err := ListTeams(context.Background(), client, Provider("gitlab")); !errors.Is(err, ErrUnsupportedProvider) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestListTeamsSurfacesAStationFailure(t *testing.T) {
+	client := &fakeClient{fail: map[string]error{"ones/teams": ErrCapability}}
+	if _, err := ListTeams(context.Background(), client, ProviderOnes); !errors.Is(err, ErrCapability) {
+		t.Fatalf("err = %v", err)
+	}
+}

@@ -56,7 +56,13 @@ func validRequest(r Request) bool {
 	if _, err := uuid.Parse(r.ResourceID); err != nil || r.ContentLength < -1 || (r.Auth.Mode != "personal" && r.Auth.Mode != "fixed" && r.Auth.Mode != "token") {
 		return false
 	}
-	if r.Auth.Mode == "token" && r.Kind != "gitlab" || !relaygit.ValidProviderRequest(r) {
+	// Provider names the code host API of a gitlab call. A native sync read
+	// names its knowledge base provider instead, and ValidKBSyncCall below
+	// bounds that one.
+	if r.Auth.Mode == "token" && r.Kind != "gitlab" {
+		return false
+	}
+	if r.Kind != wire.KBSyncKind && !relaygit.ValidProviderRequest(r) {
 		return false
 	}
 	if r.Auth.Token != "" && (r.Auth.Mode != "personal" || r.Kind != "gitlab" && r.Kind != "mcp" || !wire.ValidToken(r.Auth.Token)) {
