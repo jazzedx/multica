@@ -352,5 +352,20 @@
   "viz_remaining": "その他",
   "viz_all": "すべて",
   "viz_token_rest": "その他の使用量",
-  "viz_include_failed": "失敗した実行分"
+  "viz_include_failed": "失敗した実行分",
+  "viz_distribution": "タスク分布",
+  "viz_share_hint": "線の幅はタスク数を表します",
+  "viz_by_owner": "担当別",
+  "viz_by_root": "親タスク別",
+  "viz_independent": "独立タスク",
+  "viz_search": "番号またはタイトルを検索",
+  "viz_none": "該当するタスクなし",
+  "viz_previous": "前のページ",
+  "viz_next": "次のページ",
+  "viz_focus_hint": "ホバーで表示、クリックで固定",
+  "viz_on_hold": "未着手",
+  "viz_working": "進行中",
+  "viz_relationships": "タスクの関連",
+  "viz_detached": "状態不明",
+  "viz_flow_note": "各タスクを一度のみ集計、ブロック中は別枠"
 }

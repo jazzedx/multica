@@ -21,6 +21,7 @@ import type { Agent, Issue, Squad } from "@multica/core/types";
 import { AppLink } from "@multica/views/navigation";
 import { useT } from "@multica/views/i18n";
 import { dashboardRunTimeOptions, dashboardUsageByAgentOptions, dashboardUsageDailyOptions } from "../queries";
+import { OverviewPlot } from "./visual/overview-plot";
 import { buildMissionOverview } from "./mission-model";
 import type { WorkspaceOverview } from "./model";
 import { UsagePlot } from "./visual/usage-plot";
@@ -37,32 +38,6 @@ const STATUS_COLORS = {
   closed: "color-mix(in srgb, var(--muted-foreground) 28%, var(--background))",
   blocked: "var(--destructive)",
 } as const;
-
-function Ring({ value, tone = "var(--info)" }: { value: number; tone?: string }) {
-  const r = 42;
-  const c = 2 * Math.PI * r;
-  const shown = Math.max(0, Math.min(100, value));
-  return (
-    <svg viewBox="0 0 108 108" width="96" height="96" style={{ width: 96, height: 96 }} className="shrink-0" aria-hidden="true">
-      <circle cx="54" cy="54" r={r} fill="none" stroke="var(--muted)" strokeWidth="8" />
-      <circle
-        cx="54"
-        cy="54"
-        r={r}
-        fill="none"
-        stroke={tone}
-        strokeWidth="8"
-        strokeLinecap="round"
-        strokeDasharray={c}
-        strokeDashoffset={c * (1 - shown / 100)}
-        transform="rotate(-90 54 54)"
-      />
-      <text x="54" y="54" textAnchor="middle" dominantBaseline="central" fill="currentColor" fontSize="20" fontWeight="600">
-        {shown}%
-      </text>
-    </svg>
-  );
-}
 
 function Donut({ parts }: { parts: Array<{ value: number; color: string }> }) {
   const total = parts.reduce((sum, part) => sum + part.value, 0);
@@ -204,8 +179,6 @@ export function OverviewDashboard({
       return attention(a) - attention(b) || b.updated_at.localeCompare(a.updated_at);
     })
     .slice(0, 4), [issues]);
-  const handoffs = model.edges.reduce((sum, edge) => sum + edge.count, 0);
-  const open = model.summary.unstarted + model.summary.started;
   const mix = [
     { key: "unstarted", label: t(($) => $.todo), value: model.summary.unstarted, color: STATUS_COLORS.unstarted },
     { key: "started", label: t(($) => $.started), value: model.summary.started, color: STATUS_COLORS.started },
@@ -224,56 +197,8 @@ export function OverviewDashboard({
 
   return (
     <div className="space-y-4">
-      <section aria-label={t(($) => $.pulse)}>
-        <Card className="shadow-none">
-          <CardContent className="flex flex-col gap-5">
-            <div className="flex flex-col gap-5 lg:flex-row lg:items-center">
-              <div className="flex shrink-0 items-center gap-4">
-                <Ring value={model.summary.completion} />
-                <div className="min-w-0">
-                  <div className="text-label font-medium">{t(($) => $.completion)}</div>
-                  <div className="mt-0.5 text-caption text-muted-foreground">
-                    {t(($) => $.done_count, { count: model.summary.done })}
-                  </div>
-                </div>
-              </div>
-              <div className="grid min-w-0 flex-1 grid-cols-2 gap-x-6 gap-y-4 border-border sm:grid-cols-4 lg:border-l lg:pl-6">
-                {[
-                  { label: t(($) => $.open_issues), value: open, hint: t(($) => $.total_issues, { count: model.summary.total }) },
-                  { label: t(($) => $.in_progress), value: model.summary.started, hint: t(($) => $.blocked_count, { count: model.summary.blocked }) },
-                  { label: t(($) => $.handoffs), value: handoffs, hint: t(($) => $.connected_pairs, { count: model.edges.length }) },
-                  { label: t(($) => $.agents), value: `${online}/${model.agents.length}`, hint: t(($) => $.squad_count, { count: model.squads.length }) },
-                ].map((item) => (
-                  <div key={item.label} className="min-w-0">
-                    <div className="truncate text-caption text-muted-foreground">{item.label}</div>
-                    <div className="mt-1 font-heading text-2xl font-semibold tracking-tight tabular-nums">{item.value}</div>
-                    <div className="mt-1 truncate text-caption text-muted-foreground">{item.hint}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div>
-              <div className="flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                {mix.map((part) => part.value > 0 && (
-                  <div
-                    key={part.key}
-                    style={{ width: `${(part.value / Math.max(model.summary.total, 1)) * 100}%`, background: part.color }}
-                  />
-                ))}
-              </div>
-              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-caption text-muted-foreground">
-                {mix.map((part) => (
-                  <span key={part.key} className="inline-flex items-center gap-1.5">
-                    <span className="size-2 shrink-0 rounded-full" style={{ background: part.color }} />
-                    {part.label}
-                    <span className="tabular-nums text-foreground">{part.value}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </section>
+      <OverviewPlot wsId={wsId} model={model} issues={issues} missions={missionOverview.missions}
+        online={online} onOpen={onOpen} />
 
       <section className="grid gap-4 xl:grid-cols-2">
         <Panel title={t(($) => $.board_tab_agents)} icon={Network} action={t(($) => $.open_detail)} onOpen={() => onOpen("agents")}>
