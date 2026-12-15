@@ -8,6 +8,8 @@ const mockUpdate = vi.hoisted(() => vi.fn());
 const mockRotate = vi.hoisted(() => vi.fn());
 const mockDelete = vi.hoisted(() => vi.fn());
 const mockTestConnection = vi.hoisted(() => vi.fn());
+const mockSetBoardToken = vi.hoisted(() => vi.fn());
+const mockClearBoardToken = vi.hoisted(() => vi.fn());
 const listing = vi.hoisted(() => ({
   current: {
     connections: [] as {
@@ -46,6 +48,8 @@ vi.mock("@multica/core/api", () => ({
     rotateVCSWebhook: mockRotate,
     deleteVCSConnection: mockDelete,
     testVCSConnection: mockTestConnection,
+    setVCSBoardToken: mockSetBoardToken,
+    clearVCSBoardToken: mockClearBoardToken,
   },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -186,6 +190,57 @@ describe("VCSConnectionRows", () => {
 
     expect(screen.getByText("MULTICA_VCS_SECRET_KEY")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
+  });
+
+  it("stores a board service token for repository and board reads", async () => {
+    mockSetBoardToken.mockResolvedValue({ ...CONNECTION, board_token_set: true, board_account_login: "board-reader" });
+    listing.current.connections = [CONNECTION];
+    const user = userEvent.setup();
+    renderWithI18n(<VCSConnectionRows />);
+
+    await user.click(screen.getByRole("button", { name: "Actions for https://git.acme.dev" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Board service token" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Access token"), " board-tok ");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(mockSetBoardToken).toHaveBeenCalledWith("ws-1", "vcs-1", "board-tok"));
+  });
+
+  it("clears a configured board service token", async () => {
+    mockClearBoardToken.mockResolvedValue({ ...CONNECTION, board_token_set: false });
+    listing.current.connections = [{ ...CONNECTION, board_token_set: true, board_account_login: "board-reader" }];
+    const user = userEvent.setup();
+    renderWithI18n(<VCSConnectionRows />);
+
+    expect(screen.getByText("Board data · board service token")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Actions for https://git.acme.dev" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Board service token" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("A board service token is configured, reading as board-reader.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Clear token" }));
+
+    await waitFor(() => expect(mockClearBoardToken).toHaveBeenCalledWith("ws-1", "vcs-1"));
+  });
+
+  it("keeps the connect form short: no opening paragraph, token permissions behind a question mark", async () => {
+    const user = userEvent.setup();
+    renderWithI18n(<VCSConnectionRows />);
+
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    const form = await screen.findByRole("dialog");
+    expect(
+      within(form).queryByText(/mirror pull requests onto issues/i),
+    ).toBeNull();
+    const help = within(form).getByRole("button", {
+      name: "Create an access token with permission to read and edit repositories.",
+    });
+    await user.hover(help);
+    expect(
+      await screen.findByText(
+        "Create an access token with permission to read and edit repositories.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("asks members to contact an admin when nothing is connected", () => {

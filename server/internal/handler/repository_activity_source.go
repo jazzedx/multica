@@ -28,6 +28,13 @@ type repositorySource struct {
 	relayConnection       *db.VcsConnection
 	relayMember           string
 	relayError            error
+	// boardTokenCiphertext is the connection's board service token: a fixed
+	// credential the workspace's admins store so reads do not depend on every
+	// member binding their own. boardToken is that secret decrypted once for
+	// this request, and boardLogin is the account it authenticates as.
+	boardTokenCiphertext string
+	boardToken           string
+	boardLogin           string
 	// personalConnection is a direct code host that acts as each member, so the
 	// token is the requesting member's own binding rather than the connection's.
 	personalConnection *db.VcsConnection
@@ -130,6 +137,8 @@ func repositorySources(ws db.Workspace, conns []db.VcsConnection, insts []db.Git
 				case (v.Provider == "gitea" || v.Provider == "forgejo") && len(parts) == 2:
 					v.base = base + "/api/v1/repos/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1])
 				}
+				v.boardTokenCiphertext = conn.BoardTokenEncrypted
+				v.boardLogin = conn.BoardAccountLogin
 				if v.base != "" {
 					v.tokenCiphertext = conn.AccessTokenEncrypted
 					v.Status = "unconfigured"
@@ -138,7 +147,7 @@ func repositorySources(ws db.Workspace, conns []db.VcsConnection, insts []db.Git
 						// binds theirs, so readiness is per requesting member.
 						v.personalConnection = &conn
 					}
-					if vcsReady && v.tokenCiphertext != "" {
+					if vcsReady && (v.tokenCiphertext != "" || v.boardTokenCiphertext != "") {
 						v.Status = "ready"
 					}
 				}
@@ -213,8 +222,37 @@ func (h *Handler) activitySources(w http.ResponseWriter, r *http.Request) ([]rep
 		configured, err := h.PoissonAccounts.Configured(r.Context(), userID)
 		return err == nil && configured
 	})
+	// The board service token is a workspace credential: reads that resolve it
+	// no longer depend on the requesting member's own binding.
+	boardToken := func(s *repositorySource) bool {
+		if s.boardTokenCiphertext == "" || !h.isVCSAvailable() || !h.isVCSConfigured() {
+			return false
+		}
+		token, err := h.openVCSSecret(s.boardTokenCiphertext)
+		if err != nil || strings.TrimSpace(token) == "" {
+			return false
+		}
+		s.boardToken = strings.TrimSpace(token)
+		return true
+	}
 	for i := range sources {
 		s := &sources[i]
+		if boardToken(s) {
+			// A relayed host still has to be reachable through its station
+			// before the token matters, so its route checks stay in place.
+			if s.relayConnection == nil {
+				if s.base != "" {
+					s.Status = "ready"
+				}
+				continue
+			}
+			s.relayMember = member.UserID.String()
+			s.relayError = h.activityRelayAccess(r, member, *s, personalConfigured)
+			if s.relayError == nil {
+				s.Status = "ready"
+			}
+			continue
+		}
 		if s.relayConnection == nil {
 			continue
 		}
@@ -226,7 +264,7 @@ func (h *Handler) activitySources(w http.ResponseWriter, r *http.Request) ([]rep
 	}
 	for i := range sources {
 		s := &sources[i]
-		if s.personalConnection == nil || !h.isVCSAvailable() || isMachineCredentialActor(r) {
+		if s.personalConnection == nil || s.boardToken != "" || !h.isVCSAvailable() || isMachineCredentialActor(r) {
 			continue
 		}
 		_, token, ok, err := h.codeHostIdentity(r.Context(), *s.personalConnection, member.UserID.String())
@@ -252,6 +290,13 @@ func (h *Handler) activityClient(ctx context.Context, v repositorySource) (repoa
 		return client, done, err
 	}
 	if v.Provider != "github" {
+		// The board token wins over both the member's binding and the
+		// connection's own token: it is what the repository and board display
+		// were configured to read with.
+		if v.boardToken != "" {
+			c.Token = v.boardToken
+			return c, done, nil
+		}
 		if v.personalToken != "" {
 			c.Token = v.personalToken
 			return c, done, nil

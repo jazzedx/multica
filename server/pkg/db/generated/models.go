@@ -2350,6 +2350,8 @@ type VcsConnection struct {
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 	RelayID                pgtype.UUID        `json:"relay_id"`
 	AuthMode               string             `json:"auth_mode"`
+	BoardTokenEncrypted    string             `json:"board_token_encrypted"`
+	BoardAccountLogin      string             `json:"board_account_login"`
 }
 
 type VcsPullRequest struct {

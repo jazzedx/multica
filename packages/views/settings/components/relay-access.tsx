@@ -2,9 +2,16 @@
 
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { HelpCircle } from "@multica/ui/icons";
 import { workspaceRelaysOptions } from "@multica/core/workspace/queries";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@multica/ui/components/ui/tooltip";
 import {
   Dialog,
   DialogContent,
@@ -28,6 +35,37 @@ export type AccessDraft = { relayId: string | null; personal: boolean };
 export const directAccess: AccessDraft = { relayId: null, personal: false };
 /** "vcs" is a code host, whose members act with their own bound token. */
 type AccessProps = { wsId: string; service: "vcs" | "mcp" };
+
+/**
+ * The access-token label with the one hint worth stating: which permissions the
+ * token needs. It sits behind a question mark so the form stays short, and is
+ * shared by the connect dialog and the access-settings dialog.
+ */
+export function VcsTokenLabel({ htmlFor }: { htmlFor: string }) {
+  const { t } = useT("settings");
+  const help = t(($) => $.vcs.form_token_help);
+  return (
+    <div className="flex items-center gap-1.5">
+      <Label htmlFor={htmlFor}>{t(($) => $.vcs.form_token_label)}</Label>
+      <TooltipProvider delay={0}>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={help}
+                className="rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <HelpCircle className="size-3.5" />
+              </button>
+            }
+          />
+          <TooltipContent side="top">{help}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    </div>
+  );
+}
 
 export function useValidateRelay(wsId: string) {
   const { t } = useT("settings");
@@ -340,7 +378,7 @@ export function AccessSettingsDialog({
           />
           {tokenAllowed && (
             <div className="space-y-1.5">
-              <Label htmlFor={id}>{t(($) => $.vcs.form_token_label)}</Label>
+              <VcsTokenLabel htmlFor={id} />
               <Input
                 type="password"
                 autoComplete="off"

@@ -24,6 +24,12 @@ export interface VCSConnection {
   instance_url: string;
   /** Login (user or org) the stored access token authenticates as. */
   account_login: string;
+  /** Whether a board service token is stored: one fixed credential the
+   * repository and board reads act as, independent of each member's own
+   * token. The token itself is never returned. */
+  board_token_set?: boolean;
+  /** Account the board service token authenticates as. */
+  board_account_login?: string;
   /** Absolute webhook endpoint to register on the provider. Empty when the server
    * has no public URL configured; the UI then prefixes `webhook_path`. */
   webhook_url: string;

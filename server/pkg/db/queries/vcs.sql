@@ -64,6 +64,17 @@ UPDATE vcs_connection SET relay_id = sqlc.narg(relay_id)::uuid, auth_mode = sqlc
   account_login = COALESCE(sqlc.narg(account_login)::text, account_login), updated_at = now()
 WHERE id = sqlc.arg(id) AND workspace_id = sqlc.arg(workspace_id);
 
+-- name: SetVCSBoardToken :one
+-- The board service token is a fixed read credential: repository and board
+-- reads act as it, while pushes and pull requests keep acting as each member.
+-- An empty board_token_encrypted clears it.
+UPDATE vcs_connection
+SET board_token_encrypted = sqlc.arg(board_token_encrypted),
+    board_account_login   = sqlc.arg(board_account_login),
+    updated_at            = now()
+WHERE id = sqlc.arg(id) AND workspace_id = sqlc.arg(workspace_id)
+RETURNING *;
+
 -- name: DeleteVCSConnection :exec
 -- These tables carry no FKs, so the cascade that once removed the connection's
 -- mirrored PRs, their issue links, and CI statuses is gone (migration 213). Do

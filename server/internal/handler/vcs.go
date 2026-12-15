@@ -35,9 +35,14 @@ type VCSConnectionResponse struct {
 	Provider     string      `json:"provider"`
 	InstanceURL  string      `json:"instance_url"`
 	AccountLogin string      `json:"account_login"`
-	WebhookURL   string      `json:"webhook_url"`
-	WebhookPath  string      `json:"webhook_path"`
-	CreatedAt    string      `json:"created_at"`
+	// BoardTokenSet reports whether a board service token is stored, and
+	// BoardAccountLogin is the account it authenticates as. The token itself is
+	// never returned: the board reads use it, the client only shows its state.
+	BoardTokenSet     bool   `json:"board_token_set"`
+	BoardAccountLogin string `json:"board_account_login"`
+	WebhookURL        string `json:"webhook_url"`
+	WebhookPath       string `json:"webhook_path"`
+	CreatedAt         string `json:"created_at"`
 }
 
 // VCSConnectResponse embeds the stored connection plus the one-time plaintext
@@ -78,9 +83,13 @@ func (h *Handler) vcsConnectionToResponse(c db.VcsConnection) VCSConnectionRespo
 		RelayID:     c.RelayID, AuthMode: c.AuthMode,
 		InstanceURL:  c.InstanceUrl,
 		AccountLogin: c.AccountLogin,
-		WebhookURL:   h.vcsWebhookURL(id),
-		WebhookPath:  h.vcsWebhookPath(id),
-		CreatedAt:    timestampToString(c.CreatedAt),
+		// The board token is write-only: the client learns whether it exists
+		// and which account it belongs to, never the secret.
+		BoardTokenSet:     c.BoardTokenEncrypted != "",
+		BoardAccountLogin: c.BoardAccountLogin,
+		WebhookURL:        h.vcsWebhookURL(id),
+		WebhookPath:       h.vcsWebhookPath(id),
+		CreatedAt:         timestampToString(c.CreatedAt),
 	}
 }
 

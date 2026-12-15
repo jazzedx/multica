@@ -30,6 +30,11 @@ func (h *Handler) activityRelayAccess(r *http.Request, member db.Member, source 
 	if !h.PoissonRequestHTTPS(r) || !relayHTTPS(conn.InstanceUrl) {
 		return errActivityRelayHTTPS
 	}
+	// A board service token is the workspace's own read credential, so it
+	// stands in for the per-member binding this check otherwise requires.
+	if source.boardToken != "" {
+		return nil
+	}
 	switch conn.AuthMode {
 	case "personal":
 		if _, _, ok, _ := h.codeHostIdentity(r.Context(), *conn, source.relayMember); ok {
@@ -52,9 +57,16 @@ func (h *Handler) activityRelayClient(ctx context.Context, source repositorySour
 		return c, errActivityRelayOffline
 	}
 	conn := source.relayConnection
-	auth, err := h.relayGitAuth(ctx, *conn, source.relayMember)
-	if err != nil {
-		return c, repoactivity.ErrDenied
+	var auth relay.Auth
+	if source.boardToken != "" {
+		// Reads act as the board service token, not as the requesting member.
+		auth = relay.Auth{Mode: "token", Username: gitUsername(*conn, source.boardLogin), Secret: source.boardToken}
+	} else {
+		memberAuth, err := h.relayGitAuth(ctx, *conn, source.relayMember)
+		if err != nil {
+			return c, repoactivity.ErrDenied
+		}
+		auth = memberAuth
 	}
 	c.ReadProject = func(ctx context.Context, path string) (*http.Response, error) {
 		req := relay.Request{Kind: "gitlab", Operation: "repository_activity", Target: conn.InstanceUrl, ResourceID: conn.ID.String(), Repository: source.Name, ActivityPath: path, Auth: auth}

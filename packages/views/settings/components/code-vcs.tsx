@@ -47,7 +47,7 @@ import { api, ApiError } from "@multica/core/api";
 import type { ConnectVCSResponse, VCSConnection, VCSProvider } from "@multica/core/types";
 import { useT } from "../../i18n";
 import { SettingsRow } from "./settings-layout";
-import { AccessSettingsDialog, RelayAccessFields, AccessSummary, directAccess, useValidateRelay } from "./relay-access";
+import { AccessSettingsDialog, RelayAccessFields, AccessSummary, directAccess, useValidateRelay, VcsTokenLabel } from "./relay-access";
 import { HostMark, HostStatus } from "./code-host";
 
 const PROVIDERS: VCSProvider[] = ["forgejo", "gitea", "gitlab"];
@@ -91,6 +91,12 @@ export function VCSConnectionRows() {
   const [rotating, setRotating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // The board service token: one fixed credential the repository and board
+  // reads act as, so empty boards stop depending on every member binding one.
+  const [boardTarget, setBoardTarget] = useState<VCSConnection | null>(null);
+  const [boardToken, setBoardToken] = useState("");
+  const [boardSaving, setBoardSaving] = useState(false);
+  const [boardError, setBoardError] = useState("");
   const [testing, setTesting] = useState<string | null>(null);
   const [testResults, setTestResults] = useState<
     Record<string, { ok: boolean; message: string }>
@@ -188,6 +194,44 @@ export function VCSConnectionRows() {
     }
   }
 
+  async function handleSaveBoardToken() {
+    if (!boardTarget || boardSaving) return;
+    if (!boardToken.trim()) {
+      setBoardError(t(($) => $.vcs.board_token_required));
+      return;
+    }
+    setBoardSaving(true);
+    setBoardError("");
+    try {
+      await api.setVCSBoardToken(wsId, boardTarget.id, boardToken.trim());
+      await qc.invalidateQueries({ queryKey: ["vcs", wsId] });
+      toast.success(t(($) => $.vcs.board_token_saved));
+      setBoardTarget(null);
+      setBoardToken("");
+    } catch (e) {
+      setBoardError(e instanceof Error ? e.message : t(($) => $.vcs.board_token_save_failed));
+    } finally {
+      setBoardSaving(false);
+    }
+  }
+
+  async function handleClearBoardToken() {
+    if (!boardTarget || boardSaving) return;
+    setBoardSaving(true);
+    setBoardError("");
+    try {
+      await api.clearVCSBoardToken(wsId, boardTarget.id);
+      await qc.invalidateQueries({ queryKey: ["vcs", wsId] });
+      toast.success(t(($) => $.vcs.board_token_cleared));
+      setBoardTarget(null);
+      setBoardToken("");
+    } catch (e) {
+      setBoardError(e instanceof Error ? e.message : t(($) => $.vcs.board_token_save_failed));
+    } finally {
+      setBoardSaving(false);
+    }
+  }
+
   const connectDetail = !canManage
     ? connections.length === 0
       ? t(($) => $.vcs.contact_admin)
@@ -227,6 +271,11 @@ export function VCSConnectionRows() {
             <span className="block break-all pl-12">
               {c.account_login && t(($) => $.vcs.connected_as, { login: c.account_login })}
               <AccessSummary wsId={wsId} service="vcs" relayId={c.relay_id} personal={c.auth_mode === "personal"} unknown={!!c.auth_mode && !["fixed", "personal"].includes(c.auth_mode)} />
+              <span className="block text-caption text-muted-foreground">
+                {c.board_token_set
+                  ? t(($) => $.vcs.board_token_state_set)
+                  : t(($) => $.vcs.board_token_state_unset)}
+              </span>
             </span>
           }
         >
@@ -269,6 +318,15 @@ export function VCSConnectionRows() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-auto">
                   {(!c.auth_mode || ["fixed", "personal"].includes(c.auth_mode)) && <DropdownMenuItem onClick={() => setEditTarget(c)}>{t(($) => $.relays.edit)}</DropdownMenuItem>}
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setBoardTarget(c);
+                      setBoardToken("");
+                      setBoardError("");
+                    }}
+                  >
+                    {t(($) => $.vcs.board_token_action)}
+                  </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => setRotateTarget(c.id)}>
                     <RefreshCw />
                     {t(($) => $.vcs.regenerate_webhook)}
@@ -339,7 +397,6 @@ export function VCSConnectionRows() {
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{t(($) => $.vcs.connect_title)}</DialogTitle>
-            <DialogDescription>{t(($) => $.vcs.page_description)}</DialogDescription>
           </DialogHeader>
           <form
             className="space-y-4"
@@ -379,7 +436,7 @@ export function VCSConnectionRows() {
             </div>
             <RelayAccessFields wsId={wsId} service="vcs" draft={access} onChange={setAccess} disabled={connecting} />
             {!personal && <div className="space-y-1.5">
-              <Label htmlFor="vcs-token">{t(($) => $.vcs.form_token_label)}</Label>
+              <VcsTokenLabel htmlFor="vcs-token" />
               <Input
                 id="vcs-token"
                 type="password"
@@ -389,7 +446,6 @@ export function VCSConnectionRows() {
                 onChange={(e) => setToken(e.target.value)}
                 disabled={connecting}
               />
-              <p className="text-caption text-muted-foreground">{t(($) => $.vcs.form_token_hint)}</p>
             </div>}
             <DialogFooter>
               <Button
@@ -406,6 +462,82 @@ export function VCSConnectionRows() {
                 aria-busy={connecting || undefined}
               >
                 {connecting ? t(($) => $.vcs.connecting) : t(($) => $.vcs.connect)}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!boardTarget && canManage}
+        onOpenChange={(open) => {
+          if (!open && !boardSaving) {
+            setBoardTarget(null);
+            setBoardToken("");
+            setBoardError("");
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="break-all">
+              {t(($) => $.vcs.board_token_action)}
+              {boardTarget ? ` · ${boardTarget.instance_url}` : ""}
+            </DialogTitle>
+            <DialogDescription>{t(($) => $.vcs.board_token_description)}</DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleSaveBoardToken();
+            }}
+          >
+            <div className="space-y-1.5">
+              <VcsTokenLabel htmlFor="vcs-board-token" />
+              <Input
+                id="vcs-board-token"
+                type="password"
+                autoComplete="off"
+                placeholder={t(($) => $.vcs.form_token_placeholder)}
+                value={boardToken}
+                onChange={(e) => setBoardToken(e.target.value)}
+                disabled={boardSaving}
+              />
+              {boardTarget?.board_token_set ? (
+                <p className="text-caption text-muted-foreground">
+                  {boardTarget.board_account_login
+                    ? t(($) => $.vcs.board_token_configured_as, { login: boardTarget.board_account_login })
+                    : t(($) => $.vcs.board_token_configured)}
+                </p>
+              ) : null}
+            </div>
+            {boardError && (
+              <p role="alert" className="text-body text-destructive">
+                {boardError}
+              </p>
+            )}
+            <DialogFooter>
+              {boardTarget?.board_token_set ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={boardSaving}
+                  onClick={() => void handleClearBoardToken()}
+                >
+                  {t(($) => $.vcs.board_token_clear)}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                disabled={boardSaving}
+                onClick={() => setBoardTarget(null)}
+              >
+                {t(($) => $.vcs.disconnect_confirm_cancel)}
+              </Button>
+              <Button type="submit" disabled={boardSaving || !boardToken.trim()} aria-busy={boardSaving || undefined}>
+                {boardSaving ? t(($) => $.vcs.connecting) : t(($) => $.vcs.board_token_save)}
               </Button>
             </DialogFooter>
           </form>

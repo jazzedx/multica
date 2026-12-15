@@ -2195,6 +2195,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// VCS connect / disconnect / webhook regeneration (admin-only).
 					r.Post("/vcs/connections", h.ConnectVCS)
 					r.Put("/vcs/connections/{connectionId}", h.UpdateVCSRelay)
+					// The board service token is a workspace credential that
+					// every read of a connected repository acts as, so only an
+					// admin sets or clears it.
+					r.Put("/vcs/connections/{connectionId}/board-token", h.SetVCSBoardToken)
+					r.Delete("/vcs/connections/{connectionId}/board-token", h.SetVCSBoardToken)
 					r.Put("/qoder", h.SaveQoderConnection)
 					r.Post("/qoder/check", h.CheckQoderConnection)
 					r.Post("/qoder/environments", h.ListQoderEnvironments)

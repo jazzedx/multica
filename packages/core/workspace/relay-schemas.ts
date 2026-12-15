@@ -40,7 +40,7 @@ export type WorkspaceRelay = z.infer<typeof WorkspaceRelaySchema>;
 export type WorkspaceRelays = z.infer<typeof WorkspaceRelaysSchema>;
 export type RelayRegistration = z.infer<typeof RelayRegistrationSchema>;
 
-const VcsConnectionSchema = z.object({
+export const VcsConnectionSchema = z.object({
   id: z.string().min(1),
   workspace_id: z.string().default(""),
   provider: z.string(),
@@ -51,6 +51,8 @@ const VcsConnectionSchema = z.object({
   created_at: z.string().default(""),
   relay_id: z.string().nullable().optional(),
   auth_mode: z.string().optional(),
+  board_token_set: z.boolean().catch(false).optional(),
+  board_account_login: z.string().optional(),
 });
 export const VcsConnectionListSchema = z.object({
   connections: z.array(VcsConnectionSchema),
