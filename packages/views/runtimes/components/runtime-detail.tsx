@@ -26,6 +26,7 @@ import {
   runtimeProfileListOptions,
 } from "@multica/core/runtimes";
 import { runtimeReportsRateLimits } from "@multica/core/runtimes/rate-limits";
+import { canManageRuntimeAsOwner } from "@multica/core/runtimes/management";
 import {
   type AgentPresenceDetail,
   useWorkspacePresenceMap,
@@ -197,7 +198,7 @@ export function RuntimeDetail({
             ownerMember={ownerMember}
             device={device}
             cliVersion={cliVersion}
-            canEditVisibility={!!isRuntimeOwner}
+            canEditVisibility={canManageRuntimeAsOwner({ runtime, userId: user?.id, isAdmin })}
             canEditRuntime={!!canEditRuntime}
           />
         }

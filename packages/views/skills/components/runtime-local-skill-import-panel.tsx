@@ -30,6 +30,7 @@ import {
   runtimeLocalSkillsOptions,
   resolveRuntimeLocalSkillImport,
 } from "@multica/core/runtimes";
+import { canCommandRuntimeAsOwner } from "@multica/core/runtimes/management";
 import {
   memberListOptions,
   skillDetailOptions,
@@ -508,14 +509,21 @@ export function RuntimeLocalSkillImportPanel({
   const shouldReduceMotion = useReducedMotion();
 
   const { data: runtimes = [] } = useQuery(runtimeListOptions(wsId));
+  const { data: members = [] } = useQuery(memberListOptions(wsId));
+  const isAdmin = members.some(
+    (m) => m.user_id === userId && (m.role === "owner" || m.role === "admin"),
+  );
+  // Import reads skill files off the machine, so only machines the viewer
+  // manages are offered: their own, plus self-hosted ones shared with admins.
   const localRuntimes = useMemo(
     () =>
       runtimes.filter(
         (r) =>
           r.runtime_mode === "local" &&
-          (userId == null || r.owner_id === userId),
+          (userId == null ||
+            canCommandRuntimeAsOwner({ runtime: r, userId, isAdmin })),
       ),
-    [runtimes, userId],
+    [runtimes, userId, isAdmin],
   );
 
   // Group the local runtimes by machine so the picker reads as

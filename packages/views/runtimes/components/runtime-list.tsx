@@ -31,6 +31,7 @@ import {
   runtimeProfileListOptions,
   runtimeUsageOptions,
 } from "@multica/core/runtimes";
+import { canManageRuntimeAsOwner } from "@multica/core/runtimes/management";
 import { useWorkspacePaths } from "@multica/core/paths";
 import {
   DropdownMenuItem,
@@ -136,7 +137,7 @@ function RuntimeNameCell({
   canEditVisibility,
 }: {
   runtime: AgentRuntime;
-  /** Owner-only, the same rule as the detail page. */
+  /** Owner, or an admin on a self-hosted machine — the detail page's rule. */
   canEditVisibility: boolean;
   /**
    * The containing machine's title. Lets a per-runtime alias surface here
@@ -610,8 +611,7 @@ export function RuntimeList({
           // Pending custom runtimes are client-side placeholders the server
           // cannot patch yet.
           canEditVisibility={
-            !!user &&
-            row.runtime.owner_id === user.id &&
+            canManageRuntimeAsOwner({ runtime: row.runtime, userId: user?.id, isAdmin }) &&
             !isPendingCustomRuntime(row.runtime)
           }
         />
