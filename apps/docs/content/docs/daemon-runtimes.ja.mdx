@@ -245,6 +245,8 @@ Codex のネイティブサブエージェントも既定でオフです。Multi
 
 ランタイムを**公開**に変更できるのは所有者だけです。ワークスペースの管理者はランタイムの名前変更や削除はできますが、共有するかどうかは所有者が決めます。公開すると、ワークスペースの他のメンバーもこのランタイムを選び、エージェントの実行をこのコンピュータにルーティングできるようになります。基盤の AI コーディングツールのログイン認証情報は共有されません。
 
+On a [self-hosted cloud machine](#self-hosted-machines), workspace owners and admins can also change its visibility and member list.
+
 マシンページの**ランタイム**一覧では、各行に現在の公開範囲が表示されます。所有者は行の公開範囲メニューから直接、またはランタイムの詳細ページから**非公開**・**公開**・**指定メンバー**を切り替えられます。一部のメンバーにだけ共有するには、一覧で**指定メンバー…**（詳細ページでは**メンバー**）を選び、ワークスペースのメンバーを 1 人以上選んで**保存**します。選ばれたメンバーはこのランタイムを選択し、その上でエージェントを作成できます。リストを変更できるのは所有者だけで、リストに入っていても名前変更・削除・管理の権限は得られません。
 
 トップの**ランタイム**ページからも、マシン行の **⋯** メニュー（または行の右クリック）を開いて**新しいタブで開く**を選ぶか、**ランタイム設定**グループから各ランタイムの設定ページへ直接移動できます（まだ設定ページがない登録待ちのカスタムランタイムは表示されません。接続済みの Qoder Cloud Agents 行には**新しいタブで開く**のみが表示されます）。
@@ -256,6 +258,14 @@ Codex のネイティブサブエージェントも既定でオフです。Multi
 ### 組み込みのローカルランタイムを削除する [#remove-a-runtime]
 
 ランタイムの詳細ページでアクションメニューを開き、ランタイムの削除を選びます。マシンのランタイムがこれ 1 つだけなら、マシンページのアクションメニューからも同じ操作ができます。紐づいているエージェントがいる場合は、一覧を確認し、紐づけの解除を確定します。エージェントの指示、チャット、実行履歴は保持されます。待機中および実行中のランはキャンセルされます。これらのエージェントや、これらのエージェントが率いるスクワッドに割り当てられた有効なオートパイロットも一時停止します。新しいタスクを割り当てる前に、エージェントを別のランタイムに紐づけてください。紐づけ直した後、一時停止中のオートパイロットを手動で再開してください。デーモンがツールを引き続き検出する場合は、再登録されることがあります。
+
+### Self-hosted cloud machines [#self-hosted-machines]
+
+Every machine is either a **personal computer** or a **self-hosted cloud** machine. A self-hosted machine is a workspace asset: usually a server whose daemon signs in with the workspace service account, which owners and admins turn on under **Settings → Connections & extensions → Self-hosted cloud**, or any machine a workspace owner or admin marks as self-hosted there or on the machine's page. A daemon cannot choose its own kind.
+
+On a self-hosted machine, workspace owners and admins can do what the runtime owner can: change its visibility and member list, manage companion CLI tools, import local skills, and change who can run the agents bound to it. Using the machine still follows its sharing: to bind agents, update the CLI, manage companion CLI tools or import local skills on a private self-hosted machine, admins add themselves to its member list like anyone else. Personal computers keep the owner-only rules above.
+
+Runs on a self-hosted machine are limited to what the people behind the task may do, and the task brief names the member who started it as the requester. Credentials stored on the host itself, such as git credential helpers, SSH keys and AI coding tool logins, belong to the machine; set them up as shared team credentials.
 
 ## カスタムランタイムプロファイル
 

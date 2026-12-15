@@ -245,6 +245,8 @@ A local runtime is **private** by default: only the runtime owner can create age
 
 Only the owner can make it **public**. Workspace admins can rename or delete a runtime, but sharing one is the owner's decision. Once it is public, other workspace members can select this runtime and route their agents' runs to this computer; the underlying AI coding tool's login credentials are not shared.
 
+On a [self-hosted cloud machine](#self-hosted-machines), workspace owners and admins can also change its visibility and member list.
+
 On a machine's page, every row in its **Runtimes** list shows its current visibility. The owner can switch between **Private**, **Public**, and **Specific members** directly from the visibility control on that row, or from the runtime's detail page. To share with selected people, choose **Specific members…** from the list (or **Members** on the detail page), pick one or more workspace members, and **Save**. Those members can select the runtime and create agents on it. Only the owner can change the list, and being on it does not let anyone rename, delete, or administer the runtime.
 
 From the **Runtimes** page itself, open a machine row's **⋯** menu (or right-click the row) to **Open in new tab** or jump straight to any runtime's settings page under **Runtime settings** without going through the machine page first (pending custom runtimes without a settings page yet are omitted; connected Qoder Cloud Agents rows offer only **Open in new tab**).
@@ -256,6 +258,14 @@ Cancellation preserves chat history and stores draft/attachment recovery data on
 ### Remove a built-in local runtime [#remove-a-runtime]
 
 On the runtime detail page, open the actions menu and choose **Delete runtime**. When it is the machine's only runtime, the machine page's actions menu offers the same action. If agents are still bound, review the list and confirm that you want to unbind them. Their instructions, chats, and run history are preserved. Queued and in-progress runs are canceled. Multica pauses active autopilots assigned to those agents or to squads they lead. Bind the agents to another runtime before assigning new work. After rebinding, manually resume the paused autopilots. A daemon that still detects the tool can register it again.
+
+### Self-hosted cloud machines [#self-hosted-machines]
+
+Every machine is either a **personal computer** or a **self-hosted cloud** machine. A self-hosted machine is a workspace asset: usually a server whose daemon signs in with the workspace service account, which owners and admins turn on under **Settings → Connections & extensions → Self-hosted cloud**, or any machine a workspace owner or admin marks as self-hosted there or on the machine's page. A daemon cannot choose its own kind.
+
+On a self-hosted machine, workspace owners and admins can do what the runtime owner can: change its visibility and member list, manage companion CLI tools, import local skills, and change who can run the agents bound to it. Using the machine still follows its sharing: to bind agents, update the CLI, manage companion CLI tools or import local skills on a private self-hosted machine, admins add themselves to its member list like anyone else. Personal computers keep the owner-only rules above.
+
+Runs on a self-hosted machine are limited to what the people behind the task may do, and the task brief names the member who started it as the requester. Credentials stored on the host itself, such as git credential helpers, SSH keys and AI coding tool logins, belong to the machine; set them up as shared team credentials.
 
 ## Custom runtime profiles
 
