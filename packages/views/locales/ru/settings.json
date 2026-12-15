@@ -2814,6 +2814,7 @@
     "quick_setup_title": "Быстрая настройка клиента"
   },
   "resources": {
+    "trend_line": "Динамика",
     "activity_trend": "Динамика активности",
     "commit_count": "Число коммитов",
     "commit_lines_added": "Добавлено строк в коммитах",

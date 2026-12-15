@@ -313,5 +313,15 @@
   "graph_partial": "Seules les données chargées sont affichées. Il manque des éléments.",
   "graph_empty": "Aucune activité à afficher pour le moment.",
   "graph_squad_link": "Graphe des exécutions",
-  "graph_squad_unavailable": "Cette équipe est indisponible ou vous n'y avez pas accès."
+  "graph_squad_unavailable": "Cette équipe est indisponible ou vous n'y avez pas accès.",
+  "nav_overview": "Vue d'ensemble",
+  "open_detail": "Détails",
+  "closed": "Fermé",
+  "dash_no_collab": "Aucune collaboration pour le moment",
+  "dash_top_agents": "Le plus de connexions",
+  "dash_top_usage": "Utilisation la plus élevée",
+  "dash_token_window": "Les {{count}} derniers jours",
+  "dash_token_empty": "Aucune utilisation sur cette période",
+  "dash_avg_completion": "Progression moyenne",
+  "dash_mission_groups": "Groupes de tâches"
 }

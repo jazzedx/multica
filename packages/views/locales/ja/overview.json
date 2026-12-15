@@ -313,5 +313,15 @@
   "graph_partial": "一部の記録を読み込めませんでした。取得できた内容のみ表示しています。",
   "graph_empty": "この範囲で表示する記録はまだありません。",
   "graph_squad_link": "実行グラフ",
-  "graph_squad_unavailable": "このチームは存在しないか、アクセス権がありません。"
+  "graph_squad_unavailable": "このチームは存在しないか、アクセス権がありません。",
+  "nav_overview": "概要",
+  "open_detail": "詳細",
+  "closed": "終了済み",
+  "dash_no_collab": "まだ連携がありません",
+  "dash_top_agents": "つながりが多い順",
+  "dash_top_usage": "使用量が多い順",
+  "dash_token_window": "過去 {{count}} 日間",
+  "dash_token_empty": "この期間の使用量はありません",
+  "dash_avg_completion": "平均完了率",
+  "dash_mission_groups": "タスクグループ"
 }

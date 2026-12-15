@@ -2770,6 +2770,7 @@
     "quick_setup_title": "Configuración rápida por cliente"
   },
   "resources": {
+    "trend_line": "Tendencia",
     "activity_trend": "Tendencia de actividad",
     "commit_count": "Número de commits",
     "commit_lines_added": "Líneas añadidas en commits",
