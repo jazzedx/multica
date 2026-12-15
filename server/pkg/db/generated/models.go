@@ -2449,6 +2449,7 @@ type User struct {
 	GithubLogin           pgtype.Text        `json:"github_login"`
 	GitName               pgtype.Text        `json:"git_name"`
 	GitEmail              pgtype.Text        `json:"git_email"`
+	Kind                  string             `json:"kind"`
 }
 
 type UserCodeHostToken struct {
@@ -2759,6 +2760,13 @@ type WorkspaceServer struct {
 	Sample       []byte             `json:"sample"`
 	NextSampleAt pgtype.Timestamptz `json:"next_sample_at"`
 	RelayID      pgtype.UUID        `json:"relay_id"`
+}
+
+type WorkspaceServiceAccount struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
 type WorkspaceShareLink struct {
