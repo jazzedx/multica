@@ -949,7 +949,9 @@ func (h *Handler) ListDocSyncRemoteTree(w http.ResponseWriter, r *http.Request) 
 	}
 	space := strings.TrimSpace(req.SpaceID)
 	root := strings.TrimSpace(req.RootID)
-	if space == "" {
+	// A hosted document the application was added to has no space around it:
+	// the picker resolved one document and asks for its single-node tree.
+	if space == "" && root == "" {
 		writeError(w, http.StatusBadRequest, "space_id is required")
 		return
 	}
@@ -1156,6 +1158,96 @@ func (h *Handler) canManageDocSyncSource(w http.ResponseWriter, r *http.Request,
 	return true
 }
 
+// docSyncSourceFromRow builds the sync source a stored row describes. The
+// source's own token is opened here, so a run and a re-read of its page tree
+// authenticate with exactly what the source was verified with.
+func (h *Handler) docSyncSourceFromRow(row docSyncSourceRow) (kbsync.Source, error) {
+	source := kbsync.Source{
+		ID:             row.ID,
+		WorkspaceID:    row.WorkspaceID,
+		Connection:     row.Connection,
+		BaseURL:        row.BaseURL,
+		AppID:          row.AppID,
+		RelayID:        row.RelayID,
+		MCPServerID:    row.MCPServerID,
+		Name:           row.Name,
+		Provider:       kbsync.Provider(row.Provider),
+		RemoteSpace:    row.RemoteSpace,
+		RemoteRootID:   row.RemoteRootID,
+		Selection:      row.RemoteSelection,
+		TargetFolderID: row.TargetFolderID,
+		OwnerType:      row.CreatedByType,
+		OwnerID:        row.CreatedByID,
+	}
+	if row.PATSealed != "" {
+		token, err := h.openVCSSecret(row.PATSealed)
+		if err != nil {
+			return kbsync.Source{}, errors.New("the stored personal access token is unreadable")
+		}
+		source.Token = token
+		source.Team = row.PATTeam
+	}
+	return source, nil
+}
+
+// ListDocSyncSourceTree POST /api/docs/sync/sources/{id}/remote/tree returns
+// the page tree of a source's remote space, read with the credentials the
+// source already stores. Editing a source's page range must not ask for a
+// write-only token again, so the stored connection is the one used.
+func (h *Handler) ListDocSyncSourceTree(w http.ResponseWriter, r *http.Request) {
+	userID, _, workspaceID, ok := h.docWorkspace(w, r)
+	if !ok {
+		return
+	}
+	row, ok := h.docSyncSource(w, r)
+	if !ok {
+		return
+	}
+	if !h.canManageDocSyncSource(w, r, userID, workspaceID, row) {
+		return
+	}
+	source, err := h.docSyncSourceFromRow(row)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if source.RemoteSpace == "" && source.RemoteRootID == "" {
+		writeError(w, http.StatusBadRequest, "this source has no remote space to read")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), docSyncPreviewTimeout)
+	defer cancel()
+	remote, err := h.docSyncRemote(ctx, source)
+	if err != nil {
+		docSyncDiscoveryError(w, err)
+		return
+	}
+	nodes, err := remote.Tree(ctx)
+	if err != nil {
+		docSyncDiscoveryError(w, err)
+		return
+	}
+	hasChildren := make(map[string]bool, len(nodes))
+	for _, node := range nodes {
+		if node.ParentID != "" {
+			hasChildren[node.ParentID] = true
+		}
+	}
+	response := make([]docSyncRemoteNodeResponse, 0, len(nodes))
+	for _, node := range nodes {
+		if node.ID == "" || node.ID == source.RemoteRootID {
+			continue
+		}
+		response = append(response, docSyncRemoteNodeResponse{
+			ID:          node.ID,
+			ParentID:    node.ParentID,
+			Title:       node.Title,
+			HasChildren: hasChildren[node.ID],
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"nodes": response})
+}
+
 // RunDocSync POST /api/docs/sync/sources/{id}/run starts one run and returns
 // its record. The run continues in the background; clients poll the source.
 func (h *Handler) RunDocSync(w http.ResponseWriter, r *http.Request) {
@@ -1193,31 +1285,10 @@ WHERE workspace_id = $1 AND source_id = $2 AND status = 'running' AND started_at
 		writeError(w, http.StatusConflict, "this sync source is already running")
 		return
 	}
-	source := kbsync.Source{
-		ID:             row.ID,
-		WorkspaceID:    row.WorkspaceID,
-		Connection:     row.Connection,
-		BaseURL:        row.BaseURL,
-		AppID:          row.AppID,
-		RelayID:        row.RelayID,
-		MCPServerID:    row.MCPServerID,
-		Name:           row.Name,
-		Provider:       kbsync.Provider(row.Provider),
-		RemoteSpace:    row.RemoteSpace,
-		RemoteRootID:   row.RemoteRootID,
-		Selection:      row.RemoteSelection,
-		TargetFolderID: row.TargetFolderID,
-		OwnerType:      row.CreatedByType,
-		OwnerID:        row.CreatedByID,
-	}
-	if row.PATSealed != "" {
-		token, err := h.openVCSSecret(row.PATSealed)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "the stored personal access token is unreadable")
-			return
-		}
-		source.Token = token
-		source.Team = row.PATTeam
+	source, err := h.docSyncSourceFromRow(row)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 	if !h.docSyncAccountReady(w, r, source) {
 		return

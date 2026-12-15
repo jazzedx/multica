@@ -1,6 +1,6 @@
-import { type GitLabProjects, GitLabProjectsSchema, WorkspaceRelaysSchema, RelayRegistrationSchema, VcsConnectionListSchema, VcsWebhookSchema, type WorkspaceRelays, type RelayRegistration } from "../workspace/relay-schemas";
+import { type GitLabProjects, GitLabProjectsSchema, WorkspaceRelaysSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema, VcsWebhookSchema, type WorkspaceRelays, type RelayRegistration } from "../workspace/relay-schemas";
 import type { McpRouting } from "../types/workspace";
-import type { CodeHostIdentity, VcsRoutingUpdate } from "../types/vcs";
+import type { CodeHostIdentity, VCSConnection, VcsRoutingUpdate } from "../types/vcs";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
 import { ListWeixinInstallationsSchema, WeixinLoginSchema, EMPTY_WEIXIN_INSTALLATIONS, INVALID_WEIXIN_LOGIN } from "../weixin/schema";
 import {
@@ -1229,6 +1229,17 @@ export class ApiClient {
   }
   async deleteDocSyncSource(id: string): Promise<void> {
     await this.fetch(`/api/docs/sync/sources/${id}`, { method: "DELETE" });
+  }
+  /** The page tree of an existing source, read with the connection the source
+   *  already stores. Editing a source's page range must not ask for the
+   *  write-only token again. */
+  async listDocSyncSourceTree(id: string): Promise<DocSyncRemoteNode[]> {
+    const raw = await this.fetch<unknown>(`/api/docs/sync/sources/${id}/remote/tree`, {
+      method: "POST",
+    });
+    return parseWithFallback(raw, DocSyncRemoteTreeSchema, { nodes: [] }, {
+      endpoint: "POST /api/docs/sync/sources/{id}/remote/tree",
+    }).nodes;
   }
   /** Starts one run; the sync itself continues in the background. */
   async runDocSync(id: string): Promise<DocSyncRun> {
@@ -6799,6 +6810,29 @@ export class ApiClient {
     await this.fetch(`/api/workspaces/${workspaceId}/vcs/connections/${connectionId}`, {
       method: "DELETE",
     });
+  }
+
+  // The board service token is the fixed credential that repository and board
+  // reads act as, so a workspace whose members have not bound their own token
+  // still sees code data. Pushes and pull requests keep acting as the member.
+  async setVCSBoardToken(
+    workspaceId: string,
+    connectionId: string,
+    token: string,
+  ): Promise<VCSConnection> {
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${encodeURIComponent(connectionId)}/board-token`;
+    const raw = await this.fetch(endpoint, { method: "PUT", body: JSON.stringify({ token }) });
+    const parsed = parseWithFallback<VCSConnection | null>(raw, VcsConnectionSchema.nullable(), null, { endpoint, sensitive: true });
+    if (!parsed) throw new Error("Invalid board token response");
+    return parsed;
+  }
+
+  async clearVCSBoardToken(workspaceId: string, connectionId: string): Promise<VCSConnection> {
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${encodeURIComponent(connectionId)}/board-token`;
+    const raw = await this.fetch(endpoint, { method: "DELETE" });
+    const parsed = parseWithFallback<VCSConnection | null>(raw, VcsConnectionSchema.nullable(), null, { endpoint, sensitive: true });
+    if (!parsed) throw new Error("Invalid board token response");
+    return parsed;
   }
 
   async rotateVCSWebhook(

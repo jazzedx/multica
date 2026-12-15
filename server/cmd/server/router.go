@@ -2630,6 +2630,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Route("/sources/{id}", func(r chi.Router) {
 						r.Patch("/", h.UpdateDocSyncSource)
 						r.With(handler.RequireHumanActor).Delete("/", h.DeleteDocSyncSource)
+						// Editing a source's page range re-reads its remote tree
+						// with the connection the source already stores.
+						r.Post("/remote/tree", h.ListDocSyncSourceTree)
 						r.Post("/run", h.RunDocSync)
 						r.Get("/runs", h.ListDocSyncRuns)
 					})

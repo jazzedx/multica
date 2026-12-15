@@ -195,6 +195,16 @@ export function docSyncRemoteTreeOptions(
   });
 }
 
+export function docSyncSourceTreeOptions(wsId: string, sourceId: string) {
+  return queryOptions({
+    queryKey: [...docKeys.syncSources(wsId), "source-tree", sourceId] as const,
+    queryFn: () => api.listDocSyncSourceTree(sourceId),
+    enabled: sourceId !== "",
+    retry: false,
+    staleTime: 0,
+  });
+}
+
 export function docDetailOptions(wsId: string, id: string) {
   return queryOptions({
     queryKey: docKeys.detail(wsId, id),

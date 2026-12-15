@@ -51,7 +51,9 @@ import {
 import {
   connectionReady,
   docSyncProfile,
+  documentTokenOf,
   endpointFor,
+  needsTeam,
   nextStep,
   previousStep,
   wizardSteps,
@@ -104,10 +106,8 @@ export function DocSyncDialog({
   const [relayId, setRelayId] = useState(NO_RELAY);
   const [appId, setAppId] = useState("");
   const [token, setToken] = useState("");
+  // The ONES team is chosen in its own step, after the token has been proved.
   const [team, setTeam] = useState("");
-  // The token is debounced before the team list is read: typing a key must not
-  // fire one station call per character.
-  const [teamLookupToken, setTeamLookupToken] = useState("");
   // Everything the verified connection proved. Editing any input clears the
   // submission, which is what takes the later steps away again.
   const [submitted, setSubmitted] = useState<{
@@ -115,9 +115,13 @@ export function DocSyncDialog({
     baseUrl: string;
     appId: string;
     token: string;
-    team: string;
   } | null>(null);
   const [spaceId, setSpaceId] = useState("");
+  // A Feishu or DingTalk application is often added to one cloud document
+  // rather than to a wiki space, which the space listing cannot see; a
+  // document resolved from its link is synced on its own.
+  const [documentInput, setDocumentInput] = useState("");
+  const [documentToken, setDocumentToken] = useState("");
   const [name, setName] = useState("");
   const [nameEdited, setNameEdited] = useState(false);
   const [selection, setSelection] = useState<Set<string>>(() => new Set());
@@ -160,32 +164,35 @@ export function DocSyncDialog({
       appId: submitted?.appId ?? "",
       mcpServerId,
       token: submitted?.token ?? "",
-      team: submitted?.team ?? "",
+      team: team.trim(),
     }),
-    [provider, connection, submitted, mcpServerId],
+    [provider, connection, submitted, mcpServerId, team],
   );
 
+  // An ONES token names no team: the team list is what proves the token, and
+  // the team step chooses from it. A page group can only be read once a team
+  // is chosen, so that read waits for the step.
   const teamsQuery = useQuery({
-    ...docSyncTeamsOptions(wsId, {
-      ...submittedOptions,
-      token: teamLookupToken,
-    }),
-    enabled: open && provider === "ones" && teamLookupToken !== "",
+    ...docSyncTeamsOptions(wsId, submittedOptions),
+    enabled: open && provider === "ones" && submitted !== null,
   });
   const teams = useMemo(() => teamsQuery.data ?? [], [teamsQuery.data]);
 
   const spacesQuery = useQuery({
     ...docSyncSpacesOptions(wsId, submittedOptions),
-    enabled: open && submitted !== null,
+    enabled: open && submitted !== null && (!needsTeam(provider) || team.trim() !== ""),
   });
   const selectedSpace = useMemo(
     () => (spacesQuery.data?.spaces ?? []).find((space) => space.id === spaceId) ?? null,
     [spacesQuery.data, spaceId],
   );
 
+  // A document resolved from its link has no space around it: its own token is
+  // the root the tree is read from.
+  const treeRoot = selectedSpace?.rootId ?? documentToken;
   const treeQuery = useQuery({
-    ...docSyncRemoteTreeOptions(wsId, submittedOptions, spaceId, selectedSpace?.rootId ?? ""),
-    enabled: open && spaceId !== "" && submitted !== null,
+    ...docSyncRemoteTreeOptions(wsId, submittedOptions, spaceId, treeRoot),
+    enabled: open && (spaceId !== "" || documentToken !== "") && submitted !== null,
   });
 
   const folderItems = useMemo(() => {
@@ -219,8 +226,9 @@ export function DocSyncDialog({
     setAppId("");
     setBaseUrl("");
     setSubmitted(null);
-    setTeamLookupToken("");
     setSpaceId("");
+    setDocumentInput("");
+    setDocumentToken("");
     setName("");
     setNameEdited(false);
     setSelection(new Set());
@@ -249,31 +257,36 @@ export function DocSyncDialog({
     if (only) setRelayId(only.value);
   }, [open, connection, relayId, stationItems]);
 
-  // Advance to the group list once per verified connection, so going back to
-  // review the connect step does not bounce forward again.
+  // Advance past the connect step once per verified connection, so going back
+  // to review it does not bounce forward again. ONES proves the token by
+  // listing its teams; every other platform lists page groups straight away.
+  const verified = needsTeam(provider) ? teamsQuery.isSuccess : spacesQuery.isSuccess;
   const advanced = useRef("");
   useEffect(() => {
-    if (!open || step !== "connect" || submitted === null || !spacesQuery.isSuccess) return;
+    if (!open || step !== "connect" || submitted === null || !verified) return;
     const key = `${provider}:${connection}:${submitted.baseUrl}:${mcpServerId}`;
     if (advanced.current === key) return;
     advanced.current = key;
     setStep(nextStep(provider, "connect"));
-  }, [open, step, submitted, spacesQuery.isSuccess, provider, connection, mcpServerId]);
+  }, [open, step, submitted, verified, provider, connection, mcpServerId]);
+  // Choosing a team is what a page group is read with, so the wizard moves on
+  // as soon as that read succeeds.
+  const teamAdvanced = useRef("");
+  useEffect(() => {
+    if (!open || !needsTeam(provider) || step !== "team" || !team || !spacesQuery.isSuccess) return;
+    if (teamAdvanced.current === team) return;
+    teamAdvanced.current = team;
+    setStep(nextStep(provider, "team"));
+  }, [open, provider, step, team, spacesQuery.isSuccess]);
   useEffect(() => {
     if (!open) return;
     if (spaceId) setStep("pages");
   }, [open, spaceId]);
-  // Read the token's teams after typing settles; a token that cannot list
-  // teams leaves the field as a hand-typed UUID.
+  // A document resolved from its link is the whole selection.
   useEffect(() => {
-    const trimmed = token.trim();
-    if (!trimmed) {
-      setTeamLookupToken("");
-      return;
-    }
-    const timer = window.setTimeout(() => setTeamLookupToken(trimmed), 600);
-    return () => window.clearTimeout(timer);
-  }, [token]);
+    if (!open || !documentToken) return;
+    setStep("pages");
+  }, [open, documentToken]);
   // A token that reaches exactly one team needs no choice.
   useEffect(() => {
     if (teams.length === 1 && !team) setTeam(teams[0]!.id);
@@ -288,6 +301,12 @@ export function DocSyncDialog({
   const visibleRows = useMemo(
     () => visibleRemoteRows(roots, childMap, expanded),
     [roots, childMap, expanded],
+  );
+  // The title of the document resolved from a link, if that is what is being
+  // synced: a document has no page group name of its own.
+  const selectedDocumentName = useMemo(
+    () => nodes.find((node) => node.id === documentToken)?.title ?? "",
+    [nodes, documentToken],
   );
   // A tree that arrives fully collapsed reads as "no pages": open every page
   // that has children once, per space, and leave later toggles alone.
@@ -314,8 +333,10 @@ export function DocSyncDialog({
 
   const allSelected = nodes.length > 0 && selection.size >= nodes.length;
   const busy = createSource.isPending || runSync.isPending;
-  const connected = spacesQuery.isSuccess && submitted !== null;
-  const connectionError = spacesQuery.error;
+  // ONES proves the token with the team list; every other platform proves it
+  // by reading the page groups the connection can see.
+  const connected = (needsTeam(provider) ? teamsQuery.isSuccess : spacesQuery.isSuccess) && submitted !== null;
+  const connectionError = needsTeam(provider) ? teamsQuery.error : spacesQuery.error;
 
   const spaceItems = (spacesQuery.data?.spaces ?? []).filter((space) =>
     space.name.toLowerCase().includes(spaceFilter.trim().toLowerCase()),
@@ -323,6 +344,9 @@ export function DocSyncDialog({
 
   const submit = async () => {
     if (!name.trim() || !submitted || !selection.size) return;
+    // A document chosen by link has no page group: its token is the root and
+    // the document's own title is the name the picker shows.
+    const documentMode = documentToken !== "";
     try {
       const source = await createSource.mutateAsync(
         buildDocSyncSourceRequest({
@@ -332,13 +356,13 @@ export function DocSyncDialog({
           baseUrl: submitted.baseUrl,
           appId: submitted.appId,
           mcpServerId,
-          spaceId,
-          spaceName: selectedSpace?.name ?? "",
-          rootId: selectedSpace?.rootId ?? "",
+          spaceId: documentMode ? "" : spaceId,
+          spaceName: documentMode ? selectedDocumentName : (selectedSpace?.name ?? ""),
+          rootId: documentMode ? documentToken : (selectedSpace?.rootId ?? ""),
           selection: [...selection],
           targetFolderId: targetFolderId === NO_FOLDER ? null : targetFolderId,
           token: submitted.token,
-          team: submitted.team,
+          team: team.trim(),
         }),
       );
       resetWizard();
@@ -375,6 +399,7 @@ export function DocSyncDialog({
   const steps = wizardSteps(provider, connected);
   const labels: Record<DocSyncStep, string> = {
     connect: t(($) => $.sync.step_connect),
+    team: t(($) => $.sync.step_team),
     space:
       profile.group === "documents"
         ? t(($) => $.sync.step_space_documents)
@@ -385,7 +410,7 @@ export function DocSyncDialog({
         : t(($) => $.sync.step_pages),
   };
   const activeIndex = steps.indexOf(step);
-  const ready = connectionReady({ provider, connection, relayId, token, appId, team });
+  const ready = connectionReady({ provider, connection, relayId, token, appId });
   const workspaceCredential = profile.credentials.includes("appId");
 
   return (
@@ -596,62 +621,6 @@ export function DocSyncDialog({
                     ? t(($) => $.sync.app_secret_hint)
                     : t(($) => $.sync.token_hint)}
                 </p>
-                {profile.credentials.includes("team") && (
-                  <div className="space-y-2">
-                    <span className="block text-caption text-muted-foreground">
-                      {t(($) => $.sync.team)}
-                    </span>
-                    {teams.length > 0 ? (
-                      <Select
-                        items={teams.map((entry) => ({
-                          value: entry.id,
-                          label: entry.name === entry.id ? entry.id : `${entry.name} · ${entry.id}`,
-                        }))}
-                        value={team}
-                        onValueChange={(value) => setTeam(value ?? "")}
-                      >
-                        <SelectTrigger className="h-9 w-full" aria-label={t(($) => $.sync.team)}>
-                          <SelectValue placeholder={t(($) => $.sync.team_select_placeholder)} />
-                        </SelectTrigger>
-                        <SelectContent align="start" alignItemWithTrigger={false} sideOffset={6} className="max-h-72">
-                          {teams.map((entry) => (
-                            <SelectItem key={entry.id} value={entry.id}>
-                              <span className="truncate">{entry.name}</span>
-                              {entry.name !== entry.id && (
-                                <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
-                                  {entry.id}
-                                </span>
-                              )}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <Input
-                        value={team}
-                        autoComplete="off"
-                        spellCheck={false}
-                        placeholder={t(($) => $.sync.team_placeholder)}
-                        onChange={(event) => setTeam(event.target.value)}
-                      />
-                    )}
-                    {teamsQuery.isFetching && (
-                      <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
-                        <Spinner className="size-3" />
-                        {t(($) => $.sync.team_loading)}
-                      </p>
-                    )}
-                    {!teamsQuery.isFetching && teams.length > 0 && (
-                      <p className="text-caption text-muted-foreground">{t(($) => $.sync.team_hint)}</p>
-                    )}
-                    {!teamsQuery.isFetching && teamsQuery.isSuccess && teams.length === 0 && (
-                      <p className="text-caption text-muted-foreground">{t(($) => $.sync.team_empty)}</p>
-                    )}
-                    {!teamsQuery.isFetching && teamsQuery.isError && (
-                      <p className="text-caption text-muted-foreground">{t(($) => $.sync.team_manual)}</p>
-                    )}
-                  </div>
-                )}
                 <div className="flex flex-wrap items-center gap-2">
                   <Button
                     type="button"
@@ -664,7 +633,6 @@ export function DocSyncDialog({
                         baseUrl: endpointFor(provider, baseUrl),
                         appId: appId.trim(),
                         token: token.trim(),
-                        team: team.trim(),
                       })
                     }
                   >
@@ -720,6 +688,66 @@ export function DocSyncDialog({
             </div>
           )}
 
+          {step === "team" && (
+            <div className="flex h-full min-h-[300px] flex-col gap-2">
+              <p className="text-caption leading-relaxed text-muted-foreground">
+                {t(($) => $.sync.team_step_hint)}
+              </p>
+              <div className="-mx-1 min-h-0 flex-1 overflow-y-auto rounded-md border border-border">
+                {teams.map((entry) => {
+                  const active = team === entry.id;
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      onClick={() => setTeam(entry.id)}
+                      className={
+                        active
+                          ? "flex w-full items-center justify-between gap-3 bg-primary/10 px-3 py-2 text-left text-body font-medium text-primary"
+                          : "flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-body hover:bg-accent"
+                      }
+                    >
+                      <span className="truncate">{entry.name}</span>
+                      <span className="shrink-0 text-caption text-muted-foreground">{entry.id}</span>
+                    </button>
+                  );
+                })}
+                {teamsQuery.isFetching && (
+                  <p className="flex items-center justify-center gap-2 px-2 py-8 text-caption text-muted-foreground">
+                    <Spinner className="size-3.5" />
+                    {t(($) => $.sync.team_loading)}
+                  </p>
+                )}
+                {!teamsQuery.isFetching && teamsQuery.isSuccess && teams.length === 0 && (
+                  <p className="px-2 py-8 text-center text-caption text-muted-foreground">
+                    {t(($) => $.sync.team_empty)}
+                  </p>
+                )}
+                {!teamsQuery.isFetching && teamsQuery.isError && (
+                  <div className="flex items-start gap-2 px-3 py-4 text-caption">
+                    <OctagonXIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-destructive">
+                        {teamsQuery.error instanceof Error
+                          ? teamsQuery.error.message
+                          : t(($) => $.sync.connect_failed)}
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="mt-1 h-6 px-1.5"
+                        onClick={() => void teamsQuery.refetch()}
+                      >
+                        {t(($) => $.sync.retry)}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {step === "space" && (
             <div className="flex h-full min-h-[300px] flex-col">
               <div className="relative mb-2">
@@ -761,6 +789,43 @@ export function DocSyncDialog({
                   </p>
                 )}
               </div>
+              {profile.hosted && (
+                <div className="space-y-1.5 border-t border-border pt-2">
+                  <span className="block text-caption text-muted-foreground">
+                    {t(($) => $.sync.document_link)}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={documentInput}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={t(($) => $.sync.document_link_placeholder)}
+                      onChange={(event) => setDocumentInput(event.target.value)}
+                      className="h-8 flex-1 text-caption"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-8 shrink-0 text-caption"
+                      disabled={documentTokenOf(documentInput) === ""}
+                      onClick={() => {
+                        const resolved = documentTokenOf(documentInput);
+                        if (!resolved) return;
+                        setSpaceId("");
+                        setDocumentToken(resolved);
+                        setSelection(new Set([resolved]));
+                        if (!nameEdited) setName("");
+                      }}
+                    >
+                      {t(($) => $.sync.document_link_read)}
+                    </Button>
+                  </div>
+                  <p className="text-caption leading-relaxed text-muted-foreground">
+                    {t(($) => $.sync.document_link_hint)}
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -768,7 +833,7 @@ export function DocSyncDialog({
             <div className="flex h-full min-h-[300px] flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-caption text-muted-foreground">
-                  {selectedSpace?.name ?? ""} ·{" "}
+                  {(documentToken ? selectedDocumentName : selectedSpace?.name) ?? ""} ·{" "}
                   {t(($) => $.sync.selected_count, { count: selection.size })}
                 </span>
                 <div className="flex shrink-0 items-center gap-1">
@@ -933,8 +998,21 @@ export function DocSyncDialog({
               {t(($) => $.sync.next)}
             </Button>
           )}
+          {step === "team" && (
+            <Button
+              type="button"
+              disabled={!team.trim()}
+              onClick={() => setStep(nextStep(provider, "team"))}
+            >
+              {t(($) => $.sync.next)}
+            </Button>
+          )}
           {step === "space" && (
-            <Button type="button" disabled={!spaceId} onClick={() => setStep(nextStep(provider, "space"))}>
+            <Button
+              type="button"
+              disabled={!spaceId && !documentToken}
+              onClick={() => setStep(nextStep(provider, "space"))}
+            >
               {t(($) => $.sync.next)}
             </Button>
           )}

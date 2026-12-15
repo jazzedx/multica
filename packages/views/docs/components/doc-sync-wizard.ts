@@ -6,8 +6,12 @@ import type { DocSyncConnection, DocSyncProvider } from "@multica/core/types";
  * the platform, because a Feishu wiki and an ONES page group are chosen and
  * mirrored differently. Only the steps that exist for the chosen platform are
  * shown, and none of the later ones appear until the connection is verified.
+ *
+ * An ONES personal access token names no team, so the team is a step of its
+ * own between the connection and the page group: the token is proved first,
+ * then the team the pages belong to is chosen from what the token can read.
  */
-export type DocSyncStep = "connect" | "space" | "pages";
+export type DocSyncStep = "connect" | "team" | "space" | "pages";
 
 export interface DocSyncProviderProfile {
   /** Platform's own endpoint, shown while the field is empty. */
@@ -15,7 +19,7 @@ export interface DocSyncProviderProfile {
   /** A hosted platform has no site to point at, only its API host. */
   hosted: boolean;
   /** Credential fields the connect form offers, in order. */
-  credentials: ("token" | "appId" | "team")[];
+  credentials: ("token" | "appId")[];
   /** Steps this platform syncs through, in order. */
   steps: DocSyncStep[];
   /** i18n key of the group a source is picked from. */
@@ -26,8 +30,8 @@ const PROFILES: Record<DocSyncProvider, DocSyncProviderProfile> = {
   ones: {
     endpoint: "https://ones.poissonsoft.com",
     hosted: false,
-    credentials: ["token", "team"],
-    steps: ["connect", "space", "pages"],
+    credentials: ["token"],
+    steps: ["connect", "team", "space", "pages"],
     group: "pages",
   },
   confluence: {
@@ -57,6 +61,35 @@ const PROFILES: Record<DocSyncProvider, DocSyncProviderProfile> = {
 export function docSyncProfile(provider: DocSyncProvider): DocSyncProviderProfile {
   return PROFILES[provider];
 }
+
+/** needsTeam reports whether the team a connection belongs to is chosen in its
+ *  own step. Only ONES tokens name no team, so only ONES asks. */
+export function needsTeam(provider: DocSyncProvider): boolean {
+  return docSyncProfile(provider).steps.includes("team");
+}
+
+/** documentTokenOf resolves the document a pasted Feishu or DingTalk link
+ *  names. A bare token is taken as is; a link is read only when the segment
+ *  before the token names a document kind, because a folder link's last
+ *  segment is a folder, not a document. An input that names nothing usable
+ *  resolves to "" so the caller never asks the server about it. */
+export function documentTokenOf(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return /^[A-Za-z0-9_-]{6,200}$/.test(trimmed) ? trimmed : "";
+  }
+  const withoutQuery = trimmed.split(/[?#]/, 1)[0] ?? "";
+  const segments = withoutQuery.replace(/\/+$/, "").split("/").filter(Boolean);
+  if (segments.length < 2) return "";
+  const kind = segments[segments.length - 2] ?? "";
+  const token = segments[segments.length - 1] ?? "";
+  if (!DOCUMENT_KINDS.has(kind)) return "";
+  return /^[A-Za-z0-9_-]{6,200}$/.test(token ?? "") ? (token as string) : "";
+}
+
+/** The path segments Feishu and DingTalk put in front of a document token. */
+const DOCUMENT_KINDS = new Set(["docx", "doc", "docs", "wiki", "sheets", "base", "mindnotes"]);
 
 /** wizardSteps lists the steps the picker shows. Until the connection is
  *  verified only the connect step exists: what follows it depends on how the
@@ -91,19 +124,18 @@ export function endpointFor(provider: DocSyncProvider, raw: string): string {
 
 /** connectionReady reports whether the connect form is complete enough to try.
  *  A relay connection needs its station; a direct connection needs credentials
- *  the platform accepts. */
+ *  the platform accepts. The ONES team is not part of it: it is chosen in its
+ *  own step, after the token has been proved. */
 export function connectionReady(input: {
   provider: DocSyncProvider;
   connection: DocSyncConnection;
   relayId: string;
   token: string;
   appId: string;
-  team: string;
 }): boolean {
   if (!input.token.trim()) return false;
   if (input.connection === "relay" && !input.relayId) return false;
   const profile = docSyncProfile(input.provider);
   if (profile.credentials.includes("appId") && !input.appId.trim()) return false;
-  if (profile.credentials.includes("team") && !input.team.trim()) return false;
   return true;
 }

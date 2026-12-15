@@ -100,6 +100,7 @@
   },
   "sync": {
     "action": "Synchroniser depuis un wiki externe",
+    "manage_action": "Réglages des sources",
     "title": "Synchroniser depuis une base de connaissances externe",
     "description": "Copiez des pages Confluence ou ONES Wiki — texte, images et pièces jointes — dans Docs. La synchronisation est à sens unique : les modifications distantes arrivent, les modifications locales sont écrasées.",
     "connect_hint": "Choisissez la source et le mode de connexion, puis saisissez les identifiants de cette connexion.",
@@ -114,6 +115,7 @@
     "connect_failed": "Connexion impossible",
     "retry": "Réessayer",
     "step_connect": "Connexion",
+    "step_team": "Équipe",
     "step_space": "Groupe de pages",
     "step_pages": "Pages",
     "space_search": "Rechercher un groupe de pages",
@@ -140,6 +142,8 @@
     "status_partial": "Partiellement synchronisé",
     "status_failed": "Échec",
     "status_never": "Jamais synchronisé",
+    "manage_title": "Réglages des sources",
+    "manage_description": "Renommez une source, changez son dossier, ajustez les pages répliquées, mettez-la en pause ou supprimez-la. Chaque source réutilise la connexion enregistrée, sans redemander de jeton.",
     "summary": "Créés {{created}}, mis à jour {{updated}}, supprimés {{deleted}}",
     "started": "Synchronisation lancée",
     "back": "Retour",
@@ -147,7 +151,8 @@
     "errors": {
       "create": "Impossible d’ajouter la source",
       "run": "Impossible de lancer la synchronisation",
-      "delete": "Impossible de retirer la source"
+      "delete": "Impossible de retirer la source",
+      "update": "Impossible de mettre à jour la source"
     },
     "token": "Jeton d'accès personnel",
     "token_placeholder": "Collez un jeton d'accès personnel",
@@ -181,6 +186,19 @@
     "verify_first": "Vérifiez la connexion pour voir les étapes suivantes.",
     "step_space_documents": "Base de connaissances",
     "step_pages_documents": "Choisir les documents",
-    "space_search_documents": "Rechercher une base de connaissances"
+    "space_search_documents": "Rechercher une base de connaissances",
+    "team_step_hint": "Choisissez l’équipe ONES dont ce source réplique les pages. Un jeton d’accès personnel ne peut lire que les équipes auxquelles il appartient.",
+    "document_link": "Lien du document",
+    "document_link_placeholder": "https://…/docx/… ou un jeton de document",
+    "document_link_read": "Lire",
+    "document_link_hint": "Une application ajoutée à un document cloud lit ce document directement ; un espace wiki se choisit dans la liste ci-dessus.",
+    "edit": "Modifier",
+    "save": "Enregistrer",
+    "saved": "Source mise à jour",
+    "enable": "Activer",
+    "disable": "Suspendre",
+    "disabled": "Suspendue",
+    "page_range": "Pages",
+    "update_error": "Impossible de mettre à jour la source"
   }
 }

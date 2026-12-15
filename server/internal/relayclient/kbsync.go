@@ -130,6 +130,7 @@ func (e *relayUpstreamStatus) Error() string {
 // and every other refusal keeps its own words instead of becoming a bare 502.
 func kbSyncErrorOf(err error) error {
 	var failure *externalwiki.Failure
+	var denied *externalwiki.PermissionDenied
 	switch {
 	case err == nil:
 		return nil
@@ -137,6 +138,10 @@ func kbSyncErrorOf(err error) error {
 		return errTooLarge
 	case errors.Is(err, externalwiki.ErrCredentialRejected):
 		return errUnauthorized
+	case errors.As(err, &denied):
+		// The application's credentials were accepted; a scope is missing. The
+		// message names it, which is more useful than a bare 403.
+		return &kbSyncFailure{status: http.StatusForbidden, message: denied.Message}
 	case errors.As(err, &failure):
 		switch failure.Status {
 		case http.StatusTooManyRequests:

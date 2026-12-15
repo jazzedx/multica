@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // Feishu (Lark) wiki reads. A Feishu wiki is a space of nodes; a node points at
@@ -51,6 +52,12 @@ func feishuRead(client Doer, base, operation string, args Args, cred Credential)
 		return SpacesReply{Account: account, Spaces: spaces}, nil
 	case "tree":
 		if !ValidID(args.SpaceID) {
+			// A document the application was added to (rather than a wiki space
+			// it belongs to) is synced on its own: the picker resolved the
+			// document from a link and asks for its single-node tree.
+			if ValidID(args.RootID) {
+				return feishuDocumentTree(ctx, client, base, headers, args.RootID)
+			}
 			return nil, errors.New("select a space before reading its pages")
 		}
 		nodes, err := feishuTree(ctx, client, base, headers, args.SpaceID, args.ParentToken)
@@ -62,7 +69,17 @@ func feishuRead(client Doer, base, operation string, args Args, cred Credential)
 		if !ValidID(args.PageID) {
 			return nil, errors.New("select a page before reading it")
 		}
-		return feishuPage(ctx, client, base, headers, args.PageID)
+		// A wiki node token starts with "wik"; any other id is a cloud
+		// document token. The lookup still decides: an id the wiki API knows is
+		// a node, and only an unknown one is read as a document.
+		page, err := feishuPage(ctx, client, base, headers, args.PageID)
+		if err == nil || !feishuDocumentToken(args.PageID) {
+			return page, err
+		}
+		if document, documentErr := feishuDocumentPage(ctx, client, base, headers, args.PageID); documentErr == nil {
+			return document, nil
+		}
+		return nil, err
 	case "asset":
 		if !ValidID(args.AssetID) {
 			return nil, errors.New("select an attachment before downloading it")
@@ -199,6 +216,78 @@ func feishuTree(ctx context.Context, client Doer, base string, headers map[strin
 		}
 	}
 	return nodes, nil
+}
+
+// feishuDocumentToken reports whether a page id names a cloud document rather
+// than a wiki node. A wiki node token starts with "wik"; the cloud documents
+// (docx "doxcn", legacy doc "doccn", sheet "shtcn", bitable "bascn") do not.
+func feishuDocumentToken(id string) bool {
+	return !strings.HasPrefix(id, "wik")
+}
+
+// feishuDocumentTree is the tree of a document the application was added to:
+// one node, because a cloud document has no page tree of its own.
+func feishuDocumentTree(ctx context.Context, client Doer, base string, headers map[string]string, documentID string) (TreeReply, error) {
+	title, err := feishuDocumentTitle(ctx, client, base, headers, documentID)
+	if err != nil {
+		return TreeReply{}, err
+	}
+	if title == "" {
+		title = documentID
+	}
+	return TreeReply{Nodes: []Node{{ID: documentID, Title: clip(title, 300)}}}, nil
+}
+
+// feishuDocumentTitle reads one cloud document's title.
+func feishuDocumentTitle(ctx context.Context, client Doer, base string, headers map[string]string, documentID string) (string, error) {
+	data, err := getWithRetry(ctx, client, base, feishuDocumentPath(documentID), headers)
+	if err != nil {
+		return "", err
+	}
+	document, _ := data["document"].(map[string]any)
+	if title := text(document["title"], data["title"]); title != "" {
+		return title, nil
+	}
+	return "", nil
+}
+
+// feishuDocumentPage reads one cloud document's body as Markdown.
+func feishuDocumentPage(ctx context.Context, client Doer, base string, headers map[string]string, documentID string) (PagePayload, error) {
+	title, err := feishuDocumentTitle(ctx, client, base, headers, documentID)
+	if err != nil {
+		return PagePayload{}, err
+	}
+	page := PagePayload{ID: documentID, Title: clip(title, 300), Format: "markdown"}
+	body, attachments, err := feishuDocument(ctx, client, base, headers, documentID)
+	if err != nil {
+		// A legacy document has no docx blocks; its plain-text export is the
+		// body that still mirrors.
+		if legacy, legacyErr := feishuLegacyDocument(ctx, client, base, headers, documentID); legacyErr == nil {
+			page.Body = legacy
+			return page, nil
+		}
+		return PagePayload{}, err
+	}
+	page.Body = body
+	page.Attachments = attachments
+	return page, nil
+}
+
+// feishuLegacyDocument reads the raw text of a document created before docx.
+func feishuLegacyDocument(ctx context.Context, client Doer, base string, headers map[string]string, documentID string) (string, error) {
+	data, err := getWithRetry(ctx, client, base, "/open-apis/doc/v2/"+url.PathEscape(documentID)+"/raw_content", headers)
+	if err != nil {
+		return "", err
+	}
+	if content, ok := data["content"].(string); ok && strings.TrimSpace(content) != "" {
+		return content, nil
+	}
+	return "", errors.New("Feishu returned no document content")
+}
+
+// feishuDocumentPath is the docx document metadata read.
+func feishuDocumentPath(documentID string) string {
+	return "/open-apis/docx/v1/documents/" + url.PathEscape(documentID)
 }
 
 // feishuPage reads one wiki node's document body.

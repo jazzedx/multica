@@ -99,6 +99,7 @@
   },
   "sync": {
     "action": "外部 Wiki から同期",
+    "manage_action": "同期元の設定",
     "title": "外部ナレッジベースから同期",
     "description": "Confluence または ONES Wiki のページを、本文・画像・添付ファイルごとドキュメントへ複製します。一方向の同期で、外部の変更は取り込まれ、ローカルの編集は上書きされます。",
     "connect_hint": "ソースと接続方法を選び、その接続で使う認証情報を入力してください。",
@@ -113,6 +114,7 @@
     "connect_failed": "接続できませんでした",
     "retry": "再試行",
     "step_connect": "接続",
+    "step_team": "チーム",
     "step_space": "ページグループ",
     "step_pages": "ページ",
     "space_search": "ページグループを検索",
@@ -139,6 +141,8 @@
     "status_partial": "一部同期",
     "status_failed": "失敗",
     "status_never": "未同期",
+    "manage_title": "同期元の設定",
+    "manage_description": "名前の変更、同期先フォルダの変更、同期するページ範囲の調整、一時停止、削除ができます。各同期元は保存済みの接続を使うため、トークンの再入力は不要です。",
     "summary": "作成 {{created}}、更新 {{updated}}、削除 {{deleted}}",
     "started": "同期を開始しました",
     "back": "戻る",
@@ -146,7 +150,8 @@
     "errors": {
       "create": "同期元を追加できませんでした",
       "run": "同期を開始できませんでした",
-      "delete": "同期元を削除できませんでした"
+      "delete": "同期元を削除できませんでした",
+      "update": "同期元を更新できません"
     },
     "token": "個人アクセストークン",
     "token_placeholder": "個人アクセストークンを貼り付け",
@@ -180,6 +185,19 @@
     "verify_first": "接続を検証すると次の手順が表示されます。",
     "step_space_documents": "ナレッジベース",
     "step_pages_documents": "ドキュメントを選択",
-    "space_search_documents": "ナレッジベースを検索"
+    "space_search_documents": "ナレッジベースを検索",
+    "team_step_hint": "この同期元がミラーする ONES チームを選択します。個人アクセストークンは所属するチームのみ読み取れます。",
+    "document_link": "ドキュメントリンク",
+    "document_link_placeholder": "https://…/docx/… またはドキュメントトークン",
+    "document_link_read": "読み取る",
+    "document_link_hint": "1 つのクラウドドキュメントに追加されたアプリは、そのドキュメントを直接同期できます。Wiki スペースは上の一覧から選択します。",
+    "edit": "編集",
+    "save": "保存",
+    "saved": "同期元を更新しました",
+    "enable": "有効化",
+    "disable": "一時停止",
+    "disabled": "停止中",
+    "page_range": "ページ範囲",
+    "update_error": "同期元を更新できません"
   }
 }

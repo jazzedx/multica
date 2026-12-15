@@ -364,6 +364,41 @@ func TestOnesBlocksToMarkdown(t *testing.T) {
 	}
 }
 
+func TestOnesBlocksToMarkdownAcceptsEveryTextShape(t *testing.T) {
+	// ONES has returned block text as a run list, a plain string and a list of
+	// strings across versions; each must reach the doc body.
+	content := json.RawMessage(`{"blocks":[
+{"id":"b1","type":"paragraph","text":"string paragraph"},
+{"id":"b2","type":"paragraph","text":["list"," of ","strings"]},
+{"id":"b3","type":"paragraph","contents":"contents field"},
+{"id":"b4","type":"paragraph","content":{"text":"object content"}},
+{"id":"b5","type":"table","rows":[["h1","h2"],["a",{"insert":"b"}]]}]}`)
+	doc := OnesBlocksToMarkdown(content)
+	for _, want := range []string{"string paragraph", "list of strings", "contents field", "object content", "| h1 | h2 |", "| a | b |"} {
+		if !strings.Contains(doc, want) {
+			t.Fatalf("missing %q in:\n%s", want, doc)
+		}
+	}
+}
+
+func TestOnesBlocksToMarkdownNeverDropsUnrecognisedContent(t *testing.T) {
+	// A shape the converter has no case for still yields the page's text: an
+	// empty doc is the reported failure this fallback exists to prevent.
+	content := json.RawMessage(`{"blocks":[{"id":"b1","type":"future_block","data":{"text":"body kept"}}]}`)
+	if doc := OnesBlocksToMarkdown(content); !strings.Contains(doc, "body kept") {
+		t.Fatalf("unrecognised block dropped its text: %q", doc)
+	}
+	// A bare JSON string body is text as well.
+	if doc := OnesBlocksToMarkdown(json.RawMessage(`"plain body"`)); !strings.Contains(doc, "plain body") {
+		t.Fatalf("string body lost: %q", doc)
+	}
+	// Identifiers alone are not content, so a body of nothing but ids stays
+	// empty rather than turning into noise.
+	if doc := OnesBlocksToMarkdown(json.RawMessage(`{"blocks":[{"id":"0f8a1b2c3d4e5f6071829304a5b6c7d8","type":"text"}]}`)); strings.TrimSpace(doc) != "" {
+		t.Fatalf("identifiers leaked into the body: %q", doc)
+	}
+}
+
 func TestOrderByDepthPutsParentsFirstAndSurvivesCycles(t *testing.T) {
 	nodes := []Node{
 		{ID: "child", ParentID: "parent"},

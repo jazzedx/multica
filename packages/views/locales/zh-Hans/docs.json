@@ -99,6 +99,7 @@
   },
   "sync": {
     "action": "从外部知识库同步",
+    "manage_action": "同步源配置管理",
     "title": "从外部知识库同步",
     "description": "把 Confluence 或 ONES Wiki 的页面连同文字、图片和附件镜像到知识库。单向同步：外部改动会同步进来，本地修改会被覆盖。",
     "connect_hint": "选择来源和连接方式，再输入这个连接使用的凭据。",
@@ -113,6 +114,7 @@
     "connect_failed": "连接失败",
     "retry": "重试",
     "step_connect": "连接",
+    "step_team": "团队",
     "step_space": "页面组",
     "step_pages": "选择页面",
     "space_search": "搜索页面组",
@@ -139,6 +141,8 @@
     "status_partial": "部分同步",
     "status_failed": "失败",
     "status_never": "尚未同步",
+    "manage_title": "同步源配置管理",
+    "manage_description": "重命名来源、改同步到哪个文件夹、调整同步的页面范围、暂停或移除。每个来源沿用已保存的连接，不需要再输入令牌。",
     "summary": "新建 {{created}}，更新 {{updated}}，删除 {{deleted}}",
     "started": "同步已开始",
     "back": "上一步",
@@ -146,7 +150,8 @@
     "errors": {
       "create": "无法添加同步来源",
       "run": "无法开始同步",
-      "delete": "无法移除同步来源"
+      "delete": "无法移除同步来源",
+      "update": "无法更新同步源"
     },
     "token": "个人访问令牌",
     "token_placeholder": "粘贴个人访问令牌",
@@ -180,6 +185,19 @@
     "verify_first": "验证连接后才会展开后续步骤。",
     "step_space_documents": "知识库",
     "step_pages_documents": "选择文档",
-    "space_search_documents": "搜索知识库"
+    "space_search_documents": "搜索知识库",
+    "team_step_hint": "选择这个同步源镜像的 ONES 团队：个人访问令牌只能读取它所属的团队。",
+    "document_link": "文档链接",
+    "document_link_placeholder": "https://…/docx/… 或文档 Token",
+    "document_link_read": "读取",
+    "document_link_hint": "应用被添加到某篇云文档时，可以直接同步这篇文档；知识空间请从上方列表中选择。",
+    "edit": "编辑",
+    "save": "保存",
+    "saved": "同步源已更新",
+    "enable": "启用",
+    "disable": "暂停",
+    "disabled": "已暂停",
+    "page_range": "页面范围",
+    "update_error": "无法更新同步源"
   }
 }

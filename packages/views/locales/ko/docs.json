@@ -99,6 +99,7 @@
   },
   "sync": {
     "action": "외부 위키에서 동기화",
+    "manage_action": "동기화 원본 설정",
     "title": "외부 지식 베이스에서 동기화",
     "description": "Confluence 또는 ONES Wiki 페이지를 본문·이미지·첨부 파일과 함께 문서로 복제합니다. 단방향 동기화로, 외부 변경은 들어오고 로컬 편집은 덮어써집니다.",
     "connect_hint": "원본과 연결 방식을 선택한 뒤 이 연결에 사용할 자격 증명을 입력하세요.",
@@ -113,6 +114,7 @@
     "connect_failed": "연결하지 못했습니다",
     "retry": "다시 시도",
     "step_connect": "연결",
+    "step_team": "팀",
     "step_space": "페이지 그룹",
     "step_pages": "페이지",
     "space_search": "페이지 그룹 검색",
@@ -139,6 +141,8 @@
     "status_partial": "부분 동기화",
     "status_failed": "실패",
     "status_never": "동기화 전",
+    "manage_title": "동기화 원본 설정",
+    "manage_description": "이름 변경, 동기화할 폴더 변경, 동기화할 페이지 범위 조정, 일시 중지, 삭제가 가능합니다. 각 원본은 저장된 연결을 재사용하므로 토큰을 다시 입력할 필요가 없습니다.",
     "summary": "생성 {{created}}, 업데이트 {{updated}}, 삭제 {{deleted}}",
     "started": "동기화를 시작했습니다",
     "back": "이전",
@@ -146,7 +150,8 @@
     "errors": {
       "create": "동기화 출처를 추가하지 못했습니다",
       "run": "동기화를 시작하지 못했습니다",
-      "delete": "동기화 출처를 삭제하지 못했습니다"
+      "delete": "동기화 출처를 삭제하지 못했습니다",
+      "update": "동기화 원본을 업데이트할 수 없습니다"
     },
     "token": "개인 액세스 토큰",
     "token_placeholder": "개인 액세스 토큰 붙여넣기",
@@ -180,6 +185,19 @@
     "verify_first": "연결을 확인하면 다음 단계가 표시됩니다.",
     "step_space_documents": "지식 베이스",
     "step_pages_documents": "문서 선택",
-    "space_search_documents": "지식 베이스 검색"
+    "space_search_documents": "지식 베이스 검색",
+    "team_step_hint": "이 동기화 원본이 미러링할 ONES 팀을 선택하세요. 개인 액세스 토큰은 소속된 팀만 읽을 수 있습니다.",
+    "document_link": "문서 링크",
+    "document_link_placeholder": "https://…/docx/… 또는 문서 토큰",
+    "document_link_read": "읽기",
+    "document_link_hint": "클라우드 문서 하나에 추가된 앱은 해당 문서를 직접 동기화할 수 있습니다. 위키 스페이스는 위 목록에서 선택하세요.",
+    "edit": "편집",
+    "save": "저장",
+    "saved": "동기화 원본이 업데이트되었습니다",
+    "enable": "사용",
+    "disable": "일시 중지",
+    "disabled": "일시 중지됨",
+    "page_range": "페이지 범위",
+    "update_error": "동기화 원본을 업데이트할 수 없습니다"
   }
 }

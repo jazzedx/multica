@@ -422,3 +422,78 @@ func decodeJSON(r *http.Request, target any) error {
 	}
 	return json.Unmarshal(data, target)
 }
+
+// A Feishu application added to one cloud document (rather than to a wiki
+// space) syncs that document: its tree is the single document node and its
+// body is the docx block content.
+func TestFeishuSyncsACloudDocumentTheAppWasAddedTo(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/open-apis/auth/v3/tenant_access_token/internal" {
+			io.WriteString(w, `{"code":0,"tenant_access_token":"t-1","expire":7200}`)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer t-1" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/open-apis/docx/v1/documents/doxcnDoc":
+			io.WriteString(w, `{"code":0,"data":{"document":{"document_id":"doxcnDoc","title":"产品方案"}}}`)
+		case "/open-apis/docx/v1/documents/doxcnDoc/blocks":
+			io.WriteString(w, `{"code":0,"data":{"items":[
+{"block_id":"doxcnDoc","block_type":1,"children":["b1"]},
+{"block_id":"b1","block_type":2,"text":{"elements":[{"text_run":{"content":"正文内容","text_element_style":{}}}]}}
+],"has_more":false}}`)
+		case "/open-apis/wiki/v2/spaces/get_node":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	cred := Credential{AppID: "cli_abc", PAT: "app-secret"}
+
+	tree, err := Read(server.Client(), ProviderFeishu, server.URL, "tree", Args{RootID: "doxcnDoc"}, cred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := tree.(TreeReply).Nodes
+	if len(nodes) != 1 || nodes[0].ID != "doxcnDoc" || nodes[0].Title != "产品方案" {
+		t.Fatalf("nodes = %+v", nodes)
+	}
+
+	page, err := Read(server.Client(), ProviderFeishu, server.URL, "page", Args{PageID: "doxcnDoc"}, cred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := page.(PagePayload)
+	if body.Title != "产品方案" || !strings.Contains(body.Body, "正文内容") {
+		t.Fatalf("page = %+v", body)
+	}
+}
+
+// An application that lacks a scope is not a wrong credential: the platform's
+// message names the scope, and that is what the member must see.
+func TestPermissionDenialKeepsThePlatformMessage(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1.0/oauth2/accessToken" {
+			io.WriteString(w, `{"accessToken":"dt-1","expireIn":7200}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		io.WriteString(w, `{"code":"Forbidden.AccessDenied.AccessTokenPermissionDenied","message":"应用尚未开通所需的权限：[Document.Workspace.Read]","requiredScopes":["Document.Workspace.Read"]}`)
+	}))
+	defer server.Close()
+	_, err := Read(server.Client(), ProviderDingtalk, server.URL, "spaces", Args{}, Credential{AppID: "dingkey", PAT: "ding-secret"})
+	var denied *PermissionDenied
+	if !errors.As(err, &denied) {
+		t.Fatalf("err = %v, want a permission denial", err)
+	}
+	if !strings.Contains(denied.Message, "Document.Workspace.Read") {
+		t.Fatalf("message = %q, want the missing scope", denied.Message)
+	}
+	if errors.Is(err, ErrCredentialRejected) {
+		t.Fatal("a missing scope must not read as a rejected credential")
+	}
+}

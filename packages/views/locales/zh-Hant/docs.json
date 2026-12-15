@@ -99,6 +99,7 @@
   },
   "sync": {
     "action": "從外部知識庫同步",
+    "manage_action": "同步來源設定管理",
     "title": "從外部知識庫同步",
     "description": "把 Confluence 或 ONES Wiki 的頁面連同文字、圖片和附件鏡像到知識庫。單向同步：外部改動會同步進來，本機修改會被覆蓋。",
     "connect_hint": "選擇來源與連線方式，再輸入這個連線使用的憑證。",
@@ -113,6 +114,7 @@
     "connect_failed": "連線失敗",
     "retry": "重試",
     "step_connect": "連線",
+    "step_team": "團隊",
     "step_space": "頁面組",
     "step_pages": "選擇頁面",
     "space_search": "搜尋頁面組",
@@ -139,6 +141,8 @@
     "status_partial": "部分同步",
     "status_failed": "失敗",
     "status_never": "尚未同步",
+    "manage_title": "同步來源設定管理",
+    "manage_description": "重新命名來源、改同步到哪個資料夾、調整同步的頁面範圍、暫停或移除。每個來源沿用已儲存的連線，不需要再輸入權杖。",
     "summary": "新增 {{created}}，更新 {{updated}}，刪除 {{deleted}}",
     "started": "同步已開始",
     "back": "上一步",
@@ -146,7 +150,8 @@
     "errors": {
       "create": "無法新增同步來源",
       "run": "無法開始同步",
-      "delete": "無法移除同步來源"
+      "delete": "無法移除同步來源",
+      "update": "無法更新同步來源"
     },
     "token": "個人存取權杖",
     "token_placeholder": "貼上個人存取權杖",
@@ -180,6 +185,19 @@
     "verify_first": "驗證連線後才會展開後續步驟。",
     "step_space_documents": "知識庫",
     "step_pages_documents": "選擇文件",
-    "space_search_documents": "搜尋知識庫"
+    "space_search_documents": "搜尋知識庫",
+    "team_step_hint": "選擇這個同步來源鏡像的 ONES 團隊：個人存取權杖只能讀取它所屬的團隊。",
+    "document_link": "文件連結",
+    "document_link_placeholder": "https://…/docx/… 或文件 Token",
+    "document_link_read": "讀取",
+    "document_link_hint": "應用程式被加入某篇雲端文件時，可以直接同步這篇文件；知識空間請從上方清單中選擇。",
+    "edit": "編輯",
+    "save": "儲存",
+    "saved": "同步來源已更新",
+    "enable": "啟用",
+    "disable": "暫停",
+    "disabled": "已暫停",
+    "page_range": "頁面範圍",
+    "update_error": "無法更新同步來源"
   }
 }

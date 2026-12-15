@@ -100,6 +100,7 @@
   },
   "sync": {
     "action": "Sync from external wiki",
+    "manage_action": "Sync source settings",
     "title": "Sync from an external knowledge base",
     "description": "Mirror pages from Confluence or ONES Wiki — text, images and attachments — into Docs. One-way: remote changes come in and local edits are overwritten.",
     "connect_hint": "Choose the source and how Multica reaches it, then enter the credentials this connection uses.",
@@ -114,6 +115,7 @@
     "connect_failed": "Couldn't connect",
     "retry": "Retry",
     "step_connect": "Connect",
+    "step_team": "Team",
     "step_space": "Page group",
     "step_pages": "Pages",
     "space_search": "Search page groups",
@@ -140,6 +142,8 @@
     "status_partial": "Partly synced",
     "status_failed": "Failed",
     "status_never": "Never synced",
+    "manage_title": "Sync source settings",
+    "manage_description": "Rename a source, point it at another folder, change the pages it mirrors, pause it, or remove it. The connection each source stores is reused, so no token needs entering again.",
     "summary": "Created {{created}}, updated {{updated}}, deleted {{deleted}}",
     "started": "Sync started",
     "back": "Back",
@@ -147,7 +151,8 @@
     "errors": {
       "create": "Couldn't add the source",
       "run": "Couldn't start the sync",
-      "delete": "Couldn't remove the source"
+      "delete": "Couldn't remove the source",
+      "update": "Could not update the sync source"
     },
     "token": "Personal access token",
     "token_placeholder": "Paste a personal access token",
@@ -181,6 +186,19 @@
     "verify_first": "Verify the connection to see the steps that follow.",
     "step_space_documents": "Knowledge base",
     "step_pages_documents": "Choose documents",
-    "space_search_documents": "Search knowledge bases"
+    "space_search_documents": "Search knowledge bases",
+    "team_step_hint": "Choose the ONES team whose pages this source mirrors. A personal access token can only read the teams it belongs to.",
+    "document_link": "Document link",
+    "document_link_placeholder": "https://…/docx/… or a document token",
+    "document_link_read": "Read",
+    "document_link_hint": "An application added to one cloud document reads that document directly; a wiki space is chosen from the list above.",
+    "edit": "Edit",
+    "save": "Save",
+    "saved": "Sync source updated",
+    "enable": "Enable",
+    "disable": "Pause",
+    "disabled": "Paused",
+    "page_range": "Pages",
+    "update_error": "Could not update the sync source"
   }
 }

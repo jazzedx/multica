@@ -68,9 +68,15 @@ func (c *DirectClient) Read(ctx context.Context, provider Provider, action strin
 // source reads the same whichever connection mode it uses.
 func directSyncError(err error) error {
 	var failure *externalwiki.Failure
+	var denied *externalwiki.PermissionDenied
 	switch {
 	case errors.Is(err, externalwiki.ErrTooLarge):
 		return errors.New("附件超过大小上限")
+	case errors.As(err, &denied):
+		// The credential was accepted; the application lacks a scope. Show the
+		// platform's own words (which name the scope) instead of blaming the
+		// token, which would send the member hunting for a new one.
+		return errors.New(denied.Message)
 	case errors.As(err, &failure):
 		switch {
 		case failure.Status == http.StatusUnauthorized || failure.Status == http.StatusForbidden:

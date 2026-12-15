@@ -77,6 +77,7 @@ import { MoveDialog, type MoveTarget } from "./move-dialog";
 import { useCanDeleteDoc } from "./use-can-delete-doc";
 import { usePrefetchDoc, useWarmDocPage } from "./use-prefetch-doc";
 import { DocSyncDialog } from "./doc-sync-dialog";
+import { DocSyncSourcesPanel } from "./doc-sync-sources-panel";
 
 type Item =
   | { kind: "doc"; item: DocSummary }
@@ -228,6 +229,9 @@ export function DocTree() {
   const [moving, setMoving] = useState<MoveTarget | null>(null);
   const [deleting, setDeleting] = useState<Item | null>(null);
   const [syncing, setSyncing] = useState(false);
+  // Installed sync sources are looked after on their own page, not inside the
+  // dialog that adds one.
+  const [managing, setManaging] = useState(false);
   const canDelete = useCanDeleteDoc();
   const pending =
     createDoc.isPending ||
@@ -489,6 +493,9 @@ export function DocTree() {
             <DropdownMenuItem onClick={() => setSyncing(true)}>
               {t(($) => $.sync.action)}
             </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setManaging(true)}>
+              {t(($) => $.sync.manage_action)}
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </PanelHeader>
@@ -576,6 +583,7 @@ export function DocTree() {
         }}
       />
       <DocSyncDialog open={syncing} onOpenChange={setSyncing} />
+      <DocSyncSourcesPanel open={managing} onOpenChange={setManaging} />
     </>
   );
 }

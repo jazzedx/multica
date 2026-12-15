@@ -113,6 +113,46 @@ func getBytes(ctx context.Context, client Doer, site, path string, headers map[s
 // do performs one GET and maps a non-2xx answer onto the error vocabulary the
 // callers explain. accept names the Accept header; a JSON read parses the body
 // itself.
+// PermissionDenied is a platform refusing a read because the connection lacks a
+// scope the platform requires. It is not a rejected credential: the same token
+// works as soon as the scope is granted, so the two must not read alike.
+type PermissionDenied struct {
+	Message string
+}
+
+func (e *PermissionDenied) Error() string { return e.Message }
+
+// permissionMessage reads the scope a refused reply names. Feishu answers an
+// ungranted scope with code 9999xxxx and DingTalk with a Forbidden.AccessDenied
+// code; both put the scope and how to apply for it in the message. An empty
+// answer means the refusal is not about a scope.
+func permissionMessage(raw []byte) string {
+	if len(raw) == 0 || len(raw) > 8<<10 {
+		return ""
+	}
+	var probe map[string]any
+	if json.Unmarshal(raw, &probe) != nil {
+		return ""
+	}
+	code := text(probe["code"])
+	message := text(probe["msg"], probe["message"])
+	if message == "" {
+		return ""
+	}
+	// Feishu: "Access denied. One of the following scopes is required: [...]".
+	// DingTalk: code Forbidden.AccessDenied.AccessTokenPermissionDenied.
+	if strings.Contains(code, "AccessDenied") || strings.Contains(code, "PermissionDenied") ||
+		strings.Contains(message, "Access denied") || strings.Contains(message, "所需的权限") {
+		return clip(message, 500)
+	}
+	// A numeric permission code (Feishu 99991672 and neighbours) is far above
+	// any operational error code the platform uses.
+	if number, ok := probe["code"].(float64); ok && number >= 99991000 {
+		return clip(message, 500)
+	}
+	return ""
+}
+
 func do(ctx context.Context, client Doer, site, path string, headers map[string]string, accept string) (*http.Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, site+path, nil)
@@ -133,8 +173,12 @@ func do(ctx context.Context, client Doer, site, path string, headers map[string]
 		return nil, ErrUnreachable
 	}
 	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
+		raw, _ := io.ReadAll(io.LimitReader(response.Body, 8<<10))
 		response.Body.Close()
 		cancel()
+		if message := permissionMessage(raw); message != "" {
+			return nil, &PermissionDenied{Message: message}
+		}
 		return nil, ErrCredentialRejected
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {

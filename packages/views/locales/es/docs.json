@@ -100,6 +100,7 @@
   },
   "sync": {
     "action": "Sincronizar desde un wiki externo",
+    "manage_action": "Configuración de orígenes",
     "title": "Sincronizar desde una base de conocimiento externa",
     "description": "Copia páginas de Confluence u ONES Wiki —texto, imágenes y adjuntos— en Docs. La sincronización es unidireccional: los cambios remotos entran y las ediciones locales se sobrescriben.",
     "connect_hint": "Elige el origen y cómo se conecta Multica, e introduce las credenciales de esa conexión.",
@@ -114,6 +115,7 @@
     "connect_failed": "No se pudo conectar",
     "retry": "Reintentar",
     "step_connect": "Conexión",
+    "step_team": "Equipo",
     "step_space": "Grupo de páginas",
     "step_pages": "Páginas",
     "space_search": "Buscar grupo de páginas",
@@ -140,6 +142,8 @@
     "status_partial": "Sincronización parcial",
     "status_failed": "Fallido",
     "status_never": "Nunca sincronizado",
+    "manage_title": "Configuración de orígenes",
+    "manage_description": "Renombra un origen, cámbialo de carpeta, ajusta las páginas que replica, pausa o elimínalo. Cada origen reutiliza la conexión guardada, sin volver a pedir el token.",
     "summary": "Creados {{created}}, actualizados {{updated}}, eliminados {{deleted}}",
     "started": "Sincronización iniciada",
     "back": "Atrás",
@@ -147,7 +151,8 @@
     "errors": {
       "create": "No se pudo añadir la fuente",
       "run": "No se pudo iniciar la sincronización",
-      "delete": "No se pudo quitar la fuente"
+      "delete": "No se pudo quitar la fuente",
+      "update": "No se pudo actualizar el origen"
     },
     "token": "Token de acceso personal",
     "token_placeholder": "Pega un token de acceso personal",
@@ -181,6 +186,19 @@
     "verify_first": "Verifica la conexión para ver los pasos siguientes.",
     "step_space_documents": "Base de conocimiento",
     "step_pages_documents": "Elegir documentos",
-    "space_search_documents": "Buscar bases de conocimiento"
+    "space_search_documents": "Buscar bases de conocimiento",
+    "team_step_hint": "Elige el equipo de ONES cuyas páginas replica este origen. Un token de acceso personal solo puede leer los equipos a los que pertenece.",
+    "document_link": "Enlace del documento",
+    "document_link_placeholder": "https://…/docx/… o un token de documento",
+    "document_link_read": "Leer",
+    "document_link_hint": "Una aplicación añadida a un documento en la nube lee ese documento directamente; un espacio wiki se elige en la lista de arriba.",
+    "edit": "Editar",
+    "save": "Guardar",
+    "saved": "Origen actualizado",
+    "enable": "Activar",
+    "disable": "Pausar",
+    "disabled": "En pausa",
+    "page_range": "Páginas",
+    "update_error": "No se pudo actualizar el origen"
   }
 }

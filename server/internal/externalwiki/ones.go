@@ -88,7 +88,10 @@ func onesRead(client Doer, base, operation string, args Args, cred Credential) (
 			return nil, err
 		}
 		title := text(data["title"])
-		raw, ok := data["content"].(string)
+		// ONES answers the page body either as JSON text or as the parsed
+		// document, depending on its version. Both are the same collaboration
+		// document, so both are handed on as JSON.
+		raw, ok := onesContentJSON(data["content"])
 		if !ok || strings.TrimSpace(title) == "" {
 			return nil, errors.New("ONES did not return a collaboration page")
 		}
@@ -101,6 +104,32 @@ func onesRead(client Doer, base, operation string, args Args, cred Credential) (
 		return nil, errors.New("ONES wiki attachments cannot be downloaded through this connection")
 	}
 	return nil, fmt.Errorf("unsupported ONES read %q", operation)
+}
+
+// onesContentJSON turns the body ONES returned into the JSON text the block
+// converter reads. ONES sends it as a JSON string in some versions and as the
+// parsed object in others; a body that is neither is not a collaboration page.
+func onesContentJSON(value any) (string, bool) {
+	switch content := value.(type) {
+	case string:
+		if strings.TrimSpace(content) == "" {
+			return "", false
+		}
+		return content, true
+	case map[string]any:
+		raw, err := json.Marshal(content)
+		if err != nil {
+			return "", false
+		}
+		return string(raw), true
+	case []any:
+		raw, err := json.Marshal(map[string]any{"blocks": content})
+		if err != nil {
+			return "", false
+		}
+		return string(raw), true
+	}
+	return "", false
 }
 
 // onesHeaders builds the headers ONES needs: a bearer token plus the CSRF
