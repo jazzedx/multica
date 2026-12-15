@@ -55,6 +55,7 @@ export function OverviewPage() {
     setView(next);
     if (!navigation) return;
     const params = new URLSearchParams(navigation.searchParams);
+    if (next !== "squads") params.delete("squad");
     if (next === "overview") params.delete("board");
     else params.set("board", next);
     const query = params.toString();
@@ -75,6 +76,8 @@ export function OverviewPage() {
     navigation.replace(`${navigation.pathname}${query ? `?${query}` : ""}`);
   };
   const scopeParam = scope === "global" ? "scope=global" : `ws=${encodeURIComponent(wsId)}`;
+  const focusedSquad = view === "squads" ? navigation?.searchParams.get("squad") : null;
+  const squadParam = focusedSquad ? `&squad=${encodeURIComponent(focusedSquad)}` : "";
   const scopeLabels: Record<BoardsScope, string> = {
     workspace: t(($) => $.scope_workspace),
     global: t(($) => $.scope_global),
@@ -171,7 +174,11 @@ export function OverviewPage() {
               {view === "agents" ? (
                 <ArtifactBoard src={`/boards/agent-relations?full=1&${scopeParam}`} title={t(($) => $.board_tab_agents)} />
               ) : view === "squads" ? (
-                <ArtifactBoard src={`/boards/squad-roundtable?full=1&${scopeParam}`} title={t(($) => $.board_tab_squads)} />
+                <ArtifactBoard
+                  src={`/boards/squad-roundtable?full=1&${scopeParam}${squadParam}`}
+                  title={t(($) => $.board_tab_squads)}
+                  emptyMessage={focusedSquad ? t(($) => $.graph_squad_unavailable) : undefined}
+                />
               ) : (
                 <ArtifactBoard src={`/boards/task-river?full=1&${scopeParam}`} title={t(($) => $.board_tab_tasks)} />
               )}

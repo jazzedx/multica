@@ -321,5 +321,7 @@
   "usage_no_price": "Price unavailable",
   "graph_error": "Could not load collaboration activity. Check your sign-in and workspace access.",
   "graph_partial": "Some activity is missing. Only loaded records are shown.",
-  "graph_empty": "No activity to show in this view yet."
+  "graph_empty": "No activity to show in this view yet.",
+  "graph_squad_link": "Run graph",
+  "graph_squad_unavailable": "This squad is unavailable or you do not have access."
 }

@@ -102,8 +102,7 @@ import { toast } from "sonner";
 import type { Issue, Squad, SquadHandoffMode, SquadMember, SquadMemberStatus, Agent, MemberWithUser } from "@multica/core/types";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { SquadBriefsSection, SquadHandoffSection } from "./squad-handoff-sections";
-import { taskBoardSearch } from "../../boards/board-views";
-import { useBoardsT } from "../../boards/i18n";
+import { isDesktopShell } from "../../platform/local-directory";
 
 const RECENT_WORK_LIMIT = 5;
 
@@ -456,7 +455,7 @@ export function SquadDetailPage() {
         <SquadMembersSection
           members={members}
           memberStatusById={memberStatusById}
-          runGraphHref={`${p.boards()}${taskBoardSearch()}`}
+          runGraphHref={isDesktopShell() ? null : `${p.overview()}?board=squads&squad=${encodeURIComponent(squad.id)}`}
           canManage={canManage && !archived}
           isLeader={isLeader}
           isArchived={isArchived}
@@ -612,7 +611,7 @@ function SquadMembersSection({
   members: SquadMember[];
   memberStatusById: Map<string, SquadMemberStatus>;
   /** The squads board with this squad's run graph open. */
-  runGraphHref: string;
+  runGraphHref: string | null;
   // When false, add/leader/remove controls and role editing are hidden; the
   // roster stays visible and read-only. See canManageSquad in
   // server/internal/handler/squad.go.
@@ -627,7 +626,7 @@ function SquadMembersSection({
   setLeaderPending: boolean;
 }) {
   const { t } = useT("squads");
-  const { t: tBoards } = useBoardsT();
+  const { t: tOverview } = useT("overview");
   const timeAgo = useTimeAgo();
   const p = useWorkspacePaths();
   const { push } = useNavigation();
@@ -638,9 +637,11 @@ function SquadMembersSection({
       count={members.length}
       action={
         <>
-          <ObjectSectionLink icon={Workflow} href={runGraphHref}>
-            {tBoards(($) => $.task.title)}
-          </ObjectSectionLink>
+          {runGraphHref && (
+            <ObjectSectionLink icon={Workflow} href={runGraphHref}>
+              {tOverview(($) => $.graph_squad_link)}
+            </ObjectSectionLink>
+          )}
           {canManage ? (
             <ObjectSectionAction icon={UserPlus} onClick={onAddMemberClick}>
               {t(($) => $.members_tab.add_member_button)}

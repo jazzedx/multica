@@ -703,7 +703,9 @@ function init() {
     const vs = document.getElementById('vs'); if (vs) vs.classList.add('gone');
   }
   tb.addEventListener('click', () => { const h = document.documentElement, cur = h.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'); h.setAttribute('data-theme', cur === 'dark' ? 'light' : 'dark'); });
-  const live = G.slice(1).filter(g => !g.archived).sort((a, b) => b.last - a.last)[0]; SEL.g = live ? live.id : 0;
+  const live = G.slice(1).filter(g => !g.archived).sort((a, b) => b.last - a.last)[0];
+  const selected = D.meta.selected_squad_index;
+  SEL.g = Number.isInteger(selected) && selected >= 0 && G[selected + 1] ? selected + 1 : live ? live.id : 0;
   buildLegend(); drawStage(); drawRiver(); bindRiver(); bindSheet(); renderSheet(); pickLine(); renderRules();
   const sw = () => Math.round($('stage').getBoundingClientRect().width); let lastW = sw(), tm = 0;
   const redo = () => { clearTimeout(tm); tm = setTimeout(() => { const w = sw(); if (Math.abs(w - lastW) < 2) return; lastW = w; TOK.length = 0; PUL.length = 0; drawStage(); drawRiver(); }, 120); };
