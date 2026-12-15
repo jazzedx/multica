@@ -1,3 +1,4 @@
+import { workbenchKeys } from "../workbench/keys";
 import { issueStatusCategory } from "./status-category";
 import { hashKey, type QueryClient, type QueryFilters, type QueryKey } from "@tanstack/react-query";
 import { issueKeys } from "./queries";
@@ -402,6 +403,7 @@ export function onIssueCommentRevision(
   touch: CommentIssueTouch,
 ) {
   if (!revision || revision <= 0) return;
+  markForCoalescedRefresh(qc, wsId, [{ queryKey: workbenchKeys.all(wsId) }]);
   const { issue_updated_at: updatedAt, issue_last_activity_at: lastActivityAt } = touch;
   if (typeof updatedAt === "string" && typeof lastActivityAt === "string") {
     advanceIssueSnapshotsByOneRevision(qc, wsId, issueId, {
@@ -531,6 +533,7 @@ export function onIssueCreated(
   // fresh issue isn't necessarily scheduled yet; the active Gantt page (if
   // any) will refetch and pick it up if it qualifies.
   const marks: QueryFilters[] = [
+    { queryKey: workbenchKeys.all(wsId) },
     { queryKey: issueKeys.myAll(wsId) },
     { queryKey: issueKeys.flatAll(wsId) },
     { queryKey: issueKeys.projectGanttAll(wsId) },
@@ -1037,6 +1040,7 @@ export function onIssueDeleted(
   issueId: string,
 ) {
   cleanupDeletedIssueCaches(qc, wsId, issueId);
+  markForCoalescedRefresh(qc, wsId, [{ queryKey: workbenchKeys.all(wsId) }]);
   // Deleting an original clears its duplicates' marks server-side.
   qc.invalidateQueries({ queryKey: issueKeys.duplicatesAll(wsId) });
   refreshProjectIssueProjections(qc, wsId);

@@ -108,6 +108,7 @@
     "./runtimes/rate-limits": "./runtimes/rate-limits.ts",
     "./runtimes/directories": "./runtimes/directories.ts",
     "./collaboration": "./collaboration/index.ts",
+    "./workbench": "./workbench/index.ts",
     "./dashboard": "./dashboard/index.ts",
     "./dashboard/queries": "./dashboard/queries.ts",
     "./agents": "./agents/index.ts",
