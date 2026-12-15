@@ -308,5 +308,8 @@
   "usage_partial_rows": "{{total}} 項用量暫時無法取得，未計入明細。",
   "usage_estimated": "含按參考價估算的費用",
   "usage_incomplete": "部分缺價，未計入",
-  "usage_no_price": "暫無報價"
+  "usage_no_price": "暫無報價",
+  "graph_error": "暫時無法讀取協作記錄，請檢查登入狀態和工作空間權限。",
+  "graph_partial": "部分記錄未能載入，圖中只顯示已讀取的內容。",
+  "graph_empty": "目前範圍內還沒有可顯示的記錄。"
 }

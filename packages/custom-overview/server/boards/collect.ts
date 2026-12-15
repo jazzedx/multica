@@ -103,6 +103,16 @@ export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspa
   };
 }
 
+// An interactive request only needs its own visualisation. Never cache
+// one viewer's results for a later request or render an unrelated snapshot.
+export async function collectViewerBoard(
+  kind: keyof BoardPayloads, config: BoardsConfig, scope: BoardsScope,
+) {
+  const raw = scope === "global" ? await collectAllWorkspaces(config) : await collectWorkspace(config);
+  return kind === "collab" ? compactCollab(buildCollab(raw, raw.generatedAt))
+    : compactSquads(buildSquads(raw, raw.generatedAt));
+}
+
 export async function collectBoardPayloads(
   config: BoardsConfig,
   scope: BoardsScope = "workspace",

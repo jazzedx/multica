@@ -308,5 +308,8 @@
   "usage_partial_rows": "利用情報が取得できない {{total}} 件を除外しました。",
   "usage_estimated": "推定額を含む",
   "usage_incomplete": "価格不明分は除外",
-  "usage_no_price": "料金情報なし"
+  "usage_no_price": "料金情報なし",
+  "graph_error": "履歴を読み込めません。ログイン状態とワークスペースへのアクセスを確認してください。",
+  "graph_partial": "一部の記録を読み込めませんでした。取得できた内容のみ表示しています。",
+  "graph_empty": "この範囲で表示する記録はまだありません。"
 }

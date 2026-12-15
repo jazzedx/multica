@@ -318,5 +318,8 @@
   "usage_partial_rows": "Usage is unavailable for {{total}} entries. These rows are excluded.",
   "usage_estimated": "Includes estimates",
   "usage_incomplete": "Unpriced usage excluded",
-  "usage_no_price": "Price unavailable"
+  "usage_no_price": "Price unavailable",
+  "graph_error": "Could not load collaboration activity. Check your sign-in and workspace access.",
+  "graph_partial": "Some activity is missing. Only loaded records are shown.",
+  "graph_empty": "No activity to show in this view yet."
 }
