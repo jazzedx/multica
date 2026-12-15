@@ -741,6 +741,8 @@
     "duplicate_unmarked_original_deleted": "移除了重複標記（{{identifier}} 已被刪除）",
     "duplicate_added": "把 {{identifier}} 標記為這個任務的重複",
     "duplicate_removed": "取消了 {{identifier}} 對這個任務的重複標記",
+    "review_approved": "驗收通過",
+    "review_returned": "退回修改",
     "status_changed_pr": "所有關聯 PR 均已合併（{{prs}}），狀態從 {{from}} 改為 {{to}}",
     "pr_auto_complete_disabled": "設定此任務合併後不改狀態",
     "pr_auto_complete_enabled": "恢復了此任務合併後改狀態",

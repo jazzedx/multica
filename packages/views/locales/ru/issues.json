@@ -789,6 +789,8 @@
     "duplicate_unmarked_original_deleted": "снял(а) отметку дубликата (задача {{identifier}} удалена)",
     "duplicate_added": "отметил(а) {{identifier}} как дубликат этой задачи",
     "duplicate_removed": "снял(а) отметку дубликата {{identifier}} с этой задачи",
+    "review_approved": "одобрил(а) работу",
+    "review_returned": "запросил(а) изменения",
     "status_changed_pr": "изменил(а) статус с {{from}} на {{to}} после слияния всех связанных PR ({{prs}})",
     "pr_auto_complete_disabled": "настроил(а) эту задачу сохранять статус при слиянии PR",
     "pr_auto_complete_enabled": "настроил(а) эту задачу снова менять статус при слиянии PR",

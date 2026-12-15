@@ -760,6 +760,8 @@
     "duplicate_unmarked_original_deleted": "removeu a marcação de duplicada ({{identifier}} foi excluída)",
     "duplicate_added": "marcou {{identifier}} como duplicada desta tarefa",
     "duplicate_removed": "desmarcou {{identifier}} como duplicada desta tarefa",
+    "review_approved": "aprovou o trabalho",
+    "review_returned": "solicitou alterações",
     "status_changed_pr": "alterou o status de {{from}} para {{to}} após todos os PRs vinculados serem mesclados ({{prs}})",
     "pr_auto_complete_disabled": "configurou esta tarefa para manter seu status quando os PRs forem mesclados",
     "pr_auto_complete_enabled": "configurou esta tarefa para alterar o status novamente quando os PRs forem mesclados",

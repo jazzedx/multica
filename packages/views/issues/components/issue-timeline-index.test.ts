@@ -37,6 +37,15 @@ function completedTask(id: string, completed_at: string, overrides: Partial<Agen
 }
 
 describe("issueTimelineIndex", () => {
+  it("keeps both decisions readable when a rapid return and approval sit next to status edits", () => {
+    const timeline = ["status_changed", "issue_reviewed", "issue_reviewed", "priority_changed", "status_changed"]
+      .map((action, i) => activity(String(i), action, `2026-09-07T10:00:0${i}Z`, { decision: i === 1 ? "return" : "approve" }));
+    const groups = issueTimelineIndex(timeline, [], null).timelineView.groups;
+    expect(groups.map((group) => group.type === "activities" && group.events.map((event) =>
+      event.kind === "activity" && event.entry.id,
+    ))).toEqual([["0"], ["1"], ["2"], ["3", "4"]]);
+  });
+
   it("reuses a query snapshot on remount, preserving only unchanged threads on updates", () => {
     const timeline = [comment("a"), comment("b"), comment("c", "a")];
     const tasks: AgentTask[] = [];

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api, parseWithFallback } from "../api";
 import { workbenchKeys } from "./keys";
 
+export { issueReviewOptions, type IssueReview, type ReviewIntent, type ReviewDecision } from "./review";
 export { workbenchKeys } from "./keys";
 export const primaryWorkbenchScopes = ["mine", "review", "waiting", "unassigned", "stale", "all"] as const;
 export const workbenchScopes = [...primaryWorkbenchScopes, "risk"] as const;

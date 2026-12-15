@@ -741,6 +741,8 @@
     "duplicate_unmarked_original_deleted": "重複マークを解除しました（{{identifier}} は削除済み）",
     "duplicate_added": "{{identifier}} をこのタスクの重複としてマークしました",
     "duplicate_removed": "{{identifier}} の重複マークを解除しました",
+    "review_approved": "成果を承認しました",
+    "review_returned": "修正を依頼しました",
     "status_changed_pr": "関連するすべての PR がマージされたため（{{prs}}）、ステータスを {{from}} から {{to}} に変更しました",
     "pr_auto_complete_disabled": "このタスクを PR マージでステータスを変えないように設定しました",
     "pr_auto_complete_enabled": "このタスクの PR マージ後のステータス変更を再開しました",

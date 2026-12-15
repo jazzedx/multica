@@ -1,12 +1,10 @@
-// @vitest-environment node
-
 import type { CollaborationRun } from "@multica/core/collaboration";
 import type { IssueWorkflow } from "@multica/core/types";
 import type { TaskRow, TaskStanding } from "../boards-model";
 import { runFlowState } from "../boards-model";
 import type { DurationSegments } from "./task-stats-data";
 
-export type StepMarkKind = "done" | "cur" | "wait" | "fail" | "todo" | "skip";
+export type StepMarkKind = "done" | "cur" | "wait" | "fail" | "visited" | "skip";
 
 export type WorkflowStepMark = {
   statusKey: string;
@@ -23,53 +21,32 @@ export function buildWorkflowStepMarks(
   issueStatus: string,
   statusCategory: string,
   standing: TaskStanding,
+  recorded: readonly string[] = [],
 ): WorkflowStepMark[] {
   const steps = drawerWorkflowSteps(workflow);
-  if (steps.length === 0) return [];
-
-  if (statusCategory === "done" || issueStatus === "done" || standing === "done") {
-    return steps.map((s) => ({ statusKey: s.status_key, mark: "done" as const }));
-  }
-
-  let currentIdx = steps.findIndex((s) => s.status_key === issueStatus);
-  if (currentIdx < 0) {
-    if (issueStatus === "backlog" || statusCategory === "unstarted" || issueStatus === "todo") {
-      currentIdx = steps.findIndex((s) => s.status_key === issueStatus);
-      if (currentIdx < 0) currentIdx = 0;
-    } else {
-      currentIdx = 0;
+  if (issueStatus === "cancelled" || statusCategory === "closed" || !steps.some((s) => s.status_key === issueStatus)) return [];
+  const visited = new Set(recorded);
+  return steps.map((step) => {
+    const statusKey = step.status_key;
+    if (statusKey !== issueStatus) {
+      return { statusKey, mark: visited.has(statusKey) ? "visited" : "skip" };
     }
-  }
-
-  const failedHere = standing === "attention";
-  const waitHere = standing === "review" || statusCategory === "in_review";
-
-  return steps.map((step, i) => {
-    if (i < currentIdx) {
-      const skipped =
-        step.handler.type === "none" &&
-        steps.slice(i + 1, currentIdx + 1).every((s) => s.status_key !== step.status_key);
-      return { statusKey: step.status_key, mark: skipped ? "skip" : "done" };
-    }
-    if (i > currentIdx) return { statusKey: step.status_key, mark: "todo" };
-    if (failedHere) return { statusKey: step.status_key, mark: "fail" };
-    if (waitHere) return { statusKey: step.status_key, mark: "wait" };
-    if (standing === "running" || standing === "queued") {
-      return { statusKey: step.status_key, mark: "cur" };
-    }
-    return { statusKey: step.status_key, mark: "cur" };
+    if (statusCategory === "done" || issueStatus === "done") return { statusKey, mark:"done" };
+    if (standing === "attention") return { statusKey, mark:"fail" };
+    if (issueStatus === "in_review" || standing === "review") return { statusKey, mark:"wait" };
+    return { statusKey, mark: "cur" };
   });
 }
 
 export function stepProgressSummary(
   marks: WorkflowStepMark[],
   failed: boolean,
-): { total: number; done: number; failedIndex: number | null } {
-  const done = marks.filter((m) => m.mark === "done").length;
+): { total: number; recorded: number; failedIndex: number | null } {
+  const recorded = marks.filter((m) => m.mark !== "skip").length;
   const failIdx = failed ? marks.findIndex((m) => m.mark === "fail") : -1;
   return {
     total: marks.length,
-    done,
+    recorded,
     failedIndex: failIdx >= 0 ? failIdx + 1 : null,
   };
 }

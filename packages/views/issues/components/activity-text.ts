@@ -90,6 +90,12 @@ export function formatActivity(
         return t(($) => $.activity.created_on_behalf_of, { name: requesterName });
       }
       return t(($) => $.activity.created);
+    case "issue_reviewed": {
+      const label = details.decision === "return"
+        ? t(($) => $.activity.review_returned)
+        : t(($) => $.activity.review_approved);
+      return typeof details.note === "string" && details.note.trim() ? label + " · " + details.note : label;
+    }
     case "status_changed":
       // PR auto-complete (MUL-7429) says why the status moved.
       if (details.source === "pr_automation") {
