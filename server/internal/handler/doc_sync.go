@@ -1208,7 +1208,8 @@ func (h *Handler) ListDocSyncSourceTree(w http.ResponseWriter, r *http.Request) 
 	}
 	source, err := h.docSyncSourceFromRow(row)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		slog.Error("load stored doc sync source", "source_id", row.ID, "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to load sync source")
 		return
 	}
 	if source.RemoteSpace == "" && source.RemoteRootID == "" {
@@ -1287,7 +1288,8 @@ WHERE workspace_id = $1 AND source_id = $2 AND status = 'running' AND started_at
 	}
 	source, err := h.docSyncSourceFromRow(row)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		slog.Error("load stored doc sync source", "source_id", row.ID, "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to load sync source")
 		return
 	}
 	if !h.docSyncAccountReady(w, r, source) {

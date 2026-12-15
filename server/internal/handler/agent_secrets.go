@@ -95,22 +95,21 @@ func (h *Handler) storedWorkspaceMcpConfig(server db.WorkspaceMcpServer) (json.R
 	return h.workspaceMcpServerConfig(server.WorkspaceID, server.ID, server.Config, server.ConfigSealed)
 }
 
-// mcpServerTransport opens a stored entry just far enough to name its
-// transport; an entry that cannot be opened reports "unknown".
-func (h *Handler) mcpServerTransport(workspaceID, serverID pgtype.UUID, plain, sealed []byte) string {
+// Read each stored entry once. Callers only receive the two public labels.
+func (h *Handler) mcpServerLabels(workspaceID, serverID pgtype.UUID, plain, sealed []byte) (transport, adapter string) {
 	config, err := h.workspaceMcpServerConfig(workspaceID, serverID, plain, sealed)
 	if err != nil {
-		return "unknown"
+		return "unknown", ""
 	}
-	return mcpTransportOf(config)
+	return mcpLabelsOf(config)
 }
 
-func (h *Handler) workspaceMcpServerTransport(server db.WorkspaceMcpServer) string {
-	return h.mcpServerTransport(server.WorkspaceID, server.ID, server.Config, server.ConfigSealed)
+func (h *Handler) workspaceMcpServerLabels(server db.WorkspaceMcpServer) (transport, adapter string) {
+	return h.mcpServerLabels(server.WorkspaceID, server.ID, server.Config, server.ConfigSealed)
 }
 
-func (h *Handler) agentMcpServerTransport(row db.ListAgentMcpServersRow) string {
-	return h.mcpServerTransport(row.WorkspaceID, row.ID, row.Config, row.ConfigSealed)
+func (h *Handler) agentMcpServerLabels(row db.ListAgentMcpServersRow) (transport, adapter string) {
+	return h.mcpServerLabels(row.WorkspaceID, row.ID, row.Config, row.ConfigSealed)
 }
 
 // boundMcpServerConfig returns the entry of a workspace MCP server bound to
