@@ -55,7 +55,7 @@ export function OpsBoardView({
 
   useEffect(() => {
     if (!onHeaderSync) return;
-    if (board.isLoading || board.isError) {
+    if (board.isLoading || board.isError || board.total === 0) {
       onHeaderSync(null);
       return;
     }
@@ -64,7 +64,15 @@ export function OpsBoardView({
       syncing,
       onRefresh: handleRefresh,
     });
-  }, [board.dataUpdatedAt, board.isError, board.isLoading, handleRefresh, onHeaderSync, syncing]);
+  }, [
+    board.dataUpdatedAt,
+    board.isError,
+    board.isLoading,
+    board.total,
+    handleRefresh,
+    onHeaderSync,
+    syncing,
+  ]);
 
   useEffect(() => {
     return () => onHeaderSync?.(null);

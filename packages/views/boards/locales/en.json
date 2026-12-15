@@ -31,7 +31,6 @@
       "failed": "Failed runs",
       "blocked": "Blocked",
       "merge_requests": "Merge requests",
-      "merge_placeholder": "Placeholder · data from linked Gitea",
       "longest_wait": "Longest wait {{time}}",
       "failed_runs_peak": "Up to {{count}} unresolved"
     },
@@ -330,7 +329,7 @@
     "scatter_title": "Merge lead time",
     "scatter_caption": "Create-to-merge duration",
     "scatter_empty": "No merges in this window",
-    "scatter_wait_pending": "Activity API has merge time only; scatter needs MR created time (VERT-33050)",
+    "scatter_wait_pending": "This repository doesn't report when merge requests were opened, so lead time can't be shown yet.",
     "scatter_filter_label": "Filter merge dots",
     "scatter_filter": {
       "all": "All",
@@ -392,11 +391,8 @@
     "sync_auto_triggering": "Interval reached — refreshing…",
     "sync_auto_hint": "Repository activity refreshes every {{minutes}} min; click to refresh now",
     "footer_data_as_of": "On-screen data as of {{time}} (auto-refresh every minute).",
-    "footer": "Open merges and lead time need VERT-33050; other metrics use repository activity.",
-    "no_ready_title": "No ready repository",
-    "no_ready_desc": "At least one repository with status Connected is required before this board loads activity.",
-    "no_ready_local_hint": "On localhost, GitLab relay (personal token) often stays unready in the API, unlike the HTTPS deployment. Use the link below to compare on a deployed workspace.",
-    "no_ready_harness_link": "Open pipeline board on Harness (live data)"
+    "no_ready_title": "No connected repository yet",
+    "no_ready_desc": "The pipeline board shows commits and merges from connected repositories. Connect one in code settings and its activity will appear here."
   },
   "ops": {
     "title": "Ops board",
@@ -444,7 +440,6 @@
     "root_disk": "Root",
     "port_owner_relay": "Multica relay",
     "port_owner_multica": "Multica",
-    "port_owner_vgk": "Vertex / Multica workload",
     "port_owner_postgresql": "PostgreSQL",
     "port_owner_redis": "Redis",
     "unit_instance": "{{name}} (instance {{instance}})",
@@ -532,7 +527,7 @@
     "drawer_service_sub_state": "Sub-state",
     "drawer_service_result": "Result",
     "drawer_service_health": "Health",
-    "drawer_service_no_detail": "SubState/Result not in this sample yet (update the server sampler); check the unit over SSH.",
+    "drawer_service_no_detail": "This sample didn't include detailed status for the service.",
     "drawer_service_journal_hint": "Logs: journalctl -u {{unit}} -n 50 --no-pager",
     "service_inactive": "Inactive",
     "service_health_healthy": "Healthy",

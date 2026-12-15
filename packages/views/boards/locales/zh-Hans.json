@@ -31,7 +31,6 @@
       "failed": "运行失败",
       "blocked": "阻塞",
       "merge_requests": "合并请求",
-      "merge_placeholder": "占位 · 数据来自已连接的 Gitea",
       "longest_wait": "最久已等 {{time}}",
       "failed_runs_peak": "最多 {{count}} 次未恢复"
     },
@@ -330,7 +329,7 @@
     "scatter_title": "合入用时",
     "scatter_caption": "创建到合入时长",
     "scatter_empty": "这段时间没有合入",
-    "scatter_wait_pending": "当前接口只有合入时间，合入用时图待 VERT-33050 提供创建时间后显示",
+    "scatter_wait_pending": "这个代码仓没有提供合入请求的创建时间，暂时无法计算合入用时。",
     "scatter_filter_label": "筛选合入点",
     "scatter_filter": {
       "all": "全部",
@@ -392,11 +391,8 @@
     "sync_auto_triggering": "周期已到，正在自动刷新…",
     "sync_auto_hint": "每 {{minutes}} 分钟自动拉取仓库活动；点按可立即刷新",
     "footer_data_as_of": "界面数据截至 {{time}}（每分钟自动刷新）。",
-    "footer": "开放合入与合入用时依赖 VERT-33050；本页其余数据来自仓库活动接口。",
-    "no_ready_title": "没有可用的代码仓",
-    "no_ready_desc": "至少需要一个状态为「已连接」的代码仓，本页才会拉取提交与合入数据。",
-    "no_ready_local_hint": "在 localhost 开发时，GitLab Relay（个人令牌）往往在接口里不算「已连接」，与 HTTPS 正式站看到的不一致；可在下方链接打开已部署环境核对。",
-    "no_ready_harness_link": "在 Harness 正式站打开流水线看板（真数据）"
+    "no_ready_title": "还没有已连接的代码仓",
+    "no_ready_desc": "流水线看板展示已连接代码仓的提交与合入。在代码连接设置里连接代码仓后，数据会自动出现在这里。"
   },
   "ops": {
     "title": "运维看板",
@@ -444,7 +440,6 @@
     "root_disk": "根分区",
     "port_owner_relay": "Multica 中转",
     "port_owner_multica": "Multica",
-    "port_owner_vgk": "Vertex / Multica 工作负载",
     "port_owner_postgresql": "PostgreSQL",
     "port_owner_redis": "Redis",
     "unit_instance": "{{name}}（实例 {{instance}}）",
@@ -532,7 +527,7 @@
     "drawer_service_sub_state": "子状态",
     "drawer_service_result": "退出结果",
     "drawer_service_health": "健康",
-    "drawer_service_no_detail": "采样未带回 SubState/Result（需更新服务端采样器后才有）；可 SSH 查看 unit 状态。",
+    "drawer_service_no_detail": "这次采样没有带回该服务的详细运行状态。",
     "drawer_service_journal_hint": "进一步日志：journalctl -u {{unit}} -n 50 --no-pager",
     "service_inactive": "未运行",
     "service_health_healthy": "健康",

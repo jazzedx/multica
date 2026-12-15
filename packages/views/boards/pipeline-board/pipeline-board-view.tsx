@@ -7,7 +7,6 @@ import { useWorkspacePaths } from "@multica/core/paths";
 import { GitMerge } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { AppLink } from "../../navigation";
-import { buttonVariants } from "@multica/ui/components/ui/button";
 import { CollectionPageState } from "../../layout/collection-page";
 import { useBoardsT } from "../i18n";
 import { PipelineSummaryStrip } from "./pipeline-summary-strip";
@@ -69,7 +68,7 @@ export function PipelineBoardView({
 
   useEffect(() => {
     if (!onHeaderSync) return;
-    if (activity.isError || activity.isLoading) {
+    if (activity.isError || activity.isLoading || activity.noReadyRepos) {
       onHeaderSync(null);
       return;
     }
@@ -83,6 +82,7 @@ export function PipelineBoardView({
     activity.dataUpdatedAt,
     activity.isError,
     activity.isLoading,
+    activity.noReadyRepos,
     handleRefresh,
     headerSyncing,
     onHeaderSync,
@@ -189,13 +189,16 @@ export function PipelineBoardView({
       <CollectionPageState
         icon={GitMerge}
         title={t(($) => $.pipeline.no_ready_title)}
+        description={t(($) => $.pipeline.no_ready_desc)}
         actions={
-          <AppLink
-            href={`${paths.settings()}?tab=code&section=repositories`}
-            className={buttonVariants({ variant: "default", size: "sm" })}
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<AppLink href={`${paths.settings()}?tab=code&section=repositories`} />}
           >
             {t(($) => $.pipeline.code_settings)}
-          </AppLink>
+          </Button>
         }
       >
         <PipelineNoReadyPanel repositories={activity.allRepos} />
