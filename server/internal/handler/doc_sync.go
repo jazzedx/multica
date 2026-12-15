@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/externalwiki"
 	"github.com/multica-ai/multica/server/internal/kbsync"
 	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/relay"
@@ -37,13 +38,19 @@ const (
 	docSyncAssetMaxBytes    = 2 << 20
 	docSyncSelectionMax     = 5000
 	docSyncPreviewTimeout   = 90 * time.Second
+	docSyncBaseURLMaxLen    = 500
 )
 
 // docSyncAdapterFor maps a provider to the relay adapter that can serve it.
 var docSyncAdapterFor = map[string]string{
 	string(kbsync.ProviderConfluence): "confluence",
 	string(kbsync.ProviderOnes):       "ones-wiki",
+	string(kbsync.ProviderFeishu):     "feishu",
+	string(kbsync.ProviderDingtalk):   "dingtalk",
 }
+
+// docSyncProviderNames is what a client may submit as a provider.
+const docSyncProviderNames = "ones、confluence、feishu 或 dingtalk"
 
 type DocSyncRunResponse struct {
 	ID             string  `json:"id"`
@@ -65,8 +72,10 @@ type DocSyncSourceResponse struct {
 	WorkspaceID     string   `json:"workspace_id"`
 	Name            string   `json:"name"`
 	Provider        string   `json:"provider"`
+	Connection      string   `json:"connection"`
 	RelayID         string   `json:"relay_id"`
 	MCPServerID     string   `json:"mcp_server_id"`
+	BaseURL         string   `json:"base_url"`
 	RemoteSpace     string   `json:"remote_space"`
 	RemoteSpaceName string   `json:"remote_space_name"`
 	RemoteRootID    string   `json:"remote_root_id"`
@@ -82,7 +91,10 @@ type DocSyncSourceResponse struct {
 	HasToken bool `json:"has_token"`
 	// Team is the ONES team a token connection belongs to. Empty for a
 	// Confluence token and for a domain-account source.
-	Team      string              `json:"team"`
+	Team string `json:"team"`
+	// AppID names the application a Feishu or DingTalk source signs in with.
+	// The application secret is write-only, like a token.
+	AppID     string              `json:"app_id"`
 	LastRunAt *string             `json:"last_run_at"`
 	LastRun   *DocSyncRunResponse `json:"last_run"`
 	CreatedAt string              `json:"created_at"`
@@ -94,8 +106,11 @@ type docSyncSourceRow struct {
 	WorkspaceID     string
 	Name            string
 	Provider        string
+	Connection      string
 	RelayID         string
 	MCPServerID     string
+	BaseURL         string
+	AppID           string
 	RemoteSpace     string
 	RemoteSpaceName string
 	RemoteRootID    string
@@ -129,7 +144,8 @@ type docSyncRunRow struct {
 	FinishedAt     pgtype.Timestamptz
 }
 
-const docSyncSourceColumns = `id::text, workspace_id::text, name, provider, relay_id::text, mcp_server_id::text,
+const docSyncSourceColumns = `id::text, workspace_id::text, name, provider, connection,
+COALESCE(relay_id::text, ''), COALESCE(mcp_server_id::text, ''), base_url, app_id,
 remote_space, remote_space_name, remote_root_id, remote_selection, target_folder_id::text, enabled,
 created_by_type, created_by_id::text, last_status, last_error, pat_sealed, pat_team, last_run_at, created_at, updated_at`
 
@@ -138,7 +154,8 @@ folders_created, folders_deleted, assets_skipped, error, started_at, finished_at
 
 func scanDocSyncSource(scanner interface{ Scan(...any) error }) (docSyncSourceRow, error) {
 	var row docSyncSourceRow
-	err := scanner.Scan(&row.ID, &row.WorkspaceID, &row.Name, &row.Provider, &row.RelayID, &row.MCPServerID,
+	err := scanner.Scan(&row.ID, &row.WorkspaceID, &row.Name, &row.Provider, &row.Connection,
+		&row.RelayID, &row.MCPServerID, &row.BaseURL, &row.AppID,
 		&row.RemoteSpace, &row.RemoteSpaceName, &row.RemoteRootID, &row.RemoteSelection, &row.TargetFolderID,
 		&row.Enabled, &row.CreatedByType, &row.CreatedByID,
 		&row.LastStatus, &row.LastError, &row.PATSealed, &row.PATTeam, &row.LastRunAt, &row.CreatedAt, &row.UpdatedAt)
@@ -180,8 +197,11 @@ func docSyncSourceToResponse(row docSyncSourceRow, lastRun *DocSyncRunResponse) 
 		WorkspaceID:     row.WorkspaceID,
 		Name:            row.Name,
 		Provider:        row.Provider,
+		Connection:      row.Connection,
 		RelayID:         row.RelayID,
 		MCPServerID:     row.MCPServerID,
+		BaseURL:         row.BaseURL,
+		AppID:           row.AppID,
 		RemoteSpace:     row.RemoteSpace,
 		RemoteSpaceName: row.RemoteSpaceName,
 		RemoteRootID:    row.RemoteRootID,
@@ -283,8 +303,14 @@ FROM doc_sync_run WHERE workspace_id = $1 ORDER BY source_id, started_at DESC`, 
 }
 
 type CreateDocSyncSourceRequest struct {
-	Name            string   `json:"name"`
-	Provider        string   `json:"provider"`
+	Name       string `json:"name"`
+	Provider   string `json:"provider"`
+	Connection string `json:"connection"`
+	// BaseURL is the platform's own endpoint: an ONES or Confluence site, or a
+	// private gateway in front of a hosted platform. Empty means the default.
+	BaseURL string `json:"base_url"`
+	// AppID names the application a Feishu or DingTalk source signs in with.
+	AppID           string   `json:"app_id"`
 	MCPServerID     string   `json:"mcp_server_id"`
 	RemoteSpace     string   `json:"remote_space"`
 	RemoteSpaceName string   `json:"remote_space_name"`
@@ -352,12 +378,27 @@ func (h *Handler) CreateDocSyncSource(w http.ResponseWriter, r *http.Request) {
 	provider := strings.TrimSpace(req.Provider)
 	adapter, ok := docSyncAdapterFor[provider]
 	if !ok {
-		writeError(w, http.StatusBadRequest, "provider must be ones or confluence")
+		writeError(w, http.StatusBadRequest, "provider must be "+docSyncProviderNames)
 		return
 	}
-	server, ok := h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
-	if !ok {
+	connection, err := normalizeDocSyncConnection(req.Connection)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	baseURL, err := normalizeDocSyncBaseURL(provider, req.BaseURL)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// A relay source must name a station that can serve the provider; a direct
+	// source needs no station at all.
+	var server db.WorkspaceMcpServer
+	if connection == kbsync.ConnectionRelay {
+		server, ok = h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
+		if !ok {
+			return
+		}
 	}
 	var targetFolder *string
 	if req.TargetFolderID != nil && strings.TrimSpace(*req.TargetFolderID) != "" {
@@ -390,6 +431,18 @@ func (h *Handler) CreateDocSyncSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// A connection that cannot authenticate fails every run with an opaque 502,
+	// so refuse to save one here and name the missing field instead.
+	team := strings.TrimSpace(req.Team)
+	appID := strings.TrimSpace(req.AppID)
+	if len([]rune(appID)) > docSyncRemoteIDMaxLen || len([]rune(baseURL)) > docSyncBaseURLMaxLen {
+		writeError(w, http.StatusBadRequest, "app_id and base_url must be at most 200 and 500 characters")
+		return
+	}
+	if problem := docSyncConnectionProblem(provider, token, team, appID); problem != "" {
+		writeError(w, http.StatusBadRequest, problem)
+		return
+	}
 	sealed := ""
 	if token != "" {
 		sealed, err = h.sealVCSSecret(token)
@@ -400,23 +453,32 @@ func (h *Handler) CreateDocSyncSource(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Only a relay source keeps a station; a direct source has neither a relay
+	// nor an MCP server to record.
+	relayID, mcpServerID := (*string)(nil), (*string)(nil)
+	if connection == kbsync.ConnectionRelay {
+		relay, serverID := uuidToString(server.RelayID), uuidToString(server.ID)
+		relayID, mcpServerID = &relay, &serverID
+	}
+
 	var id string
 	var createdAt, updatedAt time.Time
 	if err := h.DB.QueryRow(r.Context(), `INSERT INTO doc_sync_source
-(workspace_id, name, provider, relay_id, mcp_server_id, remote_space, remote_space_name, remote_root_id, remote_selection, target_folder_id, created_by_type, created_by_id, pat_sealed, pat_team)
-VALUES ($1::uuid, $2, $3, $4::uuid, $5::uuid, $6, $7, $8, $9, $10::uuid, 'member', $11::uuid, $12, $13)
+(workspace_id, name, provider, connection, base_url, app_id, relay_id, mcp_server_id, remote_space, remote_space_name, remote_root_id, remote_selection, target_folder_id, created_by_type, created_by_id, pat_sealed, pat_team)
+VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::uuid, $8::uuid, $9, $10, $11, $12, $13::uuid, 'member', $14::uuid, $15, $16)
 RETURNING id::text, created_at, updated_at`,
-		wsUUID, name, provider, uuidToString(server.RelayID), uuidToString(server.ID), space, spaceName, root, selection,
-		targetFolder, userID, sealed, strings.TrimSpace(req.Team)).Scan(&id, &createdAt, &updatedAt); err != nil {
+		wsUUID, name, provider, connection, baseURL, appID, relayID, mcpServerID, space, spaceName, root, selection,
+		targetFolder, userID, sealed, team).Scan(&id, &createdAt, &updatedAt); err != nil {
 		slog.Error("create doc sync source", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to create sync source")
 		return
 	}
 	row := docSyncSourceRow{
 		ID: id, WorkspaceID: workspaceID, Name: name, Provider: provider,
+		Connection: connection, BaseURL: baseURL, AppID: appID,
 		RelayID: uuidToString(server.RelayID), MCPServerID: uuidToString(server.ID),
 		RemoteSpace: space, RemoteSpaceName: spaceName, RemoteRootID: root, RemoteSelection: selection,
-		TargetFolderID: targetFolder, PATSealed: sealed, PATTeam: strings.TrimSpace(req.Team),
+		TargetFolderID: targetFolder, PATSealed: sealed, PATTeam: team,
 		Enabled: true, CreatedByType: "member", CreatedByID: userID, CreatedAt: createdAt, UpdatedAt: updatedAt,
 	}
 	writeJSON(w, http.StatusCreated, docSyncSourceToResponse(row, nil))
@@ -462,6 +524,9 @@ func (h *Handler) docSyncMcpServer(w http.ResponseWriter, r *http.Request, wsUUI
 type docSyncRemoteSpacesRequest struct {
 	MCPServerID string `json:"mcp_server_id"`
 	Provider    string `json:"provider"`
+	Connection  string `json:"connection"`
+	BaseURL     string `json:"base_url"`
+	AppID       string `json:"app_id"`
 	// Token is the personal access token the picker collected. It is used for
 	// this call only and is never echoed back.
 	Token string `json:"token"`
@@ -473,6 +538,9 @@ type docSyncRemoteSpacesRequest struct {
 type docSyncRemoteTeamsRequest struct {
 	MCPServerID string `json:"mcp_server_id"`
 	Provider    string `json:"provider"`
+	Connection  string `json:"connection"`
+	BaseURL     string `json:"base_url"`
+	AppID       string `json:"app_id"`
 	// Token is the personal access token the picker collected, used for this
 	// call only and never echoed back.
 	Token string `json:"token"`
@@ -492,6 +560,9 @@ type docSyncRemoteSpaceResponse struct {
 type docSyncRemoteTreeRequest struct {
 	MCPServerID string `json:"mcp_server_id"`
 	Provider    string `json:"provider"`
+	Connection  string `json:"connection"`
+	BaseURL     string `json:"base_url"`
+	AppID       string `json:"app_id"`
 	SpaceID     string `json:"space_id"`
 	RootID      string `json:"root_id"`
 	// Token is the personal access token the picker collected, used instead of
@@ -533,6 +604,60 @@ func (h *Handler) docSyncSetup(w http.ResponseWriter, r *http.Request) (string, 
 // shorter; the limit only stops a client from storing a document.
 const docSyncTokenMaxLen = 4096
 
+// docSyncConnectionProblem names what a connection is missing to sync at all.
+// ONES Wiki reads its OpenAPI with a personal access token and no domain
+// account, and such a token names no team, so both a token and a team are part
+// of the connection. An empty answer means the connection is complete.
+func docSyncConnectionProblem(provider, token, team, appID string) string {
+	switch kbsync.ConnectionProblem(kbsync.Provider(provider), token, team, appID) {
+	case kbsync.MissingToken:
+		switch kbsync.Provider(provider) {
+		case kbsync.ProviderFeishu:
+			return "飞书同步需要应用的 App Secret"
+		case kbsync.ProviderDingtalk:
+			return "钉钉同步需要应用的 App Secret"
+		}
+		return "ONES Wiki 同步需要个人访问令牌：请粘贴用于同步的 Key"
+	case kbsync.MissingTeam:
+		return "ONES Wiki 同步需要选择个人访问令牌所属的团队"
+	case kbsync.MissingAppID:
+		if kbsync.Provider(provider) == kbsync.ProviderDingtalk {
+			return "钉钉同步需要应用的 App Key"
+		}
+		return "飞书同步需要应用的 App ID"
+	}
+	return ""
+}
+
+// normalizeDocSyncConnection names the way a source reaches its platform. An
+// empty value means a direct connection, which is the default a member gets.
+func normalizeDocSyncConnection(raw string) (string, error) {
+	switch strings.TrimSpace(raw) {
+	case "", kbsync.ConnectionDirect:
+		return kbsync.ConnectionDirect, nil
+	case kbsync.ConnectionRelay:
+		return kbsync.ConnectionRelay, nil
+	default:
+		return "", errors.New("connection must be direct or relay")
+	}
+}
+
+// normalizeDocSyncBaseURL validates the endpoint a source names. An empty
+// endpoint means the platform's default site.
+func normalizeDocSyncBaseURL(provider, raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if len([]rune(trimmed)) > docSyncBaseURLMaxLen {
+		return "", errors.New("base_url must be at most 500 characters")
+	}
+	if trimmed == "" {
+		return "", nil
+	}
+	if _, err := externalwiki.NormalizeSite(externalwiki.Provider(provider), trimmed); err != nil {
+		return "", errors.New("base_url 必须是 http(s) 地址，且不能带查询参数或内嵌账号")
+	}
+	return strings.TrimRight(trimmed, "/"), nil
+}
+
 // normalizeDocSyncToken trims a submitted token and rejects anything a header
 // cannot carry. An empty token is allowed and means "use the domain account".
 func normalizeDocSyncToken(raw string) (string, error) {
@@ -548,12 +673,59 @@ func normalizeDocSyncToken(raw string) (string, error) {
 	return token, nil
 }
 
-// docSyncPreviewCaller returns a tool caller for a relay adapter, without a
-// stored source. A submitted personal access token takes precedence over the
-// member's domain account, so the picker can verify a standalone connection.
-func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, wsUUID pgtype.UUID, server db.WorkspaceMcpServer, userID, token string) (*docSyncClient, bool) {
-	username, secret := "", ""
-	if token == "" {
+// docSyncReadCaller returns the reader a picker's discovery call goes
+// through: the server itself for a direct connection, or the station adapter
+// the request names for a relay connection.
+func (h *Handler) docSyncReadCaller(w http.ResponseWriter, r *http.Request, wsUUID pgtype.UUID, userID, provider, connection, baseURL, appID, token string, server db.WorkspaceMcpServer) (kbsync.Client, bool) {
+	if connection == kbsync.ConnectionRelay {
+		return h.docSyncPreviewCaller(w, r, wsUUID, server, userID, token, appID)
+	}
+	credential, ok := h.docSyncDirectCredential(w, r, userID, token, appID)
+	if !ok {
+		return nil, false
+	}
+	client, err := kbsync.NewDirectClient(kbsync.Provider(provider), baseURL, credential)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return nil, false
+	}
+	return client, true
+}
+
+// docSyncDirectCredential resolves what a direct read authenticates with. A
+// submitted token wins over the caller's domain account; the hosted platforms
+// have no domain account and always sign in an application.
+func (h *Handler) docSyncDirectCredential(w http.ResponseWriter, r *http.Request, userID, token, appID string) (externalwiki.Credential, bool) {
+	credential := externalwiki.Credential{PAT: token, AppID: strings.TrimSpace(appID)}
+	if token != "" || appID != "" {
+		return credential, true
+	}
+	if h.PoissonAccounts == nil {
+		writeError(w, http.StatusServiceUnavailable, "domain accounts are not configured")
+		return externalwiki.Credential{}, false
+	}
+	bound, boundSecret, err := h.PoissonAccounts.Get(r.Context(), userID)
+	if err != nil {
+		if errors.Is(err, poissonaccount.ErrNotConfigured) {
+			writeErrorCode(w, http.StatusForbidden, "personal_account_required", "bind your domain account or provide a personal access token")
+			return externalwiki.Credential{}, false
+		}
+		writeError(w, http.StatusServiceUnavailable, "domain accounts are unavailable")
+		return externalwiki.Credential{}, false
+	}
+	credential.Username, credential.Secret = bound, boundSecret
+	return credential, true
+}
+
+// docSyncPreviewCaller returns a reader for a relay adapter, without a stored
+// source. A submitted personal access token takes precedence over the member's
+// domain account, so the picker can verify a standalone connection.
+func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, wsUUID pgtype.UUID, server db.WorkspaceMcpServer, userID, token, appID string) (kbsync.Client, bool) {
+	// The hosted platforms sign in an application: the app id travels as the
+	// station credential's username and the secret as its personal access
+	// token, so one auth carries both kinds of connection.
+	if appID != "" {
+	} else if token == "" {
 		if h.PoissonAccounts == nil {
 			writeError(w, http.StatusServiceUnavailable, "domain accounts are not configured")
 			return nil, false
@@ -567,7 +739,28 @@ func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, w
 			writeError(w, http.StatusServiceUnavailable, "domain accounts are unavailable")
 			return nil, false
 		}
-		username, secret = bound, boundSecret
+		token = ""
+		config, err := h.storedWorkspaceMcpConfig(server)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "the MCP server configuration is unreadable")
+			return nil, false
+		}
+		request, err := relayMCPRequest(config, uuidToString(server.ID), true)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "the MCP server configuration is invalid")
+			return nil, false
+		}
+		return &docSyncClient{
+			h: h,
+			source: kbsync.Source{
+				WorkspaceID: uuidToString(wsUUID),
+				RelayID:     uuidToString(server.RelayID),
+				MCPServerID: uuidToString(server.ID),
+			},
+			adapter:  request.Adapter,
+			username: bound,
+			secret:   boundSecret,
+		}, true
 	}
 	config, err := h.storedWorkspaceMcpConfig(server)
 	if err != nil {
@@ -587,8 +780,7 @@ func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, w
 			MCPServerID: uuidToString(server.ID),
 		},
 		adapter:  request.Adapter,
-		username: username,
-		secret:   secret,
+		username: strings.TrimSpace(appID),
 		pat:      token,
 	}, true
 }
@@ -620,19 +812,34 @@ func (h *Handler) ListDocSyncRemoteTeams(w http.ResponseWriter, r *http.Request)
 	provider := strings.TrimSpace(req.Provider)
 	adapter, ok := docSyncAdapterFor[provider]
 	if !ok {
-		writeError(w, http.StatusBadRequest, "provider must be ones or confluence")
+		writeError(w, http.StatusBadRequest, "provider must be "+docSyncProviderNames)
 		return
 	}
-	server, ok := h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
-	if !ok {
+	connection, err := normalizeDocSyncConnection(req.Connection)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	baseURL, err := normalizeDocSyncBaseURL(provider, req.BaseURL)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// A relay source must name a station that can serve the provider; a direct
+	// source needs no station at all.
+	var server db.WorkspaceMcpServer
+	if connection == kbsync.ConnectionRelay {
+		server, ok = h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
+		if !ok {
+			return
+		}
 	}
 	token, err := normalizeDocSyncToken(req.Token)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	caller, ok := h.docSyncPreviewCaller(w, r, wsUUID, server, userID, token)
+	caller, ok := h.docSyncReadCaller(w, r, wsUUID, userID, provider, connection, baseURL, req.AppID, token, server)
 	if !ok {
 		return
 	}
@@ -666,19 +873,34 @@ func (h *Handler) ListDocSyncRemoteSpaces(w http.ResponseWriter, r *http.Request
 	provider := strings.TrimSpace(req.Provider)
 	adapter, ok := docSyncAdapterFor[provider]
 	if !ok {
-		writeError(w, http.StatusBadRequest, "provider must be ones or confluence")
+		writeError(w, http.StatusBadRequest, "provider must be "+docSyncProviderNames)
 		return
 	}
-	server, ok := h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
-	if !ok {
+	connection, err := normalizeDocSyncConnection(req.Connection)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	baseURL, err := normalizeDocSyncBaseURL(provider, req.BaseURL)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// A relay source must name a station that can serve the provider; a direct
+	// source needs no station at all.
+	var server db.WorkspaceMcpServer
+	if connection == kbsync.ConnectionRelay {
+		server, ok = h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
+		if !ok {
+			return
+		}
 	}
 	token, err := normalizeDocSyncToken(req.Token)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	caller, ok := h.docSyncPreviewCaller(w, r, wsUUID, server, userID, token)
+	caller, ok := h.docSyncReadCaller(w, r, wsUUID, userID, provider, connection, baseURL, req.AppID, token, server)
 	if !ok {
 		return
 	}
@@ -712,7 +934,17 @@ func (h *Handler) ListDocSyncRemoteTree(w http.ResponseWriter, r *http.Request) 
 	provider := strings.TrimSpace(req.Provider)
 	adapter, ok := docSyncAdapterFor[provider]
 	if !ok {
-		writeError(w, http.StatusBadRequest, "provider must be ones or confluence")
+		writeError(w, http.StatusBadRequest, "provider must be "+docSyncProviderNames)
+		return
+	}
+	connection, err := normalizeDocSyncConnection(req.Connection)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	baseURL, err := normalizeDocSyncBaseURL(provider, req.BaseURL)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	space := strings.TrimSpace(req.SpaceID)
@@ -725,23 +957,28 @@ func (h *Handler) ListDocSyncRemoteTree(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "remote space and root id must be at most 200 characters")
 		return
 	}
-	server, ok := h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
-	if !ok {
-		return
+	var server db.WorkspaceMcpServer
+	if connection == kbsync.ConnectionRelay {
+		server, ok = h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
+		if !ok {
+			return
+		}
 	}
 	token, err := normalizeDocSyncToken(req.Token)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	caller, ok := h.docSyncPreviewCaller(w, r, wsUUID, server, userID, token)
+	caller, ok := h.docSyncReadCaller(w, r, wsUUID, userID, provider, connection, baseURL, req.AppID, token, server)
 	if !ok {
 		return
 	}
 	source := kbsync.Source{
 		WorkspaceID:  workspaceID,
+		Connection:   connection,
 		RelayID:      uuidToString(server.RelayID),
 		MCPServerID:  uuidToString(server.ID),
+		BaseURL:      baseURL,
 		Provider:     kbsync.Provider(provider),
 		RemoteSpace:  space,
 		RemoteRootID: root,
@@ -959,6 +1196,9 @@ WHERE workspace_id = $1 AND source_id = $2 AND status = 'running' AND started_at
 	source := kbsync.Source{
 		ID:             row.ID,
 		WorkspaceID:    row.WorkspaceID,
+		Connection:     row.Connection,
+		BaseURL:        row.BaseURL,
+		AppID:          row.AppID,
 		RelayID:        row.RelayID,
 		MCPServerID:    row.MCPServerID,
 		Name:           row.Name,
@@ -1098,6 +1338,12 @@ func (h *Handler) docSyncRemote(ctx context.Context, source kbsync.Source) (kbsy
 	// A source with its own personal access token never falls back to a domain
 	// account: the token is the connection it was verified with.
 	username, secret, pat := "", "", source.Token
+	// A source from before the connection check, or one created through the
+	// API without these fields, cannot read ONES at all: say which field is
+	// missing instead of letting the station answer with a bare 502.
+	if problem := docSyncConnectionProblem(string(source.Provider), pat, source.Team, source.AppID); problem != "" {
+		return nil, fmt.Errorf("%s（请移除这个来源后重新添加）", problem)
+	}
 	if pat == "" {
 		if h.PoissonAccounts == nil {
 			return nil, errors.New("域账号功能未配置")
@@ -1107,6 +1353,20 @@ func (h *Handler) docSyncRemote(ctx context.Context, source kbsync.Source) (kbsy
 			return nil, errors.New("创建者的域账号不可用")
 		}
 		username, secret = bound, boundSecret
+	}
+	// A direct source reaches the platform from here; only a relay source needs
+	// the station its configuration names.
+	if source.Connection == kbsync.ConnectionDirect {
+		client, err := kbsync.NewDirectClient(source.Provider, source.BaseURL, externalwiki.Credential{
+			PAT:      source.Token,
+			AppID:    source.AppID,
+			Username: username,
+			Secret:   secret,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return kbsync.NewRemote(source, client)
 	}
 	id, err := uuid.Parse(source.MCPServerID)
 	if err != nil {
@@ -1177,6 +1437,14 @@ func (c *docSyncClient) Read(ctx context.Context, provider kbsync.Provider, acti
 	if err != nil {
 		return nil, errors.New("中转站返回了无法读取的响应")
 	}
+	// A station explains a refused read in the body. Show that instead of the
+	// bare status, so "no personal access token" is not read as "the knowledge
+	// base is temporarily unavailable".
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		if message := docSyncStationError(data); message != "" {
+			return nil, errors.New(message)
+		}
+	}
 	switch {
 	case res.StatusCode == http.StatusForbidden, res.StatusCode == http.StatusBadRequest:
 		// A station that predates native sync has no such operation; after an
@@ -1193,13 +1461,23 @@ func (c *docSyncClient) Read(ctx context.Context, provider kbsync.Provider, acti
 	case res.StatusCode < 200 || res.StatusCode >= 300:
 		return nil, fmt.Errorf("中转站读取外部知识库失败（HTTP %d）", res.StatusCode)
 	}
+	if message := docSyncStationError(data); message != "" {
+		return nil, errors.New(message)
+	}
+	return json.RawMessage(data), nil
+}
+
+// docSyncStationError reads the explanation a station attaches to a failed
+// native sync read. An empty reply has none, and the caller falls back to the
+// status-based message.
+func docSyncStationError(data []byte) string {
 	var probe struct {
 		Error string `json:"error"`
 	}
-	if json.Unmarshal(data, &probe) == nil && strings.TrimSpace(probe.Error) != "" {
-		return nil, errors.New(strings.TrimSpace(probe.Error))
+	if json.Unmarshal(data, &probe) != nil {
+		return ""
 	}
-	return json.RawMessage(data), nil
+	return strings.TrimSpace(probe.Error)
 }
 
 // docSyncAssetSink stores a remote attachment as a workspace attachment and

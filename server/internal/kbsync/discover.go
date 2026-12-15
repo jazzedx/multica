@@ -27,7 +27,7 @@ type Team struct {
 // ListTeams asks the station which teams the connection's token can read.
 // Only ONES has teams; every other provider reports none.
 func ListTeams(ctx context.Context, client Client, provider Provider) ([]Team, error) {
-	if provider != ProviderConfluence && provider != ProviderOnes {
+	if !Supported(provider) {
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedProvider, provider)
 	}
 	raw, err := client.Read(ctx, provider, ActionTeams, map[string]any{})
@@ -67,7 +67,7 @@ func ListTeams(ctx context.Context, client Client, provider Provider) ([]Team, e
 // read, and which account it resolved to. Every provider answers the same
 // native read; the station knows how to ask each upstream API.
 func ListSpaces(ctx context.Context, client Client, provider Provider, team string) (string, []Space, error) {
-	if provider != ProviderConfluence && provider != ProviderOnes {
+	if !Supported(provider) {
 		return "", nil, fmt.Errorf("%w: %q", ErrUnsupportedProvider, provider)
 	}
 	arguments := map[string]any{}

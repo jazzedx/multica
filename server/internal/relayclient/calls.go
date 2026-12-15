@@ -440,6 +440,7 @@ func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, c
 	} else {
 		var upstream *relaygit.UpstreamError
 		var refusal *callRefusal
+		var kbFailure *kbSyncFailure
 		switch {
 		case operation == string(relaygit.RepositoryActivity) && errors.Is(callErr, context.DeadlineExceeded):
 			status = http.StatusGatewayTimeout
@@ -455,6 +456,12 @@ func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, c
 			status = http.StatusBadRequest
 		case errors.Is(callErr, errUnauthorized):
 			status = http.StatusUnauthorized
+		case errors.As(callErr, &kbFailure):
+			// A native sync read says what it refused; the server shows that
+			// reason instead of "the knowledge base is unavailable (HTTP 502)".
+			status = kbFailure.status
+			data, _ := json.Marshal(map[string]string{"error": kbFailure.message})
+			body, media = bytes.NewReader(data), "application/json"
 		case errors.As(callErr, &upstream):
 			status = upstream.Status
 		}

@@ -36,10 +36,17 @@ const MaxPATBytes = 4 << 10
 // to the upstream wiki itself. Reaching a new platform means teaching the
 // station a provider, never installing an MCP package on it.
 const (
-	KBSyncKind       = "kbsync"
-	ProviderOnes     = "ones"
-	ProviderConflue  = "confluence"
+	KBSyncKind      = "kbsync"
+	ProviderOnes    = "ones"
+	ProviderConflue = "confluence"
+	// ProviderFeishu and ProviderDingtalk name the hosted platforms: their
+	// sites are fixed API hosts, and a connection signs in an application
+	// rather than a member's personal account.
+	ProviderFeishu   = "feishu"
+	ProviderDingtalk = "dingtalk"
 	MaxKBSyncArgSize = 16 << 10
+	// MaxKBSyncSiteBytes bounds the endpoint override a sync call may carry.
+	MaxKBSyncSiteBytes = 2 << 10
 	// MaxKBSyncReplyBytes bounds one sync read reply — a page tree or body.
 	MaxKBSyncReplyBytes = 8 << 20
 )
@@ -60,7 +67,9 @@ func (r Request) ValidKBSyncCall() bool {
 	if r.Kind != KBSyncKind || !IsKBSyncOperation(r.Operation) {
 		return false
 	}
-	if r.Provider != ProviderOnes && r.Provider != ProviderConflue {
+	switch r.Provider {
+	case ProviderOnes, ProviderConflue, ProviderFeishu, ProviderDingtalk:
+	default:
 		return false
 	}
 	if r.ContentLength <= 0 || r.ContentLength > MaxKBSyncArgSize {

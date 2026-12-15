@@ -597,3 +597,33 @@ func TestListTeamsSurfacesAStationFailure(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// ONES Wiki syncs over an OpenAPI that takes a personal access token and no
+// domain account, and the token names no team. A connection without either
+// used to save fine and then fail every run with an opaque 502.
+func TestConnectionProblem(t *testing.T) {
+	cases := []struct {
+		name     string
+		provider Provider
+		token    string
+		team     string
+		appID    string
+		want     string
+	}{
+		{"complete", ProviderOnes, "tok", "YM4DjGQY", "", ""},
+		{"no token", ProviderOnes, "", "YM4DjGQY", "", MissingToken},
+		{"blank token", ProviderOnes, "   ", "YM4DjGQY", "", MissingToken},
+		{"no team", ProviderOnes, "tok", "", "", MissingTeam},
+		{"confluence has no token or team", ProviderConfluence, "", "", "", ""},
+		{"feishu application has both parts", ProviderFeishu, "secret", "", "cli_abc", ""},
+		{"feishu without a secret", ProviderFeishu, "", "", "cli_abc", MissingToken},
+		{"feishu without an app id", ProviderFeishu, "secret", "", "", MissingAppID},
+		{"dingtalk without an app key", ProviderDingtalk, "secret", "", "", MissingAppID},
+		{"dingtalk application has both parts", ProviderDingtalk, "secret", "", "dingkey", ""},
+	}
+	for _, test := range cases {
+		if got := ConnectionProblem(test.provider, test.token, test.team, test.appID); got != test.want {
+			t.Fatalf("%s: got %q, want %q", test.name, got, test.want)
+		}
+	}
+}

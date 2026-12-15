@@ -27,7 +27,55 @@ type Provider string
 const (
 	ProviderOnes       Provider = "ones"
 	ProviderConfluence Provider = "confluence"
+	// ProviderFeishu and ProviderDingtalk mirror the group documents of the
+	// hosted collaboration platforms. They sign in an application (App ID /
+	// App Secret) rather than a member's personal account.
+	ProviderFeishu   Provider = "feishu"
+	ProviderDingtalk Provider = "dingtalk"
 )
+
+// Supported reports whether the provider names a knowledge base this package
+// can mirror.
+func Supported(provider Provider) bool {
+	switch provider {
+	case ProviderOnes, ProviderConfluence, ProviderFeishu, ProviderDingtalk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Missing names the part of a connection that is absent. An ONES Wiki sync
+// reads its OpenAPI with a personal access token and no domain account, and
+// such a token names no team, so every read needs both.
+const (
+	MissingToken    = "token"
+	MissingTeam     = "team"
+	MissingAppID    = "app_id"
+	MissingEndpoint = "endpoint"
+)
+
+// ConnectionProblem reports what a connection is missing to sync at all, or
+// "" when it is complete. The caller turns the name into a message a member
+// can act on.
+func ConnectionProblem(provider Provider, token, team, appID string) string {
+	if strings.TrimSpace(token) == "" && (provider == ProviderOnes || provider == ProviderFeishu || provider == ProviderDingtalk) {
+		return MissingToken
+	}
+	switch provider {
+	case ProviderFeishu, ProviderDingtalk:
+		// The hosted platforms sign in an application, whose id and secret are
+		// both required; there is no member account to fall back on.
+		if strings.TrimSpace(appID) == "" {
+			return MissingAppID
+		}
+	case ProviderOnes:
+		if strings.TrimSpace(team) == "" {
+			return MissingTeam
+		}
+	}
+	return ""
+}
 
 var (
 	ErrUnsupportedProvider = errors.New("unsupported knowledge base provider")
@@ -39,9 +87,14 @@ var (
 
 // Source is one configured sync source.
 type Source struct {
-	ID           string
-	WorkspaceID  string
-	RelayID      string
+	ID          string
+	WorkspaceID string
+	// Connection names how the source reaches the platform: "direct" reads it
+	// from the server, "relay" through a station in the member's network.
+	Connection string
+	RelayID    string
+	// BaseURL is the platform's endpoint when the source names its own.
+	BaseURL      string
 	MCPServerID  string
 	Name         string
 	Provider     Provider
@@ -63,7 +116,16 @@ type Source struct {
 	// Team is the ONES team the token belongs to. ONES tokens name no team, so
 	// a token connection carries one explicitly.
 	Team string
+	// AppID names the application a Feishu or DingTalk source signs in with;
+	// Token holds its secret.
+	AppID string
 }
+
+// Connection modes a source can use.
+const (
+	ConnectionDirect = "direct"
+	ConnectionRelay  = "relay"
+)
 
 // Link kinds stored in doc_sync_link.
 const (
@@ -137,6 +199,8 @@ func NewRemote(source Source, client Client) (Remote, error) {
 		return &confluenceRemote{client: client, source: source}, nil
 	case ProviderOnes:
 		return &onesRemote{client: client, source: source}, nil
+	case ProviderFeishu, ProviderDingtalk:
+		return &hostedRemote{client: client, source: source}, nil
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedProvider, source.Provider)
 	}
