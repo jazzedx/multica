@@ -136,17 +136,17 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const END = D.meta.generated_ts, DAY = 86400;
 
 const CATS = [
-  ['create', '创建 issue', '#d6409f', '#fff', 'issue timeline 的 created 活动（顶层 issue）'],
-  ['sub', '创建子 issue', '#8e4ec6', '#fff', 'issue timeline 的 created 活动（有父 issue）'],
-  ['assign', '指派 / 交接', '#f76b15', '#fff', 'issue timeline 的 assignee_changed 活动'],
-  ['mention', '@ 智能体', '#3e63dd', '#fff', 'issue timeline 评论正文里指向智能体或小队的 mention 链接'],
-  ['ask', '等人确认', '#e9b100', '#1c1c1c', 'issue timeline 里智能体评论 @ 成员'],
-  ['dispatch', '队长派发', '#12a594', '#fff', 'issue runs / agent tasks：由队长运行委派出的成员运行'],
-  ['report', '成员回报', '#a18072', '#fff', 'issue runs / agent tasks：由成员运行触发的队长运行'],
-  ['run', '其他运行', '#00a2c7', '#fff', 'issue runs / agent tasks：指派、评论、唤醒、对话等触发的运行'],
-  ['done', '运行完成', '#46a758', '#fff', 'issue runs / agent tasks：status=completed 的运行'],
-  ['fail', '失败 / 取消', '#e5484d', '#fff', 'issue runs / agent tasks：status=failed 或 cancelled 的运行'],
-  ['status', '状态变更', '#8b95a7', '#fff', 'issue timeline 的 status_changed 活动'],
+  ['create', '创建任务', '#d6409f', '#fff', '任务动态里的创建记录（顶层任务）'],
+  ['sub', '创建子任务', '#8e4ec6', '#fff', '任务动态里的创建记录（有父任务）'],
+  ['assign', '指派 / 交接', '#f76b15', '#fff', '任务动态里的负责人变更'],
+  ['mention', '@ 智能体', '#3e63dd', '#fff', '任务评论里 @ 智能体或小队'],
+  ['ask', '等人确认', '#e9b100', '#1c1c1c', '智能体在任务评论里 @ 成员'],
+  ['dispatch', '队长派发', '#12a594', '#fff', '由队长运行委派出的成员运行'],
+  ['report', '成员回报', '#a18072', '#fff', '由成员运行触发的队长运行'],
+  ['run', '其他运行', '#00a2c7', '#fff', '由指派、评论、唤醒、对话等触发的运行'],
+  ['done', '运行完成', '#46a758', '#fff', '已完成的运行'],
+  ['fail', '失败 / 取消', '#e5484d', '#fff', '失败或被取消的运行'],
+  ['status', '状态变更', '#8b95a7', '#fff', '任务动态里的状态变更'],
 ];
 const CAT = Object.fromEntries(CATS.map((c) => [c[0], { key: c[0], name: c[1], color: c[2], text: c[3], src: c[4] }]));
 const VIA = { dispatch: '队长派发', report: '成员回报', hcomment: '成员评论触发', amention: '智能体 @ 触发', aassign: '智能体指派触发', hassign: '成员指派触发',
@@ -156,7 +156,7 @@ const STATUS = { backlog: ['待规划', '#9aa3b2', 1], todo: ['待办', '#7c8698
 const OPEN = { in_progress: 1, in_review: 1, blocked: 1 };
 const stName = (s) => (STATUS[s] || [s])[0], stColor = (s) => (STATUS[s] || [0, '#9aa3b2'])[1];
 
-const N = { sys: { id: 'sys', type: 'system', name: '系统唤醒' }, auto: { id: 'auto', type: 'autopilot', name: 'Autopilot' }, pnone: { id: 'pnone', type: 'project', name: '未归项目', none: 1 } };
+const N = { sys: { id: 'sys', type: 'system', name: '系统唤醒' }, auto: { id: 'auto', type: 'autopilot', name: '自动化' }, pnone: { id: 'pnone', type: 'project', name: '未归项目', none: 1 } };
 D.members.forEach((m) => (N[m.id] = { ...m, type: 'member' }));
 D.agents.forEach((a) => (N[a.id] = { ...a, type: 'agent' }));
 D.squads.forEach((s, i) => (N[s.id] = { ...s, type: 'squad', color: `var(--chart-${(i % 5) + 1})`, set: new Set(s.members.map((m) => m.id)) }));
@@ -363,7 +363,7 @@ function render() {
 
   g.groups.forEach((gr) => {
     h.push(`<text class="pj" data-id="${gr.id}" x="${gr.x}" y="${gr.y + 8}">${esc(wrap(N[gr.id].name, g.R - 70, 10.5, 1)[0])}<tspan class="pj2" dx="5">${gr.n} 条</tspan></text>`);
-    if (!gr.n) h.push(`<text class="cap2" x="${gr.x}" y="${gr.y + 22}">暂无 issue</text>`);
+    if (!gr.n) h.push(`<text class="cap2" x="${gr.x}" y="${gr.y + 22}">暂无任务</text>`);
   });
   D.issues.forEach((i) => {
     const p = P[i.id], hollow = (STATUS[i.status] || [])[2], c = stColor(i.status);
@@ -515,13 +515,13 @@ const link = (id) => (N[id] ? `<a class="lk" data-go="${id}">${esc(nm(id))}</a>`
 const kv = (cat, n) => `<span class="kv" style="--c:${CAT[cat].color}"><i></i>${CAT[cat].name} ${n}</span>`;
 const stTag = (s) => `<span class="tag"><span class="dot" style="--c:${stColor(s)}"></span>${stName(s)}</span>`;
 const SRC = {
-  agent: 'agent list、squad member list（身份与小队）；issue timeline、issue runs、agent tasks（往来与运行）；issue list（停在这里的工作）',
-  member: 'workspace member list；issue timeline（创建、评论 @）；issue runs、agent tasks（触发的运行）',
-  squad: 'squad list / squad get / squad member list；issue runs 里带 squad_id 的队长运行',
-  project: 'project list；issue list 的 project_id 与 status',
-  issue: 'issue list；issue timeline；issue runs',
-  system: 'issue runs 里由系统唤醒规则触发、没有发起人的运行',
-  autopilot: 'autopilot list',
+  agent: '智能体与小队成员名单（身份与小队）；任务动态与运行记录（往来与运行）；任务列表（停在这里的工作）',
+  member: '工作区成员名单；任务动态（创建、评论 @）；运行记录（触发的运行）',
+  squad: '小队与成员名单；带小队标记的队长运行',
+  project: '项目列表；任务所属项目与状态',
+  issue: '任务列表、任务动态与运行记录',
+  system: '由系统唤醒规则触发、没有发起人的运行',
+  autopilot: '自动化列表',
 };
 function summ(id, list) {
   const s = { out: 0, in: 0, oc: {}, ic: {}, peers: {}, runs: 0, done: 0, fail: 0, dsum: 0, dn: 0 };
@@ -562,27 +562,27 @@ function drawer() {
       `<span class="tag">快照时状态 ${esc(n.status)}</span>${n.archived ? '<span class="tag">已归档</span>' : ''}</p><p class="sub">${esc(n.desc)}</p>`);
     h.push('<p>' + (n.squads.map((q) => `<span class="tag">${link(q.id)}${q.role ? ' · ' + esc(q.role) : ''}${q.leader ? ' · 队长' : ''}</span>`).join('') || '<span class="tag">未加入小队</span>') + '</p>');
   } else if (n.type === 'member') h.push(`<p><span class="tag">成员 · ${esc(n.role)}</span></p>`);
-  else if (n.type === 'system') h.push('<p class="sub">不是人也不是智能体：平台的唤醒规则（例如「子 issue 全部关闭」）自动触发的运行，从这里出发。</p>');
-  else if (n.type === 'autopilot') h.push(`<p class="sub">工作区当前有 ${D.autopilots.length} 个 autopilot，所以这里没有任何连线。创建 autopilot 后，它触发的工作会从这个节点出发。</p>`);
+  else if (n.type === 'system') h.push('<p class="sub">不是人也不是智能体：平台的唤醒规则（例如「子任务全部关闭」）自动触发的运行，从这里出发。</p>');
+  else if (n.type === 'autopilot') h.push(`<p class="sub">工作区当前有 ${D.autopilots.length} 个自动化，所以这里没有任何连线。创建自动化后，它触发的工作会从这个节点出发。</p>`);
   else if (n.type === 'squad') {
     h.push(`<p><span class="tag">队长 ${link(n.leader)}</span><span class="tag">交接方式 ${esc(n.handoff)}</span>${n.archived ? '<span class="tag">已归档</span>' : ''}</p><p class="sub">${esc(n.desc)}</p>`);
     h.push(`<h3>成员 ${n.members.length} 个</h3>` + n.members.map((m) => `<span class="tag">${link(m.id)}${m.role ? ' · ' + esc(m.role) : ''}</span>`).join(''));
     const q = REL.filter((e) => e.sq === id);
     h.push(`<h3>队内协同（${win}）</h3><p>${kv('dispatch', q.filter((e) => e.cat === 'dispatch').length)}${kv('report', q.filter((e) => e.cat === 'report').length)}</p>` +
-      '<p class="sub">派发和回报按运行记录里的 squad_id 精确统计；其余往来按「双方都是本队成员」统计，成员同时属于多个小队时无法区分是哪个小队的工作。</p>');
+      '<p class="sub">派发和回报按运行记录里的小队标记精确统计；其余往来按「双方都是本队成员」统计，成员同时属于多个小队时无法区分是哪个小队的工作。</p>');
   } else if (n.type === 'project') {
     const list = D.issues.filter((i) => N[i.id].pid === id), by = {};
     list.forEach((i) => (by[i.status] = (by[i.status] || 0) + 1));
-    h.push(`<p>${n.none ? '<span class="tag">没有归到任何项目的 issue</span>' : `<span class="tag">项目状态 ${esc(n.status)}</span>`}` + Object.keys(by).map((k) => `<span class="tag"><span class="dot" style="--c:${stColor(k)}"></span>${stName(k)} ${by[k]}</span>`).join('') + '</p>');
+    h.push(`<p>${n.none ? '<span class="tag">没有归到任何项目的任务</span>' : `<span class="tag">项目状态 ${esc(n.status)}</span>`}` + Object.keys(by).map((k) => `<span class="tag"><span class="dot" style="--c:${stColor(k)}"></span>${stName(k)} ${by[k]}</span>`).join('') + '</p>');
     const who = {};
     REL.forEach((e) => [e.f, e.o].forEach((a) => a && N[a].type === 'agent' && (who[a] = (who[a] || 0) + 1)));
     h.push(`<h3>经手的智能体（${win}）</h3><p>` + (Object.keys(who).sort((a, b) => who[b] - who[a]).slice(0, 12).map((a) => `<span class="tag">${link(a)} ${who[a]}</span>`).join('') || '<span class="sub">没有</span>') + '</p>');
-    h.push(`<h3>issue ${list.length} 条</h3>` + list.slice().reverse().map(issueRow).join(''));
+    h.push(`<h3>任务 ${list.length} 条</h3>` + list.slice().reverse().map(issueRow).join(''));
   } else if (n.type === 'issue') {
     h.push(`<p><b>${esc(n.title)}</b></p><p>${stTag(n.status)}<span class="tag">优先级 ${esc(n.priority)}</span><span class="tag">项目 ${link(n.pid)}</span><span class="tag">当前负责 ${link(n.assignee)}</span>` +
-      `<span class="tag">创建 ${link(n.creator)}</span>${n.requester ? `<span class="tag">需求方 ${link(n.requester)}</span>` : ''}${n.parent ? `<span class="tag">父 issue ${link(n.parent)}</span>` : ''}</p>`);
+      `<span class="tag">创建 ${link(n.creator)}</span>${n.requester ? `<span class="tag">需求方 ${link(n.requester)}</span>` : ''}${n.parent ? `<span class="tag">父任务 ${link(n.parent)}</span>` : ''}</p>`);
     const kids = D.issues.filter((i) => i.parent === id), who = {};
-    if (kids.length) h.push(`<h3>子 issue ${kids.length} 条</h3>` + kids.map(issueRow).join(''));
+    if (kids.length) h.push(`<h3>子任务 ${kids.length} 条</h3>` + kids.map(issueRow).join(''));
     REL.forEach((e) => [e.f, e.o].forEach((a) => a && N[a].type !== 'issue' && (who[a] = (who[a] || 0) + 1)));
     h.push(`<h3>经手的人和智能体（${win}）</h3><p>` + (Object.keys(who).sort((a, b) => who[b] - who[a]).map((a) => `<span class="tag">${link(a)} ${who[a]}</span>`).join('') || '<span class="sub">窗口内没有事件</span>') + '</p>');
   }
@@ -601,11 +601,11 @@ function tipHtml(id) {
   const n = N[id], s = summ(id, VIS), st = stuck[id] || [];
   let b = `<b>${esc(nm(id))}</b><br>`;
   if (n.type === 'agent') b += `${D.squads.some((q) => q.leader === id) ? '队长 · ' : ''}${n.reviewer ? '评审者 · ' : ''}${esc(n.squads.map((q) => N[q.id].name).join('、') || '未加入小队')}<br>窗口内发出 ${s.out} · 收到 ${s.in} · 被触发运行 ${s.runs} 次（失败或取消 ${s.fail}）<br>此刻停在这里 ${st.length} 条`;
-  else if (n.type === 'member') b += `成员 · ${esc(n.role)}<br>窗口内发出 ${s.out}（创建 issue ${(s.oc.create || 0) + (s.oc.sub || 0)}、触发运行 ${s.oc.run || 0}）· 等他确认 ${s.ic.ask || 0} 次`;
+  else if (n.type === 'member') b += `成员 · ${esc(n.role)}<br>窗口内发出 ${s.out}（创建任务 ${(s.oc.create || 0) + (s.oc.sub || 0)}、触发运行 ${s.oc.run || 0}）· 等他确认 ${s.ic.ask || 0} 次`;
   else if (n.type === 'system') b += `平台唤醒规则自动触发的运行：窗口内 ${s.out} 次`;
-  else if (n.type === 'autopilot') b += `工作区当前有 ${D.autopilots.length} 个 autopilot`;
+  else if (n.type === 'autopilot') b += `工作区当前有 ${D.autopilots.length} 个自动化`;
   else if (n.type === 'squad') b += `队长 ${esc(nm(n.leader))} · 成员 ${n.members.length} 个${n.archived ? ' · 已归档' : ''}<br>窗口内队长派发 ${VIS.filter((e) => e.sq === id && e.cat === 'dispatch').length} 次 · 成员回报 ${VIS.filter((e) => e.sq === id && e.cat === 'report').length} 次<br>指派给小队且未结束 ${st.length} 条`;
-  else if (n.type === 'project') { const l = D.issues.filter((i) => N[i.id].pid === id); b += `issue ${l.length} 条 · 未结束 ${l.filter((i) => OPEN[i.status]).length} 条 · 已完成 ${l.filter((i) => i.status === 'done').length} 条`; }
+  else if (n.type === 'project') { const l = D.issues.filter((i) => N[i.id].pid === id); b += `任务 ${l.length} 条 · 未结束 ${l.filter((i) => OPEN[i.status]).length} 条 · 已完成 ${l.filter((i) => i.status === 'done').length} 条`; }
   else b += `${esc(n.title)}<br>${stName(n.status)} · ${esc(nm(n.assignee))}`;
   return b;
 }

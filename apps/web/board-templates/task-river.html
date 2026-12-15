@@ -700,13 +700,13 @@ function buildLegend() {
 function renderRules() {
   const rulesEl = $('rules'); if (rulesEl) rulesEl.hidden = true; return;
   const c = D.meta.counts, multi = AG.filter(a => a.tables.length > 1), none = AG.filter(a => !a.tables.length), loose = R.filter(r => !r.i).length;
-  $('rules').innerHTML = '<b>口径与来源</b> · 数据快照 ' + fmt(TEND, true) + '，由本地看板服务通过 Multica 只读 API 采集：' + c.squads + ' 个小队、' + c.agents + ' 个智能体、' + c.issues + ' 个任务、' + c.runs + ' 次运行、' + c.asks + ' 次 @成员、' + c.status_changes + ' 次状态变化。页面里没有示例或虚构数据。<ul>' +
+  $('rules').innerHTML = '<b>口径与来源</b> · 数据快照 ' + fmt(TEND, true) + '，通过只读接口采集：' + c.squads + ' 个小队、' + c.agents + ' 个智能体、' + c.issues + ' 个任务、' + c.runs + ' 次运行、' + c.asks + ' 次 @成员、' + c.status_changes + ' 次状态变化。页面里没有示例或虚构数据。<ul>' +
     '<li><b>哪桌处理了某个任务</b>：任务名下有记在这桌的运行，或任务被指派给过这个小队，就算这桌处理过。一项任务可以同时出现在几张桌上，运行最多的一桌标「主办」，其余标「参与」。</li>' +
     '<li><b>一次运行记在哪桌</b>：① 平台直接记录了小队的队长运行 ' + PREC[0] + ' 次；② 沿委派链向上找到最近的队长运行、且执行者在那个小队有座位 ' + PREC[1] + ' 次；③ 链上没有队长，但任务只被一个小队处理、执行者又在其中 ' + PREC[2] + ' 次（推导）；④ 其余 ' + PREC[3] + ' 次记在独立席。</li>' +
     '<li><b>一个智能体在多个小队</b>：每张桌各有一个座位，按「运行」而不是按「智能体」归属；悬停座位，点线会连起同一个智能体的其他座位。现在有 ' + multi.length + ' 个智能体坐在多张桌上（' + esc(multi.map(a => a.name + ' ' + a.tables.length + ' 桌').join('、')) + '）。</li>' +
     '<li><b>独立席</b>：不属于任何小队的智能体（' + esc(none.map(a => a.name).join('、') || '无') + '）和小队成员以个人名义接的活都在这桌，不会被丢掉；空心座位是「在别的桌有座位、这次以个人名义」。其中 ' + loose + ' 次运行没有挂任务（对话 / 快速建单）。</li>' +
     '<li><b>推导出来的关系</b>（页面上标「推导」或画成虚线）：任务「在哪桌的运行里提出」，按创建时刻同一个创建者正在跑的运行来定；评审席 / 测试席按角色名或智能体名里的关键字来分；上面第 ③ 类归属。</li>' +
-    '<li><b>没有画的</b>：小队成员的历史变动（只有当前名单，归档小队也按当前名单）；改派之前的负责人（时间线只记新负责人）；评论里智能体互相 @ 没有单独成线（它触发的运行已经画了）；任务的「需求方」字段；Autopilot（工作区里没有）。</li>' +
+    '<li><b>没有画的</b>：小队成员的历史变动（只有当前名单，归档小队也按当前名单）；改派之前的负责人（时间线只记新负责人）；评论里智能体互相 @ 没有单独成线（它触发的运行已经画了）；任务的「需求方」字段；自动化（工作区里没有）。</li>' +
     '<li><b>动效与连线</b>：回放时每个移动的点是一次真实运行或一次 @成员，脉冲是任务新建或状态变化；回放按事件先后推进并跳过空闲时段，下方河流的横轴仍是真实时间。弦、桥、辐条的粗细都是「到当前时刻为止」的累计次数。</li>' +
     '<li><b>采集命令</b>（全部只读）：' + esc(D.meta.commands.map(s => 'multica ' + s).join(' · ')) + (D.meta.warnings.length ? '；采集告警 ' + D.meta.warnings.length + ' 条：' + esc(D.meta.warnings.join('；')) : '') + '。运行触发文本、队长判断、@成员评论只保留开头若干字。</li></ul>';
 }
@@ -1165,7 +1165,7 @@ function tRules() {
   const c = D.meta.counts, kids = D.issues.filter(x => x.par && I[x.par]), par = ROOTS.filter(x => FAM[x.n].kids.length); par.forEach(x => prep(FAM[x.n]));
   const gates = [].concat(...par.map(x => FAM[x.n].gates)), bornK = kids.filter(y => y.born >= 0).length, loose = R.filter(r => !r.i).length, deep = kids.filter(y => I[y.par].par).length;
   const ah = D.issues.reduce((s, x) => s + x.ah.length, 0), wk = D.issues.reduce((s, x) => s + x.wk.filter(w => w.e === 1).length, 0), ex = ROOTS.reduce((s, x) => s + FAM[x.n].extra.length, 0);
-  $('trules').innerHTML = '<b>口径与来源</b> · 数据快照 ' + fmt(TEND, true) + '，和小队圆桌用的是同一份快照（本地看板服务通过 Multica 只读 API 采集）：' + c.issues + ' 个任务、' + c.runs + ' 次运行、' + c.status_changes + ' 次状态变化、' + c.asks + ' 次 @成员。页面里没有示例或虚构数据。<ul>' +
+  $('trules').innerHTML = '<b>口径与来源</b> · 数据快照 ' + fmt(TEND, true) + '，和小队圆桌用的是同一份快照（通过只读接口采集）：' + c.issues + ' 个任务、' + c.runs + ' 次运行、' + c.status_changes + ' 次状态变化、' + c.asks + ' 次 @成员。页面里没有示例或虚构数据。<ul>' +
     '<li><b>主任务与子任务</b>：没有父任务的就是主任务，共 ' + ROOTS.length + ' 个，一个都没丢，全在顶上那排；其中 ' + par.length + ' 个拆了子任务（' + esc(par.map(x => x.key + ' ' + FAM[x.n].kids.length + ' 个').join('、')) + '），子任务共 ' + kids.length + ' 个。父子关系和「阶段」都是平台字段，直接读取；' +
     kids.filter(y => y.sg).length + ' 个子任务带阶段号，其余不分阶段。' + (deep ? '有 ' + deep + ' 个子任务还有下一层，折进所属主任务里。' : '快照里只有一层拆分，没有孙任务。') + '</li>' +
     '<li><b>阶段与闸</b>：同一阶段的子任务全部关闭后才放行下一阶段。平台为此留下「子任务完成」唤醒记录的画成实线闸（' + gates.filter(g => g.rec).length + ' 道）；没有这条记录、只能按这一阶段最后一个子任务的关闭时间来定的画成虚线闸，标「推导」（' + gates.filter(g => !g.rec).length + ' 道）。不分阶段的子任务是各自独立的支流，可以并行。</li>' +
