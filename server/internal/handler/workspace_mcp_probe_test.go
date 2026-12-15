@@ -18,7 +18,8 @@ import (
 // as "mcp server rejected the handshake", which blamed the MCP server for a
 // refusal this server made before sending anything. The probe must name the
 // real cause, and the settings page must see a configuration error rather than
-// a gateway error.
+// a gateway error. A destination taken from a workspace setting is still the
+// case the deployment has to authorize.
 func TestProbeNamesUnauthorizedPersonalRelay(t *testing.T) {
 	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", "")
 	relayID := uuid.NewString()
@@ -28,7 +29,7 @@ func TestProbeNamesUnauthorizedPersonalRelay(t *testing.T) {
 		RelayID:      parseUUID(relayID),
 		PersonalAuth: true,
 	}
-	config := json.RawMessage(`{"type":"relay-adapter","adapter":"confluence"}`)
+	config := json.RawMessage(`{"type":"http","url":"https://mcp.example.com/mcp"}`)
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 
 	oldSessions := testHandler.RelaySessions
@@ -50,11 +51,12 @@ func TestProbeNamesUnauthorizedPersonalRelay(t *testing.T) {
 	}
 }
 
-// Once the operator authorizes the relay, the probe moves on to the station:
-// it must not be stopped by the local authorization check.
+// A workspace that just registered a station selects its built-in adapters
+// without the deployment listing anything: the probe must move on to the
+// station instead of stopping at the local authorization check.
 func TestProbePassesAuthorizedPersonalRelay(t *testing.T) {
 	relayID := uuid.NewString()
-	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", `{"`+relayID+`":["adapter:confluence"]}`)
+	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", "")
 	server := db.WorkspaceMcpServer{
 		ID:           parseUUID(uuid.NewString()),
 		WorkspaceID:  parseUUID(testWorkspaceID),

@@ -17,11 +17,12 @@ services:
       MULTICA_ALLOW_HTTP_PASSWORD_LOGIN: "false"
       MULTICA_HTTP_PASSWORD_ORIGIN: ""
       CORS_ALLOWED_ORIGINS: "${FRONTEND_ORIGIN:-https://vertex-harness.poissonsoft.com}"
-      # Keys are the workspace relay UUIDs allowed to carry a member's Poisson
-      # credential. Every relay a workspace registers needs its own entry here:
-      # without it the API refuses before the call leaves the server, and the
-      # settings page reports a handshake failure (VTX-87).
-      MULTICA_RELAY_PERSONAL_TARGETS: '{"a6ad3370-f94c-40bd-bdab-758d43008196":["https://gl.poissonsoft.com","adapter:ones","adapter:ones-wiki","adapter:confluence","adapter:sonarqube"],"d18d41a2-a5b5-4497-a722-3b903d39631a":["https://gl.poissonsoft.com","adapter:ones","adapter:ones-wiki","adapter:confluence","adapter:sonarqube"]}'
+      # Destinations that come from a workspace setting and may receive a
+      # member's Poisson credential. Keys are relay UUIDs or "*" for every
+      # station this deployment registers, so a new workspace needs no entry of
+      # its own. The built-in MCP adapters need no entry at all: a registered
+      # station runs them against the sites its own bundle names (VTX-87).
+      MULTICA_RELAY_PERSONAL_TARGETS: '{"*":["https://gl.poissonsoft.com"]}'
     volumes:
       - /data/workspace/multica-private-config/account-key:/run/secrets/multica-poisson-account-key:ro
 
