@@ -520,3 +520,43 @@
     .viz-grid-readout b { max-width:5em; }
   }
 }
+
+@layer components {
+  .viz-frame[data-viz=tasks] .viz-actions .viz-search { flex:1 1 196px; min-width:min(160px,100%); }
+  .viz-history-stage { --stage-height:clamp(554px,51cqw,640px); }
+  .viz-track-area { display:flex; flex-direction:column; min-width:0; gap:8px; }
+  .viz-timeline-key { display:flex; flex-wrap:wrap; align-items:center; gap:7px 16px; padding:16px var(--viz-gap) 4px; font-size:var(--text-caption); color:var(--viz-muted); }
+  .viz-timeline-key span { display:flex; align-items:center; gap:6px; }
+  .viz-timeline-key i { display:block; width:8px; height:8px; border-radius:50%; }
+  .viz-tracks { margin:auto var(--viz-gap); position:relative; animation:viz-plot-in 200ms var(--viz-curve); }
+  .viz-history { display:block; user-select:none; touch-action:pan-y; cursor:crosshair; }
+  .viz-history[data-zoomed] { cursor:grab; }
+  .viz-history[data-zoomed]:active { cursor:grabbing; }
+  .viz-time-tick { font-size:var(--text-caption); }
+  .viz-time-line { transition:opacity 150ms var(--viz-curve); }
+  .viz-event-count { font-weight:600; font-size:11px; pointer-events:none; }
+  .viz-time-dot circle { transition:stroke-width 150ms var(--viz-curve); }
+  .viz-time-dot:is(:focus-visible,:hover) > circle:first-of-type { stroke:var(--viz-ink); stroke-width:1.2; }
+  .viz-track-name { display:flex; flex-direction:column; gap:2px; justify-content:center; position:absolute; inset-inline-start:0; padding-inline:6px; text-align:left; color:var(--viz-ink); }
+  .viz-track-name > span { max-width:100%; }
+  .viz-track-name[data-active] > span:first-child { color:var(--viz-aqua); }
+  .viz-tracks .viz-track-name[aria-pressed=true] { font-weight:600; }
+  .viz-history-stage .viz-profile .viz-jump { color:var(--viz-ink); }
+  .viz-history-stage .viz-profile .viz-button { color:var(--viz-blue); }
+  .viz-history-stage .viz-pan-tools { margin-top:auto; }
+  .viz-history-stage .viz-zoom { min-width:40px; }
+  .viz-events .viz-pager { gap:1px; white-space:nowrap; }
+  @container plot (max-width:860px) {
+    .viz-track-area { min-height:320px; }
+    .viz-timeline-key { gap:6px 10px; }
+    .viz-history-stage .viz-pan-tools .viz-note { display:block; margin-inline:auto; }
+    .viz-history-stage .viz-pan-tools { gap:4px; }
+  }
+  @container plot (max-width:540px) {
+    .viz-tracks { margin-inline:9px; }
+    .viz-track-name { font-size:var(--text-caption); padding-inline:3px; }
+    .viz-timeline-key { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; padding-inline:12px; }
+    .viz-frame[data-viz=tasks] .viz-actions .viz-search { min-width:100%; }
+    .viz-history-stage .viz-pan-tools .viz-note { width:100%; text-align:center; }
+  }
+}

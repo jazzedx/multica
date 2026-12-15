@@ -428,5 +428,13 @@
   "viz_executor": "Ejecutor",
   "viz_outside": "Fuera de la lista actual",
   "viz_columns": "Hasta {{days}} días por columna",
-  "viz_team_empty": "El equipo no tiene miembros"
+  "viz_team_empty": "El equipo no tiene miembros",
+  "viz_timeline_hint": "Elige un evento o arrastra el eje temporal",
+  "viz_focus_task": "Ampliar tarea",
+  "viz_back_timeline": "Volver a la cronología",
+  "viz_groups": "Los números agrupan eventos cercanos",
+  "viz_earlier_time": "Ver antes",
+  "viz_later_time": "Ver después",
+  "viz_all_tasks": "Todas las tareas",
+  "viz_group_detail": "Ampliar estos eventos"
 }

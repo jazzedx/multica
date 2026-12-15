@@ -428,5 +428,13 @@
   "viz_executor": "Executor",
   "viz_outside": "Outside current roster",
   "viz_columns": "Up to {{days}} days per column",
-  "viz_team_empty": "No squad members yet"
+  "viz_team_empty": "No squad members yet",
+  "viz_timeline_hint": "Select events or drag across time",
+  "viz_focus_task": "Expand task",
+  "viz_back_timeline": "Back to timeline",
+  "viz_groups": "Numbers group nearby events",
+  "viz_earlier_time": "Move earlier",
+  "viz_later_time": "Move later",
+  "viz_all_tasks": "All tasks",
+  "viz_group_detail": "Zoom to these events"
 }

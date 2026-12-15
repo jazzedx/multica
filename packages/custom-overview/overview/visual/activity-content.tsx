@@ -66,7 +66,7 @@ export function useActivityText(timeZone: string) {
       e.kind === "changed" && e.status ? label.changed + " · " + statusLabel(e.status) : label[e.kind],
   };
 }
-export const eventTone = (event: GraphEvent) =>
+export const eventTone = (event: Pick<GraphEvent, "kind">) =>
   ink(
     {
       created: "iris",

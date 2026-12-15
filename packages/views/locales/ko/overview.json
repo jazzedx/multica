@@ -428,5 +428,13 @@
   "viz_executor": "실행자",
   "viz_outside": "현재 명단에 없음",
   "viz_columns": "열당 최대 {{days}}일",
-  "viz_team_empty": "스쿼드 멤버가 없습니다"
+  "viz_team_empty": "스쿼드 멤버가 없습니다",
+  "viz_timeline_hint": "기록을 선택하거나 시간축을 드래그하세요",
+  "viz_focus_task": "작업 펼치기",
+  "viz_back_timeline": "타임라인으로 돌아가기",
+  "viz_groups": "숫자는 인접한 기록의 수입니다",
+  "viz_earlier_time": "이전 구간",
+  "viz_later_time": "다음 구간",
+  "viz_all_tasks": "전체 작업",
+  "viz_group_detail": "이 기간 확대"
 }
