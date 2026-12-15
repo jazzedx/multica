@@ -23,3 +23,36 @@ it("reads every server page and deduplicates IDs that move between pages", async
     "/api/workspaces/ws/servers?limit=256&offset=256",
   ]);
 });
+
+it("isolates malformed samples, discards unknown fields and keeps inventory caches separate", async () => {
+  const row = { id: "A", name: "A", protocol: "ssh", host: "test", port: 22 };
+  const sample = { status: "available", sampled_at: new Date().toISOString(), cpu_percent: 98, extra: "discard" };
+  const response = [
+    { ...row, sample },
+    { ...row, id: "B", sample: { ...sample, cpu_percent: -8 } },
+    { ...row, id: "C", sample: { ...sample, sampled_at: "not-a-date" } },
+    { ...row, id: "D", sample: null },
+    { ...row, id: "E", sample: { ...sample, status: "future" } },
+  ];
+  const request = vi.mocked(api.request).mockReset().mockResolvedValue(response);
+  const client = new QueryClient();
+  const rows = await client.fetchQuery(serverListOptions("ws", true));
+  expect(rows.map((r) => r.sample?.cpu_percent)).toEqual([98, undefined, undefined, undefined, undefined]);
+  expect(rows[0]?.sample).not.toHaveProperty("extra");
+  const ordinary = await client.fetchQuery(serverListOptions("ws"));
+  expect(ordinary[0]).not.toHaveProperty("sample");
+  expect(request).toHaveBeenCalledTimes(2);
+  client.clear();
+});
+
+it("stops when a server repeats a full page instead of returning the next page", async () => {
+  const page = Array.from({ length: 256 }, (_, i) => ({
+    id: String(i), name: "Test", protocol: "ssh", host: "test", port: 22,
+  }));
+  const request = vi.mocked(api.request).mockReset().mockResolvedValue(page);
+  const client = new QueryClient();
+  await expect(client.fetchQuery(serverListOptions("ws", true))).rejects.toThrow("did not advance");
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1]?.[0]).toContain("offset=256&include_samples=true");
+  client.clear();
+});

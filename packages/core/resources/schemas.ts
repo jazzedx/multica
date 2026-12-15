@@ -94,6 +94,14 @@ export const sampleSchema = z.object({
     .optional(),
   reason: optionalText,
 });
+// A bad reading only invalidates that reading, never the server identity.
+// Older backends return the same inventory without samples.
+export const serverWithSampleSchema = serverSchema.extend({
+  sample: sampleSchema
+    .refine((row) => row.status !== "unknown" && Number.isFinite(Date.parse(row.sampled_at ?? "")))
+    .optional()
+    .catch(undefined),
+});
 export const repositoriesSchema = z.object({
   repositories: z.array(
     z.object({
