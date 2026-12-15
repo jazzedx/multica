@@ -137,7 +137,7 @@ export function DocSyncSourcesPanel({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[86vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[680px]">
+      <DialogContent className="flex max-h-[86%] flex-col gap-0 overflow-hidden p-0 sm:max-w-[680px]">
         <DialogHeader className="gap-1 border-b border-border px-5 py-4 pr-12">
           <DialogTitle className="text-body">{t(($) => $.sync.manage_title)}</DialogTitle>
           <DialogDescription className="text-caption">

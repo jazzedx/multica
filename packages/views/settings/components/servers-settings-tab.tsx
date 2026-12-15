@@ -411,7 +411,7 @@ function ConnectionForm({
         if (!open && !pending.current) close();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[90%] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
             {t(server ? "edit_connection" : "new_connection")}
