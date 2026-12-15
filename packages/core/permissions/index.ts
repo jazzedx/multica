@@ -12,7 +12,12 @@ export type {
   PermissionContext,
 } from "./types";
 
-export { canAssignAgentToIssue, canEditAgent, canPurgeRunLog } from "./rules";
+export {
+  canAssignAgentToIssue,
+  canEditAgent,
+  canPurgeRunLog,
+  isWorkspaceOversightRole,
+} from "./rules";
 
 export {
   useAgentPermissions,

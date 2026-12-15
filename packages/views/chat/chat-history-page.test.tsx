@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../locales/en/common.json";
@@ -11,7 +11,15 @@ import { NavigationProvider, type NavigationAdapter } from "../navigation";
 
 const TEST_RESOURCES = { en: { common: enCommon, chat: enChat } };
 
-const mockRole = vi.hoisted(() => ({ current: "owner" as "owner" | "member" }));
+const mockRole = vi.hoisted(() => ({
+  current: "owner" as "owner" | "admin" | "member" | null,
+}));
+// Scenario knobs for the sessions query: the server refusing, and a record
+// whose owner has no member row any more.
+const mockSessions = vi.hoisted(() => ({
+  status: 200,
+  departedOwner: false,
+}));
 
 vi.mock("@multica/core/permissions", () => ({
   useCurrentMember: () => ({
@@ -20,6 +28,32 @@ vi.mock("@multica/core/permissions", () => ({
     member: null,
     isLoading: false,
   }),
+  // The page ranks owner above admin; unknown roles stay "unknown".
+  isWorkspaceOversightRole: (role: string | null) =>
+    role === "owner" || role === "admin",
+}));
+
+// jsdom has no layout engine for the split pane, and the point of these tests
+// is content, not geometry — render the panels as plain boxes.
+vi.mock("@multica/ui/components/ui/resizable", () => ({
+  ResizablePanelGroup: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
+  ResizablePanel: ({ children }: { children: React.ReactNode }) => (
+    <div>{children}</div>
+  ),
+  ResizableHandle: () => <div data-testid="resize-handle" />,
+}));
+vi.mock("react-resizable-panels", () => ({
+  useDefaultLayout: () => ({ defaultLayout: undefined, onLayoutChanged: vi.fn() }),
+}));
+
+// The row avatar pulls the actor directory and workspace paths; the layout test
+// only cares that a row shows the owner's name, so a stub keeps it isolated.
+vi.mock("../common/actor-avatar", () => ({
+  ActorAvatar: ({ name }: { name?: string }) => (
+    <span data-testid="actor-avatar">{name}</span>
+  ),
 }));
 
 vi.mock("@multica/core/hooks", () => ({
@@ -60,6 +94,17 @@ const SESSION = {
   updated_at: "2026-01-02T03:04:05Z",
 };
 
+// A conversation whose owner has since left the workspace: the record exists,
+// the member row does not.
+const DEPARTED_SESSION = {
+  ...SESSION,
+  id: "session-9",
+  creator_id: "user-9",
+  creator_name: "Former Colleague",
+  creator_email: "former@example.com",
+  title: "Handover notes",
+};
+
 vi.mock("@multica/core/chat/queries", () => ({
   ADMIN_CHAT_TRANSCRIPT_PAGE: 200,
   chatKeys: {
@@ -75,15 +120,36 @@ vi.mock("@multica/core/chat/queries", () => ({
     _filters: unknown,
     enabled: boolean,
   ) => ({
-    queryKey: ["chat", "admin-sessions", JSON.stringify(_filters)],
-    queryFn: async () => ({
-      sessions: [SESSION],
-      total: 1,
-      limit: 50,
-      offset: 0,
-      // The dropdown facet: Rina owns the one conversation in this filter.
-      user_counts: [{ user_id: "user-2", count: 1 }],
-    }),
+    queryKey: [
+      "chat",
+      "admin-sessions",
+      JSON.stringify(_filters),
+      mockSessions.status,
+      mockSessions.departedOwner,
+    ],
+    queryFn: async () => {
+      if (mockSessions.status !== 200) {
+        throw Object.assign(new Error("forbidden"), {
+          status: mockSessions.status,
+        });
+      }
+      const sessions = mockSessions.departedOwner
+        ? [SESSION, DEPARTED_SESSION]
+        : [SESSION];
+      return {
+        sessions,
+        total: sessions.length,
+        limit: 50,
+        offset: 0,
+        // The dropdown facet: Rina owns the one conversation in this filter.
+        user_counts: [
+          { user_id: "user-2", count: 1 },
+          ...(mockSessions.departedOwner
+            ? [{ user_id: "user-9", count: 1 }]
+            : []),
+        ],
+      };
+    },
     enabled,
   }),
 }));
@@ -123,8 +189,14 @@ function renderPage() {
 }
 
 describe("ChatHistoryPage", () => {
+  // Auto-cleanup is not registered for this suite; without it each page render
+  // stacks on the previous test's DOM and queries match twice.
+  afterEach(cleanup);
+
   beforeEach(() => {
     mockRole.current = "owner";
+    mockSessions.status = 200;
+    mockSessions.departedOwner = false;
     mockTranscript.mockReset();
     mockTranscript.mockResolvedValue({
       session: SESSION,
@@ -189,6 +261,50 @@ describe("ChatHistoryPage", () => {
     expect(copyTextMock).toHaveBeenLastCalledWith(
       "Open **Billing**, then choose Export.\n\n1. Pick a month\n2. Download",
     );
+  });
+
+  // The workspace owner outranks an admin (VTX-94): whoever owns the
+  // workspace opens the surface its admins can open.
+  it("lets a workspace owner read every member's chats", async () => {
+    mockRole.current = "owner";
+    renderPage();
+    // The row and the transcript header both name the chat.
+    expect((await screen.findAllByText("Billing invoice export")).length).toBeGreaterThan(0);
+    expect(screen.queryByText(enChat.history.admin_only_title)).toBeNull();
+  });
+
+  // The member list is a hint, not the gate: an unresolved role (a slow member
+  // payload, a workspace whose member list omits the caller) still reaches the
+  // API and renders what it returns instead of a denial card.
+  it("still opens when the caller's role has not resolved", async () => {
+    mockRole.current = null;
+    renderPage();
+    expect((await screen.findAllByText("Billing invoice export")).length).toBeGreaterThan(0);
+    expect(screen.queryByText(enChat.history.admin_only_title)).toBeNull();
+  });
+
+  // And the reverse: a role that looks fine never overrides the server's 403.
+  it("defers to the server when it refuses with 403", async () => {
+    mockSessions.status = 403;
+    renderPage();
+    expect(await screen.findByText(enChat.history.admin_only_title)).toBeTruthy();
+  });
+
+  // A conversation owner with no member row (someone who left) must still be
+  // selectable, or their records are unreachable from the filter.
+  it("offers a filter option for an owner the member list no longer carries", async () => {
+    const user = userEvent.setup();
+    mockSessions.departedOwner = true;
+    renderPage();
+    const trigger = await screen.findByRole("combobox", { name: enChat.history.user_filter });
+    await user.click(trigger);
+    expect(await screen.findByRole("option", { name: /Former Colleague/ })).toBeTruthy();
+  });
+
+  // The list/detail split is the user's to drag, like the chat surface.
+  it("splits the list and the transcript with a draggable handle", async () => {
+    renderPage();
+    expect(await screen.findByTestId("resize-handle")).toBeTruthy();
   });
 
   it("shows each user option's conversation count", async () => {
