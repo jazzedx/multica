@@ -68,7 +68,7 @@ type DashboardWorkloadPerson struct {
 	Deletions int64 `json:"deletions"`
 }
 
-// DashboardWorkloadTotals is the workspace sum of every person row.
+// DashboardWorkloadTotals counts a shared pull request only once across the roster.
 type DashboardWorkloadTotals struct {
 	Members        int64 `json:"members"`
 	IssuesCreated  int64 `json:"issues_created"`
@@ -190,31 +190,34 @@ tokens AS (
       AND u.created_at >= win.since AND u.created_at < win.until
     GROUP BY 1
 ),
+links AS (
+    SELECT i.requester_user_id AS user_id, 'github' AS host, g.id AS pr_id, g.additions, g.deletions
+    FROM github_pull_request g
+    JOIN issue_pull_request ipr ON ipr.pull_request_id = g.id
+    JOIN issue i ON i.id = ipr.issue_id AND i.workspace_id = g.workspace_id
+    CROSS JOIN win
+    WHERE g.workspace_id = $1::uuid
+      AND g.merged_at >= win.since AND g.merged_at < win.until
+    UNION ALL
+    SELECT i.requester_user_id, 'vcs', v.id, v.additions, v.deletions
+    FROM vcs_pull_request v
+    JOIN issue_vcs_pull_request ivr ON ivr.pull_request_id = v.id
+    JOIN issue i ON i.id = ivr.issue_id AND i.workspace_id = v.workspace_id
+    CROSS JOIN win
+    WHERE v.workspace_id = $1::uuid
+      AND v.merged_at >= win.since AND v.merged_at < win.until
+),
+-- Project each change once per current member, and once for the whole roster.
+-- Equal diff sizes on independent pull requests must not collapse together.
+changes AS (
+    SELECT l.user_id, l.host, l.pr_id, max(l.additions) AS additions, max(l.deletions) AS deletions
+    FROM links l
+    JOIN member m ON m.workspace_id = $1::uuid AND m.user_id = l.user_id
+    GROUP BY GROUPING SETS ((l.user_id, l.host, l.pr_id), (l.host, l.pr_id))
+),
 merged_prs AS (
-    SELECT user_id, count(DISTINCT pr_id) AS merged,
-           COALESCE(sum(additions), 0)::bigint AS additions,
-           COALESCE(sum(deletions), 0)::bigint AS deletions
-    FROM (
-        SELECT i.requester_user_id AS user_id, g.id AS pr_id, g.additions, g.deletions
-        FROM github_pull_request g
-        JOIN issue_pull_request ipr ON ipr.pull_request_id = g.id
-        JOIN issue i ON i.id = ipr.issue_id
-        CROSS JOIN win
-        WHERE i.workspace_id = $1::uuid
-          AND i.requester_user_id IS NOT NULL
-          AND g.merged_at IS NOT NULL
-          AND g.merged_at >= win.since AND g.merged_at < win.until
-        UNION ALL
-        SELECT i.requester_user_id, v.id, v.additions, v.deletions
-        FROM vcs_pull_request v
-        JOIN issue_vcs_pull_request ivr ON ivr.pull_request_id = v.id
-        JOIN issue i ON i.id = ivr.issue_id
-        CROSS JOIN win
-        WHERE i.workspace_id = $1::uuid
-          AND i.requester_user_id IS NOT NULL
-          AND v.merged_at IS NOT NULL
-          AND v.merged_at >= win.since AND v.merged_at < win.until
-    ) linked
+    SELECT user_id, count(*) AS merged, sum(additions) AS additions, sum(deletions) AS deletions
+    FROM changes
     GROUP BY user_id
 )
 SELECT m.id::text,
@@ -235,7 +238,10 @@ SELECT m.id::text,
        COALESCE(t.cost, 0)::bigint,
        COALESCE(p.merged, 0)::bigint,
        COALESCE(p.additions, 0)::bigint,
-       COALESCE(p.deletions, 0)::bigint
+       COALESCE(p.deletions, 0)::bigint,
+       COALESCE(team.merged, 0)::bigint,
+       COALESCE(team.additions, 0)::bigint,
+       COALESCE(team.deletions, 0)::bigint
 FROM member m
 JOIN "user" u ON u.id = m.user_id
 LEFT JOIN per_issue pi ON pi.user_id = m.user_id
@@ -244,6 +250,7 @@ LEFT JOIN comments c ON c.user_id = m.user_id
 LEFT JOIN runs r ON r.user_id = m.user_id
 LEFT JOIN tokens t ON t.user_id = m.user_id
 LEFT JOIN merged_prs p ON p.user_id = m.user_id
+LEFT JOIN merged_prs team ON team.user_id IS NULL
 WHERE m.workspace_id = $1::uuid
 ORDER BY COALESCE(t.tokens, 0) DESC,
          COALESCE(pi.created, 0) DESC,
@@ -298,7 +305,8 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	people, err := h.listWorkload(r, workspaceID, since, until)
+	var totals DashboardWorkloadTotals
+	people, err := h.listWorkload(r, workspaceID, since, until, &totals)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load workload")
 		return
@@ -309,6 +317,7 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 		To:     until.UTC().Format(time.RFC3339),
 		Days:   days,
 		People: people,
+		Totals: totals,
 	}
 	resp.Totals.Members = int64(len(people))
 	for _, person := range people {
@@ -322,14 +331,11 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 		resp.Totals.RunSeconds += person.RunSeconds
 		resp.Totals.Tokens += person.Tokens
 		resp.Totals.CostUsdTicks += person.CostUsdTicks
-		resp.Totals.PRsMerged += person.PRsMerged
-		resp.Totals.Additions += person.Additions
-		resp.Totals.Deletions += person.Deletions
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (h *Handler) listWorkload(r *http.Request, workspaceID string, since, until time.Time) ([]DashboardWorkloadPerson, error) {
+func (h *Handler) listWorkload(r *http.Request, workspaceID string, since, until time.Time, totals *DashboardWorkloadTotals) ([]DashboardWorkloadPerson, error) {
 	rows, err := h.DB.Query(r.Context(), workloadSQL, workspaceID, since, until)
 	if err != nil {
 		return nil, err
@@ -359,6 +365,9 @@ func (h *Handler) listWorkload(r *http.Request, workspaceID string, since, until
 			&person.PRsMerged,
 			&person.Additions,
 			&person.Deletions,
+			&totals.PRsMerged,
+			&totals.Additions,
+			&totals.Deletions,
 		); err != nil {
 			return nil, err
 		}
