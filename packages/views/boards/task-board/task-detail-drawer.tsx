@@ -260,9 +260,7 @@ export function TaskDetailDrawer({
 
   if (!entry) return null;
 
-  const currentStepLabel = workflow
-    ? statusLabel(entry.status)
-    : statusLabel(entry.status);
+  const currentStepLabel = statusLabel(statusKey ?? entry.status);
 
   const workflowTag =
     workflow && currentStepLabel ? `${workflow.name} · ${currentStepLabel}` : workflow?.name;
@@ -297,7 +295,7 @@ export function TaskDetailDrawer({
                 ) : standing === "review" ? (
                   <CircleUser className="size-3.5 shrink-0" aria-hidden />
                 ) : null}
-                <span className={taskStandingTone(standing)}>{relay.split(" · ")[0]}</span>
+                <span className={taskStandingTone(standing)}>{row ? relay.split(" · ")[0] : currentStepLabel}</span>
               </span>
               <span className="font-mono text-caption font-semibold tabular-nums text-foreground">
                 {entry.identifier}
@@ -338,7 +336,7 @@ export function TaskDetailDrawer({
                 <span>{t(($) => $.task.drawer.meta_manual)}</span>
               ) : null}
               <span className="inline-flex items-center gap-1">
-                <BoardStatusIcon status={entry.status} className="text-faint-foreground" />
+                <BoardStatusIcon status={statusKey ?? entry.status} className="text-faint-foreground" />
                 {currentStepLabel}
               </span>
             </p>
