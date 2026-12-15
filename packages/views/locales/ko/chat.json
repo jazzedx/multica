@@ -318,5 +318,33 @@
     },
     "queue_label": "웨이크업: {{title}}",
     "queue_fallback": "웨이크업"
+  },
+  "history": {
+    "title": "채팅 기록",
+    "back_to_chat": "채팅으로 돌아가기",
+    "open": "전체 채팅 기록",
+    "admin_only_title": "관리자 전용",
+    "admin_only_description": "모든 멤버의 채팅 기록 열람은 워크스페이스 소유자와 관리자에게만 허용됩니다.",
+    "user_filter": "사용자로 필터",
+    "user_all": "모든 사용자",
+    "user_me": "나만",
+    "from": "시작",
+    "to": "종료",
+    "search_placeholder": "제목과 메시지 검색",
+    "reset": "필터 초기화",
+    "result_count_other": "대화 {{count}}개",
+    "empty": "조건에 맞는 대화가 없습니다.",
+    "select_prompt": "대화를 선택하면 메시지가 표시됩니다.",
+    "untitled": "제목 없는 채팅",
+    "session_meta": "{{user}} · {{agent}}와의 대화 · 메시지 {{count}}개",
+    "message_count_other": "메시지 {{count}}개",
+    "match_label": "일치",
+    "load_earlier": "이전 메시지 불러오기",
+    "loading": "불러오는 중…",
+    "no_messages": "이 대화에는 메시지가 없습니다.",
+    "role_user": "사용자",
+    "role_agent": "에이전트",
+    "empty_message": "(빈 메시지)",
+    "attachment_count_other": "첨부 파일 {{count}}개"
   }
 }

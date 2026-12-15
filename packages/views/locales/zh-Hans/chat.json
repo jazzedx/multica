@@ -318,5 +318,33 @@
     },
     "queue_label": "唤醒：{{title}}",
     "queue_fallback": "唤醒"
+  },
+  "history": {
+    "title": "聊天记录",
+    "back_to_chat": "返回聊天",
+    "open": "全部聊天记录",
+    "admin_only_title": "仅管理员可查看",
+    "admin_only_description": "查看全体成员的聊天记录仅对工作区所有者和管理员开放。",
+    "user_filter": "按用户过滤",
+    "user_all": "全部用户",
+    "user_me": "仅我自己",
+    "from": "开始",
+    "to": "结束",
+    "search_placeholder": "搜索聊天标题和内容",
+    "reset": "重置过滤",
+    "result_count_other": "{{count}} 个会话",
+    "empty": "没有符合过滤条件的会话。",
+    "select_prompt": "选择一个会话查看聊天内容。",
+    "untitled": "未命名聊天",
+    "session_meta": "{{user}} · 与 {{agent}} · {{count}} 条消息",
+    "message_count_other": "{{count}} 条消息",
+    "match_label": "匹配",
+    "load_earlier": "加载更早的消息",
+    "loading": "加载中…",
+    "no_messages": "该会话没有消息。",
+    "role_user": "用户",
+    "role_agent": "智能体",
+    "empty_message": "（空消息）",
+    "attachment_count_other": "{{count}} 个附件"
   }
 }

@@ -382,3 +382,61 @@ export interface ChatWakeup {
   created_at: string;
   updated_at: string;
 }
+
+/**
+ * One row of the admin chat-history browser (VTX-94). Owners/admins see every
+ * member's conversations; the creator fields say whose chat it is, and a
+ * keyword filter additionally surfaces the first message that matched.
+ */
+export interface AdminChatSession {
+  id: string;
+  workspace_id: string;
+  agent_id: string;
+  agent_name: string;
+  creator_id: string;
+  creator_name: string;
+  creator_email: string;
+  project_id: string | null;
+  title: string;
+  status: "active" | "archived";
+  message_count: number;
+  last_message: ChatLastMessage | null;
+  /** Latest visible message; falls back to the session's own timestamp. */
+  last_activity_at: string;
+  /** Present only when a keyword filter matched a message body. */
+  match_snippet?: string | null;
+  match_role?: "user" | "assistant" | "";
+  match_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminChatSessionListResponse {
+  sessions: AdminChatSession[];
+  /** Rows matching the filters, across all pages. */
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/** A session's transcript as the admin reader sees it, oldest message first. */
+export interface AdminChatTranscript {
+  session: AdminChatSession;
+  messages: ChatMessage[];
+  total: number;
+  /** True when older messages exist beyond the page just returned. */
+  has_more: boolean;
+}
+
+/** Which conversations the admin browser lists. */
+export type AdminChatUserScope = "all" | "me" | { userId: string };
+
+export interface AdminChatFilters {
+  user?: AdminChatUserScope;
+  /** ISO timestamps (or YYYY-MM-DD); inclusive bounds on last activity. */
+  from?: string;
+  to?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}

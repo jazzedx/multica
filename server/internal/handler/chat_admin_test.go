@@ -1,0 +1,309 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+
+	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/testutil"
+	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+// adminChatFixture builds two members' conversations in the test workspace:
+// one owned by the (owner) test user, one owned by a plain member.
+type adminChatFixture struct {
+	agentID       string
+	ownerSession  string
+	memberSession string
+	memberID      string
+}
+
+func newAdminChatFixture(t *testing.T) adminChatFixture {
+	t.Helper()
+
+	memberID := dbfx.User(t, "Admin Chat Member", "admin-chat-member@multica.ai")
+	dbfx.Member(t, testWorkspaceID, memberID, "member")
+	agentID := createHandlerTestAgent(t, "AdminChatHistoryAgent", []byte("[]"))
+
+	ownerSession := dbfx.ChatSession(t, agentID, testutil.Cols{"title": "Owner roadmap sync"})
+	memberSession := dbfx.ChatSession(t, agentID, testutil.Cols{
+		"title":      "Member billing question",
+		"creator_id": memberID,
+	})
+
+	insertAdminChatMessage(t, ownerSession, "user", "Let's plan the roadmap for next quarter.")
+	insertAdminChatMessage(t, ownerSession, "assistant", "Here is the roadmap draft with three milestones.")
+	insertAdminChatMessage(t, memberSession, "user", "How does the invoice export work?")
+	insertAdminChatMessage(t, memberSession, "assistant", "Open Billing then choose Export to download the invoice.")
+
+	return adminChatFixture{
+		agentID:       agentID,
+		ownerSession:  ownerSession,
+		memberSession: memberSession,
+		memberID:      memberID,
+	}
+}
+
+func insertAdminChatMessage(t *testing.T, sessionID, role, content string) {
+	t.Helper()
+	dbfx.Insert(t, "chat_message", testutil.Cols{
+		"chat_session_id": sessionID,
+		"role":            role,
+		"content":         content,
+	})
+}
+
+func (f adminChatFixture) list(t *testing.T, query url.Values) AdminChatSessionListResponse {
+	t.Helper()
+	req := newRequest("GET", "/api/chat/admin/sessions?"+query.Encode(), nil)
+	req = withChatTestWorkspaceCtx(t, req)
+	w := httptest.NewRecorder()
+	testHandler.ListAdminChatSessions(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("ListAdminChatSessions: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp AdminChatSessionListResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode admin session list: %v", err)
+	}
+	return resp
+}
+
+func (f adminChatFixture) sessionsByID(resp AdminChatSessionListResponse) map[string]AdminChatSessionResponse {
+	out := make(map[string]AdminChatSessionResponse, len(resp.Sessions))
+	for _, session := range resp.Sessions {
+		out[session.ID] = session
+	}
+	return out
+}
+
+// TestListAdminChatSessions_OwnerSeesEveryMember is the core of VTX-94: an
+// owner/admin browsing chat history sees conversations they do not own, with
+// the creator attached so the reader knows whose chat it is.
+func TestListAdminChatSessions_OwnerSeesEveryMember(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	f := newAdminChatFixture(t)
+
+	resp := f.list(t, url.Values{"q": {"invoice"}})
+	byID := f.sessionsByID(resp)
+	session, ok := byID[f.memberSession]
+	if !ok {
+		t.Fatalf("admin list must include the plain member's session, got %d rows", len(resp.Sessions))
+	}
+	if session.CreatorID != f.memberID {
+		t.Fatalf("expected creator %s, got %s", f.memberID, session.CreatorID)
+	}
+	if session.CreatorName != "Admin Chat Member" {
+		t.Fatalf("expected the creator's name on the row, got %q", session.CreatorName)
+	}
+	if session.MessageCount != 2 {
+		t.Fatalf("expected 2 visible messages, got %d", session.MessageCount)
+	}
+	if session.MatchSnippet == nil {
+		t.Fatal("a keyword hit inside a message must carry the matching snippet")
+	}
+	if resp.Total < 1 {
+		t.Fatalf("expected the filtered total to be reported, got %d", resp.Total)
+	}
+}
+
+// TestListAdminChatSessions_UserFilter covers the three user scopes the filter
+// offers: everyone, only me, one named member.
+func TestListAdminChatSessions_UserFilter(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	f := newAdminChatFixture(t)
+
+	all := f.sessionsByID(f.list(t, url.Values{}))
+	if _, ok := all[f.ownerSession]; !ok {
+		t.Fatal("the unfiltered list must include the caller's own session")
+	}
+	if _, ok := all[f.memberSession]; !ok {
+		t.Fatal("the unfiltered list must include other members' sessions")
+	}
+
+	mine := f.sessionsByID(f.list(t, url.Values{"user": {"me"}}))
+	if _, ok := mine[f.ownerSession]; !ok {
+		t.Fatal("user=me must include the caller's own session")
+	}
+	if _, ok := mine[f.memberSession]; ok {
+		t.Fatal("user=me must exclude another member's session")
+	}
+
+	theirs := f.sessionsByID(f.list(t, url.Values{"user": {f.memberID}}))
+	if _, ok := theirs[f.memberSession]; !ok {
+		t.Fatal("user=<uuid> must include the named member's session")
+	}
+	if _, ok := theirs[f.ownerSession]; ok {
+		t.Fatal("user=<uuid> must exclude other members' sessions")
+	}
+}
+
+// TestListAdminChatSessions_KeywordMatchesTitleAndContent checks both halves
+// of the search contract: the session title and the message bodies.
+func TestListAdminChatSessions_KeywordMatchesTitleAndContent(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	f := newAdminChatFixture(t)
+
+	byTitle := f.sessionsByID(f.list(t, url.Values{"q": {"billing question"}}))
+	if _, ok := byTitle[f.memberSession]; !ok {
+		t.Fatal("a title match must surface the session")
+	}
+
+	byContent := f.sessionsByID(f.list(t, url.Values{"q": {"roadmap draft"}}))
+	if _, ok := byContent[f.ownerSession]; !ok {
+		t.Fatal("a message-content match must surface the session")
+	}
+	if _, ok := byContent[f.memberSession]; ok {
+		t.Fatal("a non-matching session must not be listed")
+	}
+
+	none := f.list(t, url.Values{"q": {"no-such-phrase-anywhere"}})
+	if len(none.Sessions) != 0 {
+		t.Fatalf("expected no rows for an unmatched keyword, got %d", len(none.Sessions))
+	}
+
+	// A literal percent sign is not a wildcard.
+	if hit := f.list(t, url.Values{"q": {"%"}}); len(hit.Sessions) != 0 {
+		t.Fatalf("a %% keyword must be literal, got %d rows", len(hit.Sessions))
+	}
+}
+
+// TestListAdminChatSessions_TimeRangeFiltersByActivity pins the window to the
+// conversation's activity: an old session with a new message belongs to the
+// window that contains the message.
+func TestListAdminChatSessions_TimeRangeFiltersByActivity(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	f := newAdminChatFixture(t)
+
+	// Push both sessions and their messages well into the past.
+	dbfx.Exec(t, `UPDATE chat_session SET created_at = now() - interval '30 days', updated_at = now() - interval '30 days' WHERE workspace_id = $1 AND id = $2`, testWorkspaceID, f.memberSession)
+	dbfx.Exec(t, `UPDATE chat_message SET created_at = now() - interval '30 days' WHERE chat_session_id = $1`, f.memberSession)
+	dbfx.Exec(t, `UPDATE chat_message SET created_at = now() - interval '29 days' WHERE chat_session_id = $1`, f.ownerSession)
+
+	recent := f.sessionsByID(f.list(t, url.Values{
+		"from": {"2000-01-01"},
+		"to":   {"2000-01-02"},
+	}))
+	if _, ok := recent[f.memberSession]; ok {
+		t.Fatal("a session last active 30 days ago must fall outside a 2000 window")
+	}
+
+	old := f.sessionsByID(f.list(t, url.Values{
+		"from": {"1999-12-31"},
+		"to":   {"2000-01-01T00:00:00Z"},
+	}))
+	if len(old) != 0 {
+		t.Fatalf("expected no rows before 2000, got %d", len(old))
+	}
+}
+
+// TestListAdminChatSessions_RejectsPlainMember keeps the surface admin-only.
+func TestListAdminChatSessions_RejectsPlainMember(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	memberID := dbfx.User(t, "Admin Chat Plain Member", "admin-chat-plain@multica.ai")
+	dbfx.Member(t, testWorkspaceID, memberID, "member")
+
+	req := newRequestAs(memberID, "GET", "/api/chat/admin/sessions", nil)
+	req = withMemberWorkspaceCtx(t, req, memberID)
+	w := httptest.NewRecorder()
+	testHandler.ListAdminChatSessions(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("plain member: expected 403, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestListAdminChatSessions_RejectsTaskToken keeps an agent from reading the
+// whole workspace's conversations through its admin owner's identity.
+func TestListAdminChatSessions_RejectsTaskToken(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	req := newRequest("GET", "/api/chat/admin/sessions", nil)
+	req = withChatTestWorkspaceCtx(t, req)
+	req.Header.Set("X-Actor-Source", "task_token")
+	w := httptest.NewRecorder()
+	testHandler.ListAdminChatSessions(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("task token: expected 403, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestGetAdminChatSessionMessages_ReadsAnotherMembersTranscript is the read
+// half: the admin can open the transcript the list points at.
+func TestGetAdminChatSessionMessages_ReadsAnotherMembersTranscript(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	f := newAdminChatFixture(t)
+
+	req := newRequest("GET", "/api/chat/admin/sessions/"+f.memberSession+"/messages", nil)
+	req = withURLParam(req, "sessionId", f.memberSession)
+	req = withChatTestWorkspaceCtx(t, req)
+	w := httptest.NewRecorder()
+	testHandler.GetAdminChatSessionMessages(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp AdminChatTranscriptResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode transcript: %v", err)
+	}
+	if len(resp.Messages) != 2 {
+		t.Fatalf("expected 2 messages, got %d", len(resp.Messages))
+	}
+	if resp.Messages[0].Role != "user" || resp.Messages[1].Role != "assistant" {
+		t.Fatalf("transcript must be oldest-first, got %q then %q", resp.Messages[0].Role, resp.Messages[1].Role)
+	}
+	if resp.Session.CreatorID != f.memberID {
+		t.Fatalf("expected the transcript header to name the creator, got %s", resp.Session.CreatorID)
+	}
+	if resp.Total != 2 {
+		t.Fatalf("expected total 2, got %d", resp.Total)
+	}
+}
+
+// TestGetAdminChatSessionMessages_UnknownSessionIs404 distinguishes a missing
+// session from another workspace's session.
+func TestGetAdminChatSessionMessages_UnknownSessionIs404(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	missing := uuidToString(util.MustParseUUID("00000000-0000-4000-8000-000000000000"))
+	req := newRequest("GET", "/api/chat/admin/sessions/"+missing+"/messages", nil)
+	req = withURLParam(req, "sessionId", missing)
+	req = withChatTestWorkspaceCtx(t, req)
+	w := httptest.NewRecorder()
+	testHandler.GetAdminChatSessionMessages(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// withMemberWorkspaceCtx injects the member context a non-owner caller would
+// carry, so the role gate sees their real role instead of the owner fixture's.
+func withMemberWorkspaceCtx(t *testing.T, req *http.Request, userID string) *http.Request {
+	t.Helper()
+	memberRow, err := testHandler.Queries.GetMemberByUserAndWorkspace(context.Background(), db.GetMemberByUserAndWorkspaceParams{
+		UserID:      util.MustParseUUID(userID),
+		WorkspaceID: util.MustParseUUID(testWorkspaceID),
+	})
+	if err != nil {
+		t.Fatalf("load member row: %v", err)
+	}
+	return req.WithContext(middleware.SetMemberContext(req.Context(), testWorkspaceID, memberRow))
+}
