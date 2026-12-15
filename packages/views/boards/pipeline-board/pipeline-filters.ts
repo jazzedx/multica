@@ -1,11 +1,8 @@
 "use client";
 
-import {
-  localCalendarDayRange,
-  shiftCalendarDay,
-  todayInTz,
-} from "../../resources/activity-time";
-import { useViewingTimezone } from "../../common/use-viewing-timezone";
+import { useMemo } from "react";
+import { shiftCalendarDay } from "../../resources/activity-time";
+import { useBoardDay } from "../use-board-day";
 import { useNavigation } from "../../navigation";
 import { parsePipelinePageSize } from "./pipeline-page-size";
 
@@ -17,11 +14,11 @@ function parseCalendarDate(dateStr: string | null) {
   if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
   const [y, m, d] = dateStr.split("-").map(Number);
   const date = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1));
-  return Number.isNaN(date.getTime()) ? null : dateStr;
+  return date.toISOString().slice(0, 10) === dateStr ? dateStr : null;
 }
 
 export function usePipelineFilters() {
-  const viewTZ = useViewingTimezone();
+  const { today, calendar } = useBoardDay();
   const nav = useNavigation();
   const params = nav.searchParams;
 
@@ -29,8 +26,7 @@ export function usePipelineFilters() {
   const page = Math.max(1, Number(params.get("page")) || 1);
   const perPage = parsePipelinePageSize(params.get("per_page"));
   const typeParam = params.get("type");
-  const eventKind: PipelineEventKind =
-    typeParam === "commit" || typeParam === "merge" ? typeParam : "all";
+  const eventKind: PipelineEventKind = typeParam === "commit" || typeParam === "merge" ? typeParam : "all";
 
   const daysParam = params.get("days");
   const update = (patch: Record<string, string | null>) => {
@@ -39,8 +35,7 @@ export function usePipelineFilters() {
       if (value == null || value === "") next.delete(key);
       else next.set(key, value);
     }
-    const scopeChange =
-      "days" in patch || "repository" in patch || "per_page" in patch;
+    const scopeChange = "days" in patch || "repository" in patch || "per_page" in patch;
     if (patch.page == null && scopeChange) {
       next.delete("page");
     }
@@ -48,45 +43,19 @@ export function usePipelineFilters() {
     nav.replace(search ? `${nav.pathname}?${search}` : nav.pathname);
   };
 
-  let dayCount = 7;
-  let sinceDate: string;
-  let untilDate: string;
-  let range: { since: string; until: string };
-
-  if (daysParam === "custom") {
-    const since = parseCalendarDate(params.get("since"));
-    const until = parseCalendarDate(params.get("until"));
-    if (since && until && since <= until) {
-      range = localCalendarDayRange(since, until);
-      sinceDate = since;
-      untilDate = until;
-      const [sy, sm, sd] = since.split("-").map(Number);
-      const [ey, em, ed] = until.split("-").map(Number);
-      const span =
-        Math.floor(
-          (Date.UTC(ey ?? 1970, (em ?? 1) - 1, ed ?? 1) -
-            Date.UTC(sy ?? 1970, (sm ?? 1) - 1, sd ?? 1)) /
-            86_400_000,
-        ) + 1;
-      dayCount = span;
-    } else {
-      untilDate = todayInTz(viewTZ);
-      sinceDate = shiftCalendarDay(untilDate, -6);
-      range = localCalendarDayRange(sinceDate, untilDate);
-    }
-  } else {
-    const parsed = Number(daysParam);
-    dayCount = (PRESET_DAYS.has(parsed) ? parsed : 7) as PipelineDayCount;
-    untilDate = todayInTz(viewTZ);
-    sinceDate = shiftCalendarDay(untilDate, -(dayCount - 1));
-    range = localCalendarDayRange(sinceDate, untilDate);
-  }
-
-  const period =
-    daysParam === "custom" ? ("custom" as const) : (String(dayCount) as `${PipelineDayCount}`);
+  const start = parseCalendarDate(params.get("since"));
+  const end = parseCalendarDate(params.get("until"));
+  const custom = daysParam === "custom" && start && end && start <= end;
+  const preset = PRESET_DAYS.has(Number(daysParam)) ? (Number(daysParam) as PipelineDayCount) : 7;
+  const sinceDate = custom ? start : shiftCalendarDay(today, 1 - preset);
+  const untilDate = custom ? end : today;
+  const dayCount = (Date.parse(untilDate) - Date.parse(sinceDate)) / 86_400_000 + 1;
+  const range = useMemo(() => calendar.range(sinceDate, untilDate), [calendar, sinceDate, untilDate]);
+  const period = custom ? ("custom" as const) : (String(preset) as `${PipelineDayCount}`);
 
   return {
     repositoryId,
+    calendar,
     dayCount,
     range,
     sinceDate,
