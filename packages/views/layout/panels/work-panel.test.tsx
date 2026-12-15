@@ -344,6 +344,26 @@ describe("WorkPanel pipeline entry", () => {
   });
 });
 
+describe("WorkPanel delivery entry", () => {
+  it("offers a delivery-control entry in the work panel", () => {
+    renderPanel("/acme/my-issues", [], [PROJECT]);
+
+    expect(screen.getByRole("link", { name: "交付控制台" })).toHaveAttribute(
+      "href",
+      "/acme/delivery",
+    );
+  });
+
+  it("lights the entry on the delivery route", () => {
+    renderPanel("/acme/delivery", [], [PROJECT]);
+
+    expect(screen.getByRole("link", { name: "交付控制台" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+});
+
 describe("WorkPanel Inbox highlight", () => {
   const inInbox = () => document.querySelector('[data-sidebar-list="inbox"]') as HTMLElement;
   const inMyIssues = () => document.querySelector('[data-sidebar-list="builtin:my_work"]') as HTMLElement;

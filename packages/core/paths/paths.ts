@@ -117,6 +117,9 @@ function workspaceScoped(slug: string) {
     // The single unified-pipeline entry (fork): a workspace-level route with no
     // issue id, so the sidebar link has a stable destination in every workspace.
     workbench: () => `${ws}/workbench`,
+    // Delivery-control entry (fork). The Work panel links here without
+    // importing the custom package; the nav and the route share this path.
+    delivery: () => `${ws}/delivery`,
     runtimes: () => `${ws}/runtimes`,
     runtimeDetail: (id: string) => `${ws}/runtimes/${encode(id)}`,
     runtimeSettings: (machineId: string, runtimeId: string) =>

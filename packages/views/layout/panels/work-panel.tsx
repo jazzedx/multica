@@ -19,7 +19,7 @@ import { inboxTabFromParam } from "../../inbox/components/inbox-view";
 import { IssueContextMenuProvider } from "../../issues/actions";
 import { useIssueViewActions } from "../../issue-views/use-view-actions";
 import { useT } from "../../i18n";
-import { Workflow } from "@multica/ui/icons";
+import { Network, Workflow } from "@multica/ui/icons";
 import { PanelBody, PanelHeader, PanelLink, PanelList, isPathWithin } from "../panel-nav";
 import { INBOX_LIST, InboxSection, useInboxSectionRows } from "./inbox-section";
 import { PinnedSection, usePanelPins } from "./pinned-section";
@@ -265,6 +265,12 @@ export function WorkPanel() {
                 label={t(($) => $.nav.workbench)}
                 active={isPathWithin(pathname, p.workbench())}
                 icon={<Workflow className="size-4" />}
+              />
+              <PanelLink
+                href={p.delivery()}
+                label="交付控制台"
+                active={isPathWithin(pathname, p.delivery())}
+                icon={<Network className="size-4" />}
               />
             </PanelList>
           )}
