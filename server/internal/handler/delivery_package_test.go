@@ -35,6 +35,12 @@ type deliveryRow struct {
 	Health struct {
 		FailedIssues  int64 `json:"failed_issues"`
 		BlockedIssues int64 `json:"blocked_issues"`
+		AwaitingMe    int64 `json:"awaiting_me"`
+		Next          *struct {
+			ID    string `json:"id"`
+			Kind  string `json:"kind"`
+			Title string `json:"title"`
+		} `json:"next"`
 	} `json:"health"`
 	CanEdit bool `json:"can_edit"`
 }
@@ -431,4 +437,45 @@ func TestDeliveryHealthUsesWorkspaceStatusCatalog(t *testing.T) {
 	if row.Health.BlockedIssues != 0 {
 		t.Fatalf("blocked_issues = %d, want 0 for a dependency on a done issue", row.Health.BlockedIssues)
 	}
+}
+
+func TestDeliveryReviewIsPersonalAndIncludesAllOpenBlockers(t *testing.T) {
+	projectID := newDeliveryProject(t, "delivery review", nil, "workspace")
+	other := newDeliveryMember(t, "member")
+	issue := func(title, status string, extra testutil.Cols) string {
+		if extra == nil {
+			extra = testutil.Cols{}
+		}
+		extra["project_id"] = projectID
+		extra["status"] = status
+		return dbfx.Issue(t, title, extra)
+	}
+	mine := issue("My approval", "in_review", testutil.Cols{"requester_user_id": testUserID})
+	theirs := issue("Their approval", "in_review", testutil.Cols{"assignee_type": "member", "assignee_id": other, "requester_user_id": testUserID})
+	issue("Blocked explicitly", "blocked", nil)
+	dependency := issue("Needs approval", "todo", nil)
+	closed := issue("Already delivered", "done", nil)
+	if _, err := testPool.Exec(context.Background(),
+		`INSERT INTO issue_blocker (workspace_id,issue_id,blocker_issue_id,created_by_type,created_by_id) VALUES ($1,$2,$3,'member',$4)`,
+		testWorkspaceID, dependency, mine, testUserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(context.Background(),
+		`INSERT INTO issue_dependency (issue_id, depends_on_issue_id, type) VALUES ($1, $2, 'blocked_by')`, closed, mine); err != nil {
+		t.Fatal(err)
+	}
+	for viewer, want := range map[string]string{testUserID: mine, other: theirs} {
+		health := findDeliveryRow(t, listDeliveryPackagesAs(t, viewer), projectID).Health
+		if health.BlockedIssues != 2 || health.AwaitingMe != 1 || health.Next == nil || health.Next.ID != want || health.Next.Kind != "mine" {
+			t.Errorf("viewer %s: unexpected health %+v, want 2 blockers and own review %s", viewer, health, want)
+		}
+	}
+}
+
+func TestDeliveryFieldCountsCharacters(t *testing.T) {
+	id := newDeliveryProject(t, "delivery characters", &testUserID, "workspace")
+	body := map[string]any{"delivery_artifact": strings.Repeat("字", 500), "delivery_target": strings.Repeat("📦", 500)}
+	saveDeliveryAs(t, testUserID, testWorkspaceID, id, body).Want(http.StatusOK)
+	body["delivery_artifact"] = strings.Repeat("字", 501)
+	saveDeliveryAs(t, testUserID, testWorkspaceID, id, body).Want(http.StatusBadRequest)
 }

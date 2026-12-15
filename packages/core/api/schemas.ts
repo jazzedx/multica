@@ -2009,9 +2009,20 @@ export const DeliveryFieldsSchema = z.object({
   updated_at: z.string().default(""),
 }).loose();
 
+const DeliveryActionSchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  kind: z.enum(["mine", "blocked", "failed", "review", "follow"]),
+  assignee_type: z.enum(["agent", "member", "squad"]).nullable().default(null),
+  assignee_id: z.string().nullable().default(null),
+});
+
 export const DeliveryHealthSchema = z.object({
-  failed_issues: z.number().default(0),
-  blocked_issues: z.number().default(0),
+  failed_issues: z.number().int().nonnegative().default(0),
+  blocked_issues: z.number().int().nonnegative().default(0),
+  unavailable: z.boolean().optional(),
+  awaiting_me: z.number().int().nonnegative().optional().catch(undefined),
+  next: DeliveryActionSchema.optional().catch(undefined),
 }).loose();
 
 export const DeliveryRowSchema = z.object({
