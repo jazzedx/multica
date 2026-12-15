@@ -23,8 +23,8 @@ import { useT } from "@multica/views/i18n";
 import { dashboardRunTimeOptions, dashboardUsageByAgentOptions, dashboardUsageDailyOptions } from "../queries";
 import { buildMissionOverview } from "./mission-model";
 import type { WorkspaceOverview } from "./model";
-import { TokenTiles, TokenTrend } from "./usage-board";
-import { dailyTrend, foldUsageByAgent, formatTokenCount, summarizeUsageRows } from "./usage-model";
+import { UsagePlot } from "./visual/usage-plot";
+import { foldUsageByAgent, formatTokenCount } from "./usage-model";
 
 const TOKEN_DAYS = 30;
 
@@ -173,8 +173,6 @@ export function OverviewDashboard({
   const agentUsageQuery = useQuery(dashboardUsageByAgentOptions(wsId, TOKEN_DAYS, null, day));
   const runTimeQuery = useQuery(dashboardRunTimeOptions(wsId, TOKEN_DAYS, null, day));
   const usageRequests = [usageQuery, agentUsageQuery, runTimeQuery];
-  const trend = useMemo(() => dailyTrend(usageQuery.data ?? []), [usageQuery.data]);
-  const totals = useMemo(() => summarizeUsageRows(usageQuery.data ?? []), [usageQuery.data]);
   const runCount = runTimeQuery.data
     ? runTimeQuery.data.reduce((sum, row) => sum + row.task_count, 0)
     : null;
@@ -417,26 +415,25 @@ export function OverviewDashboard({
             </div>
             <Skeleton className="h-56 rounded-lg" />
           </div>
-        ) : trend.length === 0 || totals.tokens === 0 ? (
+        ) : !usageQuery.data?.length ? (
           <p className="flex h-28 items-center justify-center text-body text-muted-foreground">{t(($) => $.dash_token_empty)}</p>
         ) : (
           <div className="space-y-4">
-            <TokenTiles
-              totals={totals}
+            <UsagePlot
+              key={[day.today, day.calendar.timeZone].join("/")}
+              wsId={wsId}
+              projectId={null}
+              rows={usageQuery.data}
+              today={day.today}
+              days={TOKEN_DAYS}
+              timeZone={day.calendar.timeZone}
               runs={runCount}
-              runLabel={t(($) => $.usage_runs)}
-              cost={totals}
               avgSeconds={avgSeconds}
             />
             <div>
-              <div className="mb-1 flex items-center justify-between gap-3">
-                <span className="text-label font-medium">{t(($) => $.usage_trend)}</span>
-                <span className="text-caption text-muted-foreground">{t(($) => $.usage_source_rollup)}</span>
+              <div className="mb-2 text-caption text-muted-foreground">
+                {t(($) => $.dash_top_usage)} · {t(($) => $.viz_period)}
               </div>
-              <TokenTrend points={trend} timeZone={day.calendar.timeZone} />
-            </div>
-            <div>
-              <div className="mb-2 text-caption text-muted-foreground">{t(($) => $.dash_top_usage)}</div>
               {usageLeaders.length === 0 ? (
                 <p className="text-body text-muted-foreground">{t(($) => $.dash_token_empty)}</p>
               ) : (

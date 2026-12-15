@@ -323,5 +323,22 @@
   "dash_token_window": "過去 {{count}} 日間",
   "dash_token_empty": "この期間の使用量はありません",
   "dash_avg_completion": "平均完了率",
-  "dash_mission_groups": "タスクグループ"
+  "dash_mission_groups": "タスクグループ",
+  "viz_day": "明るい背景",
+  "viz_night": "暗い背景",
+  "viz_expand": "全画面表示",
+  "viz_collapse": "全画面を終了",
+  "viz_reset": "表示をリセット",
+  "viz_trend": "使用量の推移",
+  "viz_usage_hint": "クリックで日付を固定、ドラッグで期間を指定",
+  "viz_usage_keys": "矢印キーで日付を選択、Shift で範囲を拡大、Esc で解除",
+  "viz_no_record": "使用量の報告なし",
+  "viz_period": "全期間",
+  "viz_selection": "選択範囲",
+  "viz_usage_mix": "使用量の内訳",
+  "viz_close": "選択を解除",
+  "viz_bars": "棒グラフ",
+  "viz_line": "面グラフ",
+  "viz_coverage": "記録のある日数 {{count}} 日",
+  "viz_model_mix": "モデル別"
 }

@@ -323,5 +323,22 @@
   "graph_partial": "Some activity is missing. Only loaded records are shown.",
   "graph_empty": "No activity to show in this view yet.",
   "graph_squad_link": "Run graph",
-  "graph_squad_unavailable": "This squad is unavailable or you do not have access."
+  "graph_squad_unavailable": "This squad is unavailable or you do not have access.",
+  "viz_day": "Light canvas",
+  "viz_night": "Dark canvas",
+  "viz_expand": "Full screen",
+  "viz_collapse": "Exit full screen",
+  "viz_reset": "Reset view",
+  "viz_trend": "Usage trends",
+  "viz_usage_hint": "Click a day or drag across dates",
+  "viz_usage_keys": "Arrow keys select a day. Shift extends the range. Esc clears it.",
+  "viz_no_record": "No usage reported",
+  "viz_period": "Full period",
+  "viz_selection": "Selection",
+  "viz_usage_mix": "Token mix",
+  "viz_close": "Clear selection",
+  "viz_bars": "Bars",
+  "viz_line": "Area",
+  "viz_coverage": "{{count}} days with records",
+  "viz_model_mix": "Models"
 }

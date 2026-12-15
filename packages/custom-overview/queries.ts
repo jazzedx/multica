@@ -109,6 +109,15 @@ export function dashboardUsageByAgentOptions(wsId: string, days: number, project
   });
 }
 
+export function usageRunTimeDailyOptions(wsId: string, days: number, projectId: string | null, day: UsageDay) {
+  const tz = day.calendar.timeZone;
+  return queryOptions({
+    queryKey: usageKeys.dashboard(wsId, "runtime-daily", days, projectId, tz, day.today),
+    queryFn: () => api.getDashboardRunTimeDaily({ days, project_id: projectId ?? undefined, tz }),
+    enabled: !!wsId,
+  });
+}
+
 export function dashboardRunTimeOptions(wsId: string, days: number, projectId: string | null, day: UsageDay) {
   const tz = day.calendar.timeZone;
   return queryOptions({

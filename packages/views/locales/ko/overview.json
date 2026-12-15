@@ -323,5 +323,22 @@
   "dash_token_window": "최근 {{count}}일",
   "dash_token_empty": "이 기간의 사용량이 없습니다",
   "dash_avg_completion": "평균 완료율",
-  "dash_mission_groups": "작업 그룹"
+  "dash_mission_groups": "작업 그룹",
+  "viz_day": "밝은 캔버스",
+  "viz_night": "어두운 캔버스",
+  "viz_expand": "전체 화면",
+  "viz_collapse": "전체 화면 종료",
+  "viz_reset": "보기 재설정",
+  "viz_trend": "사용량 추이",
+  "viz_usage_hint": "클릭으로 날짜 고정, 드래그로 기간 선택",
+  "viz_usage_keys": "방향키로 날짜 선택, Shift로 범위 확장, Esc로 해제",
+  "viz_no_record": "보고된 사용량 없음",
+  "viz_period": "전체 기간",
+  "viz_selection": "선택 기간",
+  "viz_usage_mix": "사용량 구성",
+  "viz_close": "선택 지우기",
+  "viz_bars": "막대",
+  "viz_line": "영역",
+  "viz_coverage": "기록이 있는 날 {{count}}일",
+  "viz_model_mix": "모델"
 }

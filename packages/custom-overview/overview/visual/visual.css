@@ -1,0 +1,201 @@
+/* Chart pigments stay local to the plots. Either palette works independently
+   of the workspace chrome, including custom workspace themes. */
+@layer components {
+  .viz-frame {
+    --viz-bg: #0c1425;
+    --viz-surface: #151f34;
+    --viz-ink: #f3f6ff;
+    --viz-muted: #a6b6d1;
+    --viz-dim: #8295b6;
+    --viz-aqua: #42e4de;
+    --viz-blue: #76adff;
+    --viz-iris: #ad97ff;
+    --viz-amber: #ffc574;
+    --viz-green: #67e6b1;
+    --viz-red: #ff899e;
+    --viz-pink: #f19cd6;
+    --viz-line: color-mix(in srgb, var(--viz-muted) 18%, transparent);
+    --viz-tint: color-mix(in srgb, var(--viz-muted) 8%, transparent);
+    --viz-active: color-mix(in srgb, var(--viz-blue) 15%, transparent);
+    --viz-gap: clamp(14px, 1.6vw, 24px);
+    --viz-curve: var(--ease-ui-out, ease-out);
+    color-scheme: dark;
+    position: relative;
+    container: plot / inline-size;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: clip;
+    border-radius: var(--radius-xl);
+    color: var(--viz-ink);
+    font-size: var(--text-label);
+    font-variant-numeric: tabular-nums;
+    background:
+      radial-gradient(80% 95% at 99% -12%, color-mix(in srgb, var(--viz-iris) 11%,transparent), transparent 72%),
+      radial-gradient(85% 100% at 1% 0%, color-mix(in srgb, var(--viz-blue) 12%,transparent), transparent 72%),
+      var(--viz-bg);
+    box-shadow: inset 0 0 0 1px var(--viz-line), var(--shadow-surface);
+  }
+  .viz-frame[data-palette="day"] {
+    --viz-bg: #f7faff;
+    --viz-surface: #ffffff;
+    --viz-ink: #162742;
+    --viz-muted: #4d617e;
+    --viz-dim: #596e8d;
+    --viz-aqua: #007f81;
+    --viz-blue: #2563d4;
+    --viz-iris: #7145d9;
+    --viz-amber: #a75300;
+    --viz-green: #11804f;
+    --viz-red: #c93051;
+    --viz-pink: #b93288;
+    color-scheme: light;
+  }
+  .viz-frame:fullscreen, .viz-frame[popover] {
+    position:fixed;
+    inset:0;
+    margin:0;
+    padding:0;
+    border:0;
+    max-width:none;
+    z-index:100;
+    overscroll-behavior:contain;
+    border-radius: 0;
+    overflow: auto;
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    --viz-gap: clamp(16px, 2.2vw, 40px);
+  }
+  .viz-frame :is(button, [role="button"], input, [tabindex]):focus-visible {
+    outline: 2px solid var(--viz-aqua);
+    outline-offset: 2px;
+  }
+  .viz-frame :is(button:not(:disabled), [role="button"]) { cursor: pointer; }
+  .viz-frame [aria-disabled=true], .viz-frame button:disabled { cursor: default; color: var(--viz-dim); }
+  .viz-frame[data-still] *, .viz-frame[data-still] *::after, .viz-frame[data-still] *::before {
+    transition-duration: 0s !important;
+    animation: none !important;
+  }
+  .viz-toolbar, .viz-heading, .viz-actions, .viz-display, .viz-button, .viz-switch,
+  .viz-switch button, .viz-symbol, .viz-row { display: flex; align-items: center; }
+  .viz-toolbar {
+    gap: 12px;
+    flex-wrap: wrap;
+    flex: none;
+    border-bottom: 1px solid var(--viz-line);
+    padding: 13px var(--viz-gap);
+  }
+  .viz-heading { gap: 9px; margin-right: auto; min-width: 0; }
+  .viz-symbol { justify-content: center; flex: none; color: var(--viz-aqua); }
+  .viz-symbol > svg { width: 18px; height: 18px; }
+  .viz-actions { gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .viz-display { gap: 4px; flex-shrink: 0; }
+  .viz-button, .viz-switch button {
+    justify-content: center;
+    min-height: 30px;
+    min-width: 30px;
+    gap: 5px;
+    padding: 4px 6px;
+    border-radius: var(--radius-md);
+    font-size: var(--text-caption);
+    color: var(--viz-muted);
+    transition: color 150ms var(--viz-curve), background-color 150ms var(--viz-curve);
+  }
+  .viz-button svg, .viz-switch button svg { width: 15px; height: 15px; flex: none; }
+  .viz-button:hover:enabled, .viz-switch button:hover { color:var(--viz-ink); background:var(--viz-tint); }
+  .viz-button[aria-pressed=true], .viz-switch button[aria-pressed=true] {
+    color: var(--viz-ink);
+    background: var(--viz-active);
+    box-shadow: inset 0 0 0 1px var(--viz-line);
+  }
+  .viz-switch {
+    flex-wrap: wrap;
+    padding: 3px;
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--viz-bg) 66%, transparent);
+    box-shadow: inset 0 0 0 1px var(--viz-line);
+  }
+  .viz-switch button { padding: 4px 11px; min-height: 26px; font-weight: 500; }
+  .viz-muted { color: var(--viz-muted); }
+  .viz-note { color: var(--viz-muted); font-size: var(--text-caption); line-height: 1.5; }
+  .viz-dots {
+    background: radial-gradient(circle, var(--viz-line) 0.75px, transparent 0.95px) center center / 20px 20px;
+  }
+  .viz-swatch { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 3px; background: currentColor; }
+  @container plot (max-width: 690px) {
+    .viz-toolbar { gap: 8px; padding-block: 11px; }
+    .viz-heading { flex: 1; }
+    .viz-actions { order: 3; width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .viz-frame *, .viz-frame *::after, .viz-frame *::before { transition-duration: 0s !important; animation: none !important; }
+  }
+}
+
+@layer components {
+  .viz-usage-body { display: grid; grid-template-columns: minmax(0,1fr) clamp(256px,27%,330px); flex: 1; min-height: min-content; }
+  .viz-usage-chart, .viz-mix { padding: var(--viz-gap); min-width: 0; display: flex; flex-direction: column; }
+  .viz-usage-chart { gap: 9px; }
+  .viz-stat-pair { display:flex; gap:clamp(16px, 5cqw, 60px); flex-wrap:wrap; }
+  .viz-stat-pair button { min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:2px; position:relative; }
+  .viz-stat-pair button:hover .viz-muted { color: var(--viz-ink); }
+  .viz-stat-pair strong { display:flex; align-items:center; min-height:1.6em; line-height:1.2; font-size: clamp(var(--text-title-lg), 3.3cqw, var(--text-display)); letter-spacing: -.035em; font-weight: 600; overflow-wrap: anywhere; max-width: 100%; }
+  .viz-stat-pair svg, .viz-usage-runtime svg { width:15px; height:15px; color: var(--viz-muted); }
+  .viz-stat-pair [aria-pressed=true] svg { color: var(--viz-aqua); }
+  .viz-stat-pair [aria-pressed=true]:last-child svg { color: var(--viz-amber); }
+  .viz-range {
+    min-width: 0;
+    height: clamp(205px, 22cqw, 300px);
+    min-height: 180px;
+    flex: 1 0 auto;
+    position:relative;
+    touch-action: pan-y;
+    cursor: crosshair;
+    user-select: none;
+    border-radius: var(--radius-md);
+  }
+  .viz-range > svg { display: block; position: absolute; inset: 0; width:100%; height:100%; font-size: var(--text-caption); }
+  .viz-value-bar { transition: height 200ms var(--viz-curve), y 200ms var(--viz-curve), opacity 100ms var(--viz-curve); }
+  .viz-plot-enter { animation: viz-plot-in 150ms var(--viz-curve); }
+  @keyframes viz-plot-in { from { opacity: 0; } to { opacity: 1; } }
+  .viz-plot-hint { display: flex; justify-content: space-between; gap: 4px 14px; flex-wrap: wrap; }
+  .viz-plot-hint > span:last-child { color: var(--viz-dim); }
+  .viz-mix { border-left: 1px solid var(--viz-line); gap: 10px; background: color-mix(in srgb, var(--viz-surface) 22%, transparent); }
+  .viz-split { display:flex; flex:1; flex-direction:column; align-items:center; justify-content: space-evenly; gap: 8px; }
+  .viz-ring { flex:none; max-width:100%; width:clamp(144px,17cqw,220px); height:auto; }
+  .viz-arc { cursor:pointer; transition:transform 150ms var(--viz-curve),opacity 150ms var(--viz-curve); }
+  .viz-breakdown { width:100%; display:grid; gap:2px; }
+  .viz-breakdown-row { display:grid; align-items:center; grid-template-columns:8px minmax(0,1fr) auto 4.5em; gap:7px; font-size:var(--text-caption); padding:7px; text-align:right; border-radius:var(--radius-md); transition: background-color 150ms var(--viz-curve); }
+  .viz-breakdown-row:hover, .viz-breakdown-row[aria-pressed=true] { background:var(--viz-tint); }
+  .viz-breakdown-row .truncate { text-align:left; }
+  .viz-breakdown-row b, .viz-model b, .viz-usage-runtime b { color:var(--viz-ink); font-weight:600; }
+  .viz-usage-foot { border-top: 1px solid var(--viz-line); display:flex; flex-wrap:wrap; align-items:center; gap:16px; justify-content:space-between; padding:14px var(--viz-gap); }
+  .viz-models, .viz-usage-runtime { display:flex; flex-wrap:wrap; align-items:center; min-width:0; gap:8px 18px; font-size:var(--text-caption); }
+  .viz-models { flex:1 1 400px; max-height:120px; overflow-y:auto; }
+  .viz-model { color:var(--viz-muted); display:grid; min-width:0; max-width:100%; align-items:baseline; grid-template-columns:minmax(0,auto) auto; gap:3px 6px; }
+  .viz-track { display:block; height:3px; border-radius:var(--radius-sm); background:var(--viz-line); overflow:hidden; grid-column:1/-1; }
+  .viz-track span { display:block; width:100%; height:100%; background:linear-gradient(90deg,var(--viz-blue),var(--viz-aqua)); transform-origin:left; }
+  .viz-usage-runtime { color:var(--viz-muted); }
+  @container plot (max-width: 770px) {
+    .viz-usage-body { grid-template-columns:minmax(0,1fr); }
+    .viz-mix { border-left:none; border-top:1px solid var(--viz-line); }
+    .viz-split { flex-direction:row; gap: 16px; }
+    .viz-breakdown { max-width:390px; }
+    .viz-ring { width:145px; }
+    .viz-range { height:200px; }
+    .viz-stat-pair strong { font-size: var(--text-title-lg); }
+  }
+  @container plot (max-width: 460px) {
+    .viz-date { display:none; }
+    .viz-ring { width:clamp(94px, 29cqw, 138px); }
+    .viz-split { gap:4px; }
+    .viz-breakdown-row { padding:7px 2px; grid-template-columns:7px minmax(0,1fr) auto; gap:6px; }
+    .viz-breakdown-row .viz-muted { display:none; }
+    .viz-stat-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .viz-plot-hint > span:last-child { display:none; }
+    .viz-usage-foot { gap: 13px; }
+    .viz-usage-runtime, .viz-models { gap:9px 14px; }
+  }
+}

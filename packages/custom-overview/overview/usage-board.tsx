@@ -2,24 +2,14 @@
 
 import { useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Bar, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
 import { Activity, ArrowLeft, BarChart3, Users } from "@multica/ui/icons";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
-import {
-  ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@multica/ui/components/ui/chart";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { Button } from "@multica/ui/components/ui/button";
-import { calendarInZone } from "@multica/core/calendar";
 import { useBoardDay } from "@multica/views/boards/use-board-day";
-import { useLocale, useT } from "@multica/views/i18n";
-import { formatUsd } from "@multica/views/runtimes/utils";
+import { useT } from "@multica/views/i18n";
+import { UsagePlot, formatUsageCost } from "./visual/usage-plot";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { AppLink } from "@multica/views/navigation";
 import type { Agent, AgentTask, Squad } from "@multica/core/types";
@@ -53,7 +43,6 @@ import {
 } from "./phase-model";
 import {
   buildProjectUsage,
-  dailyTrend,
   filterUsageTable,
   foldRunsByRole,
   foldUsageByAgent,
@@ -97,13 +86,7 @@ type UsageState = {
   showRoles: boolean;
 };
 
-function formatUsageCost(cost: Pick<UsageFacts, "costUsd" | "costCoverage">) {
-  if (cost.costCoverage === "unknown") return "—";
-  if (cost.costUsd > 0 && cost.costUsd < 0.01) return "<$0.01";
-  return formatUsd(cost.costUsd);
-}
-
-export function TokenTiles({
+function TokenTiles({
   totals,
   runs,
   runLabel,
@@ -710,112 +693,6 @@ function StageComparisonCard({
   );
 }
 
-function trendTooltipDay(iso: string, locale: string, timeZone: string): string {
-  const [year, month, day] = iso.split("-");
-  const label = `${year}/${month}/${day}`;
-  try {
-    const offset = new Intl.DateTimeFormat(locale, { timeZone, timeZoneName: "shortOffset" })
-      .formatToParts(calendarInZone(timeZone).start(iso))
-      .find((part) => part.type === "timeZoneName")?.value;
-    return offset ? `${label} (${offset})` : label;
-  } catch {
-    return label;
-  }
-}
-
-export function TokenTrend({ points, timeZone }: { points: ReturnType<typeof dailyTrend>; timeZone: string }) {
-  const { t } = useT("overview");
-  const locale = useLocale();
-  const tokenLabel = t(($) => $.usage_col_tokens);
-  const lineLabel = t(($) => $.usage_trend_line);
-  const data = useMemo(
-    () => points.map((point) => ({
-      date: point.date,
-      label: point.date.slice(5).replace("-", "/"),
-      tokens: point.tokens,
-      trend: point.tokens,
-    })),
-    [points],
-  );
-  const config = useMemo((): ChartConfig => ({
-    tokens: { label: tokenLabel, color: "var(--chart-2)" },
-    trend: { label: lineLabel, color: "var(--chart-4)" },
-  }), [lineLabel, tokenLabel]);
-  return (
-    <ChartContainer config={config} className="aspect-[3/1] h-56 w-full min-w-0" aria-label={t(($) => $.usage_trend)}>
-      <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-        <CartesianGrid vertical={false} />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={10} interval="preserveStartEnd" minTickGap={24} />
-        <YAxis
-          tickLine={false}
-          axisLine={false}
-          tickMargin={8}
-          width="auto"
-          allowDecimals={false}
-          tickFormatter={formatTokenCount}
-        />
-        <ChartTooltip
-          cursor={{ stroke: "var(--border)", strokeWidth: 1, strokeDasharray: "4 4" }}
-          content={
-            <ChartTooltipContent
-              labelFormatter={(_, payload) => {
-                const row = payload?.[0]?.payload as { date?: string } | undefined;
-                return row?.date ? trendTooltipDay(row.date, locale, timeZone) : null;
-              }}
-              formatter={(value, name) => {
-                const series = config[String(name)]?.label ?? String(name);
-                const formatted = typeof value === "number" ? value.toLocaleString(locale) : String(value);
-                return `${formatted} ${series}`;
-              }}
-            />
-          }
-        />
-        <ChartLegend content={<ChartLegendContent />} />
-        <Bar
-          dataKey="tokens"
-          fill="var(--color-tokens)"
-          radius={[4, 4, 0, 0]}
-          maxBarSize={28}
-          isAnimationActive={false}
-        />
-        <Line
-          type="monotone"
-          dataKey="trend"
-          stroke="var(--color-trend)"
-          strokeWidth={2}
-          dot={false}
-          activeDot={{ r: 5, strokeWidth: 2, fill: "var(--background)", stroke: "var(--color-trend)" }}
-          isAnimationActive={false}
-        />
-      </ComposedChart>
-    </ChartContainer>
-  );
-}
-
-function TrendCard({ points, noData, timeZone }: { points: ReturnType<typeof dailyTrend>; noData: boolean; timeZone: string }) {
-  const { t } = useT("overview");
-  return (
-    <Card className="gap-2 shadow-none">
-      <CardHeader className="flex flex-row items-center justify-between gap-3 pb-1">
-        <CardTitle className="flex items-center gap-2">
-          <BarChart3 className="size-4 text-muted-foreground" aria-hidden="true" />
-          {t(($) => $.usage_trend)}
-        </CardTitle>
-        <span className="text-caption text-muted-foreground">{t(($) => $.usage_source_rollup)}</span>
-      </CardHeader>
-      <CardContent>
-        {noData ? (
-          <div className="flex min-h-40 items-center justify-center text-body text-muted-foreground">
-            {t(($) => $.usage_no_data)}
-          </div>
-        ) : (
-          <TokenTrend points={points} timeZone={timeZone} />
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
 function RankRow({
   label,
   detail,
@@ -947,7 +824,10 @@ function UsageDetailTable({
     <Card className="gap-2 shadow-none">
       <CardHeader className="gap-2 pb-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>{t(($) => $.usage_detail)}</CardTitle>
+          <CardTitle className="flex items-baseline gap-2">
+            {t(($) => $.usage_detail)}
+            <span className="text-caption font-normal text-muted-foreground">{t(($) => $.viz_period)}</span>
+          </CardTitle>
           <div className="flex items-center gap-1 rounded-lg border bg-surface p-1" role="group" aria-label={t(($) => $.usage_detail)}>
             {(["agent", "project"] as const).map((value) => (
               <button
@@ -1224,8 +1104,7 @@ export function UsageBoard({ wsId, agents, squads }: {
   });
 
   const dailyRows = dailyQuery.data ?? [];
-  const totals = summarizeUsageRows(dailyRows);
-  const trend = dailyTrend(dailyRows);
+
   const agentRows = useMemo(() => foldUsageByAgent(byAgentQuery.data ?? []), [byAgentQuery.data]);
   const runCount = runTimeQuery.data
     ? runTimeQuery.data.reduce((sum, row) => sum + row.task_count, 0)
@@ -1626,15 +1505,17 @@ export function UsageBoard({ wsId, agents, squads }: {
             </>
           ) : state.projectId ? (
             <>
-              <TokenTiles
-                totals={totals}
+              <UsagePlot
+                key={[state.projectId, day.today, days, timeZone].join("/")}
+                wsId={wsId}
+                projectId={state.projectId}
+                rows={dailyRows}
+                today={day.today}
+                days={days}
+                timeZone={timeZone}
                 runs={runCount}
-                runLabel={t(($) => $.usage_runs)}
-                coverage={t(($) => $.usage_bucket_hint)}
-                cost={totals}
                 avgSeconds={scopedAvg}
               />
-              <TrendCard points={trend} noData={dailyRows.length === 0} timeZone={timeZone} />
               <div className="grid items-start gap-5 xl:grid-cols-2">
                 <RankCard
                   title={t(($) => $.usage_by_agent)}
@@ -1714,15 +1595,17 @@ export function UsageBoard({ wsId, agents, squads }: {
             </>
           ) : (
             <>
-              <TokenTiles
-                totals={totals}
+              <UsagePlot
+                key={[state.projectId, day.today, days, timeZone].join("/")}
+                wsId={wsId}
+                projectId={state.projectId}
+                rows={dailyRows}
+                today={day.today}
+                days={days}
+                timeZone={timeZone}
                 runs={runCount}
-                runLabel={t(($) => $.usage_runs)}
-                coverage={t(($) => $.usage_bucket_hint)}
-                cost={totals}
                 avgSeconds={scopedAvg}
               />
-              <TrendCard points={trend} noData={dailyRows.length === 0} timeZone={timeZone} />
               <UsageDetailTable
                 key={breakdown}
                 tab={breakdown}
