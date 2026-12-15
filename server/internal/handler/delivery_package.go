@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -239,7 +240,7 @@ func (h *Handler) UpdateDeliveryPackage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	bodyBytes, err := io.ReadAll(r.Body)
+	bodyBytes, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<10))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "failed to read request body")
 		return
@@ -285,10 +286,10 @@ func validateDeliveryPackageRequest(req updateDeliveryPackageRequest) string {
 	if !slices.Contains(deliveryCategoryIDs, req.CategoryID) {
 		return "invalid category_id"
 	}
-	if len(req.DeliveryArtifact) > deliveryFieldMaxLen {
+	if utf8.RuneCountInString(req.DeliveryArtifact) > deliveryFieldMaxLen {
 		return "delivery_artifact too long"
 	}
-	if len(req.DeliveryTarget) > deliveryFieldMaxLen {
+	if utf8.RuneCountInString(req.DeliveryTarget) > deliveryFieldMaxLen {
 		return "delivery_target too long"
 	}
 	return ""

@@ -471,3 +471,11 @@ func TestDeliveryReviewIsPersonalAndIncludesAllOpenBlockers(t *testing.T) {
 		}
 	}
 }
+
+func TestDeliveryFieldCountsCharacters(t *testing.T) {
+	id := newDeliveryProject(t, "delivery characters", &testUserID, "workspace")
+	body := map[string]any{"delivery_artifact": strings.Repeat("字", 500), "delivery_target": strings.Repeat("📦", 500)}
+	saveDeliveryAs(t, testUserID, testWorkspaceID, id, body).Want(http.StatusOK)
+	body["delivery_artifact"] = strings.Repeat("字", 501)
+	saveDeliveryAs(t, testUserID, testWorkspaceID, id, body).Want(http.StatusBadRequest)
+}
