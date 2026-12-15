@@ -21,6 +21,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/relay"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/relayprotocol"
 )
 
 const relayMCPIssuer = "multica-workspace-relay-mcp"
@@ -228,6 +229,12 @@ func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+		// A station that turned workspace connections off says so; naming the
+		// setting beats "upstream access denied" when nothing reached upstream.
+		if message := relayRefusalMessage(relayRefusalCode(res.Body)); message != "" {
+			writeErrorCode(w, res.StatusCode, relayprotocol.WorkspaceConnectionsDisabled, message)
+			return
+		}
 		writeErrorCode(w, res.StatusCode, "relay_upstream_access_denied", "relay upstream access denied")
 		return
 	}

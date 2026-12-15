@@ -40,7 +40,7 @@
     "copy_code": "Copier le code d’enregistrement",
     "https_required": "Ouvrez ce déploiement via HTTPS pour enregistrer un relais.",
     "workspace_connections": "Connexions de l’espace de travail",
-    "workspace_connections_setup": "Les connexions de l’espace de travail sont actives dès l’enregistrement du relais : les administrateurs peuvent y lier des instances GitLab et des serveurs. Pour les désactiver, définissez {{setting}} à la racine de {{file}} dans le profil actif du relais, puis redémarrez-le une fois.",
+    "workspace_connections_setup": "Les connexions de l’espace de travail sont actives dès l’enregistrement du relais : les administrateurs peuvent y lier des instances GitLab, des serveurs, des serveurs MCP (y compris les adaptateurs intégrés ONES, Confluence et SonarQube) et des sources de synchronisation de base de connaissances. Pour les désactiver, définissez {{setting}} à la racine de {{file}} dans le profil actif du relais, puis redémarrez-le une fois.",
     "gitlab_target_hint": "Si le relais accepte les connexions de l’espace de travail, liez GitLab ici avec un jeton propre à la connexion. Les instructions figurent dans les détails du relais.",
     "server_target_hint": "Si le relais accepte les connexions de l’espace de travail, liez les serveurs ici. Les instructions figurent dans les détails du relais.",
     "ssh_target_hint": "Si le relais accepte les connexions de l’espace de travail, vérifiez ici l’empreinte de l’hôte à la première connexion. Aucune entrée dans known_hosts n’est nécessaire. Les instructions figurent dans les détails du relais.",

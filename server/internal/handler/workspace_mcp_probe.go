@@ -65,10 +65,12 @@ var errProbeLocalOnly = errors.New("this server runs on the agent machine and ca
 var errProbePersonalUnauthorized = errors.New("this relay is not authorized to use a personal account; the deployment operator must allow the relay in MULTICA_RELAY_PERSONAL_TARGETS")
 
 // errProbeRelayRefused means the station answered 403 to a relay-bound call.
-// The station says that both for an entry it has no resource for and for an
-// upstream that denied the member's credential, so it must not be reported as
-// a handshake the MCP server rejected.
-var errProbeRelayRefused = errors.New("the relay station refused the MCP call; check that the station lists this server's resource id, and that the personal account may use it")
+// The station says that both for a call it would not run and for an upstream
+// that denied the member's credential, so it must not be reported as a
+// handshake the MCP server rejected. A registered station runs the servers its
+// workspace defines, so the usual cause is an operator who turned workspace
+// connections off.
+var errProbeRelayRefused = errors.New("the relay station refused the MCP call; check that workspace connections are not turned off on it, and that the personal account may use this server")
 
 func writeProbeFailure(w http.ResponseWriter, err error) {
 	switch {

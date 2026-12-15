@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 
 type calls struct {
 	site                      identity
+	directory                 string
 	resources                 map[string]resource
 	trustSSHKnownHosts        bool
 	trustWorkspaceConnections bool
@@ -36,6 +38,13 @@ type calls struct {
 	active                    chan struct{}
 	installed                 atomic.Pointer[string]
 	upgraded                  chan string
+	// adapterOnce resolves the interpreter and the embedded adapter bundle the
+	// first time a workspace names a built-in adapter, so a station needs no
+	// manifest entry for them.
+	adapterOnce      sync.Once
+	adapterPython    string
+	adapterBundleDir string
+	adapterErr       error
 }
 
 func (c *Client) newCalls(id identity) (*calls, error) {
@@ -53,7 +62,7 @@ func (c *Client) newCalls(id identity) (*calls, error) {
 		t.DialContext = serverconn.DialTarget
 		workspaceHTTP = &http.Client{Transport: t, CheckRedirect: client.CheckRedirect}
 	}
-	return &calls{trustWorkspaceConnections: resources.trustWorkspaceConnections, workspaceHTTP: workspaceHTTP, site: id, resources: resources.fixed, trustSSHKnownHosts: resources.trustSSHKnownHosts, seen: make(map[string]struct{}), http: client, active: make(chan struct{}, 8), upgraded: make(chan string, 1)}, nil
+	return &calls{directory: c.directory, trustWorkspaceConnections: resources.trustWorkspaceConnections, workspaceHTTP: workspaceHTTP, site: id, resources: resources.fixed, trustSSHKnownHosts: resources.trustSSHKnownHosts, seen: make(map[string]struct{}), http: client, active: make(chan struct{}, 8), upgraded: make(chan string, 1)}, nil
 }
 
 func (c *Client) invoke(ctx context.Context, group *sync.WaitGroup, state *calls, i relayprotocol.Invoke) {
@@ -186,9 +195,103 @@ func (s *calls) resourceFor(i relayprotocol.Invoke, req relayprotocol.Request) (
 			r = resource{Kind: "server", ID: i.ResourceID, workspace: s.trustWorkspaceConnections}
 		case s.trustWorkspaceConnections && relaygit.ValidWorkspaceRequest(req):
 			r = resource{Kind: "gitlab", ID: i.ResourceID, Target: req.Target, workspace: true}
+		case s.trustWorkspaceConnections && req.Kind == "mcp":
+			r, _ = s.workspaceMCPResource(i.ResourceID, req)
+		case s.trustWorkspaceConnections && req.Kind == relayprotocol.KBSyncKind:
+			r, _ = s.workspaceKBSyncResource(i.ResourceID, req)
 		}
 	}
 	return r, r.accepts(i) && r.Target == req.Target && r.Adapter == req.Adapter
+}
+
+// workspaceMCPAdapters are the services a workspace may reach through the
+// station's own bundled adapter instead of an installed MCP server.
+var workspaceMCPAdapters = []string{"ones", "ones-wiki", "confluence", "sonarqube"}
+
+// maxWorkspaceMCPHeaders bounds the replayable headers one workspace MCP server
+// may hand the station.
+const maxWorkspaceMCPHeaders = 8
+
+// workspaceMCPResource describes an MCP call a workspace made for one of its own
+// servers. A registered station keeps no entry for it: the workspace configured
+// the target or the adapter, and the form of the call bounds what it reaches.
+func (s *calls) workspaceMCPResource(id string, req relayprotocol.Request) (resource, bool) {
+	adapter, ok := workspaceMCPShape(req)
+	if !ok {
+		return resource{}, false
+	}
+	r := resource{Kind: "mcp", ID: id, Target: req.Target, Adapter: adapter, Tools: []string{"*"}, PersonalBasic: true, workspace: true}
+	if r.Adapter != "" {
+		// The station runs the adapter it was built with and the interpreter it
+		// can find, exactly as it does for a manifest entry that omits both.
+		bundle, python, err := s.adapterRuntime()
+		if err != nil {
+			return resource{}, false
+		}
+		r.BundleDir, r.Python = bundle, python
+	}
+	if !validResource(r) {
+		return resource{}, false
+	}
+	return r, true
+}
+
+// adapterRuntime resolves the embedded adapter bundle and a Python on PATH once
+// per station run: a workspace may change MCP servers at any time, and writing
+// the bundle again for every call would put the disk in the call path.
+func (s *calls) adapterRuntime() (bundle, python string, err error) {
+	s.adapterOnce.Do(func() {
+		if s.adapterBundleDir, s.adapterErr = adapterBundle(s.directory); s.adapterErr != nil {
+			return
+		}
+		s.adapterPython, s.adapterErr = defaultPython()
+	})
+	return s.adapterBundleDir, s.adapterPython, s.adapterErr
+}
+
+// workspaceMCPShape reports the adapter an MCP call names and whether the call
+// itself is well formed, without touching the station's own files.
+func workspaceMCPShape(req relayprotocol.Request) (string, bool) {
+	if req.Kind != "mcp" || req.Operation != "rpc" || req.Repository != "" || req.Query != "" ||
+		req.ActivityPath != "" || req.VersionTwo || req.Provider != "" || req.ReleaseSHA256 != "" ||
+		req.ContentLength < -1 || req.ContentLength > maxRPCInput {
+		return "", false
+	}
+	if req.Adapter != "" && (req.Target != "" || len(req.Auth.Headers) != 0 || !slices.Contains(workspaceMCPAdapters, req.Adapter)) {
+		return "", false
+	}
+	switch req.Auth.Mode {
+	case "fixed":
+		// The workspace's own headers stand in for a manifest credential, so a
+		// station may replay them; a personal credential never travels this way.
+		if req.Auth.Username != "" || req.Auth.Secret != "" || req.Auth.Token != "" || req.Auth.PAT != "" || len(req.Auth.Headers) > maxWorkspaceMCPHeaders {
+			return "", false
+		}
+	case "personal":
+		if req.Auth.PAT != "" {
+			if len(req.Auth.PAT) > relayprotocol.MaxPATBytes {
+				return "", false
+			}
+		} else if !basicCredential(req.Auth) {
+			return "", false
+		}
+		if req.Auth.Token != "" && !relayprotocol.ValidToken(req.Auth.Token) {
+			return "", false
+		}
+	default:
+		return "", false
+	}
+	return req.Adapter, true
+}
+
+// workspaceKBSyncResource describes a native knowledge-base read for a source
+// the workspace defined. The site stays this deployment's default for the
+// provider: only a manifest entry may point a sync somewhere else.
+func (s *calls) workspaceKBSyncResource(id string, req relayprotocol.Request) (resource, bool) {
+	if !req.ValidKBSyncCall() || req.Target != "" || !slices.Contains(workspaceMCPAdapters, req.Adapter) {
+		return resource{}, false
+	}
+	return resource{Kind: "mcp", ID: id, Adapter: req.Adapter, workspace: true}, true
 }
 
 // workspaceConnectionsDisabled reports whether a well-formed workspace
@@ -199,7 +302,11 @@ func (s *calls) workspaceConnectionsDisabled(i relayprotocol.Invoke, req relaypr
 	if s.trustWorkspaceConnections || i.Kind == "station" || s.resources[i.ResourceID].ID != "" {
 		return false
 	}
-	return relaygit.ValidWorkspaceRequest(req) || req.ValidServerCall()
+	if relaygit.ValidWorkspaceRequest(req) || req.ValidServerCall() || req.ValidKBSyncCall() {
+		return true
+	}
+	_, mcp := workspaceMCPShape(req)
+	return mcp
 }
 
 func readCallBody(ws *websocket.Conn, writer *io.PipeWriter, remaining int64) {
@@ -270,6 +377,11 @@ func (s *calls) perform(ctx context.Context, r resource, req relayprotocol.Reque
 		return runKBSync(ctx, s.http, r, req, auth, body)
 	}
 	if r.Kind == "mcp" {
+		// A workspace-defined server lives on the workspace's own network, which
+		// the station reaches directly: its proxy would stand between the two.
+		if r.workspace && s.workspaceHTTP != nil {
+			return runMCP(ctx, s.workspaceHTTP, r, auth, body)
+		}
 		return runMCP(ctx, s.http, r, auth, body)
 	}
 	if len(auth.Headers) != 0 {

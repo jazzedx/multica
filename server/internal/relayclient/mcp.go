@@ -161,11 +161,14 @@ func httpsRPC(ctx context.Context, client *http.Client, r resource, auth relaypr
 		}
 		req.SetBasicAuth(auth.Username, auth.Secret)
 	case "fixed":
-		if auth.Secret != "" || auth.Username != "" || len(auth.Headers) > 1 {
+		// A workspace-defined server brings its own headers instead of the one
+		// credential a manifest entry names, so any safe vendor header may be
+		// replayed; forwarding headers that change routing stay refused.
+		if auth.Secret != "" || auth.Username != "" || !r.workspace && len(auth.Headers) > 1 {
 			return nil, errDenied
 		}
 		for name, value := range auth.Headers {
-			if !safeCredentialHeader(name) || !(strings.EqualFold(name, "Authorization") || strings.EqualFold(name, r.CredentialHeader)) || !httpguts.ValidHeaderFieldValue(value) {
+			if !safeCredentialHeader(name) || !r.workspace && !(strings.EqualFold(name, "Authorization") || strings.EqualFold(name, r.CredentialHeader)) || !httpguts.ValidHeaderFieldValue(value) {
 				return nil, errDenied
 			}
 			req.Header.Set(name, value)
