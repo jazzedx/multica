@@ -2702,6 +2702,15 @@ type WorkspaceInvitation struct {
 	ProjectIds    []pgtype.UUID      `json:"project_ids"`
 }
 
+type WorkspaceMachine struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	DaemonID    string             `json:"daemon_id"`
+	Kind        pgtype.Text        `json:"kind"`
+	Labels      []string           `json:"labels"`
+	UpdatedBy   pgtype.UUID        `json:"updated_by"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type WorkspaceMcpServer struct {
 	ID          pgtype.UUID        `json:"id"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`

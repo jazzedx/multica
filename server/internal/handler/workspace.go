@@ -1898,6 +1898,10 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 			run:  func() error { return qtx.DeleteWorkspaceRelays(ctx, wsID) },
 		},
 		{
+			name: "delete machine settings",
+			run:  func() error { return qtx.DeleteWorkspaceMachines(ctx, wsID) },
+		},
+		{
 			name: "delete integrations",
 			run:  func() error { return qtx.DeleteWorkspaceConnections(ctx, wsID) },
 		},
