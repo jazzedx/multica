@@ -96,16 +96,27 @@ WITH facts AS MATERIALIZED (
            s.reason = 'none' AND s.status = ANY($10::text[])
                AND s.last_active <= now() - interval '48 hours' AS stale
     FROM signals s
-), ranked AS MATERIALIZED (
+), alerts AS (
     SELECT t.id, t.number, t.project_id, t.parent_issue_id, t.status, t.due_date, t.assignee_id, t.assignee_type, t.activity_at, t.responsible, t.mentioned, t.blocked, t.status_since, t.run_state, t.queued_at, t.completed_at, t.started_at, t.fire_at, t.children_pending, t.mine, t.review, t.reason, t.last_active, t.waiting_since, t.stale,
-           CASE $11::text
+           -- A single open issue can need attention for more than one reason.
+           COALESCE(t.due_date < $11::date, false) AS overdue,
+           COALESCE(t.due_date BETWEEN $11::date AND $11::date + 1, false) AS due_soon,
+           (t.blocked OR t.run_state = 'failed') IS TRUE AS trouble
+    FROM timed t
+), ranked AS MATERIALIZED (
+    SELECT t.id, t.number, t.project_id, t.parent_issue_id, t.status, t.due_date, t.assignee_id, t.assignee_type, t.activity_at, t.responsible, t.mentioned, t.blocked, t.status_since, t.run_state, t.queued_at, t.completed_at, t.started_at, t.fire_at, t.children_pending, t.mine, t.review, t.reason, t.last_active, t.waiting_since, t.stale, t.overdue, t.due_soon, t.trouble,
+           CASE WHEN $12::text = 'risk' THEN
+               CASE WHEN t.overdue THEN 0 WHEN t.trouble THEN 1 ELSE 2 END
+               ELSE 0 END AS urgency,
+           CASE $12::text
+               WHEN 'risk' THEN t.overdue OR t.due_soon OR t.trouble
                WHEN 'mine' THEN t.mine
                WHEN 'review' THEN t.review
                WHEN 'waiting' THEN t.waiting_since < now() - interval '24 hours'
                WHEN 'stale' THEN t.stale
                WHEN 'unassigned' THEN t.assignee_id IS NULL
                ELSE true END AS matches
-    FROM timed t
+    FROM alerts t
 ), totals AS (
     SELECT count(*) AS open_count,
            count(*) FILTER (WHERE r.mine) AS mine_count,
@@ -113,19 +124,25 @@ WITH facts AS MATERIALIZED (
            count(*) FILTER (WHERE r.stale) AS stale_count,
            count(*) FILTER (WHERE r.waiting_since < now() - interval '24 hours') AS waiting_count,
            count(*) FILTER (WHERE r.assignee_id IS NULL) AS unassigned_count,
+           count(*) FILTER (WHERE r.overdue OR r.due_soon OR r.trouble) AS risk_count,
+           count(*) FILTER (WHERE r.overdue) AS overdue_count,
+           count(*) FILTER (WHERE r.due_soon) AS due_soon_count,
+           count(*) FILTER (WHERE r.trouble) AS trouble_count,
            min(r.waiting_since)::timestamptz AS oldest_wait,
            count(*) FILTER (WHERE r.matches) AS total
     FROM ranked r
 ), page AS (
-    SELECT r.id, r.number, r.project_id, r.parent_issue_id, r.status, r.due_date, r.assignee_id, r.assignee_type, r.activity_at, r.responsible, r.mentioned, r.blocked, r.status_since, r.run_state, r.queued_at, r.completed_at, r.started_at, r.fire_at, r.children_pending, r.mine, r.review, r.reason, r.last_active, r.waiting_since, r.stale, r.matches FROM ranked r WHERE r.matches
-    ORDER BY r.waiting_since, r.mentioned DESC, r.due_date, r.last_active, r.number
-    LIMIT $13::int OFFSET $12::int
+    SELECT r.id, r.number, r.project_id, r.parent_issue_id, r.status, r.due_date, r.assignee_id, r.assignee_type, r.activity_at, r.responsible, r.mentioned, r.blocked, r.status_since, r.run_state, r.queued_at, r.completed_at, r.started_at, r.fire_at, r.children_pending, r.mine, r.review, r.reason, r.last_active, r.waiting_since, r.stale, r.overdue, r.due_soon, r.trouble, r.urgency, r.matches FROM ranked r WHERE r.matches
+    ORDER BY r.urgency, r.waiting_since, r.mentioned DESC, r.due_date, r.last_active, r.number
+    LIMIT $14::int OFFSET $13::int
 )
-SELECT totals.open_count, totals.mine_count, totals.review_count, totals.stale_count, totals.waiting_count, totals.unassigned_count, totals.oldest_wait, totals.total, now()::timestamptz AS generated_at, i.id, i.number, i.title, i.status,
+SELECT totals.open_count, totals.mine_count, totals.review_count, totals.stale_count, totals.waiting_count, totals.unassigned_count, totals.risk_count, totals.overdue_count, totals.due_soon_count, totals.trouble_count, totals.oldest_wait, totals.total, now()::timestamptz AS generated_at, i.id, i.number, i.title, i.status,
        i.assignee_type, i.assignee_id, i.project_id, i.due_date,
        parent.number AS parent_number, parent.title AS parent_title,
        COALESCE(p.reason, 'none')::text AS reason, COALESCE(p.mentioned, false)::bool AS mentioned,
        COALESCE(p.review, false)::bool AS review,
+       COALESCE(p.overdue, false)::bool AS overdue, COALESCE(p.due_soon, false)::bool AS due_soon,
+       COALESCE(p.trouble, false)::bool AS trouble,
        COALESCE(p.stale, false)::bool AS stale, p.waiting_since::timestamptz AS waiting_since,
        p.last_active::timestamptz AS last_active
 FROM totals
@@ -133,7 +150,7 @@ LEFT JOIN page p ON true
 LEFT JOIN issue i ON i.id = p.id
 LEFT JOIN issue parent ON parent.id = p.parent_issue_id AND parent.workspace_id = i.workspace_id
   AND ($1::uuid[] IS NULL OR NOT (COALESCE(parent.project_id, '00000000-0000-0000-0000-000000000000'::uuid) = ANY($1::uuid[])))
-ORDER BY p.waiting_since, p.mentioned DESC, p.due_date, p.last_active, p.number
+ORDER BY p.urgency, p.waiting_since, p.mentioned DESC, p.due_date, p.last_active, p.number
 `
 
 type ListWorkbenchParams struct {
@@ -147,6 +164,7 @@ type ListWorkbenchParams struct {
 	Search           string        `json:"search"`
 	Prefix           string        `json:"prefix"`
 	StartedKeys      []string      `json:"started_keys"`
+	Today            pgtype.Date   `json:"today"`
 	Scope            string        `json:"scope"`
 	PageOffset       int32         `json:"page_offset"`
 	PageSize         int32         `json:"page_size"`
@@ -159,6 +177,10 @@ type ListWorkbenchRow struct {
 	StaleCount      int64              `json:"stale_count"`
 	WaitingCount    int64              `json:"waiting_count"`
 	UnassignedCount int64              `json:"unassigned_count"`
+	RiskCount       int64              `json:"risk_count"`
+	OverdueCount    int64              `json:"overdue_count"`
+	DueSoonCount    int64              `json:"due_soon_count"`
+	TroubleCount    int64              `json:"trouble_count"`
 	OldestWait      pgtype.Timestamptz `json:"oldest_wait"`
 	Total           int64              `json:"total"`
 	GeneratedAt     pgtype.Timestamptz `json:"generated_at"`
@@ -175,6 +197,9 @@ type ListWorkbenchRow struct {
 	Reason          string             `json:"reason"`
 	Mentioned       bool               `json:"mentioned"`
 	Review          bool               `json:"review"`
+	Overdue         bool               `json:"overdue"`
+	DueSoon         bool               `json:"due_soon"`
+	Trouble         bool               `json:"trouble"`
 	Stale           bool               `json:"stale"`
 	WaitingSince    pgtype.Timestamptz `json:"waiting_since"`
 	LastActive      pgtype.Timestamptz `json:"last_active"`
@@ -194,6 +219,7 @@ func (q *Queries) ListWorkbench(ctx context.Context, arg ListWorkbenchParams) ([
 		arg.Search,
 		arg.Prefix,
 		arg.StartedKeys,
+		arg.Today,
 		arg.Scope,
 		arg.PageOffset,
 		arg.PageSize,
@@ -212,6 +238,10 @@ func (q *Queries) ListWorkbench(ctx context.Context, arg ListWorkbenchParams) ([
 			&i.StaleCount,
 			&i.WaitingCount,
 			&i.UnassignedCount,
+			&i.RiskCount,
+			&i.OverdueCount,
+			&i.DueSoonCount,
+			&i.TroubleCount,
 			&i.OldestWait,
 			&i.Total,
 			&i.GeneratedAt,
@@ -228,6 +258,9 @@ func (q *Queries) ListWorkbench(ctx context.Context, arg ListWorkbenchParams) ([
 			&i.Reason,
 			&i.Mentioned,
 			&i.Review,
+			&i.Overdue,
+			&i.DueSoon,
+			&i.Trouble,
 			&i.Stale,
 			&i.WaitingSince,
 			&i.LastActive,

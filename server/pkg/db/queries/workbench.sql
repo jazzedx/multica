@@ -85,16 +85,27 @@ WITH facts AS MATERIALIZED (
            s.reason = 'none' AND s.status = ANY(sqlc.arg('started_keys')::text[])
                AND s.last_active <= now() - interval '48 hours' AS stale
     FROM signals s
+), alerts AS (
+    SELECT t.*,
+           -- A single open issue can need attention for more than one reason.
+           COALESCE(t.due_date < sqlc.arg('today')::date, false) AS overdue,
+           COALESCE(t.due_date BETWEEN sqlc.arg('today')::date AND sqlc.arg('today')::date + 1, false) AS due_soon,
+           (t.blocked OR t.run_state = 'failed') IS TRUE AS trouble
+    FROM timed t
 ), ranked AS MATERIALIZED (
     SELECT t.*,
+           CASE WHEN sqlc.arg('scope')::text = 'risk' THEN
+               CASE WHEN t.overdue THEN 0 WHEN t.trouble THEN 1 ELSE 2 END
+               ELSE 0 END AS urgency,
            CASE sqlc.arg('scope')::text
+               WHEN 'risk' THEN t.overdue OR t.due_soon OR t.trouble
                WHEN 'mine' THEN t.mine
                WHEN 'review' THEN t.review
                WHEN 'waiting' THEN t.waiting_since < now() - interval '24 hours'
                WHEN 'stale' THEN t.stale
                WHEN 'unassigned' THEN t.assignee_id IS NULL
                ELSE true END AS matches
-    FROM timed t
+    FROM alerts t
 ), totals AS (
     SELECT count(*) AS open_count,
            count(*) FILTER (WHERE r.mine) AS mine_count,
@@ -102,12 +113,16 @@ WITH facts AS MATERIALIZED (
            count(*) FILTER (WHERE r.stale) AS stale_count,
            count(*) FILTER (WHERE r.waiting_since < now() - interval '24 hours') AS waiting_count,
            count(*) FILTER (WHERE r.assignee_id IS NULL) AS unassigned_count,
+           count(*) FILTER (WHERE r.overdue OR r.due_soon OR r.trouble) AS risk_count,
+           count(*) FILTER (WHERE r.overdue) AS overdue_count,
+           count(*) FILTER (WHERE r.due_soon) AS due_soon_count,
+           count(*) FILTER (WHERE r.trouble) AS trouble_count,
            min(r.waiting_since)::timestamptz AS oldest_wait,
            count(*) FILTER (WHERE r.matches) AS total
     FROM ranked r
 ), page AS (
     SELECT r.* FROM ranked r WHERE r.matches
-    ORDER BY r.waiting_since, r.mentioned DESC, r.due_date, r.last_active, r.number
+    ORDER BY r.urgency, r.waiting_since, r.mentioned DESC, r.due_date, r.last_active, r.number
     LIMIT sqlc.arg('page_size')::int OFFSET sqlc.arg('page_offset')::int
 )
 SELECT totals.*, now()::timestamptz AS generated_at, i.id, i.number, i.title, i.status,
@@ -115,6 +130,8 @@ SELECT totals.*, now()::timestamptz AS generated_at, i.id, i.number, i.title, i.
        parent.number AS parent_number, parent.title AS parent_title,
        COALESCE(p.reason, 'none')::text AS reason, COALESCE(p.mentioned, false)::bool AS mentioned,
        COALESCE(p.review, false)::bool AS review,
+       COALESCE(p.overdue, false)::bool AS overdue, COALESCE(p.due_soon, false)::bool AS due_soon,
+       COALESCE(p.trouble, false)::bool AS trouble,
        COALESCE(p.stale, false)::bool AS stale, p.waiting_since::timestamptz AS waiting_since,
        p.last_active::timestamptz AS last_active
 FROM totals
@@ -122,4 +139,4 @@ LEFT JOIN page p ON true
 LEFT JOIN issue i ON i.id = p.id
 LEFT JOIN issue parent ON parent.id = p.parent_issue_id AND parent.workspace_id = i.workspace_id
   AND (sqlc.narg('hidden_project_ids')::uuid[] IS NULL OR NOT (COALESCE(parent.project_id, '00000000-0000-0000-0000-000000000000'::uuid) = ANY(sqlc.narg('hidden_project_ids')::uuid[])))
-ORDER BY p.waiting_since, p.mentioned DESC, p.due_date, p.last_active, p.number;
+ORDER BY p.urgency, p.waiting_since, p.mentioned DESC, p.due_date, p.last_active, p.number;

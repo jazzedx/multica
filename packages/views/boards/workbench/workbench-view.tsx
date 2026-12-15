@@ -10,7 +10,7 @@ import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries"
 import { projectListOptions } from "@multica/core/projects/queries";
 import {
   workbenchOptions,
-  workbenchScopes,
+  primaryWorkbenchScopes,
   workbenchOwners,
   workbenchKeys,
   type WorkbenchIssue,
@@ -32,6 +32,7 @@ import { useDebouncedValue } from "../../common/use-debounced-value";
 import { TablePager } from "../../common/table-pager";
 import { SegmentedToggle } from "../../common/segmented-toggle";
 import { useNavigation } from "../../navigation";
+import { useBoardDay } from "../use-board-day";
 import { useBoardsT } from "../i18n";
 import type { BoardHeaderSyncState } from "../board-header-sync";
 import { columnIdForStatus } from "../task-board/columns";
@@ -43,6 +44,7 @@ import { parseWorkbenchView, workbenchSearch, type WorkbenchViewFilter } from ".
 type Sync = (next: BoardHeaderSyncState | null) => void;
 export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
   const { t } = useBoardsT();
+  const { today, refresh: refreshDay } = useBoardDay();
   const navigation = useNavigation();
   const paths = useWorkspacePaths();
   const wsId = useWorkspaceId();
@@ -75,15 +77,16 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
     workbenchOptions(wsId, userId ?? "", {
       ...filters,
       search: phrase,
+      today,
       offset: (page - 1) * pageSize,
       limit: pageSize,
     }),
   );
   const data = query.data;
-  const refresh = useCallback(
-    () => client.refetchQueries({ queryKey: workbenchKeys.all(wsId), type: "active" }),
-    [client, wsId],
-  );
+  const refresh = useCallback(() => {
+    refreshDay();
+    void client.refetchQueries({ queryKey: workbenchKeys.all(wsId), type: "active" });
+  }, [client, wsId, refreshDay]);
   useEffect(() => {
     onHeaderSync(
       !data ? null : { updatedAt: query.dataUpdatedAt, syncing: query.isFetching, onRefresh: refresh },
@@ -126,7 +129,7 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
         role="group"
         aria-label={t(($) => $.workbench.filters)}
       >
-        {workbenchScopes.map((key) => {
+        {primaryWorkbenchScopes.map((key) => {
           const n = data?.counts[key];
           const label = t(($) => $.workbench.scopes[key]);
           return (
@@ -160,6 +163,44 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
           );
         })}
       </div>
+      {data &&
+      data.counts.risk !== undefined &&
+      data.counts.overdue !== undefined &&
+      data.counts.due_soon !== undefined &&
+      data.counts.trouble !== undefined ? (
+        <button
+          type="button"
+          aria-pressed={scope === "risk"}
+          onClick={() => setFilters({ scope: scope === "risk" ? "all" : "risk" })}
+          className={cn(
+            "flex w-full flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-3 py-2 text-left text-caption tabular-nums hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring",
+            scope === "risk" ? "border-warning/60 bg-warning/5" : "bg-card",
+          )}
+        >
+          <span className="flex items-center gap-1.5 font-semibold">
+            {data.counts.risk ? (
+              <TriangleAlert className="size-3.5 text-warning" aria-hidden />
+            ) : (
+              <CheckCheck className="size-3.5 text-success" aria-hidden />
+            )}
+            {t(($) => $.workbench.scopes.risk)} {data.counts.risk}
+          </span>
+          <span className="order-last flex w-full flex-wrap gap-x-3 gap-y-0.5 text-muted-foreground @xl:order-none @xl:w-auto">
+            <span className={cn(data.counts.overdue > 0 && "text-destructive")}>
+              {t(($) => $.workbench.overdue)} {data.counts.overdue}
+            </span>
+            <span>
+              {t(($) => $.workbench.soon)} {data.counts.due_soon}
+            </span>
+            <span>
+              {t(($) => $.workbench.trouble)} {data.counts.trouble}
+            </span>
+          </span>
+          <span className="ml-auto text-brand">
+            {scope === "risk" ? t(($) => $.workbench.all_open) : t(($) => $.workbench.inspect)}
+          </span>
+        </button>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <SegmentedToggle
           size="board"

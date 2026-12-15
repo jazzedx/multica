@@ -139,3 +139,45 @@ test("a late claim cannot overwrite the member who already took the task", async
     await api.deleteWorkspace();
   }
 });
+
+test("deadline warnings follow the viewer's midnight and exclude resolved tasks", async ({ page }) => {
+  const api = new TestApiClient();
+  const run = "risk-" + Date.now();
+  const { user } = await api.login(run + "@localhost", "Duty reviewer");
+  const workspace = await api.ensureWorkspace("Risk QA", run);
+  await api.markUserOnboarded();
+  const db = new pg.Client(process.env.DATABASE_URL);
+  await db.connect();
+  try {
+    await db.query('UPDATE "user" SET timezone = $1 WHERE id=$2', ["Asia/Shanghai", user.id]);
+    await api.createIssue("End of the month", { status: "in_progress", due_date: "2028-02-28" });
+    await api.createIssue("Check leap day", { status: "todo", due_date: "2028-02-29" });
+    await api.createIssue("Start next month", { status: "todo", due_date: "2028-03-01" });
+    await api.createIssue("Archived item", { status: "done", due_date: "2028-02-25" });
+    await page.addInitScript((token) => {
+      localStorage.setItem("multica_token", token!);
+      localStorage.setItem("multica:chat:isOpen", "false");
+    }, api.getToken());
+    await page.clock.install({ time: new Date("2028-02-28T15:59:30Z") });
+    await page.goto("/" + workspace.slug + "/boards?view=workbench");
+    const warning = page.getByRole("button", { name: /At risk 2 Overdue 0 Due today or tomorrow 2/ });
+    await expect(warning).toBeVisible({ timeout: 20000 });
+    await warning.click();
+    const tasks = page.getByRole("region", { name: "At risk" });
+    await expect(tasks.getByRole("listitem")).toHaveCount(2);
+    await expect(tasks).not.toContainText("Archived item");
+    await page.clock.fastForward(31000);
+    await expect(
+      page.getByRole("button", { name: /At risk 3 Overdue 1 Due today or tomorrow 2/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(tasks.getByRole("listitem")).toHaveCount(3);
+    await expect(tasks).toContainText("Overdue · 2028-02-28");
+    await expect(tasks).toContainText("Start next month");
+    await page.reload();
+    await expect(tasks.getByRole("listitem")).toHaveCount(3);
+  } finally {
+    await db.end();
+    await api.cleanup();
+    await api.deleteWorkspace();
+  }
+});

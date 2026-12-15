@@ -685,7 +685,8 @@
       "waiting": "Waiting over 24h",
       "unassigned": "Unassigned",
       "stale": "Inactive for 2d",
-      "all": "All open"
+      "all": "All open",
+      "risk": "At risk"
     },
     "hints": {
       "mine": "My assignments, unread mentions, reviews and issues that need my attention.",
@@ -693,7 +694,8 @@
       "waiting": "Longest waits first. Scheduled and active runs do not count as waiting.",
       "unassigned": "Open tasks without a member, agent or squad assigned.",
       "stale": "In progress, inactive for 48 hours, with no known wait or active run.",
-      "all": "Manual, delegated and unassigned tasks. Filters may overlap."
+      "all": "Manual, delegated and unassigned tasks. Filters may overlap.",
+      "risk": "Each task appears once. Overdue, blocked and failed work comes first."
     },
     "empty": {
       "mine": "You’re all caught up",
@@ -701,7 +703,8 @@
       "waiting": "No tasks have waited over 24 hours",
       "unassigned": "Every open task has an owner",
       "stale": "No inactive tasks to follow up",
-      "all": "No open tasks"
+      "all": "No open tasks",
+      "risk": "No deadlines at risk or work in trouble"
     },
     "no_matches": "No tasks match these filters",
     "unknown": "Owner unavailable",
@@ -774,6 +777,12 @@
     "workflow_error": "Workflow or project data unavailable. Showing visible tasks together.",
     "claim": "Claim task",
     "assignee": "Owner {{name}}",
-    "unavailable": "This task has changed or is unavailable. Please reopen it."
+    "unavailable": "This task has changed or is unavailable. Please reopen it.",
+    "overdue": "Overdue",
+    "soon": "Due today or tomorrow",
+    "trouble": "Blocked or failed",
+    "inspect": "View tasks",
+    "late_date": "Overdue · {{day}}",
+    "near_date": "Due soon · {{day}}"
   }
 }

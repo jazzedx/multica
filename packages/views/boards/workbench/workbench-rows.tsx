@@ -165,9 +165,11 @@ export function WorkbenchRows({
                   {action}
                 </button>
                 <span className="block truncate text-muted-foreground">
-                  {item.assignee_type
-                    ? t(($) => $.workbench.types[item.assignee_type!])
-                    : t(($) => $.workbench.types.none)}
+                  {item.trouble && item.reason !== "blocked" && item.reason !== "failed"
+                    ? t(($) => $.workbench.trouble)
+                    : item.assignee_type
+                      ? t(($) => $.workbench.types[item.assignee_type!])
+                      : t(($) => $.workbench.types.none)}
                 </span>
               </div>
               <div className="col-span-full flex flex-wrap items-center justify-between gap-1 text-caption tabular-nums text-muted-foreground @3xl:col-span-1 @3xl:block @3xl:space-y-1">
@@ -175,7 +177,20 @@ export function WorkbenchRows({
                   {waiting ? t(($) => $.workbench.wait, { age }) : t(($) => $.workbench.last, { age })}
                 </span>
                 {item.due_date ? (
-                  <span className="block">{t(($) => $.workbench.due, { day: item.due_date })}</span>
+                  <time
+                    dateTime={item.due_date}
+                    className={cn(
+                      "block",
+                      item.overdue && "font-medium text-destructive",
+                      item.due_soon && "font-medium text-warning",
+                    )}
+                  >
+                    {item.overdue
+                      ? t(($) => $.workbench.late_date, { day: item.due_date })
+                      : item.due_soon
+                        ? t(($) => $.workbench.near_date, { day: item.due_date })
+                        : t(($) => $.workbench.due, { day: item.due_date })}
+                  </time>
                 ) : null}
               </div>
               <AppLink

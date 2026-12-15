@@ -57,7 +57,22 @@ describe("personal workbench", () => {
       q: "%&报表",
     });
   });
+  it("keys dates separately and leaves unknown alerts unknown", async () => {
+    const day = (today: string) =>
+      workbenchOptions("ws", "alice", { ...filter, scope: "risk", today }).queryKey;
+    expect(day("2026-12-14")).not.toEqual(day("2026-12-15"));
+    expect((await load(payload).request).counts.risk).toBeUndefined();
+    const counts = { ...payload.counts, risk: 1, overdue: 1, due_soon: 0, trouble: 1 };
+    const data = await load({
+      ...payload,
+      counts,
+      items: [{ ...payload.items[0], overdue: true, trouble: true }],
+    }).request;
+    expect(data.counts).toEqual(counts);
+    expect(data.items[0]).toMatchObject({ overdue: true, due_soon: false, trouble: true });
+  });
   it.each([
+    { ...payload, counts: { ...payload.counts, risk: -1 } },
     null,
     {},
     { ...payload, counts: {} },

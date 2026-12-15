@@ -4,7 +4,8 @@ import { api, parseWithFallback } from "../api";
 import { workbenchKeys } from "./keys";
 
 export { workbenchKeys } from "./keys";
-export const workbenchScopes = ["mine", "review", "waiting", "unassigned", "stale", "all"] as const;
+export const primaryWorkbenchScopes = ["mine", "review", "waiting", "unassigned", "stale", "all"] as const;
+export const workbenchScopes = [...primaryWorkbenchScopes, "risk"] as const;
 export const workbenchOwners = ["all", "member", "agent"] as const;
 export type WorkbenchScope = (typeof workbenchScopes)[number];
 export type WorkbenchOwner = (typeof workbenchOwners)[number];
@@ -13,6 +14,7 @@ export type WorkbenchFilter = {
   owner: WorkbenchOwner;
   projectId?: string;
   search?: string;
+  today?: string;
   offset: number;
   limit: number;
 };
@@ -33,6 +35,10 @@ const workbenchSchema = z.object({
     unassigned: count,
     stale: count,
     all: count,
+    risk: count.optional(),
+    overdue: count.optional(),
+    due_soon: count.optional(),
+    trouble: count.optional(),
   }),
   total: count,
   items: z.array(
@@ -63,6 +69,9 @@ const workbenchSchema = z.object({
       mentioned: z.boolean().default(false),
       review: z.boolean().default(false),
       stale: z.boolean().default(false),
+      overdue: z.boolean().default(false),
+      due_soon: z.boolean().default(false),
+      trouble: z.boolean().default(false),
       waiting_since: instant.nullish(),
       last_active: instant,
     }),
@@ -78,6 +87,7 @@ export function workbenchOptions(wsId: string, userId: string, filter: Workbench
     limit: String(filter.limit),
     offset: String(filter.offset),
   });
+  if (filter.today) params.set("today", filter.today);
   if (filter.projectId) params.set("project_id", filter.projectId);
   if (filter.search?.trim()) params.set("q", filter.search.trim());
   return queryOptions({

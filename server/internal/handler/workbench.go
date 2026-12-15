@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
@@ -21,6 +22,10 @@ type workbenchCounts struct {
 	Waiting    int64 `json:"waiting"`
 	Stale      int64 `json:"stale"`
 	Unassigned int64 `json:"unassigned"`
+	Risk       int64 `json:"risk"`
+	Overdue    int64 `json:"overdue"`
+	DueSoon    int64 `json:"due_soon"`
+	Trouble    int64 `json:"trouble"`
 }
 
 type workbenchIssue struct {
@@ -37,6 +42,9 @@ type workbenchIssue struct {
 	Reason           string  `json:"reason"`
 	Mentioned        bool    `json:"mentioned"`
 	Review           bool    `json:"review"`
+	Overdue          bool    `json:"overdue"`
+	DueSoon          bool    `json:"due_soon"`
+	Trouble          bool    `json:"trouble"`
 	Stale            bool    `json:"stale"`
 	WaitingSince     *string `json:"waiting_since"`
 	LastActive       string  `json:"last_active"`
@@ -50,7 +58,7 @@ type workbenchResponse struct {
 	Items       []workbenchIssue `json:"items"`
 }
 
-func parseWorkbenchFilters(w http.ResponseWriter, r *http.Request) (db.ListWorkbenchParams, bool) {
+func (h *Handler) parseWorkbenchFilters(w http.ResponseWriter, r *http.Request) (db.ListWorkbenchParams, bool) {
 	q := r.URL.Query()
 	p := db.ListWorkbenchParams{
 		Scope: q.Get("scope"), Owner: q.Get("owner"),
@@ -59,7 +67,7 @@ func parseWorkbenchFilters(w http.ResponseWriter, r *http.Request) (db.ListWorkb
 	switch p.Scope {
 	case "":
 		p.Scope = "mine"
-	case "mine", "all", "unassigned", "review", "waiting", "stale":
+	case "mine", "all", "unassigned", "review", "waiting", "stale", "risk":
 	default:
 		writeError(w, http.StatusBadRequest, "invalid scope")
 		return p, false
@@ -76,6 +84,18 @@ func parseWorkbenchFilters(w http.ResponseWriter, r *http.Request) (db.ListWorkb
 		writeError(w, http.StatusBadRequest, "invalid search")
 		return p, false
 	}
+	// Anchor the whole result to the viewer's calendar day, including
+	// pagination requests that cross a UTC date boundary.
+	day := q.Get("today")
+	if !q.Has("today") {
+		day = dayWindowNow().In(loadViewingLocation(h.resolveViewingTZ(r))).Format(time.DateOnly)
+	}
+	today, err := time.Parse(time.DateOnly, day)
+	if err != nil || today.Year() < 1 {
+		writeError(w, http.StatusBadRequest, "invalid day")
+		return p, false
+	}
+	p.Today = pgtype.Date{Time: today, Valid: true}
 	if q.Has("offset") {
 		num, err := strconv.ParseInt(q.Get("offset"), 10, 32)
 		if err != nil || num < 0 {
@@ -109,7 +129,7 @@ func (h *Handler) ListWorkbench(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, ok := parseWorkbenchFilters(w, r)
+	p, ok := h.parseWorkbenchFilters(w, r)
 	if !ok {
 		return
 	}
@@ -141,7 +161,8 @@ func (h *Handler) ListWorkbench(w http.ResponseWriter, r *http.Request) {
 	response := workbenchResponse{
 		GeneratedAt: timestampToString(first.GeneratedAt), OldestWait: timestampToPtr(first.OldestWait),
 		Counts: workbenchCounts{All: first.OpenCount, Mine: first.MineCount, Review: first.ReviewCount,
-			Waiting: first.WaitingCount, Stale: first.StaleCount, Unassigned: first.UnassignedCount},
+			Waiting: first.WaitingCount, Stale: first.StaleCount, Unassigned: first.UnassignedCount,
+			Risk: first.RiskCount, Overdue: first.OverdueCount, DueSoon: first.DueSoonCount, Trouble: first.TroubleCount},
 		Total: first.Total, Items: make([]workbenchIssue, 0, len(rows)),
 	}
 	for _, row := range rows {
@@ -153,7 +174,8 @@ func (h *Handler) ListWorkbench(w http.ResponseWriter, r *http.Request) {
 			Status: row.Status.String, ProjectID: uuidToPtr(row.ProjectID),
 			AssigneeType: textToPtr(row.AssigneeType), AssigneeID: uuidToPtr(row.AssigneeID),
 			DueDate: dateToPtr(row.DueDate), Reason: row.Reason, Mentioned: row.Mentioned,
-			Review: row.Review, Stale: row.Stale, WaitingSince: timestampToPtr(row.WaitingSince),
+			Review: row.Review, Overdue: row.Overdue, DueSoon: row.DueSoon, Trouble: row.Trouble,
+			Stale: row.Stale, WaitingSince: timestampToPtr(row.WaitingSince),
 			LastActive: timestampToString(row.LastActive),
 		}
 		if row.ParentNumber.Valid {
