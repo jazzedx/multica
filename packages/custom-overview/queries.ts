@@ -191,3 +191,36 @@ export function issueRunsOptions(issueId: string) {
  */
 export { taskMessagesOptions as stageMessagesOptions } from "@multica/core/chat/queries";
 export { taskContextReceiptOptions as stageReceiptOptions } from "@multica/core/agents/queries";
+
+// Board documents are same-origin HTML, separate from the JSON API. Never
+// put a credential in an iframe URL, query key or rendered document.
+export function artifactOptions(wsId: string, viewer: string, src: string) {
+  return queryOptions({
+    queryKey: ["workspaces", wsId, "overview-artifact", viewer, src],
+    enabled: !!wsId && !!viewer,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => {
+      const token = api.getToken();
+      const response = await fetch(src, {
+        mode: "same-origin",
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "error",
+        headers: token ? { Authorization: "Bearer " + token } : {},
+        signal,
+      });
+      const partial = Number(response.headers.get("x-board-warnings")) > 0;
+      if (response.status === 204) return { html: "", partial };
+      if (!response.ok || !response.headers.get("content-type")?.startsWith("text/html")) {
+        throw new Error("Board document unavailable");
+      }
+      const html = await response.text();
+      if (!html.includes('<script id="snapshot" type="application/json">')) {
+        throw new Error("Missing board data");
+      }
+      return { html, partial };
+    },
+  });
+}

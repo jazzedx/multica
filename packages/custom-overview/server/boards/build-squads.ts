@@ -1,6 +1,6 @@
 import type { TaskRow, TimelineRow } from "./api";
 import { MENTION_RE, preview, ts } from "./shared";
-import { byCreatedAsc, type RawWorkspace } from "./workspace";
+import { boardMembers, byCreatedAsc, type RawWorkspace } from "./workspace";
 
 const STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done", "cancelled"];
 const KINDS = ["human", "dispatch", "report", "relay", "self", "system", "failback", "cross"];
@@ -98,11 +98,11 @@ function statusIndex(value: string | null): number {
 }
 
 export function buildSquads(raw: RawWorkspace, generatedAt: Date): SquadsSnapshot {
-  const members = raw.members.slice().sort(byCreatedAsc);
+  const members = boardMembers(raw.members);
   const mIdx = new Map<string, number>();
   members.forEach((member, index) => {
     mIdx.set(member.user_id, index);
-    mIdx.set(member.id, index);
+    for (const alias of member.aliases) mIdx.set(alias, index);
   });
 
   const agents = raw.agents.slice().sort(byCreatedAsc);
@@ -227,12 +227,11 @@ export function buildSquads(raw: RawWorkspace, generatedAt: Date): SquadsSnapsho
     .sort((a, b) => (start(a) ?? 0) - (start(b) ?? 0) || a.id.localeCompare(b.id));
   const rIdx = new Map(ordered.map((run, index) => [run.id, index]));
 
-  const t0 = issues.length
-    ? Math.min(
-        ...ordered.map((run) => start(run) ?? 0),
-        ...issues.map((issue) => ts(issue.created_at) ?? 0),
-      )
-    : Math.floor(generatedAt.getTime() / 1000);
+  // Empty workspaces may still have standalone runs. Avoid spreading large
+  // histories into Math.min, and ignore missing timestamps instead of 1970.
+  let t0 = Math.floor(generatedAt.getTime() / 1000);
+  for (const run of ordered) t0 = Math.min(t0, start(run) ?? t0);
+  for (const issue of issues) t0 = Math.min(t0, ts(issue.created_at) ?? t0);
 
   const reasons = new Map<string, { outcome: unknown; reason: unknown }>();
   for (const issue of issues) {

@@ -2,6 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 import { parseBoardsScope, sessionCookieValue } from "./config";
+import { buildCollab } from "./build-collab";
+import { buildSquads } from "./build-squads";
 import { mergeRawWorkspaces, type RawWorkspace } from "./workspace";
 
 function workspace(id: string, issueId: string): RawWorkspace {
@@ -43,6 +45,27 @@ describe("board scope", () => {
   it("extracts the session cookie from a cookie header", () => {
     expect(sessionCookieValue("theme=dark; multica_auth=abc123; other=x")).toBe("abc123");
     expect(sessionCookieValue("theme=dark")).toBeNull();
+  });
+
+  it("keeps equal issue numbers distinct while joining every membership alias to the same person", () => {
+    const a = workspace("a", "first");
+    const b = workspace("b", "second");
+    a.issues[0]!.assignee_id = "a-member";
+    b.issues[0]!.assignee_id = "b-member";
+    a.issues[0]!.assignee_type = b.issues[0]!.assignee_type = "member";
+    b.issues[0]!.parent_issue_id = "first";
+    const raw = mergeRawWorkspaces([a, b]);
+    const agents = buildCollab(raw, raw.generatedAt);
+    const squads = buildSquads(raw, raw.generatedAt);
+    expect(agents.members).toHaveLength(1);
+    expect(squads.members).toHaveLength(1);
+    expect(agents.issues).toMatchObject([
+      { id: "i1", key: "a-1", assignee: "m0" }, { id: "i2", key: "b-1", assignee: "m0" },
+    ]);
+    expect(squads.issues).toMatchObject([
+      { n: 1, key: "a-1", a: [1, 0] }, { n: 2, key: "b-1", a: [1, 0], par: 1 },
+    ]);
+    expect(b.issues[0]?.number).toBe(1);
   });
 
   it("merges workspace snapshots without dropping entities", () => {

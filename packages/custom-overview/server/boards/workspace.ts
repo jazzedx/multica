@@ -29,6 +29,23 @@ export function byCreatedAsc<T extends { created_at: string }>(a: T, b: T): numb
   return a.created_at.localeCompare(b.created_at);
 }
 
+// A global graph draws one person per user, but either a membership ID or
+// a user ID can appear in an assignment. Preserve every alias and avoid
+// attributing one workspace's role to all of them.
+export function boardMembers(rows: MemberRow[]) {
+  const people = new Map<string, MemberRow & { aliases: string[] }>();
+  for (const row of rows.slice().sort(byCreatedAsc)) {
+    const existing = people.get(row.user_id);
+    if (existing) {
+      existing.aliases.push(row.id);
+      if (existing.role !== row.role) existing.role = null;
+    } else {
+      people.set(row.user_id, { ...row, aliases: [row.id] });
+    }
+  }
+  return [...people.values()];
+}
+
 function uniqueById<T extends { id: string }>(groups: T[][]): T[] {
   const byId = new Map<string, T>();
   for (const group of groups) {
@@ -68,7 +85,11 @@ export function mergeRawWorkspaces(workspaces: RawWorkspace[]): RawWorkspace {
     squadMembers: mergeMaps(workspaces.map((workspace) => workspace.squadMembers)),
     projects: uniqueById(workspaces.map((workspace) => workspace.projects)),
     autopilots,
-    issues: uniqueById(workspaces.map((workspace) => workspace.issues)),
+    // The compact HTML formats use positive integers as local join keys.
+    // Workspace issue numbers can collide. Keep identifiers for display and
+    // allocate unique local keys only for the combined view.
+    issues: uniqueById(workspaces.map((workspace) => workspace.issues))
+      .map((row, index) => ({ ...row, number: index + 1 })),
     timelines: mergeMaps(workspaces.map((workspace) => workspace.timelines)),
     runs: mergeMaps(workspaces.map((workspace) => workspace.runs)),
     generatedAt: new Date(Math.max(...workspaces.map((workspace) => workspace.generatedAt.getTime()))),

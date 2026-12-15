@@ -1,217 +1,137 @@
+import { z } from "zod";
+import { parseWithFallback } from "@multica/core/api/schema";
 import type { BoardsConfig } from "./config";
+import * as schema from "./schemas";
 
-export type MemberRow = {
-  id: string;
-  user_id: string;
-  workspace_id?: string | null;
-  name: string;
-  role?: string | null;
-  created_at: string;
-};
-
-export type AgentRow = {
-  id: string;
-  name: string;
-  description?: string | null;
-  status?: string | null;
-  archived_at?: string | null;
-  avatar_url?: string | null;
-  created_at: string;
-};
-
-export type SquadRow = {
-  id: string;
-  name: string;
-  description?: string | null;
-  handoff_mode?: string | null;
-  leader_id?: string | null;
-  archived_at?: string | null;
-  created_at: string;
-};
-
-export type SquadMemberRow = {
-  member_id: string;
-  member_type?: string | null;
-  role?: string | null;
-};
-
-export type ProjectRow = {
-  id: string;
-  title: string;
-  description?: string | null;
-  status?: string | null;
-  archived_at?: string | null;
-  created_at: string;
-};
-
-export type IssueRow = {
-  id: string;
-  number: number;
-  identifier: string;
-  title: string;
-  status: string;
-  priority?: string | null;
-  assignee_type?: string | null;
-  assignee_id?: string | null;
-  creator_type?: string | null;
-  creator_id?: string | null;
-  requester_id?: string | null;
-  parent_issue_id?: string | null;
-  project_id?: string | null;
-  stage?: number | null;
-  created_at: string;
-  updated_at?: string | null;
-  last_activity_at?: string | null;
-};
-
-export type TimelineRow = {
-  type: string;
-  action?: string | null;
-  id: string;
-  actor_type?: string | null;
-  actor_id?: string | null;
-  actor_name?: string | null;
-  created_at: string;
-  content?: string | null;
-  comment_type?: string | null;
-  source_task_id?: string | null;
-  details?: Record<string, unknown> | null;
-};
-
-export type TaskAttribution = {
-  delegated_from_task_id?: string | null;
-  retry_of_task_id?: string | null;
-  rerun_of_task_id?: string | null;
-  initiator?: { id?: string | null } | null;
-  originator?: { id?: string | null } | null;
-  evidence?: { kind?: string | null; ref_id?: string | null } | null;
-};
-
-export type TaskRow = {
-  id: string;
-  agent_id: string;
-  issue_id?: string | null;
-  squad_id?: string | null;
-  is_leader_task?: boolean | null;
-  kind?: string | null;
-  status: string;
-  attempt?: number | null;
-  wakeup_system_rule?: boolean | null;
-  created_at: string;
-  dispatched_at?: string | null;
-  started_at?: string | null;
-  completed_at?: string | null;
-  failure_reason?: string | null;
-  error?: string | null;
-  trigger_summary?: string | null;
-  cancelled_by?: { name?: string | null } | null;
-  attribution?: TaskAttribution | null;
-};
-
-export type AutopilotRow = { name?: string | null; title?: string | null; status?: string | null };
-export type WorkspaceRow = { id: string; slug?: string | null; name?: string | null };
-
-type PageOf<T> = { issues?: T[]; has_more?: boolean };
+export type MemberRow = z.output<typeof schema.member>;
+export type AgentRow = z.output<typeof schema.agent>;
+export type SquadRow = z.output<typeof schema.squad>;
+export type SquadMemberRow = z.output<typeof schema.seat>;
+export type ProjectRow = z.output<typeof schema.project>;
+export type IssueRow = z.output<typeof schema.issue>;
+export type TimelineRow = z.output<typeof schema.event>;
+export type TaskAttribution = z.output<typeof schema.attribution>;
+export type TaskRow = z.output<typeof schema.task>;
+export type AutopilotRow = z.output<typeof schema.autopilot>;
+export type WorkspaceRow = z.output<typeof schema.workspace>;
 
 export class BoardsApi {
-  constructor(private readonly config: BoardsConfig) {}
+  constructor(
+    private readonly config: BoardsConfig,
+    private readonly warnings: string[] = [],
+  ) {}
 
-  withWorkspace(workspaceId: string): BoardsApi {
-    return new BoardsApi({ ...this.config, workspaceId });
-  }
-
-  private workspaceId(): string {
-    if (!this.config.workspaceId) throw new Error("boards: workspace id required for this endpoint");
-    return this.config.workspaceId;
-  }
-
-  private async request<T>(path: string): Promise<{ data: T; headers: Headers }> {
+  private async request<S extends z.ZodType>(
+    path: string,
+    expected: S,
+  ): Promise<{ data: z.output<S>; headers: Headers }> {
     const headers: Record<string, string> = {};
-    // A self-hosted browser session is forwarded from the incoming request;
-    // bare-metal runs keep using the CLI/env token.
     if (this.config.sessionCookie) headers.Cookie = `multica_auth=${this.config.sessionCookie}`;
     else if (this.config.token) headers.Authorization = `Bearer ${this.config.token}`;
     if (this.config.workspaceId) headers["X-Workspace-ID"] = this.config.workspaceId;
     const res = await fetch(`${this.config.serverUrl}${path}`, {
       headers,
       cache: "no-store",
+      redirect: "error",
+      signal: this.config.signal,
     });
-    if (!res.ok) {
-      const body = await res.text().catch(() => "");
-      throw new Error(`GET ${path} -> ${res.status} ${body.slice(0, 200)}`.trim());
-    }
-    return { data: (await res.json()) as T, headers: res.headers };
+    if (!res.ok) throw new Error(`Board query failed (${res.status})`);
+    const data = parseWithFallback<z.output<S> | null>(await res.json(), expected, null, {
+      endpoint: path.split("?")[0]!,
+      sensitive: true,
+    });
+    if (data === null) throw new Error("Invalid board response");
+    return { data, headers: res.headers };
   }
 
-  private async get<T>(path: string): Promise<T> {
-    return (await this.request<T>(path)).data;
+  private async get<S extends z.ZodType>(path: string, expected: S) {
+    return (await this.request(path, expected)).data;
   }
 
-  workspaces(): Promise<WorkspaceRow[]> {
-    return this.get("/api/workspaces");
+  workspaces() {
+    return this.get("/api/workspaces", schema.workspace.array());
   }
-
-  members(): Promise<MemberRow[]> {
-    return this.get(`/api/workspaces/${encodeURIComponent(this.workspaceId())}/members`);
+  members() {
+    if (!this.config.workspaceId) throw new Error("Missing workspace");
+    return this.get(
+      `/api/workspaces/${encodeURIComponent(this.config.workspaceId)}/members`,
+      schema.member.array(),
+    );
   }
-
-  agents(): Promise<AgentRow[]> {
-    return this.get("/api/agents?include_archived=true");
+  agents() {
+    return this.get("/api/agents?include_archived=true", schema.agent.array());
   }
-
-  squads(): Promise<SquadRow[]> {
-    return this.get("/api/squads");
+  squads() {
+    return this.get("/api/squads", schema.squad.array());
   }
-
-  async squad(id: string): Promise<SquadRow | null> {
+  async squad(id: string) {
     try {
-      return await this.get<SquadRow>(`/api/squads/${id}`);
+      return await this.get(`/api/squads/${encodeURIComponent(id)}`, schema.squad);
     } catch {
+      this.config.signal?.throwIfAborted();
+      this.warnings.push("Squad unavailable");
       return null;
     }
   }
-
-  squadMembers(id: string): Promise<SquadMemberRow[]> {
-    return this.get(`/api/squads/${id}/members`);
+  squadMembers(id: string) {
+    return this.get(`/api/squads/${encodeURIComponent(id)}/members`, schema.seat.array());
   }
-
-  async projects(): Promise<ProjectRow[]> {
-    const page = await this.get<{ projects?: ProjectRow[] }>("/api/projects");
-    return page.projects ?? [];
+  async projects() {
+    return (await this.get("/api/projects", schema.projects)).projects;
   }
-
-  async autopilots(): Promise<AutopilotRow[]> {
-    const page = await this.get<{ autopilots?: AutopilotRow[] }>("/api/autopilots");
-    return page.autopilots ?? [];
+  async autopilots() {
+    return (await this.get("/api/autopilots", schema.autopilots)).autopilots;
   }
 
   async issues(): Promise<IssueRow[]> {
-    const all: IssueRow[] = [];
-    for (let offset = 0; ;) {
-      const page = await this.get<PageOf<IssueRow>>(
-        `/api/issues?limit=100&offset=${offset}&sort=created_at&direction=asc`,
+    const all = new Map<string, IssueRow>();
+    // Current servers supply total. Older servers signalled the next page
+    // with has_more instead. Stop on a repeated page or a moving boundary.
+    const pageSize = 100,
+      maxIssues = 10_000;
+    let offset = 0;
+    while (offset < maxIssues) {
+      const page = await this.get(
+        `/api/issues?limit=${pageSize}&offset=${offset}&sort=created_at&direction=asc`,
+        schema.issuePage,
       );
-      const batch = page.issues ?? [];
-      all.push(...batch);
-      if (!page.has_more || batch.length === 0) break;
-      offset += batch.length;
+      const previous = all.size;
+      for (const row of page.issues) all.set(row.id, row);
+      offset += page.issues.length;
+      const more =
+        page.total !== undefined ? offset < page.total : (page.has_more ?? page.issues.length === pageSize);
+      if (!more || all.size === previous || offset >= maxIssues) {
+        if (more || (page.total !== undefined && all.size < page.total))
+          this.warnings.push("Incomplete issue list");
+        break;
+      }
     }
-    return [...new Map(all.map((issue) => [issue.id, issue])).values()];
+    return [...all.values()];
   }
 
-  timeline(issueId: string): Promise<TimelineRow[]> {
-    return this.get(`/api/issues/${issueId}/timeline`);
+  async timeline(issueId: string) {
+    const { data, headers } = await this.request(
+      `/api/issues/${encodeURIComponent(issueId)}/timeline`,
+      schema.event.array(),
+    );
+    if (headers.get("x-timeline-truncated")) this.warnings.push("Incomplete timeline");
+    return data.filter((row) => !row.deleted_at);
   }
 
-  async agentTasks(agentId: string): Promise<TaskRow[]> {
+  async agentTasks(agentId: string) {
     const out: TaskRow[] = [];
     let before: string | null = null;
-    for (let page = 0; page < 20; page += 1) {
-      const query: string = `/api/agents/${agentId}/tasks?limit=200${before ? `&before=${encodeURIComponent(before)}` : ""}`;
-      const { data, headers }: { data: TaskRow[]; headers: Headers } = await this.request<TaskRow[]>(query);
+    for (let page = 0; page < 20; page++) {
+      const path: string = `/api/agents/${encodeURIComponent(agentId)}/tasks?limit=200${before ? "&before=" + encodeURIComponent(before) : ""}`;
+      const { data, headers } = await this.request(path, schema.task.array());
       out.push(...data);
-      before = headers.get("x-agent-tasks-next-cursor");
-      if (!before || data.length === 0) break;
+      const next = headers.get("x-agent-tasks-next-cursor");
+      if (!next) break;
+      if (before === next || data.length === 0 || page === 19) {
+        this.warnings.push("Incomplete run history");
+        break;
+      }
+      before = next;
     }
     return out;
   }

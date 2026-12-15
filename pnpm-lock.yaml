@@ -628,6 +628,9 @@ importers:
       recharts:
         specifier: 'catalog:'
         version: 3.8.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react-is@19.2.6)(react@19.2.3)(redux@5.0.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.3.6
     devDependencies:
       '@multica/eslint-config':
         specifier: workspace:*

@@ -308,5 +308,8 @@
   "usage_partial_rows": "{{total}} lignes indisponibles ont été exclues.",
   "usage_estimated": "Estimations incluses",
   "usage_incomplete": "Usage sans tarif exclu",
-  "usage_no_price": "Tarif indisponible"
+  "usage_no_price": "Tarif indisponible",
+  "graph_error": "Chargement impossible. Vérifiez votre connexion et vos droits sur l’espace de travail.",
+  "graph_partial": "Seules les données chargées sont affichées. Il manque des éléments.",
+  "graph_empty": "Aucune activité à afficher pour le moment."
 }

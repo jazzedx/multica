@@ -318,5 +318,8 @@
   "usage_partial_rows": "{{total}} 项用量暂时不可用，未计入明细。",
   "usage_estimated": "含按参考价估算的费用",
   "usage_incomplete": "部分缺价，未计入",
-  "usage_no_price": "暂无报价"
+  "usage_no_price": "暂无报价",
+  "graph_error": "暂时无法读取协作记录，请检查登录状态和工作空间权限。",
+  "graph_partial": "部分记录未能加载，图中只显示已读取的内容。",
+  "graph_empty": "当前范围内还没有可显示的记录。"
 }

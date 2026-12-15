@@ -1,55 +1,86 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useAuthStore } from "@multica/core/auth";
+import { useReducedMotion } from "@multica/core/appearance";
+import { useBoardDay } from "@multica/views/boards/use-board-day";
+import { useWorkspaceId } from "@multica/core/hooks";
+import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
+import { useT } from "@multica/views/i18n";
+import { artifactOptions } from "../queries";
 
 interface ArtifactBoardProps {
-  /** Same-origin URL of the original HTML artifact. */
   src: string;
   title: string;
 }
 
-/**
- * The collaboration boards are standalone HTML documents. They fill the
- * viewport the page gives them; each document lays out inside that frame.
- */
 export function ArtifactBoard({ src, title }: ArtifactBoardProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const [loaded, setLoaded] = useState(false);
+  const wsId = useWorkspaceId() ?? "";
+  const viewer = useAuthStore((s) => s.user?.id ?? "");
+  const { calendar, today } = useBoardDay();
+  const still = useReducedMotion();
+  const query = new URLSearchParams({ tz: calendar.timeZone, today, still: still ? "1" : "0" });
+  const board = useQuery(artifactOptions(wsId, viewer, src + "&" + query));
+  const { t } = useT("overview");
 
   const syncTheme = useCallback(() => {
-    const root = frameRef.current?.contentDocument?.documentElement;
-    if (!root) return;
+    // A sandboxed srcDoc has an opaque origin. Send only a colour preference.
     const theme = document.documentElement.classList.contains("dark") ? "dark" : "light";
-    if (root.dataset.theme !== theme) root.dataset.theme = theme;
+    frameRef.current?.contentWindow?.postMessage({ type: "board-theme", theme }, "*");
   }, []);
 
   useEffect(() => {
-    setLoaded(false);
-  }, [src]);
-
-  useEffect(() => {
-    const themeObserver = new MutationObserver(() => syncTheme());
+    const themeObserver = new MutationObserver(syncTheme);
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     return () => themeObserver.disconnect();
   }, [syncTheme]);
 
-  const handleLoad = () => {
-    setLoaded(true);
-    syncTheme();
-  };
-
+  const retry = (
+    <Button size="sm" variant="outline" disabled={board.isFetching} onClick={() => void board.refetch()}>
+      {t(($) => $.retry)}
+    </Button>
+  );
   return (
-    <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border bg-card">
-      {!loaded && <Skeleton className="absolute inset-0 rounded-none" />}
-      <iframe
-        ref={frameRef}
-        src={src}
-        title={title}
-        loading="eager"
-        onLoad={handleLoad}
-        className="block h-full w-full border-0 bg-card"
-      />
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card">
+      {board.isError ? (
+        <div
+          role="alert"
+          className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-body text-muted-foreground"
+        >
+          {t(($) => $.graph_error)}
+          {retry}
+        </div>
+      ) : board.isPending ? (
+        <Skeleton className="absolute inset-0 rounded-none" aria-label={t(($) => $.loading)} />
+      ) : (
+        <>
+          {board.data.partial && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-center gap-2 border-b p-2 text-label text-warning"
+            >
+              {t(($) => $.graph_partial)}
+              {retry}
+            </div>
+          )}
+          {!board.data.html ? (
+            <p className="m-auto text-label text-muted-foreground">{t(($) => $.graph_empty)}</p>
+          ) : (
+            <iframe
+              key={src}
+              ref={frameRef}
+              sandbox="allow-scripts"
+              srcDoc={board.data.html}
+              title={title}
+              onLoad={syncTheme}
+              className="block min-h-0 w-full flex-1 border-0 bg-card"
+            />
+          )}
+        </>
+      )}
     </div>
   );
 }

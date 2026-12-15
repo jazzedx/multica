@@ -1,56 +1,98 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { getBoardPayload } from "@multica/custom-overview/server/boards/store";
+import { calendarInZone } from "@multica/core/calendar";
+import { collectViewerBoard } from "@multica/custom-overview/server/boards/store";
 import { injectSnapshot } from "@multica/custom-overview/server/boards/inject";
 import { parseBoardsScope, sessionCookieValue } from "@multica/custom-overview/server/boards/config";
+import { resolveDevRemoteApiUrl, resolveRemoteApiUrl } from "@/config/runtime-urls";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Board = { file: string; kind: "collab" | "squads" };
+const BOARDS = {
+  "agent-relations": "collab",
+  "squad-roundtable": "squads",
+  "task-river": "squads",
+} as const;
 
-const BOARDS: Record<string, Board> = {
-  "agent-relations": { file: "agent-relations.html", kind: "collab" },
-  "squad-roundtable": { file: "squad-roundtable.html", kind: "squads" },
-  "task-river": { file: "task-river.html", kind: "squads" },
-};
+function isBoard(value: string): value is keyof typeof BOARDS {
+  return Object.hasOwn(BOARDS, value);
+}
 
-async function readArtifact(file: string): Promise<string> {
-  const candidates = [
-    join(process.cwd(), "public", "boards", file),
-    join(process.cwd(), "apps", "web", "public", "boards", file),
-  ];
-  for (const candidate of candidates) {
-    try {
-      return await readFile(candidate, "utf8");
-    } catch {
-      // try the next root
-    }
+async function readArtifact(file: string) {
+  // Use a bounded directory for both the standalone build and the workspace
+  // root. The templates contain no embedded workspace data.
+  try {
+    return await readFile(join(process.cwd(), "board-templates", file), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return readFile(join(process.cwd(), "apps/web/board-templates", file), "utf8");
   }
-  throw new Error(`boards: artifact not found: ${file}`);
 }
 
 export async function GET(
   request: Request,
   context: { params: Promise<{ board: string }> },
 ): Promise<Response> {
-  const { board } = await context.params;
-  const entry = BOARDS[board];
-  if (!entry) return new Response("not found", { status: 404 });
+  const { board: requested } = await context.params;
+  const board = requested.replace(/\.html$/, "");
+  const headers = new Headers({ "cache-control": "private, no-store", "x-content-type-options": "nosniff" });
+  if (!isBoard(board)) return new Response("Not found", { status: 404, headers });
 
+  // Browser views always use the requesting viewer. A missing session must
+  // never fall back to the server operator's CLI profile or a shared token.
+  const auth = request.headers.get("authorization");
+  const token = auth?.match(/^Bearer ([^\s]+)$/i)?.[1] ?? null;
+  const sessionCookie = auth ? null : sessionCookieValue(request.headers.get("cookie"));
+  if (!token && !sessionCookie) return new Response("Sign in required", { status: 401, headers });
   const url = new URL(request.url);
-  const workspaceId = url.searchParams.get("ws");
   const scope = parseBoardsScope(url.searchParams.get("scope"));
-  const sessionCookie = sessionCookieValue(request.headers.get("cookie"));
-  let html = await readArtifact(entry.file);
+  const workspaceId = scope === "global" ? null : url.searchParams.get("ws")?.trim() || null;
+  if (scope === "workspace" && !workspaceId)
+    return new Response("Workspace required", { status: 400, headers });
+
+  const serverUrl =
+    resolveRemoteApiUrl({ REMOTE_API_URL: process.env.MULTICA_BOARDS_SERVER_URL }) ??
+    (process.env.NODE_ENV === "development"
+      ? resolveDevRemoteApiUrl(process.env)
+      : resolveRemoteApiUrl(process.env));
+  if (!serverUrl) return new Response("Board service unavailable", { status: 503, headers });
+
+  const controller = new AbortController();
   try {
-    html = injectSnapshot(html, await getBoardPayload(entry.kind, { workspaceId, scope, sessionCookie }));
-  } catch (error) {
-    // Without an API server or credentials the page keeps the snapshot
-    // embedded at build time instead of failing to render.
-    console.warn("[boards] serving embedded snapshot:", error instanceof Error ? error.message : error);
+    const signal = AbortSignal.any([controller.signal, request.signal, AbortSignal.timeout(60_000)]);
+    const [html, runtime, snapshot] = await Promise.all([
+      readArtifact(board + ".html"),
+      readArtifact("frame.js"),
+      collectViewerBoard(
+        BOARDS[board],
+        { serverUrl, workspaceId, sessionCookie, token, signal, refreshSeconds: 0 },
+        scope,
+      ),
+    ]);
+    headers.set("content-type", "text/html; charset=utf-8");
+    headers.set("x-board-warnings", String(snapshot.meta.warnings.length));
+    headers.set(
+      "content-security-policy",
+      "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'",
+    );
+    if (
+      (board === "task-river" && snapshot.issues.length === 0) ||
+      (!snapshot.issues.length && !snapshot.agents.length && !snapshot.squads.length)
+    ) {
+      return new Response(null, { status: 204, headers });
+    }
+    const tz = url.searchParams.get("tz");
+    const meta = {
+      ...snapshot.meta,
+      time_zone: tz ? calendarInZone(tz).timeZone : undefined,
+      reduce_motion: url.searchParams.get("still") === "1",
+    };
+    const template = html.replace("/* board-runtime */", () => runtime);
+    return new Response(injectSnapshot(template, { ...snapshot, meta }), { headers });
+  } catch {
+    return new Response("Board data unavailable", { status: 502, headers });
+  } finally {
+    controller.abort();
   }
-  return new Response(html, {
-    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
-  });
 }

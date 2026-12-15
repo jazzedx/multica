@@ -10,8 +10,8 @@ export type BoardPayloads = { collab: CollabCompact; squads: SquadsCompact };
 const CONCURRENCY = 6;
 
 export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspace> {
-  const api = new BoardsApi(config);
   const warnings: string[] = [];
+  const api = new BoardsApi(config, warnings);
 
   const [members, agents, squadList, projects, autopilots, issues] = await Promise.all([
     api.members(),
@@ -19,6 +19,7 @@ export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspa
     api.squads(),
     api.projects(),
     api.autopilots().catch((error: unknown) => {
+      config.signal?.throwIfAborted();
       warnings.push(`autopilot list: ${describe(error)}`);
       return [];
     }),
@@ -30,6 +31,7 @@ export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspa
       try {
         return [issue.id, await api.timeline(issue.id)];
       } catch (error) {
+        config.signal?.throwIfAborted();
         warnings.push(`timeline ${issue.identifier}: ${describe(error)}`);
         return [issue.id, []];
       }
@@ -41,6 +43,7 @@ export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspa
     try {
       return await api.agentTasks(agent.id);
     } catch (error) {
+      config.signal?.throwIfAborted();
       warnings.push(`agent tasks ${agent.name}: ${describe(error)}`);
       return [] as TaskRow[];
     }
@@ -77,6 +80,7 @@ export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspa
       try {
         return [squad.id, await api.squadMembers(squad.id)];
       } catch (error) {
+        config.signal?.throwIfAborted();
         warnings.push(`squad members ${squad.name}: ${describe(error)}`);
         return [squad.id, []];
       }
@@ -84,7 +88,7 @@ export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspa
   );
 
   return {
-    workspaceId: members[0]?.workspace_id ?? null,
+    workspaceId: config.workspaceId ?? members[0]?.workspace_id ?? null,
     members,
     agents,
     squads,
@@ -97,6 +101,16 @@ export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspa
     generatedAt: new Date(),
     warnings,
   };
+}
+
+// An interactive request only needs its own visualisation. Never cache
+// one viewer's results for a later request or render an unrelated snapshot.
+export async function collectViewerBoard(
+  kind: keyof BoardPayloads, config: BoardsConfig, scope: BoardsScope,
+) {
+  const raw = scope === "global" ? await collectAllWorkspaces(config) : await collectWorkspace(config);
+  return kind === "collab" ? compactCollab(buildCollab(raw, raw.generatedAt))
+    : compactSquads(buildSquads(raw, raw.generatedAt));
 }
 
 export async function collectBoardPayloads(
