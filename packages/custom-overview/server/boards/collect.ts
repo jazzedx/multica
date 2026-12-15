@@ -1,4 +1,4 @@
-import { BoardsApi, type SquadMemberRow, type SquadRow, type TaskRow, type TimelineRow } from "./api";
+import { BoardsApi, type SquadMemberRow, type SquadRow, type TaskRow } from "./api";
 import { buildCollab, compactCollab, type CollabCompact } from "./build-collab";
 import { buildSquads, compactSquads, type SquadsCompact } from "./build-squads";
 import type { BoardsConfig, BoardsScope } from "./config";
@@ -26,17 +26,7 @@ export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspa
     api.issues(),
   ]);
 
-  const timelines = new Map(
-    await mapLimit(issues, CONCURRENCY, async (issue): Promise<[string, TimelineRow[]]> => {
-      try {
-        return [issue.id, await api.timeline(issue.id)];
-      } catch (error) {
-        config.signal?.throwIfAborted();
-        warnings.push(`timeline ${issue.identifier}: ${describe(error)}`);
-        return [issue.id, []];
-      }
-    }),
-  );
+  const timelines = await api.timelines(issues.map((issue) => issue.id));
 
   const runs = new Map<string, TaskRow>();
   const agentTasks = await mapLimit(agents, CONCURRENCY, async (agent) => {
