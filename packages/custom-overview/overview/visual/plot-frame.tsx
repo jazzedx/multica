@@ -10,11 +10,13 @@ import {
   type ReactNode,
 } from "react";
 import { useReducedMotion } from "@multica/core/appearance";
+import { useTheme } from "@multica/ui/components/common/theme-provider";
 import { Maximize2, Minimize2, Moon, Sun } from "@multica/ui/icons";
 import { useT } from "@multica/views/i18n";
 import { cn } from "@multica/ui/lib/utils";
 
 type PlotId = "overview" | "agents" | "squads" | "tasks" | "usage" | "workload" | "missions";
+type Palette = "day" | "night";
 
 const ExitPlot = createContext<(() => Promise<void>) | null>(null);
 
@@ -90,7 +92,19 @@ export function PlotFrame({
 }) {
   const { t } = useT("overview");
   const ref = useRef<HTMLElement>(null);
-  const [light, setLight] = useState(false);
+  // The canvas follows the app theme. The sun/moon button overrides one panel
+  // until the app theme changes, so switching the theme always re-syncs.
+  const { resolvedTheme } = useTheme();
+  const appPalette: Palette = resolvedTheme === "dark" ? "night" : "day";
+  const [override, setOverride] = useState<Palette | null>(null);
+  const [syncedTheme, setSyncedTheme] = useState(resolvedTheme);
+  if (syncedTheme !== resolvedTheme) {
+    // Reset during render so the stale override never paints a frame.
+    setSyncedTheme(resolvedTheme);
+    setOverride(null);
+  }
+  const palette = override ?? appPalette;
+  const native = palette === appPalette;
   const [expanded, setExpanded] = useState(false);
   const [inPage, setInPage] = useState(false);
   const reduce = useReducedMotion();
@@ -143,7 +157,8 @@ export function PlotFrame({
       data-viz={id}
       popover={inPage ? "manual" : undefined}
       data-expanded={full || undefined}
-      data-palette={light ? "day" : "night"}
+      data-palette={palette}
+      data-native={native || undefined}
       data-still={reduce || undefined}
       className={cn("viz-frame", className)}
       aria-label={title}
@@ -157,10 +172,10 @@ export function PlotFrame({
         {tools && <div className="viz-actions">{tools}</div>}
         <div className="viz-display">
           <PlotButton
-            title={light ? t(($) => $.viz_night) : t(($) => $.viz_day)}
-            onClick={() => setLight((x) => !x)}
+            title={palette === "day" ? t(($) => $.viz_night) : t(($) => $.viz_day)}
+            onClick={() => setOverride(palette === "day" ? "night" : "day")}
           >
-            {light ? <Moon /> : <Sun />}
+            {palette === "day" ? <Moon /> : <Sun />}
           </PlotButton>
           <PlotButton
             title={full ? t(($) => $.viz_collapse) : t(($) => $.viz_expand)}

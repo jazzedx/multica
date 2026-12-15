@@ -1,5 +1,8 @@
-/* Chart pigments stay local to the plots. Either palette works independently
-   of the workspace chrome, including custom workspace themes. */
+/* The canvas follows the app theme by default: in that state (data-native)
+   its surfaces, ink and lines come from the app tokens so plots sit on the
+   same cards as the rest of the page. Chart pigments stay local to the plots,
+   and the fixed day/night surfaces only apply when a panel is switched to
+   the palette opposite the app theme. */
 @layer components {
   .viz-frame {
     --viz-bg: #0c1425;
@@ -51,6 +54,15 @@
     --viz-red: #c93051;
     --viz-pink: #b93288;
     color-scheme: light;
+  }
+  .viz-frame[data-native] {
+    --viz-bg: var(--card);
+    --viz-surface: var(--background);
+    --viz-ink: var(--foreground);
+    --viz-muted: var(--muted-foreground);
+    --viz-dim: var(--muted-foreground);
+    --viz-line: var(--border);
+    background: var(--viz-bg);
   }
   .viz-frame:fullscreen, .viz-frame[popover] {
     position:fixed;
