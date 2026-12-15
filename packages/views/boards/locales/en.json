@@ -552,36 +552,35 @@
     "title": "Delivery board",
     "empty": "No projects to deliver yet.",
     "empty_hint": "Create a project and file tasks into it; the delivery board lists it as one row.",
-    "empty_filtered": "No delivery rows match the current filter.",
+    "empty_filtered": "No projects match the filters.",
     "error": "The delivery board could not load",
     "retry": "Retry",
-    "search_placeholder": "Search project titles",
+    "search_placeholder": "Search project, deliverable or next task",
     "kpi": {
-      "rows": "Delivery rows",
-      "risky": "Needs attention",
-      "blocked": "Blocked or failed",
-      "unlinked": "No tasks",
-      "overdue": "Past due",
-      "tip_blocked": "A task is blocked by unfinished work, or its last run failed",
-      "tip_unlinked": "The project has no tasks, or every task was cancelled",
-      "tip_overdue": "The due date has passed and the project is unfinished; a project with no due date never counts",
-      "scope_hint": "All five cells count the filtered rows, not the whole workspace"
+      "rows": "All projects",
+      "mine": "My reviews",
+      "overdue": "Overdue",
+      "blocked": "Blocked",
+      "group": "Filter projects",
+      "scope_hint": "{{total}} projects · Risks first"
     },
     "columns": {
-      "toggle": "Expand tasks",
-      "title": "Project",
-      "owner": "Owner",
+      "toggle": "Tasks for {{title}}",
+      "title": "Project & risk",
+      "owner": "Owner / due date",
       "plan": "Planned dates",
       "artifact": "Deliverable",
       "target": "Delivered to",
       "category": "Group",
-      "progress": "Progress",
-      "actions": "Actions"
+      "progress": "Tasks completed",
+      "actions": "Actions",
+      "next": "Next step"
     },
     "progress": {
       "caption": "{{done}}/{{total}} done",
       "no_tasks": "No tasks",
-      "aria": "Project progress {{percent}}%"
+      "aria": "Project progress {{percent}}%",
+      "excluded": "No tasks in scope"
     },
     "edit": {
       "button": "Edit",
@@ -605,10 +604,19 @@
       "toolkit": "Toolkit"
     },
     "risk": {
-      "short": "Needs attention",
-      "started_without_task": "Planned to start, no task yet",
-      "overdue": "Past its due date and unfinished",
-      "blocked_or_failed": "A task in it is blocked or failed"
+      "late": "{{days}} days late",
+      "blocked": "{{total}} blocked",
+      "failed": "{{total}} failed",
+      "unknown": "Status unavailable",
+      "cancelled": "Cancelled",
+      "done": "Completed",
+      "all_cancelled": "All tasks cancelled",
+      "unplanned": "No tasks yet",
+      "paused": "Paused",
+      "ongoing": "On track",
+      "late_one_day": "1 day late",
+      "today": "Due today",
+      "tomorrow": "Due tomorrow"
     },
     "drill": {
       "loading": "Loading tasks…",
@@ -616,14 +624,33 @@
       "empty": "This project has no tasks yet",
       "caption": "The project's tasks",
       "running": "· running",
-      "step_progress": "Step progress {{percent}}%"
+      "loaded": "Showing {{shown}} of {{total}} tasks",
+      "more": "Load more",
+      "changed": "Tasks changed while loading. Refresh to see the full list.",
+      "search": "Find a task by title or number",
+      "no_match": "No matching tasks in this project"
     },
     "sync_just_now": "Updated just now",
     "sync_ago": "Updated {{time}} min ago",
     "sync_at": "Updated {{time}}",
     "sync_pending": "Waiting for the first sync",
     "sync_refreshing": "Refreshing…",
-    "sync_auto_hint": "Refreshes delivery data about every {{minutes}} minutes; click to refresh now"
+    "sync_auto_hint": "Refreshes delivery data about every {{minutes}} minutes; click to refresh now",
+    "partial": "Some task details are unavailable. Review and blocker totals may be incomplete.",
+    "unassigned": "Unassigned",
+    "no_due": "No due date",
+    "detail_error": "Could not open this task.",
+    "next": {
+      "mine": "Your review",
+      "review": "Review · {{name}}",
+      "failed": "Check failure · {{name}}",
+      "blocked": "Unblock · {{name}}",
+      "follow": "Follow up · {{name}}",
+      "plan": "Break down tasks",
+      "check": "Check task status",
+      "end": "No pending steps"
+    },
+    "stale": "Refresh failed. Showing the last available snapshot."
   },
   "window": {
     "label": "Collaboration window",

@@ -552,36 +552,35 @@
     "title": "项目交付看板",
     "empty": "当前工作区还没有可交付的项目。",
     "empty_hint": "在项目里建一个项目、挂上任务，交付看板就会以一行呈现它。",
-    "empty_filtered": "当前筛选下没有交付行。",
+    "empty_filtered": "没有符合筛选条件的项目。",
     "error": "交付看板暂时加载失败",
     "retry": "重试",
-    "search_placeholder": "搜索项目标题",
+    "search_placeholder": "搜索项目、交付物或下一步",
     "kpi": {
-      "rows": "交付行",
-      "risky": "需关注",
-      "blocked": "进展阻塞/失败",
-      "unlinked": "未关联任务",
-      "overdue": "计划已逾期",
-      "tip_blocked": "项目内有任务被未完成的前置阻塞，或最近一次运行失败",
-      "tip_unlinked": "项目下没有任务，或任务已全部取消",
-      "tip_overdue": "计划完成日已过且未完成；没有填写计划完成日的不计",
-      "scope_hint": "五格统计当前筛选后的行，不是整个工作区"
+      "rows": "全部项目",
+      "mine": "待我确认",
+      "overdue": "已逾期",
+      "blocked": "被阻塞",
+      "group": "筛选项目",
+      "scope_hint": "{{total}} 个项目 · 风险优先"
     },
     "columns": {
-      "toggle": "展开任务",
-      "title": "项目标题",
-      "owner": "负责人",
+      "toggle": "查看 {{title}} 的任务",
+      "title": "项目与风险",
+      "owner": "负责人 / 截止日",
       "plan": "计划起止",
       "artifact": "交付产物",
       "target": "交付对象",
       "category": "分组",
-      "progress": "项目进展",
-      "actions": "操作"
+      "progress": "完成任务",
+      "actions": "操作",
+      "next": "下一步"
     },
     "progress": {
       "caption": "已完成 {{done}}/{{total}}",
       "no_tasks": "暂无任务",
-      "aria": "项目进展 {{percent}}%"
+      "aria": "项目进展 {{percent}}%",
+      "excluded": "无有效任务"
     },
     "edit": {
       "button": "编辑",
@@ -605,10 +604,19 @@
       "toolkit": "工具包组"
     },
     "risk": {
-      "short": "需关注",
-      "started_without_task": "计划已开始但仍无任务",
-      "overdue": "已过计划完成日且未完成",
-      "blocked_or_failed": "项目内有阻塞或失败的任务"
+      "late": "逾期 {{days}} 天",
+      "blocked": "{{total}} 项被阻塞",
+      "failed": "{{total}} 项运行失败",
+      "unknown": "状态暂不可用",
+      "cancelled": "已取消",
+      "done": "已完成",
+      "all_cancelled": "任务已全部取消",
+      "unplanned": "尚未拆分任务",
+      "paused": "已暂停",
+      "ongoing": "推进中",
+      "late_one_day": "逾期 1 天",
+      "today": "今天到期",
+      "tomorrow": "明天到期"
     },
     "drill": {
       "loading": "正在加载任务…",
@@ -616,14 +624,33 @@
       "empty": "该项目下暂无任务",
       "caption": "项目下的任务",
       "running": "· 运行中",
-      "step_progress": "工序进度 {{percent}}%"
+      "loaded": "已显示 {{shown}} / {{total}} 条任务",
+      "more": "继续加载",
+      "changed": "加载时任务有变化，请刷新查看完整列表。",
+      "search": "搜索本项目全部任务的标题或编号",
+      "no_match": "本项目没有匹配的任务"
     },
     "sync_just_now": "刚刚更新",
     "sync_ago": "{{time}} 分钟前更新",
     "sync_at": "{{time}} 更新",
     "sync_pending": "等待首次同步",
     "sync_refreshing": "正在刷新…",
-    "sync_auto_hint": "约每 {{minutes}} 分钟自动刷新交付数据；点按可立即刷新"
+    "sync_auto_hint": "约每 {{minutes}} 分钟自动刷新交付数据；点按可立即刷新",
+    "partial": "部分任务状态暂不可用，待确认与阻塞项目可能不完整。",
+    "unassigned": "未指派",
+    "no_due": "未设截止日",
+    "detail_error": "暂时无法打开这个任务。",
+    "next": {
+      "mine": "由我确认",
+      "review": "待确认 · {{name}}",
+      "failed": "排查失败 · {{name}}",
+      "blocked": "解除阻塞 · {{name}}",
+      "follow": "跟进 · {{name}}",
+      "plan": "拆分任务",
+      "check": "查看任务状态",
+      "end": "暂无待办"
+    },
+    "stale": "刷新失败，当前显示上次成功读取的数据。"
   },
   "window": {
     "label": "协作快照窗口",

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DeliveryRow, Project } from "@multica/core/types";
@@ -93,10 +93,9 @@ function renderTable(props: Partial<React.ComponentProps<typeof DeliveryTable>> 
       rows={[row()]}
       ctx={ctx}
       canEdit={() => true}
-      expandedIds={new Set()}
+      expandedId={null}
       editingId={null}
       index={null}
-      nowIso="2026-12-15T00:00:00Z"
       onToggle={onToggle}
       onEdit={onEdit}
       onCloseEdit={vi.fn()}
@@ -108,34 +107,43 @@ function renderTable(props: Partial<React.ComponentProps<typeof DeliveryTable>> 
 }
 
 describe("DeliveryTable", () => {
-  it("heads nine columns in the prototype's order", () => {
+  it("puts risks, owners, real task totals and next actions first", () => {
     renderTable();
-    const headers = screen.getAllByRole("columnheader");
-    expect(headers).toHaveLength(9);
-    expect(headers.map((h) => h.textContent)).toEqual([
-      // The first column is the expand gutter; its label is on the button.
-      "",
-      "Project",
-      "Owner",
-      "Planned dates",
-      "Deliverable",
-      "Delivered to",
-      "Group",
-      "Progress",
-      "Actions",
-    ]);
+    for (const label of ["Project & risk", "Owner / due date", "Tasks completed", "Next step"]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    expect(screen.getByText("1/4 done")).toBeInTheDocument();
+    expect(screen.queryByText("Deliverable")).not.toBeInTheDocument();
+    expect(screen.getByText("2026-12-20")).toBeInTheDocument();
   });
 
-  it("still draws a row for a project with no delivery fields, with dashes", () => {
-    renderTable();
-    const cells = screen.getAllByRole("cell");
-    expect(screen.getByText("交付包")).toBeInTheDocument();
-    // Deliverable, delivered-to and group are the three the extension owns.
-    expect(cells.filter((cell) => cell.textContent === "—")).toHaveLength(3);
+  it("opens the exact task from the next step, without expanding the project", async () => {
+    const { onOpenIssue, onToggle } = renderTable({
+      rows: [
+        row({
+          health: {
+            blocked_issues: 0,
+            failed_issues: 0,
+            awaiting_me: 1,
+            next: {
+              id: "id-51",
+              title: "Accept the result",
+              kind: "mine",
+              assignee_type: null,
+              assignee_id: null,
+            },
+          },
+        }),
+      ],
+    });
+    await userEvent.click(screen.getByText("Accept the result"));
+    expect(onOpenIssue).toHaveBeenCalledWith("id-51");
+    expect(onToggle).not.toHaveBeenCalled();
   });
 
-  it("shows the filled fields instead of dashes once they exist", () => {
+  it("reveals the delivery fields on expansion", () => {
     renderTable({
+      expandedId: "p-1",
       rows: [
         row({
           delivery: {
@@ -155,24 +163,25 @@ describe("DeliveryTable", () => {
   });
 
   it("plans from the project's own dates, not from a copy", () => {
-    renderTable();
+    renderTable({ expandedId: "p-1" });
     expect(screen.getByText("12-01 → 12-20")).toBeInTheDocument();
   });
 
   it("reports the expanded state on the toggle and points it at the drill-down", () => {
     renderTable();
-    const toggle = screen.getByRole("button", { name: "Expand tasks" });
+    const toggle = screen.getByRole("button", { name: "Tasks for 交付包" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(toggle).toHaveAttribute("aria-controls", "delivery-drill-p-1");
 
-    renderTable({ expandedIds: new Set(["p-1"]) });
-    const expanded = screen.getAllByRole("button", { name: "Expand tasks" })[1];
+    renderTable({ expandedId: "p-1" });
+    const expanded = screen.getAllByRole("button", { name: "Tasks for 交付包" })[1];
     expect(expanded).toHaveAttribute("aria-expanded", "true");
   });
 
   it("locks the edit action for a row the caller may not write, and never fires it", async () => {
-    const { onEdit } = renderTable({ canEdit: () => false });
-    const locked = screen.getByRole("button", { name: "Only a workspace admin or the project's owner can edit these fields" });
+    const { onEdit } = renderTable({ expandedId: "p-1", canEdit: () => false });
+    const locked = screen.getByRole("button", {
+      name: "Only a workspace admin or the project's owner can edit these fields",
+    });
     expect(locked).toBeDisabled();
     expect(locked).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(locked);
@@ -180,22 +189,21 @@ describe("DeliveryTable", () => {
   });
 
   it("lets an editable row open its editor", async () => {
-    const { onEdit } = renderTable();
+    const { onEdit } = renderTable({ expandedId: "p-1" });
     await userEvent.click(screen.getByRole("button", { name: "Edit delivery fields of 交付包" }));
     expect(onEdit).toHaveBeenCalledWith("p-1");
   });
 
-  it("flags a risky row and explains why in the tooltip", () => {
+  it("shows the exact number of days late without a tooltip", () => {
     renderTable({
       rows: [row({ project: project({ due_date: "2026-12-10" }) })],
     });
-    const chip = screen.getByText("Needs attention");
-    expect(chip).toHaveAttribute("title", "Past its due date and unfinished");
+    expect(screen.getByText("5 days late")).toBeInTheDocument();
   });
 
   it("does not flag a row that trips no rule", () => {
     renderTable();
-    expect(screen.queryByText("Needs attention")).not.toBeInTheDocument();
+    expect(screen.queryByText(/days late/)).not.toBeInTheDocument();
   });
 
   it("renders the owner from the project's lead", () => {
@@ -205,7 +213,7 @@ describe("DeliveryTable", () => {
 
   it("toggles a row from its expand button", async () => {
     const { onToggle } = renderTable();
-    await userEvent.click(screen.getByRole("button", { name: "Expand tasks" }));
+    await userEvent.click(screen.getByRole("button", { name: "Tasks for 交付包" }));
     expect(onToggle).toHaveBeenCalledWith("p-1");
   });
 
@@ -213,7 +221,6 @@ describe("DeliveryTable", () => {
     renderTable({
       rows: [row({ project: project({ lead_type: null, lead_id: null }) })],
     });
-    const table = screen.getByRole("table");
-    expect(within(table).getAllByText("—").length).toBeGreaterThanOrEqual(4);
+    expect(screen.getByText("Unassigned")).toBeInTheDocument();
   });
 });

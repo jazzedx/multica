@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { useWorkspaceId } from "../hooks";
 import { projectKeys } from "../projects/queries";
@@ -25,8 +25,7 @@ export const DELIVERY_DRILLDOWN_LIMIT = 50;
 // A collapsed project is marked stale without an extra network request.
 export const deliveryIssueKeys = {
   all: (wsId: string) => [...deliveryKeys.all(wsId), "issues"] as const,
-  byProject: (wsId: string, projectId: string) =>
-    [...deliveryIssueKeys.all(wsId), projectId] as const,
+  byProject: (wsId: string, projectId: string) => [...deliveryIssueKeys.all(wsId), projectId] as const,
 };
 
 /**
@@ -34,17 +33,23 @@ export const deliveryIssueKeys = {
  * never before: the total table is one request, and prefetching tasks for every
  * row would turn it into one request per project.
  */
-export function projectDeliveryIssuesOptions(wsId: string, projectId: string) {
-  return queryOptions({
-    queryKey: deliveryIssueKeys.byProject(wsId, projectId),
-    queryFn: async () => {
-      const res = await api.listIssues({
+export function projectDeliveryIssuesOptions(wsId: string, projectId: string, search = "") {
+  return infiniteQueryOptions({
+    queryKey: [...deliveryIssueKeys.byProject(wsId, projectId), search.trim()] as const,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      api.listIssues({
+        workspace_id: wsId,
         project_id: projectId,
+        q: search.trim() || undefined,
+        offset: pageParam,
         limit: DELIVERY_DRILLDOWN_LIMIT,
         sort_by: "updated_at",
         sort_direction: "desc",
-      });
-      return res.issues;
+      }),
+    getNextPageParam: ({ issues, total }, _pages, offset) => {
+      const next = offset + issues.length;
+      return issues.length > 0 && next < total ? next : undefined;
     },
   });
 }
@@ -58,10 +63,7 @@ export function useUpdateDeliveryPackage() {
   const qc = useQueryClient();
   const wsId = useWorkspaceId();
   return useMutation({
-    mutationFn: ({
-      projectId,
-      ...fields
-    }: { projectId: string } & UpdateDeliveryFieldsRequest) =>
+    mutationFn: ({ projectId, ...fields }: { projectId: string } & UpdateDeliveryFieldsRequest) =>
       api.updateDeliveryPackage(wsId, projectId, fields),
     onSuccess: (row: DeliveryRow | null, { projectId }) => {
       if (!row) return;

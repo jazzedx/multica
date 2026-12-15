@@ -39,7 +39,7 @@ export function BoardCompactProgress({
           full ? "bg-success" : "bg-brand",
           live && "animate-pulse",
         )}
-        style={{ width: `${full ? 100 : Math.max(clamped, 2)}%` }}
+        style={{ width: `${full ? 100 : clamped}%` }}
       />
     </span>
   );

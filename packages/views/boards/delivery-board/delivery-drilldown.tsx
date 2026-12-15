@@ -1,156 +1,140 @@
 "use client";
 
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { projectDeliveryIssuesOptions } from "@multica/core/delivery/queries";
-import {
-  issueStatusWorkflow,
-  issueWorkflowListOptions,
-  workflowStep,
-} from "@multica/core/issue-workflows/queries";
+import { useMemo, useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { projectDeliveryIssuesOptions } from "@multica/core/delivery";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useActorName } from "@multica/core/workspace/hooks";
-import type { Issue, Project } from "@multica/core/types";
-import { cn } from "@multica/ui/lib/utils";
+import type { Project } from "@multica/core/types";
+import { useDebouncedValue } from "../../common/use-debounced-value";
+import { Input } from "@multica/ui/components/ui/input";
+import { Button } from "@multica/ui/components/ui/button";
 import { useBoardsT } from "../i18n";
 import { BoardStatusIcon } from "../board-issue-link";
 import type { CollaborationIndex } from "../boards-model";
-import { formatWaitSpan, waitMsSince } from "../task-board/task-board-format";
 import { useStatusLabel } from "../../issues/utils/status-label";
-import { orderProjectIssues, workflowStepPercent } from "./delivery-model";
-import { BoardCompactProgress } from "./board-compact-progress";
+import { loadedIssues } from "./delivery-model";
 
-/**
- * A project's tasks, shown under its row when expanded. The list comes from the
- * tasks endpoint, not the collaboration snapshot: the snapshot is a recent
- * window and would silently show a subset as if it were everything. The
- * snapshot is still what supplies run state, so the copy says so when a task is
- * outside it.
- */
 export function DeliveryDrilldown({
   project,
   index,
-  nowIso,
   onOpenIssue,
 }: {
   project: Project;
   index: CollaborationIndex | null;
-  nowIso: string;
-  onOpenIssue: (issue: Issue) => void;
+  onOpenIssue: (id: string) => void;
 }) {
   const { t } = useBoardsT();
   const wsId = useWorkspaceId();
   const statusLabel = useStatusLabel(wsId);
   const { getActorName } = useActorName();
-  const workflowsQuery = useQuery(issueWorkflowListOptions(wsId));
-  const issuesQuery = useQuery(projectDeliveryIssuesOptions(wsId, project.id));
-  // A task's step is read off the project's workflow, which is the same
-  // resolution the task drawer uses — the issue carries no workflow of its own.
-  const workflow = issueStatusWorkflow(workflowsQuery.data, [project], {
-    project_id: project.id,
-  });
+  const [search, setSearch] = useState("");
+  const phrase = useDebouncedValue(search.trim(), 250);
+  const query = useInfiniteQuery(projectDeliveryIssuesOptions(wsId, project.id, phrase));
+  const issues = useMemo(() => loadedIssues(query.data?.pages ?? []), [query.data]);
+  const total = query.data?.pages.at(-1)?.total ?? 0;
+  const changed = !query.hasNextPage && issues.length !== total && !query.isError;
 
-  const issues = useMemo(() => orderProjectIssues(issuesQuery.data ?? []), [issuesQuery.data]);
-
-  if (issuesQuery.isLoading) {
-    return (
-      <div className="px-4 py-3 text-caption text-muted-foreground">
-        {t(($) => $.delivery.drill.loading)}
-      </div>
-    );
-  }
-
-  if (issuesQuery.isError) {
-    return (
-      <div className="px-4 py-3 text-caption text-destructive" role="alert">
-        {t(($) => $.delivery.drill.error)}
-      </div>
-    );
-  }
-
-  if (issues.length === 0) {
-    return (
-      <div className="px-4 py-3 text-caption text-muted-foreground">
-        {t(($) => $.delivery.drill.empty)}
-      </div>
-    );
-  }
+  const loading = query.isLoading || search.trim() !== phrase;
+  const empty = !query.isError && !changed && !issues.length;
+  const allowSearch = !!search || !!phrase || (project.issue_count ?? total) > 10 || total > 10;
 
   return (
-    <table className="w-full min-w-[880px] border-collapse text-caption">
-      <caption className="sr-only">{t(($) => $.delivery.drill.caption)}</caption>
-      <tbody>
-        {issues.map((issue) => {
-          const step = workflowStep(workflow, issue.status);
-          const percent = workflowStepPercent(workflow?.steps ?? [], issue.status);
-          const runs = index?.runsByIssue.get(issue.id) ?? [];
-          const latest = runs[0];
-          const running = !!latest && latest.status === "running";
-          const waitedMs = latest ? waitMsSince(latest.created_at, nowIso) : 0;
-          const assignee =
-            issue.assignee_type && issue.assignee_id
-              ? getActorName(issue.assignee_type, issue.assignee_id)
-              : "—";
-
-          return (
-            <tr
-              key={issue.id}
-              className="border-t border-border/60 align-middle transition-colors hover:bg-surface-hover/50"
-            >
-              <td className="w-8 py-2 pl-4 pr-1">
-                <BoardStatusIcon status={issue.status} />
-              </td>
-              <td className="min-w-0 py-2 pr-3">
-                <button
-                  type="button"
-                  onClick={() => onOpenIssue(issue)}
-                  className="block w-full min-w-0 rounded-input text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span className="block truncate">
-                    <span className="tabular-nums text-muted-foreground">{issue.identifier}</span>{" "}
-                    <span className="text-foreground">{issue.title}</span>
-                  </span>
-                  <span className="mt-0.5 inline-flex items-center gap-1 text-caption text-muted-foreground">
-                    {statusLabel(issue.status)}
-                    {running ? (
-                      <span className="text-brand-ink">{t(($) => $.delivery.drill.running)}</span>
-                    ) : null}
-                  </span>
-                </button>
-              </td>
-              <td className="max-w-32 truncate py-2 pr-3 text-muted-foreground">{assignee}</td>
-              <td className="whitespace-nowrap py-2 pr-3 tabular-nums text-muted-foreground">
-                {latest && waitedMs > 0 ? formatWaitSpan(waitedMs) : "—"}
-              </td>
-              <td className="py-2 pr-3 text-muted-foreground" aria-hidden="true">
-                —
-              </td>
-              <td className="py-2 pr-3 text-muted-foreground" aria-hidden="true">
-                —
-              </td>
-              <td className="py-2 pr-3 text-muted-foreground" aria-hidden="true">
-                —
-              </td>
-              <td className="w-48 py-2 pr-3">
-                <div className="flex flex-col gap-1">
-                  <span className="flex items-baseline gap-1.5">
-                    <span className="tabular-nums text-muted-foreground">{percent}%</span>
-                    <span className={cn("truncate", running && "text-brand-ink")}>
-                      {step ? statusLabel(step.status_key) : statusLabel(issue.status)}
+    <section aria-label={t(($) => $.delivery.drill.caption)} className="border-t border-border/60">
+      {allowSearch ? (
+        <div className="px-4 pt-2">
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            type="search"
+            className="max-w-sm"
+            placeholder={t(($) => $.delivery.drill.search)}
+            aria-label={t(($) => $.delivery.drill.search)}
+          />
+        </div>
+      ) : null}
+      {loading || empty ? (
+        <p role="status" className="px-4 py-3 text-caption text-muted-foreground">
+          {loading
+            ? t(($) => $.delivery.drill.loading)
+            : phrase
+              ? t(($) => $.delivery.drill.no_match)
+              : t(($) => $.delivery.drill.empty)}
+        </p>
+      ) : (
+        <>
+          <ul>
+            {issues.map((issue) => {
+              const latest = index?.runsByIssue.get(issue.id)?.[0];
+              const assignee =
+                issue.assignee_type && issue.assignee_id
+                  ? getActorName(issue.assignee_type, issue.assignee_id)
+                  : t(($) => $.delivery.unassigned);
+              return (
+                <li key={issue.id} className="border-b border-border/60">
+                  <button
+                    type="button"
+                    onClick={() => onOpenIssue(issue.id)}
+                    className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 text-left text-caption hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @2xl:grid-cols-[auto_minmax(0,1fr)_minmax(5rem,18%)_minmax(5rem,15%)] @2xl:gap-x-4 @2xl:px-6"
+                  >
+                    <BoardStatusIcon status={issue.status} />
+                    <span className="min-w-0 break-words">
+                      <span className="mr-2 tabular-nums text-muted-foreground">{issue.identifier}</span>{" "}
+                      <span>{issue.title}</span>
                     </span>
-                  </span>
-                  <BoardCompactProgress
-                    percent={percent}
-                    active={running && percent < 100}
-                    label={t(($) => $.delivery.drill.step_progress, { percent: String(percent) })}
-                  />
-                </div>
-              </td>
-              <td className="w-6 py-2 pr-4" aria-hidden="true" />
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+                    <span className="col-start-2 truncate text-muted-foreground @2xl:col-auto">
+                      {assignee}
+                    </span>
+                    <span className="col-start-3 row-start-1 max-w-32 break-words text-muted-foreground @2xl:col-auto @2xl:row-auto">
+                      {statusLabel(issue.status)}
+                      {latest?.status === "running" &&
+                      issue.status !== "done" &&
+                      issue.status !== "cancelled" ? (
+                        <span className="ml-1 text-brand">{t(($) => $.delivery.drill.running)}</span>
+                      ) : null}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-caption">
+            {query.isError || changed ? (
+              <>
+                <span role="alert" className="text-destructive">
+                  {changed ? t(($) => $.delivery.drill.changed) : t(($) => $.delivery.drill.error)}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={query.isFetching}
+                  onClick={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())}
+                >
+                  {t(($) => $.delivery.retry)}
+                </Button>
+              </>
+            ) : (
+              <>
+                <span role="status" className="tabular-nums text-muted-foreground">
+                  {t(($) => $.delivery.drill.loaded, { shown: issues.length, total })}
+                </span>
+                {query.hasNextPage ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void query.fetchNextPage()}
+                    disabled={query.isFetching}
+                  >
+                    {query.isFetchingNextPage
+                      ? t(($) => $.delivery.drill.loading)
+                      : t(($) => $.delivery.drill.more)}
+                  </Button>
+                ) : null}
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </section>
   );
 }
