@@ -1815,7 +1815,10 @@
     "save_projects": "저장",
     "toast_projects_updated": "프로젝트를 업데이트했습니다",
     "revoke_invitation_confirm": "초대 취소",
-    "remove_member_confirm": "멤버 제거"
+    "remove_member_confirm": "멤버 제거",
+    "service_accounts_title": "Service accounts",
+    "service_accounts_description": "Machine logins for self-hosted cloud, managed in the Self-hosted cloud settings. They take no seat.",
+    "service_account_badge": "Service account"
   },
   "lark": {
     "section_title": "Lark",

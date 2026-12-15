@@ -180,6 +180,31 @@ describe("MembersTab", () => {
     expect(screen.queryByRole("button", { name: "Actions for Ada Lovelace" })).toBeNull();
   });
 
+  it("lists the workspace service account apart, without actions or a seat", () => {
+    data.members = [
+      ...data.members,
+      {
+        ...member("svc-1", "Self-hosted cloud · Acme", "member"),
+        email: "svc-ws-1@service.multica.invalid",
+        kind: "service",
+      },
+    ];
+    renderWithI18n(<MembersTab />);
+
+    expect(screen.getByRole("tab", { name: /Members\s*3/ })).toBeInTheDocument();
+    const group = screen.getByRole("region", { name: "Service accounts" });
+    expect(within(group).getByText("Self-hosted cloud · Acme")).toBeInTheDocument();
+    expect(within(group).getByText("Service account")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Actions for Self-hosted cloud · Acme" }),
+    ).toBeNull();
+    // Searching people never matches the service account.
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search name or email" }), {
+      target: { value: "self-hosted" },
+    });
+    expect(screen.getByText("No members match this search.")).toBeInTheDocument();
+  });
+
   it("filters members by name or email", () => {
     renderWithI18n(<MembersTab />);
     const search = screen.getByRole("searchbox", { name: "Search name or email" });

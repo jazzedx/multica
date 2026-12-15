@@ -1995,7 +1995,10 @@
     "save_projects": "Guardar",
     "toast_projects_updated": "Proyectos actualizados",
     "revoke_invitation_confirm": "Revocar invitación",
-    "remove_member_confirm": "Eliminar miembro"
+    "remove_member_confirm": "Eliminar miembro",
+    "service_accounts_title": "Service accounts",
+    "service_accounts_description": "Machine logins for self-hosted cloud, managed in the Self-hosted cloud settings. They take no seat.",
+    "service_account_badge": "Service account"
   },
   "integrations": {
     "status_connected": "Conectado",

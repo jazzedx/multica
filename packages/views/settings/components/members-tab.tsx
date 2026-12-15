@@ -21,6 +21,7 @@ import {
   X,
 } from "@multica/ui/icons";
 import { ActorAvatar } from "../../common/actor-avatar";
+import { ServiceAccountMembers, useSplitServiceAccountMembers } from "./service-account-members";
 import { AppLink, useOptionalNavigation } from "../../navigation";
 import type {
   Invitation,
@@ -489,7 +490,9 @@ export function MembersTab() {
   const navigation = useOptionalNavigation();
   const memberListQuery = useQuery(memberListOptions(wsId));
   const invitationListQuery = useQuery(invitationListOptions(wsId));
-  const members = memberListQuery.data ?? [];
+  // The workspace service account is not a person: it is listed in its own
+  // group and left out of every count, search and action below.
+  const { members, serviceMembers } = useSplitServiceAccountMembers(memberListQuery.data);
   const invitations = invitationListQuery.data ?? [];
   // An upgrade buys a seat for the invitation, so it waits until both lists
   // have loaded and the invitation is known to be sendable.
@@ -1473,6 +1476,9 @@ export function MembersTab() {
         ) : (
           <ObjectSectionEmpty icon={Link} description={t(($) => $.members.no_share_links)} />
         )}
+        {activeView === "members" ? (
+          <ServiceAccountMembers members={serviceMembers} />
+        ) : null}
       </section>
 
       <Dialog

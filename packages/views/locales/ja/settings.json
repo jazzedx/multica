@@ -1979,7 +1979,10 @@
     "save_projects": "保存",
     "toast_projects_updated": "プロジェクトを更新しました",
     "revoke_invitation_confirm": "招待を取り消す",
-    "remove_member_confirm": "メンバーを削除"
+    "remove_member_confirm": "メンバーを削除",
+    "service_accounts_title": "Service accounts",
+    "service_accounts_description": "Machine logins for self-hosted cloud, managed in the Self-hosted cloud settings. They take no seat.",
+    "service_account_badge": "Service account"
   },
   "integrations": {
     "status_connected": "接続済み",

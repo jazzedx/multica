@@ -1979,7 +1979,10 @@
     "save_projects": "儲存",
     "toast_projects_updated": "已更新可存取的專案",
     "revoke_invitation_confirm": "撤銷邀請",
-    "remove_member_confirm": "移除成員"
+    "remove_member_confirm": "移除成員",
+    "service_accounts_title": "服務帳號",
+    "service_accounts_description": "自託管雲端的機器登入帳號，在「自託管雲端」設定中管理，不佔席位。",
+    "service_account_badge": "服務帳號"
   },
   "integrations": {
     "status_connected": "已連線",
