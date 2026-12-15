@@ -205,7 +205,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
         <MetricTile
           label={t(($) => $.wl_runs)}
           value={String(summary.runs)}
-          hint={summary.success === null ? undefined : `${t(($) => $.wl_success)} ${summary.success}%`}
+          hint={`${t(($) => $.wl_success)} ${summary.success === null ? t(($) => $.wl_no_result) : `${summary.success}%`}`}
         />
         <MetricTile
           label={t(($) => $.wl_tokens)}
@@ -218,6 +218,20 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
           hint={summary.prs_merged > 0 ? t(($) => $.wl_prs, { prs: summary.prs_merged }) : undefined}
         />
       </div>
+
+      {summary.runs > 0 && summary.runs_succeeded !== undefined &&
+        summary.runs_cancelled !== undefined && summary.runs_running !== undefined &&
+        summary.runs_queued !== undefined && (
+        <p className="text-caption text-muted-foreground">
+          {t(($) => $.wl_run_mix, {
+            succeeded: summary.runs_succeeded,
+            failed: summary.runs_failed,
+            cancelledCount: summary.runs_cancelled,
+            running: summary.runs_running,
+            queued: summary.runs_queued,
+          })}
+        </p>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Card className="shadow-none">
@@ -403,8 +417,10 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
                   <td className="px-2 py-2.5 text-right tabular-nums">{row.comments}</td>
                   <td className="px-2 py-2.5 text-right tabular-nums">
                     {row.runs}
-                    {row.runs > 0 && row.success !== null ? (
-                      <span className="ml-1 text-caption text-muted-foreground">{row.success}%</span>
+                    {row.runs > 0 ? (
+                      <span className="ml-1 text-caption text-muted-foreground">
+                        {row.success === null ? t(($) => $.wl_no_result) : `${row.success}%`}
+                      </span>
                     ) : null}
                   </td>
                   <td className="px-2 py-2.5 text-right tabular-nums">{formatTokenCount(row.tokens)}</td>
@@ -465,6 +481,7 @@ function WeeklyReportDialog({
     comments: t(($) => $.wl_comments),
     runs: t(($) => $.wl_runs),
     successRate: t(($) => $.wl_success),
+    noResult: t(($) => $.wl_no_result),
     tokens: t(($) => $.wl_tokens),
     code: t(($) => $.wl_code),
     cost: t(($) => $.wl_cost),

@@ -2389,6 +2389,16 @@ export const DashboardSquadRunTimeListSchema = z.array(DashboardSquadRunTimeSche
 // that predates the endpoint (or a metric that backend did not compute yet)
 // renders an empty board instead of throwing away the whole roster. `avatar_url`
 // is nullable on the wire: members without one are ordinary.
+// Old servers only know the failure count. Missing successes are unknown.
+const workloadRunCounts = {
+  runs: z.number().default(0),
+  runs_failed: z.number().default(0),
+  runs_succeeded: z.number().int().nonnegative().optional().catch(undefined),
+  runs_cancelled: z.number().int().nonnegative().optional().catch(undefined),
+  runs_queued: z.number().int().nonnegative().optional().catch(undefined),
+  runs_running: z.number().int().nonnegative().optional().catch(undefined),
+};
+
 const DashboardWorkloadPersonSchema = z.object({
   member_id: z.string().default(""),
   user_id: z.string().default(""),
@@ -2400,8 +2410,7 @@ const DashboardWorkloadPersonSchema = z.object({
   issues_active: z.number().default(0),
   issues_assigned: z.number().default(0),
   comments: z.number().default(0),
-  runs: z.number().default(0),
-  runs_failed: z.number().default(0),
+  ...workloadRunCounts,
   agents: z.number().default(0),
   run_seconds: z.number().default(0),
   tokens: z.number().default(0),
@@ -2418,8 +2427,7 @@ const DashboardWorkloadTotalsSchema = z.object({
   issues_active: z.number().default(0),
   issues_assigned: z.number().default(0),
   comments: z.number().default(0),
-  runs: z.number().default(0),
-  runs_failed: z.number().default(0),
+  ...workloadRunCounts,
   run_seconds: z.number().default(0),
   tokens: z.number().default(0),
   cost_usd_ticks: z.number().default(0),

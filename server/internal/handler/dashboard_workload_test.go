@@ -278,3 +278,26 @@ func TestDashboardWorkloadSharedChanges(t *testing.T) {
 	add(false, 3, other, two)
 	check(3, 2, 3)
 }
+
+func TestDashboardWorkloadRunOutcomes(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	var agentID, runtimeID string
+	dbfx.QueryRow(t, `SELECT id, runtime_id FROM agent WHERE workspace_id=$1 AND runtime_id IS NOT NULL LIMIT 1`, testWorkspaceID).Scan(&agentID, &runtimeID)
+	when := time.Date(2024, 2, 2, 12, 0, 0, 0, time.UTC)
+	for _, status := range []string{"completed", "completed", "failed", "cancelled", "queued", "running"} {
+		id := dbfx.Issue(t, "Run "+status, testutil.Cols{"requester_user_id": testUserID})
+		dbfx.Task(t, agentID, testutil.Cols{"runtime_id": runtimeID, "issue_id": id, "status": status, "created_at": when})
+	}
+	w := httptest.NewRecorder()
+	testHandler.GetDashboardWorkload(w, newRequest(http.MethodGet, "/api/dashboard/workload?from=2024-02-02T00:00:00Z&to=2024-02-03T00:00:00Z", nil))
+	var data DashboardWorkloadResponse
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &data) != nil {
+		t.Fatalf("response %d %s", w.Code, w.Body.String())
+	}
+	total := data.Totals
+	if total.Runs != 6 || total.RunsSucceeded != 2 || total.RunsFailed != 1 || total.RunsCancelled != 1 || total.RunsQueued != 1 || total.RunsRunning != 1 {
+		t.Errorf("outcomes = %+v", total)
+	}
+}

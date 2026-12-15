@@ -252,6 +252,8 @@
   "wl_done": "完成任务",
   "wl_runs": "智能体运行",
   "wl_success": "成功率",
+  "wl_no_result": "暂无结果",
+  "wl_run_mix": "成功 {{succeeded}} · 失败 {{failed}} · 已取消 {{cancelledCount}} · 运行中 {{running}} · 等待中 {{queued}}",
   "wl_tokens": "Token 用量",
   "wl_lines": "代码行",
   "wl_prs": "{{prs}} 个合并请求",

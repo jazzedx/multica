@@ -54,9 +54,13 @@ type DashboardWorkloadPerson struct {
 	// Comments this member wrote across the workspace in the window.
 	Comments int64 `json:"comments"`
 	// Runs the member's tasks consumed, and the distinct agents that ran them.
-	Runs       int64 `json:"runs"`
-	RunsFailed int64 `json:"runs_failed"`
-	Agents     int64 `json:"agents"`
+	Runs          int64 `json:"runs"`
+	RunsFailed    int64 `json:"runs_failed"`
+	RunsSucceeded int64 `json:"runs_succeeded"`
+	RunsCancelled int64 `json:"runs_cancelled"`
+	RunsQueued    int64 `json:"runs_queued"`
+	RunsRunning   int64 `json:"runs_running"`
+	Agents        int64 `json:"agents"`
 	// Wall-clock seconds the runs occupied.
 	RunSeconds int64 `json:"run_seconds"`
 	// Tokens and cost the runs spent.
@@ -78,6 +82,10 @@ type DashboardWorkloadTotals struct {
 	Comments       int64 `json:"comments"`
 	Runs           int64 `json:"runs"`
 	RunsFailed     int64 `json:"runs_failed"`
+	RunsSucceeded  int64 `json:"runs_succeeded"`
+	RunsCancelled  int64 `json:"runs_cancelled"`
+	RunsQueued     int64 `json:"runs_queued"`
+	RunsRunning    int64 `json:"runs_running"`
 	RunSeconds     int64 `json:"run_seconds"`
 	Tokens         int64 `json:"tokens"`
 	CostUsdTicks   int64 `json:"cost_usd_ticks"`
@@ -166,6 +174,10 @@ runs AS (
     SELECT i.requester_user_id AS user_id,
            count(*) AS n,
            count(*) FILTER (WHERE t.status = 'failed') AS failed,
+           count(*) FILTER (WHERE t.status = 'completed') AS succeeded,
+           count(*) FILTER (WHERE t.status = 'cancelled') AS cancelled,
+           count(*) FILTER (WHERE t.status IN ('queued', 'deferred', 'waiting_local_directory')) AS queued,
+           count(*) FILTER (WHERE t.status IN ('dispatched', 'running')) AS running,
            count(DISTINCT t.agent_id) AS agents,
            COALESCE(sum(EXTRACT(EPOCH FROM (t.completed_at - t.started_at)))
                FILTER (WHERE t.completed_at IS NOT NULL AND t.started_at IS NOT NULL), 0)::bigint AS seconds
@@ -232,6 +244,10 @@ SELECT m.id::text,
        COALESCE(c.n, 0)::bigint,
        COALESCE(r.n, 0)::bigint,
        COALESCE(r.failed, 0)::bigint,
+       COALESCE(r.succeeded, 0)::bigint,
+       COALESCE(r.cancelled, 0)::bigint,
+       COALESCE(r.queued, 0)::bigint,
+       COALESCE(r.running, 0)::bigint,
        COALESCE(r.agents, 0)::bigint,
        COALESCE(r.seconds, 0)::bigint,
        COALESCE(t.tokens, 0)::bigint,
@@ -328,6 +344,10 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 		resp.Totals.Comments += person.Comments
 		resp.Totals.Runs += person.Runs
 		resp.Totals.RunsFailed += person.RunsFailed
+		resp.Totals.RunsSucceeded += person.RunsSucceeded
+		resp.Totals.RunsCancelled += person.RunsCancelled
+		resp.Totals.RunsRunning += person.RunsRunning
+		resp.Totals.RunsQueued += person.RunsQueued
 		resp.Totals.RunSeconds += person.RunSeconds
 		resp.Totals.Tokens += person.Tokens
 		resp.Totals.CostUsdTicks += person.CostUsdTicks
@@ -358,6 +378,10 @@ func (h *Handler) listWorkload(r *http.Request, workspaceID string, since, until
 			&person.Comments,
 			&person.Runs,
 			&person.RunsFailed,
+			&person.RunsSucceeded,
+			&person.RunsCancelled,
+			&person.RunsQueued,
+			&person.RunsRunning,
 			&person.Agents,
 			&person.RunSeconds,
 			&person.Tokens,

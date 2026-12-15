@@ -242,6 +242,8 @@
   "wl_done": "完了",
   "wl_runs": "エージェント実行",
   "wl_success": "成功率",
+  "wl_no_result": "結果なし",
+  "wl_run_mix": "成功 {{succeeded}} · 失敗 {{failed}} · キャンセル {{cancelledCount}} · 実行中 {{running}} · 待機中 {{queued}}",
   "wl_tokens": "トークン",
   "wl_lines": "行数",
   "wl_prs": "マージ済み PR {{prs}} 件",

@@ -1407,6 +1407,10 @@ export interface DashboardWorkloadPerson {
   /** Runs the member's tasks consumed and the distinct agents that ran them. */
   runs: number;
   runs_failed: number;
+  runs_succeeded?: number;
+  runs_cancelled?: number;
+  runs_queued?: number;
+  runs_running?: number;
   agents: number;
   /** Wall-clock seconds the runs occupied. */
   run_seconds: number;
@@ -1428,6 +1432,10 @@ export interface DashboardWorkloadTotals {
   comments: number;
   runs: number;
   runs_failed: number;
+  runs_succeeded?: number;
+  runs_cancelled?: number;
+  runs_queued?: number;
+  runs_running?: number;
   run_seconds: number;
   tokens: number;
   cost_usd_ticks: number;

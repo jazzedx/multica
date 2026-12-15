@@ -35,6 +35,7 @@ export interface WeeklyReportLabels {
   comments: string;
   runs: string;
   successRate: string;
+  noResult: string;
   tokens: string;
   code: string;
   cost: string;
@@ -159,7 +160,7 @@ export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
     { label: labels.kpiMembers, value: String(summary.activeMembers), hint: `${summary.members}` },
     { label: labels.kpiCreated, value: number(summary.issues_created), hint: "" },
     { label: labels.kpiDone, value: number(summary.issues_done), hint: percent(summary.completion) },
-    { label: labels.kpiRuns, value: number(summary.runs), hint: labels.successRate },
+    { label: labels.kpiRuns, value: number(summary.runs), hint: `${labels.successRate} ${summary.success === null ? labels.noResult : percent(summary.success)}` },
     { label: labels.kpiTokens, value: formatTokenCount(summary.tokens), hint: "" },
     { label: labels.kpiLines, value: codeVisible ? number(summary.lines) : "—", hint: "" },
   ];
@@ -229,7 +230,7 @@ export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
         <td class="num">${escapeHtml(percent(row.completion))}</td>
         <td class="num">${number(row.comments)}</td>
         <td class="num">${number(row.runs)}</td>
-        <td class="num">${escapeHtml(percent(row.success))}</td>
+        <td class="num">${escapeHtml(row.success === null ? labels.noResult : percent(row.success))}</td>
         <td class="num">${formatTokenCount(row.tokens)}</td>
         ${codeVisible
           ? `<td class="num">${row.lines > 0 ? `+${number(row.additions)} / −${number(row.deletions)}` : "—"}</td>`
