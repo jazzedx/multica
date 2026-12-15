@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -191,6 +192,157 @@ func TestRevokeRuntimeAccessOnSelfHostedMachine(t *testing.T) {
 	}
 }
 
+// Admins manage who may invoke an agent bound to a self-hosted machine;
+// on a personal computer access stays with the agent owner.
+func TestUpdateAgentInvocationAccessOnSelfHostedMachine(t *testing.T) {
+	e := newSelfHostedManagementEnv(t)
+	agent := func(name, runtimeID string) string {
+		return dbfx.Agent(t, name+" "+uuid.NewString()[:8], runtimeID, testutil.Cols{
+			"workspace_id": e.workspaceID, "owner_id": e.member, "runtime_mode": "local",
+		})
+	}
+	selfHostedAgent := agent("Self-hosted agent", e.serviceRuntime)
+	personalAgent := agent("Personal agent", e.personalRuntime)
+	unboundAgent := dbfx.Agent(t, "Unbound agent "+uuid.NewString()[:8], "", testutil.Cols{
+		"workspace_id": e.workspaceID, "owner_id": e.member, "runtime_mode": "local",
+	})
+
+	update := func(userID, agentID string, want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		req := withURLParam(e.request(userID, http.MethodPut, "/api/agents/"+agentID, map[string]any{
+			"permission_mode":    "public_to",
+			"invocation_targets": []map[string]any{{"target_type": "workspace"}},
+		}), "id", agentID)
+		testHandler.UpdateAgent(w, req)
+		if w.Code != want {
+			t.Fatalf("update access of %s as %s: got %d want %d: %s", agentID, userID, w.Code, want, w.Body.String())
+		}
+	}
+	mode := func(agentID string) string {
+		var m string
+		if err := testPool.QueryRow(context.Background(), `SELECT permission_mode FROM agent WHERE id = $1`, agentID).Scan(&m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+
+	update(e.admin, selfHostedAgent, http.StatusOK)
+	if got := mode(selfHostedAgent); got != "public_to" {
+		t.Fatalf("self-hosted agent permission_mode %s, want public_to", got)
+	}
+	update(e.admin, personalAgent, http.StatusForbidden)
+	update(e.admin, unboundAgent, http.StatusForbidden)
+	if got := mode(personalAgent); got != "private" {
+		t.Fatalf("personal agent permission_mode changed to %s", got)
+	}
+	update(e.member, personalAgent, http.StatusOK)
+}
+
+// An admin's access change is judged on both the runtime the agent leaves
+// and the one it lands on, so one request can neither carry admin-chosen
+// access onto a personal computer nor pull an agent off one with it.
+func TestUpdateAgentInvocationAccessWithRuntimeChange(t *testing.T) {
+	e := newSelfHostedManagementEnv(t)
+	agent := func(name, runtimeID string) string {
+		return dbfx.Agent(t, name+" "+uuid.NewString()[:8], runtimeID, testutil.Cols{
+			"workspace_id": e.workspaceID, "owner_id": e.member, "runtime_mode": "local",
+		})
+	}
+	update := func(agentID, runtimeID string, want int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		req := withURLParam(e.request(e.admin, http.MethodPut, "/api/agents/"+agentID, map[string]any{
+			"runtime_id":         runtimeID,
+			"permission_mode":    "public_to",
+			"invocation_targets": []map[string]any{{"target_type": "workspace"}},
+		}), "id", agentID)
+		testHandler.UpdateAgent(w, req)
+		if w.Code != want {
+			t.Fatalf("move %s to %s with access: got %d want %d: %s", agentID, runtimeID, w.Code, want, w.Body.String())
+		}
+	}
+	state := func(agentID string) (string, string) {
+		var mode, runtimeID string
+		if err := testPool.QueryRow(context.Background(), `SELECT permission_mode, runtime_id::text FROM agent WHERE id = $1`, agentID).Scan(&mode, &runtimeID); err != nil {
+			t.Fatal(err)
+		}
+		return mode, runtimeID
+	}
+
+	leaving := agent("Leaving self-hosted", e.serviceRuntime)
+	update(leaving, e.personalRuntime, http.StatusForbidden)
+	if mode, rt := state(leaving); mode != "private" || rt != e.serviceRuntime {
+		t.Fatalf("rejected update still wrote: mode %s runtime %s", mode, rt)
+	}
+
+	arriving := agent("Arriving self-hosted", e.personalRuntime)
+	update(arriving, e.serviceRuntime, http.StatusForbidden)
+
+	staying := agent("Staying self-hosted", e.serviceRuntime)
+	update(staying, e.overrideRuntime, http.StatusOK)
+	if mode, rt := state(staying); mode != "public_to" || rt != e.overrideRuntime {
+		t.Fatalf("self-hosted move: mode %s runtime %s", mode, rt)
+	}
+}
+
+// The Composio overlay mounts the agent owner's own connection for whoever
+// may invoke the agent, so an agent with an allowlist stays owner-only even
+// on a self-hosted machine, whether or not Composio apps are on. The admin
+// gets a 403 with a machine-readable code the UI can explain.
+func TestAgentInvocationAccessKeepsComposioOverlayWithOwner(t *testing.T) {
+	for _, flagOn := range []bool{true, false} {
+		t.Run(map[bool]string{true: "flag_on", false: "flag_off"}[flagOn], func(t *testing.T) {
+			e := newSelfHostedManagementEnv(t)
+			withComposioMCPAppsFlag(t, testHandler, flagOn)
+			composioAgent := func(name, runtimeID string) string {
+				id := dbfx.Agent(t, name+" "+uuid.NewString()[:8], runtimeID, testutil.Cols{
+					"workspace_id": e.workspaceID, "owner_id": e.member, "runtime_mode": "local",
+				})
+				dbfx.Exec(t, `UPDATE agent SET composio_toolkit_allowlist = ARRAY['github'] WHERE id = $1`, id)
+				return id
+			}
+			selfHostedAgent := composioAgent("Composio agent", e.serviceRuntime)
+			personalAgent := composioAgent("Composio personal agent", e.personalRuntime)
+
+			agent, err := testHandler.Queries.GetAgent(context.Background(), parseUUID(selfHostedAgent))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := testHandler.canSetAgentInvocationAccess(e.request(e.admin, http.MethodPut, "/", nil), agent, agent.RuntimeID); got != agentAccessComposioOwnerOnly {
+				t.Fatalf("admin decision on an agent that mounts its owner's Composio apps: %v", got)
+			}
+			if got := testHandler.canSetAgentInvocationAccess(e.request(e.member, http.MethodPut, "/", nil), agent, agent.RuntimeID); got != agentAccessAllowed {
+				t.Fatalf("agent owner decision: %v", got)
+			}
+
+			update := func(userID, agentID string) (int, map[string]string) {
+				t.Helper()
+				w := httptest.NewRecorder()
+				req := withURLParam(e.request(userID, http.MethodPut, "/api/agents/"+agentID, map[string]any{
+					"permission_mode":    "public_to",
+					"invocation_targets": []map[string]any{{"target_type": "workspace"}},
+				}), "id", agentID)
+				testHandler.UpdateAgent(w, req)
+				var body map[string]string
+				_ = json.Unmarshal(w.Body.Bytes(), &body)
+				return w.Code, body
+			}
+			if code, body := update(e.admin, selfHostedAgent); code != http.StatusForbidden || body["code"] != agentAccessComposioOwnerOnlyCode {
+				t.Fatalf("admin update of a Composio agent on a self-hosted machine: %d %v", code, body)
+			}
+			// On a personal computer the admin is refused for the machine,
+			// not for Composio, so no Composio code.
+			if code, body := update(e.admin, personalAgent); code != http.StatusForbidden || body["code"] != "" {
+				t.Fatalf("admin update of a Composio agent on a personal computer: %d %v", code, body)
+			}
+			if code, body := update(e.member, selfHostedAgent); code != http.StatusOK {
+				t.Fatalf("owner update of own Composio agent: %d %v", code, body)
+			}
+		})
+	}
+}
+
 // Companion CLI tools and local skill import were owner-only on private
 // runtimes; on a self-hosted machine admins manage them too.
 func TestRuntimeToolsAndSkillImportOnSelfHostedMachine(t *testing.T) {
@@ -237,5 +389,25 @@ func TestRuntimeToolsAndSkillImportOnSelfHostedMachine(t *testing.T) {
 	dbfx.Exec(t, `UPDATE agent_runtime SET visibility = 'private' WHERE id = $1`, e.serviceRuntime)
 	if got := importAccess(e.admin, e.serviceRuntime); got != http.StatusNotFound {
 		t.Errorf("admin import from a private self-hosted runtime not shared with them: %d, want 404", got)
+	}
+}
+
+// Owning the runtime does not let a member (or an admin) change access of a
+// teammate's agent on a personal computer.
+func TestAgentInvocationAccessIgnoresRuntimeOwnership(t *testing.T) {
+	e := newSelfHostedManagementEnv(t)
+	adminRuntime := dbfx.Runtime(t, "Admin personal runtime", testutil.Cols{
+		"workspace_id": e.workspaceID, "owner_id": e.admin, "daemon_id": "svc-mgmt-admin-" + uuid.NewString()[:8],
+		"runtime_mode": "local", "visibility": "public",
+	})
+	agentID := dbfx.Agent(t, "Agent on admin runtime "+uuid.NewString()[:8], adminRuntime, testutil.Cols{
+		"workspace_id": e.workspaceID, "owner_id": e.member, "runtime_mode": "local",
+	})
+	agent, err := testHandler.Queries.GetAgent(context.Background(), parseUUID(agentID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if testHandler.canSetAgentInvocationAccess(e.request(e.admin, http.MethodPut, "/", nil), agent, agent.RuntimeID) != agentAccessDenied {
+		t.Fatal("runtime owner changes access of a teammate's agent on a personal computer")
 	}
 }

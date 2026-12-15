@@ -2444,6 +2444,9 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	// agent property a workspace admin may NOT change (only the owner decides
 	// who can run their agent — the overlay uses the owner's own Composio
 	// connection, so admin-authored access would be confusing and unsafe).
+	// Fork exception: admins also decide it for agents on self-hosted
+	// machines without a Composio allowlist (canSetAgentInvocationAccess);
+	// with one they get a 403 carrying agentAccessComposioOwnerOnlyCode.
 	//
 	// Non-owner behaviour: a *real* change is rejected with 403 so the contract
 	// is explicit and matches the owner-only UI (the picker is read-only for
@@ -2457,9 +2460,9 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	invocationAddition := false
 	var resolvedPerm resolvedPermission
 	if permissionTouched {
-		isAgentOwner := h.requestIsUser(r, existing.OwnerID)
+		accessDecision := h.canSetAgentInvocationAccess(r, existing, targetRuntimeID)
 		machine := isMachineCredentialActor(r)
-		if !isAgentOwner || machine {
+		if accessDecision != agentAccessAllowed || machine {
 			changed, permErr := h.permissionInputChangesAgent(r.Context(), existing, req, hasPermissionMode, hasTargets)
 			if permErr != nil {
 				writeError(w, http.StatusInternalServerError, "failed to evaluate invocation permission change")
@@ -2467,6 +2470,10 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 			}
 			if changed && machine {
 				writeError(w, http.StatusForbidden, "access (permission_mode / invocation_targets) can only be changed by a person, not by an agent run")
+				return
+			}
+			if changed && accessDecision == agentAccessComposioOwnerOnly {
+				writeErrorCode(w, http.StatusForbidden, agentAccessComposioOwnerOnlyCode, "this agent uses its owner's connected apps, so only the agent owner can change access (permission_mode / invocation_targets)")
 				return
 			}
 			if changed {
