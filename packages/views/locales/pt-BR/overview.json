@@ -253,6 +253,7 @@
   "wl_runs": "Execuções de agentes",
   "wl_success": "Taxa de sucesso",
   "wl_no_result": "Sem resultado",
+  "wl_success_short": "{{pct}}% ok",
   "wl_run_mix": "Com sucesso {{succeeded}} · Com falha {{failed}} · Canceladas {{cancelledCount}} · Em andamento {{running}} · Aguardando {{queued}}",
   "wl_tokens": "Tokens",
   "wl_lines": "Linhas",

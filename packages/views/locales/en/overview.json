@@ -253,6 +253,7 @@
   "wl_runs": "Agent runs",
   "wl_success": "Success",
   "wl_no_result": "No result",
+  "wl_success_short": "{{pct}}% ok",
   "wl_run_mix": "Succeeded {{succeeded}} · Failed {{failed}} · Cancelled {{cancelledCount}} · Running {{running}} · Waiting {{queued}}",
   "wl_tokens": "Tokens",
   "wl_lines": "Lines",

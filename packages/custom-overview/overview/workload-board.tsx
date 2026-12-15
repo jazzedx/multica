@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "@multica/core/appearance";
-import { MessageSquare, Pin } from "@multica/ui/icons";
+import { Pin, Users } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
@@ -160,7 +160,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
       <Card className="shadow-none">
         <CardHeader className="pb-1">
           <CardTitle className="flex items-center gap-2">
-            <MessageSquare className="size-4 text-muted-foreground" aria-hidden="true" />
+            <Users className="size-4 text-muted-foreground" aria-hidden="true" />
             {t(($) => $.wl_table_title)}
             {summary.prs_merged > 0 && <span className="text-caption text-muted-foreground">
               {t(($) => $.wl_prs, { prs: summary.prs_merged })} {`· +${summary.additions} / −${summary.deletions}`}
@@ -233,7 +233,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
                     {row.runs}
                     {row.runs > 0 ? (
                       <span className="ml-1 text-caption text-muted-foreground">
-                        {row.success === null ? t(($) => $.wl_no_result) : `${row.success}%`}
+                        {row.success === null ? t(($) => $.wl_no_result) : t(($) => $.wl_success_short, { pct: row.success })}
                       </span>
                     ) : null}
                   </td>

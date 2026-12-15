@@ -244,6 +244,7 @@
   "wl_runs": "Запуски агентов",
   "wl_success": "Успех",
   "wl_no_result": "Нет результатов",
+  "wl_success_short": "{{pct}}% ok",
   "wl_run_mix": "Успешно {{succeeded}} · С ошибкой {{failed}} · Отменено {{cancelledCount}} · Выполняется {{running}} · Ожидает {{queued}}",
   "wl_tokens": "Токены",
   "wl_lines": "Строки",

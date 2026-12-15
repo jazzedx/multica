@@ -244,6 +244,7 @@
   "wl_runs": "Exécutions d'agents",
   "wl_success": "Succès",
   "wl_no_result": "Aucun résultat",
+  "wl_success_short": "{{pct}}% ok",
   "wl_run_mix": "Réussies {{succeeded}} · Échecs {{failed}} · Annulées {{cancelledCount}} · En cours {{running}} · En attente {{queued}}",
   "wl_tokens": "Jetons",
   "wl_lines": "Lignes",
