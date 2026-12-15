@@ -436,9 +436,11 @@ describe("RuntimesPage", () => {
       connection: qoder({ configured: true, enabled: true, status: "online" }),
     });
 
+    const agentColumn = screen.getAllByRole("columnheader").indexOf(screen.getByRole("columnheader", { name: "Agents" }));
+    expect(agentColumn).toBeGreaterThanOrEqual(0);
     const machineRow = screen.getByRole("row", { name: /dev-machine\.local/ });
-    expect(within(machineRow).getAllByRole("gridcell")[2]).toHaveTextContent(/^1$/);
+    expect(within(machineRow).getAllByRole("gridcell")[agentColumn]).toHaveTextContent(/^1$/);
     const qoderRow = screen.getByRole("row", { name: /Qoder Cloud Agents/ });
-    expect(within(qoderRow).getAllByRole("gridcell")[2]).toHaveTextContent(/^1$/);
+    expect(within(qoderRow).getAllByRole("gridcell")[agentColumn]).toHaveTextContent(/^1$/);
   });
 });

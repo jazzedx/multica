@@ -286,7 +286,8 @@ describe("MembersTab", () => {
       .getState()
       .setFeatureFlags({ [BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG]: true });
     data.summary = {
-      entitlement: { currentPeriodEnd: "2027-01-04T00:00:00Z" },
+      // The dialog uses the local calendar day. Midnight UTC is Jan 3 in the Americas.
+      entitlement: { currentPeriodEnd: new Date(2027, 0, 4, 12).toISOString() },
       seatCapacity: { used: 3, reserved: 1, purchased: 5 },
     };
     const user = userEvent.setup();
