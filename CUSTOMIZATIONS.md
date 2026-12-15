@@ -512,9 +512,10 @@ Seams in upstream files:
 
 ## packages/custom-delivery-control (CUST-12, oh-my-multica delivery control)
 
-A read-only, high-fidelity delivery-control surface for the second-level R&D
-view. The custom package owns the four-phase track, R&D DAG, candidate gate,
-evidence panel, static demonstration model, Chinese copy and tests. It does not
+A read-only, high-fidelity delivery-control surface matching the requirements
+tab mockup. The custom package owns the four-phase status track, the
+three-step overview flow, the grouped requirement table, the chat-menu jump
+affordance, static demonstration model, Chinese copy and tests. It does not
 write workflow state or call the backend. Multica remains the agent runtime;
 the outer delivery workflow stays deterministic.
 

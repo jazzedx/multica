@@ -15,7 +15,8 @@
     "./copy": "./copy.ts"
   },
   "dependencies": {
-    "@multica/ui": "workspace:*"
+    "@multica/ui": "workspace:*",
+    "@multica/views": "workspace:*"
   },
   "peerDependencies": {
     "react": "catalog:"
