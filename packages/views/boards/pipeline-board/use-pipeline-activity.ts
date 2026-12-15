@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { collaborationOptions } from "@multica/core/collaboration";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -126,15 +126,20 @@ export function usePipelineActivity(filters: PipelineFilterState) {
   const toolCommits = toolRow?.data.summary.commits ?? toolQuery.data?.summary.commits ?? 0;
   const activityPending = activityQueries.some((q) => q.isPending && !q.isError);
 
+  // Query results are fresh objects every render; read them through a ref so
+  // `refetch` keeps one identity and the header sync never sees a new callback.
+  const latest = useRef({ repos, activityQueries, priorQueries, toolQuery, collaborationQuery, needsTool });
+  latest.current = { repos, activityQueries, priorQueries, toolQuery, collaborationQuery, needsTool };
   const refetch = useCallback(async () => {
+    const q = latest.current;
     await Promise.all([
-      repos.refetch(),
-      ...activityQueries.map((q) => q.refetch()),
-      ...priorQueries.map((q) => q.refetch()),
-      ...(needsTool ? [toolQuery.refetch()] : []),
-      collaborationQuery.refetch(),
+      q.repos.refetch(),
+      ...q.activityQueries.map((query) => query.refetch()),
+      ...q.priorQueries.map((query) => query.refetch()),
+      ...(q.needsTool ? [q.toolQuery.refetch()] : []),
+      q.collaborationQuery.refetch(),
     ]);
-  }, [activityQueries, collaborationQuery, priorQueries, repos, toolQuery, needsTool]);
+  }, []);
 
   return {
     tz,
