@@ -674,5 +674,23 @@
     "duration_minutes": "{{minutes}}m",
     "duration_hours": "{{hours}}h {{minutes}}m",
     "duration_days": "{{days}}d {{hours}}h"
+  },
+  "machine_kind": {
+    "kind_label": "Kind",
+    "labels_label": "Labels",
+    "personal": "Personal computer",
+    "self_hosted": "Self-hosted cloud",
+    "group_personal": "Personal computers",
+    "group_self_hosted": "Self-hosted cloud",
+    "automatic": "Automatic ({{kind}})",
+    "source_override": "Set by an admin",
+    "source_service_account": "Signed in with the service account",
+    "no_labels": "No labels",
+    "add_label": "Add label",
+    "label_placeholder": "Label, then Enter",
+    "remove_label": "Remove label {{label}}",
+    "too_many_labels": "A machine can have at most {{max}} labels",
+    "label_too_long": "A label can be at most {{max}} characters",
+    "update_failed": "Couldn't update the machine"
   }
 }

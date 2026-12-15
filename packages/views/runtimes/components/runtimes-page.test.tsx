@@ -213,6 +213,77 @@ describe("RuntimesPage", () => {
     expect(screen.getByText("Claude Managed Agents")).toBeInTheDocument();
   });
 
+  it("groups self-hosted cloud machines apart from personal computers", () => {
+    renderPage({
+      runtimes: [
+        makeRuntime(),
+        makeRuntime({
+          id: "rt-hosted",
+          daemon_id: "daemon-hosted",
+          name: "Claude (ci-runner)",
+          device_info: "ci-runner",
+          owner_id: "user-2",
+          visibility: "public",
+          machine: { kind: "self_hosted", kind_source: "override", labels: ["gpu"] },
+        }),
+      ],
+    });
+
+    expect(screen.queryByText("Machines")).toBeNull();
+    const personal = screen.getByText("Personal computers");
+    // Group header plus the row badge.
+    const selfHosted = screen.getAllByText("Self-hosted cloud");
+    expect(selfHosted).toHaveLength(2);
+    const hosted = screen.getByText("ci-runner");
+    const laptop = screen.getByText("dev-machine.local");
+    const follows = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(selfHosted[0]!, hosted)).toBe(true);
+    expect(follows(hosted, personal)).toBe(true);
+    expect(follows(personal, laptop)).toBe(true);
+    expect(screen.getByText("gpu")).toBeInTheDocument();
+  });
+
+  it("keeps the generic machines title while it holds vendor-hosted machines", () => {
+    renderPage({
+      runtimes: [
+        makeRuntime(),
+        makeRuntime({
+          id: "rt-vendor",
+          daemon_id: "daemon-vendor",
+          runtime_mode: "cloud",
+          name: "Vendor agent",
+          device_info: "vendor-host",
+        }),
+        makeRuntime({
+          id: "rt-hosted",
+          daemon_id: "daemon-hosted",
+          name: "Claude (ci-runner)",
+          device_info: "ci-runner",
+          visibility: "public",
+          machine: { kind: "self_hosted", kind_source: "override", labels: [] },
+        }),
+      ],
+    });
+
+    expect(screen.getByText("Machines")).toBeInTheDocument();
+    expect(screen.queryByText("Personal computers")).toBeNull();
+  });
+
+  it("drops the empty machines group when every machine is self-hosted", () => {
+    renderPage({
+      runtimes: [
+        makeRuntime({
+          machine: { kind: "self_hosted", kind_source: "override", labels: [] },
+        }),
+      ],
+    });
+
+    expect(screen.getAllByText("Self-hosted cloud").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Personal computers")).toBeNull();
+    expect(screen.queryByText("Machines")).toBeNull();
+  });
+
   it("shows each machine's daemon CLI version", () => {
     renderPage({
       runtimes: [

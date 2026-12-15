@@ -22,7 +22,7 @@ const TEST_RESOURCES = {
 const WS = "ws-test";
 
 const { apiMock, navigationMock } = vi.hoisted(() => ({
-  apiMock: { deleteRuntime: vi.fn() },
+  apiMock: { deleteRuntime: vi.fn(), updateWorkspaceMachine: vi.fn() },
   navigationMock: { push: vi.fn(), replace: vi.fn() },
 }));
 
@@ -173,6 +173,8 @@ function renderPage({
 describe("RuntimeDetailPage", () => {
   beforeEach(() => {
     apiMock.deleteRuntime.mockReset();
+    apiMock.updateWorkspaceMachine.mockReset();
+    apiMock.updateWorkspaceMachine.mockResolvedValue({});
     navigationMock.replace.mockReset();
   });
 
@@ -244,6 +246,57 @@ describe("RuntimeDetailPage", () => {
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Rename machine" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Rename machine dialog");
+  });
+
+  describe("machine kind and labels", () => {
+    const hosted = (ownerId: string) =>
+      makeRuntime({
+        id: "rt-hosted",
+        daemon_id: "daemon-hosted",
+        name: "Claude (ci-runner)",
+        device_info: "ci-runner",
+        owner_id: ownerId,
+        visibility: "public",
+        machine: { kind: "self_hosted", kind_source: "override", labels: ["ci"] },
+      });
+
+    it("shows kind and labels read-only to a member who does not own the machine", () => {
+      renderPage({ runtimeId: "rt-hosted", runtimes: [hosted("user-2")], role: "member" });
+
+      expect(screen.getByText("Kind")).toBeInTheDocument();
+      expect(screen.getByText(/Set by an admin/)).toBeInTheDocument();
+      expect(screen.getAllByText("Self-hosted cloud").length).toBeGreaterThan(0);
+      expect(screen.getByText("ci")).toBeInTheDocument();
+      expect(screen.queryByRole("combobox", { name: "Kind" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Add label" })).toBeNull();
+    });
+
+    it("lets the machine's owner edit labels but not the kind", async () => {
+      renderPage({ runtimeId: "rt-hosted", runtimes: [hosted("user-1")], role: "member" });
+
+      expect(screen.queryByRole("combobox", { name: "Kind" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Add label" }));
+      const input = screen.getByRole("textbox", { name: "Add label" });
+      fireEvent.change(input, { target: { value: " gpu " } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      await waitFor(() =>
+        expect(apiMock.updateWorkspaceMachine).toHaveBeenCalledWith("ws-test", "daemon-hosted", {
+          labels: ["ci", "gpu"],
+        }),
+      );
+    });
+
+    it("gives admins the kind picker and label removal", async () => {
+      renderPage({ runtimeId: "rt-hosted", runtimes: [hosted("user-2")], role: "admin" });
+
+      expect(screen.getByRole("combobox", { name: "Kind" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Remove label ci" }));
+      await waitFor(() =>
+        expect(apiMock.updateWorkspaceMachine).toHaveBeenCalledWith("ws-test", "daemon-hosted", {
+          labels: [],
+        }),
+      );
+    });
   });
 
   it("shows not-found in the body under the same breadcrumb", () => {

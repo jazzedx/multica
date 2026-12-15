@@ -104,9 +104,11 @@ import {
 } from "./pending-runtime";
 import {
   buildRuntimeMachines,
+  partitionMachinesByKind,
   runtimeRowLabel,
   type RuntimeMachine,
 } from "./runtime-machines";
+import { MachineKindBadge, MachineLabelChips } from "./machine-kind";
 import {
   HealthIcon,
   ProviderIconStack,
@@ -420,7 +422,7 @@ export function RuntimesPage({
     [t, currentUserId, members, bootstrapping],
   );
 
-  const machineRows: RuntimeRow[] = visibleMachines.map((machine) => ({
+  const toMachineRow = (machine: RuntimeMachine): RuntimeRow => ({
     kind: "machine",
     id: machine.id,
     machine,
@@ -428,7 +430,18 @@ export function RuntimesPage({
       (sum, runtime) => sum + (agentCountByRuntime.get(runtime.id) ?? 0),
       0,
     ),
-  }));
+  });
+  // Self-hosted cloud machines get their own group; the rest keep the
+  // machines group. It is called "Personal computers" only when self-hosted
+  // machines exist and it holds no vendor-hosted machine.
+  const machinesByKind = partitionMachinesByKind(machineList);
+  const selfHostedCount = machinesByKind.selfHosted.length;
+  const machinesAreAllPersonal = machinesByKind.personal.every(
+    (machine) => machine.section !== "cloud",
+  );
+  const visibleByKind = partitionMachinesByKind(visibleMachines);
+  const selfHostedRows = visibleByKind.selfHosted.map(toMachineRow);
+  const machineRows: RuntimeRow[] = visibleByKind.personal.map(toMachineRow);
   if (showThisComputerRow) {
     machineRows.push({
       kind: "action",
@@ -478,10 +491,23 @@ export function RuntimesPage({
   const groups: CollectionGroup<RuntimeRow>[] = nothingMatches
     ? []
     : [
+        ...(selfHostedRows.length > 0
+          ? [
+              {
+                key: "self_hosted",
+                label: t(($) => $.machine_kind.group_self_hosted),
+                count: selfHostedCount,
+                rows: selfHostedRows,
+              },
+            ]
+          : []),
         {
           key: "machines",
-          label: t(($) => $.page.groups.machines.title),
-          count: machineList.length,
+          label:
+            selfHostedCount > 0 && machinesAreAllPersonal
+              ? t(($) => $.machine_kind.group_personal)
+              : t(($) => $.page.groups.machines.title),
+          count: machineList.length - selfHostedCount,
           rows: machineRows,
         },
         {
@@ -490,7 +516,15 @@ export function RuntimesPage({
           count: configuredCloudCount,
           rows: cloudRows,
         },
-      ].filter((group) => offers.hostedRuntimes || group.key !== "cloud");
+      ].filter((group) => offers.hostedRuntimes || group.key !== "cloud")
+        // The self-hosted group already lists machines; skip an empty
+        // machines header beneath it.
+        .filter(
+          (group) =>
+            group.key !== "machines" ||
+            selfHostedRows.length === 0 ||
+            group.rows.length > 0,
+        );
   const rowHref = (row: RuntimeRow) =>
     row.kind === "machine"
       ? paths.runtimeDetail(row.machine.id)
@@ -764,8 +798,16 @@ function RuntimeNameCell({
           icon={<Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
           title={machine.title}
           badges={
-            machine.isCurrent ? (
-              <CollectionTag>{t(($) => $.machine.this_machine)}</CollectionTag>
+            machine.isCurrent ||
+            machine.kind === "self_hosted" ||
+            machine.labels.length > 0 ? (
+              <>
+                {machine.isCurrent ? (
+                  <CollectionTag>{t(($) => $.machine.this_machine)}</CollectionTag>
+                ) : null}
+                <MachineKindBadge machine={machine} />
+                <MachineLabelChips labels={machine.labels} max={3} />
+              </>
             ) : undefined
           }
           description={description}

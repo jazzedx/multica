@@ -67,6 +67,14 @@ import {
 } from "./machine-cli-section";
 import { isQoderLocator, QoderDetailPage } from "./qoder-detail-page";
 import {
+  MachineKindBadge,
+  MachineKindSelect,
+  MachineKindText,
+  MachineLabelsEditor,
+  MachineLabelsText,
+  machineEditPermissions,
+} from "./machine-kind";
+import {
   HealthIcon,
   ProviderIconStack,
   machineIcon,
@@ -339,7 +347,14 @@ export function RuntimeDetailPage({
             />
           ) : undefined
         }
-        panel={<MachineProperties machine={machine} members={members} />}
+        panel={
+          <MachineProperties
+            machine={machine}
+            members={members}
+            wsId={wsId}
+            {...machineEditPermissions(machine, { isAdmin, currentUserId })}
+          />
+        }
       >
         <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
           <ObjectIdentity
@@ -350,7 +365,9 @@ export function RuntimeDetailPage({
                 <span className="shrink-0 rounded-xs bg-foreground px-1.5 py-0.5 text-micro font-medium text-background">
                   {t(($) => $.machine.this_machine)}
                 </span>
-              ) : null
+              ) : (
+                <MachineKindBadge machine={machine} />
+              )
             }
             description={summary}
           />
@@ -495,9 +512,15 @@ function MachineActionsMenu({
 function MachineProperties({
   machine,
   members,
+  wsId,
+  canEditKind,
+  canEditLabels,
 }: {
   machine: RuntimeMachine;
   members: MemberWithUser[];
+  wsId: string;
+  canEditKind: boolean;
+  canEditLabels: boolean;
 }) {
   const { t } = useT("runtimes");
   const { t: tLayout } = useT("layout");
@@ -536,6 +559,24 @@ function MachineProperties({
           <span className="text-muted-foreground">—</span>
         )}
       </ObjectProperty>
+      {machine.section !== "cloud" && (
+        <>
+          <ObjectProperty label={t(($) => $.machine_kind.kind_label)}>
+            {canEditKind ? (
+              <MachineKindSelect wsId={wsId} machine={machine} />
+            ) : (
+              <MachineKindText machine={machine} />
+            )}
+          </ObjectProperty>
+          <ObjectProperty label={t(($) => $.machine_kind.labels_label)}>
+            {canEditLabels ? (
+              <MachineLabelsEditor wsId={wsId} machine={machine} />
+            ) : (
+              <MachineLabelsText labels={machine.labels} />
+            )}
+          </ObjectProperty>
+        </>
+      )}
       <ObjectProperty label={t(($) => $.detail.fact_device)}>
         <span className={machine.deviceSummary ? "truncate" : "text-muted-foreground"}>
           {machine.deviceSummary ?? "—"}
