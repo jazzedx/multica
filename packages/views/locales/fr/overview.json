@@ -323,5 +323,22 @@
   "dash_token_window": "Les {{count}} derniers jours",
   "dash_token_empty": "Aucune utilisation sur cette période",
   "dash_avg_completion": "Progression moyenne",
-  "dash_mission_groups": "Groupes de tâches"
+  "dash_mission_groups": "Groupes de tâches",
+  "viz_day": "Fond clair",
+  "viz_night": "Fond sombre",
+  "viz_expand": "Plein écran",
+  "viz_collapse": "Quitter le plein écran",
+  "viz_reset": "Réinitialiser la vue",
+  "viz_trend": "Évolution de l'utilisation",
+  "viz_usage_hint": "Cliquez sur un jour ou faites glisser sur plusieurs dates",
+  "viz_usage_keys": "Flèches pour choisir le jour, Maj pour étendre, Échap pour effacer",
+  "viz_no_record": "Aucune utilisation déclarée",
+  "viz_period": "Période complète",
+  "viz_selection": "Sélection",
+  "viz_usage_mix": "Répartition des jetons",
+  "viz_close": "Effacer la sélection",
+  "viz_bars": "Barres",
+  "viz_line": "Aire",
+  "viz_coverage": "{{count}} jours avec données",
+  "viz_model_mix": "Modèles"
 }

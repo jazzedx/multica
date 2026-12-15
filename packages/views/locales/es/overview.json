@@ -323,5 +323,22 @@
   "dash_token_window": "Últimos {{count}} días",
   "dash_token_empty": "Sin consumo en este período",
   "dash_avg_completion": "Progreso medio",
-  "dash_mission_groups": "Grupos de tareas"
+  "dash_mission_groups": "Grupos de tareas",
+  "viz_day": "Lienzo claro",
+  "viz_night": "Lienzo oscuro",
+  "viz_expand": "Pantalla completa",
+  "viz_collapse": "Salir de pantalla completa",
+  "viz_reset": "Restablecer vista",
+  "viz_trend": "Tendencias de consumo",
+  "viz_usage_hint": "Selecciona un día o arrastra para elegir varias fechas",
+  "viz_usage_keys": "Usa las flechas para elegir el día, Mayús para ampliar y Esc para borrar",
+  "viz_no_record": "Sin datos de consumo",
+  "viz_period": "Todo el período",
+  "viz_selection": "Selección",
+  "viz_usage_mix": "Composición del consumo",
+  "viz_close": "Borrar selección",
+  "viz_bars": "Barras",
+  "viz_line": "Área",
+  "viz_coverage": "{{count}} días con datos",
+  "viz_model_mix": "Modelos"
 }

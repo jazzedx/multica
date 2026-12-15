@@ -323,5 +323,22 @@
   "graph_partial": "Parte da atividade está ausente. Apenas os registros carregados são exibidos.",
   "graph_empty": "Ainda não há atividade para mostrar nesta visão.",
   "graph_squad_link": "Gráfico de execuções",
-  "graph_squad_unavailable": "Esta equipe está indisponível ou você não tem acesso."
+  "graph_squad_unavailable": "Esta equipe está indisponível ou você não tem acesso.",
+  "viz_day": "Fundo claro",
+  "viz_night": "Fundo escuro",
+  "viz_expand": "Tela cheia",
+  "viz_collapse": "Sair da tela cheia",
+  "viz_reset": "Redefinir visão",
+  "viz_trend": "Tendência de consumo",
+  "viz_usage_hint": "Clique em um dia ou arraste para escolher o período",
+  "viz_usage_keys": "Use as setas para escolher o dia, Shift para ampliar e Esc para limpar",
+  "viz_no_record": "Sem registro de consumo",
+  "viz_period": "Período completo",
+  "viz_selection": "Seleção",
+  "viz_usage_mix": "Distribuição dos tokens",
+  "viz_close": "Limpar seleção",
+  "viz_bars": "Barras",
+  "viz_line": "Área",
+  "viz_coverage": "{{count}} dias com dados",
+  "viz_model_mix": "Modelos"
 }

@@ -5,6 +5,7 @@
 @import "@multica/ui/styles/theme-variables.css";
 @import "@multica/ui/styles/appearance.css";
 @import "@multica/ui/styles/base.css";
+@import "../../../../../packages/custom-overview/overview/visual/visual.css";
 
 @custom-variant dark (&:is(.dark *));
 

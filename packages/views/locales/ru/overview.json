@@ -323,5 +323,22 @@
   "dash_token_window": "За последние {{count}} дн.",
   "dash_token_empty": "За этот период расхода нет",
   "dash_avg_completion": "Средний прогресс",
-  "dash_mission_groups": "Группы задач"
+  "dash_mission_groups": "Группы задач",
+  "viz_day": "Светлый фон",
+  "viz_night": "Тёмный фон",
+  "viz_expand": "На весь экран",
+  "viz_collapse": "Выйти из полноэкранного режима",
+  "viz_reset": "Сбросить вид",
+  "viz_trend": "Динамика расхода",
+  "viz_usage_hint": "Выберите день или выделите период",
+  "viz_usage_keys": "Стрелки выбирают дату, Shift расширяет диапазон, Esc сбрасывает",
+  "viz_no_record": "Данные не поступали",
+  "viz_period": "Весь период",
+  "viz_selection": "Выбранный период",
+  "viz_usage_mix": "Структура расхода",
+  "viz_close": "Снять выделение",
+  "viz_bars": "Столбцы",
+  "viz_line": "Область",
+  "viz_coverage": "Дней с данными {{count}}",
+  "viz_model_mix": "Модели"
 }

@@ -5,6 +5,7 @@
 @import "../../../packages/ui/styles/theme-variables.css";
 @import "../../../packages/ui/styles/appearance.css";
 @import "../../../packages/ui/styles/base.css";
+@import "../../../packages/custom-overview/overview/visual/visual.css";
 @import "./custom.css";
 @import "./landing.css";
 

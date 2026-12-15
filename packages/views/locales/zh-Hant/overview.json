@@ -323,5 +323,22 @@
   "dash_token_window": "近 {{count}} 天",
   "dash_token_empty": "這段期間沒有用量",
   "dash_avg_completion": "平均完成率",
-  "dash_mission_groups": "任務群組"
+  "dash_mission_groups": "任務群組",
+  "viz_day": "切換到淺色畫布",
+  "viz_night": "切換到深色畫布",
+  "viz_expand": "全螢幕檢視",
+  "viz_collapse": "退出全螢幕",
+  "viz_reset": "重設檢視",
+  "viz_trend": "用量趨勢",
+  "viz_usage_hint": "按一下鎖定日期，拖曳選取期間",
+  "viz_usage_keys": "方向鍵選日期，Shift 擴大範圍，Esc 取消",
+  "viz_no_record": "無用量記錄",
+  "viz_period": "整個期間",
+  "viz_selection": "所選期間",
+  "viz_usage_mix": "用量組成",
+  "viz_close": "清除選取",
+  "viz_bars": "長條圖",
+  "viz_line": "面積圖",
+  "viz_coverage": "有記錄 {{count}} 天",
+  "viz_model_mix": "模型分佈"
 }

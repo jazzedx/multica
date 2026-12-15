@@ -31,6 +31,21 @@ test("usage loads projects on demand, isolates a missing result and drills into 
     const button = (name: string) => page.getByRole("button", { name, exact: true });
     const issuePages: URLSearchParams[] = [];
     const dailyProjects: string[] = [];
+    const dailyTiming: URLSearchParams[] = [];
+    await page.route("**/api/dashboard/runtime/daily?**", async (route) => {
+      dailyTiming.push(new URL(route.request().url()).searchParams);
+      return route.fulfill({
+        json: [
+          {
+            date: new Date().toISOString().slice(0, 10),
+            total_seconds: 27,
+            task_count: 3,
+            failed_count: 0,
+            cancelled_count: 0,
+          },
+        ],
+      });
+    });
     let fail = true;
     page.on("request", (req) => {
       const url = new URL(req.url());
@@ -68,6 +83,31 @@ test("usage loads projects on demand, isolates a missing result and drills into 
     await page.goto("/" + ws.slug + "/overview?board=usage");
     await expect(page.getByText("$1.25", { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText("Unpriced usage excluded", { exact: true })).toBeVisible();
+    const plot = page.locator('[data-viz="usage"]');
+    const trend = plot.getByRole("slider");
+    expect(dailyTiming).toHaveLength(0);
+    await trend.press("End");
+    await expect(trend).toHaveAttribute("aria-valuenow", "30");
+    await expect(plot.getByText("9.0s", { exact: true })).toBeVisible();
+    await trend.press("ArrowLeft");
+    await expect(trend).toHaveAttribute("aria-valuetext", /No usage reported/);
+    await expect(plot.getByText("$1.25", { exact: true })).toHaveCount(0);
+    await trend.press("Shift+End");
+    await expect(plot.getByText("$1.25", { exact: true })).toBeVisible();
+    await button("Bars").click();
+    await expect(button("Bars")).toHaveAttribute("aria-pressed", "true");
+    await button("Input").click();
+    await expect(trend).toHaveAccessibleName("Input");
+    await trend.press("Escape");
+    await expect(button("Clear selection")).toHaveCount(0);
+    await button("Full screen").click();
+    await expect(button("Exit full screen")).toBeVisible();
+    await expect(trend).toHaveAccessibleName("Input");
+    await button("Exit full screen").click();
+    await expect(button("Full screen")).toBeVisible();
+    await button("Light canvas").click();
+    await expect(plot).toHaveAttribute("data-palette", "day");
+    expect(dailyTiming.map((q) => [q.get("days"), q.get("tz")])).toEqual([["30", "UTC"]]);
     expect(dailyProjects).toHaveLength(0);
     expect(issuePages.filter((q) => q.get("limit") === "100" && q.has("workspace_id"))).toHaveLength(0);
     await button("By project").click();
