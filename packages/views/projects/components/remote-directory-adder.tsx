@@ -22,6 +22,7 @@ import {
   type RuntimeDirectoryResult,
 } from "@multica/core/runtimes/directories";
 import { useConfigStore } from "@multica/core/config";
+import { isImeComposing } from "@multica/core/utils";
 import type {
   AgentRuntime,
   LocalDirectoryExecutionMode,
@@ -367,7 +368,8 @@ function RemoteDirectoryForm({
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    // Let the IME consume candidates without dismissing the enclosing dialog.
+    if (isImeComposing(event)) return event.stopPropagation();
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       if (suggestions.length === 0) return;
       event.preventDefault();

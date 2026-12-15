@@ -259,7 +259,7 @@ export function TaskReviewPanel({
           if (!open && !update.isPending) setDraft(null);
         }}
       >
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+        <DialogContent className="max-h-[90%] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
               {draft?.decision === "return"

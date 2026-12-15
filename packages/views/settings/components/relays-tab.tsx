@@ -270,7 +270,7 @@ function RelayUpgrade({ wsId, site, canManage }: { wsId: string; site: Workspace
         <DialogTrigger render={<Button type="button" variant={outdated ? "brandSubtle" : "outline"} size="xs" />}>
           {outdated ? t(($) => $.relays.upgrade_available) : t(($) => $.relays.upgrade_instructions)}
         </DialogTrigger>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90%] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{t(($) => $.relays.upgrade_title, { name: site.name })}</DialogTitle>
             <DialogDescription className="break-words">
@@ -383,7 +383,7 @@ function RegisterDialog({
         if (!open && !busy) onClose();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90%] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t(($) => $.relays.register)}</DialogTitle>
         </DialogHeader>
