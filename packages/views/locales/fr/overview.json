@@ -93,7 +93,7 @@
   "usage_runs": "Exécutions",
   "usage_coverage": "{{metered}} mesurées · {{unreported}} non signalées",
   "usage_bucket_hint": "Compte les exécutions terminées, échouées et annulées sur la période.",
-  "usage_cost": "Dépense",
+  "usage_cost": "Coût indicatif",
   "usage_avg_latency": "Latence moyenne",
   "usage_cache_read": "Cache lecture",
   "usage_cache_write": "Cache écriture",
@@ -300,5 +300,13 @@
   "wl_usage_gaps": "{{unpriced}} relevés sans prix · {{missing}} exécutions terminées sans relevé",
   "wl_failed_hint": "Vérifiez les échecs avant de relancer.",
   "wl_coverage_hint": "Vérifiez les prix et relevés manquants avant le rapprochement.",
-  "wl_review_hint": "Vérifiez les motifs de renvoi et la validation après modification."
+  "wl_review_hint": "Vérifiez les motifs de renvoi et la validation après modification.",
+  "overview_partial": "Seules {{loaded}} tâches sur {{total}} sont incluses.",
+  "overview_teams_partial": "Membres de {{total}} équipes indisponibles. Les chiffres peuvent être incomplets.",
+  "usage_previous": "Page précédente",
+  "usage_next": "Page suivante",
+  "usage_partial_rows": "{{total}} lignes indisponibles ont été exclues.",
+  "usage_estimated": "Estimations incluses",
+  "usage_incomplete": "Usage sans tarif exclu",
+  "usage_no_price": "Tarif indisponible"
 }

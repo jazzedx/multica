@@ -103,7 +103,7 @@
   "usage_runs": "Runs",
   "usage_coverage": "{{metered}} metered · {{unreported}} unreported",
   "usage_bucket_hint": "Counts completed, failed and cancelled runs in the window.",
-  "usage_cost": "Spend",
+  "usage_cost": "Cost overview",
   "usage_avg_latency": "Avg latency",
   "usage_cache_read": "Cache read",
   "usage_cache_write": "Cache write",
@@ -310,5 +310,13 @@
   "wl_usage_gaps": "{{unpriced}} unpriced records · {{missing}} finished runs without usage",
   "wl_failed_hint": "Review failures before retrying.",
   "wl_coverage_hint": "Check missing prices or usage before reconciling costs.",
-  "wl_review_hint": "Review return reasons and check for a new decision after changes."
+  "wl_review_hint": "Review return reasons and check for a new decision after changes.",
+  "overview_partial": "Only {{loaded}} of {{total}} tasks are included below.",
+  "overview_teams_partial": "Members of {{total}} squads could not be loaded. Collaboration counts may be incomplete.",
+  "usage_previous": "Previous page",
+  "usage_next": "Next page",
+  "usage_partial_rows": "Usage is unavailable for {{total}} entries. These rows are excluded.",
+  "usage_estimated": "Includes estimates",
+  "usage_incomplete": "Unpriced usage excluded",
+  "usage_no_price": "Price unavailable"
 }

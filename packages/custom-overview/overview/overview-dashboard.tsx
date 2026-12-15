@@ -1,5 +1,6 @@
 "use client";
 
+import { useBoardDay } from "@multica/views/boards/use-board-day";
 import { useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -11,6 +12,7 @@ import {
   Workflow,
 } from "@multica/ui/icons";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
+import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { issueStatusCategory } from "@multica/core/issues";
@@ -166,9 +168,11 @@ export function OverviewDashboard({
 }) {
   const { t } = useT("overview");
   const paths = useWorkspacePaths();
-  const usageQuery = useQuery(dashboardUsageDailyOptions(wsId, TOKEN_DAYS, null));
-  const agentUsageQuery = useQuery(dashboardUsageByAgentOptions(wsId, TOKEN_DAYS, null));
-  const runTimeQuery = useQuery(dashboardRunTimeOptions(wsId, TOKEN_DAYS, null));
+  const day = useBoardDay();
+  const usageQuery = useQuery(dashboardUsageDailyOptions(wsId, TOKEN_DAYS, null, day));
+  const agentUsageQuery = useQuery(dashboardUsageByAgentOptions(wsId, TOKEN_DAYS, null, day));
+  const runTimeQuery = useQuery(dashboardRunTimeOptions(wsId, TOKEN_DAYS, null, day));
+  const usageRequests = [usageQuery, agentUsageQuery, runTimeQuery];
   const trend = useMemo(() => dailyTrend(usageQuery.data ?? []), [usageQuery.data]);
   const totals = useMemo(() => summarizeUsageRows(usageQuery.data ?? []), [usageQuery.data]);
   const runCount = runTimeQuery.data
@@ -399,7 +403,14 @@ export function OverviewDashboard({
 
       <Panel title={t(($) => $.board_tab_usage)} icon={Coins} action={t(($) => $.open_detail)} onOpen={() => onOpen("usage")}>
         <div className="mb-3 text-caption text-muted-foreground">{t(($) => $.dash_token_window, { count: TOKEN_DAYS })}</div>
-        {usageQuery.isLoading ? (
+        {usageRequests.some((query) => query.isError) ? (
+          <div role="alert" className="flex items-center gap-2 text-label text-warning">
+            {t(($) => $.usage_load_error)}
+            <Button variant="outline" size="sm" onClick={() => {
+              for (const query of usageRequests) if (query.isError) void query.refetch();
+            }}>{t(($) => $.retry)}</Button>
+          </div>
+        ) : usageRequests.some((query) => query.isLoading) ? (
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               {[0, 1, 2, 3, 4, 5, 6].map((item) => <Skeleton key={item} className="h-16 rounded-lg" />)}
@@ -414,7 +425,7 @@ export function OverviewDashboard({
               totals={totals}
               runs={runCount}
               runLabel={t(($) => $.usage_runs)}
-              costUsd={totals.costUsd}
+              cost={totals}
               avgSeconds={avgSeconds}
             />
             <div>
@@ -422,7 +433,7 @@ export function OverviewDashboard({
                 <span className="text-label font-medium">{t(($) => $.usage_trend)}</span>
                 <span className="text-caption text-muted-foreground">{t(($) => $.usage_source_rollup)}</span>
               </div>
-              <TokenTrend points={trend} />
+              <TokenTrend points={trend} timeZone={day.calendar.timeZone} />
             </div>
             <div>
               <div className="mb-2 text-caption text-muted-foreground">{t(($) => $.dash_top_usage)}</div>

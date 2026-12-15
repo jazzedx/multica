@@ -93,7 +93,7 @@
   "usage_runs": "실행 횟수",
   "usage_coverage": "측정됨 {{metered}} · 미보고 {{unreported}}",
   "usage_bucket_hint": "기간 내 완료·실패·취소된 실행을 집계합니다.",
-  "usage_cost": "비용",
+  "usage_cost": "참고 비용",
   "usage_avg_latency": "평균 지연",
   "usage_cache_read": "캐시 읽기",
   "usage_cache_write": "캐시 쓰기",
@@ -300,5 +300,13 @@
   "wl_usage_gaps": "가격 없음 {{unpriced}}건 · 사용량 미보고 종료 {{missing}}회",
   "wl_failed_hint": "재시도 전에 실패 내역을 확인하세요.",
   "wl_coverage_hint": "정산 전에 누락된 가격과 사용량을 확인하세요.",
-  "wl_review_hint": "반려 사유와 수정 후 재검토 여부를 확인하세요."
+  "wl_review_hint": "반려 사유와 수정 후 재검토 여부를 확인하세요.",
+  "overview_partial": "작업 {{total}}개 중 {{loaded}}개만 집계했습니다.",
+  "overview_teams_partial": "팀 {{total}}개의 구성원을 불러오지 못해 집계가 불완전할 수 있습니다.",
+  "usage_previous": "이전 페이지",
+  "usage_next": "다음 페이지",
+  "usage_partial_rows": "사용량을 불러오지 못한 {{total}}개 항목을 제외했습니다.",
+  "usage_estimated": "예상 비용 포함",
+  "usage_incomplete": "가격 미확인 사용량 제외",
+  "usage_no_price": "가격 정보 없음"
 }

@@ -93,7 +93,7 @@
   "usage_runs": "実行回数",
   "usage_coverage": "計測済み {{metered}} · 未報告 {{unreported}}",
   "usage_bucket_hint": "期間内に完了・失敗・キャンセルされた実行を集計します。",
-  "usage_cost": "利用金額",
+  "usage_cost": "参考費用",
   "usage_avg_latency": "平均遅延",
   "usage_cache_read": "キャッシュ読取",
   "usage_cache_write": "キャッシュ書込",
@@ -300,5 +300,13 @@
   "wl_usage_gaps": "料金不明 {{unpriced}} 件 · 利用報告のない終了済み実行 {{missing}} 件",
   "wl_failed_hint": "再試行する前に失敗内容を確認してください。",
   "wl_coverage_hint": "照合前に不足する料金や利用報告を確認してください。",
-  "wl_review_hint": "差し戻し理由と修正後の再確認状況を確認してください。"
+  "wl_review_hint": "差し戻し理由と修正後の再確認状況を確認してください。",
+  "overview_partial": "全 {{total}} 件中 {{loaded}} 件のみを集計しています。",
+  "overview_teams_partial": "{{total}} チームのメンバーを取得できず、集計に漏れがある可能性があります。",
+  "usage_previous": "前のページ",
+  "usage_next": "次のページ",
+  "usage_partial_rows": "利用情報が取得できない {{total}} 件を除外しました。",
+  "usage_estimated": "推定額を含む",
+  "usage_incomplete": "価格不明分は除外",
+  "usage_no_price": "料金情報なし"
 }

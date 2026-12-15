@@ -6,7 +6,7 @@ import type {
   TaskUsage,
 } from "@multica/core/types";
 import type { Project } from "@multica/core/types";
-import { estimateCost } from "@multica/views/runtimes/utils";
+import { estimateCost, isModelPriced } from "@multica/views/runtimes/utils";
 
 /**
  * Token statistics for the overview usage board.
@@ -78,16 +78,19 @@ export function dailyTrend(rows: readonly DashboardUsageDaily[]): DailyPoint[] {
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+export type CostCoverage = "reported" | "estimated" | "partial" | "unknown";
+
 export interface UsageFacts extends TokenBreakdown {
   models: string[];
   providers: string[];
   bucketTaskCount: number;
   /** Provider-reported cost plus a rate-table estimate for unpriced tokens. */
   costUsd: number;
+  costCoverage: CostCoverage;
 }
 
 export function emptyFacts(): UsageFacts {
-  return { ...emptyBreakdown(), models: [], providers: [], bucketTaskCount: 0, costUsd: 0 };
+  return { ...emptyBreakdown(), models: [], providers: [], bucketTaskCount: 0, costUsd: 0, costCoverage: "unknown" };
 }
 
 type PricedUsageRow = {
@@ -110,24 +113,35 @@ export function summarizeUsageRows(rows: readonly PricedUsageRow[]): UsageFacts 
   const facts = emptyFacts();
   const models = new Set<string>();
   const providers = new Set<string>();
+  let reported = false;
+  let estimated = false;
+  let missing = false;
   for (const row of rows) {
     addTokens(facts, row.input_tokens, row.output_tokens, row.cache_read_tokens, row.cache_write_tokens);
     facts.bucketTaskCount += row.task_count ?? 0;
-    facts.costUsd += estimateCost({
-      model: row.model ?? "",
-      provider: row.provider,
-      input_tokens: row.input_tokens,
-      output_tokens: row.output_tokens,
-      cache_read_tokens: row.cache_read_tokens,
-      cache_write_tokens: row.cache_write_tokens,
-      cost_usd_ticks: row.cost_usd_ticks,
-      uncosted_input_tokens: row.uncosted_input_tokens,
-      uncosted_output_tokens: row.uncosted_output_tokens,
-      uncosted_cache_read_tokens: row.uncosted_cache_read_tokens,
-      uncosted_cache_write_tokens: row.uncosted_cache_write_tokens,
-    });
+    const tokens = row.input_tokens + row.output_tokens + row.cache_read_tokens + row.cache_write_tokens;
+    // Individual runs carry an optional price, including an explicit zero.
+    // Rollups split out the unpriced tokens and may contain both kinds.
+    const unpriced = row.uncosted_input_tokens === undefined
+      ? (row.cost_usd_ticks === undefined ? tokens : 0)
+      : row.uncosted_input_tokens + (row.uncosted_output_tokens ?? 0) +
+        (row.uncosted_cache_read_tokens ?? 0) + (row.uncosted_cache_write_tokens ?? 0);
+    if ((row.cost_usd_ticks ?? 0) > 0 || (row.cost_usd_ticks !== undefined && tokens > unpriced)) {
+      reported = true;
+    }
+    const model = row.model ?? "";
+    if (unpriced > 0) {
+      if (isModelPriced(model, row.provider)) estimated = true;
+      else missing = true;
+    }
+    // For a zero-priced individual run estimateCost's legacy fallback would
+    // otherwise re-price the full token count at today's catalog rates.
+    if (unpriced > 0 || row.cost_usd_ticks) facts.costUsd += estimateCost({ ...row, model });
     if (row.model) models.add(row.model);
     if (row.provider) providers.add(row.provider);
+  }
+  if (reported || estimated) {
+    facts.costCoverage = missing ? "partial" : estimated ? "estimated" : "reported";
   }
   facts.models = [...models].sort();
   facts.providers = [...providers].sort();
@@ -307,6 +321,7 @@ export interface UsageTableRow {
   tokens: number;
   avgSeconds: number | null;
   costUsd: number;
+  costCoverage: CostCoverage;
 }
 
 export type UsageTableSortKey =
@@ -352,6 +367,10 @@ export function sortUsageTable(
   const sign = direction === "asc" ? 1 : -1;
   return [...rows].sort((a, b) => {
     if (key === "label") return a.label.localeCompare(b.label) * sign;
+    if (key === "costUsd" && a.costCoverage !== b.costCoverage) {
+      if (a.costCoverage === "unknown") return 1;
+      if (b.costCoverage === "unknown") return -1;
+    }
     const left = a[key] ?? -1;
     const right = b[key] ?? -1;
     return (left - right) * sign;

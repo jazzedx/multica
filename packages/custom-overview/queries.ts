@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
+import { shiftCalendarDay } from "@multica/core/calendar";
 import type { Issue } from "@multica/core/types";
 
 /**
@@ -18,26 +19,43 @@ const overviewKeys = {
 const WORKSPACE_OVERVIEW_PAGE_SIZE = 100;
 const WORKSPACE_OVERVIEW_MAX_ISSUES = 10_000;
 
-async function fetchWorkspaceOverviewIssues(wsId: string) {
-  const issues: Issue[] = [];
+// Retain the upper bound for the legacy graph, but never label a partial
+// result as complete. Stop paging if the user navigates away mid-request.
+export async function fetchWorkspaceOverviewIssues(wsId: string, signal: AbortSignal) {
+  const issues = new Map<string, Issue>();
+  let total = 0;
   for (let offset = 0; offset < WORKSPACE_OVERVIEW_MAX_ISSUES;) {
-    const page = await api.listIssues({
-      workspace_id: wsId,
-      limit: WORKSPACE_OVERVIEW_PAGE_SIZE,
-      offset,
-    });
-    issues.push(...page.issues);
-    if (page.issues.length < WORKSPACE_OVERVIEW_PAGE_SIZE || issues.length >= page.total) break;
+    signal.throwIfAborted();
+    const limit = Math.min(WORKSPACE_OVERVIEW_PAGE_SIZE, WORKSPACE_OVERVIEW_MAX_ISSUES - offset);
+    const page = await api.listIssues({ workspace_id: wsId, limit, offset });
+    signal.throwIfAborted();
+    total = Math.max(total, page.total);
+    const before = issues.size;
+    for (const issue of page.issues.slice(0, limit)) issues.set(issue.id, issue);
     offset += page.issues.length;
+    if (offset >= total || issues.size === before) break;
   }
-  return issues;
+  return { issues: Array.from(issues.values()), total, partial: issues.size < total };
 }
 
 export function workspaceOverviewIssuesOptions(wsId: string) {
   return queryOptions({
     queryKey: overviewKeys.issues(wsId),
-    queryFn: () => fetchWorkspaceOverviewIssues(wsId),
+    queryFn: ({ signal }) => fetchWorkspaceOverviewIssues(wsId, signal),
     enabled: !!wsId,
+  });
+}
+
+export const USAGE_PAGE_SIZE = 20;
+
+export function usageProjectIssuesOptions(wsId: string, projectId: string | null, pageIndex: number) {
+  return queryOptions({
+    queryKey: [...overviewKeys.issues(wsId), "project", projectId, pageIndex],
+    queryFn: () => api.listIssues({
+      workspace_id: wsId, project_id: projectId ?? undefined,
+      limit: USAGE_PAGE_SIZE, offset: pageIndex * USAGE_PAGE_SIZE,
+    }),
+    enabled: !!wsId && !!projectId,
   });
 }
 
@@ -58,44 +76,43 @@ export function squadMembersOptions(wsId: string, squadId: string) {
  * never reuses another workspace's numbers.
  */
 const usageKeys = {
-  dashboard: (wsId: string, part: string, days: number, projectId: string | null, tz: string) =>
-    ["dashboard", wsId, part, days, projectId, tz] as const,
+  dashboard: (wsId: string, part: string, days: number, projectId: string | null, tz: string, today: string) =>
+    ["dashboard", wsId, part, days, projectId, tz, today] as const,
   projects: (wsId: string) => ["workspaces", wsId, "projects", "overview-usage"] as const,
   issueUsage: (issueId: string) => ["issues", issueId, "usage", "overview"] as const,
   issueRuns: (issueId: string) => ["issues", issueId, "task-runs", "overview"] as const,
 };
 
-/** The viewer's calendar, used for the dashboard's day-boundary cut. */
-export function viewerTimeZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-}
+type UsageDay = { calendar: { timeZone: string }; today: string };
 
-export function dashboardUsageDailyOptions(wsId: string, days: number, projectId: string | null) {
-  const tz = viewerTimeZone();
+export function dashboardUsageDailyOptions(wsId: string, days: number, projectId: string | null, day: UsageDay) {
+  const tz = day.calendar.timeZone;
   return queryOptions({
-    queryKey: usageKeys.dashboard(wsId, "usage-daily", days, projectId, tz),
-    queryFn: () => api.getDashboardUsageDaily({ days, project_id: projectId ?? undefined, tz }),
+    queryKey: usageKeys.dashboard(wsId, "usage-daily", days, projectId, tz, day.today),
+    queryFn: async () => {
+      // The daily series intentionally has one extra day of headroom. Use
+      // the same N calendar days as the agent and run-time breakdowns.
+      const start = shiftCalendarDay(day.today, 1 - days);
+      const rows = await api.getDashboardUsageDaily({ days, project_id: projectId ?? undefined, tz });
+      return rows.filter((row) => row.date >= start && row.date <= day.today);
+    },
     enabled: !!wsId,
   });
 }
 
-export function dashboardUsageByAgentOptions(wsId: string, days: number, projectId: string | null) {
-  const tz = viewerTimeZone();
+export function dashboardUsageByAgentOptions(wsId: string, days: number, projectId: string | null, day: UsageDay) {
+  const tz = day.calendar.timeZone;
   return queryOptions({
-    queryKey: usageKeys.dashboard(wsId, "usage-by-agent", days, projectId, tz),
+    queryKey: usageKeys.dashboard(wsId, "usage-by-agent", days, projectId, tz, day.today),
     queryFn: () => api.getDashboardUsageByAgent({ days, project_id: projectId ?? undefined, tz }),
     enabled: !!wsId,
   });
 }
 
-export function dashboardRunTimeOptions(wsId: string, days: number, projectId: string | null) {
-  const tz = viewerTimeZone();
+export function dashboardRunTimeOptions(wsId: string, days: number, projectId: string | null, day: UsageDay) {
+  const tz = day.calendar.timeZone;
   return queryOptions({
-    queryKey: usageKeys.dashboard(wsId, "agent-runtime", days, projectId, tz),
+    queryKey: usageKeys.dashboard(wsId, "agent-runtime", days, projectId, tz, day.today),
     queryFn: () => api.getDashboardAgentRunTime({ days, project_id: projectId ?? undefined, tz }),
     enabled: !!wsId,
   });
