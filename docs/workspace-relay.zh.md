@@ -198,7 +198,7 @@ SSH 和 Telnet 的读目录为 `/proc`。SFTP 和 FTP 使用管理员指定的�
 
 ## 个人认证
 
-在 **Multica API 服务进程**设置 `MULTICA_RELAY_PERSONAL_TARGETS`，选择允许接收成员凭证的中转站和目标。JSON 对象的键是小写规范格式的中转站 UUID，数组元素是精确匹配的 HTTPS 目标地址或带 `adapter:` 前缀的内置适配器名。将示例键替换为已注册的中转站 UUID，仅保留本站要启用个人身份的目标，然后重启 API 服务以加载环境变量。默认拒绝个人认证。
+在 **Multica API 服务进程**设置 `MULTICA_RELAY_PERSONAL_TARGETS`，选择允许接收成员凭证的中转站和目标。JSON 对象的键是小写规范格式的中转站 UUID，数组元素是精确匹配的 HTTPS 目标地址或带 `adapter:` 前缀的内置适配器名。每个工作区自己注册的中转站都要单独占一个键：新租户接入后漏掉这一项，连接测试会在服务端被直接拒绝，请求根本不会发到中转站，设置页只显示握手失败。将示例键替换为已注册的中转站 UUID，仅保留本站要启用个人身份的目标，然后重启 API 服务以加载环境变量。默认拒绝个人认证。
 
 ```json
 {"11111111-1111-4111-8111-111111111111":["https://gitlab.example.org","https://mcp.example.org/rpc","adapter:ones","adapter:ones-wiki","adapter:confluence","adapter:sonarqube"]}
