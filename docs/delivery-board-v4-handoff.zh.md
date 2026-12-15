@@ -1,7 +1,7 @@
 # 项目交付看板 v4 · 落地交接（Multica 智能体）
 
 **工作项**：VERT-33041 / 交付子项 VERT-33058  
-**分支**：`liaozijie-vertex-dev`（或基于其 PR 到 `main`）  
+**分支**：`vertex-dev`（或自 `origin/vertex-dev` 切 `feat/*`，PR/MR 回 `vertex-dev`）  
 **状态**：原型 v4 已定稿；产线代码尚未实现第四看板视图。  
 **读者**：Multica 仓库上运行的编码智能体（Claude 等）。
 
@@ -13,11 +13,11 @@
 | --- | --- |
 | **范围（首版）** | **v4 交付总表 + KPI 五格 + 页头呼吸同步**；不含 ONES 导入、AI 风险评估、路线图/横道图/wiki 大块（见 `collab-board-redesign.zh.md` 5.4 历史说明，**以 v4 段落为准**）。 |
 | **「业务项目」** | **只有 Multica Project 一种项目概念**（工作区会话/任务维度 = 业务交付维度）。不再做 ONES 底稿导入或 ONES 工单列。 |
-| **总表一行** | **一行 = 一个可见的 Multica Project + 可选「交付扩展」记录**（分组、交付产物、交付对象；计划起止优先用 project 已有字段，缺省再靠扩展表补）。 |
+| **总表一行** | **一行 = 一个可见的 Multica Project + 可选「交付扩展」记录**（分组、交付产物、交付对象）。计划起止**只读** `project.start_date` / `project.due_date`，扩展表不存日期，避免双写漂移。 |
 | **项目进展** | 只读 **`GET /api/projects/{id}/progress`** / 列表里的 `Project.progress`（`percent`、`started`、`completed`、`scope`），**不是**工序均值。 |
 | **下钻任务** | 展开后展示该 **`project_id` 下全部 issue**（排序策略与任务看板一致即可，如 `updated_at desc`）；列与总表 **同列对齐、无子表头**；点行打开 **已有任务/接力抽屉**（复用 `TaskBoardView` / `TaskDetailDrawer` 路径）。 |
 | **编辑** | 仅 **交付扩展字段**；项目属性在 **项目详情** 维护。内联编辑行 **紧贴项目行、位于下钻之上**。 |
-| **权限** | 见 `collab-board-redesign.zh.md` §5.4 权限表：`guest` 只读；编辑 = workspace **owner/admin** 或 **交付行负责人**（落地建议与 **`project.lead_id`** 对齐；扩展表 `owner` 展示字段可冗余或与 lead 同步）。 |
+| **权限** | 见 `collab-board-redesign.zh.md` §5.4 权限表：`guest` 只读；编辑 = workspace **owner/admin** 或 **交付行负责人**（与 **`project.lead_id`** 对齐；扩展表**不存** `owner` 副本，负责人读时取项目自身字段；项目无负责人时仅 owner/admin 可写）。 |
 | **页头** | 标题右侧 **同款呼吸灯**：复用 `BoardLiveSync`（流水线/运维/任务已有），新增 `delivery` variant + i18n。 |
 
 ---

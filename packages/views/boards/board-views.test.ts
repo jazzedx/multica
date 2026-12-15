@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  BOARD_VIEWS,
   boardViewFromParam,
   boardViewSearch,
+  deliveryBoardSearch,
   pipelineBoardSearch,
   taskBoardSearch,
   taskFilterFromParam,
@@ -28,6 +30,16 @@ describe("boardViewFromParam", () => {
     expect(boardViewFromParam("pipeline")).toBe("pipeline");
     expect(boardViewFromParam("ops")).toBe("ops");
   });
+
+  it("accepts delivery and still falls back to task for anything else", () => {
+    expect(boardViewFromParam("delivery")).toBe("delivery");
+    expect(boardViewFromParam("deliveries")).toBe("task");
+    expect(boardViewFromParam("")).toBe("task");
+  });
+
+  it("registers delivery as the fourth board without disturbing the first three", () => {
+    expect(BOARD_VIEWS).toEqual(["task", "pipeline", "ops", "delivery"]);
+  });
 });
 
 describe("taskTabFromParam", () => {
@@ -50,6 +62,7 @@ describe("boardViewSearch", () => {
   it("includes view when needed", () => {
     expect(boardViewSearch("pipeline")).toBe("?view=pipeline");
     expect(pipelineBoardSearch()).toBe("?view=pipeline");
+    expect(deliveryBoardSearch()).toBe("?view=delivery");
     expect(boardViewSearch("ops")).toBe("?view=ops");
     expect(boardViewSearch("task", "list")).toBe("");
     expect(boardViewSearch("task", "panel", { issueId: "a", filter: "confirm" })).toBe(
