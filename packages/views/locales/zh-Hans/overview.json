@@ -279,7 +279,7 @@
   "wl_report_scope": "统计对象",
   "wl_report_all": "全员",
   "wl_report_generate": "生成并下载",
-  "wl_report_generating": "正在生成…",
+  "wl_report_generating": "正在生成...",
   "wl_report_cancel": "取消",
   "wl_report_invalid_range": "请选择不晚于今天、顺序正确且不超过 365 天的日期范围。",
   "wl_report_failed": "周报生成失败，请稍后重试。",

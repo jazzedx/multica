@@ -279,7 +279,7 @@
   "wl_report_scope": "Subject",
   "wl_report_all": "Everyone",
   "wl_report_generate": "Generate & download",
-  "wl_report_generating": "Generating…",
+  "wl_report_generating": "Generating...",
   "wl_report_cancel": "Cancel",
   "wl_report_invalid_range": "Choose up to 365 days in order, ending no later than today.",
   "wl_report_failed": "Could not generate the report. Try again.",
