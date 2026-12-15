@@ -243,7 +243,7 @@
   "wl_runs": "Ejecuciones de agentes",
   "wl_success": "Éxito",
   "wl_no_result": "Sin resultados",
-  "wl_run_mix": "Exitosas {{succeeded}} · Fallidas {{failed}} · Canceladas {{cancelled}} · En curso {{running}} · En espera {{queued}}",
+  "wl_run_mix": "Exitosas {{succeeded}} · Fallidas {{failed}} · Canceladas {{cancelledCount}} · En curso {{running}} · En espera {{queued}}",
   "wl_tokens": "Tokens",
   "wl_lines": "Líneas",
   "wl_prs": "{{prs}} PR fusionadas",
@@ -313,5 +313,15 @@
   "graph_partial": "Faltan datos. Solo se muestran los registros cargados.",
   "graph_empty": "Todavía no hay actividad que mostrar.",
   "graph_squad_link": "Gráfico de ejecuciones",
-  "graph_squad_unavailable": "El equipo no está disponible o no tienes acceso."
+  "graph_squad_unavailable": "El equipo no está disponible o no tienes acceso.",
+  "nav_overview": "Resumen",
+  "open_detail": "Detalles",
+  "closed": "Cerrado",
+  "dash_no_collab": "Aún no hay colaboraciones",
+  "dash_top_agents": "Más conexiones",
+  "dash_top_usage": "Mayor consumo",
+  "dash_token_window": "Últimos {{count}} días",
+  "dash_token_empty": "Sin consumo en este período",
+  "dash_avg_completion": "Progreso medio",
+  "dash_mission_groups": "Grupos de tareas"
 }

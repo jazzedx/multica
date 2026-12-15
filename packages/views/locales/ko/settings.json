@@ -2748,6 +2748,7 @@
     "quick_setup_title": "클라이언트 빠른 설정"
   },
   "resources": {
+    "trend_line": "추세선",
     "activity_trend": "활동 추이",
     "commit_count": "커밋 횟수",
     "commit_lines_added": "커밋 추가 줄 수",

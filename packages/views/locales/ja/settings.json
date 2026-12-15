@@ -2748,6 +2748,7 @@
     "quick_setup_title": "クライアント別クイック設定"
   },
   "resources": {
+    "trend_line": "傾向",
     "activity_trend": "アクティビティの推移",
     "commit_count": "コミット数",
     "commit_lines_added": "コミットの追加行数",

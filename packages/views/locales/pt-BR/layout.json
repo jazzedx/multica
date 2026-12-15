@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "Visão geral",
     "repositories": "Repositórios",
     "servers": "Servidores",
     "inbox": "Caixa de entrada",
@@ -11,7 +12,7 @@
     "agents": "Agentes",
     "squads": "Squads",
     "usage": "Análises",
-    "boards": "Collaboration",
+    "boards": "Colaboração",
     "runtimes": "Runtimes",
     "skills": "Skills",
     "apps": "Apps",

@@ -237,7 +237,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
           {t(($) => $.wl_run_mix, {
             succeeded: summary.runs_succeeded,
             failed: summary.runs_failed,
-            cancelled: summary.runs_cancelled,
+            cancelledCount: summary.runs_cancelled,
             running: summary.runs_running,
             queued: summary.runs_queued,
           })}

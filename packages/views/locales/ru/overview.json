@@ -243,7 +243,7 @@
   "wl_runs": "Запуски агентов",
   "wl_success": "Успех",
   "wl_no_result": "Нет результатов",
-  "wl_run_mix": "Успешно {{succeeded}} · С ошибкой {{failed}} · Отменено {{cancelled}} · Выполняется {{running}} · Ожидает {{queued}}",
+  "wl_run_mix": "Успешно {{succeeded}} · С ошибкой {{failed}} · Отменено {{cancelledCount}} · Выполняется {{running}} · Ожидает {{queued}}",
   "wl_tokens": "Токены",
   "wl_lines": "Строки",
   "wl_prs": "Слитых PR: {{prs}}",
@@ -313,5 +313,15 @@
   "graph_partial": "Часть записей недоступна. Показаны только загруженные данные.",
   "graph_empty": "В этом представлении пока нет записей.",
   "graph_squad_link": "График запусков",
-  "graph_squad_unavailable": "Команда недоступна или у вас нет доступа."
+  "graph_squad_unavailable": "Команда недоступна или у вас нет доступа.",
+  "nav_overview": "Обзор",
+  "open_detail": "Подробности",
+  "closed": "Закрыто",
+  "dash_no_collab": "Пока нет совместной работы",
+  "dash_top_agents": "Больше всего связей",
+  "dash_top_usage": "Наибольший расход",
+  "dash_token_window": "За последние {{count}} дн.",
+  "dash_token_empty": "За этот период расхода нет",
+  "dash_avg_completion": "Средний прогресс",
+  "dash_mission_groups": "Группы задач"
 }
