@@ -2,29 +2,44 @@ export const CANVAS_WIDTH = 1000;
 export const CANVAS_HEIGHT = 480;
 export const MIN_ZOOM = 0.55;
 export const MAX_ZOOM = 1.35;
+export const INITIAL_ZOOM = 0.82;
 
 export type PhaseId = "requirements" | "development" | "release" | "retrospective";
 export type NodeId = "leader" | "architect" | "developer" | "reviewer" | "qa" | "build";
 export type NodeStatus = "completed" | "running" | "waiting" | "locked";
-export type NodeIcon = "leader" | "architect" | "developer" | "reviewer" | "qa" | "build";
+export type NodeIcon = NodeId;
+export type ArtifactKind = "plan" | "design" | "code" | "review" | "test" | "build";
 
-export interface DeliveryNode {
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Artifact {
+  kind: ArtifactKind;
+  title: string;
+}
+
+export interface EvidenceEvent {
+  time: string;
+  text: string;
+}
+
+export interface DeliveryNode extends Rect {
   id: NodeId;
   title: string;
   role: string;
   status: NodeStatus;
   icon: NodeIcon;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
   progress: number;
-  timing: string;
+  timing?: string;
   statusDetail: string;
   input: string;
-  outputs: readonly string[];
+  outputs: readonly Artifact[];
   acceptance: readonly string[];
-  evidence: readonly { time: string; text: string }[];
+  evidence: readonly EvidenceEvent[];
   run: string;
 }
 
@@ -42,8 +57,9 @@ export interface DeliveryEdge {
 export interface DeliveryPhase {
   id: PhaseId;
   title: string;
-  status: "completed" | "running" | "waiting" | "locked";
-  metric: string;
+  status: NodeStatus;
+  progress: number;
+  metric?: string;
   detail: string;
 }
 
@@ -54,11 +70,19 @@ export interface DeliveryPhaseEdge {
   kind: "main" | "return";
 }
 
+export const DEVELOPMENT_PHASE: DeliveryPhase = {
+  id: "development",
+  title: "研发",
+  status: "running",
+  progress: 68,
+  detail: "QA 验证中",
+};
+
 export const DELIVERY_PHASES: readonly DeliveryPhase[] = [
-  { id: "requirements", title: "需求", status: "completed", metric: "12/12", detail: "验收标准已冻结" },
-  { id: "development", title: "研发", status: "running", metric: "68%", detail: "QA 验证中" },
-  { id: "release", title: "上线", status: "waiting", metric: "0/3", detail: "等待候选构建" },
-  { id: "retrospective", title: "复盘", status: "locked", metric: "—", detail: "等待上线终验" },
+  { id: "requirements", title: "需求", status: "completed", progress: 100, metric: "12/12", detail: "验收标准已冻结" },
+  DEVELOPMENT_PHASE,
+  { id: "release", title: "上线", status: "waiting", progress: 0, metric: "0/3", detail: "等待候选构建" },
+  { id: "retrospective", title: "复盘", status: "locked", progress: 0, metric: "—", detail: "等待上线终验" },
 ];
 
 export const DELIVERY_PHASE_EDGES: readonly DeliveryPhaseEdge[] = [
@@ -83,7 +107,11 @@ export const DELIVERY_NODES: readonly DeliveryNode[] = [
     timing: "08m",
     statusDetail: "拆解完成",
     input: "冻结的需求基线与 12 项验收标准",
-    outputs: ["实施拆解", "角色责任矩阵", "依赖与返工规则"],
+    outputs: [
+      { kind: "plan", title: "实施拆解" },
+      { kind: "plan", title: "角色责任矩阵" },
+      { kind: "plan", title: "依赖与返工规则" },
+    ],
     acceptance: ["架构与实现可以并行启动", "每个节点都有可验证产物"],
     evidence: [
       { time: "09:12", text: "需求基线校验完成" },
@@ -105,7 +133,11 @@ export const DELIVERY_NODES: readonly DeliveryNode[] = [
     timing: "34m",
     statusDetail: "设计已冻结",
     input: "跨端一致性与断线恢复约束",
-    outputs: ["已读位置协议", "冲突合并策略", "验收用例映射"],
+    outputs: [
+      { kind: "design", title: "已读位置协议" },
+      { kind: "design", title: "冲突合并策略" },
+      { kind: "design", title: "验收用例映射" },
+    ],
     acceptance: ["三端使用同一版本向量", "断线重连不丢失已读位置"],
     evidence: [
       { time: "09:26", text: "提交已读位置协议 v3" },
@@ -127,7 +159,11 @@ export const DELIVERY_NODES: readonly DeliveryNode[] = [
     timing: "2h 18m",
     statusDetail: "第 2 轮实现完成",
     input: "已读位置协议、冲突合并策略与验收用例",
-    outputs: ["MR !184", "三端同步适配器", "断线恢复联调记录"],
+    outputs: [
+      { kind: "code", title: "MR !184" },
+      { kind: "code", title: "三端同步适配器" },
+      { kind: "code", title: "断线恢复联调记录" },
+    ],
     acceptance: ["Web、桌面、移动端已读位置一致", "弱网恢复后在 3 秒内收敛"],
     evidence: [
       { time: "10:18", text: "完成三端已读位置适配" },
@@ -150,7 +186,11 @@ export const DELIVERY_NODES: readonly DeliveryNode[] = [
     timing: "26m",
     statusDetail: "退回 1 次后通过",
     input: "设计基线、MR !184 与验收标准",
-    outputs: ["独立评审报告", "风险处置记录", "评审通过签名"],
+    outputs: [
+      { kind: "review", title: "独立评审报告" },
+      { kind: "review", title: "风险处置记录" },
+      { kind: "review", title: "评审通过签名" },
+    ],
     acceptance: ["实现覆盖全部设计约束", "首轮 2 项并发风险均有回归证据"],
     evidence: [
       { time: "11:08", text: "首轮退回：补充并发回归" },
@@ -172,7 +212,11 @@ export const DELIVERY_NODES: readonly DeliveryNode[] = [
     timing: "12 / 18",
     statusDetail: "弱网场景验证中",
     input: "候选代码、验收用例与独立评审报告",
-    outputs: ["三端兼容矩阵", "弱网恢复报告", "质量门禁签名（待生成）"],
+    outputs: [
+      { kind: "test", title: "三端兼容矩阵" },
+      { kind: "test", title: "弱网恢复报告" },
+      { kind: "test", title: "质量门禁签名（待生成）" },
+    ],
     acceptance: ["18 项端到端用例全部通过", "三端断线恢复结果一致"],
     evidence: [
       { time: "12:24", text: "桌面与 Web 用例 12 项通过" },
@@ -191,10 +235,13 @@ export const DELIVERY_NODES: readonly DeliveryNode[] = [
     width: 170,
     height: 150,
     progress: 50,
-    timing: "1 / 2 门禁",
     statusDetail: "等待 QA 质量签名",
     input: "独立评审签名与 QA 质量签名",
-    outputs: ["不可变构建镜像", "SBOM", "发布证据包（待生成）"],
+    outputs: [
+      { kind: "build", title: "不可变构建镜像" },
+      { kind: "build", title: "SBOM" },
+      { kind: "build", title: "发布证据包（待生成）" },
+    ],
     acceptance: ["评审与 QA 签名同时有效", "构建可追溯到需求与全部证据"],
     evidence: [
       { time: "12:18", text: "独立评审签名已就位" },
@@ -218,28 +265,57 @@ export const DELIVERY_EDGES: readonly DeliveryEdge[] = [
   { id: "build-release", from: "build", to: "release", kind: "output", path: "M 960 244 L 990 244" },
 ];
 
-export function getDeliveryNode(id: NodeId, nodes: readonly DeliveryNode[] = DELIVERY_NODES): DeliveryNode {
-  const node = nodes.find((candidate) => candidate.id === id) ?? nodes[0];
+export function getDeliveryNode(id: NodeId): DeliveryNode {
+  const node = DELIVERY_NODES.find((candidate) => candidate.id === id) ?? DELIVERY_NODES[0];
   if (!node) throw new Error("Delivery graph requires at least one node");
   return node;
 }
 
-export function getCandidateGate(nodes: readonly DeliveryNode[]) {
-  const reviewerPassed = nodes.find((node) => node.id === "reviewer")?.status === "completed";
-  const qaPassed = nodes.find((node) => node.id === "qa")?.status === "completed";
+export const CANDIDATE_GATE_NODE_IDS = ["reviewer", "qa"] as const;
+
+export interface CandidateGate {
+  reviewerPassed: boolean;
+  qaPassed: boolean;
+  passedCount: number;
+  totalCount: number;
+  unlocked: boolean;
+}
+
+export const GATE_LAYOUT = {
+  box: { x: 690, y: 216, width: 56, height: 56 },
+  label: { x: 650, y: 282, width: 144 },
+  releaseLabel: { x: 943, y: 218 },
+} as const;
+
+export function getCandidateGate(nodes: readonly DeliveryNode[]): CandidateGate {
+  const passedGates = new Set(
+    CANDIDATE_GATE_NODE_IDS.filter((id) => nodes.find((node) => node.id === id)?.status === "completed"),
+  );
   return {
-    reviewerPassed,
-    qaPassed,
-    passedCount: Number(reviewerPassed) + Number(qaPassed),
-    unlocked: reviewerPassed && qaPassed,
+    reviewerPassed: passedGates.has("reviewer"),
+    qaPassed: passedGates.has("qa"),
+    passedCount: passedGates.size,
+    totalCount: CANDIDATE_GATE_NODE_IDS.length,
+    unlocked: passedGates.size === CANDIDATE_GATE_NODE_IDS.length,
   };
+}
+
+export function isDirectlyConnectedEdge(
+  edge: DeliveryEdge,
+  selected: NodeId,
+): edge is DeliveryEdge & { from: NodeId; to: NodeId } {
+  return (
+    (edge.from === selected && edge.to !== "gate" && edge.to !== "release") ||
+    (edge.to === selected && edge.from !== "gate")
+  );
 }
 
 export function getConnectedNodeIds(selected: NodeId) {
   const connected = new Set<NodeId>([selected]);
   for (const edge of DELIVERY_EDGES) {
-    if (edge.from === selected && edge.to !== "gate" && edge.to !== "release") connected.add(edge.to);
-    if (edge.to === selected && edge.from !== "gate") connected.add(edge.from);
+    if (!isDirectlyConnectedEdge(edge, selected)) continue;
+    connected.add(edge.from);
+    connected.add(edge.to);
   }
   return connected;
 }

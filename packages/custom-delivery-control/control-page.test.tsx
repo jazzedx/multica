@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { DeliveryControlPage } from "./control-page";
 
+let resizeObserverCallbacks: ResizeObserverCallback[] = [];
+
 beforeEach(() => {
+  resizeObserverCallbacks = [];
   vi.stubGlobal(
     "ResizeObserver",
     class {
+      constructor(callback: ResizeObserverCallback) {
+        resizeObserverCallbacks.push(callback);
+      }
       observe() {}
       unobserve() {}
       disconnect() {}
@@ -46,6 +52,21 @@ describe("DeliveryControlPage", () => {
     expect(selectedPanel.textContent).toContain("弱网场景验证中");
   });
 
+  it("shows explicit artifact types for code, design, test and build outputs", () => {
+    render(<DeliveryControlPage />);
+
+    expect(within(screen.getByRole("complementary", { name: "节点证据" })).getAllByText("代码")).toHaveLength(3);
+
+    fireEvent.click(screen.getByRole("button", { name: "Architect，已完成" }));
+    expect(within(screen.getByRole("complementary", { name: "节点证据" })).getAllByText("设计")).toHaveLength(3);
+
+    fireEvent.click(screen.getByRole("button", { name: "QA，执行中" }));
+    expect(within(screen.getByRole("complementary", { name: "节点证据" })).getAllByText("测试")).toHaveLength(3);
+
+    fireEvent.click(screen.getByRole("button", { name: "候选构建，未解锁" }));
+    expect(within(screen.getByRole("complementary", { name: "节点证据" })).getAllByText("构建")).toHaveLength(3);
+  });
+
   it("switches to a phase graphic and returns to the development DAG", () => {
     render(<DeliveryControlPage />);
 
@@ -78,7 +99,7 @@ describe("DeliveryControlPage", () => {
   it("toggles main-path emphasis without hiding nodes or changing selection", () => {
     render(<DeliveryControlPage />);
 
-    const toggle = screen.getByRole("button", { name: "显示全部连线" });
+    const toggle = screen.getByRole("button", { name: "关闭主路径高亮" });
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(toggle);
 
@@ -104,6 +125,38 @@ describe("DeliveryControlPage", () => {
     expect(screen.getByText("92%")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "适应画布" }));
     expect(screen.getByText("80%")).toBeTruthy();
+  });
+
+  it("preserves manual zoom when observers and window resize fire", () => {
+    render(<DeliveryControlPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "放大" }));
+    expect(screen.getByText("92%")).toBeTruthy();
+
+    act(() => {
+      for (const callback of resizeObserverCallbacks) {
+        callback([{ contentRect: { width: 500 } } as ResizeObserverEntry], {} as ResizeObserver);
+      }
+      window.dispatchEvent(new Event("resize"));
+    });
+
+    expect(screen.getByText("92%")).toBeTruthy();
+  });
+
+  it("keeps the full graph horizontally scrollable at a narrow width", () => {
+    render(<DeliveryControlPage />);
+
+    const canvas = screen.getByRole("region", { name: "研发交付画布" });
+    Object.defineProperties(canvas, {
+      clientWidth: { configurable: true, value: 360 },
+      scrollWidth: { configurable: true, value: 820 },
+    });
+
+    canvas.scrollLeft = 460;
+    fireEvent.scroll(canvas);
+
+    expect(canvas.scrollWidth).toBeGreaterThan(canvas.clientWidth);
+    expect(canvas.scrollLeft).toBe(460);
   });
 
   it("synchronizes the fullscreen control with browser fullscreen state", async () => {
