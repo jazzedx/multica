@@ -37,8 +37,10 @@ describe("boardViewFromParam", () => {
     expect(boardViewFromParam("")).toBe("task");
   });
 
-  it("registers delivery as the fourth board without disturbing the first three", () => {
-    expect(BOARD_VIEWS).toEqual(["task", "pipeline", "ops", "delivery"]);
+  it("adds the workbench without disturbing existing board links", () => {
+    expect(BOARD_VIEWS).toEqual(["task", "pipeline", "ops", "delivery", "workbench"]);
+    expect(boardViewFromParam("workbench")).toBe("workbench");
+    expect(boardViewSearch("workbench")).toBe("?view=workbench");
   });
 });
 

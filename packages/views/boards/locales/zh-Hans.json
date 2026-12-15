@@ -5,7 +5,8 @@
     "task": "任务看板",
     "pipeline": "流水线看板",
     "ops": "运维看板",
-    "delivery": "项目交付看板"
+    "delivery": "项目交付看板",
+    "workbench": "个人工作台"
   },
   "pager": {
     "total": "合计 {{total}} 条",
@@ -674,5 +675,105 @@
   "error": "看板加载失败。",
   "retry": "重试",
   "truncated": "仅显示最近的活动。",
-  "loading": "正在加载看板…"
+  "loading": "正在加载看板…",
+  "workbench": {
+    "title": "个人工作台",
+    "filters": "按最新状态筛选任务",
+    "scopes": {
+      "mine": "待我处理",
+      "review": "待我验收",
+      "waiting": "等待超 24 小时",
+      "unassigned": "无人认领",
+      "stale": "两天无进展",
+      "all": "全部未完成"
+    },
+    "hints": {
+      "mine": "分给我的任务、未读提及，以及需要我验收或排查的工作。",
+      "review": "优先找指定的审核人。未指定成员时，由发起人或直接建单的成员确认。",
+      "waiting": "按等待时长排序。定时执行和正在运行的任务不计入等待。",
+      "unassigned": "还没有指定成员、智能体或小队的未完成任务。",
+      "stale": "进行中的任务超过 48 小时没有活动，且没有已知的等待原因或活跃运行。",
+      "all": "包含人工任务、智能体任务和未指派任务。各项筛选可能重叠。"
+    },
+    "empty": {
+      "mine": "现在没有需要你处理的任务",
+      "review": "没有等你验收的任务",
+      "waiting": "没有等待超过 24 小时的任务",
+      "unassigned": "所有未完成任务都已指派",
+      "stale": "没有两天无活动的在办任务",
+      "all": "尚无未完成任务"
+    },
+    "no_matches": "没有符合当前条件的任务",
+    "unknown": "负责人暂不可见",
+    "all_open": "查看全部未完成任务",
+    "projects": "全部项目",
+    "owner": "负责人类型",
+    "owners": {
+      "all": "全部",
+      "member": "人工",
+      "agent": "智能体与小队"
+    },
+    "types": {
+      "member": "成员",
+      "agent": "智能体",
+      "squad": "小队",
+      "none": "未指派"
+    },
+    "search": "搜索任务或编号",
+    "clear": "清除筛选",
+    "longest": "筛选范围内最长等待 {{age}}",
+    "failed": "工作台暂时无法更新，请重试。",
+    "project_error": "项目名称暂不可用。",
+    "columns": {
+      "task": "任务与项目",
+      "owner": "负责人与状态",
+      "signal": "下一步",
+      "time": "等待或最近活动"
+    },
+    "mention": "提到了我",
+    "parent": "上级任务 {{id}} · {{title}}",
+    "due": "截止 {{day}}",
+    "open_issue": "打开任务 {{id}}",
+    "wait": "已等 {{age}}",
+    "last": "{{age}}前有活动",
+    "actions": {
+      "review": "验收结果",
+      "mention": "查看提及",
+      "assign": "安排负责人",
+      "follow": "确认进展",
+      "open": "查看详情"
+    },
+    "age": {
+      "just": "不到 1 分钟",
+      "minutes": "{{count}} 分钟",
+      "hours": "{{count}} 小时",
+      "days": "{{count}} 天",
+      "both": "{{days}} 天 {{hours}} 小时"
+    },
+    "reasons": {
+      "review": "等待审核人",
+      "blocked": "检查阻塞项",
+      "failed": "排查运行失败",
+      "directory": "等待工作目录释放",
+      "running": "运行中",
+      "scheduled": "等待计划时间",
+      "queue": "等待执行",
+      "children": "等待子任务",
+      "none": "查看进展"
+    },
+    "sync_just_now": "刚刚更新",
+    "sync_ago": "{{time}} 分钟前更新",
+    "sync_at": "{{time}} 更新",
+    "sync_pending": "等待首次同步",
+    "sync_refreshing": "正在刷新…",
+    "sync_auto_hint": "约每 {{minutes}} 分钟刷新，点击立即更新工作台",
+    "all_issues": "全部项目任务",
+    "collaboration": "智能体协作分析",
+    "inbox": "去收件箱看提及和消息",
+    "mine_link": "查看我的 {{count}} 项待办",
+    "workflow_error": "无法读取工作流或项目，暂时按可见任务汇总。",
+    "claim": "认领任务",
+    "assignee": "负责人 {{name}}",
+    "unavailable": "任务已更新或暂时无法读取，请重新打开。"
+  }
 }

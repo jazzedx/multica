@@ -1,13 +1,14 @@
 ﻿"use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   collaborationOptions,
   useCollaborationLive,
   type Collaboration,
   type CollaborationWindow,
 } from "@multica/core/collaboration";
+import { workbenchKeys } from "@multica/core/workbench";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
 import { buildTaskRows, indexCollaboration } from "./boards-model";
@@ -27,6 +28,7 @@ import { BoardLiveSync } from "./board-live-sync";
 import type { BoardHeaderSyncState } from "./board-header-sync";
 import { PipelineBoardView } from "./pipeline-board/pipeline-board-view";
 import { OpsBoardView } from "./ops-board/ops-board-view";
+import { WorkbenchView } from "./workbench/workbench-view";
 import { DeliveryBoardView } from "./delivery-board/delivery-board-view";
 import {
   stripLegacyTaskTabs,
@@ -40,6 +42,7 @@ export function BoardsPage() {
   const { t } = useBoardsT();
   const wsId = useWorkspaceId();
   const locale = useLocale();
+  const client = useQueryClient();
   const navigation = useNavigation();
   const boardView = boardViewFromParam(navigation.searchParams.get(BOARD_VIEW_PARAM));
   const restoreScrollRef = useRestoredScrollRef("boards");
@@ -54,6 +57,7 @@ export function BoardsPage() {
         next &&
         prev.updatedAt === next.updatedAt &&
         prev.syncing === next.syncing &&
+        prev.onRefresh === next.onRefresh &&
         (prev.autoRefresh ?? true) === (next.autoRefresh ?? true)
       ) {
         return prev;
@@ -74,7 +78,8 @@ export function BoardsPage() {
 
   const query = useQuery({
     ...collaborationOptions(wsId, windowHours),
-    placeholderData: (previous: Collaboration | undefined) => previous,
+    placeholderData: (previous: Collaboration | undefined, query) =>
+      query?.queryKey[1] === wsId ? previous : undefined,
     enabled: boardView === "task",
   });
   useCollaborationLive(wsId);
@@ -107,11 +112,14 @@ export function BoardsPage() {
   const handleTaskRefresh = useCallback(async () => {
     setTaskSyncing(true);
     try {
-      await collabRefetchRef.current();
+      await Promise.all([
+        collabRefetchRef.current(),
+        client.refetchQueries({ queryKey: workbenchKeys.all(wsId), type: "active" }),
+      ]);
     } finally {
       setTaskSyncing(false);
     }
-  }, []);
+  }, [client, wsId]);
 
   useEffect(() => {
     if (boardView !== "task") return;
@@ -172,22 +180,12 @@ export function BoardsPage() {
           <h1 className="flex min-w-0 items-center gap-2 px-2 text-title-sm font-semibold">
             <BoardViewIcon view={boardView} className="text-muted-foreground" />
             <span className="truncate">
-              {boardView === "pipeline"
-                ? t(($) => $.pipeline.title)
-                : boardView === "ops"
-                  ? t(($) => $.ops.title)
-                  : boardView === "delivery"
-                    ? t(($) => $.delivery.title)
-                    : t(($) => $.task.title)}
+              {t(($) => $[boardView].title)}
             </span>
           </h1>
-          {headerSync &&
-          (boardView === "ops" ||
-            boardView === "pipeline" ||
-            boardView === "task" ||
-            boardView === "delivery") ? (
+          {headerSync ? (
             <BoardLiveSync
-              variant={boardView === "task" ? "task" : boardView}
+              variant={boardView}
               layout="title"
               updatedAt={headerSync.updatedAt}
               syncing={headerSync.syncing}
@@ -211,6 +209,10 @@ export function BoardsPage() {
         ) : boardView === "ops" ? (
           <div className="mx-auto max-w-[1600px] p-5">
             <OpsBoardView onHeaderSync={onHeaderSync} />
+          </div>
+        ) : boardView === "workbench" ? (
+          <div className="mx-auto max-w-[1600px] p-3 sm:p-5">
+            <WorkbenchView key={wsId} onHeaderSync={onHeaderSync} />
           </div>
         ) : boardView === "delivery" ? (
           <div className="mx-auto max-w-[1600px] p-5">

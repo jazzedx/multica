@@ -99,7 +99,7 @@ export function BoardLiveSync({
         "inline-flex shrink-0 items-center gap-1.5 text-caption font-normal text-muted-foreground transition-colors hover:text-foreground",
         titleLayout
           ? "h-6 rounded-md px-1.5 hover:bg-surface-hover"
-          : "h-7 rounded-full px-2.5 hover:bg-surface-hover hover:text-foreground",
+          : "h-7 rounded-md px-2.5 hover:bg-surface-hover hover:text-foreground",
         syncing && "pointer-events-none opacity-80",
       )}
       aria-live="polite"

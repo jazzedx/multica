@@ -1,6 +1,6 @@
 // Board views and URL params. Kept small so the sidebar can link without loading the page.
 
-export const BOARD_VIEWS = ["task", "pipeline", "ops", "delivery"] as const;
+export const BOARD_VIEWS = ["task", "pipeline", "ops", "delivery", "workbench"] as const;
 export type BoardView = (typeof BOARD_VIEWS)[number];
 
 export const BOARD_VIEW_PARAM = "view";
