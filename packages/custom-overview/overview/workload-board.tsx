@@ -13,6 +13,7 @@ import { projectListOptions } from "@multica/core/projects/queries";
 import { useBoardDay } from "@multica/views/boards/use-board-day";
 import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useT } from "@multica/views/i18n";
+import { OverviewSelect } from "./overview-select";
 import { dashboardWorkloadOptions } from "../queries";
 import { formatTokenCount } from "./usage-model";
 import {
@@ -127,11 +128,16 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
           {projects.isError ? (
             <Button variant="outline" size="sm" onClick={() => void projects.refetch()}>{t(($) => $.retry)} · {t(($) => $.usage_by_project)}</Button>
           ) : (
-            <select aria-label={t(($) => $.usage_by_project)} value={projectId ?? ""} onChange={(event) => setProjectId(event.target.value || null)}
-              className="h-8 max-w-full rounded-md border border-input bg-surface px-2 text-body sm:max-w-52">
-              <option value="">{t(($) => $.wl_all_projects)}</option>
-              {projects.data?.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-            </select>
+            <OverviewSelect
+              aria-label={t(($) => $.usage_by_project)}
+              className="w-52"
+              value={projectId ?? ""}
+              onChange={(next) => setProjectId(next || null)}
+              options={[
+                { value: "", label: t(($) => $.wl_all_projects) },
+                ...(projects.data ?? []).map((item) => ({ value: item.id, label: item.title })),
+              ]}
+            />
           )}
           <SegmentedToggle
             size="board"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { DashboardWorkloadPerson } from "@multica/core/types";
 import { Download, FileText } from "@multica/ui/icons";
@@ -16,6 +16,7 @@ import {
 import { Input } from "@multica/ui/components/ui/input";
 import { useLocale, useT } from "@multica/views/i18n";
 import { dashboardWorkloadRangeOptions, type WorkloadScope } from "../queries";
+import { OverviewSelect } from "./overview-select";
 import { useCutoff, useWorkloadDetails } from "./workload-details";
 import {
   workloadSnapshot,
@@ -78,6 +79,7 @@ function ReportBody({
   const dates = typeof selection === "string" ? reportWeek(today, selection === "previous") : selection;
   const { fromDate, toDate } = dates;
   const [personId, setPersonId] = useState("");
+  const scopeLabelId = useId();
   const [downloadError, setDownloadError] = useState(false);
   const range = useMemo(
     () => reportRange(fromDate, toDate, scope.timeZone, today),
@@ -215,23 +217,22 @@ function ReportBody({
             />
           </label>
         </div>
-        <label className="block space-y-1.5">
-          <span className="text-label font-medium">
+        <div className="space-y-1.5">
+          <span id={scopeLabelId} className="block text-label font-medium">
             {t(($) => $.wl_report_scope)} · {projectName ?? t(($) => $.wl_all_projects)}
           </span>
-          <select
+          <OverviewSelect
+            aria-labelledby={scopeLabelId}
+            size="default"
+            className="h-9 w-full"
             value={personId}
-            onChange={(event) => setPersonId(event.target.value)}
-            className="h-9 w-full rounded-md border border-input bg-surface px-2.5 text-body outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-          >
-            <option value="">{t(($) => $.wl_report_all)}</option>
-            {options.map((row) => (
-              <option key={row.user_id} value={row.user_id}>
-                {row.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={setPersonId}
+            options={[
+              { value: "", label: t(($) => $.wl_report_all) },
+              ...options.map((row) => ({ value: row.user_id, label: row.name })),
+            ]}
+          />
+        </div>
         <div aria-live="polite" className="space-y-1.5 rounded-lg bg-muted/50 p-3 text-body">
           {!range ? (
             <p role="alert" className="text-destructive">

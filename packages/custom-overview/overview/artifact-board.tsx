@@ -9,6 +9,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { useT } from "@multica/views/i18n";
+import { OverviewSelect } from "./overview-select";
 import { artifactOptions, graphOptions } from "../queries";
 import { shiftCalendarDay } from "@multica/core/calendar";
 import { RefreshCw } from "@multica/ui/icons";
@@ -173,19 +174,16 @@ function GraphStage({
         </span>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {!!graph.projects.length && (
-            <select
+            <OverviewSelect
               aria-label={t(($) => $.usage_by_project)}
-              className="h-8 max-w-full rounded-md border border-input bg-surface px-2 text-body sm:max-w-52"
+              className="w-52"
               value={selected}
-              onChange={(e) => setProject(e.target.value)}
-            >
-              <option value="">{t(($) => $.wl_all_projects)}</option>
-              {graph.projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+              onChange={setProject}
+              options={[
+                { value: "", label: t(($) => $.wl_all_projects) },
+                ...graph.projects.map((p) => ({ value: p.id, label: p.name })),
+              ]}
+            />
           )}
           <SegmentedToggle
             size="board"

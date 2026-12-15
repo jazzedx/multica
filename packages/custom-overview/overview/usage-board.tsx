@@ -10,6 +10,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { useBoardDay } from "@multica/views/boards/use-board-day";
 import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useT } from "@multica/views/i18n";
+import { OverviewSelect } from "./overview-select";
 import { UsagePlot, formatUsageCost } from "./visual/usage-plot";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { AppLink } from "@multica/views/navigation";
@@ -844,28 +845,30 @@ function UsageDetailTable({
           />
           <label className="flex items-center gap-1 text-caption text-muted-foreground">
             <span>{t(($) => $.usage_filter_model)}</span>
-            <select
-              value={model}
-              onChange={(event) => setModel(event.target.value)}
+            <OverviewSelect
               aria-label={t(($) => $.usage_filter_model)}
-              className="h-8 rounded-md border bg-transparent px-2 text-body text-foreground"
-            >
-              <option value="">{t(($) => $.usage_filter_all_models)}</option>
-              {models.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
+              className="w-40 text-foreground"
+              value={model}
+              onChange={setModel}
+              options={[
+                { value: "", label: t(($) => $.usage_filter_all_models) },
+                ...models.map((item) => ({ value: item, label: item })),
+              ]}
+            />
           </label>
           <label className="flex items-center gap-1 text-caption text-muted-foreground">
             <span>{t(($) => $.usage_filter_usage)}</span>
-            <select
-              value={usage}
-              onChange={(event) => setUsage(event.target.value as UsagePresence)}
+            <OverviewSelect
               aria-label={t(($) => $.usage_filter_usage)}
-              className="h-8 rounded-md border bg-transparent px-2 text-body text-foreground"
-            >
-              <option value="all">{t(($) => $.usage_filter_all)}</option>
-              <option value="with">{t(($) => $.usage_filter_with_usage)}</option>
-              <option value="without">{t(($) => $.usage_filter_without_usage)}</option>
-            </select>
+              className="w-32 text-foreground"
+              value={usage}
+              onChange={(next) => setUsage(next as UsagePresence)}
+              options={[
+                { value: "all", label: t(($) => $.usage_filter_all) },
+                { value: "with", label: t(($) => $.usage_filter_with_usage) },
+                { value: "without", label: t(($) => $.usage_filter_without_usage) },
+              ]}
+            />
           </label>
         </div>
       </CardHeader>

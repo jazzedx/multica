@@ -28,6 +28,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { AppLink } from "@multica/views/navigation";
 import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useT } from "@multica/views/i18n";
+import { OverviewSelect } from "./overview-select";
 import { useStatusLabel } from "@multica/views/issues/utils/status-label";
 import { buildWorkspaceOverview } from "./model";
 import { buildMissionOverview, type Mission, type MissionNode } from "./mission-model";
@@ -269,18 +270,16 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
           >
             <ChevronLeft />
           </Button>
-          <select
+          <OverviewSelect
             aria-label={t(($) => $.mission_list)}
+            className="w-80 flex-1 font-medium"
             value={active.root.id}
-            onChange={(e) => selectMission(e.target.value)}
-            className="h-8 min-w-0 max-w-80 flex-1 truncate rounded-md border border-input bg-surface px-2 text-label font-medium"
-          >
-            {model.missions.map(({ root }) => (
-              <option key={root.id} value={root.id}>
-                {root.identifier} · {root.title}
-              </option>
-            ))}
-          </select>
+            onChange={selectMission}
+            options={model.missions.map(({ root }) => ({
+              value: root.id,
+              label: `${root.identifier} · ${root.title}`,
+            }))}
+          />
           <Button
             variant="ghost"
             size="icon-sm"
