@@ -20,6 +20,7 @@ import { agentListOptions, squadListOptions } from "@multica/core/workspace/quer
 import { squadMembersOptions, workspaceOverviewIssuesOptions } from "../queries";
 import type { SquadMember } from "@multica/core/types";
 import { useOptionalNavigation } from "@multica/views/navigation";
+import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { PAGE_GUTTER, PageHeader } from "@multica/views/layout/page-header";
 import { useT } from "@multica/views/i18n";
 import { buildWorkspaceOverview } from "./model";
@@ -144,22 +145,13 @@ export function OverviewPage() {
         </div>
         <div className="flex shrink-0 items-center gap-3">
           {htmlBoard && (
-            <div className="grid auto-cols-fr grid-flow-col gap-0.5 rounded-md bg-muted p-0.5" role="group" aria-label={t(($) => $.scope_switcher)}>
-              {(["workspace", "global"] as const).map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  aria-pressed={scope === option}
-                  onClick={() => changeScope(option)}
-                  className={cn(
-                    "rounded-sm px-2.5 py-1 text-body font-medium transition-colors",
-                    scope === option ? "bg-background text-foreground shadow-surface" : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {scopeLabels[option]}
-                </button>
-              ))}
-            </div>
+            <SegmentedToggle
+              size="board"
+              aria-label={t(($) => $.scope_switcher)}
+              value={scope}
+              options={(["workspace", "global"] as const).map((option) => [option, scopeLabels[option]] as const)}
+              onChange={changeScope}
+            />
           )}
           <div className="hidden items-center gap-2 text-caption text-muted-foreground sm:flex">
             <span className={cn("size-1.5 rounded-full", onlineAgentIds.size > 0 ? "bg-success" : "bg-muted-foreground/40")} />

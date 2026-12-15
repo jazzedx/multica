@@ -26,6 +26,7 @@ import { issueStatusCategory } from "@multica/core/issues";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { AppLink } from "@multica/views/navigation";
+import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useT } from "@multica/views/i18n";
 import { useStatusLabel } from "@multica/views/issues/utils/status-label";
 import { buildWorkspaceOverview } from "./model";
@@ -294,26 +295,15 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
           </span>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className="flex gap-1 rounded-lg border bg-muted p-0.5">
-            <Button
-              variant={!cards ? "secondary" : "ghost"}
-              size="sm"
-              aria-pressed={!cards}
-              onClick={() => setCards(false)}
-            >
-              <Workflow />
-              {t(($) => $.viz_graph)}
-            </Button>
-            <Button
-              variant={cards ? "secondary" : "ghost"}
-              size="sm"
-              aria-pressed={cards}
-              onClick={() => setCards(true)}
-            >
-              <Rows3 />
-              {t(($) => $.viz_cards)}
-            </Button>
-          </div>
+          <SegmentedToggle
+            size="board"
+            value={cards ? "cards" : "graph"}
+            options={[
+              ["graph", <><Workflow className="size-3.5" />{t(($) => $.viz_graph)}</>],
+              ["cards", <><Rows3 className="size-3.5" />{t(($) => $.viz_cards)}</>],
+            ]}
+            onChange={(next) => setCards(next === "cards")}
+          />
           <AppLink
             href={paths.issueDetail(issueRouteRef(active.root))}
             className="inline-flex items-center gap-1 rounded-md border bg-surface px-2.5 py-1.5 text-label hover:bg-muted"
@@ -368,23 +358,14 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
                   />
                 </div>
                 <CardHeader className="gap-4 pb-4">
-                  <div className="flex min-w-0 items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-caption text-muted-foreground">
-                        <Workflow className="size-3.5 text-info" aria-hidden="true" />
-                        {t(($) => $.root_task)}
-                        <span>·</span>
-                        {active.root.identifier}
-                      </div>
-                      <CardTitle className="mt-1 text-title-sm">{active.root.title}</CardTitle>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-caption text-muted-foreground">
+                      <Workflow className="size-3.5 text-info" aria-hidden="true" />
+                      {t(($) => $.root_task)}
+                      <span>·</span>
+                      {active.root.identifier}
                     </div>
-                    <AppLink
-                      href={paths.issueDetail(issueRouteRef(active.root))}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1.5 text-body hover:bg-muted"
-                    >
-                      {t(($) => $.open_root)}
-                      <ArrowUpRight className="size-4 shrink-0" aria-hidden="true" />
-                    </AppLink>
+                    <CardTitle className="mt-1 text-title-sm">{active.root.title}</CardTitle>
                   </div>
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     {[
@@ -418,10 +399,10 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
                       aria-pressed={activeAgentId === null}
                       onClick={() => setAgentFilter(null)}
                       className={cn(
-                        "rounded-md border px-2.5 py-1 text-body",
+                        "rounded-md border px-2.5 py-1 text-body transition-colors",
                         activeAgentId === null
-                          ? "border-foreground bg-foreground text-background"
-                          : "hover:bg-muted",
+                          ? "border-primary/40 bg-primary/10 font-medium text-foreground"
+                          : "text-muted-foreground hover:bg-muted hover:text-foreground",
                       )}
                     >
                       {t(($) => $.all_agents)}
@@ -433,10 +414,10 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
                         aria-pressed={activeAgentId === item.agent.id}
                         onClick={() => setAgentFilter(activeAgentId === item.agent.id ? null : item.agent.id)}
                         className={cn(
-                          "inline-flex max-w-48 items-center gap-1.5 truncate rounded-md border px-2.5 py-1 text-body",
+                          "inline-flex max-w-48 items-center gap-1.5 truncate rounded-md border px-2.5 py-1 text-body transition-colors",
                           activeAgentId === item.agent.id
-                            ? "border-info bg-info/10 text-info"
-                            : "hover:bg-muted",
+                            ? "border-primary/40 bg-primary/10 font-medium text-foreground"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground",
                         )}
                       >
                         <span

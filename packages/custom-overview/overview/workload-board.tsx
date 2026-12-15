@@ -11,6 +11,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useAuthStore } from "@multica/core/auth";
 import { projectListOptions } from "@multica/core/projects/queries";
 import { useBoardDay } from "@multica/views/boards/use-board-day";
+import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useT } from "@multica/views/i18n";
 import { dashboardWorkloadOptions } from "../queries";
 import { formatTokenCount } from "./usage-model";
@@ -132,22 +133,13 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
               {projects.data?.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
             </select>
           )}
-          <div className="grid auto-cols-fr grid-flow-col gap-0.5 rounded-md bg-muted p-0.5" role="group" aria-label={t(($) => $.usage_range)}>
-            {RANGES.map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={days === option}
-                onClick={() => setDays(option)}
-                className={cn(
-                  "rounded-sm px-2.5 py-1 text-body font-medium tabular-nums transition-colors motion-reduce:transition-none",
-                  days === option ? "bg-background text-foreground shadow-surface" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {t(($) => $.wl_days, { days: option })}
-              </button>
-            ))}
-          </div>
+          <SegmentedToggle
+            size="board"
+            aria-label={t(($) => $.usage_range)}
+            value={String(days)}
+            options={RANGES.map((option) => [String(option), t(($) => $.wl_days, { days: option })] as const)}
+            onChange={(next) => setDays(Number(next) as (typeof RANGES)[number])}
+          />
           <WeeklyReportDialog scope={scope} workspaceName={workspaceName}
             projectName={project?.title} today={today} members={workload.data.people} />
         </div>

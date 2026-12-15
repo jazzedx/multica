@@ -13,12 +13,15 @@ import { artifactOptions, graphOptions } from "../queries";
 import { shiftCalendarDay } from "@multica/core/calendar";
 import { RefreshCw } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
+import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { SquadsPlot } from "./visual/squads-plot";
 import { TasksPlot } from "./visual/tasks-plot";
 import { AgentsPlot } from "./visual/agents-plot";
 import { activityWindow, indexGraph } from "./visual/activity-series";
 import { useActivityText } from "./visual/activity-content";
 import type { BoardGraph } from "../graph-data";
+
+const RANGE_DAYS = [0, 7, 30, 90] as const;
 
 interface ArtifactBoardProps {
   view: "agents" | "tasks" | "squads";
@@ -38,24 +41,16 @@ export function ArtifactBoard(props: ArtifactBoardProps) {
     : props.src;
   const viewer = useAuthStore((s) => s.user?.id ?? "");
   const mode = (
-    <div className="flex shrink-0 gap-0.5 rounded-md bg-muted p-0.5" role="group" aria-label={props.title}>
-      {[t(($) => $.viz_interactive), t(($) => $.viz_detailed)].map((label, i) => (
-        <button
-          key={i}
-          type="button"
-          aria-pressed={detailed === (i === 1)}
-          className={cn(
-            "rounded-sm px-2.5 py-1 text-body font-medium transition-colors motion-reduce:transition-none",
-            detailed === (i === 1)
-              ? "bg-background text-foreground shadow-surface"
-              : "text-muted-foreground hover:text-foreground",
-          )}
-          onClick={() => setDetailed(i === 1)}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
+    <SegmentedToggle
+      size="board"
+      aria-label={props.title}
+      value={detailed ? "detailed" : "interactive"}
+      options={[
+        ["interactive", t(($) => $.viz_interactive)],
+        ["detailed", t(($) => $.viz_detailed)],
+      ]}
+      onChange={(next) => setDetailed(next === "detailed")}
+    />
   );
   return detailed ? (
     <>
@@ -192,28 +187,16 @@ function GraphStage({
               ))}
             </select>
           )}
-          <div
-            className="flex flex-wrap items-center gap-0.5 rounded-md bg-muted p-0.5"
-            role="group"
+          <SegmentedToggle
+            size="board"
             aria-label={t(($) => $.usage_range)}
-          >
-            {[0, 7, 30, 90].map((n) => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => setDays(n)}
-                aria-pressed={n === days}
-                className={cn(
-                  "rounded-sm px-2.5 py-1 text-body font-medium tabular-nums transition-colors motion-reduce:transition-none",
-                  n === days
-                    ? "bg-background text-foreground shadow-surface"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {n ? t(($) => $.wl_days, { days: n }) : t(($) => $.viz_all)}
-              </button>
-            ))}
-          </div>
+            value={String(days)}
+            options={RANGE_DAYS.map((n) => [
+              String(n),
+              n ? t(($) => $.wl_days, { days: n }) : t(($) => $.viz_all),
+            ] as const)}
+            onChange={(next) => setDays(Number(next))}
+          />
           <Button
             type="button"
             variant="outline"

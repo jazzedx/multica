@@ -29,9 +29,9 @@ export function SegmentedToggle<T extends string>({
   onChange: (value: T) => void;
   /** Overrides sizing from `size`. */
   buttonClassName?: string;
-  /** `board` matches协作看板页头与统计粒度条（描边轨道 + 24px 高）。 */
+  /** `board` matches the boards page header and stat-granularity bars (bordered track, 24px tall). */
   size?: "default" | "board";
-  /** Optional caption inside the track (e.g. 汇总粒度). */
+  /** Optional caption shown before the track (e.g. the aggregation granularity). */
   label?: ReactNode;
   className?: string;
   "aria-label"?: string;

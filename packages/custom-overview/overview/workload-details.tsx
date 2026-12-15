@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import type { DashboardWorkload, DashboardWorkloadCost } from "@multica/core/types";
-import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
+import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useLocale, useT } from "@multica/views/i18n";
 import { reportedCost, type WorkloadRow, type WorkloadSummary } from "./workload-model";
 
@@ -139,19 +139,16 @@ export function WorkloadCosts({
           {details.title}
           <span className="text-title tabular-nums">{details.amount}</span>
         </CardTitle>
-        <div role="group" aria-label={details.title} className="flex shrink-0 items-center gap-1">
-          {[false, true].map((member) => (
-            <Button
-              key={String(member)}
-              size="sm"
-              variant={byPerson === member ? "secondary" : "ghost"}
-              aria-pressed={byPerson === member}
-              onClick={() => setByPerson(member)}
-            >
-              {member ? details.member : details.project}
-            </Button>
-          ))}
-        </div>
+        <SegmentedToggle
+          size="board"
+          aria-label={details.title}
+          value={byPerson ? "member" : "project"}
+          options={[
+            ["project", details.project],
+            ["member", details.member],
+          ]}
+          onChange={(next) => setByPerson(next === "member")}
+        />
       </CardHeader>
       <CardContent className="@container/cost min-w-0 space-y-3">
         <div className="flex flex-wrap gap-x-5 gap-y-1 text-caption text-muted-foreground">

@@ -8,6 +8,7 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import { useBoardDay } from "@multica/views/boards/use-board-day";
+import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useT } from "@multica/views/i18n";
 import { UsagePlot, formatUsageCost } from "./visual/usage-plot";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
@@ -636,22 +637,16 @@ function StageComparisonCard({
           <CardTitle>{t(($) => $.usage_stage_compare)}</CardTitle>
           <p className="text-caption text-muted-foreground">{t(($) => $.usage_stage_compare_hint)}</p>
         </div>
-        <div className="flex items-center gap-1 rounded-lg border bg-surface p-1" role="group" aria-label={t(($) => $.usage_stage_compare)}>
-          {(["runs", "cross"] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={scope === value}
-              onClick={() => onScope(value)}
-              className={cn(
-                "rounded-md px-2.5 py-1 text-body transition-colors",
-                scope === value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              {value === "runs" ? t(($) => $.usage_stage_compare_same) : t(($) => $.usage_stage_compare_cross)}
-            </button>
-          ))}
-        </div>
+        <SegmentedToggle
+          size="board"
+          aria-label={t(($) => $.usage_stage_compare)}
+          value={scope}
+          options={[
+            ["runs", t(($) => $.usage_stage_compare_same)],
+            ["cross", t(($) => $.usage_stage_compare_cross)],
+          ]}
+          onChange={onScope}
+        />
       </CardHeader>
       <CardContent className="space-y-1">
         <div className="flex flex-wrap gap-2 border-b pb-1 text-caption text-muted-foreground">
@@ -828,22 +823,16 @@ function UsageDetailTable({
             {t(($) => $.usage_detail)}
             <span className="text-caption font-normal text-muted-foreground">{t(($) => $.viz_period)}</span>
           </CardTitle>
-          <div className="flex items-center gap-1 rounded-lg border bg-surface p-1" role="group" aria-label={t(($) => $.usage_detail)}>
-            {(["agent", "project"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={tab === value}
-                onClick={() => onTab(value)}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-body transition-colors",
-                  tab === value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
-              >
-                {value === "project" ? t(($) => $.usage_by_project) : t(($) => $.usage_by_agent)}
-              </button>
-            ))}
-          </div>
+          <SegmentedToggle
+            size="board"
+            aria-label={t(($) => $.usage_detail)}
+            value={tab}
+            options={[
+              ["agent", t(($) => $.usage_by_agent)],
+              ["project", t(($) => $.usage_by_project)],
+            ]}
+            onChange={onTab}
+          />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -1245,23 +1234,14 @@ export function UsageBoard({ wsId, agents, squads }: {
   );
 
   const rangePicker = (
-    <div className="flex items-center gap-1 rounded-lg border bg-surface p-1" role="group" aria-label={t(($) => $.usage_range)}>
-      <span className="px-2 text-body text-muted-foreground">{t(($) => $.usage_range)}</span>
-      {RANGES.map((value) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={days === value}
-          onClick={() => setDays(value)}
-          className={cn(
-            "rounded-md px-2.5 py-1 text-body transition-colors",
-            days === value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-          )}
-        >
-          {t(($) => $.usage_days, { count: value })}
-        </button>
-      ))}
-    </div>
+    <SegmentedToggle
+      size="board"
+      label={t(($) => $.usage_range)}
+      aria-label={t(($) => $.usage_range)}
+      value={String(days)}
+      options={RANGES.map((value) => [String(value), t(($) => $.usage_days, { count: value })] as const)}
+      onChange={(next) => setDays(Number(next))}
+    />
   );
 
   return (
