@@ -72,7 +72,7 @@ export function TaskCard({
         >
           {standing === "running" ? (
             <Loader2
-              className={cn("mt-0.5 size-3.5 shrink-0", !reduceMotion && "animate-spin")}
+              className={cn("mt-0.5 size-3.5 shrink-0", !reduceMotion && "animate-spin motion-reduce:animate-none")}
               aria-hidden
             />
           ) : null}
@@ -159,7 +159,7 @@ export function TaskLaneRowItem({
         >
           {standing === "running" ? (
             <Loader2
-              className={cn("size-3.5 shrink-0", !reduceMotion && "animate-spin")}
+              className={cn("size-3.5 shrink-0", !reduceMotion && "animate-spin motion-reduce:animate-none")}
               aria-hidden
             />
           ) : null}

@@ -71,7 +71,7 @@ export function TaskMainPanel({
   }, [entries, highlightIssueId]);
 
   if (isLoading) {
-    return <div className="h-48 animate-pulse rounded-lg border bg-muted/30" aria-busy="true" />;
+    return <div className="h-48 animate-pulse motion-reduce:animate-none rounded-lg border bg-muted/30" aria-busy="true" />;
   }
 
   const middleColumns = TASK_BOARD_COLUMNS.filter((c) => !c.pinned);
