@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { DashboardWorkloadPerson } from "@multica/core/types";
 import {
@@ -45,6 +46,7 @@ describe("toWorkloadRow", () => {
       issues_created: 4,
       issues_done: 3,
       runs: 4,
+      runs_succeeded: 3,
       runs_failed: 1,
       run_seconds: 600,
       additions: 120,
@@ -64,6 +66,19 @@ describe("toWorkloadRow", () => {
     expect(row.success).toBeNull();
     expect(row.avgRunSeconds).toBeNull();
     expect(row.active).toBe(false);
+  });
+
+  it("excludes pending and cancelled runs and treats old servers as unknown", () => {
+    const rows = workloadRows([
+      person({ runs: 1, runs_succeeded: 0, runs_cancelled: 1 }),
+      person({ runs: 5, runs_succeeded: 2, runs_failed: 1, runs_queued: 1, runs_running: 1 }),
+    ]);
+    expect(rows.map((row) => row.success)).toEqual([null, 67]);
+    expect(summarizeWorkload(rows).success).toBe(67);
+    const old = toWorkloadRow(person({ runs: 1 }));
+    expect(old.success).toBeNull();
+    expect(summarizeWorkload([...rows, old]).success).toBeNull();
+    expect(toWorkloadRow(person({ runs: 2, runs_succeeded: 0, runs_failed: 1 })).success).toBe(0);
   });
 
   it("counts comments and tokens as activity without any task", () => {
@@ -104,7 +119,7 @@ describe("sortWorkloadRows", () => {
 describe("summarizeWorkload", () => {
   it("folds the roster and derives workspace rates", () => {
     const rows = workloadRows([
-      person({ member_id: "a", name: "A", issues_created: 4, issues_done: 2, runs: 2, runs_failed: 1, additions: 10, deletions: 5 }),
+      person({ member_id: "a", name: "A", issues_created: 4, issues_done: 2, runs: 2, runs_succeeded: 1, runs_failed: 1, additions: 10, deletions: 5 }),
       person({ member_id: "b", name: "B", issues_created: 2, issues_done: 2, comments: 3 }),
     ]);
     const summary = summarizeWorkload(rows);

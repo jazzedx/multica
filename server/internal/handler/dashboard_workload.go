@@ -54,9 +54,13 @@ type DashboardWorkloadPerson struct {
 	// Comments this member wrote across the workspace in the window.
 	Comments int64 `json:"comments"`
 	// Runs the member's tasks consumed, and the distinct agents that ran them.
-	Runs       int64 `json:"runs"`
-	RunsFailed int64 `json:"runs_failed"`
-	Agents     int64 `json:"agents"`
+	Runs          int64 `json:"runs"`
+	RunsFailed    int64 `json:"runs_failed"`
+	RunsSucceeded int64 `json:"runs_succeeded"`
+	RunsCancelled int64 `json:"runs_cancelled"`
+	RunsQueued    int64 `json:"runs_queued"`
+	RunsRunning   int64 `json:"runs_running"`
+	Agents        int64 `json:"agents"`
 	// Wall-clock seconds the runs occupied.
 	RunSeconds int64 `json:"run_seconds"`
 	// Tokens and cost the runs spent.
@@ -68,7 +72,7 @@ type DashboardWorkloadPerson struct {
 	Deletions int64 `json:"deletions"`
 }
 
-// DashboardWorkloadTotals is the workspace sum of every person row.
+// DashboardWorkloadTotals counts a shared pull request only once across the roster.
 type DashboardWorkloadTotals struct {
 	Members        int64 `json:"members"`
 	IssuesCreated  int64 `json:"issues_created"`
@@ -78,6 +82,10 @@ type DashboardWorkloadTotals struct {
 	Comments       int64 `json:"comments"`
 	Runs           int64 `json:"runs"`
 	RunsFailed     int64 `json:"runs_failed"`
+	RunsSucceeded  int64 `json:"runs_succeeded"`
+	RunsCancelled  int64 `json:"runs_cancelled"`
+	RunsQueued     int64 `json:"runs_queued"`
+	RunsRunning    int64 `json:"runs_running"`
 	RunSeconds     int64 `json:"run_seconds"`
 	Tokens         int64 `json:"tokens"`
 	CostUsdTicks   int64 `json:"cost_usd_ticks"`
@@ -166,6 +174,10 @@ runs AS (
     SELECT i.requester_user_id AS user_id,
            count(*) AS n,
            count(*) FILTER (WHERE t.status = 'failed') AS failed,
+           count(*) FILTER (WHERE t.status = 'completed') AS succeeded,
+           count(*) FILTER (WHERE t.status = 'cancelled') AS cancelled,
+           count(*) FILTER (WHERE t.status IN ('queued', 'deferred', 'waiting_local_directory')) AS queued,
+           count(*) FILTER (WHERE t.status IN ('dispatched', 'running')) AS running,
            count(DISTINCT t.agent_id) AS agents,
            COALESCE(sum(EXTRACT(EPOCH FROM (t.completed_at - t.started_at)))
                FILTER (WHERE t.completed_at IS NOT NULL AND t.started_at IS NOT NULL), 0)::bigint AS seconds
@@ -190,31 +202,34 @@ tokens AS (
       AND u.created_at >= win.since AND u.created_at < win.until
     GROUP BY 1
 ),
+links AS (
+    SELECT i.requester_user_id AS user_id, 'github' AS host, g.id AS pr_id, g.additions, g.deletions
+    FROM github_pull_request g
+    JOIN issue_pull_request ipr ON ipr.pull_request_id = g.id
+    JOIN issue i ON i.id = ipr.issue_id AND i.workspace_id = g.workspace_id
+    CROSS JOIN win
+    WHERE g.workspace_id = $1::uuid
+      AND g.merged_at >= win.since AND g.merged_at < win.until
+    UNION ALL
+    SELECT i.requester_user_id, 'vcs', v.id, v.additions, v.deletions
+    FROM vcs_pull_request v
+    JOIN issue_vcs_pull_request ivr ON ivr.pull_request_id = v.id
+    JOIN issue i ON i.id = ivr.issue_id AND i.workspace_id = v.workspace_id
+    CROSS JOIN win
+    WHERE v.workspace_id = $1::uuid
+      AND v.merged_at >= win.since AND v.merged_at < win.until
+),
+-- Project each change once per current member, and once for the whole roster.
+-- Equal diff sizes on independent pull requests must not collapse together.
+changes AS (
+    SELECT l.user_id, l.host, l.pr_id, max(l.additions) AS additions, max(l.deletions) AS deletions
+    FROM links l
+    JOIN member m ON m.workspace_id = $1::uuid AND m.user_id = l.user_id
+    GROUP BY GROUPING SETS ((l.user_id, l.host, l.pr_id), (l.host, l.pr_id))
+),
 merged_prs AS (
-    SELECT user_id, count(DISTINCT pr_id) AS merged,
-           COALESCE(sum(additions), 0)::bigint AS additions,
-           COALESCE(sum(deletions), 0)::bigint AS deletions
-    FROM (
-        SELECT i.requester_user_id AS user_id, g.id AS pr_id, g.additions, g.deletions
-        FROM github_pull_request g
-        JOIN issue_pull_request ipr ON ipr.pull_request_id = g.id
-        JOIN issue i ON i.id = ipr.issue_id
-        CROSS JOIN win
-        WHERE i.workspace_id = $1::uuid
-          AND i.requester_user_id IS NOT NULL
-          AND g.merged_at IS NOT NULL
-          AND g.merged_at >= win.since AND g.merged_at < win.until
-        UNION ALL
-        SELECT i.requester_user_id, v.id, v.additions, v.deletions
-        FROM vcs_pull_request v
-        JOIN issue_vcs_pull_request ivr ON ivr.pull_request_id = v.id
-        JOIN issue i ON i.id = ivr.issue_id
-        CROSS JOIN win
-        WHERE i.workspace_id = $1::uuid
-          AND i.requester_user_id IS NOT NULL
-          AND v.merged_at IS NOT NULL
-          AND v.merged_at >= win.since AND v.merged_at < win.until
-    ) linked
+    SELECT user_id, count(*) AS merged, sum(additions) AS additions, sum(deletions) AS deletions
+    FROM changes
     GROUP BY user_id
 )
 SELECT m.id::text,
@@ -229,13 +244,20 @@ SELECT m.id::text,
        COALESCE(c.n, 0)::bigint,
        COALESCE(r.n, 0)::bigint,
        COALESCE(r.failed, 0)::bigint,
+       COALESCE(r.succeeded, 0)::bigint,
+       COALESCE(r.cancelled, 0)::bigint,
+       COALESCE(r.queued, 0)::bigint,
+       COALESCE(r.running, 0)::bigint,
        COALESCE(r.agents, 0)::bigint,
        COALESCE(r.seconds, 0)::bigint,
        COALESCE(t.tokens, 0)::bigint,
        COALESCE(t.cost, 0)::bigint,
        COALESCE(p.merged, 0)::bigint,
        COALESCE(p.additions, 0)::bigint,
-       COALESCE(p.deletions, 0)::bigint
+       COALESCE(p.deletions, 0)::bigint,
+       COALESCE(team.merged, 0)::bigint,
+       COALESCE(team.additions, 0)::bigint,
+       COALESCE(team.deletions, 0)::bigint
 FROM member m
 JOIN "user" u ON u.id = m.user_id
 LEFT JOIN per_issue pi ON pi.user_id = m.user_id
@@ -244,6 +266,7 @@ LEFT JOIN comments c ON c.user_id = m.user_id
 LEFT JOIN runs r ON r.user_id = m.user_id
 LEFT JOIN tokens t ON t.user_id = m.user_id
 LEFT JOIN merged_prs p ON p.user_id = m.user_id
+LEFT JOIN merged_prs team ON team.user_id IS NULL
 WHERE m.workspace_id = $1::uuid
 ORDER BY COALESCE(t.tokens, 0) DESC,
          COALESCE(pi.created, 0) DESC,
@@ -298,7 +321,8 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	people, err := h.listWorkload(r, workspaceID, since, until)
+	var totals DashboardWorkloadTotals
+	people, err := h.listWorkload(r, workspaceID, since, until, &totals)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load workload")
 		return
@@ -309,6 +333,7 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 		To:     until.UTC().Format(time.RFC3339),
 		Days:   days,
 		People: people,
+		Totals: totals,
 	}
 	resp.Totals.Members = int64(len(people))
 	for _, person := range people {
@@ -319,17 +344,18 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 		resp.Totals.Comments += person.Comments
 		resp.Totals.Runs += person.Runs
 		resp.Totals.RunsFailed += person.RunsFailed
+		resp.Totals.RunsSucceeded += person.RunsSucceeded
+		resp.Totals.RunsCancelled += person.RunsCancelled
+		resp.Totals.RunsRunning += person.RunsRunning
+		resp.Totals.RunsQueued += person.RunsQueued
 		resp.Totals.RunSeconds += person.RunSeconds
 		resp.Totals.Tokens += person.Tokens
 		resp.Totals.CostUsdTicks += person.CostUsdTicks
-		resp.Totals.PRsMerged += person.PRsMerged
-		resp.Totals.Additions += person.Additions
-		resp.Totals.Deletions += person.Deletions
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (h *Handler) listWorkload(r *http.Request, workspaceID string, since, until time.Time) ([]DashboardWorkloadPerson, error) {
+func (h *Handler) listWorkload(r *http.Request, workspaceID string, since, until time.Time, totals *DashboardWorkloadTotals) ([]DashboardWorkloadPerson, error) {
 	rows, err := h.DB.Query(r.Context(), workloadSQL, workspaceID, since, until)
 	if err != nil {
 		return nil, err
@@ -352,6 +378,10 @@ func (h *Handler) listWorkload(r *http.Request, workspaceID string, since, until
 			&person.Comments,
 			&person.Runs,
 			&person.RunsFailed,
+			&person.RunsSucceeded,
+			&person.RunsCancelled,
+			&person.RunsQueued,
+			&person.RunsRunning,
 			&person.Agents,
 			&person.RunSeconds,
 			&person.Tokens,
@@ -359,6 +389,9 @@ func (h *Handler) listWorkload(r *http.Request, workspaceID string, since, until
 			&person.PRsMerged,
 			&person.Additions,
 			&person.Deletions,
+			&totals.PRsMerged,
+			&totals.Additions,
+			&totals.Deletions,
 		); err != nil {
 			return nil, err
 		}

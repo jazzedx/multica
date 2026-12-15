@@ -95,6 +95,11 @@ func TestGetDashboardWorkloadAttributesToRequester(t *testing.T) {
 		t.Skip("database not available")
 	}
 
+	// A VM and its host can have different clocks. Use the same instant
+	// for every fixture, strictly inside the request's half-open window.
+	now := pinDayWindowClock(t, time.Now().UTC())
+	stamp := now.Add(-3 * time.Minute)
+
 	var agentID, runtimeID string
 	dbfx.QueryRow(t, `
 		SELECT id, runtime_id FROM agent
@@ -126,31 +131,31 @@ func TestGetDashboardWorkloadAttributesToRequester(t *testing.T) {
 
 	activeIssue := dbfx.Issue(t, "workload active", testutil.Cols{
 		"status":            "in_progress",
+		"created_at":        stamp,
 		"requester_user_id": testUserID,
 	})
 	doneIssue := dbfx.Issue(t, "workload done", testutil.Cols{
 		"status":            "done",
+		"created_at":        stamp,
 		"requester_user_id": testUserID,
 	})
 	// The completed task exists only to make the completion metric observable;
 	// it carries no run of its own.
 	_ = doneIssue
-	dbfx.Comment(t, activeIssue, "workload comment")
+	dbfx.Comment(t, activeIssue, "workload comment", testutil.Cols{"created_at": stamp})
 	taskID := dbfx.Task(t, agentID, testutil.Cols{
 		"issue_id":     activeIssue,
 		"runtime_id":   runtimeID,
 		"status":       "failed",
-		"started_at":   testutil.Raw("now() - interval '3 minutes'"),
-		"completed_at": testutil.Raw("now() - interval '1 minute'"),
-		"created_at":   testutil.Raw("now()"),
+		"started_at":   stamp,
+		"completed_at": now.Add(-time.Minute),
+		"created_at":   stamp,
 	})
 	dbfx.Exec(t, `
 		INSERT INTO task_usage (task_id, provider, model, input_tokens, output_tokens, created_at)
-		VALUES ($1, 'claude', 'claude-3-5-sonnet', 100, 50, now())
-	`, taskID)
-	t.Cleanup(func() {
-		testPool.Exec(t.Context(), `DELETE FROM task_usage WHERE task_id = $1`, taskID)
-	})
+		VALUES ($1, 'claude', 'claude-3-5-sonnet', 100, 50, $2)
+	`, taskID, stamp)
+	dbfx.Cleanup(t, `DELETE FROM task_usage WHERE task_id = $1`, taskID)
 
 	after := readRow()
 
@@ -210,5 +215,89 @@ func TestGetDashboardWorkloadAttributesToRequester(t *testing.T) {
 		if person.UserID == testUserID && person.IssuesCreated != 0 {
 			t.Errorf("issues_created in a past-only window = %d, want 0", person.IssuesCreated)
 		}
+	}
+}
+
+// Two links to one change must not multiply either person's totals. Two
+// different changes of the same size must both survive de-duplication.
+func TestDashboardWorkloadSharedChanges(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	other := dbfx.User(t, "Report collaborator", "report-"+testWorkspaceID+"@example.test")
+	dbfx.Member(t, testWorkspaceID, other, "member")
+	one := dbfx.Issue(t, "One", testutil.Cols{"requester_user_id": testUserID})
+	two := dbfx.Issue(t, "Two", testutil.Cols{"requester_user_id": testUserID})
+	three := dbfx.Issue(t, "Three", testutil.Cols{"requester_user_id": other})
+	when := time.Date(2024, 2, 2, 12, 0, 0, 0, time.UTC)
+	add := func(github bool, number int, workspace string, issues ...string) {
+		t.Helper()
+		prTable, linkTable := "github_pull_request", "issue_pull_request"
+		fields := testutil.Cols{
+			"workspace_id": workspace, "repo_owner": "example", "repo_name": "report-" + testWorkspaceID,
+			"pr_number": number, "title": "Change", "state": "merged", "html_url": "https://example.test/pr",
+			"pr_created_at": when, "pr_updated_at": when, "merged_at": when, "additions": 100, "deletions": 20,
+		}
+		if github {
+			fields["installation_id"] = 123
+		} else {
+			prTable, linkTable = "vcs_pull_request", "issue_vcs_pull_request"
+			fields["connection_id"] = testutil.Raw("gen_random_uuid()")
+		}
+		pr := dbfx.Insert(t, prTable, fields)
+		for _, issue := range issues {
+			dbfx.InsertNoID(t, linkTable, testutil.Cols{"issue_id": issue, "pull_request_id": pr}, "issue_id=$1 AND pull_request_id=$2", issue, pr)
+		}
+	}
+	check := func(own, shared, total int64) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		testHandler.GetDashboardWorkload(w, newRequest(http.MethodGet, "/api/dashboard/workload?from=2024-02-02T00:00:00Z&to=2024-02-03T00:00:00Z", nil))
+		var resp DashboardWorkloadResponse
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &resp) != nil {
+			t.Fatalf("response %d %s", w.Code, w.Body.String())
+		}
+		want := map[string]int64{testUserID: own, other: shared}
+		for _, row := range resp.People {
+			if count, ok := want[row.UserID]; ok {
+				if row.PRsMerged != count || row.Additions != count*100 || row.Deletions != count*20 {
+					t.Errorf("member %s has %d +%d/-%d, want %d changes", row.UserID, row.PRsMerged, row.Additions, row.Deletions, count)
+				}
+				delete(want, row.UserID)
+			}
+		}
+		if len(want) != 0 || resp.Totals.PRsMerged != total || resp.Totals.Additions != total*100 || resp.Totals.Deletions != total*20 {
+			t.Errorf("missing %v, totals %+v, want %d changes", want, resp.Totals, total)
+		}
+	}
+	add(true, 1, testWorkspaceID, one, two)
+	check(1, 0, 1)
+	add(false, 1, testWorkspaceID, one, two, three)
+	check(2, 1, 2)
+	add(true, 2, testWorkspaceID, two, three)
+	add(false, 3, other, two)
+	check(3, 2, 3)
+}
+
+func TestDashboardWorkloadRunOutcomes(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	var agentID, runtimeID string
+	dbfx.QueryRow(t, `SELECT id, runtime_id FROM agent WHERE workspace_id=$1 AND runtime_id IS NOT NULL LIMIT 1`, testWorkspaceID).Scan(&agentID, &runtimeID)
+	when := time.Date(2024, 2, 2, 12, 0, 0, 0, time.UTC)
+	for _, status := range []string{"completed", "completed", "failed", "cancelled", "queued", "running"} {
+		id := dbfx.Issue(t, "Run "+status, testutil.Cols{"requester_user_id": testUserID})
+		dbfx.Task(t, agentID, testutil.Cols{"runtime_id": runtimeID, "issue_id": id, "status": status, "created_at": when})
+	}
+	w := httptest.NewRecorder()
+	testHandler.GetDashboardWorkload(w, newRequest(http.MethodGet, "/api/dashboard/workload?from=2024-02-02T00:00:00Z&to=2024-02-03T00:00:00Z", nil))
+	var data DashboardWorkloadResponse
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &data) != nil {
+		t.Fatalf("response %d %s", w.Code, w.Body.String())
+	}
+	total := data.Totals
+	if total.Runs != 6 || total.RunsSucceeded != 2 || total.RunsFailed != 1 || total.RunsCancelled != 1 || total.RunsQueued != 1 || total.RunsRunning != 1 {
+		t.Errorf("outcomes = %+v", total)
 	}
 }

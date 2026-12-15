@@ -16,7 +16,7 @@ import type {
 export interface WorkloadRow extends DashboardWorkloadPerson {
   /** done / created, or null when this member requested nothing. */
   completion: number | null;
-  /** (runs - failed) / runs, or null when nothing ran. */
+  /** Successful / resolved runs, or null without a measured outcome. */
   success: number | null;
   /** run_seconds / runs, or null when nothing ran. */
   avgRunSeconds: number | null;
@@ -35,13 +35,19 @@ export type WorkloadMetricKey =
   | "tokens"
   | "lines";
 
+type RunCounts = Pick<DashboardWorkloadPerson, "runs" | "runs_failed" | "runs_succeeded">;
+
+function successRate({ runs, runs_failed, runs_succeeded }: RunCounts): number | null {
+  if (runs_succeeded === undefined) return null;
+  const resolved = runs_succeeded + runs_failed;
+  return resolved > 0 && resolved <= runs ? Math.round((runs_succeeded / resolved) * 100) : null;
+}
+
 export function toWorkloadRow(person: DashboardWorkloadPerson): WorkloadRow {
   const completion = person.issues_created > 0
     ? Math.round((person.issues_done / person.issues_created) * 100)
     : null;
-  const success = person.runs > 0
-    ? Math.round(((person.runs - person.runs_failed) / person.runs) * 100)
-    : null;
+  const success = successRate(person);
   const avgRunSeconds = person.runs > 0 ? person.run_seconds / person.runs : null;
   const lines = person.additions + person.deletions;
   return {
@@ -87,7 +93,7 @@ export function sortWorkloadRows(
 export interface WorkloadSummary extends DashboardWorkloadTotals {
   /** done / created across the roster, null when nothing was requested. */
   completion: number | null;
-  /** (runs - failed) / runs, null when nothing ran. */
+  /** Successful / resolved runs, null without a measured outcome. */
   success: number | null;
   /** Distinct members with any activity. */
   activeMembers: number;
@@ -104,7 +110,7 @@ export function summarizeWorkload(
   rows: readonly WorkloadRow[],
   serverTotals?: DashboardWorkloadTotals,
 ): WorkloadSummary {
-  const folded = rows.reduce(
+  const folded = rows.reduce<DashboardWorkloadTotals & { activeMembers: number }>(
     (acc, row) => {
       acc.members += 1;
       acc.issues_created += row.issues_created;
@@ -114,6 +120,10 @@ export function summarizeWorkload(
       acc.comments += row.comments;
       acc.runs += row.runs;
       acc.runs_failed += row.runs_failed;
+      for (const key of ["runs_succeeded", "runs_cancelled", "runs_queued", "runs_running"] as const) {
+        if (row.runs > 0 && row[key] === undefined) acc[key] = undefined;
+        else if (acc[key] !== undefined) acc[key] += row[key] ?? 0;
+      }
       acc.run_seconds += row.run_seconds;
       acc.tokens += row.tokens;
       acc.cost_usd_ticks += row.cost_usd_ticks;
@@ -132,6 +142,10 @@ export function summarizeWorkload(
       comments: 0,
       runs: 0,
       runs_failed: 0,
+      runs_succeeded: 0,
+      runs_cancelled: 0,
+      runs_queued: 0,
+      runs_running: 0,
       run_seconds: 0,
       tokens: 0,
       cost_usd_ticks: 0,
@@ -149,9 +163,7 @@ export function summarizeWorkload(
     completion: totals.issues_created > 0
       ? Math.round((totals.issues_done / totals.issues_created) * 100)
       : null,
-    success: totals.runs > 0
-      ? Math.round(((totals.runs - totals.runs_failed) / totals.runs) * 100)
-      : null,
+    success: successRate(serverTotals ?? folded),
   };
 }
 

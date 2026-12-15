@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { DashboardWorkloadPerson } from "@multica/core/types";
 import { summarizeWorkload, workloadRows, type WorkloadRow } from "./workload-model";
@@ -21,6 +22,7 @@ const LABELS: WeeklyReportLabels = {
   comments: "Comments",
   runs: "Agent runs",
   successRate: "Success",
+  noResult: "No result",
   tokens: "Tokens",
   code: "Code",
   cost: "Cost",
@@ -109,6 +111,15 @@ describe("buildWeeklyReportHtml", () => {
     const html = render(workloadRows([person({ name: "Quiet" })]));
     expect(html).toContain(LABELS.noActivity);
     expect(html).toContain("Quiet");
+  });
+
+  it("keeps the success rate consistent in the heading and member rows", () => {
+    const cancelled = render(workloadRows([person({ runs: 1, runs_succeeded: 0, runs_cancelled: 1 })]));
+    expect(cancelled).toContain("Success No result");
+    expect(cancelled).toContain('class="num">No result</td>');
+    const mixed = render(workloadRows([person({ runs: 6, runs_succeeded: 2, runs_failed: 1 })]));
+    expect(mixed).toContain("Success 67%");
+    expect(mixed).toContain('class="num">67%</td>');
   });
 
   it("hides the code column when no merged code exists", () => {

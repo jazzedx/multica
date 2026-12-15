@@ -242,6 +242,8 @@
   "wl_done": "Terminées",
   "wl_runs": "Exécutions d'agents",
   "wl_success": "Succès",
+  "wl_no_result": "Aucun résultat",
+  "wl_run_mix": "Réussies {{succeeded}} · Échecs {{failed}} · Annulées {{cancelled}} · En cours {{running}} · En attente {{queued}}",
   "wl_tokens": "Jetons",
   "wl_lines": "Lignes",
   "wl_prs": "{{prs}} PR fusionnées",

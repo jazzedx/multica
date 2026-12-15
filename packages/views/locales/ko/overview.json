@@ -242,6 +242,8 @@
   "wl_done": "완료",
   "wl_runs": "에이전트 실행",
   "wl_success": "성공률",
+  "wl_no_result": "결과 없음",
+  "wl_run_mix": "성공 {{succeeded}} · 실패 {{failed}} · 취소됨 {{cancelled}} · 실행 중 {{running}} · 대기 중 {{queued}}",
   "wl_tokens": "토큰",
   "wl_lines": "코드 라인",
   "wl_prs": "병합된 PR {{prs}}개",
