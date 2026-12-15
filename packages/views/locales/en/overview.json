@@ -340,5 +340,17 @@
   "viz_bars": "Bars",
   "viz_line": "Area",
   "viz_coverage": "{{count}} days with records",
-  "viz_model_mix": "Models"
+  "viz_model_mix": "Models",
+  "viz_work": "Team workload",
+  "viz_priced": "Pricing coverage",
+  "viz_work_hint": "Hover to preview or select a member to keep in view",
+  "viz_inspect": "Show details",
+  "viz_earlier": "Created earlier",
+  "viz_in_window": "Created and completed in period",
+  "viz_succeeded": "Succeeded",
+  "viz_failed": "Failed",
+  "viz_remaining": "Other",
+  "viz_all": "All",
+  "viz_token_rest": "Other usage",
+  "viz_include_failed": "From failed runs"
 }

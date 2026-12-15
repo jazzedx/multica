@@ -199,3 +199,76 @@
     .viz-usage-runtime, .viz-models { gap:9px 14px; }
   }
 }
+
+@layer components {
+  .viz-kpis { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); padding:0 calc(var(--viz-gap) / 2); border-bottom:1px solid var(--viz-line); }
+  .viz-kpi { padding:16px calc(var(--viz-gap) / 2); min-width:0; display:flex; flex-direction:column; gap:1px; text-align:left; color: var(--viz-ink); }
+  .viz-kpi>span { display:flex; align-items:center; gap:7px; color:var(--viz-muted); }
+  .viz-kpi>span svg { width:15px; height:15px; flex:none; }
+  .viz-kpi[aria-pressed=true] { background:linear-gradient(0deg,color-mix(in srgb,currentColor 11%, transparent),transparent); box-shadow:inset 0 -2px; }
+  .viz-kpi:hover:is(button) { background-color:var(--viz-tint); }
+  .viz-kpi[aria-pressed=true] > span { color:inherit; }
+  .viz-kpi>b { font-size:clamp(var(--text-title-lg),2.4cqw,var(--text-display)); letter-spacing:-.03em; display:flex; align-items:center; height:1.6em; font-weight:600; }
+  .viz-kpi small { color:var(--viz-muted); font-size:var(--text-caption); }
+  .viz-work-body { display:grid; grid-template-columns: clamp(275px,32%,435px) minmax(0,1fr); flex:1; }
+  .viz-work-rings { padding:16px var(--viz-gap); display:flex; flex-direction:column; justify-content:center; gap:6px; border-right:1px solid var(--viz-line); min-width:0; background:radial-gradient(closest-side at 50% 40%,color-mix(in srgb,var(--viz-aqua) 6%,transparent),transparent); }
+  .viz-work-gauge { display:flex; align-items:center; justify-content:center; flex-direction:column; }
+  .viz-gauge-dial { width:clamp(202px, 21cqw, 310px); height:auto; max-width:100%; }
+  .viz-gauge-value { font-size:var(--text-title-xl, 26px); letter-spacing:-.04em; }
+  .viz-gauge-stroke { cursor:pointer; }
+  .viz-gauge-stroke:hover .viz-gauge-meter { stroke-width:14px; }
+  .viz-gauge-meter { transition: stroke-dasharray 200ms var(--viz-curve),opacity 150ms var(--viz-curve),stroke-width 150ms var(--viz-curve); }
+  .viz-gauge-needle { transition:transform 200ms var(--viz-curve), opacity 150ms var(--viz-curve); }
+  .viz-ratios { width:100%; min-width:0; display:grid; gap:2px; }
+  .viz-benchmark { color:var(--viz-muted); min-width:3em; text-align:right; }
+  .viz-ratio { display:grid; grid-template-columns:10px minmax(0,1fr) auto; align-items:center; gap:6px; padding:6px 10px; border-radius:var(--radius-md); text-align:left; color:var(--viz-muted); font-size:var(--text-caption); }
+  .viz-ratio:has(.viz-benchmark) { grid-template-columns:10px minmax(0,1fr) auto auto; }
+  .viz-ratio:hover, .viz-ratio[aria-pressed=true], .viz-work-legend button:hover, .viz-work-legend button[aria-pressed=true] { color:var(--viz-ink); background:var(--viz-tint); }
+  .viz-ratio b, .viz-work-bars b { color:var(--viz-ink); font-weight:600; }
+  .viz-work-bars { padding:var(--viz-gap); display:flex; flex-direction:column; gap:13px; min-width:0; }
+  .viz-work-legend { display:flex; align-items:center; gap:3px; flex-wrap:wrap; min-width:0; }
+  .viz-work-legend button { display:flex; align-items:center; gap:6px; color:var(--viz-muted); font-size:var(--text-caption); border-radius:var(--radius-md); padding:4px 7px; }
+  .viz-lanes { flex:1; display:grid; grid-auto-rows:minmax(44px,1fr); overflow:auto; max-height:310px; min-height:135px; scrollbar-width:thin; margin-inline:-5px; padding:4px; align-items:center; }
+  .viz-frame[data-expanded] .viz-lanes { max-height:none; }
+  .viz-lane { display:grid; align-items:center; grid-template-columns:minmax(0,23%) minmax(0,1fr) 3.6rem; min-height:42px; width:100%; gap:12px; text-align:left; padding:7px 8px; border-radius:var(--radius-lg); transition:background-color 150ms var(--viz-curve); }
+  .viz-lane[data-focus], .viz-lane:hover { background:var(--viz-tint); }
+  .viz-lane[aria-pressed=true] { background:var(--viz-active); box-shadow:inset 0 0 0 1px var(--viz-line); }
+  .viz-lane>b { text-align:right; }
+  .viz-lane-name { display:flex; align-items:center; gap:9px; min-width:0; }
+  .viz-initial { display:flex; align-items:center; justify-content:center; flex:none; border-radius:50%; width:26px; height:26px; background:color-mix(in srgb,currentColor 12%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 18%,transparent); font-weight:500; font-size:var(--text-caption); }
+  .viz-lane-stack { display:flex; align-items:center; border-radius:var(--radius-sm); height:12px; overflow:hidden; background:var(--viz-tint); }
+  .viz-lane-stack>span { height:100%; background:linear-gradient(90deg,color-mix(in srgb,currentColor 72%, transparent),currentColor); box-shadow:inset -1px 0 var(--viz-bg); transition:width 200ms var(--viz-curve),color 150ms var(--viz-curve),opacity 150ms var(--viz-curve); }
+  .viz-work-detail { border-top:1px solid var(--viz-line); padding-top:13px; font-size:var(--text-caption); color:var(--viz-muted); }
+  .viz-work-detail-line { display:flex; align-items:center; flex-wrap:wrap; gap:5px 15px; }
+  .viz-work-detail>.viz-row { min-height:30px; }
+  @container plot (max-width: 780px) {
+    .viz-kpi>span { font-size:var(--text-caption); }
+    .viz-kpi>span svg { display:none; }
+    .viz-work-body { grid-template-columns:1fr; }
+    .viz-work-rings { border-right:none; border-bottom:1px solid var(--viz-line); }
+    .viz-work-gauge { flex-direction:row; gap:16px; }
+    .viz-gauge-dial { flex:none; width:clamp(120px,40cqw,210px); }
+    .viz-ratios { max-width:286px; }
+    .viz-work-bars { gap:8px; }
+  }
+  @container plot (max-width: 560px) {
+    .viz-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); padding-bottom:6px; }
+    .viz-kpi { padding-block:7px; }
+    .viz-kpi:first-child { grid-column:1/-1; flex-direction:row; align-items:center; border-bottom:1px solid var(--viz-line); gap:8px; }
+    .viz-kpi:first-child b { font-size:var(--text-label); }
+    .viz-kpi>b { height:1.3em; }
+    .viz-lane { gap:7px; grid-template-columns:minmax(0,27%) minmax(0,1fr) 2.9rem; padding-inline:3px; }
+    .viz-lane-name { gap:5px; }
+    .viz-lane .viz-initial { display:none; }
+    .viz-lane-stack { height:10px; }
+    .viz-work-gauge { gap:6px; }
+    .viz-work-rings .viz-gauge-dial { width:clamp(107px,34cqw,151px); }
+    .viz-frame[data-viz="workload"] .viz-actions { width:auto; order:0; }
+    .viz-gauge-value { font-size:var(--text-display); }
+    .viz-ratio { gap:4px; }
+    .viz-benchmark { font-size:var(--text-caption); }
+    .viz-ratio { padding-inline:6px; }
+    .viz-work-rings { padding-block:10px; }
+    .viz-work-legend button { padding-inline:3px; }
+  }
+}

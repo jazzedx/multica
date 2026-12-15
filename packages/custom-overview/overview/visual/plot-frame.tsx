@@ -1,12 +1,45 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { Maximize2, Minimize2, Moon, Sun } from "@multica/ui/icons";
 import { useT } from "@multica/views/i18n";
 import { cn } from "@multica/ui/lib/utils";
 
 type PlotId = "overview" | "agents" | "squads" | "tasks" | "usage" | "workload" | "missions";
+
+const ExitPlot = createContext<(() => Promise<void>) | null>(null);
+
+export function PlotJump({
+  title,
+  children,
+  onJump,
+}: {
+  title: string;
+  children: ReactNode;
+  onJump: () => void;
+}) {
+  const exit = useContext(ExitPlot);
+  return (
+    <PlotButton
+      title={title}
+      onClick={async () => {
+        if (exit) await exit();
+        requestAnimationFrame(onJump);
+      }}
+    >
+      {children}
+    </PlotButton>
+  );
+}
 
 export function PlotButton({
   title,
@@ -137,7 +170,7 @@ export function PlotFrame({
           </PlotButton>
         </div>
       </header>
-      {children}
+      <ExitPlot.Provider value={full ? toggle : null}>{children}</ExitPlot.Provider>
     </section>
   );
 }

@@ -340,5 +340,17 @@
   "viz_bars": "棒グラフ",
   "viz_line": "面グラフ",
   "viz_coverage": "記録のある日数 {{count}} 日",
-  "viz_model_mix": "モデル別"
+  "viz_model_mix": "モデル別",
+  "viz_work": "チームの作業量",
+  "viz_priced": "価格判明率",
+  "viz_work_hint": "ホバーで確認、クリックで固定",
+  "viz_inspect": "詳細を表示",
+  "viz_earlier": "期間前に作成",
+  "viz_in_window": "期間内に作成・完了",
+  "viz_succeeded": "成功",
+  "viz_failed": "失敗",
+  "viz_remaining": "その他",
+  "viz_all": "すべて",
+  "viz_token_rest": "その他の使用量",
+  "viz_include_failed": "失敗した実行分"
 }
