@@ -1,0 +1,60 @@
+---
+title: Tableaux
+description: Quatre vues sur les mêmes tâches — le tableau des tâches, le tableau du pipeline et le tableau des opérations, plus le tableau de livraison qui ramène chaque projet à une ligne.
+---
+
+La page **Tableaux** de la barre latérale propose quatre vues du même espace de travail :
+
+- **Tableau des tâches** — les tâches de l'espace de travail en colonnes par statut, avec la file d'attente, une vue liste et les statistiques d'exécution.
+- **Tableau du pipeline** — l'activité sur les dépôts liés : commits, fusions, temps d'attente d'une modification avant revue, et pull requests ouvertes.
+- **Tableau des opérations** — la santé du parc de runtimes : joignabilité, pics de CPU, de mémoire et de disque, et les alertes à traiter.
+- **Tableau de livraison** — une ligne par projet, pour revoir une livraison entière plutôt qu'une seule tâche.
+
+Chaque vue a sa propre adresse, donc un lien que vous envoyez ouvre la même : `/boards?view=delivery`. Changer de vue laisse le reste de la chaîne de requête intact, et `/boards` sans `view` ouvre le tableau des tâches. Chaque tableau se rafraîchit de son côté — le tableau de livraison interroge le serveur environ une fois par minute — et la ligne de synchronisation de l'en-tête se rafraîchit immédiatement quand vous cliquez dessus.
+
+## Le tableau de livraison
+
+Une ligne est un projet, pas une tâche. Le tableau montre les projets que vous pouvez voir, dans l'ordre où la liste des projets les renvoie, et il garde un projet dans la liste même avant que quiconque ait rempli ses champs de livraison. Ces trois champs sont la seule chose stockée pour ce tableau ; un projet qui n'en a aucun affiche `—`.
+
+Neuf colonnes, de gauche à droite :
+
+| Colonne | Contenu |
+| --- | --- |
+| Déplier | Ouvre les tâches du projet sous la ligne |
+| Projet | Le titre du projet |
+| Responsable | Le responsable du projet |
+| Dates planifiées | Les dates de début et d'échéance du projet |
+| Livrable | Rempli à la main : ce qui est livré |
+| Livré à | Rempli à la main : qui le reçoit |
+| Groupe | Rempli à la main : Pipeline, Product, Delivery, Toolkit ou Ungrouped |
+| Avancement | Où en sont les tâches du projet ; il pulse pendant que le travail est en cours et devient vert et immobile quand toutes les tâches sont terminées |
+| Actions | Modifier les trois champs remplis à la main |
+
+Les cinq cellules au-dessus du tableau comptent toutes les **lignes restant après filtrage**, pas l'espace de travail entier :
+
+| Cellule | Compte |
+| --- | --- |
+| Lignes de livraison | Projets visibles |
+| À traiter | Projets dont la date de début est passée sans qu'aucune tâche n'ait démarré, dont la date d'échéance est passée sans que le projet soit terminé, ou qui ont une tâche bloquée ou en échec |
+| Bloqué ou en échec | Projets démarrés, non terminés, qui ont une tâche bloquée ou en échec |
+| Aucune tâche | Projets sans tâche, ou dont toutes les tâches sont annulées |
+| En retard | Projets dont la date d'échéance est passée et qui ne sont pas terminés ; un projet sans date d'échéance n'est jamais compté |
+
+Où se trouvent les filtres : le filtre par groupe réduit le tableau à un seul groupe, et le champ de recherche le réduit par titre.
+
+## Les tâches d'un projet
+
+Déplier une ligne liste les tâches du projet depuis la liste des tâches elle-même, activité la plus récente d'abord, avec le statut de chaque tâche et l'avancement dans son workflow. Cliquer sur une tâche ouvre le panneau de la tâche sur la même page.
+
+Un projet peut avoir plus de tâches qu'une requête n'en renvoie, l'exploration indique donc combien il en a — **Affichage de 50 tâches sur 137** — et **Charger plus** apporte les suivantes. Les cinq cellules au-dessus du tableau continuent de compter des projets, qu'une ligne soit développée ou non.
+
+## Modifier les champs de livraison d'un projet
+
+**Modifier** sur une ligne ouvre les trois champs sur place. L'enregistrement les écrit en une seule requête : le premier enregistrement crée la fiche du projet, les suivants la mettent à jour, si bien qu'un rafraîchissement affiche encore ce que vous avez enregistré.
+
+Vous pouvez modifier un projet que vous dirigez, et un propriétaire ou un administrateur de l'espace de travail peut modifier n'importe quel projet. Un projet sans responsable n'est modifiable que par les propriétaires et les administrateurs — c'est délibéré : un projet sur lequel personne ne figure ne doit pas être lisible et modifiable par quiconque ouvre la page. Les autres voient le bouton grisé avec la raison à côté, et le serveur refuse l'écriture même si la requête est faite directement.
+
+## Voir aussi
+
+- [Projets](/projects) — le projet qu'une ligne représente, et ses tâches.
+- [Statistiques](/analytics) — coût, tokens et échecs des agents, que le tableau de livraison n'affiche pas.
