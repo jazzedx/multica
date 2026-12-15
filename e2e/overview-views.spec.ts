@@ -56,3 +56,58 @@ test("task flows keep the selected group through search and clear without leavin
     await api.deleteWorkspace();
   }
 });
+
+test("parent task diagrams switch from the current plan to the actual hierarchy", async ({ page }) => {
+  const api = new TestApiClient();
+  const slug = "plans-" + Date.now();
+  await api.login(slug + "@localhost", "Plan QA");
+  await api.ensureWorkspace("Plan QA", slug);
+  await api.markUserOnboarded();
+  try {
+    const [a, b] = await api.seedTableIssues([{ title: "First parent" }, { title: "Second parent" }]);
+    const [child] = await api.seedTableIssues([
+      { title: "Review checklist", parentIssueId: a!.id },
+      { title: "Design a test", parentIssueId: b!.id },
+    ]);
+    await api.seedTableIssues(
+      Array.from({ length: 10 }, (_, i) => ({ title: "Milestone " + i, parentIssueId: child!.id })),
+    );
+    await page.addInitScript((token) => {
+      localStorage.setItem("multica_token", token!);
+      localStorage.setItem("multica:chat:isOpen", "false");
+    }, api.getToken());
+    await page.goto("/" + slug + "/overview?board=missions");
+    const frame = page.locator('[data-viz="missions"]');
+    const pick = (name: string) => frame.getByRole("button", { name, exact: true });
+    const root = page.getByRole("combobox", { name: "Parent tasks" });
+    await expect(frame).toBeVisible({ timeout: 25000 });
+    await root.selectOption(a!.id);
+    await pick("Hierarchy").click();
+    const parent = frame.getByRole("button", { name: /· First parent ·/ });
+    await expect(parent).toBeInViewport();
+    await pick("Next step").click();
+    const playback = frame.getByRole("slider", { name: "Plan preview" });
+    await expect(playback).toHaveValue("1");
+    await playback.press("End");
+    await expect(playback).toHaveValue("3");
+    await pick("Show all").click();
+    await pick("Dependencies").click();
+    await expect(parent).toHaveCount(0);
+    await pick("Zoom in").click();
+    await expect(pick("Pan using the minimap")).toBeVisible();
+    await pick("Reset view").click();
+    await frame.getByRole("textbox").fill("Milestone 9");
+    const point = frame.getByRole("button", { name: /· Milestone 9 ·/ });
+    await expect(point).toHaveAttribute("aria-pressed", "true");
+    await expect(point).toBeInViewport();
+    await page.getByRole("button", { name: "Task cards", exact: true }).click();
+    await expect(page.getByRole("link", { name: "Review checklist", exact: true })).toBeVisible();
+    await root.selectOption(b!.id);
+    await page.getByRole("button", { name: "Graph", exact: true }).click();
+    await expect(frame.getByRole("textbox")).toHaveValue("");
+    await expect(frame.getByRole("button", { name: /· Design a test ·/ })).toBeVisible();
+  } finally {
+    await api.cleanup();
+    await api.deleteWorkspace();
+  }
+});
