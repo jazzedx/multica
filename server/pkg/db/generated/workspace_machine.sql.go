@@ -20,6 +20,24 @@ func (q *Queries) DeleteWorkspaceMachines(ctx context.Context, workspaceID pgtyp
 	return err
 }
 
+const getWorkspaceMachineKind = `-- name: GetWorkspaceMachineKind :one
+SELECT kind FROM workspace_machine
+WHERE workspace_id = $1 AND daemon_id = $2::text
+`
+
+type GetWorkspaceMachineKindParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	DaemonID    string      `json:"daemon_id"`
+}
+
+// The admin-set kind of one machine; NULL or no row means not set.
+func (q *Queries) GetWorkspaceMachineKind(ctx context.Context, arg GetWorkspaceMachineKindParams) (pgtype.Text, error) {
+	row := q.db.QueryRow(ctx, getWorkspaceMachineKind, arg.WorkspaceID, arg.DaemonID)
+	var kind pgtype.Text
+	err := row.Scan(&kind)
+	return kind, err
+}
+
 const listMachineRuntimes = `-- name: ListMachineRuntimes :many
 SELECT id, owner_id, runtime_mode FROM agent_runtime
 WHERE workspace_id = $1 AND daemon_id = $2::text

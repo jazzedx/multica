@@ -29,3 +29,8 @@ RETURNING daemon_id, kind, labels, updated_by, updated_at;
 
 -- name: DeleteWorkspaceMachines :exec
 DELETE FROM workspace_machine WHERE workspace_id = @workspace_id;
+
+-- name: GetWorkspaceMachineKind :one
+-- The admin-set kind of one machine; NULL or no row means not set.
+SELECT kind FROM workspace_machine
+WHERE workspace_id = @workspace_id AND daemon_id = @daemon_id::text;

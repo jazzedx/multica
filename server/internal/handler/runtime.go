@@ -810,7 +810,7 @@ func (h *Handler) updateRuntimeAccessIfNoDependencies(ctx context.Context, rt db
 	if sameRuntimeAccess(lockedRuntime, next) {
 		return lockedRuntime, runtimeWorkspaceAccessRevocationPlan{}, false, featureAdmission{}, nil
 	}
-	if !actsAsMember || !lockedRuntime.OwnerID.Valid || lockedRuntime.OwnerID != member.UserID {
+	if !h.managesRuntimeAsOwner(ctx, member, actsAsMember, lockedRuntime) {
 		return db.AgentRuntime{}, runtimeWorkspaceAccessRevocationPlan{}, false, featureAdmission{}, errRuntimeOwnerChanged
 	}
 	managed, err := h.qoderManagesRuntime(ctx, lockedRuntime)
@@ -1160,9 +1160,10 @@ func (h *Handler) canUseRuntimeForAgent(r *http.Request, member db.Member, rt db
 // the workspace, so an admin who could flip it would still hold the override
 // canUseRuntimeForAgent removed. Admins keep canEditRuntime for the
 // organisational actions — rename, delete — that do not hand anyone else's
-// credentials out.
+// credentials out. On a self-hosted machine admins stand in for the owner
+// (canManageRuntimeAsOwner).
 func (h *Handler) canSetRuntimeVisibility(r *http.Request, member db.Member, rt db.AgentRuntime) bool {
-	return rt.OwnerID.Valid && rt.OwnerID == member.UserID && h.requestIsUser(r, rt.OwnerID)
+	return h.canManageRuntimeAsOwner(r, member, rt)
 }
 
 type revokeRuntimeWorkspaceAccessRequest struct {

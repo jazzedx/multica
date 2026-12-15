@@ -179,12 +179,17 @@ func normalizeRuntimeCLIToolsMetadata(metadata any, now time.Time) {
 // canManageRuntimeCLITool mirrors the frontend machine management rule:
 // the runtime owner may always manage their own machine, while workspace
 // owners/admins may only manage public runtimes (never another member's
-// private runtime, even if shared with the admin).
+// private runtime, even if shared with the admin) and runtimes on
+// self-hosted machines (canManageRuntimeAsOwner). Callers apply the usage
+// gate (canUseRuntimeForAgent) first, so an admin left out of a private
+// self-hosted runtime's sharing cannot manage it either.
 func (h *Handler) canManageRuntimeCLITool(r *http.Request, member db.Member, rt db.AgentRuntime) bool {
-	if rt.OwnerID.Valid && rt.OwnerID == member.UserID && h.requestIsUser(r, rt.OwnerID) {
+	// The public shortcut needs no machine-kind lookup, which matters in
+	// per-runtime loops such as nudgeLarkCLIWarmupForUser.
+	if roleAllowed(member.Role, "owner", "admin") && rt.Visibility == "public" {
 		return true
 	}
-	return roleAllowed(member.Role, "owner", "admin") && rt.Visibility == "public"
+	return h.canManageRuntimeAsOwner(r, member, rt)
 }
 
 // ReportDaemonCLITools handles POST /api/daemon/runtimes/{runtimeId}/cli-tools.
