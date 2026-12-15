@@ -1,6 +1,59 @@
 import "./env";
 import { expect, test } from "@playwright/test";
-import { TestApiClient } from "./fixtures";
+import pg from "pg";
+import { API_BASE, TestApiClient } from "./fixtures";
+
+test("the run graph opens the selected squad and never silently switches to another squad", async ({
+  page, request,
+}) => {
+  const api = new TestApiClient();
+  const key = "roundtable-" + Date.now();
+  const email = key + "@localhost";
+  await api.login(email, "Team owner");
+  const ws = await api.ensureWorkspace("Team workspace", key);
+  await api.markUserOnboarded();
+  const db = new pg.Client(process.env.DATABASE_URL);
+  await db.connect();
+  try {
+    const runtime = await api.seedRuntime("Test machine");
+    const leader = await db.query<{ id: string }>(
+      `INSERT INTO agent (workspace_id, name, description, runtime_mode, runtime_config,
+                          runtime_id, visibility, permission_mode, max_concurrent_tasks, owner_id)
+       SELECT $1, 'Test leader', '', 'local', '{}', $2, 'private', 'private', 1, id
+       FROM "user" WHERE email = $3 RETURNING id`,
+      [ws.id, runtime, email],
+    );
+    const createSquad = async (name: string) => {
+      const response = await request.post(API_BASE + "/api/squads", {
+        headers: { Authorization: "Bearer " + api.getToken(), "X-Workspace-ID": ws.id },
+        data: { name, leader_id: leader.rows[0]!.id },
+      });
+      expect(response.status()).toBe(201);
+      const result: { id: string } = await response.json();
+      return result.id;
+    };
+    await createSquad("First team");
+    const target = await createSquad("Inspection team");
+    await page.addInitScript((token) => {
+      if (window.top !== window) return;
+      localStorage.setItem("multica_token", token!);
+      localStorage.setItem("multica:chat:isOpen", "false");
+    }, api.getToken());
+    await page.goto("/" + ws.slug + "/squads/" + target);
+    await page.getByRole("link", { name: "Run graph", exact: true }).click();
+    const path = "/" + ws.slug + "/overview?board=squads&squad=";
+    await expect(page).toHaveURL((url) => url.pathname + url.search === path + target);
+    const frame = page.locator('iframe[title="Squad view"]');
+    await expect(frame.contentFrame().locator("#pick b").first()).toHaveText("Inspection team");
+    await page.goto(path + "00000000-0000-4000-8000-000000000000");
+    await expect(page.getByText("This squad is unavailable or you do not have access.")).toBeVisible();
+    await expect(frame).toHaveCount(0);
+  } finally {
+    await db.end();
+    await api.cleanup();
+    await api.deleteWorkspace();
+  }
+});
 
 test("collaboration diagrams stay with the viewer, page beyond 100 issues and handle empty workspaces", async ({
   page,

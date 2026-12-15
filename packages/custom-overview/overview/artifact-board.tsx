@@ -14,9 +14,10 @@ import { artifactOptions } from "../queries";
 interface ArtifactBoardProps {
   src: string;
   title: string;
+  emptyMessage?: string;
 }
 
-export function ArtifactBoard({ src, title }: ArtifactBoardProps) {
+export function ArtifactBoard({ src, title, emptyMessage }: ArtifactBoardProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const wsId = useWorkspaceId() ?? "";
   const viewer = useAuthStore((s) => s.user?.id ?? "");
@@ -67,7 +68,7 @@ export function ArtifactBoard({ src, title }: ArtifactBoardProps) {
             </div>
           )}
           {!board.data.html ? (
-            <p className="m-auto text-label text-muted-foreground">{t(($) => $.graph_empty)}</p>
+            <p className="m-auto text-label text-muted-foreground">{emptyMessage ?? t(($) => $.graph_empty)}</p>
           ) : (
             <iframe
               key={src}

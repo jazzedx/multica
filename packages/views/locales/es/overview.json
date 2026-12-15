@@ -311,5 +311,7 @@
   "usage_no_price": "Precio no disponible",
   "graph_error": "No se pudo cargar la actividad. Comprueba tu sesión y el acceso al espacio de trabajo.",
   "graph_partial": "Faltan datos. Solo se muestran los registros cargados.",
-  "graph_empty": "Todavía no hay actividad que mostrar."
+  "graph_empty": "Todavía no hay actividad que mostrar.",
+  "graph_squad_link": "Gráfico de ejecuciones",
+  "graph_squad_unavailable": "El equipo no está disponible o no tienes acceso."
 }

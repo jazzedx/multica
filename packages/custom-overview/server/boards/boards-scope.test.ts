@@ -42,6 +42,19 @@ describe("board scope", () => {
     expect(parseBoardsScope(null)).toBe("workspace");
   });
 
+  it("selects an accessible squad by ID after sorting, never by name", () => {
+    const raw = workspace("qa", "i1");
+    raw.squads = [
+      { id: "later", name: "Delivery", created_at: "2026-01-02T00:00:00Z" },
+      { id: "first", name: "Delivery", created_at: "2026-01-01T00:00:00Z" },
+    ];
+    const target = (id?: string) => buildSquads(raw, raw.generatedAt, id).meta.selected_squad_index;
+    expect(target("first")).toBe(0);
+    expect(target("later")).toBe(1);
+    expect(target("inaccessible")).toBe(-1);
+    expect(target()).toBeUndefined();
+  });
+
   it("extracts the session cookie from a cookie header", () => {
     expect(sessionCookieValue("theme=dark; multica_auth=abc123; other=x")).toBe("abc123");
     expect(sessionCookieValue("theme=dark")).toBeNull();

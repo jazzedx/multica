@@ -68,6 +68,7 @@ export async function GET(
         BOARDS[board],
         { serverUrl, workspaceId, sessionCookie, token, signal, refreshSeconds: 0 },
         scope,
+        board === "squad-roundtable" ? url.searchParams.get("squad") ?? undefined : undefined,
       ),
     ]);
     headers.set("content-type", "text/html; charset=utf-8");
@@ -77,6 +78,7 @@ export async function GET(
       "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'",
     );
     if (
+      ("selected_squad_index" in snapshot.meta && snapshot.meta.selected_squad_index === -1) ||
       (board === "task-river" && snapshot.issues.length === 0) ||
       (!snapshot.issues.length && !snapshot.agents.length && !snapshot.squads.length)
     ) {

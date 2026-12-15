@@ -55,6 +55,7 @@ export type SquadsSnapshot = {
     generated_ts: number;
     t0: number;
     workspace_id: string | null;
+    selected_squad_index?: number;
     commands: string[];
     task_fields: { wake_event: string[]; wake_condition: string[]; party: string[] };
     counts: Record<string, unknown>;
@@ -97,7 +98,7 @@ function statusIndex(value: string | null): number {
   return STATUSES.indexOf(value);
 }
 
-export function buildSquads(raw: RawWorkspace, generatedAt: Date): SquadsSnapshot {
+export function buildSquads(raw: RawWorkspace, generatedAt: Date, focusedSquad?: string): SquadsSnapshot {
   const members = boardMembers(raw.members);
   const mIdx = new Map<string, number>();
   members.forEach((member, index) => {
@@ -476,6 +477,8 @@ export function buildSquads(raw: RawWorkspace, generatedAt: Date): SquadsSnapsho
       generated_ts: Math.floor(generatedAt.getTime() / 1000),
       t0,
       workspace_id: raw.workspaceId,
+      // Resolve only inside the visible list. Never send the input ID to the template.
+      selected_squad_index: focusedSquad ? sIdx.get(focusedSquad) ?? -1 : undefined,
       commands: [
         "workspace member list",
         "agent list --include-archived",

@@ -311,5 +311,7 @@
   "usage_no_price": "Tarif indisponible",
   "graph_error": "Chargement impossible. Vérifiez votre connexion et vos droits sur l’espace de travail.",
   "graph_partial": "Seules les données chargées sont affichées. Il manque des éléments.",
-  "graph_empty": "Aucune activité à afficher pour le moment."
+  "graph_empty": "Aucune activité à afficher pour le moment.",
+  "graph_squad_link": "Graphe des exécutions",
+  "graph_squad_unavailable": "Cette équipe est indisponible ou vous n'y avez pas accès."
 }
