@@ -1,5 +1,7 @@
 "use client";
 
+import { useBoardClock } from "./use-board-clock";
+
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { cn } from "@multica/ui/lib/utils";
@@ -10,7 +12,6 @@ import {
 } from "./board-auto-refresh";
 import type { BoardView } from "./board-views";
 import { useBoardsT } from "./i18n";
-import { useLocale } from "../i18n/use-locale";
 
 export { BOARD_AUTO_REFRESH_MS };
 
@@ -34,7 +35,7 @@ export function BoardLiveSync({
   autoRefresh = true,
 }: BoardLiveSyncProps) {
   const { t } = useBoardsT();
-  const locale = useLocale();
+  const clock = useBoardClock();
   const reduceMotion = useReducedMotion();
   const [now, setNow] = useState(() => Date.now());
   const autoRefreshStarted = useRef(false);
@@ -82,11 +83,7 @@ export function BoardLiveSync({
       const minutes = Math.max(1, Math.floor(seconds / 60));
       return t(($) => $[syncKey].sync_ago, { time: String(minutes) });
     }
-    const clock = new Date(updatedAt).toLocaleTimeString(locale, {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    return t(($) => $[syncKey].sync_at, { time: clock });
+    return t(($) => $[syncKey].sync_at, { time: clock.format(updatedAt,now) });
   })();
 
   const titleLayout = layout === "title";
