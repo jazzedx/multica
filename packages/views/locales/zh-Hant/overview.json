@@ -93,7 +93,7 @@
   "usage_runs": "執行次數",
   "usage_coverage": "已計量 {{metered}} · 未回報 {{unreported}}",
   "usage_bucket_hint": "統計範圍內已完成、失敗與取消的執行。",
-  "usage_cost": "消費金額",
+  "usage_cost": "參考費用",
   "usage_avg_latency": "平均延時",
   "usage_cache_read": "快取讀",
   "usage_cache_write": "快取寫",
@@ -300,5 +300,13 @@
   "wl_usage_gaps": "未報價 {{unpriced}} 筆 · 已結束但未報用量 {{missing}} 次",
   "wl_failed_hint": "先複查失敗的執行，再確認是否需要重試。",
   "wl_coverage_hint": "核對缺失的報價或用量後，再用這份報告對帳。",
-  "wl_review_hint": "複查退回原因，確認修改後是否已重新驗收。"
+  "wl_review_hint": "複查退回原因，確認修改後是否已重新驗收。",
+  "overview_partial": "以下僅統計了 {{loaded}} 項任務，共 {{total}} 項。",
+  "overview_teams_partial": "有 {{total}} 個小隊的成員未能載入，協作統計可能不完整。",
+  "usage_previous": "上一頁",
+  "usage_next": "下一頁",
+  "usage_partial_rows": "{{total}} 項用量暫時無法取得，未計入明細。",
+  "usage_estimated": "含按參考價估算的費用",
+  "usage_incomplete": "部分缺價，未計入",
+  "usage_no_price": "暫無報價"
 }

@@ -103,7 +103,7 @@
   "usage_runs": "运行次数",
   "usage_coverage": "已计量 {{metered}} · 未上报 {{unreported}}",
   "usage_bucket_hint": "统计窗口内已完成、失败和取消的运行。",
-  "usage_cost": "消费金额",
+  "usage_cost": "参考费用",
   "usage_avg_latency": "平均延时",
   "usage_cache_read": "缓存读",
   "usage_cache_write": "缓存写",
@@ -310,5 +310,13 @@
   "wl_usage_gaps": "未报价 {{unpriced}} 条 · 已结束但未报用量 {{missing}} 次",
   "wl_failed_hint": "先复查失败运行，再确认是否需要重试。",
   "wl_coverage_hint": "核对缺失的报价或用量后，再用这份报告对账。",
-  "wl_review_hint": "复查退回原因，确认修改后是否已重新验收。"
+  "wl_review_hint": "复查退回原因，确认修改后是否已重新验收。",
+  "overview_partial": "以下只统计了 {{loaded}} 项任务，共 {{total}} 项。",
+  "overview_teams_partial": "有 {{total}} 个小队的成员未能加载，协作统计可能不完整。",
+  "usage_previous": "上一页",
+  "usage_next": "下一页",
+  "usage_partial_rows": "{{total}} 项用量暂时不可用，未计入明细。",
+  "usage_estimated": "含按参考价估算的费用",
+  "usage_incomplete": "部分缺价，未计入",
+  "usage_no_price": "暂无报价"
 }
