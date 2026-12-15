@@ -2539,7 +2539,7 @@
     "confirm_unbind": "Confirm unbind",
     "bind_title": "Bind token · {{name}}",
     "token_label": "Personal access token",
-    "token_hint": "Use a token with repository read and write access. It is checked with the code host, stored encrypted and never shown again.",
+    "token_hint": "The token needs account read access: on GitLab, select at least api or read_user; repository access alone cannot be verified. It is checked before saving, stored encrypted and never shown again.",
     "token_rejected": "The code host rejected this token. Check it and try again.",
     "saved": "Bound as {{login}}"
   }

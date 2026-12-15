@@ -2538,7 +2538,7 @@
     "confirm_unbind": "Confirmar desvinculación",
     "bind_title": "Vincular token · {{name}}",
     "token_label": "Token de acceso personal",
-    "token_hint": "Usa un token con acceso de lectura y escritura a repositorios. Se verifica con el alojamiento, se guarda cifrado y no se vuelve a mostrar.",
+    "token_hint": "El token necesita acceso de lectura a la cuenta: en GitLab, marca al menos api o read_user; el acceso solo al repositorio no se puede verificar. Se comprueba antes de guardar, se guarda cifrado y no se vuelve a mostrar.",
     "token_rejected": "El alojamiento de código rechazó este token. Revísalo e inténtalo de nuevo.",
     "saved": "Vinculado como {{login}}"
   }

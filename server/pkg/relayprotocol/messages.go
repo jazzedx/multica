@@ -129,6 +129,14 @@ const MaxServerResultBytes = 2 << 20
 // SSHHostUntrusted is the JSON error code of a station's dynamic SSH trust denial.
 const SSHHostUntrusted = "ssh_host_untrusted"
 
+// WorkspaceConnectionsDisabled is the JSON error code of a station that turned
+// down a call only because its operator has not enabled workspace connections.
+const WorkspaceConnectionsDisabled = "workspace_connections_disabled"
+
+// CodeHostTokenScope is the JSON error code of a code host that answered a
+// station's token check with a permission denial instead of an unknown token.
+const CodeHostTokenScope = "code_host_token_scope"
+
 func IsServerOperation(op string) bool {
 	switch op {
 	case "test", "sample", "list", "read", "exec":

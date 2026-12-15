@@ -49,6 +49,9 @@ func (h *Handler) relayServerCall(ctx context.Context, s savedServer, secret str
 		if s.Protocol == "ssh" && readErr == nil && len(data) <= 256 && json.Unmarshal(data, &reason) == nil && reason.Error == relayprotocol.SSHHostUntrusted {
 			return nil, errRelaySSHHostUntrusted
 		}
+		if readErr == nil && len(data) <= 256 && json.Unmarshal(data, &reason) == nil && reason.Error == relayprotocol.WorkspaceConnectionsDisabled {
+			return nil, errRelayWorkspaceConnectionsDisabled
+		}
 		if op.Operation == "exec" {
 			return nil, errRelayUpgradeRequired
 		}

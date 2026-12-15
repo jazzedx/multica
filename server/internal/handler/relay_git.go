@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -11,6 +12,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/relaygit"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/relayprotocol"
 	"io"
 	"log/slog"
 	"mime"
@@ -32,6 +34,38 @@ func relayProvider(provider string) string {
 	}
 	return provider
 }
+
+// relayRefusalCode reads the code a station put in a denied call. A station
+// older than this server sends no body, so an empty code means the server has
+// only the status to go on.
+func relayRefusalCode(body io.Reader) string {
+	var refusal struct {
+		Error string `json:"error"`
+	}
+	data, err := io.ReadAll(io.LimitReader(body, 257))
+	if err != nil || len(data) > 256 || json.Unmarshal(data, &refusal) != nil {
+		return ""
+	}
+	return refusal.Error
+}
+
+// relayRefusalMessage names the change that lets a denied call succeed. An
+// unrecognized code stays empty so the caller keeps its own wording.
+func relayRefusalMessage(code string) string {
+	if code == relayprotocol.WorkspaceConnectionsDisabled {
+		return `the relay station does not allow workspace connections; set "trust_workspace_connections": true in its relay/resources.json and restart it`
+	}
+	return ""
+}
+
+// errRelayRefused is a station denial whose reason this server could not read,
+// so the two possible causes are both named: a station that has not enabled
+// workspace connections, and one older than this server.
+var errRelayRefused = errors.New("the relay station refused the request; check that workspace connections are enabled on it and that it is up to date")
+
+// errRelayWorkspaceConnectionsDisabled is the same denial with the reason the
+// station sent: nothing is wrong with the request or the version.
+var errRelayWorkspaceConnectionsDisabled = errors.New(relayRefusalMessage(relayprotocol.WorkspaceConnectionsDisabled))
 
 var relayRepository = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)+$`)
 

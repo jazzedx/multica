@@ -281,6 +281,8 @@ func serverFailure(w http.ResponseWriter, e error, admin bool) {
 		writeError(w, 503, "workspace relay unavailable")
 	case errors.Is(e, errRelaySSHHostUntrusted):
 		writeError(w, http.StatusForbidden, errRelaySSHHostUntrusted.Error())
+	case errors.Is(e, errRelayWorkspaceConnectionsDisabled):
+		writeError(w, http.StatusForbidden, e.Error())
 	case errors.Is(e, errServerBusy):
 		writeError(w, 429, e.Error())
 	case errors.Is(e, errRelayUpgradeRequired):

@@ -2538,7 +2538,7 @@
     "confirm_unbind": "Confirmer",
     "bind_title": "Lier un jeton · {{name}}",
     "token_label": "Jeton d’accès personnel",
-    "token_hint": "Utilisez un jeton avec accès en lecture et écriture aux dépôts. Il est vérifié auprès de l’hébergeur, stocké chiffré et n’est plus affiché.",
+    "token_hint": "Le jeton doit pouvoir lire le compte : sur GitLab, cochez au moins api ou read_user ; un accès aux seuls dépôts ne peut pas être vérifié. Il est vérifié avant l’enregistrement, stocké chiffré et n’est plus affiché.",
     "token_rejected": "L’hébergeur de code a refusé ce jeton. Vérifiez-le et réessayez.",
     "saved": "Lié en tant que {{login}}"
   }

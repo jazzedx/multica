@@ -176,11 +176,15 @@ func (h *Handler) relayPullRequest(w http.ResponseWriter, r *http.Request, conn 
 		Error string `json:"error"`
 	}
 	if json.Unmarshal(data, &failure) == nil && failure.Error != "" {
+		if message := relayRefusalMessage(failure.Error); message != "" {
+			writeError(w, pullStatus(res.StatusCode), message)
+			return
+		}
 		writeError(w, pullStatus(res.StatusCode), failure.Error)
 		return
 	}
 	if res.StatusCode == 403 {
-		writeError(w, 403, "GitLab or the relay station denied the request; relay stations older than this server cannot manage merge requests and must be upgraded")
+		writeError(w, 403, errRelayRefused.Error())
 		return
 	}
 	writeError(w, pullStatus(res.StatusCode), "GitLab relay request failed")

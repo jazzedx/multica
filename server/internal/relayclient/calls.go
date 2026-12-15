@@ -3,8 +3,10 @@
 package relayclient
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -83,6 +85,17 @@ func (c *Client) invoke(ctx context.Context, group *sync.WaitGroup, state *calls
 
 var errBusy = errors.New("relay call limit reached")
 
+// callRefusal is a denial whose reason the server acts on. The code travels in
+// the call body instead of the status alone, because a station that does not
+// trust workspace connections and a code host that refused a token both answer
+// 403 to a caller that must tell them apart.
+type callRefusal struct {
+	status int
+	code   string
+}
+
+func (e *callRefusal) Error() string { return e.code }
+
 func (c *Client) callSocket(ctx context.Context, state *calls, id string) (*websocket.Conn, error) {
 	endpoint := "wss" + strings.TrimPrefix(state.site.ServerURL, "https") + "/api/relay/calls/" + id
 	return c.connect(ctx, endpoint, state.site.Token)
@@ -117,6 +130,10 @@ func (c *Client) call(parent context.Context, state *calls, i relayprotocol.Invo
 	req.ContentLength = *metadata.Length
 	r, allowed := state.resourceFor(i, req)
 	if !allowed {
+		if state.workspaceConnectionsDisabled(i, req) {
+			writeCallResult(ws, i.Operation, nil, &callRefusal{status: http.StatusForbidden, code: relayprotocol.WorkspaceConnectionsDisabled})
+			return
+		}
 		writeCallResult(ws, i.Operation, nil, errDenied)
 		return
 	}
@@ -172,6 +189,17 @@ func (s *calls) resourceFor(i relayprotocol.Invoke, req relayprotocol.Request) (
 		}
 	}
 	return r, r.accepts(i) && r.Target == req.Target && r.Adapter == req.Adapter
+}
+
+// workspaceConnectionsDisabled reports whether a well-formed workspace
+// connection call was turned down only because this station's operator has not
+// enabled workspace connections. Ruling out a fixed resource keeps an ordinary
+// denial of a configured target a plain refusal.
+func (s *calls) workspaceConnectionsDisabled(i relayprotocol.Invoke, req relayprotocol.Request) bool {
+	if s.trustWorkspaceConnections || i.Kind == "station" || s.resources[i.ResourceID].ID != "" {
+		return false
+	}
+	return relaygit.ValidWorkspaceRequest(req) || req.ValidServerCall()
 }
 
 func readCallBody(ws *websocket.Conn, writer *io.PipeWriter, remaining int64) {
@@ -267,7 +295,17 @@ func (s *calls) perform(ctx context.Context, r resource, req relayprotocol.Reque
 	if r.workspace {
 		client = s.workspaceHTTP
 	}
-	return relaygit.Perform(ctx, client, instance, relaygit.Request{Operation: relaygit.Operation(req.Operation), Repository: req.Repository, ActivityPath: req.ActivityPath, Query: req.Query, Mode: auth.Mode, Provider: req.Provider, Username: auth.Username, Secret: auth.Secret, Token: auth.Token, VersionTwo: req.VersionTwo, ContentLength: req.ContentLength}, body)
+	res, err := relaygit.Perform(ctx, client, instance, relaygit.Request{Operation: relaygit.Operation(req.Operation), Repository: req.Repository, ActivityPath: req.ActivityPath, Query: req.Query, Mode: auth.Mode, Provider: req.Provider, Username: auth.Username, Secret: auth.Secret, Token: auth.Token, VersionTwo: req.VersionTwo, ContentLength: req.ContentLength}, body)
+	// A token check answers 403 when the token is real but lacks the scope the
+	// account endpoint needs. Report it as a refused token: the caller cannot
+	// act on a permission denial the same way it acts on a broken station.
+	if err != nil && req.Operation == string(relaygit.WhoAmI) {
+		var upstream *relaygit.UpstreamError
+		if errors.As(err, &upstream) && upstream.Status == http.StatusForbidden {
+			return nil, &callRefusal{status: http.StatusUnauthorized, code: relayprotocol.CodeHostTokenScope}
+		}
+	}
+	return res, err
 }
 
 func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, callErr error) {
@@ -275,6 +313,7 @@ func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, c
 	var nextPage *int
 	var body io.Reader
 	issued := ""
+	code := ""
 	if callErr == nil && res != nil {
 		status = res.StatusCode
 		media = res.Header.Get("Content-Type")
@@ -288,11 +327,16 @@ func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, c
 		}
 	} else {
 		var upstream *relaygit.UpstreamError
+		var refusal *callRefusal
 		switch {
 		case operation == string(relaygit.RepositoryActivity) && errors.Is(callErr, context.DeadlineExceeded):
 			status = http.StatusGatewayTimeout
 		case errors.Is(callErr, errBusy):
 			status = http.StatusTooManyRequests
+		case errors.As(callErr, &refusal):
+			// A refusal carries the code the server turns into a message, so a
+			// disabled workspace connection is not reported as a bad token.
+			status, code = refusal.status, refusal.code
 		case errors.Is(callErr, errDenied):
 			status = http.StatusForbidden
 		case errors.Is(callErr, errInvalid):
@@ -302,6 +346,11 @@ func writeCallResult(ws *websocket.Conn, operation string, res *http.Response, c
 		case errors.As(callErr, &upstream):
 			status = upstream.Status
 		}
+		if code != "" {
+			data, _ := json.Marshal(map[string]string{"error": code})
+			body, media = bytes.NewReader(data), "application/json"
+		}
+
 	}
 	ws.SetWriteDeadline(time.Now().Add(30 * time.Second))
 	if ws.WriteJSON(relayprotocol.Response{Type: "response", Status: status, ContentType: media, ActivityNextPage: nextPage, Token: issued}) != nil {

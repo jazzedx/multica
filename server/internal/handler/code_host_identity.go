@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/relay"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/relayprotocol"
 )
 
 // CodeHostIdentityResponse is one code host a member can act on as
@@ -31,6 +33,11 @@ type CodeHostIdentityResponse struct {
 }
 
 var errCodeHostTokenRejected = errors.New("the code host rejected the token")
+
+// errCodeHostTokenScope is a token the code host understood but would not use
+// for its account endpoint: the station sees that as a permission denial, and
+// the token needs a scope the member has not granted.
+var errCodeHostTokenScope = fmt.Errorf("%w; a GitLab personal access token needs the api or read_user scope", errCodeHostTokenRejected)
 
 // codeHostIdentityUser admits only a verified browser session of the member
 // itself: agents and API tokens can never read or replace a personal token.
@@ -199,6 +206,26 @@ func (h *Handler) DeleteCodeHostIdentity(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// codeHostTokenLoginError turns a station's answer to a token check into the
+// message the member reads. A station refusal names its own reason, so a
+// disabled workspace connection is never reported as a token problem, and a
+// token the code host would not use for its account endpoint names its scope.
+func codeHostTokenLoginError(status int, body io.Reader) error {
+	switch status {
+	case http.StatusUnauthorized:
+		if relayRefusalCode(body) == relayprotocol.CodeHostTokenScope {
+			return errCodeHostTokenScope
+		}
+		return errCodeHostTokenRejected
+	case http.StatusForbidden:
+		if message := relayRefusalMessage(relayRefusalCode(body)); message != "" {
+			return errors.New(message)
+		}
+		return errRelayRefused
+	}
+	return errors.New("the relay station could not reach the code host")
+}
+
 // codeHostTokenLogin asks the code host who the token belongs to, directly or
 // through the connection's relay station.
 func (h *Handler) codeHostTokenLogin(ctx context.Context, conn db.VcsConnection, token string) (string, error) {
@@ -227,14 +254,8 @@ func (h *Handler) codeHostTokenLogin(ctx context.Context, conn db.VcsConnection,
 		return "", errors.New("the relay station is unavailable")
 	}
 	defer res.Body.Close()
-	switch res.StatusCode {
-	case http.StatusOK:
-	case http.StatusUnauthorized:
-		return "", errCodeHostTokenRejected
-	case http.StatusForbidden:
-		return "", errors.New("the code host or relay station denied the token; relay stations older than this server must be upgraded")
-	default:
-		return "", errors.New("the relay station could not reach the code host")
+	if res.StatusCode != http.StatusOK {
+		return "", codeHostTokenLoginError(res.StatusCode, res.Body)
 	}
 	var user struct {
 		Username string `json:"username"`

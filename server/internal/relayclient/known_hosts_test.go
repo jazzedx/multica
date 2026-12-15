@@ -113,7 +113,9 @@ func TestKnownHostStationCall(t *testing.T) {
 		<-done
 	}
 	const denied = `{"error":"ssh_host_untrusted"}`
-	invoke(state, req, call, 403, "")
+	// With neither trust setting the call is refused before any connection, and
+	// the station names the setting that admits it.
+	invoke(state, req, call, 403, `{"error":"workspace_connections_disabled"}`)
 	invoke(enabled, req, call, 403, denied)
 	key := fixturePublicKey(t)
 	trust := func(entries string) {
