@@ -17,6 +17,7 @@ const CollaborationIssueSchema = z
     assignee_type: nullable(z.string()),
     assignee_id: nullable(z.string()),
     parent_issue_id: nullable(z.string()),
+    project_id: nullable(z.string()),
     root_issue_id: z.string().default(""),
     creator_type: z.string().default(""),
     creator_id: nullable(z.string()),
@@ -112,6 +113,7 @@ export interface CollaborationIssue {
   assignee_type: string | null;
   assignee_id: string | null;
   parent_issue_id: string | null;
+  project_id?: string | null;
   /**
    * The top of this issue's tree as the viewer sees it: the topmost ancestor
    * they may see, or the issue itself.
