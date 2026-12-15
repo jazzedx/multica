@@ -1,0 +1,197 @@
+import { once } from "node:events";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import WebSocket from "ws";
+import { createDraftBlueprint, type BridgeState, type ContractRecord, type DispatchResult } from "../model.ts";
+import type { BridgeConfig } from "./config.ts";
+import type { ContractExecutor } from "./executor.ts";
+import type { MulticaClient } from "./multica.ts";
+import { createBridgeServer, type RunningBridge } from "./http.ts";
+
+const cleanups: Array<() => Promise<void>> = [];
+
+async function fixture(configure: (config: BridgeConfig) => void = () => undefined) {
+  const root = await mkdtemp(path.join(tmpdir(), "omac-http-"));
+  const config: BridgeConfig = {
+    host: "127.0.0.1",
+    port: 0,
+    workspaceDir: root,
+    omacDir: path.join(root, ".omac"),
+    multicaTimeoutMs: 5_000,
+    allowedOrigins: [],
+  };
+  configure(config);
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  return { root, config };
+}
+
+async function start(
+  config: BridgeConfig,
+  options: Parameters<typeof createBridgeServer>[1] = {},
+): Promise<{ bridge: RunningBridge; baseUrl: string }> {
+  const bridge = createBridgeServer(config, { watchEvents: false, ...options });
+  const baseUrl = await bridge.listen(0);
+  cleanups.push(() => bridge.close());
+  return { bridge, baseUrl };
+}
+
+async function request(baseUrl: string, apiPath: string, init: RequestInit = {}): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_000);
+  try {
+    return await fetch(`${baseUrl}${apiPath}`, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+afterEach(async () => {
+  const pending = cleanups.splice(0);
+  for (const cleanup of pending.reverse()) await cleanup();
+});
+
+describe("OMAC HTTP bridge", () => {
+  it("persists dispatch before returning explicit disabled/not_configured states and handles HITL", async () => {
+    const { root, config } = await fixture();
+    const { baseUrl } = await start(config);
+    const response = await request(baseUrl, "/api/wish/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blueprint: createDraftBlueprint("Implement a real bridge") }),
+    });
+    expect(response.status).toBe(200);
+    const result = await response.json() as DispatchResult;
+    expect(result.contract.sync).toBe("disabled");
+    expect(result.contract.execution).toBe("not_configured");
+    expect(JSON.parse(await readFile(path.join(root, ".omac", "state.json"), "utf8")).contracts).toHaveLength(1);
+    expect(JSON.parse(await readFile(result.contract.contractPath, "utf8")).id).toBe(result.contract.id);
+
+    const hitl = await request(baseUrl, "/api/runtime/hitl", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contractId: result.contract.id, taskId: "TASK-1", message: "Please adjust scope" }),
+    });
+    expect(hitl.status).toBe(200);
+    expect(await readFile(path.join(root, ".omac", "hitl-queue.jsonl"), "utf8")).toContain("Please adjust scope");
+    const persisted = JSON.parse(await readFile(path.join(root, ".omac", "state.json"), "utf8")) as BridgeState;
+    expect(persisted.contracts[0]!.tasks.find((item) => item.id === "TASK-1")?.logs.at(-1))
+      .toMatchObject({ level: "human", line: "Please adjust scope" });
+    const state = await (await request(baseUrl, "/api/state")).json() as BridgeState;
+    const task = state.contracts[0]!.tasks.find((item) => item.id === "TASK-1");
+    expect(task?.logs.at(-1)).toMatchObject({ level: "human", line: "Please adjust scope" });
+  });
+
+  it("uses an injected fake executor without probing or launching a real CLI", async () => {
+    const { config } = await fixture((value) => { value.omacBin = "fake-omac"; });
+    const dispatch = vi.fn((_contract: ContractRecord) => "started" as const);
+    const executor = { dispatch } as unknown as ContractExecutor;
+    const { baseUrl } = await start(config, { executor });
+
+    const response = await request(baseUrl, "/api/wish/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(createDraftBlueprint("Run fake executor")),
+    });
+    const result = await response.json() as DispatchResult;
+    expect(result.contract.execution).toBe("started");
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(dispatch.mock.calls[0]![0].contractPath).toBe(result.contract.contractPath);
+  });
+
+  it("returns dispatch before slow Multica writes finish and publishes later sync progress", async () => {
+    const { config } = await fixture();
+    let finishSync: ((contract: ContractRecord) => void) | undefined;
+    const syncContract = vi.fn((_input: ContractRecord) => new Promise<ContractRecord>((resolve) => {
+      finishSync = resolve;
+    }));
+    const { bridge, baseUrl } = await start(config, {
+      multica: { syncContract } as unknown as MulticaClient,
+    });
+
+    const response = await request(baseUrl, "/api/wish/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(createDraftBlueprint("Sync in the background")),
+    });
+    expect(response.status).toBe(200);
+    const result = await response.json() as DispatchResult;
+    expect(result.contract.sync).toBe("pending");
+    expect(syncContract).toHaveBeenCalledOnce();
+
+    finishSync?.({ ...result.contract, sync: "synced" });
+    await vi.waitFor(async () => {
+      expect((await bridge.store.getState()).contracts[0]?.sync).toBe("synced");
+    });
+  });
+
+  it("decodes allowed attachments into .omac with a safe path and rejects disallowed MIME types", async () => {
+    const { root, config } = await fixture();
+    const { baseUrl } = await start(config);
+    const uploaded = await request(baseUrl, "/api/attachments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "../../notes.txt",
+        mimeType: "text/plain",
+        data: Buffer.from("hello", "utf8").toString("base64"),
+      }),
+    });
+    expect(uploaded.status).toBe(200);
+    const { attachment } = await uploaded.json();
+    expect(attachment.path).toMatch(/^\.omac\/attachments\/[A-Za-z0-9-]+-notes\.txt$/);
+    expect(attachment.path).not.toContain("..");
+    expect(await readFile(path.join(root, attachment.path), "utf8")).toBe("hello");
+
+    const rejected = await request(baseUrl, "/api/attachments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "run.exe", mimeType: "application/octet-stream", data: "AA==" }),
+    });
+    expect(rejected.status).toBe(415);
+    expect(await rejected.json()).toHaveProperty("error");
+  });
+
+  it("rejects non-loopback origins and reports unconfigured refresh as a real error", async () => {
+    const { config } = await fixture();
+    const { baseUrl } = await start(config);
+    const forbidden = await request(baseUrl, "/api/health", { headers: { Origin: "https://example.com" } });
+    expect(forbidden.status).toBe(403);
+    const allowed = await request(baseUrl, "/api/health", { headers: { Origin: "http://127.0.0.1:3000" } });
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get("access-control-allow-origin")).toBe("http://127.0.0.1:3000");
+
+    const refresh = await request(baseUrl, "/api/multica/refresh", { method: "POST" });
+    expect(refresh.status).toBe(503);
+    expect(await refresh.json()).toEqual({ error: "Multica is not configured" });
+  });
+
+  it("broadcasts the complete state envelope on WebSocket connect and dispatch", async () => {
+    const { config } = await fixture();
+    const { baseUrl } = await start(config);
+    const socket = new WebSocket(`${baseUrl.replace(/^http/, "ws")}/ws`);
+    try {
+      const initialMessage = once(socket, "message", { signal: AbortSignal.timeout(5_000) });
+      await once(socket, "open", { signal: AbortSignal.timeout(5_000) });
+      const [initialRaw] = await initialMessage;
+      const initial = JSON.parse(initialRaw.toString());
+      expect(initial).toEqual({ type: "state", state: { contracts: [] } });
+
+      const nextMessage = once(socket, "message", { signal: AbortSignal.timeout(5_000) });
+      const response = await request(baseUrl, "/api/wish/dispatch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ blueprint: createDraftBlueprint("Broadcast this state") }),
+      });
+      const result = await response.json() as DispatchResult;
+      const [raw] = await nextMessage;
+      const pushed = JSON.parse(raw.toString());
+      expect(pushed.type).toBe("state");
+      expect(pushed.state.contracts[0].id).toBe(result.contract.id);
+      expect(pushed.state.contracts[0].tasks).toHaveLength(2);
+    } finally {
+      socket.terminate();
+    }
+  });
+});

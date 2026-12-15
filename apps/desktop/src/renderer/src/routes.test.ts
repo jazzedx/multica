@@ -31,6 +31,11 @@ describe("appRoutes titles", () => {
     expect(parseTabSubject("/acme/workbench").kind).not.toBe("unknown");
   });
 
+  it("exposes OMAC at the omac path", () => {
+    expect(workspacePaths).toContain("omac");
+    expect(parseTabSubject("/acme/omac").kind).not.toBe("unknown");
+  });
+
   it("finds the workspace routes", () => {
     expect(workspacePaths.length).toBeGreaterThan(20);
   });

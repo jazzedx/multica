@@ -34,6 +34,7 @@ import { InboxPage } from "@multica/views/inbox";
 import { ChatPage } from "@multica/views/chat";
 import { SettingsPage } from "@multica/views/settings";
 import { UnifiedPipelineView } from "@multica/custom-requirements/unified";
+import { OmacConsolePage } from "@multica/custom-omac";
 import { useT } from "@multica/views/i18n";
 import { Download, Server } from "@multica/ui/icons";
 import { DaemonSettingsTab } from "./components/daemon-settings-tab";
@@ -187,6 +188,7 @@ export const appRoutes: RouteObject[] = [
           { path: "attachments/:id/preview", element: <AttachmentPreviewRoute /> },
           { path: "usage", element: <DashboardPage /> },
           { path: "workbench", element: <UnifiedPipelineView /> },
+          { path: "omac", element: <OmacConsolePage /> },
           { path: "settings", element: <DesktopSettingsRoute /> },
         ],
       },

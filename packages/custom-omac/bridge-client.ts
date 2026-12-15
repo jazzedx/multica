@@ -1,0 +1,188 @@
+import { z } from "zod";
+import {
+  bridgeStateSchema,
+  dispatchResultSchema,
+  repoFilesSchema,
+  uploadResultSchema,
+  type BridgeState,
+  type DispatchResult,
+  type UploadResult,
+  type WishBlueprint,
+} from "./model";
+import { OMAC_COPY } from "./copy";
+
+export const DEFAULT_OMAC_BRIDGE_URL = "http://127.0.0.1:4399";
+export const OMAC_HTTP_TIMEOUT_MS = 8_000;
+
+const socketMessageSchema = z.object({
+  type: z.literal("state"),
+  state: bridgeStateSchema,
+});
+const errorResponseSchema = z.object({
+  error: z.string().optional(),
+  message: z.string().optional(),
+});
+const hitlResultSchema = z.object({ ok: z.literal(true) });
+export type HitlResult = z.infer<typeof hitlResultSchema>;
+
+export interface OmacBridge {
+  getState(): Promise<BridgeState>;
+  getRepoFiles(): Promise<string[]>;
+  dispatch(blueprint: WishBlueprint): Promise<DispatchResult>;
+  injectHitl(contractId: string, taskId: string, message: string): Promise<HitlResult>;
+  refresh(contractId: string): Promise<BridgeState>;
+  uploadAttachment(file: File): Promise<UploadResult>;
+  subscribe(
+    onState: (state: BridgeState) => void,
+    onError: (error: Error) => void,
+  ): () => void;
+}
+
+function configuredBridgeUrl(): string {
+  return process.env.NEXT_PUBLIC_OMAC_BRIDGE_URL?.trim() || DEFAULT_OMAC_BRIDGE_URL;
+}
+
+function webSocketUrl(baseUrl: string): string {
+  const url = new URL(baseUrl);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  url.pathname = `${url.pathname.replace(/\/$/, "")}/ws`;
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
+export class OmacBridgeClient implements OmacBridge {
+  private readonly baseUrl: string;
+
+  constructor(baseUrl = configuredBridgeUrl()) {
+    this.baseUrl = baseUrl.replace(/\/$/, "");
+  }
+
+  getState(): Promise<BridgeState> {
+    return this.request("/api/state", bridgeStateSchema);
+  }
+
+  async getRepoFiles(): Promise<string[]> {
+    const result = await this.request("/api/repo/files", repoFilesSchema);
+    return result.files;
+  }
+
+  dispatch(blueprint: WishBlueprint): Promise<DispatchResult> {
+    return this.request("/api/wish/dispatch", dispatchResultSchema, {
+      method: "POST",
+      body: JSON.stringify({ blueprint }),
+    });
+  }
+
+  injectHitl(contractId: string, taskId: string, message: string): Promise<HitlResult> {
+    return this.request("/api/runtime/hitl", hitlResultSchema, {
+      method: "POST",
+      body: JSON.stringify({ contractId, taskId, message }),
+    });
+  }
+
+  refresh(contractId: string): Promise<BridgeState> {
+    return this.request("/api/multica/refresh", bridgeStateSchema, {
+      method: "POST",
+      body: JSON.stringify({ contractId }),
+    });
+  }
+
+  async uploadAttachment(file: File): Promise<UploadResult> {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    }
+    return this.request("/api/attachments", uploadResultSchema, {
+      method: "POST",
+      body: JSON.stringify({
+        name: file.name,
+        mimeType: file.type || "application/octet-stream",
+        data: btoa(binary),
+      }),
+    });
+  }
+
+  subscribe(
+    onState: (state: BridgeState) => void,
+    onError: (error: Error) => void,
+  ): () => void {
+    const socket = new WebSocket(webSocketUrl(this.baseUrl));
+    let closed = false;
+    let errorReported = false;
+
+    const reportError = (error: Error) => {
+      if (closed || errorReported) return;
+      errorReported = true;
+      onError(error);
+    };
+
+    socket.addEventListener("message", (event) => {
+      if (closed) return;
+      try {
+        const payload: unknown = JSON.parse(String(event.data));
+        const message = socketMessageSchema.parse(payload);
+        errorReported = false;
+        onState(message.state);
+      } catch {
+        reportError(new Error(OMAC_COPY.invalidResponse));
+      }
+    });
+    socket.addEventListener("error", () => {
+      reportError(new Error(OMAC_COPY.websocketFailed));
+    });
+    socket.addEventListener("close", () => {
+      reportError(new Error(OMAC_COPY.websocketFailed));
+    });
+
+    return () => {
+      closed = true;
+      socket.close();
+    };
+  }
+
+  private async request<T>(
+    path: string,
+    schema: z.ZodType<T>,
+    init: RequestInit = {},
+  ): Promise<T> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), OMAC_HTTP_TIMEOUT_MS);
+    const headers = new Headers(init.headers);
+    if (init.body && !(init.body instanceof FormData)) {
+      headers.set("Content-Type", "application/json");
+    }
+    headers.set("Accept", "application/json");
+
+    try {
+      const response = await fetch(`${this.baseUrl}${path}`, {
+        ...init,
+        headers,
+        signal: controller.signal,
+      });
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        if (!response.ok) throw new Error(OMAC_COPY.requestFailed(response.status));
+        throw new Error(OMAC_COPY.invalidResponse);
+      }
+      if (!response.ok) {
+        const serverError = errorResponseSchema.safeParse(payload);
+        const detail = serverError.success
+          ? serverError.data.error ?? serverError.data.message
+          : undefined;
+        throw new Error(detail || OMAC_COPY.requestFailed(response.status));
+      }
+      return schema.parse(payload);
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new Error(OMAC_COPY.requestTimeout);
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+}

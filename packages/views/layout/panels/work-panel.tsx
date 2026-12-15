@@ -272,6 +272,12 @@ export function WorkPanel() {
                 active={isPathWithin(pathname, p.delivery())}
                 icon={<Network className="size-4" />}
               />
+              <PanelLink
+                href={p.omac()}
+                label={t(($) => $.nav.omac)}
+                active={isPathWithin(pathname, p.omac())}
+                icon={<Workflow className="size-4" />}
+              />
             </PanelList>
           )}
 

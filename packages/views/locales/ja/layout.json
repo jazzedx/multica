@@ -20,6 +20,7 @@
 
 
     "workbench": "統合開発パイプライン",
+    "omac": "OMAC",
     "docs": "ドキュメント"
   },
   "tab": {

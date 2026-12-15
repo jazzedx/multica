@@ -120,6 +120,7 @@ function workspaceScoped(slug: string) {
     // Delivery-control entry (fork). The Work panel links here without
     // importing the custom package; the nav and the route share this path.
     delivery: () => `${ws}/delivery`,
+    omac: () => `${ws}/omac`,
     runtimes: () => `${ws}/runtimes`,
     runtimeDetail: (id: string) => `${ws}/runtimes/${encode(id)}`,
     runtimeSettings: (machineId: string, runtimeId: string) =>
