@@ -1,3 +1,4 @@
+import { viewerGraph } from "./build-graph";
 import { BoardsApi, type SquadMemberRow, type SquadRow, type TaskRow } from "./api";
 import { buildCollab, compactCollab, type CollabCompact } from "./build-collab";
 import { buildSquads, compactSquads, type SquadsCompact } from "./build-squads";
@@ -9,7 +10,7 @@ export type BoardPayloads = { collab: CollabCompact; squads: SquadsCompact };
 
 const CONCURRENCY = 6;
 
-export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspace> {
+export async function collectWorkspace(config: BoardsConfig, includeAutopilots = true): Promise<RawWorkspace> {
   const warnings: string[] = [];
   const api = new BoardsApi(config, warnings);
 
@@ -18,11 +19,11 @@ export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspa
     api.agents(),
     api.squads(),
     api.projects(),
-    api.autopilots().catch((error: unknown) => {
+    includeAutopilots ? api.autopilots().catch((error: unknown) => {
       config.signal?.throwIfAborted();
       warnings.push(`autopilot list: ${describe(error)}`);
       return [];
-    }),
+    }) : [],
     api.issues(),
   ]);
 
@@ -101,6 +102,19 @@ export async function collectViewerBoard(
   const raw = scope === "global" ? await collectAllWorkspaces(config) : await collectWorkspace(config);
   return kind === "collab" ? compactCollab(buildCollab(raw, raw.generatedAt))
     : compactSquads(buildSquads(raw, raw.generatedAt, focusedSquad));
+}
+
+export async function collectViewerGraph(config: BoardsConfig, scope: BoardsScope) {
+  const units = scope === "global"
+    ? await mapLimit(await new BoardsApi(config).workspaces(), 3, async (workspace) => ({
+        workspace: { id: workspace.id, name: workspace.name ?? workspace.slug ?? "", slug: workspace.slug },
+        raw: await collectWorkspace({ ...config, workspaceId: workspace.id }, false),
+      }))
+    : [{ raw: await collectWorkspace(config, false) }];
+  return {
+    graph: viewerGraph(units),
+    warnings: units.reduce((sum, unit) => sum + unit.raw.warnings.length, 0),
+  };
 }
 
 export async function collectBoardPayloads(

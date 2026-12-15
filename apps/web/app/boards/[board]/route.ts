@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { calendarInZone } from "@multica/core/calendar";
-import { collectViewerBoard } from "@multica/custom-overview/server/boards/store";
+import { collectViewerBoard, collectViewerGraph } from "@multica/custom-overview/server/boards/store";
 import { injectSnapshot } from "@multica/custom-overview/server/boards/inject";
 import { parseBoardsScope, sessionCookieValue } from "@multica/custom-overview/server/boards/config";
 import { resolveDevRemoteApiUrl, resolveRemoteApiUrl } from "@/config/runtime-urls";
@@ -61,15 +61,22 @@ export async function GET(
   const controller = new AbortController();
   try {
     const signal = AbortSignal.any([controller.signal, request.signal, AbortSignal.timeout(60_000)]);
+    const config = { serverUrl, workspaceId, sessionCookie, token, signal, refreshSeconds: 0 };
+    const focusedSquad = board === "squad-roundtable" ? url.searchParams.get("squad") ?? undefined : undefined;
+    if (url.searchParams.get("format") === "graph") {
+      const { graph, warnings } = await collectViewerGraph(config, scope);
+      headers.set("x-board-warnings", String(warnings));
+      if (
+        (focusedSquad && !graph.teams.some((squad) => squad.id === focusedSquad)) ||
+        (board === "task-river" && !graph.tasks.length) ||
+        (!graph.tasks.length && !graph.actors.some((a) => a.kind !== "member"))
+      ) return new Response(null, { status: 204, headers });
+      return Response.json(graph, { headers });
+    }
     const [html, runtime, snapshot] = await Promise.all([
       readArtifact(board + ".html"),
       readArtifact("frame.js"),
-      collectViewerBoard(
-        BOARDS[board],
-        { serverUrl, workspaceId, sessionCookie, token, signal, refreshSeconds: 0 },
-        scope,
-        board === "squad-roundtable" ? url.searchParams.get("squad") ?? undefined : undefined,
-      ),
+      collectViewerBoard(BOARDS[board], config, scope, focusedSquad),
     ]);
     headers.set("content-type", "text/html; charset=utf-8");
     headers.set("x-board-warnings", String(snapshot.meta.warnings.length));

@@ -28,6 +28,7 @@ export const issue = base.extend({
   identifier: id,
   title: name,
   status: id,
+  status_category: text,
   priority: text,
   assignee_type: text,
   assignee_id: text,
