@@ -23,6 +23,7 @@ import {
   machineEditPermissions,
 } from "../../runtimes/components/machine-kind";
 import { machineIcon } from "../../runtimes/components/shared";
+import { ServiceAccountSection } from "./service-account-section";
 import {
   SettingsCard,
   SettingsReadOnlyNotice,
@@ -67,6 +68,7 @@ function SelfHostedMachines({ wsId }: { wsId: string }) {
       scope="workspace"
     >
       {role && !isAdmin ? <SettingsReadOnlyNotice wsId={wsId} /> : null}
+      {isAdmin ? <ServiceAccountSection wsId={wsId} /> : null}
       <SettingsSection title={t(($) => $.self_hosted.machines_title)}>
         <SettingsCard>
           {isLoading ? (

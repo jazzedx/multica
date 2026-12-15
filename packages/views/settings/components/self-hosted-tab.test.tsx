@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { runtimeListOptions } from "@multica/core/runtimes/queries";
 import type { AgentRuntime, MemberWithUser } from "@multica/core/types";
 import { memberListOptions } from "@multica/core/workspace/queries";
+import { serviceAccountOptions } from "@multica/core/service-account";
 import { renderWithI18n } from "../../test/i18n";
 import { SelfHostedTab } from "./self-hosted-tab";
 
@@ -74,6 +75,7 @@ function setup(role: MemberWithUser["role"]) {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   qc.setQueryData(runtimeListOptions(WS).queryKey, RUNTIMES);
+  qc.setQueryData(serviceAccountOptions(WS).queryKey, { enabled: false, account: null, impact: null });
   qc.setQueryData(memberListOptions(WS).queryKey, [
     member("user-1", role, "Me"),
     member("user-2", "member", "Ops"),
@@ -97,6 +99,7 @@ describe("SelfHostedTab", () => {
     expect(screen.queryByText("Vendor cloud")).toBeNull();
     expect(screen.getByText("Owner: Ops")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Add label" })).toHaveLength(2);
+    expect(screen.getByRole("switch", { name: "Create a service account" })).toBeInTheDocument();
   });
 
   it("shows members a read-only list where they can label only their own machines", () => {
@@ -105,5 +108,6 @@ describe("SelfHostedTab", () => {
     expect(screen.queryByRole("combobox", { name: "Kind" })).toBeNull();
     expect(screen.getAllByRole("button", { name: "Add label" })).toHaveLength(1);
     expect(screen.getByText("ci")).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Create a service account" })).toBeNull();
   });
 });
