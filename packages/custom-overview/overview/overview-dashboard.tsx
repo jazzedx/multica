@@ -181,7 +181,7 @@ export function OverviewDashboard({
   const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
   const squadNames = useMemo(() => new Map(squads.map((squad) => [squad.id, squad.name])), [squads]);
   const topAgents = useMemo(
-    () => model.agents.filter((item) => item.handoffCount > 0).slice(0, 6),
+    () => model.agents.filter((item) => item.handoffCount > 0).sort((a,b) => b.handoffCount - a.handoffCount).slice(0, 6),
     [model.agents],
   );
   const usageLeaders = useMemo(
