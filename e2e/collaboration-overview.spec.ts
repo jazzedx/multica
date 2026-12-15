@@ -4,7 +4,8 @@ import pg from "pg";
 import { API_BASE, TestApiClient } from "./fixtures";
 
 test("the run graph opens the selected squad and never silently switches to another squad", async ({
-  page, request,
+  page,
+  request,
 }) => {
   const api = new TestApiClient();
   const key = "roundtable-" + Date.now();
@@ -44,6 +45,13 @@ test("the run graph opens the selected squad and never silently switches to anot
     const path = "/" + ws.slug + "/overview?board=squads&squad=";
     await expect(page).toHaveURL((url) => url.pathname + url.search === path + target);
     const frame = page.locator('iframe[title="Squad view"]');
+    const panel = page.locator('[data-viz="squads"]');
+    const chosen = panel.getByRole("button", { name: "Inspection team", exact: true });
+    await expect(chosen).toHaveAttribute("aria-pressed", "true");
+    await expect(panel.getByRole("button", { name: "Test leader", exact: true })).toBeVisible();
+    await expect(panel.getByRole("slider")).toHaveCount(0);
+    await expect(frame).toHaveCount(0);
+    await page.getByRole("button", { name: "Detailed replay", exact: true }).click();
     await expect(frame.contentFrame().locator("#pick b").first()).toHaveText("Inspection team");
     await page.goto(path + "00000000-0000-4000-8000-000000000000");
     await expect(page.getByText("This squad is unavailable or you do not have access.")).toBeVisible();
@@ -96,10 +104,9 @@ test("collaboration diagrams stay with the viewer, page beyond 100 issues and ha
         n: number;
         title: string;
       }[];
-    let breakOnce = true;
+    let offline = true;
     await page.route("**/boards/task-river?**", async (route) => {
-      if (breakOnce) {
-        breakOnce = false;
+      if (offline) {
         return route.fulfill({ status: 503, body: "unavailable" });
       }
       await route.continue();
@@ -108,6 +115,7 @@ test("collaboration diagrams stay with the viewer, page beyond 100 issues and ha
     const alert = page.getByRole("alert").filter({ hasText: "Could not load collaboration activity" });
     await expect(alert).toBeVisible();
     await expect(frame).toHaveCount(0);
+    offline = false;
     await alert.getByRole("button", { name: "Try again" }).click();
     await expect(contents.locator("#tstage")).toBeVisible({ timeout: 20000 });
     const rows = await snapshot();

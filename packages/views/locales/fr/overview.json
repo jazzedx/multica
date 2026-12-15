@@ -423,5 +423,10 @@
   "viz_roster": "Tous les participants",
   "viz_visible": "Affichés",
   "viz_seat_hint": "Uniquement les événements attribués à cette équipe",
-  "viz_roster_empty": "Aucun participant trouvé"
+  "viz_roster_empty": "Aucun participant trouvé",
+  "viz_squad_hint": "La hauteur indique le nombre. Sélectionnez une barre pour voir les tâches.",
+  "viz_executor": "Exécutant",
+  "viz_outside": "Hors de la liste actuelle",
+  "viz_columns": "Jusqu’à {{days}} jours par colonne",
+  "viz_team_empty": "Aucun membre dans l’équipe"
 }

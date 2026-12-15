@@ -16,6 +16,7 @@ export type SceneData = {
   events: GraphEvent[];
   tasks: GraphTask[];
   today: string;
+  startDate?: string;
   timeZone: string;
   focusedSquad?: string;
 };
@@ -106,14 +107,18 @@ export function TaskJump({
   );
 }
 
-export function ActivityMetrics({ events }: { events: GraphEvent[] }) {
+export function ActivityMetrics({ events, executors }: { events: GraphEvent[]; executors?: number }) {
   const { t } = useT("overview");
   const data = useMemo(() => activitySummary(events), [events]);
   return (
     <div className="viz-activity-metrics">
       {[
         [t(($) => $.tasks), data.tasks, "blue"],
-        [t(($) => $.viz_actors), data.people, "iris"],
+        [
+          executors == null ? t(($) => $.viz_actors) : t(($) => $.viz_executor),
+          executors ?? data.people,
+          "iris",
+        ],
         [t(($) => $.viz_runs), data.runs, "aqua"],
         [t(($) => $.viz_handoff), data.delegations, "amber"],
       ].map(([key, value, tone]) => (

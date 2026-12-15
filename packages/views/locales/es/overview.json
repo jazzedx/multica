@@ -423,5 +423,10 @@
   "viz_roster": "Participantes",
   "viz_visible": "Se muestran",
   "viz_seat_hint": "Solo eventos atribuidos al equipo",
-  "viz_roster_empty": "Sin participantes coincidentes"
+  "viz_roster_empty": "Sin participantes coincidentes",
+  "viz_squad_hint": "La altura indica la cantidad. Selecciona una barra para ver tareas.",
+  "viz_executor": "Ejecutor",
+  "viz_outside": "Fuera de la lista actual",
+  "viz_columns": "Hasta {{days}} días por columna",
+  "viz_team_empty": "El equipo no tiene miembros"
 }

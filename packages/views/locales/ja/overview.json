@@ -423,5 +423,10 @@
   "viz_roster": "全参加者",
   "viz_visible": "表示中",
   "viz_seat_hint": "このチームの記録のみ",
-  "viz_roster_empty": "参加者が見つかりません"
+  "viz_roster_empty": "参加者が見つかりません",
+  "viz_squad_hint": "高さは回数です。棒を選択してタスクを表示",
+  "viz_executor": "実行者",
+  "viz_outside": "現在のメンバー以外",
+  "viz_columns": "1 列あたり最大 {{days}} 日",
+  "viz_team_empty": "スクワッドにメンバーがいません"
 }

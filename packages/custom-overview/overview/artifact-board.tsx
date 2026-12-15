@@ -13,6 +13,7 @@ import { artifactOptions, graphOptions } from "../queries";
 import { shiftCalendarDay } from "@multica/core/calendar";
 import { RefreshCw } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
+import { SquadsPlot } from "./visual/squads-plot";
 import { AgentsPlot } from "./visual/agents-plot";
 import { activityWindow, indexGraph } from "./visual/activity-series";
 import { useActivityText } from "./visual/activity-content";
@@ -29,6 +30,11 @@ interface ArtifactBoardProps {
 export function ArtifactBoard(props: ArtifactBoardProps) {
   const { t } = useT("overview");
   const [detailed, setDetailed] = useState(false);
+  const [squad, setSquad] = useState<{ source: string; id: string }>();
+  const selectedTeam = squad?.source === props.src ? squad.id : props.focusedSquad;
+  const src = selectedTeam
+    ? props.src.replace(/&squad=[^&]*/, "") + "&squad=" + encodeURIComponent(selectedTeam)
+    : props.src;
   const viewer = useAuthStore((s) => s.user?.id ?? "");
   const mode = (
     <div className="flex shrink-0 gap-0.5 rounded-md bg-muted p-0.5" role="group" aria-label={props.title}>
@@ -50,25 +56,33 @@ export function ArtifactBoard(props: ArtifactBoardProps) {
       ))}
     </div>
   );
-  if (props.view !== "agents") return <ReplayBoard {...props} />;
+  if (props.view === "tasks") return <ReplayBoard {...props} />;
   return detailed ? (
     <>
       <div className="mb-3 flex">{mode}</div>
-      <ReplayBoard {...props} />
+      <ReplayBoard {...props} src={src} />
     </>
   ) : (
-    <GraphBoard key={viewer + props.src} {...props} viewer={viewer} mode={mode} />
+    <GraphBoard
+      key={viewer + props.src}
+      {...props}
+      viewer={viewer}
+      mode={mode}
+      focusedSquad={selectedTeam}
+      onSquadChange={(id) => setSquad({ source: props.src, id })}
+    />
   );
 }
 
 function GraphBoard({
   viewer,
   mode,
+  onSquadChange,
   src,
   view,
   focusedSquad,
   emptyMessage,
-}: ArtifactBoardProps & { viewer: string; mode: React.ReactNode }) {
+}: ArtifactBoardProps & { viewer: string; mode: React.ReactNode; onSquadChange: (id: string) => void }) {
   const wsId = useWorkspaceId() ?? "";
   const { t } = useT("overview");
   const board = useQuery(graphOptions(wsId, viewer, src));
@@ -112,6 +126,7 @@ function GraphBoard({
           graph={graph}
           view={view}
           mode={mode}
+          onSquadChange={onSquadChange}
           focusedSquad={focusedSquad}
           refreshing={board.isFetching}
           refresh={() => void board.refetch()}
@@ -125,12 +140,14 @@ function GraphStage({
   graph,
   view,
   mode,
+  onSquadChange,
   focusedSquad,
   refreshing,
   refresh,
 }: Pick<ArtifactBoardProps, "view" | "focusedSquad"> & {
   graph: BoardGraph;
   mode: React.ReactNode;
+  onSquadChange: (id: string) => void;
   refreshing: boolean;
   refresh: () => void;
 }) {
@@ -143,8 +160,15 @@ function GraphStage({
   const start = days ? calendar.start(shiftCalendarDay(today, 1 - days)) : null;
   const selected = index.projects.has(project) ? project : "";
   const data = useMemo(() => activityWindow(index, start, selected), [index, start, selected]);
-  const scene = { index, ...data, timeZone: calendar.timeZone, today, focusedSquad };
-  const key = [view, focusedSquad, selected, start].join("/");
+  const scene = {
+    index,
+    ...data,
+    timeZone: calendar.timeZone,
+    today,
+    startDate: days ? shiftCalendarDay(today, 1 - days) : undefined,
+    focusedSquad,
+  };
+  const key = [view, selected, start].join("/");
   return (
     <>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
@@ -199,12 +223,16 @@ function GraphStage({
             disabled={refreshing}
             onClick={refresh}
           >
-            <RefreshCw className={cn("size-4", refreshing && "motion-safe:animate-spin")} />
+            <RefreshCw className={cn("size-4", refreshing && "animate-spin motion-reduce:animate-none")} />
           </Button>
         </div>
       </div>
       <div className="flex min-w-0 shrink-0 flex-col">
-        <AgentsPlot key={key} {...scene} />
+        {view === "squads" ? (
+          <SquadsPlot key={key} {...scene} onSquadChange={onSquadChange} />
+        ) : (
+          <AgentsPlot key={key} {...scene} />
+        )}
       </div>
     </>
   );
