@@ -4857,6 +4857,11 @@ func (h *Handler) validateAssigneePair(ctx context.Context, r *http.Request, wor
 		}); err != nil {
 			return http.StatusBadRequest, "assignee_id does not refer to a member of this workspace"
 		}
+		if isService, err := h.Queries.IsServiceAccountUser(ctx, assigneeID); err != nil {
+			return http.StatusInternalServerError, "failed to validate assignee"
+		} else if isService {
+			return http.StatusBadRequest, "the workspace service account cannot be assigned work"
+		}
 		return 0, ""
 	case "agent":
 		agent, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{

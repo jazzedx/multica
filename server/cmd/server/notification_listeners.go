@@ -837,9 +837,10 @@ func notifyMentionedMembers(
 		}
 	}
 
-	// If @all is present, expand to all workspace members.
+	// If @all is present, expand to all workspace members who are people:
+	// the workspace service account is never notified.
 	if hasAll {
-		members, err := queries.ListMembers(context.Background(), parseUUID(e.WorkspaceID))
+		members, err := queries.ListHumanMembers(context.Background(), parseUUID(e.WorkspaceID))
 		if err != nil {
 			slog.Error("failed to list members for @all mention", "workspace_id", e.WorkspaceID, "error", err)
 		} else {

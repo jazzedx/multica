@@ -91,14 +91,17 @@ WHERE id = sqlc.arg(id)
 
 -- name: ListAccountDeletionWorkspaces :many
 -- Every workspace the account belongs to, whatever the role, with the counts
--- the deletion checks need. member_count includes the account itself.
+-- the deletion checks need. member_count includes the account itself and
+-- counts people only: a workspace service account does not keep a workspace
+-- alive.
 SELECT
     m.id AS member_id,
     m.role,
     w.id AS workspace_id,
     w.name AS workspace_name,
     w.slug AS workspace_slug,
-    (SELECT count(*) FROM member AS m2 WHERE m2.workspace_id = m.workspace_id)::bigint AS member_count,
+    (SELECT count(*) FROM member AS m2 JOIN "user" AS u2 ON u2.id = m2.user_id
+      WHERE m2.workspace_id = m.workspace_id AND u2.kind = 'human')::bigint AS member_count,
     (SELECT count(*) FROM member AS m3 WHERE m3.workspace_id = m.workspace_id AND m3.role = 'owner')::bigint AS owner_count
 FROM member AS m
 JOIN workspace AS w ON w.id = m.workspace_id
@@ -106,18 +109,22 @@ WHERE m.user_id = $1
 ORDER BY w.created_at ASC, w.id ASC;
 
 -- name: CountWorkspaceMembers :one
-SELECT count(*)::bigint FROM member
-WHERE workspace_id = $1;
+-- People only, like ListAccountDeletionWorkspaces.member_count.
+SELECT count(*)::bigint FROM member m
+JOIN "user" u ON u.id = m.user_id
+WHERE m.workspace_id = $1 AND u.kind = 'human';
 
 -- name: ListOwnerSuccessorCandidates :many
 -- Who takes over a workspace whose only owner deleted their account while
 -- other members remained: the earliest admin, otherwise the earliest member.
--- Guests are never promoted.
-SELECT * FROM member
-WHERE workspace_id = sqlc.arg(workspace_id)
-  AND user_id <> sqlc.arg(user_id)
-  AND role IN ('admin', 'member')
-ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, created_at ASC, id ASC;
+-- Guests and workspace service accounts are never promoted.
+SELECT m.* FROM member m
+JOIN "user" u ON u.id = m.user_id
+WHERE m.workspace_id = sqlc.arg(workspace_id)
+  AND m.user_id <> sqlc.arg(user_id)
+  AND m.role IN ('admin', 'member')
+  AND u.kind = 'human'
+ORDER BY CASE m.role WHEN 'admin' THEN 0 ELSE 1 END, m.created_at ASC, m.id ASC;
 
 -- name: DeleteAccountCredentials :exec
 WITH

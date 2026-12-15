@@ -4068,9 +4068,15 @@ func (c assigneeCandidate) matchesAlias(input string) bool {
 	return false
 }
 
+// memberCandidates offers the workspace's people. The workspace service
+// account (kind "service") is a machine login that can never be assigned or
+// picked; older servers send no kind, and every such row is a person.
 func memberCandidates(members []map[string]any) []assigneeCandidate {
 	candidates := make([]assigneeCandidate, 0, len(members))
 	for _, m := range members {
+		if strVal(m, "kind") == "service" {
+			continue
+		}
 		candidates = append(candidates, assigneeCandidate{
 			assigneeMatch: assigneeMatch{Type: "member", ID: strVal(m, "user_id"), Name: strVal(m, "name")},
 			aliases:       []string{strVal(m, "email")},

@@ -1,13 +1,15 @@
 -- name: ListDashboardWorkload :many
 -- One snapshot for the roster, its unassigned bucket and the project costs.
 -- An all-zero key represents missing attribution inside the query only.
+-- The roster holds people only: work by the workspace service account counts
+-- as unattributed.
 WITH win AS (
     SELECT @since::timestamptz AS since, @until::timestamptz AS until,
            '00000000-0000-0000-0000-000000000000'::uuid AS missing
 ), roster AS MATERIALIZED (
     SELECT m.id, m.user_id, u.name, u.avatar_url, m.role
     FROM member m JOIN "user" u ON u.id = m.user_id
-    WHERE m.workspace_id = @workspace_id::uuid
+    WHERE m.workspace_id = @workspace_id::uuid AND u.kind = 'human'
 ), visible AS MATERIALIZED (
     SELECT i.id, i.status, i.created_at, i.assignee_id, i.assignee_type,
            COALESCE(m.user_id, win.missing) AS user_id,

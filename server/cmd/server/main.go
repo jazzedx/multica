@@ -701,6 +701,7 @@ func main() {
 		os.Exit(1)
 	}
 	auth.SetAccessAllowlist(accessAllowlist)
+	auth.SetAccessExemption(serviceAccountAccessExemption(queries))
 
 	agentSecrets, err := loadAgentSecrets(context.Background(), queries)
 	if err != nil {
