@@ -340,5 +340,17 @@
   "viz_bars": "Столбцы",
   "viz_line": "Область",
   "viz_coverage": "Дней с данными {{count}}",
-  "viz_model_mix": "Модели"
+  "viz_model_mix": "Модели",
+  "viz_work": "Нагрузка команды",
+  "viz_priced": "Охват ценами",
+  "viz_work_hint": "Наведите курсор или выберите участника",
+  "viz_inspect": "Подробнее",
+  "viz_earlier": "Созданы ранее",
+  "viz_in_window": "Созданы и выполнены за период",
+  "viz_succeeded": "Успешно",
+  "viz_failed": "С ошибкой",
+  "viz_remaining": "Прочее",
+  "viz_all": "Все",
+  "viz_token_rest": "Прочий расход",
+  "viz_include_failed": "Неудачные запуски"
 }

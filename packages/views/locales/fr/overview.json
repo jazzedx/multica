@@ -340,5 +340,17 @@
   "viz_bars": "Barres",
   "viz_line": "Aire",
   "viz_coverage": "{{count}} jours avec données",
-  "viz_model_mix": "Modèles"
+  "viz_model_mix": "Modèles",
+  "viz_work": "Charge de l’équipe",
+  "viz_priced": "Couverture des tarifs",
+  "viz_work_hint": "Survolez ou sélectionnez un membre",
+  "viz_inspect": "Voir le détail",
+  "viz_earlier": "Créées avant",
+  "viz_in_window": "Créées et terminées sur la période",
+  "viz_succeeded": "Réussies",
+  "viz_failed": "Échecs",
+  "viz_remaining": "Autres",
+  "viz_all": "Tout",
+  "viz_token_rest": "Autre usage",
+  "viz_include_failed": "Dont échecs"
 }

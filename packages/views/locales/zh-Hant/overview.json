@@ -340,5 +340,17 @@
   "viz_bars": "長條圖",
   "viz_line": "面積圖",
   "viz_coverage": "有記錄 {{count}} 天",
-  "viz_model_mix": "模型分佈"
+  "viz_model_mix": "模型分佈",
+  "viz_work": "團隊工作量",
+  "viz_priced": "報價涵蓋率",
+  "viz_work_hint": "懸停預覽，點按成員鎖定比較",
+  "viz_inspect": "查看明細",
+  "viz_earlier": "較早建立",
+  "viz_in_window": "本期新增並完成",
+  "viz_succeeded": "成功",
+  "viz_failed": "失敗",
+  "viz_remaining": "其他",
+  "viz_all": "全部",
+  "viz_token_rest": "其他用量",
+  "viz_include_failed": "其中失敗"
 }

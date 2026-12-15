@@ -340,5 +340,17 @@
   "viz_bars": "Barras",
   "viz_line": "Área",
   "viz_coverage": "{{count}} dias com dados",
-  "viz_model_mix": "Modelos"
+  "viz_model_mix": "Modelos",
+  "viz_work": "Carga da equipe",
+  "viz_priced": "Cobertura de preços",
+  "viz_work_hint": "Passe o mouse ou selecione um membro",
+  "viz_inspect": "Ver detalhes",
+  "viz_earlier": "Criadas antes",
+  "viz_in_window": "Criadas e concluídas no período",
+  "viz_succeeded": "Sucesso",
+  "viz_failed": "Falhas",
+  "viz_remaining": "Outros",
+  "viz_all": "Tudo",
+  "viz_token_rest": "Outro uso",
+  "viz_include_failed": "Execuções com falha"
 }

@@ -340,5 +340,17 @@
   "viz_bars": "막대",
   "viz_line": "영역",
   "viz_coverage": "기록이 있는 날 {{count}}일",
-  "viz_model_mix": "모델"
+  "viz_model_mix": "모델",
+  "viz_work": "팀 작업량",
+  "viz_priced": "가격 확인 비율",
+  "viz_work_hint": "마우스를 올려 미리 보거나 멤버 선택",
+  "viz_inspect": "세부 정보",
+  "viz_earlier": "이전 생성",
+  "viz_in_window": "기간 내 생성 및 완료",
+  "viz_succeeded": "성공",
+  "viz_failed": "실패",
+  "viz_remaining": "기타",
+  "viz_all": "전체",
+  "viz_token_rest": "기타 사용량",
+  "viz_include_failed": "실패한 실행"
 }

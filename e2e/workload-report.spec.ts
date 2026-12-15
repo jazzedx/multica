@@ -89,6 +89,18 @@ test("weekly reports keep personal spend separate, recover after failure and fit
     const cy = await completed.boundingBox();
     expect(fy?.y).toBe(cy?.y);
     await expect(page.getByText("Reported cost", { exact: true }).first()).toBeVisible();
+    const plot = page.locator('[data-viz="workload"]');
+    const pick = (name: string) => plot.getByRole("button", { name, exact: true });
+    await pick("Completed in period").click();
+    const lane = plot.getByRole("button", { name: /^Billing owner · Completed in period 1$/ });
+    await lane.press("Enter");
+    await expect(lane).toHaveAttribute("aria-pressed", "true");
+    await pick("Tokens").click();
+    await expect(pick("Tokens")).toHaveAttribute("aria-pressed", "true");
+    await pick("Show details").click();
+    await expect(page.getByRole("row").filter({ hasText: "Billing owner" }).last()).toBeFocused();
+    await pick("Clear selection").click();
+    await expect(pick("Show details")).toHaveCount(0);
     await button("Weekly report").click();
     await expect(dialog.getByRole("alert")).toContainText("Could not generate");
     await expect(download).toBeDisabled();
