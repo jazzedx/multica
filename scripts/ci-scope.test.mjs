@@ -18,6 +18,7 @@ function filterFiles(files) {
 for (const [name, files, selected] of [
   ["readme only", ["README.md"], ["docs"]],
   ["translated readme", ["README.ja.md"], ["docs"]],
+  ["Portuguese readme", ["README.pt-BR.md"], ["docs"]],
   ["stable release promotion", [".github/workflows/promote-release.yml"], ["scripts"]],
   ["release orchestration", [".github/workflows/release.yml"], ["scripts"]],
   ["release creation", [".goreleaser.yml"], ["scripts"]],
