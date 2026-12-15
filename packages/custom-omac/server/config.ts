@@ -13,6 +13,7 @@ export interface BridgeConfig {
   multicaProjectId?: string;
   multicaTimeoutMs: number;
   allowedOrigins: string[];
+  bridgeToken?: string;
 }
 
 function optional(value: string | undefined): string | undefined {
@@ -48,6 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
       .split(",")
       .map((origin) => origin.trim())
       .filter(Boolean),
+    bridgeToken: optional(env.OMAC_BRIDGE_TOKEN),
   };
 }
 

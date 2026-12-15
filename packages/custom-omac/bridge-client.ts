@@ -13,6 +13,7 @@ import { OMAC_COPY } from "./copy";
 
 export const DEFAULT_OMAC_BRIDGE_URL = "http://127.0.0.1:4399";
 export const OMAC_HTTP_TIMEOUT_MS = 8_000;
+export const OMAC_BRIDGE_TOKEN_HEADER = "x-omac-bridge-token";
 
 const socketMessageSchema = z.object({
   type: z.literal("state"),
@@ -42,20 +43,36 @@ function configuredBridgeUrl(): string {
   return process.env.NEXT_PUBLIC_OMAC_BRIDGE_URL?.trim() || DEFAULT_OMAC_BRIDGE_URL;
 }
 
-function webSocketUrl(baseUrl: string): string {
-  const url = new URL(baseUrl);
+function configuredBridgeToken(): string {
+  return process.env.NEXT_PUBLIC_OMAC_BRIDGE_TOKEN?.trim() || "";
+}
+
+// A relative base URL keeps the browser on the current origin, where a reverse
+// proxy can reach the loopback-only bridge. Absolute URLs stay supported for
+// local development and tests.
+function bridgeUrl(baseUrl: string): URL {
+  if (/^https?:\/\//i.test(baseUrl)) return new URL(baseUrl);
+  const origin = typeof window === "undefined" ? "http://localhost" : window.location.origin;
+  return new URL(baseUrl, origin);
+}
+
+function webSocketUrl(baseUrl: string, token: string): string {
+  const url = bridgeUrl(baseUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.pathname = `${url.pathname.replace(/\/$/, "")}/ws`;
   url.search = "";
   url.hash = "";
+  if (token) url.searchParams.set("token", token);
   return url.toString();
 }
 
 export class OmacBridgeClient implements OmacBridge {
   private readonly baseUrl: string;
+  private readonly token: string;
 
-  constructor(baseUrl = configuredBridgeUrl()) {
+  constructor(baseUrl = configuredBridgeUrl(), token = configuredBridgeToken()) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
+    this.token = token;
   }
 
   getState(): Promise<BridgeState> {
@@ -108,7 +125,7 @@ export class OmacBridgeClient implements OmacBridge {
     onState: (state: BridgeState) => void,
     onError: (error: Error) => void,
   ): () => void {
-    const socket = new WebSocket(webSocketUrl(this.baseUrl));
+    const socket = new WebSocket(webSocketUrl(this.baseUrl, this.token));
     let closed = false;
     let errorReported = false;
 
@@ -154,6 +171,7 @@ export class OmacBridgeClient implements OmacBridge {
       headers.set("Content-Type", "application/json");
     }
     headers.set("Accept", "application/json");
+    if (this.token) headers.set(OMAC_BRIDGE_TOKEN_HEADER, this.token);
 
     try {
       const response = await fetch(`${this.baseUrl}${path}`, {

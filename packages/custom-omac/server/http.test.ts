@@ -167,6 +167,33 @@ describe("OMAC HTTP bridge", () => {
     expect(await refresh.json()).toEqual({ error: "Multica is not configured" });
   });
 
+  it("requires the bridge token on HTTP and WebSocket requests when configured", async () => {
+    const { config } = await fixture((value) => { value.bridgeToken = "shared-secret"; });
+    const { baseUrl } = await start(config);
+
+    const unauthorized = await request(baseUrl, "/api/health");
+    expect(unauthorized.status).toBe(401);
+    const authorized = await request(baseUrl, "/api/health", {
+      headers: { "x-omac-bridge-token": "shared-secret" },
+    });
+    expect(authorized.status).toBe(200);
+
+    const rejected = new WebSocket(`${baseUrl.replace(/^http/, "ws")}/ws`);
+    const rejection = await new Promise<number>((resolve) => {
+      rejected.on("unexpected-response", (_req, res) => resolve(res.statusCode ?? 0));
+      rejected.on("error", () => resolve(0));
+    });
+    rejected.terminate();
+    expect(rejection).toBe(403);
+
+    const accepted = new WebSocket(`${baseUrl.replace(/^http/, "ws")}/ws?token=shared-secret`);
+    try {
+      await once(accepted, "open", { signal: AbortSignal.timeout(5_000) });
+    } finally {
+      accepted.terminate();
+    }
+  });
+
   it("broadcasts the complete state envelope on WebSocket connect and dispatch", async () => {
     const { config } = await fixture();
     const { baseUrl } = await start(config);

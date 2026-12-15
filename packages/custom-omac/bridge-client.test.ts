@@ -76,6 +76,16 @@ describe("OmacBridgeClient HTTP", () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe("http://127.0.0.1:5440/custom/api/state");
   });
 
+  it("sends the configured bridge token on every HTTP request", async () => {
+    vi.stubEnv("NEXT_PUBLIC_OMAC_BRIDGE_TOKEN", "shared-secret");
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ contracts: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await new OmacBridgeClient("http://127.0.0.1:4399").getState();
+    const headers = new Headers(fetchMock.mock.calls[0]![1]?.headers);
+    expect(headers.get("x-omac-bridge-token")).toBe("shared-secret");
+  });
+
   it("uses the real dispatch, HITL and refresh routes and validates every response", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse({ contract }))
@@ -185,5 +195,17 @@ describe("OmacBridgeClient WebSocket", () => {
     expect(onState).toHaveBeenCalledTimes(1);
     unsubscribe();
     expect(socket.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves a relative bridge URL against the page origin and includes the token", () => {
+    vi.stubGlobal("window", { location: { origin: "https://app.example.test" } });
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    FakeWebSocket.instances = [];
+    const client = new OmacBridgeClient("/omac-bridge", "shared-secret");
+
+    client.subscribe(vi.fn(), vi.fn());
+    expect(FakeWebSocket.instances[0]!.url).toBe(
+      "wss://app.example.test/omac-bridge/ws?token=shared-secret",
+    );
   });
 });

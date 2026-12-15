@@ -18,6 +18,7 @@ import { BridgeStore } from "./store.ts";
 
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+const BRIDGE_TOKEN_HEADER = "x-omac-bridge-token";
 const ALLOWED_MIME_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -62,6 +63,15 @@ export function isOriginAllowed(origin: string | undefined, allowedOrigins: stri
   } catch {
     return false;
   }
+}
+
+// WebSocket handshakes cannot set headers from the browser, so the same token
+// is also accepted as a query parameter on the upgrade request.
+function isTokenValid(req: http.IncomingMessage, url: URL, expected: string | undefined): boolean {
+  if (!expected) return true;
+  const header = req.headers[BRIDGE_TOKEN_HEADER];
+  const fromHeader = typeof header === "string" ? header : undefined;
+  return (fromHeader ?? url.searchParams.get("token") ?? "") === expected;
 }
 
 async function readJson(req: http.IncomingMessage): Promise<unknown> {
@@ -252,8 +262,13 @@ export function createBridgeServer(
 
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin;
+    const requestUrl = new URL(req.url ?? "/", "http://localhost");
     if (!isOriginAllowed(origin, config.allowedOrigins)) {
       sendJson(res, 403, { error: "Origin is not allowed" });
+      return;
+    }
+    if (!isTokenValid(req, requestUrl, config.bridgeToken)) {
+      sendJson(res, 401, { error: "Bridge token is invalid or missing" });
       return;
     }
     if (req.method === "OPTIONS") {
@@ -262,14 +277,14 @@ export function createBridgeServer(
         res.setHeader("Vary", "Origin");
       }
       res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-OMAC-Bridge-Token");
       res.writeHead(204);
       res.end();
       return;
     }
 
     try {
-      const url = new URL(req.url ?? "/", "http://localhost");
+      const url = requestUrl;
       const pathname = url.pathname;
       if (pathname === "/api/health") {
         if (req.method !== "GET") throw new HttpError(405, "Method not allowed");
@@ -402,7 +417,8 @@ export function createBridgeServer(
     const url = new URL(req.url ?? "/", "http://localhost");
     if (
       (url.pathname !== "/ws" && url.pathname !== "/api/ws") ||
-      !isOriginAllowed(req.headers.origin, config.allowedOrigins)
+      !isOriginAllowed(req.headers.origin, config.allowedOrigins) ||
+      !isTokenValid(req, url, config.bridgeToken)
     ) {
       socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       socket.destroy();

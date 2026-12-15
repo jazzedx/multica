@@ -54,6 +54,12 @@ RUN pnpm install --frozen-lockfile --offline
 
 ARG NEXT_PUBLIC_APP_VERSION=dev
 ENV NEXT_PUBLIC_APP_VERSION=$NEXT_PUBLIC_APP_VERSION
+# Empty values keep the client's local loopback default; pass /omac-bridge at
+# build time when a same-origin reverse proxy fronts the bridge service.
+ARG NEXT_PUBLIC_OMAC_BRIDGE_URL=
+ENV NEXT_PUBLIC_OMAC_BRIDGE_URL=$NEXT_PUBLIC_OMAC_BRIDGE_URL
+ARG NEXT_PUBLIC_OMAC_BRIDGE_TOKEN=
+ENV NEXT_PUBLIC_OMAC_BRIDGE_TOKEN=$NEXT_PUBLIC_OMAC_BRIDGE_TOKEN
 ENV STANDALONE=true
 # Local build only: the TypeScript pass over the fork's packages exceeds
 # Node's default ~2GB heap inside the build container.

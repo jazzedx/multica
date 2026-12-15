@@ -543,13 +543,21 @@ synchronization client. It does not fall back to fabricated dispatch results:
 without `OMAC_BIN` a contract is saved with `execution=not_configured`, and
 without Multica credentials it remains local with `sync=disabled`.
 
+For a deployed server the bridge runs as its own container (`Dockerfile.omac-bridge`)
+bound to loopback, and the public nginx includes `deploy/nginx-omac-bridge.conf`
+to expose it at the same-origin `/omac-bridge/` path. The web build receives
+`NEXT_PUBLIC_OMAC_BRIDGE_URL=/omac-bridge` and `NEXT_PUBLIC_OMAC_BRIDGE_TOKEN`;
+the bridge receives the matching `OMAC_BRIDGE_TOKEN`, a non-loopback
+`OMAC_ALLOWED_ORIGINS`, and the mounted repository as `OMAC_WORKSPACE_DIR`.
+Local defaults are unchanged when neither variable is set.
+
 Seams in upstream files:
 
 | File | Change | Risk |
 | --- | --- | --- |
 | `apps/web/app/[workspaceSlug]/(dashboard)/omac/page.tsx` | one-line route re-export of `OmacConsolePage` | Low. Thin adapter only. |
 | `apps/web/package.json` | workspace dependency on `@multica/custom-omac` | Low. Dependency registration only. |
-| `Dockerfile.web`, `Dockerfile.web.heap` | copy the custom package manifest during dependency resolution | Low. Build registration only. |
+| `Dockerfile.web`, `Dockerfile.web.heap` | copy the custom package manifest during dependency resolution, and accept the `NEXT_PUBLIC_OMAC_BRIDGE_URL` / `NEXT_PUBLIC_OMAC_BRIDGE_TOKEN` build args | Low. Build registration only. |
 | `apps/web/next.config.ts` | `transpilePackages` entry for the custom package | Low. Build registration only. |
 | `apps/web/app/globals.css` | Tailwind `@source` entry for the custom package | Low. Style scanning only. |
 | `packages/core/paths/paths.ts` | `omac()` workspace path builder | Low. Path registration only. |
