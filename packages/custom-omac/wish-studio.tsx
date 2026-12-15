@@ -1,0 +1,321 @@
+"use client";
+
+import { useMemo, useRef, useState, type FormEvent } from "react";
+import { AtSign, FileText, Info, LoaderCircle, Paperclip, Send, Upload, X } from "@multica/ui/icons";
+import { Badge } from "@multica/ui/components/ui/badge";
+import { Button } from "@multica/ui/components/ui/button";
+import { Input } from "@multica/ui/components/ui/input";
+import { Textarea } from "@multica/ui/components/ui/textarea";
+import type { OmacBridge } from "./bridge-client";
+import {
+  applyBlueprintFeedback,
+  createDraftBlueprint,
+  parseBlueprint,
+  type DispatchResult,
+  type OmacAttachment,
+  type WishBlueprint,
+} from "./model";
+import { OMAC_COPY } from "./copy";
+import { BlueprintEditor } from "./blueprint-editor";
+
+interface StudioMessage {
+  id: number;
+  kind: "user" | "draft";
+  text: string;
+}
+
+interface WishStudioProps {
+  bridge: OmacBridge;
+  onDispatched: (result: DispatchResult) => void;
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : OMAC_COPY.unknownError;
+}
+
+export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
+  const [messages, setMessages] = useState<StudioMessage[]>([]);
+  const [blueprint, setBlueprint] = useState<WishBlueprint | null>(null);
+  const [input, setInput] = useState("");
+  const [attachments, setAttachments] = useState<OmacAttachment[]>([]);
+  const [inputError, setInputError] = useState<string | null>(null);
+  const [dispatchError, setDispatchError] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [repoFiles, setRepoFiles] = useState<string[]>([]);
+  const [repoFilesLoaded, setRepoFilesLoaded] = useState(false);
+  const [repoFilesLoading, setRepoFilesLoading] = useState(false);
+  const [repoFilesError, setRepoFilesError] = useState<string | null>(null);
+  const [fileFilter, setFileFilter] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const nextMessageId = useRef(1);
+  const uploadInput = useRef<HTMLInputElement>(null);
+
+  const visibleFiles = useMemo(() => {
+    const query = fileFilter.trim().toLocaleLowerCase();
+    return query
+      ? repoFiles.filter((path) => path.toLocaleLowerCase().includes(query))
+      : repoFiles;
+  }, [fileFilter, repoFiles]);
+
+  const appendMessage = (kind: StudioMessage["kind"], text: string) => {
+    const id = nextMessageId.current++;
+    setMessages((current) => [...current, { id, kind, text }]);
+  };
+
+  const updateAttachments = (next: OmacAttachment[]) => {
+    setAttachments(next);
+    setBlueprint((current) => current ? { ...current, attachments: next } : current);
+  };
+
+  const submitMessage = (event: FormEvent) => {
+    event.preventDefault();
+    const value = input.trim();
+    if (!value) {
+      setInputError(blueprint ? OMAC_COPY.emptyFeedback : OMAC_COPY.emptyWish);
+      return;
+    }
+
+    setInputError(null);
+    setDispatchError(null);
+    appendMessage("user", value);
+    if (blueprint) {
+      const next = applyBlueprintFeedback(blueprint, value);
+      setBlueprint(next);
+      appendMessage("draft", OMAC_COPY.draftUpdated(next.version, next.tasks.length));
+    } else {
+      const next = createDraftBlueprint(value, attachments);
+      setBlueprint(next);
+      appendMessage("draft", OMAC_COPY.draftCreated(next.version, next.tasks.length));
+    }
+    setInput("");
+  };
+
+  const loadRepoFiles = async () => {
+    setRepoFilesLoading(true);
+    setRepoFilesError(null);
+    try {
+      const files = await bridge.getRepoFiles();
+      setRepoFiles(files);
+      setRepoFilesLoaded(true);
+    } catch (error) {
+      setRepoFilesError(`${OMAC_COPY.repoFilesError} ${errorText(error)}`);
+    } finally {
+      setRepoFilesLoading(false);
+    }
+  };
+
+  const togglePicker = () => {
+    const nextOpen = !pickerOpen;
+    setPickerOpen(nextOpen);
+    if (nextOpen && !repoFilesLoaded && !repoFilesLoading) void loadRepoFiles();
+  };
+
+  const addRepoFile = (path: string) => {
+    if (attachments.some((attachment) => attachment.kind === "repo" && attachment.path === path)) return;
+    updateAttachments([...attachments, { kind: "repo", path }]);
+  };
+
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const result = await bridge.uploadAttachment(file);
+      updateAttachments([...attachments, result.attachment]);
+    } catch (error) {
+      setUploadError(`${OMAC_COPY.uploadFailed} ${errorText(error)}`);
+    } finally {
+      setUploading(false);
+      if (uploadInput.current) uploadInput.current.value = "";
+    }
+  };
+
+  const dispatch = async () => {
+    if (!blueprint) {
+      setDispatchError(OMAC_COPY.noDraftToDispatch);
+      return;
+    }
+
+    let validated: WishBlueprint;
+    try {
+      validated = parseBlueprint(blueprint);
+    } catch (error) {
+      setDispatchError(`${OMAC_COPY.validationFailed}：${errorText(error)}`);
+      return;
+    }
+
+    setLocked(true);
+    setDispatchError(null);
+    try {
+      const result = await bridge.dispatch(validated);
+      onDispatched(result);
+    } catch (error) {
+      setDispatchError(`${OMAC_COPY.dispatchFailed} ${errorText(error)}`);
+      setLocked(false);
+    }
+  };
+
+  return (
+    <div className="grid h-full min-h-0 gap-4 overflow-y-auto xl:grid-cols-[minmax(320px,0.8fr)_minmax(480px,1.2fr)] xl:overflow-hidden">
+      <section aria-label={OMAC_COPY.studioTitle} className="flex min-h-0 flex-col rounded-xl border bg-card shadow-sm">
+        <div className="border-b p-4">
+          <h2 className="text-title-sm font-semibold">{OMAC_COPY.studioTitle}</h2>
+          <p className="mt-1 text-body text-muted-foreground">{OMAC_COPY.studioSubtitle}</p>
+          <div className="mt-3 flex gap-2 rounded-lg bg-info/10 p-3 text-label text-info">
+            <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <p>{OMAC_COPY.localDraftNotice}</p>
+          </div>
+        </div>
+
+        <div role="log" aria-live="polite" className="min-h-32 flex-1 space-y-3 overflow-y-auto p-4">
+          {messages.length === 0 ? (
+            <p className="text-body text-muted-foreground">{OMAC_COPY.noMessages}</p>
+          ) : messages.map((message) => (
+            <article key={message.id} className={message.kind === "user" ? "ml-6 rounded-lg bg-primary/10 p-3" : "mr-6 rounded-lg bg-muted p-3"}>
+              <div className="mb-1 flex items-center gap-1.5 text-label font-medium">
+                {message.kind === "user" ? <Send className="size-3.5" aria-hidden="true" /> : <FileText className="size-3.5" aria-hidden="true" />}
+                {message.kind === "user" ? OMAC_COPY.userMessage : OMAC_COPY.draftMessage}
+              </div>
+              <p className="whitespace-pre-wrap break-words text-body">{message.text}</p>
+            </article>
+          ))}
+        </div>
+
+        <div className="border-t p-4">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span className="flex-1 text-label font-medium">{OMAC_COPY.attachments}</span>
+            <Button type="button" variant="outline" size="sm" onClick={togglePicker} aria-expanded={pickerOpen}>
+              <AtSign aria-hidden="true" />
+              {pickerOpen ? OMAC_COPY.closeFilePicker : OMAC_COPY.repoFilePicker}
+            </Button>
+            <Button type="button" variant="outline" size="sm" disabled={uploading} onClick={() => uploadInput.current?.click()}>
+              {uploading ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Upload aria-hidden="true" />}
+              {uploading ? OMAC_COPY.uploadingFile : OMAC_COPY.uploadFile}
+            </Button>
+            <Input
+              ref={uploadInput}
+              type="file"
+              className="hidden"
+              aria-label={OMAC_COPY.uploadFile}
+              onChange={(event) => void upload(event.target.files?.[0])}
+            />
+          </div>
+          <p className="text-caption text-muted-foreground">{OMAC_COPY.attachmentHint}</p>
+
+          {attachments.length > 0 ? (
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {attachments.map((attachment) => {
+                const name = attachment.kind === "repo" ? attachment.path : attachment.name;
+                return (
+                  <li key={`${attachment.kind}:${attachment.path}`}>
+                    <Badge variant="secondary" className="max-w-full gap-1">
+                      <Paperclip aria-hidden="true" />
+                      <span className="truncate">{name}</span>
+                      <button
+                        type="button"
+                        aria-label={OMAC_COPY.removeAttachment(name)}
+                        className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                        onClick={() => updateAttachments(attachments.filter((candidate) => candidate !== attachment))}
+                      >
+                        <X aria-hidden="true" />
+                      </button>
+                    </Badge>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {uploadError ? <p role="alert" className="mt-2 text-label text-destructive">{uploadError}</p> : null}
+
+          {pickerOpen ? (
+            <div className="mt-3 rounded-lg border bg-background p-3">
+              <h3 className="mb-2 text-label font-medium">{OMAC_COPY.repoFilePickerTitle}</h3>
+              <Input
+                type="search"
+                aria-label={OMAC_COPY.repoFileSearch}
+                placeholder={OMAC_COPY.repoFileSearchPlaceholder}
+                value={fileFilter}
+                onChange={(event) => setFileFilter(event.target.value)}
+              />
+              {repoFilesLoading ? <p className="mt-3 text-body text-muted-foreground">{OMAC_COPY.repoFilesLoading}</p> : null}
+              {repoFilesError ? (
+                <div role="alert" className="mt-3 text-label text-destructive">
+                  <p>{repoFilesError}</p>
+                  <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => void loadRepoFiles()}>
+                    {OMAC_COPY.retry}
+                  </Button>
+                </div>
+              ) : null}
+              {!repoFilesLoading && !repoFilesError ? (
+                <div className="mt-2 max-h-48 overflow-y-auto">
+                  {visibleFiles.length === 0 ? (
+                    <p className="py-2 text-body text-muted-foreground">{OMAC_COPY.repoFilesEmpty}</p>
+                  ) : (
+                    <ul>
+                      {visibleFiles.map((path) => {
+                        const selected = attachments.some((attachment) => attachment.kind === "repo" && attachment.path === path);
+                        return (
+                          <li key={path}>
+                            <button
+                              type="button"
+                              aria-pressed={selected}
+                              disabled={selected}
+                              onClick={() => addRepoFile(path)}
+                              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left font-mono text-caption outline-none transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-50 motion-reduce:transition-none"
+                            >
+                              <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+                              <span className="truncate">{path}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          <form className="mt-3" onSubmit={submitMessage}>
+            <label className="grid gap-1.5 text-label font-medium">
+              <span>{blueprint ? OMAC_COPY.feedbackLabel : OMAC_COPY.wishLabel}</span>
+              <Textarea
+                value={input}
+                disabled={locked}
+                placeholder={blueprint ? OMAC_COPY.feedbackPlaceholder : OMAC_COPY.wishPlaceholder}
+                className="max-h-48 min-h-24 resize-y"
+                onChange={(event) => setInput(event.target.value)}
+              />
+            </label>
+            {inputError ? <p role="alert" className="mt-2 text-label text-destructive">{inputError}</p> : null}
+            <Button type="submit" className="mt-3 w-full" disabled={locked}>
+              <Send aria-hidden="true" />
+              {blueprint ? OMAC_COPY.updateDraft : OMAC_COPY.createDraft}
+            </Button>
+          </form>
+        </div>
+      </section>
+
+      <div className="min-h-0 overflow-y-auto rounded-xl border bg-background p-4 xl:pr-2">
+        {blueprint ? (
+          <>
+            <BlueprintEditor blueprint={blueprint} disabled={locked} onChange={setBlueprint} />
+            <div className="sticky bottom-0 mt-4 border-t bg-background pt-4">
+              {dispatchError ? <p role="alert" className="mb-3 whitespace-pre-wrap text-label text-destructive">{dispatchError}</p> : null}
+              <Button type="button" className="w-full" disabled={locked} aria-busy={locked} onClick={() => void dispatch()}>
+                {locked ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send aria-hidden="true" />}
+                {locked ? OMAC_COPY.dispatching : OMAC_COPY.lockAndDispatch}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <div className="flex h-full min-h-64 items-center justify-center p-6 text-center text-body text-muted-foreground">
+            <p>{OMAC_COPY.noDraftToDispatch}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

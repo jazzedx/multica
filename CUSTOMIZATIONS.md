@@ -532,3 +532,33 @@ Seams in upstream files:
 | `apps/web/package.json` | workspace dependency on `@multica/custom-delivery-control` | Low. Dependency registration only. |
 | `apps/web/next.config.ts` | `transpilePackages` entry for the custom package | Low. Build registration only. |
 | `apps/web/app/globals.css` | Tailwind `@source` entry for the custom package | Low. Style scanning only. |
+
+## packages/custom-omac (CUST-13, local omac delivery console)
+
+A local-first Wish Studio and delivery pipeline. The custom package owns the
+console UI, blueprint validation, loopback-only Node bridge, `.omac/` contract
+and evidence state, external omac process adapter, and the real Multica REST
+synchronization client. It does not fall back to fabricated dispatch results:
+without `OMAC_BIN` a contract is saved with `execution=not_configured`, and
+without Multica credentials it remains local with `sync=disabled`.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `apps/web/app/[workspaceSlug]/(dashboard)/omac/page.tsx` | one-line route re-export of `OmacConsolePage` | Low. Thin adapter only. |
+| `apps/web/package.json` | workspace dependency on `@multica/custom-omac` | Low. Dependency registration only. |
+| `Dockerfile.web`, `Dockerfile.web.heap` | copy the custom package manifest during dependency resolution | Low. Build registration only. |
+| `apps/web/next.config.ts` | `transpilePackages` entry for the custom package | Low. Build registration only. |
+| `apps/web/app/globals.css` | Tailwind `@source` entry for the custom package | Low. Style scanning only. |
+| `packages/core/paths/paths.ts` | `omac()` workspace path builder | Low. Path registration only. |
+| `packages/core/diagnostics/diagnostic-context.ts` | `omac` workspace route pattern | Low. Diagnostic route registration only. |
+| `packages/core/paths/route-icons.ts` | `omac` page key and `nav.omac` label key, reusing the `Workflow` icon | Low. Registry entries only. |
+| `packages/core/paths/spaces.ts` | `omac: "work"` mapping so the Work panel renders on the route | Low. Space mapping only. |
+| `packages/views/search/use-root-model.ts` | `omac` search keywords: `omac`, `oh-my-multica`, `wish`, `blueprint`, `许愿`, `蓝图` | Low. Search aliases only. |
+| `packages/views/layout/panels/work-panel.tsx` | top-level "OMAC" `PanelLink` after the delivery entries, using `isPathWithin` and the `Workflow` icon | Low. Thin nav adapter; no custom logic. |
+| `packages/views/locales/*/layout.json` | `nav.omac` set to "OMAC" in all 9 locales | Low. Locale registration only; parity test enforced. |
+| `packages/views/layout/panels/work-panel.test.tsx` | OMAC sidebar href and active-state regression tests | Low. Test-only. |
+| `apps/desktop/src/renderer/src/routes.tsx`, `apps/desktop/src/renderer/src/routes.test.ts` | `omac` child route renders `OmacConsolePage`; regression test covers the path and its tab subject | Low. Thin route adapter over the custom package. |
+| `apps/desktop/package.json` | workspace dependency on `@multica/custom-omac` | Low. Dependency registration only. |
+| `apps/desktop/src/renderer/src/globals.css` | Tailwind `@source` entry for the custom package | Low. Style scanning only. |

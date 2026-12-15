@@ -20,6 +20,7 @@
 
 
     "workbench": "통합 개발 파이프라인",
+    "omac": "OMAC",
     "docs": "문서"
   },
   "tab": {

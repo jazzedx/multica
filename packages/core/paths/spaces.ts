@@ -42,6 +42,7 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
   "dev-pipeline": "work",
   workbench: "work",
   delivery: "work",
+  omac: "work",
   // The workspace overview boards (agent relationships / squads / tasks).
   overview: "boards",
   agents: "team",

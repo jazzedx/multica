@@ -1,0 +1,473 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import http from "node:http";
+import path from "node:path";
+import { z, ZodError } from "zod";
+import { WebSocketServer, WebSocket } from "ws";
+import {
+  parseBlueprint,
+  type ContractRecord,
+  type WishBlueprint,
+} from "../model.ts";
+import { isMulticaConfigured, loadConfig, type BridgeConfig } from "./config.ts";
+import { EventTail } from "./event-tail.ts";
+import { ContractExecutor } from "./executor.ts";
+import { MulticaApiError, MulticaClient } from "./multica.ts";
+import { listRepoFiles } from "./repo-files.ts";
+import { BridgeStore } from "./store.ts";
+
+const MAX_JSON_BYTES = 2 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+const ALLOWED_MIME_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "application/pdf",
+  "text/plain",
+  "text/markdown",
+]);
+
+const hitlSchema = z.object({
+  contractId: z.string().min(1),
+  taskId: z.string().min(1),
+  message: z.string().trim().min(1).max(20_000),
+});
+const refreshSchema = z.object({ contractId: z.string().min(1).optional() });
+const attachmentSchema = z.object({
+  name: z.string().min(1).max(200),
+  mimeType: z.string(),
+  data: z.string(),
+});
+
+class HttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return normalized === "localhost" || normalized === "127.0.0.1" || normalized === "::1";
+}
+
+export function isOriginAllowed(origin: string | undefined, allowedOrigins: string[]): boolean {
+  if (!origin) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  try {
+    const url = new URL(origin);
+    return (url.protocol === "http:" || url.protocol === "https:") && isLoopbackHostname(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+async function readJson(req: http.IncomingMessage): Promise<unknown> {
+  const contentType = req.headers["content-type"];
+  if (contentType && !contentType.toLowerCase().startsWith("application/json")) {
+    req.resume();
+    throw new HttpError(415, "Expected application/json");
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let failure: HttpError | undefined;
+  for await (const chunk of req) {
+    if (failure) continue;
+    const buffer = chunk as Buffer;
+    size += buffer.length;
+    if (size > MAX_JSON_BYTES) {
+      failure = new HttpError(413, "JSON body exceeds 2MB");
+      chunks.length = 0;
+    } else {
+      chunks.push(buffer);
+    }
+  }
+  if (failure) throw failure;
+  if (size === 0) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new HttpError(400, "Invalid JSON body");
+  }
+}
+
+function sendJson(
+  res: http.ServerResponse,
+  status: number,
+  value: unknown,
+  origin?: string,
+): void {
+  if (origin) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(value));
+}
+
+function errorStatus(error: unknown): number {
+  if (error instanceof HttpError) return error.status;
+  if (error instanceof ZodError) return 400;
+  if (error instanceof MulticaApiError) return 502;
+  return 500;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function contractFromBlueprint(
+  blueprint: WishBlueprint,
+  store: BridgeStore,
+  multica: boolean,
+): ContractRecord {
+  const id = randomUUID();
+  return {
+    id,
+    version: blueprint.version,
+    wish: blueprint.wish,
+    attachments: blueprint.attachments,
+    createdAt: Date.now(),
+    contractPath: store.contractPath(id),
+    execution: "not_configured",
+    sync: multica ? "pending" : "disabled",
+    tasks: blueprint.tasks.map((task) => ({
+      ...task,
+      stage: "ready",
+      acceptance: task.acceptance.map((text) => ({ text, status: "pending" })),
+      logs: [],
+    })),
+  };
+}
+
+function safeFilename(name: string): string {
+  const basename = path.basename(name).replace(/[^A-Za-z0-9._-]/g, "_");
+  const withoutDots = basename.replace(/^\.+/, "").slice(0, 120);
+  return withoutDots || "attachment";
+}
+
+function decodeBase64(data: string): Buffer {
+  if (
+    data.length === 0 ||
+    data.length % 4 !== 0 ||
+    !/^[A-Za-z0-9+/]*={0,2}$/.test(data)
+  ) {
+    throw new HttpError(400, "Attachment data must be valid base64");
+  }
+  const decoded = Buffer.from(data, "base64");
+  if (decoded.length > MAX_ATTACHMENT_BYTES) throw new HttpError(413, "Attachment exceeds 2MB");
+  return decoded;
+}
+
+export interface BridgeServerOptions {
+  store?: BridgeStore;
+  multica?: MulticaClient | null;
+  executor?: ContractExecutor | null;
+  watchEvents?: boolean;
+}
+
+export interface RunningBridge {
+  server: http.Server;
+  store: BridgeStore;
+  baseUrl?: string;
+  listen: (port?: number, host?: string) => Promise<string>;
+  close: () => Promise<void>;
+}
+
+export function createBridgeServer(
+  config: BridgeConfig = loadConfig(),
+  options: BridgeServerOptions = {},
+): RunningBridge {
+  if (!isLoopbackHostname(config.host)) throw new Error("OMAC bridge must bind to a loopback host");
+  const store = options.store ?? new BridgeStore(config.omacDir);
+  const multica = options.multica === undefined
+    ? isMulticaConfigured(config)
+      ? new MulticaClient(config)
+      : undefined
+    : (options.multica ?? undefined);
+  let notifications: Promise<void> = Promise.resolve();
+  let synchronizations: Promise<void> = Promise.resolve();
+  const wss = new WebSocketServer({ noServer: true });
+
+  const broadcast = (): void => {
+    notifications = notifications.then(async () => {
+      const state = await store.getState();
+      const message = JSON.stringify({ type: "state", state });
+      for (const client of wss.clients) {
+        if (client.readyState === WebSocket.OPEN) client.send(message);
+      }
+    }).catch(() => undefined);
+  };
+
+  const executor = options.executor === undefined
+    ? new ContractExecutor(config, {
+        onLog: async (contractId, level, line) => {
+          await store.updateContract(contractId, (contract) => {
+            const task = contract.tasks.find((item) => item.role === "Orchestrator") ?? contract.tasks[0];
+            if (task) task.logs = [...task.logs, { ts: Date.now(), level, line }].slice(-1_000);
+            return contract;
+          });
+          broadcast();
+        },
+        onStatus: async (contractId, execution) => {
+          await store.updateContract(contractId, (contract) => ({ ...contract, execution }));
+          broadcast();
+        },
+      })
+    : (options.executor ?? undefined);
+
+  const saveSyncProgress = async (progress: ContractRecord): Promise<void> => {
+    await store.updateContract(progress.id, (current) => ({
+      ...current,
+      sync: progress.sync,
+      syncError: progress.syncError,
+      tasks: current.tasks.map((task) => {
+        const synced = progress.tasks.find((candidate) => candidate.id === task.id);
+        return synced
+          ? { ...task, issueId: synced.issueId, issueIdentifier: synced.issueIdentifier }
+          : task;
+      }),
+    }));
+    broadcast();
+  };
+
+  const queueSynchronization = (input: ContractRecord): void => {
+    if (!multica) return;
+    synchronizations = synchronizations.then(async () => {
+      try {
+        const synced = await multica.syncContract(input, saveSyncProgress);
+        await saveSyncProgress(synced);
+      } catch (error) {
+        await store.updateContract(input.id, (current) => ({
+          ...current,
+          sync: "failed",
+          syncError: errorMessage(error),
+        }));
+        broadcast();
+      }
+    }).catch(() => undefined);
+  };
+
+  const server = http.createServer(async (req, res) => {
+    const origin = req.headers.origin;
+    if (!isOriginAllowed(origin, config.allowedOrigins)) {
+      sendJson(res, 403, { error: "Origin is not allowed" });
+      return;
+    }
+    if (req.method === "OPTIONS") {
+      if (origin) {
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Vary", "Origin");
+      }
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    try {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      const pathname = url.pathname;
+      if (pathname === "/api/health") {
+        if (req.method !== "GET") throw new HttpError(405, "Method not allowed");
+        sendJson(res, 200, { ok: true, multica: Boolean(multica), executor: Boolean(config.omacBin) }, origin);
+        return;
+      }
+      if (pathname === "/api/state") {
+        if (req.method !== "GET") throw new HttpError(405, "Method not allowed");
+        sendJson(res, 200, await store.getState(), origin);
+        return;
+      }
+      if (pathname === "/api/repo/files") {
+        if (req.method !== "GET") throw new HttpError(405, "Method not allowed");
+        sendJson(res, 200, { files: await listRepoFiles(config.workspaceDir) }, origin);
+        return;
+      }
+      if (pathname === "/api/wish/dispatch") {
+        if (req.method !== "POST") throw new HttpError(405, "Method not allowed");
+        const body = await readJson(req);
+        const blueprintInput = body && typeof body === "object" && "blueprint" in body
+          ? (body as { blueprint: unknown }).blueprint
+          : body;
+        let blueprint: WishBlueprint;
+        try {
+          blueprint = parseBlueprint(blueprintInput);
+        } catch (error) {
+          throw new HttpError(400, errorMessage(error));
+        }
+        let contract = contractFromBlueprint(blueprint, store, Boolean(multica));
+        await store.saveContract(contract);
+        const execution = executor?.dispatch(contract) ?? "not_configured";
+        contract = await store.updateContract(contract.id, (current) => ({ ...current, execution }));
+        queueSynchronization(contract);
+        broadcast();
+        sendJson(res, 200, { contract }, origin);
+        return;
+      }
+      if (pathname === "/api/runtime/hitl") {
+        if (req.method !== "POST") throw new HttpError(405, "Method not allowed");
+        const input = hitlSchema.parse(await readJson(req));
+        const state = await store.getState();
+        const contract = state.contracts.find((item) => item.id === input.contractId);
+        if (!contract) throw new HttpError(404, `Contract not found: ${input.contractId}`);
+        if (!contract.tasks.some((task) => task.id === input.taskId)) {
+          throw new HttpError(404, `Task not found: ${input.taskId}`);
+        }
+        await store.appendHitl({ type: "hitl", ts: Date.now(), ...input });
+        await store.updateContract(input.contractId, (current) => {
+          const task = current.tasks.find((item) => item.id === input.taskId)!;
+          task.logs = [
+            ...task.logs,
+            { ts: Date.now(), level: "human" as const, line: input.message },
+          ].slice(-1_000);
+          return current;
+        });
+        broadcast();
+        sendJson(res, 200, { ok: true }, origin);
+        return;
+      }
+      if (pathname === "/api/multica/refresh") {
+        if (req.method !== "POST") throw new HttpError(405, "Method not allowed");
+        if (!multica) throw new HttpError(503, "Multica is not configured");
+        const input = refreshSchema.parse(await readJson(req));
+        const state = await store.getState();
+        const contracts = input.contractId
+          ? state.contracts.filter((contract) => contract.id === input.contractId)
+          : state.contracts;
+        if (input.contractId && contracts.length === 0) {
+          throw new HttpError(404, `Contract not found: ${input.contractId}`);
+        }
+        for (const current of contracts) {
+          try {
+            const refreshed = await multica.refreshContract(current);
+            await store.updateContract(current.id, (latest) => ({
+              ...latest,
+              sync: refreshed.sync,
+              syncError: refreshed.syncError,
+              tasks: latest.tasks.map((task) => ({
+                ...task,
+                stage: refreshed.tasks.find((candidate) => candidate.id === task.id)?.stage ?? task.stage,
+              })),
+            }));
+          } catch (error) {
+            await store.updateContract(current.id, (value) => ({
+              ...value,
+              sync: "failed",
+              syncError: errorMessage(error),
+            }));
+            broadcast();
+            throw new HttpError(502, errorMessage(error));
+          }
+        }
+        broadcast();
+        sendJson(res, 200, await store.getState(), origin);
+        return;
+      }
+      if (pathname === "/api/attachments") {
+        if (req.method !== "POST") throw new HttpError(405, "Method not allowed");
+        const input = attachmentSchema.parse(await readJson(req));
+        if (!ALLOWED_MIME_TYPES.has(input.mimeType)) {
+          throw new HttpError(415, "Attachment MIME type is not allowed");
+        }
+        const bytes = decodeBase64(input.data);
+        const directory = path.join(config.omacDir, "attachments");
+        await mkdir(directory, { recursive: true });
+        const storedName = `${randomUUID()}-${safeFilename(input.name)}`;
+        await writeFile(path.join(directory, storedName), bytes, { flag: "wx" });
+        const relative = path.relative(config.workspaceDir, path.join(directory, storedName));
+        const attachmentPath = relative.startsWith("..") || path.isAbsolute(relative)
+          ? path.join(directory, storedName)
+          : relative.split(path.sep).join("/");
+        sendJson(res, 200, {
+          attachment: {
+            kind: "upload",
+            name: input.name,
+            mimeType: input.mimeType,
+            path: attachmentPath,
+          },
+        }, origin);
+        return;
+      }
+      throw new HttpError(404, "Not found");
+    } catch (error) {
+      const status = errorStatus(error);
+      sendJson(res, status, { error: errorMessage(error) }, origin);
+    }
+  });
+
+  server.on("upgrade", (req, socket, head) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (
+      (url.pathname !== "/ws" && url.pathname !== "/api/ws") ||
+      !isOriginAllowed(req.headers.origin, config.allowedOrigins)
+    ) {
+      socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (client) => wss.emit("connection", client, req));
+  });
+  wss.on("connection", (client) => {
+    void store.getState().then((state) => {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(JSON.stringify({ type: "state", state }));
+      }
+    });
+  });
+
+  const tail = new EventTail(config.omacDir, store, { multica, onChange: broadcast });
+  let started = false;
+  return {
+    server,
+    store,
+    baseUrl: undefined,
+    async listen(port = config.port, host = config.host) {
+      if (!isLoopbackHostname(host)) throw new Error("OMAC bridge must bind to a loopback host");
+      if (server.listening) throw new Error("OMAC bridge is already listening");
+      if (options.watchEvents !== false && !started) {
+        await tail.start();
+        started = true;
+      }
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.once("error", reject);
+          server.listen(port, host, () => {
+            server.off("error", reject);
+            resolve();
+          });
+        });
+      } catch (error) {
+        if (started) {
+          await tail.close();
+          started = false;
+        }
+        throw error;
+      }
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Failed to determine bridge address");
+      const urlHost = host.includes(":") ? `[${host}]` : host;
+      this.baseUrl = `http://${urlHost}:${address.port}`;
+      return this.baseUrl;
+    },
+    async close() {
+      if (started) {
+        await tail.close();
+        started = false;
+      }
+      for (const client of wss.clients) client.terminate();
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
+      if (server.listening) {
+        const closed = new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        });
+        server.closeAllConnections();
+        await closed;
+      }
+      await synchronizations;
+      await notifications;
+    },
+  };
+}
