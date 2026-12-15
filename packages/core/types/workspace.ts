@@ -126,6 +126,12 @@ export interface MemberWithUser {
   name: string;
   email: string;
   avatar_url: string | null;
+  /**
+   * `"service"` for the workspace service account self-hosted cloud daemons
+   * sign in as; people are `"human"`. Absent from older servers, which
+   * means a person. Filter pickers with `humanMembers()`.
+   */
+  kind?: string;
   /** The projects a guest can access. Absent for every other role. */
   project_ids?: string[];
 }

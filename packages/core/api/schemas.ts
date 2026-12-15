@@ -5408,6 +5408,7 @@ export const MemberWithUserSchema = z.object({
   name: z.string().optional().default(""),
   email: z.string().optional().default(""),
   avatar_url: z.string().nullable().optional().default(null),
+  kind: z.string().optional().catch(undefined),
 }).loose();
 
 export const JoinShareLinkResponseSchema = z.object({
