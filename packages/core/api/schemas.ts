@@ -86,6 +86,7 @@ import type {
   ProjectProgressDetail,
   ProjectActivityPage,
   ListProjectsResponse,
+  DeliveryRowsResponse,
   MemberWithUser,
   IssueProperty,
   ListPropertiesResponse,
@@ -1952,6 +1953,40 @@ export const ProjectActivityPageSchema = z.object({
 export const EMPTY_PROJECT_ACTIVITY_PAGE: ProjectActivityPage = { entries: [], next_cursor: null };
 
 export const EMPTY_LIST_PROJECTS_RESPONSE: ListProjectsResponse = { projects: [], total: 0 };
+
+// The delivery board adds three hand-filled fields to a project. Every field
+// defaults, so a row from a server that has not shipped the columns still
+// parses; the record itself is nullable because "no fields filled in yet" is a
+// real state the table renders as dashes.
+export const DeliveryFieldsSchema = z.object({
+  category_id: z.string().default(""),
+  delivery_artifact: z.string().default(""),
+  delivery_target: z.string().default(""),
+  position: z.number().default(0),
+  created_at: z.string().default(""),
+  updated_at: z.string().default(""),
+}).loose();
+
+export const DeliveryHealthSchema = z.object({
+  failed_issues: z.number().default(0),
+  blocked_issues: z.number().default(0),
+}).loose();
+
+export const DeliveryRowSchema = z.object({
+  project: ProjectSchema,
+  delivery: DeliveryFieldsSchema.nullable().default(null),
+  health: DeliveryHealthSchema.default({ failed_issues: 0, blocked_issues: 0 }),
+  can_edit: z.boolean().default(false),
+}).loose();
+
+// Items stay unknown here on purpose: the client parses them one at a time so a
+// single malformed row drops that row instead of the whole board.
+export const DeliveryRowsResponseSchema = z.object({
+  items: z.array(z.unknown()).default([]),
+  total: z.number().default(0),
+}).loose();
+
+export const EMPTY_DELIVERY_ROWS: DeliveryRowsResponse = { items: [], total: 0 };
 
 export const ProjectMemberSchema = z.object({
   project_id: z.string(),

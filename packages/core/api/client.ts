@@ -179,6 +179,9 @@ import type {
   CreateProjectRequest,
   UpdateProjectRequest,
   ListProjectsResponse,
+  DeliveryRow,
+  DeliveryRowsResponse,
+  UpdateDeliveryFieldsRequest,
   ListProjectMembersResponse,
   ListPrivateProjectsResponse,
   ProjectResource,
@@ -483,6 +486,9 @@ import {
   ListProjectsResponseSchema,
   EMPTY_PROJECT,
   EMPTY_LIST_PROJECTS_RESPONSE,
+  DeliveryRowSchema,
+  DeliveryRowsResponseSchema,
+  EMPTY_DELIVERY_ROWS,
   SearchProjectsResponseSchema,
   SearchIndexManifestSchema,
   SearchIndexSnapshotPageSchema,
@@ -5605,6 +5611,43 @@ export class ApiClient {
 
   async deleteProject(id: string): Promise<void> {
     await this.fetch(`/api/projects/${id}`, { method: "DELETE" });
+  }
+
+  // The delivery board fetches every visible project once, with its hand-filled
+  // fields and task health attached. Rows are parsed one at a time: a single
+  // malformed row drops that row, whereas parsing the whole list would empty the
+  // board — the same degradation an older server (404) already produces.
+  async listDeliveryPackages(workspaceId: string): Promise<DeliveryRowsResponse> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/delivery-packages`,
+    );
+    const envelope = parseWithFallback(raw, DeliveryRowsResponseSchema, EMPTY_DELIVERY_ROWS, {
+      endpoint: "GET /api/workspaces/:id/delivery-packages",
+    });
+    const items = envelope.items
+      .map((item) =>
+        parseWithFallback<DeliveryRow | null>(item, DeliveryRowSchema, null, {
+          endpoint: "GET /api/workspaces/:id/delivery-packages#row",
+        }),
+      )
+      .filter((row): row is DeliveryRow => row !== null);
+    return { items, total: items.length };
+  }
+
+  // Upsert: the first save on a project with no delivery record creates it, so
+  // the caller never has to send a create before the update.
+  async updateDeliveryPackage(
+    workspaceId: string,
+    projectId: string,
+    data: UpdateDeliveryFieldsRequest,
+  ): Promise<DeliveryRow | null> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/delivery-packages/${projectId}`,
+      { method: "PATCH", body: JSON.stringify(data) },
+    );
+    return parseWithFallback<DeliveryRow | null>(raw, DeliveryRowSchema, null, {
+      endpoint: "PATCH /api/workspaces/:id/delivery-packages/:projectId",
+    });
   }
 
   async archiveProject(id: string): Promise<ArchiveProjectResponse> {

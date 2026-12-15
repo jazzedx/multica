@@ -118,6 +118,8 @@
     "./permissions/rules": "./permissions/rules.ts",
     "./search/cancelled-rank": "./search/cancelled-rank.ts",
     "./search-index": "./search-index/index.ts",
+    "./delivery": "./delivery/index.ts",
+    "./delivery/queries": "./delivery/queries.ts",
     "./projects": "./projects/index.ts",
     "./projects/deletion-permissions": "./projects/deletion-permissions.ts",
     "./projects/queries": "./projects/queries.ts",
