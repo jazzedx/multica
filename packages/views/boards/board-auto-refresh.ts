@@ -1,6 +1,4 @@
-// @vitest-environment node
-
-/** Matches TanStack Query `refetchInterval` on pipeline repository activity. */
+/** Default refresh interval for active boards. */
 export const BOARD_AUTO_REFRESH_MS = 60_000;
 
 export function autoRefreshElapsedMs(updatedAt: number, now: number): number {
