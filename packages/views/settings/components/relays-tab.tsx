@@ -168,7 +168,7 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
                 <p className="break-words text-caption leading-5 text-muted-foreground">
                   {t(($) => $.relays.workspace_connections_setup, {
                     file: "relay/resources.json",
-                    setting: '"trust_workspace_connections": true',
+                    setting: '"trust_workspace_connections": false',
                   })}
                 </p>
               </div>

@@ -40,7 +40,7 @@
     "copy_code": "复制登记码",
     "https_required": "请通过此部署的 HTTPS 地址打开设置并注册中转站。",
     "workspace_connections": "工作区连接",
-    "workspace_connections_setup": "要允许工作区管理员绑定 GitLab 和服务器，请在中转站当前配置目录的 {{file}} 顶层设置 {{setting}}，再按原启动方式重启一次中转站。",
+    "workspace_connections_setup": "中转站注册后即允许工作区连接，工作区管理员可直接在这里绑定 GitLab 和服务器。如需关闭，请在中转站当前配置目录的 {{file}} 顶层设置 {{setting}}，再按原启动方式重启一次中转站。",
     "gitlab_target_hint": "中转站启用工作区连接后，在此绑定代码托管连接并填写该连接专用的令牌即可使用。启用方法见中转站详情。",
     "server_target_hint": "中转站启用工作区连接后，在此绑定服务器即可使用。启用方法见中转站详情。",
     "ssh_target_hint": "中转站启用工作区连接后，首次连接时在此核对主机指纹即可，无需预先写入 known_hosts。启用方法见中转站详情。",

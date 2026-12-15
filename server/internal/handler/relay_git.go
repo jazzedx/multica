@@ -53,15 +53,15 @@ func relayRefusalCode(body io.Reader) string {
 // unrecognized code stays empty so the caller keeps its own wording.
 func relayRefusalMessage(code string) string {
 	if code == relayprotocol.WorkspaceConnectionsDisabled {
-		return `the relay station does not allow workspace connections; set "trust_workspace_connections": true in its relay/resources.json and restart it`
+		return `the relay station has workspace connections turned off; set "trust_workspace_connections": true in its relay/resources.json (removing the line also enables them) and restart it`
 	}
 	return ""
 }
 
 // errRelayRefused is a station denial whose reason this server could not read,
-// so the two possible causes are both named: a station that has not enabled
-// workspace connections, and one older than this server.
-var errRelayRefused = errors.New("the relay station refused the request; check that workspace connections are enabled on it and that it is up to date")
+// so the two possible causes are both named: a station whose operator turned
+// workspace connections off, and one older than this server.
+var errRelayRefused = errors.New("the relay station refused the request; check that workspace connections are not turned off on it and that it is up to date")
 
 // errRelayWorkspaceConnectionsDisabled is the same denial with the reason the
 // station sent: nothing is wrong with the request or the version.

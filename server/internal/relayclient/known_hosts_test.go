@@ -57,11 +57,19 @@ func TestKnownHostStationCall(t *testing.T) {
 	if state.trustSSHKnownHosts {
 		t.Fatal("trust enabled by default")
 	}
-	if err := os.WriteFile(filepath.Join(dir, "resources.json"), []byte(`{"trust_ssh_known_hosts":true}`), 0600); err != nil {
+	// Turn off the enabled-by-default workspace connections so this exercise
+	// reaches the known-hosts path.
+	if err := os.WriteFile(filepath.Join(dir, "resources.json"), []byte(`{"trust_ssh_known_hosts":false,"trust_workspace_connections":false}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if state, err = c.newCalls(identity{}); err != nil || state.trustWorkspaceConnections {
+		t.Fatalf("explicit opt out: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "resources.json"), []byte(`{"trust_ssh_known_hosts":true,"trust_workspace_connections":false}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	enabled, err := c.newCalls(identity{})
-	if err != nil || !enabled.trustSSHKnownHosts {
+	if err != nil || !enabled.trustSSHKnownHosts || enabled.trustWorkspaceConnections {
 		t.Fatalf("opt in: %v", err)
 	}
 	target := serverconn.Target{Name: "fixture", Protocol: "ssh", Host: "127.0.0.1", Port: 2222, Username: "reader", Root: "/proc", AuthType: "password"}

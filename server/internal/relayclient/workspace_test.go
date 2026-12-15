@@ -95,6 +95,14 @@ func TestWorkspaceGitLabCall(t *testing.T) {
 	defer upstream.Close()
 	c := New(t.TempDir())
 	c.roots = upstream.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+	dir, err := openRelayDirectory(c.directory, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir.Close()
+	if err := os.WriteFile(filepath.Join(c.directory, "resources.json"), []byte(`{"trust_workspace_connections":false}`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	disabled, err := c.newCalls(identity{})
 	if err != nil {
 		t.Fatal(err)

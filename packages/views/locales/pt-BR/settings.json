@@ -40,7 +40,7 @@
     "copy_code": "Copiar código de registro",
     "https_required": "Abra esta instalação via HTTPS para registrar um relé.",
     "workspace_connections": "Conexões do espaço de trabalho",
-    "workspace_connections_setup": "Para permitir que administradores vinculem instâncias do GitLab e servidores, defina {{setting}} no nível superior de {{file}} no perfil ativo do relé. Reinicie o relé uma vez pelo método habitual.",
+    "workspace_connections_setup": "As conexões do espaço de trabalho ficam ativas assim que o relé é registrado, então os administradores podem vincular instâncias do GitLab e servidores aqui. Para desativá-las, defina {{setting}} no nível superior de {{file}} no perfil ativo do relé e reinicie-o uma vez.",
     "gitlab_target_hint": "Se o relé permitir conexões do espaço de trabalho, vincule o GitLab aqui com um token exclusivo da conexão. Veja a configuração nos detalhes do relé.",
     "server_target_hint": "Se o relé permitir conexões do espaço de trabalho, vincule os servidores aqui. Veja a configuração nos detalhes do relé.",
     "ssh_target_hint": "Se o relé permitir conexões do espaço de trabalho, confira aqui a impressão digital do host na primeira conexão. Não é preciso adicionar uma entrada a known_hosts. Veja a configuração nos detalhes do relé.",

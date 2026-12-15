@@ -263,7 +263,7 @@ describe("workspace relay settings", () => {
     await user.click(
       await screen.findByRole("link", { name: /View details.*Workshop/ }),
     );
-    expect(await screen.findByText(/"trust_workspace_connections": true/)).toHaveTextContent("relay/resources.json");
+    expect(await screen.findByText(/"trust_workspace_connections": false/)).toHaveTextContent("relay/resources.json");
     expect(await screen.findByText("SSH · Build")).toBeVisible();
     expect(screen.queryByText("SFTP · Other")).toBeNull();
     expect(

@@ -66,9 +66,9 @@ func workspaceTokenRequest(target string) relayprotocol.Request {
 	return relayprotocol.Request{Type: "request", Kind: "gitlab", Operation: "whoami", ResourceID: "20000000-0000-4000-a000-000000000002", Target: target, Auth: relayprotocol.Auth{Mode: "token", Username: "oauth2", Secret: rand.Text()}}
 }
 
-// A station whose operator has not enabled workspace connections turns a valid
-// call down with a code, so the server can name the setting instead of
-// reporting a stale station.
+// A station whose operator turned workspace connections off turns a valid call
+// down with a code, so the server can name the setting instead of reporting a
+// stale station.
 func TestWorkspaceConnectionsDisabledRefusal(t *testing.T) {
 	c := New(t.TempDir())
 	dir, err := openRelayDirectory(c.directory, true)
@@ -76,12 +76,15 @@ func TestWorkspaceConnectionsDisabledRefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir.Close()
+	if err := os.WriteFile(filepath.Join(c.directory, "resources.json"), []byte(`{"trust_workspace_connections":false}`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	state, err := c.newCalls(identity{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if state.trustWorkspaceConnections {
-		t.Fatal("workspace connections trusted by default")
+		t.Fatal("explicit opt out ignored")
 	}
 	serveCall(t, c, state, workspaceTokenRequest("https://gitlab.example.com"), http.StatusForbidden, `{"error":"workspace_connections_disabled"}`)
 }

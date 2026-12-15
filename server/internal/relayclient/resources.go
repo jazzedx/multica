@@ -94,15 +94,18 @@ type siteResources struct {
 func loadResources(dir string) (siteResources, error) {
 	data, err := readSiteFile(dir, "resources.json", 1<<20)
 	if os.IsNotExist(err) {
-		return siteResources{}, nil
+		return siteResources{trustWorkspaceConnections: true}, nil
 	}
 	if err != nil {
 		return siteResources{}, err
 	}
 	var config struct {
-		Resources                 []resource `json:"resources"`
-		TrustWorkspaceConnections bool       `json:"trust_workspace_connections"`
-		TrustSSHKnownHosts        bool       `json:"trust_ssh_known_hosts"`
+		Resources []resource `json:"resources"`
+		// A registered station already belongs to one server and was handed to
+		// it by the operator, so workspace connections need no separate opt-in:
+		// only an explicit false turns them off.
+		TrustWorkspaceConnections *bool `json:"trust_workspace_connections"`
+		TrustSSHKnownHosts        bool  `json:"trust_ssh_known_hosts"`
 	}
 	if strictJSON(data, &config) != nil {
 		return siteResources{}, errors.New("invalid relay resources.json")
@@ -138,7 +141,8 @@ func loadResources(dir string) (siteResources, error) {
 		}
 		resources[r.ID] = r
 	}
-	return siteResources{fixed: resources, trustSSHKnownHosts: config.TrustSSHKnownHosts, trustWorkspaceConnections: config.TrustWorkspaceConnections}, nil
+	workspace := config.TrustWorkspaceConnections == nil || *config.TrustWorkspaceConnections
+	return siteResources{fixed: resources, trustSSHKnownHosts: config.TrustSSHKnownHosts, trustWorkspaceConnections: workspace}, nil
 }
 
 func validResource(r resource) bool {

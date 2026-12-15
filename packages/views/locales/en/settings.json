@@ -40,7 +40,7 @@
     "copy_code": "Copy registration code",
     "https_required": "Open this deployment over HTTPS to register a relay.",
     "workspace_connections": "Workspace connections",
-    "workspace_connections_setup": "To let workspace admins bind GitLab instances and servers here, set {{setting}} at the top level of {{file}} in the relay’s active profile. Restart the relay once using its existing startup method.",
+    "workspace_connections_setup": "Workspace connections are on as soon as the relay registers, so workspace admins can bind GitLab instances and servers here. To turn them off, set {{setting}} at the top level of {{file}} in the relay’s active profile and restart the relay once.",
     "gitlab_target_hint": "If this relay trusts workspace connections, bind code host connections here using a connection-specific token. See the relay details for setup.",
     "server_target_hint": "If this relay trusts workspace connections, manage bound servers here. See the relay details for setup.",
     "ssh_target_hint": "If this relay trusts workspace connections, verify the host fingerprint here on first use. No known_hosts entry is needed. See the relay details for setup.",
