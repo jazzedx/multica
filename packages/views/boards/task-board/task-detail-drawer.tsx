@@ -325,7 +325,7 @@ export function TaskDetailDrawer({
             >
               {segments ? (
                 <div className="space-y-2">
-                  <TaskDurationSplitBar segments={segments} className="h-3 w-full max-w-none rounded-[4px]" />
+                  <TaskDurationSplitBar segments={segments} className="h-3 w-full max-w-none rounded-sm" />
                   <TaskDurationSplitLegend className="text-caption" />
                 </div>
               ) : (

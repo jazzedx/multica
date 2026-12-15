@@ -34,7 +34,7 @@ export function BoardSkeletonToolbar() {
     <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
       <Skeleton className="h-7 w-40 rounded-input" />
       <Skeleton className="h-7 w-24 rounded-full" />
-      <Skeleton className="ml-1 h-3.5 w-28 rounded" />
+      <Skeleton className="ml-1 h-3.5 w-28 rounded-sm" />
     </div>
   );
 }
@@ -56,9 +56,9 @@ export function BoardSkeletonStatStrip({
     >
       {Array.from({ length: cells }, (_, index) => (
         <div key={index} className="flex min-w-0 flex-1 flex-col gap-2 px-4 py-3">
-          <Skeleton className="h-3.5 w-20 rounded" />
-          <Skeleton className="h-6 w-12 rounded" />
-          <Skeleton className="h-3 w-28 rounded" />
+          <Skeleton className="h-3.5 w-20 rounded-sm" />
+          <Skeleton className="h-6 w-12 rounded-sm" />
+          <Skeleton className="h-3 w-28 rounded-sm" />
         </div>
       ))}
     </div>
@@ -77,13 +77,13 @@ export function BoardSkeletonCard({
 }) {
   return (
     <div className={cn("rounded-xl border bg-card p-4", className)}>
-      <Skeleton className={cn("h-4 w-32 rounded", headerClassName)} />
+      <Skeleton className={cn("h-4 w-32 rounded-sm", headerClassName)} />
       <div className="mt-3 space-y-2">
         {rows > 0
           ? Array.from({ length: rows }, (_, index) => (
               <div key={index} className="flex items-center gap-3">
-                <Skeleton className="h-3 flex-1 rounded" />
-                <Skeleton className="h-3 w-12 rounded" />
+                <Skeleton className="h-3 flex-1 rounded-sm" />
+                <Skeleton className="h-3 w-12 rounded-sm" />
               </div>
             ))
           : null}
@@ -98,13 +98,13 @@ function SkeletonServerCard() {
       <div className="flex items-center gap-2">
         <Skeleton className="size-8 rounded-lg" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <Skeleton className="h-3.5 w-32 rounded" />
-          <Skeleton className="h-3 w-20 rounded" />
+          <Skeleton className="h-3.5 w-32 rounded-sm" />
+          <Skeleton className="h-3 w-20 rounded-sm" />
         </div>
       </div>
       <div className="mt-3 grid grid-cols-4 gap-2 rounded-lg bg-surface-hover/60 px-1 py-3">
         {Array.from({ length: 4 }, (_, index) => (
-          <Skeleton key={index} className="mx-auto h-6 w-10 rounded" />
+          <Skeleton key={index} className="mx-auto h-6 w-10 rounded-sm" />
         ))}
       </div>
       <div className="mt-3 flex gap-1.5">
@@ -141,16 +141,16 @@ export function OpsBoardSkeleton() {
           >
             <Skeleton className="size-8 rounded-md" />
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <Skeleton className="h-3 w-20 rounded" />
-              <Skeleton className="h-3.5 w-14 rounded" />
+              <Skeleton className="h-3 w-20 rounded-sm" />
+              <Skeleton className="h-3.5 w-14 rounded-sm" />
             </div>
           </div>
         ))}
       </div>
       <BoardSkeletonCard className="h-28" rows={2} />
       <div className="flex items-baseline justify-between gap-2">
-        <Skeleton className="h-4 w-20 rounded" />
-        <Skeleton className="h-3 w-32 rounded" />
+        <Skeleton className="h-4 w-20 rounded-sm" />
+        <Skeleton className="h-3 w-32 rounded-sm" />
       </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {Array.from({ length: 6 }, (_, index) => (
@@ -190,11 +190,11 @@ export function TaskBoardSkeleton({ tab }: { tab: "panel" | "list" | "stats" }) 
         {Array.from({ length: 7 }, (_, index) => (
           <div key={index} className="min-w-0 space-y-2">
             <div className="flex items-center gap-2">
-              <Skeleton className="h-4 w-16 rounded" />
+              <Skeleton className="h-4 w-16 rounded-sm" />
               <Skeleton className="size-4 rounded-full" />
             </div>
-            <Skeleton className="h-16 rounded-[10px]" />
-            <Skeleton className="h-16 rounded-[10px]" />
+            <Skeleton className="h-16 rounded-lg" />
+            <Skeleton className="h-16 rounded-lg" />
           </div>
         ))}
       </div>
@@ -211,11 +211,11 @@ export function DeliveryBoardSkeleton() {
       <div className="overflow-hidden rounded-xl border bg-card">
         {Array.from({ length: 6 }, (_, index) => (
           <div key={index} className="flex items-center gap-3 border-b border-border px-3 py-3 last:border-b-0">
-            <Skeleton className="size-4 shrink-0 rounded" />
-            <Skeleton className="h-3.5 w-48 rounded" />
-            <Skeleton className="h-3.5 w-20 rounded" />
-            <Skeleton className="h-3.5 w-28 rounded" />
-            <Skeleton className="ml-auto h-3.5 w-24 rounded" />
+            <Skeleton className="size-4 shrink-0 rounded-sm" />
+            <Skeleton className="h-3.5 w-48 rounded-sm" />
+            <Skeleton className="h-3.5 w-20 rounded-sm" />
+            <Skeleton className="h-3.5 w-28 rounded-sm" />
+            <Skeleton className="ml-auto h-3.5 w-24 rounded-sm" />
           </div>
         ))}
       </div>

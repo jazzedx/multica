@@ -21,7 +21,7 @@ const STANDING_CARD: Partial<Record<TaskStanding, string>> = {
 };
 
 const cardSurfaceClass =
-  "flex flex-col gap-1 rounded-[10px] border bg-card px-3 py-2.5 text-label outline-none transition-[border-color,background-color] duration-150 hover:border-ring hover:bg-card focus-visible:ring-2 focus-visible:ring-ring";
+  "flex flex-col gap-1 rounded-lg border bg-card px-3 py-2.5 text-label outline-none transition-[border-color,background-color] duration-150 hover:border-ring hover:bg-card focus-visible:ring-2 focus-visible:ring-ring";
 
 export function TaskCard({
   entry,
@@ -72,7 +72,7 @@ export function TaskCard({
         >
           {standing === "running" ? (
             <Loader2
-              className={cn("mt-0.5 size-3.5 shrink-0", !reduceMotion && "animate-spin")}
+              className={cn("mt-0.5 size-3.5 shrink-0", !reduceMotion && "animate-spin motion-reduce:animate-none")}
               aria-hidden
             />
           ) : null}
@@ -159,7 +159,7 @@ export function TaskLaneRowItem({
         >
           {standing === "running" ? (
             <Loader2
-              className={cn("size-3.5 shrink-0", !reduceMotion && "animate-spin")}
+              className={cn("size-3.5 shrink-0", !reduceMotion && "animate-spin motion-reduce:animate-none")}
               aria-hidden
             />
           ) : null}
@@ -170,7 +170,7 @@ export function TaskLaneRowItem({
   );
 
   const rowClass = cn(
-    "flex min-h-11 items-center gap-2 rounded-[8px] px-2 py-2 text-label outline-none",
+    "flex min-h-11 items-center gap-2 rounded-lg px-2 py-2 text-label outline-none",
     "transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring",
   );
 

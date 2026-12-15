@@ -32,7 +32,7 @@ export function TaskDurationSplitBar({
   return (
     <span
       className={cn(
-        "flex h-2 w-[min(100%,16.25rem)] overflow-hidden rounded-[3px] bg-muted",
+        "flex h-2 w-[min(100%,16.25rem)] overflow-hidden rounded-xs bg-muted",
         className,
       )}
       role="img"
@@ -71,7 +71,7 @@ export function TaskDurationSplitLegend({ className }: { className?: string }) {
     >
       {items.map((item) => (
         <li key={item.label} className="inline-flex items-center gap-1.5">
-          <span className={cn("inline-block size-2.5 shrink-0 rounded-[3px]", item.className)} />
+          <span className={cn("inline-block size-2.5 shrink-0 rounded-xs", item.className)} />
           {item.label}
         </li>
       ))}

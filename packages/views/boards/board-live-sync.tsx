@@ -126,9 +126,9 @@ export function BoardLiveSync({
           "relative size-2 shrink-0 rounded-full bg-success",
           !reduceMotion &&
             !syncing &&
-            "after:absolute after:inset-[-3px] after:animate-pulse after:rounded-full after:border after:border-success/50 after:content-['']",
+            "after:absolute after:inset-[-3px] after:animate-pulse motion-reduce:animate-none motion-reduce:after:animate-none after:rounded-full after:border after:border-success/50 after:content-['']",
           syncing && "bg-brand",
-          syncing && !reduceMotion && "animate-pulse",
+          syncing && !reduceMotion && "animate-pulse motion-reduce:animate-none",
         )}
         aria-hidden="true"
       />
@@ -148,7 +148,7 @@ export function BoardLiveSync({
           <span
             className={cn(
               "absolute inset-y-0 left-0 min-w-px rounded-full bg-muted-foreground",
-              syncing && !reduceMotion && "animate-pulse",
+              syncing && !reduceMotion && "animate-pulse motion-reduce:animate-none",
             )}
             style={{ width: `${Math.max(syncing ? 100 : progress * 100, 0)}%` }}
           />

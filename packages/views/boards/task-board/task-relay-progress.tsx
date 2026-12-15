@@ -26,7 +26,7 @@ export function TaskRelayProgress({
         <span
           key={id}
           className={cn(
-            "min-w-0 flex-1 rounded-[3px] bg-input",
+            "min-w-0 flex-1 rounded-xs bg-input",
             index < active && "bg-muted-foreground/45",
             index === active && "bg-brand",
             id === "audit" && index > active && "bg-transparent ring-1 ring-inset ring-border/70",
