@@ -509,3 +509,20 @@ Seams in upstream files:
 | `packages/views/locales/*/layout.json` (all 9 locales) | `nav.requirements`, `nav.dev_pipeline` and `nav.workbench` (unified pipeline name) | Low. Owned content; locale parity test enforced. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/dev-pipeline/page.tsx` | thin redirect to the unified workbench for the retired cockpit path | Low. Own route. |
 | `apps/desktop/src/renderer/src/routes.tsx`, `apps/desktop/package.json` | `workbench` child route renders `UnifiedPipelineView`; desktop declares `@multica/custom-requirements` so the shared sidebar entry resolves on desktop too | Low. Thin adapter over the custom package; the route segment and page key stay `workbench` so tab titles keep resolving. |
+
+## packages/custom-delivery-control (CUST-12, oh-my-multica delivery control)
+
+A read-only, high-fidelity delivery-control surface for the second-level R&D
+view. The custom package owns the four-phase track, R&D DAG, candidate gate,
+evidence panel, static demonstration model, Chinese copy and tests. It does not
+write workflow state or call the backend. Multica remains the agent runtime;
+the outer delivery workflow stays deterministic.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `apps/web/app/[workspaceSlug]/(dashboard)/delivery/page.tsx` | one-line route re-export of `DeliveryControlPage` | Low. Thin adapter only; no navigation entry or workflow behavior. |
+| `apps/web/package.json` | workspace dependency on `@multica/custom-delivery-control` | Low. Dependency registration only. |
+| `apps/web/next.config.ts` | `transpilePackages` entry for the custom package | Low. Build registration only. |
+| `apps/web/app/globals.css` | Tailwind `@source` entry for the custom package | Low. Style scanning only. |
