@@ -1,0 +1,211 @@
+"use client";
+
+import { useState } from "react";
+import type { DashboardWorkload, DashboardWorkloadCost } from "@multica/core/types";
+import { Button } from "@multica/ui/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
+import { useLocale, useT } from "@multica/views/i18n";
+import { reportedCost, type WorkloadRow, type WorkloadSummary } from "./workload-model";
+
+export interface CostRow {
+  id: string;
+  name: string;
+  values: string[];
+}
+
+export interface WorkloadDetails {
+  title: string;
+  project: string;
+  member: string;
+  amount: string;
+  headers: string[];
+  hint: string;
+  projectCosts: CostRow[];
+  memberCosts: CostRow[];
+  highlights: string[];
+  observations: string[];
+}
+
+function costValues(cost: DashboardWorkloadCost) {
+  const { priced_records: known, unpriced_records: missing } = cost;
+  return [
+    reportedCost(cost),
+    cost.tokens.toLocaleString("en-US"),
+    known === undefined || missing === undefined ? "—" : `${known} / ${known + missing}`,
+    cost.unpriced_tokens?.toLocaleString("en-US") ?? "—",
+    cost.failed_tokens?.toLocaleString("en-US") ?? "—",
+    reportedCost(cost, true),
+  ];
+}
+
+export function useWorkloadDetails({
+  rows,
+  summary,
+  projects,
+}: {
+  rows: WorkloadRow[];
+  summary: WorkloadSummary;
+  projects?: DashboardWorkload["projects"];
+}): WorkloadDetails {
+  const { t } = useT("overview");
+  const highlights: string[] = [];
+  if (summary.issues_completed !== undefined) {
+    const carried =
+      summary.issues_carried === undefined
+        ? ""
+        : " · " + t(($) => $.wl_carried, { total: summary.issues_carried });
+    highlights.push(`${t(($) => $.wl_completed)} ${summary.issues_completed}${carried}`);
+  }
+  const observations: string[] = [];
+  if (summary.review_returns !== undefined && summary.issues_reopened !== undefined) {
+    observations.push(
+      t(($) => $.wl_return_summary, { returns: summary.review_returns, reopened: summary.issues_reopened }),
+    );
+  }
+  if (summary.unpriced_records !== undefined && summary.runs_unreported !== undefined) {
+    observations.push(
+      t(($) => $.wl_usage_gaps, { unpriced: summary.unpriced_records, missing: summary.runs_unreported }),
+    );
+  }
+  highlights.push(...observations);
+  if ((summary.review_returns ?? 0) > 0) highlights.push(t(($) => $.wl_review_hint));
+  if (summary.runs_failed > 0 || (summary.failed_tokens ?? 0) > 0)
+    highlights.push(t(($) => $.wl_failed_hint));
+  if ((summary.unpriced_records ?? 0) + (summary.runs_unreported ?? 0) > 0)
+    highlights.push(t(($) => $.wl_coverage_hint));
+
+  return {
+    title: t(($) => $.wl_cost_title),
+    project: t(($) => $.wl_project_cost),
+    member: t(($) => $.wl_member),
+    amount: reportedCost(summary),
+    headers: [
+      t(($) => $.wl_cost),
+      t(($) => $.wl_tokens),
+      t(($) => $.wl_price_coverage),
+      t(($) => $.wl_unpriced_tokens),
+      t(($) => $.wl_failed_tokens),
+      t(($) => $.wl_failed_cost),
+    ],
+    projectCosts: (projects ?? []).map((p) => ({
+      id: p.project_id ?? "",
+      name: p.name || t(($) => $.usage_no_project),
+      values: costValues(p),
+    })),
+    memberCosts: rows
+      .filter(
+        (row) =>
+          row.tokens ||
+          row.cost_usd_ticks ||
+          row.priced_records ||
+          row.unpriced_records ||
+          row.runs_unreported,
+      )
+      .sort((a, b) => b.tokens - a.tokens || a.name.localeCompare(b.name))
+      .map((row) => ({ id: row.member_id, name: row.name, values: costValues(row) })),
+    hint: t(($) => $.wl_cost_hint),
+    highlights,
+    observations,
+  };
+}
+
+export function useCutoff(to: string | undefined, timeZone: string) {
+  const { t } = useT("overview");
+  const locale = useLocale();
+  if (!to || !Number.isFinite(Date.parse(to))) return "";
+  const label = new Intl.DateTimeFormat(locale, {
+    timeZone,
+    dateStyle: "medium",
+    timeStyle: "medium",
+    hourCycle: "h23",
+  }).format(Date.parse(to));
+  return `${t(($) => $.wl_cutoff)} ${label} · ${timeZone}`;
+}
+
+export function WorkloadCosts({
+  details,
+  onProject,
+}: {
+  details: WorkloadDetails;
+  onProject: (id: string) => void;
+}) {
+  const { t } = useT("overview");
+  const [byPerson, setByPerson] = useState(false);
+  const rows = byPerson ? details.memberCosts : details.projectCosts;
+  return (
+    <Card className="min-w-0 gap-3 shadow-none">
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle className="flex items-baseline gap-3">
+          {details.title}
+          <span className="text-lg tabular-nums">{details.amount}</span>
+        </CardTitle>
+        <div role="group" aria-label={details.title} className="flex shrink-0 items-center gap-1">
+          {[false, true].map((member) => (
+            <Button
+              key={String(member)}
+              size="sm"
+              variant={byPerson === member ? "secondary" : "ghost"}
+              aria-pressed={byPerson === member}
+              onClick={() => setByPerson(member)}
+            >
+              {member ? details.member : details.project}
+            </Button>
+          ))}
+        </div>
+      </CardHeader>
+      <CardContent className="@container/cost min-w-0 space-y-3">
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-caption text-muted-foreground">
+          {details.observations.map((line) => (
+            <span key={line}>{line}</span>
+          ))}
+        </div>
+        {rows.length ? (
+          <div className="max-h-96 overflow-auto @3xl/cost:max-h-72">
+            <table className="block w-full text-body tabular-nums @3xl/cost:table @3xl/cost:text-right">
+              <thead className="sr-only bg-surface text-caption text-muted-foreground @3xl/cost:not-sr-only @3xl/cost:sticky @3xl/cost:top-0">
+                <tr>
+                  <th scope="col" className="py-2 text-left font-medium">
+                    {byPerson ? details.member : t(($) => $.usage_by_project)}
+                  </th>
+                  {details.headers.map((heading) => (
+                    <th scope="col" key={heading} className="py-2 pl-3 font-medium">
+                      {heading}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="block @3xl/cost:table-row-group">
+                {rows.map((row) => (
+                  <tr key={row.id} className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border/60 py-3 @xl/cost:grid-cols-3 @3xl/cost:table-row">
+                    <th scope="row" className="col-span-full truncate text-left font-medium @3xl/cost:max-w-48 @3xl/cost:py-2" title={row.name}>
+                      {!byPerson && row.id ? (
+                        <button
+                          type="button"
+                          className="max-w-full truncate text-brand hover:underline"
+                          onClick={() => onProject(row.id)}
+                        >
+                          {row.name}
+                        </button>
+                      ) : (
+                        row.name
+                      )}
+                    </th>
+                    {row.values.map((value, index) => (
+                      <td key={details.headers[index]} className="block @3xl/cost:table-cell @3xl/cost:py-2 @3xl/cost:pl-3">
+                        <span aria-hidden="true" className="block text-caption text-muted-foreground @3xl/cost:hidden">{details.headers[index]}</span>
+                        <span>{value}</span>
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-body text-muted-foreground">{t(($) => $.usage_no_data)}</p>
+        )}
+        <p className="text-caption text-muted-foreground">{details.hint}</p>
+      </CardContent>
+    </Card>
+  );
+}

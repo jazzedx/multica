@@ -2,12 +2,7 @@
 
 import { dateOnlyToLocalDate } from "@multica/core/issues/date";
 
-export function shiftCalendarDay(iso: string, days: number): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  const dt = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1));
-  dt.setUTCDate(dt.getUTCDate() + days);
-  return dt.toISOString().slice(0, 10);
-}
+export { shiftCalendarDay } from "@multica/core/calendar";
 
 export function todayInTz(tz: string): string {
   return new Intl.DateTimeFormat("en-CA", {

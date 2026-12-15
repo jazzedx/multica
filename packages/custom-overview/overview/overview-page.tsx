@@ -203,7 +203,7 @@ export function OverviewPage() {
                   squads={squads}
                 />
               ) : view === "workload" ? (
-                <WorkloadBoard wsId={wsId} workspaceName={workspaceName} />
+                <WorkloadBoard key={wsId} wsId={wsId} workspaceName={workspaceName} />
               ) : (
                 <OverviewDashboard
                   wsId={wsId}

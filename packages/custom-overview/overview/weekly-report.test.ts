@@ -36,7 +36,7 @@ const LABELS: WeeklyReportLabels = {
   statusActive: "In progress",
   statusClosed: "Closed",
   other: "Other",
-  highlightLine: "{{done}} of {{created}} tasks completed",
+  statusTitle: "New task status",
 };
 
 function person(over: Partial<DashboardWorkloadPerson> = {}): DashboardWorkloadPerson {
@@ -69,6 +69,15 @@ function render(rows: WorkloadRow[], generatedAt = new Date(2026, 2, 8, 9, 30)):
     workspaceName: "Vertex AI",
     rangeLabel: "2026-03-02 — 2026-03-08",
     generatedAt,
+    timeZone: "Asia/Shanghai",
+    cutoff: "Cutoff 2026-03-09 00:00:00 · Asia/Shanghai",
+    details: {
+      title: "Cost and usage", amount: "$0.00", hint: "Missing prices are excluded.",
+      headers: ["Reported"], project: "Project", member: "Member",
+      memberCosts: [], projectCosts: [{ id: "1", name: "<img src=x>", values: ["<$0.01"] }],
+      observations: [],
+      highlights: ["Check returns <script>"],
+    },
     rows,
     summary: summarizeWorkload(rows),
     labels: LABELS,
@@ -94,9 +103,21 @@ describe("buildWeeklyReportHtml", () => {
     ]));
     expect(html).toContain("Vertex AI");
     expect(html).toContain("2026-03-02 — 2026-03-08");
-    expect(html).toContain("3 of 4 tasks completed");
+    expect(html).toContain("75%");
+    expect(html).toContain("Cutoff 2026-03-09 00:00:00 · Asia/Shanghai");
+    expect(html).toContain("Check returns &lt;script&gt;");
+    expect(html).toContain("&lt;img src=x&gt;");
+    expect(html).toContain("&lt;$0.01");
     expect(html).toContain("Ada");
     expect(html).toContain("Bo");
+  });
+
+  it("labels the remainder slice when more than five people have usage", () => {
+    const rows = Array.from({ length: 7 }, (_, i) =>
+      person({ member_id: String(i), tokens: i + 1, name: "User " + i }));
+    const html = render(workloadRows(rows));
+    expect(html).toMatch(/class="legend-label">Other<\/span>\s*<span class="legend-value">3</);
+    expect(render(workloadRows(rows.slice(0, 5)))).not.toContain('class="legend-label">Other');
   });
 
   it("escapes member names so markup cannot break out", () => {

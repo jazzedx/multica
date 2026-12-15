@@ -9,6 +9,7 @@
     "test": "vitest run"
   },
   "exports": {
+    "./calendar": "./calendar.ts",
     "./resources": "./resources/index.ts",
     ".": "./index.ts",
     "./markdown": "./markdown/index.ts",

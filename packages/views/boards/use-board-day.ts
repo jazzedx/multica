@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useViewingTimezone } from "../common/use-viewing-timezone";
-import { shiftCalendarDay } from "../resources/activity-time";
+import { shiftCalendarDay } from "@multica/core/calendar";
 import { boardCalendar } from "./board-calendar";
 
 export function useBoardDay() {
