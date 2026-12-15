@@ -22,6 +22,15 @@ RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
 
 COPY --from=fixlinks /app ./
+# Windows junctions for a few top-level packages are not captured by the
+# standalone trace; restore the links the runtime resolves through.
+RUN mkdir -p /app/node_modules/@img /app/node_modules/@next /app/node_modules/@opentelemetry /app/node_modules/@swc && \
+    ln -sfn ../.pnpm/@img+colour@1.1.0/node_modules/@img/colour /app/node_modules/@img/colour && \
+    ln -sfn ../.pnpm/@next+env@16.4.5/node_modules/@next/env /app/node_modules/@next/env && \
+    ln -sfn ../.pnpm/@opentelemetry+api@1.9.1/node_modules/@opentelemetry/api /app/node_modules/@opentelemetry/api && \
+    ln -sfn ../.pnpm/@swc+helpers@0.5.23/node_modules/@swc/helpers /app/node_modules/@swc/helpers && \
+    ln -sfn .pnpm/react@19.2.3/node_modules/react /app/node_modules/react && \
+    ln -sfn .pnpm/react-dom@19.2.3_react@19.2.3/node_modules/react-dom /app/node_modules/react-dom
 COPY apps/web/.next/static ./apps/web/.next/static
 COPY apps/web/public ./apps/web/public
 COPY LICENSE NOTICE ./
