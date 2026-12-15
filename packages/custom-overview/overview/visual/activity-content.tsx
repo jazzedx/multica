@@ -58,9 +58,28 @@ export function useActivityText(timeZone: string) {
       }),
     [locale, timeZone],
   );
+  // Feed rows drop the year inside the current year so the event title keeps
+  // its room; older events still carry it.
+  const near = useMemo(
+    () => ({
+      short: new Intl.DateTimeFormat(locale, {
+        timeZone,
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }),
+      year: new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" }),
+    }),
+    [locale, timeZone],
+  );
   const stamp = (at: number) => format.format(at);
+  const shortStamp = (at: number) =>
+    near.year.format(at) === near.year.format(Date.now()) ? near.short.format(at) : format.format(at);
   return {
     stamp,
+    shortStamp,
     label,
     eventTitle: (e: GraphEvent) =>
       e.kind === "changed" && e.status ? label.changed + " · " + statusLabel(e.status) : label[e.kind],
@@ -171,7 +190,7 @@ export function EventFeed({
   title?: string;
 }) {
   const { t } = useT("overview");
-  const { stamp, eventTitle } = useActivityText(timeZone);
+  const { stamp, shortStamp, eventTitle } = useActivityText(timeZone);
   const actorName = useActorText();
   const [history, setHistory] = useState<{
     page: number;
@@ -218,7 +237,7 @@ export function EventFeed({
                 <strong style={{ color: eventTone(e) }} className="truncate font-medium">
                   {eventTitle(e)}
                 </strong>
-                <time>{stamp(e.at)}</time>
+                <time title={stamp(e.at)}>{shortStamp(e.at)}</time>
               </span>
               {names && (
                 <span className="truncate" title={names}>
