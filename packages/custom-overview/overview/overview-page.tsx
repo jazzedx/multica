@@ -150,7 +150,7 @@ export function OverviewPage() {
                   onClick={() => changeScope(option)}
                   className={cn(
                     "rounded-sm px-2.5 py-1 text-body font-medium transition-colors",
-                    scope === option ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                    scope === option ? "bg-background text-foreground shadow-surface" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {scopeLabels[option]}

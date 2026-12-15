@@ -137,7 +137,7 @@ export function WorkloadCosts({
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle className="flex items-baseline gap-3">
           {details.title}
-          <span className="text-lg tabular-nums">{details.amount}</span>
+          <span className="text-title tabular-nums">{details.amount}</span>
         </CardTitle>
         <div role="group" aria-label={details.title} className="flex shrink-0 items-center gap-1">
           {[false, true].map((member) => (

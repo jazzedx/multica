@@ -93,7 +93,7 @@ function MissionTaskCard({ node, mission, issuesById, agent, highlighted, dimmed
 
   return (
     <article className={cn(
-      "rounded-lg border bg-surface p-3 shadow-xs transition-[opacity,border-color]",
+      "rounded-lg border bg-surface p-3 shadow-surface transition-[opacity,border-color]",
       highlighted && "border-info/45 ring-1 ring-info/15",
       dimmed && "opacity-35",
     )}>

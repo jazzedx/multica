@@ -145,7 +145,7 @@ export function DeliveryRowGroup({
             )}
           />
           <span className="min-w-0">
-            <span className="block break-words text-sm font-medium text-foreground">{project.title}</span>
+            <span className="block break-words text-body font-medium text-foreground">{project.title}</span>
             <DeliveryRisk row={row} ctx={ctx} />
           </span>
         </CollapsibleTrigger>

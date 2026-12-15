@@ -114,7 +114,7 @@ export function BoardLiveSync({
         titleLayout
           ? "h-6 rounded-md px-1.5 hover:bg-surface-hover"
           : "h-7 rounded-md px-2.5 hover:bg-surface-hover hover:text-foreground",
-        syncing && "pointer-events-none opacity-80",
+        syncing && "pointer-events-none",
       )}
       aria-live="polite"
       aria-busy={syncing}

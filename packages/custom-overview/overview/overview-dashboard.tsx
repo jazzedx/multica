@@ -301,7 +301,7 @@ export function OverviewDashboard({
             <div className="relative mx-auto size-28">
               <Donut parts={mix.map((part) => ({ value: part.value, color: part.color }))} />
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="font-heading text-xl font-semibold tabular-nums">{model.summary.total}</span>
+                <span className="font-heading text-title-lg font-semibold tabular-nums">{model.summary.total}</span>
               </div>
             </div>
             <ul className="divide-y divide-border/70">
@@ -371,11 +371,11 @@ export function OverviewDashboard({
         <Panel title={t(($) => $.view_missions)} icon={Workflow} action={t(($) => $.open_detail)} onOpen={() => onOpen("missions")}>
           <div className="mb-3 flex items-end justify-between gap-3">
             <div>
-              <div className="font-heading text-3xl font-semibold tabular-nums">{missionOverview.missions.length}</div>
+              <div className="font-heading text-display-sm font-semibold tabular-nums">{missionOverview.missions.length}</div>
               <div className="text-caption text-muted-foreground">{t(($) => $.dash_mission_groups)}</div>
             </div>
             <div className="text-right">
-              <div className="font-heading text-3xl font-semibold tabular-nums">{missionAvg}%</div>
+              <div className="font-heading text-display-sm font-semibold tabular-nums">{missionAvg}%</div>
               <div className="text-caption text-muted-foreground">{t(($) => $.dash_avg_completion)}</div>
             </div>
           </div>

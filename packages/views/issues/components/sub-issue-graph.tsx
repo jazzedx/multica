@@ -53,7 +53,7 @@ interface GraphNode {
 const NODE_CLASS: Record<NodeState, string> = {
   done: "bg-muted/40",
   cancelled: "bg-muted/40",
-  active: "border-primary/60 bg-background shadow-sm",
+  active: "border-primary/60 bg-background shadow-surface",
   ready: "bg-background",
   waiting: "border-dashed bg-background",
   stale: "border-warning bg-background",
@@ -338,7 +338,7 @@ export function SubIssueGraph({ issues }: { issues: Issue[] }) {
           <ChevronRight
             aria-hidden="true"
             className={cn(
-              "h-3 w-3 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+              "h-3 w-3 transition-transform duration-150 ease-ui-out motion-reduce:transition-none",
               open && "rotate-90",
             )}
           />

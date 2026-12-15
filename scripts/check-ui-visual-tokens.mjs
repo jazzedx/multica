@@ -26,6 +26,7 @@ import { classGroups, repoPath, sourceFiles } from "./ui-class-groups.mjs";
 
 export const productRoots = [
   "packages/ui",
+  "packages/custom-overview",
   "packages/views",
   "apps/desktop/src",
   "apps/web",

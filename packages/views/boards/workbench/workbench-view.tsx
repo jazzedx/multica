@@ -149,7 +149,7 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
               <span>{label}</span>
               <span
                 className={cn(
-                  "text-xl font-semibold tabular-nums text-foreground",
+                  "text-title-lg font-semibold tabular-nums text-foreground",
                   n && key === "waiting"
                     ? "text-warning"
                     : n && (key === "mine" || key === "review")

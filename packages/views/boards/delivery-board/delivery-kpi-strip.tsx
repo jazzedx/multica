@@ -43,7 +43,7 @@ export function DeliveryKpiStrip({
             )}
           >
             {label}
-            <span className={cn("text-xl font-semibold tabular-nums", kpis[key] > 0 && color)}>
+            <span className={cn("text-title-lg font-semibold tabular-nums", kpis[key] > 0 && color)}>
               {unknown ? "—" : <NumberFlow value={kpis[key]} />}
             </span>
           </button>

@@ -77,7 +77,7 @@ function MetricTile({ label, value, hint }: { label: string; value: string; hint
   return (
     <div className="min-w-0 rounded-lg border border-border/70 bg-surface px-3 py-2.5">
       <div className="truncate text-caption text-muted-foreground">{label}</div>
-      <div className="mt-1 font-heading text-xl font-semibold tracking-tight tabular-nums">{value}</div>
+      <div className="mt-1 font-heading text-title-lg font-semibold tracking-tight tabular-nums">{value}</div>
       {hint ? <div className="mt-0.5 text-caption text-muted-foreground">{hint}</div> : null}
     </div>
   );
@@ -191,7 +191,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
                 onClick={() => setDays(option)}
                 className={cn(
                   "rounded-sm px-2.5 py-1 text-body font-medium tabular-nums transition-colors motion-reduce:transition-none",
-                  days === option ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                  days === option ? "bg-background text-foreground shadow-surface" : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 {t(($) => $.wl_days, { days: option })}
