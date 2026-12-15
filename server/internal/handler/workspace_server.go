@@ -28,6 +28,38 @@ type serverSummary struct {
 	HasSecret bool        `json:"has_secret"`
 	UpdatedAt time.Time   `json:"updated_at"`
 }
+type serverListEntry struct {
+	serverSummary
+	Sample *serverconn.Sample `json:"sample,omitempty"`
+}
+
+const (
+	serverSampleTTL       = 30 * time.Second
+	maxListedSampleBytes  = 32 << 10
+	maxListedSamplesBytes = 2 << 20
+)
+
+// List reads are passive. An absent or unusable sample leaves the ordinary
+// per-server path available without suppressing the rest of the inventory.
+func listedSample(raw []byte, now time.Time) *serverconn.Sample {
+	if len(raw) == 0 || len(raw) > maxListedSampleBytes {
+		return nil
+	}
+	var s serverconn.Sample
+	if json.Unmarshal(raw, &s) != nil {
+		return nil
+	}
+	if age := now.Sub(s.SampledAt); age < 0 || age >= serverSampleTTL {
+		return nil
+	}
+	switch s.Status {
+	case "available", "partial", "stale", "unavailable":
+		return &s
+	default:
+		return nil
+	}
+}
+
 type savedServer struct {
 	serverSummary
 	cipher         []byte
@@ -135,18 +167,33 @@ func (h *Handler) ListWorkspaceServers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	rows, e := h.DB.Query(r.Context(), `SELECT id::text,target,updated_at,relay_id FROM workspace_server WHERE workspace_id=$1 ORDER BY target->>'name',id LIMIT $2 OFFSET $3`, ws, limit+1, offset)
+	includeSamples := r.URL.Query().Get("include_samples") == "true"
+	rows, e := h.DB.Query(r.Context(), `
+    SELECT id::text, target, updated_at, relay_id,
+           CASE WHEN $4::boolean AND octet_length(sample::text) <= $5 THEN sample END
+      FROM workspace_server
+     WHERE workspace_id = $1
+     ORDER BY target->>'name', id LIMIT $2 OFFSET $3`, ws, limit+1, offset, includeSamples, maxListedSampleBytes)
 	if e != nil {
 		writeError(w, 500, "failed to list servers")
 		return
 	}
 	defer rows.Close()
-	list := []serverSummary{}
+	list := []serverListEntry{}
+	remaining := maxListedSamplesBytes
+	now := time.Now()
 	for rows.Next() {
-		s := serverSummary{Workspace: ws, HasSecret: true}
-		if rows.Scan(&s.ID, &s.Target, &s.UpdatedAt, &s.RelayID) != nil {
+		s := serverListEntry{serverSummary: serverSummary{Workspace: ws, HasSecret: true}}
+		var raw []byte
+		if rows.Scan(&s.ID, &s.Target, &s.UpdatedAt, &s.RelayID, &raw) != nil {
 			writeError(w, 500, "failed to list servers")
 			return
+		}
+		if includeSamples && len(raw) <= remaining && len(list) < limit {
+			if sample := listedSample(raw, now); sample != nil {
+				s.Sample = sample
+				remaining -= len(raw)
+			}
 		}
 		list = append(list, s)
 	}
@@ -157,6 +204,11 @@ func (h *Handler) ListWorkspaceServers(w http.ResponseWriter, r *http.Request) {
 	if len(list) > limit {
 		list = list[:limit]
 		w.Header().Set("X-Next-Offset", strconv.Itoa(offset+limit))
+	}
+	for _, row := range list {
+		if row.Sample != nil {
+			serverAudit(r, savedServer{serverSummary: row.serverSummary}, "sample", "cached")
+		}
 	}
 	writeJSON(w, 200, list)
 }
@@ -438,7 +490,7 @@ func (h *Handler) UseWorkspaceServer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, v)
 }
 func (h *Handler) serveSample(w http.ResponseWriter, r *http.Request, s savedServer) {
-	if s.sample != nil && time.Since(s.sample.SampledAt) < 30*time.Second {
+	if s.sample != nil && time.Since(s.sample.SampledAt) < serverSampleTTL {
 		serverAudit(r, s, "sample", "cached")
 		writeJSON(w, 200, s.sample)
 		return

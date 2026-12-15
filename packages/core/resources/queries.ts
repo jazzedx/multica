@@ -11,7 +11,7 @@ import {
   sampleSchema,
   serverSchema,
   type ConnectionInput,
-  type ServerConnection,
+  serverWithSampleSchema,
 } from "./schemas";
 
 const part = encodeURIComponent;
@@ -176,22 +176,26 @@ export const diffOptions = (
     enabled: !!ws && !!file,
   });
 const serverPageSize = 256;
-async function listServers(ws: string, signal: AbortSignal) {
-  const connections = new Map<string, ServerConnection>();
+async function listServers(ws: string, signal: AbortSignal, includeSamples: boolean) {
+  const connections = new Map<string, z.output<typeof serverWithSampleSchema>>();
+  const params = includeSamples ? "&include_samples=true" : "";
+  const schema = z.array(includeSamples ? serverWithSampleSchema : serverSchema);
   for (let offset = 0; ; offset += serverPageSize) {
     const rows = await read(
-      `${servers(ws)}?limit=${serverPageSize}&offset=${offset}`,
-      z.array(serverSchema),
+      `${servers(ws)}?limit=${serverPageSize}&offset=${offset}${params}`,
+      schema,
       signal,
     );
+    const previousSize = connections.size;
     for (const row of rows) connections.set(row.id, row);
     if (rows.length < serverPageSize) return Array.from(connections.values());
+    if (previousSize === connections.size) throw new Error("Server page did not advance");
   }
 }
-export const serverListOptions = (ws: string) =>
+export const serverListOptions = (ws: string, includeSamples = false) =>
   queryOptions({
-    queryKey: [...serverKey(ws), "list"],
-    queryFn: ({ signal }) => listServers(ws, signal),
+    queryKey: [...serverKey(ws), "list", ...(includeSamples ? ["samples"] : [])],
+    queryFn: ({ signal }) => listServers(ws, signal, includeSamples),
     enabled: !!ws,
     staleTime: 30000,
   });
