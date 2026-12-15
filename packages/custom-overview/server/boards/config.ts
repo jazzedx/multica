@@ -10,6 +10,7 @@ export type BoardsConfig = {
   token: string | null;
   sessionCookie: string | null;
   refreshSeconds: number;
+  signal?: AbortSignal;
 };
 
 export type BoardsRequest = {
