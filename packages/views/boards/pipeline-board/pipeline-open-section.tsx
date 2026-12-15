@@ -35,6 +35,7 @@ function AuthorCell({ name, isAgent }: { name: string; isAgent: boolean }) {
 
 export function PipelineOpenSection({
   rows,
+  repository,
   blockLabels,
   collaborationIndex,
   loadError,
@@ -42,6 +43,7 @@ export function PipelineOpenSection({
   onRetry,
 }: {
   rows: PipelineOpenRow[];
+  repository?: string;
   blockLabels: OpenBlockCopy[];
   collaborationIndex: CollaborationIndex | null;
   loadError?: boolean;
@@ -53,7 +55,7 @@ export function PipelineOpenSection({
   return (
     <section id="pipeline-open-section" className="scroll-mt-3 overflow-hidden rounded-xl border bg-card">
       <div className="px-4 pt-3">
-        <h3 className="text-label font-semibold">{t(($) => $.pipeline.open_title)}</h3>
+        <h3 className="text-label font-semibold">{t(($) => $.pipeline.open_title)}{repository && ` · ${repository}`}</h3>
       </div>
       {loadError ? (
         <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-caption text-muted-foreground">

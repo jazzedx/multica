@@ -40,7 +40,7 @@ export function usePipelineFilters() {
       else next.set(key, value);
     }
     const scopeChange =
-      patch.days != null || patch.repository != null || patch.per_page != null;
+      "days" in patch || "repository" in patch || "per_page" in patch;
     if (patch.page == null && scopeChange) {
       next.delete("page");
     }
@@ -48,7 +48,7 @@ export function usePipelineFilters() {
     nav.replace(search ? `${nav.pathname}?${search}` : nav.pathname);
   };
 
-  let dayCount: PipelineDayCount = 7;
+  let dayCount = 7;
   let sinceDate: string;
   let untilDate: string;
   let range: { since: string; until: string };
@@ -68,7 +68,7 @@ export function usePipelineFilters() {
             Date.UTC(sy ?? 1970, (sm ?? 1) - 1, sd ?? 1)) /
             86_400_000,
         ) + 1;
-      dayCount = (span <= 30 ? span : 30) as PipelineDayCount;
+      dayCount = span;
     } else {
       untilDate = todayInTz(viewTZ);
       sinceDate = shiftCalendarDay(untilDate, -6);
