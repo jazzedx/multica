@@ -138,6 +138,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"workspace_server":                   workspaceDelete,
 	"workspace_relay":                    workspaceDelete,
 	"workspace_machine":                  workspaceDelete,
+	"workspace_service_account":          workspaceDelete, // The account it names is tombstoned in the same step.
 	"workspace_mcp_server":               workspaceDelete,
 	"workspace_object_purge":             workspaceDeleteSettle, // Durable purge intent for the deleted workspace's stored objects.
 	"notification_preference":            workspaceDelete,

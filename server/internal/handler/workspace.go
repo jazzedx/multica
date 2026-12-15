@@ -651,6 +651,8 @@ type MemberWithUserResponse struct {
 	Name        string  `json:"name"`
 	Email       string  `json:"email"`
 	AvatarURL   *string `json:"avatar_url"`
+	// Kind is "human" or "service" (the workspace service account).
+	Kind string `json:"kind"`
 	// ProjectIDs lists a guest's projects. Omitted for other roles, and for
 	// guests when a guest is asking.
 	ProjectIDs []string `json:"project_ids,omitempty"`
@@ -726,6 +728,7 @@ func (h *Handler) ListMembersWithUser(w http.ResponseWriter, r *http.Request) {
 			Name:        m.UserName,
 			Email:       m.UserEmail,
 			AvatarURL:   h.resolveAvatarURLPtr(textToPtr(m.UserAvatarUrl)),
+			Kind:        m.UserKind,
 		}
 		if guest && !requesterIsGuest {
 			item.ProjectIDs = visibleProjectIDs(requesterHidden, guestProjects[m.UserID.Bytes])
@@ -753,6 +756,7 @@ func (h *Handler) memberWithUserResponse(member db.Member, user db.User) MemberW
 		Name:        user.Name,
 		Email:       user.Email,
 		AvatarURL:   h.resolveAvatarURLPtr(textToPtr(user.AvatarUrl)),
+		Kind:        user.Kind,
 	}
 }
 
@@ -798,6 +802,9 @@ func (h *Handler) UpdateMember(w http.ResponseWriter, r *http.Request) {
 	target, err := h.Queries.GetMember(r.Context(), memberUUID)
 	if err != nil || uuidToString(target.WorkspaceID) != uuidToString(requester.WorkspaceID) {
 		writeError(w, http.StatusNotFound, "member not found")
+		return
+	}
+	if !h.requireNotServiceAccountMember(w, r, target.UserID) {
 		return
 	}
 
@@ -932,6 +939,9 @@ func (h *Handler) DeleteMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "member not found")
 		return
 	}
+	if !h.requireNotServiceAccountMember(w, r, target.UserID) {
+		return
+	}
 
 	if target.Role == "owner" && requester.Role != "owner" {
 		writeError(w, http.StatusForbidden, "insufficient permissions")
@@ -985,6 +995,9 @@ func (h *Handler) LeaveWorkspace(w http.ResponseWriter, r *http.Request) {
 	workspaceID := workspaceIDFromURL(r, "id")
 	member, ok := h.workspaceMember(w, r, workspaceID)
 	if !ok {
+		return
+	}
+	if !h.requireNotServiceAccountMember(w, r, member.UserID) {
 		return
 	}
 
@@ -1720,6 +1733,7 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 	// set-based delete scoped by workspace_id; the legacy cascades remain only
 	// as an expand-phase safety net until a later schema contract.
 	var deletedPATHashes []string
+	var retiredServiceAccounts []retiredServiceAccount
 	deleteSteps := []struct {
 		name string
 		run  func() error
@@ -1902,6 +1916,13 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 			run:  func() error { return qtx.DeleteWorkspaceMachines(ctx, wsID) },
 		},
 		{
+			name: "retire service account",
+			run: func() (err error) {
+				retiredServiceAccounts, err = retireWorkspaceServiceAccounts(ctx, qtx, wsID)
+				return err
+			},
+		},
+		{
 			name: "delete integrations",
 			run:  func() error { return qtx.DeleteWorkspaceConnections(ctx, wsID) },
 		},
@@ -1980,6 +2001,9 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 	}
 	for _, hash := range deletedPATHashes {
 		h.PATCache.Invalidate(ctx, hash)
+	}
+	for _, retired := range retiredServiceAccounts {
+		h.afterServiceAccountRetired(ctx, retired)
 	}
 	timings.Teardown = time.Since(teardownStart)
 	for _, runtimeID := range runtimeIDs {

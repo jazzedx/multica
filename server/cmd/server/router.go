@@ -2233,6 +2233,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						r.Put("/projects", h.SetMemberProjects)
 					})
 					r.With(handler.RequireHumanActor).Delete("/invitations/{invitationId}", h.RevokeInvitation)
+					// The workspace service account self-hosted cloud daemons
+					// sign in as (human owners and admins only).
+					h.RegisterServiceAccountRoutes(r)
 					// Curating the shared MCP library is an admin action.
 					// Creating an entry binds it to no agent; an agent owner
 					// adds it to their own agent through the agent routes.

@@ -65,15 +65,21 @@ func effectiveMachineKind(override pgtype.Text, ownedByServiceAccount bool) (kin
 }
 
 // workspaceServiceAccountUserIDs returns the users acting as the workspace's
-// service account. Workspaces have no service account yet, so the set is
-// empty and machine kind falls back to the override or personal.
+// service account: the one the workspace setting created, if it is on.
 //
 // Callers test each runtime's own owner against this set. That equals a
 // per-daemon test because registration refuses a daemon whose existing
 // runtimes in the workspace belong to someone else (MUL-8154), so every
 // runtime of one machine shares an owner.
-func (h *Handler) workspaceServiceAccountUserIDs(_ context.Context, _ pgtype.UUID) (map[pgtype.UUID]struct{}, error) {
-	return nil, nil
+func (h *Handler) workspaceServiceAccountUserIDs(ctx context.Context, workspaceID pgtype.UUID) (map[pgtype.UUID]struct{}, error) {
+	userID, err := h.Queries.GetWorkspaceServiceAccountUserID(ctx, workspaceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return map[pgtype.UUID]struct{}{userID: {}}, nil
 }
 
 func machineView(row *db.ListWorkspaceMachinesRow, ownedByServiceAccount bool) RuntimeMachineResponse {
