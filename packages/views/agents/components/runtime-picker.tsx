@@ -5,6 +5,7 @@ import { ChevronDown, Cloud, Loader2, Lock, Search } from "@multica/ui/icons";
 import { ProviderLogo } from "../../runtimes/components/provider-logo";
 import { ActorAvatar } from "../../common/actor-avatar";
 import {
+  isRuntimeInMineScope,
   isRuntimeUsableForUser,
   runtimeDisplayName,
 } from "@multica/core/runtimes";
@@ -21,6 +22,7 @@ import {
   filterRuntimeMachines,
   runtimeRowLabel,
 } from "../../runtimes/components/runtime-machines";
+import { MachineKindBadge } from "../../runtimes/components/machine-kind";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 
 export type RuntimeFilter = "mine" | "all";
@@ -234,7 +236,10 @@ export function RuntimePicker({
                       grouping stays consistent instead of collapsing to a flat
                       list. */}
                   <div className="flex items-center justify-between gap-2 px-2 pb-0.5 pt-2 text-micro font-medium text-muted-foreground">
-                    <span className="min-w-0 truncate">{machine.title}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="min-w-0 truncate">{machine.title}</span>
+                      <MachineKindBadge machine={machine} />
+                    </span>
                     <span className="shrink-0 tabular-nums">
                       {t(($) => $.create_dialog.runtime_group_online, {
                         online: machine.onlineCount,
@@ -335,9 +340,11 @@ function computeFilteredRuntimes(
   filter: RuntimeFilter,
   currentUserId: string | null,
 ): RuntimeDevice[] {
+  // "Mine" also lists self-hosted machines the member may use; they sort
+  // after the member's own runtimes below.
   const filtered =
     filter === "mine" && currentUserId
-      ? runtimes.filter((r) => r.owner_id === currentUserId)
+      ? runtimes.filter((r) => isRuntimeInMineScope(r, currentUserId))
       : runtimes;
   return filtered.toSorted((a, b) => {
     const aMine = a.owner_id === currentUserId;

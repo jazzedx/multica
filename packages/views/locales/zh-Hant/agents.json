@@ -371,7 +371,8 @@
       "search_placeholder": "搜尋執行時或機器",
       "groups": {
         "machines": "機器",
-        "cloud": "雲服務"
+        "cloud": "雲服務",
+        "self_hosted": "自託管雲端"
       },
       "this_machine": "本機",
       "owner_you": "你",

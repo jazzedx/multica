@@ -385,7 +385,8 @@
       "search_placeholder": "Search runtimes or machines",
       "groups": {
         "machines": "Machines",
-        "cloud": "Cloud services"
+        "cloud": "Cloud services",
+        "self_hosted": "Self-hosted cloud"
       },
       "this_machine": "This machine",
       "owner_you": "You",

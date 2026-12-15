@@ -9,7 +9,10 @@ import {
   Lock,
   Monitor,
 } from "@multica/ui/icons";
-import { isRuntimeUsableForUser } from "@multica/core/runtimes";
+import {
+  isRuntimeInMineScope,
+  isRuntimeUsableForUser,
+} from "@multica/core/runtimes";
 import type { AgentRuntime, MemberWithUser } from "@multica/core/types";
 import { ActorAvatar } from "../../../common/actor-avatar";
 import {
@@ -22,6 +25,7 @@ import {
   runtimeRowLabel,
   type RuntimeMachine,
 } from "../../../runtimes/components/runtime-machines";
+import { MachineKindBadge } from "../../../runtimes/components/machine-kind";
 import { Label } from "@multica/ui/components/ui/label";
 import { CHIP_CLASS } from "./chip";
 import { useT } from "../../../i18n";
@@ -83,16 +87,19 @@ export function RuntimePicker({
     () => buildRuntimeMachines(runtimes, { now: Date.now(), currentUserId }),
     [runtimes, currentUserId],
   );
-  const machines = useMemo(
+  // "Mine" lists the member's own machines, then self-hosted machines they
+  // may use (buildRuntimeMachines orders self-hosted after personal).
+  const mineMachines = useMemo(
     () =>
-      filter === "mine" && currentUserId
+      currentUserId
         ? buildRuntimeMachines(
-            runtimes.filter((r) => r.owner_id === currentUserId),
+            runtimes.filter((r) => isRuntimeInMineScope(r, currentUserId)),
             { now: Date.now(), currentUserId },
           )
         : allMachines,
-    [runtimes, filter, currentUserId, allMachines],
+    [runtimes, currentUserId, allMachines],
   );
+  const machines = filter === "mine" ? mineMachines : allMachines;
 
   const machineOf = (machineList: RuntimeMachine[], runtimeId: string) =>
     machineList.find((m) => m.runtimes.some((r) => r.id === runtimeId)) ?? null;
@@ -195,21 +202,15 @@ export function RuntimePicker({
   const handleOpenChange = (next: boolean) => {
     if (next) {
       // Land where the selection lives. Widen to the All scope first when
-      // the selected runtime isn't ours — the Mine list can never contain
-      // its machine. With no selection, a single-machine list is pure
+      // the selected runtime is outside the Mine scope — the Mine list can
+      // never contain its machine. With no selection, a single-machine list is pure
       // friction, so skip straight into it.
       const nextFilter: Filter =
-        selected && currentUserId && selected.owner_id !== currentUserId
+        selected && currentUserId && !isRuntimeInMineScope(selected, currentUserId)
           ? "all"
           : filter;
       setFilter(nextFilter);
-      const visible =
-        nextFilter === "mine" && currentUserId
-          ? buildRuntimeMachines(
-              runtimes.filter((r) => r.owner_id === currentUserId),
-              { now: Date.now(), currentUserId },
-            )
-          : allMachines;
+      const visible = nextFilter === "mine" ? mineMachines : allMachines;
       const landing = selected
         ? machineOf(visible, selected.id)
         : visible.length === 1
@@ -432,6 +433,7 @@ export function RuntimePicker({
                       {t(($) => $.create_dialog.runtime_cloud_badge)}
                     </span>
                   )}
+                  <MachineKindBadge machine={machine} />
                 </div>
                 <div className="mt-0.5 flex items-center gap-1.5 text-caption text-muted-foreground">
                   {owner && (

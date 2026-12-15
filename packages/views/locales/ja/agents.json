@@ -989,7 +989,8 @@
       "search_placeholder": "ランタイムまたはマシンを検索",
       "groups": {
         "machines": "マシン",
-        "cloud": "クラウドサービス"
+        "cloud": "クラウドサービス",
+        "self_hosted": "Self-hosted cloud"
       },
       "this_machine": "このマシン",
       "owner_you": "あなた",

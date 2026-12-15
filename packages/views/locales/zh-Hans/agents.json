@@ -371,7 +371,8 @@
       "search_placeholder": "搜索运行时或机器",
       "groups": {
         "machines": "机器",
-        "cloud": "云服务"
+        "cloud": "云服务",
+        "self_hosted": "自托管云端"
       },
       "this_machine": "本机",
       "owner_you": "你",

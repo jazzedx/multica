@@ -989,7 +989,8 @@
       "search_placeholder": "런타임 또는 머신 검색",
       "groups": {
         "machines": "머신",
-        "cloud": "클라우드 서비스"
+        "cloud": "클라우드 서비스",
+        "self_hosted": "Self-hosted cloud"
       },
       "this_machine": "이 머신",
       "owner_you": "나",

@@ -413,7 +413,8 @@
       "search_placeholder": "Поиск сред выполнения или машин",
       "groups": {
         "machines": "Машины",
-        "cloud": "Облачные сервисы"
+        "cloud": "Облачные сервисы",
+        "self_hosted": "Self-hosted cloud"
       },
       "this_machine": "Эта машина",
       "owner_you": "Вы",

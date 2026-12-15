@@ -110,7 +110,11 @@ export function ChooseRuntimePage({
 
   const options = useMemo(() => {
     const byId = new Map<string, { option: HarnessOption; where: string }>();
-    for (const device of [...(groups.local ? [groups.local] : []), ...groups.remotes]) {
+    for (const device of [
+      ...(groups.local ? [groups.local] : []),
+      ...groups.remotes,
+      ...groups.selfHosted,
+    ]) {
       for (const option of device.harnesses) {
         byId.set(option.runtime.id, { option, where: device.machine.title });
       }
@@ -251,6 +255,7 @@ export function ChooseRuntimePage({
               localAvailable={hasLocalMachine}
               localStarting={bootstrapping}
               remotes={groups.remotes}
+              selfHosted={groups.selfHosted}
               hiddenRemoteCount={groups.hiddenRemoteCount}
               cloud={groups.cloud}
               qoder={qoder}
