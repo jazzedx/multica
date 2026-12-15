@@ -133,6 +133,9 @@ export type {
   IssueUsageSummary,
   MikaBootstrapResponse,
   DashboardWorkload,
+  DashboardWorkloadCost,
+  DashboardWorkloadProject,
+  DashboardWorkloadMeasures,
   DashboardWorkloadPerson,
   DashboardWorkloadTotals,
 } from "./agent";

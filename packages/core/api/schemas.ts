@@ -2396,63 +2396,69 @@ const DashboardSquadRunTimeSchema = DashboardAgentRunTimeSchema.extend({
 
 export const DashboardSquadRunTimeListSchema = z.array(DashboardSquadRunTimeSchema);
 
-// Workload roster. Every count defaults to 0 so a client pointed at a backend
-// that predates the endpoint (or a metric that backend did not compute yet)
-// renders an empty board instead of throwing away the whole roster. `avatar_url`
-// is nullable on the wire: members without one are ordinary.
-// Old servers only know the failure count. Missing successes are unknown.
-const workloadRunCounts = {
+// Older servers return the base metrics only. Keep missing coverage and
+// outcomes unknown so reports cannot imply free usage or zero failures.
+const measuredCount = z.number().int().nonnegative().optional().catch(undefined);
+const workloadCost = {
+  tokens: z.number().default(0),
+  cost_usd_ticks: z.number().default(0),
+  priced_records: measuredCount,
+  unpriced_records: measuredCount,
+  unpriced_tokens: measuredCount,
+  failed_tokens: measuredCount,
+  failed_priced_records: measuredCount,
+  failed_cost_usd_ticks: measuredCount,
+};
+const workloadMeasures = {
+  ...workloadCost,
+  issues_created: z.number().default(0),
+  issues_done: z.number().default(0),
+  issues_active: z.number().default(0),
+  issues_assigned: z.number().default(0),
+  issues_completed: measuredCount,
+  issues_carried: measuredCount,
+  issues_reopened: measuredCount,
+  review_returns: measuredCount,
+  comments: z.number().default(0),
   runs: z.number().default(0),
   runs_failed: z.number().default(0),
-  runs_succeeded: z.number().int().nonnegative().optional().catch(undefined),
-  runs_cancelled: z.number().int().nonnegative().optional().catch(undefined),
-  runs_queued: z.number().int().nonnegative().optional().catch(undefined),
-  runs_running: z.number().int().nonnegative().optional().catch(undefined),
+  runs_succeeded: measuredCount,
+  runs_cancelled: measuredCount,
+  runs_queued: measuredCount,
+  runs_running: measuredCount,
+  runs_timed: measuredCount,
+  runs_unreported: measuredCount,
+  run_seconds: z.number().default(0),
+  prs_merged: z.number().default(0),
+  additions: z.number().default(0),
+  deletions: z.number().default(0),
 };
 
 const DashboardWorkloadPersonSchema = z.object({
+  ...workloadMeasures,
   member_id: z.string().default(""),
   user_id: z.string().default(""),
   name: z.string().default(""),
-  avatar_url: z.string().nullish().catch(null),
+  avatar_url: z.string().nullable().catch(null),
   role: z.string().default(""),
-  issues_created: z.number().default(0),
-  issues_done: z.number().default(0),
-  issues_active: z.number().default(0),
-  issues_assigned: z.number().default(0),
-  comments: z.number().default(0),
-  ...workloadRunCounts,
   agents: z.number().default(0),
-  run_seconds: z.number().default(0),
-  tokens: z.number().default(0),
-  cost_usd_ticks: z.number().default(0),
-  prs_merged: z.number().default(0),
-  additions: z.number().default(0),
-  deletions: z.number().default(0),
 }).loose();
 
-const DashboardWorkloadTotalsSchema = z.object({
-  members: z.number().default(0),
-  issues_created: z.number().default(0),
-  issues_done: z.number().default(0),
-  issues_active: z.number().default(0),
-  issues_assigned: z.number().default(0),
-  comments: z.number().default(0),
-  ...workloadRunCounts,
-  run_seconds: z.number().default(0),
-  tokens: z.number().default(0),
-  cost_usd_ticks: z.number().default(0),
-  prs_merged: z.number().default(0),
-  additions: z.number().default(0),
-  deletions: z.number().default(0),
+const DashboardWorkloadProjectSchema = z.object({
+  ...workloadCost,
+  project_id: z.string().min(1).nullable(),
+  name: z.string().default(""),
 }).loose();
 
 export const DashboardWorkloadSchema = z.object({
   from: z.string().default(""),
   to: z.string().default(""),
+  generated_at: z.string().optional().catch(undefined),
   days: z.number().default(0),
   people: z.array(DashboardWorkloadPersonSchema).default([]),
-  totals: DashboardWorkloadTotalsSchema.optional().catch(undefined),
+  unattributed: z.object(workloadMeasures).loose().optional().catch(undefined),
+  projects: z.array(DashboardWorkloadProjectSchema).optional().catch(undefined),
+  totals: z.object({ ...workloadMeasures, members: z.number().default(0) }).loose().optional().catch(undefined),
 }).loose();
 
 const DashboardRunTimeDailySchema = z.object({
