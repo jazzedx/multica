@@ -93,6 +93,7 @@
   "scope_global": "All workspaces",
   "board_tab_usage": "Token usage",
   "usage_level_global": "All projects",
+  "usage_breadcrumb": "Usage levels",
   "usage_range": "Window",
   "usage_days": "{{count}}d",
   "usage_total_tokens": "Total tokens",

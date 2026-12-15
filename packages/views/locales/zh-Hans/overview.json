@@ -93,6 +93,7 @@
   "scope_global": "全部工作空间",
   "board_tab_usage": "Token 消耗",
   "usage_level_global": "全部项目",
+  "usage_breadcrumb": "用量层级",
   "usage_range": "时间范围",
   "usage_days": "{{count}} 天",
   "usage_total_tokens": "Token 总量",

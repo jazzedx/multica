@@ -84,6 +84,7 @@
   "scope_global": "Tous les espaces de travail",
   "board_tab_usage": "Consommation de tokens",
   "usage_level_global": "Tous les projets",
+  "usage_breadcrumb": "Usage levels",
   "usage_range": "Période",
   "usage_days": "{{count}} j",
   "usage_total_tokens": "Total des tokens",

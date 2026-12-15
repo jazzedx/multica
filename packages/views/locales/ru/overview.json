@@ -84,6 +84,7 @@
   "scope_global": "Все рабочие пространства",
   "board_tab_usage": "Расход токенов",
   "usage_level_global": "Все проекты",
+  "usage_breadcrumb": "Usage levels",
   "usage_range": "Период",
   "usage_days": "{{count}} дн.",
   "usage_total_tokens": "Всего токенов",

@@ -84,6 +84,7 @@
   "scope_global": "전체 워크스페이스",
   "board_tab_usage": "토큰 사용량",
   "usage_level_global": "모든 프로젝트",
+  "usage_breadcrumb": "Usage levels",
   "usage_range": "기간",
   "usage_days": "{{count}}일",
   "usage_total_tokens": "총 토큰",

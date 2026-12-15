@@ -84,6 +84,7 @@
   "scope_global": "すべてのワークスペース",
   "board_tab_usage": "トークン使用量",
   "usage_level_global": "すべてのプロジェクト",
+  "usage_breadcrumb": "Usage levels",
   "usage_range": "期間",
   "usage_days": "{{count}}日",
   "usage_total_tokens": "トークン総数",

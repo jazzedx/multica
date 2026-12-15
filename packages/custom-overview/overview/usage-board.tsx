@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Activity, ArrowLeft, BarChart3, Users } from "@multica/ui/icons";
+import { Activity, ArrowLeft, BarChart3, ChevronRight, Users } from "@multica/ui/icons";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
@@ -892,6 +892,9 @@ function UsageDetailTable({
                     {sort.key === "label" && <span aria-hidden="true">{sort.dir === "asc" ? "↑" : "↓"}</span>}
                   </button>
                 </th>
+                {header("tokens", t(($) => $.usage_col_tokens))}
+                <th className="px-2 py-1.5 text-right font-medium">{t(($) => $.usage_col_share)}</th>
+                {header("costUsd", t(($) => $.usage_cost))}
                 {header("runs", t(($) => $.usage_col_runs))}
                 {header("failed", t(($) => $.usage_col_failed))}
                 {header("cancelled", t(($) => $.usage_col_cancelled))}
@@ -902,9 +905,6 @@ function UsageDetailTable({
                 {header("cacheRead", t(($) => $.usage_cache_read))}
                 {header("cacheWrite", t(($) => $.usage_cache_write))}
                 {header("avgSeconds", t(($) => $.usage_col_latency))}
-                {header("costUsd", t(($) => $.usage_cost))}
-                {header("tokens", t(($) => $.usage_col_tokens))}
-                <th className="px-2 py-1.5 text-right font-medium">{t(($) => $.usage_col_share)}</th>
               </tr>
             </thead>
             <tbody>
@@ -929,6 +929,13 @@ function UsageDetailTable({
                         </button>
                       ) : <span className="block truncate font-medium" title={row.label}>{row.label}</span>}
                     </td>
+                    <td className={cn(cell, "font-semibold")}>{formatTokenCount(row.tokens)}</td>
+                    <td className={cell}>{share}%</td>
+                    <td className={cell}>
+                      {formatUsageCost(row)}
+                      {row.costCoverage === "partial" && <span className="block text-caption text-warning">{t(($) => $.usage_incomplete)}</span>}
+                      {row.costCoverage === "estimated" && <span className="block text-caption text-muted-foreground">{t(($) => $.usage_estimated)}</span>}
+                    </td>
                     <td className={cell}>{formatTokenCount(row.runs)}</td>
                     <td className={cell}>{formatTokenCount(row.failed)}</td>
                     <td className={cell}>{formatTokenCount(row.cancelled)}</td>
@@ -943,13 +950,6 @@ function UsageDetailTable({
                     <td className={cell}>{formatTokenCount(row.cacheRead)}</td>
                     <td className={cell}>{formatTokenCount(row.cacheWrite)}</td>
                     <td className={cell}>{formatLatency(row.avgSeconds)}</td>
-                    <td className={cell}>
-                      {formatUsageCost(row)}
-                      {row.costCoverage === "partial" && <span className="block text-caption text-warning">{t(($) => $.usage_incomplete)}</span>}
-                      {row.costCoverage === "estimated" && <span className="block text-caption text-muted-foreground">{t(($) => $.usage_estimated)}</span>}
-                    </td>
-                    <td className={cn(cell, "font-semibold")}>{formatTokenCount(row.tokens)}</td>
-                    <td className={cell}>{share}%</td>
                   </tr>
                 );
               })}
@@ -1194,43 +1194,45 @@ export function UsageBoard({ wsId, agents, squads }: {
   const goProject = () => { resetStageDrill(); setState({ projectId: state.projectId, issueId: null, showRoles: false }); };
   const goTask = () => { resetStageDrill(); setState({ projectId: state.projectId, issueId: state.issueId, showRoles: false }); };
 
-  const breadcrumb = (
-    <div className="flex flex-wrap items-center gap-1 text-body">
-      <button type="button" onClick={goGlobal} className={cn(
-        "rounded-md px-2 py-1",
-        state.projectId === null ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
-      )}>
+  // Drill-down path drawn as text: ancestors are muted links, the current
+  // level is plain foreground text. Hidden while only the root level exists.
+  const crumbLink = "max-w-48 truncate text-muted-foreground transition-colors hover:text-foreground";
+  const crumbHere = "max-w-48 truncate font-medium text-foreground";
+  const crumbSep = <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />;
+  const breadcrumb = state.projectId ? (
+    <nav aria-label={t(($) => $.usage_breadcrumb)} className="flex min-w-0 flex-wrap items-center gap-1.5 text-body">
+      <button type="button" onClick={goGlobal} className={crumbLink}>
         {t(($) => $.usage_level_global)}
       </button>
-      {state.projectId && (
-        <>
-          <span className="text-muted-foreground">/</span>
-          <button type="button" onClick={goProject} className={cn(
-            "max-w-48 truncate rounded-md px-2 py-1",
-            state.issueId === null ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
-          )}>
-            {projectName || state.projectId.slice(0, 8)}
-          </button>
-        </>
+      {crumbSep}
+      {state.issueId ? (
+        <button type="button" onClick={goProject} className={crumbLink}>
+          {projectName || state.projectId.slice(0, 8)}
+        </button>
+      ) : (
+        <span className={crumbHere} aria-current="page">{projectName || state.projectId.slice(0, 8)}</span>
       )}
       {state.issueId && (
         <>
-          <span className="text-muted-foreground">/</span>
-          <button type="button" onClick={goTask} className={cn(
-            "max-w-48 truncate rounded-md px-2 py-1",
-            !state.showRoles ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
-          )}>
-            {selectedIssue?.identifier ?? state.issueId.slice(0, 8)}
-          </button>
+          {crumbSep}
+          {state.showRoles ? (
+            <button type="button" onClick={goTask} className={crumbLink}>
+              {selectedIssue?.identifier ?? state.issueId.slice(0, 8)}
+            </button>
+          ) : (
+            <span className={crumbHere} aria-current="page">{selectedIssue?.identifier ?? state.issueId.slice(0, 8)}</span>
+          )}
         </>
       )}
       {state.showRoles && (
         <>
-          <span className="text-muted-foreground">/</span>
-          <span className="rounded-md bg-foreground px-2 py-1 text-background">{t(($) => $.usage_by_role)}</span>
+          {crumbSep}
+          <span className={crumbHere} aria-current="page">{t(($) => $.usage_by_role)}</span>
         </>
       )}
-    </div>
+    </nav>
+  ) : (
+    <span />
   );
 
   const rangePicker = (
