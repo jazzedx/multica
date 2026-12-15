@@ -167,6 +167,24 @@ describe("server connection settings", () => {
       );
     },
   );
+  it("discards a cancelled replacement and requires an explicit grant before saving", async () => {
+    state.editing = true;
+    const user = setup();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const replace = screen.getByRole("checkbox", { name: "Replace saved credential" });
+    await user.click(replace);
+    await user.type(screen.getByLabelText("Password"), "fixture");
+    await user.click(screen.getByText("Replace saved credential"));
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    await user.click(replace);
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+    const grant = screen.getByRole("checkbox", { name: "Authorize all workspace agents" });
+    await user.click(grant);
+    expect(screen.getByRole("button", { name: "Save connection" })).toBeDisabled();
+    await user.keyboard("[Space]");
+    expect(screen.getByRole("button", { name: "Save connection" })).toBeEnabled();
+    expect(state.save).not.toHaveBeenCalled();
+  });
   it("rechecks a newly selected relay and uses it for an existing server's test and update", async () => {
     state.editing = true;
     const user = setup();
@@ -369,7 +387,7 @@ describe("server connection settings", () => {
     });
     const save = screen.getByRole("button", { name: "Save connection" });
     expect(save).toBeDisabled();
-    fireEvent.click(screen.getByLabelText("Authorize all workspace agents"));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Authorize all workspace agents" }));
     fireEvent.click(save);
     await waitFor(() =>
       expect(state.save).toHaveBeenCalledWith(
