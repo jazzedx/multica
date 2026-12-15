@@ -1,4 +1,5 @@
 "use client";
+import { workbenchKeys } from "../workbench/keys";
 import { docKeys } from "../docs/queries";
 import { applyDocFolderUpdated, applyDocUpdated } from "../docs/realtime";
 
@@ -1168,7 +1169,10 @@ export function useRealtimeSync(
         // an issue.
         invalidateCollaborationQueries(qc, wsId);
         // The latest run may have failed or recovered without an issue status change.
-        markForCoalescedRefresh(qc, wsId, [{ queryKey: deliveryKeys.list(wsId) }]);
+        markForCoalescedRefresh(qc, wsId, [
+          { queryKey: deliveryKeys.list(wsId) },
+          { queryKey: workbenchKeys.all(wsId) },
+        ]);
         // Comment trigger previews answer "who would a send wake right
         // now" — the pending-task dedup guard makes that answer
         // queue-dependent, so any task lifecycle change must refresh an

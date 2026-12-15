@@ -2149,6 +2149,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// this project's human lead" and a machine credential must not
 					// borrow its owner's lead row to satisfy that.
 					r.Get("/delivery-packages", h.ListDeliveryPackages)
+					r.With(handler.RequireHumanActor).Get("/workbench", h.ListWorkbench)
 					r.With(handler.RequireHumanActor).Patch("/delivery-packages/{projectId}", h.UpdateDeliveryPackage)
 					r.Get("/members", h.ListMembersWithUser)
 					// Paid-feature states for read-only and upgrade UI; the

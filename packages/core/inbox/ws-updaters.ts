@@ -1,3 +1,5 @@
+import { markForCoalescedRefresh } from "../realtime/coalesced-refresh";
+import { workbenchKeys } from "../workbench/keys";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { inboxKeys, mapArchivedInboxCache, type ArchivedInboxCache } from "./queries";
 import { useInboxSelectionStore } from "./selection-store";
@@ -257,6 +259,7 @@ export function cancelInboxLists(qc: QueryClient, wsId: string): boolean {
 // (`useTabPresentation`) — so a return reuses it and refetches only while it
 // is still marked invalidated.
 export async function onInboxInvalidate(qc: QueryClient, wsId: string) {
+  markForCoalescedRefresh(qc, wsId, [{ queryKey: workbenchKeys.all(wsId) }]);
   await refreshInboxQuery(qc, inboxKeys.all(wsId));
 }
 
