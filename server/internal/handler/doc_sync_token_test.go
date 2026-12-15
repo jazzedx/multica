@@ -6,19 +6,21 @@ import (
 	"testing"
 )
 
-func TestMcpAdapterOfReportsOnlyBuiltInAdapters(t *testing.T) {
+func TestMcpLabelsReportOnlyBuiltInAdapters(t *testing.T) {
 	cases := map[string]string{
 		`{"type":"relay-adapter","adapter":"confluence"}`: "confluence",
 		`{"type":"relay-adapter","adapter":"ones-wiki"}`:  "ones-wiki",
 		`{"type":"relay-adapter","adapter":"sonarqube"}`:  "sonarqube",
 		`{"type":"relay-adapter","adapter":"unknown"}`:    "",
 		`{"type":"http","url":"https://example.test"}`:    "",
+		`{"type":"relay-adapter","adapter":42}`:           "",
+		`{"type":"http","adapter":"ones"}`:                "",
 		`{"type":"relay-adapter"}`:                        "",
 		`not json`:                                        "",
 	}
 	for config, want := range cases {
-		if got := mcpAdapterOf(json.RawMessage(config)); got != want {
-			t.Fatalf("mcpAdapterOf(%s) = %q, want %q", config, got, want)
+		if _, got := mcpLabelsOf(json.RawMessage(config)); got != want {
+			t.Fatalf("adapter for %s = %q, want %q", config, got, want)
 		}
 	}
 }
