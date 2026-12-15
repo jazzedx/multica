@@ -438,7 +438,7 @@ export function DocSyncDialog({
                     active
                       ? "flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-1 text-caption font-medium text-primary"
                       : done
-                        ? "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-caption text-foreground/80 hover:bg-accent"
+                        ? "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-caption text-foreground hover:bg-accent"
                         : "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-caption text-muted-foreground disabled:opacity-60"
                   }
                 >
@@ -642,8 +642,8 @@ export function DocSyncDialog({
                       : t(($) => $.sync.verify)}
                   </Button>
                   {connected && (
-                    <span className="flex items-center gap-1.5 text-caption text-foreground/80">
-                      <CircleCheckIcon className="size-3.5 text-emerald-600" />
+                    <span className="flex items-center gap-1.5 text-caption text-foreground">
+                      <CircleCheckIcon className="size-3.5 text-success" />
                       {t(($) => $.sync.connected_as, {
                         account: spacesQuery.data?.account || "—",
                       })}

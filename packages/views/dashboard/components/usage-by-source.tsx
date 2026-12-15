@@ -37,7 +37,7 @@ function ShareBar({ share, className }: { share: number; className: string }) {
   return (
     <div className="relative h-2 overflow-hidden rounded-full bg-muted">
       <div
-        className={`h-full rounded-full transition-[width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${className}`}
+        className={`h-full rounded-full transition-[width] duration-200 ease-ui-out motion-reduce:transition-none ${className}`}
         style={{ width: `${share * 100}%` }}
       />
     </div>
@@ -156,7 +156,7 @@ export function UsageBySource({
                       <ChevronRight
                         aria-hidden="true"
                         className={cn(
-                          "size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                          "size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ease-ui-out motion-reduce:transition-none",
                           open && "rotate-90",
                         )}
                       />

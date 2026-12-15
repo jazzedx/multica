@@ -120,7 +120,7 @@ export function TaskBoardView({
       <div
         className={cn(
           taskBoardRail,
-          "space-y-3 pb-5 pt-5 transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+          "space-y-3 pb-5 pt-5 transition-opacity duration-150 ease-ui-out motion-reduce:transition-none",
           isPlaceholder && "opacity-60",
         )}
       >
