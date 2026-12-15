@@ -184,8 +184,56 @@ func readKBSyncArgs(body io.Reader, length int64) (kbSyncArgs, error) {
 	return args, nil
 }
 
-// kbSyncGet fetches one JSON object from the upstream site.
+// kbSyncAttempts bounds how often one read is tried. Every sync read is an
+// idempotent GET, and ONES (or the gateway in front of it) answers a heavy
+// tree read with a transient 5xx often enough that one failure must not end a
+// run: a retried read is what turns "同步失败" into a slow success.
+const kbSyncAttempts = 3
+
+// kbSyncRetryable reports whether a failed read is worth repeating.
+func kbSyncRetryable(err error) bool {
+	if errors.Is(err, errUpstream) {
+		return true
+	}
+	var upstream *relayUpstreamStatus
+	if errors.As(err, &upstream) {
+		return upstream.status == http.StatusTooManyRequests || upstream.status >= http.StatusInternalServerError
+	}
+	return false
+}
+
+// kbSyncRetryDelay spaces the attempts far enough apart for a throttled
+// upstream to recover, without outliving the call's timeout.
+func kbSyncRetryDelay(attempt int) time.Duration {
+	return time.Duration(attempt) * 400 * time.Millisecond
+}
+
+// kbSyncGet fetches one JSON object from the upstream site, retrying a read
+// that fails transiently.
 func kbSyncGet(ctx context.Context, client *http.Client, base, path string, cred kbSyncCredential) (map[string]any, error) {
+	var lastErr error
+	for attempt := 1; attempt <= kbSyncAttempts; attempt++ {
+		reply, err := kbSyncGetOnce(ctx, client, base, path, cred)
+		if err == nil {
+			return reply, nil
+		}
+		lastErr = err
+		if attempt == kbSyncAttempts || !kbSyncRetryable(err) {
+			break
+		}
+		timer := time.NewTimer(kbSyncRetryDelay(attempt))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, errUpstream
+		case <-timer.C:
+		}
+	}
+	return nil, lastErr
+}
+
+// kbSyncGetOnce performs one JSON read.
+func kbSyncGetOnce(ctx context.Context, client *http.Client, base, path string, cred kbSyncCredential) (map[string]any, error) {
 	authorization := cred.bearer
 	if authorization == "" {
 		authorization = cred.basic()
@@ -213,7 +261,10 @@ func kbSyncGet(ctx context.Context, client *http.Client, base, path string, cred
 		return nil, errUnauthorized
 	}
 	if response.StatusCode != http.StatusOK {
-		return nil, &relayUpstreamStatus{status: http.StatusBadGateway}
+		// Throttling and upstream failures keep their status so the caller can
+		// tell a rate limit from a broken site; anything else is reported as a
+		// bad gateway, never as the station's own 400/403 rejection.
+		return nil, &relayUpstreamStatus{status: kbSyncUpstreamStatus(response.StatusCode)}
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, kbSyncReplyBytes+1))
 	if err != nil || len(raw) > kbSyncReplyBytes {
@@ -224,6 +275,19 @@ func kbSyncGet(ctx context.Context, client *http.Client, base, path string, cred
 		return nil, errUpstream
 	}
 	return kbSyncEnvelope(reply)
+}
+
+// kbSyncUpstreamStatus keeps the upstream status when it means something the
+// caller acts on, and collapses everything else to a bad gateway.
+func kbSyncUpstreamStatus(status int) int {
+	switch {
+	case status == http.StatusTooManyRequests:
+		return http.StatusTooManyRequests
+	case status >= http.StatusInternalServerError:
+		return status
+	default:
+		return http.StatusBadGateway
+	}
 }
 
 // kbSyncEnvelope unwraps the {"result":"SUCCESS","data":{...}} wrapper ONES

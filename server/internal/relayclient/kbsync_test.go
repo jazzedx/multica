@@ -267,3 +267,68 @@ func TestOnesKBSyncReportsARefusedRead(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A read that fails transiently must be retried, not reported as a sync
+// failure: ONES and the gateway in front of it answer a heavy read with a 5xx
+// or a 429 often enough that one attempt is not evidence the site is down.
+func TestKBSyncGetRetriesTransientUpstreamFailures(t *testing.T) {
+	var attempts []int
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts = append(attempts, len(attempts)+1)
+		if len(attempts) < 3 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		io.WriteString(w, `{"result":"SUCCESS","data":{"spaces":[]}}`)
+	}))
+	defer server.Close()
+	data, err := kbSyncGet(context.Background(), server.Client(), server.URL, "/openapi/v2/wiki/spaces", kbSyncCredential{bearer: "k"})
+	if err != nil {
+		t.Fatalf("a transient 502 ended the read: %v", err)
+	}
+	if len(attempts) != 3 {
+		t.Fatalf("attempts = %d, want 3", len(attempts))
+	}
+	if _, ok := data["spaces"]; !ok {
+		t.Fatalf("reply = %+v", data)
+	}
+}
+
+func TestKBSyncGetReportsTheUpstreamStatus(t *testing.T) {
+	cases := []struct {
+		status int
+		want   int
+	}{
+		{http.StatusTooManyRequests, http.StatusTooManyRequests},
+		{http.StatusInternalServerError, http.StatusInternalServerError},
+		{http.StatusGatewayTimeout, http.StatusGatewayTimeout},
+		{http.StatusNotFound, http.StatusBadGateway},
+		{http.StatusBadRequest, http.StatusBadGateway},
+	}
+	for _, test := range cases {
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(test.status)
+		}))
+		_, err := kbSyncGetOnce(context.Background(), server.Client(), server.URL, "/openapi/v2/wiki/spaces", kbSyncCredential{bearer: "k"})
+		server.Close()
+		var upstream *relayUpstreamStatus
+		if !errors.As(err, &upstream) || upstream.status != test.want {
+			t.Fatalf("upstream %d: err = %v, want relayUpstreamStatus %d", test.status, err, test.want)
+		}
+	}
+}
+
+func TestKBSyncGetDoesNotRetryARejectedCredential(t *testing.T) {
+	calls := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	if _, err := kbSyncGet(context.Background(), server.Client(), server.URL, "/openapi/v2/wiki/spaces", kbSyncCredential{bearer: "k"}); !errors.Is(err, errUnauthorized) {
+		t.Fatalf("err = %v, want errUnauthorized", err)
+	}
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1", calls)
+	}
+}

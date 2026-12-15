@@ -104,7 +104,9 @@ export function docSyncSpacesOptions(
   });
 }
 
-/** One remote space's page tree, read after the picker chooses a space. */
+/** One remote space's page tree, read after the picker chooses a space. A
+ *  space's home page is the container every other page hangs from, so it is
+ *  read as the root: the picker lists the pages that can actually be mirrored. */
 export function docSyncRemoteTreeOptions(
   wsId: string,
   provider: DocSyncProvider,
@@ -112,6 +114,7 @@ export function docSyncRemoteTreeOptions(
   spaceId: string,
   token = "",
   team = "",
+  rootId = "",
 ) {
   return queryOptions({
     queryKey: [
@@ -120,11 +123,12 @@ export function docSyncRemoteTreeOptions(
       provider,
       mcpServerId,
       spaceId,
+      rootId,
       token,
       team,
     ] as const,
     queryFn: () =>
-      api.listDocSyncRemoteTree({ provider, mcpServerId, spaceId, token, team }),
+      api.listDocSyncRemoteTree({ provider, mcpServerId, spaceId, rootId, token, team }),
     enabled: mcpServerId !== "" && spaceId !== "" && token !== "",
     retry: false,
     staleTime: 5 * 60 * 1000,

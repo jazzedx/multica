@@ -1184,6 +1184,12 @@ func (c *docSyncClient) Read(ctx context.Context, provider kbsync.Provider, acti
 		return nil, fmt.Errorf("%w: 中转站需要升级到支持同步的版本（站端拒绝 %s 读取）", kbsync.ErrCapability, action)
 	case res.StatusCode == http.StatusUnauthorized:
 		return nil, errors.New("外部知识库拒绝了这组凭据，请检查个人访问令牌或域账号")
+	case res.StatusCode == http.StatusTooManyRequests:
+		return nil, errors.New("外部知识库限流了这次读取（HTTP 429），请稍后重试")
+	case res.StatusCode == http.StatusGatewayTimeout:
+		return nil, errors.New("外部知识库响应超时（HTTP 504），请稍后重试")
+	case res.StatusCode >= 500:
+		return nil, fmt.Errorf("外部知识库暂时不可用（HTTP %d），请稍后重试", res.StatusCode)
 	case res.StatusCode < 200 || res.StatusCode >= 300:
 		return nil, fmt.Errorf("中转站读取外部知识库失败（HTTP %d）", res.StatusCode)
 	}

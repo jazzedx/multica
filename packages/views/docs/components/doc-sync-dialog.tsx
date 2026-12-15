@@ -40,6 +40,12 @@ import type {
   DocSyncSource,
 } from "@multica/core/types";
 import { useT } from "../../i18n";
+import {
+  buildRemoteTree,
+  initiallyExpandedRows,
+  remoteSubtreeIds,
+  visibleRemoteRows,
+} from "./doc-sync-tree";
 
 const NO_FOLDER = "root";
 const NO_SERVER = "";
@@ -125,15 +131,23 @@ export function DocSyncDialog({
     ...docSyncSpacesOptions(wsId, provider, mcpServerId, submittedToken, submittedTeam),
     enabled: open && mcpServerId !== "" && submittedToken !== "",
   });
-  const treeQuery = useQuery({
-    ...docSyncRemoteTreeOptions(wsId, provider, mcpServerId, spaceId, submittedToken, submittedTeam),
-    enabled: open && spaceId !== "" && mcpServerId !== "" && submittedToken !== "",
-  });
-
   const selectedSpace = useMemo(
     () => (spacesQuery.data?.spaces ?? []).find((space) => space.id === spaceId) ?? null,
     [spacesQuery.data, spaceId],
   );
+
+  const treeQuery = useQuery({
+    ...docSyncRemoteTreeOptions(
+      wsId,
+      provider,
+      mcpServerId,
+      spaceId,
+      submittedToken,
+      submittedTeam,
+      selectedSpace?.rootId ?? "",
+    ),
+    enabled: open && spaceId !== "" && mcpServerId !== "" && submittedToken !== "",
+  });
 
   const folderItems = useMemo(() => {
     const folders = tree.data?.folders ?? [];
@@ -227,45 +241,27 @@ export function DocSyncDialog({
   }, [open, selectedSpace, nameEdited]);
 
   const nodes = useMemo(() => treeQuery.data ?? [], [treeQuery.data]);
-  const { childMap, roots } = useMemo(() => {
-    const byParent = new Map<string, DocSyncRemoteNode[]>();
-    const ids = new Set(nodes.map((node) => node.id));
-    const children = new Map<string, DocSyncRemoteNode[]>();
-    const level0: DocSyncRemoteNode[] = [];
-    for (const node of nodes) {
-      if (node.parentId && ids.has(node.parentId)) {
-        const list = children.get(node.parentId) ?? [];
-        list.push(node);
-        children.set(node.parentId, list);
-      } else {
-        level0.push(node);
-      }
-    }
-    return { childMap: byParent, roots: level0 };
-  }, [nodes]);
-
-  const visibleRows = useMemo(() => {
-    const rows: { node: DocSyncRemoteNode; depth: number }[] = [];
-    const walk = (list: DocSyncRemoteNode[], depth: number) => {
-      for (const node of list) {
-        rows.push({ node, depth });
-        if (expanded.has(node.id)) walk(childMap.get(node.id) ?? [], depth + 1);
-      }
-    };
-    walk(roots, 0);
-    return rows;
-  }, [roots, childMap, expanded]);
+  const { childMap, roots } = useMemo(() => buildRemoteTree(nodes), [nodes]);
+  const visibleRows = useMemo(
+    () => visibleRemoteRows(roots, childMap, expanded),
+    [roots, childMap, expanded],
+  );
+  // A tree that arrives fully collapsed reads as "no pages": open every page
+  // that has children once, per space, and leave later toggles alone.
+  const openedFor = useRef("");
+  useEffect(() => {
+    if (!spaceId || treeQuery.data === undefined || openedFor.current === spaceId) return;
+    openedFor.current = spaceId;
+    setExpanded(new Set(initiallyExpandedRows(roots, childMap)));
+  }, [spaceId, treeQuery.data, childMap]);
+  useEffect(() => {
+    if (!spaceId) openedFor.current = "";
+  }, [spaceId]);
 
   const toggleNode = (node: DocSyncRemoteNode, checked: boolean) => {
     setSelection((previous) => {
       const next = new Set(previous);
-      const ids = new Set<string>();
-      const walk = (current: DocSyncRemoteNode) => {
-        ids.add(current.id);
-        for (const child of childMap.get(current.id) ?? []) walk(child);
-      };
-      walk(node);
-      for (const id of ids) {
+      for (const id of remoteSubtreeIds(node, childMap)) {
         if (checked) next.add(id);
         else next.delete(id);
       }
@@ -379,12 +375,12 @@ export function DocSyncDialog({
 
         <div className="min-h-[320px] flex-1 overflow-y-auto px-5 py-4">
           {step === "connect" && (
-            <div className="space-y-4">
+            <div className="space-y-5">
               <p className="text-caption leading-relaxed text-muted-foreground">
                 {t(($) => $.sync.connect_hint)}
               </p>
-              <div className="space-y-1.5">
-                <span className="text-caption text-muted-foreground">
+              <div className="space-y-2">
+                <span className="block text-caption text-muted-foreground">
                   {t(($) => $.sync.provider)}
                 </span>
                 <div className="grid grid-cols-2 gap-2">
@@ -410,8 +406,8 @@ export function DocSyncDialog({
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <span className="text-caption text-muted-foreground">
+              <div className="space-y-2">
+                <span className="block text-caption text-muted-foreground">
                   {t(($) => $.sync.mcp_server)}
                 </span>
                 <Select
@@ -452,8 +448,8 @@ export function DocSyncDialog({
               )}
 
               {mcpServerId !== NO_SERVER && (
-                <div className="space-y-2">
-                  <label className="block space-y-1.5">
+                <div className="space-y-3">
+                  <label className="block space-y-2">
                     <span className="text-caption text-muted-foreground">
                       {t(($) => $.sync.token)}
                     </span>
@@ -473,8 +469,8 @@ export function DocSyncDialog({
                     {t(($) => $.sync.token_hint)}
                   </p>
                   {provider === "ones" && (
-                    <div className="space-y-1.5">
-                      <span className="text-caption text-muted-foreground">
+                    <div className="space-y-2">
+                      <span className="block text-caption text-muted-foreground">
                         {t(($) => $.sync.team)}
                       </span>
                       {teams.length > 0 ? (
@@ -736,9 +732,9 @@ export function DocSyncDialog({
                   );
                 })}
               </div>
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <label className="block space-y-1">
-                  <span className="text-caption text-muted-foreground">
+              <div className="grid grid-cols-2 gap-3 pt-2">
+                <label className="block space-y-1.5">
+                  <span className="block text-caption text-muted-foreground">
                     {t(($) => $.sync.name)}
                   </span>
                   <Input
@@ -751,8 +747,8 @@ export function DocSyncDialog({
                     }}
                   />
                 </label>
-                <div className="space-y-1">
-                  <span className="text-caption text-muted-foreground">
+                <div className="space-y-1.5">
+                  <span className="block text-caption text-muted-foreground">
                     {t(($) => $.sync.target)}
                   </span>
                   <Select
