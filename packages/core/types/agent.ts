@@ -1378,82 +1378,73 @@ export interface DashboardFailureByAgent {
   task_count: number;
 }
 
-/**
- * One member's output inside a workload window.
- *
- * Attribution is the person a task answers to (`issue.requester_user_id`), not
- * the agent that executed it: the board measures who drove the pipeline. A run
- * whose task has no requesting member belongs to nobody and is absent from
- * every row rather than being folded onto whoever triggered it.
- *
- * Every metric is a count of rows that exist. A member with no activity still
- * appears with zeros — the roster is not a leaderboard of whoever happened to
- * run this week.
- */
-export interface DashboardWorkloadPerson {
+/** Spend is the provider-reported share only. Absent coverage means unknown. */
+export interface DashboardWorkloadCost {
+  tokens: number;
+  cost_usd_ticks: number;
+  priced_records?: number;
+  unpriced_records?: number;
+  unpriced_tokens?: number;
+  failed_tokens?: number;
+  failed_priced_records?: number;
+  failed_cost_usd_ticks?: number;
+}
+
+export interface DashboardWorkloadProject extends DashboardWorkloadCost {
+  project_id: string | null;
+  name: string;
+}
+
+export interface DashboardWorkloadMeasures extends DashboardWorkloadCost {
+  /** Newly requested tasks and their state at the cutoff. */
+  issues_created: number;
+  issues_done: number;
+  issues_active: number;
+  /** Distinct deliveries, including older tasks and tasks later reopened. */
+  issues_completed?: number;
+  issues_carried?: number;
+  issues_reopened?: number;
+  review_returns?: number;
+  issues_assigned: number;
+  comments: number;
+  runs: number;
+  runs_failed: number;
+  runs_succeeded?: number;
+  runs_cancelled?: number;
+  runs_queued?: number;
+  runs_running?: number;
+  runs_timed?: number;
+  runs_unreported?: number;
+  run_seconds: number;
+  prs_merged: number;
+  additions: number;
+  deletions: number;
+}
+
+/** Requester, or direct human creator if no requester was recorded. */
+export interface DashboardWorkloadPerson extends DashboardWorkloadMeasures {
   member_id: string;
   user_id: string;
   name: string;
   avatar_url: string | null;
   role: string;
-  /** Tasks this member requested in the window, and how they stand now. */
-  issues_created: number;
-  issues_done: number;
-  issues_active: number;
-  /** Tasks assigned to this member as a human assignee in the window. */
-  issues_assigned: number;
-  /** Comments this member wrote anywhere in the workspace. */
-  comments: number;
-  /** Runs the member's tasks consumed and the distinct agents that ran them. */
-  runs: number;
-  runs_failed: number;
-  runs_succeeded?: number;
-  runs_cancelled?: number;
-  runs_queued?: number;
-  runs_running?: number;
   agents: number;
-  /** Wall-clock seconds the runs occupied. */
-  run_seconds: number;
-  tokens: number;
-  cost_usd_ticks: number;
-  /** Merged pull requests linked to the member's tasks, and their diff size. */
-  prs_merged: number;
-  additions: number;
-  deletions: number;
 }
 
-/** Workspace sums of the workload roster, as the server computes them. */
-export interface DashboardWorkloadTotals {
+/** Team totals include unattributed usage and count shared changes only once. */
+export interface DashboardWorkloadTotals extends DashboardWorkloadMeasures {
   members: number;
-  issues_created: number;
-  issues_done: number;
-  issues_active: number;
-  issues_assigned: number;
-  comments: number;
-  runs: number;
-  runs_failed: number;
-  runs_succeeded?: number;
-  runs_cancelled?: number;
-  runs_queued?: number;
-  runs_running?: number;
-  run_seconds: number;
-  tokens: number;
-  cost_usd_ticks: number;
-  prs_merged: number;
-  additions: number;
-  deletions: number;
 }
 
-/**
- * The workload window and roster. `from`/`to` are the RFC3339 bounds the
- * server actually applied, so a client labels the span it got rather than the
- * one it asked for (`days` echoes the day count).
- */
+/** The server returns the actual half-open window, clipped to generation time. */
 export interface DashboardWorkload {
   from: string;
   to: string;
+  generated_at?: string;
   days: number;
   people: DashboardWorkloadPerson[];
+  unattributed?: DashboardWorkloadMeasures;
+  projects?: DashboardWorkloadProject[];
   totals?: DashboardWorkloadTotals;
 }
 

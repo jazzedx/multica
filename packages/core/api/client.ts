@@ -3952,6 +3952,7 @@ export class ApiClient {
    * the values passed in.
    */
   async getDashboardWorkload(params: {
+    project_id?: string;
     days?: number;
     tz?: string;
     from?: string;
@@ -3962,6 +3963,7 @@ export class ApiClient {
     if (params.tz) search.set("tz", params.tz);
     if (params.from) search.set("from", params.from);
     if (params.to) search.set("to", params.to);
+    if (params.project_id) search.set("project_id", params.project_id);
     const res = await this.fetchRaw(`/api/dashboard/workload?${search}`, {
       extraHeaders: { "Content-Type": "application/json" },
     });

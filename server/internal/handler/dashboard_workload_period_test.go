@@ -1,0 +1,143 @@
+package handler
+
+import (
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/multica-ai/multica/server/internal/testutil"
+)
+
+func readWorkloadPeriod(t *testing.T, userID, project string) DashboardWorkloadResponse {
+	t.Helper()
+	path := "/api/dashboard/workload?from=2024-02-26T00:00:00Z&to=2024-03-04T00:00:00Z&tz=UTC"
+	if project != "" {
+		path += "&project_id=" + project
+	}
+	return testutil.Decode[DashboardWorkloadResponse](t, testHandler.GetDashboardWorkload, asUser(newRequest(http.MethodGet, path, nil), userID), http.StatusOK)
+}
+
+func TestWorkloadCalendarCutoff(t *testing.T) {
+	for _, dates := range [][2]string{
+		{"2024-03-10T08:00:00Z", "2024-03-11T07:00:00Z"},
+		{"2024-11-03T07:00:00Z", "2024-11-04T08:00:00Z"},
+	} {
+		req := newRequest("GET", "/api/dashboard/workload?from="+dates[0]+"&to="+dates[1], nil)
+		if _, _, days, ok := parseWorkloadWindow(req, "America/Los_Angeles"); !ok || days != 1 {
+			t.Fatalf("expected one local day %v, got %d %v", dates, days, ok)
+		}
+	}
+	now := pinDayWindowClock(t, time.Date(2024, 3, 1, 15, 0, 0, 0, time.UTC))
+	got := readWorkloadPeriod(t, testUserID, "")
+	if got.To != now.Format(time.RFC3339Nano) || got.GeneratedAt != got.To {
+		t.Fatalf("report includes future days: %s %s", got.To, got.GeneratedAt)
+	}
+	for _, q := range []string{"project_id=not-a-project", "from=2024-04-01T00:00:00Z&to=2024-04-02T00:00:00Z"} {
+		testutil.Call(t, testHandler.GetDashboardWorkload, newRequest("GET", "/api/dashboard/workload?"+q, nil)).Want(http.StatusBadRequest)
+	}
+}
+
+func TestWorkloadCohortsAttributionAndPrivacy(t *testing.T) {
+	createTestCustomStatus(t, "workload_shipped", "done")
+	project := newDeliveryProject(t, "Visible report", nil, "workspace")
+	other := newDeliveryMember(t, "member")
+	runtime := dbfx.Runtime(t, "Usage test")
+	agent := dbfx.Agent(t, "Task origin", runtime)
+	start := time.Date(2024, 2, 26, 0, 0, 0, 0, time.UTC)
+	stop := start.AddDate(0, 0, 7)
+	issue := func(title, status string, created time.Time, over testutil.Cols) string {
+		over["created_at"] = created
+		over["status"] = status
+		over["project_id"] = project
+		return dbfx.Issue(t, title, over)
+	}
+	transition := func(id, from, to string, at time.Time) {
+		dbfx.Insert(t, "activity_log", testutil.Cols{"workspace_id": testWorkspaceID, "issue_id": id, "action": "status_changed", "created_at": at, "details": `{"from":"` + from + `","to":"` + to + `"}`})
+	}
+	old := issue("Twice delivered", "workload_shipped", start.Add(-time.Hour), testutil.Cols{})
+	transition(old, "todo", "workload_shipped", start)
+	transition(old, "workload_shipped", "in_progress", start.Add(time.Hour))
+	transition(old, "in_progress", "workload_shipped", stop.Add(-time.Microsecond))
+	// A person created the next two issues directly. Today's status differs
+	// from the state at the cutoff, in both directions.
+	late := issue("Done afterwards", "done", start, testutil.Cols{})
+	transition(late, "todo", "done", stop)
+	early := issue("Born done", "in_progress", start, testutil.Cols{"requester_user_id": other})
+	transition(early, "done", "in_progress", stop.Add(time.Hour))
+	dbfx.Insert(t, "activity_log", testutil.Cols{"workspace_id": testWorkspaceID, "issue_id": old, "action": "issue_reviewed", "details": `{"decision":"return"}`, "created_at": start})
+	issue("No human requester", "done", start, testutil.Cols{"creator_type": "agent", "creator_id": agent})
+	issue("Later work", "done", stop, testutil.Cols{})
+	result := readWorkloadPeriod(t, testUserID, project)
+	total := result.Totals
+	if total.IssuesCreated != 3 || total.IssuesCompleted != 3 || total.IssuesCarried != 1 || total.IssuesDone != 2 || total.IssuesActive != 1 || total.IssuesReopened != 1 || total.ReviewReturns != 1 || total.Members != int64(len(result.People)) ||
+		result.Unattributed == nil || result.Unattributed.IssuesCompleted != 1 {
+		t.Fatalf("period totals %+v, unattributed %+v", total, result.Unattributed)
+	}
+	var seen int
+	for _, row := range result.People {
+		switch row.UserID {
+		case testUserID:
+			seen++
+			if row.IssuesCreated != 1 || row.IssuesDone != 0 || row.IssuesCarried != 1 || row.IssuesCompleted != 1 || row.IssuesActive != 1 || row.ReviewReturns != 1 {
+				t.Fatalf("direct work %+v", row)
+			}
+		case other:
+			seen++
+			if row.IssuesCreated != 1 || row.IssuesDone != 1 || row.IssuesCarried != 0 || row.IssuesCompleted != 1 {
+				t.Fatalf("requester %+v", row)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("missing roster entries")
+	}
+	secret := newDeliveryProject(t, "Private report", nil, "private")
+	addProjectMemberRow(t, secret, testUserID)
+	private := dbfx.Issue(t, "Secret", testutil.Cols{"project_id": secret, "status": "done", "created_at": start})
+	dbfx.Comment(t, private, "Hidden", testutil.Cols{"created_at": start})
+	task := dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": private, "created_at": start})
+	dbfx.Insert(t, "task_usage", testutil.Cols{"task_id": task, "provider": "test", "model": "qa", "created_at": start, "cost_usd_ticks": 100})
+	hidden := readWorkloadPeriod(t, other, secret)
+	if hidden.Totals.WorkloadMeasures != (WorkloadMeasures{}) || len(hidden.Projects) != 0 || hidden.Unattributed != nil {
+		t.Fatalf("private work counted: %+v", hidden)
+	}
+	visible := readWorkloadPeriod(t, testUserID, secret)
+	if visible.Totals.Comments != 1 || visible.Totals.IssuesCreated != 1 || visible.Totals.CostUsdTicks != 100 {
+		t.Fatalf("visibility removed access from the project member: %+v", visible)
+	}
+}
+
+func TestWorkloadCostsAndCoverage(t *testing.T) {
+	p := newDeliveryProject(t, "Cost report", nil, "workspace")
+	runtime := dbfx.Runtime(t, "Workload coverage")
+	agent := dbfx.Agent(t, "Workload coverage", runtime)
+	stamp := time.Date(2024, 2, 29, 12, 0, 0, 0, time.UTC)
+	id := dbfx.Issue(t, "Manual", testutil.Cols{"project_id": p, "created_at": stamp})
+	task := func(status string, created time.Time) string {
+		return dbfx.Task(t, agent, testutil.Cols{"issue_id": id, "runtime_id": runtime, "status": status, "created_at": created,
+			"started_at": created, "completed_at": created.Add(time.Minute)})
+	}
+	usage := func(taskID, model string, cost any) {
+		dbfx.Insert(t, "task_usage", testutil.Cols{"task_id": taskID, "provider": "test", "model": model, "created_at": stamp, "cost_usd_ticks": cost,
+			"input_tokens": 80, "output_tokens": 10, "cache_read_tokens": 5, "cache_write_tokens": 5})
+	}
+	failed := task("failed", stamp)
+	usage(failed, "priced", 1250000000)
+	usage(failed, "unknown", nil)
+	usage(task("completed", stamp), "free", 0)
+	usage(task("completed", stamp.AddDate(0, 0, -7)), "late report", 2500000000)
+	task("cancelled", stamp)
+	task("completed", time.Date(2024, 3, 3, 23, 59, 50, 0, time.UTC))
+	data := readWorkloadPeriod(t, testUserID, p)
+	total := data.Totals
+	cost := WorkloadCost{Tokens: 400, CostUsdTicks: 3750000000, PricedRecords: 3, UnpricedRecords: 1, UnpricedTokens: 100, FailedTokens: 200, FailedPricedRecords: 1, FailedCostUsdTicks: 1250000000}
+	if total.Runs != 4 || total.RunsRunning != 1 || total.RunsSucceeded != 1 || total.RunsUnreported != 1 || total.RunsTimed != 3 || total.RunSeconds != 180 || total.WorkloadCost != cost {
+		t.Fatalf("missing/late/zero-price records: %+v", total)
+	}
+	if len(data.Projects) != 1 || data.Projects[0].ProjectID == nil || *data.Projects[0].ProjectID != p || data.Projects[0].WorkloadCost != cost {
+		t.Fatalf("project spend: %+v", data.Projects)
+	}
+	if len(data.People) == 0 || data.People[0].UserID != testUserID || data.People[0].WorkloadCost != cost {
+		t.Fatal("member costs differ from project costs")
+	}
+}
