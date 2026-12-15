@@ -58,30 +58,57 @@ func (q *Queries) ListDeliveryPackagesByWorkspace(ctx context.Context, workspace
 }
 
 const listProjectDeliveryHealth = `-- name: ListProjectDeliveryHealth :many
-SELECT i.project_id,
-       count(DISTINCT i.id) FILTER (WHERE EXISTS (
-           SELECT 1 FROM issue_dependency d
-           JOIN issue dep ON dep.id = d.depends_on_issue_id
-           WHERE d.issue_id = i.id
-             AND d.type = 'blocked_by'
-             AND NOT (dep.status = ANY($1::text[]))
-       ))::bigint AS blocked_issue_count,
-       count(DISTINCT i.id) FILTER (WHERE EXISTS (
-           SELECT 1 FROM agent_task_queue q
-           WHERE q.issue_id = i.id
-             AND q.status = 'failed'
-             AND q.created_at >= COALESCE((
-                 SELECT max(q2.created_at) FROM agent_task_queue q2
-                 WHERE q2.issue_id = i.id AND q2.status <> 'failed'
-             ), '-infinity'::timestamptz)
-       ))::bigint AS failed_issue_count
-FROM issue i
-WHERE i.workspace_id = $2::uuid
-  AND i.project_id = ANY($3::uuid[])
-GROUP BY i.project_id
+WITH signals AS MATERIALIZED (
+    SELECT i.id, i.project_id, i.due_date, i.updated_at, i.number,
+           i.status = 'in_review' AS reviewing,
+           i.status = 'in_review' AND COALESCE(CASE
+               WHEN i.assignee_type = 'member' THEN i.assignee_id
+               ELSE COALESCE(i.requester_user_id,
+                             CASE WHEN i.creator_type = 'member' THEN i.creator_id END)
+           END = $1::uuid, false) AS mine,
+           (i.status = 'blocked' OR EXISTS (
+               SELECT 1 FROM effective_issue_blocker b
+               JOIN issue dep ON dep.id = b.blocker_issue_id AND dep.workspace_id = b.workspace_id
+               WHERE b.workspace_id = i.workspace_id AND b.issue_id = i.id
+                 AND NOT (dep.status = ANY($2::text[]))
+           ) OR EXISTS (
+               SELECT 1 FROM issue_dependency d
+               JOIN issue dep ON dep.id = d.depends_on_issue_id AND dep.workspace_id = i.workspace_id
+               WHERE d.issue_id = i.id AND d.type = 'blocked_by'
+                 AND NOT (dep.status = ANY($2::text[]))
+           )) AS blocked,
+           COALESCE(latest.status = 'failed', false) AS failed
+    FROM issue i
+    LEFT JOIN LATERAL (
+        SELECT q.status FROM agent_task_queue q
+        WHERE q.issue_id = i.id
+        ORDER BY q.created_at DESC, q.id DESC LIMIT 1
+    ) latest ON true
+    WHERE i.workspace_id = $3::uuid
+      AND i.project_id = ANY($4::uuid[])
+      AND NOT (i.status = ANY($2::text[]))
+), ranked AS (
+    SELECT DISTINCT ON (s.project_id) s.project_id, s.id,
+           count(*) FILTER (WHERE s.blocked) OVER w AS blocked_count,
+           count(*) FILTER (WHERE s.failed) OVER w AS failed_count,
+           count(*) FILTER (WHERE s.mine) OVER w AS mine_count,
+           CASE WHEN s.mine THEN 'mine' WHEN s.blocked THEN 'blocked'
+                WHEN s.failed THEN 'failed' WHEN s.reviewing THEN 'review'
+                ELSE 'follow' END AS kind
+    FROM signals s
+    WINDOW w AS (PARTITION BY s.project_id)
+    ORDER BY s.project_id, s.mine DESC NULLS LAST, s.blocked DESC,
+             s.failed DESC NULLS LAST, s.reviewing DESC, s.due_date, s.updated_at, s.number
+)
+SELECT i.project_id, r.blocked_count::bigint AS blocked_issue_count,
+       r.failed_count::bigint AS failed_issue_count,
+       r.mine_count::bigint AS awaiting_me, r.kind::text AS kind,
+       i.id, i.title, i.assignee_type, i.assignee_id
+FROM ranked r JOIN issue i ON i.id = r.id
 `
 
 type ListProjectDeliveryHealthParams struct {
+	ViewerID           pgtype.UUID   `json:"viewer_id"`
 	TerminalStatusKeys []string      `json:"terminal_status_keys"`
 	WorkspaceID        pgtype.UUID   `json:"workspace_id"`
 	ProjectIds         []pgtype.UUID `json:"project_ids"`
@@ -91,15 +118,23 @@ type ListProjectDeliveryHealthRow struct {
 	ProjectID         pgtype.UUID `json:"project_id"`
 	BlockedIssueCount int64       `json:"blocked_issue_count"`
 	FailedIssueCount  int64       `json:"failed_issue_count"`
+	AwaitingMe        int64       `json:"awaiting_me"`
+	Kind              string      `json:"kind"`
+	ID                pgtype.UUID `json:"id"`
+	Title             string      `json:"title"`
+	AssigneeType      pgtype.Text `json:"assignee_type"`
+	AssigneeID        pgtype.UUID `json:"assignee_id"`
 }
 
-// 每个项目「有没有被阻塞的任务」「有没有失败的运行」，只用来点指标的警示灯。
-//
-// 阻塞取 issue_dependency(type='blocked_by') 指向的那条依赖还没进终态；
-// 失败只认最近一次运行失败——一次失败后重跑成功，历史不算问题，所以拿
-// 「最近一次非 failed 运行的时间」当水位。两者都只读行、不写。
+// One actionable task per visible project. Explicit human assignments take
+// precedence over requesters. Only the latest run on an open issue can fail.
 func (q *Queries) ListProjectDeliveryHealth(ctx context.Context, arg ListProjectDeliveryHealthParams) ([]ListProjectDeliveryHealthRow, error) {
-	rows, err := q.db.Query(ctx, listProjectDeliveryHealth, arg.TerminalStatusKeys, arg.WorkspaceID, arg.ProjectIds)
+	rows, err := q.db.Query(ctx, listProjectDeliveryHealth,
+		arg.ViewerID,
+		arg.TerminalStatusKeys,
+		arg.WorkspaceID,
+		arg.ProjectIds,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +142,17 @@ func (q *Queries) ListProjectDeliveryHealth(ctx context.Context, arg ListProject
 	items := []ListProjectDeliveryHealthRow{}
 	for rows.Next() {
 		var i ListProjectDeliveryHealthRow
-		if err := rows.Scan(&i.ProjectID, &i.BlockedIssueCount, &i.FailedIssueCount); err != nil {
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.BlockedIssueCount,
+			&i.FailedIssueCount,
+			&i.AwaitingMe,
+			&i.Kind,
+			&i.ID,
+			&i.Title,
+			&i.AssigneeType,
+			&i.AssigneeID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

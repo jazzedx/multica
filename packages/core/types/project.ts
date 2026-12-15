@@ -235,7 +235,18 @@ export interface DeliveryFields {
  * holds carries no project_id, so it cannot be derived per row without one
  * request per project.
  */
+export interface DeliveryAction {
+  id: string;
+  title: string;
+  kind: "mine" | "blocked" | "failed" | "review" | "follow";
+  assignee_type: "member" | "agent" | "squad" | null;
+  assignee_id: string | null;
+}
+
 export interface DeliveryHealth {
+  unavailable?: boolean;
+  awaiting_me?: number;
+  next?: DeliveryAction;
   failed_issues: number;
   blocked_issues: number;
 }

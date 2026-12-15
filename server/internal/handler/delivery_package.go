@@ -38,14 +38,22 @@ type DeliveryPackageResponse struct {
 	UpdatedAt        string `json:"updated_at"`
 }
 
-// ProjectDeliveryHealth is what the delivery board's KPI cells need to know
-// about the tasks under a project. It is computed on the server because the
-// client's collaboration snapshot carries no project_id, so "does this project
-// have a blocked or failed task" cannot be answered a row at a time without
-// one request per project.
+// ProjectDeliveryAction points at an open issue in a project the viewer can read.
+type ProjectDeliveryAction struct {
+	ID           string  `json:"id"`
+	Title        string  `json:"title"`
+	Kind         string  `json:"kind"`
+	AssigneeType *string `json:"assignee_type"`
+	AssigneeID   *string `json:"assignee_id"`
+}
+
+// ProjectDeliveryHealth distinguishes a failed read from a healthy project.
 type ProjectDeliveryHealth struct {
-	FailedIssues  int64 `json:"failed_issues"`
-	BlockedIssues int64 `json:"blocked_issues"`
+	Unavailable   bool                   `json:"unavailable,omitempty"`
+	AwaitingMe    int64                  `json:"awaiting_me"`
+	Next          *ProjectDeliveryAction `json:"next,omitempty"`
+	FailedIssues  int64                  `json:"failed_issues"`
+	BlockedIssues int64                  `json:"blocked_issues"`
 }
 
 // DeliveryRowResponse mirrors GET /api/projects' ProjectResponse under
@@ -93,13 +101,10 @@ func canEditDelivery(member db.Member, project ProjectResponse) bool {
 		project.LeadID != nil && *project.LeadID == uuidToString(member.UserID)
 }
 
-// loadDeliveryHealthMap returns per-project task health keyed by project id. A
-// failed read leaves the map empty so the board still renders; an empty map
-// reads as "no failed and no blocked issues", which is the pre-existing state
-// for a project with no task history.
+// Health is read once for all visible projects. A failed read is not a zero.
 func (h *Handler) loadDeliveryHealthMap(
 	ctx context.Context,
-	workspaceID pgtype.UUID,
+	workspaceID, viewerID pgtype.UUID,
 	projectIDs []pgtype.UUID,
 ) map[string]ProjectDeliveryHealth {
 	out := make(map[string]ProjectDeliveryHealth, len(projectIDs))
@@ -108,6 +113,7 @@ func (h *Handler) loadDeliveryHealthMap(
 	}
 	keys := h.projectStatusKeySets(ctx, workspaceID)
 	rows, err := h.Queries.ListProjectDeliveryHealth(ctx, db.ListProjectDeliveryHealthParams{
+		ViewerID:           viewerID,
 		WorkspaceID:        workspaceID,
 		ProjectIds:         projectIDs,
 		TerminalStatusKeys: keys.terminal,
@@ -115,10 +121,16 @@ func (h *Handler) loadDeliveryHealthMap(
 	if err != nil {
 		slog.Warn("load project delivery health failed",
 			"workspace_id", uuidToString(workspaceID), "error", err)
+		for _, id := range projectIDs {
+			out[uuidToString(id)] = ProjectDeliveryHealth{Unavailable: true}
+		}
 		return out
 	}
 	for _, row := range rows {
 		out[uuidToString(row.ProjectID)] = ProjectDeliveryHealth{
+			AwaitingMe: row.AwaitingMe,
+			Next: &ProjectDeliveryAction{ID: uuidToString(row.ID), Title: row.Title, Kind: row.Kind,
+				AssigneeType: textToPtr(row.AssigneeType), AssigneeID: uuidToPtr(row.AssigneeID)},
 			FailedIssues:  row.FailedIssueCount,
 			BlockedIssues: row.BlockedIssueCount,
 		}
@@ -171,7 +183,7 @@ func (h *Handler) ListDeliveryPackages(w http.ResponseWriter, r *http.Request) {
 		}
 		projectIDs = append(projectIDs, id)
 	}
-	health := h.loadDeliveryHealthMap(r.Context(), wsUUID, projectIDs)
+	health := h.loadDeliveryHealthMap(r.Context(), wsUUID, member.UserID, projectIDs)
 
 	items := make([]DeliveryRowResponse, 0, len(resp))
 	for _, pr := range resp {
@@ -261,7 +273,7 @@ func (h *Handler) UpdateDeliveryPackage(w http.ResponseWriter, r *http.Request) 
 		Delivery: deliveryPackageToResponse(pkg),
 		CanEdit:  true,
 	}
-	if health, found := h.loadDeliveryHealthMap(r.Context(), wsUUID, []pgtype.UUID{project.ID})[projectResp.ID]; found {
+	if health, found := h.loadDeliveryHealthMap(r.Context(), wsUUID, member.UserID, []pgtype.UUID{project.ID})[projectResp.ID]; found {
 		row.Health = health
 	}
 	writeJSON(w, http.StatusOK, row)

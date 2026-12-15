@@ -249,6 +249,7 @@ export type {
   CreateProjectRequest,
   UpdateProjectRequest,
   ListProjectsResponse,
+  DeliveryAction,
   DeliveryBoardCategory,
   DeliveryFields,
   DeliveryHealth,
