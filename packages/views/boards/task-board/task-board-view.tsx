@@ -9,7 +9,9 @@ import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
 import { projectListOptions } from "@multica/core/projects/queries";
-import { issueListOptions } from "@multica/core/issues/queries";
+import { useWorkspacePaths } from "@multica/core/paths";
+import { AppLink } from "../../navigation";
+import { deliveryBoardSearch } from "../board-views";
 import type { IssueWorkflow } from "@multica/core/types";
 import type { CollaborationIndex } from "../boards-model";
 import { CollectionPageState } from "../../layout/collection-page";
@@ -25,7 +27,7 @@ import { buildTaskRows } from "../boards-model";
 import {
   workflowScopeFromParam,
   workflowScopeToParam,
-  type IssueProjectLookup,
+  filterWorkflowRows,
   type WorkflowScope,
 } from "./task-board-scope";
 import type { CollaborationWindow } from "@multica/core/collaboration";
@@ -59,28 +61,21 @@ export function TaskBoardView({
   const wsId = useWorkspaceId() ?? "";
   const workflowsQuery = useQuery({ ...issueWorkflowListOptions(wsId), enabled: !!wsId });
   const projectsQuery = useQuery({ ...projectListOptions(wsId), enabled: !!wsId });
-  const issuesQuery = useQuery({
-    ...issueListOptions(wsId, { sort_by: "updated_at", sort_direction: "desc" }),
-    enabled: !!wsId,
-  });
-
   const workflows = workflowsQuery.data;
   const projects = projectsQuery.data;
-
-  const projectIdOf = useMemo((): IssueProjectLookup => {
-    const map = new Map<string, string | null>();
-    for (const issue of issuesQuery.data ?? []) {
-      map.set(issue.id, issue.project_id ?? null);
-    }
-    return (issueId) => map.get(issueId) ?? null;
-  }, [issuesQuery.data]);
+  const paths = useWorkspacePaths();
+  const rows = useMemo(() => (index ? buildTaskRows(index) : []), [index]);
+  const scopedTasks = useMemo(
+    () => filterWorkflowRows(rows, workflowScope, workflows, projects),
+    [rows, workflowScope, workflows, projects],
+  );
 
   const openFromIssueId = useCallback(
     (issueId: string) => {
       if (!index) return;
       const issue = index.issueById.get(issueId);
       if (!issue) return;
-      const row = buildTaskRows(index).find((r) => r.id === issueId) ?? null;
+      const row = rows.find((r) => r.id === issueId) ?? null;
       onDetailEntry({
         issueId: issue.id,
         identifier: issue.identifier,
@@ -90,7 +85,7 @@ export function TaskBoardView({
         row,
       });
     },
-    [index, onDetailEntry],
+    [index, onDetailEntry, rows],
   );
 
   if (queryError) {
@@ -118,7 +113,7 @@ export function TaskBoardView({
     );
   }
 
-  const taskBoardRail = "mx-auto w-full max-w-[1600px] px-5";
+  const taskBoardRail = "@container mx-auto w-full max-w-[1600px] px-3 sm:px-5";
 
   return (
     <>
@@ -129,6 +124,27 @@ export function TaskBoardView({
           isPlaceholder && "opacity-60",
         )}
       >
+        <TaskMineSection rows={rows} projects={projects} onOpenEntry={onDetailEntry} />
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-2">
+          <h2 className="text-title-sm font-semibold">{t(($) => $.workbench.collaboration)}</h2>
+          <AppLink
+            href={paths.issues()}
+            className="ml-auto text-caption font-medium text-brand hover:underline"
+          >
+            {t(($) => $.workbench.all_issues)}
+          </AppLink>
+          <AppLink
+            href={paths.boards() + deliveryBoardSearch()}
+            className="text-caption font-medium text-brand hover:underline"
+          >
+            {t(($) => $.delivery.title)}
+          </AppLink>
+        </div>
+        {index.snapshot.truncated ? (
+          <p className="text-caption text-warning" role="status">
+            {t(($) => $.truncated)}
+          </p>
+        ) : null}
         <div className="overflow-hidden rounded-xl border bg-card px-3 py-2.5">
           <TaskBoardToolbar
             workflows={workflows}
@@ -138,27 +154,18 @@ export function TaskBoardView({
             onWindowHoursChange={onWindowHoursChange}
           />
         </div>
-        <TaskMineSection
-          index={index}
-          issues={issuesQuery.data ?? []}
-          nowIso={nowIso}
-          onOpenEntry={onDetailEntry}
-        />
-        <TaskKpiStrip
-          index={index}
-          scope={workflowScope}
-          workflows={workflows}
-          projects={projects}
-          projectIdOf={projectIdOf}
-          nowIso={nowIso}
-        />
+        {projectsQuery.isError || workflowsQuery.isError ? (
+          <p role="alert" className="text-caption text-warning">
+            {t(($) => $.workbench.workflow_error)}
+          </p>
+        ) : null}
+        <TaskKpiStrip index={index} rows={scopedTasks} nowIso={nowIso} />
         <TaskStatsPanel
           index={index}
           nowIso={nowIso}
           scope={workflowScope}
           workflows={workflows}
-          projects={projects}
-          projectIdOf={projectIdOf}
+          scopedTasks={scopedTasks}
           onOpenIssue={openFromIssueId}
         />
       </div>
@@ -172,7 +179,7 @@ export function TaskBoardView({
         }}
         workflows={workflows}
         projects={projects}
-        issues={issuesQuery.data}
+        issues={undefined}
       />
     </>
   );

@@ -1,3 +1,4 @@
+import { shiftCalendarDay } from "../../resources/activity-time";
 import type { CollaborationRun } from "@multica/core/collaboration";
 import type { CollaborationIndex, TaskRow, TaskStanding } from "../boards-model";
 import { buildTaskRows, runFlowState } from "../boards-model";
@@ -79,22 +80,28 @@ export function segmentsForRow(
 export function buildDeliveryTrendBuckets(
   index: CollaborationIndex,
   days = 7,
+  rows?: readonly TaskRow[],
+  date: (instant: number) => string = (instant) => dayKey(new Date(instant).toISOString()),
 ): DeliveryDayBucket[] {
-  const end = new Date(index.snapshot.generated_at);
+  const until = Date.parse(index.snapshot.generated_at);
+  const end = date(until);
+  const start = until - index.snapshot.window_hours * 3_600_000;
+  const first = date(start);
   const buckets: DeliveryDayBucket[] = [];
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(end);
-    d.setHours(12, 0, 0, 0);
-    d.setDate(d.getDate() - i);
-    buckets.push({ date: dayKey(d.toISOString()), completed: 0, failed: 0 });
+    const day = shiftCalendarDay(end, -i);
+    if (day >= first) buckets.push({ date: day, completed: 0, failed: 0 });
   }
   const byDate = new Map(buckets.map((b) => [b.date, b]));
-  for (const run of index.snapshot.runs) {
-    if (run.is_leader_task || !run.completed_at) continue;
-    const bucket = byDate.get(dayKey(run.completed_at));
+  const runs = rows ? rows.flatMap((row) => row.runs) : index.snapshot.runs;
+  for (const run of runs) {
+    if (run.is_leader_task || run.restricted || !run.completed_at) continue;
+    const when = Date.parse(run.completed_at);
+    if (!Number.isFinite(when) || when < start || when > until) continue;
+    const bucket = byDate.get(date(when));
     if (!bucket) continue;
-    if (runFlowState(run.status) === "failed") bucket.failed += 1;
-    else bucket.completed += 1;
+    if (run.status === "failed") bucket.failed += 1;
+    else if (run.status === "completed" || run.status === "succeeded") bucket.completed += 1;
   }
   return buckets;
 }

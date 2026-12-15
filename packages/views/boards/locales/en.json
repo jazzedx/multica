@@ -5,7 +5,8 @@
     "task": "Task board",
     "pipeline": "Pipeline board",
     "ops": "Ops board",
-    "delivery": "Delivery board"
+    "delivery": "Delivery board",
+    "workbench": "My workbench"
   },
   "pager": {
     "total": "{{total}} total",
@@ -55,7 +56,7 @@
         "failed": "Waiting after failure"
       },
       "runs_title": "Relay log",
-      "runs_summary": "{{total}} steps · {{human}} by a person",
+      "runs_summary": "{{total}} runs, {{human}} traceable to a member",
       "col_executor": "Executor",
       "col_start": "Start",
       "col_duration": "Duration",
@@ -128,10 +129,10 @@
       "sync": "GitLab sync",
       "confirm": "Awaiting you"
     },
-    "page_meta": "Cross-project stats · workflow and collaboration window filters are above · delivery board for iterations (planned)",
+    "page_meta": "Top-level tasks involving an agent or squad. Includes runs in the selected window and open assignments.",
     "mine": {
       "aria": "Needs my attention",
-      "title": "Needs my attention",
+      "title": "Your workbench",
       "confirm": "Awaiting my OK",
       "confirm_hint": "You are the requester at a workflow sign-off step. Confirm on the issue—not just a comment.",
       "failed": "Failed or blocked",
@@ -148,16 +149,16 @@
     },
     "kpi": {
       "aria": "Overview",
-      "wip": "In progress",
+      "wip": "Active with agents",
       "work_pct": "Work %",
       "avg": "Avg elapsed",
       "done7": "Done (snapshot)",
       "stale": "Over 2 days",
-      "wip_tip": "Open tasks in the selected workflow scope",
-      "work_pct_tip": "Agent work time as a share of elapsed time on in-progress tasks",
-      "avg_tip": "Average elapsed time on in-progress tasks (collaboration snapshot)",
+      "wip_tip": "Open top-level tasks involving agents or squads in this workflow, excluding the backlog.",
+      "work_pct_tip": "Share of active collaboration time spent on agent work",
+      "avg_tip": "Average elapsed time on active collaboration tasks",
       "done7_tip": "Tasks marked done in the current snapshot",
-      "stale_tip": "In-progress tasks with no activity for 48+ hours"
+      "stale_tip": "Active top-level tasks without activity for 48 hours"
     },
     "workflow": {
       "label": "Workflow",
@@ -173,11 +174,11 @@
       "cap_all": "By status category: unstarted, started, done",
       "cap_workflow": "{{name}} · {{count}} steps",
       "col_step": "Step",
-      "col_wip": "WIP",
+      "col_wip": "Active",
       "col_avg": "Avg dwell",
       "col_max": "Longest",
       "col_stale": "Over 2 days",
-      "done_window": "{{count}} done in window",
+      "done_window": "Done {{count}}",
       "category": {
         "unstarted": "Unstarted",
         "started": "Started",
@@ -220,7 +221,7 @@
       },
       "duration_pager_label": "Duration analysis pages",
       "trend_title": "Delivery trend",
-      "trend_cap": "Completed and failed runs per day (last 7 days)",
+      "trend_cap": "Successful and failed runs for this workflow and time range",
       "trend_day_tip": "{{completed}} completed · {{failed}} failed",
       "legend_completed": "Completed",
       "legend_failed": "Failed",
@@ -250,7 +251,7 @@
       },
       "col_split": "Time split",
       "col_work_pct": "Work %",
-      "col_returns": "Returns",
+      "col_returns": "Failed runs",
       "col_status": "Status",
       "legend_agent": "Agent work",
       "legend_human": "Waiting for people",
@@ -671,6 +672,106 @@
   },
   "error": "Board failed to load.",
   "retry": "Retry",
-  "truncated": "Only recent activity is shown.",
-  "loading": "Loading board…"
+  "truncated": "Only recent activity was loaded. The analysis below excludes omitted tasks and runs.",
+  "loading": "Loading board…",
+  "workbench": {
+    "title": "My workbench",
+    "filters": "Filter open tasks",
+    "scopes": {
+      "mine": "My actions",
+      "review": "My reviews",
+      "waiting": "Waiting over 24h",
+      "unassigned": "Unassigned",
+      "stale": "Inactive for 2d",
+      "all": "All open"
+    },
+    "hints": {
+      "mine": "My assignments, unread mentions, reviews and issues that need my attention.",
+      "review": "The assigned member reviews first, otherwise the requester or human creator.",
+      "waiting": "Longest waits first. Scheduled and active runs do not count as waiting.",
+      "unassigned": "Open tasks without a member, agent or squad assigned.",
+      "stale": "In progress, inactive for 48 hours, with no known wait or active run.",
+      "all": "Manual, delegated and unassigned tasks. Filters may overlap."
+    },
+    "empty": {
+      "mine": "You’re all caught up",
+      "review": "Nothing for you to review",
+      "waiting": "No tasks have waited over 24 hours",
+      "unassigned": "Every open task has an owner",
+      "stale": "No inactive tasks to follow up",
+      "all": "No open tasks"
+    },
+    "no_matches": "No tasks match these filters",
+    "unknown": "Owner unavailable",
+    "all_open": "View all open tasks",
+    "projects": "All projects",
+    "owner": "Owner type",
+    "owners": {
+      "all": "Everyone",
+      "member": "People",
+      "agent": "Agents & squads"
+    },
+    "types": {
+      "member": "Member",
+      "agent": "Agent",
+      "squad": "Squad",
+      "none": "No owner"
+    },
+    "search": "Search by task or ID",
+    "clear": "Clear filters",
+    "longest": "Longest wait in scope {{age}}",
+    "failed": "Unable to refresh your workbench. Please try again.",
+    "project_error": "Project names are temporarily unavailable.",
+    "columns": {
+      "task": "Task and project",
+      "owner": "Owner and state",
+      "signal": "Next action",
+      "time": "Wait or last activity"
+    },
+    "mention": "Mentioned",
+    "parent": "Parent {{id}} · {{title}}",
+    "due": "Due {{day}}",
+    "open_issue": "Open task {{id}}",
+    "wait": "Waiting {{age}}",
+    "last": "Active {{age}} ago",
+    "actions": {
+      "review": "Review result",
+      "mention": "Read mention",
+      "assign": "Assign owner",
+      "follow": "Check progress",
+      "open": "View details"
+    },
+    "age": {
+      "just": "under 1 min",
+      "minutes": "{{count}} min",
+      "hours": "{{count}}h",
+      "days": "{{count}}d",
+      "both": "{{days}}d {{hours}}h"
+    },
+    "reasons": {
+      "review": "Awaiting review",
+      "blocked": "Check blockers",
+      "failed": "Check failed run",
+      "directory": "Waiting for directory",
+      "running": "Running",
+      "scheduled": "Scheduled",
+      "queue": "Queued",
+      "children": "Waiting for subtasks",
+      "none": "View progress"
+    },
+    "sync_just_now": "Updated just now",
+    "sync_ago": "Updated {{time}} min ago",
+    "sync_at": "Updated {{time}}",
+    "sync_pending": "Waiting for the first sync",
+    "sync_refreshing": "Refreshing…",
+    "sync_auto_hint": "Refreshes about every {{minutes}} minutes. Click to update your workbench.",
+    "all_issues": "All project tasks",
+    "collaboration": "Agent collaboration",
+    "inbox": "Open mentions and messages",
+    "mine_link": "See my actions ({{count}})",
+    "workflow_error": "Workflow or project data unavailable. Showing visible tasks together.",
+    "claim": "Claim task",
+    "assignee": "Owner {{name}}",
+    "unavailable": "This task has changed or is unavailable. Please reopen it."
+  }
 }

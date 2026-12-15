@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { statusCategoryOfKey } from "@multica/core/issues";
 import { issueDetailOptions } from "@multica/core/issues/queries";
+import { useCurrentMember } from "@multica/core/permissions";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { memberListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import { useActorName } from "@multica/core/workspace/hooks";
@@ -120,11 +121,12 @@ export function TaskDetailDrawer({
   const locale = useLocale();
   const paths = useWorkspacePaths();
   const wsId = useWorkspaceId() ?? "";
+  const { userId, role } = useCurrentMember(wsId);
   const statusLabel = useStatusLabel(wsId);
   const { getActorName } = useActorName();
 
   const issueId = entry?.issueId ?? "";
-  const { data: issueDetail } = useQuery({
+  const { data: issueDetail, isError: issueUnavailable } = useQuery({
     ...issueDetailOptions(wsId, issueId),
     enabled: open && !!wsId && !!issueId,
   });
@@ -177,7 +179,6 @@ export function TaskDetailDrawer({
     row?.issue.status_category ??
     (statusKey ? statusCategoryOfKey(statusKey) : undefined);
   const awaitingReview =
-    standing === "review" ||
     statusKey === "in_review" ||
     statusCategory === "in_review";
   const workflowStepForIssue = useMemo(() => {
@@ -190,14 +191,12 @@ export function TaskDetailDrawer({
     return workflowNextStatus(workflow, statusKey, categoryOf);
   }, [entryOf, statusKey, workflow]);
   const returnStatusKey = workflowStepForIssue?.back_status_key ?? "";
-  const showApprove = awaitingReview && !!approveStatusKey;
-  const showReturn = awaitingReview && !!returnStatusKey;
-  const showAttention = standing === "attention";
-  const showQueued = standing === "queued";
-  const showOpenIssue = !showApprove && !showReturn && !showAttention && !showQueued;
-  const viewSessionPrimary =
-    !showApprove && !showReturn && !showAttention && !showQueued && !showOpenIssue;
-
+  const canEdit = !issueUnavailable && role != null && role !== "guest" && !!userId && !!issueDetail?.revision;
+  const claimable =
+    canEdit && !issueDetail?.assignee_id && !awaitingReview &&
+    statusCategory !== "closed" && statusCategory !== "done" && statusKey !== "cancelled";
+  const showApprove = canEdit && awaitingReview && !!approveStatusKey;
+  const showReturn = canEdit && awaitingReview && !!returnStatusKey;
   const [handoffStatusKey, setHandoffStatusKey] = useState<string | null>(null);
   const [simpleConfirm, setSimpleConfirm] = useState<{
     statusKey: string;
@@ -228,13 +227,15 @@ export function TaskDetailDrawer({
     (statusKey: string, stopPreviousRuns?: boolean) => {
       updateField({
         status: statusKey,
+        expected_revision: issueDetail?.revision,
         ...(stopPreviousRuns ? { stop_previous_assignee_runs: true } : {}),
       });
     },
-    [updateField],
+    [updateField, issueDetail?.revision],
   );
 
-  const requesterId = row?.issue.requester_id ?? enrichedIssue?.requester_id ?? null;
+  const requesterId = row?.issue.requester_id ?? enrichedIssue?.requester_id ??
+    (enrichedIssue?.creator_type === "member" ? enrichedIssue.creator_id : null);
   const requesterName = useMemo(() => {
     if (!requesterId) return null;
     const member = members.find((m) => m.user_id === requesterId);
@@ -317,9 +318,12 @@ export function TaskDetailDrawer({
               </span>
             </div>
             <SheetTitle className="text-title-sm font-semibold leading-[26px] [overflow-wrap:anywhere]">
-              {entry.title}
+              {enrichedIssue?.title ?? entry.title}
             </SheetTitle>
             <p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-muted-foreground">
+              {issueDetail?.assignee_type && issueDetail.assignee_id ? (
+                <span>{t(($) => $.workbench.assignee, { name: getActorName(issueDetail.assignee_type, issueDetail.assignee_id) })}</span>
+              ) : null}
               {requesterName ? (
                 <span className="inline-flex items-center gap-1">
                   <CircleUser className="size-3.5 shrink-0" aria-hidden />
@@ -343,6 +347,7 @@ export function TaskDetailDrawer({
           </SheetHeader>
 
           <div className="mt-3.5 space-y-3.5">
+            {issueUnavailable ? <p role="alert" className="text-caption text-warning">{t(($) => $.workbench.unavailable)}</p>:null}
             {workflow && marks.length > 0 ? (
               <DrawerSection
                 title={t(($) => $.task.drawer.relay_title)}
@@ -505,6 +510,17 @@ export function TaskDetailDrawer({
         </div>
 
         <SheetFooter className="mt-auto flex flex-row flex-wrap items-center justify-start gap-2 border-t border-border bg-surface p-4 px-5 py-4 sm:flex-row sm:justify-start">
+          {claimable && userId && issueDetail?.revision ? (
+            <Button
+              type="button"
+              onClick={() => updateField(
+                { assignee_type: "member", assignee_id: userId, expected_revision: issueDetail.revision },
+                { onSuccess: () => onOpenChange(false) },
+              )}
+            >
+              {t(($) => $.workbench.claim)}
+            </Button>
+          ) : null}
           {showApprove ? (
             <Button type="button" onClick={() => beginStatusChange(approveStatusKey, "approve")}>
               {t(($) => $.task.drawer.action_confirm)}
@@ -519,37 +535,12 @@ export function TaskDetailDrawer({
               {t(($) => $.task.drawer.action_return)}
             </Button>
           ) : null}
-          {showAttention ? (
-            <>
-              <Button type="button" render={<AppLink href={issueHref} />}>
-                {t(($) => $.task.drawer.action_retry)}
-              </Button>
-              <Button type="button" variant="outline" render={<AppLink href={issueHref} />}>
-                {t(($) => $.task.drawer.action_handoff)}
-              </Button>
-            </>
-          ) : null}
-          {showQueued ? (
-            <>
-              <Button type="button" render={<AppLink href={issueHref} />}>
-                {t(($) => $.task.drawer.action_reassign)}
-              </Button>
-              <Button type="button" variant="outline" render={<AppLink href={issueHref} />}>
-                {t(($) => $.task.drawer.action_cancel_run)}
-              </Button>
-            </>
-          ) : null}
-          {showOpenIssue ? (
-            <Button type="button" variant="secondary" render={<AppLink href={issueHref} />}>
-              {t(($) => $.task.drawer.open_issue)}
-            </Button>
-          ) : null}
           <Button
             type="button"
-            variant={viewSessionPrimary ? "default" : "outline"}
+            variant={claimable || showApprove || showReturn ? "outline" : "secondary"}
             render={<AppLink href={issueHref} />}
           >
-            {t(($) => $.task.drawer.action_view_session)}
+            {t(($) => $.task.drawer.open_issue)}
           </Button>
         </SheetFooter>
       </SheetContent>

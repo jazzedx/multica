@@ -42,6 +42,10 @@ export function CollabBoardLinks({
             if (!navigation.searchParams.has(BOARD_VIEW_PARAM)) return;
             event.preventDefault();
             const params = new URLSearchParams(navigation.searchParams);
+            if (params.get(BOARD_VIEW_PARAM) === "workbench") {
+              navigation.replace(boardsPath);
+              return;
+            }
             params.delete(BOARD_VIEW_PARAM);
             const search = params.toString();
             navigation.replace(search ? `${boardsPath}?${search}` : boardsPath);
