@@ -177,7 +177,7 @@ export function BoardsPage() {
     <div className="flex h-full min-h-0 flex-col gap-0">
       <PageHeader>
         <div className="flex min-w-0 flex-1 items-center gap-2 self-stretch">
-          <h1 className="flex min-w-0 items-center gap-2 px-2 text-title-sm font-semibold">
+          <h1 className="flex min-w-0 items-center gap-2 text-body font-medium">
             <BoardViewIcon view={boardView} className="text-muted-foreground" />
             <span className="truncate">
               {t(($) => $[boardView].title)}
@@ -193,7 +193,8 @@ export function BoardsPage() {
               autoRefresh={headerSync.autoRefresh ?? true}
             />
           ) : null}
-          {boardAsOfLabel ? (
+          {/* Live sync already shows when the data was refreshed. */}
+          {boardAsOfLabel && !headerSync ? (
             <span className="hidden shrink-0 text-caption tabular-nums text-muted-foreground lg:inline">
               {boardAsOfLabel}
             </span>
