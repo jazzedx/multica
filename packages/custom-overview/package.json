@@ -35,7 +35,7 @@
     "@types/d3-shape": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
-    "@typescript-eslint/parser": "^8.35.0",
+    "@typescript-eslint/parser": "catalog:",
     "@typescript/native": "catalog:",
     "eslint": "catalog:",
     "eslint-plugin-i18next": "catalog:",
