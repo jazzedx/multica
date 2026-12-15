@@ -428,5 +428,13 @@
   "viz_executor": "実行者",
   "viz_outside": "現在のメンバー以外",
   "viz_columns": "1 列あたり最大 {{days}} 日",
-  "viz_team_empty": "スクワッドにメンバーがいません"
+  "viz_team_empty": "スクワッドにメンバーがいません",
+  "viz_timeline_hint": "記録を選択、時間軸をドラッグして移動",
+  "viz_focus_task": "タスクを展開",
+  "viz_back_timeline": "タイムラインに戻る",
+  "viz_groups": "数字は近接した記録の件数です",
+  "viz_earlier_time": "前の時間帯へ",
+  "viz_later_time": "次の時間帯へ",
+  "viz_all_tasks": "すべてのタスク",
+  "viz_group_detail": "この期間を拡大"
 }

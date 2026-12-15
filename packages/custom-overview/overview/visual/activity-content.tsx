@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { paths, issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { ArrowUpRight, Bot, User, Users } from "@multica/ui/icons";
 import { AppLink } from "@multica/views/navigation";
@@ -9,6 +9,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import type { GraphActor, GraphEvent, GraphTask } from "../../graph-data";
 import { activitySummary, type GraphIndex } from "./activity-series";
 import { ink } from "./overview-series";
+import { PlotPager } from "./plot-controls";
 import { Playback, usePlayback } from "./playback";
 
 export type SceneData = {
@@ -65,7 +66,7 @@ export function useActivityText(timeZone: string) {
       e.kind === "changed" && e.status ? label.changed + " · " + statusLabel(e.status) : label[e.kind],
   };
 }
-export const eventTone = (event: GraphEvent) =>
+export const eventTone = (event: Pick<GraphEvent, "kind">) =>
   ink(
     {
       created: "iris",
@@ -172,14 +173,33 @@ export function EventFeed({
   const { t } = useT("overview");
   const { stamp, eventTitle } = useActivityText(timeZone);
   const actorName = useActorText();
-  const last = events.slice(-12).reverse();
+  const [history, setHistory] = useState<{
+    page: number;
+    first?: GraphEvent;
+    last?: GraphEvent;
+    count: number;
+  }>();
+  const first = events[0],
+    newest = events.at(-1);
+  const page =
+    history && history.first === first && history.last === newest && history.count === events.length
+      ? history.page
+      : 0;
+  const end = events.length - page * 12;
+  const last = events.slice(Math.max(0, end - 12), end).reverse();
   return (
     <div className="viz-events">
       <div className="viz-row gap-2">
         <h3 className="truncate font-medium">{title ?? t(($) => $.viz_activity)}</h3>
         <span className="viz-note">{events.length}</span>
+        <span className="ml-auto" />
+        <PlotPager
+          page={page}
+          total={Math.ceil(events.length / 12)}
+          onPage={(p) => setHistory({ page: p, first, last: newest, count: events.length })}
+        />
       </div>
-      <ol className="viz-feed">
+      <ol key={page} className="viz-feed">
         {!last.length && <li className="viz-note">{t(($) => $.viz_no_events)}</li>}
         {last.map((e, i) => {
           const task = index.tasks.get(e.issue);
@@ -208,7 +228,7 @@ export function EventFeed({
             </>
           );
           return (
-            <li key={events.length - i} data-current={e === focus || undefined}>
+            <li key={end - i} data-current={e === focus || undefined}>
               {onPick ? (
                 <button className="viz-event-caption" type="button" onClick={() => onPick(e)}>
                   {content}

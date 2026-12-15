@@ -428,5 +428,13 @@
   "viz_executor": "执行方",
   "viz_outside": "不在当前名单",
   "viz_columns": "每列最多 {{days}} 天",
-  "viz_team_empty": "小队暂无成员"
+  "viz_team_empty": "小队暂无成员",
+  "viz_timeline_hint": "点选记录，拖动时间轴查看前后",
+  "viz_focus_task": "展开任务",
+  "viz_back_timeline": "返回时间线",
+  "viz_groups": "圆点上的数字表示相邻记录数",
+  "viz_earlier_time": "向前移动时间窗",
+  "viz_later_time": "向后移动时间窗",
+  "viz_all_tasks": "所有任务",
+  "viz_group_detail": "聚焦这段时间"
 }

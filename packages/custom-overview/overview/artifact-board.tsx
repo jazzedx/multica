@@ -14,6 +14,7 @@ import { shiftCalendarDay } from "@multica/core/calendar";
 import { RefreshCw } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { SquadsPlot } from "./visual/squads-plot";
+import { TasksPlot } from "./visual/tasks-plot";
 import { AgentsPlot } from "./visual/agents-plot";
 import { activityWindow, indexGraph } from "./visual/activity-series";
 import { useActivityText } from "./visual/activity-content";
@@ -56,7 +57,6 @@ export function ArtifactBoard(props: ArtifactBoardProps) {
       ))}
     </div>
   );
-  if (props.view === "tasks") return <ReplayBoard {...props} />;
   return detailed ? (
     <>
       <div className="mb-3 flex">{mode}</div>
@@ -116,7 +116,7 @@ function GraphBoard({
             <Skeleton className="min-h-48 flex-1" aria-label={t(($) => $.loading)} />
           ) : (
             <div className="m-auto flex flex-wrap items-center justify-center gap-3 text-label text-muted-foreground">
-              {emptyMessage ?? t(($) => $.graph_empty)}
+              <span>{emptyMessage ?? t(($) => $.graph_empty)}</span>
               {retry}
             </div>
           )}
@@ -168,7 +168,7 @@ function GraphStage({
     startDate: days ? shiftCalendarDay(today, 1 - days) : undefined,
     focusedSquad,
   };
-  const key = [view, selected, start].join("/");
+  const key = [view, selected, start, graph.asOf].join("/");
   return (
     <>
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
@@ -230,6 +230,8 @@ function GraphStage({
       <div className="flex min-w-0 shrink-0 flex-col">
         {view === "squads" ? (
           <SquadsPlot key={key} {...scene} onSquadChange={onSquadChange} />
+        ) : view === "tasks" ? (
+          <TasksPlot key={key} {...scene} />
         ) : (
           <AgentsPlot key={key} {...scene} />
         )}

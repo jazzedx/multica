@@ -148,7 +148,7 @@ function Orbit({ index, events, timeZone, scope }: SceneData & { scope: Scope })
   const marks = useMemo(() => positions.map((p) => ({ ...p, color: actorColor(p.actor) })), [positions]);
   return (
     <>
-      <div className="viz-actor-head">
+      <div ref={ref} className="viz-actor-head">
         <ActivityMetrics events={shown} />
         <div className="viz-actor-key">
           <PlotPager
@@ -174,7 +174,7 @@ function Orbit({ index, events, timeZone, scope }: SceneData & { scope: Scope })
           </span>
         </div>
       </div>
-      <div ref={ref} className="viz-stage viz-orbit-stage" data-compact={compact || undefined}>
+      <div className="viz-stage viz-orbit-stage" data-compact={compact || undefined}>
         <MapViewport
           title={t(($) => $.viz_network)}
           scene={scene}
