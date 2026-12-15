@@ -2932,5 +2932,12 @@
     "token_hint": "O token precisa de leitura da conta: no GitLab, marque ao menos api ou read_user; apenas acesso ao repositório não pode ser verificado. Ele é verificado antes de salvar, armazenado criptografado e não é exibido novamente.",
     "token_rejected": "A hospedagem de código recusou este token. Verifique e tente novamente.",
     "saved": "Vinculado como {{login}}"
+  },
+  "self_hosted": {
+    "title": "Self-hosted cloud",
+    "description": "Machines marked as self-hosted cloud are workspace machines that owners and admins manage. Other machines are members' personal computers.",
+    "machines_title": "Machines",
+    "empty": "No machine has connected to this workspace yet.",
+    "owner": "Owner: {{name}}"
   }
 }

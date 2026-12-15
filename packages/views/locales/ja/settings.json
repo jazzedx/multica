@@ -2910,5 +2910,12 @@
     "token_hint": "トークンにはアカウント読み取り権限が必要です。GitLab では api または read_user を少なくとも選択してください。リポジトリの読み書き権限だけでは確認できません。保存前に確認し、暗号化して保存され、再表示されません。",
     "token_rejected": "コードホストがこのトークンを拒否しました。確認してもう一度お試しください。",
     "saved": "{{login}} として登録しました"
+  },
+  "self_hosted": {
+    "title": "Self-hosted cloud",
+    "description": "Machines marked as self-hosted cloud are workspace machines that owners and admins manage. Other machines are members' personal computers.",
+    "machines_title": "Machines",
+    "empty": "No machine has connected to this workspace yet.",
+    "owner": "Owner: {{name}}"
   }
 }

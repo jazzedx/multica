@@ -60,6 +60,7 @@ vi.mock("./quick-actions-tab", stub("QuickActionsTab"));
 vi.mock("./keyboard-shortcuts-tab", stub("KeyboardShortcutsTab"));
 vi.mock("./plugins-tab", stub("PluginsTab"));
 vi.mock("./relays-tab", stub("RelaysTab"));
+vi.mock("./self-hosted-tab", stub("SelfHostedTab"));
 vi.mock("./mcp-tab", stub("McpTab"));
 vi.mock("./multica-mcp-tab", stub("MulticaMcpTab"));
 vi.mock("./billing-tab", stub("BillingTab"));
@@ -208,6 +209,7 @@ describe("SettingsPage header", () => {
     { search: "tab=members", label: "Members" },
     { search: "tab=channels", label: "Messaging" },
     { search: "tab=relays", label: "Relays" },
+    { search: "tab=self-hosted", label: "Self-hosted cloud" },
     { search: "tab=mcp", label: "MCP servers" },
     { search: "tab=multica-mcp", label: "Multica MCP" },
   ])("names the $label section in the page header", ({ search, label }) => {

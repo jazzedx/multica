@@ -2932,5 +2932,12 @@
     "token_hint": "Le jeton doit pouvoir lire le compte : sur GitLab, cochez au moins api ou read_user ; un accès aux seuls dépôts ne peut pas être vérifié. Il est vérifié avant l’enregistrement, stocké chiffré et n’est plus affiché.",
     "token_rejected": "L’hébergeur de code a refusé ce jeton. Vérifiez-le et réessayez.",
     "saved": "Lié en tant que {{login}}"
+  },
+  "self_hosted": {
+    "title": "Self-hosted cloud",
+    "description": "Machines marked as self-hosted cloud are workspace machines that owners and admins manage. Other machines are members' personal computers.",
+    "machines_title": "Machines",
+    "empty": "No machine has connected to this workspace yet.",
+    "owner": "Owner: {{name}}"
   }
 }

@@ -2976,5 +2976,12 @@
     "token_hint": "Токену нужен доступ на чтение аккаунта: в GitLab отметьте хотя бы api или read_user; одних прав на репозитории недостаточно для проверки. Токен проверяется перед сохранением, хранится в зашифрованном виде и больше не показывается.",
     "token_rejected": "Хостинг кода отклонил этот токен. Проверьте его и повторите попытку.",
     "saved": "Привязан как {{login}}"
+  },
+  "self_hosted": {
+    "title": "Self-hosted cloud",
+    "description": "Machines marked as self-hosted cloud are workspace machines that owners and admins manage. Other machines are members' personal computers.",
+    "machines_title": "Machines",
+    "empty": "No machine has connected to this workspace yet.",
+    "owner": "Owner: {{name}}"
   }
 }
