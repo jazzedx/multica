@@ -2,12 +2,8 @@
 import { describe, expect, it } from "vitest";
 import type { RuntimeDevice } from "../types";
 import { EMPTY_RUNTIME } from "./schema";
-import {
-  isRuntimeInMineScope,
-  isSelfHostedRuntime,
-  normalizeMachineLabels,
-  runtimeMachineInfo,
-} from "./machines";
+import { isRuntimeInMineScope, normalizeMachineLabels } from "./machines";
+import { isSelfHostedRuntime, runtimeMachineInfo } from "./management";
 
 const ME = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";

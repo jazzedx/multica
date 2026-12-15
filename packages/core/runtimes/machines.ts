@@ -1,30 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
-import type { MachineKind, RuntimeDevice, RuntimeMachineInfo } from "../types";
+import type { MachineKind, RuntimeDevice } from "../types";
 import { isRuntimeUsableForUser } from "./access";
-import { DEFAULT_RUNTIME_MACHINE_INFO } from "./machine-schema";
+import { isSelfHostedRuntime } from "./management";
 import { runtimeKeys } from "./queries";
 
 // Mirrors the server's limits so the editor can refuse early; the server
 // still validates every write.
 export const MAX_MACHINE_LABELS = 20;
 export const MAX_MACHINE_LABEL_LENGTH = 64;
-
-/** The runtime's machine info, or a personal computer with no labels. */
-export function runtimeMachineInfo(runtime: RuntimeDevice): RuntimeMachineInfo {
-  return runtime.machine ?? DEFAULT_RUNTIME_MACHINE_INFO;
-}
-
-/**
- * Whether the runtime runs on a self-hosted cloud machine. Vendor-hosted
- * cloud runtimes are never machines of the workspace.
- */
-export function isSelfHostedRuntime(runtime: RuntimeDevice): boolean {
-  return (
-    runtime.runtime_mode !== "cloud" &&
-    runtimeMachineInfo(runtime).kind === "self_hosted"
-  );
-}
 
 /**
  * The "mine" scope of runtime pickers: runtimes the member owns, plus

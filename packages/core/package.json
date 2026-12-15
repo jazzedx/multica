@@ -107,6 +107,7 @@
     "./runtimes": "./runtimes/index.ts",
     "./runtimes/queries": "./runtimes/queries.ts",
     "./runtimes/machine-schema": "./runtimes/machine-schema.ts",
+    "./runtimes/management": "./runtimes/management.ts",
     "./runtimes/mutations": "./runtimes/mutations.ts",
     "./runtimes/custom-pricing-store": "./runtimes/custom-pricing-store.ts",
     "./runtimes/rate-limits": "./runtimes/rate-limits.ts",

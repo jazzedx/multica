@@ -1,5 +1,6 @@
 export * from "./access";
 export * from "./machines";
+export * from "./management";
 export * from "./machine-schema";
 export * from "./queries";
 export * from "./profiles";
