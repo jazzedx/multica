@@ -16,6 +16,7 @@ import { COMPOSIO_MCP_APPS_FLAG } from "@multica/core/feature-flags";
 import type { Agent } from "@multica/core/types";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { RESOURCES } from "../../locales";
+import enAgents from "../../locales/en/agents.json";
 import enBilling from "../../locales/en/billing.json";
 import {
   NavigationProvider,
@@ -254,6 +255,8 @@ vi.mock("@multica/core/api", () => {
       cancelAgentTasks: mockCancelAgentTasks,
     },
     ApiError,
+    errorCode: (err: unknown) =>
+      err instanceof ApiError ? (err.body as { code?: string } | undefined)?.code : undefined,
   };
 });
 vi.mock("@multica/ui/lib/clipboard", () => ({
@@ -511,6 +514,20 @@ describe("AgentDetailPage direct-detail fallback", () => {
     );
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["workspace-features", "ws-1"] });
     expect(await screen.findByText("model:")).toBeInTheDocument();
+  });
+
+  it("explains an admin's refused access change on an agent with its owner's connected apps", async () => {
+    mockUpdateAgent.mockRejectedValue(
+      new ApiError("owner only", 403, "Forbidden", { code: "agent_access_composio_owner_only" }),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: "Assign work" });
+
+    fireEvent.click(screen.getByRole("button", { name: "update model" }));
+
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(enAgents.access.composio_owner_only_readonly),
+    );
   });
 
   it("optimistically updates a detail-only cache entry", async () => {
