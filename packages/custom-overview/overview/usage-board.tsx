@@ -162,7 +162,7 @@ export function TokenTiles({
             <span className="text-caption text-muted-foreground">{tile.label}</span>
           </CardHeader>
           <CardContent className="px-3">
-            <span className="block font-heading text-xl font-semibold tabular-nums leading-none">{tile.value}</span>
+            <span className="block font-heading text-title-lg font-semibold tabular-nums leading-none">{tile.value}</span>
             {tile.detail && <span className="mt-1 block text-caption text-muted-foreground">{tile.detail}</span>}
           </CardContent>
         </Card>
