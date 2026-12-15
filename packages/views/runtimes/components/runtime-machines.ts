@@ -1,5 +1,13 @@
 import { deriveRuntimeHealth, type RuntimeHealth } from "@multica/core/runtimes";
-import type { AgentRuntime } from "@multica/core/types";
+// Imported from the subpath: several view tests replace "@multica/core/runtimes"
+// with a partial mock that lacks this constant.
+import { DEFAULT_RUNTIME_MACHINE_INFO } from "@multica/core/runtimes/machine-schema";
+import type {
+  AgentRuntime,
+  MachineKind,
+  MachineKindSource,
+  RuntimeMachineInfo,
+} from "@multica/core/types";
 import { formatDeviceInfo } from "../utils";
 
 export type RuntimeMachineSection = "local" | "remote" | "cloud";
@@ -22,6 +30,14 @@ export interface RuntimeMachine {
   launchedBy: string | null;
   mode: AgentRuntime["runtime_mode"];
   section: RuntimeMachineSection;
+  /**
+   * Personal computer or self-hosted cloud machine, as resolved by the
+   * server. Vendor-hosted cloud workers always read as personal; their
+   * `section` is what sets them apart.
+   */
+  kind: MachineKind;
+  kindSource: MachineKindSource;
+  labels: string[];
   isCurrent: boolean;
   health: RuntimeHealth;
   runtimes: AgentRuntime[];
@@ -140,6 +156,9 @@ function placeholderLocalMachine(
     launchedBy: null,
     mode: "local",
     section: "local",
+    kind: "personal",
+    kindSource: "default",
+    labels: [],
     isCurrent: true,
     health: "offline",
     runtimes: [],
@@ -168,6 +187,7 @@ export function filterRuntimeMachines(
       machine.subtitle,
       machine.deviceInfo,
       machine.daemonId,
+      machine.labels.join(" "),
       machine.providerNames.join(" "),
       machine.runtimes.map((runtime) => runtime.name).join(" "),
       machine.runtimes.map((runtime) => runtime.custom_name ?? "").join(" "),
@@ -245,6 +265,7 @@ function finalizeRuntimeMachine(
             HEALTH_SEVERITY[current] > HEALTH_SEVERITY[worst] ? current : worst,
           "recently_lost",
         );
+  const machineInfo = machineInfoOf(runtimes, draft.mode);
   const workload = runtimes.reduce(
     (sum, runtime) => {
       const entry = options.workloadByRuntimeId?.get(runtime.id);
@@ -267,6 +288,9 @@ function finalizeRuntimeMachine(
     launchedBy: currentMachineMetadata(runtimes, "launched_by"),
     mode: draft.mode,
     section: isCurrent ? "local" : draft.mode === "cloud" ? "cloud" : "remote",
+    kind: machineInfo.kind,
+    kindSource: machineInfo.kind_source,
+    labels: machineInfo.labels,
     isCurrent,
     health,
     runtimes,
@@ -277,6 +301,35 @@ function finalizeRuntimeMachine(
     providerNames,
     lastSeenAt: latestLastSeenAt(runtimes),
   };
+}
+
+// Every runtime of a daemon carries the same machine info, so the first
+// one that has it speaks for the machine.
+function machineInfoOf(
+  runtimes: AgentRuntime[],
+  mode: AgentRuntime["runtime_mode"],
+): RuntimeMachineInfo {
+  if (mode === "cloud") return DEFAULT_RUNTIME_MACHINE_INFO;
+  return (
+    runtimes.find((runtime) => runtime.machine)?.machine ??
+    DEFAULT_RUNTIME_MACHINE_INFO
+  );
+}
+
+/**
+ * Splits machines into self-hosted cloud machines and everything else
+ * (personal computers and vendor-hosted cloud workers), keeping order.
+ */
+export function partitionMachinesByKind(machines: RuntimeMachine[]): {
+  selfHosted: RuntimeMachine[];
+  personal: RuntimeMachine[];
+} {
+  const selfHosted: RuntimeMachine[] = [];
+  const personal: RuntimeMachine[] = [];
+  for (const machine of machines) {
+    (machine.kind === "self_hosted" ? selfHosted : personal).push(machine);
+  }
+  return { selfHosted, personal };
 }
 
 function runtimeMachineId(runtime: AgentRuntime): string {
@@ -432,6 +485,8 @@ function compareRuntimeMachines(a: RuntimeMachine, b: RuntimeMachine): number {
   if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
   const sectionDelta = sectionRank(a.section) - sectionRank(b.section);
   if (sectionDelta !== 0) return sectionDelta;
+  // Self-hosted machines follow the member's own computers.
+  if (a.kind !== b.kind) return a.kind === "self_hosted" ? 1 : -1;
   if (a.onlineCount !== b.onlineCount) return b.onlineCount - a.onlineCount;
   return a.title.localeCompare(b.title);
 }
