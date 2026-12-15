@@ -5,6 +5,8 @@ import {
   averageWaitHours,
   computeWaitHours,
   countUnlinkedMerges,
+  countAgentMerges,
+  pipelinePage,
   extractTaskId,
   mapMergeRow,
   pickPipelineRepos,
@@ -82,5 +84,32 @@ describe("averageWaitHours", () => {
 describe("resolveTaskId", () => {
   it("falls back to branch", () => {
     expect(resolveTaskId({ title: "fix", branch: "feature/VERT-1" })).toBe("VERT-1");
+  });
+});
+describe("pipeline totals and pagination", () => {
+  it("averages all 25 merges before slicing and filters by the active issue prefix", () => {
+    const rows = Array.from({ length: 25 }, (_, index) => mapMergeRow({
+      number: index + 1, title: index ? "BOAR-2 import" : "VERT-1 outside",
+      pr_created_at: "2026-01-01T00:00:00Z",
+      merged_at: index < 20 ? "2026-01-01T01:00:00Z" : "2026-01-01T21:00:00Z",
+      author: "tester", attribution: index < 20 ? "agent" : "unattributed",
+      additions: null, deletions: null,
+    }, "BOAR"));
+    for (const size of [10, 20, 50]) {
+      for (const page of [1, 2, 3]) {
+        const view = pipelinePage(rows, page, size);
+        expect(view.rows).toHaveLength(Math.min(size, 25 - (view.page - 1) * size));
+        expect(averageWaitHours(rows)).toEqual(5);
+        expect(countAgentMerges(rows)).toBe(20);
+        expect(countUnlinkedMerges(rows)).toBe(1);
+      }
+    }
+    expect(pipelinePage(rows, 2, 20).rows[0]?.number).toEqual(21);
+    expect(pipelinePage(rows, 9, 20).page).toEqual(2);
+    expect(pipelinePage([], 2, 20)).toEqual({ rows: [], page: 1, hasMore: false });
+    expect(extractTaskId("EXT-2 fix boar-7", "BOAR")).toBe("BOAR-7");
+  });
+  it("does not count unknown timestamps as years in review", () => {
+    expect(computeWaitHours("0001-01-01T00:00:00Z", "2026-01-01T00:00:00Z")).toBeNull();
   });
 });
