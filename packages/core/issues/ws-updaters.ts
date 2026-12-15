@@ -3,7 +3,7 @@ import { hashKey, type QueryClient, type QueryFilters, type QueryKey } from "@ta
 import { issueKeys } from "./queries";
 import { labelKeys } from "../labels/queries";
 import { projectKeys } from "../projects/queries";
-import { deliveryKeys } from "../delivery/queries";
+import { deliveryIssueKeys, deliveryKeys } from "../delivery/queries";
 import {
   applyIssueChange,
   bucketedListEntries,
@@ -492,6 +492,8 @@ const PROJECT_DETAIL_ISSUE_QUERIES = new Set<unknown>([undefined, "progress", "a
 export function refreshProjectIssueProjections(qc: QueryClient, wsId: string, projectId?: string) {
   markForCoalescedRefresh(qc, wsId, [
     { queryKey: projectKeys.list(wsId) },
+    { queryKey: deliveryKeys.list(wsId) },
+    { queryKey: projectId ? deliveryIssueKeys.byProject(wsId, projectId) : deliveryIssueKeys.all(wsId) },
     {
       queryKey: projectKeys.all(wsId),
       predicate: ({ queryKey }) =>
@@ -693,7 +695,7 @@ export function invalidateProjectProgress(qc: QueryClient, wsId: string) {
   // The delivery board's rows embed the same progress and the task health
   // behind it, so the events that refresh one must refresh the other. Done
   // here rather than at each event site: this is the one place they all reach.
-  qc.invalidateQueries({ queryKey: deliveryKeys.list(wsId) });
+  qc.invalidateQueries({ queryKey: deliveryKeys.all(wsId) });
 }
 
 export function onIssueLabelsChanged(

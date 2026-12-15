@@ -22,9 +22,7 @@ export function deliveryRowsOptions(wsId: string) {
 /** One page of a project's tasks for the drill-down. */
 export const DELIVERY_DRILLDOWN_LIMIT = 50;
 
-// Deliberately outside `deliveryKeys.list`: expanding a row must not be
-// invalidated by the events that refresh progress, or every issue event would
-// refetch every open drill-down.
+// A collapsed project is marked stale without an extra network request.
 export const deliveryIssueKeys = {
   all: (wsId: string) => [...deliveryKeys.all(wsId), "issues"] as const,
   byProject: (wsId: string, projectId: string) =>
