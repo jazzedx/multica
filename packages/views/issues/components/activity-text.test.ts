@@ -132,3 +132,9 @@ describe("human & issue-structure activities (MUL-10886)", () => {
       .toBe('activity.task_reassigned{"from":"Reviewer","to":"Leader"}');
   });
 });
+
+it("keeps human review notes distinct from a workflow status change", () => {
+  const item = { ...handoff({ decision: "return", note: "Re-check page two" }), action: "issue_reviewed" };
+  expect(formatActivity(item, t, "en")).toBe("activity.review_returned · Re-check page two");
+  expect(formatActivity({ ...item, details: { decision: "approve" } }, t, "en")).toBe("activity.review_approved");
+});

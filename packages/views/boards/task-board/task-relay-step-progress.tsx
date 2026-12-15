@@ -11,7 +11,7 @@ const MARK_DOT: Record<StepMarkKind, string> = {
   wait: "border-warning bg-warning",
   fail: "border-destructive bg-destructive",
   skip: "border-dashed border-border bg-transparent",
-  todo: "border-input bg-surface",
+  visited: "border-muted-foreground bg-muted-foreground",
 };
 
 const MARK_LINE: Record<StepMarkKind, string> = {
@@ -20,13 +20,13 @@ const MARK_LINE: Record<StepMarkKind, string> = {
   wait: "bg-input",
   fail: "bg-input",
   skip: "bg-input",
-  todo: "bg-input",
+  visited: "bg-input",
 };
 
 function StepDot({ mark }: { mark: StepMarkKind }) {
   return (
     <span
-      className={cn("size-4 shrink-0 rounded-full border-2", MARK_DOT[mark])}
+      className={cn("block size-4 shrink-0 rounded-full border-2", MARK_DOT[mark])}
       aria-hidden
     />
   );
@@ -49,8 +49,8 @@ function stepResultLabel(
       return t(($) => $.task.drawer.step_cur);
     case "skip":
       return t(($) => $.task.drawer.step_skip);
-    default:
-      return t(($) => $.task.drawer.step_todo);
+    case "visited":
+      return t(($) => $.task.drawer.step_visited);
   }
 }
 
@@ -75,7 +75,7 @@ export function TaskRelayStepProgress({
     <div className="space-y-2.5">
       <ol className="flex list-none gap-0 p-0" aria-hidden>
         {steps.map((step, i) => {
-          const mark = markByKey.get(step.status_key) ?? "todo";
+          const mark = markByKey.get(step.status_key) ?? "skip";
           const lineTone = i < steps.length - 1 ? marks[i]?.mark ?? mark : null;
           return (
             <li key={step.status_key} className="relative min-w-0 flex-1 first:[&::before]:left-[9px] last:[&::before]:right-[calc(100%-9px)]">
@@ -97,7 +97,7 @@ export function TaskRelayStepProgress({
       </ol>
       <ul className="m-0 list-none space-y-0 p-0">
         {steps.map((step) => {
-          const mark = markByKey.get(step.status_key) ?? "todo";
+          const mark = markByKey.get(step.status_key) ?? "skip";
           const handler = handlerLabel(step);
           const result =
             mark === "fail" && failureDetail
@@ -106,16 +106,16 @@ export function TaskRelayStepProgress({
           return (
             <li
               key={step.status_key}
-              className="grid min-h-[30px] grid-cols-[14px_1fr_auto_auto] items-center gap-x-2.5 border-b border-border py-1 text-caption text-muted-foreground last:border-b-0"
+              className="grid min-h-[30px] grid-cols-[14px_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1fr)] items-center gap-x-2.5 border-b border-border py-1 text-caption text-muted-foreground last:border-b-0"
             >
               <span className={cn("size-2 justify-self-center rounded-full", MARK_DOT[mark].split(" ")[0], mark === "skip" ? "border border-dashed border-input bg-transparent" : "")} aria-hidden />
               <span
                 className={cn(
-                  "text-body font-semibold leading-[18px]",
-                  mark === "todo" || mark === "skip" ? "font-medium text-muted-foreground" : "text-foreground",
+                  "truncate text-label font-semibold leading-[18px]",
+                  mark === "skip" ? "font-medium text-muted-foreground" : "text-foreground",
                   mark === "fail" && "text-destructive",
-                  mark === "wait" && "text-warning-ink",
-                  mark === "cur" && "text-brand-ink",
+                  mark === "wait" && "text-warning",
+                  mark === "cur" && "text-brand",
                 )}
               >
                 {stepLabel(step)}
@@ -125,8 +125,8 @@ export function TaskRelayStepProgress({
                 className={cn(
                   "max-w-[11rem] truncate text-end",
                   mark === "fail" && "font-semibold text-destructive",
-                  mark === "wait" && "font-semibold text-warning-ink",
-                  mark === "cur" && "font-semibold text-brand-ink",
+                  mark === "wait" && "font-semibold text-warning",
+                  mark === "cur" && "font-semibold text-brand",
                 )}
               >
                 {result}

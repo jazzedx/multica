@@ -1,5 +1,7 @@
 "use client";
 
+import { useBoardClock } from "../use-board-clock";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { GitMerge } from "@multica/ui/icons";
@@ -8,7 +10,6 @@ import { AppLink } from "../../navigation";
 import { buttonVariants } from "@multica/ui/components/ui/button";
 import { CollectionPageState } from "../../layout/collection-page";
 import { useBoardsT } from "../i18n";
-import { useLocale } from "../../i18n/use-locale";
 import { PipelineSummaryStrip } from "./pipeline-summary-strip";
 import { PipelineMergeScatter, type PipelineScatterFilter } from "./pipeline-scatter";
 import { PipelineMergeTable } from "./pipeline-merge-table";
@@ -35,7 +36,7 @@ export function PipelineBoardView({
   onHeaderSync?: (state: BoardHeaderSyncState | null) => void;
 }) {
   const { t } = useBoardsT();
-  const locale = useLocale();
+  const clock = useBoardClock();
   const paths = useWorkspacePaths();
   const filters = usePipelineFilters();
   const activity = usePipelineActivity(filters);
@@ -204,7 +205,7 @@ export function PipelineBoardView({
 
   const footerTime =
     activity.dataUpdatedAt > 0
-      ? new Date(activity.dataUpdatedAt).toLocaleString(locale, { hour12: false })
+      ? clock.long(activity.dataUpdatedAt)
       : "—";
 
   const avgWaitSub = (() => {

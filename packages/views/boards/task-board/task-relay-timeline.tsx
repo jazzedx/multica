@@ -1,25 +1,25 @@
 "use client";
 
+import { useBoardClock } from "../use-board-clock";
+
 import { useMemo } from "react";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { cn } from "@multica/ui/lib/utils";
 import type { TaskTimeline } from "../boards-model";
-import { formatMessageTime } from "../../chat/lib/format";
-import { useLocale } from "../../i18n/use-locale";
 import { formatWaitSpan } from "./task-board-format";
 
 export function TaskRelayTimeline({ timeline }: { timeline: TaskTimeline | null }) {
-  const locale = useLocale();
+  const clock = useBoardClock();
   const { getActorName } = useActorName();
 
   const ticks = useMemo(() => {
     if (!timeline) return [];
     const { from, to } = timeline;
     return [
-      { at: 0, label: formatMessageTime(from, locale) },
-      { at: 1, label: formatMessageTime(to, locale), end: true },
+      { at: 0, label: clock.format(from) },
+      { at: 1, label: clock.format(to), end: true },
     ].filter((t) => t.label);
-  }, [locale, timeline]);
+  }, [clock, timeline]);
 
   if (!timeline || timeline.bars.length === 0) return null;
 

@@ -1,5 +1,7 @@
 ﻿"use client";
 
+import { useBoardClock } from "./use-board-clock";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -12,8 +14,6 @@ import { workbenchKeys } from "@multica/core/workbench";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
 import { buildTaskRows, indexCollaboration } from "./boards-model";
-import { formatMessageTime } from "../chat/lib/format";
-import { useLocale } from "../i18n";
 import { PageHeader } from "../layout/page-header";
 import { useNavigation } from "../navigation";
 import { useRestoredScrollRef } from "../platform/scroll-restoration";
@@ -41,7 +41,7 @@ import { columnIdForStatus } from "./task-board/columns";
 export function BoardsPage() {
   const { t } = useBoardsT();
   const wsId = useWorkspaceId();
-  const locale = useLocale();
+  const clock = useBoardClock();
   const client = useQueryClient();
   const navigation = useNavigation();
   const boardView = boardViewFromParam(navigation.searchParams.get(BOARD_VIEW_PARAM));
@@ -162,16 +162,16 @@ export function BoardsPage() {
   const boardAsOfLabel = useMemo(() => {
     if (boardView === "task" && query.data?.generated_at) {
       return t(($) => $.as_of, {
-        time: formatMessageTime(query.data.generated_at, locale),
+        time: clock.format(query.data.generated_at),
       });
     }
     if (headerSync && headerSync.updatedAt > 0 && boardView !== "task") {
       return t(($) => $.as_of, {
-        time: formatMessageTime(new Date(headerSync.updatedAt).toISOString(), locale),
+        time: clock.format(new Date(headerSync.updatedAt).toISOString()),
       });
     }
     return undefined;
-  }, [boardView, headerSync, locale, query.data?.generated_at, t]);
+  }, [boardView, headerSync, clock, query.data?.generated_at, t]);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-0">

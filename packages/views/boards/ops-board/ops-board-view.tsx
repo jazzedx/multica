@@ -1,12 +1,13 @@
 "use client";
 
+import { useBoardClock } from "../use-board-clock";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Server } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { CollectionPageState } from "../../layout/collection-page";
 import { AppLink } from "../../navigation";
-import { useLocale } from "../../i18n/use-locale";
 import { useBoardsT } from "../i18n";
 import type { BoardHeaderSyncState } from "../board-header-sync";
 import {
@@ -30,7 +31,7 @@ export function OpsBoardView({
   const paths = useWorkspacePaths();
   const board = useOpsBoard();
   const { refetch } = board;
-  const locale = useLocale();
+  const clock = useBoardClock();
   const [syncing, setSyncing] = useState(false);
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -131,7 +132,7 @@ export function OpsBoardView({
               <span className="text-warning">{t(($) => $.ops.read_failed)}</span>
               {row.lastSuccess && Number.isFinite(Date.parse(row.lastSuccess)) && (
                 <span className="text-muted-foreground">
-                  {t(($) => $.ops.last_read, { time: new Date(row.lastSuccess).toLocaleString(locale) })}
+                  {t(($) => $.ops.last_read, { time: clock.long(row.lastSuccess) })}
                 </span>
               )}
               <Button

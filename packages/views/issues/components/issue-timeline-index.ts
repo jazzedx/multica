@@ -116,6 +116,7 @@ function buildIndex(
   const NO_TIME_LIMIT_ACTIONS = new Set(["wakeup_checkin"]);
   // Actions that name a distinct target or audit trail item must not overwrite each other.
   const NEVER_COALESCE_ACTIONS = new Set([
+    "issue_reviewed",
     "squad_leader_evaluated",
     "squad_handoff",
     "wakeup_created",

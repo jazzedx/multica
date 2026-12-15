@@ -1,5 +1,7 @@
 "use client";
 
+import { useBoardClock } from "../use-board-clock";
+
 import { Network, Server, X } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@multica/ui/components/ui/button";
@@ -8,7 +10,6 @@ import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { serverOptions } from "@multica/core/resources";
 import { RelayRouteName } from "../../settings/components/relay-access";
-import { useLocale } from "../../i18n/use-locale";
 import { useBoardsT } from "../i18n";
 import type { AssessedOpsServer } from "./ops-board-model";
 import {
@@ -44,7 +45,7 @@ export function OpsServerDrawer({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useBoardsT();
-  const locale = useLocale();
+  const clock = useBoardClock();
   const wsId = useWorkspaceId() ?? "";
   const connection = useQuery({
     ...serverOptions(wsId, server?.id ?? ""),
@@ -70,14 +71,7 @@ export function OpsServerDrawer({
   const bizPortGroups = opsBusinessPortGroups(sp, portGroups);
   const portsKnown = sp.ports_available ?? portGroups.length > 0;
 
-  const sampledTime =
-    sp.sampled_at &&
-    new Date(sp.sampled_at).toLocaleString(locale, {
-      hour: "2-digit",
-      minute: "2-digit",
-      month: "short",
-      day: "numeric",
-    });
+  const sampledTime = sp.sampled_at && clock.long(sp.sampled_at);
 
   const conn = connection.data;
 

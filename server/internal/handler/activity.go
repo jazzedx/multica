@@ -486,15 +486,20 @@ func (h *Handler) recordIssueActivity(ctx context.Context, workspaceID, issueID 
 			"issue_id", uuidToString(issueID), "action", action, "error", err)
 		return
 	}
-	h.publish(protocol.EventActivityCreated, uuidToString(workspaceID), actorType, actorID, map[string]any{
-		"issue_id": uuidToString(issueID),
+	h.publishIssueActivity(activity)
+}
+
+func (h *Handler) publishIssueActivity(activity db.ActivityLog) {
+	actorType, actorID := activity.ActorType.String, uuidToString(activity.ActorID)
+	h.publish(protocol.EventActivityCreated, uuidToString(activity.WorkspaceID), actorType, actorID, map[string]any{
+		"issue_id": uuidToString(activity.IssueID),
 		"entry": map[string]any{
 			"type":       "activity",
 			"id":         uuidToString(activity.ID),
 			"actor_type": actorType,
 			"actor_id":   actorID,
 			"action":     activity.Action,
-			"details":    json.RawMessage(raw),
+			"details":    json.RawMessage(activity.Details),
 			"created_at": timestampToString(activity.CreatedAt),
 		},
 	})

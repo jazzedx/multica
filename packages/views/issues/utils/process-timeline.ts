@@ -41,9 +41,13 @@ export function groupTimelineWithProcess(
   entryById: ReadonlyMap<string, TimelineEntry>,
 ): UnifiedTimelineGroup[] {
   const groups: UnifiedTimelineGroup[] = [];
+  // One review can decide whether another round of work is required.
+  // Keep the note visible even in a burst of surrounding status changes.
+  const isReview = (event: ProcessEvent | undefined) =>
+    event?.kind === "activity" && event.entry.action === "issue_reviewed";
   const pushProcess = (event: ProcessEvent) => {
     const last = groups[groups.length - 1];
-    if (last?.type === "activities") {
+    if (last?.type === "activities" && !isReview(event) && !isReview(last.events[0])) {
       last.events.push(event);
     } else {
       groups.push({ type: "activities", id: processEventId(event), events: [event] });

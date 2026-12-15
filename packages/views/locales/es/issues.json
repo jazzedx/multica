@@ -739,6 +739,8 @@
     "duplicate_unmarked_original_deleted": "quitó la marca de duplicado ({{identifier}} se eliminó)",
     "duplicate_added": "marcó {{identifier}} como duplicada de esta tarea",
     "duplicate_removed": "desmarcó {{identifier}} como duplicada de esta tarea",
+    "review_approved": "aprobó el trabajo",
+    "review_returned": "solicitó cambios",
     "status_changed_pr": "cambió el estado de {{from}} a {{to}} después de que todos los PR enlazados se fusionaran ({{prs}})",
     "pr_auto_complete_disabled": "desactivó el auto-completado por PR para esta tarea",
     "pr_auto_complete_enabled": "reactivó el auto-completado por PR para esta tarea",

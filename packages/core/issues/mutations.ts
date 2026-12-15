@@ -7,6 +7,7 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 import { api } from "../api";
+import { submitIssueReview, type ReviewDecision } from "../workbench/review";
 import { issueKeys } from "./queries";
 import { projectKeys } from "../projects/queries";
 import { inboxKeys, type ArchivedInboxCache } from "../inbox/queries";
@@ -187,6 +188,7 @@ export type UpdateIssueMutationInput = {
    * Present only for drag/drop. `position` remains in the optimistic patch,
    * while the request sent to the server contains relative anchors instead.
    */
+  review?: ReviewDecision;
   move_intent?: Pick<MoveIssueRequest, "before_id" | "after_id">;
 } & UpdateIssueRequest;
 
@@ -296,12 +298,13 @@ export function useUpdateIssue() {
   const wsId = useWorkspaceId();
   return useMutation({
     mutationKey: issueWriteMutationKey(wsId),
-    mutationFn: ({ id, move_intent: moveIntent, ...data }: UpdateIssueMutationInput) => {
+    mutationFn: ({ id, move_intent: moveIntent, review, ...data }: UpdateIssueMutationInput) => {
+      if (review) return submitIssueReview(id, review, data);
       if (!moveIntent) return api.updateIssue(id, data);
       const { position: _optimisticPosition, ...target } = data;
       return api.moveIssue(id, { ...target, ...moveIntent });
     },
-    onMutate: ({ id, move_intent: _moveIntent, ...data }) => {
+    onMutate: ({ id, move_intent: _moveIntent, review: _review, ...data }) => {
       // suppress_run is a write-time control field, not an Issue column.
       // description_base is merge metadata, while description itself
       // is resolved against that base on the server and therefore is not safe
@@ -433,6 +436,7 @@ export function useUpdateIssue() {
         blocked_by: _blockedBy,
         remove_blocked_by: _removeBlockedBy,
         move_intent: _moveIntent,
+        review: _review,
         id: _id,
         ...intent
       } = vars;
@@ -476,6 +480,7 @@ export function useUpdateIssue() {
       }
     },
     onSettled: (_data, err, vars, ctx) => {
+      if (vars.review) qc.invalidateQueries({ queryKey: issueKeys.timeline(vars.id) });
       settleInboxAfterIssueWrite(qc, wsId, ctx?.inboxWrite, err !== null);
       // The issue's own list + detail caches are reconciled surgically in
       // onSuccess / onError, so they are deliberately NOT invalidated here — a

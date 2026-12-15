@@ -741,6 +741,8 @@
     "duplicate_unmarked_original_deleted": "중복 표시를 제거했습니다({{identifier}} 삭제됨)",
     "duplicate_added": "{{identifier}}을(를) 이 태스크의 중복으로 표시했습니다",
     "duplicate_removed": "{{identifier}}의 중복 표시를 해제했습니다",
+    "review_approved": "작업을 승인했습니다",
+    "review_returned": "수정을 요청했습니다",
     "status_changed_pr": "연결된 PR이 모두 병합되어({{prs}}) 상태를 {{from}}에서 {{to}}로 변경했습니다",
     "pr_auto_complete_disabled": "이 태스크가 PR 병합 시 상태를 유지하도록 설정했습니다",
     "pr_auto_complete_enabled": "이 태스크의 PR 병합 후 상태 변경을 다시 켰습니다",
