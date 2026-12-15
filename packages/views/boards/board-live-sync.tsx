@@ -8,13 +8,14 @@ import {
   autoRefreshDue,
   autoRefreshProgress,
 } from "./board-auto-refresh";
+import type { BoardView } from "./board-views";
 import { useBoardsT } from "./i18n";
 import { useLocale } from "../i18n/use-locale";
 
 export { BOARD_AUTO_REFRESH_MS };
 
 export type BoardLiveSyncProps = {
-  variant: "ops" | "pipeline" | "task";
+  variant: BoardView;
   layout?: "title" | "toolbar";
   updatedAt: number;
   syncing: boolean;
@@ -60,7 +61,9 @@ export function BoardLiveSync({
     updatedAt > 0 ? autoRefreshProgress(updatedAt, now, BOARD_AUTO_REFRESH_MS) : 0;
   const showProgressBar = updatedAt > 0;
 
-  const syncKey = variant === "ops" ? "ops" : variant === "task" ? "task" : "pipeline";
+  // Every board's copy lives under its own key, so a new board names itself in
+  // the bundle instead of borrowing another board's wording.
+  const syncKey = variant;
 
   const hint = t(($) => $[syncKey].sync_auto_hint, { minutes: intervalMinutes });
 
@@ -77,9 +80,7 @@ export function BoardLiveSync({
     }
     if (seconds < 3600) {
       const minutes = Math.max(1, Math.floor(seconds / 60));
-      return variant === "ops"
-        ? t(($) => $.ops.sync_ago, { time: String(minutes) })
-        : t(($) => $[syncKey].sync_ago, { time: String(minutes) });
+      return t(($) => $[syncKey].sync_ago, { time: String(minutes) });
     }
     const clock = new Date(updatedAt).toLocaleTimeString(locale, {
       hour: "2-digit",

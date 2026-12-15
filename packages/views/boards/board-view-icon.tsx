@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartGantt, GitMerge, Server } from "@multica/ui/icons";
+import { ChartGantt, GitMerge, Package, Server } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import type { BoardView } from "./board-views";
 
@@ -8,6 +8,7 @@ const BOARD_VIEW_ICON = {
   task: ChartGantt,
   pipeline: GitMerge,
   ops: Server,
+  delivery: Package,
 } as const;
 
 /** Same icon as the boards item in the space sidebar (`CollabBoardLinks`). */

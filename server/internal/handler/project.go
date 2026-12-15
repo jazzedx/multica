@@ -291,6 +291,31 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	resp, ok := h.listVisibleProjectResponses(w, r, workspaceID, wsUUID, query)
+	if !ok {
+		return
+	}
+	total := len(resp)
+	page := query.page(resp)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"projects": page,
+		"total":    total,
+		"has_more": query.offset+len(page) < total,
+	})
+}
+
+// listVisibleProjectResponses is GET /api/projects up to but excluding paging:
+// the projects the request may see, filtered, with issue stats and resource
+// counts applied, sorted. Callers that page do it themselves so a second
+// consumer (the delivery board's list) keeps one definition of visibility,
+// filtering and ordering instead of growing a parallel copy that drifts.
+func (h *Handler) listVisibleProjectResponses(
+	w http.ResponseWriter,
+	r *http.Request,
+	workspaceID string,
+	wsUUID pgtype.UUID,
+	query projectListQuery,
+) ([]ProjectResponse, bool) {
 	// Archived projects are opt-in so agents resolving a project by name only
 	// see the ones that still accept work.
 	projects, err := h.Queries.ListProjects(r.Context(), db.ListProjectsParams{
@@ -299,14 +324,14 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list projects")
-		return
+		return nil, false
 	}
 	hidden, ok := h.requestHiddenProjects(w, r, workspaceID)
 	if !ok {
-		return
+		return nil, false
 	}
-	// Filters, sort and paging run here, after visibility, so a page never
-	// counts or skips a project the caller cannot see.
+	// Filters run here, after visibility, so a page never counts or skips a
+	// project the caller cannot see.
 	visible := projects[:0:0]
 	for _, p := range projects {
 		if (hidden.Empty() || hidden.CanSeeProject(p.ID)) && query.matchesProject(p) {
@@ -341,13 +366,7 @@ func (h *Handler) ListProjects(w http.ResponseWriter, r *http.Request) {
 		resp[i].ResourceCount = resourceCountMap[resp[i].ID]
 	}
 	sortProjectResponses(resp, query.sort, query.desc)
-	total := len(resp)
-	page := query.page(resp)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"projects": page,
-		"total":    total,
-		"has_more": query.offset+len(page) < total,
-	})
+	return resp, true
 }
 
 func (h *Handler) GetProject(w http.ResponseWriter, r *http.Request) {
@@ -956,6 +975,13 @@ func (h *Handler) DeleteProject(w http.ResponseWriter, r *http.Request) {
 		WorkspaceID: project.WorkspaceID,
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete project")
+		return
+	}
+	// The delivery extension carries no foreign key, so its rows are cleaned up
+	// here instead. Same transaction: a failure rolls the delete back too, which
+	// is preferable to leaving a row nothing can reach.
+	if err := qtx.DeleteDeliveryPackagesByProject(r.Context(), project.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete delivery packages")
 		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {

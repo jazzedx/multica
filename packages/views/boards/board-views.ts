@@ -1,6 +1,6 @@
 // Board views and URL params. Kept small so the sidebar can link without loading the page.
 
-export const BOARD_VIEWS = ["task", "pipeline", "ops"] as const;
+export const BOARD_VIEWS = ["task", "pipeline", "ops", "delivery"] as const;
 export type BoardView = (typeof BOARD_VIEWS)[number];
 
 export const BOARD_VIEW_PARAM = "view";
@@ -105,6 +105,11 @@ export function pipelineBoardSearch(): string {
 /** Deep link to the ops board. */
 export function opsBoardSearch(): string {
   return boardViewSearch("ops");
+}
+
+/** Deep link to the project delivery board. */
+export function deliveryBoardSearch(): string {
+  return boardViewSearch("delivery");
 }
 
 /** Deep link to the task board (replaces the old squad run graph link). */

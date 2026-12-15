@@ -27,6 +27,7 @@ import { BoardLiveSync } from "./board-live-sync";
 import type { BoardHeaderSyncState } from "./board-header-sync";
 import { PipelineBoardView } from "./pipeline-board/pipeline-board-view";
 import { OpsBoardView } from "./ops-board/ops-board-view";
+import { DeliveryBoardView } from "./delivery-board/delivery-board-view";
 import {
   stripLegacyTaskTabs,
   TaskBoardView,
@@ -175,11 +176,16 @@ export function BoardsPage() {
                 ? t(($) => $.pipeline.title)
                 : boardView === "ops"
                   ? t(($) => $.ops.title)
-                  : t(($) => $.task.title)}
+                  : boardView === "delivery"
+                    ? t(($) => $.delivery.title)
+                    : t(($) => $.task.title)}
             </span>
           </h1>
           {headerSync &&
-          (boardView === "ops" || boardView === "pipeline" || boardView === "task") ? (
+          (boardView === "ops" ||
+            boardView === "pipeline" ||
+            boardView === "task" ||
+            boardView === "delivery") ? (
             <BoardLiveSync
               variant={boardView === "task" ? "task" : boardView}
               layout="title"
@@ -205,6 +211,10 @@ export function BoardsPage() {
         ) : boardView === "ops" ? (
           <div className="mx-auto max-w-[1600px] p-5">
             <OpsBoardView onHeaderSync={onHeaderSync} />
+          </div>
+        ) : boardView === "delivery" ? (
+          <div className="mx-auto max-w-[1600px] p-5">
+            <DeliveryBoardView onHeaderSync={onHeaderSync} />
           </div>
         ) : (
           <TaskBoardView

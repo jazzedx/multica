@@ -4,7 +4,8 @@
     "section": "Collaboration boards",
     "task": "Task board",
     "pipeline": "Pipeline board",
-    "ops": "Ops board"
+    "ops": "Ops board",
+    "delivery": "Delivery board"
   },
   "pager": {
     "total": "{{total}} total",
@@ -541,6 +542,83 @@
     "col_state": "State",
     "service_active": "Running",
     "service_failed": "Failed"
+  },
+  "delivery": {
+    "title": "Delivery board",
+    "empty": "No projects to deliver yet.",
+    "empty_hint": "Create a project and file tasks into it; the delivery board lists it as one row.",
+    "empty_filtered": "No delivery rows match the current filter.",
+    "error": "The delivery board could not load",
+    "retry": "Retry",
+    "search_placeholder": "Search project titles",
+    "kpi": {
+      "rows": "Delivery rows",
+      "risky": "Needs attention",
+      "blocked": "Blocked or failed",
+      "unlinked": "No tasks",
+      "overdue": "Past due",
+      "tip_blocked": "A task is blocked by unfinished work, or its last run failed",
+      "tip_unlinked": "The project has no tasks, or every task was cancelled",
+      "tip_overdue": "The due date has passed and the project is unfinished; a project with no due date never counts",
+      "scope_hint": "All five cells count the filtered rows, not the whole workspace"
+    },
+    "columns": {
+      "toggle": "Expand tasks",
+      "title": "Project",
+      "owner": "Owner",
+      "plan": "Planned dates",
+      "artifact": "Deliverable",
+      "target": "Delivered to",
+      "category": "Group",
+      "progress": "Progress",
+      "actions": "Actions"
+    },
+    "progress": {
+      "caption": "{{done}}/{{total}} done",
+      "no_tasks": "No tasks",
+      "aria": "Project progress {{percent}}%"
+    },
+    "edit": {
+      "button": "Edit",
+      "button_aria": "Edit delivery fields of {{title}}",
+      "editing": "Editing",
+      "save": "Save",
+      "saving": "Saving…",
+      "cancel": "Cancel",
+      "locked": "Only a workspace admin or the project's owner can edit these fields",
+      "too_long": "The deliverable and the recipient are capped at 500 characters each",
+      "failed": "Could not save; try again",
+      "forbidden": "You cannot edit this project; ask its owner or a workspace admin"
+    },
+    "category": {
+      "label": "Filter by group",
+      "all": "All groups",
+      "none": "Ungrouped",
+      "pipeline": "Pipeline",
+      "product": "Product",
+      "delivery": "Delivery",
+      "toolkit": "Toolkit"
+    },
+    "risk": {
+      "short": "Needs attention",
+      "started_without_task": "Planned to start, no task yet",
+      "overdue": "Past its due date and unfinished",
+      "blocked_or_failed": "A task in it is blocked or failed"
+    },
+    "drill": {
+      "loading": "Loading tasks…",
+      "error": "This project's tasks could not load",
+      "empty": "This project has no tasks yet",
+      "caption": "The project's tasks",
+      "running": "· running",
+      "step_progress": "Step progress {{percent}}%"
+    },
+    "sync_just_now": "Updated just now",
+    "sync_ago": "Updated {{time}} min ago",
+    "sync_at": "Updated {{time}}",
+    "sync_pending": "Waiting for the first sync",
+    "sync_refreshing": "Refreshing…",
+    "sync_auto_hint": "Refreshes delivery data about every {{minutes}} minutes; click to refresh now"
   },
   "window": {
     "label": "Collaboration window",

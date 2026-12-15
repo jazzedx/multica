@@ -882,6 +882,18 @@ type DataEncryptionKey struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type DeliveryPackage struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ProjectID        pgtype.UUID        `json:"project_id"`
+	CategoryID       string             `json:"category_id"`
+	DeliveryArtifact string             `json:"delivery_artifact"`
+	DeliveryTarget   string             `json:"delivery_target"`
+	Position         int32              `json:"position"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
 type DingtalkBotIdentity struct {
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
 	InstallationID   pgtype.UUID        `json:"installation_id"`
@@ -1030,6 +1042,11 @@ type DocSyncSource struct {
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 	RemoteSpaceName string             `json:"remote_space_name"`
 	RemoteSelection []string           `json:"remote_selection"`
+	PatSealed       string             `json:"pat_sealed"`
+	PatTeam         string             `json:"pat_team"`
+	Connection      string             `json:"connection"`
+	BaseUrl         string             `json:"base_url"`
+	AppID           string             `json:"app_id"`
 }
 
 type DocVersion struct {

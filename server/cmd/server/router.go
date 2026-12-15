@@ -2046,6 +2046,13 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Use(middleware.RequireWorkspaceMemberFromURL(queries, "id"))
 					r.Get("/", h.GetWorkspace)
 					r.With(h.RequireTrigger).Put("/pin", h.SetWorkspacePinned)
+					// The delivery board's project list and its hand-filled
+					// extension fields. Reading is member-visible; the write is
+					// human-only because the permission is "workspace manager or
+					// this project's human lead" and a machine credential must not
+					// borrow its owner's lead row to satisfy that.
+					r.Get("/delivery-packages", h.ListDeliveryPackages)
+					r.With(handler.RequireHumanActor).Patch("/delivery-packages/{projectId}", h.UpdateDeliveryPackage)
 					r.Get("/members", h.ListMembersWithUser)
 					// Paid-feature states for read-only and upgrade UI; the
 					// server enforces on every write regardless.

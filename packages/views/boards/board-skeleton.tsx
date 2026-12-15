@@ -201,3 +201,24 @@ export function TaskBoardSkeleton({ tab }: { tab: "panel" | "list" | "stats" }) 
     </BoardSkeletonFrame>
   );
 }
+
+/** Delivery board: filter bar, five KPI cells, then the total table's rows. */
+export function DeliveryBoardSkeleton() {
+  return (
+    <BoardSkeletonFrame className="space-y-3">
+      <BoardSkeletonToolbar />
+      <BoardSkeletonStatStrip cells={5} />
+      <div className="overflow-hidden rounded-xl border bg-card">
+        {Array.from({ length: 6 }, (_, index) => (
+          <div key={index} className="flex items-center gap-3 border-b border-border px-3 py-3 last:border-b-0">
+            <Skeleton className="size-4 shrink-0 rounded" />
+            <Skeleton className="h-3.5 w-48 rounded" />
+            <Skeleton className="h-3.5 w-20 rounded" />
+            <Skeleton className="h-3.5 w-28 rounded" />
+            <Skeleton className="ml-auto h-3.5 w-24 rounded" />
+          </div>
+        ))}
+      </div>
+    </BoardSkeletonFrame>
+  );
+}

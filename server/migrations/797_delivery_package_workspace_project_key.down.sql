@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS uq_delivery_package_workspace_project;
