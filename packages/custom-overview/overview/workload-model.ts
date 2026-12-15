@@ -1,5 +1,7 @@
+import { calendarInZone, shiftCalendarDay } from "@multica/core/calendar";
 import type {
   DashboardWorkload,
+  DashboardWorkloadCost,
   DashboardWorkloadPerson,
   DashboardWorkloadTotals,
 } from "@multica/core/types";
@@ -14,11 +16,12 @@ import type {
  */
 
 export interface WorkloadRow extends DashboardWorkloadPerson {
+  isUnattributed?: boolean;
   /** done / created, or null when this member requested nothing. */
   completion: number | null;
   /** Successful / resolved runs, or null without a measured outcome. */
   success: number | null;
-  /** run_seconds / runs, or null when nothing ran. */
+  /** Only completed measurements contribute to the average on current servers. */
   avgRunSeconds: number | null;
   /** additions + deletions across merged PRs. */
   lines: number;
@@ -29,6 +32,7 @@ export interface WorkloadRow extends DashboardWorkloadPerson {
 export type WorkloadMetricKey =
   | "issues_created"
   | "issues_done"
+  | "issues_completed"
   | "completion"
   | "comments"
   | "runs"
@@ -48,7 +52,8 @@ export function toWorkloadRow(person: DashboardWorkloadPerson): WorkloadRow {
     ? Math.round((person.issues_done / person.issues_created) * 100)
     : null;
   const success = successRate(person);
-  const avgRunSeconds = person.runs > 0 ? person.run_seconds / person.runs : null;
+  const timed = person.runs_timed ?? person.runs;
+  const avgRunSeconds = timed > 0 && timed <= person.runs ? person.run_seconds / timed : null;
   const lines = person.additions + person.deletions;
   return {
     ...person,
@@ -57,6 +62,14 @@ export function toWorkloadRow(person: DashboardWorkloadPerson): WorkloadRow {
     avgRunSeconds,
     lines,
     active: person.issues_created > 0 ||
+      person.issues_assigned > 0 ||
+      (person.issues_completed ?? 0) > 0 ||
+      (person.issues_reopened ?? 0) > 0 ||
+      (person.review_returns ?? 0) > 0 ||
+      person.prs_merged > 0 ||
+      person.cost_usd_ticks > 0 ||
+      (person.priced_records ?? 0) > 0 ||
+      (person.unpriced_records ?? 0) > 0 ||
       person.comments > 0 ||
       person.runs > 0 ||
       person.tokens > 0 ||
@@ -80,8 +93,8 @@ export function sortWorkloadRows(
 ): WorkloadRow[] {
   const sign = direction === "asc" ? 1 : -1;
   return [...rows].sort((a, b) => {
-    const left = a[key];
-    const right = b[key];
+    const left = a[key] ?? null;
+    const right = b[key] ?? null;
     if (left === null && right === null) return a.name.localeCompare(b.name);
     if (left === null) return 1;
     if (right === null) return -1;
@@ -101,6 +114,13 @@ export interface WorkloadSummary extends DashboardWorkloadTotals {
   lines: number;
 }
 
+const measuredFields = [
+  "issues_completed", "issues_carried", "issues_reopened", "review_returns",
+  "runs_timed", "runs_unreported", "priced_records", "unpriced_records",
+  "unpriced_tokens", "failed_tokens", "failed_cost_usd_ticks", "failed_priced_records",
+] as const;
+const emptyMeasures = Object.fromEntries(measuredFields.map((key) => [key, 0]));
+
 /**
  * Workspace totals. Uses the server's own sum when it shipped one and folds
  * the visible rows otherwise, so a board that hides rows still carries a
@@ -112,7 +132,7 @@ export function summarizeWorkload(
 ): WorkloadSummary {
   const folded = rows.reduce<DashboardWorkloadTotals & { activeMembers: number }>(
     (acc, row) => {
-      acc.members += 1;
+      if (!row.isUnattributed) acc.members += 1;
       acc.issues_created += row.issues_created;
       acc.issues_done += row.issues_done;
       acc.issues_active += row.issues_active;
@@ -124,16 +144,21 @@ export function summarizeWorkload(
         if (row.runs > 0 && row[key] === undefined) acc[key] = undefined;
         else if (acc[key] !== undefined) acc[key] += row[key] ?? 0;
       }
+      for (const key of measuredFields) {
+        if (row[key] === undefined) acc[key] = undefined;
+        else if (acc[key] !== undefined) acc[key] += row[key];
+      }
       acc.run_seconds += row.run_seconds;
       acc.tokens += row.tokens;
       acc.cost_usd_ticks += row.cost_usd_ticks;
       acc.prs_merged += row.prs_merged;
       acc.additions += row.additions;
       acc.deletions += row.deletions;
-      if (row.active) acc.activeMembers += 1;
+      if (row.active && !row.isUnattributed) acc.activeMembers += 1;
       return acc;
     },
     {
+      ...emptyMeasures,
       members: 0,
       issues_created: 0,
       issues_done: 0,
@@ -155,7 +180,7 @@ export function summarizeWorkload(
       activeMembers: 0,
     },
   );
-  const totals = serverTotals ? { ...folded, ...serverTotals } : folded;
+  const totals = serverTotals ?? folded;
   return {
     ...totals,
     activeMembers: folded.activeMembers,
@@ -172,7 +197,7 @@ export function metricPeak(rows: readonly WorkloadRow[], key: WorkloadMetricKey)
   let peak = 0;
   for (const row of rows) {
     const value = row[key];
-    if (value !== null && value > peak) peak = value;
+    if (typeof value === "number" && value > peak) peak = value;
   }
   return peak;
 }
@@ -191,53 +216,74 @@ export function costUsdOf(ticks: number): number {
   return ticks / 10_000_000_000;
 }
 
-/** First day of the report range in the viewer's zone, as YYYY-MM-DD. */
-export function reportDateInput(instant: Date): string {
-  const year = instant.getFullYear();
-  const month = String(instant.getMonth() + 1).padStart(2, "0");
-  const day = String(instant.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+/** The same projection feeds the board, report preview and downloaded file. */
+export function workloadSnapshot(data: DashboardWorkload, personId: string, unknownLabel: string) {
+  const people = personId ? data.people.filter((row) => row.user_id === personId) : data.people;
+  const rows = workloadRows(people);
+  if (!personId && data.unattributed) {
+    rows.push({
+      ...toWorkloadRow({
+        ...data.unattributed,
+        member_id: "__unattributed__",
+        user_id: "",
+        name: unknownLabel,
+        role: "",
+        avatar_url: null,
+        agents: 0,
+      }),
+      isUnattributed: true,
+    });
+  }
+  return {
+    rows,
+    summary: summarizeWorkload(rows, personId ? undefined : data.totals),
+    projects: personId ? undefined : data.projects,
+  };
 }
 
-/**
- * Turns the two `<input type="date">` values into the RFC3339 instants the
- * endpoint expects. The end date is inclusive for the reader, so it is sent as
- * the last millisecond of that local day; otherwise a one-day report would
- * cover an empty slice. Returns null for an invalid or inverted pair so the
- * caller can keep the button disabled instead of asking the server.
- */
-export function reportRange(fromDate: string, toDate: string): { from: string; to: string } | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate)) return null;
-  const start = dateAtMidnight(fromDate);
-  const end = dateAtMidnight(toDate);
-  if (!start || !end) return null;
-  end.setHours(23, 59, 59, 999);
-  if (end.getTime() < start.getTime()) return null;
-  return { from: start.toISOString(), to: end.toISOString() };
+/** A reported zero is meaningful. An unpriced record has no dollar amount. */
+export function reportedCost(cost: DashboardWorkloadCost, failed = false): string {
+  const ticks = failed ? cost.failed_cost_usd_ticks : cost.cost_usd_ticks;
+  const records = failed ? cost.failed_priced_records : cost.priced_records;
+  if (ticks === undefined || (ticks === 0 && !records)) return "—";
+  const amount = costUsdOf(ticks);
+  if (amount > 0 && amount < 0.01) return "<$0.01";
+  return "$" + amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-/**
- * Parses YYYY-MM-DD into a local midnight Date, or null when the day does not
- * exist. `new Date(2026, 1, 31)` silently rolls into March, so the round trip
- * is checked and a fabricated day is rejected rather than aggregated into a
- * report the reader never asked for.
- */
-function dateAtMidnight(value: string): Date | null {
-  const parts = value.split("-");
-  const year = Number(parts[0]);
-  const month = Number(parts[1]);
-  const day = Number(parts[2]);
-  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null;
-  const date = new Date(year, month - 1, day, 0, 0, 0, 0);
-  if (Number.isNaN(date.getTime())) return null;
-  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
-  return date;
+export interface ReportDates {
+  fromDate: string;
+  toDate: string;
 }
 
-/** Default report window: the seven calendar days ending today, inclusive. */
-export function defaultReportRange(now: Date): { fromDate: string; toDate: string } {
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
-  return { fromDate: reportDateInput(start), toDate: reportDateInput(now) };
+/** Monday through today, or the last complete Monday through Sunday. */
+export function reportWeek(today: string, previous = false): ReportDates {
+  const offset = (new Date(today + "T00:00:00Z").getUTCDay() + 6) % 7;
+  const monday = shiftCalendarDay(today, -offset);
+  return previous
+    ? { fromDate: shiftCalendarDay(monday, -7), toDate: shiftCalendarDay(monday, -1) }
+    : { fromDate: monday, toDate: today };
+}
+
+function isoDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const ms = Date.parse(value + "T00:00:00Z");
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+}
+
+/** Inclusive calendar inputs become [start, next midnight) in the viewer's zone. */
+export function reportRange(
+  fromDate: string,
+  toDate: string,
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+  today?: string,
+): { from: string; to: string } | null {
+  if (!isoDay(fromDate) || !isoDay(toDate) || fromDate > toDate ||
+      (today && toDate > today) || toDate > shiftCalendarDay(fromDate, 364)) return null;
+  const calendar = calendarInZone(timeZone);
+  const { since, until } = calendar.range(fromDate, toDate);
+  if (calendar.date(Date.parse(since)) !== fromDate || calendar.date(Date.parse(until) - 1) !== toDate) return null;
+  return { from: since, to: until };
 }
 
 /** Rows worth showing in a leaderboard: members who drove anything. */
