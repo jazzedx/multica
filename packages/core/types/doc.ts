@@ -136,7 +136,15 @@ export interface CreateDocFolderRequest {
   parentId?: string | null;
 }
 /** External knowledge base a docs folder mirrors, one-way. */
-export type DocSyncProvider = "ones" | "confluence";
+/** A knowledge base a source can mirror. ONES and Confluence are self-hosted
+ *  wikis read with a personal access token or a domain account; Feishu and
+ *  DingTalk are hosted platforms whose group documents are read by an
+ *  application (App ID + App Secret). */
+export type DocSyncProvider = "ones" | "confluence" | "feishu" | "dingtalk";
+
+/** How a source reaches its platform: directly from the server, or through a
+ *  relay station inside the member's network. Direct is the default. */
+export type DocSyncConnection = "direct" | "relay";
 export type DocSyncStatus = "running" | "succeeded" | "partial" | "failed";
 export interface DocSyncRun {
   id: string;
@@ -157,8 +165,12 @@ export interface DocSyncSource {
   workspaceId: string;
   name: string;
   provider: DocSyncProvider;
+  connection: DocSyncConnection;
   relayId: string;
   mcpServerId: string;
+  /** The platform's own endpoint, when the source names one. Empty means the
+   *  platform's default site. */
+  baseUrl: string;
   remoteSpace: string;
   remoteSpaceName: string;
   remoteRootId: string;
@@ -177,12 +189,20 @@ export interface DocSyncSource {
 export interface CreateDocSyncSourceRequest {
   name: string;
   provider: DocSyncProvider;
-  mcpServerId: string;
+  connection: DocSyncConnection;
+  baseUrl?: string;
+  appId?: string;
+  /** Only a relay connection names a station adapter. */
+  mcpServerId?: string;
   remoteSpace?: string;
   remoteSpaceName?: string;
   remoteRootId?: string;
   remoteSelection?: string[];
   targetFolderId?: string | null;
+  /** Personal access token the connection was verified with; ONES Wiki needs it. */
+  token?: string;
+  /** ONES team the token belongs to. */
+  team?: string;
 }
 export interface UpdateDocSyncSourceRequest {
   name?: string;

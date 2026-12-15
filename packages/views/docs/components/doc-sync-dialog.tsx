@@ -35,31 +35,49 @@ import {
 import { workspaceMcpServersOptions, workspaceRelaysOptions } from "@multica/core/workspace";
 import { useWorkspaceId } from "@multica/core/hooks";
 import type {
+  DocSyncConnection,
   DocSyncProvider,
   DocSyncRemoteNode,
   DocSyncSource,
 } from "@multica/core/types";
 import { useT } from "../../i18n";
+import { buildDocSyncSourceRequest } from "./doc-sync-request";
 import {
   buildRemoteTree,
   initiallyExpandedRows,
   remoteSubtreeIds,
   visibleRemoteRows,
 } from "./doc-sync-tree";
+import {
+  connectionReady,
+  docSyncProfile,
+  endpointFor,
+  nextStep,
+  previousStep,
+  wizardSteps,
+  type DocSyncStep,
+} from "./doc-sync-wizard";
 
 const NO_FOLDER = "root";
-const NO_SERVER = "";
 const NO_RELAY = "";
 
-type Step = "connect" | "space" | "pages";
+const PROVIDERS: DocSyncProvider[] = ["ones", "confluence", "feishu", "dingtalk"];
 
+/** The station adapter that serves each platform. A station that predates a
+ *  platform simply has no such adapter, which the picker says. */
 const adapterFor = (provider: DocSyncProvider) =>
-  provider === "confluence" ? "confluence" : "ones-wiki";
+  provider === "confluence"
+    ? "confluence"
+    : provider === "ones"
+      ? "ones-wiki"
+      : provider === "feishu"
+        ? "feishu"
+        : "dingtalk";
 
-/** Mirrors pages of one remote wiki into Docs. One-way: the remote wiki is the
- *  only author. The dialog is a three-step picker — connect, choose a page
- *  group (space), choose the pages — because the remote tree is unknown until
- *  a live connection exists. */
+/** Mirrors pages or group documents of one remote knowledge base into Docs.
+ *  One-way: the remote service is the only author. The dialog connects first
+ *  and only then offers the steps that follow — what they are depends on the
+ *  platform, so nothing past the connection is shown before it works. */
 export function DocSyncDialog({
   open,
   onOpenChange,
@@ -77,16 +95,28 @@ export function DocSyncDialog({
   const deleteSource = useDeleteDocSyncSource();
   const runSync = useRunDocSync();
 
-  const [step, setStep] = useState<Step>("connect");
-  const [provider, setProvider] = useState<DocSyncProvider>("confluence");
+  const [step, setStep] = useState<DocSyncStep>("connect");
+  const [provider, setProvider] = useState<DocSyncProvider>("ones");
+  // A direct connection is the default: most workspaces reach their wiki
+  // without a station, and a station is a deliberate choice.
+  const [connection, setConnection] = useState<DocSyncConnection>("direct");
+  const [baseUrl, setBaseUrl] = useState("");
   const [relayId, setRelayId] = useState(NO_RELAY);
+  const [appId, setAppId] = useState("");
   const [token, setToken] = useState("");
   const [team, setTeam] = useState("");
   // The token is debounced before the team list is read: typing a key must not
   // fire one station call per character.
   const [teamLookupToken, setTeamLookupToken] = useState("");
-  const [submittedToken, setSubmittedToken] = useState("");
-  const [submittedTeam, setSubmittedTeam] = useState("");
+  // Everything the verified connection proved. Editing any input clears the
+  // submission, which is what takes the later steps away again.
+  const [submitted, setSubmitted] = useState<{
+    connection: DocSyncConnection;
+    baseUrl: string;
+    appId: string;
+    token: string;
+    team: string;
+  } | null>(null);
   const [spaceId, setSpaceId] = useState("");
   const [name, setName] = useState("");
   const [nameEdited, setNameEdited] = useState(false);
@@ -95,6 +125,7 @@ export function DocSyncDialog({
   const [targetFolderId, setTargetFolderId] = useState(NO_FOLDER);
   const [spaceFilter, setSpaceFilter] = useState("");
 
+  const profile = docSyncProfile(provider);
   const adapter = adapterFor(provider);
 
   /** The relay station list is what the user chooses from; the adapter entry a
@@ -116,20 +147,36 @@ export function DocSyncDialog({
         server.personal_auth !== false,
     ) ?? null;
   const adapterServer = useMemo(
-    () => adapterForStation(relayId),
-    [servers.data, relayId, adapter],
+    () => (connection === "relay" ? adapterForStation(relayId) : null),
+    [servers.data, relayId, adapter, connection],
   );
-  const mcpServerId = adapterServer?.id ?? NO_SERVER;
+  const mcpServerId = connection === "relay" ? (adapterServer?.id ?? "") : "";
+
+  const submittedOptions = useMemo(
+    () => ({
+      provider,
+      connection: submitted?.connection ?? connection,
+      baseUrl: submitted?.baseUrl ?? "",
+      appId: submitted?.appId ?? "",
+      mcpServerId,
+      token: submitted?.token ?? "",
+      team: submitted?.team ?? "",
+    }),
+    [provider, connection, submitted, mcpServerId],
+  );
 
   const teamsQuery = useQuery({
-    ...docSyncTeamsOptions(wsId, provider, mcpServerId, teamLookupToken),
-    enabled: open && provider === "ones" && mcpServerId !== "" && teamLookupToken !== "",
+    ...docSyncTeamsOptions(wsId, {
+      ...submittedOptions,
+      token: teamLookupToken,
+    }),
+    enabled: open && provider === "ones" && teamLookupToken !== "",
   });
   const teams = useMemo(() => teamsQuery.data ?? [], [teamsQuery.data]);
 
   const spacesQuery = useQuery({
-    ...docSyncSpacesOptions(wsId, provider, mcpServerId, submittedToken, submittedTeam),
-    enabled: open && mcpServerId !== "" && submittedToken !== "",
+    ...docSyncSpacesOptions(wsId, submittedOptions),
+    enabled: open && submitted !== null,
   });
   const selectedSpace = useMemo(
     () => (spacesQuery.data?.spaces ?? []).find((space) => space.id === spaceId) ?? null,
@@ -137,16 +184,8 @@ export function DocSyncDialog({
   );
 
   const treeQuery = useQuery({
-    ...docSyncRemoteTreeOptions(
-      wsId,
-      provider,
-      mcpServerId,
-      spaceId,
-      submittedToken,
-      submittedTeam,
-      selectedSpace?.rootId ?? "",
-    ),
-    enabled: open && spaceId !== "" && mcpServerId !== "" && submittedToken !== "",
+    ...docSyncRemoteTreeOptions(wsId, submittedOptions, spaceId, selectedSpace?.rootId ?? ""),
+    enabled: open && spaceId !== "" && submitted !== null,
   });
 
   const folderItems = useMemo(() => {
@@ -177,9 +216,10 @@ export function DocSyncDialog({
     setRelayId(NO_RELAY);
     setToken("");
     setTeam("");
-    setSubmittedToken("");
+    setAppId("");
+    setBaseUrl("");
+    setSubmitted(null);
     setTeamLookupToken("");
-    setSubmittedTeam("");
     setSpaceId("");
     setName("");
     setNameEdited(false);
@@ -188,34 +228,37 @@ export function DocSyncDialog({
     setSpaceFilter("");
   };
 
-  const advanced = useRef<Set<string>>(new Set());
-
-  // A successful connection opens the page-group list; a new provider or
-  // relay server invalidates the space and page choices made before it.
+  // A new platform or a new endpoint is a different connection, so whatever
+  // the previous one proved no longer holds.
   useEffect(() => {
-    if (!open) resetWizard();
-  }, [open]);
-  useEffect(() => {
+    setSubmitted(null);
     setStep("connect");
     setSpaceId("");
     setSelection(new Set());
     setExpanded(new Set());
-  }, [provider, relayId]);
+  }, [provider, connection, baseUrl, appId, relayId]);
+
+  useEffect(() => {
+    if (!open) resetWizard();
+  }, [open]);
+
   // A station selected on its own is the only sensible connection target.
   useEffect(() => {
-    if (!open || relayId !== NO_RELAY || stationItems.length !== 1) return;
+    if (!open || connection !== "relay" || relayId !== NO_RELAY || stationItems.length !== 1) return;
     const only = stationItems[0];
     if (only) setRelayId(only.value);
-  }, [open, relayId, stationItems]);
-  // Advance to the page-group list once per connection, so going back to the
-  // connect step to review it does not bounce forward again.
+  }, [open, connection, relayId, stationItems]);
+
+  // Advance to the group list once per verified connection, so going back to
+  // review the connect step does not bounce forward again.
+  const advanced = useRef("");
   useEffect(() => {
-    if (!open || step !== "connect" || !spacesQuery.isSuccess || mcpServerId === "") return;
-    const key = `${provider}:${mcpServerId}`;
-    if (advanced.current.has(key)) return;
-    advanced.current.add(key);
-    setStep("space");
-  }, [open, step, spacesQuery.isSuccess, provider, mcpServerId]);
+    if (!open || step !== "connect" || submitted === null || !spacesQuery.isSuccess) return;
+    const key = `${provider}:${connection}:${submitted.baseUrl}:${mcpServerId}`;
+    if (advanced.current === key) return;
+    advanced.current = key;
+    setStep(nextStep(provider, "connect"));
+  }, [open, step, submitted, spacesQuery.isSuccess, provider, connection, mcpServerId]);
   useEffect(() => {
     if (!open) return;
     if (spaceId) setStep("pages");
@@ -271,7 +314,7 @@ export function DocSyncDialog({
 
   const allSelected = nodes.length > 0 && selection.size >= nodes.length;
   const busy = createSource.isPending || runSync.isPending;
-  const connected = spacesQuery.isSuccess && mcpServerId !== "" && submittedToken !== "";
+  const connected = spacesQuery.isSuccess && submitted !== null;
   const connectionError = spacesQuery.error;
 
   const spaceItems = (spacesQuery.data?.spaces ?? []).filter((space) =>
@@ -279,18 +322,25 @@ export function DocSyncDialog({
   );
 
   const submit = async () => {
-    if (!name.trim() || !mcpServerId || !selection.size) return;
+    if (!name.trim() || !submitted || !selection.size) return;
     try {
-      const source = await createSource.mutateAsync({
-        name: name.trim(),
-        provider,
-        mcpServerId,
-        remoteSpace: spaceId,
-        remoteSpaceName: selectedSpace?.name ?? "",
-        remoteRootId: selectedSpace?.rootId ?? "",
-        remoteSelection: [...selection],
-        targetFolderId: targetFolderId === NO_FOLDER ? null : targetFolderId,
-      });
+      const source = await createSource.mutateAsync(
+        buildDocSyncSourceRequest({
+          name,
+          provider,
+          connection: submitted.connection,
+          baseUrl: submitted.baseUrl,
+          appId: submitted.appId,
+          mcpServerId,
+          spaceId,
+          spaceName: selectedSpace?.name ?? "",
+          rootId: selectedSpace?.rootId ?? "",
+          selection: [...selection],
+          targetFolderId: targetFolderId === NO_FOLDER ? null : targetFolderId,
+          token: submitted.token,
+          team: submitted.team,
+        }),
+      );
       resetWizard();
       try {
         await runSync.mutateAsync(source.id);
@@ -320,13 +370,23 @@ export function DocSyncDialog({
     }
   };
 
-  const steps: { key: Step; label: string }[] = [
-    { key: "connect", label: t(($) => $.sync.step_connect) },
-    { key: "space", label: t(($) => $.sync.step_space) },
-    { key: "pages", label: t(($) => $.sync.step_pages) },
-  ];
-  const order: Step[] = ["connect", "space", "pages"];
-  const activeIndex = order.indexOf(step);
+  // Only the steps this platform syncs through are offered, and the ones after
+  // the connection appear only once it is verified.
+  const steps = wizardSteps(provider, connected);
+  const labels: Record<DocSyncStep, string> = {
+    connect: t(($) => $.sync.step_connect),
+    space:
+      profile.group === "documents"
+        ? t(($) => $.sync.step_space_documents)
+        : t(($) => $.sync.step_space),
+    pages:
+      profile.group === "documents"
+        ? t(($) => $.sync.step_pages_documents)
+        : t(($) => $.sync.step_pages),
+  };
+  const activeIndex = steps.indexOf(step);
+  const ready = connectionReady({ provider, connection, relayId, token, appId, team });
+  const workspaceCredential = profile.credentials.includes("appId");
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -343,12 +403,12 @@ export function DocSyncDialog({
             const done = index < activeIndex;
             const active = index === activeIndex;
             return (
-              <div key={entry.key} className="flex items-center gap-1.5">
+              <div key={entry} className="flex items-center gap-1.5">
                 {index > 0 && <span className="text-caption text-muted-foreground">›</span>}
                 <button
                   type="button"
-                  disabled={index > activeIndex + 1}
-                  onClick={() => setStep(entry.key)}
+                  disabled={index > activeIndex}
+                  onClick={() => setStep(entry)}
                   className={
                     active
                       ? "flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-1 text-caption font-medium text-primary"
@@ -366,7 +426,7 @@ export function DocSyncDialog({
                   >
                     {done ? "✓" : index + 1}
                   </span>
-                  {entry.label}
+                  {labels[entry]}
                 </button>
               </div>
             );
@@ -376,31 +436,29 @@ export function DocSyncDialog({
         <div className="min-h-[320px] flex-1 overflow-y-auto px-5 py-4">
           {step === "connect" && (
             <div className="space-y-5">
-              <p className="text-caption leading-relaxed text-muted-foreground">
-                {t(($) => $.sync.connect_hint)}
-              </p>
               <div className="space-y-2">
                 <span className="block text-caption text-muted-foreground">
                   {t(($) => $.sync.provider)}
                 </span>
                 <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      { value: "confluence", label: t(($) => $.sync.provider_confluence) },
-                      { value: "ones", label: t(($) => $.sync.provider_ones) },
-                    ] as { value: DocSyncProvider; label: string }[]
-                  ).map((item) => (
+                  {PROVIDERS.map((value) => (
                     <button
-                      key={item.value}
+                      key={value}
                       type="button"
-                      onClick={() => setProvider(item.value)}
+                      onClick={() => setProvider(value)}
                       className={
-                        provider === item.value
+                        provider === value
                           ? "rounded-lg border border-primary bg-primary/5 px-3 py-2.5 text-left text-body font-medium"
                           : "rounded-lg border border-border px-3 py-2.5 text-left text-body text-muted-foreground hover:border-foreground/30 hover:text-foreground"
                       }
                     >
-                      {item.label}
+                      {value === "ones"
+                        ? t(($) => $.sync.provider_ones)
+                        : value === "confluence"
+                          ? t(($) => $.sync.provider_confluence)
+                          : value === "feishu"
+                            ? t(($) => $.sync.provider_feishu)
+                            : t(($) => $.sync.provider_dingtalk)}
                     </button>
                   ))}
                 </div>
@@ -408,176 +466,249 @@ export function DocSyncDialog({
 
               <div className="space-y-2">
                 <span className="block text-caption text-muted-foreground">
-                  {t(($) => $.sync.mcp_server)}
+                  {t(($) => $.sync.connection)}
                 </span>
-                <Select
-                  items={stationItems}
-                  value={relayId}
-                  onValueChange={(value) => setRelayId(value ?? NO_RELAY)}
-                >
-                  <SelectTrigger className="h-9 w-full" aria-label={t(($) => $.sync.mcp_server)}>
-                    <SelectValue placeholder={t(($) => $.sync.mcp_placeholder)} />
-                  </SelectTrigger>
-                  <SelectContent align="start" alignItemWithTrigger={false} sideOffset={6} className="max-h-72">
-                    {stationItems.map((item) => {
-                      const usable = adapterForStation(item.value) !== null;
-                      return (
-                        <SelectItem key={item.value} value={item.value} disabled={!usable}>
-                          <span className="truncate">{item.label}</span>
-                          {!usable && (
-                            <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
-                              {t(($) => $.sync.relay_missing_adapter, { adapter })}
-                            </span>
-                          )}
-                        </SelectItem>
-                      );
-                    })}
-                  </SelectContent>
-                </Select>
-                {relays.isSuccess && stationItems.length === 0 && (
-                  <p className="text-caption leading-relaxed text-muted-foreground">
-                    {t(($) => $.sync.no_relay)}
-                  </p>
-                )}
+                <div className="grid grid-cols-2 gap-2">
+                  {(["direct", "relay"] as DocSyncConnection[]).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setConnection(value)}
+                      className={
+                        connection === value
+                          ? "rounded-lg border border-primary bg-primary/5 px-3 py-2.5 text-left text-body font-medium"
+                          : "rounded-lg border border-border px-3 py-2.5 text-left text-body text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+                      }
+                    >
+                      {value === "direct"
+                        ? t(($) => $.sync.connection_direct)
+                        : t(($) => $.sync.connection_relay)}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-caption leading-relaxed text-muted-foreground">
+                  {connection === "direct"
+                    ? t(($) => $.sync.connection_direct_hint)
+                    : t(($) => $.sync.connection_relay_hint)}
+                </p>
               </div>
 
-              {relayId !== NO_RELAY && mcpServerId === NO_SERVER && (
-                <p className="text-caption leading-relaxed text-destructive">
-                  {t(($) => $.sync.relay_missing_adapter, { adapter })}
+              <div className="space-y-2">
+                <span className="block text-caption text-muted-foreground">
+                  {t(($) => $.sync.endpoint)}
+                </span>
+                <Input
+                  value={baseUrl}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={profile.endpoint}
+                  onChange={(event) => setBaseUrl(event.target.value)}
+                />
+                <p className="text-caption leading-relaxed text-muted-foreground">
+                  {t(($) => $.sync.endpoint_hint, { endpoint: profile.endpoint })}
                 </p>
-              )}
+              </div>
 
-              {mcpServerId !== NO_SERVER && (
-                <div className="space-y-3">
-                  <label className="block space-y-2">
-                    <span className="text-caption text-muted-foreground">
-                      {t(($) => $.sync.token)}
-                    </span>
-                    <Input
-                      type="password"
-                      value={token}
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder={t(($) => $.sync.token_placeholder)}
-                      onChange={(event) => {
-                        setToken(event.target.value);
-                        setSubmittedToken("");
-                      }}
-                    />
-                  </label>
-                  <p className="text-caption leading-relaxed text-muted-foreground">
-                    {t(($) => $.sync.token_hint)}
-                  </p>
-                  {provider === "ones" && (
-                    <div className="space-y-2">
-                      <span className="block text-caption text-muted-foreground">
-                        {t(($) => $.sync.team)}
-                      </span>
-                      {teams.length > 0 ? (
-                        <Select
-                          items={teams.map((entry) => ({
-                            value: entry.id,
-                            label: entry.name === entry.id ? entry.id : `${entry.name} · ${entry.id}`,
-                          }))}
-                          value={team}
-                          onValueChange={(value) => {
-                            setTeam(value ?? "");
-                            setSubmittedToken("");
-                          }}
-                        >
-                          <SelectTrigger className="h-9 w-full" aria-label={t(($) => $.sync.team)}>
-                            <SelectValue placeholder={t(($) => $.sync.team_select_placeholder)} />
-                          </SelectTrigger>
-                          <SelectContent align="start" alignItemWithTrigger={false} sideOffset={6} className="max-h-72">
-                            {teams.map((entry) => (
-                              <SelectItem key={entry.id} value={entry.id}>
-                                <span className="truncate">{entry.name}</span>
-                                {entry.name !== entry.id && (
-                                  <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
-                                    {entry.id}
-                                  </span>
-                                )}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      ) : (
-                        <Input
-                          value={team}
-                          autoComplete="off"
-                          spellCheck={false}
-                          placeholder={t(($) => $.sync.team_placeholder)}
-                          onChange={(event) => {
-                            setTeam(event.target.value);
-                            setSubmittedToken("");
-                          }}
-                        />
-                      )}
-                      {teamsQuery.isFetching && (
-                        <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
-                          <Spinner className="size-3" />
-                          {t(($) => $.sync.team_loading)}
-                        </p>
-                      )}
-                      {!teamsQuery.isFetching && teams.length > 0 && (
-                        <p className="text-caption text-muted-foreground">{t(($) => $.sync.team_hint)}</p>
-                      )}
-                      {!teamsQuery.isFetching && teamsQuery.isSuccess && teams.length === 0 && (
-                        <p className="text-caption text-muted-foreground">{t(($) => $.sync.team_empty)}</p>
-                      )}
-                      {!teamsQuery.isFetching && teamsQuery.isError && (
-                        <p className="text-caption text-muted-foreground">{t(($) => $.sync.team_manual)}</p>
-                      )}
-                    </div>
+              {connection === "relay" && (
+                <div className="space-y-2">
+                  <span className="block text-caption text-muted-foreground">
+                    {t(($) => $.sync.mcp_server)}
+                  </span>
+                  <Select
+                    items={stationItems}
+                    value={relayId}
+                    onValueChange={(value) => setRelayId(value ?? NO_RELAY)}
+                  >
+                    <SelectTrigger className="h-9 w-full" aria-label={t(($) => $.sync.mcp_server)}>
+                      <SelectValue placeholder={t(($) => $.sync.mcp_placeholder)} />
+                    </SelectTrigger>
+                    <SelectContent align="start" alignItemWithTrigger={false} sideOffset={6} className="max-h-72">
+                      {stationItems.map((item) => {
+                        const usable = adapterForStation(item.value) !== null;
+                        return (
+                          <SelectItem key={item.value} value={item.value} disabled={!usable}>
+                            <span className="truncate">{item.label}</span>
+                            {!usable && (
+                              <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+                                {t(($) => $.sync.relay_missing_adapter, { adapter })}
+                              </span>
+                            )}
+                          </SelectItem>
+                        );
+                      })}
+                    </SelectContent>
+                  </Select>
+                  {relays.isSuccess && stationItems.length === 0 && (
+                    <p className="text-caption leading-relaxed text-muted-foreground">
+                      {t(($) => $.sync.no_relay)}
+                    </p>
                   )}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={connected ? "outline" : "default"}
-                      disabled={!token.trim() || spacesQuery.isFetching}
-                      onClick={() => {
-                        setSubmittedTeam(team.trim());
-                        setSubmittedToken(token.trim());
-                      }}
-                    >
-                      {spacesQuery.isFetching && <Spinner className="mr-1.5 size-3.5" />}
-                      {spacesQuery.isFetching
-                        ? t(($) => $.sync.verifying)
-                        : t(($) => $.sync.verify)}
-                    </Button>
-                    {connected && (
-                      <span className="flex items-center gap-1.5 text-caption text-foreground/80">
-                        <CircleCheckIcon className="size-3.5 text-emerald-600" />
-                        {t(($) => $.sync.connected_as, {
-                          account: spacesQuery.data?.account || "—",
-                        })}
-                      </span>
-                    )}
-                  </div>
-                  {connectionError && (
-                    <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-caption">
-                      <OctagonXIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-                      <div className="min-w-0 flex-1">
-                        <p className="break-words text-destructive">
-                          {connectionError instanceof Error
-                            ? connectionError.message
-                            : t(($) => $.sync.connect_failed)}
-                        </p>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="mt-1 h-6 px-1.5"
-                          onClick={() => void spacesQuery.refetch()}
-                        >
-                          {t(($) => $.sync.retry)}
-                        </Button>
-                      </div>
-                    </div>
+                  {relayId !== NO_RELAY && mcpServerId === "" && (
+                    <p className="text-caption leading-relaxed text-destructive">
+                      {t(($) => $.sync.relay_missing_adapter, { adapter })}
+                    </p>
                   )}
                 </div>
               )}
+
+              <div className="space-y-3">
+                {workspaceCredential && (
+                  <label className="block space-y-2">
+                    <span className="block text-caption text-muted-foreground">
+                      {provider === "dingtalk"
+                        ? t(($) => $.sync.app_key)
+                        : t(($) => $.sync.app_id)}
+                    </span>
+                    <Input
+                      value={appId}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={
+                        provider === "dingtalk"
+                          ? t(($) => $.sync.app_key_placeholder)
+                          : t(($) => $.sync.app_id_placeholder)
+                      }
+                      onChange={(event) => setAppId(event.target.value)}
+                    />
+                  </label>
+                )}
+                <label className="block space-y-2">
+                  <span className="block text-caption text-muted-foreground">
+                    {workspaceCredential
+                      ? t(($) => $.sync.app_secret)
+                      : t(($) => $.sync.token)}
+                  </span>
+                  <Input
+                    type="password"
+                    value={token}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={
+                      workspaceCredential
+                        ? t(($) => $.sync.app_secret_placeholder)
+                        : t(($) => $.sync.token_placeholder)
+                    }
+                    onChange={(event) => setToken(event.target.value)}
+                  />
+                </label>
+                <p className="text-caption leading-relaxed text-muted-foreground">
+                  {workspaceCredential
+                    ? t(($) => $.sync.app_secret_hint)
+                    : t(($) => $.sync.token_hint)}
+                </p>
+                {profile.credentials.includes("team") && (
+                  <div className="space-y-2">
+                    <span className="block text-caption text-muted-foreground">
+                      {t(($) => $.sync.team)}
+                    </span>
+                    {teams.length > 0 ? (
+                      <Select
+                        items={teams.map((entry) => ({
+                          value: entry.id,
+                          label: entry.name === entry.id ? entry.id : `${entry.name} · ${entry.id}`,
+                        }))}
+                        value={team}
+                        onValueChange={(value) => setTeam(value ?? "")}
+                      >
+                        <SelectTrigger className="h-9 w-full" aria-label={t(($) => $.sync.team)}>
+                          <SelectValue placeholder={t(($) => $.sync.team_select_placeholder)} />
+                        </SelectTrigger>
+                        <SelectContent align="start" alignItemWithTrigger={false} sideOffset={6} className="max-h-72">
+                          {teams.map((entry) => (
+                            <SelectItem key={entry.id} value={entry.id}>
+                              <span className="truncate">{entry.name}</span>
+                              {entry.name !== entry.id && (
+                                <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+                                  {entry.id}
+                                </span>
+                              )}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <Input
+                        value={team}
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder={t(($) => $.sync.team_placeholder)}
+                        onChange={(event) => setTeam(event.target.value)}
+                      />
+                    )}
+                    {teamsQuery.isFetching && (
+                      <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
+                        <Spinner className="size-3" />
+                        {t(($) => $.sync.team_loading)}
+                      </p>
+                    )}
+                    {!teamsQuery.isFetching && teams.length > 0 && (
+                      <p className="text-caption text-muted-foreground">{t(($) => $.sync.team_hint)}</p>
+                    )}
+                    {!teamsQuery.isFetching && teamsQuery.isSuccess && teams.length === 0 && (
+                      <p className="text-caption text-muted-foreground">{t(($) => $.sync.team_empty)}</p>
+                    )}
+                    {!teamsQuery.isFetching && teamsQuery.isError && (
+                      <p className="text-caption text-muted-foreground">{t(($) => $.sync.team_manual)}</p>
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={connected ? "outline" : "default"}
+                    disabled={!ready || spacesQuery.isFetching}
+                    onClick={() =>
+                      setSubmitted({
+                        connection,
+                        baseUrl: endpointFor(provider, baseUrl),
+                        appId: appId.trim(),
+                        token: token.trim(),
+                        team: team.trim(),
+                      })
+                    }
+                  >
+                    {spacesQuery.isFetching && <Spinner className="mr-1.5 size-3.5" />}
+                    {spacesQuery.isFetching
+                      ? t(($) => $.sync.verifying)
+                      : t(($) => $.sync.verify)}
+                  </Button>
+                  {connected && (
+                    <span className="flex items-center gap-1.5 text-caption text-foreground/80">
+                      <CircleCheckIcon className="size-3.5 text-emerald-600" />
+                      {t(($) => $.sync.connected_as, {
+                        account: spacesQuery.data?.account || "—",
+                      })}
+                    </span>
+                  )}
+                </div>
+                {connectionError && (
+                  <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-caption">
+                    <OctagonXIcon className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-destructive">
+                        {connectionError instanceof Error
+                          ? connectionError.message
+                          : t(($) => $.sync.connect_failed)}
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="mt-1 h-6 px-1.5"
+                        onClick={() => void spacesQuery.refetch()}
+                      >
+                        {t(($) => $.sync.retry)}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+                {!connected && (
+                  <p className="text-caption leading-relaxed text-muted-foreground">
+                    {t(($) => $.sync.verify_first)}
+                  </p>
+                )}
+              </div>
 
               <SourceList
                 sources={sources.data ?? []}
@@ -596,7 +727,11 @@ export function DocSyncDialog({
                 <Input
                   value={spaceFilter}
                   onChange={(event) => setSpaceFilter(event.target.value)}
-                  placeholder={t(($) => $.sync.space_search)}
+                  placeholder={
+                    profile.group === "documents"
+                      ? t(($) => $.sync.space_search_documents)
+                      : t(($) => $.sync.space_search)
+                  }
                   className="h-8 pl-8 text-caption"
                 />
               </div>
@@ -784,25 +919,29 @@ export function DocSyncDialog({
             variant="ghost"
             onClick={() => {
               if (step === "connect") onOpenChange(false);
-              else setStep(order[activeIndex - 1] ?? "connect");
+              else setStep(previousStep(provider, step));
             }}
           >
             {step === "connect" ? t(($) => $.actions.cancel) : t(($) => $.sync.back)}
           </Button>
           {step === "connect" && (
-            <Button type="button" disabled={!connected} onClick={() => setStep("space")}>
+            <Button
+              type="button"
+              disabled={!connected}
+              onClick={() => setStep(nextStep(provider, "connect"))}
+            >
               {t(($) => $.sync.next)}
             </Button>
           )}
           {step === "space" && (
-            <Button type="button" disabled={!spaceId} onClick={() => setStep("pages")}>
+            <Button type="button" disabled={!spaceId} onClick={() => setStep(nextStep(provider, "space"))}>
               {t(($) => $.sync.next)}
             </Button>
           )}
           {step === "pages" && (
             <Button
               type="button"
-              disabled={busy || !name.trim() || selection.size === 0}
+              disabled={busy || !name.trim() || selection.size === 0 || submitted === null}
               onClick={() => void submit()}
             >
               {busy && <Spinner className="mr-1.5 size-3.5" />}
@@ -814,6 +953,15 @@ export function DocSyncDialog({
     </Dialog>
   );
 }
+
+const providerLabelKey = (provider: DocSyncProvider) =>
+  provider === "confluence"
+    ? "provider_confluence"
+    : provider === "ones"
+      ? "provider_ones"
+      : provider === "feishu"
+        ? "provider_feishu"
+        : "provider_dingtalk";
 
 function SourceList({
   sources,
@@ -848,9 +996,21 @@ function SourceList({
             <div className="flex min-w-0 items-center gap-1.5">
               <span className="truncate font-medium">{source.name}</span>
               <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                {source.provider === "confluence"
-                  ? t(($) => $.sync.provider_confluence)
-                  : t(($) => $.sync.provider_ones)}
+                {(() => {
+                  const key = providerLabelKey(source.provider);
+                  return key === "provider_confluence"
+                    ? t(($) => $.sync.provider_confluence)
+                    : key === "provider_ones"
+                      ? t(($) => $.sync.provider_ones)
+                      : key === "provider_feishu"
+                        ? t(($) => $.sync.provider_feishu)
+                        : t(($) => $.sync.provider_dingtalk);
+                })()}
+              </span>
+              <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                {source.connection === "relay"
+                  ? t(($) => $.sync.connection_relay)
+                  : t(($) => $.sync.connection_direct)}
               </span>
               {source.remoteSpaceName && (
                 <span className="truncate text-caption text-muted-foreground">

@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api, ApiError } from "../api";
-import type { DocSyncProvider } from "../types/doc";
+import type { DocSyncConnection, DocSyncProvider } from "../types/doc";
 
 export const docKeys = {
   all: (wsId: string) => ["docs", wsId] as const,
@@ -66,38 +66,79 @@ export function docSyncRunsOptions(wsId: string, sourceId: string) {
   });
 }
 
+/** One connection the picker is verifying: how it reaches the platform, the
+ *  endpoint it names, and the credentials it carries. */
+export interface DocSyncConnectionOptions {
+  provider: DocSyncProvider;
+  connection: DocSyncConnection;
+  baseUrl?: string;
+  appId?: string;
+  mcpServerId?: string;
+  token?: string;
+  team?: string;
+}
+
+/** A connection can be read once it names where it goes: a station for a relay
+ *  connection, or the credentials a direct connection authenticates with. */
+function connectionReady(options: DocSyncConnectionOptions): boolean {
+  if (options.connection === "relay") {
+    return (options.mcpServerId ?? "") !== "" && (options.token ?? "") !== "";
+  }
+  return (options.token ?? "") !== "";
+}
+
 /** The ONES teams a token can read. Enabled once the picker has a provider,
- *  a relay station and a token, so the team field is a list rather than a
- *  UUID a person has to look up. A failure is not fatal: the picker falls back
- *  to a hand-typed UUID. */
-export function docSyncTeamsOptions(
-  wsId: string,
-  provider: DocSyncProvider,
-  mcpServerId: string,
-  token = "",
-) {
+ *  a connection and a token, so the team field is a list rather than a UUID a
+ *  person has to look up. A failure is not fatal: the picker falls back to a
+ *  hand-typed UUID. */
+export function docSyncTeamsOptions(wsId: string, options: DocSyncConnectionOptions) {
+  const { provider, connection, baseUrl = "", appId = "", mcpServerId = "", token = "" } = options;
   return queryOptions({
-    queryKey: [...docKeys.syncSources(wsId), "remote-teams", provider, mcpServerId, token] as const,
-    queryFn: () => api.listDocSyncTeams({ provider, mcpServerId, token }),
-    enabled: mcpServerId !== "" && token !== "",
+    queryKey: [
+      ...docKeys.syncSources(wsId),
+      "remote-teams",
+      provider,
+      connection,
+      baseUrl,
+      appId,
+      mcpServerId,
+      token,
+    ] as const,
+    queryFn: () =>
+      api.listDocSyncTeams({ provider, connection, baseUrl, appId, mcpServerId, token }),
+    enabled: connectionReady(options),
     retry: false,
     staleTime: 5 * 60 * 1000,
   });
 }
 
-/** Remote spaces of one relay adapter. Enabled only once the picker has both a
- *  provider and a relay server, so selecting them is what triggers "connect". */
-export function docSyncSpacesOptions(
-  wsId: string,
-  provider: DocSyncProvider,
-  mcpServerId: string,
-  token = "",
-  team = "",
-) {
+/** Remote spaces the connection can read. Enabled only once the connection is
+ *  complete, so verifying is what triggers "connect". */
+export function docSyncSpacesOptions(wsId: string, options: DocSyncConnectionOptions) {
+  const {
+    provider,
+    connection,
+    baseUrl = "",
+    appId = "",
+    mcpServerId = "",
+    token = "",
+    team = "",
+  } = options;
   return queryOptions({
-    queryKey: [...docKeys.syncSources(wsId), "remote-spaces", provider, mcpServerId, token, team] as const,
-    queryFn: () => api.listDocSyncSpaces({ provider, mcpServerId, token, team }),
-    enabled: mcpServerId !== "" && token !== "",
+    queryKey: [
+      ...docKeys.syncSources(wsId),
+      "remote-spaces",
+      provider,
+      connection,
+      baseUrl,
+      appId,
+      mcpServerId,
+      token,
+      team,
+    ] as const,
+    queryFn: () =>
+      api.listDocSyncSpaces({ provider, connection, baseUrl, appId, mcpServerId, token, team }),
+    enabled: connectionReady(options),
     // A failed connection is the user's to retry, not a background retry loop.
     retry: false,
     staleTime: 5 * 60 * 1000,
@@ -109,18 +150,27 @@ export function docSyncSpacesOptions(
  *  read as the root: the picker lists the pages that can actually be mirrored. */
 export function docSyncRemoteTreeOptions(
   wsId: string,
-  provider: DocSyncProvider,
-  mcpServerId: string,
+  options: DocSyncConnectionOptions,
   spaceId: string,
-  token = "",
-  team = "",
   rootId = "",
 ) {
+  const {
+    provider,
+    connection,
+    baseUrl = "",
+    appId = "",
+    mcpServerId = "",
+    token = "",
+    team = "",
+  } = options;
   return queryOptions({
     queryKey: [
       ...docKeys.syncSources(wsId),
       "remote-tree",
       provider,
+      connection,
+      baseUrl,
+      appId,
       mcpServerId,
       spaceId,
       rootId,
@@ -128,8 +178,18 @@ export function docSyncRemoteTreeOptions(
       team,
     ] as const,
     queryFn: () =>
-      api.listDocSyncRemoteTree({ provider, mcpServerId, spaceId, rootId, token, team }),
-    enabled: mcpServerId !== "" && spaceId !== "" && token !== "",
+      api.listDocSyncRemoteTree({
+        provider,
+        connection,
+        baseUrl,
+        appId,
+        mcpServerId,
+        spaceId,
+        rootId,
+        token,
+        team,
+      }),
+    enabled: connectionReady(options) && spaceId !== "",
     retry: false,
     staleTime: 5 * 60 * 1000,
   });

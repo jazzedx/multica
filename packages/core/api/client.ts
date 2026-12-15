@@ -38,6 +38,7 @@ import type {
   DocSyncSource,
   DocSyncRun,
   DocSyncProvider,
+  DocSyncConnection,
   DocSyncRemoteSpace,
   DocSyncRemoteNode,
   DocSyncRemoteTeam,
@@ -1092,12 +1093,19 @@ export class ApiClient {
       body: JSON.stringify({
         name: data.name,
         provider: data.provider,
-        mcp_server_id: data.mcpServerId,
+        connection: data.connection,
+        base_url: data.baseUrl ?? "",
+        app_id: data.appId ?? "",
+        mcp_server_id: data.mcpServerId ?? "",
         remote_space: data.remoteSpace ?? "",
         remote_space_name: data.remoteSpaceName ?? "",
         remote_root_id: data.remoteRootId ?? "",
         remote_selection: data.remoteSelection ?? [],
         target_folder_id: data.targetFolderId ?? null,
+        // The connection the picker verified is the connection the source
+        // keeps: without it every later run fails to authenticate.
+        ...(data.token ? { token: data.token } : {}),
+        ...(data.team ? { team: data.team } : {}),
       }),
     });
     return parseWithFallback(raw, DocSyncSourceSchema, null as unknown as DocSyncSource, {
@@ -1134,7 +1142,13 @@ export class ApiClient {
    */
   async listDocSyncSpaces(params: {
     provider: DocSyncProvider;
-    mcpServerId: string;
+    /** How the picker reaches the platform; direct needs no station. */
+    connection: DocSyncConnection;
+    /** The platform endpoint the picker verified, when it named one. */
+    baseUrl?: string;
+    /** Application id a Feishu or DingTalk connection signs in with. */
+    appId?: string;
+    mcpServerId?: string;
     /** Personal access token for this connection, used instead of the
      *  workspace domain account. */
     token?: string;
@@ -1145,7 +1159,10 @@ export class ApiClient {
       method: "POST",
       body: JSON.stringify({
         provider: params.provider,
-        mcp_server_id: params.mcpServerId,
+        connection: params.connection,
+        ...(params.baseUrl ? { base_url: params.baseUrl } : {}),
+        ...(params.appId ? { app_id: params.appId } : {}),
+        ...(params.mcpServerId ? { mcp_server_id: params.mcpServerId } : {}),
         ...(params.token ? { token: params.token } : {}),
         ...(params.team ? { team: params.team } : {}),
       }),
@@ -1158,14 +1175,20 @@ export class ApiClient {
    *  them instead of a hand-typed team UUID. Read before any space is chosen. */
   async listDocSyncTeams(params: {
     provider: DocSyncProvider;
-    mcpServerId: string;
+    connection: DocSyncConnection;
+    baseUrl?: string;
+    appId?: string;
+    mcpServerId?: string;
     token?: string;
   }): Promise<DocSyncRemoteTeam[]> {
     const raw = await this.fetch<unknown>("/api/docs/sync/remote/teams", {
       method: "POST",
       body: JSON.stringify({
         provider: params.provider,
-        mcp_server_id: params.mcpServerId,
+        connection: params.connection,
+        ...(params.baseUrl ? { base_url: params.baseUrl } : {}),
+        ...(params.appId ? { app_id: params.appId } : {}),
+        ...(params.mcpServerId ? { mcp_server_id: params.mcpServerId } : {}),
         ...(params.token ? { token: params.token } : {}),
       }),
     });
@@ -1176,7 +1199,10 @@ export class ApiClient {
   /** The page tree of one remote space, for the page picker. */
   async listDocSyncRemoteTree(params: {
     provider: DocSyncProvider;
-    mcpServerId: string;
+    connection: DocSyncConnection;
+    baseUrl?: string;
+    appId?: string;
+    mcpServerId?: string;
     spaceId: string;
     rootId?: string;
     token?: string;
@@ -1187,7 +1213,10 @@ export class ApiClient {
       method: "POST",
       body: JSON.stringify({
         provider: params.provider,
-        mcp_server_id: params.mcpServerId,
+        connection: params.connection,
+        ...(params.baseUrl ? { base_url: params.baseUrl } : {}),
+        ...(params.appId ? { app_id: params.appId } : {}),
+        ...(params.mcpServerId ? { mcp_server_id: params.mcpServerId } : {}),
         space_id: params.spaceId,
         ...(params.rootId ? { root_id: params.rootId } : {}),
         ...(params.token ? { token: params.token } : {}),
