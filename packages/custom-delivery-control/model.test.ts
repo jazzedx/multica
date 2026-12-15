@@ -5,10 +5,12 @@ import {
   DELIVERY_EDGES,
   DELIVERY_NODES,
   DELIVERY_PHASE_EDGES,
+  DELIVERY_PHASES,
   clampZoom,
   getCandidateGate,
   getConnectedNodeIds,
   getFitZoom,
+  isDirectlyConnectedEdge,
 } from "./model";
 
 describe("delivery control model", () => {
@@ -17,6 +19,7 @@ describe("delivery control model", () => {
       reviewerPassed: true,
       qaPassed: false,
       passedCount: 1,
+      totalCount: 2,
       unlocked: false,
     });
 
@@ -32,6 +35,7 @@ describe("delivery control model", () => {
       reviewerPassed: false,
       qaPassed: true,
       passedCount: 1,
+      totalCount: 2,
       unlocked: false,
     });
   });
@@ -61,6 +65,23 @@ describe("delivery control model", () => {
       ["developer", "leader", "qa", "reviewer"].sort(),
     );
     expect(DELIVERY_NODES).toHaveLength(6);
+  });
+
+  it("shares direct-node connection rules without gate or release endpoints", () => {
+    const reviewerGate = DELIVERY_EDGES.find((edge) => edge.id === "reviewer-gate");
+    const buildRelease = DELIVERY_EDGES.find((edge) => edge.id === "build-release");
+    const developerReviewer = DELIVERY_EDGES.find((edge) => edge.id === "developer-reviewer");
+
+    expect(reviewerGate && isDirectlyConnectedEdge(reviewerGate, "reviewer")).toBe(false);
+    expect(buildRelease && isDirectlyConnectedEdge(buildRelease, "build")).toBe(false);
+    expect(developerReviewer && isDirectlyConnectedEdge(developerReviewer, "developer")).toBe(true);
+    expect(developerReviewer && isDirectlyConnectedEdge(developerReviewer, "reviewer")).toBe(true);
+  });
+
+  it("stores development progress as one numeric model fact", () => {
+    expect(DELIVERY_PHASES.find((phase) => phase.id === "development")).toMatchObject({
+      progress: 68,
+    });
   });
 
   it("clamps canvas zoom to its supported range", () => {

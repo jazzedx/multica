@@ -70,6 +70,7 @@ try {
     "候选构建",
     "等待 QA 质量签名",
     "交付产物 · 3",
+    "代码",
     "验收标准 · 2",
     "证据链",
     "关联运行",
@@ -79,6 +80,7 @@ try {
     await page.getByText(text, { exact: true }).first().waitFor({ state: "visible" });
   }
   assert.equal(await page.locator('svg path[stroke-dasharray="6 7"]').count(), 2);
+  await page.getByRole("button", { name: "关闭主路径高亮", exact: true }).waitFor({ state: "visible" });
   assert.equal(
     await page.getByRole("heading", { name: "Developer", exact: true }).evaluate((element) => element.scrollWidth <= element.clientWidth),
     true,
@@ -98,7 +100,7 @@ try {
     };
   });
   assert.ok(desktopLayout.graphRight <= desktopLayout.evidenceLeft, "Graph and evidence must not overlap");
-  assert.ok(desktopLayout.evidenceBottom <= 900 && desktopLayout.runBottom <= 900, "Evidence footer must not be clipped");
+  assert.ok(desktopLayout.evidenceBottom <= 900 && desktopLayout.runBottom <= 900, `Evidence footer must not be clipped: ${JSON.stringify(desktopLayout)}`);
   assert.equal(desktopLayout.pageWidth, 1440, "Desktop preview must not overflow horizontally");
   assert.equal(desktopLayout.pageHeight, 900, "Desktop preview must not overflow vertically");
   assert.equal(

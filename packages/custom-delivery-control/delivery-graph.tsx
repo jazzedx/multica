@@ -1,16 +1,6 @@
 "use client";
 
-import {
-  Brain,
-  Check,
-  Code2,
-  ListChecks,
-  Lock,
-  Package,
-  ShieldCheck,
-  Users,
-  type IconComponent,
-} from "@multica/ui/icons";
+import { Check, Lock, ShieldCheck } from "@multica/ui/icons";
 import { DELIVERY_COPY, STATUS_LABELS } from "./copy";
 import {
   CANVAS_HEIGHT,
@@ -18,51 +8,36 @@ import {
   DELIVERY_EDGES,
   DELIVERY_NODES,
   DELIVERY_PHASES,
-  getCandidateGate,
-  getConnectedNodeIds,
+  GATE_LAYOUT,
+  isDirectlyConnectedEdge,
+  type CandidateGate,
   type DeliveryNode,
-  type NodeIcon,
   type NodeId,
-  type NodeStatus,
 } from "./model";
-
-export const NODE_ICONS: Record<NodeIcon, IconComponent> = {
-  leader: Users,
-  architect: Brain,
-  developer: Code2,
-  reviewer: ShieldCheck,
-  qa: ListChecks,
-  build: Package,
-};
-
-export const STATUS_COLORS: Record<NodeStatus, string> = {
-  completed: "#52e0ad",
-  running: "#47d7ff",
-  waiting: "#f7bf65",
-  locked: "#718399",
-};
+import { DELIVERY_COLORS, NODE_ICONS, STATUS_COLORS } from "./presentation";
 
 export function DeliveryGraph({
   selected,
   onSelect,
   zoom,
   highlightPath,
+  gate,
 }: {
   selected: NodeId;
   onSelect: (node: NodeId) => void;
   zoom: number;
   highlightPath: boolean;
+  gate: CandidateGate;
 }) {
-  const gate = getCandidateGate(DELIVERY_NODES);
-  const connected = getConnectedNodeIds(selected);
-
   return (
     <div
-      className="relative flex min-h-[480px] flex-1 items-center justify-start overflow-auto"
+      role="region"
+      aria-label={DELIVERY_COPY.graphCanvas}
+      tabIndex={0}
+      className="relative flex min-h-[480px] flex-1 items-center justify-start overflow-auto outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--delivery-focus)"
       style={{
-        backgroundColor: "#070c13",
-        backgroundImage:
-          "radial-gradient(circle at 82% 45%, rgba(71,215,255,.07), transparent 27%), linear-gradient(rgba(74,101,128,.08) 1px, transparent 1px), linear-gradient(90deg, rgba(74,101,128,.08) 1px, transparent 1px)",
+        backgroundColor: DELIVERY_COLORS.canvas,
+        backgroundImage: `radial-gradient(circle at 82% 45%, ${DELIVERY_COLORS.activeGlow}, transparent 27%), linear-gradient(${DELIVERY_COLORS.grid} 1px, transparent 1px), linear-gradient(90deg, ${DELIVERY_COLORS.grid} 1px, transparent 1px)`,
         backgroundSize: "auto, 24px 24px, 24px 24px",
       }}
     >
@@ -92,20 +67,18 @@ export function DeliveryGraph({
             </defs>
             {DELIVERY_EDGES.map((edge) => {
               const active = edge.from === selected || edge.to === selected;
-              const directlyConnected =
-                (edge.from === selected && edge.to !== "gate" && edge.to !== "release" && connected.has(edge.to)) ||
-                (edge.to === selected && edge.from !== "gate" && connected.has(edge.from));
+              const directlyConnected = isDirectlyConnectedEdge(edge, selected);
               const isReturn = edge.kind === "return";
               const isLockedOutput = edge.kind === "output" || edge.id === "gate-build";
               const color = isReturn
-                ? "#d99a58"
+                ? DELIVERY_COLORS.return
                 : active || directlyConnected
-                  ? "#70dcf7"
+                  ? DELIVERY_COLORS.activeBright
                   : isLockedOutput
-                    ? "#3b5064"
+                    ? DELIVERY_COLORS.pathLocked
                     : edge.from === "reviewer"
-                      ? "#52b996"
-                      : "#3c7f96";
+                      ? DELIVERY_COLORS.success
+                      : DELIVERY_COLORS.path;
               return (
                 <g key={edge.id} opacity={highlightPath && isReturn ? 0.28 : isLockedOutput ? 0.65 : 0.92}>
                   <path
@@ -123,7 +96,7 @@ export function DeliveryGraph({
                     <text
                       x={edge.labelX}
                       y={edge.labelY}
-                      fill={isReturn ? "#ad8154" : "#607a90"}
+                      fill={isReturn ? DELIVERY_COLORS.returnMuted : DELIVERY_COLORS.subtle}
                       fontSize="11"
                       letterSpacing=".2"
                     >
@@ -139,21 +112,36 @@ export function DeliveryGraph({
             <GraphNode
               key={node.id}
               node={node}
+              gate={gate}
               selected={node.id === selected}
               onSelect={() => onSelect(node.id)}
             />
           ))}
 
-          <div className="absolute left-[690px] top-[216px] size-14 rotate-45 rounded-[12px] border border-[#b88a48] bg-[#17150f] shadow-[0_0_26px_rgba(247,191,101,.12)]">
-            <div className="grid size-full -rotate-45 place-items-center text-[#f7bf65]">
+          <div
+            className="absolute rotate-45 rounded-[12px] border border-(--delivery-gate-border) bg-(--delivery-gate) shadow-[0_0_26px_var(--delivery-gate-glow)]"
+            style={{
+              left: GATE_LAYOUT.box.x,
+              top: GATE_LAYOUT.box.y,
+              width: GATE_LAYOUT.box.width,
+              height: GATE_LAYOUT.box.height,
+            }}
+          >
+            <div className="grid size-full -rotate-45 place-items-center text-(--delivery-warning)">
               <ShieldCheck size={23} strokeWidth={1.5} />
             </div>
           </div>
-          <div className="absolute left-[650px] top-[282px] w-36 text-center">
-            <div className="text-[12px] font-medium text-[#d8b67d]">{DELIVERY_COPY.gate}</div>
-            <div className="mt-1 font-mono text-[11px] text-[#7b6b50]">{`${gate.passedCount} / 2`}</div>
+          <div
+            className="absolute text-center"
+            style={{ left: GATE_LAYOUT.label.x, top: GATE_LAYOUT.label.y, width: GATE_LAYOUT.label.width }}
+          >
+            <div className="text-caption font-medium text-(--delivery-gate-text)">{DELIVERY_COPY.gate}</div>
+            <div className="mt-1 font-mono text-micro text-(--delivery-gate-muted)">{`${gate.passedCount} / ${gate.totalCount}`}</div>
           </div>
-          <div className="absolute left-[943px] top-[218px] text-[11px] text-[#526b7f]">
+          <div
+            className="absolute text-micro text-(--delivery-subtle)"
+            style={{ left: GATE_LAYOUT.releaseLabel.x, top: GATE_LAYOUT.releaseLabel.y }}
+          >
             {DELIVERY_PHASES[2]?.title}
           </div>
         </div>
@@ -162,10 +150,21 @@ export function DeliveryGraph({
   );
 }
 
-function GraphNode({ node, selected, onSelect }: { node: DeliveryNode; selected: boolean; onSelect: () => void }) {
+function GraphNode({
+  node,
+  gate,
+  selected,
+  onSelect,
+}: {
+  node: DeliveryNode;
+  gate: CandidateGate;
+  selected: boolean;
+  onSelect: () => void;
+}) {
   const Icon = NODE_ICONS[node.icon];
   const color = STATUS_COLORS[node.status];
   const candidate = node.id === "build";
+  const timing = candidate ? `${gate.passedCount} / ${gate.totalCount} 门禁` : node.timing;
 
   return (
     <button
@@ -173,7 +172,7 @@ function GraphNode({ node, selected, onSelect }: { node: DeliveryNode; selected:
       aria-pressed={selected}
       aria-label={`${node.title}，${STATUS_LABELS[node.status]}`}
       onClick={onSelect}
-      className="group absolute rounded-[14px] border text-left outline-none transition-[border-color,box-shadow,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-[#111e2a] focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#8be7ff] motion-reduce:transition-none"
+      className="group absolute rounded-[14px] border text-left outline-none transition-[border-color,box-shadow,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-(--delivery-node-hover) focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-(--delivery-focus) motion-reduce:transition-none"
       style={{
         left: node.x,
         top: node.y,
@@ -181,11 +180,11 @@ function GraphNode({ node, selected, onSelect }: { node: DeliveryNode; selected:
         height: node.height,
         borderColor: selected ? color : `${color}42`,
         background: candidate
-          ? "radial-gradient(circle at 50% 38%, rgba(71,215,255,.08), transparent 52%), #0b121b"
+          ? `radial-gradient(circle at 50% 38%, ${DELIVERY_COLORS.activeGlow}, transparent 52%), ${DELIVERY_COLORS.candidate}`
           : selected
-            ? `linear-gradient(135deg, ${color}12, transparent 66%), #0d1620`
-            : "#0c141e",
-        boxShadow: selected ? `0 0 0 1px ${color}22, 0 0 28px ${color}1f` : "0 8px 24px rgba(0,0,0,.2)",
+            ? `linear-gradient(135deg, ${color}12, transparent 66%), ${DELIVERY_COLORS.selectedNode}`
+            : DELIVERY_COLORS.node,
+        boxShadow: selected ? `0 0 0 1px ${color}22, 0 0 28px ${color}1f` : `0 8px 24px ${DELIVERY_COLORS.shadow}`,
       }}
     >
       {candidate ? (
@@ -195,18 +194,18 @@ function GraphNode({ node, selected, onSelect }: { node: DeliveryNode; selected:
             style={{
               borderColor: `${color}55`,
               color,
-              background: `conic-gradient(${color} ${node.progress}%, #1b2a38 0)`,
-              boxShadow: `inset 0 0 0 5px #0b121b, 0 0 24px ${color}16`,
+              background: `conic-gradient(${color} ${node.progress}%, ${DELIVERY_COLORS.borderSoft} 0)`,
+              boxShadow: `inset 0 0 0 5px ${DELIVERY_COLORS.candidate}, 0 0 24px ${color}16`,
             }}
           >
             <Icon size={25} strokeWidth={1.4} />
-            <span className="absolute -bottom-1 grid size-5 place-items-center rounded-full border border-[#314454] bg-[#0b121b] text-[#8a9bad]">
+            <span className="absolute -bottom-1 grid size-5 place-items-center rounded-full border border-(--delivery-border-strong) bg-(--delivery-candidate) text-(--delivery-muted)">
               <Lock size={10} />
             </span>
           </div>
-          <div className="mt-3 text-[16px] font-semibold text-[#e8f0f8]">{node.title}</div>
-          <div className="mt-1 text-[11px] text-[#718399]">{node.statusDetail}</div>
-          <div className="mt-2 font-mono text-[11px] tabular-nums text-[#91a4b6]">{node.timing}</div>
+          <div className="mt-3 text-title-sm font-semibold text-(--delivery-text)">{node.title}</div>
+          <div className="mt-1 text-micro text-(--delivery-muted)">{node.statusDetail}</div>
+          <div className="mt-2 font-mono text-micro tabular-nums text-(--delivery-body)">{timing}</div>
         </div>
       ) : (
         <div className="flex h-full flex-col px-3 py-3">
@@ -218,11 +217,11 @@ function GraphNode({ node, selected, onSelect }: { node: DeliveryNode; selected:
               <Icon size={17} strokeWidth={1.65} />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[15px] font-semibold leading-tight text-[#e8f0f8]">{node.title}</div>
-              <div className="mt-1 truncate text-[11px] text-[#718399]">{node.role}</div>
+              <div className="truncate text-body-lg font-semibold leading-tight text-(--delivery-text)">{node.title}</div>
+              <div className="mt-1 truncate text-micro text-(--delivery-muted)">{node.role}</div>
             </div>
             {node.status === "completed" ? (
-              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#52e0ad] text-[#07120e]">
+              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-(--delivery-success) text-(--delivery-success-ink)">
                 <Check size={12} strokeWidth={2.8} />
               </span>
             ) : (
@@ -233,11 +232,11 @@ function GraphNode({ node, selected, onSelect }: { node: DeliveryNode; selected:
             )}
           </div>
           <div className="mt-auto pt-2">
-            <div className="flex items-center justify-between gap-2 text-[10px]">
-              <span className="truncate text-[#8b9daf]">{node.statusDetail}</span>
-              <span className="shrink-0 font-mono tabular-nums" style={{ color }}>{node.timing}</span>
+            <div className="flex items-center justify-between gap-2 text-micro">
+              <span className="truncate text-(--delivery-body)">{node.statusDetail}</span>
+              <span className="shrink-0 font-mono tabular-nums" style={{ color }}>{timing}</span>
             </div>
-            <div className="mt-2 h-1 overflow-hidden rounded-full bg-[#1c2a37]">
+            <div className="mt-2 h-1 overflow-hidden rounded-full bg-(--delivery-track)">
               <div
                 className="h-full rounded-full transition-[width] duration-200 motion-reduce:transition-none"
                 style={{ width: `${node.progress}%`, background: color, boxShadow: `0 0 8px ${color}66` }}
