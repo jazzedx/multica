@@ -41,6 +41,9 @@ type TaskRun struct {
 type taskRunRoles struct {
 	mu          sync.Mutex
 	byWorkspace map[pgtype.UUID]string
+	// serviceOwner caches whether the runtime owner is a workspace service
+	// account (see runtimeOwnerIsService); nil until looked up.
+	serviceOwner *bool
 }
 
 // ErrTaskRunPersonNotMember means a person behind the run is not a member of
@@ -123,6 +126,7 @@ func (run TaskRun) People() []pgtype.UUID {
 
 type memberGetter interface {
 	GetMemberByUserAndWorkspace(ctx context.Context, arg db.GetMemberByUserAndWorkspaceParams) (db.Member, error)
+	serviceAccountChecker
 }
 
 // CapRole lowers member.Role to the lowest workspace role among the people
@@ -139,7 +143,13 @@ func (run TaskRun) CapRole(ctx context.Context, q memberGetter, member db.Member
 	if err != nil {
 		return db.Member{}, err
 	}
-	if roleRank(lowest) < roleRank(member.Role) {
+	serviceOwner, err := run.runtimeOwnerIsService(ctx, q)
+	if err != nil {
+		return db.Member{}, err
+	}
+	// A service account's own role says nothing about the run, so on its
+	// runtime the run takes the people's role, as on a personal computer.
+	if roleRank(lowest) < roleRank(member.Role) || (serviceOwner && member.UserID == run.RuntimeOwnerID) {
 		member.Role = lowest
 	}
 	if !run.OriginatorID.Valid {
@@ -177,9 +187,16 @@ func (run TaskRun) lowestRole(ctx context.Context, q memberGetter, known db.Memb
 			return role, nil
 		}
 	}
+	serviceOwner, err := run.runtimeOwnerIsService(ctx, q)
+	if err != nil {
+		return "", err
+	}
 	lowest := known.Role
+	if serviceOwner && known.UserID == run.RuntimeOwnerID {
+		lowest = ""
+	}
 	for _, person := range run.People() {
-		if person == known.UserID {
+		if person == known.UserID || (serviceOwner && person == run.RuntimeOwnerID) {
 			continue
 		}
 		m, err := q.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{UserID: person, WorkspaceID: workspaceID})
@@ -189,9 +206,12 @@ func (run TaskRun) lowestRole(ctx context.Context, q memberGetter, known db.Memb
 		if err != nil {
 			return "", err
 		}
-		if roleRank(m.Role) < roleRank(lowest) {
+		if lowest == "" || roleRank(m.Role) < roleRank(lowest) {
 			lowest = m.Role
 		}
+	}
+	if lowest == "" {
+		lowest = known.Role
 	}
 	if run.roles != nil {
 		run.roles.mu.Lock()

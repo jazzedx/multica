@@ -804,6 +804,11 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 	var afterCommit []func()
 
 	if ownerID.Valid {
+		if err := adoptRetiredServiceAccountRuntimes(r.Context(), qtx, wsUUID, req.DaemonID, ownerID); err != nil {
+			slog.Warn("register: adopt retired service account runtimes failed", append(logger.RequestAttrs(r), "error", err)...)
+			writeError(w, http.StatusInternalServerError, "failed to register runtime")
+			return
+		}
 		// Ownership pre-check: every row this daemon_id already holds in
 		// the workspace must belong to the caller — including ownerless
 		// rows, which ordinary registration must not silently claim. The
@@ -1015,6 +1020,11 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 		// shared custom name so the machine title stays stable as providers come
 		// and go (MUL-4217). Shared with the failed-profile path below.
 		registered = h.inheritMachineCustomName(r.Context(), qtx, registered, inserted)
+		if registered, err = publishServiceAccountRuntime(r.Context(), qtx, registered, inserted); err != nil {
+			slog.Warn("register runtime: publish service account runtime failed", append(logger.RequestAttrs(r), "error", err)...)
+			writeError(w, http.StatusInternalServerError, "failed to register runtime")
+			return
+		}
 
 		// Inserted is false for normal daemon reconnects/upserts, so
 		// runtime_ready is a first-ready-per-runtime-row signal.
@@ -1157,6 +1167,16 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 			DaemonID:    prow.DaemonID,
 			CustomName:  prow.CustomName,
 		}, prow.Inserted)
+		if _, err := publishServiceAccountRuntime(r.Context(), qtx, db.AgentRuntime{
+			ID:         prow.ID,
+			OwnerID:    prow.OwnerID,
+			Visibility: prow.Visibility,
+			SharedWith: prow.SharedWith,
+		}, prow.Inserted); err != nil {
+			slog.Warn("register: publish service account runtime failed", append(logger.RequestAttrs(r), "error", err)...)
+			writeError(w, http.StatusInternalServerError, "failed to register runtime")
+			return
+		}
 	}
 
 	if err := tx.Commit(r.Context()); err != nil {
@@ -2807,6 +2827,7 @@ func (h *Handler) finalizeClaimDelivery(
 				"error", oerr,
 			)
 		} else if response != nil {
+			owner = briefRequester(ctx, qtx, owner, task)
 			response.RequestingUserName = owner.Name
 			response.RequestingUserProfileDescription = owner.ProfileDescription
 		}
@@ -3572,6 +3593,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// can still run without the user-context section.
 	if runtime.OwnerID.Valid {
 		if owner, err := h.Queries.GetUser(r.Context(), runtime.OwnerID); err == nil {
+			owner = briefRequester(r.Context(), h.Queries, owner, task)
 			resp.RequestingUserName = owner.Name
 			resp.RequestingUserProfileDescription = owner.ProfileDescription
 		} else {

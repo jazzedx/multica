@@ -11,6 +11,52 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adoptRetiredServiceAccountRuntimes = `-- name: AdoptRetiredServiceAccountRuntimes :many
+UPDATE agent_runtime r
+SET owner_id = $1, updated_at = now()
+WHERE r.workspace_id = $2
+  AND r.daemon_id = $3
+  AND EXISTS (
+      SELECT 1 FROM workspace_service_account sa
+      WHERE sa.workspace_id = $2 AND sa.user_id = $1
+  )
+  AND r.owner_id IN (
+      SELECT u.id FROM "user" u
+      WHERE u.kind = 'service' AND u.deleted_at IS NOT NULL
+  )
+RETURNING r.id
+`
+
+type AdoptRetiredServiceAccountRuntimesParams struct {
+	OwnerID     pgtype.UUID `json:"owner_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	DaemonID    pgtype.Text `json:"daemon_id"`
+}
+
+// A machine reconnecting after the setting was turned off and on again keeps
+// its daemon_id, but its runtimes still name the retired account. The
+// workspace's current service account takes them over so registration passes
+// the ownership fence. Only rows of a tombstoned service account move.
+func (q *Queries) AdoptRetiredServiceAccountRuntimes(ctx context.Context, arg AdoptRetiredServiceAccountRuntimesParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, adoptRetiredServiceAccountRuntimes, arg.OwnerID, arg.WorkspaceID, arg.DaemonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createServiceAccountUser = `-- name: CreateServiceAccountUser :one
 INSERT INTO "user" (id, name, email, kind, onboarded_at)
 VALUES ($1, $2, $3, 'service', now())

@@ -145,7 +145,10 @@ func (h *Handler) memberCanWireAgent(r *http.Request, member db.Member, agent db
 	}
 	people := []pgtype.UUID{member.UserID}
 	if run, ok := h.taskRun(r); ok {
-		people = run.People()
+		var err error
+		if people, err = run.HumanPeople(r.Context(), h.Queries); err != nil {
+			return false
+		}
 	}
 	for _, person := range people {
 		uid := uuidToString(person)

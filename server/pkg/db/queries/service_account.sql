@@ -79,3 +79,22 @@ RETURNING token_hash;
 DELETE FROM workspace_service_account
 WHERE workspace_id = @workspace_id
 RETURNING user_id;
+
+-- name: AdoptRetiredServiceAccountRuntimes :many
+-- A machine reconnecting after the setting was turned off and on again keeps
+-- its daemon_id, but its runtimes still name the retired account. The
+-- workspace's current service account takes them over so registration passes
+-- the ownership fence. Only rows of a tombstoned service account move.
+UPDATE agent_runtime r
+SET owner_id = @owner_id, updated_at = now()
+WHERE r.workspace_id = @workspace_id
+  AND r.daemon_id = @daemon_id
+  AND EXISTS (
+      SELECT 1 FROM workspace_service_account sa
+      WHERE sa.workspace_id = @workspace_id AND sa.user_id = @owner_id
+  )
+  AND r.owner_id IN (
+      SELECT u.id FROM "user" u
+      WHERE u.kind = 'service' AND u.deleted_at IS NOT NULL
+  )
+RETURNING r.id;
