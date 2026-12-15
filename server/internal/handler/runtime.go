@@ -55,6 +55,9 @@ type AgentRuntimeResponse struct {
 	LastSeenAt         *string `json:"last_seen_at"`
 	CreatedAt          string  `json:"created_at"`
 	UpdatedAt          string  `json:"updated_at"`
+	// Machine is the hosting machine's kind and labels; only the runtime
+	// list fills it (see decorateRuntimeMachines).
+	Machine *RuntimeMachineResponse `json:"machine,omitempty"`
 }
 
 func runtimeToResponse(rt db.AgentRuntime) AgentRuntimeResponse {
@@ -1359,6 +1362,10 @@ func (h *Handler) ListAgentRuntimes(w http.ResponseWriter, r *http.Request) {
 	resp := make([]AgentRuntimeResponse, len(runtimes))
 	for i, rt := range runtimes {
 		resp[i] = runtimeToResponse(rt)
+	}
+	if err := h.decorateRuntimeMachines(r.Context(), parseUUID(workspaceID), runtimes, resp); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list runtimes")
+		return
 	}
 
 	writeJSON(w, http.StatusOK, resp)

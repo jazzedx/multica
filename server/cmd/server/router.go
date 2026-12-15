@@ -2181,6 +2181,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(handler.RequireHumanActor).Post("/vcs/connections/{connectionId}/identity/test", h.TestCodeHostIdentity)
 					r.With(handler.RequireHumanActor).Get("/vcs/connections/{connectionId}/git/*", h.MemberRelayGit)
 					r.With(handler.RequireHumanActor).Post("/vcs/connections/{connectionId}/git/*", h.MemberRelayGit)
+					// Machine kind is owner/admin-only; labels also accept the
+					// machine's runtime owner. The handler enforces both.
+					r.With(handler.RequireHumanActor).Put("/machines/{daemonId}", h.UpdateWorkspaceMachine)
 					r.Get("/relays", h.ListWorkspaceRelays)
 					r.Get("/relays/{relayID}", h.GetWorkspaceRelay)
 					r.Get("/qoder", h.GetQoderConnection)

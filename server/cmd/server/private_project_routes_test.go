@@ -107,6 +107,7 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 	"servers/{serverId}":             {why: "a workspace-owned server connection shared with all agents in the workspace"},
 	"mcp-servers/{serverId}":         {why: "a workspace MCP server"},
 	"relays/{relayID}":               {why: "a workspace relay station"},
+	"machines/{daemonId}":            {why: "a workspace machine, keyed by its daemon id"},
 	"squads/{id}":                    {why: "a workspace squad"},
 	"labels/{id}":                    {why: "a workspace label"},
 	"labels/{labelId}":               {why: "a workspace label", value: func(f *privateRouteFixture) string { return f.shared.labelID }},
