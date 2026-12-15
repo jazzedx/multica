@@ -352,5 +352,20 @@
   "viz_remaining": "Прочее",
   "viz_all": "Все",
   "viz_token_rest": "Прочий расход",
-  "viz_include_failed": "Неудачные запуски"
+  "viz_include_failed": "Неудачные запуски",
+  "viz_distribution": "Распределение задач",
+  "viz_share_hint": "Ширина ленты отражает число задач",
+  "viz_by_owner": "По исполнителю",
+  "viz_by_root": "По родительской задаче",
+  "viz_independent": "Отдельные задачи",
+  "viz_search": "Найти по номеру или названию",
+  "viz_none": "Нет подходящих задач",
+  "viz_previous": "Назад",
+  "viz_next": "Вперёд",
+  "viz_focus_hint": "Наведите курсор или закрепите путь",
+  "viz_on_hold": "Не начаты",
+  "viz_working": "В работе",
+  "viz_relationships": "Связи задач",
+  "viz_detached": "Неизвестный статус",
+  "viz_flow_note": "Каждая задача учтена один раз, блокировки отдельно"
 }

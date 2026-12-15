@@ -352,5 +352,20 @@
   "viz_remaining": "其他",
   "viz_all": "全部",
   "viz_token_rest": "其他用量",
-  "viz_include_failed": "其中失败"
+  "viz_include_failed": "其中失败",
+  "viz_distribution": "任务分布",
+  "viz_share_hint": "连线越宽，任务越多",
+  "viz_by_owner": "按执行方",
+  "viz_by_root": "按主任务",
+  "viz_independent": "独立任务",
+  "viz_search": "搜索编号或标题",
+  "viz_none": "没有匹配的任务",
+  "viz_previous": "上一页",
+  "viz_next": "下一页",
+  "viz_focus_hint": "悬停预览，点击锁定路径",
+  "viz_on_hold": "待启动",
+  "viz_working": "执行中",
+  "viz_relationships": "任务关联",
+  "viz_detached": "未识别状态",
+  "viz_flow_note": "每条任务仅计一次，阻塞单列"
 }

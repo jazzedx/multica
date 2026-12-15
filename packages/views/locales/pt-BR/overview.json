@@ -352,5 +352,20 @@
   "viz_remaining": "Outros",
   "viz_all": "Tudo",
   "viz_token_rest": "Outro uso",
-  "viz_include_failed": "Execuções com falha"
+  "viz_include_failed": "Execuções com falha",
+  "viz_distribution": "Distribuição de tarefas",
+  "viz_share_hint": "Faixas mais largas indicam mais tarefas",
+  "viz_by_owner": "Por responsável",
+  "viz_by_root": "Por tarefa principal",
+  "viz_independent": "Independentes",
+  "viz_search": "Buscar número ou título",
+  "viz_none": "Nenhuma tarefa encontrada",
+  "viz_previous": "Página anterior",
+  "viz_next": "Próxima página",
+  "viz_focus_hint": "Passe o mouse ou clique para fixar",
+  "viz_on_hold": "Não iniciadas",
+  "viz_working": "Em andamento",
+  "viz_relationships": "Relações de tarefas",
+  "viz_detached": "Status desconhecido",
+  "viz_flow_note": "Tarefas contadas uma vez, bloqueadas em separado"
 }

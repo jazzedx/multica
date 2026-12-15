@@ -21,7 +21,6 @@
     "@multica/views": "workspace:*",
     "d3-shape": "catalog:",
     "motion": "catalog:",
-    "recharts": "catalog:",
     "zod": "catalog:"
   },
   "peerDependencies": {

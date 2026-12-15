@@ -352,5 +352,20 @@
   "viz_remaining": "Other",
   "viz_all": "All",
   "viz_token_rest": "Other usage",
-  "viz_include_failed": "From failed runs"
+  "viz_include_failed": "From failed runs",
+  "viz_distribution": "Task distribution",
+  "viz_share_hint": "Wider bands represent more tasks",
+  "viz_by_owner": "By assignee",
+  "viz_by_root": "By parent",
+  "viz_independent": "Standalone",
+  "viz_search": "Search ID or title",
+  "viz_none": "No matching tasks",
+  "viz_previous": "Previous page",
+  "viz_next": "Next page",
+  "viz_focus_hint": "Hover to trace, click to pin",
+  "viz_on_hold": "Not started",
+  "viz_working": "In progress",
+  "viz_relationships": "Task links",
+  "viz_detached": "Unknown status",
+  "viz_flow_note": "Tasks counted once, blocked shown separately"
 }

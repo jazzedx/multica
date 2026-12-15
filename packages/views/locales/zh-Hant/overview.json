@@ -352,5 +352,20 @@
   "viz_remaining": "其他",
   "viz_all": "全部",
   "viz_token_rest": "其他用量",
-  "viz_include_failed": "其中失敗"
+  "viz_include_failed": "其中失敗",
+  "viz_distribution": "任務分布",
+  "viz_share_hint": "連線越寬，任務越多",
+  "viz_by_owner": "按執行者",
+  "viz_by_root": "按主任務",
+  "viz_independent": "獨立任務",
+  "viz_search": "搜尋編號或標題",
+  "viz_none": "沒有符合的任務",
+  "viz_previous": "上一頁",
+  "viz_next": "下一頁",
+  "viz_focus_hint": "懸停預覽，點按鎖定路徑",
+  "viz_on_hold": "待啟動",
+  "viz_working": "執行中",
+  "viz_relationships": "任務關聯",
+  "viz_detached": "未辨識狀態",
+  "viz_flow_note": "每項任務僅計一次，阻塞單列"
 }
