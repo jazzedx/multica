@@ -24,7 +24,7 @@ import { dashboardRunTimeOptions, dashboardUsageByAgentOptions, dashboardUsageDa
 import { buildMissionOverview } from "./mission-model";
 import type { WorkspaceOverview } from "./model";
 import { UsagePlot } from "./visual/usage-plot";
-import { foldUsageByAgent, formatTokenCount } from "./usage-model";
+import { foldUsageByAgent, formatTokenCount, summarizeUsageRows } from "./usage-model";
 
 const TOKEN_DAYS = 30;
 
@@ -173,6 +173,7 @@ export function OverviewDashboard({
   const agentUsageQuery = useQuery(dashboardUsageByAgentOptions(wsId, TOKEN_DAYS, null, day));
   const runTimeQuery = useQuery(dashboardRunTimeOptions(wsId, TOKEN_DAYS, null, day));
   const usageRequests = [usageQuery, agentUsageQuery, runTimeQuery];
+  const totals = useMemo(() => summarizeUsageRows(usageQuery.data ?? []), [usageQuery.data]);
   const runCount = runTimeQuery.data
     ? runTimeQuery.data.reduce((sum, row) => sum + row.task_count, 0)
     : null;
@@ -439,7 +440,7 @@ export function OverviewDashboard({
               ) : (
                 <ul className="grid gap-2 sm:grid-cols-2">
                   {usageLeaders.map((row) => {
-                    const share = usagePeak > 0 ? Math.round((row.tokens / usagePeak) * 100) : 0;
+                    const share = totals.tokens > 0 ? Math.round((row.tokens / totals.tokens) * 100) : null;
                     return (
                       <li key={row.agentId} className="flex items-center gap-3">
                         <span className="min-w-0 flex-1 truncate text-label">{agentNames.get(row.agentId) ?? row.agentId}</span>
@@ -447,7 +448,7 @@ export function OverviewDashboard({
                           <Meter value={row.tokens} max={usagePeak} color="var(--chart-2)" />
                         </span>
                         <span className="w-16 shrink-0 text-right text-caption tabular-nums">{formatTokenCount(row.tokens)}</span>
-                        <span className="w-10 shrink-0 text-right text-caption tabular-nums text-muted-foreground">{share}%</span>
+                        <span className="w-10 shrink-0 text-right text-caption tabular-nums text-muted-foreground">{share === null ? "—" : share + "%"}</span>
                       </li>
                     );
                   })}
