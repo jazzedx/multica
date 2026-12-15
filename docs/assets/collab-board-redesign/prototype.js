@@ -321,13 +321,23 @@
         </span></div>`).join("")}`;
   })();
 
+  const ISSUE_PRIORITY_LABEL = { urgent: "紧急", high: "高", medium: "中", low: "低", none: "无优先级" };
+  const taskPriority = (t) => t.priority || (t.prio ? "high" : "none");
+
   const openTask = (t) => {
     if (!t) return;
     const st = STATE[t.state];
     const tone = { failed: "red", blocked: "amber", wait: "amber", running: "blue", queued: "blue" }[t.state] || "gray";
     const full = t.relay ? RELAY[t.id.replace("-", "_")] : null;
+    const pri = taskPriority(t);
     $("#dwState").className = `state ${tone}`;
     $("#dwState").innerHTML = `${I(st.icon, "xs")}${st.text}`;
+    const dwPrio = $("#dwPrio");
+    if (dwPrio) {
+      dwPrio.hidden = pri === "none";
+      dwPrio.className = `prio pri-${pri}`;
+      dwPrio.textContent = ISSUE_PRIORITY_LABEL[pri] || pri;
+    }
     $("#dwId").textContent = t.id;
     $("#dwTitle").textContent = t.title;
     $("#dwTags").innerHTML = t.tags.map((x) => `<span class="tag">${x}</span>`).join("") + (t.goal ? `<span class="tag">迭代目标</span>` : "") + `<span class="tag">${WORKFLOWS[t.wf].short} · ${stepName(t.wf, t.wfStep)}</span>`;
@@ -347,11 +357,13 @@
     if (full) $("#dwRunRows").innerHTML = full.rows.map(([who, at, dur, r, res]) => `
       <tr><td><span class="who">${who[0] === "@" ? P(who.slice(1)) + PEOPLE[who.slice(1)] : A(who) + AGENTS[who].n}</span></td><td class="num">${at}</td><td class="num">${dur}</td>
       <td><span class="r ${r}">${I(r === "ok" ? "i-check" : "i-alert", "xs")}<span>${res}</span></span></td></tr>`).join("");
-    $("#dwFoot").innerHTML = { failed: `<button class="btn lg pri brand">${I("i-retry", "sm")}重试失败的运行</button><button class="btn lg">转交人工处理</button>`,
-      wait: `<button class="btn lg pri">${I("i-check", "sm")}确认通过</button><button class="btn lg">${I("i-return", "sm")}打回</button>`,
-      blocked: `<button class="btn lg pri">确认范围，继续</button><button class="btn lg">取消任务</button>`,
-      queued: `<button class="btn lg pri">改派到在线的运行时</button><button class="btn lg">取消运行</button>` }[t.state]
-      || `<a class="link" href="#" onclick="return false">打开任务${I("i-external", "sm")}</a>`;
+    const relayLead = `<button type="button" class="btn lg pri">${I("i-users", "sm")}接力</button>`;
+    const stateFoot = { failed: `<button class="btn lg brand">${I("i-retry", "sm")}重试失败的运行</button><button class="btn lg">转交人工处理</button>`,
+      wait: `<button class="btn lg">${I("i-check", "sm")}确认通过</button><button class="btn lg">${I("i-return", "sm")}打回</button>`,
+      blocked: `<button class="btn lg">确认范围，继续</button><button class="btn lg">取消任务</button>`,
+      queued: `<button class="btn lg">改派到在线的运行时</button><button class="btn lg">取消运行</button>` }[t.state]
+      || `<a class="link" href="#" onclick="return false">在 Multica 打开 Issue${I("i-external", "sm")}</a>`;
+    $("#dwFoot").innerHTML = `${relayLead}${stateFoot}`;
     document.body.classList.add("open");
     $("#drawer").setAttribute("aria-hidden", "false");
     const hint = $("#hint"); if (hint) hint.remove();

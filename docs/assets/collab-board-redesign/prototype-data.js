@@ -78,6 +78,9 @@
     { id: "VTX-40", wf: "harness", wfStep: "merge", title: "合入 Gitea PR #7：中间表示序列化", src: "manual", requester: "jq", tags: ["转换"], state: "running", agent: "merge",
       baton: "代码合并智能体 · 运行中 3 分钟", sub: "最后工具：检查评审状态 · 跳过审计", kind: "工序", step: { done: 3, marks: { 4: "skip", 5: "cur" } }, wait: "3 分钟", runs: "7 次 · 4 小时", dwell: [5.2, 0.5, 0.4, 0.3], returns: 1 },
   ];
+  for (const t of TASKS) {
+    if (!t.priority) t.priority = t.prio ? "high" : t.state === "backlog" ? "low" : "medium";
+  }
 
   // 近 7 天（12-01 到 12-07）每天结束时，停在各道工序上的任务数。最后一列是今天，和 TASKS 对得上。
   // 「已完成」一行不是存量，是当天完成的数量。

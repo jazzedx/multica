@@ -44,6 +44,7 @@
   <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
   <symbol id="i-git-pull" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
 </svg>
 
 <div class="app">
@@ -76,7 +77,7 @@
       <div class="pgroup"><svg class="ic sm"><use href="#i-grid"/></svg>协作看板<span class="badge">4</span></div>
       <button class="pitem sub on" data-view="task" aria-current="page" data-hot title="任务看板：需要我处理的任务，和按工作流切分的统计"><svg class="ic sm"><use href="#i-columns"/></svg>任务看板<span class="badge hot">5</span></button>
       <button class="pitem sub" data-view="pipeline" data-hot title="流水线看板：提交、合入、贡献与趋势"><svg class="ic sm"><use href="#i-branch"/></svg>流水线看板</button>
-      <button class="pitem sub" data-view="delivery" data-hot title="项目交付看板：七个迭代的路线图、里程碑和 36 条计划任务的进度"><svg class="ic sm"><use href="#i-flag"/></svg>项目交付看板</button>
+      <button class="pitem sub" data-view="delivery" data-hot title="项目交付看板：交付总表与行内维护（Admin；可从 ONES 导入底稿）"><svg class="ic sm"><use href="#i-flag"/></svg>项目交付看板</button>
       <button class="pitem sub" data-view="ops" data-hot title="运维看板：机器现在有没有问题、资源用得怎么样"><svg class="ic sm"><use href="#i-server"/></svg>运维看板</button>
     </div>
     <div class="psec">
@@ -207,7 +208,7 @@
 </div>
 
 <div class="hint" id="hint" role="status">
-  <span>这个原型是能点的：侧栏可切换四类看板；任务页点「工作流」切换统计范围；项目交付看板点路线图切换迭代、点执行任务数展开；「需要我处理」点数字筛选；工序积压 / 每日运行默认收起；点清单或需求表一行打开接力详情（VTX-38 有完整明细）。带虚线框的都能点。</span>
+  <span>项目交付看板：交付总表可点行展开 ONES 子项；Admin 开「编辑」行内维护；「AI 评估」出报告；顶栏可 ONES 导入底稿。</span>
   <button id="hintClose" title="知道了"><svg class="ic sm"><use href="#i-x"/></svg></button>
 </div>
 <div class="scrim" id="scrim"></div>
@@ -216,6 +217,7 @@
     <div>
       <div class="dw-top">
         <span class="state red" id="dwState"><svg class="ic xs"><use href="#i-alert"/></svg>运行失败</span>
+        <span class="prio" id="dwPrio" hidden></span>
         <span class="id" id="dwId">VTX-38</span>
         <span class="tags" id="dwTags"></span>
         <button class="close" id="dwClose" title="关闭"><svg class="ic"><use href="#i-x"/></svg></button>
@@ -286,6 +288,7 @@
 <script src="pipeline.js"></script>
 <script src="ops-data.js"></script>
 <script src="ops.js"></script>
+<script src="shared-wf-dropdown.js"></script>
 <script src="delivery-data.js"></script>
 <script src="delivery.js"></script>
 </body>
