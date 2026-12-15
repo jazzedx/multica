@@ -1,4 +1,6 @@
 export * from "./access";
+export * from "./machines";
+export * from "./machine-schema";
 export * from "./queries";
 export * from "./profiles";
 export * from "./mutations";

@@ -1,5 +1,9 @@
 import { z } from "zod";
 import type { AgentRuntime } from "../types";
+import {
+  DEFAULT_RUNTIME_MACHINE_INFO,
+  RuntimeMachineInfoSchema,
+} from "./machine-schema";
 
 export const AgentRuntimeSchema = z.object({
   id: z.string(),
@@ -21,6 +25,10 @@ export const AgentRuntimeSchema = z.object({
   last_seen_at: z.string().nullable().catch(null),
   created_at: z.string().catch(""),
   updated_at: z.string().catch(""),
+  machine: RuntimeMachineInfoSchema.catch(() => ({
+    ...DEFAULT_RUNTIME_MACHINE_INFO,
+    labels: [],
+  })),
 }).loose();
 
 export const EMPTY_RUNTIME: AgentRuntime = {

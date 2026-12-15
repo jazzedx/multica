@@ -3811,3 +3811,29 @@ describe("workspace guest lists", () => {
     expect(init.headers["X-Client-Capabilities"]).toBe(WORKSPACE_GUESTS_CAPABILITY);
   });
 });
+
+describe("ApiClient workspace machine update", () => {
+  it("sends the patch to the machine and parses the response leniently", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ daemon_id: "host a", kind: "self_hosted", kind_source: "override", labels: ["ci"] }))
+      .mockResolvedValueOnce(Response.json({ daemon_id: "host a", kind: "datacenter", labels: null }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new ApiClient("https://api.example.test");
+
+    await expect(client.updateWorkspaceMachine("ws-1", "host a", { kind: "self_hosted" })).resolves.toEqual({
+      daemon_id: "host a",
+      kind: "self_hosted",
+      kind_source: "override",
+      labels: ["ci"],
+    });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.example.test/api/workspaces/ws-1/machines/host%20a");
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: "PUT", body: JSON.stringify({ kind: "self_hosted" }) });
+
+    await expect(client.updateWorkspaceMachine("ws-1", "host a", { labels: [] })).resolves.toEqual({
+      daemon_id: "host a",
+      kind: "personal",
+      kind_source: "default",
+      labels: [],
+    });
+  });
+});

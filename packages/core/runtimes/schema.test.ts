@@ -33,3 +33,30 @@ describe("runtime concurrency cap response contract", () => {
     expect(parsed.name).toBe("Claude");
   });
 });
+
+describe("runtime machine response contract", () => {
+  it("preserves a machine from a new server", () => {
+    const machine = { kind: "self_hosted", kind_source: "override", labels: ["ci", "gpu"] };
+    expect(AgentRuntimeSchema.parse({ id: "r", workspace_id: "w", machine }).machine).toEqual(machine);
+  });
+  it("treats an older server that omits the field as a personal computer", () => {
+    expect(AgentRuntimeSchema.parse({ id: "r", workspace_id: "w" }).machine).toEqual({
+      kind: "personal",
+      kind_source: "default",
+      labels: [],
+    });
+  });
+  it("degrades unknown enums and malformed labels without dropping the runtime", () => {
+    const parsed = AgentRuntimeSchema.parse({
+      id: "r",
+      workspace_id: "w",
+      name: "Claude",
+      machine: { kind: "datacenter", kind_source: "daemon", labels: "ci" },
+    });
+    expect(parsed.machine).toEqual({ kind: "personal", kind_source: "default", labels: [] });
+    expect(parsed.name).toBe("Claude");
+  });
+  it.each([null, "self_hosted", 1])("falls back for a malformed machine: %j", (machine) => {
+    expect(AgentRuntimeSchema.parse({ id: "r", workspace_id: "w", machine }).machine.kind).toBe("personal");
+  });
+});

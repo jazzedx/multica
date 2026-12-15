@@ -102,6 +102,33 @@ export interface RuntimeDevice {
   last_seen_at: string | null;
   created_at: string;
   updated_at: string;
+  /**
+   * The hosting machine's kind and labels, resolved by the server. Only
+   * runtime list rows are decorated, so only they carry a meaningful value:
+   * the response schema fills a personal computer with no labels whenever
+   * the field is missing (single-runtime responses, older backends), and
+   * hand-built objects may omit it (see runtimeMachineInfo).
+   */
+  machine?: RuntimeMachineInfo;
+}
+
+/**
+ * `personal` is a member's own computer; `self_hosted` is a workspace-managed
+ * machine. Only an owner/admin override or service-account ownership makes a
+ * machine self-hosted — a daemon cannot declare it.
+ */
+export type MachineKind = "personal" | "self_hosted";
+/** Why a machine has its kind: an admin override, service-account ownership, or neither. */
+export type MachineKindSource = "override" | "service_account" | "default";
+
+export interface RuntimeMachineInfo {
+  kind: MachineKind;
+  kind_source: MachineKindSource;
+  labels: string[];
+}
+
+export interface WorkspaceMachine extends RuntimeMachineInfo {
+  daemon_id: string;
 }
 
 export type AgentRuntime = RuntimeDevice;

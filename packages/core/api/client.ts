@@ -50,6 +50,7 @@ import type {
 } from "../types/doc";
 import type { ZodType } from "zod";
 import { AgentRuntimeSchema, EMPTY_RUNTIME } from "../runtimes/schema";
+import { WorkspaceMachineSchema } from "../runtimes/machine-schema";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
 import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema } from "./schemas";
@@ -58,6 +59,8 @@ import type { ArchivedInboxPage, ArchivedInboxFacets } from "../types/inbox";
 import { parseQoderConnection, parseQoderCatalog, type QoderInput } from "../runtimes/qoder-schema";
 import { configStore } from "../config";
 import type {
+  MachineKind,
+  WorkspaceMachine,
   Issue,
   IssuePriority,
   CreateIssueRequest,
@@ -3751,6 +3754,27 @@ export class ApiClient {
       body: JSON.stringify(patch),
     });
     return parseWithFallback(raw, AgentRuntimeSchema, EMPTY_RUNTIME, { endpoint: "updateRuntime" });
+  }
+
+  /**
+   * Sets a machine's kind (owner/admin only) and/or labels. Omit a field to
+   * leave it unchanged; `kind: null` clears the admin override.
+   */
+  async updateWorkspaceMachine(
+    wsId: string,
+    daemonId: string,
+    patch: { kind?: MachineKind | null; labels?: string[] },
+  ): Promise<WorkspaceMachine> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${encodeURIComponent(wsId)}/machines/${encodeURIComponent(daemonId)}`,
+      { method: "PUT", body: JSON.stringify(patch) },
+    );
+    return parseWithFallback(
+      raw,
+      WorkspaceMachineSchema,
+      { daemon_id: daemonId, kind: "personal", kind_source: "default", labels: [] },
+      { endpoint: "updateWorkspaceMachine" },
+    );
   }
 
   // Confirmed counterpart to a runtime access restriction PATCH. The PATCH
