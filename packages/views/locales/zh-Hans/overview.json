@@ -423,5 +423,10 @@
   "viz_roster": "全部参与者",
   "viz_visible": "图中显示",
   "viz_seat_hint": "只统计明确归属该小队的记录",
-  "viz_roster_empty": "没有匹配的参与者"
+  "viz_roster_empty": "没有匹配的参与者",
+  "viz_squad_hint": "柱高表示次数，点击查看任务",
+  "viz_executor": "执行方",
+  "viz_outside": "不在当前名单",
+  "viz_columns": "每列最多 {{days}} 天",
+  "viz_team_empty": "小队暂无成员"
 }

@@ -423,5 +423,10 @@
   "viz_roster": "All participants",
   "viz_visible": "Shown",
   "viz_seat_hint": "Only events attributed to this squad",
-  "viz_roster_empty": "No matching participants"
+  "viz_roster_empty": "No matching participants",
+  "viz_squad_hint": "Height shows count. Select a bar for tasks.",
+  "viz_executor": "Executor",
+  "viz_outside": "Outside current roster",
+  "viz_columns": "Up to {{days}} days per column",
+  "viz_team_empty": "No squad members yet"
 }

@@ -423,5 +423,10 @@
   "viz_roster": "전체 참여자",
   "viz_visible": "표시 중",
   "viz_seat_hint": "이 스쿼드에 귀속된 기록만 포함",
-  "viz_roster_empty": "일치하는 참여자 없음"
+  "viz_roster_empty": "일치하는 참여자 없음",
+  "viz_squad_hint": "높이는 횟수입니다. 막대를 눌러 작업 보기",
+  "viz_executor": "실행자",
+  "viz_outside": "현재 명단에 없음",
+  "viz_columns": "열당 최대 {{days}}일",
+  "viz_team_empty": "스쿼드 멤버가 없습니다"
 }

@@ -423,5 +423,10 @@
   "viz_roster": "全部參與者",
   "viz_visible": "圖中顯示",
   "viz_seat_hint": "只統計明確歸屬該小隊的紀錄",
-  "viz_roster_empty": "沒有符合的參與者"
+  "viz_roster_empty": "沒有符合的參與者",
+  "viz_squad_hint": "柱高表示次數，點擊查看任務",
+  "viz_executor": "執行方",
+  "viz_outside": "不在目前名單",
+  "viz_columns": "每欄最多 {{days}} 天",
+  "viz_team_empty": "小隊暫無成員"
 }
