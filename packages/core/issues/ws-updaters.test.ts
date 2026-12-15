@@ -26,6 +26,7 @@ import { NO_PROJECT_SIDEBAR_SOURCE } from "./sidebar-list";
 import { labelKeys } from "../labels/queries";
 import { EMPTY_INBOX_FILTERS } from "../inbox/filters";
 import { archivedInboxFacetsOptions, archivedInboxPagesOptions } from "../inbox/queries";
+import { deliveryIssueKeys, deliveryKeys } from "../delivery/queries";
 import { projectKeys } from "../projects/queries";
 import type {
   AgentActivityBucket,
@@ -641,6 +642,22 @@ describe("project progress invalidation", () => {
     });
 
     expectInvalidated(qc, projectKeys.list(WS_ID));
+  });
+
+  it("coalesces delivery counts and only touches the relevant open project on creation", async () => {
+    const list = deliveryKeys.list(WS_ID);
+    const current = deliveryIssueKeys.byProject(WS_ID, PROJECT_ID);
+    const unrelated = deliveryIssueKeys.byProject(WS_ID, "unrelated");
+    for (const key of [list, current, unrelated]) qc.setQueryData(key, []);
+    onIssueCreated(qc, WS_ID, { ...baseIssue, project_id: PROJECT_ID });
+    expect(qc.getQueryState(current)?.isInvalidated).toBe(false);
+    await flushCoalescedRefresh(qc, WS_ID);
+    expectInvalidated(qc, list);
+    expectInvalidated(qc, current);
+    expect(qc.getQueryState(unrelated)?.isInvalidated).toBe(false);
+    onIssueDeleted(qc, WS_ID, ISSUE_ID);
+    await flushCoalescedRefresh(qc, WS_ID);
+    expectInvalidated(qc, unrelated);
   });
 
   it("marks the project counters for the coalesced window when a project issue is created", async () => {

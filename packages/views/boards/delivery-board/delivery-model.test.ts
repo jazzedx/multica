@@ -1,17 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import type { DeliveryRow, Project } from "@multica/core/types";
+import type { DeliveryRow, Project, Issue } from "@multica/core/types";
 import {
   canEditRow,
   computeKpis,
   filterRows,
   formatPlanRange,
   isProgressActive,
-  localDateOf,
-  orderProjectIssues,
+  focusRows,
+  loadedIssues,
   ruleRisk,
   toneOf,
-  workflowStepPercent,
   type DeliveryCtx,
 } from "./delivery-model";
 
@@ -59,7 +58,7 @@ function row(spec: RowSpec): DeliveryRow {
   return {
     project,
     delivery: null,
-    health: { failed_issues: spec.failed ?? 0, blocked_issues: spec.blocked ?? 0 },
+    health: { awaiting_me: 0, failed_issues: spec.failed ?? 0, blocked_issues: spec.blocked ?? 0 },
     can_edit: false,
   };
 }
@@ -112,86 +111,100 @@ describe("ruleRisk", () => {
   });
 
   it("fires started_without_task when the plan has started and nothing is in scope", () => {
-    expect(ruleRisk(row({ start: "2026-12-14", due: null, issueCount: 0, scope: 0, percent: 0 }), ctx))
-      .toEqual(["started_without_task"]);
+    expect(
+      ruleRisk(row({ start: "2026-12-14", due: null, issueCount: 0, scope: 0, percent: 0 }), ctx),
+    ).toEqual(["started_without_task"]);
   });
 
   it("does not fire started_without_task before the start date", () => {
-    expect(ruleRisk(row({ start: "2026-12-16", due: null, issueCount: 0, scope: 0, percent: 0 }), ctx))
-      .toEqual([]);
+    expect(
+      ruleRisk(row({ start: "2026-12-16", due: null, issueCount: 0, scope: 0, percent: 0 }), ctx),
+    ).toEqual([]);
   });
 
   it("fires overdue when the finish date has passed on unfinished work", () => {
-    expect(ruleRisk(row({ start: null, due: "2026-12-14", issueCount: 5, scope: 5, percent: 40 }), ctx))
-      .toEqual(["overdue"]);
+    expect(
+      ruleRisk(row({ start: null, due: "2026-12-14", issueCount: 5, scope: 5, percent: 40 }), ctx),
+    ).toEqual(["overdue"]);
   });
 
   it("treats a finish date of today as not yet due", () => {
-    expect(ruleRisk(row({ start: null, due: "2026-12-15", issueCount: 5, scope: 5, percent: 40 }), ctx))
-      .toEqual([]);
+    expect(
+      ruleRisk(row({ start: null, due: "2026-12-15", issueCount: 5, scope: 5, percent: 40 }), ctx),
+    ).toEqual([]);
   });
 
   it("fires blocked_or_failed when a task is blocked on an unfinished project", () => {
-    expect(ruleRisk(row({ start: null, due: null, issueCount: 5, scope: 5, percent: 40, blocked: 1 }), ctx))
-      .toEqual(["blocked_or_failed"]);
+    expect(
+      ruleRisk(row({ start: null, due: null, issueCount: 5, scope: 5, percent: 40, blocked: 1 }), ctx),
+    ).toEqual(["blocked_or_failed"]);
   });
 
   it("does not fire blocked_or_failed on a finished project", () => {
-    expect(ruleRisk(row({ start: null, due: null, issueCount: 5, scope: 5, percent: 100, failed: 1 }), ctx))
-      .toEqual([]);
+    expect(
+      ruleRisk(row({ start: null, due: null, issueCount: 5, scope: 5, percent: 100, failed: 1 }), ctx),
+    ).toEqual([]);
   });
 
   it("does not fire overdue without work in scope", () => {
-    // Same numbers as 3e's "difference" case below: 3e counts it, R2 does not.
     const allCancelled = row({ start: null, due: "2026-12-10", issueCount: 4, scope: 0, percent: 0 });
     expect(ruleRisk(allCancelled, ctx)).toEqual([]);
-    expect(computeKpis([allCancelled], ctx).overdue).toBe(1);
+    expect(computeKpis([allCancelled], ctx).overdue).toBe(0);
   });
 });
 
 describe("computeKpis", () => {
-  it("reproduces the sample's five cells", () => {
+  it("counts projects with reviews separately from failures or blockers", () => {
     expect(computeKpis(SAMPLE, ctx)).toEqual({
       rows: 6,
-      risky: 3,
-      blocked: 1,
-      unlinked: 2,
+      mine: 0,
+      blocked: 0,
       overdue: 1,
+      incomplete: false,
     });
+    const urgent = { ...C, health: { awaiting_me: 2, blocked_issues: 1, failed_issues: 1 } };
+    const rows = [D, A, urgent, E];
+    expect(computeKpis(rows, ctx)).toMatchObject({ rows: 4, mine: 1, blocked: 1, overdue: 1 });
+    expect(focusRows(rows, ctx, "rows")).toEqual([urgent, E, A, D]);
+    expect(focusRows(rows, ctx, "mine")).toEqual([urgent]);
+    expect(focusRows(rows, ctx, "blocked")).toEqual([urgent]);
+    expect(focusRows(rows, ctx, "overdue")).toEqual([urgent]);
   });
 
-  it("3a counts rows, not delivery records", () => {
-    const withRecord = { ...A, delivery: null };
-    expect(computeKpis([withRecord, { ...B }], ctx).rows).toBe(2);
+  it("never flags cancelled or completed projects as overdue", () => {
+    for (const status of ["cancelled", "completed"] as const) {
+      const finished = { ...C, project: { ...C.project, status } };
+      expect(ruleRisk(finished, ctx)).toEqual([]);
+      expect(computeKpis([finished], ctx).overdue).toBe(0);
+    }
   });
 
-  it("3d counts a project whose tasks were all cancelled", () => {
-    const allCancelled = row({ start: null, due: null, issueCount: 4, scope: 0, percent: 0 });
-    expect(computeKpis([allCancelled], ctx).unlinked).toBe(1);
-  });
-
-  it("3d does not count a project with work in scope", () => {
-    expect(computeKpis([row({ start: null, due: null, issueCount: 4, scope: 4, percent: 0 })], ctx).unlinked)
-      .toBe(0);
+  it("warns when the health snapshot is unavailable", () => {
+    expect(computeKpis([{ ...A, health: { ...A.health, unavailable: true } }], ctx).incomplete).toBe(true);
   });
 
   it("3e does not count a project with no due date", () => {
-    expect(computeKpis([row({ start: null, due: null, issueCount: 1, scope: 1, percent: 0 })], ctx).overdue)
-      .toBe(0);
+    expect(
+      computeKpis([row({ start: null, due: null, issueCount: 1, scope: 1, percent: 0 })], ctx).overdue,
+    ).toBe(0);
   });
 
   it("3e does not count a project due today", () => {
-    expect(computeKpis([row({ start: null, due: "2026-12-15", issueCount: 1, scope: 1, percent: 0 })], ctx).overdue)
-      .toBe(0);
+    expect(
+      computeKpis([row({ start: null, due: "2026-12-15", issueCount: 1, scope: 1, percent: 0 })], ctx)
+        .overdue,
+    ).toBe(0);
   });
 
   it("3e does not count a finished project", () => {
-    expect(computeKpis([row({ start: null, due: "2026-12-10", issueCount: 1, scope: 1, percent: 100 })], ctx).overdue)
-      .toBe(0);
+    expect(
+      computeKpis([row({ start: null, due: "2026-12-10", issueCount: 1, scope: 1, percent: 100 })], ctx)
+        .overdue,
+    ).toBe(0);
   });
 
   it("returns zeros for an empty list", () => {
-    expect(computeKpis([], ctx)).toEqual({ rows: 0, risky: 0, blocked: 0, unlinked: 0, overdue: 0 });
+    expect(computeKpis([], ctx)).toEqual({ rows: 0, mine: 0, blocked: 0, overdue: 0, incomplete: false });
   });
 });
 
@@ -283,58 +296,9 @@ describe("filterRows", () => {
   });
 });
 
-describe("orderProjectIssues", () => {
-  const issue = (identifier: string, updated_at: string) => ({ identifier, updated_at });
-
-  it("puts the most recently updated task first", () => {
-    const ordered = orderProjectIssues([
-      issue("MUL-3", "2026-12-10T00:00:00Z"),
-      issue("MUL-9", "2026-12-12T00:00:00Z"),
-    ]);
-    expect(ordered.map((i) => i.identifier)).toEqual(["MUL-9", "MUL-3"]);
-  });
-
-  it("breaks a timestamp tie by identifier, numerically", () => {
-    const at = "2026-12-12T00:00:00Z";
-    const ordered = orderProjectIssues([
-      issue("MUL-10", at),
-      issue("MUL-2", at),
-      issue("MUL-1", at),
-    ]);
-    expect(ordered.map((i) => i.identifier)).toEqual(["MUL-1", "MUL-2", "MUL-10"]);
-  });
-
-  it("does not mutate its input", () => {
-    const input = [issue("MUL-1", "2026-12-10T00:00:00Z"), issue("MUL-2", "2026-12-11T00:00:00Z")];
-    orderProjectIssues(input);
-    expect(input.map((i) => i.identifier)).toEqual(["MUL-1", "MUL-2"]);
-  });
-});
-
-describe("workflowStepPercent", () => {
-  const steps = [{ status_key: "todo" }, { status_key: "dev" }, { status_key: "test" }, { status_key: "done" }];
-
-  it("reads the first step as reached and the last as complete", () => {
-    expect(workflowStepPercent(steps, "todo")).toBe(25);
-    expect(workflowStepPercent(steps, "done")).toBe(100);
-  });
-
-  it("reads a middle step by its position", () => {
-    expect(workflowStepPercent(steps, "test")).toBe(75);
-  });
-
-  it("reads an unknown status or an empty workflow as zero", () => {
-    expect(workflowStepPercent(steps, "cancelled")).toBe(0);
-    expect(workflowStepPercent([], "todo")).toBe(0);
-  });
-});
-
-describe("localDateOf", () => {
-  it("formats the local calendar day, zero-padded", () => {
-    expect(localDateOf(new Date(2026, 11, 5, 13, 45))).toBe("2026-12-05");
-  });
-
-  it("does not shift the day for a late-evening local time", () => {
-    expect(localDateOf(new Date(2026, 0, 1, 23, 59))).toBe("2026-01-01");
-  });
+it("keeps the server order and removes overlaps between pages", () => {
+  const task = (id: string) => ({ id }) as Issue;
+  const pages = [{ issues: [task("a"), task("c")] }, { issues: [task("c"), task("b")] }];
+  expect(loadedIssues(pages).map((task) => task.id)).toEqual(["a", "c", "b"]);
+  expect(pages[1]?.issues).toHaveLength(2);
 });

@@ -206,8 +206,8 @@ export function TaskBoardSkeleton({ tab }: { tab: "panel" | "list" | "stats" }) 
 export function DeliveryBoardSkeleton() {
   return (
     <BoardSkeletonFrame className="space-y-3">
+      <BoardSkeletonStatStrip cells={4} />
       <BoardSkeletonToolbar />
-      <BoardSkeletonStatStrip cells={5} />
       <div className="overflow-hidden rounded-xl border bg-card">
         {Array.from({ length: 6 }, (_, index) => (
           <div key={index} className="flex items-center gap-3 border-b border-border px-3 py-3 last:border-b-0">

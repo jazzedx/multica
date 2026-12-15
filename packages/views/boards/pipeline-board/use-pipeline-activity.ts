@@ -7,8 +7,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { activityOptions, activityWindowOptions, repositoryListOptions } from "@multica/core/resources";
 import { indexCollaboration, type CollaborationIndex } from "../boards-model";
-import { shiftCalendarDay, localCalendarDayRange } from "../../resources/activity-time";
-import { useViewingTimezone } from "../../common/use-viewing-timezone";
+import { shiftCalendarDay } from "../../resources/activity-time";
 import {
   averageWaitHours,
   compareWaitDelta,
@@ -32,7 +31,8 @@ type PipelineFilterState = ReturnType<typeof usePipelineFilters>;
 
 export function usePipelineActivity(filters: PipelineFilterState) {
   const wsId = useWorkspaceId();
-  const tz = useViewingTimezone();
+  const { calendar } = filters;
+  const tz = calendar.timeZone;
   const { range, repositoryId, dayCount, sinceDate } = filters;
   const prefix = useCurrentWorkspace()?.issue_prefix;
 
@@ -51,8 +51,8 @@ export function usePipelineActivity(filters: PipelineFilterState) {
 
   const priorRange = useMemo(() => {
     const untilDate = shiftCalendarDay(sinceDate, -1);
-    return localCalendarDayRange(shiftCalendarDay(untilDate, -(dayCount - 1)), untilDate);
-  }, [dayCount, sinceDate]);
+    return calendar.range(shiftCalendarDay(untilDate, -(dayCount - 1)), untilDate);
+  }, [calendar, dayCount, sinceDate]);
 
   const activityQueries = useQueries({
     queries: scopedRepos.map((repo) =>

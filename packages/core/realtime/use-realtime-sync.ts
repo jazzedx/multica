@@ -26,6 +26,7 @@ import { issueKeys } from "../issues/queries";
 import type { SidebarIssuesRequest } from "../issues/sidebar-list";
 import { refreshIssueUnread } from "../issues/unread";
 import { refreshSubscribedIssues, subscribedIssueKeys } from "../issues/subscribed";
+import { deliveryKeys } from "../delivery/queries";
 import { projectKeys } from "../projects/queries";
 import { projectResourceKeys } from "../projects/resource-queries";
 import { pinKeys } from "../pins/queries";
@@ -1166,6 +1167,8 @@ export function useRealtimeSync(
         // The workspace boards and each squad's run graph draw every run on
         // an issue.
         invalidateCollaborationQueries(qc, wsId);
+        // The latest run may have failed or recovered without an issue status change.
+        markForCoalescedRefresh(qc, wsId, [{ queryKey: deliveryKeys.list(wsId) }]);
         // Comment trigger previews answer "who would a send wake right
         // now" — the pending-task dedup guard makes that answer
         // queue-dependent, so any task lifecycle change must refresh an

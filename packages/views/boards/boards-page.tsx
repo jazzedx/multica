@@ -214,7 +214,7 @@ export function BoardsPage() {
           </div>
         ) : boardView === "delivery" ? (
           <div className="mx-auto max-w-[1600px] p-5">
-            <DeliveryBoardView onHeaderSync={onHeaderSync} />
+            <DeliveryBoardView key={wsId} onHeaderSync={onHeaderSync} />
           </div>
         ) : (
           <TaskBoardView
