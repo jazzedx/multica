@@ -58,10 +58,26 @@ func (h *Handler) TestWorkspaceMcpServer(w http.ResponseWriter, r *http.Request)
 
 var errProbeLocalOnly = errors.New("this server runs on the agent machine and cannot be tested here")
 
+// errProbePersonalUnauthorized means this deployment has not listed the relay
+// as one that may carry a member's personal account. Nothing was sent and
+// nothing was rejected upstream, so the settings page must not report a
+// handshake failure: the operator has to authorize the relay first.
+var errProbePersonalUnauthorized = errors.New("this relay is not authorized to use a personal account; the deployment operator must allow the relay in MULTICA_RELAY_PERSONAL_TARGETS")
+
+// errProbeRelayRefused means the station answered 403 to a relay-bound call.
+// The station says that both for an entry it has no resource for and for an
+// upstream that denied the member's credential, so it must not be reported as
+// a handshake the MCP server rejected.
+var errProbeRelayRefused = errors.New("the relay station refused the MCP call; check that the station lists this server's resource id, and that the personal account may use it")
+
 func writeProbeFailure(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errProbeLocalOnly):
 		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, errProbePersonalUnauthorized):
+		writeError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, errProbeRelayRefused):
+		writeError(w, http.StatusBadGateway, err.Error())
 	case errors.Is(err, mcpprobe.ErrRejected):
 		writeError(w, http.StatusBadGateway, err.Error())
 	case errors.Is(err, relay.ErrOffline):
@@ -110,7 +126,7 @@ func (h *Handler) probeWorkspaceMcpServer(ctx context.Context, r *http.Request, 
 	}
 	if server.PersonalAuth {
 		if !h.relayPersonalAllowed(uuidToString(server.RelayID), request.Target, request.Adapter) {
-			return "", mcpprobe.ErrRejected
+			return "", errProbePersonalUnauthorized
 		}
 		if h.PoissonAccounts == nil {
 			return "", mcpprobe.ErrRejected
@@ -130,8 +146,14 @@ func (h *Handler) probeWorkspaceMcpServer(ctx context.Context, r *http.Request, 
 		return "", err
 	}
 	defer res.Body.Close()
-	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+	if res.StatusCode == http.StatusUnauthorized {
 		return "", mcpprobe.ErrRejected
+	}
+	// A station answers 403 both when it has no resource matching this entry
+	// and when the upstream denied the member's credential, so the message has
+	// to name the station rather than the MCP server.
+	if res.StatusCode == http.StatusForbidden {
+		return "", errProbeRelayRefused
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return "", mcpprobe.ErrUnreachable
