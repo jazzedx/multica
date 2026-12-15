@@ -23,6 +23,7 @@ import { useIssueRouteRef } from "@multica/core/issues/canonical-id";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { memberListOptions } from "@multica/core/workspace/queries";
+import { humanMembers } from "@multica/core/workspace/members";
 import { useNavigation, AppLink } from "../../navigation";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
@@ -813,7 +814,7 @@ function SubscribersProperty({ autopilot, canWrite }: { autopilot: Autopilot; ca
   if (!canWrite) return value;
 
   const query = filter.trim().toLowerCase();
-  const filtered = members.filter(
+  const filtered = humanMembers(members).filter(
     (m) => !query || m.name.toLowerCase().includes(query) || matchesPinyin(m.name, query),
   );
 

@@ -80,6 +80,7 @@ import {
   getRecentDocIdSet,
   withRecentVisitBonus,
 } from "../../search/recent-boost";
+import { humanMembers } from "@multica/core/workspace/members";
 
 // Types
 
@@ -1041,7 +1042,7 @@ export function createMentionSuggestion(
         ? [{ id: "all", label: "All members", type: "all" as const }]
         : [];
 
-    const memberItems: MentionItem[] = members
+    const memberItems: MentionItem[] = humanMembers(members)
       .filter((m) => !(options.hideGuests && m.role === "guest"))
       .filter((m) => m.name.toLowerCase().includes(q) || matchesPinyin(m.name, q))
       .map((m) => ({

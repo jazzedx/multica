@@ -104,7 +104,7 @@ import {
 } from "./mention-suggestion";
 
 function fakeQc(data: {
-  members?: Array<{ user_id: string; name: string; role?: string }>;
+  members?: Array<{ user_id: string; name: string; role?: string; kind?: string }>;
   agents?: Array<{
     id: string;
     name: string;
@@ -498,6 +498,21 @@ describe("createMentionSuggestion", () => {
 
     expect(members(createMentionSuggestion(qc))).toEqual(["u1", "u2"]);
     expect(members(createMentionSuggestion(qc, { hideGuests: true }))).toEqual(["u1"]);
+  });
+
+  it("never offers the workspace service account as a person to mention", () => {
+    const qc = fakeQc({
+      members: [
+        { user_id: "u1", name: "Alice", role: "member", kind: "human" },
+        { user_id: "svc", name: "Self-hosted cloud · Alpha", role: "member", kind: "service" },
+      ],
+    });
+    const config = createMentionSuggestion(qc);
+    const ids = (query: string) =>
+      (config.items!(itemArgs(query)) as MentionItem[]).filter((i) => i.type === "member").map((i) => i.id);
+
+    expect(ids("al")).toEqual(["u1"]);
+    expect(ids("self")).toEqual([]);
   });
 
   it("leaves squads out where a squad cannot be asked", () => {

@@ -39,6 +39,7 @@ import { useStatusLabel } from "../issues/utils/status-label";
 import { useT } from "../i18n";
 import { StepInstructionsEditor, type StepRefOption } from "./step-instructions-editor";
 import { useStepHandlerLabel } from "./step-handler";
+import { humanMembers } from "@multica/core/workspace/members";
 
 const NOT_SET = "__not_set__";
 
@@ -505,7 +506,7 @@ function HandlerPicker({
   const matches = (name: string) => !q || name.toLowerCase().includes(q);
   const agentRows = agents.filter((a) => !a.archived_at && matches(a.name));
   const squadRows = squads.filter((s) => !s.archived_at && matches(s.name));
-  const memberRows = members.filter((m) => matches(m.name));
+  const memberRows = humanMembers(members).filter((m) => matches(m.name));
   const leadLabel = t(($) => $.workflows.handler.project_lead);
   const noneLabel = t(($) => $.workflows.handler.none);
   const pick = (handler: IssueWorkflowStep["handler"]) => {

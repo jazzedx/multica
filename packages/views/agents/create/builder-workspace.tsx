@@ -34,6 +34,7 @@ import { useBuilderDraftSync } from "./use-builder-draft-sync";
 import { useBuilderSession } from "./use-builder-session";
 import { useCreateAgentForm } from "./use-create-agent-form";
 import { useCreateAgentSubmit } from "./use-create-agent-submit";
+import { humanMembers } from "@multica/core/workspace/members";
 import { useT } from "../../i18n";
 
 /**
@@ -170,8 +171,9 @@ export function BuilderWorkspace({
     () => new Set(form.workspaceSkills.map((skill) => skill.id)),
     [form.workspaceSkills],
   );
+  // The builder may only grant access to people, never the service account.
   const memberIdSet = useMemo(
-    () => new Set(form.members.map((member) => member.user_id)),
+    () => new Set(humanMembers(form.members).map((member) => member.user_id)),
     [form.members],
   );
 

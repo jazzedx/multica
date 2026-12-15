@@ -10,6 +10,7 @@ import type {
   MemberWithUser,
 } from "@multica/core/types";
 import { effectiveAccessScope } from "@multica/core/agents";
+import { humanMembers } from "@multica/core/workspace/members";
 import type { PaidFeatureAccess } from "@multica/core/billing";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
@@ -148,7 +149,7 @@ export function AccessPicker({
   const membersChoiceDisabled =
     !canAddMembers &&
     (lockedMemberPool ? lockedMemberPool.length === 0 : persistedScope !== "members");
-  const editableMembers = (ownerId
+  const editableMembers = humanMembers(ownerId
     ? members.filter((member) => member.user_id !== ownerId)
     : members
   ).filter((member) => canAddMembers || lockedPool.includes(member.user_id));

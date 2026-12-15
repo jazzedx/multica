@@ -250,6 +250,7 @@ import {
   useAnimatedRightSidebarState,
   useRightSidebarShortcut,
 } from "../../layout/animated-right-sidebar";
+import { humanMembers } from "@multica/core/workspace/members";
 
 /**
  * Memento entry recording that the comment-highlight deep link for this
@@ -4667,7 +4668,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                       )}
                     </PopoverTrigger>
                     <SubscriberPopoverContent
-                      members={members}
+                      members={humanMembers(members)}
                       agents={agents}
                       subscribers={subscribers}
                       toggleSubscriber={toggleSubscriber}

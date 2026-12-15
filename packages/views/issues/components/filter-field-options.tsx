@@ -25,6 +25,7 @@ import { PROJECT_STATUS_CONFIG, PROJECT_STATUS_ORDER } from "@multica/core/proje
 import { projectListOptions } from "@multica/core/projects/queries";
 import { labelListOptions } from "@multica/core/labels/queries";
 import { memberListOptions, agentListOptions, squadListOptions } from "@multica/core/workspace/queries";
+import { humanMembers } from "@multica/core/workspace/members";
 import {
   DUE_DATE_FILTERS,
   FILTER_NONE_VALUE,
@@ -164,7 +165,7 @@ export function useFilterValueCatalog(
 
   return useMemo(() => {
     const actorOptions = (withSquads: boolean): FilterValueOption[] => [
-      ...members.map((m) => ({
+      ...humanMembers(members).map((m) => ({
         value: `member:${m.user_id}`,
         label: m.name,
         group: membersGroup,

@@ -20,6 +20,7 @@ import { ActorAvatar } from "../../common/actor-avatar";
 import { PillButton } from "../../common/pill-button";
 import { PaidFeatureNotice, usePaidFeatureErrorMessage } from "../../billing";
 import { useT } from "../../i18n";
+import { humanMembers } from "@multica/core/workspace/members";
 
 const EMPTY_IDS: string[] = [];
 
@@ -75,7 +76,7 @@ function AccessFields({ visibility, onVisibilityChange, members, selected, leadI
                   <CommandInput placeholder={t(($) => $.access.search)} aria-label={t(($) => $.access.search)} />
                   <CommandList>
                     <CommandEmpty>{t(($) => $.access.no_members)}</CommandEmpty>
-                    {members.filter((member) => !selected.includes(member.user_id)).map((member) => (
+                    {humanMembers(members).filter((member) => !selected.includes(member.user_id)).map((member) => (
                       <CommandItem key={member.user_id} value={`${member.name} ${member.email}`} disabled={disabled}
                         onSelect={async () => { if (await onAdd(member.user_id) !== false) setAdding(false); }}>
                         <ActorAvatar actorType="member" actorId={member.user_id} size="sm" />

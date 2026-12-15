@@ -2,6 +2,7 @@
 
 import { useState, useRef } from "react";
 import { CalendarClock, CalendarDays, Check, ChevronRight, FolderOpen, GitBranch, Maximize2, Minimize2, MoreHorizontal, Pencil, Search, X as XIcon, User, UserMinus } from "@multica/ui/icons";
+import { humanMembers } from "@multica/core/workspace/members";
 
 /**
  * GitHub mark — lucide-react v1 dropped brand icons, so we inline the
@@ -363,7 +364,7 @@ export function CreateProjectModal({
   const moreOptionsRef = useRef<HTMLButtonElement>(null);
 
   const leadQuery = leadFilter.toLowerCase();
-  const filteredMembers = members.filter((m) => m.name.toLowerCase().includes(leadQuery) || matchesPinyin(m.name, leadQuery));
+  const filteredMembers = humanMembers(members).filter((m) => m.name.toLowerCase().includes(leadQuery) || matchesPinyin(m.name, leadQuery));
   const filteredAgents = agents.filter(
     (a) => !a.archived_at && (a.name.toLowerCase().includes(leadQuery) || matchesPinyin(a.name, leadQuery)),
   );

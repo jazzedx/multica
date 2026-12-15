@@ -103,6 +103,7 @@ import type { Issue, Squad, SquadHandoffMode, SquadMember, SquadMemberStatus, Ag
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { SquadBriefsSection, SquadHandoffSection } from "./squad-handoff-sections";
 import { isDesktopShell } from "../../platform/local-directory";
+import { humanMembers } from "@multica/core/workspace/members";
 
 const RECENT_WORK_LIMIT = 5;
 
@@ -299,7 +300,7 @@ export function SquadDetailPage() {
   }
 
   const availableAgents = agents.filter((a: Agent) => !a.archived_at && !members.some((m) => m.member_type === "agent" && m.member_id === a.id));
-  const availableMembers = wsMembers.filter((m) => !members.some((sm) => sm.member_type === "member" && sm.member_id === m.user_id));
+  const availableMembers = humanMembers(wsMembers).filter((m) => !members.some((sm) => sm.member_type === "member" && sm.member_id === m.user_id));
   const isLeader = (m: SquadMember) => m.member_type === "agent" && squad.leader_id === m.member_id;
   const isArchived = (m: SquadMember) =>
     m.member_type === "agent" && !!agents.find((a: Agent) => a.id === m.member_id)?.archived_at;

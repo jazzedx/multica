@@ -44,6 +44,7 @@ import {
 } from "../issues/components/pickers/property-picker";
 import { matchesPinyin } from "../editor/extensions/pinyin-match";
 import { useT } from "../i18n";
+import { humanMembers } from "@multica/core/workspace/members";
 
 type SelectedMember = {
   type: "agent" | "member";
@@ -455,7 +456,7 @@ function AdditionalMembersPicker({
 
   const filteredMine = myAgents.filter(agentMatches);
   const filteredOthers = otherAgents.filter(agentMatches);
-  const filteredMembers = members.filter(memberMatches);
+  const filteredMembers = humanMembers(members).filter(memberMatches);
   const anyResults =
     filteredMine.length + filteredOthers.length + filteredMembers.length > 0;
 

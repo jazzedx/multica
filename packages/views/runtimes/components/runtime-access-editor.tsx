@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AgentRuntime } from "@multica/core/types";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { memberListOptions } from "@multica/core/workspace/queries";
+import { humanMembers } from "@multica/core/workspace/members";
 import { useUpdateRuntime } from "@multica/core/runtimes/mutations";
 import { refreshFeaturesOnLockedError, usePaidFeatureAccess } from "@multica/core/billing";
 import { Button } from "@multica/ui/components/ui/button";
@@ -99,7 +100,7 @@ export function useRuntimeAccess(runtime: AgentRuntime) {
     [members, persisted],
   );
   const candidates = useMemo(
-    () => members.filter((member) =>
+    () => humanMembers(members).filter((member) =>
       member.user_id !== runtime.owner_id &&
       (memberSharing.canAdd || persisted.includes(member.user_id))),
     [members, runtime.owner_id, memberSharing.canAdd, persisted],

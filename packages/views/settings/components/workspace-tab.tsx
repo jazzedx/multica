@@ -36,6 +36,7 @@ import {
   workspaceListOptions,
 } from "@multica/core/workspace/queries";
 import { issueKeys } from "@multica/core/issues/queries";
+import { humanMembers } from "@multica/core/workspace/members";
 import { api, errorCode, WORKSPACE_SUBSCRIPTION_ACTIVE_CODE } from "@multica/core/api";
 import {
   resolvePostAuthDestination,
@@ -168,7 +169,8 @@ export function WorkspaceTab() {
   // confusing toast — disable Leave and tell the user what they need to do.
   const ownerCount = members.filter((m) => m.role === "owner").length;
   const isSoleOwner = isOwner && ownerCount <= 1;
-  const isSoleMember = members.length <= 1;
+  // The service account cannot take over the workspace, so only people count.
+  const isSoleMember = humanMembers(members).length <= 1;
 
   useEffect(() => {
     setPrefixDraft(null);

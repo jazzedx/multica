@@ -29,6 +29,7 @@ import { isAgentRuntimeBound } from "@multica/core/agents";
 import { canAssignAgentToIssue, useCurrentMember } from "@multica/core/permissions";
 import { ApiError } from "@multica/core/api";
 import { agentListOptions, memberListOptions, squadListOptions } from "@multica/core/workspace/queries";
+import { humanMembers } from "@multica/core/workspace/members";
 import { shortcutMatchesEvent, useShortcut } from "@multica/core/shortcuts";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -806,7 +807,7 @@ function ActorChoice({
       </PickerItem>
       {section(
         t(($) => $.wakeups.create.members),
-        members
+        humanMembers(members)
           .filter((m) => matches(m.name))
           .map((m) => (
             <PickerItem
@@ -1061,7 +1062,7 @@ function AssigneeChoice({
     >
       {section(
         t(($) => $.wakeups.create.members),
-        members
+        humanMembers(members)
           .filter((m) => matches(m.name))
           .map((m) => (
             <PickerItem

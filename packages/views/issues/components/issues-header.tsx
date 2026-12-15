@@ -83,6 +83,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { memberListOptions, agentListOptions, squadListOptions } from "@multica/core/workspace/queries";
+import { humanMembers } from "@multica/core/workspace/members";
 import { projectListOptions } from "@multica/core/projects/queries";
 import { PROJECT_STATUS_CONFIG, PROJECT_STATUS_ORDER } from "@multica/core/projects/config";
 import { labelListOptions } from "@multica/core/labels/queries";
@@ -399,7 +400,7 @@ export function ActorSubContent({
   const { data: squads = [] } = useQuery(squadListOptions(wsId));
   const query = search.trim().toLowerCase();
   const filteredMembers = useMemo(
-    () => members.filter((m) =>
+    () => humanMembers(members).filter((m) =>
       m.name.toLowerCase().includes(query) || matchesPinyin(m.name, query),
     ),
     [members, query],

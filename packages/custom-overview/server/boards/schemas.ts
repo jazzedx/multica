@@ -5,7 +5,7 @@ const text = z.string().nullish().catch(undefined);
 const name = z.string().catch("");
 const base = z.object({ id, created_at: z.string().catch("") });
 export const workspace = z.object({ id, slug: text, name: text });
-export const member = base.extend({ user_id: id, workspace_id: text, name, role: text });
+export const member = base.extend({ user_id: id, workspace_id: text, name, role: text, kind: text });
 export const agent = base.extend({
   name,
   description: text,

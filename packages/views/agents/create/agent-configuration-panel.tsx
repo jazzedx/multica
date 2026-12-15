@@ -36,6 +36,7 @@ import { QoderAgentSelect } from "../components/qoder-agent-select";
 import { RuntimePicker } from "../components/runtime-picker";
 import { SkillMultiSelect } from "../components/skill-multi-select";
 import { ConversationStartersEditor } from "../components/conversation-starters-editor";
+import { humanMembers } from "@multica/core/workspace/members";
 
 const PERMISSION_SCOPES: AgentPermissionScope[] = [
   "private",
@@ -90,7 +91,7 @@ export function AgentConfigurationPanel({
     runtimes.find((runtime) => runtime.id === draft.runtimeId) ?? null;
   const set = <K extends keyof AgentDraft>(key: K, value: AgentDraft[K]) =>
     onChange({ ...draft, [key]: value });
-  const otherMembers = members.filter(
+  const otherMembers = humanMembers(members).filter(
     (member) => member.user_id !== currentUserId,
   );
   const runtimeLocked = runtimeSwitchPending || runtimeSwitchInFlight;
