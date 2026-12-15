@@ -3837,3 +3837,23 @@ describe("ApiClient workspace machine update", () => {
     });
   });
 });
+
+describe("ApiClient workspace service account", () => {
+  it("confirms a disable and degrades malformed responses", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ enabled: true, account: null, impact: null }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json([{ id: "c1", daemon_id: "d", profile: "p", device_name: "m", created_at: "t", last_used_at: null }]))
+      .mockResolvedValueOnce(Response.json({ expires_at: "t" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new ApiClient("https://api.example.test");
+
+    await expect(client.getWorkspaceServiceAccount("ws-1")).resolves.toEqual({ enabled: true, account: null, impact: null });
+    await client.disableWorkspaceServiceAccount("ws-1");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("https://api.example.test/api/workspaces/ws-1/service-account");
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: "DELETE", body: JSON.stringify({ confirm: true }) });
+    await expect(client.listServiceAccountDaemonCredentials("ws-1")).resolves.toHaveLength(1);
+    // A token response without a token is unusable.
+    await expect(client.issueServiceAccountBootstrapToken("ws-1")).rejects.toThrow();
+  });
+});

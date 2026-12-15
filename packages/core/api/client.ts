@@ -51,6 +51,15 @@ import type {
 import type { ZodType } from "zod";
 import { AgentRuntimeSchema, EMPTY_RUNTIME } from "../runtimes/schema";
 import { WorkspaceMachineSchema } from "../runtimes/machine-schema";
+import {
+  DISABLED_SERVICE_ACCOUNT,
+  ServiceAccountBootstrapTokenSchema,
+  ServiceAccountDaemonCredentialsSchema,
+  WorkspaceServiceAccountSchema,
+  type ServiceAccountBootstrapToken,
+  type ServiceAccountDaemonCredential,
+  type WorkspaceServiceAccount,
+} from "../service-account/schema";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
 import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema } from "./schemas";
@@ -3774,6 +3783,46 @@ export class ApiClient {
       WorkspaceMachineSchema,
       { daemon_id: daemonId, kind: "personal", kind_source: "default", labels: [] },
       { endpoint: "updateWorkspaceMachine" },
+    );
+  }
+
+  // Workspace service account (self-hosted cloud). Owner/admin only.
+  async getWorkspaceServiceAccount(wsId: string): Promise<WorkspaceServiceAccount> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/service-account`;
+    return parseWithFallback(await this.fetch<unknown>(endpoint), WorkspaceServiceAccountSchema, DISABLED_SERVICE_ACCOUNT, { endpoint });
+  }
+
+  async enableWorkspaceServiceAccount(wsId: string): Promise<WorkspaceServiceAccount> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/service-account`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "PUT" });
+    return parseWithFallback(raw, WorkspaceServiceAccountSchema, DISABLED_SERVICE_ACCOUNT, { endpoint });
+  }
+
+  /** Turns the service account off; the caller has shown the impact. */
+  async disableWorkspaceServiceAccount(wsId: string): Promise<void> {
+    await this.fetch(`/api/workspaces/${encodeURIComponent(wsId)}/service-account`, {
+      method: "DELETE",
+      body: JSON.stringify({ confirm: true }),
+    });
+  }
+
+  async issueServiceAccountBootstrapToken(wsId: string): Promise<ServiceAccountBootstrapToken> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/service-account/bootstrap-token`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST" });
+    const result = parseWithFallback<ServiceAccountBootstrapToken | null>(raw, ServiceAccountBootstrapTokenSchema, null, { endpoint, sensitive: true });
+    if (!result) throw new Error("Invalid bootstrap token response");
+    return result;
+  }
+
+  async listServiceAccountDaemonCredentials(wsId: string): Promise<ServiceAccountDaemonCredential[]> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/service-account/daemon-credentials`;
+    return parseWithFallback(await this.fetch<unknown>(endpoint), ServiceAccountDaemonCredentialsSchema, [], { endpoint });
+  }
+
+  async revokeServiceAccountDaemonCredential(wsId: string, credentialId: string): Promise<void> {
+    await this.fetch(
+      `/api/workspaces/${encodeURIComponent(wsId)}/service-account/daemon-credentials/${encodeURIComponent(credentialId)}`,
+      { method: "DELETE" },
     );
   }
 
