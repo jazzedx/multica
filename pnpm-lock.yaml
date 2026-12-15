@@ -348,10 +348,10 @@ importers:
       '@multica/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@multica/custom-requirements':
       '@multica/custom-omac':
         specifier: workspace:*
         version: link:../../packages/custom-omac
+      '@multica/custom-requirements':
         specifier: workspace:*
         version: link:../../packages/custom-requirements
       '@multica/ee':
