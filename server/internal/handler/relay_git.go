@@ -19,12 +19,15 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
 
 // errPersonalIdentityMissing is returned to the agent, so it names the fix.
-var errPersonalIdentityMissing = errors.New("this code host acts as the requesting member, who has not bound a token for it; bind one under Settings → Identity")
+// The write is refused rather than retried with a shared credential: work a
+// run pushes must be credited to the member who asked for it (VTX-91).
+var errPersonalIdentityMissing = errors.New("this code host acts as the requesting member, who has not bound a token for it, so the push, pull request or merge was refused; bind one under Settings → Identity")
 
 // relayProvider is the wire provider of a code host; GitLab stays empty so
 // older stations keep accepting its calls.
@@ -151,6 +154,7 @@ func (h *Handler) MemberRelayGit(w http.ResponseWriter, r *http.Request) {
 	}
 	h.serveRelayGit(w, r, conn, member.UserID.String(), op, repo, media)
 }
+
 // relayGitPersonalAllowed reports whether a relay GitLab may sign user in with
 // their Poisson domain account, the fallback when they bound no token.
 func (h *Handler) relayGitPersonalAllowed(conn db.VcsConnection, user string) bool {
@@ -177,6 +181,31 @@ func gitUsername(conn db.VcsConnection, login string) string {
 		return strings.TrimSpace(login)
 	}
 	return "oauth2"
+}
+
+// personalTokenMissing lists the personal-mode code hosts among repos that the
+// requesting member has no usable identity for. A write there is refused
+// (errPersonalIdentityMissing), so the claim names the host instead of leaving
+// the agent to discover it at push time (VTX-91).
+func (h *Handler) personalTokenMissing(ctx context.Context, conns []db.VcsConnection, repos []RepoData, user string) []string {
+	if user == "" || h.PoissonAccounts == nil {
+		return nil
+	}
+	var missing []string
+	for _, repo := range repos {
+		conn, ok := matchingCodeHost(conns, repo.URL)
+		if !ok || conn.AuthMode != "personal" || !proxiedGitConnection(conn) {
+			continue
+		}
+		if _, token, bound, err := h.codeHostIdentity(ctx, conn, user); err != nil || bound || token != "" || h.relayGitPersonalAllowed(conn, user) {
+			continue
+		}
+		instance := vcs.NormalizeInstanceURL(conn.InstanceUrl)
+		if instance != "" && !slices.Contains(missing, instance) {
+			missing = append(missing, instance)
+		}
+	}
+	return missing
 }
 
 func (h *Handler) relayGitAuth(ctx context.Context, conn db.VcsConnection, user string) (relay.Auth, error) {

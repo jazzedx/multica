@@ -9511,6 +9511,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		agentCustomEnv = task.Agent.CustomEnv
 	}
 	layerCustomEnvAndHermesHome(agentEnv, agentCustomEnv, env.HermesHome, d.logger)
+	applyCommitIdentityEnv(agentEnv, task)
 	relayConfigKeys := applyRelayGitEnv(agentEnv, task.RelayGitTokens)
 	// In the user's repository, keep the runtime brief's rule files out of
 	// the agent's own `git add -A`. After custom env, which may carry its own

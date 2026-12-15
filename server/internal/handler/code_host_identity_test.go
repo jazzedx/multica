@@ -187,3 +187,43 @@ func TestCodeHostIdentity(t *testing.T) {
 		t.Fatal("binding not removed")
 	}
 }
+
+// A personal-mode code host whose member bound no token is reported on the
+// claim, so the agent learns before it commits that its writes will be refused.
+func TestPersonalTokenMissing(t *testing.T) {
+	const origin = "https://identity.example.test"
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("FRONTEND_ORIGIN", origin)
+	t.Setenv("MULTICA_DEV_VERIFICATION_CODE", "")
+	t.Setenv("JWT_SECRET", strings.Repeat("s", 32))
+	t.Setenv("SMTP_HOST", "smtp.example.test")
+	t.Setenv("MULTICA_POISSON_ACCOUNT_KEY", strings.Repeat("ab", 32))
+	t.Setenv("MULTICA_POISSON_ACCOUNT_KEY_FILE", "")
+	ctx := context.Background()
+	ws := dbfx.Workspace(t, "Missing token", "missing-token-"+uuid.NewString())
+	user := dbfx.User(t, "Member", "missing-token-member@example.test")
+	dbfx.Member(t, ws, user, "member")
+	dbfx.Cleanup(t, `DELETE FROM user_code_host_token WHERE user_id = $1`, user)
+	dbfx.Insert(t, "vcs_connection", testutil.Cols{"workspace_id": ws, "provider": "gitea", "instance_url": "https://gitea.example.test", "auth_mode": "personal", "access_token_encrypted": "", "webhook_secret_encrypted": "fixture", "account_login": ""})
+	h := &Handler{Queries: testHandler.Queries, PoissonAccounts: poissonaccount.FromEnv(testPool, origin, origin)}
+	if h.PoissonAccounts == nil {
+		t.Fatal("secure deployment disabled")
+	}
+	conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, parseUUID(ws))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repos := []RepoData{
+		{URL: "https://gitea.example.test/team/repo.git"},
+		{URL: "https://unrelated.example.test/team/repo.git"},
+	}
+	if got := h.personalTokenMissing(ctx, conns, repos, user); len(got) != 1 || got[0] != "https://gitea.example.test" {
+		t.Fatalf("unbound member reported %v", got)
+	}
+	if err := h.PoissonAccounts.SetCodeHostToken(ctx, user, "https://gitea.example.test", "gitea", "alice", "fixture-member-token"); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.personalTokenMissing(ctx, conns, repos, user); len(got) != 0 {
+		t.Fatalf("bound member still reported %v", got)
+	}
+}

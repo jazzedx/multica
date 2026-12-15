@@ -76,6 +76,7 @@ func perTurnContextBlocks(task Task, opts promptOpts) string {
 	b.WriteString(buildJoinedWakeupsBlock(task.WakeupJoined))
 	b.WriteString(buildProjectWorkflowBlock(task))
 	b.WriteString(buildParentIssueBlock(task))
+	b.WriteString(buildCodeHostTokenBlock(task))
 	return b.String()
 }
 
@@ -109,6 +110,30 @@ func buildParentIssueBlock(task Task) string {
 	b.WriteString(" The discussion that produced this sub-issue — decisions, trade-offs, mockups — lives on the parent; this issue's description is only the part handed to you.\n")
 	fmt.Fprintf(&b, "Read the parent in the same turn as the reads above: %s, %s, and `multica issue children %s --output json` (what your sibling sub-issues cover). Then expand the parent threads that shaped this sub-issue.\n", getCmd, scanCmd, p.ID)
 	b.WriteString("This issue's description defines your scope; the parent is context. If they conflict, ask on this issue instead of picking one.\n\n")
+	return b.String()
+}
+
+// buildCodeHostTokenBlock stops a run that cannot write to its code host as the
+// member who asked for it. Pushing, opening and merging all authenticate as
+// that member, so with no bound personal token every write is refused; saying
+// so before the agent starts keeps it from committing work that can never be
+// pushed, and points the user at the setting that fixes it (VTX-91).
+func buildCodeHostTokenBlock(task Task) string {
+	missing := make([]string, 0, len(task.CodeHostTokenMissing))
+	for _, instance := range task.CodeHostTokenMissing {
+		if trimmed := strings.TrimSpace(instance); trimmed != "" {
+			missing = append(missing, trimmed)
+		}
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	hosts := strings.Join(missing, ", ")
+	var b strings.Builder
+	b.WriteString("[Code host token missing]\n")
+	fmt.Fprintf(&b, "This run writes code to %s as the member who requested it, and that member has bound no personal token there. Pushing, opening a pull request and merging are all performed as that member, so every one of those is refused for this run.\n", hosts)
+	b.WriteString("Do not commit, push, open a pull request or merge one. Do not work around it with the machine's own Git credentials, another account's token, or a URL that carries a password: the work would land under the wrong person.\n")
+	fmt.Fprintf(&b, "Tell the user to open Settings → Identity, bind a personal access token for %s, and then run the task again. If you already produced changes, say where they are so they are not lost.\n\n", hosts)
 	return b.String()
 }
 

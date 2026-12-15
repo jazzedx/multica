@@ -82,6 +82,10 @@ type Task struct {
 	RelayGitTokens map[string]string `json:"relay_git_tokens,omitempty"`
 	// RelayGitUpstreams maps a proxied repository URL to its code-host URL.
 	RelayGitUpstreams map[string]string `json:"relay_git_upstreams,omitempty"`
+	// CodeHostTokenMissing lists code hosts this run writes to as the requesting
+	// member, where that member bound no personal token. The daemon renders a
+	// per-turn block that stops the agent before it commits anything.
+	CodeHostTokenMissing []string `json:"code_host_token_missing,omitempty"`
 	// StartClaimSupported gates retries when talking to older servers.
 	StartClaimSupported  bool                   `json:"start_claim_supported,omitempty"`
 	DispatchedAt         string                 `json:"dispatched_at,omitempty"`

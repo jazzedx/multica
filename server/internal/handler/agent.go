@@ -403,6 +403,11 @@ type AgentTaskResponse struct {
 	// RelayGitUpstreams maps each proxied repository URL to the configured
 	// code-host URL it stands for, so the daemon also resolves the latter.
 	RelayGitUpstreams map[string]string `json:"relay_git_upstreams,omitempty"`
+	// CodeHostTokenMissing lists code-host instances this run writes to as the
+	// requesting member, where that member has bound no personal token. Writes
+	// there are refused, so the daemon tells the agent up front to ask for a
+	// token instead of committing and failing at push time (VTX-91).
+	CodeHostTokenMissing []string `json:"code_host_token_missing,omitempty"`
 	// Restricted marks a run on an issue in a private project the caller
 	// cannot see (MUL-8472): only identity, status, timing and usage remain.
 	Restricted bool `json:"restricted,omitempty"`

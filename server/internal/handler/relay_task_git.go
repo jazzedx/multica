@@ -131,6 +131,13 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 		}
 		resp.RelayGitUpstreams[repo.URL] = upstream
 	}
+	// A personal-mode write is performed as the requesting member, so a member
+	// with no bound token cannot push, open or merge anything on that host.
+	// Report it with the claim so the agent stops before committing: a refusal
+	// buried in a git push after the work is done costs a whole run (VTX-91).
+	if run, ok := byMode["personal"]; ok && run.User != "" {
+		resp.CodeHostTokenMissing = h.personalTokenMissing(ctx, conns, project.Repos, run.User)
+	}
 	if len(replacements) > 0 {
 		resources := make([]ProjectResourceData, 0, len(resp.ProjectResources))
 		for _, res := range resp.ProjectResources {
