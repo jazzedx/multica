@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -5,7 +6,7 @@ export default defineConfig({
     environment: "node",
     globals: true,
     include: ["**/*.test.{ts,tsx}"],
-    setupFiles: ["@multica/vitest-setup/web-storage"],
+    setupFiles: [fileURLToPath(new URL("../vitest-setup/web-storage.ts", import.meta.url))],
     testTimeout: 20_000,
   },
 });

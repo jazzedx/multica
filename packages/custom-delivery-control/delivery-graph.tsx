@@ -58,7 +58,7 @@ export function DeliveryGraph({
 
   return (
     <div
-      className="relative flex min-h-[480px] flex-1 items-center justify-center overflow-auto"
+      className="relative flex min-h-[480px] flex-1 items-center justify-start overflow-auto"
       style={{
         backgroundColor: "#070c13",
         backgroundImage:
