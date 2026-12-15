@@ -3,8 +3,8 @@
 import { useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { CoreProvider } from "@multica/core/platform";
+import "@/platform/deployment";
 import { installUserTimingCap } from "@multica/core/diagnostics";
-import { registerEE } from "@multica/ee";
 import { createBrowserCookieLocaleAdapter } from "@multica/core/i18n/browser";
 import type { SupportedLocale } from "@multica/core/i18n";
 import packageJson from "../package.json";
@@ -17,6 +17,7 @@ import {
 } from "@/features/auth/auth-cookie";
 import { detectWebOS } from "@/platform/client-os";
 import { useUserLocaleSyncEnabled } from "@/platform/user-locale-sync";
+import { GeneratedPasswordNoticeProvider } from "@multica/views/auth/generated-password-notice";
 import { MotionProvider } from "@multica/views/common/motion-provider";
 
 // Client-only: every reading is a live client measurement the server cannot
@@ -55,8 +56,6 @@ function deriveWsUrl(): string | undefined {
 // to the package.json version so local dev still reports something useful.
 const WEB_VERSION =
   process.env.NEXT_PUBLIC_APP_VERSION || packageJson.version || "dev";
-
-registerEE();
 
 export function WebProviders({
   children,
@@ -103,7 +102,9 @@ export function WebProviders({
             syncUserLocale={syncUserLocale}
           >
             <WebNavigationProvider>
-              <WebScrollRestorationProvider>{children}</WebScrollRestorationProvider>
+              <GeneratedPasswordNoticeProvider>
+                <WebScrollRestorationProvider>{children}</WebScrollRestorationProvider>
+              </GeneratedPasswordNoticeProvider>
               {process.env.NODE_ENV === "development" && devToolbarApiUrl && (
                 <WebDevToolbar apiUrl={devToolbarApiUrl} />
               )}

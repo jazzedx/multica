@@ -1,5 +1,8 @@
 {
   "nav": {
+    "overview": "Overview",
+    "repositories": "Repositories",
+    "servers": "Servers",
     "inbox": "Inbox",
     "chat": "Chat",
     "my_issues": "My issues",
@@ -9,6 +12,7 @@
     "agents": "Agents",
     "squads": "Squads",
     "usage": "Analytics",
+    "boards": "Collaboration",
     "runtimes": "Runtimes",
     "skills": "Skills",
     "apps": "Apps",
@@ -97,10 +101,14 @@
     "show_fewer_pins": "Show fewer"
   },
   "spaces": {
+    "boards": "Boards",
     "work": "Work",
     "team": "Team"
   },
   "rail": {
+    "boards": "Boards",
+    "repositories": "Repos",
+    "servers": "Servers",
     "label": "App navigation",
     "sheet_description": "Switch views and workspaces.",
     "work": "Work",

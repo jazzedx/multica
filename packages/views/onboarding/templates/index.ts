@@ -1,4 +1,6 @@
 import { matchLocale, type SupportedLocale } from "@multica/core/i18n";
+import type { DaemonCommands } from "@multica/core/runtimes";
+import { buildInstallRuntimeIssueBody } from "./install-runtime-guide";
 
 import {
   INSTALL_RUNTIME_ISSUE_TITLE,
@@ -65,13 +67,13 @@ const INSTALL_RUNTIME_ISSUE_LANG_BY_LOCALE: Record<
   "pt-BR": "en",
 };
 
-export function getInstallRuntimeIssue(language: string | null | undefined) {
+export function getInstallRuntimeIssue(language: string | null | undefined, commands?: DaemonCommands) {
   const contentLang =
     INSTALL_RUNTIME_ISSUE_LANG_BY_LOCALE[
       matchLocale(language ? [language] : [])
     ];
   return {
     title: INSTALL_RUNTIME_ISSUE_TITLE[contentLang],
-    description: INSTALL_RUNTIME_ISSUE_BODY[contentLang],
+    description: commands ? buildInstallRuntimeIssueBody(contentLang, commands) : INSTALL_RUNTIME_ISSUE_BODY[contentLang],
   };
 }

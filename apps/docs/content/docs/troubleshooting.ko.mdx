@@ -252,6 +252,8 @@ docker compose -f docker-compose.selfhost.yml logs backend \
 - **Resend**: API key가 유효하고 발신 주소의 도메인이 인증되었는지 확인합니다.
 - **SMTP**: host, port, 자격 증명, 발신 주소를 확인하고 오류 로그에서 연결, TLS, 인증, 전달 중 어느 단계에서 실패했는지 판단합니다.
 
+[멤버 비밀번호 모드](/auth-setup#member-passwords)에서는 계정 비밀번호로 로그인하세요. 기존 계정에 로컬 비밀번호가 없으면 관리자에게 비밀번호를 생성하여 개별 전달해 달라고 요청하세요. 로그인에 이메일 수신은 필요하지 않습니다. [사용자 이름으로 가입](/auth-setup#username-signup).
+
 `SMTP_HOST`와 Resend를 함께 설정하면 Multica가 SMTP를 우선 사용합니다. 설정 방법은 [로그인과 가입](/auth-setup#이메일-인증-코드)을 참고하세요.
 
 <Callout type="warning">

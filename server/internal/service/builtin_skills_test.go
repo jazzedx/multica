@@ -364,6 +364,7 @@ func TestPlatformSkillDescriptionNamesEveryDomain(t *testing.T) {
 		"references/autopilots.md":    "autopilot",
 		"references/projects.md":      "project",
 		"references/runtimes.md":      "runtime",
+		"references/servers.md":       "workspace server",
 		"references/environments.md":  "local environment",
 		"references/skill-import.md":  "skill import",
 		"references/themes.md":        "theme",

@@ -39,6 +39,14 @@ export
 MULTICA_ARGS ?= $(ARGS)
 
 COMPOSE := docker compose
+SELFHOST_BUILD_COMPOSE_FILES ?= -f docker-compose.selfhost.yml -f docker-compose.selfhost.build.yml
+# MULTICA_ADDONS (.env) lists the optional parts of the self-hosted stack,
+# comma-separated: proxy, squad-templates. Each name adds docker-compose.<name>.yml
+# when that file exists. Compose profiles stay with COMPOSE_PROFILES: a
+# --profile argument here would replace that variable instead of adding to it.
+comma := ,
+SELFHOST_ADDONS := $(strip $(subst $(comma), ,$(MULTICA_ADDONS)))
+SELFHOST_ADDON_ARGS := $(strip $(foreach addon,$(SELFHOST_ADDONS),$(if $(wildcard docker-compose.$(addon).yml),-f docker-compose.$(addon).yml)))
 
 define REQUIRE_ENV
 	@if [ ! -f "$(ENV_FILE)" ]; then \
@@ -115,7 +123,7 @@ selfhost: ## Create .env if needed, then pull and start the official self-hosted
 # ENV_FILE is pinned because Compose reads .env even when .env.worktree exists.
 selfhost-start:
 	@echo "==> Pulling official Multica images..."
-	@if ! $(COMPOSE) -f docker-compose.selfhost.yml pull; then \
+	@if ! $(COMPOSE) -f docker-compose.selfhost.yml $(SELFHOST_ADDON_ARGS) pull; then \
 		echo ""; \
 		echo "Official images for tag '$${MULTICA_IMAGE_TAG:-latest}' are not published yet."; \
 		echo "If this is before the first GHCR release, build from the current checkout:"; \
@@ -123,7 +131,7 @@ selfhost-start:
 		exit 1; \
 	fi
 	@echo "==> Starting Multica via Docker Compose..."
-	$(COMPOSE) -f docker-compose.selfhost.yml up -d
+	$(COMPOSE) -f docker-compose.selfhost.yml $(SELFHOST_ADDON_ARGS) up -d
 	@bash scripts/selfhost-wait.sh official
 
 selfhost-build: ## Build backend/web from the current checkout and start the self-hosted stack
@@ -152,13 +160,18 @@ selfhost-build: ## Build backend/web from the current checkout and start the sel
 # Internal: see selfhost-start.
 selfhost-build-start:
 	@echo "==> Building Multica from the current checkout..."
-	$(COMPOSE) -f docker-compose.selfhost.yml -f docker-compose.selfhost.build.yml up -d --build
+	$(COMPOSE) $(SELFHOST_BUILD_COMPOSE_FILES) $(SELFHOST_ADDON_ARGS) up -d --build
 	@bash scripts/selfhost-wait.sh build
+
+.PHONY: selfhost-build-mirror
+selfhost-build-mirror: ## Like selfhost-build, with build dependencies fetched from China mirrors
+	@$(MAKE) selfhost-build \
+		SELFHOST_BUILD_COMPOSE_FILES="-f docker-compose.selfhost.yml -f docker-compose.selfhost.build.yml -f docker-compose.selfhost.build.mirror.yml"
 
 selfhost-stop: ## Stop the self-hosted Docker Compose stack
 	$(REQUIRE_COMPOSE)
 	@echo "==> Stopping Multica services..."
-	$(COMPOSE) -f docker-compose.selfhost.yml down
+	$(COMPOSE) -f docker-compose.selfhost.yml $(SELFHOST_ADDON_ARGS) down
 	@echo "✓ All services stopped."
 
 # ---------- Environments ----------
@@ -346,8 +359,11 @@ cli: ## Run the multica CLI with ARGS or MULTICA_ARGS from source
 	@$(MAKE) multica MULTICA_ARGS="$(MULTICA_ARGS)"
 
 multica: ## Run the multica CLI entrypoint directly from the Go source tree
-	cd server && go run -ldflags "-X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.buildCommit=$(BUILD_COMMIT) -X main.date=$(DATE)" ./cmd/multica $(MULTICA_ARGS)
+	cd server && go run -ldflags "-X main.version=$(CLI_VERSION) -X main.commit=$(COMMIT) -X main.buildCommit=$(BUILD_COMMIT) -X main.date=$(DATE)" ./cmd/multica $(MULTICA_ARGS)
 
+# CLI_VERSION is what the daemon registers as cli_version. It stays a semver
+# so quick-create does not treat an unstamped build as a missing version.
+CLI_VERSION ?= 0.16.0
 VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
@@ -366,7 +382,7 @@ DATE    ?= $(shell date -u '+%Y-%m-%dT%H:%M:%SZ')
 build: EXE = $(if $(filter windows,$(or $(GOOS),$(shell go env GOOS))),.exe,)
 build: ## Build the server, CLI, and migrate binaries into server/bin
 	cd server && go build -ldflags "-X main.version=$(VERSION) -X main.commit=$(COMMIT)" -o bin/server$(EXE) ./cmd/server
-	cd server && go build -ldflags "-X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.buildCommit=$(BUILD_COMMIT) -X main.date=$(DATE)" -o bin/multica$(EXE) ./cmd/multica
+	cd server && go build -ldflags "-X main.version=$(CLI_VERSION) -X main.commit=$(COMMIT) -X main.buildCommit=$(BUILD_COMMIT) -X main.date=$(DATE)" -o bin/multica$(EXE) ./cmd/multica
 	cd server && go build -o bin/migrate$(EXE) ./cmd/migrate
 
 test: ## Run Go tests after ensuring the target DB exists and migrations are applied

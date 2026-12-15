@@ -34,9 +34,13 @@ SELECT id FROM workspace_mcp_server
 WHERE id = $1 AND workspace_id = $2
 FOR UPDATE;
 
+-- name: GetWorkspaceMcpServer :one
+SELECT * FROM workspace_mcp_server
+WHERE id = $1 AND workspace_id = $2;
+
 -- name: CreateWorkspaceMcpServer :one
-INSERT INTO workspace_mcp_server (workspace_id, name, config, created_by, config_sealed)
-VALUES ($1, $2, $3, $4, sqlc.narg('config_sealed')::bytea)
+INSERT INTO workspace_mcp_server (workspace_id, name, config, created_by, config_sealed, relay_id, personal_auth)
+VALUES ($1, $2, $3, $4, sqlc.narg('config_sealed')::bytea, sqlc.narg('relay_id')::uuid, sqlc.arg('personal_auth'))
 RETURNING *;
 
 -- name: UpdateWorkspaceMcpServer :one
@@ -45,6 +49,8 @@ RETURNING *;
 -- the agents that use it.
 UPDATE workspace_mcp_server SET
     name = COALESCE(sqlc.narg('name'), name),
+    relay_id = CASE WHEN sqlc.arg(set_relay)::bool THEN sqlc.narg(relay_id)::uuid ELSE relay_id END,
+    personal_auth = COALESCE(sqlc.narg(personal_auth)::bool, personal_auth),
     -- config is written as a pair when set_config is true; a sealed write
     -- stores NULL plaintext, which COALESCE could not express.
     config = CASE WHEN sqlc.narg('set_config')::bool THEN sqlc.narg('config')::jsonb ELSE config END,
@@ -65,7 +71,7 @@ DELETE FROM agent_mcp_server WHERE server_id = $1;
 -- name: ListAgentMcpServers :many
 -- Every workspace server bound to this agent, enabled or not, for the agent
 -- settings list. `enabled` comes from the binding.
-SELECT s.id, s.workspace_id, s.name, s.config, s.config_sealed, s.created_at, s.updated_at, ams.enabled
+SELECT s.id, s.workspace_id, s.name, s.config, s.config_sealed, s.created_at, s.updated_at, s.relay_id, s.personal_auth, ams.enabled
 FROM workspace_mcp_server s
 JOIN agent_mcp_server ams ON ams.server_id = s.id
 WHERE ams.agent_id = $1
@@ -78,7 +84,15 @@ ORDER BY s.name ASC;
 SELECT s.name, s.workspace_id, s.config, s.config_sealed
 FROM workspace_mcp_server s
 JOIN agent_mcp_server ams ON ams.server_id = s.id
-WHERE ams.agent_id = $1 AND ams.enabled = TRUE
+WHERE ams.agent_id = $1 AND ams.enabled = TRUE AND s.relay_id IS NULL
+ORDER BY s.name ASC;
+
+-- name: ListEnabledAgentRelayMcpServers :many
+SELECT s.* FROM workspace_mcp_server s
+JOIN agent_mcp_server ams ON ams.server_id = s.id AND ams.enabled
+JOIN agent a ON a.id = ams.agent_id AND a.workspace_id = s.workspace_id AND a.archived_at IS NULL
+JOIN workspace_relay r ON r.id = s.relay_id AND r.workspace_id = s.workspace_id AND r.revoked_at IS NULL
+WHERE a.id = sqlc.arg(agent_id) AND s.workspace_id = sqlc.arg(workspace_id)
 ORDER BY s.name ASC;
 
 -- name: AddAgentMcpServer :exec

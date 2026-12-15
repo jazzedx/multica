@@ -61,7 +61,16 @@ function workspaceScoped(slug: string) {
   const ws = `/${encode(slug)}`;
   return {
     root: () => `${ws}/issues`,
+    repositories: () => `${ws}/repositories`,
+    repositoryDetail: (repositoryId: string) => `${ws}/repositories/${encode(repositoryId)}`,
+    repositoryActivity: (repositoryId: string, activityId: string) =>
+      `${ws}/repositories/${encode(repositoryId)}/activity/${encode(activityId)}`,
+    servers: () => `${ws}/servers`,
+    serverDetail: (connectionId: string) => `${ws}/servers/${encode(connectionId)}`,
     usage: () => `${ws}/usage`,
+    // The workspace's collaboration boards; `?view=` picks one.
+    boards: () => `${ws}/boards`,
+    overview: () => `${ws}/overview`,
     issues: () => `${ws}/issues`,
     issueDetail: (ref: IssueRouteRef) => `${ws}/issues/${encode(ref)}`,
     // Opens the newest upload of the deliverable named `filename` on this

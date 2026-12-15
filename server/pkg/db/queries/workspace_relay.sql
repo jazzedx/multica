@@ -1,0 +1,66 @@
+-- name: CreateWorkspaceRelay :one
+-- Pair the insert with the workspace teardown lock in the same statement.
+INSERT INTO workspace_relay (id, workspace_id, name, enrollment_hash, enrollment_expires_at)
+SELECT sqlc.arg(id)::uuid, workspace.id, sqlc.arg(name)::text, sqlc.arg(enrollment_hash)::text, now() + interval '10 minutes'
+FROM (SELECT id FROM workspace WHERE id = sqlc.arg(workspace_id)::uuid FOR KEY SHARE) AS workspace
+RETURNING enrollment_expires_at;
+
+-- name: ListWorkspaceRelays :many
+SELECT id, name, platform, last_seen_at,
+    COALESCE(CASE WHEN runtime_report->>'session' = session_id::text THEN runtime_report->>'runtime' END, '')::text AS runtime,
+    CASE WHEN revoked_at IS NOT NULL THEN 'revoked'
+         WHEN credential_hash IS NULL THEN 'pending'
+         WHEN session_id IS NOT NULL AND last_seen_at > now() - interval '90 seconds' THEN 'online'
+         ELSE 'offline' END::text AS status
+FROM workspace_relay WHERE workspace_id = sqlc.arg(workspace_id)
+    AND (sqlc.narg(relay_id)::uuid IS NULL OR id = sqlc.narg(relay_id)::uuid) ORDER BY name, id;
+
+-- name: EnrollWorkspaceRelay :execrows
+UPDATE workspace_relay SET platform = sqlc.arg(platform)::text, credential_hash = sqlc.arg(credential_hash)::text,
+    enrollment_hash = NULL, enrollment_expires_at = NULL
+WHERE id = sqlc.arg(id) AND enrollment_hash = sqlc.arg(enrollment_hash)::text
+    AND enrollment_expires_at > clock_timestamp() AND revoked_at IS NULL;
+
+-- name: AuthenticateWorkspaceRelay :one
+SELECT workspace_id FROM workspace_relay WHERE id = $1 AND credential_hash = sqlc.arg(credential_hash)::text AND revoked_at IS NULL;
+
+-- name: ClaimWorkspaceRelaySession :execrows
+UPDATE workspace_relay SET session_id = sqlc.arg(session_id)::uuid, last_seen_at = now(),
+    runtime_report = CASE WHEN sqlc.arg(runtime)::text <> '' THEN
+        jsonb_build_object('session', sqlc.arg(session_id)::uuid, 'runtime', sqlc.arg(runtime)::text) END
+WHERE id = $1 AND credential_hash = sqlc.arg(credential_hash)::text AND revoked_at IS NULL;
+
+-- name: TouchWorkspaceRelaySession :execrows
+UPDATE workspace_relay SET last_seen_at = now()
+WHERE id = $1 AND session_id = sqlc.arg(session_id)::uuid AND revoked_at IS NULL;
+
+-- name: ReleaseWorkspaceRelaySession :exec
+UPDATE workspace_relay SET session_id = NULL WHERE id = $1 AND session_id = sqlc.arg(session_id)::uuid;
+
+-- name: RevokeWorkspaceRelay :execrows
+UPDATE workspace_relay SET revoked_at = COALESCE(revoked_at, now()), enrollment_hash = NULL, enrollment_expires_at = NULL,
+    credential_hash = NULL, session_id = NULL WHERE id = $1 AND workspace_id = $2;
+
+-- name: GetActiveWorkspaceRelaySession :one
+-- Use this workspace-scoped lookup again at dispatch time, including after a reconnect.
+SELECT session_id::uuid AS session_id FROM workspace_relay WHERE id = $1 AND workspace_id = $2
+    AND revoked_at IS NULL AND session_id IS NOT NULL AND last_seen_at > now() - interval '90 seconds';
+
+-- name: LockWorkspaceRelayForBinding :one
+SELECT id FROM workspace_relay WHERE id = $1 AND workspace_id = $2 AND revoked_at IS NULL FOR SHARE;
+
+-- name: LockWorkspaceRelayForRecordDelete :one
+SELECT (revoked_at IS NOT NULL)::boolean AS revoked FROM workspace_relay
+WHERE id = $1 AND workspace_id = $2 FOR UPDATE;
+
+-- name: CountWorkspaceRelayReferences :one
+SELECT
+    (SELECT count(*) FROM vcs_connection v WHERE v.workspace_id = sqlc.arg(workspace_id)::uuid AND v.relay_id = sqlc.arg(relay_id)::uuid) AS git,
+    (SELECT count(*) FROM workspace_mcp_server m WHERE m.workspace_id = sqlc.arg(workspace_id)::uuid AND m.relay_id = sqlc.arg(relay_id)::uuid) AS mcp,
+    (SELECT count(*) FROM workspace_server s WHERE s.workspace_id = sqlc.arg(workspace_id)::uuid AND s.relay_id = sqlc.arg(relay_id)::uuid) AS servers;
+
+-- name: DeleteRevokedWorkspaceRelayRecord :exec
+DELETE FROM workspace_relay WHERE id = $1 AND workspace_id = $2 AND revoked_at IS NOT NULL;
+
+-- name: DeleteWorkspaceRelays :exec
+DELETE FROM workspace_relay WHERE workspace_id = $1;

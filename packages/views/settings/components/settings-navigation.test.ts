@@ -6,6 +6,13 @@ const resolve = (search: string) =>
   resolveSettingsLocation(new URLSearchParams(search));
 
 describe("settings location", () => {
+  it("opens server settings from the dedicated route and leaves it for other tabs", () => {
+    const pathname="/acme/settings/servers";
+    expect(resolveSettingsLocation(new URLSearchParams(),pathname).tab).toBe("servers");
+    expect(resolve("tab=servers").tab).toBe("servers");
+    expect(settingsHref(pathname,new URLSearchParams(),"code")).toBe("/acme/settings?tab=code");
+  });
+
   it.each([
     ["tab=issue-statuses", { tab: "workflows", section: null, integration: null }],
     ["tab=issue", { tab: "preferences", section: "issue", integration: null }],

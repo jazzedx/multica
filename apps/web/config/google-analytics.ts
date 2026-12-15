@@ -79,6 +79,7 @@ const WORKSPACE_SECTIONS = new Set([
   "attachments",
   "autopilots",
   "billing",
+  "boards",
   "chat",
   "docs",
   "inbox",

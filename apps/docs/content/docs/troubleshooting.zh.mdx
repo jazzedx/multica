@@ -252,6 +252,8 @@ docker compose -f docker-compose.selfhost.yml logs backend \
 - **Resend**：确认 API key 有效，且发件地址的域名已经验证；
 - **SMTP**：确认主机、端口、凭据和发件地址，并从错误日志判断失败发生在连接、TLS、认证还是投递阶段。
 
+如果启用了[成员密码](/auth-setup#member-passwords)，请使用账号密码登录。已有账号尚未设置本地密码时，请联系管理员生成密码，并私下交给本人。登录无需收取邮件。 [使用用户名注册](/auth-setup#username-signup).
+
 `SMTP_HOST` 和 Resend 同时配置时，Multica 会优先使用 SMTP。配置方式见[登录与注册](/auth-setup#邮箱验证码)。
 
 <Callout type="warning">

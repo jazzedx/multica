@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -551,6 +552,20 @@ func (s *TaskService) resolveOriginatorForIssueTask(ctx context.Context, issue d
 // which now delegates here — so there is a single source of truth and
 // authorization is unaffected. agentAuthoredSource labels the agent-authored
 // trigger comment case (see attributionFromTriggerComment).
+// RunInitiator is the member whose own action starts a run: the acting
+// member, else the member who wrote the trigger comment. Agent and system
+// comments start runs on nobody's personal credentials.
+func (s *TaskService) RunInitiator(ctx context.Context, workspaceID, actorUserID, triggerCommentID pgtype.UUID) pgtype.UUID {
+	if actorUserID.Valid || !triggerCommentID.Valid || s == nil || s.Queries == nil {
+		return actorUserID
+	}
+	comment, err := s.Queries.GetCommentInWorkspace(ctx, db.GetCommentInWorkspaceParams{ID: triggerCommentID, WorkspaceID: workspaceID})
+	if err != nil || comment.AuthorType != "member" {
+		return pgtype.UUID{}
+	}
+	return comment.AuthorID
+}
+
 func (s *TaskService) attributionForIssueTask(ctx context.Context, issue db.Issue, triggerCommentID pgtype.UUID, agentAuthoredSource attribution.Source, actorUserID pgtype.UUID) attribution.Result {
 	// A direct member action is the accountable human AND originator, ahead of any
 	// trigger comment, origin, or rule (MUL-4302 §4/§5). This covers assign/promote,
@@ -1475,6 +1490,7 @@ func (s *TaskService) enqueueIssueTaskWithCommentPlan(ctx context.Context, issue
 		ForceFreshSession:    pgtype.Bool{Bool: forceFreshSession, Valid: forceFreshSession},
 		HandoffNote:          pgtype.Text{String: handoffNote, Valid: handoffNote != ""},
 		UsageSquadID:         inheritedSquadID,
+		InitiatorUserID:      s.RunInitiator(ctx, issue.WorkspaceID, actorUserID, triggerCommentID),
 		OriginatorUserID:     originatorUserID,
 		AccountableUserID:    attr.AccountableUserID,
 		RuleVersionID:        attr.RuleVersionID,
@@ -1684,6 +1700,7 @@ func (s *TaskService) enqueueMentionTaskWithCommentPlan(ctx context.Context, iss
 		HandoffNote:          pgtype.Text{String: handoffNote, Valid: handoffNote != ""},
 		SquadID:              squadID,
 		UsageSquadID:         resolvedSquadID,
+		InitiatorUserID:      s.RunInitiator(ctx, issue.WorkspaceID, actorUserID, triggerCommentID),
 		OriginatorUserID:     originatorUserID,
 		AccountableUserID:    attr.AccountableUserID,
 		RuleVersionID:        attr.RuleVersionID,
@@ -2593,6 +2610,14 @@ func (s *TaskService) SendDirectChatMessage(
 	return s.sendDirectChatMessage(ctx, session, agent, initiatorUserID, content, attachmentIDs, uploaderType, uploaderID, nil, len(steer) > 0 && steer[0])
 }
 
+type privateQuerySenderKey struct{}
+
+// WithPrivateQuerySender carries the authenticated interactive chat sender into
+// the same transaction that creates the direct task and seals its input.
+func WithPrivateQuerySender(ctx context.Context, userID string) context.Context {
+	return context.WithValue(ctx, privateQuerySenderKey{}, userID)
+}
+
 func (s *TaskService) sendDirectChatMessage(
 	ctx context.Context,
 	session db.ChatSession,
@@ -2691,13 +2716,28 @@ func (s *TaskService) sendDirectChatMessage(
 		// markdown into the content, so a steered turn reads the references
 		// like any channel-ingested message. Locking the turn serializes the
 		// binding with every terminal transition.
+		privateSender, _ := ctx.Value(privateQuerySenderKey{}).(string)
+		trustedSender := privateSender != "" && uploaderType == "member" && uploaderID == initiatorUserID && uploaderID == currentSession.CreatorID && privateSender == uploaderID.String()
+		// A verified member must send the exact reviewed digest in its own turn.
+		digest, approval := strings.CutPrefix(content, "CONFIRM GITLAB SYNC ")
+		if approval {
+			_, decodeErr := hex.DecodeString(digest)
+			approval = trustedSender && len(attachmentIDs) == 0 && len(digest) == 64 && decodeErr == nil && strings.ToLower(digest) == digest
+		}
 		var task db.AgentTaskQueue
-		if steer && uploaderType == "member" && !strings.Contains(content, "](slash://skill/") {
+		if steer && !approval && uploaderType == "member" && !strings.Contains(content, "](slash://skill/") {
 			task, err = qtx.LockRunningChatTaskForSupplement(ctx, session.ID)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("find running chat turn: %w", err)
 			}
 			out.Steered = err == nil
+			if out.Steered && !trustedSender && len(task.Context) > 0 {
+				var prior struct {
+					PrivateSender string `json:"private_query_sender"`
+				}
+				// Queue a separate turn if this input lacks personal query authority.
+				out.Steered = json.Unmarshal(task.Context, &prior) == nil && prior.PrivateSender == ""
+			}
 		}
 		if out.Steered {
 			out.Queued = false
@@ -2706,7 +2746,14 @@ func (s *TaskService) sendDirectChatMessage(
 			// using the chat API can have a human originator too. Old tasks without
 			// this stamp keep text-only skill hints. Retries copy the task context.
 			// A string-to-string map has no fallible JSON encoders.
-			chatContext, _ := json.Marshal(map[string]string{"chat_input_actor_type": uploaderType})
+			sender := map[string]string{"chat_input_actor_type": uploaderType}
+			if trustedSender {
+				sender["private_query_sender"] = privateSender
+				if approval {
+					sender["gitlab_sync_digest"] = digest
+				}
+			}
+			chatContext, _ := json.Marshal(sender)
 			task, err = qtx.CreateChatTask(ctx, db.CreateChatTaskParams{
 				Context:              chatContext,
 				ID:                   dbid.NewV7(),

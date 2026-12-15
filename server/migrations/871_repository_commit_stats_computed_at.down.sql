@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS idx_repository_commit_stats_computed_at;

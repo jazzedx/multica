@@ -45,6 +45,7 @@ import { useDocSearch } from "./use-doc-search";
 // total Record so adding a workspace page is a compile error until its
 // keywords are filled in.
 const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
+  overview: ["overview", "pulse", "execution", "collaboration", "总览", "协作"],
   inbox: ["inbox", "notifications", "收件箱", "通知"],
   chat: ["chat", "messages", "conversation", "聊天", "消息", "对话"],
   myIssues: ["my", "issues", "assigned", "mine", "我的", "任务"],
@@ -55,7 +56,10 @@ const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
   agents: ["agents", "bots", "ai", "智能体"],
   squads: ["squads", "teams", "小队", "团队"],
   usage: ["usage", "analytics", "stats", "metrics", "统计", "分析", "用量"],
+  boards: ["collaboration", "boards", "handoffs", "timeline", "协作", "看板", "交接"],
   runtimes: ["runtimes", "environments", "machines", "运行时"],
+  repositories: ["repositories", "git", "commits", "merges", "代码仓", "提交"],
+  servers: ["servers", "hosts", "ssh", "服务器", "主机"],
   docs: ["docs", "knowledge", "知识库"],
   skills: ["skills", "library", "技能"],
   apps: ["apps", "integrations", "connected", "accounts", "composio", "应用", "集成"],

@@ -1,5 +1,8 @@
 {
   "nav": {
+    "overview": "概要",
+    "repositories": "リポジトリ",
+    "servers": "サーバー",
     "inbox": "インボックス",
     "chat": "チャット",
     "my_issues": "マイタスク",
@@ -9,6 +12,7 @@
     "agents": "エージェント",
     "squads": "スクワッド",
     "usage": "分析",
+    "boards": "Collaboration",
     "runtimes": "ランタイム",
     "skills": "スキル",
     "apps": "アプリ",
@@ -96,10 +100,14 @@
     "show_fewer_pins": "表示を減らす"
   },
   "spaces": {
+    "boards": "ボード",
     "work": "作業",
     "team": "チーム"
   },
   "rail": {
+    "boards": "ボード",
+    "repositories": "リポ",
+    "servers": "サーバー",
     "label": "アプリナビゲーション",
     "sheet_description": "ビューとワークスペースを切り替えます。",
     "work": "作業",

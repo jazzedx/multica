@@ -448,6 +448,31 @@ func workspaceReposResponse(workspaceID string, raw []byte, settingsRaw []byte, 
 	return resp
 }
 
+// Without a task principal the daemon may prefetch only directly connected
+// repositories. Repositories the API proxies are checked out through their
+// task URL, so a direct prefetch would never be used and stalls checkouts on
+// machines that cannot reach the code host.
+func (h *Handler) filterDaemonRelayRepos(ctx context.Context, resp *daemonWorkspaceReposResponse) error {
+	if len(resp.Repos) == 0 {
+		return nil
+	}
+	conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, parseUUID(resp.WorkspaceID))
+	if err != nil {
+		return err
+	}
+	direct := make([]RepoData, 0, len(resp.Repos))
+	for _, repo := range resp.Repos {
+		conn, _ := matchingCodeHost(conns, repo.URL)
+		_, _, proxied := boundGitRepo(conns, repo.URL)
+		if !conn.RelayID.Valid && !(proxied && relayHTTPS(h.cfg.PublicURL)) {
+			direct = append(direct, repo)
+		}
+	}
+	resp.Repos = direct
+	resp.ReposVersion = workspaceReposVersion(direct)
+	return nil
+}
+
 // normalizeProvider canonicalizes a provider string for storage: trimmed and
 // lowercased so client-side pricing lookups tolerate case drift. Returns "" for
 // a blank input.
@@ -1152,6 +1177,9 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 	repoResp := workspaceReposResponse(req.WorkspaceID, ws.Repos, ws.Settings, h.cfg.GitExtraCACerts)
 	if !h.daemonCredentialSeesWorkspaceConfig(r, req.WorkspaceID) {
 		repoResp = workspaceReposResponse(req.WorkspaceID, nil, nil, h.cfg.GitExtraCACerts)
+	} else if err := h.filterDaemonRelayRepos(r.Context(), &repoResp); err != nil {
+		writeError(w, 503, "repository settings unavailable")
+		return
 	}
 
 	body := map[string]any{
@@ -1375,7 +1403,12 @@ func (h *Handler) GetDaemonWorkspaceRepos(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	writeJSON(w, http.StatusOK, workspaceReposResponse(workspaceID, ws.Repos, ws.Settings, h.cfg.GitExtraCACerts))
+	repoResp := workspaceReposResponse(workspaceID, ws.Repos, ws.Settings, h.cfg.GitExtraCACerts)
+	if err := h.filterDaemonRelayRepos(r.Context(), &repoResp); err != nil {
+		writeError(w, 503, "repository settings unavailable")
+		return
+	}
+	writeJSON(w, http.StatusOK, repoResp)
 }
 
 // daemonCredentialSeesWorkspaceConfig reports whether a daemon request may
@@ -2407,6 +2440,11 @@ func (h *Handler) ClaimTasksByRuntime(w http.ResponseWriter, r *http.Request) {
 		respondEmpty()
 		return
 	}
+	authorizedRuntimeIDs := make([]string, 0, len(authorized))
+	for _, id := range authorized {
+		authorizedRuntimeIDs = append(authorizedRuntimeIDs, uuidToString(id))
+	}
+	r = h.attachHTTPSClaimIdentity(r, authorizedRuntimeIDs)
 
 	// Restrict the force-recheck set (#7452) to runtimes this daemon is
 	// authorized for: an unknown or malformed id is skipped (matching this
@@ -3364,6 +3402,13 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	}
 	customEnv, envErr := h.agentCustomEnv(agent)
 	customArgs, argsErr := h.agentCustomArgs(agent)
+	// Layer the initiating member's own domain account onto THIS claim only.
+	// The map is assembled per claim and never written back to the agent row,
+	// so a shared agent serves every member with their own credentials and one
+	// member's password can never reach another member's run.
+	if envErr == nil {
+		h.injectPoissonAccountEnvForTask(r.Context(), *task, customEnv)
+	}
 	mcpConfig, mcpErr := h.agentMcpConfig(agent)
 	if err := errors.Join(envErr, argsErr, mcpErr); err != nil {
 		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
@@ -3436,6 +3481,16 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			slog.Warn("daemon claim: merge runtime_mcp_overlay failed; falling back to agent mcp_config", "task_id", uuidToString(task.ID), "error", err)
 		} else {
 			mcpConfig = merged
+		}
+	}
+	// Mint personal query access only in the response to this daemon claim.
+	identity, verified := r.Context().Value(secureDaemonClaimKey{}).(daemonws.ClientIdentity)
+	if verified && h.poissonQuery != nil {
+		mcpConfig = h.addPoissonQueryForClaim(r.Context(), *task, mcpConfig, identity)
+	}
+	if verified && slices.Contains(identity.RuntimeIDs, uuidToString(task.RuntimeID)) {
+		if mcpConfig, err = h.addRelayMCPForClaim(r.Context(), *task, mcpConfig); err != nil {
+			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
 		}
 	}
 	// runtime_config is stored as JSONB and may legitimately be the
@@ -4735,6 +4790,9 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		resp.InitiatorGitEmail = originator.GitEmail
 	}
 
+	if err := h.addRelayGitForClaim(r.Context(), *task, claimProjectContext{ProjectID: resp.ProjectID, Repos: resp.Repos}, &resp); err != nil {
+		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, &claimBuildFailure{outcome: "error_relay_git", status: 503, message: "failed to prepare GitLab relay"}
+	}
 	return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, nil
 }
 
@@ -4814,6 +4872,7 @@ func (h *Handler) ClaimTaskByRuntime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runtimeWorkspaceID := uuidToString(runtime.WorkspaceID)
+	r = h.attachHTTPSClaimIdentity(r, []string{runtimeID})
 	authMs = time.Since(start).Milliseconds()
 
 	claimStart := time.Now()

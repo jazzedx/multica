@@ -70,6 +70,10 @@ KMS ラップ済みデータ鍵の追加、ローテーション、ロールア�
 
 | 変数 | デフォルト | 説明 |
 |---|---|---|
+| `MULTICA_AUTH_MODE` | `email` | メール認証コード（`email`）または既存メンバーのパスワード（`password`）を選択します。 |
+| `MULTICA_ALLOW_NEW_HANDLES` | `false` | パスワードモードでユーザー名による新規登録を許可します。 |
+| `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN` | `false` | 設定した正確な HTTP オリジンでアプリのパスワードログインを許可します。 |
+| `MULTICA_HTTP_PASSWORD_ORIGIN` | — | 別のホスト名を持つ任意の HTTP ログイン元。HTTPS の `FRONTEND_ORIGIN` と `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true` が必要です。 |
 | `FRONTEND_ORIGIN` | 空 | ユーザーがアクセスするフロントエンドの origin。CORS、cookie、招待リンクに使われます |
 | `MULTICA_APP_URL` | `FRONTEND_ORIGIN` にフォールバック | ユーザーが到達できる Web アドレス。CLI ログインとアカウント連携リンクが使います |
 | `MULTICA_PUBLIC_URL` | 空 | 公開 API アドレス。webhook URL とランタイム接続案内に使われます |
@@ -127,6 +131,7 @@ KMS ラップ済みデータ鍵の追加、ローテーション、ロールア�
 | `ALLOW_SIGNUP` | `true` | allowlist が一つも設定されていない場合に新規登録を許可するか |
 | `ALLOWED_EMAILS` | 空 | 登録を許可する完全なメールアドレス。カンマ区切り |
 | `ALLOWED_EMAIL_DOMAINS` | 空 | 登録を許可するメールドメイン。カンマ区切り |
+| `MULTICA_MEMBER_CODE_DOMAINS` | 空 | `password-email` モードで確認コードを受信して使用できるメールドメインをカンマ区切りで指定します。完全一致で判定し、空の場合はログイン対象のすべてのアドレスを許可します。 |
 | `DISABLE_WORKSPACE_CREATION` | `false` | すべてのユーザーのワークスペース新規作成を禁止。owner/admin の例外はありません |
 | `WORKSPACE_CREATION_ALLOWED_EMAILS` | 空 | ワークスペースの新規作成を許可するメールアドレス（完全一致、カンマ区切り）。設定すると、それ以外のユーザーには 403 を返します。`DISABLE_WORKSPACE_CREATION=true` が優先されます。他のワークスペースへのアクセス権は付与しません |
 | `ACCESS_ALLOWED_EMAILS` | 空 | サインインと API 呼び出しを許可するアカウント（カンマ区切り）。完全一致のアドレス（`alice@example.com`）またはドメイン全体（`*@example.com`）。設定すると、既存アカウントや招待されたユーザーを含め、それ以外のすべてのリクエストに 403 を返します。不正なエントリがあるとバックエンドは起動しません |

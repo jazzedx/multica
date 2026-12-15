@@ -21,7 +21,8 @@ import {
   pruneIssueSurfaceViewStates,
 } from "../issues/stores/surface-view-store";
 import { issueKeys } from "../issues/queries";
-import { ProjectDeletionOfflineError, useDeleteProject, useUpdateProject } from "./mutations";
+import { deliveryKeys } from "../delivery/queries";
+import { ProjectDeletionOfflineError, useCreateProject, useDeleteProject, useUpdateProject } from "./mutations";
 
 vi.mock("../hooks", () => ({
   useWorkspaceId: () => "ws-1",
@@ -32,6 +33,27 @@ function createWrapper(qc: QueryClient) {
     return <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
   };
 }
+
+describe("useCreateProject", () => {
+  it("refreshes a previously opened delivery board only in the current workspace", async () => {
+    const qc = new QueryClient();
+    const createProject = vi.fn().mockResolvedValue({ id: "p1", title: "Project" });
+    setApiInstance({ createProject } as unknown as ApiClient);
+    const board = deliveryKeys.list("ws-1");
+    const other = deliveryKeys.list("ws-2");
+    qc.setQueryData(board, { items: [] });
+    qc.setQueryData(other, { items: [] });
+    const { result } = renderHook(() => useCreateProject(), { wrapper: createWrapper(qc) });
+
+    await act(async () => {
+      await result.current.mutateAsync({ title: "Project" });
+    });
+
+    expect(qc.getQueryState(board)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(other)?.isInvalidated).toBe(false);
+    qc.clear();
+  });
+});
 
 describe("useDeleteProject", () => {
   let qc: QueryClient;

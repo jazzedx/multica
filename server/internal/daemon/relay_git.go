@@ -1,0 +1,124 @@
+package daemon
+
+import (
+	"context"
+	wire "github.com/multica-ai/multica/server/pkg/relayprotocol"
+	"os"
+	"strconv"
+	"strings"
+)
+
+func (d *Daemon) registerRelayGit(task *Task) func() {
+	if len(task.RelayGitTokens) == 0 {
+		return func() {}
+	}
+	d.mu.Lock()
+	ws := d.workspaces[task.WorkspaceID]
+	if ws != nil {
+		if ws.relayGitTokens == nil {
+			ws.relayGitTokens = make(map[string]map[string]string)
+		}
+		ws.relayGitTokens[task.ID] = task.RelayGitTokens
+		if len(task.RelayGitUpstreams) > 0 {
+			if ws.relayGitUpstreams == nil {
+				ws.relayGitUpstreams = make(map[string]map[string]string)
+			}
+			ws.relayGitUpstreams[task.ID] = task.RelayGitUpstreams
+		}
+		if ws.taskRepoRefs == nil {
+			ws.taskRepoRefs = make(map[string]map[string]string)
+		}
+		refs := make(map[string]string)
+		for _, repo := range task.Repos {
+			if task.RelayGitTokens[repo.URL] != "" {
+				refs[repo.URL] = repo.Ref
+			}
+		}
+		ws.taskRepoRefs[task.ID] = refs
+	}
+	d.mu.Unlock()
+	return func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if ws != nil {
+			delete(ws.relayGitTokens, task.ID)
+			delete(ws.relayGitUpstreams, task.ID)
+		}
+	}
+}
+func (d *Daemon) relayGitToken(workspace, task, repo string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if ws := d.workspaces[workspace]; ws != nil {
+		return ws.relayGitTokens[task][repo]
+	}
+	return ""
+}
+
+// proxiedTaskRepo returns the proxied URL this task received for a configured
+// code-host URL, so either spelling checks out the same repository.
+func (d *Daemon) proxiedTaskRepo(workspace, task, repo string) string {
+	want := normalizeRepoURL(repo)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	ws := d.workspaces[workspace]
+	if ws == nil {
+		return ""
+	}
+	for proxied, upstream := range ws.relayGitUpstreams[task] {
+		if normalizeRepoURL(upstream) == want && ws.relayGitTokens[task][proxied] != "" {
+			return proxied
+		}
+	}
+	return ""
+}
+
+func normalizeRepoURL(raw string) string {
+	return strings.ToLower(strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(raw), "/"), ".git"))
+}
+
+func (d *Daemon) ensureTaskRepoReady(ctx context.Context, workspace, task, repo string) (string, error) {
+	if wire.GitTaskID(repo) == "" {
+		if proxied := d.proxiedTaskRepo(workspace, task, repo); proxied != "" {
+			repo = proxied
+		}
+	}
+	if wire.GitTaskID(repo) != "" && d.relayGitToken(workspace, task, repo) == "" {
+		return "", ErrRepoNotConfigured
+	}
+	return d.ensureRepoReady(ctx, workspace, repo)
+}
+func directTaskRepos(repos []RepoData, tokens map[string]string) []RepoData {
+	if len(tokens) == 0 {
+		return repos
+	}
+	out := make([]RepoData, 0, len(repos))
+	for _, r := range repos {
+		if _, ok := tokens[r.URL]; !ok {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+func applyRelayGitEnv(env map[string]string, tokens map[string]string) []string {
+	if len(tokens) == 0 {
+		return nil
+	}
+	countVal, ok := env["GIT_CONFIG_COUNT"]
+	if !ok {
+		countVal = os.Getenv("GIT_CONFIG_COUNT")
+	}
+	count, _ := strconv.Atoi(countVal)
+	var configKeys []string
+	for raw, token := range tokens {
+		for _, p := range [][2]string{{"http." + raw + ".extraHeader", "Authorization: Bearer " + token}, {"http." + raw + ".followRedirects", "false"}} {
+			i := strconv.Itoa(count)
+			configKeys = append(configKeys, "GIT_CONFIG_KEY_"+i)
+			env["GIT_CONFIG_KEY_"+i] = p[0]
+			env["GIT_CONFIG_VALUE_"+i] = p[1]
+			count++
+		}
+	}
+	env["GIT_CONFIG_COUNT"] = strconv.Itoa(count)
+	return configKeys
+}

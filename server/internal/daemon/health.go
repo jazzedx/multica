@@ -50,6 +50,9 @@ type HealthResponse struct {
 	// CLICommit belongs to this running process, not an installed replacement.
 	// Empty or unknown values do not attest a revision; never fall back to version.
 	CLICommit string `json:"cli_commit"`
+	// ServerCLIUpdate is the version of a build the self-hosted server ships
+	// and this daemon does not run yet. Empty when there is none.
+	ServerCLIUpdate string `json:"server_cli_update,omitempty"`
 	// LaunchedBy is "desktop" when the Electron app spawned this daemon, empty
 	// for a standalone one. Already reported to the server on registration;
 	// surfaced here so `daemon status` can say who manages the daemon instead
@@ -338,6 +341,7 @@ type activeRepoCheckoutTask struct {
 	AgentGitIdentityMode string
 	GitHubBotName        string
 	GitHubBotEmail       string
+	Committer            repocache.CommitIdentity
 }
 
 // registerActiveRepoCheckoutTask binds checkout identity to the active task.
@@ -604,6 +608,7 @@ func (d *Daemon) healthHandler(startedAt time.Time) http.HandlerFunc {
 			ServerURL:             d.cfg.ServerBaseURL,
 			CLIVersion:            d.cfg.CLIVersion,
 			CLICommit:             d.cfg.CLICommit,
+			ServerCLIUpdate:       d.serverCLIUpdateVersion(),
 			ActiveTaskCount:       d.activeTasks.Load(),
 			RunningTaskCount:      d.runningTasks.Load(),
 			ResourceWaitTaskCount: d.resourceWaitTasks.Load(),
@@ -787,7 +792,7 @@ func (d *Daemon) repoCheckoutHandler() http.HandlerFunc {
 			return
 		}
 
-		registeredURL, err := d.ensureRepoReady(r.Context(), req.WorkspaceID, req.URL)
+		registeredURL, err := d.ensureTaskRepoReady(r.Context(), req.WorkspaceID, req.TaskID, req.URL)
 		if err != nil {
 			if r.Context().Err() != nil {
 				d.logger.Debug("repo checkout readiness cancelled", "url", req.URL, "error", err)
@@ -936,6 +941,7 @@ func (d *Daemon) repoCheckoutHandler() http.HandlerFunc {
 			AgentName:           req.AgentName,
 			TaskID:              req.TaskID,
 			CoAuthoredByEnabled: d.workspaceCoAuthoredByEnabled(req.WorkspaceID),
+			CommitIdentity:      activeTask.Committer,
 			IsolatedGitMetadata: req.CheckoutMode == repoCheckoutModeIsolated,
 			Fresh:               req.Fresh,
 			WorkspacesRoot:      d.cfg.WorkspacesRoot,

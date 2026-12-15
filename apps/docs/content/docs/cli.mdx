@@ -89,6 +89,20 @@ multica login --token
 
 The command prompts you to paste the token in the terminal, keeping the full value out of shell history.
 
+### Workspace-managed GitLab and server connections
+
+Workspace connections are on as soon as the relay registers: in workspace settings, select the relay when adding a GitLab connection with its own token, a server connection, an MCP server (including the built-in ONES, Confluence and SonarQube adapters) or an external knowledge-base sync source, and new bindings work without editing the relay for each target. To turn workspace connections off, set `"trust_workspace_connections": false` at the top level of `relay/resources.json` in the active relay profile, keep the existing `resources` entries, and restart the relay once using its existing startup method. On first use of SSH or SFTP, compare the displayed host fingerprint with one obtained from the server administrator and confirm it in settings. No `known_hosts` entry is required. Shared personal credentials are sent only to the exact endpoints authorized for that relay.
+
+In **Settings → Servers**, choose an online relay for each SSH, SFTP, FTP, or Telnet connection. Connection tests, sampling, and the read-only operations supported by that protocol go through the selected relay.
+
+When using the separate SSH known_hosts mode, the relay operator can set `"trust_ssh_known_hosts": true` at the top level of `relay/resources.json`. When no explicit server resource matches, the relay accepts only an ordinary host public key recorded for the exact host and port in the relay service account’s `~/.ssh/known_hosts`. Verify the key independently before recording it. For a nondefault port, use `[host]:port`.
+
+Adding or removing a trusted key takes effect on the next connection without restarting the relay. Workspace admins can also create or revoke connections to a trusted host without restarting the relay. When the web form asks for the fingerprint, verify and confirm it to pin the key for that connection.
+
+To restrict the relay to explicit server resources, leave workspace trust disabled. Add an entry with `kind` set to `server` on that relay. In its `server` object, match the connection’s `protocol`, `host`, `port`, `username`, `auth_type`, and `root_path`. The relay derives the resource key from these fields, so omit `id`. For SSH and SFTP, also set `host_fingerprint` to the verified SHA256 fingerprint of the server’s host key.
+
+For an existing relay, open **Upgrade available** in the relay list, or **View upgrade instructions** if its version is unknown. Run the installation command on that host with its original account and installation directory. Restart the existing process with its original profile and startup method. Its registration is preserved. The list updates after the relay reconnects and reports its version.
+
 ## Choosing a workspace
 
 List workspaces and switch the default:

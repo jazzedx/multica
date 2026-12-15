@@ -42,6 +42,8 @@ export type {
   AgentTask,
   ReassignTaskResponse,
   TaskUsage,
+  TaskPhaseTiming,
+  TaskPhaseUsage,
   ContextReceipt,
   ContextReceiptLoad,
   ContextReceiptSource,
@@ -101,6 +103,7 @@ export type {
   DashboardUsageDaily,
   DashboardUsageByAgent,
   DashboardUsageBySquad,
+  DashboardUsageBySource,
   DashboardAgentRunTime,
   DashboardSquadRunTime,
   DashboardRunTimeDaily,
@@ -129,6 +132,9 @@ export type {
   RuntimeLocalSkillImportResult,
   IssueUsageSummary,
   MikaBootstrapResponse,
+  DashboardWorkload,
+  DashboardWorkloadPerson,
+  DashboardWorkloadTotals,
 } from "./agent";
 export { RUNTIME_PROFILE_PROTOCOL_FAMILIES, RUNTIME_PROFILE_RUNTIME_TYPES } from "./agent";
 export type { Workspace, WorkspaceRepo, WorkspaceMcpServer, Member, MemberRole, User, MemberWithUser, Invitation, ShareLink, ShareLinkInfo } from "./workspace";
@@ -243,6 +249,12 @@ export type {
   CreateProjectRequest,
   UpdateProjectRequest,
   ListProjectsResponse,
+  DeliveryBoardCategory,
+  DeliveryFields,
+  DeliveryHealth,
+  DeliveryRow,
+  DeliveryRowsResponse,
+  UpdateDeliveryFieldsRequest,
   ArchiveProjectResponse,
   ProjectResource,
   ProjectResourceType,
@@ -297,6 +309,7 @@ export type {
   ListVCSConnectionsResponse,
   ConnectVCSRequest,
   ConnectVCSResponse,
+  CodeHostIdentity,
 } from "./vcs";
 export type {
   LarkInstallation,
@@ -423,6 +436,16 @@ export type {
   SquadHandoffMode,
   SquadBrief,
   SquadBriefsResponse,
+  SquadTemplateText,
+  SquadTemplateAgent,
+  SquadTemplate,
+  SquadTemplateAction,
+  SquadTemplateSkillPlan,
+  SquadTemplateAgentPlan,
+  SquadTemplateSquadPlan,
+  SquadTemplatePlan,
+  SquadTemplateRemoval,
+  SquadTemplateRemovalPlan,
 } from "./squad";
 export { SQUAD_HANDOFF_ROUND_LIMIT, SQUAD_HANDOFF_DAILY_LIMIT } from "./squad";
 export type {
@@ -495,3 +518,10 @@ export type { WorkspaceWakeup, WorkspaceWakeupPage, WorkspaceWakeupFilters, Wake
 export type { WeixinInstallation, ListWeixinInstallationsResponse, WeixinLogin } from "./weixin";
 
 export * from "./doc";
+export type { IssueDeliveryOverview } from "./issue-delivery";
+export type {
+  RuntimeDirectoryListing,
+  RuntimeDirectoryProblem,
+  RuntimeDirectoryRequest,
+  RuntimeDirectoryStatus,
+} from "./runtime-directory";

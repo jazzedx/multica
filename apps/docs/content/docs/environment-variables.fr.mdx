@@ -70,6 +70,10 @@ L'ajout de clés de données encapsulées par KMS, la rotation, le déploiement 
 
 | Variable | Valeur par défaut | Description |
 |---|---|---|
+| `MULTICA_AUTH_MODE` | `email` | Sélectionne les codes par e-mail (`email`) ou les mots de passe des membres existants (`password`). |
+| `MULTICA_ALLOW_NEW_HANDLES` | `false` | Autorise l’inscription par identifiant en mode mot de passe. |
+| `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN` | `false` | Autorise la connexion par mot de passe de l’application sur l’origine HTTP exacte configurée. |
+| `MULTICA_HTTP_PASSWORD_ORIGIN` | — | Origine HTTP facultative sur un autre nom d’hôte. Nécessite une origine `FRONTEND_ORIGIN` en HTTPS et `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. |
 | `FRONTEND_ORIGIN` | vide | Origine du frontend visitée par les utilisateurs ; utilisée pour CORS, les cookies et les liens d'invitation |
 | `MULTICA_APP_URL` | se rabat sur `FRONTEND_ORIGIN` | URL web accessible aux utilisateurs ; utilisée par les URL de connexion du CLI et de liaison de compte |
 | `MULTICA_PUBLIC_URL` | vide | URL publique de l'API ; utilisée pour les URL de webhook et les instructions de connexion des runtimes |
@@ -127,6 +131,7 @@ SMTP est prioritaire sur Resend dès que `SMTP_HOST` n'est pas vide.
 | `ALLOW_SIGNUP` | `true` | Autorise ou non la création de nouveaux comptes lorsqu'aucune liste d'autorisation n'est configurée |
 | `ALLOWED_EMAILS` | vide | Adresses e-mail complètes autorisées à s'inscrire, séparées par des virgules |
 | `ALLOWED_EMAIL_DOMAINS` | vide | Domaines e-mail autorisés à s'inscrire, séparés par des virgules |
+| `MULTICA_MEMBER_CODE_DOMAINS` | vide | Domaines de messagerie exacts pouvant recevoir et utiliser des codes en mode `password-email`, séparés par des virgules. Si ce champ est vide, toute adresse admissible peut utiliser les codes. |
 | `DISABLE_WORKSPACE_CREATION` | `false` | Empêche tous les utilisateurs de créer des espaces de travail ; aucune exception pour les propriétaires ou les administrateurs |
 | `WORKSPACE_CREATION_ALLOWED_EMAILS` | vide | Adresses e-mail complètes autorisées à créer des espaces de travail, séparées par des virgules. Si défini, les autres utilisateurs reçoivent une 403. `DISABLE_WORKSPACE_CREATION=true` est prioritaire. N'accorde aucun accès aux autres espaces de travail |
 | `ACCESS_ALLOWED_EMAILS` | vide | Comptes autorisés à se connecter et à appeler l'API, séparés par des virgules : adresses exactes (`alice@example.com`) ou domaines entiers (`*@example.com`). Une fois défini, tous les autres reçoivent une 403, y compris les comptes existants et les invités. Une entrée invalide empêche le backend de démarrer |

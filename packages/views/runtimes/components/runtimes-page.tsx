@@ -1,5 +1,6 @@
 "use client";
 
+import { deploymentOffers } from "@multica/core/deployment";
 import {
   useCallback,
   useEffect,
@@ -113,6 +114,7 @@ import {
   useHealthLabel,
 } from "./shared";
 import { useT, useTimeAgo } from "../../i18n";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 
 export interface RuntimesPageProps {
   /** Desktop-only daemon id used to identify this device. */
@@ -193,7 +195,11 @@ export function RuntimesPage({
   const wsId = useWorkspaceId();
   const qc = useQueryClient();
   const paths = useWorkspacePaths();
-  const { data: qoderConnection, isLoading: qoderLoading } = useQuery(qoderOptions(wsId));
+  const offers = deploymentOffers();
+  const { data: qoderConnection, isLoading: qoderLoading } = useQuery({
+    ...qoderOptions(wsId),
+    enabled: offers.hostedRuntimes,
+  });
   const navigation = useNavigation();
   const [qoderDialogOpen, setQoderDialogOpen] = useState(false);
   const [showConnectDialog, setShowConnectDialog] = useState(false);
@@ -307,9 +313,10 @@ export function RuntimesPage({
     qoder !== null &&
     (statusFilter === "all" ||
       (qoderConfigured && matchesStatus(qoderIsOnline(qoder))));
-  const visibleComingSoon = statusFilter === "all" ? COMING_SOON_SERVICES : [];
+  const visibleComingSoon =
+    offers.hostedRuntimes && statusFilter === "all" ? COMING_SOON_SERVICES : [];
   const showThisComputerRow =
-    !filtering && !isDesktop && machineList.length === 0;
+    deploymentOffers().desktopApp && !filtering && !isDesktop && machineList.length === 0;
   const showAddMachineRow = !filtering && machineList.length === 0;
   const showIntro =
     !listLoading &&
@@ -376,6 +383,12 @@ export function RuntimesPage({
           ) : row.kind === "qoder" ? (
             <CollectionEmptyValue />
           ) : null,
+      },
+      {
+        key: "cli_version",
+        header: t(($) => $.page.columns.cli_version),
+        width: 112,
+        cell: (row) => <RuntimeCliVersionCell row={row} />,
       },
       {
         key: "agents",
@@ -477,7 +490,7 @@ export function RuntimesPage({
           count: configuredCloudCount,
           rows: cloudRows,
         },
-      ];
+      ].filter((group) => offers.hostedRuntimes || group.key !== "cloud");
   const rowHref = (row: RuntimeRow) =>
     row.kind === "machine"
       ? paths.runtimeDetail(row.machine.id)
@@ -629,7 +642,7 @@ function AddRuntimeMenu({
               trailing={<Check className="size-4 text-muted-foreground" />}
               disabled
             />
-          ) : (
+          ) : !deploymentOffers().desktopApp ? null : (
             <AddMenuItem
               icon={<Laptop className="size-4 text-muted-foreground" />}
               title={t(($) => $.page.add_menu.this_computer)}
@@ -644,6 +657,8 @@ function AddRuntimeMenu({
             onClick={onAddMachine}
           />
         </DropdownMenuGroup>
+        {deploymentOffers().hostedRuntimes && (
+          <>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuLabel>{t(($) => $.page.add_menu.cloud_services)}</DropdownMenuLabel>
@@ -681,6 +696,8 @@ function AddRuntimeMenu({
             />
           ))}
         </DropdownMenuGroup>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -887,6 +904,21 @@ function WorkloadText({
     <span className="truncate tabular-nums text-foreground">
       {t(($) => $.machine.metrics.workload_hint, { running, queued })}
     </span>
+  );
+}
+
+// The daemon CLI version a machine reports — one value per machine, since
+// every runtime on it runs the same bundled `multica` CLI. The machine's
+// detail header already shows it; this column lets a whole workspace compare
+// versions at a glance and spot machines stuck on an old CLI.
+function RuntimeCliVersionCell({ row }: { row: RuntimeRow }) {
+  if (row.kind !== "machine") return null;
+  const version = row.machine.cliVersion;
+  if (!version) return <CollectionEmptyValue />;
+  return (
+    <TruncatedTooltip content={version}>
+      <span className="truncate font-mono">{version}</span>
+    </TruncatedTooltip>
   );
 }
 

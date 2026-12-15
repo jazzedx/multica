@@ -173,3 +173,10 @@ LEFT JOIN issue i
        ON i.id = atq.issue_id
 WHERE sm.squad_id = $1
 ORDER BY sm.created_at ASC, atq.dispatched_at DESC NULLS LAST;
+
+-- name: ListSquadsByMember :many
+-- Find all squads a given entity belongs to in a workspace.
+SELECT s.* FROM squad s
+JOIN squad_member sm ON sm.squad_id = s.id
+WHERE s.workspace_id = $1 AND sm.member_type = $2 AND sm.member_id = $3
+ORDER BY s.created_at ASC;

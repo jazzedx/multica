@@ -25,8 +25,10 @@ import frUsage from "./fr/usage.json";
 import frUi from "./fr/ui.json";
 import frSquads from "./fr/squads.json";
 import frBilling from "./fr/billing.json";
+import frOverview from "./fr/overview.json";
 
 const resources: LocaleResources = {
+  overview: frOverview,
   docs: frDocs,
   common: frCommon,
   auth: frAuth,

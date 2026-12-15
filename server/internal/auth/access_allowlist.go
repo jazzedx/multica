@@ -165,6 +165,9 @@ func SetAccessAllowlist(a *AccessAllowlist) {
 	activeAccessAllowlist.Store(a)
 }
 
+// AccessAllowlistConfigured reports whether authentication requires an allowed mailbox.
+func AccessAllowlistConfigured() bool { return activeAccessAllowlist.Load() != nil }
+
 // IsEmailAccessAllowed reports whether an email may sign in or use the API.
 func IsEmailAccessAllowed(email string) bool {
 	return activeAccessAllowlist.Load().AllowsEmail(email)

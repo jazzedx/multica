@@ -133,6 +133,29 @@ func TestConnectVCSHonorsDeploymentSwitch(t *testing.T) {
 	}
 }
 
+func TestConnectVCSDirectPersonal(t *testing.T) {
+	withVCSBox(t)
+	t.Cleanup(func() { cleanupVCS(context.Background(), "") })
+	const instance = "http://gitea-personal.test:3300"
+	connect := func(body map[string]any) *testutil.Response {
+		t.Helper()
+		return testutil.Call(t, testHandler.ConnectVCS, vcsHandlerRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/vcs/connections", body, ""))
+	}
+	connect(map[string]any{"provider": "gitea", "instance_url": instance, "auth_mode": "personal", "access_token": "unexpected"}).Want(http.StatusBadRequest)
+	connect(map[string]any{"provider": "gitea", "instance_url": instance, "auth_mode": "other"}).Want(http.StatusBadRequest)
+	connect(map[string]any{"provider": "gitea", "instance_url": instance + "/?q", "auth_mode": "personal"}).Want(http.StatusBadRequest)
+	var created VCSConnectResponse
+	connect(map[string]any{"provider": "gitea", "instance_url": instance + "/", "auth_mode": "personal"}).Want(http.StatusOK).JSON(&created)
+	var mode, token, url string
+	var relay bool
+	if err := testPool.QueryRow(context.Background(), `SELECT auth_mode, access_token_encrypted, instance_url, relay_id IS NOT NULL FROM vcs_connection WHERE id=$1`, created.ID).Scan(&mode, &token, &url, &relay); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "personal" || token != "" || url != instance || relay {
+		t.Fatalf("stored mode=%s token=%t url=%s relay=%t", mode, token != "", url, relay)
+	}
+}
+
 func TestRotateVCSConnectionWebhookHonorsDeploymentSwitch(t *testing.T) {
 	ctx := context.Background()
 	box := withVCSBox(t)

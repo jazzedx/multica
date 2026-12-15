@@ -47,6 +47,7 @@ Use this option when your deployment cannot reach the public internet or you alr
 |----------|-------------|----------|
 | `SMTP_HOST` | SMTP relay hostname (setting this activates SMTP mode) | - |
 | `SMTP_PORT` | SMTP port | `25` |
+| `SMTP_FROM_EMAIL` | Bare mailbox address used for the envelope sender and From header | `RESEND_FROM_EMAIL` |
 | `SMTP_USERNAME` | SMTP username (leave empty for unauthenticated relay) | - |
 | `SMTP_PASSWORD` | SMTP password | - |
 | `SMTP_TLS` | TLS mode. `implicit` (aliases `smtps`, `ssl`) forces SMTPS on connect; port `465` auto-enables it. Unset / `starttls` upgrades via STARTTLS | `starttls` |
@@ -54,6 +55,8 @@ Use this option when your deployment cannot reach the public internet or you alr
 | `SMTP_EHLO_NAME` | EHLO/HELO name announced to the relay. Set a real FQDN when a strict relay (e.g. Google Workspace) rejects the default greeting from a public IP | machine hostname |
 
 STARTTLS is used automatically when advertised by the server. Port 465 (SMTPS / implicit TLS) is supported and auto-enables implicit TLS; set `SMTP_TLS=implicit` (aliases `smtps`, `ssl`) to force it on a non-standard port.
+
+For a host running Postfix, follow the [verification mail setup](deploy/postfix/README.md) to send from a server-owned mailbox or a dedicated enterprise mailbox.
 
 > **Note:** If neither Resend nor SMTP is configured, generated verification codes are printed to backend logs — copy them from there to log in. A fixed local testing code (e.g. `888888`) is **opt-in only**: set `MULTICA_DEV_VERIFICATION_CODE=888888` in `.env` and explicitly set `APP_ENV` to one of `development`, `dev`, `local`, or `test`. Any other `APP_ENV` value (including empty, `production`, `prod`, or `staging`) is treated as production and ignores the shortcut. **Never enable a fixed code on a publicly reachable instance.**
 

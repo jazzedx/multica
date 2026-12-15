@@ -1,0 +1,376 @@
+import { formatTokenCount } from "./usage-model";
+import type { WorkloadRow, WorkloadSummary } from "./workload-model";
+
+/**
+ * Builds the weekly report as one self-contained HTML document.
+ *
+ * The report is a deliverable that leaves the app — downloaded, forwarded,
+ * printed — so it carries its own CSS, its own charts and no external
+ * references: no CDN fonts, no remote images, no scripts. Everything is drawn
+ * from the roster passed in; the only text it adds is the labels, so the same
+ * builder serves every locale.
+ *
+ * Escaping is load-bearing. Member names are user-controlled and this document
+ * is opened in a browser: every interpolated string goes through `escapeHtml`,
+ * and the embedded JSON is not used at all (charts are rendered here as SVG),
+ * so a name containing markup cannot break out.
+ */
+
+export interface WeeklyReportLabels {
+  title: string;
+  subtitle: string;
+  generated: string;
+  range: string;
+  /** Table and chart headings. */
+  outputByPerson: string;
+  tokenShare: string;
+  detail: string;
+  highlights: string;
+  noActivity: string;
+  footer: string;
+  member: string;
+  created: string;
+  done: string;
+  completion: string;
+  comments: string;
+  runs: string;
+  successRate: string;
+  tokens: string;
+  code: string;
+  cost: string;
+  // KPI tiles.
+  kpiMembers: string;
+  kpiCreated: string;
+  kpiDone: string;
+  kpiRuns: string;
+  kpiTokens: string;
+  kpiLines: string;
+  // Status mix legend.
+  statusDone: string;
+  statusActive: string;
+  statusClosed: string;
+  other: string;
+  /** One line per highlighted member: {{done}} of {{created}} tasks. */
+  highlightLine: string;
+}
+
+export interface WeeklyReportInput {
+  workspaceName: string;
+  rangeLabel: string;
+  generatedAt: Date;
+  /** BCP-47 tag for the document; a report is forwarded out of the app, so it
+   * declares the language it was written in. */
+  lang?: string;
+  rows: readonly WorkloadRow[];
+  summary: WorkloadSummary;
+  labels: WeeklyReportLabels;
+}
+
+const CHART_COLORS = ["#3b6fd8", "#1f8a70", "#c4841d", "#7a56b8", "#c45b78", "#5b7f95"];
+
+/** The palette cycles; the fallback keeps the type `string` under noUncheckedIndexedAccess. */
+function colorAt(index: number): string {
+  return CHART_COLORS[index % CHART_COLORS.length] ?? "#5b7f95";
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function percent(value: number | null): string {
+  return value === null ? "—" : `${value}%`;
+}
+
+function number(value: number): string {
+  return value.toLocaleString("en-US");
+}
+
+/** A fixed-width horizontal bar: `done` filled, `rest` muted. */
+function bar(done: number, rest: number, max: number, color: string): string {
+  const width = 220;
+  const total = max > 0 ? max : 1;
+  const doneWidth = Math.round((done / total) * width);
+  const restWidth = Math.round((Math.max(0, rest) / total) * width);
+  return `<svg class="bar" viewBox="0 0 ${width} 12" width="${width}" height="12" role="presentation">
+    <rect x="0" y="0" width="${Math.max(0, Math.min(width, doneWidth + restWidth))}" height="12" rx="6" fill="#eceef2"/>
+    <rect x="0" y="0" width="${Math.max(done > 0 ? 2 : 0, Math.min(width, doneWidth))}" height="12" rx="6" fill="${color}"/>
+  </svg>`;
+}
+
+function donut(parts: Array<{ value: number; color: string }>, size = 132): string {
+  const total = parts.reduce((sum, part) => sum + Math.max(0, part.value), 0);
+  const r = 46;
+  const c = 2 * Math.PI * r;
+  if (total <= 0) {
+    return `<svg viewBox="0 0 120 120" width="${size}" height="${size}" role="presentation">
+      <circle cx="60" cy="60" r="${r}" fill="none" stroke="#eceef2" stroke-width="14"/>
+    </svg>`;
+  }
+  let cursor = 0;
+  const slices = parts
+    .filter((part) => part.value > 0)
+    .map((part) => {
+      const length = (part.value / total) * c;
+      const slice = `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${part.color}" stroke-width="14"
+        stroke-dasharray="${length} ${c - length}" stroke-dashoffset="${-cursor}" transform="rotate(-90 60 60)"/>`;
+      cursor += length;
+      return slice;
+    })
+    .join("");
+  return `<svg viewBox="0 0 120 120" width="${size}" height="${size}" role="presentation">
+    <circle cx="60" cy="60" r="${r}" fill="none" stroke="#eceef2" stroke-width="14"/>
+    ${slices}
+  </svg>`;
+}
+
+export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
+  const { labels, summary, rows, workspaceName, rangeLabel, generatedAt } = input;
+  const lang = input.lang ?? "zh-CN";
+  // The table is the whole roster; a report that silently drops the quiet rows
+  // hides the fact that half the team drove nothing.
+  const ranked = [...rows].sort((a, b) => b.issues_created - a.issues_created || b.tokens - a.tokens);
+  const peakCreated = Math.max(1, ...ranked.map((row) => row.issues_created));
+  const topTokens = [...rows].sort((a, b) => b.tokens - a.tokens);
+  const tokenTotal = topTokens.reduce((sum, row) => sum + row.tokens, 0);
+  const tokenSlices = topTokens.slice(0, 5).map((row, index) => ({
+    value: row.tokens,
+    color: colorAt(index),
+  }));
+  const otherTokens = topTokens.slice(5).reduce((sum, row) => sum + row.tokens, 0);
+  if (otherTokens > 0) tokenSlices.push({ value: otherTokens, color: colorAt(5) });
+  const closed = Math.max(0, summary.issues_created - summary.issues_done - summary.issues_active);
+  const statusParts = [
+    { value: summary.issues_done, color: "#1f8a70", label: labels.statusDone },
+    { value: summary.issues_active, color: "#3b6fd8", label: labels.statusActive },
+    { value: closed, color: "#c3c8d1", label: labels.statusClosed },
+  ];
+  const codeVisible = rows.some((row) => row.lines > 0);
+  const highlighted = [...rows]
+    .filter((row) => row.active)
+    .sort((a, b) => b.issues_done - a.issues_done || b.tokens - a.tokens)
+    .slice(0, 3);
+
+  const kpis = [
+    { label: labels.kpiMembers, value: String(summary.activeMembers), hint: `${summary.members}` },
+    { label: labels.kpiCreated, value: number(summary.issues_created), hint: "" },
+    { label: labels.kpiDone, value: number(summary.issues_done), hint: percent(summary.completion) },
+    { label: labels.kpiRuns, value: number(summary.runs), hint: labels.successRate },
+    { label: labels.kpiTokens, value: formatTokenCount(summary.tokens), hint: "" },
+    { label: labels.kpiLines, value: codeVisible ? number(summary.lines) : "—", hint: "" },
+  ];
+
+  const kpiHtml = kpis
+    .map(
+      (kpi) => `<div class="kpi">
+        <div class="kpi-label">${escapeHtml(kpi.label)}</div>
+        <div class="kpi-value">${escapeHtml(kpi.value)}</div>
+        ${kpi.hint ? `<div class="kpi-hint">${escapeHtml(kpi.hint)}</div>` : ""}
+      </div>`,
+    )
+    .join("");
+
+  const barsHtml = ranked
+    .filter((row) => row.active)
+    .slice(0, 8)
+    .map(
+      (row) => `<div class="row">
+        <div class="row-name" title="${escapeHtml(row.name)}">${escapeHtml(row.name)}</div>
+        ${bar(row.issues_done, row.issues_active, peakCreated, "#1f8a70")}
+        <div class="row-value">${number(row.issues_created)}</div>
+      </div>`,
+    )
+    .join("");
+
+  const legendHtml = statusParts
+    .map(
+      (part) => `<li><span class="dot" style="background:${part.color}"></span>
+        <span class="legend-label">${escapeHtml(part.label)}</span>
+        <span class="legend-value">${number(part.value)}</span></li>`,
+    )
+    .join("");
+
+  const tokenLegend = topTokens
+    .slice(0, 5)
+    .map(
+      (row, index) => `<li><span class="dot" style="background:${colorAt(index)}"></span>
+        <span class="legend-label">${escapeHtml(row.name)}</span>
+        <span class="legend-value">${formatTokenCount(row.tokens)}</span></li>`,
+    )
+    .join("");
+
+  const tableHead = [
+    labels.member,
+    labels.created,
+    labels.done,
+    labels.completion,
+    labels.comments,
+    labels.runs,
+    labels.successRate,
+    labels.tokens,
+    ...(codeVisible ? [labels.code] : []),
+  ]
+    .map((label) => `<th>${escapeHtml(label)}</th>`)
+    .join("");
+
+  const tableRows = ranked
+    .map(
+      (row) => `<tr>
+        <td class="cell-member">
+          <span class="member-name">${escapeHtml(row.name)}</span>
+          <span class="member-role">${escapeHtml(row.role)}</span>
+        </td>
+        <td class="num">${number(row.issues_created)}</td>
+        <td class="num">${number(row.issues_done)}</td>
+        <td class="num">${escapeHtml(percent(row.completion))}</td>
+        <td class="num">${number(row.comments)}</td>
+        <td class="num">${number(row.runs)}</td>
+        <td class="num">${escapeHtml(percent(row.success))}</td>
+        <td class="num">${formatTokenCount(row.tokens)}</td>
+        ${codeVisible
+          ? `<td class="num">${row.lines > 0 ? `+${number(row.additions)} / −${number(row.deletions)}` : "—"}</td>`
+          : ""}
+      </tr>`,
+    )
+    .join("");
+
+  const highlights = highlighted.length === 0
+    ? `<p class="muted">${escapeHtml(labels.noActivity)}</p>`
+    : `<ul class="highlights">${highlighted
+        .map(
+          (row) => `<li>
+            <span class="highlight-name">${escapeHtml(row.name)}</span>
+            <span class="highlight-line">${escapeHtml(
+              labels.highlightLine
+                .replace("{{done}}", String(row.issues_done))
+                .replace("{{created}}", String(row.issues_created)),
+            )}</span>
+            <span class="highlight-meta">${formatTokenCount(row.tokens)} · ${number(row.runs)} ${escapeHtml(labels.runs)}</span>
+          </li>`,
+        )
+        .join("")}</ul>`;
+
+  const generatedLabel = generatedAt.toLocaleString(undefined, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  return `<!doctype html>
+<html lang="${escapeHtml(lang)}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(labels.title)} · ${escapeHtml(rangeLabel)}</title>
+<style>
+:root{
+  --bg:#ffffff;--fg:#17181c;--muted:#6b6e76;--line:#e7e8ec;--soft:#f6f7f9;
+  --accent:#1f8a70;--font-sans:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--soft);color:var(--fg);font:14px/1.6 var(--font-sans);-webkit-font-smoothing:antialiased}
+.page{max-width:920px;margin:0 auto;padding:40px 32px 56px;background:var(--bg);min-height:100vh}
+header.report{padding-bottom:20px;border-bottom:2px solid var(--fg)}
+.eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+h1{margin:6px 0 4px;font-size:26px;letter-spacing:-.01em}
+.meta{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:12px;color:var(--muted)}
+.kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;margin:24px 0 28px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.kpi{background:var(--bg);padding:14px 14px 12px}
+.kpi-label{font-size:12px;color:var(--muted)}
+.kpi-value{margin-top:4px;font-size:22px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kpi-hint{margin-top:2px;font-size:11px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:1fr 320px;gap:28px;align-items:start}
+h2{font-size:13px;font-weight:600;margin:0 0 14px;color:var(--fg)}
+h2 .sub{font-weight:400;color:var(--muted);margin-left:6px;font-size:12px}
+.rows{display:flex;flex-direction:column;gap:9px}
+.row{display:grid;grid-template-columns:120px 220px 1fr;align-items:center;gap:10px}
+.row-name{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row-value{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bar{display:block}
+.donut-wrap{display:flex;align-items:center;gap:16px}
+ul.legend{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px;font-size:12px}
+ul.legend li{display:grid;grid-template-columns:8px 1fr auto;align-items:center;gap:8px}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.legend-label{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.legend-value{font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-size:12.5px}
+th{text-align:left;font-weight:600;color:var(--muted);font-size:11px;letter-spacing:.04em;text-transform:uppercase;padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+th.num{text-align:right}
+.cell-member{display:flex;flex-direction:column;line-height:1.35}
+.member-name{font-weight:600}
+.member-role{font-size:11px;color:var(--muted)}
+tr.quiet td{color:var(--muted)}
+ul.highlights{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+ul.highlights li{display:grid;gap:2px;padding-left:12px;border-left:2px solid var(--accent)}
+.highlight-name{font-weight:600}
+.highlight-line{font-size:12.5px;color:var(--muted)}
+.highlight-meta{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+section{margin-top:30px}
+footer{margin-top:36px;padding-top:14px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+@media print{body{background:#fff}.page{padding:0;max-width:none;min-height:0}section{break-inside:avoid}}
+@media (max-width:760px){.kpis{grid-template-columns:repeat(3,1fr)}.grid{grid-template-columns:1fr}.row{grid-template-columns:96px 1fr 40px}}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="report">
+    <div class="eyebrow">${escapeHtml(labels.subtitle)}</div>
+    <h1>${escapeHtml(workspaceName)}</h1>
+    <div class="meta">
+      <span>${escapeHtml(labels.range)} · ${escapeHtml(rangeLabel)}</span>
+      <span>${escapeHtml(labels.generated)} · ${escapeHtml(generatedLabel)}</span>
+    </div>
+  </header>
+
+  <div class="kpis">${kpiHtml}</div>
+
+  <div class="grid">
+    <section style="margin-top:0">
+      <h2>${escapeHtml(labels.outputByPerson)}</h2>
+      <div class="rows">${barsHtml || `<p class="muted">${escapeHtml(labels.noActivity)}</p>`}</div>
+    </section>
+    <aside>
+      <section style="margin-top:0">
+        <h2>${escapeHtml(labels.detail)}</h2>
+        <div class="donut-wrap">
+          ${donut(statusParts.map((part) => ({ value: part.value, color: part.color })))}
+          <ul class="legend">${legendHtml}</ul>
+        </div>
+      </section>
+      <section>
+        <h2>${escapeHtml(labels.tokenShare)}</h2>
+        <div class="donut-wrap">
+          ${donut(tokenSlices)}
+          <ul class="legend">${tokenLegend}</ul>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <section>
+    <h2>${escapeHtml(labels.highlights)}</h2>
+    ${highlights}
+  </section>
+
+  <section>
+    <h2>${escapeHtml(labels.detail)}</h2>
+    <table>
+      <thead><tr>${tableHead}</tr></thead>
+      <tbody>${tableRows}</tbody>
+    </table>
+  </section>
+
+  <footer>${escapeHtml(labels.footer)} · ${escapeHtml(labels.range)} ${escapeHtml(rangeLabel)} · ${tokenTotal > 0 ? formatTokenCount(tokenTotal) : "—"} tokens</footer>
+</div>
+</body>
+</html>`;
+}

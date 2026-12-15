@@ -122,12 +122,12 @@ func TestMCPCleanupIndexMigrationsServeDeletesAndRollback(t *testing.T) {
 	}
 
 	versions := []string{
-		"808_personal_access_token_workspace_idx",
-		"809_mcp_oauth_auth_code_workspace_idx",
-		"810_mcp_oauth_auth_code_user_idx",
-		"811_mcp_oauth_token_user_idx",
-		"812_mcp_oauth_grant_user_id_idx",
-		"813_mcp_call_log_user_idx",
+		"844_personal_access_token_workspace_idx",
+		"845_mcp_oauth_auth_code_workspace_idx",
+		"846_mcp_oauth_auth_code_user_idx",
+		"847_mcp_oauth_token_user_idx",
+		"848_mcp_oauth_grant_user_id_idx",
+		"849_mcp_call_log_user_idx",
 	}
 	if err := runMigrations(ctx, pool, runOptions{
 		Direction:             "up",

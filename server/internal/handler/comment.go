@@ -2658,6 +2658,7 @@ func (h *Handler) mergeCommentIntoPendingTask(ctx context.Context, issue db.Issu
 		AgentID:                 trigger.Agent.ID,
 		NewTriggerCommentID:     newTriggerCommentID,
 		NewOriginatorUserID:     attr.UserID,
+		NewInitiatorUserID:      h.TaskService.RunInitiator(ctx, issue.WorkspaceID, pgtype.UUID{}, newTriggerCommentID),
 		NewAccountableUserID:    attr.AccountableUserID,
 		NewOriginatorSource:     pgtype.Text{String: attr.Source.String(), Valid: true},
 		NewDelegatedFromTaskID:  attr.DelegatedFromTaskID,

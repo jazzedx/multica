@@ -326,6 +326,8 @@ export interface AgentTask {
   issue_title?: string;
   wakeup_id?: string;
   id: string;
+  /** The workspace the run belongs to; absent from servers that predate it. */
+  workspace_id?: string;
   agent_id: string;
   runtime_id: string;
   // Empty string ("") when the task has no linked issue — either chat- or
@@ -491,6 +493,12 @@ export interface AgentTask {
    * reporting was not free, we just don't know what it cost.
    */
   usage?: TaskUsage[];
+  /** Per-phase timing entries reported by the harness runtime (activity phases, marks, totals). */
+  phase_timings?: TaskPhaseTiming[];
+  /** Runner-emitted phase marks with elapsed times. */
+  phase_marks?: TaskPhaseTiming[];
+  /** Per-phase token usage deltas reported by the harness runtime. */
+  phase_usage?: TaskPhaseUsage[];
 }
 
 /**
@@ -511,6 +519,24 @@ export interface AgentTask {
  * instead of exposing tokens (Qoder Cloud Agents), in millionths of a credit.
  * It has no USD rate and is shown beside the cost, never folded into it.
  */
+export interface TaskPhaseTiming {
+  kind: "activity" | "mark" | (string & {});
+  phase: string;
+  phase_elapsed_ms: number;
+  total_elapsed_ms: number;
+}
+
+export interface TaskPhaseUsage {
+  phase: string;
+  provider?: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd_ticks?: number;
+}
+
 export interface TaskUsage {
   provider?: string;
   model: string;
@@ -1271,6 +1297,28 @@ export interface DashboardFailureBySquad {
   task_count: number;
 }
 
+// One (source, agent, provider, model) row for the workspace dashboard's usage
+// by source. `source` is "chat", "issue", "autopilot" or "other"; a string
+// because a newer server may add one. The rest is DashboardUsageByAgent's
+// shape, so the client prices both the same way, and `agent_id` may be the
+// same restricted-agents sentinel.
+export interface DashboardUsageBySource {
+  source: string;
+  agent_id: string;
+  provider: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd_ticks?: number;
+  uncosted_input_tokens?: number;
+  uncosted_output_tokens?: number;
+  uncosted_cache_read_tokens?: number;
+  uncosted_cache_write_tokens?: number;
+  task_count: number;
+}
+
 // Per-agent total terminal-task run-time + counts. Powers the workspace
 // dashboard's "time by agent" list. failed_count is a subset of
 // task_count (failed tasks still contribute to total_seconds because
@@ -1328,6 +1376,77 @@ export interface DashboardFailureByAgent {
   agent_id: string;
   failure_reason: string;
   task_count: number;
+}
+
+/**
+ * One member's output inside a workload window.
+ *
+ * Attribution is the person a task answers to (`issue.requester_user_id`), not
+ * the agent that executed it: the board measures who drove the pipeline. A run
+ * whose task has no requesting member belongs to nobody and is absent from
+ * every row rather than being folded onto whoever triggered it.
+ *
+ * Every metric is a count of rows that exist. A member with no activity still
+ * appears with zeros — the roster is not a leaderboard of whoever happened to
+ * run this week.
+ */
+export interface DashboardWorkloadPerson {
+  member_id: string;
+  user_id: string;
+  name: string;
+  avatar_url: string | null;
+  role: string;
+  /** Tasks this member requested in the window, and how they stand now. */
+  issues_created: number;
+  issues_done: number;
+  issues_active: number;
+  /** Tasks assigned to this member as a human assignee in the window. */
+  issues_assigned: number;
+  /** Comments this member wrote anywhere in the workspace. */
+  comments: number;
+  /** Runs the member's tasks consumed and the distinct agents that ran them. */
+  runs: number;
+  runs_failed: number;
+  agents: number;
+  /** Wall-clock seconds the runs occupied. */
+  run_seconds: number;
+  tokens: number;
+  cost_usd_ticks: number;
+  /** Merged pull requests linked to the member's tasks, and their diff size. */
+  prs_merged: number;
+  additions: number;
+  deletions: number;
+}
+
+/** Workspace sums of the workload roster, as the server computes them. */
+export interface DashboardWorkloadTotals {
+  members: number;
+  issues_created: number;
+  issues_done: number;
+  issues_active: number;
+  issues_assigned: number;
+  comments: number;
+  runs: number;
+  runs_failed: number;
+  run_seconds: number;
+  tokens: number;
+  cost_usd_ticks: number;
+  prs_merged: number;
+  additions: number;
+  deletions: number;
+}
+
+/**
+ * The workload window and roster. `from`/`to` are the RFC3339 bounds the
+ * server actually applied, so a client labels the span it got rather than the
+ * one it asked for (`days` echoes the day count).
+ */
+export interface DashboardWorkload {
+  from: string;
+  to: string;
+  days: number;
+  people: DashboardWorkloadPerson[];
+  totals?: DashboardWorkloadTotals;
 }
 
 export type RuntimeUpdateStatus =

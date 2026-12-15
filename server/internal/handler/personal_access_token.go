@@ -39,6 +39,9 @@ type PersonalAccessTokenResponse struct {
 	ExpiresAt     *string  `json:"expires_at"`
 	LastUsedAt    *string  `json:"last_used_at"`
 	CreatedAt     string   `json:"created_at"`
+	// Source is "manual" for tokens the user created, "cli" / "desktop" for
+	// ones a client minted while signing in.
+	Source string `json:"source"`
 }
 
 type CreatePATResponse struct {
@@ -61,6 +64,7 @@ func patToResponse(pat db.PersonalAccessToken, wsByID map[string]patWorkspaceMet
 		ExpiresAt:   timestampToPtr(pat.ExpiresAt),
 		LastUsedAt:  timestampToPtr(pat.LastUsedAt),
 		CreatedAt:   timestampToString(pat.CreatedAt),
+		Source:      pat.Source,
 	}
 	if resp.WorkspaceID != nil {
 		if ws, ok := wsByID[*resp.WorkspaceID]; ok {
@@ -78,6 +82,20 @@ type CreatePATRequest struct {
 	ExpiresInDays *int     `json:"expires_in_days"`
 	Scopes        []string `json:"scopes,omitempty"`
 	WorkspaceID   *string  `json:"workspace_id,omitempty"`
+	Source        string   `json:"source"`
+}
+
+// patSource classifies a new token for display. CLI builds that predate the
+// source field still identify themselves through X-Client-Platform.
+func patSource(r *http.Request, requested string) string {
+	switch requested {
+	case "cli", "desktop":
+		return requested
+	}
+	if r.Header.Get("X-Client-Platform") == "cli" {
+		return "cli"
+	}
+	return "manual"
 }
 
 // CreatePersonalAccessToken mints a PAT for the caller. Machine credentials
@@ -165,6 +183,7 @@ func (h *Handler) CreatePersonalAccessToken(w http.ResponseWriter, r *http.Reque
 		ExpiresAt:   expiresAt,
 		Scopes:      scopes,
 		WorkspaceID: boundWorkspaceID,
+		Source:      patSource(r, req.Source),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create token")

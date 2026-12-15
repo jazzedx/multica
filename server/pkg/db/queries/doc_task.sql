@@ -18,7 +18,8 @@ INSERT INTO agent_task_queue (
     id, agent_id, runtime_id, issue_id, status, priority, context, trigger_summary,
     doc_id, doc_thread_id, doc_comment_id,
     originator_user_id, accountable_user_id, runtime_mcp_overlay, runtime_connected_apps,
-    originator_source, delegated_from_task_id, trigger_evidence_kind, trigger_evidence_ref_id
+    originator_source, delegated_from_task_id, trigger_evidence_kind, trigger_evidence_ref_id,
+    initiator_user_id
 )
 SELECT
     sqlc.arg(id), sqlc.arg(agent_id), enqueue_agent.runtime_id, NULL, 'queued',
@@ -27,7 +28,9 @@ SELECT
     sqlc.narg(originator_user_id), sqlc.narg(accountable_user_id),
     sqlc.narg(runtime_mcp_overlay), sqlc.narg(runtime_connected_apps),
     sqlc.narg(originator_source), sqlc.narg(delegated_from_task_id),
-    sqlc.narg(trigger_evidence_kind), sqlc.narg(trigger_evidence_ref_id)
+    sqlc.narg(trigger_evidence_kind), sqlc.narg(trigger_evidence_ref_id),
+    -- A member's own doc comment starts the run on their credentials.
+    CASE WHEN sqlc.narg(originator_source)::text = 'direct_human' THEN sqlc.narg(originator_user_id)::uuid END
 FROM enqueue_agent
 RETURNING *;
 

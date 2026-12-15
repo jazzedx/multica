@@ -351,7 +351,7 @@ describe("AgentBatchToolbar — plan without member access (MUL-9491)", () => {
       expect(updateAgentSpy).toHaveBeenCalledWith(id, {
         permission_mode: "public_to",
         invocation_targets: [{ target_type: "member", target_id: "u-a" }],
-      });
+      }, { workspaceId: "ws-1" });
     }
   });
 

@@ -213,6 +213,33 @@ describe("RuntimesPage", () => {
     expect(screen.getByText("Claude Managed Agents")).toBeInTheDocument();
   });
 
+  it("shows each machine's daemon CLI version", () => {
+    renderPage({
+      runtimes: [
+        makeRuntime({ metadata: { cli_version: "v0.4.28" } }),
+        makeRuntime({
+          id: "rt-codex",
+          daemon_id: "daemon-2",
+          name: "Codex (build-server)",
+          provider: "codex",
+          device_info: "build-server · codex 0.5.0",
+          metadata: {},
+        }),
+      ],
+    });
+
+    expect(
+      screen.getByRole("columnheader", { name: "CLI version" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("v0.4.28")).toBeInTheDocument();
+    // A machine that never reported a version stays blank rather than
+    // borrowing another machine's number.
+    const rows = screen.getAllByRole("row");
+    const buildServer = rows.find((row) => within(row).queryByText("build-server"));
+    expect(buildServer).toBeDefined();
+    expect(within(buildServer!).queryByText(/^v?\d+\.\d+/)).not.toBeInTheDocument();
+  });
+
   it("keeps the header and column headers up while the list loads", () => {
     const { container } = renderPage({ runtimes: null });
 

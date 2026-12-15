@@ -25,8 +25,10 @@ import koUsage from "./ko/usage.json";
 import koUi from "./ko/ui.json";
 import koSquads from "./ko/squads.json";
 import koBilling from "./ko/billing.json";
+import koOverview from "./ko/overview.json";
 
 const resources: LocaleResources = {
+  overview: koOverview,
   docs: koDocs,
   common: koCommon,
   auth: koAuth,

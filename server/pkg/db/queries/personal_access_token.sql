@@ -1,6 +1,6 @@
 -- name: CreatePersonalAccessToken :one
-INSERT INTO personal_access_token (user_id, name, token_hash, token_prefix, expires_at, scopes, workspace_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO personal_access_token (user_id, name, token_hash, token_prefix, expires_at, scopes, workspace_id, source)
+VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE(NULLIF(sqlc.arg(source)::text, ''), 'manual'))
 RETURNING *;
 
 -- name: GetPersonalAccessTokenByHash :one

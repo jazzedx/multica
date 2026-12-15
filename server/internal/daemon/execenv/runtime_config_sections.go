@@ -413,7 +413,7 @@ func writeShellSafety(b *strings.Builder, kind taskKind) {
 	if kind == kindQuickCreate {
 		return
 	}
-	b.WriteString("Commits use the Git identity the checkout is configured with; keep it unless asked. A `## Managed Git Identity` block in the per-turn message overrides this rule. For a requested override in a managed checkout use `git config --worktree user.name` / `user.email` — plain or `--local` config can leak into a shared cache; never change the global identity.\n\n")
+	b.WriteString("Commits in managed checkouts are attributed to the requesting user (else the machine's configured Git identity); keep it unless asked. A `## Managed Git Identity` block in the per-turn message overrides this rule. For a requested override in a managed checkout use `git config --worktree user.name` / `user.email` — plain or `--local` config can leak into a shared cache; never change the global identity.\n\n")
 	// refs/stash belongs to the shared repository cache, not to a worktree, so
 	// every agent checkout of one repo pushes and pops the same list (MUL-8989:
 	// a `git stash pop` applied another agent's edits).
@@ -571,7 +571,8 @@ func writeRepositories(b *strings.Builder, ctx TaskContextForEnv) {
 		return
 	}
 	b.WriteString("## Repositories\n\n")
-	b.WriteString("Available in this workspace — `multica repo checkout <url> [--ref <branch-or-sha>]` to fetch (creates a repository checkout on a dedicated branch).\n\n")
+	b.WriteString("Available in this workspace — `multica repo checkout <url> [--ref <branch-or-sha>]` to fetch (creates a repository checkout on a dedicated branch).\n")
+	b.WriteString("A repository on a code host connected in Settings → Code is fetched with that host's account. Do not send a Poisson domain password to that host. Domain credentials stay on the intranet GitLab, DevOps, and Review Board tools.\n\n")
 	pinned := false
 	hasSparse := false
 	for _, repo := range ctx.Repos {

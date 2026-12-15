@@ -21,8 +21,11 @@ const (
 	// because the daemon's profile probe accepts or rejects a runtime profile on
 	// this exact number, and a second copy of it there is a copy that can drift.
 	DshProtocolVersion = 1
-	dshCancelGrace     = 3 * time.Second
-	dshTerminateGrace  = 2 * time.Second
+	// DshPatchEnv names a Cordis patch file composed over the multica profile
+	// for one task's dsh process.
+	DshPatchEnv       = "MULTICA_DSH_PATCH"
+	dshCancelGrace    = 3 * time.Second
+	dshTerminateGrace = 2 * time.Second
 )
 
 // dshBackend drives the Multica DSH bundle over its versioned JSONL
@@ -116,8 +119,12 @@ type dshModelFrame struct {
 	Thinking *dshThinkingFrame `json:"thinking,omitempty"`
 }
 
-func dshLaunchArgs() []string {
-	return []string{"--profile", dshProfile, "--stdio"}
+func dshLaunchArgs(patch string) []string {
+	args := []string{"--profile", dshProfile}
+	if patch != "" {
+		args = append(args, "--patch", patch)
+	}
+	return append(args, "--stdio")
 }
 
 func parseDshModelID(value string) (*dshModelSelection, error) {
@@ -222,7 +229,7 @@ func (b *dshBackend) Execute(ctx context.Context, prompt string, opts ExecOption
 	}
 
 	runCtx, cancel := runContext(ctx, opts.Timeout)
-	args := dshLaunchArgs()
+	args := dshLaunchArgs(b.cfg.Env[DshPatchEnv])
 	cmd := b.cfg.commandAt(execPath).exec(runCtx, args...)
 	hideAgentWindow(cmd)
 	cmd.Cancel = func() error { return nil }

@@ -1,3 +1,6 @@
+import { type GitLabProjects, GitLabProjectsSchema, WorkspaceRelaysSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema, VcsWebhookSchema, type WorkspaceRelays, type RelayRegistration } from "../workspace/relay-schemas";
+import type { McpRouting } from "../types/workspace";
+import type { CodeHostIdentity, VCSConnection, VcsRoutingUpdate } from "../types/vcs";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
 import type { AccountDeletionPreflight } from "../types/account-deletion";
 import { ListWeixinInstallationsSchema, WeixinLoginSchema, EMPTY_WEIXIN_INSTALLATIONS, INVALID_WEIXIN_LOGIN } from "../weixin/schema";
@@ -13,6 +16,13 @@ import {
   DocCommentListSchema,
   DocCollabTicketSchema,
   DocTaskRunListSchema,
+  DocSyncSourceSchema,
+  DocSyncSourceListSchema,
+  DocSyncRunSchema,
+  DocSyncRunListSchema,
+  DocSyncRemoteSpacesSchema,
+  DocSyncRemoteTeamsSchema,
+  DocSyncRemoteTreeSchema,
 } from "../docs/schemas";
 import type {
   Doc,
@@ -26,6 +36,15 @@ import type {
   DocCollabTicket,
   DocTaskRun,
   CreateDocRequest,
+  DocSyncSource,
+  DocSyncRun,
+  DocSyncProvider,
+  DocSyncConnection,
+  DocSyncRemoteSpace,
+  DocSyncRemoteNode,
+  DocSyncRemoteTeam,
+  CreateDocSyncSourceRequest,
+  UpdateDocSyncSourceRequest,
   UpdateDocRequest,
   CreateDocFolderRequest,
 } from "../types/doc";
@@ -47,6 +66,8 @@ import type {
   BatchIssueLabelOps,
   BatchIssuePropertyOps,
   BatchUpdateIssuesResponse,
+  IssueDeliveryOverview,
+  RuntimeDirectoryRequest,
   IssueDuplicates,
   ListIssuesResponse,
   SearchIssuesResponse,
@@ -120,17 +141,20 @@ import type {
   ListMcpCallLogsParams,
   ListMcpCallLogsResponse,
   McpOAuthGrant,
+  DaemonCredential,
   RuntimeUsage,
   RuntimeUsageByAgent,
   DashboardUsageDaily,
   DashboardUsageByAgent,
   DashboardUsageBySquad,
+  DashboardUsageBySource,
   DashboardAgentRunTime,
   DashboardSquadRunTime,
   DashboardRunTimeDaily,
   DashboardFailureDaily,
   DashboardFailureByAgent,
   DashboardFailureBySquad,
+  DashboardWorkload,
   RuntimeUpdate,
   RuntimeModelListRequest,
   RuntimeLocalSkillListRequest,
@@ -139,6 +163,7 @@ import type {
   TimelineEntry,
   TaskMessagePayload,
   TaskContextReceiptResponse,
+  IssueUsageSummary,
   TaskUsage,
   TaskTranscriptPurge,
   RuntimeRateLimitsResponse,
@@ -164,6 +189,9 @@ import type {
   CreateProjectRequest,
   UpdateProjectRequest,
   ListProjectsResponse,
+  DeliveryRow,
+  DeliveryRowsResponse,
+  UpdateDeliveryFieldsRequest,
   ListProjectMembersResponse,
   ListPrivateProjectsResponse,
   ProjectResource,
@@ -298,6 +326,9 @@ import type {
   SquadMemberStatusListResponse,
   SquadBriefsResponse,
   SquadHandoffMode,
+  SquadTemplate,
+  SquadTemplatePlan,
+  SquadTemplateRemovalPlan,
   BillingBalance,
   BillingTransactionsPage,
   BillingBatchesPage,
@@ -344,6 +375,20 @@ import { type Logger, noopLogger } from "../logger";
 import { createRequestId, createSafeId } from "../utils";
 import { getCurrentSlug } from "../platform/workspace-storage";
 import { parseWithFallback } from "./schema";
+import { z } from "zod";
+
+const poissonStatusSchema = z.object({ configured: z.boolean() });
+const codeHostIdentitiesSchema = z.object({
+  identities: z.array(z.object({
+    connection_id: z.string().optional(),
+    provider: z.enum(["forgejo", "gitea", "gitlab"]),
+    instance_url: z.string(),
+    relay_id: z.string().optional(),
+    bound: z.boolean(),
+    login: z.string().optional(),
+    updated_at: z.string().optional(),
+  }).strip()),
+});
 import { getApiRequestObserver } from "./request-observer";
 import {
   RuntimeProfileSchema,
@@ -364,6 +409,8 @@ import {
   SendChatMessageResponseSchema,
   StartMikaOnboardingResponseSchema,
   ChildIssuesResponseSchema,
+  IssueDeliveryOverviewSchema,
+  RuntimeDirectoryRequestSchema,
   IssueDuplicatesResponseSchema,
   ChildIssueProgressResponseSchema,
   CommentsListSchema,
@@ -381,8 +428,10 @@ import {
   DashboardFailureDailyListSchema,
   DashboardFailureByAgentListSchema,
   DashboardFailureBySquadListSchema,
+  DashboardWorkloadSchema,
   DashboardUsageByAgentListSchema,
   DashboardUsageBySquadListSchema,
+  DashboardUsageBySourceListSchema,
   DashboardUsageDailyListSchema,
   EMPTY_APP_CONFIG,
   EMPTY_ATTACHMENT,
@@ -454,6 +503,9 @@ import {
   ListProjectsResponseSchema,
   EMPTY_PROJECT,
   EMPTY_LIST_PROJECTS_RESPONSE,
+  DeliveryRowSchema,
+  DeliveryRowsResponseSchema,
+  EMPTY_DELIVERY_ROWS,
   SearchProjectsResponseSchema,
   SearchIndexManifestSchema,
   SearchIndexSnapshotPageSchema,
@@ -463,6 +515,9 @@ import {
   SquadMemberStatusListResponseSchema,
   SquadBriefsResponseSchema,
   EMPTY_SQUAD_BRIEFS,
+  SquadTemplateListSchema,
+  SquadTemplatePlanSchema,
+  SquadTemplateRemovalPlanSchema,
   SubscribersListSchema,
   TaskMessageListSchema,
   TaskContextReceiptResponseSchema,
@@ -997,7 +1052,7 @@ function subscriberTarget(
 type WorkspaceScope = string | { workspaceId: string };
 
 /** `readOnly` marks a POST that changes nothing on the server. */
-type ApiRequestInit = RequestInit & { readOnly?: boolean };
+type ApiRequestInit = RequestInit & { readOnly?: boolean; sensitiveBody?: boolean };
 
 function workspaceHeader(
   scope?: WorkspaceScope,
@@ -1044,6 +1099,10 @@ function isReplayableBody(body: BodyInit | null | undefined): boolean {
   return false;
 }
 
+function identityLogin(raw: unknown): string {
+  return typeof raw === "object" && raw !== null && "login" in raw && typeof raw.login === "string" ? raw.login : "";
+}
+
 export class ApiClient {
   private parseDoc(raw: unknown, endpoint: string): Doc {
     const doc = parseWithFallback<Doc | null>(raw, DocSchema, null, {
@@ -1059,6 +1118,186 @@ export class ApiClient {
       { folders: [], docs: [] },
       { endpoint: "GET /api/docs" },
     );
+  }
+  /** One-way external knowledge base mirrors of this workspace. */
+  async listDocSyncSources(): Promise<DocSyncSource[]> {
+    return parseWithFallback(
+      await this.fetch<unknown>("/api/docs/sync/sources"),
+      DocSyncSourceListSchema,
+      { sources: [] },
+      { endpoint: "GET /api/docs/sync/sources" },
+    ).sources;
+  }
+  async createDocSyncSource(data: CreateDocSyncSourceRequest): Promise<DocSyncSource> {
+    const raw = await this.fetch<unknown>("/api/docs/sync/sources", {
+      method: "POST",
+      body: JSON.stringify({
+        name: data.name,
+        provider: data.provider,
+        connection: data.connection,
+        base_url: data.baseUrl ?? "",
+        app_id: data.appId ?? "",
+        mcp_server_id: data.mcpServerId ?? "",
+        remote_space: data.remoteSpace ?? "",
+        remote_space_name: data.remoteSpaceName ?? "",
+        remote_root_id: data.remoteRootId ?? "",
+        remote_selection: data.remoteSelection ?? [],
+        target_folder_id: data.targetFolderId ?? null,
+        // The connection the picker verified is the connection the source
+        // keeps: without it every later run fails to authenticate.
+        ...(data.token ? { token: data.token } : {}),
+        ...(data.team ? { team: data.team } : {}),
+      }),
+    });
+    return parseWithFallback(raw, DocSyncSourceSchema, null as unknown as DocSyncSource, {
+      endpoint: "POST /api/docs/sync/sources",
+    });
+  }
+  async updateDocSyncSource(
+    id: string,
+    data: UpdateDocSyncSourceRequest,
+  ): Promise<DocSyncSource> {
+    const raw = await this.fetch<unknown>(
+      `/api/docs/sync/sources/${id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          ...(data.name !== undefined ? { name: data.name } : {}),
+          ...(data.remoteSpace !== undefined ? { remote_space: data.remoteSpace } : {}),
+          ...(data.remoteSpaceName !== undefined ? { remote_space_name: data.remoteSpaceName } : {}),
+          ...(data.remoteRootId !== undefined ? { remote_root_id: data.remoteRootId } : {}),
+          ...(data.remoteSelection !== undefined ? { remote_selection: data.remoteSelection } : {}),
+          ...(data.targetFolderId !== undefined ? { target_folder_id: data.targetFolderId } : {}),
+          ...(data.enabled !== undefined ? { enabled: data.enabled } : {}),
+        }),
+      },
+    );
+    return parseWithFallback(raw, DocSyncSourceSchema, null as unknown as DocSyncSource, {
+      endpoint: "PATCH /api/docs/sync/sources/{id}",
+    });
+  }
+  /**
+   * Remote spaces of one relay adapter, read with the caller's own domain
+   * account. Runs before a source exists, so this is the "connect" step of the
+   * source picker.
+   */
+  async listDocSyncSpaces(params: {
+    provider: DocSyncProvider;
+    /** How the picker reaches the platform; direct needs no station. */
+    connection: DocSyncConnection;
+    /** The platform endpoint the picker verified, when it named one. */
+    baseUrl?: string;
+    /** Application id a Feishu or DingTalk connection signs in with. */
+    appId?: string;
+    mcpServerId?: string;
+    /** Personal access token for this connection, used instead of the
+     *  workspace domain account. */
+    token?: string;
+    /** ONES team a token connection belongs to. */
+    team?: string;
+  }): Promise<{ account: string; spaces: DocSyncRemoteSpace[] }> {
+    const raw = await this.fetch<unknown>("/api/docs/sync/remote/spaces", {
+      method: "POST",
+      body: JSON.stringify({
+        provider: params.provider,
+        connection: params.connection,
+        ...(params.baseUrl ? { base_url: params.baseUrl } : {}),
+        ...(params.appId ? { app_id: params.appId } : {}),
+        ...(params.mcpServerId ? { mcp_server_id: params.mcpServerId } : {}),
+        ...(params.token ? { token: params.token } : {}),
+        ...(params.team ? { team: params.team } : {}),
+      }),
+    });
+    return parseWithFallback(raw, DocSyncRemoteSpacesSchema, { account: "", spaces: [] }, {
+      endpoint: "POST /api/docs/sync/remote/spaces",
+    });
+  }
+  /** The ONES teams a personal access token can read, so the picker can offer
+   *  them instead of a hand-typed team UUID. Read before any space is chosen. */
+  async listDocSyncTeams(params: {
+    provider: DocSyncProvider;
+    connection: DocSyncConnection;
+    baseUrl?: string;
+    appId?: string;
+    mcpServerId?: string;
+    token?: string;
+  }): Promise<DocSyncRemoteTeam[]> {
+    const raw = await this.fetch<unknown>("/api/docs/sync/remote/teams", {
+      method: "POST",
+      body: JSON.stringify({
+        provider: params.provider,
+        connection: params.connection,
+        ...(params.baseUrl ? { base_url: params.baseUrl } : {}),
+        ...(params.appId ? { app_id: params.appId } : {}),
+        ...(params.mcpServerId ? { mcp_server_id: params.mcpServerId } : {}),
+        ...(params.token ? { token: params.token } : {}),
+      }),
+    });
+    return parseWithFallback(raw, DocSyncRemoteTeamsSchema, { teams: [] }, {
+      endpoint: "POST /api/docs/sync/remote/teams",
+    }).teams;
+  }
+  /** The page tree of one remote space, for the page picker. */
+  async listDocSyncRemoteTree(params: {
+    provider: DocSyncProvider;
+    connection: DocSyncConnection;
+    baseUrl?: string;
+    appId?: string;
+    mcpServerId?: string;
+    spaceId: string;
+    rootId?: string;
+    token?: string;
+    /** ONES team a token connection belongs to. */
+    team?: string;
+  }): Promise<DocSyncRemoteNode[]> {
+    const raw = await this.fetch<unknown>("/api/docs/sync/remote/tree", {
+      method: "POST",
+      body: JSON.stringify({
+        provider: params.provider,
+        connection: params.connection,
+        ...(params.baseUrl ? { base_url: params.baseUrl } : {}),
+        ...(params.appId ? { app_id: params.appId } : {}),
+        ...(params.mcpServerId ? { mcp_server_id: params.mcpServerId } : {}),
+        space_id: params.spaceId,
+        ...(params.rootId ? { root_id: params.rootId } : {}),
+        ...(params.token ? { token: params.token } : {}),
+        ...(params.team ? { team: params.team } : {}),
+      }),
+    });
+    return parseWithFallback(raw, DocSyncRemoteTreeSchema, { nodes: [] }, {
+      endpoint: "POST /api/docs/sync/remote/tree",
+    }).nodes;
+  }
+  async deleteDocSyncSource(id: string): Promise<void> {
+    await this.fetch(`/api/docs/sync/sources/${id}`, { method: "DELETE" });
+  }
+  /** The page tree of an existing source, read with the connection the source
+   *  already stores. Editing a source's page range must not ask for the
+   *  write-only token again. */
+  async listDocSyncSourceTree(id: string): Promise<DocSyncRemoteNode[]> {
+    const raw = await this.fetch<unknown>(`/api/docs/sync/sources/${id}/remote/tree`, {
+      method: "POST",
+    });
+    return parseWithFallback(raw, DocSyncRemoteTreeSchema, { nodes: [] }, {
+      endpoint: "POST /api/docs/sync/sources/{id}/remote/tree",
+    }).nodes;
+  }
+  /** Starts one run; the sync itself continues in the background. */
+  async runDocSync(id: string): Promise<DocSyncRun> {
+    const raw = await this.fetch<unknown>(`/api/docs/sync/sources/${id}/run`, {
+      method: "POST",
+    });
+    return parseWithFallback(raw, DocSyncRunSchema, null as unknown as DocSyncRun, {
+      endpoint: "POST /api/docs/sync/sources/{id}/run",
+    });
+  }
+  async listDocSyncRuns(id: string): Promise<DocSyncRun[]> {
+    return parseWithFallback(
+      await this.fetch<unknown>(`/api/docs/sync/sources/${id}/runs`),
+      DocSyncRunListSchema,
+      { runs: [] },
+      { endpoint: "GET /api/docs/sync/sources/{id}/runs" },
+    ).runs;
   }
   // Server-side doc search: titles and Markdown content, ranked title-first.
   async searchDocs(params: { q: string; limit?: number; offset?: number; signal?: AbortSignal }): Promise<SearchDocsResponse> {
@@ -1267,6 +1506,7 @@ export class ApiClient {
     });
   }
   private baseUrl: string;
+  private passwordHttpAllowed = false;
   private token: string | null = null;
   private logger: Logger;
   private options: ApiClientOptions;
@@ -1437,10 +1677,10 @@ export class ApiClient {
       requestId: rid,
       method,
       path,
-      body: typeof init?.body === "string" ? init.body : null,
+      body: !init?.sensitiveBody && typeof init?.body === "string" ? init.body : null,
     });
 
-    const { readOnly: _readOnly, ...requestInit } = init ?? {};
+    const { readOnly: _readOnly, sensitiveBody: _sensitiveBody, ...requestInit } = init ?? {};
     const send = async () => {
       try {
         return await fetch(`${this.baseUrl}${path}`, {
@@ -1516,7 +1756,7 @@ export class ApiClient {
    * same auth, workspace scoping and errors. For packages that own their
    * endpoints (packages/ee); parse the result before using it.
    */
-  request(path: string, init?: RequestInit): Promise<unknown> {
+  request(path: string, init?: ApiRequestInit): Promise<unknown> {
     return this.fetch<unknown>(path, init);
   }
 
@@ -1586,6 +1826,199 @@ export class ApiClient {
       EMPTY_REFRESH_SESSION_RESPONSE,
       { endpoint: "POST /api/auth/refresh" },
     );
+  }
+
+  passwordTransportAvailable(): boolean {
+    if (typeof window === "undefined") return false;
+    const page = window.location;
+    const destination = new URL(`${this.baseUrl}/auth/password/login`, page.href);
+    if (destination.origin !== page.origin || destination.username || destination.password) return false;
+    return (page.protocol === "https:" && window.isSecureContext) ||
+      (page.protocol === "http:" && this.passwordHttpAllowed);
+  }
+
+  private async passwordRequest(
+    path: "/auth/password/login" | "/auth/password/send-code" | "/auth/password/verify-code" | "/auth/password/start" | "/auth/password/first-change" | "/auth/password/activate" | "/auth/password/reset/request" | "/auth/password/reset/confirm" | "/api/me/password",
+    body: Record<string, string>,
+  ) {
+    if (!this.passwordTransportAvailable()) throw new Error("Protected browser connection required");
+    if (getApiRequestObserver()?.refuse?.({ method: "POST", path, readOnly: false })) {
+      throw new Error("Request unavailable");
+    }
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (path === "/api/me/password") {
+      const csrf = this.readCsrfValue();
+      if (!csrf || this.getToken()) throw new Error("Browser session required");
+      headers[CSRF_HEADER] = csrf;
+    }
+    // The generic request path records bodies and can replay a request on CSRF failure.
+    const response = await fetch(new URL(`${this.baseUrl}${path}`, window.location.href), {
+      method: "POST", credentials: "same-origin", mode: "same-origin", cache: "no-store",
+      redirect: "error", referrerPolicy: "no-referrer", headers, body: JSON.stringify(body),
+    });
+    const noContent = path === "/api/me/password" || path === "/auth/password/activate" || path.startsWith("/auth/password/reset/");
+    if (!response.ok || (noContent && response.status !== 204)) {
+      throw new ApiError("Account request failed", response.status, response.statusText, "");
+    }
+    return response;
+  }
+
+  async sendMemberCode(email: string): Promise<void> {
+    await this.passwordRequest("/auth/password/send-code", { email });
+  }
+
+  async requestPasswordReset(email: string): Promise<void> {
+    await this.passwordRequest("/auth/password/reset/request", { email });
+  }
+
+  async confirmPasswordReset(email: string, code: string, newPassword: string): Promise<void> {
+    await this.passwordRequest("/auth/password/reset/confirm", { email, code, new_password: newPassword });
+  }
+
+  async verifyMemberCode(email: string, code: string, newPassword?: string): Promise<{ user: User; mustChangePassword: boolean; temporary?: string }> {
+    const response = await this.passwordRequest("/auth/password/verify-code", newPassword ? { email, code, new_password: newPassword } : { email, code });
+    const raw: unknown = await response.json();
+    const flags = z.object({ must_change_password: z.boolean(), temporary_password: z.string().min(1).optional() }).parse(raw);
+    return { user: this.passwordUser(raw), mustChangePassword: flags.must_change_password, temporary: flags.temporary_password };
+  }
+
+  async startPasswordLogin(identifier: string): Promise<
+    | { kind: "existing" }
+    | { kind: "registered"; user: User; temporary: string }
+    | { kind: "first-change"; temporary: string }
+  > {
+    const response = await this.passwordRequest("/auth/password/start", { identifier });
+    const raw: unknown = await response.json();
+    if (response.status === 200 && z.object({ must_change_password: z.literal(false) }).safeParse(raw).success) {
+      return { kind: "existing" };
+    }
+    const created = z.object({ temporary_password: z.string().min(1) }).safeParse(raw);
+    if (response.status !== 201 || !created.success) throw new Error("Invalid first-login response");
+    const temporary = created.data.temporary_password;
+    // Older servers reserve the handle until first-change succeeds.
+    if (z.object({ user: z.undefined(), must_change_password: z.literal(true) }).safeParse(raw).success) {
+      return { kind: "first-change", temporary };
+    }
+    return { kind: "registered", user: this.passwordUser(raw), temporary };
+  }
+
+  async loginWithPassword(identifier: string, password: string): Promise<{ user: User; mustChangePassword: boolean } | null> {
+    const response = await this.passwordRequest("/auth/password/login", { identifier, password });
+    const raw: unknown = await response.json();
+    const flags = z.object({ must_change_password: z.boolean().optional() }).safeParse(raw);
+    if (!flags.success) throw new Error("Invalid sign-in response");
+    const mustChangePassword = flags.data.must_change_password === true;
+    // Older servers require first-change before issuing a session.
+    if (mustChangePassword && z.object({ user: z.undefined() }).safeParse(raw).success) return null;
+    return { user: this.passwordUser(raw), mustChangePassword };
+  }
+
+  async finishFirstPassword(identifier: string, currentPassword: string, newPassword: string): Promise<User> {
+    const response = await this.passwordRequest("/auth/password/first-change", {
+      identifier, current_password: currentPassword, new_password: newPassword,
+    });
+    return this.passwordUser(await response.json());
+  }
+
+  private passwordUser(raw: unknown): User {
+    const result = z.object({ user: UserSchema.strip() }).safeParse(raw);
+    if (!result.success || !result.data.user.id) throw new Error("Invalid sign-in response");
+    return result.data.user;
+  }
+
+  async activatePassword(identifier: string, activation: string, newPassword: string): Promise<void> {
+    await this.passwordRequest("/auth/password/activate", { identifier, activation, new_password: newPassword });
+  }
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await this.passwordRequest("/api/me/password", { current_password: currentPassword, new_password: newPassword });
+  }
+
+  // This request carries a password. Keep its body out of the dev recorder,
+  // avoid redirect replay, and use only the browser session and CSRF cookies.
+  private async poissonRequest(method: "GET" | "PUT" | "DELETE", account?: { username: string; password: string }) {
+    return this.personalSecretRequest(method, "/api/me/poisson-account", account);
+  }
+
+  private async personalSecretRequest(method: "GET" | "PUT" | "POST" | "DELETE", path: string, body?: object) {
+    const browserRequired = () => new ApiError("Secure browser session required", 0, "", { code: "secure_browser_required" });
+    if (typeof window === "undefined" || window.location.protocol !== "https:") throw browserRequired();
+    const url = new URL(`${this.baseUrl}${path}`, window.location.href);
+    if (url.protocol !== "https:" || this.getToken()) throw browserRequired();
+    if (getApiRequestObserver()?.refuse?.({ method, path, readOnly: method === "GET" })) throw new Error("Request unavailable");
+    const csrf = this.readCsrfValue();
+    if (method !== "GET" && !csrf) throw browserRequired();
+    const response = await fetch(url, {
+      method, credentials: "include", cache: "no-store", redirect: "error",
+      headers: { "Content-Type": "application/json", ...(csrf ? { [CSRF_HEADER]: csrf } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!response.ok) {
+      let message = "Personal account unavailable";
+      if (response.status === 400 || response.status === 409 || response.status === 502) {
+        const raw: unknown = await response.json().catch(() => null);
+        if (typeof raw === "object" && raw !== null && "error" in raw && typeof raw.error === "string") message = raw.error;
+      }
+      throw new ApiError(message, response.status, "");
+    }
+    return response;
+  }
+
+  async listCodeHostIdentities(wsId: string): Promise<CodeHostIdentity[]> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/identities`;
+    const raw: unknown = await (await this.personalSecretRequest("GET", endpoint)).json();
+    const parsed = parseWithFallback<{ identities: CodeHostIdentity[] } | null>(raw, codeHostIdentitiesSchema, null, { endpoint, sensitive: true });
+    if (!parsed) throw new Error("Code host identities unavailable");
+    return parsed.identities;
+  }
+
+  // The token travels only in this request body and is never returned.
+  async bindCodeHostIdentity(wsId: string, connectionId: string, token: string): Promise<string> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/connections/${encodeURIComponent(connectionId)}/identity`;
+    const raw: unknown = await (await this.personalSecretRequest("PUT", endpoint, { token })).json();
+    return typeof raw === "object" && raw !== null && "login" in raw && typeof raw.login === "string" ? raw.login : "";
+  }
+
+  async unbindCodeHostIdentity(wsId: string, connectionId: string): Promise<void> {
+    await this.personalSecretRequest("DELETE", `/api/workspaces/${encodeURIComponent(wsId)}/vcs/connections/${encodeURIComponent(connectionId)}/identity`);
+  }
+
+  async removeCodeHostIdentity(instanceUrl: string): Promise<void> {
+    await this.personalSecretRequest("DELETE", `/api/me/code-host-identities?${new URLSearchParams({ instance_url: instanceUrl })}`);
+  }
+
+  // Re-runs the code host's own identity check against the stored token.
+  async testCodeHostIdentity(wsId: string, connectionId: string): Promise<string> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/connections/${encodeURIComponent(connectionId)}/identity/test`;
+    return identityLogin(await (await this.personalSecretRequest("POST", endpoint)).json());
+  }
+
+  async testStandaloneCodeHostIdentity(instanceUrl: string): Promise<string> {
+    const endpoint = `/api/me/code-host-identities/test?${new URLSearchParams({ instance_url: instanceUrl })}`;
+    return identityLogin(await (await this.personalSecretRequest("POST", endpoint)).json());
+  }
+
+  async testPoissonAccount(): Promise<string> {
+    const raw: unknown = await (await this.personalSecretRequest("POST", "/api/me/poisson-account/test")).json();
+    return typeof raw === "object" && raw !== null && "url" in raw && typeof raw.url === "string" ? raw.url : "";
+  }
+
+  async poissonAccountConfigured(): Promise<boolean> {
+    const response = await this.poissonRequest("GET");
+    const raw: unknown = await response.json();
+    // The schema logger includes its input. Project the status flag before validation.
+    const status = { configured: typeof raw === "object" && raw !== null && "configured" in raw && typeof raw.configured === "boolean" ? raw.configured : undefined };
+    const parsed = parseWithFallback<{ configured: boolean } | null>(status, poissonStatusSchema, null, { endpoint: "GET /api/me/poisson-account" });
+    if (!parsed) throw new Error("Personal account status unavailable");
+    return parsed.configured;
+  }
+
+  async savePoissonAccount(username: string, password: string): Promise<void> {
+    await this.poissonRequest("PUT", { username, password });
+  }
+
+  async removePoissonAccount(): Promise<void> {
+    await this.poissonRequest("DELETE");
   }
 
   async getMe(): Promise<User> {
@@ -2236,6 +2669,65 @@ export class ApiClient {
     );
   }
 
+  /** What it took to deliver an issue and everything under it. */
+  async getIssueDeliveryOverview(id: string): Promise<IssueDeliveryOverview> {
+    const raw = await this.fetch<unknown>(`/api/issues/${id}/delivery-overview`);
+    return parseWithFallback(
+      raw,
+      IssueDeliveryOverviewSchema,
+      {
+        sub_issues: { total: 0, done: 0, cancelled: 0 },
+        runs: { total: 0, failed: 0, active: 0 },
+        rework_rounds: 0,
+        human_actions: 0,
+        pull_requests_merged: 0,
+        started_at: "",
+        finished_at: null,
+      },
+      { endpoint: "GET /api/issues/:id/delivery-overview" },
+    );
+  }
+
+  /**
+   * Asks a runtime's machine what is at a path. The server holds the call
+   * open briefly for the answer; a request that comes back unanswered is read
+   * again with `getRuntimeDirectoryRequest`.
+   */
+  async listRuntimeDirectory(
+    runtimeId: string,
+    path: string,
+    options: { probeWrite?: boolean; signal?: AbortSignal } = {},
+  ): Promise<RuntimeDirectoryRequest> {
+    const raw = await this.fetch<unknown>(`/api/runtimes/${runtimeId}/directories`, {
+      method: "POST",
+      body: JSON.stringify({ path, probe_write: options.probeWrite === true }),
+      signal: options.signal,
+    });
+    return parseWithFallback<RuntimeDirectoryRequest>(
+      raw,
+      RuntimeDirectoryRequestSchema,
+      { id: "", runtime_id: runtimeId, status: "failed", path, listing: null, error: "" },
+      { endpoint: "POST /api/runtimes/:id/directories" },
+    );
+  }
+
+  async getRuntimeDirectoryRequest(
+    runtimeId: string,
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<RuntimeDirectoryRequest> {
+    const raw = await this.fetch<unknown>(
+      `/api/runtimes/${runtimeId}/directories/${requestId}`,
+      { signal },
+    );
+    return parseWithFallback<RuntimeDirectoryRequest>(
+      raw,
+      RuntimeDirectoryRequestSchema,
+      { id: requestId, runtime_id: runtimeId, status: "failed", path: "", listing: null, error: "" },
+      { endpoint: "GET /api/runtimes/:id/directories/:requestId" },
+    );
+  }
+
   async listChildIssues(id: string): Promise<{ issues: Issue[] }> {
     const raw = await this.fetch<unknown>(`/api/issues/${id}/children`);
     return parseWithFallback(raw, ChildIssuesResponseSchema, { issues: [] }, {
@@ -2653,10 +3145,11 @@ export class ApiClient {
     );
   }
 
-  async updateAgent(id: string, data: UpdateAgentRequest): Promise<Agent> {
+  async updateAgent(id: string, data: UpdateAgentRequest, workspace?: WorkspaceScope): Promise<Agent> {
     assertAgentConversationStartersWriteSupported(data);
     return this.fetch(`/api/agents/${id}`, {
       method: "PUT",
+      headers: workspaceHeader(workspace),
       body: JSON.stringify(data),
     });
   }
@@ -3432,12 +3925,51 @@ export class ApiClient {
     );
   }
 
+  async getDashboardUsageBySource(params: DashboardRequestParams): Promise<DashboardUsageBySource[]> {
+    return this.fetchDashboardRows(
+      "/api/dashboard/usage/by-source",
+      params,
+      DashboardUsageBySourceListSchema,
+      "GET /api/dashboard/usage/by-source",
+    );
+  }
+
   async getDashboardAgentRunTime(params: DashboardRequestParams): Promise<DashboardAgentRunTime[]> {
     return this.fetchDashboardRows(
       "/api/dashboard/agent-runtime",
       params,
       DashboardAgentRunTimeListSchema,
       "GET /api/dashboard/agent-runtime",
+    );
+  }
+
+  /**
+   * Per-member output roster for the workload board and the weekly report.
+   *
+   * `days` opens an exact-N-day window ending today (viewer's zone); an
+   * explicit from/to pair overrides it so a report can ask for one custom
+   * range. Both bounds come back on the response — label with those, not with
+   * the values passed in.
+   */
+  async getDashboardWorkload(params: {
+    days?: number;
+    tz?: string;
+    from?: string;
+    to?: string;
+  }): Promise<DashboardWorkload> {
+    const search = new URLSearchParams();
+    if (params.days) search.set("days", String(params.days));
+    if (params.tz) search.set("tz", params.tz);
+    if (params.from) search.set("from", params.from);
+    if (params.to) search.set("to", params.to);
+    const res = await this.fetchRaw(`/api/dashboard/workload?${search}`, {
+      extraHeaders: { "Content-Type": "application/json" },
+    });
+    return parseWithFallback<DashboardWorkload>(
+      await res.json(),
+      DashboardWorkloadSchema,
+      { from: "", to: "", days: 0, people: [] },
+      { endpoint: "GET /api/dashboard/workload" },
     );
   }
 
@@ -3622,10 +4154,17 @@ export class ApiClient {
 
   async listAgentTasksPage(
     agentId: string,
-    options: { limit?: number; before?: string; signal?: AbortSignal } = {},
+    options: {
+      limit?: number;
+      before?: string;
+      signal?: AbortSignal;
+      /** Also load what each run used and cost; one more query per page on the server. */
+      includeUsage?: boolean;
+    } = {},
   ): Promise<{ tasks: AgentTask[]; nextCursor: string | null }> {
     const search = new URLSearchParams({ limit: String(options.limit ?? 50) });
     if (options.before) search.set("before", options.before);
+    if (options.includeUsage) search.set("include_usage", "true");
     const response = await this.fetchRaw(`/api/agents/${agentId}/tasks?${search}`, {
       signal: options.signal,
     });
@@ -3734,10 +4273,22 @@ export class ApiClient {
     });
   }
 
+  /** Every run a chat produced, newest first, each with the usage it reported. */
+  async listChatSessionTaskRuns(sessionId: string): Promise<AgentTask[]> {
+    const raw = await this.fetch<unknown>(`/api/chat/sessions/${sessionId}/task-runs`);
+    return parseWithFallback<AgentTask[]>(raw, AgentTaskListSchema, [], {
+      endpoint: "GET /api/chat/sessions/:id/task-runs",
+    });
+  }
+
   async retryTaskSupplement(issueId: string, taskId: string, commentId: string): Promise<void> {
     await this.fetch(`/api/issues/${issueId}/tasks/${taskId}/supplements/${commentId}/retry`, {
       method: "POST",
     });
+  }
+
+  async getIssueUsage(issueId: string): Promise<IssueUsageSummary> {
+    return this.fetch(`/api/issues/${issueId}/usage`);
   }
 
   async cancelTask(issueId: string, taskId: string): Promise<AgentTask> {
@@ -4044,9 +4595,16 @@ export class ApiClient {
   // App Config
   async getConfig(): Promise<AppConfigResponse> {
     const raw = await this.fetch<unknown>("/api/config");
-    return parseWithFallback<AppConfigResponse>(raw, AppConfigSchema, EMPTY_APP_CONFIG, {
+    const config = parseWithFallback<AppConfigResponse>(raw, AppConfigSchema, EMPTY_APP_CONFIG, {
       endpoint: "GET /api/config",
     });
+    this.passwordHttpAllowed =
+      config.password_auth === true &&
+      (config.password_http_allowed === true ||
+        (typeof window !== "undefined" &&
+          window.location.protocol === "http:" &&
+          window.location.hostname === "localhost"));
+    return config;
   }
 
   // Theme store
@@ -4132,6 +4690,7 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/mcp-servers`);
     return parseWithFallback(raw, WorkspaceMcpServerListSchema, [] as WorkspaceMcpServer[], {
       endpoint: "GET /api/workspaces/{id}/mcp-servers",
+      sensitive: true,
     });
   }
 
@@ -4143,13 +4702,15 @@ export class ApiClient {
     workspaceId: string,
     name: string,
     config: Record<string, unknown>,
+    routing?: McpRouting,
   ): Promise<WorkspaceMcpServer> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/mcp-servers`, {
       method: "POST",
-      body: JSON.stringify({ name, config }),
+      body: JSON.stringify({ name, config, ...routing }),
     });
     return parseWithFallback(raw, WorkspaceMcpServerSchema, EMPTY_WORKSPACE_MCP_SERVER, {
       endpoint: "POST /api/workspaces/{id}/mcp-servers",
+      sensitive: true,
     });
   }
 
@@ -4160,7 +4721,7 @@ export class ApiClient {
   async updateWorkspaceMcpServer(
     workspaceId: string,
     serverId: string,
-    update: { name?: string; config?: Record<string, unknown> },
+    update: McpRouting & { name?: string; config?: Record<string, unknown> },
   ): Promise<WorkspaceMcpServer> {
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/mcp-servers/${encodeURIComponent(serverId)}`,
@@ -4168,6 +4729,7 @@ export class ApiClient {
     );
     return parseWithFallback(raw, WorkspaceMcpServerSchema, EMPTY_WORKSPACE_MCP_SERVER, {
       endpoint: "PUT /api/workspaces/{id}/mcp-servers/{serverId}",
+      sensitive: true,
     });
   }
 
@@ -4177,6 +4739,17 @@ export class ApiClient {
       `/api/workspaces/${workspaceId}/mcp-servers/${encodeURIComponent(serverId)}`,
       { method: "DELETE" },
     );
+  }
+
+  /** Runs one MCP handshake against the stored entry; returns the protocol version. */
+  async testWorkspaceMcpServer(workspaceId: string, serverId: string): Promise<string> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/mcp-servers/${encodeURIComponent(serverId)}/test`,
+      { method: "POST" },
+    );
+    return typeof raw === "object" && raw !== null && "protocol_version" in raw && typeof raw.protocol_version === "string"
+      ? raw.protocol_version
+      : "";
   }
 
   /** The workspace MCP servers assigned to this agent, with their toggles. */
@@ -4782,6 +5355,14 @@ export class ApiClient {
     ) as ListMcpCallLogsResponse;
   }
 
+  async listDaemonCredentials(): Promise<DaemonCredential[]> {
+    return this.fetch("/api/tokens/daemon-credentials");
+  }
+
+  async revokeDaemonCredential(id: string): Promise<void> {
+    await this.fetch(`/api/tokens/daemon-credentials/${id}`, { method: "DELETE" });
+  }
+
   // File Upload & Attachments
   async uploadFile(
     file: File,
@@ -5319,6 +5900,43 @@ export class ApiClient {
 
   async deleteProject(id: string): Promise<void> {
     await this.fetch(`/api/projects/${id}`, { method: "DELETE" });
+  }
+
+  // The delivery board fetches every visible project once, with its hand-filled
+  // fields and task health attached. Rows are parsed one at a time: a single
+  // malformed row drops that row, whereas parsing the whole list would empty the
+  // board — the same degradation an older server (404) already produces.
+  async listDeliveryPackages(workspaceId: string): Promise<DeliveryRowsResponse> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/delivery-packages`,
+    );
+    const envelope = parseWithFallback(raw, DeliveryRowsResponseSchema, EMPTY_DELIVERY_ROWS, {
+      endpoint: "GET /api/workspaces/:id/delivery-packages",
+    });
+    const items = envelope.items
+      .map((item) =>
+        parseWithFallback<DeliveryRow | null>(item, DeliveryRowSchema, null, {
+          endpoint: "GET /api/workspaces/:id/delivery-packages#row",
+        }),
+      )
+      .filter((row): row is DeliveryRow => row !== null);
+    return { items, total: items.length };
+  }
+
+  // Upsert: the first save on a project with no delivery record creates it, so
+  // the caller never has to send a create before the update.
+  async updateDeliveryPackage(
+    workspaceId: string,
+    projectId: string,
+    data: UpdateDeliveryFieldsRequest,
+  ): Promise<DeliveryRow | null> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/delivery-packages/${projectId}`,
+      { method: "PATCH", body: JSON.stringify(data) },
+    );
+    return parseWithFallback<DeliveryRow | null>(raw, DeliveryRowSchema, null, {
+      endpoint: "PATCH /api/workspaces/:id/delivery-packages/:projectId",
+    });
   }
 
   async archiveProject(id: string): Promise<ArchiveProjectResponse> {
@@ -5992,8 +6610,12 @@ export class ApiClient {
     }) as Squad;
   }
 
-  async updateSquad(id: string, data: { name?: string; description?: string; instructions?: string; leader_id?: string; avatar_url?: string; handoff_mode?: SquadHandoffMode }): Promise<Squad> {
-    const raw = await this.fetch<unknown>(`/api/squads/${id}`, { method: "PUT", body: JSON.stringify(data) });
+  async updateSquad(id: string, data: { name?: string; description?: string; instructions?: string; leader_id?: string; avatar_url?: string; handoff_mode?: SquadHandoffMode }, workspace?: WorkspaceScope): Promise<Squad> {
+    const raw = await this.fetch<unknown>(`/api/squads/${id}`, {
+      method: "PUT",
+      headers: workspaceHeader(workspace),
+      body: JSON.stringify(data),
+    });
     return parseWithFallback(raw, SquadSchema, EMPTY_SQUAD, {
       endpoint: "PUT /api/squads/:id",
     }) as Squad;
@@ -6017,6 +6639,58 @@ export class ApiClient {
 
   async updateSquadMemberRole(squadId: string, data: { member_type: string; member_id: string; role: string }): Promise<SquadMember> {
     return this.fetch(`/api/squads/${squadId}/members/role`, { method: "PATCH", body: JSON.stringify(data) });
+  }
+
+  async listSquadTemplates(): Promise<SquadTemplate[]> {
+    const raw = await this.fetch<unknown>("/api/squad-templates");
+    return parseWithFallback<SquadTemplate[]>(raw, SquadTemplateListSchema, [], {
+      endpoint: "GET /api/squad-templates",
+    });
+  }
+
+  /** What installing the template would do in this workspace; changes nothing. */
+  async planSquadTemplate(key: string, options: { overwrite_modified_skills?: boolean } = {}): Promise<SquadTemplatePlan> {
+    return this.postSquadTemplate(key, { ...options, dry_run: true });
+  }
+
+  async installSquadTemplate(
+    key: string,
+    data: { runtime_id?: string; overwrite_modified_skills?: boolean },
+  ): Promise<SquadTemplatePlan> {
+    return this.postSquadTemplate(key, data);
+  }
+
+  private async postSquadTemplate(key: string, body: Record<string, unknown>): Promise<SquadTemplatePlan> {
+    const raw = await this.fetch<unknown>(`/api/squad-templates/${encodeURIComponent(key)}/install`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    const parsed = parseWithFallback<SquadTemplatePlan | null>(raw, SquadTemplatePlanSchema, null, {
+      endpoint: "POST /api/squad-templates/:key/install",
+    });
+    if (!parsed) throw new Error("POST /api/squad-templates/:key/install returned a malformed body");
+    return parsed;
+  }
+
+  /** What uninstalling the template would remove from this workspace; changes nothing. */
+  async planSquadTemplateRemoval(key: string, options: { remove_modified?: boolean } = {}): Promise<SquadTemplateRemovalPlan> {
+    return this.postSquadTemplateRemoval(key, { ...options, dry_run: true });
+  }
+
+  async uninstallSquadTemplate(key: string, data: { remove_modified?: boolean } = {}): Promise<SquadTemplateRemovalPlan> {
+    return this.postSquadTemplateRemoval(key, data);
+  }
+
+  private async postSquadTemplateRemoval(key: string, body: Record<string, unknown>): Promise<SquadTemplateRemovalPlan> {
+    const raw = await this.fetch<unknown>(`/api/squad-templates/${encodeURIComponent(key)}/uninstall`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    const parsed = parseWithFallback<SquadTemplateRemovalPlan | null>(raw, SquadTemplateRemovalPlanSchema, null, {
+      endpoint: "POST /api/squad-templates/:key/uninstall",
+    });
+    if (!parsed) throw new Error("POST /api/squad-templates/:key/uninstall returned a malformed body");
+    return parsed;
   }
 
   // Per-squad members status snapshot: one row per member with derived
@@ -6406,19 +7080,67 @@ export class ApiClient {
     );
   }
 
+  async listWorkspaceRelays(wsId: string): Promise<WorkspaceRelays> {
+    const endpoint = `/api/workspaces/${wsId}/relays`;
+    const result = parseWithFallback<WorkspaceRelays | null>(await this.fetch(endpoint), WorkspaceRelaysSchema, null, { endpoint, sensitive: true });
+    if (!result) throw new Error("Invalid relay list");
+    return result;
+  }
+
+  async registerWorkspaceRelay(wsId: string, name: string): Promise<RelayRegistration> {
+    const endpoint = `/api/workspaces/${wsId}/relays`;
+    const raw = await this.fetch(endpoint, { method: "POST", body: JSON.stringify({ name }) });
+    const result = parseWithFallback<RelayRegistration | null>(raw, RelayRegistrationSchema, null, { endpoint, sensitive: true });
+    if (!result) throw new Error("Invalid relay registration response");
+    return result;
+  }
+
+  async revokeWorkspaceRelay(wsId: string, relayId: string): Promise<void> {
+    await this.fetch(`/api/workspaces/${wsId}/relays/${encodeURIComponent(relayId)}`, { method: "DELETE" });
+  }
+
+  async upgradeWorkspaceRelay(wsId: string, relayId: string): Promise<{ status: string; target_release?: string }> {
+    return this.fetch(`/api/workspaces/${encodeURIComponent(wsId)}/relays/${encodeURIComponent(relayId)}/upgrade`, { method: "POST" });
+  }
+
+  async deleteWorkspaceRelay(wsId: string, relayId: string): Promise<void> {
+    await this.fetch(`/api/workspaces/${encodeURIComponent(wsId)}/relays/${encodeURIComponent(relayId)}/record`, { method: "DELETE" });
+  }
+
+  private readVcsWebhook(raw: unknown, endpoint: string): ConnectVCSResponse {
+    const result = parseWithFallback<ConnectVCSResponse | null>(raw, VcsWebhookSchema, null, { endpoint, sensitive: true });
+    if (!result) throw new Error("Invalid webhook setup response");
+    return result;
+  }
+
+  async updateVCSRouting(wsId: string, id: string, update: VcsRoutingUpdate): Promise<void> {
+    await this.fetch(`/api/workspaces/${wsId}/vcs/connections/${encodeURIComponent(id)}`, {
+      method: "PUT", body: JSON.stringify(update),
+    });
+  }
+
   // VCS integration (Forgejo / Gitea / GitLab)
   async listVCSConnections(workspaceId: string): Promise<ListVCSConnectionsResponse> {
-    return this.fetch(`/api/workspaces/${workspaceId}/vcs/connections`);
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections`;
+    return parseWithFallback(await this.fetch(endpoint), VcsConnectionListSchema, { connections: [] }, { endpoint, sensitive: true });
+  }
+
+  async listGitLabProjects(wsId: string, connectionId: string, query = "") {
+    const endpoint = `/api/workspaces/${wsId}/vcs/connections/${encodeURIComponent(connectionId)}/projects`;
+    const params = query ? `?${new URLSearchParams({ query })}` : "";
+    const raw = await this.fetch<unknown>(endpoint + params);
+    const projects = parseWithFallback<GitLabProjects | null>(raw, GitLabProjectsSchema.nullable(), null, { endpoint, sensitive: true });
+    if (!projects) throw new Error("Invalid GitLab repository list");
+    return projects;
   }
 
   async connectVCS(
     workspaceId: string,
     body: ConnectVCSRequest,
   ): Promise<ConnectVCSResponse> {
-    return this.fetch(`/api/workspaces/${workspaceId}/vcs/connections`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections`;
+    const raw = await this.fetch(endpoint, { method: "POST", body: JSON.stringify(body) });
+    return this.readVcsWebhook(raw, endpoint);
   }
 
   async deleteVCSConnection(workspaceId: string, connectionId: string): Promise<void> {
@@ -6427,14 +7149,46 @@ export class ApiClient {
     });
   }
 
+  // The board service token is the fixed credential that repository and board
+  // reads act as, so a workspace whose members have not bound their own token
+  // still sees code data. Pushes and pull requests keep acting as the member.
+  async setVCSBoardToken(
+    workspaceId: string,
+    connectionId: string,
+    token: string,
+  ): Promise<VCSConnection> {
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${encodeURIComponent(connectionId)}/board-token`;
+    const raw = await this.fetch(endpoint, { method: "PUT", body: JSON.stringify({ token }) });
+    const parsed = parseWithFallback<VCSConnection | null>(raw, VcsConnectionSchema.nullable(), null, { endpoint, sensitive: true });
+    if (!parsed) throw new Error("Invalid board token response");
+    return parsed;
+  }
+
+  async clearVCSBoardToken(workspaceId: string, connectionId: string): Promise<VCSConnection> {
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${encodeURIComponent(connectionId)}/board-token`;
+    const raw = await this.fetch(endpoint, { method: "DELETE" });
+    const parsed = parseWithFallback<VCSConnection | null>(raw, VcsConnectionSchema.nullable(), null, { endpoint, sensitive: true });
+    if (!parsed) throw new Error("Invalid board token response");
+    return parsed;
+  }
+
   async rotateVCSWebhook(
     workspaceId: string,
     connectionId: string,
   ): Promise<ConnectVCSResponse> {
-    return this.fetch(
-      `/api/workspaces/${workspaceId}/vcs/connections/${connectionId}/rotate-webhook`,
-      { method: "POST" },
-    );
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${connectionId}/rotate-webhook`;
+    return this.readVcsWebhook(await this.fetch(endpoint, { method: "POST" }), endpoint);
+  }
+
+  // Re-checks a stored code host connection with the credential it acts with
+  // (its saved token, or the calling member's bound token in personal mode)
+  // and returns the account that credential authenticates as.
+  async testVCSConnection(workspaceId: string, connectionId: string): Promise<string> {
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${encodeURIComponent(connectionId)}/test`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST" });
+    return typeof raw === "object" && raw !== null && "login" in raw && typeof raw.login === "string"
+      ? raw.login
+      : "";
   }
 
   // Lark integration

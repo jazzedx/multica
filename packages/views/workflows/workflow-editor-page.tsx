@@ -98,7 +98,7 @@ type DraftColumn = { id: string; status_key: string } | { id: string; new_name: 
 /** What entering a column does, keyed in the draft by column id. */
 type Handoff = Pick<
   IssueWorkflowStep,
-  "handler" | "instructions" | "next_status_key" | "back_status_key" | "route_by_instructions"
+  "handler" | "instructions" | "next_status_key" | "back_status_key" | "route_by_instructions" | "strict" | "max_returns"
 >;
 
 const NO_HANDOFF: Handoff = { handler: { type: "none" }, instructions: "" };
@@ -121,7 +121,7 @@ function columnKey(column: DraftColumn): string {
 }
 
 function hasHandoff(h: Handoff | undefined): h is Handoff {
-  return !!h && (h.handler.type !== "none" || !!h.next_status_key || !!h.back_status_key);
+  return !!h && (h.handler.type !== "none" || !!h.next_status_key || !!h.back_status_key || !!h.strict);
 }
 
 function draftFrom(workflow: Pick<IssueWorkflow, "name" | "description" | "steps">): Draft {
@@ -134,6 +134,8 @@ function draftFrom(workflow: Pick<IssueWorkflow, "name" | "description" | "steps
       next_status_key: s.next_status_key,
       back_status_key: s.back_status_key,
       ...(s.route_by_instructions ? { route_by_instructions: true } : {}),
+      strict: s.strict,
+      max_returns: s.max_returns,
     };
     if (hasHandoff(h)) handoffs[s.status_key] = h;
   }
@@ -342,6 +344,7 @@ export function WorkflowEditorPage({
       ...h,
       next_status_key: h.next_status_key && listedTargets.has(h.next_status_key) ? h.next_status_key : undefined,
       back_status_key: h.back_status_key && listedTargets.has(h.back_status_key) ? h.back_status_key : undefined,
+      max_returns: h.back_status_key && listedTargets.has(h.back_status_key) && draft.blocked ? h.max_returns : undefined,
     };
   };
   // The server can render only statuses that exist, so a draft that creates
@@ -380,6 +383,8 @@ export function WorkflowEditorPage({
             ...(h.route_by_instructions !== undefined ? { route_by_instructions: h.route_by_instructions } : {}),
             ...(h.next_status_key ? { next_status_key: h.next_status_key } : {}),
             ...(h.back_status_key ? { back_status_key: h.back_status_key } : {}),
+            ...(h.strict ? { strict: true } : {}),
+            ...(h.max_returns ? { max_returns: h.max_returns } : {}),
           }
         : {};
       return "status_key" in c

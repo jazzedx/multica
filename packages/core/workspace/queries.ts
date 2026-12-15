@@ -23,8 +23,17 @@ export const workspaceKeys = {
   squadBriefs: (wsId: string, squadId: string) =>
     ["workspaces", wsId, "squads", squadId, "briefs"] as const,
   skills: (wsId: string) => ["workspaces", wsId, "skills"] as const,
+  relays: (wsId: string) => ["workspaces", wsId, "relays"] as const,
   mcpServers: (wsId: string) => ["workspaces", wsId, "mcp-servers"] as const,
 };
+
+export function workspaceRelaysOptions(wsId: string) {
+  return queryOptions({
+    queryKey: workspaceKeys.relays(wsId),
+    queryFn: () => api.listWorkspaceRelays(wsId),
+    enabled: !!wsId,
+  });
+}
 
 export function workspaceListOptions() {
   return queryOptions({

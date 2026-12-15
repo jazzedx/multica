@@ -1,3 +1,4 @@
+import { relayAdapters } from "../types/workspace";
 import { z } from "zod";
 import { normalizeIssueStatusCategory } from "../issues/config/status";
 import type {
@@ -88,6 +89,7 @@ import type {
   ProjectProgressDetail,
   ProjectActivityPage,
   ListProjectsResponse,
+  DeliveryRowsResponse,
   MemberWithUser,
   IssueProperty,
   ListPropertiesResponse,
@@ -723,6 +725,9 @@ const IssueWorkflowStepSchema = z.object({
   next_status_key: z.string().optional(),
   back_status_key: z.string().optional(),
   route_by_instructions: z.boolean().optional(),
+  // Unreadable rules read as no rules: the server still enforces what it stored.
+  strict: z.boolean().optional().catch(undefined),
+  max_returns: z.number().optional().catch(undefined),
 }).loose();
 
 export const IssueWorkflowSchema = z.object({
@@ -1059,6 +1064,10 @@ export interface AppConfigResponse {
   // (MUL-3254). Older servers omit the field; treat that as false.
   cdn_signed?: boolean;
   allow_signup: boolean;
+  password_auth?: boolean;
+  password_email_code?: boolean;
+  password_first_login?: boolean;
+  password_http_allowed?: boolean;
   google_client_id?: string;
   /** Whether this deployment explicitly opts in to RFC 1918 IPv4 CLI callbacks
    * (self-host LAN only; off by default so only loopback callbacks are allowed). */
@@ -1398,6 +1407,10 @@ export const AppConfigSchema = z.object({
   attachment_public_url: OptionalStringSchema,
   cdn_signed: BooleanWithDefaultSchema(false),
   allow_signup: BooleanWithDefaultSchema(true),
+  password_auth: z.boolean().catch(false),
+  password_email_code: z.boolean().catch(false),
+  password_first_login: z.boolean().catch(false),
+  password_http_allowed: z.boolean().catch(false),
   google_client_id: OptionalStringSchema,
   allow_private_cli_callback: BooleanWithDefaultSchema(false).optional(),
   posthog_key: OptionalStringSchema,
@@ -1423,6 +1436,10 @@ export const EMPTY_APP_CONFIG: AppConfigResponse = {
   attachment_public_url: "",
   cdn_signed: false,
   allow_signup: true,
+  password_auth: false,
+  password_email_code: false,
+  password_first_login: false,
+  password_http_allowed: false,
   google_client_id: "",
   allow_private_cli_callback: false,
   daemon_server_url: "",
@@ -1979,6 +1996,40 @@ export const EMPTY_PROJECT_ACTIVITY_PAGE: ProjectActivityPage = { entries: [], n
 
 export const EMPTY_LIST_PROJECTS_RESPONSE: ListProjectsResponse = { projects: [], total: 0 };
 
+// The delivery board adds three hand-filled fields to a project. Every field
+// defaults, so a row from a server that has not shipped the columns still
+// parses; the record itself is nullable because "no fields filled in yet" is a
+// real state the table renders as dashes.
+export const DeliveryFieldsSchema = z.object({
+  category_id: z.string().default(""),
+  delivery_artifact: z.string().default(""),
+  delivery_target: z.string().default(""),
+  position: z.number().default(0),
+  created_at: z.string().default(""),
+  updated_at: z.string().default(""),
+}).loose();
+
+export const DeliveryHealthSchema = z.object({
+  failed_issues: z.number().default(0),
+  blocked_issues: z.number().default(0),
+}).loose();
+
+export const DeliveryRowSchema = z.object({
+  project: ProjectSchema,
+  delivery: DeliveryFieldsSchema.nullable().default(null),
+  health: DeliveryHealthSchema.default({ failed_issues: 0, blocked_issues: 0 }),
+  can_edit: z.boolean().default(false),
+}).loose();
+
+// Items stay unknown here on purpose: the client parses them one at a time so a
+// single malformed row drops that row instead of the whole board.
+export const DeliveryRowsResponseSchema = z.object({
+  items: z.array(z.unknown()).default([]),
+  total: z.number().default(0),
+}).loose();
+
+export const EMPTY_DELIVERY_ROWS: DeliveryRowsResponse = { items: [], total: 0 };
+
 export const ProjectMemberSchema = z.object({
   project_id: z.string(),
   user_id: z.string(),
@@ -2297,6 +2348,23 @@ const DashboardUsageBySquadSchema = DashboardUsageByAgentSchema.extend({
 
 export const DashboardUsageBySquadListSchema = z.array(DashboardUsageBySquadSchema);
 
+// A row without a source cannot be placed, so it fails the list rather than
+// landing in a bucket of its own; the fallback is an empty breakdown.
+const DashboardUsageBySourceSchema = z.object({
+  source: z.string(),
+  agent_id: z.string().default(""),
+  provider: z.string().default(""),
+  model: z.string().default(""),
+  input_tokens: z.number().default(0),
+  output_tokens: z.number().default(0),
+  cache_read_tokens: z.number().default(0),
+  cache_write_tokens: z.number().default(0),
+  ...CostSplitShape,
+  task_count: z.number().default(0),
+}).loose();
+
+export const DashboardUsageBySourceListSchema = z.array(DashboardUsageBySourceSchema);
+
 // `cancelled_count` defaults to 0 so an installed client pointed at a
 // backend that predates it still renders: those rows simply carry no
 // cancelled segment, which is exactly what that backend measured.
@@ -2316,6 +2384,57 @@ const DashboardSquadRunTimeSchema = DashboardAgentRunTimeSchema.extend({
 }).loose();
 
 export const DashboardSquadRunTimeListSchema = z.array(DashboardSquadRunTimeSchema);
+
+// Workload roster. Every count defaults to 0 so a client pointed at a backend
+// that predates the endpoint (or a metric that backend did not compute yet)
+// renders an empty board instead of throwing away the whole roster. `avatar_url`
+// is nullable on the wire: members without one are ordinary.
+const DashboardWorkloadPersonSchema = z.object({
+  member_id: z.string().default(""),
+  user_id: z.string().default(""),
+  name: z.string().default(""),
+  avatar_url: z.string().nullish().catch(null),
+  role: z.string().default(""),
+  issues_created: z.number().default(0),
+  issues_done: z.number().default(0),
+  issues_active: z.number().default(0),
+  issues_assigned: z.number().default(0),
+  comments: z.number().default(0),
+  runs: z.number().default(0),
+  runs_failed: z.number().default(0),
+  agents: z.number().default(0),
+  run_seconds: z.number().default(0),
+  tokens: z.number().default(0),
+  cost_usd_ticks: z.number().default(0),
+  prs_merged: z.number().default(0),
+  additions: z.number().default(0),
+  deletions: z.number().default(0),
+}).loose();
+
+const DashboardWorkloadTotalsSchema = z.object({
+  members: z.number().default(0),
+  issues_created: z.number().default(0),
+  issues_done: z.number().default(0),
+  issues_active: z.number().default(0),
+  issues_assigned: z.number().default(0),
+  comments: z.number().default(0),
+  runs: z.number().default(0),
+  runs_failed: z.number().default(0),
+  run_seconds: z.number().default(0),
+  tokens: z.number().default(0),
+  cost_usd_ticks: z.number().default(0),
+  prs_merged: z.number().default(0),
+  additions: z.number().default(0),
+  deletions: z.number().default(0),
+}).loose();
+
+export const DashboardWorkloadSchema = z.object({
+  from: z.string().default(""),
+  to: z.string().default(""),
+  days: z.number().default(0),
+  people: z.array(DashboardWorkloadPersonSchema).default([]),
+  totals: DashboardWorkloadTotalsSchema.optional().catch(undefined),
+}).loose();
 
 const DashboardRunTimeDailySchema = z.object({
   date: z.string().default(""),
@@ -2533,6 +2652,7 @@ export const AgentTaskSchema = z.object({
   reassigned_to_agent_id: z.string().optional().catch(undefined),
   cancelled_by: TaskCancellationActorSchema.optional().catch(undefined),
   id: z.string(),
+  workspace_id: z.string().optional().catch(undefined),
   agent_id: z.string().default(""),
   runtime_id: z.string().default(""),
   issue_id: z.string().default(""),
@@ -3045,6 +3165,97 @@ export const EMPTY_SQUAD: Squad = {
   member_preview: [],
   handoff_mode: "leader",
 };
+
+// Squad templates (`/api/squad-templates` GET). A template that fails to parse
+// drops the whole list to empty: the picker then offers nothing, and creating a
+// squad by hand still works.
+const SquadTemplateTextSchema = z
+  .object({ en: z.string().default(""), zh: z.string().default("") })
+  .loose();
+
+export const SquadTemplateListSchema = z.array(
+  z
+    .object({
+      key: z.string(),
+      recommended: z.boolean().default(false),
+      title: SquadTemplateTextSchema.default({ en: "", zh: "" }),
+      summary: SquadTemplateTextSchema.default({ en: "", zh: "" }),
+      squad_name: z.string().default(""),
+      squad_description: z.string().default(""),
+      leader: z.string().default(""),
+      agents: z
+        .array(
+          z
+            .object({
+              name: z.string(),
+              role: z.string().default(""),
+              skills: z.array(z.string()).default([]),
+            })
+            .loose(),
+        )
+        .default([]),
+      skills: z.array(z.string()).default([]),
+    })
+    .loose(),
+);
+
+// The plan for one template (`/api/squad-templates/:key/install` POST, dry run
+// or not). `action` stays a string so a value this client does not know yet
+// still parses. There is no fallback: an empty plan would read as "nothing to
+// install", so a malformed body fails the call instead.
+export const SquadTemplatePlanSchema = z
+  .object({
+    template: z.string().default(""),
+    dry_run: z.boolean().default(false),
+    skills: z
+      .array(z.object({ name: z.string(), action: z.string(), id: z.string().optional() }).loose())
+      .default([]),
+    agents: z
+      .array(
+        z
+          .object({
+            name: z.string(),
+            role: z.string().default(""),
+            action: z.string(),
+            id: z.string().optional(),
+            add_skills: z.number().default(0),
+          })
+          .loose(),
+      )
+      .default([]),
+    squad: z
+      .object({
+        name: z.string(),
+        action: z.string(),
+        id: z.string().optional(),
+        add_members: z.number().default(0),
+      })
+      .loose(),
+  })
+  .loose();
+
+// The removal plan for one template (`/api/squad-templates/:key/uninstall`
+// POST, dry run or not). Same rules as the install plan: unknown actions and
+// reasons parse, and a malformed body fails rather than reading as "nothing to
+// remove".
+const SquadTemplateRemovalSchema = z
+  .object({
+    name: z.string(),
+    action: z.string(),
+    reason: z.string().optional(),
+    id: z.string().optional(),
+  })
+  .loose();
+
+export const SquadTemplateRemovalPlanSchema = z
+  .object({
+    template: z.string().default(""),
+    dry_run: z.boolean().default(false),
+    squad: SquadTemplateRemovalSchema,
+    agents: z.array(SquadTemplateRemovalSchema).default([]),
+    skills: z.array(SquadTemplateRemovalSchema).default([]),
+  })
+  .loose();
 
 // Squad member status — backs the Squad detail page's Members tab. status
 // is `string | null` (not the narrow `SquadMemberStatusValue` union) so a
@@ -5100,6 +5311,9 @@ export const WorkspaceMcpServerSchema = z.object({
   // Older servers omit it; a malformed value drops to "unknown" rather than
   // failing the whole list.
   agent_count: z.number().int().nonnegative().optional().catch(undefined),
+  relay_id: z.string().nullable().optional(),
+  personal_auth: z.boolean().optional(),
+  adapter: z.enum(relayAdapters).optional().catch(undefined),
   created_at: z.string().default(""),
   updated_at: z.string().default(""),
 });
@@ -5663,4 +5877,58 @@ export const ListMcpCallLogsResponseSchema = z.object({
   has_more: z.boolean().catch(false).default(false),
   next_cursor: z.string().optional(),
   can_view_workspace: z.boolean().optional().catch(false).default(false),
+}).loose();
+
+export const IssueDeliveryOverviewSchema = z.object({
+  sub_issues: z.object({
+    total: z.number().default(0),
+    done: z.number().default(0),
+    cancelled: z.number().default(0),
+  }).default({ total: 0, done: 0, cancelled: 0 }),
+  runs: z.object({
+    total: z.number().default(0),
+    failed: z.number().default(0),
+    active: z.number().default(0),
+  }).default({ total: 0, failed: 0, active: 0 }),
+  rework_rounds: z.number().default(0),
+  human_actions: z.number().default(0),
+  pull_requests_merged: z.number().default(0),
+  started_at: z.string().default(""),
+  finished_at: z.string().nullable().default(null),
+}).loose();
+
+// An unknown problem from a newer daemon reads as a plain error, and an
+// unknown status as a failure, so the page stops waiting and lets the path be
+// typed by hand.
+export const RuntimeDirectoryListingSchema = z.object({
+  path: z.string().default(""),
+  separator: z.enum(["/", "\\"]).catch("/").default("/"),
+  entries: z.array(z.string()).default([]),
+  truncated: z.boolean().default(false),
+  is_git_repo: z.boolean().default(false),
+  problem: z
+    .enum([
+      "",
+      "not_absolute",
+      "not_found",
+      "not_a_directory",
+      "not_readable",
+      "not_writable",
+      "protected",
+      "error",
+    ])
+    .catch("error")
+    .default(""),
+  detail: z.string().default(""),
+}).loose();
+
+export const RuntimeDirectoryRequestSchema = z.object({
+  id: z.string(),
+  runtime_id: z.string().default(""),
+  status: z
+    .enum(["pending", "running", "completed", "failed", "timeout"])
+    .catch("failed"),
+  path: z.string().default(""),
+  listing: RuntimeDirectoryListingSchema.nullable().default(null),
+  error: z.string().default(""),
 }).loose();

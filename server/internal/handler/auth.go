@@ -214,7 +214,11 @@ func isSixDigitCode(code string) bool {
 	return true
 }
 
-func (h *Handler) issueJWT(user db.User) (string, error) {
+func (h *Handler) issueJWT(user db.User, verifiedBrowserLogin bool) (string, error) {
+	return h.issueSessionJWT(user, verifiedBrowserLogin, "")
+}
+
+func (h *Handler) issueSessionJWT(user db.User, verifiedBrowserLogin bool, version string) (string, error) {
 	if user.DeletedAt.Valid {
 		return "", auth.ErrAccountDeleted
 	}
@@ -230,15 +234,21 @@ func (h *Handler) issueJWT(user db.User) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+	claims := jwt.MapClaims{
 		"sub":   uuidToString(user.ID),
 		"email": user.Email,
 		"name":  user.Name,
 		"sid":   sid,
 		"exp":   time.Now().Add(auth.AuthTokenTTL()).Unix(),
 		"iat":   time.Now().Unix(),
-	})
-	return token.SignedString(auth.JWTSecret())
+	}
+	if version != "" {
+		claims[auth.PasswordVersionClaim] = version
+	}
+	if verifiedBrowserLogin {
+		claims[auth.VerifiedLoginClaim] = true
+	}
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(auth.JWTSecret())
 }
 
 // findOrCreateUser returns the existing user for an email, or creates one if
@@ -246,6 +256,9 @@ func (h *Handler) issueJWT(user db.User) (string, error) {
 // event fires on that edge, covering both the verification-code and Google
 // OAuth entry points.
 func (h *Handler) findOrCreateUser(ctx context.Context, email string) (user db.User, isNew bool, err error) {
+	if isHandleEmail(email) {
+		return db.User{}, false, ErrEmailNotAllowed
+	}
 	if auth.IsTemporarilyDisabledUserEmail(email) {
 		return db.User{}, false, auth.ErrTemporarilyDisabledUser
 	}
@@ -386,6 +399,11 @@ func (h *Handler) SendCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if isHandleEmail(email) {
+		writeError(w, http.StatusForbidden, ErrEmailNotAllowed.Error())
+		return
+	}
+
 	// Check signup restrictions before sending magic link
 	existingUser, err := h.Queries.GetUserByEmail(r.Context(), email)
 	if err != nil {
@@ -426,6 +444,10 @@ func (h *Handler) SendCode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	h.sendVerificationCode(w, r, email)
+}
+
+func (h *Handler) sendVerificationCode(w http.ResponseWriter, r *http.Request, email string) {
 	// Rate limit: max 1 code per 60 seconds per email
 	latest, err := h.Queries.GetLatestCodeByEmail(r.Context(), db.GetLatestCodeByEmailParams{
 		Email: email, Purpose: auth.VerificationPurposeLogin,
@@ -485,81 +507,9 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	code := strings.TrimSpace(req.Code)
 
-	if email == "" || code == "" {
-		writeError(w, http.StatusBadRequest, "email and code are required")
+	sharedCode, ok := h.consumeVerificationCode(w, r, email, code)
+	if !ok {
 		return
-	}
-	if auth.IsTemporarilyDisabledUserEmail(email) {
-		writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
-		return
-	}
-	if !auth.IsEmailAccessAllowed(email) {
-		writeError(w, http.StatusForbidden, ErrEmailNotAllowed.Error())
-		return
-	}
-
-	// Enforce per-email lockout before consuming attempts or verifying any code
-	// (including newly issued codes).
-	lockout, err := h.Queries.GetVerificationCodeLockout(r.Context(), email)
-	if err != nil && !isNotFound(err) {
-		writeError(w, http.StatusInternalServerError, "failed to verify code")
-		return
-	}
-	if err == nil && lockout.LockedUntil.Valid && lockout.LockedUntil.Time.After(time.Now()) {
-		retryAfter := int(math.Ceil(time.Until(lockout.LockedUntil.Time).Seconds()))
-		if retryAfter < 1 {
-			retryAfter = 1
-		}
-		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
-		writeError(w, http.StatusTooManyRequests, "too many failed attempts, please try again later")
-		return
-	}
-
-	// Atomically claim one attempt on the latest active code before comparing
-	// so concurrent requests cannot exceed the per-code attempt ceiling.
-	dbCode, err := h.Queries.ConsumeVerificationCodeAttempt(r.Context(), db.ConsumeVerificationCodeAttemptParams{
-		Email: email, Purpose: auth.VerificationPurposeLogin,
-	})
-	if err != nil {
-		if isNotFound(err) {
-			// No live code means nothing was guessed, so this does not count
-			// toward the email lockout: otherwise anyone who knows an address
-			// could lock its owner out without ever requesting a code.
-			writeError(w, http.StatusBadRequest, "invalid or expired code")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to verify code")
-		return
-	}
-
-	matched := isDevVerificationCode(code)
-	if !matched {
-		if dbCode.CodeHash != "" {
-			matched = auth.VerifyVerificationCodeHash(email, code, dbCode.CodeHash)
-		} else if dbCode.Code != "" {
-			// Transitional fallback only for in-flight rows written by a
-			// pre-upgrade replica during rolling deployment (10m code TTL).
-			matched = subtle.ConstantTimeCompare([]byte(code), []byte(dbCode.Code)) == 1
-		}
-	}
-	if !matched {
-		h.recordVerificationFailure(r.Context(), email)
-		writeError(w, http.StatusBadRequest, "invalid or expired code")
-		return
-	}
-
-	rowsAffected, err := h.Queries.MarkVerificationCodeUsed(r.Context(), dbCode.ID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to verify code")
-		return
-	}
-	if rowsAffected == 0 {
-		writeError(w, http.StatusBadRequest, "invalid or expired code")
-		return
-	}
-
-	if err := h.Queries.ResetVerificationCodeLockout(r.Context(), email); err != nil {
-		slog.Warn("failed to reset verification code lockout", "email", email, "error", err)
 	}
 
 	user, isNew, err := h.findOrCreateUser(r.Context(), email)
@@ -581,7 +531,7 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 		obsmetrics.RecordEvent(h.Analytics, h.Metrics, analytics.Signup(uuidToString(user.ID), user.Email, signupSourceFromRequest(r)))
 	}
 
-	tokenString, err := h.issueJWT(user)
+	tokenString, err := h.issueJWT(user, !sharedCode && h.PoissonAccounts != nil && h.PoissonRequestHTTPS(r))
 	if err != nil {
 		if errors.Is(err, auth.ErrTemporarilyDisabledUser) {
 			writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
@@ -593,7 +543,7 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Set HttpOnly auth cookie (browser clients) + CSRF cookie.
-	if err := auth.SetAuthCookies(w, tokenString); err != nil {
+	if err := auth.SetRequestAuthCookies(w, r, tokenString); err != nil {
 		slog.Warn("failed to set auth cookies", "error", err)
 	}
 
@@ -609,6 +559,94 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 		Token: tokenString,
 		User:  h.userToResponse(user),
 	})
+}
+
+func (h *Handler) verificationAttemptsAllowed(w http.ResponseWriter, r *http.Request, email string) bool {
+	// Enforce per-email lockout before consuming attempts or verifying any code
+	// (including newly issued codes).
+	lockout, err := h.Queries.GetVerificationCodeLockout(r.Context(), email)
+	if err != nil && !isNotFound(err) {
+		writeError(w, http.StatusInternalServerError, "failed to verify code")
+		return false
+	}
+	if err == nil && lockout.LockedUntil.Valid && lockout.LockedUntil.Time.After(time.Now()) {
+		retryAfter := int(math.Ceil(time.Until(lockout.LockedUntil.Time).Seconds()))
+		if retryAfter < 1 {
+			retryAfter = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+		writeError(w, http.StatusTooManyRequests, "too many failed attempts, please try again later")
+		return false
+	}
+	return true
+}
+
+// consumeVerificationCode returns whether a development code was used and whether verification succeeded.
+func (h *Handler) consumeVerificationCode(w http.ResponseWriter, r *http.Request, email, code string) (bool, bool) {
+	if email == "" || code == "" {
+		writeError(w, http.StatusBadRequest, "email and code are required")
+		return false, false
+	}
+	if auth.IsTemporarilyDisabledUserEmail(email) {
+		writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
+		return false, false
+	}
+	if !auth.IsEmailAccessAllowed(email) {
+		writeError(w, http.StatusForbidden, ErrEmailNotAllowed.Error())
+		return false, false
+	}
+
+	if !h.verificationAttemptsAllowed(w, r, email) {
+		return false, false
+	}
+
+	// Atomically claim one attempt on the latest active code before comparing
+	// so concurrent requests cannot exceed the per-code attempt ceiling.
+	dbCode, err := h.Queries.ConsumeVerificationCodeAttempt(r.Context(), db.ConsumeVerificationCodeAttemptParams{Email: email, Purpose: auth.VerificationPurposeLogin})
+	if err != nil {
+		if isNotFound(err) {
+			// No live code means nothing was guessed, so this does not count
+			// toward the email lockout: otherwise anyone who knows an address
+			// could lock its owner out without ever requesting a code.
+			writeError(w, http.StatusBadRequest, "invalid or expired code")
+			return false, false
+		}
+		writeError(w, http.StatusInternalServerError, "failed to verify code")
+		return false, false
+	}
+
+	sharedCode := isDevVerificationCode(code)
+	matched := sharedCode
+	if !matched {
+		if dbCode.CodeHash != "" {
+			matched = auth.VerifyVerificationCodeHash(email, code, dbCode.CodeHash)
+		} else if dbCode.Code != "" {
+			// Transitional fallback only for in-flight rows written by a
+			// pre-upgrade replica during rolling deployment (10m code TTL).
+			matched = subtle.ConstantTimeCompare([]byte(code), []byte(dbCode.Code)) == 1
+		}
+	}
+	if !matched {
+		h.recordVerificationFailure(r.Context(), email)
+		writeError(w, http.StatusBadRequest, "invalid or expired code")
+		return false, false
+	}
+
+	rowsAffected, err := h.Queries.MarkVerificationCodeUsed(r.Context(), dbCode.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to verify code")
+		return false, false
+	}
+	if rowsAffected == 0 {
+		writeError(w, http.StatusBadRequest, "invalid or expired code")
+		return false, false
+	}
+
+	if err := h.Queries.ResetVerificationCodeLockout(r.Context(), email); err != nil {
+		slog.Warn("failed to reset verification code lockout", "email", email, "error", err)
+	}
+
+	return sharedCode, true
 }
 
 func (h *Handler) GetMe(w http.ResponseWriter, r *http.Request) {
@@ -656,9 +694,10 @@ type googleTokenResponse struct {
 }
 
 type googleUserInfo struct {
-	Email   string `json:"email"`
-	Name    string `json:"name"`
-	Picture string `json:"picture"`
+	VerifiedEmail bool   `json:"verified_email"`
+	Email         string `json:"email"`
+	Name          string `json:"name"`
+	Picture       string `json:"picture"`
 }
 
 func writeGoogleLoginActionableError(w http.ResponseWriter, err error) bool {
@@ -861,7 +900,7 @@ func (h *Handler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	tokenString, err := h.issueJWT(user)
+	tokenString, err := h.issueJWT(user, gUser.VerifiedEmail && h.PoissonAccounts != nil && h.PoissonRequestHTTPS(r))
 	if err != nil {
 		if writeGoogleLoginActionableError(w, err) {
 			return
@@ -871,7 +910,7 @@ func (h *Handler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := auth.SetAuthCookies(w, tokenString); err != nil {
+	if err := auth.SetRequestAuthCookies(w, r, tokenString); err != nil {
 		slog.Warn("failed to set auth cookies", "error", err)
 	}
 
@@ -907,7 +946,17 @@ func (h *Handler) IssueCliToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tokenString, err := h.issueJWT(user)
+	var version string
+	if auth.PasswordMode() {
+		raw, cookie := sessionTokenFromRequest(r)
+		claims, err := auth.ParseSessionToken(raw)
+		version, _ = claims[auth.PasswordVersionClaim].(string)
+		if !cookie || err != nil || version == "" || claims["sub"] != userID || !auth.ValidateCSRF(r) {
+			writeError(w, 403, "browser session required")
+			return
+		}
+	}
+	tokenString, err := h.issueSessionJWT(user, false, version)
 	if err != nil {
 		if errors.Is(err, auth.ErrTemporarilyDisabledUser) {
 			writeError(w, http.StatusForbidden, auth.TemporarilyDisabledUserError)
@@ -922,7 +971,7 @@ func (h *Handler) IssueCliToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
-	auth.ClearAuthCookies(w)
+	auth.ClearAuthCookies(w, r)
 	writeJSON(w, http.StatusOK, map[string]string{"message": "logged out"})
 }
 

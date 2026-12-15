@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
     scope: "all",
     sortField: "lastActive" as string,
     sortDirection: "desc" as string,
-    hiddenColumns: ["created"] as string[],
+    hiddenColumns: ["access", "created"] as string[],
     filters: {
       availability: [] as string[],
       runtimes: [] as string[],
@@ -111,7 +111,7 @@ vi.mock("@multica/core/agents", () => ({
 vi.mock("@multica/core/agents/stores", () => ({
   useAgentsViewStore: (selector: (state: unknown) => unknown) =>
     selector(mocks.viewState),
-  AGENT_DEFAULT_HIDDEN_COLUMNS: ["created"],
+  AGENT_DEFAULT_HIDDEN_COLUMNS: ["access", "created"],
   AGENT_SCOPES: ["mine", "all", "archived"],
 }));
 
@@ -482,5 +482,15 @@ describe("AgentsPage model column (GitHub #9500)", () => {
 
     expect(screen.getByText("Model")).toBeInTheDocument();
     expect(screen.getAllByText("claude").length).toBeGreaterThan(0);
+  });
+});
+
+describe("AgentsPage owner column (VTX-66)", () => {
+  it("renders the owner column by default", () => {
+    mocks.viewState.sortField = "name";
+
+    renderPage();
+
+    expect(screen.getByText("Owner")).toBeInTheDocument();
   });
 });

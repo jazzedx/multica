@@ -415,7 +415,9 @@ for ((i = 0; i < ${#args[@]}; i++)); do
 done
 files=()
 for ((i = 0; i < ${#args[@]}; i++)); do
-  if [ "${args[i]}" = "-f" ]; then files+=(-f "${args[i + 1]}"); fi
+  case "${args[i]}" in
+  -f | --profile) files+=("${args[i]}" "${args[i + 1]}") ;;
+  esac
 done
 case "$sub" in
 version) echo "2.30.0" ;;
@@ -430,6 +432,7 @@ process.stdin.on("end", () => {
   }
   console.log("postgres_password=" + config.services.postgres.environment.POSTGRES_PASSWORD);
   console.log("local_upload_base_url=" + (config.services.backend.environment.LOCAL_UPLOAD_BASE_URL ?? ""));
+  console.log("services=" + Object.keys(config.services).sort().join(","));
 });
 ' >>"$STUB_PUBLISHED_RECORD"
   ;;
@@ -461,7 +464,7 @@ chmod +x "$stub_dir/docker" "$stub_dir/curl"
 # Throwaway checkout so the recipe never touches this repo's own .env.
 recipe_dir="$tmp_dir/recipe"
 mkdir -p "$recipe_dir/scripts"
-cp Makefile .env.example docker-compose.selfhost.yml docker-compose.selfhost.build.yml "$recipe_dir/"
+cp Makefile .env.example docker-compose.selfhost.yml docker-compose.selfhost.build.yml docker-compose.selfhost.build.mirror.yml "$recipe_dir/"
 cp scripts/selfhost-wait.sh "$recipe_dir/scripts/"
 
 record="$tmp_dir/published"
@@ -578,6 +581,98 @@ for upload_target in selfhost selfhost-build; do
     exit 1
   fi
 done
+# selfhost-build-mirror layers the mirror override file and resolves ports the
+# same way selfhost-build does.
+run_recipe selfhost-build-mirror 's/^PORT=8080/PORT=9450/' '' '' >/dev/null
+require_consistent 'selfhost-build-mirror with PORT edited' 9450
+
+# The mirror override file sets a default for every mirror, an environment
+# variable of the same name replaces one, and the build args from build.yml stay
+# as they are.
+mirror_files=(-f docker-compose.selfhost.yml -f docker-compose.selfhost.build.yml -f docker-compose.selfhost.build.mirror.yml)
+config="$(env -u ALPINE_MIRROR -u GOPROXY -u NPM_REGISTRY docker compose --env-file "$tmp_env" "${mirror_files[@]}" config)"
+require_config "$config" 'ALPINE_MIRROR: https://'
+require_config "$config" 'GOPROXY: https://'
+require_config "$config" 'NPM_REGISTRY: https://'
+require_config "$config" 'NEXT_PUBLIC_APP_VERSION: dev'
+config="$(ALPINE_MIRROR=https://alpine.example GOPROXY=https://goproxy.example NPM_REGISTRY=https://npm.example docker compose --env-file "$tmp_env" "${mirror_files[@]}" config)"
+require_config "$config" 'ALPINE_MIRROR: https://alpine.example'
+require_config "$config" 'GOPROXY: https://goproxy.example'
+require_config "$config" 'NPM_REGISTRY: https://npm.example'
+# The optional collab image goes through the same mirrors once its profile is on.
+config="$(ALPINE_MIRROR=https://alpine.example NPM_REGISTRY=https://npm.example COMPOSE_PROFILES=collab docker compose --env-file "$tmp_env" "${mirror_files[@]}" config --format json)"
+node -e '
+  const args = JSON.parse(process.argv[1]).services.collab.build.args ?? {};
+  for (const [name, want] of [["ALPINE_MIRROR", "https://alpine.example"], ["NPM_REGISTRY", "https://npm.example"]]) {
+    if (args[name] !== want) throw new Error(`collab build arg ${name}: want ${want}, got ${args[name]}`);
+  }
+' "$config"
+
+# The squad-templates part mounts the operator's directory read-only into the
+# backend and tells the server where it is.
+templates_files=(-f docker-compose.selfhost.yml -f docker-compose.squad-templates.yml)
+config="$(MULTICA_SQUAD_TEMPLATES_PATH=/srv/squad-templates docker compose --env-file "$tmp_env" "${templates_files[@]}" config)"
+require_config "$config" 'MULTICA_SQUAD_TEMPLATES_DIR: /squad-templates'
+require_config "$config" 'source: /srv/squad-templates'
+require_config "$config" 'read_only: true'
+
+# MULTICA_ADDONS and COMPOSE_PROFILES are separate switches: an add-on must not
+# keep a profile set in .env from starting its service.
+cp docker-compose.proxy.yml "$recipe_dir/"
+run_recipe selfhost \
+  's/^MULTICA_ADDONS=.*/MULTICA_ADDONS=proxy/;s/^# COLLAB_SECRET=$/COLLAB_SECRET=collab-secret-from-env/;s/^# COMPOSE_PROFILES=collab$/COMPOSE_PROFILES=collab/' \
+  'PROXY_HOST=10.0.0.5' '' >/dev/null
+started_services="$(grep '^services=' "$record" | tail -n 1 | cut -d= -f2)"
+if [ "$started_services" != "backend,collab,frontend,postgres,proxy" ]; then
+  echo "MULTICA_ADDONS=proxy with COMPOSE_PROFILES=collab must start both the proxy and the collab service"
+  echo "  started: ${started_services:-<none>}"
+  exit 1
+fi
+
+# Runs a make target in a copy of the recipe that has no .env.
+run_target_without_env() {
+  local target=$1 make_args=$2
+  rm -f "$recipe_dir/.env"
+  : >"$record"
+  : >"$curl_log"
+  (
+    cd "$recipe_dir" || exit 1
+    eval "env PATH=\"$stub_dir:\$PATH\" \
+      REAL_DOCKER=\"$real_docker\" \
+      STUB_PUBLISHED_RECORD=\"$record\" \
+      STUB_CURL_LOG=\"$curl_log\" \
+      make $target $make_args"
+  )
+}
+
+# On its first run selfhost-build-mirror creates .env the way selfhost-build
+# does and hands compose the database password from it, not the Makefile's
+# default, multica. Mirrors are all it adds: sign-in stays as .env.example
+# ships it, with no fixed verification code.
+run_target_without_env selfhost-build-mirror '' >/dev/null
+generated_env="$(cat "$recipe_dir/.env")"
+require_env "$generated_env" 'APP_ENV='
+require_env "$generated_env" 'MULTICA_DEV_VERIFICATION_CODE='
+if ! grep -Eq '^JWT_SECRET=[0-9a-f]{64}$' <<<"$generated_env" ||
+  ! grep -Eq '^POSTGRES_PASSWORD=[0-9a-f]{48}$' <<<"$generated_env"; then
+  echo "first selfhost-build-mirror run must generate random JWT_SECRET and POSTGRES_PASSWORD"
+  exit 1
+fi
+require_consistent 'selfhost-build-mirror with a generated .env' 8080
+compose_pgpass="$(published_port postgres_password)"
+env_pgpass="$(grep '^POSTGRES_PASSWORD=' "$recipe_dir/.env" | cut -d= -f2)"
+if [ "$compose_pgpass" != "$env_pgpass" ]; then
+  echo "first selfhost-build-mirror run must hand the generated POSTGRES_PASSWORD to compose"
+  echo "  .env: $env_pgpass"
+  echo "  compose: ${compose_pgpass:-<none>}"
+  exit 1
+fi
+
+# An existing .env is left untouched, as selfhost-build does.
+run_recipe selfhost-build-mirror '' '' '' >/dev/null
+existing_env="$(cat "$recipe_dir/.env")"
+require_env "$existing_env" 'APP_ENV='
+require_env "$existing_env" 'MULTICA_DEV_VERIFICATION_CODE='
 
 # Every alias at once: BACKEND_PORT wins, and the probe follows it.
 run_recipe selfhost \

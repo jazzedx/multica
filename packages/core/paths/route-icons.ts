@@ -30,7 +30,9 @@ export type RouteIconName =
   | "Bot"
   | "Users"
   | "BarChart3"
+  | "LayoutDashboard"
   | "Monitor"
+  | "FolderGit2"
   | "Server"
   | "BookOpenText"
   | "Plug"
@@ -52,10 +54,14 @@ export type NavLabelKey =
   | "issues"
   | "projects"
   | "views"
+  | "repositories"
+  | "servers"
   | "autopilots"
   | "agents"
   | "squads"
   | "usage"
+  | "boards"
+  | "overview"
   | "runtimes"
   | "docs"
   | "skills"
@@ -70,10 +76,14 @@ export type WorkspacePageKey =
   | "issues"
   | "projects"
   | "views"
+  | "repositories"
+  | "servers"
   | "autopilots"
   | "agents"
   | "squads"
   | "usage"
+  | "boards"
+  | "overview"
   | "runtimes"
   | "docs"
   | "skills"
@@ -103,7 +113,11 @@ export const WORKSPACE_PAGES: Record<WorkspacePageKey, WorkspacePage> = {
   autopilots: { segment: "autopilots", icon: "Zap", navKey: "autopilots" },
   agents: { segment: "agents", icon: "Bot", navKey: "agents" },
   squads: { segment: "squads", icon: "Users", navKey: "squads" },
+  repositories: { segment: "repositories", icon: "FolderGit2", navKey: "repositories" },
+  servers: { segment: "servers", icon: "Server", navKey: "servers" },
   usage: { segment: "usage", icon: "BarChart3", navKey: "usage" },
+  boards: { segment: "boards", icon: "LayoutDashboard", navKey: "boards" },
+  overview: { segment: "overview", icon: "LayoutDashboard", navKey: "overview" },
   runtimes: { segment: "runtimes", icon: "Monitor", navKey: "runtimes" },
   docs: { segment: "docs", icon: "FileText", navKey: "docs" },
   skills: { segment: "skills", icon: "BookOpenText", navKey: "skills" },

@@ -1,0 +1,66 @@
+"use client";
+
+import {
+  useRef,
+  type ReactNode,
+  type RefObject,
+  type UIEventHandler,
+} from "react";
+import { cn } from "@multica/ui/lib/utils";
+
+/** Matches collab-board-style-guide §10 — body scroll cap, header stays put. */
+export const BOARD_TABLE_BODY_MAX_CLASS = "max-h-[min(620px,62vh)]";
+
+export function BoardTableScroll({
+  tableClassName,
+  colGroup,
+  headerRow,
+  children,
+  bodyRef,
+  footer,
+}: {
+  tableClassName: string;
+  colGroup: ReactNode;
+  headerRow: ReactNode;
+  children: ReactNode;
+  bodyRef?: RefObject<HTMLDivElement | null>;
+  footer?: ReactNode;
+}) {
+  const headerScrollRef = useRef<HTMLDivElement>(null);
+
+  const onBodyScroll: UIEventHandler<HTMLDivElement> = (event) => {
+    const left = event.currentTarget.scrollLeft;
+    if (headerScrollRef.current && headerScrollRef.current.scrollLeft !== left) {
+      headerScrollRef.current.scrollLeft = left;
+    }
+  };
+
+  const tableClass = cn("w-full table-fixed border-collapse text-caption", tableClassName);
+
+  return (
+    <div className={cn("flex flex-col overflow-hidden", BOARD_TABLE_BODY_MAX_CLASS)}>
+      <div
+        ref={headerScrollRef}
+        className="shrink-0 overflow-x-auto overflow-y-hidden border-b bg-card text-muted-foreground shadow-[0_1px_0_0_var(--border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        <table className={tableClass}>
+          {colGroup}
+          <thead>
+            <tr>{headerRow}</tr>
+          </thead>
+        </table>
+      </div>
+      <div
+        ref={bodyRef}
+        className="min-h-0 flex-1 overflow-auto"
+        onScroll={onBodyScroll}
+      >
+        <table className={tableClass}>
+          {colGroup}
+          <tbody>{children}</tbody>
+        </table>
+        {footer}
+      </div>
+    </div>
+  );
+}

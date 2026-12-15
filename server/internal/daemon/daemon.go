@@ -34,6 +34,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 	"github.com/multica-ai/multica/server/internal/daemon/localenv"
 	"github.com/multica-ai/multica/server/internal/daemon/repocache"
+	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/selfexec"
 	"github.com/multica-ai/multica/server/internal/util"
 	"github.com/multica-ai/multica/server/pkg/agent"
@@ -41,6 +42,7 @@ import (
 	"github.com/multica-ai/multica/server/pkg/httptransport"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/redact"
+	wire "github.com/multica-ai/multica/server/pkg/relayprotocol"
 	"github.com/multica-ai/multica/server/pkg/skillbundle"
 	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
@@ -440,6 +442,9 @@ type workspaceState struct {
 	taskRepoSparsePaths      map[string]map[string][]string // taskID -> repo URL -> sparse paths
 	settings                 json.RawMessage                // workspace settings (JSONB)
 	repoRefreshMu            contextLock
+	relayGitTokens           map[string]map[string]string
+	// relayGitUpstreams: taskID -> proxied repo URL -> configured code-host URL
+	relayGitUpstreams map[string]map[string]string
 	// coAuthorPublishMu serializes publication of the Co-authored-by verdict
 	// for this workspace. Unlike the fields above it is NOT guarded by
 	// Daemon.mu: it exists precisely so the verdict can be read and written as
@@ -526,13 +531,19 @@ type repoCacheBackend interface {
 
 // Daemon is the local agent runtime that polls for and executes tasks.
 type Daemon struct {
-	cfg        Config
-	client     *Client
-	repoCache  repoCacheBackend
-	skillCache *SkillBundleCache
+	personal         *personalProvider
+	cfg              Config
+	client           *Client
+	repoCache        repoCacheBackend
+	skillCache       *SkillBundleCache
 	warmPool         *agent.WarmSessionPool
 	larkCLIInstaller *larkCLIInstaller
 	logger           *slog.Logger
+
+	// userLogin is the profile's `multica login` token. Once the daemon has
+	// traded it for a daemon credential the client uses that instead, so
+	// revoking this token does not take the daemon down.
+	userLogin string
 
 	// gitCALastErr is the last applyGitCACerts failure, so a persistent one
 	// (e.g. on Windows) is logged once rather than on every repo refresh.
@@ -779,6 +790,9 @@ type Daemon struct {
 	// queued_update.go. Guarded by queuedUpdateMu.
 	queuedUpdateMu sync.Mutex
 	queuedUpdate   *queuedServerUpdate
+	// serverCLIUpdate is the self-hosted server build this daemon could move to,
+	// nil when it already runs it. Written by noteServerCLI.
+	serverCLIUpdate atomic.Pointer[cli.ServerCLIRelease]
 	// activeTasks is the ownership-safe count of tasks currently in handleTask.
 	// It deliberately includes preparation and local-directory waiters because
 	// restart/update barriers must not kill any claimed task.
@@ -958,6 +972,7 @@ func New(cfg Config, logger *slog.Logger) *Daemon {
 		wsRPC:                       newWSRPCClient(wsRPCResponseGrace),
 		environments:                newEnvironmentService(cfg, client, environmentIgnoreCommands(cfg.Agents), logger),
 	}
+	repoCache.SetRemoteAuth(d.lookupRepoGitAuth)
 	d.activeEnvRootsCond = sync.NewCond(&d.activeEnvRootsMu)
 	d.activeStoresCond = sync.NewCond(&d.activeStoresMu)
 	// Seed the copy-on-write availability set from the startup probe. Callers
@@ -2235,6 +2250,10 @@ func (d *Daemon) RunWithHealthListener(ctx context.Context, healthLn net.Listene
 
 func (d *Daemon) run(ctx context.Context, healthLn net.Listener) error {
 	var err error
+	d.personal, err = loadPersonalProvider(d.cfg.ServerBaseURL)
+	if err != nil {
+		d.logger.Warn("personal queries disabled: check verified HTTPS origin and protected provider installation")
+	}
 	// Wrap context so handleUpdate can cancel the daemon for restart.
 	ctx, cancel := context.WithCancel(ctx)
 	d.cancelFunc = cancel
@@ -2403,6 +2422,7 @@ func (d *Daemon) resolveAuth() error {
 		d.logger.Warn("not authenticated — run " + loginHint + " to authenticate, then restart the daemon")
 		return fmt.Errorf("not authenticated: run %s first", loginHint)
 	}
+	d.userLogin = cfg.Token
 	d.client.SetToken(cfg.Token)
 	d.logger.Info("authenticated")
 	d.logger.Debug("auth token loaded", "profile", d.cfg.Profile, "token_len", len(cfg.Token))
@@ -3556,6 +3576,11 @@ func (d *Daemon) resolveWorkspaceRepoURL(workspaceID, repoURL string) string {
 	if _, allowed := ws.taskRepoURLs[repoURL]; allowed {
 		return repoURL
 	}
+	for _, tokens := range ws.relayGitTokens {
+		if tokens[repoURL] != "" {
+			return repoURL
+		}
+	}
 	identity := repoIdentity(repoURL)
 	if registeredURL := repoURLForIdentity(ws.allowedRepoURLs, identity); registeredURL != "" {
 		return registeredURL
@@ -3586,11 +3611,11 @@ func repoURLForIdentity[V any](repos map[string]V, identity string) string {
 // stale while the caller runs git and filesystem work on each repo in turn,
 // which is exactly the window in which a workspace can re-attach one.
 //
-// It mirrors resolveWorkspaceRepoURL by unioning both sources: allowedRepoURLs
+// It mirrors resolveWorkspaceRepoURL by unioning its sources: allowedRepoURLs
 // (workspace-level bindings) and taskRepoURLs (project repos the server
-// surfaced through a task claim, which never appear in GetWorkspaceRepos).
-// Missing the second set would make the GC evict repos that tasks actively
-// check out.
+// surfaced through a task claim, which never appear in GetWorkspaceRepos),
+// plus the proxied URLs of running tasks. Missing either task set would make
+// the GC evict repos that tasks actively check out.
 //
 // Read from in-memory state on purpose. The alternative — asking the server
 // for each workspace's repo list during GC — would make a transient API
@@ -3616,6 +3641,13 @@ func (d *Daemon) repoBarePathIsLive(barePath string) bool {
 		for url := range ws.taskRepoURLs {
 			if matches(url) {
 				return true
+			}
+		}
+		for _, tokens := range ws.relayGitTokens {
+			for url := range tokens {
+				if matches(url) {
+					return true
+				}
 			}
 		}
 	}
@@ -3917,6 +3949,32 @@ func (d *Daemon) clearTaskRepoRefs(workspaceID, taskID string) {
 // cleanup and surface as an unrelated "directory not empty" failure.
 func (d *Daemon) waitBackgroundSyncs() {
 	d.bgSyncs.Wait()
+}
+
+// lookupRepoGitAuth asks the server for the code-host credential of one
+// repository. A 404 means the host is not connected, so git keeps the
+// machine credentials. The returned value is a secret and is not logged.
+func (d *Daemon) lookupRepoGitAuth(ctx context.Context, workspaceID, repoURL string) (string, error) {
+	if d == nil || d.client == nil {
+		return "", nil
+	}
+	if taskID := wire.GitTaskID(repoURL); taskID != "" {
+		token := d.relayGitToken(workspaceID, taskID, repoURL)
+		if token == "" {
+			return "", ErrRepoNotConfigured
+		}
+		return "Bearer " + token, nil
+	}
+	cred, err := d.client.RepoGitCredential(ctx, workspaceID, repoURL)
+	if err != nil {
+		var reqErr *requestError
+		if errors.As(err, &reqErr) && reqErr.StatusCode == http.StatusNotFound {
+			return "", nil
+		}
+		d.logger.Warn("repo credential lookup failed", "workspace_id", workspaceID, "url", repoURL, "error", err)
+		return "", err
+	}
+	return strings.TrimSpace(cred.Authorization), nil
 }
 
 func (d *Daemon) syncWorkspaceRepos(workspaceID string, repos []RepoData) {
@@ -4510,7 +4568,15 @@ func (d *Daemon) ensureRepoReady(ctx context.Context, workspaceID, repoURL strin
 		return registeredURL, nil
 	}
 
-	syncErr := d.syncWorkspaceReposContext(ctx, workspaceID, resp.Repos)
+	reposToSync := resp.Repos
+	// Relay Git and other task-scoped URLs are not listed in the daemon's
+	// workspace repo payload (GitLab entries are filtered server-side). The
+	// checkout path must still clone the resolved URL the task registered.
+	if registeredURL != "" && !workspaceRepoListIncludes(reposToSync, registeredURL) {
+		reposToSync = append(reposToSync, RepoData{URL: registeredURL})
+	}
+
+	syncErr := d.syncWorkspaceReposContext(ctx, workspaceID, reposToSync)
 	if err := ctx.Err(); err != nil {
 		return "", context.Cause(ctx)
 	}
@@ -4524,6 +4590,19 @@ func (d *Daemon) ensureRepoReady(ctx context.Context, workspaceID, repoURL strin
 	}
 
 	return "", fmt.Errorf("repo is configured but not synced")
+}
+
+func workspaceRepoListIncludes(repos []RepoData, url string) bool {
+	want := strings.TrimSpace(url)
+	if want == "" {
+		return false
+	}
+	for _, repo := range repos {
+		if strings.TrimSpace(repo.URL) == want {
+			return true
+		}
+	}
+	return false
 }
 
 // DefaultTokenRenewalInterval is how often the daemon asks the server to
@@ -4551,8 +4630,13 @@ const DefaultTokenRenewalInterval = 3 * 24 * time.Hour
 // before creating their first workspace, and workspaceSyncLoop will
 // register runtimes once one appears.
 func (d *Daemon) preflightAuth(ctx context.Context) error {
+	d.adoptDaemonCredential(ctx)
 	d.tryRenewToken(ctx)
 	err := d.syncWorkspacesFromAPI(ctx, false)
+	if err != nil && d.recoverRejectedDaemonCredential(ctx, err) {
+		d.tryRenewToken(ctx)
+		err = d.syncWorkspacesFromAPI(ctx, false)
+	}
 	if d.startupMayProceedWithoutRuntimes(err) {
 		d.logger.Warn("starting with no runtimes registered: an automatic DSH runtime profile install is still running; " +
 			"the runtime registers when it finishes")
@@ -4638,6 +4722,9 @@ func (d *Daemon) tokenRenewalLoop(ctx context.Context) {
 // handle them. Failures are debug-level except for 401, which gets a
 // user-actionable warning.
 func (d *Daemon) tryRenewToken(ctx context.Context) {
+	if d.usingDaemonCredential() {
+		return
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
@@ -5200,6 +5287,15 @@ func (d *Daemon) handlePendingWorkHint(runtimeID, kind string) {
 		return
 	}
 
+	// Directory listings answer someone typing a path, and are claimed the
+	// same way.
+	if kind == protocol.PendingWorkKindDirectoryListing {
+		if ctx := d.recoveryContext(); ctx.Err() == nil {
+			d.claimDirectoryListings(ctx, runtimeID)
+		}
+		return
+	}
+
 	d.pendingWorkMu.Lock()
 	if d.pendingWorkInflight == nil {
 		d.pendingWorkInflight = make(map[string]struct{})
@@ -5715,6 +5811,12 @@ func (d *Daemon) tryBeginServerUpdate(ctx context.Context) serverUpdateAcquireRe
 // the restart — extracted so the server-triggered path (handleUpdate) and the
 // auto-update poller (autoUpdateLoop) share the exact same execution body.
 func (d *Daemon) runUpdate(targetVersion string) (string, error) {
+	// A self-hosted server ships its own CLI. Homebrew and the public release
+	// would replace it with the official build.
+	if d.usesServerCLI() {
+		d.logger.Info("updating CLI from the server...", "target_version", targetVersion)
+		return d.updateFromServer()
+	}
 	if cli.IsBrewInstall() {
 		d.logger.Info("updating CLI via Homebrew...")
 		out, err := cli.UpdateViaBrew()
@@ -7744,6 +7846,23 @@ func gateResumeToReachableSession(task *Task, taskCtx *execenv.TaskContextForEnv
 	return reachable
 }
 
+// gateResumeForTaskScopedRelayMCP drops provider session resume when the claim
+// carries per-task relay MCP broker credentials. A resumed DSH/HTTP MCP client
+// would otherwise keep Authorization for a completed task row and every tool
+// call would fail with broker 403.
+func gateResumeForTaskScopedRelayMCP(task *Task, taskCtx *execenv.TaskContextForEnv, mcpConfig json.RawMessage, taskLog *slog.Logger) {
+	if task.PriorSessionID == "" || !relay.ConfigIncludesBrokerMCP(mcpConfig) {
+		return
+	}
+	taskLog.Info("dropping prior session: relay MCP credentials are scoped to one task row",
+		"session_id", task.PriorSessionID,
+	)
+	task.PriorSessionID = ""
+	taskCtx.PriorSessionResumed = false
+	taskCtx.PriorSessionResumeUnavailable = true
+	task.PriorSessionResumeUnavailable = true
+}
+
 func providerUsesPiSessionFile(provider string) bool {
 	if provider == "pi" {
 		return true
@@ -8873,7 +8992,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// in the per-workspace allowlist and the local cache, otherwise
 	// `multica repo checkout` would reject project-only URLs that aren't also
 	// bound at the workspace level.
-	d.registerTaskRepos(task.WorkspaceID, task.ID, task.Repos)
+	releaseRelayGit := d.registerRelayGit(&task)
+	defer releaseRelayGit()
+	d.registerTaskRepos(task.WorkspaceID, task.ID, directTaskRepos(task.Repos, task.RelayGitTokens))
 	defer d.clearTaskRepoRefs(task.WorkspaceID, task.ID)
 
 	entry, ok := d.agents()[provider]
@@ -9800,6 +9921,12 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	if resumeReachable {
 		gateCodexResumeToRolloutPresence(&task, &taskCtx, provider, env.CodexHome, taskLog)
 	}
+	if resumeReachable && task.PriorSessionID != "" {
+		gateResumeForTaskScopedRelayMCP(&task, &taskCtx, effectiveMcpConfig, taskLog)
+		if task.PriorSessionID == "" {
+			resumeReachable = false
+		}
+	}
 
 	// Build the runtime brief and inject it into the provider-specific
 	// instruction file when supported.
@@ -9869,7 +9996,8 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		agentEnv["MULTICA_AUTOPILOT_ID"] = task.AutopilotID
 	}
 	var daemonManagedEnvKeys []string
-	if ghToken, botMode := d.resolveTaskManagedGitHubToken(ctx, task); ghToken != "" {
+	ghToken, botMode := d.resolveTaskManagedGitHubToken(ctx, task)
+	if ghToken != "" {
 		agentEnv["GH_TOKEN"] = ghToken
 		daemonManagedEnvKeys = append(daemonManagedEnvKeys, "GH_TOKEN")
 	} else if botMode && isCrossUserTask(task.InitiatorID, task.AccountableUserID, task.RuntimeOwnerID) {
@@ -9944,6 +10072,10 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		agentCustomEnv = task.Agent.CustomEnv
 	}
 	layerCustomEnvAndHermesHome(agentEnv, agentCustomEnv, env.HermesHome, d.logger)
+	if !botMode {
+		applyCommitIdentityEnv(agentEnv, task)
+	}
+	relayConfigKeys := applyRelayGitEnv(agentEnv, task.RelayGitTokens)
 	// Inject Lark auth sidecar env vars AFTER custom_env so agent settings
 	// cannot override the loopback proxy address, ephemeral CA, or token.
 	if larkSidecar != nil {
@@ -9981,6 +10113,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			return TaskResult{}, fmt.Errorf("exclude runtime files from git: %w", err)
 		}
 	}
+	execenv.FoldGitConfigEnv(agentEnv, os.Environ())
 	if provider == "reasonix" {
 		reasonixStateHome, err := prepareReasonixTaskStateHome(d.cfg.Profile, task.RuntimeID, task.AgentID)
 		if err != nil {
@@ -9995,8 +10128,19 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		}
 		agentEnv["MULTICA_DSH_SESSION_ROOT"] = dshSessionRoot
 		agentEnv["DSH_TELEMETRY_DISABLED"] = "1"
+		if env != nil && env.RootDir != "" && task.WorkspaceID != "" {
+			patch, err := writeDshSandboxPatch(env.RootDir, filepath.Join(d.cfg.WorkspacesRoot, ".repos", task.WorkspaceID))
+			if err != nil {
+				return TaskResult{}, fmt.Errorf("prepare dsh sandbox patch: %w", err)
+			}
+			agentEnv[agent.DshPatchEnv] = patch
+		}
 	}
 	taskWarmPool := selectTaskWarmPool(d.warmPool, usesCustomProfileCommand, env.LocalWorktree != nil, larkSidecar != nil)
+	// A running relay task owns its Git authorization environment for exactly one process lifetime.
+	if len(relayConfigKeys) > 0 {
+		taskWarmPool = nil
+	}
 	codexShellEnv := agentEnv
 	if provider == "codex" && taskWarmPool != nil {
 		// Ensure Codex's managed shell_environment_policy allowlist permits
@@ -10008,7 +10152,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		}
 		codexShellEnv[agent.TaskEnvFileEnv] = "1"
 	}
-	if err := configureCodexTaskShellEnvironment(provider, env.CodexHome, os.Environ(), codexShellEnv, agentCustomEnv, d.logger, daemonManagedEnvKeys...); err != nil {
+	if err := configureCodexTaskShellEnvironment(provider, env.CodexHome, os.Environ(), codexShellEnv, agentCustomEnv, d.logger, append(daemonManagedEnvKeys, relayConfigKeys...)...); err != nil {
 		return TaskResult{}, err
 	}
 	// The overlay is authoritative once built, so nothing on the command line
@@ -10258,6 +10402,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		AgentGitIdentityMode: task.AgentGitIdentityMode,
 		GitHubBotName:        task.GitHubBotName,
 		GitHubBotEmail:       task.GitHubBotEmail,
+		Committer:            taskCommitIdentity(task),
 	})
 	defer d.clearActiveRepoCheckoutTask(agentToken)
 	defer d.environments.trackTask(env.RootDir, localenv.Task{

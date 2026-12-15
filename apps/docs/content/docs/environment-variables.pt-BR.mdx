@@ -70,6 +70,10 @@ A adição de chaves de dados protegidas por KMS, rotação, rollout e rollback 
 
 | Variável | Padrão | Descrição |
 |---|---|---|
+| `MULTICA_AUTH_MODE` | `email` | Seleciona códigos por e-mail (`email`) ou senhas para membros existentes (`password`). |
+| `MULTICA_ALLOW_NEW_HANDLES` | `false` | Permite novos cadastros com nome de usuário no modo de senha. |
+| `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN` | `false` | Permite login com a senha do aplicativo na origem HTTP exata configurada. |
+| `MULTICA_HTTP_PASSWORD_ORIGIN` | — | Origem HTTP adicional opcional com outro nome de host. Requer `FRONTEND_ORIGIN` em HTTPS e `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. |
 | `FRONTEND_ORIGIN` | vazio | Origem do frontend acessada pelos usuários; usada para CORS, cookies e links de convite |
 | `MULTICA_APP_URL` | recai em `FRONTEND_ORIGIN` | URL web acessível pelo usuário; usada pelo login da CLI e links de vinculação de conta |
 | `MULTICA_PUBLIC_URL` | vazio | URL pública da API; usada para URLs de webhook e instruções de conexão de runtimes |
@@ -127,6 +131,7 @@ O SMTP tem prioridade sobre o Resend sempre que `SMTP_HOST` não estiver vazio.
 | `ALLOW_SIGNUP` | `true` | Define se novas contas podem ser criadas quando nenhuma lista de permissão está configurada |
 | `ALLOWED_EMAILS` | vazio | Endereços de e-mail completos permitidos para cadastro, separados por vírgula |
 | `ALLOWED_EMAIL_DOMAINS` | vazio | Domínios de e-mail permitidos para cadastro, separados por vírgula |
+| `MULTICA_MEMBER_CODE_DOMAINS` | vazio | Domínios de e-mail exatos que podem receber e usar códigos no modo `password-email`, separados por vírgulas. Se estiver vazio, todos os endereços elegíveis podem usar códigos. |
 | `DISABLE_WORKSPACE_CREATION` | `false` | Impede todos os usuários de criarem espaços de trabalho; sem exceção para `owner`/`admin` |
 | `WORKSPACE_CREATION_ALLOWED_EMAILS` | vazio | Endereços de e-mail completos autorizados a criar espaços de trabalho, separados por vírgula. Quando definida, todos os demais usuários recebem 403. `DISABLE_WORKSPACE_CREATION=true` tem precedência. Não concede acesso a outros espaços de trabalho |
 | `ACCESS_ALLOWED_EMAILS` | vazio | Contas autorizadas a entrar e chamar a API, separadas por vírgula: endereços exatos (`alice@example.com`) ou domínios inteiros (`*@example.com`). Quando definida, todos os demais recebem 403, incluindo contas existentes e usuários convidados. Uma entrada inválida impede o backend de iniciar |

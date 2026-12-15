@@ -2412,10 +2412,10 @@ func (q *Queries) CreateAgentBuilder(ctx context.Context, arg CreateAgentBuilder
 
 const createAgentTask = `-- name: CreateAgentTask :one
 WITH enqueue_agent AS MATERIALIZED (
-    SELECT a.id, COALESCE(a.runtime_id, $28::uuid) AS runtime_id
+    SELECT a.id, COALESCE(a.runtime_id, $29::uuid) AS runtime_id
     FROM agent a
     WHERE a.id = $1
-      AND lock_task_owner_rows(a.id, $2, COALESCE(a.runtime_id, $28::uuid))
+      AND lock_task_owner_rows(a.id, $2, COALESCE(a.runtime_id, $29::uuid))
     FOR KEY SHARE OF a
 )
 INSERT INTO agent_task_queue (
@@ -2423,7 +2423,7 @@ INSERT INTO agent_task_queue (
     coalesced_comment_ids, trigger_summary, force_fresh_session, is_leader_task, handoff_note,
     squad_id, usage_squad_id, context, originator_user_id, accountable_user_id, runtime_mcp_overlay, runtime_connected_apps,
     originator_source, delegated_from_task_id, rule_version_id, rerun_of_task_id, trigger_evidence_kind, trigger_evidence_ref_id,
-    workflow_step, fire_at, id
+    workflow_step, fire_at, id, initiator_user_id
 )
 SELECT
     $1, enqueue_agent.runtime_id, $2,
@@ -2462,7 +2462,8 @@ SELECT
     -- The issue's status as this task is queued: the workflow step it works on (MUL-7420).
     COALESCE($26::text, (SELECT i.status FROM issue i WHERE i.id = $2)),
     $3,
-    COALESCE($27::uuid, gen_random_uuid())
+    COALESCE($27::uuid, gen_random_uuid()),
+    $28
 FROM enqueue_agent
 RETURNING id, agent_id, issue_id, status, priority, dispatched_at, started_at, completed_at, result, error, created_at, context, runtime_id, session_id, work_dir, trigger_comment_id, chat_session_id, autopilot_run_id, attempt, max_attempts, parent_task_id, failure_reason, trigger_summary, force_fresh_session, is_leader_task, wait_reason, initiator_user_id, handoff_note, prepare_lease_expires_at, squad_id, runtime_mcp_overlay, escalation_for_task_id, fire_at, originator_user_id, runtime_connected_apps, coalesced_comment_ids, delivered_comment_ids, chat_input_task_id, chat_finalize_deferred_at, originator_source, delegated_from_task_id, retry_of_task_id, rerun_of_task_id, rule_version_id, trigger_evidence_kind, trigger_evidence_ref_id, accountable_user_id, session_rollout_missing, retired_session_id, quick_actions_disabled, regenerate_quick_actions_for, branch_name, durable_work_dir, channel_context_revision, comment_thread_id, cancelled_by_type, cancelled_by_id, cancelled_by_name, issue_snapshot, workflow_step, usage_squad_id, doc_id, doc_thread_id, doc_comment_id, transcript_purged_at, transcript_purged_by, first_dispatched_at
 `
@@ -2495,6 +2496,7 @@ type CreateAgentTaskParams struct {
 	TriggerEvidenceRefID    pgtype.UUID        `json:"trigger_evidence_ref_id"`
 	WorkflowStep            pgtype.Text        `json:"workflow_step"`
 	ID                      pgtype.UUID        `json:"id"`
+	InitiatorUserID         pgtype.UUID        `json:"initiator_user_id"`
 	RuntimeID               pgtype.UUID        `json:"runtime_id"`
 }
 
@@ -2551,6 +2553,7 @@ func (q *Queries) CreateAgentTask(ctx context.Context, arg CreateAgentTaskParams
 		arg.TriggerEvidenceRefID,
 		arg.WorkflowStep,
 		arg.ID,
+		arg.InitiatorUserID,
 		arg.RuntimeID,
 	)
 	var i AgentTaskQueue
@@ -2813,14 +2816,14 @@ const createManualQuickCreateRetryTask = `-- name: CreateManualQuickCreateRetryT
 INSERT INTO agent_task_queue (
     agent_id, runtime_id, status, priority, context,
     force_fresh_session, is_leader_task, squad_id, usage_squad_id,
-    originator_user_id, accountable_user_id,
+    originator_user_id, accountable_user_id, initiator_user_id,
     runtime_mcp_overlay, runtime_connected_apps,
     originator_source, rerun_of_task_id, id
 )
 SELECT
     p.agent_id, COALESCE(a.runtime_id, p.runtime_id), 'queued', p.priority, p.context,
     TRUE, p.is_leader_task, p.squad_id, p.usage_squad_id,
-    $1, $1,
+    $1, $1, $1,
     $2, $3,
     'direct_human', p.id, $4
 FROM agent_task_queue p
@@ -2945,7 +2948,7 @@ INSERT INTO agent_task_queue (
     agent_id, runtime_id, issue_id, status, priority, context, usage_squad_id, originator_user_id,
     accountable_user_id, runtime_mcp_overlay, runtime_connected_apps,
     originator_source, trigger_evidence_kind, trigger_evidence_ref_id,
-    id
+    initiator_user_id, id
 )
 SELECT
     $1, enqueue_agent.runtime_id, NULL, 'queued', $2, $3,
@@ -2957,6 +2960,8 @@ SELECT
     $9,
     $10,
     $11,
+    -- The requester's own action starts the run, so it runs on their credentials.
+    CASE WHEN $9::text = 'direct_human' THEN $5::uuid END,
     COALESCE($12::uuid, gen_random_uuid())
 FROM enqueue_agent
 RETURNING id, agent_id, issue_id, status, priority, dispatched_at, started_at, completed_at, result, error, created_at, context, runtime_id, session_id, work_dir, trigger_comment_id, chat_session_id, autopilot_run_id, attempt, max_attempts, parent_task_id, failure_reason, trigger_summary, force_fresh_session, is_leader_task, wait_reason, initiator_user_id, handoff_note, prepare_lease_expires_at, squad_id, runtime_mcp_overlay, escalation_for_task_id, fire_at, originator_user_id, runtime_connected_apps, coalesced_comment_ids, delivered_comment_ids, chat_input_task_id, chat_finalize_deferred_at, originator_source, delegated_from_task_id, retry_of_task_id, rerun_of_task_id, rule_version_id, trigger_evidence_kind, trigger_evidence_ref_id, accountable_user_id, session_rollout_missing, retired_session_id, quick_actions_disabled, regenerate_quick_actions_for, branch_name, durable_work_dir, channel_context_revision, comment_thread_id, cancelled_by_type, cancelled_by_id, cancelled_by_name, issue_snapshot, workflow_step, usage_squad_id, doc_id, doc_thread_id, doc_comment_id, transcript_purged_at, transcript_purged_by, first_dispatched_at
@@ -3088,7 +3093,7 @@ INSERT INTO agent_task_queue (
     originator_source, delegated_from_task_id, rule_version_id,
     trigger_evidence_kind, trigger_evidence_ref_id, retry_of_task_id,
     chat_input_task_id, fire_at,
-    channel_context_revision, handoff_note, workflow_step, id
+    channel_context_revision, handoff_note, workflow_step, initiator_user_id, id
 )
 SELECT
     p.agent_id, COALESCE(a.runtime_id, p.runtime_id), p.issue_id, p.chat_session_id, p.autopilot_run_id,
@@ -3118,6 +3123,8 @@ SELECT
     CASE WHEN p.context->>'wakeup_id' IS NOT NULL OR p.workflow_step IS NOT NULL THEN p.handoff_note END,
     -- A retry continues its parent's work, so it keeps the parent's step (MUL-7420).
     p.workflow_step,
+    -- and runs on the same member's personal credentials.
+    p.initiator_user_id,
     -- Named new_task_id, not id: $1 above is the PARENT task's id.
     COALESCE($6::uuid, gen_random_uuid())
 FROM agent_task_queue p
@@ -8033,18 +8040,19 @@ SET coalesced_comment_ids = (
     -- level. accountable comes from the resolved Result (finalizeAttribution already
     -- guaranteed originator ⟹ accountable == originator; the cross-column CHECK backs it).
     originator_user_id = $4::uuid,
-    accountable_user_id = $5::uuid,
-    originator_source = $6,
-    delegated_from_task_id = $7::uuid,
-    rule_version_id = $8::uuid,
-    trigger_evidence_kind = $9,
-    trigger_evidence_ref_id = $10::uuid,
-    runtime_mcp_overlay = $11,
-    runtime_connected_apps = $12
+    initiator_user_id = $5::uuid,
+    accountable_user_id = $6::uuid,
+    originator_source = $7,
+    delegated_from_task_id = $8::uuid,
+    rule_version_id = $9::uuid,
+    trigger_evidence_kind = $10,
+    trigger_evidence_ref_id = $11::uuid,
+    runtime_mcp_overlay = $12,
+    runtime_connected_apps = $13
 WHERE id = (
     SELECT t.id FROM agent_task_queue t
-    WHERE t.context->>'wakeup_id' IS NULL AND t.issue_id = $13
-      AND t.agent_id = $14
+    WHERE t.context->>'wakeup_id' IS NULL AND t.issue_id = $14
+      AND t.agent_id = $15
       -- An unclaimed generic turn can become a leader turn. Never overwrite
       -- a worker obligation or a different squad's leader context.
       AND (
@@ -8063,8 +8071,8 @@ WHERE id = (
       -- into it would give a new-HEAD comment old-HEAD review coverage. Empty/
       -- absent head_sha (no linked PR) matches any task, preserving coalescing.
       AND (
-          COALESCE($15::text, '') = ''
-          OR t.context->>'head_sha' = $15::text
+          COALESCE($16::text, '') = ''
+          OR t.context->>'head_sha' = $16::text
       )
     ORDER BY t.created_at DESC
     LIMIT 1
@@ -8078,6 +8086,7 @@ type MergeCommentIntoPendingTaskParams struct {
 	NewLeaderSquadID        pgtype.UUID `json:"new_leader_squad_id"`
 	NewTriggerSummary       pgtype.Text `json:"new_trigger_summary"`
 	NewOriginatorUserID     pgtype.UUID `json:"new_originator_user_id"`
+	NewInitiatorUserID      pgtype.UUID `json:"new_initiator_user_id"`
 	NewAccountableUserID    pgtype.UUID `json:"new_accountable_user_id"`
 	NewOriginatorSource     pgtype.Text `json:"new_originator_source"`
 	NewDelegatedFromTaskID  pgtype.UUID `json:"new_delegated_from_task_id"`
@@ -8139,6 +8148,7 @@ func (q *Queries) MergeCommentIntoPendingTask(ctx context.Context, arg MergeComm
 		arg.NewLeaderSquadID,
 		arg.NewTriggerSummary,
 		arg.NewOriginatorUserID,
+		arg.NewInitiatorUserID,
 		arg.NewAccountableUserID,
 		arg.NewOriginatorSource,
 		arg.NewDelegatedFromTaskID,

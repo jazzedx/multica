@@ -1,0 +1,312 @@
+package handler
+
+import (
+	"compress/gzip"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"github.com/go-chi/chi/v5"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/projectaccess"
+	"github.com/multica-ai/multica/server/internal/service"
+	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const relayGitIssuer = "multica-workspace-relay-git"
+
+type relayGitClaims struct {
+	Run        poissonRun `json:"run"`
+	Connection string     `json:"connection"`
+	Relay      string     `json:"relay"`
+	Repository string     `json:"repository"`
+	Project    string     `json:"project"`
+	jwt.RegisteredClaims
+}
+
+func relayGitKey() ([]byte, error) {
+	secret := auth.JWTSecret()
+	if err := auth.ValidateJWTSecret(string(secret)); err != nil {
+		return nil, err
+	}
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(relayGitIssuer))
+	return mac.Sum(nil), nil
+}
+
+// boundGitRepo resolves a repository URL to its configured code host and the
+// host-relative repository path served under /api/relay/git. Relay-bound
+// connections are forwarded by their station; direct connections with a
+// workspace credential are forwarded by the API itself.
+func boundGitRepo(conns []db.VcsConnection, raw string) (db.VcsConnection, string, bool) {
+	c, path, ok := codeHostRepo(conns, raw)
+	return c, path, ok && proxiedGitConnection(c)
+}
+
+// codeHostRepo resolves a repository URL to its configured code host and the
+// host-relative repository path.
+func codeHostRepo(conns []db.VcsConnection, raw string) (db.VcsConnection, string, bool) {
+	c, ok := matchingCodeHost(conns, raw)
+	if !ok || !relayVCSInstanceURL(c.Provider, c.InstanceUrl, c.RelayID.Valid) || !relayVCSInstanceURL(c.Provider, raw, c.RelayID.Valid) {
+		return c, "", false
+	}
+	target, _ := url.Parse(c.InstanceUrl)
+	repo, _ := url.Parse(raw)
+	path := strings.TrimSuffix(strings.TrimPrefix(repo.Path, strings.TrimRight(target.Path, "/")+"/"), ".git")
+	return c, path, len(path) <= 4096 && relayRepository.MatchString(path)
+}
+
+func proxiedGitConnection(c db.VcsConnection) bool {
+	return relayGitProvider(c.Provider) && (c.RelayID.Valid || c.AuthMode == "fixed" || c.AuthMode == "personal")
+}
+
+func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueue, project claimProjectContext, resp *AgentTaskResponse) error {
+	if len(project.Repos) == 0 {
+		return nil
+	}
+	conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, parseUUID(resp.WorkspaceID))
+	if err != nil {
+		return err
+	}
+	byMode := make(map[string]poissonRun, 2)
+	var retained []RepoData
+	replacements := map[string]string{}
+	for _, repo := range project.Repos {
+		conn, path, ok := boundGitRepo(conns, repo.URL)
+		relayed := conn.RelayID.Valid
+		// A direct repository that cannot be proxied keeps its own URL and the
+		// daemon's direct credential; a relay-bound one is never reachable directly.
+		unproxied := func() {
+			if relayed {
+				replacements[repo.URL] = ""
+			} else {
+				retained = append(retained, repo)
+			}
+		}
+		if !ok || relayed && h.RelaySessions == nil || !relayed && !relayHTTPS(h.cfg.PublicURL) {
+			unproxied()
+			continue
+		}
+		run, checked := byMode[conn.AuthMode]
+		if !checked {
+			run, _ = h.relayGitRun(ctx, task.ID.String(), conn.AuthMode == "personal")
+			byMode[conn.AuthMode] = run
+		}
+		if run.Task == "" || run.Workspace != resp.WorkspaceID || !relayClaimBoundToTask(task, run) {
+			unproxied()
+			continue
+		}
+		if !relayHTTPS(h.cfg.PublicURL) {
+			return errors.New("configure an HTTPS public URL for relay Git")
+		}
+		key, err := relayGitKey()
+		if err != nil {
+			return err
+		}
+		claims := relayGitClaims{Run: run, Connection: conn.ID.String(), Relay: conn.RelayID.String(), Repository: path, Project: project.ProjectID, RegisteredClaims: jwt.RegisteredClaims{Issuer: relayGitIssuer, Audience: jwt.ClaimStrings{relayGitIssuer}, ExpiresAt: jwt.NewNumericDate(time.Now().Add(12 * time.Hour))}}
+		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(key)
+		if err != nil {
+			return err
+		}
+		endpoint, _ := url.Parse(h.cfg.PublicURL)
+		upstream := repo.URL
+		repo.URL = endpoint.JoinPath("api/relay/git", run.Task, conn.ID.String(), path+".git").String()
+		replacements[upstream] = repo.URL
+		retained = append(retained, repo)
+		if resp.RelayGitTokens == nil {
+			resp.RelayGitTokens = map[string]string{}
+		}
+		resp.RelayGitTokens[repo.URL] = token
+		if resp.RelayGitUpstreams == nil {
+			resp.RelayGitUpstreams = map[string]string{}
+		}
+		resp.RelayGitUpstreams[repo.URL] = upstream
+	}
+	// A personal-mode write is performed as the requesting member, so a member
+	// with no bound token cannot push, open or merge anything on that host.
+	// Report it with the claim so the agent stops before committing: a refusal
+	// buried in a git push after the work is done costs a whole run (VTX-91).
+	if run, ok := byMode["personal"]; ok && run.User != "" {
+		resp.CodeHostTokenMissing = h.personalTokenMissing(ctx, conns, project.Repos, run.User)
+	}
+	if len(replacements) > 0 {
+		resources := make([]ProjectResourceData, 0, len(resp.ProjectResources))
+		for _, res := range resp.ProjectResources {
+			if res.ResourceType == "github_repo" {
+				var fields map[string]json.RawMessage
+				var raw string
+				if json.Unmarshal(res.ResourceRef, &fields) == nil && json.Unmarshal(fields["url"], &raw) == nil {
+					if endpoint, bound := replacements[raw]; bound {
+						if endpoint == "" {
+							continue
+						}
+						fields["url"], _ = json.Marshal(endpoint)
+						res.ResourceRef, err = json.Marshal(fields)
+						if err != nil {
+							return err
+						}
+					}
+				}
+			}
+			resources = append(resources, res)
+		}
+		resp.ProjectResources = resources
+	}
+	resp.Repos = retained
+	return nil
+}
+
+func (h *Handler) relayGitRun(ctx context.Context, taskID string, personal bool) (poissonRun, bool) {
+	if personal {
+		return h.relayPersonalPrincipalForBroker(ctx, taskID)
+	}
+	return h.relayMCPTask(ctx, taskID)
+}
+
+func (h *Handler) currentGitProject(ctx context.Context, run poissonRun) (claimProjectContext, error) {
+	ws := parseUUID(run.Workspace)
+	unavailable := errors.New("task Git project unavailable")
+	task, err := h.Queries.GetAgentTask(ctx, parseUUID(run.Task))
+	if err != nil {
+		return claimProjectContext{}, err
+	}
+	agent, err := h.Queries.GetAgent(ctx, parseUUID(run.Agent))
+	if err != nil {
+		return claimProjectContext{}, err
+	}
+	if task.AgentID != agent.ID || agent.WorkspaceID != ws || uuidToString(task.RuntimeID) != run.Runtime || task.DispatchedAt.Time.UnixMicro() != run.Dispatch {
+		return claimProjectContext{}, unavailable
+	}
+	var projectID pgtype.UUID
+	switch {
+	case task.ChatSessionID.Valid:
+		session, err := h.Queries.GetChatSession(ctx, task.ChatSessionID)
+		if err != nil || session.WorkspaceID != ws || session.AgentID != agent.ID || session.Status != "active" {
+			return claimProjectContext{}, unavailable
+		}
+		projectID, err = h.chatRunProjectID(ctx, session, task, agent.OwnerID)
+		if err != nil {
+			return claimProjectContext{}, unavailable
+		}
+	case task.IssueID.Valid:
+		issue, err := h.Queries.GetIssueInWorkspace(ctx, db.GetIssueInWorkspaceParams{ID: task.IssueID, WorkspaceID: ws})
+		if err != nil {
+			return claimProjectContext{}, err
+		}
+		projectID = issue.ProjectID
+		ws = issue.WorkspaceID
+	case task.AutopilotRunID.Valid:
+		apRun, err := h.Queries.GetAutopilotRun(ctx, task.AutopilotRunID)
+		if err != nil {
+			return claimProjectContext{}, err
+		}
+		ap, err := h.Queries.GetAutopilot(ctx, apRun.AutopilotID)
+		if err != nil || ap.WorkspaceID != ws {
+			return claimProjectContext{}, unavailable
+		}
+		projectID = ap.ProjectID
+	default:
+		var qc service.QuickCreateContext
+		if task.DocID.Valid || json.Unmarshal(task.Context, &qc) != nil || qc.Type != service.QuickCreateContextType || qc.WorkspaceID != run.Workspace {
+			return claimProjectContext{}, unavailable
+		}
+		if qc.ProjectID != "" {
+			projectID, err = util.ParseUUID(qc.ProjectID)
+			if err != nil {
+				return claimProjectContext{}, unavailable
+			}
+		}
+	}
+	if !task.ChatSessionID.Valid {
+		hidden, err := projectaccess.ForPrincipals(ctx, h.Queries, ws, projectaccess.RunPrincipals(task, agent.OwnerID)...)
+		if err != nil || !hidden.CanSeeProject(projectID) {
+			return claimProjectContext{}, unavailable
+		}
+	}
+	return h.resolveClaimProjectContext(ctx, projectID, ws)
+}
+
+func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	op, path, media := gitExchange(r, chi.URLParam(r, "*"))
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || len(token) > 4096 || !h.PoissonRequestHTTPS(r) {
+		w.WriteHeader(401)
+		return
+	}
+	key, err := relayGitKey()
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	var claims relayGitClaims
+	_, err = jwt.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) { return key, nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithIssuer(relayGitIssuer), jwt.WithAudience(relayGitIssuer))
+	if err != nil {
+		w.WriteHeader(401)
+		return
+	}
+	if op == "" || claims.Repository != path || claims.Connection != chi.URLParam(r, "connectionId") || claims.Run.Task != chi.URLParam(r, "taskID") {
+		w.WriteHeader(403)
+		return
+	}
+	ctx := r.Context()
+	run, ok := h.relayGitRun(ctx, claims.Run.Task, claims.Run.User != "")
+	if !ok || !relayBrokerPrincipalMatches(claims.Run, run) {
+		w.WriteHeader(403)
+		return
+	}
+	project, err := h.currentGitProject(ctx, run)
+	if err != nil || project.ProjectID != claims.Project {
+		w.WriteHeader(403)
+		return
+	}
+	conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, parseUUID(run.Workspace))
+	if err != nil {
+		w.WriteHeader(503)
+		return
+	}
+	// Git gzips upload-pack requests over 1 KiB; the code host receives the
+	// body without the client's headers, so it must arrive decoded.
+	if r.Method == http.MethodPost {
+		switch strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding"))) {
+		case "", "identity":
+		case "gzip", "x-gzip":
+			decoded, err := gzip.NewReader(r.Body)
+			if err != nil {
+				w.WriteHeader(400)
+				return
+			}
+			defer decoded.Close()
+			r.Body = struct {
+				io.Reader
+				io.Closer
+			}{decoded, r.Body}
+			r.ContentLength = -1
+			r.Header.Del("Content-Encoding")
+		default:
+			w.WriteHeader(http.StatusUnsupportedMediaType)
+			return
+		}
+	}
+	for _, repo := range project.Repos {
+		conn, name, ok := boundGitRepo(conns, repo.URL)
+		if ok && (conn.AuthMode == "personal") == (run.User != "") && name == path && conn.ID.String() == claims.Connection && conn.RelayID.String() == claims.Relay {
+			if conn.RelayID.Valid {
+				h.serveRelayGit(w, r, conn, run.User, op, path, media)
+			} else {
+				h.serveDirectGit(w, r, conn, run.User, op, path, media)
+			}
+			return
+		}
+	}
+	w.WriteHeader(403)
+}

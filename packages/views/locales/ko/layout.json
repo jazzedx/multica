@@ -1,5 +1,8 @@
 {
   "nav": {
+    "overview": "개요",
+    "repositories": "저장소",
+    "servers": "서버",
     "inbox": "인박스",
     "chat": "채팅",
     "my_issues": "내 태스크",
@@ -9,6 +12,7 @@
     "agents": "에이전트",
     "squads": "스쿼드",
     "usage": "분석",
+    "boards": "Collaboration",
     "runtimes": "런타임",
     "skills": "스킬",
     "apps": "앱",
@@ -96,10 +100,14 @@
     "show_fewer_pins": "접기"
   },
   "spaces": {
+    "boards": "보드",
     "work": "작업",
     "team": "팀"
   },
   "rail": {
+    "boards": "보드",
+    "repositories": "저장소",
+    "servers": "서버",
     "label": "앱 탐색",
     "sheet_description": "뷰와 워크스페이스를 전환합니다.",
     "work": "작업",

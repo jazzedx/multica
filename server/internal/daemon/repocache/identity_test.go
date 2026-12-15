@@ -81,6 +81,61 @@ func TestCheckoutIdentityIgnoresSharedCache(t *testing.T) {
 	}
 }
 
+func TestCheckoutIdentityUsesRequester(t *testing.T) {
+	global := identityTestEnvironment(t)
+	if err := os.WriteFile(global, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range checkoutModes {
+		t.Run(mode.name, func(t *testing.T) {
+			f := newExistingCheckoutFixture(t, mode.isolated)
+			polluteCacheIdentity(t, f.cache.Lookup("ws-1", f.source))
+			checkout := func(taskID string, requester CommitIdentity) *WorktreeResult {
+				t.Helper()
+				result, err := f.cache.CreateWorktree(WorktreeParams{WorkspaceID: "ws-1", RepoURL: f.source, WorkDir: f.workDir, AgentName: "Agent", TaskID: taskID, IsolatedGitMetadata: mode.isolated, CommitIdentity: requester})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+			first := checkout(firstTaskID, CommitIdentity{Name: "Requester A", Email: "a@example.com"})
+			assertCommitIdentity(t, first.Path, "Requester A", "a@example.com")
+			// A later task's requester replaces the defaults on reuse.
+			again := checkout(secondTaskID, CommitIdentity{Name: "Requester B", Email: "b@example.com"})
+			assertCommitIdentity(t, again.Path, "Requester B", "b@example.com")
+			// An explicit task-local identity still wins over the requester.
+			scope := "--worktree"
+			if mode.isolated {
+				scope = "--local"
+			}
+			gitIdentityCommand(t, "-C", again.Path, "config", scope, "user.name", "Explicit")
+			gitIdentityCommand(t, "-C", again.Path, "config", scope, "user.email", "explicit@example.com")
+			gitIdentityCommand(t, "-C", again.Path, "config", scope, "author.name", "Explicit")
+			gitIdentityCommand(t, "-C", again.Path, "config", scope, "author.email", "explicit@example.com")
+			gitIdentityCommand(t, "-C", again.Path, "config", scope, "committer.name", "Explicit")
+			gitIdentityCommand(t, "-C", again.Path, "config", scope, "committer.email", "explicit@example.com")
+			assertCommitIdentity(t, again.Path, "Explicit", "explicit@example.com")
+		})
+	}
+}
+
+func TestIsolatedCheckoutDropsEarlierRequester(t *testing.T) {
+	identityTestEnvironment(t)
+	f := newExistingCheckoutFixture(t, true)
+	params := WorktreeParams{WorkspaceID: "ws-1", RepoURL: f.source, WorkDir: f.workDir, AgentName: "Agent", TaskID: firstTaskID, IsolatedGitMetadata: true, CommitIdentity: CommitIdentity{Name: "Requester", Email: "r@example.com"}}
+	result, err := f.cache.CreateWorktree(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCommitIdentity(t, result.Path, "Requester", "r@example.com")
+	params.TaskID = secondTaskID
+	params.CommitIdentity = CommitIdentity{}
+	if _, err := f.cache.CreateWorktree(params); err != nil {
+		t.Fatal(err)
+	}
+	assertCommitIdentity(t, result.Path, "User", "user@example.com")
+}
+
 func TestCheckoutIdentityConcurrentTasksAndOverrides(t *testing.T) {
 	identityTestEnvironment(t)
 	f := newExistingCheckoutFixture(t, false)
@@ -176,7 +231,7 @@ func TestCheckoutIdentityUserConfigAndCoauthor(t *testing.T) {
 			t.Fatalf("conditional user/author identity = %q", got)
 		}
 		body := gitIdentityCommand(t, "-C", result.Path, "log", "-1", "--format=%B")
-		if strings.Contains(body, "Co-authored-by: multica-agent <github@multica.ai>") != enabled {
+		if strings.Contains(body, "Co-authored-by: vertex-agent <dev@vertex-ai>") != enabled {
 			t.Fatalf("coauthor enabled=%v, commit body: %s", enabled, body)
 		}
 	}
@@ -244,7 +299,7 @@ func TestCheckoutIdentityRejectsForeignWorktree(t *testing.T) {
 	f := newExistingCheckoutFixture(t, false)
 	foreign := filepath.Join(t.TempDir(), "foreign")
 	gitIdentityCommand(t, "-C", f.source, "worktree", "add", "-b", "foreign", foreign)
-	err := isolateWorktreeIdentityContext(context.Background(), f.cache.Lookup("ws-1", f.source), foreign, nil)
+	err := isolateWorktreeIdentityContext(context.Background(), f.cache.Lookup("ws-1", f.source), foreign, nil, CommitIdentity{})
 	if err == nil || !strings.Contains(err.Error(), "does not match cache") {
 		t.Fatalf("identity isolation error = %v, want foreign repository rejection", err)
 	}
@@ -409,7 +464,7 @@ func TestCheckoutManagedBotIdentityAndPerWorktreeTrailer(t *testing.T) {
 	if !strings.Contains(msg1, "Co-authored-by: Alice <42+alice@users.noreply.github.com>") {
 		t.Fatalf("wt1 commit message missing triggerer co-author:\n%s", msg1)
 	}
-	if strings.Contains(msg1, "multica-agent <github@multica.ai>") {
+	if strings.Contains(msg1, "vertex-agent <dev@vertex-ai>") {
 		t.Fatalf("wt1 commit message unexpectedly included legacy multica-agent trailer:\n%s", msg1)
 	}
 	if got := gitIdentityCommand(t, "-C", wt1.Path, "config", "--get", "remote.origin.pushurl"); got != "https://github.com/acme/demo.git" {
@@ -522,7 +577,7 @@ func TestCheckoutIsolatedManagedBotRollbackToHost(t *testing.T) {
 	}
 	assertCommitIdentity(t, isoHost.Path, "Host Owner", "host@example.com")
 	msgHost := gitIdentityCommand(t, "-C", isoHost.Path, "log", "-1", "--format=%B")
-	if !strings.Contains(msgHost, "Co-authored-by: multica-agent <github@multica.ai>") {
+	if !strings.Contains(msgHost, "Co-authored-by: vertex-agent <dev@vertex-ai>") {
 		t.Fatalf("expected legacy agent trailer after host rollback, got:\n%s", msgHost)
 	}
 }

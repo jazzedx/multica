@@ -3,22 +3,29 @@
 
 services:
   backend:
-    image: multica-backend:dev
+    image: ${MULTICA_BACKEND_IMAGE:-multica-backend:dev}
+    environment:
+      MULTICA_RELAY_PERSONAL_TARGETS: ${MULTICA_RELAY_PERSONAL_TARGETS:-}
+    # Deployments using MULTICA_POISSON_ACCOUNT_KEY_FILE mount the key read-only
+    # at that container path in their site-specific Compose override.
     build:
       context: .
       dockerfile: Dockerfile
       args:
         VERSION: ${VERSION:-dev}
+        # Runtimes and relays follow the server only when CLI_VERSION equals
+        # VERSION and COMMIT names a real commit.
+        CLI_VERSION: ${CLI_VERSION:-0.16.0}
         COMMIT: ${COMMIT:-unknown}
         DATE: ${DATE:-unknown}
 
   frontend:
-    image: multica-web:dev
+    image: ${MULTICA_WEB_IMAGE:-multica-web:dev}
     build:
       context: .
       dockerfile: Dockerfile.web
       args:
-        NEXT_PUBLIC_APP_VERSION: dev
+        NEXT_PUBLIC_APP_VERSION: ${NEXT_PUBLIC_APP_VERSION:-dev}
 
   collab:
     image: multica-collab:dev

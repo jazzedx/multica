@@ -28,7 +28,7 @@ import {
 } from "@multica/ui/icons";
 import { prefersReducedMotion, useReducedMotion } from "@multica/core/appearance";
 import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
-import { useFeatureEnabled } from "@multica/core/config";
+import { useConfigStore, useFeatureEnabled } from "@multica/core/config";
 import { useCurrentMember } from "@multica/core/permissions";
 import { isImeComposing } from "@multica/core/utils";
 import {
@@ -41,12 +41,16 @@ import { cn } from "@multica/ui/lib/utils";
 import { movedAppsHref, resolveSettingsLocation, settingsHref } from "./settings-navigation";
 import { AppLink, useNavigation } from "../../navigation";
 import { useRestoredScrollRef } from "../../platform/scroll-restoration";
+import { ChangePasswordTab } from "./change-password-tab";
 import { AccountTab } from "./account-tab";
 import { PreferencesTab } from "./preferences-tab";
 import { AppearanceTab } from "./appearance-tab";
+import { IdentityTab } from "./identity-tab";
 import { TokensTab } from "./tokens-tab";
 import { WorkspaceTab } from "./workspace-tab";
 import { MembersTab } from "./members-tab";
+import { ServersSettingsTab } from "./servers-settings-tab";
+import { RelaysTab } from "./relays-tab";
 import { CodeTab } from "./code-tab";
 import { ChannelsTab } from "./channels-tab";
 import { NotificationsTab } from "./notifications-tab";
@@ -132,6 +136,8 @@ const ANCHOR_WAIT_MS = 1500;
 export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
   const { t } = useT("settings");
   const reduceMotion = useReducedMotion();
+  const { t: authText } = useT("auth");
+  const passwordAuth = useConfigStore((state) => state.passwordAuth);
   const workspace = useCurrentWorkspace();
   const workspaceName = workspace?.name ?? t(($) => $.page.workspace_fallback);
   const { role, isLoading: roleLoading } = useCurrentMember(workspace?.id ?? "");
@@ -191,6 +197,8 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
             ...(voiceInputAvailable
               ? [entry("voice-input", t(($) => $.page.tabs.voice_input), Mic, <VoiceInputTab />)]
               : []),
+            ...(passwordAuth ? [entry("change-password", authText(($) => $.member.change), Lock, <ChangePasswordTab />)] : []),
+            entry("poisson-account", t(($) => $.identity.title), KeyRound, <IdentityTab />),
             entry("tokens", t(($) => $.page.tabs.tokens), KeyRound, <TokensTab />),
           ],
         },
@@ -252,9 +260,11 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
           key: "connections",
           label: t(($) => $.page.groups.connections),
           entries: [
+            entry("relays", t(($) => $.relays.title), Server, <RelaysTab />, { adminOnly: true }),
             entry("code", t(($) => $.page.tabs.code), FolderGit2, <CodeTab />, {
               adminOnly: true,
             }),
+            entry("servers", t(($) => $.resources.servers), Server, <ServersSettingsTab />, { adminOnly: true }),
             entry(
               "channels",
               t(($) => $.page.tabs.channels),
@@ -299,7 +309,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
   const allEntries = groups.flatMap((group) =>
     group.subgroups.flatMap((subgroup) => subgroup.entries),
   );
-  const location = resolveSettingsLocation(navigation.searchParams);
+  const location = resolveSettingsLocation(navigation.searchParams, navigation.pathname);
   // Wakeup defaults moved to the issue wakeups list; old links land there.
   const wakeupsMoved = location.tab === "wakeups";
   const wakeupsTarget = wakeupsHref(paths.autopilots());

@@ -48,6 +48,15 @@ func TestBuildDshMCPServersRejectsSSE(t *testing.T) {
 	}
 }
 
+func TestDshLaunchArgsComposesTaskPatch(t *testing.T) {
+	if got := strings.Join(dshLaunchArgs(""), " "); got != "--profile multica --stdio" {
+		t.Fatalf("args without patch = %q", got)
+	}
+	if got := strings.Join(dshLaunchArgs("/task/dsh.patch.yml"), " "); got != "--profile multica --patch /task/dsh.patch.yml --stdio" {
+		t.Fatalf("args with patch = %q", got)
+	}
+}
+
 func TestDshBackendExecuteStreamsProtocol(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fixture")

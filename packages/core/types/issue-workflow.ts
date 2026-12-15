@@ -41,6 +41,13 @@ export interface IssueWorkflowStep {
    * set and nothing defaults to the next column. Agent and squad steps only.
    */
   route_by_instructions?: boolean;
+  /**
+   * The run working an issue at this step may only move it to the next status,
+   * the back status or blocked. People are not bound.
+   */
+  strict?: boolean;
+  /** How many times a run may send one issue to the back status; unset is no limit. */
+  max_returns?: number;
 }
 
 export interface IssueWorkflow {
@@ -157,4 +164,6 @@ export interface SetWorkflowHandoffRequest {
   next_status_key?: string;
   back_status_key?: string;
   route_by_instructions?: boolean;
+  strict?: boolean;
+  max_returns?: number;
 }

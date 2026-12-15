@@ -32,6 +32,7 @@
     "columns": {
       "name": "이름",
       "harness": "CLI",
+      "cli_version": "CLI 버전",
       "agents": "에이전트",
       "workload": "작업량",
       "status": "상태"

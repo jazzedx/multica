@@ -1,0 +1,32 @@
+# Site-specific overlay for vertex-harness.poissonsoft.com (not portable).
+services:
+  backend:
+    networks:
+      default:
+        gw_priority: 1
+      mail: {}
+    extra_hosts:
+      - "${MULTICA_MAIL_HOST_ENTRY:-multica-mail.localhost=host-gateway}"
+    environment:
+      SMTP_FROM_EMAIL: "vertex-ai@vertex-harness.poissonsoft.com"
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""
+      ALLOWED_EMAIL_DOMAINS: &member_domains "poissonsoft.com,hustcad.com"
+      MULTICA_MEMBER_CODE_DOMAINS: *member_domains
+      ACCESS_ALLOWED_EMAILS: "*@poissonsoft.com,*@hustcad.com${MULTICA_PASSWORD_EXCEPTIONS:+,}${MULTICA_PASSWORD_EXCEPTIONS:-}"
+      MULTICA_ALLOW_HTTP_PASSWORD_LOGIN: "false"
+      MULTICA_HTTP_PASSWORD_ORIGIN: ""
+      CORS_ALLOWED_ORIGINS: "${FRONTEND_ORIGIN:-https://vertex-harness.poissonsoft.com}"
+      # Destinations that come from a workspace setting and may receive a
+      # member's Poisson credential. Keys are relay UUIDs or "*" for every
+      # station this deployment registers, so a new workspace needs no entry of
+      # its own. The built-in MCP adapters need no entry at all: a registered
+      # station runs them against the sites its own bundle names (VTX-87).
+      MULTICA_RELAY_PERSONAL_TARGETS: '{"*":["https://gl.poissonsoft.com"]}'
+    volumes:
+      - /data/workspace/multica-private-config/account-key:/run/secrets/multica-poisson-account-key:ro
+
+networks:
+  mail:
+    external: true
+    name: multica_mail

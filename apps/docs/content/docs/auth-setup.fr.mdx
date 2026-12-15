@@ -8,6 +8,40 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 Par défaut, Multica connecte les utilisateurs au moyen de codes de vérification envoyés par e-mail ; Google OAuth peut être ajouté en complément. Les restrictions d'inscription décident uniquement si de nouveaux comptes peuvent être créés — les utilisateurs existants peuvent toujours se reconnecter, sauf si vous configurez aussi une liste d'autorisation d'accès à l'échelle de l'instance avec `ACCESS_ALLOWED_EMAILS`.
 
+## Connexion des membres existants par mot de passe [#member-passwords]
+
+Sur une instance auto-hébergée, définissez `MULTICA_AUTH_MODE=password` et donnez à `FRONTEND_ORIGIN` l’origine HTTPS exacte qu’ouvrent les membres (schéma, hôte et port éventuel). Conservez un `JWT_SECRET` robuste d’au moins 32 caractères et supprimez `MULTICA_DEV_VERIFICATION_CODE` de l’environnement. Appliquez les migrations puis recréez le backend avec ces paramètres. Chaque membre choisit son mot de passe. Les codes par e-mail et la connexion Google sont désactivés. La connexion fonctionne sans SMTP ni Resend.
+
+Avec `MULTICA_AUTH_MODE=password-email`, un code reçu par e-mail est requis à la première connexion. Si les inscriptions sont autorisées, le compte est créé après validation du code. Les membres qui ont déjà un mot de passe saisissent uniquement le code et conservent leur mot de passe. Les membres sans mot de passe peuvent en choisir un ou laisser le champ vide pour recevoir un mot de passe initial affiché une seule fois. Ensuite, ils peuvent utiliser un code ou leur adresse e-mail complète et leur mot de passe. Configurez SMTP ou Resend pour envoyer les codes.
+
+En cas d’oubli, choisissez **Mot de passe oublié ?** sur la page de connexion. Demandez un code de réinitialisation, valable 10 minutes, puis saisissez le code et un nouveau mot de passe. Reconnectez-vous avec ce mot de passe. Les sessions ouvertes avec le mot de passe ou un code e-mail de membre expirent.
+
+Pour limiter les codes à certains domaines de messagerie, indiquez leurs noms exacts dans `MULTICA_MEMBER_CODE_DOMAINS`, séparés par des virgules. Un compte d’un autre domaine peut toujours utiliser son mot de passe si la connexion par mot de passe est activée pour ce compte et que l’instance lui autorise l’accès.
+
+Pour une redirection de port SSH, utilisez l’adresse exacte du navigateur, par exemple `FRONTEND_ORIGIN=http://127.0.0.1:3000`, et activez `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. Utilisez le tunnel pendant toute la session. Le proxy doit conserver l’hôte et le port du navigateur, ou réécrire `X-Forwarded-Host` depuis une adresse déclarée dans `MULTICA_TRUSTED_PROXIES`. Les identifiants Poisson nécessitent HTTPS.
+
+Pour conserver la connexion HTTP ordinaire en parallèle de HTTPS, indiquez dans `MULTICA_HTTP_PASSWORD_ORIGIN` l’origine HTTP exacte sur un autre nom d’hôte et activez `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN`. Ajoutez les deux origines à `CORS_ALLOWED_ORIGINS`. Les membres qui utilisent leurs identifiants Poisson personnels devraient toujours se connecter en HTTPS, dès leur première connexion.
+
+Avant la bascule, vérifiez les identifiants du runtime privé avec son compte de service et son profil CLI. Un PAT `mul_` valide reste utilisable après la bascule et après un changement de mot de passe. Un daemon utilisant un JWT de session utilisateur doit changer d’identifiant. Créez un PAT du propriétaire sous **Paramètres → Jeton API**, puis saisissez-le à l’invite de `multica login --token` sur l’hôte du runtime. Lorsqu’il est inactif, lancez `multica daemon restart` et vérifiez la reconnexion. La liste des PAT du propriétaire ne suffit pas à identifier le jeton du daemon actif.
+
+Pour un membre existant sans mot de passe local, exécutez la commande suivante dans le conteneur backend configuré avec `DATABASE_URL`. Utilisez l’adresse e-mail complète enregistrée et un nouveau nom de fichier.
+
+```sh
+umask 077
+credential_dir=$(mktemp -d)
+/app/password-enroll -email member@example.com -out "$credential_dir/member-password"
+```
+
+La commande écrit un mot de passe aléatoire dans un nouveau fichier que seul son propriétaire peut lire. Elle refuse d’écraser un mot de passe ou un fichier existant. Vérifiez l’identité du membre et remettez-lui le fichier en privé.
+
+Connectez-vous avec votre mot de passe et votre adresse e-mail complète, ou la partie avant `@` si elle est unique sur l’instance. Les deux identifiants sont insensibles à la casse. Dans **Paramètres → Personnel → Modifier le mot de passe**, saisissez le mot de passe actuel et un nouveau mot de passe non vide. Reconnectez-vous sur chaque appareil.
+
+## Créer un compte avec un identifiant [#username-signup]
+
+En mode mot de passe, `MULTICA_ALLOW_NEW_HANDLES=true` ouvre les inscriptions par identifiant même avec `ALLOW_SIGNUP=false`. Laissez `ALLOWED_EMAILS`, `ALLOWED_EMAIL_DOMAINS` et `ACCESS_ALLOWED_EMAILS` vides pour les autoriser.
+
+Saisissez un identifiant disponible de 1 à 64 caractères ASCII commençant par une lettre ou un chiffre. Les points, tirets et tirets bas sont aussi acceptés ensuite. La connexion est immédiate. Le mot de passe généré ne s’affiche qu’une fois, y compris si vous arrivez directement sur la page de création d’un espace. Enregistrez-le puis modifiez-le dans vos paramètres personnels. Le nouveau compte ne reçoit aucune invitation par e-mail et ne rejoint aucun espace. Vous pouvez créer votre propre espace si l’instance le permet.
+
 ## Codes de vérification par e-mail
 
 Une fois que l'utilisateur a saisi une adresse e-mail, Multica envoie un code de vérification à 6 chiffres (au plus un code toutes les 60 secondes par adresse ; toute nouvelle demande invalide les codes précédents non utilisés). Le code est valable 10 minutes et autorise jusqu'à 5 tentatives ; 10 échecs consécutifs sur un ou plusieurs codes verrouillent la vérification pour cette adresse pendant 15 minutes. Les codes sont stockés sous forme de condensats HMAC-SHA256 liés à l'adresse (`MULTICA_VERIFICATION_CODE_SECRET`, ou dérivés de `JWT_SECRET` s'il est vide). Une fois le code vérifié, le navigateur reçoit un cookie de connexion.

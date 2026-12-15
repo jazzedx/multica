@@ -1,0 +1,202 @@
+import { z } from "zod";
+
+const count = z.number().nonnegative();
+const optionalText = z.string().nullish();
+const metric = count.nullish().transform((value) => value ?? null);
+export const protocols = ["ssh", "telnet", "sftp", "ftp"] as const;
+export type Protocol = (typeof protocols)[number];
+export type AuthType = "password" | "private_key";
+export type ConnectionInput = {
+  name: string;
+  protocol: Protocol;
+  host: string;
+  port: number;
+  username: string;
+  auth_type: AuthType;
+  relay_id?: string | null;
+  secret?: string;
+  host_fingerprint?: string;
+  root_path?: string;
+};
+
+export const serverSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  protocol: z.enum([...protocols, "unknown"]).catch("unknown"),
+  host: z.string(),
+  port: count,
+  username: z.string().default(""),
+  auth_type: z.enum(["password", "private_key", "unknown"]).catch("unknown"),
+  relay_id: z.string().min(1).nullable().default(null),
+  host_fingerprint: optionalText,
+  root_path: optionalText,
+  has_secret: z.boolean().default(false),
+  updated_at: optionalText,
+});
+export const portSchema = z.object({
+  port: count,
+  protocol: z.string(),
+  address: z.string().default(""),
+});
+const usage = z.object({ total_bytes: count, used_bytes: count });
+const containerSchema = z.object({
+  id: z.string().default(""),
+  name: z.string(),
+  image: z.string().default(""),
+  state: z.string().default("unknown"),
+  status: z.string().default(""),
+});
+const serviceSchema = z.object({
+  name: z.string(),
+  state: z.string().default("unknown"),
+  sub_state: optionalText,
+  result: optionalText,
+  health: z.string().default("unknown"),
+  sampled_at: optionalText,
+  ports: z
+    .array(portSchema)
+    .nullish()
+    .transform((value) => value ?? []),
+});
+export const sampleSchema = z.object({
+  status: z
+    .enum(["available", "partial", "unavailable", "stale", "unknown"])
+    .catch("unknown"),
+  sampled_at: optionalText,
+  last_success_at: optionalText,
+  cpu_percent: metric,
+  load_average: z
+    .object({ one: count, five: count, fifteen: count })
+    .nullish()
+    .transform((value) => value ?? null),
+  memory: usage.nullish().transform((value) => value ?? null),
+  storage: z
+    .array(usage.extend({ mount: z.string() }))
+    .nullish()
+    .transform((value) => value ?? []),
+  containers: z
+    .array(containerSchema)
+    .nullish()
+    .transform((value) => value ?? []),
+  services: z
+    .array(serviceSchema)
+    .nullish()
+    .transform((value) => value ?? []),
+  ports: z
+    .array(portSchema)
+    .nullish()
+    .transform((value) => value ?? []),
+  containers_available: z.boolean().optional(),
+  services_available: z.boolean().optional(),
+  ports_available: z.boolean().optional(),
+  capabilities: z
+    .object({ system: z.boolean(), files: z.boolean() })
+    .optional(),
+  reason: optionalText,
+});
+export const repositoriesSchema = z.object({
+  repositories: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      provider: z.string(),
+      description: optionalText,
+      status: z
+        .enum(["ready", "unconfigured", "unsupported", "unknown"])
+        .catch("unknown"),
+    }),
+  ),
+});
+const list = <S extends z.ZodType>(item: S) =>
+  z
+    .array(item)
+    .nullish()
+    .transform((rows) => rows ?? []);
+const attribution = z
+  .enum(["agent", "unknown_agent", "unattributed", "unknown"])
+  .catch("unknown");
+const summary = z.object({
+  commits: count,
+  merges: count,
+  commit_additions: metric,
+  commit_deletions: metric,
+  merge_additions: metric,
+  merge_deletions: metric,
+});
+const commit = z.object({
+  sha: z.string(),
+  subject: z.string(),
+  author: z.string(),
+  committed_at: z.string(),
+  additions: metric,
+  deletions: metric,
+  attribution,
+  agent_name: optionalText,
+});
+const merge = z.object({
+  number: count,
+  title: z.string(),
+  pr_created_at: optionalText,
+  merged_at: optionalText,
+  branch: optionalText,
+  sha: optionalText,
+  author: z.string(),
+  attribution,
+  agent_name: optionalText,
+  additions: metric,
+  deletions: metric,
+});
+export const activitySchema = z.object({
+  summary,
+  contributors: z
+    .array(
+      z.object({
+        name: z.string(),
+        kind: attribution,
+        agent_id: optionalText,
+        commits: count,
+        merges: count.default(0),
+        additions: metric,
+        deletions: metric,
+        merge_additions: metric,
+        merge_deletions: metric,
+      }),
+    )
+    .default([]),
+  commits: list(commit),
+  merges: list(merge),
+  buckets: z.array(summary.extend({ date: z.string() })).default([]),
+  page: count,
+  per_page: count,
+  has_more: z.boolean(),
+  has_more_merges: z.boolean().default(false),
+  open_merges: list(merge).default([]),
+  partial: z.boolean().default(false),
+});
+const file = z.object({
+  id: z.string(),
+  path: z.string(),
+  old_path: optionalText,
+  status: z.string(),
+  additions: metric,
+  deletions: metric,
+  binary: z.boolean().default(false),
+  truncated: z.boolean().default(false),
+});
+export const changesSchema = z.object({
+  commit,
+  files: list(file),
+  page: count,
+  per_page: count,
+  has_more: z.boolean(),
+  partial: z.boolean().default(false),
+});
+export const diffSchema = z.object({ file, patch: z.string() });
+export type ServerConnection = z.infer<typeof serverSchema>;
+export type ServerSample = z.infer<typeof sampleSchema>;
+export type ResourcePort = z.infer<typeof portSchema>;
+export type ResourceService = z.infer<typeof serviceSchema>;
+export type Repository = z.infer<
+  typeof repositoriesSchema
+>["repositories"][number];
+export type RepositoryActivity = z.infer<typeof activitySchema>;

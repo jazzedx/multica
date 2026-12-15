@@ -1,3 +1,5 @@
+import { useCallback } from "react";
+import type { McpRouting } from "../types/workspace";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { forgetLocalSearchIndex } from "../search-index/instance";
 import type { Workspace } from "../types";
@@ -94,6 +96,41 @@ export function useDeleteWorkspace() {
   });
 }
 
+// Keep the one-time enrollment code in the caller's dialog only. A mutation
+// returning it would also retain the code in the mutation cache after close.
+export function useRegisterWorkspaceRelay(wsId: string) {
+  const client = useQueryClient();
+  return useCallback(async (name: string) => {
+    const result = await api.registerWorkspaceRelay(wsId, name);
+    void client.invalidateQueries({ queryKey: workspaceKeys.relays(wsId) });
+    return result;
+  }, [client, wsId]);
+}
+
+export function useRevokeWorkspaceRelay(wsId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.revokeWorkspaceRelay(wsId, id),
+    onSuccess: () => client.invalidateQueries({ queryKey: workspaceKeys.relays(wsId) }),
+  });
+}
+
+export function useUpgradeWorkspaceRelay(wsId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.upgradeWorkspaceRelay(wsId, id),
+    onSettled: () => client.invalidateQueries({ queryKey: workspaceKeys.relays(wsId) }),
+  });
+}
+
+export function useDeleteWorkspaceRelay(wsId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteWorkspaceRelay(wsId, id),
+    onSettled: () => client.invalidateQueries({ queryKey: workspaceKeys.relays(wsId) }),
+  });
+}
+
 /**
  * Adds a server to the workspace library. It is assigned to no agent: an
  * agent owner gives it to their agent separately.
@@ -101,8 +138,8 @@ export function useDeleteWorkspace() {
 export function useCreateWorkspaceMcpServer(wsId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ name, config }: { name: string; config: Record<string, unknown> }) =>
-      api.createWorkspaceMcpServer(wsId, name, config),
+    mutationFn: ({ name, config, ...routing }: McpRouting & { name: string; config: Record<string, unknown> }) =>
+      api.createWorkspaceMcpServer(wsId, name, config, routing),
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: workspaceKeys.mcpServers(wsId) }),
   });
@@ -111,7 +148,7 @@ export function useCreateWorkspaceMcpServer(wsId: string) {
 export function useUpdateWorkspaceMcpServer(wsId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ serverId, ...update }: {
+    mutationFn: ({ serverId, ...update }: McpRouting & {
       serverId: string;
       name?: string;
       config?: Record<string, unknown>;

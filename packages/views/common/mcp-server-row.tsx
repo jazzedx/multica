@@ -122,6 +122,7 @@ export function McpServerRow({
   name,
   transport,
   status,
+  accessAction,
   meta,
   canManage,
   actionsDisabled = false,
@@ -134,6 +135,7 @@ export function McpServerRow({
   name: string;
   transport: string;
   status?: ReactNode;
+  accessAction?: ReactNode;
   /** Extra context after the transport, e.g. how many agents use it. */
   meta?: ReactNode;
   canManage: boolean;
@@ -225,6 +227,7 @@ export function McpServerRow({
         </p>
       </div>
 
+      {accessAction}
       {canManage && !rename ? (
         <div className="flex shrink-0 items-center gap-0.5 text-muted-foreground">
           <Tooltip>

@@ -346,7 +346,10 @@ func (q *Queries) DeletePrivateDocsByOwner(ctx context.Context, arg DeletePrivat
 }
 
 const deleteWorkspaceDocs = `-- name: DeleteWorkspaceDocs :exec
-WITH v AS (DELETE FROM doc_version WHERE doc_version.workspace_id = $1),
+WITH sync_links AS (DELETE FROM doc_sync_link WHERE doc_sync_link.workspace_id = $1),
+sync_runs AS (DELETE FROM doc_sync_run WHERE doc_sync_run.workspace_id = $1),
+sync_sources AS (DELETE FROM doc_sync_source WHERE doc_sync_source.workspace_id = $1),
+v AS (DELETE FROM doc_version WHERE doc_version.workspace_id = $1),
 s AS (DELETE FROM doc_collab_state WHERE doc_collab_state.doc_id IN (SELECT id FROM doc WHERE doc.workspace_id = $1)),
 r AS (DELETE FROM doc_revision WHERE doc_revision.doc_id IN (SELECT id FROM doc WHERE doc.workspace_id = $1)),
 c AS (DELETE FROM doc_comment WHERE doc_comment.workspace_id = $1),

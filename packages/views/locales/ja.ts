@@ -25,8 +25,10 @@ import jaUsage from "./ja/usage.json";
 import jaUi from "./ja/ui.json";
 import jaSquads from "./ja/squads.json";
 import jaBilling from "./ja/billing.json";
+import jaOverview from "./ja/overview.json";
 
 const resources: LocaleResources = {
+  overview: jaOverview,
   docs: jaDocs,
   common: jaCommon,
   auth: jaAuth,

@@ -13,6 +13,9 @@ interface ConfigState {
   // storage URL on that domain as a loadable media source (MUL-3254).
   cdnSigned: boolean;
   allowSignup: boolean;
+  passwordAuth: boolean;
+  passwordFirstLogin: boolean;
+  passwordEmailCode: boolean;
   googleClientId: string;
   // Explicit self-host opt-in for RFC 1918 IPv4 CLI callback hosts. Defaults
   // to false so only loopback hosts (localhost, 127.0.0.1, [::1]) are accepted.
@@ -63,6 +66,9 @@ interface ConfigState {
   setAttachmentPublicUrl: (url?: string) => void;
   setAuthConfig: (config: {
     allowSignup: boolean;
+    passwordAuth?: boolean;
+    passwordFirstLogin?: boolean;
+    passwordEmailCode?: boolean;
     googleClientId?: string;
     allowPrivateCliCallback?: boolean;
     workspaceCreationDisabled?: boolean;
@@ -90,6 +96,9 @@ export const configStore = createStore<ConfigState>((set) => ({
   attachmentPublicUrl: "",
   cdnSigned: false,
   allowSignup: true,
+  passwordAuth: false,
+  passwordFirstLogin: false,
+  passwordEmailCode: false,
   googleClientId: "",
   allowPrivateCliCallback: false,
   daemonServerUrl: "",
@@ -111,6 +120,9 @@ export const configStore = createStore<ConfigState>((set) => ({
   setAttachmentPublicUrl: (url = "") => set({ attachmentPublicUrl: url }),
   setAuthConfig: ({
     allowSignup,
+    passwordAuth = false,
+    passwordFirstLogin = false,
+    passwordEmailCode = false,
     googleClientId = "",
     allowPrivateCliCallback = false,
     workspaceCreationDisabled = false,
@@ -118,6 +130,9 @@ export const configStore = createStore<ConfigState>((set) => ({
   }) =>
     set({
       allowSignup,
+      passwordAuth,
+      passwordFirstLogin,
+      passwordEmailCode,
       googleClientId,
       allowPrivateCliCallback,
       workspaceCreationDisabled,

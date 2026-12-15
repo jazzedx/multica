@@ -143,6 +143,8 @@ import {
   type DocDropIntent,
   type DocTreeItem,
 } from "./doc-tree-dnd";
+import { DocSyncDialog } from "./doc-sync-dialog";
+import { DocSyncSourcesPanel } from "./doc-sync-sources-panel";
 
 export { canDropInto, folderAndDescendants };
 
@@ -585,6 +587,8 @@ function DocTreeSettingsPopover({
 }
 
 export function DocTree() {
+  const [syncing, setSyncing] = useState(false);
+  const [managing, setManaging] = useState(false);
   const { t } = useT("docs");
   const p = useWorkspacePaths();
   const wsId = useWorkspaceId();
@@ -1278,6 +1282,16 @@ export function DocTree() {
           <FolderPlus />
           {t(($) => $.actions.new_folder)}
         </DropdownMenuItem>
+        {scope === "workspace" && (
+          <>
+            <DropdownMenuItem onClick={() => setSyncing(true)}>
+              {t(($) => $.sync.action)}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setManaging(true)}>
+              {t(($) => $.sync.manage_action)}
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -1426,6 +1440,8 @@ export function DocTree() {
           if (!open) setDeleting(null);
         }}
       />
+      <DocSyncDialog open={syncing} onOpenChange={setSyncing} />
+      <DocSyncSourcesPanel open={managing} onOpenChange={setManaging} />
     </>
   );
 }

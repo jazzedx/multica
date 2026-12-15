@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/multica-ai/multica/server/internal/cli"
 	"github.com/multica-ai/multica/server/internal/daemon/localenv"
 	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/httptransport"
@@ -979,6 +980,21 @@ type RenewTokenResponse struct {
 // the threshold — the daemon doesn't know the token's expires_at locally —
 // so this is safe to call on any cadence; the only thing extra calls cost is
 // one round trip and one cheap SELECT.
+// IssueDaemonCredential trades the user login the client currently holds for
+// a credential owned by this daemon and profile.
+func (c *Client) IssueDaemonCredential(ctx context.Context, daemonID, profile string) (string, error) {
+	var resp struct {
+		Token string `json:"token"`
+	}
+	if err := c.postJSON(ctx, "/api/daemon/credential", map[string]string{"daemon_id": daemonID, "profile": profile}, &resp); err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(resp.Token, cli.DaemonCredentialPrefix) {
+		return "", fmt.Errorf("server returned no daemon credential")
+	}
+	return resp.Token, nil
+}
+
 func (c *Client) RenewToken(ctx context.Context) (*RenewTokenResponse, error) {
 	var resp RenewTokenResponse
 	if err := c.postJSON(ctx, "/api/tokens/current/renew", map[string]any{}, &resp); err != nil {
@@ -1416,6 +1432,18 @@ type WorkspaceReposResponse struct {
 	// CACerts is the server's extra CA certificates (PEM) for git; see
 	// applyGitCACerts.
 	CACerts string `json:"ca_certs,omitempty"`
+}
+
+// RepoGitCredential is the code-host Authorization value for one repository.
+// A 404 means the URL is not on a connected code host.
+type RepoGitCredential struct {
+	Authorization string `json:"authorization"`
+}
+
+func (c *Client) RepoGitCredential(ctx context.Context, workspaceID, repoURL string) (RepoGitCredential, error) {
+	var resp RepoGitCredential
+	err := c.postJSON(ctx, fmt.Sprintf("/api/daemon/workspaces/%s/repo-credential", workspaceID), map[string]string{"url": repoURL}, &resp)
+	return resp, err
 }
 
 func (c *Client) GetWorkspaceRepos(ctx context.Context, workspaceID string) (*WorkspaceReposResponse, error) {

@@ -1157,8 +1157,12 @@ func createRepositoryInstallationToken(ctx context.Context, appJWT string, insta
 	})
 }
 
+func createScopedRepositoryToken(ctx context.Context, appJWT string, installationID int64, owner, repo, access string) (string, error) {
+	return requestRepositoryInstallationToken(ctx, appJWT, installationID, owner, repo, map[string]string{"contents": access, "pull_requests": access, "metadata": "read"})
+}
+
 func requestRepositoryInstallationToken(ctx context.Context, appJWT string, installationID int64, owner, repo string, permissions map[string]string) (string, error) {
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	endpoint := fmt.Sprintf("%s/app/installations/%d/access_tokens", strings.TrimRight(githubAPIBase, "/"), installationID)
 	// The repository list is explicit and singular: GitHub refuses a name the
 	// installation cannot access, so the grant can never widen past one repo.

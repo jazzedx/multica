@@ -197,6 +197,9 @@ func SessionIDFromToken(tokenString string) string {
 	return sid
 }
 
+// VerifiedLoginClaim records an individual browser login on a secured deployment.
+const VerifiedLoginClaim = "verified_browser_login"
+
 // RenewSessionToken re-signs the identity carried by claims with a fresh
 // lifetime, returning the new token and its expiry.
 //
@@ -239,6 +242,12 @@ func RenewSessionToken(claims jwt.MapClaims) (string, time.Time, error) {
 		"exp":          expiresAt.Unix(),
 		"iat":          now.Unix(),
 		sessionIDClaim: sid,
+	}
+	if version, ok := claims[PasswordVersionClaim].(string); ok && version != "" {
+		next[PasswordVersionClaim] = version
+	}
+	if claims[VerifiedLoginClaim] == true {
+		next[VerifiedLoginClaim] = true
 	}
 	if email != "" {
 		next["email"] = email

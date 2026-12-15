@@ -986,9 +986,9 @@ export function AgentTranscriptDialog({
   const startedLabel = task.started_at ? formatRunTime(task.started_at, locale) : null;
   const completedLabel = task.completed_at ? formatRunTime(task.completed_at, locale) : null;
   const hasTriggeredBy = !!task.attribution?.initiator;
-  // This run's own spend. The issue execution log hydrates it on the task it
-  // passes in; every other entry point (Recent work, Now, Autopilot, Wakeups)
-  // lists tasks without usage, so the dialog fetches this one run's while
+  // This run's own spend. The issue execution log and agent history include it on the task
+  // they pass in. Other entry points (Recent work, Now, Autopilot, Wakeups)
+  // list tasks without usage, so the dialog fetches this one run's while
   // open. A fetch that fails or finds no rows leaves the chip and the usage
   // rows below unrendered, like a run that never reported usage.
   //

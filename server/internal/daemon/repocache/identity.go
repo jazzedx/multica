@@ -39,15 +39,31 @@ type GitIdentityConfig struct {
 	CoAuthorTrailer     string
 }
 
+// CommitIdentity is the human a task's commits are attributed to.
+type CommitIdentity struct {
+	Name  string
+	Email string
+}
+
+func (id CommitIdentity) set() bool { return id.Name != "" && id.Email != "" }
+
+func (id CommitIdentity) config() string {
+	var config strings.Builder
+	for _, section := range []string{"user", "author", "committer"} {
+		fmt.Fprintf(&config, "[%s]\n\tname = %s\n\temail = %s\n", section, quoteGitConfig(id.Name), quoteGitConfig(id.Email))
+	}
+	return config.String()
+}
+
 // isolateWorktreeIdentityContext masks identity inherited from the shared cache
 // without rewriting it: other, possibly running, worktrees must not change.
 // When gitID is nil (host compatibility mode or local owner fallback), the
-// user's system/global config supplies defaults. When gitID is non-nil (Managed
+// requester or the user's system/global config supplies defaults. When gitID is non-nil (Managed
 // Bot mode), worktree-private identity, credential helper, and commit trailer
 // files are written for both linked worktrees and isolated checkouts.
-func isolateWorktreeIdentityContext(ctx context.Context, barePath, checkoutPath string, gitID *GitIdentityConfig) error {
+func isolateWorktreeIdentityContext(ctx context.Context, barePath, checkoutPath string, gitID *GitIdentityConfig, requester CommitIdentity) error {
 	linked := isGitWorktree(checkoutPath)
-	if !linked && gitID == nil {
+	if !linked && gitID == nil && !requester.set() {
 		// Isolated clones in host mode already have private config and do not
 		// copy the cache's identity. Clean up any Managed Bot artifacts left by
 		// an earlier run (e.g. when a workspace switches back to host mode) so
@@ -100,29 +116,33 @@ func isolateWorktreeIdentityContext(ctx context.Context, barePath, checkoutPath 
 	} else {
 		_ = os.Remove(filepath.Join(gitDir, commitTrailerFileName))
 		_ = os.Remove(filepath.Join(gitDir, credentialHelperFileName))
-		out, err := runGitOutputContext(ctx, "-C", checkoutPath, "config", "--null", "--show-scope", "--includes", "--get-regexp", `^(user|author|committer)\.(name|email)$`)
-		var exitErr *exec.ExitError
-		if err != nil && !(errors.As(err, &exitErr) && exitErr.ExitCode() == 1) {
-			return fmt.Errorf("read user Git identity: %w", err)
-		}
-		values := make(map[string]string)
-		fields := strings.Split(string(out), "\x00")
-		for i := 0; i+1 < len(fields); i += 2 {
-			if fields[i] != "global" && fields[i] != "system" {
-				continue
+		if requester.set() {
+			config.WriteString(requester.config())
+		} else {
+			out, err := runGitOutputContext(ctx, "-C", checkoutPath, "config", "--null", "--show-scope", "--includes", "--get-regexp", `^(user|author|committer)\.(name|email)$`)
+			var exitErr *exec.ExitError
+			if err != nil && !(errors.As(err, &exitErr) && exitErr.ExitCode() == 1) {
+				return fmt.Errorf("read user Git identity: %w", err)
 			}
-			key, value, _ := strings.Cut(fields[i+1], "\n")
-			values[key] = value
-		}
-		for _, section := range []string{"user", "author", "committer"} {
-			fmt.Fprintf(&config, "[%s]\n", section)
-			for _, field := range []string{"name", "email"} {
-				// Empty author/committer fields fall back to user.* in Git.
-				fmt.Fprintf(&config, "\t%s = %s\n", field, quoteGitConfig(values[section+"."+field]))
+			values := make(map[string]string)
+			fields := strings.Split(string(out), "\x00")
+			for i := 0; i+1 < len(fields); i += 2 {
+				if fields[i] != "global" && fields[i] != "system" {
+					continue
+				}
+				key, value, _ := strings.Cut(fields[i+1], "\n")
+				values[key] = value
+			}
+			for _, section := range []string{"user", "author", "committer"} {
+				fmt.Fprintf(&config, "[%s]\n", section)
+				for _, field := range []string{"name", "email"} {
+					// Empty author/committer fields fall back to user.* in Git.
+					fmt.Fprintf(&config, "\t%s = %s\n", field, quoteGitConfig(values[section+"."+field]))
+				}
 			}
 		}
-	}
 
+	}
 	if err := editGitConfigFile(filepath.Join(gitDir, "multica-identity.config"), func(_ []byte, _ string) ([]byte, error) {
 		return []byte(config.String()), nil
 	}); err != nil {
@@ -133,10 +153,8 @@ func isolateWorktreeIdentityContext(ctx context.Context, barePath, checkoutPath 
 		targetConfig = filepath.Join(gitDir, "config")
 	}
 	return editGitConfigFile(targetConfig, func(contents []byte, _ string) ([]byte, error) {
-		if strings.Contains(string(contents), "path = multica-identity.config") {
-			return contents, nil
-		}
-		if linked {
+		contents = []byte(strings.ReplaceAll(string(contents), identityConfigInclude, ""))
+		if linked || gitID == nil {
 			return append([]byte(identityConfigInclude), contents...), nil
 		}
 		// For isolated checkouts, append the include at the end of .git/config

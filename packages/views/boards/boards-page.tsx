@@ -1,0 +1,237 @@
+﻿"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  collaborationOptions,
+  useCollaborationLive,
+  type Collaboration,
+  type CollaborationWindow,
+} from "@multica/core/collaboration";
+import { useWorkspaceId } from "@multica/core/hooks";
+import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
+import { buildTaskRows, indexCollaboration } from "./boards-model";
+import { formatMessageTime } from "../chat/lib/format";
+import { useLocale } from "../i18n";
+import { PageHeader } from "../layout/page-header";
+import { useNavigation } from "../navigation";
+import { useRestoredScrollRef } from "../platform/scroll-restoration";
+import {
+  BOARD_VIEW_PARAM,
+  TASK_ISSUE_PARAM,
+  boardViewFromParam,
+} from "./board-views";
+import { useBoardsT } from "./i18n";
+import { BoardViewIcon } from "./board-view-icon";
+import { BoardLiveSync } from "./board-live-sync";
+import type { BoardHeaderSyncState } from "./board-header-sync";
+import { PipelineBoardView } from "./pipeline-board/pipeline-board-view";
+import { OpsBoardView } from "./ops-board/ops-board-view";
+import { DeliveryBoardView } from "./delivery-board/delivery-board-view";
+import {
+  stripLegacyTaskTabs,
+  TaskBoardView,
+  useWorkflowScopeFromUrl,
+} from "./task-board/task-board-view";
+import type { TaskBoardEntry } from "./task-board/task-board-data";
+import { columnIdForStatus } from "./task-board/columns";
+
+export function BoardsPage() {
+  const { t } = useBoardsT();
+  const wsId = useWorkspaceId();
+  const locale = useLocale();
+  const navigation = useNavigation();
+  const boardView = boardViewFromParam(navigation.searchParams.get(BOARD_VIEW_PARAM));
+  const restoreScrollRef = useRestoredScrollRef("boards");
+  const [windowHours, setWindowHours] = useState<CollaborationWindow>(24);
+  const [headerSync, setHeaderSync] = useState<BoardHeaderSyncState | null>(null);
+
+  const onHeaderSync = useCallback((next: BoardHeaderSyncState | null) => {
+    setHeaderSync((prev) => {
+      if (prev === null && next === null) return prev;
+      if (
+        prev &&
+        next &&
+        prev.updatedAt === next.updatedAt &&
+        prev.syncing === next.syncing &&
+        (prev.autoRefresh ?? true) === (next.autoRefresh ?? true)
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
+
+  const [taskSyncing, setTaskSyncing] = useState(false);
+  const [detailEntry, setDetailEntry] = useState<TaskBoardEntry | null>(null);
+  const highlightIssueId = navigation.searchParams.get(TASK_ISSUE_PARAM);
+
+  const workflowsQuery = useQuery({
+    ...issueWorkflowListOptions(wsId),
+    enabled: boardView === "task",
+  });
+  const workflows = workflowsQuery.data;
+
+  const query = useQuery({
+    ...collaborationOptions(wsId, windowHours),
+    placeholderData: (previous: Collaboration | undefined) => previous,
+    enabled: boardView === "task",
+  });
+  useCollaborationLive(wsId);
+
+  const index = useMemo(() => (query.data ? indexCollaboration(query.data) : null), [query.data]);
+
+  const replaceParams = useCallback(
+    (edit: (params: URLSearchParams) => void) => {
+      const params = new URLSearchParams(navigation.searchParams);
+      edit(params);
+      const search = params.toString();
+      navigation.replace(search ? `${navigation.pathname}?${search}` : navigation.pathname);
+    },
+    [navigation],
+  );
+
+  const [workflowScope, setWorkflowScope] = useWorkflowScopeFromUrl(
+    navigation.searchParams,
+    replaceParams,
+    workflows,
+  );
+
+  useEffect(() => {
+    if (boardView === "task") stripLegacyTaskTabs(navigation.searchParams, replaceParams);
+  }, [boardView, navigation.searchParams, replaceParams]);
+
+  const collabRefetchRef = useRef(query.refetch);
+  collabRefetchRef.current = query.refetch;
+
+  const handleTaskRefresh = useCallback(async () => {
+    setTaskSyncing(true);
+    try {
+      await collabRefetchRef.current();
+    } finally {
+      setTaskSyncing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (boardView !== "task") return;
+    if (query.isError || query.isLoading || !query.data) {
+      onHeaderSync(null);
+      return;
+    }
+    onHeaderSync({
+      updatedAt: query.dataUpdatedAt,
+      syncing: taskSyncing,
+      onRefresh: handleTaskRefresh,
+      autoRefresh: true,
+    });
+  }, [
+    boardView,
+    handleTaskRefresh,
+    onHeaderSync,
+    query.data,
+    query.dataUpdatedAt,
+    query.isError,
+    query.isLoading,
+    taskSyncing,
+  ]);
+
+  useEffect(() => {
+    if (boardView !== "task" || !highlightIssueId || !index) return;
+    const issue = index.issueById.get(highlightIssueId);
+    if (!issue) return;
+    const row = buildTaskRows(index).find((r) => r.id === highlightIssueId) ?? null;
+    setDetailEntry({
+      issueId: issue.id,
+      identifier: issue.identifier,
+      title: issue.title,
+      status: issue.status,
+      columnId: columnIdForStatus(issue.status),
+      row,
+    });
+  }, [boardView, highlightIssueId, index]);
+
+  const boardAsOfLabel = useMemo(() => {
+    if (boardView === "task" && query.data?.generated_at) {
+      return t(($) => $.as_of, {
+        time: formatMessageTime(query.data.generated_at, locale),
+      });
+    }
+    if (headerSync && headerSync.updatedAt > 0 && boardView !== "task") {
+      return t(($) => $.as_of, {
+        time: formatMessageTime(new Date(headerSync.updatedAt).toISOString(), locale),
+      });
+    }
+    return undefined;
+  }, [boardView, headerSync, locale, query.data?.generated_at, t]);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-0">
+      <PageHeader>
+        <div className="flex min-w-0 flex-1 items-center gap-2 self-stretch">
+          <h1 className="flex min-w-0 items-center gap-2 px-2 text-title-sm font-semibold">
+            <BoardViewIcon view={boardView} className="text-muted-foreground" />
+            <span className="truncate">
+              {boardView === "pipeline"
+                ? t(($) => $.pipeline.title)
+                : boardView === "ops"
+                  ? t(($) => $.ops.title)
+                  : boardView === "delivery"
+                    ? t(($) => $.delivery.title)
+                    : t(($) => $.task.title)}
+            </span>
+          </h1>
+          {headerSync &&
+          (boardView === "ops" ||
+            boardView === "pipeline" ||
+            boardView === "task" ||
+            boardView === "delivery") ? (
+            <BoardLiveSync
+              variant={boardView === "task" ? "task" : boardView}
+              layout="title"
+              updatedAt={headerSync.updatedAt}
+              syncing={headerSync.syncing}
+              onRefresh={headerSync.onRefresh}
+              autoRefresh={headerSync.autoRefresh ?? true}
+            />
+          ) : null}
+          {boardAsOfLabel ? (
+            <span className="hidden shrink-0 text-caption tabular-nums text-muted-foreground lg:inline">
+              {boardAsOfLabel}
+            </span>
+          ) : null}
+        </div>
+      </PageHeader>
+
+      <div ref={restoreScrollRef} data-tab-scroll-root="boards" className="flex-1 overflow-y-auto">
+        {boardView === "pipeline" ? (
+          <div className="mx-auto max-w-[1600px] p-5">
+            <PipelineBoardView onHeaderSync={onHeaderSync} />
+          </div>
+        ) : boardView === "ops" ? (
+          <div className="mx-auto max-w-[1600px] p-5">
+            <OpsBoardView onHeaderSync={onHeaderSync} />
+          </div>
+        ) : boardView === "delivery" ? (
+          <div className="mx-auto max-w-[1600px] p-5">
+            <DeliveryBoardView onHeaderSync={onHeaderSync} />
+          </div>
+        ) : (
+          <TaskBoardView
+            index={index}
+            nowIso={query.data?.generated_at ?? new Date().toISOString()}
+            queryError={query.isError}
+            onRetry={() => void query.refetch()}
+            isPlaceholder={query.isPlaceholderData}
+            workflowScope={workflowScope}
+            onWorkflowScopeChange={setWorkflowScope}
+            windowHours={windowHours}
+            onWindowHoursChange={setWindowHours}
+            detailEntry={detailEntry}
+            onDetailEntry={setDetailEntry}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

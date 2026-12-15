@@ -28,6 +28,83 @@ describe("ApiClient agent avatar suggestion", () => {
   });
 });
 
+it("sends server credentials to the endpoint and redacts the recording", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  const observer = { onStart: vi.fn(), onEnd: vi.fn() };
+  setApiRequestObserver(observer);
+  try {
+    const body = JSON.stringify({ secret: "test credential" });
+    const path = "/api/workspaces/workspace/servers/test";
+    await new ApiClient("https://api.example.test").request(path, { method: "POST", body, sensitiveBody: true });
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({body});
+    expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty("sensitiveBody");
+    expect(observer.onStart).toHaveBeenCalledWith(expect.objectContaining({path, body: null}));
+  } finally {
+    setApiRequestObserver(null);
+  }
+});
+
+describe("workspace relay contract", () => {
+  const client = new ApiClient("https://api.example.test");
+
+  it("preserves a relay with an unfamiliar status and defaults missing permissions to read-only", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ relays: [
+      { id: "relay-1", name: "Lab", status: "upgrading", enrollment_token: "private" },
+    ] })));
+    expect(await client.listWorkspaceRelays("ws-1")).toEqual({
+      can_manage: false,
+      relays: [{ id: "relay-1", name: "Lab", status: "unknown", platform: null, last_seen_at: null }],
+    });
+  });
+
+  it("keeps upgrade reports isolated from malformed records and older servers", async () => {
+    const report = { status: "outdated", running_version: "1.0.0", goos: "windows", goarch: "amd64", target_release: "1.1.0" };
+    const row = { id: "station", name: "Station", status: "online" };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ relays: [
+      { ...row, upgrade: report }, { ...row }, { ...row, upgrade: null },
+      { ...row, upgrade: { status: "future", running_version: 123, target_release: "1.1.0" } },
+    ] })));
+    const result = await client.listWorkspaceRelays("ws-1");
+    expect(result.relays.map((relay) => relay.upgrade)).toEqual([
+      report, undefined, undefined, { status: "unknown", target_release: "1.1.0" },
+    ]);
+  });
+
+  it("deletes only the revoked record through its dedicated endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await client.deleteWorkspaceRelay("ws-1", "record/2");
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/workspaces/ws-1/relays/record%2F2/record", expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it("lists GitLab projects for a connection and encodes the search term", async () => {
+    const project = { id: 19, path_with_namespace: "engineering/tools" };
+    const fetchMock = vi.fn().mockResolvedValue(Response.json([{ ...project, extra: "ignored" }]));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await client.listGitLabProjects("ws-1", "conn/2", "C++ & Go")).toEqual([project]);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "https://api.example.test/api/workspaces/ws-1/vcs/connections/conn%2F2/projects?query=C%2B%2B+%26+Go",
+    );
+  });
+
+  it("distinguishes empty GitLab access from an invalid project list", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json([{ id: 8, path_with_namespace: 42 }])));
+    expect(await client.listGitLabProjects("ws-1", "conn")).toEqual([]);
+    await expect(client.listGitLabProjects("ws-1", "conn")).rejects.toThrow("Invalid GitLab repository list");
+  });
+
+  it("rejects incomplete registration results without showing a made-up code", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ enrollment_token: "private" }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(client.registerWorkspaceRelay("ws-1", "Lab")).rejects.toThrow();
+    expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/workspaces/ws-1/relays");
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({ name: "Lab" });
+  });
+});
+
 describe("ApiClient status reorder", () => {
   it("opts into built-in ordering and tolerates malformed responses", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ statuses: "invalid" }), {
@@ -1349,6 +1426,29 @@ describe("ApiClient", () => {
     );
   });
 
+  it("asks for each run's usage when the caller will show it", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          {
+            id: "task-1",
+            status: "completed",
+            usage: [{ provider: "anthropic", model: "claude-opus-5", input_tokens: 1200, output_tokens: 300 }],
+          },
+        ]),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new ApiClient("https://api.example.test");
+    const { tasks } = await client.listAgentTasksPage("agent-1", { includeUsage: true });
+
+    const request = new URL(fetchMock.mock.calls[0]![0]);
+    expect(request.searchParams.get("include_usage")).toBe("true");
+    expect(tasks[0]?.usage?.[0]?.input_tokens).toBe(1200);
+  });
+
   it("reads a lossless task cursor and passes it to the next bounded request", async () => {
     const cursor = "2026-09-24T01:02:03.123456Z|00000000-0000-0000-0000-000000000001";
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(
@@ -2419,6 +2519,29 @@ describe("ApiClient explicit workspace targeting", () => {
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
     return (init.headers as Record<string, string>)["X-Workspace-Slug"];
   }
+
+  it.each(["agent", "squad"] as const)("targets the settings workspace for %s updates when the ambient workspace differs", async (entity) => {
+    const client = new ApiClient("https://api.example.test");
+    const scope = { workspaceId: "original-id" };
+    setCurrentWorkspace("other-workspace", "other-id");
+    try {
+      const fetchMock = stubOk({ id: "item-1" });
+      if (entity === "agent") {
+        await client.updateAgent("item-1", { permission_mode: "public_to", invocation_targets: [{ target_type: "workspace" }] }, scope);
+      } else {
+        await client.updateSquad("item-1", { handoff_mode: "direct" }, scope);
+      }
+      expect(fetchMock).toHaveBeenCalledWith(
+        `https://api.example.test/api/${entity}s/item-1`,
+        expect.objectContaining({
+          method: "PUT",
+          headers: expect.objectContaining({ "X-Workspace-ID": "original-id", "X-Workspace-Slug": "" }),
+        }),
+      );
+    } finally {
+      setCurrentWorkspace(null, null);
+    }
+  });
 
   it("sends the given slug on Mika creation", async () => {
     const fetchMock = stubOk({ id: "agent-1" });

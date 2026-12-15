@@ -88,12 +88,12 @@ var agentGitExcludePatterns = []string{
 
 const repoCacheGitTimeout = 10 * time.Minute
 
-func newGitCommand(args ...string) *exec.Cmd {
+func newGitCommand(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.Command("git", args...)
 	// A daemon can outlive the checkout it was launched from. Run Git from the
 	// filesystem root instead of inheriting a cwd that may have been deleted.
 	cmd.Dir = filepath.VolumeName(os.TempDir()) + string(os.PathSeparator)
-	cmd.Env = gitEnv()
+	cmd.Env = gitEnvWithAuth(ctx)
 	return cmd
 }
 
@@ -109,7 +109,7 @@ func runGitCombinedOutputWithTimeoutContext(parent context.Context, timeout time
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	cmd := newGitCommand(args...)
+	cmd := newGitCommand(ctx, args...)
 	out, err := processtree.CombinedOutput(ctx, cmd, 5*time.Second)
 	if ctx.Err() == context.DeadlineExceeded {
 		return out, fmt.Errorf("git command timed out after %s: %w", timeout, ctx.Err())
@@ -133,7 +133,7 @@ func runGitOutputWithTimeoutContext(parent context.Context, timeout time.Duratio
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	cmd := newGitCommand(args...)
+	cmd := newGitCommand(ctx, args...)
 	out, err := processtree.Output(ctx, cmd, 5*time.Second)
 	if ctx.Err() == context.DeadlineExceeded {
 		return out, fmt.Errorf("git command timed out after %s: %w", timeout, ctx.Err())
@@ -153,7 +153,7 @@ func runGitWithTimeoutContext(parent context.Context, timeout time.Duration, arg
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	cmd := newGitCommand(args...)
+	cmd := newGitCommand(ctx, args...)
 	err := processtree.Run(ctx, cmd, 5*time.Second)
 	if ctx.Err() == context.DeadlineExceeded {
 		return fmt.Errorf("git command timed out after %s: %w", timeout, ctx.Err())
@@ -177,6 +177,10 @@ type Cache struct {
 	root        string // base directory for all caches (e.g. ~/multica_workspaces/.repos)
 	logger      *slog.Logger
 	renameCache func(string, string) error
+	// remoteAuth resolves the workspace code-host credential for a repository
+	// URL. Nil leaves git on the machine's own credentials.
+	remoteAuthMu sync.RWMutex
+	remoteAuth   RemoteAuthFunc
 	// repoLocks maps bare repo path → dedicated mutex. Any mutating operation
 	// on a given bare repo (clone, fetch, worktree add, ref update) must
 	// hold its lock — git's own lockfiles (packed-refs.lock, config.lock,
@@ -333,6 +337,39 @@ func (c *Cache) PartialCloneEnabled() bool {
 	return c.partialClone.Load()
 }
 
+// RemoteAuthFunc returns the HTTP Authorization header value for a repository
+// served by a connected code host. An empty value means this URL has no code
+// host and git should use the machine's own credentials. The value is a
+// secret and must not be logged.
+type RemoteAuthFunc func(ctx context.Context, workspaceID, repoURL string) (authorization string, err error)
+
+// SetRemoteAuth installs the code-host credential lookup used by clone and fetch.
+func (c *Cache) SetRemoteAuth(fn RemoteAuthFunc) {
+	if c == nil {
+		return
+	}
+	c.remoteAuthMu.Lock()
+	c.remoteAuth = fn
+	c.remoteAuthMu.Unlock()
+}
+
+func (c *Cache) contextWithRemoteAuth(ctx context.Context, workspaceID, repoURL string) (context.Context, error) {
+	if c == nil {
+		return ctx, nil
+	}
+	c.remoteAuthMu.RLock()
+	fn := c.remoteAuth
+	c.remoteAuthMu.RUnlock()
+	if fn == nil {
+		return ctx, nil
+	}
+	authorization, err := fn(ctx, workspaceID, repoURL)
+	if err != nil {
+		return ctx, err
+	}
+	return withGitHTTPAuth(ctx, repoURL, authorization), nil
+}
+
 // lockForRepo returns the mutex dedicated to the given bare repo path. See
 // the Cache.repoLocks field comment for semantics.
 func (c *Cache) lockForRepo(barePath string) *repoLock {
@@ -435,11 +472,19 @@ func (c *Cache) SyncContext(ctx context.Context, workspaceID string, repos []Rep
 			}
 			continue
 		}
+		repoCtx, err := c.contextWithRemoteAuth(ctx, workspaceID, repo.URL)
+		if err != nil {
+			unlock()
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
 		if isBareRepo(barePath) {
 			// Already cached — fetch latest.
 			c.logger.Info("repo cache: fetching", "url", repo.URL, "path", barePath)
-			c.configureRepoCABundleLogged(ctx, barePath)
-			if err := gitFetchContext(ctx, barePath); err != nil {
+			c.configureRepoCABundleLogged(repoCtx, barePath)
+			if err := gitFetchContext(repoCtx, barePath); err != nil {
 				c.logger.Warn("repo cache: fetch failed", "url", repo.URL, "error", err)
 				if firstErr == nil {
 					firstErr = err
@@ -455,7 +500,7 @@ func (c *Cache) SyncContext(ctx context.Context, workspaceID string, repos []Rep
 				return err
 			}
 			c.logger.Info("repo cache: cloning", "url", repo.URL, "path", barePath, "partial_clone", c.partialClone.Load())
-			if err := gitCloneBareWithOptionsContext(ctx, repo.URL, barePath, c.partialClone.Load(), c.logger); err != nil {
+			if err := gitCloneBareWithOptionsContext(repoCtx, repo.URL, barePath, c.partialClone.Load(), c.logger); err != nil {
 				c.logger.Error("repo cache: clone failed", "url", repo.URL, "error", err)
 				if firstErr == nil {
 					firstErr = err
@@ -776,7 +821,7 @@ func gitCloneBareFullContext(ctx context.Context, url, dest string) error {
 	if out, err := runGitCombinedOutputContext(ctx, args...); err != nil {
 		// Clean up partial clone.
 		os.RemoveAll(dest)
-		return fmt.Errorf("git clone --bare: %s: %w", strings.TrimSpace(string(out)), err)
+		return fmt.Errorf("git clone --bare: %s: %w", scrubGitSecrets(strings.TrimSpace(string(out))), err)
 	}
 	return finishBareCloneContext(ctx, dest)
 }
@@ -860,7 +905,7 @@ func runGitFetch(barePath string) error {
 
 func runGitFetchContext(ctx context.Context, barePath string) error {
 	if out, err := runGitCombinedOutputContext(ctx, "-C", barePath, "fetch", "--prune", "origin"); err != nil {
-		return fmt.Errorf("git fetch: %s: %w", strings.TrimSpace(string(out)), err)
+		return fmt.Errorf("git fetch: %s: %w", scrubGitSecrets(strings.TrimSpace(string(out))), err)
 	}
 	return nil
 }
@@ -938,6 +983,9 @@ type WorktreeParams struct {
 	AgentName           string // for branch naming
 	TaskID              string // for branch naming uniqueness
 	CoAuthoredByEnabled bool   // install prepare-commit-msg hook for Co-authored-by trailer
+	// CommitIdentity is the task's requester. Empty falls back to the
+	// machine's global/system Git identity.
+	CommitIdentity CommitIdentity
 	// LockWaitTimeout bounds only the wait for another same-repository
 	// operation. Zero preserves the historical unbounded wait for internal and
 	// older callers; retry-aware HTTP checkout requests set a finite value.
@@ -1054,6 +1102,10 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 	// checkouts keep failing age out from under the tasks still trying to use it.
 	MarkUsed(barePath, c.logger)
 	c.configureRepoCABundleLogged(ctx, barePath)
+	ctx, authErr := c.contextWithRemoteAuth(ctx, params.WorkspaceID, params.RepoURL)
+	if authErr != nil {
+		return nil, authErr
+	}
 
 	// Fetch latest from origin. This also migrates the bare cache's refspec
 	// to the modern remote-tracking layout on first run, so subsequent fetches
@@ -1152,7 +1204,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 		for _, pattern := range agentGitExcludePatterns {
 			_ = excludeFromGitContext(ctx, worktreePath, pattern)
 		}
-		if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath, params.GitIdentity); err != nil {
+		if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath, params.GitIdentity, params.CommitIdentity); err != nil {
 			return nil, fmt.Errorf("isolate checkout Git identity: %w", err)
 		}
 		c.applyCoAuthoredBySettingContext(ctx, worktreePath, params)
@@ -1181,7 +1233,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 			_ = excludeFromGitContext(ctx, worktreePath, pattern)
 		}
 
-		if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath, params.GitIdentity); err != nil {
+		if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath, params.GitIdentity, params.CommitIdentity); err != nil {
 			return nil, fmt.Errorf("isolate checkout Git identity: %w", err)
 		}
 
@@ -1212,7 +1264,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 		_ = excludeFromGitContext(ctx, worktreePath, pattern)
 	}
 
-	if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath, params.GitIdentity); err != nil {
+	if err := isolateWorktreeIdentityContext(ctx, barePath, worktreePath, params.GitIdentity, params.CommitIdentity); err != nil {
 		return nil, fmt.Errorf("isolate checkout Git identity: %w", err)
 	}
 
@@ -2552,7 +2604,7 @@ case "$COMMIT_SOURCE" in
   merge|squash) exit 0 ;;
 esac
 
-` + gate + `TRAILER="Co-authored-by: multica-agent <github@multica.ai>"
+` + gate + `TRAILER="Co-authored-by: vertex-agent <dev@vertex-ai>"
 
 # Per-worktree trailer override (MUL-10855): in Managed Bot mode the agent is
 # already the commit author, so the trailer attributes the human triggerer (or

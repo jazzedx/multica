@@ -65,9 +65,9 @@ func (q *Queries) CountWorkspaceMcpServerAgents(ctx context.Context, workspaceID
 }
 
 const createWorkspaceMcpServer = `-- name: CreateWorkspaceMcpServer :one
-INSERT INTO workspace_mcp_server (workspace_id, name, config, created_by, config_sealed)
-VALUES ($1, $2, $3, $4, $5::bytea)
-RETURNING id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed
+INSERT INTO workspace_mcp_server (workspace_id, name, config, created_by, config_sealed, relay_id, personal_auth)
+VALUES ($1, $2, $3, $4, $5::bytea, $6::uuid, $7)
+RETURNING id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed, relay_id, personal_auth
 `
 
 type CreateWorkspaceMcpServerParams struct {
@@ -76,6 +76,8 @@ type CreateWorkspaceMcpServerParams struct {
 	Config       []byte      `json:"config"`
 	CreatedBy    pgtype.UUID `json:"created_by"`
 	ConfigSealed []byte      `json:"config_sealed"`
+	RelayID      pgtype.UUID `json:"relay_id"`
+	PersonalAuth bool        `json:"personal_auth"`
 }
 
 func (q *Queries) CreateWorkspaceMcpServer(ctx context.Context, arg CreateWorkspaceMcpServerParams) (WorkspaceMcpServer, error) {
@@ -85,6 +87,8 @@ func (q *Queries) CreateWorkspaceMcpServer(ctx context.Context, arg CreateWorksp
 		arg.Config,
 		arg.CreatedBy,
 		arg.ConfigSealed,
+		arg.RelayID,
+		arg.PersonalAuth,
 	)
 	var i WorkspaceMcpServer
 	err := row.Scan(
@@ -96,6 +100,8 @@ func (q *Queries) CreateWorkspaceMcpServer(ctx context.Context, arg CreateWorksp
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ConfigSealed,
+		&i.RelayID,
+		&i.PersonalAuth,
 	)
 	return i, err
 }
@@ -129,8 +135,36 @@ func (q *Queries) DeleteWorkspaceMcpServer(ctx context.Context, arg DeleteWorksp
 	return result.RowsAffected(), nil
 }
 
+const getWorkspaceMcpServer = `-- name: GetWorkspaceMcpServer :one
+SELECT id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed, relay_id, personal_auth FROM workspace_mcp_server
+WHERE id = $1 AND workspace_id = $2
+`
+
+type GetWorkspaceMcpServerParams struct {
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+}
+
+func (q *Queries) GetWorkspaceMcpServer(ctx context.Context, arg GetWorkspaceMcpServerParams) (WorkspaceMcpServer, error) {
+	row := q.db.QueryRow(ctx, getWorkspaceMcpServer, arg.ID, arg.WorkspaceID)
+	var i WorkspaceMcpServer
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Name,
+		&i.Config,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ConfigSealed,
+		&i.RelayID,
+		&i.PersonalAuth,
+	)
+	return i, err
+}
+
 const listAgentMcpServers = `-- name: ListAgentMcpServers :many
-SELECT s.id, s.workspace_id, s.name, s.config, s.config_sealed, s.created_at, s.updated_at, ams.enabled
+SELECT s.id, s.workspace_id, s.name, s.config, s.config_sealed, s.created_at, s.updated_at, s.relay_id, s.personal_auth, ams.enabled
 FROM workspace_mcp_server s
 JOIN agent_mcp_server ams ON ams.server_id = s.id
 WHERE ams.agent_id = $1
@@ -145,6 +179,8 @@ type ListAgentMcpServersRow struct {
 	ConfigSealed []byte             `json:"config_sealed"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	RelayID      pgtype.UUID        `json:"relay_id"`
+	PersonalAuth bool               `json:"personal_auth"`
 	Enabled      bool               `json:"enabled"`
 }
 
@@ -167,6 +203,8 @@ func (q *Queries) ListAgentMcpServers(ctx context.Context, agentID pgtype.UUID) 
 			&i.ConfigSealed,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RelayID,
+			&i.PersonalAuth,
 			&i.Enabled,
 		); err != nil {
 			return nil, err
@@ -183,7 +221,7 @@ const listEnabledAgentMcpServers = `-- name: ListEnabledAgentMcpServers :many
 SELECT s.name, s.workspace_id, s.config, s.config_sealed
 FROM workspace_mcp_server s
 JOIN agent_mcp_server ams ON ams.server_id = s.id
-WHERE ams.agent_id = $1 AND ams.enabled = TRUE
+WHERE ams.agent_id = $1 AND ams.enabled = TRUE AND s.relay_id IS NULL
 ORDER BY s.name ASC
 `
 
@@ -222,8 +260,53 @@ func (q *Queries) ListEnabledAgentMcpServers(ctx context.Context, agentID pgtype
 	return items, nil
 }
 
+const listEnabledAgentRelayMcpServers = `-- name: ListEnabledAgentRelayMcpServers :many
+SELECT s.id, s.workspace_id, s.name, s.config, s.created_by, s.created_at, s.updated_at, s.config_sealed, s.relay_id, s.personal_auth FROM workspace_mcp_server s
+JOIN agent_mcp_server ams ON ams.server_id = s.id AND ams.enabled
+JOIN agent a ON a.id = ams.agent_id AND a.workspace_id = s.workspace_id AND a.archived_at IS NULL
+JOIN workspace_relay r ON r.id = s.relay_id AND r.workspace_id = s.workspace_id AND r.revoked_at IS NULL
+WHERE a.id = $1 AND s.workspace_id = $2
+ORDER BY s.name ASC
+`
+
+type ListEnabledAgentRelayMcpServersParams struct {
+	AgentID     pgtype.UUID `json:"agent_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+}
+
+func (q *Queries) ListEnabledAgentRelayMcpServers(ctx context.Context, arg ListEnabledAgentRelayMcpServersParams) ([]WorkspaceMcpServer, error) {
+	rows, err := q.db.Query(ctx, listEnabledAgentRelayMcpServers, arg.AgentID, arg.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorkspaceMcpServer{}
+	for rows.Next() {
+		var i WorkspaceMcpServer
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.Name,
+			&i.Config,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ConfigSealed,
+			&i.RelayID,
+			&i.PersonalAuth,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkspaceMcpServers = `-- name: ListWorkspaceMcpServers :many
-SELECT id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed FROM workspace_mcp_server
+SELECT id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed, relay_id, personal_auth FROM workspace_mcp_server
 WHERE workspace_id = $1
 ORDER BY name ASC
 `
@@ -249,6 +332,8 @@ func (q *Queries) ListWorkspaceMcpServers(ctx context.Context, workspaceID pgtyp
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ConfigSealed,
+			&i.RelayID,
+			&i.PersonalAuth,
 		); err != nil {
 			return nil, err
 		}
@@ -344,19 +429,24 @@ func (q *Queries) SetAgentMcpServerEnabled(ctx context.Context, arg SetAgentMcpS
 const updateWorkspaceMcpServer = `-- name: UpdateWorkspaceMcpServer :one
 UPDATE workspace_mcp_server SET
     name = COALESCE($3, name),
+    relay_id = CASE WHEN $4::bool THEN $5::uuid ELSE relay_id END,
+    personal_auth = COALESCE($6::bool, personal_auth),
     -- config is written as a pair when set_config is true; a sealed write
     -- stores NULL plaintext, which COALESCE could not express.
-    config = CASE WHEN $4::bool THEN $5::jsonb ELSE config END,
-    config_sealed = CASE WHEN $4::bool THEN $6::bytea ELSE config_sealed END,
+    config = CASE WHEN $7::bool THEN $8::jsonb ELSE config END,
+    config_sealed = CASE WHEN $7::bool THEN $9::bytea ELSE config_sealed END,
     updated_at = now()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed
+RETURNING id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed, relay_id, personal_auth
 `
 
 type UpdateWorkspaceMcpServerParams struct {
 	ID           pgtype.UUID `json:"id"`
 	WorkspaceID  pgtype.UUID `json:"workspace_id"`
 	Name         pgtype.Text `json:"name"`
+	SetRelay     bool        `json:"set_relay"`
+	RelayID      pgtype.UUID `json:"relay_id"`
+	PersonalAuth pgtype.Bool `json:"personal_auth"`
 	SetConfig    pgtype.Bool `json:"set_config"`
 	Config       []byte      `json:"config"`
 	ConfigSealed []byte      `json:"config_sealed"`
@@ -370,6 +460,9 @@ func (q *Queries) UpdateWorkspaceMcpServer(ctx context.Context, arg UpdateWorksp
 		arg.ID,
 		arg.WorkspaceID,
 		arg.Name,
+		arg.SetRelay,
+		arg.RelayID,
+		arg.PersonalAuth,
 		arg.SetConfig,
 		arg.Config,
 		arg.ConfigSealed,
@@ -384,6 +477,8 @@ func (q *Queries) UpdateWorkspaceMcpServer(ctx context.Context, arg UpdateWorksp
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ConfigSealed,
+		&i.RelayID,
+		&i.PersonalAuth,
 	)
 	return i, err
 }

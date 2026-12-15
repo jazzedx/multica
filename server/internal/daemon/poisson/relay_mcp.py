@@ -1,0 +1,185 @@
+"""Handle one site-configured MCP adapter request from the relay's private pipe."""
+import contextlib
+import json
+import os
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import query_tools
+from adapters import account as _account, confluence_mcp, mcp_client, ones_official, relay_wiki, sonar_tools
+
+TOOLS = {
+    'ones': {'ones_search_tasks'},
+    'ones-wiki': {'wiki_tool_info', 'wiki_list_spaces', 'wiki_read_page', 'wiki_create_page',
+                  'wiki_preview_edit', 'wiki_edit_page', 'wiki_operation_status'},
+    'confluence': {'confluence_search_pages', 'confluence_get_page', 'confluence_sync_spaces',
+                   'confluence_sync_pages', 'confluence_sync_page', 'confluence_sync_attachment'},
+    'sonarqube': {'sonarqube_search_projects', 'sonarqube_get_quality_gate'},
+}
+# Built-in Confluence reads. Everything else on this adapter is proxied to
+# mcp-atlassian when it is installed; these stay local because the knowledge
+# base sync needs them on every station.
+CONFLUENCE_LOCAL = {'confluence_search_pages', 'confluence_sync_spaces', 'confluence_sync_pages',
+                    'confluence_sync_page', 'confluence_sync_attachment'}
+# Upstream MCP servers proxied with the requester's own sign-in.
+UPSTREAM = {'ones': ones_official, 'confluence': confluence_mcp}
+STATUS = {'ones': 'ones_official_status', 'confluence': 'confluence_full_status'}
+VERSIONS = ('2025-06-18', '2025-03-26', '2024-11-05')
+
+
+def basic_tools(adapter):
+    basic = [tool for tool in query_tools.list_tools() if tool['name'] in TOOLS[adapter]]
+    return relay_wiki.tools(basic) if adapter == 'ones-wiki' else basic
+
+
+def _status_tool(adapter):
+    return {'name': STATUS[adapter], 'description': 'Explains why the full toolset of this service is unavailable right now.',
+            'inputSchema': {'type': 'object', 'properties': {}, 'additionalProperties': False},
+            'annotations': {'readOnlyHint': True}}
+
+
+def adapter_tools(adapter, username=None, secret=None):
+    basic = basic_tools(adapter)
+    if adapter == 'sonarqube':
+        return basic + sonar_tools.TOOLS
+    upstream = UPSTREAM.get(adapter)
+    if upstream is None or username is None:
+        return basic
+    try:
+        extra = upstream.tools(username, secret)
+    except mcp_client.UpstreamError:
+        return basic + [_status_tool(adapter)]
+    names = {tool['name'] for tool in extra}
+    return [tool for tool in basic if tool['name'] not in names] + extra
+
+
+def _local(adapter, name):
+    if name not in TOOLS[adapter]:
+        return False
+    return adapter != 'confluence' or name in CONFLUENCE_LOCAL or not confluence_mcp.available()
+
+
+def _upstream_status(adapter, username, secret):
+    try:
+        UPSTREAM[adapter].tools(username, secret)
+    except mcp_client.UpstreamError as exc:
+        return {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}
+    return {'content': [{'type': 'text', 'text': 'The full toolset is available; list the tools again.'}]}
+
+
+def _proxy(adapter, reply, name, arguments, envelope):
+    try:
+        upstream = UPSTREAM[adapter].call(name, arguments, envelope['username'], envelope['secret'])
+    except mcp_client.UpstreamError as exc:
+        return {**reply, 'result': {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}}
+    if isinstance(upstream.get('result'), dict):
+        return {**reply, 'result': upstream['result']}
+    error = upstream.get('error') if isinstance(upstream.get('error'), dict) else {}
+    code = error.get('code') if type(error.get('code')) is int else -32603
+    return {**reply, 'error': {'code': code, 'message': str(error.get('message') or 'Upstream MCP error')[:500]}}
+
+
+def dispatch(envelope):
+    return respond(envelope)[0]
+
+
+PAT_KEYS = {'adapter', 'rpc', 'username', 'secret', 'token', 'pat'}
+
+
+def _valid_pat(value):
+    return type(value) is str and 0 < len(value) <= 4096 and value == value.strip() and all(0x20 <= ord(char) != 0x7f for char in value)
+
+
+def respond(envelope):
+    """Return the JSON-RPC reply and the service token issued while serving it."""
+    if (type(envelope) is not dict or not {'adapter', 'rpc', 'username', 'secret'} <= set(envelope) <= PAT_KEYS
+            or 'token' in envelope and not _account.valid_token(envelope['token'])
+            or 'pat' in envelope and (not _valid_pat(envelope['pat']) or envelope['username'] or envelope['secret'])):
+        raise ValueError('Invalid adapter envelope')
+    account = _account.Account(envelope['username'], envelope['secret'], envelope.get('token'))
+    return _dispatch(envelope, account), account.issued
+
+
+def _dispatch(envelope, account):
+    adapter, rpc = envelope['adapter'], envelope['rpc']
+    if adapter not in TOOLS or type(rpc) is not dict or rpc.get('jsonrpc') != '2.0':
+        raise ValueError('Invalid adapter request')
+    method = rpc.get('method')
+    if 'id' not in rpc and method == 'notifications/initialized':
+        return None
+    reply = {'jsonrpc': '2.0', 'id': rpc.get('id')}
+    params = rpc.get('params', {})
+    if type(reply['id']) not in (str, int) or type(params) is not dict:
+        return {**reply, 'error': {'code': -32600, 'message': 'Invalid request'}}
+    if method == 'initialize':
+        version = params.get('protocolVersion')
+        result = {'protocolVersion': version if version in VERSIONS else VERSIONS[0],
+                  'serverInfo': {'name': adapter, 'version': '1'}, 'capabilities': {'tools': {}}}
+    elif method == 'tools/list':
+        # A personal access token cannot drive the upstream toolset, so only
+        # the built-in tools are advertised.
+        result = {'tools': basic_tools(adapter) if envelope.get('pat') else adapter_tools(adapter, envelope['username'], envelope['secret'])}
+    elif method == 'tools/call':
+        name = params.get('name')
+        arguments = params.get('arguments', {})
+        if type(name) is not str or not name:
+            return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
+        if adapter in STATUS and name == STATUS[adapter]:
+            return {**reply, 'result': _upstream_status(adapter, envelope['username'], envelope['secret'])}
+        if adapter in UPSTREAM and not _local(adapter, name):
+            return _proxy(adapter, reply, name, arguments, envelope)
+        if adapter == 'sonarqube' and (name in sonar_tools.NAMES or name in TOOLS['sonarqube']):
+            try:
+                if name in sonar_tools.NAMES:
+                    value = sonar_tools.call(name, arguments, account)
+                else:
+                    query_tools._validate_arguments(name, arguments)
+                    value = sonar_tools.basic(name, arguments, account)
+                result = {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False)}]}
+            except (sonar_tools.SonarError, query_tools.ToolInputError) as exc:
+                result = {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}
+            return {**reply, 'result': result}
+        tool = next((entry for entry in basic_tools(adapter) if entry['name'] == name), None)
+        if tool is None:
+            return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
+        try:
+            if envelope.get('pat'):
+                # The source brought its own token; the adapter uses it directly.
+                if adapter == 'ones-wiki':
+                    value = relay_wiki.call(tool, arguments, '', '', envelope['pat'])
+                else:
+                    value = query_tools.call_tool(name, arguments, '', '', envelope['pat'])
+            elif adapter == 'ones-wiki':
+                value = relay_wiki.call(tool, arguments, envelope['username'], envelope['secret'])
+            else:
+                value = query_tools.call_tool(name, arguments, envelope['username'], envelope['secret'])
+            result = {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False)}]}
+        except (query_tools.ToolExecutionError, query_tools.ToolInputError) as exc:
+            result = {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}
+    else:
+        return {**reply, 'error': {'code': -32601, 'message': 'Method not found'}}
+    return {**reply, 'result': result}
+
+
+def main():
+    try:
+        limit = 1 << 20
+        data = sys.stdin.buffer.read(limit + 1)
+        if len(data) > limit:
+            return 1
+        with open(os.devnull, 'w') as quiet, contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
+            reply, issued = respond(json.loads(data))
+            if issued is not None:
+                reply = {'reply': reply, 'token': issued}
+            encoded = json.dumps(reply, ensure_ascii=False, allow_nan=False).encode() if reply is not None else b''
+        if len(encoded) > 2 << 20:
+            return 1
+        sys.stdout.buffer.write(encoded)
+        return 0
+    except Exception:
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

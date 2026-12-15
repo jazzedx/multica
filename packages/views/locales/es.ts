@@ -25,8 +25,10 @@ import esUsage from "./es/usage.json";
 import esUi from "./es/ui.json";
 import esSquads from "./es/squads.json";
 import esBilling from "./es/billing.json";
+import esOverview from "./es/overview.json";
 
 const resources: LocaleResources = {
+  overview: esOverview,
   docs: esDocs,
   common: esCommon,
   auth: esAuth,

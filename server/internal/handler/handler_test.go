@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -67,6 +68,13 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	// JWTSecret caches its first value for the life of the handler test process.
+	if os.Getenv("JWT_SECRET") == "" {
+		if err := os.Setenv("JWT_SECRET", rand.Text()); err != nil {
+			fmt.Fprintln(os.Stderr, "Failed to initialize the handler test signing key")
+			os.Exit(1)
+		}
+	}
 	ctx := context.Background()
 	dbURL := os.Getenv("DATABASE_URL")
 	dbConfigured := dbURL != ""

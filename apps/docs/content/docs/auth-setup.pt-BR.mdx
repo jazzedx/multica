@@ -8,6 +8,40 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 O Multica autentica usuários com códigos de verificação por e-mail por padrão; o OAuth do Google pode ser adicionado em seguida. As restrições de cadastro definem apenas se novas contas podem ser criadas — usuários existentes continuam podendo entrar, a menos que você também configure uma lista de permissão de acesso para toda a instância com `ACCESS_ALLOWED_EMAILS`.
 
+## Senhas para membros existentes [#member-passwords]
+
+Na instância auto-hospedada, defina `MULTICA_AUTH_MODE=password` e configure `FRONTEND_ORIGIN` com a origem HTTPS exata acessada pelos membros (esquema, host e porta, se houver). Mantenha um `JWT_SECRET` forte e persistente de pelo menos 32 caracteres e remova `MULTICA_DEV_VERIFICATION_CODE` do ambiente. Aplique as migrações e recrie o backend com essa configuração. Cada membro escolhe sua senha. Os códigos por e-mail e o login com Google ficam desativados. O login funciona sem SMTP nem Resend.
+
+Com `MULTICA_AUTH_MODE=password-email`, o primeiro acesso exige um código enviado por e-mail. Se o cadastro for permitido, a conta será criada após a confirmação do código. Quem já tem uma senha só precisa inserir o código e pode continuar usando a mesma senha. Quem ainda não tem senha pode escolher uma ou deixar o campo vazio para receber uma senha inicial exibida uma vez. Depois, podem entrar com um código ou com o e-mail completo e a senha. Configure SMTP ou Resend para enviar os códigos.
+
+Se esquecer a senha, escolha **Esqueceu a senha?** na tela de login. Solicite um código de redefinição, válido por 10 minutos, e informe o código e uma nova senha. Entre novamente com a nova senha. As sessões anteriores iniciadas com senha ou código de e-mail de membro expiram.
+
+Para restringir o uso de códigos, informe os domínios de e-mail exatos em `MULTICA_MEMBER_CODE_DOMAINS`, separados por vírgulas. Uma conta de outro domínio ainda pode entrar com a senha se já tiver essa forma de acesso habilitada e tiver permissão para acessar a instância.
+
+Ao usar encaminhamento de porta por SSH, configure o endereço exato do navegador, por exemplo `FRONTEND_ORIGIN=http://127.0.0.1:3000`, e ative `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`. Use o túnel durante toda a sessão. O proxy deve preservar o host e a porta do navegador ou sobrescrever `X-Forwarded-Host` ao se conectar de um endereço em `MULTICA_TRUSTED_PROXIES`. As credenciais do Poisson exigem HTTPS.
+
+Para manter o login HTTP comum junto com o HTTPS, defina `MULTICA_HTTP_PASSWORD_ORIGIN` como a origem HTTP exata em outro nome de host e ative `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN`. Inclua as duas origens em `CORS_ALLOWED_ORIGINS`. Quem usa credenciais pessoais do Poisson deve entrar sempre por HTTPS, desde o primeiro acesso.
+
+Antes de mudar de modo, verifique a credencial do runtime privado usando a conta de serviço e o perfil da CLI do daemon. Um PAT `mul_` válido continua funcionando após a mudança de modo ou de senha. Um daemon que usa um JWT de sessão de usuário precisa trocar de credencial. Crie um PAT do proprietário em **Configurações → Token de API** e insira-o no prompt de `multica login --token` no host do runtime. Quando o runtime estiver ocioso, execute `multica daemon restart` e confirme a reconexão. A lista de PATs do proprietário não identifica a credencial do daemon em execução.
+
+Para um membro existente sem senha local, execute o comando a seguir no contêiner do backend configurado com `DATABASE_URL`. Use o e-mail completo cadastrado e um novo nome de arquivo.
+
+```sh
+umask 077
+credential_dir=$(mktemp -d)
+/app/password-enroll -email member@example.com -out "$credential_dir/member-password"
+```
+
+O comando grava uma senha aleatória em um novo arquivo que só o proprietário pode ler. Ele se recusa a sobrescrever senhas ou arquivos existentes. Confirme a identidade do membro e entregue o arquivo a ele em particular.
+
+Entre com a senha e o e-mail completo, ou com a parte antes de `@` se ela for única na instância. Ambos os identificadores ignoram diferenças entre maiúsculas e minúsculas. Em **Configurações → Pessoal → Alterar senha**, informe a senha atual e uma nova senha com pelo menos um caractere. Entre novamente em cada dispositivo.
+
+## Cadastro com nome de usuário [#username-signup]
+
+No modo de senha, `MULTICA_ALLOW_NEW_HANDLES=true` permite o cadastro com nome de usuário mesmo com `ALLOW_SIGNUP=false`. Deixe `ALLOWED_EMAILS`, `ALLOWED_EMAIL_DOMAINS` e `ACCESS_ALLOWED_EMAILS` vazios para habilitá-lo.
+
+Digite um nome disponível de 1 a 64 caracteres ASCII, começando com uma letra ou um dígito. O restante pode incluir ponto, hífen e sublinhado. Você entra imediatamente. A senha gerada aparece uma única vez, mesmo ao entrar diretamente na tela de criação do workspace. Salve-a e altere-a nas configurações pessoais. A nova conta começa sem participação em workspaces e sem convites por e-mail. Você pode criar seu próprio workspace se a instância permitir.
+
 ## Códigos de verificação por e-mail [#email-verification-codes]
 
 Depois que o usuário informa um endereço de e-mail, o Multica envia um código de verificação de 6 dígitos (no máximo um código a cada 60 segundos por e-mail; solicitar um novo código invalida códigos anteriores não utilizados). O código vale por 10 minutos e permite até 5 tentativas de verificação; 10 falhas consecutivas entre códigos bloqueiam a verificação para esse e-mail por 15 minutos. Os códigos são armazenados como resumos HMAC-SHA256 vinculados ao e-mail (`MULTICA_VERIFICATION_CODE_SECRET`, ou derivados de `JWT_SECRET` quando não definido). Após a confirmação, o navegador recebe um cookie de login.

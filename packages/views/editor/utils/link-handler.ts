@@ -27,6 +27,7 @@ import type { LinkClickIntent } from "../../navigation/click-intent";
 const WORKSPACE_ROUTE_SEGMENTS = new Set([
   "docs",
   "usage",
+  "boards",
   "issues",
   "projects",
   "autopilots",

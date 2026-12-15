@@ -688,6 +688,8 @@ export interface PersonalAccessToken {
   expires_at: string | null;
   last_used_at: string | null;
   created_at: string;
+  /** "manual" when created in settings; "cli" / "desktop" when a client minted it while signing in. */
+  source?: "manual" | "cli" | "desktop";
 }
 
 export interface CreatePersonalAccessTokenRequest {
@@ -695,6 +697,16 @@ export interface CreatePersonalAccessTokenRequest {
   expires_in_days?: number;
   scopes?: PersonalAccessTokenScope[];
   workspace_id?: string | null;
+}
+
+/** A daemon's own login, one per machine and profile. */
+export interface DaemonCredential {
+  id: string;
+  daemon_id: string;
+  profile: string;
+  device_name: string;
+  created_at: string;
+  last_used_at: string | null;
 }
 
 export interface CreatePersonalAccessTokenResponse extends PersonalAccessToken {

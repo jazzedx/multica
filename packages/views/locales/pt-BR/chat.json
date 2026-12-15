@@ -1,4 +1,9 @@
 {
+  "usage": {
+    "label": "Usage of this chat",
+    "runs": "Runs",
+    "run_time": "Run time"
+  },
   "page": {
     "title": "Chat",
     "no_agent_title": "Nenhum agente para conversar ainda",
@@ -65,6 +70,7 @@
     "action_failed_toast": "Não foi possível atualizar a mensagem na fila"
   },
   "message_list": {
+    "transcript_action": "View transcript",
     "jump_to_latest": "Ir para a mais recente",
     "new_reply": "Nova resposta",
     "show_details": "Mostrar detalhes",

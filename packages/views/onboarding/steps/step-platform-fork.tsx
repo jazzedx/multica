@@ -1,5 +1,6 @@
 "use client";
 
+import { deploymentOffers } from "@multica/core/deployment";
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, Download, Loader2 } from "@multica/ui/icons";
 import { AnimatedHeight } from "@multica/ui/components/ui/animated-height";
@@ -130,7 +131,7 @@ export function StepPlatformFork({
         />
 
         <div className="flex flex-col gap-2">
-          <ForkPrimary onClick={pickDesktop} />
+          {deploymentOffers().desktopApp && <ForkPrimary onClick={pickDesktop} />}
 
           <ForkAlt
             title={t(($) => $.step_platform.cli_title)}
@@ -139,12 +140,14 @@ export function StepPlatformFork({
             onAction={handleOpenCli}
           />
 
+          {deploymentOffers().hostedRuntimes && (
           <ForkAlt
             title={t(($) => $.step_platform.cloud_title)}
             subtitle={t(($) => $.step_platform.cloud_subtitle)}
             actionLabel={t(($) => $.step_platform.cloud_action)}
             disabled
           />
+          )}
         </div>
 
       </div>

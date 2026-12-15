@@ -119,6 +119,15 @@ WHERE workspace_id = sqlc.arg(workspace_id)
   AND role IN ('admin', 'member')
 ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, created_at ASC, id ASC;
 
+-- name: DeleteAccountCredentials :exec
+WITH
+    service_tokens AS (DELETE FROM user_poisson_service_token WHERE user_poisson_service_token.user_id = $1),
+    code_tokens AS (DELETE FROM user_code_host_token WHERE user_code_host_token.user_id = $1),
+    accounts AS (DELETE FROM user_poisson_account WHERE user_poisson_account.user_id = $1),
+    handles AS (DELETE FROM password_handle WHERE password_handle.user_id = $1),
+    passwords AS (DELETE FROM user_password WHERE user_password.user_id = $1)
+DELETE FROM daemon_credential WHERE daemon_credential.user_id = $1;
+
 -- name: DeletePersonalAccessTokensByUser :many
 DELETE FROM personal_access_token
 WHERE user_id = $1

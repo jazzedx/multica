@@ -236,6 +236,21 @@ func (q *Queries) DeleteAccountAvatarAttachment(ctx context.Context, arg DeleteA
 	return result.RowsAffected(), nil
 }
 
+const deleteAccountCredentials = `-- name: DeleteAccountCredentials :exec
+WITH
+    service_tokens AS (DELETE FROM user_poisson_service_token WHERE user_poisson_service_token.user_id = $1),
+    code_tokens AS (DELETE FROM user_code_host_token WHERE user_code_host_token.user_id = $1),
+    accounts AS (DELETE FROM user_poisson_account WHERE user_poisson_account.user_id = $1),
+    handles AS (DELETE FROM password_handle WHERE password_handle.user_id = $1),
+    passwords AS (DELETE FROM user_password WHERE user_password.user_id = $1)
+DELETE FROM daemon_credential WHERE daemon_credential.user_id = $1
+`
+
+func (q *Queries) DeleteAccountCredentials(ctx context.Context, userID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteAccountCredentials, userID)
+	return err
+}
+
 const deleteChatAppBindingsByUser = `-- name: DeleteChatAppBindingsByUser :exec
 WITH lark AS (
     DELETE FROM lark_user_binding AS lb WHERE lb.multica_user_id = $1::uuid

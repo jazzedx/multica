@@ -22,11 +22,18 @@ import (
 // `Enabled` is only meaningful on the agent-scoped list, where it reflects the
 // binding's toggle; it is omitted on the workspace library listing.
 type WorkspaceMcpServerResponse struct {
-	ID          string `json:"id"`
-	WorkspaceID string `json:"workspace_id"`
-	Name        string `json:"name"`
-	Transport   string `json:"transport"`
-	Enabled     *bool  `json:"enabled,omitempty"`
+	RelayID      pgtype.UUID `json:"relay_id"`
+	PersonalAuth bool        `json:"personal_auth"`
+	ID           string      `json:"id"`
+	WorkspaceID  string      `json:"workspace_id"`
+	Name         string      `json:"name"`
+	Transport    string      `json:"transport"`
+	// Adapter names the built-in relay adapter a `relay-adapter` entry runs
+	// (ones, ones-wiki, confluence, sonarqube). It is a routing label, not a
+	// credential — the client needs it to match an entry to a feature, which
+	// it cannot infer from the write-only config.
+	Adapter string `json:"adapter,omitempty"`
+	Enabled *bool  `json:"enabled,omitempty"`
 	// AgentCount is how many live agents the entry is assigned to. Only the
 	// workspace library listing reports it; per-agent responses omit it.
 	AgentCount *int64 `json:"agent_count,omitempty"`
@@ -73,14 +80,42 @@ func mcpTransportOf(entry json.RawMessage) string {
 	return "unknown"
 }
 
+// mcpAdapterOf reports the built-in relay adapter an entry runs. It is empty
+// for any other transport, so a caller can treat "" as "not an adapter".
+func mcpAdapterOf(config json.RawMessage) string {
+	var e struct {
+		Adapter string `json:"adapter"`
+	}
+	if json.Unmarshal(config, &e) != nil || mcpTransportOf(config) != "relay-adapter" {
+		return ""
+	}
+	switch e.Adapter {
+	case "ones", "ones-wiki", "confluence", "sonarqube":
+		return e.Adapter
+	}
+	return ""
+}
+
+// workspaceMcpServerAdapter opens a stored entry just far enough to name its
+// adapter; an entry that cannot be opened reports "".
+func (h *Handler) workspaceMcpServerAdapter(workspaceID, serverID pgtype.UUID, plain, sealed []byte) string {
+	config, err := h.workspaceMcpServerConfig(workspaceID, serverID, plain, sealed)
+	if err != nil {
+		return ""
+	}
+	return mcpAdapterOf(config)
+}
+
 func (h *Handler) workspaceMcpServerToResponse(server db.WorkspaceMcpServer) WorkspaceMcpServerResponse {
 	return WorkspaceMcpServerResponse{
 		ID:          uuidToString(server.ID),
 		WorkspaceID: uuidToString(server.WorkspaceID),
 		Name:        server.Name,
 		Transport:   h.workspaceMcpServerTransport(server),
-		CreatedAt:   timestampToString(server.CreatedAt),
-		UpdatedAt:   timestampToString(server.UpdatedAt),
+		Adapter:     h.workspaceMcpServerAdapter(server.WorkspaceID, server.ID, server.Config, server.ConfigSealed),
+		RelayID:     server.RelayID, PersonalAuth: server.PersonalAuth,
+		CreatedAt: timestampToString(server.CreatedAt),
+		UpdatedAt: timestampToString(server.UpdatedAt),
 	}
 }
 
@@ -143,8 +178,10 @@ func (h *Handler) requireWorkspaceMcpWriter(w http.ResponseWriter, r *http.Reque
 // WorkspaceMcpServerRequest carries one server entry. `config` is the object
 // that sits under a name in `mcpServers`; it is write-only and never returned.
 type WorkspaceMcpServerRequest struct {
-	Name   string          `json:"name"`
-	Config json.RawMessage `json:"config"`
+	RelayID      json.RawMessage `json:"relay_id"`
+	PersonalAuth *bool           `json:"personal_auth"`
+	Name         string          `json:"name"`
+	Config       json.RawMessage `json:"config"`
 }
 
 // CreateWorkspaceMcpServer adds a server to the workspace library. It is bound
@@ -196,7 +233,16 @@ func (h *Handler) CreateWorkspaceMcpServer(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "failed to create the MCP server")
 		return
 	}
+	relayID, ok := resourceRelayID(w, req.RelayID, pgtype.UUID{})
+	if !ok {
+		return
+	}
+	personal := req.PersonalAuth != nil && *req.PersonalAuth
+	if !checkRelayMCPConfig(w, req.Config, relayID, personal) || !checkRelayBinding(w, r.Context(), qtx, idUUID, relayID) {
+		return
+	}
 	server, err := qtx.CreateWorkspaceMcpServer(r.Context(), db.CreateWorkspaceMcpServerParams{
+		RelayID: relayID, PersonalAuth: personal,
 		WorkspaceID:  idUUID,
 		Name:         name,
 		Config:       config,
@@ -266,13 +312,56 @@ func (h *Handler) UpdateWorkspaceMcpServer(w http.ResponseWriter, r *http.Reques
 		params.Config, params.ConfigSealed = config, configSealed
 	}
 
-	server, err := h.Queries.UpdateWorkspaceMcpServer(r.Context(), params)
+	ctx := r.Context()
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		writeError(w, 503, "MCP settings unavailable")
+		return
+	}
+	defer tx.Rollback(ctx)
+	q := h.Queries.WithTx(tx)
+	if _, err := q.LockWorkspaceMcpServerForUpdate(ctx, db.LockWorkspaceMcpServerForUpdateParams{ID: serverUUID, WorkspaceID: idUUID}); err != nil {
+		writeError(w, 404, "MCP server not found")
+		return
+	}
+	current, err := q.GetWorkspaceMcpServer(ctx, db.GetWorkspaceMcpServerParams{ID: serverUUID, WorkspaceID: idUUID})
+	if err != nil {
+		writeError(w, 500, "MCP settings unavailable")
+		return
+	}
+	relayID, ok := resourceRelayID(w, req.RelayID, current.RelayID)
+	if !ok {
+		return
+	}
+	personal := current.PersonalAuth
+	if req.PersonalAuth != nil {
+		personal = *req.PersonalAuth
+	}
+	entry := req.Config
+	if (relayID.Valid || current.RelayID.Valid) && len(entry) == 0 {
+		entry, err = h.storedWorkspaceMcpConfig(current)
+		if err != nil {
+			writeError(w, 503, "MCP configuration unavailable")
+			return
+		}
+	}
+	if !checkRelayMCPConfig(w, entry, relayID, personal) || !checkRelayBinding(w, ctx, q, idUUID, relayID) {
+		return
+	}
+	params.SetRelay = true
+	params.RelayID = relayID
+	params.PersonalAuth = pgtype.Bool{Valid: true, Bool: personal}
+	server, err := q.UpdateWorkspaceMcpServer(ctx, params)
 	if err != nil {
 		if isUniqueViolation(err) {
 			writeError(w, http.StatusConflict, "an MCP server with this name already exists in the workspace")
 			return
 		}
 		writeError(w, http.StatusNotFound, "MCP server not found")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeError(w, 500, "failed to save MCP settings")
 		return
 	}
 	slog.Info("workspace mcp server updated", append(logger.RequestAttrs(r),
@@ -365,9 +454,11 @@ func (h *Handler) ListAgentMcpServers(w http.ResponseWriter, r *http.Request) {
 			WorkspaceID: uuidToString(row.WorkspaceID),
 			Name:        row.Name,
 			Transport:   h.agentMcpServerTransport(row),
-			Enabled:     &enabled,
-			CreatedAt:   timestampToString(row.CreatedAt),
-			UpdatedAt:   timestampToString(row.UpdatedAt),
+			Adapter:     h.workspaceMcpServerAdapter(row.WorkspaceID, row.ID, row.Config, row.ConfigSealed),
+			RelayID:     row.RelayID, PersonalAuth: row.PersonalAuth,
+			Enabled:   &enabled,
+			CreatedAt: timestampToString(row.CreatedAt),
+			UpdatedAt: timestampToString(row.UpdatedAt),
 		})
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -548,9 +639,11 @@ func (h *Handler) writeAgentMcpServers(w http.ResponseWriter, r *http.Request, a
 			WorkspaceID: uuidToString(row.WorkspaceID),
 			Name:        row.Name,
 			Transport:   h.agentMcpServerTransport(row),
-			Enabled:     &enabled,
-			CreatedAt:   timestampToString(row.CreatedAt),
-			UpdatedAt:   timestampToString(row.UpdatedAt),
+			Adapter:     h.workspaceMcpServerAdapter(row.WorkspaceID, row.ID, row.Config, row.ConfigSealed),
+			RelayID:     row.RelayID, PersonalAuth: row.PersonalAuth,
+			Enabled:   &enabled,
+			CreatedAt: timestampToString(row.CreatedAt),
+			UpdatedAt: timestampToString(row.UpdatedAt),
 		})
 	}
 	writeJSON(w, http.StatusOK, resp)

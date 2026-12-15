@@ -29,6 +29,7 @@ const (
 	DaemonAuthPathDaemonToken = "daemon_token"
 	DaemonAuthPathPAT         = "pat"
 	DaemonAuthPathJWT         = "jwt"
+	DaemonAuthPathCredential  = "daemon_credential"
 )
 
 // DaemonWorkspaceIDFromContext returns the workspace ID set by DaemonAuth middleware.
@@ -221,6 +222,39 @@ func DaemonAuth(queries *db.Queries, patCache *auth.PATCache, daemonCache *auth.
 				return
 			}
 
+			// Daemon login credential: "mdc_" prefix. Acts as its owner on the
+			// daemon routes only.
+			if strings.HasPrefix(tokenString, auth.DaemonCredentialPrefix) {
+				hash := auth.HashToken(tokenString)
+				userID, ok := patCache.Get(r.Context(), hash)
+				if !ok {
+					if queries == nil {
+						writeError(w, http.StatusUnauthorized, "invalid daemon credential")
+						return
+					}
+					cred, err := queries.GetDaemonCredentialByHash(r.Context(), hash)
+					if err != nil {
+						if r.Context().Err() == context.Canceled && errors.Is(err, context.Canceled) {
+							w.WriteHeader(StatusClientClosedRequest)
+							return
+						}
+						slog.Warn("daemon_auth: invalid daemon credential", "path", r.URL.Path, "error", err)
+						writeError(w, http.StatusUnauthorized, "invalid daemon credential")
+						return
+					}
+					userID = uuidToString(cred.UserID)
+					patCache.Set(r.Context(), hash, userID, auth.TTLForExpiry(time.Now(), time.Time{}))
+					go queries.UpdateDaemonCredentialLastUsed(context.Background(), cred.ID)
+				}
+				if rejectDeniedUser(w, r, userID, "", DaemonAuthPathCredential) {
+					return
+				}
+				r.Header.Set("X-User-ID", userID)
+				ctx := context.WithValue(r.Context(), ctxKeyDaemonAuthPath, DaemonAuthPathCredential)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+
 			// Fallback: PAT tokens ("mul_" prefix).
 			if strings.HasPrefix(tokenString, "mul_") {
 				hash := auth.HashToken(tokenString)
@@ -322,6 +356,10 @@ func DaemonAuth(queries *db.Queries, patCache *auth.PATCache, daemonCache *auth.
 			sub, ok := claims["sub"].(string)
 			if !ok || strings.TrimSpace(sub) == "" {
 				writeError(w, http.StatusUnauthorized, "invalid claims")
+				return
+			}
+			if !auth.PasswordSessionValid(r.Context(), queries, claims) {
+				writeError(w, 401, "session expired")
 				return
 			}
 			email, _ := claims["email"].(string)

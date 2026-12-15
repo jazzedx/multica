@@ -1,5 +1,5 @@
 import { lazy, useLayoutEffect } from "react";
-import { createMemoryRouter, Outlet, useLocation } from "react-router-dom";
+import { createMemoryRouter, Outlet, useLocation, useParams } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
 import { WorkspaceRouteLayout } from "./components/workspace-route-layout";
 import { DesktopRouteErrorPage } from "./components/route-error-page";
@@ -29,6 +29,11 @@ const RuntimeDetailPage = lazy(() => import("./pages/runtime-detail-page").then(
 const RuntimeSettingsPage = lazy(() => import("./pages/runtime-detail-page").then((m) => ({ default: m.RuntimeSettingsPage })));
 const AttachmentPreviewRoute = lazy(() => import("./pages/attachment-preview-page").then((m) => ({ default: m.AttachmentPreviewRoute })));
 const ProjectsPage = lazy(() => import("@multica/views/projects/components").then((m) => ({ default: m.ProjectsPage })));
+const RepositoriesPage = lazy(() => import("@multica/views/resources").then((m) => ({ default: m.RepositoriesPage })));
+const RepositoryDetailPage = lazy(() => import("@multica/views/resources").then((m) => ({ default: m.RepositoryDetailPage })));
+const RepositoryActivityPage = lazy(() => import("@multica/views/resources").then((m) => ({ default: m.RepositoryActivityPage })));
+const ServersPage = lazy(() => import("@multica/views/resources").then((m) => ({ default: m.ServersPage })));
+const ServerDetailPage = lazy(() => import("@multica/views/resources").then((m) => ({ default: m.ServerDetailPage })));
 const DashboardPage = lazy(() => import("@multica/views/dashboard").then((m) => ({ default: m.DashboardPage })));
 const AutopilotsPage = lazy(() => import("@multica/views/autopilots/components").then((m) => ({ default: m.AutopilotsPage })));
 const MyIssuesPage = lazy(() => import("@multica/views/my-issues").then((m) => ({ default: m.MyIssuesPage })));
@@ -45,6 +50,24 @@ const AllViewsPage = lazy(() => import("@multica/views/issue-views").then((m) =>
 const InboxPage = lazy(() => import("@multica/views/inbox").then((m) => ({ default: m.InboxPage })));
 const ChatPage = lazy(() => import("@multica/views/chat").then((m) => ({ default: m.ChatPage })));
 const DesktopSettingsRoute = lazy(() => import("./pages/settings-page").then((m) => ({ default: m.DesktopSettingsRoute })));
+
+function RepositoryDetailRoute() {
+  const { repositoryId } = useParams();
+  if (!repositoryId) return null;
+  return <RepositoryDetailPage repositoryId={repositoryId} />;
+}
+
+function RepositoryActivityRoute() {
+  const { repositoryId, activityId } = useParams();
+  if (!repositoryId || !activityId) return null;
+  return <RepositoryActivityPage repositoryId={repositoryId} activityId={activityId} />;
+}
+
+function ServerDetailRoute() {
+  const { connectionId } = useParams();
+  if (!connectionId) return null;
+  return <ServerDetailPage connectionId={connectionId} />;
+}
 
 const WORKSPACE_VIEW_SCOPE = { scope_type: "workspace" } as const;
 const MY_VIEW_SCOPE = { scope_type: "my" } as const;
@@ -161,7 +184,13 @@ export const appRoutes: RouteObject[] = [
           { path: "inbox", element: <InboxPage /> },
           { path: "chat", element: <ChatPage /> },
           { path: "attachments/:id/preview", element: <AttachmentPreviewRoute /> },
+          { path: "repositories", element: <RepositoriesPage /> },
+          { path: "repositories/:repositoryId", element: <RepositoryDetailRoute /> },
+          { path: "repositories/:repositoryId/activity/:activityId", element: <RepositoryActivityRoute /> },
+          { path: "servers", element: <ServersPage /> },
+          { path: "servers/:connectionId", element: <ServerDetailRoute /> },
           { path: "usage", element: <DashboardPage /> },
+          { path: "settings/servers", element: <DesktopSettingsRoute /> },
           { path: "settings", element: <DesktopSettingsRoute /> },
         ],
       },

@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PersonalAccessToken } from "@multica/core/types";
@@ -6,6 +6,7 @@ import { renderWithI18n } from "../../test/i18n";
 
 const apiMock = vi.hoisted(() => ({
   listPersonalAccessTokens: vi.fn(),
+  listDaemonCredentials: vi.fn().mockResolvedValue([]),
   createPersonalAccessToken: vi.fn(),
   revokePersonalAccessToken: vi.fn(),
 }));
@@ -145,7 +146,8 @@ describe("TokensTab inline creation & convergence flow", () => {
       expect(apiMock.revokePersonalAccessToken).toHaveBeenCalledWith("tok-1");
       expect(screen.queryByText("Existing CLI")).not.toBeInTheDocument();
     });
-    expect(screen.getByText("No API tokens yet.")).toBeInTheDocument();
+    const manual = screen.getByRole("heading", { name: "Created by you" }).closest("section")!;
+    expect(within(manual).getByText("No API tokens yet.")).toBeInTheDocument();
   });
 
   it("identifies MCP-only tokens accurately and hides them from the API tokens list", async () => {

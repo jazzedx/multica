@@ -1,0 +1,359 @@
+import type {
+  AgentTask,
+  DashboardUsageByAgent,
+  DashboardUsageDaily,
+  IssueUsageSummary,
+  TaskUsage,
+} from "@multica/core/types";
+import type { Project } from "@multica/core/types";
+import { estimateCost } from "@multica/views/runtimes/utils";
+
+/**
+ * Token statistics for the overview usage board.
+ *
+ * All numbers come from two authoritative sources and are never invented:
+ *
+ * - `task_usage_hourly` rows surfaced by the workspace dashboard endpoints
+ *   (workspace/project trend and per-agent split);
+ * - `task_usage` rows surfaced by `GET /api/issues/:id/usage` and by the
+ *   execution-history `usage` field on each run (task and role drill-down).
+ *
+ * A run with `usage === undefined` means "no number was reported" — it must
+ * not be turned into a zero. `sumRunUsage` therefore leaves such runs out of
+ * the totals and counts them separately as unreported.
+ */
+
+export interface TokenBreakdown {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** input + output + cache read + cache write, matching the dashboard. */
+  tokens: number;
+}
+
+export function emptyBreakdown(): TokenBreakdown {
+  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 0 };
+}
+
+function addTokens(
+  acc: TokenBreakdown,
+  input: number,
+  output: number,
+  cacheRead: number,
+  cacheWrite: number,
+): TokenBreakdown {
+  acc.input += input;
+  acc.output += output;
+  acc.cacheRead += cacheRead;
+  acc.cacheWrite += cacheWrite;
+  acc.tokens += input + output + cacheRead + cacheWrite;
+  return acc;
+}
+
+export function sumDailyUsage(rows: readonly DashboardUsageDaily[]): TokenBreakdown {
+  return rows.reduce(
+    (acc, row) => addTokens(acc, row.input_tokens, row.output_tokens, row.cache_read_tokens, row.cache_write_tokens),
+    emptyBreakdown(),
+  );
+}
+
+export interface DailyPoint extends TokenBreakdown {
+  date: string;
+  /** Sum of the server's per-row task_count. A task spanning multiple hourly
+   * buckets is counted once per bucket, so this is a volume hint, not a
+   * distinct-run count. Exact counts live on the issue/task drill-down. */
+  bucketTaskCount: number;
+}
+
+/** Folds per-(date, provider, model) rows into one point per calendar day. */
+export function dailyTrend(rows: readonly DashboardUsageDaily[]): DailyPoint[] {
+  const byDate = new Map<string, DailyPoint>();
+  for (const row of rows) {
+    const point = byDate.get(row.date) ?? { date: row.date, ...emptyBreakdown(), bucketTaskCount: 0 };
+    addTokens(point, row.input_tokens, row.output_tokens, row.cache_read_tokens, row.cache_write_tokens);
+    point.bucketTaskCount += row.task_count;
+    byDate.set(row.date, point);
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export interface UsageFacts extends TokenBreakdown {
+  models: string[];
+  providers: string[];
+  bucketTaskCount: number;
+  /** Provider-reported cost plus a rate-table estimate for unpriced tokens. */
+  costUsd: number;
+}
+
+export function emptyFacts(): UsageFacts {
+  return { ...emptyBreakdown(), models: [], providers: [], bucketTaskCount: 0, costUsd: 0 };
+}
+
+type PricedUsageRow = {
+  provider?: string;
+  model?: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd_ticks?: number;
+  uncosted_input_tokens?: number;
+  uncosted_output_tokens?: number;
+  uncosted_cache_read_tokens?: number;
+  uncosted_cache_write_tokens?: number;
+  task_count?: number;
+};
+
+/** Folds per-(provider, model) rows into one set of totals, models, and cost. */
+export function summarizeUsageRows(rows: readonly PricedUsageRow[]): UsageFacts {
+  const facts = emptyFacts();
+  const models = new Set<string>();
+  const providers = new Set<string>();
+  for (const row of rows) {
+    addTokens(facts, row.input_tokens, row.output_tokens, row.cache_read_tokens, row.cache_write_tokens);
+    facts.bucketTaskCount += row.task_count ?? 0;
+    facts.costUsd += estimateCost({
+      model: row.model ?? "",
+      provider: row.provider,
+      input_tokens: row.input_tokens,
+      output_tokens: row.output_tokens,
+      cache_read_tokens: row.cache_read_tokens,
+      cache_write_tokens: row.cache_write_tokens,
+      cost_usd_ticks: row.cost_usd_ticks,
+      uncosted_input_tokens: row.uncosted_input_tokens,
+      uncosted_output_tokens: row.uncosted_output_tokens,
+      uncosted_cache_read_tokens: row.uncosted_cache_read_tokens,
+      uncosted_cache_write_tokens: row.uncosted_cache_write_tokens,
+    });
+    if (row.model) models.add(row.model);
+    if (row.provider) providers.add(row.provider);
+  }
+  facts.models = [...models].sort();
+  facts.providers = [...providers].sort();
+  return facts;
+}
+
+export interface AgentUsageRow extends UsageFacts {
+  agentId: string;
+}
+
+/** Folds per-(agent, provider, model) rows into one row per agent. */
+export function foldUsageByAgent(rows: readonly DashboardUsageByAgent[]): AgentUsageRow[] {
+  const byAgent = new Map<string, DashboardUsageByAgent[]>();
+  for (const row of rows) {
+    const list = byAgent.get(row.agent_id) ?? [];
+    list.push(row);
+    byAgent.set(row.agent_id, list);
+  }
+  return [...byAgent.entries()]
+    .map(([agentId, agentRows]) => ({ agentId, ...summarizeUsageRows(agentRows) }))
+    .sort((a, b) => b.tokens - a.tokens);
+}
+
+/** Totals from GET /api/issues/:id/usage — the un-rolled-up task_usage table. */
+export function sumIssueUsage(summary: IssueUsageSummary | null | undefined): TokenBreakdown {
+  if (!summary) return emptyBreakdown();
+  return addTokens(
+    emptyBreakdown(),
+    summary.total_input_tokens,
+    summary.total_output_tokens,
+    summary.total_cache_read_tokens,
+    summary.total_cache_write_tokens,
+  );
+}
+
+export interface RunUsageRow extends TokenBreakdown {
+  taskId: string;
+  agentId: string;
+  squadId: string | null;
+  models: number;
+  /** undefined means the backend did not hydrate usage for this run. */
+  reported: boolean;
+}
+
+/**
+ * One execution-history run. A run with no usage rows is kept so the UI can
+ * say "未上报" instead of silently displaying a zero.
+ */
+export function runUsage(task: AgentTask): RunUsageRow {
+  const row: RunUsageRow = {
+    taskId: task.id,
+    agentId: task.agent_id,
+    squadId: task.squad_id || null,
+    models: 0,
+    reported: Array.isArray(task.usage),
+    ...emptyBreakdown(),
+  };
+  for (const usage of task.usage ?? []) addRunUsage(row, usage);
+  return row;
+}
+
+function addRunUsage(row: RunUsageRow, usage: TaskUsage): void {
+  addTokens(
+    row,
+    usage.input_tokens ?? 0,
+    usage.output_tokens ?? 0,
+    usage.cache_read_tokens ?? 0,
+    usage.cache_write_tokens ?? 0,
+  );
+  row.models += 1;
+}
+
+export interface RoleUsageRow extends TokenBreakdown {
+  /** The agent that actually executed the runs — the system's real "role". */
+  agentId: string;
+  runCount: number;
+  reportedRunCount: number;
+  squadIds: string[];
+  models: string[];
+}
+
+/**
+ * Groups a task's runs by the agent that executed them. This is the "role in
+ * task" dimension: the product has no separate role entity — an agent (or a
+ * squad member acting as an agent) is the unit that consumes tokens.
+ */
+export function foldRunsByRole(runs: readonly RunUsageRow[]): RoleUsageRow[] {
+  const byAgent = new Map<string, RoleUsageRow>();
+  const squads = new Map<string, Set<string>>();
+  for (const run of runs) {
+    const entry = byAgent.get(run.agentId) ?? {
+      agentId: run.agentId,
+      ...emptyBreakdown(),
+      runCount: 0,
+      reportedRunCount: 0,
+      squadIds: [],
+      models: [],
+    };
+    addTokens(entry, run.input, run.output, run.cacheRead, run.cacheWrite);
+    entry.runCount += 1;
+    if (run.reported) entry.reportedRunCount += 1;
+    byAgent.set(run.agentId, entry);
+    if (run.squadId) {
+      const set = squads.get(run.agentId) ?? new Set<string>();
+      set.add(run.squadId);
+      squads.set(run.agentId, set);
+    }
+  }
+  for (const [agentId, set] of squads) {
+    const entry = byAgent.get(agentId);
+    if (entry) entry.squadIds = [...set].sort();
+  }
+  // Model names live on the raw usage rows; the caller fills them through
+  // withRoleModels so this function stays a pure fold over run totals.
+  return [...byAgent.values()].sort((a, b) => b.tokens - a.tokens);
+}
+
+/** Attaches the distinct model names for each agent from the raw task rows. */
+export function withRoleModels(
+  roles: RoleUsageRow[],
+  tasks: readonly AgentTask[],
+): RoleUsageRow[] {
+  const models = new Map<string, Set<string>>();
+  for (const task of tasks) {
+    const set = models.get(task.agent_id) ?? new Set<string>();
+    for (const usage of task.usage ?? []) if (usage.model) set.add(usage.model);
+    models.set(task.agent_id, set);
+  }
+  return roles.map((role) => ({
+    ...role,
+    models: [...(models.get(role.agentId) ?? [])].sort(),
+  }));
+}
+
+export function formatTokenCount(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  const abs = Math.abs(value);
+  if (abs < 1_000) return String(value);
+  if (abs < 1_000_000) return `${trimDecimal(value / 1_000)}k`;
+  if (abs < 1_000_000_000) return `${trimDecimal(value / 1_000_000)}M`;
+  return `${trimDecimal(value / 1_000_000_000)}B`;
+}
+
+function trimDecimal(value: number): string {
+  return value.toFixed(1).replace(/\.0$/, "");
+}
+
+/** Projects that actually have usage rows, sorted by total tokens desc. */
+export interface ProjectUsageRow extends UsageFacts {
+  project: Project | null;
+  projectId: string;
+}
+
+export function buildProjectUsage(
+  projects: readonly Project[],
+  usageByProject: ReadonlyMap<string, UsageFacts>,
+): ProjectUsageRow[] {
+  const rows = projects.map((project) => {
+    const totals = usageByProject.get(project.id) ?? emptyFacts();
+    return { project, projectId: project.id, ...totals };
+  });
+  return rows.sort((a, b) => b.tokens - a.tokens);
+}
+
+export interface UsageTableRow {
+  key: string;
+  label: string;
+  models: string[];
+  providers: string[];
+  runs: number;
+  failed: number;
+  cancelled: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  tokens: number;
+  avgSeconds: number | null;
+  costUsd: number;
+}
+
+export type UsageTableSortKey =
+  | "label"
+  | "runs"
+  | "failed"
+  | "cancelled"
+  | "input"
+  | "output"
+  | "cacheRead"
+  | "cacheWrite"
+  | "avgSeconds"
+  | "costUsd"
+  | "tokens";
+
+export type UsagePresence = "all" | "with" | "without";
+
+export function usageTableModels(rows: readonly UsageTableRow[]): string[] {
+  return [...new Set(rows.flatMap((row) => row.models))].sort((a, b) => a.localeCompare(b));
+}
+
+export function filterUsageTable(
+  rows: readonly UsageTableRow[],
+  query: { search: string; model: string; usage: UsagePresence },
+): UsageTableRow[] {
+  const needle = query.search.trim().toLowerCase();
+  return rows.filter((row) => {
+    if (query.model && !row.models.includes(query.model)) return false;
+    const active = row.tokens > 0 || row.costUsd > 0 || row.runs > 0;
+    if (query.usage === "with" && !active) return false;
+    if (query.usage === "without" && active) return false;
+    if (!needle) return true;
+    const haystack = [row.label, ...row.models, ...row.providers].join("\n").toLowerCase();
+    return haystack.includes(needle);
+  });
+}
+
+export function sortUsageTable(
+  rows: readonly UsageTableRow[],
+  key: UsageTableSortKey,
+  direction: "asc" | "desc",
+): UsageTableRow[] {
+  const sign = direction === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    if (key === "label") return a.label.localeCompare(b.label) * sign;
+    const left = a[key] ?? -1;
+    const right = b[key] ?? -1;
+    return (left - right) * sign;
+  });
+}

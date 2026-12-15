@@ -70,6 +70,10 @@ MULTICA_PUBLIC_URL=https://api.multica.example.com
 
 | 變數 | 預設值 | 說明 |
 |---|---|---|
+| `MULTICA_AUTH_MODE` | `email` | 選擇信箱驗證碼（`email`）或既有成員的密碼（`password`）。 |
+| `MULTICA_ALLOW_NEW_HANDLES` | `false` | 在密碼模式下允許以使用者名稱註冊新帳號。 |
+| `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN` | `false` | 允許在設定的確切 HTTP 來源上以應用程式密碼登入。 |
+| `MULTICA_HTTP_PASSWORD_ORIGIN` | — | 選用的第二個 HTTP 登入來源，須使用不同的主機名稱、HTTPS `FRONTEND_ORIGIN` 和 `MULTICA_ALLOW_HTTP_PASSWORD_LOGIN=true`。 |
 | `FRONTEND_ORIGIN` | 空 | 使用者訪問的前端 origin；用於 CORS、cookie 和邀請連結 |
 | `MULTICA_APP_URL` | 回退到 `FRONTEND_ORIGIN` | 使用者可訪問的 Web 地址；CLI 登入和帳號繫結連結使用它 |
 | `MULTICA_PUBLIC_URL` | 空 | 公網 API 地址；用於 webhook URL 和執行時連線說明 |
@@ -127,6 +131,7 @@ MULTICA_PUBLIC_URL=https://api.multica.example.com
 | `ALLOW_SIGNUP` | `true` | 未配置任何白名單時是否允許建立新帳號 |
 | `ALLOWED_EMAILS` | 空 | 允許註冊的完整信箱，逗號分隔 |
 | `ALLOWED_EMAIL_DOMAINS` | 空 | 允許註冊的信箱網域，逗號分隔 |
+| `MULTICA_MEMBER_CODE_DOMAINS` | 空 | 在 `password-email` 模式下可接收及使用驗證碼的信箱網域，以逗號分隔。留空時接受所有符合登入條件的信箱。 |
 | `DISABLE_WORKSPACE_CREATION` | `false` | 禁止所有使用者新建工作區；沒有 owner/admin 例外 |
 | `WORKSPACE_CREATION_ALLOWED_EMAILS` | 空 | 允許新建工作區的完整信箱地址，逗號分隔。設定後其他使用者新建會返回 403。`DISABLE_WORKSPACE_CREATION=true` 優先。不授予訪問其他工作區的權限 |
 | `ACCESS_ALLOWED_EMAILS` | 空 | 允許登入和呼叫 API 的帳號，逗號分隔：完整信箱（`alice@example.com`）或整個網域（`*@example.com`）。設定後其他帳號的所有請求返回 403，既有帳號和受邀使用者也不例外。條目格式錯誤時後端無法啟動 |

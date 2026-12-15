@@ -837,6 +837,12 @@ deleted_project_subscribers AS (
 ),
 deleted_project_folders AS (
     DELETE FROM project_folder WHERE project_folder.workspace_id = $1
+),
+deleted_delivery_packages AS (
+    -- The delivery board's extension table has no foreign key to project
+    -- (project delete cleans it up in the handler), so teardown removes it
+    -- here, before the projects it describes.
+    DELETE FROM delivery_package WHERE delivery_package.workspace_id = $1
 )
 DELETE FROM project WHERE project.workspace_id = $1;
 

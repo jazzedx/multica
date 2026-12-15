@@ -1,5 +1,8 @@
 {
   "nav": {
+    "overview": "Обзор",
+    "repositories": "Репозитории",
+    "servers": "Серверы",
     "inbox": "Входящие",
     "chat": "Чат",
     "my_issues": "Мои задачи",
@@ -9,6 +12,7 @@
     "agents": "Агенты",
     "squads": "Команды",
     "usage": "Аналитика",
+    "boards": "Collaboration",
     "runtimes": "Среды выполнения",
     "skills": "Навыки",
     "apps": "Приложения",
@@ -67,10 +71,14 @@
     "show_fewer_pins": "Показать меньше"
   },
   "spaces": {
+    "boards": "Доски",
     "work": "Работа",
     "team": "Команда"
   },
   "rail": {
+    "boards": "Доски",
+    "repositories": "Репо",
+    "servers": "Сервер",
     "label": "Навигация по приложению",
     "sheet_description": "Переключайтесь между представлениями и рабочими пространствами.",
     "work": "Работа",

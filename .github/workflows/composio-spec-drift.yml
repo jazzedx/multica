@@ -25,7 +25,7 @@ env:
 jobs:
   drift:
     name: Composio OpenAPI spec vs snapshot
-    runs-on: ubuntu-latest
+    runs-on: multica-07
     timeout-minutes: 20
     steps:
       - name: Checkout

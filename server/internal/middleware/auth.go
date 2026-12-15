@@ -231,6 +231,10 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cfSigner *auth.CloudFron
 				http.Error(w, `{"error":"invalid claims"}`, http.StatusUnauthorized)
 				return
 			}
+			if !auth.PasswordSessionValid(r.Context(), queries, claims) {
+				writeError(w, 401, "session expired")
+				return
+			}
 			email, _ := claims["email"].(string)
 			if rejectDeniedUser(w, r, sub, email, "jwt") {
 				return

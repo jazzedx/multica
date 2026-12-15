@@ -1,0 +1,228 @@
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
+import { api } from "../api";
+import { ApiError } from "../api/client";
+import { parseWithFallback } from "../api/schema";
+import {
+  activitySchema,
+  changesSchema,
+  diffSchema,
+  repositoriesSchema,
+  sampleSchema,
+  serverSchema,
+  type ConnectionInput,
+  type ServerConnection,
+} from "./schemas";
+
+const part = encodeURIComponent;
+const base = (ws: string) => `/api/workspaces/${part(ws)}`;
+const repos = (ws: string) => `${base(ws)}/repository-activity`;
+const servers = (ws: string) => `${base(ws)}/servers`;
+const repo = (ws: string, id: string) => `${repos(ws)}/${part(id)}`;
+const commit = (ws: string, id: string, sha: string) =>
+  `${repo(ws, id)}/commits/${part(sha)}`;
+const serverKey = (ws: string) => ["workspace-servers", ws] as const;
+
+async function read<S extends z.ZodType>(
+  path: string,
+  schema: S,
+  signal: AbortSignal,
+) {
+  const payload = await api.request(path, { signal });
+  const parsed = parseWithFallback<z.output<S> | null>(payload, schema, null, {
+    endpoint: path.split("?")[0]!,
+  });
+  if (parsed === null) throw new Error("Invalid resource response");
+  return parsed;
+}
+export const repositoryListOptions = (ws: string) =>
+  queryOptions({
+    queryKey: ["repository-activity", ws],
+    queryFn: ({ signal }) => read(repos(ws), repositoriesSchema, signal),
+    enabled: !!ws,
+    staleTime: 60000,
+  });
+export type ActivityRange = { since: string; until: string };
+/** Extra sections a pipeline board asks for beside the window itself. */
+export type ActivityMode = {
+  includeOpen?: boolean;
+  openOnly?: boolean;
+  mergesOnly?: boolean;
+};
+export const activityOptions = (
+  ws: string,
+  id: string,
+  range: ActivityRange,
+  page: number,
+  tz: string,
+  perPage = 20,
+  mode: ActivityMode | boolean = {},
+) => {
+  const flags: ActivityMode = typeof mode === "boolean" ? { includeOpen: mode } : mode;
+  const params = new URLSearchParams({
+    ...range,
+    page: String(page),
+    per_page: String(perPage),
+    tz,
+  });
+  const baseParams = new URLSearchParams(params);
+  if (flags.includeOpen) params.set("include_open", "true");
+  if (flags.openOnly) params.set("open_only", "true");
+  if (flags.mergesOnly) params.set("merges_only", "true");
+  return queryOptions({
+    queryKey: [
+      "repository-activity",
+      ws,
+      id,
+      range,
+      page,
+      tz,
+      perPage,
+      !!flags.includeOpen,
+      !!flags.openOnly,
+      !!flags.mergesOnly,
+    ],
+    queryFn: async ({ signal }) => {
+      if (params.toString() === baseParams.toString()) {
+        return read(`${repo(ws, id)}?${params}`, activitySchema, signal);
+      }
+      try {
+        return await read(`${repo(ws, id)}?${params}`, activitySchema, signal);
+      } catch (error) {
+        // A server without the section flags still answers the plain window.
+        if (error instanceof ApiError && error.status === 400) {
+          return read(`${repo(ws, id)}?${baseParams}`, activitySchema, signal);
+        }
+        throw error;
+      }
+    },
+    enabled: !!ws && !!id,
+    staleTime: 60000,
+  });
+};
+export const changesOptions = (
+  ws: string,
+  id: string,
+  sha: string,
+  page: number,
+) =>
+  queryOptions({
+    queryKey: ["repository-changes", ws, id, sha, page],
+    queryFn: ({ signal }) =>
+      read(
+        `${commit(ws, id, sha)}?page=${page}&per_page=30`,
+        changesSchema,
+        signal,
+      ),
+    enabled: !!ws && !!id && !!sha,
+  });
+export const diffOptions = (
+  ws: string,
+  id: string,
+  sha: string,
+  file: string,
+) =>
+  queryOptions({
+    queryKey: ["repository-diff", ws, id, sha, file],
+    queryFn: ({ signal }) =>
+      read(`${commit(ws, id, sha)}/files/${part(file)}`, diffSchema, signal),
+    enabled: !!ws && !!file,
+  });
+const serverPageSize = 256;
+async function listServers(ws: string, signal: AbortSignal) {
+  const connections = new Map<string, ServerConnection>();
+  for (let offset = 0; ; offset += serverPageSize) {
+    const rows = await read(
+      `${servers(ws)}?limit=${serverPageSize}&offset=${offset}`,
+      z.array(serverSchema),
+      signal,
+    );
+    for (const row of rows) connections.set(row.id, row);
+    if (rows.length < serverPageSize) return Array.from(connections.values());
+  }
+}
+export const serverListOptions = (ws: string) =>
+  queryOptions({
+    queryKey: [...serverKey(ws), "list"],
+    queryFn: ({ signal }) => listServers(ws, signal),
+    enabled: !!ws,
+    staleTime: 30000,
+  });
+export const serverOptions = (ws: string, id: string) =>
+  queryOptions({
+    queryKey: [...serverKey(ws), id],
+    queryFn: ({ signal }) =>
+      read(`${servers(ws)}/${part(id)}`, serverSchema, signal),
+    enabled: !!ws && !!id,
+    staleTime: 30000,
+  });
+export const sampleOptions = (ws: string, id: string) =>
+  queryOptions({
+    queryKey: [...serverKey(ws), id, "sample"],
+    queryFn: ({ signal }) =>
+      read(`${servers(ws)}/${part(id)}/sample`, sampleSchema, signal),
+    enabled: !!ws && !!id,
+    staleTime: 30000,
+    refetchInterval: 60000,
+  });
+export const useServers = (ws: string) => useQuery(serverListOptions(ws));
+export const useRepositories = (ws: string) =>
+  useQuery(repositoryListOptions(ws));
+export const useServerSample = (ws: string, id: string) =>
+  useQuery(sampleOptions(ws, id));
+
+// Keep credential-bearing variables out of the query/mutation cache and recorder.
+export function useServerActions(ws: string) {
+  const client = useQueryClient();
+  const path = (id?: string) =>
+    id ? `${servers(ws)}/${part(id)}` : servers(ws);
+  return {
+    async test(input: ConnectionInput, id?: string) {
+      const response = await api.request(`${path(id)}/test`, {
+        method: "POST",
+        body: JSON.stringify(input),
+        sensitiveBody: true,
+      });
+      const success = z
+        .object({ status: z.literal("connected") })
+        .safeParse(response);
+      if (!success.success) throw new Error("Invalid connection test response");
+    },
+    // Tests the credentials this server already stores, so the browser never
+    // sees or re-sends the secret.
+    async testStored(id: string) {
+      const response = await api.request(`${path(id)}/test`, {
+        method: "POST",
+        body: "{}",
+        sensitiveBody: true,
+      });
+      const success = z
+        .object({ status: z.literal("connected") })
+        .safeParse(response);
+      if (!success.success) throw new Error("Invalid connection test response");
+    },
+    async save(input: ConnectionInput, id?: string) {
+      await api.request(path(id), {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(input),
+        sensitiveBody: true,
+      });
+      await client.invalidateQueries({ queryKey: serverKey(ws) });
+    },
+    async revoke(id: string) {
+      await api.request(path(id), { method: "DELETE" });
+      client.removeQueries({ queryKey: [...serverKey(ws), id] });
+      await client.invalidateQueries({ queryKey: [...serverKey(ws), "list"] });
+    },
+  };
+}
+export function requestedFingerprint(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const challenge = z
+    .object({
+      error: z.literal("host_key_confirmation_required"),
+      host_fingerprint: z.string().min(1),
+    })
+    .safeParse(error.body);
+  return challenge.success ? challenge.data.host_fingerprint : null;
+}

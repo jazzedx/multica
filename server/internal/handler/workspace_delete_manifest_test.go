@@ -64,11 +64,18 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"comment_reaction":                   workspaceDelete,
 	"contact_sales_inquiry":              workspaceDeleteKeep,
 	"daemon_connection":                  workspaceDelete,
+	"daemon_credential":                  workspaceDeleteKeep, // user-scoped daemon login, no workspace_id
 	"daemon_token":                       workspaceDelete,
 	"dashboard_range_view":               workspaceDelete,
 	"dingtalk_group_presence":            workspaceDelete,
 	"dingtalk_bot_identity":              workspaceDelete,
+	"delivery_package":                   workspaceDelete,
 	"dingtalk_group_route":               workspaceDelete,
+	"doc_sync_link":                      workspaceDelete,
+	"doc_sync_run":                       workspaceDelete,
+	"doc_sync_source":                    workspaceDelete,
+	"password_handle":                    workspaceDeleteKeep, // Account login handles are independent of workspaces.
+	"user_password":                      workspaceDeleteKeep, // Passwords are account-scoped.
 	"doc":                                workspaceDelete,
 	"doc_collab_state":                   workspaceDelete,
 	"doc_comment":                        workspaceDelete,
@@ -128,6 +135,8 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"mcp_oauth_grant":                    workspaceDelete,
 	"mcp_oauth_token":                    workspaceDelete,
 	"mcp_call_log":                       workspaceDelete,
+	"workspace_server":                   workspaceDelete,
+	"workspace_relay":                    workspaceDelete,
 	"workspace_mcp_server":               workspaceDelete,
 	"workspace_object_purge":             workspaceDeleteSettle, // Durable purge intent for the deleted workspace's stored objects.
 	"notification_preference":            workspaceDelete,
@@ -147,6 +156,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"project_subscriber":                 workspaceDelete,
 	"project_resource":                   workspaceDelete,
 	"quick_action":                       workspaceDelete,
+	"repository_commit_stats":            workspaceDeleteKeep, // Derived line counts under a workspace-derived repository hash; no workspace-scoped content, and a re-created repository reuses them.
 	"runtime_profile":                    workspaceDelete,
 	"schema_migrations":                  workspaceDeleteKeep,
 	"search_index_change":                workspaceDelete,
@@ -173,7 +183,10 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"task_usage_hourly_dirty":            workspaceDelete,
 	"task_usage_hourly_rollup_state":     workspaceDeleteKeep,
 	"user":                               workspaceDeleteKeep,
-	"user_composio_connection":           workspaceDelete, // personal accounts made in the workspace; older rows have no workspace and stay
+	"user_composio_connection":           workspaceDelete,     // personal accounts made in the workspace; older rows have no workspace and stay
+	"user_poisson_account":               workspaceDeleteKeep, // per-user domain account, shared by every workspace
+	"user_poisson_service_token":         workspaceDeleteKeep, // tokens issued for that account; cleared with it
+	"user_code_host_token":               workspaceDeleteKeep, // per-user code host identity, shared by every workspace
 	"vcs_commit_status":                  workspaceDelete,
 	"vcs_connection":                     workspaceDelete,
 	"vcs_pull_request":                   workspaceDelete,

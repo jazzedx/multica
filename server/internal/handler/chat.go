@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/analytics"
+	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/logger"
@@ -1097,6 +1098,12 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	// creator-only), so they are the task initiator and the run's originator —
 	// surfaced to the agent under `## On Behalf Of`. actorType/actorID were
 	// resolved above for the invoke gate.
+	// Personal tools share the session owner's verified browser sender stamp.
+	if actorType == "member" && h.secureBrowserRequest(r) && auth.ValidateCSRF(r) {
+		if uid, verified := poissonVerifiedBrowserUser(r); verified && uid == actorID && uid == userID {
+			r = r.WithContext(service.WithPrivateQuerySender(r.Context(), uid))
+		}
+	}
 	var sent *service.DirectChatSendResult
 	if submissionID.Valid {
 		sent, err = h.TaskService.SendDirectChatMessageWithSubmission(r.Context(), session, agent, parseUUID(userID), req.Content, attachmentIDs, actorType, parseUUID(actorID), submissionID, req.Steer)

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/personalroute"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
@@ -21,7 +23,11 @@ const (
 
 // ClientIdentity captures the already-authenticated daemon connection scope.
 type ClientIdentity struct {
-	DaemonID string
+	// SecureTransport records the server's TLS assessment at the WebSocket upgrade.
+	SecureTransport  bool              `json:"-"`
+	PersonalVerified bool              `json:"-"`
+	SessionGuard     auth.SessionGuard `json:"-"`
+	DaemonID         string
 	// DaemonTokenHash is the hash of the mdt_ token that authenticated the
 	// connection (empty for user credentials). RPCs replay requests without
 	// an Authorization header, so credential-specific checks such as Qoder
@@ -38,6 +44,8 @@ type ClientIdentity struct {
 	WorkspaceID  string
 	WorkspaceIDs []string
 	RuntimeIDs   []string
+	// Subscribed checks the live connection scope when handling a proved claim.
+	Subscribed func(string) bool `json:"-"`
 	// RuntimeLeases is populated from the connection-time batch authorization
 	// query. Entries are retained for the lifetime of the connection to avoid
 	// concurrent map writes; they are not an authorization source. client.runtimes
@@ -225,8 +233,10 @@ type client struct {
 
 	// hb holds heartbeats waiting for the connection's heartbeat worker;
 	// guarded by hbMu. See heartbeat_queue.go.
-	hbMu sync.Mutex
-	hb   heartbeatQueue
+	hbMu            sync.Mutex
+	hb              heartbeatQueue
+	personalMu      sync.Mutex
+	personalPending map[string]chan []byte
 }
 
 // trySend delivers frame to the write pump without blocking and without ever
@@ -366,7 +376,8 @@ type MessageKindRecorder interface {
 // Hub keeps daemon WebSocket connections indexed by runtime ID. Messages are
 // best-effort wakeup hints; the daemon still uses HTTP claim for correctness.
 type Hub struct {
-	upgrader websocket.Upgrader
+	personalRoute *personalroute.Route
+	upgrader      websocket.Upgrader
 
 	mu          sync.RWMutex
 	clients     map[*client]bool
@@ -471,12 +482,16 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, identity C
 		return
 	}
 
-	conn, err := h.upgrader.Upgrade(w, r, nil)
+	responseHeaders := h.personalChallenge(identity)
+	conn, err := h.upgrader.Upgrade(w, r, responseHeaders)
 	if err != nil {
 		slog.Error("daemon websocket upgrade failed", "error", err)
 		return
 	}
 
+	if challenge := responseHeaders.Get(personalroute.ChallengeHeader); challenge != "" {
+		identity.PersonalVerified = h.verifyPersonalPeer(conn, challenge)
+	}
 	runtimes := make(map[string]struct{}, len(identity.RuntimeIDs))
 	for _, runtimeID := range identity.RuntimeIDs {
 		if runtimeID != "" {
@@ -1018,7 +1033,11 @@ func (c *client) readPump() {
 
 	// Read limit sized for daemon:rpc_request frames carrying a machine's full
 	// runtime_id set (MUL-4257), well above the tiny heartbeat/wakeup frames.
-	c.conn.SetReadLimit(64 * 1024)
+	if c.acceptsPersonal() {
+		c.conn.SetReadLimit(personalroute.MaxFrame)
+	} else {
+		c.conn.SetReadLimit(64 * 1024)
+	}
 	c.conn.SetReadDeadline(time.Now().Add(pongWait))
 	c.conn.SetPongHandler(func(string) error {
 		c.conn.SetReadDeadline(time.Now().Add(pongWait))
@@ -1031,6 +1050,9 @@ func (c *client) readPump() {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseNormalClosure) {
 				slog.Debug("daemon websocket read error", "error", err, "daemon_id", c.identity.DaemonID)
 			}
+			return
+		}
+		if !c.identity.SessionGuard.Valid() {
 			return
 		}
 		c.handleFrame(raw)
@@ -1046,6 +1068,9 @@ func (c *client) handleFrame(raw []byte) {
 		}
 		return
 	}
+	if msg.Type != personalroute.Response && len(raw) > 64*1024 {
+		return
+	}
 	kind := strings.TrimPrefix(msg.Type, "daemon:")
 	if kind == "" {
 		kind = "unknown"
@@ -1054,6 +1079,8 @@ func (c *client) handleFrame(raw []byte) {
 		rec.RecordDaemonWSMessageReceived(kind)
 	}
 	switch msg.Type {
+	case personalroute.Response:
+		c.acceptPersonalResult(msg.Payload)
 	case protocol.EventDaemonHeartbeat:
 		c.handleHeartbeatFrame(msg.Payload)
 	case protocol.EventDaemonRPCRequest:
@@ -1109,7 +1136,12 @@ func (c *client) handleRPCFrame(raw json.RawMessage) {
 		completion := &rpcCompletion{}
 		hctx = context.WithValue(hctx, rpcCompletionKey{}, completion)
 		defer completion.run()
-		status, body, err := handler(hctx, c.identity, req.Method, req.Body)
+		identity := c.identity
+		// Runtime-gone events remove subscriptions while a proved socket stays open.
+		if identity.PersonalVerified && req.Method == "tasks.claim" {
+			identity.Subscribed = c.allowsRuntime
+		}
+		status, body, err := handler(hctx, identity, req.Method, req.Body)
 		if err != nil {
 			if status < 400 {
 				status = http.StatusInternalServerError
@@ -1191,11 +1223,17 @@ func (c *client) writePump() {
 				c.conn.WriteMessage(websocket.CloseMessage, []byte{})
 				return
 			}
+			if !c.identity.SessionGuard.Valid() {
+				return
+			}
 			if err := c.conn.WriteMessage(websocket.TextMessage, message); err != nil {
 				slog.Debug("daemon websocket write error", "error", err, "daemon_id", c.identity.DaemonID)
 				return
 			}
 		case <-ticker.C:
+			if !c.identity.SessionGuard.Valid() {
+				return
+			}
 			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return

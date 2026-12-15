@@ -984,7 +984,14 @@ func (s *IssueService) maybeEnqueueOnAssign(ctx context.Context, issue db.Issue,
 	if admitted {
 		var task db.AgentTaskQueue
 		var err error
-		if agentRunFireAt.IsZero() {
+		if agentRunFireAt.IsZero() && creatorType == "member" {
+			// Creating an issue already assigned is the creator's own assignment.
+			var creator pgtype.UUID
+			if creator, err = util.ParseUUID(actorID); err != nil {
+				creator = pgtype.UUID{}
+			}
+			task, err = s.TaskService.EnqueueTaskForIssueByActor(ctx, issue, creator)
+		} else if agentRunFireAt.IsZero() {
 			task, err = s.TaskService.EnqueueTaskForIssue(ctx, issue)
 		} else {
 			task, err = s.TaskService.EnqueueDeferredChannelIssueTask(ctx, issue, agentRunFireAt)

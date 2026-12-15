@@ -31,10 +31,11 @@ const data = vi.hoisted(() => ({
 
 vi.mock("@tanstack/react-query", () => ({
   queryOptions: <T,>(options: T) => options,
-  useQuery: () => ({ data: data.servers, isLoading: data.isLoading }),
+  useQuery: (options: { queryKey: string[] }) => ({ data: options.queryKey.at(-1) === "relays" ? { relays: [{ id: "r1", name: "Workshop", status: "online" }] } : data.servers, refetch: () => Promise.resolve({ data: { relays: [{ id: "r1", name: "Workshop", status: "online" }] } }), isLoading: data.isLoading }),
 }));
 
 vi.mock("@multica/core/workspace/queries", () => ({
+  workspaceRelaysOptions: () => ({ queryKey: ["workspaces", "workspace-1", "relays"] }),
   workspaceMcpServersOptions: () => ({ queryKey: ["workspaces", "workspace-1", "mcp-servers"] }),
   memberListOptions: () => ({ queryKey: ["workspaces", "workspace-1", "members"] }),
 }));
@@ -116,6 +117,41 @@ describe("McpTab", () => {
 
     expect(screen.getByLabelText(label)).toHaveValue("");
     expect(screen.getByLabelText(label)).toHaveAttribute("placeholder", example);
+  });
+
+  it("requires an online site for an installed adapter and preserves the write-only config during a route edit", async () => {
+    const user = userEvent.setup();
+    render(<McpTab />, { wrapper: Wrapper });
+    await user.click(screen.getByRole("button", { name: /Add server/ }));
+    await user.type(screen.getByRole("textbox", { name: "Server name" }), "docs");
+    await user.click(screen.getByRole("button", { name: "Installed adapter" }));
+    const select = screen.getByRole("combobox", { name: "Installed adapter" });
+    expect(Array.from((select as HTMLSelectElement).options, (o) => o.text)).toEqual(["ONES", "ONES Wiki", "Confluence", "SonarQube"]);
+    await user.selectOptions(select, "confluence");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose an online relay");
+    expect(mockCreate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("combobox", { name: "Relay" }));
+    await user.click(await screen.findByRole("option", { name: /Workshop/ }));
+    await user.click(screen.getByRole("radio", { name: /Poisson/ }));
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(mockCreate).toHaveBeenCalledWith({ name: "docs", config: { type: "relay-adapter", adapter: "confluence" }, relay_id: "r1", personal_auth: true });
+    await user.click(screen.getByRole("button", { name: "Access settings linear" }));
+    await user.click(screen.getByRole("combobox", { name: "Relay" }));
+    await user.click(await screen.findByRole("option", { name: /Workshop/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ serverId: "srv-1", relay_id: "r1", personal_auth: false });
+  });
+
+  it("copies a relay-bound workspace server ID alongside direct servers", async () => {
+    const id = "59a111f3-90e8-41eb-9b48-f261eb3ba475";
+    data.servers.push(server({ id, name: "wiki", relay_id: "r1", transport: "relay-adapter" }));
+    data.role = "member";
+    const user = userEvent.setup();
+    render(<McpTab />, { wrapper: Wrapper });
+    expect(screen.getAllByRole("button", { name: /Copy resource ID/ })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Copy resource ID for wiki" }));
+    expect(await navigator.clipboard.readText()).toBe(id);
   });
 
   it("adds a server to the library", async () => {

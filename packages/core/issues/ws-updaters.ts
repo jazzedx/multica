@@ -3,6 +3,7 @@ import { hashKey, type QueryClient, type QueryFilters, type QueryKey } from "@ta
 import { issueKeys } from "./queries";
 import { labelKeys } from "../labels/queries";
 import { projectKeys } from "../projects/queries";
+import { deliveryKeys } from "../delivery/queries";
 import {
   applyIssueChange,
   bucketedListEntries,
@@ -689,6 +690,10 @@ export function invalidateProjectProgress(qc: QueryClient, wsId: string) {
     queryKey: projectKeys.all(wsId),
     predicate: ({ queryKey }) => queryKey[2] === "detail" && queryKey[4] === "progress",
   });
+  // The delivery board's rows embed the same progress and the task health
+  // behind it, so the events that refresh one must refresh the other. Done
+  // here rather than at each event site: this is the one place they all reach.
+  qc.invalidateQueries({ queryKey: deliveryKeys.list(wsId) });
 }
 
 export function onIssueLabelsChanged(

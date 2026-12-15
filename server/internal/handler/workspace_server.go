@@ -1,0 +1,574 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/relay"
+	"github.com/multica-ai/multica/server/internal/serverconn"
+)
+
+type serverSummary struct {
+	serverconn.Target
+	ID        string      `json:"id"`
+	Workspace string      `json:"workspace_id"`
+	RelayID   pgtype.UUID `json:"relay_id"`
+	HasSecret bool        `json:"has_secret"`
+	UpdatedAt time.Time   `json:"updated_at"`
+}
+type savedServer struct {
+	serverSummary
+	cipher         []byte
+	rotation       bool
+	verifyIdentity bool
+	sample         *serverconn.Sample
+}
+type serverInput struct {
+	serverconn.Target
+	RelayID json.RawMessage `json:"relay_id"`
+	Secret  *string         `json:"secret"`
+}
+
+func decodeServer(w http.ResponseWriter, r *http.Request, dest any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
+	dec.DisallowUnknownFields()
+	if dec.Decode(dest) != nil || dec.Decode(new(any)) != io.EOF {
+		writeError(w, 400, "invalid JSON request")
+		return false
+	}
+	return true
+}
+func (h *Handler) serverAccess(w http.ResponseWriter, r *http.Request, admin, taskOnly bool) (string, bool) {
+	ws := chi.URLParam(r, "id")
+	id, valid := parseUUIDOrBadRequest(w, ws, "workspace id")
+	if !valid {
+		return "", false
+	}
+	ws = uuidToString(id)
+	if bound := middleware.WorkspaceIDFromContext(r.Context()); bound != "" && bound != ws {
+		writeError(w, 404, "workspace not found")
+		return "", false
+	}
+	m, ok := h.workspaceMember(w, r, ws)
+	if !ok {
+		return "", false
+	}
+	if !roleAllowed(m.Role, "member", "owner", "admin") {
+		writeError(w, 403, "workspace member required")
+		return "", false
+	}
+	machine := isMachineCredentialActor(r)
+	if admin && (machine || !roleAllowed(m.Role, "owner", "admin")) {
+		writeError(w, 403, "workspace administrator required")
+		return "", false
+	}
+	if taskOnly && !machine {
+		writeError(w, 403, "active task required")
+		return "", false
+	}
+	if machine {
+		_, valid := middleware.TaskRunFromContext(r.Context())
+		if !valid || r.Header.Get("X-Workspace-ID") != ws {
+			writeError(w, 403, "active workspace task required")
+			return "", false
+		}
+		var live bool
+		err := h.DB.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM agent_task_queue q JOIN agent a ON a.id=q.agent_id WHERE q.id=$1 AND a.id=$2 AND a.workspace_id=$3 AND q.status IN ('running','dispatched'))`, r.Header.Get("X-Task-ID"), r.Header.Get("X-Agent-ID"), ws).Scan(&live)
+		if err != nil || !live {
+			writeError(w, 403, "active workspace task required")
+			return "", false
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	return ws, true
+}
+func (h *Handler) loadServer(w http.ResponseWriter, r *http.Request, ws string) (savedServer, bool) {
+	var s savedServer
+	id, valid := parseUUIDOrBadRequest(w, chi.URLParam(r, "serverId"), "server id")
+	if !valid {
+		return s, false
+	}
+	s.ID = uuidToString(id)
+	s.Workspace = ws
+	e := h.DB.QueryRow(r.Context(), `SELECT target,credential,updated_at,sample,relay_id FROM workspace_server WHERE workspace_id=$1 AND id=$2`, ws, s.ID).Scan(&s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID)
+	if e != nil {
+		if errors.Is(e, pgx.ErrNoRows) {
+			writeError(w, 404, "server not found")
+		} else {
+			writeError(w, 500, "failed to load server")
+		}
+		return s, false
+	}
+	s.HasSecret = len(s.cipher) > 0
+	return s, true
+}
+func (h *Handler) ListWorkspaceServers(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.serverAccess(w, r, false, false)
+	if !ok {
+		return
+	}
+	limit, offset := 100, 0
+	var err error
+	if v := r.URL.Query().Get("limit"); v != "" {
+		limit, err = strconv.Atoi(v)
+		if err != nil || limit < 1 || limit > 256 {
+			writeError(w, 400, "invalid limit")
+			return
+		}
+	}
+	if v := r.URL.Query().Get("offset"); v != "" {
+		offset, err = strconv.Atoi(v)
+		if err != nil || offset < 0 {
+			writeError(w, 400, "invalid offset")
+			return
+		}
+	}
+	rows, e := h.DB.Query(r.Context(), `SELECT id::text,target,updated_at,relay_id FROM workspace_server WHERE workspace_id=$1 ORDER BY target->>'name',id LIMIT $2 OFFSET $3`, ws, limit+1, offset)
+	if e != nil {
+		writeError(w, 500, "failed to list servers")
+		return
+	}
+	defer rows.Close()
+	list := []serverSummary{}
+	for rows.Next() {
+		s := serverSummary{Workspace: ws, HasSecret: true}
+		if rows.Scan(&s.ID, &s.Target, &s.UpdatedAt, &s.RelayID) != nil {
+			writeError(w, 500, "failed to list servers")
+			return
+		}
+		list = append(list, s)
+	}
+	if rows.Err() != nil {
+		writeError(w, 500, "failed to list servers")
+		return
+	}
+	if len(list) > limit {
+		list = list[:limit]
+		w.Header().Set("X-Next-Offset", strconv.Itoa(offset+limit))
+	}
+	writeJSON(w, 200, list)
+}
+func (h *Handler) GetWorkspaceServer(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.serverAccess(w, r, false, false)
+	if !ok {
+		return
+	}
+	s, ok := h.loadServer(w, r, ws)
+	if ok {
+		writeJSON(w, 200, s.serverSummary)
+	}
+}
+func (s savedServer) aad() []byte {
+	// Bind the ciphertext to its authorized endpoint as well as its owner.
+	binding := []any{"workspace_server", s.Workspace, s.ID, s.Protocol, s.Host, s.Port, s.Username, s.AuthType, s.Fingerprint}
+	if s.RelayID.Valid {
+		binding = append(binding, s.RelayID.String(), s.Root)
+	}
+	data, _ := json.Marshal(binding)
+	return data
+}
+func (h *Handler) openServer(w http.ResponseWriter, s savedServer) (string, bool) {
+	if h.VCSSecretBox != nil {
+		if b, e := h.VCSSecretBox.OpenWithAAD(s.cipher, s.aad()); e == nil {
+			return string(b), true
+		}
+	}
+	writeError(w, 503, "server credential key unavailable")
+	return "", false
+}
+func serverAudit(r *http.Request, s savedServer, op, result string) {
+	slog.InfoContext(r.Context(), "workspace server access", "workspace_id", s.Workspace, "server_id", s.ID, "user_id", requestUserID(r), "task_id", r.Header.Get("X-Task-ID"), "operation", op, "result", result)
+}
+func (h *Handler) serverDraft(w http.ResponseWriter, r *http.Request, ws string, test bool) (savedServer, string, bool) {
+	s := savedServer{serverSummary: serverSummary{Workspace: ws}}
+	editing := chi.URLParam(r, "serverId") != ""
+	if editing {
+		var ok bool
+		s, ok = h.loadServer(w, r, ws)
+		if !ok {
+			return s, "", false
+		}
+	} else {
+		id, e := uuid.NewV7()
+		if e != nil {
+			writeError(w, 500, "failed to allocate server id")
+			return s, "", false
+		}
+		s.ID = id.String()
+	}
+	var in serverInput
+	if !decodeServer(w, r, &in) {
+		return s, "", false
+	}
+	if editing && test && in.Target == (serverconn.Target{}) {
+		in.Target = s.Target
+		// A test that names no target tests the saved one, which includes its
+		// transfer root; without it the saved credential is treated as foreign
+		// to the target and the test demands a replacement secret.
+		in.Root = s.Root
+	}
+	if e := in.Target.Validate(); e != nil {
+		writeError(w, 400, e.Error())
+		return s, "", false
+	}
+	route, ok := resourceRelayID(w, in.RelayID, s.RelayID)
+	if !ok {
+		return s, "", false
+	}
+	sameBinding := route == s.RelayID && s.Target.SameCredentialTarget(in.Target) && (!route.Valid || s.Root == in.Root)
+	var secret string
+	if in.Secret != nil {
+		s.rotation = editing
+		secret = *in.Secret
+	} else if editing && sameBinding {
+		var ok bool
+		secret, ok = h.openServer(w, s)
+		if !ok {
+			return s, "", false
+		}
+	}
+	if len(secret) == 0 || len(secret) > 65536 {
+		writeError(w, 400, "a replacement credential is required for this target")
+		return s, "", false
+	}
+	if in.Target.ValidateCredential(secret) != nil {
+		writeError(w, 400, "invalid credential format")
+		return s, "", false
+	}
+	s.verifyIdentity = route.Valid || in.Target.Secure() && (!editing || !sameBinding)
+	s.RelayID = route
+	s.Target = in.Target
+	return s, secret, true
+}
+
+var serverSlots = make(chan struct{}, 32)
+var errServerBusy = errors.New("server connections busy")
+var errRelaySSHHostUntrusted = errors.New("SSH host is not trusted by the relay")
+var errRelayUpgradeRequired = errors.New("the relay station rejected the command; stations older than this server cannot run commands and must be upgraded")
+
+func (h *Handler) runServer(ctx context.Context, s savedServer, secret string, o serverconn.Operation) (any, error) {
+	select {
+	case serverSlots <- struct{}{}:
+		defer func() { <-serverSlots }()
+	default:
+		return nil, errServerBusy
+	}
+	if s.RelayID.Valid {
+		return h.relayServerCall(ctx, s, secret, o)
+	}
+	return serverconn.Execute(ctx, s.Target, secret, o)
+}
+func serverFailure(w http.ResponseWriter, e error, admin bool) {
+	var key *serverconn.HostKey
+	switch {
+	case admin && errors.As(e, &key):
+		writeJSON(w, 409, map[string]string{"error": key.Error(), "host_fingerprint": key.Fingerprint})
+	case errors.Is(e, serverconn.ErrPath), errors.Is(e, serverconn.ErrOperation), errors.Is(e, serverconn.ErrConfig):
+		writeError(w, 400, e.Error())
+	case errors.Is(e, relay.ErrOffline):
+		writeError(w, 503, "workspace relay unavailable")
+	case errors.Is(e, errRelaySSHHostUntrusted):
+		writeError(w, http.StatusForbidden, errRelaySSHHostUntrusted.Error())
+	case errors.Is(e, errRelayWorkspaceConnectionsDisabled):
+		writeError(w, http.StatusForbidden, e.Error())
+	case errors.Is(e, errServerBusy):
+		writeError(w, 429, e.Error())
+	case errors.Is(e, errRelayUpgradeRequired):
+		writeError(w, 502, e.Error())
+	default:
+		writeError(w, 502, "remote operation unavailable")
+	}
+}
+func (h *Handler) TestWorkspaceServer(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.serverAccess(w, r, true, false)
+	if !ok {
+		return
+	}
+	s, secret, ok := h.serverDraft(w, r, ws, true)
+	if !ok {
+		return
+	}
+	result, e := h.runServer(r.Context(), s, secret, serverconn.Operation{Operation: "test"})
+	if e != nil {
+		serverAudit(r, s, "test", "failed")
+		serverFailure(w, e, true)
+		return
+	}
+	serverAudit(r, s, "test", "connected")
+	writeJSON(w, 200, result)
+}
+func (h *Handler) SaveWorkspaceServer(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.serverAccess(w, r, true, false)
+	if !ok {
+		return
+	}
+	if h.VCSSecretBox == nil {
+		writeError(w, 503, "server credential key unavailable")
+		return
+	}
+	s, secret, ok := h.serverDraft(w, r, ws, false)
+	if !ok {
+		return
+	}
+	if s.verifyIdentity {
+		if _, e := h.runServer(r.Context(), s, secret, serverconn.Operation{Operation: "test"}); e != nil {
+			serverAudit(r, s, "test", "failed")
+			serverFailure(w, e, true)
+			return
+		}
+	}
+	cipher, e := h.VCSSecretBox.SealWithAAD([]byte(secret), s.aad())
+	if e != nil {
+		writeError(w, 503, "server credential key unavailable")
+		return
+	}
+	// Keep the relay active through this write, including when it was revoked after the test call.
+	const bindingAvailable = `($5::uuid IS NULL OR EXISTS (
+		SELECT 1 FROM workspace_relay WHERE workspace_id=$1 AND id=$5
+			AND revoked_at IS NULL AND session_id IS NOT NULL AND last_seen_at > now() - interval '90 seconds'
+		FOR SHARE))`
+	status := 200
+	if chi.URLParam(r, "serverId") == "" {
+		status = 201
+		// Serialize resource creation with workspace teardown; workspace-owned rows
+		// use explicit deletion rather than foreign keys in this schema.
+		e = h.DB.QueryRow(r.Context(), `WITH live AS (SELECT id FROM workspace WHERE id=$1 FOR KEY SHARE)
+			INSERT INTO workspace_server(workspace_id,id,target,credential,relay_id)
+			SELECT live.id,$2,$3,$4,$5 FROM live WHERE `+bindingAvailable+` RETURNING updated_at`, ws, s.ID, s.Target, cipher, s.RelayID).Scan(&s.UpdatedAt)
+	} else {
+		e = h.DB.QueryRow(r.Context(), `UPDATE workspace_server
+			SET target=$3,credential=$4,relay_id=$5,updated_at=clock_timestamp(),sample=NULL,next_sample_at=now()
+			WHERE workspace_id=$1 AND id=$2 AND updated_at=$6 AND `+bindingAvailable+` RETURNING updated_at`, ws, s.ID, s.Target, cipher, s.RelayID, s.UpdatedAt).Scan(&s.UpdatedAt)
+	}
+	if errors.Is(e, pgx.ErrNoRows) {
+		writeError(w, 409, "workspace or server changed")
+		return
+	}
+	if e != nil {
+		writeError(w, 500, "failed to save server")
+		return
+	}
+	s.HasSecret = true
+	op := "create"
+	if status == 200 {
+		op = "update"
+	}
+	if s.rotation {
+		op = "rotate_credential"
+	}
+	serverAudit(r, s, op, "ok")
+	writeJSON(w, status, s.serverSummary)
+}
+func (h *Handler) DeleteWorkspaceServer(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.serverAccess(w, r, true, false)
+	if !ok {
+		return
+	}
+	s, ok := h.loadServer(w, r, ws)
+	if !ok {
+		return
+	}
+	tag, e := h.DB.Exec(r.Context(), `DELETE FROM workspace_server WHERE workspace_id=$1 AND id=$2`, ws, s.ID)
+	if e != nil {
+		writeError(w, 500, "failed to revoke server")
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, 404, "server not found")
+		return
+	}
+	serverAudit(r, s, "revoke", "ok")
+	w.WriteHeader(204)
+}
+func (h *Handler) SampleWorkspaceServer(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.serverAccess(w, r, false, false)
+	if !ok {
+		return
+	}
+	s, ok := h.loadServer(w, r, ws)
+	if !ok {
+		return
+	}
+	h.serveSample(w, r, s)
+}
+func (h *Handler) UseWorkspaceServer(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.serverAccess(w, r, false, true)
+	if !ok {
+		return
+	}
+	var o serverconn.Operation
+	if !decodeServer(w, r, &o) {
+		return
+	}
+	if e := o.Validate(); e != nil {
+		serverFailure(w, e, false)
+		return
+	}
+	s, ok := h.loadServer(w, r, ws)
+	if !ok {
+		return
+	}
+	if o.Operation == "sample" {
+		h.serveSample(w, r, s)
+		return
+	}
+	secret, ok := h.openServer(w, s)
+	if !ok {
+		return
+	}
+	v, e := h.runServer(r.Context(), s, secret, o)
+	if e != nil {
+		serverAudit(r, s, o.Operation, "failed")
+		serverFailure(w, e, false)
+		return
+	}
+	serverAudit(r, s, o.Operation, "ok")
+	writeJSON(w, 200, v)
+}
+func (h *Handler) serveSample(w http.ResponseWriter, r *http.Request, s savedServer) {
+	if s.sample != nil && time.Since(s.sample.SampledAt) < 30*time.Second {
+		serverAudit(r, s, "sample", "cached")
+		writeJSON(w, 200, s.sample)
+		return
+	}
+	result, e := h.collectServerSample(r.Context(), s)
+	if e != nil {
+		if errors.Is(e, errServerBusy) {
+			serverFailure(w, e, false)
+		} else if errors.Is(e, pgx.ErrNoRows) {
+			writeError(w, 409, "server changed")
+		} else {
+			writeError(w, 500, "failed to store sample")
+		}
+		return
+	}
+	serverAudit(r, s, "sample", result.Status)
+	writeJSON(w, 200, result)
+}
+func (h *Handler) collectServerSample(ctx context.Context, s savedServer) (serverconn.Sample, error) {
+	result := serverconn.EmptySample(s.Target)
+	if h.VCSSecretBox == nil {
+		result.Reason = "credential_key_unavailable"
+	} else if b, e := h.VCSSecretBox.OpenWithAAD(s.cipher, s.aad()); e != nil {
+		result.Reason = "credential_key_unavailable"
+	} else {
+		v, e := h.runServer(ctx, s, string(b), serverconn.Operation{Operation: "sample"})
+		if e == nil {
+			result = v.(serverconn.Sample)
+			h.fillRelayContainers(ctx, s, string(b), &result)
+		} else {
+			var key *serverconn.HostKey
+			if errors.As(e, &key) {
+				result.Reason = key.Error()
+			}
+			if errors.Is(e, errServerBusy) {
+				return result, e
+			}
+		}
+	}
+	if result.LastSuccess == nil && s.sample != nil && s.sample.LastSuccess != nil {
+		when, why := result.SampledAt, result.Reason
+		result = *s.sample
+		result.SampledAt = when
+		result.Status = "stale"
+		result.Reason = why
+	}
+	tag, e := h.DB.Exec(ctx, `UPDATE workspace_server SET sample=$3,next_sample_at=now()+interval '60 seconds' WHERE workspace_id=$1 AND id=$2 AND updated_at=$4 AND (sample IS NULL OR (sample->>'sampled_at')::timestamptz <= $5)`, s.Workspace, s.ID, result, s.UpdatedAt, result.SampledAt)
+	if e != nil {
+		return result, e
+	}
+	if tag.RowsAffected() == 0 {
+		return result, pgx.ErrNoRows
+	}
+	return result, nil
+}
+
+// relaySampleMissingContainers reports a sample from a station built before
+// container sampling: those stations omit the containers field, which decodes
+// to nil, while every current station sends a list even when it is empty.
+func relaySampleMissingContainers(s savedServer, sample serverconn.Sample) bool {
+	return s.RelayID.Valid && s.Target.Protocol == "ssh" && sample.Containers == nil && sample.Status != "unavailable"
+}
+
+func applyRelayContainers(sample *serverconn.Sample, result serverconn.ExecResult) {
+	sample.Containers = serverconn.ParseContainerLines(result.Stdout)
+	sample.ContainersAvailable = result.ExitCode == 0
+}
+
+// fillRelayContainers reads containers from the same host when an outdated
+// relay station could not report them, so both routes show the same data.
+func (h *Handler) fillRelayContainers(ctx context.Context, s savedServer, secret string, sample *serverconn.Sample) {
+	if !relaySampleMissingContainers(s, *sample) {
+		return
+	}
+	v, e := h.runServer(ctx, s, secret, serverconn.Operation{Operation: "exec", Command: serverconn.ContainerCommand(), Timeout: 10})
+	if e != nil {
+		return
+	}
+	result, ok := v.(serverconn.ExecResult)
+	if !ok || result.TimedOut {
+		return
+	}
+	applyRelayContainers(sample, result)
+}
+
+// Claim a due target before connecting. The lease survives process crashes and
+// competing backend replicas, and a revoked target cannot be scheduled again.
+func (h *Handler) RunWorkspaceServerSampler(ctx context.Context) {
+	if h.VCSSecretBox == nil {
+		return
+	}
+	timer := time.NewTicker(5 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		if e := h.refreshDueServers(ctx); e != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "workspace server sampler could not process due targets")
+		}
+	}
+}
+func (h *Handler) refreshDueServers(ctx context.Context) error {
+	rows, e := h.DB.Query(ctx, `WITH due AS (SELECT workspace_id,id FROM workspace_server WHERE next_sample_at<=now() ORDER BY next_sample_at LIMIT 4 FOR UPDATE SKIP LOCKED) UPDATE workspace_server s SET next_sample_at=now()+interval '60 seconds' FROM due WHERE s.workspace_id=due.workspace_id AND s.id=due.id RETURNING s.workspace_id::text,s.id::text,s.target,s.credential,s.updated_at,s.sample,s.relay_id`)
+	if e != nil {
+		return e
+	}
+	var targets []savedServer
+	for rows.Next() {
+		var s savedServer
+		if e = rows.Scan(&s.Workspace, &s.ID, &s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID); e != nil {
+			rows.Close()
+			return e
+		}
+		targets = append(targets, s)
+	}
+	rows.Close()
+	if e = rows.Err(); e != nil {
+		return e
+	}
+	var wg sync.WaitGroup
+	for _, s := range targets {
+		wg.Go(func() {
+			if _, e := h.collectServerSample(ctx, s); e != nil && !errors.Is(e, pgx.ErrNoRows) && ctx.Err() == nil {
+				slog.WarnContext(ctx, "workspace server sample not stored", "workspace_id", s.Workspace, "server_id", s.ID)
+			}
+		})
+	}
+	wg.Wait()
+	return nil
+}

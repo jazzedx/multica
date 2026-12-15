@@ -1,5 +1,8 @@
 {
   "nav": {
+    "overview": "Vue d’ensemble",
+    "repositories": "Dépôts",
+    "servers": "Serveurs",
     "inbox": "Boîte de réception",
     "chat": "Discussion",
     "my_issues": "Mes tâches",
@@ -9,6 +12,7 @@
     "agents": "Agents",
     "squads": "Squads",
     "usage": "Statistiques",
+    "boards": "Collaboration",
     "runtimes": "Runtimes",
     "skills": "Skills",
     "apps": "Apps",
@@ -97,10 +101,14 @@
     "show_fewer_pins": "Afficher moins"
   },
   "spaces": {
+    "boards": "Tableaux",
     "work": "Travail",
     "team": "Équipe"
   },
   "rail": {
+    "boards": "Tableaux",
+    "repositories": "Dépôts",
+    "servers": "Serv.",
     "label": "Navigation de l'application",
     "sheet_description": "Changer de vue et d'espace de travail.",
     "work": "Travail",

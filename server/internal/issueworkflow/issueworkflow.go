@@ -162,6 +162,9 @@ type Step struct {
 	// reading the step's instructions: the step names no next or send-back
 	// status, and nothing defaults to the next column (MUL-11131).
 	RouteByInstructions bool `json:"route_by_instructions,omitempty"`
+	// Strict and MaxReturns bind the run that works the issue (rules.go).
+	Strict     bool `json:"strict,omitempty"`
+	MaxReturns int  `json:"max_returns,omitempty"`
 }
 
 // Definition is a decoded workflow.
@@ -197,6 +200,8 @@ type storedStep struct {
 	BackStatusKey string   `json:"back_status_key,omitempty"`
 	// RouteByInstructions is stored only with a handoff that runs an agent.
 	RouteByInstructions bool `json:"route_by_instructions,omitempty"`
+	Strict              bool `json:"strict,omitempty"`
+	MaxReturns          int  `json:"max_returns,omitempty"`
 }
 
 // Decode parses a stored workflow row.
@@ -227,6 +232,8 @@ func DecodeSteps(raw []byte) ([]Step, error) {
 			NextStatusKey:       s.NextStatusKey,
 			BackStatusKey:       s.BackStatusKey,
 			RouteByInstructions: s.RouteByInstructions,
+			Strict:              s.Strict,
+			MaxReturns:          s.MaxReturns,
 		}
 		if s.Handler != nil && s.Handler.Type != "" {
 			steps[i].Handler = *s.Handler
@@ -248,7 +255,7 @@ func DecodeKeys(raw []byte) ([]string, error) {
 func EncodeSteps(steps []Step) ([]byte, error) {
 	stored := make([]storedStep, len(steps))
 	for i, s := range steps {
-		stored[i] = storedStep{StatusKey: s.StatusKey, NextStatusKey: s.NextStatusKey, BackStatusKey: s.BackStatusKey}
+		stored[i] = storedStep{StatusKey: s.StatusKey, NextStatusKey: s.NextStatusKey, BackStatusKey: s.BackStatusKey, Strict: s.Strict, MaxReturns: s.MaxReturns}
 		if s.HandsOff() {
 			h := s.Handler
 			stored[i].Handler = &h
@@ -530,7 +537,7 @@ func NormalizeHandoff(s Step) Step {
 		s.NextStatusKey = ""
 		s.BackStatusKey = ""
 	}
-	return s
+	return normalizeRules(s)
 }
 
 // ValidateHandoff checks one normalized handoff against its workflow.
@@ -568,7 +575,7 @@ func ValidateHandoff(s Step, def Definition) error {
 			return invalid("the instructions of %q reference %q, which is not a status of this workflow", s.StatusKey, ref)
 		}
 	}
-	return nil
+	return validateRules(s, def)
 }
 
 // Querier is the read surface workflow resolution needs.
@@ -942,6 +949,7 @@ func Brief(in BriefInput) string {
 	default:
 		b.WriteString("Can't proceed  → comment why and leave the status as it is\n")
 	}
+	writeRules(&b, step)
 	if span.ok {
 		b.WriteString("Steps without a handler hand nothing off and start no run: finish all of the issue's work in this run before Step done.\n")
 	}

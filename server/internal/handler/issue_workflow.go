@@ -74,6 +74,9 @@ type IssueWorkflowStepPayload struct {
 	// that omits it keeps what the step had: a client that predates the field
 	// sends whole steps without it (MUL-11131).
 	RouteByInstructions *bool `json:"route_by_instructions,omitempty"`
+	// Strict and MaxReturns are the step's rules for runs (issueworkflow/rules.go).
+	Strict     bool `json:"strict,omitempty"`
+	MaxReturns int  `json:"max_returns,omitempty"`
 }
 
 type IssueWorkflowResponse struct {
@@ -120,6 +123,8 @@ func stepToPayload(s issueworkflow.Step) IssueWorkflowStepPayload {
 		NextStatusKey:       s.NextStatusKey,
 		BackStatusKey:       s.BackStatusKey,
 		RouteByInstructions: routeFlag(s.RouteByInstructions),
+		Strict:              s.Strict,
+		MaxReturns:          s.MaxReturns,
 	}
 }
 
@@ -140,6 +145,8 @@ func payloadToStep(statusKey string, in IssueWorkflowStepPayload, prev []issuewo
 		Instructions:  in.Instructions,
 		NextStatusKey: in.NextStatusKey,
 		BackStatusKey: in.BackStatusKey,
+		Strict:        in.Strict,
+		MaxReturns:    in.MaxReturns,
 	}
 	s.RouteByInstructions = routesByInstructions(s, in.RouteByInstructions, prev)
 	return s
@@ -360,6 +367,9 @@ type IssueWorkflowStepInput struct {
 	BackStatusKey string                       `json:"back_status_key,omitempty"`
 	// RouteByInstructions omitted keeps the step's stored value.
 	RouteByInstructions *bool `json:"route_by_instructions,omitempty"`
+	// Strict and MaxReturns are the step's rules for runs (issueworkflow/rules.go).
+	Strict     bool `json:"strict,omitempty"`
+	MaxReturns int  `json:"max_returns,omitempty"`
 }
 
 type IssueWorkflowWriteRequest struct {
@@ -406,6 +416,8 @@ func resolveStepInputs(ctx context.Context, qtx *db.Queries, wsUUID pgtype.UUID,
 			Instructions:  in.Instructions,
 			NextStatusKey: in.NextStatusKey,
 			BackStatusKey: in.BackStatusKey,
+			Strict:        in.Strict,
+			MaxReturns:    in.MaxReturns,
 		}
 		if in.Handler != nil {
 			step.Handler = issueworkflow.Handler{Type: in.Handler.Type, ID: in.Handler.ID}

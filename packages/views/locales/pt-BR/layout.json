@@ -1,5 +1,7 @@
 {
   "nav": {
+    "repositories": "Repositórios",
+    "servers": "Servidores",
     "inbox": "Caixa de entrada",
     "chat": "Chat",
     "my_issues": "Minhas tarefas",
@@ -9,6 +11,7 @@
     "agents": "Agentes",
     "squads": "Squads",
     "usage": "Análises",
+    "boards": "Collaboration",
     "runtimes": "Runtimes",
     "skills": "Skills",
     "apps": "Apps",
@@ -97,10 +100,14 @@
     "show_fewer_pins": "Mostrar menos"
   },
   "spaces": {
+    "boards": "Quadros",
     "work": "Trabalho",
     "team": "Equipe"
   },
   "rail": {
+    "boards": "Quadros",
+    "repositories": "Repos",
+    "servers": "Serv.",
     "label": "Navegação do app",
     "sheet_description": "Alterne entre visualizações e espaços de trabalho.",
     "work": "Tarefas",

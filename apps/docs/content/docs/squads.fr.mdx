@@ -106,6 +106,54 @@ Un commentaire `@membre` / `@all` rédigé par un membre humain ne fait que noti
 
 @mentionner directement un membre précis lui confie le travail.
 
+## Tableaux de collaboration
+
+**Collaboration**, dans le panneau **Travail**, montre le travail récent de tout l'espace de travail, dessiné de trois façons à partir d'un même instantané. Les tableaux sont en lecture seule et se mettent à jour quand des exécutions démarrent, passent la main ou se terminent. Les six mêmes chiffres figurent au-dessus de chaque tableau : exécutions en cours, exécutions en file d'attente, tâches qui demandent une intervention, passages de main, agents ayant des exécutions et exécutions hors tâche. Les libellés de cette section s'affichent pour l'instant en anglais.
+
+| Tableau | Ce qu'il montre |
+|---|---|
+| **Agent collaboration** | Qui a demandé le travail, quels agents l'ont fait et où il a abouti. Les agents sont regroupés sous le squad pour lequel chaque exécution a eu lieu ; le travail hors de tout squad se trouve sous **No squad**. Une ligne entre deux agents est un passage de main, avec leur nombre. Pointez un nœud pour éclairer son chemin ; sélectionnez-le pour lister ce qu'il y a derrière. |
+| **Squad collaboration** | La même image, chaque squad étant replié en un seul nœud : il ne reste que les passages de main entre squads. Le nœud d'un squad indique combien d'exécutions sont en cours et combien de ses tâches demandent une intervention. Sélectionnez un squad pour voir ses agents, ses tâches et les passages de main internes, et pour ouvrir son [graphe des exécutions](#graphe-des-exécutions) sous le tableau. Le nom du squad, dans **Selection**, mène à sa page. |
+| **Issue progress** | Chaque tâche de premier niveau ayant une exécution dans la fenêtre de temps, plus les tâches ouvertes assignées à un agent ou à un squad sans exécution dans la fenêtre. Les tâches qui demandent une intervention viennent d'abord, puis celles en revue, puis ce qui est en cours. Chaque ligne indique les sous-tâches terminées, les agents impliqués, les exécutions, leur durée et les passages de main. Sélectionnez une tâche pour voir ses exécutions sur une frise : une ligne par agent, une barre par exécution, aussi large que sa durée, un trait fin pour l'attente en file avant elle, et un trait par passage de main. Sélectionnez une barre pour voir cette exécution. |
+
+- **Fenêtre de temps** : **1 hour**, **24 hours** (par défaut) ou **7 days**, commune aux trois tableaux et au graphe des exécutions. L'en-tête indique l'instant de l'image.
+- **Ce qui est dessiné** : les exécutions sur des tâches. Les discussions, les exécutions d'autopilot qui ne créent pas de tâche, les créations rapides et les exécutions sur des commentaires de documents sont comptées sous **Runs outside issues**, avec le nombre d'échecs, et ne sont pas dessinées.
+- **Needs attention** : une tâche ouverte dont la dernière exécution a échoué, ou qui est bloquée. C'est le même ensemble sous le chiffre du haut, dans le résultat **Needs attention** et sur les lignes de tâches ; sur les tableaux **Agent collaboration** et **Squad collaboration**, sélectionnez le chiffre pour lister les tâches ; sur **Issue progress**, ce sont les premières lignes. Un échec rattrapé par une exécution ultérieure ne compte plus.
+- **Demandeur** : le demandeur enregistré sur la tâche, sinon la personne à l'origine de sa première exécution, quelle que soit la fenêtre de temps ; à défaut des deux, le membre qui a créé la tâche. Une sous-tâche créée par un agent revient à la personne qui a demandé la tâche au-dessus d'elle.
+- **Accès** : les tâches d'un [projet privé](/projects#private-projects) que vous ne pouvez pas voir sont omises, et leurs exécutions comptent toujours pour l'agent qui les a menées. Les agents que vous ne pouvez pas voir sont omis avec leurs exécutions.
+
+Sur un espace de travail très actif, les tableaux couvrent les 500 exécutions les plus récentes (une exécution en cours n'est jamais écartée au profit d'une exécution terminée) et les 100 tâches assignées sans exécution dans la fenêtre mises à jour le plus récemment, et affichent **Showing recent activity only.** quand quelque chose a été omis.
+
+### Graphe des exécutions
+
+Le **Run graph** (graphe des exécutions) d'un squad montre le travail récent de ce squad en une seule image, en direct. Il est en lecture seule et se met à jour quand des exécutions démarrent, passent la main ou se terminent. Il s'ouvre dans le tableau **Squad collaboration**, sous l'image du tableau. Les libellés de cette section s'affichent pour l'instant en anglais. Il y a deux façons de l'ouvrir :
+
+- **Depuis le tableau** : sélectionnez le nœud du squad dans **Squad collaboration**. Sélectionner un autre squad affiche le graphe de celui-ci à la place.
+- **Depuis la page du squad** : sélectionnez **Run graph** à côté du titre **Membres**. Le tableau s'ouvre avec le graphe de ce squad déjà ouvert, même si le squad n'a pas de nœud sur le tableau pour la fenêtre de temps en cours.
+
+**Close run graph** le ferme, tout comme sélectionner de nouveau le nœud du squad, ou un nœud qui n'a pas de graphe (un demandeur, un résultat, **No squad**). Le nom du squad, en haut du graphe, mène à la page du squad. L'adresse de la page indique le squad ouvert : le lien peut donc être partagé.
+
+Le travail avance de gauche à droite sur quatre colonnes :
+
+| Colonne | Ce qu'elle montre |
+|---|---|
+| **Issues** | Les tâches ouvertes du squad : celles qu'une exécution faite pour le squad a touchées pendant la période, et celles qui lui sont assignées sans qu'aucune exécution les ait touchées. |
+| **Leader** | L'agent chef, avec son exécution en cours et le nombre d'exécutions qui attendent derrière. |
+| **Members** | Tous les membres. Les agents affichent de la même façon leur exécution en cours et leur file d'attente. Un agent qui a travaillé pour le squad sans en être membre (il l'a quitté, ou un membre lui a passé la main) vient après eux. |
+| **Outcomes** | Là où les tâches ont abouti : **In review**, **Done** ou **Needs attention** (une tâche ouverte dont la dernière exécution a échoué, ou qui est bloquée ; un échec rattrapé par une exécution ultérieure ne compte plus). Une tâche qui demande une intervention reste aussi sous **Issues**. |
+
+Une ligne va d'une tâche à l'agent qui l'a prise, d'un agent au suivant lors d'un passage de main, puis jusqu'au résultat. Un chiffre sur une ligne entre deux agents est le nombre de passages de main. Une tâche qui en attend une autre est reliée à celle qui la bloque.
+
+- **Période** : la fenêtre de temps de l'en-tête de la page, commune avec les tableaux. Le graphe n'a pas de réglage propre.
+- **Suivre une tâche** : sélectionnez une tâche pour mettre en évidence toute sa chaîne ; la pointer en donne un aperçu. **Selection**, à côté du graphe ou en dessous quand la fenêtre est étroite, liste ses exécutions, avec un lien vers la transcription de chacune et, pour les exécutions en cours, le nombre d'appels d'outils. Sélectionnez un agent pour lister ses exécutions.
+- **Requested by** : quand la période contient le travail de plusieurs personnes, choisissez-en une pour estomper le travail des autres. Le demandeur d'une tâche est le même que sur les tableaux : le demandeur enregistré sur la tâche, sinon la personne à l'origine de sa première exécution, quelle que soit la période ; à défaut des deux, le membre qui a créé la tâche. Une sous-tâche créée par un agent revient à la personne qui a demandé la tâche au-dessus d'elle. Le travail qu'aucune personne n'a lancé est marqué **Automation**.
+- **Beaucoup de tâches** : quand le squad a plus de 14 tâches à dessiner, la colonne **Issues** se termine par **N more**. Sélectionnez-le pour les afficher toutes sur place ; **Show fewer issues**, sous le graphe, les replie.
+- **Projets privés** : les exécutions sur les tâches d'un [projet privé](/projects#private-projects) que vous ne pouvez pas voir restent dans l'image sous la forme d'un seul nœud **Restricted issues**. Les tâches, leurs titres, les personnes concernées et les transcriptions ne sont pas affichés.
+
+Pour un squad très actif, le graphe couvre les 500 exécutions les plus récentes du squad (une exécution en cours n'est jamais écartée au profit d'une exécution terminée) et les 100 tâches ouvertes qui lui sont assignées, sans exécution dans la période, mises à jour le plus récemment, et affiche **Showing recent activity only.** quand quelque chose a été omis.
+
+Le graphe des exécutions et les tableaux lisent les mêmes données avec les mêmes règles ; le graphe ne prend que les exécutions faites pour ce squad. Le demandeur, l'état et le résultat d'une tâche concordent donc entre les deux. L'exception est une tâche qui a aussi des exécutions qui n'étaient pas pour ce squad : celles-ci ne sont pas sur ce graphe.
+
 ## Squads et Accès
 
 Ajouter un agent à un squad ne contourne pas son [Accès](/agents#permissions-et-accès). Lorsque des membres ordinaires créent ou gèrent des squads, ils ne peuvent choisir que les agents qu'ils sont autorisés à exécuter.

@@ -1,5 +1,8 @@
 {
   "nav": {
+    "overview": "Resumen",
+    "repositories": "Repositorios",
+    "servers": "Servidores",
     "inbox": "Bandeja de entrada",
     "chat": "Chat",
     "my_issues": "Mis tareas",
@@ -9,6 +12,7 @@
     "agents": "Agentes",
     "squads": "Squads",
     "usage": "Analítica",
+    "boards": "Collaboration",
     "runtimes": "Runtimes",
     "skills": "Skills",
     "apps": "Apps",
@@ -97,10 +101,14 @@
     "close": "Cerrar"
   },
   "spaces": {
+    "boards": "Tableros",
     "work": "Trabajo",
     "team": "Equipo"
   },
   "rail": {
+    "boards": "Tableros",
+    "repositories": "Repos",
+    "servers": "Serv.",
     "label": "Navegación de la app",
     "sheet_description": "Cambia de vista y de espacio de trabajo.",
     "work": "Trabajo",

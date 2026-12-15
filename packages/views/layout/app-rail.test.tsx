@@ -171,14 +171,14 @@ describe("AppRail global actions", () => {
 describe("AppRail order", () => {
   it("lists the spaces in the default order", () => {
     renderRail();
-    expect(railOrder()).toEqual(["work", "docs", "team", "chat", "autopilots"]);
+    expect(railOrder()).toEqual(["work", "docs", "team", "chat", "autopilots", "repositories", "servers"]);
   });
 
   it("follows the saved order", () => {
     const order = ["chat", "work", "docs", "team", "autopilots"] as const;
     useRailOrderStore.getState().setOrder(order);
     renderRail();
-    expect(railOrder()).toEqual(order);
+    expect(railOrder()).toEqual([...order, "repositories", "servers"]);
   });
 
   // dnd-kit stops the release's click at the document without cancelling
@@ -203,7 +203,7 @@ describe("AppRail spaces", () => {
     state.pathname = "/acme/projects/p-1";
     renderRail();
 
-    for (const href of ["/acme/issues", "/acme/agents", "/acme/chat", "/acme/autopilots"]) {
+    for (const href of ["/acme/issues", "/acme/agents", "/acme/chat", "/acme/autopilots", "/acme/repositories", "/acme/servers"]) {
       expect(link(href)).not.toBeNull();
     }
     // Projects belong to the work space, which links to Issues.

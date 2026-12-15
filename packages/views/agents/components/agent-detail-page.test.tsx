@@ -523,6 +523,7 @@ describe("AgentDetailPage direct-detail fallback", () => {
     fireEvent.click(screen.getByRole("button", { name: "update model" }));
 
     expect(await screen.findByText("model:new-model")).toBeInTheDocument();
+    expect(mockUpdateAgent).toHaveBeenCalledWith("agent-1", { model: "new-model" }, { workspaceId: "ws-1" });
     expect(
       queryClient.getQueryData<Agent>([
         "agents",

@@ -152,6 +152,10 @@ func (h *Handler) HandleVCSWebhook(w http.ResponseWriter, r *http.Request) {
 			lookupCtx, cancelLookups := context.WithTimeout(r.Context(), vcsWebhookLookupBudget)
 			defer cancelLookups()
 			if systemHook {
+				if conn.RelayID.Valid {
+					writeError(w, http.StatusServiceUnavailable, "repository verification unavailable through relay")
+					return
+				}
 				ws, err := h.Queries.GetWorkspace(r.Context(), conn.WorkspaceID)
 				if err != nil {
 					slog.Warn("vcs: load workspace for system hook failed", "err", err)

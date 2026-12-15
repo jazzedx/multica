@@ -19,6 +19,8 @@ import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { AppLink, useBackOrReplace } from "../../navigation";
 import { IssueRelationsSection } from "./issue-blockers";
 import { IssueDuplicateBanner, isDuplicateIssue } from "./issue-duplicates";
+import { SubIssueGraph } from "./sub-issue-graph";
+import { DeliveryOverview } from "./delivery-overview";
 import {
   AlertTriangle,
   CalendarClock,
@@ -4439,6 +4441,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                   placement="inline"
                   clearSelectionOnApply
                 />
+
+                {!subIssuesCollapsed && (
+                  <DeliveryOverview issueId={issue.id} revision={childIssues.map((c) => c.status).join(",")} />
+                )}
+                {!subIssuesCollapsed && <SubIssueGraph issues={childIssues} />}
 
                 {/* List */}
                 <IssueSidebarCollapsible open={!subIssuesCollapsed}>

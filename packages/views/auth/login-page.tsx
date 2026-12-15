@@ -34,6 +34,8 @@ import {
   formatCliCallbackHost,
   redirectToCliCallback,
 } from "./cli-callback";
+import { useGeneratedPasswordNotice } from "./generated-password-notice";
+import { AppPasswordForm } from "./app-password-form";
 import { CliAuthorizeCard } from "./cli-authorize-card";
 import {
   createGoogleOAuthState,
@@ -68,6 +70,8 @@ interface LoginPageProps {
   /** Called after successful login. The workspace list is seeded into React
    *  Query before this fires, so the caller can compute a destination URL. */
   onSuccess: () => void;
+  /** A native desktop handoff can leave the browser as soon as the user is set. */
+  desktopHandoff?: boolean;
   /** Google OAuth config. Omit to disable Google login. */
   google?: GoogleAuthConfig;
   /** CLI callback config for authorizing CLI tools. */
@@ -88,6 +92,7 @@ interface LoginPageProps {
 export function LoginPage({
   logo,
   onSuccess,
+  desktopHandoff,
   google,
   cliCallback,
   onTokenObtained,
@@ -97,6 +102,10 @@ export function LoginPage({
   const { t } = useT("auth");
   const qc = useQueryClient();
   const reduceMotion = useReducedMotion();
+  const showGeneratedPassword = useGeneratedPasswordNotice();
+  const firstLogin = useConfigStore((state) => state.passwordFirstLogin);
+  const emailCodeLogin = useConfigStore((state) => state.passwordEmailCode);
+  const passwordAuth = useConfigStore((state) => state.passwordAuth);
   const [step, setStep] = useState<"email" | "code" | "cli_confirm">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -334,6 +343,46 @@ export function LoginPage({
       : step === "code"
         ? "code"
         : "email";
+
+  if (passwordAuth && activeStep !== "cli_confirm") {
+    return (
+      <div className="flex min-h-svh items-center justify-center">
+        <Card className="w-full max-w-sm">
+          <CardHeader className="text-center">
+            {logo && <div className="mx-auto mb-4">{logo}</div>}
+            <CardTitle className="text-display-sm">{t(($) => $.signin.title)}</CardTitle>
+            <CardDescription>{emailCodeLogin && !onGoogleLogin ? t(($) => $.member.email_hint) : firstLogin && !onGoogleLogin ? t(($) => $.member.first_hint) : t(($) => $.member.hint)}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {sessionExpired && <Alert><AlertDescription>{accessNotAllowed
+              ? t(($) => $.errors.access_not_allowed) : t(($) => $.errors.session_expired)}</AlertDescription></Alert>}
+            {onGoogleLogin ? (
+              <Button className="w-full" onClick={onGoogleLogin}>{t(($) => $.member.browser)}</Button>
+            ) : (
+              <AppPasswordForm emailCodeLogin={emailCodeLogin} firstLogin={firstLogin} handoff={desktopHandoff || Boolean(cliCallback)} onSignIn={async (user, reminder) => {
+                // All subsequent requests must use the newly issued browser cookie.
+                localStorage.removeItem("multica_token");
+                api.setToken(null);
+                onTokenObtained?.();
+                if (cliCallback) {
+                  authSourceRef.current = "cookie";
+                  setExistingUser(user);
+                  setStep("cli_confirm");
+                  return;
+                }
+                useAuthStore.getState().setUser(user);
+                if (reminder) showGeneratedPassword?.({ ...reminder, userId: user.id });
+                const list = await api.listWorkspaces().catch(() => []);
+                qc.setQueryData(workspaceKeys.list(), list);
+                onSuccess();
+              }} />
+            )}
+          </CardContent>
+          {extra && <CardFooter>{extra}</CardFooter>}
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-svh flex-col items-center justify-center gap-6">

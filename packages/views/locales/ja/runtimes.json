@@ -32,6 +32,7 @@
     "columns": {
       "name": "名前",
       "harness": "CLI",
+      "cli_version": "CLI バージョン",
       "agents": "エージェント",
       "workload": "負荷",
       "status": "ステータス"

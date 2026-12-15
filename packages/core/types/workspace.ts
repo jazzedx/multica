@@ -25,6 +25,14 @@ export interface Workspace {
   pinned_at?: string | null;
 }
 
+export const relayAdapters = ["ones", "ones-wiki", "confluence", "sonarqube"] as const;
+export type RelayAdapter = (typeof relayAdapters)[number];
+
+export interface McpRouting {
+  relay_id?: string | null;
+  personal_auth?: boolean;
+}
+
 /**
  * One MCP server in the workspace's library.
  *
@@ -36,7 +44,8 @@ export interface Workspace {
  * `enabled` is only present on an AGENT's assignment list, where it is the
  * per-agent toggle; the workspace library listing has no binding to report.
  */
-export interface WorkspaceMcpServer {
+export interface WorkspaceMcpServer extends McpRouting {
+  adapter?: RelayAdapter;
   id: string;
   workspace_id: string;
   name: string;
