@@ -24,7 +24,7 @@ export type BoardLiveSyncProps = {
   autoRefresh?: boolean;
 };
 
-const TICK_MS = 250;
+const TICK_MS = 1_000;
 
 export function BoardLiveSync({
   variant,
@@ -38,25 +38,38 @@ export function BoardLiveSync({
   const clock = useBoardClock();
   const reduceMotion = useReducedMotion();
   const [now, setNow] = useState(() => Date.now());
-  const autoRefreshStarted = useRef(false);
+  const lastAttempt = useRef(0);
   const intervalMinutes = String(Math.round(BOARD_AUTO_REFRESH_MS / 60_000));
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), TICK_MS);
-    return () => window.clearInterval(id);
+    let timer: number | undefined;
+    const tick = () => setNow(Date.now());
+    const resume = () => {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      tick();
+      timer = window.setInterval(tick, TICK_MS);
+    };
+    resume();
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", resume);
+    };
   }, []);
 
   useEffect(() => {
-    autoRefreshStarted.current = false;
-  }, [updatedAt]);
+    lastAttempt.current = 0;
+  }, [variant, updatedAt]);
 
   useEffect(() => {
-    if (!autoRefresh || syncing || updatedAt <= 0) return;
-    if (!autoRefreshDue(updatedAt, now, BOARD_AUTO_REFRESH_MS)) return;
-    if (autoRefreshStarted.current) return;
-    autoRefreshStarted.current = true;
+    if (!autoRefresh || syncing || document.hidden || updatedAt <= 0) return;
+    // A failed refresh leaves updatedAt unchanged. Retry on the next interval,
+    // never on every tick, and do not replay missed intervals after sleep.
+    if (!autoRefreshDue(Math.max(updatedAt, lastAttempt.current), now, BOARD_AUTO_REFRESH_MS)) return;
+    lastAttempt.current = now;
     onRefresh();
-  }, [autoRefresh, now, onRefresh, syncing, updatedAt]);
+  }, [autoRefresh, now, onRefresh, syncing, updatedAt, variant]);
 
   const progress =
     updatedAt > 0 ? autoRefreshProgress(updatedAt, now, BOARD_AUTO_REFRESH_MS) : 0;
@@ -83,7 +96,7 @@ export function BoardLiveSync({
       const minutes = Math.max(1, Math.floor(seconds / 60));
       return t(($) => $[syncKey].sync_ago, { time: String(minutes) });
     }
-    return t(($) => $[syncKey].sync_at, { time: clock.format(updatedAt,now) });
+    return t(($) => $[syncKey].sync_at, { time: clock.format(updatedAt, now) });
   })();
 
   const titleLayout = layout === "title";
@@ -91,9 +104,13 @@ export function BoardLiveSync({
   return (
     <button
       type="button"
-      onClick={() => onRefresh()}
+      disabled={syncing}
+      onClick={() => {
+        lastAttempt.current = Date.now();
+        onRefresh();
+      }}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 text-caption font-normal text-muted-foreground transition-colors hover:text-foreground",
+        "inline-flex shrink-0 items-center gap-1.5 text-caption font-normal text-muted-foreground transition-colors motion-reduce:transition-none hover:text-foreground",
         titleLayout
           ? "h-6 rounded-md px-1.5 hover:bg-surface-hover"
           : "h-7 rounded-md px-2.5 hover:bg-surface-hover hover:text-foreground",
@@ -110,7 +127,8 @@ export function BoardLiveSync({
           !reduceMotion &&
             !syncing &&
             "after:absolute after:inset-[-3px] after:animate-pulse after:rounded-full after:border after:border-success/50 after:content-['']",
-          syncing && "animate-pulse bg-brand",
+          syncing && "bg-brand",
+          syncing && !reduceMotion && "animate-pulse",
         )}
         aria-hidden="true"
       />
