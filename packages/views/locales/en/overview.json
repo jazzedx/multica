@@ -51,7 +51,6 @@
   "dash_no_collab": "No collaboration yet",
   "dash_top_agents": "Most connected",
   "dash_top_usage": "Highest usage",
-  "dash_token_window": "Last {{count}} days",
   "dash_token_empty": "No usage in this window",
   "dash_avg_completion": "Average completion",
   "dash_mission_groups": "Task groups",

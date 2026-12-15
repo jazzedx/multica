@@ -320,7 +320,6 @@
   "dash_no_collab": "Aucune collaboration pour le moment",
   "dash_top_agents": "Le plus de connexions",
   "dash_top_usage": "Utilisation la plus élevée",
-  "dash_token_window": "Les {{count}} derniers jours",
   "dash_token_empty": "Aucune utilisation sur cette période",
   "dash_avg_completion": "Progression moyenne",
   "dash_mission_groups": "Groupes de tâches",

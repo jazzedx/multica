@@ -187,6 +187,8 @@ export function OverviewDashboard({
   ];
   const handoffPeak = Math.max(1, ...topAgents.map((item) => item.handoffCount));
   const usagePeak = Math.max(1, ...usageLeaders.map((row) => row.tokens));
+  const usageReady =
+    !usageRequests.some((query) => query.isError || query.isLoading) && !!usageQuery.data?.length;
 
   const assigneeOf = (issue: Issue) => {
     if (!issue.assignee_id) return t(($) => $.unassigned);
@@ -325,64 +327,66 @@ export function OverviewDashboard({
         </Panel>
       </section>
 
-      <Panel title={t(($) => $.board_tab_usage)} icon={Coins} action={t(($) => $.open_detail)} onOpen={() => onOpen("usage")}>
-        <div className="mb-3 text-caption text-muted-foreground">{t(($) => $.dash_token_window, { count: TOKEN_DAYS })}</div>
-        {usageRequests.some((query) => query.isError) ? (
-          <div role="alert" className="flex items-center gap-2 text-label text-warning">
-            {t(($) => $.usage_load_error)}
-            <Button variant="outline" size="sm" onClick={() => {
-              for (const query of usageRequests) if (query.isError) void query.refetch();
-            }}>{t(($) => $.retry)}</Button>
-          </div>
-        ) : usageRequests.some((query) => query.isLoading) ? (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-              {[0, 1, 2, 3, 4, 5, 6].map((item) => <Skeleton key={item} className="h-16 rounded-lg" />)}
-            </div>
-            <Skeleton className="h-56 rounded-lg" />
-          </div>
-        ) : !usageQuery.data?.length ? (
-          <p className="flex h-28 items-center justify-center text-body text-muted-foreground">{t(($) => $.dash_token_empty)}</p>
-        ) : (
-          <div className="space-y-4">
-            <UsagePlot
-              key={[day.today, day.calendar.timeZone].join("/")}
-              wsId={wsId}
-              projectId={null}
-              rows={usageQuery.data}
-              today={day.today}
-              days={TOKEN_DAYS}
-              timeZone={day.calendar.timeZone}
-              runs={runCount}
-              avgSeconds={avgSeconds}
-            />
-            <div>
-              <div className="mb-2 text-caption text-muted-foreground">
-                {t(($) => $.dash_top_usage)} · {t(($) => $.viz_period)}
-              </div>
+      {usageReady ? (
+        <UsagePlot
+          key={[day.today, day.calendar.timeZone].join("/")}
+          wsId={wsId}
+          projectId={null}
+          rows={usageQuery.data ?? []}
+          today={day.today}
+          days={TOKEN_DAYS}
+          timeZone={day.calendar.timeZone}
+          runs={runCount}
+          avgSeconds={avgSeconds}
+          title={t(($) => $.board_tab_usage)}
+          onOpen={() => onOpen("usage")}
+          footer={
+            <div className="viz-models viz-leaders">
+              <span className="viz-note">{t(($) => $.dash_top_usage)}</span>
               {usageLeaders.length === 0 ? (
-                <p className="text-body text-muted-foreground">{t(($) => $.dash_token_empty)}</p>
+                <span className="viz-note">{t(($) => $.dash_token_empty)}</span>
               ) : (
-                <ul className="grid gap-2 sm:grid-cols-2">
-                  {usageLeaders.map((row) => {
-                    const share = totals.tokens > 0 ? Math.round((row.tokens / totals.tokens) * 100) : null;
-                    return (
-                      <li key={row.agentId} className="flex items-center gap-3">
-                        <span className="min-w-0 flex-1 truncate text-label">{agentNames.get(row.agentId) ?? row.agentId}</span>
-                        <span className="hidden w-24 sm:flex">
-                          <Meter value={row.tokens} max={usagePeak} color="var(--chart-2)" />
-                        </span>
-                        <span className="w-16 shrink-0 text-right text-caption tabular-nums">{formatTokenCount(row.tokens)}</span>
-                        <span className="w-10 shrink-0 text-right text-caption tabular-nums text-muted-foreground">{share === null ? "—" : share + "%"}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
+                usageLeaders.map((row) => {
+                  const name = agentNames.get(row.agentId) ?? row.agentId;
+                  const share = totals.tokens > 0 ? Math.round((row.tokens / totals.tokens) * 100) : null;
+                  return (
+                    <span key={row.agentId} className="viz-model" title={name + " · " + row.tokens.toLocaleString()}>
+                      <span className="truncate">{name}</span>
+                      <b>
+                        {formatTokenCount(row.tokens)}
+                        <span className="viz-note"> · {share === null ? "—" : share + "%"}</span>
+                      </b>
+                      <span className="viz-track">
+                        <span style={{ transform: `scaleX(${row.tokens / usagePeak})` }} />
+                      </span>
+                    </span>
+                  );
+                })
               )}
             </div>
-          </div>
-        )}
-      </Panel>
+          }
+        />
+      ) : (
+        <Panel title={t(($) => $.board_tab_usage)} icon={Coins} action={t(($) => $.open_detail)} onOpen={() => onOpen("usage")}>
+          {usageRequests.some((query) => query.isError) ? (
+            <div role="alert" className="flex items-center gap-2 text-label text-warning">
+              {t(($) => $.usage_load_error)}
+              <Button variant="outline" size="sm" onClick={() => {
+                for (const query of usageRequests) if (query.isError) void query.refetch();
+              }}>{t(($) => $.retry)}</Button>
+            </div>
+          ) : usageRequests.some((query) => query.isLoading) ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                {[0, 1, 2, 3, 4, 5, 6].map((item) => <Skeleton key={item} className="h-16 rounded-lg" />)}
+              </div>
+              <Skeleton className="h-56 rounded-lg" />
+            </div>
+          ) : (
+            <p className="flex h-28 items-center justify-center text-body text-muted-foreground">{t(($) => $.dash_token_empty)}</p>
+          )}
+        </Panel>
+      )}
     </div>
   );
 }

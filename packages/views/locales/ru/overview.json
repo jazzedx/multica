@@ -320,7 +320,6 @@
   "dash_no_collab": "Пока нет совместной работы",
   "dash_top_agents": "Больше всего связей",
   "dash_top_usage": "Наибольший расход",
-  "dash_token_window": "За последние {{count}} дн.",
   "dash_token_empty": "За этот период расхода нет",
   "dash_avg_completion": "Средний прогресс",
   "dash_mission_groups": "Группы задач",

@@ -320,7 +320,6 @@
   "dash_no_collab": "아직 협업 내역이 없습니다",
   "dash_top_agents": "연결이 가장 많음",
   "dash_top_usage": "최다 사용량",
-  "dash_token_window": "최근 {{count}}일",
   "dash_token_empty": "이 기간의 사용량이 없습니다",
   "dash_avg_completion": "평균 완료율",
   "dash_mission_groups": "작업 그룹",

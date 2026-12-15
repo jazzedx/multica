@@ -190,6 +190,7 @@
   .viz-track { display:block; height:3px; border-radius:var(--radius-sm); background:var(--viz-line); overflow:hidden; grid-column:1/-1; }
   .viz-track span { display:block; width:100%; height:100%; background:linear-gradient(90deg,var(--viz-blue),var(--viz-aqua)); transform-origin:left; }
   .viz-usage-runtime { color:var(--viz-muted); }
+  .viz-leaders { flex-basis:100%; max-height:none; }
   @container plot (max-width: 770px) {
     .viz-usage-body { grid-template-columns:minmax(0,1fr); }
     .viz-mix { border-left:none; border-top:1px solid var(--viz-line); }

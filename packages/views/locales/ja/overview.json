@@ -320,7 +320,6 @@
   "dash_no_collab": "まだ連携がありません",
   "dash_top_agents": "つながりが多い順",
   "dash_top_usage": "使用量が多い順",
-  "dash_token_window": "過去 {{count}} 日間",
   "dash_token_empty": "この期間の使用量はありません",
   "dash_avg_completion": "平均完了率",
   "dash_mission_groups": "タスクグループ",

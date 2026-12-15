@@ -1,20 +1,29 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { arc, pie } from "d3-shape";
 import { useQuery } from "@tanstack/react-query";
 import { usageRunTimeDailyOptions } from "../../queries";
 import { motion } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
 import type { DashboardUsageDaily } from "@multica/core/types";
-import { Activity, BarChart3, Clock, Coins, Layers, RotateCcw, Waves } from "@multica/ui/icons";
+import {
+  Activity,
+  ArrowUpRight,
+  BarChart3,
+  Clock,
+  Coins,
+  Layers,
+  RotateCcw,
+  Waves,
+} from "@multica/ui/icons";
 import { NumberFlow } from "@multica/ui/components/ui/number-flow";
 import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { useLocale, useT } from "@multica/views/i18n";
 import { formatUsd } from "@multica/views/runtimes/utils";
 import { formatTokenCount, type UsageFacts } from "../usage-model";
 import { formatLatency } from "../time-model";
-import { PlotButton, PlotFrame } from "./plot-frame";
+import { PlotButton, PlotFrame, PlotJump } from "./plot-frame";
 import { RangePlot } from "./range-plot";
 import {
   metricAt,
@@ -147,6 +156,9 @@ export function UsagePlot({
   timeZone,
   runs,
   avgSeconds,
+  title,
+  onOpen,
+  footer,
 }: {
   wsId: string;
   projectId: string | null;
@@ -156,6 +168,12 @@ export function UsagePlot({
   timeZone: string;
   runs: number | null;
   avgSeconds: number | null;
+  /** Replaces the default trend title when the plot stands in for a whole card. */
+  title?: string;
+  /** Adds a jump to the full usage board in the toolbar. */
+  onOpen?: () => void;
+  /** Extra summary row drawn under the model mix. */
+  footer?: ReactNode;
 }) {
   const { t } = useT("overview");
   const locale = useLocale();
@@ -219,8 +237,8 @@ export function UsagePlot({
   return (
     <PlotFrame
       id="usage"
-      title={t(($) => $.viz_trend)}
-      icon={<Waves />}
+      title={title ?? t(($) => $.viz_trend)}
+      icon={title ? <Coins /> : <Waves />}
       caption={<span className="viz-date viz-note">{dateLabel}</span>}
       tools={
         <>
@@ -238,6 +256,12 @@ export function UsagePlot({
               <BarChart3 />
             </PlotButton>
           </div>
+          {onOpen && (
+            <PlotJump title={t(($) => $.open_detail)} onJump={onOpen}>
+              {t(($) => $.open_detail)}
+              <ArrowUpRight />
+            </PlotJump>
+          )}
         </>
       }
     >
@@ -349,6 +373,7 @@ export function UsagePlot({
             </PlotButton>
           )}
         </div>
+        {footer}
       </div>
     </PlotFrame>
   );

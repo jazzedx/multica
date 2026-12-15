@@ -51,7 +51,6 @@
   "dash_no_collab": "还没有协作关系",
   "dash_top_agents": "往来最多",
   "dash_top_usage": "用量最高",
-  "dash_token_window": "近 {{count}} 天",
   "dash_token_empty": "这段时间没有用量",
   "dash_avg_completion": "平均完成",
   "dash_mission_groups": "任务拆分",
