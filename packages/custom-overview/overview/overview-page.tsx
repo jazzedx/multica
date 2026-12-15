@@ -172,15 +172,17 @@ export function OverviewPage() {
           {htmlBoard ? (
             <div className={cn("flex h-full min-h-0 flex-col py-3", PAGE_GUTTER)}>
               {view === "agents" ? (
-                <ArtifactBoard src={`/boards/agent-relations?full=1&${scopeParam}`} title={t(($) => $.board_tab_agents)} />
+                <ArtifactBoard view="agents" src={`/boards/agent-relations?full=1&${scopeParam}`} title={t(($) => $.board_tab_agents)} />
               ) : view === "squads" ? (
                 <ArtifactBoard
+                  view="squads"
+                  focusedSquad={focusedSquad ?? undefined}
                   src={`/boards/squad-roundtable?full=1&${scopeParam}${squadParam}`}
                   title={t(($) => $.board_tab_squads)}
                   emptyMessage={focusedSquad ? t(($) => $.graph_squad_unavailable) : undefined}
                 />
               ) : (
-                <ArtifactBoard src={`/boards/task-river?full=1&${scopeParam}`} title={t(($) => $.board_tab_tasks)} />
+                <ArtifactBoard view="tasks" src={`/boards/task-river?full=1&${scopeParam}`} title={t(($) => $.board_tab_tasks)} />
               )}
             </div>
           ) : (

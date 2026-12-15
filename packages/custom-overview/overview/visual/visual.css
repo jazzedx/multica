@@ -401,3 +401,68 @@
   .viz-plan-node[data-tree="root"] { box-shadow:0 0 0 4px color-mix(in srgb,currentColor 11%,transparent),0 0 66px color-mix(in srgb,currentColor 21%,transparent); border-color:currentColor; }
   .viz-plan-node[data-tree="root"]:after { content:""; position:absolute; border:1px dashed color-mix(in srgb,currentColor 40%,transparent); inset:-15px; border-radius:var(--radius-2xl); pointer-events:none; }
 }
+
+@layer components {
+  .viz-actor-head, .viz-activity-metrics, .viz-actor-key, .viz-activity-metrics span, .viz-actor-key span, .viz-find-actor {
+    display:flex; align-items:center; min-width:0;
+  }
+  .viz-actor-head { flex-wrap:wrap; justify-content:space-between; padding:12px var(--viz-gap); border-bottom:1px solid var(--viz-line); gap:10px; }
+  .viz-activity-metrics, .viz-actor-key { flex-wrap:wrap; font-size:var(--text-caption); color:var(--viz-muted); gap:6px var(--viz-gap); }
+  .viz-activity-metrics span, .viz-actor-key span { gap:6px; }
+  .viz-activity-metrics b { font-size:var(--text-title-sm); font-weight:600; line-height:1.2; }
+  .viz-actor-key svg, .viz-aside svg { width:15px; height:15px; flex:none; }
+  .viz-actor-key > span:nth-of-type(1) svg { color:var(--viz-aqua); }
+  .viz-actor-key > span:nth-of-type(2) svg { color:var(--viz-iris); }
+  .viz-actor-key > span:nth-of-type(3) svg { color:var(--viz-amber); }
+  .viz-stage { display:grid; grid-template-columns:minmax(0,1fr) clamp(268px,27%,350px); --stage-height:clamp(450px,min(52cqw,100dvh - 302px),760px); min-width:0; flex:1; }
+  .viz-stage .viz-camera { min-height:calc(var(--stage-height) - 43px); }
+  .viz-frame[data-expanded] .viz-stage { --stage-height:max(500px,calc(100dvh - 186px)); }
+  .viz-aside { display:flex; flex-direction:column; min-width:0; gap:12px; padding:14px; border-left:1px solid var(--viz-line); background:color-mix(in srgb,var(--viz-surface) 54%,transparent); overflow:auto; height:var(--stage-height); }
+  .viz-find-actor { gap:8px; }
+  .viz-find-actor .viz-search { flex:1; }
+  .viz-roster { display:flex; flex-direction:column; gap:3px; }
+  .viz-roster button { display:flex; align-items:center; padding:8px; gap:8px; border-radius:var(--radius-md); }
+  .viz-roster button:hover { background:var(--viz-active); }
+  .viz-events { display:flex; flex-direction:column; gap:8px; min-height:0; flex:1; }
+  .viz-feed { overflow-y:auto; overscroll-behavior:contain; scroll-padding:4px; }
+  .viz-feed li { padding:10px 8px; display:flex; flex-direction:column; gap:3px; border-top:1px solid var(--viz-line); }
+  .viz-feed li[data-current] { background:var(--viz-active); box-shadow:inset 2px 0 var(--viz-aqua); }
+  .viz-feed time { color:var(--viz-muted); font-size:var(--text-caption); flex:none; }
+  .viz-feed .viz-jump { font-size:var(--text-caption); align-self:flex-start; max-width:100%; }
+  .viz-event-caption { display:flex; flex-direction:column; text-align:left; gap:4px; min-width:0; }
+  .viz-feed li:has(button:hover) { background:var(--viz-tint); }
+  .viz-profile { padding:7px 9px 9px; border:1px solid var(--viz-line); background:var(--viz-active); border-radius:var(--radius-lg); }
+  .viz-profile b { font-weight:600; }
+  .viz-constellation { position:absolute; inset:0; pointer-events:none; }
+  .viz-wire { transition:opacity 150ms var(--viz-curve); }
+  .viz-orbit-node {
+    width:48px; height:48px; position:absolute; transform:translate(-50%,-50%); border-radius:50%; display:grid; place-items:center;
+    transition:left 200ms var(--viz-curve),top 200ms var(--viz-curve),opacity 150ms var(--viz-curve);
+  }
+  .viz-orbit-node[data-center] { width:66px; height:66px; }
+  .viz-orbit-node[data-active] { z-index:1; }
+  .viz-orbit-glyph { position:relative; display:grid; place-items:center; width:100%; height:100%; border-radius:50%; border:1.5px solid currentColor;
+    box-shadow:0 0 0 6px color-mix(in srgb,currentColor 9%,transparent),0 0 25px color-mix(in srgb,currentColor 11%,transparent);
+    background:linear-gradient(135deg,color-mix(in srgb,currentColor 19%,var(--viz-surface)), var(--viz-bg));
+    transition:box-shadow 150ms var(--viz-curve), transform 150ms var(--viz-curve);
+  }
+  .viz-orbit-glyph svg { width:48%; height:48%; }
+  .viz-orbit-node[data-idle] .viz-orbit-glyph { border-style:dashed; color:var(--viz-dim); box-shadow:none; }
+  .viz-orbit-node:is([data-active],:hover) .viz-orbit-glyph {
+    transform:scale(1.09); box-shadow:0 0 0 5px color-mix(in srgb,currentColor 22%,transparent),0 0 0 6px currentColor,0 0 33px color-mix(in srgb,currentColor 33%,transparent);
+  }
+  .viz-orbit-glyph b { position:absolute; top:-6px; right:-9px; font-size:13px; min-width:20px; padding:0 5px; border:1px solid currentColor; line-height:18px; background:var(--viz-surface); border-radius:var(--radius-lg); font-weight:600; }
+  .viz-orbit-label { position:absolute; top:calc(100% + 9px); max-width:112px; color:var(--viz-ink); background:color-mix(in srgb,var(--viz-bg) 82%,transparent); padding:1px 5px; font-size:16px; line-height:1.3; border-radius:var(--radius-md); }
+  .viz-orbit-stage[data-compact] .viz-orbit-label { max-width:96px; }
+  .viz-orbit-stage[data-compact] .viz-camera { min-height:clamp(328px,109cqw,530px); }
+  .viz-orbit-node[data-active] .viz-orbit-label { color:inherit; background:var(--viz-bg); }
+  @container plot (max-width:860px) {
+    .viz-stage { display:contents; --stage-height:clamp(390px,60cqw,520px); }
+    .viz-stage .viz-aside { order:2; height:auto; border-left:0; border-top:1px solid var(--viz-line); }
+    .viz-feed { max-height:214px; }
+    .viz-roster { max-height:290px; overflow-y:auto; }
+    .viz-actor-head { padding-block:10px; }
+    .viz-actor-key { gap:6px 12px; }
+    .viz-activity-metrics { gap:6px 14px; }
+  }
+}
