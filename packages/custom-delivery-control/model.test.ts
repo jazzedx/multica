@@ -2,7 +2,6 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  DELIVERY_METRICS,
   DELIVERY_PHASES,
   OVERVIEW_STEPS,
   REQUIREMENTS,
@@ -34,8 +33,7 @@ describe("delivery control model", () => {
     expect(countRequirements("terminal")).toBe(1);
   });
 
-  it("exposes the mockup's metrics, phases and overview steps", () => {
-    expect(DELIVERY_METRICS.map((metric) => metric.value)).toEqual(["7", "2", "3"]);
+  it("exposes the mockup's phases and overview steps", () => {
     expect(DELIVERY_PHASES.map((phase) => phase.id)).toEqual([
       "requirements",
       "development",

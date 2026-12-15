@@ -4,12 +4,10 @@ import { Fragment } from "react";
 import { useOptionalNavigation } from "@multica/views/navigation";
 import { DELIVERY_COPY } from "./copy";
 import {
-  DELIVERY_METRICS,
   OVERVIEW_STEPS,
   REQUIREMENTS,
   getGroupedRequirements,
   tabFromParam,
-  type DeliveryMetric,
   type DeliveryTab,
   type OverviewStep,
   type RequirementGroup,
@@ -34,67 +32,12 @@ export function DeliveryControlPage({ tab }: { tab?: DeliveryTab } = {}) {
       data-tab={activeTab}
     >
       <div className="mx-auto flex min-h-[calc(100vh-36px)] w-full max-w-[1280px] flex-1 flex-col gap-3">
-        <Header />
         <PhaseTrack />
         {activeTab === "overview" ? <OverviewPanel /> : <RequirementPanel onNew={() => navigation?.push(chatPath)} />}
         <footer className="flex items-center justify-between px-0.5 text-[10px] text-[#415a6f]">
           <span className="text-[#7d94a6]">{DELIVERY_COPY.footerNote}</span>
           <span>{DELIVERY_COPY.footerRight}</span>
         </footer>
-      </div>
-    </div>
-  );
-}
-
-function Header() {
-  return (
-    <header className="flex min-h-[66px] items-center justify-between gap-6 px-1">
-      <div className="flex min-w-0 items-center gap-3.5">
-        <div className="grid size-11 shrink-0 place-items-center rounded-[13px] border border-[#2c5063] bg-[#0b1822] text-[21px] text-[#47d7ff]">
-          {DELIVERY_COPY.brandGlyph}
-        </div>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-[11px] text-[#6f8498]">
-            <span className="font-mono text-[#89a2b6]">{DELIVERY_COPY.product}</span>
-            <span className="text-[#334b60]">/</span>
-            <span>{DELIVERY_COPY.layer}</span>
-            <span className="rounded-[5px] border border-[#244151] bg-[#0d1b25] px-1.5 py-0.5 font-mono text-[9px] text-[#66bfd8]">
-              {DELIVERY_COPY.demo}
-            </span>
-          </div>
-          <h1 className="mt-1 text-[22px] font-semibold tracking-[-0.02em]">{DELIVERY_COPY.title}</h1>
-        </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-5">
-        {DELIVERY_METRICS.map((metric) => (
-          <HeaderMetric key={metric.label} {...metric} />
-        ))}
-        <div className="flex items-center gap-2 border-l border-[#1c2b39] pl-[18px] text-[11px] text-[#6f8498]">
-          <span className="size-1.5 rounded-full bg-[#52e0ad] shadow-[0_0_8px_#52e0ad]" />
-          {DELIVERY_COPY.live}
-        </div>
-      </div>
-    </header>
-  );
-}
-
-function HeaderMetric({ label, value, color, bars }: DeliveryMetric) {
-  return (
-    <div className="flex items-center gap-2.5">
-      <div className="flex h-[26px] items-end gap-[2px]" aria-hidden="true">
-        {bars.map((height, index) => (
-          <span
-            key={`${height}-${index}`}
-            className="w-[3px] rounded-[2px] opacity-75"
-            style={{ height: `${height * 100}%`, background: index === bars.length - 1 ? color : "#294253" }}
-          />
-        ))}
-      </div>
-      <div>
-        <div className="font-mono text-[17px] leading-none tabular-nums" style={{ color }}>
-          {value}
-        </div>
-        <div className="mt-1 text-[10px] text-[#60768a]">{label}</div>
       </div>
     </div>
   );

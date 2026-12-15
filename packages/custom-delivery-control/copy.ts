@@ -1,10 +1,4 @@
 export const DELIVERY_COPY = {
-  product: "oh-my-multica",
-  layer: "交付控制层",
-  demo: "demo",
-  title: "需求交付看板",
-  live: "实时",
-  brandGlyph: "◇",
   sourceGlyph: "▤",
   loopGlyph: "↺",
   arrowGlyph: "→",

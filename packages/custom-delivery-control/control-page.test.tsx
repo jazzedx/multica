@@ -30,10 +30,12 @@ afterEach(() => {
 });
 
 describe("DeliveryControlPage", () => {
-  it("shows the three-step overview flow by default", () => {
+  it("shows the three-step overview flow without the console header", () => {
     render(<DeliveryControlPage />);
 
-    expect(screen.getByRole("heading", { name: "需求交付看板" })).toBeTruthy();
+    expect(screen.queryByRole("banner")).toBeNull();
+    expect(screen.queryByText("oh-my-multica")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "需求交付看板" })).toBeNull();
     expect(screen.getByText("用户需要")).toBeTruthy();
     for (const step of ["调研", "分析", "需求基线"]) {
       expect(screen.getByText(step)).toBeTruthy();

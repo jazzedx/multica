@@ -36,19 +36,6 @@ export interface Requirement {
   priority: RequirementPriority;
 }
 
-export interface DeliveryMetric {
-  label: string;
-  value: string;
-  color: string;
-  bars: readonly number[];
-}
-
-export const DELIVERY_METRICS: readonly DeliveryMetric[] = [
-  { label: "需求总数", value: "7", color: "#47d7ff", bars: [0.38, 0.66, 0.5, 0.84, 0.7, 1] },
-  { label: "等待人类", value: "2", color: "#f7bf65", bars: [0.38, 0.66, 0.5, 1] },
-  { label: "AI 执行中", value: "3", color: "#a78bfa", bars: [0.38, 0.66, 1] },
-];
-
 export const DELIVERY_PHASES: readonly DeliveryPhase[] = [
   { id: "requirements", label: "需求", detail: "2 条等待人类", count: "7", icon: "check", color: "#52e0ad", active: true },
   { id: "development", label: "研发", detail: "3 条 AI 执行中", count: "3", icon: "code", color: "#47d7ff", active: false },
