@@ -75,3 +75,48 @@ it("keeps user-provided text in the JSON block and rejects a missing template", 
   expect(JSON.parse(result.slice(marker.length, -9))).toEqual(data);
   expect(() => injectSnapshot("", data)).toThrow("snapshot marker");
 });
+
+it("combines pages and falls back only for the requested long history", async () => {
+  const { api, fetch, warnings } = setup();
+  const ids = Array.from({ length: 33 }, (_, i) => "id-" + i);
+  const event = { id: "event", type: "activity", action: "created", created_at: issue.created_at };
+  fetch.mockImplementation(async (input) => {
+    const url = new URL(String(input));
+    const group = url.searchParams.get("issues")?.split(",");
+    if (!group) return Response.json([event]);
+    const timelines = Object.fromEntries(group.filter((id) => id !== "id-1").map((id) => [id, []]));
+    return Response.json({ timelines, individual: group.includes("id-1") ? ["id-1", "unrequested"] : [] });
+  });
+  const result = await api.timelines(ids);
+  expect(result.size).toBe(33);
+  expect(result.get("id-1")).toEqual([event]);
+  expect(result.get("id-32")).toEqual([]);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(fetch.mock.calls[2]?.[0]).toContain("/api/issues/id-1/timeline");
+  expect(warnings).toEqual([]);
+});
+
+it("still reads individual timelines on an older server", async () => {
+  const { api, fetch, warnings } = setup();
+  fetch
+    .mockResolvedValueOnce(new Response("", { status: 404 }))
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(Response.json([]));
+  const result = await api.timelines(["a", "b"]);
+  expect(result.size).toBe(2);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(warnings).toEqual([]);
+});
+
+it("stops on lost access and avoids multiplying server failures", async () => {
+  const { api, fetch, warnings } = setup();
+  fetch
+    .mockResolvedValueOnce(new Response("", { status: 503 }))
+    .mockResolvedValueOnce(new Response("", { status: 403 }))
+    .mockResolvedValueOnce(Response.json({ timelines: ["not a timeline"] }));
+  expect((await api.timelines(["a", "b"])).size).toBe(0);
+  await expect(api.timelines(["a", "b"])).rejects.toThrow("403");
+  expect((await api.timelines(["a", "b"])).size).toBe(0);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(warnings).toHaveLength(2);
+});

@@ -79,6 +79,10 @@ export const task = base.extend({
   cancelled_by: z.object({ name: text }).nullish().catch(undefined),
   attribution: attribution.nullish().catch(undefined),
 });
+export const batchEvents = z.object({
+  timelines: z.record(z.string(), z.array(event)),
+  individual: z.array(id).default([]),
+});
 export const issuePage = z.object({
   issues: z.array(issue),
   total: z.number().nonnegative().int().optional(),

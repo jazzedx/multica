@@ -2,6 +2,7 @@ import { z } from "zod";
 import { parseWithFallback } from "@multica/core/api/schema";
 import type { BoardsConfig } from "./config";
 import * as schema from "./schemas";
+import { mapLimit } from "./shared";
 
 export type MemberRow = z.output<typeof schema.member>;
 export type AgentRow = z.output<typeof schema.agent>;
@@ -14,6 +15,12 @@ export type TaskAttribution = z.output<typeof schema.attribution>;
 export type TaskRow = z.output<typeof schema.task>;
 export type AutopilotRow = z.output<typeof schema.autopilot>;
 export type WorkspaceRow = z.output<typeof schema.workspace>;
+
+class BoardRequestError extends Error {
+  constructor(readonly status: number) {
+    super(`Board query failed (${status})`);
+  }
+}
 
 export class BoardsApi {
   constructor(
@@ -35,7 +42,7 @@ export class BoardsApi {
       redirect: "error",
       signal: this.config.signal,
     });
-    if (!res.ok) throw new Error(`Board query failed (${res.status})`);
+    if (!res.ok) throw new BoardRequestError(res.status);
     const data = parseWithFallback<z.output<S> | null>(await res.json(), expected, null, {
       endpoint: path.split("?")[0]!,
       sensitive: true,
@@ -107,6 +114,58 @@ export class BoardsApi {
       }
     }
     return [...all.values()];
+  }
+
+  async timelines(ids: string[]) {
+    const result = new Map<string, TimelineRow[]>();
+    const individual: string[] = [];
+    const ws = this.config.workspaceId;
+    if (!ws) throw new Error("Missing workspace");
+    const groups: string[][] = [];
+    for (let i = 0; i < ids.length; i += 32) groups.push(ids.slice(i, i + 32));
+    let legacy = false;
+    await mapLimit(groups, 2, async (group) => {
+      if (legacy) {
+        individual.push(...group);
+        return;
+      }
+      const path = `/api/workspaces/${encodeURIComponent(ws)}/collaboration-events?issues=${group.map(encodeURIComponent).join(",")}`;
+      try {
+        const batch = await this.get(path, schema.batchEvents);
+        const retry = new Set(batch.individual);
+        for (const id of group) {
+          const rows = batch.timelines[id];
+          if (retry.has(id)) individual.push(id);
+          else if (Array.isArray(rows))
+            result.set(
+              id,
+              rows.filter((row) => !row.deleted_at),
+            );
+          else this.warnings.push("Issue no longer available");
+        }
+      } catch (error) {
+        this.config.signal?.throwIfAborted();
+        if (error instanceof BoardRequestError && [404, 405, 414].includes(error.status)) {
+          // Compatibility with older servers or a proxy limiting URL length.
+          legacy = true;
+          individual.push(...group);
+          return;
+        }
+        if (error instanceof BoardRequestError && [401, 403].includes(error.status)) throw error;
+        // Never amplify a service failure into a request for every issue.
+        this.warnings.push("Incomplete activity history");
+      }
+    });
+    await mapLimit(individual, 6, async (id) => {
+      try {
+        result.set(id, await this.timeline(id));
+      } catch (error) {
+        this.config.signal?.throwIfAborted();
+        if (error instanceof BoardRequestError && [401, 403].includes(error.status)) throw error;
+        this.warnings.push("Incomplete issue timeline");
+      }
+    });
+    return result;
   }
 
   async timeline(issueId: string) {
