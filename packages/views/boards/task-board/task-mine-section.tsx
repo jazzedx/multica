@@ -13,6 +13,7 @@ import { ArrowRight } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { AppLink } from "../../navigation";
 import type { TaskRow } from "../boards-model";
+import { useBoardDay } from "../use-board-day";
 import { useBoardsT } from "../i18n";
 import { formatWorkbenchAge, WorkbenchRows } from "../workbench/workbench-rows";
 import { workbenchSearch } from "../workbench/workbench-route";
@@ -34,8 +35,9 @@ export function TaskMineSection({
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
   const { userId } = useCurrentMember(wsId);
+  const { today } = useBoardDay();
   const query = useQuery(
-    workbenchOptions(wsId, userId ?? "", { scope: "mine", owner: "all", offset: 0, limit: 3 }),
+    workbenchOptions(wsId, userId ?? "", { scope: "mine", owner: "all", offset: 0, limit: 3, today }),
   );
   const data = query.data;
 
@@ -114,6 +116,14 @@ export function TaskMineSection({
             )}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 text-caption">
+            {data.counts.risk ? (
+              <AppLink
+                href={paths.boards() + workbenchSearch({ scope: "risk" })}
+                className="font-medium text-warning hover:underline"
+              >
+                {t(($) => $.workbench.scopes.risk)} {data.counts.risk}
+              </AppLink>
+            ) : null}
             <AppLink href={paths.inbox()} className="text-muted-foreground hover:text-foreground">
               {t(($) => $.workbench.inbox)}
             </AppLink>

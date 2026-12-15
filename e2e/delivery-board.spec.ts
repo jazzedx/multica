@@ -108,7 +108,9 @@ test("overdue labels and counters advance together at the viewer's midnight", as
     await page.clock.install({ time: new Date("2026-12-15T15:59:30Z") });
     await page.goto("/" + workspace.slug + "/boards?view=delivery");
     await expect(page.getByRole("button", { name: "Overdue 0" })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText("Due today", { exact: true })).toBeVisible();
     await page.clock.fastForward(31000);
+    await expect(page.getByText("Due today", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Overdue 1" })).toBeVisible();
     await expect(page.getByText(/1 day[s]? late/)).toBeVisible();
     await page.getByRole("button", { name: /Refreshes delivery data/ }).click();

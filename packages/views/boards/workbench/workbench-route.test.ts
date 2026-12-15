@@ -12,6 +12,7 @@ describe("workbench links", () => {
     expect(parseWorkbenchView(new URLSearchParams(workbenchSearch(filter)))).toEqual(filter);
   });
   it("preserves the personal default and ignores bad links", () => {
+    expect(parseWorkbenchView(new URLSearchParams(workbenchSearch({ scope: "risk" }))).scope).toBe("risk");
     expect(workbenchSearch()).toBe("?view=workbench");
     expect(parseWorkbenchView(new URLSearchParams("scope=future&owner=X&project=bad&q=private"))).toEqual({
       scope: "mine",

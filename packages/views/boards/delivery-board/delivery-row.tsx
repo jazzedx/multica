@@ -16,6 +16,7 @@ import {
   formatPlanRange,
   isProgressActive,
   ruleRisk,
+  nearDeadline,
   toneOf,
   type DeliveryCtx,
 } from "./delivery-model";
@@ -39,6 +40,8 @@ function DeliveryRisk({ row, ctx }: { row: DeliveryRow; ctx: DeliveryCtx }) {
         "text-destructive",
       ]);
     }
+    const deadline = nearDeadline(row, ctx);
+    if (deadline) flags.push([t(($) => $.delivery.risk[deadline]), "text-warning"]);
     if (health.blocked_issues)
       flags.push([t(($) => $.delivery.risk.blocked, { total: health.blocked_issues }), "text-warning"]);
     if (health.failed_issues)

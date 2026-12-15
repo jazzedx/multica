@@ -90,7 +90,7 @@ func TestWorkbenchLatestRunAndBlockers(t *testing.T) {
 	dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": scheduled, "status": "queued", "created_at": old, "fire_at": testutil.Raw("now()+interval '36 hours'")})
 	got := loadWorkbench(t, testUserID, "scope=all&owner=agent&project_id="+p)
 	want := map[string]string{"running": "running", "failed": "failed", "completed": "none", "queued": "queue", "waiting_local_directory": "directory", "blocked": "blocked", "scheduled": "scheduled", "children": "children"}
-	if len(got.Items) != len(want) || got.Counts.Waiting != 3 || got.Counts.Mine != 2 {
+	if len(got.Items) != len(want) || got.Counts.Waiting != 3 || got.Counts.Risk != 2 || got.Counts.Trouble != 2 || got.Counts.Mine != 2 {
 		t.Fatalf("run/issue counts: %+v", got)
 	}
 	for _, row := range got.Items {
@@ -128,8 +128,29 @@ func TestWorkbenchVisibilityAndPaging(t *testing.T) {
 	}
 }
 
+func TestWorkbenchRiskAtMidnight(t *testing.T) {
+	p := newDeliveryProject(t, "due dates", nil, "workspace")
+	for _, pair := range [][2]string{
+		{"2028-02-27", "blocked"}, {"2028-02-28", "todo"}, {"2028-02-29", "in_progress"},
+		{"2028-03-01", "in_review"}, {"2028-02-27", "done"}, {"2028-02-27", "cancelled"},
+	} {
+		dbfx.Issue(t, pair[1], testutil.Cols{"project_id": p, "due_date": pair[0], "status": pair[1]})
+	}
+	dbfx.Issue(t, "No date", testutil.Cols{"project_id": p})
+	q := "scope=risk&project_id=" + p
+	got := loadWorkbench(t, testUserID, q+"&today=2028-02-28")
+	if got.Counts.All != 5 || got.Total != 3 || got.Counts.Risk != 3 || got.Counts.Overdue != 1 || got.Counts.Trouble != 1 || got.Counts.DueSoon != 2 || len(got.Items) != 3 ||
+		!got.Items[0].Trouble || !got.Items[0].Overdue || !got.Items[1].DueSoon || !got.Items[2].DueSoon {
+		t.Fatalf("overlapping reasons or terminal issues counted twice: %+v", got)
+	}
+	tomorrow := loadWorkbench(t, testUserID, q+"&today=2028-02-29&limit=1")
+	if tomorrow.Total != 4 || tomorrow.Counts.Risk != 4 || tomorrow.Counts.Overdue != 2 || tomorrow.Counts.DueSoon != 2 || len(tomorrow.Items) != 1 {
+		t.Fatalf("leap day rollover: %+v", tomorrow)
+	}
+}
+
 func TestWorkbenchValidatesFilters(t *testing.T) {
-	for _, q := range []string{"limit=0", "limit=101", "offset=-1", "offset=2147483648", "q=%00", "q=" + strings.Repeat("x", 121), "owner=unknown", "scope=unknown", "project_id=bad"} {
+	for _, q := range []string{"limit=0", "limit=101", "offset=-1", "offset=2147483648", "q=%00", "q=" + strings.Repeat("x", 121), "owner=unknown", "scope=unknown", "today=", "today=0000-01-01", "today=2025-02-29", "project_id=bad"} {
 		req := withURLParams(asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/workbench?"+q, nil), testUserID), "id", testWorkspaceID)
 		testutil.Call(t, testHandler.ListWorkbench, req).Want(http.StatusBadRequest)
 	}

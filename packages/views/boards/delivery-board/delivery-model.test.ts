@@ -10,6 +10,7 @@ import {
   focusRows,
   loadedIssues,
   ruleRisk,
+  nearDeadline,
   toneOf,
   type DeliveryCtx,
 } from "./delivery-model";
@@ -301,4 +302,16 @@ it("keeps the server order and removes overlaps between pages", () => {
   const pages = [{ issues: [task("a"), task("c")] }, { issues: [task("c"), task("b")] }];
   expect(loadedIssues(pages).map((task) => task.id)).toEqual(["a", "c", "b"]);
   expect(pages[1]?.issues).toHaveLength(2);
+});
+
+it("only marks open projects due on the next two calendar dates", () => {
+  const item = row({ start: null, due: "2026-12-16", issueCount: 6, scope: 6, percent: 50 });
+  expect(nearDeadline(item, ctx)).toBe("tomorrow");
+  expect(nearDeadline(item, { today: "2026-12-16" })).toBe("today");
+  expect(nearDeadline(item, { today: "2026-12-14" })).toBeNull();
+  expect(nearDeadline(item, { today: "2026-12-17" })).toBeNull();
+  item.project.status = "cancelled";
+  expect(nearDeadline(item, ctx)).toBeNull();
+  item.project.status = "completed";
+  expect(nearDeadline(item, ctx)).toBeNull();
 });

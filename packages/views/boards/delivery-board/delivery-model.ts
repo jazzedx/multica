@@ -17,6 +17,13 @@ export function dayDifference(day: string, reference: string) {
   return (Date.parse(day) - Date.parse(reference)) / 86_400_000;
 }
 
+export function nearDeadline(row: DeliveryRow, ctx: DeliveryCtx) {
+  const tone = toneOf(row);
+  if (!row.project.due_date || tone === "done" || tone === "cancelled") return null;
+  const days = dayDifference(row.project.due_date, ctx.today);
+  return days === 0 ? "today" : days === 1 ? "tomorrow" : null;
+}
+
 export function ruleRisk(row: DeliveryRow, ctx: DeliveryCtx): RiskReason[] {
   const { project } = row;
   const tone = toneOf(row);
