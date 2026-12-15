@@ -611,7 +611,9 @@
       "empty": "This project has no tasks yet",
       "caption": "The project's tasks",
       "running": "· running",
-      "step_progress": "Step progress {{percent}}%"
+      "step_progress": "Step progress {{percent}}%",
+      "shown_of_total": "Showing {{shown}} of {{total}} tasks",
+      "load_more": "Load more"
     },
     "sync_just_now": "Updated just now",
     "sync_ago": "Updated {{time}} min ago",
