@@ -196,7 +196,7 @@ function HumanLane({
   return (
     <section
       className={cn(
-        "rounded-[10px] border border-border/80 bg-card px-3 py-2.5",
+        "rounded-lg border border-border/80 bg-card px-3 py-2.5",
         "min-[1600px]:border-dashed min-[1600px]:bg-muted/15",
       )}
       aria-label={label}
@@ -230,14 +230,14 @@ function HumanLane({
         <>
           <ul
             className={cn(
-              "m-0 flex list-none flex-col divide-y divide-border rounded-[10px] border border-border/80 bg-page-canvas p-0",
+              "m-0 flex list-none flex-col divide-y divide-border rounded-lg border border-border/80 bg-page-canvas p-0",
               "min-[1600px]:grid min-[1600px]:grid-cols-[repeat(auto-fill,minmax(13.75rem,1fr))] min-[1600px]:gap-2 min-[1600px]:divide-y-0 min-[1600px]:rounded-none min-[1600px]:border-0 min-[1600px]:bg-transparent",
             )}
           >
             {visible.map((entry) => (
               <li
                 key={entry.issueId}
-                className="min-w-0 min-[1600px]:rounded-[10px] min-[1600px]:border min-[1600px]:border-border/80 min-[1600px]:bg-card"
+                className="min-w-0 min-[1600px]:rounded-lg min-[1600px]:border min-[1600px]:border-border/80 min-[1600px]:bg-card"
               >
                 <TaskLaneRowItem entry={entry} nowIso={nowIso} />
               </li>
@@ -247,7 +247,7 @@ function HumanLane({
             <button
               type="button"
               onClick={() => setExpanded(true)}
-              className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-input bg-transparent px-2 py-2 text-label text-muted-foreground transition-colors hover:border-ring hover:bg-card hover:text-foreground"
+              className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-input bg-transparent px-2 py-2 text-label text-muted-foreground transition-colors hover:border-ring hover:bg-card hover:text-foreground"
             >
               {t(($) => $.task.column.more, { count: hidden })}
             </button>
@@ -376,7 +376,7 @@ function TaskColumn({
             <button
               type="button"
               onClick={onToggleCards}
-              className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-input bg-transparent px-2 py-2 text-label text-muted-foreground transition-colors hover:border-ring hover:bg-card hover:text-foreground"
+              className="mt-2 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-input bg-transparent px-2 py-2 text-label text-muted-foreground transition-colors hover:border-ring hover:bg-card hover:text-foreground"
             >
               {t(($) => $.task.column.more, { count: hidden })}
             </button>
@@ -408,7 +408,7 @@ function ColumnExpandButton({
       onClick={onClick}
       aria-expanded={false}
       className={cn(
-        "flex w-full items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-border bg-page-canvas px-2 text-label font-medium text-muted-foreground outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+        "flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border bg-page-canvas px-2 text-label font-medium text-muted-foreground outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
     >
@@ -432,7 +432,7 @@ function ColumnCollapseButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-input px-2 py-2 text-label font-medium text-muted-foreground transition-colors hover:border-ring hover:bg-card hover:text-foreground",
+        "flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-input px-2 py-2 text-label font-medium text-muted-foreground transition-colors hover:border-ring hover:bg-card hover:text-foreground",
         className,
       )}
     >

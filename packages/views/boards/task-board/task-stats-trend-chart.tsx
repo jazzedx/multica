@@ -61,11 +61,11 @@ export function TaskStatsTrendChart({
           </div>
           <ul className="m-0 flex list-none gap-3.5 px-4 pb-3 pt-1 text-caption text-muted-foreground">
             <li className="inline-flex items-center gap-1.5">
-              <span className="inline-block size-2.5 rounded-[3px] bg-brand" />
+              <span className="inline-block size-2.5 rounded-xs bg-brand" />
               {t(($) => $.task.stats.legend_completed)}
             </li>
             <li className="inline-flex items-center gap-1.5">
-              <span className="inline-block size-2.5 rounded-[3px] bg-destructive" />
+              <span className="inline-block size-2.5 rounded-xs bg-destructive" />
               {t(($) => $.task.stats.legend_failed)}
             </li>
           </ul>
@@ -91,7 +91,7 @@ function TrendDayBar({
 }) {
   return (
     <div
-      className="flex w-full max-w-[2.75rem] flex-col justify-end overflow-hidden rounded-t-[5px] bg-muted"
+      className="flex w-full max-w-[2.75rem] flex-col justify-end overflow-hidden rounded-t-md bg-muted"
       role="img"
       tabIndex={0}
       aria-label={t(($) => $.task.stats.trend_day_tip, {
