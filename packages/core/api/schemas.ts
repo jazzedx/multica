@@ -2937,11 +2937,20 @@ export const AdminChatSessionSchema = z.object({
   updated_at: z.string().default(""),
 }).loose();
 
+// Per-user facet for the user filter's dropdown (VTX-94): a count per owner
+// under the current time/keyword filters. Defaults to an empty list so an
+// older server simply renders the dropdown without counts.
+export const AdminChatUserCountSchema = z.object({
+  user_id: z.string(),
+  count: z.number().default(0),
+}).loose();
+
 export const AdminChatSessionListSchema = z.object({
   sessions: z.array(AdminChatSessionSchema).default([]),
   total: z.number().default(0),
   limit: z.number().default(0),
   offset: z.number().default(0),
+  user_counts: z.array(AdminChatUserCountSchema).default([]),
 }).loose();
 
 export const EMPTY_ADMIN_CHAT_SESSION_LIST: AdminChatSessionListResponse = {
@@ -2949,6 +2958,7 @@ export const EMPTY_ADMIN_CHAT_SESSION_LIST: AdminChatSessionListResponse = {
   total: 0,
   limit: 0,
   offset: 0,
+  user_counts: [],
 };
 
 export const AdminChatTranscriptSchema = z.object({

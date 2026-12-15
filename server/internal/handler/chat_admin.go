@@ -66,6 +66,15 @@ type AdminChatSessionResponse struct {
 	UpdatedAt      string           `json:"updated_at"`
 }
 
+// AdminChatUserCount is one user-filter option's review workload: how many
+// conversations that member owns under the filter's time window and keyword.
+// The user filter itself is excluded, so every option in the dropdown can
+// carry a count while one of them is selected.
+type AdminChatUserCount struct {
+	UserID string `json:"user_id"`
+	Count  int    `json:"count"`
+}
+
 // AdminChatSessionListResponse carries the page plus the filtered total, so
 // the client can render "N conversations" and a pager without a second call.
 type AdminChatSessionListResponse struct {
@@ -73,6 +82,9 @@ type AdminChatSessionListResponse struct {
 	Total    int                        `json:"total"`
 	Limit    int                        `json:"limit"`
 	Offset   int                        `json:"offset"`
+	// UserCounts is the per-user facet for the dropdown; empty when the facet
+	// query failed, which leaves the filter usable and only loses the counts.
+	UserCounts []AdminChatUserCount `json:"user_counts"`
 }
 
 // AdminChatTranscriptResponse is one session's transcript as the admin reader
@@ -120,9 +132,10 @@ func (h *Handler) ListAdminChatSessions(w http.ResponseWriter, r *http.Request) 
 	}
 
 	resp := AdminChatSessionListResponse{
-		Sessions: make([]AdminChatSessionResponse, 0, len(rows)),
-		Limit:    int(filter.limit),
-		Offset:   int(filter.offset),
+		Sessions:   make([]AdminChatSessionResponse, 0, len(rows)),
+		Limit:      int(filter.limit),
+		Offset:     int(filter.offset),
+		UserCounts: make([]AdminChatUserCount, 0),
 	}
 	for _, row := range rows {
 		resp.Total = int(row.TotalCount)
@@ -135,7 +148,33 @@ func (h *Handler) ListAdminChatSessions(w http.ResponseWriter, r *http.Request) 
 		}
 		resp.Sessions = append(resp.Sessions, session)
 	}
+	resp.UserCounts = h.adminChatUserCounts(r, workspaceID, filter)
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// adminChatUserCounts is the dropdown facet: conversations per owner under the
+// active time and keyword filters, ignoring the user scope itself. A failure
+// only drops the counts — the browser stays usable — so it is logged, not
+// returned.
+func (h *Handler) adminChatUserCounts(r *http.Request, workspaceID string, filter adminChatFilter) []AdminChatUserCount {
+	rows, err := h.Queries.CountAdminChatSessionsByCreator(r.Context(), db.CountAdminChatSessionsByCreatorParams{
+		WorkspaceID:   parseUUID(workspaceID),
+		FromTime:      filter.from,
+		ToTime:        filter.to,
+		SearchPattern: filter.searchPattern,
+	})
+	if err != nil {
+		slog.Warn("count admin chat sessions by creator failed", append(logger.RequestAttrs(r), "error", err)...)
+		return []AdminChatUserCount{}
+	}
+	out := make([]AdminChatUserCount, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, AdminChatUserCount{
+			UserID: uuidToString(row.CreatorID),
+			Count:  int(row.SessionCount),
+		})
+	}
+	return out
 }
 
 // GetAdminChatSessionMessages — GET /api/chat/admin/sessions/{sessionId}/messages

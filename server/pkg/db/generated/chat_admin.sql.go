@@ -34,6 +34,84 @@ func (q *Queries) CountAdminChatSessionMessages(ctx context.Context, arg CountAd
 	return column_1, err
 }
 
+const countAdminChatSessionsByCreator = `-- name: CountAdminChatSessionsByCreator :many
+SELECT cs.creator_id,
+       count(*)::int AS session_count
+FROM chat_session cs
+LEFT JOIN LATERAL (
+  SELECT m.created_at
+    FROM chat_message m
+   WHERE m.chat_session_id = cs.id
+     AND m.message_kind NOT IN ('channel_command', 'onboarding_kickoff')
+   ORDER BY m.created_at DESC, m.id DESC
+   LIMIT 1
+) lm ON true
+WHERE cs.workspace_id = $1::uuid
+  AND EXISTS (
+    SELECT 1
+      FROM chat_message visible
+     WHERE visible.chat_session_id = cs.id
+       AND visible.message_kind NOT IN ('channel_command', 'onboarding_kickoff')
+  )
+  AND ($2::timestamptz IS NULL
+       OR COALESCE(lm.created_at, cs.updated_at) >= $2::timestamptz)
+  AND ($3::timestamptz IS NULL
+       OR COALESCE(lm.created_at, cs.updated_at) <= $3::timestamptz)
+  AND (
+    $4::text IS NULL
+    OR cs.title ILIKE $4::text ESCAPE '\'
+    OR EXISTS (
+      SELECT 1
+        FROM chat_message hit
+       WHERE hit.chat_session_id = cs.id
+         AND hit.message_kind NOT IN ('channel_command', 'onboarding_kickoff')
+         AND hit.content ILIKE $4::text ESCAPE '\'
+    )
+  )
+GROUP BY cs.creator_id
+`
+
+type CountAdminChatSessionsByCreatorParams struct {
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	FromTime      pgtype.Timestamptz `json:"from_time"`
+	ToTime        pgtype.Timestamptz `json:"to_time"`
+	SearchPattern pgtype.Text        `json:"search_pattern"`
+}
+
+type CountAdminChatSessionsByCreatorRow struct {
+	CreatorID    pgtype.UUID `json:"creator_id"`
+	SessionCount int32       `json:"session_count"`
+}
+
+// Per-user facet for the admin browser's user filter (VTX-94): how many
+// conversations each member owns under the CURRENT time and keyword filters.
+// The creator filter is deliberately absent so every option in the dropdown
+// carries its own count while one of them is selected.
+func (q *Queries) CountAdminChatSessionsByCreator(ctx context.Context, arg CountAdminChatSessionsByCreatorParams) ([]CountAdminChatSessionsByCreatorRow, error) {
+	rows, err := q.db.Query(ctx, countAdminChatSessionsByCreator,
+		arg.WorkspaceID,
+		arg.FromTime,
+		arg.ToTime,
+		arg.SearchPattern,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountAdminChatSessionsByCreatorRow{}
+	for rows.Next() {
+		var i CountAdminChatSessionsByCreatorRow
+		if err := rows.Scan(&i.CreatorID, &i.SessionCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAdminChatSessionMessages = `-- name: ListAdminChatSessionMessages :many
 SELECT m.id, m.chat_session_id, m.role, m.content, m.task_id, m.created_at, m.failure_reason, m.elapsed_ms, m.message_kind, m.channel_media_pending_until, m.channel_ingested, m.quick_actions, m.channel_context_revision, m.channel_outbound_type, m.channel_outbound_installation_id, m.channel_outbound_chat_id, m.channel_outbound_message_ids, m.channel_typing_settled, m.wakeup_id
 FROM chat_message m

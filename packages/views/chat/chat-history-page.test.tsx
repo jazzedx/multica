@@ -2,7 +2,8 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../locales/en/common.json";
 import enChat from "../locales/en/chat.json";
@@ -27,12 +28,17 @@ vi.mock("@multica/core/hooks", () => ({
 
 vi.mock("@multica/core/paths", () => ({
   useWorkspacePaths: () => ({ chat: () => "/acme/chat" }),
+  // RichContent's attachment provider resolves download links from the slug.
+  useWorkspaceSlug: () => "acme",
 }));
 
 vi.mock("@multica/core/workspace/queries", () => ({
   memberListOptions: () => ({
     queryKey: ["members", "ws-1"],
-    queryFn: async () => [],
+    queryFn: async () => [
+      // Rina owns the one conversation the fixture lists.
+      { user_id: "user-2", name: "Rina", email: "rina@example.com" },
+    ],
   }),
 }));
 
@@ -75,6 +81,8 @@ vi.mock("@multica/core/chat/queries", () => ({
       total: 1,
       limit: 50,
       offset: 0,
+      // The dropdown facet: Rina owns the one conversation in this filter.
+      user_counts: [{ user_id: "user-2", count: 1 }],
     }),
     enabled,
   }),
@@ -84,6 +92,9 @@ const mockTranscript = vi.hoisted(() => vi.fn());
 vi.mock("@multica/core/api", () => ({
   api: { getAdminChatTranscript: mockTranscript },
 }));
+
+const copyTextMock = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("@multica/ui/lib/clipboard", () => ({ copyText: copyTextMock }));
 
 import { ChatHistoryPage } from "./chat-history-page";
 
@@ -130,7 +141,9 @@ describe("ChatHistoryPage", () => {
           id: "message-2",
           chat_session_id: SESSION.id,
           role: "assistant",
-          content: "Open Billing, then choose Export.",
+          // Markdown on purpose: the admin reader renders it the way the chat
+          // surface does instead of dumping the raw source.
+          content: "Open **Billing**, then choose Export.\n\n1. Pick a month\n2. Download",
           task_id: null,
           created_at: "2026-01-02T03:01:00Z",
         },
@@ -153,6 +166,38 @@ describe("ChatHistoryPage", () => {
     expect((await screen.findAllByText("Billing invoice export")).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Rina/).length).toBeGreaterThan(0);
     expect(await screen.findByText("How does the invoice export work?")).toBeTruthy();
-    expect(await screen.findByText("Open Billing, then choose Export.")).toBeTruthy();
+    expect(await screen.findByText(/Open/)).toBeTruthy();
+  });
+
+  it("renders message markdown instead of the raw source", async () => {
+    renderPage();
+    const bold = await screen.findByText("Billing");
+    expect(bold.tagName).toBe("STRONG");
+    // The list stays a list; the raw `1. Pick a month` line never shows.
+    expect(screen.queryByText(/^\d\. Pick a month/)).toBeNull();
+    expect(screen.getByText("Pick a month").tagName).toBe("LI");
+  });
+
+  it("offers a copy button on every message that copies the original text", async () => {
+    renderPage();
+    const buttons = await screen.findAllByRole("button", { name: "Copy" });
+    // One per message, in the transcript.
+    expect(buttons.length).toBe(2);
+
+    fireEvent.click(buttons[1]!);
+    expect(await copyTextMock.mock.results[0]?.value).toBe(true);
+    expect(copyTextMock).toHaveBeenLastCalledWith(
+      "Open **Billing**, then choose Export.\n\n1. Pick a month\n2. Download",
+    );
+  });
+
+  it("shows each user option's conversation count", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const trigger = await screen.findByRole("combobox", { name: enChat.history.user_filter });
+    await user.click(trigger);
+    // Rina owns the one conversation the active filters match.
+    const option = await screen.findByRole("option", { name: /Rina/ });
+    expect(option.textContent).toContain("1");
   });
 });

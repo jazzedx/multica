@@ -80,6 +80,46 @@ WHERE cs.workspace_id = sqlc.arg('workspace_id')::uuid
 ORDER BY COALESCE(lm.created_at, cs.updated_at) DESC, cs.id DESC
 LIMIT sqlc.arg('page_limit')::int OFFSET sqlc.arg('page_offset')::int;
 
+-- name: CountAdminChatSessionsByCreator :many
+-- Per-user facet for the admin browser's user filter (VTX-94): how many
+-- conversations each member owns under the CURRENT time and keyword filters.
+-- The creator filter is deliberately absent so every option in the dropdown
+-- carries its own count while one of them is selected.
+SELECT cs.creator_id,
+       count(*)::int AS session_count
+FROM chat_session cs
+LEFT JOIN LATERAL (
+  SELECT m.created_at
+    FROM chat_message m
+   WHERE m.chat_session_id = cs.id
+     AND m.message_kind NOT IN ('channel_command', 'onboarding_kickoff')
+   ORDER BY m.created_at DESC, m.id DESC
+   LIMIT 1
+) lm ON true
+WHERE cs.workspace_id = sqlc.arg('workspace_id')::uuid
+  AND EXISTS (
+    SELECT 1
+      FROM chat_message visible
+     WHERE visible.chat_session_id = cs.id
+       AND visible.message_kind NOT IN ('channel_command', 'onboarding_kickoff')
+  )
+  AND (sqlc.narg('from_time')::timestamptz IS NULL
+       OR COALESCE(lm.created_at, cs.updated_at) >= sqlc.narg('from_time')::timestamptz)
+  AND (sqlc.narg('to_time')::timestamptz IS NULL
+       OR COALESCE(lm.created_at, cs.updated_at) <= sqlc.narg('to_time')::timestamptz)
+  AND (
+    sqlc.narg('search_pattern')::text IS NULL
+    OR cs.title ILIKE sqlc.narg('search_pattern')::text ESCAPE '\'
+    OR EXISTS (
+      SELECT 1
+        FROM chat_message hit
+       WHERE hit.chat_session_id = cs.id
+         AND hit.message_kind NOT IN ('channel_command', 'onboarding_kickoff')
+         AND hit.content ILIKE sqlc.narg('search_pattern')::text ESCAPE '\'
+    )
+  )
+GROUP BY cs.creator_id;
+
 -- name: ListAdminChatSessionMessages :many
 -- One session's transcript for an admin reader. Unlike the owner-facing
 -- ListChatMessages this applies no creator gate and no pending-turn rewrite:

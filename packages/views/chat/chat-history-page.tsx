@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -12,6 +13,7 @@ import {
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
+import { CopyCheckIcon } from "@multica/ui/components/common/copy-check-icon";
 import { Input } from "@multica/ui/components/ui/input";
 import {
   Select,
@@ -20,6 +22,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@multica/ui/components/ui/select";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@multica/ui/components/ui/tooltip";
+import { copyText } from "@multica/ui/lib/clipboard";
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -38,6 +46,7 @@ import type {
 } from "@multica/core/types";
 import { PageHeader } from "../layout/page-header";
 import { CollectionPageState } from "../layout/collection-page";
+import { RichContent } from "../rich-content";
 import { useDebouncedValue } from "../common/use-debounced-value";
 import { useNavigation } from "../navigation";
 import { useLocale, useT, useTimeAgo } from "../i18n";
@@ -166,6 +175,21 @@ export function ChatHistoryPage() {
     );
   }
 
+  // Per-user counts for the filter's dropdown (VTX-94): how much reviewing
+  // each person would mean under the active time and keyword filters, so an
+  // admin can pick the heaviest conversation owner without opening each one.
+  const countByUser = new Map(
+    (sessionsQuery.data?.user_counts ?? []).map((entry) => [entry.user_id, entry.count]),
+  );
+  const allCount = sessionsQuery.data?.user_counts?.length
+    ? [...countByUser.values()].reduce((sum, count) => sum + count, 0)
+    : (sessionsQuery.data?.total ?? 0);
+  const countFor = (value: string) => {
+    if (value === "all") return allCount;
+    if (value === "me") return userId ? (countByUser.get(userId) ?? 0) : 0;
+    return countByUser.get(value) ?? 0;
+  };
+
   const userItems = [
     { value: "all", label: t(($) => $.history.user_all) },
     ...(userId ? [{ value: "me", label: t(($) => $.history.user_me) }] : []),
@@ -209,7 +233,12 @@ export function ChatHistoryPage() {
           <SelectContent alignItemWithTrigger={false}>
             {userItems.map((item) => (
               <SelectItem key={item.value} value={item.value}>
-                {item.label}
+                <span className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                  <span className="truncate">{item.label}</span>
+                  <span className="shrink-0 text-caption tabular-nums text-muted-foreground">
+                    {countFor(item.value)}
+                  </span>
+                </span>
               </SelectItem>
             ))}
           </SelectContent>
@@ -433,23 +462,40 @@ function TranscriptMessage({
 }) {
   const { t } = useT("chat");
   const isUser = message.role === "user";
+  const hasContent = message.content.trim().length > 0;
   return (
-    <div className={cn("flex flex-col gap-1", isUser ? "items-start" : "items-start")}>
-      <div className="flex items-center gap-2 text-caption text-muted-foreground">
+    <div className="flex flex-col gap-1 items-start">
+      <div className="flex items-center gap-1.5 text-caption text-muted-foreground">
         <span className="font-medium text-foreground/80">
           {isUser ? t(($) => $.history.role_user) : agentName || t(($) => $.history.role_agent)}
         </span>
         <span title={formatTimestamp(message.created_at, locale)}>
           {formatTimestamp(message.created_at, locale)}
         </span>
+        {hasContent && <TranscriptCopyButton content={message.content} />}
       </div>
+      {/* Same markdown pipeline as the chat surface: a reply's table, code
+       * fence or Mermaid diagram reads here exactly as the member saw it. The
+       * user's own turn keeps the chat's muted bubble; the agent's reply is
+       * plain prose, matching how it renders in the thread. */}
       <div
         className={cn(
-          "max-w-[min(720px,100%)] rounded-lg border px-3 py-2 text-body whitespace-pre-wrap break-words",
-          isUser ? "bg-muted/60" : "bg-background",
+          "max-w-[min(720px,100%)] break-words text-body",
+          isUser && "rounded-2xl bg-muted px-3.5 py-2",
         )}
       >
-        {message.content || t(($) => $.history.empty_message)}
+        {hasContent ? (
+          <RichContent
+            content={message.content}
+            attachments={message.attachments}
+            density="compact"
+            phase="settled"
+          />
+        ) : (
+          <span className="text-muted-foreground">
+            {t(($) => $.history.empty_message)}
+          </span>
+        )}
       </div>
       {message.attachments && message.attachments.length > 0 && (
         <p className="text-caption text-muted-foreground">
@@ -457,5 +503,45 @@ function TranscriptMessage({
         </p>
       )}
     </div>
+  );
+}
+
+// Copies the message's original markdown — what the member or agent actually
+// wrote, not the rendered text — so a reviewer can quote it elsewhere.
+function TranscriptCopyButton({ content }: { content: string }) {
+  const { t } = useT("chat");
+  const [copied, setCopied] = useState(false);
+  const [timer, setTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleCopy = async () => {
+    if (await copyText(content)) {
+      setCopied(true);
+      if (timer) clearTimeout(timer);
+      setTimer(setTimeout(() => setCopied(false), 2000));
+      toast.success(t(($) => $.message_list.copied_toast));
+    } else {
+      toast.error(t(($) => $.message_list.copy_failed_toast));
+    }
+  };
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-faint-foreground hover:text-foreground"
+            onClick={handleCopy}
+            aria-label={t(($) => $.message_list.copy_action)}
+          />
+        }
+      >
+        <CopyCheckIcon copied={copied} />
+      </TooltipTrigger>
+      <TooltipContent side="top">
+        {t(($) => $.message_list.copy_action)}
+      </TooltipContent>
+    </Tooltip>
   );
 }

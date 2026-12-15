@@ -417,6 +417,18 @@ export interface AdminChatSessionListResponse {
   total: number;
   limit: number;
   offset: number;
+  /**
+   * Per-owner conversation counts for the user filter's dropdown, computed
+   * under the active time and keyword filters (the user scope itself is
+   * ignored, so the selected option still carries its count).
+   */
+  user_counts: AdminChatUserCount[];
+}
+
+/** One user-filter option's review workload. */
+export interface AdminChatUserCount {
+  user_id: string;
+  count: number;
 }
 
 /** A session's transcript as the admin reader sees it, oldest message first. */

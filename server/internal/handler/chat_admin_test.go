@@ -210,6 +210,51 @@ func TestListAdminChatSessions_TimeRangeFiltersByActivity(t *testing.T) {
 	}
 }
 
+// TestListAdminChatSessions_UserCountsFacet covers the user filter's dropdown
+// counts: every option carries how much reviewing that person means, and the
+// facet ignores the user scope so the selected option keeps its count.
+func TestListAdminChatSessions_UserCountsFacet(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	f := newAdminChatFixture(t)
+
+	countOf := func(resp AdminChatSessionListResponse, userID string) int {
+		for _, entry := range resp.UserCounts {
+			if entry.UserID == userID {
+				return entry.Count
+			}
+		}
+		return -1
+	}
+
+	// Unfiltered: the owner is the caller, so its count comes from its own row.
+	all := f.list(t, url.Values{})
+	if got := countOf(all, f.memberID); got != 1 {
+		t.Fatalf("expected the member's facet count to be 1, got %d", got)
+	}
+
+	// A user scope narrows the rows but not the facet: the member's option
+	// still shows how many conversations it would list.
+	theirs := f.list(t, url.Values{"user": {f.memberID}})
+	if got := countOf(theirs, f.memberID); got != 1 {
+		t.Fatalf("the facet must ignore the user scope, got %d", got)
+	}
+
+	// A keyword narrows both, so a non-matching member drops out of the facet.
+	invoice := f.list(t, url.Values{"q": {"invoice"}})
+	if got := countOf(invoice, f.memberID); got != 1 {
+		t.Fatalf("a matching keyword must keep the member's count, got %d", got)
+	}
+	if got := countOf(invoice, ""); got != -1 {
+		t.Fatalf("expected no facet row for an empty user id, got %d", got)
+	}
+	other := f.list(t, url.Values{"q": {"roadmap draft"}})
+	if got := countOf(other, f.memberID); got != -1 {
+		t.Fatalf("a non-matching keyword must drop the member from the facet, got %d", got)
+	}
+}
+
 // TestListAdminChatSessions_RejectsPlainMember keeps the surface admin-only.
 func TestListAdminChatSessions_RejectsPlainMember(t *testing.T) {
 	if testHandler == nil {
