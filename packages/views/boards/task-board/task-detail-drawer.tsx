@@ -460,8 +460,8 @@ export function TaskDetailDrawer({
             </Button>
           ) : null}
           <Button
-            type="button"
             variant={claimable ? "outline" : "secondary"}
+            nativeButton={false}
             render={<AppLink href={issueHref} />}
           >
             {t(($) => $.task.drawer.open_issue)}

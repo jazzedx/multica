@@ -113,7 +113,7 @@ export function OpsBoardView({
         title={t(($) => $.ops.empty_title)}
         description={t(($) => $.ops.empty_description)}
         actions={
-          <Button variant="outline" size="sm" render={<AppLink href={paths.servers()} />}>
+          <Button variant="outline" size="sm" nativeButton={false} render={<AppLink href={paths.servers()} />}>
             {t(($) => $.ops.empty_action)}
           </Button>
         }
