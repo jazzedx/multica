@@ -58,6 +58,9 @@ export interface WeeklyReportInput {
   workspaceName: string;
   rangeLabel: string;
   generatedAt: Date;
+  /** BCP-47 tag for the document; a report is forwarded out of the app, so it
+   * declares the language it was written in. */
+  lang?: string;
   rows: readonly WorkloadRow[];
   summary: WorkloadSummary;
   labels: WeeklyReportLabels;
@@ -127,6 +130,7 @@ function donut(parts: Array<{ value: number; color: string }>, size = 132): stri
 
 export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
   const { labels, summary, rows, workspaceName, rangeLabel, generatedAt } = input;
+  const lang = input.lang ?? "zh-CN";
   // The table is the whole roster; a report that silently drops the quiet rows
   // hides the fact that half the team drove nothing.
   const ranked = [...rows].sort((a, b) => b.issues_created - a.issues_created || b.tokens - a.tokens);
@@ -259,7 +263,7 @@ export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
   });
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${escapeHtml(lang)}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">

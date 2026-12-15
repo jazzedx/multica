@@ -18,7 +18,7 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { api } from "@multica/core/api";
 import type { DashboardWorkload } from "@multica/core/types";
-import { useT } from "@multica/views/i18n";
+import { useLocale, useT } from "@multica/views/i18n";
 import { formatUsd } from "@multica/views/runtimes/utils";
 import { dashboardWorkloadOptions, viewerTimeZone } from "../queries";
 import { formatTokenCount } from "./usage-model";
@@ -182,7 +182,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
                   days === option ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                {t(($) => $.wl_days, { count: option })}
+                {t(($) => $.wl_days, { days: option })}
               </button>
             ))}
           </div>
@@ -194,7 +194,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
         <MetricTile
           label={t(($) => $.wl_people)}
           value={String(summary.activeMembers)}
-          hint={t(($) => $.wl_of_members, { count: summary.members })}
+          hint={t(($) => $.wl_of_members, { total: summary.members })}
         />
         <MetricTile label={t(($) => $.wl_created)} value={String(summary.issues_created)} />
         <MetricTile
@@ -215,7 +215,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
         <MetricTile
           label={t(($) => $.wl_lines)}
           value={codeVisible ? `+${summary.additions} / −${summary.deletions}` : "—"}
-          hint={summary.prs_merged > 0 ? t(($) => $.wl_prs, { count: summary.prs_merged }) : undefined}
+          hint={summary.prs_merged > 0 ? t(($) => $.wl_prs, { prs: summary.prs_merged }) : undefined}
         />
       </div>
 
@@ -437,6 +437,7 @@ function WeeklyReportDialog({
   rows: readonly WorkloadRow[];
 }) {
   const { t } = useT("overview");
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const initial = defaultReportRange(new Date());
   const [fromDate, setFromDate] = useState(initial.fromDate);
@@ -501,6 +502,7 @@ function WeeklyReportDialog({
       const html = buildWeeklyReportHtml({
         workspaceName,
         rangeLabel: `${fromDate} — ${toDate}`,
+        lang: locale,
         generatedAt: new Date(),
         rows: scoped,
         summary,
