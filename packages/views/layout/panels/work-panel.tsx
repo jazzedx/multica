@@ -273,6 +273,20 @@ export function WorkPanel() {
                 icon={<Network className="size-4" />}
               />
               <PanelLink
+                href={p.delivery()}
+                label="概览"
+                active={isPathWithin(pathname, p.delivery()) && searchParams.get("tab") !== "requirements"}
+                icon={<span className="size-4" aria-hidden />}
+                className="text-caption"
+              />
+              <PanelLink
+                href={`${p.delivery()}?tab=requirements`}
+                label="需求管理"
+                active={isPathWithin(pathname, p.delivery()) && searchParams.get("tab") === "requirements"}
+                icon={<span className="size-4" aria-hidden />}
+                className="text-caption"
+              />
+              <PanelLink
                 href={p.omac()}
                 label={t(($) => $.nav.omac)}
                 active={isPathWithin(pathname, p.omac())}

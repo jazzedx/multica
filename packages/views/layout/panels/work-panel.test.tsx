@@ -344,23 +344,29 @@ describe("WorkPanel pipeline entry", () => {
   });
 });
 
-describe("WorkPanel delivery entry", () => {
-  it("offers a delivery-control entry in the work panel", () => {
+describe("WorkPanel delivery entries", () => {
+  it("offers a top-level delivery console link with indented overview and requirements", () => {
     renderPanel("/acme/my-issues", [], [PROJECT]);
 
-    expect(screen.getByRole("link", { name: "交付控制台" })).toHaveAttribute(
-      "href",
-      "/acme/delivery",
-    );
+    const consoleLink = screen.getByRole("link", { name: "交付控制台" });
+    expect(consoleLink).toHaveAttribute("href", "/acme/delivery");
+    const overview = screen.getByRole("link", { name: "概览" });
+    const requirements = screen.getByRole("link", { name: "需求管理" });
+    expect(overview).toHaveAttribute("href", "/acme/delivery");
+    expect(requirements).toHaveAttribute("href", "/acme/delivery?tab=requirements");
   });
 
-  it("lights the entry on the delivery route", () => {
+  it("lights the console and only the active child on each delivery view", () => {
     renderPanel("/acme/delivery", [], [PROJECT]);
+    expect(screen.getByRole("link", { name: "交付控制台" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "概览" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "需求管理" })).not.toHaveAttribute("aria-current", "page");
+    cleanup();
 
-    expect(screen.getByRole("link", { name: "交付控制台" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    renderPanel("/acme/delivery?tab=requirements", [], [PROJECT]);
+    expect(screen.getByRole("link", { name: "交付控制台" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "需求管理" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "概览" })).not.toHaveAttribute("aria-current", "page");
   });
 });
 

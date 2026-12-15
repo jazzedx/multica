@@ -526,7 +526,7 @@ Seams in upstream files:
 | `packages/core/paths/paths.ts` | `delivery()` workspace path builder | Low. Path registry only; shared by the nav link and the route. |
 | `packages/core/paths/spaces.ts` | maps the `delivery` segment to the `work` space | Low. Registry entry only; keeps the Work rail lit. |
 | `packages/core/diagnostics/diagnostic-context.ts` | adds `delivery`, `dev-pipeline` and `workbench` route patterns | Low. Bucketing registry only; keeps the path-builder coverage test green. |
-| `packages/views/layout/panels/work-panel.tsx` | one `PanelLink` row to the delivery page with a Chinese label | Low. Thin mount-point link; no custom state, fetching or logic. |
+| `packages/views/layout/panels/work-panel.tsx` | one top-level `PanelLink` to the delivery page with a Chinese label, plus two indented child links (`概览` and `需求管理` via `?tab=requirements`) | Low. Thin mount-point links; no custom state, fetching or logic. |
 | `packages/views/layout/panels/work-panel.test.tsx` | delivery-entry regression tests | Low. Test only. |
 | `packages/core/paths/spaces.test.ts` | delivery space-mapping regression case | Low. Test only. |
 | `apps/web/package.json` | workspace dependency on `@multica/custom-delivery-control` | Low. Dependency registration only. |
