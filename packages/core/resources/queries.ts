@@ -59,16 +59,6 @@ export const activityOptions = (
   mode: ActivityMode | boolean = {},
 ) => {
   const flags: ActivityMode = typeof mode === "boolean" ? { includeOpen: mode } : mode;
-  const params = new URLSearchParams({
-    ...range,
-    page: String(page),
-    per_page: String(perPage),
-    tz,
-  });
-  const baseParams = new URLSearchParams(params);
-  if (flags.includeOpen) params.set("include_open", "true");
-  if (flags.openOnly) params.set("open_only", "true");
-  if (flags.mergesOnly) params.set("merges_only", "true");
   return queryOptions({
     queryKey: [
       "repository-activity",
@@ -82,24 +72,81 @@ export const activityOptions = (
       !!flags.openOnly,
       !!flags.mergesOnly,
     ],
-    queryFn: async ({ signal }) => {
-      if (params.toString() === baseParams.toString()) {
-        return read(`${repo(ws, id)}?${params}`, activitySchema, signal);
-      }
-      try {
-        return await read(`${repo(ws, id)}?${params}`, activitySchema, signal);
-      } catch (error) {
-        // A server without the section flags still answers the plain window.
-        if (error instanceof ApiError && error.status === 400) {
-          return read(`${repo(ws, id)}?${baseParams}`, activitySchema, signal);
-        }
-        throw error;
-      }
-    },
+    queryFn: ({ signal }) => readActivityPage(ws, id, range, page, tz, perPage, flags, signal),
     enabled: !!ws && !!id,
     staleTime: 60000,
   });
 };
+
+async function readActivityPage(
+  ws: string,
+  id: string,
+  range: ActivityRange,
+  page: number,
+  tz: string,
+  perPage: number,
+  flags: ActivityMode,
+  signal: AbortSignal,
+) {
+  const params = new URLSearchParams({
+    ...range,
+    page: String(page),
+    per_page: String(perPage),
+    tz,
+  });
+  const baseParams = new URLSearchParams(params);
+  if (flags.includeOpen) params.set("include_open", "true");
+  if (flags.openOnly) params.set("open_only", "true");
+  if (flags.mergesOnly) params.set("merges_only", "true");
+  if (params.toString() === baseParams.toString()) {
+    return read(`${repo(ws, id)}?${params}`, activitySchema, signal);
+  }
+  try {
+    return await read(`${repo(ws, id)}?${params}`, activitySchema, signal);
+  } catch (error) {
+    // A server without the section flags still answers the plain window.
+    if (error instanceof ApiError && error.status === 400) {
+      return read(`${repo(ws, id)}?${baseParams}`, activitySchema, signal);
+    }
+    throw error;
+  }
+}
+
+// A board needs the entire merge window, independently of how many rows
+// fit in its table. The provider currently caps each sweep at 4 x 25 rows.
+// Older servers may return smaller pages. Preserve the first summary once.
+export const activityWindowOptions = (
+  ws: string,
+  id: string,
+  range: ActivityRange,
+  tz: string,
+  flags: Pick<ActivityMode, "includeOpen" | "mergesOnly"> = {},
+) => queryOptions({
+  queryKey: ["repository-activity", ws, id, "merge-window", range, tz, flags],
+  enabled: !!ws && !!id,
+  staleTime: 60_000,
+  queryFn: async ({ signal }) => {
+    const first = await readActivityPage(ws, id, range, 1, tz, 100, flags, signal);
+    const byNumber = new Map(first.merges.map((row) => [row.number, row]));
+    let current = first;
+    let partial = first.partial;
+    const size = Math.max(1, first.per_page);
+    for (let page = 2; current.has_more_merges && byNumber.size < first.summary.merges; page++) {
+      const before = byNumber.size;
+      current = await readActivityPage(ws, id, range, page, tz, size, { ...flags, includeOpen: false }, signal);
+      for (const merge of current.merges) byNumber.set(merge.number, merge);
+      partial ||= current.partial || current.summary.merges !== first.summary.merges;
+      if (byNumber.size === before) break;
+    }
+    return {
+      ...first,
+      merges: Array.from(byNumber.values()),
+      has_more_merges: current.has_more_merges,
+      partial: partial || current.has_more_merges || byNumber.size !== first.summary.merges,
+    };
+  },
+});
+
 export const changesOptions = (
   ws: string,
   id: string,
