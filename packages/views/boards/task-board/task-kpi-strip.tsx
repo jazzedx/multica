@@ -66,7 +66,7 @@ export function TaskKpiStrip({
             <span className="text-caption text-muted-foreground">{t(($) => $.task.kpi[k.key])}</span>
             <span
               className={cn(
-                "font-mono text-title-sm font-semibold tabular-nums",
+                "text-title-sm font-semibold tabular-nums",
                 k.warn ? "text-warning" : "text-foreground",
               )}
             >

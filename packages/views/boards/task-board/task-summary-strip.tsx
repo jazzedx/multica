@@ -78,7 +78,7 @@ function StatButton({
         <span className="min-w-0 flex-1 truncate text-label text-muted-foreground">{label}</span>
         <span
           className={cn(
-            "shrink-0 font-mono text-title-sm font-semibold tabular-nums",
+            "shrink-0 text-title-sm font-semibold tabular-nums",
             disabled ? "text-faint-foreground" : toneClass,
           )}
         >

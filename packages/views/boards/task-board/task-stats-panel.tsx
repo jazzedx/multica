@@ -205,13 +205,13 @@ export function TaskStatsPanel({
                 <td className="px-3 py-2.5 align-middle">
                   <TaskDurationSplitBar segments={row.segments} />
                 </td>
-                <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
+                <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
                   {row.elapsedMs > 0 ? formatWaitSpan(row.elapsedMs) : "—"}
                 </td>
-                <td className={cn("px-3 py-2.5 text-right font-mono tabular-nums", workTone)}>
+                <td className={cn("px-3 py-2.5 text-right tabular-nums", workTone)}>
                   {row.elapsedMs > 0 ? `${row.workPct}%` : "—"}
                 </td>
-                <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
+                <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
                   {row.returns > 0 ? row.returns : "—"}
                 </td>
                 <td className="px-3 py-2.5 align-top">
