@@ -18,6 +18,7 @@
 @source "../../../packages/views/**/*.{ts,tsx}";
 @source "../../../packages/ee/**/*.{ts,tsx}";
 @source "../../../packages/custom-requirements/**/*.{ts,tsx}";
+@source "../../../packages/custom-delivery-control/**/*.{ts,tsx}";
 
 /* Font stack. `--font-inter` is the next/font Inter family (+ its synthetic
    size-adjusted fallback), set on <html> by inter.variable in app/layout.tsx.

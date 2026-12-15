@@ -805,6 +805,9 @@ importers:
       '@multica/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@multica/custom-delivery-control':
+        specifier: workspace:*
+        version: link:../../packages/custom-delivery-control
       '@multica/custom-overview':
         specifier: workspace:*
         version: link:../../packages/custom-overview
