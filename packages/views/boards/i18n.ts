@@ -4,10 +4,9 @@ import { invalidateTranslationNamespace, useT } from "../i18n";
 import en from "./locales/en.json";
 import zhHans from "./locales/zh-Hans.json";
 
-let boardsBundlesDigest = "";
-function boardsBundlesSignature() {
-  return JSON.stringify(BOARDS_BUNDLES);
-}
+// One registration per resource store. Changing languages creates a new
+// useT view of the same store, while a module reload resets this set.
+const registered = new WeakSet<object>();
 
 // The boards' copy is its own namespace, kept beside the module instead of in
 // the shared locale files. It is written in English and Simplified Chinese;
@@ -30,18 +29,20 @@ export const BOARDS_BUNDLES = { en, "zh-Hans": zhHans } as const;
 export function useBoardsT() {
   const translation = useT(BOARDS_NAMESPACE);
   const { i18n } = translation;
-  // Outside an I18nProvider there is no instance to add to. Asked per
-  // language: instances can share one language's resources and not another's.
-  if (typeof i18n.addResourceBundle === "function") {
-    const signature = boardsBundlesSignature();
-    const bundleChanged = signature !== boardsBundlesDigest;
-    for (const [language, bundle] of Object.entries(BOARDS_BUNDLES)) {
-      i18n.addResourceBundle(language, BOARDS_NAMESPACE, bundle, true, true);
-    }
-    if (bundleChanged) {
-      boardsBundlesDigest = signature;
-      invalidateTranslationNamespace(i18n, BOARDS_NAMESPACE);
-    }
+  if (typeof i18n.addResourceBundle !== "function") return translation;
+  const resources = i18n.store;
+  const known = registered.has(resources);
+  const enReady = i18n.hasResourceBundle("en", BOARDS_NAMESPACE);
+  const zhReady = i18n.hasResourceBundle("zh-Hans", BOARDS_NAMESPACE);
+  if (known && enReady && zhReady) return translation;
+
+  if (!known || !enReady) i18n.addResourceBundle("en", BOARDS_NAMESPACE, en, true, true);
+  if (!known || !zhReady) i18n.addResourceBundle("zh-Hans", BOARDS_NAMESPACE, zhHans, true, true);
+  registered.add(resources);
+  if (known || enReady || zhReady) {
+    // A hot reload can replace the bundle behind an already memoized lookup.
+    // Notify the shared subscribers after the current render completes.
+    queueMicrotask(() => invalidateTranslationNamespace(i18n, BOARDS_NAMESPACE));
   }
   return translation;
 }
