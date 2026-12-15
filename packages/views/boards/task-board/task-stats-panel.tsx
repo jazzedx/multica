@@ -7,10 +7,10 @@ import { memberListOptions } from "@multica/core/workspace/queries";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
 import { ChevronDown } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
-import type { IssueWorkflow, Project } from "@multica/core/types";
+import type { IssueWorkflow } from "@multica/core/types";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import { SegmentedToggle } from "../../common/segmented-toggle";
-import type { CollaborationIndex } from "../boards-model";
+import type { CollaborationIndex,TaskRow } from "../boards-model";
 import { useBoardsT } from "../i18n";
 import { TASK_BOARD_COLUMNS } from "./columns";
 import { formatWaitSpan } from "./task-board-format";
@@ -23,7 +23,8 @@ import {
 import { TaskStatsTrendChart } from "./task-stats-trend-chart";
 import { taskStandingTone } from "./task-relay-text";
 import { BoardTableScroll } from "../board-table-scroll";
-import { filteredTaskRows, type IssueProjectLookup, type WorkflowScope } from "./task-board-scope";
+import type { WorkflowScope } from "./task-board-scope";
+import { useBoardDay } from "../use-board-day";
 import { TaskFlowTable } from "./task-flow-table";
 import { TaskStaleSection } from "./task-stale-section";
 import { TablePager } from "../../common/table-pager";
@@ -36,16 +37,14 @@ export function TaskStatsPanel({
   nowIso,
   scope,
   workflows,
-  projects,
-  projectIdOf,
+  scopedTasks,
   onOpenIssue,
 }: {
   index: CollaborationIndex;
   nowIso: string;
   scope: WorkflowScope;
   workflows: readonly IssueWorkflow[] | undefined;
-  projects: readonly Pick<Project, "id" | "workflow_id">[] | undefined;
-  projectIdOf?: IssueProjectLookup;
+  scopedTasks: TaskRow[];
   onOpenIssue: (issueId: string) => void;
 }) {
   const { t } = useBoardsT();
@@ -68,12 +67,12 @@ export function TaskStatsPanel({
     [members],
   );
 
-  const scopedTasks = useMemo(
-    () => filteredTaskRows(index, scope, workflows, projects, projectIdOf),
-    [index, projectIdOf, projects, scope, workflows],
+  const { calendar } = useBoardDay();
+  const buckets = useMemo(
+    () => buildDeliveryTrendBuckets(index, 7, scopedTasks, calendar.date),
+    [index, scopedTasks, calendar],
   );
 
-  const buckets = useMemo(() => buildDeliveryTrendBuckets(index), [index]);
   const rows = useMemo(
     () => buildStatsDurationRows(t, index, group, nowIso, memberDisplayName, scopedTasks),
     [group, index, memberDisplayName, nowIso, scopedTasks, t],
@@ -116,8 +115,7 @@ export function TaskStatsPanel({
         index={index}
         scope={scope}
         workflows={workflows}
-        projects={projects}
-        projectIdOf={projectIdOf}
+        scopedTasks={scopedTasks}
         nowIso={nowIso}
       />
 
@@ -254,11 +252,7 @@ export function TaskStatsPanel({
       </section>
 
       <TaskStaleSection
-        index={index}
-        scope={scope}
-        workflows={workflows}
-        projects={projects}
-        projectIdOf={projectIdOf}
+        scoped={scopedTasks}
         nowIso={nowIso}
         onOpenIssue={onOpenIssue}
       />

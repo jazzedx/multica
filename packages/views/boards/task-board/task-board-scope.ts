@@ -1,17 +1,11 @@
 import type { Issue, IssueWorkflow, Project } from "@multica/core/types";
 import { statusCategoryOfKey } from "@multica/core/issues";
-import {
-  defaultWorkflow,
-  issueStatusWorkflow,
-} from "@multica/core/issue-workflows/queries";
-import type { CollaborationIndex, TaskRow } from "../boards-model";
-import { buildTaskRows } from "../boards-model";
+import { defaultWorkflow, issueStatusWorkflow } from "@multica/core/issue-workflows/queries";
+import type { TaskRow } from "../boards-model";
 
 export type WorkflowScope = { kind: "all" } | { kind: "workflow"; workflowId: string };
 
-export function defaultWorkflowScope(
-  workflows: readonly IssueWorkflow[] | undefined,
-): WorkflowScope {
+export function defaultWorkflowScope(workflows: readonly IssueWorkflow[] | undefined): WorkflowScope {
   const d = defaultWorkflow(workflows);
   return d ? { kind: "workflow", workflowId: d.id } : { kind: "all" };
 }
@@ -20,7 +14,7 @@ export function workflowScopeFromParam(
   value: string | null,
   workflows?: readonly IssueWorkflow[] | undefined,
 ): WorkflowScope {
-  if (value === "all") return defaultWorkflowScope(workflows);
+  if (value === "all") return { kind: "all" };
   if (value) return { kind: "workflow", workflowId: value };
   return defaultWorkflowScope(workflows);
 }
@@ -30,7 +24,8 @@ export function workflowScopeToParam(
   workflows?: readonly IssueWorkflow[] | undefined,
 ): string | null {
   const d = defaultWorkflow(workflows);
-  const workflowId = scope.kind === "workflow" ? scope.workflowId : d?.id;
+  if (scope.kind === "all") return "all";
+  const workflowId = scope.workflowId;
   if (!workflowId) return null;
   if (d && workflowId === d.id) return null;
   return workflowId;
@@ -43,7 +38,7 @@ export function workflowForScope(
   if (scope.kind === "workflow") {
     return workflows?.find((w) => w.id === scope.workflowId) ?? defaultWorkflow(workflows);
   }
-  return defaultWorkflow(workflows);
+  return null;
 }
 
 export function workflowForIssue(
@@ -54,30 +49,26 @@ export function workflowForIssue(
   return issueStatusWorkflow(workflows, projects, issue);
 }
 
-export type IssueProjectLookup = (issueId: string) => string | null;
-
-export function taskRowMatchesScope(
-  row: TaskRow,
+// Resolve project ownership once per snapshot. An issue outside a project
+// follows the workspace default, regardless of its position in the task list.
+export function filterWorkflowRows(
+  rows: TaskRow[],
   scope: WorkflowScope,
   workflows: readonly IssueWorkflow[] | undefined,
   projects: readonly Pick<Project, "id" | "workflow_id">[] | undefined,
-  projectIdOf: IssueProjectLookup = () => null,
-): boolean {
-  const target = workflowForScope(scope, workflows);
-  if (!target) return true;
-  const wf = workflowForIssue(workflows, projects, { project_id: projectIdOf(row.issue.id) });
-  return wf?.id === target.id;
-}
-
-export function filteredTaskRows(
-  index: CollaborationIndex,
-  scope: WorkflowScope,
-  workflows: readonly IssueWorkflow[] | undefined,
-  projects: readonly Pick<Project, "id" | "workflow_id">[] | undefined,
-  projectIdOf: IssueProjectLookup = () => null,
 ): TaskRow[] {
-  return buildTaskRows(index).filter((row) =>
-    taskRowMatchesScope(row, scope, workflows, projects, projectIdOf),
+  const target = workflowForScope(scope, workflows);
+  if (!target || !projects || !workflows) return rows;
+  const fallback = defaultWorkflow(workflows)?.id;
+  const known = new Set(workflows.map((w) => w.id));
+  const projectFlows = new Map(
+    projects.map((project) => [
+      project.id,
+      project.workflow_id && known.has(project.workflow_id) ? project.workflow_id : fallback,
+    ]),
+  );
+  return rows.filter(
+    ({ issue }) => (issue.project_id ? projectFlows.get(issue.project_id) : fallback) === target.id,
   );
 }
 
@@ -94,7 +85,6 @@ export type FlowStatRow =
       key: "unstarted" | "started" | "done";
       label: string;
       isDone: boolean;
-      match: (status: string) => boolean;
     };
 
 export function flowStatRows(
@@ -102,7 +92,13 @@ export function flowStatRows(
   workflows: readonly IssueWorkflow[] | undefined,
 ): FlowStatRow[] {
   const wf = workflowForScope(scope, workflows);
-  if (!wf) return [];
+  if (!wf)
+    return (["unstarted", "started", "done"] as const).map((key) => ({
+      kind: "category" as const,
+      key,
+      label: key,
+      isDone: key === "done",
+    }));
   return wf.steps.map((step) => ({
     kind: "step" as const,
     statusKey: step.status_key,
@@ -112,12 +108,15 @@ export function flowStatRows(
   }));
 }
 
-export function rowsAtFlowRow(
-  row: FlowStatRow,
-  taskRows: TaskRow[],
-): TaskRow[] {
+export function rowsAtFlowRow(row: FlowStatRow, taskRows: TaskRow[]): TaskRow[] {
   if (row.kind === "category") {
-    return taskRows.filter((t) => row.match(t.issue.status));
+    return taskRows.filter(({ issue }) => {
+      const category = issue.status_category || statusCategoryOfKey(issue.status);
+      if (category === "done") return row.key === "done";
+      if (["closed", "cancelled"].includes(category)) return false;
+      if (["backlog", "todo", "unstarted"].includes(category)) return row.key === "unstarted";
+      return row.key === "started";
+    });
   }
   return taskRows.filter((t) => t.issue.status === row.statusKey);
 }
