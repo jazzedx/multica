@@ -2908,6 +2908,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Get("/failures/daily", h.GetDashboardFailuresDaily)
 				r.Get("/failures/by-agent", h.GetDashboardFailuresByAgent)
 				r.Get("/failures/by-squad", h.GetDashboardFailuresBySquad)
+				// Per-person output roster for the workload board and the
+				// weekly report: who drove what, not which agent ran it.
+				r.Get("/workload", h.GetDashboardWorkload)
 			})
 
 			// Runtimes

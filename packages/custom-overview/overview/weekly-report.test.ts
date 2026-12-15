@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import type { DashboardWorkloadPerson } from "@multica/core/types";
+import { summarizeWorkload, workloadRows, type WorkloadRow } from "./workload-model";
+import { buildWeeklyReportHtml, type WeeklyReportLabels } from "./weekly-report";
+
+const LABELS: WeeklyReportLabels = {
+  title: "Workload weekly report",
+  subtitle: "Workspace workload weekly report",
+  generated: "Generated",
+  range: "Range",
+  outputByPerson: "Task output",
+  tokenShare: "Token split",
+  detail: "Member detail",
+  highlights: "Highlights",
+  noActivity: "No output to report in this window.",
+  footer: "Data from the pipeline",
+  member: "Member",
+  created: "Tasks raised",
+  done: "Completed",
+  completion: "Completion",
+  comments: "Comments",
+  runs: "Agent runs",
+  successRate: "Success",
+  tokens: "Tokens",
+  code: "Code",
+  cost: "Cost",
+  kpiMembers: "Contributors",
+  kpiCreated: "Tasks raised",
+  kpiDone: "Completed",
+  kpiRuns: "Agent runs",
+  kpiTokens: "Tokens",
+  kpiLines: "Lines",
+  statusDone: "Completed",
+  statusActive: "In progress",
+  statusClosed: "Closed",
+  other: "Other",
+  highlightLine: "{{done}} of {{created}} tasks completed",
+};
+
+function person(over: Partial<DashboardWorkloadPerson> = {}): DashboardWorkloadPerson {
+  return {
+    member_id: "m1",
+    user_id: "u1",
+    name: "Ada",
+    avatar_url: null,
+    role: "member",
+    issues_created: 0,
+    issues_done: 0,
+    issues_active: 0,
+    issues_assigned: 0,
+    comments: 0,
+    runs: 0,
+    runs_failed: 0,
+    agents: 0,
+    run_seconds: 0,
+    tokens: 0,
+    cost_usd_ticks: 0,
+    prs_merged: 0,
+    additions: 0,
+    deletions: 0,
+    ...over,
+  };
+}
+
+function render(rows: WorkloadRow[], generatedAt = new Date(2026, 2, 8, 9, 30)): string {
+  return buildWeeklyReportHtml({
+    workspaceName: "Vertex AI",
+    rangeLabel: "2026-03-02 — 2026-03-08",
+    generatedAt,
+    rows,
+    summary: summarizeWorkload(rows),
+    labels: LABELS,
+  });
+}
+
+describe("buildWeeklyReportHtml", () => {
+  it("emits one standalone document with no external references", () => {
+    const html = render(workloadRows([person({ issues_created: 2, issues_done: 1, tokens: 1000 })]));
+    expect(html.startsWith("<!doctype html>")).toBe(true);
+    expect(html).toContain('<meta charset="utf-8">');
+    // A forwarded report must render offline and cannot be tracked: no scripts,
+    // no remote stylesheets, no external images, no http(s) references at all.
+    expect(html).not.toContain("<script");
+    expect(html).not.toMatch(/https?:\/\//);
+    expect(html).not.toContain("@import");
+  });
+
+  it("states the range, the workspace and the highlights", () => {
+    const html = render(workloadRows([
+      person({ member_id: "m1", user_id: "u1", name: "Ada", issues_created: 4, issues_done: 3, tokens: 900 }),
+      person({ member_id: "m2", user_id: "u2", name: "Bo", issues_created: 1, issues_done: 0, tokens: 100 }),
+    ]));
+    expect(html).toContain("Vertex AI");
+    expect(html).toContain("2026-03-02 — 2026-03-08");
+    expect(html).toContain("3 of 4 tasks completed");
+    expect(html).toContain("Ada");
+    expect(html).toContain("Bo");
+  });
+
+  it("escapes member names so markup cannot break out", () => {
+    const html = render(workloadRows([
+      person({ name: `<img src=x onerror="alert(1)">`, issues_created: 1 }),
+    ]));
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+  });
+
+  it("says so when nobody produced anything", () => {
+    const html = render(workloadRows([person({ name: "Quiet" })]));
+    expect(html).toContain(LABELS.noActivity);
+    expect(html).toContain("Quiet");
+  });
+
+  it("hides the code column when no merged code exists", () => {
+    const withoutCode = render(workloadRows([person({ issues_created: 1 })]));
+    expect(withoutCode).not.toContain(`<th>${LABELS.code}</th>`);
+    const withCode = render(workloadRows([
+      person({ issues_created: 1, prs_merged: 1, additions: 120, deletions: 40 }),
+    ]));
+    expect(withCode).toContain(`<th>${LABELS.code}</th>`);
+    expect(withCode).toContain("+120 / −40");
+  });
+
+  it("renders counts, not estimates, for a zero-activity roster", () => {
+    const html = render([]);
+    expect(html).toContain("0");
+    expect(html).not.toContain("NaN");
+    expect(html).not.toContain("undefined");
+  });
+});

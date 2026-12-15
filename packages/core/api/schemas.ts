@@ -2308,6 +2308,57 @@ const DashboardSquadRunTimeSchema = DashboardAgentRunTimeSchema.extend({
 
 export const DashboardSquadRunTimeListSchema = z.array(DashboardSquadRunTimeSchema);
 
+// Workload roster. Every count defaults to 0 so a client pointed at a backend
+// that predates the endpoint (or a metric that backend did not compute yet)
+// renders an empty board instead of throwing away the whole roster. `avatar_url`
+// is nullable on the wire: members without one are ordinary.
+const DashboardWorkloadPersonSchema = z.object({
+  member_id: z.string().default(""),
+  user_id: z.string().default(""),
+  name: z.string().default(""),
+  avatar_url: z.string().nullish().catch(null),
+  role: z.string().default(""),
+  issues_created: z.number().default(0),
+  issues_done: z.number().default(0),
+  issues_active: z.number().default(0),
+  issues_assigned: z.number().default(0),
+  comments: z.number().default(0),
+  runs: z.number().default(0),
+  runs_failed: z.number().default(0),
+  agents: z.number().default(0),
+  run_seconds: z.number().default(0),
+  tokens: z.number().default(0),
+  cost_usd_ticks: z.number().default(0),
+  prs_merged: z.number().default(0),
+  additions: z.number().default(0),
+  deletions: z.number().default(0),
+}).loose();
+
+const DashboardWorkloadTotalsSchema = z.object({
+  members: z.number().default(0),
+  issues_created: z.number().default(0),
+  issues_done: z.number().default(0),
+  issues_active: z.number().default(0),
+  issues_assigned: z.number().default(0),
+  comments: z.number().default(0),
+  runs: z.number().default(0),
+  runs_failed: z.number().default(0),
+  run_seconds: z.number().default(0),
+  tokens: z.number().default(0),
+  cost_usd_ticks: z.number().default(0),
+  prs_merged: z.number().default(0),
+  additions: z.number().default(0),
+  deletions: z.number().default(0),
+}).loose();
+
+export const DashboardWorkloadSchema = z.object({
+  from: z.string().default(""),
+  to: z.string().default(""),
+  days: z.number().default(0),
+  people: z.array(DashboardWorkloadPersonSchema).default([]),
+  totals: DashboardWorkloadTotalsSchema.optional().catch(undefined),
+}).loose();
+
 const DashboardRunTimeDailySchema = z.object({
   date: z.string().default(""),
   total_seconds: z.number().default(0),

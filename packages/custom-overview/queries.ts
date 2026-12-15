@@ -109,7 +109,34 @@ export function usageProjectListOptions(wsId: string) {
   });
 }
 
-export function issueUsageOptions(issueId: string) {
+const workloadKeys = {
+  roster: (wsId: string, days: number, tz: string) =>
+    ["dashboard", wsId, "workload", "days", days, tz] as const,
+  range: (wsId: string, from: string, to: string) =>
+    ["dashboard", wsId, "workload", from, to] as const,
+};
+
+/** Roster for an exact-N-day window ending today, in the viewer's zone. */
+export function dashboardWorkloadOptions(wsId: string, days: number) {
+  const tz = viewerTimeZone();
+  return queryOptions({
+    queryKey: workloadKeys.roster(wsId, days, tz),
+    queryFn: () => api.getDashboardWorkload({ days, tz }),
+    enabled: !!wsId,
+  });
+}
+
+/**
+ * Roster for a custom range — the weekly report's window. Both bounds are
+ * sent as RFC3339 instants; the response echoes what the server applied.
+ */
+export function dashboardWorkloadRangeOptions(wsId: string, from: string, to: string) {
+  return queryOptions({
+    queryKey: workloadKeys.range(wsId, from, to),
+    queryFn: () => api.getDashboardWorkload({ from, to, tz: viewerTimeZone() }),
+    enabled: !!wsId && !!from && !!to,
+  });
+}export function issueUsageOptions(issueId: string) {
   return queryOptions({
     queryKey: usageKeys.issueUsage(issueId),
     queryFn: () => api.getIssueUsage(issueId),

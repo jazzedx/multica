@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
+  BarChart3,
   Coins,
   GitBranch,
   LayoutDashboard,
@@ -13,6 +14,7 @@ import {
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { useCurrentWorkspace } from "@multica/core/paths";
 import { useWorkspacePresenceMap } from "@multica/core/agents";
 import { agentListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import { squadMembersOptions, workspaceOverviewIssuesOptions } from "../queries";
@@ -25,18 +27,21 @@ import { ArtifactBoard } from "./artifact-board";
 import { MissionControl } from "./mission-control";
 import { OverviewDashboard } from "./overview-dashboard";
 import { UsageBoard } from "./usage-board";
+import { WorkloadBoard } from "./workload-board";
 
-type OverviewView = "overview" | "agents" | "squads" | "tasks" | "usage" | "missions";
+type OverviewView = "overview" | "agents" | "squads" | "tasks" | "usage" | "workload" | "missions";
 type BoardsScope = "workspace" | "global";
 
 function boardView(value: string | null): OverviewView | null {
-  if (value === "agents" || value === "squads" || value === "tasks" || value === "usage" || value === "missions") return value;
+  if (value === "agents" || value === "squads" || value === "tasks" || value === "usage" || value === "workload" || value === "missions") return value;
   return null;
 }
 
 export function OverviewPage() {
   const { t } = useT("overview");
   const wsId = useWorkspaceId();
+  const workspace = useCurrentWorkspace();
+  const workspaceName = workspace?.name ?? t(($) => $.view_workspace);
   const navigation = useOptionalNavigation();
   const issuesQuery = useQuery(workspaceOverviewIssuesOptions(wsId));
   const agentsQuery = useQuery(agentListOptions(wsId));
@@ -96,6 +101,7 @@ export function OverviewPage() {
     { key: "squads", label: t(($) => $.board_tab_squads), icon: Users },
     { key: "tasks", label: t(($) => $.board_tab_tasks), icon: GitBranch },
     { key: "usage", label: t(($) => $.board_tab_usage), icon: Coins },
+    { key: "workload", label: t(($) => $.board_tab_workload), icon: BarChart3 },
     { key: "missions", label: t(($) => $.view_missions), icon: Workflow },
   ];
   const onlineAgentIds = new Set(model.agents
@@ -196,6 +202,8 @@ export function OverviewPage() {
                   agents={agentsQuery.data ?? []}
                   squads={squads}
                 />
+              ) : view === "workload" ? (
+                <WorkloadBoard wsId={wsId} workspaceName={workspaceName} />
               ) : (
                 <OverviewDashboard
                   wsId={wsId}

@@ -145,6 +145,7 @@ import type {
   DashboardFailureDaily,
   DashboardFailureByAgent,
   DashboardFailureBySquad,
+  DashboardWorkload,
   RuntimeUpdate,
   RuntimeModelListRequest,
   RuntimeLocalSkillListRequest,
@@ -410,6 +411,7 @@ import {
   DashboardFailureDailyListSchema,
   DashboardFailureByAgentListSchema,
   DashboardFailureBySquadListSchema,
+  DashboardWorkloadSchema,
   DashboardUsageByAgentListSchema,
   DashboardUsageBySquadListSchema,
   DashboardUsageBySourceListSchema,
@@ -3718,6 +3720,36 @@ export class ApiClient {
       params,
       DashboardAgentRunTimeListSchema,
       "GET /api/dashboard/agent-runtime",
+    );
+  }
+
+  /**
+   * Per-member output roster for the workload board and the weekly report.
+   *
+   * `days` opens an exact-N-day window ending today (viewer's zone); an
+   * explicit from/to pair overrides it so a report can ask for one custom
+   * range. Both bounds come back on the response — label with those, not with
+   * the values passed in.
+   */
+  async getDashboardWorkload(params: {
+    days?: number;
+    tz?: string;
+    from?: string;
+    to?: string;
+  }): Promise<DashboardWorkload> {
+    const search = new URLSearchParams();
+    if (params.days) search.set("days", String(params.days));
+    if (params.tz) search.set("tz", params.tz);
+    if (params.from) search.set("from", params.from);
+    if (params.to) search.set("to", params.to);
+    const res = await this.fetchRaw(`/api/dashboard/workload?${search}`, {
+      extraHeaders: { "Content-Type": "application/json" },
+    });
+    return parseWithFallback<DashboardWorkload>(
+      await res.json(),
+      DashboardWorkloadSchema,
+      { from: "", to: "", days: 0, people: [] },
+      { endpoint: "GET /api/dashboard/workload" },
     );
   }
 
