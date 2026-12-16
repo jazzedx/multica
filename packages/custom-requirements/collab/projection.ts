@@ -1,4 +1,5 @@
 import { flowChain, stepOf, stepsInOrder } from "./config";
+import { isAnalysisStep } from "./analysis-brief";
 import type {
   CollabEdge,
   CollabGraph,
@@ -121,6 +122,8 @@ export interface StationCard {
   gateReady: boolean;
   /** The station's folded status: gate approval completes the station. */
   status: StepRunStatus;
+  /** Shown in the shared analysis workspace; adjacent ones fold into one chain card. */
+  analysis: boolean;
 }
 
 export function stationCards(config: FlowConfig, graph: CollabGraph): StationCard[] {
@@ -144,6 +147,7 @@ export function stationCards(config: FlowConfig, graph: CollabGraph): StationCar
       gateTitle: gate?.title ?? null,
       gateReady,
       status,
+      analysis: isAnalysisStep(step),
     };
   });
 }

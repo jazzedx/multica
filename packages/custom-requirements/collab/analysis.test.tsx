@@ -291,4 +291,46 @@ describe("AnalysisWorkspace", () => {
     expect(markup).toContain("打开关联 UED 文档");
     expect(markup).toContain("采购 UED 交互稿");
   });
+
+  it("folds adjacent analysis stations into one chain card with phase tabs", () => {
+    const base = configWithHandlers();
+    const config = {
+      ...base,
+      steps: [
+        base.steps[0]!,
+        { ...base.steps[1]!, id: "station_2", title: "产品分析", order: 2 },
+        { ...base.steps[1]!, id: "station_3", title: "PRD 定稿", order: 3 },
+        { ...base.steps[2]!, id: "station_4", title: "UED 设计", order: 4 },
+        { ...base.steps[2]!, id: "station_5", title: "架构与契约", order: 5 },
+      ],
+      gates: [],
+    };
+    const source = { ...snapshot(), config };
+    const state: WorkbenchState = {
+      ...initialWorkbenchState({
+        config,
+        position: { currentStep: "station_2", approvedGates: [] },
+        rootIssueId: "root-uuid",
+        rootIssueKey: "MULT-40",
+      }),
+      selection: { kind: "step", id: "station_2" },
+    };
+    const markup = renderToStaticMarkup(
+      <CollabWorkbench
+        state={state}
+        graph={projectCollabGraph(source)}
+        snapshot={source}
+        directory={directory}
+        comments={[]}
+        dispatch={() => {}}
+        research={RESEARCH}
+        analysis={analysisBriefFromSources({ prdContent: SPEC_MARKDOWN })}
+      />,
+    );
+    expect(markup).toContain("第 2–4 步，需求分析");
+    expect(markup).not.toContain("第 3 步，PRD 定稿");
+    expect(markup).not.toContain("第 4 步，UED 设计");
+    expect(markup).toContain("第 5 步，架构与契约");
+    expect(markup).toContain("需求分析阶段");
+  });
 });

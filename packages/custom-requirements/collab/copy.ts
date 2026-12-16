@@ -23,6 +23,9 @@ export const COLLAB_COPY = {
     gateWaiting: "等待人工确认",
     stepWaiting: "等待验收确认",
     stepLabel: (order: number, title: string) => `第 ${order} 步，${title}`,
+    analysisGroupTitle: "需求分析",
+    analysisGroupLabel: (from: number, to: number, title: string) =>
+      `第 ${from}–${to} 步，${title}`,
   },
   network: {
     title: "协作关系",
@@ -107,6 +110,7 @@ export const COLLAB_COPY = {
   },
   analysis: {
     inputsRegion: "分析输入与大纲",
+    phaseLabel: "需求分析阶段",
     specRegion: "结构化需求规格",
     reviewRegion: "协同评审",
     inputsTitle: "调研输入与规格大纲",

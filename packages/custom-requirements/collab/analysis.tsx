@@ -12,6 +12,7 @@ import { ChatPanel } from "./side-panel";
 import {
   analysisGateChecklist,
   filterSpecItems,
+  isAnalysisStep,
   specFilterCounts,
   specOutlineCounts,
   specTraceability,
@@ -22,6 +23,9 @@ import {
   type SpecItemStatus,
   type SpecPriority,
 } from "./analysis-brief";
+import { isStepUnlocked, stepsInOrder } from "./config";
+import { STATUS_META } from "./network";
+import { stationCards } from "./projection";
 import type { CollabGraph } from "./contract";
 import type { Gatekeeper } from "./materials";
 import type { ResearchBrief } from "./research-brief";
@@ -512,6 +516,73 @@ function UedSlot({
 }
 
 /**
+ * The sub-stations folded into the shared analysis workspace: 产品分析,
+ * PRD 定稿 and UED 设计. Each keeps its own step and gate; the tabs only
+ * switch which one the workspace shows.
+ */
+function AnalysisPhaseTabs({
+  state,
+  graph,
+  dispatch,
+}: {
+  state: WorkbenchState;
+  graph: CollabGraph;
+  dispatch: (action: WorkbenchAction) => void;
+}) {
+  const copy = COLLAB_COPY.analysis;
+  const chainCopy = COLLAB_COPY.chain;
+  const steps = useMemo(() => stepsInOrder(state.config).filter(isAnalysisStep), [state.config]);
+  const cards = useMemo(() => stationCards(state.config, graph), [state.config, graph]);
+  const selectedStepId = state.selection?.kind === "step" ? state.selection.id : "";
+  if (steps.length <= 1) return null;
+  return (
+    <nav
+      aria-label={copy.phaseLabel}
+      className="flex shrink-0 flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-1"
+    >
+      {steps.map((step) => {
+        const card = cards.find((candidate) => candidate.stepId === step.id);
+        const status = card?.status ?? "not_started";
+        const meta = STATUS_META[status];
+        const locked =
+          status === "not_started" &&
+          !isStepUnlocked(state.config, step.id, state.position.approvedGates);
+        const label = locked
+          ? chainCopy.locked
+          : status === "waiting_human"
+            ? card?.gateReady
+              ? chainCopy.gateWaiting
+              : chainCopy.stepWaiting
+            : meta.label;
+        const selected = step.id === selectedStepId;
+        const current = step.id === state.position.currentStep;
+        return (
+          <button
+            key={step.id}
+            type="button"
+            aria-pressed={selected}
+            aria-current={current ? "step" : undefined}
+            onClick={() => dispatch({ type: "select", selection: { kind: "step", id: step.id } })}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-label transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+              "hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+              selected
+                ? "bg-background font-medium text-foreground shadow-sm"
+                : "text-muted-foreground",
+            )}
+          >
+            <span>{step.title}</span>
+            <span className={cn("text-caption", locked ? "text-muted-foreground" : meta.text)}>
+              {label}
+            </span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/**
  * The product-analysis station's workspace: research inputs and spec outline
  * on the left, the parsed REQ matrix with the selected item's rules and
  * acceptance criteria in the middle, and the review conversation with
@@ -660,7 +731,9 @@ export function AnalysisWorkspace({
     : undefined;
 
   return (
-    <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-4 overflow-y-auto lg:grid-cols-[280px_minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)] lg:content-stretch lg:overflow-hidden">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden">
+      <AnalysisPhaseTabs state={state} graph={graph} dispatch={dispatch} />
+      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-4 overflow-y-auto lg:grid-cols-[280px_minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)] lg:content-stretch lg:overflow-hidden">
       <aside
         aria-label={copy.inputsRegion}
         className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:overflow-y-auto"
@@ -774,6 +847,7 @@ export function AnalysisWorkspace({
           messageActions={messageActions}
         />
       </aside>
+      </div>
     </div>
   );
 }

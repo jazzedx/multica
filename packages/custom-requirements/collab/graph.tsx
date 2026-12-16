@@ -69,6 +69,50 @@ function ChainMarker({ index, status, pulse }: { index: number; status: StepRunS
   );
 }
 
+function chainCardClass({
+  dim,
+  status,
+  current,
+  selected,
+}: {
+  dim: boolean;
+  status: StepRunStatus;
+  current: boolean;
+  selected: boolean;
+}): string {
+  return cn(
+    "flex w-full flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+    "hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+    dim ? "border-border bg-muted/30" : "border-border bg-card",
+    status === "waiting_human" && current && "border-amber-500/40 bg-amber-500/5",
+    (status === "running" || status === "queued") && "border-sky-500/40",
+    status === "failed" && "border-red-500/40",
+    selected &&
+      (current && status === "waiting_human"
+        ? "border-amber-500 ring-2 ring-amber-500/30"
+        : "border-primary ring-2 ring-primary/25"),
+  );
+}
+
+interface ChainGroup {
+  key: string;
+  stations: StationCard[];
+}
+
+/** Adjacent analysis stations fold into one card; other stations stay one card each. */
+function groupStations(stations: readonly StationCard[]): ChainGroup[] {
+  const groups: ChainGroup[] = [];
+  for (const station of stations) {
+    const last = groups[groups.length - 1];
+    if (station.analysis && last && last.stations.every((candidate) => candidate.analysis)) {
+      last.stations.push(station);
+    } else {
+      groups.push({ key: station.stepId, stations: [station] });
+    }
+  }
+  return groups;
+}
+
 /** The main flow as compact cards: one button per station, its gate folded in. */
 export function StepChain({
   stations,
@@ -87,7 +131,76 @@ export function StepChain({
 }) {
   return (
     <ol aria-label={COLLAB_COPY.chain.title} className="flex shrink-0 items-stretch gap-2 overflow-x-auto px-0.5 pb-1">
-      {stations.map((station) => {
+      {groupStations(stations).map((group) => {
+        if (group.stations.length > 1) {
+          const members = group.stations;
+          const currentStation = members.find((member) => member.stepId === currentId);
+          const selectedStation = members.find((member) => member.stepId === selectedId);
+          const focus =
+            selectedStation ?? currentStation ?? members.find((member) => !(lockedIds?.has(member.stepId) ?? false)) ?? members[0]!;
+          const status = currentStation?.status ?? focus.status;
+          const meta = STATUS_META[status];
+          const current = Boolean(currentStation);
+          const selected = Boolean(selectedStation);
+          const locked = members.every((member) => lockedIds?.has(member.stepId) ?? false);
+          const dim = locked || status === "not_started" || status === "unscheduled";
+          const label = locked
+            ? COLLAB_COPY.chain.locked
+            : status === "waiting_human"
+              ? focus.gateReady
+                ? COLLAB_COPY.chain.gateWaiting
+                : COLLAB_COPY.chain.stepWaiting
+              : meta.label;
+          const first = members[0]!;
+          const last = members[members.length - 1]!;
+          return (
+            <li key={`group:${group.key}`} className="flex min-w-[150px] flex-1 shrink-0">
+              <button
+                type="button"
+                aria-current={current ? "step" : undefined}
+                aria-pressed={selected}
+                aria-label={COLLAB_COPY.chain.analysisGroupLabel(
+                  first.index,
+                  last.index,
+                  COLLAB_COPY.chain.analysisGroupTitle,
+                )}
+                onClick={() => onSelect(focus.stepId)}
+                className={chainCardClass({ dim, status, current, selected })}
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <ChainMarker index={first.index} status={status} />
+                  <span
+                    className={cn(
+                      "truncate text-label font-semibold",
+                      dim ? "text-muted-foreground" : "text-foreground",
+                    )}
+                  >
+                    {COLLAB_COPY.chain.analysisGroupTitle}
+                  </span>
+                </span>
+                <span className={cn("truncate text-caption", dim ? "text-muted-foreground" : meta.text)}>
+                  {label}
+                  {current ? `${COLLAB_COPY.dot}${COLLAB_COPY.chain.current}` : ""}
+                </span>
+                <span className="flex min-w-0 flex-wrap gap-x-1 text-caption text-muted-foreground">
+                  {members.map((member, index) => (
+                    <span
+                      key={member.stepId}
+                      className={cn(
+                        "min-w-0 truncate",
+                        member.stepId === focus.stepId && "font-medium text-foreground",
+                      )}
+                    >
+                      {index > 0 ? `${COLLAB_COPY.separator}` : null}
+                      {member.title}
+                    </span>
+                  ))}
+                </span>
+              </button>
+            </li>
+          );
+        }
+        const station = group.stations[0]!;
         const status = station.status;
         const meta = STATUS_META[status];
         const current = station.stepId === currentId;
@@ -109,18 +222,7 @@ export function StepChain({
               aria-pressed={selected}
               aria-label={COLLAB_COPY.chain.stepLabel(station.index, station.title)}
               onClick={() => onSelect(station.stepId)}
-              className={cn(
-                "flex w-full flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
-                "hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                dim ? "border-border bg-muted/30" : "border-border bg-card",
-                status === "waiting_human" && current && "border-amber-500/40 bg-amber-500/5",
-                (status === "running" || status === "queued") && "border-sky-500/40",
-                status === "failed" && "border-red-500/40",
-                selected &&
-                  (current && status === "waiting_human"
-                    ? "border-amber-500 ring-2 ring-amber-500/30"
-                    : "border-primary ring-2 ring-primary/25"),
-              )}
+              className={chainCardClass({ dim, status, current, selected })}
             >
               <span className="flex min-w-0 items-center gap-1.5">
                 <ChainMarker index={station.index} status={status} />
