@@ -8,10 +8,12 @@ import {
   ExperienceFeedbackListItemSchema,
   ExperienceFeedbackListResponseSchema,
   ExperienceFeedbackSummarySchema,
+  ExperienceFeedbackTransitionSchema,
   type ExperienceFeedbackComment,
   type ExperienceFeedbackDetail,
   type ExperienceFeedbackListItem,
   type ExperienceFeedbackSummary,
+  type ExperienceFeedbackTransition,
 } from "./types";
 
 export const experienceFeedbackKeys = {
@@ -66,7 +68,7 @@ export function parseExperienceFeedbackList(raw: unknown): {
   }, { endpoint: "GET /api/workspaces/:id/experience-feedback" });
   const items: ExperienceFeedbackListItem[] = [];
   for (const item of envelope.items) {
-    const row = parseWithFallback(item, ExperienceFeedbackListItemSchema, null, {
+    const row = parseExperienceFeedbackListItem(item, {
       endpoint: "GET /api/workspaces/:id/experience-feedback#item",
     });
     if (row) items.push(row);
@@ -77,6 +79,35 @@ export function parseExperienceFeedbackList(raw: unknown): {
     page: envelope.page,
     page_size: envelope.page_size,
   };
+}
+
+/**
+ * Parses one feedback row, including the per-row workflow options the list's
+ * status column offers. A malformed option drops that option only — an
+ * unparsable row still drops the row.
+ */
+export function parseExperienceFeedbackListItem(
+  raw: unknown,
+  context: { endpoint: string },
+): ExperienceFeedbackListItem | null {
+  const row = parseWithFallback<z.infer<typeof ExperienceFeedbackListItemSchema> | null>(
+    raw,
+    ExperienceFeedbackListItemSchema,
+    null,
+    context,
+  );
+  if (!row) return null;
+  const transitions: ExperienceFeedbackTransition[] = [];
+  for (const rawTransition of row.transitions) {
+    const parsed = parseWithFallback<ExperienceFeedbackTransition | null>(
+      rawTransition,
+      ExperienceFeedbackTransitionSchema,
+      null,
+      context,
+    );
+    if (parsed) transitions.push(parsed);
+  }
+  return { ...row, transitions };
 }
 
 export function parseExperienceFeedbackSummary(raw: unknown): ExperienceFeedbackSummary {
@@ -90,10 +121,10 @@ export function parseExperienceFeedbackSummary(raw: unknown): ExperienceFeedback
 }
 
 export function parseExperienceFeedbackDetail(raw: unknown): ExperienceFeedbackDetail | null {
-  const item = parseWithFallback(raw, ExperienceFeedbackListItemSchema, {} as ExperienceFeedbackListItem, {
+  const item = parseExperienceFeedbackListItem(raw, {
     endpoint: "GET /api/workspaces/:id/experience-feedback/:ref",
   });
-  if (!item.id || !item.display_id) return null;
+  if (!item || !item.id || !item.display_id) return null;
   const envelope = parseWithFallback(
     raw,
     z.object({ body: z.string().catch(""), events: z.array(z.unknown()).catch([]) }),
@@ -107,8 +138,7 @@ export function parseExperienceFeedbackDetail(raw: unknown): ExperienceFeedbackD
     });
     if (row) events.push(row);
   }
-  const detail: ExperienceFeedbackDetail = { ...item, body: envelope.body, events };
-  return detail;
+  return { ...item, body: envelope.body, events };
 }
 
 export function parseExperienceFeedbackComments(raw: unknown): ExperienceFeedbackComment[] {

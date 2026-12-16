@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import {
@@ -9,22 +9,40 @@ import {
   experienceFeedbackKeys,
 } from "@multica/core/experience-feedback/queries";
 import { useFeedbackSceneCatalog } from "./feedback-scene-catalog";
-import { Sheet, SheetContent } from "@multica/ui/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@multica/ui/components/ui/dialog";
 import { Button } from "@multica/ui/components/ui/button";
-import { Textarea } from "@multica/ui/components/ui/textarea";
+import { Input } from "@multica/ui/components/ui/input";
 import { IconButton } from "@multica/ui/components/common/icon-button";
-import { X } from "@multica/ui/icons";
+import { Pencil, X } from "@multica/ui/icons";
 import { toast } from "sonner";
+import { ReadonlyContent } from "../editor";
+import { RelativeTime } from "../common/relative-time";
 import { FeedbackTypeTag } from "./feedback-type-tag";
 import { FeedbackStatusBadge } from "./feedback-status-badge";
+import { FeedbackWorkflowDiagram } from "./feedback-workflow-diagram";
 import { FeedbackEventTimeline } from "./feedback-event-timeline";
 import { FeedbackCommentThread } from "./feedback-comment-thread";
 import { FeedbackCommentComposer } from "./feedback-comment-composer";
 import { FeedbackAcceptAssign } from "./feedback-accept-assign";
 import { FeedbackVerifyPassConfirmDialog } from "./feedback-verify-pass-confirm";
+import { FeedbackRichEditorField } from "./feedback-rich-editor-field";
+import { FeedbackRichTextField } from "./feedback-rich-text-field";
+import { experienceFeedbackStatusLabel } from "./feedback-labels";
 
-const SECTION_TITLE = "mb-2.5 text-label font-semibold text-muted-foreground";
+const SECTION_TITLE = "mb-2 text-label font-semibold text-muted-foreground";
 
+type DetailTab = "detail" | "workflow" | "comments" | "activity";
+
+/**
+ * 反馈详情 as a floating modal (Ones' issue popup shape) rather than the old
+ * side sheet: the body is the point of the modal, so it gets the full width
+ * and is edited in place with the rich-text editor.
+ */
 export function FeedbackDetailSheet({
   workspaceId,
   refId,
@@ -44,17 +62,32 @@ export function FeedbackDetailSheet({
     ...experienceFeedbackCommentsOptions(workspaceId, refId ?? ""),
     enabled: open && !!workspaceId && !!refId,
   });
+
+  const [tab, setTab] = useState<DetailTab>("detail");
   const [comment, setComment] = useState("");
   const [verifyNote, setVerifyNote] = useState("");
   const [verifyPassConfirmOpen, setVerifyPassConfirmOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draftTitle, setDraftTitle] = useState("");
+  const [draftBody, setDraftBody] = useState("");
+  const editorKeyRef = useRef(0);
 
-  const invalidateAll = async () => {
+  const detail = detailQuery.data;
+
+  useEffect(() => {
+    setTab("detail");
+    setEditing(false);
+    setVerifyNote("");
+  }, [refId]);
+
+  const invalidateAll = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: experienceFeedbackKeys.all(workspaceId) });
-  };
+  }, [queryClient, workspaceId]);
 
   const transitionMutation = useMutation({
     mutationFn: (body: {
       action: string;
+      to_status?: string;
       note?: string;
       handler_type?: string;
       handler_id?: string;
@@ -69,6 +102,22 @@ export function FeedbackDetailSheet({
     onError: () => toast.error("操作失败"),
   });
 
+  const saveMutation = useMutation({
+    mutationFn: () =>
+      api.updateExperienceFeedback(workspaceId, refId!, {
+        title: draftTitle.trim(),
+        body: draftBody.trim(),
+        scene_key: detail?.scene_key ?? "feedback.hub",
+      }),
+    onSuccess: async () => {
+      await invalidateAll();
+      await detailQuery.refetch();
+      setEditing(false);
+      toast.success("已保存");
+    },
+    onError: () => toast.error("保存失败"),
+  });
+
   const commentMutation = useMutation({
     mutationFn: () => api.createExperienceFeedbackComment(workspaceId, refId!, comment.trim()),
     onSuccess: async () => {
@@ -80,167 +129,312 @@ export function FeedbackDetailSheet({
   });
 
   const { labelFor: sceneLabel, sceneLineFor } = useFeedbackSceneCatalog();
-  const detail = detailQuery.data;
-  const showOps =
-    detail &&
-    ((detail.status === "pending" && detail.permissions.can_accept) ||
-      (detail.status === "accepted" && detail.permissions.can_accept) ||
-      detail.status === "in_progress");
+  const canEdit = !!detail?.permissions.can_edit;
+
+  const startEditing = () => {
+    if (!detail) return;
+    setDraftTitle(detail.title);
+    setDraftBody(detail.body);
+    editorKeyRef.current += 1;
+    setEditing(true);
+  };
+
+  const transitions = detail?.transitions ?? [];
+  const showOps = !!detail && transitions.length > 0;
+
+  const tabs = useMemo(() => {
+    if (!detail) return [] as { key: DetailTab; label: string }[];
+    return [
+      { key: "detail", label: "详情" },
+      { key: "workflow", label: "流程" },
+      {
+        key: "comments",
+        label: `评论${commentsQuery.data?.length ? ` ${commentsQuery.data.length}` : ""}`,
+      },
+      { key: "activity", label: "动态" },
+    ] as { key: DetailTab; label: string }[];
+  }, [detail, commentsQuery.data]);
 
   return (
-    <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
-      <SheetContent
-        side="right"
-        showCloseButton={false}
-        className="flex flex-col gap-0 overflow-hidden p-0 data-[side=right]:w-[40vw] data-[side=right]:max-w-[40vw] data-[side=right]:sm:max-w-[40vw]"
-      >
+    <Dialog
+      open={open}
+      onOpenChange={(next) => !next && onClose()}
+      disablePointerDismissal
+    >
+      <DialogContent className="flex max-h-[min(92vh,54rem)] flex-col gap-0 p-0 sm:max-w-4xl">
         {detailQuery.isLoading || !detail ? (
           <div className="p-6 text-caption text-muted-foreground">加载中…</div>
         ) : (
           <>
-            <header className="shrink-0 rounded-bl-page border-b border-border bg-surface px-5 py-4">
-              <div className="flex items-start gap-2">
+            <DialogHeader className="shrink-0 gap-0 border-b border-border px-5 pb-3 pt-4">
+              <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="mb-1.5 font-mono text-[11px] text-faint-foreground">{detail.display_id}</p>
-                  <h2 className="text-title-sm font-semibold tracking-tight">{detail.title}</h2>
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                    <FeedbackStatusBadge status={detail.status} typeKey={detail.type_key} />
+                  <div className="mb-1 flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[11px] text-faint-foreground">{detail.display_id}</span>
                     <FeedbackTypeTag typeKey={detail.type_key} />
-                    <span className="text-caption text-muted-foreground" title={sceneLineFor(detail.scene_key)}>
-                      {sceneLabel(detail.scene_key)}
+                    <FeedbackStatusBadge status={detail.status} typeKey={detail.type_key} />
+                    {detail.linked_issue?.identifier ? (
+                      <span className="font-mono text-[11px] text-info">{detail.linked_issue.identifier}</span>
+                    ) : null}
+                  </div>
+                  {editing ? (
+                    <Input
+                      value={draftTitle}
+                      onChange={(e) => setDraftTitle(e.target.value)}
+                      maxLength={500}
+                      className="h-9 text-title-sm font-semibold"
+                      aria-label="反馈标题"
+                    />
+                  ) : (
+                    <DialogTitle className="text-title-sm font-semibold tracking-tight">
+                      {detail.title}
+                    </DialogTitle>
+                  )}
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
+                    <span title={sceneLineFor(detail.scene_key)}>{sceneLabel(detail.scene_key)}</span>
+                    <span>
+                      提交人 {detail.reporter.name?.trim() || "—"}
+                      <RelativeTime value={detail.updated_at} className="ml-1 text-faint-foreground" />
                     </span>
+                    {detail.handler?.name?.trim() ? (
+                      <span>处理人 {detail.handler.name}</span>
+                    ) : null}
                   </div>
                 </div>
-                <IconButton label="关闭" onClick={onClose} className="shrink-0">
-                  <X className="size-4" />
-                </IconButton>
-              </div>
-            </header>
-
-            {showOps ? (
-              <section className="shrink-0 border-b border-border bg-page-canvas px-[18px] py-3">
-                <h3 className={SECTION_TITLE}>处理操作</h3>
-                <div className="flex flex-wrap gap-1.5">
-                  {detail.permissions.can_accept && detail.status === "pending" ? (
-                    <Button
-                      size="sm"
-                      className="h-7"
-                      disabled={transitionMutation.isPending}
-                      onClick={() => transitionMutation.mutate({ action: "accept" })}
-                    >
-                      接纳
-                    </Button>
+                <div className="flex shrink-0 items-center gap-1">
+                  {canEdit && !editing ? (
+                    <IconButton label="编辑" onClick={startEditing}>
+                      <Pencil className="size-4" />
+                    </IconButton>
                   ) : null}
-                  {detail.permissions.can_accept &&
-                  (detail.status === "accepted" || detail.status === "in_progress") ? (
-                    <FeedbackAcceptAssign
-                      disabled={transitionMutation.isPending}
-                      onAssign={({ type, id }) =>
-                        transitionMutation.mutate({
-                          action: "set_handler",
-                          handler_type: type,
-                          handler_id: id,
-                        })
-                      }
-                    />
-                  ) : null}
-                  {detail.status === "pending" && detail.permissions.can_accept ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7"
-                      disabled={transitionMutation.isPending}
-                      onClick={() => transitionMutation.mutate({ action: "decline" })}
-                    >
-                      未接纳
-                    </Button>
-                  ) : null}
-                  {detail.status === "accepted" ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7"
-                      disabled={transitionMutation.isPending}
-                      onClick={() => transitionMutation.mutate({ action: "start_progress" })}
-                    >
-                      开始处理
-                    </Button>
-                  ) : null}
-                  {detail.status === "in_progress" && detail.permissions.can_accept ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7"
-                      disabled={transitionMutation.isPending}
-                      onClick={() => transitionMutation.mutate({ action: "request_verification" })}
-                    >
-                      提请验证
-                    </Button>
-                  ) : null}
+                  <IconButton label="关闭" onClick={onClose}>
+                    <X className="size-4" />
+                  </IconButton>
                 </div>
-              </section>
-            ) : null}
+              </div>
+              <nav className="mt-3 flex items-center gap-1" aria-label="详情分组">
+                {tabs.map((entry) => (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    aria-current={tab === entry.key ? "page" : undefined}
+                    onClick={() => setTab(entry.key)}
+                    className={
+                      tab === entry.key
+                        ? "rounded-md bg-surface-selected px-2 py-1 text-caption font-semibold text-foreground"
+                        : "rounded-md px-2 py-1 text-caption text-muted-foreground hover:bg-surface-hover"
+                    }
+                  >
+                    {entry.label}
+                  </button>
+                ))}
+              </nav>
+            </DialogHeader>
 
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-                <h3 className={SECTION_TITLE}>流程状态与流转</h3>
-                <FeedbackEventTimeline events={detail.events} typeKey={detail.type_key} />
+                {tab === "detail" ? (
+                  <section aria-label="描述">
+                    {editing ? (
+                      <div className="flex flex-col gap-2">
+                        <FeedbackRichEditorField
+                          key={editorKeyRef.current}
+                          value={draftBody}
+                          onChange={setDraftBody}
+                          placeholder="描述操作路径与期望行为…"
+                          ariaLabel="反馈说明"
+                          className="min-h-56"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setEditing(false)}
+                            disabled={saveMutation.isPending}
+                          >
+                            取消
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => saveMutation.mutate()}
+                            disabled={saveMutation.isPending || !draftTitle.trim()}
+                          >
+                            {saveMutation.isPending ? "保存中…" : "保存"}
+                          </Button>
+                        </div>
+                      </div>
+                    ) : detail.body.trim() ? (
+                      <div className="text-body">
+                        <ReadonlyContent content={detail.body} />
+                      </div>
+                    ) : (
+                      <p className="text-caption text-muted-foreground">暂无详细说明</p>
+                    )}
 
-                {detail.status === "awaiting_verification" && detail.permissions.can_verify ? (
-                  <div className="mt-4 rounded-lg border border-border bg-surface p-3.5">
-                    <h4 className="mb-2 text-body-sm font-semibold">修复已部署，请你验证</h4>
-                    <p className="mb-2.5 text-body-sm text-muted-foreground">
-                      验证通过 → 已关闭（说明可选）；仍未解决须说明或附图（与评论同款）→ 回到进行中。
-                    </p>
-                    <div className="mb-2.5 flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        disabled={transitionMutation.isPending}
-                        onClick={() => setVerifyPassConfirmOpen(true)}
-                      >
-                        通过
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={transitionMutation.isPending || !verifyNote.trim()}
-                        onClick={() =>
-                          transitionMutation.mutate({ action: "verify_reject", note: verifyNote.trim() })
-                        }
-                      >
-                        仍未解决
-                      </Button>
-                    </div>
-                    <Textarea
-                      value={verifyNote}
-                      onChange={(e) => setVerifyNote(e.target.value)}
-                      rows={3}
-                      placeholder="打回时必填：文字说明和/或图片…"
-                      aria-label="验证打回说明"
-                      className="rounded-lg"
-                    />
-                  </div>
+                    {showOps ? (
+                      <div className="mt-5 border-t border-border pt-3">
+                        <h3 className={SECTION_TITLE}>处理操作</h3>
+                        <div className="flex flex-wrap gap-1.5">
+                          {detail.permissions.can_accept && detail.status === "pending" ? (
+                            <Button
+                              size="sm"
+                              className="h-7"
+                              disabled={transitionMutation.isPending}
+                              onClick={() => transitionMutation.mutate({ action: "accept" })}
+                            >
+                              接纳
+                            </Button>
+                          ) : null}
+                          {detail.permissions.can_accept && detail.status === "pending" ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7"
+                              disabled={transitionMutation.isPending}
+                              onClick={() => transitionMutation.mutate({ action: "decline" })}
+                            >
+                              未接纳
+                            </Button>
+                          ) : null}
+                          {detail.permissions.can_accept &&
+                          (detail.status === "accepted" || detail.status === "in_progress") ? (
+                            <FeedbackAcceptAssign
+                              disabled={transitionMutation.isPending}
+                              onAssign={({ type, id }) =>
+                                transitionMutation.mutate({
+                                  action: "set_handler",
+                                  handler_type: type,
+                                  handler_id: id,
+                                })
+                              }
+                            />
+                          ) : null}
+                          {detail.transitions
+                            .filter((tr) => tr.action !== "accept" && tr.action !== "decline")
+                            .map((tr) => (
+                              <Button
+                                key={tr.to_status}
+                                size="sm"
+                                variant={tr.action === "verify_reject" ? "outline" : "default"}
+                                className="h-7"
+                                disabled={transitionMutation.isPending}
+                                onClick={() => {
+                                  if (tr.action === "verify_reject") {
+                                    setTab("comments");
+                                    return;
+                                  }
+                                  if (tr.action === "verify_pass") {
+                                    setVerifyPassConfirmOpen(true);
+                                    return;
+                                  }
+                                  transitionMutation.mutate({
+                                    action: tr.action,
+                                    to_status: tr.to_status,
+                                  });
+                                }}
+                              >
+                                {tr.action === "verify_pass"
+                                  ? "验证通过"
+                                  : tr.action === "verify_reject"
+                                    ? "仍未解决"
+                                    : experienceFeedbackStatusLabel(tr.to_status, detail.type_key)}
+                              </Button>
+                            ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </section>
                 ) : null}
 
-                <section className="mt-5 border-t border-border pt-4" aria-label="评论">
-                  <h3 className={SECTION_TITLE}>评论</h3>
-                  <FeedbackCommentThread
-                    comments={commentsQuery.data ?? []}
-                    reporterUserId={detail.reporter.id}
-                  />
-                </section>
+                {tab === "workflow" ? (
+                  <section aria-label="流程状态与流转">
+                    <h3 className={SECTION_TITLE}>状态流程图</h3>
+                    <FeedbackWorkflowDiagram
+                      row={detail}
+                      pending={transitionMutation.isPending}
+                      onTransitionStatus={(choice) => {
+                        if (choice.action === "verify_pass") {
+                          setVerifyPassConfirmOpen(true);
+                          return;
+                        }
+                        transitionMutation.mutate({ action: choice.action });
+                      }}
+                    />
+                    <h3 className={`${SECTION_TITLE} mt-5`}>流转记录</h3>
+                    <FeedbackEventTimeline events={detail.events} typeKey={detail.type_key} />
+                  </section>
+                ) : null}
+
+                {tab === "comments" ? (
+                  <section aria-label="评论">
+                    {detail.status === "awaiting_verification" && detail.permissions.can_verify ? (
+                      <div className="mb-4 rounded-lg border border-border bg-surface p-3.5">
+                        <h4 className="mb-2 text-body-sm font-semibold">修复已部署，请你验证</h4>
+                        <p className="mb-2.5 text-body-sm text-muted-foreground">
+                          验证通过 → {experienceFeedbackStatusLabel("closed", detail.type_key)}（说明可选）；
+                          仍未解决须说明或附图（与评论同款）→ 回到
+                          {experienceFeedbackStatusLabel("in_progress", detail.type_key)}。
+                        </p>
+                        <div className="mb-2.5 flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            disabled={transitionMutation.isPending}
+                            onClick={() => setVerifyPassConfirmOpen(true)}
+                          >
+                            通过
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={transitionMutation.isPending || !verifyNote.trim()}
+                            onClick={() =>
+                              transitionMutation.mutate({
+                                action: "verify_reject",
+                                note: verifyNote.trim(),
+                              })
+                            }
+                          >
+                            仍未解决
+                          </Button>
+                        </div>
+                        <FeedbackRichTextField
+                          id="feedback-verify-note"
+                          value={verifyNote}
+                          onChange={setVerifyNote}
+                          placeholder="打回时必填：文字说明和/或图片…"
+                          rows={3}
+                          aria-label="验证打回说明"
+                        />
+                      </div>
+                    ) : null}
+                    <FeedbackCommentThread
+                      comments={commentsQuery.data ?? []}
+                      reporterUserId={detail.reporter.id}
+                    />
+                  </section>
+                ) : null}
+
+                {tab === "activity" ? (
+                  <section aria-label="动态">
+                    <FeedbackEventTimeline events={detail.events} typeKey={detail.type_key} />
+                  </section>
+                ) : null}
               </div>
 
-              <FeedbackCommentComposer
-                value={comment}
-                onChange={setComment}
-                pending={commentMutation.isPending}
-                onSubmit={() => commentMutation.mutate()}
-              />
+              {tab === "comments" ? (
+                <FeedbackCommentComposer
+                  value={comment}
+                  onChange={setComment}
+                  pending={commentMutation.isPending}
+                  onSubmit={() => commentMutation.mutate()}
+                />
+              ) : null}
             </div>
           </>
         )}
-      </SheetContent>
+      </DialogContent>
       {detail ? (
         <FeedbackVerifyPassConfirmDialog
           target={{ display_id: detail.display_id, type_key: detail.type_key }}
@@ -250,6 +444,7 @@ export function FeedbackDetailSheet({
           pending={transitionMutation.isPending}
         />
       ) : null}
-    </Sheet>
+    </Dialog>
   );
 }
+

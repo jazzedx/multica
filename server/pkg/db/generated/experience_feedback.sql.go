@@ -219,6 +219,21 @@ func (q *Queries) CreateExperienceFeedbackEvent(ctx context.Context, arg CreateE
 	return i, err
 }
 
+const deleteExperienceFeedback = `-- name: DeleteExperienceFeedback :exec
+DELETE FROM experience_feedback
+WHERE workspace_id = $1 AND id = $2
+`
+
+type DeleteExperienceFeedbackParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) DeleteExperienceFeedback(ctx context.Context, arg DeleteExperienceFeedbackParams) error {
+	_, err := q.db.Exec(ctx, deleteExperienceFeedback, arg.WorkspaceID, arg.ID)
+	return err
+}
+
 const deleteExperienceFeedbackByWorkspace = `-- name: DeleteExperienceFeedbackByWorkspace :exec
 DELETE FROM experience_feedback_comment
 WHERE workspace_id = $1
@@ -229,6 +244,21 @@ func (q *Queries) DeleteExperienceFeedbackByWorkspace(ctx context.Context, works
 	return err
 }
 
+const deleteExperienceFeedbackCommentsByFeedback = `-- name: DeleteExperienceFeedbackCommentsByFeedback :exec
+DELETE FROM experience_feedback_comment
+WHERE workspace_id = $1 AND feedback_id = $2
+`
+
+type DeleteExperienceFeedbackCommentsByFeedbackParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	FeedbackID  pgtype.UUID `json:"feedback_id"`
+}
+
+func (q *Queries) DeleteExperienceFeedbackCommentsByFeedback(ctx context.Context, arg DeleteExperienceFeedbackCommentsByFeedbackParams) error {
+	_, err := q.db.Exec(ctx, deleteExperienceFeedbackCommentsByFeedback, arg.WorkspaceID, arg.FeedbackID)
+	return err
+}
+
 const deleteExperienceFeedbackCountersByWorkspace = `-- name: DeleteExperienceFeedbackCountersByWorkspace :exec
 DELETE FROM experience_feedback_counter
 WHERE workspace_id = $1
@@ -236,6 +266,21 @@ WHERE workspace_id = $1
 
 func (q *Queries) DeleteExperienceFeedbackCountersByWorkspace(ctx context.Context, workspaceID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, deleteExperienceFeedbackCountersByWorkspace, workspaceID)
+	return err
+}
+
+const deleteExperienceFeedbackEventsByFeedback = `-- name: DeleteExperienceFeedbackEventsByFeedback :exec
+DELETE FROM experience_feedback_event
+WHERE workspace_id = $1 AND feedback_id = $2
+`
+
+type DeleteExperienceFeedbackEventsByFeedbackParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	FeedbackID  pgtype.UUID `json:"feedback_id"`
+}
+
+func (q *Queries) DeleteExperienceFeedbackEventsByFeedback(ctx context.Context, arg DeleteExperienceFeedbackEventsByFeedbackParams) error {
+	_, err := q.db.Exec(ctx, deleteExperienceFeedbackEventsByFeedback, arg.WorkspaceID, arg.FeedbackID)
 	return err
 }
 
@@ -385,66 +430,6 @@ func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperience
 		return nil, err
 	}
 	defer rows.Close()
-	return scanExperienceFeedbackRows(rows)
-}
-
-const listExperienceFeedbackWorkflowOrder = `-- name: ListExperienceFeedbackWorkflowOrder :many
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at
-FROM experience_feedback
-WHERE workspace_id = $1
-  AND ($2::text IS NULL OR type_key = $2)
-  AND ($3::uuid IS NULL OR reporter_user_id = $3)
-  AND (
-    cardinality($4::text[]) = 0
-    OR status = ANY ($4::text[])
-  )
-  AND ($5::text IS NULL OR title ILIKE $5)
-ORDER BY
-  CASE status
-    WHEN 'pending' THEN 1
-    WHEN 'accepted' THEN 2
-    WHEN 'in_progress' THEN 3
-    WHEN 'awaiting_verification' THEN 4
-    WHEN 'closed' THEN 5
-    WHEN 'declined' THEN 6
-    ELSE 99
-  END,
-  updated_at DESC
-LIMIT $7 OFFSET $6
-`
-
-type ListExperienceFeedbackWorkflowOrderParams struct {
-	WorkspaceID    pgtype.UUID `json:"workspace_id"`
-	TypeKey        pgtype.Text `json:"type_key"`
-	ReporterUserID pgtype.UUID `json:"reporter_user_id"`
-	StatusIn       []string    `json:"status_in"`
-	TitleIlike     pgtype.Text `json:"title_ilike"`
-	PageOffset     int32       `json:"page_offset"`
-	PageLimit      int32       `json:"page_limit"`
-}
-
-func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg ListExperienceFeedbackWorkflowOrderParams) ([]ExperienceFeedback, error) {
-	rows, err := q.db.Query(ctx, listExperienceFeedbackWorkflowOrder,
-		arg.WorkspaceID,
-		arg.TypeKey,
-		arg.ReporterUserID,
-		arg.StatusIn,
-		arg.TitleIlike,
-		arg.PageOffset,
-		arg.PageLimit,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	return scanExperienceFeedbackRows(rows)
-}
-
-func scanExperienceFeedbackRows(rows interface {
-	Next() bool
-	Scan(dest ...any) error
-	Err() error
-}) ([]ExperienceFeedback, error) {
 	items := []ExperienceFeedback{}
 	for rows.Next() {
 		var i ExperienceFeedback
@@ -559,6 +544,84 @@ func (q *Queries) ListExperienceFeedbackEvents(ctx context.Context, arg ListExpe
 	return items, nil
 }
 
+const listExperienceFeedbackWorkflowOrder = `-- name: ListExperienceFeedbackWorkflowOrder :many
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at
+FROM experience_feedback
+WHERE workspace_id = $1
+  AND ($2::text IS NULL OR type_key = $2)
+  AND ($3::uuid IS NULL OR reporter_user_id = $3)
+  AND (
+    cardinality($4::text[]) = 0
+    OR status = ANY ($4::text[])
+  )
+  AND ($5::text IS NULL OR title ILIKE $5)
+ORDER BY
+  CASE status
+    WHEN 'pending' THEN 1
+    WHEN 'accepted' THEN 2
+    WHEN 'in_progress' THEN 3
+    WHEN 'awaiting_verification' THEN 4
+    WHEN 'closed' THEN 5
+    WHEN 'declined' THEN 6
+    ELSE 99
+  END,
+  updated_at DESC
+LIMIT $7 OFFSET $6
+`
+
+type ListExperienceFeedbackWorkflowOrderParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	TypeKey        pgtype.Text `json:"type_key"`
+	ReporterUserID pgtype.UUID `json:"reporter_user_id"`
+	StatusIn       []string    `json:"status_in"`
+	TitleIlike     pgtype.Text `json:"title_ilike"`
+	PageOffset     int32       `json:"page_offset"`
+	PageLimit      int32       `json:"page_limit"`
+}
+
+func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg ListExperienceFeedbackWorkflowOrderParams) ([]ExperienceFeedback, error) {
+	rows, err := q.db.Query(ctx, listExperienceFeedbackWorkflowOrder,
+		arg.WorkspaceID,
+		arg.TypeKey,
+		arg.ReporterUserID,
+		arg.StatusIn,
+		arg.TitleIlike,
+		arg.PageOffset,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExperienceFeedback{}
+	for rows.Next() {
+		var i ExperienceFeedback
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.TypeKey,
+			&i.Number,
+			&i.Title,
+			&i.Body,
+			&i.SceneKey,
+			&i.Status,
+			&i.ReporterUserID,
+			&i.HandlerType,
+			&i.HandlerID,
+			&i.LinkedIssueID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateExperienceFeedbackAccepted = `-- name: UpdateExperienceFeedbackAccepted :one
 UPDATE experience_feedback
 SET status = 'accepted',
@@ -585,6 +648,52 @@ func (q *Queries) UpdateExperienceFeedbackAccepted(ctx context.Context, arg Upda
 		arg.HandlerType,
 		arg.HandlerID,
 		arg.LinkedIssueID,
+	)
+	var i ExperienceFeedback
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.TypeKey,
+		&i.Number,
+		&i.Title,
+		&i.Body,
+		&i.SceneKey,
+		&i.Status,
+		&i.ReporterUserID,
+		&i.HandlerType,
+		&i.HandlerID,
+		&i.LinkedIssueID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateExperienceFeedbackContent = `-- name: UpdateExperienceFeedbackContent :one
+UPDATE experience_feedback
+SET title = $3,
+    body = $4,
+    scene_key = $5,
+    updated_at = now()
+WHERE workspace_id = $1 AND id = $2
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at
+`
+
+type UpdateExperienceFeedbackContentParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+	Title       string      `json:"title"`
+	Body        string      `json:"body"`
+	SceneKey    string      `json:"scene_key"`
+}
+
+func (q *Queries) UpdateExperienceFeedbackContent(ctx context.Context, arg UpdateExperienceFeedbackContentParams) (ExperienceFeedback, error) {
+	row := q.db.QueryRow(ctx, updateExperienceFeedbackContent,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.Title,
+		arg.Body,
+		arg.SceneKey,
 	)
 	var i ExperienceFeedback
 	err := row.Scan(

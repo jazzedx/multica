@@ -1,8 +1,11 @@
 package handler
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/testutil"
@@ -100,4 +103,208 @@ func TestExperienceFeedbackSummary(t *testing.T) {
 	if summary.All < 0 {
 		t.Fatalf("summary.all = %d", summary.All)
 	}
+}
+func seedExperienceFeedbackMember(t *testing.T, role string) string {
+	t.Helper()
+	ctx := context.Background()
+	email := fmt.Sprintf("vtx122-%s-%d@multica.ai", role, time.Now().UnixNano())
+	var userID string
+	if err := testPool.QueryRow(ctx,
+		`INSERT INTO "user" (name, email) VALUES ($1, $2) RETURNING id`,
+		"VTX122 "+role, email,
+	).Scan(&userID); err != nil {
+		t.Fatalf("seed member user: %v", err)
+	}
+	if _, err := testPool.Exec(ctx,
+		`INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, $3)`,
+		testWorkspaceID, userID, role,
+	); err != nil {
+		t.Fatalf("seed member row: %v", err)
+	}
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = testPool.Exec(bg, `DELETE FROM member WHERE workspace_id = $1 AND user_id = $2`, testWorkspaceID, userID)
+		_, _ = testPool.Exec(bg, `DELETE FROM "user" WHERE id = $1`, userID)
+	})
+	return userID
+}
+
+func createExperienceFeedbackForTest(t *testing.T, title string) ExperienceFeedbackListItem {
+	t.Helper()
+	withExperienceFeedbackV1(t)
+	req := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback", map[string]any{
+			"type_key":  "problem",
+			"title":     title,
+			"body":      "body",
+			"scene_key": "boards.task",
+		}), testUserID),
+		"id", testWorkspaceID,
+	)
+	var created ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, req).Want(http.StatusCreated).JSON(&created)
+	return created
+}
+
+func TestExperienceFeedbackListExposesStatusTransitions(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "Transition options")
+
+	if !created.Permissions.CanEdit || !created.Permissions.CanDelete {
+		t.Fatalf("permissions = %+v, want reporter can edit and delete", created.Permissions)
+	}
+	got := map[string]string{}
+	for _, tr := range created.Transitions {
+		got[tr.ToStatus] = tr.Action
+	}
+	if got["accepted"] != "accept" || got["declined"] != "decline" {
+		t.Fatalf("transitions = %+v, want accepted/declined from pending", created.Transitions)
+	}
+
+	listReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?page_size=50", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	var list struct {
+		Items []ExperienceFeedbackListItem `json:"items"`
+	}
+	testutil.Call(t, testHandler.ListExperienceFeedback, listReq).Want(http.StatusOK).JSON(&list)
+	if len(list.Items) == 0 || len(list.Items[0].Transitions) == 0 {
+		t.Fatalf("list item transitions = %+v, want non-empty", list.Items)
+	}
+}
+
+func TestExperienceFeedbackSetStatusWalksWorkflow(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "Set status flow")
+
+	transition := func(to string) *testutil.Response {
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+				"action":    "set_status",
+				"to_status": to,
+			}), testUserID),
+			"id", testWorkspaceID, "ref", created.DisplayID,
+		)
+		return testutil.Call(t, testHandler.TransitionExperienceFeedback, req)
+	}
+
+	var accepted ExperienceFeedbackListItem
+	transition("accepted").Want(http.StatusOK).JSON(&accepted)
+	if accepted.Status != "accepted" {
+		t.Fatalf("status = %q, want accepted", accepted.Status)
+	}
+	var inProgress ExperienceFeedbackListItem
+	transition("in_progress").Want(http.StatusOK).JSON(&inProgress)
+	if len(inProgress.Transitions) != 1 || inProgress.Transitions[0].ToStatus != "awaiting_verification" {
+		t.Fatalf("transitions = %+v, want only awaiting_verification", inProgress.Transitions)
+	}
+
+	// Declined is unreachable once accepted: the state machine rejects it.
+	transition("declined").Want(http.StatusConflict)
+	// An unknown status is rejected too.
+	transition("bogus").Want(http.StatusConflict)
+}
+
+func TestExperienceFeedbackSetStatusForbiddenForPlainMember(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "Member cannot accept")
+	memberID := seedExperienceFeedbackMember(t, "member")
+
+	req := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+			"action":    "set_status",
+			"to_status": "accepted",
+		}), memberID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusForbidden)
+
+	detailReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), memberID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	var detail ExperienceFeedbackDetailResponse
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, detailReq).Want(http.StatusOK).JSON(&detail)
+	if detail.Permissions.CanEdit || detail.Permissions.CanDelete {
+		t.Fatalf("permissions = %+v, want no edit/delete for an unrelated member", detail.Permissions)
+	}
+	if len(detail.Transitions) != 0 {
+		t.Fatalf("transitions = %+v, want none for an unrelated member", detail.Transitions)
+	}
+}
+
+func TestUpdateExperienceFeedbackContent(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "Editable title")
+
+	updateReq := withURLParams(
+		asUser(newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, map[string]any{
+			"title":     "Edited title",
+			"body":      "**rich** body",
+			"scene_key": "boards.task",
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	var updated ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, updateReq).Want(http.StatusOK).JSON(&updated)
+	if updated.Title != "Edited title" {
+		t.Fatalf("title = %q", updated.Title)
+	}
+
+	detailReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	var detail ExperienceFeedbackDetailResponse
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, detailReq).Want(http.StatusOK).JSON(&detail)
+	if detail.Body != "**rich** body" {
+		t.Fatalf("body = %q", detail.Body)
+	}
+	if len(detail.Events) < 2 {
+		t.Fatalf("events = %+v, want an edit event", detail.Events)
+	}
+
+	blankReq := withURLParams(
+		asUser(newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, map[string]any{
+			"title":     "   ",
+			"scene_key": "boards.task",
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, blankReq).Want(http.StatusBadRequest)
+
+	memberID := seedExperienceFeedbackMember(t, "member")
+	forbiddenReq := withURLParams(
+		asUser(newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, map[string]any{
+			"title":     "Hijacked",
+			"scene_key": "boards.task",
+		}), memberID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, forbiddenReq).Want(http.StatusForbidden)
+}
+
+func TestDeleteExperienceFeedback(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "Deletable feedback")
+
+	memberID := seedExperienceFeedbackMember(t, "member")
+	forbiddenReq := withURLParams(
+		asUser(newRequest(http.MethodDelete, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), memberID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.DeleteExperienceFeedbackItem, forbiddenReq).Want(http.StatusForbidden)
+
+	deleteReq := withURLParams(
+		asUser(newRequest(http.MethodDelete, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.DeleteExperienceFeedbackItem, deleteReq).Want(http.StatusNoContent)
+
+	detailReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, detailReq).Want(http.StatusNotFound)
 }

@@ -4,7 +4,25 @@ export const ExperienceFeedbackPermissionsSchema = z.object({
   can_accept: z.boolean().catch(false),
   can_handover: z.boolean().catch(false),
   can_verify: z.boolean().catch(false),
+  can_edit: z.boolean().catch(false),
+  can_delete: z.boolean().catch(false),
 });
+
+/** One status the workflow column may move this feedback to. */
+export const ExperienceFeedbackTransitionSchema = z.object({
+  to_status: z.string(),
+  action: z.string(),
+});
+
+export type ExperienceFeedbackTransition = z.infer<typeof ExperienceFeedbackTransitionSchema>;
+
+export const EXPERIENCE_FEEDBACK_EMPTY_PERMISSIONS = {
+  can_accept: false,
+  can_handover: false,
+  can_verify: false,
+  can_edit: false,
+  can_delete: false,
+};
 
 export const ExperienceFeedbackListItemSchema = z.object({
   id: z.string(),
@@ -26,14 +44,16 @@ export const ExperienceFeedbackListItemSchema = z.object({
     .object({ id: z.string(), identifier: z.string() })
     .nullable()
     .catch(null),
-  permissions: ExperienceFeedbackPermissionsSchema.catch({
-    can_accept: false,
-    can_handover: false,
-    can_verify: false,
-  }),
+  permissions: ExperienceFeedbackPermissionsSchema.catch(EXPERIENCE_FEEDBACK_EMPTY_PERMISSIONS),
+  transitions: z.array(z.unknown()).catch([]),
 });
 
-export type ExperienceFeedbackListItem = z.infer<typeof ExperienceFeedbackListItemSchema>;
+export type ExperienceFeedbackListItem = Omit<
+  z.infer<typeof ExperienceFeedbackListItemSchema>,
+  "transitions"
+> & {
+  transitions: ExperienceFeedbackTransition[];
+};
 
 export const ExperienceFeedbackListResponseSchema = z.object({
   items: z.array(z.unknown()).catch([]),
@@ -68,7 +88,7 @@ export const ExperienceFeedbackDetailSchema = ExperienceFeedbackListItemSchema.e
   events: z.array(z.unknown()).catch([]),
 });
 
-export type ExperienceFeedbackDetail = z.infer<typeof ExperienceFeedbackListItemSchema> & {
+export type ExperienceFeedbackDetail = ExperienceFeedbackListItem & {
   body: string;
   events: Array<z.infer<typeof ExperienceFeedbackEventSchema>>;
 };
