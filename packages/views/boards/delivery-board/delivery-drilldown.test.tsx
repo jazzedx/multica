@@ -31,15 +31,32 @@ vi.mock("../../issues/utils/status-label", () => ({ useStatusLabel: () => (s: st
 vi.mock("../board-issue-link", () => ({ BoardStatusIcon: () => null }));
 
 const listIssues = vi.fn();
+const listIssueWorkflows = vi.fn();
 
 import { DeliveryDrilldown } from "./delivery-drilldown";
 
 afterEach(() => {
   cleanup();
   listIssues.mockReset();
+  listIssueWorkflows.mockReset();
 });
 
 const project = { id: "p-1", title: "交付包" } as Project;
+
+// The project's workflow, in the order its steps run: `done` is followed by a
+// release step, which is what used to leave finished tasks short of 100%.
+const workflow = {
+  id: "wf-1",
+  workspace_id: "ws-1",
+  name: "Default",
+  is_default: true,
+  steps: [
+    { status_key: "todo", name: "Todo", handler: { type: "none" } },
+    { status_key: "in_progress", name: "In progress", handler: { type: "none" } },
+    { status_key: "done", name: "Done", handler: { type: "none" } },
+    { status_key: "release", name: "Release", handler: { type: "none" } },
+  ],
+};
 
 function issue(n: number): Issue {
   return { id: `i-${n}`, identifier: `MUL-${n}`, title: `task ${n}`, status: "todo" } as Issue;
@@ -50,7 +67,7 @@ function page(count: number, total: number, from = 0) {
 }
 
 function renderDrilldown() {
-  setApiInstance({ listIssues } as unknown as ApiClient);
+  setApiInstance({ listIssues, listIssueWorkflows } as unknown as ApiClient);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
@@ -58,6 +75,25 @@ function renderDrilldown() {
     </QueryClientProvider>,
   );
 }
+
+describe("delivery drill-down task progress", () => {
+  it("reads a finished task as 100% and leaves a cancelled one without progress", async () => {
+    listIssueWorkflows.mockResolvedValue({ workflows: [workflow] });
+    listIssues.mockResolvedValue({
+      issues: [
+        { id: "i-done", identifier: "MUL-1", title: "shipped", status: "done" },
+        { id: "i-cancelled", identifier: "MUL-2", title: "dropped", status: "cancelled" },
+      ],
+      total: 2,
+    });
+    renderDrilldown();
+
+    expect(await screen.findByText("100%")).toBeInTheDocument();
+    const cancelled = screen.getByRole("button", { name: /dropped/ });
+    expect(cancelled).toHaveTextContent("cancelled");
+    expect(cancelled).not.toHaveTextContent("%");
+  });
+});
 
 describe("delivery drill-down paging", () => {
   it("says how many tasks the project has and offers the rest when the first page is not all of them", async () => {

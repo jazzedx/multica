@@ -101,6 +101,30 @@ export function isProgressActive(progress: ProjectProgress | undefined): boolean
   return progress.scope > 0 && progress.percent < 100 && progress.started > 0;
 }
 
+/**
+ * How far one task has moved through its project's workflow, as a percentage.
+ *
+ * The workflow's own order is the measure, but the position of the `done` step
+ * is not the same thing as being done: a workflow may carry steps after it
+ * (a publish or archive step), which used to leave finished tasks reading 92%.
+ * A done task is 100% wherever its step sits, and a cancelled task has no
+ * progress to report at all — drawing it as complete is what made a cancelled
+ * task look finished.
+ */
+export function taskStepPercent(
+  steps: readonly { status_key: string }[],
+  issue: { status: string; status_category?: string },
+): number | null {
+  if (issue.status === "cancelled") return null;
+  if (issue.status_category === "done" || issue.status === "done") return 100;
+  if (steps.length === 0) return 0;
+  const index = steps.findIndex((step) => step.status_key === issue.status);
+  if (index < 0) return 0;
+  // An open task sitting on the last step is still open; only the done check
+  // above may reach 100.
+  return Math.min(99, Math.round(((index + 1) / steps.length) * 100));
+}
+
 /** `MM-DD → MM-DD`, or an em dash for a project with no dates at all. */
 export function formatPlanRange(start: string | null, due: string | null): string {
   const short = (value: string | null) => {
@@ -122,11 +146,21 @@ export type DeliveryViewer = { role: string; userId: string };
  * The same rule the server applies, mirrored so the row can grey out without
  * waiting for a write to be rejected. The server stays authoritative: a write
  * re-runs its own check.
+ *
+ * A project belongs to the person who created it as much as to its lead, so
+ * both may write; a guest never may.
  */
 export function canEditRow(row: DeliveryRow, viewer: DeliveryViewer): boolean {
   if (viewer.role === "guest") return false;
   if (viewer.role === "owner" || viewer.role === "admin") return true;
-  return row.project.lead_type === "member" && row.project.lead_id === viewer.userId;
+  const { project } = row;
+  return isViewerActor(project.creator_type, project.creator_id, viewer.userId) ||
+    isViewerActor(project.lead_type, project.lead_id, viewer.userId);
+}
+
+/** Only a human can be the caller, so an agent actor never matches. */
+function isViewerActor(actorType: string | null | undefined, actorId: string | null | undefined, userId: string) {
+  return actorType === "member" && !!actorId && actorId === userId;
 }
 
 export type DeliveryFilters = {

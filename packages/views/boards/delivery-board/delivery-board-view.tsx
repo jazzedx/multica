@@ -10,13 +10,7 @@ import { useCurrentMember } from "@multica/core/permissions";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@multica/ui/components/ui/select";
+import { BoardSelect } from "../board-select";
 import { Package, Search } from "@multica/ui/icons";
 import type { DeliveryRow } from "@multica/core/types";
 import { CollectionPageState } from "../../layout/collection-page";
@@ -219,28 +213,19 @@ export function DeliveryBoardView({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Select
-          items={categoryItems}
+        <BoardSelect
           value={categoryValue}
-          onValueChange={(next) => {
-            const value = String(next ?? "all");
+          options={categoryItems}
+          onChange={(next) => {
             setFilters((current) => ({
               ...current,
-              category: value === "all" ? null : value === "none" ? "" : value,
+              category: next === "all" ? null : next === "none" ? "" : next,
             }));
           }}
-        >
-          <SelectTrigger size="sm" className="w-36" aria-label={t(($) => $.delivery.category.label)}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {categoryItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          label={t(($) => $.delivery.category.short)}
+          ariaLabel={t(($) => $.delivery.category.label)}
+          className="w-44"
+        />
         <div className="relative min-w-48 flex-1 sm:max-w-72">
           <Search
             className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"

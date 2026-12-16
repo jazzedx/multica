@@ -3,17 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@multica/ui/components/ui/select";
 import { isImeComposing } from "@multica/core/utils";
 import { ApiError } from "@multica/core/api";
 import { useUpdateDeliveryPackage } from "@multica/core/delivery";
 import type { DeliveryRow } from "@multica/core/types";
+import { BoardSelect } from "../board-select";
 import { useBoardsT } from "../i18n";
 import { DELIVERY_CATEGORY_IDS } from "./delivery-model";
 
@@ -89,22 +83,13 @@ export function DeliveryInlineEdit({
         <span className="text-caption text-muted-foreground">
           {t(($) => $.delivery.columns.category)}
         </span>
-        <Select
-          items={categoryItems}
+        <BoardSelect
           value={category}
-          onValueChange={(next) => setCategory(String(next ?? ""))}
-        >
-          <SelectTrigger size="sm" className="w-40">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {categoryItems.map((item) => (
-              <SelectItem key={item.value || "none"} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          options={categoryItems}
+          onChange={setCategory}
+          ariaLabel={t(($) => $.delivery.columns.category)}
+          className="w-44"
+        />
       </label>
 
       <label className="flex min-w-48 flex-1 flex-col gap-1">

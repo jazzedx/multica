@@ -180,7 +180,7 @@ describe("DeliveryTable", () => {
   it("locks the edit action for a row the caller may not write, and never fires it", async () => {
     const { onEdit } = renderTable({ expandedId: "p-1", canEdit: () => false });
     const locked = screen.getByRole("button", {
-      name: "Only a workspace admin or the project's owner can edit these fields",
+      name: "Only a workspace admin, the project's creator or its lead can edit these fields",
     });
     expect(locked).toBeDisabled();
     expect(locked).toHaveAttribute("aria-disabled", "true");

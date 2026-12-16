@@ -608,13 +608,14 @@
       "save": "Save",
       "saving": "Saving…",
       "cancel": "Cancel",
-      "locked": "Only a workspace admin or the project's owner can edit these fields",
+      "locked": "Only a workspace admin, the project's creator or its lead can edit these fields",
       "too_long": "The deliverable and the recipient are capped at 500 characters each",
       "failed": "Could not save; try again",
-      "forbidden": "You cannot edit this project; ask its owner or a workspace admin"
+      "forbidden": "You cannot edit this project; ask its creator, its lead or a workspace admin"
     },
     "category": {
       "label": "Filter by group",
+      "short": "Group",
       "all": "All groups",
       "none": "Ungrouped",
       "pipeline": "Pipeline",
@@ -643,6 +644,7 @@
       "empty": "This project has no tasks yet",
       "caption": "The project's tasks",
       "running": "· running",
+      "step_progress": "Step {{percent}}% done",
       "loaded": "Showing {{shown}} of {{total}} tasks",
       "more": "Load more",
       "changed": "Tasks changed while loading. Refresh to see the full list.",

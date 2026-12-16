@@ -11,6 +11,7 @@ import {
   loadedIssues,
   ruleRisk,
   nearDeadline,
+  taskStepPercent,
   toneOf,
   type DeliveryCtx,
 } from "./delivery-model";
@@ -247,6 +248,10 @@ describe("canEditRow", () => {
     ...A,
     project: { ...A.project, lead_type: "member", lead_id: "u-lead" },
   };
+  const createdRow: DeliveryRow = {
+    ...A,
+    project: { ...A.project, creator_type: "member", creator_id: "u-creator" },
+  };
 
   it("lets a manager edit any row", () => {
     expect(canEditRow(leadRow, { role: "owner", userId: "u-other" })).toBe(true);
@@ -257,8 +262,18 @@ describe("canEditRow", () => {
     expect(canEditRow(leadRow, { role: "member", userId: "u-lead" })).toBe(true);
   });
 
-  it("refuses a member who is not the lead", () => {
+  it("lets the project's creator edit a row they lead nobody on", () => {
+    expect(canEditRow(createdRow, { role: "member", userId: "u-creator" })).toBe(true);
+  });
+
+  it("refuses an agent creator even when the caller's id matches", () => {
+    const agentCreated = { ...createdRow, project: { ...createdRow.project, creator_type: "agent" as const } };
+    expect(canEditRow(agentCreated, { role: "member", userId: "u-creator" })).toBe(false);
+  });
+
+  it("refuses a member who is neither the creator nor the lead", () => {
     expect(canEditRow(leadRow, { role: "member", userId: "u-other" })).toBe(false);
+    expect(canEditRow(createdRow, { role: "member", userId: "u-other" })).toBe(false);
   });
 
   it("refuses a member on a project with no lead", () => {
@@ -267,6 +282,7 @@ describe("canEditRow", () => {
 
   it("refuses a guest even as a project lead", () => {
     expect(canEditRow(leadRow, { role: "guest", userId: "u-lead" })).toBe(false);
+    expect(canEditRow(createdRow, { role: "guest", userId: "u-creator" })).toBe(false);
   });
 });
 
@@ -314,4 +330,27 @@ it("only marks open projects due on the next two calendar dates", () => {
   expect(nearDeadline(item, ctx)).toBeNull();
   item.project.status = "completed";
   expect(nearDeadline(item, ctx)).toBeNull();
+});
+
+describe("taskStepPercent", () => {
+  const steps = ["todo", "in_progress", "in_review", "done", "release"].map((status_key) => ({ status_key }));
+
+  it("reads a finished task as 100% even when the workflow has steps after done", () => {
+    expect(taskStepPercent(steps, { status: "done" })).toBe(100);
+    expect(taskStepPercent(steps, { status: "released", status_category: "done" })).toBe(100);
+  });
+
+  it("has no progress for a cancelled task, so it can never read as finished", () => {
+    expect(taskStepPercent(steps, { status: "cancelled" })).toBeNull();
+  });
+
+  it("measures an open task by the step it sits on, never 100", () => {
+    expect(taskStepPercent(steps, { status: "in_progress" })).toBe(40);
+    expect(taskStepPercent(steps, { status: "release" })).toBe(99);
+  });
+
+  it("counts a status the workflow does not define as not started", () => {
+    expect(taskStepPercent(steps, { status: "unknown" })).toBe(0);
+    expect(taskStepPercent([], { status: "todo" })).toBe(0);
+  });
 });

@@ -48,8 +48,11 @@ test("delivery shows every task, refreshes open details and never rates a cancel
     await tasks.getByRole("button", { name: "Load more" }).click();
     await expect(tasks.getByText("Showing 55 of 55 tasks")).toBeVisible();
     await expect(tasks.getByRole("listitem")).toHaveCount(55);
-    await expect(tasks.getByText(/%/)).toHaveCount(0);
     await expect(tasks.getByRole("button", { name: /Import case 1\b/ })).toContainText(/cancelled/i);
+    // A finished task reads as finished; a cancelled one has no progress to
+    // report, so it must never be drawn as complete.
+    await expect(tasks.getByRole("button", { name: /Import case 2\b/ })).toContainText("100%");
+    await expect(tasks.getByRole("button", { name: /Import case 1\b/ })).not.toContainText("%");
     await expect(tasks.getByRole("button", { name: /Import case 2\b/ })).toContainText(/done/i);
 
     // A write outside the event stream exercises the header refresh, including page two.

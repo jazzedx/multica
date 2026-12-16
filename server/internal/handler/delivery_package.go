@@ -87,10 +87,10 @@ func deliveryPackageToResponse(p db.DeliveryPackage) *DeliveryPackageResponse {
 	}
 }
 
-// canEditDelivery decides a row's writability: workspace owner/admin, or the
-// human the project is assigned to. A project led by an agent, or with no lead
-// at all, is writable by owner/admin only — the lead check is on a member the
-// caller must actually be (HLD 决策 3 / 需求收口 §2).
+// canEditDelivery decides a row's writability: workspace owner/admin, the
+// human who created the project, or the human it is assigned to. A project led
+// by an agent, with no lead at all, or created by an agent stays writable by
+// its creator and owner/admin only (HLD 决策 3 / 需求收口 §2).
 func canEditDelivery(member db.Member, project ProjectResponse) bool {
 	if projectaccess.IsGuestRole(member.Role) {
 		return false
@@ -98,8 +98,15 @@ func canEditDelivery(member db.Member, project ProjectResponse) bool {
 	if projectaccess.IsManagerRole(member.Role) {
 		return true
 	}
-	return project.LeadType != nil && *project.LeadType == "member" &&
-		project.LeadID != nil && *project.LeadID == uuidToString(member.UserID)
+	userID := uuidToString(member.UserID)
+	return isMemberActor(project.CreatorType, project.CreatorID, userID) ||
+		isMemberActor(project.LeadType, project.LeadID, userID)
+}
+
+// isMemberActor reports whether the actor is this member. An agent actor, or a
+// missing one, never matches: only a human can be the caller.
+func isMemberActor(actorType, actorID *string, userID string) bool {
+	return actorType != nil && *actorType == "member" && actorID != nil && *actorID == userID
 }
 
 // Health is read once for all visible projects. A failed read is not a zero.

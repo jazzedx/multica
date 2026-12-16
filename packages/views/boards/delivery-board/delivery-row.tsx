@@ -132,9 +132,15 @@ export function DeliveryRowGroup({
       onOpenChange={() => onToggle(project.id)}
       className="border-t border-border first:border-t-0"
     >
-      <div className={cn(deliveryGrid, "grid py-3 text-caption", expanded && "bg-brand/5")}>
+      <div
+        className={cn(
+          deliveryGrid,
+          "grid py-3 text-caption transition-colors hover:bg-surface-hover/40",
+          expanded && "bg-brand/5",
+        )}
+      >
         <CollapsibleTrigger
-          className="col-span-2 flex min-w-0 items-center gap-2 rounded-input text-left focus-visible:ring-2 focus-visible:ring-ring @2xl:col-span-1"
+          className="col-span-2 flex min-w-0 cursor-pointer items-center gap-2 rounded-input text-left focus-visible:ring-2 focus-visible:ring-ring @2xl:col-span-1"
           aria-label={t(($) => $.delivery.columns.toggle, { title: project.title })}
         >
           <ChevronRight
@@ -182,7 +188,7 @@ export function DeliveryRowGroup({
           {next ? (
             <button
               type="button"
-              className="group flex w-full min-w-0 items-center justify-between gap-2 rounded-input text-left focus-visible:ring-2 focus-visible:ring-ring"
+              className="group flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-input text-left focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => onOpenIssue(next.id)}
             >
               <span className="min-w-0">

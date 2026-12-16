@@ -359,6 +359,36 @@ func TestDeliveryListCanEditMatchesRole(t *testing.T) {
 	}
 }
 
+// A project's creator owns its delivery fields as much as its lead does: the
+// person who opened the project is not locked out of it for want of a lead.
+func TestDeliveryListCanEditLetsTheProjectCreator(t *testing.T) {
+	creatorID := newDeliveryMember(t, "member")
+	projectID := newDeliveryProject(t, "delivery creator project", nil, "workspace")
+	if _, err := testPool.Exec(context.Background(),
+		`UPDATE project SET creator_type = 'member', creator_id = $1 WHERE id = $2`,
+		creatorID, projectID); err != nil {
+		t.Fatalf("set creator: %v", err)
+	}
+
+	creatorRow := findDeliveryRow(t, listDeliveryPackagesAs(t, creatorID), projectID)
+	if !creatorRow.CanEdit {
+		t.Fatalf("creator can_edit = false, want true")
+	}
+	otherMemberID := newDeliveryMember(t, "member")
+	if row := findDeliveryRow(t, listDeliveryPackagesAs(t, otherMemberID), projectID); row.CanEdit {
+		t.Fatalf("non-creator member can_edit = true, want false")
+	}
+
+	// The hint and the write share one rule; the creator's save must land with
+	// the same 200 the list promised.
+	saveDeliveryAs(t, creatorID, testWorkspaceID, projectID,
+		map[string]any{"category_id": "delivery", "delivery_artifact": "by creator"}).Want(http.StatusOK)
+	if got := findDeliveryRow(t, listDeliveryPackagesAs(t, creatorID), projectID); got.Delivery == nil ||
+		got.Delivery.DeliveryArtifact != "by creator" {
+		t.Fatalf("creator's save did not land: %+v", got.Delivery)
+	}
+}
+
 // The health block is what the KPI cells read; an issue blocked by an unfinished
 // dependency has to reach it, because the client cannot work it out itself.
 func TestDeliveryListReportsBlockedIssueHealth(t *testing.T) {
