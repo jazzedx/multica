@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, type ReactNode } from "react";
-import { AlertCircle, Check, Undo2 } from "@multica/ui/icons";
+import { AlertCircle, Check } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import {
   Select,
@@ -315,9 +315,7 @@ export function GateFormPanel({
   const rework = snapshot.facts.returns.find(
     (fact) => fact.open && fact.toStep === gate.afterStep && gate.unlocks.includes(fact.fromStep),
   );
-  const busy = state.busyKey !== null;
   const open = status === "waiting_human";
-  const deciding = state.busyKey === `gate:${gate.id}`;
   const upstream = state.config.steps.find((step) => step.id === gate.afterStep);
   // The scope gate confirms the product step's own PRD and UED, so it shows
   // what has been registered and refuses approval until both are on the root.
@@ -405,26 +403,9 @@ export function GateFormPanel({
         />
       </div>
 
-      <div className="flex flex-col gap-2">
-        <Button
-          type="button"
-          disabled={busy || !open || scopeProblems.length > 0}
-          aria-busy={deciding}
-          onClick={() => dispatch({ type: "decide_gate", gateId: gate.id, decision: "approve" })}
-        >
-          {deciding ? copy.submitting : copy.approve}
-        </Button>
-        <Button
-          type="button"
-          variant="destructive"
-          disabled={busy || !open}
-          onClick={() => dispatch({ type: "decide_gate", gateId: gate.id, decision: "return" })}
-        >
-          <Undo2 className="size-4" />
-          {copy.return}
-        </Button>
-        <p className="text-caption text-muted-foreground">{copy.hint}</p>
-      </div>
+      {/* The approve/return buttons live only in the top action bar, so the
+          gate form stays the context for the decision instead of repeating it. */}
+      <p className="text-caption text-muted-foreground">{copy.hint}</p>
     </div>
   );
 }

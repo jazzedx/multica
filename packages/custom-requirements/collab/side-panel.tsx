@@ -250,12 +250,21 @@ export function ChatPanel({
   state,
   comments,
   dispatch,
+  layout = "wide",
+  heading,
+  hint,
 }: {
   state: WorkbenchState;
   comments: readonly ChatMessage[];
   dispatch: (action: WorkbenchAction) => void;
+  /** `column` stacks the messages over the composer for a narrow side rail. */
+  layout?: "wide" | "column";
+  heading?: string;
+  hint?: string;
 }) {
   const copy = COLLAB_COPY.chat;
+  const title = heading ?? copy.title;
+  const hintText = hint ?? copy.hint;
   const bodyId = useId();
   const [open, setOpen] = useState(true);
   const context = chatContext(state.selection, state.config);
@@ -267,7 +276,7 @@ export function ChatPanel({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-              <CardTitle className="font-heading text-title-sm">{copy.title}</CardTitle>
+              <CardTitle className="font-heading text-title-sm">{title}</CardTitle>
               <span className="shrink-0 text-caption text-muted-foreground">{copy.count(comments.length)}</span>
               {latest ? (
                 <span className="min-w-0 truncate text-caption text-muted-foreground">
@@ -279,7 +288,7 @@ export function ChatPanel({
                 </span>
               ) : null}
             </div>
-            <p className="mt-1 text-caption text-muted-foreground">{copy.hint}</p>
+            <p className="mt-1 text-caption text-muted-foreground">{hintText}</p>
           </div>
           <Button
             type="button"
@@ -297,7 +306,11 @@ export function ChatPanel({
       {open ? (
         <CardContent
           id={bodyId}
-          className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)]"
+          className={
+            layout === "column"
+              ? "flex min-w-0 flex-col gap-3"
+              : "grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)]"
+          }
         >
           <div className="flex max-h-72 min-w-0 flex-col gap-3 overflow-y-auto">
             {comments.length === 0 ? (

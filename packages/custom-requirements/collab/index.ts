@@ -126,6 +126,13 @@ export {
 export { CollabWorkbench } from "./workbench";
 export { CollabNetwork, StepChain } from "./graph";
 export { ChatPanel, InputsAndPeople, SidePanel } from "./side-panel";
+export { ResearchWorkspace } from "./research";
+export {
+  EMPTY_RESEARCH_BRIEF,
+  isResearchStep,
+  researchBriefFromDescription,
+} from "./research-brief";
+export type { ResearchBrief, ResearchFlowNode, ResearchPainPoint, ResearchQuestion } from "./research-brief";
 export { RequirementWorkbench } from "./requirement-workbench";
 export { buildNetwork, STATUS_META, STATUS_ORDER } from "./network";
 export {

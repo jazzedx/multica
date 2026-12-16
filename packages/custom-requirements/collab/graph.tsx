@@ -243,8 +243,8 @@ function gateStatusLabel(status: StepRunStatus): string {
 
 export interface CollabNetworkProps {
   network: Network;
-  /** The numbered main-flow stations the relation list follows, in order. */
-  stations: readonly StationCard[];
+  /** The one station the relation card details: the selected or current step. */
+  station: StationCard | null;
   /** The contract graph, for gate statuses by chain node id. */
   graph: CollabGraph;
   directory?: WorkbenchDirectory;
@@ -258,15 +258,15 @@ export interface CollabNetworkProps {
 }
 
 /**
- * Collaboration read along the main flow: for each station, who is
- * responsible, which gate holds it and what it produced, followed by how each
- * squad hands work from its leader to its members. Every name, product and
- * sub-task is a button that opens its panel; the order is the flow itself
- * rather than a spatial map.
+ * Collaboration of the focused station: who is responsible, which gate holds
+ * it and what it produced, followed by how each squad hands work from its
+ * leader to its members. The chain itself stays in `StepChain`; this card only
+ * details one station, so the two never list the same steps twice. Every name,
+ * product and sub-task is a button that opens its panel.
  */
 export function CollabNetwork({
   network,
-  stations,
+  station,
   graph,
   directory,
   lockedIds,
@@ -313,124 +313,120 @@ export function CollabNetwork({
           : "border-primary ring-2 ring-primary/25"),
     );
 
+  if (!station) return null;
+  const status = station.status;
+  const meta = STATUS_META[status];
+  const locked = lockedIds?.has(station.stepId) ?? false;
+  const owners = ownersOf(station.stepId);
+  const gateNode = station.gateId ? gateNodes.get(`gate:${station.gateId}`) : undefined;
+  const gateNodeId = gateNode?.id ?? null;
+  const gateSelected = gateNodeId !== null && gateNodeId === selectedId;
+  const selected = owners.some((owner) => owner.id === selectedId) || gateSelected;
+  const stepArtifacts = artifactsOf(station.stepId);
+  const stepTasks = tasksOf(station.stepId);
+  const pulse = animate && (status === "running" || status === "queued");
+
   return (
     <div role="group" aria-label={COLLAB_COPY.network.title} className="flex flex-col gap-3">
-      <ol aria-label={COLLAB_COPY.chain.title} className="flex flex-col gap-2">
-        {stations.map((station) => {
-          const status = station.status;
-          const meta = STATUS_META[status];
-          const locked = lockedIds?.has(station.stepId) ?? false;
-          const owners = ownersOf(station.stepId);
-          const gateNode = station.gateId ? gateNodes.get(`gate:${station.gateId}`) : undefined;
-          const gateNodeId = gateNode?.id ?? null;
-          const gateSelected = gateNodeId !== null && gateNodeId === selectedId;
-          const selected = owners.some((owner) => owner.id === selectedId) || gateSelected;
-          const stepArtifacts = artifactsOf(station.stepId);
-          const stepTasks = tasksOf(station.stepId);
-          const pulse = animate && (status === "running" || status === "queued");
-          return (
-            <li key={station.stepId} className={rowTone(status, selected)}>
-              <div className="flex min-w-0 items-center gap-2">
-                <ChainMarker index={station.index} status={status} pulse={pulse} />
+      <div className={rowTone(status, selected)}>
+        <div className="flex min-w-0 items-center gap-2">
+          <ChainMarker index={station.index} status={status} pulse={pulse} />
+          <button
+            type="button"
+            aria-label={COLLAB_COPY.chain.stepLabel(station.index, station.title)}
+            aria-pressed={selected}
+            onClick={() => onSelect({ kind: "step", id: station.stepId })}
+            className="min-w-0 flex-1 rounded-sm text-left text-label font-semibold text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {COLLAB_COPY.primary.heading(station.index, station.title)}
+          </button>
+          <span className={cn("shrink-0 text-caption", locked ? "text-muted-foreground" : meta.text)}>
+            {stationStatusLabel(station, locked)}
+          </span>
+        </div>
+
+        <dl className="flex flex-col gap-1 pl-8 text-caption">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <dt className="shrink-0 text-muted-foreground">{COLLAB_COPY.network.who}</dt>
+            <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {owners.length > 0 ? (
+                owners.map((owner) => (
+                  <ActorChip
+                    key={owner.id}
+                    node={owner}
+                    selected={owner.id === selectedId}
+                    density={density}
+                    onSelect={() => onSelect(nodeSelection(owner))}
+                  />
+                ))
+              ) : (
+                <span className="text-muted-foreground">{COLLAB_COPY.network.unconfigured}</span>
+              )}
+            </dd>
+          </div>
+
+          {station.gateId ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <dt className="shrink-0 text-muted-foreground">{COLLAB_COPY.network.gateWhoLabel}</dt>
+              <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  aria-label={COLLAB_COPY.chain.stepLabel(station.index, station.title)}
-                  aria-pressed={selected}
-                  onClick={() => onSelect({ kind: "step", id: station.stepId })}
-                  className="min-w-0 flex-1 rounded-sm text-left text-label font-semibold text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  aria-pressed={gateSelected}
+                  onClick={() => onSelect({ kind: "step", id: station.gateId as string })}
+                  className={cn(
+                    "inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-1 text-caption transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                    "hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                    gateSelected ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "border-border bg-background",
+                  )}
                 >
-                  {COLLAB_COPY.primary.heading(station.index, station.title)}
+                  <ShieldCheck className="size-3 shrink-0 text-amber-600 dark:text-amber-300" aria-hidden="true" />
+                  <span className="min-w-0 truncate font-medium text-foreground">
+                    {station.gateTitle ?? station.gateId}
+                  </span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {gateStatusLabel(gateNode?.status ?? "not_started")}
+                  </span>
                 </button>
-                <span className={cn("shrink-0 text-caption", locked ? "text-muted-foreground" : meta.text)}>
-                  {stationStatusLabel(station, locked)}
-                </span>
-              </div>
+              </dd>
+            </div>
+          ) : null}
 
-              <dl className="flex flex-col gap-1 pl-8 text-caption">
-                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <dt className="shrink-0 text-muted-foreground">{COLLAB_COPY.network.who}</dt>
-                  <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    {owners.length > 0 ? (
-                      owners.map((owner) => (
-                        <ActorChip
-                          key={owner.id}
-                          node={owner}
-                          selected={owner.id === selectedId}
-                          density={density}
-                          onSelect={() => onSelect(nodeSelection(owner))}
-                        />
-                      ))
-                    ) : (
-                      <span className="text-muted-foreground">{COLLAB_COPY.network.unconfigured}</span>
-                    )}
-                  </dd>
-                </div>
+          {stepArtifacts.length > 0 ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <dt className="shrink-0 text-muted-foreground">{COLLAB_COPY.network.artifactsLabel}</dt>
+              <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
+                {stepArtifacts.map((artifact) => (
+                  <ChipButton
+                    key={artifact.id}
+                    icon={FileText}
+                    label={artifact.label}
+                    selected={artifact.id === selectedId}
+                    onSelect={() => onSelect(nodeSelection(artifact))}
+                  />
+                ))}
+              </dd>
+            </div>
+          ) : null}
 
-                {station.gateId ? (
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <dt className="shrink-0 text-muted-foreground">{COLLAB_COPY.network.gateWhoLabel}</dt>
-                    <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        aria-pressed={gateSelected}
-                        onClick={() => onSelect({ kind: "step", id: station.gateId as string })}
-                        className={cn(
-                          "inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-1 text-caption transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
-                          "hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                          gateSelected ? "border-primary bg-primary/5 ring-2 ring-primary/20" : "border-border bg-background",
-                        )}
-                      >
-                        <ShieldCheck className="size-3 shrink-0 text-amber-600 dark:text-amber-300" aria-hidden="true" />
-                        <span className="min-w-0 truncate font-medium text-foreground">
-                          {station.gateTitle ?? station.gateId}
-                        </span>
-                        <span className="shrink-0 text-muted-foreground">
-                          {gateStatusLabel(gateNode?.status ?? "not_started")}
-                        </span>
-                      </button>
-                    </dd>
-                  </div>
-                ) : null}
-
-                {stepArtifacts.length > 0 ? (
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <dt className="shrink-0 text-muted-foreground">{COLLAB_COPY.network.artifactsLabel}</dt>
-                    <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      {stepArtifacts.map((artifact) => (
-                        <ChipButton
-                          key={artifact.id}
-                          icon={FileText}
-                          label={artifact.label}
-                          selected={artifact.id === selectedId}
-                          onSelect={() => onSelect(nodeSelection(artifact))}
-                        />
-                      ))}
-                    </dd>
-                  </div>
-                ) : null}
-
-                {stepTasks.length > 0 ? (
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <dt className="shrink-0 text-muted-foreground">{COLLAB_COPY.network.tasksLabel}</dt>
-                    <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      {stepTasks.map((task) => (
-                        <ChipButton
-                          key={task.id}
-                          icon={ListChecks}
-                          label={task.label}
-                          detail={density === "detail" ? task.detail || null : null}
-                          selected={task.id === selectedId}
-                          onSelect={() => onSelect(nodeSelection(task))}
-                        />
-                      ))}
-                    </dd>
-                  </div>
-                ) : null}
-              </dl>
-            </li>
-          );
-        })}
-      </ol>
+          {stepTasks.length > 0 ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <dt className="shrink-0 text-muted-foreground">{COLLAB_COPY.network.tasksLabel}</dt>
+              <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
+                {stepTasks.map((task) => (
+                  <ChipButton
+                    key={task.id}
+                    icon={ListChecks}
+                    label={task.label}
+                    detail={density === "detail" ? task.detail || null : null}
+                    selected={task.id === selectedId}
+                    onSelect={() => onSelect(nodeSelection(task))}
+                  />
+                ))}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      </div>
 
       {leaders.map((leader) => {
         const edges = relations

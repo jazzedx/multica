@@ -11,6 +11,7 @@ import { CollabNetwork, StepChain } from "./graph";
 import { CollabWorkbench } from "./workbench";
 import type { WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
 import type { Gatekeeper } from "./materials";
+import type { ResearchBrief } from "./research-brief";
 
 // The page's links need the app's navigation context; a plain anchor is enough
 // to assert on what the workbench renders.
@@ -103,6 +104,7 @@ function renderWorkbench(
   extra: {
     materials?: { id: string; title: string; href: string }[];
     comments?: { id: string; author: string; at: string | null; text: string }[];
+    research?: ResearchBrief;
   } = {},
 ) {
   return renderToStaticMarkup(
@@ -127,13 +129,19 @@ const REJECTED = {
 describe("CollabNetwork", () => {
   function renderNetwork(
     source: WorkbenchSnapshot = snapshot(),
-    options: { selectedId?: string | null; density?: "overview" | "detail"; animate?: boolean } = {},
+    options: {
+      selectedId?: string | null;
+      density?: "overview" | "detail";
+      animate?: boolean;
+      stepIndex?: number;
+    } = {},
   ) {
     const graph = projectCollabGraph(source);
+    const stations = stationCards(source.config, graph);
     return renderToStaticMarkup(
       <CollabNetwork
         network={networkOf(source)}
-        stations={stationCards(source.config, graph)}
+        station={stations[options.stepIndex ?? 0] ?? null}
         graph={graph}
         directory={directory}
         selectedId={options.selectedId ?? null}
@@ -144,16 +152,24 @@ describe("CollabNetwork", () => {
     );
   }
 
-  it("按主流程顺序列出每一步的负责人、门禁和已登记产物", () => {
+  it("只详述当前聚焦步骤的负责人、门禁和已登记产物，不重复整条主链", () => {
     const markup = renderNetwork();
     expect(markup).toContain('role="group" aria-label="协作关系"');
     expect(markup).toContain("第 1 步 · 客户调研");
-    expect(markup).toContain("第 2 步 · PRD 草案");
+    expect(markup).not.toContain("第 2 步 · PRD 草案");
+    expect(markup).not.toContain("第 3 步 · 交互草案");
     expect(markup).toContain("张三");
-    expect(markup).toContain("PM-A");
     expect(markup).toContain("调研纪要");
     expect(markup).toContain("材料确认");
     expect(markup).not.toContain("Leader · 人工");
+  });
+
+  it("聚焦步骤切换时显示该步骤的负责人和产物", () => {
+    const markup = renderNetwork(snapshot(), { stepIndex: 1 });
+    expect(markup).toContain("第 2 步 · PRD 草案");
+    expect(markup).not.toContain("第 1 步 · 客户调研");
+    expect(markup).toContain("PM-A");
+    expect(markup).not.toContain("调研纪要");
   });
 
   it("负责人、门禁和产物都是按钮，选中项是按下状态", () => {
@@ -180,8 +196,8 @@ describe("CollabNetwork", () => {
   });
 
   it("概览不展开角色，详情才附带成员角色", () => {
-    expect(renderNetwork()).not.toContain("智能体 · PRD");
-    expect(renderNetwork(snapshot(), { density: "detail" })).toContain("智能体 · PRD");
+    expect(renderNetwork(snapshot(), { stepIndex: 1 })).not.toContain("智能体 · PRD");
+    expect(renderNetwork(snapshot(), { stepIndex: 1, density: "detail" })).toContain("智能体 · PRD");
   });
 
   it("关闭动效时运行中的标记不闪动，开启时才闪动", () => {
@@ -208,8 +224,8 @@ describe("CollabNetwork", () => {
         },
       ],
     });
-    expect(renderNetwork(running, { animate: false })).not.toContain("animate-pulse");
-    expect(renderNetwork(running, { animate: true })).toContain("animate-pulse");
+    expect(renderNetwork(running, { stepIndex: 1, animate: false })).not.toContain("animate-pulse");
+    expect(renderNetwork(running, { stepIndex: 1, animate: true })).toContain("animate-pulse");
   });
 });
 
@@ -241,11 +257,12 @@ describe("CollabWorkbench", () => {
     expect(markup).toContain('href="/doc/d-1"');
   });
 
-  it("选中门禁时右侧是门禁表单", () => {
+  it("选中门禁时右侧是门禁表单，表单不重复提供通过和退回按钮", () => {
     const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "materials" } }));
     expect(markup).toContain("门禁表单");
-    expect(markup).toContain("确认通过");
-    expect(markup).toContain("退回修改");
+    expect(markup).toContain("备注（退回时必填，说明要修改什么）");
+    expect(markup).toContain("退回会把工作交还给被确认步骤的执行者重新修改");
+    expect(markup).not.toContain("确认通过");
     expect(markup).not.toContain("步骤配置");
   });
 
@@ -366,7 +383,7 @@ describe("CollabWorkbench", () => {
     const markup = renderToStaticMarkup(
       <CollabNetwork
         network={networkOf(failed)}
-        stations={stationCards(failed.config, graph)}
+        station={stationCards(failed.config, graph)[0] ?? null}
         graph={graph}
         directory={directory}
         selectedId={null}
@@ -387,7 +404,7 @@ describe("CollabWorkbench", () => {
     expect(markup).not.toContain('role="group" aria-label="协作关系"');
   });
 
-  it("当前步骤有等待人工的门禁时，顶部给出通过并进入下一步和退回修改", () => {
+  it("当前步骤有等待人工的门禁时，只在顶部给出通过并进入下一步和退回修改", () => {
     const markup = renderWorkbench(
       stateOf({
         position: { currentStep: "research", approvedGates: [] },
@@ -397,6 +414,9 @@ describe("CollabWorkbench", () => {
     expect(markup).toContain("现在需要你处理");
     expect(markup).toContain("通过并进入下一步");
     expect(markup).toContain("退回修改");
+    expect(markup).not.toContain("确认通过");
+    expect(markup.match(/<button[^>]*>通过并进入下一步<\/button>/g)).toHaveLength(1);
+    expect(markup.match(/<button[^>]*>退回修改<\/button>/g)).toHaveLength(1);
   });
 
   it("当前步骤已完成时，顶部待办直接指向下一步并写明谁和做什么", () => {
@@ -430,6 +450,88 @@ describe("CollabWorkbench", () => {
     expect(markup).toContain("第 1 步 · 客户调研");
     expect(markup).toContain("张三（人员）");
     expect(markup).toContain("流程尚未开始，启动本步骤开始执行");
+  });
+
+  it("选中需求调研工位时，工作区分为素材、洞察、追问三栏", () => {
+    const research: ResearchBrief = {
+      painPoints: [
+        {
+          id: "p1",
+          title: "供应商资质离线审核滞后",
+          priority: "P0",
+          impacts: ["高频异常", "合规隐患"],
+          source: "《客户现场访谈录音转写.md》",
+        },
+      ],
+      flowNodes: [
+        { id: "n1", label: "供应商入驻" },
+        { id: "n2", label: "资质校验" },
+      ],
+      questions: [
+        {
+          id: "Q1",
+          text: "黑名单校验是否需要对接外部工商API？",
+          blocking: true,
+          priority: "P0",
+          suggestion: "先人工校验，再评估工商 API 接入。",
+          source: "《供应商准入规则表.xlsx》",
+        },
+      ],
+    };
+    const markup = renderWorkbench(
+      stateOf({
+        position: { currentStep: "research", approvedGates: [] },
+        selection: { kind: "step", id: "research" },
+      }),
+      snapshot(),
+      directory,
+      null,
+      {
+        materials: [{ id: "att-1", title: "客户现场访谈录音转写.md", href: "/api/attachments/att-1/download" }],
+        comments: [{ id: "c1", author: "李娜", at: "10:21", text: "希望支持 CSV 导入。" }],
+        research,
+      },
+    );
+    expect(markup).toContain('aria-label="调研素材"');
+    expect(markup).toContain('aria-label="调研洞察"');
+    expect(markup).toContain('aria-label="调研追问"');
+    expect(markup).toContain("调研素材投喂箱");
+    expect(markup).toContain("需求调研与洞察");
+    expect(markup).toContain("调研追问助手");
+    expect(markup).toContain("核心业务痛点雷达");
+    expect(markup).toContain("业务核心流程拓扑节点");
+    expect(markup).toContain("待确认悬念与边界清单");
+    expect(markup).toContain("痛点 01");
+    expect(markup).toContain("供应商资质离线审核滞后");
+    expect(markup).toContain("P0");
+    expect(markup).toContain("高频异常");
+    expect(markup).toContain("供应商入驻");
+    expect(markup).toContain("资质校验");
+    expect(markup).toContain("黑名单校验是否需要对接外部工商API？");
+    expect(markup).toContain("排雷建议");
+    expect(markup).toContain("客户现场访谈录音转写.md");
+    expect(markup).toContain("希望支持 CSV 导入。");
+    expect(markup).toContain("门禁表单");
+    expect(markup).not.toContain("步骤配置");
+  });
+
+  it("调研洞察没有结构化数据时如实给出空状态", () => {
+    const markup = renderWorkbench(
+      stateOf({
+        position: { currentStep: "research", approvedGates: [] },
+        selection: { kind: "step", id: "research" },
+      }),
+    );
+    expect(markup).toContain("还没有提炼出业务痛点");
+    expect(markup).toContain("还没有提炼出业务流转节点");
+    expect(markup).toContain("还没有待确认问题");
+    expect(markup).toContain("还没有上传调研材料");
+  });
+
+  it("选中其他工位时不显示调研三栏工作区", () => {
+    const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "prd" } }));
+    expect(markup).not.toContain("核心业务痛点雷达");
+    expect(markup).toContain("步骤配置");
   });
 
   it("调研材料与人员提供上传材料入口并列出上传材料清单", () => {
@@ -538,7 +640,7 @@ describe("CollabWorkbench", () => {
     );
     expect(markup).toContain("门禁表单");
     expect(markup).toContain("① 客户调研 · 材料确认");
-    expect(markup).toContain("确认通过");
+    expect(markup).not.toContain("确认通过");
     expect(markup).toContain("退回修改");
     expect(markup).toContain("退回会把工作交还给被确认步骤的执行者重新修改");
     expect(markup).not.toContain("步骤配置");

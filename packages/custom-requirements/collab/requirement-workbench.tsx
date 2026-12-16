@@ -25,6 +25,7 @@ import type { FlowConfig, HandlerRef, RunFacts } from "./contract";
 import type { StepMaterial, WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
 import { errorText, runWorkbenchEffect } from "./workbench-effects";
 import { projectCollabGraph } from "./projection";
+import { researchBriefFromDescription, type ResearchBrief } from "./research-brief";
 import {
   collabSetupFromWorkflow,
   findCollabWorkflow,
@@ -219,6 +220,7 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
   );
 
   const failed = issue.error ?? timeline.error ?? children.error ?? statuses.error ?? workflows.error;
+  const research = useMemo(() => researchBriefFromDescription(issue.data?.description), [issue.data?.description]);
   if (failed) {
     return (
       <p className="flex items-center gap-2 p-6 text-label text-destructive" role="alert">
@@ -285,6 +287,7 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
       timeline={timeline.data ?? []}
       childIssues={children.data ?? []}
       brief={brief}
+      research={research}
       docHref={paths.docDetail}
       issueHref={(child: ChildIssueRow) => paths.issueDetail(issueRouteRef(child))}
       post={createComment.mutateAsync}
@@ -310,6 +313,7 @@ interface SessionProps {
   timeline: readonly TimelineEntry[];
   childIssues: readonly ChildIssueRow[];
   brief: { id: string; title: string; href: string } | null;
+  research: ResearchBrief;
   docHref: (id: string) => string;
   issueHref: (child: ChildIssueRow) => string;
   post: (input: { content: string; attachmentIds?: string[] }) => Promise<unknown>;
@@ -336,6 +340,7 @@ function WorkbenchSession({
   timeline,
   childIssues,
   brief,
+  research,
   docHref,
   issueHref,
   post,
@@ -625,6 +630,7 @@ function WorkbenchSession({
         gatekeeper={gatekeeper}
         canStart={canStart}
         requirement={{ title: requirementTitle, identifier: issueKey }}
+        research={research}
       />
     </>
   );
