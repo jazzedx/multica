@@ -332,9 +332,14 @@ function WorkbenchSession({
   post,
 }: SessionProps) {
   const qc = useQueryClient();
+  const initialPosition = useMemo<FlowPosition | undefined>(() => {
+    const fromStatus = workflowPosition(config, issueStatus);
+    return fromStatus ? { currentStep: fromStatus.currentStep, approvedGates: [...fromStatus.approvedGates] } : undefined;
+  }, [config, issueStatus]);
   const [state, setState] = useState(() =>
     initialWorkbenchState({
       config,
+      position: initialPosition,
       rootIssueId: issueId,
       rootIssueKey: issueKey,
       briefTitle: brief?.title ?? null,
@@ -344,6 +349,9 @@ function WorkbenchSession({
   // actions in quick succession (a double click) reduce one after the other.
   const latest = useRef(state);
   latest.current = state;
+  const autoFollow = useRef(true);
+  const autoSelecting = useRef(false);
+  const autoPicked = useRef<string | null>(initialPosition?.currentStep ?? null);
   const configRef = useRef(state.config);
   configRef.current = state.config;
   const positionRef = useRef<FlowPosition>({ currentStep: null, approvedGates: [] });
@@ -483,6 +491,7 @@ function WorkbenchSession({
   // the effect receives this same `send` instead of reaching for state itself.
   const send = useCallback<Send>(
     (action) => {
+      if (action.type === "select" && !autoSelecting.current) autoFollow.current = false;
       const next = workbenchReducer(latest.current, action);
       latest.current = next.state;
       setState(next.state);
@@ -500,6 +509,22 @@ function WorkbenchSession({
     positionRef.current = position;
     send({ type: "sync_position", position });
   }, [position, send]);
+  // Focus the current step by default, and keep following the flow as it
+  // advances until the reader selects something else.
+  useEffect(() => {
+    if (!autoFollow.current) return;
+    const nextId = position.currentStep;
+    if (!nextId) {
+      autoPicked.current = null;
+      return;
+    }
+    if (autoPicked.current === nextId) return;
+    autoPicked.current = nextId;
+    if (latest.current.selection?.kind === "step" && latest.current.selection.id === nextId) return;
+    autoSelecting.current = true;
+    send({ type: "select", selection: { kind: "step", id: nextId } });
+    autoSelecting.current = false;
+  }, [position.currentStep, send]);
 
   return (
     <>

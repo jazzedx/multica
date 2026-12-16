@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { AlertCircle, Check, ChevronDown, ChevronRight, Info, X } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
@@ -13,6 +13,7 @@ import { STATUS_META, STATUS_ORDER, buildNetwork } from "./network";
 import { ChatPanel, InputsAndPeople, SidePanel } from "./side-panel";
 import type { ChatMessage } from "./panels";
 import type { Gatekeeper } from "./materials";
+import { primaryActionFor, type PrimaryActionButton, type WorkbenchPrimaryAction } from "./workbench-actions";
 import type { WorkbenchAction, WorkbenchState } from "./workbench-state";
 import type { CollabGraph } from "./contract";
 import type { WorkbenchDensity, WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
@@ -34,6 +35,97 @@ const NOTICE_CLASS = {
 
 const DENSITIES: readonly WorkbenchDensity[] = ["overview", "detail"];
 
+const PRIMARY_TONE: Record<WorkbenchPrimaryAction["tone"], string> = {
+  gate: "border-amber-500/30 bg-amber-500/5",
+  info: "border-sky-500/30 bg-sky-500/5",
+  success: "border-emerald-500/30 bg-emerald-500/5",
+};
+
+const PRIMARY_TAG_TONE: Record<WorkbenchPrimaryAction["tone"], string> = {
+  gate: "text-amber-700 dark:text-amber-300",
+  info: "text-sky-700 dark:text-sky-300",
+  success: "text-emerald-700 dark:text-emerald-300",
+};
+
+function primaryDispatch(
+  button: PrimaryActionButton,
+  action: WorkbenchPrimaryAction,
+  dispatch: (action: WorkbenchAction) => void,
+) {
+  switch (button.key) {
+    case "approve":
+      if (action.gateId) dispatch({ type: "decide_gate", gateId: action.gateId, decision: "approve" });
+      return;
+    case "return":
+      if (action.gateId) dispatch({ type: "decide_gate", gateId: action.gateId, decision: "return" });
+      return;
+    case "configure":
+      dispatch({ type: "select", selection: { kind: "step", id: action.stepId } });
+      return;
+    case "start":
+      dispatch({ type: "start_step", stepId: action.stepId });
+      return;
+    case "accept":
+      dispatch({ type: "accept_step", stepId: action.stepId });
+      return;
+  }
+}
+
+function PrimaryActionBar({
+  action,
+  dispatch,
+}: {
+  action: WorkbenchPrimaryAction;
+  dispatch: (action: WorkbenchAction) => void;
+}) {
+  return (
+    <section
+      aria-label={COLLAB_COPY.primary.region}
+      className={cn(
+        "flex flex-col gap-3 rounded-xl border px-4 py-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between",
+        PRIMARY_TONE[action.tone],
+      )}
+    >
+      <div className="flex min-w-0 flex-col gap-1">
+        <span
+          className={cn(
+            "inline-flex items-center gap-1.5 text-caption font-semibold",
+            PRIMARY_TAG_TONE[action.tone],
+          )}
+        >
+          <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+          {action.tag}
+        </span>
+        <h2 className="font-heading text-title-sm font-semibold">{action.heading}</h2>
+        <p className="text-label text-muted-foreground">{action.detail}</p>
+        {action.blockedHint ? (
+          <p className="flex items-start gap-1.5 text-caption text-destructive">
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">{action.blockedHint}</span>
+          </p>
+        ) : null}
+      </div>
+      {action.buttons.length > 0 ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {action.buttons.map((button) => (
+            <Button
+              key={button.key}
+              type="button"
+              size="sm"
+              variant={button.variant}
+              disabled={button.disabled}
+              aria-busy={button.busy}
+              onClick={() => primaryDispatch(button, action, dispatch)}
+            >
+              {button.busy ? button.busyLabel : button.label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 export interface CollabWorkbenchProps {
   state: WorkbenchState;
   /** The contract's projection of the configuration and the adapter's run facts. */
@@ -52,11 +144,11 @@ export interface CollabWorkbenchProps {
 }
 
 /**
- * The collaboration workbench: the numbered chain on top, then three columns.
- * Left is what goes in (the brief, the people) and the conversation; the
- * middle is the squad network; the right is the form, product or run detail
- * behind whatever is selected. The components only render `state` and hand
- * every user intent to `dispatch`.
+ * The collaboration workbench: the primary action for the current step on
+ * top, then the numbered chain and the current step's work area. The squad
+ * network starts collapsed and the inputs, people and conversation sit in the
+ * right rail on desktop; narrow screens put the work area first. The
+ * components only render `state` and hand every user intent to `dispatch`.
  */
 export function CollabWorkbench({
   state,
@@ -73,6 +165,8 @@ export function CollabWorkbench({
   const reduced = useReducedMotion();
   const moving = animate ?? !reduced;
   const stacked = useIsMobile();
+  const networkBodyId = useId();
+  const [networkOpen, setNetworkOpen] = useState(false);
   const network = useMemo(
     () =>
       buildNetwork(
@@ -91,34 +185,23 @@ export function CollabWorkbench({
   );
   const NoticeIcon = state.notice ? NOTICE_ICON[state.notice.tone] : null;
   const leader = network.nodes.find((node) => node.kind === "leader" && node.squadId);
+  const primary = primaryActionFor({
+    config: state.config,
+    graph,
+    snapshot,
+    directory,
+    currentStepId: state.position.currentStep,
+    approvedGates: state.position.approvedGates,
+    busyKey: state.busyKey,
+    lockedSteps: state.lockedSteps,
+    hasDraft: state.draft !== null,
+    gatekeeper,
+  });
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4 p-4 sm:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-heading text-title">{COLLAB_COPY.page.title}</h2>
-        <div
-          role="group"
-          aria-label={COLLAB_COPY.density.label}
-          className="grid grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1"
-        >
-          {DENSITIES.map((density) => (
-            <button
-              key={density}
-              type="button"
-              aria-pressed={state.density === density}
-              onClick={() => dispatch({ type: "set_density", density })}
-              className={cn(
-                "rounded-md px-3 py-1.5 text-label transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
-                "hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-                state.density === density
-                  ? "bg-background font-medium text-foreground shadow-sm"
-                  : "text-muted-foreground",
-              )}
-            >
-              {COLLAB_COPY.density[density]}
-            </button>
-          ))}
-        </div>
       </header>
 
       {state.notice && NoticeIcon ? (
@@ -144,6 +227,8 @@ export function CollabWorkbench({
         </div>
       ) : null}
 
+      {primary ? <PrimaryActionBar action={primary} dispatch={dispatch} /> : null}
+
       <Card className="gap-4 py-4 shadow-none">
         <CardHeader>
           <CardTitle className="font-heading text-title-sm">{COLLAB_COPY.chain.title}</CardTitle>
@@ -159,65 +244,8 @@ export function CollabWorkbench({
         </CardContent>
       </Card>
 
-      <div className="grid min-w-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[272px_minmax(0,1fr)_340px]">
-        <Card className="order-1 min-w-0 gap-4 shadow-none lg:order-2">
-          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-col gap-1">
-              <CardTitle className="font-heading text-title-sm">{COLLAB_COPY.network.title}</CardTitle>
-              <p className="text-caption text-muted-foreground">{COLLAB_COPY.network.hint}</p>
-            </div>
-            <ul
-              aria-label={COLLAB_COPY.network.legend}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1"
-            >
-              {LEGEND.map((status) => (
-                <li
-                  key={status}
-                  className="flex items-center gap-1.5 text-caption text-muted-foreground"
-                >
-                  <span
-                    className={cn(
-                      "size-2 rounded-full",
-                      status === "not_started" ? "bg-muted-foreground/40" : STATUS_META[status].ring.replace("stroke-", "bg-"),
-                    )}
-                  />
-                  {STATUS_META[status].label}
-                </li>
-              ))}
-            </ul>
-          </CardHeader>
-          <CardContent className="overflow-x-auto">
-            {leader?.squadId ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-expanded={state.expandedSquads.includes(leader.squadId)}
-                onClick={() => dispatch({ type: "toggle_squad", squadId: leader.squadId as string })}
-                className="mb-3"
-              >
-                {state.expandedSquads.includes(leader.squadId) ? (
-                  <ChevronDown className="size-4" />
-                ) : (
-                  <ChevronRight className="size-4" />
-                )}
-                {state.expandedSquads.includes(leader.squadId)
-                  ? COLLAB_COPY.network.collapse
-                  : COLLAB_COPY.network.expand}
-              </Button>
-            ) : null}
-            <CollabNetwork
-              network={network}
-              selectedId={selectedId}
-              density={state.density}
-              animate={moving}
-              stacked={stacked}
-              onSelect={(selection) => dispatch({ type: "select", selection })}
-            />
-          </CardContent>
-        </Card>
-
-        <aside className="order-2 min-w-0 lg:order-3" aria-label={COLLAB_COPY.panel.overviewTitle}>
+      <div className="grid min-w-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="min-w-0" aria-label={COLLAB_COPY.page.requiredWork}>
           <SidePanel
             state={state}
             graph={graph}
@@ -226,16 +254,141 @@ export function CollabWorkbench({
             dispatch={dispatch}
             gatekeeper={gatekeeper}
           />
-        </aside>
+        </section>
 
-        <aside className="order-3 flex min-w-0 flex-col gap-4 lg:order-1" aria-label={COLLAB_COPY.inputs.title}>
-          <InputsAndPeople
-            config={state.config}
-            directory={directory}
-            brief={brief}
-            setupIssues={setupIssues}
-          />
-          <ChatPanel state={state} comments={comments} dispatch={dispatch} />
+        <aside
+          className="flex min-w-0 flex-col gap-4"
+          aria-label={COLLAB_COPY.page.assist}
+        >
+          <div className="order-3 min-w-0 lg:order-1">
+            <Card className="min-w-0 gap-4 shadow-none">
+              <CardHeader className="gap-2">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <CardTitle className="font-heading text-title-sm">{COLLAB_COPY.network.title}</CardTitle>
+                    <p className="mt-1 text-caption text-muted-foreground">
+                      {networkOpen ? COLLAB_COPY.network.hint : COLLAB_COPY.network.collapsedHint}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    aria-expanded={networkOpen}
+                    aria-controls={networkBodyId}
+                    onClick={() => setNetworkOpen((open) => !open)}
+                    className="shrink-0"
+                  >
+                    {networkOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+                    {networkOpen ? COLLAB_COPY.network.hide : COLLAB_COPY.network.show}
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent id={networkBodyId} className="flex min-w-0 flex-col gap-3">
+                {networkOpen ? (
+                  <>
+                    <div className="flex flex-col gap-2">
+                      <ul
+                        aria-label={COLLAB_COPY.network.legend}
+                        className="flex flex-wrap items-center gap-x-3 gap-y-1"
+                      >
+                        {LEGEND.map((status) => (
+                          <li
+                            key={status}
+                            className="flex items-center gap-1.5 text-caption text-muted-foreground"
+                          >
+                            <span
+                              className={cn(
+                                "size-2 rounded-full",
+                                status === "not_started"
+                                  ? "bg-muted-foreground/40"
+                                  : STATUS_META[status].ring.replace("stroke-", "bg-"),
+                              )}
+                            />
+                            {STATUS_META[status].label}
+                          </li>
+                        ))}
+                      </ul>
+                      <div
+                        role="group"
+                        aria-label={COLLAB_COPY.density.label}
+                        className="grid self-start grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1"
+                      >
+                        {DENSITIES.map((density) => (
+                          <button
+                            key={density}
+                            type="button"
+                            aria-pressed={state.density === density}
+                            onClick={() => dispatch({ type: "set_density", density })}
+                            className={cn(
+                              "rounded-md px-3 py-1.5 text-label transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                              "hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring motion-reduce:transition-none",
+                              state.density === density
+                                ? "bg-background font-medium text-foreground shadow-sm"
+                                : "text-muted-foreground",
+                            )}
+                          >
+                            {COLLAB_COPY.density[density]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {leader?.squadId ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        aria-expanded={state.expandedSquads.includes(leader.squadId)}
+                        onClick={() => dispatch({ type: "toggle_squad", squadId: leader.squadId as string })}
+                        className="self-start"
+                      >
+                        {state.expandedSquads.includes(leader.squadId) ? (
+                          <ChevronDown className="size-4" />
+                        ) : (
+                          <ChevronRight className="size-4" />
+                        )}
+                        {state.expandedSquads.includes(leader.squadId)
+                          ? COLLAB_COPY.network.collapse
+                          : COLLAB_COPY.network.expand}
+                      </Button>
+                    ) : null}
+                    <div className="overflow-x-auto">
+                      <CollabNetwork
+                        network={network}
+                        selectedId={selectedId}
+                        density={state.density}
+                        animate={moving}
+                        stacked={stacked}
+                        onSelect={(selection) => dispatch({ type: "select", selection })}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    <p className="text-caption break-words text-foreground">
+                      {graph.chain.map((item) => item.title).join(" → ")}
+                    </p>
+                    <p className="text-caption text-muted-foreground">
+                      {COLLAB_COPY.network.summary(graph.nodes.length, graph.edges.length)}
+                    </p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="order-2 min-w-0 lg:order-2">
+            <InputsAndPeople
+              config={state.config}
+              directory={directory}
+              brief={brief}
+              setupIssues={setupIssues}
+            />
+          </div>
+
+          <div className="order-1 min-w-0 lg:order-3">
+            <ChatPanel state={state} comments={comments} dispatch={dispatch} />
+          </div>
         </aside>
       </div>
     </div>

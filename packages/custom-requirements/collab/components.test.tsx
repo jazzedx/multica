@@ -357,4 +357,25 @@ describe("CollabWorkbench", () => {
     );
     expect(markup).toContain('aria-label="人员 张三，失败"');
   });
+
+  it("默认聚焦当前步骤的操作条，并收起协同网络图", () => {
+    const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "prd" } }));
+    expect(markup).toContain("当前待办");
+    expect(markup).toContain("第 2 步 · PRD 草案");
+    expect(markup).toContain("启动步骤");
+    expect(markup).toContain("展开网络图");
+    expect(markup).not.toContain('role="group" aria-label="Squad 协同网络"');
+  });
+
+  it("当前步骤有等待人工的门禁时，顶部给出通过并进入下一步和退回修改", () => {
+    const markup = renderWorkbench(
+      stateOf({
+        position: { currentStep: "research", approvedGates: [] },
+        selection: { kind: "step", id: "materials" },
+      }),
+    );
+    expect(markup).toContain("现在需要你处理");
+    expect(markup).toContain("通过并进入下一步");
+    expect(markup).toContain("退回修改");
+  });
 });
