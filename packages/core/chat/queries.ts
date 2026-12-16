@@ -1,5 +1,6 @@
 import {
   infiniteQueryOptions,
+  keepPreviousData,
   queryOptions,
   useQuery,
   type InfiniteData,
@@ -9,6 +10,8 @@ import { useEffect, useRef } from "react";
 import { api } from "../api";
 import type { TaskMessagePayload } from "../types/events";
 import type {
+  AdminChatFilters,
+  AdminChatSessionListResponse,
   ChatMessagesPage,
   ChatQuickActionsFailureState,
   ChatQuickActionsPendingState,
@@ -78,6 +81,12 @@ export const chatKeys = {
    */
   pendingTasksHasAny: (wsId: string) =>
     [...chatKeys.all(wsId), "pending-tasks", "has-any"] as const,
+  /** Admin chat-history browser (VTX-94): every member's conversations. */
+  adminSessions: (wsId: string, filterKey: string) =>
+    [...chatKeys.all(wsId), "admin-sessions", filterKey] as const,
+  /** One admin-readable transcript; paged backwards with a cursor. */
+  adminTranscript: (wsId: string, sessionId: string, cursor: string) =>
+    [...chatKeys.all(wsId), "admin-transcript", sessionId, cursor] as const,
   /** Per-task execution messages — shared with issue agent cards. */
   taskMessagesAll: () => ["task-messages"] as const,
   taskMessages: (taskId: string) => [...chatKeys.taskMessagesAll(), taskId] as const,
@@ -88,6 +97,76 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 export function isTaskMessageTaskId(taskId: string | null | undefined): taskId is string {
   return typeof taskId === "string" && UUID_PATTERN.test(taskId);
 }
+
+/**
+ * Stable cache key for an admin chat filter. Only the values that change the
+ * result set belong in it, so opening the transcript and coming back does not
+ * refetch the list.
+ */
+export function adminChatFilterKey(filters: AdminChatFilters): string {
+  const user = filters.user ?? "all";
+  return JSON.stringify({
+    user: typeof user === "string" ? user : user.userId,
+    from: filters.from ?? "",
+    to: filters.to ?? "",
+    q: filters.q?.trim() ?? "",
+    limit: filters.limit ?? 0,
+    offset: filters.offset ?? 0,
+  });
+}
+
+/**
+ * Every member's conversations, as an owner/admin sees them. Kept short-stale:
+ * the browser is a review surface, so returning to it should show what is there
+ * now rather than an indefinitely cached page.
+ */
+export function adminChatSessionsOptions(
+  wsId: string,
+  filters: AdminChatFilters,
+  enabled = true,
+) {
+  return queryOptions({
+    queryKey: chatKeys.adminSessions(wsId, adminChatFilterKey(filters)),
+    queryFn: () =>
+      api.listAdminChatSessions(filters, { workspaceId: wsId }),
+    enabled: enabled && wsId.length > 0,
+    staleTime: 15_000,
+    placeholderData: keepPreviousData as (
+      previous: AdminChatSessionListResponse | undefined,
+    ) => AdminChatSessionListResponse | undefined,
+  });
+}
+
+/**
+ * A conversation's transcript in the admin reader. `cursor` is "" for the
+ * newest page and `created_at|id` of the oldest loaded message when paging
+ * backwards; each page keeps its own cache entry so "load earlier" appends
+ * without discarding what is already on screen.
+ */
+export function adminChatTranscriptOptions(
+  wsId: string,
+  sessionId: string,
+  cursor: string,
+  enabled = true,
+) {
+  const [beforeCreatedAt, beforeId] = cursor.split("|");
+  return queryOptions({
+    queryKey: chatKeys.adminTranscript(wsId, sessionId, cursor),
+    queryFn: () =>
+      api.getAdminChatTranscript(
+        sessionId,
+        cursor
+          ? { beforeCreatedAt, beforeId, limit: ADMIN_CHAT_TRANSCRIPT_PAGE }
+          : { limit: ADMIN_CHAT_TRANSCRIPT_PAGE },
+        { workspaceId: wsId },
+      ),
+    enabled: enabled && sessionId.length > 0 && wsId.length > 0,
+    staleTime: 30_000,
+  });
+}
+
+/** Messages fetched per transcript page. */
+export const ADMIN_CHAT_TRANSCRIPT_PAGE = 200;
 
 export function chatSessionsOptions(wsId: string) {
   return queryOptions({

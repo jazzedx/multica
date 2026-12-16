@@ -318,5 +318,33 @@
     },
     "queue_label": "ウェイクアップ：{{title}}",
     "queue_fallback": "ウェイクアップ"
+  },
+  "history": {
+    "title": "チャット履歴",
+    "back_to_chat": "チャットに戻る",
+    "open": "すべてのチャット履歴",
+    "admin_only_title": "管理者のみ",
+    "admin_only_description": "全メンバーのチャット履歴の閲覧は、ワークスペースのオーナーと管理者にのみ許可されています。",
+    "user_filter": "ユーザーで絞り込む",
+    "user_all": "すべてのユーザー",
+    "user_me": "自分のみ",
+    "from": "開始",
+    "to": "終了",
+    "search_placeholder": "タイトルとメッセージを検索",
+    "reset": "フィルターをリセット",
+    "result_count_other": "{{count}} 件の会話",
+    "empty": "条件に一致する会話はありません。",
+    "select_prompt": "会話を選ぶとメッセージが表示されます。",
+    "untitled": "無題のチャット",
+    "session_meta": "{{user}} · {{agent}} との会話 · {{count}} 件のメッセージ",
+    "message_count_other": "{{count}} 件のメッセージ",
+    "match_label": "一致",
+    "load_earlier": "以前のメッセージを読み込む",
+    "loading": "読み込み中…",
+    "no_messages": "この会話にはメッセージがありません。",
+    "role_user": "ユーザー",
+    "role_agent": "エージェント",
+    "empty_message": "（空のメッセージ）",
+    "attachment_count_other": "{{count}} 件の添付ファイル"
   }
 }

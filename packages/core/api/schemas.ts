@@ -101,6 +101,7 @@ import type {
   IssueTableGroupsResponse,
   IssueTableRowsResponse,
   ListIssuesResponse,
+  AdminChatSessionListResponse,
   ListGitHubInstallationsResponse,
   ListGitHubRepositoriesResponse,
   ListLabelsResponse,
@@ -2911,6 +2912,61 @@ export const ChatSessionListSchema = z
   .transform((sessions) => sessions.filter((session) => session.id !== ""))
   .default([]);
 export const EMPTY_CHAT_SESSION_LIST: ChatSession[] = [];
+
+// Admin chat history (VTX-94): one row per member's conversation. The server
+// always sends every field, but defaults keep an older server from blanking the
+// page; a row with no id is dropped rather than rendered as an empty chat.
+export const AdminChatSessionSchema = z.object({
+  id: z.string(),
+  workspace_id: z.string().default(""),
+  agent_id: z.string().default(""),
+  agent_name: z.string().default(""),
+  creator_id: z.string().default(""),
+  creator_name: z.string().default(""),
+  creator_email: z.string().default(""),
+  project_id: z.string().nullable().default(null),
+  title: z.string().default(""),
+  status: z.enum(["active", "archived"]).catch("active"),
+  message_count: z.number().default(0),
+  last_message: ChatLastMessageSchema.nullable().optional().catch(undefined),
+  last_activity_at: z.string().default(""),
+  match_snippet: z.string().nullable().optional().catch(undefined),
+  match_role: z.enum(["user", "assistant", ""]).optional().catch(undefined),
+  match_at: z.string().nullable().optional().catch(undefined),
+  created_at: z.string().default(""),
+  updated_at: z.string().default(""),
+}).loose();
+
+// Per-user facet for the user filter's dropdown (VTX-94): a count per owner
+// under the current time/keyword filters. Defaults to an empty list so an
+// older server simply renders the dropdown without counts.
+export const AdminChatUserCountSchema = z.object({
+  user_id: z.string(),
+  count: z.number().default(0),
+}).loose();
+
+export const AdminChatSessionListSchema = z.object({
+  sessions: z.array(AdminChatSessionSchema).default([]),
+  total: z.number().default(0),
+  limit: z.number().default(0),
+  offset: z.number().default(0),
+  user_counts: z.array(AdminChatUserCountSchema).default([]),
+}).loose();
+
+export const EMPTY_ADMIN_CHAT_SESSION_LIST: AdminChatSessionListResponse = {
+  sessions: [],
+  total: 0,
+  limit: 0,
+  offset: 0,
+  user_counts: [],
+};
+
+export const AdminChatTranscriptSchema = z.object({
+  session: AdminChatSessionSchema,
+  messages: z.array(ChatMessageSchema).default([]),
+  total: z.number().default(0),
+  has_more: z.boolean().default(false),
+}).loose();
 
 // Deferred-cancellation draft restores
 // (`GET /api/chat/sessions/{id}/draft-restores`, #5219) feed the composer

@@ -105,6 +105,10 @@ function workspaceScoped(slug: string) {
     squadDetail: (id: string) => `${ws}/squads/${encode(id)}`,
     inbox: () => `${ws}/inbox`,
     chat: () => `${ws}/chat`,
+    // Admin chat history (VTX-94): every member's conversations, with
+    // user / time-range / keyword filters. A real route rather than a query
+    // param on /chat so a filtered view can be linked and kept in a tab.
+    chatHistory: () => `${ws}/chat/history`,
     chatWithAgent: (agentId: string) =>
       `${ws}/chat?agent=${encode(agentId)}`,
     chatSession: (sessionId: string) =>

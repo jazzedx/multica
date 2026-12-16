@@ -3163,6 +3163,13 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/wakeups/{wakeupId}/retry", h.RetryChatSessionWakeup)
 				})
 			})
+			// Admin chat history (VTX-94): an owner/admin browses every member's
+			// conversations, filtered by creator, activity window and keyword.
+			// Gated on the workspace role and refused to task tokens.
+			r.Route("/api/chat/admin/sessions", func(r chi.Router) {
+				r.Get("/", h.ListAdminChatSessions)
+				r.Get("/{sessionId}/messages", h.GetAdminChatSessionMessages)
+			})
 			r.Get("/api/chat/pending-tasks", h.ListPendingChatTasks)
 			r.Get("/api/chat/pending-tasks/has-any", h.HasPendingChatTasks)
 			r.Get("/api/chat/my-wakeups", h.ListMyChatWakeups)

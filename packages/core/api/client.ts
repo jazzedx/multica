@@ -376,6 +376,9 @@ import type {
   CreateCommentSubIssueManualRequest,
   CreateCommentSubIssueAgentRequest,
   CreateCommentSubIssueRequest,
+  AdminChatFilters,
+  AdminChatSessionListResponse,
+  AdminChatTranscript,
 } from "../types";
 import type { OnboardingCompletionPath } from "../onboarding/types";
 import type {
@@ -416,6 +419,8 @@ import {
   ChatMessageListSchema,
   ChatMessagesPageSchema,
   ChatPendingTaskSchema,
+  AdminChatSessionListSchema,
+  AdminChatTranscriptSchema,
   ChatSessionListSchema,
   PrioritizeQueuedChatTaskResponseSchema,
   SendChatMessageResponseSchema,
@@ -449,6 +454,7 @@ import {
   EMPTY_ATTACHMENT,
   EMPTY_CHAT_MESSAGE_LIST,
   EMPTY_CHAT_PENDING_TASK,
+  EMPTY_ADMIN_CHAT_SESSION_LIST,
   EMPTY_CHAT_SESSION_LIST,
   EMPTY_PRIORITIZE_QUEUED_CHAT_TASK_RESPONSE,
   EMPTY_AGENT_BUILDER_SESSION,
@@ -5495,6 +5501,82 @@ export class ApiClient {
     return parseWithFallback(raw, ChatSessionListSchema, EMPTY_CHAT_SESSION_LIST, {
       endpoint: "GET /api/chat/sessions",
     });
+  }
+
+  /**
+   * Admin chat history (VTX-94): every member's conversations in the
+   * workspace. The caller must be an owner/admin; the server refuses anyone
+   * else (and refuses task tokens) with 403.
+   */
+  async listAdminChatSessions(
+    filters: AdminChatFilters = {},
+    workspace?: WorkspaceScope,
+  ): Promise<AdminChatSessionListResponse> {
+    const query = new URLSearchParams();
+    const user = filters.user ?? "all";
+    query.set("user", typeof user === "string" ? user : user.userId);
+    if (filters.from) query.set("from", filters.from);
+    if (filters.to) query.set("to", filters.to);
+    if (filters.q?.trim()) query.set("q", filters.q.trim());
+    if (filters.limit) query.set("limit", String(filters.limit));
+    if (filters.offset) query.set("offset", String(filters.offset));
+    const raw: unknown = await this.fetch(`/api/chat/admin/sessions?${query.toString()}`, {
+      headers: workspaceHeader(workspace),
+    });
+    return parseWithFallback(
+      raw,
+      AdminChatSessionListSchema,
+      EMPTY_ADMIN_CHAT_SESSION_LIST,
+      { endpoint: "GET /api/chat/admin/sessions" },
+    );
+  }
+
+  /**
+   * One conversation's transcript as an admin reader sees it, oldest message
+   * first. Page backwards with the oldest message's `created_at` + `id` to
+   * load earlier messages.
+   */
+  async getAdminChatTranscript(
+    sessionId: string,
+    params?: { limit?: number; beforeCreatedAt?: string; beforeId?: string },
+    workspace?: WorkspaceScope,
+  ): Promise<AdminChatTranscript> {
+    const query = new URLSearchParams();
+    if (params?.limit) query.set("limit", String(params.limit));
+    if (params?.beforeCreatedAt) query.set("before_created_at", params.beforeCreatedAt);
+    if (params?.beforeId) query.set("before_id", params.beforeId);
+    const suffix = query.size > 0 ? `?${query.toString()}` : "";
+    const raw: unknown = await this.fetch(
+      `/api/chat/admin/sessions/${sessionId}/messages${suffix}`,
+      { headers: workspaceHeader(workspace) },
+    );
+    return parseWithFallback(
+      raw,
+      AdminChatTranscriptSchema,
+      {
+        session: {
+          id: sessionId,
+          workspace_id: "",
+          agent_id: "",
+          agent_name: "",
+          creator_id: "",
+          creator_name: "",
+          creator_email: "",
+          project_id: null,
+          title: "",
+          status: "active",
+          message_count: 0,
+          last_message: null,
+          last_activity_at: "",
+          created_at: "",
+          updated_at: "",
+        },
+        messages: [],
+        total: 0,
+        has_more: false,
+      },
+      { endpoint: "GET /api/chat/admin/sessions/:id/messages" },
+    );
   }
 
   async createChatSession(

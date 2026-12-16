@@ -28,6 +28,20 @@ import { ALLOW, deny, type Decision, type PermissionContext } from "./types";
 const isAdminLike = (role: MemberRole | null) =>
   role === "owner" || role === "admin";
 
+/**
+ * Workspace oversight — reading every member's conversations (VTX-94), and
+ * anything else the roles gate the same way on the server
+ * (`requireWorkspaceRole(..., "owner", "admin")`).
+ *
+ * The workspace owner outranks an admin: whoever owns the workspace must never
+ * be locked out of a surface its admins can open, so this is the one place the
+ * two roles are ranked together. Callers treat `null` (role not resolved yet)
+ * as "unknown", not as a denial — the server is the authority.
+ */
+export function isWorkspaceOversightRole(role: MemberRole | null): boolean {
+  return isAdminLike(role);
+}
+
 const guestDenied = (message: string) => deny("guest_role", message);
 
 // ---- Agents ----------------------------------------------------------------

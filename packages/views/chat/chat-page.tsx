@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Bot, MessageSquare, Plus } from "@multica/ui/icons";
+import { ArrowLeft, Bot, History, MessageSquare, Plus } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -11,6 +11,8 @@ import { useReducedMotion } from "@multica/core/appearance";
 import { useRequiredWorkspaceSlug, useWorkspacePaths } from "@multica/core/paths";
 import { getCurrentSlug } from "@multica/core/platform";
 import { useChatStore } from "@multica/core/chat";
+import { memberListOptions } from "@multica/core/workspace/queries";
+import { isWorkspaceOversightRole } from "@multica/core/permissions";
 import { chatQuickActionsPendingOptions } from "@multica/core/chat/queries";
 import { useRegenerateChatQuickActions } from "@multica/core/chat/mutations";
 import { useQuickActionsPendingTimeout } from "@multica/core/chat/use-quick-actions-pending-timeout";
@@ -87,6 +89,16 @@ export function ChatPage() {
   const c = useChatController({
     isActive: isSurfaceActive,
   });
+  // The oversight entry is for owners/admins only. Read the role from the same
+  // member list the controller already fetched, so no extra request is made.
+  const { data: workspaceMembers = [] } = useQuery(memberListOptions(c.wsId));
+  // Oversight is owner-or-above (VTX-94): the workspace's owner must keep the
+  // entry its admins have, so both roles read the shared ranking rather than
+  // repeating the comparison here.
+  const isAdmin = workspaceMembers.some(
+    (member) =>
+      member.user_id === c.user?.id && isWorkspaceOversightRole(member.role),
+  );
   const prefetchSession = useChatSessionPrefetch({
     wsId: c.wsId,
     sessions: c.sessions,
@@ -317,6 +329,17 @@ export function ChatPage() {
 
   const listHeader = (
     <PanelHeader as="h1" title={t(($) => $.page.title)} leading={<CollapsedNavTrigger />}>
+      {isAdmin && (
+        // Oversight entry (VTX-94): every member's conversations with the
+        // user / time / keyword filters live on their own route, so the chat
+        // surface itself stays single-owner.
+        <IconButton
+          label={t(($) => $.history.open)}
+          onClick={() => push(wsPaths.chatHistory())}
+        >
+          <History className="size-4" />
+        </IconButton>
+      )}
       {newChatButton}
     </PanelHeader>
   );
