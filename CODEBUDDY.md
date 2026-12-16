@@ -46,6 +46,10 @@ Multica 任务工作树里，平台会把自己的运行时 brief 用一对 `MUL
 - UI 约束检查：`node scripts/check-ui-radius-tokens.mjs`、`node scripts/check-ui-transition-properties.mjs`、`node scripts/check-ui-focus-outlines.mjs`
 - 分支名预检：`node scripts/check-branch-name.mjs <分支名>`
 - 交付前全套：模块三件套 + Web 两件套 + UI 约束检查。大输出用 `| tail -N` 截取，不要把全量结果灌进上下文
+- **测试只跑受影响的**：验收前先 `git diff --name-only main...HEAD`（未提交改动再看 `git diff --name-only`、`git diff --cached --name-only`）。改动落在哪个包/目录才动哪个包——没改的包一律不碰，绝不跨包跑全量（只改定制包时绝不跑 `@multica/views`、`@multica/web` 的 test）。
+  - 测试：默认只跑受影响的用例——改动与测试文件同名对应时点名跑 `pnpm --filter <pkg> exec vitest run path/to/foo.test.ts`，否则用 `pnpm --filter <pkg> exec vitest related <改动文件>` 让 vitest 按依赖图选出相关测试；只有改动广泛、确实无法定位受影响测试时，才跑该包整包 `test`。
+  - 类型检查 / Lint：改了哪个包才跑哪个包的 `typecheck` / `lint`（这两项本就按包执行，不跨包）。
+  - 单条命令 `timeout` 用 120000ms，不要设 `1800000`。
 
 ## 已知坑
 
