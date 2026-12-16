@@ -6,11 +6,11 @@ import { api } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { labelListOptions } from "@multica/core/labels/queries";
 import { useRequiredWorkspaceSlug, paths } from "@multica/core/paths";
-import { REQUIREMENT_LABEL_NAME } from "@multica/custom-requirements/model";
+import { REQUIREMENT_LABEL_NAME } from "../model";
 import { requirementFromIssue, type Requirement } from "./model";
 
 export const deliveryRequirementKeys = {
-  all: (wsId: string) => ["custom-delivery-control", "requirements", wsId] as const,
+  all: (wsId: string) => ["custom-requirements", "delivery-requirements", wsId] as const,
   list: (wsId: string, labelId: string) =>
     [...deliveryRequirementKeys.all(wsId), labelId] as const,
 };

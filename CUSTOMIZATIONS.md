@@ -510,10 +510,12 @@ Seams in upstream files:
 | `apps/web/app/[workspaceSlug]/(dashboard)/dev-pipeline/page.tsx` | thin redirect to the unified workbench for the retired cockpit path | Low. Own route. |
 | `apps/desktop/src/renderer/src/routes.tsx`, `apps/desktop/package.json` | `workbench` child route renders `UnifiedPipelineView`; desktop declares `@multica/custom-requirements` so the shared sidebar entry resolves on desktop too | Low. Thin adapter over the custom package; the route segment and page key stay `workbench` so tab titles keep resolving. |
 
-## packages/custom-delivery-control (CUST-12, oh-my-multica delivery control)
+## packages/custom-requirements/delivery-control (CUST-12, delivery control)
 
-A delivery-control surface matching the requirements tab mockup. The custom
-package owns the four-phase status track, the three-step overview flow, the
+A delivery-control surface matching the requirements tab mockup. It lives in
+`packages/custom-requirements/delivery-control` so requirement management and
+the console share one custom package; there is no separate workspace package.
+The feature owns the four-phase status track, the three-step overview flow, the
 grouped requirement table, Chinese copy and tests. The requirements table is
 backed by workspace issues carrying the seeded `需求` label
 (`@multica/core` API + TanStack Query), grouped from issue status/category;
@@ -529,16 +531,13 @@ Seams in upstream files:
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `apps/web/app/[workspaceSlug]/(dashboard)/delivery/page.tsx` | one-line route re-export of `DeliveryControlPage` | Low. Thin adapter only; no workflow behavior. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/delivery/page.tsx` | one-line route re-export of `DeliveryControlPage` from `@multica/custom-requirements/delivery-control` | Low. Thin adapter only; no workflow behavior. |
 | `packages/core/paths/paths.ts` | `delivery()` workspace path builder | Low. Path registry only; shared by the nav link and the route. |
 | `packages/core/paths/spaces.ts` | maps the `delivery` segment to the `work` space | Low. Registry entry only; keeps the Work rail lit. |
 | `packages/core/diagnostics/diagnostic-context.ts` | adds `delivery`, `dev-pipeline` and `workbench` route patterns | Low. Bucketing registry only; keeps the path-builder coverage test green. |
 | `packages/views/layout/panels/work-panel.tsx` | one top-level `PanelLink` to the delivery page with a Chinese label, plus two indented child links (`概览` and `需求管理` via `?tab=requirements`) | Low. Thin mount-point links; no custom state, fetching or logic. |
 | `packages/views/layout/panels/work-panel.test.tsx` | delivery-entry regression tests | Low. Test only. |
 | `packages/core/paths/spaces.test.ts` | delivery space-mapping regression case | Low. Test only. |
-| `apps/web/package.json` | workspace dependency on `@multica/custom-delivery-control` | Low. Dependency registration only. |
-| `apps/web/next.config.ts` | `transpilePackages` entry for the custom package | Low. Build registration only. |
-| `apps/web/app/globals.css` | Tailwind `@source` entry for the custom package | Low. Style scanning only. |
 
 ## packages/custom-omac (CUST-13, local omac delivery console)
 

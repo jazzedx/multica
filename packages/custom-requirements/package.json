@@ -16,7 +16,8 @@
     "./project-entry": "./project-entry/index.ts",
     "./collab": "./collab/index.ts",
     "./dispatch": "./dispatch/index.ts",
-    "./unified": "./unified/index.ts"
+    "./unified": "./unified/index.ts",
+    "./delivery-control": "./delivery-control/index.ts"
   },
   "dependencies": {
     "@multica/core": "workspace:*",
@@ -32,12 +33,16 @@
   "devDependencies": {
     "@multica/eslint-config": "workspace:*",
     "@multica/tsconfig": "workspace:*",
+    "@multica/vitest-setup": "workspace:*",
+    "@testing-library/react": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@typescript-eslint/parser": "^8.35.0",
     "@typescript/native": "catalog:",
     "eslint": "catalog:",
     "eslint-plugin-i18next": "catalog:",
+    "jsdom": "catalog:",
+    "react-dom": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

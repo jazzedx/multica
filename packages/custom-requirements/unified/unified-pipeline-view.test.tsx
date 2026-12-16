@@ -1,9 +1,6 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
-// react-dom is resolved through the workspace's React install; this package
-// cannot declare it without a lockfile change, which the project rules forbid.
-// eslint-disable-next-line import-x/no-extraneous-dependencies
 import { renderToStaticMarkup } from "react-dom/server";
 import type { IssueWorkflow, IssueWorkflowStep } from "@multica/core/types";
 import { groupUnifiedStages, UNIFIED_WORKFLOW_NAME } from "./stage-model";

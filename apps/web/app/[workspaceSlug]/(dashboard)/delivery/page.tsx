@@ -1,1 +1,1 @@
-export { DeliveryControlPage as default } from "@multica/custom-delivery-control";
+export { DeliveryControlPage as default } from "@multica/custom-requirements/delivery-control";
