@@ -513,6 +513,34 @@ export function CollectionPageState({
 }
 
 /**
+ * Empty body for {@link CollectionList} when there are zero rows but column
+ * headers stay visible. Wraps the same centered icon + copy pattern as a full
+ * page empty state, tuned for the grid's `empty` slot.
+ */
+export function CollectionListEmpty({
+  icon,
+  title,
+  description,
+  actions,
+  children,
+}: Pick<
+  CollectionPageStateProps,
+  "icon" | "title" | "description" | "actions" | "children"
+>) {
+  return (
+    <CollectionPageState
+      icon={icon}
+      title={title}
+      description={description}
+      actions={actions}
+      className="border-0 bg-transparent py-12 @2xl:py-16"
+    >
+      {children}
+    </CollectionPageState>
+  );
+}
+
+/**
  * A list whose filters or search hide every row. It never offers to create:
  * the rows exist, they are only hidden, so its one action clears what hides
  * them.
