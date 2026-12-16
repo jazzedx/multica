@@ -11,6 +11,9 @@ server/tmp
 # Git
 .git
 .gitignore
+# Local git worktrees hold full checkouts (node_modules, .next, sources).
+# The build context is the main checkout root; never send nested worktrees.
+/.worktrees/
 
 # Environment
 .env
