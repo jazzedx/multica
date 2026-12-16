@@ -89,6 +89,13 @@ test("weekly reports keep personal spend separate, recover after failure and fit
     const cy = await completed.boundingBox();
     expect(fy?.y).toBe(cy?.y);
     await expect(page.getByText("Reported cost", { exact: true }).first()).toBeVisible();
+    // The trend panel draws its lines only once it measures a non-zero box, so a
+    // collapsed height (flex-basis beating `height`) silently blanks the chart.
+    const trendPlot = page.locator('[data-viz="trend"] .viz-trend-plot');
+    if (await trendPlot.count()) {
+      expect((await trendPlot.boundingBox())?.height ?? 0).toBeGreaterThan(150);
+      await expect(trendPlot.locator("svg path").first()).toBeVisible();
+    }
     const plot = page.locator('[data-viz="workload"]');
     const pick = (name: string) => plot.getByRole("button", { name, exact: true });
     await pick("Completed in period").click();
