@@ -1,19 +1,20 @@
 "use client";
 
-import { useMemo, useRef, useState, type FormEvent } from "react";
-import { AtSign, FileText, Info, LoaderCircle, Paperclip, Send, Upload, X } from "@multica/ui/icons";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { AtSign, FileText, Info, LoaderCircle, Paperclip, Send, Undo2, Upload, X } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import type { OmacBridge } from "./bridge-client";
 import {
-  applyBlueprintFeedback,
-  createDraftBlueprint,
   parseBlueprint,
   type DispatchResult,
   type OmacAttachment,
+  type PlannerKind,
   type WishBlueprint,
+  type WishHistoryMessage,
+  type WishPlanRequest,
 } from "./model";
 import { OMAC_COPY } from "./copy";
 import { BlueprintEditor } from "./blueprint-editor";
@@ -22,6 +23,13 @@ interface StudioMessage {
   id: number;
   kind: "user" | "draft";
   text: string;
+}
+
+interface UndoSnapshot {
+  blueprint: WishBlueprint | null;
+  history: WishHistoryMessage[];
+  attachments: OmacAttachment[];
+  plannerKind: PlannerKind | null;
 }
 
 interface WishStudioProps {
@@ -36,10 +44,15 @@ function errorText(error: unknown): string {
 export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
   const [messages, setMessages] = useState<StudioMessage[]>([]);
   const [blueprint, setBlueprint] = useState<WishBlueprint | null>(null);
+  const [history, setHistory] = useState<WishHistoryMessage[]>([]);
+  const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
+  const [plannerKind, setPlannerKind] = useState<PlannerKind | null>(null);
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<OmacAttachment[]>([]);
   const [inputError, setInputError] = useState<string | null>(null);
   const [dispatchError, setDispatchError] = useState<string | null>(null);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [planning, setPlanning] = useState(false);
   const [locked, setLocked] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [repoFiles, setRepoFiles] = useState<string[]>([]);
@@ -51,6 +64,12 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const nextMessageId = useRef(1);
   const uploadInput = useRef<HTMLInputElement>(null);
+  const requestSequence = useRef(0);
+  const failedPlan = useRef<{ request: WishPlanRequest; userText: string } | null>(null);
+
+  useEffect(() => () => {
+    requestSequence.current += 1;
+  }, []);
 
   const visibleFiles = useMemo(() => {
     const query = fileFilter.trim().toLocaleLowerCase();
@@ -69,8 +88,41 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
     setBlueprint((current) => current ? { ...current, attachments: next } : current);
   };
 
+  const runPlan = async (request: WishPlanRequest, userText: string) => {
+    const sequence = requestSequence.current + 1;
+    requestSequence.current = sequence;
+    setPlanning(true);
+    setPlanError(null);
+    try {
+      const result = await bridge.planWish(request);
+      if (sequence !== requestSequence.current) return;
+      const snapshot: UndoSnapshot = { blueprint, history, attachments, plannerKind };
+      setUndoStack((current) => [...current, snapshot]);
+      setBlueprint(result.blueprint);
+      setAttachments(result.blueprint.attachments);
+      setPlannerKind(result.planner);
+      setHistory((current) => [
+        ...current,
+        { role: "user", content: userText },
+        { role: "assistant", content: result.reply },
+      ]);
+      failedPlan.current = null;
+      appendMessage(
+        "draft",
+        `${result.reply}\n${OMAC_COPY.planChangeSummary(result.changes)}`,
+      );
+    } catch (error) {
+      if (sequence !== requestSequence.current) return;
+      failedPlan.current = { request, userText };
+      setPlanError(`${OMAC_COPY.planFailed} ${errorText(error)}`);
+    } finally {
+      if (sequence === requestSequence.current) setPlanning(false);
+    }
+  };
+
   const submitMessage = (event: FormEvent) => {
     event.preventDefault();
+    if (planning) return;
     const value = input.trim();
     if (!value) {
       setInputError(blueprint ? OMAC_COPY.emptyFeedback : OMAC_COPY.emptyWish);
@@ -79,17 +131,43 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
 
     setInputError(null);
     setDispatchError(null);
+    setPlanError(null);
+    failedPlan.current = null;
+    const request: WishPlanRequest = {
+      blueprint,
+      wish: blueprint?.wish ?? value,
+      ...(blueprint ? { feedback: value } : {}),
+      attachments,
+      history,
+    };
     appendMessage("user", value);
-    if (blueprint) {
-      const next = applyBlueprintFeedback(blueprint, value);
-      setBlueprint(next);
-      appendMessage("draft", OMAC_COPY.draftUpdated(next.version, next.tasks.length));
-    } else {
-      const next = createDraftBlueprint(value, attachments);
-      setBlueprint(next);
-      appendMessage("draft", OMAC_COPY.draftCreated(next.version, next.tasks.length));
-    }
     setInput("");
+    void runPlan(request, value);
+  };
+
+  const retryPlan = () => {
+    const failed = failedPlan.current;
+    if (!failed || planning) return;
+    void runPlan(failed.request, failed.userText);
+  };
+
+  const undoLastTurn = () => {
+    if (planning || locked) return;
+    const previous = undoStack.at(-1);
+    if (!previous) return;
+    setUndoStack(undoStack.slice(0, -1));
+    setBlueprint(previous.blueprint);
+    setHistory(previous.history);
+    setAttachments(previous.attachments);
+    setPlannerKind(previous.plannerKind);
+    setPlanError(null);
+    failedPlan.current = null;
+    appendMessage(
+      "draft",
+      previous.blueprint
+        ? OMAC_COPY.undoDone(previous.blueprint.version, previous.blueprint.tasks.length)
+        : OMAC_COPY.undoToEmpty,
+    );
   };
 
   const loadRepoFiles = async () => {
@@ -157,6 +235,8 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
     }
   };
 
+  const busy = planning || locked;
+
   return (
     <div className="grid h-full min-h-0 gap-4 overflow-y-auto xl:grid-cols-[minmax(320px,0.8fr)_minmax(480px,1.2fr)] xl:overflow-hidden">
       <section aria-label={OMAC_COPY.studioTitle} className="flex min-h-0 flex-col rounded-xl border bg-card shadow-sm">
@@ -165,7 +245,7 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
           <p className="mt-1 text-body text-muted-foreground">{OMAC_COPY.studioSubtitle}</p>
           <div className="mt-3 flex gap-2 rounded-lg bg-info/10 p-3 text-label text-info">
             <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <p>{OMAC_COPY.localDraftNotice}</p>
+            <p>{OMAC_COPY.draftNotice}</p>
           </div>
         </div>
 
@@ -181,16 +261,30 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
               <p className="whitespace-pre-wrap break-words text-body">{message.text}</p>
             </article>
           ))}
+          {planning ? (
+            <p role="status" className="mr-6 flex items-center gap-2 rounded-lg bg-muted p-3 text-body text-muted-foreground">
+              <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              {OMAC_COPY.planning}
+            </p>
+          ) : null}
+          {planError ? (
+            <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-label text-destructive">
+              <p className="break-words">{planError}</p>
+              <Button type="button" variant="outline" size="sm" className="mt-2" disabled={planning} onClick={retryPlan}>
+                {OMAC_COPY.retryPlan}
+              </Button>
+            </div>
+          ) : null}
         </div>
 
         <div className="border-t p-4">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <span className="flex-1 text-label font-medium">{OMAC_COPY.attachments}</span>
-            <Button type="button" variant="outline" size="sm" onClick={togglePicker} aria-expanded={pickerOpen}>
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={togglePicker} aria-expanded={pickerOpen}>
               <AtSign aria-hidden="true" />
               {pickerOpen ? OMAC_COPY.closeFilePicker : OMAC_COPY.repoFilePicker}
             </Button>
-            <Button type="button" variant="outline" size="sm" disabled={uploading} onClick={() => uploadInput.current?.click()}>
+            <Button type="button" variant="outline" size="sm" disabled={busy || uploading} onClick={() => uploadInput.current?.click()}>
               {uploading ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Upload aria-hidden="true" />}
               {uploading ? OMAC_COPY.uploadingFile : OMAC_COPY.uploadFile}
             </Button>
@@ -215,8 +309,9 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
                       <span className="truncate">{name}</span>
                       <button
                         type="button"
+                        disabled={busy}
                         aria-label={OMAC_COPY.removeAttachment(name)}
-                        className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                        className="rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-50"
                         onClick={() => updateAttachments(attachments.filter((candidate) => candidate !== attachment))}
                       >
                         <X aria-hidden="true" />
@@ -261,7 +356,7 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
                             <button
                               type="button"
                               aria-pressed={selected}
-                              disabled={selected}
+                              disabled={selected || busy}
                               onClick={() => addRepoFile(path)}
                               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left font-mono text-caption outline-none transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-50 motion-reduce:transition-none"
                             >
@@ -283,16 +378,18 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
               <span>{blueprint ? OMAC_COPY.feedbackLabel : OMAC_COPY.wishLabel}</span>
               <Textarea
                 value={input}
-                disabled={locked}
+                disabled={busy}
                 placeholder={blueprint ? OMAC_COPY.feedbackPlaceholder : OMAC_COPY.wishPlaceholder}
                 className="max-h-48 min-h-24 resize-y"
                 onChange={(event) => setInput(event.target.value)}
               />
             </label>
             {inputError ? <p role="alert" className="mt-2 text-label text-destructive">{inputError}</p> : null}
-            <Button type="submit" className="mt-3 w-full" disabled={locked}>
-              <Send aria-hidden="true" />
-              {blueprint ? OMAC_COPY.updateDraft : OMAC_COPY.createDraft}
+            <Button type="submit" className="mt-3 w-full" disabled={busy}>
+              {planning
+                ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                : <Send aria-hidden="true" />}
+              {planning ? OMAC_COPY.planning : blueprint ? OMAC_COPY.updateDraft : OMAC_COPY.createDraft}
             </Button>
           </form>
         </div>
@@ -301,10 +398,27 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
       <div className="min-h-0 overflow-y-auto rounded-xl border bg-background p-4 xl:pr-2">
         {blueprint ? (
           <>
-            <BlueprintEditor blueprint={blueprint} disabled={locked} onChange={setBlueprint} />
+            {plannerKind === "local" ? (
+              <p role="status" className="mb-3 rounded-lg bg-info/10 p-3 text-label text-info">
+                {OMAC_COPY.localPlannerNotice}
+              </p>
+            ) : null}
+            <BlueprintEditor blueprint={blueprint} disabled={busy} onChange={setBlueprint} />
             <div className="sticky bottom-0 mt-4 border-t bg-background pt-4">
+              {undoStack.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mb-3 w-full"
+                  disabled={busy}
+                  onClick={undoLastTurn}
+                >
+                  <Undo2 aria-hidden="true" />
+                  {OMAC_COPY.undoLastTurn}
+                </Button>
+              ) : null}
               {dispatchError ? <p role="alert" className="mb-3 whitespace-pre-wrap text-label text-destructive">{dispatchError}</p> : null}
-              <Button type="button" className="w-full" disabled={locked} aria-busy={locked} onClick={() => void dispatch()}>
+              <Button type="button" className="w-full" disabled={busy} aria-busy={locked} onClick={() => void dispatch()}>
                 {locked ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send aria-hidden="true" />}
                 {locked ? OMAC_COPY.dispatching : OMAC_COPY.lockAndDispatch}
               </Button>

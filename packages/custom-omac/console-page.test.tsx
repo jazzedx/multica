@@ -3,8 +3,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { OmacBridge } from "./bridge-client";
-import type { ContractRecord } from "./model";
+import {
+  applyLocalBlueprintFeedback,
+  createDraftBlueprint,
+  finalizeWishPlan,
+  type ContractRecord,
+  type WishPlanRequest,
+  type WishPlanResult,
+} from "./model";
 import { OmacConsolePage } from "./console-page";
+
+function localPlan(request: WishPlanRequest): WishPlanResult {
+  const blueprint = request.blueprint
+    ? applyLocalBlueprintFeedback(request.blueprint, request.feedback ?? "")
+    : createDraftBlueprint(request.wish, request.attachments);
+  return finalizeWishPlan(request, { blueprint, reply: "已刷新任务蓝图" }, "local");
+}
 
 const contract: ContractRecord = {
   id: "contract-1",
@@ -42,6 +56,7 @@ function makeBridge(overrides: Partial<OmacBridge> = {}): OmacBridge {
   return {
     getState: vi.fn().mockResolvedValue({ contracts: [] }),
     getRepoFiles: vi.fn().mockResolvedValue(["src/app.ts"]),
+    planWish: vi.fn(async (request: WishPlanRequest) => localPlan(request)),
     dispatch: vi.fn().mockResolvedValue({ contract }),
     injectHitl: vi.fn().mockResolvedValue({ ok: true }),
     refresh: vi.fn().mockResolvedValue({ contracts: [contract] }),
@@ -53,7 +68,7 @@ function makeBridge(overrides: Partial<OmacBridge> = {}): OmacBridge {
 
 function createDraft() {
   fireEvent.change(screen.getByLabelText("需求描述"), { target: { value: "实现控制台" } });
-  fireEvent.click(screen.getByRole("button", { name: "生成本地草稿" }));
+  fireEvent.click(screen.getByRole("button", { name: "生成任务蓝图" }));
 }
 
 afterEach(() => {
@@ -61,25 +76,37 @@ afterEach(() => {
 });
 
 describe("OmacConsolePage", () => {
-  it("builds a local structured draft and applies multiple rounds without dispatching", async () => {
+  it("refreshes the blueprint on each plan turn without dispatching", async () => {
     const bridge = makeBridge();
     render(<OmacConsolePage bridge={bridge} />);
     await waitFor(() => expect(bridge.getState).toHaveBeenCalledTimes(1));
 
-    expect(screen.getByText(/这里生成的是本地结构化草稿，不是 AI 回复/)).toBeTruthy();
+    expect(screen.getByText(/每轮输入都会请求 Bridge 刷新任务蓝图/)).toBeTruthy();
     createDraft();
-    expect(screen.getByText("已生成第 1 版结构化草稿，共 2 个任务。")).toBeTruthy();
+    expect(await screen.findByText(/已刷新任务蓝图/)).toBeTruthy();
+    expect(screen.getByText("未配置拆解模型，当前使用本地规则拆解草稿。")).toBeTruthy();
     expect(screen.getByLabelText("TASK-1 任务标题")).toHaveProperty("value", "实现控制台");
     expect(bridge.dispatch).not.toHaveBeenCalled();
+    expect(vi.mocked(bridge.planWish).mock.calls[0]?.[0]).toMatchObject({
+      blueprint: null,
+      wish: "实现控制台",
+      attachments: [],
+      history: [],
+    });
 
     fireEvent.change(screen.getByLabelText("补充约束"), { target: { value: "必须保留键盘焦点" } });
-    fireEvent.click(screen.getByRole("button", { name: "应用本轮反馈" }));
+    fireEvent.click(screen.getByRole("button", { name: "发送并刷新任务蓝图" }));
 
-    expect(screen.getByText("已应用本轮反馈，更新为第 2 版草稿，共 2 个任务。")).toBeTruthy();
-    expect(screen.getByLabelText("TASK-1 验收标准")).toHaveProperty(
-      "value",
-      "实现范围与上方需求描述一致\n补充并通过相关自动化测试\n补充约束：必须保留键盘焦点",
-    );
+    expect(await screen.findByText(/新增 TASK-3/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "选择任务 TASK-3：落实约束：必须保留键盘焦点" })).toBeTruthy();
+    expect(screen.getByText("草稿版本 2")).toBeTruthy();
+    expect(vi.mocked(bridge.planWish).mock.calls[1]?.[0]).toMatchObject({
+      feedback: "必须保留键盘焦点",
+      history: [
+        { role: "user", content: "实现控制台" },
+        { role: "assistant", content: "已刷新任务蓝图" },
+      ],
+    });
     expect(bridge.dispatch).not.toHaveBeenCalled();
   });
 
@@ -88,6 +115,7 @@ describe("OmacConsolePage", () => {
     render(<OmacConsolePage bridge={bridge} />);
     await waitFor(() => expect(bridge.getState).toHaveBeenCalled());
     createDraft();
+    await screen.findByLabelText("TASK-1 任务标题");
 
     fireEvent.change(screen.getByLabelText("TASK-1 任务标题"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "锁定并真实派发" }));
@@ -106,6 +134,7 @@ describe("OmacConsolePage", () => {
     render(<OmacConsolePage bridge={bridge} />);
     await waitFor(() => expect(bridge.getState).toHaveBeenCalled());
     createDraft();
+    await screen.findByLabelText("TASK-1 任务标题");
     fireEvent.click(screen.getByRole("button", { name: "锁定并真实派发" }));
 
     expect(await screen.findByText("OMAC 未配置：合同已保存，但执行器没有启动。")).toBeTruthy();
@@ -149,7 +178,7 @@ describe("OmacConsolePage", () => {
 
     expect(await screen.findByText(/connection refused/)).toBeTruthy();
     expect(screen.getAllByText("Bridge 已断开").length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "生成本地草稿" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "生成任务蓝图" })).toBeTruthy();
     expect(bridge.dispatch).not.toHaveBeenCalled();
   });
 });

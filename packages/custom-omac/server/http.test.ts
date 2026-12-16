@@ -4,10 +4,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
-import { createDraftBlueprint, type BridgeState, type ContractRecord, type DispatchResult } from "../model.ts";
+import {
+  createDraftBlueprint,
+  type BridgeState,
+  type ContractRecord,
+  type DispatchResult,
+  type WishPlanResult,
+} from "../model.ts";
 import type { BridgeConfig } from "./config.ts";
 import type { ContractExecutor } from "./executor.ts";
 import type { MulticaClient } from "./multica.ts";
+import { PlannerError } from "./planner.ts";
 import { createBridgeServer, type RunningBridge } from "./http.ts";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -81,6 +88,117 @@ describe("OMAC HTTP bridge", () => {
     const state = await (await request(baseUrl, "/api/state")).json() as BridgeState;
     const task = state.contracts[0]!.tasks.find((item) => item.id === "TASK-1");
     expect(task?.logs.at(-1)).toMatchObject({ level: "human", line: "Please adjust scope" });
+  });
+
+  it("plans and refreshes local baseline blueprints without saving a contract", async () => {
+    const { config } = await fixture();
+    const { baseUrl } = await start(config);
+    const firstRequest = {
+      blueprint: null,
+      wish: "实现交付控制台",
+      attachments: [],
+      history: [],
+    };
+    const firstResponse = await request(baseUrl, "/api/wish/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(firstRequest),
+    });
+    expect(firstResponse.status).toBe(200);
+    const first = await firstResponse.json() as WishPlanResult;
+    expect(first.planner).toBe("local");
+    expect(first.reply).toContain("本地基线");
+    expect(first.blueprint.version).toBe(1);
+    expect(first.blueprint.tasks).toHaveLength(2);
+    expect(first.changes).toEqual({ added: ["TASK-1", "TASK-2"], updated: [], removed: [] });
+
+    const secondResponse = await request(baseUrl, "/api/wish/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...firstRequest,
+        blueprint: first.blueprint,
+        feedback: "保留键盘焦点",
+        history: [
+          { role: "user", content: "实现交付控制台" },
+          { role: "assistant", content: first.reply },
+        ],
+      }),
+    });
+    expect(secondResponse.status).toBe(200);
+    const second = await secondResponse.json() as WishPlanResult;
+    expect(second.blueprint.version).toBe(2);
+    expect(second.blueprint.tasks.map((task) => task.id)).toEqual(["TASK-1", "TASK-2", "TASK-3"]);
+    expect(second.blueprint.tasks.at(-1)?.acceptance).toEqual(["保留键盘焦点"]);
+    expect(second.changes).toEqual({ added: ["TASK-3"], updated: ["TASK-2"], removed: [] });
+
+    const state = await (await request(baseUrl, "/api/state")).json() as BridgeState;
+    expect(state.contracts).toEqual([]);
+  });
+
+  it("uses an injected model planner and maps invalid input and planner failures", async () => {
+    const { config } = await fixture();
+    const plan = vi.fn().mockResolvedValue({
+      blueprint: createDraftBlueprint("模型拆解"),
+      reply: "模型已完成拆解",
+    });
+    const { baseUrl } = await start(config, { planner: { plan } });
+
+    const response = await request(baseUrl, "/api/wish/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blueprint: null, wish: "模型拆解", attachments: [], history: [] }),
+    });
+    expect(response.status).toBe(200);
+    const result = await response.json() as WishPlanResult;
+    expect(result).toMatchObject({ planner: "model", reply: "模型已完成拆解" });
+    expect(plan).toHaveBeenCalledOnce();
+
+    const cyclicRequest = await request(baseUrl, "/api/wish/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        blueprint: {
+          version: 1,
+          wish: "循环",
+          attachments: [],
+          tasks: [{
+            id: "TASK-1",
+            title: "循环任务",
+            role: "Worker",
+            deps: ["TASK-1"],
+            acceptance: ["可验证"],
+          }],
+        },
+        wish: "循环",
+        feedback: "继续",
+        attachments: [],
+        history: [],
+      }),
+    });
+    expect(cyclicRequest.status).toBe(400);
+    expect(plan).toHaveBeenCalledOnce();
+
+    const timeoutBridge = await start(config, {
+      planner: { plan: vi.fn().mockRejectedValue(new PlannerError("timeout", "Planner 超时")) },
+    });
+    const timeout = await request(timeoutBridge.baseUrl, "/api/wish/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blueprint: null, wish: "超时", attachments: [], history: [] }),
+    });
+    expect(timeout.status).toBe(504);
+    expect(await timeout.json()).toEqual({ error: "Planner 超时" });
+
+    const upstreamBridge = await start(config, {
+      planner: { plan: vi.fn().mockRejectedValue(new PlannerError("upstream", "Planner HTTP 500")) },
+    });
+    const upstream = await request(upstreamBridge.baseUrl, "/api/wish/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blueprint: null, wish: "失败", attachments: [], history: [] }),
+    });
+    expect(upstream.status).toBe(502);
   });
 
   it("uses an injected fake executor without probing or launching a real CLI", async () => {

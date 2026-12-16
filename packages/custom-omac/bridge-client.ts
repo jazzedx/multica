@@ -4,15 +4,20 @@ import {
   dispatchResultSchema,
   repoFilesSchema,
   uploadResultSchema,
+  wishPlanRequestSchema,
+  wishPlanResultSchema,
   type BridgeState,
   type DispatchResult,
   type UploadResult,
   type WishBlueprint,
+  type WishPlanRequest,
+  type WishPlanResult,
 } from "./model";
 import { OMAC_COPY } from "./copy";
 
 export const DEFAULT_OMAC_BRIDGE_URL = "http://127.0.0.1:4399";
 export const OMAC_HTTP_TIMEOUT_MS = 8_000;
+export const OMAC_PLAN_TIMEOUT_MS = 40_000;
 export const OMAC_BRIDGE_TOKEN_HEADER = "x-omac-bridge-token";
 
 const socketMessageSchema = z.object({
@@ -29,6 +34,7 @@ export type HitlResult = z.infer<typeof hitlResultSchema>;
 export interface OmacBridge {
   getState(): Promise<BridgeState>;
   getRepoFiles(): Promise<string[]>;
+  planWish(request: WishPlanRequest): Promise<WishPlanResult>;
   dispatch(blueprint: WishBlueprint): Promise<DispatchResult>;
   injectHitl(contractId: string, taskId: string, message: string): Promise<HitlResult>;
   refresh(contractId: string): Promise<BridgeState>;
@@ -82,6 +88,20 @@ export class OmacBridgeClient implements OmacBridge {
   async getRepoFiles(): Promise<string[]> {
     const result = await this.request("/api/repo/files", repoFilesSchema);
     return result.files;
+  }
+
+  planWish(request: WishPlanRequest): Promise<WishPlanResult> {
+    const validated = wishPlanRequestSchema.parse(request);
+    return this.request(
+      "/api/wish/plan",
+      wishPlanResultSchema,
+      {
+        method: "POST",
+        body: JSON.stringify(validated),
+      },
+      OMAC_PLAN_TIMEOUT_MS,
+      OMAC_COPY.planTimeout,
+    );
   }
 
   dispatch(blueprint: WishBlueprint): Promise<DispatchResult> {
@@ -163,9 +183,11 @@ export class OmacBridgeClient implements OmacBridge {
     path: string,
     schema: z.ZodType<T>,
     init: RequestInit = {},
+    timeoutMs: number = OMAC_HTTP_TIMEOUT_MS,
+    timeoutMessage: string = OMAC_COPY.requestTimeout,
   ): Promise<T> {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), OMAC_HTTP_TIMEOUT_MS);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     const headers = new Headers(init.headers);
     if (init.body && !(init.body instanceof FormData)) {
       headers.set("Content-Type", "application/json");
@@ -196,7 +218,7 @@ export class OmacBridgeClient implements OmacBridge {
       return schema.parse(payload);
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
-        throw new Error(OMAC_COPY.requestTimeout);
+        throw new Error(timeoutMessage);
       }
       throw error;
     } finally {

@@ -5,7 +5,9 @@ import path from "node:path";
 import { z, ZodError } from "zod";
 import { WebSocketServer, WebSocket } from "ws";
 import {
+  finalizeWishPlan,
   parseBlueprint,
+  wishPlanRequestSchema,
   type ContractRecord,
   type WishBlueprint,
 } from "../model.ts";
@@ -13,6 +15,12 @@ import { isMulticaConfigured, loadConfig, type BridgeConfig } from "./config.ts"
 import { EventTail } from "./event-tail.ts";
 import { ContractExecutor } from "./executor.ts";
 import { MulticaApiError, MulticaClient } from "./multica.ts";
+import {
+  createPlanner,
+  LocalWishPlanner,
+  PlannerError,
+  type WishPlanner,
+} from "./planner.ts";
 import { listRepoFiles } from "./repo-files.ts";
 import { BridgeStore } from "./store.ts";
 
@@ -120,6 +128,7 @@ function sendJson(
 function errorStatus(error: unknown): number {
   if (error instanceof HttpError) return error.status;
   if (error instanceof ZodError) return 400;
+  if (error instanceof PlannerError) return error.code === "timeout" ? 504 : 502;
   if (error instanceof MulticaApiError) return 502;
   return 500;
 }
@@ -175,6 +184,7 @@ export interface BridgeServerOptions {
   store?: BridgeStore;
   multica?: MulticaClient | null;
   executor?: ContractExecutor | null;
+  planner?: WishPlanner | null;
   watchEvents?: boolean;
 }
 
@@ -192,6 +202,10 @@ export function createBridgeServer(
 ): RunningBridge {
   if (!isLoopbackHostname(config.host)) throw new Error("OMAC bridge must bind to a loopback host");
   const store = options.store ?? new BridgeStore(config.omacDir);
+  const planner = options.planner === undefined
+    ? createPlanner(config)
+    : (options.planner ?? undefined);
+  const localPlanner = new LocalWishPlanner();
   const multica = options.multica === undefined
     ? isMulticaConfigured(config)
       ? new MulticaClient(config)
@@ -299,6 +313,14 @@ export function createBridgeServer(
       if (pathname === "/api/repo/files") {
         if (req.method !== "GET") throw new HttpError(405, "Method not allowed");
         sendJson(res, 200, { files: await listRepoFiles(config.workspaceDir) }, origin);
+        return;
+      }
+      if (pathname === "/api/wish/plan") {
+        if (req.method !== "POST") throw new HttpError(405, "Method not allowed");
+        const input = wishPlanRequestSchema.parse(await readJson(req));
+        const draft = await (planner ?? localPlanner).plan(input);
+        const result = finalizeWishPlan(input, draft, planner ? "model" : "local");
+        sendJson(res, 200, result, origin);
         return;
       }
       if (pathname === "/api/wish/dispatch") {

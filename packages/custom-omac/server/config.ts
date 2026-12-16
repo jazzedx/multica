@@ -14,6 +14,10 @@ export interface BridgeConfig {
   multicaTimeoutMs: number;
   allowedOrigins: string[];
   bridgeToken?: string;
+  plannerBaseUrl?: string;
+  plannerApiKey?: string;
+  plannerModel?: string;
+  plannerTimeoutMs?: number;
 }
 
 function optional(value: string | undefined): string | undefined {
@@ -28,6 +32,15 @@ function readPort(value: string | undefined): number {
     throw new Error(`Invalid OMAC_PORT: ${value}`);
   }
   return port;
+}
+
+function readPositiveInt(value: string | undefined, fallback: number, name: string): number {
+  if (!value) return fallback;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new Error(`Invalid ${name}: ${value}`);
+  }
+  return parsed;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
@@ -50,6 +63,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
       .map((origin) => origin.trim())
       .filter(Boolean),
     bridgeToken: optional(env.OMAC_BRIDGE_TOKEN),
+    plannerBaseUrl: optional(env.OMAC_PLANNER_BASE_URL),
+    plannerApiKey: optional(env.OMAC_PLANNER_API_KEY),
+    plannerModel: optional(env.OMAC_PLANNER_MODEL),
+    plannerTimeoutMs: readPositiveInt(env.OMAC_PLANNER_TIMEOUT_MS, 30_000, "OMAC_PLANNER_TIMEOUT_MS"),
   };
 }
 

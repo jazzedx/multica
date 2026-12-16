@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   OmacBridgeClient,
   OMAC_HTTP_TIMEOUT_MS,
+  OMAC_PLAN_TIMEOUT_MS,
 } from "./bridge-client";
-import type { ContractRecord, WishBlueprint } from "./model";
+import type { ContractRecord, WishBlueprint, WishPlanRequest, WishPlanResult } from "./model";
 
 const blueprint: WishBlueprint = {
   version: 1,
@@ -110,6 +111,54 @@ describe("OmacBridgeClient HTTP", () => {
       message: "请暂停",
     });
     expect(JSON.parse(String(fetchMock.mock.calls[2]![1]?.body))).toEqual({ contractId: "contract-1" });
+  });
+
+  it("posts plan requests and validates the structured plan response", async () => {
+    const planRequest: WishPlanRequest = {
+      blueprint: null,
+      wish: blueprint.wish,
+      attachments: [],
+      history: [],
+    };
+    const planResult: WishPlanResult = {
+      blueprint,
+      reply: "已生成任务蓝图",
+      changes: { added: ["TASK-1"], updated: [], removed: [] },
+      planner: "model",
+    };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(planResult));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new OmacBridgeClient("http://127.0.0.1:4399/");
+
+    await expect(client.planWish(planRequest)).resolves.toEqual(planResult);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://127.0.0.1:4399/api/wish/plan");
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual(planRequest);
+
+    const cyclicResult = {
+      ...planResult,
+      blueprint: {
+        ...blueprint,
+        tasks: [{ ...blueprint.tasks[0]!, deps: ["TASK-1"] }],
+      },
+    };
+    const badFetch = vi.fn().mockResolvedValue(jsonResponse(cyclicResult));
+    vi.stubGlobal("fetch", badFetch);
+    await expect(client.planWish(planRequest)).rejects.toThrow(/循环/);
+  });
+
+  it("uses a 40 second timeout for plan requests", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockImplementation((_url, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new OmacBridgeClient();
+
+    const pending = client.planWish({ blueprint: null, wish: "实现控制台", attachments: [], history: [] });
+    const assertion = expect(pending).rejects.toThrow("拆解请求超过 40 秒");
+    await vi.advanceTimersByTimeAsync(OMAC_PLAN_TIMEOUT_MS);
+    await assertion;
+    expect(fetchMock.mock.calls[0]![1].signal.aborted).toBe(true);
   });
 
   it("uploads bytes to the attachments endpoint without reading repository files", async () => {

@@ -554,7 +554,12 @@ to expose it at the same-origin `/omac-bridge/` path. The web build receives
 `NEXT_PUBLIC_OMAC_BRIDGE_URL=/omac-bridge` and `NEXT_PUBLIC_OMAC_BRIDGE_TOKEN`;
 the bridge receives the matching `OMAC_BRIDGE_TOKEN`, a non-loopback
 `OMAC_ALLOWED_ORIGINS`, and the mounted repository as `OMAC_WORKSPACE_DIR`.
-Local defaults are unchanged when neither variable is set.
+Local defaults are unchanged when neither variable is set. Wish Studio refreshes
+the task blueprint each turn through the bridge's `/api/wish/plan` endpoint,
+using an OpenAI-compatible planner configured by `OMAC_PLANNER_BASE_URL`,
+`OMAC_PLANNER_MODEL`, optional `OMAC_PLANNER_API_KEY` and
+`OMAC_PLANNER_TIMEOUT_MS`; without planner configuration it falls back to a
+clearly labeled deterministic local baseline planner.
 
 Seams in upstream files:
 

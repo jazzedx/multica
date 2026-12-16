@@ -83,6 +83,61 @@ export function validateBlueprintTasks(tasks: BlueprintTask[]): string[] {
   return [...new Set(errors)];
 }
 
+export function applyLocalBlueprintFeedback(
+  blueprint: WishBlueprint,
+  feedback: string,
+): WishBlueprint {
+  const constraint = feedback.trim();
+  if (!constraint || blueprint.tasks.length === 0) return blueprint;
+  const maxSequence = blueprint.tasks.reduce((max, task) => {
+    const sequence = Number(task.id.slice(5));
+    return Number.isFinite(sequence) ? Math.max(max, sequence) : max;
+  }, 0);
+  const acceptance = constraint.slice(0, 1000);
+
+  if (blueprint.tasks.length >= 100) {
+    const target = blueprint.tasks.find((task) => task.role === "Worker") ?? blueprint.tasks[0]!;
+    const criterion = `补充约束：${constraint}`.slice(0, 1000);
+    if (target.acceptance.includes(criterion)) return blueprint;
+    return {
+      ...blueprint,
+      version: blueprint.version + 1,
+      tasks: blueprint.tasks.map((task) =>
+        task.id === target.id
+          ? { ...task, acceptance: [...task.acceptance, criterion].slice(-30) }
+          : task,
+      ),
+    };
+  }
+
+  const base = blueprint.tasks.find((task) => task.role === "Worker" && task.deps.length === 0)
+    ?? blueprint.tasks[0]!;
+  const reviewer = [...blueprint.tasks].reverse().find((task) => task.role === "Reviewer");
+  const newTaskId = `TASK-${maxSequence + 1}`;
+  const title = `落实约束：${constraint.replace(/\s+/g, " ").slice(0, 48)}`;
+  if (blueprint.tasks.some((task) => task.title === title && task.acceptance.includes(acceptance))) {
+    return blueprint;
+  }
+  const newTask: BlueprintTask = {
+    id: newTaskId,
+    title,
+    role: "Worker",
+    deps: [base.id],
+    acceptance: [acceptance],
+  };
+  return {
+    ...blueprint,
+    version: blueprint.version + 1,
+    tasks: [
+      ...blueprint.tasks.map((task) => {
+        if (!reviewer || task.id !== reviewer.id || task.deps.length >= 30) return task;
+        return { ...task, deps: [...task.deps, newTaskId] };
+      }),
+      newTask,
+    ],
+  };
+}
+
 export function parseBlueprint(input: unknown): WishBlueprint {
   const blueprint = blueprintSchema.parse(input);
   const dependencyErrors = validateBlueprintTasks(blueprint.tasks);
@@ -128,22 +183,113 @@ export function createDraftBlueprint(
   };
 }
 
-export function applyBlueprintFeedback(blueprint: WishBlueprint, feedback: string): WishBlueprint {
-  const constraint = feedback.trim();
-  if (!constraint) return blueprint;
-  const [first, ...rest] = blueprint.tasks;
-  if (!first) return blueprint;
-  return {
-    ...blueprint,
-    version: blueprint.version + 1,
-    tasks: [
-      {
-        ...first,
-        acceptance: [...first.acceptance, `补充约束：${constraint}`.slice(0, 1000)],
-      },
-      ...rest,
-    ],
-  };
+export const wishHistoryMessageSchema = z.object({
+  role: z.enum(["user", "assistant"]),
+  content: z.string().trim().min(1).max(20_000),
+});
+export type WishHistoryMessage = z.infer<typeof wishHistoryMessageSchema>;
+
+// Draft baselines may temporarily have no tasks after manual edits.
+const requestBlueprintSchema = blueprintSchema.extend({
+  tasks: z.array(blueprintTaskSchema).max(100),
+});
+
+export const wishPlanRequestSchema = z.object({
+  blueprint: requestBlueprintSchema.nullable(),
+  wish: z.string().trim().min(1).max(20_000),
+  feedback: z.string().trim().min(1).max(20_000).optional(),
+  attachments: z.array(attachmentSchema).max(30),
+  history: z.array(wishHistoryMessageSchema).max(100),
+}).superRefine((value, ctx) => {
+  if (!value.blueprint) return;
+  for (const message of validateBlueprintTasks(value.blueprint.tasks)) {
+    ctx.addIssue({ code: "custom", path: ["blueprint", "tasks"], message });
+  }
+});
+export type WishPlanRequest = z.infer<typeof wishPlanRequestSchema>;
+
+export const plannerKindSchema = z.enum(["model", "local"]);
+export const wishPlanChangesSchema = z.object({
+  added: z.array(z.string()).max(100),
+  updated: z.array(z.string()).max(100),
+  removed: z.array(z.string()).max(100),
+});
+export const wishPlanResultSchema = z.object({
+  blueprint: blueprintSchema,
+  reply: z.string().trim().min(1).max(20_000),
+  changes: wishPlanChangesSchema,
+  planner: plannerKindSchema,
+}).superRefine((value, ctx) => {
+  for (const message of validateBlueprintTasks(value.blueprint.tasks)) {
+    ctx.addIssue({ code: "custom", path: ["blueprint", "tasks"], message });
+  }
+});
+
+export type PlannerKind = z.infer<typeof plannerKindSchema>;
+export type WishPlanChanges = z.infer<typeof wishPlanChangesSchema>;
+export type WishPlanResult = z.infer<typeof wishPlanResultSchema>;
+
+export function parseWishPlanResult(input: unknown): WishPlanResult {
+  return wishPlanResultSchema.parse(input);
+}
+
+function normalizedTask(task: BlueprintTask): string {
+  return JSON.stringify({
+    id: task.id,
+    title: task.title,
+    role: task.role,
+    deps: [...task.deps].sort(),
+    acceptance: task.acceptance,
+  });
+}
+
+export function diffBlueprintTasks(
+  previous: BlueprintTask[] | null,
+  next: BlueprintTask[],
+): WishPlanChanges {
+  const previousById = new Map((previous ?? []).map((task) => [task.id, task]));
+  const nextById = new Map(next.map((task) => [task.id, task]));
+  const added = next.filter((task) => !previousById.has(task.id)).map((task) => task.id);
+  const removed = (previous ?? [])
+    .filter((task) => !nextById.has(task.id))
+    .map((task) => task.id);
+  const updated = next
+    .filter((task) => {
+      const before = previousById.get(task.id);
+      return before !== undefined && normalizedTask(before) !== normalizedTask(task);
+    })
+    .map((task) => task.id);
+  return { added, updated, removed };
+}
+
+export function finalizeWishPlan(
+  request: WishPlanRequest,
+  draft: { blueprint: WishBlueprint; reply: string },
+  planner: PlannerKind,
+): WishPlanResult {
+  const validated = parseBlueprint({
+    version: 1,
+    wish: request.wish,
+    attachments: request.attachments,
+    tasks: draft.blueprint.tasks,
+  });
+  const previous = request.blueprint;
+  const changes = diffBlueprintTasks(previous?.tasks ?? null, validated.tasks);
+  const changed = changes.added.length + changes.updated.length + changes.removed.length > 0;
+  const version = previous
+    ? changed ? previous.version + 1 : previous.version
+    : 1;
+  return parseWishPlanResult({
+    blueprint: {
+      version,
+      wish: request.wish,
+      attachments: request.attachments,
+      tasks: validated.tasks,
+    },
+    reply: draft.reply,
+    changes,
+    planner,
+  });
 }
 
 export function stageForMulticaStatus(status: string, category?: string): StageId {

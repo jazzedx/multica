@@ -12,27 +12,40 @@ export const OMAC_COPY = {
   websocketFailed: "实时连接已断开，页面不会用本地数据代替服务端状态。",
   invalidResponse: "Bridge 返回了无法识别的数据。",
   requestTimeout: "请求超过 8 秒，已停止等待。",
+  planTimeout: "拆解请求超过 40 秒，已停止等待。",
   requestFailed: (status: number) => `Bridge 请求失败（HTTP ${status}）。`,
   unknownError: "发生未知错误，请重试。",
   retry: "重试",
   dismiss: "关闭",
 
   studioTitle: "把愿望整理成可执行蓝图",
-  studioSubtitle: "通过多轮输入补充约束，再检查、编辑并锁定任务蓝图。",
-  localDraftNotice: "这里生成的是本地结构化草稿，不是 AI 回复；只有锁定派发后才会请求 Bridge 创建真实合同。",
+  studioSubtitle: "通过多轮对话补充约束，每轮都会刷新任务蓝图，再检查、编辑并锁定派发。",
+  draftNotice: "每轮输入都会请求 Bridge 刷新任务蓝图；只有锁定派发后才会创建真实合同。",
+  localPlannerNotice: "未配置拆解模型，当前使用本地规则拆解草稿。",
   wishLabel: "需求描述",
   wishPlaceholder: "描述希望实现的目标、范围和验收要求",
   feedbackLabel: "补充约束",
-  feedbackPlaceholder: "继续补充约束，草稿会把这轮反馈加入首个任务的验收标准",
-  createDraft: "生成本地草稿",
-  updateDraft: "应用本轮反馈",
+  feedbackPlaceholder: "继续补充或修改约束，提交后会刷新任务蓝图",
+  createDraft: "生成任务蓝图",
+  updateDraft: "发送并刷新任务蓝图",
+  planning: "正在刷新任务蓝图…",
+  planFailed: "任务蓝图刷新失败，当前草稿保持不变。",
+  retryPlan: "重试本轮拆解",
   emptyWish: "请先填写需求描述。",
   emptyFeedback: "请输入本轮要补充的约束。",
   userMessage: "你的输入",
-  draftMessage: "本地草稿",
-  draftCreated: (version: number, count: number) => `已生成第 ${version} 版结构化草稿，共 ${count} 个任务。`,
-  draftUpdated: (version: number, count: number) => `已应用本轮反馈，更新为第 ${version} 版草稿，共 ${count} 个任务。`,
+  draftMessage: "任务蓝图",
   noMessages: "从一段需求描述开始。后续每一轮都会保留在下方记录中。",
+  undoLastTurn: "撤销上一轮",
+  undoDone: (version: number, count: number) => `已撤销上一轮，任务蓝图恢复到第 ${version} 版，共 ${count} 个任务。`,
+  undoToEmpty: "已撤销上一轮，回到初始空草稿。",
+  planChangeSummary: (changes: { added: string[]; updated: string[]; removed: string[] }) => {
+    const parts: string[] = [];
+    if (changes.added.length > 0) parts.push(`新增 ${changes.added.join("、")}`);
+    if (changes.updated.length > 0) parts.push(`更新 ${changes.updated.join("、")}`);
+    if (changes.removed.length > 0) parts.push(`删除 ${changes.removed.join("、")}`);
+    return parts.length > 0 ? `变更：${parts.join("；")}。` : "任务蓝图未发生变化。";
+  },
 
   attachments: "引用材料",
   repoFilePicker: "@ 选择仓库文件",
