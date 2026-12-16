@@ -15,10 +15,6 @@
     "apps": "앱",
     "settings": "설정",
     "views": "뷰",
-    "requirements": "요구사항 파이프라인",
-    "dev_pipeline": "개발 파이프라인",
-
-
     "workbench": "통합 개발 파이프라인",
     "omac": "OMAC",
     "cockpit": "FDE 工作台",

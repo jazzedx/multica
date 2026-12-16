@@ -153,8 +153,7 @@ the wrong level. The model is pure and unit-tested; the components only
 orchestrate existing core queries and mutations.
 
 The start page replaced the one-pass wizard MULT-25 shipped: `requirements/new`
-renders it and `wizard.tsx` is gone. `requirements/pipeline` is the retired
-entry path and redirects to the unified workbench (see CUST-11). The start page
+renders it and `wizard.tsx` is gone. The start page
 creates the research brief and the requirement issue, files the issue under a
 project bound to the nine-station workflow with that workflow's first column as
 its status (`stationTarget`), and opens `/requirements/collab/<issueId>`. It
@@ -178,7 +177,6 @@ Seams in upstream files:
 | `apps/web/next.config.ts` | `@multica/custom-requirements` in `transpilePackages` | Low. |
 | `apps/web/app/globals.css` | one `@source` line for `packages/custom-requirements` | Low. Without it the pipeline page's Tailwind classes are never generated (verified: `from-sky-500`, `border-primary/25`, `bg-gradient-to-r` and 7 more appear only here). Re-apply after a merge that rewrites the `@source` block. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/requirements/new/page.tsx` | one-line route re-export of the start page | Low. Own route. |
-| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/pipeline/page.tsx` | thin redirect to the unified workbench for the retired entry path (deep links keep resolving) | Low. Own route. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/requirements/collab/[issueId]/page.tsx` | thin client route rendering `RequirementWorkbench` | Low. Own route. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | render `RequirementCoveragePanel` above `IssueDetailRoute` | Low. The panel renders nothing for an issue that is not a requirement. |
 
@@ -448,8 +446,8 @@ unified pipeline replaced this one as the new-workspace seed.
 ## packages/custom-devpipeline retired; PR head SHA retained (CUST-10, API response field)
 
 The five-stage cockpit and its candidate evidence panel (formerly CUST-9) were
-removed with the five-stage line: `packages/custom-devpipeline` is deleted and
-the `dev-pipeline` route redirects to the unified workbench. The additive
+removed with the five-stage line: `packages/custom-devpipeline` is deleted
+together with its `/dev-pipeline` route and registry entry. The additive
 `head_sha` response field that the evidence panel introduced stays at the API
 boundary as response compatibility (optional / `omitempty`, old clients
 unaffected), with its mapper and schema tests.
@@ -582,25 +580,27 @@ The Work panel's three pipeline rows (`requirements()`, `devPipeline()`,
 view. The `nav.workbench` label is the unified pipeline's name in every locale.
 Web and desktop share this panel, so both show the same single row.
 
-The two old path builders (`requirements()` → `/requirements/pipeline`,
-`devPipeline()` → `/dev-pipeline`) and their page keys stay in the registry so
-installed deep links and tab titles keep resolving; those two routes now
-redirect to `/workbench` instead of rendering the retired cockpits. The old
-nine-station workspace entry (`NineStationWorkbenchEntry`) and its resolution
-model were deleted once the workbench route rendered the unified view.
+The two old path builders and their page keys (`requirements()` →
+`/requirements/pipeline`, `devPipeline()` → `/dev-pipeline`), the redirect
+routes, palette rows and locale labels were deleted: there is no compatibility
+requirement for those retired paths. Only `workbench()` remains as the
+pipeline entry, and `requirementWorkbench()` stays for the collaboration
+workbench. The old nine-station workspace entry (`NineStationWorkbenchEntry`)
+and its resolution model were deleted once the workbench route rendered the
+unified view.
 
 Seams in upstream files:
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `packages/core/paths/paths.ts` | `requirements()`, `requirementWorkbench()`, `devPipeline()` and `workbench()` path builders in `workspaceScoped` | Low. Own builders, no upstream counterpart. |
-| `packages/core/paths/route-icons.ts` | `requirements`, `dev_pipeline`, `workbench` in `NavLabelKey`, `WorkspacePageKey` and `WORKSPACE_PAGES` | Low. Type-level registration; omission fails typecheck. |
-| `packages/core/paths/spaces.ts` | `requirements`, `"dev-pipeline"`, `workbench` mapped to `"work"` | Low. |
-| `packages/views/search/use-root-model.ts` | keyword rows for `requirements`, `devPipeline`, `workbench` | Low. `Record<WorkspacePageKey, …>` forces them. |
+| `packages/core/paths/paths.ts` | `requirementWorkbench()` and `workbench()` path builders in `workspaceScoped` | Low. Own builders, no upstream counterpart. |
+| `packages/core/paths/route-icons.ts` | `workbench` in `NavLabelKey`, `WorkspacePageKey` and `WORKSPACE_PAGES` | Low. Type-level registration; omission fails typecheck. |
+| `packages/core/paths/spaces.ts` | `requirements`, `workbench`, `delivery`, `omac` mapped to `"work"` | Low. |
+| `packages/views/search/use-root-model.ts` | keyword row for `workbench` | Low. `Record<WorkspacePageKey, …>` forces it. |
 | `packages/views/layout/panels/work-panel.tsx` | one `PanelLink` to `workbench()` replaces the three pipeline rows | Low. Mount-point-only change; re-apply after a merge that rewrites the Work list. |
 | `packages/views/layout/panels/work-panel.test.tsx` | one-pipeline-entry regression test, including the unified nav label | Low. Test only. |
-| `packages/views/locales/*/layout.json` (all 9 locales) | `nav.requirements`, `nav.dev_pipeline` and `nav.workbench` (unified pipeline name) | Low. Owned content; locale parity test enforced. |
-| `apps/web/app/[workspaceSlug]/(dashboard)/dev-pipeline/page.tsx` | thin redirect to the unified workbench for the retired cockpit path | Low. Own route. |
+| `packages/views/locales/*/layout.json` (all 9 locales) | `nav.workbench` (unified pipeline name) | Low. Owned content; locale parity test enforced. |
+| `packages/core/diagnostics/diagnostic-context.ts` | `requirements/collab/:id` and `workbench` route patterns | Low. Bucketing registry only. |
 | `apps/desktop/src/renderer/src/routes.tsx`, `apps/desktop/package.json` | `workbench` child route renders `UnifiedPipelineView`; desktop declares `@multica/custom-requirements` so the shared sidebar entry resolves on desktop too | Low. Thin adapter over the custom package; the route segment and page key stay `workbench` so tab titles keep resolving. |
 
 ## packages/custom-requirements/delivery-control (CUST-12, delivery control)
@@ -636,7 +636,7 @@ Seams in upstream files:
 | `apps/web/app/[workspaceSlug]/(dashboard)/delivery/page.tsx` | one-line route re-export of `DeliveryControlPage` from `@multica/custom-requirements/delivery-control` | Low. Thin adapter only; no workflow behavior. |
 | `packages/core/paths/paths.ts` | `delivery()` workspace path builder | Low. Path registry only; shared by the nav link and the route. |
 | `packages/core/paths/spaces.ts` | maps the `delivery` segment to the `work` space | Low. Registry entry only; keeps the Work rail lit. |
-| `packages/core/diagnostics/diagnostic-context.ts` | adds `delivery`, `dev-pipeline` and `workbench` route patterns | Low. Bucketing registry only; keeps the path-builder coverage test green. |
+| `packages/core/diagnostics/diagnostic-context.ts` | adds `delivery` and `workbench` route patterns | Low. Bucketing registry only; keeps the path-builder coverage test green. |
 | `packages/views/layout/panels/work-panel.tsx` | one top-level `PanelLink` to the delivery page with a Chinese label, plus two indented child links (`概览` and `需求管理` via `?tab=requirements`) | Low. Thin mount-point links; no custom state, fetching or logic. |
 | `packages/views/layout/panels/work-panel.test.tsx` | delivery-entry regression tests | Low. Test only. |
 | `packages/core/paths/spaces.test.ts` | delivery space-mapping regression case | Low. Test only. |

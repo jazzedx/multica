@@ -15,10 +15,6 @@
     "apps": "Apps",
     "settings": "Paramètres",
     "views": "Vues",
-    "requirements": "Pipeline des besoins",
-    "dev_pipeline": "Pipeline R&D",
-
-
     "workbench": "Pipeline R&D unifié",
     "omac": "OMAC",
     "cockpit": "FDE 工作台",

@@ -15,10 +15,6 @@
     "apps": "应用",
     "settings": "设置",
     "views": "视图",
-    "requirements": "需求流水线",
-    "dev_pipeline": "研发流水线",
-
-
     "workbench": "统一研发流水线",
     "omac": "OMAC",
     "cockpit": "FDE 工作台",

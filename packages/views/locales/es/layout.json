@@ -15,10 +15,6 @@
     "apps": "Apps",
     "settings": "Ajustes",
     "views": "Vistas",
-    "requirements": "Flujo de requisitos",
-    "dev_pipeline": "Pipeline de I+D",
-
-
     "workbench": "Pipeline unificado de I+D",
     "omac": "OMAC",
     "cockpit": "FDE 工作台",

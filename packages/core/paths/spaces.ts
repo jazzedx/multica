@@ -37,11 +37,10 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
   issues: "work",
   projects: "work",
   views: "work",
-  // The unified pipeline entry and the two retired entry paths (custom) all
-  // sit with Work: the rail lights Work and the panel offers the pipeline
-  // entry beside the pool.
+  // The unified pipeline entry sits with Work: the rail lights Work and the
+  // panel offers the pipeline entry beside the pool. The `requirements`
+  // segment still owns the collaboration workbench and the start page.
   requirements: "work",
-  "dev-pipeline": "work",
   workbench: "work",
   delivery: "work",
   omac: "work",

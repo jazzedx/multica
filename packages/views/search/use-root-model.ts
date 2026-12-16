@@ -43,8 +43,6 @@ const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
   myIssues: ["my", "issues", "assigned", "mine", "我的", "任务"],
   issues: ["issues", "tasks", "bugs", "任务"],
   views: ["views", "saved", "filters", "视图", "筛选"],
-  requirements: ["requirements", "pipeline", "需求", "流水线"],
-  devPipeline: ["dev", "pipeline", "cockpit", "研发", "流水线", "驾驶舱"],
   workbench: ["nine", "station", "workbench", "九工位", "工作台", "门禁"],
   omac: ["omac", "oh-my-multica", "wish", "blueprint", "许愿", "蓝图"],
   cockpit: ["cockpit", "cabin", "dual", "business-cabin", "engineering-cabin", "双舱", "协同台", "业务需求舱", "研发蓝图舱"],
