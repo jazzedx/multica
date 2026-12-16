@@ -254,8 +254,13 @@
   .viz-work-detail { border-top:1px solid var(--viz-line); padding-top:13px; font-size:var(--text-caption); color:var(--viz-muted); }
   .viz-work-detail-line { display:flex; align-items:center; flex-wrap:wrap; gap:5px 15px; }
   .viz-work-detail>.viz-row { min-height:30px; }
-  .viz-trend-body { flex:1; min-width:0; display:flex; flex-direction:column; gap:10px; padding:4px var(--viz-gap) var(--viz-gap); }
-  .viz-trend-plot { position:relative; flex:1; min-width:0; height:clamp(190px, 24cqw, 280px); border-radius:var(--radius-md); }
+  .viz-trend-body { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; gap:10px; padding:4px var(--viz-gap) var(--viz-gap); }
+  /* A column flex item resolves its main size from flex-basis, so `flex:1`
+     (basis 0) silently dropped the old `height` here and the plot measured
+     0px — the SVG then never mounted and only the legend was left. Floor the
+     height with min-height, which flex cannot override, and let it grow when
+     the frame is expanded. */
+  .viz-trend-plot { position:relative; flex:1; min-width:0; min-height:190px; min-height:clamp(190px, 24cqw, 280px); border-radius:var(--radius-md); }
   .viz-trend-plot>svg { display:block; position:absolute; inset:0; font-size:var(--text-caption); }
   .viz-trend-empty { display:grid; place-items:center; flex:1; min-height:190px; color:var(--viz-muted); }
   .viz-trend-legend { display:flex; align-items:center; flex-wrap:wrap; gap:6px 16px; min-width:0; font-size:var(--text-caption); color:var(--viz-muted); }
