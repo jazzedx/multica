@@ -446,15 +446,16 @@
   "wl_commits": "Commits",
   "wl_code_merges": "Mesclagens",
   "wl_code_repos": "Repositórios",
-  "wl_items_title": "Itens de trabalho",
-  "wl_items_hint": "Últimos {{count}}",
-  "wl_items_empty": "Este membro não tem tarefas no período.",
-  "wl_detail_hint": "Expanda um membro para ver os últimos {{count}} itens de trabalho",
   "wl_assigned": "Atribuídas",
   "wl_failed_runs": "Execuções com falha",
   "wl_run_time": "Tempo de execução",
   "wl_prs_merged": "PRs mesclados",
   "wl_lt_minute": "<1 min",
   "wl_rank_title": "Ranking de produção",
-  "wl_rank_hint": "Por tarefas · passe o cursor para detalhes"
+  "wl_rank_hint": "Por tarefas · passe o cursor para detalhes",
+  "wl_code_title": "Volume de código dos repositórios",
+  "wl_code_none": "Este espaço de trabalho ainda não tem nenhum repositório conectado.",
+  "wl_code_unavailable": "Nenhum repositório conectado respondeu, então nenhum código foi contado.",
+  "wl_code_partial": "Alguns repositórios não responderam; estes números são parciais.",
+  "wl_code_empty": "Nenhum commit deste período foi atribuído a um membro."
 }

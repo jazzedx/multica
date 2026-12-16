@@ -446,15 +446,16 @@
   "wl_commits": "Commits",
   "wl_code_merges": "Merged branches",
   "wl_code_repos": "Repositories",
-  "wl_items_title": "Work items",
-  "wl_items_hint": "Latest {{count}}",
-  "wl_items_empty": "No tasks for this member in the range.",
-  "wl_detail_hint": "Expand a member for the latest {{count}} work items",
   "wl_assigned": "Assigned",
   "wl_failed_runs": "Failed runs",
   "wl_run_time": "Run time",
   "wl_prs_merged": "Merged PRs",
   "wl_lt_minute": "<1m",
   "wl_rank_title": "Output ranking",
-  "wl_rank_hint": "Ranked by tasks · hover for detail"
+  "wl_rank_hint": "Ranked by tasks · hover for detail",
+  "wl_code_title": "Repository code volume",
+  "wl_code_none": "No repository is connected to this workspace yet.",
+  "wl_code_unavailable": "No connected repository answered, so no code was counted.",
+  "wl_code_partial": "Some repositories did not answer; these figures are partial.",
+  "wl_code_empty": "No commit in this range was attributed to a member."
 }

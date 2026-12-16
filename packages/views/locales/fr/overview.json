@@ -446,15 +446,16 @@
   "wl_commits": "Commits",
   "wl_code_merges": "Fusions",
   "wl_code_repos": "Dépôts",
-  "wl_items_title": "Éléments de travail",
-  "wl_items_hint": "{{count}} derniers",
-  "wl_items_empty": "Aucune tâche pour ce membre sur la période.",
-  "wl_detail_hint": "Dépliez un membre pour ses {{count}} derniers travaux",
   "wl_assigned": "Assignées",
   "wl_failed_runs": "Exécutions échouées",
   "wl_run_time": "Temps d'exécution",
   "wl_prs_merged": "PR fusionnées",
   "wl_lt_minute": "<1 min",
   "wl_rank_title": "Classement de production",
-  "wl_rank_hint": "Par tâches · survolez pour le détail"
+  "wl_rank_hint": "Par tâches · survolez pour le détail",
+  "wl_code_title": "Volume de code des dépôts",
+  "wl_code_none": "Aucun dépôt n'est encore connecté à cet espace de travail.",
+  "wl_code_unavailable": "Aucun dépôt connecté n'a répondu : aucun code n'a été compté.",
+  "wl_code_partial": "Certains dépôts n'ont pas répondu ; ces chiffres sont partiels.",
+  "wl_code_empty": "Aucun commit de cette période n'a été attribué à un membre."
 }

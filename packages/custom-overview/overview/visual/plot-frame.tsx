@@ -15,7 +15,7 @@ import { Maximize2, Minimize2, Moon, Sun } from "@multica/ui/icons";
 import { useT } from "@multica/views/i18n";
 import { cn } from "@multica/ui/lib/utils";
 
-type PlotId = "overview" | "agents" | "squads" | "tasks" | "usage" | "workload" | "missions";
+type PlotId = "overview" | "agents" | "squads" | "tasks" | "usage" | "workload" | "trend" | "missions";
 type Palette = "day" | "night";
 
 const ExitPlot = createContext<(() => Promise<void>) | null>(null);

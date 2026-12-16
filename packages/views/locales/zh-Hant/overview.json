@@ -446,15 +446,16 @@
   "wl_commits": "提交",
   "wl_code_merges": "倉庫合併",
   "wl_code_repos": "參與倉庫",
-  "wl_items_title": "工作項",
-  "wl_items_hint": "最近 {{count}} 筆",
-  "wl_items_empty": "該成員在時間範圍內沒有任務。",
-  "wl_detail_hint": "展開成員查看最近 {{count}} 筆工作項",
   "wl_assigned": "負責中",
   "wl_failed_runs": "失敗執行",
   "wl_run_time": "執行時長",
   "wl_prs_merged": "合併請求",
   "wl_lt_minute": "<1 分鐘",
   "wl_rank_title": "任務產出排行",
-  "wl_rank_hint": "依任務數排列 · 懸停查看明細"
+  "wl_rank_hint": "依任務數排列 · 懸停查看明細",
+  "wl_code_title": "程式碼倉程式碼量",
+  "wl_code_none": "該工作區還沒有連接程式碼倉。",
+  "wl_code_unavailable": "已連接的程式碼倉均未回應，本次沒有統計程式碼量。",
+  "wl_code_partial": "部分程式碼倉未回應，數字可能不完整。",
+  "wl_code_empty": "該時間範圍內沒有歸屬到成員的提交。"
 }

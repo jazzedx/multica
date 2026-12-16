@@ -446,15 +446,16 @@
   "wl_commits": "提交",
   "wl_code_merges": "仓库合并",
   "wl_code_repos": "参与仓库",
-  "wl_items_title": "工作项",
-  "wl_items_hint": "最近 {{count}} 条",
-  "wl_items_empty": "该成员在时间范围内没有任务。",
-  "wl_detail_hint": "展开成员查看最近 {{count}} 条工作项",
   "wl_assigned": "负责中",
   "wl_failed_runs": "失败运行",
   "wl_run_time": "运行时长",
   "wl_prs_merged": "合并请求",
   "wl_lt_minute": "<1 分钟",
   "wl_rank_title": "任务产出排行",
-  "wl_rank_hint": "按任务数排列 · 悬停查看明细"
+  "wl_rank_hint": "按任务数排列 · 悬停查看明细",
+  "wl_code_title": "代码仓代码量",
+  "wl_code_none": "该工作区还没有连接代码仓。",
+  "wl_code_unavailable": "已连接的代码仓均未响应，本次没有统计代码量。",
+  "wl_code_partial": "部分代码仓未响应，数字可能不完整。",
+  "wl_code_empty": "该时间范围内没有归属到成员的提交。"
 }
