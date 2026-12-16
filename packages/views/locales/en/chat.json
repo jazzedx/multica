@@ -347,7 +347,7 @@
     "message_count_other": "{{count}} messages",
     "match_label": "Match",
     "load_earlier": "Load earlier messages",
-    "loading": "Loading…",
+    "loading": "Loading...",
     "no_messages": "This conversation has no messages.",
     "role_user": "User",
     "role_agent": "Agent",

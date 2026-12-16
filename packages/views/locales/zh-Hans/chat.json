@@ -340,7 +340,7 @@
     "message_count_other": "{{count}} 条消息",
     "match_label": "匹配",
     "load_earlier": "加载更早的消息",
-    "loading": "加载中…",
+    "loading": "加载中...",
     "no_messages": "该会话没有消息。",
     "role_user": "用户",
     "role_agent": "智能体",
