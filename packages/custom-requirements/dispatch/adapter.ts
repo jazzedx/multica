@@ -14,6 +14,7 @@ import {
   type RunFacts,
   type TargetDirectory,
 } from "../collab";
+import { chatRoleOf } from "../collab/chat";
 import { collectRunFacts } from "./facts";
 import {
   isDefiniteRefusal,
@@ -189,7 +190,14 @@ export function createMulticaDispatchAdapter(
     }
     // A marker in a root comment is the adapter's own lock: creation unconfirmed.
     const createdKeys = new Set(records.map(recordKey));
-    for (const record of parseDispatchRecords(comments.map((comment) => comment.content ?? ""))) {
+    // A workbench-chat comment is conversation, not flow bookkeeping: a record
+    // marker a person typed into a question or an answer must never lock a
+    // stage as an unconfirmed dispatch. The other marker readers skip the same
+    // comments by the same rule (`./markers` and
+    // `server/internal/custom/workbench`), so no reader can disagree about
+    // whether a dispatch is locked.
+    const rootComments = comments.filter((comment) => !chatRoleOf(comment.content ?? ""));
+    for (const record of parseDispatchRecords(rootComments.map((comment) => comment.content ?? ""))) {
       if (record.child_issue_id || createdKeys.has(recordKey(record))) continue;
       records.push({ ...record, child_issue_id: null, status: "unknown" });
     }

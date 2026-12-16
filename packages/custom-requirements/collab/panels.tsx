@@ -27,6 +27,8 @@ export interface ChatMessage {
   author: string;
   at: string | null;
   text: string;
+  /** Present on workbench-chat messages; review comments have no side. */
+  role?: "user" | "assistant";
 }
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {

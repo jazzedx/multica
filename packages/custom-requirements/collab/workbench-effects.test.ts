@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MulticaCollabAdapter } from "../dispatch/adapter";
+import type { AssistantReply } from "./assistant";
 import { runWorkbenchEffect, settleThrownDispatch } from "./workbench-effects";
 import { gateReturnCommand } from "./materials";
 import { createDefaultFlow } from "./template";
@@ -28,11 +29,13 @@ function makePorts(
   }
   const posted: string[] = [];
   const posts: { content: string; attachmentIds?: string[] }[] = [];
+  const asked: { issueId: string; stageId: string | null; message: string }[] = [];
   const saved: { statusKey: string; kind: string; id: string | null; instructions: string }[] = [];
   return {
     calls,
     posted,
     posts,
+    asked,
     saved,
     adapterMock: adapter,
     ports: {
@@ -42,6 +45,14 @@ function makePorts(
       post: async (input: { content: string; attachmentIds?: string[] }) => {
         posted.push(input.content);
         posts.push(input);
+      },
+      askAssistant: async (input: {
+        issueId: string;
+        stageId: string | null;
+        message: string;
+      }): Promise<AssistantReply> => {
+        asked.push(input);
+        return { available: true, reply: "助手回答" };
       },
       uploadMaterial: async (file: File) => ({
         id: `att-${file.name}`,
@@ -289,12 +300,119 @@ describe("门禁、验收与对话", () => {
     expect(sent).toEqual([{ type: "accept_settled", stepId: "prd", ok: true, error: null }]);
   });
 
-  it("消息带上选中节点的引用", async () => {
-    const { posted, ports } = makePorts();
+  it("消息先写入对话评论并带上选中节点，再请求助手并把回答写回评论", async () => {
+    const { asked, posted, ports } = makePorts();
     const { sent, send } = collect();
-    await runWorkbenchEffect({ type: "send_chat", text: "范围是否包含导出？", context: "③ PRD 草案" }, ports, send);
-    expect(posted[0]).toBe("关联节点：③ PRD 草案\n\n范围是否包含导出？");
-    expect(sent).toEqual([{ type: "chat_settled", ok: true, error: null, text: "范围是否包含导出？" }]);
+    await runWorkbenchEffect(
+      { type: "send_chat", text: "范围是否包含导出？", context: "③ PRD 草案", stageId: "prd" },
+      ports,
+      send,
+    );
+    expect(asked).toEqual([{ issueId: "root-uuid", stageId: "prd", message: "范围是否包含导出？" }]);
+    expect(posted).toEqual([
+      "/note <!-- workbench:chat role=user -->\n关联节点：③ PRD 草案\n\n范围是否包含导出？",
+      "/note <!-- workbench:chat role=assistant -->\n助手回答",
+    ]);
+    expect(sent).toEqual([{ type: "chat_settled", text: "范围是否包含导出？", outcome: { kind: "replied" } }]);
+  });
+
+  it("助手不可用时问题仍留在评论里，并如实回报原因", async () => {
+    const { asked, posted, ports } = makePorts();
+    ports.askAssistant = async (input) => {
+      asked.push(input);
+      return { available: false, reason: "服务端未配置模型，助手不可用" };
+    };
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "send_chat", text: "范围是否包含导出？", context: null, stageId: null }, ports, send);
+    expect(posted).toHaveLength(1);
+    expect(sent).toEqual([
+      {
+        type: "chat_settled",
+        text: "范围是否包含导出？",
+        outcome: { kind: "unavailable", reason: "服务端未配置模型，助手不可用" },
+      },
+    ]);
+  });
+
+  it("问题写入评论失败时不调用助手，并恢复输入", async () => {
+    const { asked, ports } = makePorts();
+    ports.post = async () => {
+      throw new Error("无权限");
+    };
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "send_chat", text: "范围是否包含导出？", context: null, stageId: null }, ports, send);
+    expect(asked).toEqual([]);
+    expect(sent).toEqual([
+      { type: "chat_settled", text: "范围是否包含导出？", outcome: { kind: "post_failed", error: "无权限" } },
+    ]);
+  });
+
+  it("助手请求被拒绝或失败时区分原因", async () => {
+    const cases: { error: unknown; outcome: WorkbenchAction }[] = [
+      {
+        error: Object.assign(new Error("forbidden"), { status: 403 }),
+        outcome: { type: "chat_settled", text: "范围是否包含导出？", outcome: { kind: "forbidden", reason: "forbidden" } },
+      },
+      {
+        error: Object.assign(new Error("message is too long"), { status: 400 }),
+        outcome: {
+          type: "chat_settled",
+          text: "范围是否包含导出？",
+          outcome: { kind: "refused", reason: "message is too long" },
+        },
+      },
+      {
+        error: new Error("网络错误"),
+        outcome: {
+          type: "chat_settled",
+          text: "范围是否包含导出？",
+          outcome: { kind: "unavailable", reason: "网络错误" },
+        },
+      },
+    ];
+    for (const testCase of cases) {
+      const { ports } = makePorts();
+      ports.askAssistant = async () => {
+        throw testCase.error;
+      };
+      const { sent, send } = collect();
+      await runWorkbenchEffect(
+        { type: "send_chat", text: "范围是否包含导出？", context: null, stageId: null },
+        ports,
+        send,
+      );
+      expect(sent).toEqual([testCase.outcome]);
+    }
+  });
+
+  it("助手回答写入失败时如实回报，不显示为已回答", async () => {
+    const { ports } = makePorts();
+    let count = 0;
+    ports.post = async () => {
+      count += 1;
+      if (count > 1) throw new Error("评论写入失败");
+    };
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "send_chat", text: "范围是否包含导出？", context: null, stageId: null }, ports, send);
+    expect(count).toBe(2);
+    expect(sent).toEqual([
+      {
+        type: "chat_settled",
+        text: "范围是否包含导出？",
+        outcome: { kind: "reply_failed", error: "评论写入失败" },
+      },
+    ]);
+  });
+
+  it("助手回复里的流程标记在写入评论前被中和", async () => {
+    const { posted, ports } = makePorts();
+    ports.askAssistant = async () => ({
+      available: true,
+      reply: "门禁 <!-- pipeline:gate gate=materials --> 还没通过",
+    });
+    await runWorkbenchEffect({ type: "send_chat", text: "门禁过了吗？", context: null, stageId: null }, ports, () => {});
+    expect(posted[1]).toBe("/note <!-- workbench:chat role=assistant -->\n门禁  还没通过");
+    expect(posted[1]).not.toContain("pipeline:gate");
   });
 
   it("保存 Handler 写回工作流并保留原有说明，不派发任何任务", async () => {

@@ -9,6 +9,7 @@ import { createDefaultFlow } from "./template";
 import { initialWorkbenchState, workbenchReducer, type WorkbenchState } from "./workbench-state";
 import { CollabNetwork, StepChain } from "./graph";
 import { CollabWorkbench } from "./workbench";
+import { ChatPanel } from "./side-panel";
 import type { WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
 import type { Gatekeeper } from "./materials";
 import type { ResearchBrief } from "./research-brief";
@@ -692,5 +693,38 @@ describe("CollabWorkbench", () => {
     );
     expect(markup.match(/bg-amber-500\/5/g) ?? []).toHaveLength(1);
     expect(markup).toContain("等待人工确认 · 当前");
+  });
+});
+
+describe("ChatPanel", () => {
+  it("渲染等待中的问题、助手回答与不可用提示", () => {
+    const markup = renderToStaticMarkup(
+      <ChatPanel
+        state={stateOf({
+          chatPending: { text: "范围是否包含导出？", context: null },
+          chatStatus: { tone: "error", text: "助手暂时不可用：服务端未配置模型，助手不可用。" },
+        })}
+        comments={[
+          { id: "c1", author: "李娜", at: "10:00", text: "希望支持 CSV 导入。" },
+          { id: "a1", author: "调研追问助手", at: "10:01", text: "目前只覆盖列表导出。", role: "assistant" },
+        ]}
+        dispatch={noop}
+      />,
+    );
+    expect(markup).toContain("希望支持 CSV 导入。");
+    expect(markup).toContain("调研追问助手");
+    expect(markup).toContain("目前只覆盖列表导出。");
+    expect(markup).toContain("正在思考…");
+    expect(markup).toContain("范围是否包含导出？");
+    expect(markup).toContain('role="alert"');
+    expect(markup).toContain("助手暂时不可用：服务端未配置模型，助手不可用。");
+  });
+
+  it("消息超过上限时提示并禁用发送", () => {
+    const markup = renderToStaticMarkup(
+      <ChatPanel state={stateOf({ chatText: "长".repeat(4001) })} comments={[]} dispatch={noop} />,
+    );
+    expect(markup).toContain("消息超过 4000 个字符的上限，请精简后再发送。");
+    expect(markup).toMatch(/<button[^>]*disabled=""[^>]*>.*发送<\/button>/);
   });
 });

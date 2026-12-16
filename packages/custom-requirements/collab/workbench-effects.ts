@@ -1,4 +1,6 @@
 import type { AdapterDispatchResult, MulticaCollabAdapter } from "../dispatch/adapter";
+import type { AssistantReply } from "./assistant";
+import { chatComment } from "./chat";
 import { gateOf } from "./config";
 import { COLLAB_COPY } from "./copy";
 import type {
@@ -11,6 +13,7 @@ import type {
 } from "./contract";
 import { scopeApprovalProblems } from "./scope";
 import type { StepMaterial } from "./workbench-types";
+import { isPermissionDenied } from "./workflow";
 import type { FlowPosition, GateReworkOutcome, WorkbenchAction, WorkbenchEffect } from "./workbench-state";
 
 /** How an effect reports its outcome: the reducer's own dispatch. */
@@ -30,6 +33,16 @@ export interface WorkbenchPorts {
   rootIssueId: string;
   /** Posts a comment on the root issue. */
   post: (input: { content: string; attachmentIds?: string[] }) => Promise<unknown>;
+  /**
+   * Asks the workbench assistant one question about the root issue. The
+   * endpoint fixes the prompt and the model; the caller only says which step
+   * the reader has selected and what was asked.
+   */
+  askAssistant: (input: {
+    issueId: string;
+    stageId: string | null;
+    message: string;
+  }) => Promise<AssistantReply>;
   /** Uploads one file to the root issue and names it for the step inputs. */
   uploadMaterial: (file: File) => Promise<StepMaterial>;
   /**
@@ -61,6 +74,24 @@ const NOTE = "/note";
 
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** The HTTP status an error carries, when it is one. */
+function statusOf(error: unknown): number | null {
+  const status =
+    typeof error === "object" && error !== null ? (error as { status?: unknown }).status : undefined;
+  return typeof status === "number" ? status : null;
+}
+
+/**
+ * Whether the endpoint refused this request rather than failed to answer it:
+ * a 4xx that is not a permission problem (a message it will not take, a
+ * request it cannot read). The assistant itself is fine, so the page must not
+ * call it unavailable.
+ */
+function isRequestRefused(error: unknown): boolean {
+  const status = statusOf(error);
+  return status !== null && status >= 400 && status < 500 && status !== 401 && status !== 403;
 }
 
 /**
@@ -136,14 +167,49 @@ export async function runWorkbenchEffect(
       return;
     }
     case "send_chat": {
-      // The selected node travels with the message as a quoted line.
+      // The person's own message is written first: whatever the assistant does
+      // next, the question is already in the issue's comment thread. Both
+      // messages carry the platform's note prefix so chatting never starts an
+      // agent run.
       const quote = effect.context ? `${COLLAB_COPY.chat.quotePrefix}${effect.context}\n\n` : "";
       try {
-        await ports.post({ content: `${quote}${effect.text}` });
-        send({ type: "chat_settled", ok: true, error: null, text: effect.text });
+        await ports.post({ content: chatComment("user", `${quote}${effect.text}`) });
       } catch (error) {
-        send({ type: "chat_settled", ok: false, error: errorText(error), text: effect.text });
+        send({ type: "chat_settled", text: effect.text, outcome: { kind: "post_failed", error: errorText(error) } });
+        return;
       }
+      let answer: AssistantReply;
+      try {
+        answer = await ports.askAssistant({
+          issueId: ports.rootIssueId,
+          stageId: effect.stageId,
+          message: effect.text,
+        });
+      } catch (error) {
+        // Never retried on its own: a second question would be a second
+        // message, and the first one is already on the issue.
+        send({
+          type: "chat_settled",
+          text: effect.text,
+          outcome: isPermissionDenied(error)
+            ? { kind: "forbidden", reason: errorText(error) }
+            : isRequestRefused(error)
+              ? { kind: "refused", reason: errorText(error) }
+              : { kind: "unavailable", reason: errorText(error) },
+        });
+        return;
+      }
+      if (!answer.available) {
+        send({ type: "chat_settled", text: effect.text, outcome: { kind: "unavailable", reason: answer.reason } });
+        return;
+      }
+      try {
+        await ports.post({ content: chatComment("assistant", answer.reply) });
+      } catch (error) {
+        send({ type: "chat_settled", text: effect.text, outcome: { kind: "reply_failed", error: errorText(error) } });
+        return;
+      }
+      send({ type: "chat_settled", text: effect.text, outcome: { kind: "replied" } });
       return;
     }
     case "upload_materials": {

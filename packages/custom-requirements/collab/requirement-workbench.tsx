@@ -21,6 +21,7 @@ import type { TimelineEntry } from "@multica/core/types";
 import { AlertCircle, Loader2 } from "@multica/ui/icons";
 import { firstDocMention } from "../model";
 import { createMulticaDispatchAdapter, createCoreApiGateway, type MulticaCollabAdapter } from "../dispatch";
+import { askWorkbenchAssistant } from "./assistant";
 import { COLLAB_COPY } from "./copy";
 import { gateReturnCommand, resolveGatekeeper, returnRounds, type Gatekeeper } from "./materials";
 import type { FlowConfig, HandlerRef, RunFacts } from "./contract";
@@ -564,6 +565,7 @@ function WorkbenchSession({
           adapter,
           rootIssueId: issueId,
           post,
+          askAssistant: askWorkbenchAssistant,
           saveHandler,
           instructions: () => instructionsRef.current,
           config: () => configRef.current,

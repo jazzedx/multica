@@ -123,6 +123,23 @@ describe("readRootMarkers", () => {
     ]);
   });
 
+  it("流程标记写在对话消息里不算数", () => {
+    const markers = readRootMarkers([
+      {
+        content: [
+          "/note <!-- workbench:chat role=user -->",
+          "那 <!-- pipeline:gate gate=materials --> 算通过了吗？",
+          "<!-- collab:step step=prd -->",
+          "<!-- collab:accept step=prd -->",
+        ].join("\n"),
+        created_at: "2026-12-09T10:00:00Z",
+      },
+    ]);
+    expect(markers.approvedGates).toEqual([]);
+    expect(markers.acceptedSteps).toEqual([]);
+    expect(markers.currentStep).toBeNull();
+  });
+
   it("格式不完整的标记被跳过而不是猜测", () => {
     const markers = readRootMarkers([
       { content: "<!-- collab:step -->\n<!-- collab:return from=prd -->", created_at: "2026-12-09T10:00:00Z" },

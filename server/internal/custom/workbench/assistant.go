@@ -1,0 +1,244 @@
+// Package workbench is the Go-side customization package for the requirement
+// collaboration workbench's research assistant endpoint.
+//
+// The endpoint answers one question about one requirement issue. Everything
+// that decides what the model sees is fixed here, server-side: the system
+// prompt, the model and the context assembly. A client sends only the issue
+// id, the stage the page has selected and the message text, so it cannot use
+// this endpoint to run a completion of its own choosing — the reason the
+// platform removed its generic LLM passthrough.
+//
+// The context is read here, not supplied by the caller: the requirement body,
+// uploaded material filenames, the main chain, the selected stage's four
+// blocks, recent requirement comments, the newest workbench-chat comments,
+// artifact titles and the names of the agents, squads and people involved.
+// Document bodies and attachment contents are never read.
+//
+// An unconfigured deployment gets `{"available": false, "reason": …}` with a
+// 200 — the page then falls back to the plain comment thread instead of
+// failing. A caller who is not a member of the workspace gets a 403 before any
+// context is read.
+package workbench
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+// assistantModel is fixed server-side: the empty string means the deployment's
+// configured assist model, which llm.Client resolves on its own. A request
+// cannot name a model, a system prompt, a temperature or a token budget.
+const assistantModel = ""
+
+// maxCompletionTokens bounds one reply. The answer is a short JSON object, not
+// an essay, and the caller's own timeout bounds the wait.
+const maxCompletionTokens int64 = 2000
+
+// defaultReplyTimeout bounds one reply end to end. An upstream that hangs must
+// degrade the chat to the comment thread, not hold the request open.
+const defaultReplyTimeout = 30 * time.Second
+
+// maxMessageRunes caps the question a caller may ask. The endpoint is a
+// workbench assistant, not a document ingestion path.
+const maxMessageRunes = 4000
+
+// conversationLimit is how many workbench-chat comments the model sees.
+const conversationLimit = 20
+
+// markerCommentLimit caps the timeline window the flow facts are read from.
+// The facts (gate approvals, artifacts, returns) are older than the
+// conversation, so they need a wider window than conversationLimit; the cap is
+// defensive, not a product rule.
+const markerCommentLimit = 500
+
+// Reasons the page shows when the assistant cannot answer. They are product
+// copy, not diagnostics: the page falls back to the comment thread and says why.
+const (
+	reasonModelUnconfigured = "服务端未配置模型，助手不可用"
+	reasonUpstreamFailed    = "助手暂时不可用"
+	reasonBadModelOutput    = "助手返回的内容无法解析"
+)
+
+// HandlerRef names a handler a workflow column or squad roster points at:
+// kind is agent, squad or member, and id is that row's UUID.
+type HandlerRef struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+}
+
+// Actor is the authenticated caller an upstream handler resolved. Membership
+// is not established here: the endpoint checks it itself so that a non-member
+// gets a 403 rather than the workspace middleware's 404.
+type Actor struct {
+	UserID      pgtype.UUID
+	WorkspaceID pgtype.UUID
+}
+
+// Endpoint answers workbench questions. Store and Model are injected so the
+// upstream handler can build one from its own query handle and LLM client
+// without this package importing the packages it is called from.
+type Endpoint struct {
+	Store Store
+	Model Model
+	// Timeout bounds one reply; zero uses defaultReplyTimeout.
+	Timeout time.Duration
+}
+
+// Request is what the page sends: which requirement, which stage the reader
+// has selected, and the question.
+type Request struct {
+	IssueID string `json:"issueId"`
+	StageID string `json:"stageId"`
+	Message string `json:"message"`
+
+	// issue is IssueID parsed once at the edge, so nothing downstream handles a
+	// raw string that might not be a UUID.
+	issue pgtype.UUID
+}
+
+// availableReply and unavailableReply are the two response shapes. They are
+// separate types so an unavailable answer can never carry a reply and an
+// available one always carries its reply.
+type availableReply struct {
+	Available bool   `json:"available"`
+	Reply     string `json:"reply"`
+}
+
+type unavailableReply struct {
+	Available bool   `json:"available"`
+	Reason    string `json:"reason"`
+}
+
+// Reply answers one workbench question.
+//
+// Order matters: identity and membership are settled before anything is read,
+// and an unconfigured model short-circuits before the context is loaded, so a
+// self-hosted deployment without MULTICA_LLM_* spends nothing on the request.
+func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
+	request, ok := decodeRequest(w, r)
+	if !ok {
+		return
+	}
+
+	if _, err := e.Store.GetMemberByUserAndWorkspace(r.Context(), db.GetMemberByUserAndWorkspaceParams{
+		UserID:      actor.UserID,
+		WorkspaceID: actor.WorkspaceID,
+	}); err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			slog.Warn("workbench assistant membership lookup failed", "error", err)
+			writeError(w, http.StatusInternalServerError, "failed to verify workspace membership")
+			return
+		}
+		writeError(w, http.StatusForbidden, "not a member of this workspace")
+		return
+	}
+
+	if e.Model == nil || !e.Model.Enabled() {
+		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonModelUnconfigured})
+		return
+	}
+
+	facts, err := loadFacts(r.Context(), e.Store, actor.WorkspaceID, request.issue, request.StageID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "issue not found")
+			return
+		}
+		slog.Warn("workbench assistant context failed", "issue_id", request.IssueID, "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
+		return
+	}
+
+	timeout := e.Timeout
+	if timeout <= 0 {
+		timeout = defaultReplyTimeout
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+
+	raw, err := e.Model.GenerateJSON(ctx, assistantModel, systemPrompt, facts.prompt(request.Message), 0, maxCompletionTokens)
+	if err != nil {
+		slog.Warn("workbench assistant model call failed", "issue_id", request.IssueID, "error", err)
+		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonUpstreamFailed})
+		return
+	}
+
+	reply, ok := parseModelReply(raw)
+	if !ok {
+		slog.Warn("workbench assistant model output was unusable", "issue_id", request.IssueID)
+		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonBadModelOutput})
+		return
+	}
+	writeJSON(w, http.StatusOK, availableReply{Available: true, Reply: reply})
+}
+
+// parseModelReply turns the model's JSON into the reply text. It reports false
+// when there is no usable reply at all.
+func parseModelReply(raw string) (string, bool) {
+	var parsed struct {
+		Reply string `json:"reply"`
+	}
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return "", false
+	}
+	reply := strings.TrimSpace(parsed.Reply)
+	if reply == "" {
+		return "", false
+	}
+	return reply, true
+}
+
+// decodeRequest reads the body and rejects a question the endpoint will not
+// forward. It reports false after writing the response.
+func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
+	var request Request
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return Request{}, false
+	}
+	request.IssueID = strings.TrimSpace(request.IssueID)
+	request.StageID = strings.TrimSpace(request.StageID)
+	request.Message = strings.TrimSpace(request.Message)
+	if request.IssueID == "" {
+		writeError(w, http.StatusBadRequest, "issueId is required")
+		return Request{}, false
+	}
+	issueID, err := util.ParseUUID(request.IssueID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "issueId must be a UUID")
+		return Request{}, false
+	}
+	request.issue = issueID
+	if request.Message == "" {
+		writeError(w, http.StatusBadRequest, "message is required")
+		return Request{}, false
+	}
+	if utf8.RuneCountInString(request.Message) > maxMessageRunes {
+		writeError(w, http.StatusBadRequest, "message is too long")
+		return Request{}, false
+	}
+	return request, true
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		slog.Warn("workbench assistant response write failed", "error", err)
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}

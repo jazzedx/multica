@@ -2,6 +2,7 @@ import { gateOf, gatesLocking, isStepUnlocked, setStepHandler, stepOf } from "./
 import { dispatchKey, stepEntryCommand } from "./dispatch";
 import { isPrdStep, scopeArtifactInstruction } from "./scope";
 import type { AdapterDispatchResult } from "../dispatch/adapter";
+import { MESSAGE_RUNE_LIMIT, messageTooLong } from "./chat";
 import { COLLAB_COPY } from "./copy";
 import type {
   CollabGraph,
@@ -51,6 +52,19 @@ export type GateReworkOutcome =
   | { status: "rejected"; error: string }
   | { status: "unknown"; error: string };
 
+/**
+ * How a chat message ended. Only `replied` means the assistant answered; the
+ * other outcomes leave the person's message on the issue and say in the chat
+ * panel why no answer came back.
+ */
+export type ChatOutcome =
+  | { kind: "replied" }
+  | { kind: "unavailable"; reason: string }
+  | { kind: "refused"; reason: string }
+  | { kind: "forbidden"; reason: string }
+  | { kind: "post_failed"; error: string }
+  | { kind: "reply_failed"; error: string };
+
 /** The flow position the reducer guards dispatches against; synced from the adapter's facts. */
 export interface FlowPosition {
   currentStep: string | null;
@@ -84,12 +98,16 @@ export interface WorkbenchState {
   /** Accepted dispatches per step; a retry gets a new dispatch_key. */
   attempts: Record<string, number>;
   chatText: string;
+  /** The message waiting for the assistant, shown while the request is in flight. */
+  chatPending: { text: string; context: string | null } | null;
+  /** Why the assistant did not answer the last message, shown in the chat panel. */
+  chatStatus: { tone: "info" | "error"; text: string } | null;
   gateNote: string;
 }
 
 export type WorkbenchEffect =
   | { type: "dispatch"; command: DispatchCommand; stepId: string }
-  | { type: "send_chat"; text: string; context: string | null }
+  | { type: "send_chat"; text: string; context: string | null; stageId: string | null }
   | { type: "decide_gate"; gateId: string; decision: GateDecision; note: string }
   | { type: "accept_step"; stepId: string }
   /** Writes a handler change back to the workflow; it never starts a run. */
@@ -113,7 +131,7 @@ export type WorkbenchAction =
   | { type: "dispatch_settled"; stepId: string; result: AdapterDispatchResult }
   | { type: "set_chat_text"; text: string }
   | { type: "send_chat" }
-  | { type: "chat_settled"; ok: boolean; error: string | null; text: string }
+  | { type: "chat_settled"; text: string; outcome: ChatOutcome }
   | { type: "set_gate_note"; text: string }
   | { type: "decide_gate"; gateId: string; decision: GateDecision }
   | { type: "gate_settled"; gateId: string; ok: boolean; error: string | null; rework?: GateReworkOutcome }
@@ -263,12 +281,31 @@ export function initialWorkbenchState(input: {
     lockedSteps: [],
     attempts: {},
     chatText: "",
+    chatPending: null,
+    chatStatus: null,
     gateNote: "",
   };
 }
 
 function errorState(state: WorkbenchState, text: string): WorkbenchState {
   return { ...state, notice: { tone: "error", text } };
+}
+
+/** What the chat panel says about a message the assistant did not answer in it. */
+function chatStatusOf(outcome: ChatOutcome): WorkbenchState["chatStatus"] {
+  switch (outcome.kind) {
+    case "replied":
+    case "post_failed":
+      return null;
+    case "unavailable":
+      return { tone: "info", text: COLLAB_COPY.chat.unavailable(outcome.reason) };
+    case "refused":
+      return { tone: "error", text: COLLAB_COPY.chat.refused(outcome.reason) };
+    case "forbidden":
+      return { tone: "error", text: COLLAB_COPY.chat.forbidden(outcome.reason) };
+    case "reply_failed":
+      return { tone: "error", text: COLLAB_COPY.chat.replyFailed + COLLAB_COPY.separator + outcome.error };
+  }
 }
 
 /** What a reader is told after a gate's return, including how its rework went. */
@@ -473,23 +510,47 @@ export function workbenchReducer(
     case "send_chat": {
       const text = state.chatText.trim();
       if (!text || state.busyKey) return { state, effects: [] };
+      if (messageTooLong(text)) {
+        return { state: errorState(state, COLLAB_COPY.chat.tooLong(MESSAGE_RUNE_LIMIT)), effects: [] };
+      }
+      const context = chatContext(state.selection, state.config);
+      const stageId = state.selection?.kind === "step" ? state.selection.id : null;
       return {
-        state: { ...state, busyKey: "chat", chatText: "", notice: null },
-        effects: [{ type: "send_chat", text, context: chatContext(state.selection, state.config) }],
+        state: {
+          ...state,
+          busyKey: "chat",
+          chatText: "",
+          notice: null,
+          chatPending: { text, context },
+          chatStatus: null,
+        },
+        effects: [{ type: "send_chat", text, context, stageId }],
       };
     }
-    case "chat_settled":
-      if (!action.ok) {
+    case "chat_settled": {
+      if (state.busyKey !== "chat") return { state, effects: [] };
+      if (action.outcome.kind === "post_failed") {
         return {
           state: {
-            ...errorState(state, COLLAB_COPY.notice.chatFailed + COLLAB_COPY.separator + (action.error ?? "")),
+            ...errorState(state, COLLAB_COPY.notice.chatFailed + COLLAB_COPY.separator + action.outcome.error),
             busyKey: null,
             chatText: action.text,
+            chatPending: null,
+            chatStatus: null,
           },
           effects: [],
         };
       }
-      return { state: { ...state, busyKey: null }, effects: [] };
+      return {
+        state: {
+          ...state,
+          busyKey: null,
+          chatPending: null,
+          chatStatus: chatStatusOf(action.outcome),
+        },
+        effects: [],
+      };
+    }
     case "set_gate_note":
       return { state: { ...state, gateNote: action.text }, effects: [] };
     case "upload_materials": {

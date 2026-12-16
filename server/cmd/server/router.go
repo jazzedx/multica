@@ -1953,6 +1953,12 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// web/client needs must go through a purpose-built business endpoint
 		// that fixes the prompt/model server-side (e.g. chat title generation).
 
+		// Requirement workbench research assistant (custom). Authenticated
+		// only, and deliberately outside the workspace-member middleware: the
+		// endpoint checks membership itself so a non-member gets a 403, not a
+		// 404.
+		r.With(handler.RequireHumanActor).Post("/api/workbench/assistant", h.WorkbenchAssistantReply)
+
 		// Attachment download — user-scoped (auth-only), NOT
 		// workspace-scoped. The handler self-resolves the workspace
 		// from the attachment row and enforces membership inside, so

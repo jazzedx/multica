@@ -98,7 +98,7 @@ export const COLLAB_COPY = {
     nonBlocking: "待确认",
     countBadge: (count: number) => `${count} 项`,
     assistantTitle: "调研追问助手",
-    assistantHint: "基于左侧素材与当前洞察追问，回答会记入需求项对话。",
+    assistantHint: "基于左侧素材、需求项正文与当前洞察追问，回答会记入需求项对话。",
     peopleTitle: "参与人员",
     materialTypes: {
       audio: "音频",
@@ -261,7 +261,7 @@ export const COLLAB_COPY = {
   },
   chat: {
     title: "协同对话",
-    hint: "提问、澄清与人工干预都记录在需求项上。",
+    hint: "提问、澄清与人工干预都记录在需求项上，助手会结合需求项上下文回答。",
     count: (count: number) => `${count} 条`,
     latestLabel: "最新",
     collapse: "收起对话",
@@ -269,12 +269,23 @@ export const COLLAB_COPY = {
     placeholder: "输入消息，Enter 发送，Shift+Enter 换行",
     send: "发送",
     sending: "发送中…",
+    pending: "正在思考…",
     contextPrefix: "正在讨论",
     clearContext: "清除引用",
     quotePrefix: "关联节点：",
     empty: "还没有对话。选中一个节点后，消息会带上它的上下文。",
     loadFailed: "对话加载失败。",
     systemComment: "工作台记录",
+    role: {
+      user: "我",
+      assistant: "调研追问助手",
+    },
+    unavailable: (reason: string) =>
+      `助手暂时不可用：${reason}。消息已记录在需求项评论里，你仍然可以在需求项上留言。`,
+    refused: (reason: string) => `助手拒绝了这条请求：${reason}。消息已记录在需求项评论里，请修改后再发送。`,
+    forbidden: (reason: string) => `没有权限使用调研追问助手：${reason}。消息已记录在需求项评论里。`,
+    replyFailed: "助手回复未能写入需求项评论",
+    tooLong: (limit: number) => `消息超过 ${limit} 个字符的上限，请精简后再发送。`,
   },
   panel: {
     overviewTitle: "产物与统计",

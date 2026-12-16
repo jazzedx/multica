@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import { AppLink } from "@multica/views/navigation";
+import { MESSAGE_RUNE_LIMIT, messageTooLong } from "./chat";
 import { COLLAB_COPY } from "./copy";
 import { ArtifactPanel, GateFormPanel, List, Section, StepConfigPanel, TaskRows, type ChatMessage } from "./panels";
 import type { Gatekeeper } from "./materials";
@@ -274,6 +275,9 @@ export function ChatPanel({
   const context = chatContext(state.selection, state.config);
   const sending = state.busyKey === "chat";
   const latest = comments.at(-1) ?? null;
+  const pending = state.chatPending;
+  const tooLong = messageTooLong(state.chatText.trim());
+  const status = state.chatStatus;
   return (
     <Card
       className={cn(
@@ -328,22 +332,56 @@ export function ChatPanel({
                 : "flex max-h-72 min-w-0 flex-col gap-3 overflow-y-auto"
             }
           >
-            {comments.length === 0 ? (
+            {comments.length === 0 && !pending ? (
               <p className="text-label text-muted-foreground">{copy.empty}</p>
             ) : (
-              comments.map((message) => (
-                <div key={message.id} className="flex flex-col gap-0.5">
-                  <p className="flex items-baseline gap-2 text-caption text-muted-foreground">
-                    <span className="font-medium text-foreground">{message.author}</span>
-                    {message.at}
-                  </p>
-                  <p className="line-clamp-4 whitespace-pre-wrap break-words text-label">{message.text}</p>
-                  {messageActions?.(message)}
-                </div>
-              ))
+              <>
+                {comments.map((message) => (
+                  <div key={message.id} className="flex flex-col gap-0.5">
+                    <p className="flex items-baseline gap-2 text-caption text-muted-foreground">
+                      <span
+                        className={cn(
+                          "font-medium",
+                          message.role === "assistant" ? "text-primary" : "text-foreground",
+                        )}
+                      >
+                        {message.author}
+                      </span>
+                      {message.at}
+                    </p>
+                    <p
+                      className={cn(
+                        "whitespace-pre-wrap break-words text-label",
+                        message.role ? undefined : "line-clamp-4",
+                        message.role === "assistant" && "rounded-lg border border-border/60 bg-muted/30 px-2.5 py-2",
+                      )}
+                    >
+                      {message.text}
+                    </p>
+                    {messageActions?.(message)}
+                  </div>
+                ))}
+                {pending ? (
+                  <div className="flex flex-col gap-0.5">
+                    <p className="flex items-baseline gap-2 text-caption text-muted-foreground">
+                      <span className="font-medium text-foreground">{copy.role.user}</span>
+                      <span>{copy.pending}</span>
+                    </p>
+                    <p className="whitespace-pre-wrap break-words text-label">{pending.text}</p>
+                  </div>
+                ) : null}
+              </>
             )}
           </div>
           <div className="flex min-w-0 shrink-0 flex-col gap-2">
+            {status ? (
+              <p
+                role={status.tone === "error" ? "alert" : "status"}
+                className={cn("text-caption break-words", status.tone === "error" ? "text-destructive" : "text-muted-foreground")}
+              >
+                {status.text}
+              </p>
+            ) : null}
             {context ? (
               <p className="inline-flex max-w-full items-center gap-1.5 self-start rounded-md border border-primary/25 bg-primary/5 px-2 py-1 text-caption text-primary">
                 <span className="shrink-0">{copy.contextPrefix}</span>
@@ -363,20 +401,25 @@ export function ChatPanel({
               value={state.chatText}
               onChange={(event) => dispatch({ type: "set_chat_text", text: event.target.value })}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  dispatch({ type: "send_chat" });
-                }
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                if (tooLong) return;
+                dispatch({ type: "send_chat" });
               }}
               placeholder={copy.placeholder}
               rows={3}
               className="resize-y text-label"
             />
+            {tooLong ? (
+              <p role="alert" className="text-caption text-destructive">
+                {copy.tooLong(MESSAGE_RUNE_LIMIT)}
+              </p>
+            ) : null}
             <Button
               type="button"
               size="sm"
               className="self-end"
-              disabled={state.chatText.trim().length === 0 || state.busyKey !== null}
+              disabled={state.chatText.trim().length === 0 || state.busyKey !== null || tooLong}
               aria-busy={sending}
               onClick={() => dispatch({ type: "send_chat" })}
             >

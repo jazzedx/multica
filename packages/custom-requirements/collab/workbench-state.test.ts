@@ -383,9 +383,43 @@ describe("门禁、验收与对话", () => {
   it("发消息带上选中节点的上下文，失败时保留输入", () => {
     const selected = run(start(), { type: "select", selection: { kind: "step", id: "prd" } }).state;
     const sending = run({ ...selected, chatText: " 范围是否包含导出？ " }, { type: "send_chat" });
-    expect(sending.effects).toEqual([{ type: "send_chat", text: "范围是否包含导出？", context: "② PRD 草案" }]);
-    const failed = run(sending.state, { type: "chat_settled", ok: false, error: "网络错误", text: "范围是否包含导出？" }).state;
+    expect(sending.effects).toEqual([
+      { type: "send_chat", text: "范围是否包含导出？", context: "② PRD 草案", stageId: "prd" },
+    ]);
+    expect(sending.state.chatPending).toEqual({ text: "范围是否包含导出？", context: "② PRD 草案" });
+    const failed = run(sending.state, {
+      type: "chat_settled",
+      text: "范围是否包含导出？",
+      outcome: { kind: "post_failed", error: "网络错误" },
+    }).state;
     expect(failed.chatText).toBe("范围是否包含导出？");
+    expect(failed.chatPending).toBeNull();
+  });
+
+  it("助手不可用时清掉等待态，并给出对话内提示", () => {
+    const sending = run({ ...start(), chatText: "范围是否包含导出？" }, { type: "send_chat" });
+    const settled = run(sending.state, {
+      type: "chat_settled",
+      text: "范围是否包含导出？",
+      outcome: { kind: "unavailable", reason: "服务端未配置模型，助手不可用" },
+    }).state;
+    expect(settled.busyKey).toBeNull();
+    expect(settled.chatPending).toBeNull();
+    expect(settled.chatStatus).toEqual({
+      tone: "info",
+      text: "助手暂时不可用：服务端未配置模型，助手不可用。消息已记录在需求项评论里，你仍然可以在需求项上留言。",
+    });
+    expect(settled.chatText).toBe("");
+  });
+
+  it("消息超过上限时不发送并提示", () => {
+    const long = { ...start(), chatText: "长".repeat(4001) };
+    const result = run(long, { type: "send_chat" });
+    expect(result.effects).toEqual([]);
+    expect(result.state.notice).toEqual({
+      tone: "error",
+      text: "消息超过 4000 个字符的上限，请精简后再发送。",
+    });
   });
 });
 

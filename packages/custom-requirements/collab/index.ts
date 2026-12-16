@@ -166,6 +166,10 @@ export type {
   StepTriggerPoint,
 } from "./analysis-brief";
 export { chatMessages } from "./comments";
+export { askWorkbenchAssistant, parseAssistantReply } from "./assistant";
+export type { AssistantReply } from "./assistant";
+export { chatComment, chatRoleOf, chatTextOf, messageTooLong, withoutMarkerComments } from "./chat";
+export type { ChatRole } from "./chat";
 export { RequirementWorkbench } from "./requirement-workbench";
 export { buildNetwork, STATUS_META, STATUS_ORDER } from "./network";
 export {
@@ -177,6 +181,7 @@ export {
   workbenchReducer,
 } from "./workbench-state";
 export type {
+  ChatOutcome,
   GateDecision,
   HandlerDraft,
   WorkbenchAction,

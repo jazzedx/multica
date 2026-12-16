@@ -1,4 +1,5 @@
 import type { ReturnFact, StepArtifact } from "../collab";
+import { chatRoleOf } from "../collab/chat";
 
 /**
  * The root issue's own record of where its flow stands. Every marker lives in
@@ -80,6 +81,12 @@ export function readRootMarkers(comments: readonly RootCommentLike[]): RootMarke
   for (const { comment } of ordered) {
     const content = comment.content ?? "";
     if (!content.includes("<!--")) continue;
+    // A workbench-chat comment is conversation, not flow bookkeeping: a marker
+    // quoted in a question or an answer must never move the flow's state. The
+    // server reads the same comments and skips them by the same rule
+    // (`server/internal/custom/workbench`), so the page and the assistant can
+    // never disagree about where the flow stands.
+    if (chatRoleOf(content)) continue;
     // A comment that teaches the registration format quotes an artifact marker
     // as an example; its gate and step markers are still the page's decisions.
     const instructed = content.includes(INSTRUCTION_MARKER);

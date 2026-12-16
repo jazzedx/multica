@@ -253,6 +253,59 @@ backend call or upstream seam was added:
   upstream files. Copy lives in `COLLAB_COPY.analysis` (`collab/copy.ts`),
   not i18n.
 
+### Research assistant (packages/custom-requirements/collab + server/internal/custom/workbench)
+
+The right-hand 「调研追问助手」 answers a question about the selected
+requirement issue with the deployment's server-internal LLM layer
+(`MULTICA_LLM_*`), and records both sides of the conversation as comments on
+the requirement issue.
+
+- `collab/chat.ts` owns the conversation comment format: the platform's
+  `/note` prefix plus `<!-- workbench:chat role=user|assistant -->`. The prefix
+  keeps chatting from starting an agent run; the explicit role is needed
+  because both sides are posted by the signed-in member. Assistant replies have
+  HTML comments neutralised (`withoutMarkerComments`) before they are posted,
+  so a quoted gate/step/dispatch marker can never be read back as flow state.
+  Messages are capped at 4000 code points, matching the server.
+- `collab/assistant.ts` validates the endpoint response and posts
+  `{issueId, stageId, message}` to `POST /api/workbench/assistant` through
+  `api.request`.
+- `collab/workbench-effects.ts` posts the question comment first, asks the
+  endpoint, posts the answer comment, and settles the chat with an explicit
+  outcome (`replied` / `unavailable` / `refused` / `forbidden` /
+  `post_failed` / `reply_failed`). `collab/workbench-state.ts` keeps a pending
+  question and a status line for those outcomes; `collab/side-panel.tsx`
+  renders the pending turn, the status and the assistant/user bubbles.
+- `collab/comments.ts` shows workbench-chat comments with their side and keeps
+  ordinary review comments (minus markers and `/note` records). Chat comments
+  are skipped by the flow marker readers (`dispatch/markers.ts`,
+  `dispatch/adapter.ts`) by the same role rule the server uses.
+- `server/internal/custom/workbench/` is the Go custom package. The endpoint
+  fixes the system prompt, model and token budget server-side; the caller only
+  sends the issue id, selected stage and question. It verifies workspace
+  membership itself (403 for a non-member before any read), returns
+  `{available:false, reason}` with 200 when no model is configured or the
+  upstream answer is unusable, and otherwise assembles the prompt from the
+  issue title/status/body, uploaded attachment **filenames** only, the workflow
+  main chain, the selected stage's four blocks (person/squad/artifacts/gate)
+  and sub-tasks/handoffs, the latest requirement comments, the newest 20
+  workbench-chat turns and the workspace directory. Document bodies and
+  attachment contents are never read. Upstream failures degrade to an
+  unavailable answer after a 30s timeout.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/cmd/server/router.go` | one route line: `POST /api/workbench/assistant` in the auth-only group, guarded by `RequireHumanActor`; membership is checked inside the endpoint so a non-member gets 403 rather than the workspace middleware's 404 | Low. Registry shape; no generic LLM passthrough. |
+| `server/internal/handler/workbench_assistant.go` | thin handler resolving user/workspace and calling `workbench.Endpoint{Store: h.Queries, Model: h.LLM}.Reply` | Low. Adapter only; no logic. |
+| `server/pkg/llm/client.go` | package doc consumer list adds the workbench assistant | None. Comment only. |
+| `server/pkg/llm/outbound_contract_test.go` | comment wording covers private workbench context | None. Test only. |
+| `.env.example`, `apps/docs/content/docs/environment-variables*.mdx` (7 locales) | LLM consumer list adds the workbench assistant and the unconfigured fallback | Low. Docs only. |
+
+No other upstream seam was added; everything else lives in
+`packages/custom-requirements/collab` and `server/internal/custom/workbench`.
+
 ## server/internal/custom/stationflow (CUST-7, nine-station pipeline)
 
 `agent-pipeline/` is a CodeBuddy team pack: nine stations, nine gates, run from

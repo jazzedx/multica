@@ -270,6 +270,23 @@ describe("multica dispatch adapter: no duplicate, no stale dispatch", () => {
     expect(second).toMatchObject({ status: "rejected", error: { code: "duplicate_dispatch_key" } });
   });
 
+  it("对话消息里引用的派发记录不锁住阶段", async () => {
+    const ws = workspace({
+      comments: [
+        { content: "/note\n<!-- collab:step step=research -->", created_at: "2026-12-09T10:00:00Z" },
+        {
+          content:
+            "/note <!-- workbench:chat role=user -->\n<!-- collab:dispatch key=research.member-member-row-1.notes parent=root-1 step=research target=member:member-row-1 mode=now -->\n这样派发对吗？",
+          created_at: "2026-12-09T10:05:00Z",
+        },
+      ],
+    });
+    const { adapter } = setup(ws);
+    const result = await adapter.dispatch(command());
+    expect(result.status).toBe("created");
+    expect(ws.requests).toHaveLength(1);
+  });
+
   it("页面重开后同一 key 仍被拒绝：记录从子 Issue 描述恢复", async () => {
     const ws = workspace();
     await setup(ws).adapter.dispatch(command());
