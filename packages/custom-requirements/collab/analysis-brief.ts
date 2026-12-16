@@ -35,13 +35,14 @@ export interface AnalysisBrief {
 
 export const EMPTY_ANALYSIS_BRIEF: AnalysisBrief = { items: [] };
 
-const ANALYSIS_STEP_IDS: readonly string[] = ["prd", "station_2", "station_3"];
-const ANALYSIS_TITLE = /产品分析|需求分析/;
+const ANALYSIS_STEP_IDS: readonly string[] = ["prd", "station_2", "station_3", "station_4"];
+const ANALYSIS_TITLE = /产品分析|需求分析|UED\s*设计/;
 
 /**
- * Whether a flow column is the product-analysis station the spec workspace
- * belongs to: the product drafting step, the seeded analysis columns or a
- * column renamed to say 产品分析 / 需求分析.
+ * Whether a flow column is shown in the shared analysis workspace: the
+ * product drafting step, the seeded 产品分析 / PRD 定稿 / UED 设计 columns, or
+ * a column renamed to say 产品分析, 需求分析 or UED 设计. The stations keep
+ * their own gates; only the workspace presentation is shared.
  */
 export function isAnalysisStep(step: FlowStep): boolean {
   if (isPrdStep(step)) return true;
@@ -76,7 +77,8 @@ export function triggerPointFor(config: FlowConfig, pattern: RegExp): StepTrigge
   return { stepTitle: step.title, gateTitle: preceding[0]?.title ?? null };
 }
 
-const ITEM_HEADING = /^(#{2,6})\s+(REQ-\d+)[\s:：\-—–.、|｜]*(.*)$/i;const ANY_HEADING = /^(#{1,6})\s+(.*)$/;
+const ITEM_HEADING = /^(#{2,6})\s+(REQ-\d+)[\s:：\-—–.、|｜]*(.*)$/i;
+const ANY_HEADING = /^(#{1,6})\s+(.*)$/;
 const BULLET = /^\s*(?:[-*+]|\d+[.)、])\s+(.+)$/;
 const PRIORITY_FIELD = /(?:\*\*)?(?:优先级|priority)(?:\*\*)?\s*[:：]\s*(?:\*\*)?\s*(P[0-2])\b/i;
 const SOURCE_FIELD = /(?:\*\*)?(?:来源痛点|来源|source)(?:\*\*)?\s*[:：]\s*(.+)$/i;

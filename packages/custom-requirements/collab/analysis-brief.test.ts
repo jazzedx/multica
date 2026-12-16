@@ -66,6 +66,8 @@ describe("isAnalysisStep", () => {
     expect(isAnalysisStep(flow.steps[0]!)).toBe(false); // 客户调研
     expect(isAnalysisStep(step({ id: "station_2", title: "产品分析" }))).toBe(true);
     expect(isAnalysisStep(step({ id: "station_3", title: "PRD 定稿" }))).toBe(true);
+    expect(isAnalysisStep(step({ id: "station_4", title: "UED 设计" }))).toBe(true);
+    expect(isAnalysisStep(step({ id: "custom", title: "UED 设计" }))).toBe(true);
     expect(isAnalysisStep(step({ id: "prd", title: "需求定稿" }))).toBe(true);
     expect(isAnalysisStep(step({ id: "custom", title: "需求分析" }))).toBe(true);
     expect(isAnalysisStep(step({ id: "arch", title: "架构设计" }))).toBe(false);

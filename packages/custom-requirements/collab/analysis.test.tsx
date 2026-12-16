@@ -253,4 +253,42 @@ describe("AnalysisWorkspace", () => {
     const generalMarkup = renderAnalysis({ stepId: "ui_draft" });
     expect(generalMarkup).not.toContain("结构化需求规格书");
   });
+
+  it("opens the shared analysis workspace for the UED design station", () => {
+    const base = configWithHandlers();
+    const config = {
+      ...base,
+      steps: base.steps.map((step) =>
+        step.id === "ui_draft" ? { ...step, title: "UED 设计" } : step,
+      ),
+    };
+    const source = { ...snapshot(), config };
+    const state: WorkbenchState = {
+      ...initialWorkbenchState({
+        config,
+        position: { currentStep: "prd", approvedGates: ["materials"] },
+        rootIssueId: "root-uuid",
+        rootIssueKey: "MULT-40",
+      }),
+      selection: { kind: "step", id: "ui_draft" },
+    };
+    const markup = renderToStaticMarkup(
+      <CollabWorkbench
+        state={state}
+        graph={projectCollabGraph(source)}
+        snapshot={source}
+        directory={directory}
+        comments={[]}
+        dispatch={() => {}}
+        research={RESEARCH}
+        analysis={analysisBriefFromSources({ prdContent: SPEC_MARKDOWN })}
+        prd={{ id: "d-prd", title: "采购 PRD", href: "/doc/d-prd" }}
+        ued={{ id: "d-ued", title: "采购 UED 交互稿", href: "/doc/d-ued" }}
+      />,
+    );
+    expect(markup).toContain("结构化需求规格书");
+    expect(markup).toContain("UI 交互线框图与 UED 协同稿");
+    expect(markup).toContain("打开关联 UED 文档");
+    expect(markup).toContain("采购 UED 交互稿");
+  });
 });

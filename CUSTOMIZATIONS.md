@@ -218,9 +218,10 @@ and the workbench address comes from `requirementWorkbench` in
 The collaboration workbench's product-analysis station renders a three-pane
 workspace (`collab/analysis.tsx`) when the selected step is the product
 drafting / analysis column (`isAnalysisStep` in `collab/analysis-brief.ts`,
-covering `isPrdStep`, `prd`, `station_2`, `station_3` and columns titled
-产品分析 / 需求分析). No new route, table, backend call or upstream seam was
-added:
+covering `isPrdStep`, `prd`, `station_2`, `station_3`, `station_4` and
+columns titled 产品分析 / 需求分析 / UED 设计). The stations keep their own
+gates and workflow columns; only the workspace presentation is shared. No new
+route, table, backend call or upstream seam was added:
 
 - `collab/analysis-brief.ts` is pure and unit-tested. It parses `REQ-xxx`
   Markdown blocks (priority, source, mapping percentage, explicit status,
