@@ -463,6 +463,12 @@ export function AppRail({
       label: t(($) => $.rail.autopilots),
       fullLabel: t(($) => $.nav.autopilots),
     },
+    cockpit: {
+      href: p.cockpit(),
+      icon: routeIconForPath(p.cockpit()),
+      label: t(($) => $.nav.cockpit),
+      fullLabel: t(($) => $.nav.cockpit),
+    },
   };
 
   // The 34px workspace tile is centred on the card's 48px header band, so it

@@ -13,6 +13,7 @@ export type AppSpaceId =
   | "team"
   | "chat"
   | "autopilots"
+  | "cockpit"
   | "settings";
 
 /** Settings lives in the rail footer rather than the space list. */
@@ -26,6 +27,7 @@ export const RAIL_SPACES: readonly RailSpaceId[] = [
   "team",
   "chat",
   "autopilots",
+  "cockpit",
 ];
 
 const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
@@ -43,7 +45,8 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
   workbench: "work",
   delivery: "work",
   omac: "work",
-  cockpit: "work",
+  // Top-level cockpit menu (custom, MULT-60).
+  cockpit: "cockpit",
   // The workspace overview boards (agent relationships / squads / tasks).
   overview: "boards",
   agents: "team",
