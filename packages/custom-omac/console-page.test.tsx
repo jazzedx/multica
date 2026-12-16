@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { OmacBridge } from "./bridge-client";
 import {
   applyLocalBlueprintFeedback,
@@ -178,6 +178,30 @@ describe("OmacConsolePage", () => {
 
     expect(screen.getByLabelText("发送给执行任务的指令")).toHaveProperty("value", "");
     expect(bridge.injectHitl).not.toHaveBeenCalled();
+  });
+
+  it("disambiguates duplicate task IDs from separate dispatch rounds", async () => {
+    const secondRound: ContractRecord = {
+      ...contract,
+      id: "contract-2",
+      createdAt: 2,
+      tasks: [
+        { ...contract.tasks[0]!, id: "TASK-1", title: "盘点菜单挂载", issueIdentifier: "MUL-124" },
+      ],
+    };
+    const bridge = makeBridge({
+      getState: vi.fn().mockResolvedValue({ contracts: [contract, secondRound] }),
+    });
+    render(<OmacConsolePage bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "五阶段看板" }));
+
+    expect(await screen.findByRole("button", { name: "打开 第 1 轮 · TASK-1：实现控制台" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "打开 第 2 轮 · TASK-1：盘点菜单挂载" }));
+
+    const detail = await screen.findByRole("complementary", { name: "任务详情" });
+    expect(within(detail).getByText("第 2 轮 · TASK-1")).toBeTruthy();
+    expect(screen.getByText("第 1 轮")).toBeTruthy();
+    expect(screen.getByText("第 2 轮")).toBeTruthy();
   });
 
   it("keeps the disconnected state explicit instead of simulating server data", async () => {

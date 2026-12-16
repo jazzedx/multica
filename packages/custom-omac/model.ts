@@ -541,6 +541,25 @@ export function stageForMulticaStatus(status: string, category?: string): StageI
   return "spec";
 }
 
+/**
+ * One-based dispatch round for each contract, ordered oldest first. Task IDs
+ * (`TASK-1`, ...) are local to a contract, so the board uses this to
+ * disambiguate tasks from several rounds.
+ */
+export function contractRoundNumbers(
+  contracts: readonly Pick<ContractRecord, "id" | "createdAt">[],
+): Map<string, number> {
+  return new Map(
+    contracts
+      .map((contract, index) => ({ contract, index }))
+      .sort(
+        (left, right) =>
+          left.contract.createdAt - right.contract.createdAt || left.index - right.index,
+      )
+      .map(({ contract }, position) => [contract.id, position + 1]),
+  );
+}
+
 export const acceptanceCriterionSchema = z.object({
   text: z.string(),
   status: z.enum(["pending", "passed", "failed"]),

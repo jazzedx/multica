@@ -20,6 +20,8 @@ interface TaskDetailProps {
   bridge: OmacBridge;
   contract: ContractRecord;
   task: ContractTask;
+  /** Task ID as shown on the board; defaults to the contract-local ID. */
+  taskLabel?: string;
   changeState?: RequirementChangeState | null;
   onState: (state: BridgeState) => void;
   onContractUpdated?: (contract: ContractRecord) => void;
@@ -40,6 +42,7 @@ export function TaskDetail({
   bridge,
   contract,
   task,
+  taskLabel,
   changeState = null,
   onState,
   onContractUpdated,
@@ -116,7 +119,7 @@ export function TaskDetail({
       <header className="flex shrink-0 items-start gap-2 border-b p-4">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline">{task.id}</Badge>
+            <Badge variant="outline">{taskLabel ?? task.id}</Badge>
             <Badge variant="secondary">{OMAC_COPY.stages[task.stage]}</Badge>
           </div>
           <h2 className="mt-2 break-words text-title-sm font-semibold">{task.title}</h2>

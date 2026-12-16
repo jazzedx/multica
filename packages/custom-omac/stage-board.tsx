@@ -4,7 +4,7 @@ import { AlertTriangle, FileText } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
-import { OMAC_STAGES, type ContractRecord, type ContractTask, type RequirementChangeState } from "./model";
+import { contractRoundNumbers, OMAC_STAGES, type ContractRecord, type ContractTask, type RequirementChangeState } from "./model";
 import { OMAC_COPY } from "./copy";
 
 interface StageBoardProps {
@@ -31,6 +31,8 @@ export function StageBoard({
   onOpenTask,
 }: StageBoardProps) {
   const totalTasks = contracts.reduce((count, contract) => count + contract.tasks.length, 0);
+  const rounds = contractRoundNumbers(contracts);
+  const showRounds = contracts.length > 1;
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -46,10 +48,18 @@ export function StageBoard({
         <div className="mb-4 grid gap-2">
           {contracts.map((contract) => {
             const change = requirementChanges[contract.id];
+            const round = showRounds ? rounds.get(contract.id) : undefined;
             return (
-            <section key={contract.id} aria-label={contract.wish} className="rounded-lg border bg-card p-3">
+            <section
+              key={contract.id}
+              aria-label={round === undefined ? contract.wish : `${OMAC_COPY.contractRound(round)} ${contract.wish}`}
+              className="rounded-lg border bg-card p-3"
+            >
               <div className="flex flex-wrap items-center gap-2">
                 <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                {round === undefined ? null : (
+                  <Badge variant="secondary" className="shrink-0">{OMAC_COPY.contractRound(round)}</Badge>
+                )}
                 <span className="min-w-0 flex-1 truncate text-label font-medium">{contract.wish}</span>
                 {change?.suspended ? (
                   <Badge variant="destructive">{OMAC_COPY.suspendedBadge}</Badge>
@@ -111,6 +121,10 @@ export function StageBoard({
                       key={taskKey(contract.id, task.id)}
                       contract={contract}
                       task={task}
+                      label={OMAC_COPY.taskDisplayId(
+                        task.id,
+                        showRounds ? rounds.get(contract.id) : undefined,
+                      )}
                       suspended={Boolean(requirementChanges[contract.id]?.suspended
                         && requirementChanges[contract.id]?.affectedTaskIds.includes(task.id))}
                       selected={selectedTaskKey === taskKey(contract.id, task.id)}
@@ -128,9 +142,10 @@ export function StageBoard({
   );
 }
 
-function TaskCard({ contract, task, suspended, selected, onOpen }: {
+function TaskCard({ contract, task, label, suspended, selected, onOpen }: {
   contract: ContractRecord;
   task: ContractTask;
+  label: string;
   suspended: boolean;
   selected: boolean;
   onOpen: () => void;
@@ -140,7 +155,7 @@ function TaskCard({ contract, task, suspended, selected, onOpen }: {
     <Button
       type="button"
       variant="outline"
-      aria-label={OMAC_COPY.openTask(task.id, task.title)}
+      aria-label={OMAC_COPY.openTask(label, task.title)}
       aria-pressed={selected}
       onClick={onOpen}
       className={cn(
@@ -150,7 +165,7 @@ function TaskCard({ contract, task, suspended, selected, onOpen }: {
       )}
     >
       <span className="flex w-full flex-wrap items-center gap-2">
-        <Badge variant="outline">{task.id}</Badge>
+        <Badge variant="outline">{label}</Badge>
         <span className="text-caption text-muted-foreground">{task.role}</span>
         {suspended ? <Badge variant="destructive">{OMAC_COPY.suspendedBadge}</Badge> : null}
       </span>

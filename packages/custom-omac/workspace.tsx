@@ -6,6 +6,7 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import type { OmacBridge } from "./bridge-client";
 import {
+  contractRoundNumbers,
   requirementChangeState,
   type BridgeState,
   type ContractRecord,
@@ -79,6 +80,11 @@ export function OmacWorkspace({
     return changes;
   }, [state.contracts, requirementContext]);
 
+  const rounds = useMemo(
+    () => contractRoundNumbers(state.contracts),
+    [state.contracts],
+  );
+
   const handleDispatched = (result: DispatchResult) => {
     onState(upsertContract(state, result.contract));
     setSelectedTask(null);
@@ -141,6 +147,10 @@ export function OmacWorkspace({
                 bridge={bridge}
                 contract={selected.contract}
                 task={selected.task}
+                taskLabel={OMAC_COPY.taskDisplayId(
+                  selected.task.id,
+                  state.contracts.length > 1 ? rounds.get(selected.contract.id) : undefined,
+                )}
                 changeState={requirementChanges[selected.contract.id] ?? null}
                 onState={onState}
                 onContractUpdated={(contract) => onState(upsertContract(state, contract))}

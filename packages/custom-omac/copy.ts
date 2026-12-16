@@ -131,6 +131,9 @@ export const OMAC_COPY = {
   boardTitle: "合同执行看板",
   boardSubtitle: "任务、验收证据和日志均来自 Bridge 返回的真实合同状态。",
   allTasks: (count: number) => `共 ${count} 个合同任务`,
+  contractRound: (round: number) => `第 ${round} 轮`,
+  taskDisplayId: (taskId: string, round?: number) =>
+    round === undefined ? taskId : `第 ${round} 轮 · ${taskId}`,
   emptyBoard: "还没有合同任务。请先在 Wish Studio 锁定并派发蓝图。",
   emptyStage: "此阶段暂无任务",
   openTask: (id: string, title: string) => `打开 ${id}：${title}`,

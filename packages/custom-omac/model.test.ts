@@ -5,6 +5,7 @@ import {
   addTaskDependency,
   applyLocalBlueprintFeedback,
   contractRecordSchema,
+  contractRoundNumbers,
   createDraftBlueprint,
   dependencyCycleIfAdded,
   diffBlueprintTasks,
@@ -539,6 +540,19 @@ describe("OMAC P2 orchestration and requirement change", () => {
     ];
     expect(addTaskDependency(chained, "TASK-3", "TASK-1")?.find((task) => task.id === "TASK-3")?.deps)
       .toEqual(["TASK-1"]);
+  });
+
+  it("numbers contracts by dispatch order to disambiguate local task IDs", () => {
+    const rounds = contractRoundNumbers([
+      { id: "newer", createdAt: 20 },
+      { id: "older", createdAt: 10 },
+    ]);
+    expect([...rounds.entries()]).toEqual([["older", 1], ["newer", 2]]);
+    const tied = contractRoundNumbers([
+      { id: "same-a", createdAt: 5 },
+      { id: "same-b", createdAt: 5 },
+    ]);
+    expect([...tied.entries()]).toEqual([["same-a", 1], ["same-b", 2]]);
   });
 
   it("validates the repo probe result schema", () => {
