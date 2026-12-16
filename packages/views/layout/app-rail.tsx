@@ -65,6 +65,7 @@ import { RailWorkspaces } from "./rail-workspaces";
 import { routeIconForPath } from "./route-icon-components";
 import { useDragClickGuard } from "./use-drag-click-guard";
 import { isDesktopShell } from "../platform/local-directory";
+import { ExperienceFeedbackRailEntry } from "../experience-feedback/experience-feedback-rail";
 
 type RailBadge =
   | { kind: "count"; value: number; tone: "brand" | "neutral" }
@@ -522,6 +523,9 @@ export function AppRail({
               ))}
             </ul>
           </SortableContext>
+          <ul className="mt-0.5 flex flex-col items-center">
+            <ExperienceFeedbackRailEntry />
+          </ul>
         </DndContext>
       )}
       <div className="mt-auto flex flex-col items-center gap-1 pt-2">
