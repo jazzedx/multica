@@ -135,6 +135,12 @@ type DashboardWorkloadResponse struct {
 	// "none" when the workspace has no connected repository. The client shows
 	// the code columns as missing rather than zero in the last two cases.
 	CodeStatus string `json:"code_status"`
+	// CodeReposConnected counts the repositories the workspace connected, and
+	// CodeReposRead how many of them actually answered. The pair is what lets
+	// the board say "1 of 3 repositories" instead of implying the numbers are
+	// complete when a code host was never readable.
+	CodeReposConnected int `json:"code_repos_connected"`
+	CodeReposRead      int `json:"code_repos_read"`
 }
 
 // parseWorkloadWindow resolves the window this request asks for. An explicit
@@ -582,8 +588,10 @@ func (h *Handler) attachWorkloadCode(
 	member db.Member,
 	since, until time.Time,
 ) {
-	totals, status := h.listWorkloadCode(r.Context(), r, member.WorkspaceID, member, since, until)
+	totals, status, connected, read := h.listWorkloadCode(r.Context(), r, member.WorkspaceID, member, since, until)
 	resp.CodeStatus = status
+	resp.CodeReposConnected = connected
+	resp.CodeReposRead = read
 	if len(totals) == 0 {
 		return
 	}

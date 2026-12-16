@@ -446,6 +446,7 @@
   "wl_commits": "Коммиты",
   "wl_code_merges": "Слияния",
   "wl_code_repos": "Репозитории",
+  "wl_code_read": "Прочитано репозиториев {{read}}/{{total}}",
   "wl_assigned": "Назначено",
   "wl_failed_runs": "Неудачные запуски",
   "wl_run_time": "Время запусков",

@@ -446,6 +446,7 @@
   "wl_commits": "コミット",
   "wl_code_merges": "マージ",
   "wl_code_repos": "参加リポジトリ",
+  "wl_code_read": "読取済みリポジトリ {{read}}/{{total}}",
   "wl_assigned": "担当",
   "wl_failed_runs": "失敗した実行",
   "wl_run_time": "実行時間",

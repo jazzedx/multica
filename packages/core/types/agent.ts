@@ -1513,6 +1513,9 @@ export interface DashboardWorkload {
   projects?: DashboardWorkloadProject[];
   totals?: DashboardWorkloadTotals;
   code_status?: DashboardWorkloadCodeStatus;
+  /** Connected repositories, and how many of them the board could read. */
+  code_repos_connected?: number;
+  code_repos_read?: number;
 }
 
 export type RuntimeUpdateStatus =

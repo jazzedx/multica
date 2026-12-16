@@ -446,6 +446,7 @@
   "wl_commits": "커밋",
   "wl_code_merges": "병합",
   "wl_code_repos": "참여 저장소",
+  "wl_code_read": "읽은 저장소 {{read}}/{{total}}",
   "wl_assigned": "담당",
   "wl_failed_runs": "실패한 실행",
   "wl_run_time": "실행 시간",

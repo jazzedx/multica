@@ -432,6 +432,14 @@ export function workloadSnapshot(data: DashboardWorkload, personId: string, unkn
     // Why the code block is empty matters: an unconnected workspace has no
     // number to show, and saying so beats a silent zero.
     codeStatus: data.code_status ?? "none",
+    // Connected repositories versus the ones that answered. A board that read
+    // one of three repositories shows its figures plus the gap, so a member
+    // with no commits reads as "not in that repository" rather than "did
+    // nothing".
+    codeCoverage: {
+      connected: data.code_repos_connected ?? 0,
+      read: data.code_repos_read ?? 0,
+    },
   };
 }
 

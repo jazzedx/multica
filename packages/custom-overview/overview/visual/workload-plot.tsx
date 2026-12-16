@@ -167,6 +167,7 @@ export function WorkloadPlot({
   rows,
   summary,
   codeStatus,
+  codeCoverage,
   selected,
   onSelect,
   onDetails,
@@ -174,6 +175,7 @@ export function WorkloadPlot({
   rows: WorkloadRow[];
   summary: WorkloadSummary;
   codeStatus?: DashboardWorkloadCodeStatus;
+  codeCoverage?: { connected: number; read: number };
   selected: WorkloadRow | undefined;
   onSelect: (id: string | null) => void;
   onDetails: (row: WorkloadRow) => void;
@@ -266,6 +268,10 @@ export function WorkloadPlot({
       : null;
   const codeVisible = workloadCodeVisible(rows, codeStatus);
   const codeNoteKey = workloadCodeNote(rows, codeStatus);
+  const coverage = codeCoverage && codeCoverage.connected > 0 ? codeCoverage : null;
+  const coverageNote = coverage
+    ? t(($) => $.wl_code_read, { read: coverage.read, total: coverage.connected })
+    : null;
   const codeNote =
     codeNoteKey === "none" ? t(($) => $.wl_code_none)
       : codeNoteKey === "unavailable" ? t(($) => $.wl_code_unavailable)
@@ -351,13 +357,18 @@ export function WorkloadPlot({
                 {t(($) => $.wl_commits)} <b className="font-semibold text-foreground tabular-nums">{summary.commits ?? 0}</b>
                 {" · "}
                 {t(($) => $.wl_code_merges)} <b className="font-semibold text-foreground tabular-nums">{summary.code_merges ?? 0}</b>
+                {coverageNote ? " · " + coverageNote : null}
                 {codeNote ? " · " + codeNote : null}
               </small>
             </>
           ) : (
             <>
               <b>—</b>
-              <small>{codeNote}</small>
+              <small>
+                {coverageNote}
+                {coverageNote && codeNote ? " · " : null}
+                {codeNote}
+              </small>
             </>
           )}
         </div>

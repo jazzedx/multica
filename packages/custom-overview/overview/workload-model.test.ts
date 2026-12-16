@@ -273,6 +273,15 @@ describe("workloadSnapshot", () => {
   });
 });
 
+describe("workloadSnapshot code coverage", () => {
+  it("carries how many connected repositories answered, defaulting to none", () => {
+    const base = { from: "", to: "", days: 1, people: [person()] };
+    expect(workloadSnapshot(base, "", "Unknown").codeCoverage).toEqual({ connected: 0, read: 0 });
+    expect(workloadSnapshot({ ...base, code_repos_connected: 3, code_repos_read: 1 }, "", "Unknown").codeCoverage)
+      .toEqual({ connected: 3, read: 1 });
+  });
+});
+
 describe("workloadCodeVisible / workloadCodeNote", () => {
   const withCode = toWorkloadRow(person({ commits: 1 }));
   const withoutCode = toWorkloadRow(person());

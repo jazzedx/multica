@@ -446,6 +446,7 @@
   "wl_commits": "提交",
   "wl_code_merges": "仓库合并",
   "wl_code_repos": "参与仓库",
+  "wl_code_read": "已读 {{read}}/{{total}} 仓",
   "wl_assigned": "负责中",
   "wl_failed_runs": "失败运行",
   "wl_run_time": "运行时长",

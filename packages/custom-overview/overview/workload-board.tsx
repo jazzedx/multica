@@ -56,8 +56,13 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
   const workload = useQuery(dashboardWorkloadOptions(scope, days, today));
   const snapshot = useMemo(() => workload.data
     ? workloadSnapshot(workload.data, "", t(($) => $.wl_unknown))
-    : { rows: [], summary: summarizeWorkload([]), codeStatus: "none" as const }, [workload.data, t]);
-  const { rows, summary, codeStatus } = snapshot;
+    : {
+        rows: [],
+        summary: summarizeWorkload([]),
+        codeStatus: "none" as const,
+        codeCoverage: { connected: 0, read: 0 },
+      }, [workload.data, t]);
+  const { rows, summary, codeStatus, codeCoverage } = snapshot;
   const details = useWorkloadDetails(snapshot);
   const cutoff = useCutoff(workload.data?.to, calendar.timeZone);
   const sorted = useMemo(() => sortWorkloadRows(rows, sort.key, sort.direction), [rows, sort]);
@@ -163,7 +168,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
       </div>
 
       <WorkloadPlot
-        rows={rows} summary={summary} codeStatus={codeStatus} selected={selected}
+        rows={rows} summary={summary} codeStatus={codeStatus} codeCoverage={codeCoverage} selected={selected}
         onSelect={setSelectedId} onDetails={focusRow}
       />
 

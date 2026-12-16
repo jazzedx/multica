@@ -55,21 +55,23 @@ type workloadCodeTotals struct {
 }
 
 // listWorkloadCode folds every connected repository's window onto the members
-// who authored it, keyed by user id, plus the status the client renders.
+// who authored it, keyed by user id, plus the status the client renders and how
+// many connected repositories were actually readable.
 func (h *Handler) listWorkloadCode(
 	ctx context.Context,
 	r *http.Request,
 	wsID pgtype.UUID,
 	member db.Member,
 	since, until time.Time,
-) (map[string]*workloadCodeTotals, string) {
+) (map[string]*workloadCodeTotals, string, int, int) {
 	sources, err := h.activitySourcesFor(ctx, r, wsID, member)
 	if err != nil {
-		return nil, WorkloadCodeUnavailable
+		return nil, WorkloadCodeUnavailable, 0, 0
 	}
 	if len(sources) == 0 {
-		return nil, WorkloadCodeNone
+		return nil, WorkloadCodeNone, 0, 0
 	}
+	connected := len(sources)
 	ready := make([]repositorySource, 0, len(sources))
 	for _, source := range sources {
 		if source.Status == "ready" {
@@ -77,11 +79,11 @@ func (h *Handler) listWorkloadCode(
 		}
 	}
 	if len(ready) == 0 {
-		return nil, WorkloadCodeUnavailable
+		return nil, WorkloadCodeUnavailable, connected, 0
 	}
 	owners, err := h.workloadCodeOwners(ctx, wsID)
 	if err != nil {
-		return nil, WorkloadCodeUnavailable
+		return nil, WorkloadCodeUnavailable, connected, 0
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, workloadCodeBudget)
@@ -121,13 +123,16 @@ func (h *Handler) listWorkloadCode(
 	}
 	group.Wait()
 
+	// A connected repository the board could not even start reading is as much
+	// a gap as one that timed out: the totals cover fewer repositories than the
+	// workspace connected, so the block is partial rather than complete.
 	switch {
-	case answered == len(ready):
-		return totals, WorkloadCodeOK
+	case answered == len(ready) && answered == connected:
+		return totals, WorkloadCodeOK, connected, answered
 	case answered > 0:
-		return totals, WorkloadCodePartial
+		return totals, WorkloadCodePartial, connected, answered
 	default:
-		return nil, WorkloadCodeUnavailable
+		return nil, WorkloadCodeUnavailable, connected, 0
 	}
 }
 

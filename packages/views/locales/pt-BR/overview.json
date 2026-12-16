@@ -446,6 +446,7 @@
   "wl_commits": "Commits",
   "wl_code_merges": "Mesclagens",
   "wl_code_repos": "Repositórios",
+  "wl_code_read": "Repos lidos {{read}}/{{total}}",
   "wl_assigned": "Atribuídas",
   "wl_failed_runs": "Execuções com falha",
   "wl_run_time": "Tempo de execução",
