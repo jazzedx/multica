@@ -509,6 +509,14 @@ func (c *Cache) SyncContext(ctx context.Context, workspaceID string, repos []Rep
 			}
 			cloneLock.Unlock()
 		}
+		// A relay URL's cache is shared by every worktree of that repository,
+		// so a reset written here also covers checkouts that already existed
+		// before this build and were never reopened.
+		if wire.GitTaskID(repo.URL) != "" {
+			if err := c.suppressRelayCredentialPromptsContext(ctx, barePath, repo.URL); err != nil {
+				c.logger.Warn("repo cache: relay credential reset failed", "url", repo.URL, "error", err)
+			}
+		}
 		unlock()
 	}
 	return firstErr

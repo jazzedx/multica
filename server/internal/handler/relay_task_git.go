@@ -235,12 +235,31 @@ func (h *Handler) currentGitProject(ctx context.Context, run poissonRun) (claimP
 	return h.resolveClaimProjectContext(ctx, projectID, ws)
 }
 
+// writeRelayGitDenied answers a Git request that did not carry this run's task
+// token.
+//
+// The status is 403, not 401, and that is the whole point. Git treats any 401
+// as "the server wants credentials": it stops, asks every configured
+// credential helper, and retries. On Windows the helper is Git Credential
+// Manager, so a 401 here opens a modal Windows Security dialog in whatever
+// process made the request — an editor's automatic fetch, a terminal in the
+// task workdir, an agent subprocess — and the dialog reappears on the next
+// attempt because no username and password can ever satisfy this endpoint: it
+// accepts only the run's own Bearer token, which is passed to git through the
+// environment and never written to disk. A 403 makes the same request fail
+// immediately with an ordinary error, so no helper is invoked and nothing can
+// pop up, in any process, without any setup on the machine (VTX-108).
+func writeRelayGitDenied(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusForbidden)
+}
+
 func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	op, path, media := gitExchange(r, chi.URLParam(r, "*"))
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || len(token) > 4096 || !h.PoissonRequestHTTPS(r) {
-		w.WriteHeader(401)
+		writeRelayGitDenied(w)
 		return
 	}
 	key, err := relayGitKey()
@@ -251,7 +270,7 @@ func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 	var claims relayGitClaims
 	_, err = jwt.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) { return key, nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithIssuer(relayGitIssuer), jwt.WithAudience(relayGitIssuer))
 	if err != nil {
-		w.WriteHeader(401)
+		writeRelayGitDenied(w)
 		return
 	}
 	if op == "" || claims.Repository != path || claims.Connection != chi.URLParam(r, "connectionId") || claims.Run.Task != chi.URLParam(r, "taskID") {

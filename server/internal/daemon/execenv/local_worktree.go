@@ -2568,12 +2568,23 @@ func runGitEnv(dir string, extraEnv []string, args ...string) (string, error) {
 
 	full := append([]string{"-C", dir}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
-	if len(extraEnv) > 0 {
-		cmd.Env = append(os.Environ(), extraEnv...)
-	}
+	cmd.Env = gitPromptSuppressedEnv(extraEnv)
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+// gitPromptSuppressedEnv returns the daemon environment with git's interactive
+// credential prompts disabled. These commands are local-only, but a checkout
+// here can live inside a task worktree whose origin is a relay URL, and git
+// consults the credential helper on any 401; on Windows that is the Git
+// Credential Manager popup (VTX-108). Appended last so nothing inherited from
+// the machine can re-enable prompting.
+func gitPromptSuppressedEnv(extraEnv []string) []string {
+	env := make([]string, 0, len(os.Environ())+len(extraEnv)+2)
+	env = append(env, os.Environ()...)
+	env = append(env, extraEnv...)
+	return append(env, "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
 }
 
 // runGitTrimmed runs git for its stdout value, discarding stderr so a
@@ -2606,6 +2617,7 @@ func runGitStdout(dir string, args ...string) (string, error) {
 
 	full := append([]string{"-C", dir}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd.Env = gitPromptSuppressedEnv(nil)
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()
 	if err != nil {

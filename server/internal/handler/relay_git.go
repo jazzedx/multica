@@ -288,7 +288,9 @@ func (h *Handler) serveDirectGit(w http.ResponseWriter, r *http.Request, conn db
 	if err != nil {
 		var upstream *relaygit.UpstreamError
 		switch {
-		case errors.As(err, &upstream) && (upstream.Status == 401 || upstream.Status == 403 || upstream.Status == 404 || upstream.Status == 429):
+		case errors.As(err, &upstream) && upstream.Status == 401:
+			writeRelayGitDenied(w)
+		case errors.As(err, &upstream) && (upstream.Status == 403 || upstream.Status == 404 || upstream.Status == 429):
 			w.WriteHeader(upstream.Status)
 		default:
 			writeError(w, 502, "code host unavailable")
@@ -339,7 +341,9 @@ func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
 		switch res.StatusCode {
-		case 401, 403, 404, 429:
+		case 401:
+			writeRelayGitDenied(w)
+		case 403, 404, 429:
 			w.WriteHeader(res.StatusCode)
 		default:
 			w.WriteHeader(502)

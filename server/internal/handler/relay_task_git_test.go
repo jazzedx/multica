@@ -169,7 +169,10 @@ func TestWorkspaceRelayGitTaskScope(t *testing.T) {
 		t.Fatal("incorrect project manifest", err)
 	}
 	call("team/other", token, 403)
-	call("team/repo", "mat_fixture", 401)
+	// A request without the run token is refused with 403, never 401: git
+	// answers 401 by asking the machine's credential helper, which on Windows
+	// is Git Credential Manager's popup dialog (VTX-108).
+	call("team/repo", "mat_fixture", 403)
 	claims := relayGitClaims{}
 	key, _ := relayGitKey()
 	_, err = jwt.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) { return key, nil })
@@ -181,7 +184,7 @@ func TestWorkspaceRelayGitTaskScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	call("team/repo", wrong, 401)
+	call("team/repo", wrong, 403)
 	// A fixed-mode token stays scoped to the live task after removal of its human attribution.
 	f.Exec(t, "UPDATE agent_task_queue SET initiator_user_id=NULL WHERE id=$1", id)
 	call("team/repo", token, 502)

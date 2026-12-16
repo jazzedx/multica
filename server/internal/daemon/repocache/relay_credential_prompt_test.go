@@ -160,3 +160,35 @@ func TestRelayCheckoutNeverInvokesTheConfiguredHelper(t *testing.T) {
 		t.Fatalf("unrelated host lost its credential helper: %v", err)
 	}
 }
+
+// TestSyncSuppressesRelayCredentialPromptsInBareCache covers checkouts that
+// already existed before this build: every worktree of a repository shares its
+// bare cache's config, so the reset written on sync reaches them without the
+// worktree being recreated (VTX-108).
+func TestSyncSuppressesRelayCredentialPromptsInBareCache(t *testing.T) {
+	t.Parallel()
+	sourceRepo := createTestRepo(t)
+	relayURL := relayTestURL(relayOrigin)
+	cache := New(t.TempDir(), testLogger())
+	if err := cache.Sync("ws-1", []RepoInfo{{URL: sourceRepo}}); err != nil {
+		t.Fatalf("sync failed: %v", err)
+	}
+	if err := os.Rename(cache.BarePath("ws-1", sourceRepo), cache.BarePath("ws-1", relayURL)); err != nil {
+		t.Fatalf("seed relay cache: %v", err)
+	}
+	if err := cache.Sync("ws-1", []RepoInfo{{URL: relayURL}}); err != nil {
+		t.Fatalf("sync failed: %v", err)
+	}
+	barePath := cache.Lookup("ws-1", relayURL)
+	if barePath == "" {
+		t.Fatal("relay repository was not cached")
+	}
+	key := "credential." + relayOrigin + ".helper"
+	out, err := runGitCombinedOutputContext(context.Background(), "-C", barePath, "config", "--get", key)
+	if err != nil {
+		t.Fatalf("bare cache does not reset %s: %v", key, err)
+	}
+	if got := strings.TrimSpace(string(out)); got != "" {
+		t.Fatalf("%s = %q, want an empty value", key, got)
+	}
+}

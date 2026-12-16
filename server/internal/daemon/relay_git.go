@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	wire "github.com/multica-ai/multica/server/pkg/relayprotocol"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -128,7 +129,21 @@ func applyRelayGitEnv(env map[string]string, tokens map[string]string) []string 
 	}
 	count, _ := strconv.Atoi(countVal)
 	var configKeys []string
+	seenOrigin := make(map[string]bool, len(tokens))
 	for raw, token := range tokens {
+		// An empty helper resets the helper list inherited from the machine
+		// config for this relay host only. The task environment already turns
+		// interactive prompting off, but a git process that lost part of its
+		// environment still reads this config, so the reset is repeated here
+		// where every git in the task inherits it.
+		if origin := relayGitOrigin(raw); origin != "" && !seenOrigin[origin] {
+			seenOrigin[origin] = true
+			i := strconv.Itoa(count)
+			configKeys = append(configKeys, "GIT_CONFIG_KEY_"+i)
+			env["GIT_CONFIG_KEY_"+i] = "credential." + origin + ".helper"
+			env["GIT_CONFIG_VALUE_"+i] = ""
+			count++
+		}
 		for _, p := range [][2]string{{"http." + raw + ".extraHeader", "Authorization: Bearer " + token}, {"http." + raw + ".followRedirects", "false"}} {
 			i := strconv.Itoa(count)
 			configKeys = append(configKeys, "GIT_CONFIG_KEY_"+i)
@@ -139,4 +154,14 @@ func applyRelayGitEnv(env map[string]string, tokens map[string]string) []string 
 	}
 	env["GIT_CONFIG_COUNT"] = strconv.Itoa(count)
 	return configKeys
+}
+
+// relayGitOrigin returns the scheme and host of a relay repository URL, the
+// key git credential configuration is scoped to.
+func relayGitOrigin(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
