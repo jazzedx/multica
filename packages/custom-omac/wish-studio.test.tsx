@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { OmacBridge } from "./bridge-client";
 import type { WishBlueprint, WishPlanRequest, WishPlanResult } from "./model";
 import { WishStudio } from "./wish-studio";
@@ -255,6 +255,9 @@ describe("WishStudio multi-turn planning", () => {
     expect(screen.getByText("仍有阻塞项，无法派发")).toBeTruthy();
     expect(screen.getByText("Q-1：支付方式？")).toBeTruthy();
     expect(screen.getByText("C-1：订单 冲突尚未填写处理结论")).toBeTruthy();
+    const chatLog = screen.getByRole("log");
+    expect(within(chatLog).getByRole("region", { name: "待确认问题" })).toBeTruthy();
+    expect(within(chatLog).getByLabelText("Q-1 默认假设")).toBeTruthy();
     expect(screen.getByRole("button", { name: "锁定并真实派发" })).toHaveProperty("disabled", true);
     fireEvent.click(screen.getByRole("button", { name: "锁定并真实派发" }));
     expect(bridge.dispatch).not.toHaveBeenCalled();

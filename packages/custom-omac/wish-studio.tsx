@@ -21,6 +21,7 @@ import {
 import { OMAC_COPY } from "./copy";
 import { BlueprintEditor } from "./blueprint-editor";
 import { ImpactProbe } from "./impact-probe";
+import { QuestionConfirmation } from "./question-confirmation";
 
 interface StudioMessage {
   id: number;
@@ -104,6 +105,12 @@ export function WishStudio({
     () => blueprint ? dispatchBlockers(blueprint) : [],
     [blueprint],
   );
+
+  const updateClarifications = (
+    next: Pick<WishBlueprint, "openQuestions" | "conflicts">,
+  ) => {
+    setBlueprint((current) => (current ? { ...current, ...next } : current));
+  };
 
   const appendMessage = (kind: StudioMessage["kind"], text: string) => {
     const id = nextMessageId.current++;
@@ -312,6 +319,14 @@ export function WishStudio({
               <p className="whitespace-pre-wrap break-words text-body">{message.text}</p>
             </article>
           ))}
+          {blueprint ? (
+            <QuestionConfirmation
+              openQuestions={blueprint.openQuestions}
+              conflicts={blueprint.conflicts}
+              disabled={busy}
+              onChange={updateClarifications}
+            />
+          ) : null}
           {planning ? (
             <p role="status" className="mr-6 flex items-center gap-2 rounded-lg bg-muted p-3 text-body text-muted-foreground">
               <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />

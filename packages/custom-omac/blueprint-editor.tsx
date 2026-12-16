@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Plus, Trash2 } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
-import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Input } from "@multica/ui/components/ui/input";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import {
@@ -12,8 +11,6 @@ import {
   createEmptyTask,
   roleSchema,
   type BlueprintTask,
-  type GlossaryConflict,
-  type OpenQuestion,
   type TaskRole,
   type WishBlueprint,
 } from "./model";
@@ -38,15 +35,6 @@ function nextTaskSequence(tasks: BlueprintTask[]): number {
   const largest = tasks.reduce((max, task) => {
     const sequence = Number(task.id.slice(5));
     return Number.isFinite(sequence) ? Math.max(max, sequence) : max;
-  }, 0);
-  return largest + 1;
-}
-
-function nextScopedSequence(items: Array<{ id: string }>, prefix: string): number {
-  const pattern = new RegExp(`^${prefix}([0-9]+)$`);
-  const largest = items.reduce((max, item) => {
-    const match = pattern.exec(item.id);
-    return match ? Math.max(max, Number(match[1])) : max;
   }, 0);
   return largest + 1;
 }
@@ -81,60 +69,6 @@ export function BlueprintEditor({ blueprint, disabled = false, onChange }: Bluep
     const task = createEmptyTask(nextTaskSequence(blueprint.tasks));
     onChange({ ...blueprint, tasks: [...blueprint.tasks, task] });
     setSelectedTaskId(task.id);
-  };
-
-  const updateQuestion = (id: string, patch: Partial<OpenQuestion>) => {
-    onChange({
-      ...blueprint,
-      openQuestions: blueprint.openQuestions.map((question) =>
-        question.id === id ? { ...question, ...patch } : question,
-      ),
-    });
-  };
-
-  const addQuestion = () => {
-    const question: OpenQuestion = {
-      id: `Q-${nextScopedSequence(blueprint.openQuestions, "Q-")}`,
-      question: "待确认问题",
-      blocking: true,
-      assumption: "",
-      owner: "",
-    };
-    onChange({ ...blueprint, openQuestions: [...blueprint.openQuestions, question] });
-  };
-
-  const removeQuestion = (id: string) => {
-    onChange({
-      ...blueprint,
-      openQuestions: blueprint.openQuestions.filter((question) => question.id !== id),
-    });
-  };
-
-  const updateConflict = (id: string, patch: Partial<GlossaryConflict>) => {
-    onChange({
-      ...blueprint,
-      conflicts: blueprint.conflicts.map((conflict) =>
-        conflict.id === id ? { ...conflict, ...patch } : conflict,
-      ),
-    });
-  };
-
-  const addConflict = () => {
-    const conflict: GlossaryConflict = {
-      id: `C-${nextScopedSequence(blueprint.conflicts, "C-")}`,
-      term: "术语",
-      conflict: "待确认的冲突",
-      blocking: true,
-      resolution: "",
-    };
-    onChange({ ...blueprint, conflicts: [...blueprint.conflicts, conflict] });
-  };
-
-  const removeConflict = (id: string) => {
-    onChange({
-      ...blueprint,
-      conflicts: blueprint.conflicts.filter((conflict) => conflict.id !== id),
-    });
   };
 
   const removeTask = (id: string) => {
@@ -262,178 +196,6 @@ export function BlueprintEditor({ blueprint, disabled = false, onChange }: Bluep
           <p>{OMAC_COPY.emptyTasks}</p>
         </div>
       )}
-
-      <section aria-label={OMAC_COPY.openQuestionsTitle} className="grid gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="flex-1 text-label font-semibold">{OMAC_COPY.openQuestionsTitle}</h3>
-          <Badge variant="outline">{OMAC_COPY.openQuestionCount(blueprint.openQuestions.length)}</Badge>
-          <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={addQuestion}>
-            <Plus aria-hidden="true" />
-            {OMAC_COPY.addOpenQuestion}
-          </Button>
-        </div>
-        {blueprint.openQuestions.length === 0 ? null : (
-          <ul className="grid gap-2">
-            {blueprint.openQuestions.map((question) => (
-              <li key={question.id}>
-                <article
-                  aria-label={OMAC_COPY.openQuestionItem(question.id)}
-                  className="rounded-xl border bg-card p-3 shadow-sm"
-                >
-                  <div className="mb-2 flex items-center gap-2">
-                    <Badge variant="outline">{question.id}</Badge>
-                    <span className="flex items-center gap-1.5 text-label">
-                      <Checkbox
-                        aria-label={OMAC_COPY.openQuestionBlocking(question.id)}
-                        checked={question.blocking}
-                        disabled={disabled}
-                        onCheckedChange={(checked) =>
-                          updateQuestion(question.id, { blocking: checked === true })}
-                      />
-                      <span>
-                        {question.blocking
-                          ? OMAC_COPY.openQuestionBlockingLabel
-                          : OMAC_COPY.openQuestionNonBlockingLabel}
-                      </span>
-                    </span>
-                    <span className="flex-1" />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={OMAC_COPY.removeOpenQuestion(question.id)}
-                      disabled={disabled}
-                      onClick={() => removeQuestion(question.id)}
-                    >
-                      <Trash2 aria-hidden="true" />
-                    </Button>
-                  </div>
-                  <label className="grid gap-1.5 text-label font-medium">
-                    <span>{OMAC_COPY.openQuestionText(question.id)}</span>
-                    <Input
-                      aria-label={OMAC_COPY.openQuestionText(question.id)}
-                      value={question.question}
-                      disabled={disabled}
-                      onChange={(event) =>
-                        updateQuestion(question.id, { question: event.target.value })}
-                    />
-                  </label>
-                  <div className="mt-3 grid gap-3 md:grid-cols-2">
-                    <label className="grid gap-1.5 text-label font-medium">
-                      <span>{OMAC_COPY.openQuestionAssumption(question.id)}</span>
-                      <Input
-                        aria-label={OMAC_COPY.openQuestionAssumption(question.id)}
-                        value={question.assumption}
-                        placeholder={OMAC_COPY.openQuestionAssumptionPlaceholder}
-                        disabled={disabled}
-                        onChange={(event) =>
-                          updateQuestion(question.id, { assumption: event.target.value })}
-                      />
-                    </label>
-                    <label className="grid gap-1.5 text-label font-medium">
-                      <span>{OMAC_COPY.openQuestionOwner(question.id)}</span>
-                      <Input
-                        aria-label={OMAC_COPY.openQuestionOwner(question.id)}
-                        value={question.owner}
-                        placeholder={OMAC_COPY.openQuestionOwnerPlaceholder}
-                        disabled={disabled}
-                        onChange={(event) =>
-                          updateQuestion(question.id, { owner: event.target.value })}
-                      />
-                    </label>
-                  </div>
-                </article>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section aria-label={OMAC_COPY.conflictsTitle} className="grid gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="flex-1 text-label font-semibold">{OMAC_COPY.conflictsTitle}</h3>
-          <Badge variant="outline">{OMAC_COPY.conflictCount(blueprint.conflicts.length)}</Badge>
-          <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={addConflict}>
-            <Plus aria-hidden="true" />
-            {OMAC_COPY.addConflict}
-          </Button>
-        </div>
-        {blueprint.conflicts.length === 0 ? null : (
-          <ul className="grid gap-2">
-            {blueprint.conflicts.map((conflict) => (
-              <li key={conflict.id}>
-                <article
-                  aria-label={OMAC_COPY.conflictItem(conflict.id)}
-                  className="rounded-xl border bg-card p-3 shadow-sm"
-                >
-                  <div className="mb-2 flex items-center gap-2">
-                    <Badge variant="outline">{conflict.id}</Badge>
-                    <span className="flex items-center gap-1.5 text-label">
-                      <Checkbox
-                        aria-label={OMAC_COPY.conflictBlocking(conflict.id)}
-                        checked={conflict.blocking}
-                        disabled={disabled}
-                        onCheckedChange={(checked) =>
-                          updateConflict(conflict.id, { blocking: checked === true })}
-                      />
-                      <span>
-                        {conflict.blocking
-                          ? OMAC_COPY.conflictBlockingLabel
-                          : OMAC_COPY.conflictNonBlockingLabel}
-                      </span>
-                    </span>
-                    <span className="flex-1" />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={OMAC_COPY.removeConflict(conflict.id)}
-                      disabled={disabled}
-                      onClick={() => removeConflict(conflict.id)}
-                    >
-                      <Trash2 aria-hidden="true" />
-                    </Button>
-                  </div>
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <label className="grid gap-1.5 text-label font-medium">
-                      <span>{OMAC_COPY.conflictTerm(conflict.id)}</span>
-                      <Input
-                        aria-label={OMAC_COPY.conflictTerm(conflict.id)}
-                        value={conflict.term}
-                        disabled={disabled}
-                        onChange={(event) =>
-                          updateConflict(conflict.id, { term: event.target.value })}
-                      />
-                    </label>
-                    <label className="grid gap-1.5 text-label font-medium">
-                      <span>{OMAC_COPY.conflictDescription(conflict.id)}</span>
-                      <Input
-                        aria-label={OMAC_COPY.conflictDescription(conflict.id)}
-                        value={conflict.conflict}
-                        disabled={disabled}
-                        onChange={(event) =>
-                          updateConflict(conflict.id, { conflict: event.target.value })}
-                      />
-                    </label>
-                  </div>
-                  <label className="mt-3 grid gap-1.5 text-label font-medium">
-                    <span>{OMAC_COPY.conflictResolution(conflict.id)}</span>
-                    <Textarea
-                      aria-label={OMAC_COPY.conflictResolution(conflict.id)}
-                      value={conflict.resolution}
-                      placeholder={OMAC_COPY.conflictResolutionPlaceholder}
-                      disabled={disabled}
-                      className="min-h-16 resize-y"
-                      onChange={(event) =>
-                        updateConflict(conflict.id, { resolution: event.target.value })}
-                    />
-                  </label>
-                </article>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </section>
   );
 }
