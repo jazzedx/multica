@@ -67,6 +67,7 @@ function workspaceScoped(slug: string) {
       `${ws}/repositories/${encode(repositoryId)}/activity/${encode(activityId)}`,
     servers: () => `${ws}/servers`,
     serverDetail: (connectionId: string) => `${ws}/servers/${encode(connectionId)}`,
+    feedback: () => `${ws}/feedback`,
     usage: () => `${ws}/usage`,
     // The workspace's collaboration boards; `?view=` picks one.
     boards: () => `${ws}/boards`,

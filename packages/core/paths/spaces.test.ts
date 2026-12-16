@@ -39,6 +39,7 @@ describe("spaceForPath", () => {
   });
 
   it("returns null outside every space", () => {
+    expect(spaceForPath(ws.feedback())).toBeNull();
     expect(spaceForPath(ws.attachmentPreview("f-1"))).toBeNull();
     expect(spaceForPath("/acme")).toBeNull();
     expect(spaceForPath("/")).toBeNull();

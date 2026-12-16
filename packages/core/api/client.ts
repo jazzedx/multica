@@ -6063,6 +6063,107 @@ export class ApiClient {
   // fields and task health attached. Rows are parsed one at a time: a single
   // malformed row drops that row, whereas parsing the whole list would empty the
   // board — the same degradation an older server (404) already produces.
+  async getExperienceFeedbackSummary(workspaceId: string) {
+    const { parseExperienceFeedbackSummary } = await import("../experience-feedback/queries");
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/summary`,
+    );
+    return parseExperienceFeedbackSummary(raw);
+  }
+
+  async listExperienceFeedback(
+    workspaceId: string,
+    params: {
+      page?: number;
+      page_size?: number;
+      view?: string;
+      bucket?: string;
+      type_key?: string;
+      q?: string;
+      sort?: string;
+    } = {},
+  ) {
+    const { parseExperienceFeedbackList } = await import("../experience-feedback/queries");
+    const q = new URLSearchParams();
+    if (params.page) q.set("page", String(params.page));
+    if (params.page_size) q.set("page_size", String(params.page_size));
+    if (params.view) q.set("view", params.view);
+    if (params.bucket) q.set("bucket", params.bucket);
+    if (params.type_key) q.set("type_key", params.type_key);
+    if (params.q) q.set("q", params.q);
+    if (params.sort) q.set("sort", params.sort);
+    const suffix = q.toString() ? `?${q.toString()}` : "";
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback${suffix}`,
+    );
+    return parseExperienceFeedbackList(raw);
+  }
+
+  async createExperienceFeedback(
+    workspaceId: string,
+    body: { type_key: string; title: string; body?: string; scene_key: string },
+  ) {
+    const { ExperienceFeedbackListItemSchema } = await import("../experience-feedback/types");
+    const { parseWithFallback } = await import("./schema");
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/experience-feedback`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    return parseWithFallback(raw, ExperienceFeedbackListItemSchema, null, {
+      endpoint: "POST /api/workspaces/:id/experience-feedback",
+    });
+  }
+
+  async getExperienceFeedbackDetail(workspaceId: string, ref: string) {
+    const { parseExperienceFeedbackDetail } = await import("../experience-feedback/queries");
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}`,
+    );
+    return parseExperienceFeedbackDetail(raw);
+  }
+
+  async listExperienceFeedbackComments(workspaceId: string, ref: string) {
+    const { parseExperienceFeedbackComments } = await import("../experience-feedback/queries");
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/comments`,
+    );
+    return parseExperienceFeedbackComments(raw);
+  }
+
+  async createExperienceFeedbackComment(workspaceId: string, ref: string, content: string) {
+    const { ExperienceFeedbackCommentSchema } = await import("../experience-feedback/types");
+    const { parseWithFallback } = await import("./schema");
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/comments`,
+      { method: "POST", body: JSON.stringify({ content }) },
+    );
+    return parseWithFallback(raw, ExperienceFeedbackCommentSchema, null, {
+      endpoint: "POST /api/workspaces/:id/experience-feedback/:ref/comments",
+    });
+  }
+
+  async transitionExperienceFeedback(
+    workspaceId: string,
+    ref: string,
+    body: {
+      action: string;
+      note?: string;
+      handler_type?: string;
+      handler_id?: string;
+      issue_id?: string;
+    },
+  ) {
+    const { ExperienceFeedbackListItemSchema } = await import("../experience-feedback/types");
+    const { parseWithFallback } = await import("./schema");
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/transitions`,
+      { method: "POST", body: JSON.stringify(body) },
+    );
+    return parseWithFallback(raw, ExperienceFeedbackListItemSchema, null, {
+      endpoint: "POST /api/workspaces/:id/experience-feedback/:ref/transitions",
+    });
+  }
+
   async listDeliveryPackages(workspaceId: string): Promise<DeliveryRowsResponse> {
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/delivery-packages`,
