@@ -40,8 +40,20 @@ func ValidRepositoryActivity(repository, suffix string) bool {
 		until, err2 := time.Parse(time.RFC3339Nano, q.Get("until"))
 		return paged && len(q) == 6 && q.Get("stat") == "true" && q.Get("with_stats") == "true" && err1 == nil && err2 == nil && since.Before(until) && until.Sub(since) <= 366*24*time.Hour
 	case "/merge_requests":
-		_, err := time.Parse(time.RFC3339Nano, q.Get("updated_after"))
-		return paged && len(q) == 7 && q.Get("state") == "merged" && q.Get("scope") == "all" && q.Get("order_by") == "updated_at" && q.Get("sort") == "desc" && err == nil
+		// A pipeline board reads two shapes here: the merged window (bounded by
+		// updated_after) and its open-pull section, which GitLab scopes with
+		// state=opened. Both are read-only project listings of the same size.
+		if q.Get("scope") != "all" || q.Get("sort") != "desc" {
+			return false
+		}
+		switch q.Get("state") {
+		case "merged":
+			_, err := time.Parse(time.RFC3339Nano, q.Get("updated_after"))
+			return paged && len(q) == 7 && q.Get("order_by") == "updated_at" && err == nil
+		case "opened":
+			return paged && len(q) == 6 && q.Get("order_by") == "created_at"
+		}
+		return false
 	}
 	if tail, ok := strings.CutPrefix(path, "/repository/commits/"); ok {
 		sha, resource, subresource := strings.Cut(tail, "/")
