@@ -1447,7 +1447,10 @@ export class ApiClient {
       else if (res.status === 403 && isAccessNotAllowedBody(body)) {
         this.handleUnauthorized(credentialUsed, ACCESS_NOT_ALLOWED_CODE);
       }
-      const logLevel = res.status === 404 ? "warn" : "error";
+      // 401 is an expected answer to an unauthenticated probe (login page,
+      // expired session) and is handled by the auth flow; it is not an
+      // application error and must not trigger the dev error overlay.
+      const logLevel = res.status === 401 ? "info" : res.status === 404 ? "warn" : "error";
       this.logger[logLevel](`← ${res.status} ${path}`, { rid, duration: `${Date.now() - start}ms`, error: message });
       observer?.onEnd({ requestId: rid, status: res.status, error: message });
       throw new ApiError(message, res.status, res.statusText, body, parseRetryAfter(res.headers.get("Retry-After")));

@@ -3451,6 +3451,25 @@ describe("ApiClient shared credential across windows", () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 
+  // The logged-out probe is normal flow, not an app error: it must not be
+  // reported at error level (dev error overlay, error telemetry).
+  it("logs a 401 response below error level", async () => {
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const client = new ApiClient("https://api.example.test", { logger });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async () => jsonResponse({ error: "unauthorized" }, 401)),
+    );
+
+    await expect(client.getMe()).rejects.toBeInstanceOf(ApiError);
+
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      "← 401 /api/me",
+      expect.objectContaining({ error: "unauthorized" }),
+    );
+  });
+
   // The access allowlist refuses a valid credential on every request, so it
   // ends the session like a 401 would instead of leaving the shell up.
   it("ends the session on a 403 for an account outside the access allowlist", async () => {
