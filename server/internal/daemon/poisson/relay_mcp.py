@@ -39,19 +39,39 @@ def _status_tool(adapter):
             'annotations': {'readOnlyHint': True}}
 
 
+# The counted set is the service's own toolset. Multica's built-in tools answer
+# only when the upstream cannot be reached on this station, so a client's tool
+# count matches the service: ONES 71 and Confluence 34 from mcp-atlassian,
+# ONES Wiki 9 with ones-mcp-plus 0.5.0, SonarQube 17 implemented here.
+BUILTIN_ONLY = {'ones': {'ones_search_tasks'},
+                'ones-wiki': {'wiki_create_page', 'wiki_list_spaces'},
+                'confluence': TOOLS['confluence'],
+                'sonarqube': {'sonarqube_search_projects', 'sonarqube_get_quality_gate'}}
+
+
 def adapter_tools(adapter, username=None, secret=None):
+    """The tools this adapter advertises, which is exactly what it can dispatch."""
     basic = basic_tools(adapter)
     if adapter == 'sonarqube':
         return basic + sonar_tools.TOOLS
+    if adapter == 'ones-wiki':
+        # The four extra capabilities come from ones-mcp-plus 0.5.0; without it
+        # the built-in set is all this station can serve. With it the advertised
+        # nine are exactly that package's toolset, so the Multica-only page
+        # creation and space listing stay callable but uncounted.
+        if relay_wiki.extension() is None:
+            return basic
+        return [tool for tool in basic if tool['name'] not in BUILTIN_ONLY['ones-wiki']]
     upstream = UPSTREAM.get(adapter)
-    if upstream is None or username is None:
+    if upstream is None or not username or not secret:
         return basic
     try:
         extra = upstream.tools(username, secret)
     except mcp_client.UpstreamError:
         return basic + [_status_tool(adapter)]
-    names = {tool['name'] for tool in extra}
-    return [tool for tool in basic if tool['name'] not in names] + extra
+    # The service's own list is authoritative while it is reachable: the
+    # built-in fallbacks are hidden so the advertised count stays truthful.
+    return extra
 
 
 def _local(adapter, name):

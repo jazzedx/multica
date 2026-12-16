@@ -26,10 +26,8 @@ class RelayMCPTest(unittest.TestCase):
         return stack.enter_context(manager)
 
     def test_discovery_is_scoped_and_matches_dispatch(self):
-        groups = {'ones': {'ones_search_tasks', 'who_am_i'},
-                  'confluence': {'confluence_get_page', 'confluence_search_pages', 'confluence_search',
-                                 'confluence_sync_spaces', 'confluence_sync_pages',
-                                 'confluence_sync_page', 'confluence_sync_attachment'},
+        groups = {'ones': {'who_am_i'},
+                  'confluence': {'confluence_get_page', 'confluence_search'},
                   'sonarqube': {'sonarqube_get_quality_gate', 'sonarqube_search_projects'} | relay_mcp.sonar_tools.NAMES,
                   'ones-wiki': {'wiki_tool_info', 'wiki_list_spaces', 'wiki_read_page', 'wiki_create_page',
                                 'wiki_edit_page', 'wiki_operation_status', 'wiki_preview_edit'}}
@@ -161,3 +159,58 @@ class RelayMCPTest(unittest.TestCase):
         info = json.loads(json.loads(result.stdout)['result']['content'][0]['text'])
         self.assertEqual(info['name'], 'ones-mcp-plus')
         self.assertEqual('native_version' in info, relay_mcp.relay_wiki.extension() is not None)
+
+
+class AdapterToolsetTest(unittest.TestCase):
+    """The counted set is the service's own toolset, not ours plus theirs."""
+
+    def rpc(self, adapter, method, params, user='u', secret='p'):
+        return relay_mcp.dispatch({'adapter': adapter, 'username': user, 'secret': secret,
+                                   'rpc': {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}})
+
+    def test_ones_advertises_the_official_list_while_it_answers(self):
+        official = [{'name': 'who_am_i'}, {'name': 'create_new_issue'}, {'name': 'get_issue_details'}]
+        with patch.object(relay_mcp.ones_official, 'tools', return_value=official):
+            names = [t['name'] for t in self.rpc('ones', 'tools/list', {})['result']['tools']]
+        # ones_search_tasks answers only when the official endpoint is refused.
+        self.assertEqual(names, ['who_am_i', 'create_new_issue', 'get_issue_details'])
+
+    def test_ones_wiki_counts_the_package_toolset_only(self):
+        with patch.object(relay_mcp.relay_wiki, 'extension', return_value=object()):
+            names = [t['name'] for t in self.rpc('ones-wiki', 'tools/list', {})['result']['tools']]
+        self.assertEqual(len(names), 9)
+        self.assertEqual(set(names), {'wiki_tool_info', 'wiki_read_page', 'wiki_preview_edit', 'wiki_edit_page',
+                                      'wiki_operation_status', 'wiki_read_page_tree', 'wiki_move_page',
+                                      'wiki_upload_file', 'wiki_resume_upload'})
+
+    def test_confluence_upload_offers_the_base64_form_only(self):
+        listed = [{'name': 'confluence_get_page', 'description': 'page', 'inputSchema': {'type': 'object', 'properties': {}}},
+                  {'name': 'confluence_upload_attachment', 'description': 'Upload an attachment.\n\nProvide the file either as a path.',
+                   'inputSchema': {'type': 'object', 'properties': {'content_id': {'type': 'string'},
+                                                                    'file_path': {'type': 'string'},
+                                                                    'content_base64': {'type': 'string'},
+                                                                    'filename': {'type': 'string'}},
+                                   'required': ['content_id', 'file_path']}},
+                  {'name': 'confluence_upload_attachments', 'description': 'Bulk',
+                   'inputSchema': {'type': 'object', 'properties': {'file_paths': {'type': 'string'}}}}]
+        session = SimpleNamespace(request=lambda method, params, request_id=1: {'result': {'tools': listed}})
+        with patch.object(relay_mcp.confluence_mcp, '_session', return_value=session), \
+                patch.object(relay_mcp.confluence_mcp, '_close'):
+            tools = relay_mcp.confluence_mcp.tools('u', 'p')
+        names = [tool['name'] for tool in tools]
+        self.assertEqual(names, ['confluence_get_page', 'confluence_upload_attachment'])
+        upload = tools[1]
+        self.assertNotIn('file_path', upload['inputSchema']['properties'])
+        self.assertEqual(upload['inputSchema']['required'], ['content_id'])
+        self.assertNotIn('Provide the file either', upload['description'])
+
+    def test_confluence_upload_refuses_a_station_path(self):
+        with patch.object(relay_mcp.confluence_mcp, '_session') as session:
+            reply = relay_mcp.confluence_mcp.call('confluence_upload_attachment',
+                                                  {'content_id': '1', 'file_path': '/etc/passwd'}, 'u', 'p')
+            session.assert_not_called()
+        self.assertIn('content_base64', reply['error']['message'])
+        with patch.object(relay_mcp.confluence_mcp, '_session') as session:
+            reply = relay_mcp.confluence_mcp.call('confluence_upload_attachment', {'content_id': '1'}, 'u', 'p')
+            session.assert_not_called()
+        self.assertIn('error', reply)

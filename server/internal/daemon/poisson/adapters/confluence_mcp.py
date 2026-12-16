@@ -12,9 +12,11 @@ from adapters.confluence import HOST
 
 PACKAGE = 'mcp-atlassian==0.24.1'
 URL = 'https://' + HOST
-# These read a file path on the relay station, which would let a remote caller
-# publish the station's own files (including relay credentials) to the wiki.
+# Reading a path on the relay station would let a remote caller publish the
+# station's own files (including relay credentials) to the wiki, so the path
+# argument is removed and only the base64 form of a single upload is offered.
 STATION_FILE_TOOLS = frozenset({'confluence_upload_attachment', 'confluence_upload_attachments'})
+BASE64_UPLOAD = 'confluence_upload_attachment'
 
 
 def available():
@@ -47,6 +49,18 @@ def _close(session):
     shutil.rmtree(session.workdir, ignore_errors=True)
 
 
+def _upload_schema(tool):
+    """Drop the station-path argument, leaving the base64 form of an upload."""
+    schema = tool.get('inputSchema') if isinstance(tool.get('inputSchema'), dict) else {}
+    fields = schema.get('properties') if isinstance(schema.get('properties'), dict) else {}
+    if 'file_path' not in fields:
+        return None
+    properties = {name: value for name, value in fields.items() if name != 'file_path'}
+    required = [name for name in schema.get('required') or [] if name != 'file_path']
+    return {**tool, 'description': str(tool.get('description') or '').split('\n\nProvide the file either')[0],
+            'inputSchema': {**schema, 'properties': properties, 'required': required}}
+
+
 def tools(username, password):
     session = _session(username, password)
     try:
@@ -54,15 +68,34 @@ def tools(username, password):
         result = reply.get('result') if isinstance(reply, dict) else None
         if not isinstance(result, dict) or not isinstance(result.get('tools'), list):
             raise mcp_client.UpstreamError('mcp-atlassian returned no tool list.')
-        return [tool for tool in result['tools'] if isinstance(tool, dict) and str(tool.get('name', '')).startswith('confluence_')
-                and tool.get('name') not in STATION_FILE_TOOLS]
+        listed = []
+        for tool in result['tools']:
+            if not isinstance(tool, dict) or not str(tool.get('name', '')).startswith('confluence_'):
+                continue
+            if tool.get('name') == BASE64_UPLOAD:
+                # The single-file upload keeps its name and gains the base64
+                # path arguments; the multi-file one is path-only, so it stays out.
+                if (sanitized := _upload_schema(tool)) is not None:
+                    listed.append(sanitized)
+                continue
+            if tool.get('name') in STATION_FILE_TOOLS:
+                continue
+            listed.append(tool)
+        return listed
     finally:
         _close(session)
 
 
 def call(name, arguments, username, password):
-    if name in STATION_FILE_TOOLS:
+    if name in STATION_FILE_TOOLS - {BASE64_UPLOAD}:
         return {'error': {'code': -32602, 'message': 'Uploading files from the relay station is not available.'}}
+    if name == BASE64_UPLOAD:
+        arguments = {key: value for key, value in (arguments or {}).items() if value is not None}
+        if 'file_path' in arguments:
+            return {'error': {'code': -32602, 'message':
+                              'Uploading files from the relay station is not available; send content_base64 and filename.'}}
+        if not arguments.get('content_base64') or not arguments.get('filename'):
+            return {'error': {'code': -32602, 'message': 'Provide content_base64 and filename.'}}
     session = _session(username, password)
     try:
         return session.request('tools/call', {'name': name, 'arguments': arguments or {}})

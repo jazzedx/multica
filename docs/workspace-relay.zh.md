@@ -61,12 +61,14 @@ Linux 和 Windows 使用对应平台的 `multica` CLI。也可以用与 [Go 模�
 
 | 服务 | 工具来源 | 数量 | 站端前提 |
 | --- | --- | ---: | --- |
-| ONES | 内置 `ones_search_tasks`，加上域账号登录后代理的 ONES 官方 `/mcp` 全部工具（工作项、流转、迭代、测试用例、工时、知识库等） | 1 + 官方（2026-12 为 71） | 站端可访问 ONES |
-| ONES Wiki | 内置；安装 `ones-mcp-plus==0.5.0` 后增加目录读取、移动与上传 | 7 / 11 | 见下文 |
-| Confluence | 内置 `confluence_search_pages`，加上每次调用以域账号启动的 `mcp-atlassian==0.24.1`（读写页面、评论、标签、附件下载、权限等） | 1 + 33 | 站端安装 `uv`（`uvx` 在 `PATH` 或 `~/.local/bin`），首次运行需能下载该包 |
-| SonarQube | 内置，按官方 SonarQube MCP 的工具名和参数实现于 Web API：项目、分支、PR、问题与状态、安全热点与状态、质量门、规则、度量、覆盖率、重复代码 | 2 + 17 | 站端可访问 SonarQube |
+| ONES | 代理 ONES 官方 `/mcp` 全部工具（工作项、流转、迭代、测试用例、工时、知识库等）；站端用域账号登录后按 `ones-mcp-plus` 同样方式签发一枚 MCP Token，官方 `/mcp` 只接受这种 Token，网页登录的访问令牌会被拒（HTTP 401） | 官方（2026-12 为 71） | 站端可访问 ONES，成员在「已授权 MCP 客户端」可用 |
+| ONES Wiki | 内置页面读写；安装 `ones-mcp-plus==0.5.0` 后增加目录读取、移动与上传 | 9（未装时更少） | 见下文 |
+| Confluence | 每次调用以域账号启动 `mcp-atlassian==0.24.1`（读写页面、评论、标签、附件下载、权限等） | 34 | 站端安装 `uv`（`uvx` 在 `PATH` 或 `~/.local/bin`），首次运行需能下载该包 |
+| SonarQube | 内置，按官方 SonarQube MCP 的工具名和参数实现于 Web API：项目、分支、PR、问题与状态、安全热点与状态、质量门、规则、度量、覆盖率、重复代码 | 17 + 2 | 站端可访问 SonarQube |
 
-Confluence 的两个附件上传工具读取站端本机文件路径，会让远端调用方把中转站自身的文件（包括中转站凭据）发布到 Wiki，因此不提供。SonarQube 官方的 `analyze_code_snippet` 需要本地分析器，未提供。ONES 或 Confluence 上游暂不可用时，工具列表退回内置工具，并多出 `ones_official_status` 或 `confluence_full_status`，调用即可看到原因。
+数量按「该服务自己的工具集」计。内置的 `ones_search_tasks`、`confluence_search_pages` 和两个知识库同步读取只在对应上游不可用时顶替，上游可用时不显示，因此客户端看到的数字与 ONES、Confluence 自身一致。ONES Wiki 在装上 `ones-mcp-plus==0.5.0` 时显示该包的 9 个工具；内置的建页与空间列举仍可调用，但不计入。
+
+Confluence 中读取站端本机文件路径的附件上传会让远端调用方把中转站自身的文件（包括中转站凭据）发布到 Wiki，因此 `confluence_upload_attachment` 只保留 `content_base64` 形式，只接受多个文件路径的 `confluence_upload_attachments` 不提供。SonarQube 官方的 `analyze_code_snippet` 需要本地分析器，未提供；内置多出的两个（项目搜索、质量门）与官方同名工具重复。上游不可用时工具列表退回内置工具，并多出 `ones_official_status` 或 `confluence_full_status`，调用即可看到原因。
 
 ### 选择 Wiki 能力
 
