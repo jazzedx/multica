@@ -341,6 +341,8 @@ export function WorkloadPlot({
               + t(($) => $.wl_commits) + " " + (summary.commits ?? 0) + " · "
               + t(($) => $.wl_code_merges) + " " + (summary.code_merges ?? 0) + " · "
               + t(($) => $.wl_code) + " +" + (summary.code_additions ?? 0) + " −" + (summary.code_deletions ?? 0)
+              + (coverageNote ? " · " + coverageNote : "")
+              + (codeNote ? " · " + codeNote : "")
             : codeNote ?? undefined}
         >
           <span>
@@ -358,7 +360,6 @@ export function WorkloadPlot({
                 {" · "}
                 {t(($) => $.wl_code_merges)} <b className="font-semibold text-foreground tabular-nums">{summary.code_merges ?? 0}</b>
                 {coverageNote ? " · " + coverageNote : null}
-                {codeNote ? " · " + codeNote : null}
               </small>
             </>
           ) : (
