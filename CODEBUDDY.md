@@ -57,4 +57,5 @@ Multica 任务工作树里，平台会把自己的运行时 brief 用一对 `MUL
 - **`next-env.d.ts`**：被 `.gitignore` 忽略，新工作树里没有这个文件，Web typecheck 会失败。从主克隆的 `apps/web/next-env.d.ts` 复制一份即可。
 - **创建 MR**：`glab` 不可用，GitLab API token 也走不通（401/404）。用 push options 创建：`git push -o merge_request.create -o merge_request.target=main -o "merge_request.title=..." -o merge_request.remove_source_branch origin <分支>`。若提示 `Everything up-to-date`，先 `git push origin --delete <分支>`，再带 options 重推。
 - **全仓检查的输出**：`pnpm typecheck`、`pnpm lint` 这类全仓命令单次输出可达约 700KB，务必用 `| tail -N` 截取。
+- **Multica 工作树跨盘导致 `pnpm install` 反复超时**：平台把工作树建在 `C:\Users\DELL\multica_workspaces_desktop-*`，pnpm store 在 `E:\.pnpm-store`，跨盘无法硬链接，首次全量安装要复制约 2000 个包，必然撞满 120s 命令超时。特征是进度停在 `Progress: resolved N` 后 `Exit 1` 且 stdout/stderr 为空——这是超时而非安装失败，**不要原样重试**。处理：一次 `pnpm install --frozen-lockfile --prefer-offline --filter @multica/views... --filter @multica/custom-requirements...`；仍超时就先检查 `node_modules/.bin/vitest` 是否存在，存在即直接跑受影响测试，不存在则如实报告环境限制。根治需让工作树与 store 同盘（store 迁到 C 盘或改 daemon 工作树根目录），属全局配置变更，先确认再做。
 - **不做国际化**：定制功能的界面文案直接用中文常量，不新增 i18n 命名空间，也不新增多语言文件。

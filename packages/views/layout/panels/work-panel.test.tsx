@@ -387,21 +387,10 @@ describe("WorkPanel OMAC entry", () => {
 });
 
 describe("WorkPanel cockpit entry", () => {
-  it("offers a top-level dual-cabin cockpit link", () => {
+  it("no longer lists the cockpit under Work", () => {
     renderPanel("/acme/my-issues", [], [PROJECT]);
 
-    const entry = screen.getByRole("link", { name: "FDE 工作台" });
-    expect(entry).toHaveAttribute("href", "/acme/cockpit");
-    expect(entry).not.toHaveAttribute("aria-current");
-  });
-
-  it("lights the cockpit entry on its route", () => {
-    renderPanel("/acme/cockpit", [], [PROJECT]);
-
-    expect(screen.getByRole("link", { name: "FDE 工作台" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    expect(screen.queryByRole("link", { name: "FDE 工作台" })).toBeNull();
   });
 });
 
