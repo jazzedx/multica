@@ -100,6 +100,24 @@ func directTaskRepos(repos []RepoData, tokens map[string]string) []RepoData {
 	}
 	return out
 }
+
+// disableInteractiveGitCredentials makes git run by an agent — or by a shell,
+// hook, or editor it launches from the task workdir — fail on a missing
+// credential instead of asking for one.
+//
+// On Windows, Git Credential Manager opens a modal Windows Security dialog for
+// any request that answers 401 and has no stored credential. A task repository
+// whose origin is a relay URL answers 401 to every request that does not carry
+// the task token — an expired token, an agent subprocess that scrubbed its
+// environment, or a plain `git fetch` someone runs in the workdir — so the
+// dialog kept reappearing while the task ran, and nothing typed into it could
+// work. Both variables still allow stored credentials to be used; only
+// interactive prompting is disabled.
+func disableInteractiveGitCredentials(env map[string]string) {
+	env["GIT_TERMINAL_PROMPT"] = "0"
+	env["GCM_INTERACTIVE"] = "never"
+}
+
 func applyRelayGitEnv(env map[string]string, tokens map[string]string) []string {
 	if len(tokens) == 0 {
 		return nil
