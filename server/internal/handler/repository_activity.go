@@ -8,13 +8,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/repoactivity"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
-	"golang.org/x/sync/errgroup"
 )
 
 func (h *Handler) RegisterRepositoryActivity(r chi.Router) {
@@ -280,20 +280,27 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 	var err, openErr error
 	if a.includeOpen {
 		// The open section rides along with the window, so both reads overlap.
-		group, gctx := errgroup.WithContext(ctx)
-		group.Go(func() error {
+		// They share no data and the window is what the board is for, so the
+		// companion must not cancel it: a plain wait group keeps both reads on
+		// the request's own context, and the open failure lands in `partial`
+		// below. A cache-cold board load has both reads in flight at once, and
+		// cancelling the window there would blank the board on the first load
+		// even though the window itself was readable (VTX-110).
+		var reads sync.WaitGroup
+		reads.Add(2)
+		go func() {
+			defer reads.Done()
 			hist, err = h.cachedActivity(ws, member, repoID, a, "history", func() (repoactivity.History, error) {
-				return loadHistory(gctx)
+				return loadHistory(ctx)
 			})
-			return err
-		})
-		group.Go(func() error {
+		}()
+		go func() {
+			defer reads.Done()
 			open, openErr = h.cachedActivity(ws, member, repoID, a, "open", func() (repoactivity.History, error) {
-				return loadOpen(gctx)
+				return loadOpen(ctx)
 			})
-			return openErr
-		})
-		_ = group.Wait()
+		}()
+		reads.Wait()
 	} else {
 		hist, err = h.cachedActivity(ws, member, repoID, a, "history", func() (repoactivity.History, error) {
 			return loadHistory(ctx)
