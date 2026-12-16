@@ -1144,6 +1144,54 @@ type EntitlementLimitOverage struct {
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
+type ExperienceFeedback struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	TypeKey        string             `json:"type_key"`
+	Number         int32              `json:"number"`
+	Title          string             `json:"title"`
+	Body           string             `json:"body"`
+	SceneKey       string             `json:"scene_key"`
+	Status         string             `json:"status"`
+	ReporterUserID pgtype.UUID        `json:"reporter_user_id"`
+	HandlerType    pgtype.Text        `json:"handler_type"`
+	HandlerID      pgtype.UUID        `json:"handler_id"`
+	LinkedIssueID  pgtype.UUID        `json:"linked_issue_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ExperienceFeedbackComment struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	FeedbackID  pgtype.UUID        `json:"feedback_id"`
+	ParentID    pgtype.UUID        `json:"parent_id"`
+	AuthorType  string             `json:"author_type"`
+	AuthorID    pgtype.UUID        `json:"author_id"`
+	Content     string             `json:"content"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ExperienceFeedbackCounter struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	TypeKey     string      `json:"type_key"`
+	Counter     int32       `json:"counter"`
+}
+
+type ExperienceFeedbackEvent struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	FeedbackID  pgtype.UUID        `json:"feedback_id"`
+	Kind        string             `json:"kind"`
+	ActorType   string             `json:"actor_type"`
+	ActorID     pgtype.UUID        `json:"actor_id"`
+	FromStatus  pgtype.Text        `json:"from_status"`
+	ToStatus    pgtype.Text        `json:"to_status"`
+	Payload     []byte             `json:"payload"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type Feedback struct {
 	ID          pgtype.UUID        `json:"id"`
 	UserID      pgtype.UUID        `json:"user_id"`

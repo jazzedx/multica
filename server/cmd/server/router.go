@@ -2149,6 +2149,14 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// this project's human lead" and a machine credential must not
 					// borrow its owner's lead row to satisfy that.
 					r.Get("/delivery-packages", h.ListDeliveryPackages)
+					r.Get("/experience-feedback", h.ListExperienceFeedback)
+					r.Get("/experience-feedback/summary", h.GetExperienceFeedbackSummary)
+					r.Get("/experience-feedback/types", h.GetExperienceFeedbackTypes)
+					r.With(handler.RequireHumanActor).Post("/experience-feedback", h.CreateExperienceFeedbackItem)
+					r.Get("/experience-feedback/{ref}", h.GetExperienceFeedbackDetail)
+					r.Get("/experience-feedback/{ref}/comments", h.ListExperienceFeedbackComments)
+					r.With(handler.RequireHumanActor).Post("/experience-feedback/{ref}/comments", h.CreateExperienceFeedbackComment)
+					r.With(handler.RequireHumanActor).Post("/experience-feedback/{ref}/transitions", h.TransitionExperienceFeedback)
 					r.With(handler.RequireHumanActor).Get("/workbench", h.ListWorkbench)
 					r.With(handler.RequireHumanActor).Get("/collaboration-events", h.ListCollaborationEvents)
 					r.With(handler.RequireHumanActor).Patch("/delivery-packages/{projectId}", h.UpdateDeliveryPackage)

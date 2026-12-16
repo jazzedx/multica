@@ -18,6 +18,8 @@ export function BoardTableScroll({
   children,
   bodyRef,
   footer,
+  size = "default",
+  headerClassName,
 }: {
   tableClassName: string;
   colGroup: ReactNode;
@@ -25,6 +27,9 @@ export function BoardTableScroll({
   children: ReactNode;
   bodyRef?: RefObject<HTMLDivElement | null>;
   footer?: ReactNode;
+  /** `fill` grows with a flex parent (full-height lists); default caps body height for board panels. */
+  size?: "default" | "fill";
+  headerClassName?: string;
 }) {
   const headerScrollRef = useRef<HTMLDivElement>(null);
 
@@ -38,10 +43,18 @@ export function BoardTableScroll({
   const tableClass = cn("w-full table-fixed border-collapse text-caption", tableClassName);
 
   return (
-    <div className={cn("flex flex-col overflow-hidden", BOARD_TABLE_BODY_MAX_CLASS)}>
+    <div
+      className={cn(
+        "flex flex-col overflow-hidden",
+        size === "fill" ? "min-h-0 flex-1" : BOARD_TABLE_BODY_MAX_CLASS,
+      )}
+    >
       <div
         ref={headerScrollRef}
-        className="shrink-0 overflow-x-auto overflow-y-hidden border-b bg-card text-muted-foreground shadow-[0_1px_0_0_var(--border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className={cn(
+          "shrink-0 overflow-x-auto overflow-y-hidden border-b text-muted-foreground shadow-[0_1px_0_0_var(--border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          headerClassName ?? "bg-card",
+        )}
       >
         <table className={tableClass}>
           {colGroup}

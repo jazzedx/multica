@@ -1,0 +1,162 @@
+-- name: IncrementExperienceFeedbackCounter :one
+INSERT INTO experience_feedback_counter (workspace_id, type_key, counter)
+VALUES ($1, $2, 1)
+ON CONFLICT (workspace_id, type_key)
+DO UPDATE SET counter = experience_feedback_counter.counter + 1
+RETURNING counter;
+
+-- name: CreateExperienceFeedback :one
+INSERT INTO experience_feedback (
+    workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id
+) VALUES (
+    $1, $2, $3, $4, $5, $6, 'pending', $7
+)
+RETURNING *;
+
+-- name: GetExperienceFeedbackByID :one
+SELECT *
+FROM experience_feedback
+WHERE workspace_id = $1 AND id = $2;
+
+-- name: GetExperienceFeedbackByTypeNumber :one
+SELECT *
+FROM experience_feedback
+WHERE workspace_id = $1 AND type_key = $2 AND number = $3;
+
+-- name: UpdateExperienceFeedbackStatus :one
+UPDATE experience_feedback
+SET status = $3,
+    updated_at = now()
+WHERE workspace_id = $1 AND id = $2
+RETURNING *;
+
+-- name: UpdateExperienceFeedbackHandler :one
+UPDATE experience_feedback
+SET handler_type = $3,
+    handler_id = $4,
+    updated_at = now()
+WHERE workspace_id = $1 AND id = $2
+RETURNING *;
+
+-- name: UpdateExperienceFeedbackLinkedIssue :one
+UPDATE experience_feedback
+SET linked_issue_id = $3,
+    updated_at = now()
+WHERE workspace_id = $1 AND id = $2
+RETURNING *;
+
+-- name: UpdateExperienceFeedbackAccepted :one
+UPDATE experience_feedback
+SET status = 'accepted',
+    handler_type = $3,
+    handler_id = $4,
+    linked_issue_id = $5,
+    updated_at = now()
+WHERE workspace_id = $1 AND id = $2 AND status = 'pending'
+RETURNING *;
+
+-- name: ListExperienceFeedback :many
+SELECT *
+FROM experience_feedback
+WHERE workspace_id = sqlc.arg(workspace_id)
+  AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
+  AND (sqlc.narg(reporter_user_id)::uuid IS NULL OR reporter_user_id = sqlc.narg(reporter_user_id))
+  AND (
+    cardinality(sqlc.narg(status_in)::text[]) = 0
+    OR status = ANY (sqlc.narg(status_in)::text[])
+  )
+  AND (sqlc.narg(title_ilike)::text IS NULL OR title ILIKE sqlc.narg(title_ilike))
+ORDER BY updated_at DESC
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
+
+-- name: ListExperienceFeedbackWorkflowOrder :many
+SELECT *
+FROM experience_feedback
+WHERE workspace_id = sqlc.arg(workspace_id)
+  AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
+  AND (sqlc.narg(reporter_user_id)::uuid IS NULL OR reporter_user_id = sqlc.narg(reporter_user_id))
+  AND (
+    cardinality(sqlc.narg(status_in)::text[]) = 0
+    OR status = ANY (sqlc.narg(status_in)::text[])
+  )
+  AND (sqlc.narg(title_ilike)::text IS NULL OR title ILIKE sqlc.narg(title_ilike))
+ORDER BY
+  CASE status
+    WHEN 'pending' THEN 1
+    WHEN 'accepted' THEN 2
+    WHEN 'in_progress' THEN 3
+    WHEN 'awaiting_verification' THEN 4
+    WHEN 'closed' THEN 5
+    WHEN 'declined' THEN 6
+    ELSE 99
+  END,
+  updated_at DESC
+LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
+
+-- name: CountExperienceFeedback :one
+SELECT count(*)::bigint
+FROM experience_feedback
+WHERE workspace_id = sqlc.arg(workspace_id)
+  AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
+  AND (sqlc.narg(reporter_user_id)::uuid IS NULL OR reporter_user_id = sqlc.narg(reporter_user_id))
+  AND (
+    cardinality(sqlc.narg(status_in)::text[]) = 0
+    OR status = ANY (sqlc.narg(status_in)::text[])
+  )
+  AND (sqlc.narg(title_ilike)::text IS NULL OR title ILIKE sqlc.narg(title_ilike));
+
+-- name: CountExperienceFeedbackByStatus :one
+SELECT count(*)::bigint
+FROM experience_feedback
+WHERE workspace_id = $1 AND status = $2;
+
+-- name: CountExperienceFeedbackNeedsVerifyForReporter :one
+SELECT count(*)::bigint
+FROM experience_feedback
+WHERE workspace_id = $1
+  AND status = 'awaiting_verification'
+  AND reporter_user_id = $2;
+
+-- name: CreateExperienceFeedbackEvent :one
+INSERT INTO experience_feedback_event (
+    workspace_id, feedback_id, kind, actor_type, actor_id, from_status, to_status, payload
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8
+)
+RETURNING *;
+
+-- name: ListExperienceFeedbackEvents :many
+SELECT *
+FROM experience_feedback_event
+WHERE workspace_id = $1 AND feedback_id = $2
+ORDER BY created_at ASC;
+
+-- name: CreateExperienceFeedbackComment :one
+INSERT INTO experience_feedback_comment (
+    workspace_id, feedback_id, parent_id, author_type, author_id, content
+) VALUES (
+    $1, $2, $3, 'member', $4, $5
+)
+RETURNING *;
+
+-- name: ListExperienceFeedbackComments :many
+SELECT *
+FROM experience_feedback_comment
+WHERE workspace_id = $1 AND feedback_id = $2
+ORDER BY created_at ASC;
+
+-- name: DeleteExperienceFeedbackByWorkspace :exec
+DELETE FROM experience_feedback_comment
+WHERE workspace_id = $1;
+
+-- name: DeleteExperienceFeedbackEventsByWorkspace :exec
+DELETE FROM experience_feedback_event
+WHERE workspace_id = $1;
+
+-- name: DeleteExperienceFeedbackCountersByWorkspace :exec
+DELETE FROM experience_feedback_counter
+WHERE workspace_id = $1;
+
+-- name: DeleteExperienceFeedbackRowsByWorkspace :exec
+DELETE FROM experience_feedback
+WHERE workspace_id = $1;

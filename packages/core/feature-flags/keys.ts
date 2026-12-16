@@ -11,3 +11,4 @@ export const WORKSPACE_GUESTS_FLAG = "workspace_guests";
 // support it publish it on by default; a missing key reads as off, so the
 // range is never offered to a server that predates it.
 export const DASHBOARD_HISTORY_365D_FLAG = "dashboard_history_365d";
+export const EXPERIENCE_FEEDBACK_V1_FLAG = "experience_feedback_v1";

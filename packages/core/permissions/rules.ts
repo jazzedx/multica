@@ -7,6 +7,7 @@ import type {
   Skill,
 } from "../types";
 import { ALLOW, deny, type Decision, type PermissionContext } from "./types";
+import { isWorkspaceAdminLike } from "./roles";
 
 /**
  * Pure permission rules — single source of truth that mirrors the Go backend
@@ -25,9 +26,6 @@ import { ALLOW, deny, type Decision, type PermissionContext } from "./types";
  * `guest-deny.test.ts`.
  */
 
-const isAdminLike = (role: MemberRole | null) =>
-  role === "owner" || role === "admin";
-
 /**
  * Workspace oversight — reading every member's conversations (VTX-94), and
  * anything else the roles gate the same way on the server
@@ -39,7 +37,7 @@ const isAdminLike = (role: MemberRole | null) =>
  * as "unknown", not as a denial — the server is the authority.
  */
 export function isWorkspaceOversightRole(role: MemberRole | null): boolean {
-  return isAdminLike(role);
+  return isWorkspaceAdminLike(role);
 }
 
 const guestDenied = (message: string) => deny("guest_role", message);
@@ -56,7 +54,7 @@ export function canEditAgent(agent: Agent, ctx: PermissionContext): Decision {
     return deny("not_authenticated", "Sign in to edit this agent.");
   }
   if (ctx.role === "guest") return guestDenied("Guests can't edit agents.");
-  if (isAdminLike(ctx.role)) return ALLOW;
+  if (isWorkspaceAdminLike(ctx.role)) return ALLOW;
   if (agent.owner_id !== null && agent.owner_id === ctx.userId) return ALLOW;
   return deny(
     "not_resource_owner",
@@ -134,7 +132,7 @@ export function canEditSkill(skill: Skill, ctx: PermissionContext): Decision {
     return deny("not_authenticated", "Sign in to edit this skill.");
   }
   if (ctx.role === "guest") return guestDenied("Guests can't edit skills.");
-  if (isAdminLike(ctx.role)) return ALLOW;
+  if (isWorkspaceAdminLike(ctx.role)) return ALLOW;
   if (skill.created_by !== null && skill.created_by === ctx.userId) {
     return ALLOW;
   }
@@ -169,7 +167,7 @@ export function canEditComment(
     );
   }
   if (comment.author_id === ctx.userId) return ALLOW;
-  if (isAdminLike(ctx.role)) return ALLOW;
+  if (isWorkspaceAdminLike(ctx.role)) return ALLOW;
   return deny(
     "not_resource_owner",
     "Only the author and workspace admins can edit this comment.",
@@ -186,7 +184,7 @@ export function canDeleteComment(
   if (comment.author_type === "member" && comment.author_id === ctx.userId) {
     return ALLOW;
   }
-  if (isAdminLike(ctx.role)) return ALLOW;
+  if (isWorkspaceAdminLike(ctx.role)) return ALLOW;
   return deny(
     "not_resource_owner",
     "Only the author and workspace admins can delete this comment.",
@@ -203,7 +201,7 @@ export function canDeleteRuntime(
     return deny("not_authenticated", "Sign in to delete runtimes.");
   }
   if (ctx.role === "guest") return guestDenied("Guests can't delete runtimes.");
-  if (isAdminLike(ctx.role)) return ALLOW;
+  if (isWorkspaceAdminLike(ctx.role)) return ALLOW;
   if (runtime.owner_id !== null && runtime.owner_id === ctx.userId) {
     return ALLOW;
   }
@@ -216,7 +214,7 @@ export function canDeleteRuntime(
 // ---- Workspace -------------------------------------------------------------
 
 export function canUpdateWorkspaceSettings(ctx: PermissionContext): Decision {
-  if (isAdminLike(ctx.role)) return ALLOW;
+  if (isWorkspaceAdminLike(ctx.role)) return ALLOW;
   return deny(
     "not_admin_role",
     "Only workspace owners and admins can update workspace settings.",
@@ -236,7 +234,7 @@ export function canDeleteWorkspace(ctx: PermissionContext): Decision {
  * (`server/internal/handler/task_transcript_purge.go`): owners and admins only.
  */
 export function canPurgeRunLog(ctx: PermissionContext): Decision {
-  if (isAdminLike(ctx.role)) return ALLOW;
+  if (isWorkspaceAdminLike(ctx.role)) return ALLOW;
   return deny(
     "not_admin_role",
     "Only workspace owners and admins can clear a run's log.",
@@ -244,7 +242,7 @@ export function canPurgeRunLog(ctx: PermissionContext): Decision {
 }
 
 export function canManageMembers(ctx: PermissionContext): Decision {
-  if (isAdminLike(ctx.role)) return ALLOW;
+  if (isWorkspaceAdminLike(ctx.role)) return ALLOW;
   return deny(
     "not_admin_role",
     "Only workspace owners and admins can manage members.",

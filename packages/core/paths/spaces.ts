@@ -53,6 +53,7 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
   autopilots: "autopilots",
   repositories: "repositories",
   servers: "servers",
+  // Feedback is a full-width hub (no Work panel); rail entry is separate from spaces.
   settings: "settings",
 };
 

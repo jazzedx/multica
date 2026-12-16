@@ -849,6 +849,18 @@ deleted_project_subscribers AS (
 deleted_project_folders AS (
     DELETE FROM project_folder WHERE project_folder.workspace_id = $1
 ),
+deleted_experience_feedback_comments AS (
+    DELETE FROM experience_feedback_comment WHERE experience_feedback_comment.workspace_id = $1
+),
+deleted_experience_feedback_events AS (
+    DELETE FROM experience_feedback_event WHERE experience_feedback_event.workspace_id = $1
+),
+deleted_experience_feedback_rows AS (
+    DELETE FROM experience_feedback WHERE experience_feedback.workspace_id = $1
+),
+deleted_experience_feedback_counters AS (
+    DELETE FROM experience_feedback_counter WHERE experience_feedback_counter.workspace_id = $1
+),
 deleted_delivery_packages AS (
     -- The delivery board's extension table has no foreign key to project
     -- (project delete cleans it up in the handler), so teardown removes it
