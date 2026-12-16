@@ -17,8 +17,11 @@ func TestRepositoryActivityScope(t *testing.T) {
 	page := "?page=4&per_page=25"
 	history := "/repository/commits" + page + "&since=2024-01-01T00%3A00%3A00Z&until=2025-01-01T00%3A00%3A00Z&stat=true&with_stats=true"
 	merges := "/merge_requests" + page + "&state=merged&scope=all&sort=desc&order_by=updated_at&updated_after=2024-01-01T08%3A00%3A00.123456789%2B08%3A00"
+	// The pipeline board's open-pull section: GitLab scopes it with state=opened
+	// and orders by creation, so it carries no updated_after bound.
+	opened := "/merge_requests" + page + "&state=opened&scope=all&sort=desc&order_by=created_at"
 	commit := "/repository/commits/" + sha
-	for _, path := range []string{history, merges, commit + "?stat=true", "/repository/commits/" + strings.Repeat("0", 64) + "?stat=true", commit + "/diff" + page, commit + "/merge_requests?page=1&per_page=25", "/merge_requests/2/diffs" + page, "/merge_requests/42/commits" + page} {
+	for _, path := range []string{history, merges, opened, commit + "?stat=true", "/repository/commits/" + strings.Repeat("0", 64) + "?stat=true", commit + "/diff" + page, commit + "/merge_requests?page=1&per_page=25", "/merge_requests/2/diffs" + page, "/merge_requests/42/commits" + page} {
 		if !ValidRepositoryActivity("group/sub/group_2.repo", path) {
 			t.Errorf("rejected %s", path)
 		}
@@ -37,6 +40,11 @@ func TestRepositoryActivityScope(t *testing.T) {
 		strings.Replace(merges, "state=merged", "state=all", 1),
 		strings.Replace(merges, "scope=all", "scope=created_by_me", 1),
 		strings.Replace(merges, "updated_after=2024", "updated_after=bad", 1),
+		strings.Replace(opened, "state=opened", "state=closed", 1),
+		strings.Replace(opened, "state=opened", "merged", 1),
+		strings.Replace(opened, "order_by=created_at", "order_by=updated_at", 1),
+		strings.Replace(opened, "&order_by=created_at", "", 1),
+		strings.Replace(opened, "scope=all", "scope=created_by_me", 1),
 		commit + "?stat=%xx", commit + "?stat=true;sudo=1", commit + "/diff" + page + "&path=secret", commit + "/merge_requests" + page,
 		strings.Replace(commit, sha, "main", 1) + "?stat=true",
 		strings.Replace(commit, sha, strings.ToUpper(sha), 1) + "?stat=true",
