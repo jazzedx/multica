@@ -33,7 +33,6 @@ import { AllViewsPage } from "@multica/views/issue-views";
 import { InboxPage } from "@multica/views/inbox";
 import { ChatPage } from "@multica/views/chat";
 import { SettingsPage } from "@multica/views/settings";
-import { UnifiedPipelineView } from "@multica/custom-requirements/unified";
 import { CockpitPage } from "@multica/custom-requirements/cockpit";
 import { useT } from "@multica/views/i18n";
 import { Download, Server } from "@multica/ui/icons";
@@ -187,7 +186,6 @@ export const appRoutes: RouteObject[] = [
           { path: "chat", element: <ChatPage /> },
           { path: "attachments/:id/preview", element: <AttachmentPreviewRoute /> },
           { path: "usage", element: <DashboardPage /> },
-          { path: "workbench", element: <UnifiedPipelineView /> },
           { path: "cockpit", element: <CockpitPage /> },
           { path: "settings", element: <DesktopSettingsRoute /> },
         ],

@@ -186,8 +186,9 @@ these seams stay additive. The requirement vocabulary (`需求`, `来源:*`,
 in `packages/custom-requirements/model.ts`, and the nine-station workflow's
 name is defined once in `stationflow` and mirrored there as
 `STATION_WORKFLOW_NAME` — change both sides together. The unified workflow's
-name is defined once in `unifiedpipeline` as `WorkflowName`; the unified stage
-model must mirror it as `UNIFIED_WORKFLOW_NAME` — change both sides together.
+name is defined once in `unifiedpipeline` as `WorkflowName` and mirrored in
+`packages/custom-requirements/model.ts` as `UNIFIED_WORKFLOW_NAME` — change both
+sides together.
 
 ### Project-bound pipeline launch (MULT-41)
 
@@ -476,8 +477,7 @@ The one full-chain R&D pipeline a new workspace opens onto: a single
 new workspace gets only this pipeline; the legacy stationflow / devpipeline
 packages (CUST-7, CUST-8) stay for the backfill that reads old workspaces. It is
 built on the nine-station base — agent station alternating with person gate,
-G1-G9 human gates — and appends an archive block. The four stage blocks the UI
-folds into are groups of this workflow's column keys, not separate workflows.
+G1-G9 human gates — and appends an archive block.
 
 Seeding creates, per workspace:
 
@@ -519,8 +519,9 @@ field are left alone, so the issue tree survives. Re-running is a no-op: moved
 issues are no longer under a legacy project, and seeding leaves a workspace's
 own renamed columns, agents and projects untouched.
 
-The workflow name is defined once here as `WorkflowName`; the unified stage
-model must mirror it as `UNIFIED_WORKFLOW_NAME` — change both sides together.
+The workflow name is defined once here as `WorkflowName`;
+`packages/custom-requirements/model.ts` mirrors it as `UNIFIED_WORKFLOW_NAME` —
+change both sides together.
 
 Terminal-column archiving lives here too. `archive-model.go` mirrors the pure
 summarizer in `packages/custom-requirements/pipeline/archive-model.ts`: the four
@@ -543,65 +544,6 @@ Seams in upstream files:
 | `server/internal/handler/unified_pipeline_seed.go` | thin adapter only: the `unifiedpipeline.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
 | `server/internal/handler/issue.go` | one call to `h.archiveUnifiedPipelineTerminal(...)` after the actor is resolved in `UpdateIssue`, once the issue write has succeeded | **High.** Inside an upstream function body with no extension point; a merge that rewrites `UpdateIssue` can drop it. The adapter resolves the project workflow name, then delegates all behavior to the custom package. Re-apply after the actor resolution and before the event publish. |
 | `server/internal/handler/unified_pipeline_archive.go` | thin adapter only: project-workflow lookup, transaction-starter bridge and logging | Low. Own file, no upstream counterpart. |
-
-### Four-block stage grouping (packages/custom-requirements/unified)
-
-The unified workflow's 22 columns fold into four stage blocks on the page:
-`客户调研与需求` (`station_1`…`station_6` + `gate_1`…`gate_6`), `研发`
-(`station_7`, `gate_7`, `station_8`, `gate_8`), `上线` (`station_9`, `gate_9`,
-`released`) and `知识沉淀` (`archive_summary`, `archive_confirm`, `archived`).
-The grouping is by column key only — `UNIFIED_STAGES` lists every key once, and
-`stageOfStatus` rejects any status outside the chain, so a column cannot land
-in two blocks. Development and test stay two distinct columns behind G7 and
-G8. `UNIFIED_WORKFLOW_NAME` mirrors `unifiedpipeline.WorkflowName` in
-`packages/custom-requirements/model.ts` next to `STATION_WORKFLOW_NAME`; change
-both together.
-
-Gate flags reuse `gateKeysOf` in `packages/custom-requirements/collab/workflow.ts`,
-a thin wrapper over the existing `gateIndexesOf` rule: a member column is a
-gate only when the next column is agent-handled and an earlier column already
-has a handler. The archive confirmation therefore reads as the tenth gate and
-the trailing `archived` agent column keeps it from being mistaken for a plain
-step.
-
-The view is rendered at the existing `/{workspace}/workbench` route, which is
-the single pipeline entry.
-
-Seams in upstream files:
-
-| File | Change | Risk |
-| --- | --- | --- |
-| `apps/web/app/[workspaceSlug]/(dashboard)/workbench/page.tsx` | one-line route re-export of `UnifiedPipelineView` from `@multica/custom-requirements/unified` instead of `NineStationWorkbenchEntry` | **Medium.** Replaces the route body; the path and page key stay `workbench` so installed deep links and the tab title keep resolving. Re-apply after a merge that touches this route. |
-
-### Single sidebar entry and retired paths
-
-The Work panel's three pipeline rows (`requirements()`, `devPipeline()`,
-`workbench()`) collapse into one row to `workbench()`, which renders the unified
-view. The `nav.workbench` label is the unified pipeline's name in every locale.
-Web and desktop share this panel, so both show the same single row.
-
-The two old path builders and their page keys (`requirements()` →
-`/requirements/pipeline`, `devPipeline()` → `/dev-pipeline`), the redirect
-routes, palette rows and locale labels were deleted: there is no compatibility
-requirement for those retired paths. Only `workbench()` remains as the
-pipeline entry, and `requirementWorkbench()` stays for the collaboration
-workbench. The old nine-station workspace entry (`NineStationWorkbenchEntry`)
-and its resolution model were deleted once the workbench route rendered the
-unified view.
-
-Seams in upstream files:
-
-| File | Change | Risk |
-| --- | --- | --- |
-| `packages/core/paths/paths.ts` | `requirementWorkbench()` and `workbench()` path builders in `workspaceScoped` | Low. Own builders, no upstream counterpart. |
-| `packages/core/paths/route-icons.ts` | `workbench` in `NavLabelKey`, `WorkspacePageKey` and `WORKSPACE_PAGES` | Low. Type-level registration; omission fails typecheck. |
-| `packages/core/paths/spaces.ts` | `requirements`, `workbench`, `delivery`, `omac` mapped to `"work"` | Low. |
-| `packages/views/search/use-root-model.ts` | keyword row for `workbench` | Low. `Record<WorkspacePageKey, …>` forces it. |
-| `packages/views/layout/panels/work-panel.tsx` | one `PanelLink` to `workbench()` replaces the three pipeline rows | Low. Mount-point-only change; re-apply after a merge that rewrites the Work list. |
-| `packages/views/layout/panels/work-panel.test.tsx` | one-pipeline-entry regression test, including the unified nav label | Low. Test only. |
-| `packages/views/locales/*/layout.json` (all 9 locales) | `nav.workbench` (unified pipeline name) | Low. Owned content; locale parity test enforced. |
-| `packages/core/diagnostics/diagnostic-context.ts` | `requirements/collab/:id` and `workbench` route patterns | Low. Bucketing registry only. |
-| `apps/desktop/src/renderer/src/routes.tsx`, `apps/desktop/package.json` | `workbench` child route renders `UnifiedPipelineView`; desktop declares `@multica/custom-requirements` so the shared sidebar entry resolves on desktop too | Low. Thin adapter over the custom package; the route segment and page key stay `workbench` so tab titles keep resolving. |
 
 ## packages/custom-requirements/delivery-control (CUST-12, delivery control)
 
@@ -636,7 +578,7 @@ Seams in upstream files:
 | `apps/web/app/[workspaceSlug]/(dashboard)/delivery/page.tsx` | one-line route re-export of `DeliveryControlPage` from `@multica/custom-requirements/delivery-control` | Low. Thin adapter only; no workflow behavior. |
 | `packages/core/paths/paths.ts` | `delivery()` workspace path builder | Low. Path registry only; shared by the nav link and the route. |
 | `packages/core/paths/spaces.ts` | maps the `delivery` segment to the `work` space | Low. Registry entry only; keeps the Work rail lit. |
-| `packages/core/diagnostics/diagnostic-context.ts` | adds `delivery` and `workbench` route patterns | Low. Bucketing registry only; keeps the path-builder coverage test green. |
+| `packages/core/diagnostics/diagnostic-context.ts` | adds the `delivery` route pattern | Low. Bucketing registry only; keeps the path-builder coverage test green. |
 | `packages/views/layout/panels/work-panel.tsx` | one top-level `PanelLink` to the delivery page with a Chinese label, plus two indented child links (`概览` and `需求管理` via `?tab=requirements`) | Low. Thin mount-point links; no custom state, fetching or logic. |
 | `packages/views/layout/panels/work-panel.test.tsx` | delivery-entry regression tests | Low. Test only. |
 | `packages/core/paths/spaces.test.ts` | delivery space-mapping regression case | Low. Test only. |
