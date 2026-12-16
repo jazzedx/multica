@@ -304,8 +304,12 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 	}
 	view := activityOverview(hist, a)
 	if a.includeOpen {
+		// The open-pull section is a companion read: a station that does not
+		// serve it (or a code host that refuses it) must not blank the whole
+		// board, which has already paid for the window above.
 		if openErr != nil {
-			return nil, openErr
+			view["partial"] = true
+			return view, nil
 		}
 		view["open_merges"] = open.Merges
 		if partial, _ := view["partial"].(bool); partial || open.Partial {
