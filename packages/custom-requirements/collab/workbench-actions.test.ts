@@ -91,7 +91,8 @@ describe("primaryActionFor", () => {
     );
     expect(action?.tag).toBe("现在需要你处理");
     expect(action?.gateId).toBe("materials");
-    expect(action?.detail).toContain("张三");
+    expect(action?.who).toContain("张三");
+    expect(action?.what).toBe("通过并进入下一步，或退回修改");
     expect(action?.buttons.map((button) => button.key)).toEqual(["approve", "return"]);
     expect(action?.buttons.every((button) => !button.disabled)).toBe(true);
   });
@@ -120,7 +121,8 @@ describe("primaryActionFor", () => {
       ),
     );
     expect(action?.tag).toBe("当前步骤");
-    expect(action?.detail).toBe("还没有配置执行者，配置后才能启动。");
+    expect(action?.who).toBe("未配置执行者");
+    expect(action?.what).toBe("先配置执行者，再启动本步骤");
     expect(action?.buttons).toMatchObject([{ key: "configure", label: "配置执行者", disabled: false }]);
   });
 
@@ -132,7 +134,8 @@ describe("primaryActionFor", () => {
         { approvedGates: ["materials"] },
       ),
     );
-    expect(ready?.detail).toContain("PM-A");
+    expect(ready?.who).toContain("PM-A");
+    expect(ready?.what).toBe("启动本步骤并派发给执行者");
     expect(ready?.buttons).toMatchObject([{ key: "start", label: "启动步骤", disabled: false }]);
 
     const locked = primaryActionFor(
@@ -173,7 +176,8 @@ describe("primaryActionFor", () => {
       ),
     );
     expect(running?.tag).toBe("正在执行");
-    expect(running?.detail).toContain("PM-A");
+    expect(running?.who).toContain("PM-A");
+    expect(running?.what).toBe("正在执行，完成后需要人工验收");
     expect(running?.buttons).toEqual([]);
 
     const queued = primaryActionFor(
@@ -183,7 +187,7 @@ describe("primaryActionFor", () => {
         { approvedGates: ["materials"] },
       ),
     );
-    expect(queued?.detail).toContain("已排队");
+    expect(queued?.what).toBe("已排队，等待开始执行");
     expect(queued?.buttons).toEqual([]);
   });
 
@@ -209,17 +213,62 @@ describe("primaryActionFor", () => {
     expect(waiting?.buttons).toMatchObject([{ key: "accept", label: "验收本步骤", disabled: false }]);
   });
 
-  it("步骤已验收后只显示完成状态，没有当前步骤时没有主操作", () => {
-    const completed = primaryActionFor(
+  it("步骤已验收后指向下一个待启动步骤，全部完成后才报告流程完成", () => {
+    const next = primaryActionFor(
       inputOf(
         createDefaultFlow(agents),
         { currentStep: "prd", approvedGates: ["materials"], acceptedSteps: ["prd"] },
         { approvedGates: ["materials"] },
       ),
     );
-    expect(completed?.tag).toBe("步骤已完成");
-    expect(completed?.buttons).toEqual([]);
-    expect(primaryActionFor(inputOf(createDefaultFlow(agents), { currentStep: null }, { currentStepId: null }))).toBeNull();
+    expect(next?.tag).toBe("下一步待启动");
+    expect(next?.heading).toBe("第 4 步 · 交互草案");
+    expect(next?.who).toContain("Designer-A");
+    expect(next?.what).toBe("上一步已完成，启动本步骤继续流程");
+    expect(next?.buttons).toMatchObject([{ key: "start", label: "启动步骤", disabled: false }]);
+
+    const done = primaryActionFor(
+      inputOf(
+        createDefaultFlow(agents),
+        {
+          currentStep: "ui_draft",
+          approvedGates: ["materials"],
+          acceptedSteps: ["prd", "ui_draft"],
+        },
+        { approvedGates: ["materials"] },
+      ),
+    );
+    expect(done?.tag).toBe("流程已完成");
+    expect(done?.heading).toBe("全部步骤已完成");
+    expect(done?.buttons).toEqual([]);
+  });
+
+  it("流程尚未开始时直接指向第 1 步，关闭的 Issue 不提供启动", () => {
+    const flow = createDefaultFlow({
+      member: { kind: "member", id: "u1" },
+      prd: agents.prd,
+      designer: agents.designer,
+    });
+    const fresh = primaryActionFor(
+      inputOf(flow, { currentStep: null }, { currentStepId: null, approvedGates: [] }),
+    );
+    expect(fresh?.tag).toBe("流程待启动");
+    expect(fresh?.heading).toBe("第 1 步 · 客户调研");
+    expect(fresh?.who).toContain("张三");
+    expect(fresh?.what).toBe("流程尚未开始，启动本步骤开始执行");
+    expect(fresh?.buttons).toMatchObject([{ key: "start", label: "启动步骤", disabled: false }]);
+
+    expect(
+      primaryActionFor(
+        inputOf(flow, { currentStep: null }, { currentStepId: null, approvedGates: [], canStart: false }),
+      ),
+    ).toBeNull();
+
+    const stale = primaryActionFor(
+      inputOf(flow, { currentStep: "legacy_step" }, { currentStepId: "legacy_step", approvedGates: [] }),
+    );
+    expect(stale?.tag).toBe("流程待启动");
+    expect(stale?.heading).toBe("第 1 步 · 客户调研");
   });
 
   it("派发中对应按钮显示忙碌状态", () => {

@@ -361,7 +361,7 @@ describe("CollabWorkbench", () => {
   it("默认聚焦当前步骤的操作条，并收起协同网络图", () => {
     const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "prd" } }));
     expect(markup).toContain("当前待办");
-    expect(markup).toContain("第 2 步 · PRD 草案");
+    expect(markup).toContain("第 3 步 · PRD 草案");
     expect(markup).toContain("启动步骤");
     expect(markup).toContain("展开网络图");
     expect(markup).not.toContain('role="group" aria-label="Squad 协同网络"');
@@ -377,5 +377,38 @@ describe("CollabWorkbench", () => {
     expect(markup).toContain("现在需要你处理");
     expect(markup).toContain("通过并进入下一步");
     expect(markup).toContain("退回修改");
+  });
+
+  it("当前步骤已完成时，顶部待办直接指向下一步并写明谁和做什么", () => {
+    const source = snapshot({ ...FACTS, currentStep: "research", approvedGates: ["materials"] });
+    const markup = renderWorkbench(
+      stateOf({
+        position: { currentStep: "research", approvedGates: ["materials"] },
+        selection: { kind: "step", id: "prd" },
+      }),
+      source,
+    );
+    expect(markup).toContain("下一步待启动");
+    expect(markup).toContain("第 3 步 · PRD 草案");
+    expect(markup).toContain("谁");
+    expect(markup).toContain("做什么");
+    expect(markup).toContain("PM-A（智能体）");
+    expect(markup).toContain("上一步已完成，启动本步骤继续流程");
+    expect(markup).toContain("未启动 · 当前");
+  });
+
+  it("流程尚未开始时，顶部待办直接指向第 1 步", () => {
+    const source = snapshot({ ...FACTS, currentStep: null, approvedGates: [] });
+    const markup = renderWorkbench(
+      stateOf({
+        position: { currentStep: null, approvedGates: [] },
+        selection: null,
+      }),
+      source,
+    );
+    expect(markup).toContain("流程待启动");
+    expect(markup).toContain("第 1 步 · 客户调研");
+    expect(markup).toContain("张三（人员）");
+    expect(markup).toContain("流程尚未开始，启动本步骤开始执行");
   });
 });

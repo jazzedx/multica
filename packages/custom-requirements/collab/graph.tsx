@@ -3,6 +3,7 @@
 import { useId, type KeyboardEvent } from "react";
 import {
   Bot,
+  Check,
   Crown,
   FileText,
   ListChecks,
@@ -64,39 +65,43 @@ function onActivate(event: KeyboardEvent<SVGGElement>, activate: () => void) {
   }
 }
 
-/** The numbered chain along the top: one button per chain item, gates included. */
+/** The main flow as compact cards: one button per chain item, gates included. */
 export function StepChain({
   chain,
   statuses,
   currentId,
+  lockedKeys,
   selectedId,
   onSelect,
 }: {
   chain: readonly FlowChainItem[];
   /** The status of each chain node, keyed by the network node id. */
   statuses: Readonly<Record<string, StepRunStatus>>;
+  /** The chain item the page is asking about (step or gate id). */
   currentId: string | null;
+  /** Chain items (`kind:id`) that are still locked behind an unapproved gate. */
+  lockedKeys?: ReadonlySet<string>;
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
   return (
-    <ol aria-label={COLLAB_COPY.chain.title} className="flex items-stretch overflow-x-auto">
-      {chain.map((item, index) => {
+    <ol aria-label={COLLAB_COPY.chain.title} className="flex items-stretch gap-2 overflow-x-auto px-0.5 pb-2">
+      {chain.map((item) => {
         const status = statuses[`${item.kind}:${item.id}`] ?? "not_started";
         const meta = STATUS_META[status];
-        const current = item.kind === "step" && item.id === currentId;
+        const current = item.id === currentId;
         const selected = item.id === selectedId;
+        const locked = lockedKeys?.has(`${item.kind}:${item.id}`) ?? false;
+        const dim = locked || status === "not_started" || status === "unscheduled";
+        const label = locked
+          ? COLLAB_COPY.chain.locked
+          : status === "waiting_human"
+            ? item.kind === "gate"
+              ? COLLAB_COPY.chain.gateWaiting
+              : COLLAB_COPY.chain.stepWaiting
+            : meta.label;
         return (
-          <li key={item.id} className="flex items-center">
-            {index > 0 ? (
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "h-px w-6 shrink-0 bg-border sm:w-10",
-                  status === "completed" && "bg-emerald-500/60",
-                )}
-              />
-            ) : null}
+          <li key={item.id} className="flex min-w-[148px] flex-1 shrink-0">
             <button
               type="button"
               aria-current={current ? "step" : undefined}
@@ -104,33 +109,50 @@ export function StepChain({
               aria-label={COLLAB_COPY.chain.stepLabel(item.index, item.title)}
               onClick={() => onSelect(item.id)}
               className={cn(
-                "flex shrink-0 flex-col items-center gap-1.5 rounded-xl px-3 py-2 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
-                "hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                selected && "bg-muted",
+                "flex w-full flex-col gap-1.5 rounded-xl border px-2.5 py-2.5 text-left transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                "hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                dim ? "border-border bg-muted/30" : "border-border bg-card",
+                status === "waiting_human" && "border-amber-500/40 bg-amber-500/5",
+                (status === "running" || status === "queued") && "border-sky-500/40",
+                status === "failed" && "border-red-500/40",
+                selected &&
+                  (status === "waiting_human"
+                    ? "border-amber-500 ring-2 ring-amber-500/30"
+                    : "border-primary ring-2 ring-primary/25"),
               )}
             >
-              <span
-                className={cn(
-                  "flex size-10 items-center justify-center rounded-full border-2 bg-background",
-                  meta.ring,
-                  meta.text,
-                  status === "not_started" && "border-dashed",
-                  current && "ring-4 ring-primary/15",
-                )}
-              >
-                {item.kind === "gate" ? (
-                  <ShieldCheck className="size-5" />
-                ) : (
-                  <span className="text-label font-semibold">{item.index}</span>
-                )}
-              </span>
-              <span className="text-label font-medium text-foreground">{item.title}</span>
-              <span className={cn("text-caption", meta.text)}>{meta.label}</span>
-              {current ? (
-                <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-caption text-primary">
-                  {COLLAB_COPY.chain.current}
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span
+                  className={cn(
+                    "flex size-6 shrink-0 items-center justify-center rounded-full border text-caption font-semibold",
+                    status === "completed"
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      : status === "waiting_human"
+                        ? "border-amber-500 bg-amber-500 text-white"
+                        : status === "running"
+                          ? "border-indigo-500/40 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300"
+                          : status === "queued"
+                            ? "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                            : status === "failed"
+                              ? "border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400"
+                              : "border-dashed border-border bg-background text-muted-foreground",
+                  )}
+                >
+                  {status === "completed" ? <Check className="size-3.5" /> : item.index}
                 </span>
-              ) : null}
+                <span
+                  className={cn(
+                    "truncate text-label font-semibold",
+                    dim ? "text-muted-foreground" : "text-foreground",
+                  )}
+                >
+                  {item.title}
+                </span>
+              </span>
+              <span className={cn("whitespace-nowrap pl-8 text-caption", dim ? "text-muted-foreground" : meta.text)}>
+                {label}
+                {current ? `${COLLAB_COPY.dot}${COLLAB_COPY.chain.current}` : ""}
+              </span>
             </button>
           </li>
         );

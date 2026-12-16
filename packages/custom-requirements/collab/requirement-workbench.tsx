@@ -35,6 +35,7 @@ import type { SquadHandoffFact } from "../dispatch/facts";
 import type { WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
 import type { ChatMessage } from "./panels";
 import { CollabWorkbench } from "./workbench";
+import { primaryActionFor } from "./workbench-actions";
 import {
   initialWorkbenchState,
   workbenchReducer,
@@ -238,6 +239,8 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
 
   const briefDoc = firstDocMention(issue.data.description);
   const brief = briefDoc ? { title: briefDoc.title, href: paths.docDetail(briefDoc.id) } : null;
+  const statusCategory = statuses.data.find((entry) => entry.key === issue.data.status)?.category ?? null;
+  const canStart = statusCategory !== "done" && statusCategory !== "closed";
 
   if (!workflow || !setup) {
     return (
@@ -268,6 +271,7 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
       wsId={wsId}
       issueId={issueId}
       issueKey={issue.data.identifier}
+      requirementTitle={issue.data.title}
       issueStatus={issue.data.status}
       workflowId={setup.workflowId}
       workflowName={workflow.name}
@@ -277,6 +281,7 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
       setupIssues={setup.issues}
       directory={fullDirectory}
       gatekeeper={gatekeeper}
+      canStart={canStart}
       timeline={timeline.data ?? []}
       childIssues={children.data ?? []}
       brief={brief}
@@ -291,6 +296,7 @@ interface SessionProps {
   wsId: string;
   issueId: string;
   issueKey: string;
+  requirementTitle: string;
   issueStatus: string | null;
   workflowId: string;
   workflowName: string;
@@ -300,6 +306,7 @@ interface SessionProps {
   setupIssues: readonly string[];
   directory: WorkbenchDirectory;
   gatekeeper: Gatekeeper | null;
+  canStart: boolean;
   timeline: readonly TimelineEntry[];
   childIssues: readonly ChildIssueRow[];
   brief: { title: string; href: string } | null;
@@ -315,6 +322,7 @@ function WorkbenchSession({
   wsId,
   issueId,
   issueKey,
+  requirementTitle,
   issueStatus,
   workflowId,
   workflowName,
@@ -324,6 +332,7 @@ function WorkbenchSession({
   setupIssues,
   directory,
   gatekeeper,
+  canStart,
   timeline,
   childIssues,
   brief,
@@ -422,6 +431,35 @@ function WorkbenchSession({
   }, [state.config, squad, directory, facts.data, linkOf, docHref, position]);
   const graph = useMemo(() => projectCollabGraph(snapshot), [snapshot]);
   const messages = useMemo(() => chatMessages(timeline), [timeline]);
+  const actionableStepId = useMemo(
+    () =>
+      primaryActionFor({
+        config: state.config,
+        graph,
+        snapshot,
+        directory,
+        currentStepId: state.position.currentStep,
+        approvedGates: state.position.approvedGates,
+        busyKey: state.busyKey,
+        lockedSteps: state.lockedSteps,
+        hasDraft: state.draft !== null,
+        gatekeeper,
+        canStart,
+      })?.focusId ?? state.position.currentStep ?? null,
+    [
+      state.config,
+      state.position.currentStep,
+      state.position.approvedGates,
+      state.busyKey,
+      state.lockedSteps,
+      state.draft,
+      graph,
+      snapshot,
+      directory,
+      gatekeeper,
+      canStart,
+    ],
+  );
   const factsError = facts.error;
 
   // A handler edit is saved on the workflow, never dispatched: the write only
@@ -509,11 +547,11 @@ function WorkbenchSession({
     positionRef.current = position;
     send({ type: "sync_position", position });
   }, [position, send]);
-  // Focus the current step by default, and keep following the flow as it
-  // advances until the reader selects something else.
+  // Focus the step the page is asking about, and keep following the flow as
+  // it advances until the reader selects something else.
   useEffect(() => {
     if (!autoFollow.current) return;
-    const nextId = position.currentStep;
+    const nextId = actionableStepId;
     if (!nextId) {
       autoPicked.current = null;
       return;
@@ -524,7 +562,7 @@ function WorkbenchSession({
     autoSelecting.current = true;
     send({ type: "select", selection: { kind: "step", id: nextId } });
     autoSelecting.current = false;
-  }, [position.currentStep, send]);
+  }, [actionableStepId, send]);
 
   return (
     <>
@@ -552,6 +590,8 @@ function WorkbenchSession({
         brief={brief}
         setupIssues={setupIssues}
         gatekeeper={gatekeeper}
+        canStart={canStart}
+        requirement={{ title: requirementTitle, identifier: issueKey }}
       />
     </>
   );

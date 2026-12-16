@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components
 import { cn } from "@multica/ui/lib/utils";
 import { useIsMobile } from "@multica/ui/hooks/use-mobile";
 import { COLLAB_COPY } from "./copy";
+import { isStepUnlocked } from "./config";
 import { CollabNetwork, StepChain, selectionNodeId } from "./graph";
 import { STATUS_META, STATUS_ORDER, buildNetwork } from "./network";
 import { ChatPanel, InputsAndPeople, SidePanel } from "./side-panel";
@@ -97,7 +98,16 @@ function PrimaryActionBar({
           {action.tag}
         </span>
         <h2 className="font-heading text-title-sm font-semibold">{action.heading}</h2>
-        <p className="text-label text-muted-foreground">{action.detail}</p>
+        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-label">
+          <div className="flex min-w-0 gap-1.5">
+            <dt className="shrink-0 text-muted-foreground">{COLLAB_COPY.primary.whoLabel}</dt>
+            <dd className="min-w-0 break-words">{action.who}</dd>
+          </div>
+          <div className="flex min-w-0 gap-1.5">
+            <dt className="shrink-0 text-muted-foreground">{COLLAB_COPY.primary.whatLabel}</dt>
+            <dd className="min-w-0 break-words">{action.what}</dd>
+          </div>
+        </dl>
         {action.blockedHint ? (
           <p className="flex items-start gap-1.5 text-caption text-destructive">
             <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
@@ -141,6 +151,10 @@ export interface CollabWorkbenchProps {
   animate?: boolean;
   /** The person a gate waits for, from the root issue's project. */
   gatekeeper?: Gatekeeper | null;
+  /** False when the root issue is closed: never offer to start its flow. */
+  canStart?: boolean;
+  /** The requirement this workbench belongs to, shown above the flow. */
+  requirement?: { title: string; identifier: string } | null;
 }
 
 /**
@@ -161,6 +175,8 @@ export function CollabWorkbench({
   setupIssues = [],
   animate,
   gatekeeper = null,
+  canStart = true,
+  requirement = null,
 }: CollabWorkbenchProps) {
   const reduced = useReducedMotion();
   const moving = animate ?? !reduced;
@@ -183,6 +199,13 @@ export function CollabWorkbench({
   const chainStatuses = Object.fromEntries(
     graph.nodes.filter((node) => node.id.startsWith("step:") || node.id.startsWith("gate:")).map((node) => [node.id, node.status]),
   );
+  const lockedKeys = new Set<string>();
+  for (const item of graph.chain) {
+    if (chainStatuses[`${item.kind}:${item.id}`] !== "not_started") continue;
+    if (item.kind === "gate" || !isStepUnlocked(state.config, item.id, snapshot.facts.approvedGates)) {
+      lockedKeys.add(`${item.kind}:${item.id}`);
+    }
+  }
   const NoticeIcon = state.notice ? NOTICE_ICON[state.notice.tone] : null;
   const leader = network.nodes.find((node) => node.kind === "leader" && node.squadId);
   const primary = primaryActionFor({
@@ -196,13 +219,28 @@ export function CollabWorkbench({
     lockedSteps: state.lockedSteps,
     hasDraft: state.draft !== null,
     gatekeeper,
+    canStart,
   });
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4 p-4 sm:p-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-heading text-title">{COLLAB_COPY.page.title}</h2>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        {requirement ? (
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="text-caption font-medium text-muted-foreground">{COLLAB_COPY.page.title}</p>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h1 className="min-w-0 break-words font-heading text-title">{requirement.title}</h1>
+              <span className="rounded-md border px-1.5 py-0.5 font-mono text-caption text-muted-foreground">
+                {requirement.identifier}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <h2 className="font-heading text-title">{COLLAB_COPY.page.title}</h2>
+        )}
       </header>
+
+      {primary ? <PrimaryActionBar action={primary} dispatch={dispatch} /> : null}
 
       {state.notice && NoticeIcon ? (
         <div
@@ -227,22 +265,14 @@ export function CollabWorkbench({
         </div>
       ) : null}
 
-      {primary ? <PrimaryActionBar action={primary} dispatch={dispatch} /> : null}
-
-      <Card className="gap-4 py-4 shadow-none">
-        <CardHeader>
-          <CardTitle className="font-heading text-title-sm">{COLLAB_COPY.chain.title}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <StepChain
-            chain={graph.chain}
-            statuses={chainStatuses}
-            currentId={graph.current?.slice("step:".length) ?? null}
-            selectedId={selectedStepId}
-            onSelect={(id) => dispatch({ type: "select", selection: { kind: "step", id } })}
-          />
-        </CardContent>
-      </Card>
+      <StepChain
+        chain={graph.chain}
+        statuses={chainStatuses}
+        currentId={primary?.focusId ?? null}
+        lockedKeys={lockedKeys}
+        selectedId={selectedStepId}
+        onSelect={(id) => dispatch({ type: "select", selection: { kind: "step", id } })}
+      />
 
       <div className="grid min-w-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section className="min-w-0" aria-label={COLLAB_COPY.page.requiredWork}>
