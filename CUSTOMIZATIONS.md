@@ -571,9 +571,14 @@ using an OpenAI-compatible planner configured by `OMAC_PLANNER_BASE_URL`,
 clearly labeled deterministic local baseline planner. Blueprints carry open
 questions and glossary/ADR conflicts; blocking questions or unresolved blocking
 conflicts prevent dispatch in both the console and `/api/wish/dispatch` (HTTP
-400). The planner receives bounded contents of uploaded text/Markdown
-attachments under `.omac/attachments` plus bounded `GLOSSARY.md` and
-`docs/adr/*.md` excerpts; repo-path attachments stay path-only. Child issues
+400). `/api/wish/plan` also accepts an optional bounded `requirementContext`
+(the requirement issue/PRD projection); the model planner receives it as a fact
+source, and the local baseline planner maps its open questions into
+`blueprint.openQuestions`. Dispatched contracts persist the blueprint's
+`openQuestions` and `conflicts` for cockpit read-back. The planner receives
+bounded contents of uploaded text/Markdown attachments under
+`.omac/attachments` plus bounded `GLOSSARY.md` and `docs/adr/*.md` excerpts;
+repo-path attachments stay path-only. Child issues
 attach to a parent Epic when the dispatch request supplies `parentIssueId` or
 the bridge sets `MULTICA_PARENT_ISSUE_ID`; the bridge resolves the reference to
 an issue UUID before creating issues with `parent_issue_id`.
@@ -598,3 +603,141 @@ Seams in upstream files:
 | `apps/desktop/src/renderer/src/routes.tsx`, `apps/desktop/src/renderer/src/routes.test.ts` | `omac` child route renders `OmacConsolePage`; regression test covers the path and its tab subject | Low. Thin route adapter over the custom package. |
 | `apps/desktop/package.json` | workspace dependency on `@multica/custom-omac` | Low. Dependency registration only. |
 | `apps/desktop/src/renderer/src/globals.css` | Tailwind `@source` entry for the custom package | Low. Style scanning only. |
+
+## packages/custom-requirements/cockpit (CUST-14, dual-cabin cockpit)
+
+P0/P1 of the dual-cabin model: one workspace page at `/{slug}/cockpit` with a
+five-stage rail (调研 / 分析 / 研发 / 发布 / 复盘), a per-browser cabin
+preference (业务需求舱 / 研发蓝图舱, not an account role — the workspace member
+model has no such split), and a header badge pairing the selected requirement's
+Spec state with the latest linked blueprint version. No new table, backend
+route or migration: the cockpit composes two existing read models.
+
+- Business cabin: the delivery-control requirement projection
+  (`useDeliveryRequirements` → `Requirement`) as a flat table. The projection
+  gained additive `issueId` (issue UUID) and `statusKey` (raw workflow column
+  key) fields so stage mapping and contract matching do not depend on edited
+  status names; row click selects a requirement, the action opens the existing
+  collaboration workbench via the navigation adapter. Each row also shows an
+  aggregated progress percentage from child issue slices plus the linked
+  contracts' contract tasks (`stage === "merge"` counts as done; no unit shows
+  `—`).
+- Requirement detail: selecting a row opens `RequirementDetail` beside the
+  table. It reads the requirement's issue via `issueDetailOptions`, resolves
+  the first `mention://doc/…` PRD link via `firstDocMention` +
+  `docDetailOptions`, and builds the bounded `OmacRequirementContext`
+  (`cockpit/requirement-context.ts`, `use-requirement-context.ts`) used both to
+  seed the planner (the issue's `开放问题` section becomes
+  `requirementContext.openQuestions` and enters the blueprint's blocked
+  questions) and to display linked contract `openQuestions`/`conflicts`. The
+  panel reuses existing issue comments (`issueTimelineOptions` +
+  `useCreateComment`) for cross-role annotations, with per-comment “写回
+  Issue” / “写回 PRD” actions that append the comment under a managed `##
+  采纳的批注` section through `useUpdateIssue` (`description_base`) or
+  `useUpdateDoc` (`baseRevision`) and are idempotent on retry.
+- Engineering cabin: `OmacWorkspace` (extracted from `OmacConsolePage` in
+  `packages/custom-omac`) over the shared `useOmacBridgeState` hook, so the
+  cockpit owns contract state for the version badge and the embedded Wish
+  Studio / five-stage board swap in without the console page header. Selecting
+  a requirement prefills Wish Studio's existing `parentIssueId` field with the
+  issue UUID, passes the requirement context into every `/api/wish/plan`
+  request, and the chip names the linked requirement.
+- Association key: the existing `ContractRecord.parentIssueId` (the contract's
+  parent Epic), matched case-insensitively against either the requirement
+  identifier or the issue UUID. Blueprint version = the latest linked
+  contract's `version` (newest `createdAt`); Spec version is the requirement's
+  existing Spec status label (`missing/draft/clarifying/finalized`), since no
+  numeric Spec version exists in the data yet.
+- Five-stage mapping: `cockpit/five-stage.ts` is the single mapping from
+  unified workflow columns (plus the retired `dev_*` keys) onto the five
+  stages, with status-name and projection-group fallbacks. The existing
+  delivery console keeps its own four-phase rail untouched in this step.
+- `FIVE_STAGE_BY_STATUS` covers the 22 unified columns and legacy dev keys;
+  change it with `server/internal/custom/unifiedpipeline` / `devpipeline`.
+- `packages/custom-requirements` now depends on `@multica/custom-omac` (a
+  custom→custom workspace dependency; `custom-omac` does not import
+  `custom-requirements`, so the graph stays acyclic).
+- Cabin preference is stored under `multica:cockpit:view` through
+  `@multica/core/platform`'s `defaultStorage`; `?view=` / `?req=` deep-link the
+  cabin and selected requirement and are mirrored back on change with
+  `navigation.replace`.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/core/paths/paths.ts` | `cockpit()` workspace path builder | Low. Path registration only. |
+| `packages/core/paths/route-icons.ts` | `cockpit` in `NavLabelKey`, `WorkspacePageKey` and `WORKSPACE_PAGES` (reusing the `Workflow` icon) | Low. Registry entries only. |
+| `packages/core/paths/spaces.ts` | `cockpit: "work"` mapping so the Work panel renders on the route | Low. Space mapping only. |
+| `packages/core/diagnostics/diagnostic-context.ts` | `cockpit` workspace route pattern | Low. Diagnostic route registration only. |
+| `packages/views/search/use-root-model.ts` | `cockpit` search keywords (`cockpit`, `cabin`, `dual`, `双舱`, `协同台`, `业务需求舱`, `研发蓝图舱`) | Low. Search aliases only. |
+| `packages/views/layout/panels/work-panel.tsx` | top-level cockpit `PanelLink` after OMAC, with `isPathWithin` | Low. Thin nav adapter; no custom logic. |
+| `packages/views/layout/panels/work-panel.test.tsx` | cockpit sidebar href and active-state regression tests | Low. Test only. |
+| `packages/views/locales/*/layout.json` | `nav.cockpit` in all 9 locales | Low. Locale registration only; parity test enforced. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/cockpit/page.tsx` | one-line route re-export of `CockpitPage` from `@multica/custom-requirements/cockpit` | Low. Thin adapter only. |
+| `apps/desktop/src/renderer/src/routes.tsx`, `apps/desktop/src/renderer/src/routes.test.ts` | `cockpit` child route renders `CockpitPage`; regression test covers the path and its tab subject | Low. Thin route adapter over the custom package. |
+| `apps/desktop/src/renderer/src/globals.css` | Tailwind `@source` entry for `packages/custom-requirements` | Low. Style scanning only. |
+
+No other upstream seam was added: `OmacConsolePage` keeps its route and header
+and now delegates to `OmacWorkspace`; `WishStudio` gained only optional
+`initialParentIssueId` / `requirementContext` props, and `custom-omac` exports
+the shared `useOmacBridgeState` hook, `OmacWorkspace`, and the
+`OmacRequirementContext` / `RequirementQuestion` types for the cockpit.
+
+### P2: orchestration, change circuit breaker, multimodal probe, dual archive, evidence cards
+
+All P2 behavior stays inside `packages/custom-omac`, `packages/custom-requirements`
+and the existing `server/internal/custom/unifiedpipeline` package; no new
+upstream file or database table/migration was added.
+
+- **Wave swimlanes and drag/drop orchestration.** `blueprint-graph-layout.ts`
+  derives one-based dependency waves (`BlueprintGraphWave`) from the same DAG
+  layers; `blueprint-dag.tsx` renders wave lanes and lets a task node be dragged
+  onto another task to add a prerequisite dependency. `addTaskDependency` /
+  `dependencyCycleIfAdded` in `model.ts` reject unknown, duplicate, full or
+  cyclic connections; `blueprint-editor.tsx` reports rejection as an alert.
+- **Requirement change diff and circuit breaker.** `model.ts` adds deterministic
+  `contentFingerprint`, `requirementSnapshot`, `RequirementSnapshot` on
+  blueprints/contracts, `changeAck`, `requirementChangeState` and
+  `affectedContractTasks`. `finalizeWishPlan` carries the snapshot and bumps the
+  blueprint version when it changes; `server/http.ts` persists
+  `sourceRequirement` on dispatch and exposes `POST
+  /api/contracts/requirement/ack`; `bridge-client.ts` exposes
+  `ackRequirementChange`. `workspace.tsx`, `stage-board.tsx` and `task-detail.tsx`
+  show the changed issue/PRD/questions parts, suspend unfinished affected tasks
+  (HITL disabled) and resume only after explicit acknowledgement.
+- **Multimodal material parsing.** `server/attachment-parser.ts` extracts bounded
+  text operators from raw/FlateDecode PDF streams and reads PNG/JPEG/WebP header
+  dimensions. `server/planner.ts` sends `attachmentMaterials` (PDF text, image
+  metadata, parse status) alongside `attachmentContents`; the prompt states that
+  images have no extracted text and empty/unsupported materials must not be
+  fabricated.
+- **Repository impact probe.** `server/repo-probe.ts` performs a bounded
+  workspace scan (file/byte/term/hit limits, binary skip) exposed at
+  `POST /api/repo/probe` and through `OmacBridge.probeRepo`; `impact-probe.tsx`
+  is mounted in Wish Studio and lists hits, lines and affected services.
+- **Dual-confirmation, dual-artifact archive.** `archive-model.ts` adds
+  `archiveConfirmations` (business: explicit marker or G8/G9; engineering:
+  explicit marker or `archive_confirm`) and `buildDualArchiveDocs` producing
+  separate business and engineering documents, with `ready` true only when both
+  confirmations are signed. `server/internal/custom/unifiedpipeline/archive-model.go`
+  mirrors the model; `archive.go` writes both docs in one transaction when dual
+  confirmed and keeps the legacy single-doc path otherwise.
+- **Video / sandbox evidence cards.** `evidence.ts` extracts and classifies
+  http(s) URLs from acceptance evidence; `task-detail.tsx` renders video/sandbox/
+  external links as cards with accessible labels.
+- **Business-cabin delivery evidence.** `cockpit/model.ts`
+  (`requirementDeliveryEvidence`) aggregates accepted task evidence from linked
+  contracts through the `@multica/custom-omac/evidence` export;
+  `requirement-detail.tsx` renders video/sandbox/link cards, the business
+  acceptance handoff to the existing collaboration workbench, and the
+  spec-changed banner driven by `requirementChangeSummary` against the live
+  requirement context. `cockpit-page.tsx` shows the matching header pill and
+  passes the live context and workbench navigation to the detail panel.
+- **Retro dual-sign archive panel.** `retro-archive.tsx` renders the merged
+  business-knowledge and engineering-practice panels when the selected
+  requirement is in the retro stage, derives both signatures from root issue
+  gate markers (`archiveConfirmations`), and records each side by posting the
+  existing `/note` `pipeline:gate` marker comment (`dualConfirmationComment`)
+  through the issue comment API. No new database table, migration or upstream
+  seam was added for these cockpit integrations.

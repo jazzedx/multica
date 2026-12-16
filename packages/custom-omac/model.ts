@@ -61,12 +61,84 @@ export const glossaryConflictSchema = z.object({
 });
 export type GlossaryConflict = z.infer<typeof glossaryConflictSchema>;
 
+export const requirementQuestionSchema = z.object({
+  question: z.string().trim().min(1).max(1000),
+  blocking: z.boolean().default(true),
+});
+export type RequirementQuestion = z.infer<typeof requirementQuestionSchema>;
+
+/**
+ * The requirement issue/PRD input the cockpit hands to the planner. Kept
+ * bounded because it travels through the bridge and into the planner prompt.
+ */
+export const requirementContextSchema = z.object({
+  id: z.string().trim().min(1).max(200),
+  issueId: z.string().trim().min(1).max(200).optional(),
+  title: z.string().trim().min(1).max(500),
+  issueContent: z.string().max(20_000).default(""),
+  prdDocId: z.string().trim().min(1).max(200).optional(),
+  prdTitle: z.string().trim().min(1).max(500).optional(),
+  prdContent: z.string().max(50_000).default(""),
+  openQuestions: z.array(requirementQuestionSchema).max(30).default([]),
+});
+export type OmacRequirementContext = z.infer<typeof requirementContextSchema>;
+
+function hash32(value: string, seed: number): string {
+  let hash = seed >>> 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+/** Deterministic, bounded content fingerprint shared by browser and bridge. */
+export function contentFingerprint(value: string): string {
+  return `${hash32(value, 0x811c9dc5)}${hash32(`reverse:${value}`, 0x9e3779b9)}`;
+}
+
+export const requirementSnapshotSchema = z.object({
+  id: z.string().trim().min(1).max(200),
+  issueId: z.string().trim().min(1).max(200).optional(),
+  title: z.string().trim().min(1).max(500),
+  prdDocId: z.string().trim().min(1).max(200).optional(),
+  issueHash: z.string().min(1).max(64),
+  prdHash: z.string().min(1).max(64),
+  questionsHash: z.string().min(1).max(64),
+  fingerprint: z.string().min(1).max(128),
+});
+export type RequirementSnapshot = z.infer<typeof requirementSnapshotSchema>;
+
+/** The requirement state a blueprint/contract was planned against. */
+export function requirementSnapshot(context: OmacRequirementContext): RequirementSnapshot {
+  const issueHash = contentFingerprint(context.issueContent);
+  const prdHash = contentFingerprint(context.prdContent);
+  const questions = context.openQuestions
+    .map((question) => `${question.blocking ? "1" : "0"}:${question.question.trim()}`)
+    .sort()
+    .join("\n");
+  const questionsHash = contentFingerprint(questions);
+  return {
+    id: context.id,
+    ...(context.issueId ? { issueId: context.issueId } : {}),
+    title: context.title,
+    ...(context.prdDocId ? { prdDocId: context.prdDocId } : {}),
+    issueHash,
+    prdHash,
+    questionsHash,
+    fingerprint: contentFingerprint(
+      [context.id, issueHash, prdHash, context.prdDocId ?? "", questionsHash].join("|"),
+    ),
+  };
+}
+
 export const blueprintSchema = z.object({
   version: z.number().int().min(1),
   wish: z.string().trim().min(1).max(20_000),
   attachments: z.array(attachmentSchema).max(30),
   openQuestions: z.array(openQuestionSchema).max(30).default([]),
   conflicts: z.array(glossaryConflictSchema).max(30).default([]),
+  sourceRequirement: requirementSnapshotSchema.optional(),
   tasks: z.array(blueprintTaskSchema).min(1).max(100),
 });
 export type WishBlueprint = z.infer<typeof blueprintSchema>;
@@ -200,6 +272,28 @@ export function parseBlueprint(input: unknown): WishBlueprint {
   return blueprint;
 }
 
+export function requirementOpenQuestions(
+  context: OmacRequirementContext | null | undefined,
+): OpenQuestion[] {
+  const seen = new Set<string>();
+  const questions: OpenQuestion[] = [];
+  for (const entry of context?.openQuestions ?? []) {
+    const text = entry.question.trim();
+    const key = text.toLowerCase();
+    if (!text || seen.has(key)) continue;
+    seen.add(key);
+    questions.push({
+      id: `Q-${questions.length + 1}`,
+      question: text,
+      blocking: entry.blocking,
+      assumption: "",
+      owner: "",
+    });
+    if (questions.length >= 30) break;
+  }
+  return questions;
+}
+
 export function createEmptyTask(sequence: number): BlueprintTask {
   return {
     id: `TASK-${sequence}`,
@@ -213,13 +307,14 @@ export function createEmptyTask(sequence: number): BlueprintTask {
 export function createDraftBlueprint(
   wish: string,
   attachments: OmacAttachment[] = [],
+  openQuestions: OpenQuestion[] = [],
 ): WishBlueprint {
   const title = wish.trim().replace(/\s+/g, " ").slice(0, 80);
   return {
     version: 1,
     wish: wish.trim(),
     attachments,
-    openQuestions: [],
+    openQuestions,
     conflicts: [],
     tasks: [
       {
@@ -257,6 +352,7 @@ export const wishPlanRequestSchema = z.object({
   feedback: z.string().trim().min(1).max(20_000).optional(),
   attachments: z.array(attachmentSchema).max(30),
   history: z.array(wishHistoryMessageSchema).max(100),
+  requirementContext: requirementContextSchema.optional(),
 }).superRefine((value, ctx) => {
   if (!value.blueprint) return;
   for (const message of validateBlueprintTasks(value.blueprint.tasks)) {
@@ -306,6 +402,54 @@ function normalizedTask(task: BlueprintTask): string {
   });
 }
 
+/** True when adding depId as a prerequisite of taskId would form a cycle. */
+export function dependencyCycleIfAdded(
+  tasks: BlueprintTask[],
+  taskId: string,
+  depId: string,
+): boolean {
+  if (taskId === depId) return true;
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  if (!byId.has(taskId) || !byId.has(depId)) return true;
+  const stack = [depId];
+  const seen = new Set<string>();
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (current === taskId) return true;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    for (const dep of byId.get(current)?.deps ?? []) stack.push(dep);
+  }
+  return false;
+}
+
+/**
+ * Returns next tasks with depId added as prerequisite of taskId, or null when
+ * the connection is invalid (unknown task, duplicate, full, or cyclic).
+ */
+export function addTaskDependency(
+  tasks: BlueprintTask[],
+  taskId: string,
+  depId: string,
+): BlueprintTask[] | null {
+  const task = tasks.find((candidate) => candidate.id === taskId);
+  if (!task || !tasks.some((candidate) => candidate.id === depId)) return null;
+  if (task.deps.includes(depId) || task.deps.length >= 30) return null;
+  if (dependencyCycleIfAdded(tasks, taskId, depId)) return null;
+  return tasks.map((candidate) =>
+    candidate.id === taskId ? { ...candidate, deps: [...candidate.deps, depId] } : candidate,
+  );
+}
+
+/** Tasks still in flight when a requirement change suspends the contract. */
+export function affectedContractTasks(
+  contract: Pick<ContractRecord, "tasks">,
+): string[] {
+  return contract.tasks
+    .filter((task) => task.stage !== "merge")
+    .map((task) => task.id);
+}
+
 export function diffBlueprintTasks(
   previous: BlueprintTask[] | null,
   next: BlueprintTask[],
@@ -349,12 +493,19 @@ export function finalizeWishPlan(
     attachments: request.attachments,
     openQuestions: draft.blueprint.openQuestions,
     conflicts: draft.blueprint.conflicts,
+    ...(draft.blueprint.sourceRequirement
+      ? { sourceRequirement: draft.blueprint.sourceRequirement }
+      : {}),
     tasks: draft.blueprint.tasks,
   });
   const previous = request.blueprint;
+  const sourceRequirement = request.requirementContext
+    ? requirementSnapshot(request.requirementContext)
+    : previous?.sourceRequirement ?? validated.sourceRequirement;
   const changes = diffBlueprintTasks(previous?.tasks ?? null, validated.tasks);
   const changed = changes.added.length + changes.updated.length + changes.removed.length > 0
-    || !sameBlueprintExtras(previous, validated);
+    || !sameBlueprintExtras(previous, validated)
+    || JSON.stringify(previous?.sourceRequirement ?? null) !== JSON.stringify(sourceRequirement ?? null);
   const version = previous
     ? changed ? previous.version + 1 : previous.version
     : 1;
@@ -365,6 +516,7 @@ export function finalizeWishPlan(
       attachments: request.attachments,
       openQuestions: validated.openQuestions,
       conflicts: validated.conflicts,
+      ...(sourceRequirement ? { sourceRequirement } : {}),
       tasks: validated.tasks,
     },
     reply: draft.reply,
@@ -406,12 +558,22 @@ export const contractTaskSchema = blueprintTaskSchema.omit({ acceptance: true })
   acceptance: z.array(acceptanceCriterionSchema),
   logs: z.array(logEntrySchema).max(1000),
 });
+export const contractChangeAckSchema = z.object({
+  fingerprint: z.string().trim().min(1).max(128),
+  acknowledgedAt: z.number(),
+});
+export type ContractChangeAck = z.infer<typeof contractChangeAckSchema>;
+
 export const contractRecordSchema = z.object({
   id: z.string().min(1),
   version: z.number().int().min(1),
   wish: z.string(),
   parentIssueId: z.string().trim().min(1).max(200).optional(),
   attachments: z.array(attachmentSchema),
+  openQuestions: z.array(openQuestionSchema).max(30).optional(),
+  conflicts: z.array(glossaryConflictSchema).max(30).optional(),
+  sourceRequirement: requirementSnapshotSchema.optional(),
+  changeAck: contractChangeAckSchema.optional(),
   createdAt: z.number(),
   contractPath: z.string(),
   execution: z.enum(["not_configured", "started", "exited", "failed"]),
@@ -432,6 +594,82 @@ export const healthSchema = z.object({
   executor: z.boolean(),
 });
 export const uploadResultSchema = z.object({ attachment: uploadAttachmentSchema });
+
+export const repoProbeMatchSchema = z.object({
+  line: z.number().int().positive(),
+  text: z.string().max(400),
+});
+export const repoProbeHitSchema = z.object({
+  path: z.string().min(1),
+  score: z.number().min(0),
+  matches: z.array(repoProbeMatchSchema).max(8),
+});
+export const repoProbeResultSchema = z.object({
+  terms: z.array(z.string()).max(30),
+  scannedFiles: z.number().int().nonnegative(),
+  truncated: z.boolean(),
+  services: z.array(z.string()).max(30),
+  hits: z.array(repoProbeHitSchema).max(30),
+});
+export const repoProbeRequestSchema = z.object({
+  terms: z.array(z.string().trim().min(1).max(200)).max(30),
+});
+export type RepoProbeMatch = z.infer<typeof repoProbeMatchSchema>;
+export type RepoProbeHit = z.infer<typeof repoProbeHitSchema>;
+export type RepoProbeResult = z.infer<typeof repoProbeResultSchema>;
+
+export const contractChangeAckRequestSchema = z.object({
+  contractId: z.string().trim().min(1).max(200),
+  fingerprint: z.string().trim().min(1).max(128),
+});
+export const contractResultSchema = z.object({ contract: contractRecordSchema });
+
+export interface RequirementChangeState {
+  contractId: string;
+  requirementId: string;
+  currentFingerprint: string;
+  sourceFingerprint: string;
+  issueChanged: boolean;
+  prdChanged: boolean;
+  questionsChanged: boolean;
+  changed: boolean;
+  acknowledged: boolean;
+  affectedTaskIds: string[];
+  suspended: boolean;
+}
+
+/** Compares a contract's captured requirement snapshot with the live context. */
+export function requirementChangeState(
+  contract: Pick<ContractRecord, "id" | "sourceRequirement" | "changeAck" | "tasks">,
+  context: OmacRequirementContext | null | undefined,
+): RequirementChangeState | null {
+  const source = contract.sourceRequirement;
+  if (!source || !context) return null;
+  const sameRequirement = source.id === context.id
+    || Boolean(source.issueId && context.issueId && source.issueId === context.issueId);
+  if (!sameRequirement) return null;
+  const current = requirementSnapshot(context);
+  const issueChanged = current.issueHash !== source.issueHash;
+  const prdChanged = current.prdHash !== source.prdHash
+    || (current.prdDocId ?? "") !== (source.prdDocId ?? "");
+  const questionsChanged = current.questionsHash !== source.questionsHash;
+  const changed = issueChanged || prdChanged || questionsChanged;
+  const acknowledged = contract.changeAck?.fingerprint === current.fingerprint;
+  const affectedTaskIds = affectedContractTasks(contract);
+  return {
+    contractId: contract.id,
+    requirementId: source.id,
+    currentFingerprint: current.fingerprint,
+    sourceFingerprint: source.fingerprint,
+    issueChanged,
+    prdChanged,
+    questionsChanged,
+    changed,
+    acknowledged,
+    affectedTaskIds,
+    suspended: changed && !acknowledged && affectedTaskIds.length > 0,
+  };
+}
 
 export type AcceptanceCriterion = z.infer<typeof acceptanceCriterionSchema>;
 export type ContractTask = z.infer<typeof contractTaskSchema>;

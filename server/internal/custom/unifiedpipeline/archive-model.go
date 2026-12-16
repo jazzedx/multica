@@ -66,10 +66,48 @@ type StepArtifact struct {
 
 // ArchiveDocInput is everything the archive doc is built from.
 type ArchiveDocInput struct {
-	Tree          ArchiveRequirementTree
-	Artifacts     []StepArtifact
-	ApprovedGates []string
-	PRDContent    string
+	Tree              ArchiveRequirementTree
+	Artifacts         []StepArtifact
+	ApprovedGates     []string
+	PRDContent        string
+	BusinessNotes     []string
+	EngineeringRules  []string
+}
+
+// Explicit dual-confirmation marker keys; G8/G9 and archive_confirm remain compatible signals.
+const (
+	ArchiveBusinessConfirmGate    = "archive_confirm_business"
+	ArchiveEngineeringConfirmGate = "archive_confirm_engineering"
+)
+
+// ArchiveConfirmations is the dual-confirmation state of one archive.
+type ArchiveConfirmations struct {
+	Business    bool
+	Engineering bool
+	Complete    bool
+}
+
+// ReadArchiveConfirmations mirrors archiveConfirmations in archive-model.ts.
+func ReadArchiveConfirmations(approvedGates []string) ArchiveConfirmations {
+	approved := make(map[string]bool, len(approvedGates))
+	for _, gate := range approvedGates {
+		approved[gate] = true
+	}
+	business := approved[ArchiveBusinessConfirmGate] || approved["gate_8"] || approved["gate_9"]
+	engineering := approved[ArchiveEngineeringConfirmGate] || approved["archive_confirm"]
+	return ArchiveConfirmations{
+		Business:    business,
+		Engineering: engineering,
+		Complete:    business && engineering,
+	}
+}
+
+// DualArchiveDocs is the dual-confirmation, dual-artifact archive result.
+type DualArchiveDocs struct {
+	Confirmations ArchiveConfirmations
+	Ready         bool
+	Business      ArchiveDoc
+	Engineering   ArchiveDoc
 }
 
 // ArchiveFolderDestination is a logical folder landing spot; the writer
@@ -305,6 +343,104 @@ func coverageSection(input ArchiveDocInput) []string {
 		}
 	}
 	return lines
+}
+
+func confirmationSection(confirmations ArchiveConfirmations) []string {
+	yes := func(value bool) string {
+		if value {
+			return "已签"
+		}
+		return "未签"
+	}
+	complete := "未完成"
+	if confirmations.Complete {
+		complete = "已完成"
+	}
+	return []string{
+		"- 业务确认：" + yes(confirmations.Business),
+		"- 工程确认：" + yes(confirmations.Engineering),
+		"- 双确认状态：" + complete,
+	}
+}
+
+func archiveIssueStatusLabel(issue ArchiveIssue) string {
+	if issue.StatusCategory == "done" || issue.Status == "done" {
+		return "已完成"
+	}
+	if issue.Status == "" {
+		return "未完成"
+	}
+	return issue.Status
+}
+
+func taskSection(tasks []ArchiveIssue) []string {
+	if len(tasks) == 0 {
+		return []string{"暂无实现任务。"}
+	}
+	lines := []string{"| 任务 | 状态 |", "| --- | --- |"}
+	for _, task := range tasks {
+		lines = append(lines, "| "+issueMention(task.Identifier)+" "+task.Title+" | "+archiveIssueStatusLabel(task)+" |")
+	}
+	return lines
+}
+
+func listSection(items []string, empty string) []string {
+	if len(items) == 0 {
+		return []string{empty}
+	}
+	lines := make([]string, 0, len(items))
+	for _, item := range items {
+		lines = append(lines, "- "+item)
+	}
+	return lines
+}
+
+// BuildDualArchiveDocs mirrors buildDualArchiveDocs in archive-model.ts.
+func BuildDualArchiveDocs(input ArchiveDocInput, folder ArchiveFolderDestination) DualArchiveDocs {
+	confirmations := ReadArchiveConfirmations(input.ApprovedGates)
+	root := input.Tree.Root
+	businessTitle := root.Title + " 业务知识归档"
+	engineeringTitle := root.Title + " 工程实践归档"
+	businessLines := []string{
+		"# " + businessTitle,
+		"",
+		"- 需求项：" + issueMention(root.Identifier),
+		"",
+		"## 一、双确认",
+		"",
+	}
+	businessLines = append(businessLines, confirmationSection(confirmations)...)
+	businessLines = append(businessLines, "", "## 二、业务说明", "")
+	businessLines = append(businessLines, listSection(input.BusinessNotes, "暂无业务说明。")...)
+	businessLines = append(businessLines, "", "## 三、需求覆盖情况", "")
+	businessLines = append(businessLines, coverageSection(input)...)
+	businessLines = append(businessLines, "", "## 四、阶段产物", "")
+	businessLines = append(businessLines, artifactSection(input.Artifacts)...)
+	businessLines = append(businessLines, "")
+	engineeringLines := []string{
+		"# " + engineeringTitle,
+		"",
+		"- 需求项：" + issueMention(root.Identifier),
+		"",
+		"## 一、双确认",
+		"",
+	}
+	engineeringLines = append(engineeringLines, confirmationSection(confirmations)...)
+	engineeringLines = append(engineeringLines, "", "## 二、实现任务清单", "")
+	engineeringLines = append(engineeringLines, taskSection(input.Tree.Tasks)...)
+	engineeringLines = append(engineeringLines, "", "## 三、工程规则与实践", "")
+	engineeringLines = append(engineeringLines, listSection(input.EngineeringRules, "暂无工程规则。")...)
+	engineeringLines = append(engineeringLines, "", "## 四、门禁签字记录", "")
+	engineeringLines = append(engineeringLines, gateSection(input.ApprovedGates)...)
+	engineeringLines = append(engineeringLines, "", "## 五、阶段产物", "")
+	engineeringLines = append(engineeringLines, artifactSection(input.Artifacts)...)
+	engineeringLines = append(engineeringLines, "")
+	return DualArchiveDocs{
+		Confirmations: confirmations,
+		Ready:         confirmations.Complete,
+		Business:      ArchiveDoc{Title: businessTitle, Content: strings.Join(businessLines, "\n"), Folder: folder},
+		Engineering:   ArchiveDoc{Title: engineeringTitle, Content: strings.Join(engineeringLines, "\n"), Folder: folder},
+	}
 }
 
 // BuildArchiveDoc mirrors packages/custom-requirements/pipeline/archive-model.ts.

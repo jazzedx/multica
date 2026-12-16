@@ -1097,6 +1097,9 @@ importers:
       '@multica/core':
         specifier: workspace:*
         version: link:../core
+      '@multica/custom-omac':
+        specifier: workspace:*
+        version: link:../custom-omac
       '@multica/ui':
         specifier: workspace:*
         version: link:../ui

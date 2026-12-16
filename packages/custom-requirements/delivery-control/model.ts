@@ -51,8 +51,12 @@ export interface RequirementProjectionContext {
 
 export interface Requirement {
   id: string;
+  /** Underlying issue UUID; the stable key a blueprint contract links back to. */
+  issueId?: string;
   title: string;
   group: RequirementGroupId;
+  /** Raw workflow status key when the projection still has it. */
+  statusKey?: string;
   status: string;
   priority: RequirementPriority;
   /** Whether the Epic body is a finalized spec, still clarifying, draft or absent. */
@@ -280,8 +284,10 @@ export function requirementFromIssue(
   }
   return {
     id: issue.identifier || issue.id,
+    issueId: issue.id,
     title: issue.title,
     group: requirementGroupOf(issue),
+    statusKey: issue.status,
     status: statusName || issue.status,
     priority: requirementPriorityOf(issue.priority),
     specStatus: specStatusOf(issue, questions),

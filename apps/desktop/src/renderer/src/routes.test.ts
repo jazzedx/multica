@@ -36,6 +36,11 @@ describe("appRoutes titles", () => {
     expect(parseTabSubject("/acme/omac").kind).not.toBe("unknown");
   });
 
+  it("exposes the dual-cabin cockpit at the cockpit path", () => {
+    expect(workspacePaths).toContain("cockpit");
+    expect(parseTabSubject("/acme/cockpit").kind).not.toBe("unknown");
+  });
+
   it("finds the workspace routes", () => {
     expect(workspacePaths.length).toBeGreaterThan(20);
   });

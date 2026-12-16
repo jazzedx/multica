@@ -1,13 +1,19 @@
 import { z } from "zod";
 import {
   bridgeStateSchema,
+  contractChangeAckRequestSchema,
+  contractResultSchema,
   dispatchResultSchema,
   repoFilesSchema,
+  repoProbeRequestSchema,
+  repoProbeResultSchema,
   uploadResultSchema,
   wishPlanRequestSchema,
   wishPlanResultSchema,
   type BridgeState,
+  type ContractRecord,
   type DispatchResult,
+  type RepoProbeResult,
   type UploadResult,
   type WishBlueprint,
   type WishPlanRequest,
@@ -17,7 +23,7 @@ import { OMAC_COPY } from "./copy";
 
 export const DEFAULT_OMAC_BRIDGE_URL = "http://127.0.0.1:4399";
 export const OMAC_HTTP_TIMEOUT_MS = 8_000;
-export const OMAC_PLAN_TIMEOUT_MS = 40_000;
+export const OMAC_PLAN_TIMEOUT_MS = 120_000;
 export const OMAC_BRIDGE_TOKEN_HEADER = "x-omac-bridge-token";
 
 const socketMessageSchema = z.object({
@@ -34,6 +40,8 @@ export type HitlResult = z.infer<typeof hitlResultSchema>;
 export interface OmacBridge {
   getState(): Promise<BridgeState>;
   getRepoFiles(): Promise<string[]>;
+  probeRepo(terms: string[]): Promise<RepoProbeResult>;
+  ackRequirementChange(contractId: string, fingerprint: string): Promise<ContractRecord>;
   planWish(request: WishPlanRequest): Promise<WishPlanResult>;
   dispatch(blueprint: WishBlueprint, parentIssueId?: string): Promise<DispatchResult>;
   injectHitl(contractId: string, taskId: string, message: string): Promise<HitlResult>;
@@ -88,6 +96,23 @@ export class OmacBridgeClient implements OmacBridge {
   async getRepoFiles(): Promise<string[]> {
     const result = await this.request("/api/repo/files", repoFilesSchema);
     return result.files;
+  }
+
+  probeRepo(terms: string[]): Promise<RepoProbeResult> {
+    const validated = repoProbeRequestSchema.parse({ terms });
+    return this.request("/api/repo/probe", repoProbeResultSchema, {
+      method: "POST",
+      body: JSON.stringify(validated),
+    });
+  }
+
+  async ackRequirementChange(contractId: string, fingerprint: string): Promise<ContractRecord> {
+    const validated = contractChangeAckRequestSchema.parse({ contractId, fingerprint });
+    const result = await this.request("/api/contracts/requirement/ack", contractResultSchema, {
+      method: "POST",
+      body: JSON.stringify(validated),
+    });
+    return result.contract;
   }
 
   planWish(request: WishPlanRequest): Promise<WishPlanResult> {

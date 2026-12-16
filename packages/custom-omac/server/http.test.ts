@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -88,6 +88,35 @@ describe("OMAC HTTP bridge", () => {
     const state = await (await request(baseUrl, "/api/state")).json() as BridgeState;
     const task = state.contracts[0]!.tasks.find((item) => item.id === "TASK-1");
     expect(task?.logs.at(-1)).toMatchObject({ level: "human", line: "Please adjust scope" });
+  });
+
+  it("persists blueprint open questions and conflicts on the dispatched contract", async () => {
+    const { config } = await fixture();
+    const { baseUrl } = await start(config);
+    const blueprint = {
+      ...createDraftBlueprint("澄清需求"),
+      openQuestions: [
+        { id: "Q-1", question: "支付方式？", blocking: false, assumption: "先支持微信", owner: "产品" },
+      ],
+      conflicts: [
+        { id: "C-1", term: "订单", conflict: "与 GLOSSARY 不一致", blocking: false, resolution: "采用新定义" },
+      ],
+    };
+    const response = await request(baseUrl, "/api/wish/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blueprint }),
+    });
+    expect(response.status).toBe(200);
+    const result = await response.json() as DispatchResult;
+    expect(result.contract.openQuestions).toEqual(blueprint.openQuestions);
+    expect(result.contract.conflicts).toEqual(blueprint.conflicts);
+
+    const state = await (await request(baseUrl, "/api/state")).json() as BridgeState;
+    expect(state.contracts[0]).toMatchObject({
+      openQuestions: blueprint.openQuestions,
+      conflicts: blueprint.conflicts,
+    });
   });
 
   it("plans and refreshes local baseline blueprints without saving a contract", async () => {
@@ -352,6 +381,76 @@ describe("OMAC HTTP bridge", () => {
     });
     expect(rejected.status).toBe(415);
     expect(await rejected.json()).toHaveProperty("error");
+  });
+
+  it("persists the requirement snapshot, acknowledges changes, and serves repository probes", async () => {
+    const { root, config } = await fixture();
+    await writeFile(path.join(root, "feature.ts"), "export const 导出字段 = 1;\n", "utf8");
+    const { baseUrl } = await start(config);
+    const blueprint = {
+      ...createDraftBlueprint("需求变更"),
+      sourceRequirement: {
+        id: "REQ-1",
+        issueId: "issue-1",
+        title: "导出报表",
+        issueHash: "a",
+        prdHash: "b",
+        questionsHash: "c",
+        fingerprint: "a:b:c",
+      },
+    };
+    const dispatch = await request(baseUrl, "/api/wish/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blueprint }),
+    });
+    expect(dispatch.status).toBe(200);
+    const dispatched = await dispatch.json() as DispatchResult;
+    expect(dispatched.contract.sourceRequirement).toEqual(blueprint.sourceRequirement);
+
+    const ack = await request(baseUrl, "/api/contracts/requirement/ack", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contractId: dispatched.contract.id, fingerprint: "new-fingerprint" }),
+    });
+    expect(ack.status).toBe(200);
+    const acked = await ack.json() as { contract: ContractRecord };
+    expect(acked.contract.changeAck?.fingerprint).toBe("new-fingerprint");
+    expect(acked.contract.changeAck?.acknowledgedAt).toBeGreaterThan(0);
+
+    const missingAck = await request(baseUrl, "/api/contracts/requirement/ack", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contractId: "missing", fingerprint: "x" }),
+    });
+    expect(missingAck.status).toBe(404);
+
+    const noRequirement = await request(baseUrl, "/api/wish/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blueprint: createDraftBlueprint("无需求快照") }),
+    });
+    const plain = await noRequirement.json() as DispatchResult;
+    const rejectedAck = await request(baseUrl, "/api/contracts/requirement/ack", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contractId: plain.contract.id, fingerprint: "x" }),
+    });
+    expect(rejectedAck.status).toBe(400);
+
+    const probe = await request(baseUrl, "/api/repo/probe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ terms: ["导出字段"] }),
+    });
+    expect(probe.status).toBe(200);
+    expect(await probe.json()).toMatchObject({
+      terms: ["导出字段"],
+      scannedFiles: 1,
+      truncated: false,
+      services: ["feature.ts"],
+      hits: [{ path: "feature.ts", score: 1, matches: [{ line: 1, text: "export const 导出字段 = 1;" }] }],
+    });
   });
 
   it("rejects non-loopback origins and reports unconfigured refresh as a real error", async () => {

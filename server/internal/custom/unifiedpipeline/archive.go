@@ -341,12 +341,17 @@ func ArchiveOnTerminal(ctx context.Context, starter Transactor, in ArchiveInput)
 		return false, fmt.Errorf("list archive comments: %w", err)
 	}
 	gates, artifacts := readArchiveMarkers(comments)
-	doc := BuildArchiveDoc(ArchiveDocInput{
+	archiveInput := ArchiveDocInput{
 		Tree:          tree,
 		Artifacts:     artifacts,
 		ApprovedGates: gates,
 		PRDContent:    prdContent(ctx, store, in.WorkspaceID, in.Issue, artifacts),
-	}, dest)
+	}
+	docs := []ArchiveDoc{BuildArchiveDoc(archiveInput, dest)}
+	if ReadArchiveConfirmations(gates).Complete {
+		dual := BuildDualArchiveDocs(archiveInput, dest)
+		docs = []ArchiveDoc{dual.Business, dual.Engineering}
+	}
 
 	if err := store.LockDocTree(ctx, in.WorkspaceID); err != nil {
 		return false, fmt.Errorf("lock doc tree: %w", err)
@@ -355,52 +360,64 @@ func ArchiveOnTerminal(ctx context.Context, starter Transactor, in ArchiveInput)
 	if err != nil {
 		return false, err
 	}
-	docs, err := store.ListDocs(ctx, in.WorkspaceID)
+	existingDocs, err := store.ListDocs(ctx, in.WorkspaceID)
 	if err != nil {
 		return false, fmt.Errorf("list docs: %w", err)
 	}
-	for _, existing := range docs {
-		if existing.FolderID == folderID && existing.Title == doc.Title {
-			if err := tx.Commit(ctx); err != nil {
-				return false, fmt.Errorf("commit archive skip: %w", err)
-			}
-			committed = true
-			return false, nil
+	existingTitles := make(map[string]bool, len(existingDocs))
+	for _, existing := range existingDocs {
+		if existing.FolderID == folderID {
+			existingTitles[existing.Title] = true
 		}
+	}
+	pending := make([]ArchiveDoc, 0, len(docs))
+	for _, doc := range docs {
+		if !existingTitles[doc.Title] {
+			pending = append(pending, doc)
+		}
+	}
+	if len(pending) == 0 {
+		if err := tx.Commit(ctx); err != nil {
+			return false, fmt.Errorf("commit archive skip: %w", err)
+		}
+		committed = true
+		return false, nil
 	}
 
 	authorID := util.UUIDToString(in.AuthorID)
-	created, err := store.CreateDoc(ctx, db.CreateDocParams{
-		WorkspaceID: in.WorkspaceID,
-		FolderID:    folderID,
-		Title:       doc.Title,
-		Content:     doc.Content,
-		AuthorType:  in.AuthorType,
-		AuthorID:    in.AuthorID,
-	})
-	if err != nil {
-		return false, fmt.Errorf("create archive doc: %w", err)
-	}
-	if _, err := store.InsertDocVersion(ctx, db.InsertDocVersionParams{
-		DocID:        created.ID,
-		WorkspaceID:  in.WorkspaceID,
-		Number:       1,
-		Title:        created.Title,
-		Content:      created.Content,
-		AuthorType:   in.AuthorType,
-		AuthorID:     in.AuthorID,
-		Action:       "create",
-		IssueID:      in.Issue.ID,
-		Contributors: archiveContributorsJSON(in.AuthorType, authorID),
-	}); err != nil {
-		return false, fmt.Errorf("create archive doc version: %w", err)
-	}
-	if err := store.InsertDocRevision(ctx, db.InsertDocRevisionParams{
-		DocID:    created.ID,
-		Revision: created.Revision,
-		Content:  created.Content,
-	}); err != nil {
-		return false, fmt.Errorf("create archive doc revision: %w", err)
+	for _, doc := range pending {
+		created, err := store.CreateDoc(ctx, db.CreateDocParams{
+			WorkspaceID: in.WorkspaceID,
+			FolderID:    folderID,
+			Title:       doc.Title,
+			Content:     doc.Content,
+			AuthorType:  in.AuthorType,
+			AuthorID:    in.AuthorID,
+		})
+		if err != nil {
+			return false, fmt.Errorf("create archive doc: %w", err)
+		}
+		if _, err := store.InsertDocVersion(ctx, db.InsertDocVersionParams{
+			DocID:        created.ID,
+			WorkspaceID:  in.WorkspaceID,
+			Number:       1,
+			Title:        created.Title,
+			Content:      created.Content,
+			AuthorType:   in.AuthorType,
+			AuthorID:     in.AuthorID,
+			Action:       "create",
+			IssueID:      in.Issue.ID,
+			Contributors: archiveContributorsJSON(in.AuthorType, authorID),
+		}); err != nil {
+			return false, fmt.Errorf("create archive doc version: %w", err)
+		}
+		if err := store.InsertDocRevision(ctx, db.InsertDocRevisionParams{
+			DocID:    created.ID,
+			Revision: created.Revision,
+			Content:  created.Content,
+		}); err != nil {
+			return false, fmt.Errorf("create archive doc revision: %w", err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, fmt.Errorf("commit archive doc: %w", err)

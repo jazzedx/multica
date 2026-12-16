@@ -75,5 +75,6 @@ html[lang="zh-TW"] {
 @source "../../../../../packages/core/**/*.{ts,tsx}";
 @source "../../../../../packages/views/**/*.{ts,tsx}";
 @source "../../../../../packages/custom-omac/**/*.{ts,tsx}";
+@source "../../../../../packages/custom-requirements/**/*.{ts,tsx}";
 @source "../../../../../packages/ee/**/*.{ts,tsx}";
 @source "./**/*.tsx";

@@ -121,6 +121,9 @@ function workspaceScoped(slug: string) {
     // importing the custom package; the nav and the route share this path.
     delivery: () => `${ws}/delivery`,
     omac: () => `${ws}/omac`,
+    // Dual-cabin cockpit entry (fork): the business and engineering cabins
+    // over the delivery projection and the omac bridge.
+    cockpit: () => `${ws}/cockpit`,
     runtimes: () => `${ws}/runtimes`,
     runtimeDetail: (id: string) => `${ws}/runtimes/${encode(id)}`,
     runtimeSettings: (machineId: string, runtimeId: string) =>

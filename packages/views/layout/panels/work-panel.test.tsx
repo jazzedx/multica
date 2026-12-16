@@ -386,6 +386,25 @@ describe("WorkPanel OMAC entry", () => {
   });
 });
 
+describe("WorkPanel cockpit entry", () => {
+  it("offers a top-level dual-cabin cockpit link", () => {
+    renderPanel("/acme/my-issues", [], [PROJECT]);
+
+    const entry = screen.getByRole("link", { name: "Dual-cabin cockpit" });
+    expect(entry).toHaveAttribute("href", "/acme/cockpit");
+    expect(entry).not.toHaveAttribute("aria-current");
+  });
+
+  it("lights the cockpit entry on its route", () => {
+    renderPanel("/acme/cockpit", [], [PROJECT]);
+
+    expect(screen.getByRole("link", { name: "Dual-cabin cockpit" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+});
+
 describe("WorkPanel Inbox highlight", () => {
   const inInbox = () => document.querySelector('[data-sidebar-list="inbox"]') as HTMLElement;
   const inMyIssues = () => document.querySelector('[data-sidebar-list="builtin:my_work"]') as HTMLElement;

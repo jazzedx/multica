@@ -186,3 +186,88 @@ func TestBuildArchiveDocReportsIncompleteTreeAndUncoveredCriteria(t *testing.T) 
 		}
 	}
 }
+
+func TestReadArchiveConfirmations(t *testing.T) {
+	businessOnly := ReadArchiveConfirmations([]string{"gate_8"})
+	if !businessOnly.Business || businessOnly.Engineering || businessOnly.Complete {
+		t.Fatalf("business only confirmations = %+v", businessOnly)
+	}
+	engineeringOnly := ReadArchiveConfirmations([]string{"archive_confirm"})
+	if engineeringOnly.Business || !engineeringOnly.Engineering || engineeringOnly.Complete {
+		t.Fatalf("engineering only confirmations = %+v", engineeringOnly)
+	}
+	both := ReadArchiveConfirmations([]string{"gate_9", "archive_confirm"})
+	if !both.Business || !both.Engineering || !both.Complete {
+		t.Fatalf("dual confirmations = %+v", both)
+	}
+	explicit := ReadArchiveConfirmations([]string{ArchiveBusinessConfirmGate, ArchiveEngineeringConfirmGate})
+	if !explicit.Complete {
+		t.Fatalf("explicit confirmations = %+v", explicit)
+	}
+}
+
+func TestBuildDualArchiveDocsSeparatesArtifacts(t *testing.T) {
+	root := archiveIssue("root-1", "MUL-100", "导出报表", "", "done")
+	tree := ArchiveRequirementTree{
+		Root: root,
+		Features: []ArchiveIssue{
+			archiveIssue("f-1", "MUL-101", "报表配置", root.ID, "backlog"),
+		},
+		Requirements: []ArchiveIssue{
+			archiveIssue("r-1", "MUL-111", "选择字段", "f-1", "backlog"),
+		},
+		Tasks: []ArchiveIssue{
+			archiveIssue("t-1", "MUL-201", "字段选择器", "r-1", "done"),
+		},
+	}
+	input := ArchiveDocInput{
+		Tree:             tree,
+		BusinessNotes:    []string{"业务术语：导出任务"},
+		EngineeringRules: []string{"复用字段选择组件"},
+		ApprovedGates:    []string{"gate_8", "archive_confirm"},
+		PRDContent:       "## 验收标准\n- [x] 支持选择字段 [MUL-111](mention://issue/MUL-111)",
+	}
+	folder := ArchiveFolderDestination{ParentTitle: "需求池", Title: "知识沉淀"}
+
+	notReady := BuildDualArchiveDocs(ArchiveDocInput{
+		Tree:          tree,
+		ApprovedGates: []string{"archive_confirm"},
+	}, folder)
+	if notReady.Ready {
+		t.Fatal("single confirmation must not be ready")
+	}
+
+	got := BuildDualArchiveDocs(input, folder)
+	if !got.Ready || !got.Confirmations.Complete {
+		t.Fatalf("dual confirmations not complete: %+v", got.Confirmations)
+	}
+	if got.Business.Title != "导出报表 业务知识归档" || got.Engineering.Title != "导出报表 工程实践归档" {
+		t.Fatalf("dual titles = %q / %q", got.Business.Title, got.Engineering.Title)
+	}
+	for _, want := range []string{
+		"## 二、业务说明",
+		"- 业务术语：导出任务",
+		"- 验收标准：共 1 条，已覆盖 1 条，未覆盖 0 条",
+		"- 双确认状态：已完成",
+	} {
+		if !strings.Contains(got.Business.Content, want) {
+			t.Fatalf("business archive missing %q\n%s", want, got.Business.Content)
+		}
+	}
+	if strings.Contains(got.Business.Content, "复用字段选择组件") {
+		t.Fatalf("engineering rule leaked into business archive:/n%s", got.Business.Content)
+	}
+	for _, want := range []string{
+		"## 二、实现任务清单",
+		"| [MUL-201](mention://issue/MUL-201) 字段选择器 | 已完成 |",
+		"- 复用字段选择组件",
+		"- 双确认状态：已完成",
+	} {
+		if !strings.Contains(got.Engineering.Content, want) {
+			t.Fatalf("engineering archive missing %q\n%s", want, got.Engineering.Content)
+		}
+	}
+	if strings.Contains(got.Engineering.Content, "业务术语：导出任务") {
+		t.Fatalf("business note leaked into engineering archive:/n%s", got.Engineering.Content)
+	}
+}

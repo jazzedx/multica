@@ -10,9 +10,19 @@ export interface BlueprintGraphNode {
   id: string;
   task: BlueprintTask;
   column: number;
+  /** One-based dependency wave: tasks with no prerequisites are wave 1. */
+  wave: number;
   row: number;
   x: number;
   y: number;
+}
+
+export interface BlueprintGraphWave {
+  wave: number;
+  column: number;
+  x: number;
+  width: number;
+  taskIds: string[];
 }
 
 export interface BlueprintGraphEdge {
@@ -24,6 +34,7 @@ export interface BlueprintGraphEdge {
 export interface BlueprintGraphLayout {
   nodes: BlueprintGraphNode[];
   edges: BlueprintGraphEdge[];
+  waves: BlueprintGraphWave[];
   width: number;
   height: number;
   hasCycle: boolean;
@@ -164,10 +175,22 @@ export function layoutBlueprintGraph(tasks: BlueprintTask[]): BlueprintGraphLayo
         id: task.id,
         task,
         column,
+        wave: column + 1,
         row,
         x: PADDING + column * (BLUEPRINT_NODE_WIDTH + HORIZONTAL_GAP),
         y: PADDING + row * (BLUEPRINT_NODE_HEIGHT + VERTICAL_GAP),
       });
+    });
+  }
+  const waves: BlueprintGraphWave[] = [];
+  for (let column = 0; column < columnCount; column++) {
+    const x = Math.max(0, PADDING + column * (BLUEPRINT_NODE_WIDTH + HORIZONTAL_GAP) - HORIZONTAL_GAP / 2);
+    waves.push({
+      wave: column + 1,
+      column,
+      x,
+      width: Math.min(width - x, BLUEPRINT_NODE_WIDTH + HORIZONTAL_GAP),
+      taskIds: (columns.get(column) ?? []).map((task) => task.id),
     });
   }
 
@@ -186,5 +209,5 @@ export function layoutBlueprintGraph(tasks: BlueprintTask[]): BlueprintGraphLayo
     }
   }
 
-  return { nodes, edges, width, height, hasCycle };
+  return { nodes, edges, waves, width, height, hasCycle };
 }

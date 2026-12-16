@@ -7,19 +7,24 @@ import {
   createDraftBlueprint,
   diffBlueprintTasks,
   parseBlueprint,
+  requirementOpenQuestions,
   type OmacAttachment,
   type WishBlueprint,
   type WishPlanRequest,
 } from "../model.ts";
 import type { BridgeConfig } from "./config.ts";
+import { extractPdfText, imageDimensions } from "./attachment-parser.ts";
 
 export const DEFAULT_PLANNER_TIMEOUT_MS = 30_000;
 const MAX_REPAIR_ATTEMPTS = 2;
 const MAX_UPLOAD_CONTEXT_BYTES = 64 * 1024;
+const MAX_MATERIAL_BYTES = 2 * 1024 * 1024;
+const MAX_PDF_TEXT_CHARS = 32 * 1024;
 const MAX_DOMAIN_DOC_BYTES = 16 * 1024;
 const MAX_DOMAIN_DOCS = 20;
 const MAX_DOMAIN_CONTEXT_BYTES = 64 * 1024;
 const TEXT_ATTACHMENT_MIME_TYPES = new Set(["text/plain", "text/markdown"]);
+const IMAGE_ATTACHMENT_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 export interface AttachmentContext {
   name: string;
@@ -27,6 +32,19 @@ export interface AttachmentContext {
   mimeType: string;
   content: string;
   truncated: boolean;
+}
+
+/** Parse summary for every uploaded material, including non-text formats. */
+export interface AttachmentMaterial {
+  name: string;
+  path: string;
+  mimeType: string;
+  kind: "text" | "pdf" | "image";
+  status: "parsed" | "metadata_only" | "empty" | "unsupported";
+  truncated: boolean;
+  content?: string;
+  width?: number;
+  height?: number;
 }
 
 export interface DomainDocContext {
@@ -75,7 +93,9 @@ const PLANNER_SYSTEM_PROMPT = `你是 OMAC 交付控制台的任务拆解规划�
 11. openQuestions 记录尚未明确且影响实现或验收的问题，每项为 {"id":"Q-1","question":"问题","blocking":true,"assumption":"默认假设","owner":"拍板人"}。只有在缺少用户决策就无法安全继续时才令 blocking=true；非阻塞问题必须给出可采用的 assumption。openQuestions 为空时返回 []。多轮更新时保留未解决问题的既有 ID；本轮反馈已回答的问题改为 blocking=false 并补充 assumption，或直接移除；新增问题 ID 使用现有最大序号加 1。
 12. conflicts 对照 domainDocs（GLOSSARY.md 与 docs/adr）和需求描述检查术语或架构决策冲突，每项为 {"id":"C-1","term":"术语","conflict":"冲突说明","blocking":true,"resolution":"处理结论"}。没有证据时返回 []，不要编造冲突。blocking=true 且尚未解决的冲突必须让 resolution 保持空字符串；本轮反馈给出处理结论时填写 resolution，或把 blocking 改为 false；已有冲突保留既有 ID，新增冲突 ID 使用现有最大序号加 1。
 13. attachmentContents 是已上传文本/Markdown 附件的有界正文（可能被截断）；truncated=true 时不要猜测被截断部分。没有提供正文的附件不要臆测内容。
-14. domainDocs 是仓库中 GLOSSARY.md 与 docs/adr 的有界摘录，可能为空；仅作为术语和架构决策依据，不要编造未提供的文档内容。`;
+14. domainDocs 是仓库中 GLOSSARY.md 与 docs/adr 的有界摘录，可能为空；仅作为术语和架构决策依据，不要编造未提供的文档内容。
+15. requirementContext 是业务需求 Issue/PRD 的结构化输入（可能为 null）：包含需求标识 id、标题 title、Issue 正文 issueContent、PRD 文档 prdDocId/prdTitle/prdContent 以及需求已经列出的 openQuestions。提供时必须把它作为需求事实来源，结合 wish 与 feedback 拆解任务；issueContent 与 prdContent 不一致时在 reply 中指出，并把需要业务拍板的问题写入 openQuestions。requirementContext.openQuestions 中尚未解决的问题必须映射进 blueprint.openQuestions（保留 blocking，问题文本沿用），新问题的 ID 从现有最大序号加 1。
+16. attachmentMaterials 汇总每个上传材料的解析状态：kind=text 的正文字段在 attachmentContents；kind=pdf 且 status=parsed 时 content 为从 PDF 文本流提取的有界正文（truncated=true 时不要猜测被截断部分）；kind=image 的 status=metadata_only 只提供 width/height 像素尺寸，没有图像文字内容；status=empty 或 unsupported 表示未提取到可用内容，不要编造其内容。`;
 
 const plannerDraftSchema = z.object({
   blueprint: blueprintSchema,
@@ -154,6 +174,82 @@ async function collectAttachmentContents(
   return contents;
 }
 
+async function readBoundedBytes(
+  filePath: string,
+  maxBytes: number,
+): Promise<{ bytes: Buffer; truncated: boolean } | null> {
+  try {
+    const stat = await lstat(filePath);
+    if (stat.isSymbolicLink() || !stat.isFile()) return null;
+    const handle = await open(filePath, "r");
+    try {
+      const buffer = Buffer.alloc(Math.min(maxBytes, stat.size));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      return {
+        bytes: buffer.subarray(0, bytesRead),
+        truncated: stat.size > bytesRead,
+      };
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+async function collectAttachmentMaterials(
+  attachments: OmacAttachment[],
+  config: BridgeConfig,
+): Promise<AttachmentMaterial[]> {
+  const uploadRoot = path.resolve(config.omacDir, "attachments");
+  const materials: AttachmentMaterial[] = [];
+  for (const attachment of attachments) {
+    if (attachment.kind !== "upload") continue;
+    const isText = TEXT_ATTACHMENT_MIME_TYPES.has(attachment.mimeType);
+    const isPdf = attachment.mimeType === "application/pdf";
+    const isImage = IMAGE_ATTACHMENT_MIME_TYPES.has(attachment.mimeType);
+    if (!isText && !isPdf && !isImage) continue;
+    const resolved = path.resolve(config.workspaceDir, attachment.path);
+    if (!isInsideDirectory(uploadRoot, resolved)) continue;
+    const file = await readBoundedBytes(resolved, MAX_MATERIAL_BYTES);
+    if (!file) continue;
+    const base = {
+      name: attachment.name,
+      path: attachment.path,
+      mimeType: attachment.mimeType,
+    };
+    if (isText) {
+      materials.push({
+        ...base,
+        kind: "text",
+        status: "parsed",
+        truncated: file.truncated,
+      });
+      continue;
+    }
+    if (isPdf) {
+      const extracted = extractPdfText(file.bytes, MAX_PDF_TEXT_CHARS);
+      materials.push({
+        ...base,
+        kind: "pdf",
+        status: extracted.content ? "parsed" : "empty",
+        truncated: extracted.truncated || file.truncated,
+        ...(extracted.content ? { content: extracted.content } : {}),
+      });
+      continue;
+    }
+    const dimensions = imageDimensions(file.bytes, attachment.mimeType);
+    materials.push({
+      ...base,
+      kind: "image",
+      status: dimensions ? "metadata_only" : "unsupported",
+      truncated: file.truncated,
+      ...(dimensions ? { width: dimensions.width, height: dimensions.height } : {}),
+    });
+  }
+  return materials;
+}
+
 async function collectDomainDocs(config: BridgeConfig): Promise<DomainDocContext[]> {
   const root = path.resolve(config.workspaceDir);
   const candidates: string[] = ["GLOSSARY.md"];
@@ -190,8 +286,9 @@ async function collectDomainDocs(config: BridgeConfig): Promise<DomainDocContext
 }
 
 async function plannerUserPayload(input: WishPlanRequest, config: BridgeConfig): Promise<string> {
-  const [attachmentContents, domainDocs] = await Promise.all([
+  const [attachmentContents, attachmentMaterials, domainDocs] = await Promise.all([
     collectAttachmentContents(input.attachments, config),
+    collectAttachmentMaterials(input.attachments, config),
     collectDomainDocs(config),
   ]);
   return JSON.stringify({
@@ -200,7 +297,9 @@ async function plannerUserPayload(input: WishPlanRequest, config: BridgeConfig):
     blueprint: input.blueprint,
     attachments: input.attachments,
     attachmentContents,
+    attachmentMaterials,
     domainDocs,
+    requirementContext: input.requirementContext ?? null,
     history: input.history,
   });
 }
@@ -330,7 +429,11 @@ export class OpenAiCompatibleWishPlanner implements WishPlanner {
 export class LocalWishPlanner implements WishPlanner {
   async plan(input: WishPlanRequest): Promise<WishPlanDraft> {
     if (!input.blueprint || input.blueprint.tasks.length === 0) {
-      const blueprint = createDraftBlueprint(input.wish, input.attachments);
+      const blueprint = createDraftBlueprint(
+        input.wish,
+        input.attachments,
+        requirementOpenQuestions(input.requirementContext),
+      );
       return {
         blueprint,
         reply: `未配置拆解模型，已按本地基线生成 ${blueprint.tasks.length} 个任务。`,

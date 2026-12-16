@@ -47,6 +47,7 @@ const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
   devPipeline: ["dev", "pipeline", "cockpit", "研发", "流水线", "驾驶舱"],
   workbench: ["nine", "station", "workbench", "九工位", "工作台", "门禁"],
   omac: ["omac", "oh-my-multica", "wish", "blueprint", "许愿", "蓝图"],
+  cockpit: ["cockpit", "cabin", "dual", "business-cabin", "engineering-cabin", "双舱", "协同台", "业务需求舱", "研发蓝图舱"],
   projects: ["projects", "kanban", "项目"],
   autopilots: ["autopilot", "autopilots", "automation", "schedule", "cron", "webhook", "自动化", "定时"],
   agents: ["agents", "bots", "ai", "智能体"],

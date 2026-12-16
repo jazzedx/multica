@@ -8,6 +8,7 @@ import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Input } from "@multica/ui/components/ui/input";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import {
+  addTaskDependency,
   createEmptyTask,
   roleSchema,
   type BlueprintTask,
@@ -56,6 +57,18 @@ export function BlueprintEditor({ blueprint, disabled = false, onChange }: Bluep
   );
   const selectedTask = blueprint.tasks.find((task) => task.id === selectedTaskId)
     ?? blueprint.tasks[0];
+  const [connectError, setConnectError] = useState<string | null>(null);
+
+  const connectTasks = (taskId: string, depId: string) => {
+    const nextTasks = addTaskDependency(blueprint.tasks, taskId, depId);
+    if (!nextTasks) {
+      setConnectError(OMAC_COPY.connectFailed);
+      return;
+    }
+    setConnectError(null);
+    setSelectedTaskId(taskId);
+    onChange({ ...blueprint, tasks: nextTasks });
+  };
 
   const updateTask = (id: string, patch: Partial<BlueprintTask>) => {
     onChange({
@@ -162,7 +175,14 @@ export function BlueprintEditor({ blueprint, disabled = false, onChange }: Bluep
         tasks={blueprint.tasks}
         selectedId={selectedTask?.id ?? null}
         onSelect={setSelectedTaskId}
+        onConnect={connectTasks}
+        disabled={disabled}
       />
+      {connectError ? (
+        <p role="alert" className="rounded-lg bg-destructive/10 p-2 text-label text-destructive">
+          {connectError}
+        </p>
+      ) : null}
 
       {selectedTask ? (
         <article

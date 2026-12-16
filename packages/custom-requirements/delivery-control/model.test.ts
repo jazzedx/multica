@@ -127,8 +127,10 @@ describe("delivery control model", () => {
       ),
     ).toEqual({
       id: "REQ-0241",
+      issueId: "issue-1",
       title: "跨端消息已读同步",
       group: "ai",
+      statusKey: "station_1",
       status: "需求调研",
       priority: "期望",
       specStatus: "missing",

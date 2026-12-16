@@ -12,6 +12,7 @@ import {
   parseBlueprint,
   type DispatchResult,
   type OmacAttachment,
+  type OmacRequirementContext,
   type PlannerKind,
   type WishBlueprint,
   type WishHistoryMessage,
@@ -19,6 +20,7 @@ import {
 } from "./model";
 import { OMAC_COPY } from "./copy";
 import { BlueprintEditor } from "./blueprint-editor";
+import { ImpactProbe } from "./impact-probe";
 
 interface StudioMessage {
   id: number;
@@ -36,13 +38,22 @@ interface UndoSnapshot {
 interface WishStudioProps {
   bridge: OmacBridge;
   onDispatched: (result: DispatchResult) => void;
+  /** Prefills the parent Epic so a blueprint started from a requirement links back to it. */
+  initialParentIssueId?: string;
+  /** Requirement issue/PRD input that seeds the planner's blueprint. */
+  requirementContext?: OmacRequirementContext | null;
 }
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : OMAC_COPY.unknownError;
 }
 
-export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
+export function WishStudio({
+  bridge,
+  onDispatched,
+  initialParentIssueId,
+  requirementContext = null,
+}: WishStudioProps) {
   const [messages, setMessages] = useState<StudioMessage[]>([]);
   const [blueprint, setBlueprint] = useState<WishBlueprint | null>(null);
   const [history, setHistory] = useState<WishHistoryMessage[]>([]);
@@ -63,7 +74,7 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
   const [fileFilter, setFileFilter] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [parentIssueId, setParentIssueId] = useState("");
+  const [parentIssueId, setParentIssueId] = useState(initialParentIssueId ?? "");
   const nextMessageId = useRef(1);
   const uploadInput = useRef<HTMLInputElement>(null);
   const requestSequence = useRef(0);
@@ -72,6 +83,15 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
   useEffect(() => () => {
     requestSequence.current += 1;
   }, []);
+
+  useEffect(() => {
+    if (initialParentIssueId !== undefined) setParentIssueId(initialParentIssueId.trim());
+  }, [initialParentIssueId]);
+
+  useEffect(() => {
+    if (!requirementContext || blueprint) return;
+    setInput((current) => (current.trim() ? current : requirementContext.title));
+  }, [requirementContext, blueprint]);
 
   const visibleFiles = useMemo(() => {
     const query = fileFilter.trim().toLocaleLowerCase();
@@ -146,6 +166,7 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
       ...(blueprint ? { feedback: value } : {}),
       attachments,
       history,
+      ...(requirementContext ? { requirementContext } : {}),
     };
     appendMessage("user", value);
     setInput("");
@@ -259,6 +280,24 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
             <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <p>{OMAC_COPY.draftNotice}</p>
           </div>
+          {requirementContext ? (
+            <div className="mt-3 rounded-lg border bg-background p-3 text-label">
+              <div className="font-medium">{OMAC_COPY.requirementContextTitle}</div>
+              <p className="mt-1 break-words text-body">
+                {OMAC_COPY.requirementContextSummary(requirementContext.id, requirementContext.title)}
+              </p>
+              <p className="mt-1 text-caption text-muted-foreground">
+                {requirementContext.prdTitle
+                  ? OMAC_COPY.requirementPrdAttached(requirementContext.prdTitle)
+                  : OMAC_COPY.requirementPrdMissing}
+              </p>
+              {requirementContext.openQuestions.length > 0 ? (
+                <p className="mt-1 text-caption text-muted-foreground">
+                  {OMAC_COPY.requirementQuestionsImported(requirementContext.openQuestions.length)}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <div role="log" aria-live="polite" className="min-h-32 flex-1 space-y-3 overflow-y-auto p-4">
@@ -416,6 +455,11 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
               </p>
             ) : null}
             <BlueprintEditor blueprint={blueprint} disabled={busy} onChange={setBlueprint} />
+            <ImpactProbe
+              bridge={bridge}
+              defaultTerms={requirementContext?.title ?? ""}
+              disabled={busy}
+            />
             <div className="sticky bottom-0 mt-4 border-t bg-background pt-4">
               <label className="mb-3 grid gap-1.5 text-label font-medium">
                 <span>{OMAC_COPY.parentIssueLabel}</span>

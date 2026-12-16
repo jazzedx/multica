@@ -21,6 +21,7 @@
 
     "workbench": "통합 개발 파이프라인",
     "omac": "OMAC",
+    "cockpit": "듀얼 캐빈",
     "docs": "문서"
   },
   "tab": {

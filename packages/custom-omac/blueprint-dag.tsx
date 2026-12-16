@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useState } from "react";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
@@ -16,12 +16,29 @@ interface BlueprintDagProps {
   tasks: BlueprintTask[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** Drag task onto another task to make the dragged task depend on it. */
+  onConnect?: (taskId: string, depId: string) => void;
+  disabled?: boolean;
 }
 
-export function BlueprintDag({ tasks, selectedId, onSelect }: BlueprintDagProps) {
+export function BlueprintDag({
+  tasks,
+  selectedId,
+  onSelect,
+  onConnect,
+  disabled = false,
+}: BlueprintDagProps) {
   const instanceId = useId();
   const markerId = `omac-blueprint-arrow-${instanceId.replace(/:/g, "")}`;
   const layout = layoutBlueprintGraph(tasks);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const canConnect = Boolean(onConnect) && !disabled;
+
+  const endDrag = () => {
+    setDraggingId(null);
+    setDropTargetId(null);
+  };
 
   return (
     <div className="flex flex-col gap-2">
@@ -38,6 +55,19 @@ export function BlueprintDag({ tasks, selectedId, onSelect }: BlueprintDagProps)
           className="relative"
           style={{ width: layout.width, height: layout.height }}
         >
+          {layout.waves.map((wave) => (
+            <div
+              key={wave.wave}
+              data-wave={wave.wave}
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-1 top-1 rounded-xl border border-dashed bg-background/40"
+              style={{ left: wave.x, width: wave.width }}
+            >
+              <span className="absolute left-2 top-1 text-caption font-medium text-muted-foreground">
+                {OMAC_COPY.waveLane(wave.wave, wave.taskIds.length)}
+              </span>
+            </div>
+          ))}
           <svg
             aria-hidden="true"
             width={layout.width}
@@ -74,17 +104,44 @@ export function BlueprintDag({ tasks, selectedId, onSelect }: BlueprintDagProps)
           </svg>
           {layout.nodes.map((node) => {
             const selected = node.id === selectedId;
+            const isDropTarget = dropTargetId === node.id && draggingId !== node.id;
             return (
               <Button
                 key={node.id}
                 type="button"
                 variant="outline"
+                data-task={node.id}
+                data-wave={node.wave}
+                draggable={canConnect}
                 aria-label={OMAC_COPY.selectTask(node.id, node.task.title)}
                 aria-pressed={selected}
                 onClick={() => onSelect(node.id)}
+                onDragStart={(event) => {
+                  if (!canConnect) return;
+                  setDraggingId(node.id);
+                  event.dataTransfer?.setData("text/plain", node.id);
+                  if (event.dataTransfer) event.dataTransfer.effectAllowed = "link";
+                }}
+                onDragOver={(event) => {
+                  if (!canConnect || !draggingId || draggingId === node.id) return;
+                  event.preventDefault();
+                  setDropTargetId(node.id);
+                }}
+                onDragLeave={() => {
+                  if (dropTargetId === node.id) setDropTargetId(null);
+                }}
+                onDrop={(event) => {
+                  if (!canConnect) return;
+                  event.preventDefault();
+                  const source = event.dataTransfer?.getData("text/plain") || draggingId;
+                  if (source && source !== node.id) onConnect?.(source, node.id);
+                  endDrag();
+                }}
+                onDragEnd={endDrag}
                 className={cn(
                   "absolute h-auto w-auto flex-col items-start justify-start gap-1 whitespace-normal rounded-lg p-2.5 text-left shadow-sm",
                   selected && "border-brand bg-brand/10 hover:bg-brand/15",
+                  isDropTarget && "border-brand ring-2 ring-brand/40",
                 )}
                 style={{
                   left: node.x,

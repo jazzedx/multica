@@ -59,6 +59,14 @@ function makeBridge(planWish: OmacBridge["planWish"]): OmacBridge {
   return {
     getState: vi.fn().mockResolvedValue({ contracts: [] }),
     getRepoFiles: vi.fn().mockResolvedValue([]),
+    probeRepo: vi.fn().mockResolvedValue({
+      terms: [],
+      scannedFiles: 0,
+      truncated: false,
+      services: [],
+      hits: [],
+    }),
+    ackRequirementChange: vi.fn(),
     planWish,
     dispatch: vi.fn(),
     injectHitl: vi.fn(),

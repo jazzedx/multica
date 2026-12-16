@@ -43,6 +43,7 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
   workbench: "work",
   delivery: "work",
   omac: "work",
+  cockpit: "work",
   // The workspace overview boards (agent relationships / squads / tasks).
   overview: "boards",
   agents: "team",

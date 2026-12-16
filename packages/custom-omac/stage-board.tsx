@@ -4,12 +4,13 @@ import { AlertTriangle, FileText } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
-import { OMAC_STAGES, type ContractRecord, type ContractTask } from "./model";
+import { OMAC_STAGES, type ContractRecord, type ContractTask, type RequirementChangeState } from "./model";
 import { OMAC_COPY } from "./copy";
 
 interface StageBoardProps {
   contracts: ContractRecord[];
   selectedTaskKey?: string | null;
+  requirementChanges?: Record<string, RequirementChangeState>;
   onOpenTask: (contractId: string, taskId: string) => void;
 }
 
@@ -23,7 +24,12 @@ function executionVariant(execution: ContractRecord["execution"]): "secondary" |
   return "outline";
 }
 
-export function StageBoard({ contracts, selectedTaskKey, onOpenTask }: StageBoardProps) {
+export function StageBoard({
+  contracts,
+  selectedTaskKey,
+  requirementChanges = {},
+  onOpenTask,
+}: StageBoardProps) {
   const totalTasks = contracts.reduce((count, contract) => count + contract.tasks.length, 0);
 
   return (
@@ -38,11 +44,16 @@ export function StageBoard({ contracts, selectedTaskKey, onOpenTask }: StageBoar
 
       {contracts.length > 0 ? (
         <div className="mb-4 grid gap-2">
-          {contracts.map((contract) => (
+          {contracts.map((contract) => {
+            const change = requirementChanges[contract.id];
+            return (
             <section key={contract.id} aria-label={contract.wish} className="rounded-lg border bg-card p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate text-label font-medium">{contract.wish}</span>
+                {change?.suspended ? (
+                  <Badge variant="destructive">{OMAC_COPY.suspendedBadge}</Badge>
+                ) : null}
                 <Badge variant={executionVariant(contract.execution)}>{OMAC_COPY.execution[contract.execution]}</Badge>
                 <Badge variant={contract.sync === "failed" ? "destructive" : "outline"}>{OMAC_COPY.sync[contract.sync]}</Badge>
               </div>
@@ -50,6 +61,15 @@ export function StageBoard({ contracts, selectedTaskKey, onOpenTask }: StageBoar
                 <span className="font-sans">{OMAC_COPY.contractPath}</span>
                 <span>{`: ${contract.contractPath}`}</span>
               </div>
+              {change?.suspended ? (
+                <p role="alert" className="mt-2 flex gap-2 rounded-lg bg-destructive/10 p-2 text-label text-destructive">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {OMAC_COPY.contractSuspendedNotice}
+                    {` ${OMAC_COPY.affectedTasks(change.affectedTaskIds.length)}`}
+                  </span>
+                </p>
+              ) : null}
               {contract.execution === "not_configured" ? (
                 <p role="alert" className="mt-2 flex gap-2 rounded-lg bg-warning/10 p-2 text-label text-warning">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -60,7 +80,8 @@ export function StageBoard({ contracts, selectedTaskKey, onOpenTask }: StageBoar
                 <p role="alert" className="mt-2 text-label text-destructive">{`${OMAC_COPY.syncFailed}：${contract.syncError}`}</p>
               ) : null}
             </section>
-          ))}
+            );
+          })}
         </div>
       ) : null}
 
@@ -90,6 +111,8 @@ export function StageBoard({ contracts, selectedTaskKey, onOpenTask }: StageBoar
                       key={taskKey(contract.id, task.id)}
                       contract={contract}
                       task={task}
+                      suspended={Boolean(requirementChanges[contract.id]?.suspended
+                        && requirementChanges[contract.id]?.affectedTaskIds.includes(task.id))}
                       selected={selectedTaskKey === taskKey(contract.id, task.id)}
                       onOpen={() => onOpenTask(contract.id, task.id)}
                     />
@@ -105,9 +128,10 @@ export function StageBoard({ contracts, selectedTaskKey, onOpenTask }: StageBoar
   );
 }
 
-function TaskCard({ contract, task, selected, onOpen }: {
+function TaskCard({ contract, task, suspended, selected, onOpen }: {
   contract: ContractRecord;
   task: ContractTask;
+  suspended: boolean;
   selected: boolean;
   onOpen: () => void;
 }) {
@@ -122,11 +146,13 @@ function TaskCard({ contract, task, selected, onOpen }: {
       className={cn(
         "h-auto w-full flex-col items-start gap-2 whitespace-normal rounded-lg p-3 text-left shadow-sm",
         selected && "border-brand bg-brand/10 hover:bg-brand/15",
+        suspended && "border-destructive/50",
       )}
     >
       <span className="flex w-full flex-wrap items-center gap-2">
         <Badge variant="outline">{task.id}</Badge>
         <span className="text-caption text-muted-foreground">{task.role}</span>
+        {suspended ? <Badge variant="destructive">{OMAC_COPY.suspendedBadge}</Badge> : null}
       </span>
       <span className="w-full break-words text-label font-medium">{task.title}</span>
       <span className="w-full truncate text-caption text-muted-foreground">{contract.wish}</span>

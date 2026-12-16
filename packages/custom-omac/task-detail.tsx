@@ -6,14 +6,23 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import type { OmacBridge } from "./bridge-client";
-import type { AcceptanceCriterion, BridgeState, ContractRecord, ContractTask } from "./model";
+import type {
+  AcceptanceCriterion,
+  BridgeState,
+  ContractRecord,
+  ContractTask,
+  RequirementChangeState,
+} from "./model";
+import { parseEvidenceLinks } from "./evidence";
 import { OMAC_COPY } from "./copy";
 
 interface TaskDetailProps {
   bridge: OmacBridge;
   contract: ContractRecord;
   task: ContractTask;
+  changeState?: RequirementChangeState | null;
   onState: (state: BridgeState) => void;
+  onContractUpdated?: (contract: ContractRecord) => void;
   onClose: () => void;
 }
 
@@ -27,11 +36,44 @@ function AcceptanceIcon({ status }: { status: AcceptanceCriterion["status"] }) {
   return <CircleDashed className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />;
 }
 
-export function TaskDetail({ bridge, contract, task, onState, onClose }: TaskDetailProps) {
+export function TaskDetail({
+  bridge,
+  contract,
+  task,
+  changeState = null,
+  onState,
+  onContractUpdated,
+  onClose,
+}: TaskDetailProps) {
   const [hitlMessage, setHitlMessage] = useState("");
-  const [pending, setPending] = useState<"hitl" | "refresh" | null>(null);
+  const [pending, setPending] = useState<"hitl" | "refresh" | "ack" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const suspended = Boolean(changeState?.suspended);
+  const taskSuspended = Boolean(suspended && changeState?.affectedTaskIds.includes(task.id));
+  const changedParts: string[] = [];
+  if (changeState?.issueChanged) changedParts.push(OMAC_COPY.requirementIssueChanged);
+  if (changeState?.prdChanged) changedParts.push(OMAC_COPY.requirementPrdChanged);
+  if (changeState?.questionsChanged) changedParts.push(OMAC_COPY.requirementQuestionsChanged);
+
+  const acknowledgeChange = async () => {
+    if (!changeState) return;
+    setPending("ack");
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await bridge.ackRequirementChange(
+        contract.id,
+        changeState.currentFingerprint,
+      );
+      onContractUpdated?.(updated);
+      setNotice(OMAC_COPY.requirementAckSuccess);
+    } catch (cause) {
+      setError(`${OMAC_COPY.requirementAckFailed} ${errorText(cause)}`);
+    } finally {
+      setPending(null);
+    }
+  };
 
   const refresh = async () => {
     setPending("refresh");
@@ -102,6 +144,29 @@ export function TaskDetail({ bridge, contract, task, onState, onClose }: TaskDet
           </div>
         </dl>
 
+        {suspended && changeState ? (
+          <div role="alert" className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-label text-destructive">
+            <p className="font-medium">{OMAC_COPY.requirementChangedTitle}</p>
+            {changedParts.length > 0 ? (
+              <p className="mt-1 break-words">{OMAC_COPY.requirementChangedParts(changedParts)}</p>
+            ) : null}
+            <p className="mt-1">{OMAC_COPY.affectedTasks(changeState.affectedTaskIds.length)}</p>
+            {taskSuspended ? <p className="mt-2">{OMAC_COPY.suspendedTaskNotice}</p> : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-3"
+              disabled={pending !== null}
+              aria-busy={pending === "ack"}
+              onClick={() => void acknowledgeChange()}
+            >
+              {pending === "ack" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
+              {pending === "ack" ? OMAC_COPY.requirementAckBusy : OMAC_COPY.requirementAckAction}
+            </Button>
+          </div>
+        ) : null}
+
         <Button
           type="button"
           variant="outline"
@@ -138,6 +203,33 @@ export function TaskDetail({ bridge, contract, task, onState, onClose }: TaskDet
                     <p className="mt-1 whitespace-pre-wrap break-words text-caption text-muted-foreground">
                       {criterion.evidence || OMAC_COPY.noEvidence}
                     </p>
+                    {criterion.evidence && parseEvidenceLinks(criterion.evidence).length > 0 ? (
+                      <ul className="mt-2 grid gap-1.5">
+                        {parseEvidenceLinks(criterion.evidence).map((link) => (
+                          <li key={link.url} className="flex min-w-0 items-center gap-2 rounded-lg border bg-background p-2">
+                            <Badge
+                              variant={link.kind === "video" ? "secondary" : link.kind === "sandbox" ? "outline" : "outline"}
+                              className="shrink-0"
+                            >
+                              {link.kind === "video"
+                                ? OMAC_COPY.evidenceVideoBadge
+                                : link.kind === "sandbox"
+                                  ? OMAC_COPY.evidenceSandboxBadge
+                                  : OMAC_COPY.evidenceExternalTitle}
+                            </Badge>
+                            <a
+                              href={link.url}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              aria-label={OMAC_COPY.evidenceOpenLink(link.url)}
+                              className="min-w-0 flex-1 truncate text-caption text-info underline underline-offset-2 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                            >
+                              {link.label}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
                   </div>
                 </li>
               ))}
@@ -172,12 +264,17 @@ export function TaskDetail({ bridge, contract, task, onState, onClose }: TaskDet
               <Textarea
                 value={hitlMessage}
                 placeholder={OMAC_COPY.hitlPlaceholder}
-                disabled={pending !== null}
+                disabled={pending !== null || taskSuspended}
                 className="min-h-24 resize-y"
                 onChange={(event) => setHitlMessage(event.target.value)}
               />
             </label>
-            <Button type="submit" className="mt-3 w-full" disabled={pending !== null} aria-busy={pending === "hitl"}>
+            <Button
+              type="submit"
+              className="mt-3 w-full"
+              disabled={pending !== null || taskSuspended}
+              aria-busy={pending === "hitl"}
+            >
               {pending === "hitl" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send aria-hidden="true" />}
               {pending === "hitl" ? OMAC_COPY.hitlSubmitting : OMAC_COPY.hitlSubmit}
             </Button>

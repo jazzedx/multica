@@ -1,7 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Issue } from "@multica/core/types";
-import { buildArchiveDoc } from "./archive-model";
+import {
+  archiveConfirmations,
+  buildArchiveDoc,
+  buildDualArchiveDocs,
+  dualConfirmationComment,
+} from "./archive-model";
 
 function issue(over: Partial<Issue> & Pick<Issue, "id" | "identifier" | "title">): Issue {
   return {
@@ -206,5 +211,90 @@ describe("buildArchiveDoc", () => {
     expect(result.content).toContain("  - MUL-101 还没有二级需求");
     expect(result.content).toContain("未覆盖的验收标准：");
     expect(result.content).toContain("- 支持审计日志");
+  });
+});
+
+describe("dual-confirmation dual-artifact archive", () => {
+  const root = issue({ id: "root-1", identifier: "MUL-100", title: "导出报表" });
+  const input = {
+    tree: {
+      root,
+      features: [issue({ id: "f-1", identifier: "MUL-101", title: "报表配置", parent_issue_id: root.id })],
+      requirements: [issue({ id: "r-1", identifier: "MUL-111", title: "选择字段", parent_issue_id: "f-1" })],
+      tasks: [
+        issue({
+          id: "t-1",
+          identifier: "MUL-201",
+          title: "字段选择器",
+          parent_issue_id: "r-1",
+          status: "done",
+        }),
+      ],
+    },
+    artifacts: [{ step: "station_3", title: "导出报表 PRD", docId: "doc-2", kind: "prd" as const }],
+    businessNotes: ["业务术语：导出任务"],
+    engineeringRules: ["复用字段选择组件"],
+    prdContent: ["## 验收标准", "", "- [x] 支持选择字段 [MUL-111](mention://issue/MUL-111)"].join("\n"),
+  };
+
+  it("derives business and engineering confirmations from explicit or compatible gates", () => {
+    expect(archiveConfirmations(["gate_8"])).toEqual({
+      business: true,
+      engineering: false,
+      complete: false,
+    });
+    expect(archiveConfirmations(["archive_confirm"])).toEqual({
+      business: false,
+      engineering: true,
+      complete: false,
+    });
+    expect(archiveConfirmations(["gate_9", "archive_confirm"])).toEqual({
+      business: true,
+      engineering: true,
+      complete: true,
+    });
+    expect(archiveConfirmations(["archive_confirm_business", "archive_confirm_engineering"]))
+      .toEqual({ business: true, engineering: true, complete: true });
+  });
+
+  it("builds separate business and engineering artifacts and requires both confirmations", () => {
+    const notReady = buildDualArchiveDocs({ ...input, approvedGates: ["archive_confirm"] }, FOLDER);
+    expect(notReady.ready).toBe(false);
+    expect(notReady.business.title).toBe("导出报表 业务知识归档");
+    expect(notReady.engineering.title).toBe("导出报表 工程实践归档");
+    expect(notReady.business.content).toContain("- 业务确认：未签");
+    expect(notReady.engineering.content).toContain("- 工程确认：已签");
+
+    const ready = buildDualArchiveDocs(
+      { ...input, approvedGates: ["gate_8", "archive_confirm"] },
+      FOLDER,
+    );
+    expect(ready.ready).toBe(true);
+    expect(ready.confirmations).toEqual({ business: true, engineering: true, complete: true });
+    expect(ready.business.content).toContain("## 二、业务说明");
+    expect(ready.business.content).toContain("- 业务术语：导出任务");
+    expect(ready.business.content).not.toContain("复用字段选择组件");
+    expect(ready.business.content).toContain("- 验收标准：共 1 条，已覆盖 1 条，未覆盖 0 条");
+    expect(ready.engineering.content).toContain("## 二、实现任务清单");
+    expect(ready.engineering.content).toContain("| [MUL-201](mention://issue/MUL-201) 字段选择器 | 已完成 |");
+    expect(ready.engineering.content).toContain("- 复用字段选择组件");
+    expect(ready.engineering.content).not.toContain("业务术语：导出任务");
+    expect(ready.engineering.content).toContain("- 双确认状态：已完成");
+    expect(ready.business.folder).toEqual(FOLDER);
+    expect(ready.engineering.folder).toEqual(FOLDER);
+  });
+
+  it("formats the root issue confirmation comments with the gate markers the archive reads", () => {
+    expect(dualConfirmationComment("business")).toBe(
+      "/note\n<!-- pipeline:gate gate=archive_confirm_business -->\n\n业务确认归档已通过。",
+    );
+    expect(dualConfirmationComment("engineering")).toBe(
+      "/note\n<!-- pipeline:gate gate=archive_confirm_engineering -->\n\n工程确认归档已通过。",
+    );
+    expect(archiveConfirmations(["archive_confirm_business"])).toEqual({
+      business: true,
+      engineering: false,
+      complete: false,
+    });
   });
 });

@@ -56,6 +56,14 @@ function makeBridge(overrides: Partial<OmacBridge> = {}): OmacBridge {
   return {
     getState: vi.fn().mockResolvedValue({ contracts: [] }),
     getRepoFiles: vi.fn().mockResolvedValue(["src/app.ts"]),
+    probeRepo: vi.fn().mockResolvedValue({
+      terms: [],
+      scannedFiles: 0,
+      truncated: false,
+      services: [],
+      hits: [],
+    }),
+    ackRequirementChange: vi.fn(),
     planWish: vi.fn(async (request: WishPlanRequest) => localPlan(request)),
     dispatch: vi.fn().mockResolvedValue({ contract }),
     injectHitl: vi.fn().mockResolvedValue({ ok: true }),

@@ -132,8 +132,10 @@ describe("useDeliveryRequirements", () => {
     expect(result.current.requirements).toEqual([
       {
         id: "REQ-0241",
+        issueId: "issue-1",
         title: "跨端消息已读同步",
         group: "human",
+        statusKey: "backlog",
         status: "backlog",
         priority: "必达",
         specStatus: "missing",
@@ -144,8 +146,10 @@ describe("useDeliveryRequirements", () => {
       },
       {
         id: "REQ-0235",
+        issueId: "issue-2",
         title: "需求池字段与看板筛选对齐",
         group: "ai",
+        statusKey: "station_1",
         status: "需求调研",
         priority: "期望",
         specStatus: "missing",

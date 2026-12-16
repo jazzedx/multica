@@ -64,6 +64,46 @@ export interface ArchiveFolderDestination {
   title: string;
 }
 
+/** Explicit dual-confirmation marker keys; G8/G9 and archive_confirm remain compatible signals. */
+export const ARCHIVE_BUSINESS_CONFIRM_GATE = "archive_confirm_business";
+export const ARCHIVE_ENGINEERING_CONFIRM_GATE = "archive_confirm_engineering";
+
+export interface ArchiveConfirmations {
+  business: boolean;
+  engineering: boolean;
+  complete: boolean;
+}
+
+/**
+ * Dual confirmation: the business side accepts/releases the requirement
+ * (explicit marker or G8/G9), and engineering confirms the archive
+ * (explicit marker or the existing archive_confirm gate).
+ */
+export function archiveConfirmations(approvedGates: readonly string[]): ArchiveConfirmations {
+  const approved = new Set(approvedGates);
+  const business = approved.has(ARCHIVE_BUSINESS_CONFIRM_GATE)
+    || approved.has("gate_8")
+    || approved.has("gate_9");
+  const engineering = approved.has(ARCHIVE_ENGINEERING_CONFIRM_GATE)
+    || approved.has("archive_confirm");
+  return { business, engineering, complete: business && engineering };
+}
+
+export type ArchiveConfirmationParty = "business" | "engineering";
+
+/**
+ * The root-issue comment that records one side of the dual archive
+ * confirmation. It uses the same `pipeline:gate` marker the archive writer
+ * reads and the `/note` prefix the collaboration workbench uses for notes.
+ */
+export function dualConfirmationComment(party: ArchiveConfirmationParty): string {
+  const gate = party === "business"
+    ? ARCHIVE_BUSINESS_CONFIRM_GATE
+    : ARCHIVE_ENGINEERING_CONFIRM_GATE;
+  const label = party === "business" ? "业务确认归档" : "工程确认归档";
+  return `/note\n<!-- pipeline:gate gate=${gate} -->\n\n${label}已通过。`;
+}
+
 /** Everything the archive doc is built from. */
 export interface ArchiveDocInput {
   tree: ArchiveRequirementTree;
@@ -73,6 +113,10 @@ export interface ArchiveDocInput {
   approvedGates: readonly string[];
   /** PRD body; acceptance criteria are parsed from its 验收标准 (acceptance criteria) section. */
   prdContent?: string | null;
+  /** Business glossary/decision notes that belong only to the business archive. */
+  businessNotes?: readonly string[];
+  /** Engineering rules/skills that belong only to the engineering archive. */
+  engineeringRules?: readonly string[];
 }
 
 /** The pure result: a document and where to file it. */
@@ -81,6 +125,15 @@ export interface ArchiveDoc {
   content: string;
   /** The explicit, configurable folder landing spot. */
   folder: ArchiveFolderDestination;
+}
+
+/** Dual-confirmation, dual-artifact archive: business doc plus engineering doc. */
+export interface DualArchiveDocs {
+  confirmations: ArchiveConfirmations;
+  /** True only when both confirmations are signed; callers should not file while false. */
+  ready: boolean;
+  business: ArchiveDoc;
+  engineering: ArchiveDoc;
 }
 
 function issueMention(identifier: string): string {
@@ -170,4 +223,110 @@ export function buildArchiveDoc(
     "",
   ].join("\n");
   return { title, content, folder };
+}
+
+function confirmationSection(confirmations: ArchiveConfirmations): string[] {
+  return [
+    `- 业务确认：${confirmations.business ? "已签" : "未签"}`,
+    `- 工程确认：${confirmations.engineering ? "已签" : "未签"}`,
+    `- 双确认状态：${confirmations.complete ? "已完成" : "未完成"}`,
+  ];
+}
+
+function issueStatusLabel(issue: Issue): string {
+  const category = (issue as { status_category?: string | null }).status_category;
+  if (category === "done" || issue.status === "done") return "已完成";
+  return issue.status || "未完成";
+}
+
+function taskSection(tasks: readonly Issue[]): string[] {
+  if (tasks.length === 0) return ["暂无实现任务。"];
+  return [
+    "| 任务 | 状态 |",
+    "| --- | --- |",
+    ...tasks.map((task) => `| ${issueMention(task.identifier)} ${task.title} | ${issueStatusLabel(task)} |`),
+  ];
+}
+
+function listSection(items: readonly string[] | undefined, empty: string): string[] {
+  if (!items || items.length === 0) return [empty];
+  return items.map((item) => `- ${item}`);
+}
+
+/**
+ * Builds the dual-artifact archive: a business knowledge doc (requirement
+ * coverage, business notes, artifacts) and an engineering practice doc
+ * (implementation tasks, engineering rules, gate signatures). Both docs carry
+ * the dual-confirmation state; `ready` stays false until both sides confirm.
+ */
+export function buildDualArchiveDocs(
+  input: ArchiveDocInput,
+  folder: ArchiveFolderDestination,
+): DualArchiveDocs {
+  const confirmations = archiveConfirmations(input.approvedGates);
+  const root = input.tree.root;
+  const businessTitle = `${root.title} 业务知识归档`;
+  const engineeringTitle = `${root.title} 工程实践归档`;
+  const business: ArchiveDoc = {
+    title: businessTitle,
+    folder,
+    content: [
+      `# ${businessTitle}`,
+      "",
+      `- 需求项：${issueMention(root.identifier)}`,
+      "",
+      "## 一、双确认",
+      "",
+      ...confirmationSection(confirmations),
+      "",
+      "## 二、业务说明",
+      "",
+      ...listSection(input.businessNotes, "暂无业务说明。"),
+      "",
+      "## 三、需求覆盖情况",
+      "",
+      ...coverageSection(input),
+      "",
+      "## 四、阶段产物",
+      "",
+      ...artifactSection(input.artifacts),
+      "",
+    ].join("\n"),
+  };
+  const engineering: ArchiveDoc = {
+    title: engineeringTitle,
+    folder,
+    content: [
+      `# ${engineeringTitle}`,
+      "",
+      `- 需求项：${issueMention(root.identifier)}`,
+      "",
+      "## 一、双确认",
+      "",
+      ...confirmationSection(confirmations),
+      "",
+      "## 二、实现任务清单",
+      "",
+      ...taskSection(input.tree.tasks),
+      "",
+      "## 三、工程规则与实践",
+      "",
+      ...listSection(input.engineeringRules, "暂无工程规则。"),
+      "",
+      "## 四、门禁签字记录",
+      "",
+      ...gateSection(input.approvedGates),
+      "",
+      "## 五、阶段产物",
+      "",
+      ...artifactSection(input.artifacts),
+      "",
+    ].join("\n"),
+  };
+  return {
+    confirmations,
+    ready: confirmations.complete,
+    business,
+    engineering,
+  };
 }

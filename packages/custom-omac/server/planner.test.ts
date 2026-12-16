@@ -73,7 +73,31 @@ describe("OpenAiCompatibleWishPlanner", () => {
       blueprint: null,
       attachments: firstRequest.attachments,
       history: [],
+      requirementContext: null,
     });
+  });
+
+  it("forwards requirement context to the model planner payload", async () => {
+    const draft = createDraftBlueprint("实现交付控制台");
+    const fetchMock = vi.fn().mockResolvedValue(
+      completion(JSON.stringify({ blueprint: draft, reply: "已结合需求拆解" })),
+    );
+    const planner = new OpenAiCompatibleWishPlanner(plannerConfig(), fetchMock as unknown as typeof fetch);
+    const requirementContext = {
+      id: "REQ-0241",
+      issueId: "issue-uuid-1",
+      title: "跨端消息已读同步",
+      issueContent: "需求正文",
+      prdDocId: "doc-1",
+      prdTitle: "PRD",
+      prdContent: "PRD 正文",
+      openQuestions: [{ question: "支付方式？", blocking: true }],
+    };
+
+    await planner.plan({ ...firstRequest, requirementContext });
+    const body = JSON.parse(String(fetchMock.mock.calls[0]![1].body));
+    expect(JSON.parse(body.messages[1].content).requirementContext).toEqual(requirementContext);
+    expect(body.messages[0].content).toContain("requirementContext");
   });
 
   it("repairs an invalid first response once and fails after two invalid replies", async () => {
@@ -217,6 +241,83 @@ describe("OpenAiCompatibleWishPlanner", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it("parses uploaded PDF text and image metadata into bounded planner materials", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "omac-materials-"));
+    try {
+      const omacDir = path.join(root, ".omac");
+      const attachmentsDir = path.join(omacDir, "attachments");
+      await mkdir(attachmentsDir, { recursive: true });
+      const pdfContent = "BT (PDF text body) Tj ET";
+      await writeFile(
+        path.join(attachmentsDir, "spec.pdf"),
+        Buffer.from(
+          `%PDF-1.4\n1 0 obj << /Length ${pdfContent.length} >>\nstream\n${pdfContent}\nendstream\n%%EOF`,
+          "latin1",
+        ),
+      );
+      const png = Buffer.alloc(24);
+      Buffer.from([0x89, 0x50, 0x4e, 0x47]).copy(png, 0);
+      png.writeUInt32BE(640, 16);
+      png.writeUInt32BE(480, 20);
+      await writeFile(path.join(attachmentsDir, "mock.png"), png);
+      await writeFile(path.join(attachmentsDir, "notes.txt"), "文本材料", "utf8");
+
+      const config = plannerConfig({ workspaceDir: root, omacDir });
+      const draft = createDraftBlueprint("多模态材料");
+      const fetchMock = vi.fn().mockResolvedValue(
+        completion(JSON.stringify({ blueprint: draft, reply: "已解析材料" })),
+      );
+      const planner = new OpenAiCompatibleWishPlanner(config, fetchMock as unknown as typeof fetch);
+      await planner.plan({
+        blueprint: null,
+        wish: "多模态材料",
+        attachments: [
+          { kind: "upload", name: "spec.pdf", mimeType: "application/pdf", path: ".omac/attachments/spec.pdf" },
+          { kind: "upload", name: "mock.png", mimeType: "image/png", path: ".omac/attachments/mock.png" },
+          { kind: "upload", name: "notes.txt", mimeType: "text/plain", path: ".omac/attachments/notes.txt" },
+        ],
+        history: [],
+      });
+
+      const body = JSON.parse(String(fetchMock.mock.calls[0]![1].body));
+      const payload = JSON.parse(body.messages[1].content);
+      expect(payload.attachmentContents).toHaveLength(1);
+      expect(payload.attachmentContents[0]).toMatchObject({ name: "notes.txt", content: "文本材料" });
+      expect(payload.attachmentMaterials).toEqual([
+        {
+          name: "spec.pdf",
+          path: ".omac/attachments/spec.pdf",
+          mimeType: "application/pdf",
+          kind: "pdf",
+          status: "parsed",
+          truncated: false,
+          content: "PDF text body",
+        },
+        {
+          name: "mock.png",
+          path: ".omac/attachments/mock.png",
+          mimeType: "image/png",
+          kind: "image",
+          status: "metadata_only",
+          truncated: false,
+          width: 640,
+          height: 480,
+        },
+        {
+          name: "notes.txt",
+          path: ".omac/attachments/notes.txt",
+          mimeType: "text/plain",
+          kind: "text",
+          status: "parsed",
+          truncated: false,
+        },
+      ]);
+      expect(body.messages[0].content).toContain("attachmentMaterials");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("LocalWishPlanner and planner configuration", () => {
@@ -251,6 +352,32 @@ describe("LocalWishPlanner and planner configuration", () => {
     const unchanged = finalizeWishPlan(secondInput, second, "local");
     expect(unchanged.changes).toEqual({ added: ["TASK-3"], updated: ["TASK-2"], removed: [] });
     expect(unchanged.blueprint.version).toBe(2);
+  });
+
+  it("maps requirement open questions into the local baseline blueprint", async () => {
+    const planner = new LocalWishPlanner();
+    const draft = await planner.plan({
+      blueprint: null,
+      wish: "实现交付控制台",
+      attachments: [],
+      history: [],
+      requirementContext: {
+        id: "REQ-0241",
+        title: "跨端消息已读同步",
+        issueContent: "需求正文",
+        prdContent: "",
+        openQuestions: [
+          { question: "支付方式？", blocking: true },
+          { question: "文案语气？", blocking: false },
+          { question: "支付方式？", blocking: false },
+        ],
+      },
+    });
+
+    expect(draft.blueprint.openQuestions).toEqual([
+      { id: "Q-1", question: "支付方式？", blocking: true, assumption: "", owner: "" },
+      { id: "Q-2", question: "文案语气？", blocking: false, assumption: "", owner: "" },
+    ]);
   });
 
   it("selects a model planner only when base URL and model are configured", () => {

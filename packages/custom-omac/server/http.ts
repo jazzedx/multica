@@ -5,9 +5,11 @@ import path from "node:path";
 import { z, ZodError } from "zod";
 import { WebSocketServer, WebSocket } from "ws";
 import {
+  contractChangeAckRequestSchema,
   dispatchBlockers,
   finalizeWishPlan,
   parseBlueprint,
+  repoProbeRequestSchema,
   wishPlanRequestSchema,
   type ContractRecord,
   type WishBlueprint,
@@ -23,6 +25,7 @@ import {
   type WishPlanner,
 } from "./planner.ts";
 import { listRepoFiles } from "./repo-files.ts";
+import { probeRepo } from "./repo-probe.ts";
 import { BridgeStore } from "./store.ts";
 
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
@@ -155,6 +158,9 @@ function contractFromBlueprint(
     wish: blueprint.wish,
     ...(parentIssueId ? { parentIssueId } : {}),
     attachments: blueprint.attachments,
+    openQuestions: blueprint.openQuestions,
+    conflicts: blueprint.conflicts,
+    ...(blueprint.sourceRequirement ? { sourceRequirement: blueprint.sourceRequirement } : {}),
     createdAt: Date.now(),
     contractPath: store.contractPath(id),
     execution: "not_configured",
@@ -320,6 +326,29 @@ export function createBridgeServer(
       if (pathname === "/api/repo/files") {
         if (req.method !== "GET") throw new HttpError(405, "Method not allowed");
         sendJson(res, 200, { files: await listRepoFiles(config.workspaceDir) }, origin);
+        return;
+      }
+      if (pathname === "/api/repo/probe") {
+        if (req.method !== "POST") throw new HttpError(405, "Method not allowed");
+        const input = repoProbeRequestSchema.parse(await readJson(req));
+        sendJson(res, 200, await probeRepo(config.workspaceDir, input.terms), origin);
+        return;
+      }
+      if (pathname === "/api/contracts/requirement/ack") {
+        if (req.method !== "POST") throw new HttpError(405, "Method not allowed");
+        const input = contractChangeAckRequestSchema.parse(await readJson(req));
+        const state = await store.getState();
+        const existing = state.contracts.find((contract) => contract.id === input.contractId);
+        if (!existing) throw new HttpError(404, `Contract not found: ${input.contractId}`);
+        if (!existing.sourceRequirement) {
+          throw new HttpError(400, "Contract has no captured requirement snapshot");
+        }
+        const contract = await store.updateContract(input.contractId, (current) => ({
+          ...current,
+          changeAck: { fingerprint: input.fingerprint, acknowledgedAt: Date.now() },
+        }));
+        broadcast();
+        sendJson(res, 200, { contract }, origin);
         return;
       }
       if (pathname === "/api/wish/plan") {

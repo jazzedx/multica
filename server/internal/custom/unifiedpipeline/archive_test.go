@@ -301,3 +301,37 @@ func TestResolveArchiveFolderDestination(t *testing.T) {
 		})
 	}
 }
+
+func TestArchiveOnTerminalWritesDualDocsWhenBothConfirmed(t *testing.T) {
+	store := archiveTestStore()
+	root := archiveTestIssue("00000000-0000-0000-0000-000000000010", "导出报表", ArchivedStatusKey)
+	root.WorkspaceID = store.workspace.ID
+	store.comments[util.UUIDToString(root.ID)] = []db.Comment{{
+		Content: "<!-- pipeline:gate gate=gate_8 -->\n<!-- pipeline:gate gate=archive_confirm -->",
+		CreatedAt: pgtype.Timestamptz{
+			Time:  time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+			Valid: true,
+		},
+	}}
+	starter := &fakeArchiveTransactor{store: store}
+
+	created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ArchiveConfirmKey))
+	if err != nil || !created {
+		t.Fatalf("dual archive = %v, %v", created, err)
+	}
+	if len(store.createdDocs) != 2 {
+		t.Fatalf("created %d docs, want 2", len(store.createdDocs))
+	}
+	if store.createdDocs[0].Title != "导出报表 业务知识归档" ||
+		store.createdDocs[1].Title != "导出报表 工程实践归档" {
+		t.Fatalf("dual titles = %q / %q", store.createdDocs[0].Title, store.createdDocs[1].Title)
+	}
+	if len(store.createdVersions) != 2 || len(store.createdRevisions) != 2 || starter.commits != 1 {
+		t.Fatalf("versions=%d revisions=%d commits=%d", len(store.createdVersions), len(store.createdRevisions), starter.commits)
+	}
+
+	created, err = ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ArchivedStatusKey))
+	if err != nil || created || len(store.createdDocs) != 2 {
+		t.Fatalf("re-entry dual archive = %v, %v, docs=%d", created, err, len(store.createdDocs))
+	}
+}

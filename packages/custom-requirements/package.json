@@ -17,10 +17,12 @@
     "./collab": "./collab/index.ts",
     "./dispatch": "./dispatch/index.ts",
     "./unified": "./unified/index.ts",
-    "./delivery-control": "./delivery-control/index.ts"
+    "./delivery-control": "./delivery-control/index.ts",
+    "./cockpit": "./cockpit/index.ts"
   },
   "dependencies": {
     "@multica/core": "workspace:*",
+    "@multica/custom-omac": "workspace:*",
     "@multica/ui": "workspace:*",
     "@multica/views": "workspace:*"
   },

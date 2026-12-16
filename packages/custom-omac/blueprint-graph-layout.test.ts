@@ -38,6 +38,13 @@ describe("OMAC blueprint DAG layout", () => {
     const third = layout.nodes.find((node) => node.id === "TASK-3")!;
     expect(third.x).toBeGreaterThan(first.x);
     expect(third.y).toBeGreaterThan(first.y);
+    expect(layout.nodes.map((node) => node.wave)).toEqual([1, 2, 2, 3]);
+    expect(layout.waves.map((wave) => ({ wave: wave.wave, taskIds: wave.taskIds }))).toEqual([
+      { wave: 1, taskIds: ["TASK-1"] },
+      { wave: 2, taskIds: ["TASK-2", "TASK-3"] },
+      { wave: 3, taskIds: ["TASK-4"] },
+    ]);
+    expect(layout.waves.every((wave) => wave.width > 0)).toBe(true);
   });
 
   it("ignores unknown dependencies and terminates on cycles", () => {
