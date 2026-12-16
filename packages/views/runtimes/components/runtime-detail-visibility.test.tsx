@@ -426,6 +426,23 @@ describe("RuntimeDetail visibility section", () => {
     expect(screen.queryByText("Public")).not.toBeInTheDocument();
   });
 
+  // A self-hosted machine has no human owner: admins manage its sharing.
+  it("lets a workspace admin edit visibility on a self-hosted machine", () => {
+    mockQueryData.members = [
+      { user_id: "user-me", role: "admin" },
+      { user_id: "svc", role: "member" },
+    ];
+    renderDetail(
+      makeRuntime({
+        owner_id: "svc",
+        visibility: "public",
+        machine: { kind: "self_hosted", kind_source: "service_account", labels: [] },
+      }),
+    );
+    expect(screen.getByRole("group", { name: "Visibility" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Private" })).toBeInTheDocument();
+  });
+
   it("hides usage from a workspace admin viewing another member's private runtime", async () => {
     mockQueryData.members = [
       { user_id: "user-me", role: "admin" },

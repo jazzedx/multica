@@ -39,6 +39,12 @@ type PATResolver interface {
 	ResolveToken(ctx context.Context, token string) (userID string, ok bool)
 }
 
+// WorkspaceScopedPATResolver optionally enforces workspace binding on Personal
+// Access Tokens when opening a workspace-scoped WebSocket connection.
+type WorkspaceScopedPATResolver interface {
+	ResolveTokenForWorkspace(ctx context.Context, token, workspaceID string) (userID string, ok bool)
+}
+
 // ScopeAuthorizer decides whether a connection (identified by userID +
 // workspaceID) is allowed to subscribe to a given scope. Implementations
 // typically perform a DB lookup on the underlying resource (task / chat
@@ -609,6 +615,10 @@ func (h *Hub) Broadcast(message []byte) {
 // fanoutUser delivers a message to all clients in the user scope, optionally
 // excluding clients in excludeWorkspace and deduping against eventID.
 func (h *Hub) fanoutUser(userID string, message []byte, excludeWorkspace, eventID string) {
+	if isAccountDeletedFrame(userID, message) {
+		h.DisconnectUser(userID, message)
+		return
+	}
 	key := sk(ScopeUser, userID)
 	h.mu.RLock()
 	clients := h.rooms[key]
@@ -701,14 +711,23 @@ func (h *Hub) Snapshot() map[string]any {
 }
 
 // authenticateToken validates a JWT or PAT string and returns the user ID.
-func authenticateToken(tokenStr string, pr PATResolver, ctx context.Context) (string, auth.SessionGuard, string) {
+func authenticateToken(tokenStr, workspaceID string, pr PATResolver, ctx context.Context) (string, auth.SessionGuard, string) {
 	if strings.HasPrefix(tokenStr, "mul_") {
 		if pr == nil {
 			return "", nil, `{"error":"invalid token"}`
 		}
-		uid, ok := pr.ResolveToken(ctx, tokenStr)
+		var uid string
+		var ok bool
+		if wsPR, hasWS := pr.(WorkspaceScopedPATResolver); hasWS {
+			uid, ok = wsPR.ResolveTokenForWorkspace(ctx, tokenStr, workspaceID)
+		} else {
+			uid, ok = pr.ResolveToken(ctx, tokenStr)
+		}
 		if !ok {
 			return "", nil, `{"error":"invalid token"}`
+		}
+		if msg := accountDeletedMessage(ctx, uid); msg != "" {
+			return "", nil, msg
 		}
 		if auth.IsTemporarilyDisabledUserID(uid) {
 			return "", nil, wsAccountDisabledMessage
@@ -739,6 +758,9 @@ func authenticateToken(tokenStr string, pr PATResolver, ctx context.Context) (st
 		return "", nil, `{"error":"invalid claims"}`
 	}
 	email, _ := claims["email"].(string)
+	if msg := accountDeletedMessage(ctx, uid); msg != "" {
+		return "", nil, msg
+	}
 	if auth.IsTemporarilyDisabledUser(uid, email) {
 		return "", nil, wsAccountDisabledMessage
 	}
@@ -766,6 +788,21 @@ const (
 	wsAccountDisabledMessage   = `{"error":"account disabled"}`
 	wsAccessCheckFailedMessage = `{"error":"failed to verify account access"}`
 )
+
+// accountDeletedMessage refuses a WebSocket caller whose account has been
+// deleted (MUL-10578).
+func accountDeletedMessage(ctx context.Context, userID string) string {
+	err := auth.CheckAccountNotDeleted(ctx, userID)
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, auth.ErrAccountDeleted):
+		return auth.AccountDeletedBody
+	default:
+		slog.Error("realtime: account state check failed", "user_id", userID, "error", err)
+		return wsAccessCheckFailedMessage
+	}
+}
 
 // accessDeniedMessage applies ACCESS_ALLOWED_EMAILS to a WebSocket caller.
 func accessDeniedMessage(ctx context.Context, userID, email string) string {
@@ -869,7 +906,7 @@ func HandleWebSocket(hub *Hub, mc MembershipChecker, pr PATResolver, resolveSlug
 	var userID string
 	var guard auth.SessionGuard
 	if cookie, err := r.Cookie(auth.AuthCookieName); err == nil && cookie.Value != "" {
-		uid, check, errMsg := authenticateToken(cookie.Value, pr, r.Context())
+		uid, check, errMsg := authenticateToken(cookie.Value, workspaceID, pr, r.Context())
 		if errMsg != "" {
 			http.Error(w, errMsg, handshakeAuthStatus(errMsg))
 			return
@@ -907,7 +944,7 @@ func HandleWebSocket(hub *Hub, mc MembershipChecker, pr PATResolver, resolveSlug
 			writeWSAuthErrorAndClose(conn, []byte(errMsg), "workspace_id", workspaceID)
 			return
 		}
-		uid, check, errMsg := authenticateToken(tokenStr, pr, r.Context())
+		uid, check, errMsg := authenticateToken(tokenStr, workspaceID, pr, r.Context())
 		if errMsg != "" {
 			writeWSAuthErrorAndClose(conn, []byte(errMsg), "workspace_id", workspaceID)
 			return

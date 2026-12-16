@@ -22,22 +22,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@multica/ui/components/ui/dialog";
-import { Archive, ArchiveRestore, Loader2 } from "@multica/ui/icons";
+import { Archive, ArchiveRestore, Loader2, SquareTerminal } from "@multica/ui/icons";
 import { useT } from "../../i18n";
 import { usePaidFeatureErrorMessage } from "../../billing";
 import { CollectionBatchBar } from "../../layout/collection-list";
 import { AccessPicker, type AccessChange } from "./inspector/access-picker";
+import { AgentBulkEnvDialog } from "./agent-bulk-env-dialog";
 import type { AgentListRow } from "./agents-page";
+import { canEditAgentAccessForRow } from "./use-can-edit-agent-access";
 
 /**
  * Floating batch-toolbar for the agents list page. Renders archive/restore
  * actions (existing) and a "Set access scope" action (new, MUL-4302 / 2026-07-14)
  * that opens a single confirmation dialog with an embedded AccessPicker.
  *
- * The bulk action is gated by `isOwnedByMe` (not `canManage`) to match the
- * backend's owner-only write gate for `permission_mode` / `invocation_targets`.
- * Non-owned selected agents are skipped; the skip count is shown in both the
- * dialog summary and the partial-failure toast.
+ * The bulk action is gated by the agent owner (not `canManage`) to match the
+ * backend's write gate for `permission_mode` / `invocation_targets`, which
+ * also admits admins on agents bound to self-hosted machines
+ * (canEditAgentAccessForRow). Other selected agents are skipped; the skip
+ * count is shown in both the dialog summary and the partial-failure toast.
  */
 export function AgentBatchToolbar({
   rows,
@@ -55,18 +58,21 @@ export function AgentBatchToolbar({
   const qc = useQueryClient();
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [confirmAccess, setConfirmAccess] = useState(false);
+  const [envOpen, setEnvOpen] = useState(false);
+  // Remounts the env dialog on every open so it never shows the last draft.
+  const [envDialogKey, setEnvDialogKey] = useState(0);
   const [accessChange, setAccessChange] = useState<AccessChange | null>(null);
   const [busy, setBusy] = useState(false);
   const paidFeatureError = usePaidFeatureErrorMessage();
-  const ownedRows = rows.filter((r) => r.isOwnedByMe);
-  // A locked plan still lets every owned agent shrink its own member list. In
+  const editableRows = rows.filter((r) => canEditAgentAccessForRow(r, currentUserId));
+  // A locked plan still lets every editable agent shrink its own member list. In
   // bulk that means picking only people all of them already have: any
   // non-empty subset of that intersection is a reduction for each agent.
   // Without a common person, a bulk member list would be new configuration
   // for some agent, so the option stays disabled.
   const sharedMembers = useMemo(
-    () => sharedInvocationMembers(rows.filter((r) => r.isOwnedByMe)),
-    [rows],
+    () => sharedInvocationMembers(rows.filter((r) => canEditAgentAccessForRow(r, currentUserId))),
+    [rows, currentUserId],
   );
   const membersAccess = usePaidFeatureAccess(wsId, "agent_invocation_members", {
     hasExistingConfig: sharedMembers.length > 0,
@@ -90,7 +96,10 @@ export function AgentBatchToolbar({
   }, []);
 
   const allManageable = rows.every((r) => r.canManage);
-  const anyOwned = ownedRows.length > 0;
+  // Env follows the same rule as canManage (agent owner or workspace
+  // owner/admin); the server skips the rest of the selection.
+  const anyManageable = rows.some((r) => r.canManage);
+  const anyEditable = editableRows.length > 0;
   const anyActive = rows.some((r) => !r.agent.archived_at);
   const anyArchived = rows.some((r) => !!r.agent.archived_at);
 
@@ -104,6 +113,7 @@ export function AgentBatchToolbar({
     setConfirmArchive(false);
     setConfirmAccess(false);
     setAccessChange(null);
+    setEnvOpen(false);
   }, [rows.length]);
 
   const applyAccessBulk = async (change: AccessChange) => {
@@ -113,7 +123,7 @@ export function AgentBatchToolbar({
           permission_mode: change.permission_mode,
           invocation_targets: change.invocation_targets,
         }, { workspaceId: wsId }),
-      ownedRows,
+      editableRows,
     );
     if (summary.failed > 0) {
       toast.error(
@@ -177,12 +187,24 @@ export function AgentBatchToolbar({
           <Button
             variant="ghost"
             size="sm"
-            disabled={!anyOwned || busy}
+            disabled={!anyEditable || busy}
             onClick={() => setAccessDialogOpen(true)}
           >
             {t(($) => $.row_actions.set_access)}
           </Button>
         )}
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={!anyManageable || busy}
+          onClick={() => {
+            setEnvDialogKey((key) => key + 1);
+            setEnvOpen(true);
+          }}
+        >
+          <SquareTerminal className="mr-1 size-3.5" />
+          {t(($) => $.row_actions.set_env)}
+        </Button>
         {/* Archive sits last: it is the destructive action, kept furthest from
             the other batch actions. */}
         {anyActive && (
@@ -238,13 +260,26 @@ export function AgentBatchToolbar({
               }}
             >
               {busy ? (
-                <Loader2 className="mr-1 size-3.5 animate-spin" />
+                <Loader2 className="mr-1 size-3.5 animate-spin motion-reduce:animate-none" />
               ) : null}
               {t(($) => $.row_actions.archive_dialog_confirm)}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>}
+
+      {rows.length > 0 && (
+        <AgentBulkEnvDialog
+          key={envDialogKey}
+          open={envOpen}
+          onOpenChange={setEnvOpen}
+          rows={rows}
+          onApplied={() => {
+            setEnvOpen(false);
+            onClear();
+          }}
+        />
+      )}
 
       {/* Bulk access dialog — AccessPicker's internal Save is hidden (hideFooter)
           so this dialog's Confirm button is the sole apply trigger via onChange.
@@ -261,10 +296,10 @@ export function AgentBatchToolbar({
             <DialogDescription id="bulk-access-summary">
               <span aria-live="polite">
                 {t(($) => $.row_actions.set_access_applies_to, {
-                  count: ownedRows.length,
+                  count: editableRows.length,
                 })}
-                {rows.length > ownedRows.length
-                  ? ` ${t(($) => $.row_actions.set_access_skipped, { count: rows.length - ownedRows.length })}`
+                {rows.length > editableRows.length
+                  ? ` ${t(($) => $.row_actions.set_access_skipped, { count: rows.length - editableRows.length })}`
                   : ""}
               </span>
             </DialogDescription>
@@ -278,6 +313,7 @@ export function AgentBatchToolbar({
             canEdit
             hideFooter
             membersAccess={membersAccess}
+            workspaceId={wsId}
             lockedMemberPool={sharedMembers}
             onReadyChange={handleAccessReadyChange}
           />
@@ -303,7 +339,7 @@ export function AgentBatchToolbar({
               }}
             >
               {busy ? (
-                <Loader2 className="mr-1 size-3.5 animate-spin" />
+                <Loader2 className="mr-1 size-3.5 animate-spin motion-reduce:animate-none" />
               ) : null}
               {t(($) => $.row_actions.set_access_dialog_confirm)}
             </Button>

@@ -25,11 +25,20 @@ const wf: IssueWorkflow = {
 };
 
 describe("buildWorkflowStepMarks", () => {
-  it("marks steps before the current status as done and the active step as cur", () => {
-    const marks = buildWorkflowStepMarks(wf, "in_progress", "started", "running");
-    expect(marks.find((m) => m.statusKey === "design")?.mark).toBe("done");
+  it("distinguishes a recorded visit from an inferred step or a completed one", () => {
+    const marks = buildWorkflowStepMarks(wf, "in_progress", "started", "running", ["design"]);
+    expect(marks.find((m) => m.statusKey === "design")?.mark).toBe("visited");
     expect(marks.find((m) => m.statusKey === "in_progress")?.mark).toBe("cur");
-    expect(marks.find((m) => m.statusKey === "in_review")?.mark).toBe("todo");
+    expect(marks.find((m) => m.statusKey === "in_review")?.mark).toBe("skip");
+  });
+
+  it("does not complete every configured step or revive a cancelled issue", () => {
+    const marks = buildWorkflowStepMarks(wf, "done", "done", "done", ["in_review", "done"]);
+    expect(marks.filter((m) => m.mark === "done").map((m) => m.statusKey)).toEqual(["done"]);
+    expect(marks.find((m) => m.statusKey === "design")?.mark).toBe("skip");
+    expect(stepProgressSummary(marks, false).recorded).toBe(2);
+    expect(buildWorkflowStepMarks(wf, "cancelled", "closed", "backlog")).toEqual([]);
+    expect(buildWorkflowStepMarks(wf, "missing", "started", "backlog")).toEqual([]);
   });
 
   it("marks in_review as wait when standing is review", () => {
@@ -58,8 +67,6 @@ describe("stepProgressSummary", () => {
 
 describe("workPercent", () => {
   it("rounds agent share of total duration", () => {
-    expect(
-      workPercent({ agentMs: 3_600_000, humanMs: 3_600_000, runtimeMs: 0, queueMs: 0 }),
-    ).toBe(50);
+    expect(workPercent({ agentMs: 3_600_000, humanMs: 3_600_000, runtimeMs: 0, queueMs: 0 })).toBe(50);
   });
 });

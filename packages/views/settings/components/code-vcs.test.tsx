@@ -18,6 +18,8 @@ const listing = vi.hoisted(() => ({
       instance_url: string;
       account_login: string;
       relay_id?: string;
+      board_token_set?: boolean;
+      board_account_login?: string;
     }[],
     configured: true,
     can_manage: true,
@@ -104,7 +106,7 @@ describe("VCSConnectionRows", () => {
     const user = userEvent.setup();
     renderWithI18n(<VCSConnectionRows />);
     await user.click(screen.getByRole("button", { name: /Actions for/ }));
-    await user.click(screen.getByRole("menuitem", { name: "Access settings" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Access settings" }));
     await user.click(screen.getByRole("combobox", { name: "Relay" }));
     await user.click(await screen.findByRole("option", { name: /Workshop/ }));
     expect(screen.getByText(/bind code host connections here/i)).toBeVisible();

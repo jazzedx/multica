@@ -27,6 +27,7 @@ const baseRow = (overrides: Partial<PipelineOpenRow>): PipelineOpenRow => ({
 
 const snapshot: Collaboration = {
   window_hours: 24,
+  issue_durations: {},
   generated_at: "2026-01-02T00:00:00Z",
   issues: [
     {

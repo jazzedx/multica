@@ -5,26 +5,27 @@ import { cn } from "@multica/ui/lib/utils";
 import { useBoardsT } from "../i18n";
 import { summarizeOpsFleet, type AssessedOpsServer } from "./ops-board-model";
 
-export function OpsFleetSummary({ assessed }: { assessed: AssessedOpsServer[] }) {
+export function OpsFleetSummary({ assessed, total }: { assessed: AssessedOpsServer[]; total: number }) {
   const { t } = useBoardsT();
   const fleet = summarizeOpsFleet(assessed);
 
+  const missing = total - fleet.total;
   const cells = [
     {
       icon: Link2,
       label: t(($) => $.ops.fleet_reachability),
       value:
-        fleet.stale + fleet.unreachable > 0
+        fleet.stale + fleet.unreachable + missing > 0
           ? t(($) => $.ops.fleet_reachability_mixed, {
               ok: String(fleet.reachable),
-              total: String(fleet.total),
-              extra: String(fleet.stale + fleet.unreachable),
+              total: String(total),
+              extra: String(fleet.stale + fleet.unreachable + missing),
             })
           : t(($) => $.ops.fleet_reachability_value, {
               ok: String(fleet.reachable),
-              total: String(fleet.total),
+              total: String(total),
             }),
-      warn: fleet.stale + fleet.unreachable > 0,
+      warn: fleet.stale + fleet.unreachable + missing > 0,
     },
     {
       icon: Cpu,
@@ -36,10 +37,10 @@ export function OpsFleetSummary({ assessed }: { assessed: AssessedOpsServer[] })
       icon: TriangleAlert,
       label: t(($) => $.ops.fleet_attention),
       value:
-        fleet.attentionHosts > 0
-          ? t(($) => $.ops.fleet_attention_value, { count: fleet.attentionHosts })
+        fleet.attentionHosts + missing > 0
+          ? t(($) => $.ops.fleet_attention_value, { count: fleet.attentionHosts + missing })
           : t(($) => $.ops.fleet_attention_clear),
-      warn: fleet.attentionHosts > 0,
+      warn: fleet.attentionHosts + missing > 0,
     },
   ];
 

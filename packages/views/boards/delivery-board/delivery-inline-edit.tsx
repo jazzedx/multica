@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@multica/ui/components/ui/select";
+import { isImeComposing } from "@multica/core/utils";
 import { ApiError } from "@multica/core/api";
 import { useUpdateDeliveryPackage } from "@multica/core/delivery";
 import type { DeliveryRow } from "@multica/core/types";
@@ -52,7 +53,7 @@ export function DeliveryInlineEdit({
 
   const submit = () => {
     if (save.isPending) return;
-    if (artifact.length > FIELD_MAX_LEN || target.length > FIELD_MAX_LEN) {
+    if (Array.from(artifact).length > FIELD_MAX_LEN || Array.from(target).length > FIELD_MAX_LEN) {
       setError(t(($) => $.delivery.edit.too_long));
       return;
     }
@@ -113,9 +114,9 @@ export function DeliveryInlineEdit({
         <Input
           ref={firstFieldRef}
           value={artifact}
-          maxLength={FIELD_MAX_LEN}
           onChange={(event) => setArtifact(event.target.value)}
           onKeyDown={(event) => {
+            if (isImeComposing(event)) return;
             if (event.key === "Enter") {
               event.preventDefault();
               submit();
@@ -130,9 +131,9 @@ export function DeliveryInlineEdit({
         </span>
         <Input
           value={target}
-          maxLength={FIELD_MAX_LEN}
           onChange={(event) => setTarget(event.target.value)}
           onKeyDown={(event) => {
+            if (isImeComposing(event)) return;
             if (event.key === "Enter") {
               event.preventDefault();
               submit();

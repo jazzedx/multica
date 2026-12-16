@@ -53,7 +53,7 @@ vi.mock("@multica/core/paths", () => ({
   useCurrentWorkspace: () => ({ id: "ws-1", slug: "acme" }),
   useWorkspacePaths: () => ({
     squads: () => "/acme/squads",
-    boards: () => "/acme/boards",
+    overview: () => "/acme/overview",
     newAgent: () => "/acme/agents/new",
     agentDetail: (id: string) => `/acme/agents/${id}`,
     issueDetail: (id: string) => `/acme/issues/${id}`,
@@ -229,7 +229,7 @@ describe("SquadDetailPage", () => {
   it("links to the squad's run graph on the squads board, and draws none of its own", () => {
     renderPage();
     const link = within(section("Members")).getByRole("link", { name: "Run graph" });
-    expect(link).toHaveAttribute("href", "/acme/boards");
+    expect(link).toHaveAttribute("href", "/acme/overview?board=squads&squad=sq-1");
     expect(screen.getAllByRole("link", { name: "Run graph" })).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: "Run graph" })).toBeNull();
     // The page reads its roster and no collaboration snapshot: the board draws the graph.

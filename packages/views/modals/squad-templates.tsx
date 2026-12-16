@@ -239,7 +239,7 @@ function InstallPanel({
         {picker}
 
         {templateKey && planQuery.isLoading ? (
-          <Loader2 className="mx-auto size-4 animate-spin text-muted-foreground" />
+          <Loader2 className="mx-auto size-4 animate-spin motion-reduce:animate-none text-muted-foreground" />
         ) : null}
         {templateKey && planQuery.isError ? (
           <PlanError
@@ -359,7 +359,7 @@ function InstallPanel({
           >
             {install.isPending ? (
               <>
-                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 {t(($) => $.squad_templates.installing)}
               </>
             ) : (
@@ -416,7 +416,7 @@ function UninstallPanel({
     <>
       <div className={BODY_CLASS}>
         {planQuery.isLoading ? (
-          <Loader2 className="mx-auto size-4 animate-spin text-muted-foreground" />
+          <Loader2 className="mx-auto size-4 animate-spin motion-reduce:animate-none text-muted-foreground" />
         ) : null}
         {planQuery.isError ? (
           <PlanError
@@ -475,7 +475,7 @@ function UninstallPanel({
         >
           {uninstall.isPending ? (
             <>
-              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               {t(($) => $.squad_templates.uninstall.confirming)}
             </>
           ) : (
@@ -513,7 +513,7 @@ export function SquadTemplatesModal({
   const [busy, setBusy] = useState(false);
 
   const picker = templatesQuery.isLoading ? (
-    <Loader2 className="mx-auto size-4 animate-spin text-muted-foreground" />
+    <Loader2 className="mx-auto size-4 animate-spin motion-reduce:animate-none text-muted-foreground" />
   ) : templates.length === 0 ? (
     <p className="text-body text-muted-foreground">{t(($) => $.squad_templates.empty)}</p>
   ) : (

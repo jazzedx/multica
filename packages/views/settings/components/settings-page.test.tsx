@@ -60,7 +60,9 @@ vi.mock("./quick-actions-tab", stub("QuickActionsTab"));
 vi.mock("./keyboard-shortcuts-tab", stub("KeyboardShortcutsTab"));
 vi.mock("./plugins-tab", stub("PluginsTab"));
 vi.mock("./relays-tab", stub("RelaysTab"));
+vi.mock("./self-hosted-tab", stub("SelfHostedTab"));
 vi.mock("./mcp-tab", stub("McpTab"));
+vi.mock("./multica-mcp-tab", stub("MulticaMcpTab"));
 vi.mock("./billing-tab", stub("BillingTab"));
 // The search index reads cached notification preferences; the shell has none.
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
@@ -70,7 +72,8 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
 
 const shell = vi.hoisted(() => ({
   appsAvailable: false,
-  role: "owner" as "owner" | "admin" | "member",
+  role: "owner" as "owner" | "admin" | "member" | "guest" | null,
+  roleLoading: false,
 }));
 vi.mock("../../common/use-composio-available", () => ({
   useComposioAvailable: () => shell.appsAvailable,
@@ -84,7 +87,7 @@ vi.mock("@multica/core/workspace/avatar-url", () => ({
   resolvePublicFileUrl: (url: string | null | undefined) => url ?? null,
 }));
 vi.mock("@multica/core/permissions", () => ({
-  useCurrentMember: () => ({ role: shell.role, isLoading: false }),
+  useCurrentMember: () => ({ role: shell.role, isLoading: shell.roleLoading }),
 }));
 const memberAuth = vi.hoisted(() => ({ changePassword: vi.fn(), logout: vi.fn() }));
 vi.mock("@multica/core/api", async (importOriginal) => ({
@@ -143,6 +146,7 @@ beforeEach(() => {
   navigationState.search = "";
   shell.appsAvailable = false;
   shell.role = "owner";
+  shell.roleLoading = false;
   tabs.channelDetail = false;
   configStore.setState({ passwordAuth: false });
   configStore.getState().setFeatureFlags({});
@@ -205,7 +209,9 @@ describe("SettingsPage header", () => {
     { search: "tab=members", label: "Members" },
     { search: "tab=channels", label: "Messaging" },
     { search: "tab=relays", label: "Relays" },
+    { search: "tab=self-hosted", label: "Self-hosted cloud" },
     { search: "tab=mcp", label: "MCP servers" },
+    { search: "tab=multica-mcp", label: "Multica MCP" },
   ])("names the $label section in the page header", ({ search, label }) => {
     navigationState.search = search;
     renderWithI18n(<SettingsPage />);
@@ -267,6 +273,15 @@ describe("SettingsPage scroll restoration", () => {
     const labels = screen.getByText("LabelsTab").closest<HTMLElement>("[data-tab-scroll-root]")!;
     expect(labels.getAttribute("data-tab-scroll-root")).toBe("settings:labels:");
     expect(labels.scrollTop).toBe(0);
+  });
+
+  it("reserves symmetrical scrollbar gutters so switching between long and short tab views does not jump page width", () => {
+    renderWithI18n(<SettingsPage />);
+
+    const scrollRoot = screen
+      .getByText("AccountTab")
+      .closest<HTMLElement>("[data-tab-scroll-root]")!;
+    expect(scrollRoot.className).toContain("[scrollbar-gutter:stable_both-edges]");
   });
 });
 
@@ -347,6 +362,23 @@ describe("SettingsPage workspace subscription feature flag", () => {
     expect(screen.getByRole("link", { name: "Billing" })).toBeInTheDocument();
     expect(screen.getByText("BillingTab")).toBeInTheDocument();
   });
+
+  it("does not mount Billing for a guest, even before the role is known", () => {
+    navigationState.search = "tab=billing";
+    configStore.getState().setFeatureFlags({
+      [BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG]: true,
+    });
+    shell.role = null;
+    shell.roleLoading = true;
+
+    const { rerender } = renderWithI18n(<SettingsPage />);
+    expect(screen.queryByText("BillingTab")).not.toBeInTheDocument();
+
+    shell.role = "guest";
+    shell.roleLoading = false;
+    rerender(<SettingsPage />);
+    expect(screen.queryByText("BillingTab")).not.toBeInTheDocument();
+  });
 });
 
 describe("SettingsPage information architecture", () => {
@@ -390,7 +422,7 @@ describe("SettingsPage information architecture", () => {
     const issues = within(nav()).getByRole("region", { name: "Issues & workflow" });
     expect(within(issues).getByRole("link", { name: "Workflows" })).toBeInTheDocument();
     const connections = within(nav()).getByRole("region", { name: "Connections & extensions" });
-    for (const name of ["Code", "Messaging", "MCP servers"]) {
+    for (const name of ["Code", "Messaging", "MCP servers", "Multica MCP"]) {
       expect(within(connections).getByRole("link", { name })).toBeInTheDocument();
     }
   });
@@ -465,9 +497,11 @@ describe("SettingsPage information architecture", () => {
     expect(
       within(general).getByLabelText("Only owners and admins can change this"),
     ).toBeInTheDocument();
-    // Labels stay editable for every member, so they carry no lock.
+    // Labels and Multica MCP stay available to every member, so they carry no lock.
     const labels = screen.getByRole("link", { name: "Labels" });
     expect(within(labels).queryByLabelText(/Only owners/)).toBeNull();
+    const multicaMcp = screen.getByRole("link", { name: "Multica MCP" });
+    expect(within(multicaMcp).queryByLabelText(/Only owners/)).toBeNull();
   });
 
   it("places platform settings in a device group", () => {

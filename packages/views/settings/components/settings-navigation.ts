@@ -136,6 +136,8 @@ export function settingsHref(
   params.delete("section");
   params.delete("integration");
   params.delete("scope");
+  params.delete("view");
+  params.delete("comment");
   params.delete("relay");
   if (detail.relay) params.set("relay", detail.relay);
   if (detail.section) params.set("section", detail.section);

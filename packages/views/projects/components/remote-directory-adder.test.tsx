@@ -191,6 +191,24 @@ describe("RemoteDirectoryAdder", () => {
     expect(container.querySelector("button")).toBeNull();
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "leaves candidate selection and dismissal to the IME (%o)",
+    async (keys) => {
+      serve({ "": { path: "/home/dev", entries: ["code"] } });
+      renderAdder();
+      const input = await openDialog();
+      await screen.findByRole("option", { name: "/home/dev" });
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "Enter", ...keys });
+      fireEvent.keyDown(input, { key: "Escape", ...keys });
+      expect(input.value).toBe("");
+      expect(screen.getByRole("option", { name: "/home/dev" })).toBeVisible();
+      expect(state.createMock).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(input.value).toBe("/home/dev/");
+    },
+  );
+
   it("completes a path level by level and adds the folder it ends on", async () => {
     serve({
       "": { path: "/home/dev", entries: ["code"], problem: "protected" },

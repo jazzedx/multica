@@ -1,5 +1,7 @@
 "use client";
 
+import { useBoardClock } from "./use-board-clock";
+
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { cn } from "@multica/ui/lib/utils";
@@ -10,7 +12,6 @@ import {
 } from "./board-auto-refresh";
 import type { BoardView } from "./board-views";
 import { useBoardsT } from "./i18n";
-import { useLocale } from "../i18n/use-locale";
 
 export { BOARD_AUTO_REFRESH_MS };
 
@@ -23,7 +24,7 @@ export type BoardLiveSyncProps = {
   autoRefresh?: boolean;
 };
 
-const TICK_MS = 250;
+const TICK_MS = 1_000;
 
 export function BoardLiveSync({
   variant,
@@ -34,28 +35,41 @@ export function BoardLiveSync({
   autoRefresh = true,
 }: BoardLiveSyncProps) {
   const { t } = useBoardsT();
-  const locale = useLocale();
+  const clock = useBoardClock();
   const reduceMotion = useReducedMotion();
   const [now, setNow] = useState(() => Date.now());
-  const autoRefreshStarted = useRef(false);
+  const lastAttempt = useRef(0);
   const intervalMinutes = String(Math.round(BOARD_AUTO_REFRESH_MS / 60_000));
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), TICK_MS);
-    return () => window.clearInterval(id);
+    let timer: number | undefined;
+    const tick = () => setNow(Date.now());
+    const resume = () => {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      tick();
+      timer = window.setInterval(tick, TICK_MS);
+    };
+    resume();
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", resume);
+    };
   }, []);
 
   useEffect(() => {
-    autoRefreshStarted.current = false;
-  }, [updatedAt]);
+    lastAttempt.current = 0;
+  }, [variant, updatedAt]);
 
   useEffect(() => {
-    if (!autoRefresh || syncing || updatedAt <= 0) return;
-    if (!autoRefreshDue(updatedAt, now, BOARD_AUTO_REFRESH_MS)) return;
-    if (autoRefreshStarted.current) return;
-    autoRefreshStarted.current = true;
+    if (!autoRefresh || syncing || document.hidden || updatedAt <= 0) return;
+    // A failed refresh leaves updatedAt unchanged. Retry on the next interval,
+    // never on every tick, and do not replay missed intervals after sleep.
+    if (!autoRefreshDue(Math.max(updatedAt, lastAttempt.current), now, BOARD_AUTO_REFRESH_MS)) return;
+    lastAttempt.current = now;
     onRefresh();
-  }, [autoRefresh, now, onRefresh, syncing, updatedAt]);
+  }, [autoRefresh, now, onRefresh, syncing, updatedAt, variant]);
 
   const progress =
     updatedAt > 0 ? autoRefreshProgress(updatedAt, now, BOARD_AUTO_REFRESH_MS) : 0;
@@ -82,11 +96,7 @@ export function BoardLiveSync({
       const minutes = Math.max(1, Math.floor(seconds / 60));
       return t(($) => $[syncKey].sync_ago, { time: String(minutes) });
     }
-    const clock = new Date(updatedAt).toLocaleTimeString(locale, {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    return t(($) => $[syncKey].sync_at, { time: clock });
+    return t(($) => $[syncKey].sync_at, { time: clock.format(updatedAt, now) });
   })();
 
   const titleLayout = layout === "title";
@@ -94,13 +104,17 @@ export function BoardLiveSync({
   return (
     <button
       type="button"
-      onClick={() => onRefresh()}
+      disabled={syncing}
+      onClick={() => {
+        lastAttempt.current = Date.now();
+        onRefresh();
+      }}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 text-caption font-normal text-muted-foreground transition-colors hover:text-foreground",
+        "inline-flex shrink-0 items-center gap-1.5 text-caption font-normal text-muted-foreground transition-colors motion-reduce:transition-none hover:text-foreground",
         titleLayout
           ? "h-6 rounded-md px-1.5 hover:bg-surface-hover"
-          : "h-7 rounded-full px-2.5 hover:bg-surface-hover hover:text-foreground",
-        syncing && "pointer-events-none opacity-80",
+          : "h-7 rounded-md px-2.5 hover:bg-surface-hover hover:text-foreground",
+        syncing && "pointer-events-none",
       )}
       aria-live="polite"
       aria-busy={syncing}
@@ -112,8 +126,9 @@ export function BoardLiveSync({
           "relative size-2 shrink-0 rounded-full bg-success",
           !reduceMotion &&
             !syncing &&
-            "after:absolute after:inset-[-3px] after:animate-pulse after:rounded-full after:border after:border-success/50 after:content-['']",
-          syncing && "animate-pulse bg-brand",
+            "after:absolute after:inset-[-3px] after:animate-pulse motion-reduce:animate-none motion-reduce:after:animate-none after:rounded-full after:border after:border-success/50 after:content-['']",
+          syncing && "bg-brand",
+          syncing && !reduceMotion && "animate-pulse motion-reduce:animate-none",
         )}
         aria-hidden="true"
       />
@@ -133,7 +148,7 @@ export function BoardLiveSync({
           <span
             className={cn(
               "absolute inset-y-0 left-0 min-w-px rounded-full bg-muted-foreground",
-              syncing && !reduceMotion && "animate-pulse",
+              syncing && !reduceMotion && "animate-pulse motion-reduce:animate-none",
             )}
             style={{ width: `${Math.max(syncing ? 100 : progress * 100, 0)}%` }}
           />

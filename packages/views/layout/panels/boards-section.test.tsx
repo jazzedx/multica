@@ -13,6 +13,8 @@ vi.mock("../../boards/i18n", () => ({
           task: "Task board",
           pipeline: "Pipeline board",
           ops: "Ops board",
+          delivery: "Project delivery",
+          workbench: "My workbench",
         },
       }),
   }),
@@ -64,6 +66,7 @@ describe("CollabBoardLinks", () => {
   it("links task and pipeline boards", () => {
     renderLinks("/ws/issues");
     expect(screen.getByRole("link", { name: "Task board" })).toHaveAttribute("href", "/ws/boards");
+    expect(screen.getByRole("link", { name: "My workbench" })).toHaveAttribute("href", "/ws/boards?view=workbench");
     expect(screen.getByRole("link", { name: "Pipeline board" })).toHaveAttribute(
       "href",
       `/ws/boards${boardViewSearch("pipeline")}`,

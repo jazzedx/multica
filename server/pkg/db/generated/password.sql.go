@@ -152,7 +152,7 @@ WITH claimed AS (
 )
 INSERT INTO "user" (id, name, email)
 SELECT user_id, $1::text, $2::text FROM claimed
-RETURNING id, name, email, avatar_url, created_at, updated_at, onboarded_at, onboarding_questionnaire, cloud_waitlist_email, cloud_waitlist_reason, starter_content_state, language, profile_description, timezone, whats_new_seen_version, star_prompt_shown_count, star_prompt_last_shown_at, star_prompt_starred_at
+RETURNING id, name, email, avatar_url, created_at, updated_at, onboarded_at, onboarding_questionnaire, cloud_waitlist_email, cloud_waitlist_reason, starter_content_state, language, profile_description, timezone, whats_new_seen_version, star_prompt_shown_count, star_prompt_last_shown_at, star_prompt_starred_at, deleted_at, github_user_id, github_login, git_name, git_email, kind
 `
 
 type CreateUserForNewHandleParams struct {
@@ -182,6 +182,12 @@ func (q *Queries) CreateUserForNewHandle(ctx context.Context, arg CreateUserForN
 		&i.StarPromptShownCount,
 		&i.StarPromptLastShownAt,
 		&i.StarPromptStarredAt,
+		&i.DeletedAt,
+		&i.GithubUserID,
+		&i.GithubLogin,
+		&i.GitName,
+		&i.GitEmail,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -189,7 +195,7 @@ func (q *Queries) CreateUserForNewHandle(ctx context.Context, arg CreateUserForN
 const createVerifiedEmailMember = `-- name: CreateVerifiedEmailMember :one
 INSERT INTO "user" (name, email) VALUES (split_part($1::text, '@', 1), $1::text)
 ON CONFLICT (email) DO UPDATE SET email = excluded.email
-RETURNING id, name, email, avatar_url, created_at, updated_at, onboarded_at, onboarding_questionnaire, cloud_waitlist_email, cloud_waitlist_reason, starter_content_state, language, profile_description, timezone, whats_new_seen_version, star_prompt_shown_count, star_prompt_last_shown_at, star_prompt_starred_at
+RETURNING id, name, email, avatar_url, created_at, updated_at, onboarded_at, onboarding_questionnaire, cloud_waitlist_email, cloud_waitlist_reason, starter_content_state, language, profile_description, timezone, whats_new_seen_version, star_prompt_shown_count, star_prompt_last_shown_at, star_prompt_starred_at, deleted_at, github_user_id, github_login, git_name, git_email, kind
 `
 
 func (q *Queries) CreateVerifiedEmailMember(ctx context.Context, email string) (User, error) {
@@ -214,6 +220,12 @@ func (q *Queries) CreateVerifiedEmailMember(ctx context.Context, email string) (
 		&i.StarPromptShownCount,
 		&i.StarPromptLastShownAt,
 		&i.StarPromptStarredAt,
+		&i.DeletedAt,
+		&i.GithubUserID,
+		&i.GithubLogin,
+		&i.GitName,
+		&i.GitEmail,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -234,7 +246,7 @@ func (q *Queries) DiscardUndeliveredPasswordReset(ctx context.Context, arg Disca
 }
 
 const findMemberEmailAccounts = `-- name: FindMemberEmailAccounts :many
-SELECT id, name, email, avatar_url, created_at, updated_at, onboarded_at, onboarding_questionnaire, cloud_waitlist_email, cloud_waitlist_reason, starter_content_state, language, profile_description, timezone, whats_new_seen_version, star_prompt_shown_count, star_prompt_last_shown_at, star_prompt_starred_at FROM "user" WHERE lower(email) = $1::text LIMIT 2
+SELECT id, name, email, avatar_url, created_at, updated_at, onboarded_at, onboarding_questionnaire, cloud_waitlist_email, cloud_waitlist_reason, starter_content_state, language, profile_description, timezone, whats_new_seen_version, star_prompt_shown_count, star_prompt_last_shown_at, star_prompt_starred_at, deleted_at, github_user_id, github_login, git_name, git_email, kind FROM "user" WHERE lower(email) = $1::text LIMIT 2
 `
 
 func (q *Queries) FindMemberEmailAccounts(ctx context.Context, email string) ([]User, error) {
@@ -265,6 +277,12 @@ func (q *Queries) FindMemberEmailAccounts(ctx context.Context, email string) ([]
 			&i.StarPromptShownCount,
 			&i.StarPromptLastShownAt,
 			&i.StarPromptStarredAt,
+			&i.DeletedAt,
+			&i.GithubUserID,
+			&i.GithubLogin,
+			&i.GitName,
+			&i.GitEmail,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -407,6 +425,7 @@ func (q *Queries) ReplacePassword(ctx context.Context, arg ReplacePasswordParams
 const resolvePasswordIdentity = `-- name: ResolvePasswordIdentity :one
 SELECT min(identity.id::text)::uuid AS id FROM (
     SELECT id FROM "user" WHERE lower(email) NOT LIKE '%@handles.multica.invalid' AND
+        lower(email) NOT LIKE '%@service.multica.invalid' AND
         (lower(email) = lower($1::text) OR
         (strpos($1::text, '@') = 0 AND lower(split_part(email, '@', 1)) = lower($1::text)))
     UNION ALL

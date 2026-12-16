@@ -1,4 +1,7 @@
 export * from "./access";
+export * from "./machines";
+export * from "./management";
+export * from "./machine-schema";
 export * from "./queries";
 export * from "./profiles";
 export * from "./mutations";
@@ -9,6 +12,7 @@ export * from "./derive-health";
 export * from "./display";
 export * from "./use-runtime-health";
 export * from "./cli-version";
+export * from "./cli-tools";
 export * from "./custom-pricing-store";
 export * from "./commands";
 export * from "./use-daemon-setup-commands";

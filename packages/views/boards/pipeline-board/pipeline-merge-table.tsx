@@ -81,7 +81,7 @@ export function PipelineMergeTable({
           )}
         >
           <table className="w-full min-w-[720px] border-collapse text-caption">
-            <thead className="sticky top-0 z-[1] bg-card shadow-[0_1px_0_var(--border)]">
+            <thead className="sticky top-0 z-1 bg-card shadow-[0_1px_0_var(--border)]">
               <tr className="border-b text-left text-muted-foreground">
                 {showRepository ? (
                   <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_repo)}</th>

@@ -1,9 +1,8 @@
 export {
-  DELIVERY_DRILLDOWN_PAGE_SIZE,
+  DELIVERY_DRILLDOWN_LIMIT,
   deliveryIssueKeys,
   deliveryKeys,
   deliveryRowsOptions,
   projectDeliveryIssuesOptions,
   useUpdateDeliveryPackage,
 } from "./queries";
-export type { DeliveryIssuesPage } from "./queries";

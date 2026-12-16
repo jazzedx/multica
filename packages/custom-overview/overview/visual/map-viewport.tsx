@@ -1,0 +1,309 @@
+"use client";
+
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
+import { Minus, Plus, RotateCcw, Scan } from "@multica/ui/icons";
+import { useT } from "@multica/views/i18n";
+import {
+  cameraBounds,
+  constrain,
+  fitCamera,
+  limit,
+  maxZoom,
+  minZoom,
+  visit,
+  zoomCamera,
+  type Camera,
+  type Point,
+  type Size,
+  type ViewBounds,
+} from "./camera";
+import { PlotButton, usePlotSize } from "./plot-frame";
+
+type Drag = { pointer: number; start: Point; camera: Camera; moved: boolean };
+type Center = Point & { key: string; minimum?: number };
+type Marker = Point & { color: string };
+type ViewProps = {
+  title: string;
+  scene: Size;
+  target?: Center | null;
+  origin?: Point;
+  markers?: Marker[];
+  children: ReactNode | ((visible: ViewBounds) => ReactNode);
+  className?: string;
+  onClear?: () => void;
+  minScale?: number;
+  maxScale?: number;
+};
+
+export function MapViewport({
+  title,
+  scene,
+  target,
+  origin,
+  markers,
+  children,
+  className,
+  onClear,
+  minScale,
+  maxScale,
+}: ViewProps) {
+  const { t } = useT("overview");
+  const { ref, width, height } = usePlotSize();
+  const box = useMemo(() => ({ width, height }), [width, height]);
+  const [manual, setManual] = useState<Camera | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<Drag | null>(null);
+  const ignoreClick = useRef(false);
+  const last = useRef<string | null>(null);
+  const initial = useMemo(() => {
+    const fit = fitCamera(scene, box, minScale, maxScale);
+    return origin ? visit(fit, origin, scene, box) : fit;
+  }, [scene, box, origin, minScale, maxScale]);
+  const camera = manual ? constrain(manual, scene, box) : initial;
+  const { x, y, scale } = camera;
+  const visible = cameraBounds(camera, box);
+  const fit = fitCamera(scene, box, minZoom, 1.3);
+  const cropped = scene.width * scale > width + 1 || scene.height * scale > height + 1;
+  const zoom = (value: number, at = { x: width / 2, y: height / 2 }) =>
+    setManual(zoomCamera(camera, value, at, scene, box));
+  const showControls = width > 0 && height > 0;
+  const miniPoints = useMemo(
+    () => markers?.filter((_, index) => index % Math.ceil(markers.length / 240) === 0),
+    [markers],
+  );
+  useLayoutEffect(() => {
+    if (!target) {
+      last.current = null;
+      return;
+    }
+    if (!width || !height || target.key === last.current) return;
+    last.current = target.key;
+    setManual(visit({ x, y, scale }, target, scene, box, target.minimum));
+  }, [target, width, height, scene, box, x, y, scale]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const wheel = (event: WheelEvent) => {
+      // Ordinary scrolling still belongs to the board, even when the cursor is over the diagram.
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const center = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      const factor = Math.exp(-limit(event.deltaY, -160, 160) * 0.006);
+      setManual((prev) => {
+        const current = prev ? constrain(prev, scene, box) : initial;
+        return zoomCamera(current, current.scale * factor, center, scene, box);
+      });
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [ref, scene, box, initial]);
+  const finish = (e: PointerEvent) => {
+    if (e.pointerId !== drag.current?.pointer) return;
+    drag.current = null;
+    setDragging(false);
+  };
+  return (
+    <div className={"viz-viewport " + (className ?? "")}>
+      <div
+        className="viz-camera viz-dots"
+        ref={ref}
+        role="group"
+        aria-label={title}
+        tabIndex={0}
+        data-dragging={dragging || undefined}
+        onPointerDown={(e) => {
+          if (!e.isPrimary || e.button !== 0) return;
+          ignoreClick.current = false;
+          drag.current = {
+            pointer: e.pointerId,
+            start: { x: e.clientX, y: e.clientY },
+            camera,
+            moved: false,
+          };
+        }}
+        onPointerMove={(e) => {
+          const current = drag.current;
+          if (!current || current.pointer !== e.pointerId) return;
+          if (e.buttons === 0) {
+            finish(e);
+            return;
+          }
+          const dx = e.clientX - current.start.x,
+            dy = e.clientY - current.start.y;
+          if (!current.moved) {
+            if (Math.hypot(dx, dy) < 5) return;
+            current.moved = true;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setDragging(true);
+            ignoreClick.current = true;
+          }
+          setManual(
+            constrain({ ...current.camera, x: current.camera.x + dx, y: current.camera.y + dy }, scene, box),
+          );
+        }}
+        onPointerUp={finish}
+        onLostPointerCapture={finish}
+        onPointerCancel={finish}
+        onClickCapture={(event) => {
+          if (ignoreClick.current && event.detail > 0) {
+            event.stopPropagation();
+            event.preventDefault();
+            ignoreClick.current = false;
+          }
+        }}
+        onClick={(event) => {
+          if (!(event.target as Element).closest('button,a,[role="button"]')) onClear?.();
+        }}
+        onDoubleClick={(event) => {
+          if (!(event.target as Element).closest('button,a,[role="button"]')) setManual(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          const delta = 85;
+          switch (e.key) {
+            case "ArrowRight":
+              setManual(constrain({ x: x - delta, y, scale }, scene, box));
+              break;
+            case "ArrowLeft":
+              setManual(constrain({ x: x + delta, y, scale }, scene, box));
+              break;
+            case "ArrowUp":
+              setManual(constrain({ x, y: y + delta, scale }, scene, box));
+              break;
+            case "ArrowDown":
+              setManual(constrain({ x, y: y - delta, scale }, scene, box));
+              break;
+            case "0":
+            case "Home":
+              setManual(null);
+              break;
+            case "=":
+            case "+":
+              zoom(scale * 1.22);
+              break;
+            case "-":
+              zoom(scale / 1.22);
+              break;
+            case "Escape":
+              if (!onClear) return;
+              onClear();
+              break;
+            default:
+              return;
+          }
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onFocus={(e) => {
+          if (!e.target.matches(":focus-visible") || e.target === e.currentTarget) return;
+          const p = e.target.getBoundingClientRect();
+          const viewport = e.currentTarget.getBoundingClientRect();
+          if (
+            p.left < viewport.left ||
+            p.right > viewport.right ||
+            p.top < viewport.top ||
+            p.bottom > viewport.bottom
+          ) {
+            const pos = {
+              x: (p.left - viewport.left + p.width / 2 - x) / scale,
+              y: (p.top - viewport.top + p.height / 2 - y) / scale,
+            };
+            setManual(visit(camera, pos, scene, box));
+          }
+        }}
+      >
+        {showControls && (
+          <div
+            className="viz-world"
+            style={{
+              width: scene.width,
+              height: scene.height,
+              transform: `translate3d(${x}px,${y}px,0) scale(${scale})`,
+            }}
+          >
+            {typeof children === "function" ? children(visible) : children}
+          </div>
+        )}
+      </div>
+      {cropped && showControls && miniPoints?.length ? (
+        <button
+          className="viz-mini"
+          type="button"
+          aria-label={t(($) => $.viz_mini)}
+          title={t(($) => $.viz_mini)}
+          onClick={(e) => {
+            if (!e.detail) {
+              setManual(fit);
+              return;
+            }
+            const r = e.currentTarget.getBoundingClientRect();
+            const pos = {
+              x: ((e.clientX - r.left) * scene.width) / r.width,
+              y: ((e.clientY - r.top) * scene.height) / r.height,
+            };
+            setManual(visit(camera, pos, scene, box));
+          }}
+        >
+          <svg viewBox="0 0 126 65" width="126" height="65" preserveAspectRatio="none" aria-hidden="true">
+            {miniPoints.map((point, i) => (
+              <circle
+                key={i}
+                cx={(126 * point.x) / scene.width}
+                cy={(65 * point.y) / scene.height}
+                r="2"
+                fill={point.color}
+              />
+            ))}
+            <rect
+              x={(126 * visible.left) / scene.width}
+              y={(65 * visible.top) / scene.height}
+              width={Math.max(3, (126 * width) / scale / scene.width)}
+              height={Math.max(3, (65 * height) / scale / scene.height)}
+              fill="var(--viz-active)"
+              stroke="var(--viz-aqua)"
+              strokeWidth="1.5"
+              rx="2"
+            />
+          </svg>
+        </button>
+      ) : null}
+      <div className="viz-pan-tools">
+        <span className="viz-note">{t(($) => $.viz_drag_map)}</span>
+        <div className="viz-row">
+          <PlotButton
+            title={t(($) => $.viz_zoom_out)}
+            disabled={scale <= minZoom}
+            onClick={() => zoom(scale / 1.22)}
+          >
+            <Minus />
+          </PlotButton>
+          <button type="button" className="viz-zoom" title={t(($) => $.viz_reset)} onClick={() => zoom(1)}>
+            {Math.round(scale * 100)}%
+          </button>
+          <PlotButton
+            title={t(($) => $.viz_zoom_in)}
+            disabled={scale >= maxZoom}
+            onClick={() => zoom(scale * 1.22)}
+          >
+            <Plus />
+          </PlotButton>
+          <PlotButton title={t(($) => $.viz_fit)} onClick={() => setManual(fit)}>
+            <Scan />
+          </PlotButton>
+          <PlotButton title={t(($) => $.viz_reset)} onClick={() => setManual(null)}>
+            <RotateCcw />
+          </PlotButton>
+        </div>
+      </div>
+    </div>
+  );
+}

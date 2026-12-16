@@ -44,6 +44,21 @@ function stub(body: unknown) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("delivery package API boundary", () => {
+  it("reads the viewer's action and tolerates an unsupported action on another row", async () => {
+    const next = { id: "review", kind: "mine", title: "Read report" };
+    const client = stub({
+      items: [
+        { project, health: { awaiting_me: 2, next } },
+        { project: { ...project, id: "second" }, health: { awaiting_me: -1, next: { ...next, kind: "future" } } },
+      ],
+    });
+    const { items } = await client.listDeliveryPackages("workspace");
+    expect(items).toHaveLength(2);
+    expect(items[0]?.health).toMatchObject({ awaiting_me: 2, next });
+    expect(items[1]?.health.next).toBeUndefined();
+    expect(items[1]?.health.awaiting_me).toBeUndefined();
+  });
+
   it("keeps a project with no delivery record as a row with null fields", async () => {
     const client = stub({
       items: [{ project, delivery: null, health: { failed_issues: 0, blocked_issues: 1 }, can_edit: true }],

@@ -115,15 +115,59 @@ describe("buildMissionOverview", () => {
     ]);
   });
 
+  it("schedules a deeper blocker before a shallow task without declaring a false cycle", () => {
+    const root = issue("root");
+    const source = issue("source", { parent_issue_id: root.id });
+    const detail = issue("detail", { parent_issue_id: source.id });
+    const waiting = issue("waiting", {
+      parent_issue_id: root.id,
+      blocked_by: [blocker(detail.id), blocker(detail.id)],
+    });
+    const mission = buildMissionOverview([waiting, source, detail, root]).missions[0]!;
+    expect(mission.hasCycles).toBe(false);
+    expect(mission.waves.map((wave) => wave.map((n) => n.issue.id))).toEqual([
+      ["source"],
+      ["detail"],
+      ["waiting"],
+    ]);
+  });
+
+  it("keeps a long dependency chain in order without recursion", () => {
+    const root = issue("root");
+    const rows = Array.from({ length: 3000 }, (_, i) =>
+      issue("item-" + i, {
+        parent_issue_id: root.id,
+        blocked_by: i ? [blocker("item-" + (i - 1))] : [],
+      }),
+    );
+    const mission = buildMissionOverview([root, ...rows.reverse()]).missions[0]!;
+    expect(mission.waves).toHaveLength(3000);
+    expect(mission.waves.at(-1)?.[0]?.issue.id).toBe("item-2999");
+    expect(mission.hasCycles).toBe(false);
+  });
+
+  it("keeps dependency order across mixed depths, stages and shuffled input", () => {
+    const root = issue("root");
+    const children = Array.from({ length: 115 }, (_, i) =>
+      issue(String(i), {
+        parent_issue_id: i % 3 === 0 && i > 4 ? String(i - 2) : root.id,
+        stage: (i * 11) % 9,
+        blocked_by: i >= 9 && i % 4 !== 2 ? [blocker(String(i - 9)), blocker(String(i - 3))] : [],
+      }),
+    );
+    const mission = buildMissionOverview([root, ...children.reverse()]).missions[0]!;
+    const rank = new Map(mission.waves.flatMap((wave, i) => wave.map((node) => [node.issue.id, i] as const)));
+    expect(mission.hasCycles).toBe(false);
+    expect(rank.size).toBe(children.length);
+    for (const edge of mission.edges) expect(rank.get(edge.sourceId)).toBeLessThan(rank.get(edge.targetId)!);
+  });
+
   it("breaks dependency cycles deterministically and preserves external blockers", () => {
     const root = issue("root");
     const external = issue("external");
     const first = issue("first", {
       parent_issue_id: root.id,
-      blocked_by: [
-        blocker("second"),
-        blocker(external.id, external.identifier),
-      ],
+      blocked_by: [blocker("second"), blocker(external.id, external.identifier)],
     });
     const second = issue("second", {
       parent_issue_id: root.id,
@@ -132,10 +176,12 @@ describe("buildMissionOverview", () => {
 
     const mission = buildMissionOverview([root, second, first, external]).missions[0];
 
-    expect(mission?.waves.flat().map((node) => node.issue.id).sort()).toEqual([
-      first.id,
-      second.id,
-    ]);
+    expect(
+      mission?.waves
+        .flat()
+        .map((node) => node.issue.id)
+        .sort(),
+    ).toEqual([first.id, second.id]);
     expect(mission?.nodes.find((node) => node.issue.id === first.id)?.externalBlockers).toEqual([
       external.identifier,
     ]);
@@ -154,9 +200,6 @@ describe("buildMissionOverview", () => {
 
     const model = buildMissionOverview([done, doneChild, active, activeChild]);
 
-    expect(model.missions.map((mission) => mission.root.id)).toEqual([
-      active.id,
-      done.id,
-    ]);
+    expect(model.missions.map((mission) => mission.root.id)).toEqual([active.id, done.id]);
   });
 });

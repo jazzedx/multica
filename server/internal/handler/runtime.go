@@ -55,6 +55,9 @@ type AgentRuntimeResponse struct {
 	LastSeenAt         *string `json:"last_seen_at"`
 	CreatedAt          string  `json:"created_at"`
 	UpdatedAt          string  `json:"updated_at"`
+	// Machine is the hosting machine's kind and labels; only the runtime
+	// list fills it (see decorateRuntimeMachines).
+	Machine *RuntimeMachineResponse `json:"machine,omitempty"`
 }
 
 func runtimeToResponse(rt db.AgentRuntime) AgentRuntimeResponse {
@@ -65,6 +68,7 @@ func runtimeToResponse(rt db.AgentRuntime) AgentRuntimeResponse {
 	if metadata == nil {
 		metadata = map[string]any{}
 	}
+	normalizeRuntimeCLIToolsMetadata(metadata, time.Now())
 
 	return AgentRuntimeResponse{
 		ID:                 uuidToString(rt.ID),
@@ -806,7 +810,7 @@ func (h *Handler) updateRuntimeAccessIfNoDependencies(ctx context.Context, rt db
 	if sameRuntimeAccess(lockedRuntime, next) {
 		return lockedRuntime, runtimeWorkspaceAccessRevocationPlan{}, false, featureAdmission{}, nil
 	}
-	if !actsAsMember || !lockedRuntime.OwnerID.Valid || lockedRuntime.OwnerID != member.UserID {
+	if !h.managesRuntimeAsOwner(ctx, member, actsAsMember, lockedRuntime) {
 		return db.AgentRuntime{}, runtimeWorkspaceAccessRevocationPlan{}, false, featureAdmission{}, errRuntimeOwnerChanged
 	}
 	managed, err := h.qoderManagesRuntime(ctx, lockedRuntime)
@@ -1156,9 +1160,10 @@ func (h *Handler) canUseRuntimeForAgent(r *http.Request, member db.Member, rt db
 // the workspace, so an admin who could flip it would still hold the override
 // canUseRuntimeForAgent removed. Admins keep canEditRuntime for the
 // organisational actions — rename, delete — that do not hand anyone else's
-// credentials out.
+// credentials out. On a self-hosted machine admins stand in for the owner
+// (canManageRuntimeAsOwner).
 func (h *Handler) canSetRuntimeVisibility(r *http.Request, member db.Member, rt db.AgentRuntime) bool {
-	return rt.OwnerID.Valid && rt.OwnerID == member.UserID && h.requestIsUser(r, rt.OwnerID)
+	return h.canManageRuntimeAsOwner(r, member, rt)
 }
 
 type revokeRuntimeWorkspaceAccessRequest struct {
@@ -1358,6 +1363,10 @@ func (h *Handler) ListAgentRuntimes(w http.ResponseWriter, r *http.Request) {
 	resp := make([]AgentRuntimeResponse, len(runtimes))
 	for i, rt := range runtimes {
 		resp[i] = runtimeToResponse(rt)
+	}
+	if err := h.decorateRuntimeMachines(r.Context(), parseUUID(workspaceID), runtimes, resp); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list runtimes")
+		return
 	}
 
 	writeJSON(w, http.StatusOK, resp)

@@ -12,9 +12,7 @@
     "no_matches": {
       "title": "Nenhum resultado",
       "with_query": "Nenhum runtime corresponde a \"{{query}}\"{{filterSuffix}}.",
-      "with_query_filter_suffix": " neste filtro",
-      "no_query": "Nenhum runtime corresponde a este filtro.",
-      "try_widening": " Tente ampliar o escopo ou limpar os filtros."
+      "with_query_filter_suffix": " neste filtro"
     },
     "bootstrapping": {
       "title": "Iniciando runtime local...",
@@ -57,6 +55,7 @@
       "view_commands": "Ver comandos",
       "owner_you": "Você",
       "connect": "Conectar",
+      "runtime_settings": "Configurações do runtime",
       "not_connected": "Não conectado",
       "provided_by": "Por {{vendor}}",
       "no_matches": "Nenhuma máquina ou serviço na nuvem corresponde"
@@ -675,5 +674,23 @@
     "duration_minutes": "{{minutes}}m",
     "duration_hours": "{{hours}}h {{minutes}}m",
     "duration_days": "{{days}}d {{hours}}h"
+  },
+  "machine_kind": {
+    "kind_label": "Kind",
+    "labels_label": "Labels",
+    "personal": "Personal computer",
+    "self_hosted": "Self-hosted cloud",
+    "group_personal": "Personal computers",
+    "group_self_hosted": "Self-hosted cloud",
+    "automatic": "Automatic ({{kind}})",
+    "source_override": "Set by an admin",
+    "source_service_account": "Signed in with the service account",
+    "no_labels": "No labels",
+    "add_label": "Add label",
+    "label_placeholder": "Label, then Enter",
+    "remove_label": "Remove label {{label}}",
+    "too_many_labels": "A machine can have at most {{max}} labels",
+    "label_too_long": "A label can be at most {{max}} characters",
+    "update_failed": "Couldn't update the machine"
   }
 }

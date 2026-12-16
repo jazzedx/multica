@@ -102,6 +102,33 @@ export interface RuntimeDevice {
   last_seen_at: string | null;
   created_at: string;
   updated_at: string;
+  /**
+   * The hosting machine's kind and labels, resolved by the server. Only
+   * runtime list rows are decorated, so only they carry a meaningful value:
+   * the response schema fills a personal computer with no labels whenever
+   * the field is missing (single-runtime responses, older backends), and
+   * hand-built objects may omit it (see runtimeMachineInfo).
+   */
+  machine?: RuntimeMachineInfo;
+}
+
+/**
+ * `personal` is a member's own computer; `self_hosted` is a workspace-managed
+ * machine. Only an owner/admin override or service-account ownership makes a
+ * machine self-hosted — a daemon cannot declare it.
+ */
+export type MachineKind = "personal" | "self_hosted";
+/** Why a machine has its kind: an admin override, service-account ownership, or neither. */
+export type MachineKindSource = "override" | "service_account" | "default";
+
+export interface RuntimeMachineInfo {
+  kind: MachineKind;
+  kind_source: MachineKindSource;
+  labels: string[];
+}
+
+export interface WorkspaceMachine extends RuntimeMachineInfo {
+  daemon_id: string;
 }
 
 export type AgentRuntime = RuntimeDevice;
@@ -369,6 +396,10 @@ export interface AgentTask {
   failure_reason?: TaskFailureReason | (string & {}) | "";
   /** The input comment was edited or deleted, invalidating this run. */
   cancelled_by_comment_change?: boolean;
+  /** Non-empty when this queued run was cancelled because it was switched to another agent. */
+  reassigned_to_task_id?: string;
+  /** Target agent ID when this queued run was switched to another agent. */
+  reassigned_to_agent_id?: string;
   /** Present on cancellations recorded by a backend with actor provenance. */
   cancelled_by?: TaskCancellationActor;
   created_at: string;
@@ -595,6 +626,13 @@ export interface TaskContextReceiptResponse {
   /** Null when the run has none: an older daemon, or a run that never launched. */
   receipt: ContextReceipt | null;
   recorded_at?: string;
+}
+
+export interface ReassignTaskResponse {
+  cancelled_task: AgentTask;
+  task: AgentTask;
+  coalesced: boolean;
+  assignee_updated: boolean;
 }
 
 /**
@@ -847,6 +885,7 @@ export type AgentPermissionScope = "private" | "workspace" | "members";
  * over edits the user made after it.
  */
 export interface StoredAgentDraft {
+  default_avatar_url?: string;
   qoder_agent_id?: string;
   name: string;
   description: string;
@@ -984,6 +1023,42 @@ export interface AgentEnvResponse {
  */
 export interface UpdateAgentEnvRequest {
   custom_env: Record<string, string>;
+}
+
+/**
+ * Body for `POST /api/agents/env/batch`: set or remove the same keys on many
+ * agents at once. A merge — keys not named here are left alone. With
+ * `dry_run` the server only reports what it would do.
+ */
+export interface BatchUpdateAgentEnvRequest {
+  agent_ids: string[];
+  set?: Record<string, string>;
+  unset?: string[];
+  dry_run?: boolean;
+}
+
+export type BatchAgentEnvStatus = "updated" | "unchanged" | "skipped" | "failed";
+
+/**
+ * What a batch env request does to one agent, by key name only — values are
+ * never returned. A key the agent already has is `overwritten` whether or
+ * not the new value matches.
+ */
+export interface BatchAgentEnvResult {
+  agent_id: string;
+  status: BatchAgentEnvStatus;
+  /** Set on `skipped` / `failed`: not_found, forbidden, unsupported_runtime, error. */
+  reason?: string;
+  added: string[];
+  overwritten: string[];
+  removed: string[];
+}
+
+export interface BatchUpdateAgentEnvResponse {
+  dry_run: boolean;
+  results: BatchAgentEnvResult[];
+  /** The response could not be read, so which agents changed is unknown. */
+  unconfirmed?: boolean;
 }
 
 // Skills
@@ -1187,24 +1262,6 @@ export interface RuntimeUsageByAgent {
   task_count: number;
 }
 
-// One (hour, model) row for the "By hour" tab; hour ∈ 0..23. Hours with
-// zero activity are omitted by the server; the client fills the gap to
-// render a continuous axis. Model preserved for client-side cost math.
-export interface RuntimeUsageByHour {
-  hour: number;
-  model: string;
-  input_tokens: number;
-  output_tokens: number;
-  cache_read_tokens: number;
-  cache_write_tokens: number;
-  cost_usd_ticks?: number;
-  uncosted_input_tokens?: number;
-  uncosted_output_tokens?: number;
-  uncosted_cache_read_tokens?: number;
-  uncosted_cache_write_tokens?: number;
-  task_count: number;
-}
-
 // One (date, provider, model) bucket of token usage for the workspace
 // dashboard. Workspace-scoped (no runtime_id) and optionally narrowed to a
 // single project on the server side. `provider` is kept on the wire so the
@@ -1348,74 +1405,73 @@ export interface DashboardFailureByAgent {
   task_count: number;
 }
 
-/**
- * One member's output inside a workload window.
- *
- * Attribution is the person a task answers to (`issue.requester_user_id`), not
- * the agent that executed it: the board measures who drove the pipeline. A run
- * whose task has no requesting member belongs to nobody and is absent from
- * every row rather than being folded onto whoever triggered it.
- *
- * Every metric is a count of rows that exist. A member with no activity still
- * appears with zeros — the roster is not a leaderboard of whoever happened to
- * run this week.
- */
-export interface DashboardWorkloadPerson {
+/** Spend is the provider-reported share only. Absent coverage means unknown. */
+export interface DashboardWorkloadCost {
+  tokens: number;
+  cost_usd_ticks: number;
+  priced_records?: number;
+  unpriced_records?: number;
+  unpriced_tokens?: number;
+  failed_tokens?: number;
+  failed_priced_records?: number;
+  failed_cost_usd_ticks?: number;
+}
+
+export interface DashboardWorkloadProject extends DashboardWorkloadCost {
+  project_id: string | null;
+  name: string;
+}
+
+export interface DashboardWorkloadMeasures extends DashboardWorkloadCost {
+  /** Newly requested tasks and their state at the cutoff. */
+  issues_created: number;
+  issues_done: number;
+  issues_active: number;
+  /** Distinct deliveries, including older tasks and tasks later reopened. */
+  issues_completed?: number;
+  issues_carried?: number;
+  issues_reopened?: number;
+  review_returns?: number;
+  issues_assigned: number;
+  comments: number;
+  runs: number;
+  runs_failed: number;
+  runs_succeeded?: number;
+  runs_cancelled?: number;
+  runs_queued?: number;
+  runs_running?: number;
+  runs_timed?: number;
+  runs_unreported?: number;
+  run_seconds: number;
+  prs_merged: number;
+  additions: number;
+  deletions: number;
+}
+
+/** Requester, or direct human creator if no requester was recorded. */
+export interface DashboardWorkloadPerson extends DashboardWorkloadMeasures {
   member_id: string;
   user_id: string;
   name: string;
   avatar_url: string | null;
   role: string;
-  /** Tasks this member requested in the window, and how they stand now. */
-  issues_created: number;
-  issues_done: number;
-  issues_active: number;
-  /** Tasks assigned to this member as a human assignee in the window. */
-  issues_assigned: number;
-  /** Comments this member wrote anywhere in the workspace. */
-  comments: number;
-  /** Runs the member's tasks consumed and the distinct agents that ran them. */
-  runs: number;
-  runs_failed: number;
   agents: number;
-  /** Wall-clock seconds the runs occupied. */
-  run_seconds: number;
-  tokens: number;
-  cost_usd_ticks: number;
-  /** Merged pull requests linked to the member's tasks, and their diff size. */
-  prs_merged: number;
-  additions: number;
-  deletions: number;
 }
 
-/** Workspace sums of the workload roster, as the server computes them. */
-export interface DashboardWorkloadTotals {
+/** Team totals include unattributed usage and count shared changes only once. */
+export interface DashboardWorkloadTotals extends DashboardWorkloadMeasures {
   members: number;
-  issues_created: number;
-  issues_done: number;
-  issues_active: number;
-  issues_assigned: number;
-  comments: number;
-  runs: number;
-  runs_failed: number;
-  run_seconds: number;
-  tokens: number;
-  cost_usd_ticks: number;
-  prs_merged: number;
-  additions: number;
-  deletions: number;
 }
 
-/**
- * The workload window and roster. `from`/`to` are the RFC3339 bounds the
- * server actually applied, so a client labels the span it got rather than the
- * one it asked for (`days` echoes the day count).
- */
+/** The server returns the actual half-open window, clipped to generation time. */
 export interface DashboardWorkload {
   from: string;
   to: string;
+  generated_at?: string;
   days: number;
   people: DashboardWorkloadPerson[];
+  unattributed?: DashboardWorkloadMeasures;
+  projects?: DashboardWorkloadProject[];
   totals?: DashboardWorkloadTotals;
 }
 

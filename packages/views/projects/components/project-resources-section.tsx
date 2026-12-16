@@ -39,6 +39,7 @@ import {
   runtimeListOptions,
 } from "@multica/core/runtimes";
 import { useConfigStore } from "@multica/core/config";
+import { isImeComposing } from "@multica/core/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import { Spinner } from "@multica/ui/components/ui/spinner";
 import {
@@ -90,7 +91,7 @@ import {
 } from "../../runtimes/components/runtime-machines";
 import { RemoteDirectoryAdder } from "./remote-directory-adder";
 import { useT } from "../../i18n";
-import { githubShortLabel } from "../../common/github-url";
+import { repoShortLabel } from "../../common/github-url";
 import {
   ObjectSection,
   ObjectSectionAction,
@@ -693,7 +694,7 @@ function GithubRepoRow({
 }) {
   const { t } = useT("projects");
   const ref = resource.resource_ref;
-  const display = resource.label || githubShortLabel(ref.url);
+  const display = resource.label || repoShortLabel(ref.url);
   // Workspace repository descriptions are source-of-truth metadata. They stay
   // live here rather than being copied into the resource label, while an
   // explicit resource label remains the user's preferred primary text.
@@ -932,6 +933,7 @@ function AddRepositoryPanel({
           autoFocus
           onChange={(e) => handleQueryChange(e.target.value)}
           onKeyDown={(e) => {
+            if (isImeComposing(e)) return;
             if (e.key === "Enter" && isUrl) {
               e.preventDefault();
               void submitUrl();
@@ -963,7 +965,7 @@ function AddRepositoryPanel({
             <Plus />
             <span className="truncate">
               {t(($) => $.resources.repos_add_url, {
-                repo: githubShortLabel(query.trim()),
+                repo: repoShortLabel(query.trim()),
               })}
             </span>
           </Button>
@@ -999,7 +1001,7 @@ function AddRepositoryPanel({
                       <TooltipTrigger
                         render={
                           <span className="block truncate">
-                            {githubShortLabel(repo.url)}
+                            {repoShortLabel(repo.url)}
                           </span>
                         }
                       />

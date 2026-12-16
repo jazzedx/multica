@@ -48,7 +48,7 @@ export function ChannelsTab() {
       .filter((id) => ids.includes(id))
       .map((id) => t(($) => $[id].section_title))
       .join(", ");
-  const adminOnlyChannels = channelNames(["slack", "wecom", "telegram", "weixin"]);
+  const adminOnlyChannels = channelNames(["wecom", "telegram", "weixin"]);
 
   return (
     <SettingsTab title={t(($) => $.page.tabs.channels)} scope="workspace">
@@ -177,7 +177,7 @@ export function ChannelsTab() {
       <SettingsSection title={t(($) => $.channels.permissions_title)}>
         <SettingsCard>
           <div className="flex flex-wrap justify-between gap-2 px-4 py-3 text-caption">
-            <span>{channelNames(["lark", "dingtalk"])}</span>
+            <span>{channelNames(["lark", "slack", "dingtalk"])}</span>
             <span className="text-muted-foreground">
               {t(($) => $.channels.owner_or_admin)}
             </span>

@@ -1,3 +1,4 @@
+import type { WorkloadDetails, CostRow } from "./workload-details";
 import { formatTokenCount } from "./usage-model";
 import type { WorkloadRow, WorkloadSummary } from "./workload-model";
 
@@ -35,6 +36,7 @@ export interface WeeklyReportLabels {
   comments: string;
   runs: string;
   successRate: string;
+  noResult: string;
   tokens: string;
   code: string;
   cost: string;
@@ -50,14 +52,16 @@ export interface WeeklyReportLabels {
   statusActive: string;
   statusClosed: string;
   other: string;
-  /** One line per highlighted member: {{done}} of {{created}} tasks. */
-  highlightLine: string;
+  statusTitle: string;
 }
 
 export interface WeeklyReportInput {
   workspaceName: string;
   rangeLabel: string;
   generatedAt: Date;
+  cutoff: string;
+  timeZone: string;
+  details: WorkloadDetails;
   /** BCP-47 tag for the document; a report is forwarded out of the app, so it
    * declares the language it was written in. */
   lang?: string;
@@ -129,13 +133,13 @@ function donut(parts: Array<{ value: number; color: string }>, size = 132): stri
 }
 
 export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
-  const { labels, summary, rows, workspaceName, rangeLabel, generatedAt } = input;
+  const { labels, details, summary, rows, workspaceName, rangeLabel, generatedAt } = input;
   const lang = input.lang ?? "zh-CN";
   // The table is the whole roster; a report that silently drops the quiet rows
   // hides the fact that half the team drove nothing.
   const ranked = [...rows].sort((a, b) => b.issues_created - a.issues_created || b.tokens - a.tokens);
   const peakCreated = Math.max(1, ...ranked.map((row) => row.issues_created));
-  const topTokens = [...rows].sort((a, b) => b.tokens - a.tokens);
+  const topTokens = rows.filter((row) => row.tokens > 0).sort((a, b) => b.tokens - a.tokens);
   const tokenTotal = topTokens.reduce((sum, row) => sum + row.tokens, 0);
   const tokenSlices = topTokens.slice(0, 5).map((row, index) => ({
     value: row.tokens,
@@ -150,17 +154,14 @@ export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
     { value: closed, color: "#c3c8d1", label: labels.statusClosed },
   ];
   const codeVisible = rows.some((row) => row.lines > 0);
-  const highlighted = [...rows]
-    .filter((row) => row.active)
-    .sort((a, b) => b.issues_done - a.issues_done || b.tokens - a.tokens)
-    .slice(0, 3);
+
 
   const kpis = [
-    { label: labels.kpiMembers, value: String(summary.activeMembers), hint: `${summary.members}` },
-    { label: labels.kpiCreated, value: number(summary.issues_created), hint: "" },
-    { label: labels.kpiDone, value: number(summary.issues_done), hint: percent(summary.completion) },
-    { label: labels.kpiRuns, value: number(summary.runs), hint: labels.successRate },
-    { label: labels.kpiTokens, value: formatTokenCount(summary.tokens), hint: "" },
+    { label: labels.kpiMembers, value: `${summary.activeMembers} / ${summary.members}`, hint: "" },
+    { label: labels.kpiCreated, value: number(summary.issues_created), hint: `${labels.completion} ${percent(summary.completion)}` },
+    { label: labels.kpiDone, value: summary.issues_completed === undefined ? "—" : number(summary.issues_completed), hint: "" },
+    { label: labels.kpiRuns, value: number(summary.runs), hint: `${labels.successRate} ${summary.success === null ? labels.noResult : percent(summary.success)}` },
+    { label: labels.kpiTokens, value: formatTokenCount(summary.tokens), hint: `${labels.cost} ${details.amount}` },
     { label: labels.kpiLines, value: codeVisible ? number(summary.lines) : "—", hint: "" },
   ];
 
@@ -175,7 +176,7 @@ export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
     .join("");
 
   const barsHtml = ranked
-    .filter((row) => row.active)
+    .filter((row) => row.issues_created > 0)
     .slice(0, 8)
     .map(
       (row) => `<div class="row">
@@ -194,8 +195,10 @@ export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
     )
     .join("");
 
-  const tokenLegend = topTokens
-    .slice(0, 5)
+  const tokenLegend = [
+    ...topTokens.slice(0, 5),
+    ...(otherTokens > 0 ? [{ name: labels.other, tokens: otherTokens }] : []),
+  ]
     .map(
       (row, index) => `<li><span class="dot" style="background:${colorAt(index)}"></span>
         <span class="legend-label">${escapeHtml(row.name)}</span>
@@ -206,6 +209,7 @@ export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
   const tableHead = [
     labels.member,
     labels.created,
+    labels.kpiDone,
     labels.done,
     labels.completion,
     labels.comments,
@@ -222,14 +226,14 @@ export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
       (row) => `<tr>
         <td class="cell-member">
           <span class="member-name">${escapeHtml(row.name)}</span>
-          <span class="member-role">${escapeHtml(row.role)}</span>
         </td>
         <td class="num">${number(row.issues_created)}</td>
+        <td class="num">${row.issues_completed === undefined ? "—" : number(row.issues_completed)}</td>
         <td class="num">${number(row.issues_done)}</td>
         <td class="num">${escapeHtml(percent(row.completion))}</td>
         <td class="num">${number(row.comments)}</td>
         <td class="num">${number(row.runs)}</td>
-        <td class="num">${escapeHtml(percent(row.success))}</td>
+        <td class="num">${escapeHtml(row.success === null ? labels.noResult : percent(row.success))}</td>
         <td class="num">${formatTokenCount(row.tokens)}</td>
         ${codeVisible
           ? `<td class="num">${row.lines > 0 ? `+${number(row.additions)} / −${number(row.deletions)}` : "—"}</td>`
@@ -238,23 +242,21 @@ export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
     )
     .join("");
 
-  const highlights = highlighted.length === 0
-    ? `<p class="muted">${escapeHtml(labels.noActivity)}</p>`
-    : `<ul class="highlights">${highlighted
-        .map(
-          (row) => `<li>
-            <span class="highlight-name">${escapeHtml(row.name)}</span>
-            <span class="highlight-line">${escapeHtml(
-              labels.highlightLine
-                .replace("{{done}}", String(row.issues_done))
-                .replace("{{created}}", String(row.issues_created)),
-            )}</span>
-            <span class="highlight-meta">${formatTokenCount(row.tokens)} · ${number(row.runs)} ${escapeHtml(labels.runs)}</span>
-          </li>`,
-        )
-        .join("")}</ul>`;
-
-  const generatedLabel = generatedAt.toLocaleString(undefined, {
+  const highlights = rows.some((row) => row.active)
+    ? `<ul class="highlights">${details.highlights.map((text) => `<li>${escapeHtml(text)}</li>`).join("")}</ul>`
+    : `<p class="muted">${escapeHtml(labels.noActivity)}</p>`;
+  const costTable = (title: string, items: CostRow[]) => {
+    if (!items.length) return "";
+    const head = [title, ...details.headers].map((label) => `<th>${escapeHtml(label)}</th>`).join("");
+    const body = items.map(({ name, values }) => `<tr>
+      <th scope="row">${escapeHtml(name)}</th>
+      ${values.map((value) => `<td class="num">${escapeHtml(value)}</td>`).join("")}
+    </tr>`).join("");
+    return `<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+  };
+  const generatedLabel = generatedAt.toLocaleString(lang, {
+    timeZone: input.timeZone,
+    hourCycle: "h23",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -304,20 +306,36 @@ th{text-align:left;font-weight:600;color:var(--muted);font-size:11px;letter-spac
 td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
 td.num{text-align:right;font-variant-numeric:tabular-nums}
 th.num{text-align:right}
-.cell-member{display:flex;flex-direction:column;line-height:1.35}
+.cell-member{line-height:1.35}.cell-member span{display:block}
 .member-name{font-weight:600}
-.member-role{font-size:11px;color:var(--muted)}
 tr.quiet td{color:var(--muted)}
 ul.highlights{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
 ul.highlights li{display:grid;gap:2px;padding-left:12px;border-left:2px solid var(--accent)}
-.highlight-name{font-weight:600}
-.highlight-line{font-size:12.5px;color:var(--muted)}
-.highlight-meta{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .muted{color:var(--muted)}
 section{margin-top:30px}
 footer{margin-top:36px;padding-top:14px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
-@media print{body{background:#fff}.page{padding:0;max-width:none;min-height:0}section{break-inside:avoid}}
-@media (max-width:760px){.kpis{grid-template-columns:repeat(3,1fr)}.grid{grid-template-columns:1fr}.row{grid-template-columns:96px 1fr 40px}}
+h1,th,.member-name{overflow-wrap:anywhere}
+.scroll{max-width:100%;overflow:auto}.scroll+.scroll{margin-top:18px}
+.scroll thead th:not(:first-child){text-align:right}
+.scroll tbody th{color:var(--fg);text-transform:none;font-size:inherit;letter-spacing:normal}
+.scroll tbody tr{break-inside:avoid}
+.summary{margin:0 0 28px;background:var(--soft);padding:15px 18px;border-radius:10px}
+.summary ul{gap:6px}.summary li{font-size:13px}
+.kpis{grid-template-columns:repeat(6,minmax(0,1fr))}
+.kpi{min-width:0;overflow-wrap:anywhere}.kpi-value{font-size:19px}
+.grid{grid-template-columns:minmax(0,1fr) minmax(0,320px)}
+.bar{max-width:100%}.legend{min-width:0;flex:1}.legend li{min-width:0}
+@media (max-width:830px){
+  .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.grid{grid-template-columns:minmax(0,1fr)}
+  .row{grid-template-columns:96px minmax(0,1fr) 40px}.page{padding:20px 16px}
+  .scroll table{min-width:650px}.donut-wrap{gap:10px}
+}
+@media (max-width:470px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi-value{font-size:18px}}
+@media print{
+  body{background:#fff}.page{padding:0;max-width:none;min-height:0}.summary,.grid{break-inside:avoid}
+  .scroll{overflow:visible}.scroll table{min-width:0;font-size:10px}th,td{padding:5px 4px;overflow-wrap:anywhere}
+  .grid{grid-template-columns:1fr 1fr}.row{grid-template-columns:80px minmax(0,1fr) 36px}
+}
 </style>
 </head>
 <body>
@@ -327,11 +345,17 @@ footer{margin-top:36px;padding-top:14px;border-top:1px solid var(--line);font-si
     <h1>${escapeHtml(workspaceName)}</h1>
     <div class="meta">
       <span>${escapeHtml(labels.range)} · ${escapeHtml(rangeLabel)}</span>
+      <span>${escapeHtml(input.cutoff)}</span>
       <span>${escapeHtml(labels.generated)} · ${escapeHtml(generatedLabel)}</span>
     </div>
   </header>
 
   <div class="kpis">${kpiHtml}</div>
+
+  <section class="summary">
+    <h2>${escapeHtml(labels.highlights)}</h2>
+    ${highlights}
+  </section>
 
   <div class="grid">
     <section style="margin-top:0">
@@ -340,7 +364,7 @@ footer{margin-top:36px;padding-top:14px;border-top:1px solid var(--line);font-si
     </section>
     <aside>
       <section style="margin-top:0">
-        <h2>${escapeHtml(labels.detail)}</h2>
+        <h2>${escapeHtml(labels.statusTitle)}</h2>
         <div class="donut-wrap">
           ${donut(statusParts.map((part) => ({ value: part.value, color: part.color })))}
           <ul class="legend">${legendHtml}</ul>
@@ -357,19 +381,21 @@ footer{margin-top:36px;padding-top:14px;border-top:1px solid var(--line);font-si
   </div>
 
   <section>
-    <h2>${escapeHtml(labels.highlights)}</h2>
-    ${highlights}
+    <h2>${escapeHtml(details.title)} · ${escapeHtml(details.amount)}</h2>
+    ${costTable(details.project, details.projectCosts)}
+    ${costTable(details.member, details.memberCosts)}
+    <p class="muted">${escapeHtml(details.hint)}</p>
   </section>
 
   <section>
     <h2>${escapeHtml(labels.detail)}</h2>
-    <table>
+    <div class="scroll"><table>
       <thead><tr>${tableHead}</tr></thead>
       <tbody>${tableRows}</tbody>
-    </table>
+    </table></div>
   </section>
 
-  <footer>${escapeHtml(labels.footer)} · ${escapeHtml(labels.range)} ${escapeHtml(rangeLabel)} · ${tokenTotal > 0 ? formatTokenCount(tokenTotal) : "—"} tokens</footer>
+  <footer>${escapeHtml(labels.footer)} · ${escapeHtml(labels.range)} ${escapeHtml(rangeLabel)} · ${escapeHtml(labels.tokens)} ${tokenTotal > 0 ? formatTokenCount(tokenTotal) : "—"}</footer>
 </div>
 </body>
 </html>`;

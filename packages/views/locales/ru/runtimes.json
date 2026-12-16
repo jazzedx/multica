@@ -12,9 +12,7 @@
     "no_matches": {
       "title": "Совпадений нет",
       "with_query": "Нет сред выполнения по запросу «{{query}}»{{filterSuffix}}.",
-      "with_query_filter_suffix": " в этом фильтре",
-      "no_query": "Нет сред выполнения, соответствующих этому фильтру.",
-      "try_widening": " Попробуйте расширить область или сбросить фильтры."
+      "with_query_filter_suffix": " в этом фильтре"
     },
     "bootstrapping": {
       "title": "Запуск локальной среды выполнения…",
@@ -57,6 +55,7 @@
       "view_commands": "Показать команды",
       "owner_you": "Вы",
       "connect": "Подключить",
+      "runtime_settings": "Настройки среды выполнения",
       "not_connected": "Не подключено",
       "provided_by": "От {{vendor}}",
       "no_matches": "Подходящих машин или облачных сервисов нет"
@@ -709,5 +708,23 @@
     "duration_minutes": "{{minutes}} мин",
     "duration_hours": "{{hours}} ч {{minutes}} мин",
     "duration_days": "{{days}} д {{hours}} ч"
+  },
+  "machine_kind": {
+    "kind_label": "Kind",
+    "labels_label": "Labels",
+    "personal": "Personal computer",
+    "self_hosted": "Self-hosted cloud",
+    "group_personal": "Personal computers",
+    "group_self_hosted": "Self-hosted cloud",
+    "automatic": "Automatic ({{kind}})",
+    "source_override": "Set by an admin",
+    "source_service_account": "Signed in with the service account",
+    "no_labels": "No labels",
+    "add_label": "Add label",
+    "label_placeholder": "Label, then Enter",
+    "remove_label": "Remove label {{label}}",
+    "too_many_labels": "A machine can have at most {{max}} labels",
+    "label_too_long": "A label can be at most {{max}} characters",
+    "update_failed": "Couldn't update the machine"
   }
 }

@@ -37,9 +37,9 @@ export function BoardCompactProgress({
         className={cn(
           "absolute inset-y-0 left-0 rounded-full",
           full ? "bg-success" : "bg-brand",
-          live && "animate-pulse",
+          live && "animate-pulse motion-reduce:animate-none",
         )}
-        style={{ width: `${full ? 100 : Math.max(clamped, 2)}%` }}
+        style={{ width: `${full ? 100 : clamped}%` }}
       />
     </span>
   );

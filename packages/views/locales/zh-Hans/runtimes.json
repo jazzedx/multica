@@ -12,9 +12,7 @@
     "no_matches": {
       "title": "无匹配",
       "with_query": "没有运行时匹配 \"{{query}}\"{{filterSuffix}}。",
-      "with_query_filter_suffix": "（在当前筛选下）",
-      "no_query": "当前筛选下没有匹配的运行时。",
-      "try_widening": "试试放宽筛选或清除条件。"
+      "with_query_filter_suffix": "（在当前筛选下）"
     },
     "bootstrapping": {
       "title": "正在启动本地运行时...",
@@ -57,6 +55,7 @@
       "view_commands": "查看命令",
       "owner_you": "你",
       "connect": "连接",
+      "runtime_settings": "运行时设置",
       "not_connected": "未连接",
       "provided_by": "由 {{vendor}} 提供",
       "no_matches": "没有匹配的机器或云服务"
@@ -658,5 +657,23 @@
     "duration_minutes": "{{minutes}} 分钟",
     "duration_hours": "{{hours}} 小时 {{minutes}} 分",
     "duration_days": "{{days}} 天 {{hours}} 小时"
+  },
+  "machine_kind": {
+    "kind_label": "类型",
+    "labels_label": "标签",
+    "personal": "个人电脑",
+    "self_hosted": "自托管云端",
+    "group_personal": "个人电脑",
+    "group_self_hosted": "自托管云端",
+    "automatic": "自动（{{kind}}）",
+    "source_override": "由管理员设置",
+    "source_service_account": "由服务账号登录",
+    "no_labels": "无标签",
+    "add_label": "添加标签",
+    "label_placeholder": "输入标签后回车",
+    "remove_label": "移除标签 {{label}}",
+    "too_many_labels": "每台机器最多 {{max}} 个标签",
+    "label_too_long": "标签最多 {{max}} 个字符",
+    "update_failed": "更新机器失败"
   }
 }

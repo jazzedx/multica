@@ -1,255 +1,90 @@
 package handler
 
 import (
+	"log/slog"
 	"math"
 	"net/http"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/projectaccess"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// Workspace workload board
-//
-// GET /api/dashboard/workload answers one row per workspace member describing
-// the output that member drove through the pipeline inside a window: the tasks
-// they requested, the comments they wrote, the agent runs and tokens their work
-// consumed, and the merges / code volume of the pull requests linked to it.
-//
-// Person attribution is `issue.requester_user_id` — the human a task answers
-// to — never the agent that executed it. Agents are the workers; this board
-// measures the people who drove them. A run whose issue has no requesting user
-// belongs to nobody and is deliberately absent from every row rather than being
-// folded onto whoever happened to be signed in.
-//
-// Window: `?days=N` (default 30, at most 365) opens exactly N calendar days,
-// matching the per-agent dashboard rollups so the two boards side by side
-// describe the same span. An explicit `?from=&to=` pair (RFC3339) overrides it
-// so a weekly report can ask for one custom range; a malformed or inverted pair
-// is a 400 rather than a silent fallback, because a report that quietly covers
-// the wrong days is worse than one that fails.
-//
-// Code volume is optional: `github_pull_request` and `vcs_pull_request` are
-// both unioned because a workspace may connect either host, and a deployment
-// with no code host simply returns zeros.
-//
-// Access control is workspace membership only, the same contract as the other
-// workspace-wide dashboard series. The response carries no agent dimension, so
-// the private-agent fold those endpoints apply has nothing to hide here.
-//
-// Everything is counted from rows that exist. A person with no activity in the
-// window still appears (the board is a roster, not a leaderboard of whoever
-// happened to run), and every unmeasured metric is 0, never an estimate.
+// A missing price is not a zero-price record. Keep the numerator, its
+// coverage and the still-unpriced usage together through every projection.
+type WorkloadCost struct {
+	Tokens              int64 `json:"tokens"`
+	CostUsdTicks        int64 `json:"cost_usd_ticks"`
+	PricedRecords       int64 `json:"priced_records"`
+	UnpricedRecords     int64 `json:"unpriced_records"`
+	UnpricedTokens      int64 `json:"unpriced_tokens"`
+	FailedPricedRecords int64 `json:"failed_priced_records"`
+	FailedTokens        int64 `json:"failed_tokens"`
+	FailedCostUsdTicks  int64 `json:"failed_cost_usd_ticks"`
+}
 
-// DashboardWorkloadPerson is one member's output inside the window.
+type WorkloadProjectCost struct {
+	ProjectID *string `json:"project_id"`
+	Name      string  `json:"name"`
+	WorkloadCost
+}
+
+type WorkloadMeasures struct {
+	// IssuesDone counts new issues still done at the cutoff. IssuesCompleted
+	// includes older issues delivered in this period, even if reopened later.
+	IssuesCreated   int64 `json:"issues_created"`
+	IssuesDone      int64 `json:"issues_done"`
+	IssuesCompleted int64 `json:"issues_completed"`
+	IssuesCarried   int64 `json:"issues_carried"`
+	IssuesReopened  int64 `json:"issues_reopened"`
+	IssuesActive    int64 `json:"issues_active"`
+	IssuesAssigned  int64 `json:"issues_assigned"`
+	ReviewReturns   int64 `json:"review_returns"`
+	Comments        int64 `json:"comments"`
+	Runs            int64 `json:"runs"`
+	RunsFailed      int64 `json:"runs_failed"`
+	RunsSucceeded   int64 `json:"runs_succeeded"`
+	RunsCancelled   int64 `json:"runs_cancelled"`
+	RunsQueued      int64 `json:"runs_queued"`
+	RunsRunning     int64 `json:"runs_running"`
+	RunsTimed       int64 `json:"runs_timed"`
+	RunsUnreported  int64 `json:"runs_unreported"`
+	RunSeconds      int64 `json:"run_seconds"`
+	WorkloadCost
+	PRsMerged int64 `json:"prs_merged"`
+	Additions int64 `json:"additions"`
+	Deletions int64 `json:"deletions"`
+}
+
+// DashboardWorkloadPerson attributes work to the requester. A direct human
+// creation without a requester uses its creator. Missing and former members
+// have their own bucket and never get reassigned to the person viewing it.
 type DashboardWorkloadPerson struct {
 	MemberID  string  `json:"member_id"`
 	UserID    string  `json:"user_id"`
 	Name      string  `json:"name"`
 	AvatarURL *string `json:"avatar_url"`
 	Role      string  `json:"role"`
-	// Tasks this member requested in the window, and how they stand now.
-	IssuesCreated int64 `json:"issues_created"`
-	IssuesDone    int64 `json:"issues_done"`
-	IssuesActive  int64 `json:"issues_active"`
-	// Tasks assigned to this member (as a human assignee) in the window.
-	IssuesAssigned int64 `json:"issues_assigned"`
-	// Comments this member wrote across the workspace in the window.
-	Comments int64 `json:"comments"`
-	// Runs the member's tasks consumed, and the distinct agents that ran them.
-	Runs       int64 `json:"runs"`
-	RunsFailed int64 `json:"runs_failed"`
-	Agents     int64 `json:"agents"`
-	// Wall-clock seconds the runs occupied.
-	RunSeconds int64 `json:"run_seconds"`
-	// Tokens and cost the runs spent.
-	Tokens       int64 `json:"tokens"`
-	CostUsdTicks int64 `json:"cost_usd_ticks"`
-	// Merged pull requests linked to the member's tasks, and their diff size.
-	PRsMerged int64 `json:"prs_merged"`
-	Additions int64 `json:"additions"`
-	Deletions int64 `json:"deletions"`
+	Agents    int64   `json:"agents"`
+	WorkloadMeasures
 }
 
-// DashboardWorkloadTotals is the workspace sum of every person row.
 type DashboardWorkloadTotals struct {
-	Members        int64 `json:"members"`
-	IssuesCreated  int64 `json:"issues_created"`
-	IssuesDone     int64 `json:"issues_done"`
-	IssuesActive   int64 `json:"issues_active"`
-	IssuesAssigned int64 `json:"issues_assigned"`
-	Comments       int64 `json:"comments"`
-	Runs           int64 `json:"runs"`
-	RunsFailed     int64 `json:"runs_failed"`
-	RunSeconds     int64 `json:"run_seconds"`
-	Tokens         int64 `json:"tokens"`
-	CostUsdTicks   int64 `json:"cost_usd_ticks"`
-	PRsMerged      int64 `json:"prs_merged"`
-	Additions      int64 `json:"additions"`
-	Deletions      int64 `json:"deletions"`
+	Members int64 `json:"members"`
+	WorkloadMeasures
 }
 
 type DashboardWorkloadResponse struct {
-	// RFC3339 bounds actually applied, so a client can label the window it got
-	// rather than the one it asked for.
-	From   string                    `json:"from"`
-	To     string                    `json:"to"`
-	Days   int                       `json:"days"`
-	People []DashboardWorkloadPerson `json:"people"`
-	Totals DashboardWorkloadTotals   `json:"totals"`
+	From         string                    `json:"from"`
+	To           string                    `json:"to"`
+	GeneratedAt  string                    `json:"generated_at"`
+	Days         int                       `json:"days"`
+	People       []DashboardWorkloadPerson `json:"people"`
+	Unattributed *WorkloadMeasures         `json:"unattributed,omitempty"`
+	Projects     []WorkloadProjectCost     `json:"projects"`
+	Totals       DashboardWorkloadTotals   `json:"totals"`
 }
-
-// workloadSQL is one round trip: every per-person aggregate is a CTE over the
-// workspace, joined onto the roster at the end so a member with no rows still
-// gets a zeroed entry. $1 workspace, $2 window start, $3 window end.
-//
-// `issue_status` resolves the status KEY to its CATEGORY; custom pipeline
-// statuses (需求分析, 测试验收 …) are categories in that table, not built-ins.
-// A key missing from the catalog falls back to the built-in mapping in
-// categoryOf, which is why the join is LEFT and the CASE covers both.
-const workloadSQL = `
-WITH win AS (SELECT $2::timestamptz AS since, $3::timestamptz AS until),
-st AS (
-    SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
-),
-per_issue AS (
-    SELECT i.requester_user_id AS user_id,
-           count(*) AS created,
-           count(*) FILTER (
-               WHERE COALESCE(s.category,
-                   CASE i.status
-                       WHEN 'done' THEN 'done'
-                       WHEN 'cancelled' THEN 'closed'
-                       WHEN 'in_progress' THEN 'started'
-                       WHEN 'in_review' THEN 'started'
-                       WHEN 'blocked' THEN 'started'
-                       ELSE 'unstarted'
-                   END) = 'done'
-           ) AS done,
-           count(*) FILTER (
-               WHERE COALESCE(s.category,
-                   CASE i.status
-                       WHEN 'done' THEN 'done'
-                       WHEN 'cancelled' THEN 'closed'
-                       WHEN 'in_progress' THEN 'started'
-                       WHEN 'in_review' THEN 'started'
-                       WHEN 'blocked' THEN 'started'
-                       ELSE 'unstarted'
-                   END) IN ('started', 'unstarted')
-           ) AS active
-    FROM issue i
-    LEFT JOIN st s ON s.key = i.status
-    CROSS JOIN win
-    WHERE i.workspace_id = $1::uuid
-      AND i.requester_user_id IS NOT NULL
-      AND i.created_at >= win.since AND i.created_at < win.until
-    GROUP BY 1
-),
-assigned AS (
-    SELECT i.assignee_id AS user_id, count(*) AS n
-    FROM issue i
-    CROSS JOIN win
-    WHERE i.workspace_id = $1::uuid
-      AND i.assignee_type = 'member'
-      AND i.assignee_id IS NOT NULL
-      AND i.created_at >= win.since AND i.created_at < win.until
-    GROUP BY 1
-),
-comments AS (
-    SELECT c.author_id AS user_id, count(*) AS n
-    FROM comment c
-    CROSS JOIN win
-    WHERE c.workspace_id = $1::uuid
-      AND c.author_type = 'member'
-      AND c.deleted_at IS NULL
-      AND c.created_at >= win.since AND c.created_at < win.until
-    GROUP BY 1
-),
-runs AS (
-    SELECT i.requester_user_id AS user_id,
-           count(*) AS n,
-           count(*) FILTER (WHERE t.status = 'failed') AS failed,
-           count(DISTINCT t.agent_id) AS agents,
-           COALESCE(sum(EXTRACT(EPOCH FROM (t.completed_at - t.started_at)))
-               FILTER (WHERE t.completed_at IS NOT NULL AND t.started_at IS NOT NULL), 0)::bigint AS seconds
-    FROM agent_task_queue t
-    JOIN issue i ON i.id = t.issue_id
-    CROSS JOIN win
-    WHERE i.workspace_id = $1::uuid
-      AND i.requester_user_id IS NOT NULL
-      AND t.created_at >= win.since AND t.created_at < win.until
-    GROUP BY 1
-),
-tokens AS (
-    SELECT i.requester_user_id AS user_id,
-           COALESCE(sum(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens), 0)::bigint AS tokens,
-           COALESCE(sum(u.cost_usd_ticks), 0)::bigint AS cost
-    FROM task_usage u
-    JOIN agent_task_queue t ON t.id = u.task_id
-    JOIN issue i ON i.id = t.issue_id
-    CROSS JOIN win
-    WHERE i.workspace_id = $1::uuid
-      AND i.requester_user_id IS NOT NULL
-      AND u.created_at >= win.since AND u.created_at < win.until
-    GROUP BY 1
-),
-merged_prs AS (
-    SELECT user_id, count(DISTINCT pr_id) AS merged,
-           COALESCE(sum(additions), 0)::bigint AS additions,
-           COALESCE(sum(deletions), 0)::bigint AS deletions
-    FROM (
-        SELECT i.requester_user_id AS user_id, g.id AS pr_id, g.additions, g.deletions
-        FROM github_pull_request g
-        JOIN issue_pull_request ipr ON ipr.pull_request_id = g.id
-        JOIN issue i ON i.id = ipr.issue_id
-        CROSS JOIN win
-        WHERE i.workspace_id = $1::uuid
-          AND i.requester_user_id IS NOT NULL
-          AND g.merged_at IS NOT NULL
-          AND g.merged_at >= win.since AND g.merged_at < win.until
-        UNION ALL
-        SELECT i.requester_user_id, v.id, v.additions, v.deletions
-        FROM vcs_pull_request v
-        JOIN issue_vcs_pull_request ivr ON ivr.pull_request_id = v.id
-        JOIN issue i ON i.id = ivr.issue_id
-        CROSS JOIN win
-        WHERE i.workspace_id = $1::uuid
-          AND i.requester_user_id IS NOT NULL
-          AND v.merged_at IS NOT NULL
-          AND v.merged_at >= win.since AND v.merged_at < win.until
-    ) linked
-    GROUP BY user_id
-)
-SELECT m.id::text,
-       m.user_id::text,
-       u.name,
-       u.avatar_url,
-       m.role,
-       COALESCE(pi.created, 0)::bigint,
-       COALESCE(pi.done, 0)::bigint,
-       COALESCE(pi.active, 0)::bigint,
-       COALESCE(a.n, 0)::bigint,
-       COALESCE(c.n, 0)::bigint,
-       COALESCE(r.n, 0)::bigint,
-       COALESCE(r.failed, 0)::bigint,
-       COALESCE(r.agents, 0)::bigint,
-       COALESCE(r.seconds, 0)::bigint,
-       COALESCE(t.tokens, 0)::bigint,
-       COALESCE(t.cost, 0)::bigint,
-       COALESCE(p.merged, 0)::bigint,
-       COALESCE(p.additions, 0)::bigint,
-       COALESCE(p.deletions, 0)::bigint
-FROM member m
-JOIN "user" u ON u.id = m.user_id
-LEFT JOIN per_issue pi ON pi.user_id = m.user_id
-LEFT JOIN assigned a ON a.user_id = m.user_id
-LEFT JOIN comments c ON c.user_id = m.user_id
-LEFT JOIN runs r ON r.user_id = m.user_id
-LEFT JOIN tokens t ON t.user_id = m.user_id
-LEFT JOIN merged_prs p ON p.user_id = m.user_id
-WHERE m.workspace_id = $1::uuid
-ORDER BY COALESCE(t.tokens, 0) DESC,
-         COALESCE(pi.created, 0) DESC,
-         COALESCE(r.n, 0) DESC,
-         u.name ASC
-`
 
 // parseWorkloadWindow resolves the window this request asks for. An explicit
 // from/to pair wins; otherwise it mirrors the per-agent rollups: exactly N
@@ -271,12 +106,18 @@ func parseWorkloadWindow(r *http.Request, tzName string) (since, until time.Time
 		}
 		// A custom range is bounded by the same ceiling as `days`, so a
 		// hand-crafted URL cannot scan years of history.
-		if to.Sub(from) > time.Duration(maxDaysParam)*24*time.Hour {
+		start := from.In(loadViewingLocation(tzName))
+		if to.After(start.AddDate(0, 0, maxDaysParam)) {
 			return time.Time{}, time.Time{}, 0, false
 		}
-		span := int(math.Ceil(to.Sub(from).Hours() / 24))
-		if span < 1 {
-			span = 1
+		// Count calendar days, including 23- and 25-hour days. Correct the
+		// duration estimate around clock changes before rounding a partial day up.
+		span := max(1, int(math.Ceil(to.Sub(from).Hours()/24)))
+		for span > 1 && !to.After(start.AddDate(0, 0, span-1)) {
+			span--
+		}
+		for to.After(start.AddDate(0, 0, span)) {
+			span++
 		}
 		return from.UTC(), to.UTC(), span, true
 	}
@@ -289,7 +130,8 @@ func parseWorkloadWindow(r *http.Request, tzName string) (since, until time.Time
 // GetDashboardWorkload serves GET /api/dashboard/workload.
 func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 	workspaceID := h.resolveWorkspaceID(r)
-	if _, ok := h.workspaceMember(w, r, workspaceID); !ok {
+	member, ok := h.workspaceMember(w, r, workspaceID)
+	if !ok {
 		return
 	}
 	since, until, days, ok := parseWorkloadWindow(r, h.resolveViewingTZ(r))
@@ -297,75 +139,106 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid workload window: pass days=1..365 or a from/to RFC3339 pair")
 		return
 	}
-
-	people, err := h.listWorkload(r, workspaceID, since, until)
+	generatedAt := dayWindowNow().UTC()
+	if until.After(generatedAt) {
+		until = generatedAt
+	}
+	if !until.After(since) {
+		writeError(w, http.StatusBadRequest, "workload range begins in the future")
+		return
+	}
+	project, ok := parseProjectIDParam(w, r)
+	if !ok {
+		return
+	}
+	hidden, ok := h.requestHiddenProjects(w, r, workspaceID)
+	if !ok {
+		return
+	}
+	restricted, ok := h.dashboardRestrictedAgents(w, r, workspaceID, member.Role)
+	if !ok {
+		return
+	}
+	ids := make([]pgtype.UUID, 0, len(restricted))
+	for id := range restricted {
+		ids = append(ids, parseUUID(id))
+	}
+	rows, err := h.Queries.ListDashboardWorkload(r.Context(), db.ListDashboardWorkloadParams{
+		WorkspaceID: member.WorkspaceID, ProjectID: project, HiddenProjectIds: hidden.Param(), HiddenAgentIds: ids,
+		Since: pgtype.Timestamptz{Time: since, Valid: true}, Until: pgtype.Timestamptz{Time: until, Valid: true},
+	})
 	if err != nil {
+		slog.Warn("workload unavailable", "workspace_id", workspaceID, "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to load workload")
 		return
 	}
-
-	resp := DashboardWorkloadResponse{
-		From:   since.UTC().Format(time.RFC3339),
-		To:     until.UTC().Format(time.RFC3339),
-		Days:   days,
-		People: people,
+	resp := DashboardWorkloadResponse{From: since.UTC().Format(time.RFC3339Nano), To: until.UTC().Format(time.RFC3339Nano),
+		GeneratedAt: generatedAt.Format(time.RFC3339Nano), Days: days,
+		People: []DashboardWorkloadPerson{}, Projects: []WorkloadProjectCost{}}
+	for _, row := range rows {
+		resp.add(row)
 	}
-	resp.Totals.Members = int64(len(people))
-	for _, person := range people {
-		resp.Totals.IssuesCreated += person.IssuesCreated
-		resp.Totals.IssuesDone += person.IssuesDone
-		resp.Totals.IssuesActive += person.IssuesActive
-		resp.Totals.IssuesAssigned += person.IssuesAssigned
-		resp.Totals.Comments += person.Comments
-		resp.Totals.Runs += person.Runs
-		resp.Totals.RunsFailed += person.RunsFailed
-		resp.Totals.RunSeconds += person.RunSeconds
-		resp.Totals.Tokens += person.Tokens
-		resp.Totals.CostUsdTicks += person.CostUsdTicks
-		resp.Totals.PRsMerged += person.PRsMerged
-		resp.Totals.Additions += person.Additions
-		resp.Totals.Deletions += person.Deletions
-	}
+	resp.Totals.Members = int64(len(resp.People))
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (h *Handler) listWorkload(r *http.Request, workspaceID string, since, until time.Time) ([]DashboardWorkloadPerson, error) {
-	rows, err := h.DB.Query(r.Context(), workloadSQL, workspaceID, since, until)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	people := make([]DashboardWorkloadPerson, 0)
-	for rows.Next() {
-		var person DashboardWorkloadPerson
-		if err := rows.Scan(
-			&person.MemberID,
-			&person.UserID,
-			&person.Name,
-			&person.AvatarURL,
-			&person.Role,
-			&person.IssuesCreated,
-			&person.IssuesDone,
-			&person.IssuesActive,
-			&person.IssuesAssigned,
-			&person.Comments,
-			&person.Runs,
-			&person.RunsFailed,
-			&person.Agents,
-			&person.RunSeconds,
-			&person.Tokens,
-			&person.CostUsdTicks,
-			&person.PRsMerged,
-			&person.Additions,
-			&person.Deletions,
-		); err != nil {
-			return nil, err
+func (r *DashboardWorkloadResponse) add(row db.ListDashboardWorkloadRow) {
+	cost := WorkloadCost{Tokens: row.Tokens, CostUsdTicks: row.CostUsdTicks, PricedRecords: row.PricedRecords,
+		UnpricedRecords: row.UnpricedRecords, UnpricedTokens: row.UnpricedTokens, FailedTokens: row.FailedTokens, FailedPricedRecords: row.FailedPricedRecords, FailedCostUsdTicks: row.FailedCostUsdTicks}
+	if row.Kind == "project" {
+		p := WorkloadProjectCost{Name: row.Name, WorkloadCost: cost}
+		if row.SubjectID != projectaccess.NoProject {
+			p.ProjectID = uuidToPtr(row.SubjectID)
 		}
-		people = append(people, person)
+		r.Projects = append(r.Projects, p)
+		return
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	m := WorkloadMeasures{IssuesCreated: row.IssuesCreated, IssuesDone: row.IssuesDone, IssuesCompleted: row.IssuesCompleted, IssuesCarried: row.IssuesCarried,
+		IssuesActive: row.IssuesActive, IssuesReopened: row.IssuesReopened, IssuesAssigned: row.IssuesAssigned,
+		ReviewReturns: row.ReviewReturns, Comments: row.Comments,
+		Runs: row.Runs, RunsFailed: row.RunsFailed, RunsSucceeded: row.RunsSucceeded, RunsCancelled: row.RunsCancelled,
+		RunsQueued: row.RunsQueued, RunsRunning: row.RunsRunning, RunsTimed: row.RunsTimed, RunsUnreported: row.RunsUnreported,
+		RunSeconds: row.RunSeconds, WorkloadCost: cost,
+		PRsMerged: row.PrsMerged, Additions: row.Additions, Deletions: row.Deletions}
+	if row.Kind == "unattributed" {
+		if m != (WorkloadMeasures{}) {
+			r.Unattributed = &m
+		}
+	} else {
+		p := DashboardWorkloadPerson{MemberID: row.MemberID, UserID: uuidToString(row.SubjectID), Name: row.Name, Role: row.Role,
+			Agents: row.Agents, WorkloadMeasures: m}
+		if row.AvatarUrl != "" {
+			p.AvatarURL = &row.AvatarUrl
+		}
+		r.People = append(r.People, p)
 	}
-	return people, nil
+	t := &r.Totals
+	t.IssuesCreated += m.IssuesCreated
+	t.IssuesDone += m.IssuesDone
+	t.IssuesCompleted += m.IssuesCompleted
+	t.IssuesCarried += m.IssuesCarried
+	t.IssuesActive += m.IssuesActive
+	t.IssuesAssigned += m.IssuesAssigned
+	t.IssuesReopened += m.IssuesReopened
+	t.ReviewReturns += m.ReviewReturns
+	t.Comments += m.Comments
+	t.Runs += m.Runs
+	t.RunsFailed += m.RunsFailed
+	t.RunsSucceeded += m.RunsSucceeded
+	t.RunsCancelled += m.RunsCancelled
+	t.RunsQueued += m.RunsQueued
+	t.RunsRunning += m.RunsRunning
+	t.RunsTimed += m.RunsTimed
+	t.RunsUnreported += m.RunsUnreported
+	t.RunSeconds += m.RunSeconds
+	t.Tokens += m.Tokens
+	t.CostUsdTicks += m.CostUsdTicks
+	t.PricedRecords += m.PricedRecords
+	t.UnpricedRecords += m.UnpricedRecords
+	t.UnpricedTokens += m.UnpricedTokens
+	t.FailedTokens += m.FailedTokens
+	t.FailedPricedRecords += m.FailedPricedRecords
+	t.FailedCostUsdTicks += m.FailedCostUsdTicks
+	// Shared changes are deduplicated for the whole team in the query.
+	t.PRsMerged, t.Additions, t.Deletions = row.TeamMerged, row.TeamAdditions, row.TeamDeletions
 }

@@ -53,6 +53,7 @@ type CollaborationIssue struct {
 	AssigneeType   *string `json:"assignee_type"`
 	AssigneeID     *string `json:"assignee_id"`
 	ParentIssueID  *string `json:"parent_issue_id"`
+	ProjectID      *string `json:"project_id"`
 	// RootIssueID is the top of this issue's tree as the caller sees it: the
 	// topmost ancestor they may see, or the issue itself. It is in Issues
 	// unless the row cap cut it.
@@ -329,6 +330,7 @@ func (h *Handler) GetCollaboration(w http.ResponseWriter, r *http.Request) {
 			AssigneeType:   textToPtr(issue.AssigneeType),
 			AssigneeID:     uuidToPtr(issue.AssigneeID),
 			ParentIssueID:  uuidToPtr(issue.ParentIssueID),
+			ProjectID:      uuidToPtr(issue.ProjectID),
 			RootIssueID:    uuidToString(issue.RootID),
 			CreatorType:    issue.CreatorType,
 			CreatorID:      uuidToPtr(issue.CreatorID),

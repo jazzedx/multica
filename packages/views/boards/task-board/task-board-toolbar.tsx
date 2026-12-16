@@ -36,7 +36,7 @@ export function TaskBoardToolbar({
 }) {
   const { t } = useBoardsT();
   const currentId = scope.kind === "workflow" ? scope.workflowId : undefined;
-  const currentLabel =
+  const currentLabel = scope.kind === "all" ? t(($) => $.task.workflow.all) :
     workflows?.find((w) => w.id === currentId)?.name ?? t(($) => $.task.workflow.unknown);
 
   return (
@@ -55,6 +55,12 @@ export function TaskBoardToolbar({
           <DropdownMenuContent align="start" className="w-80">
             <DropdownMenuGroup>
               <DropdownMenuLabel>{t(($) => $.task.workflow.menu_title)}</DropdownMenuLabel>
+              <DropdownMenuItem
+                onClick={() => onScopeChange({ kind: "all" })}
+                className={scope.kind === "all" ? "bg-accent" : undefined}
+              >
+                {t(($) => $.task.workflow.all)}
+              </DropdownMenuItem>
               {(workflows ?? []).map((wf) => (
                 <DropdownMenuItem
                   key={wf.id}

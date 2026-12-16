@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collaborationOptions } from "@multica/core/collaboration";
-import { deliveryRowsOptions } from "@multica/core/delivery";
+import { deliveryKeys, deliveryRowsOptions } from "@multica/core/delivery";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { issueDetailOptions } from "@multica/core/issues/queries";
 import { useCurrentMember } from "@multica/core/permissions";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
 import { Button } from "@multica/ui/components/ui/button";
@@ -17,8 +18,9 @@ import {
   SelectValue,
 } from "@multica/ui/components/ui/select";
 import { Package, Search } from "@multica/ui/icons";
-import type { DeliveryRow, Issue } from "@multica/core/types";
+import type { DeliveryRow } from "@multica/core/types";
 import { CollectionPageState } from "../../layout/collection-page";
+import { useBoardDay } from "../use-board-day";
 import { useBoardsT } from "../i18n";
 import type { BoardHeaderSyncState } from "../board-header-sync";
 import { DeliveryBoardSkeleton } from "../board-skeleton";
@@ -34,7 +36,8 @@ import {
   canEditRow,
   computeKpis,
   filterRows,
-  localDateOf,
+  focusRows,
+  type DeliveryFocus,
   type DeliveryFilters,
 } from "./delivery-model";
 
@@ -53,18 +56,29 @@ export function DeliveryBoardView({
 }) {
   const { t } = useBoardsT();
   const wsId = useWorkspaceId();
+  const client = useQueryClient();
   const rowsQuery = useQuery(deliveryRowsOptions(wsId));
+  const { today, refresh: refreshDay } = useBoardDay();
+  const [focus, setFocus] = useState<DeliveryFocus>("rows");
   const [filters, setFilters] = useState<DeliveryFilters>(EMPTY_DELIVERY_FILTERS);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [openedIssue, setOpenedIssue] = useState<Issue | null>(null);
+  const [issueId, setIssueId] = useState<string | null>(null);
+  const detail = useQuery({
+    ...issueDetailOptions(wsId, issueId ?? ""),
+    enabled: !!issueId,
+  });
+  const openedIssue = detail.data;
   const [syncing, setSyncing] = useState(false);
   const { role, userId } = useCurrentMember(wsId);
 
-  // The snapshot is only read for the drill-down's run state, so it is asked for
-  // once a row is actually open. Fetching it for the closed table would be a
-  // workspace-wide query nothing on screen uses.
-  const drilldownOpen = expanded.size > 0;
+  const ctx = useMemo(() => ({ today }), [today]);
+  const rows = useMemo(() => rowsQuery.data?.items ?? [], [rowsQuery.data]);
+  const filtered = useMemo(() => filterRows(rows, filters), [rows, filters]);
+  const kpis = useMemo(() => computeKpis(filtered, ctx), [filtered, ctx]);
+  const visibleRows = useMemo(() => focusRows(filtered, ctx, focus), [filtered, ctx, focus]);
+  const drilldownOpen =
+    !!issueId || (expanded != null && visibleRows.some((row) => row.project.id === expanded));
   const collabQuery = useQuery({
     ...collaborationOptions(wsId, 168),
     enabled: drilldownOpen,
@@ -73,16 +87,7 @@ export function DeliveryBoardView({
     () => (collabQuery.data ? indexCollaboration(collabQuery.data) : null),
     [collabQuery.data],
   );
-  const workflowsQuery = useQuery(issueWorkflowListOptions(wsId));
-
-  // Injected rather than read inside the rules, so the five KPI cells are
-  // recomputable for any day. Browser-local: the workspace has no timezone of
-  // its own to switch on.
-  const ctx = useMemo(() => ({ today: localDateOf(new Date()) }), []);
-
-  const rows = useMemo(() => rowsQuery.data?.items ?? [], [rowsQuery.data]);
-  const visibleRows = useMemo(() => filterRows(rows, filters), [rows, filters]);
-  const kpis = useMemo(() => computeKpis(visibleRows, ctx), [visibleRows, ctx]);
+  const workflowsQuery = useQuery({ ...issueWorkflowListOptions(wsId), enabled: !!issueId });
 
   const canEdit = useCallback(
     (row: DeliveryRow) => row.can_edit && canEditRow(row, { role: role ?? "", userId: userId ?? "" }),
@@ -91,17 +96,20 @@ export function DeliveryBoardView({
 
   const handleRefresh = useCallback(async () => {
     setSyncing(true);
+    refreshDay();
     try {
-      await rowsQuery.refetch();
-      if (drilldownOpen) await collabQuery.refetch();
+      await Promise.all([
+        client.refetchQueries({ queryKey: deliveryKeys.all(wsId), type: "active" }),
+        client.refetchQueries({ queryKey: collaborationOptions(wsId, 168).queryKey, type: "active" }),
+      ]);
     } finally {
       setSyncing(false);
     }
-  }, [collabQuery, drilldownOpen, rowsQuery]);
+  }, [client, refreshDay, wsId]);
 
   useEffect(() => {
     if (!onHeaderSync) return;
-    if (rowsQuery.isLoading || rowsQuery.isError) {
+    if (rowsQuery.isLoading || (rowsQuery.isError && !rowsQuery.data)) {
       onHeaderSync(null);
       return;
     }
@@ -113,6 +121,7 @@ export function DeliveryBoardView({
   }, [
     handleRefresh,
     onHeaderSync,
+    rowsQuery.data,
     rowsQuery.dataUpdatedAt,
     rowsQuery.isError,
     rowsQuery.isLoading,
@@ -124,12 +133,8 @@ export function DeliveryBoardView({
   }, [onHeaderSync]);
 
   const toggleRow = useCallback((projectId: string) => {
-    setExpanded((previous) => {
-      const next = new Set(previous);
-      if (next.has(projectId)) next.delete(projectId);
-      else next.add(projectId);
-      return next;
-    });
+    setEditingId(null);
+    setExpanded((previous) => (previous === projectId ? null : projectId));
   }, []);
 
   const openEdit = useCallback((projectId: string) => {
@@ -137,7 +142,7 @@ export function DeliveryBoardView({
   }, []);
 
   // The drawer wants the task row the task board builds from the snapshot, so
-  // that opening it here shows the same relay and percentages as opening it
+  // that opening it here shows the same relay and issue state as opening it
   // there. A task outside the snapshot's window falls back to its own row.
   const detailEntry = useMemo<TaskBoardEntry | null>(() => {
     if (!openedIssue) return null;
@@ -154,7 +159,7 @@ export function DeliveryBoardView({
 
   if (rowsQuery.isLoading) return <DeliveryBoardSkeleton />;
 
-  if (rowsQuery.isError) {
+  if (rowsQuery.isError && !rowsQuery.data) {
     return (
       <CollectionPageState
         icon={Package}
@@ -178,10 +183,41 @@ export function DeliveryBoardView({
           : t(($) => $.delivery.category[id as "pipeline" | "product" | "delivery" | "toolkit"]),
     })),
   ];
-  const categoryValue = filters.category === null ? "all" : filters.category === "" ? "none" : filters.category;
+  const categoryValue =
+    filters.category === null ? "all" : filters.category === "" ? "none" : filters.category;
 
   return (
-    <div className="space-y-3">
+    <div className="@container space-y-3">
+      <DeliveryKpiStrip kpis={kpis} focus={focus} onSelect={setFocus} />
+      {rowsQuery.isError ? (
+        <p role="alert" className="flex items-center gap-2 text-caption text-destructive">
+          {t(($) => $.delivery.stale)}
+          <Button variant="outline" size="sm" disabled={syncing} onClick={() => void handleRefresh()}>
+            {t(($) => $.delivery.retry)}
+          </Button>
+        </p>
+      ) : null}
+      {kpis.incomplete ? (
+        <p role="status" className="text-caption text-warning">
+          {t(($) => $.delivery.partial)}
+        </p>
+      ) : null}
+      {detail.isError && issueId ? (
+        <p role="alert" className="flex items-center gap-2 text-caption text-destructive">
+          {t(($) => $.delivery.detail_error)}
+          <Button size="sm" variant="outline" onClick={() => void detail.refetch()}>
+            {t(($) => $.delivery.retry)}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setIssueId(null)}>
+            {t(($) => $.delivery.edit.cancel)}
+          </Button>
+        </p>
+      ) : null}
+      {issueId && detail.isLoading ? (
+        <p role="status" className="text-caption text-muted-foreground">
+          {t(($) => $.delivery.drill.loading)}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Select
           items={categoryItems}
@@ -212,18 +248,16 @@ export function DeliveryBoardView({
           />
           <Input
             value={filters.search}
-            onChange={(event) =>
-              setFilters((current) => ({ ...current, search: event.target.value }))
-            }
+            onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))}
             placeholder={t(($) => $.delivery.search_placeholder)}
             aria-label={t(($) => $.delivery.search_placeholder)}
             className="pl-7"
           />
         </div>
-        <span className="text-caption text-muted-foreground">{t(($) => $.delivery.kpi.scope_hint)}</span>
+        <span className="ml-auto text-caption text-muted-foreground" role="status">
+          {t(($) => $.delivery.kpi.scope_hint, { total: visibleRows.length })}
+        </span>
       </div>
-
-      <DeliveryKpiStrip kpis={kpis} />
 
       {rows.length === 0 ? (
         <CollectionPageState
@@ -240,14 +274,13 @@ export function DeliveryBoardView({
           rows={visibleRows}
           ctx={ctx}
           canEdit={canEdit}
-          expandedIds={expanded}
+          expandedId={expanded}
           editingId={editingId}
           index={index}
-          nowIso={new Date().toISOString()}
           onToggle={toggleRow}
           onEdit={openEdit}
           onCloseEdit={() => setEditingId(null)}
-          onOpenIssue={setOpenedIssue}
+          onOpenIssue={setIssueId}
         />
       )}
 
@@ -257,7 +290,7 @@ export function DeliveryBoardView({
         nowIso={new Date().toISOString()}
         open={detailEntry != null}
         onOpenChange={(open) => {
-          if (!open) setOpenedIssue(null);
+          if (!open) setIssueId(null);
         }}
         workflows={workflowsQuery.data}
         projects={rows.map((row) => row.project)}

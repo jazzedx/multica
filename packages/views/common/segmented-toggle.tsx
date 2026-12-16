@@ -29,9 +29,9 @@ export function SegmentedToggle<T extends string>({
   onChange: (value: T) => void;
   /** Overrides sizing from `size`. */
   buttonClassName?: string;
-  /** `board` matches协作看板页头与统计粒度条（描边轨道 + 24px 高）。 */
+  /** `board` matches the boards page header and stat-granularity bars (bordered track, 24px tall). */
   size?: "default" | "board";
-  /** Optional caption inside the track (e.g. 汇总粒度). */
+  /** Optional caption shown before the track (e.g. the aggregation granularity). */
   label?: ReactNode;
   className?: string;
   "aria-label"?: string;
@@ -57,7 +57,7 @@ export function SegmentedToggle<T extends string>({
         }}
         className={cn(
           "relative font-medium transition-colors",
-          isBoard ? "rounded-[7px]" : "rounded-sm",
+          isBoard ? "rounded-md" : "rounded-sm",
           buttonSize,
           active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
         )}
@@ -69,8 +69,8 @@ export function SegmentedToggle<T extends string>({
             aria-hidden="true"
             data-slot="segmented-toggle-indicator"
             className={cn(
-              "pointer-events-none absolute inset-0 bg-background shadow-sm",
-              isBoard ? "rounded-[7px]" : "rounded-sm",
+              "pointer-events-none absolute inset-0 bg-background shadow-surface",
+              isBoard ? "rounded-md" : "rounded-sm",
             )}
           />
         )}
@@ -85,7 +85,7 @@ export function SegmentedToggle<T extends string>({
     const track = (
       <div
         className={cn(
-          "inline-flex max-w-full shrink-0 items-center gap-0.5 rounded-[9px] border border-border bg-muted p-0.5",
+          "inline-flex max-w-full shrink-0 items-center gap-0.5 rounded-lg border border-border bg-muted p-0.5",
         )}
         role="group"
         aria-label={label ? ariaLabel : undefined}

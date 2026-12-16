@@ -1,6 +1,6 @@
 // Board views and URL params. Kept small so the sidebar can link without loading the page.
 
-export const BOARD_VIEWS = ["task", "pipeline", "ops", "delivery"] as const;
+export const BOARD_VIEWS = ["task", "pipeline", "ops", "delivery", "workbench"] as const;
 export type BoardView = (typeof BOARD_VIEWS)[number];
 
 export const BOARD_VIEW_PARAM = "view";
@@ -77,7 +77,7 @@ export type TaskBoardSearchOpts = {
 };
 
 /** `?view=` for a board; omitted for the default task board with default panel tab. */
-export function boardViewSearch(view: BoardView, tab?: TaskTab, taskOpts?: TaskBoardSearchOpts): string {
+export function boardViewSearch(view: BoardView, _tab?: TaskTab, taskOpts?: TaskBoardSearchOpts): string {
   const params = new URLSearchParams();
   if (view !== DEFAULT_BOARD_VIEW) params.set(BOARD_VIEW_PARAM, view);
   if (view === "task") {

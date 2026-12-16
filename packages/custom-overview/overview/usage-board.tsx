@@ -2,24 +2,19 @@
 
 import { useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Bar, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
-import { Activity, ArrowLeft, BarChart3, Users } from "@multica/ui/icons";
+import { Activity, ArrowLeft, BarChart3, ChevronRight, Users } from "@multica/ui/icons";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
-import {
-  ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@multica/ui/components/ui/chart";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
-import { useLocale, useT } from "@multica/views/i18n";
-import { estimateCost, formatUsd } from "@multica/views/runtimes/utils";
+import { Button } from "@multica/ui/components/ui/button";
+import { useBoardDay } from "@multica/views/boards/use-board-day";
+import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
+import { useT } from "@multica/views/i18n";
+import { OverviewSelect } from "./overview-select";
+import { UsagePlot, formatUsageCost } from "./visual/usage-plot";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { AppLink } from "@multica/views/navigation";
-import type { Agent, AgentTask, Issue, Squad } from "@multica/core/types";
+import type { Agent, AgentTask, Squad } from "@multica/core/types";
 import {
   dashboardRunTimeOptions,
   dashboardUsageByAgentOptions,
@@ -29,7 +24,8 @@ import {
   stageMessagesOptions,
   stageReceiptOptions,
   usageProjectListOptions,
-  viewerTimeZone,
+  usageProjectIssuesOptions,
+  USAGE_PAGE_SIZE,
 } from "../queries";
 import {
   buildRunStages,
@@ -49,7 +45,6 @@ import {
 } from "./phase-model";
 import {
   buildProjectUsage,
-  dailyTrend,
   filterUsageTable,
   foldRunsByRole,
   foldUsageByAgent,
@@ -93,19 +88,19 @@ type UsageState = {
   showRoles: boolean;
 };
 
-export function TokenTiles({
+function TokenTiles({
   totals,
   runs,
   runLabel,
   coverage,
-  costUsd,
+  cost,
   avgSeconds,
 }: {
   totals: TokenBreakdown;
   runs: number | null;
   runLabel: string;
   coverage?: string;
-  costUsd: number;
+  cost: Pick<UsageFacts, "costUsd" | "costCoverage">;
   avgSeconds: number | null;
 }) {
   const { t } = useT("overview");
@@ -124,7 +119,17 @@ export function TokenTiles({
       detail: coverage,
       tone: "success",
     },
-    { label: t(($) => $.usage_cost), value: formatUsd(costUsd), tone: "warning" },
+    {
+      label: t(($) => $.usage_cost),
+      value: formatUsageCost(cost),
+      detail: {
+        reported: t(($) => $.wl_cost),
+        estimated: t(($) => $.usage_estimated),
+        partial: t(($) => $.usage_incomplete),
+        unknown: t(($) => $.usage_no_price),
+      }[cost.costCoverage],
+      tone: "warning",
+    },
     { label: t(($) => $.usage_avg_latency), value: formatLatency(avgSeconds) },
   ];
   return (
@@ -142,8 +147,8 @@ export function TokenTiles({
             <span className="text-caption text-muted-foreground">{tile.label}</span>
           </CardHeader>
           <CardContent className="px-3">
-            <span className="block font-heading text-xl font-semibold tabular-nums leading-none">{tile.value}</span>
-            {tile.detail && <span className="mt-1 block truncate text-caption text-muted-foreground">{tile.detail}</span>}
+            <span className="block font-heading text-title-lg font-semibold tabular-nums leading-none">{tile.value}</span>
+            {tile.detail && <span className="mt-1 block text-caption text-muted-foreground">{tile.detail}</span>}
           </CardContent>
         </Card>
       ))}
@@ -633,22 +638,16 @@ function StageComparisonCard({
           <CardTitle>{t(($) => $.usage_stage_compare)}</CardTitle>
           <p className="text-caption text-muted-foreground">{t(($) => $.usage_stage_compare_hint)}</p>
         </div>
-        <div className="flex items-center gap-1 rounded-lg border bg-surface p-1" role="group" aria-label={t(($) => $.usage_stage_compare)}>
-          {(["runs", "cross"] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={scope === value}
-              onClick={() => onScope(value)}
-              className={cn(
-                "rounded-md px-2.5 py-1 text-body transition-colors",
-                scope === value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              {value === "runs" ? t(($) => $.usage_stage_compare_same) : t(($) => $.usage_stage_compare_cross)}
-            </button>
-          ))}
-        </div>
+        <SegmentedToggle
+          size="board"
+          aria-label={t(($) => $.usage_stage_compare)}
+          value={scope}
+          options={[
+            ["runs", t(($) => $.usage_stage_compare_same)],
+            ["cross", t(($) => $.usage_stage_compare_cross)],
+          ]}
+          onChange={onScope}
+        />
       </CardHeader>
       <CardContent className="space-y-1">
         <div className="flex flex-wrap gap-2 border-b pb-1 text-caption text-muted-foreground">
@@ -684,113 +683,6 @@ function StageComparisonCard({
               ? t(($) => $.usage_stage_cross_loading)
               : t(($) => $.usage_stage_cross_note, { count: STAGE_CROSS_TASK_LIMIT })}
           </p>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function trendTooltipDay(iso: string, locale: string, timeZone: string): string {
-  const [year, month, day] = iso.split("-");
-  const label = `${year}/${month}/${day}`;
-  try {
-    const offset = new Intl.DateTimeFormat(locale, { timeZone, timeZoneName: "shortOffset" })
-      .formatToParts(new Date())
-      .find((part) => part.type === "timeZoneName")?.value;
-    return offset ? `${label} (${offset})` : label;
-  } catch {
-    return label;
-  }
-}
-
-export function TokenTrend({ points }: { points: ReturnType<typeof dailyTrend> }) {
-  const { t } = useT("overview");
-  const locale = useLocale();
-  const timeZone = viewerTimeZone();
-  const tokenLabel = t(($) => $.usage_col_tokens);
-  const lineLabel = t(($) => $.usage_trend_line);
-  const data = useMemo(
-    () => points.map((point) => ({
-      date: point.date,
-      label: point.date.slice(5).replace("-", "/"),
-      tokens: point.tokens,
-      trend: point.tokens,
-    })),
-    [points],
-  );
-  const config = useMemo((): ChartConfig => ({
-    tokens: { label: tokenLabel, color: "var(--chart-2)" },
-    trend: { label: lineLabel, color: "var(--chart-4)" },
-  }), [lineLabel, tokenLabel]);
-  return (
-    <ChartContainer config={config} className="aspect-[3/1] h-56 w-full min-w-0" aria-label={t(($) => $.usage_trend)}>
-      <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-        <CartesianGrid vertical={false} />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={10} interval="preserveStartEnd" minTickGap={24} />
-        <YAxis
-          tickLine={false}
-          axisLine={false}
-          tickMargin={8}
-          width="auto"
-          allowDecimals={false}
-          tickFormatter={formatTokenCount}
-        />
-        <ChartTooltip
-          cursor={{ stroke: "var(--border)", strokeWidth: 1, strokeDasharray: "4 4" }}
-          content={
-            <ChartTooltipContent
-              labelFormatter={(_, payload) => {
-                const row = payload?.[0]?.payload as { date?: string } | undefined;
-                return row?.date ? trendTooltipDay(row.date, locale, timeZone) : null;
-              }}
-              formatter={(value, name) => {
-                const series = config[String(name)]?.label ?? String(name);
-                const formatted = typeof value === "number" ? value.toLocaleString(locale) : String(value);
-                return `${formatted} ${series}`;
-              }}
-            />
-          }
-        />
-        <ChartLegend content={<ChartLegendContent />} />
-        <Bar
-          dataKey="tokens"
-          fill="var(--color-tokens)"
-          radius={[4, 4, 0, 0]}
-          maxBarSize={28}
-          isAnimationActive={false}
-        />
-        <Line
-          type="monotone"
-          dataKey="trend"
-          stroke="var(--color-trend)"
-          strokeWidth={2}
-          dot={false}
-          activeDot={{ r: 5, strokeWidth: 2, fill: "var(--background)", stroke: "var(--color-trend)" }}
-          isAnimationActive={false}
-        />
-      </ComposedChart>
-    </ChartContainer>
-  );
-}
-
-function TrendCard({ points, noData }: { points: ReturnType<typeof dailyTrend>; noData: boolean }) {
-  const { t } = useT("overview");
-  return (
-    <Card className="gap-2 shadow-none">
-      <CardHeader className="flex flex-row items-center justify-between gap-3 pb-1">
-        <CardTitle className="flex items-center gap-2">
-          <BarChart3 className="size-4 text-muted-foreground" aria-hidden="true" />
-          {t(($) => $.usage_trend)}
-        </CardTitle>
-        <span className="text-caption text-muted-foreground">{t(($) => $.usage_source_rollup)}</span>
-      </CardHeader>
-      <CardContent>
-        {noData ? (
-          <div className="flex min-h-40 items-center justify-center text-body text-muted-foreground">
-            {t(($) => $.usage_no_data)}
-          </div>
-        ) : (
-          <TokenTrend points={points} />
         )}
       </CardContent>
     </Card>
@@ -882,11 +774,17 @@ function RankCard({
 function UsageDetailTable({
   tab,
   onTab,
+  pending,
+  unavailable,
+  retry,
   rows,
   onOpen,
 }: {
   tab: "project" | "agent";
   onTab: (tab: "project" | "agent") => void;
+  pending: boolean;
+  unavailable: number;
+  retry: () => void;
   rows: UsageTableRow[];
   onOpen?: (key: string) => void;
 }) {
@@ -922,23 +820,20 @@ function UsageDetailTable({
     <Card className="gap-2 shadow-none">
       <CardHeader className="gap-2 pb-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>{t(($) => $.usage_detail)}</CardTitle>
-          <div className="flex items-center gap-1 rounded-lg border bg-surface p-1" role="group" aria-label={t(($) => $.usage_detail)}>
-            {(["agent", "project"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={tab === value}
-                onClick={() => onTab(value)}
-                className={cn(
-                  "rounded-md px-2.5 py-1 text-body transition-colors",
-                  tab === value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
-              >
-                {value === "project" ? t(($) => $.usage_by_project) : t(($) => $.usage_by_agent)}
-              </button>
-            ))}
-          </div>
+          <CardTitle className="flex items-baseline gap-2">
+            {t(($) => $.usage_detail)}
+            <span className="text-caption font-normal text-muted-foreground">{t(($) => $.viz_period)}</span>
+          </CardTitle>
+          <SegmentedToggle
+            size="board"
+            aria-label={t(($) => $.usage_detail)}
+            value={tab}
+            options={[
+              ["agent", t(($) => $.usage_by_agent)],
+              ["project", t(($) => $.usage_by_project)],
+            ]}
+            onChange={onTab}
+          />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -950,33 +845,39 @@ function UsageDetailTable({
           />
           <label className="flex items-center gap-1 text-caption text-muted-foreground">
             <span>{t(($) => $.usage_filter_model)}</span>
-            <select
-              value={model}
-              onChange={(event) => setModel(event.target.value)}
+            <OverviewSelect
               aria-label={t(($) => $.usage_filter_model)}
-              className="h-8 rounded-md border bg-transparent px-2 text-body text-foreground"
-            >
-              <option value="">{t(($) => $.usage_filter_all_models)}</option>
-              {models.map((item) => <option key={item} value={item}>{item}</option>)}
-            </select>
+              className="w-40 text-foreground"
+              value={model}
+              onChange={setModel}
+              options={[
+                { value: "", label: t(($) => $.usage_filter_all_models) },
+                ...models.map((item) => ({ value: item, label: item })),
+              ]}
+            />
           </label>
           <label className="flex items-center gap-1 text-caption text-muted-foreground">
             <span>{t(($) => $.usage_filter_usage)}</span>
-            <select
-              value={usage}
-              onChange={(event) => setUsage(event.target.value as UsagePresence)}
+            <OverviewSelect
               aria-label={t(($) => $.usage_filter_usage)}
-              className="h-8 rounded-md border bg-transparent px-2 text-body text-foreground"
-            >
-              <option value="all">{t(($) => $.usage_filter_all)}</option>
-              <option value="with">{t(($) => $.usage_filter_with_usage)}</option>
-              <option value="without">{t(($) => $.usage_filter_without_usage)}</option>
-            </select>
+              className="w-32 text-foreground"
+              value={usage}
+              onChange={(next) => setUsage(next as UsagePresence)}
+              options={[
+                { value: "all", label: t(($) => $.usage_filter_all) },
+                { value: "with", label: t(($) => $.usage_filter_with_usage) },
+                { value: "without", label: t(($) => $.usage_filter_without_usage) },
+              ]}
+            />
           </label>
         </div>
       </CardHeader>
       <CardContent className="overflow-x-auto px-2 pb-2">
-        {rows.length === 0 ? (
+        {unavailable > 0 && <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 px-2 text-label text-warning">
+          {t(($) => $.usage_partial_rows, { total: unavailable })}
+          <Button size="sm" variant="outline" onClick={retry}>{t(($) => $.retry)}</Button>
+        </div>}
+        {pending ? <Skeleton className="h-32" aria-label={t(($) => $.loading)} /> : rows.length === 0 && unavailable > 0 ? null : rows.length === 0 ? (
           <div className="flex min-h-32 items-center justify-center text-body text-muted-foreground">
             {tab === "project" ? t(($) => $.usage_no_projects) : t(($) => $.usage_no_data)}
           </div>
@@ -994,6 +895,9 @@ function UsageDetailTable({
                     {sort.key === "label" && <span aria-hidden="true">{sort.dir === "asc" ? "↑" : "↓"}</span>}
                   </button>
                 </th>
+                {header("tokens", t(($) => $.usage_col_tokens))}
+                <th className="px-2 py-1.5 text-right font-medium">{t(($) => $.usage_col_share)}</th>
+                {header("costUsd", t(($) => $.usage_cost))}
                 {header("runs", t(($) => $.usage_col_runs))}
                 {header("failed", t(($) => $.usage_col_failed))}
                 {header("cancelled", t(($) => $.usage_col_cancelled))}
@@ -1004,9 +908,6 @@ function UsageDetailTable({
                 {header("cacheRead", t(($) => $.usage_cache_read))}
                 {header("cacheWrite", t(($) => $.usage_cache_write))}
                 {header("avgSeconds", t(($) => $.usage_col_latency))}
-                {header("costUsd", t(($) => $.usage_cost))}
-                {header("tokens", t(($) => $.usage_col_tokens))}
-                <th className="px-2 py-1.5 text-right font-medium">{t(($) => $.usage_col_share)}</th>
               </tr>
             </thead>
             <tbody>
@@ -1020,7 +921,23 @@ function UsageDetailTable({
                     onClick={open}
                   >
                     <td className="max-w-48 px-2 py-2">
-                      <span className="block truncate font-medium">{row.label}</span>
+                      {open ? (
+                        <button
+                          type="button"
+                          className="block max-w-full truncate text-left font-medium hover:underline"
+                          title={row.label}
+                          onClick={(event) => { event.stopPropagation(); open(); }}
+                        >
+                          {row.label}
+                        </button>
+                      ) : <span className="block truncate font-medium" title={row.label}>{row.label}</span>}
+                    </td>
+                    <td className={cn(cell, "font-semibold")}>{formatTokenCount(row.tokens)}</td>
+                    <td className={cell}>{share}%</td>
+                    <td className={cell}>
+                      {formatUsageCost(row)}
+                      {row.costCoverage === "partial" && <span className="block text-caption text-warning">{t(($) => $.usage_incomplete)}</span>}
+                      {row.costCoverage === "estimated" && <span className="block text-caption text-muted-foreground">{t(($) => $.usage_estimated)}</span>}
                     </td>
                     <td className={cell}>{formatTokenCount(row.runs)}</td>
                     <td className={cell}>{formatTokenCount(row.failed)}</td>
@@ -1036,9 +953,6 @@ function UsageDetailTable({
                     <td className={cell}>{formatTokenCount(row.cacheRead)}</td>
                     <td className={cell}>{formatTokenCount(row.cacheWrite)}</td>
                     <td className={cell}>{formatLatency(row.avgSeconds)}</td>
-                    <td className={cell}>{formatUsd(row.costUsd)}</td>
-                    <td className={cn(cell, "font-semibold")}>{formatTokenCount(row.tokens)}</td>
-                    <td className={cell}>{share}%</td>
                   </tr>
                 );
               })}
@@ -1050,14 +964,16 @@ function UsageDetailTable({
   );
 }
 
-export function UsageBoard({ wsId, issues, agents, squads }: {
+export function UsageBoard({ wsId, agents, squads }: {
   wsId: string;
-  issues: Issue[];
   agents: Agent[];
   squads: Squad[];
 }) {
   const { t } = useT("overview");
   const paths = useWorkspacePaths();
+  const day = useBoardDay();
+  const { timeZone } = day.calendar;
+  const [issuePage, setIssuePage] = useState(0);
   const [days, setDays] = useState<number>(30);
   const [state, setState] = useState<UsageState>({ projectId: null, issueId: null, showRoles: false });
   const [breakdown, setBreakdown] = useState<"project" | "agent">("agent");
@@ -1067,40 +983,40 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   const stageMessagesQuery = useQuery(stageMessagesOptions(selectedRunId ?? ""));
   const stageReceiptQuery = useQuery(stageReceiptOptions(wsId, selectedRunId ?? ""));
 
-  const dailyQuery = useQuery(dashboardUsageDailyOptions(wsId, days, state.projectId));
-  const byAgentQuery = useQuery(dashboardUsageByAgentOptions(wsId, days, state.projectId));
-  const runTimeQuery = useQuery(dashboardRunTimeOptions(wsId, days, state.projectId));
-  const projectsQuery = useQuery(usageProjectListOptions(wsId));
+  const dailyQuery = useQuery(dashboardUsageDailyOptions(wsId, days, state.projectId, day));
+  const byAgentQuery = useQuery(dashboardUsageByAgentOptions(wsId, days, state.projectId, day));
+  const runTimeQuery = useQuery(dashboardRunTimeOptions(wsId, days, state.projectId, day));
+  const byProject = breakdown === "project";
+  const projectsQuery = useQuery({ ...usageProjectListOptions(wsId), enabled: !!wsId && byProject });
+  const scopedIssues = useQuery(usageProjectIssuesOptions(wsId, state.projectId, issuePage));
   const issueUsageQuery = useQuery(issueUsageOptions(state.issueId ?? ""));
   const issueRunsQuery = useQuery(issueRunsOptions(state.issueId ?? ""));
 
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
   const projectQueries = useQueries({
-    queries: state.projectId === null
-      ? projects.slice(0, MAX_SCOPED_ROWS).map((project) => dashboardUsageDailyOptions(wsId, days, project.id))
+    queries: state.projectId === null && byProject
+      ? projects.slice(0, MAX_SCOPED_ROWS).map((project) => dashboardUsageDailyOptions(wsId, days, project.id, day))
       : [],
   });
 
   const projectRuntimeQueries = useQueries({
     queries: state.projectId === null && breakdown === "project"
-      ? projects.slice(0, MAX_SCOPED_ROWS).map((project) => dashboardRunTimeOptions(wsId, days, project.id))
+      ? projects.slice(0, MAX_SCOPED_ROWS).map((project) => dashboardRunTimeOptions(wsId, days, project.id, day))
       : [],
   });
 
-  const projectTotals = useMemo(() => {
-    const map = new Map<string, UsageFacts>();
-    if (state.projectId !== null) return map;
-    projects.slice(0, MAX_SCOPED_ROWS).forEach((project, index) => {
-      const rows = projectQueries[index]?.data;
-      if (rows?.length) map.set(project.id, summarizeUsageRows(rows));
-    });
-    return map;
-  }, [projects, projectQueries, state.projectId]);
-
-  const projectIssues = useMemo(
-    () => issues.filter((issue) => issue.project_id === state.projectId).slice(0, MAX_SCOPED_ROWS),
-    [issues, state.projectId],
-  );
+  const projectIssues = useMemo(() => scopedIssues.data?.issues ?? [], [scopedIssues.data]);
+  const totalIssues = scopedIssues.data?.total ?? 0;
+  const incompleteProjects = new Set<number>();
+  for (const [index, query] of projectQueries.entries()) {
+    if (query.isError || projectRuntimeQueries[index]?.isError) incompleteProjects.add(index);
+  }
+  const retryMissingProjects = () => {
+    for (const index of incompleteProjects) {
+      if (projectQueries[index]?.isError) void projectQueries[index]?.refetch();
+      if (projectRuntimeQueries[index]?.isError) void projectRuntimeQueries[index]?.refetch();
+    }
+  };
   const issueUsageQueries = useQueries({
     queries: state.issueId === null && state.projectId !== null
       ? projectIssues.map((issue) => issueUsageOptions(issue.id))
@@ -1110,7 +1026,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
   const squadNames = useMemo(() => new Map(squads.map((squad) => [squad.id, squad.name])), [squads]);
   const projectName = projects.find((project) => project.id === state.projectId)?.title ?? "";
-  const selectedIssue = issues.find((issue) => issue.id === state.issueId) ?? null;
+  const selectedIssue = projectIssues.find((issue) => issue.id === state.issueId) ?? null;
   const runTasks = useMemo(
     () => (issueRunsQuery.data ?? []) as AgentTask[],
     [issueRunsQuery.data],
@@ -1137,10 +1053,10 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   );
   const phaseReported = selectedRun ? phaseBreakdownReported(selectedRun) : false;
   const siblingIssues = useMemo(
-    () => issues
+    () => projectIssues
       .filter((issue) => issue.project_id === state.projectId && issue.id !== state.issueId)
       .slice(0, STAGE_CROSS_TASK_LIMIT),
-    [issues, state.projectId, state.issueId],
+    [projectIssues, state.projectId, state.issueId],
   );
   const siblingRunQueries = useQueries({
     queries: stageScope === "cross"
@@ -1154,7 +1070,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
     }));
     if (stageScope !== "cross") return own;
     const others = siblingRunQueries.flatMap((query, index) =>
-      (query.data ?? []).map((task) => ({
+      (query.isSuccess ? query.data : []).map((task) => ({
         ...task,
         issue_identifier: siblingIssues[index]?.identifier ?? "",
       })),
@@ -1162,6 +1078,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
     return [...own, ...others];
   }, [runTasks, selectedIssue, stageScope, siblingRunQueries, siblingIssues]);
   const comparisonRows = useMemo(() => buildRunStages(comparisonTasks), [comparisonTasks]);
+  const failedComparisons = siblingRunQueries.filter((query) => query.isError);
   const stageCrossLoading = stageScope === "cross" && siblingRunQueries.some((query) => query.isLoading);
 
   const roles = useMemo(
@@ -1171,7 +1088,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   const runTimes = useMemo<RunTimeRow[]>(() => runTasks.map(runTime), [runTasks]);
   const timeSummary = useMemo(() => summarizeRunTimes(runTimes), [runTimes]);
   const timeByAgent = useMemo(() => foldRunTimesByRole(runTimes), [runTimes]);
-  const timeTrend = useMemo(() => dailyRunTimeTrend(runTimes, viewerTimeZone()), [runTimes]);
+  const timeTrend = useMemo(() => dailyRunTimeTrend(runTimes, timeZone), [runTimes, timeZone]);
   const timeCoverage = t(($) => $.usage_time_coverage, {
     metered: timeSummary.reportedRuns,
     unreported: timeSummary.unreportedRuns,
@@ -1179,16 +1096,15 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   });
 
   const dailyRows = dailyQuery.data ?? [];
-  const totals = summarizeUsageRows(dailyRows);
-  const trend = dailyTrend(dailyRows);
-  const agentRows = foldUsageByAgent(byAgentQuery.data ?? []);
+
+  const agentRows = useMemo(() => foldUsageByAgent(byAgentQuery.data ?? []), [byAgentQuery.data]);
   const runCount = runTimeQuery.data
     ? runTimeQuery.data.reduce((sum, row) => sum + row.task_count, 0)
     : null;
   const scopedSeconds = runTimeQuery.data?.reduce((sum, row) => sum + row.total_seconds, 0) ?? 0;
   const scopedAvg = runCount ? scopedSeconds / runCount : null;
   const issueCost = useMemo(
-    () => runTasks.reduce((sum, task) => sum + (task.usage ?? []).reduce((inner, usage) => inner + estimateCost(usage), 0), 0),
+    () => summarizeUsageRows(runTasks.flatMap((task) => task.usage ?? [])),
     [runTasks],
   );
   const issueAvg = timeSummary.reportedRuns > 0 ? timeSummary.totalSeconds / timeSummary.reportedRuns : null;
@@ -1213,12 +1129,21 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
           tokens: row.tokens,
           avgSeconds: time && time.task_count > 0 ? time.total_seconds / time.task_count : null,
           costUsd: row.costUsd,
+          costCoverage: row.costCoverage,
         };
       });
     }
-    const listed = projects.slice(0, MAX_SCOPED_ROWS);
-    const runtimeByProject = new Map(listed.map((project, index) => [project.id, projectRuntimeQueries[index]?.data]));
-    return buildProjectUsage(listed, projectTotals).map((row): UsageTableRow => {
+    const totals = new Map<string, UsageFacts>();
+    const candidates = projects.slice(0, MAX_SCOPED_ROWS);
+    const runtimeByProject = new Map(candidates.map((project, index) => [project.id, projectRuntimeQueries[index]?.data]));
+    const listed = candidates.filter((project, index) => {
+      const usage = projectQueries[index];
+      const runtime = projectRuntimeQueries[index];
+      if (!usage?.isSuccess || !runtime?.isSuccess) return false;
+      totals.set(project.id, summarizeUsageRows(usage.data));
+      return true;
+    });
+    return buildProjectUsage(listed, totals).map((row): UsageTableRow => {
       const timeRows = runtimeByProject.get(row.projectId);
       const time = timeRows?.reduce(
         (acc, item) => ({
@@ -1244,9 +1169,10 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
         tokens: row.tokens,
         avgSeconds: time && time.runs > 0 ? time.seconds / time.runs : null,
         costUsd: row.costUsd,
+        costCoverage: row.costCoverage,
       };
     });
-  }, [agentNames, agentRows, breakdown, projectRuntimeQueries, projectTotals, projects, runTimeQuery.data, t]);
+  }, [agentNames, agentRows, breakdown, projectRuntimeQueries, projectQueries, projects, runTimeQuery.data, t]);
   const issueTotals = sumIssueUsage(issueUsageQuery.data);
   const issueCoverage = issueUsageQuery.data
     ? t(($) => $.usage_coverage, {
@@ -1255,74 +1181,72 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
       })
     : undefined;
 
-  const anyError = dailyQuery.isError || byAgentQuery.isError || projectsQuery.isError;
-  const loading = dailyQuery.isLoading || projectsQuery.isLoading;
+  const required: Array<{ isError: boolean; isLoading: boolean; refetch: () => Promise<unknown> }> = state.issueId
+    ? [issueUsageQuery, issueRunsQuery]
+    : [dailyQuery, byAgentQuery, runTimeQuery];
+  if (byProject) required.push(projectsQuery);
+  if (state.projectId) required.push(scopedIssues);
+  const anyError = required.some((query) => query.isError);
+  const loading = required.some((query) => query.isLoading);
 
   const resetStageDrill = () => {
     setSelectedRunId(null);
     setStageScope("runs");
   };
-  const goGlobal = () => { resetStageDrill(); setState({ projectId: null, issueId: null, showRoles: false }); };
+  const goGlobal = () => { setIssuePage(0); resetStageDrill(); setState({ projectId: null, issueId: null, showRoles: false }); };
   const goProject = () => { resetStageDrill(); setState({ projectId: state.projectId, issueId: null, showRoles: false }); };
   const goTask = () => { resetStageDrill(); setState({ projectId: state.projectId, issueId: state.issueId, showRoles: false }); };
 
-  const breadcrumb = (
-    <div className="flex flex-wrap items-center gap-1 text-body">
-      <button type="button" onClick={goGlobal} className={cn(
-        "rounded-md px-2 py-1",
-        state.projectId === null ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
-      )}>
+  // Drill-down path drawn as text: ancestors are muted links, the current
+  // level is plain foreground text. Hidden while only the root level exists.
+  const crumbLink = "max-w-48 truncate text-muted-foreground transition-colors hover:text-foreground";
+  const crumbHere = "max-w-48 truncate font-medium text-foreground";
+  const crumbSep = <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />;
+  const breadcrumb = state.projectId ? (
+    <nav aria-label={t(($) => $.usage_breadcrumb)} className="flex min-w-0 flex-wrap items-center gap-1.5 text-body">
+      <button type="button" onClick={goGlobal} className={crumbLink}>
         {t(($) => $.usage_level_global)}
       </button>
-      {state.projectId && (
-        <>
-          <span className="text-muted-foreground">/</span>
-          <button type="button" onClick={goProject} className={cn(
-            "max-w-48 truncate rounded-md px-2 py-1",
-            state.issueId === null ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
-          )}>
-            {projectName || state.projectId.slice(0, 8)}
-          </button>
-        </>
+      {crumbSep}
+      {state.issueId ? (
+        <button type="button" onClick={goProject} className={crumbLink}>
+          {projectName || state.projectId.slice(0, 8)}
+        </button>
+      ) : (
+        <span className={crumbHere} aria-current="page">{projectName || state.projectId.slice(0, 8)}</span>
       )}
       {state.issueId && (
         <>
-          <span className="text-muted-foreground">/</span>
-          <button type="button" onClick={goTask} className={cn(
-            "max-w-48 truncate rounded-md px-2 py-1",
-            !state.showRoles ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
-          )}>
-            {selectedIssue?.identifier ?? state.issueId.slice(0, 8)}
-          </button>
+          {crumbSep}
+          {state.showRoles ? (
+            <button type="button" onClick={goTask} className={crumbLink}>
+              {selectedIssue?.identifier ?? state.issueId.slice(0, 8)}
+            </button>
+          ) : (
+            <span className={crumbHere} aria-current="page">{selectedIssue?.identifier ?? state.issueId.slice(0, 8)}</span>
+          )}
         </>
       )}
       {state.showRoles && (
         <>
-          <span className="text-muted-foreground">/</span>
-          <span className="rounded-md bg-foreground px-2 py-1 text-background">{t(($) => $.usage_by_role)}</span>
+          {crumbSep}
+          <span className={crumbHere} aria-current="page">{t(($) => $.usage_by_role)}</span>
         </>
       )}
-    </div>
+    </nav>
+  ) : (
+    <span />
   );
 
   const rangePicker = (
-    <div className="flex items-center gap-1 rounded-lg border bg-surface p-1" role="group" aria-label={t(($) => $.usage_range)}>
-      <span className="px-2 text-body text-muted-foreground">{t(($) => $.usage_range)}</span>
-      {RANGES.map((value) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={days === value}
-          onClick={() => setDays(value)}
-          className={cn(
-            "rounded-md px-2.5 py-1 text-body transition-colors",
-            days === value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-          )}
-        >
-          {t(($) => $.usage_days, { count: value })}
-        </button>
-      ))}
-    </div>
+    <SegmentedToggle
+      size="board"
+      label={t(($) => $.usage_range)}
+      aria-label={t(($) => $.usage_range)}
+      value={String(days)}
+      options={RANGES.map((value) => [String(value), t(($) => $.usage_days, { count: value })] as const)}
+      onChange={(next) => setDays(Number(next))}
+    />
   );
 
   return (
@@ -1334,7 +1258,15 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
 
       {anyError ? (
         <Card className="shadow-none">
-          <CardContent className="p-5 text-body text-destructive">{t(($) => $.usage_load_error)}</CardContent>
+          <CardContent role="alert" className="flex items-center gap-2 p-5 text-body text-destructive">
+            {t(($) => $.usage_load_error)}
+            <Button variant="outline" size="sm" onClick={() => { for (const query of required) if (query.isError) void query.refetch(); }}>
+              {t(($) => $.retry)}
+            </Button>
+            {byProject && <Button variant="ghost" size="sm" onClick={() => { goGlobal(); setBreakdown("agent"); }}>
+              {t(($) => $.usage_by_agent)}
+            </Button>}
+          </CardContent>
         </Card>
       ) : loading ? (
         <div className="space-y-5" aria-label={t(($) => $.loading)}>
@@ -1352,7 +1284,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                 runs={issueUsageQuery.data?.task_count ?? null}
                 runLabel={t(($) => $.usage_runs)}
                 coverage={issueCoverage}
-                costUsd={issueCost}
+                cost={issueCost}
                 avgSeconds={issueAvg}
               />
               <Card className="gap-2 shadow-none">
@@ -1421,7 +1353,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                 runs={issueUsageQuery.data?.task_count ?? null}
                 runLabel={t(($) => $.usage_runs)}
                 coverage={issueCoverage}
-                costUsd={issueCost}
+                cost={issueCost}
                 avgSeconds={issueAvg}
               />
               <TimeTiles summary={timeSummary} coverage={timeCoverage} />
@@ -1524,6 +1456,14 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                   />
                 </>
               )}
+              {failedComparisons.length > 0 && (
+                <div role="alert" className="flex items-center gap-2 text-label text-warning">
+                  {t(($) => $.usage_partial_rows, { total: failedComparisons.length })}
+                  <Button variant="outline" size="sm" onClick={() => {
+                    for (const query of failedComparisons) void query.refetch();
+                  }}>{t(($) => $.retry)}</Button>
+                </div>
+              )}
               <StageComparisonCard
                 rows={comparisonRows}
                 scope={stageScope}
@@ -1550,15 +1490,17 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
             </>
           ) : state.projectId ? (
             <>
-              <TokenTiles
-                totals={totals}
+              <UsagePlot
+                key={[state.projectId, day.today, days, timeZone].join("/")}
+                wsId={wsId}
+                projectId={state.projectId}
+                rows={dailyRows}
+                today={day.today}
+                days={days}
+                timeZone={timeZone}
                 runs={runCount}
-                runLabel={t(($) => $.usage_runs)}
-                coverage={t(($) => $.usage_bucket_hint)}
-                costUsd={totals.costUsd}
                 avgSeconds={scopedAvg}
               />
-              <TrendCard points={trend} noData={dailyRows.length === 0} />
               <div className="grid items-start gap-5 xl:grid-cols-2">
                 <RankCard
                   title={t(($) => $.usage_by_agent)}
@@ -1581,7 +1523,15 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                         {t(($) => $.usage_no_issues)}
                       </div>
                     ) : projectIssues.map((issue, index) => {
-                      const summary = issueUsageQueries[index]?.data;
+                      const query = issueUsageQueries[index];
+                      if (query?.isError) return (
+                        <div key={issue.id} className="flex items-center gap-2 px-3 py-2 text-label">
+                          <span className="min-w-0 flex-1 truncate">{issue.title}</span>
+                          <span className="text-warning">{t(($) => $.usage_load_error)}</span>
+                          <Button variant="outline" size="sm" onClick={() => void query.refetch()}>{t(($) => $.retry)}</Button>
+                        </div>
+                      );
+                      const summary = query?.data;
                       const usage = sumIssueUsage(summary);
                       return (
                         <button
@@ -1601,7 +1551,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                             </span>
                           </span>
                           <span className="w-20 shrink-0 text-right text-body font-semibold tabular-nums">
-                            {summary ? formatTokenCount(usage.tokens) : t(($) => $.usage_unreported)}
+                            {query?.isPending ? "…" : summary ? formatTokenCount(usage.tokens) : t(($) => $.usage_unreported)}
                           </span>
                         </button>
                       );
@@ -1609,10 +1559,15 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                   </CardContent>
                 </Card>
               </div>
-              {projectIssues.length === MAX_SCOPED_ROWS && (
-                <p className="text-caption text-muted-foreground">
-                  {t(($) => $.usage_truncated, { count: MAX_SCOPED_ROWS })}
-                </p>
+              {(totalIssues > USAGE_PAGE_SIZE || issuePage > 0) && (
+                <div className="flex items-center justify-end gap-2 text-caption text-muted-foreground">
+                  <Button variant="outline" size="sm" disabled={!issuePage} onClick={() => setIssuePage(issuePage - 1)}>
+                    {t(($) => $.usage_previous)}
+                  </Button>
+                  <span className="tabular-nums">{issuePage + 1} / {Math.max(1, Math.ceil(totalIssues / USAGE_PAGE_SIZE))}</span>
+                  <Button variant="outline" size="sm" disabled={(issuePage + 1) * USAGE_PAGE_SIZE >= totalIssues}
+                    onClick={() => setIssuePage(issuePage + 1)}>{t(($) => $.usage_next)}</Button>
+                </div>
               )}
               <button
                 type="button"
@@ -1625,25 +1580,30 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
             </>
           ) : (
             <>
-              <TokenTiles
-                totals={totals}
+              <UsagePlot
+                key={[state.projectId, day.today, days, timeZone].join("/")}
+                wsId={wsId}
+                projectId={state.projectId}
+                rows={dailyRows}
+                today={day.today}
+                days={days}
+                timeZone={timeZone}
                 runs={runCount}
-                runLabel={t(($) => $.usage_runs)}
-                coverage={t(($) => $.usage_bucket_hint)}
-                costUsd={totals.costUsd}
                 avgSeconds={scopedAvg}
               />
-              <TrendCard points={trend} noData={dailyRows.length === 0} />
               <UsageDetailTable
                 key={breakdown}
                 tab={breakdown}
                 onTab={setBreakdown}
+                pending={projectQueries.some((q) => q.isLoading) || projectRuntimeQueries.some((q) => q.isLoading)}
+                unavailable={incompleteProjects.size}
+                retry={retryMissingProjects}
                 rows={detailRows}
                 onOpen={breakdown === "project"
                   ? (projectId) => setState({ projectId, issueId: null, showRoles: false })
                   : undefined}
               />
-              {projects.length > MAX_SCOPED_ROWS && (
+              {byProject && projects.length > MAX_SCOPED_ROWS && (
                 <p className="text-caption text-muted-foreground">
                   {t(($) => $.usage_truncated, { count: MAX_SCOPED_ROWS })}
                 </p>

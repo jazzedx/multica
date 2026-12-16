@@ -1,6 +1,6 @@
 import type { TimelineRow } from "./api";
 import { ACTIVE_RUN, MENTION_RE, preview, ts } from "./shared";
-import { byCreatedAsc, type RawWorkspace } from "./workspace";
+import { boardMembers, byCreatedAsc, type RawWorkspace } from "./workspace";
 
 const REVIEW_RE = /review|评审|审查/i;
 const EVENT_PREVIEW = 90;
@@ -80,14 +80,11 @@ export function buildCollab(raw: RawWorkspace, generatedAt: Date): CollabSnapsho
   };
   const ref = (uuid?: string | null): string | null => (uuid ? (ids.get(uuid) ?? null) : null);
 
-  const members = raw.members
-    .slice()
-    .sort(byCreatedAsc)
-    .map((member, index) => {
-      const id = reg("m", member.user_id, index);
-      ids.set(member.id, id);
-      return { id, name: member.name, role: member.role ?? null };
-    });
+  const members = boardMembers(raw.members).map((member, index) => {
+    const id = reg("m", member.user_id, index);
+    for (const alias of member.aliases) ids.set(alias, id);
+    return { id, name: member.name, role: member.role ?? null };
+  });
 
   const squadsRaw = raw.squads.slice().sort(byCreatedAsc);
   squadsRaw.forEach((squad, index) => reg("s", squad.id, index));

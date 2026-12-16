@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setApiInstance, type ApiClient } from "@multica/core/api";
 import type { Issue, Project } from "@multica/core/types";
 
 vi.mock("../i18n", async () => {
@@ -27,33 +28,15 @@ vi.mock("@multica/core/workspace/hooks", () => ({
   useActorName: () => ({ getActorName: () => "Ada Lovelace" }),
 }));
 vi.mock("../../issues/utils/status-label", () => ({ useStatusLabel: () => (s: string) => s }));
-vi.mock("@multica/core/issue-workflows/queries", () => ({
-  issueWorkflowListOptions: () => ({ queryKey: ["workflows", "ws-1"], queryFn: async () => [] }),
-  issueStatusWorkflow: () => null,
-  workflowStep: () => null,
-}));
+vi.mock("../board-issue-link", () => ({ BoardStatusIcon: () => null }));
 
-// The list is the unit under test's only data source. Fake the options object
-// so `useInfiniteQuery` runs for real and the test sees actual paging.
 const listIssues = vi.fn();
-vi.mock("@multica/core/delivery/queries", () => ({
-  projectDeliveryIssuesOptions: () => ({
-    queryKey: ["delivery", "ws-1", "issues", "p-1"],
-    queryFn: ({ pageParam }: { pageParam: number }) => listIssues(pageParam),
-    initialPageParam: 0,
-    getNextPageParam: (lastPage: { issues: Issue[]; total: number }, allPages: { issues: Issue[] }[]) => {
-      const loaded = allPages.reduce((count, page) => count + page.issues.length, 0);
-      if (lastPage.issues.length === 0 || loaded >= lastPage.total) return undefined;
-      return loaded;
-    },
-  }),
-}));
 
 import { DeliveryDrilldown } from "./delivery-drilldown";
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  listIssues.mockReset();
 });
 
 const project = { id: "p-1", title: "交付包" } as Project;
@@ -67,23 +50,11 @@ function page(count: number, total: number, from = 0) {
 }
 
 function renderDrilldown() {
+  setApiInstance({ listIssues } as unknown as ApiClient);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <table>
-        <tbody>
-          <tr>
-            <td>
-              <DeliveryDrilldown
-                project={project}
-                index={null}
-                nowIso="2026-12-15T00:00:00Z"
-                onOpenIssue={() => {}}
-              />
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <DeliveryDrilldown project={project} index={null} onOpenIssue={() => {}} />
     </QueryClientProvider>,
   );
 }
@@ -103,16 +74,16 @@ describe("delivery drill-down paging", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Load more" }));
 
-    await waitFor(() => expect(listIssues).toHaveBeenLastCalledWith(50));
+    await waitFor(() => expect(listIssues).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 50 })));
     expect(await screen.findByText("Showing 100 of 137 tasks")).toBeInTheDocument();
   });
 
-  it("drops the total and the button once every task is on screen", async () => {
+  it("keeps the total and hides the button once every task is on screen", async () => {
     listIssues.mockResolvedValue(page(4, 4));
     renderDrilldown();
 
     expect(await screen.findByText("task 1")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Showing \d+ of \d+ tasks/)).not.toBeInTheDocument();
+    expect(screen.getByText("Showing 4 of 4 tasks")).toBeInTheDocument();
   });
 });

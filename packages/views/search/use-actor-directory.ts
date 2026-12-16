@@ -11,6 +11,7 @@ import {
   memberListOptions,
   squadListOptions,
 } from "@multica/core/workspace/queries";
+import { humanMembers } from "@multica/core/workspace/members";
 import type { Agent, MemberWithUser, Squad } from "@multica/core/types";
 
 export interface AgentEntry {
@@ -34,15 +35,16 @@ const EMPTY_MEMBERS: MemberWithUser[] = [];
 
 /**
  * Agents, squads and members as the palette shows them: archived ones out,
- * each agent annotated with whether the viewer can assign it and where it
- * runs. One pass shared by search, the assignee submenu and delegation.
+ * people only (never the workspace service account), each agent annotated
+ * with whether the viewer can assign it and where it runs. One pass shared by search, the assignee submenu and delegation.
  */
 export function useActorDirectory(enabled: boolean) {
   const wsId = useWorkspaceId();
   const { userId, role } = useCurrentMember(wsId);
   const { data: agentsData = EMPTY_AGENTS } = useQuery({ ...agentListOptions(wsId), enabled });
   const { data: squadsData = EMPTY_SQUADS } = useQuery({ ...squadListOptions(wsId), enabled });
-  const { data: members = EMPTY_MEMBERS } = useQuery({ ...memberListOptions(wsId), enabled });
+  const { data: allMembers = EMPTY_MEMBERS } = useQuery({ ...memberListOptions(wsId), enabled });
+  const members = useMemo(() => humanMembers(allMembers), [allMembers]);
   const { data: runtimes } = useQuery({ ...runtimeListOptions(wsId), enabled });
   const { byAgent } = useWorkspacePresenceMap(enabled ? wsId : undefined);
 

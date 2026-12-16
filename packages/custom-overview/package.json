@@ -19,7 +19,9 @@
     "@multica/core": "workspace:*",
     "@multica/ui": "workspace:*",
     "@multica/views": "workspace:*",
-    "recharts": "catalog:"
+    "d3-shape": "catalog:",
+    "motion": "catalog:",
+    "zod": "catalog:"
   },
   "peerDependencies": {
     "@tanstack/react-query": "catalog:",
@@ -30,9 +32,10 @@
   "devDependencies": {
     "@multica/eslint-config": "workspace:*",
     "@multica/tsconfig": "workspace:*",
+    "@types/d3-shape": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
-    "@typescript-eslint/parser": "^8.35.0",
+    "@typescript-eslint/parser": "catalog:",
     "@typescript/native": "catalog:",
     "eslint": "catalog:",
     "eslint-plugin-i18next": "catalog:",

@@ -1,5 +1,5 @@
 CREATE TABLE user_code_host_token (
-    user_id uuid NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+    user_id uuid NOT NULL,
     instance_url text NOT NULL,
     provider text NOT NULL,
     login text NOT NULL DEFAULT '',

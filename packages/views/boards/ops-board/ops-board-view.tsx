@@ -1,5 +1,7 @@
 "use client";
 
+import { useBoardClock } from "../use-board-clock";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Server } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
@@ -12,7 +14,6 @@ import {
   assessOpsServer,
   buildAlertGroups,
   sortAssessedServers,
-  type AssessedOpsServer,
 } from "./ops-board-model";
 import { OpsAlertsSection } from "./ops-alerts-section";
 import { OpsFleetSummary } from "./ops-fleet-summary";
@@ -29,8 +30,10 @@ export function OpsBoardView({
   const { t } = useBoardsT();
   const paths = useWorkspacePaths();
   const board = useOpsBoard();
+  const { refetch } = board;
+  const clock = useBoardClock();
   const [syncing, setSyncing] = useState(false);
-  const [drawerServer, setDrawerServer] = useState<AssessedOpsServer | null>(null);
+  const [drawerId, setDrawerId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const staleClockMs = board.dataUpdatedAt > 0 ? board.dataUpdatedAt : 0;
@@ -44,15 +47,15 @@ export function OpsBoardView({
   const handleRefresh = useCallback(async () => {
     setSyncing(true);
     try {
-      await board.refetch();
+      await refetch();
     } finally {
       setSyncing(false);
     }
-  }, [board.refetch]);
+  }, [refetch]);
 
   useEffect(() => {
     if (!onHeaderSync) return;
-    if (board.isLoading || board.isError) {
+    if (board.isLoading || board.isError || board.total === 0) {
       onHeaderSync(null);
       return;
     }
@@ -61,7 +64,15 @@ export function OpsBoardView({
       syncing,
       onRefresh: handleRefresh,
     });
-  }, [board.dataUpdatedAt, board.isError, board.isLoading, handleRefresh, onHeaderSync, syncing]);
+  }, [
+    board.dataUpdatedAt,
+    board.isError,
+    board.isLoading,
+    board.total,
+    handleRefresh,
+    onHeaderSync,
+    syncing,
+  ]);
 
   useEffect(() => {
     return () => onHeaderSync?.(null);
@@ -71,7 +82,7 @@ export function OpsBoardView({
     (serverId: string) => {
       const hit = assessed.find((s) => s.id === serverId);
       if (!hit) return;
-      setDrawerServer(hit);
+      setDrawerId(hit.id);
       setDrawerOpen(true);
     },
     [assessed],
@@ -95,14 +106,14 @@ export function OpsBoardView({
     return <OpsBoardSkeleton />;
   }
 
-  if (board.servers.length === 0) {
+  if (board.total === 0) {
     return (
       <CollectionPageState
         icon={Server}
         title={t(($) => $.ops.empty_title)}
         description={t(($) => $.ops.empty_description)}
         actions={
-          <Button variant="outline" size="sm" render={<AppLink href={paths.servers()} />}>
+          <Button variant="outline" size="sm" nativeButton={false} render={<AppLink href={paths.servers()} />}>
             {t(($) => $.ops.empty_action)}
           </Button>
         }
@@ -110,14 +121,44 @@ export function OpsBoardView({
     );
   }
 
-  const live = !board.isError && board.dataUpdatedAt > 0;
+  const pending = board.total - board.failures.length - assessed.length;
+  const drawerServer = assessed.find((server) => server.id === drawerId) ?? null;
   const pulseKey = `${board.dataUpdatedAt}`;
 
   return (
     <div className="space-y-4">
-      <OpsFleetSummary assessed={assessed} />
+      <OpsFleetSummary assessed={assessed} total={board.total} />
 
-      <OpsAlertsSection groups={alertGroups} onOpenServer={openServer} />
+      {board.failures.length > 0 || pending > 0 ? (
+        <section className="rounded-xl border border-warning/40 bg-card px-4 py-3">
+          <p className="text-label font-medium" role="status">
+            {t(($) => $.ops.updated_summary, { updated: assessed.length, total: board.total })}
+          </p>
+          {board.failures.map((row) => (
+            <div key={row.id} className="mt-2 flex flex-wrap items-center gap-2 text-caption">
+              <span className="break-all font-medium">{row.name}</span>
+              <span className="text-warning">{t(($) => $.ops.read_failed)}</span>
+              {row.lastSuccess && Number.isFinite(Date.parse(row.lastSuccess)) && (
+                <span className="text-muted-foreground">
+                  {t(($) => $.ops.last_read, { time: clock.long(row.lastSuccess) })}
+                </span>
+              )}
+              <Button
+                variant="outline" size="sm"
+                aria-label={t(($) => $.ops.retry_host, { name: row.name })}
+                disabled={row.retrying}
+                onClick={() => void board.retryServer(row.id)}
+              >
+                {row.retrying ? t(($) => $.ops.sync_refreshing) : t(($) => $.retry)}
+              </Button>
+            </div>
+          ))}
+        </section>
+      ) : null}
+
+      {alertGroups.length > 0 || assessed.length === board.total ? (
+        <OpsAlertsSection groups={alertGroups} onOpenServer={openServer} />
+      ) : null}
 
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-label font-semibold">{t(($) => $.ops.grid_title)}</h2>
@@ -130,7 +171,7 @@ export function OpsBoardView({
             key={server.id}
             server={server}
             onOpen={() => openServer(server.id)}
-            live={live}
+            live={server.usable}
             samplePulseKey={`${pulseKey}-${server.sample.sampled_at ?? server.id}`}
           />
         ))}

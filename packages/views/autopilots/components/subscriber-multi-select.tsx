@@ -15,6 +15,7 @@ import {
 } from "../../issues/components/pickers/property-picker";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { useT } from "../../i18n";
+import { humanMembers } from "@multica/core/workspace/members";
 
 // Fully controlled — parent owns the selection state and ships it to the
 // create/update mutation. Members-only on purpose (per RFC, MUL-2533).
@@ -38,7 +39,7 @@ export function SubscriberMultiSelect({
   const query = filter.trim().toLowerCase();
   const filteredMembers = useMemo(
     () =>
-      members.filter(
+      humanMembers(members).filter(
         (m) =>
           query === "" ||
           m.name.toLowerCase().includes(query) ||

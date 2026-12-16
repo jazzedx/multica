@@ -50,6 +50,7 @@ const run = (over: Partial<CollaborationRun> = {}): CollaborationRun => ({
 
 const collaboration = (runs: CollaborationRun[]): Collaboration => ({
   window_hours: 24,
+  issue_durations: {},
   generated_at: "2026-12-01T10:05:00Z",
   issues: [],
   runs,

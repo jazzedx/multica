@@ -73,14 +73,18 @@ export function buildWorkspaceOverview(
   issues.forEach((issue) => addIssue(summary, issue));
 
   const squadIssues = new Map<string, Set<string>>();
-  const squadAgentIds = new Map<string, Set<string>>();
+  const agentTeams = new Map<string, string[]>();
   for (const squad of liveSquads) {
     const members = (memberships[squad.id] ?? [])
       .filter((member) => member.member_type === "agent" && agentIds.has(member.member_id))
       .map((member) => member.member_id);
     const squadAgents = new Set(members);
     if (agentIds.has(squad.leader_id)) squadAgents.add(squad.leader_id);
-    squadAgentIds.set(squad.id, squadAgents);
+    for (const agentId of squadAgents) {
+      const teams = agentTeams.get(agentId) ?? [];
+      teams.push(squad.id);
+      agentTeams.set(agentId, teams);
+    }
     squadIssues.set(squad.id, new Set());
   }
 
@@ -102,20 +106,26 @@ export function buildWorkspaceOverview(
       squadIssues.get(issue.assignee_id)?.add(issue.id);
     }
     if (issue.assignee_type === "agent" && issue.assignee_id) {
-      for (const squad of liveSquads) {
-        if (squadAgentIds.get(squad.id)?.has(issue.assignee_id)) squadIssues.get(squad.id)?.add(issue.id);
-      }
+      for (const id of agentTeams.get(issue.assignee_id) ?? []) squadIssues.get(id)?.add(issue.id);
     }
   }
 
   const edgeMap = new Map<string, CollaborationEdge>();
+  const activity = new Map<string, { handoffCount: number; partnerCount: number }>();
   const addEdge = (fromId: string | null, toId: string | null, issueId: string, kind: "delegation" | "dependency") => {
     if (!fromId || !toId || fromId === toId) return;
     const [sourceId, targetId] = fromId < toId ? [fromId, toId] : [toId, fromId];
     const key = `${sourceId}:${targetId}`;
     const edge = edgeMap.get(key) ?? { sourceId, targetId, count: 0, issueIds: [], kinds: [] };
     edge.count++;
-    if (!edge.issueIds.includes(issueId)) edge.issueIds.push(issueId);
+    // Each task emits its parent and all dependency links in one visit.
+    if (edge.issueIds.at(-1) !== issueId) edge.issueIds.push(issueId);
+    for (const id of [sourceId, targetId]) {
+      const tally = activity.get(id) ?? { handoffCount: 0, partnerCount: 0 };
+      tally.handoffCount++;
+      if (edge.count === 1) tally.partnerCount++;
+      activity.set(id, tally);
+    }
     if (!edge.kinds.includes(kind)) edge.kinds.push(kind);
     edgeMap.set(key, edge);
   };
@@ -142,15 +152,15 @@ export function buildWorkspaceOverview(
 
   const agentExecutions = liveAgents.map((agent) => {
     const assigned = agentIssues.get(agent.id) ?? [];
-    const relatedEdges = edges.filter((edge) => edge.sourceId === agent.id || edge.targetId === agent.id);
+    const tally = activity.get(agent.id);
     return {
       agent,
       issueCount: assigned.length,
       activeCount: assigned.filter((issue) => issueStatusCategory(issue) === "started").length,
       doneCount: assigned.filter((issue) => issueStatusCategory(issue) === "done").length,
-      squadIds: liveSquads.filter((squad) => squadAgentIds.get(squad.id)?.has(agent.id)).map((squad) => squad.id),
-      handoffCount: relatedEdges.reduce((sum, edge) => sum + edge.count, 0),
-      partnerCount: relatedEdges.length,
+      squadIds: agentTeams.get(agent.id) ?? [],
+      handoffCount: tally?.handoffCount ?? 0,
+      partnerCount: tally?.partnerCount ?? 0,
     };
   }).sort((a, b) => b.issueCount - a.issueCount || b.handoffCount - a.handoffCount || a.agent.name.localeCompare(b.agent.name));
 

@@ -20,6 +20,7 @@ import {
   myInvitationListOptions,
   workspaceListOptions,
 } from "@multica/core/workspace/queries";
+import { humanMembers } from "@multica/core/workspace/members";
 import { useSetWorkspacePinned } from "@multica/core/workspace/mutations";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import {
@@ -177,7 +178,7 @@ export function RailWorkspaces() {
               name={current.name}
               avatarUrl={current.avatar_url}
               radius="lg"
-              className="h-[34px] w-[34px] border-surface-border bg-surface-raised text-body text-foreground shadow-[var(--surface-shadow)]"
+              className="h-[34px] w-[34px] border-surface-border bg-surface-raised text-body text-foreground shadow-surface"
             />
             {(otherUnread || invitations.length > 0) && (
               <UnreadDot className="absolute -top-0.5 -right-0.5 ring-2 ring-app-shell" />
@@ -277,6 +278,7 @@ function WorkspaceTileMenu({
   const userId = useAuthStore((s) => s.user?.id);
   const { data: members = [] } = useQuery(memberListOptions(workspace.id));
   const role = members.find((member) => member.user_id === userId)?.role;
+  const people = humanMembers(members);
   const isAdmin = role === "owner" || role === "admin";
   const setPinned = useSetWorkspacePinned();
   const settings = paths.workspace(workspace.slug).settings();
@@ -295,8 +297,8 @@ function WorkspaceTileMenu({
           <div className="min-w-0">
             <div className="truncate text-body font-medium">{workspace.name}</div>
             <div className="truncate text-caption text-muted-foreground">
-              {members.length > 0
-                ? t(($) => $.rail.workspace_meta, { slug: workspace.slug, count: members.length })
+              {people.length > 0
+                ? t(($) => $.rail.workspace_meta, { slug: workspace.slug, count: people.length })
                 : workspace.slug}
             </div>
           </div>

@@ -12,6 +12,7 @@ import {
   Lock,
   Monitor,
   Plus,
+  Server,
   SquareTerminal,
   TriangleAlert,
 } from "@multica/ui/icons";
@@ -245,7 +246,11 @@ function MachineBlock({
   const { machine, harnesses } = device;
   const searching = query.trim().length > 0;
   const offline = machine.health !== "online";
-  const Icon = machine.isCurrent ? Laptop : Monitor;
+  const Icon = machine.isCurrent
+    ? Laptop
+    : machine.kind === "self_hosted"
+      ? Server
+      : Monitor;
   const subtitle = [owner, machine.deviceSummary].filter(Boolean).join(" · ");
   const { shown, hiddenCount } =
     searching || showAll
@@ -307,7 +312,7 @@ function MachineBlock({
           {starting ? (
             <Loader2
               aria-hidden="true"
-              className="size-4 shrink-0 animate-spin text-muted-foreground"
+              className="size-4 shrink-0 animate-spin motion-reduce:animate-none text-muted-foreground"
             />
           ) : (
             <SquareTerminal
@@ -425,7 +430,7 @@ function QoderRow({
       }
     >
       {state === "starting" ? (
-        <Loader2 aria-hidden="true" className="size-3 animate-spin" />
+        <Loader2 aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />
       ) : null}
       {t(($) => $.creation_studio.runtime_step.qoder_status[state])}
     </Badge>
@@ -505,6 +510,8 @@ export interface RuntimeChoiceListProps {
   localAvailable: boolean;
   localStarting: boolean;
   remotes: DeviceOption[];
+  /** Self-hosted cloud machines, listed in their own group. */
+  selfHosted: DeviceOption[];
   hiddenRemoteCount: number;
   cloud: HarnessOption[];
   qoder: QoderConnection | null;
@@ -531,6 +538,7 @@ export function RuntimeChoiceList({
   localAvailable,
   localStarting,
   remotes,
+  selfHosted,
   hiddenRemoteCount,
   cloud,
   qoder,
@@ -561,6 +569,11 @@ export function RuntimeChoiceList({
         .map((device) => filterDevice(device, query))
         .filter((device): device is DeviceOption => device !== null)
     : devices;
+  const matchedSelfHosted = searching
+    ? selfHosted
+        .map((device) => filterDevice(device, query))
+        .filter((device): device is DeviceOption => device !== null)
+    : selfHosted;
   const showWebRow = deploymentOffers().desktopApp && !localAvailable && !searching;
 
   const showQoder = !!qoder && !!qoderState && (!q || QODER_NAME.toLowerCase().includes(q));
@@ -570,7 +583,9 @@ export function RuntimeChoiceList({
   const showMachines = matchedDevices.length > 0 || showWebRow || !searching;
   const showCloud = showQoder || matchedCloud.length > 0 || soon.length > 0;
 
-  if (!showMachines && !showCloud) {
+  const showSelfHosted = matchedSelfHosted.length > 0;
+
+  if (!showMachines && !showCloud && !showSelfHosted) {
     return (
       <div className="rounded-lg border border-dashed px-4 py-6 text-center text-label text-muted-foreground">
         {t(($) => $.creation_studio.runtime_step.no_match, { query })}
@@ -595,6 +610,43 @@ export function RuntimeChoiceList({
     return owner
       ? t(($) => $.creation_studio.runtime_step.remote_warning, { owner })
       : null;
+  };
+
+  // Self-hosted machines render like teammates' machines. The "runs on
+  // {{owner}}'s machine" warning stays while a member owns the machine (its
+  // CLI logins and usage are still theirs) and goes once the workspace
+  // service account owns it.
+  const renderSelfHostedDevice = (device: DeviceOption) => {
+    const id = device.machine.id;
+    const ownerId = device.harnesses[0]?.runtime.owner_id ?? null;
+    const owner =
+      device.machine.kindSource === "service_account"
+        ? null
+        : ownerId && ownerId === currentUserId
+          ? t(($) => $.creation_studio.runtime_step.owner_you)
+          : ownerName(ownerId);
+    return (
+      <MachineBlock
+        key={id}
+        device={device}
+        open={isOpen(device)}
+        onToggle={() =>
+          setOpenOverrides((current) =>
+            new Map(current).set(id, !isOpen(device)),
+          )
+        }
+        showAll={showAllIds.has(id)}
+        onShowAll={() => setShowAllIds((current) => new Set(current).add(id))}
+        starting={false}
+        query={query}
+        owner={owner}
+        selectedRuntimeId={selectedRuntimeId}
+        selectedNotice={
+          device.machine.kindSource === "service_account" ? null : noticeFor(device)
+        }
+        onSelect={onSelect}
+      />
+    );
   };
 
   return (
@@ -676,6 +728,16 @@ export function RuntimeChoiceList({
               </button>
             </div>
           ) : null}
+        </>
+      ) : null}
+      {showSelfHosted ? (
+        <>
+          <GroupHeader
+            icon={Server}
+            title={t(($) => $.creation_studio.runtime_step.groups.self_hosted)}
+            count={matchedSelfHosted.length}
+          />
+          {matchedSelfHosted.map(renderSelfHostedDevice)}
         </>
       ) : null}
       {showCloud ? (

@@ -19,6 +19,7 @@ import { useCurrentWorkspace, useWorkspacePaths, issueRouteRef } from "@multica/
 import { runtimeListOptions } from "@multica/core/runtimes/queries";
 import { memberListOptions, skillListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
+import { humanMembers } from "@multica/core/workspace/members";
 import type { Agent, AgentTask, Squad } from "@multica/core/types";
 import { useNavigation } from "../../navigation";
 import { isFloatingChatRouteSuppressed } from "../../chat/floating-chat-visibility";
@@ -418,6 +419,7 @@ export function TeamPanel() {
 
   const mineCount = userId ? agents.filter((agent) => agent.owner_id === userId).length : 0;
   const myRole = members.find((member) => member.user_id === userId)?.role;
+  const people = humanMembers(members);
   const isAdmin = myRole === "owner" || myRole === "admin";
   const canInvite = isAdmin;
   const canManageAgent = (agent: Agent) => isAdmin || (!!userId && agent.owner_id === userId);
@@ -573,11 +575,11 @@ export function TeamPanel() {
             />
             <PanelLink
               href={`${p.settings()}?tab=members`}
-              label={t(($) => $.panels.team.members, { count: members.length })}
+              label={t(($) => $.panels.team.members, { count: people.length })}
               active={isPathWithin(pathname, membersRoot)}
               icon={
                 <span className="flex -space-x-1">
-                  {members.slice(0, MEMBER_AVATAR_LIMIT).map((member) => (
+                  {people.slice(0, MEMBER_AVATAR_LIMIT).map((member) => (
                     <ActorAvatar
                       key={member.user_id}
                       name={member.name}

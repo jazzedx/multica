@@ -17,6 +17,7 @@ import {
 } from "@multica/core/resources";
 import { Plus, Server, ShieldCheck } from "@multica/ui/icons";
 import { Button, buttonVariants } from "@multica/ui/components/ui/button";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -410,7 +411,7 @@ function ConnectionForm({
         if (!open && !pending.current) close();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[90%] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
             {t(server ? "edit_connection" : "new_connection")}
@@ -523,11 +524,11 @@ function ConnectionForm({
             <div className="space-y-2 sm:col-span-2">
               {sameTarget && server?.has_secret && (
                 <label className="flex items-center gap-2 text-body">
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    disabled={busy}
                     checked={replace}
-                    onChange={(e) => {
-                      setReplace(e.target.checked);
+                    onCheckedChange={(checked) => {
+                      setReplace(checked);
                       setSecret("");
                     }}
                   />
@@ -580,10 +581,10 @@ function ConnectionForm({
               </p>
             )}
             <label className="flex items-center gap-2 rounded-md border p-3 text-body sm:col-span-2">
-              <input
-                type="checkbox"
+              <Checkbox
+                disabled={busy}
                 checked={granted}
-                onChange={(e) => setGranted(e.target.checked)}
+                onCheckedChange={setGranted}
               />
               <ShieldCheck className="size-4 shrink-0" />
               {t("grant")}

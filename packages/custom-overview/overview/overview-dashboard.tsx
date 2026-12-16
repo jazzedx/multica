@@ -1,5 +1,6 @@
 "use client";
 
+import { useBoardDay } from "@multica/views/boards/use-board-day";
 import { useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -11,6 +12,7 @@ import {
   Workflow,
 } from "@multica/ui/icons";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
+import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { issueStatusCategory } from "@multica/core/issues";
@@ -19,10 +21,11 @@ import type { Agent, Issue, Squad } from "@multica/core/types";
 import { AppLink } from "@multica/views/navigation";
 import { useT } from "@multica/views/i18n";
 import { dashboardRunTimeOptions, dashboardUsageByAgentOptions, dashboardUsageDailyOptions } from "../queries";
+import { OverviewPlot } from "./visual/overview-plot";
 import { buildMissionOverview } from "./mission-model";
 import type { WorkspaceOverview } from "./model";
-import { TokenTiles, TokenTrend } from "./usage-board";
-import { dailyTrend, foldUsageByAgent, formatTokenCount, summarizeUsageRows } from "./usage-model";
+import { UsagePlot } from "./visual/usage-plot";
+import { foldUsageByAgent, formatTokenCount, summarizeUsageRows } from "./usage-model";
 
 const TOKEN_DAYS = 30;
 
@@ -35,32 +38,6 @@ const STATUS_COLORS = {
   closed: "color-mix(in srgb, var(--muted-foreground) 28%, var(--background))",
   blocked: "var(--destructive)",
 } as const;
-
-function Ring({ value, tone = "var(--info)" }: { value: number; tone?: string }) {
-  const r = 42;
-  const c = 2 * Math.PI * r;
-  const shown = Math.max(0, Math.min(100, value));
-  return (
-    <svg viewBox="0 0 108 108" width="96" height="96" style={{ width: 96, height: 96 }} className="shrink-0" aria-hidden="true">
-      <circle cx="54" cy="54" r={r} fill="none" stroke="var(--muted)" strokeWidth="8" />
-      <circle
-        cx="54"
-        cy="54"
-        r={r}
-        fill="none"
-        stroke={tone}
-        strokeWidth="8"
-        strokeLinecap="round"
-        strokeDasharray={c}
-        strokeDashoffset={c * (1 - shown / 100)}
-        transform="rotate(-90 54 54)"
-      />
-      <text x="54" y="54" textAnchor="middle" dominantBaseline="central" fill="currentColor" fontSize="20" fontWeight="600">
-        {shown}%
-      </text>
-    </svg>
-  );
-}
 
 function Donut({ parts }: { parts: Array<{ value: number; color: string }> }) {
   const total = parts.reduce((sum, part) => sum + part.value, 0);
@@ -166,10 +143,11 @@ export function OverviewDashboard({
 }) {
   const { t } = useT("overview");
   const paths = useWorkspacePaths();
-  const usageQuery = useQuery(dashboardUsageDailyOptions(wsId, TOKEN_DAYS, null));
-  const agentUsageQuery = useQuery(dashboardUsageByAgentOptions(wsId, TOKEN_DAYS, null));
-  const runTimeQuery = useQuery(dashboardRunTimeOptions(wsId, TOKEN_DAYS, null));
-  const trend = useMemo(() => dailyTrend(usageQuery.data ?? []), [usageQuery.data]);
+  const day = useBoardDay();
+  const usageQuery = useQuery(dashboardUsageDailyOptions(wsId, TOKEN_DAYS, null, day));
+  const agentUsageQuery = useQuery(dashboardUsageByAgentOptions(wsId, TOKEN_DAYS, null, day));
+  const runTimeQuery = useQuery(dashboardRunTimeOptions(wsId, TOKEN_DAYS, null, day));
+  const usageRequests = [usageQuery, agentUsageQuery, runTimeQuery];
   const totals = useMemo(() => summarizeUsageRows(usageQuery.data ?? []), [usageQuery.data]);
   const runCount = runTimeQuery.data
     ? runTimeQuery.data.reduce((sum, row) => sum + row.task_count, 0)
@@ -179,7 +157,7 @@ export function OverviewDashboard({
   const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
   const squadNames = useMemo(() => new Map(squads.map((squad) => [squad.id, squad.name])), [squads]);
   const topAgents = useMemo(
-    () => model.agents.filter((item) => item.handoffCount > 0).slice(0, 6),
+    () => model.agents.filter((item) => item.handoffCount > 0).sort((a,b) => b.handoffCount - a.handoffCount).slice(0, 6),
     [model.agents],
   );
   const usageLeaders = useMemo(
@@ -201,8 +179,6 @@ export function OverviewDashboard({
       return attention(a) - attention(b) || b.updated_at.localeCompare(a.updated_at);
     })
     .slice(0, 4), [issues]);
-  const handoffs = model.edges.reduce((sum, edge) => sum + edge.count, 0);
-  const open = model.summary.unstarted + model.summary.started;
   const mix = [
     { key: "unstarted", label: t(($) => $.todo), value: model.summary.unstarted, color: STATUS_COLORS.unstarted },
     { key: "started", label: t(($) => $.started), value: model.summary.started, color: STATUS_COLORS.started },
@@ -211,6 +187,8 @@ export function OverviewDashboard({
   ];
   const handoffPeak = Math.max(1, ...topAgents.map((item) => item.handoffCount));
   const usagePeak = Math.max(1, ...usageLeaders.map((row) => row.tokens));
+  const usageReady =
+    !usageRequests.some((query) => query.isError || query.isLoading) && !!usageQuery.data?.length;
 
   const assigneeOf = (issue: Issue) => {
     if (!issue.assignee_id) return t(($) => $.unassigned);
@@ -221,56 +199,8 @@ export function OverviewDashboard({
 
   return (
     <div className="space-y-4">
-      <section aria-label={t(($) => $.pulse)}>
-        <Card className="shadow-none">
-          <CardContent className="flex flex-col gap-5">
-            <div className="flex flex-col gap-5 lg:flex-row lg:items-center">
-              <div className="flex shrink-0 items-center gap-4">
-                <Ring value={model.summary.completion} />
-                <div className="min-w-0">
-                  <div className="text-label font-medium">{t(($) => $.completion)}</div>
-                  <div className="mt-0.5 text-caption text-muted-foreground">
-                    {t(($) => $.done_count, { count: model.summary.done })}
-                  </div>
-                </div>
-              </div>
-              <div className="grid min-w-0 flex-1 grid-cols-2 gap-x-6 gap-y-4 border-border sm:grid-cols-4 lg:border-l lg:pl-6">
-                {[
-                  { label: t(($) => $.open_issues), value: open, hint: t(($) => $.total_issues, { count: model.summary.total }) },
-                  { label: t(($) => $.in_progress), value: model.summary.started, hint: t(($) => $.blocked_count, { count: model.summary.blocked }) },
-                  { label: t(($) => $.handoffs), value: handoffs, hint: t(($) => $.connected_pairs, { count: model.edges.length }) },
-                  { label: t(($) => $.agents), value: `${online}/${model.agents.length}`, hint: t(($) => $.squad_count, { count: model.squads.length }) },
-                ].map((item) => (
-                  <div key={item.label} className="min-w-0">
-                    <div className="truncate text-caption text-muted-foreground">{item.label}</div>
-                    <div className="mt-1 font-heading text-2xl font-semibold tracking-tight tabular-nums">{item.value}</div>
-                    <div className="mt-1 truncate text-caption text-muted-foreground">{item.hint}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div>
-              <div className="flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                {mix.map((part) => part.value > 0 && (
-                  <div
-                    key={part.key}
-                    style={{ width: `${(part.value / Math.max(model.summary.total, 1)) * 100}%`, background: part.color }}
-                  />
-                ))}
-              </div>
-              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-caption text-muted-foreground">
-                {mix.map((part) => (
-                  <span key={part.key} className="inline-flex items-center gap-1.5">
-                    <span className="size-2 shrink-0 rounded-full" style={{ background: part.color }} />
-                    {part.label}
-                    <span className="tabular-nums text-foreground">{part.value}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </section>
+      <OverviewPlot wsId={wsId} model={model} issues={issues} missions={missionOverview.missions}
+        online={online} onOpen={onOpen} />
 
       <section className="grid gap-4 xl:grid-cols-2">
         <Panel title={t(($) => $.board_tab_agents)} icon={Network} action={t(($) => $.open_detail)} onOpen={() => onOpen("agents")}>
@@ -297,7 +227,7 @@ export function OverviewDashboard({
             <div className="relative mx-auto size-28">
               <Donut parts={mix.map((part) => ({ value: part.value, color: part.color }))} />
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="font-heading text-xl font-semibold tabular-nums">{model.summary.total}</span>
+                <span className="font-heading text-title-lg font-semibold tabular-nums">{model.summary.total}</span>
               </div>
             </div>
             <ul className="divide-y divide-border/70">
@@ -367,11 +297,11 @@ export function OverviewDashboard({
         <Panel title={t(($) => $.view_missions)} icon={Workflow} action={t(($) => $.open_detail)} onOpen={() => onOpen("missions")}>
           <div className="mb-3 flex items-end justify-between gap-3">
             <div>
-              <div className="font-heading text-3xl font-semibold tabular-nums">{missionOverview.missions.length}</div>
+              <div className="font-heading text-display-sm font-semibold tabular-nums">{missionOverview.missions.length}</div>
               <div className="text-caption text-muted-foreground">{t(($) => $.dash_mission_groups)}</div>
             </div>
             <div className="text-right">
-              <div className="font-heading text-3xl font-semibold tabular-nums">{missionAvg}%</div>
+              <div className="font-heading text-display-sm font-semibold tabular-nums">{missionAvg}%</div>
               <div className="text-caption text-muted-foreground">{t(($) => $.dash_avg_completion)}</div>
             </div>
           </div>
@@ -397,58 +327,66 @@ export function OverviewDashboard({
         </Panel>
       </section>
 
-      <Panel title={t(($) => $.board_tab_usage)} icon={Coins} action={t(($) => $.open_detail)} onOpen={() => onOpen("usage")}>
-        <div className="mb-3 text-caption text-muted-foreground">{t(($) => $.dash_token_window, { count: TOKEN_DAYS })}</div>
-        {usageQuery.isLoading ? (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-              {[0, 1, 2, 3, 4, 5, 6].map((item) => <Skeleton key={item} className="h-16 rounded-lg" />)}
-            </div>
-            <Skeleton className="h-56 rounded-lg" />
-          </div>
-        ) : trend.length === 0 || totals.tokens === 0 ? (
-          <p className="flex h-28 items-center justify-center text-body text-muted-foreground">{t(($) => $.dash_token_empty)}</p>
-        ) : (
-          <div className="space-y-4">
-            <TokenTiles
-              totals={totals}
-              runs={runCount}
-              runLabel={t(($) => $.usage_runs)}
-              costUsd={totals.costUsd}
-              avgSeconds={avgSeconds}
-            />
-            <div>
-              <div className="mb-1 flex items-center justify-between gap-3">
-                <span className="text-label font-medium">{t(($) => $.usage_trend)}</span>
-                <span className="text-caption text-muted-foreground">{t(($) => $.usage_source_rollup)}</span>
-              </div>
-              <TokenTrend points={trend} />
-            </div>
-            <div>
-              <div className="mb-2 text-caption text-muted-foreground">{t(($) => $.dash_top_usage)}</div>
+      {usageReady ? (
+        <UsagePlot
+          key={[day.today, day.calendar.timeZone].join("/")}
+          wsId={wsId}
+          projectId={null}
+          rows={usageQuery.data ?? []}
+          today={day.today}
+          days={TOKEN_DAYS}
+          timeZone={day.calendar.timeZone}
+          runs={runCount}
+          avgSeconds={avgSeconds}
+          title={t(($) => $.board_tab_usage)}
+          onOpen={() => onOpen("usage")}
+          footer={
+            <div className="viz-models viz-leaders">
+              <span className="viz-note">{t(($) => $.dash_top_usage)}</span>
               {usageLeaders.length === 0 ? (
-                <p className="text-body text-muted-foreground">{t(($) => $.dash_token_empty)}</p>
+                <span className="viz-note">{t(($) => $.dash_token_empty)}</span>
               ) : (
-                <ul className="grid gap-2 sm:grid-cols-2">
-                  {usageLeaders.map((row) => {
-                    const share = usagePeak > 0 ? Math.round((row.tokens / usagePeak) * 100) : 0;
-                    return (
-                      <li key={row.agentId} className="flex items-center gap-3">
-                        <span className="min-w-0 flex-1 truncate text-label">{agentNames.get(row.agentId) ?? row.agentId}</span>
-                        <span className="hidden w-24 sm:flex">
-                          <Meter value={row.tokens} max={usagePeak} color="var(--chart-2)" />
-                        </span>
-                        <span className="w-16 shrink-0 text-right text-caption tabular-nums">{formatTokenCount(row.tokens)}</span>
-                        <span className="w-10 shrink-0 text-right text-caption tabular-nums text-muted-foreground">{share}%</span>
-                      </li>
-                    );
-                  })}
-                </ul>
+                usageLeaders.map((row) => {
+                  const name = agentNames.get(row.agentId) ?? row.agentId;
+                  const share = totals.tokens > 0 ? Math.round((row.tokens / totals.tokens) * 100) : null;
+                  return (
+                    <span key={row.agentId} className="viz-model" title={name + " · " + row.tokens.toLocaleString()}>
+                      <span className="truncate">{name}</span>
+                      <b>
+                        {formatTokenCount(row.tokens)}
+                        <span className="viz-note"> · {share === null ? "—" : share + "%"}</span>
+                      </b>
+                      <span className="viz-track">
+                        <span style={{ transform: `scaleX(${row.tokens / usagePeak})` }} />
+                      </span>
+                    </span>
+                  );
+                })
               )}
             </div>
-          </div>
-        )}
-      </Panel>
+          }
+        />
+      ) : (
+        <Panel title={t(($) => $.board_tab_usage)} icon={Coins} action={t(($) => $.open_detail)} onOpen={() => onOpen("usage")}>
+          {usageRequests.some((query) => query.isError) ? (
+            <div role="alert" className="flex items-center gap-2 text-label text-warning">
+              {t(($) => $.usage_load_error)}
+              <Button variant="outline" size="sm" onClick={() => {
+                for (const query of usageRequests) if (query.isError) void query.refetch();
+              }}>{t(($) => $.retry)}</Button>
+            </div>
+          ) : usageRequests.some((query) => query.isLoading) ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                {[0, 1, 2, 3, 4, 5, 6].map((item) => <Skeleton key={item} className="h-16 rounded-lg" />)}
+              </div>
+              <Skeleton className="h-56 rounded-lg" />
+            </div>
+          ) : (
+            <p className="flex h-28 items-center justify-center text-body text-muted-foreground">{t(($) => $.dash_token_empty)}</p>
+          )}
+        </Panel>
+      )}
     </div>
   );
 }

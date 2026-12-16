@@ -20,7 +20,7 @@ WITH terminal_tasks AS (
 )
 SELECT
     (SELECT count(*) FROM workspace),
-    (SELECT count(DISTINCT user_id) FROM member),
+    (SELECT count(DISTINCT m.user_id) FROM member m JOIN "user" u ON u.id = m.user_id WHERE u.kind = 'human'),
     (SELECT count(*) FROM agent WHERE archived_at IS NULL),
     (SELECT count(DISTINCT daemon_id)
        FROM agent_runtime

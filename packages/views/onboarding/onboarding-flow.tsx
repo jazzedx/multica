@@ -30,10 +30,9 @@ import { StepPlatformFork } from "./steps/step-platform-fork";
 import { OnboardingLogoutButton } from "./components/onboarding-logout-button";
 import {
   getMikaOnboarding,
-  INSTALL_RUNTIME_ISSUE_TITLE,
+  getInstallRuntimeIssue,
   pickContentLang,
 } from "./templates";
-import { buildInstallRuntimeIssueBody } from "./templates/install-runtime-guide";
 import { useT } from "../i18n";
 import { issueRouteRef, type IssueRouteRef } from "@multica/core/paths";
 
@@ -310,12 +309,10 @@ export function OnboardingFlow({
           ? guideIssueRef.current.issueRef
           : null;
       if (!issueRef) {
-        const contentLang = pickContentLang(i18n.language);
         try {
           const issue = await api.createIssue(
             {
-              title: INSTALL_RUNTIME_ISSUE_TITLE[contentLang],
-              description: buildInstallRuntimeIssueBody(contentLang, setupCommands),
+              ...getInstallRuntimeIssue(i18n.language, setupCommands),
               status: "in_progress",
               priority: "high",
               assignee_type: "member",

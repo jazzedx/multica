@@ -23,6 +23,7 @@ import {
 } from "./property-picker";
 import { useT } from "../../../i18n";
 import { matchesPinyin } from "../../../editor/extensions/pinyin-match";
+import { humanMembers } from "@multica/core/workspace/members";
 
 /**
  * Legacy boolean shape kept around for callers (e.g. `use-issue-actions.ts`)
@@ -265,7 +266,7 @@ function useAssigneeChoices(filter: string) {
   );
 
   const query = filter.trim().toLowerCase();
-  const filteredMembers = members
+  const filteredMembers = humanMembers(members)
     .filter((m) => m.name.toLowerCase().includes(query) || matchesPinyin(m.name, query))
     .sort((a, b) => getFreq("member", b.user_id) - getFreq("member", a.user_id));
   const filteredAgents = assignableAgents

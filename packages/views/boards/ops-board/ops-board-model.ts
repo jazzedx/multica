@@ -535,7 +535,6 @@ export function portOwnerHeadline(unit: string, t: BoardsTranslate): string | nu
   const lower = unit.toLowerCase();
   if (lower.includes("multica-relay")) return t(($) => $.ops.port_owner_relay);
   if (lower.includes("multica")) return t(($) => $.ops.port_owner_multica);
-  if (lower.includes("vgk-multica")) return t(($) => $.ops.port_owner_vgk);
   if (lower.includes("postgresql")) return t(($) => $.ops.port_owner_postgresql);
   if (lower.includes("redis")) return t(($) => $.ops.port_owner_redis);
   if (lower === "nginx.service" || lower === "nginx") return null;

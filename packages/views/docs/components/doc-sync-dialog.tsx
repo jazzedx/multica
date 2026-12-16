@@ -415,7 +415,7 @@ export function DocSyncDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[86vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[680px]">
+      <DialogContent className="flex max-h-[86%] flex-col gap-0 overflow-hidden p-0 sm:max-w-[680px]">
         <DialogHeader className="gap-1 border-b border-border px-5 py-4 pr-12">
           <DialogTitle className="text-body">{t(($) => $.sync.title)}</DialogTitle>
           <DialogDescription className="text-caption">
@@ -438,7 +438,7 @@ export function DocSyncDialog({
                     active
                       ? "flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-1 text-caption font-medium text-primary"
                       : done
-                        ? "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-caption text-foreground/80 hover:bg-accent"
+                        ? "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-caption text-foreground hover:bg-accent"
                         : "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-caption text-muted-foreground disabled:opacity-60"
                   }
                 >
@@ -642,8 +642,8 @@ export function DocSyncDialog({
                       : t(($) => $.sync.verify)}
                   </Button>
                   {connected && (
-                    <span className="flex items-center gap-1.5 text-caption text-foreground/80">
-                      <CircleCheckIcon className="size-3.5 text-emerald-600" />
+                    <span className="flex items-center gap-1.5 text-caption text-foreground">
+                      <CircleCheckIcon className="size-3.5 text-success" />
                       {t(($) => $.sync.connected_as, {
                         account: spacesQuery.data?.account || "—",
                       })}

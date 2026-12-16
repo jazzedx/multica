@@ -54,12 +54,18 @@ catalogs:
     '@testing-library/user-event':
       specifier: ^14.6.1
       version: 14.6.1
+    '@types/d3-shape':
+      specifier: 3.1.8
+      version: 3.1.8
     '@types/mdast':
       specifier: ^4.0.4
       version: 4.0.4
     '@types/node':
       specifier: ^25.0.10
       version: 25.5.0
+    '@typescript-eslint/parser':
+      specifier: ^8.35.0
+      version: 8.58.1
     '@typescript/native':
       specifier: npm:typescript@7.0.2
       version: 7.0.2
@@ -75,6 +81,9 @@ catalogs:
     cmdk:
       specifier: ^1.1.1
       version: 1.1.1
+    d3-shape:
+      specifier: 3.2.0
+      version: 3.2.0
     entities:
       specifier: ^6.0.1
       version: 6.0.1
@@ -616,18 +625,24 @@ importers:
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.96.2(react@19.2.3)
+      d3-shape:
+        specifier: 'catalog:'
+        version: 3.2.0
       i18next:
         specifier: 'catalog:'
         version: 26.0.8(@typescript/typescript6@6.0.2)
+      motion:
+        specifier: 'catalog:'
+        version: 12.38.0(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       react:
         specifier: 'catalog:'
         version: 19.2.3
       react-i18next:
         specifier: 'catalog:'
         version: 17.0.6(@typescript/typescript6@6.0.2)(i18next@26.0.8(@typescript/typescript6@6.0.2))(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
-      recharts:
+      zod:
         specifier: 'catalog:'
-        version: 3.8.0(@types/react@19.2.14)(react-dom@19.2.3(react@19.2.3))(react-is@19.2.6)(react@19.2.3)(redux@5.0.1)
+        version: 4.3.6
     devDependencies:
       '@multica/eslint-config':
         specifier: workspace:*
@@ -635,6 +650,9 @@ importers:
       '@multica/tsconfig':
         specifier: workspace:*
         version: link:../tsconfig
+      '@types/d3-shape':
+        specifier: 'catalog:'
+        version: 3.1.8
       '@types/node':
         specifier: 'catalog:'
         version: 25.5.0
@@ -642,7 +660,7 @@ importers:
         specifier: ^19.2.0
         version: 19.2.14
       '@typescript-eslint/parser':
-        specifier: ^8.35.0
+        specifier: 'catalog:'
         version: 8.58.1(@typescript/typescript6@6.0.2)(eslint@9.39.4(jiti@2.7.0))
       '@typescript/native':
         specifier: 'catalog:'
@@ -748,6 +766,9 @@ importers:
       mdast-util-from-markdown:
         specifier: 'catalog:'
         version: 2.0.3
+      motion:
+        specifier: 'catalog:'
+        version: 12.38.0(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       next-themes:
         specifier: 'catalog:'
         version: 0.4.6(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
@@ -1102,7 +1123,7 @@ importers:
         specifier: ^19.2.0
         version: 19.2.3(@types/react@19.2.14)
       '@typescript-eslint/parser':
-        specifier: ^8.35.0
+        specifier: 'catalog:'
         version: 8.58.1(@typescript/typescript6@6.0.2)(eslint@9.39.4(jiti@2.7.0))
       '@typescript/native':
         specifier: 'catalog:'

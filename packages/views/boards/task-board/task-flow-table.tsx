@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import type { IssueWorkflow, Project } from "@multica/core/types";
+import type { IssueWorkflow } from "@multica/core/types";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { cn } from "@multica/ui/lib/utils";
-import type { CollaborationIndex } from "../boards-model";
+import type { CollaborationIndex, TaskRow } from "../boards-model";
 import { useStatusLabel } from "../../issues/utils/status-label";
 import { useBoardsT } from "../i18n";
-import { workflowForScope, type IssueProjectLookup, type WorkflowScope } from "./task-board-scope";
+import { workflowForScope, type WorkflowScope } from "./task-board-scope";
 import { TaskDurationSplitBar } from "./task-duration-split-bar";
 import { BoardTableScroll } from "../board-table-scroll";
 import { buildFlowMetrics, formatWaitSpan, type FlowMetricsRow } from "./task-flow-stats";
@@ -15,37 +15,38 @@ export function TaskFlowTable({
   index,
   scope,
   workflows,
-  projects,
-  projectIdOf,
+  scopedTasks,
   nowIso,
 }: {
   index: CollaborationIndex;
   scope: WorkflowScope;
   workflows: readonly IssueWorkflow[] | undefined;
-  projects: readonly Pick<Project, "id" | "workflow_id">[] | undefined;
-  projectIdOf?: IssueProjectLookup;
+  scopedTasks: TaskRow[];
   nowIso: string;
 }) {
   const { t } = useBoardsT();
   const wsId = useWorkspaceId() ?? "";
   const statusLabel = useStatusLabel(wsId);
   const metrics = useMemo(
-    () => buildFlowMetrics(index, scope, workflows, projects, nowIso, projectIdOf),
-    [index, nowIso, projectIdOf, projects, scope, workflows],
+    () => buildFlowMetrics(index, scope, workflows, nowIso, scopedTasks),
+    [index, nowIso, scopedTasks, scope, workflows],
   );
 
   const wf = workflowForScope(scope, workflows);
-  const cap = t(($) => $.task.flow.cap_workflow, {
-    name: wf?.name ?? "—",
-    count: metrics.length,
-  });
+  const cap = !wf
+    ? t(($) => $.task.flow.cap_all)
+    : t(($) => $.task.flow.cap_workflow, {
+        name: wf?.name ?? "—",
+        count: metrics.length,
+      });
 
   const stepLabel = useCallback(
     (row: FlowMetricsRow) => {
       if (row.flow.kind === "step") return statusLabel(row.flow.statusKey);
-      return row.flow.label;
+      const key = row.flow.key;
+      return t(($) => $.task.flow.category[key]);
     },
-    [statusLabel],
+    [statusLabel, t],
   );
 
   return (
@@ -88,15 +89,18 @@ export function TaskFlowTable({
                 row.avgSegments.runtimeMs +
                 row.avgSegments.queueMs;
           return (
-            <tr key={row.flow.kind === "step" ? row.flow.statusKey : row.flow.key} className="border-b last:border-b-0">
+            <tr
+              key={row.flow.kind === "step" ? row.flow.statusKey : row.flow.key}
+              className="border-b last:border-b-0"
+            >
               <td className="px-3 py-2.5 align-top">
                 <span className="text-body font-medium">{stepLabel(row)}</span>
               </td>
               <td className="px-3 py-2.5 text-right font-mono tabular-nums">{row.wip || "—"}</td>
               <td className="px-3 py-2.5">
-                {row.flow.isDone && row.doneLast7 != null ? (
+                {row.flow.isDone && row.doneCount != null ? (
                   <span className="text-caption text-muted-foreground">
-                    {t(($) => $.task.flow.done_window, { count: row.doneLast7 })}
+                    {t(($) => $.task.flow.done_window, { count: row.doneCount })}
                   </span>
                 ) : row.avgSegments && total > 0 ? (
                   <TaskDurationSplitBar segments={row.avgSegments} />

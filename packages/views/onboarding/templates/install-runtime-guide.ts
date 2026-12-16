@@ -1,5 +1,5 @@
 import type { DaemonCommands } from "@multica/core/runtimes";
-import type { INSTALL_RUNTIME_ISSUE_TITLE } from "./install-runtime-issue";
+import { INSTALL_RUNTIME_ISSUE_BODY, type INSTALL_RUNTIME_ISSUE_TITLE } from "./install-runtime-issue";
 
 /**
  * The install-runtime guide for a deployment that serves its own CLI.
@@ -105,13 +105,23 @@ const command = (label: string, shell: "bash" | "powershell", cmd: string) =>
  * connect commands; when they are not known yet the guide points to the
  * Runtimes page, which shows the same commands once they are.
  *
- * Only English and Simplified Chinese are authored; other languages read the
- * English guide.
+ * Keep the localized Russian tutorial and add the deployment commands.
+ * Japanese and Korean use the English deployment guide.
  */
 export function buildInstallRuntimeIssueBody(
   lang: GuideLang,
   commands: DaemonCommands,
 ): string {
+  if (lang === "ru") {
+    const setup = commands.status === "ready"
+      ? [
+          command("macOS / Linux / WSL", "bash", commands.installCmds.macosLinux),
+          command("Windows PowerShell", "powershell", commands.installCmds.windows),
+          command("Подключитесь к серверу Multica", "bash", commands.setupCmd),
+        ]
+      : ["Откройте раздел **Среды выполнения** и выполните команды для подключения к этому серверу."];
+    return [INSTALL_RUNTIME_ISSUE_BODY.ru, "## Подключение к серверу Multica", ...setup].join("\n\n");
+  }
   const c = COPY[lang === "zh" ? "zh" : "en"];
   const connect =
     commands.status === "ready"

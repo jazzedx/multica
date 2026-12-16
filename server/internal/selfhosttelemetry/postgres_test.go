@@ -300,6 +300,7 @@ func TestSQLCollectorUsesOneBoundaryAndWindowIndexes(t *testing.T) {
 	if _, err := pool.Exec(ctx, `
 		CREATE TABLE workspace (id uuid PRIMARY KEY);
 		CREATE TABLE member (user_id uuid NOT NULL);
+		CREATE TABLE "user" (id uuid PRIMARY KEY, kind text NOT NULL DEFAULT 'human');
 		CREATE TABLE agent (archived_at timestamptz);
 		CREATE TABLE agent_runtime (daemon_id text, last_seen_at timestamptz);
 		CREATE TABLE agent_task_queue (status text, started_at timestamptz, completed_at timestamptz);
@@ -318,7 +319,12 @@ func TestSQLCollectorUsesOneBoundaryAndWindowIndexes(t *testing.T) {
 		INSERT INTO member VALUES
 			('10000000-0000-0000-0000-000000000001'),
 			('10000000-0000-0000-0000-000000000001'),
-			('10000000-0000-0000-0000-000000000002')`); err != nil {
+			('10000000-0000-0000-0000-000000000002'),
+			('10000000-0000-0000-0000-000000000003');
+		INSERT INTO "user" VALUES
+			('10000000-0000-0000-0000-000000000001', 'human'),
+			('10000000-0000-0000-0000-000000000002', 'human'),
+			('10000000-0000-0000-0000-000000000003', 'service')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO agent VALUES (NULL), (NULL), ($1)`, at.Add(-time.Hour)); err != nil {
@@ -424,6 +430,7 @@ func TestSQLCollectorCountsMemberActivityByCompleteUTCDays(t *testing.T) {
 	if _, err := pool.Exec(ctx, `
 		CREATE TABLE workspace (id uuid PRIMARY KEY);
 		CREATE TABLE member (user_id uuid NOT NULL);
+		CREATE TABLE "user" (id uuid PRIMARY KEY, kind text NOT NULL DEFAULT 'human');
 		CREATE TABLE agent (archived_at timestamptz);
 		CREATE TABLE agent_runtime (daemon_id text, last_seen_at timestamptz);
 		CREATE TABLE agent_task_queue (status text, started_at timestamptz, completed_at timestamptz);

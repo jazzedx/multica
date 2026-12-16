@@ -12,6 +12,7 @@ import {
 import {
   Check,
   Download,
+  ExternalLink,
   Laptop,
   Loader2,
   Plus,
@@ -77,12 +78,17 @@ import {
   CollectionEmptyValue,
   CollectionList,
   CollectionNameCell,
+  CollectionRowMenu,
   CollectionTag,
   type CollectionColumn,
   type CollectionGroup,
 } from "../../layout/collection-list";
 import { cn } from "@multica/ui/lib/utils";
-import { useNavigation } from "../../navigation";
+import {
+  AppLink,
+  useIntentNavigate,
+  useNavigation,
+} from "../../navigation";
 import { useRestoredScrollRef } from "../../platform/scroll-restoration";
 import { getMikaOnboarding, pickContentLang } from "../../onboarding/templates";
 import { qoderOptions } from "@multica/core/runtimes/qoder";
@@ -92,8 +98,17 @@ import { ConnectRemoteDialog } from "./connect-remote-dialog";
 import { ProviderLogo } from "./provider-logo";
 import { RuntimeList, buildWorkloadIndex } from "./runtime-list";
 import { RuntimesIntro } from "./runtimes-intro";
-import { pendingRuntimeFromProfile } from "./pending-runtime";
-import { buildRuntimeMachines, type RuntimeMachine } from "./runtime-machines";
+import {
+  isPendingCustomRuntime,
+  pendingRuntimeFromProfile,
+} from "./pending-runtime";
+import {
+  buildRuntimeMachines,
+  partitionMachinesByKind,
+  runtimeRowLabel,
+  type RuntimeMachine,
+} from "./runtime-machines";
+import { MachineKindBadge, MachineLabelChips } from "./machine-kind";
 import {
   HealthIcon,
   ProviderIconStack,
@@ -223,7 +238,7 @@ export function RuntimesPage({
   const agentCountByRuntime = useMemo(() => {
     const counts = new Map<string, number>();
     for (const agent of agents) {
-      if (!agent.runtime_id) continue;
+      if (!agent.runtime_id || agent.archived_at) continue;
       counts.set(agent.runtime_id, (counts.get(agent.runtime_id) ?? 0) + 1);
     }
     return counts;
@@ -278,11 +293,13 @@ export function RuntimesPage({
         machine.runtimes.every((runtime) => runtime.provider === "qoder_cloud")
       ),
   );
-  const qoderAgentCount = agents.filter((agent) =>
-    runtimes.some(
-      (runtime) =>
-        runtime.id === agent.runtime_id && runtime.provider === "qoder_cloud",
-    ),
+  const qoderAgentCount = agents.filter(
+    (agent) =>
+      !agent.archived_at &&
+      runtimes.some(
+        (runtime) =>
+          runtime.id === agent.runtime_id && runtime.provider === "qoder_cloud",
+      ),
   ).length;
   const localMachine = machineList.find((machine) => machine.isCurrent);
 
@@ -405,7 +422,7 @@ export function RuntimesPage({
     [t, currentUserId, members, bootstrapping],
   );
 
-  const machineRows: RuntimeRow[] = visibleMachines.map((machine) => ({
+  const toMachineRow = (machine: RuntimeMachine): RuntimeRow => ({
     kind: "machine",
     id: machine.id,
     machine,
@@ -413,7 +430,18 @@ export function RuntimesPage({
       (sum, runtime) => sum + (agentCountByRuntime.get(runtime.id) ?? 0),
       0,
     ),
-  }));
+  });
+  // Self-hosted cloud machines get their own group; the rest keep the
+  // machines group. It is called "Personal computers" only when self-hosted
+  // machines exist and it holds no vendor-hosted machine.
+  const machinesByKind = partitionMachinesByKind(machineList);
+  const selfHostedCount = machinesByKind.selfHosted.length;
+  const machinesAreAllPersonal = machinesByKind.personal.every(
+    (machine) => machine.section !== "cloud",
+  );
+  const visibleByKind = partitionMachinesByKind(visibleMachines);
+  const selfHostedRows = visibleByKind.selfHosted.map(toMachineRow);
+  const machineRows: RuntimeRow[] = visibleByKind.personal.map(toMachineRow);
   if (showThisComputerRow) {
     machineRows.push({
       kind: "action",
@@ -463,10 +491,23 @@ export function RuntimesPage({
   const groups: CollectionGroup<RuntimeRow>[] = nothingMatches
     ? []
     : [
+        ...(selfHostedRows.length > 0
+          ? [
+              {
+                key: "self_hosted",
+                label: t(($) => $.machine_kind.group_self_hosted),
+                count: selfHostedCount,
+                rows: selfHostedRows,
+              },
+            ]
+          : []),
         {
           key: "machines",
-          label: t(($) => $.page.groups.machines.title),
-          count: machineList.length,
+          label:
+            selfHostedCount > 0 && machinesAreAllPersonal
+              ? t(($) => $.machine_kind.group_personal)
+              : t(($) => $.page.groups.machines.title),
+          count: machineList.length - selfHostedCount,
           rows: machineRows,
         },
         {
@@ -475,7 +516,15 @@ export function RuntimesPage({
           count: configuredCloudCount,
           rows: cloudRows,
         },
-      ].filter((group) => offers.hostedRuntimes || group.key !== "cloud");
+      ].filter((group) => offers.hostedRuntimes || group.key !== "cloud")
+        // The self-hosted group already lists machines; skip an empty
+        // machines header beneath it.
+        .filter(
+          (group) =>
+            group.key !== "machines" ||
+            selfHostedRows.length === 0 ||
+            group.rows.length > 0,
+        );
   const rowHref = (row: RuntimeRow) =>
     row.kind === "machine"
       ? paths.runtimeDetail(row.machine.id)
@@ -532,6 +581,12 @@ export function RuntimesPage({
             loading={listLoading}
             getRowId={(row) => row.id}
             getRowHref={rowHref}
+            rowMenu={(row) =>
+              row.kind === "machine" ||
+              (row.kind === "qoder" && row.connection.configured) ? (
+                <RuntimeRowMenu row={row} />
+              ) : null
+            }
             getRowTitle={(row) =>
               row.kind === "machine"
                 ? row.machine.title
@@ -743,8 +798,16 @@ function RuntimeNameCell({
           icon={<Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
           title={machine.title}
           badges={
-            machine.isCurrent ? (
-              <CollectionTag>{t(($) => $.machine.this_machine)}</CollectionTag>
+            machine.isCurrent ||
+            machine.kind === "self_hosted" ||
+            machine.labels.length > 0 ? (
+              <>
+                {machine.isCurrent ? (
+                  <CollectionTag>{t(($) => $.machine.this_machine)}</CollectionTag>
+                ) : null}
+                <MachineKindBadge machine={machine} />
+                <MachineLabelChips labels={machine.labels} max={3} />
+              </>
             ) : undefined
           }
           description={description}
@@ -802,6 +865,72 @@ function RuntimeNameCell({
       );
     }
   }
+}
+
+// Only rows that get a menu may render this: CollectionList treats any
+// element passed as `rowMenu` as a menu, so a row that should have none must
+// get `null` from the `rowMenu` callback instead.
+function RuntimeRowMenu({
+  row,
+}: {
+  row: Extract<RuntimeRow, { kind: "machine" | "qoder" }>;
+}) {
+  const { t } = useT("runtimes");
+  const { t: tCommon } = useT("common");
+  const paths = useWorkspacePaths();
+  const intentNavigate = useIntentNavigate();
+  if (row.kind === "qoder") {
+    return (
+      <CollectionRowMenu label={t(($) => $.list.row_actions_aria)}>
+        <DropdownMenuItem
+          onClick={() =>
+            intentNavigate(
+              paths.runtimeDetail(QODER_RUNTIME_LOCATOR),
+              "foreground-tab",
+              t(($) => $.qoder.cloud_title),
+            )
+          }
+        >
+          <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+          {tCommon(($) => $.navigation.open_in_new_tab)}
+        </DropdownMenuItem>
+      </CollectionRowMenu>
+    );
+  }
+  const { machine } = row;
+  // Pending custom runtimes have no settings page yet.
+  const runtimes = machine.runtimes.filter(
+    (runtime) => !isPendingCustomRuntime(runtime),
+  );
+  return (
+    <CollectionRowMenu label={t(($) => $.list.row_actions_aria)}>
+      <DropdownMenuItem
+        onClick={() =>
+          intentNavigate(paths.runtimeDetail(machine.id), "foreground-tab", machine.title)
+        }
+      >
+        <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+        {tCommon(($) => $.navigation.open_in_new_tab)}
+      </DropdownMenuItem>
+      {runtimes.length > 0 && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>{t(($) => $.page.rows.runtime_settings)}</DropdownMenuLabel>
+            {runtimes.map((runtime) => (
+              <DropdownMenuItem
+                key={runtime.id}
+                render={<AppLink href={paths.runtimeSettings(machine.id, runtime.id)} />}
+              >
+                <ProviderLogo provider={runtime.provider} className="size-3.5 shrink-0" />
+                {runtimeRowLabel(runtime, machine.title)}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuGroup>
+        </>
+      )}
+    </CollectionRowMenu>
+  );
 }
 
 function WorkloadText({
@@ -869,7 +998,7 @@ function RuntimeStatusCell({
       if (machine.isCurrent && bootstrapping && machine.runtimes.length === 0) {
         return (
           <>
-            <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin" />
+            <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin motion-reduce:animate-none" />
             <span className="truncate">{t(($) => $.page.bootstrapping.title)}</span>
           </>
         );
@@ -1030,7 +1159,7 @@ function MikaSetupCard({
               disabled={!runtimeId || bootstrapMika.isPending}
             >
               {bootstrapMika.isPending && (
-                <Loader2 aria-hidden className="size-4 animate-spin" />
+                <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
               )}
               {t(($) => $.mika_setup.action)}
             </Button>

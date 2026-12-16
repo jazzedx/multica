@@ -142,6 +142,12 @@ func (a *AccessAllowlist) checkUser(ctx context.Context, userID, email string) e
 		}
 		return ErrAccessNotAllowed
 	}
+	if exempt, err := accessExempt(ctx, userID); err != nil {
+		return fmt.Errorf("resolve access exemption: %w", err)
+	} else if exempt {
+		a.decisions.Store(userID, true)
+		return nil
+	}
 	if a.lookup == nil {
 		return ErrAccessNotAllowed
 	}

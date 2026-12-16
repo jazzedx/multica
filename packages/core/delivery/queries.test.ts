@@ -1,95 +1,66 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
-import { api } from "../api";
-import type { Issue } from "../types";
-import { DELIVERY_DRILLDOWN_PAGE_SIZE, projectDeliveryIssuesOptions } from "./queries";
+import { expect, it, vi } from "vitest";
+import { setApiInstance } from "../api";
+import type { ApiClient } from "../api/client";
+import { invalidateProjectProgress } from "../issues/ws-updaters";
+import { deliveryKeys, deliveryIssueKeys, projectDeliveryIssuesOptions } from "./queries";
 
-vi.mock("../api", () => ({ api: { listIssues: vi.fn() } }));
-
-const clients: QueryClient[] = [];
-function client() {
-  const result = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  clients.push(result);
-  return result;
-}
-function issue(n: number): Issue {
-  return {
-    id: `issue-${n}`,
-    identifier: `MUL-${n}`,
-    updated_at: "2026-12-01T00:00:00Z",
-  } as Issue;
-}
-function page(count: number, total: number, from = 0) {
-  return {
-    issues: Array.from({ length: count }, (_, i) => issue(from + i)),
-    total,
-  };
-}
-
-afterEach(() => {
-  clients.splice(0).forEach((queryClient) => queryClient.clear());
-  vi.resetAllMocks();
+it("fetches the last five of 55 project tasks, scoped to the same workspace", async () => {
+  const listIssues = vi.fn(async ({ offset = 0, limit }) => ({
+    total: 55,
+    issues: Array.from({ length: Math.min(limit, 55 - offset) }, (_, i) => ({ id: String(offset + i) })),
+  }));
+  setApiInstance({ listIssues } as unknown as ApiClient);
+  const client = new QueryClient();
+  const data = await client.fetchInfiniteQuery({
+    ...projectDeliveryIssuesOptions("ws", "project"),
+    pages: 3,
+  });
+  expect(listIssues).toHaveBeenCalledTimes(2);
+  expect(data.pages[0]?.total).toBe(55);
+  expect(listIssues).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({ offset: 0, limit: 50, sort_by: "updated_at", sort_direction: "desc" }),
+  );
+  expect(listIssues).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      offset: 50,
+      limit: 50,
+      workspace_id: "ws",
+      project_id: "project",
+    }),
+  );
+  expect(data.pages.flatMap((page) => page.issues).at(-1)?.id).toBe("54");
+  client.clear();
 });
 
-describe("delivery drill-down paging", () => {
-  it("asks for one page of the project's tasks, newest activity first", async () => {
-    const fetchPage = vi.mocked(api.listIssues);
-    fetchPage.mockResolvedValue(page(2, 2) as never);
+it("invalidates task details with progress without touching a different workspace", () => {
+  const client = new QueryClient();
+  const keys = [
+    deliveryKeys.list("one"),
+    deliveryIssueKeys.byProject("one", "prj"),
+    deliveryIssueKeys.byProject("other", "prj"),
+  ];
+  keys.forEach((key) => client.setQueryData(key, []));
+  invalidateProjectProgress(client, "one");
+  expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, false]);
+  client.clear();
+});
 
-    await client().fetchInfiniteQuery(projectDeliveryIssuesOptions("ws-1", "project-1"));
-
-    expect(fetchPage).toHaveBeenCalledWith({
-      project_id: "project-1",
-      limit: DELIVERY_DRILLDOWN_PAGE_SIZE,
-      offset: 0,
-      sort_by: "updated_at",
-      sort_direction: "desc",
-    });
+it("continues after a short page and stops on an empty one with a stale total", async () => {
+  const listIssues = vi.fn()
+    .mockResolvedValueOnce({ issues: [{ id: "a" }, { id: "b" }], total: 137 })
+    .mockResolvedValueOnce({ issues: [], total: 137 });
+  setApiInstance({ listIssues } as unknown as ApiClient);
+  const client = new QueryClient();
+  const data = await client.fetchInfiniteQuery({
+    ...projectDeliveryIssuesOptions("ws", "project", "  milestone  "),
+    pages: 4,
   });
-
-  it("keeps the server's total so the drill-down can show it", async () => {
-    vi.mocked(api.listIssues).mockResolvedValue(page(DELIVERY_DRILLDOWN_PAGE_SIZE, 137) as never);
-
-    const data = await client().fetchInfiniteQuery(
-      projectDeliveryIssuesOptions("ws-1", "project-1"),
-    );
-
-    expect(data.pages[0]?.total).toBe(137);
-    expect(data.pages[0]?.issues).toHaveLength(DELIVERY_DRILLDOWN_PAGE_SIZE);
-  });
-
-  it("walks by rows loaded rather than by page index, and stops at the total", async () => {
-    const options = projectDeliveryIssuesOptions("ws-1", "project-1");
-    const nextPageParam = options.getNextPageParam;
-
-    // 137 tasks: three pages of 50, then a final page of 37.
-    expect(nextPageParam(page(50, 137), [page(50, 137)], 0, [])).toBe(50);
-    expect(nextPageParam(page(50, 137, 50), [page(50, 137), page(50, 137, 50)], 0, [])).toBe(100);
-    expect(
-      nextPageParam(
-        page(37, 137, 100),
-        [page(50, 137), page(50, 137, 50), page(37, 137, 100)],
-        0,
-        [],
-      ),
-    ).toBeUndefined();
-  });
-
-  it("stops on a short page the server trimmed, instead of skipping rows", async () => {
-    const options = projectDeliveryIssuesOptions("ws-1", "project-1");
-
-    // The count dropped between requests: one page is all there is.
-    expect(options.getNextPageParam(page(3, 53), [page(3, 53)], 0, [])).toBe(3);
-  });
-
-  it("ends the walk on an empty page rather than looping", async () => {
-    const options = projectDeliveryIssuesOptions("ws-1", "project-1");
-
-    expect(options.getNextPageParam(page(0, 137), [page(50, 137), page(0, 137)], 0, [])).toBeUndefined();
-  });
-
-  it("starts at the first row", () => {
-    expect(projectDeliveryIssuesOptions("ws-1", "project-1").initialPageParam).toBe(0);
-  });
+  expect(data.pageParams).toEqual([0, 2]);
+  expect(listIssues).toHaveBeenLastCalledWith(
+    expect.objectContaining({ offset: 2, q: "milestone", project_id: "project", workspace_id: "ws" }),
+  );
+  client.clear();
 });

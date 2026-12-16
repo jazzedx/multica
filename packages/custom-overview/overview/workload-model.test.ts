@@ -1,9 +1,12 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { DashboardWorkloadPerson } from "@multica/core/types";
 import {
   activeWorkloadRows,
   costUsdOf,
-  defaultReportRange,
+  reportWeek,
+  workloadSnapshot,
+  reportedCost,
   metricPeak,
   percentShare,
   reportRange,
@@ -45,6 +48,7 @@ describe("toWorkloadRow", () => {
       issues_created: 4,
       issues_done: 3,
       runs: 4,
+      runs_succeeded: 3,
       runs_failed: 1,
       run_seconds: 600,
       additions: 120,
@@ -64,6 +68,19 @@ describe("toWorkloadRow", () => {
     expect(row.success).toBeNull();
     expect(row.avgRunSeconds).toBeNull();
     expect(row.active).toBe(false);
+  });
+
+  it("excludes pending and cancelled runs and treats old servers as unknown", () => {
+    const rows = workloadRows([
+      person({ runs: 1, runs_succeeded: 0, runs_cancelled: 1 }),
+      person({ runs: 5, runs_succeeded: 2, runs_failed: 1, runs_queued: 1, runs_running: 1 }),
+    ]);
+    expect(rows.map((row) => row.success)).toEqual([null, 67]);
+    expect(summarizeWorkload(rows).success).toBe(67);
+    const old = toWorkloadRow(person({ runs: 1 }));
+    expect(old.success).toBeNull();
+    expect(summarizeWorkload([...rows, old]).success).toBeNull();
+    expect(toWorkloadRow(person({ runs: 2, runs_succeeded: 0, runs_failed: 1 })).success).toBe(0);
   });
 
   it("counts comments and tokens as activity without any task", () => {
@@ -104,7 +121,7 @@ describe("sortWorkloadRows", () => {
 describe("summarizeWorkload", () => {
   it("folds the roster and derives workspace rates", () => {
     const rows = workloadRows([
-      person({ member_id: "a", name: "A", issues_created: 4, issues_done: 2, runs: 2, runs_failed: 1, additions: 10, deletions: 5 }),
+      person({ member_id: "a", name: "A", issues_created: 4, issues_done: 2, runs: 2, runs_succeeded: 1, runs_failed: 1, additions: 10, deletions: 5 }),
       person({ member_id: "b", name: "B", issues_created: 2, issues_done: 2, comments: 3 }),
     ]);
     const summary = summarizeWorkload(rows);
@@ -187,9 +204,9 @@ describe("report ranges", () => {
     const to = new Date(range.to);
     expect(from.getDate()).toBe(2);
     expect(from.getHours()).toBe(0);
-    expect(to.getDate()).toBe(8);
-    expect(to.getHours()).toBe(23);
-    expect(to.getMinutes()).toBe(59);
+    expect(to.getDate()).toBe(9);
+    expect(to.getHours()).toBe(0);
+    expect(to.getMinutes()).toBe(0);
   });
 
   it("rejects malformed, impossible and inverted ranges", () => {
@@ -199,8 +216,57 @@ describe("report ranges", () => {
     expect(reportRange("2026-03-08", "2026-03-02")).toBeNull();
   });
 
-  it("defaults to the seven days ending today", () => {
-    const now = new Date(2026, 2, 8, 15, 0, 0);
-    expect(defaultReportRange(now)).toEqual({ fromDate: "2026-03-02", toDate: "2026-03-08" });
+  it("uses ISO weeks, including the previous year", () => {
+    expect(reportWeek("2026-03-08")).toEqual({ fromDate: "2026-03-02", toDate: "2026-03-08" });
+    expect(reportWeek("2026-03-09")).toEqual({ fromDate: "2026-03-09", toDate: "2026-03-09" });
+    expect(reportWeek("2026-01-02", true)).toEqual({ fromDate: "2025-12-22", toDate: "2025-12-28" });
+    expect(reportWeek("2026-01-02")).toEqual({ fromDate: "2025-12-29", toDate: "2026-01-02" });
+  });
+
+  it("accepts 23- and 25-hour days, refuses future, skipped and oversized dates", () => {
+    expect(reportRange("2024-03-10", "2024-03-10", "America/Los_Angeles")).toEqual({
+      from: "2024-03-10T08:00:00.000Z", to: "2024-03-11T07:00:00.000Z",
+    });
+    expect(reportRange("2024-11-03", "2024-11-03", "America/Los_Angeles")).toEqual({
+      from: "2024-11-03T07:00:00.000Z", to: "2024-11-04T08:00:00.000Z",
+    });
+    expect(reportRange("2011-12-30", "2011-12-30", "Pacific/Apia")).toBeNull();
+    expect(reportRange("2024-02-28", "2024-02-30", "Asia/Shanghai")).toBeNull();
+    expect(reportRange("2024-02-28", "2024-02-29", "Asia/Shanghai", "2024-02-28")).toBeNull();
+    expect(reportRange("2024-01-01", "2024-12-31", "UTC")).toBeNull();
+    expect(reportRange("2024-01-01", "2024-12-30", "UTC")).not.toBeNull();
+  });
+});
+
+describe("workloadSnapshot", () => {
+  it("keeps unknown work separate and drops every team figure from a personal report", () => {
+    const data = {
+      from: "", to: "", days: 1, projects: [{ project_id: null, name: "", tokens: 15, cost_usd_ticks: 200 }],
+      people: [person({ user_id: "one", issues_completed: 1, issues_carried: 1, priced_records: 0, unpriced_records: 1, tokens: 10 }),
+        person({ user_id: "two", issues_completed: 0, issues_carried: 0, priced_records: 1, tokens: 2, cost_usd_ticks: 200 })],
+      unattributed: person({ issues_completed: 1, issues_carried: 1, tokens: 3 }),
+    };
+    const team = workloadSnapshot(data, "", "Unknown");
+    expect(team.rows[2]).toMatchObject({ isUnattributed: true, name: "Unknown" });
+    expect(team.summary).toMatchObject({ members: 2, activeMembers: 2, issues_completed: 2, tokens: 15 });
+    const own = workloadSnapshot(data, "one", "Unknown");
+    expect(own.rows).toHaveLength(1);
+    expect(own.summary).toMatchObject({ members: 1, tokens: 10, cost_usd_ticks: 0, priced_records: 0, unpriced_records: 1, issues_carried: 1 });
+    expect(own.projects).toBeUndefined();
+    expect(workloadSnapshot(data, "missing", "Unknown").rows).toEqual([]);
+  });
+
+  it("distinguishes reported zero from missing prices and fractions of a cent", () => {
+    expect(reportedCost(person())).toBe("—");
+    expect(reportedCost(person({ priced_records: 1 }))).toBe("$0.00");
+    expect(reportedCost(person({ priced_records: 1, cost_usd_ticks: 5 }))).toBe("<$0.01");
+    expect(reportedCost(person({ priced_records: 3, cost_usd_ticks: 10_000_000_000 }))).toBe("$1.00");
+    expect(reportedCost(person({ priced_records: 1, failed_cost_usd_ticks: 0, failed_priced_records: 0 }), true)).toBe("—");
+  });
+
+  it("uses measured durations and counts a carried delivery as activity", () => {
+    expect(toWorkloadRow(person({ runs: 5, runs_timed: 2, run_seconds: 90 })).avgRunSeconds).toBe(45);
+    expect(toWorkloadRow(person({ runs: 3, runs_timed: 0 })).avgRunSeconds).toBeNull();
+    expect(toWorkloadRow(person({ issues_completed: 1 })).active).toBe(true);
   });
 });

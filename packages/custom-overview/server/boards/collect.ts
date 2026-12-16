@@ -1,4 +1,5 @@
-import { BoardsApi, type SquadMemberRow, type SquadRow, type TaskRow, type TimelineRow } from "./api";
+import { viewerGraph } from "./build-graph";
+import { BoardsApi, type SquadMemberRow, type SquadRow, type TaskRow } from "./api";
 import { buildCollab, compactCollab, type CollabCompact } from "./build-collab";
 import { buildSquads, compactSquads, type SquadsCompact } from "./build-squads";
 import type { BoardsConfig, BoardsScope } from "./config";
@@ -9,38 +10,31 @@ export type BoardPayloads = { collab: CollabCompact; squads: SquadsCompact };
 
 const CONCURRENCY = 6;
 
-export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspace> {
-  const api = new BoardsApi(config);
+export async function collectWorkspace(config: BoardsConfig, includeAutopilots = true): Promise<RawWorkspace> {
   const warnings: string[] = [];
+  const api = new BoardsApi(config, warnings);
 
   const [members, agents, squadList, projects, autopilots, issues] = await Promise.all([
     api.members(),
     api.agents(),
     api.squads(),
     api.projects(),
-    api.autopilots().catch((error: unknown) => {
+    includeAutopilots ? api.autopilots().catch((error: unknown) => {
+      config.signal?.throwIfAborted();
       warnings.push(`autopilot list: ${describe(error)}`);
       return [];
-    }),
+    }) : [],
     api.issues(),
   ]);
 
-  const timelines = new Map(
-    await mapLimit(issues, CONCURRENCY, async (issue): Promise<[string, TimelineRow[]]> => {
-      try {
-        return [issue.id, await api.timeline(issue.id)];
-      } catch (error) {
-        warnings.push(`timeline ${issue.identifier}: ${describe(error)}`);
-        return [issue.id, []];
-      }
-    }),
-  );
+  const timelines = await api.timelines(issues.map((issue) => issue.id));
 
   const runs = new Map<string, TaskRow>();
   const agentTasks = await mapLimit(agents, CONCURRENCY, async (agent) => {
     try {
       return await api.agentTasks(agent.id);
     } catch (error) {
+      config.signal?.throwIfAborted();
       warnings.push(`agent tasks ${agent.name}: ${describe(error)}`);
       return [] as TaskRow[];
     }
@@ -77,6 +71,7 @@ export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspa
       try {
         return [squad.id, await api.squadMembers(squad.id)];
       } catch (error) {
+        config.signal?.throwIfAborted();
         warnings.push(`squad members ${squad.name}: ${describe(error)}`);
         return [squad.id, []];
       }
@@ -84,7 +79,7 @@ export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspa
   );
 
   return {
-    workspaceId: members[0]?.workspace_id ?? null,
+    workspaceId: config.workspaceId ?? members[0]?.workspace_id ?? null,
     members,
     agents,
     squads,
@@ -96,6 +91,29 @@ export async function collectWorkspace(config: BoardsConfig): Promise<RawWorkspa
     runs,
     generatedAt: new Date(),
     warnings,
+  };
+}
+
+// An interactive request only needs its own visualisation. Never cache
+// one viewer's results for a later request or render an unrelated snapshot.
+export async function collectViewerBoard(
+  kind: keyof BoardPayloads, config: BoardsConfig, scope: BoardsScope, focusedSquad?: string,
+) {
+  const raw = scope === "global" ? await collectAllWorkspaces(config) : await collectWorkspace(config);
+  return kind === "collab" ? compactCollab(buildCollab(raw, raw.generatedAt))
+    : compactSquads(buildSquads(raw, raw.generatedAt, focusedSquad));
+}
+
+export async function collectViewerGraph(config: BoardsConfig, scope: BoardsScope) {
+  const units = scope === "global"
+    ? await mapLimit(await new BoardsApi(config).workspaces(), 3, async (workspace) => ({
+        workspace: { id: workspace.id, name: workspace.name ?? workspace.slug ?? "", slug: workspace.slug },
+        raw: await collectWorkspace({ ...config, workspaceId: workspace.id }, false),
+      }))
+    : [{ raw: await collectWorkspace(config, false) }];
+  return {
+    graph: viewerGraph(units),
+    warnings: units.reduce((sum, unit) => sum + unit.raw.warnings.length, 0),
   };
 }
 

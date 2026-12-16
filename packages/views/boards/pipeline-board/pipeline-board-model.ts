@@ -5,7 +5,7 @@ import type { Repository, RepositoryActivity } from "@multica/core/resources";
 export const PIPELINE_TOOL_REPO_NAMES = ["multica"];
 export const PIPELINE_AGGREGATE_REPO_NAMES = ["ps-vertex-solution"];
 export const SLOW_MERGE_HOURS = 72;
-export const TASK_ID_RE = /\b(?:VTX|VERT)-\d+\b/i;
+const TASK_ID_RE = /\b[a-z][a-z0-9]{0,9}-\d+\b/gi;
 
 export type PipelineDayRange = 7 | 30;
 
@@ -52,20 +52,24 @@ export type PipelineOpenRow = {
 
 type MergeRecord = RepositoryActivity["merges"][number];
 
-export function extractTaskId(text: string): string | null {
-  const match = text.match(TASK_ID_RE);
-  return match ? match[0]!.toUpperCase() : null;
+export function extractTaskId(text: string, prefix?: string | null): string | null {
+  const prefixes = prefix ? [prefix.toUpperCase()] : ["VTX", "VERT"];
+  for (const id of text.match(TASK_ID_RE) ?? []) {
+    const candidate = id.toUpperCase();
+    if (prefixes.some((key) => candidate.startsWith(`${key}-`))) return candidate;
+  }
+  return null;
 }
 
-export function resolveTaskId(merge: { title: string; branch?: string | null }): string | null {
-  return extractTaskId(merge.title) ?? (merge.branch ? extractTaskId(merge.branch) : null);
+export function resolveTaskId(merge: { title: string; branch?: string | null }, prefix?: string | null): string | null {
+  return extractTaskId(merge.title, prefix) ?? (merge.branch ? extractTaskId(merge.branch, prefix) : null);
 }
 
 export function computeWaitHours(
   createdIso: string | null | undefined,
   endIso: string | null | undefined,
 ): number | null {
-  if (!createdIso || !endIso) return null;
+  if (!createdIso || !endIso || createdIso.startsWith("0001-01-01")) return null;
   const start = Date.parse(createdIso);
   const end = Date.parse(endIso);
   if (Number.isNaN(start) || Number.isNaN(end) || end < start) return null;
@@ -92,7 +96,7 @@ export function isAgentAttribution(attribution: string): boolean {
   return attribution === "agent" || attribution === "unknown_agent";
 }
 
-export function mapMergeRow(merge: MergeRecord): PipelineMergeRow {
+export function mapMergeRow(merge: MergeRecord, prefix?: string | null): PipelineMergeRow {
   const author = merge.agent_name || merge.author;
   const mergedAt = merge.merged_at ?? "";
   const createdAt = merge.pr_created_at ?? null;
@@ -106,7 +110,7 @@ export function mapMergeRow(merge: MergeRecord): PipelineMergeRow {
     isAgent: isAgentAttribution(merge.attribution),
     additions: merge.additions ?? null,
     deletions: merge.deletions ?? null,
-    taskId: resolveTaskId(merge),
+    taskId: resolveTaskId(merge, prefix),
     waitHours: computeWaitHours(createdAt, mergedAt || null),
   };
 }
@@ -144,6 +148,7 @@ export function compareWaitDelta(
 export function openRowsFromActivity(
   activity: RepositoryActivity | undefined,
   nowMs: number,
+  prefix?: string | null,
 ): PipelineOpenRow[] {
   if (!activity?.open_merges?.length) return [];
   const endIso = new Date(nowMs).toISOString();
@@ -162,7 +167,7 @@ export function openRowsFromActivity(
       isAgent: isAgentAttribution(merge.attribution),
       createdAt,
       waitHours,
-      taskId: resolveTaskId(merge),
+      taskId: resolveTaskId(merge, prefix),
       stuckLabel: null,
     });
   }
@@ -172,12 +177,13 @@ export function openRowsFromActivity(
 export function mergeRowsFromActivity(
   activity: RepositoryActivity | undefined,
   repository?: Repository,
+  prefix?: string | null,
 ): PipelineMergeRow[] {
   if (!activity?.merges?.length) return [];
   return [...activity.merges]
     .filter((merge) => Boolean(merge.merged_at))
     .map((merge) => {
-      const row = mapMergeRow(merge);
+      const row = mapMergeRow(merge, prefix);
       if (!repository) return row;
       return {
         ...row,
@@ -200,4 +206,12 @@ export function formatDurationHours(hours: number): string {
   if (wholeHours > 0) parts.push(`${wholeHours}h`);
   if (minutes > 0 && days === 0) parts.push(`${minutes}m`);
   return parts.join(" ") || "0m";
+}
+
+/** Slice after combining repositories and applying the scatter filter. */
+export function pipelinePage(rows: PipelineMergeRow[], requested: number, size: number) {
+  const last = Math.max(1, Math.ceil(rows.length / size));
+  const page = Number.isSafeInteger(requested) ? Math.max(1, Math.min(last, requested)) : 1;
+  const start = (page - 1) * size;
+  return { rows: rows.slice(start, start + size), page, hasMore: page < last };
 }

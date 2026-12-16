@@ -4,7 +4,7 @@ import enBoards from "../locales/en.json";
 import { taskCardRelayDisplay, taskLaneRelayText, taskStandingTone } from "./task-relay-text";
 import type { TaskRow } from "../boards-model";
 
-const t = (selector: (dict: typeof enBoards) => string) => selector(enBoards);
+const t = ((selector: (dict: typeof enBoards) => string) => selector(enBoards)) as Parameters<typeof taskCardRelayDisplay>[0];
 
 const row = (over: Partial<TaskRow>): TaskRow =>
   ({

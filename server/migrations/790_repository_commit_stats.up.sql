@@ -10,6 +10,3 @@ CREATE TABLE IF NOT EXISTS repository_commit_stats (
     computed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (repository_id, sha)
 );
-
-CREATE INDEX IF NOT EXISTS idx_repository_commit_stats_computed_at
-    ON repository_commit_stats (computed_at);

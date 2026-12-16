@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<script>/* board-runtime */</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小队圆桌 · 协同关系</title>
+<style>
+/* Fallback tokens: the host app overrides these when the page is embedded */
+:where(:root){--background:#ffffff;--foreground:#171a21;--muted:#f2f4f7;--muted-foreground:#5f6878;--border:#dfe3ea;--primary:#2f5fd0;
+  --chart-1:#2f6fd0;--chart-2:#1f9d7a;--chart-3:#c9801a;--chart-4:#8a56c9;--chart-5:#cf4a72;--font-sans:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+@media (prefers-color-scheme:dark){:where(html:not([data-theme=light])){--background:#101216;--foreground:#e8eaef;--muted:#1c1f26;--muted-foreground:#9aa2b1;--border:#2c313b;--primary:#7ea2ff;
+  --chart-1:#6ea3ff;--chart-2:#4fd1a5;--chart-3:#f0b04f;--chart-4:#b794f6;--chart-5:#f47fa4}}
+:where(html[data-theme=dark]){--background:#101216;--foreground:#e8eaef;--muted:#1c1f26;--muted-foreground:#9aa2b1;--border:#2c313b;--primary:#7ea2ff;
+  --chart-1:#6ea3ff;--chart-2:#4fd1a5;--chart-3:#f0b04f;--chart-4:#b794f6;--chart-5:#f47fa4}
+:root{--ok:#22a06b;--run:#3b82f6;--rev:#a855f7;--bad:#e5484d;--ask:#e8930c;--test:#0ea5a4}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--background);color:var(--foreground);font:14px/1.5 var(--font-sans);padding:10px 12px 14px;min-width:0}
+h1{font-size:15px;margin:0;font-weight:650;display:inline}
+.top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.top .when{color:var(--muted-foreground);font-size:12px}
+.top button{margin-left:auto}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--border);border-radius:6px;padding:1px 8px;cursor:pointer}
+button:hover{border-color:var(--muted-foreground)}
+.lead{color:var(--muted-foreground);font-size:12px;margin:2px 0 4px}
+.lead b{color:var(--foreground);font-weight:600}
+#stage,#river{display:block;width:100%;user-select:none;-webkit-user-select:none}
+#stage text,#river text,#sheet svg text{font-family:var(--font-sans);fill:var(--foreground)}
+#stage .sub,#river .sub,#sheet svg .sub{fill:var(--muted-foreground)}
+.n{transition:opacity .18s}
+.dim .n:not(.hl){opacity:.13}
+.felt{cursor:pointer}
+.arc,.seat,.hub{cursor:pointer}
+.isl.sel .felt{stroke-width:2.4}
+.isl.sel .nm{font-weight:700}
+.nm{font-size:18px;font-weight:650;cursor:pointer}
+.ns{font-size:14px}
+.riverwrap{display:flex;align-items:center;gap:10px;margin-top:14px}
+#play{width:32px;height:32px;border-radius:50%;padding:0;flex:none;font-size:14px;line-height:1}
+#river{cursor:ew-resize;touch-action:none}
+.legend{position:sticky;top:0;z-index:4;color:var(--foreground);font-size:14px;margin:0 0 12px;padding:9px 14px;display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;border:1px solid var(--border);border-radius:12px;background:color-mix(in srgb,var(--muted) 78%,var(--background))}
+.legend .lg{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.legend .sep{width:1px;align-self:stretch;background:var(--border);margin:1px 2px}
+.legend svg{vertical-align:-3px}
+#sheet{margin-top:12px;border-top:1px solid var(--border);padding-top:10px}
+.sw{display:flex;gap:4px 6px;flex-wrap:wrap;margin-bottom:8px}
+.sw button{border-color:transparent;padding:1px 7px;color:var(--muted-foreground)}
+.sw button.on{border-color:var(--border);color:var(--foreground);background:var(--muted);font-weight:600}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+h2{font-size:16px;margin:0 0 2px;font-weight:650}
+h3{font-size:14px;margin:16px 0 6px;font-weight:650;color:var(--muted-foreground);letter-spacing:.02em}
+.tag{font-size:13px;color:var(--muted-foreground);border:1px solid var(--border);border-radius:999px;padding:1px 7px;margin-left:6px;font-weight:500;white-space:nowrap}
+.muted{color:var(--muted-foreground)}
+.facts{margin:2px 0 0}
+.cols{display:grid;grid-template-columns:minmax(0,1fr);gap:18px 0}
+.task{border-bottom:1px solid var(--border)}
+.trow{display:flex;align-items:center;gap:8px;padding:8px 2px;cursor:pointer}
+.trow:hover,.task.open>.trow{background:var(--muted)}
+.trow .key{font-weight:600;white-space:nowrap;flex:none;min-width:54px;margin-right:6px}
+.trow .ttl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trow .cnt{flex:none;color:var(--muted-foreground);font-size:13px;width:104px;text-align:right;white-space:nowrap}
+.trow .stx{flex:none;font-size:13px;width:56px;color:var(--muted-foreground);white-space:nowrap}
+.trow svg{flex:none}
+.sg{flex:none;width:11px;height:11px;border-radius:50%;border:2px solid var(--c);background:var(--c)}
+.sg.hollow{background:none}
+.sg.off{opacity:.4}
+.detail{padding:6px 2px 10px}
+.detail p{margin:2px 0}
+.score{overflow-x:auto;border:1px solid var(--border);border-radius:6px;margin:6px 0;background:var(--background)}
+.note{cursor:default}
+.seatl,.rel{margin:0;padding:0;list-style:none}
+.seatl li,.rel li{padding:7px 0;border-bottom:1px dashed var(--border);font-size:14px}
+.seatl li:last-child,.rel li:last-child{border-bottom:0}
+.rules{margin-top:14px;border-top:1px solid var(--border);padding-top:8px;color:var(--muted-foreground);font-size:12px}
+.rules b{color:var(--foreground);font-weight:600}
+.rules ul{margin:4px 0;padding-left:18px}
+.rules li{margin:2px 0}
+a.j{color:var(--primary);cursor:pointer;text-decoration:none}
+a.j:hover{text-decoration:underline}
+#tip{position:absolute;z-index:9;pointer-events:none;max-width:330px;background:var(--background);color:var(--foreground);border:1px solid var(--border);border-radius:8px;
+  padding:6px 9px;font-size:12px;line-height:1.5;box-shadow:0 6px 22px rgba(0,0,0,.22);display:none}
+#tip b{font-weight:650}
+#tip .src{color:var(--muted-foreground);font-size:11px;margin-top:3px}
+@keyframes live{0%,100%{opacity:1}50%{opacity:.35}}
+.live{animation:live 1.4s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.live{animation:none}}
+
+html,body{height:100%}
+body{min-width:0}
+body.fill{display:flex;flex-direction:column;height:100%;overflow:auto;padding:12px 16px 16px}
+body.fill #v-squad,body.fill #v-task{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto}
+body.fill #v-squad[hidden],body.fill #v-task[hidden]{display:none!important}
+body.fill #stage{flex:none;width:100%;height:auto;min-height:0}
+body.fill #tstage{flex:none}
+body.fill #sheet{flex:none;min-height:0;overflow:visible}
+body.fill #tsheet{flex:none}
+.lead,.rules,.src{display:none!important}
+h1.gone,.vs.gone{display:none!important}
+button{border-radius:8px;height:28px;padding:0 10px}
+.top{align-items:center;gap:12px}
+.top .when{margin-left:auto}
+#sheet,#tsheet{border-top:1px solid var(--border)}
+
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.tags .pill{display:inline-flex;align-items:baseline;gap:4px;border:1px solid var(--border);border-radius:999px;padding:3px 10px;background:color-mix(in srgb,var(--muted) 72%,var(--background));font-size:13px;line-height:1.45}
+.tags .pill b{font-weight:650}
+.tags .pill span{color:var(--muted-foreground);font-weight:500}
+.hero{margin:0 0 10px}
+.hero-title{font-size:16px;font-weight:650;line-height:1.35}
+.hero-sub{margin-top:4px;color:var(--muted-foreground);font-size:12px}
+.plist{border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.plist .trow{border-bottom:1px solid var(--border);padding:7px 10px}
+.plist .trow:last-child{border-bottom:0}
+.agentchips{display:flex;flex-wrap:wrap;gap:6px}
+.agentchips .chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;border:1px solid var(--border);border-radius:999px;padding:3px 8px;font-size:12px}
+#stage text{paint-order:normal}
+</style>
+</head>
+<body>
+<div class="top"><h1>小队圆桌 · 协同关系</h1><span class="when" id="when"></span><button id="theme" title="切换明暗">明 / 暗</button></div>
+<div class="legend" id="legend"></div>
+<svg id="stage" role="img" aria-label="小队圆桌全景"></svg>
+<div class="riverwrap"><button id="play" title="回放：按真实发生的顺序重演">▶</button><svg id="river" role="img" aria-label="活动河流，可拖动回放"></svg></div>
+<section id="sheet"></section>
+<section class="rules" id="rules"></section>
+<div id="tip"></div>
+<script id="snapshot" type="application/json">null</script>
+<script>
+'use strict';
+/* ---------- data model: everything below is derived from the embedded snapshot ---------- */
+const D = JSON.parse(document.getElementById('snapshot').textContent);
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+function S(tag, at, par) { const e = document.createElementNS(NS, tag); for (const k in at) if (at[k] != null) e.setAttribute(k, at[k]); if (par) par.appendChild(e); return e; }
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const T0 = D.meta.t0, TEND = Math.max(1, D.meta.generated_ts - T0);
+const { format: fmt, ticks: dayTicks } = boardClock(D.meta, T0);
+function dur(s) { return s < 90 ? s + ' 秒' : s < 5400 ? Math.round(s / 60) + ' 分钟' : (s / 3600).toFixed(1) + ' 小时'; }
+function upto(arr, t) { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= t) lo = m + 1; else hi = m; } return lo; }
+
+const ST = D.statuses, ST_ZH = { backlog: '待排期', todo: '待办', in_progress: '进行中', in_review: '待验收', blocked: '受阻', done: '已完成', cancelled: '已取消' };
+const ST_COL = { backlog: 'var(--muted-foreground)', todo: 'var(--muted-foreground)', in_progress: 'var(--run)', in_review: 'var(--rev)', blocked: 'var(--bad)', done: 'var(--ok)', cancelled: 'var(--muted-foreground)' };
+const ONHAND = { todo: 1, in_progress: 1, in_review: 1, blocked: 1 };
+const KIND_ZH = ['成员直接触发', '队长派发', '回报队长', '成员间接力', '自己续跑', '定时/条件唤醒', '失败后交回队长', '跨桌交接'];
+const VIA_ZH = ['评论 / @', '任务指派', '唤醒', '对话', '快速建单'];
+const PREC_ZH = ['平台记录', '委派链', '推导', '独立'];
+const CAT_ZH = { lead: '队长', exec: '执行', rev: '评审', test: '测试' };
+const CAT_COL = { exec: 'color-mix(in srgb,var(--foreground) 58%,var(--background))', rev: 'var(--rev)', test: 'var(--test)' };
+
+const RF = D.run_fields;
+const R = D.runs.map((row, idx) => { const o = { idx }; RF.forEach((f, j) => { o[f] = row[j] === undefined ? '' : row[j]; }); o.g = o.s + 1; return o; });
+const ASK = D.asks.map(a => ({ t: a[0], a: a[1], m: a[2], i: a[3], r: a[4], x: a[5], g: R[a[4]] ? R[a[4]].g : 0 }));
+const AG = D.agents.map((a, idx) => Object.assign({ idx, tables: [], solo: 0, total: 0 }, a));
+const I = {}; D.issues.forEach(x => { I[x.n] = Object.assign(x, { key: String(x.key).replace(/[^\w-]/g, ''), grp: {}, times: {}, rs: [], hist: [[x.tc, x.s0]], kids: [], asks: [], raisedAt: -1 }); });
+D.issues.forEach(x => { if (x.par && I[x.par]) I[x.par].kids.push(x.n); });
+D.stat.forEach(s => { if (I[s[1]]) I[s[1]].hist.push([s[0], s[2]]); });
+function statusAt(x, t) { let v = x.hist[0][1]; for (const h of x.hist) { if (h[0] <= t) v = h[1]; else break; } return ST[v]; }
+
+/* tables: index 0 is the leaderless independent bench, 1.. are the squads in creation order */
+const G = [{ id: 0, solo: true, name: '独立席', desc: '', color: 'var(--muted-foreground)', leader: -1, seats: [] }];
+D.squads.forEach((q, k) => G.push({ id: k + 1, name: q.name, desc: q.desc, archived: q.archived, handoff: q.handoff, color: 'var(--chart-' + (k % 5 + 1) + ')', leader: q.leader,
+  seats: q.seats.filter(s => s[0] !== q.leader).map(s => ({ a: s[0], role: s[1] })) }));
+G.forEach(g => { Object.assign(g, { tasks: [], raised: [], nruns: 0, by: {}, chords: {}, human: [], asks: [], kinds: [0, 0, 0, 0, 0, 0, 0, 0], fail: 0, noact: 0, ran: {}, last: 0 });
+  if (!g.solo) { AG[g.leader].tables.push(g.id); g.seats.forEach(s => AG[s.a].tables.push(g.id)); } });
+function cat(g, a) {
+  const t = G[g]; if (a === t.leader) return 'lead';
+  const seat = t.seats.find(s => s.a === a), txt = (seat && seat.role || '') + ' ' + AG[a].name;
+  return /review|评审|审查/i.test(txt) ? 'rev' : /test|测试/i.test(txt) ? 'test' : 'exec';
+}
+function catCol(g, a) { const c = cat(g, a); return c === 'lead' ? G[g].color : CAT_COL[c]; }
+
+const PREC = [0, 0, 0, 0];
+R.forEach(r => {
+  const g = G[r.g]; g.nruns++; g.by[r.a] = (g.by[r.a] || 0) + 1; g.kinds[r.k]++; g.last = Math.max(g.last, r.t); PREC[r.p]++;
+  AG[r.a].total++; if (!r.g) AG[r.a].solo++;
+  if (r.st === 1) g.fail++; if (r.n === 1) g.noact++;
+  if (r.i && I[r.i]) { const x = I[r.i]; x.grp[r.g] = (x.grp[r.g] || 0) + 1; (x.times[r.g] = x.times[r.g] || []).push(r.t); x.rs.push(r); ((g.ran[r.i] = g.ran[r.i] || {})[r.a] = 1); }
+  if (r.k === 0 && r.sm >= 0) g.human.push(r.t);
+  const s = r.sr >= 0 ? R[r.sr] : null;
+  if (s && s.g === r.g && s.a !== r.a) {
+    const key = Math.min(s.a, r.a) + ':' + Math.max(s.a, r.a);
+    const c = g.chords[key] = g.chords[key] || { a: Math.min(s.a, r.a), b: Math.max(s.a, r.a), times: [], ab: 0, ba: 0 };
+    c.times.push(r.t); if (s.a === c.a) c.ab++; else c.ba++;
+  }
+});
+ASK.forEach(a => { G[a.g].asks.push(a.t); if (I[a.i]) I[a.i].asks.push(a); });
+/* the bench seats everyone who ever ran in their own name, plus agents that sit in no squad at all */
+AG.forEach(a => { if (a.solo || !a.tables.length) G[0].seats.push({ a: a.idx, role: a.tables.length ? '以个人名义' : '不属于任何小队' }); });
+
+/* which table handled a task: it has runs attributed to it, or the task is / was assigned to it */
+D.issues.forEach(x => {
+  x.asq.forEach(q => { if (!((q + 1) in x.grp)) x.grp[q + 1] = 0; });
+  const gs = Object.keys(x.grp).map(Number);
+  x.total = gs.reduce((s, g) => s + x.grp[g], 0);
+  x.prim = gs.length ? gs.reduce((b, g) => x.grp[g] > x.grp[b] || (x.grp[g] === x.grp[b] && x.asq.includes(g - 1)) ? g : b, gs[0]) : -1;
+  if (gs.length) gs.forEach(g => G[g].tasks.push(x.n));
+  else { x.raisedAt = x.born >= 0 ? R[x.born].g : 0; G[x.raisedAt].raised.push(x.n); }
+});
+const MAXC = Math.max(1, ...D.issues.map(x => Math.max(0, ...Object.values(x.grp))));
+
+/* bridges between tables; every item names the task it is about and whether it is recorded or derived */
+const BR = {};
+function bridge(a, b, type, issue, t) {
+  if (a === b) return; const lo = Math.min(a, b), hi = Math.max(a, b), key = lo + '-' + hi;
+  const br = BR[key] = BR[key] || { a: lo, b: hi, items: [], issues: {}, times: [] };
+  br.items.push({ type, issue, t, from: a, to: b }); br.issues[issue] = 1;
+}
+R.forEach(r => { if (r.k === 7 && r.sr >= 0) bridge(R[r.sr].g, r.g, 'cross', r.i, r.t); });
+D.issues.forEach(x => {
+  const gs = Object.keys(x.grp).map(Number);
+  if (x.born >= 0) gs.forEach(g => bridge(R[x.born].g, g, 'raised', x.n, x.tc));
+  if (x.par && I[x.par] && x.prim >= 0 && I[x.par].prim >= 0) bridge(I[x.par].prim, x.prim, 'child', x.n, x.tc);
+  for (let p = 0; p < gs.length; p++) for (let q = p + 1; q < gs.length; q++)
+    if (x.grp[gs[p]] && x.grp[gs[q]]) bridge(gs[p], gs[q], 'both', x.n, Math.max(x.times[gs[p]][0], x.times[gs[q]][0]));
+});
+Object.values(BR).forEach(b => { const first = {}; b.items.forEach(it => { first[it.issue] = Math.min(first[it.issue] == null ? 1e15 : first[it.issue], it.t); }); b.times = Object.values(first).sort((x, y) => x - y); });
+const BR_ZH = { cross: ['跨桌交接的运行', '记录'], raised: ['这桌的运行里提出、由那桌处理', '推导'], child: ['父任务与子任务分属两桌', '记录'], both: ['同一任务两桌都有运行', '记录'] };
+
+/* replay events in true order */
+const EV = [];
+R.forEach(r => EV.push({ t: r.t, k: 'run', r }));
+ASK.forEach(a => EV.push({ t: a.t, k: 'ask', a }));
+D.stat.forEach(s => { if (I[s[1]]) EV.push({ t: s[0], k: 'stat', i: s[1], s: s[2] }); });
+D.issues.forEach(x => EV.push({ t: x.tc, k: 'new', i: x.n }));
+const ORD = { new: 0, run: 1, ask: 2, stat: 3 };
+EV.sort((a, b) => a.t - b.t || ORD[a.k] - ORD[b.k]);
+const EVT = EV.map(e => e.t);
+function owner(x) { if (!x.a) return '未指派'; return x.a[0] === 2 ? D.squads[x.a[1]].name : x.a[0] === 1 ? D.members[x.a[1]].name : AG[x.a[1]].name; }
+function creator(x) { if (!x.c) return '未知'; return x.c[0] === 1 ? D.members[x.c[1]].name + '（成员）' : AG[x.c[1]].name; }
+/* ---------- stage: round tables on an ellipse around the requesting member ---------- */
+let T = TEND, SEL = { g: 0, i: 0 }, W = 0, H = 0;
+const P = [], NODES = [], HP = [];
+let LAY = {};
+function setPaint(e, k, v) { e.style.setProperty(k, v); }
+function arcD(cx, cy, r0, r1, a0, a1) {
+  const p = (r, a) => (cx + r * Math.cos(a)).toFixed(1) + ' ' + (cy + r * Math.sin(a)).toFixed(1), lg = a1 - a0 > Math.PI ? 1 : 0;
+  return 'M' + p(r0, a0) + 'A' + r0 + ' ' + r0 + ' 0 ' + lg + ' 1 ' + p(r0, a1) + 'L' + p(r1, a1) + 'A' + r1 + ' ' + r1 + ' 0 ' + lg + ' 0 ' + p(r1, a0) + 'Z';
+}
+function pos(g, a) { const p = P[g]; return p.seat[a] || [p.x, p.y]; }
+function trim(a, b, ra, rb) { const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1; return [[a[0] + dx / d * ra, a[1] + dy / d * ra], [b[0] - dx / d * rb, b[1] - dy / d * rb]]; }
+const lw = (c, k, cap) => c ? Math.min(cap, 0.7 + k * Math.log2(1 + c)) : 0;
+
+let EMB = true; try { EMB = window.self !== window.top && location.href !== "about:srcdoc" && !new URLSearchParams(location.search).has("full"); } catch (e) {}
+function fitLabel(s, px, fs) {
+  s = String(s == null ? '' : s);
+  const cjk = fs || 11, lat = (fs || 11) * 0.56;
+  let w = 0, k = 0;
+  for (; k < s.length; k++) { w += (s.charCodeAt(k) > 255 ? cjk : lat); if (w > px) break; }
+  return k >= s.length ? s : s.slice(0, Math.max(0, k - 1)) + '…';
+}
+function layout() {
+  W = Math.max(360, Math.round($('stage').getBoundingClientRect().width) || 900);
+  const railX = 30, cardX = 78, cardR = 26, gap = 16;
+  const cardW = Math.max(240, W - cardX - cardR);
+  const chipW = 186, chipH = 38, donut = 62, headerH = 128;
+  let y = 26;
+  G.forEach(g => {
+    const innerW = cardW - 32;
+    const cols = Math.max(1, Math.min(g.seats.length || 1, Math.max(1, Math.floor(innerW / chipW))));
+    const rows = g.seats.length ? Math.ceil(g.seats.length / cols) : 0;
+    const cardH = headerH + (rows ? 8 + rows * chipH : 4) + 16;
+    const box = { x: cardX, y: y, w: cardW, h: cardH };
+    const cell = innerW / cols;
+    const p = P[g.id] = { x: box.x + donut, y: box.y + donut, R: 68, rf: 26, rs: 10, r0: 34, hr: 14, sr: 10, top: false, seat: {}, arcs: {}, box, cols, cell, chipH };
+    const areaL = box.x + 16, areaT = box.y + headerH + 4;
+    g.seats.forEach((s, j) => {
+      const col = j % cols, row = Math.floor(j / cols);
+      p.seat[s.a] = [areaL + cell * col + 18, areaT + row * chipH + chipH / 2];
+    });
+    y += cardH + gap;
+  });
+  H = Math.max(220, y + 6);
+  const first = G.length ? P[G[0].id] : null;
+  P.badge = [railX, first ? first.y : 70];
+  P.rail = railX;
+  D.members.forEach((m, j) => { HP[j] = P.badge.slice(); });
+}
+
+function reg(el, meta) { el.classList.add('n'); const m = Object.assign({ el }, meta); NODES.push(m);
+  el.addEventListener('mouseenter', e => { focusOn(m); showTip(tipFor(m), e); });
+  el.addEventListener('mousemove', e => moveTip(e));
+  el.addEventListener('mouseleave', () => { blur(); hideTip(); });
+  el.addEventListener('click', () => { if (m.k === 'arc') select(m.g, m.i, true); else if (m.g != null) select(m.g, 0, true); });
+  return m;
+}
+function drawStage() {
+  layout();
+  const sv = $('stage'); sv.textContent = ''; sv.setAttribute('viewBox', '0 0 ' + W + ' ' + H); sv.setAttribute('width', W); sv.setAttribute('height', H);
+  sv.style.width = '100%'; sv.style.height = H + 'px'; sv.style.maxWidth = '100%'; NODES.length = 0;
+  const defs = S('defs', {}, sv);
+  LAY = { bridge: S('g', { fill: 'none' }, sv), spoke: S('g', {}, sv), isl: S('g', {}, sv), tie: S('g', { 'pointer-events': 'none' }, sv), tok: S('g', { 'pointer-events': 'none' }, sv) };
+  const xRail = W - 10;
+  Object.keys(BR).forEach(key => {
+    const b = BR[key], pa = P[b.a], pb = P[b.b];
+    b.d = 'M' + (pa.box.x + pa.box.w).toFixed(1) + ' ' + pa.y.toFixed(1) + 'L' + xRail.toFixed(1) + ' ' + pa.y.toFixed(1) + 'L' + xRail.toFixed(1) + ' ' + pb.y.toFixed(1) + 'L' + (pb.box.x + pb.box.w).toFixed(1) + ' ' + pb.y.toFixed(1);
+    const derived = b.items.every(it => it.type === 'raised');
+    const hit = S('path', { d: b.d, 'stroke-width': 10, 'pointer-events': 'stroke' }, LAY.bridge); setPaint(hit, 'stroke', 'transparent');
+    b.el = S('path', { d: b.d, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': derived ? '5 4' : null, 'pointer-events': 'none', opacity: .75 }, LAY.bridge);
+    setPaint(b.el, 'stroke', 'var(--muted-foreground)');
+    const m = reg(hit, { k: 'bridge', br: b }); b.el.classList.add('n'); NODES.push({ el: b.el, k: 'bridge', br: b, twin: m });
+  });
+  if (G.length > 1) {
+    const y1 = P[G[0].id].y, y2 = P[G[G.length - 1].id].y;
+    const spine = S('line', { x1: P.rail, y1: y1, x2: P.rail, y2: y2, 'stroke-linecap': 'round', opacity: .35, 'pointer-events': 'none' }, LAY.spoke);
+    setPaint(spine, 'stroke', 'var(--foreground)');
+  }
+  if (D.members.length) {
+    const x = P.badge[0], y = P.badge[1], gm = S('g', { style: 'cursor:pointer' }, LAY.isl);
+    const c = S('circle', { cx: x, cy: y, r: 16, 'stroke-width': 1.8 }, gm); setPaint(c, 'fill', 'var(--background)'); setPaint(c, 'stroke', 'var(--foreground)');
+    const cap = S('text', { class: 'ns', x: x, y: y + 5, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700 }, gm); cap.textContent = String(D.members.length);
+    const lab = S('text', { class: 'ns', x: x, y: y - 26, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 650 }, LAY.isl); lab.textContent = '成员';
+    reg(gm, { k: 'human', m: 0 });
+  }
+  G.forEach(g => {
+    const p = P[g.id], box = p.box, isl = S('g', { class: 'isl' }, LAY.isl); p.isl = isl;
+    const card = S('rect', { x: box.x, y: box.y, width: box.w, height: box.h, rx: 12, 'stroke-width': 1 }, isl);
+    setPaint(card, 'fill', 'color-mix(in srgb,var(--muted) 55%,var(--background))'); setPaint(card, 'stroke', 'var(--border)');
+    const felt = S('circle', { class: 'felt', cx: p.x, cy: p.y, r: p.rf, 'stroke-width': 1.4, 'stroke-dasharray': g.solo ? '3 2.5' : g.archived ? '6 3' : null }, isl);
+    setPaint(felt, 'fill', 'color-mix(in srgb,' + g.color + ' 12%,var(--background))'); setPaint(felt, 'stroke', g.color); reg(felt, { k: 'felt', g: g.id });
+    const tx = p.x + 64;
+    const title = S('text', { class: 'nm', x: tx, y: p.y - 14, 'font-size': 18 }, isl);
+    title.textContent = fitLabel(g.solo ? '独立席' : g.name + (g.archived ? ' · 归档' : ''), box.w - 148, 18);
+    reg(title, { k: 'label', g: g.id });
+    const hint = S('text', { class: 'ns sub', x: tx, y: p.y + 10, 'font-size': 14 }, isl);
+    hint.textContent = fitLabel(g.solo ? '未加入小队' : ('队长 ' + (AG[g.leader] ? AG[g.leader].name : '')), box.w - 148, 14);
+    p.sub = S('text', { class: 'ns', x: tx, y: p.y + 32, 'font-size': 14, 'font-weight': 600 }, isl);
+    if (g.seats.length) {
+      const rule = S('line', { x1: box.x + 18, y1: box.y + 118, x2: box.x + box.w - 18, y2: box.y + 118, 'stroke-width': 1, opacity: .85, 'pointer-events': 'none' }, isl);
+      setPaint(rule, 'stroke', 'var(--border)');
+    }
+    reg(p.sub, { k: 'label', g: g.id });
+    Object.values(g.chords).forEach(c => {
+      const a = pos(g.id, c.a), b = pos(g.id, c.b);
+      c.el = S('path', { d: 'M' + a[0].toFixed(1) + ' ' + a[1].toFixed(1) + 'L' + b[0].toFixed(1) + ' ' + b[1].toFixed(1), fill: 'none', 'stroke-linecap': 'round', opacity: .22 }, isl);
+      setPaint(c.el, 'stroke', g.color); c.cap = 2.2; reg(c.el, { k: 'chord', g: g.id, c });
+    });
+    const order = g.tasks.slice().sort((a, b) => I[a].tc - I[b].tc).concat(g.raised), span = 2 * Math.PI / Math.max(1, order.length), gapA = Math.min(0.08, span * 0.18);
+    order.forEach((num, j) => {
+      const a0 = -Math.PI / 2 + j * span + gapA / 2, a1 = a0 + span - gapA, ghost = !(g.id in I[num].grp);
+      const el = S('path', { class: 'arc', 'stroke-width': 1 }, isl), mid = (a0 + a1) / 2;
+      p.arcs[num] = { el, a0, a1, ghost, mx: p.x + (p.r0 + 4) * Math.cos(mid), my: p.y + (p.r0 + 4) * Math.sin(mid) };
+      reg(el, { k: 'arc', g: g.id, i: num });
+    });
+    if (!g.solo && AG[g.leader]) {
+      const hub = S('circle', { class: 'hub', cx: p.x, cy: p.y, r: p.hr, 'stroke-width': 1.2 }, isl);
+      setPaint(hub, 'fill', g.color); setPaint(hub, 'stroke', 'var(--background)'); p.hubEl = hub; reg(hub, { k: 'seat', g: g.id, ag: g.leader });
+    }
+    g.seats.forEach(s => {
+      const q = p.seat[s.a]; if (!q) return;
+      const own = g.solo && AG[s.a].tables.length;
+      const label = fitLabel((AG[s.a].emoji ? AG[s.a].emoji + ' ' : '') + AG[s.a].name, p.cell - 46, 14);
+      const textW = Array.from(label).reduce((w, ch) => w + (ch.codePointAt(0) > 255 ? 14 : 8), 0);
+      const pillW = Math.min(p.cell - 14, 16 + p.sr * 2 + 8 + textW + 12);
+      const pill = S('rect', { x: (q[0] - 16).toFixed(1), y: (q[1] - 14).toFixed(1), width: pillW.toFixed(1), height: 28, rx: 14, 'pointer-events': 'none' }, isl);
+      setPaint(pill, 'fill', 'color-mix(in srgb,var(--background) 86%,var(--muted))');
+      setPaint(pill, 'stroke', 'var(--border)'); pill.setAttribute('stroke-width', '1');
+      const el = S('circle', { class: 'seat', cx: q[0], cy: q[1], r: p.sr, 'stroke-width': 1.6 }, isl);
+      setPaint(el, 'fill', own ? 'var(--background)' : catCol(g.id, s.a)); setPaint(el, 'stroke', own ? catCol(g.id, s.a) : 'var(--background)');
+      if (!g.by[s.a]) el.setAttribute('opacity', .45);
+      s.el = el; reg(el, { k: 'seat', g: g.id, ag: s.a });
+      const lb = S('text', { class: 'ns', x: q[0] + p.sr + 7, y: q[1] + 5, 'text-anchor': 'start', 'font-size': 14, 'font-weight': 550 }, isl);
+      lb.textContent = label;
+    });
+    const bx = P.rail, by = p.y;
+    g.spokeEl = S('line', { x1: bx, y1: by, x2: box.x, y2: by, 'stroke-linecap': 'round', opacity: .55 }, LAY.spoke); setPaint(g.spokeEl, 'stroke', 'var(--foreground)');
+    g.askEl = S('line', { x1: bx, y1: by + 9, x2: box.x, y2: by + 9, 'stroke-dasharray': '3 3', 'stroke-linecap': 'round' }, LAY.spoke); setPaint(g.askEl, 'stroke', 'var(--ask)');
+    reg(g.spokeEl, { k: 'spoke', g: g.id }); reg(g.askEl, { k: 'spoke', g: g.id });
+  });
+  markSel(); apply();
+}
+
+function apply() {
+  G.forEach(g => {
+    const p = P[g.id]; let vis = 0, on = 0;
+    Object.keys(p.arcs).forEach(num => {
+      const x = I[num], a = p.arcs[num], el = a.el;
+      if (x.tc > T) { el.setAttribute('visibility', 'hidden'); return; }
+      el.setAttribute('visibility', 'visible');
+      const st = statusAt(x, T), c = upto(x.times[g.id] || [], T), th = a.ghost ? 2.6 : 2.6 + (p.R * 0.24 - 2.6) * Math.sqrt(c / MAXC), col = ST_COL[st];
+      el.setAttribute('d', arcD(p.x, p.y, p.r0, p.r0 + th, a.a0, a.a1));
+      const hollow = a.ghost || st === 'backlog', pick = SEL.i === +num;
+      setPaint(el, 'fill', hollow ? 'transparent' : col); setPaint(el, 'fill-opacity', st === 'cancelled' ? .3 : st === 'todo' ? .7 : 1);
+      setPaint(el, 'stroke', pick ? 'var(--foreground)' : hollow ? col : 'none'); el.setAttribute('stroke-width', pick ? 1.8 : 1); el.setAttribute('stroke-dasharray', a.ghost && !pick ? '2 2' : '');
+      if (!a.ghost) { vis++; if (ONHAND[st]) on++; }
+    });
+    p.sub.textContent = vis + ' 个任务' + (on ? ' · 在手 ' + on : '');
+    Object.values(g.chords).forEach(c => { const n = upto(c.times, T); c.el.setAttribute('visibility', n ? 'visible' : 'hidden'); c.el.setAttribute('stroke-width', lw(n, 0.55, c.cap).toFixed(2)); });
+    const h = upto(g.human, T), k = upto(g.asks, T);
+    g.spokeEl.setAttribute('visibility', h ? 'visible' : 'hidden'); g.spokeEl.setAttribute('stroke-width', lw(h, 0.62, 6).toFixed(2));
+    g.askEl.setAttribute('visibility', k ? 'visible' : 'hidden'); g.askEl.setAttribute('stroke-width', lw(k, 0.42, 3.4).toFixed(2));
+    g.seats.forEach(s => s.el.classList.remove('live')); if (p.hubEl) p.hubEl.classList.remove('live');
+  });
+  Object.values(BR).forEach(b => { const n = upto(b.times, T); b.el.setAttribute('visibility', n ? 'visible' : 'hidden'); b.el.setAttribute('stroke-width', lw(n, 1.05, 7).toFixed(2)); });
+  R.forEach(r => { if (r.st === 3 && r.t <= T && T >= TEND) { const g = G[r.g], s = g.seats.find(q => q.a === r.a), el = s ? s.el : P[r.g].hubEl; if (el) el.classList.add('live'); } });
+}
+function markSel() { G.forEach(g => P[g.id].isl && P[g.id].isl.classList.toggle('sel', g.id === SEL.g)); }
+/* ---------- hover: light up what is related, fade the rest ---------- */
+const isTab = n => n.k === 'felt' || n.k === 'label';
+function related(m) {
+  if (isTab(m)) { const g = m.g; return n => n.g === g || (n.k === 'bridge' && (n.br.a === g || n.br.b === g)) || n.k === 'human' || (isTab(n) && BR[Math.min(g, n.g) + '-' + Math.max(g, n.g)]); }
+  if (m.k === 'seat') { const a = m.ag; return n => (n.k === 'seat' && n.ag === a) || (n.k === 'chord' && n.g === m.g && (n.c.a === a || n.c.b === a)) || (n.k === 'arc' && G[n.g].ran[n.i] && G[n.g].ran[n.i][a]) || (isTab(n) && n.g === m.g); }
+  if (m.k === 'arc') { const x = I[m.i], rel = {}; rel[m.i] = 1; if (x.par) rel[x.par] = 1; x.kids.forEach(k => { rel[k] = 1; });
+    return n => (n.k === 'arc' && rel[n.i]) || (n.k === 'seat' && G[n.g].ran[m.i] && G[n.g].ran[m.i][n.ag]) || (n.k === 'bridge' && n.br.issues[m.i]) || (isTab(n) && (n.g in x.grp || n.g === x.raisedAt)); }
+  if (m.k === 'bridge') { const b = m.br; return n => n.br === b || ((isTab(n) || (n.k === 'seat' && n.ag === G[n.g].leader)) && (n.g === b.a || n.g === b.b)) || (n.k === 'arc' && b.issues[n.i] && (n.g === b.a || n.g === b.b)); }
+  if (m.k === 'spoke') return n => (n.k === 'spoke' && n.g === m.g) || n.k === 'human' || (isTab(n) && n.g === m.g);
+  if (m.k === 'human') return n => n.k === 'spoke' || n.k === 'human' || isTab(n);
+  if (m.k === 'chord') return n => n === m || (n.k === 'seat' && n.g === m.g && (n.ag === m.c.a || n.ag === m.c.b)) || (isTab(n) && n.g === m.g);
+  return n => n === m;
+}
+function focusOn(m) {
+  const f = related(m); $('stage').classList.add('dim'); NODES.forEach(n => n.el.classList.toggle('hl', !!f(n)));
+  LAY.tie.textContent = '';
+  if (m.k === 'seat') G.forEach(g => { if (g.id !== m.g && (g.leader === m.ag || g.seats.some(s => s.a === m.ag))) {
+    const a = pos(m.g, m.ag), b = pos(g.id, m.ag); setPaint(S('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], 'stroke-width': 1.3, 'stroke-dasharray': '1 4', 'stroke-linecap': 'round' }, LAY.tie), 'stroke', 'var(--foreground)'); } });
+}
+function blur() { $('stage').classList.remove('dim'); NODES.forEach(n => n.el.classList.remove('hl')); LAY.tie.textContent = ''; }
+
+/* ---------- tooltips ---------- */
+function showTip(html, e) { const t = $('tip'); if (!html) { t.style.display = 'none'; return; } t.innerHTML = html; t.style.display = 'block'; moveTip(e); }
+function hideTip() { $('tip').style.display = 'none'; }
+function moveTip(e) {
+  const t = $('tip'); if (t.style.display !== 'block') return;
+  const w = t.offsetWidth, h = t.offsetHeight, vw = document.documentElement.clientWidth, sb = $('stage').getBoundingClientRect();
+  let x = e.pageX + 14, y = e.pageY + 16; if (x + w > vw - 6) x = Math.max(6, e.pageX - w - 12);
+  if (e.clientY > sb.top + sb.height * 0.5 && e.pageY - h - 12 > window.scrollY + 2) y = e.pageY - h - 12;
+  t.style.left = x + 'px'; t.style.top = y + 'px';
+}
+const src = () => '';
+function tableStats(g, t) {
+  const s = { n: 0, on: 0, done: 0, canc: 0, back: 0, runs: 0, kinds: [0, 0, 0, 0, 0, 0, 0, 0], fail: 0, lead: 0, asks: upto(g.asks, t) };
+  g.tasks.forEach(n => { const x = I[n]; if (x.tc > t) return; const st = statusAt(x, t); s.n++; if (ONHAND[st]) s.on++; else if (st === 'done') s.done++; else if (st === 'cancelled') s.canc++; else s.back++; });
+  R.forEach(r => { if (r.g !== g.id || r.t > t) return; s.runs++; s.kinds[r.k]++; if (r.st === 1) s.fail++; if (r.a === g.leader) s.lead++; });
+  return s;
+}
+const keyList = ns => { const ks = ns.map(n => +n ? I[n].key : '无任务的对话'); return ks.slice(0, 6).join('、') + (ks.length > 6 ? ' 等 ' + ks.length + ' 个' : ''); };
+function tipFor(m) {
+  if (isTab(m)) { const g = G[m.g], s = tableStats(g, T);
+    return '<b>' + esc(g.name) + '</b>' + (g.archived ? ' · 已归档' : '') + '<br>任务 ' + s.n + ' 个：在手 ' + s.on + ' · 已完成 ' + s.done + ' · 已取消 ' + s.canc + ' · 待排期 ' + s.back +
+      '<br>运行 ' + s.runs + ' 次：' + (g.solo ? '成员直接触发 ' + s.kinds[0] + ' · 自己续跑 ' + s.kinds[4] : '队长派发 ' + s.kinds[1] + ' · 回报队长 ' + s.kinds[2] + ' · 成员直接触发 ' + s.kinds[0]) + ' · @成员等确认 ' + s.asks + src('截至 ' + fmt(T) + ' · 点击看这桌的卷宗'); }
+  if (m.k === 'seat') { const a = AG[m.ag], g = G[m.g], c = cat(m.g, m.ag), others = a.tables.filter(t => t !== m.g).map(t => G[t].name);
+    const role = g.solo ? (a.tables.length ? '以个人名义接活' : '不属于任何小队') : CAT_ZH[c] + (c === 'rev' || c === 'test' ? '（按角色名推导）' : '');
+    return '<b>' + esc((a.emoji ? a.emoji + ' ' : '') + a.name) + '</b> · ' + role + '<br>在「' + esc(g.name) + '」累计运行 ' + (g.by[m.ag] || 0) + ' 次' +
+      (others.length ? '<br>还坐在：' + esc(others.join('、')) : '') + (a.solo && !g.solo ? '<br>独立席上另有 ' + a.solo + ' 次' : '') + src('同一个智能体在每张桌各有一个座位；每次运行只记在一张桌上'); }
+  if (m.k === 'arc') { const x = I[m.i], st = statusAt(x, T), ghost = !(m.g in x.grp), multi = Object.keys(x.grp).length > 1;
+    let h = '<b>' + x.key + '</b> ' + esc(x.title) + '<br>' + ST_ZH[st] + ' · ' + (ghost ? '在这桌的运行里提出，至今没有任何运行' : '这桌 ' + x.grp[m.g] + ' 次运行' + (multi ? '（全部 ' + x.total + ' 次，' + (x.prim === m.g ? '主办' : '参与') + '）' : ''));
+    h += '<br><span class="muted">' + fmt(x.tc) + ' 由 ' + esc(creator(x)) + ' 创建 · 负责人 ' + esc(owner(x)) + '</span>';
+    if (x.par) h += '<br>父任务 ' + I[x.par].key; if (x.kids.length) h += '<br>子任务 ' + x.kids.map(k => I[k].key).join('、');
+    return h + src(ghost ? '提出方按「创建时刻哪个运行正在跑」推导' : '点击展开这项任务的流转谱'); }
+  if (m.k === 'bridge') { const b = m.br; return '<b>' + esc(G[b.a].name) + ' ⇄ ' + esc(G[b.b].name) + '</b><br>' + bridgeLines(b, T).join('<br>') + src('线宽 = 涉及的任务数；虚线 = 只有推导出的关系'); }
+  if (m.k === 'spoke') { const g = G[m.g]; return '<b>成员 ⇄ ' + esc(g.name) + '</b><br>成员直接触发这桌 ' + upto(g.human, T) + ' 次运行（实线）<br>这桌 @成员等确认 ' + upto(g.asks, T) + ' 次（橙色虚线）'; }
+  if (m.k === 'human') { const j = m.m, made = D.issues.filter(x => x.c && x.c[0] === 1 && x.c[1] === j && x.tc <= T).length;
+    return '<b>成员 ' + esc(D.members[j].name) + '</b><br>亲手创建 ' + made + ' 个任务 · 直接触发 ' + R.filter(r => r.k === 0 && r.sm === j && r.t <= T).length + ' 次运行<br>被智能体 @ 等确认 ' + ASK.filter(a => a.m === j && a.t <= T).length + ' 次'; }
+  if (m.k === 'chord') { const c = m.c, g = G[m.g], A = esc(AG[c.a].name), B = esc(AG[c.b].name), lead = c.a === g.leader ? 'a' : c.b === g.leader ? 'b' : '';
+    return '<b>' + A + ' ⇄ ' + B + '</b><br>' + (lead ? '队长派给' + (lead === 'a' ? B + ' ' + c.ab : A + ' ' + c.ba) + ' 次 · 回报队长 ' + (lead === 'a' ? c.ba : c.ab) + ' 次' : A + ' → ' + B + ' ' + c.ab + ' 次 · ' + B + ' → ' + A + ' ' + c.ba + ' 次（不经队长的接力）') + src('按委派链记录：后一次运行由前一次运行触发'); }
+  return '';
+}
+
+/* ---------- tokens: every moving element is one real event ---------- */
+const TOK = [], PUL = []; let QUEUE = [], qacc = 0, qrate = 14, raf = 0, lastNow = 0;
+const RM = D.meta.reduce_motion || !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+function spawn(a, b, shape, col, endCol) {
+  if (TOK.length > 160) return;
+  const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1, k = Math.min(28, d * 0.17);
+  const el = shape === 'dia' ? S('rect', { x: -3.3, y: -3.3, width: 6.6, height: 6.6 }, LAY.tok) : S('circle', { r: shape === 'ring' ? 3.2 : 3.5 }, LAY.tok);
+  setPaint(el, 'fill', shape === 'ring' ? 'var(--background)' : col); setPaint(el, 'stroke', shape === 'ring' ? col : 'var(--background)'); el.setAttribute('stroke-width', shape === 'ring' ? 1.9 : 0.8);
+  TOK.push({ el, a, b, q: [(a[0] + b[0]) / 2 - dy / d * k, (a[1] + b[1]) / 2 + dx / d * k], t0: performance.now(), dur: clamp(d * 3.4, 430, 980), col: endCol || col, dia: shape === 'dia' });
+  kick();
+}
+function pulse(p, col, big) { if (PUL.length > 120) return; const el = S('circle', { cx: p[0], cy: p[1], r: 3, fill: 'none', 'stroke-width': 1.7 }, LAY.tok); setPaint(el, 'stroke', col); PUL.push({ el, t0: performance.now(), dur: 560, r1: big ? 17 : 11 }); kick(); }
+function fire(ev) {
+  if (ev.k === 'run') {
+    const r = ev.r, g = G[r.g], to = pos(r.g, r.a), s = r.sr >= 0 ? R[r.sr] : null, end = r.st === 1 ? 'var(--bad)' : g.color;
+    if (r.k === 0) spawn(HP[r.sm >= 0 ? r.sm : 0], to, 'dot', 'var(--foreground)', end);
+    else if (r.k === 4 || r.k === 5 || !s) pulse(to, end, r.k === 5);
+    else if (r.k === 1) spawn(pos(s.g, s.a), to, 'dot', g.color, end);
+    else if (r.k === 2) spawn(pos(s.g, s.a), to, 'ring', g.color, end);
+    else if (r.k === 6) spawn(pos(s.g, s.a), to, 'dot', 'var(--bad)', end);
+    else spawn(pos(s.g, s.a), to, 'dia', r.k === 7 ? G[s.g].color : g.color, end);
+  } else if (ev.k === 'ask') spawn(pos(ev.a.g, ev.a.a), HP[ev.a.m] || HP[0], 'dot', 'var(--ask)', 'var(--ask)');
+  else { const st = ev.k === 'stat' ? ST[ev.s] : ST[I[ev.i].s0]; G.forEach(g => { const a = P[g.id].arcs[ev.i]; if (a) pulse([a.mx, a.my], ST_COL[st], ev.k === 'new'); }); }
+}
+
+/* ---------- replay: the playhead walks the real event order; idle gaps are skipped ---------- */
+let playing = false, evi = EV.length, acc = 0, lastApply = 0, RW = 600, head = null;
+const RATE = 46;
+function kick() { if (!raf) { lastNow = performance.now(); raf = requestAnimationFrame(frame); } }
+function frame(now) {
+  raf = 0; const dt = Math.min(100, now - lastNow); lastNow = now;
+  for (let k = TOK.length - 1; k >= 0; k--) { const o = TOK[k], u = (now - o.t0) / o.dur;
+    if (u >= 1) { o.el.remove(); TOK.splice(k, 1); pulse(o.b, o.col); continue; }
+    const e = u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2, v = 1 - e, x = v * v * o.a[0] + 2 * v * e * o.q[0] + e * e * o.b[0], y = v * v * o.a[1] + 2 * v * e * o.q[1] + e * e * o.b[1];
+    o.el.setAttribute('transform', 'translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ')' + (o.dia ? ' rotate(45)' : '')); }
+  for (let k = PUL.length - 1; k >= 0; k--) { const o = PUL[k], u = (now - o.t0) / o.dur; if (u >= 1) { o.el.remove(); PUL.splice(k, 1); continue; } o.el.setAttribute('r', (3 + (o.r1 - 3) * u).toFixed(1)); o.el.setAttribute('opacity', (0.85 * (1 - u)).toFixed(2)); }
+  if (playing) {
+    acc += dt * RATE / 1000; let n = Math.floor(acc); acc -= n;
+    while (n-- > 0 && evi < EV.length) { fire(EV[evi]); evi++; }
+    const end = evi >= EV.length; T = end ? TEND : EV[Math.max(0, evi - 1)].t;
+    if (end || now - lastApply > 90) { apply(); lastApply = now; }
+    drawHead(); if (end) pause();
+  } else if (QUEUE.length) { qacc += dt * qrate / 1000; let n = Math.floor(qacc); qacc -= n; while (n-- > 0 && QUEUE.length) fire(QUEUE.shift()); }
+  if (playing || QUEUE.length || TOK.length || PUL.length) raf = requestAnimationFrame(frame);
+}
+function play(from) { QUEUE = []; if (from != null) evi = from; if (evi >= EV.length) evi = 0; playing = true; acc = 0; $('play').textContent = '❚❚'; kick(); }
+function pause() { playing = false; $('play').textContent = '▶'; }
+function setT(t) { T = clamp(t, 0, TEND); evi = T >= TEND ? EV.length : upto(EVT, T); apply(); drawHead(); }
+function playTask(i) { if (playing || RM) return; QUEUE = EV.filter(e => (e.k === 'run' && e.r.i === i) || (e.k === 'ask' && e.a.i === i)); qrate = Math.max(12, QUEUE.length / 10); qacc = 0; kick(); }
+
+function drawRiver() {
+  const sv = $('river'), w = Math.max(300, Math.round(sv.getBoundingClientRect().width)), h = 92, base = h - 24; RW = w;
+  sv.setAttribute('viewBox', '0 0 ' + w + ' ' + h); sv.style.height = h + 'px'; sv.textContent = '';
+  const nb = Math.max(12, Math.floor(w / 6)), bins = Array.from({ length: nb }, () => new Array(G.length).fill(0));
+  R.forEach(r => { bins[Math.min(nb - 1, Math.floor(r.t / TEND * nb))][r.g]++; });
+  const mx = Math.max(1, ...bins.map(b => b.reduce((s, v) => s + v, 0)));
+  setPaint(S('line', { x1: 0, y1: base + .5, x2: w, y2: base + .5, 'stroke-width': 1 }, sv), 'stroke', 'var(--border)');
+  const slot = w / nb;
+  bins.forEach((b, k) => { const tot = b.reduce((s, v) => s + v, 0); if (!tot) return; const hh = Math.max(4, (base - 8) * Math.sqrt(tot / mx)); let y = base;
+    G.forEach(g => { if (!b[g.id]) return; const s = hh * b[g.id] / tot; y -= s; setPaint(S('rect', { x: (k * slot + 0.8).toFixed(1), y: y.toFixed(1), width: Math.max(2.8, slot - 1.8).toFixed(1), height: Math.max(2, s).toFixed(1), rx: 1 }, sv), 'fill', g.color); }); });
+  const day = 86400;
+  const step = Math.max(1, Math.ceil((TEND / day) / (w / 110)));
+  for (const t of dayTicks(0, TEND, step)) { const x = t / TEND * w; if (x > w - 46) break;
+    setPaint(S('line', { x1: x, y1: base, x2: x, y2: base + 5 }, sv), 'stroke', 'var(--muted-foreground)'); const tx = S('text', { class: 'sub', x: x + 3, y: h - 4, 'font-size': 12 }, sv); tx.textContent = fmt(t).slice(0, 5); }
+  head = S('g', { 'pointer-events': 'none' }, sv);
+  setPaint(S('line', { x1: 0, y1: 0, x2: 0, y2: base + 3, 'stroke-width': 1.6 }, head), 'stroke', 'var(--foreground)');
+  const ht = S('text', { y: 16, 'font-size': 13, 'font-weight': 650 }, head); setPaint(ht, 'paint-order', 'stroke'); setPaint(ht, 'stroke', 'var(--background)'); setPaint(ht, 'stroke-width', '3px');
+  drawHead();
+}
+function drawHead() { if (!head) return; const x = clamp(T / TEND * RW, 1, RW - 1), tx = head.lastChild, right = x > RW - 120;
+  head.setAttribute('transform', 'translate(' + x.toFixed(1) + ' 0)'); tx.setAttribute('x', right ? -4 : 4); tx.setAttribute('text-anchor', right ? 'end' : 'start'); tx.textContent = (T >= TEND ? '快照 ' : '') + fmt(T); }
+function bindRiver() {
+  const sv = $('river'); let drag = false;
+  const at = e => { const b = sv.getBoundingClientRect(); setT((e.clientX - b.left) / b.width * TEND); };
+  sv.addEventListener('pointerdown', e => { drag = true; pause(); QUEUE = []; try { sv.setPointerCapture(e.pointerId); } catch (_) {} at(e); });
+  sv.addEventListener('pointermove', e => { if (drag) at(e); });
+  ['pointerup', 'pointercancel'].forEach(n => sv.addEventListener(n, () => { drag = false; }));
+  $('play').addEventListener('click', () => { if (playing) pause(); else play(); });
+}
+/* ---------- the dossier of the selected table (below the stage, not a side drawer) ---------- */
+function bridgeLines(b, t) {
+  const out = [];
+  ['cross', 'raised', 'child', 'both'].forEach(tp => { const dirs = {};
+    b.items.forEach(it => { if (it.type !== tp || it.t > t) return; const k = tp === 'both' ? 'x' : it.from + '>' + it.to, d = dirs[k] = dirs[k] || { f: it.from, t: it.to, is: {}, n: 0 }; d.is[it.issue] = 1; d.n++; });
+    Object.values(dirs).forEach(d => { const ks = keyList(Object.keys(d.is)), F = esc(G[d.f].name), TT = esc(G[d.t].name);
+      out.push((tp === 'cross' ? F + ' → ' + TT + '：跨桌交接 ' + d.n + ' 次（' + ks + '）' : tp === 'raised' ? F + ' 提出、' + TT + ' 处理：' + ks : tp === 'child' ? '父任务在 ' + F + '、子任务在 ' + TT + '：' + ks : '两桌都有运行：' + ks) + ' <span class="tag">' + BR_ZH[tp][1] + '</span>'); }); });
+  return out;
+}
+function glyph(st, ghost) { return '<span class="sg' + (st === 'backlog' || ghost ? ' hollow' : '') + (st === 'cancelled' ? ' off' : '') + '" style="--c:' + ST_COL[st] + '" title="' + ST_ZH[st] + '"></span>'; }
+function strip(x, g) {
+  const c = { lead: 0, exec: 0, rev: 0, test: 0 }; x.rs.forEach(r => { if (r.g === g) c[cat(g, r.a)]++; });
+  const n = x.grp[g] || 0, w = n ? Math.max(8, 84 * Math.sqrt(n / MAXC)) : 0; let px = 0, h = '<svg width="86" height="10" viewBox="0 0 86 10" aria-hidden="true">';
+  ['lead', 'exec', 'rev', 'test'].forEach(k => { if (!c[k]) return; const s = w * c[k] / n; h += '<rect x="' + px.toFixed(1) + '" y="2" width="' + Math.max(1, s - 0.6).toFixed(1) + '" height="6" rx="1" style="fill:' + (k === 'lead' ? G[g].color : CAT_COL[k]) + '"><title>' + CAT_ZH[k] + ' ' + c[k] + ' 次</title></rect>'; px += s; });
+  return h + '</svg>';
+}
+function taskRow(n, g, ghost) {
+  const x = I[n], st = ST[x.s], open = SEL.i === n, multi = Object.keys(x.grp).length > 1;
+  let h = '<div class="task' + (open ? ' open' : '') + '" id="task-' + n + '"><div class="trow" data-i="' + n + '">' + glyph(st, ghost) + '<span class="key">' + x.key + '</span><span class="ttl">' + esc(x.title) +
+    (multi ? '<span class="tag">' + (x.prim === g ? '主办' : '参与') + '</span>' : '') + (x.par ? '<span class="tag">' + I[x.par].key + ' 的子任务</span>' : '') + '</span>' +
+    (ghost ? '' : strip(x, g)) + '<span class="cnt">' + (ghost ? '还没有运行' : (x.grp[g] || 0) + ' 次运行') + '</span><span class="stx">' + ST_ZH[st] + '</span></div>';
+  if (open) h += detail(x, g);
+  return h + '</div>';
+}
+function detail(x, g) {
+  const jump = n => '<a class="j" data-jump="' + n + '">' + I[n].key + '</a>';
+  let h = '<div class="detail"><p class="muted">' + fmt(x.tc, true) + ' 由 ' + esc(creator(x)) + ' 创建 · 负责人 ' + esc(owner(x)) + (x.pj >= 0 ? ' · 项目 ' + esc(D.projects[x.pj].title) : '') + ' · 最近活动 ' + fmt(x.tu) +
+    (x.par ? ' · 父任务 ' + jump(x.par) : '') + (x.kids.length ? ' · 子任务 ' + x.kids.map(jump).join('、') : '') + '</p>';
+  const gs = Object.keys(x.grp).map(Number).sort((a, b) => x.grp[b] - x.grp[a]);
+  if (gs.length) h += '<p>各桌的运行：' + gs.map(q => '<a class="j" data-g="' + q + '" data-keep="' + x.n + '"><span class="dot" style="background:' + G[q].color + '"></span>' + esc(G[q].name) + '</a> ' + x.grp[q] + ' 次').join(' · ') + '</p>';
+  else h += '<p>这项任务是在「' + esc(G[x.raisedAt].name) + '」的一次运行里提出的<span class="tag">推导</span>，到快照时还没有任何运行，也没有指派给小队。</p>';
+  if (x.born >= 0) { const b = R[x.born]; h += '<p class="muted">提出时正在跑的运行：' + esc(AG[b.a].name) + '（' + esc(G[b.g].name) + '）' + (b.i && b.i !== x.n ? '，当时在处理 ' + jump(b.i) : '') + '<span class="tag">推导</span></p>'; }
+  if (x.rs.length || x.asks.length) {
+    h += '<div class="score" style="display:flex;overflow:hidden">' + scoreSvg(x) + '</div>';
+
+    const le = x.rs.filter(r => r.x).pop(), la = x.asks[x.asks.length - 1];
+    if (le) h += '<p><b>队长最近一次判断</b>（' + fmt(le.t) + '）：' + esc(le.x) + '</p>';
+    if (la) h += '<p><b>最近一次等成员确认</b>（' + fmt(la.t) + '，' + esc(AG[la.a].name) + '）：' + esc(la.x) + '</p>';
+  }
+  return h + '</div>';
+}
+function renderSheet() {
+  const g = G[SEL.g], s = tableStats(g, TEND), el = $('sheet'); SC_TIPS = [];
+  let h = '<div class="sw">' + G.map(q => '<button data-g="' + q.id + '"' + (q.id === g.id ? ' class="on"' : '') + '><span class="dot" style="background:' + q.color + '"></span>' + esc(q.name) + '</button>').join('') + '</div>';
+  h += '<h2><span class="dot" style="background:' + g.color + '"></span>' + esc(g.name) + '' + (g.archived ? '<span class="tag">已归档</span>' : '') + (g.solo ? '<span class="tag">没有队长</span>' : '<span class="tag">队长 ' + esc(AG[g.leader].name) + '</span><span class="tag">' + (g.seats.length + 1) + ' 个座位</span>') + '</h2>';
+  h += '<div class="tags"><span class="pill"><b>' + s.n + '</b><span>任务</span></span><span class="pill"><b>' + s.on + '</b><span>在手</span></span><span class="pill"><b>' + s.done + '</b><span>完成</span></span><span class="pill"><b>' + s.runs + '</b><span>运行</span></span><span class="pill"><b>' + s.fail + '</b><span>失败</span></span></div>';
+  const rank = n => { const x = I[n], st = ST[x.s]; return (ONHAND[st] ? 0 : st === 'backlog' ? 1 : 2) * 1e9 - x.tu; };
+  const tasks = g.tasks.slice().sort((a, b) => rank(a) - rank(b));
+  h += '<div class="cols"><div><h3>任务</h3>' + (tasks.map(n => taskRow(n, g.id, false)).join('') || '<p class="muted">没有任务。</p>');
+  if (g.raised.length) h += '<h3>待接手 ' + g.raised.length + '</h3>' + g.raised.map(n => taskRow(n, g.id, true)).join('');
+  h += '</div><div><h3>座位</h3><ul class="seatl">';
+  (g.solo ? [] : [{ a: g.leader, role: 'leader' }]).concat(g.seats).forEach(sx => { const a = AG[sx.a], k = cat(g.id, sx.a), others = a.tables.filter(t => t !== g.id);
+    const role = g.solo ? (sx.role || '未加入') : CAT_ZH[k];
+    h += '<li><span class="dot" style="background:' + catCol(g.id, sx.a) + '"></span><b>' + esc((a.emoji ? a.emoji + ' ' : '') + a.name) + '</b> <span class="tag">' + esc(role) + '</span><span class="tag">' + (g.by[sx.a] || 0) + ' 次</span>' +
+      (others.length ? '<span class="tag">另 ' + others.length + ' 桌</span>' : '') + (!g.solo && a.solo ? '<span class="tag">独立席 ' + a.solo + '</span>' : '') + '</li>'; });
+  h += '</ul><h3>交接</h3><ul class="rel"><li><span class="tag">成员触发 ' + g.human.length + '</span> <span class="tag">待确认 ' + g.asks.length + '</span></li>';
+  Object.values(BR).forEach(b => { if (b.a !== g.id && b.b !== g.id) return; const o = b.a === g.id ? b.b : b.a;
+    const n = b.items.filter(it => it.t <= TEND).length;
+    h += '<li><a class="j" data-g="' + o + '"><span class="dot" style="background:' + G[o].color + '"></span>' + esc(G[o].name) + '</a> <span class="tag">' + n + ' 次</span></li>'; });
+  el.innerHTML = h + '</ul></div></div>';
+  const sc = el.querySelector('.scroll'); if (sc) sc.scrollLeft = 0;
+}
+function bindSheet() {
+  const el = $('sheet');
+  el.addEventListener('click', e => {
+    const j = e.target.closest('a.j'), b = e.target.closest('.sw button'), r = e.target.closest('.trow');
+    if (j && j.dataset.jump) { const x = I[j.dataset.jump]; select(x.prim >= 0 ? (SEL.g in x.grp ? SEL.g : x.prim) : x.raisedAt, x.n, false, true); }
+    else if (j && j.dataset.g) select(+j.dataset.g, +j.dataset.keep || 0, false, !!j.dataset.keep);
+    else if (b) select(+b.dataset.g, 0);
+    else if (r) select(SEL.g, SEL.i === +r.dataset.i ? 0 : +r.dataset.i);
+  });
+  el.addEventListener('mouseover', e => { const n = e.target.closest('[data-n]'); if (n) showTip(SC_TIPS[+n.dataset.n], e); });
+  el.addEventListener('mousemove', e => { if (e.target.closest('[data-n]')) moveTip(e); else hideTip(); });
+  el.addEventListener('mouseleave', hideTip);
+}
+function select(g, i, fromStage, scroll) {
+  SEL = { g, i: i || 0 }; markSel(); apply(); renderSheet(); pickLine(fromStage);
+  if (i) { playTask(i); if (scroll) toTask(i); }
+}
+function toTask(i) { const t = document.getElementById('task-' + i); if (t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest', behavior: RM ? 'auto' : 'smooth' }); }
+function pickLine() {
+  let el = $('pick'); if (!el) { el = document.createElement('div'); el.id = 'pick'; el.style.cssText = 'font-size:14px;margin:12px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'; $('sheet').before(el);
+    el.addEventListener('click', e => { if (e.target.closest('a.j')) { if (SEL.i) toTask(SEL.i); else $('sheet').scrollIntoView({ block: 'start', behavior: RM ? 'auto' : 'smooth' }); } }); }
+  const g = G[SEL.g], x = SEL.i ? I[SEL.i] : null;
+  el.innerHTML = '<span class="dot" style="background:' + g.color + '"></span><b>' + esc(g.name) + '</b>' + (x ? ' › <b>' + x.key + '</b> ' + ST_ZH[ST[x.s]] + ' · ' + (x.grp[g.id] || 0) + ' 次运行 · <a class="j">明细</a> <span class="muted">' + esc(x.title) + '</span>'
+    : ' <span class="muted">已选中 ·</span> <a class="j">明细</a>');
+}
+/* ---------- the score of one task: who handed what to whom, in order ---------- */
+let SC_TIPS = [];
+function scoreSvg(x) {
+  const evs = [];
+  x.rs.forEach(r => evs.push({ t: r.t, k: 'run', r }));
+  x.asks.forEach(a => evs.push({ t: a.t, k: 'ask', a }));
+  x.hist.slice(1).forEach((h, j) => evs.push({ t: h[0], k: 'stat', s: h[1], prev: x.hist[j][1] }));
+  evs.sort((a, b) => a.t - b.t || ORD[a.k] - ORD[b.k]);
+  const rows = [], rix = {}, row = (key, label, col, sub) => { if (!(key in rix)) { rix[key] = rows.length; rows.push({ label, col, sub }); } return rix[key]; };
+  evs.forEach(e => { if (e.k === 'run' && e.r.k === 0 && e.r.sm >= 0) row('m' + e.r.sm, D.members[e.r.sm].name, 'var(--foreground)', '成员'); if (e.k === 'ask') row('m' + e.a.m, D.members[e.a.m].name, 'var(--foreground)', '成员'); });
+  const gs = []; evs.forEach(e => { const g = e.k === 'run' ? e.r.g : e.k === 'ask' ? e.a.g : -1; if (g >= 0 && !gs.includes(g)) gs.push(g); });
+  const arow = (g, a) => row(g + ':' + a, AG[a].name, g ? G[g].color : 'var(--muted-foreground)', g ? CAT_ZH[cat(g, a)] : '独立');
+  gs.forEach(g => { if (!G[g].solo && evs.some(e => e.k === 'run' && e.r.g === g && e.r.a === G[g].leader)) arow(g, G[g].leader);
+    evs.forEach(e => { if (e.k === 'run' && e.r.g === g) arow(g, e.r.a); if (e.k === 'ask' && e.a.g === g) arow(g, e.a.a); }); });
+  const LW = 156, cw = 11, y0 = 34, rh = 17, hh = y0 + rows.length * rh + 2, ry = k => y0 + k * rh + 2;
+  let xx = 10, day = '', body = '', lane = '', marks = '';
+  const at = {}, tip = h => { SC_TIPS.push(h); return SC_TIPS.length - 1; };
+  let stX = 2, stCur = x.hist[0][1];
+  const seg = (x1, x2, s) => { const st = ST[s]; lane += '<rect x="' + x1 + '" y="4" width="' + Math.max(2, x2 - x1 - 1) + '" height="5" rx="1.5" style="fill:' + (st === 'backlog' ? 'none' : ST_COL[st]) + ';stroke:' + (st === 'backlog' ? ST_COL[st] : 'none') + ';opacity:' + (st === 'cancelled' ? .35 : st === 'todo' ? .6 : 1) + '" data-n="' + tip('任务状态：<b>' + ST_ZH[st] + '</b>') + '"/>'; };
+  evs.forEach((e, j) => {
+    const d = fmt(e.t).slice(0, 5); if (d !== day) { if (j) xx += 12; marks += '<line x1="' + (xx - 6) + '" y1="13" x2="' + (xx - 6) + '" y2="' + hh + '" style="stroke:var(--border)"/><text class="sub" x="' + (xx - 3) + '" y="23" font-size="10">' + d + '</text>'; day = d; }
+    const cx = xx; xx += cw;
+    if (e.k === 'stat') { seg(stX, cx, stCur); stX = cx; stCur = e.s; body += '<path d="M' + cx + ' 10v' + (hh - 12) + '" style="stroke:' + ST_COL[ST[e.s]] + ';stroke-dasharray:1 3;opacity:.7" data-n="' + tip('<b>' + ST_ZH[ST[e.prev]] + ' → ' + ST_ZH[ST[e.s]] + '</b><br>' + fmt(e.t)) + '"/>'; return; }
+    if (e.k === 'ask') { const a = e.a, ya = ry(rix[a.g + ':' + a.a]), ym = ry(rix['m' + a.m]), n = tip('<b>' + esc(AG[a.a].name) + ' @ ' + esc(D.members[a.m].name) + '</b> · 等成员确认<br>' + fmt(a.t) + (a.x ? '<br>' + esc(a.x) : ''));
+      body += '<path d="M' + cx + ' ' + ya + 'V' + ym + '" style="stroke:var(--ask);stroke-dasharray:2 2"/><circle cx="' + cx + '" cy="' + ya + '" r="2.2" style="fill:var(--ask)"/><rect class="note" data-n="' + n + '" x="' + (cx - 3.6) + '" y="' + (ym - 3.6) + '" width="7.2" height="7.2" transform="rotate(45 ' + cx + ' ' + ym + ')" style="fill:var(--ask);stroke:var(--background)"/>'; return; }
+    const r = e.r, cy = ry(rix[r.g + ':' + r.a]), base = catCol(r.g, r.a), s = r.sr >= 0 ? R[r.sr] : null; at[r.idx] = [cx, cy];
+    if (s && at[s.idx]) { const p = at[s.idx]; body += '<path d="M' + p[0] + ' ' + p[1] + (p[1] === cy ? 'H' + cx : 'Q' + cx + ' ' + p[1] + ' ' + cx + ' ' + cy) + '" style="fill:none;stroke:' + (r.k === 6 ? 'var(--bad)' : r.k === 7 ? 'var(--foreground)' : 'var(--muted-foreground)') + ';opacity:.6' + (r.k === 7 ? ';stroke-dasharray:3 2' : '') + '"/>'; }
+    else if (s) body += '<path d="M' + (cx - 8) + ' ' + (cy - 7) + 'L' + cx + ' ' + cy + '" style="stroke:var(--muted-foreground);stroke-dasharray:2 2"/>';
+    if (r.k === 0 && r.sm >= 0) { const ym = ry(rix['m' + r.sm]); body += '<path d="M' + cx + ' ' + ym + 'V' + cy + '" style="stroke:var(--foreground);opacity:.4"/><circle cx="' + cx + '" cy="' + ym + '" r="2.6" style="fill:var(--foreground)"/>'; }
+    let st = 'fill:' + base + ';stroke:var(--background);stroke-width:1';
+    if (r.st === 1 || r.n === 2) st = 'fill:var(--background);stroke:var(--bad);stroke-width:1.9';
+    else if (r.st === 2) st = 'fill:var(--background);stroke:var(--muted-foreground);stroke-width:1.3;stroke-dasharray:2 1.5';
+    else if (r.n === 1) st = 'fill:var(--background);stroke:' + base + ';stroke-width:1.7';
+    const stat = r.st === 1 ? '失败' + (r.f ? '（' + esc(r.f) + '）' : '') : r.st === 2 ? '已取消' : r.st === 3 ? '正在运行' : '完成，用时 ' + dur(r.d);
+    const n = tip('<b>' + esc(AG[r.a].name) + '</b> · ' + (r.g ? CAT_ZH[cat(r.g, r.a)] + ' · ' : '') + esc(G[r.g].name) + '<br>' + KIND_ZH[r.k] + (s && s.i !== r.i ? '（来自 ' + (I[s.i] ? I[s.i].key : '无任务的对话') + ' 的运行）' : s ? '（来自 ' + esc(AG[s.a].name) + '）' : '') + ' · 经 ' + VIA_ZH[r.v] +
+      '<br>' + fmt(r.t) + ' · ' + stat + (r.tr ? '<br><span class="muted">触发：' + esc(r.tr) + '</span>' : '') + (r.x ? '<br>队长判断' + (r.n === 1 ? '（无需动作）' : '') + '：' + esc(r.x) : '') + src('这次运行的归属：' + PREC_ZH[r.p]));
+    body += '<circle class="note' + (r.st === 3 ? ' live' : '') + '" data-n="' + n + '" cx="' + cx + '" cy="' + cy + '" r="4.3" style="' + st + '"/>';
+  });
+  seg(stX, xx + 4, stCur);
+  let labels = '', guides = '';
+  rows.forEach((r, k) => { const y = ry(k); labels += '<circle cx="8" cy="' + y + '" r="3.2" style="fill:' + r.col + '"/><text x="16" y="' + (y + 4) + '" font-size="11.5">' + esc(r.label) + ' <tspan class="sub" font-size="10.5">' + esc(r.sub) + '</tspan></text>'; guides += '<line x1="0" y1="' + y + '" x2="' + (xx + 6) + '" y2="' + y + '" style="stroke:var(--border);opacity:.7"/>'; });
+  const wd = xx + 8;
+  return '<svg width="' + LW + '" height="' + hh + '" style="flex:none;border-right:1px solid var(--border)"><text class="sub" x="6" y="10" font-size="10">状态</text>' + labels + '</svg>' +
+    '<div class="scroll" style="overflow-x:auto;flex:1;min-width:0"><svg width="' + wd + '" height="' + hh + '" viewBox="0 0 ' + wd + ' ' + hh + '" style="display:block">' + guides + marks + lane + body + '</svg></div>';
+}
+
+/* ---------- legend, rules, start-up ---------- */
+function buildLegend() {
+  const sw = (inner) => '<svg width="16" height="16" viewBox="0 0 20 16" aria-hidden="true">' + inner + '</svg>';
+  const dot = (c) => sw('<circle cx="10" cy="8" r="5.5" style="fill:' + c + ';stroke:var(--background);stroke-width:1.5"/>');
+  const bar = (c, o) => sw('<rect x="1" y="3" width="18" height="10" rx="2" style="fill:' + c + ';opacity:' + o + '"/>');
+  const item = (svg, t) => '<span class="lg">' + svg + t + '</span>';
+  $('legend').innerHTML = item(dot('var(--chart-1)'), '队长') + item(dot(CAT_COL.exec), '执行') + item(dot(CAT_COL.rev), '评审') + item(dot(CAT_COL.test), '测试') +
+    '<span class="sep"></span>' +
+    item(bar(ST_COL.in_progress, 1), '进行中') + item(bar(ST_COL.in_review, 1), '待验收') + item(bar(ST_COL.done, 1), '已完成') + item(bar(ST_COL.blocked, 1), '受阻') + item(bar(ST_COL.todo, .7), '待办') + item(bar(ST_COL.cancelled, .35), '已取消');
+}
+function renderRules() {
+  const rulesEl = $('rules'); if (rulesEl) rulesEl.hidden = true; return;
+  const c = D.meta.counts, multi = AG.filter(a => a.tables.length > 1), none = AG.filter(a => !a.tables.length), loose = R.filter(r => !r.i).length;
+  $('rules').innerHTML = '<b>口径与来源</b> · 数据快照 ' + fmt(TEND, true) + '，通过只读接口采集：' + c.squads + ' 个小队、' + c.agents + ' 个智能体、' + c.issues + ' 个任务、' + c.runs + ' 次运行、' + c.asks + ' 次 @成员、' + c.status_changes + ' 次状态变化。页面里没有示例或虚构数据。<ul>' +
+    '<li><b>哪桌处理了某个任务</b>：任务名下有记在这桌的运行，或任务被指派给过这个小队，就算这桌处理过。一项任务可以同时出现在几张桌上，运行最多的一桌标「主办」，其余标「参与」。</li>' +
+    '<li><b>一次运行记在哪桌</b>：① 平台直接记录了小队的队长运行 ' + PREC[0] + ' 次；② 沿委派链向上找到最近的队长运行、且执行者在那个小队有座位 ' + PREC[1] + ' 次；③ 链上没有队长，但任务只被一个小队处理、执行者又在其中 ' + PREC[2] + ' 次（推导）；④ 其余 ' + PREC[3] + ' 次记在独立席。</li>' +
+    '<li><b>一个智能体在多个小队</b>：每张桌各有一个座位，按「运行」而不是按「智能体」归属；悬停座位，点线会连起同一个智能体的其他座位。现在有 ' + multi.length + ' 个智能体坐在多张桌上（' + esc(multi.map(a => a.name + ' ' + a.tables.length + ' 桌').join('、')) + '）。</li>' +
+    '<li><b>独立席</b>：不属于任何小队的智能体（' + esc(none.map(a => a.name).join('、') || '无') + '）和小队成员以个人名义接的活都在这桌，不会被丢掉；空心座位是「在别的桌有座位、这次以个人名义」。其中 ' + loose + ' 次运行没有挂任务（对话 / 快速建单）。</li>' +
+    '<li><b>推导出来的关系</b>（页面上标「推导」或画成虚线）：任务「在哪桌的运行里提出」，按创建时刻同一个创建者正在跑的运行来定；评审席 / 测试席按角色名或智能体名里的关键字来分；上面第 ③ 类归属。</li>' +
+    '<li><b>没有画的</b>：小队成员的历史变动（只有当前名单，归档小队也按当前名单）；改派之前的负责人（时间线只记新负责人）；评论里智能体互相 @ 没有单独成线（它触发的运行已经画了）；任务的「需求方」字段；自动化（工作区里没有）。</li>' +
+    '<li><b>动效与连线</b>：回放时每个移动的点是一次真实运行或一次 @成员，脉冲是任务新建或状态变化；回放按事件先后推进并跳过空闲时段，下方河流的横轴仍是真实时间。弦、桥、辐条的粗细都是「到当前时刻为止」的累计次数。</li>' +
+    '<li><b>采集命令</b>（全部只读）：' + esc(D.meta.commands.map(s => 'multica ' + s).join(' · ')) + (D.meta.warnings.length ? '；采集告警 ' + D.meta.warnings.length + ' 条：' + esc(D.meta.warnings.join('；')) : '') + '。运行触发文本、队长判断、@成员评论只保留开头若干字。</li></ul>';
+}
+function init() {
+  $('when').textContent = fmt(TEND, true);
+  const tb = $('theme');
+  if (!EMB) document.body.classList.add('fill');
+  if (window.self !== window.top) {
+    tb.style.display = 'none';
+    const title = document.querySelector('h1'); if (title) title.classList.add('gone');
+    const vs = document.getElementById('vs'); if (vs) vs.classList.add('gone');
+  }
+  tb.addEventListener('click', () => { const h = document.documentElement, cur = h.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'); h.setAttribute('data-theme', cur === 'dark' ? 'light' : 'dark'); });
+  const live = G.slice(1).filter(g => !g.archived).sort((a, b) => b.last - a.last)[0];
+  const selected = D.meta.selected_squad_index;
+  SEL.g = Number.isInteger(selected) && selected >= 0 && G[selected + 1] ? selected + 1 : live ? live.id : 0;
+  buildLegend(); drawStage(); drawRiver(); bindRiver(); bindSheet(); renderSheet(); pickLine(); renderRules();
+  const sw = () => Math.round($('stage').getBoundingClientRect().width); let lastW = sw(), tm = 0;
+  const redo = () => { clearTimeout(tm); tm = setTimeout(() => { const w = sw(); if (Math.abs(w - lastW) < 2) return; lastW = w; TOK.length = 0; PUL.length = 0; drawStage(); drawRiver(); }, 120); };
+  if (window.ResizeObserver) new ResizeObserver(redo).observe(document.body); else window.addEventListener('resize', redo);
+  if (!RM) setTimeout(() => play(Math.max(0, EV.length - 230)), 600);
+}
+init();
+</script>
+</body>
+</html>

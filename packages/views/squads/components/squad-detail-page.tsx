@@ -102,8 +102,8 @@ import { toast } from "sonner";
 import type { Issue, Squad, SquadHandoffMode, SquadMember, SquadMemberStatus, Agent, MemberWithUser } from "@multica/core/types";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { SquadBriefsSection, SquadHandoffSection } from "./squad-handoff-sections";
-import { taskBoardSearch } from "../../boards/board-views";
-import { useBoardsT } from "../../boards/i18n";
+import { isDesktopShell } from "../../platform/local-directory";
+import { humanMembers } from "@multica/core/workspace/members";
 
 const RECENT_WORK_LIMIT = 5;
 
@@ -300,7 +300,7 @@ export function SquadDetailPage() {
   }
 
   const availableAgents = agents.filter((a: Agent) => !a.archived_at && !members.some((m) => m.member_type === "agent" && m.member_id === a.id));
-  const availableMembers = wsMembers.filter((m) => !members.some((sm) => sm.member_type === "member" && sm.member_id === m.user_id));
+  const availableMembers = humanMembers(wsMembers).filter((m) => !members.some((sm) => sm.member_type === "member" && sm.member_id === m.user_id));
   const isLeader = (m: SquadMember) => m.member_type === "agent" && squad.leader_id === m.member_id;
   const isArchived = (m: SquadMember) =>
     m.member_type === "agent" && !!agents.find((a: Agent) => a.id === m.member_id)?.archived_at;
@@ -456,7 +456,7 @@ export function SquadDetailPage() {
         <SquadMembersSection
           members={members}
           memberStatusById={memberStatusById}
-          runGraphHref={`${p.boards()}${taskBoardSearch()}`}
+          runGraphHref={isDesktopShell() ? null : `${p.overview()}?board=squads&squad=${encodeURIComponent(squad.id)}`}
           canManage={canManage && !archived}
           isLeader={isLeader}
           isArchived={isArchived}
@@ -612,7 +612,7 @@ function SquadMembersSection({
   members: SquadMember[];
   memberStatusById: Map<string, SquadMemberStatus>;
   /** The squads board with this squad's run graph open. */
-  runGraphHref: string;
+  runGraphHref: string | null;
   // When false, add/leader/remove controls and role editing are hidden; the
   // roster stays visible and read-only. See canManageSquad in
   // server/internal/handler/squad.go.
@@ -627,7 +627,7 @@ function SquadMembersSection({
   setLeaderPending: boolean;
 }) {
   const { t } = useT("squads");
-  const { t: tBoards } = useBoardsT();
+  const { t: tOverview } = useT("overview");
   const timeAgo = useTimeAgo();
   const p = useWorkspacePaths();
   const { push } = useNavigation();
@@ -638,9 +638,11 @@ function SquadMembersSection({
       count={members.length}
       action={
         <>
-          <ObjectSectionLink icon={Workflow} href={runGraphHref}>
-            {tBoards(($) => $.task.title)}
-          </ObjectSectionLink>
+          {runGraphHref && (
+            <ObjectSectionLink icon={Workflow} href={runGraphHref}>
+              {tOverview(($) => $.graph_squad_link)}
+            </ObjectSectionLink>
+          )}
           {canManage ? (
             <ObjectSectionAction icon={UserPlus} onClick={onAddMemberClick}>
               {t(($) => $.members_tab.add_member_button)}
@@ -870,7 +872,7 @@ function SquadInstructionsSection({
             </Button>
             <Button size="sm" onClick={() => void handleSave()} disabled={!isDirty || saving}>
               {saving ? (
-                <Loader2 className="size-3.5 animate-spin" />
+                <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
               ) : (
                 <Save className="size-3.5" />
               )}
@@ -1189,7 +1191,7 @@ function AddMemberDialog({
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>{t(($) => $.add_member_dialog.cancel)}</Button>
           <Button onClick={() => void handleSubmit()} disabled={!canSubmit}>
-            {submitting ? <Loader2 className="size-3.5 animate-spin" /> : t(($) => $.add_member_dialog.add)}
+            {submitting ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : t(($) => $.add_member_dialog.add)}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1318,12 +1320,13 @@ function SquadDescriptionEditor({
         }}
         onBlur={finish}
         onKeyDown={(e) => {
+          if (isImeComposing(e)) return;
           if (e.key === "Escape") {
             discardRef.current = true;
             e.currentTarget.blur();
             return;
           }
-          if (e.defaultPrevented || e.repeat || isImeComposing(e)) return;
+          if (e.defaultPrevented || e.repeat) return;
           if (shortcutMatchesEvent(getShortcut("send"), e.nativeEvent)) {
             e.preventDefault();
             e.currentTarget.blur();

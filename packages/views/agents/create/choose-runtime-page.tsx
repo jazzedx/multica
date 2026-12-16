@@ -12,6 +12,7 @@ import { qoderOptions } from "@multica/core/runtimes/qoder";
 import { runtimeKeys, runtimeListOptions } from "@multica/core/runtimes/queries";
 import { useWSEvent } from "@multica/core/realtime";
 import { memberListOptions } from "@multica/core/workspace/queries";
+import { isImeComposing } from "@multica/core/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Kbd } from "@multica/ui/components/ui/kbd";
@@ -109,7 +110,11 @@ export function ChooseRuntimePage({
 
   const options = useMemo(() => {
     const byId = new Map<string, { option: HarnessOption; where: string }>();
-    for (const device of [...(groups.local ? [groups.local] : []), ...groups.remotes]) {
+    for (const device of [
+      ...(groups.local ? [groups.local] : []),
+      ...groups.remotes,
+      ...groups.selfHosted,
+    ]) {
       for (const option of device.harnesses) {
         byId.set(option.runtime.id, { option, where: device.machine.title });
       }
@@ -225,6 +230,7 @@ export function ChooseRuntimePage({
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
+                  if (isImeComposing(event)) return;
                   if (event.key === "Escape") setQuery("");
                 }}
                 placeholder={t(($) => $.creation_studio.runtime_step.search_placeholder)}
@@ -249,6 +255,7 @@ export function ChooseRuntimePage({
               localAvailable={hasLocalMachine}
               localStarting={bootstrapping}
               remotes={groups.remotes}
+              selfHosted={groups.selfHosted}
               hiddenRemoteCount={groups.hiddenRemoteCount}
               cloud={groups.cloud}
               qoder={qoder}

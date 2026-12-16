@@ -1,0 +1,24 @@
+import { z } from "zod";
+import type { RuntimeMachineInfo } from "../types";
+
+export const DEFAULT_RUNTIME_MACHINE_INFO: RuntimeMachineInfo = {
+  kind: "personal",
+  kind_source: "default",
+  labels: [],
+};
+
+// Lenient: an unknown kind from a newer server degrades to a personal
+// computer, which keeps today's owner-managed behaviour.
+export const RuntimeMachineInfoSchema = z
+  .object({
+    kind: z.enum(["personal", "self_hosted"]).catch("personal"),
+    kind_source: z
+      .enum(["override", "service_account", "default"])
+      .catch("default"),
+    labels: z.array(z.string()).catch([]),
+  })
+  .loose();
+
+export const WorkspaceMachineSchema = RuntimeMachineInfoSchema.extend({
+  daemon_id: z.string().catch(""),
+});

@@ -1,25 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useBoardClock } from "../use-board-clock";
+
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { statusCategoryOfKey } from "@multica/core/issues";
 import { issueDetailOptions } from "@multica/core/issues/queries";
+import { issueReviewOptions } from "@multica/core/workbench";
+import { useCurrentMember } from "@multica/core/permissions";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { memberListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import { useActorName } from "@multica/core/workspace/hooks";
 import type { Issue, IssueWorkflow, Project } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@multica/ui/components/ui/alert-dialog";
 import {
   Sheet,
   SheetContent,
@@ -27,11 +21,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@multica/ui/components/ui/sheet";
-import { stepHandsOff, workflowNextStatus, workflowStep } from "@multica/core/issue-workflows";
-import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { AlertTriangle, Check, CircleUser, Users } from "@multica/ui/icons";
 import { useIssueActions } from "../../issues/actions/use-issue-actions";
-import { WorkflowHandoffConfirmDialog } from "../../workflows/handoff-confirm-dialog";
+import { TaskReviewPanel } from "./task-review-panel";
 import { cn } from "@multica/ui/lib/utils";
 import { BoardStatusIcon } from "../board-issue-link";
 import { useBoardsT } from "../i18n";
@@ -60,8 +52,6 @@ import {
 } from "./task-relay-drawer-data";
 import { TaskRelayStepProgress } from "./task-relay-step-progress";
 import { TaskRelayTimeline } from "./task-relay-timeline";
-import { formatMessageTime } from "../../chat/lib/format";
-import { useLocale } from "../../i18n/use-locale";
 
 function DrawerSection({
   title,
@@ -86,12 +76,12 @@ function DrawerSection({
 function standingPillClass(standing: TaskStanding): string {
   switch (standing) {
     case "attention":
-      return "bg-destructive-soft text-destructive";
+      return "bg-destructive/10 text-destructive";
     case "review":
-      return "bg-warning-soft text-warning-ink";
+      return "bg-warning/10 text-warning";
     case "running":
     case "queued":
-      return "bg-brand-soft text-brand-ink";
+      return "bg-brand/10 text-brand";
     default:
       return "bg-surface-hover text-foreground";
   }
@@ -117,20 +107,23 @@ export function TaskDetailDrawer({
   issues: readonly Issue[] | undefined;
 }) {
   const { t } = useBoardsT();
-  const locale = useLocale();
+  const clock = useBoardClock();
   const paths = useWorkspacePaths();
   const wsId = useWorkspaceId() ?? "";
+  const { userId, role } = useCurrentMember(wsId);
   const statusLabel = useStatusLabel(wsId);
   const { getActorName } = useActorName();
 
   const issueId = entry?.issueId ?? "";
-  const { data: issueDetail } = useQuery({
+  const { data: issueDetail, isError: issueUnavailable } = useQuery({
     ...issueDetailOptions(wsId, issueId),
     enabled: open && !!wsId && !!issueId,
   });
   const { data: members = [] } = useQuery({ ...memberListOptions(wsId), enabled: open && !!wsId });
   const { data: squads = [] } = useQuery({ ...squadListOptions(wsId), enabled: open && !!wsId });
 
+  const reviewEnabled = open && !issueUnavailable && !!issueDetail?.revision && !!role && role !== "guest" && !!userId;
+  const review = useQuery({...issueReviewOptions(wsId, userId ?? "", issueId,issueDetail?.revision), enabled:reviewEnabled});
   const enrichedIssue = issueDetail ?? issues?.find((i) => i.id === issueId);
 
   const project = useMemo(() => {
@@ -147,7 +140,11 @@ export function TaskDetailDrawer({
   }, [enrichedIssue, projects, workflows]);
 
   const row = entry?.row ?? null;
-  const standing = row?.standing ?? "backlog";
+  const statusKey = enrichedIssue?.status ?? entry?.status;
+  const statusCategory = enrichedIssue?.status_category ?? (statusKey ? statusCategoryOfKey(statusKey) : undefined);
+  const standing:TaskStanding = statusCategory==="done" || statusKey==="done" ? "done" :
+    statusKey==="in_review" ? "review" : statusKey==="blocked" ? "attention" :
+    row?.issue.status === statusKey ? row?.standing ?? "backlog" : "backlog";
   const relay = formatTaskRelay(t, row, standing, nowIso);
   const segments = row && index ? segmentsForRow(row, nowIso, index) : null;
   const elapsedMs = segments
@@ -158,10 +155,9 @@ export function TaskDetailDrawer({
   const workPct = segments ? workPercent(segments) : 0;
 
   const marks = useMemo(() => {
-    if (!workflow || !entry) return [];
-    const cat = row?.issue.status_category ?? statusCategoryOfKey(entry.status);
-    return buildWorkflowStepMarks(workflow, entry.status, cat, standing);
-  }, [entry, row?.issue.status_category, standing, workflow]);
+    if (!workflow || !statusKey) return [];
+    return buildWorkflowStepMarks(workflow, statusKey, statusCategory ?? "", standing, reviewEnabled ? review.data?.recorded_steps : undefined);
+  }, [statusKey,statusCategory,reviewEnabled,review.data?.recorded_steps, standing, workflow]);
 
   const failedRun = row ? latestFailedRun(row.runs) : null;
   const failureDetail = failedRun?.failure_reason?.trim() ?? null;
@@ -170,71 +166,13 @@ export function TaskDetailDrawer({
   const gapNotes = row ? buildRunGapNotes(row, standing, nowIso) : [];
 
   const { updateField } = useIssueActions(enrichedIssue ?? null);
-  const { entryOf } = useIssueStatuses(wsId);
-  const statusKey = enrichedIssue?.status ?? entry?.status;
-  const statusCategory =
-    enrichedIssue?.status_category ??
-    row?.issue.status_category ??
-    (statusKey ? statusCategoryOfKey(statusKey) : undefined);
-  const awaitingReview =
-    standing === "review" ||
-    statusKey === "in_review" ||
-    statusCategory === "in_review";
-  const workflowStepForIssue = useMemo(() => {
-    if (!workflow || !statusKey) return undefined;
-    return workflowStep(workflow, statusKey);
-  }, [statusKey, workflow]);
-  const approveStatusKey = useMemo(() => {
-    if (!workflow || !statusKey) return "";
-    const categoryOf = (key: string) => entryOf(key)?.category ?? statusCategoryOfKey(key);
-    return workflowNextStatus(workflow, statusKey, categoryOf);
-  }, [entryOf, statusKey, workflow]);
-  const returnStatusKey = workflowStepForIssue?.back_status_key ?? "";
-  const showApprove = awaitingReview && !!approveStatusKey;
-  const showReturn = awaitingReview && !!returnStatusKey;
-  const showAttention = standing === "attention";
-  const showQueued = standing === "queued";
-  const showOpenIssue = !showApprove && !showReturn && !showAttention && !showQueued;
-  const viewSessionPrimary =
-    !showApprove && !showReturn && !showAttention && !showQueued && !showOpenIssue;
-
-  const [handoffStatusKey, setHandoffStatusKey] = useState<string | null>(null);
-  const [simpleConfirm, setSimpleConfirm] = useState<{
-    statusKey: string;
-    intent: "approve" | "return";
-  } | null>(null);
-
-  useEffect(() => {
-    if (!open) {
-      setHandoffStatusKey(null);
-      setSimpleConfirm(null);
-    }
-  }, [open]);
-
-  const beginStatusChange = useCallback(
-    (statusKey: string, intent: "approve" | "return") => {
-      if (!enrichedIssue) return;
-      const targetStep = workflow ? workflowStep(workflow, statusKey) : undefined;
-      if (workflow && stepHandsOff(targetStep)) {
-        setHandoffStatusKey(statusKey);
-        return;
-      }
-      setSimpleConfirm({ statusKey, intent });
-    },
-    [enrichedIssue, workflow],
-  );
-
-  const applyStatusChange = useCallback(
-    (statusKey: string, stopPreviousRuns?: boolean) => {
-      updateField({
-        status: statusKey,
-        ...(stopPreviousRuns ? { stop_previous_assignee_runs: true } : {}),
-      });
-    },
-    [updateField],
-  );
-
-  const requesterId = row?.issue.requester_id ?? enrichedIssue?.requester_id ?? null;
+  const awaitingReview = statusKey === "in_review";
+  const canEdit = !issueUnavailable && role != null && role !== "guest" && !!userId && !!issueDetail?.revision;
+  const claimable =
+    canEdit && !issueDetail?.assignee_id && !awaitingReview &&
+    statusCategory !== "closed" && statusCategory !== "done" && statusKey !== "cancelled";
+  const requesterId = row?.issue.requester_id ?? enrichedIssue?.requester_id ??
+    (enrichedIssue?.creator_type === "member" ? enrichedIssue.creator_id : null);
   const requesterName = useMemo(() => {
     if (!requesterId) return null;
     const member = members.find((m) => m.user_id === requesterId);
@@ -260,16 +198,12 @@ export function TaskDetailDrawer({
 
   if (!entry) return null;
 
-  const currentStepLabel = workflow
-    ? statusLabel(entry.status)
-    : statusLabel(entry.status);
+  const currentStepLabel = statusLabel(statusKey ?? entry.status);
 
   const workflowTag =
     workflow && currentStepLabel ? `${workflow.name} · ${currentStepLabel}` : workflow?.name;
 
   const labelTags = (enrichedIssue?.labels ?? []).slice(0, 3).map((l) => l.name);
-
-  const simpleConfirmStatusLabel = simpleConfirm ? statusLabel(simpleConfirm.statusKey) : "";
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -297,7 +231,7 @@ export function TaskDetailDrawer({
                 ) : standing === "review" ? (
                   <CircleUser className="size-3.5 shrink-0" aria-hidden />
                 ) : null}
-                <span className={taskStandingTone(standing)}>{relay.split(" · ")[0]}</span>
+                <span className={taskStandingTone(standing)}>{row && standing!=="done" && standing!=="backlog" && statusKey!=="blocked" ? relay.split(" · ")[0] : currentStepLabel}</span>
               </span>
               <span className="font-mono text-caption font-semibold tabular-nums text-foreground">
                 {entry.identifier}
@@ -319,9 +253,12 @@ export function TaskDetailDrawer({
               </span>
             </div>
             <SheetTitle className="text-title-sm font-semibold leading-[26px] [overflow-wrap:anywhere]">
-              {entry.title}
+              {enrichedIssue?.title ?? entry.title}
             </SheetTitle>
             <p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-muted-foreground">
+              {issueDetail?.assignee_type && issueDetail.assignee_id ? (
+                <span>{t(($) => $.workbench.assignee, { name: getActorName(issueDetail.assignee_type, issueDetail.assignee_id) })}</span>
+              ) : null}
               {requesterName ? (
                 <span className="inline-flex items-center gap-1">
                   <CircleUser className="size-3.5 shrink-0" aria-hidden />
@@ -338,13 +275,17 @@ export function TaskDetailDrawer({
                 <span>{t(($) => $.task.drawer.meta_manual)}</span>
               ) : null}
               <span className="inline-flex items-center gap-1">
-                <BoardStatusIcon status={entry.status} className="text-faint-foreground" />
+                <BoardStatusIcon status={statusKey ?? entry.status} className="text-faint-foreground" />
                 {currentStepLabel}
               </span>
             </p>
           </SheetHeader>
 
           <div className="mt-3.5 space-y-3.5">
+            {issueUnavailable ? <p role="alert" className="text-caption text-warning">{t(($) => $.workbench.unavailable)}</p>:null}
+            {reviewEnabled && issueDetail ? (
+              <TaskReviewPanel key={issueId} issue={issueDetail} query={review} issueHref={issueHref} />
+            ) : null}
             {workflow && marks.length > 0 ? (
               <DrawerSection
                 title={t(($) => $.task.drawer.relay_title)}
@@ -352,12 +293,12 @@ export function TaskDetailDrawer({
                   summary.failedIndex != null
                     ? t(($) => $.task.drawer.steps_summary_failed, {
                         total: summary.total,
-                        done: summary.done,
+                        recorded: summary.recorded,
                         at: summary.failedIndex,
                       })
                     : t(($) => $.task.drawer.steps_summary, {
                         total: summary.total,
-                        done: summary.done,
+                        recorded: summary.recorded,
                       })
                 }
               >
@@ -384,7 +325,7 @@ export function TaskDetailDrawer({
             >
               {segments ? (
                 <div className="space-y-2">
-                  <TaskDurationSplitBar segments={segments} className="h-3 w-full max-w-none rounded-[4px]" />
+                  <TaskDurationSplitBar segments={segments} className="h-3 w-full max-w-none rounded-sm" />
                   <TaskDurationSplitLegend className="text-caption" />
                 </div>
               ) : (
@@ -396,8 +337,8 @@ export function TaskDetailDrawer({
               <DrawerSection
                 title={t(($) => $.task.drawer.timeline_title)}
                 subtitle={t(($) => $.task.drawer.timeline_span, {
-                  from: formatMessageTime(timeline.from, locale),
-                  to: formatMessageTime(timeline.to, locale),
+                  from: clock.format(timeline.from),
+                  to: clock.format(timeline.to),
                 })}
               >
                 <TaskRelayTimeline timeline={timeline} />
@@ -475,7 +416,7 @@ export function TaskDetailDrawer({
                               <span className="line-clamp-2 font-medium text-foreground">{who}</span>
                             </td>
                             <td className="px-2 py-1.5 text-right font-mono tabular-nums text-muted-foreground">
-                              {formatMessageTime(run.started_at ?? run.created_at, locale)}
+                              {clock.format(run.started_at ?? run.created_at)}
                             </td>
                             <td className="px-2 py-1.5 text-right font-mono tabular-nums text-muted-foreground">
                               {durationMs > 0 ? formatWaitSpan(durationMs) : "—"}
@@ -507,103 +448,27 @@ export function TaskDetailDrawer({
         </div>
 
         <SheetFooter className="mt-auto flex flex-row flex-wrap items-center justify-start gap-2 border-t border-border bg-surface p-4 px-5 py-4 sm:flex-row sm:justify-start">
-          {showApprove ? (
-            <Button type="button" onClick={() => beginStatusChange(approveStatusKey, "approve")}>
-              {t(($) => $.task.drawer.action_confirm)}
-            </Button>
-          ) : null}
-          {showReturn ? (
+          {claimable && userId && issueDetail?.revision ? (
             <Button
               type="button"
-              variant="outline"
-              onClick={() => beginStatusChange(returnStatusKey, "return")}
+              onClick={() => updateField(
+                { assignee_type: "member", assignee_id: userId, expected_revision: issueDetail.revision },
+                { onSuccess: () => onOpenChange(false) },
+              )}
             >
-              {t(($) => $.task.drawer.action_return)}
-            </Button>
-          ) : null}
-          {showAttention ? (
-            <>
-              <Button type="button" render={<AppLink href={issueHref} />}>
-                {t(($) => $.task.drawer.action_retry)}
-              </Button>
-              <Button type="button" variant="outline" render={<AppLink href={issueHref} />}>
-                {t(($) => $.task.drawer.action_handoff)}
-              </Button>
-            </>
-          ) : null}
-          {showQueued ? (
-            <>
-              <Button type="button" render={<AppLink href={issueHref} />}>
-                {t(($) => $.task.drawer.action_reassign)}
-              </Button>
-              <Button type="button" variant="outline" render={<AppLink href={issueHref} />}>
-                {t(($) => $.task.drawer.action_cancel_run)}
-              </Button>
-            </>
-          ) : null}
-          {showOpenIssue ? (
-            <Button type="button" variant="secondary" render={<AppLink href={issueHref} />}>
-              {t(($) => $.task.drawer.open_issue)}
+              {t(($) => $.workbench.claim)}
             </Button>
           ) : null}
           <Button
-            type="button"
-            variant={viewSessionPrimary ? "default" : "outline"}
+            variant={claimable ? "outline" : "secondary"}
+            nativeButton={false}
             render={<AppLink href={issueHref} />}
           >
-            {t(($) => $.task.drawer.action_view_session)}
+            {t(($) => $.task.drawer.open_issue)}
           </Button>
         </SheetFooter>
       </SheetContent>
 
-      <WorkflowHandoffConfirmDialog
-        issue={
-          handoffStatusKey && enrichedIssue
-            ? { id: enrichedIssue.id, identifier: enrichedIssue.identifier }
-            : null
-        }
-        toStatus={handoffStatusKey ?? ""}
-        onCancel={() => setHandoffStatusKey(null)}
-        onConfirm={({ stopPreviousRuns }) => {
-          const next = handoffStatusKey;
-          setHandoffStatusKey(null);
-          if (next) applyStatusChange(next, stopPreviousRuns);
-        }}
-      />
-
-      <AlertDialog
-        open={simpleConfirm !== null}
-        onOpenChange={(next) => {
-          if (!next) setSimpleConfirm(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {simpleConfirm?.intent === "return"
-                ? t(($) => $.task.drawer.confirm_return_title)
-                : t(($) => $.task.drawer.confirm_approve_title)}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {simpleConfirm?.intent === "return"
-                ? t(($) => $.task.drawer.confirm_return_body, { status: simpleConfirmStatusLabel })
-                : t(($) => $.task.drawer.confirm_approve_body, { status: simpleConfirmStatusLabel })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t(($) => $.task.drawer.confirm_cancel)}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                const next = simpleConfirm?.statusKey;
-                setSimpleConfirm(null);
-                if (next) applyStatusChange(next);
-              }}
-            >
-              {t(($) => $.task.drawer.confirm_ok)}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </Sheet>
   );
 }

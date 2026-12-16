@@ -1,6 +1,8 @@
 import { collectBoardPayloads, type BoardPayloads } from "./collect";
 import { loadBoardsConfig, type BoardsRequest, type BoardsScope } from "./config";
 
+export { collectViewerBoard, collectViewerGraph } from "./collect";
+
 type CacheEntry = { payloads: BoardPayloads; at: number };
 
 const cache = new Map<string, CacheEntry>();

@@ -235,7 +235,18 @@ export interface DeliveryFields {
  * holds carries no project_id, so it cannot be derived per row without one
  * request per project.
  */
+export interface DeliveryAction {
+  id: string;
+  title: string;
+  kind: "mine" | "blocked" | "failed" | "review" | "follow";
+  assignee_type: "member" | "agent" | "squad" | null;
+  assignee_id: string | null;
+}
+
 export interface DeliveryHealth {
+  unavailable?: boolean;
+  awaiting_me?: number;
+  next?: DeliveryAction;
   failed_issues: number;
   blocked_issues: number;
 }
@@ -264,7 +275,7 @@ export interface UpdateDeliveryFieldsRequest {
 // validateAndNormalizeResourceRef on the server and a renderer in the UI.
 //
 // Known types (UI must default-case unknown server-side additions):
-//   - github_repo: cloud-side git checkout, ref = { url, ref?, default_branch_hint? }
+//   - github_repo: cloud-side git checkout, ref = { url, ref?, default_branch_hint?, sparse_paths? }
 //   - local_directory: agent execution on a specific daemon,
 //     ref = { local_path, daemon_id, label?, execution_mode? }
 export type ProjectResourceType = "github_repo" | "local_directory";
@@ -273,6 +284,7 @@ export interface GithubRepoResourceRef {
   url: string;
   ref?: string;
   default_branch_hint?: string;
+  sparse_paths?: string[];
 }
 
 /**

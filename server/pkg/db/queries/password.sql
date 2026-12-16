@@ -2,6 +2,7 @@
 -- Count all matching accounts, including unactivated ones. Display names are mutable.
 SELECT min(identity.id::text)::uuid AS id FROM (
     SELECT id FROM "user" WHERE lower(email) NOT LIKE '%@handles.multica.invalid' AND
+        lower(email) NOT LIKE '%@service.multica.invalid' AND
         (lower(email) = lower($1::text) OR
         (strpos($1::text, '@') = 0 AND lower(split_part(email, '@', 1)) = lower($1::text)))
     UNION ALL

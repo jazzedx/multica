@@ -12,9 +12,7 @@
     "no_matches": {
       "title": "無匹配",
       "with_query": "沒有執行時匹配 \"{{query}}\"{{filterSuffix}}。",
-      "with_query_filter_suffix": "（在當前篩選下）",
-      "no_query": "當前篩選下沒有匹配的執行時。",
-      "try_widening": "試試放寬篩選或清除條件。"
+      "with_query_filter_suffix": "（在當前篩選下）"
     },
     "bootstrapping": {
       "title": "正在啟動本地執行時...",
@@ -57,6 +55,7 @@
       "view_commands": "檢視命令",
       "owner_you": "你",
       "connect": "連線",
+      "runtime_settings": "執行時設定",
       "not_connected": "未連線",
       "provided_by": "由 {{vendor}} 提供",
       "no_matches": "沒有匹配的機器或雲服務"
@@ -658,5 +657,23 @@
     "duration_minutes": "{{minutes}} 分鐘",
     "duration_hours": "{{hours}} 小時 {{minutes}} 分",
     "duration_days": "{{days}} 天 {{hours}} 小時"
+  },
+  "machine_kind": {
+    "kind_label": "類型",
+    "labels_label": "標籤",
+    "personal": "個人電腦",
+    "self_hosted": "自託管雲端",
+    "group_personal": "個人電腦",
+    "group_self_hosted": "自託管雲端",
+    "automatic": "自動（{{kind}}）",
+    "source_override": "由管理員設定",
+    "source_service_account": "由服務帳號登入",
+    "no_labels": "無標籤",
+    "add_label": "新增標籤",
+    "label_placeholder": "輸入標籤後按 Enter",
+    "remove_label": "移除標籤 {{label}}",
+    "too_many_labels": "每台機器最多 {{max}} 個標籤",
+    "label_too_long": "標籤最多 {{max}} 個字元",
+    "update_failed": "更新機器失敗"
   }
 }

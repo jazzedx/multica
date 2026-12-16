@@ -25,7 +25,7 @@ import {
   isAgentRuntimeBound,
   useWorkspacePresenceMap,
 } from "@multica/core/agents";
-import { api, ApiError } from "@multica/core/api";
+import { api, ApiError, errorCode } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useFeatureEnabled } from "@multica/core/config";
 import { COMPOSIO_MCP_APPS_FLAG } from "@multica/core/feature-flags";
@@ -42,6 +42,7 @@ import {
   workspaceKeys,
 } from "@multica/core/workspace/queries";
 import { runtimeListOptions } from "@multica/core/runtimes";
+import { AGENT_ACCESS_COMPOSIO_OWNER_ONLY_CODE } from "@multica/core/runtimes/management";
 import { useAgentPermissions } from "@multica/core/permissions";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -298,7 +299,11 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
         }
         void qc.invalidateQueries({ queryKey });
         refreshFeaturesOnLockedError(qc, wsId, e);
-        toast.error(paidFeatureError(e, e instanceof Error ? e.message : t(($) => $.detail.update_failed_toast)));
+        toast.error(
+          errorCode(e) === AGENT_ACCESS_COMPOSIO_OWNER_ONLY_CODE
+            ? t(($) => $.access.composio_owner_only_readonly)
+            : paidFeatureError(e, e instanceof Error ? e.message : t(($) => $.detail.update_failed_toast)),
+        );
         throw e;
       }
     },

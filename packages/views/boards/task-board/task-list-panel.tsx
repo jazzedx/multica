@@ -114,7 +114,7 @@ export function TaskListPanel({
   }, [safePage]);
 
   if (isLoading) {
-    return <div className="h-40 animate-pulse rounded-lg border bg-muted/30" aria-busy="true" />;
+    return <div className="h-40 animate-pulse motion-reduce:animate-none rounded-lg border bg-muted/30" aria-busy="true" />;
   }
 
   const listColGroup = (
@@ -243,7 +243,7 @@ export function TaskListPanel({
                     >
                       {standing === "running" ? (
                         <Loader2
-                          className={cn("mt-0.5 size-3.5 shrink-0", !reduceMotion && "animate-spin")}
+                          className={cn("mt-0.5 size-3.5 shrink-0", !reduceMotion && "animate-spin motion-reduce:animate-none")}
                           aria-hidden
                         />
                       ) : null}

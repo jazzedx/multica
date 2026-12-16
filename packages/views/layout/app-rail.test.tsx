@@ -171,11 +171,11 @@ describe("AppRail global actions", () => {
 describe("AppRail order", () => {
   it("lists the spaces in the default order", () => {
     renderRail();
-    expect(railOrder()).toEqual(["work", "docs", "team", "chat", "autopilots", "repositories", "servers"]);
+    expect(railOrder()).toEqual(["work", "boards", "docs", "team", "chat", "autopilots", "repositories", "servers"]);
   });
 
   it("follows the saved order", () => {
-    const order = ["chat", "work", "docs", "team", "autopilots"] as const;
+    const order = ["chat", "work", "boards", "docs", "team", "autopilots"] as const;
     useRailOrderStore.getState().setOrder(order);
     renderRail();
     expect(railOrder()).toEqual([...order, "repositories", "servers"]);
@@ -203,12 +203,18 @@ describe("AppRail spaces", () => {
     state.pathname = "/acme/projects/p-1";
     renderRail();
 
-    for (const href of ["/acme/issues", "/acme/agents", "/acme/chat", "/acme/autopilots", "/acme/repositories", "/acme/servers"]) {
+    for (const href of ["/acme/issues", "/acme/overview", "/acme/agents", "/acme/chat", "/acme/autopilots", "/acme/repositories", "/acme/servers"]) {
       expect(link(href)).not.toBeNull();
     }
     // Projects belong to the work space, which links to Issues.
     expect(link("/acme/issues")).toHaveAttribute("aria-current", "page");
     expect(link("/acme/agents")).not.toHaveAttribute("aria-current");
+  });
+
+  it.each(["/acme/overview", "/acme/boards"])("highlights the same space on %s", (path) => {
+    state.pathname = path;
+    renderRail();
+    expect(document.querySelector('a[data-space="boards"]')).toHaveAttribute("aria-current", "page");
   });
 
   it("has no Inbox space: the full Inbox lights Work", () => {
@@ -473,6 +479,16 @@ describe("AppRail panel peek", () => {
     // Chat keeps its list in its page but still previews.
     hover("/acme/chat");
     expect(peek).toBe("chat");
+  });
+});
+
+describe("AppRail footerSlot", () => {
+  it("renders footerSlot before settings in the bottom utility stack", () => {
+    renderRail(null, <AppRail footerSlot={<button type="button" data-testid="rail-footer-slot">Update</button>} />);
+    const slot = screen.getByTestId("rail-footer-slot");
+    const settings = screen.getByRole("link", { name: "Settings" });
+    expect(slot.parentElement).toBe(settings.parentElement);
+    expect(slot.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

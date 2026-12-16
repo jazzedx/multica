@@ -145,16 +145,35 @@ describe("usage-model", () => {
     expect(facts.tokens).toBe(23);
     expect(facts.bucketTaskCount).toBe(4);
     expect(facts.costUsd).toBeCloseTo(3);
+    expect(facts.costCoverage).toBe("reported");
+  });
+
+  it("preserves free runs and distinguishes a missing price from a paid subset", () => {
+    const base = daily("2026-02-01", 1_000_000, 0);
+    const known = { ...base, model: "gpt-4o-mini", provider: "openai" };
+    const free = { ...known, cost_usd_ticks: 0 };
+    expect(summarizeUsageRows([free])).toMatchObject({ costUsd: 0, costCoverage: "reported" });
+    expect(summarizeUsageRows([base]).costCoverage).toBe("unknown");
+    expect(summarizeUsageRows([]).costCoverage).toBe("unknown");
+    expect(summarizeUsageRows([known])).toMatchObject({ costUsd: 0.15, costCoverage: "estimated" });
+    expect(summarizeUsageRows([free, base])).toMatchObject({ costUsd: 0, costCoverage: "partial" });
+    expect(summarizeUsageRows([{ ...base, cost_usd_ticks: 10_000_000_000, uncosted_input_tokens: 100 }]))
+      .toMatchObject({ costUsd: 1, costCoverage: "partial" });
+    expect(summarizeUsageRows([{ ...base, cost_usd_ticks: 0, uncosted_input_tokens: 1_000_000 }]).costCoverage)
+      .toBe("unknown");
+    expect(summarizeUsageRows([{ ...known, cost_usd_ticks: 10_000_000_000, uncosted_input_tokens: 100_000 }]))
+      .toMatchObject({ costUsd: 1.015, costCoverage: "estimated" });
   });
 
   it("filters and sorts the usage table", () => {
     const rows: UsageTableRow[] = [
-      { key: "a", label: "Alpha", models: ["claude"], providers: ["anthropic"], runs: 2, failed: 0, cancelled: 0, input: 10, output: 1, cacheRead: 0, cacheWrite: 0, tokens: 11, avgSeconds: 2, costUsd: 1 },
-      { key: "b", label: "Beta", models: ["gpt"], providers: ["openai"], runs: 0, failed: 1, cancelled: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 0, avgSeconds: null, costUsd: 0 },
+      { key: "a", label: "Alpha", models: ["claude"], providers: ["anthropic"], runs: 2, failed: 0, cancelled: 0, input: 10, output: 1, cacheRead: 0, cacheWrite: 0, tokens: 11, avgSeconds: 2, costUsd: 1, costCoverage: "reported" },
+      { key: "b", label: "Beta", models: ["gpt"], providers: ["openai"], runs: 0, failed: 1, cancelled: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 0, avgSeconds: null, costUsd: 0, costCoverage: "unknown" },
     ];
     expect(filterUsageTable(rows, { search: "cla", model: "", usage: "all" }).map((row) => row.key)).toEqual(["a"]);
     expect(filterUsageTable(rows, { search: "", model: "gpt", usage: "all" }).map((row) => row.key)).toEqual(["b"]);
     expect(filterUsageTable(rows, { search: "", model: "", usage: "with" }).map((row) => row.key)).toEqual(["a"]);
+    expect(sortUsageTable(rows, "costUsd", "asc").map((row) => row.key)).toEqual(["a", "b"]);
     expect(sortUsageTable(rows, "label", "desc").map((row) => row.key)).toEqual(["b", "a"]);
     expect(sortUsageTable(rows, "avgSeconds", "asc").map((row) => row.key)).toEqual(["b", "a"]);
   });

@@ -563,20 +563,23 @@ func (h *Handler) requireRuntimeCapabilityReadAccess(w http.ResponseWriter, r *h
 		workspaceID: wsID,
 		provider:    rt.Provider,
 		status:      rt.Status,
-		ownerID:     uuidToString(rt.OwnerID),
+		runtime:     rt,
 	}, member, true
 }
 
 // requireRuntimeLocalSkillAccess additionally requires the caller to own the
 // runtime. Import reads full skill file contents from the owner's machine, so
-// it stays owner-only even for workspace owners/admins.
+// it stays owner-only even for workspace owners/admins, except on a
+// self-hosted machine, which admins manage (canManageRuntimeAsOwner). The
+// read gate still comes first: an admin left out of a private self-hosted
+// runtime's sharing gets 404 like any other member.
 func (h *Handler) requireRuntimeLocalSkillAccess(w http.ResponseWriter, r *http.Request, source, runtimeID string) (runtimeIDAndWorkspace, bool) {
 	rt, member, ok := h.requireRuntimeCapabilityReadAccess(w, r, source, runtimeID)
 	if !ok {
 		return runtimeIDAndWorkspace{}, false
 	}
 
-	if rt.ownerID != "" && rt.ownerID == uuidToString(member.UserID) && h.requestIsUser(r, member.UserID) {
+	if h.canManageRuntimeAsOwner(r, member, rt.runtime) {
 		return rt, true
 	}
 
@@ -589,7 +592,7 @@ type runtimeIDAndWorkspace struct {
 	workspaceID string
 	provider    string
 	status      string
-	ownerID     string
+	runtime     db.AgentRuntime
 }
 
 func (h *Handler) InitiateListLocalSkills(w http.ResponseWriter, r *http.Request) {
@@ -925,7 +928,7 @@ func (h *Handler) ReportLocalSkillImportResult(w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusInternalServerError, "failed to persist import completion")
 			return
 		}
-		h.publish(protocol.EventSkillUpdated, uuidToString(rt.WorkspaceID), "member", req.CreatorID, map[string]any{"skill": resp})
+		h.publish(protocol.EventSkillUpdated, uuidToString(rt.WorkspaceID), "member", req.CreatorID, skillRealtimePayload(resp.SkillResponse))
 		slog.Debug("runtime local skill overwritten", "runtime_id", runtimeID, "request_id", requestID, "skill_id", resp.ID)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		return
@@ -987,7 +990,7 @@ func (h *Handler) ReportLocalSkillImportResult(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, "failed to persist import completion")
 		return
 	}
-	h.publish(protocol.EventSkillCreated, uuidToString(rt.WorkspaceID), "member", req.CreatorID, map[string]any{"skill": resp})
+	h.publish(protocol.EventSkillCreated, uuidToString(rt.WorkspaceID), "member", req.CreatorID, skillRealtimePayload(resp.SkillResponse))
 	slog.Debug("runtime local skill imported", "runtime_id", runtimeID, "request_id", requestID, "skill_id", resp.ID)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }

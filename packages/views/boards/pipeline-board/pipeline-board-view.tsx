@@ -1,14 +1,14 @@
 "use client";
 
+import { useBoardClock } from "../use-board-clock";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { GitMerge } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { AppLink } from "../../navigation";
-import { buttonVariants } from "@multica/ui/components/ui/button";
 import { CollectionPageState } from "../../layout/collection-page";
 import { useBoardsT } from "../i18n";
-import { useLocale } from "../../i18n/use-locale";
 import { PipelineSummaryStrip } from "./pipeline-summary-strip";
 import { PipelineMergeScatter, type PipelineScatterFilter } from "./pipeline-scatter";
 import { PipelineMergeTable } from "./pipeline-merge-table";
@@ -20,7 +20,7 @@ import {
   DEFAULT_PIPELINE_PAGE_SIZE,
   PIPELINE_PAGE_SIZES,
 } from "./pipeline-page-size";
-import { formatDurationHours, SLOW_MERGE_HOURS } from "./pipeline-board-model";
+import { formatDurationHours, pipelinePage, SLOW_MERGE_HOURS } from "./pipeline-board-model";
 import { usePipelineFilters } from "./pipeline-filters";
 import { usePipelineActivity } from "./use-pipeline-activity";
 import type { BoardHeaderSyncState } from "../board-header-sync";
@@ -35,10 +35,11 @@ export function PipelineBoardView({
   onHeaderSync?: (state: BoardHeaderSyncState | null) => void;
 }) {
   const { t } = useBoardsT();
-  const locale = useLocale();
+  const clock = useBoardClock();
   const paths = useWorkspacePaths();
   const filters = usePipelineFilters();
   const activity = usePipelineActivity(filters);
+  const { refetch } = activity;
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [scatterFilter, setScatterFilter] = useState<PipelineScatterFilter>("all");
@@ -48,12 +49,12 @@ export function PipelineBoardView({
   const handleRefresh = useCallback(async () => {
     setSyncing(true);
     try {
-      await activity.refetch();
+      await refetch();
     } finally {
       setSyncing(false);
       setRefreshAnchor(Date.now());
     }
-  }, [activity.refetch]);
+  }, [refetch]);
 
   useEffect(() => {
     if (activity.isLoading || activity.dataUpdatedAt <= 0) return;
@@ -67,7 +68,7 @@ export function PipelineBoardView({
 
   useEffect(() => {
     if (!onHeaderSync) return;
-    if (activity.isError || activity.isLoading) {
+    if (activity.isError || activity.isLoading || activity.noReadyRepos) {
       onHeaderSync(null);
       return;
     }
@@ -81,6 +82,7 @@ export function PipelineBoardView({
     activity.dataUpdatedAt,
     activity.isError,
     activity.isLoading,
+    activity.noReadyRepos,
     handleRefresh,
     headerSyncing,
     onHeaderSync,
@@ -139,18 +141,24 @@ export function PipelineBoardView({
     scrollToId("pipeline-open-section");
   }, [scrollToId]);
 
-  const focusUnlinkedMerges = useCallback(() => {
-    setScatterFilter("unlinked");
-    scrollToId("pipeline-merge-section");
-  }, [scrollToId]);
-
-  const prevPageRef = useRef(activity.page);
-  useEffect(() => {
-    if (prevPageRef.current === activity.page) return;
-    prevPageRef.current = activity.page;
+  const table = pipelinePage(filteredMerges, filters.page, filters.perPage);
+  const changeFilter = (next: PipelineScatterFilter) => {
+    setScatterFilter(next);
     setSelectedKey(null);
+    if (filters.page !== 1) filters.update({ page: null });
+  };
+  const focusUnlinkedMerges = () => {
+    changeFilter("unlinked");
     scrollToId("pipeline-merge-section");
-  }, [activity.page, scrollToId]);
+  };
+
+  const prevPageRef = useRef(filters.page);
+  useEffect(() => {
+    if (prevPageRef.current === filters.page) return;
+    prevPageRef.current = filters.page;
+    if (!table.rows.some((row) => row.key === selectedKey)) setSelectedKey(null);
+    scrollToId("pipeline-merge-section");
+  }, [filters.page, scrollToId, selectedKey, table.rows]);
 
   useEffect(() => {
     if (selectedKey && !filteredMerges.some((row) => row.key === selectedKey)) {
@@ -181,13 +189,16 @@ export function PipelineBoardView({
       <CollectionPageState
         icon={GitMerge}
         title={t(($) => $.pipeline.no_ready_title)}
+        description={t(($) => $.pipeline.no_ready_desc)}
         actions={
-          <AppLink
-            href={`${paths.settings()}?tab=code&section=repositories`}
-            className={buttonVariants({ variant: "default", size: "sm" })}
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<AppLink href={`${paths.settings()}?tab=code&section=repositories`} />}
           >
             {t(($) => $.pipeline.code_settings)}
-          </AppLink>
+          </Button>
         }
       >
         <PipelineNoReadyPanel repositories={activity.allRepos} />
@@ -197,7 +208,7 @@ export function PipelineBoardView({
 
   const footerTime =
     activity.dataUpdatedAt > 0
-      ? new Date(activity.dataUpdatedAt).toLocaleString(locale, { hour12: false })
+      ? clock.long(activity.dataUpdatedAt)
       : "—";
 
   const avgWaitSub = (() => {
@@ -218,7 +229,7 @@ export function PipelineBoardView({
         })
       : t(($) => $.pipeline.open_none);
 
-  const mergePagerTotal = activity.mergeTotal > 0 ? activity.mergeTotal : undefined;
+  const sampleLabel = t(($) => $.pipeline.wait_samples, { samples: activity.waitSamples });
 
   return (
     <div className="min-w-0 space-y-3">
@@ -239,8 +250,8 @@ export function PipelineBoardView({
         unlinked={activity.unlinked}
         openCount={activity.openCount}
         avgWaitLabel={activity.avgWaitLabel}
-        avgWaitSub={avgWaitSub}
-        openSub={openSub}
+        avgWaitSub={activity.waitSamples ? `${sampleLabel} · ${avgWaitSub}` : avgWaitSub}
+        openSub={multiRepo && activity.openRepository ? `${activity.openRepository} · ${openSub}` : openSub}
         onOpenFocus={activity.openCount > 0 ? focusOpenSection : undefined}
         onUnlinkedFocus={activity.unlinked > 0 ? focusUnlinkedMerges : undefined}
       />
@@ -250,13 +261,19 @@ export function PipelineBoardView({
         rangeSince={activity.range.since}
         rangeUntil={activity.range.until}
         selectedKey={selectedKey}
-        onSelect={setSelectedKey}
+        onSelect={(key) => {
+          setSelectedKey(key);
+          if (!key) return;
+          const index = filteredMerges.findIndex((row) => row.key === key);
+          const targetPage = Math.floor(index / filters.perPage) + 1;
+          if (index >= 0 && targetPage !== table.page) filters.update({ page: String(targetPage) });
+        }}
         filter={scatterFilter}
-        onFilterChange={setScatterFilter}
+        onFilterChange={changeFilter}
       />
 
       <PipelineMergeTable
-        merges={filteredMerges}
+        merges={table.rows}
         selectedKey={selectedKey}
         onSelect={setSelectedKey}
         tz={activity.tz}
@@ -264,10 +281,10 @@ export function PipelineBoardView({
         collaborationIndex={activity.collaborationIndex}
         pager={
           <TablePager
-            page={activity.page}
+            page={table.page}
             pageSize={filters.perPage}
-            total={mergePagerTotal}
-            hasMore={Boolean(activity.hasMoreMerges)}
+            total={filteredMerges.length}
+            hasMore={table.hasMore}
             pageSizeOptions={PIPELINE_PAGE_SIZES}
             onPageChange={(n) => filters.update({ page: String(n) })}
             onPageSizeChange={(size) =>
@@ -284,6 +301,7 @@ export function PipelineBoardView({
       <PipelineDailyChart buckets={activity.buckets} />
 
       <PipelineOpenSection
+        repository={multiRepo ? activity.openRepository : undefined}
         rows={activity.openRows}
         blockLabels={blockLabels}
         collaborationIndex={activity.collaborationIndex}

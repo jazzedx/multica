@@ -29,10 +29,10 @@ export function aggregateActivitySummary(
     const s = data.summary;
     base.commits += s.commits;
     base.merges += s.merges;
-    base.commit_additions = sumMetric([base.commit_additions, s.commit_additions]) ?? 0;
-    base.commit_deletions = sumMetric([base.commit_deletions, s.commit_deletions]) ?? 0;
-    base.merge_additions = sumMetric([base.merge_additions, s.merge_additions]) ?? 0;
-    base.merge_deletions = sumMetric([base.merge_deletions, s.merge_deletions]) ?? 0;
+    base.commit_additions = sumMetric([base.commit_additions, s.commit_additions]);
+    base.commit_deletions = sumMetric([base.commit_deletions, s.commit_deletions]);
+    base.merge_additions = sumMetric([base.merge_additions, s.merge_additions]);
+    base.merge_deletions = sumMetric([base.merge_deletions, s.merge_deletions]);
   }
   return base;
 }
@@ -82,14 +82,6 @@ export function aggregateContributors(
   }
   return [...byKey.values()].sort(
     (a, b) => b.commits + b.merges - (a.commits + a.merges) || a.name.localeCompare(b.name),
-  );
-}
-
-export function activityPartial(datasets: RepositoryActivity[], scopedCount: number, totalReady: number) {
-  return (
-    datasets.some((data) => data.partial) ||
-    (scopedCount > 0 && totalReady > scopedCount) ||
-    datasets.some((data) => data.has_more || data.has_more_merges)
   );
 }
 

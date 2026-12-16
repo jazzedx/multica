@@ -75,6 +75,7 @@ const from = (task: string, agent: string) => ({ task_id: task, agent_id: agent,
 
 const snapshot = (issues: CollaborationIssue[], runs: CollaborationRun[], over: Partial<Collaboration> = {}): Collaboration => ({
   window_hours: 24,
+  issue_durations: {},
   generated_at: "2026-12-01T11:00:00Z",
   issues,
   runs,

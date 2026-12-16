@@ -1,99 +1,178 @@
-// @vitest-environment jsdom
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PersonalAccessToken } from "@multica/core/types";
+import { renderWithI18n } from "../../test/i18n";
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { I18nProvider } from "@multica/core/i18n/react";
-import { api } from "@multica/core/api";
-import enSettings from "../../locales/en/settings.json";
-import { TokensTab } from "./tokens-tab";
-
-vi.mock("@multica/core/api", async (original) => ({
-  ...(await original<typeof import("@multica/core/api")>()),
-  api: {
-    listPersonalAccessTokens: vi.fn(),
-    listDaemonCredentials: vi.fn(),
-    revokePersonalAccessToken: vi.fn(),
-    revokeDaemonCredential: vi.fn(),
-    createPersonalAccessToken: vi.fn(),
-  },
+const apiMock = vi.hoisted(() => ({
+  listPersonalAccessTokens: vi.fn(),
+  listDaemonCredentials: vi.fn().mockResolvedValue([]),
+  createPersonalAccessToken: vi.fn(),
+  revokePersonalAccessToken: vi.fn(),
 }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+const copyTextMock = vi.hoisted(() => vi.fn());
+const toastMock = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+}));
 
-afterEach(() => {
-  cleanup();
-  vi.resetAllMocks();
-});
+let reducedMotion = false;
+vi.mock("@multica/core/appearance", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/appearance")>()),
+  useReducedMotion: () => reducedMotion,
+}));
 
-const created = "2026-12-01T00:00:00Z";
-const token = (id: string, name: string, source?: "manual" | "cli" | "desktop") => ({
-  id,
-  name,
-  token_prefix: "mul_abcd1234",
+vi.mock("@multica/core/api", () => ({
+  api: apiMock,
+}));
+
+vi.mock("@multica/ui/lib/clipboard", () => ({
+  copyText: copyTextMock,
+}));
+
+vi.mock("sonner", () => ({
+  toast: toastMock,
+}));
+
+import { TokensTab, isMcpOnlyToken } from "./tokens-tab";
+
+const EXISTING_TOKEN: PersonalAccessToken = {
+  id: "tok-1",
+  name: "Existing CLI",
+  token_prefix: "mul_abc1",
   expires_at: null,
   last_used_at: null,
-  created_at: created,
-  source,
-});
+  created_at: "2026-10-01T00:00:00Z",
+};
 
-function setup() {
-  render(<TokensTab />, {
-    wrapper: ({ children }) => (
-      <I18nProvider locale="en" resources={{ en: { settings: enSettings } }}>
-        {children}
-      </I18nProvider>
-    ),
+const CREATED_TOKEN = {
+  id: "tok-2",
+  name: "Deploy Bot",
+  token_prefix: "mul_new2",
+  expires_at: "2027-01-01T00:00:00Z",
+  last_used_at: null,
+  created_at: "2026-12-01T00:00:00Z",
+  token: "mul_new2_secret_plaintext_value",
+};
+
+describe("TokensTab inline creation & convergence flow", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    reducedMotion = false;
+    copyTextMock.mockResolvedValue(true);
+    apiMock.listPersonalAccessTokens.mockResolvedValue([EXISTING_TOKEN]);
+    apiMock.createPersonalAccessToken.mockResolvedValue(CREATED_TOKEN);
+    apiMock.revokePersonalAccessToken.mockResolvedValue(undefined);
   });
-}
 
-function section(title: string) {
-  return screen.getByRole("heading", { name: title }).closest("section")!;
-}
+  it("expands Usage help via Collapsible instead of native details", async () => {
+    const user = userEvent.setup();
+    const { container } = renderWithI18n(<TokensTab />);
 
-it("lists manual tokens apart from the ones daemons and the CLI created", async () => {
-  vi.mocked(api.listPersonalAccessTokens).mockResolvedValue([
-    token("t-1", "My script"),
-    token("t-2", "CLI (agent-08)", "cli"),
-    token("t-3", "Multica Desktop", "desktop"),
-  ]);
-  vi.mocked(api.listDaemonCredentials).mockResolvedValue([
-    { id: "d-1", daemon_id: "daemon-1", profile: "", device_name: "agent-08", created_at: created, last_used_at: null },
-  ]);
-  setup();
+    expect(container.querySelector("details")).toBeNull();
+    const trigger = screen.getByRole("button", { name: "Usage" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
 
-  await screen.findByText("My script");
-  const manual = section(enSettings.tokens.manual_section_title);
-  const auto = section(enSettings.tokens.auto_section_title);
-  expect(within(manual).getByText("My script")).toBeVisible();
-  expect(within(manual).queryByText("CLI (agent-08)")).toBeNull();
-  expect(within(auto).getByText("CLI (agent-08)")).toBeVisible();
-  expect(within(auto).getByText("Multica Desktop")).toBeVisible();
-  expect(within(auto).getByText("agent-08")).toBeVisible();
-  expect(within(auto).getByText(enSettings.tokens.source_badge.daemon)).toBeVisible();
-});
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(/Personal access tokens allow the CLI/)).toBeInTheDocument();
+  });
 
-it("warns about the machine before disconnecting a daemon", async () => {
-  vi.mocked(api.listPersonalAccessTokens).mockResolvedValue([]);
-  vi.mocked(api.listDaemonCredentials).mockResolvedValue([
-    { id: "d-1", daemon_id: "daemon-1", profile: "", device_name: "agent-08", created_at: created, last_used_at: null },
-  ]);
-  vi.mocked(api.revokeDaemonCredential).mockResolvedValue();
-  setup();
+  it("reveals a newly created token inline, copies it, and collapses into a masked row on Done", async () => {
+    const user = userEvent.setup();
+    apiMock.listPersonalAccessTokens
+      .mockResolvedValueOnce([EXISTING_TOKEN])
+      .mockResolvedValueOnce([
+        {
+          id: CREATED_TOKEN.id,
+          name: CREATED_TOKEN.name,
+          token_prefix: CREATED_TOKEN.token_prefix,
+          expires_at: CREATED_TOKEN.expires_at,
+          last_used_at: CREATED_TOKEN.last_used_at,
+          created_at: CREATED_TOKEN.created_at,
+        },
+        EXISTING_TOKEN,
+      ]);
 
-  fireEvent.click(await screen.findByRole("button", { name: "Revoke agent-08" }));
-  const dialog = await screen.findByRole("alertdialog");
-  expect(within(dialog).getByText(enSettings.tokens.revoke_daemon_title)).toBeVisible();
-  expect(within(dialog).getByText(/The daemon on agent-08 disconnects at once/)).toBeVisible();
-  fireEvent.click(within(dialog).getByRole("button", { name: enSettings.tokens.revoke_daemon_confirm }));
-  await waitFor(() => expect(api.revokeDaemonCredential).toHaveBeenCalledWith("d-1"));
-  expect(api.revokePersonalAccessToken).not.toHaveBeenCalled();
-});
+    const { container } = renderWithI18n(<TokensTab />);
+    expect(await screen.findByText("Existing CLI")).toBeInTheDocument();
 
-it("explains what revoking a CLI sign-in token affects", async () => {
-  vi.mocked(api.listPersonalAccessTokens).mockResolvedValue([token("t-2", "CLI (agent-08)", "cli")]);
-  vi.mocked(api.listDaemonCredentials).mockResolvedValue([]);
-  setup();
+    await user.type(screen.getByLabelText(/Token name/i), "Deploy Bot");
+    await user.click(screen.getByRole("button", { name: "Create" }));
 
-  fireEvent.click(await screen.findByRole("button", { name: "Revoke CLI (agent-08)" }));
-  const dialog = await screen.findByRole("alertdialog");
-  expect(within(dialog).getByText(/created automatically when the CLI signed in/)).toBeVisible();
+    // Revealed inline inside the token's own card (no modal dialog).
+    expect(await screen.findByText(CREATED_TOKEN.token)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    const revealedRow = container.querySelector("[data-slot='token-row'][data-revealed='true']");
+    expect(revealedRow).not.toBeNull();
+
+    // Copy token triggers clipboard and success border feedback.
+    await user.click(screen.getByRole("button", { name: "Copy token" }));
+    expect(copyTextMock).toHaveBeenCalledWith(CREATED_TOKEN.token);
+    expect(container.querySelector("[data-slot='token-plaintext']")).toHaveClass("border-success/50");
+
+    // Done stays disabled until the user confirms they stored the token.
+    const doneButton = screen.getByRole("button", { name: "Done" });
+    expect(doneButton).toBeDisabled();
+    await user.click(screen.getByRole("checkbox"));
+    expect(doneButton).toBeEnabled();
+
+    await user.click(doneButton);
+
+    // Inline reveal collapses and the row settles as a masked row with Revoke action.
+    await waitFor(() => {
+      expect(screen.queryByText(CREATED_TOKEN.token)).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("Deploy Bot")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revoke Deploy Bot" })).toBeInTheDocument();
+  });
+
+  it("collapses immediately under reduced motion and removes revoked rows cleanly", async () => {
+    reducedMotion = true;
+    const user = userEvent.setup();
+    apiMock.listPersonalAccessTokens
+      .mockResolvedValueOnce([EXISTING_TOKEN])
+      .mockResolvedValueOnce([]);
+
+    renderWithI18n(<TokensTab />);
+    expect(await screen.findByText("Existing CLI")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Revoke Existing CLI" }));
+    const confirmBtn = await screen.findByRole("button", { name: "Revoke" });
+    await user.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(apiMock.revokePersonalAccessToken).toHaveBeenCalledWith("tok-1");
+      expect(screen.queryByText("Existing CLI")).not.toBeInTheDocument();
+    });
+    const manual = screen.getByRole("heading", { name: "Created by you" }).closest("section")!;
+    expect(within(manual).getByText("No API tokens yet.")).toBeInTheDocument();
+  });
+
+  it("identifies MCP-only tokens accurately and hides them from the API tokens list", async () => {
+    expect(isMcpOnlyToken({ scopes: ["mcp:read"] })).toBe(true);
+    expect(isMcpOnlyToken({ scopes: ["mcp:read", "mcp:write"] })).toBe(true);
+    expect(isMcpOnlyToken({ scopes: ["full"] })).toBe(false);
+    expect(isMcpOnlyToken({ scopes: undefined })).toBe(false);
+    expect(isMcpOnlyToken({ scopes: [] })).toBe(false);
+
+    apiMock.listPersonalAccessTokens.mockResolvedValueOnce([
+      EXISTING_TOKEN,
+      {
+        id: "tok-mcp",
+        name: "Claude Code · Acme",
+        token_prefix: "mul_mcp1",
+        scopes: ["mcp:read", "mcp:write"],
+        workspace_id: "ws-1",
+        expires_at: null,
+        last_used_at: null,
+        created_at: "2026-10-02T00:00:00Z",
+      },
+    ]);
+
+    renderWithI18n(<TokensTab />);
+    expect(await screen.findByText("Existing CLI")).toBeInTheDocument();
+    expect(screen.queryByText("Claude Code · Acme")).not.toBeInTheDocument();
+  });
 });
