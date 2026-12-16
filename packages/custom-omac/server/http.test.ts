@@ -244,6 +244,89 @@ describe("OMAC HTTP bridge", () => {
     });
   });
 
+  it("rejects dispatch while blocking questions or unresolved blocking conflicts remain", async () => {
+    const { config } = await fixture();
+    const { bridge, baseUrl } = await start(config);
+    const blockedBlueprint = {
+      ...createDraftBlueprint("带阻塞项"),
+      openQuestions: [
+        { id: "Q-1", question: "支付方式？", blocking: true, assumption: "", owner: "" },
+        { id: "Q-2", question: "文案语气？", blocking: false, assumption: "正式", owner: "产品" },
+      ],
+      conflicts: [
+        { id: "C-1", term: "订单", conflict: "与术语表冲突", blocking: true, resolution: "" },
+      ],
+    };
+    const blocked = await request(baseUrl, "/api/wish/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blueprint: blockedBlueprint, parentIssueId: "MUL-123" }),
+    });
+    expect(blocked.status).toBe(400);
+    const error = await blocked.json() as { error: string };
+    expect(error.error).toContain("Q-1：支付方式？");
+    expect(error.error).toContain("C-1：订单 冲突尚未填写处理结论");
+    expect(error.error).not.toContain("Q-2");
+    expect((await bridge.store.getState()).contracts).toEqual([]);
+
+    const blockedConflictOnly = await request(baseUrl, "/api/wish/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        blueprint: {
+          ...blockedBlueprint,
+          openQuestions: [],
+        },
+      }),
+    });
+    expect(blockedConflictOnly.status).toBe(400);
+
+    const resolved = await request(baseUrl, "/api/wish/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        blueprint: {
+          ...blockedBlueprint,
+          openQuestions: [
+            { id: "Q-1", question: "支付方式？", blocking: false, assumption: "先支持支付宝", owner: "" },
+            { id: "Q-2", question: "文案语气？", blocking: false, assumption: "正式", owner: "产品" },
+          ],
+          conflicts: [
+            { id: "C-1", term: "订单", conflict: "与术语表冲突", blocking: true, resolution: "采用术语表定义" },
+          ],
+        },
+        parentIssueId: "  MUL-123  ",
+      }),
+    });
+    expect(resolved.status).toBe(200);
+    const result = await resolved.json() as DispatchResult;
+    expect(result.contract.parentIssueId).toBe("MUL-123");
+  });
+
+  it("uses the configured parent Epic when dispatch omits it and lets the request override it", async () => {
+    const { config } = await fixture((value) => { value.multicaParentIssueId = "MUL-456"; });
+    const { baseUrl } = await start(config);
+
+    const configured = await request(baseUrl, "/api/wish/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blueprint: createDraftBlueprint("默认父级 Epic") }),
+    });
+    expect(configured.status).toBe(200);
+    expect((await configured.json() as DispatchResult).contract.parentIssueId).toBe("MUL-456");
+
+    const overridden = await request(baseUrl, "/api/wish/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        blueprint: createDraftBlueprint("覆盖父级 Epic"),
+        parentIssueId: "MUL-789",
+      }),
+    });
+    expect(overridden.status).toBe(200);
+    expect((await overridden.json() as DispatchResult).contract.parentIssueId).toBe("MUL-789");
+  });
+
   it("decodes allowed attachments into .omac with a safe path and rejects disallowed MIME types", async () => {
     const { root, config } = await fixture();
     const { baseUrl } = await start(config);

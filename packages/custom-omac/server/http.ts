@@ -5,6 +5,7 @@ import path from "node:path";
 import { z, ZodError } from "zod";
 import { WebSocketServer, WebSocket } from "ws";
 import {
+  dispatchBlockers,
   finalizeWishPlan,
   parseBlueprint,
   wishPlanRequestSchema,
@@ -42,6 +43,10 @@ const hitlSchema = z.object({
   message: z.string().trim().min(1).max(20_000),
 });
 const refreshSchema = z.object({ contractId: z.string().min(1).optional() });
+const dispatchSchema = z.object({
+  blueprint: z.unknown(),
+  parentIssueId: z.string().trim().max(200).optional(),
+});
 const attachmentSchema = z.object({
   name: z.string().min(1).max(200),
   mimeType: z.string(),
@@ -141,12 +146,14 @@ function contractFromBlueprint(
   blueprint: WishBlueprint,
   store: BridgeStore,
   multica: boolean,
+  parentIssueId?: string,
 ): ContractRecord {
   const id = randomUUID();
   return {
     id,
     version: blueprint.version,
     wish: blueprint.wish,
+    ...(parentIssueId ? { parentIssueId } : {}),
     attachments: blueprint.attachments,
     createdAt: Date.now(),
     contractPath: store.contractPath(id),
@@ -326,16 +333,24 @@ export function createBridgeServer(
       if (pathname === "/api/wish/dispatch") {
         if (req.method !== "POST") throw new HttpError(405, "Method not allowed");
         const body = await readJson(req);
-        const blueprintInput = body && typeof body === "object" && "blueprint" in body
-          ? (body as { blueprint: unknown }).blueprint
-          : body;
+        const wrapped = body !== null
+          && typeof body === "object"
+          && !Array.isArray(body)
+          && "blueprint" in body;
+        const parsedBody = wrapped ? dispatchSchema.parse(body) : undefined;
+        const blueprintInput = parsedBody ? parsedBody.blueprint : body;
         let blueprint: WishBlueprint;
         try {
           blueprint = parseBlueprint(blueprintInput);
         } catch (error) {
           throw new HttpError(400, errorMessage(error));
         }
-        let contract = contractFromBlueprint(blueprint, store, Boolean(multica));
+        const blockers = dispatchBlockers(blueprint);
+        if (blockers.length > 0) {
+          throw new HttpError(400, `仍有阻塞项，不能派发：${blockers.join("；")}`);
+        }
+        const parentIssueId = parsedBody?.parentIssueId || config.multicaParentIssueId;
+        let contract = contractFromBlueprint(blueprint, store, Boolean(multica), parentIssueId);
         await store.saveContract(contract);
         const execution = executor?.dispatch(contract) ?? "not_configured";
         contract = await store.updateContract(contract.id, (current) => ({ ...current, execution }));

@@ -1,3 +1,5 @@
+import { lstat, open, readdir } from "node:fs/promises";
+import path from "node:path";
 import { z } from "zod";
 import {
   applyLocalBlueprintFeedback,
@@ -5,6 +7,7 @@ import {
   createDraftBlueprint,
   diffBlueprintTasks,
   parseBlueprint,
+  type OmacAttachment,
   type WishBlueprint,
   type WishPlanRequest,
 } from "../model.ts";
@@ -12,6 +15,25 @@ import type { BridgeConfig } from "./config.ts";
 
 export const DEFAULT_PLANNER_TIMEOUT_MS = 30_000;
 const MAX_REPAIR_ATTEMPTS = 2;
+const MAX_UPLOAD_CONTEXT_BYTES = 64 * 1024;
+const MAX_DOMAIN_DOC_BYTES = 16 * 1024;
+const MAX_DOMAIN_DOCS = 20;
+const MAX_DOMAIN_CONTEXT_BYTES = 64 * 1024;
+const TEXT_ATTACHMENT_MIME_TYPES = new Set(["text/plain", "text/markdown"]);
+
+export interface AttachmentContext {
+  name: string;
+  path: string;
+  mimeType: string;
+  content: string;
+  truncated: boolean;
+}
+
+export interface DomainDocContext {
+  path: string;
+  content: string;
+  truncated: boolean;
+}
 
 export interface WishPlanDraft {
   blueprint: WishBlueprint;
@@ -34,10 +56,10 @@ export class PlannerError extends Error {
   }
 }
 
-const PLANNER_SYSTEM_PROMPT = `你是 OMAC 交付控制台的任务拆解规划器。根据用户的原始愿望、多轮对话历史、当前任务蓝图和引用材料，把需求拆解为可执行、可验收的任务依赖图（DAG）。
+const PLANNER_SYSTEM_PROMPT = `你是 OMAC 交付控制台的任务拆解规划器。根据用户的原始愿望、多轮对话历史、当前任务蓝图、引用材料、附件正文和仓库领域文档，把需求拆解为可执行、可验收的任务依赖图（DAG），并暴露需要澄清的问题和术语/ADR 冲突。
 
 只输出一个 JSON 对象，不要输出 Markdown 代码块或任何额外文字。JSON 结构必须为：
-{"blueprint":{"version":1,"wish":"原始愿望","attachments":[],"tasks":[{"id":"TASK-1","title":"任务标题","role":"Worker","deps":[],"acceptance":["可验证的验收标准"]}]},"reply":"本轮调整的中文简要说明"}
+{"blueprint":{"version":1,"wish":"原始愿望","attachments":[],"openQuestions":[],"conflicts":[],"tasks":[{"id":"TASK-1","title":"任务标题","role":"Worker","deps":[],"acceptance":["可验证的验收标准"]}]},"reply":"本轮调整的中文简要说明"}
 
 拆解与多轮更新规则：
 1. role 只能是 Planner、Orchestrator、Worker、Reviewer 之一。
@@ -47,9 +69,13 @@ const PLANNER_SYSTEM_PROMPT = `你是 OMAC 交付控制台的任务拆解规划�
 5. 多轮更新以请求中的当前 blueprint 为基线：未受本轮反馈影响的任务保持 ID、标题、角色、依赖和验收标准原样；不要重编号既有任务；新增任务 ID 使用现有最大序号加 1；删除任务时清理其他任务对它的依赖。只有本轮反馈引入新的交付物时才新增任务。
 6. 用户手工编辑过的任务视为权威基线，除非本轮反馈明确要求修改，否则保持不变。
 7. 如果本轮只是提问、澄清或确认，不会改变任务蓝图，则返回与当前 blueprint 等价的任务列表，并在 reply 中说明原因。
-8. wish 使用请求中的原始愿望，attachments 使用请求中的附件列表；不要编造未提供的附件内容。
+8. wish 使用请求中的原始愿望，attachments 使用请求中的附件列表；不要编造未提供的附件内容。kind=repo 的附件只有仓库路径，没有文件内容，不要虚构其内容；kind=upload 的文本/Markdown 附件正文可能出现在 attachmentContents 中。
 9. version 字段由服务端统一维护，可按当前基线版本填写。
-10. reply 使用中文，简明说明本轮新增、修改、删除了哪些任务以及原因。`;
+10. reply 使用中文，简明说明本轮新增、修改、删除了哪些任务以及原因。
+11. openQuestions 记录尚未明确且影响实现或验收的问题，每项为 {"id":"Q-1","question":"问题","blocking":true,"assumption":"默认假设","owner":"拍板人"}。只有在缺少用户决策就无法安全继续时才令 blocking=true；非阻塞问题必须给出可采用的 assumption。openQuestions 为空时返回 []。多轮更新时保留未解决问题的既有 ID；本轮反馈已回答的问题改为 blocking=false 并补充 assumption，或直接移除；新增问题 ID 使用现有最大序号加 1。
+12. conflicts 对照 domainDocs（GLOSSARY.md 与 docs/adr）和需求描述检查术语或架构决策冲突，每项为 {"id":"C-1","term":"术语","conflict":"冲突说明","blocking":true,"resolution":"处理结论"}。没有证据时返回 []，不要编造冲突。blocking=true 且尚未解决的冲突必须让 resolution 保持空字符串；本轮反馈给出处理结论时填写 resolution，或把 blocking 改为 false；已有冲突保留既有 ID，新增冲突 ID 使用现有最大序号加 1。
+13. attachmentContents 是已上传文本/Markdown 附件的有界正文（可能被截断）；truncated=true 时不要猜测被截断部分。没有提供正文的附件不要臆测内容。
+14. domainDocs 是仓库中 GLOSSARY.md 与 docs/adr 的有界摘录，可能为空；仅作为术语和架构决策依据，不要编造未提供的文档内容。`;
 
 const plannerDraftSchema = z.object({
   blueprint: blueprintSchema,
@@ -76,12 +102,105 @@ function plannerEndpoint(baseUrl: string): string {
   return /\/chat\/completions$/i.test(trimmed) ? trimmed : `${trimmed}/chat/completions`;
 }
 
-function plannerUserPayload(input: WishPlanRequest): string {
+function isInsideDirectory(root: string, candidate: string): boolean {
+  const relative = path.relative(root, candidate);
+  return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
+async function readBoundedFile(
+  filePath: string,
+  maxBytes: number,
+): Promise<{ content: string; truncated: boolean } | null> {
+  try {
+    const stat = await lstat(filePath);
+    if (stat.isSymbolicLink() || !stat.isFile()) return null;
+    const handle = await open(filePath, "r");
+    try {
+      const buffer = Buffer.alloc(maxBytes);
+      const { bytesRead } = await handle.read(buffer, 0, maxBytes, 0);
+      return {
+        content: buffer.subarray(0, bytesRead).toString("utf8"),
+        truncated: stat.size > bytesRead,
+      };
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+async function collectAttachmentContents(
+  attachments: OmacAttachment[],
+  config: BridgeConfig,
+): Promise<AttachmentContext[]> {
+  const uploadRoot = path.resolve(config.omacDir, "attachments");
+  const contents: AttachmentContext[] = [];
+  for (const attachment of attachments) {
+    if (attachment.kind !== "upload") continue;
+    if (!TEXT_ATTACHMENT_MIME_TYPES.has(attachment.mimeType)) continue;
+    const resolved = path.resolve(config.workspaceDir, attachment.path);
+    if (!isInsideDirectory(uploadRoot, resolved)) continue;
+    const file = await readBoundedFile(resolved, MAX_UPLOAD_CONTEXT_BYTES);
+    if (!file) continue;
+    contents.push({
+      name: attachment.name,
+      path: attachment.path,
+      mimeType: attachment.mimeType,
+      content: file.content,
+      truncated: file.truncated,
+    });
+  }
+  return contents;
+}
+
+async function collectDomainDocs(config: BridgeConfig): Promise<DomainDocContext[]> {
+  const root = path.resolve(config.workspaceDir);
+  const candidates: string[] = ["GLOSSARY.md"];
+  const adrDir = path.join(root, "docs", "adr");
+  try {
+    const entries = await readdir(adrDir, { withFileTypes: true });
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (candidates.length >= MAX_DOMAIN_DOCS) break;
+      if (entry.isSymbolicLink() || !entry.isFile()) continue;
+      if (!entry.name.toLowerCase().endsWith(".md")) continue;
+      candidates.push(path.posix.join("docs/adr", entry.name));
+    }
+  } catch {
+    // Missing docs/adr is a valid empty context.
+  }
+
+  const docs: DomainDocContext[] = [];
+  let usedBytes = 0;
+  for (const relative of candidates) {
+    if (docs.length >= MAX_DOMAIN_DOCS || usedBytes >= MAX_DOMAIN_CONTEXT_BYTES) break;
+    const remaining = MAX_DOMAIN_CONTEXT_BYTES - usedBytes;
+    const resolved = path.resolve(root, relative);
+    if (!isInsideDirectory(root, resolved)) continue;
+    const file = await readBoundedFile(
+      resolved,
+      Math.min(MAX_DOMAIN_DOC_BYTES, remaining),
+    );
+    if (!file) continue;
+    usedBytes += Buffer.byteLength(file.content, "utf8");
+    docs.push({ path: relative, content: file.content, truncated: file.truncated });
+  }
+  return docs;
+}
+
+async function plannerUserPayload(input: WishPlanRequest, config: BridgeConfig): Promise<string> {
+  const [attachmentContents, domainDocs] = await Promise.all([
+    collectAttachmentContents(input.attachments, config),
+    collectDomainDocs(config),
+  ]);
   return JSON.stringify({
     wish: input.wish,
     feedback: input.feedback ?? null,
     blueprint: input.blueprint,
     attachments: input.attachments,
+    attachmentContents,
+    domainDocs,
     history: input.history,
   });
 }
@@ -106,6 +225,7 @@ export class OpenAiCompatibleWishPlanner implements WishPlanner {
   readonly endpoint: string;
   readonly model: string;
   readonly timeoutMs: number;
+  private readonly config: BridgeConfig;
   private readonly apiKey?: string;
   private readonly fetchImpl: typeof fetch;
 
@@ -113,6 +233,7 @@ export class OpenAiCompatibleWishPlanner implements WishPlanner {
     if (!config.plannerBaseUrl?.trim() || !config.plannerModel?.trim()) {
       throw new Error("Planner is not configured");
     }
+    this.config = config;
     this.endpoint = plannerEndpoint(config.plannerBaseUrl);
     this.model = config.plannerModel.trim();
     this.apiKey = config.plannerApiKey?.trim() || undefined;
@@ -123,7 +244,7 @@ export class OpenAiCompatibleWishPlanner implements WishPlanner {
   async plan(input: WishPlanRequest): Promise<WishPlanDraft> {
     const messages: ChatMessage[] = [
       { role: "system", content: PLANNER_SYSTEM_PROMPT },
-      { role: "user", content: plannerUserPayload(input) },
+      { role: "user", content: await plannerUserPayload(input, this.config) },
     ];
     let lastError = "unknown error";
     for (let attempt = 0; attempt < MAX_REPAIR_ATTEMPTS; attempt += 1) {

@@ -135,6 +135,7 @@ export class MulticaClient {
     contract: ContractRecord,
     task: ContractTask,
     blockedBy: string[] = [],
+    parentIssueId?: string,
   ): Promise<MulticaIssue> {
     const comment = contractComment(contract, task);
     const status = OMAC_STAGES.find((stage) => stage.id === task.stage)?.status ?? "backlog";
@@ -149,6 +150,7 @@ export class MulticaClient {
           status,
           priority: "medium",
           ...(this.config.multicaProjectId ? { project_id: this.config.multicaProjectId } : {}),
+          ...(parentIssueId ? { parent_issue_id: parentIssueId } : {}),
           blocked_by: blockedBy,
         }),
       },
@@ -230,6 +232,11 @@ export class MulticaClient {
     onProgress?: (contract: ContractRecord) => Promise<void>,
   ): Promise<ContractRecord> {
     const contract = structuredClone(input);
+    let parentIssueId: string | undefined;
+    if (contract.parentIssueId) {
+      const parent = await this.getIssue(contract.parentIssueId);
+      parentIssueId = parent.id;
+    }
     const issueIds = new Map<string, string>();
     for (const task of contract.tasks) {
       if (task.issueId) issueIds.set(task.id, task.issueId);
@@ -241,6 +248,7 @@ export class MulticaClient {
           contract,
           task,
           task.deps.map((dep) => issueIds.get(dep)).filter((id): id is string => Boolean(id)),
+          parentIssueId,
         );
         task.issueId = issue.id;
         task.issueIdentifier = issue.identifier;

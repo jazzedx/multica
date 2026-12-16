@@ -61,4 +61,41 @@ describe("BlueprintEditor DAG view", () => {
     expect(screen.queryByRole("button", { name: "选择任务 TASK-1：实现控制台" })).toBeNull();
     expect(screen.getByLabelText("TASK-2 任务标题")).toBeTruthy();
   });
+
+  it("adds, edits and removes open questions and glossary conflicts", () => {
+    const initial = createDraftBlueprint("澄清项");
+    const changes: WishBlueprint[] = [];
+    render(<ControlledEditor initial={initial} onChange={(next) => { changes.push(next); }} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "新增开放问题" }));
+    expect(screen.getByLabelText("Q-1 问题")).toHaveProperty("value", "待确认问题");
+    fireEvent.change(screen.getByLabelText("Q-1 问题"), { target: { value: "支付方式？" } });
+    fireEvent.change(screen.getByLabelText("Q-1 默认假设"), { target: { value: "支付宝" } });
+    fireEvent.change(screen.getByLabelText("Q-1 拍板人"), { target: { value: "产品" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Q-1 阻塞派发" }));
+    expect(changes.at(-1)?.openQuestions[0]).toMatchObject({
+      id: "Q-1",
+      question: "支付方式？",
+      assumption: "支付宝",
+      owner: "产品",
+      blocking: false,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "新增术语冲突" }));
+    fireEvent.change(screen.getByLabelText("C-1 术语"), { target: { value: "订单" } });
+    fireEvent.change(screen.getByLabelText("C-1 冲突描述"), { target: { value: "与 GLOSSARY 冲突" } });
+    fireEvent.change(screen.getByLabelText("C-1 处理结论"), { target: { value: "按术语表" } });
+    expect(changes.at(-1)?.conflicts[0]).toMatchObject({
+      id: "C-1",
+      term: "订单",
+      conflict: "与 GLOSSARY 冲突",
+      resolution: "按术语表",
+      blocking: true,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "删除术语冲突 C-1" }));
+    expect(changes.at(-1)?.conflicts).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "删除开放问题 Q-1" }));
+    expect(changes.at(-1)?.openQuestions).toEqual([]);
+  });
 });

@@ -11,6 +11,7 @@ export interface BridgeConfig {
   multicaWorkspaceSlug?: string;
   multicaWorkspaceId?: string;
   multicaProjectId?: string;
+  multicaParentIssueId?: string;
   multicaTimeoutMs: number;
   allowedOrigins: string[];
   bridgeToken?: string;
@@ -57,6 +58,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
     multicaWorkspaceSlug: optional(env.MULTICA_WORKSPACE_SLUG),
     multicaWorkspaceId: optional(env.MULTICA_WORKSPACE_ID),
     multicaProjectId: optional(env.MULTICA_PROJECT_ID),
+    multicaParentIssueId: optional(env.MULTICA_PARENT_ISSUE_ID),
     multicaTimeoutMs: 8_000,
     allowedOrigins: (env.OMAC_ALLOWED_ORIGINS ?? "")
       .split(",")

@@ -28,6 +28,8 @@ function makeBlueprint(version: number, tasks = baseTasks): WishBlueprint {
     version,
     wish: "实现控制台",
     attachments: [],
+    openQuestions: [],
+    conflicts: [],
     tasks,
   };
 }
@@ -220,5 +222,49 @@ describe("WishStudio multi-turn planning", () => {
         { role: "assistant", content: "已生成初版蓝图" },
       ],
     });
+  });
+
+  it("blocks dispatch on unclear items, unblocks after resolution and sends the parent Epic", async () => {
+    const blockedBlueprint: WishBlueprint = {
+      ...makeBlueprint(1),
+      openQuestions: [
+        { id: "Q-1", question: "支付方式？", blocking: true, assumption: "", owner: "" },
+      ],
+      conflicts: [
+        { id: "C-1", term: "订单", conflict: "与术语表冲突", blocking: true, resolution: "" },
+      ],
+    };
+    const planWish = vi.fn().mockResolvedValue(makeResult(
+      { blueprint: null, wish: "实现控制台", attachments: [], history: [] },
+      blockedBlueprint,
+      "已标出阻塞项",
+    ));
+    const bridge = makeBridge(planWish);
+    render(<WishStudio bridge={bridge} onDispatched={vi.fn()} />);
+
+    submitWish("实现控制台");
+    expect(await screen.findByText(/已标出阻塞项/)).toBeTruthy();
+    expect(screen.getByText("仍有阻塞项，无法派发")).toBeTruthy();
+    expect(screen.getByText("Q-1：支付方式？")).toBeTruthy();
+    expect(screen.getByText("C-1：订单 冲突尚未填写处理结论")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "锁定并真实派发" })).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "锁定并真实派发" }));
+    expect(bridge.dispatch).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("C-1 处理结论"), { target: { value: "采用术语表定义" } });
+    expect(screen.queryByText("C-1：订单 冲突尚未填写处理结论")).toBeNull();
+    expect(screen.getByText("仍有阻塞项，无法派发")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Q-1 阻塞派发" }));
+    expect(screen.queryByText("仍有阻塞项，无法派发")).toBeNull();
+    expect(screen.getByRole("button", { name: "锁定并真实派发" })).toHaveProperty("disabled", false);
+
+    fireEvent.change(screen.getByLabelText("父级 Epic（可选）"), { target: { value: " MUL-123 " } });
+    fireEvent.click(screen.getByRole("button", { name: "锁定并真实派发" }));
+    await vi.waitFor(() => expect(bridge.dispatch).toHaveBeenCalledTimes(1));
+    const [dispatched, parentIssueId] = vi.mocked(bridge.dispatch).mock.calls[0]!;
+    expect(parentIssueId).toBe("MUL-123");
+    expect(dispatched.openQuestions[0]).toMatchObject({ id: "Q-1", blocking: false });
+    expect(dispatched.conflicts[0]).toMatchObject({ id: "C-1", resolution: "采用术语表定义" });
   });
 });

@@ -13,6 +13,8 @@ const blueprint: WishBlueprint = {
   version: 1,
   wish: "实现真实连接",
   attachments: [],
+  openQuestions: [],
+  conflicts: [],
   tasks: [{
     id: "TASK-1",
     title: "实现真实连接",
@@ -111,6 +113,44 @@ describe("OmacBridgeClient HTTP", () => {
       message: "请暂停",
     });
     expect(JSON.parse(String(fetchMock.mock.calls[2]![1]?.body))).toEqual({ contractId: "contract-1" });
+  });
+
+  it("sends an optional parent Epic reference with dispatch", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ contract }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new OmacBridgeClient();
+
+    await expect(client.dispatch(blueprint, "  MUL-123  ")).resolves.toEqual({ contract });
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({
+      blueprint,
+      parentIssueId: "MUL-123",
+    });
+  });
+
+  it("defaults clarification artifacts when an older bridge omits them", async () => {
+    const legacyBlueprint = {
+      version: 1,
+      wish: blueprint.wish,
+      attachments: [],
+      tasks: blueprint.tasks,
+    };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      blueprint: legacyBlueprint,
+      reply: "旧版响应",
+      changes: { added: ["TASK-1"], updated: [], removed: [] },
+      planner: "model",
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new OmacBridgeClient("http://127.0.0.1:4399/");
+
+    const result = await client.planWish({
+      blueprint: null,
+      wish: blueprint.wish,
+      attachments: [],
+      history: [],
+    });
+    expect(result.blueprint.openQuestions).toEqual([]);
+    expect(result.blueprint.conflicts).toEqual([]);
   });
 
   it("posts plan requests and validates the structured plan response", async () => {

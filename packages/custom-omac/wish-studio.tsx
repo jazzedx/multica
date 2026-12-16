@@ -8,6 +8,7 @@ import { Input } from "@multica/ui/components/ui/input";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import type { OmacBridge } from "./bridge-client";
 import {
+  dispatchBlockers,
   parseBlueprint,
   type DispatchResult,
   type OmacAttachment,
@@ -62,6 +63,7 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
   const [fileFilter, setFileFilter] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [parentIssueId, setParentIssueId] = useState("");
   const nextMessageId = useRef(1);
   const uploadInput = useRef<HTMLInputElement>(null);
   const requestSequence = useRef(0);
@@ -77,6 +79,11 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
       ? repoFiles.filter((path) => path.toLocaleLowerCase().includes(query))
       : repoFiles;
   }, [fileFilter, repoFiles]);
+
+  const blockers = useMemo(
+    () => blueprint ? dispatchBlockers(blueprint) : [],
+    [blueprint],
+  );
 
   const appendMessage = (kind: StudioMessage["kind"], text: string) => {
     const id = nextMessageId.current++;
@@ -223,11 +230,16 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
       setDispatchError(`${OMAC_COPY.validationFailed}：${errorText(error)}`);
       return;
     }
+    const blockingItems = dispatchBlockers(validated);
+    if (blockingItems.length > 0) {
+      setDispatchError(`${OMAC_COPY.dispatchBlocked}：${blockingItems.join("；")}`);
+      return;
+    }
 
     setLocked(true);
     setDispatchError(null);
     try {
-      const result = await bridge.dispatch(validated);
+      const result = await bridge.dispatch(validated, parentIssueId.trim() || undefined);
       onDispatched(result);
     } catch (error) {
       setDispatchError(`${OMAC_COPY.dispatchFailed} ${errorText(error)}`);
@@ -405,6 +417,20 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
             ) : null}
             <BlueprintEditor blueprint={blueprint} disabled={busy} onChange={setBlueprint} />
             <div className="sticky bottom-0 mt-4 border-t bg-background pt-4">
+              <label className="mb-3 grid gap-1.5 text-label font-medium">
+                <span>{OMAC_COPY.parentIssueLabel}</span>
+                <Input
+                  aria-label={OMAC_COPY.parentIssueLabel}
+                  value={parentIssueId}
+                  placeholder={OMAC_COPY.parentIssuePlaceholder}
+                  disabled={busy}
+                  onChange={(event) => setParentIssueId(event.target.value)}
+                  aria-describedby="omac-parent-issue-hint"
+                />
+                <span id="omac-parent-issue-hint" className="text-caption font-normal text-muted-foreground">
+                  {OMAC_COPY.parentIssueHint}
+                </span>
+              </label>
               {undoStack.length > 0 ? (
                 <Button
                   type="button"
@@ -417,8 +443,23 @@ export function WishStudio({ bridge, onDispatched }: WishStudioProps) {
                   {OMAC_COPY.undoLastTurn}
                 </Button>
               ) : null}
+              {blockers.length > 0 ? (
+                <div role="alert" className="mb-3 rounded-lg bg-destructive/10 p-3 text-label text-destructive">
+                  <p>{OMAC_COPY.dispatchBlocked}</p>
+                  <p>{OMAC_COPY.dispatchBlockedHint}</p>
+                  <ul className="mt-1 list-disc pl-5">
+                    {blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
+                  </ul>
+                </div>
+              ) : null}
               {dispatchError ? <p role="alert" className="mb-3 whitespace-pre-wrap text-label text-destructive">{dispatchError}</p> : null}
-              <Button type="button" className="w-full" disabled={busy} aria-busy={locked} onClick={() => void dispatch()}>
+              <Button
+                type="button"
+                className="w-full"
+                disabled={busy || blockers.length > 0}
+                aria-busy={locked}
+                onClick={() => void dispatch()}
+              >
                 {locked ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send aria-hidden="true" />}
                 {locked ? OMAC_COPY.dispatching : OMAC_COPY.lockAndDispatch}
               </Button>

@@ -1,5 +1,8 @@
 // @vitest-environment node
 
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createDraftBlueprint, finalizeWishPlan, type WishPlanRequest } from "../model.ts";
 import { loadConfig, type BridgeConfig } from "./config.ts";
@@ -126,6 +129,94 @@ describe("OpenAiCompatibleWishPlanner", () => {
 
     await expect(planner.plan(firstRequest)).rejects.toMatchObject({ code: "invalid_response" });
   });
+
+  it("accepts open questions and conflicts returned by the model", async () => {
+    const draft = createDraftBlueprint("导出能力");
+    const replyPayload = {
+      blueprint: {
+        ...draft,
+        openQuestions: [
+          { id: "Q-1", question: "导出格式？", blocking: true, assumption: "", owner: "" },
+        ],
+        conflicts: [
+          { id: "C-1", term: "导出", conflict: "与 GLOSSARY 不一致", blocking: true, resolution: "" },
+        ],
+      },
+      reply: "发现阻塞问题与冲突",
+    };
+    const fetchMock = vi.fn().mockResolvedValue(completion(JSON.stringify(replyPayload)));
+    const planner = new OpenAiCompatibleWishPlanner(plannerConfig(), fetchMock as unknown as typeof fetch);
+
+    const result = await planner.plan({ ...firstRequest, wish: "导出能力", attachments: [] });
+    expect(result.blueprint.openQuestions).toEqual(replyPayload.blueprint.openQuestions);
+    expect(result.blueprint.conflicts).toEqual(replyPayload.blueprint.conflicts);
+  });
+
+  it("inlines bounded uploaded text attachments and domain docs while keeping repo attachments path-only", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "omac-planner-"));
+    try {
+      const omacDir = path.join(root, ".omac");
+      const attachmentsDir = path.join(omacDir, "attachments");
+      await mkdir(attachmentsDir, { recursive: true });
+      await mkdir(path.join(root, "docs", "adr"), { recursive: true });
+      await writeFile(path.join(attachmentsDir, "uploaded-notes.txt"), "上传的正文内容", "utf8");
+      await writeFile(path.join(attachmentsDir, "uploaded-large.md"), "a".repeat(70 * 1024), "utf8");
+      await writeFile(path.join(root, "secret.txt"), "不应读取的越界内容", "utf8");
+      await writeFile(path.join(root, "src-app.tsx"), "不应读取的仓库文件内容", "utf8");
+      await writeFile(path.join(root, "GLOSSARY.md"), "术语表：交付看台", "utf8");
+      await writeFile(path.join(root, "docs", "adr", "0001-state.md"), "ADR：单一事实来源", "utf8");
+      await writeFile(path.join(root, "docs", "adr", "notes.txt"), "忽略非 Markdown", "utf8");
+
+      const config = plannerConfig({ workspaceDir: root, omacDir });
+      const draft = createDraftBlueprint("读取附件上下文");
+      const fetchMock = vi.fn().mockResolvedValue(
+        completion(JSON.stringify({ blueprint: draft, reply: "已读取上下文" })),
+      );
+      const planner = new OpenAiCompatibleWishPlanner(config, fetchMock as unknown as typeof fetch);
+      const attachments = [
+        { kind: "upload" as const, name: "notes.txt", mimeType: "text/plain", path: ".omac/attachments/uploaded-notes.txt" },
+        { kind: "upload" as const, name: "large.md", mimeType: "text/markdown", path: ".omac/attachments/uploaded-large.md" },
+        { kind: "upload" as const, name: "photo.png", mimeType: "image/png", path: ".omac/attachments/uploaded-notes.txt" },
+        { kind: "upload" as const, name: "escape.txt", mimeType: "text/plain", path: "secret.txt" },
+        { kind: "repo" as const, path: "src-app.tsx" },
+      ];
+
+      await planner.plan({
+        blueprint: null,
+        wish: "读取附件上下文",
+        attachments,
+        history: [],
+      });
+
+      const body = JSON.parse(String(fetchMock.mock.calls[0]![1].body));
+      const userPayload = JSON.parse(body.messages[1].content);
+      expect(userPayload.attachments).toEqual(attachments);
+      expect(userPayload.attachmentContents).toHaveLength(2);
+      expect(userPayload.attachmentContents[0]).toEqual({
+        name: "notes.txt",
+        path: ".omac/attachments/uploaded-notes.txt",
+        mimeType: "text/plain",
+        content: "上传的正文内容",
+        truncated: false,
+      });
+      expect(userPayload.attachmentContents[1]).toMatchObject({ name: "large.md", truncated: true });
+      expect(userPayload.attachmentContents[1].content).toHaveLength(64 * 1024);
+      expect(userPayload.attachmentContents.map((item: { name: string }) => item.name))
+        .not.toContain("photo.png");
+      expect(userPayload.attachmentContents.map((item: { name: string }) => item.name))
+        .not.toContain("escape.txt");
+      expect(userPayload.domainDocs).toEqual([
+        { path: "GLOSSARY.md", content: "术语表：交付看台", truncated: false },
+        { path: "docs/adr/0001-state.md", content: "ADR：单一事实来源", truncated: false },
+      ]);
+      const serialized = body.messages[1].content as string;
+      expect(serialized).not.toContain("不应读取的越界内容");
+      expect(serialized).not.toContain("不应读取的仓库文件内容");
+      expect(serialized).not.toContain("忽略非 Markdown");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("LocalWishPlanner and planner configuration", () => {
@@ -172,11 +263,13 @@ describe("LocalWishPlanner and planner configuration", () => {
       OMAC_PLANNER_API_KEY: "key",
       OMAC_PLANNER_MODEL: "model-a",
       OMAC_PLANNER_TIMEOUT_MS: "45000",
+      MULTICA_PARENT_ISSUE_ID: "MUL-123",
     });
     expect(config.plannerBaseUrl).toBe("http://127.0.0.1:8000/v1");
     expect(config.plannerApiKey).toBe("key");
     expect(config.plannerModel).toBe("model-a");
     expect(config.plannerTimeoutMs).toBe(45_000);
+    expect(config.multicaParentIssueId).toBe("MUL-123");
     expect(() => loadConfig({ OMAC_PLANNER_TIMEOUT_MS: "0" })).toThrow(/OMAC_PLANNER_TIMEOUT_MS/);
   });
 });

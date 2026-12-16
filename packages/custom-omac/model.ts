@@ -43,13 +43,65 @@ export const blueprintTaskSchema = z.object({
 });
 export type BlueprintTask = z.infer<typeof blueprintTaskSchema>;
 
+export const openQuestionSchema = z.object({
+  id: z.string().regex(/^Q-[1-9][0-9]*$/),
+  question: z.string().trim().min(1).max(1000),
+  blocking: z.boolean().default(true),
+  assumption: z.string().trim().max(1000).default(""),
+  owner: z.string().trim().max(120).default(""),
+});
+export type OpenQuestion = z.infer<typeof openQuestionSchema>;
+
+export const glossaryConflictSchema = z.object({
+  id: z.string().regex(/^C-[1-9][0-9]*$/),
+  term: z.string().trim().min(1).max(120),
+  conflict: z.string().trim().min(1).max(1000),
+  blocking: z.boolean().default(true),
+  resolution: z.string().trim().max(1000).default(""),
+});
+export type GlossaryConflict = z.infer<typeof glossaryConflictSchema>;
+
 export const blueprintSchema = z.object({
   version: z.number().int().min(1),
   wish: z.string().trim().min(1).max(20_000),
   attachments: z.array(attachmentSchema).max(30),
+  openQuestions: z.array(openQuestionSchema).max(30).default([]),
+  conflicts: z.array(glossaryConflictSchema).max(30).default([]),
   tasks: z.array(blueprintTaskSchema).min(1).max(100),
 });
 export type WishBlueprint = z.infer<typeof blueprintSchema>;
+
+export function validateBlueprintQuestions(
+  blueprint: Pick<WishBlueprint, "openQuestions" | "conflicts">,
+): string[] {
+  const errors: string[] = [];
+  for (const [label, items] of [
+    ["开放问题", blueprint.openQuestions],
+    ["术语冲突", blueprint.conflicts],
+  ] as const) {
+    const seen = new Set<string>();
+    for (const item of items) {
+      if (seen.has(item.id)) errors.push(`${label} ID 重复：${item.id}`);
+      seen.add(item.id);
+    }
+  }
+  return [...new Set(errors)];
+}
+
+export function dispatchBlockers(
+  blueprint: Pick<WishBlueprint, "openQuestions" | "conflicts">,
+): string[] {
+  const blockers: string[] = [];
+  for (const question of blueprint.openQuestions) {
+    if (question.blocking) blockers.push(`${question.id}：${question.question}`);
+  }
+  for (const conflict of blueprint.conflicts) {
+    if (conflict.blocking && !conflict.resolution.trim()) {
+      blockers.push(`${conflict.id}：${conflict.term} 冲突尚未填写处理结论`);
+    }
+  }
+  return blockers;
+}
 
 export function validateBlueprintTasks(tasks: BlueprintTask[]): string[] {
   const errors: string[] = [];
@@ -140,8 +192,11 @@ export function applyLocalBlueprintFeedback(
 
 export function parseBlueprint(input: unknown): WishBlueprint {
   const blueprint = blueprintSchema.parse(input);
-  const dependencyErrors = validateBlueprintTasks(blueprint.tasks);
-  if (dependencyErrors.length > 0) throw new Error(dependencyErrors.join("；"));
+  const errors = [
+    ...validateBlueprintTasks(blueprint.tasks),
+    ...validateBlueprintQuestions(blueprint),
+  ];
+  if (errors.length > 0) throw new Error(errors.join("；"));
   return blueprint;
 }
 
@@ -164,6 +219,8 @@ export function createDraftBlueprint(
     version: 1,
     wish: wish.trim(),
     attachments,
+    openQuestions: [],
+    conflicts: [],
     tasks: [
       {
         id: "TASK-1",
@@ -205,6 +262,9 @@ export const wishPlanRequestSchema = z.object({
   for (const message of validateBlueprintTasks(value.blueprint.tasks)) {
     ctx.addIssue({ code: "custom", path: ["blueprint", "tasks"], message });
   }
+  for (const message of validateBlueprintQuestions(value.blueprint)) {
+    ctx.addIssue({ code: "custom", path: ["blueprint"], message });
+  }
 });
 export type WishPlanRequest = z.infer<typeof wishPlanRequestSchema>;
 
@@ -222,6 +282,9 @@ export const wishPlanResultSchema = z.object({
 }).superRefine((value, ctx) => {
   for (const message of validateBlueprintTasks(value.blueprint.tasks)) {
     ctx.addIssue({ code: "custom", path: ["blueprint", "tasks"], message });
+  }
+  for (const message of validateBlueprintQuestions(value.blueprint)) {
+    ctx.addIssue({ code: "custom", path: ["blueprint"], message });
   }
 });
 
@@ -262,6 +325,19 @@ export function diffBlueprintTasks(
   return { added, updated, removed };
 }
 
+function sameBlueprintExtras(
+  previous: WishBlueprint | null | undefined,
+  next: WishBlueprint,
+): boolean {
+  return JSON.stringify({
+    openQuestions: previous?.openQuestions ?? [],
+    conflicts: previous?.conflicts ?? [],
+  }) === JSON.stringify({
+    openQuestions: next.openQuestions,
+    conflicts: next.conflicts,
+  });
+}
+
 export function finalizeWishPlan(
   request: WishPlanRequest,
   draft: { blueprint: WishBlueprint; reply: string },
@@ -271,11 +347,14 @@ export function finalizeWishPlan(
     version: 1,
     wish: request.wish,
     attachments: request.attachments,
+    openQuestions: draft.blueprint.openQuestions,
+    conflicts: draft.blueprint.conflicts,
     tasks: draft.blueprint.tasks,
   });
   const previous = request.blueprint;
   const changes = diffBlueprintTasks(previous?.tasks ?? null, validated.tasks);
-  const changed = changes.added.length + changes.updated.length + changes.removed.length > 0;
+  const changed = changes.added.length + changes.updated.length + changes.removed.length > 0
+    || !sameBlueprintExtras(previous, validated);
   const version = previous
     ? changed ? previous.version + 1 : previous.version
     : 1;
@@ -284,6 +363,8 @@ export function finalizeWishPlan(
       version,
       wish: request.wish,
       attachments: request.attachments,
+      openQuestions: validated.openQuestions,
+      conflicts: validated.conflicts,
       tasks: validated.tasks,
     },
     reply: draft.reply,
@@ -329,6 +410,7 @@ export const contractRecordSchema = z.object({
   id: z.string().min(1),
   version: z.number().int().min(1),
   wish: z.string(),
+  parentIssueId: z.string().trim().min(1).max(200).optional(),
   attachments: z.array(attachmentSchema),
   createdAt: z.number(),
   contractPath: z.string(),

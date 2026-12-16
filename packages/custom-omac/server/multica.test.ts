@@ -198,6 +198,46 @@ describe("MulticaClient", () => {
     });
   });
 
+  it("resolves a parent Epic reference to a UUID and sets parent_issue_id on created issues", async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      if (!init?.method) {
+        return jsonResponse({ id: "parent-uuid", identifier: "MUL-123", status: "in_progress", revision: 1 });
+      }
+      if (String(url).endsWith("/comments")) return jsonResponse({ id: "comment-1" });
+      return jsonResponse({ id: "issue-1", identifier: "DEMO-1", status: "todo", revision: 1 });
+    });
+    const client = new MulticaClient(config(), { fetch: fetcher as typeof fetch });
+    const input = { ...contract(), parentIssueId: "MUL-123" };
+
+    const synced = await client.syncContract(input);
+
+    expect(synced.sync).toBe("synced");
+    expect(calls[0]).toMatchObject({ url: "http://multica.test/api/issues/MUL-123" });
+    expect(calls[0]!.init?.method).toBeUndefined();
+    const creates = calls.filter((call) => call.url.endsWith("/api/issues"));
+    expect(creates).toHaveLength(2);
+    for (const create of creates) {
+      const body = JSON.parse(String(create.init?.body));
+      expect(body.parent_issue_id).toBe("parent-uuid");
+    }
+  });
+
+  it("fails synchronization when the parent Epic cannot be resolved", async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      return new Response("issue not found", { status: 404 });
+    });
+    const client = new MulticaClient(config(), { fetch: fetcher as typeof fetch });
+
+    await expect(client.syncContract({ ...contract(), parentIssueId: "MUL-404" }))
+      .rejects.toThrow(/404/);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe("http://multica.test/api/issues/MUL-404");
+  });
+
   it("refuses to report a refresh as synced while any task is unlinked", async () => {
     const fetcher = vi.fn();
     const client = new MulticaClient(config(), { fetch: fetcher as typeof fetch });

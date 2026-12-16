@@ -3,12 +3,15 @@
 import { describe, expect, it } from "vitest";
 import {
   applyLocalBlueprintFeedback,
+  contractRecordSchema,
   createDraftBlueprint,
   diffBlueprintTasks,
+  dispatchBlockers,
   finalizeWishPlan,
   parseBlueprint,
   parseWishPlanResult,
   stageForMulticaStatus,
+  validateBlueprintQuestions,
   validateBlueprintTasks,
   wishPlanRequestSchema,
   type WishBlueprint,
@@ -161,6 +164,133 @@ describe("OMAC blueprint model", () => {
       history: [],
     })).toThrow(/循环/);
     expect(parseBlueprint(draft).tasks).toHaveLength(2);
+  });
+
+  it("blocks dispatch on unresolved blocking questions and conflicts", () => {
+    const draft = createDraftBlueprint("澄清阻塞项");
+    const blueprint = parseBlueprint({
+      ...draft,
+      openQuestions: [
+        { id: "Q-1", question: "支付方式？", blocking: true, assumption: "", owner: "" },
+        { id: "Q-2", question: "文案语气？", blocking: false, assumption: "正式", owner: "产品" },
+      ],
+      conflicts: [
+        { id: "C-1", term: "订单", conflict: "与 GLOSSARY 不一致", blocking: true, resolution: "" },
+        { id: "C-2", term: "队列", conflict: "与 ADR-3 不一致", blocking: true, resolution: "采用 ADR-3 定义" },
+        { id: "C-3", term: "缓存", conflict: "仅提示", blocking: false, resolution: "" },
+      ],
+    });
+
+    expect(dispatchBlockers(blueprint)).toEqual([
+      "Q-1：支付方式？",
+      "C-1：订单 冲突尚未填写处理结论",
+    ]);
+    expect(dispatchBlockers({
+      openQuestions: [
+        { id: "Q-1", question: "已确认", blocking: false, assumption: "", owner: "" },
+      ],
+      conflicts: [
+        { id: "C-1", term: "订单", conflict: "已解决", blocking: true, resolution: "按新术语" },
+      ],
+    })).toEqual([]);
+  });
+
+  it("defaults clarification artifacts and rejects duplicate question or conflict IDs", () => {
+    const draft = createDraftBlueprint("省略字段");
+    const withoutExtras = {
+      version: 1,
+      wish: draft.wish,
+      attachments: [],
+      tasks: draft.tasks,
+    };
+    const parsed = parseBlueprint(withoutExtras);
+    expect(parsed.openQuestions).toEqual([]);
+    expect(parsed.conflicts).toEqual([]);
+
+    const duplicateQuestions = {
+      openQuestions: [
+        { id: "Q-1", question: "第一个", blocking: true, assumption: "", owner: "" },
+        { id: "Q-1", question: "重复", blocking: false, assumption: "", owner: "" },
+      ],
+      conflicts: [],
+    };
+    expect(validateBlueprintQuestions(duplicateQuestions)).toEqual(["开放问题 ID 重复：Q-1"]);
+    expect(() => parseBlueprint({ ...draft, ...duplicateQuestions }))
+      .toThrow(/开放问题 ID 重复：Q-1/);
+    expect(() => parseBlueprint({
+      ...draft,
+      conflicts: [
+        { id: "C-2", term: "A", conflict: "冲突", blocking: true, resolution: "" },
+        { id: "C-2", term: "B", conflict: "重复", blocking: false, resolution: "" },
+      ],
+    })).toThrow(/术语冲突 ID 重复：C-2/);
+  });
+
+  it("bumps the plan version when only clarification artifacts change", () => {
+    const draft = createDraftBlueprint("澄清版本");
+    const first = finalizeWishPlan(
+      {
+        blueprint: null,
+        wish: draft.wish,
+        attachments: [],
+        history: [],
+      },
+      {
+        blueprint: {
+          ...draft,
+          openQuestions: [
+            { id: "Q-1", question: "是否支持导出？", blocking: true, assumption: "", owner: "" },
+          ],
+        },
+        reply: "提出开放问题",
+      },
+      "model",
+    );
+    expect(first.blueprint.version).toBe(1);
+    expect(first.blueprint.openQuestions).toHaveLength(1);
+
+    const second = finalizeWishPlan(
+      {
+        blueprint: first.blueprint,
+        wish: draft.wish,
+        feedback: "暂不支持导出",
+        attachments: [],
+        history: [
+          { role: "user", content: draft.wish },
+          { role: "assistant", content: "提出开放问题" },
+        ],
+      },
+      {
+        blueprint: {
+          ...first.blueprint,
+          openQuestions: [
+            { id: "Q-1", question: "是否支持导出？", blocking: false, assumption: "本期不做", owner: "产品" },
+          ],
+        },
+        reply: "已记录默认假设",
+      },
+      "model",
+    );
+    expect(second.blueprint.version).toBe(2);
+    expect(second.blueprint.openQuestions[0]).toMatchObject({ blocking: false, assumption: "本期不做" });
+    expect(second.changes).toEqual({ added: [], updated: [], removed: [] });
+  });
+
+  it("accepts optional parent Epic references on persisted contracts", () => {
+    const base = {
+      id: "contract-1",
+      version: 1,
+      wish: "挂载 Epic",
+      attachments: [],
+      createdAt: 1,
+      contractPath: "/tmp/contract-1.json",
+      execution: "not_configured" as const,
+      sync: "pending" as const,
+      tasks: [],
+    };
+    expect(contractRecordSchema.parse(base).parentIssueId).toBeUndefined();
+    expect(contractRecordSchema.parse({ ...base, parentIssueId: " MUL-123 " }).parentIssueId)
+      .toBe("MUL-123");
   });
 
   it("maps built-in statuses and custom status categories into execution stages", () => {

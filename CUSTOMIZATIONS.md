@@ -559,7 +559,15 @@ the task blueprint each turn through the bridge's `/api/wish/plan` endpoint,
 using an OpenAI-compatible planner configured by `OMAC_PLANNER_BASE_URL`,
 `OMAC_PLANNER_MODEL`, optional `OMAC_PLANNER_API_KEY` and
 `OMAC_PLANNER_TIMEOUT_MS`; without planner configuration it falls back to a
-clearly labeled deterministic local baseline planner.
+clearly labeled deterministic local baseline planner. Blueprints carry open
+questions and glossary/ADR conflicts; blocking questions or unresolved blocking
+conflicts prevent dispatch in both the console and `/api/wish/dispatch` (HTTP
+400). The planner receives bounded contents of uploaded text/Markdown
+attachments under `.omac/attachments` plus bounded `GLOSSARY.md` and
+`docs/adr/*.md` excerpts; repo-path attachments stay path-only. Child issues
+attach to a parent Epic when the dispatch request supplies `parentIssueId` or
+the bridge sets `MULTICA_PARENT_ISSUE_ID`; the bridge resolves the reference to
+an issue UUID before creating issues with `parent_issue_id`.
 
 Seams in upstream files:
 
