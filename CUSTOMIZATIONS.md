@@ -564,7 +564,9 @@ exists: with Multica credentials plus at least one agent mapping
 starts without spawning a process (`execution=started`, `/api/health` reports
 `executor=true`). Synchronized issues are assigned to the mapped agent
 (`assignee_type=agent`), so Multica's own assignment rule enqueues the first
-unblocked task; tasks with `blocked_by` are created unassigned and assigned in
+unblocked task; the contract comment is posted with `suppress_agent_ids` for
+that agent so it does not start a second run beside the assignment-triggered
+one. Tasks with `blocked_by` are created unassigned and assigned in
 a second write so they stay parked until the blocker wakeup fires. Sync failure
 flips a built-in `started` contract to `execution=failed`. `POST
 /api/multica/refresh` also creates and links missing issues for a contract saved
