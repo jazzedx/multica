@@ -10072,6 +10072,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		agentCustomEnv = task.Agent.CustomEnv
 	}
 	layerCustomEnvAndHermesHome(agentEnv, agentCustomEnv, env.HermesHome, d.logger)
+	// Applied after custom_env so an agent-level setting cannot re-enable
+	// interactive Git credential prompts for a task workdir.
+	disableInteractiveGitCredentials(agentEnv)
 	if !botMode {
 		applyCommitIdentityEnv(agentEnv, task)
 	}
