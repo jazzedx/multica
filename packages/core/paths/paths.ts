@@ -114,7 +114,6 @@ function workspaceScoped(slug: string) {
     // Delivery-control entry (fork). The Work panel links here without
     // importing the custom package; the nav and the route share this path.
     delivery: () => `${ws}/delivery`,
-    omac: () => `${ws}/omac`,
     // Dual-cabin cockpit entry (fork): the business and engineering cabins
     // over the delivery projection and the omac bridge.
     cockpit: () => `${ws}/cockpit`,

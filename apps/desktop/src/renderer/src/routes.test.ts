@@ -31,9 +31,8 @@ describe("appRoutes titles", () => {
     expect(parseTabSubject("/acme/workbench").kind).not.toBe("unknown");
   });
 
-  it("exposes OMAC at the omac path", () => {
-    expect(workspacePaths).toContain("omac");
-    expect(parseTabSubject("/acme/omac").kind).not.toBe("unknown");
+  it("no longer exposes a standalone OMAC route", () => {
+    expect(workspacePaths).not.toContain("omac");
   });
 
   it("exposes the dual-cabin cockpit at the cockpit path", () => {

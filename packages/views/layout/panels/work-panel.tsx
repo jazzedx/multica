@@ -286,12 +286,6 @@ export function WorkPanel() {
                 icon={<span className="size-4" aria-hidden />}
                 className="text-caption"
               />
-              <PanelLink
-                href={p.omac()}
-                label={t(($) => $.nav.omac)}
-                active={isPathWithin(pathname, p.omac())}
-                icon={<Workflow className="size-4" />}
-              />
             </PanelList>
           )}
 

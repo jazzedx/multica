@@ -56,7 +56,6 @@ export type NavLabelKey =
   | "projects"
   | "views"
   | "workbench"
-  | "omac"
   | "cockpit"
   | "autopilots"
   | "agents"
@@ -78,7 +77,6 @@ export type WorkspacePageKey =
   | "projects"
   | "views"
   | "workbench"
-  | "omac"
   | "cockpit"
   | "autopilots"
   | "agents"
@@ -112,7 +110,6 @@ export const WORKSPACE_PAGES: Record<WorkspacePageKey, WorkspacePage> = {
   projects: { segment: "projects", icon: "FolderKanban", navKey: "projects" },
   views: { segment: "views", icon: "Layers", navKey: "views" },
   workbench: { segment: "workbench", icon: "Workflow", navKey: "workbench" },
-  omac: { segment: "omac", icon: "Workflow", navKey: "omac" },
   cockpit: { segment: "cockpit", icon: "Workflow", navKey: "cockpit" },
   autopilots: { segment: "autopilots", icon: "Zap", navKey: "autopilots" },
   agents: { segment: "agents", icon: "Bot", navKey: "agents" },

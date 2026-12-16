@@ -21,6 +21,7 @@ describe("spaceForPath", () => {
     [ws.issueDetail("MUL-1" as IssueRouteRef), "work"],
     [ws.projectDetail("p-1"), "work"],
     [ws.delivery(), "work"],
+    ["/acme/omac", "work"],
     [ws.cockpit(), "cockpit"],
     [ws.overview(), "boards"],
     [ws.agentDetail("a-1"), "team"],

@@ -505,6 +505,11 @@ export function sanitizeTabPath(path: string, savedGroupSlug?: string): string |
   if (segments.length === 1) {
     return `/${firstSegment}/issues${suffix}`;
   }
+  // The retired OMAC entry merged into the cockpit's engineering cabin; old
+  // tabs and deep links land there instead of an unknown route.
+  if (segments.length === 2 && segments[1] === "omac") {
+    return `/${firstSegment}/cockpit?view=engineering`;
+  }
   return path;
 }
 

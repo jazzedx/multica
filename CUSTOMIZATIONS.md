@@ -694,24 +694,25 @@ attach to a parent Epic when the dispatch request supplies `parentIssueId` or
 the bridge sets `MULTICA_PARENT_ISSUE_ID`; the bridge resolves the reference to
 an issue UUID before creating issues with `parent_issue_id`.
 
+The console route `/omac` and its Work-panel entry were retired when the OMAC
+console merged into the cockpit's engineering cabin: the web route and the
+desktop tab path redirect `/omac` to `/cockpit?view=engineering`, and the nav
+link, path builder, page keys, search keywords and locale label are gone. The
+package and its bridge remain because the cockpit imports `OmacWorkspace` and
+the shared bridge state.
+
 Seams in upstream files:
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `apps/web/app/[workspaceSlug]/(dashboard)/omac/page.tsx` | one-line route re-export of `OmacConsolePage` | Low. Thin adapter only. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/omac/page.tsx` | thin redirect to the cockpit engineering cabin for the retired OMAC entry path | Low. Own route. |
 | `apps/web/package.json` | workspace dependency on `@multica/custom-omac` | Low. Dependency registration only. |
 | `Dockerfile.web`, `Dockerfile.web.heap` | copy the custom package manifest during dependency resolution, and accept the `NEXT_PUBLIC_OMAC_BRIDGE_URL` / `NEXT_PUBLIC_OMAC_BRIDGE_TOKEN` build args | Low. Build registration only. |
 | `apps/web/next.config.ts` | `transpilePackages` entry for the custom package | Low. Build registration only. |
 | `apps/web/app/globals.css` | Tailwind `@source` entry for the custom package | Low. Style scanning only. |
-| `packages/core/paths/paths.ts` | `omac()` workspace path builder | Low. Path registration only. |
-| `packages/core/diagnostics/diagnostic-context.ts` | `omac` workspace route pattern | Low. Diagnostic route registration only. |
-| `packages/core/paths/route-icons.ts` | `omac` page key and `nav.omac` label key, reusing the `Workflow` icon | Low. Registry entries only. |
-| `packages/core/paths/spaces.ts` | `omac: "work"` mapping so the Work panel renders on the route | Low. Space mapping only. |
-| `packages/views/search/use-root-model.ts` | `omac` search keywords: `omac`, `oh-my-multica`, `wish`, `blueprint`, `许愿`, `蓝图` | Low. Search aliases only. |
-| `packages/views/layout/panels/work-panel.tsx` | top-level "OMAC" `PanelLink` after the delivery entries, using `isPathWithin` and the `Workflow` icon | Low. Thin nav adapter; no custom logic. |
-| `packages/views/locales/*/layout.json` | `nav.omac` set to "OMAC" in all 9 locales | Low. Locale registration only; parity test enforced. |
-| `packages/views/layout/panels/work-panel.test.tsx` | OMAC sidebar href and active-state regression tests | Low. Test-only. |
-| `apps/desktop/src/renderer/src/routes.tsx`, `apps/desktop/src/renderer/src/routes.test.ts` | `omac` child route renders `OmacConsolePage`; regression test covers the path and its tab subject | Low. Thin route adapter over the custom package. |
+| `packages/core/diagnostics/diagnostic-context.ts` | `omac` workspace route pattern | Low. Diagnostic route registration only; keeps the legacy redirect path bucketable. |
+| `packages/core/paths/spaces.ts` | `omac: "work"` mapping so the legacy redirect stays in the Work shell | Low. Space mapping only. |
+| `apps/desktop/src/renderer/src/stores/tab-store.ts`, `apps/desktop/src/renderer/src/stores/tab-store.test.ts` | normalize the retired `/omac` tab path to `/cockpit?view=engineering`; regression test covers the legacy path | Low. Desktop tab-path normalization only. |
 | `apps/desktop/package.json` | workspace dependency on `@multica/custom-omac` | Low. Dependency registration only. |
 | `apps/desktop/src/renderer/src/globals.css` | Tailwind `@source` entry for the custom package | Low. Style scanning only. |
 

@@ -371,18 +371,19 @@ describe("WorkPanel delivery entries", () => {
 });
 
 describe("WorkPanel OMAC entry", () => {
-  it("offers a top-level OMAC link", () => {
+  it("no longer lists the retired OMAC entry under Work", () => {
     renderPanel("/acme/my-issues", [], [PROJECT]);
 
-    const entry = screen.getByRole("link", { name: "OMAC" });
-    expect(entry).toHaveAttribute("href", "/acme/omac");
-    expect(entry).not.toHaveAttribute("aria-current");
+    expect(screen.queryByRole("link", { name: "OMAC" })).toBeNull();
+    expect(document.querySelector('a[href="/acme/omac"]')).toBeNull();
   });
 
-  it("lights the OMAC entry on its route", () => {
-    renderPanel("/acme/omac", [], [PROJECT]);
+  it("keeps the delivery entries when the OMAC entry is absent", () => {
+    renderPanel("/acme/delivery", [], [PROJECT]);
 
-    expect(screen.getByRole("link", { name: "OMAC" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "交付控制台" })).toHaveAttribute("href", "/acme/delivery");
+    expect(screen.getByRole("link", { name: "概览" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "需求管理" })).toBeTruthy();
   });
 });
 

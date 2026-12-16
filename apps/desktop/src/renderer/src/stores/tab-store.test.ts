@@ -54,6 +54,10 @@ describe("sanitizeTabPath", () => {
     expect(sanitizeTabPath("/acme")).toBe("/acme/issues");
     expect(sanitizeTabPath("/acme?welcome=1")).toBe("/acme/issues?welcome=1");
   });
+
+  it("redirects the retired OMAC path to the cockpit engineering cabin", () => {
+    expect(sanitizeTabPath("/acme/omac")).toBe("/acme/cockpit?view=engineering");
+  });
 });
 
 describe("resourceKeyForUrl", () => {

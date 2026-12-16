@@ -43,6 +43,7 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
   requirements: "work",
   workbench: "work",
   delivery: "work",
+  // Retired OMAC path: the redirect route still resolves inside the Work shell.
   omac: "work",
   // Top-level cockpit menu (custom, MULT-60).
   cockpit: "cockpit",
