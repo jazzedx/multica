@@ -6,6 +6,8 @@ import {
   costUsdOf,
   reportWeek,
   workloadSnapshot,
+  workloadCodeNote,
+  workloadCodeVisible,
   reportedCost,
   metricPeak,
   percentShare,
@@ -268,5 +270,29 @@ describe("workloadSnapshot", () => {
     expect(toWorkloadRow(person({ runs: 5, runs_timed: 2, run_seconds: 90 })).avgRunSeconds).toBe(45);
     expect(toWorkloadRow(person({ runs: 3, runs_timed: 0 })).avgRunSeconds).toBeNull();
     expect(toWorkloadRow(person({ issues_completed: 1 })).active).toBe(true);
+  });
+});
+
+describe("workloadCodeVisible / workloadCodeNote", () => {
+  const withCode = toWorkloadRow(person({ commits: 1 }));
+  const withoutCode = toWorkloadRow(person());
+
+  it("only shows figures when a readable repository reported activity", () => {
+    expect(workloadCodeVisible([withCode], "ok")).toBe(true);
+    expect(workloadCodeVisible([withCode], "partial")).toBe(true);
+    expect(workloadCodeVisible([withCode], "unavailable")).toBe(false);
+    expect(workloadCodeVisible([withCode], "none")).toBe(false);
+    expect(workloadCodeVisible([withCode], undefined)).toBe(false);
+    expect(workloadCodeVisible([withoutCode], "ok")).toBe(false);
+  });
+
+  it("names why an empty code block is empty and stays quiet when it is partial", () => {
+    expect(workloadCodeNote([withCode], "none")).toBe("none");
+    expect(workloadCodeNote([withCode], undefined)).toBe("none");
+    expect(workloadCodeNote([withCode], "unavailable")).toBe("unavailable");
+    expect(workloadCodeNote([withCode], "partial")).toBe("partial");
+    expect(workloadCodeNote([withCode], "ok")).toBeNull();
+    expect(workloadCodeNote([withoutCode], "ok")).toBe("empty");
+    expect(workloadCodeNote([], "ok")).toBe("empty");
   });
 });

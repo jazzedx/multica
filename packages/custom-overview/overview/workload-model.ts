@@ -1,6 +1,7 @@
 import { calendarInZone, shiftCalendarDay } from "@multica/core/calendar";
 import type {
   DashboardWorkload,
+  DashboardWorkloadCodeStatus,
   DashboardWorkloadCost,
   DashboardWorkloadPerson,
   DashboardWorkloadTotals,
@@ -369,6 +370,32 @@ export function metricPeak(rows: readonly WorkloadRow[], key: WorkloadMetricKey)
 export function percentShare(value: number, total: number): number {
   if (total <= 0) return 0;
   return Math.round((value / total) * 100);
+}
+
+/**
+ * Whether the repository code volume has figures worth showing. A workspace
+ * with no connected repository, or one that did not answer, has no number to
+ * show — the note explains which instead of a silent zero.
+ */
+export function workloadCodeVisible(
+  rows: readonly WorkloadRow[],
+  codeStatus: DashboardWorkloadCodeStatus | undefined,
+): boolean {
+  if (codeStatus !== "ok" && codeStatus !== "partial") return false;
+  return rows.some((row) => (row.commits ?? 0) + (row.code_merges ?? 0) + row.codeLines + row.codeRepos > 0);
+}
+
+/** Why the code block has no figures to show, or null when it does. */
+export type WorkloadCodeNote = "none" | "unavailable" | "partial" | "empty";
+
+export function workloadCodeNote(
+  rows: readonly WorkloadRow[],
+  codeStatus: DashboardWorkloadCodeStatus | undefined,
+): WorkloadCodeNote | null {
+  if (codeStatus === "none" || codeStatus === undefined) return "none";
+  if (codeStatus === "unavailable") return "unavailable";
+  if (codeStatus === "partial") return "partial";
+  return workloadCodeVisible(rows, codeStatus) ? null : "empty";
 }
 
 /**

@@ -19,6 +19,7 @@ import { formatTokenCount } from "./usage-model";
 import {
   sortWorkloadRows,
   summarizeWorkload,
+  workloadCodeVisible,
   workloadSnapshot,
   type WorkloadMetricKey,
 } from "./workload-model";
@@ -72,16 +73,9 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
   };
   // Code volume comes from the workspace's connected repositories. A
   // workspace with none, or a code host that did not answer, has no number to
-  // show — the strip says which, instead of the board quietly dropping a column.
-  const codeRead = codeStatus === "ok" || codeStatus === "partial";
-  const codeVisible = codeRead &&
-    rows.some((row) => (row.commits ?? 0) + (row.code_merges ?? 0) + row.codeLines + row.codeRepos > 0);
-
-  const codeNote =
-    codeStatus === "none" ? t(($) => $.wl_code_none)
-      : codeStatus === "unavailable" ? t(($) => $.wl_code_unavailable)
-        : codeStatus === "partial" ? t(($) => $.wl_code_partial)
-          : codeVisible ? "" : t(($) => $.wl_code_empty);
+  // show — the board's summary card says which, instead of the roster quietly
+  // dropping a column.
+  const codeVisible = workloadCodeVisible(rows, codeStatus);
 
   const toggleSort = (key: WorkloadMetricKey) => {
     setSort((prev) => prev.key === key
@@ -169,32 +163,9 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
       </div>
 
       <WorkloadPlot
-        rows={rows} summary={summary} selected={selected}
+        rows={rows} summary={summary} codeStatus={codeStatus} selected={selected}
         onSelect={setSelectedId} onDetails={focusRow}
       />
-
-      {/* Code volume is its own block above the roster: the figures come from
-          the connected repositories, not from task-linked pull requests, so
-          they are read against the summary rather than a single member's row. */}
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-5 gap-y-1 rounded-xl border border-border/60 bg-surface px-4 py-2.5 text-caption">
-        <span className="font-medium text-foreground">{t(($) => $.wl_code_title)}</span>
-        {codeVisible ? (
-          <>
-            <span className="text-muted-foreground">
-              {t(($) => $.wl_commits)} <b className="text-foreground tabular-nums">{summary.commits ?? 0}</b>
-            </span>
-            <span className="text-muted-foreground">
-              {t(($) => $.wl_code_merges)} <b className="text-foreground tabular-nums">{summary.code_merges ?? 0}</b>
-            </span>
-            <span className="text-muted-foreground">
-              {t(($) => $.wl_code)} <b className="text-brand tabular-nums">+{summary.code_additions ?? 0}</b>
-              {" "}
-              <b className="text-foreground tabular-nums">−{summary.code_deletions ?? 0}</b>
-            </span>
-          </>
-        ) : null}
-        <span className="text-muted-foreground">{codeNote}</span>
-      </div>
 
       <WorkloadTrendPanel rows={rows} />
 

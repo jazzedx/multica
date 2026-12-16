@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { NumberFlow } from "@multica/ui/components/ui/number-flow";
-import { ArrowUpRight, Bot, CheckCheck, Coins, Gauge, Layers, Pin, Users, X } from "@multica/ui/icons";
+import { ArrowUpRight, Bot, CheckCheck, Coins, Gauge, GitBranch, Layers, Pin, Users, X } from "@multica/ui/icons";
+import type { DashboardWorkloadCodeStatus } from "@multica/core/types";
 import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { useT, useLocale } from "@multica/views/i18n";
 import { formatTokenCount } from "../usage-model";
@@ -12,6 +13,8 @@ import {
   activeWorkloadRows,
   reportedCost,
   sortWorkloadRows,
+  workloadCodeNote,
+  workloadCodeVisible,
   type WorkloadRow,
   type WorkloadSummary,
 } from "../workload-model";
@@ -163,12 +166,14 @@ function WorkGauges({
 export function WorkloadPlot({
   rows,
   summary,
+  codeStatus,
   selected,
   onSelect,
   onDetails,
 }: {
   rows: WorkloadRow[];
   summary: WorkloadSummary;
+  codeStatus?: DashboardWorkloadCodeStatus;
   selected: WorkloadRow | undefined;
   onSelect: (id: string | null) => void;
   onDetails: (row: WorkloadRow) => void;
@@ -259,6 +264,14 @@ export function WorkloadPlot({
           queued: row.runs_queued,
         })
       : null;
+  const codeVisible = workloadCodeVisible(rows, codeStatus);
+  const codeNoteKey = workloadCodeNote(rows, codeStatus);
+  const codeNote =
+    codeNoteKey === "none" ? t(($) => $.wl_code_none)
+      : codeNoteKey === "unavailable" ? t(($) => $.wl_code_unavailable)
+        : codeNoteKey === "partial" ? t(($) => $.wl_code_partial)
+          : codeNoteKey === "empty" ? t(($) => $.wl_code_empty)
+            : null;
   return (
     <PlotFrame
       title={t(($) => $.viz_work)}
@@ -274,7 +287,7 @@ export function WorkloadPlot({
         ) : null
       }
     >
-      <div className="viz-kpis">
+      <div className="viz-kpis viz-kpis-workload">
         <div className="viz-kpi">
           <span>
             <Users />
@@ -311,6 +324,43 @@ export function WorkloadPlot({
             <small>{hint}</small>
           </button>
         ))}
+        {/* Repository code volume is a workspace total (it comes from connected
+            repositories, not from task-linked pull requests), so it reads as
+            one more headline card rather than a per-member column. */}
+        <div
+          className="viz-kpi viz-kpi-code"
+          style={{ color: colors.blue }}
+          title={codeVisible
+            ? t(($) => $.wl_code_title) + " · "
+              + t(($) => $.wl_commits) + " " + (summary.commits ?? 0) + " · "
+              + t(($) => $.wl_code_merges) + " " + (summary.code_merges ?? 0) + " · "
+              + t(($) => $.wl_code) + " +" + (summary.code_additions ?? 0) + " −" + (summary.code_deletions ?? 0)
+            : codeNote ?? undefined}
+        >
+          <span>
+            <GitBranch />
+            {t(($) => $.wl_code_title)}
+          </span>
+          {codeVisible ? (
+            <>
+              <b className="viz-code-volume">
+                <span>+{(summary.code_additions ?? 0).toLocaleString(locale)}</span>
+                <span>−{(summary.code_deletions ?? 0).toLocaleString(locale)}</span>
+              </b>
+              <small>
+                {t(($) => $.wl_commits)} <b className="font-semibold text-foreground tabular-nums">{summary.commits ?? 0}</b>
+                {" · "}
+                {t(($) => $.wl_code_merges)} <b className="font-semibold text-foreground tabular-nums">{summary.code_merges ?? 0}</b>
+                {codeNote ? " · " + codeNote : null}
+              </small>
+            </>
+          ) : (
+            <>
+              <b>—</b>
+              <small>{codeNote}</small>
+            </>
+          )}
+        </div>
       </div>
       <div className="viz-work-body">
         <div className="viz-work-rings">
