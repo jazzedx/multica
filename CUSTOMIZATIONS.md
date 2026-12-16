@@ -233,13 +233,18 @@ added:
   artifact rules plus spec gaps) are pure selectors.
 - `collab/analysis.tsx` renders inputs/outline on the left, the REQ matrix and
   selected item detail plus the station's gate form and checklist in the
-  middle, and the existing `ChatPanel` on the right. `ChatPanel` gained one
-  optional `messageActions` slot so review comments can offer “采纳并写入
-  PRD / Issue”; adoption reuses `cockpit/requirement-writeback.ts`
-  (`adoptCommentToPrd` / `adoptCommentToIssue`), which already appends
-  idempotently under the managed `## 采纳的批注` section.
-- `collab/requirement-workbench.tsx` resolves the PRD document through
-  `docDetailOptions` and passes the analysis brief, PRD link and write-back
+  middle, and the existing `ChatPanel` on the right. The detail also carries a
+  UED wireframe slot (`UI 交互线框图与 UED 协同稿`) that links the registered
+  UED document when present, otherwise names the step and gate that will
+  produce it. `ChatPanel` gained one optional `messageActions` slot so review
+  comments can offer “采纳并写入 PRD / UED / Issue”; adoption reuses
+  `cockpit/requirement-writeback.ts` (`adoptCommentToPrd` /
+  `adoptCommentToIssue`), which already appends idempotently under the managed
+  `## 采纳的批注` section. Review comments come from `collab/comments.ts`,
+  which hides `/note` state records and gate markers so system notes are not
+  shown as review feedback.
+- `collab/requirement-workbench.tsx` resolves the PRD and UED documents through
+  `docDetailOptions` and passes the analysis brief, links and write-back
   callback into `CollabWorkbench`; no customization logic was added to
   upstream files. Copy lives in `COLLAB_COPY.analysis` (`collab/copy.ts`),
   not i18n.

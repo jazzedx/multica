@@ -163,19 +163,36 @@ export const COLLAB_COPY = {
     detailMapping: "研发映射进度",
     prdLink: "打开关联 PRD 文档",
     prdMissing: "未关联 PRD 文档",
+    prdTrigger: (stepTitle: string, gateTitle: string | null) =>
+      gateTitle
+        ? `「${stepTitle}」在「${gateTitle}」通过后触发，产出并登记 PRD 文档后会显示在这里。`
+        : `「${stepTitle}」产出并登记 PRD 文档后会显示在这里。`,
+    prdTriggerUnlocated: "PRD 文档登记后会显示在这里。",
+    uedTitle: "UI 交互线框图与 UED 协同稿",
+    uedLink: "打开关联 UED 文档",
+    uedMissing: "未关联 UED 文档",
+    uedTrigger: (stepTitle: string, gateTitle: string | null) =>
+      gateTitle
+        ? `「${stepTitle}」在「${gateTitle}」通过后触发，登记 UED 交互稿后会显示在这里。`
+        : `「${stepTitle}」产出并登记 UED 交互稿后会显示在这里。`,
+    uedTriggerUnlocated: "UED 交互稿登记后会显示在这里。",
     gateTitle: "规格与范围门禁",
     checklistTitle: "门禁就绪清单",
     checklistReady: "规格检查未发现缺口",
     reviewTitle: "协同评审",
-    reviewHint: "批注沿用需求项评论；采纳后写入目标文档的「采纳的批注」小节。",
+    reviewHint: "批注沿用需求项评论（不含流程备注）；采纳后写入目标文档的「采纳的批注」小节。",
     adoptToPrd: "采纳并写入 PRD",
+    adoptToUed: "采纳并写入 UED",
     adoptToIssue: "采纳并写入 Issue",
     adopting: "写入中…",
     adoptedPrd: "已写回 PRD",
+    adoptedUed: "已写回 UED",
     adoptedIssue: "已写回需求 Issue",
     adoptUnchanged: "内容已存在于目标文档",
     adoptFailed: "写回失败：",
     adoptNoPrd: "未关联 PRD 文档，只能写入需求 Issue。",
+    adoptNoUed: "未关联 UED 文档，只能写入需求 Issue。",
+    adoptNoDocs: (names: string) => `未关联 ${names} 文档，只能写入需求 Issue。`,
   },
   status: {
     not_started: "未启动",

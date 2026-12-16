@@ -132,6 +132,7 @@ function renderAnalysis(extra: {
   scope?: boolean;
   analysis?: ReturnType<typeof analysisBriefFromSources>;
   prd?: { id: string; title: string; href: string } | null;
+  ued?: { id: string; title: string; href: string } | null;
   onAdoptComment?: () => Promise<"updated" | "unchanged">;
   comments?: { id: string; author: string; at: string | null; text: string }[];
 } = {}) {
@@ -152,6 +153,11 @@ function renderAnalysis(extra: {
       research={RESEARCH}
       analysis={extra.analysis ?? analysisBriefFromSources({ prdContent: SPEC_MARKDOWN })}
       prd={extra.prd === undefined ? { id: "d-prd", title: "采购 PRD", href: "/doc/d-prd" } : extra.prd}
+      ued={
+        extra.ued === undefined
+          ? { id: "d-ued", title: "采购 UED 交互稿", href: "/doc/d-ued" }
+          : extra.ued
+      }
       onAdoptComment={extra.onAdoptComment}
     />,
   );
@@ -171,7 +177,11 @@ describe("AnalysisWorkspace", () => {
     expect(markup).toContain("调研输入与规格大纲");
     expect(markup).toContain("协同评审");
     expect(markup).toContain("采纳并写入 PRD");
+    expect(markup).toContain("采纳并写入 UED");
     expect(markup).toContain("采纳并写入 Issue");
+    expect(markup).toContain("UI 交互线框图与 UED 协同稿");
+    expect(markup).toContain("打开关联 UED 文档");
+    expect(markup).toContain("采购 UED 交互稿");
     expect(markup).toContain("1 个调研痛点未被需求覆盖");
     expect(markup).toContain("黑名单校验建议异步补充规则。");
   });
@@ -181,8 +191,17 @@ describe("AnalysisWorkspace", () => {
     expect(readOnly).not.toContain("采纳并写入");
     const withoutPrd = renderAnalysis({ prd: null, onAdoptComment: async () => "updated" });
     expect(withoutPrd).toContain("采纳并写入 Issue");
+    expect(withoutPrd).not.toContain("采纳并写入 PRD");
     expect(withoutPrd).toContain("未关联 PRD 文档，只能写入需求 Issue。");
     expect(withoutPrd).toContain("未关联 PRD 文档");
+  });
+
+  it("shows the UED wireframe slot timing when the UED is not registered yet", () => {
+    const markup = renderAnalysis({ ued: null });
+    expect(markup).toContain("UI 交互线框图与 UED 协同稿");
+    expect(markup).toContain("未关联 UED 文档");
+    expect(markup).toContain("「交互草案」在「材料确认」通过后触发");
+    expect(markup).not.toContain("采纳并写入 UED");
   });
 
   it("shows an honest empty state when no REQ items are parsed", () => {

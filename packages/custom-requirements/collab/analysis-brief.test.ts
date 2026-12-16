@@ -9,10 +9,11 @@ import {
   specFilterCounts,
   specOutlineCounts,
   specTraceability,
+  triggerPointFor,
 } from "./analysis-brief";
 import { createDefaultFlow } from "./template";
 import { withScopeGate } from "./scope";
-import type { FlowStep } from "./contract";
+import type { FlowConfig, FlowStep } from "./contract";
 import type { ResearchBrief } from "./research-brief";
 
 function step(patch: Partial<FlowStep>): FlowStep {
@@ -68,6 +69,32 @@ describe("isAnalysisStep", () => {
     expect(isAnalysisStep(step({ id: "prd", title: "需求定稿" }))).toBe(true);
     expect(isAnalysisStep(step({ id: "custom", title: "需求分析" }))).toBe(true);
     expect(isAnalysisStep(step({ id: "arch", title: "架构设计" }))).toBe(false);
+  });
+});
+
+describe("triggerPointFor", () => {
+  it("finds the gate that releases PRD 定稿 and UED 设计 in the nine-station flow", () => {
+    const config: FlowConfig = {
+      steps: [
+        step({ id: "station_1", order: 1, title: "需求调研" }),
+        step({ id: "station_2", order: 2, title: "产品分析" }),
+        step({ id: "station_3", order: 3, title: "PRD 定稿" }),
+        step({ id: "station_4", order: 4, title: "UED 设计" }),
+        step({ id: "station_5", order: 5, title: "架构与契约" }),
+      ],
+      gates: [
+        { id: "gate_1", title: "G1 材料确认", summary: "", afterStep: "station_1", unlocks: ["station_2", "station_3", "station_4", "station_5"] },
+        { id: "gate_2", title: "G2 范围确认", summary: "", afterStep: "station_2", unlocks: ["station_3", "station_4", "station_5"] },
+        { id: "gate_3", title: "G3 PRD 确认", summary: "", afterStep: "station_3", unlocks: ["station_4", "station_5"] },
+      ],
+    };
+    expect(triggerPointFor(config, /PRD/i)).toEqual({ stepTitle: "PRD 定稿", gateTitle: "G2 范围确认" });
+    expect(triggerPointFor(config, /UED|交互/i)).toEqual({ stepTitle: "UED 设计", gateTitle: "G3 PRD 确认" });
+    expect(triggerPointFor(config, /架构/)).toEqual({
+      stepTitle: "架构与契约",
+      gateTitle: "G3 PRD 确认",
+    });
+    expect(triggerPointFor(config, /发布复盘/)).toBeNull();
   });
 });
 

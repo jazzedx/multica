@@ -112,16 +112,20 @@ export interface ScopeArtifactReport {
   current: { prd?: StepArtifact; ued?: StepArtifact };
 }
 
-/** The product step's registered documents, split by kind. Only the root issue's own timeline feeds this. */
+/**
+ * The product step's registered documents, split by kind. Only the root
+ * issue's own timeline feeds this. A workflow with no legacy product drafting
+ * step (the nine-station pipeline, where PRD 定稿 and UED 设计 are separate
+ * stations) still reports every registered document by kind.
+ */
 export function scopeArtifacts(
   config: FlowConfig,
   artifacts: readonly StepArtifact[],
 ): ScopeArtifactReport {
   const report: ScopeArtifactReport = { prd: [], ued: [], unknown: [], current: {} };
   const prdStep = prdStepOf(config);
-  if (!prdStep) return report;
   for (const artifact of artifacts) {
-    if (artifact.step !== prdStep.id) continue;
+    if (prdStep && artifact.step !== prdStep.id) continue;
     const kind = artifactKind(artifact);
     if (kind === "prd") {
       report.prd.push(artifact);

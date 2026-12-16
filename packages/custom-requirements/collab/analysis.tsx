@@ -15,6 +15,7 @@ import {
   specFilterCounts,
   specOutlineCounts,
   specTraceability,
+  triggerPointFor,
   type AnalysisBrief,
   type SpecFilter,
   type SpecItem,
@@ -27,7 +28,7 @@ import type { ResearchBrief } from "./research-brief";
 import type { WorkbenchAction, WorkbenchState } from "./workbench-state";
 import type { WorkbenchSnapshot } from "./workbench-types";
 
-export type AnalysisWriteBackTarget = "issue" | "prd";
+export type AnalysisWriteBackTarget = "issue" | "prd" | "ued";
 
 export interface AnalysisWriteBackRequest {
   commentId: string;
@@ -48,6 +49,7 @@ export interface AnalysisWorkspaceProps {
   research: ResearchBrief;
   analysis: AnalysisBrief;
   prd: { id: string; title: string; href: string } | null;
+  ued: { id: string; title: string; href: string } | null;
   onAdoptComment?: (request: AnalysisWriteBackRequest) => Promise<AnalysisWriteBackResult>;
 }
 
@@ -380,9 +382,11 @@ function SpecTable({
 function SpecDetail({
   item,
   prd,
+  prdTiming,
 }: {
   item: SpecItem | null;
   prd: { id: string; title: string; href: string } | null;
+  prdTiming: string;
 }) {
   const copy = COLLAB_COPY.analysis;
   if (!item) {
@@ -461,7 +465,47 @@ function SpecDetail({
           </span>
         </AppLink>
       ) : (
-        <p className="text-caption text-muted-foreground">{copy.prdMissing}</p>
+        <p className="text-caption text-muted-foreground">
+          {copy.prdMissing}
+          {COLLAB_COPY.separator}
+          {prdTiming}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function UedSlot({
+  ued,
+  timing,
+}: {
+  ued: { id: string; title: string; href: string } | null;
+  timing: string;
+}) {
+  const copy = COLLAB_COPY.analysis;
+  return (
+    <section
+      aria-label={copy.uedTitle}
+      className="flex min-w-0 flex-col gap-2 rounded-xl border border-border/60 bg-muted/20 p-4"
+    >
+      <p className="font-heading text-title-sm font-semibold">{copy.uedTitle}</p>
+      {ued ? (
+        <AppLink
+          href={ued.href}
+          className="inline-flex max-w-full items-center gap-1.5 self-start rounded-md text-label text-primary hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+        >
+          <FileText className="size-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 truncate">
+            {copy.uedLink}
+            {COLLAB_COPY.separator}
+            {ued.title}
+          </span>
+        </AppLink>
+      ) : (
+        <div className="flex flex-col gap-1 rounded-lg border border-dashed border-border bg-background/60 px-3 py-4">
+          <p className="text-label font-medium text-foreground">{copy.uedMissing}</p>
+          <p className="break-words text-caption text-muted-foreground">{timing}</p>
+        </div>
       )}
     </section>
   );
@@ -485,6 +529,7 @@ export function AnalysisWorkspace({
   research,
   analysis,
   prd,
+  ued,
   onAdoptComment,
 }: AnalysisWorkspaceProps) {
   const copy = COLLAB_COPY.analysis;
@@ -492,6 +537,15 @@ export function AnalysisWorkspace({
   const [selectedId, setSelectedId] = useState<string | null>(analysis.items[0]?.id ?? null);
   const [adoptingKey, setAdoptingKey] = useState<string | null>(null);
   const [adoptNotice, setAdoptNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+
+  const prdTrigger = useMemo(() => triggerPointFor(state.config, /PRD/i), [state.config]);
+  const uedTrigger = useMemo(() => triggerPointFor(state.config, /UED|交互/i), [state.config]);
+  const prdTiming = prdTrigger
+    ? copy.prdTrigger(prdTrigger.stepTitle, prdTrigger.gateTitle)
+    : copy.prdTriggerUnlocated;
+  const uedTiming = uedTrigger
+    ? copy.uedTrigger(uedTrigger.stepTitle, uedTrigger.gateTitle)
+    : copy.uedTriggerUnlocated;
 
   const selectedStepId = state.selection?.kind === "step" ? state.selection.id : "";
   const gate =
@@ -531,7 +585,9 @@ export function AnalysisWorkspace({
             ? copy.adoptUnchanged
             : target === "prd"
               ? copy.adoptedPrd
-              : copy.adoptedIssue,
+              : target === "ued"
+                ? copy.adoptedUed
+                : copy.adoptedIssue,
       });
     } catch (error) {
       setAdoptNotice({
@@ -543,23 +599,48 @@ export function AnalysisWorkspace({
     }
   };
 
+  const missingDocs = [!prd ? "PRD" : null, !ued ? "UED" : null].filter((name): name is string => Boolean(name));
+  const missingDocsText =
+    missingDocs.length === 0
+      ? null
+      : missingDocs.length === 2
+        ? copy.adoptNoDocs("PRD / UED")
+        : missingDocs[0] === "PRD"
+          ? copy.adoptNoPrd
+          : copy.adoptNoUed;
+
   const messageActions = onAdoptComment
     ? (message: ChatMessage): ReactNode => {
         const busy = adoptingKey !== null;
         const prdBusy = adoptingKey === `prd:${message.id}`;
+        const uedBusy = adoptingKey === `ued:${message.id}`;
         const issueBusy = adoptingKey === `issue:${message.id}`;
         return (
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={busy || !prd}
-              aria-busy={prdBusy}
-              onClick={() => void adopt(message, "prd")}
-            >
-              {prdBusy ? copy.adopting : copy.adoptToPrd}
-            </Button>
+            {prd ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={busy}
+                aria-busy={prdBusy}
+                onClick={() => void adopt(message, "prd")}
+              >
+                {prdBusy ? copy.adopting : copy.adoptToPrd}
+              </Button>
+            ) : null}
+            {ued ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={busy}
+                aria-busy={uedBusy}
+                onClick={() => void adopt(message, "ued")}
+              >
+                {uedBusy ? copy.adopting : copy.adoptToUed}
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="xs"
@@ -570,22 +651,30 @@ export function AnalysisWorkspace({
             >
               {issueBusy ? copy.adopting : copy.adoptToIssue}
             </Button>
-            {!prd ? <span className="text-caption text-muted-foreground">{copy.adoptNoPrd}</span> : null}
+            {missingDocsText ? (
+              <span className="text-caption text-muted-foreground">{missingDocsText}</span>
+            ) : null}
           </div>
         );
       }
     : undefined;
 
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)_340px]">
-      <aside aria-label={copy.inputsRegion} className="flex min-w-0 flex-col gap-4">
+    <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-4 overflow-y-auto lg:grid-cols-[280px_minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)] lg:content-stretch lg:overflow-hidden">
+      <aside
+        aria-label={copy.inputsRegion}
+        className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:overflow-y-auto"
+      >
         <InputsOutlinePanel brief={brief} research={research} items={analysis.items} />
         {analysis.items.length > 0 ? (
           <TraceabilityPanel items={analysis.items} research={research} />
         ) : null}
       </aside>
 
-      <section aria-label={copy.specRegion} className="flex min-w-0 flex-col gap-4">
+      <section
+        aria-label={copy.specRegion}
+        className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:overflow-y-auto"
+      >
         <Card className="min-w-0 gap-4 shadow-none">
           <CardHeader className="gap-3">
             <div className="flex flex-col gap-1">
@@ -611,7 +700,10 @@ export function AnalysisWorkspace({
             ) : (
               <SpecTable items={filtered} selectedId={selected?.id ?? null} onSelect={setSelectedId} />
             )}
-            {analysis.items.length > 0 ? <SpecDetail item={selected} prd={prd} /> : null}
+            {analysis.items.length > 0 ? (
+              <SpecDetail item={selected} prd={prd} prdTiming={prdTiming} />
+            ) : null}
+            <UedSlot ued={ued} timing={uedTiming} />
           </CardContent>
         </Card>
 
@@ -654,7 +746,10 @@ export function AnalysisWorkspace({
         ) : null}
       </section>
 
-      <aside aria-label={copy.reviewRegion} className="flex min-w-0 flex-col gap-3">
+      <aside
+        aria-label={copy.reviewRegion}
+        className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:overflow-hidden"
+      >
         {adoptNotice ? (
           <p
             role={adoptNotice.tone === "error" ? "alert" : "status"}

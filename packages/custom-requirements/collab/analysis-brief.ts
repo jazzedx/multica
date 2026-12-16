@@ -1,4 +1,5 @@
-import type { FlowStep, StepArtifact } from "./contract";
+import { stepsInOrder } from "./config";
+import type { FlowConfig, FlowStep, StepArtifact } from "./contract";
 import type { ResearchBrief, ResearchPainPoint } from "./research-brief";
 import { isPrdStep, scopeApprovalProblems } from "./scope";
 
@@ -48,8 +49,34 @@ export function isAnalysisStep(step: FlowStep): boolean {
   return ANALYSIS_TITLE.test(step.title.trim());
 }
 
-const ITEM_HEADING = /^(#{2,6})\s+(REQ-\d+)[\s:：\-—–.、|｜]*(.*)$/i;
-const ANY_HEADING = /^(#{1,6})\s+(.*)$/;
+export interface StepTriggerPoint {
+  stepTitle: string;
+  /** Title of the nearest gate before the step that unlocks it, when the flow has one. */
+  gateTitle: string | null;
+}
+
+/**
+ * When a step is triggered: the step whose title matches and the gate right
+ * before it that unlocks it. A flow that draws PRD 定稿 and UED 设计 as their
+ * own stations answers which gate releases each one; null when no step matches.
+ */
+export function triggerPointFor(config: FlowConfig, pattern: RegExp): StepTriggerPoint | null {
+  const steps = stepsInOrder(config);
+  const step = steps.find((candidate) => pattern.test(candidate.title.trim()));
+  if (!step) return null;
+  const orderOf = new Map(steps.map((candidate) => [candidate.id, candidate.order]));
+  const preceding = config.gates
+    .filter(
+      (gate) =>
+        gate.unlocks.includes(step.id) && (orderOf.get(gate.afterStep) ?? 0) < step.order,
+    )
+    .sort(
+      (a, b) => (orderOf.get(b.afterStep) ?? 0) - (orderOf.get(a.afterStep) ?? 0),
+    );
+  return { stepTitle: step.title, gateTitle: preceding[0]?.title ?? null };
+}
+
+const ITEM_HEADING = /^(#{2,6})\s+(REQ-\d+)[\s:：\-—–.、|｜]*(.*)$/i;const ANY_HEADING = /^(#{1,6})\s+(.*)$/;
 const BULLET = /^\s*(?:[-*+]|\d+[.)、])\s+(.+)$/;
 const PRIORITY_FIELD = /(?:\*\*)?(?:优先级|priority)(?:\*\*)?\s*[:：]\s*(?:\*\*)?\s*(P[0-2])\b/i;
 const SOURCE_FIELD = /(?:\*\*)?(?:来源痛点|来源|source)(?:\*\*)?\s*[:：]\s*(.+)$/i;

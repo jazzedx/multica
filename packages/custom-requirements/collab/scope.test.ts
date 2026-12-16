@@ -139,6 +139,40 @@ describe("PRD 与 UED 产物", () => {
     expect(report).toMatchObject({ prd: [artifact({ kind: "prd" })], ued: [artifact({ kind: "ued" })] });
   });
 
+  it("没有旧版产品步骤时，按 kind 汇总各工位登记的 PRD 与 UED", () => {
+    const config: FlowConfig = {
+      steps: [
+        {
+          id: "station_1",
+          order: 1,
+          title: "需求调研",
+          summary: "",
+          handler: { kind: "agent", id: "a-research" },
+          role: null,
+          expectedOutputs: [],
+          assistants: [],
+        },
+        {
+          id: "station_3",
+          order: 2,
+          title: "PRD 定稿",
+          summary: "",
+          handler: { kind: "agent", id: "a-prd" },
+          role: null,
+          expectedOutputs: [],
+          assistants: [],
+        },
+      ],
+      gates: [],
+    };
+    const report = scopeArtifacts(config, [
+      artifact({ step: "station_3", kind: "prd", docId: "doc-prd" }),
+      artifact({ step: "station_3", kind: "ued", docId: "doc-ued" }),
+    ]);
+    expect(report.current.prd?.docId).toBe("doc-prd");
+    expect(report.current.ued?.docId).toBe("doc-ued");
+  });
+
   it("无法区分 kind 的产物不算已登记，提示补齐标记", () => {
     const config = flow();
     const problems = scopeApprovalProblems(config, SCOPE_GATE_ID, [artifact({ title: "PRD/UED 合集" })]);

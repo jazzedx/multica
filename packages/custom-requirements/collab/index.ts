@@ -150,6 +150,7 @@ export {
   specFilterCounts,
   specOutlineCounts,
   specTraceability,
+  triggerPointFor,
 } from "./analysis-brief";
 export type {
   AnalysisBrief,
@@ -162,7 +163,9 @@ export type {
   SpecOutlineCounts,
   SpecPriority,
   SpecTraceability,
+  StepTriggerPoint,
 } from "./analysis-brief";
+export { chatMessages } from "./comments";
 export { RequirementWorkbench } from "./requirement-workbench";
 export { buildNetwork, STATUS_META, STATUS_ORDER } from "./network";
 export {

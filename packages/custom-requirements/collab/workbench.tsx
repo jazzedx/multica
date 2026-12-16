@@ -169,6 +169,8 @@ export interface CollabWorkbenchProps {
   analysis?: AnalysisBrief;
   /** The registered PRD document the analysis station links and adopts into. */
   prd?: { id: string; title: string; href: string } | null;
+  /** The registered UED document the analysis station's wireframe slot links. */
+  ued?: { id: string; title: string; href: string } | null;
   /** Writes an adopted review comment into the PRD or the requirement issue. */
   onAdoptComment?: (request: AnalysisWriteBackRequest) => Promise<AnalysisWriteBackResult>;
 }
@@ -199,6 +201,7 @@ export function CollabWorkbench({
   research = EMPTY_RESEARCH_BRIEF,
   analysis = EMPTY_ANALYSIS_BRIEF,
   prd = null,
+  ued = null,
   onAdoptComment,
 }: CollabWorkbenchProps) {
   const reduced = useReducedMotion();
@@ -358,6 +361,7 @@ export function CollabWorkbench({
             research={research}
             analysis={analysis}
             prd={prd}
+            ued={ued}
             onAdoptComment={onAdoptComment}
           />
         )

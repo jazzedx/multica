@@ -30,6 +30,7 @@ import { projectCollabGraph } from "./projection";
 import { researchBriefFromDescription, type ResearchBrief } from "./research-brief";
 import { analysisBriefFromSources } from "./analysis-brief";
 import { scopeArtifacts } from "./scope";
+import { chatMessages } from "./comments";
 import { adoptCommentToIssue, adoptCommentToPrd } from "../cockpit/requirement-writeback";
 import type { AnalysisWriteBackRequest } from "./analysis";
 import {
@@ -40,7 +41,6 @@ import {
   workflowPosition,
 } from "./workflow";
 import type { SquadHandoffFact } from "../dispatch/facts";
-import type { ChatMessage } from "./panels";
 import { CollabWorkbench } from "./workbench";
 import { primaryActionFor } from "./workbench-actions";
 import {
@@ -63,9 +63,6 @@ interface ChildIssueRow {
 }
 
 /** What a person reads of a comment: its text, without the machine markers. */
-const MARKER_COMMENT = /<!--[\s\S]*?-->/g;
-/** The platform's own note prefix: a note is stored like any comment and never starts a run. */
-const NOTE = "/note";
 const NO_HANDOFFS: readonly SquadHandoffFact[] = [];
 
 const EMPTY_FACTS: RunFacts = {
@@ -76,24 +73,6 @@ const EMPTY_FACTS: RunFacts = {
   returns: [],
   artifacts: [],
 };
-
-/** What a person reads of a comment: its text, without the machine markers. */
-function chatMessages(timeline: readonly TimelineEntry[]): ChatMessage[] {
-  const messages: ChatMessage[] = [];
-  for (const entry of timeline) {
-    if (entry.type !== "comment") continue;
-    const text = (entry.content ?? "").replace(MARKER_COMMENT, "").replace(NOTE, "").trim();
-    if (!text) continue;
-    messages.push({
-      id: entry.id,
-      author:
-        entry.actor_name ?? (entry.actor_type === "agent" ? COLLAB_COPY.network.agent : COLLAB_COPY.inputs.unknown),
-      at: entry.created_at.slice(11, 16),
-      text,
-    });
-  }
-  return messages.slice(-30);
-}
 
 /** The workflow's squad handlers, before the roster is known. */
 function workflowSquadIds(workflow: { steps: { handler: { type: string; id?: string } }[] } | null): string[] {
@@ -483,13 +462,30 @@ function WorkbenchSession({
     prdArtifact && prdDocId && prdHref
       ? { id: prdDocId, title: prdDoc.data?.title || prdArtifact.title, href: prdHref }
       : null;
+  const uedArtifact = useMemo(() => {
+    const report = scopeArtifacts(state.config, snapshot.facts.artifacts);
+    return report.current.ued ?? null;
+  }, [state.config, snapshot.facts.artifacts]);
+  const uedDocId = uedArtifact?.docId ?? "";
+  const uedDoc = useQuery({
+    ...docDetailOptions(wsId, uedDocId),
+    enabled: Boolean(uedDocId),
+  });
+  const uedHref = uedDocId ? docHref(uedDocId) : null;
+  const ued =
+    uedArtifact && uedDocId && uedHref
+      ? { id: uedDocId, title: uedDoc.data?.title || uedArtifact.title, href: uedHref }
+      : null;
   const updateIssue = useUpdateIssue();
   const updateDoc = useUpdateDoc();
   const adoptComment = useCallback(
     async ({ content, target }: AnalysisWriteBackRequest) => {
-      if (target === "prd") {
-        if (!prdDocId) throw new Error(COLLAB_COPY.analysis.adoptNoPrd);
-        return adoptCommentToPrd(prdDocId, content, {
+      if (target === "prd" || target === "ued") {
+        const docId = target === "prd" ? prdDocId : uedDocId;
+        if (!docId) {
+          throw new Error(target === "prd" ? COLLAB_COPY.analysis.adoptNoPrd : COLLAB_COPY.analysis.adoptNoUed);
+        }
+        return adoptCommentToPrd(docId, content, {
           getDoc: (id) => api.getDoc(id),
           updateDoc: (id, data) => updateDoc.mutateAsync({ id, ...data }),
         });
@@ -499,7 +495,7 @@ function WorkbenchSession({
         updateIssue: (id, data) => updateIssue.mutateAsync({ id, ...data }),
       });
     },
-    [issueId, prdDocId, updateDoc, updateIssue],
+    [issueId, prdDocId, uedDocId, updateDoc, updateIssue],
   );
   const actionableStepId = useMemo(
     () =>
@@ -676,6 +672,7 @@ function WorkbenchSession({
         research={research}
         analysis={analysis}
         prd={prd}
+        ued={ued}
         onAdoptComment={adoptComment}
         source={`${COLLAB_COPY.workflow.source}${COLLAB_COPY.separator}${workflowName}${COLLAB_COPY.dot}${workflowId}`}
       />
