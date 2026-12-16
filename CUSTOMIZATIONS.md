@@ -512,12 +512,18 @@ Seams in upstream files:
 
 ## packages/custom-delivery-control (CUST-12, oh-my-multica delivery control)
 
-A read-only, high-fidelity delivery-control surface matching the requirements
-tab mockup. The custom package owns the four-phase status track, the
-three-step overview flow, the grouped requirement table, the chat-menu jump
-affordance, static demonstration model, Chinese copy and tests. It does not
-write workflow state or call the backend. Multica remains the agent runtime;
-the outer delivery workflow stays deterministic.
+A delivery-control surface matching the requirements tab mockup. The custom
+package owns the four-phase status track, the three-step overview flow, the
+grouped requirement table, Chinese copy and tests. The requirements table is
+backed by workspace issues carrying the seeded `需求` label
+(`@multica/core` API + TanStack Query), grouped from issue status/category;
+loading, error and empty states are explicit. `新建需求` opens a fresh Mika chat
+with a requirement-conversation draft (reusing an existing Mika or bootstrapping
+her on the default online runtime), and rows link to the requirement workbench.
+The chat/CLI path creates the real requirement issue; this page only reads
+requirements and starts the conversation — it does not write workflow state
+itself. Multica remains the agent runtime; the outer delivery workflow stays
+deterministic.
 
 Seams in upstream files:
 

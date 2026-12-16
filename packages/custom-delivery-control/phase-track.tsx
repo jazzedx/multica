@@ -1,7 +1,7 @@
 "use client";
 
 import { Archive, Check, Code2, Rocket, type IconComponent } from "@multica/ui/icons";
-import { DELIVERY_PHASES, type PhaseIcon } from "./model";
+import type { DeliveryPhase, PhaseIcon } from "./model";
 
 const PHASE_ICONS: Record<PhaseIcon, IconComponent> = {
   check: Check,
@@ -10,14 +10,14 @@ const PHASE_ICONS: Record<PhaseIcon, IconComponent> = {
   report: Archive,
 };
 
-/** Four-phase status track shared by both console tabs (static sample data). */
-export function PhaseTrack() {
+/** Four-phase status track shared by both console tabs. */
+export function PhaseTrack({ phases }: { phases: readonly DeliveryPhase[] }) {
   return (
     <section
       aria-label="端到端交付流程"
       className="grid grid-cols-4 rounded-[14px] border border-[#1b2a3a] bg-[#080e16] px-3 py-2.5"
     >
-      {DELIVERY_PHASES.map((phase, index) => {
+      {phases.map((phase, index) => {
         const Icon = PHASE_ICONS[phase.icon];
         return (
           <div
@@ -44,7 +44,7 @@ export function PhaseTrack() {
             <span className="ml-auto font-mono text-[12px]" style={{ color: phase.color }}>
               {phase.count}
             </span>
-            {index < DELIVERY_PHASES.length - 1 ? (
+            {index < phases.length - 1 ? (
               <span className="absolute -right-1 top-1/2 h-px w-2 -translate-y-1/2 bg-[#334e63]" />
             ) : null}
           </div>

@@ -15,10 +15,13 @@
     "./copy": "./copy.ts"
   },
   "dependencies": {
+    "@multica/core": "workspace:*",
+    "@multica/custom-requirements": "workspace:*",
     "@multica/ui": "workspace:*",
     "@multica/views": "workspace:*"
   },
   "peerDependencies": {
+    "@tanstack/react-query": "catalog:",
     "react": "catalog:"
   },
   "devDependencies": {

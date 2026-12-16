@@ -978,12 +978,21 @@ importers:
 
   packages/custom-delivery-control:
     dependencies:
+      '@multica/core':
+        specifier: workspace:*
+        version: link:../core
+      '@multica/custom-requirements':
+        specifier: workspace:*
+        version: link:../custom-requirements
       '@multica/ui':
         specifier: workspace:*
         version: link:../ui
       '@multica/views':
         specifier: workspace:*
         version: link:../views
+      '@tanstack/react-query':
+        specifier: 'catalog:'
+        version: 5.96.2(react@19.2.3)
       react:
         specifier: 'catalog:'
         version: 19.2.3
