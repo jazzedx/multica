@@ -25,7 +25,6 @@ import {
 import { WorkloadCosts, useCutoff, useWorkloadDetails } from "./workload-details";
 import { WorkloadPlot } from "./visual/workload-plot";
 import { WorkloadTrendPanel } from "./workload-trend";
-import { WorkloadWorkItems } from "./workload-work-items";
 import { WeeklyReportDialog } from "./weekly-report-dialog";
 
 const RANGES = [7, 30, 90] as const;
@@ -56,8 +55,8 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
   const workload = useQuery(dashboardWorkloadOptions(scope, days, today));
   const snapshot = useMemo(() => workload.data
     ? workloadSnapshot(workload.data, "", t(($) => $.wl_unknown))
-    : { rows: [], summary: summarizeWorkload([]) }, [workload.data, t]);
-  const { rows, summary } = snapshot;
+    : { rows: [], summary: summarizeWorkload([]), codeStatus: "none" as const }, [workload.data, t]);
+  const { rows, summary, codeStatus } = snapshot;
   const details = useWorkloadDetails(snapshot);
   const cutoff = useCutoff(workload.data?.to, calendar.timeZone);
   const sorted = useMemo(() => sortWorkloadRows(rows, sort.key, sort.direction), [rows, sort]);
@@ -71,7 +70,18 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
     node.focus({preventScroll:true});
     node.scrollIntoView({block:"center",inline:"nearest",behavior:reduce?"instant":"smooth"});
   };
-  const codeVisible = rows.some((row) => row.displayLines > 0);
+  // Code volume comes from the workspace's connected repositories. A
+  // workspace with none, or a code host that did not answer, has no number to
+  // show — the strip says which, instead of the board quietly dropping a column.
+  const codeRead = codeStatus === "ok" || codeStatus === "partial";
+  const codeVisible = codeRead &&
+    rows.some((row) => (row.commits ?? 0) + (row.code_merges ?? 0) + row.codeLines + row.codeRepos > 0);
+
+  const codeNote =
+    codeStatus === "none" ? t(($) => $.wl_code_none)
+      : codeStatus === "unavailable" ? t(($) => $.wl_code_unavailable)
+        : codeStatus === "partial" ? t(($) => $.wl_code_partial)
+          : codeVisible ? "" : t(($) => $.wl_code_empty);
 
   const toggleSort = (key: WorkloadMetricKey) => {
     setSort((prev) => prev.key === key
@@ -116,7 +126,12 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
     { key: "comments", label: t(($) => $.wl_comments), numeric: true },
     { key: "runs", label: t(($) => $.wl_runs), numeric: true },
     { key: "tokens", label: t(($) => $.wl_tokens), numeric: true },
-    ...(codeVisible ? [{ key: "displayLines" as WorkloadMetricKey, label: t(($) => $.wl_code), numeric: true }] : []),
+    ...(codeVisible ? [
+      { key: "commits" as WorkloadMetricKey, label: t(($) => $.wl_commits), numeric: true },
+      { key: "code_merges" as WorkloadMetricKey, label: t(($) => $.wl_code_merges), numeric: true },
+      { key: "codeLines" as WorkloadMetricKey, label: t(($) => $.wl_code), numeric: true },
+      { key: "codeRepos" as WorkloadMetricKey, label: t(($) => $.wl_code_repos), numeric: true },
+    ] : []),
   ];
 
   return (
@@ -158,14 +173,30 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
         onSelect={setSelectedId} onDetails={focusRow}
       />
 
-      {/* Two panels, one row: how each person's open backlog moved while they
-          produced, and which tasks are behind their counts. The boards' own
-          column decides — a viewport breakpoint would already say "wide" while
-          an expanded sidebar or a split window takes the room these need. */}
-      <div className="grid min-w-0 grid-cols-1 gap-3 @4xl/workload:grid-cols-2">
-        <WorkloadTrendPanel rows={rows} />
-        <WorkloadWorkItems rows={rows} />
+      {/* Code volume is its own block above the roster: the figures come from
+          the connected repositories, not from task-linked pull requests, so
+          they are read against the summary rather than a single member's row. */}
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-5 gap-y-1 rounded-xl border border-border/60 bg-surface px-4 py-2.5 text-caption">
+        <span className="font-medium text-foreground">{t(($) => $.wl_code_title)}</span>
+        {codeVisible ? (
+          <>
+            <span className="text-muted-foreground">
+              {t(($) => $.wl_commits)} <b className="text-foreground tabular-nums">{summary.commits ?? 0}</b>
+            </span>
+            <span className="text-muted-foreground">
+              {t(($) => $.wl_code_merges)} <b className="text-foreground tabular-nums">{summary.code_merges ?? 0}</b>
+            </span>
+            <span className="text-muted-foreground">
+              {t(($) => $.wl_code)} <b className="text-brand tabular-nums">+{summary.code_additions ?? 0}</b>
+              {" "}
+              <b className="text-foreground tabular-nums">−{summary.code_deletions ?? 0}</b>
+            </span>
+          </>
+        ) : null}
+        <span className="text-muted-foreground">{codeNote}</span>
       </div>
+
+      <WorkloadTrendPanel rows={rows} />
 
       <WorkloadCosts details={details} onProject={setProjectId} />
 
@@ -251,11 +282,19 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
                   </td>
                   <td className="px-2 py-2.5 text-right tabular-nums">{formatTokenCount(row.tokens)}</td>
                   {codeVisible ? (
-                    <td className="px-2 py-2.5 text-right tabular-nums">
-                      {row.displayLines > 0
-                        ? `+${row.displayLines}`
-                        : "—"}
-                    </td>
+                    <>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{(row.commits ?? 0) || "—"}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{(row.code_merges ?? 0) || "—"}</td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">
+                        {row.codeLines > 0 ? (
+                          <span>
+                            <span className="text-brand">+{row.code_additions ?? 0}</span>{" "}
+                            <span className="text-muted-foreground">−{row.code_deletions ?? 0}</span>
+                          </span>
+                        ) : "—"}
+                      </td>
+                      <td className="px-2 py-2.5 text-right tabular-nums">{row.codeRepos || "—"}</td>
+                    </>
                   ) : null}
                 </tr>
               ))}

@@ -1,135 +1,204 @@
 "use client";
 
-import { useMemo } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
+import { useState, type PointerEvent } from "react";
+import { curveMonotoneX, line } from "d3-shape";
 import { Activity } from "@multica/ui/icons";
 import { useT } from "@multica/views/i18n";
-import { workloadTrendChart, type WorkloadRow } from "./workload-model";
+import { PlotFrame, usePlotSize } from "./visual/plot-frame";
+import { workloadTrendChart, type WorkloadRow, type WorkloadTrendChart } from "./workload-model";
 
-/**
- * The workspace's open backlog, one line per member, each in its own identity
- * hue. A rising line means work is arriving faster than it is closing; the
- * daily spacing lets a reader see a single person's shape rather than only
- * today's total.
- *
- * Drawn as a plain SVG because the plot here is a handful of polylines: the
- * board already carries a full interactive plot, and a second chart library
- * would be weight for nothing. Hovering a day focuses that column.
- */
-function TrendChart({ chart }: { chart: ReturnType<typeof workloadTrendChart> }) {
-  const width = 640;
-  const height = 200;
-  const padding = { top: 8, right: 8, bottom: 22, left: 30 };
-  const inner = {
-    width: width - padding.left - padding.right,
-    height: height - padding.top - padding.bottom,
+const LEFT = 34;
+const RIGHT = 14;
+const TOP = 14;
+const BOTTOM = 24;
+
+/** A count axis reads in round steps, so the ceiling is never 37 or 61. */
+function axisPeak(peak: number): number {
+  if (!Number.isFinite(peak) || peak <= 0) return 1;
+  const magnitude = 10 ** Math.floor(Math.log10(peak));
+  for (const step of [1, 2, 2.5, 5, 10]) {
+    const candidate = step * magnitude;
+    if (candidate >= peak) return candidate;
+  }
+  return 10 * magnitude;
+}
+
+function TrendPlot({ chart }: { chart: WorkloadTrendChart }) {
+  const { t } = useT("overview");
+  const { ref, width, height } = usePlotSize();
+  const [hovered, setHovered] = useState<number | null>(null);
+  const count = chart.data.length;
+  const plotWidth = Math.max(0, width - LEFT - RIGHT);
+  const base = Math.max(40, height - BOTTOM);
+  const ceiling = axisPeak(chart.peak);
+  const xOf = (index: number) =>
+    count <= 1 ? LEFT + plotWidth / 2 : LEFT + (index / (count - 1)) * plotWidth;
+  const yOf = (value: number) => base - (Math.max(0, value) / ceiling) * (base - TOP);
+  const rows = chart.data.map((day, index) => ({
+    date: String(day.date ?? ""),
+    x: xOf(index),
+    values: chart.series.map((series) => ({
+      series,
+      value: Number(day[series.id] ?? 0),
+    })),
+  }));
+  const point = hovered === null ? null : rows[hovered];
+  const tipWidth = 168;
+  const tipX = point ? Math.min(Math.max(point.x - tipWidth / 2, 0), Math.max(0, width - tipWidth)) : 0;
+  const position = (event: PointerEvent<HTMLDivElement>) => {
+    if (!count) return 0;
+    if (count <= 1) return 0;
+    const box = event.currentTarget.getBoundingClientRect();
+    const ratio = (event.clientX - box.left - LEFT) / Math.max(1, plotWidth);
+    return Math.min(count - 1, Math.max(0, Math.round(ratio * (count - 1))));
   };
   return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
+    <div
+      ref={ref}
+      className="viz-trend-plot"
       role="img"
-      className="h-auto w-full overflow-visible"
-      preserveAspectRatio="none"
+      aria-label={`${t(($) => $.wl_trend_title)} · ${t(($) => $.wl_trend_note)}`}
+      onPointerMove={(event) => {
+        if (event.pointerType === "touch") return;
+        setHovered(position(event));
+      }}
+      onPointerLeave={() => setHovered(null)}
     >
-      {[0, 0.5, 1].map((fraction) => {
-        const y = padding.top + inner.height * fraction;
-        const label = Math.round(chart.peak * (1 - fraction));
-        return (
-          <g key={fraction}>
+      {width > 0 && height > 0 ? (
+        <svg width={width} height={height} aria-hidden="true">
+          {[0, 0.5, 1].map((fraction) => {
+            const y = base - (base - TOP) * fraction;
+            return (
+              <g key={fraction}>
+                <line
+                  x1={LEFT}
+                  x2={width - RIGHT}
+                  y1={y}
+                  y2={y}
+                  stroke="var(--viz-line)"
+                  strokeDasharray={fraction ? "3 5" : undefined}
+                />
+                <text x={LEFT - 10} y={y} dy=".32em" textAnchor="end" fill="var(--viz-muted)">
+                  {Math.round(ceiling * fraction)}
+                </text>
+              </g>
+            );
+          })}
+          {rows.length > 0 && (
+            <>
+              <text x={LEFT} y={height - 6} textAnchor="start" fill="var(--viz-muted)">
+                {rows[0]!.date.slice(5)}
+              </text>
+              <text x={width - RIGHT} y={height - 6} textAnchor="end" fill="var(--viz-muted)">
+                {rows[rows.length - 1]!.date.slice(5)}
+              </text>
+            </>
+          )}
+          {point && (
             <line
-              x1={padding.left} x2={padding.left + inner.width} y1={y} y2={y}
-              stroke="var(--chart-grid, var(--border))" strokeWidth={1} strokeDasharray="3 4"
+              x1={point.x}
+              x2={point.x}
+              y1={TOP - 4}
+              y2={base}
+              stroke="var(--viz-ink)"
+              strokeOpacity=".28"
+              strokeDasharray="3 3"
             />
-            <text
-              x={padding.left - 6} y={y + 3} textAnchor="end"
-              className="fill-muted-foreground" fontSize={10}
-            >
-              {label}
-            </text>
-          </g>
-        );
-      })}
-      {chart.series.map((series) => {
-        const points = chart.data.map((day, index) => {
-          const x = padding.left + (chart.data.length <= 1
-            ? inner.width / 2
-            : (index / (chart.data.length - 1)) * inner.width);
-          const value = Number(day[series.id] ?? 0);
-          const y = padding.top + inner.height * (chart.peak > 0 ? 1 - value / chart.peak : 1);
-          return `${x},${y}`;
-        });
-        return (
-          <polyline
-            key={series.id}
-            points={points.join(" ")}
-            fill="none"
-            stroke={series.color}
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke"
-          />
-        );
-      })}
-      {chart.data.length > 0 ? (
-        <>
-          <text
-            x={padding.left} y={height - 4} textAnchor="start"
-            className="fill-muted-foreground" fontSize={10}
-          >
-            {String(chart.data[0]?.date ?? "").slice(5)}
-          </text>
-          <text
-            x={padding.left + inner.width} y={height - 4} textAnchor="end"
-            className="fill-muted-foreground" fontSize={10}
-          >
-            {String(chart.data[chart.data.length - 1]?.date ?? "").slice(5)}
-          </text>
-        </>
+          )}
+          {chart.series.map((series) => {
+            const d =
+              line<{ x: number; y: number }>()
+                .x((sample) => sample.x)
+                .y((sample) => sample.y)
+                .curve(curveMonotoneX)(
+                rows.map((row) => ({
+                  x: row.x,
+                  y: yOf(row.values.find((item) => item.series.id === series.id)?.value ?? 0),
+                })),
+              ) ?? "";
+            return (
+              <path
+                key={series.id}
+                d={d}
+                fill="none"
+                stroke={series.color}
+                strokeWidth={2.2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            );
+          })}
+          {point &&
+            point.values.map(({ series, value }) => (
+              <circle
+                key={series.id}
+                cx={point.x}
+                cy={yOf(value)}
+                r={3}
+                fill="var(--viz-bg)"
+                stroke={series.color}
+                strokeWidth={1.8}
+              />
+            ))}
+        </svg>
       ) : null}
-    </svg>
+      {point ? (
+        <div
+          className="viz-trend-tip"
+          style={{ width: tipWidth, transform: `translateX(${tipX}px)` }}
+        >
+          <b>{point.date.slice(5)}</b>
+          {[...point.values]
+            .sort((a, b) => b.value - a.value)
+            .map(({ series, value }) => (
+              <span key={series.id}>
+                <span className="viz-swatch" style={{ color: series.color }} />
+                <span className="truncate">{series.name}</span>
+                <b>{value}</b>
+              </span>
+            ))}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
 export function WorkloadTrendPanel({ rows }: { rows: WorkloadRow[] }) {
   const { t } = useT("overview");
-  const chart = useMemo(() => workloadTrendChart(rows), [rows]);
+  const chart = workloadTrendChart(rows);
+  const last = chart.data[chart.data.length - 1];
   return (
-    <Card className="min-w-0 gap-2 shadow-none">
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 pb-1">
-        <CardTitle className="flex items-center gap-2">
-          <Activity className="size-4 text-muted-foreground" aria-hidden="true" />
-          {t(($) => $.wl_trend_title)}
-        </CardTitle>
-        <span className="text-caption text-muted-foreground">
+    <PlotFrame
+      id="trend"
+      title={t(($) => $.wl_trend_title)}
+      icon={<Activity />}
+      className="min-w-0"
+      caption={
+        <span className="viz-note">
           {chart.series.length > 0 && chart.candidates > chart.series.length
             ? t(($) => $.wl_trend_hint, { count: chart.series.length })
             : t(($) => $.wl_trend_note)}
         </span>
-      </CardHeader>
-      <CardContent className="min-w-0 space-y-2">
-        {chart.series.length === 0 ? (
-          <p className="flex min-h-40 items-center justify-center text-body text-muted-foreground">
-            {t(($) => $.wl_trend_empty)}
-          </p>
+      }
+    >
+      <div className="viz-trend-body">
+        {chart.series.length === 0 || !last ? (
+          <p className="viz-trend-empty">{t(($) => $.wl_trend_empty)}</p>
         ) : (
           <>
-            <TrendChart chart={chart} />
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
+            <TrendPlot chart={chart} />
+            <div className="viz-trend-legend">
               {chart.series.map((series) => (
-                <span key={series.id} className="flex min-w-0 items-center gap-1.5 text-caption">
-                  <span
-                    className="size-2 shrink-0 rounded-full"
-                    style={{ background: series.color }}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate text-muted-foreground">{series.name}</span>
+                <span key={series.id}>
+                  <span className="viz-swatch" style={{ color: series.color }} />
+                  <span className="truncate">{series.name}</span>
+                  <b>{Number(last[series.id] ?? 0)}</b>
                 </span>
               ))}
             </div>
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </PlotFrame>
   );
 }

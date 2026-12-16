@@ -2,7 +2,6 @@ import { calendarInZone, shiftCalendarDay } from "@multica/core/calendar";
 import type {
   DashboardWorkload,
   DashboardWorkloadCost,
-  DashboardWorkloadIssue,
   DashboardWorkloadPerson,
   DashboardWorkloadTotals,
   DashboardWorkloadTrendPoint,
@@ -29,6 +28,8 @@ export interface WorkloadRow extends DashboardWorkloadPerson {
   lines: number;
   /** Lines authored in the connected repositories: commits plus merges. */
   codeLines: number;
+  /** Distinct connected repositories the member committed to in the window. */
+  codeRepos: number;
   /**
    * What the code columns read: the repository figure when the member authored
    * code there, otherwise the PR-linked figure, so a workspace with no linked
@@ -37,17 +38,9 @@ export interface WorkloadRow extends DashboardWorkloadPerson {
   displayLines: number;
   /** True when the member drove anything at all in the window. */
   active: boolean;
-  /**
-   * The member's most recently updated tasks, newest first. Always an array so
-   * the detail panel renders an empty state instead of branching on undefined.
-   */
-  recent: DashboardWorkloadIssue[];
   /** One point per window day, oldest first. Always an array. */
   trend: DashboardWorkloadTrendPoint[];
 }
-
-/** How many work items a member's detail shows before it stops listing. */
-export const WORK_ITEM_LIMIT = 10;
 
 export type WorkloadMetricKey =
   | "issues_created"
@@ -59,7 +52,12 @@ export type WorkloadMetricKey =
   | "tokens"
   | "lines"
   /** What the code column shows, so sorting matches the numbers in it. */
-  | "displayLines";
+  | "displayLines"
+  /** Repository code volume: commits, branch merges, lines, repositories. */
+  | "commits"
+  | "code_merges"
+  | "codeLines"
+  | "codeRepos";
 
 type RunCounts = Pick<DashboardWorkloadPerson, "runs" | "runs_failed" | "runs_succeeded">;
 
@@ -85,6 +83,7 @@ export function toWorkloadRow(person: DashboardWorkloadPerson): WorkloadRow {
     avgRunSeconds,
     lines,
     codeLines,
+    codeRepos: person.code_repos ?? 0,
     displayLines: codeLines > 0 ? codeLines : lines,
     active: person.issues_created > 0 ||
       person.issues_assigned > 0 ||
@@ -101,7 +100,6 @@ export function toWorkloadRow(person: DashboardWorkloadPerson): WorkloadRow {
       lines > 0 ||
       codeLines > 0 ||
       (person.commits ?? 0) > 0,
-    recent: (person.recent_issues ?? []).slice(0, WORK_ITEM_LIMIT),
     trend: person.remaining_trend ?? [],
   };
 }
@@ -404,6 +402,9 @@ export function workloadSnapshot(data: DashboardWorkload, personId: string, unkn
     rows,
     summary: summarizeWorkload(rows, personId ? undefined : data.totals),
     projects: personId ? undefined : data.projects,
+    // Why the code block is empty matters: an unconnected workspace has no
+    // number to show, and saying so beats a silent zero.
+    codeStatus: data.code_status ?? "none",
   };
 }
 

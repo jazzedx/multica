@@ -446,15 +446,16 @@
   "wl_commits": "コミット",
   "wl_code_merges": "マージ",
   "wl_code_repos": "参加リポジトリ",
-  "wl_items_title": "作業項目",
-  "wl_items_hint": "直近 {{count}} 件",
-  "wl_items_empty": "この期間にこのメンバーのタスクはありません。",
-  "wl_detail_hint": "メンバーを展開すると直近 {{count}} 件の作業項目を表示",
   "wl_assigned": "担当",
   "wl_failed_runs": "失敗した実行",
   "wl_run_time": "実行時間",
   "wl_prs_merged": "マージ済み PR",
   "wl_lt_minute": "1分未満",
   "wl_rank_title": "タスク実績ランキング",
-  "wl_rank_hint": "タスク数順 · ホバーで詳細"
+  "wl_rank_hint": "タスク数順 · ホバーで詳細",
+  "wl_code_title": "リポジトリのコード量",
+  "wl_code_none": "このワークスペースにはまだリポジトリが接続されていません。",
+  "wl_code_unavailable": "接続済みのリポジトリが応答しなかったため、コード量は集計されていません。",
+  "wl_code_partial": "一部のリポジトリが応答していないため、数値は不完全です。",
+  "wl_code_empty": "この期間にメンバーへ帰属したコミットはありません。"
 }
