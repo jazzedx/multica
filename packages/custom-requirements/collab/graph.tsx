@@ -102,7 +102,7 @@ export function StepChain({
               : COLLAB_COPY.chain.stepWaiting
             : meta.label;
         return (
-          <li key={station.stepId} className="flex min-w-[148px] flex-1 shrink-0">
+          <li key={station.stepId} className="flex min-w-[130px] flex-1 shrink-0">
             <button
               type="button"
               aria-current={current ? "step" : undefined}
@@ -133,7 +133,7 @@ export function StepChain({
                   {station.title}
                 </span>
               </span>
-              <span className={cn("whitespace-nowrap pl-8 text-caption", dim ? "text-muted-foreground" : meta.text)}>
+              <span className={cn("truncate text-caption", dim ? "text-muted-foreground" : meta.text)}>
                 {label}
                 {current ? `${COLLAB_COPY.dot}${COLLAB_COPY.chain.current}` : ""}
               </span>

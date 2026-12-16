@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useId, useRef, useState } from "react";
 import { FileText, Loader2, Send, Upload, X } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
@@ -256,72 +256,107 @@ export function ChatPanel({
   dispatch: (action: WorkbenchAction) => void;
 }) {
   const copy = COLLAB_COPY.chat;
+  const bodyId = useId();
+  const [open, setOpen] = useState(true);
   const context = chatContext(state.selection, state.config);
   const sending = state.busyKey === "chat";
+  const latest = comments.at(-1) ?? null;
   return (
-    <Card className="gap-3 shadow-none">
-      <CardHeader>
-        <CardTitle className="font-heading text-title-sm">{copy.title}</CardTitle>
-        <p className="text-caption text-muted-foreground">{copy.hint}</p>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {context ? (
-          <p className="inline-flex max-w-full items-center gap-1.5 self-start rounded-md border border-primary/25 bg-primary/5 px-2 py-1 text-caption text-primary">
-            <span className="shrink-0">{copy.contextPrefix}</span>
-            <span className="truncate">{context}</span>
-            <button
-              type="button"
-              aria-label={copy.clearContext}
-              onClick={() => dispatch({ type: "select", selection: null })}
-              className="shrink-0 rounded-md hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <X className="size-3.5" />
-            </button>
-          </p>
-        ) : null}
-        <div className="flex max-h-72 flex-col gap-3 overflow-y-auto">
-          {comments.length === 0 ? (
-            <p className="text-label text-muted-foreground">{copy.empty}</p>
-          ) : (
-            comments.map((message) => (
-              <div key={message.id} className="flex flex-col gap-0.5">
-                <p className="flex items-baseline gap-2 text-caption text-muted-foreground">
-                  <span className="font-medium text-foreground">{message.author}</span>
-                  {message.at}
-                </p>
-                <p className="line-clamp-4 whitespace-pre-wrap break-words text-label">{message.text}</p>
-              </div>
-            ))
-          )}
-        </div>
-        <div className="flex flex-col gap-2">
-          <Textarea
-            aria-label={copy.title}
-            value={state.chatText}
-            onChange={(event) => dispatch({ type: "set_chat_text", text: event.target.value })}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                dispatch({ type: "send_chat" });
-              }
-            }}
-            placeholder={copy.placeholder}
-            rows={3}
-            className="resize-y text-label"
-          />
+    <Card className="min-w-0 gap-3 shadow-none">
+      <CardHeader className="gap-2">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+              <CardTitle className="font-heading text-title-sm">{copy.title}</CardTitle>
+              <span className="shrink-0 text-caption text-muted-foreground">{copy.count(comments.length)}</span>
+              {latest ? (
+                <span className="min-w-0 truncate text-caption text-muted-foreground">
+                  {copy.latestLabel}
+                  {COLLAB_COPY.separator}
+                  {latest.author}
+                  {"— "}
+                  {latest.text}
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-1 text-caption text-muted-foreground">{copy.hint}</p>
+          </div>
           <Button
             type="button"
             size="sm"
-            className="self-end"
-            disabled={state.chatText.trim().length === 0 || state.busyKey !== null}
-            aria-busy={sending}
-            onClick={() => dispatch({ type: "send_chat" })}
+            variant="outline"
+            aria-expanded={open}
+            aria-controls={bodyId}
+            onClick={() => setOpen((value) => !value)}
+            className="shrink-0"
           >
-            {sending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Send className="size-4" />}
-            {sending ? copy.sending : copy.send}
+            {open ? copy.collapse : copy.expand}
           </Button>
         </div>
-      </CardContent>
+      </CardHeader>
+      {open ? (
+        <CardContent
+          id={bodyId}
+          className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)]"
+        >
+          <div className="flex max-h-72 min-w-0 flex-col gap-3 overflow-y-auto">
+            {comments.length === 0 ? (
+              <p className="text-label text-muted-foreground">{copy.empty}</p>
+            ) : (
+              comments.map((message) => (
+                <div key={message.id} className="flex flex-col gap-0.5">
+                  <p className="flex items-baseline gap-2 text-caption text-muted-foreground">
+                    <span className="font-medium text-foreground">{message.author}</span>
+                    {message.at}
+                  </p>
+                  <p className="line-clamp-4 whitespace-pre-wrap break-words text-label">{message.text}</p>
+                </div>
+              ))
+            )}
+          </div>
+          <div className="flex min-w-0 flex-col gap-2">
+            {context ? (
+              <p className="inline-flex max-w-full items-center gap-1.5 self-start rounded-md border border-primary/25 bg-primary/5 px-2 py-1 text-caption text-primary">
+                <span className="shrink-0">{copy.contextPrefix}</span>
+                <span className="truncate">{context}</span>
+                <button
+                  type="button"
+                  aria-label={copy.clearContext}
+                  onClick={() => dispatch({ type: "select", selection: null })}
+                  className="shrink-0 rounded-md hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </p>
+            ) : null}
+            <Textarea
+              aria-label={copy.title}
+              value={state.chatText}
+              onChange={(event) => dispatch({ type: "set_chat_text", text: event.target.value })}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  dispatch({ type: "send_chat" });
+                }
+              }}
+              placeholder={copy.placeholder}
+              rows={3}
+              className="resize-y text-label"
+            />
+            <Button
+              type="button"
+              size="sm"
+              className="self-end"
+              disabled={state.chatText.trim().length === 0 || state.busyKey !== null}
+              aria-busy={sending}
+              onClick={() => dispatch({ type: "send_chat" })}
+            >
+              {sending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Send className="size-4" />}
+              {sending ? copy.sending : copy.send}
+            </Button>
+          </div>
+        </CardContent>
+      ) : null}
     </Card>
   );
 }
@@ -362,32 +397,42 @@ export function InputsAndPeople({
         <div className="flex flex-col gap-1.5">
           <p className="text-caption text-muted-foreground">{copy.inputs}</p>
           {brief ? (
-            <AppLink
-              href={brief.href}
-              className="flex items-center gap-2 rounded-md px-1 py-0.5 text-label hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-caption text-primary">
-                {brief.title.slice(0, 1)}
-              </span>
-              <span className="truncate">{brief.title}</span>
-            </AppLink>
+            <div className="flex min-w-0 flex-col gap-1">
+              <p className="text-caption text-muted-foreground">{copy.brief}</p>
+              <AppLink
+                href={brief.href}
+                className="flex items-center gap-2 rounded-md px-1 py-0.5 text-label hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-caption text-primary">
+                  {brief.title.slice(0, 1)}
+                </span>
+                <span className="truncate">{brief.title}</span>
+              </AppLink>
+            </div>
           ) : null}
           {materials.length > 0 ? (
-            <ul className="flex flex-col gap-1.5">
-              {materials.map((material) => (
-                <li key={material.id} className="flex min-w-0 items-center">
-                  <a
-                    href={material.href}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-0.5 text-label hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
-                  >
-                    <FileText className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="truncate">{material.title}</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
+            <div className="flex min-w-0 flex-col gap-1">
+              <p className="text-caption text-muted-foreground">
+                {copy.uploaded}
+                {COLLAB_COPY.separator}
+                {materials.length}
+              </p>
+              <ul className="flex flex-col gap-1.5">
+                {materials.map((material) => (
+                  <li key={material.id} className="flex min-w-0 items-center">
+                    <a
+                      href={material.href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-0.5 text-label hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <FileText className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="truncate">{material.title}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
           {!brief && materials.length === 0 ? (
             <p className="text-label text-muted-foreground">{copy.noInput}</p>

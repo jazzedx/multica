@@ -100,7 +100,10 @@ function renderWorkbench(
   source: WorkbenchSnapshot = snapshot(),
   dir = directory,
   gatekeeper: Gatekeeper | null = null,
-  extra: { materials?: { id: string; title: string; href: string }[] } = {},
+  extra: {
+    materials?: { id: string; title: string; href: string }[];
+    comments?: { id: string; author: string; at: string | null; text: string }[];
+  } = {},
 ) {
   return renderToStaticMarkup(
     <CollabWorkbench
@@ -108,7 +111,7 @@ function renderWorkbench(
       graph={projectCollabGraph(source)}
       snapshot={source}
       directory={dir}
-      comments={[]}
+      comments={extra.comments ?? []}
       dispatch={noop}
       gatekeeper={gatekeeper}
       {...extra}
@@ -429,17 +432,42 @@ describe("CollabWorkbench", () => {
     expect(markup).toContain("流程尚未开始，启动本步骤开始执行");
   });
 
-  it("输入与人员提供上传材料入口并列出已上传材料", () => {
+  it("调研材料与人员提供上传材料入口并列出上传材料清单", () => {
     const markup = renderWorkbench(stateOf(), snapshot(), directory, null, {
       materials: [{ id: "att-1", title: "访谈纪要.md", href: "/api/attachments/att-1/download" }],
     });
+    expect(markup).toContain("调研材料与人员");
+    expect(markup).toContain("调研材料");
+    expect(markup).toContain("已上传材料：1");
     expect(markup).toContain("上传材料");
     expect(markup).toContain("访谈纪要.md");
+    expect(markup).not.toContain("还没有上传调研材料");
     expect(markup).toContain('href="/api/attachments/att-1/download"');
     const uploading = renderWorkbench(stateOf({ busyKey: "materials" }), snapshot(), directory, null, {
       materials: [],
     });
     expect(uploading).toContain("上传中…");
+    expect(uploading).toContain("还没有上传调研材料");
+  });
+
+  it("协同对话列出对话条数与最新消息，并带收起入口", () => {
+    const markup = renderWorkbench(
+      stateOf({ selection: { kind: "step", id: "prd" } }),
+      snapshot(),
+      directory,
+      null,
+      {
+        comments: [
+          { id: "c1", author: "李娜（业务方）", at: "10:21", text: "希望支持 Excel 与 CSV 两种格式。" },
+          { id: "c2", author: "张敏（项目负责人）", at: "10:40", text: "PRD 与 UED 已挂在需求项上。" },
+        ],
+      },
+    );
+    expect(markup).toContain("协同对话");
+    expect(markup).toContain("2 条");
+    expect(markup).toContain("最新：张敏（项目负责人）— PRD 与 UED 已挂在需求项上。");
+    expect(markup).toContain("收起对话");
+    expect(markup).toContain("希望支持 Excel 与 CSV 两种格式。");
   });
 
   it("已有子任务等待人工时，步骤面板禁用启动步骤并提示验收", () => {
@@ -512,6 +540,7 @@ describe("CollabWorkbench", () => {
     expect(markup).toContain("① 客户调研 · 材料确认");
     expect(markup).toContain("确认通过");
     expect(markup).toContain("退回修改");
+    expect(markup).toContain("退回会把工作交还给被确认步骤的执行者重新修改");
     expect(markup).not.toContain("步骤配置");
   });
 

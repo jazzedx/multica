@@ -419,7 +419,7 @@ export function CollabWorkbench({
             </Card>
           </div>
 
-          <div className="order-2 min-w-0 lg:order-2">
+          <div className="order-2 min-w-0">
             <InputsAndPeople
               config={state.config}
               directory={directory}
@@ -432,11 +432,11 @@ export function CollabWorkbench({
               }}
             />
           </div>
-
-          <div className="order-1 min-w-0 lg:order-3">
-            <ChatPanel state={state} comments={comments} dispatch={dispatch} />
-          </div>
         </aside>
+      </div>
+
+      <div className="min-w-0">
+        <ChatPanel state={state} comments={comments} dispatch={dispatch} />
       </div>
     </div>
   );
