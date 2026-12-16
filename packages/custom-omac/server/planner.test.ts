@@ -354,6 +354,98 @@ describe("LocalWishPlanner and planner configuration", () => {
     expect(unchanged.blueprint.version).toBe(2);
   });
 
+  it("builds local tasks from uploaded text headings instead of the generic baseline", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "omac-local-planner-"));
+    try {
+      const omacDir = path.join(root, ".omac");
+      const attachmentsDir = path.join(omacDir, "attachments");
+      await mkdir(attachmentsDir, { recursive: true });
+      await writeFile(
+        path.join(attachmentsDir, "manual.md"),
+        "# 操作入门\n\n## 第 0 步 · 开始之前\n\n## 第 1 步 · 建项目与方案\n\n### 1.1 录入参数\n",
+        "utf8",
+      );
+      await writeFile(path.join(attachmentsDir, "notes.txt"), "第一段说明\n1. 准备环境\n2. 导入数据\n", "utf8");
+      await writeFile(path.join(root, "secret.md"), "## 不应读取", "utf8");
+      const config = plannerConfig({ workspaceDir: root, omacDir });
+      const planner = new LocalWishPlanner(config);
+
+      const draft = await planner.plan({
+        blueprint: null,
+        wish: "文件内容梳理",
+        attachments: [
+          {
+            kind: "upload",
+            name: "manual.md",
+            mimeType: "text/markdown",
+            path: ".omac/attachments/manual.md",
+          },
+          {
+            kind: "upload",
+            name: "notes.txt",
+            mimeType: "text/plain",
+            path: ".omac/attachments/notes.txt",
+          },
+          {
+            kind: "upload",
+            name: "secret.md",
+            mimeType: "text/markdown",
+            path: "secret.md",
+          },
+        ],
+        history: [],
+      });
+
+      expect(draft.blueprint.tasks.map((task) => task.title)).toEqual([
+        "梳理并落实「第 0 步 · 开始之前」",
+        "梳理并落实「第 1 步 · 建项目与方案」",
+        "梳理并落实「1. 准备环境」",
+        "梳理并落实「2. 导入数据」",
+        "验证交付证据",
+      ]);
+      expect(draft.blueprint.tasks.at(-1)).toMatchObject({
+        role: "Reviewer",
+        deps: ["TASK-1", "TASK-2", "TASK-3", "TASK-4"],
+      });
+      expect(draft.reply).toContain("已读取 2 个上传附件");
+      expect(JSON.stringify(draft.blueprint)).not.toContain("不应读取");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back to one local task per upload when the text has no headings", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "omac-local-planner-"));
+    try {
+      const omacDir = path.join(root, ".omac");
+      const attachmentsDir = path.join(omacDir, "attachments");
+      await mkdir(attachmentsDir, { recursive: true });
+      await writeFile(path.join(attachmentsDir, "notes.txt"), "一段没有标题的说明文字。\n", "utf8");
+      const planner = new LocalWishPlanner(plannerConfig({ workspaceDir: root, omacDir }));
+
+      const draft = await planner.plan({
+        blueprint: null,
+        wish: "根据附件整理任务",
+        attachments: [
+          {
+            kind: "upload",
+            name: "notes.txt",
+            mimeType: "text/plain",
+            path: ".omac/attachments/notes.txt",
+          },
+        ],
+        history: [],
+      });
+
+      expect(draft.blueprint.tasks.map((task) => task.title)).toEqual([
+        "梳理并落实「notes.txt」",
+        "验证交付证据",
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("maps requirement open questions into the local baseline blueprint", async () => {
     const planner = new LocalWishPlanner();
     const draft = await planner.plan({

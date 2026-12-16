@@ -8,7 +8,9 @@ import {
   diffBlueprintTasks,
   parseBlueprint,
   requirementOpenQuestions,
+  type BlueprintTask,
   type OmacAttachment,
+  type OpenQuestion,
   type WishBlueprint,
   type WishPlanRequest,
 } from "../model.ts";
@@ -426,17 +428,138 @@ export class OpenAiCompatibleWishPlanner implements WishPlanner {
   }
 }
 
+const MAX_LOCAL_ATTACHMENT_SECTIONS = 12;
+
+interface LocalAttachmentSection {
+  attachmentName: string;
+  heading: string;
+}
+
+/** Extracts Markdown headings (prefer `##`, then `###`) without external parsing. */
+function markdownHeadings(content: string): string[] {
+  const levelTwo: string[] = [];
+  const levelThree: string[] = [];
+  for (const raw of content.split(/\r?\n/)) {
+    const match = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(raw.trim());
+    if (!match) continue;
+    const level = match[1]!.length;
+    const text = match[2]!.trim().slice(0, 120);
+    if (!text) continue;
+    if (level === 2) levelTwo.push(text);
+    else if (level === 3) levelThree.push(text);
+  }
+  return levelTwo.length > 0 ? levelTwo : levelThree;
+}
+
+/** Falls back to numbered section lines when the document has no Markdown headings. */
+function textSectionHeadings(content: string): string[] {
+  const headings = markdownHeadings(content);
+  if (headings.length > 0) return headings;
+  const numbered: string[] = [];
+  for (const raw of content.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.length > 60) continue;
+    if (!/^(?:第\s*[0-9一二三四五六七八九十百]+\s*[章节步部分]|[0-9]+(?:\.[0-9]+)*[、.．)]\s*\S)/.test(line)) {
+      continue;
+    }
+    numbered.push(line.slice(0, 120));
+  }
+  return numbered;
+}
+
+async function localAttachmentSections(
+  attachments: OmacAttachment[],
+  config: BridgeConfig | undefined,
+): Promise<LocalAttachmentSection[]> {
+  if (!config) return [];
+  const uploads = attachments.filter(
+    (attachment): attachment is Extract<OmacAttachment, { kind: "upload" }> =>
+      attachment.kind === "upload",
+  );
+  if (uploads.length === 0) return [];
+  const [contents, materials] = await Promise.all([
+    collectAttachmentContents(attachments, config),
+    collectAttachmentMaterials(attachments, config),
+  ]);
+  const textByAttachment = new Map(contents.map((item) => [item.name, item.content]));
+  const pdfByAttachment = new Map(
+    materials
+      .filter((item) => item.kind === "pdf" && item.content)
+      .map((item) => [item.name, item.content!]),
+  );
+  const uploadRoot = path.resolve(config.omacDir, "attachments");
+  const sections: LocalAttachmentSection[] = [];
+  const seen = new Set<string>();
+  for (const upload of uploads) {
+    const resolved = path.resolve(config.workspaceDir, upload.path);
+    if (!isInsideDirectory(uploadRoot, resolved)) continue;
+    const content = textByAttachment.get(upload.name) ?? pdfByAttachment.get(upload.name) ?? "";
+    const headings = content ? textSectionHeadings(content) : [];
+    const candidates = headings.length > 0 ? headings : [upload.name];
+    for (const heading of candidates) {
+      const key = `${upload.name}\u0000${heading.toLocaleLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      sections.push({ attachmentName: upload.name, heading });
+      if (sections.length >= MAX_LOCAL_ATTACHMENT_SECTIONS) return sections;
+    }
+  }
+  return sections;
+}
+
+function localAttachmentBlueprint(
+  wish: string,
+  attachments: OmacAttachment[],
+  sections: LocalAttachmentSection[],
+  openQuestions: OpenQuestion[],
+): WishBlueprint {
+  const base = createDraftBlueprint(wish, attachments, openQuestions);
+  if (sections.length === 0) return base;
+  const workers: BlueprintTask[] = sections.map((section, index) => ({
+    id: `TASK-${index + 1}`,
+    title: `梳理并落实「${section.heading}」`.slice(0, 240),
+    role: "Worker",
+    deps: [],
+    acceptance: [
+      `覆盖附件《${section.attachmentName}》中「${section.heading}」的内容`
+        .slice(0, 1000),
+    ],
+  }));
+  const reviewer: BlueprintTask = {
+    id: `TASK-${workers.length + 1}`,
+    title: "验证交付证据",
+    role: "Reviewer",
+    deps: workers.map((task) => task.id),
+    acceptance: [
+      "核对附件内容与任务交付范围一致",
+      "确认变更没有引入已知回归",
+    ],
+  };
+  return { ...base, tasks: [...workers, reviewer] };
+}
+
 export class LocalWishPlanner implements WishPlanner {
+  private readonly config?: BridgeConfig;
+
+  constructor(config?: BridgeConfig) {
+    this.config = config;
+  }
+
   async plan(input: WishPlanRequest): Promise<WishPlanDraft> {
     if (!input.blueprint || input.blueprint.tasks.length === 0) {
-      const blueprint = createDraftBlueprint(
+      const sections = await localAttachmentSections(input.attachments, this.config);
+      const blueprint = localAttachmentBlueprint(
         input.wish,
         input.attachments,
+        sections,
         requirementOpenQuestions(input.requirementContext),
       );
+      const attachmentNames = new Set(sections.map((section) => section.attachmentName));
       return {
         blueprint,
-        reply: `未配置拆解模型，已按本地基线生成 ${blueprint.tasks.length} 个任务。`,
+        reply: sections.length > 0
+          ? `未配置拆解模型，已读取 ${attachmentNames.size} 个上传附件并按内容生成 ${blueprint.tasks.length} 个任务。`
+          : `未配置拆解模型，已按本地基线生成 ${blueprint.tasks.length} 个任务。`,
       };
     }
     const next = applyLocalBlueprintFeedback(input.blueprint, input.feedback ?? "");

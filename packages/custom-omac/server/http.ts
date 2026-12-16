@@ -218,7 +218,7 @@ export function createBridgeServer(
   const planner = options.planner === undefined
     ? createPlanner(config)
     : (options.planner ?? undefined);
-  const localPlanner = new LocalWishPlanner();
+  const localPlanner = new LocalWishPlanner(config);
   const multica = options.multica === undefined
     ? isMulticaConfigured(config)
       ? new MulticaClient(config)

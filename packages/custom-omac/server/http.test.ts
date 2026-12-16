@@ -383,6 +383,40 @@ describe("OMAC HTTP bridge", () => {
     expect(await rejected.json()).toHaveProperty("error");
   });
 
+  it("plans uploaded markdown attachments from their headings with the local planner", async () => {
+    const { config } = await fixture();
+    const { baseUrl } = await start(config);
+    const uploaded = await request(baseUrl, "/api/attachments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "manual.md",
+        mimeType: "text/markdown",
+        data: Buffer.from("# 手册\n\n## 准备环境\n\n## 导入数据\n", "utf8").toString("base64"),
+      }),
+    });
+    expect(uploaded.status).toBe(200);
+    const { attachment } = await uploaded.json() as { attachment: { path: string } };
+    const planned = await request(baseUrl, "/api/wish/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        blueprint: null,
+        wish: "文件内容梳理",
+        attachments: [attachment],
+        history: [],
+      }),
+    });
+    expect(planned.status).toBe(200);
+    const result = await planned.json() as WishPlanResult;
+    expect(result.planner).toBe("local");
+    expect(result.blueprint.tasks.map((task) => task.title)).toEqual([
+      "梳理并落实「准备环境」",
+      "梳理并落实「导入数据」",
+      "验证交付证据",
+    ]);
+  });
+
   it("persists the requirement snapshot, acknowledges changes, and serves repository probes", async () => {
     const { root, config } = await fixture();
     await writeFile(path.join(root, "feature.ts"), "export const 导出字段 = 1;\n", "utf8");
