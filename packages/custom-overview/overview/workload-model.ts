@@ -2,8 +2,10 @@ import { calendarInZone, shiftCalendarDay } from "@multica/core/calendar";
 import type {
   DashboardWorkload,
   DashboardWorkloadCost,
+  DashboardWorkloadIssue,
   DashboardWorkloadPerson,
   DashboardWorkloadTotals,
+  DashboardWorkloadTrendPoint,
 } from "@multica/core/types";
 
 /**
@@ -23,11 +25,29 @@ export interface WorkloadRow extends DashboardWorkloadPerson {
   success: number | null;
   /** Only completed measurements contribute to the average on current servers. */
   avgRunSeconds: number | null;
-  /** additions + deletions across merged PRs. */
+  /** additions + deletions across merged PRs linked to this member's tasks. */
   lines: number;
+  /** Lines authored in the connected repositories: commits plus merges. */
+  codeLines: number;
+  /**
+   * What the code columns read: the repository figure when the member authored
+   * code there, otherwise the PR-linked figure, so a workspace with no linked
+   * pull request is not reported as having written nothing.
+   */
+  displayLines: number;
   /** True when the member drove anything at all in the window. */
   active: boolean;
+  /**
+   * The member's most recently updated tasks, newest first. Always an array so
+   * the detail panel renders an empty state instead of branching on undefined.
+   */
+  recent: DashboardWorkloadIssue[];
+  /** One point per window day, oldest first. Always an array. */
+  trend: DashboardWorkloadTrendPoint[];
 }
+
+/** How many work items a member's detail shows before it stops listing. */
+export const WORK_ITEM_LIMIT = 10;
 
 export type WorkloadMetricKey =
   | "issues_created"
@@ -37,7 +57,9 @@ export type WorkloadMetricKey =
   | "comments"
   | "runs"
   | "tokens"
-  | "lines";
+  | "lines"
+  /** What the code column shows, so sorting matches the numbers in it. */
+  | "displayLines";
 
 type RunCounts = Pick<DashboardWorkloadPerson, "runs" | "runs_failed" | "runs_succeeded">;
 
@@ -55,12 +77,15 @@ export function toWorkloadRow(person: DashboardWorkloadPerson): WorkloadRow {
   const timed = person.runs_timed ?? person.runs;
   const avgRunSeconds = timed > 0 && timed <= person.runs ? person.run_seconds / timed : null;
   const lines = person.additions + person.deletions;
+  const codeLines = (person.code_additions ?? 0) + (person.code_deletions ?? 0);
   return {
     ...person,
     completion,
     success,
     avgRunSeconds,
     lines,
+    codeLines,
+    displayLines: codeLines > 0 ? codeLines : lines,
     active: person.issues_created > 0 ||
       person.issues_assigned > 0 ||
       (person.issues_completed ?? 0) > 0 ||
@@ -73,7 +98,11 @@ export function toWorkloadRow(person: DashboardWorkloadPerson): WorkloadRow {
       person.comments > 0 ||
       person.runs > 0 ||
       person.tokens > 0 ||
-      lines > 0,
+      lines > 0 ||
+      codeLines > 0 ||
+      (person.commits ?? 0) > 0,
+    recent: (person.recent_issues ?? []).slice(0, WORK_ITEM_LIMIT),
+    trend: person.remaining_trend ?? [],
   };
 }
 
@@ -112,6 +141,8 @@ export interface WorkloadSummary extends DashboardWorkloadTotals {
   activeMembers: number;
   /** additions + deletions. */
   lines: number;
+  /** Lines authored in the connected repositories. */
+  codeLines: number;
 }
 
 const measuredFields = [
@@ -154,6 +185,10 @@ export function summarizeWorkload(
       acc.prs_merged += row.prs_merged;
       acc.additions += row.additions;
       acc.deletions += row.deletions;
+      acc.commits = (acc.commits ?? 0) + (row.commits ?? 0);
+      acc.code_merges = (acc.code_merges ?? 0) + (row.code_merges ?? 0);
+      acc.code_additions = (acc.code_additions ?? 0) + (row.code_additions ?? 0);
+      acc.code_deletions = (acc.code_deletions ?? 0) + (row.code_deletions ?? 0);
       if (row.active && !row.isUnattributed) acc.activeMembers += 1;
       return acc;
     },
@@ -177,6 +212,10 @@ export function summarizeWorkload(
       prs_merged: 0,
       additions: 0,
       deletions: 0,
+      commits: 0,
+      code_merges: 0,
+      code_additions: 0,
+      code_deletions: 0,
       activeMembers: 0,
     },
   );
@@ -185,10 +224,137 @@ export function summarizeWorkload(
     ...totals,
     activeMembers: folded.activeMembers,
     lines: totals.additions + totals.deletions,
+    codeLines: (totals.code_additions ?? 0) + (totals.code_deletions ?? 0),
     completion: totals.issues_created > 0
       ? Math.round((totals.issues_done / totals.issues_created) * 100)
       : null,
     success: successRate(serverTotals ?? folded),
+  };
+}
+
+/** Task status split of a roster or a summary, in the board's three buckets. */
+export interface WorkloadStatusSplit {
+  done: number;
+  active: number;
+  /** Created tasks that are neither done nor in flight — backlog and cancelled. */
+  closed: number;
+}
+
+/**
+ * Folds created tasks into done / active / everything else. The remainder is
+ * derived from `created` rather than counted per status so the three parts
+ * always add back to the created total the KPI shows.
+ */
+export function statusSplit(summary: {
+  issues_created: number;
+  issues_done: number;
+  issues_active: number;
+}): WorkloadStatusSplit {
+  const done = Math.max(0, summary.issues_done);
+  const active = Math.max(0, summary.issues_active);
+  const closed = Math.max(0, summary.issues_created - done - active);
+  return { done, active, closed };
+}
+
+/**
+ * Rows for the output ranking chart: members who drove anything, ordered by
+ * tasks created, then completed, then name. A bar chart reads top-down, so the
+ * heaviest producer leads.
+ */
+export function rankedOutputRows(rows: readonly WorkloadRow[]): WorkloadRow[] {
+  return [...activeWorkloadRows(rows)].sort((a, b) => {
+    if (a.issues_created !== b.issues_created) return b.issues_created - a.issues_created;
+    if (a.issues_done !== b.issues_done) return b.issues_done - a.issues_done;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+/** How many members the backlog trend plots. One line per identity, no more. */
+export const TREND_SERIES_LIMIT = 8;
+
+/**
+ * Identity hues for the trend lines, in a fixed order from the plot's own
+ * palette. Eight is the whole set: a ninth line would repeat a colour, so the
+ * panel caps at eight and says so, instead of drawing two people in one hue.
+ */
+export const TREND_COLORS = [
+  "var(--viz-aqua)",
+  "var(--viz-blue)",
+  "var(--viz-iris)",
+  "var(--viz-amber)",
+  "var(--viz-green)",
+  "var(--viz-pink)",
+  "var(--viz-red)",
+  "var(--viz-muted)",
+] as const;
+
+export interface WorkloadTrendSeries {
+  /** The member's user id — the chart's data key. */
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface WorkloadTrendChart {
+  series: WorkloadTrendSeries[];
+  /** One row per day: `{ date, [userId]: remaining }`. */
+  data: Array<Record<string, number | string>>;
+  /** The last day's remaining count across the plotted members. */
+  peak: number;
+  /** Members with a backlog in the window, plotted or not. */
+  candidates: number;
+}
+
+/**
+ * Builds the remaining-backlog chart.
+ *
+ * The panel plots the members who finish the window with the most open work —
+ * the ones whose line the reader came to see — and caps at the palette, because
+ * a ninth hue would be a repeat. Colour follows the member for as long as the
+ * plotted set stands: a day-to-day change in someone's backlog moves their line
+ * up or down, never to another colour.
+ */
+export function workloadTrendChart(
+  rows: readonly WorkloadRow[],
+  limit = TREND_SERIES_LIMIT,
+): WorkloadTrendChart {
+  const withTrend = rows.filter((row) => row.trend.length > 0);
+  const remainingAt = (row: WorkloadRow): number => {
+    const last = row.trend[row.trend.length - 1];
+    return last ? last.remaining : 0;
+  };
+  const candidates = withTrend.filter((row) => row.issues_created > 0 || remainingAt(row) > 0);
+  const plotted = [...candidates]
+    .sort((a, b) => {
+      const delta = remainingAt(b) - remainingAt(a);
+      if (delta !== 0) return delta;
+      return a.name.localeCompare(b.name);
+    })
+    .slice(0, Math.max(0, Math.min(limit, TREND_COLORS.length)));
+
+  const dates = new Map<string, true>();
+  for (const row of plotted) {
+    for (const point of row.trend) dates.set(point.date, true);
+  }
+  const ordered = [...dates.keys()].sort();
+  const data = ordered.map((date) => {
+    const entry: Record<string, number | string> = { date };
+    for (const row of plotted) {
+      const point = row.trend.find((candidate) => candidate.date === date);
+      entry[row.user_id] = point ? point.remaining : 0;
+    }
+    return entry;
+  });
+
+  return {
+    series: plotted.map((row, index) => ({
+      id: row.user_id,
+      name: row.name,
+      color: TREND_COLORS[index % TREND_COLORS.length] ?? TREND_COLORS[0],
+    })),
+    data,
+    peak: plotted.reduce((max, row) => Math.max(max, remainingAt(row)), 0),
+    candidates: candidates.length,
   };
 }
 

@@ -190,29 +190,59 @@ func (h *Handler) activitySources(w http.ResponseWriter, r *http.Request) ([]rep
 	if !ok {
 		return nil, wsID, none, false
 	}
+	sources, err := h.activitySourcesFor(r.Context(), r, wsID, member)
+	if err != nil {
+		switch {
+		case errors.Is(err, errActivitySourcesDenied):
+			writeError(w, 403, err.Error())
+		case errors.Is(err, errActivitySourcesNotFound):
+			writeError(w, 404, err.Error())
+		default:
+			writeError(w, 500, err.Error())
+		}
+		return nil, wsID, member, false
+	}
+	return sources, wsID, member, true
+}
+
+// activitySourcesFor is activitySources for a caller that resolved the
+// workspace and member itself (the dashboard routes take the workspace from
+// middleware rather than a path param). It returns an error instead of writing
+// one, because a dashboard block that cannot read the code host still has a
+// board to serve. Access checks stay here so every reader of a code host goes
+// through the same gate.
+var (
+	errActivitySourcesDenied        = errors.New("workspace repository access denied")
+	errActivitySourcesNotFound      = errors.New("workspace not found")
+	errActivitySourcesConnections   = errors.New("failed to load workspace connections")
+	errActivitySourcesInstallations = errors.New("failed to load workspace installations")
+	errActivitySourcesConfig        = errors.New("invalid workspace repository configuration")
+)
+
+func (h *Handler) activitySourcesFor(
+	ctx context.Context,
+	r *http.Request,
+	wsID pgtype.UUID,
+	member db.Member,
+) ([]repositorySource, error) {
 	if member.WorkspaceID != wsID || member.Role == "guest" {
-		writeError(w, 403, "workspace repository access denied")
-		return nil, wsID, none, false
+		return nil, errActivitySourcesDenied
 	}
-	ws, err := h.Queries.GetWorkspace(r.Context(), wsID)
+	ws, err := h.Queries.GetWorkspace(ctx, wsID)
 	if err != nil {
-		writeError(w, 404, "workspace not found")
-		return nil, wsID, none, false
+		return nil, errActivitySourcesNotFound
 	}
-	conns, err := h.Queries.ListVCSConnectionsByWorkspace(r.Context(), wsID)
+	conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, wsID)
 	if err != nil {
-		writeError(w, 500, "failed to load workspace connections")
-		return nil, wsID, none, false
+		return nil, errActivitySourcesConnections
 	}
-	insts, err := h.Queries.ListGitHubInstallationsByWorkspace(r.Context(), wsID)
+	insts, err := h.Queries.ListGitHubInstallationsByWorkspace(ctx, wsID)
 	if err != nil {
-		writeError(w, 500, "failed to load workspace installations")
-		return nil, wsID, none, false
+		return nil, errActivitySourcesInstallations
 	}
 	sources, err := repositorySources(ws, conns, insts, h.isVCSAvailable() && h.isVCSConfigured())
 	if err != nil {
-		writeError(w, 500, "invalid workspace repository configuration")
-		return nil, wsID, none, false
+		return nil, errActivitySourcesConfig
 	}
 	personalConfigured := sync.OnceValue(func() bool {
 		userID, verified := poissonVerifiedBrowserUser(r)
@@ -274,8 +304,9 @@ func (h *Handler) activitySources(w http.ResponseWriter, r *http.Request) ([]rep
 		s.personalToken = strings.TrimSpace(token)
 		s.Status = "ready"
 	}
-	return sources, wsID, member, true
+	return sources, nil
 }
+
 func (h *Handler) activityClient(ctx context.Context, v repositorySource) (repoactivity.Client, func(), error) {
 	c := repoactivity.Client{Provider: v.Provider, Base: v.base}
 	done := func() {}

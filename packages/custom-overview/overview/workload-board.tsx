@@ -24,6 +24,8 @@ import {
 } from "./workload-model";
 import { WorkloadCosts, useCutoff, useWorkloadDetails } from "./workload-details";
 import { WorkloadPlot } from "./visual/workload-plot";
+import { WorkloadTrendPanel } from "./workload-trend";
+import { WorkloadWorkItems } from "./workload-work-items";
 import { WeeklyReportDialog } from "./weekly-report-dialog";
 
 const RANGES = [7, 30, 90] as const;
@@ -69,7 +71,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
     node.focus({preventScroll:true});
     node.scrollIntoView({block:"center",inline:"nearest",behavior:reduce?"instant":"smooth"});
   };
-  const codeVisible = rows.some((row) => row.lines > 0);
+  const codeVisible = rows.some((row) => row.displayLines > 0);
 
   const toggleSort = (key: WorkloadMetricKey) => {
     setSort((prev) => prev.key === key
@@ -114,7 +116,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
     { key: "comments", label: t(($) => $.wl_comments), numeric: true },
     { key: "runs", label: t(($) => $.wl_runs), numeric: true },
     { key: "tokens", label: t(($) => $.wl_tokens), numeric: true },
-    ...(codeVisible ? [{ key: "lines" as WorkloadMetricKey, label: t(($) => $.wl_code), numeric: true }] : []),
+    ...(codeVisible ? [{ key: "displayLines" as WorkloadMetricKey, label: t(($) => $.wl_code), numeric: true }] : []),
   ];
 
   return (
@@ -155,6 +157,16 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
         rows={rows} summary={summary} selected={selected}
         onSelect={setSelectedId} onDetails={focusRow}
       />
+
+      {/* Two panels, one row: how each person's open backlog moved while they
+          produced, and which tasks are behind their counts. The boards' own
+          column decides — a viewport breakpoint would already say "wide" while
+          an expanded sidebar or a split window takes the room these need. */}
+      <div className="grid min-w-0 grid-cols-1 gap-3 @4xl/workload:grid-cols-2">
+        <WorkloadTrendPanel rows={rows} />
+        <WorkloadWorkItems rows={rows} />
+      </div>
+
       <WorkloadCosts details={details} onProject={setProjectId} />
 
       <Card className="shadow-none">
@@ -240,7 +252,9 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
                   <td className="px-2 py-2.5 text-right tabular-nums">{formatTokenCount(row.tokens)}</td>
                   {codeVisible ? (
                     <td className="px-2 py-2.5 text-right tabular-nums">
-                      {row.lines > 0 ? `+${row.additions} / −${row.deletions}` : "—"}
+                      {row.displayLines > 0
+                        ? `+${row.displayLines}`
+                        : "—"}
                     </td>
                   ) : null}
                 </tr>

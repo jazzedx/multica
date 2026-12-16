@@ -301,3 +301,86 @@ func TestDashboardWorkloadRunOutcomes(t *testing.T) {
 		t.Errorf("outcomes = %+v", total)
 	}
 }
+
+// TestGetDashboardWorkloadRecentIssues proves the work-item list ships with the
+// roster, is capped, and stays non-nil for a member who has nothing in the
+// window — the board renders an empty state rather than guarding for a missing
+// field.
+func TestGetDashboardWorkloadRecentIssues(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+
+	now := pinDayWindowClock(t, time.Now().UTC())
+	stamp := now.Add(-time.Hour)
+	// Two past the cap so the truncation is observable.
+	for index := 0; index < workloadRecentIssueLimit+2; index++ {
+		dbfx.Issue(t, "workload recent item", testutil.Cols{
+			"status":            "done",
+			"requester_user_id": testUserID,
+			"created_at":        stamp,
+			"updated_at":        now,
+		})
+	}
+	// An open task is what the backlog trend plots; a finished one only shows
+	// on the days it was still open, which for these fixtures is none.
+	dbfx.Issue(t, "workload open item", testutil.Cols{
+		"status":            "in_progress",
+		"requester_user_id": testUserID,
+		"created_at":        stamp,
+		"updated_at":        stamp,
+	})
+
+	w := httptest.NewRecorder()
+	testHandler.GetDashboardWorkload(w, newRequest(http.MethodGet, "/api/dashboard/workload?days=30&tz=UTC", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
+	}
+	var resp DashboardWorkloadResponse
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	var found bool
+	for _, person := range resp.People {
+		// Every row ships arrays, never null.
+		if person.RecentIssues == nil {
+			t.Errorf("recent_issues for %s is nil", person.Name)
+		}
+		if person.RemainingTrend == nil {
+			t.Errorf("remaining_trend for %s is nil", person.Name)
+		}
+		if person.UserID != testUserID {
+			continue
+		}
+		found = true
+		if len(person.RecentIssues) != workloadRecentIssueLimit {
+			t.Fatalf("recent_issues = %d, want %d", len(person.RecentIssues), workloadRecentIssueLimit)
+		}
+		for _, issue := range person.RecentIssues {
+			if issue.Identifier == "" || issue.ID == "" || issue.Title == "" {
+				t.Errorf("incomplete work item: %+v", issue)
+			}
+			if issue.StatusCategory != "done" {
+				t.Errorf("status_category = %q, want done", issue.StatusCategory)
+			}
+			if issue.UpdatedAt == "" || issue.CreatedAt == "" {
+				t.Errorf("timestamps missing: %+v", issue)
+			}
+		}
+		// Every row carries a full-length series even when nothing is open:
+		// the chart draws one line per member, and a short array would bend it.
+		if len(person.RemainingTrend) != 30 {
+			t.Errorf("remaining_trend = %d points, want 30", len(person.RemainingTrend))
+		}
+		// The open fixture task is still on the books on the last day, so the
+		// series has to end non-zero: a trend that always reads 0 would be
+		// indistinguishable from a broken one.
+		if last := person.RemainingTrend[len(person.RemainingTrend)-1]; last.Remaining <= 0 {
+			t.Errorf("final backlog point = %d, want the open fixture task", last.Remaining)
+		}
+	}
+	if !found {
+		t.Fatalf("roster has no row for the fixture member %s", testUserID)
+	}
+}
