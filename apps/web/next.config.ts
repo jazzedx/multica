@@ -51,6 +51,7 @@ const nextConfig: NextConfig = {
     // read) render without a server round trip first (MUL-9538).
     staleTimes: { dynamic: 30 },
     turbopackPluginRuntimeStrategy: "workerThreads",
+    workerThreads: true,
   },
   ...(allowedDevOrigins && allowedDevOrigins.length > 0
     ? { allowedDevOrigins }
