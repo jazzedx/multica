@@ -3,7 +3,7 @@
  * instead of an i18n namespace.
  */
 export const COCKPIT_COPY = {
-  title: "双舱协同台",
+  title: "FDE 工作台",
   viewSwitcherLabel: "视角切换",
   businessTab: "业务需求舱",
   engineeringTab: "研发蓝图舱",
