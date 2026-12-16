@@ -6,6 +6,7 @@ import {
   projectCollabGraph,
   runStatusFromTask,
   setStepHandler,
+  stationCards,
   stepRunStatus,
   type CollabSnapshot,
   type HandlerRef,
@@ -247,6 +248,48 @@ describe("projectCollabGraph", () => {
   it("drops a closed rework loop's open flag without removing the trail", () => {
     const facts = { ...snapshot().facts, currentStep: "prd", returns: [{ fromStep: "prd", toStep: "research", open: false }] };
     expect(edge(projectCollabGraph(snapshot({ facts })), "step:prd", "step:research")).toMatchObject({ kind: "return", open: false });
+  });
+
+  it("folds the gate into its station and keeps it closed until the step hands over work", () => {
+    const config = createDefaultFlow({
+      member: { kind: "agent", id: "agent-researcher" },
+      prd: { kind: "agent", id: "agent-pm" },
+    });
+    const pending = snapshot({
+      config,
+      facts: { ...snapshot().facts, currentStep: "research" },
+    });
+    const pendingGraph = projectCollabGraph(pending);
+    expect(node(pendingGraph, "step:research")?.status).toBe("unscheduled");
+    expect(node(pendingGraph, "gate:materials")?.status).toBe("not_started");
+    expect(stationCards(pending.config, pendingGraph)[0]).toMatchObject({
+      index: 1,
+      stepId: "research",
+      title: "客户调研",
+      gateId: "materials",
+      gateReady: false,
+      status: "unscheduled",
+    });
+
+    const delivered = snapshot({
+      config,
+      facts: {
+        ...snapshot().facts,
+        currentStep: "research",
+        tasks: [
+          task({
+            record: { ...task().record, source_step: "research" },
+            run: { task_id: "t1", status: "completed" },
+          }),
+        ],
+      },
+    });
+    const deliveredGraph = projectCollabGraph(delivered);
+    expect(node(deliveredGraph, "gate:materials")?.status).toBe("waiting_human");
+    expect(stationCards(delivered.config, deliveredGraph)[0]).toMatchObject({
+      gateReady: true,
+      status: "waiting_human",
+    });
   });
 
   it("gives every node and edge a unique id", () => {

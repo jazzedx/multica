@@ -77,10 +77,7 @@ export function primaryActionFor(input: PrimaryActionInput): WorkbenchPrimaryAct
       COLLAB_COPY.network[step.handler.kind],
     );
   };
-  const stepHeading = (step: FlowStep): string => {
-    const item = graph.chain.find((candidate) => candidate.kind === "step" && candidate.id === step.id);
-    return COLLAB_COPY.primary.heading(item?.index ?? step.order, step.title);
-  };
+  const stepHeading = (step: FlowStep): string => COLLAB_COPY.primary.heading(step.order, step.title);
 
   const stepAction = (step: FlowStep, mode: StepMode): WorkbenchPrimaryAction => {
     const heading = stepHeading(step);
@@ -218,7 +215,6 @@ export function primaryActionFor(input: PrimaryActionInput): WorkbenchPrimaryAct
   const gateStatus = gate ? statusOf(graph, `gate:${gate.id}`) : "not_started";
 
   if (gate && gateStatus === "waiting_human") {
-    const gateItem = graph.chain.find((item) => item.kind === "gate" && item.id === gate.id);
     const deciding = busyKey === `gate:${gate.id}`;
     const busy = busyKey !== null;
     const problems = isScopeGate(config, gate.id)
@@ -227,15 +223,13 @@ export function primaryActionFor(input: PrimaryActionInput): WorkbenchPrimaryAct
     return {
       tone: "gate",
       tag: COLLAB_COPY.primary.tagGate,
-      heading: COLLAB_COPY.primary.heading(
-        gateItem?.index ?? current.order,
-        gateItem?.title ?? gate.title,
-      ),
+      heading: stepHeading(current),
       who: COLLAB_COPY.primary.whoGatekeeper(input.gatekeeper?.name ?? null),
       what: COLLAB_COPY.primary.whatGate,
       stepId: current.id,
       gateId: gate.id,
-      focusId: gate.id,
+      // The gate is folded into its station card, so the page focuses the station.
+      focusId: current.id,
       blockedHint: problems[0] ?? null,
       buttons: [
         {

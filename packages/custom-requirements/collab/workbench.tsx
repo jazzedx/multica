@@ -16,8 +16,9 @@ import type { ChatMessage } from "./panels";
 import type { Gatekeeper } from "./materials";
 import { primaryActionFor, type PrimaryActionButton, type WorkbenchPrimaryAction } from "./workbench-actions";
 import type { WorkbenchAction, WorkbenchState } from "./workbench-state";
+import { stationCards } from "./projection";
 import type { CollabGraph } from "./contract";
-import type { WorkbenchDensity, WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
+import type { WorkbenchDensity, WorkbenchDirectory, WorkbenchSnapshot, StepMaterial } from "./workbench-types";
 
 /** The statuses a reader has to tell apart at a glance, in the legend's order. */
 const LEGEND = STATUS_ORDER;
@@ -145,6 +146,10 @@ export interface CollabWorkbenchProps {
   comments: readonly ChatMessage[];
   dispatch: (action: WorkbenchAction) => void;
   brief?: { title: string; href: string } | null;
+  /** Files uploaded to the root issue, shown as step inputs. */
+  materials?: readonly StepMaterial[];
+  /** Hands selected files to the upload effect. */
+  onUploadMaterials?: (files: File[]) => void;
   /** Roles of the default template the workspace could not bind. */
   setupIssues?: readonly string[];
   /** Overrides the Appearance setting; tests pass it to keep the output still. */
@@ -172,6 +177,8 @@ export function CollabWorkbench({
   comments,
   dispatch,
   brief = null,
+  materials = [],
+  onUploadMaterials,
   setupIssues = [],
   animate,
   gatekeeper = null,
@@ -195,15 +202,18 @@ export function CollabWorkbench({
     [state.config, graph, snapshot, directory, state.expandedSquads, stacked],
   );
   const selectedId = selectionNodeId(state.selection, network);
-  const selectedStepId = state.selection?.kind === "step" ? state.selection.id : null;
-  const chainStatuses = Object.fromEntries(
-    graph.nodes.filter((node) => node.id.startsWith("step:") || node.id.startsWith("gate:")).map((node) => [node.id, node.status]),
-  );
-  const lockedKeys = new Set<string>();
-  for (const item of graph.chain) {
-    if (chainStatuses[`${item.kind}:${item.id}`] !== "not_started") continue;
-    if (item.kind === "gate" || !isStepUnlocked(state.config, item.id, snapshot.facts.approvedGates)) {
-      lockedKeys.add(`${item.kind}:${item.id}`);
+  const stations = useMemo(() => stationCards(state.config, graph), [state.config, graph]);
+  const selectedStepId = useMemo(() => {
+    if (state.selection?.kind !== "step") return null;
+    const id = state.selection.id;
+    if (state.config.steps.some((step) => step.id === id)) return id;
+    return state.config.gates.find((gate) => gate.id === id)?.afterStep ?? null;
+  }, [state.selection, state.config]);
+  const lockedIds = new Set<string>();
+  for (const station of stations) {
+    if (station.status !== "not_started") continue;
+    if (!isStepUnlocked(state.config, station.stepId, snapshot.facts.approvedGates)) {
+      lockedIds.add(station.stepId);
     }
   }
   const NoticeIcon = state.notice ? NOTICE_ICON[state.notice.tone] : null;
@@ -266,10 +276,9 @@ export function CollabWorkbench({
       ) : null}
 
       <StepChain
-        chain={graph.chain}
-        statuses={chainStatuses}
+        stations={stations}
         currentId={primary?.focusId ?? null}
-        lockedKeys={lockedKeys}
+        lockedIds={lockedIds}
         selectedId={selectedStepId}
         onSelect={(id) => dispatch({ type: "select", selection: { kind: "step", id } })}
       />
@@ -382,13 +391,16 @@ export function CollabWorkbench({
                           : COLLAB_COPY.network.expand}
                       </Button>
                     ) : null}
-                    <div className="overflow-x-auto">
+                    <div className="min-w-0">
                       <CollabNetwork
                         network={network}
+                        stations={stations}
+                        graph={graph}
+                        directory={directory}
+                        lockedIds={lockedIds}
                         selectedId={selectedId}
                         density={state.density}
                         animate={moving}
-                        stacked={stacked}
                         onSelect={(selection) => dispatch({ type: "select", selection })}
                       />
                     </div>
@@ -396,7 +408,7 @@ export function CollabWorkbench({
                 ) : (
                   <div className="flex flex-col gap-1.5">
                     <p className="text-caption break-words text-foreground">
-                      {graph.chain.map((item) => item.title).join(" → ")}
+                      {stations.map((station) => station.title).join(" → ")}
                     </p>
                     <p className="text-caption text-muted-foreground">
                       {COLLAB_COPY.network.summary(graph.nodes.length, graph.edges.length)}
@@ -413,6 +425,11 @@ export function CollabWorkbench({
               directory={directory}
               brief={brief}
               setupIssues={setupIssues}
+              materials={materials}
+              uploading={state.busyKey === "materials"}
+              onUpload={(files) => {
+                onUploadMaterials?.(files);
+              }}
             />
           </div>
 

@@ -36,6 +36,17 @@ export interface WorkbenchTaskLink {
   href: string | null;
 }
 
+/**
+ * One uploaded file on the root requirement issue. `href` is the durable
+ * download URL the server hands out for markdown bodies, so the same record
+ * serves both the page's link and the dispatched task's instructions.
+ */
+export interface StepMaterial {
+  id: string;
+  title: string;
+  href: string;
+}
+
 /** The contract's snapshot, plus what the adapter read that the contract leaves out. */
 export interface WorkbenchSnapshot extends CollabSnapshot {
   /** Real handoffs inside a squad: a leader run, then a member run. */

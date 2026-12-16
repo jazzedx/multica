@@ -27,19 +27,27 @@ function makePorts(
     }) as never);
   }
   const posted: string[] = [];
+  const posts: { content: string; attachmentIds?: string[] }[] = [];
   const saved: { statusKey: string; kind: string; id: string | null; instructions: string }[] = [];
   return {
     calls,
     posted,
+    posts,
     saved,
     adapterMock: adapter,
     ports: {
       adapter: adapter as unknown as Pick<MulticaCollabAdapter, "dispatch" | "reconcile" | "enterStep" | "acceptStep" | "recordReturn">,
       adapterMock: adapter,
       rootIssueId: "root-uuid",
-      post: async ({ content }: { content: string }) => {
-        posted.push(content);
+      post: async (input: { content: string; attachmentIds?: string[] }) => {
+        posted.push(input.content);
+        posts.push(input);
       },
+      uploadMaterial: async (file: File) => ({
+        id: `att-${file.name}`,
+        title: file.name,
+        href: `/api/attachments/att-${file.name}/download`,
+      }),
       saveHandler: async ({
         statusKey,
         handler,
@@ -329,5 +337,41 @@ describe("门禁、验收与对话", () => {
         previous: null,
       },
     ]);
+  });
+});
+
+describe("上传调研材料", () => {
+  it("逐个上传文件，并用 /note 评论把附件绑到根需求项上", async () => {
+    const { ports, posts } = makePorts();
+    const { sent, send } = collect();
+    const files = [new File(["a"], "访谈纪要.md"), new File(["b"], "问卷.csv")];
+    await runWorkbenchEffect({ type: "upload_materials", files }, ports, send);
+    expect(posts).toEqual([
+      {
+        content: "/note\n\n上传调研材料：访谈纪要.md、问卷.csv",
+        attachmentIds: ["att-访谈纪要.md", "att-问卷.csv"],
+      },
+    ]);
+    expect(sent).toEqual([{ type: "materials_settled", ok: true, uploaded: 2, error: null }]);
+  });
+
+  it("上传失败时不发评论，如实回报失败", async () => {
+    const { ports, posts } = makePorts();
+    ports.uploadMaterial = async () => {
+      throw new Error("文件超过 100 MB");
+    };
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "upload_materials", files: [new File(["a"], "big.zip")] }, ports, send);
+    expect(posts).toEqual([]);
+    expect(sent).toEqual([{ type: "materials_settled", ok: false, uploaded: 0, error: "文件超过 100 MB" }]);
+  });
+
+  it("平台没有返回附件记录时按失败处理，不写空评论", async () => {
+    const { ports, posts } = makePorts();
+    ports.uploadMaterial = async (file) => ({ id: "", title: file.name, href: "" });
+    const { sent, send } = collect();
+    await runWorkbenchEffect({ type: "upload_materials", files: [new File(["a"], "空.png")] }, ports, send);
+    expect(posts).toEqual([]);
+    expect(sent[0]).toMatchObject({ type: "materials_settled", ok: false });
   });
 });

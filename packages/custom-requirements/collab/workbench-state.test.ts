@@ -72,15 +72,15 @@ describe("选择与联动", () => {
     expect(panelFor(null, config())).toBe("overview");
   });
 
-  it("主链标签按契约顺序编号，门禁也在其中", () => {
+  it("主链标签按工位编号，门禁折进所属工位", () => {
     expect(chainLabel(config(), "research")).toBe("① 客户调研");
-    expect(chainLabel(config(), "materials")).toBe("② 材料确认");
-    expect(chainLabel(config(), "prd")).toBe("③ PRD 草案");
-    expect(chainLabel(config(), "ui_draft")).toBe("④ 交互草案");
+    expect(chainLabel(config(), "materials")).toBe("① 客户调研 · 材料确认");
+    expect(chainLabel(config(), "prd")).toBe("② PRD 草案");
+    expect(chainLabel(config(), "ui_draft")).toBe("③ 交互草案");
   });
 
   it("聊天上下文引用选中的节点", () => {
-    expect(chatContext({ kind: "step", id: "prd" }, config())).toBe("③ PRD 草案");
+    expect(chatContext({ kind: "step", id: "prd" }, config())).toBe("② PRD 草案");
     expect(chatContext({ kind: "leader", id: "a-lead" }, config())).toBe("Leader");
     expect(chatContext(null, config())).toBeNull();
   });
@@ -383,7 +383,7 @@ describe("门禁、验收与对话", () => {
   it("发消息带上选中节点的上下文，失败时保留输入", () => {
     const selected = run(start(), { type: "select", selection: { kind: "step", id: "prd" } }).state;
     const sending = run({ ...selected, chatText: " 范围是否包含导出？ " }, { type: "send_chat" });
-    expect(sending.effects).toEqual([{ type: "send_chat", text: "范围是否包含导出？", context: "③ PRD 草案" }]);
+    expect(sending.effects).toEqual([{ type: "send_chat", text: "范围是否包含导出？", context: "② PRD 草案" }]);
     const failed = run(sending.state, { type: "chat_settled", ok: false, error: "网络错误", text: "范围是否包含导出？" }).state;
     expect(failed.chatText).toBe("范围是否包含导出？");
   });
@@ -407,5 +407,44 @@ describe("派发命令类型", () => {
     expect(Object.keys(command ?? {}).sort()).toEqual(
       ["dispatch_key", "expected_outputs", "instructions", "parent_issue_id", "source_step", "stage", "start_mode", "target", "title"].sort(),
     );
+  });
+});
+
+describe("调研材料作为步骤输入", () => {
+  it("派发说明写入简报链接和已上传材料链接", () => {
+    const command = stepDispatchCommand({
+      config: config(),
+      stepId: "research",
+      startMode: "now",
+      rootIssueId: "root-uuid",
+      briefTitle: "导出报表 调研简报",
+      briefDocId: "doc-1",
+      materials: [{ id: "att-1", title: "访谈纪要.md", href: "/api/attachments/att-1/download" }],
+      attempt: 0,
+    });
+    expect(command?.instructions.inputs).toContain("[导出报表 调研简报](mention://doc/doc-1)");
+    expect(command?.instructions.inputs).toContain("[访谈纪要.md](/api/attachments/att-1/download)");
+  });
+
+  it("同步到的材料会进入启动步骤的派发命令", () => {
+    const synced = run(start({ briefTitle: "简报", briefDocId: "doc-1" }), {
+      type: "sync_materials",
+      materials: [{ id: "att-1", title: "纪要.md", href: "/download/att-1" }],
+    }).state;
+    const command = dispatchOf(run(synced, { type: "start_step", stepId: "research" }).effects)?.command;
+    expect(command?.instructions.inputs).toContain("已上传材料：[纪要.md](/download/att-1)");
+  });
+
+  it("上传文件经过忙碌、成功与失败三种状态", () => {
+    const file = new File(["a"], "纪要.md");
+    const uploading = run(start(), { type: "upload_materials", files: [file] });
+    expect(uploading.effects).toEqual([{ type: "upload_materials", files: [file] }]);
+    expect(uploading.state.busyKey).toBe("materials");
+    const done = run(uploading.state, { type: "materials_settled", ok: true, uploaded: 1, error: null }).state;
+    expect(done.busyKey).toBeNull();
+    expect(done.notice?.text).toContain("已上传 1 份材料");
+    const failed = run(uploading.state, { type: "materials_settled", ok: false, uploaded: 0, error: "网络错误" }).state;
+    expect(failed.notice).toEqual({ tone: "error", text: "上传材料失败：网络错误" });
+    expect(run(start(), { type: "upload_materials", files: [] }).effects).toEqual([]);
   });
 });

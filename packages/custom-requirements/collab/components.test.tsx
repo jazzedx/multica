@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
 import type { RunFacts } from "./contract";
-import { projectCollabGraph } from "./projection";
+import { projectCollabGraph, stationCards } from "./projection";
 import { buildNetwork } from "./network";
 import { createDefaultFlow } from "./template";
 import { initialWorkbenchState, workbenchReducer, type WorkbenchState } from "./workbench-state";
@@ -100,6 +100,7 @@ function renderWorkbench(
   source: WorkbenchSnapshot = snapshot(),
   dir = directory,
   gatekeeper: Gatekeeper | null = null,
+  extra: { materials?: { id: string; title: string; href: string }[] } = {},
 ) {
   return renderToStaticMarkup(
     <CollabWorkbench
@@ -110,6 +111,7 @@ function renderWorkbench(
       comments={[]}
       dispatch={noop}
       gatekeeper={gatekeeper}
+      {...extra}
     />,
   );
 }
@@ -120,59 +122,66 @@ const REJECTED = {
 };
 
 describe("CollabNetwork", () => {
-  const network = () => networkOf(snapshot());
-
-  it("每个节点都有带状态的无障碍名称", () => {
-    const markup = renderToStaticMarkup(
-      <CollabNetwork network={network()} selectedId={null} density="overview" animate={false} onSelect={noop} />,
+  function renderNetwork(
+    source: WorkbenchSnapshot = snapshot(),
+    options: { selectedId?: string | null; density?: "overview" | "detail"; animate?: boolean } = {},
+  ) {
+    const graph = projectCollabGraph(source);
+    return renderToStaticMarkup(
+      <CollabNetwork
+        network={networkOf(source)}
+        stations={stationCards(source.config, graph)}
+        graph={graph}
+        directory={directory}
+        selectedId={options.selectedId ?? null}
+        density={options.density ?? "overview"}
+        animate={options.animate ?? false}
+        onSelect={noop}
+      />,
     );
-    expect(markup).toContain('aria-label="人员 张三，等待人工"');
-    expect(markup).toContain('aria-label="Leader TechLead，未启动"');
-    expect(markup).toContain('aria-label="门禁 材料确认，等待人工"');
-    expect(markup).toContain('aria-label="产物 调研纪要，已完成"');
+  }
+
+  it("按主流程顺序列出每一步的负责人、门禁和已登记产物", () => {
+    const markup = renderNetwork();
+    expect(markup).toContain('role="group" aria-label="协作关系"');
+    expect(markup).toContain("第 1 步 · 客户调研");
+    expect(markup).toContain("第 2 步 · PRD 草案");
+    expect(markup).toContain("张三");
+    expect(markup).toContain("PM-A");
+    expect(markup).toContain("调研纪要");
+    expect(markup).toContain("材料确认");
+    expect(markup).not.toContain("Leader · 人工");
   });
 
-  it("Leader 默认出现在协同网络中央", () => {
-    const nodes = network().nodes;
-    const leader = nodes.find((node) => node.kind === "leader");
-    const gate = nodes.find((node) => node.kind === "gate");
-    expect(leader?.label).toBe("TechLead");
-    expect(leader && gate && leader.x > gate.x).toBe(true);
-  });
-
-  it("节点是可聚焦的按钮，并且只有选中的节点是按下状态", () => {
-    const plain = renderToStaticMarkup(
-      <CollabNetwork network={network()} selectedId={null} density="overview" animate={false} onSelect={noop} />,
-    );
+  it("负责人、门禁和产物都是按钮，选中项是按下状态", () => {
+    const plain = renderNetwork();
     expect(plain).not.toContain('aria-pressed="true"');
-    expect(plain).toContain('role="button" tabindex="0"');
-    const selected = renderToStaticMarkup(
-      <CollabNetwork network={network()} selectedId="gate:materials" density="overview" animate={false} onSelect={noop} />,
-    );
-    expect(selected.match(/aria-pressed="true"/g)).toHaveLength(1);
+    const artifact = renderNetwork(snapshot(), { selectedId: "artifact:research:d-1" });
+    expect(artifact.match(/aria-pressed="true"/g)).toHaveLength(1);
+    expect(artifact).toContain("调研纪要");
+    const gate = renderNetwork(snapshot(), { selectedId: "gate:materials" });
+    expect(gate).toContain('aria-pressed="true"');
+    expect(gate).toContain("材料确认");
   });
 
-  it("概览只标真实 Handoff，详情才标出待派发的连线", () => {
-    const overview = renderToStaticMarkup(
-      <CollabNetwork network={network()} selectedId={null} density="overview" animate={false} onSelect={noop} />,
-    );
-    const detail = renderToStaticMarkup(
-      <CollabNetwork network={network()} selectedId={null} density="detail" animate={false} onSelect={noop} />,
-    );
-    expect(overview).not.toContain("待派发");
-    expect(detail).toContain("待派发");
-  });
-
-  it("真实 Handoff 始终带标签显示", () => {
+  it("Squad 交接列出 Leader 和成员，并区分待派发与实际交接", () => {
+    const plain = renderNetwork();
+    expect(plain).toContain("Squad 交接");
+    expect(plain).toContain("需求小队");
+    expect(plain).toContain("TechLead");
+    expect(plain).toContain("待派发");
     const source = snapshot();
     source.handoffs = [{ issue_id: "child-1", squad_id: "sq-a", from_agent_id: "a-lead", to_agent_id: "a-prd", task_id: "t1", status: "completed" }];
-    const markup = renderToStaticMarkup(
-      <CollabNetwork network={networkOf(source)} selectedId={null} density="overview" animate={false} onSelect={noop} />,
-    );
-    expect(markup).toContain(">Handoff</text>");
+    const markup = renderNetwork(source);
+    expect(markup).toContain("已实际交接");
   });
 
-  it("关闭动效时不输出流动动画，运行中的路径才流动", () => {
+  it("概览不展开角色，详情才附带成员角色", () => {
+    expect(renderNetwork()).not.toContain("智能体 · PRD");
+    expect(renderNetwork(snapshot(), { density: "detail" })).toContain("智能体 · PRD");
+  });
+
+  it("关闭动效时运行中的标记不闪动，开启时才闪动", () => {
     const running = snapshot({
       ...FACTS,
       currentStep: "prd",
@@ -196,15 +205,8 @@ describe("CollabNetwork", () => {
         },
       ],
     });
-    const network = networkOf(running);
-    const still = renderToStaticMarkup(
-      <CollabNetwork network={network} selectedId={null} density="overview" animate={false} onSelect={noop} />,
-    );
-    expect(still).not.toContain("<animate");
-    const moving = renderToStaticMarkup(
-      <CollabNetwork network={network} selectedId={null} density="overview" animate onSelect={noop} />,
-    );
-    expect(moving).toContain("<animate");
+    expect(renderNetwork(running, { animate: false })).not.toContain("animate-pulse");
+    expect(renderNetwork(running, { animate: true })).toContain("animate-pulse");
   });
 });
 
@@ -212,13 +214,18 @@ describe("StepChain", () => {
   it("主链按顺序列出四个条目并标出当前步骤", () => {
     const source = snapshot();
     const graph = projectCollabGraph(source);
-    const statuses = Object.fromEntries(graph.nodes.map((node) => [node.id, node.status]));
     const markup = renderToStaticMarkup(
-      <StepChain chain={graph.chain} statuses={statuses} currentId="research" selectedId={null} onSelect={noop} />,
+      <StepChain
+        stations={stationCards(source.config, graph)}
+        currentId="research"
+        selectedId={null}
+        onSelect={noop}
+      />,
     );
-    ["客户调研", "材料确认", "PRD 草案", "交互草案"].forEach((title, index) => {
+    ["客户调研", "PRD 草案", "交互草案"].forEach((title, index) => {
       expect(markup).toContain(`第 ${index + 1} 步，${title}`);
     });
+    expect(markup).not.toContain("材料确认");
     expect(markup.match(/aria-current="step"/g)).toHaveLength(1);
   });
 });
@@ -263,7 +270,7 @@ describe("CollabWorkbench", () => {
   it("聊天区显示选中节点的上下文", () => {
     const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "prd" } }));
     expect(markup).toContain("正在讨论");
-    expect(markup).toContain("③ PRD 草案");
+    expect(markup).toContain("② PRD 草案");
   });
 
   it("执行者详情显示 Squad 记录的真实角色，不把名字当角色", () => {
@@ -352,19 +359,29 @@ describe("CollabWorkbench", () => {
         },
       ],
     });
+    const graph = projectCollabGraph(failed);
     const markup = renderToStaticMarkup(
-      <CollabNetwork network={networkOf(failed)} selectedId={null} density="overview" animate={false} onSelect={noop} />,
+      <CollabNetwork
+        network={networkOf(failed)}
+        stations={stationCards(failed.config, graph)}
+        graph={graph}
+        directory={directory}
+        selectedId={null}
+        density="overview"
+        animate={false}
+        onSelect={noop}
+      />,
     );
-    expect(markup).toContain('aria-label="人员 张三，失败"');
+    expect(markup).toContain("失败");
   });
 
-  it("默认聚焦当前步骤的操作条，并收起协同网络图", () => {
+  it("默认聚焦当前步骤的操作条，并收起协作关系", () => {
     const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "prd" } }));
     expect(markup).toContain("当前待办");
-    expect(markup).toContain("第 3 步 · PRD 草案");
+    expect(markup).toContain("第 2 步 · PRD 草案");
     expect(markup).toContain("启动步骤");
-    expect(markup).toContain("展开网络图");
-    expect(markup).not.toContain('role="group" aria-label="Squad 协同网络"');
+    expect(markup).toContain("展开协作关系");
+    expect(markup).not.toContain('role="group" aria-label="协作关系"');
   });
 
   it("当前步骤有等待人工的门禁时，顶部给出通过并进入下一步和退回修改", () => {
@@ -389,7 +406,7 @@ describe("CollabWorkbench", () => {
       source,
     );
     expect(markup).toContain("下一步待启动");
-    expect(markup).toContain("第 3 步 · PRD 草案");
+    expect(markup).toContain("第 2 步 · PRD 草案");
     expect(markup).toContain("谁");
     expect(markup).toContain("做什么");
     expect(markup).toContain("PM-A（智能体）");
@@ -410,5 +427,127 @@ describe("CollabWorkbench", () => {
     expect(markup).toContain("第 1 步 · 客户调研");
     expect(markup).toContain("张三（人员）");
     expect(markup).toContain("流程尚未开始，启动本步骤开始执行");
+  });
+
+  it("输入与人员提供上传材料入口并列出已上传材料", () => {
+    const markup = renderWorkbench(stateOf(), snapshot(), directory, null, {
+      materials: [{ id: "att-1", title: "访谈纪要.md", href: "/api/attachments/att-1/download" }],
+    });
+    expect(markup).toContain("上传材料");
+    expect(markup).toContain("访谈纪要.md");
+    expect(markup).toContain('href="/api/attachments/att-1/download"');
+    const uploading = renderWorkbench(stateOf({ busyKey: "materials" }), snapshot(), directory, null, {
+      materials: [],
+    });
+    expect(uploading).toContain("上传中…");
+  });
+
+  it("已有子任务等待人工时，步骤面板禁用启动步骤并提示验收", () => {
+    const source = snapshot({
+      ...FACTS,
+      currentStep: "prd",
+      approvedGates: ["materials"],
+      tasks: [
+        {
+          record: {
+            dispatch_key: "prd.agent-a-prd.enter",
+            parent_issue_id: "root-uuid",
+            child_issue_id: "child-1",
+            source_step: "prd",
+            target: { kind: "agent", id: "a-prd" },
+            stage: 1,
+            start_mode: "now",
+            status: "created",
+          },
+          title: "PRD 草案 · SCOPE-1",
+          issueStatus: "in_progress",
+          issueCategory: null,
+          run: { task_id: "t1", status: "completed" },
+          dispatchedBy: null,
+        },
+      ],
+    });
+    const markup = renderWorkbench(
+      stateOf({
+        position: { currentStep: "prd", approvedGates: ["materials"] },
+        selection: { kind: "step", id: "prd" },
+      }),
+      source,
+    );
+    expect(markup).toContain("已有子任务等待人工处理");
+    expect(markup).toMatch(/<button[^>]*disabled=""[^>]*>启动步骤<\/button>/);
+  });
+
+  it("选中等待确认的工位时，右侧直接展开折叠的门禁表单", () => {
+    const source = snapshot({
+      ...FACTS,
+      tasks: [
+        {
+          record: {
+            dispatch_key: "research.member-u1.enter",
+            parent_issue_id: "root-uuid",
+            child_issue_id: "child-1",
+            source_step: "research",
+            target: { kind: "member", id: "u1" },
+            stage: 1,
+            start_mode: "now",
+            status: "created",
+          },
+          title: "需求调研 · SCOPE-1",
+          issueStatus: "in_progress",
+          issueCategory: null,
+          run: { task_id: "t1", status: "completed" },
+          dispatchedBy: null,
+        },
+      ],
+    });
+    const markup = renderWorkbench(
+      stateOf({
+        position: { currentStep: "research", approvedGates: [] },
+        selection: { kind: "step", id: "research" },
+      }),
+      source,
+    );
+    expect(markup).toContain("门禁表单");
+    expect(markup).toContain("① 客户调研 · 材料确认");
+    expect(markup).toContain("确认通过");
+    expect(markup).toContain("退回修改");
+    expect(markup).not.toContain("步骤配置");
+  });
+
+  it("主链只给当前项铺琥珀底色，上游等待验收项不再同时发光", () => {
+    const source = snapshot({
+      ...FACTS,
+      tasks: [
+        {
+          record: {
+            dispatch_key: "research.member-u1.enter",
+            parent_issue_id: "root-uuid",
+            child_issue_id: "child-1",
+            source_step: "research",
+            target: { kind: "member", id: "u1" },
+            stage: 1,
+            start_mode: "now",
+            status: "created",
+          },
+          title: "需求调研 · SCOPE-1",
+          issueStatus: "in_progress",
+          issueCategory: null,
+          run: { task_id: "t1", status: "completed" },
+          dispatchedBy: null,
+        },
+      ],
+    });
+    const graph = projectCollabGraph(source);
+    const markup = renderToStaticMarkup(
+      <StepChain
+        stations={stationCards(source.config, graph)}
+        currentId="research"
+        selectedId="research"
+        onSelect={noop}
+      />,
+    );
+    expect(markup.match(/bg-amber-500\/5/g) ?? []).toHaveLength(1);
+    expect(markup).toContain("等待人工确认 · 当前");
   });
 });

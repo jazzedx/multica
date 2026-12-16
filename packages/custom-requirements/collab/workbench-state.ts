@@ -1,9 +1,10 @@
-import { flowChain, gatesLocking, isStepUnlocked, setStepHandler, stepOf } from "./config";
+import { gateOf, gatesLocking, isStepUnlocked, setStepHandler, stepOf } from "./config";
 import { dispatchKey, stepEntryCommand } from "./dispatch";
 import { isPrdStep, scopeArtifactInstruction } from "./scope";
 import type { AdapterDispatchResult } from "../dispatch/adapter";
 import { COLLAB_COPY } from "./copy";
 import type {
+  CollabGraph,
   DispatchCommand,
   DispatchInstructions,
   FlowConfig,
@@ -12,7 +13,7 @@ import type {
   HandlerRef,
   StartMode,
 } from "./contract";
-import type { WorkbenchDensity, WorkbenchPanel, WorkbenchSelection } from "./workbench-types";
+import type { StepMaterial, WorkbenchDensity, WorkbenchPanel, WorkbenchSelection } from "./workbench-types";
 
 /**
  * The workbench's whole behaviour is one pure reducer: every action returns
@@ -66,6 +67,10 @@ export interface WorkbenchState {
   /** The root issue's identifier (e.g. `MULT-40`), as a person reads it. */
   rootIssueKey: string;
   briefTitle: string | null;
+  /** The brief doc's id, so dispatched instructions can link it. */
+  briefDocId: string | null;
+  /** Files uploaded to the root issue, as inputs for every step. */
+  materials: StepMaterial[];
   position: FlowPosition;
   selection: WorkbenchSelection | null;
   density: WorkbenchDensity;
@@ -88,7 +93,9 @@ export type WorkbenchEffect =
   | { type: "decide_gate"; gateId: string; decision: GateDecision; note: string }
   | { type: "accept_step"; stepId: string }
   /** Writes a handler change back to the workflow; it never starts a run. */
-  | { type: "save_handler"; stepId: string; handler: HandlerRef; previous: HandlerRef | null };
+  | { type: "save_handler"; stepId: string; handler: HandlerRef; previous: HandlerRef | null }
+  /** Uploads files to the root issue and records them as step inputs. */
+  | { type: "upload_materials"; files: File[] };
 
 export type WorkbenchAction =
   | { type: "select"; selection: WorkbenchSelection | null }
@@ -112,15 +119,20 @@ export type WorkbenchAction =
   | { type: "gate_settled"; gateId: string; ok: boolean; error: string | null; rework?: GateReworkOutcome }
   | { type: "accept_step"; stepId: string }
   | { type: "accept_settled"; stepId: string; ok: boolean; error: string | null }
+  | { type: "sync_materials"; materials: StepMaterial[] }
+  | { type: "upload_materials"; files: File[] }
+  | { type: "materials_settled"; ok: boolean; uploaded: number; error: string | null }
   | { type: "dismiss_notice" };
 
 const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"];
 
-/** The chain label of a step or gate, e.g. `② 材料确认`. */
+/** The station label of a step (or of the gate folded into a step), e.g. `① 客户调研`. */
 export function chainLabel(config: FlowConfig, id: string): string {
-  const index = flowChain(config).findIndex((item) => item.id === id);
-  if (index < 0) return id;
-  return `${CIRCLED[index] ?? `${index + 1}.`} ${flowChain(config)[index]!.title}`;
+  const gate = gateOf(config, id);
+  const step = stepOf(config, id) ?? (gate ? stepOf(config, gate.afterStep) : undefined);
+  if (!step) return id;
+  const station = `${CIRCLED[step.order - 1] ?? `${step.order}.`} ${step.title}`;
+  return gate ? `${station}${COLLAB_COPY.dot}${gate.title}` : station;
 }
 
 /** The line a chat message quotes so a reader knows which node it is about. */
@@ -131,19 +143,53 @@ export function chatContext(selection: WorkbenchSelection | null, config: FlowCo
   return COLLAB_COPY.network[selection.kind];
 }
 
-/** Which side panel a selection opens. */
-export function panelFor(selection: WorkbenchSelection | null, config: FlowConfig): WorkbenchPanel {
+/** Which side panel a selection opens. A station whose gate waits for a person opens the gate form. */
+export function panelFor(
+  selection: WorkbenchSelection | null,
+  config: FlowConfig,
+  graph?: CollabGraph,
+): WorkbenchPanel {
   if (!selection) return "overview";
-  if (selection.kind === "step") return stepOf(config, selection.id) ? "step_config" : "gate_form";
+  if (selection.kind === "step") {
+    const step = stepOf(config, selection.id);
+    if (!step) return "gate_form";
+    if (graph) {
+      const gate = config.gates.find((candidate) => candidate.afterStep === step.id);
+      const status = gate
+        ? graph.nodes.find((node) => node.id === `gate:${gate.id}`)?.status
+        : undefined;
+      if (gate && status === "waiting_human") return "gate_form";
+    }
+    return "step_config";
+  }
   if (selection.kind === "artifact") return "artifact";
   if (selection.kind === "task") return "task";
   return "actor";
 }
 
+export interface StepBrief {
+  id?: string | null;
+  title: string;
+}
+
 /** What a step's handler is told when the step is dispatched. */
-export function stepInstructions(step: FlowStep, briefTitle: string | null): DispatchInstructions {
+export function stepInstructions(
+  step: FlowStep,
+  brief: StepBrief | null,
+  materials: readonly StepMaterial[] = [],
+): DispatchInstructions {
+  const briefLine = brief
+    ? `${COLLAB_COPY.panel.stepConfig.briefInput}${
+        brief.id ? `[${brief.title}](mention://doc/${brief.id})` : brief.title
+      }`
+    : COLLAB_COPY.panel.stepConfig.noBriefInput;
+  const materialLine = materials.length
+    ? `${COLLAB_COPY.panel.stepConfig.materialsInput}${materials
+        .map((material) => `[${material.title}](${material.href})`)
+        .join("、")}`
+    : "";
   return {
-    inputs: briefTitle ? `${COLLAB_COPY.panel.stepConfig.briefInput}${briefTitle}` : COLLAB_COPY.panel.stepConfig.noBriefInput,
+    inputs: [briefLine, materialLine].filter(Boolean).join("\n"),
     scope: step.summary,
     // The product step owes two documents on the root issue; its agent gets
     // the registration contract, so the scope gate can check them.
@@ -163,6 +209,8 @@ export function stepDispatchCommand(input: {
   startMode: StartMode;
   rootIssueId: string;
   briefTitle: string | null;
+  briefDocId?: string | null;
+  materials?: readonly StepMaterial[];
   attempt: number;
 }): DispatchCommand | null {
   const { config, stepId } = input;
@@ -171,7 +219,11 @@ export function stepDispatchCommand(input: {
   if (!step || !handler) return null;
   const entry = stepEntryCommand(config, stepId, {
     parentIssueId: input.rootIssueId,
-    instructions: stepInstructions(step, input.briefTitle),
+    instructions: stepInstructions(
+      step,
+      input.briefTitle ? { id: input.briefDocId ?? null, title: input.briefTitle } : null,
+      input.materials ?? [],
+    ),
   });
   if (!entry) return null;
   return {
@@ -190,6 +242,8 @@ export function initialWorkbenchState(input: {
   rootIssueId: string;
   rootIssueKey?: string;
   briefTitle?: string | null;
+  briefDocId?: string | null;
+  materials?: StepMaterial[];
 }): WorkbenchState {
   return {
     config: input.config,
@@ -197,6 +251,8 @@ export function initialWorkbenchState(input: {
     rootIssueId: input.rootIssueId,
     rootIssueKey: input.rootIssueKey ?? input.rootIssueId,
     briefTitle: input.briefTitle ?? null,
+    briefDocId: input.briefDocId ?? null,
+    materials: input.materials ?? [],
     position: input.position ?? { currentStep: null, approvedGates: [] },
     selection: input.position?.currentStep ? { kind: "step", id: input.position.currentStep } : null,
     density: "overview",
@@ -251,6 +307,17 @@ export function workbenchReducer(
       };
     case "sync_position":
       return { state: { ...state, position: action.position }, effects: [] };
+    case "sync_materials": {
+      const same =
+        action.materials.length === state.materials.length &&
+        action.materials.every(
+          (material, index) =>
+            material.id === state.materials[index]?.id &&
+            material.title === state.materials[index]?.title &&
+            material.href === state.materials[index]?.href,
+        );
+      return same ? { state, effects: [] } : { state: { ...state, materials: action.materials }, effects: [] };
+    }
     case "sync_config": {
       if (JSON.stringify(action.config) === JSON.stringify(state.config)) return { state, effects: [] };
       const selection =
@@ -362,6 +429,8 @@ export function workbenchReducer(
         startMode: state.startModes[action.stepId] ?? "now",
         rootIssueId: state.rootIssueId,
         briefTitle: state.briefTitle,
+        briefDocId: state.briefDocId,
+        materials: state.materials,
         attempt: state.attempts[action.stepId] ?? 0,
       });
       if (!command) return { state: errorState(state, COLLAB_COPY.notice.noHandler), effects: [] };
@@ -423,6 +492,39 @@ export function workbenchReducer(
       return { state: { ...state, busyKey: null }, effects: [] };
     case "set_gate_note":
       return { state: { ...state, gateNote: action.text }, effects: [] };
+    case "upload_materials": {
+      if (action.files.length === 0 || state.busyKey) return { state, effects: [] };
+      return {
+        state: { ...state, busyKey: "materials", notice: null },
+        effects: [{ type: "upload_materials", files: action.files }],
+      };
+    }
+    case "materials_settled": {
+      if (state.busyKey !== "materials") return { state, effects: [] };
+      if (!action.ok) {
+        return {
+          state: {
+            ...errorState(
+              state,
+              COLLAB_COPY.notice.materialsFailed + COLLAB_COPY.separator + (action.error ?? ""),
+            ),
+            busyKey: null,
+          },
+          effects: [],
+        };
+      }
+      return {
+        state: {
+          ...state,
+          busyKey: null,
+          notice: {
+            tone: "success",
+            text: COLLAB_COPY.notice.materialsUploaded(action.uploaded),
+          },
+        },
+        effects: [],
+      };
+    }
     case "decide_gate": {
       if (state.busyKey) return { state, effects: [] };
       const note = state.gateNote.trim();

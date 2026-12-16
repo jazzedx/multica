@@ -2,6 +2,7 @@ import type { Project } from "@multica/core/types";
 import { gateOf, stepOf } from "./config";
 import { dispatchKey, stepEntryCommand } from "./dispatch";
 import type { DispatchCommand, FlowConfig, HandlerRef } from "./contract";
+import type { StepMaterial } from "./workbench-types";
 import { stepInstructions } from "./workbench-state";
 
 /**
@@ -78,6 +79,8 @@ export interface GateReturnInput {
   /** The root issue, as the dispatch contract's `parent_issue_id`. */
   parentIssueId: string;
   briefTitle: string | null;
+  briefDocId?: string | null;
+  materials?: readonly StepMaterial[];
   /** Why the gate sent the work back; the rework task carries it as a constraint. */
   note: string;
   /** 1-based round of this gate's returns; each round must get its own key. */
@@ -99,7 +102,11 @@ export function gateReturnCommand(input: GateReturnInput): DispatchCommand | nul
   const handler: HandlerRef | null = step?.handler ?? null;
   if (!step || !handler) return null;
 
-  const instructions = stepInstructions(step, input.briefTitle);
+  const instructions = stepInstructions(
+    step,
+    input.briefTitle ? { id: input.briefDocId ?? null, title: input.briefTitle } : null,
+    input.materials ?? [],
+  );
   const entry = stepEntryCommand(input.config, step.id, {
     parentIssueId: input.parentIssueId,
     instructions: {

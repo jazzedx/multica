@@ -4,6 +4,7 @@ import type {
   CollabGraph,
   CollabNode,
   CollabSnapshot,
+  FlowConfig,
   HandlerRef,
   RunStatus,
   RunTaskFact,
@@ -94,12 +95,57 @@ function gateStatus(snapshot: CollabSnapshot, gateId: string, afterStep: string)
   if (facts.approvedGates.includes(gateId)) return "completed";
   const step = stepOf(config, afterStep);
   const current = facts.currentStep ? stepOf(config, facts.currentStep) : undefined;
-  // A gate waits for a person as soon as the flow has reached its step.
-  return step && current && step.order <= current.order ? "waiting_human" : "not_started";
+  if (!step || !current || step.order > current.order) return "not_started";
+  // A gate waits for a person only once its step has handed over the work:
+  // the flow reaching the step is not enough while the task is still pending.
+  return stepRunStatus(snapshot, afterStep) === "waiting_human" ? "waiting_human" : "not_started";
 }
 
 function sameHandler(a: HandlerRef | null | undefined, b: HandlerRef | null | undefined): boolean {
   return Boolean(a && b && a.kind === b.kind && a.id === b.id);
+}
+
+/**
+ * One station card of the main chain: the step and the gate behind it,
+ * folded into a single item. The gate keeps its own node and marker; the card
+ * only shows when human confirmation is the station's current state.
+ */
+export interface StationCard {
+  /** 1-based place among stations. */
+  index: number;
+  stepId: string;
+  title: string;
+  gateId: string | null;
+  gateTitle: string | null;
+  /** True when the station's gate is the waiting-for-human state. */
+  gateReady: boolean;
+  /** The station's folded status: gate approval completes the station. */
+  status: StepRunStatus;
+}
+
+export function stationCards(config: FlowConfig, graph: CollabGraph): StationCard[] {
+  return stepsInOrder(config).map((step, position) => {
+    const stepStatus = graph.nodes.find((node) => node.id === `step:${step.id}`)?.status ?? "not_started";
+    const gate = config.gates.find((candidate) => candidate.afterStep === step.id) ?? null;
+    const gateStatus = gate
+      ? (graph.nodes.find((node) => node.id === `gate:${gate.id}`)?.status ?? "not_started")
+      : "not_started";
+    const gateReady = Boolean(gate) && gateStatus === "waiting_human";
+    let status = stepStatus;
+    if (gate) {
+      if (gateStatus === "completed") status = "completed";
+      else if (gateReady && stepStatus === "waiting_human") status = "waiting_human";
+    }
+    return {
+      index: position + 1,
+      stepId: step.id,
+      title: step.title,
+      gateId: gate?.id ?? null,
+      gateTitle: gate?.title ?? null,
+      gateReady,
+      status,
+    };
+  });
 }
 
 /** Lays the run facts over the flow: the numbered chain, every node and every edge. */

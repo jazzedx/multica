@@ -87,14 +87,29 @@ const gatekeeper: Gatekeeper = { memberId: "u1", name: "张三", origin: "lead" 
 describe("primaryActionFor", () => {
   it("当前步骤有等待确认的门禁时，给出通过和退回操作并显示把关人", () => {
     const action = primaryActionFor(
-      inputOf(createDefaultFlow(agents), { currentStep: "research" }, { gatekeeper }),
+      inputOf(
+        createDefaultFlow({ ...agents, member: { kind: "member", id: "u1" } }),
+        { currentStep: "research" },
+        { gatekeeper },
+      ),
     );
     expect(action?.tag).toBe("现在需要你处理");
     expect(action?.gateId).toBe("materials");
     expect(action?.who).toContain("张三");
     expect(action?.what).toBe("通过并进入下一步，或退回修改");
+    expect(action?.heading).toBe("第 1 步 · 客户调研");
+    expect(action?.focusId).toBe("research");
     expect(action?.buttons.map((button) => button.key)).toEqual(["approve", "return"]);
     expect(action?.buttons.every((button) => !button.disabled)).toBe(true);
+  });
+
+  it("门禁在前置步骤交出结果前不开放，先让用户启动步骤", () => {
+    const action = primaryActionFor(
+      inputOf(createDefaultFlow(agents), { currentStep: "research" }),
+    );
+    expect(action?.gateId).toBeNull();
+    expect(action?.tag).toBe("当前步骤");
+    expect(action?.what).toBe("先配置执行者，再启动本步骤");
   });
 
   it("范围门禁缺少 PRD 或 UED 时禁用通过，但仍可退回修改", () => {
@@ -102,7 +117,7 @@ describe("primaryActionFor", () => {
     const action = primaryActionFor(
       inputOf(
         config,
-        { currentStep: "prd", approvedGates: ["materials"] },
+        { currentStep: "prd", approvedGates: ["materials"], tasks: [taskOf("completed")] },
         { approvedGates: ["materials"] },
       ),
     );
@@ -222,7 +237,7 @@ describe("primaryActionFor", () => {
       ),
     );
     expect(next?.tag).toBe("下一步待启动");
-    expect(next?.heading).toBe("第 4 步 · 交互草案");
+    expect(next?.heading).toBe("第 3 步 · 交互草案");
     expect(next?.who).toContain("Designer-A");
     expect(next?.what).toBe("上一步已完成，启动本步骤继续流程");
     expect(next?.buttons).toMatchObject([{ key: "start", label: "启动步骤", disabled: false }]);

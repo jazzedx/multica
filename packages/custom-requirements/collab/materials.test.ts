@@ -106,6 +106,17 @@ describe("退回产生新一轮派单", () => {
     expect(command?.instructions.constraints).toContain("退回原因：缺少访谈对象名单");
   });
 
+  it("退回返工也带上简报链接与已上传材料", () => {
+    const command = gateReturnCommand({
+      ...base,
+      briefDocId: "doc-1",
+      materials: [{ id: "att-1", title: "访谈纪要.md", href: "/api/attachments/att-1/download" }],
+      round: 1,
+    });
+    expect(command?.instructions.inputs).toContain("[客户访谈简报](mention://doc/doc-1)");
+    expect(command?.instructions.inputs).toContain("[访谈纪要.md](/api/attachments/att-1/download)");
+  });
+
   it("第一次退回用新的 dispatch_key，而不是原来的进入步骤 key", () => {
     const entry = stepEntryCommand(base.config, "research", {
       parentIssueId: "root-uuid",

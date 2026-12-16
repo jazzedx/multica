@@ -10,6 +10,7 @@ import type {
   StepArtifact,
 } from "./contract";
 import { scopeApprovalProblems } from "./scope";
+import type { StepMaterial } from "./workbench-types";
 import type { FlowPosition, GateReworkOutcome, WorkbenchAction, WorkbenchEffect } from "./workbench-state";
 
 /** How an effect reports its outcome: the reducer's own dispatch. */
@@ -28,7 +29,9 @@ export interface WorkbenchPorts {
   >;
   rootIssueId: string;
   /** Posts a comment on the root issue. */
-  post: (input: { content: string }) => Promise<unknown>;
+  post: (input: { content: string; attachmentIds?: string[] }) => Promise<unknown>;
+  /** Uploads one file to the root issue and names it for the step inputs. */
+  uploadMaterial: (file: File) => Promise<StepMaterial>;
   /**
    * Builds the rework dispatch a gate's return hands back: the reviewed step,
    * a new round's dispatch_key, and the return reason as a constraint. Null
@@ -140,6 +143,32 @@ export async function runWorkbenchEffect(
         send({ type: "chat_settled", ok: true, error: null, text: effect.text });
       } catch (error) {
         send({ type: "chat_settled", ok: false, error: errorText(error), text: effect.text });
+      }
+      return;
+    }
+    case "upload_materials": {
+      try {
+        const uploaded: StepMaterial[] = [];
+        for (const file of effect.files) {
+          const material = await ports.uploadMaterial(file);
+          if (!material.id) throw new Error(COLLAB_COPY.inputs.uploadNoId);
+          uploaded.push(material);
+        }
+        if (uploaded.length > 0) {
+          // A /note binds the files to a human-only comment on the root issue:
+          // they show up on its timeline without starting or steering an agent.
+          await ports.post({
+            content: [
+              NOTE,
+              "",
+              COLLAB_COPY.panel.stepConfig.uploadComment(uploaded.map((material) => material.title).join("、")),
+            ].join("\n"),
+            attachmentIds: uploaded.map((material) => material.id),
+          });
+        }
+        send({ type: "materials_settled", ok: true, uploaded: uploaded.length, error: null });
+      } catch (error) {
+        send({ type: "materials_settled", ok: false, uploaded: 0, error: errorText(error) });
       }
       return;
     }

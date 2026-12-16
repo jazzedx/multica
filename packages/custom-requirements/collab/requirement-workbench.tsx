@@ -22,6 +22,7 @@ import { createMulticaDispatchAdapter, createCoreApiGateway, type MulticaCollabA
 import { COLLAB_COPY } from "./copy";
 import { gateReturnCommand, resolveGatekeeper, returnRounds, type Gatekeeper } from "./materials";
 import type { FlowConfig, HandlerRef, RunFacts } from "./contract";
+import type { StepMaterial, WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
 import { errorText, runWorkbenchEffect } from "./workbench-effects";
 import { projectCollabGraph } from "./projection";
 import {
@@ -32,7 +33,6 @@ import {
   workflowPosition,
 } from "./workflow";
 import type { SquadHandoffFact } from "../dispatch/facts";
-import type { WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
 import type { ChatMessage } from "./panels";
 import { CollabWorkbench } from "./workbench";
 import { primaryActionFor } from "./workbench-actions";
@@ -238,7 +238,7 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
   }
 
   const briefDoc = firstDocMention(issue.data.description);
-  const brief = briefDoc ? { title: briefDoc.title, href: paths.docDetail(briefDoc.id) } : null;
+  const brief = briefDoc ? { id: briefDoc.id, title: briefDoc.title, href: paths.docDetail(briefDoc.id) } : null;
   const statusCategory = statuses.data.find((entry) => entry.key === issue.data.status)?.category ?? null;
   const canStart = statusCategory !== "done" && statusCategory !== "closed";
 
@@ -309,10 +309,10 @@ interface SessionProps {
   canStart: boolean;
   timeline: readonly TimelineEntry[];
   childIssues: readonly ChildIssueRow[];
-  brief: { title: string; href: string } | null;
+  brief: { id: string; title: string; href: string } | null;
   docHref: (id: string) => string;
   issueHref: (child: ChildIssueRow) => string;
-  post: (input: { content: string }) => Promise<unknown>;
+  post: (input: { content: string; attachmentIds?: string[] }) => Promise<unknown>;
 }
 
 type Send = (action: WorkbenchAction) => void;
@@ -352,6 +352,7 @@ function WorkbenchSession({
       rootIssueId: issueId,
       rootIssueKey: issueKey,
       briefTitle: brief?.title ?? null,
+      briefDocId: brief?.id ?? null,
     }),
   );
   // The latest state and facts are read outside React's render cycle, so two
@@ -377,6 +378,20 @@ function WorkbenchSession({
     queryFn: () => adapter.collectFacts(issueId),
   });
   const refreshFacts = useCallback(() => setFactsTick((tick) => tick + 1), []);
+  // Files on the root requirement issue are the inputs every step receives.
+  const attachments = useQuery({
+    queryKey: ["workspaces", "collab", "materials", wsId, issueId] as const,
+    queryFn: () => api.listAttachments(issueId),
+  });
+  const materials = useMemo<StepMaterial[]>(
+    () =>
+      (attachments.data ?? []).map((attachment) => ({
+        id: attachment.id,
+        title: attachment.filename,
+        href: attachment.markdown_url || attachment.download_url || attachment.url,
+      })),
+    [attachments.data],
+  );
 
   const linkOf = useMemo(() => {
     const byId = new Map(childIssues.map((child) => [child.id, child]));
@@ -503,6 +518,14 @@ function WorkbenchSession({
           config: () => configRef.current,
           position: () => positionRef.current,
           artifacts: () => snapshotRef.current.facts.artifacts,
+          uploadMaterial: async (file) => {
+            const attachment = await api.uploadFile(file, { issueId });
+            return {
+              id: attachment.id,
+              title: attachment.filename,
+              href: attachment.markdown_url || attachment.download_url || attachment.url,
+            };
+          },
           // A gate's return hands the reviewed step back as a new round: the
           // round counter is the returns already recorded for this gate, so
           // each return gets its own dispatch_key.
@@ -512,6 +535,8 @@ function WorkbenchSession({
               gateId,
               parentIssueId: issueId,
               briefTitle: brief?.title ?? null,
+              briefDocId: brief?.id ?? null,
+              materials: latest.current.materials,
               note,
               round: returnRounds(snapshotRef.current.facts, gateId, configRef.current) + 1,
             }),
@@ -521,8 +546,11 @@ function WorkbenchSession({
       if (effect.type === "dispatch" || effect.type === "decide_gate" || effect.type === "accept_step") {
         refreshFacts();
       }
+      if (effect.type === "upload_materials") {
+        void qc.invalidateQueries({ queryKey: ["workspaces", "collab", "materials", wsId, issueId] });
+      }
     },
-    [adapter, issueId, post, saveHandler, refreshFacts, brief],
+    [adapter, issueId, post, saveHandler, refreshFacts, brief, qc, wsId],
   );
 
   // An effect settles by sending another action (`dispatch_settled`, ...), so
@@ -547,6 +575,9 @@ function WorkbenchSession({
     positionRef.current = position;
     send({ type: "sync_position", position });
   }, [position, send]);
+  useEffect(() => {
+    send({ type: "sync_materials", materials });
+  }, [materials, send]);
   // Focus the step the page is asking about, and keep following the flow as
   // it advances until the reader selects something else.
   useEffect(() => {
@@ -588,6 +619,8 @@ function WorkbenchSession({
         comments={messages}
         dispatch={send}
         brief={brief}
+        materials={state.materials}
+        onUploadMaterials={(files) => send({ type: "upload_materials", files })}
         setupIssues={setupIssues}
         gatekeeper={gatekeeper}
         canStart={canStart}

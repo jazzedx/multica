@@ -112,7 +112,14 @@ export {
   type ScopeArtifactKind,
   type ScopeArtifactReport,
 } from "./scope";
-export { combineRunStatus, projectCollabGraph, runStatusFromTask, stepRunStatus } from "./projection";
+export {
+  combineRunStatus,
+  projectCollabGraph,
+  runStatusFromTask,
+  stationCards,
+  stepRunStatus,
+  type StationCard,
+} from "./projection";
 
 // The collaboration workbench (MULT-33). It builds on the contract and the
 // dispatch adapter above and exports only page-level pieces.

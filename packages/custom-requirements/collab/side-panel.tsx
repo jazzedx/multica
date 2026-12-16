@@ -1,6 +1,7 @@
 "use client";
 
-import { Loader2, Send, X } from "@multica/ui/icons";
+import { useRef } from "react";
+import { FileText, Loader2, Send, Upload, X } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { Textarea } from "@multica/ui/components/ui/textarea";
@@ -12,7 +13,7 @@ import { handlerName, taskRows } from "./workbench-facts";
 import { squadRoleOf } from "./workflow";
 import { chatContext, panelFor, type WorkbenchAction, type WorkbenchState } from "./workbench-state";
 import type { CollabGraph } from "./contract";
-import type { WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
+import type { StepMaterial, WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
 
 function chainStatuses(state: WorkbenchState, graph: CollabGraph) {
   return state.config.steps.map((step) => graph.nodes.find((node) => node.id === `step:${step.id}`)?.status ?? "not_started");
@@ -206,7 +207,7 @@ export function SidePanel({
   /** The person a gate waits for, shown on the gate's card. */
   gatekeeper?: Gatekeeper | null;
 }) {
-  const panel = panelFor(state.selection, state.config);
+  const panel = panelFor(state.selection, state.config, graph);
   return (
     <Card className="gap-4 shadow-none">
       <CardHeader className="flex-row items-center justify-between">
@@ -330,14 +331,22 @@ export function InputsAndPeople({
   directory,
   brief,
   setupIssues,
+  materials,
+  uploading,
+  onUpload,
 }: {
   config: WorkbenchState["config"];
   directory: WorkbenchDirectory;
   brief: { title: string; href: string } | null;
   /** Roles of the default template the workspace could not bind. */
   setupIssues: readonly string[];
+  /** Files already uploaded to the root requirement issue. */
+  materials: readonly StepMaterial[];
+  uploading: boolean;
+  onUpload: (files: File[]) => void;
 }) {
   const copy = COLLAB_COPY.inputs;
+  const fileInput = useRef<HTMLInputElement>(null);
   const stepsOf = (personId: string) =>
     config.steps
       .filter((step) => step.handler?.kind === "member" && step.handler.id === personId)
@@ -362,9 +371,57 @@ export function InputsAndPeople({
               </span>
               <span className="truncate">{brief.title}</span>
             </AppLink>
-          ) : (
+          ) : null}
+          {materials.length > 0 ? (
+            <ul className="flex flex-col gap-1.5">
+              {materials.map((material) => (
+                <li key={material.id} className="flex min-w-0 items-center">
+                  <a
+                    href={material.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-0.5 text-label hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <FileText className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate">{material.title}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {!brief && materials.length === 0 ? (
             <p className="text-label text-muted-foreground">{copy.noInput}</p>
-          )}
+          ) : null}
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            className="hidden"
+            aria-label={copy.upload}
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              if (files.length === 0) return;
+              event.target.value = "";
+              onUpload(files);
+            }}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="self-start"
+            disabled={uploading}
+            aria-busy={uploading}
+            onClick={() => fileInput.current?.click()}
+          >
+            {uploading ? (
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Upload className="size-4" />
+            )}
+            {uploading ? copy.uploading : copy.upload}
+          </Button>
+          <p className="text-caption text-muted-foreground">{copy.uploadHint}</p>
         </div>
         <div className="flex flex-col gap-1.5">
           <p className="text-caption text-muted-foreground">{copy.people}</p>

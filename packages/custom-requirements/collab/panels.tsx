@@ -138,8 +138,12 @@ export function StepConfigPanel({
   };
   const busy = state.busyKey !== null;
   const locked = state.lockedSteps.includes(step.id);
-  const canStart = Boolean(current) && !draft && !busy && !locked;
   const status = graph.nodes.find((node) => node.id === `step:${step.id}`)?.status ?? "not_started";
+  const hasTask = snapshot.facts.tasks.some((task) => task.record.source_step === step.id);
+  // A step already running, queued or holding a finished task waits for its
+  // executor or a person; dispatching it again would duplicate the work.
+  const heldByRun = status === "running" || status === "queued" || (status === "waiting_human" && hasTask);
+  const canStart = Boolean(current) && !draft && !busy && !locked && !heldByRun;
   const dispatching = state.busyKey === `dispatch:${step.id}`;
   const accepting = state.busyKey === `accept:${step.id}`;
   const canAccept = status === "waiting_human" && !busy;
@@ -263,7 +267,7 @@ export function StepConfigPanel({
           {dispatching ? copy.starting : copy.start}
         </Button>
         <p className="text-caption text-muted-foreground">
-          {!current ? copy.noHandler : draft ? copy.draftPending : copy.startHint}
+          {!current ? copy.noHandler : draft ? copy.draftPending : heldByRun ? copy.startWaiting : copy.startHint}
         </p>
       </div>
       <div className="flex flex-col gap-1.5">
@@ -298,8 +302,10 @@ export function GateFormPanel({
   /** Who the gate waits for; null when the project names nobody the workspace can assign. */
   gatekeeper: Gatekeeper | null;
 }) {
-  const gateId = state.selection?.kind === "step" ? state.selection.id : "";
-  const gate = state.config.gates.find((candidate) => candidate.id === gateId);
+  const selectedId = state.selection?.kind === "step" ? state.selection.id : "";
+  const gate =
+    state.config.gates.find((candidate) => candidate.id === selectedId) ??
+    state.config.gates.find((candidate) => candidate.afterStep === selectedId);
   const noteId = useId();
   if (!gate) return null;
   const copy = COLLAB_COPY.panel.gate;
