@@ -1,0 +1,60 @@
+---
+title: Boards
+description: Four views over the same issues — the task board, the pipeline board and the ops board, plus the delivery board that rolls each project up into one row.
+---
+
+The **Boards** page in the sidebar holds four views over the same workspace:
+
+- **Task board** — the workspace's issues as columns by status, with the queue, a list view, and run statistics.
+- **Pipeline board** — activity on the linked repositories: commits, merges, how long changes wait for review, and open pull requests.
+- **Ops board** — health of the runtime fleet: reachability, peak CPU, memory and disk, and the alerts that need attention.
+- **Delivery board** — one row per project, for reviewing a whole delivery rather than one task.
+
+Each view has its own address, so a link you send opens the same one: `/boards?view=delivery`. Switching views leaves the rest of the query string alone, and `/boards` with no `view` opens the task board. Each board refreshes on its own — the delivery board polls about once a minute — and the sync line in the header refreshes immediately when you click it.
+
+## The delivery board
+
+A row is a project, not a task. The table shows the projects you can see, in the order the project list returns them, and it keeps a project in the list even before anyone has filled in its delivery fields. Those three fields are the only thing stored for this board; a project with none shows `—`.
+
+Nine columns, left to right:
+
+| Column | What it shows |
+| --- | --- |
+| Expand | Opens the project's tasks underneath the row |
+| Project | The project's title |
+| Owner | The project's lead |
+| Planned dates | The project's start and due dates |
+| Deliverable | Hand-filled: what is being handed over |
+| Delivered to | Hand-filled: who receives it |
+| Group | Hand-filled: Pipeline, Product, Delivery, Toolkit, or Ungrouped |
+| Progress | How far the project's tasks have got; it breathes while work is in flight and turns green and still when every task is done |
+| Actions | Edit the three hand-filled fields |
+
+The five cells above the table all count the **rows left after filtering**, not the whole workspace:
+
+| Cell | Counts |
+| --- | --- |
+| Delivery rows | Visible projects |
+| Needs attention | Projects whose start date has passed with no task started, whose due date has passed unfinished, or that have a blocked or failed task |
+| Blocked or failed | Projects that are started, unfinished, and have a blocked or failed task |
+| No tasks | Projects with no tasks, or with every task cancelled |
+| Past due | Projects whose due date has passed and that are unfinished; a project with no due date never counts |
+
+Where the filters live: the group filter narrows the table to one group, and the search box narrows it by title.
+
+## Tasks under a project
+
+Expanding a row lists the project's tasks from the task list itself, newest activity first, with each task's status and how far through its workflow it sits. Clicking a task opens the task drawer on the same page.
+
+A project can have more tasks than one request returns, so the drill-down says how many it has — **Showing 50 of 137 tasks** — and **Load more** brings in the rest. The five cells above the table keep counting projects whether or not a row is expanded.
+
+## Editing a project's delivery fields
+
+**Edit** on a row opens the three fields in place. Saving writes them in one request: the first save creates the project's record, and later ones update it, so a refresh still shows what you saved.
+
+You can edit a project you lead, and a workspace owner or admin can edit any project. A project with no lead is editable by owners and admins only — that is deliberate: a project with nobody on it should not be readable-and-writable by whoever happens to open the page. Everyone else sees the button greyed out with the reason beside it, and the server rejects the write even if the request is made directly.
+
+## Related
+
+- [Projects](/projects) — the project a row stands for, and its tasks.
+- [Analytics](/analytics) — agent cost, tokens and failures, which the delivery board does not show.

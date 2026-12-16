@@ -611,7 +611,9 @@
       "empty": "该项目下暂无任务",
       "caption": "项目下的任务",
       "running": "· 运行中",
-      "step_progress": "工序进度 {{percent}}%"
+      "step_progress": "工序进度 {{percent}}%",
+      "shown_of_total": "已显示 {{shown}} / {{total}} 个任务",
+      "load_more": "加载更多"
     },
     "sync_just_now": "刚刚更新",
     "sync_ago": "{{time}} 分钟前更新",

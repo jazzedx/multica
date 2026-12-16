@@ -1,0 +1,60 @@
+---
+title: Painéis
+description: Quatro visões sobre as mesmas tarefas — o painel de tarefas, o painel de pipeline e o painel de operações, além do painel de entrega que resume cada projeto em uma linha.
+---
+
+A página **Painéis** na barra lateral reúne quatro visões sobre o mesmo espaço de trabalho:
+
+- **Painel de tarefas** — as tarefas do espaço de trabalho em colunas por status, com a fila, uma visão em lista e as estatísticas de execução.
+- **Painel de pipeline** — a atividade dos repositórios vinculados: commits, merges, quanto tempo uma mudança espera por revisão e as solicitações de merge abertas.
+- **Painel de operações** — a saúde do parque de runtimes: alcançabilidade, picos de CPU, memória e disco, e os alertas que pedem atenção.
+- **Painel de entrega** — uma linha por projeto, para revisar uma entrega inteira em vez de uma única tarefa.
+
+Cada visão tem seu próprio endereço, então um link enviado abre a mesma: `/boards?view=delivery`. Trocar de visão não mexe no resto da query string, e `/boards` sem `view` abre o painel de tarefas. Cada painel se atualiza por conta própria — o painel de entrega consulta o servidor cerca de uma vez por minuto — e a linha de sincronização no cabeçalho atualiza na hora quando você clica nela.
+
+## O painel de entrega
+
+Uma linha é um projeto, não uma tarefa. A tabela mostra os projetos que você pode ver, na ordem em que a lista de projetos os devolve, e mantém um projeto na lista mesmo antes de alguém preencher seus campos de entrega. Esses três campos são a única coisa guardada para este painel; um projeto sem nenhum deles mostra `—`.
+
+Nove colunas, da esquerda para a direita:
+
+| Coluna | O que mostra |
+| --- | --- |
+| Expandir | Abre as tarefas do projeto embaixo da linha |
+| Projeto | O título do projeto |
+| Responsável | O líder do projeto |
+| Datas planejadas | As datas de início e de conclusão do projeto |
+| Entregável | Preenchido à mão: o que está sendo entregue |
+| Entregue a | Preenchido à mão: quem recebe |
+| Grupo | Preenchido à mão: Pipeline, Product, Delivery, Toolkit ou Ungrouped |
+| Progresso | Até onde chegaram as tarefas do projeto; a barra pulsa enquanto há trabalho em andamento e fica verde e parada quando tudo terminou |
+| Ações | Editar os três campos preenchidos à mão |
+
+As cinco células acima da tabela contam as **linhas que sobram depois do filtro**, e não o espaço de trabalho inteiro:
+
+| Célula | Conta |
+| --- | --- |
+| Linhas de entrega | Os projetos visíveis |
+| Precisa de atenção | Projetos cuja data de início passou sem nenhuma tarefa iniciada, cuja data de conclusão passou sem o trabalho terminar, ou que têm uma tarefa bloqueada ou com falha |
+| Bloqueado ou com falha | Projetos iniciados, inacabados, com uma tarefa bloqueada ou com falha |
+| Sem tarefas | Projetos sem tarefas, ou com todas as tarefas canceladas |
+| Atrasado | Projetos cuja data de conclusão passou e que não terminaram; um projeto sem data de conclusão nunca conta |
+
+Onde ficam os filtros: o filtro de grupo restringe a tabela a um grupo, e a caixa de busca restringe por título.
+
+## As tarefas de um projeto
+
+Expandir uma linha lista as tarefas do projeto a partir da própria lista de tarefas, da atividade mais recente para a mais antiga, com o status de cada tarefa e em que ponto do seu fluxo ela está. Clicar em uma tarefa abre a gaveta da tarefa na mesma página.
+
+Um projeto pode ter mais tarefas do que uma requisição devolve, então a expansão diz quantas são — **Mostrando 50 de 137 tarefas** — e **Carregar mais** traz o resto. As cinco células acima da tabela continuam contando projetos, com a linha expandida ou não.
+
+## Editar os campos de entrega de um projeto
+
+**Editar**, em uma linha, abre os três campos no lugar. Salvar grava tudo em uma única requisição: o primeiro salvamento cria o registro do projeto e os seguintes o atualizam, então recarregar a página ainda mostra o que você salvou.
+
+Você pode editar um projeto que lidera, e um proprietário ou administrador do espaço de trabalho pode editar qualquer projeto. Um projeto sem líder é editável apenas por proprietários e administradores — isso é proposital: um projeto sem ninguém não deve ser legível e gravável por quem por acaso abrir a página. Os demais veem o botão acinzentado com o motivo ao lado, e o servidor recusa a gravação mesmo que a requisição seja feita diretamente.
+
+## Relacionado
+
+- [Projetos](/projects) — o projeto que uma linha representa, e suas tarefas.
+- [Estatísticas](/analytics) — custo, tokens e falhas dos agentes, que o painel de entrega não mostra.
