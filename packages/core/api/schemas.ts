@@ -2435,14 +2435,44 @@ const workloadMeasures = {
   deletions: z.number().default(0),
 };
 
+// One task behind a member's counts. Defaults mirror the roster's: a backend
+// that predates the work-item list simply ships no entries.
+const DashboardWorkloadIssueSchema = z.object({
+  id: z.string().default(""),
+  identifier: z.string().default(""),
+  title: z.string().default(""),
+  status: z.string().default(""),
+  status_category: z.string().default(""),
+  created_at: z.string().default(""),
+  updated_at: z.string().default(""),
+}).loose();
+
+const DashboardWorkloadTrendPointSchema = z.object({
+  date: z.string().default(""),
+  remaining: z.number().default(0),
+}).loose();
+
+// Code volume comes from the connected repositories, so it is independent of
+// the PR-linked additions/deletions above and may be absent on older servers.
+const workloadCodeVolume = {
+  commits: measuredCount,
+  code_merges: measuredCount,
+  code_additions: measuredCount,
+  code_deletions: measuredCount,
+  code_repos: measuredCount,
+};
+
 const DashboardWorkloadPersonSchema = z.object({
   ...workloadMeasures,
+  ...workloadCodeVolume,
   member_id: z.string().default(""),
   user_id: z.string().default(""),
   name: z.string().default(""),
   avatar_url: z.string().nullable().catch(null),
   role: z.string().default(""),
   agents: z.number().default(0),
+  recent_issues: z.array(DashboardWorkloadIssueSchema).default([]),
+  remaining_trend: z.array(DashboardWorkloadTrendPointSchema).default([]),
 }).loose();
 
 const DashboardWorkloadProjectSchema = z.object({
@@ -2459,7 +2489,8 @@ export const DashboardWorkloadSchema = z.object({
   people: z.array(DashboardWorkloadPersonSchema).default([]),
   unattributed: z.object(workloadMeasures).loose().optional().catch(undefined),
   projects: z.array(DashboardWorkloadProjectSchema).optional().catch(undefined),
-  totals: z.object({ ...workloadMeasures, members: z.number().default(0) }).loose().optional().catch(undefined),
+  totals: z.object({ ...workloadMeasures, ...workloadCodeVolume, members: z.number().default(0) }).loose().optional().catch(undefined),
+  code_status: z.enum(["ok", "partial", "unavailable", "none"]).optional().catch(undefined),
 }).loose();
 
 const DashboardRunTimeDailySchema = z.object({

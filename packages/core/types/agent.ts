@@ -1448,6 +1448,24 @@ export interface DashboardWorkloadMeasures extends DashboardWorkloadCost {
   deletions: number;
 }
 
+/** One task behind a member's counts, as the board's work-item list shows it. */
+export interface DashboardWorkloadIssue {
+  id: string;
+  identifier: string;
+  title: string;
+  status: string;
+  /** Custom pipeline statuses folded into the built-in categories. */
+  status_category: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One day of a member's open backlog, counted at the end of that day. */
+export interface DashboardWorkloadTrendPoint {
+  date: string;
+  remaining: number;
+}
+
 /** Requester, or direct human creator if no requester was recorded. */
 export interface DashboardWorkloadPerson extends DashboardWorkloadMeasures {
   member_id: string;
@@ -1456,12 +1474,33 @@ export interface DashboardWorkloadPerson extends DashboardWorkloadMeasures {
   avatar_url: string | null;
   role: string;
   agents: number;
+  /**
+   * Code the member authored in the workspace's connected repositories.
+   * Independent of `additions` / `deletions`, which only count merges already
+   * linked to one of their tasks.
+   */
+  commits?: number;
+  code_merges?: number;
+  code_additions?: number;
+  code_deletions?: number;
+  code_repos?: number;
+  /** Most recently updated tasks in the window, newest first. */
+  recent_issues?: DashboardWorkloadIssue[];
+  /** One point per window day, oldest first. */
+  remaining_trend?: DashboardWorkloadTrendPoint[];
 }
 
 /** Team totals include unattributed usage and count shared changes only once. */
 export interface DashboardWorkloadTotals extends DashboardWorkloadMeasures {
   members: number;
+  commits?: number;
+  code_merges?: number;
+  code_additions?: number;
+  code_deletions?: number;
 }
+
+/** How the code block was filled, so the board can show "—" instead of zero. */
+export type DashboardWorkloadCodeStatus = "ok" | "partial" | "unavailable" | "none";
 
 /** The server returns the actual half-open window, clipped to generation time. */
 export interface DashboardWorkload {
@@ -1473,6 +1512,7 @@ export interface DashboardWorkload {
   unattributed?: DashboardWorkloadMeasures;
   projects?: DashboardWorkloadProject[];
   totals?: DashboardWorkloadTotals;
+  code_status?: DashboardWorkloadCodeStatus;
 }
 
 export type RuntimeUpdateStatus =
