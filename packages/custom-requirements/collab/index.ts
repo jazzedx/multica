@@ -133,6 +133,36 @@ export {
   researchBriefFromDescription,
 } from "./research-brief";
 export type { ResearchBrief, ResearchFlowNode, ResearchPainPoint, ResearchQuestion } from "./research-brief";
+export { AnalysisWorkspace } from "./analysis";
+export type {
+  AnalysisWorkspaceProps,
+  AnalysisWriteBackRequest,
+  AnalysisWriteBackResult,
+  AnalysisWriteBackTarget,
+} from "./analysis";
+export {
+  EMPTY_ANALYSIS_BRIEF,
+  analysisBriefFromSources,
+  analysisGateChecklist,
+  filterSpecItems,
+  isAnalysisStep,
+  parseSpecItems,
+  specFilterCounts,
+  specOutlineCounts,
+  specTraceability,
+} from "./analysis-brief";
+export type {
+  AnalysisBrief,
+  AnalysisChecklistInput,
+  AnalysisSources,
+  SpecFilter,
+  SpecFilterCounts,
+  SpecItem,
+  SpecItemStatus,
+  SpecOutlineCounts,
+  SpecPriority,
+  SpecTraceability,
+} from "./analysis-brief";
 export { RequirementWorkbench } from "./requirement-workbench";
 export { buildNetwork, STATUS_META, STATUS_ORDER } from "./network";
 export {

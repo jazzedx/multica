@@ -213,6 +213,37 @@ slot: the launch logic, idempotency marker and copy live in the custom package,
 and the workbench address comes from `requirementWorkbench` in
 `packages/core/paths`.
 
+### Analysis station workspace (packages/custom-requirements/collab)
+
+The collaboration workbench's product-analysis station renders a three-pane
+workspace (`collab/analysis.tsx`) when the selected step is the product
+drafting / analysis column (`isAnalysisStep` in `collab/analysis-brief.ts`,
+covering `isPrdStep`, `prd`, `station_2`, `station_3` and columns titled
+产品分析 / 需求分析). No new route, table, backend call or upstream seam was
+added:
+
+- `collab/analysis-brief.ts` is pure and unit-tested. It parses `REQ-xxx`
+  Markdown blocks (priority, source, mapping percentage, explicit status,
+  business rules, acceptance criteria) from the PRD document registered as the
+  product step's `prd` artifact (`scopeArtifacts(...).current.prd`), falling
+  back to the root requirement body; a body without REQ blocks stays empty.
+  Item status is derived (explicit label, else complete → 待评审, incomplete →
+  草稿); `aligned` is never inferred. Filters, outline counts, traceability
+  gaps against the research brief and the gate readiness checklist (scope
+  artifact rules plus spec gaps) are pure selectors.
+- `collab/analysis.tsx` renders inputs/outline on the left, the REQ matrix and
+  selected item detail plus the station's gate form and checklist in the
+  middle, and the existing `ChatPanel` on the right. `ChatPanel` gained one
+  optional `messageActions` slot so review comments can offer “采纳并写入
+  PRD / Issue”; adoption reuses `cockpit/requirement-writeback.ts`
+  (`adoptCommentToPrd` / `adoptCommentToIssue`), which already appends
+  idempotently under the managed `## 采纳的批注` section.
+- `collab/requirement-workbench.tsx` resolves the PRD document through
+  `docDetailOptions` and passes the analysis brief, PRD link and write-back
+  callback into `CollabWorkbench`; no customization logic was added to
+  upstream files. Copy lives in `COLLAB_COPY.analysis` (`collab/copy.ts`),
+  not i18n.
+
 ## server/internal/custom/stationflow (CUST-7, nine-station pipeline)
 
 `agent-pipeline/` is a CodeBuddy team pack: nine stations, nine gates, run from

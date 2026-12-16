@@ -86,7 +86,7 @@ export function StepChain({
   onSelect: (stepId: string) => void;
 }) {
   return (
-    <ol aria-label={COLLAB_COPY.chain.title} className="flex items-stretch gap-2 overflow-x-auto px-0.5 pb-2">
+    <ol aria-label={COLLAB_COPY.chain.title} className="flex shrink-0 items-stretch gap-2 overflow-x-auto px-0.5 pb-1">
       {stations.map((station) => {
         const status = station.status;
         const meta = STATUS_META[status];
@@ -110,7 +110,7 @@ export function StepChain({
               aria-label={COLLAB_COPY.chain.stepLabel(station.index, station.title)}
               onClick={() => onSelect(station.stepId)}
               className={cn(
-                "flex w-full flex-col gap-1.5 rounded-xl border px-2.5 py-2.5 text-left transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                "flex w-full flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
                 "hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                 dim ? "border-border bg-muted/30" : "border-border bg-card",
                 status === "waiting_human" && current && "border-amber-500/40 bg-amber-500/5",

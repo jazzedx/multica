@@ -14,6 +14,8 @@ import { NetworkCard } from "./network-card";
 import { ChatPanel, InputsAndPeople, SidePanel } from "./side-panel";
 import { ResearchWorkspace } from "./research";
 import { EMPTY_RESEARCH_BRIEF, isResearchStep, type ResearchBrief } from "./research-brief";
+import { AnalysisWorkspace, type AnalysisWriteBackRequest, type AnalysisWriteBackResult } from "./analysis";
+import { EMPTY_ANALYSIS_BRIEF, isAnalysisStep, type AnalysisBrief } from "./analysis-brief";
 import type { ChatMessage } from "./panels";
 import type { Gatekeeper } from "./materials";
 import { primaryActionFor, type PrimaryActionButton, type WorkbenchPrimaryAction } from "./workbench-actions";
@@ -81,22 +83,24 @@ function PrimaryActionBar({
     <section
       aria-label={COLLAB_COPY.primary.region}
       className={cn(
-        "flex flex-col gap-3 rounded-xl border px-4 py-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between",
+        "flex shrink-0 flex-col gap-2 rounded-xl border px-3 py-2.5 shadow-sm sm:flex-row sm:items-center sm:justify-between",
         PRIMARY_TONE[action.tone],
       )}
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <span
-          className={cn(
-            "inline-flex items-center gap-1.5 text-caption font-semibold",
-            PRIMARY_TAG_TONE[action.tone],
-          )}
-        >
-          <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
-          {action.tag}
-        </span>
-        <h2 className="font-heading text-title-sm font-semibold">{action.heading}</h2>
-        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-label">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 text-caption font-semibold",
+              PRIMARY_TAG_TONE[action.tone],
+            )}
+          >
+            <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+            {action.tag}
+          </span>
+          <h2 className="min-w-0 font-heading text-title-sm font-semibold">{action.heading}</h2>
+        </div>
+        <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-caption">
           <div className="flex min-w-0 gap-1.5">
             <dt className="shrink-0 text-muted-foreground">{COLLAB_COPY.primary.whoLabel}</dt>
             <dd className="min-w-0 break-words">{action.who}</dd>
@@ -157,8 +161,16 @@ export interface CollabWorkbenchProps {
   canStart?: boolean;
   /** The requirement this workbench belongs to, shown above the flow. */
   requirement?: { title: string; identifier: string } | null;
+  /** The workflow the flow was read from, shown as a compact caption. */
+  source?: string;
   /** Structured discovery brief for the research station workspace. */
   research?: ResearchBrief;
+  /** Structured spec parsed from the requirement body or its PRD document. */
+  analysis?: AnalysisBrief;
+  /** The registered PRD document the analysis station links and adopts into. */
+  prd?: { id: string; title: string; href: string } | null;
+  /** Writes an adopted review comment into the PRD or the requirement issue. */
+  onAdoptComment?: (request: AnalysisWriteBackRequest) => Promise<AnalysisWriteBackResult>;
 }
 
 /**
@@ -183,7 +195,11 @@ export function CollabWorkbench({
   gatekeeper = null,
   canStart = true,
   requirement = null,
+  source,
   research = EMPTY_RESEARCH_BRIEF,
+  analysis = EMPTY_ANALYSIS_BRIEF,
+  prd = null,
+  onAdoptComment,
 }: CollabWorkbenchProps) {
   const reduced = useReducedMotion();
   const moving = animate ?? !reduced;
@@ -253,23 +269,29 @@ export function CollabWorkbench({
   const researchMode = Boolean(
     researchStep && state.selection?.kind === "step" && state.selection.id === researchStep.id,
   );
+  const selection = state.selection;
+  const analysisMode = Boolean(
+    selection?.kind === "step" &&
+      state.config.steps.some((step) => step.id === selection.id && isAnalysisStep(step)),
+  );
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-4 p-4 sm:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col gap-3 overflow-hidden p-3 sm:p-4">
+      <header className="flex min-w-0 shrink-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <span className="shrink-0 text-caption font-medium text-muted-foreground">{COLLAB_COPY.page.title}</span>
         {requirement ? (
-          <div className="flex min-w-0 flex-col gap-1">
-            <p className="text-caption font-medium text-muted-foreground">{COLLAB_COPY.page.title}</p>
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h1 className="min-w-0 break-words font-heading text-title">{requirement.title}</h1>
-              <span className="rounded-md border px-1.5 py-0.5 font-mono text-caption text-muted-foreground">
-                {requirement.identifier}
-              </span>
-            </div>
-          </div>
+          <>
+            <h1 className="min-w-0 break-words font-heading text-title-sm font-semibold">{requirement.title}</h1>
+            <span className="shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-caption text-muted-foreground">
+              {requirement.identifier}
+            </span>
+          </>
         ) : (
-          <h2 className="font-heading text-title">{COLLAB_COPY.page.title}</h2>
+          <h2 className="font-heading text-title-sm font-semibold">{COLLAB_COPY.page.title}</h2>
         )}
+        {source ? (
+          <span className="ml-auto min-w-0 max-w-full truncate text-caption text-muted-foreground">{source}</span>
+        ) : null}
       </header>
 
       {primary ? <PrimaryActionBar action={primary} dispatch={dispatch} /> : null}
@@ -278,7 +300,7 @@ export function CollabWorkbench({
         <div
           role={state.notice.tone === "error" ? "alert" : "status"}
           className={cn(
-            "flex items-start gap-2 rounded-xl border px-3 py-2.5 text-label",
+            "flex shrink-0 items-start gap-2 rounded-xl border px-3 py-2 text-label",
             NOTICE_CLASS[state.notice.tone],
           )}
         >
@@ -305,8 +327,8 @@ export function CollabWorkbench({
         onSelect={(id) => dispatch({ type: "select", selection: { kind: "step", id } })}
       />
 
-      {researchMode ? (
-        <>
+      {researchMode || analysisMode ? (
+        researchMode ? (
           <ResearchWorkspace
             state={state}
             graph={graph}
@@ -324,26 +346,23 @@ export function CollabWorkbench({
             gatekeeper={gatekeeper}
             research={research}
           />
-          <div className="min-w-0">
-            <NetworkCard
-              state={state}
-              graph={graph}
-              directory={directory}
-              network={network}
-              station={focusedStation}
-              lockedIds={lockedIds}
-              selectedId={selectedId}
-              animate={moving}
-              open={networkOpen}
-              bodyId={networkBodyId}
-              leaderSquadId={leader?.squadId ?? null}
-              onToggle={() => setNetworkOpen((open) => !open)}
-              dispatch={dispatch}
-            />
-          </div>
-        </>
+        ) : (
+          <AnalysisWorkspace
+            state={state}
+            graph={graph}
+            snapshot={snapshot}
+            comments={comments}
+            dispatch={dispatch}
+            brief={brief}
+            gatekeeper={gatekeeper}
+            research={research}
+            analysis={analysis}
+            prd={prd}
+            onAdoptComment={onAdoptComment}
+          />
+        )
       ) : (
-        <>
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
           <div className="grid min-w-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
             <section className="min-w-0" aria-label={COLLAB_COPY.page.requiredWork}>
               <SidePanel
@@ -397,7 +416,7 @@ export function CollabWorkbench({
           <div className="min-w-0">
             <ChatPanel state={state} comments={comments} dispatch={dispatch} />
           </div>
-        </>
+        </div>
       )}
     </div>
   );

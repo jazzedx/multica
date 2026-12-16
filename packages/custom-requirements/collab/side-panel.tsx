@@ -1,10 +1,11 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { FileText, Loader2, Send, Upload, X } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { Textarea } from "@multica/ui/components/ui/textarea";
+import { cn } from "@multica/ui/lib/utils";
 import { AppLink } from "@multica/views/navigation";
 import { COLLAB_COPY } from "./copy";
 import { ArtifactPanel, GateFormPanel, List, Section, StepConfigPanel, TaskRows, type ChatMessage } from "./panels";
@@ -253,6 +254,7 @@ export function ChatPanel({
   layout = "wide",
   heading,
   hint,
+  messageActions,
 }: {
   state: WorkbenchState;
   comments: readonly ChatMessage[];
@@ -261,6 +263,8 @@ export function ChatPanel({
   layout?: "wide" | "column";
   heading?: string;
   hint?: string;
+  /** Optional per-message actions rendered under each comment, e.g. adopting it into a document. */
+  messageActions?: (message: ChatMessage) => ReactNode;
 }) {
   const copy = COLLAB_COPY.chat;
   const title = heading ?? copy.title;
@@ -271,8 +275,13 @@ export function ChatPanel({
   const sending = state.busyKey === "chat";
   const latest = comments.at(-1) ?? null;
   return (
-    <Card className="min-w-0 gap-3 shadow-none">
-      <CardHeader className="gap-2">
+    <Card
+      className={cn(
+        "min-w-0 gap-3 shadow-none",
+        layout === "column" && "lg:h-full lg:min-h-0",
+      )}
+    >
+      <CardHeader className="shrink-0 gap-2">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -308,11 +317,17 @@ export function ChatPanel({
           id={bodyId}
           className={
             layout === "column"
-              ? "flex min-w-0 flex-col gap-3"
+              ? "flex min-h-0 min-w-0 flex-1 flex-col gap-3"
               : "grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)]"
           }
         >
-          <div className="flex max-h-72 min-w-0 flex-col gap-3 overflow-y-auto">
+          <div
+            className={
+              layout === "column"
+                ? "flex max-h-72 min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto lg:max-h-none"
+                : "flex max-h-72 min-w-0 flex-col gap-3 overflow-y-auto"
+            }
+          >
             {comments.length === 0 ? (
               <p className="text-label text-muted-foreground">{copy.empty}</p>
             ) : (
@@ -323,11 +338,12 @@ export function ChatPanel({
                     {message.at}
                   </p>
                   <p className="line-clamp-4 whitespace-pre-wrap break-words text-label">{message.text}</p>
+                  {messageActions?.(message)}
                 </div>
               ))
             )}
           </div>
-          <div className="flex min-w-0 flex-col gap-2">
+          <div className="flex min-w-0 shrink-0 flex-col gap-2">
             {context ? (
               <p className="inline-flex max-w-full items-center gap-1.5 self-start rounded-md border border-primary/25 bg-primary/5 px-2 py-1 text-caption text-primary">
                 <span className="shrink-0">{copy.contextPrefix}</span>

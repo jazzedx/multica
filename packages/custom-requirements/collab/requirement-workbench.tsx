@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { docDetailOptions, useUpdateDoc } from "@multica/core/docs";
 import { issueStatusListOptions } from "@multica/core/issue-statuses";
 import { issueWorkflowKeys, issueWorkflowListOptions } from "@multica/core/issue-workflows";
 import {
@@ -11,6 +12,7 @@ import {
   issueDetailOptions,
   issueTimelineOptions,
   useCreateComment,
+  useUpdateIssue,
 } from "@multica/core/issues";
 import { agentListOptions, memberListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import { projectDetailOptions, projectMembersOptions } from "@multica/core/projects/queries";
@@ -26,6 +28,10 @@ import type { StepMaterial, WorkbenchDirectory, WorkbenchSnapshot } from "./work
 import { errorText, runWorkbenchEffect } from "./workbench-effects";
 import { projectCollabGraph } from "./projection";
 import { researchBriefFromDescription, type ResearchBrief } from "./research-brief";
+import { analysisBriefFromSources } from "./analysis-brief";
+import { scopeArtifacts } from "./scope";
+import { adoptCommentToIssue, adoptCommentToPrd } from "../cockpit/requirement-writeback";
+import type { AnalysisWriteBackRequest } from "./analysis";
 import {
   collabSetupFromWorkflow,
   findCollabWorkflow,
@@ -288,6 +294,7 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
       childIssues={children.data ?? []}
       brief={brief}
       research={research}
+      description={issue.data.description ?? ""}
       docHref={paths.docDetail}
       issueHref={(child: ChildIssueRow) => paths.issueDetail(issueRouteRef(child))}
       post={createComment.mutateAsync}
@@ -314,6 +321,8 @@ interface SessionProps {
   childIssues: readonly ChildIssueRow[];
   brief: { id: string; title: string; href: string } | null;
   research: ResearchBrief;
+  /** Root requirement body, the fallback source for the analysis spec. */
+  description: string;
   docHref: (id: string) => string;
   issueHref: (child: ChildIssueRow) => string;
   post: (input: { content: string; attachmentIds?: string[] }) => Promise<unknown>;
@@ -341,6 +350,7 @@ function WorkbenchSession({
   childIssues,
   brief,
   research,
+  description,
   docHref,
   issueHref,
   post,
@@ -451,6 +461,46 @@ function WorkbenchSession({
   }, [state.config, squad, directory, facts.data, linkOf, docHref, position]);
   const graph = useMemo(() => projectCollabGraph(snapshot), [snapshot]);
   const messages = useMemo(() => chatMessages(timeline), [timeline]);
+
+  // The analysis station parses its spec from the registered PRD document
+  // first and falls back to the requirement body; the PRD's doc id comes from
+  // the same scope-artifact report the gate checks, not from a guessed mention.
+  const prdArtifact = useMemo(
+    () => scopeArtifacts(state.config, snapshot.facts.artifacts).current.prd ?? null,
+    [state.config, snapshot.facts.artifacts],
+  );
+  const prdDocId = prdArtifact?.docId ?? "";
+  const prdDoc = useQuery({
+    ...docDetailOptions(wsId, prdDocId),
+    enabled: Boolean(prdDocId),
+  });
+  const analysis = useMemo(
+    () => analysisBriefFromSources({ prdContent: prdDoc.data?.content, issueDescription: description }),
+    [prdDoc.data?.content, description],
+  );
+  const prdHref = prdDocId ? docHref(prdDocId) : null;
+  const prd =
+    prdArtifact && prdDocId && prdHref
+      ? { id: prdDocId, title: prdDoc.data?.title || prdArtifact.title, href: prdHref }
+      : null;
+  const updateIssue = useUpdateIssue();
+  const updateDoc = useUpdateDoc();
+  const adoptComment = useCallback(
+    async ({ content, target }: AnalysisWriteBackRequest) => {
+      if (target === "prd") {
+        if (!prdDocId) throw new Error(COLLAB_COPY.analysis.adoptNoPrd);
+        return adoptCommentToPrd(prdDocId, content, {
+          getDoc: (id) => api.getDoc(id),
+          updateDoc: (id, data) => updateDoc.mutateAsync({ id, ...data }),
+        });
+      }
+      return adoptCommentToIssue(issueId, content, {
+        getIssue: (id) => api.getIssue(id),
+        updateIssue: (id, data) => updateIssue.mutateAsync({ id, ...data }),
+      });
+    },
+    [issueId, prdDocId, updateDoc, updateIssue],
+  );
   const actionableStepId = useMemo(
     () =>
       primaryActionFor({
@@ -609,13 +659,6 @@ function WorkbenchSession({
           {errorText(factsError)}
         </p>
       ) : null}
-      <p className="px-4 pt-4 text-caption text-muted-foreground sm:px-6">
-        {COLLAB_COPY.workflow.source}
-        {COLLAB_COPY.separator}
-        {workflowName}
-        {COLLAB_COPY.dot}
-        {workflowId}
-      </p>
       <CollabWorkbench
         state={state}
         graph={graph}
@@ -631,6 +674,10 @@ function WorkbenchSession({
         canStart={canStart}
         requirement={{ title: requirementTitle, identifier: issueKey }}
         research={research}
+        analysis={analysis}
+        prd={prd}
+        onAdoptComment={adoptComment}
+        source={`${COLLAB_COPY.workflow.source}${COLLAB_COPY.separator}${workflowName}${COLLAB_COPY.dot}${workflowId}`}
       />
     </>
   );

@@ -346,8 +346,11 @@ export function ResearchWorkspace({
   const hasGate = state.config.gates.some((gate) => gate.afterStep === selectedId);
 
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)_340px]">
-      <aside className="flex min-w-0 flex-col gap-4" aria-label={copy.materialsRegion}>
+    <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 content-start gap-4 overflow-y-auto lg:grid-cols-[280px_minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)] lg:content-stretch lg:overflow-hidden">
+      <aside
+        className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:overflow-y-auto"
+        aria-label={copy.materialsRegion}
+      >
         <MaterialsHub
           state={state}
           directory={directory}
@@ -359,7 +362,10 @@ export function ResearchWorkspace({
         />
       </aside>
 
-      <section className="flex min-w-0 flex-col gap-4" aria-label={copy.insightsRegion}>
+      <section
+        className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:overflow-y-auto"
+        aria-label={copy.insightsRegion}
+      >
         <Card className="min-w-0 gap-4 shadow-none">
           <CardHeader className="gap-1">
             <CardTitle className="font-heading text-title-sm">{copy.insightsTitle}</CardTitle>
@@ -390,7 +396,10 @@ export function ResearchWorkspace({
         ) : null}
       </section>
 
-      <aside className="flex min-w-0 flex-col gap-4" aria-label={copy.assistantRegion}>
+      <aside
+        className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:overflow-hidden"
+        aria-label={copy.assistantRegion}
+      >
         <ChatPanel
           state={state}
           comments={comments}

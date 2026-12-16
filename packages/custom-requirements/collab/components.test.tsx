@@ -280,7 +280,7 @@ describe("CollabWorkbench", () => {
   });
 
   it("选中工作步骤时右侧是步骤配置：有启动与验收，没有会触发执行的保存", () => {
-    const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "prd" } }));
+    const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "ui_draft" } }));
     expect(markup).toContain("步骤配置");
     expect(markup).toContain("启动步骤");
     expect(markup).toContain("验收本步骤");
@@ -396,7 +396,7 @@ describe("CollabWorkbench", () => {
   });
 
   it("默认聚焦当前步骤的操作条，并收起协作关系", () => {
-    const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "prd" } }));
+    const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "ui_draft" } }));
     expect(markup).toContain("当前待办");
     expect(markup).toContain("第 2 步 · PRD 草案");
     expect(markup).toContain("启动步骤");
@@ -529,15 +529,21 @@ describe("CollabWorkbench", () => {
   });
 
   it("选中其他工位时不显示调研三栏工作区", () => {
-    const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "prd" } }));
+    const markup = renderWorkbench(stateOf({ selection: { kind: "step", id: "ui_draft" } }));
     expect(markup).not.toContain("核心业务痛点雷达");
     expect(markup).toContain("步骤配置");
   });
 
   it("调研材料与人员提供上传材料入口并列出上传材料清单", () => {
-    const markup = renderWorkbench(stateOf(), snapshot(), directory, null, {
-      materials: [{ id: "att-1", title: "访谈纪要.md", href: "/api/attachments/att-1/download" }],
-    });
+    const markup = renderWorkbench(
+      stateOf({ selection: { kind: "step", id: "ui_draft" } }),
+      snapshot(),
+      directory,
+      null,
+      {
+        materials: [{ id: "att-1", title: "访谈纪要.md", href: "/api/attachments/att-1/download" }],
+      },
+    );
     expect(markup).toContain("调研材料与人员");
     expect(markup).toContain("调研材料");
     expect(markup).toContain("已上传材料：1");
@@ -545,9 +551,15 @@ describe("CollabWorkbench", () => {
     expect(markup).toContain("访谈纪要.md");
     expect(markup).not.toContain("还没有上传调研材料");
     expect(markup).toContain('href="/api/attachments/att-1/download"');
-    const uploading = renderWorkbench(stateOf({ busyKey: "materials" }), snapshot(), directory, null, {
-      materials: [],
-    });
+    const uploading = renderWorkbench(
+      stateOf({ selection: { kind: "step", id: "ui_draft" }, busyKey: "materials" }),
+      snapshot(),
+      directory,
+      null,
+      {
+        materials: [],
+      },
+    );
     expect(uploading).toContain("上传中…");
     expect(uploading).toContain("还没有上传调研材料");
   });
@@ -575,21 +587,21 @@ describe("CollabWorkbench", () => {
   it("已有子任务等待人工时，步骤面板禁用启动步骤并提示验收", () => {
     const source = snapshot({
       ...FACTS,
-      currentStep: "prd",
+      currentStep: "ui_draft",
       approvedGates: ["materials"],
       tasks: [
         {
           record: {
-            dispatch_key: "prd.agent-a-prd.enter",
+            dispatch_key: "ui_draft.agent-a-design.enter",
             parent_issue_id: "root-uuid",
             child_issue_id: "child-1",
-            source_step: "prd",
-            target: { kind: "agent", id: "a-prd" },
+            source_step: "ui_draft",
+            target: { kind: "agent", id: "a-design" },
             stage: 1,
             start_mode: "now",
             status: "created",
           },
-          title: "PRD 草案 · SCOPE-1",
+          title: "交互草案 · SCOPE-1",
           issueStatus: "in_progress",
           issueCategory: null,
           run: { task_id: "t1", status: "completed" },
@@ -599,8 +611,8 @@ describe("CollabWorkbench", () => {
     });
     const markup = renderWorkbench(
       stateOf({
-        position: { currentStep: "prd", approvedGates: ["materials"] },
-        selection: { kind: "step", id: "prd" },
+        position: { currentStep: "ui_draft", approvedGates: ["materials"] },
+        selection: { kind: "step", id: "ui_draft" },
       }),
       source,
     );
