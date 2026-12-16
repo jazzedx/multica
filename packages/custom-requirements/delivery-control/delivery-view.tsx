@@ -1,15 +1,18 @@
 "use client";
 
 import { Fragment } from "react";
-import { DELIVERY_COPY } from "./copy";
+import { DELIVERY_COPY, SPEC_STATUS_LABELS } from "./copy";
 import {
   OVERVIEW_STEPS,
   getGroupedRequirements,
+  getRequirementTodos,
   type DeliveryPhase,
   type DeliveryTab,
   type OverviewStep,
   type Requirement,
   type RequirementGroup,
+  type RequirementTodo,
+  type SpecStatus,
 } from "./model";
 import { PhaseTrack } from "./phase-track";
 
@@ -141,6 +144,21 @@ const FILTERS = [
   DELIVERY_COPY.filterTarget,
 ];
 
+const REQUIREMENT_COLUMNS = 7;
+
+const SPEC_COLORS: Record<SpecStatus, string> = {
+  finalized: "#52e0ad",
+  clarifying: "#f7bf65",
+  draft: "#8fd9ee",
+  missing: "#60768a",
+};
+
+const TODO_KIND_LABELS: Record<RequirementTodo["kind"], string> = {
+  gate: DELIVERY_COPY.todoGate,
+  clarification: DELIVERY_COPY.todoClarification,
+  question: DELIVERY_COPY.todoQuestion,
+};
+
 function RequirementPanel({
   requirements,
   loading,
@@ -219,6 +237,15 @@ function RequirementPanel({
                 <th className="w-[116px] border-b border-[#1b2a3a] bg-[#0b141e] px-[10px] py-[9px] text-left text-[10px] font-medium text-[#6f8498]">
                   {DELIVERY_COPY.colStatus}
                 </th>
+                <th className="w-[78px] border-b border-[#1b2a3a] bg-[#0b141e] px-[10px] py-[9px] text-left text-[10px] font-medium text-[#6f8498]">
+                  {DELIVERY_COPY.colSpec}
+                </th>
+                <th className="w-[76px] border-b border-[#1b2a3a] bg-[#0b141e] px-[10px] py-[9px] text-left text-[10px] font-medium text-[#6f8498]">
+                  {DELIVERY_COPY.colQuestions}
+                </th>
+                <th className="w-[64px] border-b border-[#1b2a3a] bg-[#0b141e] px-[10px] py-[9px] text-left text-[10px] font-medium text-[#6f8498]">
+                  {DELIVERY_COPY.colSlices}
+                </th>
                 <th className="w-[62px] border-b border-[#1b2a3a] bg-[#0b141e] px-[10px] py-[9px] text-left text-[10px] font-medium text-[#6f8498]">
                   {DELIVERY_COPY.colPriority}
                 </th>
@@ -229,7 +256,7 @@ function RequirementPanel({
                 <StateRow text={DELIVERY_COPY.loadingRequirements} />
               ) : listError ? (
                 <tr>
-                  <td colSpan={4} className="border-b border-[#142231] px-[10px] py-[14px] text-center text-[11px] text-[#f7a1a1]">
+                  <td colSpan={REQUIREMENT_COLUMNS} className="border-b border-[#142231] px-[10px] py-[14px] text-center text-[11px] text-[#f7a1a1]">
                     <span>{DELIVERY_COPY.loadRequirementsFailed}</span>
                     <button
                       type="button"
@@ -280,6 +307,27 @@ function RequirementPanel({
                             </span>
                           </td>
                           <td className="border-b border-[#142231] px-[10px] py-[10px]">
+                            <span
+                              className="inline-block whitespace-nowrap rounded-[5px] border px-[7px] py-0.5 text-[10px]"
+                              style={{
+                                borderColor: `${SPEC_COLORS[row.specStatus]}70`,
+                                background: `${SPEC_COLORS[row.specStatus]}14`,
+                                color: SPEC_COLORS[row.specStatus],
+                              }}
+                            >
+                              {SPEC_STATUS_LABELS[row.specStatus]}
+                            </span>
+                          </td>
+                          <td
+                            className="border-b border-[#142231] px-[10px] py-[10px] font-mono text-[11px]"
+                            style={{ color: row.openQuestions > 0 ? "#f7bf65" : "#8aa2b6" }}
+                          >
+                            {row.openQuestions}
+                          </td>
+                          <td className="border-b border-[#142231] px-[10px] py-[10px] font-mono text-[11px] text-[#8aa2b6]">
+                            {DELIVERY_COPY.sliceValue(row.slices.done, row.slices.total)}
+                          </td>
+                          <td className="border-b border-[#142231] px-[10px] py-[10px]">
                             <span className="rounded-[4px] border border-[#3b3350] bg-[#171326] px-[5px] py-0.5 text-[9px] text-[#b9a3e8]">
                               {row.priority}
                             </span>
@@ -294,6 +342,8 @@ function RequirementPanel({
           </table>
         </div>
       </section>
+
+      <TodoPanel requirements={requirements} onOpen={onOpen} />
 
       <div className="flex items-center gap-[10px] rounded-[12px] border border-dashed border-[#2c7a96] bg-[#0a1c26] px-[14px] py-[10px] text-[11px] text-[#8fd9ee]">
         <span>
@@ -324,17 +374,81 @@ function RequirementPanel({
 function StateRow({ text }: { text: string }) {
   return (
     <tr>
-      <td colSpan={4} className="border-b border-[#142231] px-[10px] py-[18px] text-center text-[11px] text-[#60768a]">
+      <td colSpan={REQUIREMENT_COLUMNS} className="border-b border-[#142231] px-[10px] py-[18px] text-center text-[11px] text-[#60768a]">
         {text}
       </td>
     </tr>
   );
 }
 
+function TodoPanel({
+  requirements,
+  onOpen,
+}: {
+  requirements: readonly Requirement[];
+  onOpen: (href: string) => void;
+}) {
+  const entries = getRequirementTodos(requirements);
+  return (
+    <section
+      aria-label={DELIVERY_COPY.todoTitle}
+      className="flex flex-col gap-2 rounded-[14px] border border-[#1b2a3a] bg-[#080e16] p-3.5"
+    >
+      <div className="flex items-center gap-2 text-[12px] text-[#c9d8e4]">
+        {DELIVERY_COPY.todoTitle}
+        <span className="rounded-[6px] border border-[#253849] px-[7px] py-0.5 font-mono text-[10px] text-[#718399]">
+          {entries.length}
+          {DELIVERY_COPY.todoCountSuffix}
+        </span>
+      </div>
+      {entries.length === 0 ? (
+        <div className="text-[11px] text-[#60768a]">{DELIVERY_COPY.todoEmpty}</div>
+      ) : (
+        <ul className="flex flex-col gap-1.5">
+          {entries.map(({ key, requirement, todo }) => {
+            const href = requirement.href;
+            const content = (
+              <>
+                <span className="font-mono text-[10px] text-[#8aa2b6]">{requirement.id}</span>
+                <span className="rounded-[4px] border border-[#3b3350] bg-[#171326] px-[5px] py-0.5 text-[9px] text-[#b9a3e8]">
+                  {TODO_KIND_LABELS[todo.kind]}
+                </span>
+                {todo.kind === "question" ? (
+                  <span className="rounded-[4px] border border-[#5d482a] bg-[#1c1710] px-[5px] py-0.5 text-[9px] text-[#f7bf65]">
+                    {todo.blocking ? DELIVERY_COPY.todoBlocking : DELIVERY_COPY.todoNotBlocking}
+                  </span>
+                ) : null}
+                <span className="text-[11px] text-[#dbe7f1]">{todo.text}</span>
+              </>
+            );
+            return (
+              <li key={key} data-todo={todo.kind} data-requirement={requirement.id}>
+                {href ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpen(href)}
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-[8px] border border-[#253849] bg-[#0a121c] px-[10px] py-[7px] text-left transition-colors hover:bg-[#0d1824] motion-reduce:transition-none"
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <div className="flex w-full items-center gap-2 rounded-[8px] border border-[#253849] bg-[#0a121c] px-[10px] py-[7px] text-left">
+                    {content}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function GroupRow({ group }: { group: RequirementGroup }) {
   return (
     <tr data-group={group.id}>
-      <td colSpan={4} className="border-b border-[#1b2a3a] bg-[#0a121c] px-[10px] py-[7px] text-[11px] font-semibold">
+      <td colSpan={REQUIREMENT_COLUMNS} className="border-b border-[#1b2a3a] bg-[#0a121c] px-[10px] py-[7px] text-[11px] font-semibold">
         <span className="mr-[7px] inline-block h-[11px] w-[3px] rounded-[2px] align-[-1px]" style={{ background: group.color }} />
         <span style={{ color: group.color }}>{group.name}</span>
         <span className="ml-2 text-[10px] font-normal text-[#526b7f]">{group.caption}</span>

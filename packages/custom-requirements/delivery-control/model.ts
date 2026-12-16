@@ -1,10 +1,11 @@
-import type { Issue, IssuePriority, IssueStatusCategory } from "@multica/core/types";
+import type { Issue, IssuePriority, IssueStatusCategory, Label } from "@multica/core/types";
 
 export type DeliveryTab = "overview" | "requirements";
 export type PhaseId = "discovery" | "development" | "release" | "archive";
 export type PhaseIcon = "check" | "code" | "launch" | "report";
 export type RequirementGroupId = "human" | "ai" | "milestone" | "abnormal" | "terminal";
 export type RequirementPriority = "必达" | "期望" | "可选" | "未设置";
+export type SpecStatus = "missing" | "draft" | "clarifying" | "finalized";
 
 export interface DeliveryPhase {
   id: PhaseId;
@@ -30,14 +31,51 @@ export interface RequirementGroup {
   color: string;
 }
 
+export interface SliceProgress {
+  done: number;
+  total: number;
+}
+
+export type RequirementTodo =
+  | { kind: "gate"; text: string }
+  | { kind: "clarification"; text: string }
+  | { kind: "question"; text: string; blocking: boolean };
+
+export interface RequirementProjectionContext {
+  /** Child ticket completion for this Epic, from the workspace child-progress map. */
+  slices?: SliceProgress;
+  statusNames?: Readonly<Record<string, string>>;
+  /** Status keys the workspace workflow treats as human gates (collab gate keys). */
+  gateKeys?: ReadonlySet<string>;
+}
+
 export interface Requirement {
   id: string;
   title: string;
   group: RequirementGroupId;
   status: string;
   priority: RequirementPriority;
+  /** Whether the Epic body is a finalized spec, still clarifying, draft or absent. */
+  specStatus: SpecStatus;
+  /** Unresolved questions parsed from the Epic body's open-question section. */
+  openQuestions: number;
+  /** Child tickets finished out of all slices attached to this Epic. */
+  slices: SliceProgress;
+  /** Explicit human todos projected from collab gates, triage labels and open questions. */
+  todos: RequirementTodo[];
   /** Where clicking the row navigates; omitted when the row is not linked. */
   href?: string;
+}
+
+export interface OpenQuestionItem {
+  text: string;
+  blocking: boolean;
+}
+
+export interface RequirementTodoEntry {
+  key: string;
+  requirement: Requirement;
+  todo: RequirementTodo;
 }
 
 export const OVERVIEW_STEPS: readonly OverviewStep[] = [
@@ -141,15 +179,127 @@ export function requirementPriorityOf(priority: IssuePriority): RequirementPrior
   }
 }
 
-export function requirementFromIssue(issue: Issue): Requirement {
+const READY_SPEC_LABELS = ["ready-for-agent", "ready-for-human"] as const;
+const NEEDS_INFO_LABEL = "needs-info";
+const CLARIFICATION_TODO_TEXT = "等待补充信息";
+
+const QUESTION_HEADING = /^(#{1,6})\s*开放问题/;
+const MARKDOWN_HEADING = /^(#{1,6})\s/;
+const LIST_ITEM = /^\s*(?:[-*+]|\d+\.)\s+(.*)$/;
+const CHECKBOX = /^\[( |x|X)\]\s*(.*)$/;
+const RESOLVED_MARK = /^\[(?:已解决|已确认|已定|resolved)\]\s*/i;
+const NON_BLOCKING_MARK = /\[(?:非阻塞|不阻塞|non-blocking)\]/i;
+const BLOCKING_MARK = /阻塞|blocking/i;
+const LEADING_QUESTION_MARK = /^\[(?:阻塞|非阻塞|不阻塞|blocking|non-blocking)\]\s*/i;
+
+/**
+ * Unresolved questions listed under the Epic body's `开放问题` section (the
+ * research-synthesis template writes `- [阻塞] <问题>（建议拍板角色：）`).
+ * Checked checkboxes and items marked resolved are skipped.
+ */
+export function parseOpenQuestions(description: string | null | undefined): OpenQuestionItem[] {
+  if (!description) return [];
+  const questions: OpenQuestionItem[] = [];
+  let inSection = false;
+  let headingLevel = 0;
+  for (const rawLine of description.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    const heading = MARKDOWN_HEADING.exec(trimmed);
+    if (!inSection) {
+      const questionHeading = QUESTION_HEADING.exec(trimmed);
+      if (questionHeading) {
+        inSection = true;
+        headingLevel = questionHeading[1]?.length ?? 2;
+      }
+      continue;
+    }
+    if (heading && (heading[1]?.length ?? 0) <= headingLevel) {
+      inSection = false;
+      continue;
+    }
+    if (heading) continue;
+    const item = LIST_ITEM.exec(rawLine);
+    if (!item) continue;
+    let text = item[1]?.trim() ?? "";
+    const checkbox = CHECKBOX.exec(text);
+    if (checkbox) {
+      if ((checkbox[1] ?? " ").toLowerCase() === "x") continue;
+      text = (checkbox[2] ?? "").trim();
+    }
+    if (!text || RESOLVED_MARK.test(text)) continue;
+    const blocking = !NON_BLOCKING_MARK.test(text) && BLOCKING_MARK.test(text);
+    const cleaned = text.replace(LEADING_QUESTION_MARK, "").trim();
+    if (!cleaned) continue;
+    questions.push({ text: cleaned, blocking });
+  }
+  return questions;
+}
+
+function labelNamesOf(labels: readonly Label[] | undefined): Set<string> {
+  return new Set((labels ?? []).map((label) => label.name.trim()));
+}
+
+/**
+ * Spec state of a requirement Epic: the tracker's triage labels decide
+ * finalization (`ready-for-agent` / `ready-for-human`) and open clarification
+ * (`needs-info` or an unresolved blocking question); a non-empty Epic body
+ * without either is a draft.
+ */
+export function specStatusOf(
+  issue: Pick<Issue, "description" | "labels">,
+  questions: readonly OpenQuestionItem[] = parseOpenQuestions(issue.description),
+): SpecStatus {
+  const names = labelNamesOf(issue.labels);
+  if (names.has(NEEDS_INFO_LABEL) || questions.some((question) => question.blocking)) {
+    return "clarifying";
+  }
+  if (READY_SPEC_LABELS.some((name) => names.has(name))) return "finalized";
+  return (issue.description ?? "").trim() ? "draft" : "missing";
+}
+
+export function requirementFromIssue(
+  issue: Issue,
+  context: RequirementProjectionContext = {},
+): Requirement {
   const statusName = issue.status_name?.trim();
+  const questions = parseOpenQuestions(issue.description);
+  const names = labelNamesOf(issue.labels);
+  const slices = context.slices
+    ? { done: Math.max(0, context.slices.done), total: Math.max(0, context.slices.total) }
+    : { done: 0, total: 0 };
+  const todos: RequirementTodo[] = [];
+  if (context.gateKeys?.has(issue.status)) {
+    const gateTitle = context.statusNames?.[issue.status]?.trim() || statusName || issue.status;
+    todos.push({ kind: "gate", text: gateTitle });
+  }
+  if (names.has(NEEDS_INFO_LABEL)) {
+    todos.push({ kind: "clarification", text: CLARIFICATION_TODO_TEXT });
+  }
+  for (const question of questions) {
+    todos.push({ kind: "question", text: question.text, blocking: question.blocking });
+  }
   return {
     id: issue.identifier || issue.id,
     title: issue.title,
     group: requirementGroupOf(issue),
     status: statusName || issue.status,
     priority: requirementPriorityOf(issue.priority),
+    specStatus: specStatusOf(issue, questions),
+    openQuestions: questions.length,
+    slices,
+    todos,
   };
+}
+
+/** Explicit human todos across the loaded requirements, in row order. */
+export function getRequirementTodos(requirements: readonly Requirement[]): RequirementTodoEntry[] {
+  const entries: RequirementTodoEntry[] = [];
+  for (const requirement of requirements) {
+    requirement.todos.forEach((todo, index) => {
+      entries.push({ key: `${requirement.id}:${todo.kind}:${index}`, requirement, todo });
+    });
+  }
+  return entries;
 }
 
 /** The four-phase track, counting each phase from the loaded requirements. */

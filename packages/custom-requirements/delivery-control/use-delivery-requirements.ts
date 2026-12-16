@@ -4,8 +4,12 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { issueStatusListOptions } from "@multica/core/issue-statuses";
+import { issueWorkflowListOptions } from "@multica/core/issue-workflows";
+import { childIssueProgressOptions } from "@multica/core/issues";
 import { labelListOptions } from "@multica/core/labels/queries";
 import { useRequiredWorkspaceSlug, paths } from "@multica/core/paths";
+import { findCollabWorkflow, gateKeysOf } from "../collab";
 import { REQUIREMENT_LABEL_NAME } from "../model";
 import { requirementFromIssue, type Requirement } from "./model";
 
@@ -48,13 +52,35 @@ export function useDeliveryRequirements(): {
     refetchOnWindowFocus: true,
   });
 
+  const statuses = useQuery(issueStatusListOptions(wsId));
+  const workflows = useQuery(issueWorkflowListOptions(wsId));
+  const progress = useQuery(childIssueProgressOptions(wsId));
+  // The workflow/status/progress reads only enrich the Epic projection: a
+  // workspace that cannot read one still gets the requirement rows.
+  const statusNames = useMemo(
+    () =>
+      Object.fromEntries((statuses.data ?? []).map((entry) => [entry.key, entry.name])) as Record<
+        string,
+        string
+      >,
+    [statuses.data],
+  );
+
   const requirements = useMemo(
     () =>
-      (issues.data?.issues ?? []).map((issue) => ({
-        ...requirementFromIssue(issue),
-        href: paths.workspace(slug).requirementWorkbench(issue.id),
-      })),
-    [issues.data, slug],
+      (issues.data?.issues ?? []).map((issue) => {
+        const workflow = workflows.data ? findCollabWorkflow(workflows.data, issue.project_id) : null;
+        const gateKeys = workflow ? gateKeysOf(workflow, statusNames) : undefined;
+        return {
+          ...requirementFromIssue(issue, {
+            slices: progress.data?.get(issue.id),
+            statusNames,
+            gateKeys,
+          }),
+          href: paths.workspace(slug).requirementWorkbench(issue.id),
+        };
+      }),
+    [issues.data, slug, workflows.data, statusNames, progress.data],
   );
 
   return {
@@ -64,6 +90,9 @@ export function useDeliveryRequirements(): {
     refresh: () => {
       void labels.refetch();
       void issues.refetch();
+      void statuses.refetch();
+      void workflows.refetch();
+      void progress.refetch();
     },
   };
 }

@@ -1,3 +1,12 @@
+import type { SpecStatus } from "./model";
+
+export const SPEC_STATUS_LABELS: Record<SpecStatus, string> = {
+  missing: "未撰写",
+  draft: "草稿",
+  clarifying: "待澄清",
+  finalized: "已定稿",
+};
+
 export const DELIVERY_COPY = {
   sourceGlyph: "▤",
   loopGlyph: "↺",
@@ -8,7 +17,19 @@ export const DELIVERY_COPY = {
   colId: "需求号",
   colTitle: "标题",
   colStatus: "当前状态",
+  colSpec: "Spec",
+  colQuestions: "未决问题",
+  colSlices: "切片",
   colPriority: "重要度",
+  todoTitle: "待人类处理",
+  todoCountSuffix: " 项",
+  todoEmpty: "暂无待人类处理事项",
+  todoGate: "门禁",
+  todoClarification: "澄清",
+  todoQuestion: "待拍板",
+  todoBlocking: "阻塞",
+  todoNotBlocking: "非阻塞",
+  sliceValue: (done: number, total: number) => (total > 0 ? `${done}/${total}` : "—"),
   sourceName: "用户需要",
   sourceHint: "输入来源",
   loopNote: "用户需要 ⇄ 分析：反复核对与补充，直到需要明确后才进入需求基线",

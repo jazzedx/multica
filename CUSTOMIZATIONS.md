@@ -524,7 +524,16 @@ with a requirement-conversation draft (reusing an existing Mika or bootstrapping
 her on the default online runtime), and rows link to the requirement workbench.
 The chat/CLI path creates the real requirement issue; this page only reads
 requirements and starts the conversation — it does not write workflow state
-itself. Multica remains the agent runtime; the outer delivery workflow stays
+itself. Each requirement row is an Epic-level projection of Multica data: spec
+finalization from the triage labels (`ready-for-agent` / `ready-for-human` /
+`needs-info`) and blocking open questions, the unresolved question count parsed
+from the Epic body's `开放问题` section, slice completion from the workspace
+child-progress map, and explicit human todos (gate, clarification and pending
+questions). Gate todos reuse the collab workflow's own gate keys
+(`findCollabWorkflow` / `gateKeysOf`) and link to the requirement workbench,
+where gates are approved or returned through the existing collab workflow gate
+and return mechanism; the console adds no second gate system and performs no
+writes. Multica remains the agent runtime; the outer delivery workflow stays
 deterministic.
 
 Seams in upstream files:

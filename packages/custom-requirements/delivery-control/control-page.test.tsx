@@ -50,10 +50,37 @@ const REQUIREMENTS: readonly Requirement[] = [
     group: "human",
     status: "待基线确认",
     priority: "必达",
+    specStatus: "clarifying",
+    openQuestions: 1,
+    slices: { done: 1, total: 3 },
+    todos: [
+      { kind: "gate", text: "G1 材料确认" },
+      { kind: "question", text: "支付方式？", blocking: true },
+    ],
     href: "/acme/requirements/collab/issue-1",
   },
-  { id: "REQ-0235", title: "需求池字段与看板筛选对齐", group: "ai", status: "研发中", priority: "期望" },
-  { id: "REQ-0221", title: "需求覆盖率统计接入", group: "milestone", status: "上线确认", priority: "必达" },
+  {
+    id: "REQ-0235",
+    title: "需求池字段与看板筛选对齐",
+    group: "ai",
+    status: "研发中",
+    priority: "期望",
+    specStatus: "draft",
+    openQuestions: 0,
+    slices: { done: 0, total: 0 },
+    todos: [],
+  },
+  {
+    id: "REQ-0221",
+    title: "需求覆盖率统计接入",
+    group: "milestone",
+    status: "上线确认",
+    priority: "必达",
+    specStatus: "finalized",
+    openQuestions: 0,
+    slices: { done: 2, total: 2 },
+    todos: [],
+  },
 ];
 
 beforeEach(() => {
@@ -106,6 +133,34 @@ describe("DeliveryControlPage", () => {
     expect(within(table).getByText("跨端消息已读同步")).toBeTruthy();
     expect(screen.getByText("3 条")).toBeTruthy();
     expect(screen.getByText("自动跳转到聊天菜单（miki）")).toBeTruthy();
+  });
+
+  it("projects spec status, unresolved questions, slices and human todos", () => {
+    render(<DeliveryControlPage tab="requirements" />);
+
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("待澄清")).toBeTruthy();
+    expect(within(table).getByText("草稿")).toBeTruthy();
+    expect(within(table).getByText("已定稿")).toBeTruthy();
+    expect(within(table).getByText("1/3")).toBeTruthy();
+    expect(within(table).getAllByText("—").length).toBeGreaterThanOrEqual(1);
+    expect(within(table).getByText("2/2")).toBeTruthy();
+
+    const todos = screen.getByRole("region", { name: "待人类处理" });
+    expect(within(todos).getByText("2 项")).toBeTruthy();
+    expect(within(todos).getByText("G1 材料确认")).toBeTruthy();
+    expect(within(todos).getByText("支付方式？")).toBeTruthy();
+    expect(within(todos).getByText("阻塞")).toBeTruthy();
+
+    fireEvent.click(within(todos).getByText("G1 材料确认"));
+    expect(mocks.push).toHaveBeenCalledWith("/acme/requirements/collab/issue-1");
+  });
+
+  it("shows the empty human-todo state when nothing waits on a person", () => {
+    mocks.requirements = [];
+    render(<DeliveryControlPage tab="requirements" />);
+    const todos = screen.getByRole("region", { name: "待人类处理" });
+    expect(within(todos).getByText("暂无待人类处理事项")).toBeTruthy();
   });
 
   it("reads the requirements tab from the query string", () => {

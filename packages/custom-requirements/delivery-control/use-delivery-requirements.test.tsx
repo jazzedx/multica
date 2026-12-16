@@ -4,11 +4,14 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { Issue, Label } from "@multica/core/types";
+import type { Issue, IssueWorkflow, Label } from "@multica/core/types";
 
 const mocks = vi.hoisted(() => ({
   labels: [] as Label[],
   listIssues: vi.fn(),
+  progressRows: [] as { parent_issue_id: string; total: number; done: number }[],
+  statuses: [] as { key: string; name: string }[],
+  workflows: [] as IssueWorkflow[],
 }));
 
 let queryClient: QueryClient;
@@ -37,6 +40,12 @@ vi.mock("@multica/core/labels/queries", () => ({
 vi.mock("@multica/core/api", () => ({
   api: {
     listIssues: (...args: unknown[]) => mocks.listIssues(...args),
+    getChildIssueProgress: () =>
+      Promise.resolve({ progress: mocks.progressRows }),
+    listIssueStatuses: () =>
+      Promise.resolve({ statuses: mocks.statuses, total: mocks.statuses.length }),
+    listIssueWorkflows: () =>
+      Promise.resolve({ workflows: mocks.workflows, total: mocks.workflows.length }),
   },
 }));
 
@@ -82,6 +91,9 @@ beforeEach(() => {
     { id: "label-req", name: "需求" },
     { id: "label-other", name: "其它" },
   ] as Label[];
+  mocks.progressRows = [];
+  mocks.statuses = [];
+  mocks.workflows = [];
   mocks.listIssues.mockReset();
 });
 
@@ -124,6 +136,10 @@ describe("useDeliveryRequirements", () => {
         group: "human",
         status: "backlog",
         priority: "必达",
+        specStatus: "missing",
+        openQuestions: 0,
+        slices: { done: 0, total: 0 },
+        todos: [],
         href: "/acme/requirements/collab/issue-1",
       },
       {
@@ -132,9 +148,72 @@ describe("useDeliveryRequirements", () => {
         group: "ai",
         status: "需求调研",
         priority: "期望",
+        specStatus: "missing",
+        openQuestions: 0,
+        slices: { done: 0, total: 0 },
+        todos: [],
         href: "/acme/requirements/collab/issue-2",
       },
     ]);
+  });
+
+  it("projects spec status, questions, slices and collab gate todos onto requirement rows", async () => {
+    mocks.statuses = [
+      { key: "station_1", name: "需求调研" },
+      { key: "gate_1", name: "G1 材料确认" },
+      { key: "station_2", name: "产品分析" },
+    ];
+    mocks.workflows = [
+      {
+        id: "wf-1",
+        workspace_id: "ws-1",
+        name: "人机协作研发流水线",
+        description: "",
+        is_default: false,
+        owner_id: null,
+        project_ids: [],
+        created_at: "",
+        updated_at: "",
+        steps: [
+          { status_key: "station_1", handler: { type: "agent", id: "agent-1" }, instructions: "" },
+          { status_key: "gate_1", handler: { type: "member", id: "member-1" }, instructions: "" },
+          { status_key: "station_2", handler: { type: "agent", id: "agent-2" }, instructions: "" },
+        ],
+      },
+    ];
+    mocks.progressRows = [{ parent_issue_id: "issue-1", total: 3, done: 1 }];
+    mocks.listIssues.mockResolvedValue({
+      issues: [
+        issue({
+          id: "issue-1",
+          identifier: "REQ-0241",
+          description: "## 开放问题（交给需求澄清）\n- [阻塞] 支付方式？",
+          status: "gate_1",
+          status_category: "started",
+          status_name: "G1 材料确认",
+          labels: [
+            { id: "label-req", name: "需求" },
+            { id: "label-info", name: "needs-info" },
+          ] as Label[],
+        }),
+      ],
+      total: 1,
+    });
+
+    const { result } = renderHook(() => useDeliveryRequirements(), { wrapper });
+    await waitFor(() =>
+      expect(result.current.requirements[0]).toMatchObject({
+        id: "REQ-0241",
+        specStatus: "clarifying",
+        openQuestions: 1,
+        slices: { done: 1, total: 3 },
+        todos: [
+          { kind: "gate", text: "G1 材料确认" },
+          { kind: "clarification", text: "等待补充信息" },
+          { kind: "question", text: "支付方式？", blocking: true },
+        ],
+      }),
+    );
   });
 
   it("does not query issues when the workspace has no 需求 label", async () => {

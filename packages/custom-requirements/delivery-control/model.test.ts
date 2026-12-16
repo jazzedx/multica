@@ -1,16 +1,19 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
-import type { Issue } from "@multica/core/types";
+import type { Issue, Label } from "@multica/core/types";
 import {
   OVERVIEW_STEPS,
   buildDeliveryPhases,
   countRequirements,
   getGroupedRequirements,
+  getRequirementTodos,
+  parseOpenQuestions,
   pickDefaultMikaRuntime,
   requirementFromIssue,
   requirementGroupOf,
   requirementPriorityOf,
+  specStatusOf,
   tabFromParam,
   type Requirement,
 } from "./model";
@@ -43,13 +46,20 @@ function issue(overrides: Partial<Issue>): Issue {
   };
 }
 
+const PROJECTION: Pick<Requirement, "specStatus" | "openQuestions" | "slices" | "todos"> = {
+  specStatus: "draft",
+  openQuestions: 0,
+  slices: { done: 0, total: 0 },
+  todos: [],
+};
+
 const REQUIREMENTS: readonly Requirement[] = [
-  { id: "REQ-1", title: "待基线确认", group: "human", status: "待基线确认", priority: "必达" },
-  { id: "REQ-2", title: "验收待定", group: "human", status: "验收待定", priority: "期望" },
-  { id: "REQ-3", title: "研发中", group: "ai", status: "研发中", priority: "期望" },
-  { id: "REQ-4", title: "已发布", group: "milestone", status: "已发布", priority: "必达" },
-  { id: "REQ-5", title: "暂停", group: "abnormal", status: "暂停", priority: "必达" },
-  { id: "REQ-6", title: "已终止", group: "terminal", status: "已终止", priority: "可选" },
+  { ...PROJECTION, id: "REQ-1", title: "待基线确认", group: "human", status: "待基线确认", priority: "必达" },
+  { ...PROJECTION, id: "REQ-2", title: "验收待定", group: "human", status: "验收待定", priority: "期望" },
+  { ...PROJECTION, id: "REQ-3", title: "研发中", group: "ai", status: "研发中", priority: "期望" },
+  { ...PROJECTION, id: "REQ-4", title: "已发布", group: "milestone", status: "已发布", priority: "必达" },
+  { ...PROJECTION, id: "REQ-5", title: "暂停", group: "abnormal", status: "暂停", priority: "必达" },
+  { ...PROJECTION, id: "REQ-6", title: "已终止", group: "terminal", status: "已终止", priority: "可选" },
 ];
 
 describe("delivery control model", () => {
@@ -121,7 +131,111 @@ describe("delivery control model", () => {
       group: "ai",
       status: "需求调研",
       priority: "期望",
+      specStatus: "missing",
+      openQuestions: 0,
+      slices: { done: 0, total: 0 },
+      todos: [],
     });
+  });
+
+  it("parses unresolved open questions from the Epic body and skips resolved ones", () => {
+    const description = [
+      "## Problem Statement",
+      "跨端已读同步。",
+      "",
+      "## 开放问题（交给需求澄清）",
+      "- [阻塞] 支付方式？（建议拍板角色：产品）",
+      "- [非阻塞] 文案语气？",
+      "- [x] 已勾选的问题",
+      "- [已解决] 已确认的边界",
+      "1. 普通编号问题",
+      "",
+      "## 材料缺口",
+      "- 缺少访谈纪要",
+    ].join("\n");
+
+    expect(parseOpenQuestions(description)).toEqual([
+      { text: "支付方式？（建议拍板角色：产品）", blocking: true },
+      { text: "文案语气？", blocking: false },
+      { text: "普通编号问题", blocking: false },
+    ]);
+    expect(parseOpenQuestions(null)).toEqual([]);
+  });
+
+  it("derives spec status from triage labels, blocking questions and the body", () => {
+    const labels = (...names: string[]) =>
+      names.map((name, index) => ({ id: `l-${index}`, name }) as Label);
+    expect(
+      specStatusOf(issue({ description: "草稿内容", labels: labels("需求") })),
+    ).toBe("draft");
+    expect(
+      specStatusOf(issue({ description: null, labels: labels("需求") })),
+    ).toBe("missing");
+    expect(
+      specStatusOf(
+        issue({ description: "## Solution\n内容", labels: labels("需求", "ready-for-agent") }),
+      ),
+    ).toBe("finalized");
+    expect(
+      specStatusOf(
+        issue({ description: "## Solution\n内容", labels: labels("需求", "ready-for-human") }),
+      ),
+    ).toBe("finalized");
+    expect(
+      specStatusOf(issue({ description: "内容", labels: labels("需求", "needs-info") })),
+    ).toBe("clarifying");
+    expect(
+      specStatusOf(
+        issue({
+          description: "## 开放问题\n- [阻塞] 范围？",
+          labels: labels("需求", "ready-for-agent"),
+        }),
+      ),
+    ).toBe("clarifying");
+  });
+
+  it("projects slices, questions, clarification and collab gate todos onto an Epic row", () => {
+    const requirement = requirementFromIssue(
+      issue({
+        identifier: "REQ-0241",
+        description: "## 开放问题\n- [阻塞] 支付方式？\n- [非阻塞] 文案语气？",
+        status: "gate_1",
+        status_category: "started",
+        status_name: "G1 材料确认",
+        labels: [
+          { id: "l-1", name: "需求" } as Label,
+          { id: "l-2", name: "needs-info" } as Label,
+        ],
+      }),
+      {
+        slices: { done: 1, total: 3 },
+        statusNames: { gate_1: "G1 材料确认" },
+        gateKeys: new Set(["gate_1"]),
+      },
+    );
+
+    expect(requirement).toMatchObject({
+      specStatus: "clarifying",
+      openQuestions: 2,
+      slices: { done: 1, total: 3 },
+      todos: [
+        { kind: "gate", text: "G1 材料确认" },
+        { kind: "clarification", text: "等待补充信息" },
+        { kind: "question", text: "支付方式？", blocking: true },
+        { kind: "question", text: "文案语气？", blocking: false },
+      ],
+    });
+
+    const todos = getRequirementTodos([
+      REQUIREMENTS[0]!,
+      requirement,
+    ]);
+    expect(todos.map((entry) => `${entry.requirement.id}:${entry.todo.kind}`)).toEqual([
+      "REQ-0241:gate",
+      "REQ-0241:clarification",
+      "REQ-0241:question",
+      "REQ-0241:question",
+    ]);
   });
 
   it("builds the phase track from loaded requirements", () => {
