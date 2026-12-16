@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import type { ContractRecord } from "../model.ts";
-import type { BridgeConfig } from "./config.ts";
+import { isMulticaDispatchConfigured, type BridgeConfig } from "./config.ts";
 
 export type SpawnProcess = (
   command: string,
@@ -39,7 +39,11 @@ export class ContractExecutor {
   }
 
   dispatch(contract: ContractRecord): ContractRecord["execution"] {
-    if (!this.config.omacBin) return "not_configured";
+    if (!this.config.omacBin) {
+      // Built-in dispatch: Multica runs the contract through the agents the
+      // synchronized issues are assigned to, so no external process is spawned.
+      return isMulticaDispatchConfigured(this.config) ? "started" : "not_configured";
+    }
     let child: ChildProcessWithoutNullStreams;
     try {
       child = this.spawnProcess(

@@ -557,6 +557,22 @@ synchronization client. It does not fall back to fabricated dispatch results:
 without `OMAC_BIN` a contract is saved with `execution=not_configured`, and
 without Multica credentials it remains local with `sync=disabled`.
 
+Built-in Multica dispatch fills the executor gap when no external omac binary
+exists: with Multica credentials plus at least one agent mapping
+(`MULTICA_AGENT_PLANNER` / `MULTICA_AGENT_ORCHESTRATOR` / `MULTICA_AGENT_WORKER` /
+`MULTICA_AGENT_REVIEWER`, or `MULTICA_AGENT_DEFAULT` as the fallback) a dispatch
+starts without spawning a process (`execution=started`, `/api/health` reports
+`executor=true`). Synchronized issues are assigned to the mapped agent
+(`assignee_type=agent`), so Multica's own assignment rule enqueues the first
+unblocked task; tasks with `blocked_by` are created unassigned and assigned in
+a second write so they stay parked until the blocker wakeup fires. Sync failure
+flips a built-in `started` contract to `execution=failed`. `POST
+/api/multica/refresh` also creates and links missing issues for a contract saved
+while Multica was unconfigured, and upgrades its execution state to `started`.
+Without any agent mapping the bridge keeps the previous behavior: issues are
+created unassigned and the console remains local-only when credentials are
+absent.
+
 For a deployed server the bridge runs as its own container (`Dockerfile.omac-bridge`)
 bound to loopback, and the public nginx includes `deploy/nginx-omac-bridge.conf`
 to expose it at the same-origin `/omac-bridge/` path. The web build receives

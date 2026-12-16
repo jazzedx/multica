@@ -9,6 +9,7 @@ import {
   type StageId,
 } from "../model.ts";
 import type { BridgeConfig } from "./config.ts";
+import { resolveMulticaAssignee } from "./config.ts";
 
 const issueSchema = z
   .object({
@@ -131,7 +132,28 @@ export class MulticaClient {
     return this.request(`/api/issues/${encodeURIComponent(issueId)}`, issueSchema);
   }
 
-  createIssue(
+  assignAgent(
+    issueId: string,
+    agentId: string,
+    expectedRevision: number,
+    idempotencyKey?: string,
+  ): Promise<MulticaIssue> {
+    return this.request(
+      `/api/issues/${encodeURIComponent(issueId)}`,
+      issueSchema,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          assignee_type: "agent",
+          assignee_id: agentId,
+          expected_revision: expectedRevision,
+        }),
+      },
+      idempotencyKey,
+    );
+  }
+
+  async createIssue(
     contract: ContractRecord,
     task: ContractTask,
     blockedBy: string[] = [],
@@ -139,7 +161,13 @@ export class MulticaClient {
   ): Promise<MulticaIssue> {
     const comment = contractComment(contract, task);
     const status = OMAC_STAGES.find((stage) => stage.id === task.stage)?.status ?? "backlog";
-    return this.request(
+    const assigneeId = resolveMulticaAssignee(this.config, task.role);
+    // An unblocked issue assigned at creation is enqueued by Multica right
+    // away. A blocked issue must not run before its dependencies close, so it
+    // is created unassigned and assigned in a second write; the assign update
+    // is declined while blockers are open and the blocker wakeup runs it later.
+    const assignOnCreate = Boolean(assigneeId) && blockedBy.length === 0;
+    const issue = await this.request(
       "/api/issues",
       issueSchema,
       {
@@ -151,21 +179,36 @@ export class MulticaClient {
           priority: "medium",
           ...(this.config.multicaProjectId ? { project_id: this.config.multicaProjectId } : {}),
           ...(parentIssueId ? { parent_issue_id: parentIssueId } : {}),
+          ...(assignOnCreate ? { assignee_type: "agent", assignee_id: assigneeId } : {}),
           blocked_by: blockedBy,
         }),
       },
       `omac:contract:v1:${contract.id}:${task.id}:issue`,
     );
+    if (!assigneeId || assignOnCreate) return issue;
+    return this.assignAgent(
+      issue.id,
+      assigneeId,
+      issue.revision,
+      `omac:contract:v1:${contract.id}:${task.id}:assignee`,
+    );
   }
 
   createContractComment(contract: ContractRecord, task: ContractTask): Promise<unknown> {
     if (!task.issueId) return Promise.reject(new Error(`Task has no issue: ${task.id}`));
+    const assigneeId = resolveMulticaAssignee(this.config, task.role);
     return this.request(
       `/api/issues/${encodeURIComponent(task.issueId)}/comments`,
       commentSchema,
       {
         method: "POST",
-        body: JSON.stringify({ content: contractComment(contract, task), type: "comment" }),
+        body: JSON.stringify({
+          content: contractComment(contract, task),
+          type: "comment",
+          // The contract comment repeats the issue description; it must not
+          // start a second run beside the one the assignment already queued.
+          ...(assigneeId ? { suppress_agent_ids: [assigneeId] } : {}),
+        }),
       },
       `omac:contract:v1:${contract.id}:${task.id}:comment`,
     );

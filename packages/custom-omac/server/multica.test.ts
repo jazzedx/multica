@@ -83,6 +83,8 @@ describe("MulticaClient", () => {
       blocked_by: [],
     });
     expect(firstBody.description).toContain("<!-- omac:contract:v1 -->");
+    expect(firstBody).not.toHaveProperty("assignee_type");
+    expect(firstBody).not.toHaveProperty("assignee_id");
     expect(JSON.parse(String(creates[1]!.init?.body)).blocked_by).toEqual(["issue-1"]);
     expect(headers(creates[0]!.init)).toMatchObject({
       Authorization: "Bearer token",
@@ -236,6 +238,65 @@ describe("MulticaClient", () => {
       .rejects.toThrow(/404/);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe("http://multica.test/api/issues/MUL-404");
+  });
+
+  it("assigns unblocked tasks on create and blocked tasks after creation when agents are mapped", async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      if (String(url).endsWith("/comments")) return jsonResponse({ id: "comment-1" });
+      if (init?.method === "PUT") {
+        return jsonResponse({ id: "issue-2", identifier: "DEMO-2", status: "todo", revision: 4 });
+      }
+      const body = JSON.parse(String(init?.body)) as { title: string };
+      const first = body.title.endsWith("TASK-1");
+      return jsonResponse({
+        id: first ? "issue-1" : "issue-2",
+        identifier: first ? "DEMO-1" : "DEMO-2",
+        status: "todo",
+        revision: 3,
+      });
+    });
+    const client = new MulticaClient(
+      {
+        ...config(),
+        multicaAgents: { Worker: "agent-worker", Reviewer: "agent-reviewer" },
+      },
+      { fetch: fetcher as typeof fetch },
+    );
+
+    const synced = await client.syncContract(contract());
+
+    expect(synced.sync).toBe("synced");
+    const creates = calls.filter((call) => call.url.endsWith("/api/issues"));
+    expect(creates).toHaveLength(2);
+    expect(JSON.parse(String(creates[0]!.init?.body))).toMatchObject({
+      title: "Title TASK-1",
+      assignee_type: "agent",
+      assignee_id: "agent-worker",
+    });
+    const blockedCreate = JSON.parse(String(creates[1]!.init?.body));
+    expect(blockedCreate.title).toBe("Title TASK-2");
+    expect(blockedCreate.blocked_by).toEqual(["issue-1"]);
+    expect(blockedCreate).not.toHaveProperty("assignee_type");
+    expect(blockedCreate).not.toHaveProperty("assignee_id");
+
+    const assigns = calls.filter((call) => call.init?.method === "PUT");
+    expect(assigns).toHaveLength(1);
+    expect(assigns[0]!.url).toBe("http://multica.test/api/issues/issue-2");
+    expect(JSON.parse(String(assigns[0]!.init?.body))).toEqual({
+      assignee_type: "agent",
+      assignee_id: "agent-worker",
+      expected_revision: 3,
+    });
+    expect(headers(assigns[0]!.init)["Idempotency-Key"]).toBe(
+      "omac:contract:v1:contract-1:TASK-2:assignee",
+    );
+    const comments = calls.filter((call) => call.url.endsWith("/comments"));
+    expect(comments).toHaveLength(2);
+    for (const comment of comments) {
+      expect(JSON.parse(String(comment.init?.body)).suppress_agent_ids).toEqual(["agent-worker"]);
+    }
   });
 
   it("refuses to report a refresh as synced while any task is unlinked", async () => {

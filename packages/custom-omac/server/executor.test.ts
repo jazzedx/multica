@@ -49,6 +49,24 @@ describe("ContractExecutor", () => {
     expect(spawnProcess).not.toHaveBeenCalled();
   });
 
+  it("starts built-in Multica agent dispatch without spawning when OMAC_BIN is absent", () => {
+    const spawnProcess = vi.fn();
+    const executor = new ContractExecutor(
+      {
+        ...config(),
+        multicaApiUrl: "http://multica.test",
+        multicaToken: "token",
+        multicaWorkspaceSlug: "demo",
+        multicaAgents: { Worker: "agent-worker" },
+      },
+      {},
+      spawnProcess as unknown as SpawnProcess,
+    );
+
+    expect(executor.dispatch(contract())).toBe("started");
+    expect(spawnProcess).not.toHaveBeenCalled();
+  });
+
   it("spawns only the configured binary with fixed arguments and captures real output", async () => {
     const child = new EventEmitter() as EventEmitter & {
       stdout: PassThrough;

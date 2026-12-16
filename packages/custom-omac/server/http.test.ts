@@ -494,6 +494,106 @@ describe("OMAC HTTP bridge", () => {
     }
   });
 
+  it("reports built-in Multica dispatch as started and health executor true", async () => {
+    const { config } = await fixture((value) => {
+      value.multicaApiUrl = "http://multica.test";
+      value.multicaToken = "token";
+      value.multicaWorkspaceSlug = "demo";
+      value.multicaAgents = { Worker: "agent-worker", Reviewer: "agent-reviewer" };
+    });
+    const syncContract = vi.fn(async (
+      input: ContractRecord,
+      onProgress?: (contract: ContractRecord) => Promise<void>,
+    ) => {
+      const synced = structuredClone(input);
+      synced.tasks = synced.tasks.map((task, index) => ({
+        ...task,
+        issueId: `issue-${index + 1}`,
+        issueIdentifier: `DEMO-${index + 1}`,
+      }));
+      synced.sync = "synced";
+      await onProgress?.(synced);
+      return synced;
+    });
+    const { bridge, baseUrl } = await start(config, {
+      multica: { syncContract } as unknown as MulticaClient,
+    });
+
+    const health = await (await request(baseUrl, "/api/health")).json();
+    expect(health).toEqual({ ok: true, multica: true, executor: true });
+
+    const response = await request(baseUrl, "/api/wish/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blueprint: createDraftBlueprint("Built-in dispatch") }),
+    });
+    const result = await response.json() as DispatchResult;
+    expect(result.contract.execution).toBe("started");
+    await vi.waitFor(async () => {
+      const state = await bridge.store.getState();
+      expect(state.contracts[0]?.sync).toBe("synced");
+      expect(state.contracts[0]?.tasks.map((task) => task.issueId)).toEqual(["issue-1", "issue-2"]);
+    });
+  });
+
+  it("syncs an unlinked contract on refresh instead of failing", async () => {
+    const { config } = await fixture((value) => {
+      value.multicaApiUrl = "http://multica.test";
+      value.multicaToken = "token";
+      value.multicaWorkspaceSlug = "demo";
+      value.multicaAgents = { Worker: "agent-worker" };
+    });
+    const syncContract = vi.fn(async (
+      input: ContractRecord,
+      onProgress?: (contract: ContractRecord) => Promise<void>,
+    ) => {
+      const synced = structuredClone(input);
+      synced.tasks = synced.tasks.map((task, index) => ({
+        ...task,
+        issueId: `issue-${index + 1}`,
+        issueIdentifier: `DEMO-${index + 1}`,
+      }));
+      synced.sync = "synced";
+      await onProgress?.(synced);
+      return synced;
+    });
+    const refreshContract = vi.fn();
+    const { bridge, baseUrl } = await start(config, {
+      multica: { syncContract, refreshContract } as unknown as MulticaClient,
+    });
+    const blueprint = createDraftBlueprint("补同步既有合同");
+    const unsynced: ContractRecord = {
+      id: "legacy-contract",
+      version: 1,
+      wish: blueprint.wish,
+      attachments: [],
+      createdAt: 1,
+      contractPath: path.join(bridge.store.contractsDir, "legacy-contract.json"),
+      execution: "not_configured",
+      sync: "disabled",
+      tasks: blueprint.tasks.map((task) => ({
+        ...task,
+        stage: "ready",
+        acceptance: task.acceptance.map((text) => ({ text, status: "pending" })),
+        logs: [],
+      })),
+    };
+    await bridge.store.saveContract(unsynced);
+
+    const response = await request(baseUrl, "/api/multica/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contractId: "legacy-contract" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(syncContract).toHaveBeenCalledOnce();
+    expect(refreshContract).not.toHaveBeenCalled();
+    const state = await response.json() as BridgeState;
+    expect(state.contracts[0]).toMatchObject({ sync: "synced", execution: "started" });
+    expect(state.contracts[0]?.tasks.map((task) => task.issueId)).toEqual(["issue-1", "issue-2"]);
+  });
+
   it("broadcasts the complete state envelope on WebSocket connect and dispatch", async () => {
     const { config } = await fixture();
     const { baseUrl } = await start(config);

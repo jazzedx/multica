@@ -1,4 +1,7 @@
 import path from "node:path";
+import type { TaskRole } from "../model.ts";
+
+export const TASK_ROLES: readonly TaskRole[] = ["Planner", "Orchestrator", "Worker", "Reviewer"];
 
 export interface BridgeConfig {
   host: string;
@@ -12,6 +15,8 @@ export interface BridgeConfig {
   multicaWorkspaceId?: string;
   multicaProjectId?: string;
   multicaParentIssueId?: string;
+  multicaAgents?: Partial<Record<TaskRole, string>>;
+  multicaDefaultAgentId?: string;
   multicaTimeoutMs: number;
   allowedOrigins: string[];
   bridgeToken?: string;
@@ -47,6 +52,11 @@ function readPositiveInt(value: string | undefined, fallback: number, name: stri
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
   const workspaceDir = path.resolve(optional(env.OMAC_WORKSPACE_DIR) ?? process.cwd());
   const omacDir = path.resolve(workspaceDir, optional(env.OMAC_DIR) ?? ".omac");
+  const multicaAgents: Partial<Record<TaskRole, string>> = {};
+  for (const role of TASK_ROLES) {
+    const agentId = optional(env[`MULTICA_AGENT_${role.toUpperCase()}`]);
+    if (agentId) multicaAgents[role] = agentId;
+  }
   return {
     host: optional(env.OMAC_HOST) ?? "127.0.0.1",
     port: readPort(optional(env.OMAC_PORT)),
@@ -59,6 +69,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): BridgeConfig {
     multicaWorkspaceId: optional(env.MULTICA_WORKSPACE_ID),
     multicaProjectId: optional(env.MULTICA_PROJECT_ID),
     multicaParentIssueId: optional(env.MULTICA_PARENT_ISSUE_ID),
+    multicaAgents: Object.keys(multicaAgents).length > 0 ? multicaAgents : undefined,
+    multicaDefaultAgentId: optional(env.MULTICA_AGENT_DEFAULT),
     multicaTimeoutMs: 8_000,
     allowedOrigins: (env.OMAC_ALLOWED_ORIGINS ?? "")
       .split(",")
@@ -78,4 +90,23 @@ export function isMulticaConfigured(config: BridgeConfig): boolean {
       config.multicaToken &&
       (config.multicaWorkspaceId || config.multicaWorkspaceSlug),
   );
+}
+
+/** Agent assigned to a contract task; explicit role mapping wins over the default. */
+export function resolveMulticaAssignee(config: BridgeConfig, role: TaskRole): string | undefined {
+  return config.multicaAgents?.[role] ?? config.multicaDefaultAgentId;
+}
+
+export function hasMulticaAssignee(config: BridgeConfig): boolean {
+  return Boolean(config.multicaDefaultAgentId) ||
+    Object.values(config.multicaAgents ?? {}).some((agentId) => Boolean(agentId));
+}
+
+/**
+ * Built-in dispatch: with Multica credentials and at least one agent mapping,
+ * synchronized contract issues are assigned to agents so Multica schedules the
+ * runs itself. No external OMAC binary is involved.
+ */
+export function isMulticaDispatchConfigured(config: BridgeConfig): boolean {
+  return isMulticaConfigured(config) && hasMulticaAssignee(config);
 }

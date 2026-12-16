@@ -14,7 +14,7 @@ import {
   type ContractRecord,
   type WishBlueprint,
 } from "../model.ts";
-import { isMulticaConfigured, loadConfig, type BridgeConfig } from "./config.ts";
+import { isMulticaConfigured, isMulticaDispatchConfigured, loadConfig, type BridgeConfig } from "./config.ts";
 import { EventTail } from "./event-tail.ts";
 import { ContractExecutor } from "./executor.ts";
 import { MulticaApiError, MulticaClient } from "./multica.ts";
@@ -224,6 +224,7 @@ export function createBridgeServer(
       ? new MulticaClient(config)
       : undefined
     : (options.multica ?? undefined);
+  const builtinDispatch = isMulticaDispatchConfigured(config);
   let notifications: Promise<void> = Promise.resolve();
   let synchronizations: Promise<void> = Promise.resolve();
   const wss = new WebSocketServer({ noServer: true });
@@ -281,6 +282,9 @@ export function createBridgeServer(
           ...current,
           sync: "failed",
           syncError: errorMessage(error),
+          ...(builtinDispatch && current.execution === "started"
+            ? { execution: "failed" as const }
+            : {}),
         }));
         broadcast();
       }
@@ -315,7 +319,7 @@ export function createBridgeServer(
       const pathname = url.pathname;
       if (pathname === "/api/health") {
         if (req.method !== "GET") throw new HttpError(405, "Method not allowed");
-        sendJson(res, 200, { ok: true, multica: Boolean(multica), executor: Boolean(config.omacBin) }, origin);
+        sendJson(res, 200, { ok: true, multica: Boolean(multica), executor: Boolean(config.omacBin) || builtinDispatch }, origin);
         return;
       }
       if (pathname === "/api/state") {
@@ -423,15 +427,29 @@ export function createBridgeServer(
         }
         for (const current of contracts) {
           try {
-            const refreshed = await multica.refreshContract(current);
+            // A contract saved before Multica was configured has no issue links
+            // yet; refreshing it must create and link the issues instead of
+            // refusing the whole refresh.
+            const refreshed = current.tasks.some((task) => !task.issueId)
+              ? await multica.syncContract(current, saveSyncProgress)
+              : await multica.refreshContract(current);
             await store.updateContract(current.id, (latest) => ({
               ...latest,
               sync: refreshed.sync,
               syncError: refreshed.syncError,
-              tasks: latest.tasks.map((task) => ({
-                ...task,
-                stage: refreshed.tasks.find((candidate) => candidate.id === task.id)?.stage ?? task.stage,
-              })),
+              ...(builtinDispatch && latest.execution === "not_configured"
+                ? { execution: "started" as const }
+                : {}),
+              tasks: latest.tasks.map((task) => {
+                const synced = refreshed.tasks.find((candidate) => candidate.id === task.id);
+                if (!synced) return task;
+                return {
+                  ...task,
+                  stage: synced.stage,
+                  ...(synced.issueId ? { issueId: synced.issueId } : {}),
+                  ...(synced.issueIdentifier ? { issueIdentifier: synced.issueIdentifier } : {}),
+                };
+              }),
             }));
           } catch (error) {
             await store.updateContract(current.id, (value) => ({
