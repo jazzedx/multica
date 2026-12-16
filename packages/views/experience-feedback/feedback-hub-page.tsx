@@ -27,7 +27,7 @@ import { FeedbackCreateDialog } from "./feedback-create-dialog";
 import { FeedbackDetailSheet } from "./feedback-detail-sheet";
 import { openExperienceFeedbackHandover } from "./feedback-handover";
 import { useFeedbackSceneCatalog } from "./feedback-scene-catalog";
-import { FeedbackVerifyPassConfirmDialog } from "./feedback-verify-pass-confirm";
+import { FeedbackWorkflowDialog } from "./feedback-workflow-dialog";
 
 export function FeedbackHubPage() {
   const enabled = useFeatureEnabled(EXPERIENCE_FEEDBACK_V1_FLAG, false);
@@ -43,7 +43,7 @@ export function FeedbackHubPage() {
   const titleQuery = useDebouncedValue(titleSearch.trim(), 250);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailRef, setDetailRef] = useState<string | null>(null);
-  const [verifyPassTarget, setVerifyPassTarget] = useState<ExperienceFeedbackListItem | null>(null);
+  const [workflowRow, setWorkflowRow] = useState<ExperienceFeedbackListItem | null>(null);
   const [pageSize, setPageSize] = useState(10);
 
   const summaryQuery = useQuery({
@@ -82,25 +82,29 @@ export function FeedbackHubPage() {
     await queryClient.invalidateQueries({ queryKey: experienceFeedbackKeys.all(wsId) });
   }, [queryClient, wsId]);
 
-  const acceptMutation = useMutation({
-    mutationFn: (displayId: string) =>
-      api.transitionExperienceFeedback(wsId, displayId, { action: "accept" }),
+  const transitionStatusMutation = useMutation({
+    mutationFn: ({
+      row,
+      choice,
+    }: { row: ExperienceFeedbackListItem; choice: { to_status: string; action: string } }) =>
+      api.transitionExperienceFeedback(wsId, row.display_id, {
+        action: choice.action,
+        to_status: choice.to_status,
+      }),
     onSuccess: async () => {
       await invalidateFeedback();
-      toast.success("已接纳");
+      toast.success("流程状态已更新");
     },
-    onError: () => toast.error("接纳失败"),
+    onError: () => toast.error("状态流转失败"),
   });
 
-  const verifyPassMutation = useMutation({
-    mutationFn: (displayId: string) =>
-      api.transitionExperienceFeedback(wsId, displayId, { action: "verify_pass" }),
+  const deleteMutation = useMutation({
+    mutationFn: (row: ExperienceFeedbackListItem) => api.deleteExperienceFeedback(wsId, row.display_id),
     onSuccess: async () => {
       await invalidateFeedback();
-      toast.success("已通过");
-      setVerifyPassTarget(null);
+      toast.success("反馈已删除");
     },
-    onError: () => toast.error("操作失败"),
+    onError: () => toast.error("删除失败"),
   });
 
   const handleHandover = useCallback(
@@ -119,21 +123,23 @@ export function FeedbackHubPage() {
     [wsId, sceneLineFor, invalidateFeedback],
   );
 
-  const handleAccept = useCallback(
-    (row: ExperienceFeedbackListItem) => {
-      acceptMutation.mutate(row.display_id);
+  const handleTransitionStatus = useCallback(
+    (row: ExperienceFeedbackListItem, choice: { to_status: string; action: string }) => {
+      transitionStatusMutation.mutate({ row, choice });
     },
-    [acceptMutation],
+    [transitionStatusMutation],
   );
 
-  const handleVerifyPass = useCallback((row: ExperienceFeedbackListItem) => {
-    setVerifyPassTarget(row);
+  const handleViewWorkflow = useCallback((row: ExperienceFeedbackListItem) => {
+    setWorkflowRow(row);
   }, []);
 
-  const confirmVerifyPass = useCallback(() => {
-    if (!verifyPassTarget) return;
-    verifyPassMutation.mutate(verifyPassTarget.display_id);
-  }, [verifyPassMutation, verifyPassTarget]);
+  const handleDelete = useCallback(
+    (row: ExperienceFeedbackListItem) => {
+      deleteMutation.mutate(row);
+    },
+    [deleteMutation],
+  );
 
   if (!enabled) {
     return (
@@ -209,11 +215,14 @@ export function FeedbackHubPage() {
           totalInWorkspace={summary?.all ?? 0}
           onClearBucket={clearBucket}
           onOpenRow={openDetail}
-          onAccept={handleAccept}
-          acceptPending={acceptMutation.isPending}
+          onEditRow={openDetail}
+          onDeleteRow={handleDelete}
+          onTransitionStatus={handleTransitionStatus}
+          onViewWorkflow={handleViewWorkflow}
           onHandover={handleHandover}
-          onVerifyPass={handleVerifyPass}
-          verifyPassPending={verifyPassMutation.isPending}
+          statusPending={transitionStatusMutation.isPending}
+          handoverPending={false}
+          deletePending={deleteMutation.isPending}
           footer={
             list && list.total > 0 ? (
               <TablePager
@@ -235,14 +244,17 @@ export function FeedbackHubPage() {
 
       <FeedbackCreateDialog open={createOpen} onOpenChange={setCreateOpen} workspaceId={wsId} />
       <FeedbackDetailSheet workspaceId={wsId} refId={detailRef} onClose={() => setDetailRef(null)} />
-      <FeedbackVerifyPassConfirmDialog
-        target={verifyPassTarget}
-        open={!!verifyPassTarget}
+      <FeedbackWorkflowDialog
+        row={workflowRow}
+        open={!!workflowRow}
         onOpenChange={(open) => {
-          if (!open) setVerifyPassTarget(null);
+          if (!open) setWorkflowRow(null);
         }}
-        onConfirm={confirmVerifyPass}
-        pending={verifyPassMutation.isPending}
+        pending={transitionStatusMutation.isPending}
+        onTransitionStatus={(choice) => {
+          if (!workflowRow) return;
+          handleTransitionStatus(workflowRow, choice);
+        }}
       />
     </div>
   );

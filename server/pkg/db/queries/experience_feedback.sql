@@ -160,3 +160,23 @@ WHERE workspace_id = $1;
 -- name: DeleteExperienceFeedbackRowsByWorkspace :exec
 DELETE FROM experience_feedback
 WHERE workspace_id = $1;
+-- name: UpdateExperienceFeedbackContent :one
+UPDATE experience_feedback
+SET title = $3,
+    body = $4,
+    scene_key = $5,
+    updated_at = now()
+WHERE workspace_id = $1 AND id = $2
+RETURNING *;
+
+-- name: DeleteExperienceFeedback :exec
+DELETE FROM experience_feedback
+WHERE workspace_id = $1 AND id = $2;
+
+-- name: DeleteExperienceFeedbackCommentsByFeedback :exec
+DELETE FROM experience_feedback_comment
+WHERE workspace_id = $1 AND feedback_id = $2;
+
+-- name: DeleteExperienceFeedbackEventsByFeedback :exec
+DELETE FROM experience_feedback_event
+WHERE workspace_id = $1 AND feedback_id = $2;

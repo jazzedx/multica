@@ -6103,13 +6103,12 @@ export class ApiClient {
     workspaceId: string,
     body: { type_key: string; title: string; body?: string; scene_key: string },
   ) {
-    const { ExperienceFeedbackListItemSchema } = await import("../experience-feedback/types");
-    const { parseWithFallback } = await import("./schema");
+    const { parseExperienceFeedbackListItem } = await import("../experience-feedback/queries");
     const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/experience-feedback`, {
       method: "POST",
       body: JSON.stringify(body),
     });
-    return parseWithFallback(raw, ExperienceFeedbackListItemSchema, null, {
+    return parseExperienceFeedbackListItem(raw, {
       endpoint: "POST /api/workspaces/:id/experience-feedback",
     });
   }
@@ -6147,20 +6146,41 @@ export class ApiClient {
     ref: string,
     body: {
       action: string;
+      to_status?: string;
       note?: string;
       handler_type?: string;
       handler_id?: string;
       issue_id?: string;
     },
   ) {
-    const { ExperienceFeedbackListItemSchema } = await import("../experience-feedback/types");
-    const { parseWithFallback } = await import("./schema");
+    const { parseExperienceFeedbackListItem } = await import("../experience-feedback/queries");
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/transitions`,
       { method: "POST", body: JSON.stringify(body) },
     );
-    return parseWithFallback(raw, ExperienceFeedbackListItemSchema, null, {
+    return parseExperienceFeedbackListItem(raw, {
       endpoint: "POST /api/workspaces/:id/experience-feedback/:ref/transitions",
+    });
+  }
+
+  async updateExperienceFeedback(
+    workspaceId: string,
+    ref: string,
+    body: { title: string; body: string; scene_key: string },
+  ) {
+    const { parseExperienceFeedbackListItem } = await import("../experience-feedback/queries");
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}`,
+      { method: "PUT", body: JSON.stringify(body) },
+    );
+    return parseExperienceFeedbackListItem(raw, {
+      endpoint: "PUT /api/workspaces/:id/experience-feedback/:ref",
+    });
+  }
+
+  async deleteExperienceFeedback(workspaceId: string, ref: string): Promise<void> {
+    await this.fetch(`/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}`, {
+      method: "DELETE",
     });
   }
 

@@ -8,14 +8,14 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 type ExperienceFeedbackDetailResponse struct {
 	ExperienceFeedbackListItem
-	Body   string                          `json:"body"`
-	Events []ExperienceFeedbackEventView   `json:"events"`
+	Body   string                        `json:"body"`
+	Events []ExperienceFeedbackEventView `json:"events"`
 }
 
 type ExperienceFeedbackEventView struct {
@@ -30,22 +30,23 @@ type ExperienceFeedbackEventView struct {
 }
 
 type ExperienceFeedbackCommentView struct {
-	ID        string `json:"id"`
+	ID         string `json:"id"`
 	AuthorType string `json:"author_type"`
 	AuthorID   string `json:"author_id"`
 	AuthorName string `json:"author_name,omitempty"`
-	Content   string `json:"content"`
-	CreatedAt string `json:"created_at"`
+	Content    string `json:"content"`
+	CreatedAt  string `json:"created_at"`
 }
 
 type ExperienceFeedbackTypeView struct {
-	TypeKey   string `json:"type_key"`
-	Label     string `json:"label"`
-	IDPrefix  string `json:"id_prefix"`
+	TypeKey  string `json:"type_key"`
+	Label    string `json:"label"`
+	IDPrefix string `json:"id_prefix"`
 }
 
 type ExperienceFeedbackTransitionRequest struct {
 	Action      string `json:"action"`
+	ToStatus    string `json:"to_status"`
 	Note        string `json:"note"`
 	HandlerType string `json:"handler_type"`
 	HandlerID   string `json:"handler_id"`
@@ -131,8 +132,8 @@ func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Req
 
 	writeJSON(w, http.StatusOK, ExperienceFeedbackDetailResponse{
 		ExperienceFeedbackListItem: item,
-		Body:                         row.Body,
-		Events:                       eventViews,
+		Body:                       row.Body,
+		Events:                     eventViews,
 	})
 }
 
@@ -278,6 +279,7 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		return
 	}
 	req.Action = strings.TrimSpace(req.Action)
+	req.ToStatus = strings.TrimSpace(req.ToStatus)
 	req.Note = strings.TrimSpace(req.Note)
 	req.HandlerType = strings.TrimSpace(req.HandlerType)
 	req.HandlerID = strings.TrimSpace(req.HandlerID)
@@ -286,6 +288,29 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	admin := isExperienceFeedbackAdmin(member.Role)
 	reporter := uuidToString(row.ReporterUserID) == viewerUserID
 	fromStatus := row.Status
+	if req.Action == "set_status" {
+		// The list's workflow column sends the status the viewer picked; resolve
+		// it to the action the state machine knows, so the two paths share one
+		// permission matrix.
+		resolved := ""
+		for _, tr := range experienceFeedbackAvailableTransitions(row.Status, admin, reporter) {
+			if tr.ToStatus == req.ToStatus {
+				resolved = tr.Action
+				break
+			}
+		}
+		if resolved == "" {
+			// A status that exists for SOMEONE at this state but not for this
+			// viewer is a permission problem, not a bogus target.
+			if experienceFeedbackStatusReachable(row.Status, req.ToStatus) {
+				writeError(w, http.StatusForbidden, "not allowed")
+			} else {
+				writeError(w, http.StatusConflict, "invalid status transition")
+			}
+			return
+		}
+		req.Action = resolved
+	}
 	toStatus, errMsg, ok := experienceFeedbackTransitionTarget(req.Action, row.Status, admin, reporter)
 	if !ok {
 		if errMsg == "forbidden" {
@@ -478,6 +503,46 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, item)
 }
 
+// experienceFeedbackStatusReachable reports whether any viewer could move a
+// feedback at `status` to `toStatus`.
+func experienceFeedbackStatusReachable(status, toStatus string) bool {
+	for _, tr := range experienceFeedbackAvailableTransitions(status, true, true) {
+		if tr.ToStatus == toStatus {
+			return true
+		}
+	}
+	return false
+}
+
+// experienceFeedbackAvailableTransitions lists the statuses this viewer may
+// move the feedback to, in the order the workflow column should offer them.
+// A terminal feedback offers nothing.
+func experienceFeedbackAvailableTransitions(status string, admin, reporter bool) []ExperienceFeedbackTransitionOption {
+	out := make([]ExperienceFeedbackTransitionOption, 0, 4)
+	add := func(toStatus, action string) {
+		out = append(out, ExperienceFeedbackTransitionOption{ToStatus: toStatus, Action: action})
+	}
+	if admin {
+		switch status {
+		case "pending":
+			add("accepted", "accept")
+			add("declined", "decline")
+		case "accepted":
+			add("in_progress", "start_progress")
+		case "in_progress":
+			add("awaiting_verification", "request_verification")
+		}
+	}
+	if admin || reporter {
+		switch status {
+		case "awaiting_verification":
+			add("closed", "verify_pass")
+			add("in_progress", "verify_reject")
+		}
+	}
+	return out
+}
+
 func experienceFeedbackTransitionTarget(action, status string, admin, reporter bool) (toStatus string, errMsg string, ok bool) {
 	switch action {
 	case "accept":
@@ -523,4 +588,160 @@ func experienceFeedbackTransitionTarget(action, status string, admin, reporter b
 	default:
 		return "", "unknown action", false
 	}
+}
+
+type updateExperienceFeedbackContentRequest struct {
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	SceneKey string `json:"scene_key"`
+}
+
+// UpdateExperienceFeedbackContent edits the reporter's own words: title, rich
+// text body and scene. The reporter may fix their own feedback at any point;
+// workspace admins may edit any feedback.
+func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http.Request) {
+	if !h.requireExperienceFeedbackV1(w, r) {
+		return
+	}
+	workspaceID := chi.URLParam(r, "id")
+	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace_id")
+	if !ok {
+		return
+	}
+	member, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
+	if !ok {
+		return
+	}
+	viewerUserID, ok := requireUserID(w, r)
+	if !ok {
+		return
+	}
+	ref := chi.URLParam(r, "ref")
+	row, ok := h.loadExperienceFeedbackForMember(w, r, wsUUID, ref)
+	if !ok {
+		return
+	}
+	if !isExperienceFeedbackAdmin(member.Role) && uuidToString(row.ReporterUserID) != viewerUserID {
+		writeError(w, http.StatusForbidden, "not allowed")
+		return
+	}
+
+	var req updateExperienceFeedbackContentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	req.Title = strings.TrimSpace(req.Title)
+	req.Body = strings.TrimSpace(req.Body)
+	req.SceneKey = strings.TrimSpace(req.SceneKey)
+	if req.Title == "" || len([]rune(req.Title)) > 500 ||
+		req.SceneKey == "" || len(req.SceneKey) > 128 || len(req.Body) > 50000 {
+		writeError(w, http.StatusBadRequest, "invalid feedback fields")
+		return
+	}
+
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update feedback")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := h.Queries.WithTx(tx)
+
+	updated, err := qtx.UpdateExperienceFeedbackContent(r.Context(), db.UpdateExperienceFeedbackContentParams{
+		WorkspaceID: wsUUID,
+		ID:          row.ID,
+		Title:       req.Title,
+		Body:        req.Body,
+		SceneKey:    req.SceneKey,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update feedback")
+		return
+	}
+	if _, err := qtx.CreateExperienceFeedbackEvent(r.Context(), db.CreateExperienceFeedbackEventParams{
+		WorkspaceID: wsUUID,
+		FeedbackID:  row.ID,
+		Kind:        "system",
+		ActorType:   "member",
+		ActorID:     parseUUID(viewerUserID),
+		Payload:     []byte(`{"action":"updated"}`),
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update feedback")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update feedback")
+		return
+	}
+
+	item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, updated)
+	h.hydrateExperienceFeedbackNames(r, &item)
+	writeJSON(w, http.StatusOK, item)
+}
+
+// DeleteExperienceFeedbackItem removes a feedback and everything hanging off
+// it. There are no foreign keys (see migration 878), so the application owns
+// the cascade.
+func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Request) {
+	if !h.requireExperienceFeedbackV1(w, r) {
+		return
+	}
+	workspaceID := chi.URLParam(r, "id")
+	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace_id")
+	if !ok {
+		return
+	}
+	member, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
+	if !ok {
+		return
+	}
+	viewerUserID, ok := requireUserID(w, r)
+	if !ok {
+		return
+	}
+	ref := chi.URLParam(r, "ref")
+	row, ok := h.loadExperienceFeedbackForMember(w, r, wsUUID, ref)
+	if !ok {
+		return
+	}
+	if !isExperienceFeedbackAdmin(member.Role) && uuidToString(row.ReporterUserID) != viewerUserID {
+		writeError(w, http.StatusForbidden, "not allowed")
+		return
+	}
+
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := h.Queries.WithTx(tx)
+
+	if err := qtx.DeleteExperienceFeedbackCommentsByFeedback(r.Context(), db.DeleteExperienceFeedbackCommentsByFeedbackParams{
+		WorkspaceID: wsUUID,
+		FeedbackID:  row.ID,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
+		return
+	}
+	if err := qtx.DeleteExperienceFeedbackEventsByFeedback(r.Context(), db.DeleteExperienceFeedbackEventsByFeedbackParams{
+		WorkspaceID: wsUUID,
+		FeedbackID:  row.ID,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
+		return
+	}
+	if err := qtx.DeleteExperienceFeedback(r.Context(), db.DeleteExperienceFeedbackParams{
+		WorkspaceID: wsUUID,
+		ID:          row.ID,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

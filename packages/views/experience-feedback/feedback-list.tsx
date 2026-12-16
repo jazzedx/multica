@@ -5,6 +5,7 @@ import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedba
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import { MessageSquare } from "@multica/ui/icons";
 import type { IconComponent } from "@multica/ui/icons";
+import { cn } from "@multica/ui/lib/utils";
 import { RelativeTime } from "../common/relative-time";
 import {
   CollectionDataTable,
@@ -17,121 +18,137 @@ import {
 } from "../layout/collection-page";
 import { FeedbackTypeTag } from "./feedback-type-tag";
 import type { FeedbackBucket } from "./feedback-kpi-strip";
-import { FeedbackStatusCell, feedbackRowNeedsVerifyHint } from "./feedback-status-cell";
 import { FeedbackListRowAction } from "./feedback-list-row-action";
+import { FeedbackWorkflowCell } from "./feedback-workflow-cell";
+
+type StatusChoice = { to_status: string; action: string };
 
 function buildFeedbackColumns({
-  onAccept,
+  onTransitionStatus,
+  onViewWorkflow,
+  onOpenRow,
+  onEditRow,
+  onDeleteRow,
   onHandover,
-  onVerifyPass,
-  acceptPending,
-  verifyPending,
+  statusPending,
+  handoverPending,
+  deletePending,
 }: {
-  onAccept?: (row: ExperienceFeedbackListItem) => void;
+  onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
+  onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
+  onOpenRow?: (row: ExperienceFeedbackListItem) => void;
+  onEditRow?: (row: ExperienceFeedbackListItem) => void;
+  onDeleteRow?: (row: ExperienceFeedbackListItem) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
-  onVerifyPass?: (row: ExperienceFeedbackListItem) => void;
-  acceptPending?: boolean;
-  verifyPending?: boolean;
+  statusPending?: boolean;
+  handoverPending?: boolean;
+  deletePending?: boolean;
 }): readonly CollectionDataTableColumn<ExperienceFeedbackListItem>[] {
   return [
-  {
-    key: "display_id",
-    header: "反馈单号",
-    width: "w-[9%]",
-    cell: (row) => (
-      <TruncatedTooltip content={row.display_id}>
-        <span className="block truncate font-mono text-caption tabular-nums">{row.display_id}</span>
-      </TruncatedTooltip>
-    ),
-  },
-  {
-    key: "type",
-    header: "类型",
-    width: "w-[6%]",
-    cell: (row) => <FeedbackTypeTag typeKey={row.type_key} />,
-  },
-  {
-    key: "title",
-    header: "标题",
-    width: "w-[24%]",
-    cell: (row) => <span className="line-clamp-2 font-medium">{row.title}</span>,
-  },
-  {
-    key: "status",
-    header: "流程状态",
-    width: "w-[11%]",
-    cell: (row) => (
-      <FeedbackStatusCell
-        status={row.status}
-        typeKey={row.type_key}
-        showVerifyHint={feedbackRowNeedsVerifyHint(row)}
-      />
-    ),
-  },
-  {
-    key: "updated",
-    header: "更新",
-    width: "w-[8%]",
-    cell: (row) => (
-      <RelativeTime value={row.updated_at} className="tabular-nums text-muted-foreground" />
-    ),
-  },
-  {
-    key: "reporter",
-    header: "提交人",
-    width: "w-[8%]",
-    cell: (row) =>
-      row.reporter.name?.trim() ? (
-        <TruncatedTooltip content={row.reporter.name}>
-          <span className="block truncate">{row.reporter.name}</span>
+    {
+      key: "display_id",
+      header: "反馈单号",
+      width: "w-[10%]",
+      cell: (row) => (
+        <TruncatedTooltip content={row.display_id}>
+          <span className="block truncate font-mono text-caption tabular-nums">{row.display_id}</span>
         </TruncatedTooltip>
-      ) : (
-        <CollectionEmptyValue />
       ),
-  },
-  {
-    key: "handler",
-    header: "当前处理人",
-    width: "w-[11%]",
-    cell: (row) =>
-      row.handler?.name?.trim() ? (
-        <TruncatedTooltip content={row.handler.name}>
-          <span className="block truncate">{row.handler.name}</span>
-        </TruncatedTooltip>
-      ) : (
-        <CollectionEmptyValue />
+    },
+    {
+      key: "type",
+      header: "类型",
+      width: "w-[5%]",
+      // The tag carries the type hue; the row reads kind-first because the
+      // colour is consistent everywhere the type appears.
+      cell: (row) => <FeedbackTypeTag typeKey={row.type_key} />,
+    },
+    {
+      key: "title",
+      header: "标题",
+      width: "w-[23%]",
+      cell: (row) => <span className="line-clamp-2 font-medium">{row.title}</span>,
+    },
+    {
+      key: "status",
+      header: "流程状态",
+      width: "w-[10%]",
+      cell: (row) => (
+        <FeedbackWorkflowCell
+          row={row}
+          onTransitionStatus={onTransitionStatus}
+          onViewWorkflow={onViewWorkflow}
+          pending={statusPending}
+        />
       ),
-  },
-  {
-    key: "linked_issue",
-    header: "关联任务号",
-    width: "w-[10%]",
-    cell: (row) =>
-      row.linked_issue?.identifier ? (
-        <TruncatedTooltip content={row.linked_issue.identifier}>
-          <span className="block truncate font-mono tabular-nums">{row.linked_issue.identifier}</span>
-        </TruncatedTooltip>
-      ) : (
-        <CollectionEmptyValue />
+    },
+    {
+      key: "updated",
+      header: "更新",
+      width: "w-[7%]",
+      cell: (row) => (
+        <RelativeTime value={row.updated_at} className="tabular-nums text-muted-foreground" />
       ),
-  },
-  {
-    key: "actions",
-    header: "操作",
-    width: "w-[7%]",
-    align: "left",
-    cell: (row) => (
-      <FeedbackListRowAction
-        row={row}
-        onAccept={onAccept}
-        onHandover={onHandover}
-        onVerifyPass={onVerifyPass}
-        acceptPending={acceptPending}
-        verifyPending={verifyPending}
-      />
-    ),
-  },
-];
+    },
+    {
+      key: "reporter",
+      header: "提交人",
+      width: "w-[8%]",
+      cell: (row) =>
+        row.reporter.name?.trim() ? (
+          <TruncatedTooltip content={row.reporter.name}>
+            <span className="block truncate">{row.reporter.name}</span>
+          </TruncatedTooltip>
+        ) : (
+          <CollectionEmptyValue />
+        ),
+    },
+    {
+      key: "handler",
+      header: "当前处理人",
+      width: "w-[9%]",
+      cell: (row) =>
+        row.handler?.name?.trim() ? (
+          <TruncatedTooltip content={row.handler.name}>
+            <span className="block truncate">{row.handler.name}</span>
+          </TruncatedTooltip>
+        ) : (
+          <CollectionEmptyValue />
+        ),
+    },
+    {
+      key: "linked_issue",
+      header: "关联任务号",
+      width: "w-[9%]",
+      cell: (row) =>
+        row.linked_issue?.identifier ? (
+          <TruncatedTooltip content={row.linked_issue.identifier}>
+            <span className="block truncate font-mono tabular-nums text-info">
+              {row.linked_issue.identifier}
+            </span>
+          </TruncatedTooltip>
+        ) : (
+          <CollectionEmptyValue />
+        ),
+    },
+    {
+      key: "actions",
+      header: "操作",
+      width: "w-[8%]",
+      align: "left",
+      cell: (row) => (
+        <FeedbackListRowAction
+          row={row}
+          onOpen={onOpenRow}
+          onEdit={onEditRow}
+          onHandover={onHandover}
+          onDelete={onDeleteRow}
+          handoverPending={handoverPending}
+          deletePending={deletePending}
+        />
+      ),
+    },
+  ];
 }
 
 function buildEmptyState({
@@ -175,11 +192,14 @@ export interface ExperienceFeedbackListProps {
   totalInWorkspace: number;
   onClearBucket: () => void;
   onOpenRow?: (row: ExperienceFeedbackListItem) => void;
-  onAccept?: (row: ExperienceFeedbackListItem) => void;
+  onEditRow?: (row: ExperienceFeedbackListItem) => void;
+  onDeleteRow?: (row: ExperienceFeedbackListItem) => void;
+  onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
+  onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
-  onVerifyPass?: (row: ExperienceFeedbackListItem) => void;
-  acceptPending?: boolean;
-  verifyPassPending?: boolean;
+  statusPending?: boolean;
+  handoverPending?: boolean;
+  deletePending?: boolean;
   footer?: ReactNode;
 }
 
@@ -190,23 +210,40 @@ export function ExperienceFeedbackList({
   totalInWorkspace,
   onClearBucket,
   onOpenRow,
-  onAccept,
+  onEditRow,
+  onDeleteRow,
+  onTransitionStatus,
+  onViewWorkflow,
   onHandover,
-  onVerifyPass,
-  acceptPending,
-  verifyPassPending,
+  statusPending,
+  handoverPending,
+  deletePending,
   footer,
 }: ExperienceFeedbackListProps) {
   const columns = useMemo(
     () =>
       buildFeedbackColumns({
-        onAccept,
+        onTransitionStatus,
+        onViewWorkflow,
+        onOpenRow,
+        onEditRow,
+        onDeleteRow,
         onHandover,
-        onVerifyPass,
-        acceptPending,
-        verifyPending: verifyPassPending,
+        statusPending,
+        handoverPending,
+        deletePending,
       }),
-    [onAccept, onHandover, onVerifyPass, acceptPending, verifyPassPending],
+    [
+      onTransitionStatus,
+      onViewWorkflow,
+      onOpenRow,
+      onEditRow,
+      onDeleteRow,
+      onHandover,
+      statusPending,
+      handoverPending,
+      deletePending,
+    ],
   );
 
   const empty = useMemo(
@@ -233,7 +270,7 @@ export function ExperienceFeedbackList({
       empty={empty}
       footer={footer}
       onRowClick={onOpenRow}
-      tableClassName="min-w-[56rem]"
+      tableClassName={cn("min-w-[62rem]")}
     />
   );
 }

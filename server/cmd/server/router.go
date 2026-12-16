@@ -2154,6 +2154,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/experience-feedback/types", h.GetExperienceFeedbackTypes)
 					r.With(handler.RequireHumanActor).Post("/experience-feedback", h.CreateExperienceFeedbackItem)
 					r.Get("/experience-feedback/{ref}", h.GetExperienceFeedbackDetail)
+					r.With(handler.RequireHumanActor).Put("/experience-feedback/{ref}", h.UpdateExperienceFeedbackContent)
+					r.With(handler.RequireHumanActor).Delete("/experience-feedback/{ref}", h.DeleteExperienceFeedbackItem)
 					r.Get("/experience-feedback/{ref}/comments", h.ListExperienceFeedbackComments)
 					r.With(handler.RequireHumanActor).Post("/experience-feedback/{ref}/comments", h.CreateExperienceFeedbackComment)
 					r.With(handler.RequireHumanActor).Post("/experience-feedback/{ref}/transitions", h.TransitionExperienceFeedback)

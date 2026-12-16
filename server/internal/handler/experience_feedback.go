@@ -13,8 +13,8 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/logger"
-	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 var experienceFeedbackDisplayIDRe = regexp.MustCompile(`(?i)^(VERT-BUG|VERT-IMPROVE|VERT-FEAT)-(\d+)$`)
@@ -26,9 +26,9 @@ var experienceFeedbackTypePrefix = map[string]string{
 }
 
 var experienceFeedbackPrefixType = map[string]string{
-	"VERT-BUG":    "problem",
+	"VERT-BUG":     "problem",
 	"VERT-IMPROVE": "optimization",
-	"VERT-FEAT":   "requirement",
+	"VERT-FEAT":    "requirement",
 }
 
 func (h *Handler) requireExperienceFeedbackV1(w http.ResponseWriter, r *http.Request) bool {
@@ -101,9 +101,9 @@ func isExperienceFeedbackAdmin(role string) bool {
 }
 
 type ExperienceFeedbackHandlerView struct {
-	Type   string `json:"type"`
-	ID     string `json:"id"`
-	Name   string `json:"name"`
+	Type string `json:"type"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type ExperienceFeedbackLinkedIssueView struct {
@@ -112,9 +112,18 @@ type ExperienceFeedbackLinkedIssueView struct {
 }
 
 type ExperienceFeedbackPermissions struct {
-	CanAccept    bool `json:"can_accept"`
-	CanHandover  bool `json:"can_handover"`
-	CanVerify    bool `json:"can_verify"`
+	CanAccept   bool `json:"can_accept"`
+	CanHandover bool `json:"can_handover"`
+	CanVerify   bool `json:"can_verify"`
+	CanEdit     bool `json:"can_edit"`
+	CanDelete   bool `json:"can_delete"`
+}
+
+// ExperienceFeedbackTransitionOption is one status the list's workflow column
+// can move this feedback to for the current viewer.
+type ExperienceFeedbackTransitionOption struct {
+	ToStatus string `json:"to_status"`
+	Action   string `json:"action"`
 }
 
 type ExperienceFeedbackListItem struct {
@@ -129,14 +138,15 @@ type ExperienceFeedbackListItem struct {
 	Handler     *ExperienceFeedbackHandlerView       `json:"handler"`
 	LinkedIssue *ExperienceFeedbackLinkedIssueView   `json:"linked_issue"`
 	Permissions ExperienceFeedbackPermissions        `json:"permissions"`
+	Transitions []ExperienceFeedbackTransitionOption `json:"transitions"`
 }
 
 type ExperienceFeedbackSummaryResponse struct {
-	All              int64 `json:"all"`
-	AcceptedBucket   int64 `json:"accepted_bucket"`
-	ClosedBucket     int64 `json:"closed_bucket"`
-	PendingForAdmin  int64 `json:"pending_for_admin"`
-	NeedsVerifyMine  int64 `json:"needs_verify_for_reporter"`
+	All             int64 `json:"all"`
+	AcceptedBucket  int64 `json:"accepted_bucket"`
+	ClosedBucket    int64 `json:"closed_bucket"`
+	PendingForAdmin int64 `json:"pending_for_admin"`
+	NeedsVerifyMine int64 `json:"needs_verify_for_reporter"`
 }
 
 func experienceFeedbackListFilters(r *http.Request, viewerUserID string) (typeKey pgtype.Text, statusIn []string, reporterID pgtype.UUID) {
@@ -199,9 +209,13 @@ func (h *Handler) enrichExperienceFeedbackItem(
 			ID:   uuidToString(row.ReporterUserID),
 		},
 		Permissions: ExperienceFeedbackPermissions{},
+		Transitions: []ExperienceFeedbackTransitionOption{},
 	}
 	admin := isExperienceFeedbackAdmin(member.Role)
 	reporter := uuidToString(row.ReporterUserID) == userID
+	item.Permissions.CanEdit = admin || reporter
+	item.Permissions.CanDelete = admin || reporter
+	item.Transitions = experienceFeedbackAvailableTransitions(row.Status, admin, reporter)
 	if admin && row.Status == "pending" {
 		item.Permissions.CanAccept = true
 	}

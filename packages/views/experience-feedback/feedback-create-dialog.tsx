@@ -1,39 +1,41 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { experienceFeedbackKeys } from "@multica/core/experience-feedback/queries";
+import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import {
   Dialog,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@multica/ui/components/ui/dialog";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Label } from "@multica/ui/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@multica/ui/components/ui/select";
 import { toast } from "sonner";
 import { useFeedbackSceneCatalog } from "./feedback-scene-catalog";
 import { FeedbackSceneSelect } from "./feedback-scene-select";
-import { FeedbackRichTextField } from "./feedback-rich-text-field";
+import { FeedbackTypePicker } from "./feedback-type-picker";
+import { FeedbackRichEditorField } from "./feedback-rich-editor-field";
 
+/**
+ * 新建反馈, laid out as a form like Ones'「提需求」: a full-width titled
+ * dialog, a two-column property row (type, scene) above a full-width rich
+ * text body, and a pinned footer that says what is still missing.
+ */
 export function FeedbackCreateDialog({
   open,
   onOpenChange,
   workspaceId,
+  initial,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
+  /** Prefill when the dialog is opened to edit an existing feedback. */
+  initial?: Pick<ExperienceFeedbackListItem, "type_key" | "scene_key"> | null;
 }) {
   const queryClient = useQueryClient();
   const { groups: sceneGroups, defaultSceneKey } = useFeedbackSceneCatalog();
@@ -43,10 +45,10 @@ export function FeedbackCreateDialog({
   const [body, setBody] = useState("");
 
   useEffect(() => {
-    if (open) {
-      setSceneKey(defaultSceneKey);
-    }
-  }, [open, defaultSceneKey]);
+    if (!open) return;
+    setTypeKey(initial?.type_key ?? "problem");
+    setSceneKey(initial?.scene_key ?? defaultSceneKey);
+  }, [open, defaultSceneKey, initial?.type_key, initial?.scene_key]);
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -66,74 +68,112 @@ export function FeedbackCreateDialog({
     onError: () => toast.error("提交失败"),
   });
 
+  const missing = [
+    !title.trim() ? "标题" : null,
+    !sceneKey ? "场景" : null,
+  ].filter(Boolean) as string[];
+
+  const submit = () => {
+    if (missing.length > 0 || createMutation.isPending) return;
+    createMutation.mutate();
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
+      event.preventDefault();
+      submit();
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(92vh,46.5rem)] flex-col sm:max-w-lg">
-        <DialogHeader className="-mx-4 -mt-4 shrink-0 border-b border-border px-4 pb-3 pt-4">
+      <DialogContent className="flex max-h-[min(92vh,50rem)] flex-col gap-0 p-0 sm:max-w-2xl">
+        <DialogHeader className="shrink-0 border-b border-border px-5 pb-3 pt-4">
           <DialogTitle>新建反馈</DialogTitle>
+          <p className="mt-1 text-caption text-muted-foreground">
+            工作区成员均可提交；管理员接纳后关联任务并推进验证。
+          </p>
         </DialogHeader>
-        <div className="flex flex-col gap-3">
-          <div className="grid gap-1.5">
-            <Label htmlFor="feedback-type">类型</Label>
-            <Select
-              items={[
-                { value: "problem", label: "问题单" },
-                { value: "optimization", label: "优化单" },
-                { value: "requirement", label: "需求单" },
-              ]}
-              value={typeKey}
-              onValueChange={(v) => v && setTypeKey(v)}
-            >
-              <SelectTrigger id="feedback-type" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="max-h-72">
-                <SelectItem value="problem">问题单</SelectItem>
-                <SelectItem value="optimization">优化单</SelectItem>
-                <SelectItem value="requirement">需求单</SelectItem>
-              </SelectContent>
-            </Select>
+
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <Label htmlFor="feedback-type" className="text-label">
+                反馈类型 <span className="text-destructive">*</span>
+              </Label>
+              <FeedbackTypePicker id="feedback-type" value={typeKey} onValueChange={setTypeKey} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="feedback-scene" className="text-label">
+                反馈场景 <span className="text-destructive">*</span>
+              </Label>
+              <FeedbackSceneSelect
+                id="feedback-scene"
+                groups={sceneGroups}
+                value={sceneKey}
+                onValueChange={setSceneKey}
+              />
+            </div>
           </div>
+
           <div className="grid gap-1.5">
-            <Label htmlFor="feedback-scene">场景</Label>
-            <FeedbackSceneSelect
-              id="feedback-scene"
-              groups={sceneGroups}
-              value={sceneKey}
-              onValueChange={setSceneKey}
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="feedback-title">标题</Label>
+            <Label htmlFor="feedback-title" className="text-label">
+              标题 <span className="text-destructive">*</span>
+            </Label>
             <Input
               id="feedback-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
+              onKeyDown={onKeyDown}
               maxLength={500}
+              placeholder="一句话说明问题或期望，例如「交接确认弹框底部按钮过高」"
+              autoComplete="off"
+              className="h-9"
             />
           </div>
+
           <div className="grid gap-1.5">
-            <Label htmlFor="feedback-body">说明</Label>
-            <FeedbackRichTextField
+            <div className="flex items-baseline justify-between gap-2">
+              <Label htmlFor="feedback-body" className="text-label">详细说明</Label>
+              <span className="text-[11px] text-muted-foreground">
+                操作路径、期望行为；可粘贴或拖入图片
+              </span>
+            </div>
+            <FeedbackRichEditorField
               id="feedback-body"
               value={body}
               onChange={setBody}
-              rows={6}
+              placeholder="描述你遇到的情况，例如：进入某页面 → 点击某按钮 → 期望…"
+              ariaLabel="详细说明"
+              className="min-h-40"
             />
           </div>
         </div>
-        <DialogFooter className="px-4 py-2.5 sm:items-center">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-            取消
-          </Button>
-          <Button
-            type="button"
-            disabled={!title.trim() || createMutation.isPending}
-            onClick={() => createMutation.mutate()}
-          >
-            提交
-          </Button>
-        </DialogFooter>
+
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-surface px-5 py-3">
+          <p className="text-caption text-muted-foreground">
+            {missing.length > 0
+              ? `还需填写：${missing.join("、")}`
+              : "提交后管理员会在「体验反馈」中受理。"}
+          </p>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={createMutation.isPending}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              disabled={missing.length > 0 || createMutation.isPending}
+              onClick={submit}
+            >
+              {createMutation.isPending ? "提交中…" : "提交"}
+            </Button>
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   );
