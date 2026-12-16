@@ -68,8 +68,8 @@ export function FeedbackCreateDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(92vh,44rem)] flex-col sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[min(92vh,46.5rem)] flex-col sm:max-w-lg">
+        <DialogHeader className="-mx-4 -mt-4 shrink-0 border-b border-border px-4 pb-3 pt-4">
           <DialogTitle>新建反馈</DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-3">
@@ -122,7 +122,7 @@ export function FeedbackCreateDialog({
             />
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="px-4 py-2.5 sm:items-center">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             取消
           </Button>
