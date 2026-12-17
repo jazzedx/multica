@@ -353,9 +353,13 @@ export function FeedbackDetailSheet({
                             .filter((tr) => tr.action !== "accept" && tr.action !== "decline")
                             .map((tr) => (
                               <Button
-                                key={tr.to_status}
+                                key={`${tr.action}:${tr.to_status}`}
                                 size="sm"
-                                variant={tr.action === "verify_reject" ? "outline" : "default"}
+                                variant={
+                                  tr.action === "verify_reject" || tr.action === "rollback"
+                                    ? "outline"
+                                    : "default"
+                                }
                                 className="h-7"
                                 disabled={transitionMutation.isPending}
                                 onClick={() => {
@@ -377,7 +381,9 @@ export function FeedbackDetailSheet({
                                   ? "验证通过"
                                   : tr.action === "verify_reject"
                                     ? "仍未解决"
-                                    : experienceFeedbackStatusLabel(tr.to_status, detail.type_key)}
+                                    : tr.action === "rollback"
+                                      ? `回退至${experienceFeedbackStatusLabel(tr.to_status, detail.type_key)}`
+                                      : experienceFeedbackStatusLabel(tr.to_status, detail.type_key)}
                               </Button>
                             ))}
                         </div>
@@ -397,7 +403,10 @@ export function FeedbackDetailSheet({
                           setVerifyPassConfirmOpen(true);
                           return;
                         }
-                        transitionMutation.mutate({ action: choice.action });
+                        transitionMutation.mutate({
+                          action: choice.action,
+                          to_status: choice.to_status,
+                        });
                       }}
                     />
                     <h3 className={`${SECTION_TITLE} mt-5`}>流转记录</h3>

@@ -84,9 +84,14 @@ describe("workflow order and terminal states", () => {
     expect(isExperienceFeedbackTerminalStatus("awaiting_verification")).toBe(false);
   });
 
-  it("terminal rows offer no transitions", () => {
-    expect(EXPERIENCE_FEEDBACK_WORKFLOW_CHOICES.closed).toBeUndefined();
-    expect(EXPERIENCE_FEEDBACK_WORKFLOW_CHOICES.declined).toBeUndefined();
+  it("terminal rows offer admin rollback transitions", () => {
+    expect(EXPERIENCE_FEEDBACK_WORKFLOW_CHOICES.closed).toContainEqual({
+      to_status: "awaiting_verification",
+      action: "rollback",
+    });
+    expect(EXPERIENCE_FEEDBACK_WORKFLOW_CHOICES.declined).toEqual([
+      { to_status: "pending", action: "rollback" },
+    ]);
   });
 });
 

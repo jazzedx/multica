@@ -138,10 +138,26 @@ export const EXPERIENCE_FEEDBACK_WORKFLOW_CHOICES: Record<
     { to_status: "accepted", action: "accept" },
     { to_status: "declined", action: "decline" },
   ],
-  accepted: [{ to_status: "in_progress", action: "start_progress" }],
-  in_progress: [{ to_status: "awaiting_verification", action: "request_verification" }],
+  accepted: [
+    { to_status: "in_progress", action: "start_progress" },
+    { to_status: "pending", action: "rollback" },
+  ],
+  in_progress: [
+    { to_status: "awaiting_verification", action: "request_verification" },
+    { to_status: "accepted", action: "rollback" },
+    { to_status: "pending", action: "rollback" },
+  ],
   awaiting_verification: [
     { to_status: "closed", action: "verify_pass" },
     { to_status: "in_progress", action: "verify_reject" },
+    { to_status: "accepted", action: "rollback" },
+    { to_status: "pending", action: "rollback" },
   ],
+  closed: [
+    { to_status: "awaiting_verification", action: "rollback" },
+    { to_status: "in_progress", action: "rollback" },
+    { to_status: "accepted", action: "rollback" },
+    { to_status: "pending", action: "rollback" },
+  ],
+  declined: [{ to_status: "pending", action: "rollback" }],
 };

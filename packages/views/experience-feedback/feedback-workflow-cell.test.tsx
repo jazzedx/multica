@@ -67,6 +67,28 @@ describe("FeedbackWorkflowCell", () => {
     );
   });
 
+  it("offers admin rollback options on a terminal feedback", async () => {
+    const onTransitionStatus = vi.fn();
+    render(
+      <FeedbackWorkflowCell
+        row={buildRow({
+          status: "closed",
+          transitions: [
+            { to_status: "awaiting_verification", action: "rollback" },
+            { to_status: "pending", action: "rollback" },
+          ],
+        })}
+        onTransitionStatus={onTransitionStatus}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /已闭环/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "待处理" }));
+    expect(onTransitionStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ display_id: "VERT-BUG-1" }),
+      { to_status: "pending", action: "rollback" },
+    );
+  });
+
   it("renders a plain pill for a terminal feedback, with no menu", () => {
     render(<FeedbackWorkflowCell row={buildRow({ status: "closed", transitions: [] })} />);
     expect(screen.getByText("已闭环")).toBeInTheDocument();

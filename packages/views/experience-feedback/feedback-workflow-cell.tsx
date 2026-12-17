@@ -17,7 +17,6 @@ import {
   experienceFeedbackStatusDotVariant,
   experienceFeedbackStatusLabel,
 } from "./feedback-labels";
-import { isExperienceFeedbackTerminalStatus } from "./feedback-labels";
 
 /** The row needs the reporter's verification pass right now. */
 function feedbackRowNeedsVerifyHint(row: ExperienceFeedbackListItem): boolean {
@@ -32,7 +31,8 @@ function feedbackRowNeedsVerifyHint(row: ExperienceFeedbackListItem): boolean {
 function feedbackRowStatusChoices(
   row: ExperienceFeedbackListItem,
 ): { to_status: string; action: string }[] {
-  if (isExperienceFeedbackTerminalStatus(row.status)) return [];
+  // Terminal rows may still carry admin rollback options, so the server's
+  // per-viewer list is the only source of truth.
   return row.transitions;
 }
 

@@ -70,6 +70,21 @@ describe("FeedbackWorkflowDiagram", () => {
     expect(screen.queryByRole("button", { name: /流转到/ })).toBeNull();
   });
 
+  it("lets an admin roll a closed feedback back from the diagram", () => {
+    const onTransitionStatus = vi.fn();
+    render(
+      <FeedbackWorkflowDiagram
+        row={buildRow({
+          status: "closed",
+          transitions: [{ to_status: "pending", action: "rollback" }],
+        })}
+        onTransitionStatus={onTransitionStatus}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "流转到待处理" }));
+    expect(onTransitionStatus).toHaveBeenCalledWith({ to_status: "pending", action: "rollback" });
+  });
+
   it("says a closed feedback is finished", () => {
     render(
       <FeedbackWorkflowDiagram

@@ -311,7 +311,7 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		}
 		req.Action = resolved
 	}
-	toStatus, errMsg, ok := experienceFeedbackTransitionTarget(req.Action, row.Status, admin, reporter)
+	toStatus, errMsg, ok := experienceFeedbackTransitionTarget(req.Action, req.ToStatus, row.Status, admin, reporter)
 	if !ok {
 		if errMsg == "forbidden" {
 			writeError(w, http.StatusForbidden, "not allowed")
@@ -518,8 +518,13 @@ func experienceFeedbackStatusReachable(status, toStatus string) bool {
 // move the feedback to, in the order the workflow column should offer them.
 // A terminal feedback offers nothing.
 func experienceFeedbackAvailableTransitions(status string, admin, reporter bool) []ExperienceFeedbackTransitionOption {
-	out := make([]ExperienceFeedbackTransitionOption, 0, 4)
+	out := make([]ExperienceFeedbackTransitionOption, 0, 8)
+	seen := make(map[string]bool, 8)
 	add := func(toStatus, action string) {
+		if seen[toStatus] {
+			return
+		}
+		seen[toStatus] = true
 		out = append(out, ExperienceFeedbackTransitionOption{ToStatus: toStatus, Action: action})
 	}
 	if admin {
@@ -540,10 +545,45 @@ func experienceFeedbackAvailableTransitions(status string, admin, reporter bool)
 			add("in_progress", "verify_reject")
 		}
 	}
+	// Admins may undo a misclick by rolling a feedback back to any earlier
+	// state in the workflow, including reopening a terminal one.
+	if admin {
+		for _, target := range experienceFeedbackRollbackTargets(status) {
+			add(target, "rollback")
+		}
+	}
 	return out
 }
 
-func experienceFeedbackTransitionTarget(action, status string, admin, reporter bool) (toStatus string, errMsg string, ok bool) {
+// experienceFeedbackRollbackTargets lists the states an admin may roll a
+// feedback back to from `status`, nearest first.
+func experienceFeedbackRollbackTargets(status string) []string {
+	switch status {
+	case "accepted":
+		return []string{"pending"}
+	case "in_progress":
+		return []string{"accepted", "pending"}
+	case "awaiting_verification":
+		return []string{"in_progress", "accepted", "pending"}
+	case "closed":
+		return []string{"awaiting_verification", "in_progress", "accepted", "pending"}
+	case "declined":
+		return []string{"pending"}
+	default:
+		return nil
+	}
+}
+
+func experienceFeedbackCanRollback(fromStatus, toStatus string) bool {
+	for _, target := range experienceFeedbackRollbackTargets(fromStatus) {
+		if target == toStatus {
+			return true
+		}
+	}
+	return false
+}
+
+func experienceFeedbackTransitionTarget(action, requestedToStatus, status string, admin, reporter bool) (toStatus string, errMsg string, ok bool) {
 	switch action {
 	case "accept":
 		if !admin || status != "pending" {
@@ -575,6 +615,14 @@ func experienceFeedbackTransitionTarget(action, status string, admin, reporter b
 			return "", "forbidden", false
 		}
 		return "in_progress", "", true
+	case "rollback":
+		if !admin {
+			return "", "forbidden", false
+		}
+		if !experienceFeedbackCanRollback(status, requestedToStatus) {
+			return "", "invalid status transition", false
+		}
+		return requestedToStatus, "", true
 	case "set_handler":
 		if !admin || status == "closed" || status == "declined" {
 			return "", "forbidden", false

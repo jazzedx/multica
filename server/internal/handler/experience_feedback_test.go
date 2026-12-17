@@ -196,8 +196,18 @@ func TestExperienceFeedbackSetStatusWalksWorkflow(t *testing.T) {
 	}
 	var inProgress ExperienceFeedbackListItem
 	transition("in_progress").Want(http.StatusOK).JSON(&inProgress)
-	if len(inProgress.Transitions) != 1 || inProgress.Transitions[0].ToStatus != "awaiting_verification" {
-		t.Fatalf("transitions = %+v, want only awaiting_verification", inProgress.Transitions)
+	if len(inProgress.Transitions) == 0 || inProgress.Transitions[0].ToStatus != "awaiting_verification" {
+		t.Fatalf("transitions = %+v, want awaiting_verification first", inProgress.Transitions)
+	}
+	rollbackTargets := map[string]bool{}
+	for _, tr := range inProgress.Transitions[1:] {
+		if tr.Action != "rollback" {
+			t.Fatalf("transitions = %+v, want only rollback options after the forward edge", inProgress.Transitions)
+		}
+		rollbackTargets[tr.ToStatus] = true
+	}
+	if !rollbackTargets["accepted"] || !rollbackTargets["pending"] || len(rollbackTargets) != 2 {
+		t.Fatalf("rollback targets = %+v, want accepted and pending", rollbackTargets)
 	}
 
 	// Declined is unreachable once accepted: the state machine rejects it.
@@ -412,4 +422,87 @@ func TestExperienceFeedbackListSortingAndPagingDefaults(t *testing.T) {
 		"id", testWorkspaceID,
 	)
 	testutil.Call(t, testHandler.ListExperienceFeedback, reqBogus).Want(http.StatusOK)
+}
+
+func TestExperienceFeedbackAdminRollback(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "Rollback flow")
+
+	transition := func(actorID, action, to string) *testutil.Response {
+		body := map[string]any{"action": action}
+		if to != "" {
+			body["to_status"] = to
+		}
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", body), actorID),
+			"id", testWorkspaceID, "ref", created.DisplayID,
+		)
+		return testutil.Call(t, testHandler.TransitionExperienceFeedback, req)
+	}
+
+	var accepted ExperienceFeedbackListItem
+	transition(testUserID, "set_status", "accepted").Want(http.StatusOK).JSON(&accepted)
+	// An admin can undo an accept back to pending.
+	var rolledBack ExperienceFeedbackListItem
+	transition(testUserID, "set_status", "pending").Want(http.StatusOK).JSON(&rolledBack)
+	if rolledBack.Status != "pending" {
+		t.Fatalf("status = %q, want pending after rollback", rolledBack.Status)
+	}
+
+	// Walk to closed, then reopen.
+	transition(testUserID, "set_status", "accepted").Want(http.StatusOK)
+	transition(testUserID, "set_status", "in_progress").Want(http.StatusOK)
+	transition(testUserID, "set_status", "awaiting_verification").Want(http.StatusOK)
+	var closed ExperienceFeedbackListItem
+	transition(testUserID, "set_status", "closed").Want(http.StatusOK).JSON(&closed)
+	if len(closed.Transitions) == 0 {
+		t.Fatalf("closed transitions = %+v, want admin rollback options", closed.Transitions)
+	}
+	var reopened ExperienceFeedbackListItem
+	transition(testUserID, "rollback", "awaiting_verification").Want(http.StatusOK).JSON(&reopened)
+	if reopened.Status != "awaiting_verification" {
+		t.Fatalf("status = %q, want awaiting_verification after rollback", reopened.Status)
+	}
+
+	// A rollback may not jump forward or target an unknown status.
+	transition(testUserID, "rollback", "closed").Want(http.StatusConflict)
+	transition(testUserID, "rollback", "bogus").Want(http.StatusConflict)
+
+	// Declined can also be undone back to pending.
+	transition(testUserID, "set_status", "pending").Want(http.StatusOK)
+	transition(testUserID, "set_status", "declined").Want(http.StatusOK)
+	var declinedReopened ExperienceFeedbackListItem
+	transition(testUserID, "set_status", "pending").Want(http.StatusOK).JSON(&declinedReopened)
+	if declinedReopened.Status != "pending" {
+		t.Fatalf("status = %q, want pending after declined rollback", declinedReopened.Status)
+	}
+}
+
+func TestExperienceFeedbackRollbackForbiddenForReporter(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "Reporter cannot rollback")
+
+	// Walk the feedback to awaiting_verification as admin.
+	for _, to := range []string{"accepted", "in_progress", "awaiting_verification"} {
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+				"action":    "set_status",
+				"to_status": to,
+			}), testUserID),
+			"id", testWorkspaceID, "ref", created.DisplayID,
+		)
+		testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusOK)
+	}
+
+	// The reporter (testUserID) is an admin in this fixture, so seed a plain
+	// member and confirm they cannot use rollback either.
+	memberID := seedExperienceFeedbackMember(t, "member")
+	req := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+			"action":    "rollback",
+			"to_status": "pending",
+		}), memberID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusForbidden)
 }
