@@ -1,0 +1,578 @@
+package knowledgebase
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+var (
+	materialTitlePattern    = regexp.MustCompile(`^(MAT-\d{3,})\s+(.+)$`)
+	materialIDOnly          = regexp.MustCompile(`^MAT-\d{3,}$`)
+	knowledgeIDPattern      = regexp.MustCompile(`^([A-Z]{2})-\d{3,}$`)
+	anyMaterialIDPattern    = regexp.MustCompile(`\bMAT-\d{3,}\b`)
+	anyKnowledgeIDPattern   = regexp.MustCompile(`\b(?:BP|BR|TM|RL|PN|OQ)-\d{3,}\b`)
+	requirementTokenPattern = regexp.MustCompile(`\b[A-Z][A-Z0-9]*-\d+\b`)
+	docMentionPattern       = regexp.MustCompile(`mention://doc/([^)\s]+)`)
+	issueMentionPattern     = regexp.MustCompile(`mention://issue/([^)\s]+)`)
+	docLinkPattern          = regexp.MustCompile(`\[([^\]]*)\]\(mention://doc/([^)\s]+)\)`)
+	fieldLinePattern        = regexp.MustCompile(`^(?:[-*+]\s+)?(?:\*\*)?([^:*|]{1,24}?)(?:\*\*)?\s*[：:]\s*(.*)$`)
+	entryHeadingPattern     = regexp.MustCompile(`^###\s+(\S+)\s+(.+?)\s*$`)
+	sectionHeadingPattern   = regexp.MustCompile(`^##\s+`)
+	anyHeadingAfterH1       = regexp.MustCompile(`^#{2,6}\s+`)
+)
+
+var nonRequirementPrefixes = map[string]bool{
+	"MAT": true, "BP": true, "BR": true, "TM": true, "RL": true, "PN": true, "OQ": true,
+	"REQ": true, "API": true, "ADR": true, "PRD": true, "UED": true, "DOC": true,
+}
+
+// DocRef is one workspace doc mentioned by a stable id or mention link.
+type DocRef struct {
+	Title string `json:"title,omitempty"`
+	DocID string `json:"doc_id"`
+}
+
+// MaterialDoc is a parsed `01 原始素材` document.
+type MaterialDoc struct {
+	DocID               string   `json:"doc_id,omitempty"`
+	DocTitle            string   `json:"doc_title"`
+	Revision            int64    `json:"revision,omitempty"`
+	MaterialID          string   `json:"material_id"`
+	Name                string   `json:"name"`
+	MaterialType        string   `json:"material_type"`
+	Source              string   `json:"source"`
+	CollectedAt         string   `json:"collected_at"`
+	RelatedRequirements []string `json:"related_requirements"`
+	Status              string   `json:"status"`
+	SourceDocIDs        []string `json:"source_doc_ids,omitempty"`
+	SearchableText      string   `json:"searchable_text"`
+	Issues              []string `json:"issues,omitempty"`
+}
+
+// KnowledgeEntry is one `### <ID> <标题>` item inside a `02 业务知识` doc.
+type KnowledgeEntry struct {
+	ID                  string   `json:"id"`
+	Title               string   `json:"title"`
+	Content             string   `json:"content"`
+	Source              string   `json:"source"`
+	RelatedRequirements []string `json:"related_requirements"`
+	Status              string   `json:"status"`
+	SourceDocIDs        []string `json:"source_doc_ids,omitempty"`
+	SourceMaterialIDs   []string `json:"source_material_ids,omitempty"`
+	Line                int      `json:"line"`
+	Issues              []string `json:"issues,omitempty"`
+}
+
+// ParsedKnowledgeDoc is one `02 业务知识` document and its parsed entries.
+type ParsedKnowledgeDoc struct {
+	DocID    string            `json:"doc_id,omitempty"`
+	DocTitle string            `json:"doc_title"`
+	Revision int64             `json:"revision,omitempty"`
+	Category KnowledgeCategory `json:"category"`
+	Entries  []KnowledgeEntry  `json:"entries"`
+	Issues   []string          `json:"issues,omitempty"`
+}
+
+// StageDoc is a parsed `03 阶段文档` document.
+type StageDoc struct {
+	DocID               string   `json:"doc_id,omitempty"`
+	DocTitle            string   `json:"doc_title"`
+	Revision            int64    `json:"revision,omitempty"`
+	Category            string   `json:"category"`
+	Project             string   `json:"project"`
+	RelatedRequirements []string `json:"related_requirements"`
+	VersionNote         string   `json:"version_note"`
+	SourceKnowledgeIDs  []string `json:"source_knowledge_ids"`
+	Issues              []string `json:"issues,omitempty"`
+}
+
+// RequirementTrace is the read-only trace extracted from an issue's
+// `## 来源追溯` section. It is parsed on demand and never stored separately.
+type RequirementTrace struct {
+	Found        bool     `json:"found"`
+	MaterialIDs  []string `json:"material_ids"`
+	KnowledgeIDs []string `json:"knowledge_ids"`
+	DocRefs      []DocRef `json:"doc_refs"`
+	IssueRefs    []string `json:"issue_refs"`
+}
+
+// GateDocRevision is the revision a gate decision was based on, recorded in
+// the gate comment timeline.
+type GateDocRevision struct {
+	Gate     string `json:"gate"`
+	DocID    string `json:"doc_id"`
+	Revision int64  `json:"revision"`
+}
+
+// ParseMaterialDoc parses a material document title and body. Missing fields
+// and the over-limit case are reported in Issues; the parsed values are still
+// returned so callers can show partial data.
+func ParseMaterialDoc(docTitle, content string) MaterialDoc {
+	doc := MaterialDoc{DocTitle: strings.TrimSpace(docTitle)}
+	if match := materialTitlePattern.FindStringSubmatch(doc.DocTitle); match != nil {
+		doc.MaterialID = match[1]
+		doc.Name = strings.TrimSpace(match[2])
+	} else {
+		doc.Issues = append(doc.Issues, "标题需为 MAT-NNN <素材标题>")
+	}
+
+	fields := parseFields(content)
+	valueOrAlias := func(names ...string) (string, bool) {
+		for _, name := range names {
+			if value, ok := fields[name]; ok && strings.TrimSpace(value) != "" {
+				return strings.TrimSpace(value), true
+			}
+		}
+		return "", false
+	}
+
+	var ok bool
+	if doc.MaterialType, ok = valueOrAlias("素材类型"); !ok {
+		doc.Issues = append(doc.Issues, "缺少字段：素材类型")
+	}
+	if doc.Source, ok = valueOrAlias("来源", "来源/提供人"); !ok {
+		doc.Issues = append(doc.Issues, "缺少字段：来源")
+	}
+	if doc.CollectedAt, ok = valueOrAlias("采集时间"); !ok {
+		doc.Issues = append(doc.Issues, "缺少字段：采集时间")
+	}
+	if raw, ok := valueOrAlias("关联需求"); ok {
+		doc.RelatedRequirements = extractIssueIdentifiers(raw)
+	} else {
+		doc.Issues = append(doc.Issues, "缺少字段：关联需求")
+	}
+	if doc.Status, ok = valueOrAlias("处理状态"); !ok {
+		doc.Issues = append(doc.Issues, "缺少字段：处理状态")
+	}
+
+	doc.SourceDocIDs = uniqueStrings(extractDocMentionIDs(doc.Source))
+	doc.SearchableText = searchableText(content)
+	if utf8.RuneCountInString(content) > MaxDocChars {
+		doc.Issues = append(doc.Issues, "正文超过 65,536 字符，请按主题拆篇")
+	}
+	return doc
+}
+
+// ParseKnowledgeDoc parses one business-knowledge document for its category.
+// Entries outside the category prefix and malformed entries are reported in
+// Issues without stopping the rest of the document from parsing.
+func ParseKnowledgeDoc(category KnowledgeCategory, docTitle, content string) ParsedKnowledgeDoc {
+	parsed := ParsedKnowledgeDoc{
+		DocTitle: strings.TrimSpace(docTitle),
+		Category: category,
+		Entries:  []KnowledgeEntry{},
+	}
+	if utf8.RuneCountInString(content) > MaxDocChars {
+		parsed.Issues = append(parsed.Issues, "正文超过 65,536 字符，请按主题拆篇")
+	}
+
+	lines := splitLines(content)
+	seenIDs := map[string]bool{}
+	var current *KnowledgeEntry
+	var currentLines []string
+	flush := func() {
+		if current == nil {
+			return
+		}
+		finishKnowledgeEntry(current, currentLines, category.Prefix)
+		if seenIDs[current.ID] && current.ID != "" {
+			current.Issues = append(current.Issues, "条目 ID 重复："+current.ID)
+		}
+		if current.ID != "" {
+			seenIDs[current.ID] = true
+		}
+		parsed.Entries = append(parsed.Entries, *current)
+		current = nil
+		currentLines = nil
+	}
+
+	inFence := false
+	for index, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			if current != nil {
+				currentLines = append(currentLines, line)
+			}
+			continue
+		}
+		if !inFence {
+			if match := entryHeadingPattern.FindStringSubmatch(line); match != nil {
+				flush()
+				current = &KnowledgeEntry{ID: strings.TrimSpace(match[1]), Title: strings.TrimSpace(match[2]), Line: index + 1}
+				continue
+			}
+		}
+		if current != nil {
+			currentLines = append(currentLines, line)
+		}
+	}
+	flush()
+	return parsed
+}
+
+func finishKnowledgeEntry(entry *KnowledgeEntry, lines []string, expectedPrefix string) {
+	if !knowledgeIDPattern.MatchString(entry.ID) {
+		entry.Issues = append(entry.Issues, "条目 ID 需为 <前缀>-NNN："+entry.ID)
+	} else {
+		prefix := entry.ID[:strings.LastIndex(entry.ID, "-")]
+		if _, ok := KnowledgeCategoryByPrefix(prefix); !ok {
+			entry.Issues = append(entry.Issues, "未知知识 ID 前缀："+prefix)
+		} else if expectedPrefix != "" && prefix != expectedPrefix {
+			entry.Issues = append(entry.Issues, "条目 ID 前缀不属于当前类型")
+		}
+	}
+
+	fields := parseFields(strings.Join(lines, "\n"))
+	valueOrAlias := func(names ...string) (string, bool) {
+		for _, name := range names {
+			if value, ok := fields[name]; ok && strings.TrimSpace(value) != "" {
+				return strings.TrimSpace(value), true
+			}
+		}
+		return "", false
+	}
+
+	if title, ok := valueOrAlias("标题"); ok {
+		// The heading is the canonical title; a matching field is accepted, a
+		// conflicting one is flagged.
+		if title != entry.Title {
+			entry.Issues = append(entry.Issues, "字段标题与 ### 条目标题不一致")
+		}
+	} else {
+		entry.Issues = append(entry.Issues, "缺少字段：标题")
+	}
+	if content, ok := valueOrAlias("内容", "规则描述"); ok {
+		entry.Content = content
+	} else {
+		entry.Issues = append(entry.Issues, "缺少字段：内容")
+	}
+	if source, ok := valueOrAlias("来源"); ok {
+		entry.Source = source
+		entry.SourceDocIDs = uniqueStrings(extractDocMentionIDs(source))
+		entry.SourceMaterialIDs = uniqueStrings(extractMaterialIDs(source))
+	} else {
+		entry.Issues = append(entry.Issues, "缺少字段：来源")
+	}
+	if raw, ok := valueOrAlias("关联需求"); ok {
+		entry.RelatedRequirements = extractIssueIdentifiers(raw)
+	} else {
+		entry.Issues = append(entry.Issues, "缺少字段：关联需求")
+	}
+	if status, ok := valueOrAlias("状态"); ok {
+		entry.Status = status
+		if !ValidEntryStatus(status) {
+			entry.Issues = append(entry.Issues, "状态需为 待确认/已确认/已废弃："+status)
+		}
+	} else {
+		entry.Issues = append(entry.Issues, "缺少字段：状态")
+	}
+}
+
+// ParseStageDoc parses the metadata header of a `03 阶段文档` document.
+func ParseStageDoc(docTitle, content string) StageDoc {
+	doc := StageDoc{DocTitle: strings.TrimSpace(docTitle)}
+	header := headerContent(content)
+	fields := parseFields(header)
+	valueOrAlias := func(names ...string) (string, bool) {
+		for _, name := range names {
+			if value, ok := fields[name]; ok && strings.TrimSpace(value) != "" {
+				return strings.TrimSpace(value), true
+			}
+		}
+		return "", false
+	}
+
+	var ok bool
+	if doc.Project, ok = valueOrAlias("项目"); !ok {
+		doc.Issues = append(doc.Issues, "缺少字段：项目")
+	}
+	if raw, ok := valueOrAlias("关联需求"); ok {
+		doc.RelatedRequirements = extractIssueIdentifiers(raw)
+	} else {
+		doc.Issues = append(doc.Issues, "缺少字段：关联需求")
+	}
+	if doc.Category, ok = valueOrAlias("文档类型"); !ok {
+		doc.Issues = append(doc.Issues, "缺少字段：文档类型")
+	} else if !ValidStageCategory(doc.Category) {
+		doc.Issues = append(doc.Issues, "文档类型不在最小分类内："+doc.Category)
+	}
+	if doc.VersionNote, ok = valueOrAlias("状态/版本说明", "版本", "版本说明"); !ok {
+		doc.Issues = append(doc.Issues, "缺少字段：状态/版本说明")
+	}
+	if raw, ok := valueOrAlias("来源知识条目"); ok {
+		doc.SourceKnowledgeIDs = uniqueStrings(extractKnowledgeIDs(raw))
+	} else {
+		doc.Issues = append(doc.Issues, "缺少字段：来源知识条目")
+	}
+	if utf8.RuneCountInString(content) > MaxDocChars {
+		doc.Issues = append(doc.Issues, "正文超过 65,536 字符，请按篇拆分")
+	}
+	return doc
+}
+
+// ParseRequirementTrace reads the `## 来源追溯` section of a requirement body.
+// It is read-only parsing: nothing is persisted.
+func ParseRequirementTrace(description string) RequirementTrace {
+	trace := RequirementTrace{
+		MaterialIDs:  []string{},
+		KnowledgeIDs: []string{},
+		DocRefs:      []DocRef{},
+		IssueRefs:    []string{},
+	}
+	lines := splitLines(description)
+	inSection := false
+	var sectionLines []string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if sectionHeadingPattern.MatchString(trimmed) {
+			if inSection {
+				break
+			}
+			if strings.TrimSpace(strings.TrimPrefix(trimmed, "##")) == "来源追溯" {
+				inSection = true
+				trace.Found = true
+				continue
+			}
+		}
+		if inSection {
+			sectionLines = append(sectionLines, line)
+		}
+	}
+	if !trace.Found {
+		return trace
+	}
+	text := strings.Join(sectionLines, "\n")
+	trace.MaterialIDs = uniqueStrings(extractMaterialIDs(text))
+	trace.KnowledgeIDs = uniqueStrings(extractKnowledgeIDs(text))
+	trace.DocRefs = extractDocRefs(text)
+	trace.IssueRefs = uniqueStrings(extractIssueIdentifiers(text))
+	return trace
+}
+
+// DocumentRevisionMarker renders the lightweight marker a gate approval comment
+// carries to record which doc revision the decision was based on. It sits
+// beside the existing pipeline:gate marker and does not change its syntax.
+func DocumentRevisionMarker(gate, docID string, revision int64) string {
+	if gate == "" || docID == "" || revision <= 0 {
+		return ""
+	}
+	if !markerTokenPattern.MatchString(gate) || !markerTokenPattern.MatchString(docID) {
+		return ""
+	}
+	return "<!-- pipeline:doc-revision gate=" + gate + " doc=" + docID + " revision=" + strconv.FormatInt(revision, 10) + " -->"
+}
+
+var (
+	docRevisionMarkerPattern = regexp.MustCompile(`<!--\s*pipeline:doc-revision\s+([^>]*?)\s*-->`)
+	uuidLikePattern          = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	markerTokenPattern       = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	markerAttrPattern        = regexp.MustCompile(`([a-z]+)=([^\s]+)`)
+)
+
+// ParseGateDocumentRevisions reads every valid doc-revision marker from issue
+// comments, oldest first. Comments that quote the instruction format are
+// ignored.
+func ParseGateDocumentRevisions(comments []string) []GateDocRevision {
+	result := []GateDocRevision{}
+	for _, comment := range comments {
+		if strings.Contains(comment, "pipeline:instruction") {
+			continue
+		}
+		for _, match := range docRevisionMarkerPattern.FindAllStringSubmatch(comment, -1) {
+			attrs := map[string]string{}
+			for _, attr := range markerAttrPattern.FindAllStringSubmatch(match[1], -1) {
+				attrs[attr[1]] = attr[2]
+			}
+			gate, docID := attrs["gate"], attrs["doc"]
+			revision, err := strconv.ParseInt(attrs["revision"], 10, 64)
+			if err != nil || gate == "" || docID == "" || revision <= 0 {
+				continue
+			}
+			result = append(result, GateDocRevision{Gate: gate, DocID: docID, Revision: revision})
+		}
+	}
+	return result
+}
+
+func parseFields(content string) map[string]string {
+	fields := map[string]string{}
+	lines := splitLines(content)
+	inFence := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence || trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		key, value, ok := parseFieldLine(trimmed)
+		if !ok {
+			continue
+		}
+		if _, exists := fields[key]; !exists {
+			fields[key] = value
+		}
+	}
+	return fields
+}
+
+func parseFieldLine(line string) (key, value string, ok bool) {
+	// Markdown table row: | 字段 | 值 |
+	if strings.HasPrefix(line, "|") && strings.HasSuffix(line, "|") {
+		cells := strings.Split(strings.Trim(line, "|"), "|")
+		if len(cells) >= 2 {
+			k := strings.Trim(strings.TrimSpace(cells[0]), "*")
+			v := strings.TrimSpace(strings.Join(cells[1:], "|"))
+			if k != "" && !strings.HasPrefix(k, "-") && k != "字段" && v != "---" {
+				return k, v, true
+			}
+		}
+		return "", "", false
+	}
+	match := fieldLinePattern.FindStringSubmatch(line)
+	if match == nil {
+		return "", "", false
+	}
+	k := strings.TrimSpace(match[1])
+	v := strings.TrimSpace(match[2])
+	if k == "" || strings.ContainsAny(k, "\n\r") {
+		return "", "", false
+	}
+	return k, v, true
+}
+
+// headerContent returns the leading metadata block of a doc: lines before the
+// first level-2-or-deeper heading. A leading `# 标题` line is skipped.
+func headerContent(content string) string {
+	var kept []string
+	inFence := false
+	for _, line := range splitLines(content) {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+		}
+		if !inFence && anyHeadingAfterH1.MatchString(trimmed) {
+			break
+		}
+		if strings.HasPrefix(trimmed, "# ") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
+func searchableText(content string) string {
+	lines := splitLines(content)
+	var collected []string
+	inSection := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if sectionHeadingPattern.MatchString(trimmed) {
+			title := strings.TrimSpace(strings.TrimPrefix(trimmed, "##"))
+			if inSection {
+				break
+			}
+			if title == "可检索文本" || title == "正文" {
+				inSection = true
+				continue
+			}
+		}
+		if inSection {
+			collected = append(collected, line)
+		}
+	}
+	if inSection {
+		return strings.TrimSpace(strings.Join(collected, "\n"))
+	}
+	return strings.TrimSpace(content)
+}
+
+func extractMaterialIDs(value string) []string {
+	return anyMaterialIDPattern.FindAllString(value, -1)
+}
+
+func extractKnowledgeIDs(value string) []string {
+	return anyKnowledgeIDPattern.FindAllString(value, -1)
+}
+
+func extractDocMentionIDs(value string) []string {
+	matches := docMentionPattern.FindAllStringSubmatch(value, -1)
+	ids := make([]string, 0, len(matches))
+	for _, match := range matches {
+		ids = append(ids, match[1])
+	}
+	return ids
+}
+
+func extractDocRefs(value string) []DocRef {
+	refs := []DocRef{}
+	seen := map[string]bool{}
+	for _, match := range docLinkPattern.FindAllStringSubmatch(value, -1) {
+		if seen[match[2]] {
+			continue
+		}
+		seen[match[2]] = true
+		refs = append(refs, DocRef{Title: strings.TrimSpace(match[1]), DocID: match[2]})
+	}
+	for _, id := range extractDocMentionIDs(value) {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		refs = append(refs, DocRef{DocID: id})
+	}
+	return refs
+}
+
+func extractIssueIdentifiers(value string) []string {
+	ids := []string{}
+	for _, match := range requirementTokenPattern.FindAllString(value, -1) {
+		prefix := match[:strings.Index(match, "-")]
+		if nonRequirementPrefixes[prefix] {
+			continue
+		}
+		ids = append(ids, match)
+	}
+	for _, match := range issueMentionPattern.FindAllStringSubmatch(value, -1) {
+		ref := strings.TrimSpace(match[1])
+		if ref == "" || uuidLikePattern.MatchString(ref) {
+			continue
+		}
+		dash := strings.Index(ref, "-")
+		if dash <= 0 {
+			continue
+		}
+		prefix := ref[:dash]
+		if nonRequirementPrefixes[prefix] {
+			continue
+		}
+		ids = append(ids, ref)
+	}
+	return uniqueStrings(ids)
+}
+
+func splitLines(content string) []string {
+	content = strings.ReplaceAll(content, "\r\n", "\n")
+	content = strings.ReplaceAll(content, "\r", "\n")
+	return strings.Split(content, "\n")
+}
+
+func uniqueStrings(values []string) []string {
+	result := []string{}
+	seen := map[string]bool{}
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		result = append(result, value)
+	}
+	return result
+}

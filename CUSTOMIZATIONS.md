@@ -795,3 +795,32 @@ upstream file or database table/migration was added.
   existing `/note` `pipeline:gate` marker comment (`dualConfirmationComment`)
   through the issue comment API. No new database table, migration or upstream
   seam was added for these cockpit integrations.
+
+## server/internal/custom/knowledgebase (CUST-15, project knowledge base conventions)
+
+MULT-91 implements section 5 of the FDE workbench Level 1 design: the
+workspace knowledge-base tree `项目知识库/<项目名> (<projectId>)` with the four
+fixed subfolders `01 原始素材` / `02 业务知识` / `03 阶段文档` / `04 复盘归档`, the
+six business-knowledge documents (`业务流程`/`业务规则`/`业务术语`/`角色与职责`/
+`业务痛点与目标`/`待确认问题`), and pure parsers/builders for the `MAT-NNN`,
+`BP/BR/TM/RL/PN/OQ-NNN`, stage-doc and requirement-trace conventions. It adds
+no table, migration, metadata store or alternate doc write path: document
+bodies are parsed on demand, and all writes still go through the existing doc
+API/CLI (optimistic lock / version history / selection comments unchanged).
+
+`catalog.go` locates or explicitly ensures the folder tree and six base
+knowledge docs idempotently inside one doc-tree-locked transaction; matching a
+project folder parses the UUID suffix, so a renamed project still finds its
+folder. `parse.go` parses material metadata, `### <ID> <标题>` knowledge entries,
+stage-doc headers, requirement `## 来源追溯` sections and gate doc-revision
+markers (`<!-- pipeline:doc-revision gate=<gate> doc=<docId> revision=<n> -->`,
+which sits beside the existing `pipeline:gate` marker without changing its
+syntax). `trace.go` derives the bidirectional requirement/material/knowledge
+trace graph from parsed docs at read time.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/project_knowledge_base.go` | thin adapter only: project visibility check (`requireProjectVisible`), transaction bridge for `knowledgebase.Ensure`, JSON responses | Low. Own file, no upstream counterpart. |
+| `server/cmd/server/router.go` | three route lines under `/api/projects/{id}`: `GET /knowledge-base`, `POST /knowledge-base`, `GET /knowledge-base/trace` | Low. Registry shape; re-apply on merges touching the project routes. |

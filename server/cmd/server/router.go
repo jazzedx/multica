@@ -2575,6 +2575,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/", h.GetProject)
 					r.Get("/progress", h.GetProjectProgress)
 					r.Get("/activity", h.ListProjectActivity)
+					// Project knowledge base conventions (custom): locate/parse,
+					// idempotently ensure the folder tree, and derive traceability.
+					r.Get("/knowledge-base", h.GetProjectKnowledgeBase)
+					r.Post("/knowledge-base", h.EnsureProjectKnowledgeBase)
+					r.Get("/knowledge-base/trace", h.GetProjectKnowledgeBaseTrace)
 					r.Put("/", h.UpdateProject)
 					r.Delete("/", h.DeleteProject)
 					r.With(handler.RequireHumanActor).Post("/join", h.JoinPrivateProject)
