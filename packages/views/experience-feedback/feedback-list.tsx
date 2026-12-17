@@ -3,7 +3,8 @@
 import { useMemo, type ReactNode } from "react";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
-import { MessageSquare } from "@multica/ui/icons";
+import { Button } from "@multica/ui/components/ui/button";
+import { MessageSquare, Plus } from "@multica/ui/icons";
 import type { IconComponent } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { RelativeTime } from "../common/relative-time";
@@ -17,7 +18,6 @@ import {
   CollectionNoMatches,
 } from "../layout/collection-page";
 import { FeedbackTypeTag } from "./feedback-type-tag";
-import type { FeedbackBucket } from "./feedback-kpi-strip";
 import { FeedbackListRowAction } from "./feedback-list-row-action";
 import { FeedbackWorkflowCell } from "./feedback-workflow-cell";
 
@@ -152,26 +152,33 @@ function buildFeedbackColumns({
 }
 
 function buildEmptyState({
-  bucket,
   totalInWorkspace,
-  onClearBucket,
+  filtered,
+  hasSearch,
+  onClearFilters,
+  onCreate,
   emptyIcon,
   emptyTitle,
   emptyDescription,
 }: {
-  bucket: FeedbackBucket;
   totalInWorkspace: number;
-  onClearBucket: () => void;
+  /** Any view / type / bucket / search filter is narrowing the list. */
+  filtered: boolean;
+  hasSearch: boolean;
+  onClearFilters: () => void;
+  onCreate: () => void;
   emptyIcon: IconComponent;
   emptyTitle: string;
   emptyDescription: string;
 }): ReactNode {
-  if (bucket !== "all" && totalInWorkspace > 0) {
+  // Rows exist but a filter hides them: say so, and offer to clear it. Only
+  // a workspace with nothing matching at all gets the "nothing here yet" copy.
+  if (filtered && totalInWorkspace > 0) {
     return (
       <CollectionNoMatches
-        title="没有符合当前分类的反馈"
-        description="切换到「全部」查看工作区内的所有反馈。"
-        onReset={onClearBucket}
+        title="没有符合当前条件的反馈"
+        description="换个关键词或清除筛选后再看。"
+        onReset={onClearFilters}
         hasFilters
       />
     );
@@ -184,14 +191,25 @@ function buildEmptyState({
     />
   );
 }
+        hasSearch={hasSearch}
 
 export interface ExperienceFeedbackListProps {
   rows: readonly ExperienceFeedbackListItem[];
   loading?: boolean;
-  bucket: FeedbackBucket;
   totalInWorkspace: number;
-  onClearBucket: () => void;
+  /** A view / type / bucket / search filter is narrowing the list. */
+  filtered: boolean;
+  hasSearch: boolean;
+  /** Clears every filter (bucket included) and the search. */
+  onClearFilters: () => void;
+  onCreate: () => void;
   onOpenRow?: (row: ExperienceFeedbackListItem) => void;
+      actions={
+        <Button type="button" size="sm" onClick={onCreate}>
+          <Plus className="size-3.5" aria-hidden />
+          新建反馈
+        </Button>
+      }
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem) => void;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
@@ -206,9 +224,11 @@ export interface ExperienceFeedbackListProps {
 export function ExperienceFeedbackList({
   rows,
   loading,
-  bucket,
   totalInWorkspace,
-  onClearBucket,
+  filtered,
+  hasSearch,
+  onClearFilters,
+  onCreate,
   onOpenRow,
   onEditRow,
   onDeleteRow,
@@ -249,15 +269,17 @@ export function ExperienceFeedbackList({
   const empty = useMemo(
     () =>
       buildEmptyState({
-        bucket,
         totalInWorkspace,
-        onClearBucket,
+        filtered,
+        hasSearch,
+        onClearFilters,
+        onCreate,
         emptyIcon: MessageSquare,
         emptyTitle: "暂无反馈",
         emptyDescription:
           "成员提交的问题、优化与需求会集中出现在这里；管理员接纳后会关联任务并推进验证。",
       }),
-    [bucket, totalInWorkspace, onClearBucket],
+    [totalInWorkspace, filtered, hasSearch, onClearFilters, onCreate],
   );
 
   return (

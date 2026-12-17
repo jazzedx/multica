@@ -70,10 +70,18 @@ export function FeedbackHubPage() {
     setPage(1);
   }, [titleQuery, view, bucket, typeKey]);
 
-  const clearBucket = useCallback(() => {
+  // Every filter the list can narrow with, cleared in one go for the
+  // no-matches empty state.
+  const clearFilters = useCallback(() => {
     setBucket("all");
+    setView("all");
+    setTypeKey("all");
+    setTitleSearch("");
     setPage(1);
   }, []);
+
+  const filtered =
+    bucket !== "all" || view !== "all" || typeKey !== "all" || titleSearch.trim() !== "";
 
   const openDetail = useCallback((row: ExperienceFeedbackListItem, editing = false) => {
     setDetailEditing(editing);
@@ -213,9 +221,11 @@ export function FeedbackHubPage() {
         <ExperienceFeedbackList
           rows={list?.items ?? []}
           loading={listQuery.isLoading}
-          bucket={bucket}
           totalInWorkspace={summary?.all ?? 0}
-          onClearBucket={clearBucket}
+          filtered={filtered}
+          hasSearch={titleSearch.trim() !== ""}
+          onClearFilters={clearFilters}
+          onCreate={() => setCreateOpen(true)}
           onOpenRow={openDetail}
           onEditRow={(row) => openDetail(row, true)}
           onDeleteRow={handleDelete}
