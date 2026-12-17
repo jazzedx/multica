@@ -6103,6 +6103,7 @@ export class ApiClient {
       page_size?: number;
       view?: string;
       bucket?: string;
+      statuses?: string;
       type_key?: string;
       q?: string;
       sort?: string;
@@ -6115,6 +6116,7 @@ export class ApiClient {
     if (params.page_size) q.set("page_size", String(params.page_size));
     if (params.view) q.set("view", params.view);
     if (params.bucket) q.set("bucket", params.bucket);
+    if (params.statuses) q.set("statuses", params.statuses);
     if (params.type_key) q.set("type_key", params.type_key);
     if (params.q) q.set("q", params.q);
     if (params.sort) q.set("sort", params.sort);

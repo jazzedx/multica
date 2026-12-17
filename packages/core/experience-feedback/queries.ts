@@ -43,6 +43,7 @@ export function experienceFeedbackListOptions(
     page_size?: number;
     view?: string;
     bucket?: string;
+    statuses?: string;
     type_key?: string;
     q?: string;
     sort?: string;

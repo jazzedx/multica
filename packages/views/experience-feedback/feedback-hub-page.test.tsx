@@ -1,0 +1,129 @@
+import type { ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiClient, setApiInstance } from "@multica/core/api";
+import { experienceFeedbackKeys } from "@multica/core/experience-feedback/queries";
+import { FeedbackHubPage } from "./feedback-hub-page";
+
+const member = vi.hoisted(() => ({ role: "member" }));
+vi.mock("@multica/core/permissions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/permissions")>()),
+  useCurrentMember: () => member,
+}));
+vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
+vi.mock("@multica/core/config", () => ({ useFeatureEnabled: () => true }));
+vi.mock("../navigation", () => ({ useNavigation: () => ({ searchParams: new URLSearchParams() }) }));
+vi.mock("../i18n", () => ({ useT: () => ({ t: vi.fn() }) }));
+vi.mock("../layout/collection-page", () => ({ CollectionPageState: () => null }));
+vi.mock("./feedback-scene-catalog", () => ({ useFeedbackSceneCatalog: () => ({}) }));
+vi.mock("./feedback-handover", () => ({ openExperienceFeedbackHandover: vi.fn() }));
+vi.mock("./feedback-create-dialog", () => ({ FeedbackCreateDialog: () => null }));
+vi.mock("./feedback-detail-sheet", () => ({ FeedbackDetailSheet: () => null }));
+vi.mock("./feedback-workflow-dialog", () => ({ FeedbackWorkflowDialog: () => null }));
+vi.mock("./feedback-decline-confirm", () => ({ FeedbackDeclineConfirmDialog: () => null }));
+vi.mock("@multica/ui/components/ui/number-flow", () => ({
+  NumberFlow: ({ value }: { value: number }) => <span>{value}</span>,
+}));
+vi.mock("./feedback-list", () => ({
+  ExperienceFeedbackList: ({ footer }: { footer: ReactNode }) => footer,
+}));
+vi.mock("../common/table-pager", () => ({
+  TablePager: ({ total, onPageChange }: { total: number; onPageChange: (page: number) => void }) => (
+    <button onClick={() => onPageChange(2)}>Total {total}</button>
+  ),
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function renderHub(role: string, pending = 23, verify = 2) {
+  member.role = role;
+  const summary = {
+    all: 40, accepted_bucket: 10, closed_bucket: 7,
+    pending_for_admin: pending, needs_verify_for_reporter: verify,
+  };
+  const requests: URLSearchParams[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname.endsWith("/summary")) return Response.json(summary);
+    requests.push(searchParams);
+    const total = searchParams.get("statuses") === "pending" ? summary.pending_for_admin
+      : searchParams.get("view") === "needs_verify" ? summary.needs_verify_for_reporter : 40;
+    return Response.json({ items: [], total });
+  });
+  setApiInstance(new ApiClient("https://example.test"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><FeedbackHubPage /></QueryClientProvider>);
+  return { client, summary, last: () => Object.fromEntries(requests.at(-1) ?? []) };
+}
+
+describe("Feedback hub action cards", () => {
+  it.each(["owner", "admin"])("separates pending status from assigned work for %s", async (role) => {
+    const { last } = renderHub(role);
+    const pending = await screen.findByRole("button", { name: "待受理 23" });
+    fireEvent.click(screen.getByRole("button", { name: "已闭环 7" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "反馈类型" }));
+    await userEvent.click(await screen.findByRole("option", { name: "问题单" }));
+    fireEvent.change(screen.getByLabelText("搜索标题"), { target: { value: "old" } });
+    await waitFor(() => expect(last()).toMatchObject({ q: "old", bucket: "closed", type_key: "problem" }));
+    fireEvent.click(await screen.findByText("Total 40"));
+    await waitFor(() => expect(last().page).toBe("2"));
+
+    fireEvent.click(pending);
+    await screen.findByText("Total 23");
+    expect(last()).toEqual({ statuses: "pending", page: "1", page_size: "20", sort: "created_at", order: "desc" });
+    expect(pending).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("搜索标题")).toHaveValue("");
+    expect(screen.getByLabelText("反馈类型")).toHaveTextContent("全部");
+    expect(screen.getByLabelText("只看")).toHaveTextContent("待受理");
+
+    fireEvent.click(screen.getByRole("button", { name: "待我验证 2" }));
+    await screen.findByText("Total 2");
+    expect(last().view).toBe("needs_verify");
+    expect(last()).not.toHaveProperty("statuses");
+    expect(pending).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByLabelText("只看")).toHaveTextContent("待我验证");
+
+    fireEvent.click(screen.getByRole("button", { name: "全部 40" }));
+    await screen.findByText("Total 40");
+    expect(last()).not.toHaveProperty("view");
+    expect(last()).not.toHaveProperty("statuses");
+  });
+
+  it.each(["admin", "member"])("keeps the handler view independent for %s", async (role) => {
+    const { last } = renderHub(role);
+    await screen.findByText("Total 40");
+    await userEvent.click(screen.getByRole("combobox", { name: "只看" }));
+    const assigned = await screen.findByRole("option", { name: "待我处理" });
+    expect(!!screen.queryByRole("option", { name: "待受理" })).toBe(role === "admin");
+    await userEvent.click(assigned);
+    await waitFor(() => expect(last().view).toBe("pending"));
+    expect(last()).not.toHaveProperty("statuses");
+  });
+
+  it("hides the admin card for members and refreshes the reporter count down to zero", async () => {
+    const { client, summary, last } = renderHub("member", 5, 1);
+    fireEvent.click(await screen.findByRole("button", { name: "待我验证 1" }));
+    await screen.findByText("Total 1");
+    expect(screen.queryByText("待受理")).toBeNull();
+    summary.needs_verify_for_reporter = 0;
+    await client.invalidateQueries({ queryKey: experienceFeedbackKeys.all("ws") });
+    const card = await screen.findByRole("button", { name: "待我验证 0" });
+    expect(card).toHaveAttribute("aria-pressed", "true");
+    expect(last().view).toBe("needs_verify");
+    expect(screen.queryByText("Total 1")).toBeNull();
+  });
+
+  it("keeps both empty queues selectable for an admin", async () => {
+    const { last } = renderHub("admin", 0, 0);
+    await screen.findByText("Total 40");
+    fireEvent.click(screen.getByRole("button", { name: "待受理 0" }));
+    await waitFor(() => expect(last().statuses).toBe("pending"));
+    fireEvent.click(screen.getByRole("button", { name: "待我验证 0" }));
+    await waitFor(() => expect(last().view).toBe("needs_verify"));
+  });
+});

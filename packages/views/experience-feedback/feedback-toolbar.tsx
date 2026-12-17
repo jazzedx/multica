@@ -12,9 +12,12 @@ import { BoardSelect } from "../boards/board-select";
 import type { ExperienceFeedbackViewFilter } from "@multica/core/experience-feedback/types";
 import { isEditableShortcutTarget } from "@multica/core/shortcuts";
 
-const VIEW_OPTIONS: { value: ExperienceFeedbackViewFilter; label: string }[] = [
+export type FeedbackView = ExperienceFeedbackViewFilter | "pending_admin";
+
+const VIEW_OPTIONS: { value: FeedbackView; label: string }[] = [
   { value: "all", label: "全部" },
   { value: "mine_submitted", label: "我提交的" },
+  { value: "pending_admin", label: "待受理" },
   { value: "pending", label: "待我处理" },
   { value: "needs_verify", label: "待我验证" },
   { value: "closed", label: "已闭环" },
@@ -29,6 +32,7 @@ const TYPE_OPTIONS = [
 
 export function FeedbackToolbar({
   view,
+  isAdmin,
   typeKey,
   titleSearch,
   onViewChange,
@@ -36,10 +40,11 @@ export function FeedbackToolbar({
   onTitleSearchChange,
   onCreate,
 }: {
-  view: ExperienceFeedbackViewFilter;
+  view: FeedbackView;
+  isAdmin: boolean;
   typeKey: string;
   titleSearch: string;
-  onViewChange: (view: ExperienceFeedbackViewFilter) => void;
+  onViewChange: (view: FeedbackView) => void;
   onTypeChange: (typeKey: string) => void;
   onTitleSearchChange: (value: string) => void;
   onCreate: () => void;
@@ -70,8 +75,8 @@ export function FeedbackToolbar({
           label="只看"
           ariaLabel="只看"
           value={view}
-          options={VIEW_OPTIONS}
-          onChange={(v) => onViewChange(v as ExperienceFeedbackViewFilter)}
+          options={isAdmin ? VIEW_OPTIONS : VIEW_OPTIONS.filter((option) => option.value !== "pending_admin")}
+          onChange={(v) => onViewChange(v as FeedbackView)}
         />
         <BoardSelect
           label="反馈类型"
