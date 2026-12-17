@@ -1,10 +1,9 @@
 "use client";
 
 import { useState, type PointerEvent } from "react";
-import { curveMonotoneX, line } from "d3-shape";
 import { Activity } from "@multica/ui/icons";
-import { useT } from "@multica/views/i18n";
-import { PlotFrame, usePlotSize } from "./visual/plot-frame";
+import { useT } from "../../../i18n";
+import { PlotFrame, usePlotSize } from "../../../common/plot-frame";
 import { workloadTrendChart, type WorkloadRow, type WorkloadTrendChart } from "./workload-model";
 
 const LEFT = 34;
@@ -106,16 +105,13 @@ function TrendPlot({ chart }: { chart: WorkloadTrendChart }) {
             />
           )}
           {chart.series.map((series) => {
-            const d =
-              line<{ x: number; y: number }>()
-                .x((sample) => sample.x)
-                .y((sample) => sample.y)
-                .curve(curveMonotoneX)(
-                rows.map((row) => ({
-                  x: row.x,
-                  y: yOf(row.values.find((item) => item.series.id === series.id)?.value ?? 0),
-                })),
-              ) ?? "";
+            const points = rows.map((row) => ({
+              x: row.x,
+              y: yOf(row.values.find((item) => item.series.id === series.id)?.value ?? 0),
+            }));
+            const d = points.length === 0
+              ? ""
+              : points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(2)} ${point.y.toFixed(2)}`).join(" ");
             return (
               <path
                 key={series.id}

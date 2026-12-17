@@ -2443,6 +2443,8 @@ const DashboardWorkloadIssueSchema = z.object({
   title: z.string().default(""),
   status: z.string().default(""),
   status_category: z.string().default(""),
+  priority: z.string().default("none"),
+  priority_weight: z.number().default(0),
   created_at: z.string().default(""),
   updated_at: z.string().default(""),
 }).loose();
@@ -2451,6 +2453,23 @@ const DashboardWorkloadTrendPointSchema = z.object({
   date: z.string().default(""),
   remaining: z.number().default(0),
 }).loose();
+
+const DashboardWorkloadDailyPointSchema = z.object({
+  date: z.string().default(""),
+  created: z.number().default(0),
+  completed: z.number().default(0),
+  reopened: z.number().default(0),
+  blocked: z.number().default(0),
+  remaining: z.number().default(0),
+  priority_score_created: z.number().default(0),
+  priority_score_completed: z.number().default(0),
+}).loose();
+
+const workloadPriorityScores = {
+  priority_score: z.number().default(0),
+  priority_score_done: z.number().default(0),
+  priority_score_completed: z.number().default(0),
+};
 
 // Code volume comes from the connected repositories, so it is independent of
 // the PR-linked additions/deletions above and may be absent on older servers.
@@ -2465,6 +2484,7 @@ const workloadCodeVolume = {
 const DashboardWorkloadPersonSchema = z.object({
   ...workloadMeasures,
   ...workloadCodeVolume,
+  ...workloadPriorityScores,
   member_id: z.string().default(""),
   user_id: z.string().default(""),
   name: z.string().default(""),
@@ -2489,8 +2509,36 @@ export const DashboardWorkloadSchema = z.object({
   people: z.array(DashboardWorkloadPersonSchema).default([]),
   unattributed: z.object(workloadMeasures).loose().optional().catch(undefined),
   projects: z.array(DashboardWorkloadProjectSchema).optional().catch(undefined),
-  totals: z.object({ ...workloadMeasures, ...workloadCodeVolume, members: z.number().default(0) }).loose().optional().catch(undefined),
+  totals: z.object({ ...workloadMeasures, ...workloadCodeVolume, ...workloadPriorityScores, members: z.number().default(0) }).loose().optional().catch(undefined),
   code_status: z.enum(["ok", "partial", "unavailable", "none"]).optional().catch(undefined),
+  daily: z.array(DashboardWorkloadDailyPointSchema).default([]),
+}).loose();
+
+const DeliveryRiskKindSchema = z.enum(["blocked", "overdue", "due_soon"]);
+
+export const DeliveryRiskItemSchema = z.object({
+  id: z.string().default(""),
+  identifier: z.string().default(""),
+  title: z.string().default(""),
+  status: z.string().default(""),
+  status_category: z.string().default(""),
+  priority: z.string().default("none"),
+  priority_weight: z.number().default(0),
+  due_date: z.string().nullable().catch(null),
+  project_id: z.string().nullable().catch(null),
+  project_title: z.string().default(""),
+  assignee_type: z.string().nullable().catch(null),
+  assignee_id: z.string().nullable().catch(null),
+  kinds: z.array(DeliveryRiskKindSchema).default([]),
+  days_overdue: z.number().default(0),
+  days_left: z.number().default(0),
+}).loose();
+
+export const DeliveryRisksResponseSchema = z.object({
+  items: z.array(DeliveryRiskItemSchema).default([]),
+  total: z.number().default(0),
+  today: z.string().default(""),
+  due_soon_days: z.number().default(3),
 }).loose();
 
 const DashboardRunTimeDailySchema = z.object({

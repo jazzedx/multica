@@ -17,6 +17,10 @@ import {
   toWorkloadRow,
   topContributors,
   workloadRows,
+  bucketDaily,
+  priorityWeight,
+  taskValueRows,
+  trendChangePoints,
 } from "./workload-model";
 
 function person(over: Partial<DashboardWorkloadPerson> = {}): DashboardWorkloadPerson {
@@ -303,5 +307,84 @@ describe("workloadCodeVisible / workloadCodeNote", () => {
     expect(workloadCodeNote([withCode], "ok")).toBeNull();
     expect(workloadCodeNote([withoutCode], "ok")).toBe("empty");
     expect(workloadCodeNote([], "ok")).toBe("empty");
+  });
+});
+
+describe("priority-weighted contribution", () => {
+  it("weights tasks by priority with none still scoring 1", () => {
+    expect(priorityWeight("urgent")).toBe(5);
+    expect(priorityWeight("high")).toBe(4);
+    expect(priorityWeight("medium")).toBe(3);
+    expect(priorityWeight("low")).toBe(2);
+    expect(priorityWeight("none")).toBe(1);
+    expect(priorityWeight(undefined)).toBe(1);
+  });
+
+  it("folds the server priority scores into rows and the summary", () => {
+    const rows = workloadRows([
+      person({ user_id: "a", priority_score: 9, priority_score_done: 5, priority_score_completed: 7 }),
+      person({ user_id: "b", priority_score: 3, priority_score_done: 1, priority_score_completed: 2 }),
+    ]);
+    expect(rows.map((row) => row.priorityScoreCompleted)).toEqual([7, 2]);
+    const summary = summarizeWorkload(rows);
+    expect(summary.priorityScore).toBe(12);
+    expect(summary.priorityScoreDone).toBe(6);
+    expect(summary.priorityScoreCompleted).toBe(9);
+  });
+
+  it("sorts by contribution score and lists the most valuable tasks", () => {
+    const rows = workloadRows([
+      person({
+        user_id: "a",
+        name: "Ada",
+        priority_score: 4,
+        priority_score_completed: 4,
+        recent_issues: [
+          { id: "i1", identifier: "P-1", title: "low", status: "todo", status_category: "unstarted", priority: "low", priority_weight: 2, created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-02T00:00:00Z" },
+          { id: "i2", identifier: "P-2", title: "urgent", status: "done", status_category: "done", priority: "urgent", priority_weight: 5, created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" },
+        ],
+      }),
+      person({ user_id: "b", name: "Bob", priority_score: 9, priority_score_completed: 9 }),
+    ]);
+    expect(sortWorkloadRows(rows, "priorityScoreCompleted", "desc").map((row) => row.name)).toEqual(["Bob", "Ada"]);
+    const tasks = taskValueRows(rows);
+    expect(tasks.map((task) => task.identifier)).toEqual(["P-2", "P-1"]);
+    expect(tasks[0]).toMatchObject({ weight: 5, priority: "urgent", owner: "Ada" });
+  });
+});
+
+describe("daily dimension and trend analysis", () => {
+  const daily = [
+    { date: "2026-12-14", created: 2, completed: 1, reopened: 0, blocked: 0, remaining: 5, priority_score_created: 6, priority_score_completed: 3 },
+    { date: "2026-12-15", created: 3, completed: 4, reopened: 1, blocked: 0, remaining: 4, priority_score_created: 8, priority_score_completed: 12 },
+    { date: "2026-12-16", created: 1, completed: 0, reopened: 0, blocked: 2, remaining: 5, priority_score_created: 2, priority_score_completed: 0 },
+    { date: "2026-12-21", created: 4, completed: 2, reopened: 0, blocked: 0, remaining: 7, priority_score_created: 9, priority_score_completed: 4 },
+  ];
+
+  it("keeps one bucket per day and sums totals", () => {
+    const buckets = bucketDaily(daily, "day");
+    expect(buckets).toHaveLength(4);
+    expect(buckets[1]).toMatchObject({ key: "2026-12-15", created: 3, completed: 4, reopened: 1, remaining: 4, scoreCompleted: 12, completionRate: 133 });
+  });
+
+  it("groups into ISO weeks starting Monday and months, taking the last remaining", () => {
+    const weeks = bucketDaily(daily, "week");
+    expect(weeks.map((bucket) => bucket.key)).toEqual(["2026-12-14", "2026-12-21"]);
+    expect(weeks[0]).toMatchObject({ from: "2026-12-14", to: "2026-12-20", created: 6, completed: 5, reopened: 1, blocked: 2, remaining: 5 });
+    expect(weeks[1]).toMatchObject({ created: 4, completed: 2, remaining: 7 });
+    const months = bucketDaily(daily, "month");
+    expect(months).toHaveLength(1);
+    expect(months[0]).toMatchObject({ key: "2026-12", created: 10, completed: 7, remaining: 7 });
+  });
+
+  it("reports the biggest moves and status changes, and nothing for a flat series", () => {
+    const changes = trendChangePoints(bucketDaily(daily, "day"));
+    expect(changes.some((point) => point.kind === "up" && point.metric === "completed" && point.delta === 3)).toBe(true);
+    expect(changes.some((point) => point.kind === "status" && point.metric === "reopened")).toBe(true);
+    expect(changes.some((point) => point.kind === "status" && point.metric === "blocked" && point.current === 2)).toBe(true);
+    expect(trendChangePoints(bucketDaily([], "day"))).toEqual([]);
+    const flatDay = { date: "2026-12-14", created: 1, completed: 1, reopened: 0, blocked: 0, remaining: 1, priority_score_created: 1, priority_score_completed: 0 };
+    const flat = [flatDay, { ...flatDay, date: "2026-12-15" }];
+    expect(trendChangePoints(bucketDaily(flat, "day"))).toEqual([]);
   });
 });

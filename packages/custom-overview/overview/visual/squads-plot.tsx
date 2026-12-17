@@ -13,7 +13,7 @@ import {
 } from "./activity-content";
 import { assignedOrHandled, isRun, teamRecords } from "./activity-series";
 import { usePlayback } from "./playback";
-import { PlotButton, PlotFrame, usePlotSize } from "./plot-frame";
+import { PlotButton, PlotFrame, usePlotSize } from "@multica/views/common/plot-frame";
 import { PlotPager } from "./plot-controls";
 import {
   cellEvents,

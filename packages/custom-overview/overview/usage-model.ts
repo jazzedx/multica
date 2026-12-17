@@ -276,18 +276,7 @@ export function withRoleModels(
   }));
 }
 
-export function formatTokenCount(value: number): string {
-  if (!Number.isFinite(value)) return "—";
-  const abs = Math.abs(value);
-  if (abs < 1_000) return String(value);
-  if (abs < 1_000_000) return `${trimDecimal(value / 1_000)}k`;
-  if (abs < 1_000_000_000) return `${trimDecimal(value / 1_000_000)}M`;
-  return `${trimDecimal(value / 1_000_000_000)}B`;
-}
-
-function trimDecimal(value: number): string {
-  return value.toFixed(1).replace(/\.0$/, "");
-}
+export { formatTokenCount } from "@multica/views/common/format-token-count";
 
 /** Projects that actually have usage rows, sorted by total tokens desc. */
 export interface ProjectUsageRow extends UsageFacts {

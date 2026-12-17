@@ -1,0 +1,206 @@
+package handler
+
+import (
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// Delivery risk kinds. One task can carry more than one kind (a blocked task
+// that is also overdue), so the client receives the full list instead of
+// having to guess which label to show.
+const (
+	deliveryRiskBlocked = "blocked"
+	deliveryRiskOverdue = "overdue"
+	deliveryRiskDueSoon = "due_soon"
+)
+
+// DeliveryRiskItem is one task in the risk and blocker section: an open task
+// that is blocked, past its due date, or about to reach it. Only the fields a
+// manager needs to triage it travel — title, project, owner, priority and due
+// date — never the full issue record.
+type DeliveryRiskItem struct {
+	ID             string   `json:"id"`
+	Identifier     string   `json:"identifier"`
+	Title          string   `json:"title"`
+	Status         string   `json:"status"`
+	StatusCategory string   `json:"status_category"`
+	Priority       string   `json:"priority"`
+	PriorityWeight int64    `json:"priority_weight"`
+	DueDate        *string  `json:"due_date"`
+	ProjectID      *string  `json:"project_id"`
+	ProjectTitle   string   `json:"project_title"`
+	AssigneeType   *string  `json:"assignee_type"`
+	AssigneeID     *string  `json:"assignee_id"`
+	Kinds          []string `json:"kinds"`
+	DaysOverdue    int      `json:"days_overdue"`
+	DaysLeft       int      `json:"days_left"`
+}
+
+// deliveryRiskSQL lists open tasks that carry at least one risk kind. The
+// blocked test mirrors ListProjectDeliveryHealth (explicit blocked status, an
+// open effective blocker, or an open blocked_by dependency) so the section and
+// the project row count the same tasks.
+//
+// $1 workspace, $2 today (viewer zone), $3 due-soon days, $4 terminal status
+// keys, $5 hidden project ids.
+const deliveryRiskSQL = `
+WITH st AS (
+    SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
+), base AS (
+    SELECT i.id, i.number, i.title, i.status, i.priority, i.due_date,
+           i.project_id, i.assignee_type, i.assignee_id,
+           COALESCE(s.category,
+               CASE i.status
+                   WHEN 'done' THEN 'done'
+                   WHEN 'cancelled' THEN 'closed'
+                   WHEN 'in_progress' THEN 'started'
+                   WHEN 'in_review' THEN 'started'
+                   WHEN 'blocked' THEN 'started'
+                   ELSE 'unstarted'
+               END) AS category,
+           (i.status = 'blocked' OR EXISTS (
+               SELECT 1 FROM effective_issue_blocker b
+               JOIN issue dep ON dep.id = b.blocker_issue_id AND dep.workspace_id = b.workspace_id
+               WHERE b.workspace_id = i.workspace_id AND b.issue_id = i.id
+                 AND NOT (dep.status = ANY($4::text[]))
+           ) OR EXISTS (
+               SELECT 1 FROM issue_dependency d
+               JOIN issue dep ON dep.id = d.depends_on_issue_id AND dep.workspace_id = i.workspace_id
+               WHERE d.issue_id = i.id AND d.type = 'blocked_by'
+                 AND NOT (dep.status = ANY($4::text[]))
+           )) AS is_blocked
+    FROM issue i
+    LEFT JOIN st s ON s.key = i.status
+    WHERE i.workspace_id = $1::uuid
+      AND ($5::uuid[] IS NULL OR
+           NOT (COALESCE(i.project_id, '00000000-0000-0000-0000-000000000000'::uuid) = ANY($5::uuid[])))
+)
+SELECT b.id::text,
+       COALESCE(NULLIF(w.issue_prefix, ''), '') || '-' || b.number::text AS identifier,
+       b.title, b.status, b.category, b.priority, b.due_date::text,
+       b.project_id::text, COALESCE(p.title, ''),
+       b.assignee_type, b.assignee_id::text,
+       b.is_blocked,
+       (b.due_date IS NOT NULL AND b.due_date < $2::date) AS overdue,
+       (b.due_date IS NOT NULL AND b.due_date >= $2::date
+        AND b.due_date <= ($2::date + $3::int)) AS due_soon
+FROM base b
+CROSS JOIN workspace w
+LEFT JOIN project p ON p.id = b.project_id AND p.workspace_id = $1::uuid
+WHERE b.category NOT IN ('done', 'closed')
+  AND (b.is_blocked
+       OR (b.due_date IS NOT NULL AND b.due_date <= ($2::date + $3::int)))
+ORDER BY b.is_blocked DESC,
+         (b.due_date IS NOT NULL AND b.due_date < $2::date) DESC,
+         b.due_date ASC NULLS LAST,
+         CASE b.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1
+                         WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,
+         b.number DESC
+LIMIT 200
+`
+
+// ListDeliveryRisks serves GET /api/workspaces/{id}/delivery-risks: the tasks
+// behind the delivery board's risk and blocker section, across every project
+// the caller can see.
+func (h *Handler) ListDeliveryRisks(w http.ResponseWriter, r *http.Request) {
+	workspaceID := chi.URLParam(r, "id")
+	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace_id")
+	if !ok {
+		return
+	}
+	if _, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found"); !ok {
+		return
+	}
+	hidden, ok := h.requestHiddenProjects(w, r, workspaceID)
+	if !ok {
+		return
+	}
+
+	tz := h.resolveViewingTZ(r)
+	today := dayWindowNow().In(loadViewingLocation(tz)).Format(time.DateOnly)
+	if raw := strings.TrimSpace(r.URL.Query().Get("today")); raw != "" {
+		parsed, err := time.Parse(time.DateOnly, raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid today: expected YYYY-MM-DD")
+			return
+		}
+		today = parsed.Format(time.DateOnly)
+	}
+	dueSoonDays := 3
+	if raw := strings.TrimSpace(r.URL.Query().Get("due_soon_days")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 0 || value > 30 {
+			writeError(w, http.StatusBadRequest, "invalid due_soon_days: expected 0..30")
+			return
+		}
+		dueSoonDays = value
+	}
+
+	keys := h.projectStatusKeySets(r.Context(), wsUUID)
+	rows, err := h.DB.Query(r.Context(), deliveryRiskSQL,
+		wsUUID, today, dueSoonDays, keys.terminal, hidden.Param())
+	if err != nil {
+		slog.Warn("list delivery risks failed", "workspace_id", workspaceID, "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to list delivery risks")
+		return
+	}
+	defer rows.Close()
+
+	todayDate, _ := time.Parse(time.DateOnly, today)
+	items := make([]DeliveryRiskItem, 0, 32)
+	for rows.Next() {
+		var item DeliveryRiskItem
+		var dueDate, projectID, assigneeType, assigneeID pgtype.Text
+		var isBlocked, overdue, dueSoon bool
+		if err := rows.Scan(
+			&item.ID, &item.Identifier, &item.Title, &item.Status, &item.StatusCategory,
+			&item.Priority, &dueDate, &projectID, &item.ProjectTitle,
+			&assigneeType, &assigneeID, &isBlocked, &overdue, &dueSoon,
+		); err != nil {
+			slog.Warn("scan delivery risk failed", "error", err)
+			break
+		}
+		item.PriorityWeight = workloadPriorityWeight(item.Priority)
+		item.DueDate = textToPtr(dueDate)
+		item.ProjectID = textToPtr(projectID)
+		item.AssigneeType = textToPtr(assigneeType)
+		item.AssigneeID = textToPtr(assigneeID)
+		item.Kinds = []string{}
+		if isBlocked {
+			item.Kinds = append(item.Kinds, deliveryRiskBlocked)
+		}
+		if item.DueDate != nil {
+			if due, err := time.Parse(time.DateOnly, *item.DueDate); err == nil {
+				days := int(todayDate.Sub(due).Hours() / 24)
+				if overdue {
+					item.Kinds = append(item.Kinds, deliveryRiskOverdue)
+					item.DaysOverdue = days
+				} else if dueSoon {
+					item.Kinds = append(item.Kinds, deliveryRiskDueSoon)
+					item.DaysLeft = -days
+				}
+			}
+		}
+		if len(item.Kinds) == 0 {
+			continue
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		slog.Warn("read delivery risks failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to list delivery risks")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":         items,
+		"total":         len(items),
+		"today":         today,
+		"due_soon_days": dueSoonDays,
+	})
+}

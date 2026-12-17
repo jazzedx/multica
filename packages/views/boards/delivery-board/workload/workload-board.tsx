@@ -10,25 +10,37 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { useAuthStore } from "@multica/core/auth";
 import { projectListOptions } from "@multica/core/projects/queries";
-import { useBoardDay } from "@multica/views/boards/use-board-day";
-import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
-import { useT } from "@multica/views/i18n";
-import { OverviewSelect } from "./overview-select";
-import { dashboardWorkloadOptions } from "../queries";
-import { formatTokenCount } from "./usage-model";
+import { useBoardDay } from "../../use-board-day";
+import { SegmentedToggle } from "../../../common/segmented-toggle";
+import { useT } from "../../../i18n";
+import { OverviewSelect } from "../../../common/overview-select";
+import { dashboardWorkloadOptions } from "./queries";
+import { formatTokenCount } from "../../../common/format-token-count";
 import {
+  activeWorkloadRows,
   sortWorkloadRows,
   summarizeWorkload,
+  taskValueRows,
   workloadCodeVisible,
   workloadSnapshot,
   type WorkloadMetricKey,
+  type WorkloadRow,
 } from "./workload-model";
 import { WorkloadCosts, useCutoff, useWorkloadDetails } from "./workload-details";
-import { WorkloadPlot } from "./visual/workload-plot";
+import { WorkloadPlot } from "./workload-plot";
 import { WorkloadTrendPanel } from "./workload-trend";
 import { WeeklyReportDialog } from "./weekly-report-dialog";
+import { TrendAnalysisDialog } from "./trend-analysis-dialog";
+import { DailyBreakdown } from "./daily-breakdown";
 
-const RANGES = [7, 30, 90] as const;
+const RANGES = ["daily", 7, 30, 90] as const;
+type RangeOption = (typeof RANGES)[number];
+
+function priorityLabelKey(priority: string) {
+  return priority === "urgent" || priority === "high" || priority === "medium" || priority === "low"
+    ? (`wl_priority_${priority}` as const)
+    : ("wl_priority_none" as const);
+}
 function Meter({ value, max, color }: { value: number; max: number; color: string }) {
   const width = max > 0 ? Math.min(100, Math.max(value > 0 ? 3 : 0, (value / max) * 100)) : 0;
   return (
@@ -51,7 +63,8 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
   const projects = useQuery({ ...projectListOptions(wsId), enabled: !!wsId });
   const project = projects.data?.find((p) => p.id === projectId);
   const scope = { wsId, viewerId, projectId, timeZone: calendar.timeZone };
-  const [days, setDays] = useState<(typeof RANGES)[number]>(30);
+  const [range, setRange] = useState<RangeOption>(30);
+  const days = range === "daily" ? 30 : range;
   const [sort, setSort] = useState<SortState>({ key: "issues_created", direction: "desc" });
   const workload = useQuery(dashboardWorkloadOptions(scope, days, today));
   const snapshot = useMemo(() => workload.data
@@ -61,8 +74,9 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
         summary: summarizeWorkload([]),
         codeStatus: "none" as const,
         codeCoverage: { connected: 0, read: 0 },
+        daily: [],
       }, [workload.data, t]);
-  const { rows, summary, codeStatus, codeCoverage } = snapshot;
+  const { rows, summary, codeStatus, codeCoverage, daily } = snapshot;
   const details = useWorkloadDetails(snapshot);
   const cutoff = useCutoff(workload.data?.to, calendar.timeZone);
   const sorted = useMemo(() => sortWorkloadRows(rows, sort.key, sort.direction), [rows, sort]);
@@ -121,6 +135,8 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
     { key: "issues_created", label: t(($) => $.wl_created), numeric: true },
     { key: "issues_completed", label: t(($) => $.wl_completed), numeric: true },
     { key: "issues_done", label: t(($) => $.wl_done), numeric: true },
+    { key: "priorityScore", label: t(($) => $.wl_priority_score), numeric: true },
+    { key: "priorityScoreCompleted", label: t(($) => $.wl_priority_score_completed), numeric: true },
     { key: "completion", label: t(($) => $.wl_completion), numeric: true },
     { key: "comments", label: t(($) => $.wl_comments), numeric: true },
     { key: "runs", label: t(($) => $.wl_runs), numeric: true },
@@ -137,7 +153,11 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
     <div className="@container/workload space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 space-y-1 text-caption text-muted-foreground">
-          <p>{t(($) => $.wl_hint, { days })}</p>
+          <p>
+            {range === "daily"
+              ? t(($) => $.wl_daily_hint, { days })
+              : t(($) => $.wl_hint, { days })}
+          </p>
           <p>{cutoff}</p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -158,19 +178,31 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
           <SegmentedToggle
             size="board"
             aria-label={t(($) => $.usage_range)}
-            value={String(days)}
-            options={RANGES.map((option) => [String(option), t(($) => $.wl_days, { days: option })] as const)}
-            onChange={(next) => setDays(Number(next) as (typeof RANGES)[number])}
+            value={String(range)}
+            options={RANGES.map((option) =>
+              [
+                String(option),
+                option === "daily"
+                  ? t(($) => $.wl_range_daily)
+                  : t(($) => $.wl_days, { days: option }),
+              ] as const,
+            )}
+            onChange={(next) => setRange(next === "daily" ? "daily" : (Number(next) as 7 | 30 | 90))}
           />
+          <TrendAnalysisDialog daily={daily} />
           <WeeklyReportDialog scope={scope} workspaceName={workspaceName}
             projectName={project?.title} today={today} members={workload.data.people} />
         </div>
       </div>
 
+      {range === "daily" ? <DailyBreakdown daily={daily} days={days} /> : null}
+
       <WorkloadPlot
         rows={rows} summary={summary} codeStatus={codeStatus} codeCoverage={codeCoverage} selected={selected}
         onSelect={setSelectedId} onDetails={focusRow}
       />
+
+      <ContributionAndTaskValue rows={rows} />
 
       <WorkloadTrendPanel rows={rows} />
 
@@ -239,6 +271,8 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
                   <td className="px-2 py-2.5 text-right tabular-nums">{row.issues_created}</td>
                   <td className="px-2 py-2.5 text-right tabular-nums">{row.issues_completed ?? "—"}</td>
                   <td className="px-2 py-2.5 text-right tabular-nums">{row.issues_done}</td>
+                  <td className="px-2 py-2.5 text-right tabular-nums">{row.priorityScore || "—"}</td>
+                  <td className="px-2 py-2.5 text-right tabular-nums">{row.priorityScoreCompleted || "—"}</td>
                   <td className="px-2 py-2.5 text-right tabular-nums">
                     <span className="inline-flex items-center gap-2">
                       <span className="hidden w-16 sm:block">
@@ -278,7 +312,81 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
           </table>
         </CardContent>
       </Card>
+      <p className="text-caption text-muted-foreground">{t(($) => $.wl_priority_note)}</p>
       <p className="text-caption text-muted-foreground">{t(($) => $.wl_report_footer)}</p>
+    </div>
+  );
+}
+
+/**
+ * Contribution ranking by priority-weighted score and the most valuable tasks
+ * in the window. Counts say how much someone did; the weighted score says how
+ * much it mattered, so a single urgent task is not drowned by ten low ones.
+ */
+function ContributionAndTaskValue({ rows }: { rows: WorkloadRow[] }) {
+  const { t } = useT("overview");
+  const ranked = useMemo(
+    () => sortWorkloadRows(activeWorkloadRows(rows), "priorityScoreCompleted", "desc").slice(0, 8),
+    [rows],
+  );
+  const peak = ranked[0]?.priorityScoreCompleted ?? 0;
+  const tasks = useMemo(() => taskValueRows(rows), [rows]);
+  return (
+    <div className="grid gap-4 @3xl/workload:grid-cols-2">
+      <Card className="shadow-none">
+        <CardHeader className="pb-1">
+          <CardTitle className="text-title-sm">{t(($) => $.wl_contribution_title)}</CardTitle>
+          <p className="text-caption text-muted-foreground">{t(($) => $.wl_priority_note)}</p>
+        </CardHeader>
+        <CardContent>
+          {ranked.length === 0 ? (
+            <p className="py-6 text-center text-caption text-muted-foreground">
+              {t(($) => $.wl_contribution_empty)}
+            </p>
+          ) : (
+            <ol className="space-y-2">
+              {ranked.map((row, index) => (
+                <li key={row.member_id} className="flex items-center gap-3 text-body">
+                  <span className="w-5 text-right text-caption tabular-nums text-muted-foreground">{index + 1}</span>
+                  <span className="min-w-0 flex-1 truncate">{row.name}</span>
+                  <span className="hidden w-28 sm:block">
+                    <Meter value={row.priorityScoreCompleted} max={peak} color="var(--chart-3)" />
+                  </span>
+                  <span className="w-20 text-right tabular-nums font-medium">{row.priorityScoreCompleted}</span>
+                  <span className="hidden w-24 text-right text-caption tabular-nums text-muted-foreground sm:block">
+                    {t(($) => $.wl_priority_score)} {row.priorityScore}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </CardContent>
+      </Card>
+      <Card className="shadow-none">
+        <CardHeader className="pb-1">
+          <CardTitle className="text-title-sm">{t(($) => $.wl_task_value_title)}</CardTitle>
+          <p className="text-caption text-muted-foreground">{t(($) => $.wl_priority_note)}</p>
+        </CardHeader>
+        <CardContent>
+          {tasks.length === 0 ? (
+            <p className="py-6 text-center text-caption text-muted-foreground">{t(($) => $.wl_task_empty)}</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {tasks.map((task) => (
+                <li key={task.id} className="flex min-w-0 items-center gap-2 border-b border-border/40 pb-1.5 text-caption">
+                  <span className="shrink-0 tabular-nums text-muted-foreground">{task.identifier}</span>
+                  <span className="min-w-0 flex-1 truncate" title={task.title}>{task.title}</span>
+                  <span className="shrink-0 text-muted-foreground">{task.owner}</span>
+                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5">
+                    {t(($) => $[priorityLabelKey(task.priority)])}
+                  </span>
+                  <span className="w-8 shrink-0 text-right font-medium tabular-nums">{task.weight}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

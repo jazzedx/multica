@@ -8,11 +8,11 @@ A página **Painéis** na barra lateral reúne quatro visões sobre o mesmo espa
 - **Painel de tarefas** — as tarefas do espaço de trabalho em colunas por status, com a fila, uma visão em lista e as estatísticas de execução.
 - **Painel de pipeline** — a atividade dos repositórios vinculados: commits, merges, quanto tempo uma mudança espera por revisão e as solicitações de merge abertas.
 - **Painel de operações** — a saúde do parque de runtimes: alcançabilidade, picos de CPU, memória e disco, e os alertas que pedem atenção.
-- **Painel de entrega** — uma linha por projeto, para revisar uma entrega inteira em vez de uma única tarefa.
+- **Entrega de projetos** — uma linha por projeto, para revisar uma entrega inteira em vez de uma única tarefa.
 
 Cada visão tem seu próprio endereço, então um link enviado abre a mesma: `/boards?view=delivery`. Trocar de visão não mexe no resto da query string, e `/boards` sem `view` abre o painel de tarefas. Cada painel se atualiza por conta própria — o painel de entrega consulta o servidor cerca de uma vez por minuto — e a linha de sincronização no cabeçalho atualiza na hora quando você clica nela.
 
-## O painel de entrega
+## Entrega de projetos
 
 Uma linha é um projeto, não uma tarefa. A tabela mostra os projetos que você pode ver, na ordem em que a lista de projetos os devolve, e mantém um projeto na lista mesmo antes de alguém preencher seus campos de entrega. Esses três campos são a única coisa guardada para este painel; um projeto sem nenhum deles mostra `—`.
 
@@ -53,6 +53,17 @@ Um projeto pode ter mais tarefas do que uma requisição devolve, então a expan
 **Editar**, em uma linha, abre os três campos no lugar. Salvar grava tudo em uma única requisição: o primeiro salvamento cria o registro do projeto e os seguintes o atualizam, então recarregar a página ainda mostra o que você salvou.
 
 Você pode editar um projeto que lidera, e um proprietário ou administrador do espaço de trabalho pode editar qualquer projeto. Um projeto sem líder é editável apenas por proprietários e administradores — isso é proposital: um projeto sem ninguém não deve ser legível e gravável por quem por acaso abrir a página. Os demais veem o botão acinzentado com o motivo ao lado, e o servidor recusa a gravação mesmo que a requisição seja feita diretamente.
+
+## Riscos e bloqueios, carga de trabalho e tendências
+
+O painel **Entrega de projetos** funde o painel de entrega com o antigo painel de carga de trabalho, de cima para baixo:
+
+- **Riscos e bloqueios** — fixado no topo: tarefas abertas bloqueadas, atrasadas ou com prazo em até três dias, com identificador, projeto, responsável, prazo, prioridade e tipo de risco; clicar abre a tarefa (`GET /api/workspaces/{id}/delivery-risks`).
+- **Linhas de projeto** — a tabela uma linha por projeto e a edição dos campos de entrega.
+- **Carga de trabalho** — atribuída a quem conduziu a tarefa, com o intervalo **Diário** ao lado de 7 / 30 / 90 dias: tarefas criadas, concluídas, reabertas, novos bloqueios, em aberto e pontuação ponderada por dia.
+- **Contribuição e valor das tarefas** — ponderação por prioridade (urgente 5, alta 4, média 3, baixa 2, nenhuma 1); ranking de membros por pontuação de contribuição e pontuação concluída, e lista das tarefas de maior valor.
+- **Análise de tendências** — o botão **Análise de tendências** abre uma janela diária, semanal ou mensal: barras de criadas/concluídas, pontos de mudança (variações por período, reaberturas, novos bloqueios) e tabela por período.
+- **Relatório semanal** — o relatório HTML baixado agora reúne o painel e a análise de tendências: riscos e bloqueios, entrega de projetos, detalhe dos membros com pontuação de contribuição, tabela semanal e pontos de mudança.
 
 ## Relacionado
 

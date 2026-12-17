@@ -204,6 +204,7 @@ import type {
   ListProjectsResponse,
   DeliveryRow,
   DeliveryRowsResponse,
+  DeliveryRisksResponse,
   UpdateDeliveryFieldsRequest,
   ListProjectMembersResponse,
   ListPrivateProjectsResponse,
@@ -524,6 +525,7 @@ import {
   EMPTY_LIST_PROJECTS_RESPONSE,
   DeliveryRowSchema,
   DeliveryRowsResponseSchema,
+  DeliveryRisksResponseSchema,
   EMPTY_DELIVERY_ROWS,
   SearchProjectsResponseSchema,
   SearchIndexManifestSchema,
@@ -6216,6 +6218,30 @@ export class ApiClient {
       )
       .filter((row): row is DeliveryRow => row !== null);
     return { items, total: items.length };
+  }
+
+  // Task-level risk and blocker list for the delivery board: open tasks that
+  // are blocked, past due, or due within `due_soon_days`.
+  async listDeliveryRisks(
+    workspaceId: string,
+    params?: { today?: string; due_soon_days?: number; tz?: string },
+  ): Promise<DeliveryRisksResponse> {
+    const search = new URLSearchParams();
+    if (params?.today) search.set("today", params.today);
+    if (params?.due_soon_days !== undefined) search.set("due_soon_days", String(params.due_soon_days));
+    if (params?.tz) search.set("tz", params.tz);
+    const query = search.toString();
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/delivery-risks${query ? `?${query}` : ""}`,
+    );
+    return parseWithFallback(raw, DeliveryRisksResponseSchema, {
+      items: [],
+      total: 0,
+      today: params?.today ?? "",
+      due_soon_days: params?.due_soon_days ?? 3,
+    }, {
+      endpoint: "GET /api/workspaces/:id/delivery-risks",
+    });
   }
 
   // Upsert: the first save on a project with no delivery record creates it, so

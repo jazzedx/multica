@@ -12,7 +12,7 @@ import {
 import { useReducedMotion } from "@multica/core/appearance";
 import { useTheme } from "@multica/ui/components/common/theme-provider";
 import { Maximize2, Minimize2, Moon, Sun } from "@multica/ui/icons";
-import { useT } from "@multica/views/i18n";
+import { useT } from "../i18n";
 import { cn } from "@multica/ui/lib/utils";
 
 type PlotId = "overview" | "agents" | "squads" | "tasks" | "usage" | "workload" | "trend" | "missions";

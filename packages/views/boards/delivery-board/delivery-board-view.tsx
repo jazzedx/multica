@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collaborationOptions } from "@multica/core/collaboration";
 import { deliveryKeys, deliveryRowsOptions } from "@multica/core/delivery";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { useCurrentWorkspace } from "@multica/core/paths";
 import { issueDetailOptions } from "@multica/core/issues/queries";
 import { useCurrentMember } from "@multica/core/permissions";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
@@ -24,6 +25,8 @@ import { TaskDetailDrawer } from "../task-board/task-detail-drawer";
 import type { TaskBoardEntry } from "../task-board/task-board-data";
 import { DeliveryKpiStrip } from "./delivery-kpi-strip";
 import { DeliveryTable } from "./delivery-table";
+import { DeliveryRiskSection } from "./delivery-risk-section";
+import { WorkloadBoard } from "./workload/workload-board";
 import {
   DELIVERY_CATEGORY_IDS,
   EMPTY_DELIVERY_FILTERS,
@@ -52,7 +55,9 @@ export function DeliveryBoardView({
   const wsId = useWorkspaceId();
   const client = useQueryClient();
   const rowsQuery = useQuery(deliveryRowsOptions(wsId));
-  const { today, refresh: refreshDay } = useBoardDay();
+  const workspace = useCurrentWorkspace();
+  const workspaceName = workspace?.name ?? "";
+  const { calendar, today, refresh: refreshDay } = useBoardDay();
   const [focus, setFocus] = useState<DeliveryFocus>("rows");
   const [filters, setFilters] = useState<DeliveryFilters>(EMPTY_DELIVERY_FILTERS);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -182,6 +187,12 @@ export function DeliveryBoardView({
 
   return (
     <div className="@container space-y-3">
+      <DeliveryRiskSection
+        wsId={wsId}
+        today={today}
+        timeZone={calendar.timeZone}
+        onOpenIssue={setIssueId}
+      />
       <DeliveryKpiStrip kpis={kpis} focus={focus} onSelect={setFocus} />
       {rowsQuery.isError ? (
         <p role="alert" className="flex items-center gap-2 text-caption text-destructive">
@@ -281,6 +292,10 @@ export function DeliveryBoardView({
         projects={rows.map((row) => row.project)}
         issues={undefined}
       />
+
+      <section aria-label={t(($) => $.delivery.workload_title)} className="border-t border-border pt-4">
+        <WorkloadBoard key={wsId} wsId={wsId} workspaceName={workspaceName} />
+      </section>
     </div>
   );
 }

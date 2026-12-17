@@ -1456,6 +1456,9 @@ export interface DashboardWorkloadIssue {
   status: string;
   /** Custom pipeline statuses folded into the built-in categories. */
   status_category: string;
+  /** Task priority and the score weight it contributes. */
+  priority?: string;
+  priority_weight?: number;
   created_at: string;
   updated_at: string;
 }
@@ -1464,6 +1467,18 @@ export interface DashboardWorkloadIssue {
 export interface DashboardWorkloadTrendPoint {
   date: string;
   remaining: number;
+}
+
+/** One calendar day of workspace output: created, completed, reopened, blocked. */
+export interface DashboardWorkloadDailyPoint {
+  date: string;
+  created: number;
+  completed: number;
+  reopened: number;
+  blocked: number;
+  remaining: number;
+  priority_score_created: number;
+  priority_score_completed: number;
 }
 
 /** Requester, or direct human creator if no requester was recorded. */
@@ -1488,6 +1503,10 @@ export interface DashboardWorkloadPerson extends DashboardWorkloadMeasures {
   recent_issues?: DashboardWorkloadIssue[];
   /** One point per window day, oldest first. */
   remaining_trend?: DashboardWorkloadTrendPoint[];
+  /** Priority-weighted contribution scores: created, done at cutoff, completed. */
+  priority_score?: number;
+  priority_score_done?: number;
+  priority_score_completed?: number;
 }
 
 /** Team totals include unattributed usage and count shared changes only once. */
@@ -1497,6 +1516,9 @@ export interface DashboardWorkloadTotals extends DashboardWorkloadMeasures {
   code_merges?: number;
   code_additions?: number;
   code_deletions?: number;
+  priority_score?: number;
+  priority_score_done?: number;
+  priority_score_completed?: number;
 }
 
 /** How the code block was filled, so the board can show "—" instead of zero. */
@@ -1516,6 +1538,8 @@ export interface DashboardWorkload {
   /** Connected repositories, and how many of them the board could read. */
   code_repos_connected?: number;
   code_repos_read?: number;
+  /** Workspace day-by-day series across the window, oldest first. */
+  daily?: DashboardWorkloadDailyPoint[];
 }
 
 export type RuntimeUpdateStatus =

@@ -10,7 +10,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { useBoardDay } from "@multica/views/boards/use-board-day";
 import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useT } from "@multica/views/i18n";
-import { OverviewSelect } from "./overview-select";
+import { OverviewSelect } from "@multica/views/common/overview-select";
 import { UsagePlot, formatUsageCost } from "./visual/usage-plot";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { AppLink } from "@multica/views/navigation";

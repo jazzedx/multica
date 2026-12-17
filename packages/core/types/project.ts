@@ -264,6 +264,34 @@ export interface DeliveryRowsResponse {
   total: number;
 }
 
+export type DeliveryRiskKind = "blocked" | "overdue" | "due_soon";
+
+/** One task in the delivery board's risk and blocker section. */
+export interface DeliveryRiskItem {
+  id: string;
+  identifier: string;
+  title: string;
+  status: string;
+  status_category: string;
+  priority: string;
+  priority_weight: number;
+  due_date: string | null;
+  project_id: string | null;
+  project_title: string;
+  assignee_type: string | null;
+  assignee_id: string | null;
+  kinds: DeliveryRiskKind[];
+  days_overdue: number;
+  days_left: number;
+}
+
+export interface DeliveryRisksResponse {
+  items: DeliveryRiskItem[];
+  total: number;
+  today: string;
+  due_soon_days: number;
+}
+
 export interface UpdateDeliveryFieldsRequest {
   category_id: DeliveryBoardCategory | string;
   delivery_artifact: string;

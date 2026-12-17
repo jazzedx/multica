@@ -7,8 +7,8 @@ import { NumberFlow } from "@multica/ui/components/ui/number-flow";
 import { ArrowUpRight, Bot, CheckCheck, Coins, Gauge, GitBranch, Layers, Pin, Users, X } from "@multica/ui/icons";
 import type { DashboardWorkloadCodeStatus } from "@multica/core/types";
 import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
-import { useT, useLocale } from "@multica/views/i18n";
-import { formatTokenCount } from "../usage-model";
+import { useT, useLocale } from "../../../i18n";
+import { formatTokenCount } from "../../../common/format-token-count";
 import {
   activeWorkloadRows,
   reportedCost,
@@ -17,8 +17,8 @@ import {
   workloadCodeVisible,
   type WorkloadRow,
   type WorkloadSummary,
-} from "../workload-model";
-import { PlotFrame, PlotButton, PlotJump } from "./plot-frame";
+} from "./workload-model";
+import { PlotFrame, PlotButton, PlotJump } from "../../../common/plot-frame";
 import { ratios, workSegments, type WorkloadMode } from "./workload-series";
 
 const colors = {

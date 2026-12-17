@@ -5,7 +5,7 @@ import { useReducedMotion } from "@multica/core/appearance";
 import type { GraphActor } from "../../graph-data";
 import { Bot, Network, Pin, Target, User, Users, X } from "@multica/ui/icons";
 import { useT } from "@multica/views/i18n";
-import { PlotButton, PlotFrame, usePlotSize } from "./plot-frame";
+import { PlotButton, PlotFrame, usePlotSize } from "@multica/views/common/plot-frame";
 import { PlotSearch, PlotPager } from "./plot-controls";
 import { MapViewport } from "./map-viewport";
 import { usePlayback } from "./playback";

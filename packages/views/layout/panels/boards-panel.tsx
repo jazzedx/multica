@@ -1,13 +1,13 @@
 "use client";
 
-import { BarChart3, Coins, GitBranch, LayoutDashboard, Network, Users, Workflow } from "@multica/ui/icons";
+import { Coins, GitBranch, LayoutDashboard, Network, Users, Workflow } from "@multica/ui/icons";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
 import { PanelBody, PanelHeader, PanelLink, PanelList } from "../panel-nav";
 import { CollabBoardLinks } from "./boards-section";
 
-const BOARD_KEYS = ["agents", "squads", "tasks", "usage", "workload", "missions"] as const;
+const BOARD_KEYS = ["agents", "squads", "tasks", "usage", "missions"] as const;
 
 /** Workspace overview boards plus collab task/pipeline links. */
 export function BoardsPanel() {
@@ -60,12 +60,6 @@ export function BoardsPanel() {
       label: t(($) => $.board_tab_usage),
       icon: <Coins className="size-4 shrink-0" />,
       href: hrefFor("usage"),
-    },
-    {
-      key: "workload",
-      label: t(($) => $.board_tab_workload),
-      icon: <BarChart3 className="size-4 shrink-0" />,
-      href: hrefFor("workload"),
     },
     {
       key: "missions",

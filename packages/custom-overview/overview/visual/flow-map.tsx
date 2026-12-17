@@ -2,7 +2,7 @@
 import { useId, useMemo } from "react";
 import { linkHorizontal } from "d3-shape";
 import { useReducedMotion } from "@multica/core/appearance";
-import { usePlotSize } from "./plot-frame";
+import { usePlotSize } from "@multica/views/common/plot-frame";
 import {
   bandPath,
   flowLayout,
