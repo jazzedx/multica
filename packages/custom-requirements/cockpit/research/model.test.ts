@@ -1,0 +1,289 @@
+// @vitest-environment node
+
+import { describe, expect, it } from "vitest";
+import {
+  appendMaterialAttachment,
+  assistantTraceComment,
+  candidateInitialStatus,
+  categoryForEntry,
+  hasKnowledgeEntry,
+  isOpenQuestion,
+  knowledgeBaseSummary,
+  knowledgeLinkedToMaterial,
+  nextKnowledgeId,
+  nextMaterialId,
+  openQuestions,
+  parseKnowledgeBase,
+  parseMaterialAttachments,
+  renderKnowledgeEntry,
+  renderMaterialDoc,
+  replaceMaterialSearchableText,
+  splitIdField,
+  upsertKnowledgeEntry,
+} from "./model";
+
+const RAW_CATALOG = {
+  project_id: "p1",
+  project_name: "项目一",
+  root_folder_title: "项目知识库",
+  exists: true,
+  tree: {
+    root_folder: { id: "f-root", title: "项目知识库", exists: true },
+    project_folder: { id: "f-project", title: "项目一 (p1)", parent_id: "f-root", exists: true },
+    folders: {
+      materials: { id: "f-materials", title: "01 原始素材", parent_id: "f-project", exists: true },
+      knowledge: { id: "f-knowledge", title: "02 业务知识", parent_id: "f-project", exists: true },
+      stages: { id: "f-stages", title: "03 阶段文档", parent_id: "f-project", exists: true },
+      archive: { id: "f-archive", title: "04 复盘归档", parent_id: "f-project", exists: true },
+    },
+    index_doc: { id: "d-index", title: "00 项目知识索引", revision: 2 },
+  },
+  materials: [
+    {
+      doc_id: "d-mat-1",
+      doc_title: "MAT-001 客户访谈",
+      revision: 3,
+      material_id: "MAT-001",
+      name: "客户访谈",
+      material_type: "访谈纪要",
+      source: "客户现场",
+      collected_at: "2026-12-01",
+      related_requirements: ["MULT-1"],
+      status: "已处理",
+      searchable_text: "客户希望支持导出。",
+      issues: [],
+    },
+  ],
+  knowledge: [
+    {
+      key: "business_rule",
+      title: "业务规则",
+      prefix: "BR",
+      documents: [{ id: "d-br", title: "业务规则", revision: 4, folder_id: "f-knowledge" }],
+      entries: [
+        {
+          id: "BR-001",
+          title: "退款时限",
+          content: "7 天内可退款",
+          source: "MAT-001",
+          related_requirements: ["MULT-1"],
+          status: "已确认",
+          source_material_ids: ["MAT-001"],
+          line: 3,
+          issues: [],
+        },
+      ],
+    },
+    {
+      key: "open_question",
+      title: "待确认问题",
+      prefix: "OQ",
+      documents: [{ id: "d-oq", title: "待确认问题", revision: 1 }],
+      entries: [
+        {
+          id: "OQ-001",
+          title: "发票规则",
+          content: "电子发票待确认",
+          source: "客户访谈",
+          related_requirements: [],
+          status: "待确认",
+          line: 3,
+          issues: [],
+        },
+        {
+          id: "OQ-002",
+          title: "旧问题",
+          content: "已废弃",
+          source: "客户访谈",
+          related_requirements: [],
+          status: "已废弃",
+          line: 9,
+          issues: [],
+        },
+      ],
+    },
+  ],
+  validation_issues: [{ scope: "knowledge", doc_id: "d-br", entry_id: "BR-001", message: "提示" }],
+};
+
+describe("parseKnowledgeBase", () => {
+  it("projects the server catalog into the workbench shape", () => {
+    const catalog = parseKnowledgeBase(RAW_CATALOG);
+    expect(catalog).not.toBeNull();
+    expect(catalog?.projectId).toBe("p1");
+    expect(catalog?.tree.folders.materials.id).toBe("f-materials");
+    expect(catalog?.tree.indexDoc?.title).toBe("00 项目知识索引");
+    expect(catalog?.materials[0]?.materialId).toBe("MAT-001");
+    expect(catalog?.materials[0]?.relatedRequirements).toEqual(["MULT-1"]);
+    expect(catalog?.knowledge[0]?.documents[0]?.id).toBe("d-br");
+    expect(catalog?.knowledge[0]?.entries[0]?.status).toBe("已确认");
+    expect(catalog?.validationIssues).toHaveLength(1);
+  });
+
+  it("fills safe defaults for malformed or partial bodies", () => {
+    expect(parseKnowledgeBase(null)).toBeNull();
+    expect(parseKnowledgeBase("oops")).toBeNull();
+    const catalog = parseKnowledgeBase({ exists: false });
+    expect(catalog?.exists).toBe(false);
+    expect(catalog?.materials).toEqual([]);
+    expect(catalog?.knowledge).toEqual([]);
+    expect(catalog?.tree.folders.materials.exists).toBe(false);
+    expect(catalog?.tree.folders.materials.title).toBe("01 原始素材");
+  });
+});
+
+describe("ids and documents", () => {
+  it("allocates the next MAT and knowledge ids", () => {
+    expect(nextMaterialId([{ materialId: "MAT-001", docTitle: "MAT-001 访谈" }, { materialId: "MAT-009", docTitle: "" }])).toBe("MAT-010");
+    expect(nextMaterialId([])).toBe("MAT-001");
+    expect(nextKnowledgeId("BR", ["BR-001", "BR-009", "OQ-005"])).toBe("BR-010");
+    expect(nextKnowledgeId("OQ", [])).toBe("OQ-001");
+  });
+
+  it("renders a material doc with the required metadata fields and body", () => {
+    const content = renderMaterialDoc({
+      materialId: "MAT-001",
+      name: "客户访谈",
+      materialType: "访谈纪要",
+      source: "客户现场",
+      collectedAt: "2026-12-01",
+      relatedRequirements: ["MULT-1"],
+      status: "待处理",
+      searchableText: "客户希望支持导出。",
+    });
+    expect(content).toContain("- 素材类型：访谈纪要");
+    expect(content).toContain("- 来源：客户现场");
+    expect(content).toContain("- 采集时间：2026-12-01");
+    expect(content).toContain("- 关联需求：MULT-1");
+    expect(content).toContain("- 处理状态：待处理");
+    expect(content).toContain("## 可检索文本\n\n客户希望支持导出。");
+  });
+
+  it("writes 无 for an empty 关联需求 list", () => {
+    const content = renderMaterialDoc({
+      materialId: "MAT-001",
+      name: "无关联",
+      materialType: "其他",
+      source: "内部",
+      collectedAt: "2026-12-01",
+      relatedRequirements: [],
+      status: "待处理",
+      searchableText: "",
+    });
+    expect(content).toContain("- 关联需求：无");
+    expect(splitIdField("MULT-1、MULT-2, MULT-3")).toEqual(["MULT-1", "MULT-2", "MULT-3"]);
+  });
+
+  it("upserts a knowledge entry while preserving prose and other entries", () => {
+    const base = "# 业务规则\n\n说明文字。\n\n### BR-001 退款时限\n- 标题：退款时限\n- 内容：7 天\n- 来源：MAT-001\n- 关联需求：无\n- 状态：待确认\n\n### BR-002 停用规则\n- 标题：停用规则\n- 内容：旧\n- 来源：MAT-002\n- 关联需求：无\n- 状态：待确认\n";
+    expect(hasKnowledgeEntry(base, "BR-001")).toBe(true);
+    expect(hasKnowledgeEntry(base, "BR-003")).toBe(false);
+
+    const edited = upsertKnowledgeEntry(base, {
+      id: "BR-001",
+      title: "退款时限",
+      content: "14 天",
+      source: "MAT-001",
+      relatedRequirements: [],
+      status: "已确认",
+    });
+    expect(edited).toContain("# 业务规则\n\n说明文字。");
+    expect(edited).toContain("- 内容：14 天");
+    expect(edited).toContain("- 状态：已确认");
+    expect(edited).toContain("### BR-002 停用规则");
+    expect((edited.match(/### BR-001/g) ?? []).length).toBe(1);
+    expect((edited.match(/### BR-002/g) ?? []).length).toBe(1);
+
+    const appended = upsertKnowledgeEntry(base, {
+      id: "BR-003",
+      title: "新增规则",
+      content: "内容",
+      source: "MAT-003",
+      relatedRequirements: ["MULT-2"],
+      status: "待确认",
+    });
+    expect(appended).toContain("### BR-003 新增规则");
+    expect(appended).toContain("- 关联需求：MULT-2");
+    expect(appended.indexOf("### BR-003")).toBeGreaterThan(appended.indexOf("### BR-002"));
+  });
+
+  it("renders a knowledge entry with all five fields", () => {
+    const rendered = renderKnowledgeEntry({
+      id: "OQ-001",
+      title: "发票规则",
+      content: "是否支持电子发票",
+      source: "MAT-001",
+      relatedRequirements: [],
+      status: "待确认",
+    });
+    expect(rendered).toBe(
+      [
+        "### OQ-001 发票规则",
+        "- 标题：发票规则",
+        "- 内容：是否支持电子发票",
+        "- 来源：MAT-001",
+        "- 关联需求：无",
+        "- 状态：待确认",
+      ].join("\n"),
+    );
+  });
+
+  it("replaces the searchable text section and keeps later sections", () => {
+    const base = "- 素材类型：访谈纪要\n\n## 可检索文本\n\n旧正文\n\n## 附件\n\n- [a.pdf](https://files/a.pdf)\n";
+    const updated = replaceMaterialSearchableText(base, "新正文\n第二行");
+    expect(updated).toContain("## 可检索文本\n\n新正文\n第二行");
+    expect(updated).toContain("## 附件\n\n- [a.pdf](https://files/a.pdf)");
+    expect(updated).not.toContain("旧正文");
+  });
+
+  it("appends and parses material attachments", () => {
+    const withOne = appendMaterialAttachment("## 可检索文本\n\n正文\n", { name: "访谈.pdf", url: "https://files/1" });
+    expect(withOne).toContain("## 附件\n\n- [访谈.pdf](https://files/1)");
+    const withTwo = appendMaterialAttachment(withOne, { name: "截图.png", url: "https://files/2" });
+    expect(parseMaterialAttachments(withTwo)).toEqual([
+      { name: "访谈.pdf", url: "https://files/1" },
+      { name: "截图.png", url: "https://files/2" },
+    ]);
+    expect(parseMaterialAttachments("## 可检索文本\n\n正文\n")).toEqual([]);
+  });
+});
+
+describe("knowledge projections", () => {
+  const catalog = parseKnowledgeBase(RAW_CATALOG)!;
+
+  it("summarizes materials, entries and open questions", () => {
+    expect(knowledgeBaseSummary(catalog)).toEqual({
+      materials: 1,
+      knowledgeEntries: 3,
+      pendingOpenQuestions: 1,
+      openQuestions: 1,
+    });
+    expect(knowledgeBaseSummary(null)).toEqual({
+      materials: 0,
+      knowledgeEntries: 0,
+      pendingOpenQuestions: 0,
+      openQuestions: 0,
+    });
+  });
+
+  it("lists pending open questions only, pending first", () => {
+    const questions = openQuestions(catalog);
+    expect(questions.map((entry) => entry.id)).toEqual(["OQ-001"]);
+    expect(isOpenQuestion({ id: "OQ-001" })).toBe(true);
+    expect(isOpenQuestion({ id: "BR-001" })).toBe(false);
+  });
+
+  it("links knowledge entries back to the named material", () => {
+    const linked = knowledgeLinkedToMaterial(catalog, "MAT-001");
+    expect(linked.map((entry) => entry.id)).toEqual(["BR-001"]);
+    expect(categoryForEntry(catalog, "OQ-001")?.key).toBe("open_question");
+    expect(categoryForEntry(catalog, "BR-001")?.key).toBe("business_rule");
+  });
+
+  it("formats the trace comment and picks the candidate initial column", () => {
+    expect(assistantTraceComment(" 退款多久？ ", "7 天")).toContain("问：退款多久？\n答：7 天");
+    expect(candidateInitialStatus(["station_1", "station_2"])).toBe("station_1");
+    expect(candidateInitialStatus(["drafting", "editing"])).toBe("drafting");
+    expect(candidateInitialStatus([])).toBe("backlog");
+  });
+});
