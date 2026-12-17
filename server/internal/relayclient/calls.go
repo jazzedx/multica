@@ -110,6 +110,21 @@ func (c *Client) callSocket(ctx context.Context, state *calls, id string) (*webs
 	return c.connect(ctx, endpoint, state.site.Token)
 }
 
+// The sender can still be writing the request when an early denial is
+// returned. Closing with unread bytes can reset the socket and turn the
+// denial into a transport failure. Drain only a bounded amount, without
+// processing the rejected body or blocking the response.
+func rejectCall(ws *websocket.Conn, operation string, err error) {
+	writeCallResult(ws, operation, nil, err)
+	_ = ws.SetReadDeadline(time.Now().Add(250 * time.Millisecond))
+	for range 16 {
+		kind, _, err := ws.ReadMessage()
+		if err != nil || kind != websocket.BinaryMessage {
+			return
+		}
+	}
+}
+
 func (c *Client) call(parent context.Context, state *calls, i relayprotocol.Invoke) {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
 	defer cancel()
@@ -132,7 +147,7 @@ func (c *Client) call(parent context.Context, state *calls, i relayprotocol.Invo
 		Length *int64 `json:"content_length"`
 	}
 	if kind != websocket.TextMessage || strictJSON(data, &metadata) != nil || metadata.Type != "request" || metadata.ResourceID != i.ResourceID || metadata.Operation != i.Operation || metadata.Kind != i.Kind || metadata.Length == nil || *metadata.Length < -1 {
-		writeCallResult(ws, i.Operation, nil, errInvalid)
+		rejectCall(ws, i.Operation, errInvalid)
 		return
 	}
 	req := metadata.Request
@@ -140,14 +155,14 @@ func (c *Client) call(parent context.Context, state *calls, i relayprotocol.Invo
 	r, allowed := state.resourceFor(i, req)
 	if !allowed {
 		if state.workspaceConnectionsDisabled(i, req) {
-			writeCallResult(ws, i.Operation, nil, &callRefusal{status: http.StatusForbidden, code: relayprotocol.WorkspaceConnectionsDisabled})
+			rejectCall(ws, i.Operation, &callRefusal{status: http.StatusForbidden, code: relayprotocol.WorkspaceConnectionsDisabled})
 			return
 		}
-		writeCallResult(ws, i.Operation, nil, errDenied)
+		rejectCall(ws, i.Operation, errDenied)
 		return
 	}
 	if req.Kind == "mcp" && req.ContentLength > maxRPCInput || req.Kind == "station" && req.ContentLength > relayprotocol.MaxStationUpgradeBytes {
-		writeCallResult(ws, i.Operation, nil, errInvalid)
+		rejectCall(ws, i.Operation, errInvalid)
 		return
 	}
 	body, writer := io.Pipe()

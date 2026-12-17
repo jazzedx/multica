@@ -13,12 +13,16 @@ docker() {
   case "$1" in
     inspect)
       case "$*" in
+        *Gateway*) echo "192.0.2.1 192.0.2.5" ;;
         *Networks*) echo multica_green ;;
         *ExitCode*) echo 0 ;;
         *Running*) echo true ;;
       esac ;;
     exec) echo https://example.test ;;
     compose)
+      if [[ "$*" == *" up "* && "$*" == *" multica-green "* && "$*" == *" backend"* ]]; then
+        [[ ${VERTEX_SLOT_PROXIES:-} == "192.0.2.1/32,192.0.2.5/32" ]] || return 1
+      fi
       if [[ "$*" == *" up "* && "$failure" == up ]]; then return 1; fi
       if [[ "$*" == *" exec "* ]]; then echo '{"ok":true}'; fi
       if [[ "$*" == *" exec "* && "$failure" == collab ]]; then return 1; fi ;;
@@ -34,6 +38,17 @@ nginx() {
 curl() {
   echo "curl $*" >>"$calls"
   local url="${!#}"
+  if [[ "$url" == */api/relay/connect ]]; then
+    if [[ "$failure" == proxy && "$url" == *":$next_api/"* ]] ||
+       [[ "$failure" == webproxy && "$url" == *":$next_web/"* ]]; then
+      echo 400
+    elif [[ "$url" == https:* || "$*" == *"X-Forwarded-Proto: https"* ]];then
+      echo 401
+    else
+      echo 400
+    fi
+    return 0
+  fi
   if [[ "$url" == https:* ]]; then
     if ! grep -q ":$next_web;" "$route"; then echo '{"status":"ok","commit":"old"}';return 0;fi
     if [[ "$failure" == public ]]; then return 1;fi
@@ -67,6 +82,7 @@ run_case() {
     grep -q ":$old_web;" "$route"
     grep -q ":$old_api;" "$site_file"
     if grep -q "^docker stop .* $old-backend-1" "$calls";then exit 1;fi
+    if [[ $failure == *proxy ]] && grep -q "^docker stop .* $old-collab-1" "$calls"; then exit 1; fi
     if [[ $failure == public ]];then
       grep -q "^docker start $old-collab-1" "$calls"
       [[ $(grep -c '^nginx -s' "$calls") == 2 ]]
@@ -76,6 +92,6 @@ run_case() {
   if grep -qE 'docker (stop|start).*postgres|compose .* down' "$calls";then exit 1;fi
 }
 for direction in blue green; do
-  for stage in '' up readiness collab syntax public;do run_case "$direction" "$stage";done
+  for stage in '' up readiness collab proxy webproxy syntax public;do run_case "$direction" "$stage";done
 done
 echo "Both switches and rollback checks passed"

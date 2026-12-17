@@ -75,7 +75,22 @@ trap recover EXIT
 trap 'exit 1' INT TERM
 
 echo "==> Starting $new and checking readiness"
-compose up -d --no-build --no-deps --pull never --force-recreate --wait --wait-timeout 90 "${services[@]}"
+start_slot() {
+  compose up -d --no-build --no-deps --pull never --force-recreate --wait --wait-timeout 90 "$@"
+}
+if [[ $new == multica-green ]]; then
+  # Only the gateway (nginx) and the frontend proxy requests. Never
+  # trust an entire bridge or reuse addresses assigned on an earlier run.
+  start_slot frontend
+  read -r gateway frontend < <(docker inspect -f '{{with index .NetworkSettings.Networks "multica_green"}}{{.Gateway}} {{.IPAddress}}{{end}}' "$new-frontend-1")
+  [[ $gateway =~ ^[0-9.]+$ && $frontend =~ ^[0-9.]+$ ]]
+  export VERTEX_SLOT_PROXIES="$gateway/32,$frontend/32"
+  app=(backend)
+  if [[ " ${services[*]} " == *" collab "* ]]; then app+=(collab); fi
+  start_slot "${app[@]}"
+else
+  start_slot "${services[@]}"
+fi
 api=http://127.0.0.1:$BACKEND_PORT
 web=http://127.0.0.1:$FRONTEND_PORT
 probe --retry 15 --retry-delay 1 --retry-all-errors "$api/readyz"
@@ -86,6 +101,19 @@ probe -o /dev/null "$web/"
 if [[ " ${services[*]} " == *" collab "* ]]; then
   compose exec -T backend wget -qO- -T 5 http://collab:8095/health | grep -q '"ok":true'
 fi
+# A liveness check cannot tell whether the proxy is trusted. With no
+# station credential, HTTPS must reach the auth gate and HTTP must not.
+relay_status() {
+  curl -sS --noproxy '*' --max-time 5 -o /dev/null -w '%{http_code}' "$@"
+}
+host=${origin#https://}
+[[ $(relay_status -H "Host: $host" "$api/api/relay/connect") == 400 ]]
+for endpoint in "$api" "$web"; do
+  [[ $(relay_status -H "Host: $host" -H 'X-Forwarded-Proto: https' "$endpoint/api/relay/connect") == 401 ]] || {
+    echo "The candidate cannot authenticate proxied HTTPS connections" >&2
+    exit 1
+  }
+done
 cmp "$site" "$tmp/previous"
 modified=true
 mv "$tmp/next" "$site"
@@ -108,6 +136,7 @@ done
 sleep 3
 [[ $(public_health) == "$candidate" ]]
 probe "$api/readyz"
+[[ $(relay_status --resolve "$host:443:127.0.0.1" "$origin/api/relay/connect") == 401 ]]
 live=true
 echo "==> Verified $new. Draining $old."
 docker stop -t 35 "$old-backend-1" "$old-frontend-1"

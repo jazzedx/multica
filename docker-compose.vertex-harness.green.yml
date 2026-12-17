@@ -1,5 +1,11 @@
 # Only the alternate application slot. Keep backend and collab DNS private to
 # their slot, and use the existing database and uploads in both directions.
+services:
+  backend:
+    environment:
+      # Set by the switch after the frontend receives its private address.
+      MULTICA_TRUSTED_PROXIES: "${MULTICA_TRUSTED_PROXIES:-}${VERTEX_SLOT_PROXIES:+,}${VERTEX_SLOT_PROXIES:-}"
+
 networks:
   default:
     name: multica_green

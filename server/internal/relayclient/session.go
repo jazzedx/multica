@@ -5,8 +5,10 @@ package relayclient
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -88,7 +90,18 @@ func (c *Client) dial(ctx context.Context, endpoint, token, report string) (*web
 		return conn, nil
 	}
 	if resp != nil {
-		resp.Body.Close()
+		defer resp.Body.Close()
+		// During a reverse-proxy cutover a verified TLS endpoint may
+		// briefly fail to recognize HTTPS. Retry only this specific
+		// response, always against the same secure endpoint.
+		if resp.StatusCode == http.StatusBadRequest {
+			var body struct {
+				Error string `json:"error"`
+			}
+			if json.NewDecoder(io.LimitReader(resp.Body, 512)).Decode(&body) == nil && body.Error == "HTTPS required" {
+				return nil, errReconnect
+			}
+		}
 		status := resp.StatusCode
 		switch {
 		case status == 401 || status == 403:

@@ -270,3 +270,18 @@ func TestPingPongAndRevocationStopsRun(t *testing.T) {
 		t.Fatalf("expected immediate termination on revocation, err=%v attempts=%d", err, connections.Load())
 	}
 }
+
+func TestRelayReconnectsAfterProxyCutover(t *testing.T) {
+	var calls atomic.Int32
+	c := enrolled(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":"HTTPS required"}`)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	})
+	if err := c.Run(t.Context()); !errors.Is(err, ErrCredentialRejected) || calls.Load() != 2 {
+		t.Fatalf("expected a transient proxy failure then a terminal denial, got %v after %d attempts", err, calls.Load())
+	}
+}
