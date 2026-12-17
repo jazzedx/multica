@@ -81,6 +81,7 @@ import { stepRefKeys } from "./step-instructions-editor";
 import { stepHandlerActor, useStepHandlerLabel } from "./step-handler";
 import { WORKFLOW_TEMPLATES, type WorkflowTemplateId } from "./templates";
 import { WorkflowMappingDialog } from "./workflow-mapping-dialog";
+import { WorkflowReuse } from "./workflow-reuse";
 
 /**
  * The name and description edit in place. A hover or focus background tells
@@ -515,8 +516,8 @@ export function WorkflowEditorPage({
     <div className="space-y-6">
       <div className="space-y-3">
         <Breadcrumb onBack={onBack} current={title} />
-        <div className="flex items-start gap-3">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="min-w-0 flex-auto sm:flex-1">
             <input
               aria-label={t(($) => $.workflows.editor.name)}
               value={draft.name}
@@ -550,9 +551,12 @@ export function WorkflowEditorPage({
             </p>
           </div>
           {(canEdit || canDuplicate) && (
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {canEdit && dirty && workflowId && (
                 <span className="text-caption text-muted-foreground">{t(($) => $.workflows.editor.unsaved)}</span>
+              )}
+              {canDuplicate && saved && (
+                <WorkflowReuse workflow={saved} disabled={dirty || pending} onCreated={(id) => onOpen({ id })} />
               )}
               {canDuplicate && workflowId && (
                 <Button variant="outline" className="gap-1.5" onClick={() => onOpen({ duplicateOf: workflowId })}>
