@@ -88,37 +88,46 @@ const ctx = await browser.newContext({ storageState: process.env.TEMP + '/multic
 
 ---
 
-## B. 本地 Go 后端（前后端都改）
+## B. 本地 Go 后端（前后端都改）— 本机实测通过
 
-### B1. 准备
+### B1. 前提（本机实际状态）
 
-- Postgres：`docker compose up -d postgres`（等价于 Makefile 的 `make db-up`，compose 文件在仓根）。
-- `.env`：`APP_ENV=development`、`MULTICA_DEV_VERIFICATION_CODE=888888`（本地固定验证码）、`JWT_SECRET` 任意 ≥32 位、`DATABASE_URL` 指本地；**把 `REMOTE_API_URL` 那行注释掉**，`next.config.ts` 的 dev 回退会自动指到 `localhost:8080`（`resolveDevRemoteApiUrl` 的默认端口）。
-- 迁移：`cd server; go run ./cmd/migrate up`。
+- **Go 有**：`C:\Program Files\Go\bin`（机器级 PATH）。agent 会话的 PATH 可能是旧的、看不到 `go`，先按绝对路径确认再下结论。
+- **Git Bash 有**：`C:\Program Files\Git\bin\bash.exe`。**`make` 没有**，但 Makefile 目标全是 `scripts/*.sh`，手动跑即可。
+- Docker Desktop 要在跑（`docker info` 报 `//./pipe/docker_engine` 不存在就是没起）。
 
-### B2. 起
-
-Linux/macOS 有 `make`：`make setup && make up`（或 `make api-dev` / `make web-dev` 单起）。
-
-**Windows 通常没有 `make`**，且 Makefile 全是 bash 脚本。手动等价：
+### B2. 起（一条命令）
 
 ```powershell
-# Git Bash 里（Go 服务不自动读 .env，必须先导出）
-bash -c 'set -a; . ./.env; set +a; cd server && go run ./cmd/server'
-# 另一个终端起前端（同 A2）
+# = make setup && make api-dev 的手动等价：compose 起 postgres → ensure-postgres
+#   → source .env + scripts/local-env.sh → migrate up → go run ./cmd/server（约 30s 起在 :8080）
+bash .agents/skills/multica-local-debug/scripts/local-backend.sh
 ```
 
-`go run` 编译一次就定型，**改了 `server/` 要重启**；`next dev` 的 HMR 只覆盖前端。
+由 agent 代跑时要独立进程 + 落日志：
+
+```powershell
+Start-Process -FilePath 'C:\Program Files\Git\bin\bash.exe' `
+  -ArgumentList '<repo>\.agents\skills\multica-local-debug\scripts\local-backend.sh' `
+  -WorkingDirectory '<repo>' -RedirectStandardOutput server.log -RedirectStandardError server.err.log -PassThru
+```
+
+**不要**把 `bash -c '<一长串命令>'` 塞进 `-ArgumentList`：带空格的字符串会被截成第一个词（实测 bash 只执行了 `set`，退出码 0、无输出，极难判断）。
+
+`.env` 要点：**把 `REMOTE_API_URL` 注释掉**，`next.config.ts` 的 dev 回退自动指到 `localhost:8080`；`MULTICA_DEV_VERIFICATION_CODE=888888`；`DATABASE_URL` 默认 `multica:multica@localhost:5432/multica`；`JWT_SECRET` 不设也行（脚本给临时值，重启后会话失效）。然后按 A2 重启 `next dev`——`localhost:3000/health` 显示 `"commit":"unknown"` 且 pid 变化，就是打到本地后端了。
+
+`go run` 编译一次就定型，**改了 `server/` 要重启后端**；`next dev` 的 HMR 只覆盖前端。
 
 ### B3. 登录与数据
 
-本地登录页只有邮箱验证码，输入任意已存在邮箱，验证码填 `888888`。新库是空的：`allow_signup=true` 可以直接注册，但没有工作区数据，反馈/看板页只能看到空态；要真实数据就从 07 机的 Postgres `pg_dump` 一份逻辑库恢复到本地（勿整卷拷贝）。
+本地默认 `MULTICA_AUTH_MODE` 未设，走传统 `/auth/send-code` + `/auth/verify-code`（不是 prod 的 `/auth/password/*`），登录页是英文邮箱验证码。dev 环境下 Origin 校验取 `scripts/local-env.sh` 里的 `FRONTEND_ORIGIN=http://localhost:3000`，所以 **localhost 能登录**，验证码 `888888`——浏览器实测 `send-code`/`verify-code` 200 → `/api/me` 200。刚重启 dev server 时登录页首次编译可能超过 2 分钟，先用 `Invoke-WebRequest http://localhost:3000/login` 预热再上浏览器。
 
+compose 的 pg 卷是持久的：库里已有 `vertex-ai` 工作区和数据就能直接用；账号首次登录会先跳 `/onboarding`。要补数据就从共享后端的 Postgres `pg_dump` 一份逻辑库恢复到本地（勿整卷拷贝）。
 ---
 
 ## C. docker 栈
 
-`make up`（默认 api+collab+web，`C=` 可加 daemon/desktop）、`make down`、`make status`、`make check`；worktree 用 `.env.worktree`（`make worktree-env` 生成）。细节见 `make help`。同样依赖 bash + make，Windows 先装 Git Bash 并确认 `make` 可用。
+`make up`（默认 api+collab+web，`C=` 可加 daemon/desktop）、`make down`、`make status`、`make check`；worktree 用 `.env.worktree`（`make worktree-env` 生成）。细节见 `make help`。依赖 bash + make，**本机没有 `make`，这条路径未在本机验证过**；需要 collab/daemon 时再装 make（`scoop install make` / `choco install make`）或直接读 `scripts/dev-env.sh` 对应段落手动跑。
 
 ---
 
@@ -142,7 +151,10 @@ bash -c 'set -a; . ./.env; set +a; cd server && go run ./cmd/server'
 8. **Tailwind v4 preflight 不再给 button `cursor: pointer`**，`base.css` 里已经全局补回；新组件不用再手写。
 9. 两个 X 叠在一起看起来像「展开」图标——先放大再下结论。
 10. `.env` 是 gitignore 的，但**别把会话 cookie、验证码、主机地址写进仓内任何文件**（public repo 规则），skill/文档只引用用户目录的 `vertex-dev-infra`。
+11. **`Start-Process -ArgumentList` 不给字符串加引号**：`bash -c 'set -a; . ./.env; …'` 会被截成 `bash -c set`，进程退出码 0、没输出、什么都没发生。传脚本路径，或自己加转义引号。
+12. **agent 会话的 PATH 可能比用户终端旧**：`go` 不在 PATH ≠ 本机没装 Go。先查 `C:\Program Files\Go\bin`、注册表机器级 PATH 再下结论。
 
 ## 脚本
 
-- `scripts/open-local.cjs`：prod 登录 + 会话挂到 localhost + 打开浏览器；`--state` 导出 storageState。从仓库根目录运行（依赖仓内 `node_modules/playwright`）。
+- `scripts/open-local.cjs`（拓扑 A）：prod 登录 + 会话挂到 localhost + 打开浏览器；`--state` 导出 storageState，`--headless` 无头。从仓库根目录运行（依赖仓内 `node_modules/playwright`）。
+- `scripts/local-backend.sh`（拓扑 B）：compose postgres → env → migrate → `go run ./cmd/server`，无 `make` 时的 `make setup && make api-dev` 等价。用 Git Bash 跑。
