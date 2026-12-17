@@ -777,6 +777,7 @@ export function evidenceForEntry(
 }
 
 export type ResearchChangeKind = "added" | "revised" | "conflict" | "locked" | "stable";
+export type ResearchChangeFilter = "all" | "added" | "revised" | "conflict" | "locked";
 
 /**
  * View-only change classification for the Diff lens. Derived from the fields
@@ -789,6 +790,28 @@ export function researchEntryChangeKind(entry: KnowledgeBaseEntry): ResearchChan
   if (entry.status === "已废弃") return "stable";
   if (entry.sourceMaterialIds.length > 1) return "revised";
   return "added";
+}
+
+/**
+ * Capsule counts for the change filters. `all` is every visible entry; the
+ * other keys count entries classified into that change kind. `stable` entries
+ * are deliberately excluded from every filter: they carry no change signal,
+ * so no filter should claim them (the Diff lens dims them instead).
+ */
+export function researchFilterCounts(entries: readonly KnowledgeBaseEntry[]): Record<ResearchChangeFilter, number> {
+  const counts: Record<ResearchChangeFilter, number> = {
+    all: entries.length,
+    added: 0,
+    revised: 0,
+    conflict: 0,
+    locked: 0,
+  };
+  for (const entry of entries) {
+    const kind = researchEntryChangeKind(entry);
+    if (kind === "stable") continue;
+    counts[kind] += 1;
+  }
+  return counts;
 }
 
 export interface ConstraintMeta {
@@ -854,4 +877,124 @@ export function buildConfirmationMarkdown(
     lines.push("");
   }
   return `${lines.join("\n").trimEnd()}\n`;
+}
+
+// ---------------------------------------------------------------------------
+// Material -> knowledge draft extraction (MULT-93 follow-up). The server owns
+// the prompt and returns candidate entries; the workbench assigns stable IDs,
+// keeps the source tied to the material, and writes them as 待确认 entries.
+// ---------------------------------------------------------------------------
+
+export const KNOWLEDGE_DRAFT_CATEGORY_KEYS = [
+  "business_process",
+  "business_rule",
+  "business_term",
+  "role_responsibility",
+  "pain_goal",
+  "open_question",
+] as const;
+export type KnowledgeDraftCategoryKey = (typeof KNOWLEDGE_DRAFT_CATEGORY_KEYS)[number];
+
+export interface KnowledgeDraft {
+  category: KnowledgeDraftCategoryKey;
+  title: string;
+  content: string;
+  source: string;
+}
+
+export type KnowledgeDraftReply =
+  | { available: true; entries: KnowledgeDraft[] }
+  | { available: false; reason: string };
+
+function isKnowledgeDraftCategoryKey(value: string): value is KnowledgeDraftCategoryKey {
+  return (KNOWLEDGE_DRAFT_CATEGORY_KEYS as readonly string[]).includes(value);
+}
+
+/** Normalizes one knowledge-draft extraction response. Returns null for a non-object body. */
+export function parseKnowledgeDraftReply(raw: unknown): KnowledgeDraftReply | null {
+  const record = asRecord(raw);
+  if (!record || typeof record.available !== "boolean") return null;
+  if (!record.available) {
+    return {
+      available: false,
+      reason: asString(record.reason) || "知识草稿助手暂时不可用",
+    };
+  }
+  const entries: KnowledgeDraft[] = [];
+  if (Array.isArray(record.entries)) {
+    for (const value of record.entries) {
+      const item = asRecord(value);
+      if (!item) continue;
+      const category = asString(item.category).trim().toLowerCase();
+      const title = asString(item.title).trim();
+      const content = asString(item.content).trim();
+      if (!isKnowledgeDraftCategoryKey(category) || !title || !content) continue;
+      entries.push({
+        category,
+        title,
+        content,
+        source: asString(item.source).trim(),
+      });
+    }
+  }
+  return { available: true, entries };
+}
+
+export type DraftMaterialInput = Pick<
+  KnowledgeBaseMaterial,
+  "materialId" | "searchableText" | "relatedRequirements"
+>;
+
+export interface DraftKnowledgeEntry {
+  categoryKey: string;
+  id: string;
+  title: string;
+  content: string;
+  source: string;
+  relatedRequirements: string[];
+  status: string;
+}
+
+/**
+ * Turns extracted drafts into 待确认 entry drafts: resolves the category prefix,
+ * allocates the next stable ID, skips drafts whose title already exists in the
+ * category or repeats in the same batch, and always cites the source material.
+ */
+export function allocateDraftEntries(
+  catalog: ProjectKnowledgeBase,
+  material: DraftMaterialInput,
+  drafts: readonly KnowledgeDraft[],
+): DraftKnowledgeEntry[] {
+  const categoryByKey = new Map(catalog.knowledge.map((category) => [category.key, category]));
+  const existingIds = catalog.knowledge.flatMap((category) =>
+    category.entries.map((entry) => entry.id),
+  );
+  const existingTitles = new Set(
+    catalog.knowledge.flatMap((category) =>
+      category.entries.map((entry) => `${category.key}:${entry.title.trim().toLowerCase()}`),
+    ),
+  );
+  const allocated: DraftKnowledgeEntry[] = [];
+  for (const draft of drafts) {
+    const category = categoryByKey.get(draft.category);
+    if (!category) continue;
+    const title = draft.title.trim();
+    const content = draft.content.trim();
+    if (!title || !content) continue;
+    const dedupeKey = `${category.key}:${title.toLowerCase()}`;
+    if (existingTitles.has(dedupeKey)) continue;
+    const id = nextKnowledgeId(category.prefix, existingIds);
+    existingIds.push(id);
+    existingTitles.add(dedupeKey);
+    allocated.push({
+      categoryKey: category.key,
+      id,
+      title,
+      content,
+      source: material.materialId,
+      relatedRequirements: [...material.relatedRequirements],
+      status: "待确认",
+    });
+  }
+  return allocated;
 }

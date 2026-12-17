@@ -57,12 +57,13 @@ import {
   workbenchUrl,
   type WorkbenchRequirement,
 } from "../workbench-model";
-import { askResearchAssistant, type ResearchAssistantZone } from "./api";
+import { askResearchAssistant, extractKnowledgeDrafts, fetchProjectKnowledgeBase, type ResearchAssistantZone } from "./api";
 import { RESEARCH_COPY } from "./copy";
 import {
   KNOWLEDGE_ENTRY_STATUSES,
   PRIORITY_OPTIONS,
   RESEARCH_DOMAINS,
+  allocateDraftEntries,
   appendMaterialAttachment,
   assistantTraceComment,
   buildConfirmationMarkdown,
@@ -86,21 +87,24 @@ import {
   replaceMaterialSearchableText,
   renderMaterialDoc,
   researchEntryChangeKind,
+  researchFilterCounts,
   researchStats,
   splitIdField,
   todayISO,
   upsertKnowledgeEntry,
+  type DraftMaterialInput,
   type KnowledgeBaseCategory,
   type KnowledgeBaseEntry,
   type KnowledgeBaseMaterial,
   type ProjectKnowledgeBase,
+  type ResearchChangeFilter,
   type ResearchDomain,
   type ResearchDomainKey,
 } from "./model";
 import { useProjectKnowledgeBase } from "./use-knowledge-base";
 
 type CanvasView = "cards" | "graph";
-type ChangeFilter = "all" | "added" | "revised" | "conflict" | "locked";
+type ChangeFilter = ResearchChangeFilter;
 
 interface CanvasEntry {
   entry: KnowledgeBaseEntry;
@@ -248,6 +252,8 @@ export function ResearchWorkbench({
   const [editing, setEditing] = useState<{ category: KnowledgeBaseCategory; entry?: KnowledgeBaseEntry } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [draftBusyMaterialId, setDraftBusyMaterialId] = useState<string | null>(null);
+  const draftBusyRef = useRef(false);
 
   const stats = useMemo(() => researchStats(catalog), [catalog]);
   const canvasEntries = useMemo<CanvasEntry[]>(() => {
@@ -290,7 +296,11 @@ export function ResearchWorkbench({
     filter === "all" || researchEntryChangeKind(entry) === filter;
 
   const query = navQuery.trim().toLowerCase();
-  const visibleRows = useMemo(() => {
+
+  // The scoped set reflects navigation (domain / focused material / search)
+  // but not the change-filter. Both the visible cards and the per-filter
+  // capsule counts derive from it, so selecting a filter never shifts counts.
+  const scopedRows = useMemo(() => {
     let rows = canvasEntries;
     if (activeDomain !== "all") rows = rows.filter((row) => row.domain.key === activeDomain);
     if (focusMaterialId) {
@@ -300,14 +310,24 @@ export function ResearchWorkbench({
           row.entry.source.includes(focusMaterialId),
       );
     }
-    return rows.filter((row) => matchesQuery(row.entry, row.category, query) && matchesFilter(row.entry));
+    return rows.filter((row) => matchesQuery(row.entry, row.category, query));
+  }, [canvasEntries, activeDomain, focusMaterialId, query]);
+
+  const scopedConflictRows = useMemo(
+    () => openQuestionRows.filter((row) => matchesQuery(row.entry, row.category, query)),
+    [openQuestionRows, query],
+  );
+
+  const visibleRows = useMemo(
+    () => scopedRows.filter((row) => matchesFilter(row.entry)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canvasEntries, activeDomain, focusMaterialId, query, filter]);
+    [scopedRows, filter],
+  );
 
   const conflictRows = useMemo(
-    () => openQuestionRows.filter((row) => matchesQuery(row.entry, row.category, query) && matchesFilter(row.entry)),
+    () => scopedConflictRows.filter((row) => matchesFilter(row.entry)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [openQuestionRows, query, filter],
+    [scopedConflictRows, filter],
   );
 
   const groups = useMemo<EntryGroup[]>(() => {
@@ -322,13 +342,18 @@ export function ResearchWorkbench({
     return result;
   }, [visibleRows, conflictRows, activeDomain]);
 
+  const scopedEntries = useMemo(
+    () => [...scopedRows, ...scopedConflictRows].map((row) => row.entry),
+    [scopedRows, scopedConflictRows],
+  );
   const changedCount = useMemo(
     () =>
-      [...visibleRows, ...conflictRows].filter((row) =>
-        ["added", "revised", "conflict"].includes(researchEntryChangeKind(row.entry)),
+      scopedEntries.filter((entry) =>
+        ["added", "revised", "conflict"].includes(researchEntryChangeKind(entry)),
       ).length,
-    [visibleRows, conflictRows],
+    [scopedEntries],
   );
+  const filterCounts = useMemo(() => researchFilterCounts(scopedEntries), [scopedEntries]);
 
   const focusMaterial = useMemo(
     () => catalog?.materials.find((material) => material.materialId === focusMaterialId) ?? null,
@@ -385,6 +410,82 @@ export function ResearchWorkbench({
       message,
     });
     knowledgeBase.refresh();
+  };
+
+  const generateDrafts = async (material: DraftMaterialInput) => {
+    if (draftBusyRef.current) return;
+    const materialId = material.materialId.trim();
+    if (!materialId) {
+      setNotice(RESEARCH_COPY.materialDraftMissing);
+      return;
+    }
+    if (!material.searchableText.trim()) {
+      setNotice(RESEARCH_COPY.materialDraftNoText);
+      return;
+    }
+    const input: DraftMaterialInput = { ...material, materialId };
+    draftBusyRef.current = true;
+    setDraftBusyMaterialId(materialId);
+    setNotice(RESEARCH_COPY.draftGeneratingNotice(materialId));
+    try {
+      const result = await extractKnowledgeDrafts({ projectId: project.id, materialId });
+      if (!result.available) {
+        setNotice(`${RESEARCH_COPY.draftUnavailable}${result.reason}`);
+        return;
+      }
+      if (result.entries.length === 0) {
+        setNotice(RESEARCH_COPY.draftEmpty);
+        return;
+      }
+      const fresh = await fetchProjectKnowledgeBase(project.id);
+      const allocated = allocateDraftEntries(fresh, input, result.entries);
+      if (allocated.length === 0) {
+        setNotice(RESEARCH_COPY.draftEmpty);
+        return;
+      }
+      const byCategory = new Map<string, typeof allocated>();
+      for (const entry of allocated) {
+        const list = byCategory.get(entry.categoryKey);
+        if (list) list.push(entry);
+        else byCategory.set(entry.categoryKey, [entry]);
+      }
+      let written = 0;
+      for (const [categoryKey, entries] of byCategory) {
+        const category = fresh.knowledge.find((item) => item.key === categoryKey);
+        const docSummary = category?.documents.find((doc) => doc.id);
+        if (!category || !docSummary) continue;
+        const doc = await api.getDoc(docSummary.id);
+        let content = doc.content;
+        for (const entry of entries) {
+          content = upsertKnowledgeEntry(content, {
+            id: entry.id,
+            title: entry.title,
+            content: entry.content,
+            source: entry.source,
+            relatedRequirements: entry.relatedRequirements,
+            status: entry.status,
+          });
+        }
+        await updateDoc.mutateAsync({
+          id: doc.id,
+          baseRevision: doc.revision,
+          content,
+          message: `从素材 ${materialId} 生成知识草稿`,
+        });
+        written += entries.length;
+      }
+      if (written === 0) {
+        setNotice(RESEARCH_COPY.draftEmpty);
+        return;
+      }
+      knowledgeBase.refresh();
+      setNotice(RESEARCH_COPY.draftSaved(written, materialId));
+    } catch (error) {
+      setNotice(`${RESEARCH_COPY.draftFailed}${errorText(error)}`);
+    } finally {
+      draftBusyRef.current = false;
+      setDraftBusyMaterialId(null);
+    }
   };
 
   const saveEntry = async (draft: {
@@ -550,17 +651,6 @@ export function ResearchWorkbench({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <FolderOpen className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="truncate text-label font-semibold">
-            <span className="mr-1 text-muted-foreground">{RESEARCH_COPY.topProjectLabel}</span>
-            {project.title}
-          </span>
-          <Badge variant="outline" className="shrink-0">
-            {RESEARCH_COPY.topRoundLabel(Math.max(1, stats.materials))}
-          </Badge>
-        </div>
-
         <ul aria-label={RESEARCH_COPY.overviewTitle} className="flex flex-wrap items-center gap-1.5">
           {[
             { key: "modules", label: RESEARCH_COPY.statModules, value: stats.modules },
@@ -643,6 +733,7 @@ export function ResearchWorkbench({
               onView={setView}
               diffEnabled={diffEnabled}
               changedCount={changedCount}
+              filterCounts={filterCounts}
               filter={filter}
               onFilter={setFilter}
               activeDomain={activeDomain}
@@ -665,6 +756,8 @@ export function ResearchWorkbench({
               onStartEdit={(row) => setEditing({ category: row.category, entry: row.entry })}
               onGoDocsAnalysis={() => goDocsAnalysis(selected?.id ?? null)}
               refreshKnowledgeBase={knowledgeBase.refresh}
+              draftBusyMaterialId={draftBusyMaterialId}
+              onGenerateDrafts={(material) => void generateDrafts(material)}
             />
           )}
 
@@ -686,6 +779,7 @@ export function ResearchWorkbench({
               setFocusMaterialId(materialId);
               setActiveDomain("all");
             }}
+            onGenerateDrafts={(material) => void generateDrafts(material)}
           />
         </div>,
       )}
@@ -887,6 +981,7 @@ function StructuredCanvas({
   onView,
   diffEnabled,
   changedCount,
+  filterCounts,
   filter,
   onFilter,
   activeDomain,
@@ -903,12 +998,15 @@ function StructuredCanvas({
   onStartEdit,
   onGoDocsAnalysis,
   refreshKnowledgeBase,
+  draftBusyMaterialId,
+  onGenerateDrafts,
 }: {
   catalog: ProjectKnowledgeBase;
   view: CanvasView;
   onView: (view: CanvasView) => void;
   diffEnabled: boolean;
   changedCount: number;
+  filterCounts: Record<ChangeFilter, number>;
   filter: ChangeFilter;
   onFilter: (filter: ChangeFilter) => void;
   activeDomain: ResearchDomainKey | "all";
@@ -925,6 +1023,8 @@ function StructuredCanvas({
   onStartEdit: (row: CanvasEntry) => void;
   onGoDocsAnalysis: () => void;
   refreshKnowledgeBase: () => void;
+  draftBusyMaterialId: string | null;
+  onGenerateDrafts: (material: DraftMaterialInput) => void;
 }) {
   const domainTitle = focusMaterial
     ? RESEARCH_COPY.canvasVerify(focusMaterial.name || focusMaterial.materialId)
@@ -939,6 +1039,7 @@ function StructuredCanvas({
     { key: "conflict", label: RESEARCH_COPY.filterConflict },
     { key: "locked", label: RESEARCH_COPY.filterLocked },
   ];
+  const filterLabel = (label: string, count: number) => `${label}（${count}）`;
 
   return (
     <section aria-label={RESEARCH_COPY.overviewTitle} className="flex min-w-0 flex-col gap-3">
@@ -976,6 +1077,7 @@ function StructuredCanvas({
               key={item.key}
               type="button"
               data-filter={item.key}
+              aria-label={filterLabel(item.label, filterCounts[item.key])}
               aria-pressed={filter === item.key}
               onClick={() => onFilter(item.key)}
               className={cn(
@@ -985,6 +1087,7 @@ function StructuredCanvas({
               )}
             >
               {item.label}
+              <span className="ml-1 tabular-nums opacity-70">{filterCounts[item.key]}</span>
             </button>
           ))}
         </div>
@@ -999,7 +1102,13 @@ function StructuredCanvas({
       ) : (
         <div className="grid gap-3">
           {focusMaterial ? (
-            <MaterialDetail catalog={catalog} material={focusMaterial} refreshKnowledgeBase={refreshKnowledgeBase} />
+            <MaterialDetail
+              catalog={catalog}
+              material={focusMaterial}
+              refreshKnowledgeBase={refreshKnowledgeBase}
+              draftBusyMaterialId={draftBusyMaterialId}
+              onGenerateDrafts={onGenerateDrafts}
+            />
           ) : null}
           {groups.map((group) => {
             const isCollapsed = collapsed[group.key] ?? false;
@@ -1175,7 +1284,7 @@ function KnowledgeCard({
 
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
         {entry.source ? <span className="break-words">{`${RESEARCH_COPY.knowledgeSourcePrefix}${entry.source}`}</span> : null}
-        <span>{RESEARCH_COPY.evidenceRelated(evidenceCount).replace(/（.*/, `（${evidenceCount} 份证据）`)}</span>
+        <span>{RESEARCH_COPY.cardEvidenceCount(evidenceCount)}</span>
       </div>
 
       {conflict ? (
@@ -1300,6 +1409,7 @@ function EvidencePanel({
   onFillGap,
   refreshKnowledgeBase,
   onMaterialCreated,
+  onGenerateDrafts,
 }: {
   wsId: string;
   projectId: string;
@@ -1312,6 +1422,7 @@ function EvidencePanel({
   onFillGap: (entry: KnowledgeBaseEntry) => void;
   refreshKnowledgeBase: () => void;
   onMaterialCreated: (materialId: string) => void;
+  onGenerateDrafts: (material: DraftMaterialInput) => void;
 }) {
   const evidence = selectedRow ? evidenceForEntry(catalog, selectedRow.entry) : [];
   const capsules = evidence.length > 0 ? evidence : focusMaterial ? [focusMaterial] : [];
@@ -1335,7 +1446,7 @@ function EvidencePanel({
         ) : (
           <>
             <div className="flex flex-wrap gap-1.5">
-              {capsules.map((material, index) => (
+              {capsules.map((material) => (
                 <button
                   key={material.docId ?? material.materialId}
                   type="button"
@@ -1349,7 +1460,7 @@ function EvidencePanel({
                   )}
                 >
                   <MaterialTypeIcon type={material.materialType} />
-                  {evidenceCapsuleLabel(material, index)}
+                  <span className="max-w-40 truncate">{material.name || material.materialId}</span>
                 </button>
               ))}
             </div>
@@ -1404,18 +1515,10 @@ function EvidencePanel({
         catalog={catalog}
         refreshKnowledgeBase={refreshKnowledgeBase}
         onMaterialCreated={onMaterialCreated}
+        onGenerateDrafts={onGenerateDrafts}
       />
     </aside>
   );
-}
-
-function evidenceCapsuleLabel(material: KnowledgeBaseMaterial, index: number): string {
-  if (/音频|录音|音视频|m4a|mp3/i.test(material.materialType)) {
-    return RESEARCH_COPY.evidenceCapsuleAudio(index === 0 ? "14:35" : "08:12");
-  }
-  if (/PDF|制度/i.test(material.materialType)) return RESEARCH_COPY.evidenceCapsulePdf(`第${index + 4}页`);
-  if (/图片|截图|照片|jpg|png/i.test(material.materialType)) return RESEARCH_COPY.evidenceCapsuleImage(`区域${index + 1}`);
-  return RESEARCH_COPY.evidenceCapsuleNote;
 }
 
 function EvidencePreview({ docId, catalog }: { docId: string; catalog: ProjectKnowledgeBase }) {
@@ -1426,13 +1529,6 @@ function EvidencePreview({ docId, catalog }: { docId: string; catalog: ProjectKn
   });
   const material = catalog.materials.find((item) => item.docId === docId) ?? null;
   const type = material?.materialType ?? "";
-  const placeholder = /音频|录音|音视频|m4a|mp3/i.test(type)
-    ? RESEARCH_COPY.evidencePreviewAudio
-    : /PDF|制度/i.test(type)
-      ? RESEARCH_COPY.evidencePreviewPdf
-      : /图片|截图|照片|jpg|png/i.test(type)
-        ? RESEARCH_COPY.evidencePreviewImage
-        : RESEARCH_COPY.evidencePreviewNote;
   const body = material?.searchableText ?? query.data?.content ?? "";
   const attachments = query.data ? parseMaterialAttachments(query.data.content) : [];
   return (
@@ -1441,16 +1537,17 @@ function EvidencePreview({ docId, catalog }: { docId: string; catalog: ProjectKn
         <MaterialTypeIcon type={type} />
         <span className="min-w-0 flex-1 truncate font-medium text-foreground">{material?.name || material?.materialId || docId}</span>
       </div>
-      <p className="text-caption text-muted-foreground">{placeholder}</p>
       {query.isLoading ? (
         <p role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
           <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
           {RESEARCH_COPY.loadingKnowledgeBase}
         </p>
       ) : null}
-      <p className="whitespace-pre-wrap break-words rounded-md bg-background px-2 py-1.5 text-caption">
-        {body || RESEARCH_COPY.evidenceTranscriptPlaceholder}
-      </p>
+      {body ? (
+        <p className="whitespace-pre-wrap break-words rounded-md bg-background px-2 py-1.5 text-caption">{body}</p>
+      ) : attachments.length === 0 ? (
+        <p className="text-caption text-muted-foreground">{RESEARCH_COPY.evidenceBodyEmpty}</p>
+      ) : null}
       {attachments.length > 0 ? (
         <ul className="grid gap-1">
           {attachments.map((attachment) => (
@@ -1602,12 +1699,14 @@ function DropBox({
   catalog,
   refreshKnowledgeBase,
   onMaterialCreated,
+  onGenerateDrafts,
 }: {
   wsId: string;
   projectId: string;
   catalog: ProjectKnowledgeBase;
   refreshKnowledgeBase: () => void;
   onMaterialCreated: (materialId: string) => void;
+  onGenerateDrafts: (material: DraftMaterialInput) => void;
 }) {
   const createDoc = useCreateDoc();
   const [note, setNote] = useState("");
@@ -1634,6 +1733,7 @@ function DropBox({
     setDone(null);
     try {
       const materialId = nextMaterialId(catalog.materials);
+      const searchableText = note.trim();
       const name = file?.name ? file.name.replace(/\.[^.]+$/, "") : RESEARCH_COPY.navMaterialUntitled;
       const materialType = file ? materialTypeForFile(file.name) : "访谈纪要";
       let content = renderMaterialDoc({
@@ -1644,7 +1744,7 @@ function DropBox({
         collectedAt: todayISO(),
         relatedRequirements: [],
         status: "待处理",
-        searchableText: note.trim(),
+        searchableText,
       });
       if (file) {
         const attachment = await api.uploadFile(file);
@@ -1661,6 +1761,9 @@ function DropBox({
       setDone(RESEARCH_COPY.dropDone(materialId));
       refreshKnowledgeBase();
       onMaterialCreated(materialId);
+      if (searchableText) {
+        onGenerateDrafts({ materialId, searchableText, relatedRequirements: [] });
+      }
     } catch (failure) {
       setError(`${RESEARCH_COPY.dropFailed}${errorText(failure)}`);
     } finally {
@@ -1721,10 +1824,14 @@ function MaterialDetail({
   catalog,
   material,
   refreshKnowledgeBase,
+  draftBusyMaterialId,
+  onGenerateDrafts,
 }: {
   catalog: ProjectKnowledgeBase;
   material: KnowledgeBaseMaterial;
   refreshKnowledgeBase: () => void;
+  draftBusyMaterialId: string | null;
+  onGenerateDrafts: (material: DraftMaterialInput) => void;
 }) {
   const updateDoc = useUpdateDoc();
   const docId = material.docId;
@@ -1745,6 +1852,7 @@ function MaterialDetail({
     () => knowledgeLinkedToMaterial(catalog, material.materialId),
     [catalog, material.materialId],
   );
+  const draftBusy = draftBusyMaterialId === material.materialId;
   const attachments = parseMaterialAttachments(docQuery.data?.content ?? "");
 
   const saveBody = async () => {
@@ -1801,13 +1909,26 @@ function MaterialDetail({
         <p className="mt-1 break-words text-caption text-muted-foreground">{RESEARCH_COPY.canvasVerify(material.name || material.materialId)}</p>
       </div>
       <section className="grid gap-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-label font-semibold">{RESEARCH_COPY.materialBodyTitle}</h4>
-          {!editing ? (
-            <Button type="button" size="xs" variant="outline" disabled={!docId} onClick={() => { setBodyText(material.searchableText); setSaveError(null); setEditing(true); }}>
-              {RESEARCH_COPY.materialEditBody}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={!docId || draftBusyMaterialId !== null || !material.searchableText.trim()}
+              aria-busy={draftBusy}
+              onClick={() => onGenerateDrafts(material)}
+            >
+              {draftBusy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
+              {draftBusy ? RESEARCH_COPY.materialGeneratingDrafts : RESEARCH_COPY.materialGenerateDrafts}
             </Button>
-          ) : null}
+            {!editing ? (
+              <Button type="button" size="xs" variant="outline" disabled={!docId} onClick={() => { setBodyText(material.searchableText); setSaveError(null); setEditing(true); }}>
+                {RESEARCH_COPY.materialEditBody}
+              </Button>
+            ) : null}
+          </div>
         </div>
         {editing ? (
           <div className="grid gap-2">
@@ -1821,6 +1942,7 @@ function MaterialDetail({
         ) : (
           <p className="whitespace-pre-wrap break-words rounded-lg border bg-background px-3 py-2 text-label">{material.searchableText || RESEARCH_COPY.materialBodyEmpty}</p>
         )}
+        <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialDraftHint}</p>
       </section>
       <section aria-label={RESEARCH_COPY.materialAttachmentsTitle} className="grid gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">

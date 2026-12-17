@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => {
     comments: new Map<string, { id: string; docId: string; content: string }[]>(),
     catalog: null as Record<string, unknown> | null,
     assistantReply: { available: true, reply: "客户希望支持导出（MAT-001）。" } as Record<string, unknown>,
+    draftsReply: { available: true, entries: [] } as Record<string, unknown>,
     request: vi.fn(),
     getDoc: vi.fn(),
     updateDoc: vi.fn(),
@@ -318,6 +319,7 @@ function resetFixtures() {
   ]);
   mocks.catalog = catalogFixture();
   mocks.assistantReply = { available: true, reply: "客户希望支持导出（MAT-001）。" };
+  mocks.draftsReply = { available: true, entries: [] };
 
   mocks.request.mockImplementation(async (path: string, init?: { method?: string }) => {
     if (path.endsWith("/knowledge-base")) {
@@ -327,6 +329,7 @@ function resetFixtures() {
       return mocks.catalog;
     }
     if (path === "/api/workbench/assistant") return mocks.assistantReply;
+    if (path === "/api/workbench/knowledge-drafts") return mocks.draftsReply;
     throw new Error(`unexpected request ${path}`);
   });
   mocks.getDoc.mockImplementation(async (id: string) => {
@@ -496,9 +499,87 @@ describe("ResearchWorkbench material verification and intake", () => {
     expect(attachmentSave.content).toContain("- [补充附件.png](https://files/补充附件.png)");
   });
 
+  it("extracts pending knowledge drafts from a material and cites the material id", async () => {
+    mocks.draftsReply = {
+      available: true,
+      entries: [
+        { category: "business_rule", title: "导出规则", content: "客户希望支持导出。", source: "MAT-001" },
+        { category: "open_question", title: "导出格式", content: "导出格式待确认。", source: "MAT-001" },
+      ],
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+
+    const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }));
+
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/knowledge-drafts", {
+        method: "POST",
+        body: JSON.stringify({ projectId: "p1", materialId: "MAT-001" }),
+      }),
+    );
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(2));
+
+    const saves = mocks.updateDoc.mock.calls.map(
+      (call) => call[0] as { id: string; content: string; baseRevision: number; message: string },
+    );
+    const ruleSave = saves.find((save) => save.id === "doc-br")!;
+    expect(ruleSave.baseRevision).toBe(4);
+    expect(ruleSave.message).toContain("MAT-001");
+    expect(ruleSave.content).toContain("### BR-002 导出规则");
+    expect(ruleSave.content).toContain("- 内容：客户希望支持导出。");
+    expect(ruleSave.content).toContain("- 来源：MAT-001");
+    expect(ruleSave.content).toContain("- 关联需求：MULT-101");
+    expect(ruleSave.content).toContain("- 状态：待确认");
+
+    const questionSave = saves.find((save) => save.id === "doc-oq")!;
+    expect(questionSave.content).toContain("### OQ-002 导出格式");
+    expect(questionSave.content).toContain("- 来源：MAT-001");
+    expect(questionSave.content).toContain("- 状态：待确认");
+    expect(await screen.findByText(RESEARCH_COPY.draftSaved(2, "MAT-001"))).toBeTruthy();
+  });
+
+  it("reports an unavailable draft assistant without writing knowledge entries", async () => {
+    mocks.draftsReply = { available: false, reason: "服务端未配置模型，助手不可用" };
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+
+    const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }));
+
+    expect(
+      await screen.findByText(`${RESEARCH_COPY.draftUnavailable}服务端未配置模型，助手不可用`),
+    ).toBeTruthy();
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+  });
+
 });
 
 describe("ResearchWorkbench structured canvas", () => {
+  it("shows per-status filter counts that stay stable when a filter is selected", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    // Scoped set: BR-001 (locked) + OQ-001 (conflict).
+    const countOf = (key: string) =>
+      (document.querySelector(`[data-filter="${key}"]`) as HTMLElement).textContent ?? "";
+    expect(countOf("all")).toContain("2");
+    expect(countOf("locked")).toContain("1");
+    expect(countOf("conflict")).toContain("1");
+    expect(countOf("added")).toContain("0");
+
+    fireEvent.click(document.querySelector('[data-filter="conflict"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-entry="OQ-001"]')).toBeTruthy());
+    expect(document.querySelector('[data-entry="BR-001"]')).toBeNull();
+    // Counts still describe the full scoped set, not just the filtered rows.
+    expect(countOf("all")).toContain("2");
+    expect(countOf("locked")).toContain("1");
+  });
+
   it("jumps an open question to the docs analysis entry for the selected candidate", async () => {
     renderWorkbench();
     await waitForCatalog();
@@ -608,6 +689,41 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     expect(created.content).toContain("- 来源：随手记");
     expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
     expect(await screen.findByText("已归档 MAT-002，画布已刷新。")).toBeTruthy();
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/knowledge-drafts", {
+        method: "POST",
+        body: JSON.stringify({ projectId: "p1", materialId: "MAT-002" }),
+      }),
+    );
+    expect(await screen.findByText(RESEARCH_COPY.draftEmpty)).toBeTruthy();
+  });
+
+  it("auto-generates pending knowledge drafts after a pasted note is archived", async () => {
+    mocks.draftsReply = {
+      available: true,
+      entries: [
+        { category: "business_rule", title: "每周补货", content: "门店每周一补货。", source: "MAT-002" },
+      ],
+    };
+    renderWorkbench();
+    await waitForCatalog();
+
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/knowledge-drafts", {
+        method: "POST",
+        body: JSON.stringify({ projectId: "p1", materialId: "MAT-002" }),
+      }),
+    );
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    const saved = mocks.updateDoc.mock.calls[0]![0] as { id: string; content: string };
+    expect(saved.id).toBe("doc-br");
+    expect(saved.content).toContain("### BR-002 每周补货");
+    expect(saved.content).toContain("- 来源：MAT-002");
+    expect(saved.content).toContain("- 状态：待确认");
   });
 });
 

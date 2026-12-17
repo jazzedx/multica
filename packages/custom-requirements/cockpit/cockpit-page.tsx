@@ -167,9 +167,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
       <PageHeader className="bg-background">
-        <h1 className="min-w-0 shrink-0 truncate text-title-sm font-semibold">
-          {COCKPIT_COPY.title}
-        </h1>
+        <h1 className="sr-only">{COCKPIT_COPY.title}</h1>
         <div
           role="group"
           aria-label={COCKPIT_COPY.workbenchSwitcherLabel}
@@ -214,34 +212,30 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
             ))}
           </select>
         </label>
-        <label className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
-          <span className="sr-only">{COCKPIT_COPY.requirementSelectorLabel}</span>
-          <select
-            aria-label={COCKPIT_COPY.requirementSelectorLabel}
-            value={
-              selected && sliceRows.some((row) => row.id === selected.id) ? selected.id : ""
-            }
-            disabled={!selectedProject || requirementsState.isLoading || sliceRows.length === 0}
-            onChange={(event) => selectRequirement(event.target.value)}
-            className="h-8 max-w-52 min-w-0 truncate rounded-md border bg-background px-2 text-label text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-          >
-            <option value="" disabled>
-              {!selectedProject
-                ? COCKPIT_COPY.requirementSelectorDisabledHint
-                : sliceRows.length === 0
-                  ? COCKPIT_COPY.requirementSelectorEmptyHint
-                  : COCKPIT_COPY.requirementPlaceholder}
-            </option>
-            {sliceRows.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.id} {row.title}
+        {sliceRows.length > 0 ? (
+          <label className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+            <span className="sr-only">{COCKPIT_COPY.requirementSelectorLabel}</span>
+            <select
+              aria-label={COCKPIT_COPY.requirementSelectorLabel}
+              value={selected && sliceRows.some((row) => row.id === selected.id) ? selected.id : ""}
+              disabled={requirementsState.isLoading}
+              onChange={(event) => selectRequirement(event.target.value)}
+              className="h-8 max-w-52 min-w-0 truncate rounded-md border bg-background px-2 text-label text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+            >
+              <option value="" disabled>
+                {COCKPIT_COPY.requirementPlaceholder}
               </option>
-            ))}
-          </select>
-        </label>
+              {sliceRows.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.id} {row.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
       </PageHeader>
 
-      <FiveStageTrack track={track} />
+      {track.some((stage) => stage.count > 0) ? <FiveStageTrack track={track} /> : null}
 
       {projectState.status !== "ready" ? (
         <ProjectStatePanel

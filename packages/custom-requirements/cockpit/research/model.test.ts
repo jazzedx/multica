@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   RESEARCH_DOMAINS,
+  allocateDraftEntries,
   appendMaterialAttachment,
   assistantTraceComment,
   buildConfirmationMarkdown,
@@ -22,12 +23,14 @@ import {
   openQuestions,
   parseFlowSteps,
   parseKnowledgeBase,
+  parseKnowledgeDraftReply,
   parseMaterialAttachments,
   parseRuleTriple,
   renderKnowledgeEntry,
   renderMaterialDoc,
   replaceMaterialSearchableText,
   researchEntryChangeKind,
+  researchFilterCounts,
   researchStats,
   splitIdField,
   upsertKnowledgeEntry,
@@ -411,6 +414,24 @@ describe("research workbench presentation helpers", () => {
     expect(researchEntryChangeKind(baseEntry)).toBe("added");
   });
 
+  it("counts change filters over a visible entry set", () => {
+    const entries = [
+      baseEntry, // added
+      { ...baseEntry, id: "BR-101", sourceMaterialIds: ["MAT-001", "MAT-002"] }, // revised
+      { ...baseEntry, id: "OQ-100" }, // conflict (open question)
+      { ...baseEntry, id: "BR-102", status: "已确认" }, // locked
+      { ...baseEntry, id: "BR-103", status: "已废弃" }, // stable
+    ];
+    expect(researchFilterCounts(entries)).toEqual({
+      all: 5,
+      added: 1,
+      revised: 1,
+      conflict: 1,
+      locked: 1,
+    });
+    expect(researchFilterCounts([])).toEqual({ all: 0, added: 0, revised: 0, conflict: 0, locked: 0 });
+  });
+
   it("classifies constraint cards from prose", () => {
     expect(constraintMeta("必须支持审计留痕")).toEqual({ category: "合规", impact: "高" });
     expect(constraintMeta("接口响应应控制在 200ms")).toEqual({ category: "接口", impact: "中" });
@@ -434,5 +455,81 @@ describe("research workbench presentation helpers", () => {
     expect(lockedOnly).not.toContain("OQ-001");
 
     expect(buildConfirmationMarkdown(null)).toBe("");
+  });
+});
+
+describe("knowledge draft extraction helpers", () => {
+  const catalog = parseKnowledgeBase(RAW_CATALOG)!;
+
+  it("parses available and unavailable draft replies defensively", () => {
+    expect(
+      parseKnowledgeDraftReply({
+        available: true,
+        entries: [
+          { category: "business_rule", title: " 退款时限 ", content: " 7 天内 ", source: "MAT-001" },
+          { category: "unknown", title: "忽略", content: "x" },
+          { category: "open_question", title: "", content: "x" },
+        ],
+      }),
+    ).toEqual({
+      available: true,
+      entries: [{ category: "business_rule", title: "退款时限", content: "7 天内", source: "MAT-001" }],
+    });
+    expect(parseKnowledgeDraftReply({ available: true, entries: [] })).toEqual({
+      available: true,
+      entries: [],
+    });
+    expect(parseKnowledgeDraftReply({ available: false, reason: "未配置模型" })).toEqual({
+      available: false,
+      reason: "未配置模型",
+    });
+    expect(parseKnowledgeDraftReply({ available: false })).toEqual({
+      available: false,
+      reason: "知识草稿助手暂时不可用",
+    });
+    expect(parseKnowledgeDraftReply(null)).toBeNull();
+    expect(parseKnowledgeDraftReply({ entries: [] })).toBeNull();
+  });
+
+  it("allocates stable ids, dedupes titles and cites the material", () => {
+    const material = {
+      materialId: "MAT-001",
+      searchableText: "客户希望支持导出。",
+      relatedRequirements: ["MULT-1"],
+    };
+    const allocated = allocateDraftEntries(catalog, material, [
+      { category: "business_rule", title: "退款时限", content: "与已有条目重名", source: "" },
+      { category: "business_rule", title: "导出规则", content: "可导出 CSV", source: "" },
+      { category: "business_rule", title: "导出规则", content: "同批次重名", source: "" },
+      { category: "open_question", title: "导出格式", content: "是否仅 CSV 待确认", source: "" },
+    ]);
+
+    expect(
+      allocated.map((entry) => ({
+        categoryKey: entry.categoryKey,
+        id: entry.id,
+        title: entry.title,
+        status: entry.status,
+        source: entry.source,
+        relatedRequirements: entry.relatedRequirements,
+      })),
+    ).toEqual([
+      {
+        categoryKey: "business_rule",
+        id: "BR-002",
+        title: "导出规则",
+        status: "待确认",
+        source: "MAT-001",
+        relatedRequirements: ["MULT-1"],
+      },
+      {
+        categoryKey: "open_question",
+        id: "OQ-003",
+        title: "导出格式",
+        status: "待确认",
+        source: "MAT-001",
+        relatedRequirements: ["MULT-1"],
+      },
+    ]);
   });
 });

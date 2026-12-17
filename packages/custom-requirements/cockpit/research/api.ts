@@ -1,6 +1,11 @@
 import { api } from "@multica/core/api";
 import { parseAssistantReply, type AssistantReply } from "../../collab/assistant";
-import { parseKnowledgeBase, type ProjectKnowledgeBase } from "./model";
+import {
+  parseKnowledgeBase,
+  parseKnowledgeDraftReply,
+  type KnowledgeDraftReply,
+  type ProjectKnowledgeBase,
+} from "./model";
 
 /**
  * The project knowledge-base REST endpoints and the project-scoped research
@@ -26,6 +31,7 @@ export async function ensureProjectKnowledgeBase(projectId: string): Promise<Pro
 }
 
 export const RESEARCH_ASSISTANT_ENDPOINT = "/api/workbench/assistant";
+export const KNOWLEDGE_DRAFTS_ENDPOINT = "/api/workbench/knowledge-drafts";
 
 export type ResearchAssistantZone = "research.materials" | "research.knowledge";
 
@@ -47,4 +53,20 @@ export async function askResearchAssistant(input: {
     }),
   });
   return parseResearchAssistantReply(raw);
+}
+
+export async function extractKnowledgeDrafts(input: {
+  projectId: string;
+  materialId: string;
+}): Promise<KnowledgeDraftReply> {
+  const raw = await api.request(KNOWLEDGE_DRAFTS_ENDPOINT, {
+    method: "POST",
+    body: JSON.stringify({
+      projectId: input.projectId,
+      materialId: input.materialId,
+    }),
+  });
+  const reply = parseKnowledgeDraftReply(raw);
+  if (!reply) throw new Error("知识草稿返回内容无法识别");
+  return reply;
 }

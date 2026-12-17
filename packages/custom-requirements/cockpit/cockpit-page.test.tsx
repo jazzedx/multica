@@ -574,6 +574,8 @@ describe("CockpitPage workbench shell", () => {
     renderPage("research");
     expect(await screen.findByTestId("research-workbench")).toBeTruthy();
     expect(mocks.researchProps?.candidates).toEqual([]);
+    expect(screen.queryByRole("region", { name: "五阶段进度" })).toBeNull();
+    expect(screen.queryByLabelText("需求选择器")).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
     cleanup();
 

@@ -303,7 +303,7 @@ Seams in upstream files:
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/cmd/server/router.go` | one route line: `POST /api/workbench/assistant` in the auth-only group, guarded by `RequireHumanActor`; membership is checked inside the endpoint so a non-member gets 403 rather than the workspace middleware's 404 | Low. Registry shape; no generic LLM passthrough. |
+| `server/cmd/server/router.go` | route lines: `POST /api/workbench/assistant` and `POST /api/workbench/knowledge-drafts` in the auth-only group, guarded by `RequireHumanActor`; membership is checked inside the endpoint so a non-member gets 403 rather than the workspace middleware's 404 | Low. Registry shape; no generic LLM passthrough. |
 | `server/internal/handler/workbench_assistant.go` | thin handler resolving user/workspace and calling `workbench.Endpoint{Store: h.Queries, Model: h.LLM, ProjectGuard: h.requireProjectVisible(...)}.Reply` | Low. Adapter only; no logic. |
 | `server/pkg/llm/client.go` | package doc consumer list adds the workbench assistant | None. Comment only. |
 | `server/pkg/llm/outbound_contract_test.go` | comment wording covers private workbench context | None. Test only. |
@@ -311,6 +311,31 @@ Seams in upstream files:
 
 No other upstream seam was added; everything else lives in
 `packages/custom-requirements/collab` and `server/internal/custom/workbench`.
+
+### Material -> knowledge draft extraction (MULT-93 follow-up, same workbench package)
+
+`POST /api/workbench/knowledge-drafts` complements the research assistant: a
+caller names `{projectId, materialId}` and the endpoint reads only that
+material's `可检索文本` plus the existing knowledge entries (bounded, for
+deduplication), then asks the server-configured model for candidate
+`{category, title, content}` entries. The system prompt, model and token
+budget stay fixed server-side; the response is
+`{available:true, entries:[{category,title,content,source}]}` with `source`
+always overwritten to the material's `MAT-NNN` id, or `{available:false,
+reason}` with 200 when the model is unconfigured/fails/unparsable. Drafts are
+never written by the server: `packages/custom-requirements/cockpit/research`
+allocates stable category-prefixed ids from the fresh catalog, skips titles
+already present, and saves the entries as `待确认` through the normal doc API;
+a person still edits or locks them to `已确认`. Material detail exposes a
+「生成知识草稿」 button and a pasted drop-box note triggers the same extraction
+after the material doc is created (files without searchable text wait for
+manual transcription). Tests live in `server/internal/custom/workbench/drafts_test.go`.
+
+Additional upstream seam for this endpoint:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/workbench_drafts.go` | thin handler resolving user/workspace and calling `workbench.Endpoint{...}.ExtractDrafts`; the route line is the second `RequireHumanActor` route in `router.go` already noted above | Low. Adapter only; no logic. |
 
 ## server/internal/custom/stationflow (CUST-7, nine-station pipeline)
 
