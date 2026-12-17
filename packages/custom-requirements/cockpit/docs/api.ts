@@ -1,0 +1,111 @@
+import { api } from "@multica/core/api";
+import { parseDocsCatalog, type DocsCatalog } from "./model";
+
+/**
+ * The project knowledge-base REST endpoints and the requirement gate decision
+ * call used by the docs workbench. Responses are validated before the UI
+ * consumes them.
+ */
+
+const KNOWLEDGE_BASE_PATH = (projectId: string) =>
+  `/api/projects/${encodeURIComponent(projectId)}/knowledge-base`;
+
+export async function fetchProjectKnowledgeBase(projectId: string): Promise<DocsCatalog> {
+  const raw = await api.request(KNOWLEDGE_BASE_PATH(projectId));
+  const catalog = parseDocsCatalog(raw);
+  if (!catalog) throw new Error("项目知识库返回内容无法识别");
+  return catalog;
+}
+
+export async function ensureProjectKnowledgeBase(projectId: string): Promise<DocsCatalog> {
+  const raw = await api.request(KNOWLEDGE_BASE_PATH(projectId), { method: "POST" });
+  const catalog = parseDocsCatalog(raw);
+  if (!catalog) throw new Error("项目知识库初始化返回内容无法识别");
+  return catalog;
+}
+
+export interface RequirementGateRequest {
+  issueId: string;
+  gateId: string;
+  note?: string;
+  architectureChanged?: boolean;
+}
+
+export interface RecordedGateDocument {
+  kind: string;
+  docId: string;
+  title: string;
+  revision: number;
+}
+
+export interface RequirementGateResult {
+  issueId: string;
+  gateId: string;
+  gateTitle: string;
+  approvedGates: string[];
+  recordedDocuments: RecordedGateDocument[];
+  comment: string;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+export function parseGateResult(raw: unknown): RequirementGateResult {
+  const record = asRecord(raw);
+  if (!record) throw new Error("门禁返回内容无法识别");
+  const recorded = Array.isArray(record.recordedDocuments)
+    ? record.recordedDocuments.flatMap((entry) => {
+        const item = asRecord(entry);
+        if (!item) return [];
+        const docId = typeof item.docId === "string" ? item.docId : "";
+        if (!docId) return [];
+        return [
+          {
+            kind: typeof item.kind === "string" ? item.kind : "",
+            docId,
+            title: typeof item.title === "string" ? item.title : "",
+            revision: typeof item.revision === "number" ? item.revision : 0,
+          },
+        ];
+      })
+    : [];
+  return {
+    issueId: typeof record.issueId === "string" ? record.issueId : "",
+    gateId: typeof record.gateId === "string" ? record.gateId : "",
+    gateTitle: typeof record.gateTitle === "string" ? record.gateTitle : "",
+    approvedGates: Array.isArray(record.approvedGates)
+      ? record.approvedGates.filter((entry): entry is string => typeof entry === "string")
+      : [],
+    recordedDocuments: recorded,
+    comment: typeof record.comment === "string" ? record.comment : "",
+  };
+}
+
+/** Reads the structured `problems` a blocked gate decision returns (HTTP 409). */
+export function gateProblemsFromError(error: unknown): string[] {
+  const body = asRecord((error as { body?: unknown } | null)?.body);
+  const problems = body?.problems;
+  if (Array.isArray(problems)) {
+    return problems.filter((entry): entry is string => typeof entry === "string" && entry.trim() !== "");
+  }
+  const message = error instanceof Error ? error.message : "";
+  return message ? [message] : [];
+}
+
+export async function submitRequirementGate(
+  input: RequirementGateRequest,
+): Promise<RequirementGateResult> {
+  const raw = await api.request("/api/requirements/gate", {
+    method: "POST",
+    body: JSON.stringify({
+      issueId: input.issueId,
+      gateId: input.gateId,
+      ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+      ...(input.architectureChanged ? { architectureChanged: true } : {}),
+    }),
+  });
+  return parseGateResult(raw);
+}

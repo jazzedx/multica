@@ -33,6 +33,17 @@ interface RetroProps {
   prd: { id: string; title: string; content: string } | null;
 }
 
+interface DocsProps {
+  wsId: string;
+  project: Project;
+  requirements: readonly Requirement[];
+  selected: Requirement | null;
+  prd: { id: string; title: string; content: string } | null;
+  onSelectRequirement: (requirementId: string) => void;
+  onChanged: () => void;
+  onOpenWorkbench: (href: string | undefined) => void;
+}
+
 const mocks = vi.hoisted(() => ({
   projects: [] as readonly Project[],
   requirements: [] as readonly Requirement[],
@@ -54,6 +65,7 @@ const mocks = vi.hoisted(() => ({
   workspaceProps: null as WorkspaceProps | null,
   detailProps: null as DetailProps | null,
   retroProps: null as RetroProps | null,
+  docsProps: null as DocsProps | null,
   requirementContext: {
     id: "REQ-0241",
     issueId: "issue-uuid-1",
@@ -170,6 +182,28 @@ vi.mock("./retro-archive", () => ({
   RetroArchivePanel: (props: RetroProps) => {
     mocks.retroProps = props;
     return <div data-testid="retro-archive" data-req={props.requirement.id} />;
+  },
+}));
+
+vi.mock("./docs", () => ({
+  DocsWorkbench: (props: DocsProps) => {
+    mocks.docsProps = props;
+    return (
+      <div data-testid="docs-workbench" data-req={props.selected?.id ?? ""}>
+        <button type="button" onClick={() => props.onSelectRequirement("REQ-0239")}>
+          切换需求
+        </button>
+        <button
+          type="button"
+          onClick={() => props.onOpenWorkbench("/acme/requirements/collab/issue-uuid-1")}
+        >
+          打开门禁深链
+        </button>
+        <button type="button" onClick={props.onChanged}>
+          刷新文档
+        </button>
+      </div>
+    );
   },
 }));
 
@@ -328,6 +362,7 @@ beforeEach(() => {
   mocks.workspaceProps = null;
   mocks.detailProps = null;
   mocks.retroProps = null;
+  mocks.docsProps = null;
   mocks.prd = { id: "doc-1", title: "已读同步 PRD", content: "# PRD" };
 });
 
@@ -393,16 +428,21 @@ describe("CockpitPage workbench shell", () => {
     renderPage("docs");
 
     const docs = await screen.findByRole("region", { name: "文档工作台" });
-    expect(docs.querySelectorAll("[data-requirement]")).toHaveLength(2);
-    expect(within(docs).getByText("待分析")).toBeTruthy();
-    expect(within(docs).getByText("分析中")).toBeTruthy();
-    expect(docs.querySelector('[data-requirement="REQ-0235"]')).toBeNull();
+    expect(await within(docs).findByTestId("docs-workbench")).toBeTruthy();
+    expect(mocks.docsProps?.project.id).toBe("p1");
+    expect(mocks.docsProps?.requirements.map((row) => row.id)).toEqual(["REQ-0241", "REQ-0239"]);
+    expect(mocks.docsProps?.selected?.id).toBe("REQ-0241");
+    expect(mocks.docsProps?.prd?.id).toBe("doc-1");
+    expect(docs.querySelectorAll("[data-requirement]")).toHaveLength(0);
     expect((screen.getByLabelText("需求选择器") as HTMLSelectElement).options).toHaveLength(3);
-    expect(mocks.detailProps?.workbench).toBe("docs");
-    expect(mocks.detailProps?.requirement.id).toBe("REQ-0241");
+    expect(mocks.detailProps).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "切换研发" }));
-    expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/dev?project=p1&req=REQ-0241");
+    fireEvent.click(screen.getByRole("button", { name: "切换需求" }));
+    expect(mocks.replace).toHaveBeenCalledWith("/acme/cockpit/docs?project=p1&req=REQ-0239");
+    fireEvent.click(screen.getByRole("button", { name: "打开门禁深链" }));
+    expect(mocks.push).toHaveBeenCalledWith("/acme/requirements/collab/issue-uuid-1");
+    fireEvent.click(screen.getByRole("button", { name: "刷新文档" }));
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
     cleanup();
 
     mocks.search = "?project=p1&req=REQ-0235";
@@ -475,7 +515,9 @@ describe("CockpitPage workbench shell", () => {
     cleanup();
 
     renderPage("docs");
-    expect(await screen.findByText(COCKPIT_COPY.docsEmptyTitle)).toBeTruthy();
+    expect(await screen.findByTestId("docs-workbench")).toBeTruthy();
+    expect(mocks.docsProps?.requirements).toEqual([]);
+    expect(screen.queryByText(COCKPIT_COPY.docsEmptyTitle)).toBeNull();
     cleanup();
 
     renderPage("dev");

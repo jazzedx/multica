@@ -1,0 +1,1062 @@
+"use client";
+
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@multica/core/api";
+import { useCreateDoc, useUpdateDoc } from "@multica/core/docs";
+import { issueTimelineOptions, useCreateComment, useUpdateIssue } from "@multica/core/issues";
+import type { IssueStatus, Project } from "@multica/core/types";
+import { AlertCircle, Check, FileText, LoaderCircle } from "@multica/ui/icons";
+import { Badge } from "@multica/ui/components/ui/badge";
+import { Button } from "@multica/ui/components/ui/button";
+import { Textarea } from "@multica/ui/components/ui/textarea";
+import { cn } from "@multica/ui/lib/utils";
+import { parseSpecItems } from "../../collab/analysis-brief";
+import { readRootMarkers } from "../../dispatch/markers";
+import {
+  ANALYSIS_GATE_SEQUENCE,
+  ANALYSIS_GATE_TITLES,
+  analysisArtifacts,
+  nextAnalysisGate,
+  type AnalysisGateId,
+} from "../../lifecycle";
+import type { WorkbenchRequirement } from "../workbench-model";
+import { gateProblemsFromError, submitRequirementGate } from "./api";
+import { DOCS_COPY } from "./copy";
+import {
+  ANALYSIS_ARTIFACT_CONFIGS,
+  allKnowledgeEntries,
+  analysisSourceRefs,
+  artifactConfig,
+  artifactRegistrationComment,
+  buildStageDocContent,
+  categoryDocForWriteback,
+  categoryForEntry,
+  knowledgeLinkedToRequirement,
+  mergeKnowledgeSource,
+  nextEntryIdForCategory,
+  splitIdList,
+  stageDocForRequirement,
+  stageDocsForCategory,
+  uedSlotsFromContent,
+  upsertKnowledgeEntry,
+  type AnalysisArtifactKind,
+  type DocsCatalog,
+  type DocsKnowledgeCategory,
+  type DocsKnowledgeEntry,
+  type StageDocCategory,
+} from "./model";
+import { StageDocEditor, inputClass } from "./stage-doc-editor";
+import type { RequirementPrdSource } from "../requirement-context";
+
+export interface RequirementAnalysisProps {
+  wsId: string;
+  project: Project;
+  requirement: WorkbenchRequirement;
+  catalog: DocsCatalog;
+  prd: RequirementPrdSource | null;
+  onChanged: () => void;
+  onRefreshCatalog: () => void;
+  onOpenWorkbench: (href: string | undefined) => void;
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : String(error);
+}
+
+function ReqMatrix({ content }: { content: string }) {
+  const items = useMemo(() => parseSpecItems(content), [content]);
+  if (items.length === 0) {
+    return (
+      <p className="rounded-lg border border-dashed px-3 py-2 text-caption text-muted-foreground">
+        {DOCS_COPY.prdMatrixEmpty}
+      </p>
+    );
+  }
+  return (
+    <section aria-label={DOCS_COPY.prdMatrixTitle} className="grid gap-2">
+      <h4 className="text-caption font-medium text-foreground">{DOCS_COPY.prdMatrixTitle}</h4>
+      <div className="min-w-0 overflow-x-auto rounded-lg border">
+        <table className="w-full min-w-[560px] border-collapse text-caption">
+          <thead className="bg-muted/40 text-left text-muted-foreground">
+            <tr>
+              <th className="px-2 py-1.5 font-medium">{DOCS_COPY.matrixColId}</th>
+              <th className="px-2 py-1.5 font-medium">{DOCS_COPY.matrixColTitle}</th>
+              <th className="px-2 py-1.5 font-medium">{DOCS_COPY.matrixColPriority}</th>
+              <th className="px-2 py-1.5 font-medium">{DOCS_COPY.matrixColStatus}</th>
+              <th className="px-2 py-1.5 font-medium">{DOCS_COPY.matrixColRules}</th>
+              <th className="px-2 py-1.5 font-medium">{DOCS_COPY.matrixColAcceptance}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.id} className="border-t">
+                <td className="px-2 py-1.5 font-mono text-muted-foreground">{item.id}</td>
+                <td className="px-2 py-1.5 font-medium">{item.title}</td>
+                <td className="px-2 py-1.5">{item.priority ?? "—"}</td>
+                <td className="px-2 py-1.5">
+                  <Badge variant="outline">
+                    {DOCS_COPY.specStatusLabels[item.status] ?? item.status}
+                  </Badge>
+                </td>
+                <td className="px-2 py-1.5 tabular-nums">{item.businessRules.length}</td>
+                <td className="px-2 py-1.5 tabular-nums">{item.acceptanceCriteria.length}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function UedSlotsPreview({ content }: { content: string }) {
+  const slots = useMemo(() => uedSlotsFromContent(content), [content]);
+  return (
+    <section aria-label={DOCS_COPY.uedSlotsTitle} className="grid gap-2">
+      <h4 className="text-caption font-medium text-foreground">{DOCS_COPY.uedSlotsTitle}</h4>
+      {slots.length === 0 ? (
+        <p className="rounded-lg border border-dashed px-3 py-2 text-caption text-muted-foreground">
+          {DOCS_COPY.uedSlotsEmpty}
+        </p>
+      ) : (
+        <ul className="grid gap-1.5 sm:grid-cols-2">
+          {slots.map((slot) => (
+            <li key={slot.heading} className="rounded-lg border bg-muted/20 px-3 py-2">
+              <p className="text-caption font-medium text-foreground">{slot.heading}</p>
+              {slot.items.length === 0 ? (
+                <p className="mt-1 text-caption text-muted-foreground">{DOCS_COPY.uedSlotPending}</p>
+              ) : (
+                <ul className="mt-1 list-disc pl-4 text-caption text-muted-foreground">
+                  {slot.items.map((item, index) => (
+                    <li key={`${slot.heading}-${index}`} className="break-words">
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+interface CreateStageDocFormProps {
+  project: Project;
+  requirement: WorkbenchRequirement;
+  category: StageDocCategory;
+  catalog: DocsCatalog;
+  onCreated: (docId: string) => void;
+  onCancel: () => void;
+  onRefreshCatalog: () => void;
+}
+
+function CreateStageDocForm({
+  project,
+  requirement,
+  category,
+  catalog,
+  onCreated,
+  onCancel,
+  onRefreshCatalog,
+}: CreateStageDocFormProps) {
+  const createDoc = useCreateDoc();
+  const [title, setTitle] = useState(`${requirement.id} ${category} - ${requirement.title}`);
+  const [versionNote, setVersionNote] = useState("v1");
+  const [body, setBody] = useState("");
+  const [sourceIds, setSourceIds] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const folderId = catalog.tree.folders.stages.id;
+  const entries = useMemo(() => allKnowledgeEntries(catalog), [catalog]);
+
+  const toggle = (id: string) => {
+    setSourceIds((current) =>
+      current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id],
+    );
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    if (!title.trim()) {
+      setError(DOCS_COPY.artifactTitleRequired);
+      return;
+    }
+    if (!folderId) {
+      setError(DOCS_COPY.artifactNoStagesFolder);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const content = buildStageDocContent({
+        title: title.trim(),
+        project: catalog.projectName || project.title,
+        relatedRequirements: [requirement.id],
+        category,
+        versionNote,
+        sourceKnowledgeIds: sourceIds,
+        body,
+      });
+      const created = await createDoc.mutateAsync({
+        title: title.trim(),
+        content,
+        folderId,
+        message: `创建阶段文档 ${category}`,
+      });
+      onRefreshCatalog();
+      onCreated(created.id);
+    } catch (createError) {
+      setError(`${DOCS_COPY.artifactCreateFailed}${errorText(createError)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form
+      aria-label={DOCS_COPY.artifactCreateTitle(category)}
+      onSubmit={submit}
+      className="grid gap-2 rounded-lg border bg-muted/20 p-3"
+    >
+      <div className="grid gap-1">
+        <label htmlFor="analysis-stage-doc-title" className="text-caption font-medium">
+          {DOCS_COPY.artifactTitleLabel}
+        </label>
+        <input
+          id="analysis-stage-doc-title"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          className={inputClass}
+        />
+      </div>
+      <div className="grid gap-1">
+        <label htmlFor="analysis-stage-doc-version" className="text-caption font-medium">
+          {DOCS_COPY.artifactVersionLabel}
+        </label>
+        <input
+          id="analysis-stage-doc-version"
+          value={versionNote}
+          onChange={(event) => setVersionNote(event.target.value)}
+          className={inputClass}
+        />
+      </div>
+      <div className="grid gap-1">
+        <label htmlFor="analysis-stage-doc-body" className="text-caption font-medium">
+          {DOCS_COPY.artifactBodyLabel}
+        </label>
+        <Textarea
+          id="analysis-stage-doc-body"
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
+          rows={4}
+          className="font-mono text-caption"
+        />
+      </div>
+      {entries.length > 0 ? (
+        <fieldset className="grid gap-1">
+          <legend className="text-caption font-medium">{DOCS_COPY.artifactKnowledgeLabel}</legend>
+          <div className="flex max-h-28 flex-wrap gap-2 overflow-y-auto">
+            {entries.map((entry) => (
+              <label key={entry.id} className="flex items-center gap-1 text-caption">
+                <input
+                  type="checkbox"
+                  checked={sourceIds.includes(entry.id)}
+                  onChange={() => toggle(entry.id)}
+                />
+                <span className="font-mono">{entry.id}</span>
+                <span className="max-w-32 truncate">{entry.title}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
+      {error ? (
+        <p role="alert" className="flex items-start gap-1.5 text-caption text-destructive">
+          <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">{error}</span>
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" size="sm" disabled={saving}>
+          {saving ? (
+            <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          ) : null}
+          {saving ? DOCS_COPY.artifactCreating : DOCS_COPY.artifactCreateSubmit}
+        </Button>
+        <Button type="button" size="sm" variant="outline" onClick={onCancel}>
+          {DOCS_COPY.cancel}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function ArtifactCard({
+  kind,
+  wsId,
+  project,
+  requirement,
+  catalog,
+  prd,
+  markers,
+  timelineRefetch,
+  onChanged,
+  onRefreshCatalog,
+}: {
+  kind: AnalysisArtifactKind;
+  wsId: string;
+  project: Project;
+  requirement: WorkbenchRequirement;
+  catalog: DocsCatalog;
+  prd: RequirementPrdSource | null;
+  markers: ReturnType<typeof readRootMarkers>;
+  timelineRefetch: () => Promise<unknown>;
+  onChanged: () => void;
+  onRefreshCatalog: () => void;
+}) {
+  const config = artifactConfig(kind);
+  const report = useMemo(() => analysisArtifacts(markers.artifacts), [markers.artifacts]);
+  const markerArtifact = report.current[kind];
+  const registeredDocId = markerArtifact?.docId ?? null;
+  const stageMatch = stageDocForRequirement(catalog.stageDocs, requirement.id, config.category);
+  const legacyPrd = kind === "prd" && prd?.id ? { id: prd.id, title: prd.title } : null;
+  const initialDocId = registeredDocId ?? stageMatch?.docId ?? legacyPrd?.id ?? "";
+  const [docChoice, setDocChoice] = useState<string>("");
+  const [creating, setCreating] = useState(false);
+  const [registering, setRegistering] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const createComment = useCreateComment(requirement.issueId ?? requirement.id);
+
+  useEffect(() => {
+    setDocChoice("");
+    setCreating(false);
+    setNotice(null);
+    setError(null);
+  }, [requirement.id]);
+
+  const categoryDocs = stageDocsForCategory(catalog.stageDocs, config.category);
+  const effectiveDocId = docChoice || initialDocId;
+  const stageDoc = catalog.stageDocs.find((doc) => doc.docId === effectiveDocId) ?? null;
+  const effectiveTitle =
+    stageDoc?.docTitle ??
+    (registeredDocId === effectiveDocId && markerArtifact?.title
+      ? markerArtifact.title
+      : legacyPrd && legacyPrd.id === effectiveDocId
+        ? legacyPrd.title
+        : "") ??
+    "";
+  const options = [...categoryDocs];
+  if (effectiveDocId && !options.some((doc) => doc.docId === effectiveDocId)) {
+    options.unshift({
+      docId: effectiveDocId,
+      docTitle: effectiveTitle || DOCS_COPY.artifactRegistered,
+      revision: null,
+      category: config.category,
+      project: catalog.projectName,
+      relatedRequirements: [requirement.id],
+      versionNote: "",
+      sourceKnowledgeIds: [],
+      issues: [],
+    });
+  }
+  const registered = Boolean(registeredDocId) && registeredDocId === effectiveDocId;
+
+  const register = async () => {
+    if (!effectiveDocId || registering) return;
+    setRegistering(true);
+    setNotice(null);
+    setError(null);
+    try {
+      await createComment.mutateAsync({
+        content: artifactRegistrationComment(kind, { id: effectiveDocId, title: effectiveTitle }),
+      });
+      await timelineRefetch();
+      setNotice(DOCS_COPY.artifactRegisteredNotice);
+      onChanged();
+    } catch (registerError) {
+      setError(`${DOCS_COPY.artifactRegisterFailed}${errorText(registerError)}`);
+    } finally {
+      setRegistering(false);
+    }
+  };
+
+  const renderPreview = (content: string): ReactNode => {
+    if (kind === "prd") return <ReqMatrix content={content} />;
+    if (kind === "ued") return <UedSlotsPreview content={content} />;
+    return null;
+  };
+
+  return (
+    <article
+      aria-label={config.label}
+      className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-3"
+    >
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h4 className="text-label font-semibold">{config.label}</h4>
+          <p className="mt-0.5 text-caption text-muted-foreground">{config.hint}</p>
+        </div>
+        <Badge variant={registered ? "secondary" : "outline"} className="shrink-0">
+          {registered ? DOCS_COPY.artifactRegistered : DOCS_COPY.artifactMissing}
+        </Badge>
+      </header>
+
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="text-caption text-muted-foreground">
+            {DOCS_COPY.artifactSelectLabel(config.label)}
+          </span>
+          <select
+            aria-label={DOCS_COPY.artifactSelectLabel(config.label)}
+            value={effectiveDocId}
+            onChange={(event) => {
+              setDocChoice(event.target.value);
+              setNotice(null);
+              setError(null);
+            }}
+            className={inputClass}
+          >
+            {options.length === 0 ? (
+              <option value="">{DOCS_COPY.artifactNoOptions}</option>
+            ) : null}
+            {options.length > 0 && !effectiveDocId ? (
+              <option value="">{DOCS_COPY.artifactEmptyOption}</option>
+            ) : null}
+            {options.map((doc) => (
+              <option key={doc.docId ?? doc.docTitle} value={doc.docId ?? ""}>
+                {doc.docTitle}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => setCreating((value) => !value)}
+        >
+          {DOCS_COPY.artifactNew(config.label)}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          disabled={!effectiveDocId || registering || registered}
+          onClick={() => void register()}
+        >
+          {registering ? (
+            <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          ) : registered ? (
+            <Check aria-hidden="true" />
+          ) : null}
+          {registering ? DOCS_COPY.artifactRegistering : DOCS_COPY.artifactRegister}
+        </Button>
+      </div>
+
+      {creating ? (
+        <CreateStageDocForm
+          project={project}
+          requirement={requirement}
+          category={config.category}
+          catalog={catalog}
+          onCancel={() => setCreating(false)}
+          onRefreshCatalog={onRefreshCatalog}
+          onCreated={(docId) => {
+            setCreating(false);
+            setDocChoice(docId);
+            setNotice(DOCS_COPY.artifactRegisteredNotice);
+          }}
+        />
+      ) : null}
+
+      {notice ? (
+        <p role="status" className="text-caption text-muted-foreground">
+          {notice}
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="flex items-start gap-1.5 text-caption text-destructive">
+          <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">{error}</span>
+        </p>
+      ) : null}
+
+      {effectiveDocId ? (
+        <StageDocEditor
+          key={effectiveDocId}
+          wsId={wsId}
+          docId={effectiveDocId}
+          onSaved={() => {
+            onRefreshCatalog();
+            onChanged();
+          }}
+          renderPreview={renderPreview}
+        />
+      ) : (
+        <p className="flex items-start gap-2 rounded-lg border border-dashed p-3 text-caption text-muted-foreground">
+          <FileText className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          {DOCS_COPY.stageDocsSelectHint}
+        </p>
+      )}
+    </article>
+  );
+}
+
+interface KnowledgeWritebackProps {
+  requirement: WorkbenchRequirement;
+  catalog: DocsCatalog;
+  prd: RequirementPrdSource | null;
+  onRefreshCatalog: () => void;
+}
+
+function KnowledgeWriteback({
+  requirement,
+  catalog,
+  prd,
+  onRefreshCatalog,
+}: KnowledgeWritebackProps) {
+  const updateDoc = useUpdateDoc();
+  const categories = catalog.knowledge;
+  const linked = useMemo(
+    () => knowledgeLinkedToRequirement(catalog, requirement.id),
+    [catalog, requirement.id],
+  );
+  const [selectedEntryId, setSelectedEntryId] = useState("");
+  const [categoryKey, setCategoryKey] = useState(categories[0]?.key ?? "");
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [source, setSource] = useState("");
+  const [requirements, setRequirements] = useState(requirement.id);
+  const [status, setStatus] = useState<string>("待确认");
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    resetNew(categories[0]?.key ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requirement.id]);
+
+  const category = categories.find((entry) => entry.key === categoryKey) ?? categories[0] ?? null;
+  const editing = Boolean(selectedEntryId);
+  const entryId = editing
+    ? selectedEntryId
+    : category
+      ? nextEntryIdForCategory(catalog, category)
+      : "";
+
+  function resetNew(nextCategoryKey: string) {
+    setSelectedEntryId("");
+    setCategoryKey(nextCategoryKey);
+    setTitle("");
+    setContent("");
+    setSource(analysisSourceRefs(requirement.id, prd).join("；"));
+    setRequirements(requirement.id);
+    setStatus("待确认");
+    setNotice(null);
+    setError(null);
+  }
+
+  const startEdit = (entry: DocsKnowledgeEntry) => {
+    const owner: DocsKnowledgeCategory | null = categoryForEntry(catalog, entry.id);
+    setSelectedEntryId(entry.id);
+    setCategoryKey(owner?.key ?? categoryKey);
+    setTitle(entry.title);
+    setContent(entry.content);
+    setSource(entry.source || analysisSourceRefs(requirement.id, prd).join("；"));
+    setRequirements(
+      entry.relatedRequirements.length > 0
+        ? entry.relatedRequirements.join("、")
+        : requirement.id,
+    );
+    setStatus(entry.status || "待确认");
+    setNotice(null);
+    setError(null);
+  };
+
+  const selectExisting = (entryIdValue: string) => {
+    if (!entryIdValue) {
+      resetNew(categoryKey);
+      return;
+    }
+    const entry = allKnowledgeEntries(catalog).find((item) => item.id === entryIdValue);
+    if (entry) startEdit(entry);
+  };
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    if (!title.trim()) {
+      setError(DOCS_COPY.writebackTitleRequired);
+      return;
+    }
+    if (!content.trim()) {
+      setError(DOCS_COPY.writebackContentRequired);
+      return;
+    }
+    if (!category) {
+      setError(DOCS_COPY.writebackNoDoc);
+      return;
+    }
+    const docSummary = categoryDocForWriteback(category);
+    if (!docSummary) {
+      setError(DOCS_COPY.writebackNoDoc);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const current = await api.getDoc(docSummary.id);
+      const refs = analysisSourceRefs(requirement.id, prd);
+      const mergedSource = mergeKnowledgeSource(source, refs);
+      const nextContent = upsertKnowledgeEntry(current.content, {
+        id: entryId,
+        title: title.trim(),
+        content: content.trim(),
+        source: mergedSource,
+        relatedRequirements: splitIdList(requirements),
+        status,
+      });
+      await updateDoc.mutateAsync({
+        id: current.id,
+        baseRevision: current.revision,
+        content: nextContent,
+        message: `知识条目 ${entryId} 写回`,
+      });
+      setNotice(DOCS_COPY.writebackSaved);
+      onRefreshCatalog();
+    } catch (saveError) {
+      setError(`${DOCS_COPY.writebackFailed}${errorText(saveError)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section
+      aria-label={DOCS_COPY.analysisKnowledgeTitle}
+      className="grid gap-3 rounded-xl border bg-card p-3"
+    >
+      <div>
+        <h4 className="text-label font-semibold">{DOCS_COPY.analysisKnowledgeTitle}</h4>
+        <p className="mt-0.5 text-caption text-muted-foreground">
+          {DOCS_COPY.analysisKnowledgeHint}
+        </p>
+      </div>
+
+      <div className="grid gap-1.5">
+        <p className="text-caption font-medium text-foreground">{DOCS_COPY.linkedEntriesTitle}</p>
+        {linked.length === 0 ? (
+          <p className="text-caption text-muted-foreground">{DOCS_COPY.linkedEntriesEmpty}</p>
+        ) : (
+          <ul className="grid gap-1">
+            {linked.map((entry) => (
+              <li key={entry.id} className="flex items-center justify-between gap-2 rounded-lg border bg-muted/20 px-2.5 py-1.5">
+                <span className="min-w-0 break-words text-caption">
+                  <span className="mr-1.5 font-mono text-muted-foreground">{entry.id}</span>
+                  {entry.title}
+                </span>
+                <Button type="button" size="xs" variant="outline" onClick={() => startEdit(entry)}>
+                  {DOCS_COPY.knowledgeEdit}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <form
+        aria-label={DOCS_COPY.writebackTitle}
+        onSubmit={save}
+        className="grid gap-2 rounded-lg border bg-muted/10 p-3"
+      >
+        <p className="text-caption font-medium text-foreground">{DOCS_COPY.writebackTitle}</p>
+        <label className="grid gap-1">
+          <span className="text-caption text-muted-foreground">{DOCS_COPY.writebackExistingLabel}</span>
+          <select
+            aria-label={DOCS_COPY.writebackExistingLabel}
+            value={selectedEntryId}
+            onChange={(event) => selectExisting(event.target.value)}
+            className={inputClass}
+          >
+            <option value="">{DOCS_COPY.writebackNewEntry}</option>
+            {allKnowledgeEntries(catalog).map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.id} {entry.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!editing ? (
+          <label className="grid gap-1">
+            <span className="text-caption text-muted-foreground">{DOCS_COPY.writebackCategoryLabel}</span>
+            <select
+              aria-label={DOCS_COPY.writebackCategoryLabel}
+              value={categoryKey}
+              onChange={(event) => setCategoryKey(event.target.value)}
+              className={inputClass}
+            >
+              {categories.map((entry) => (
+                <option key={entry.key} value={entry.key}>
+                  {entry.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <div className="grid gap-1">
+          <span className="text-caption text-muted-foreground">{DOCS_COPY.writebackIdLabel}</span>
+          <input readOnly value={entryId} className={inputClass} aria-label={DOCS_COPY.writebackIdLabel} />
+        </div>
+        <div className="grid gap-1">
+          <label htmlFor="writeback-title" className="text-caption text-muted-foreground">
+            {DOCS_COPY.writebackTitleLabel}
+          </label>
+          <input
+            id="writeback-title"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            className={inputClass}
+          />
+        </div>
+        <div className="grid gap-1">
+          <label htmlFor="writeback-content" className="text-caption text-muted-foreground">
+            {DOCS_COPY.writebackContentLabel}
+          </label>
+          <Textarea
+            id="writeback-content"
+            value={content}
+            onChange={(event) => setContent(event.target.value)}
+            rows={3}
+            className="text-caption"
+          />
+        </div>
+        <div className="grid gap-1">
+          <label htmlFor="writeback-source" className="text-caption text-muted-foreground">
+            {DOCS_COPY.writebackSourceLabel}
+          </label>
+          <input
+            id="writeback-source"
+            value={source}
+            onChange={(event) => setSource(event.target.value)}
+            className={inputClass}
+          />
+        </div>
+        <div className="grid gap-1">
+          <label htmlFor="writeback-requirements" className="text-caption text-muted-foreground">
+            {DOCS_COPY.writebackRequirementsLabel}
+          </label>
+          <input
+            id="writeback-requirements"
+            value={requirements}
+            onChange={(event) => setRequirements(event.target.value)}
+            className={inputClass}
+          />
+        </div>
+        <label className="grid gap-1">
+          <span className="text-caption text-muted-foreground">{DOCS_COPY.writebackStatusLabel}</span>
+          <select
+            aria-label={DOCS_COPY.writebackStatusLabel}
+            value={status}
+            onChange={(event) => setStatus(event.target.value)}
+            className={inputClass}
+          >
+            {(["待确认", "已确认", "已废弃"] as const).map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+          <span className="text-caption text-muted-foreground">{DOCS_COPY.writebackStatusHint}</span>
+        </label>
+        {notice ? (
+          <p role="status" className="text-caption text-muted-foreground">
+            {notice}
+          </p>
+        ) : null}
+        {error ? (
+          <p role="alert" className="flex items-start gap-1.5 text-caption text-destructive">
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">{error}</span>
+          </p>
+        ) : null}
+        <div>
+          <Button type="submit" size="sm" disabled={saving}>
+            {saving ? (
+              <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            ) : null}
+            {saving ? DOCS_COPY.writebackSaving : DOCS_COPY.writebackSubmit}
+          </Button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+export function RequirementAnalysis({
+  wsId,
+  project,
+  requirement,
+  catalog,
+  prd,
+  onChanged,
+  onRefreshCatalog,
+  onOpenWorkbench,
+}: RequirementAnalysisProps) {
+  const issueId = requirement.issueId ?? requirement.id;
+  const timeline = useQuery(issueTimelineOptions(issueId));
+  const updateIssue = useUpdateIssue();
+  const comments = useMemo(
+    () =>
+      (timeline.data ?? []).flatMap((entry) =>
+        entry.type === "comment"
+          ? [{ content: entry.content, created_at: entry.created_at }]
+          : [],
+      ),
+    [timeline.data],
+  );
+  const markers = useMemo(() => readRootMarkers(comments), [comments]);
+  const approvedGates = markers.approvedGates;
+  const nextGate = nextAnalysisGate(approvedGates);
+  const [gateNote, setGateNote] = useState("");
+  const [architectureChanged, setArchitectureChanged] = useState(false);
+  const [gateBusy, setGateBusy] = useState(false);
+  const [gateError, setGateError] = useState<string | null>(null);
+  const [gateProblems, setGateProblems] = useState<string[]>([]);
+  const [gateNotice, setGateNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setGateNote("");
+    setArchitectureChanged(false);
+    setGateError(null);
+    setGateProblems([]);
+    setGateNotice(null);
+  }, [requirement.id]);
+
+  const approveNextGate = async (gateId: AnalysisGateId) => {
+    if (gateBusy) return;
+    setGateBusy(true);
+    setGateError(null);
+    setGateProblems([]);
+    setGateNotice(null);
+    try {
+      const result = await submitRequirementGate({
+        issueId,
+        gateId,
+        note: gateNote,
+        architectureChanged: gateId === "gate_5" && architectureChanged,
+      });
+      try {
+        await updateIssue.mutateAsync({
+          id: issueId,
+          status: gateId as IssueStatus,
+          suppress_run: true,
+        });
+      } catch {
+        // A custom workflow may not carry the seeded gate column; the gate
+        // comment itself is still recorded and drives the lifecycle.
+      }
+      setGateNote("");
+      setArchitectureChanged(false);
+      const recorded = result.recordedDocuments
+        .map((doc) => `${doc.kind}《${doc.title}》revision=${doc.revision}`)
+        .join("、");
+      setGateNotice(
+        `${DOCS_COPY.gateApprovedNotice(result.gateTitle || ANALYSIS_GATE_TITLES[gateId])}${
+          recorded ? ` ${DOCS_COPY.gateRecordedDocs(recorded)}` : ""
+        }`,
+      );
+      await timeline.refetch();
+      onChanged();
+    } catch (error) {
+      setGateError(DOCS_COPY.gateFailed);
+      setGateProblems(gateProblemsFromError(error));
+    } finally {
+      setGateBusy(false);
+    }
+  };
+
+  const openCollab = () => {
+    const href =
+      requirement.href ??
+      requirement.issueId ??
+      requirement.id;
+    onOpenWorkbench(href);
+  };
+
+  return (
+    <section
+      aria-label={DOCS_COPY.requirementPanelTitle}
+      className="flex min-w-0 flex-col gap-4 rounded-xl border bg-background p-4"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-mono text-caption text-muted-foreground">{requirement.id}</p>
+          <h3 className="mt-0.5 break-words text-title-sm font-semibold">{requirement.title}</h3>
+          <p className="mt-1 text-caption text-muted-foreground">{requirement.status}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline">
+            {approvedGates.length > 0
+              ? `G2–G5 ${approvedGates.filter((gate) => ANALYSIS_GATE_SEQUENCE.includes(gate as AnalysisGateId)).length}/4`
+              : DOCS_COPY.sliceTodo}
+          </Badge>
+          <Button type="button" size="sm" variant="outline" onClick={openCollab}>
+            {DOCS_COPY.analysisOpenCollab}
+          </Button>
+        </div>
+      </div>
+
+      <section
+        aria-label={DOCS_COPY.gateProgressTitle}
+        className="grid gap-2 rounded-xl border bg-card p-3"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h4 className="text-label font-semibold">{DOCS_COPY.gateProgressTitle}</h4>
+            <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.gateNextHint}</p>
+          </div>
+        </div>
+        <ol className="grid gap-1.5 sm:grid-cols-2">
+          {ANALYSIS_GATE_SEQUENCE.map((gateId) => {
+            const passed = approvedGates.includes(gateId);
+            const isNext = nextGate === gateId;
+            return (
+              <li
+                key={gateId}
+                data-gate={gateId}
+                data-state={passed ? "approved" : isNext ? "next" : "pending"}
+                className={cn(
+                  "flex items-center justify-between gap-2 rounded-lg border px-3 py-2",
+                  passed ? "border-primary/30 bg-primary/5" : "bg-background",
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2 text-label">
+                  {passed ? (
+                    <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                  ) : null}
+                  <span className="truncate">{ANALYSIS_GATE_TITLES[gateId]}</span>
+                </span>
+                <Badge variant={passed ? "secondary" : "outline"} className="shrink-0">
+                  {passed ? DOCS_COPY.gateApproved : DOCS_COPY.gatePending}
+                </Badge>
+              </li>
+            );
+          })}
+        </ol>
+
+        {nextGate ? (
+          <form
+            aria-label={DOCS_COPY.gateApprove(ANALYSIS_GATE_TITLES[nextGate])}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void approveNextGate(nextGate);
+            }}
+            className="grid gap-2"
+          >
+            <label className="grid gap-1">
+              <span className="text-caption text-muted-foreground">{DOCS_COPY.gateNoteLabel}</span>
+              <Textarea
+                aria-label={DOCS_COPY.gateNoteLabel}
+                value={gateNote}
+                onChange={(event) => setGateNote(event.target.value)}
+                placeholder={DOCS_COPY.gateNotePlaceholder}
+                rows={2}
+                className="text-caption"
+              />
+            </label>
+            {nextGate === "gate_5" ? (
+              <label className="flex items-center gap-2 text-caption">
+                <input
+                  type="checkbox"
+                  checked={architectureChanged}
+                  onChange={(event) => setArchitectureChanged(event.target.checked)}
+                />
+                {DOCS_COPY.gateArchitectureChanged}
+              </label>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="submit" size="sm" disabled={gateBusy}>
+                {gateBusy ? (
+                  <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                ) : null}
+                {gateBusy
+                  ? DOCS_COPY.gateApproving
+                  : DOCS_COPY.gateApprove(ANALYSIS_GATE_TITLES[nextGate])}
+              </Button>
+              <span className="text-caption text-muted-foreground">
+                {DOCS_COPY.gatePassedStatusNote}
+              </span>
+            </div>
+          </form>
+        ) : (
+          <p role="status" className="rounded-lg border bg-primary/5 px-3 py-2 text-caption">
+            {DOCS_COPY.gateAllPassed}
+          </p>
+        )}
+
+        {gateNotice ? (
+          <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption">
+            {gateNotice}
+          </p>
+        ) : null}
+        {gateError ? (
+          <div role="alert" className="grid gap-1 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-caption text-destructive">
+            <p className="flex items-start gap-1.5">
+              <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 break-words">{gateError}</span>
+            </p>
+            {gateProblems.length > 0 ? (
+              <div>
+                <p className="font-medium">{DOCS_COPY.gateProblemsTitle}</p>
+                <ul className="mt-1 list-disc pl-4">
+                  {gateProblems.map((problem) => (
+                    <li key={problem} className="break-words">
+                      {problem}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
+      <section aria-label={DOCS_COPY.artifactTitle} className="grid gap-2">
+        <div>
+          <h4 className="text-label font-semibold">{DOCS_COPY.artifactTitle}</h4>
+          <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.artifactHint}</p>
+        </div>
+        <div className="grid gap-3 xl:grid-cols-2">
+          {ANALYSIS_ARTIFACT_CONFIGS.map((config) => (
+            <ArtifactCard
+              key={config.kind}
+              kind={config.kind}
+              wsId={wsId}
+              project={project}
+              requirement={requirement}
+              catalog={catalog}
+              prd={prd}
+              markers={markers}
+              timelineRefetch={timeline.refetch}
+              onChanged={onChanged}
+              onRefreshCatalog={onRefreshCatalog}
+            />
+          ))}
+        </div>
+      </section>
+
+      <KnowledgeWriteback
+        requirement={requirement}
+        catalog={catalog}
+        prd={prd}
+        onRefreshCatalog={onRefreshCatalog}
+      />
+    </section>
+  );
+}

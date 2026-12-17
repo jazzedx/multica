@@ -18,6 +18,7 @@ import { PageHeader } from "@multica/views/layout/page-header";
 import { useOptionalNavigation } from "@multica/views/navigation";
 import { useDeliveryRequirements } from "../delivery-control/use-delivery-requirements";
 import { COCKPIT_COPY } from "./copy";
+import { DocsWorkbench } from "./docs";
 import {
   buildFiveStageTrack,
   fiveStageOfRequirement,
@@ -273,6 +274,22 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
                 </Button>
               }
             />
+          ) : workbench === "docs" ? (
+            <>
+              {selected && isRetroRequirement(selected) ? (
+                <RetroReadonlyNotice onGoDev={() => switchWorkbench("dev")} />
+              ) : null}
+              <DocsWorkbench
+                wsId={wsId}
+                project={projectState.project}
+                requirements={sliceRows}
+                selected={selected}
+                prd={prd}
+                onSelectRequirement={selectRequirement}
+                onChanged={requirementsState.refresh}
+                onOpenWorkbench={openHref}
+              />
+            </>
           ) : projectRows.length === 0 ? (
             <EmptyGuidance workbench={workbench} />
           ) : (
