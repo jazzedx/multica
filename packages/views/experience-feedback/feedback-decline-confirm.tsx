@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "../i18n";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import {
   AlertDialog,
@@ -28,6 +29,7 @@ export function FeedbackDeclineConfirmDialog({
   onConfirm: () => void;
   pending?: boolean;
 }) {
+  const { t } = useT("issues");
   const description =
     target != null
       ? experienceFeedbackDeclineConfirmMessage(target.display_id, target.type_key)
@@ -37,13 +39,13 @@ export function FeedbackDeclineConfirmDialog({
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>未接纳</AlertDialogTitle>
+          <AlertDialogTitle>{t(($) => $.feedback_board.declined)}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending}>{t(($) => $.feedback_board.cancel)}</AlertDialogCancel>
           <AlertDialogAction disabled={pending} onClick={onConfirm}>
-            继续
+            {t(($) => $.feedback_board.continue)}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

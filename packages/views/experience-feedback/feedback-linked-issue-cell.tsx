@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
+import { experienceFeedbackKeys } from "@multica/core/experience-feedback/queries";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useStatusLabel } from "../issues/utils/status-label";
@@ -54,7 +55,7 @@ export function FeedbackLinkedIssueCell({
   const [replace, setReplace] = useState(false);
 
   const issuesQuery = useQuery({
-    queryKey: ["experience-feedback", "linked-issue-picker", wsId, query],
+    queryKey: [...experienceFeedbackKeys.all(wsId), "linked-issue-picker", query],
     queryFn: () =>
       api.listIssues({
         workspace_id: wsId || undefined,

@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "../i18n";
 import { useQuery } from "@tanstack/react-query";
 import { MessageSquare } from "@multica/ui/icons";
 import { EXPERIENCE_FEEDBACK_V1_FLAG } from "@multica/core/feature-flags";
@@ -15,6 +16,7 @@ import { AppLink, useNavigation } from "../navigation";
 import { RAIL_ICON_BUTTON_CLASS } from "../layout/rail-styles";
 
 export function ExperienceFeedbackRailEntry() {
+  const { t } = useT("issues");
   const enabled = useFeatureEnabled(EXPERIENCE_FEEDBACK_V1_FLAG, false);
   const ws = useCurrentWorkspace();
   const p = useWorkspacePaths();
@@ -46,7 +48,7 @@ export function ExperienceFeedbackRailEntry() {
           )}
         >
           <MessageSquare className="size-5" aria-hidden />
-          <span className="max-w-full truncate px-0.5 text-micro leading-[14px]">反馈</span>
+          <span className="max-w-full truncate px-0.5 text-micro leading-[14px]">{t(($) => $.feedback_board.rail)}</span>
           {badge > 0 ? (
             <span className="absolute right-1 top-1 flex min-w-[16px] items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold leading-4 text-brand-foreground">
               <CappedNumberFlow value={badge} max={99} />

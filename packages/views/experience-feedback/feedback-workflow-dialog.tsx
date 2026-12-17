@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "../i18n";
 import {
   Dialog,
   DialogContent,
@@ -23,6 +24,7 @@ export function FeedbackWorkflowDialog({
   onTransitionStatus?: (choice: { to_status: string; action: string }) => void;
   pending?: boolean;
 }) {
+  const { t } = useT("issues");
   return (
     <Dialog
       open={open && row != null}
@@ -32,7 +34,7 @@ export function FeedbackWorkflowDialog({
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-baseline gap-2">
-            状态流程图
+            {t(($) => $.feedback_board.diagram)}
             {row ? (
               <span className="font-mono text-[11px] text-faint-foreground">{row.display_id}</span>
             ) : null}

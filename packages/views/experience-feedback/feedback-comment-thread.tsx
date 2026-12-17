@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "../i18n";
 import type { ExperienceFeedbackComment } from "@multica/core/experience-feedback/types";
 import { cn } from "@multica/ui/lib/utils";
 import { RelativeTime } from "../common/relative-time";
@@ -12,8 +13,9 @@ export function FeedbackCommentThread({
   comments: readonly ExperienceFeedbackComment[];
   reporterUserId: string;
 }) {
+  const { t } = useT("issues");
   if (comments.length === 0) {
-    return <p className="m-0 text-caption text-muted-foreground">暂无评论</p>;
+    return <p className="m-0 text-caption text-muted-foreground">{t(($) => $.feedback_board.empty_comments)}</p>;
   }
 
   return (

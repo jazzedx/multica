@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "../i18n";
 import { useEffect, useRef } from "react";
 import { Plus, Search } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
@@ -49,6 +50,7 @@ export function FeedbackToolbar({
   onTitleSearchChange: (value: string) => void;
   onCreate: () => void;
 }) {
+  const { t } = useT("issues");
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -67,7 +69,7 @@ export function FeedbackToolbar({
     <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
       <Button type="button" size="sm" onClick={onCreate}>
         <Plus className="size-3.5" aria-hidden />
-        新建反馈
+        {t(($) => $.feedback_board.new)}
       </Button>
       <span className="hidden h-5 w-px bg-border sm:block" aria-hidden />
       <div className="flex flex-wrap items-center gap-2">

@@ -6140,10 +6140,12 @@ export class ApiClient {
   async createExperienceFeedback(
     workspaceId: string,
     body: { type_key: string; title: string; body?: string; scene_key: string },
+    idempotencyKey: string,
   ) {
     const { parseExperienceFeedbackListItem } = await import("../experience-feedback/queries");
     const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/experience-feedback`, {
       method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(body),
     });
     return parseExperienceFeedbackListItem(raw, {

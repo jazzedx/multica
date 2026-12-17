@@ -3,6 +3,7 @@
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import type { UpdateIssueRequest } from "@multica/core/types";
 import { cn } from "@multica/ui/lib/utils";
+import { useT } from "../i18n";
 import { CollectionEmptyValue } from "../layout/collection-list";
 import { AssigneePicker } from "../issues/components/pickers/assignee-picker";
 
@@ -31,6 +32,7 @@ export function FeedbackHandlerCell({
    *  cell so no dead padding opens the row detail instead). */
   fullCell?: boolean;
 }) {
+  const { t } = useT("issues");
   const name = row.handler?.name?.trim() ?? "";
   const handler = row.handler;
   const assigneeType =
@@ -38,9 +40,11 @@ export function FeedbackHandlerCell({
   const assigneeId = handler?.id ?? null;
 
   if (!row.permissions.can_assign || !onAssign) {
-    if (!name) return showEmptyValue ? <CollectionEmptyValue /> : null;
+    const hint = row.linked_issue ? t(($) => $.feedback_links.sync_hint) : undefined;
+    if (!name && !showEmptyValue) return null;
     return (
       <span
+        title={hint}
         className={cn(
           fullCell
             ? "flex max-w-full items-center gap-1 px-3.5 py-3"
@@ -49,7 +53,7 @@ export function FeedbackHandlerCell({
         )}
       >
         {label ? <span className="shrink-0 text-muted-foreground">{label}</span> : null}
-        <span className="truncate">{name}</span>
+        {name ? <span className="truncate">{name}</span> : <CollectionEmptyValue />}
       </span>
     );
   }
@@ -84,7 +88,7 @@ export function FeedbackHandlerCell({
           {name ? (
             <span className="truncate">{name}</span>
           ) : (
-            <span className="truncate text-muted-foreground">未指派</span>
+            <span className="truncate text-muted-foreground">{t(($) => $.feedback_board.unassigned)}</span>
           )}
         </button>
       }

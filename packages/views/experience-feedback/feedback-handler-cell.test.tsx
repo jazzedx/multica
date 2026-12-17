@@ -1,11 +1,15 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { renderWithI18n } from "../test/i18n";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { FeedbackHandlerCell } from "./feedback-handler-cell";
 
 afterEach(cleanup);
+
+const render = (ui: ReactElement) => renderWithI18n(ui, { locale: "zh-Hans" });
 
 function buildRow(overrides: Partial<ExperienceFeedbackListItem> = {}): ExperienceFeedbackListItem {
   return {

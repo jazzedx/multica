@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "../i18n";
 import { useMemo, type ReactNode } from "react";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
@@ -182,6 +183,7 @@ function buildFeedbackColumns({
 
 function buildEmptyState({
   totalInWorkspace,
+  createLabel,
   filtered,
   hasSearch,
   onClearFilters,
@@ -191,6 +193,7 @@ function buildEmptyState({
   emptyDescription,
 }: {
   totalInWorkspace: number;
+  createLabel: string;
   /** Any view / type / bucket / search filter is narrowing the list. */
   filtered: boolean;
   hasSearch: boolean;
@@ -221,7 +224,7 @@ function buildEmptyState({
       actions={
         <Button type="button" size="sm" onClick={onCreate}>
           <Plus className="size-3.5" aria-hidden />
-          新建反馈
+          {createLabel}
         </Button>
       }
     />
@@ -275,6 +278,7 @@ export function ExperienceFeedbackList({
   sort,
   footer,
 }: ExperienceFeedbackListProps) {
+  const { t } = useT("issues");
   const columns = useMemo(
     () =>
       buildFeedbackColumns({
@@ -306,6 +310,7 @@ export function ExperienceFeedbackList({
   const empty = useMemo(
     () =>
       buildEmptyState({
+        createLabel: t(($) => $.feedback_board.new),
         totalInWorkspace,
         filtered,
         hasSearch,
@@ -316,7 +321,7 @@ export function ExperienceFeedbackList({
         emptyDescription:
           "成员提交的问题、优化与需求会集中出现在这里；管理员接纳后会关联任务并推进验证。",
       }),
-    [totalInWorkspace, filtered, hasSearch, onClearFilters, onCreate],
+    [totalInWorkspace, filtered, hasSearch, onClearFilters, onCreate, t],
   );
 
   return (
@@ -436,7 +441,7 @@ function FeedbackCardList({
                   <FeedbackLinkedIssueCell row={row} onLink={onLinkRow} showEmptyValue={false} />
                 </span>
                 <span
-                  className="min-w-0 shrink truncate"
+                  className="min-w-14 max-w-full truncate"
                   onClick={(event) => event.stopPropagation()}
                 >
                   <FeedbackHandlerCell row={row} onAssign={onAssignRow} />

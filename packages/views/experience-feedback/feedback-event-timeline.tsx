@@ -2,14 +2,17 @@
 
 import type { ExperienceFeedbackDetail } from "@multica/core/experience-feedback/types";
 import { cn } from "@multica/ui/lib/utils";
+import { useT } from "../i18n";
 import { RelativeTime } from "../common/relative-time";
 import { experienceFeedbackStatusLabel } from "./feedback-labels";
 
 function eventTitle(
   ev: ExperienceFeedbackDetail["events"][number],
-  typeKey?: string,
+  typeKey: string | undefined,
+  sync: { source: string; change: string },
 ): { title: string; body?: string } {
-  const actor = ev.actor_name?.trim() || ev.actor_id;
+  if (ev.actor_type === "system" && !ev.to_status) return { title: sync.change };
+  const actor = ev.actor_type === "system" ? sync.source : ev.actor_name?.trim() || ev.actor_id;
   if (ev.kind === "system" && ev.to_status === "pending") {
     return { title: `${actor} 提交反馈` };
   }
@@ -33,14 +36,19 @@ export function FeedbackEventTimeline({
   events: ExperienceFeedbackDetail["events"];
   typeKey?: string;
 }) {
+  const { t } = useT("issues");
+  const sync = {
+    source: t(($) => $.feedback_links.sync_source),
+    change: t(($) => $.feedback_links.sync_change),
+  };
   if (events.length === 0) {
-    return <p className="text-caption text-muted-foreground">暂无流转记录</p>;
+    return <p className="text-caption text-muted-foreground">{t(($) => $.feedback_board.empty_history)}</p>;
   }
 
   return (
     <ol className="m-0 list-none p-0">
       {events.map((ev, index) => {
-        const { title, body } = eventTitle(ev, typeKey);
+        const { title, body } = eventTitle(ev, typeKey, sync);
         const isLast = index === events.length - 1;
         const isActive = isLast;
 

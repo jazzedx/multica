@@ -6,7 +6,6 @@ import { useState, useCallback, useEffect } from "react";
 import { useDebouncedValue } from "../common/use-debounced-value";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
-import { experienceFeedbackKeys } from "@multica/core/experience-feedback/queries";
 import { toast } from "sonner";
 import { EXPERIENCE_FEEDBACK_V1_FLAG } from "@multica/core/feature-flags";
 import { useFeatureEnabled } from "@multica/core/config";
@@ -15,6 +14,7 @@ import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedba
 import { MessageSquare, TriangleAlert } from "@multica/ui/icons";
 import { useWorkspaceId } from "@multica/core/hooks";
 import {
+  refreshExperienceFeedback,
   experienceFeedbackListOptions,
   experienceFeedbackSummaryOptions,
 } from "@multica/core/experience-feedback/queries";
@@ -34,6 +34,7 @@ import { FeedbackWorkflowDialog } from "./feedback-workflow-dialog";
 import { FeedbackDeclineConfirmDialog } from "./feedback-decline-confirm";
 
 export function FeedbackHubPage() {
+  const { t } = useT("issues");
   const enabled = useFeatureEnabled(EXPERIENCE_FEEDBACK_V1_FLAG, false);
   const wsId = useWorkspaceId() ?? "";
   const { role } = useCurrentMember(wsId);
@@ -128,7 +129,7 @@ export function FeedbackHubPage() {
   }, []);
 
   const invalidateFeedback = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: experienceFeedbackKeys.all(wsId) });
+    await refreshExperienceFeedback(queryClient, wsId);
   }, [queryClient, wsId]);
 
   const transitionStatusMutation = useMutation({
@@ -268,7 +269,7 @@ export function FeedbackHubPage() {
         description="列表加载失败"
         tone="destructive"
         actions={
-          <Button variant="outline" size="sm" onClick={() => void listQuery.refetch()}>
+          <Button variant="outline" size="sm" onClick={() => void invalidateFeedback()}>
             {tBoards(($) => $.retry)}
           </Button>
         }
@@ -282,8 +283,8 @@ export function FeedbackHubPage() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-4">
       <header className="flex flex-col gap-1">
-        <h1 className="text-title font-semibold text-foreground">体验反馈</h1>
-        <p className="text-caption text-muted-foreground">工作区成员可提交；管理员受理并关联任务。</p>
+        <h1 className="text-title font-semibold text-foreground">{t(($) => $.feedback_board.hub)}</h1>
+        <p className="text-caption text-muted-foreground">{t(($) => $.feedback_board.scope)}</p>
       </header>
 
       <FeedbackKpiStrip

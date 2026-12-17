@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "../i18n";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { Button } from "@multica/ui/components/ui/button";
 import {
@@ -62,6 +63,7 @@ export function FeedbackWorkflowCell({
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
   pending?: boolean;
 }) {
+  const { t } = useT("issues");
   const label = experienceFeedbackStatusLabel(row.status, row.type_key);
   const dot = experienceFeedbackStatusDotVariant(row.status, row.type_key);
   const choices = feedbackRowStatusChoices(row);
@@ -101,7 +103,7 @@ export function FeedbackWorkflowCell({
         {/* `DropdownMenuLabel` is Base UI's Menu.GroupLabel, which throws
             (invariant #31) unless a Menu.Group wraps it. */}
         <DropdownMenuGroup>
-          <DropdownMenuLabel>选择流转状态</DropdownMenuLabel>
+          <DropdownMenuLabel>{t(($) => $.feedback_board.choose)}</DropdownMenuLabel>
           {choices.map((choice) => (
             <DropdownMenuItem
               key={choice.to_status}
@@ -113,7 +115,7 @@ export function FeedbackWorkflowCell({
             </DropdownMenuItem>
           ))}
           {choices.length === 0 ? (
-            <DropdownMenuItem disabled>当前状态无可流转选项</DropdownMenuItem>
+            <DropdownMenuItem disabled>{t(($) => $.feedback_board.no_action)}</DropdownMenuItem>
           ) : null}
         </DropdownMenuGroup>
         {onViewWorkflow ? (
@@ -121,7 +123,7 @@ export function FeedbackWorkflowCell({
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => onViewWorkflow(row)}>
               <GitMerge className="size-3.5" aria-hidden />
-              查看状态流程图
+              {t(($) => $.feedback_board.view_diagram)}
             </DropdownMenuItem>
           </>
         ) : null}

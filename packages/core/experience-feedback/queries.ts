@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { api } from "../api";
 import { parseWithFallback } from "../api/schema";
@@ -28,10 +28,22 @@ export const experienceFeedbackKeys = {
     [...experienceFeedbackKeys.all(wsId), "comments", ref] as const,
 };
 
+// Invalidation alone can reuse an initial read that started before the
+// change. Cancel that read so it cannot overwrite a newer board snapshot.
+export async function refreshExperienceFeedback(client: QueryClient, wsId: string) {
+  const queryKey = experienceFeedbackKeys.all(wsId);
+  await client.cancelQueries({
+    queryKey,
+    predicate: ({ state }) => state.data === undefined && state.fetchStatus === "fetching",
+  });
+  await client.invalidateQueries({ queryKey });
+}
+
 export function experienceFeedbackSummaryOptions(wsId: string) {
   return queryOptions({
     queryKey: experienceFeedbackKeys.summary(wsId),
     queryFn: () => api.getExperienceFeedbackSummary(wsId),
+    refetchInterval: 30_000,
     enabled: !!wsId,
   });
 }
@@ -53,6 +65,7 @@ export function experienceFeedbackListOptions(
   return queryOptions({
     queryKey: experienceFeedbackKeys.list(wsId, params),
     queryFn: () => api.listExperienceFeedback(wsId, params),
+    refetchInterval: 30_000,
     enabled: !!wsId,
   });
 }
@@ -188,6 +201,7 @@ export function experienceFeedbackDetailOptions(wsId: string, ref: string) {
   return queryOptions({
     queryKey: experienceFeedbackKeys.detail(wsId, ref),
     queryFn: () => api.getExperienceFeedbackDetail(wsId, ref),
+    refetchInterval: 30_000,
     enabled: !!wsId && !!ref,
   });
 }
@@ -196,6 +210,7 @@ export function experienceFeedbackCommentsOptions(wsId: string, ref: string) {
   return queryOptions({
     queryKey: experienceFeedbackKeys.comments(wsId, ref),
     queryFn: () => api.listExperienceFeedbackComments(wsId, ref),
+    refetchInterval: 30_000,
     enabled: !!wsId && !!ref,
   });
 }

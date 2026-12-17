@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "../i18n";
 import { Button } from "@multica/ui/components/ui/button";
 import { FeedbackMarkdownComposer } from "./feedback-markdown-composer";
 
@@ -16,9 +17,10 @@ export function FeedbackCommentComposer({
   disabled?: boolean;
   pending?: boolean;
 }) {
+  const { t } = useT("issues");
   return (
     <div className="shrink-0 border-t border-border bg-page-canvas px-5 pb-4 pt-3">
-      <span className="sr-only">发表评论</span>
+      <span className="sr-only">{t(($) => $.feedback_board.comment)}</span>
       <FeedbackMarkdownComposer
         value={value}
         onChange={onChange}
@@ -32,7 +34,7 @@ export function FeedbackCommentComposer({
             disabled={disabled || pending || !value.trim()}
             onClick={onSubmit}
           >
-            发送
+            {t(($) => $.feedback_board.send)}
           </Button>
         }
       />

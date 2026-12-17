@@ -23,8 +23,7 @@ import { createLogger } from "../logger";
 import { clearWorkspaceStorage } from "../platform/storage-cleanup";
 import { defaultStorage } from "../platform/storage";
 import { getCurrentWsId, getCurrentSlug } from "../platform/workspace-storage";
-import { experienceFeedbackKeys } from "../experience-feedback/queries";
-import type { ExperienceFeedbackListItem } from "../experience-feedback/types";
+import { refreshExperienceFeedback } from "../experience-feedback/queries";
 import { issueKeys } from "../issues/queries";
 import type { SidebarIssuesRequest } from "../issues/sidebar-list";
 import { refreshIssueUnread } from "../issues/unread";
@@ -730,6 +729,7 @@ export function createChatReplyNotifier(
 function invalidateWorkspaceScopedQueries(qc: QueryClient): void {
   const wsId = getCurrentWsId();
   if (wsId) {
+    void refreshExperienceFeedback(qc, wsId);
     qc.invalidateQueries({ queryKey: issueKeys.all(wsId) });
     void refreshIssueUnread(qc, wsId);
     qc.invalidateQueries({ queryKey: subscribedIssueKeys.all(wsId) });
@@ -912,20 +912,6 @@ export interface RealtimeSyncStores {
   authStore: UseBoundStore<StoreApi<AuthState>>;
 }
 
-function refreshFeedbackLinks(qc: QueryClient, wsId: string, id: string) {
-  const linked = (row: ExperienceFeedbackListItem) =>
-    row.linked_issue?.id === id || row.linked_issues?.some((item) => item.id === id) === true;
-  void qc.invalidateQueries({
-    queryKey: experienceFeedbackKeys.all(wsId),
-    predicate: ({queryKey, state}) => {
-      if (!state.data) return false;
-      if (queryKey[3] === "detail") return linked(state.data as ExperienceFeedbackListItem);
-      if (queryKey[3] !== "list") return false;
-      return (state.data as {items: ExperienceFeedbackListItem[]}).items.some(linked);
-    },
-  });
-}
-
 /**
  * Centralized WS -> store sync. Called once from WSProvider.
  *
@@ -967,7 +953,14 @@ export function useRealtimeSync(
       drop: () => client.drop(),
     });
 
+    // A newly matching row may be absent from the viewer's filtered page.
+    // Refresh the active views together, including counters and suggestions.
+    const refreshFeedback = () => {
+      const wsId = getCurrentWsId();
+      if (wsId) void refreshExperienceFeedback(qc, wsId);
+    };
     const refreshMap: Record<string, () => void> = {
+      feedback: refreshFeedback,
       inbox: () => {
         const wsId = getCurrentWsId();
         if (wsId) void onInboxInvalidate(qc, wsId);
@@ -1505,9 +1498,8 @@ export function useRealtimeSync(
         if (wsId) refreshIssueQueries(qc, wsId);
       }
       if (!issue?.id) return;
-      if (payload.status_changed || payload.project_changed) {
-        const wsId = getCurrentWsId();
-        if (wsId) refreshFeedbackLinks(qc, wsId, issue.id);
+      if (payload.status_changed || payload.project_changed || payload.assignee_changed) {
+        debouncedRefresh("feedback", refreshFeedback);
       }
       const subtreeFilter = {
         queryKey: issueKeys.tasksAll(),
@@ -1581,7 +1573,7 @@ export function useRealtimeSync(
       qc.invalidateQueries({ queryKey: issueKeys.tasksAll(), predicate: (q) => q.queryKey[3] === "subtree" });
       const wsId = getCurrentWsId();
       if (wsId) {
-        refreshFeedbackLinks(qc, wsId, issue_id);
+        debouncedRefresh("feedback", refreshFeedback);
         onIssueDeleted(qc, wsId, issue_id);
         refreshIssueQueries(qc, wsId);
         void onInboxIssueDeleted(qc, wsId, issue_id);

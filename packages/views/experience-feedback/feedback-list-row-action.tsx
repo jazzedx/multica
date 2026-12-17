@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "../i18n";
 import { useState, type ReactNode } from "react";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -65,6 +66,7 @@ export function FeedbackListRowAction({
   handoverPending?: boolean;
   deletePending?: boolean;
 }) {
+  const { t } = useT("issues");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const canHandover =
     row.permissions.can_handover &&
@@ -162,7 +164,7 @@ export function FeedbackListRowAction({
                   )}
                   onClick={(event) => event.stopPropagation()}
                 >
-                  更多
+                  {t(($) => $.feedback_board.more)}
                   <ChevronsUpDown className="size-3.5 shrink-0" aria-hidden />
                   <ChevronDown className="size-3" aria-hidden />
                 </button>
@@ -191,18 +193,18 @@ export function FeedbackListRowAction({
         <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
           <AlertDialogContent onClick={(event) => event.stopPropagation()}>
             <AlertDialogHeader>
-              <AlertDialogTitle>删除这条反馈？</AlertDialogTitle>
+              <AlertDialogTitle>{t(($) => $.feedback_board.confirm_delete)}</AlertDialogTitle>
               <AlertDialogDescription>
-                {row.display_id}「{row.title}」及其评论、流转记录会被一并删除，无法恢复。
+                {t(($) => $.feedback_board.delete_hint, { id: row.display_id, title: row.title })}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>取消</AlertDialogCancel>
+              <AlertDialogCancel>{t(($) => $.feedback_board.cancel)}</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 onClick={() => onDelete(row, () => setConfirmOpen(false))}
               >
-                删除
+                {t(($) => $.feedback_board.delete)}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

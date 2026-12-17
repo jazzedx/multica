@@ -59,6 +59,7 @@ export function FeedbackDetailSheet({
   initialEditing?: boolean;
   onClose: () => void;
 }) {
+  const { t } = useT("issues");
   const { t: tLayout } = useT("layout");
   const queryClient = useQueryClient();
   const open = !!refId;
@@ -208,7 +209,7 @@ export function FeedbackDetailSheet({
       >
         {detailQuery.isLoading ? (
           <div className="flex items-center justify-between gap-3 p-6">
-            <p className="text-caption text-muted-foreground">加载中…</p>
+            <p className="text-caption text-muted-foreground">{t(($) => $.feedback_board.loading)}</p>
             <IconButton label="关闭" onClick={onClose}>
               <X className="size-4" />
             </IconButton>
@@ -254,7 +255,7 @@ export function FeedbackDetailSheet({
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
                     <span title={sceneLineFor(detail.scene_key)}>{sceneLabel(detail.scene_key)}</span>
                     <span>
-                      提交人 {detail.reporter.name?.trim() || "—"}
+                      {t(($) => $.feedback_board.reporter)} {detail.reporter.name?.trim() || "—"}
                       <RelativeTime value={detail.updated_at} className="ml-1 text-faint-foreground" />
                     </span>
                     <FeedbackHandlerCell
@@ -324,7 +325,7 @@ export function FeedbackDetailSheet({
                             onClick={() => setEditing(false)}
                             disabled={saveMutation.isPending}
                           >
-                            取消
+                            {t(($) => $.feedback_board.cancel)}
                           </Button>
                           <Button
                             type="button"
@@ -341,7 +342,7 @@ export function FeedbackDetailSheet({
                         <ReadonlyContent content={detail.body} />
                       </div>
                     ) : (
-                      <p className="text-caption text-muted-foreground">暂无详细说明</p>
+                      <p className="text-caption text-muted-foreground">{t(($) => $.feedback_board.empty_body)}</p>
                     )}
 
                     {detail.attachments.length > 0 ? (
@@ -372,7 +373,7 @@ export function FeedbackDetailSheet({
 
                     {showOps ? (
                       <div className="mt-5 border-t border-border pt-3">
-                        <h3 className={SECTION_TITLE}>处理操作</h3>
+                        <h3 className={SECTION_TITLE}>{t(($) => $.feedback_board.actions)}</h3>
                         <div className="flex flex-wrap gap-1.5">
                           {detail.permissions.can_accept && detail.status === "pending" ? (
                             <Button
@@ -381,7 +382,7 @@ export function FeedbackDetailSheet({
                               disabled={transitionMutation.isPending}
                               onClick={() => transitionMutation.mutate({ action: "accept" })}
                             >
-                              接纳
+                              {t(($) => $.feedback_board.accept)}
                             </Button>
                           ) : null}
                           {detail.permissions.can_accept && detail.status === "pending" ? (
@@ -392,7 +393,7 @@ export function FeedbackDetailSheet({
                               disabled={transitionMutation.isPending}
                               onClick={() => setDeclineConfirmOpen(true)}
                             >
-                              未接纳
+                              {t(($) => $.feedback_board.declined)}
                             </Button>
                           ) : null}
                           {detail.transitions
@@ -440,7 +441,7 @@ export function FeedbackDetailSheet({
 
                 {tab === "workflow" ? (
                   <section aria-label="流程状态与流转">
-                    <h3 className={SECTION_TITLE}>状态流程图</h3>
+                    <h3 className={SECTION_TITLE}>{t(($) => $.feedback_board.diagram)}</h3>
                     <FeedbackWorkflowDiagram
                       row={detail}
                       pending={transitionMutation.isPending}
@@ -459,7 +460,7 @@ export function FeedbackDetailSheet({
                         });
                       }}
                     />
-                    <h3 className={`${SECTION_TITLE} mt-5`}>流转记录</h3>
+                    <h3 className={`${SECTION_TITLE} mt-5`}>{t(($) => $.feedback_board.history)}</h3>
                     <FeedbackEventTimeline events={detail.events} typeKey={detail.type_key} />
                   </section>
                 ) : null}
@@ -468,11 +469,9 @@ export function FeedbackDetailSheet({
                   <section aria-label="评论">
                     {detail.status === "awaiting_verification" && detail.permissions.can_verify ? (
                       <div className="mb-4 rounded-lg border border-border bg-surface p-3.5">
-                        <h4 className="mb-2 text-body-sm font-semibold">修复已部署，请你验证</h4>
+                        <h4 className="mb-2 text-body-sm font-semibold">{t(($) => $.feedback_board.verify)}</h4>
                         <p className="mb-2.5 text-body-sm text-muted-foreground">
-                          验证通过 → {experienceFeedbackStatusLabel("closed", detail.type_key)}（说明可选）；
-                          仍未解决须说明或附图（与评论同款）→ 回到
-                          {experienceFeedbackStatusLabel("in_progress", detail.type_key)}。
+                          {t(($) => $.feedback_board.verify_hint)}
                         </p>
                         <div className="mb-2.5 flex flex-wrap gap-2">
                           <Button
@@ -480,7 +479,7 @@ export function FeedbackDetailSheet({
                             disabled={transitionMutation.isPending}
                             onClick={() => setVerifyPassConfirmOpen(true)}
                           >
-                            通过
+                            {t(($) => $.feedback_board.pass)}
                           </Button>
                           <Button
                             size="sm"
@@ -493,7 +492,7 @@ export function FeedbackDetailSheet({
                               })
                             }
                           >
-                            仍未解决
+                            {t(($) => $.feedback_board.unresolved)}
                           </Button>
                         </div>
                         <FeedbackRichTextField

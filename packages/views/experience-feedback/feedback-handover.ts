@@ -1,5 +1,5 @@
 import { api } from "@multica/core/api";
-import type { Issue } from "@multica/core/types";
+import type { Issue, Project } from "@multica/core/types";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { useModalStore } from "@multica/core/modals";
 import { toast } from "sonner";
@@ -7,6 +7,19 @@ import { experienceFeedbackTypeDocumentLabel } from "./feedback-labels";
 
 /** Default handover target when a workspace project matches this name. */
 export const FEEDBACK_HANDOVER_PROJECT_NAME = "Vertex Multica体验反馈收集";
+
+type HandoverProject = Pick<Project, "id" | "title" | "visibility" | "status">;
+
+export function feedbackHandoverProject(projects: HandoverProject[], type: string) {
+  if (type === "problem" || type === "optimization") {
+    const fast = projects.filter((p) =>
+      p.title === "Multica 快速修复" && p.visibility === "workspace" && p.status === "in_progress",
+    );
+    if (fast.length === 1) return fast[0];
+  }
+  return projects.find((p) => p.title === FEEDBACK_HANDOVER_PROJECT_NAME) ??
+    projects.find((p) => p.title.includes("体验反馈收集"));
+}
 
 /** Same field order as「新建反馈」: 类型 → 场景 → 标题 → 说明 */
 export function buildFeedbackHandoverDescription({
@@ -46,9 +59,7 @@ export async function openExperienceFeedbackHandover(opts: {
   if (!detail) return;
 
   const { projects } = await api.listProjects({ include_archived: false });
-  const project =
-    projects.find((p) => p.title === FEEDBACK_HANDOVER_PROJECT_NAME) ??
-    projects.find((p) => p.title.includes("体验反馈收集"));
+  const project = feedbackHandoverProject(projects, detail.type_key);
 
   const displayId = row.display_id;
 

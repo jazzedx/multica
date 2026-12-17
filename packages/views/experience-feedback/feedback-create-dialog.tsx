@@ -62,9 +62,10 @@ export function FeedbackCreateDialog({
     queryFn: () => api.similarExperienceFeedback(workspaceId, debounced, sceneKey),
     enabled: checking,
     retry: false,
-    gcTime: 30_000,
+    staleTime: 0,
+    gcTime: 0,
   });
-  const matches = checking ? similar.data ?? [] : [];
+  const matches = checking && !similar.isFetching && !similar.isError ? similar.data ?? [] : [];
 
   useEffect(() => {
     if (!open) return;
@@ -73,15 +74,23 @@ export function FeedbackCreateDialog({
     setSubmitAttempted(false);
   }, [open, defaultSceneKey, initial?.type_key, initial?.scene_key]);
 
+  // A reply can be lost after the write commits. Keep the key with this
+  // draft until the submitted content changes or the server confirms it.
+  const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const createMutation = useMutation({
-    mutationFn: () =>
-      api.createExperienceFeedback(workspaceId, {
-        type_key: typeKey,
-        title: title.trim(),
-        body: body.trim(),
-        scene_key: sceneKey,
-      }),
+    mutationFn: async () => {
+      const draft = { type_key: typeKey, title: term, body: body.trim(), scene_key: sceneKey };
+      const fingerprint = JSON.stringify([workspaceId, draft]);
+      if (attempt.current?.fingerprint !== fingerprint) {
+        const key = globalThis.crypto?.randomUUID?.() ??
+          `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        attempt.current = { fingerprint, key };
+      }
+      const saved = await api.createExperienceFeedback(workspaceId, draft, attempt.current.key);
+      if (!saved) throw new Error("Invalid feedback response");
+    },
     onSuccess: async () => {
+      attempt.current = null;
       await queryClient.invalidateQueries({ queryKey: experienceFeedbackKeys.all(workspaceId) });
       toast.success("反馈已提交");
       onOpenChange(false);
@@ -120,9 +129,9 @@ export function FeedbackCreateDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[min(92vh,50rem)] flex-col gap-0 p-0 sm:max-w-2xl">
         <DialogHeader className="shrink-0 border-b border-border px-5 pb-3 pt-4">
-          <DialogTitle>新建反馈</DialogTitle>
+          <DialogTitle>{t(($) => $.feedback_board.new)}</DialogTitle>
           <p className="mt-1 text-caption text-muted-foreground">
-            工作区成员均可提交；管理员接纳后关联任务并推进验证。
+            {t(($) => $.feedback_board.scope)}
           </p>
         </DialogHeader>
 
@@ -131,13 +140,13 @@ export function FeedbackCreateDialog({
               each for the one-line hint, which half a row never gave them. */}
           <div className="grid gap-1.5">
             <Label htmlFor="feedback-type" className="text-label">
-              反馈类型 <span className="text-destructive">*</span>
+              {t(($) => $.feedback_board.type)} <span className="text-destructive">*</span>
             </Label>
             <FeedbackTypePicker id="feedback-type" value={typeKey} onValueChange={setTypeKey} />
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="feedback-scene" className="text-label">
-              反馈场景 <span className="text-destructive">*</span>
+              {t(($) => $.feedback_board.scene)} <span className="text-destructive">*</span>
             </Label>
             <FeedbackSceneSelect
               id="feedback-scene"
@@ -149,7 +158,7 @@ export function FeedbackCreateDialog({
 
           <div className="grid gap-1.5">
             <Label htmlFor="feedback-title" className="text-label">
-              标题 <span className="text-destructive">*</span>
+              {t(($) => $.feedback_board.title)} <span className="text-destructive">*</span>
             </Label>
             <Input
               ref={titleRef}
@@ -188,7 +197,7 @@ export function FeedbackCreateDialog({
           </div>
 
           <div className="grid min-w-0 gap-1.5">
-            <Label htmlFor="feedback-body" className="text-label">详细说明</Label>
+            <Label htmlFor="feedback-body" className="text-label">{t(($) => $.feedback_board.body)}</Label>
             <FeedbackRichEditorField
               id="feedback-body"
               value={body}
@@ -204,7 +213,7 @@ export function FeedbackCreateDialog({
           <p className="text-caption text-muted-foreground">
             {submitAttempted && missing.length > 0
               ? `还需填写：${missing.join("、")}`
-              : "提交后管理员会在「体验反馈」中受理。"}
+              : "提交后可在反馈列表查看进度。"}
           </p>
           <div className="flex items-center gap-2">
             <Button
@@ -213,7 +222,7 @@ export function FeedbackCreateDialog({
               onClick={() => onOpenChange(false)}
               disabled={createMutation.isPending}
             >
-              取消
+              {t(($) => $.feedback_board.cancel)}
             </Button>
             <Button
               type="button"
