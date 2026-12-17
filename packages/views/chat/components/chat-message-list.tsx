@@ -81,6 +81,7 @@ import {
 } from "../lib/copy-text";
 import { stripChatQuickActionsProtocol } from "../lib/quick-actions";
 import { useLocale, useT } from "../../i18n";
+import { useViewingTimezone } from "../../common/use-viewing-timezone";
 import { isAnnotatableChatMessage, type ChatAnnotations } from "./use-chat-annotations";
 import { ChatWakeupCards, ChatWakeupDivider, useWakeupsBySourceTask } from "./chat-wakeups";
 
@@ -1127,12 +1128,15 @@ function MessageFooter({
   transformContent?: (content: string) => string;
 }) {
   const locale = useLocale();
+  // Format the reply time in the same zone the agent was told to write in
+  // (VTX-141); the zone name goes in the caption's title.
+  const timeZone = useViewingTimezone();
   // A no_response turn has nothing to copy, and its caption uses a neutral
   // "Finished in Xs" instead of "Replied in Xs" (MUL-4351).
   const isNoResponse = message.message_kind === "no_response";
   const copyContent = extractCopyText(message, timeline, transformContent);
   const showCopy = !isPending && !isNoResponse && copyContent.trim().length > 0;
-  const timeLabel = formatMessageTime(message.created_at, locale);
+  const timeLabel = formatMessageTime(message.created_at, locale, new Date(), timeZone);
   if (message.elapsed_ms == null && !showCopy && !timeLabel) return null;
   return (
     <div className="flex items-center gap-1.5">
@@ -1141,9 +1145,12 @@ function MessageFooter({
           variant={isNoResponse ? "finished" : "replied"}
           elapsedMs={message.elapsed_ms}
           timeLabel={timeLabel || undefined}
+          timeTitle={timeZone}
         />
       ) : timeLabel ? (
-        <div className="text-caption text-muted-foreground">{timeLabel}</div>
+        <div className="text-caption text-muted-foreground" title={timeZone}>
+          {timeLabel}
+        </div>
       ) : null}
       {showCopy && (
         <MessageCopyButton content={copyContent} />
@@ -1212,11 +1219,13 @@ function ElapsedCaption({
   variant,
   elapsedMs,
   timeLabel,
+  timeTitle,
   className,
 }: {
   variant: "replied" | "failed" | "finished";
   elapsedMs: number;
   timeLabel?: string;
+  timeTitle?: string;
   className?: string;
 }) {
   const { t } = useT("chat");
@@ -1228,7 +1237,7 @@ function ElapsedCaption({
         ? t(($) => $.message_list.finished_in, { elapsed })
         : t(($) => $.message_list.failed_after, { elapsed });
   return (
-    <div className={cn("text-caption text-muted-foreground", className)}>
+    <div className={cn("text-caption text-muted-foreground", className)} title={timeTitle}>
       {timeLabel ? `${text} · ${timeLabel}` : text}
     </div>
   );
@@ -1249,7 +1258,8 @@ function FailureBubble({
 }) {
   const { t } = useT("chat");
   const locale = useLocale();
-  const timeLabel = createdAt ? formatMessageTime(createdAt, locale) : "";
+  const timeZone = useViewingTimezone();
+  const timeLabel = createdAt ? formatMessageTime(createdAt, locale, new Date(), timeZone) : "";
   const [open, setOpen] = useState(false);
   // Chat gets its own friendly, reassuring copy per failure reason — plain
   // language + a "try again" nudge — instead of the terse developer labels
@@ -1337,9 +1347,16 @@ function FailureBubble({
       {timeline.length > 0 && <TimelineView items={timeline} />}
       {elapsedMs != null || timeLabel ? (
         elapsedMs != null ? (
-          <ElapsedCaption variant="failed" elapsedMs={elapsedMs} timeLabel={timeLabel || undefined} />
+          <ElapsedCaption
+            variant="failed"
+            elapsedMs={elapsedMs}
+            timeLabel={timeLabel || undefined}
+            timeTitle={timeZone}
+          />
         ) : (
-          <div className="text-caption text-muted-foreground">{timeLabel}</div>
+          <div className="text-caption text-muted-foreground" title={timeZone}>
+            {timeLabel}
+          </div>
         )
       ) : null}
     </div>

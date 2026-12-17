@@ -52,6 +52,7 @@ import type {
 } from "@multica/core/types";
 import { useT } from "../../i18n";
 import { useAppForeground } from "../../common/use-app-foreground";
+import { useViewingTimezone } from "../../common/use-viewing-timezone";
 
 const uiLogger = createLogger("chat.ui");
 const apiLogger = createLogger("chat.api");
@@ -198,6 +199,9 @@ export function useChatController(opts?: { isActive?: boolean }) {
   const setSelectedAgentId = useChatStore((s) => s.setSelectedAgentId);
   const setSelectedProjectId = useChatStore((s) => s.setSelectedProjectId);
   const user = useAuthStore((s) => s.user);
+  // The zone the chat footer renders in; sent with each message so the agent's
+  // reply body uses the same one (VTX-141).
+  const viewingTimezone = useViewingTimezone();
   const { data: agents = [], isSuccess: agentsLoaded } = useQuery(
     agentListOptions(wsId),
   );
@@ -586,9 +590,10 @@ export function useChatController(opts?: { isActive?: boolean }) {
       // the draft for retry (ChatInput never cleared it).
       let result;
       try {
-        result = options?.queue
-          ? await api.sendChatMessage(sessionId, finalContent, attachmentIds, options)
-          : await api.sendChatMessage(sessionId, finalContent, attachmentIds);
+        result = await api.sendChatMessage(sessionId, finalContent, attachmentIds, {
+          ...options,
+          timezone: viewingTimezone,
+        });
       } catch (err) {
         apiLogger.error("sendChatMessage.error", { sessionId, err });
         // Invoke permission can be revoked mid-session; the send is refused with
@@ -697,6 +702,7 @@ export function useChatController(opts?: { isActive?: boolean }) {
       qc,
       setActiveSession,
       t,
+      viewingTimezone,
     ],
   );
 

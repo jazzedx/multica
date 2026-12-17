@@ -224,6 +224,7 @@ type AgentTaskQueue struct {
 	TranscriptPurgedAt pgtype.Timestamptz `json:"transcript_purged_at"`
 	TranscriptPurgedBy pgtype.UUID        `json:"transcript_purged_by"`
 	FirstDispatchedAt  pgtype.Timestamptz `json:"first_dispatched_at"`
+	RequesterTimezone  pgtype.Text        `json:"requester_timezone"`
 }
 
 type AgentToLabel struct {

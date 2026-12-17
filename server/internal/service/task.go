@@ -2366,6 +2366,9 @@ func (s *TaskService) enqueueChatTaskTx(
 		OriginatorSource:     prepared.attrSource,
 		TriggerEvidenceKind:  prepared.attrEvidenceKind,
 		TriggerEvidenceRefID: chatSession.ID,
+		// Channel turns have no client-reported zone; the sender's saved
+		// preference is the fallback (VTX-141).
+		RequesterTimezone: s.resolveRequesterTimezone(ctx, qtx, initiatorUserID),
 		ChannelContextRevision: pgtype.Int8{
 			Int64: contextRevision, Valid: contextRevision > 0,
 		},
@@ -2724,6 +2727,7 @@ func (s *TaskService) sendDirectChatMessage(
 			_, decodeErr := hex.DecodeString(digest)
 			approval = trustedSender && len(attachmentIDs) == 0 && len(digest) == 64 && decodeErr == nil && strings.ToLower(digest) == digest
 		}
+		requesterTimezone := s.resolveRequesterTimezone(ctx, qtx, initiatorUserID)
 		var task db.AgentTaskQueue
 		if steer && !approval && uploaderType == "member" && !strings.Contains(content, "](slash://skill/") {
 			task, err = qtx.LockRunningChatTaskForSupplement(ctx, session.ID)
@@ -2770,6 +2774,7 @@ func (s *TaskService) sendDirectChatMessage(
 				OriginatorSource:     attrSource,
 				TriggerEvidenceKind:  attrEvidenceKind,
 				TriggerEvidenceRefID: attrEvidenceRef,
+				RequesterTimezone:    requesterTimezone,
 			})
 			if err != nil {
 				return fmt.Errorf("create direct chat task: %w", err)
