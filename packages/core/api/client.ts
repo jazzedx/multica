@@ -134,6 +134,7 @@ import type {
   Workspace,
   WorkspaceRepo,
   WorkspaceMcpServer,
+  WorkspaceMcpTool,
   MemberWithUser,
   User,
   Skill,
@@ -731,6 +732,7 @@ import {
   PluginPreviewSchema,
   WorkspaceMcpServerListSchema,
   WorkspaceMcpServerSchema,
+  WorkspaceMcpToolsSchema,
   ShareLinkSchema,
   ShareLinkListResponseSchema,
   ShareLinkInfoSchema,
@@ -4831,6 +4833,19 @@ export class ApiClient {
     return typeof raw === "object" && raw !== null && "protocol_version" in raw && typeof raw.protocol_version === "string"
       ? raw.protocol_version
       : "";
+  }
+
+  /**
+   * The live tools/list of one workspace MCP server. A failure throws so the
+   * settings page can show the count as unknown instead of zero.
+   */
+  async listWorkspaceMcpTools(workspaceId: string, serverId: string): Promise<WorkspaceMcpTool[]> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/mcp-servers/${encodeURIComponent(serverId)}/tools`,
+    );
+    return parseWithFallback(raw, WorkspaceMcpToolsSchema, { tools: [] }, {
+      endpoint: "GET /api/workspaces/{id}/mcp-servers/{serverId}/tools",
+    }).tools;
   }
 
   /** The workspace MCP servers assigned to this agent, with their toggles. */

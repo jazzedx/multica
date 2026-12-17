@@ -1,0 +1,160 @@
+package mcpprobe
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestListToolsHandshakesPagesAndSendsSession(t *testing.T) {
+	var methods []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Method string         `json:"method"`
+			ID     any            `json:"id"`
+			Params map[string]any `json:"params"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		methods = append(methods, req.Method)
+		if r.Header.Get("X-Api-Key") != "secret" {
+			t.Errorf("%s: configured header not sent", req.Method)
+		}
+		if req.Method != "initialize" && r.Header.Get("Mcp-Session-Id") != "sess-1" {
+			t.Errorf("%s: session header missing", req.Method)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			w.Header().Set("Mcp-Session-Id", "sess-1")
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}`))
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		case "tools/list":
+			if req.Params["cursor"] == "p2" {
+				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":3,"result":{"tools":[{"name":"c","description":" third "}]}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"a","description":"first"},{"name":"b"}],"nextCursor":"p2"}}`))
+		}
+	}))
+	defer srv.Close()
+	previous := http.DefaultClient
+	http.DefaultClient = srv.Client()
+	defer func() { http.DefaultClient = previous }()
+
+	tools, err := ListTools(context.Background(), srv.URL, map[string]string{"X-Api-Key": "secret"})
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	if len(tools) != 3 || tools[0].Name != "a" || tools[0].Description != "first" || tools[2].Name != "c" || tools[2].Description != "third" {
+		t.Fatalf("tools = %+v", tools)
+	}
+	if len(methods) != 4 || methods[0] != "initialize" || methods[1] != "notifications/initialized" || methods[2] != "tools/list" || methods[3] != "tools/list" {
+		t.Fatalf("methods = %v", methods)
+	}
+}
+
+func TestListToolsAcceptsSSEReply(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Method string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		if req.Method == "initialize" {
+			_, _ = w.Write([]byte("event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2024-11-05\"}}\n\n"))
+			return
+		}
+		_, _ = w.Write([]byte("event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"x\",\"description\":\"d\"}]}}\n\n"))
+	}))
+	defer srv.Close()
+	previous := http.DefaultClient
+	http.DefaultClient = srv.Client()
+	defer func() { http.DefaultClient = previous }()
+
+	tools, err := ListTools(context.Background(), srv.URL, nil)
+	if err != nil || len(tools) != 1 || tools[0].Name != "x" {
+		t.Fatalf("tools = %+v, err = %v", tools, err)
+	}
+}
+
+func TestListToolsRejectsAuthAndRPCError(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	previous := http.DefaultClient
+	http.DefaultClient = srv.Client()
+	defer func() { http.DefaultClient = previous }()
+
+	if _, err := ListTools(context.Background(), srv.URL, nil); err != ErrRejected {
+		t.Fatalf("err = %v, want ErrRejected", err)
+	}
+
+	bad := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Method string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		w.Header().Set("Content-Type", "application/json")
+		if req.Method == "initialize" {
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}`))
+			return
+		}
+		if req.Method == "notifications/initialized" {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"no"}}`))
+	}))
+	defer bad.Close()
+	http.DefaultClient = bad.Client()
+	if _, err := ListTools(context.Background(), bad.URL, nil); err != ErrRejected {
+		t.Fatalf("err = %v, want ErrRejected", err)
+	}
+}
+
+func TestListToolsStopsOnRepeatedCursor(t *testing.T) {
+	calls := 0
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Method string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "initialize":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}}`))
+		case "notifications/initialized":
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			calls++
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"a"}],"nextCursor":"same"}}`))
+		}
+	}))
+	defer srv.Close()
+	previous := http.DefaultClient
+	http.DefaultClient = srv.Client()
+	defer func() { http.DefaultClient = previous }()
+
+	tools, err := ListTools(context.Background(), srv.URL, nil)
+	if err != nil || len(tools) != 2 || calls != 2 {
+		t.Fatalf("tools = %v, calls = %d, err = %v", tools, calls, err)
+	}
+}
+
+func TestParseToolsResultReadsToolsAndErrors(t *testing.T) {
+	tools, err := ParseToolsResult(strings.NewReader(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"a","description":" first "},{"name":"b"}]}}`), "application/json")
+	if err != nil || len(tools) != 2 || tools[0].Description != "first" || tools[1].Name != "b" {
+		t.Fatalf("tools = %+v, err = %v", tools, err)
+	}
+	if _, err := ParseToolsResult(strings.NewReader(`{"jsonrpc":"2.0","id":1,"error":{"code":-32601}}`), "application/json"); err != ErrRejected {
+		t.Fatalf("err = %v, want ErrRejected", err)
+	}
+	if _, err := ParseToolsResult(strings.NewReader(`not json`), "application/json"); err != ErrUnreachable {
+		t.Fatalf("err = %v, want ErrUnreachable", err)
+	}
+}

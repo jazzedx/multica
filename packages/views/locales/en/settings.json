@@ -781,6 +781,21 @@
     "rename_failed_toast": "Could not rename the shared MCP server",
     "remove_failed_toast": "Could not remove the shared MCP server"
   },
+  "mcp_tools": {
+    "count_one": "{{count}} tool",
+    "count_other": "{{count}} tools",
+    "loading": "Loading tools...",
+    "unknown": "Tool count unknown",
+    "view_aria": "View tools for {{name}} ({{count}})",
+    "dialog_title": "{{name}} tools",
+    "dialog_description": "Tools currently exposed by this MCP server.",
+    "search_placeholder": "Search tools",
+    "refresh": "Refresh",
+    "retry": "Retry",
+    "load_failed": "Could not load this server's tools.",
+    "empty": "This server exposes no tools.",
+    "no_match": "No tools match your search."
+  },
   "page": {
     "title": "Settings",
     "workspace_fallback": "Workspace",

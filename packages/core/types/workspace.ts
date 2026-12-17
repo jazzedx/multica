@@ -60,6 +60,12 @@ export interface WorkspaceMcpServer extends McpRouting {
   updated_at: string;
 }
 
+/** One tool from a workspace MCP server's live tools/list. */
+export interface WorkspaceMcpTool {
+  name: string;
+  description: string;
+}
+
 export interface Member {
   id: string;
   workspace_id: string;
