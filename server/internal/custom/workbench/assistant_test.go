@@ -328,7 +328,7 @@ func TestReplyIsUnavailableWhenTheModelIsNotConfigured(t *testing.T) {
 	model := &fakeModel{enabled: false, raw: `{"reply":"不应被调用"}`}
 
 	var out unavailableReply
-	callAssistant(t, Endpoint{Store: store, Model: model}, question{}).
+	callAssistant(t, Endpoint{Store: store, Model: model}, question()).
 		Want(http.StatusOK).
 		JSON(&out)
 
@@ -350,7 +350,7 @@ func TestReplyIsUnavailableWhenTheModelIsNotConfigured(t *testing.T) {
 func TestReplyIsUnavailableWhenTheModelIsMissing(t *testing.T) {
 	store := workbenchStore(t)
 	var out unavailableReply
-	callAssistant(t, Endpoint{Store: store}, question{}).
+	callAssistant(t, Endpoint{Store: store}, question()).
 		Want(http.StatusOK).
 		JSON(&out)
 	if out.Available || strings.TrimSpace(out.Reason) == "" {
@@ -364,7 +364,7 @@ func TestReplyRefusesACallerWhoIsNotAWorkspaceMember(t *testing.T) {
 	store.member = nil
 	model := &fakeModel{enabled: true, raw: `{"reply":"不应被调用"}`}
 
-	callAssistant(t, Endpoint{Store: store, Model: model}, question{}).
+	callAssistant(t, Endpoint{Store: store, Model: model}, question()).
 		Want(http.StatusForbidden)
 
 	if model.calls != 0 {
@@ -381,7 +381,7 @@ func TestReplyReportsAMissingIssueAsNotFound(t *testing.T) {
 	store.issue = nil
 	model := &fakeModel{enabled: true, raw: `{"reply":"不应被调用"}`}
 
-	callAssistant(t, Endpoint{Store: store, Model: model}, question{}).
+	callAssistant(t, Endpoint{Store: store, Model: model}, question()).
 		Want(http.StatusNotFound)
 
 	if model.calls != 0 {
@@ -397,7 +397,7 @@ func TestReplyAnswersWithTheServerAssembledContext(t *testing.T) {
 	model := &fakeModel{enabled: true, raw: `{"reply":"可以派发 PRD 草案。"}`}
 
 	var out availableReply
-	response := callAssistant(t, Endpoint{Store: store, Model: model}, question{}).
+	response := callAssistant(t, Endpoint{Store: store, Model: model}, question()).
 		Want(http.StatusOK).
 		JSON(&out)
 
@@ -476,7 +476,7 @@ func TestReplyIsUnavailableWhenTheModelOutputCannotBeUsed(t *testing.T) {
 			model := &fakeModel{enabled: true, raw: testCase.raw, err: testCase.err}
 
 			var out unavailableReply
-			callAssistant(t, Endpoint{Store: store, Model: model}, question{}).
+			callAssistant(t, Endpoint{Store: store, Model: model}, question()).
 				Want(http.StatusOK).
 				JSON(&out)
 
@@ -631,7 +631,7 @@ func TestPromptOrdersHandoffsAcrossSubIssuesByTime(t *testing.T) {
 	)
 	model := &fakeModel{enabled: true, raw: `{"reply":"已经交接过了。"}`}
 
-	callAssistant(t, Endpoint{Store: store, Model: model}, question{}).
+	callAssistant(t, Endpoint{Store: store, Model: model}, question()).
 		Want(http.StatusOK)
 
 	prompt := model.userPrompt
@@ -673,7 +673,7 @@ func TestPromptBreaksHandoffTimeTiesByActivityRow(t *testing.T) {
 	)
 	model := &fakeModel{enabled: true, raw: `{"reply":"已经交接过了。"}`}
 
-	callAssistant(t, Endpoint{Store: store, Model: model}, question{}).
+	callAssistant(t, Endpoint{Store: store, Model: model}, question()).
 		Want(http.StatusOK)
 
 	prompt := model.userPrompt

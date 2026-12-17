@@ -93,19 +93,30 @@ type Endpoint struct {
 	Model Model
 	// Timeout bounds one reply; zero uses defaultReplyTimeout.
 	Timeout time.Duration
+	// ProjectGuard optionally checks the project's visibility for
+	// project-scoped questions; nil skips the check.
+	ProjectGuard ProjectGuard
 }
 
-// Request is what the page sends: which requirement, which stage the reader
+// Request is what the page sends: which requirement issue (or, for the
+// project research workbench, which project), which stage or zone the reader
 // has selected, and the question.
 type Request struct {
-	IssueID string `json:"issueId"`
-	StageID string `json:"stageId"`
-	Message string `json:"message"`
+	IssueID   string `json:"issueId"`
+	ProjectID string `json:"projectId"`
+	StageID   string `json:"stageId"`
+	Message   string `json:"message"`
 
-	// issue is IssueID parsed once at the edge, so nothing downstream handles a
-	// raw string that might not be a UUID.
-	issue pgtype.UUID
+	// issue and project are the ids parsed once at the edge, so nothing
+	// downstream handles a raw string that might not be a UUID.
+	issue   pgtype.UUID
+	project pgtype.UUID
 }
+
+// ProjectGuard lets the caller's transport confirm the project is visible to
+// the asking member before the project-scoped context is read. It reports
+// false after writing its own response.
+type ProjectGuard func(w http.ResponseWriter, r *http.Request, workspaceID string, projectID pgtype.UUID) bool
 
 // availableReply and unavailableReply are the two response shapes. They are
 // separate types so an unavailable answer can never carry a reply and an
@@ -149,6 +160,11 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 		return
 	}
 
+	if !request.issue.Valid {
+		e.replyProject(w, r, request, actor)
+		return
+	}
+
 	facts, err := loadFacts(r.Context(), e.Store, actor.WorkspaceID, request.issue, request.StageID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -183,6 +199,58 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 	writeJSON(w, http.StatusOK, availableReply{Available: true, Reply: reply})
 }
 
+// replyProject answers a question scoped to a project's knowledge base: the
+// project's parsed materials and six-category knowledge entries are the only
+// facts the model sees.
+func (e Endpoint) replyProject(w http.ResponseWriter, r *http.Request, request Request, actor Actor) {
+	workspaceID := util.UUIDToString(actor.WorkspaceID)
+	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
+		return
+	}
+	project, err := e.Store.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{
+		ID:          request.project,
+		WorkspaceID: actor.WorkspaceID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "project not found")
+			return
+		}
+		slog.Warn("workbench assistant project lookup failed", "project_id", request.ProjectID, "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
+		return
+	}
+
+	facts, err := loadProjectFacts(r.Context(), e.Store, actor.WorkspaceID, request.project, project.Title, request.StageID)
+	if err != nil {
+		slog.Warn("workbench assistant project context failed", "project_id", request.ProjectID, "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
+		return
+	}
+
+	timeout := e.Timeout
+	if timeout <= 0 {
+		timeout = defaultReplyTimeout
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+
+	raw, err := e.Model.GenerateJSON(ctx, assistantModel, projectSystemPrompt, facts.prompt(request.Message), 0, maxCompletionTokens)
+	if err != nil {
+		slog.Warn("workbench assistant model call failed", "project_id", request.ProjectID, "error", err)
+		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonUpstreamFailed})
+		return
+	}
+
+	reply, ok := parseModelReply(raw)
+	if !ok {
+		slog.Warn("workbench assistant model output was unusable", "project_id", request.ProjectID)
+		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonBadModelOutput})
+		return
+	}
+	writeJSON(w, http.StatusOK, availableReply{Available: true, Reply: reply})
+}
+
 // parseModelReply turns the model's JSON into the reply text. It reports false
 // when there is no usable reply at all.
 func parseModelReply(raw string) (string, bool) {
@@ -208,18 +276,28 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 		return Request{}, false
 	}
 	request.IssueID = strings.TrimSpace(request.IssueID)
+	request.ProjectID = strings.TrimSpace(request.ProjectID)
 	request.StageID = strings.TrimSpace(request.StageID)
 	request.Message = strings.TrimSpace(request.Message)
-	if request.IssueID == "" {
-		writeError(w, http.StatusBadRequest, "issueId is required")
+	if request.IssueID == "" && request.ProjectID == "" {
+		writeError(w, http.StatusBadRequest, "issueId or projectId is required")
 		return Request{}, false
 	}
-	issueID, err := util.ParseUUID(request.IssueID)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "issueId must be a UUID")
-		return Request{}, false
+	if request.IssueID != "" {
+		issueID, err := util.ParseUUID(request.IssueID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "issueId must be a UUID")
+			return Request{}, false
+		}
+		request.issue = issueID
+	} else {
+		projectID, err := util.ParseUUID(request.ProjectID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "projectId must be a UUID")
+			return Request{}, false
+		}
+		request.project = projectID
 	}
-	request.issue = issueID
 	if request.Message == "" {
 		writeError(w, http.StatusBadRequest, "message is required")
 		return Request{}, false

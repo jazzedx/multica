@@ -31,6 +31,7 @@ import {
 } from "./model";
 import { RequirementDetail } from "./requirement-detail";
 import { RetroArchivePanel } from "./retro-archive";
+import { ResearchWorkbench } from "./research/research-workbench";
 import { useRequirementContext } from "./use-requirement-context";
 import {
   WORKBENCH_IDS,
@@ -285,6 +286,25 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
                 requirements={sliceRows}
                 selected={selected}
                 prd={prd}
+                onSelectRequirement={selectRequirement}
+                onChanged={requirementsState.refresh}
+                onOpenWorkbench={openHref}
+              />
+            </>
+          ) : workbench === "research" ? (
+            <>
+              {selected && isRetroRequirement(selected) ? (
+                <RetroReadonlyNotice onGoDev={() => switchWorkbench("dev")} />
+              ) : null}
+              <ResearchWorkbench
+                wsId={wsId ?? ""}
+                slug={slug}
+                project={projectState.project}
+                candidates={sliceRows}
+                selected={selected}
+                contracts={omac.state.contracts}
+                prd={prd}
+                requirementContext={requirementContext}
                 onSelectRequirement={selectRequirement}
                 onChanged={requirementsState.refresh}
                 onOpenWorkbench={openHref}

@@ -44,6 +44,17 @@ interface DocsProps {
   onOpenWorkbench: (href: string | undefined) => void;
 }
 
+interface ResearchProps {
+  wsId: string;
+  slug: string;
+  project: Project;
+  candidates: readonly Requirement[];
+  selected: Requirement | null;
+  onSelectRequirement: (id: string) => void;
+  onChanged: () => void;
+  onOpenWorkbench: (href: string | undefined) => void;
+}
+
 const mocks = vi.hoisted(() => ({
   projects: [] as readonly Project[],
   requirements: [] as readonly Requirement[],
@@ -66,6 +77,7 @@ const mocks = vi.hoisted(() => ({
   detailProps: null as DetailProps | null,
   retroProps: null as RetroProps | null,
   docsProps: null as DocsProps | null,
+  researchProps: null as ResearchProps | null,
   requirementContext: {
     id: "REQ-0241",
     issueId: "issue-uuid-1",
@@ -203,6 +215,20 @@ vi.mock("./docs", () => ({
           刷新文档
         </button>
       </div>
+    );
+  },
+}));
+
+vi.mock("./research/research-workbench", () => ({
+  ResearchWorkbench: (props: ResearchProps) => {
+    mocks.researchProps = props;
+    return (
+      <div
+        data-testid="research-workbench"
+        data-project={props.project.id}
+        data-candidates={props.candidates.map((row) => row.id).join(",")}
+        data-selected={props.selected?.id ?? ""}
+      />
     );
   },
 }));
@@ -363,6 +389,7 @@ beforeEach(() => {
   mocks.detailProps = null;
   mocks.retroProps = null;
   mocks.docsProps = null;
+  mocks.researchProps = null;
   mocks.prd = { id: "doc-1", title: "已读同步 PRD", content: "# PRD" };
 });
 
@@ -371,7 +398,7 @@ afterEach(() => {
 });
 
 describe("CockpitPage workbench shell", () => {
-  it("renders the shared header, non-clickable five-stage track and research slice", async () => {
+  it("renders the shared header, non-clickable five-stage track and research workbench", async () => {
     renderPage();
 
     const region = await screen.findByRole("region", { name: "调研工作台" });
@@ -401,10 +428,12 @@ describe("CockpitPage workbench shell", () => {
     expect(track.querySelector('[data-stage="development"]')?.getAttribute("data-count")).toBe("1");
     expect(track.querySelector('[data-stage="retro"]')?.getAttribute("data-count")).toBe("1");
 
-    expect(within(region).getByText("项目需求池")).toBeTruthy();
-    expect(region.querySelectorAll("[data-requirement]")).toHaveLength(1);
-    expect(region.querySelector('[data-requirement="REQ-0241"]')).toBeTruthy();
-    expect(region.querySelector('[data-requirement="REQ-0235"]')).toBeNull();
+    const research = within(region).getByTestId("research-workbench");
+    expect(research.getAttribute("data-project")).toBe("p1");
+    expect(research.getAttribute("data-candidates")).toBe("REQ-0241");
+    expect(research.getAttribute("data-selected")).toBe("");
+    expect(mocks.researchProps?.slug).toBe("acme");
+    expect(mocks.researchProps?.project.id).toBe("p1");
     expect(mocks.deliveryProjectId).toBe("p1");
     await waitFor(() =>
       expect(localStorage.getItem(cockpitProjectPrefKey("ws-1"))).toBe("p1"),
@@ -510,7 +539,8 @@ describe("CockpitPage workbench shell", () => {
   it("shows guided empty states per workbench when the project has no data", async () => {
     mocks.requirements = [];
     renderPage("research");
-    expect(await screen.findByText(COCKPIT_COPY.researchEmptyTitle)).toBeTruthy();
+    expect(await screen.findByTestId("research-workbench")).toBeTruthy();
+    expect(mocks.researchProps?.candidates).toEqual([]);
     expect(screen.queryByRole("table")).toBeNull();
     cleanup();
 
@@ -526,8 +556,8 @@ describe("CockpitPage workbench shell", () => {
   });
 
   it("shows a slice-empty state when the project has data in other slices", async () => {
-    mocks.requirements = REQUIREMENTS.filter((row) => row.id === "REQ-0235");
-    renderPage("research");
+    mocks.requirements = REQUIREMENTS.filter((row) => row.id === "REQ-0241");
+    renderPage("dev");
     expect(await screen.findByText(COCKPIT_COPY.sliceEmptyTitle)).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });

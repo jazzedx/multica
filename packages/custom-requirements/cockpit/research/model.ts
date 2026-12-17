@@ -1,0 +1,602 @@
+import type { IssuePriority } from "@multica/core/types";
+
+/**
+ * MULT-93 pure model for the research workbench: projects the server's
+ * knowledge-base catalog JSON into a defensive shape and owns the document
+ * conventions (`01 原始素材`, `02 业务知识`, `MAT-NNN`, `<PREFIX>-NNN`) that
+ * the workbench writes through the existing doc API.
+ */
+
+export const MATERIAL_TYPES = [
+  "访谈纪要",
+  "截图或图片",
+  "音视频",
+  "PDF",
+  "规则表或表格",
+  "项目背景",
+  "其他",
+] as const;
+export type MaterialType = (typeof MATERIAL_TYPES)[number];
+
+export const MATERIAL_STATUSES = ["待处理", "处理中", "已处理"] as const;
+
+export const KNOWLEDGE_ENTRY_STATUSES = ["待确认", "已确认", "已废弃"] as const;
+export type KnowledgeEntryStatus = (typeof KNOWLEDGE_ENTRY_STATUSES)[number];
+
+export const OPEN_QUESTION_PREFIX = "OQ";
+
+export interface KnowledgeFolderRef {
+  id: string | null;
+  title: string;
+  parentId: string | null;
+  exists: boolean;
+}
+
+export interface KnowledgeDocSummary {
+  id: string;
+  title: string;
+  revision: number;
+  folderId: string | null;
+}
+
+export interface KnowledgeBaseTree {
+  rootFolder: KnowledgeFolderRef;
+  projectFolder: KnowledgeFolderRef;
+  folders: {
+    materials: KnowledgeFolderRef;
+    knowledge: KnowledgeFolderRef;
+    stages: KnowledgeFolderRef;
+    archive: KnowledgeFolderRef;
+  };
+  indexDoc: KnowledgeDocSummary | null;
+}
+
+export interface KnowledgeBaseMaterial {
+  docId: string | null;
+  docTitle: string;
+  revision: number | null;
+  materialId: string;
+  name: string;
+  materialType: string;
+  source: string;
+  collectedAt: string;
+  relatedRequirements: readonly string[];
+  status: string;
+  sourceDocIds: readonly string[];
+  searchableText: string;
+  issues: readonly string[];
+}
+
+export interface KnowledgeBaseEntry {
+  id: string;
+  title: string;
+  content: string;
+  source: string;
+  relatedRequirements: readonly string[];
+  status: string;
+  sourceDocIds: readonly string[];
+  sourceMaterialIds: readonly string[];
+  line: number;
+  issues: readonly string[];
+}
+
+export interface KnowledgeBaseCategory {
+  key: string;
+  title: string;
+  prefix: string;
+  documents: readonly KnowledgeDocSummary[];
+  entries: readonly KnowledgeBaseEntry[];
+}
+
+export interface KnowledgeBaseCatalogIssue {
+  scope: string;
+  docId: string | null;
+  docTitle: string | null;
+  entryId: string | null;
+  message: string;
+}
+
+export interface ProjectKnowledgeBase {
+  projectId: string;
+  projectName: string;
+  rootFolderTitle: string;
+  exists: boolean;
+  tree: KnowledgeBaseTree;
+  materials: readonly KnowledgeBaseMaterial[];
+  knowledge: readonly KnowledgeBaseCategory[];
+  validationIssues: readonly KnowledgeBaseCatalogIssue[];
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asString(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function asNumber(value: unknown, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is string => typeof entry === "string");
+}
+
+function parseFolderRef(value: unknown, fallbackTitle: string): KnowledgeFolderRef {
+  const record = asRecord(value) ?? {};
+  const id = typeof record.id === "string" && record.id.trim() ? record.id : null;
+  return {
+    id,
+    title: asString(record.title, fallbackTitle) || fallbackTitle,
+    parentId: typeof record.parent_id === "string" && record.parent_id ? record.parent_id : null,
+    exists: typeof record.exists === "boolean" ? record.exists : Boolean(id),
+  };
+}
+
+function parseDocSummary(value: unknown): KnowledgeDocSummary | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const id = asString(record.id);
+  if (!id) return null;
+  return {
+    id,
+    title: asString(record.title),
+    revision: asNumber(record.revision),
+    folderId: typeof record.folder_id === "string" ? record.folder_id : null,
+  };
+}
+
+function parseDocSummaries(value: unknown): KnowledgeDocSummary[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map(parseDocSummary)
+    .filter((entry): entry is KnowledgeDocSummary => entry !== null);
+}
+
+function parseMaterial(value: unknown): KnowledgeBaseMaterial | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const materialId = asString(record.material_id);
+  const docTitle = asString(record.doc_title);
+  if (!materialId && !docTitle) return null;
+  const revision = record.revision;
+  return {
+    docId: typeof record.doc_id === "string" && record.doc_id ? record.doc_id : null,
+    docTitle,
+    revision: typeof revision === "number" && Number.isFinite(revision) ? revision : null,
+    materialId,
+    name: asString(record.name),
+    materialType: asString(record.material_type),
+    source: asString(record.source),
+    collectedAt: asString(record.collected_at),
+    relatedRequirements: asStringArray(record.related_requirements),
+    status: asString(record.status),
+    sourceDocIds: asStringArray(record.source_doc_ids),
+    searchableText: asString(record.searchable_text),
+    issues: asStringArray(record.issues),
+  };
+}
+
+function parseEntry(value: unknown): KnowledgeBaseEntry | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const id = asString(record.id);
+  if (!id) return null;
+  return {
+    id,
+    title: asString(record.title),
+    content: asString(record.content),
+    source: asString(record.source),
+    relatedRequirements: asStringArray(record.related_requirements),
+    status: asString(record.status),
+    sourceDocIds: asStringArray(record.source_doc_ids),
+    sourceMaterialIds: asStringArray(record.source_material_ids),
+    line: asNumber(record.line),
+    issues: asStringArray(record.issues),
+  };
+}
+
+function parseCategory(value: unknown): KnowledgeBaseCategory | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const key = asString(record.key);
+  const prefix = asString(record.prefix);
+  if (!key && !prefix) return null;
+  const entries = Array.isArray(record.entries)
+    ? record.entries
+        .map(parseEntry)
+        .filter((entry): entry is KnowledgeBaseEntry => entry !== null)
+    : [];
+  return {
+    key,
+    title: asString(record.title),
+    prefix,
+    documents: parseDocSummaries(record.documents),
+    entries,
+  };
+}
+
+function parseIssue(value: unknown): KnowledgeBaseCatalogIssue | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const message = asString(record.message);
+  if (!message) return null;
+  return {
+    scope: asString(record.scope),
+    docId: typeof record.doc_id === "string" ? record.doc_id : null,
+    docTitle: typeof record.doc_title === "string" ? record.doc_title : null,
+    entryId: typeof record.entry_id === "string" ? record.entry_id : null,
+    message,
+  };
+}
+
+/** Normalizes one knowledge-base API response. Returns null for a non-object body. */
+export function parseKnowledgeBase(raw: unknown): ProjectKnowledgeBase | null {
+  const record = asRecord(raw);
+  if (!record) return null;
+  const treeRecord = asRecord(record.tree) ?? {};
+  const foldersRecord = asRecord(treeRecord.folders) ?? {};
+
+  const materials = Array.isArray(record.materials)
+    ? record.materials
+        .map(parseMaterial)
+        .filter((entry): entry is KnowledgeBaseMaterial => entry !== null)
+    : [];
+  const knowledge = Array.isArray(record.knowledge)
+    ? record.knowledge
+        .map(parseCategory)
+        .filter((entry): entry is KnowledgeBaseCategory => entry !== null)
+    : [];
+  const validationIssues = Array.isArray(record.validation_issues)
+    ? record.validation_issues
+        .map(parseIssue)
+        .filter((entry): entry is KnowledgeBaseCatalogIssue => entry !== null)
+    : [];
+
+  return {
+    projectId: asString(record.project_id),
+    projectName: asString(record.project_name),
+    rootFolderTitle: asString(record.root_folder_title, "项目知识库"),
+    exists: record.exists === true,
+    tree: {
+      rootFolder: parseFolderRef(treeRecord.root_folder, "项目知识库"),
+      projectFolder: parseFolderRef(treeRecord.project_folder, "项目知识库"),
+      folders: {
+        materials: parseFolderRef(foldersRecord.materials, "01 原始素材"),
+        knowledge: parseFolderRef(foldersRecord.knowledge, "02 业务知识"),
+        stages: parseFolderRef(foldersRecord.stages, "03 阶段文档"),
+        archive: parseFolderRef(foldersRecord.archive, "04 复盘归档"),
+      },
+      indexDoc: parseDocSummary(treeRecord.index_doc),
+    },
+    materials,
+    knowledge,
+    validationIssues,
+  };
+}
+
+export interface KnowledgeBaseSummary {
+  materials: number;
+  knowledgeEntries: number;
+  pendingOpenQuestions: number;
+  openQuestions: number;
+}
+
+export function knowledgeBaseSummary(catalog: ProjectKnowledgeBase | null): KnowledgeBaseSummary {
+  if (!catalog) {
+    return { materials: 0, knowledgeEntries: 0, pendingOpenQuestions: 0, openQuestions: 0 };
+  }
+  let knowledgeEntries = 0;
+  let pendingOpenQuestions = 0;
+  let openQuestions = 0;
+  for (const category of catalog.knowledge) {
+    knowledgeEntries += category.entries.length;
+    for (const entry of category.entries) {
+      if (isOpenQuestion(entry) && entry.status !== "已废弃") {
+        openQuestions += 1;
+        if (entry.status !== "已确认") pendingOpenQuestions += 1;
+      }
+    }
+  }
+  return {
+    materials: catalog.materials.length,
+    knowledgeEntries,
+    pendingOpenQuestions,
+    openQuestions,
+  };
+}
+
+export function isOpenQuestion(entry: Pick<KnowledgeBaseEntry, "id">): boolean {
+  return entry.id.toUpperCase().startsWith(`${OPEN_QUESTION_PREFIX}-`);
+}
+
+/** All non-deprecated `OQ-` entries, pending first. */
+export function openQuestions(catalog: ProjectKnowledgeBase | null): KnowledgeBaseEntry[] {
+  if (!catalog) return [];
+  const entries = catalog.knowledge.flatMap((category) => category.entries);
+  return entries
+    .filter((entry) => isOpenQuestion(entry) && entry.status !== "已废弃")
+    .sort((left, right) => {
+      if (left.status === right.status) return left.id.localeCompare(right.id);
+      if (left.status === "待确认") return -1;
+      if (right.status === "待确认") return 1;
+      return left.id.localeCompare(right.id);
+    });
+}
+
+/** Knowledge entries whose 来源 names the material, or that cite it as a source. */
+export function knowledgeLinkedToMaterial(
+  catalog: ProjectKnowledgeBase | null,
+  materialId: string,
+): KnowledgeBaseEntry[] {
+  if (!catalog || !materialId) return [];
+  const linked: KnowledgeBaseEntry[] = [];
+  for (const category of catalog.knowledge) {
+    for (const entry of category.entries) {
+      if (
+        entry.sourceMaterialIds.includes(materialId) ||
+        entry.source.includes(materialId)
+      ) {
+        linked.push(entry);
+      }
+    }
+  }
+  return linked;
+}
+
+export function categoryForEntry(
+  catalog: ProjectKnowledgeBase | null,
+  entryId: string,
+): KnowledgeBaseCategory | null {
+  if (!catalog) return null;
+  for (const category of catalog.knowledge) {
+    if (category.entries.some((entry) => entry.id === entryId)) return category;
+  }
+  const prefix = entryId.split("-")[0]?.toUpperCase() ?? "";
+  return catalog.knowledge.find((category) => category.prefix.toUpperCase() === prefix) ?? null;
+}
+
+function maxNumericSuffix(ids: readonly string[], prefix: string): number {
+  const upper = prefix.toUpperCase();
+  const head = `${upper}-`;
+  let max = 0;
+  for (const raw of ids) {
+    const id = raw.trim().toUpperCase();
+    if (!id.startsWith(head)) continue;
+    const suffix = id.slice(head.length);
+    if (!/^\d{3,}$/.test(suffix)) continue;
+    const value = Number.parseInt(suffix, 10);
+    if (Number.isFinite(value) && value > max) max = value;
+  }
+  return max;
+}
+
+export function nextMaterialId(materials: readonly Pick<KnowledgeBaseMaterial, "materialId" | "docTitle">[]): string {
+  const ids: string[] = [];
+  for (const material of materials) {
+    if (material.materialId) ids.push(material.materialId);
+    const match = /^(MAT-\d{3,})\s+/.exec(material.docTitle.trim());
+    if (match?.[1]) ids.push(match[1]);
+  }
+  return `MAT-${String(maxNumericSuffix(ids, "MAT") + 1).padStart(3, "0")}`;
+}
+
+export function nextKnowledgeId(prefix: string, existingIds: readonly string[]): string {
+  const upper = prefix.trim().toUpperCase();
+  return `${upper}-${String(maxNumericSuffix(existingIds, upper) + 1).padStart(3, "0")}`;
+}
+
+export function materialDocTitle(materialId: string, name: string): string {
+  return `${materialId.trim()} ${name.trim()}`;
+}
+
+function joinIdField(values: readonly string[]): string {
+  const cleaned = values.map((value) => value.trim()).filter(Boolean);
+  return cleaned.length > 0 ? cleaned.join("、") : "无";
+}
+
+export function splitIdField(value: string): string[] {
+  return value
+    .split(/[、,，\s]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+export interface MaterialDocInput {
+  materialId: string;
+  name: string;
+  materialType: string;
+  source: string;
+  collectedAt: string;
+  relatedRequirements: readonly string[];
+  status: string;
+  searchableText: string;
+}
+
+export function renderMaterialDoc(input: MaterialDocInput): string {
+  const status = input.status.trim() || "待处理";
+  const text = input.searchableText.trim();
+  const lines = [
+    `- 素材类型：${input.materialType.trim()}`,
+    `- 来源：${input.source.trim()}`,
+    `- 采集时间：${input.collectedAt.trim()}`,
+    `- 关联需求：${joinIdField(input.relatedRequirements)}`,
+    `- 处理状态：${status}`,
+    "",
+    "## 可检索文本",
+    "",
+    text || "<!-- 补充人或智能体提炼的可检索文本（摘要、转写、表格文本等）；原始文件作为附件上传 -->",
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
+export interface KnowledgeEntryDraft {
+  id: string;
+  title: string;
+  content: string;
+  source: string;
+  relatedRequirements: readonly string[];
+  status: string;
+}
+
+export function renderKnowledgeEntry(entry: KnowledgeEntryDraft): string {
+  return [
+    `### ${entry.id.trim()} ${entry.title.trim()}`,
+    `- 标题：${entry.title.trim()}`,
+    `- 内容：${entry.content.trim()}`,
+    `- 来源：${entry.source.trim()}`,
+    `- 关联需求：${joinIdField(entry.relatedRequirements)}`,
+    `- 状态：${entry.status.trim() || "待确认"}`,
+  ].join("\n");
+}
+
+const ENTRY_HEADING = /^###\s+(\S+)(?:\s+.*)?$/;
+const SECTION_OR_ENTRY_HEADING = /^#{2,3}\s+/;
+
+export function hasKnowledgeEntry(content: string, entryId: string): boolean {
+  const wanted = entryId.trim();
+  return content
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .some((line) => {
+      const match = ENTRY_HEADING.exec(line.trim());
+      return match?.[1] === wanted;
+    });
+}
+
+/**
+ * Replaces the `### <id> ...` block in a knowledge doc, or appends the entry.
+ * Text outside entry blocks (the doc title and prose) is preserved.
+ */
+export function upsertKnowledgeEntry(content: string, entry: KnowledgeEntryDraft): string {
+  const normalized = content.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  const rendered = renderKnowledgeEntry(entry).split("\n");
+  const wanted = entry.id.trim();
+  const start = lines.findIndex((line) => {
+    const match = ENTRY_HEADING.exec(line.trim());
+    return match?.[1] === wanted;
+  });
+  if (start >= 0) {
+    let end = lines.length;
+    for (let index = start + 1; index < lines.length; index += 1) {
+      if (SECTION_OR_ENTRY_HEADING.test(lines[index]!.trim())) {
+        end = index;
+        break;
+      }
+    }
+    const before = lines.slice(0, start);
+    const after = lines.slice(end);
+    const merged = after.length > 0 ? [...before, ...rendered, "", ...after] : [...before, ...rendered];
+    return `${merged.join("\n").trimEnd()}\n`;
+  }
+  const base = normalized.trimEnd();
+  return base ? `${base}\n\n${rendered.join("\n")}\n` : `${rendered.join("\n")}\n`;
+}
+
+export function replaceMaterialSearchableText(content: string, text: string): string {
+  const normalized = content.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  const start = lines.findIndex((line) => /^##\s+可检索文本\s*$/.test(line.trim()));
+  const body = text.trim();
+  if (start < 0) {
+    const base = normalized.trimEnd();
+    return `${base}\n\n## 可检索文本\n\n${body}\n`;
+  }
+  let end = lines.length;
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (/^##\s+/.test(lines[index]!.trim())) {
+      end = index;
+      break;
+    }
+  }
+  const tail = lines.slice(end);
+  const headingBlock = [lines[start]!, "", body];
+  const merged = tail.length > 0 ? [...lines.slice(0, start), ...headingBlock, "", ...tail] : [...lines.slice(0, start), ...headingBlock];
+  return `${merged.join("\n").trimEnd()}\n`;
+}
+
+export interface MaterialAttachment {
+  name: string;
+  url: string;
+}
+
+export function parseMaterialAttachments(content: string): MaterialAttachment[] {
+  const attachments: MaterialAttachment[] = [];
+  let inSection = false;
+  for (const rawLine of content.replace(/\r\n?/g, "\n").split("\n")) {
+    const line = rawLine.trim();
+    if (/^##\s+/.test(line)) {
+      inSection = /^##\s+附件\s*$/.test(line);
+      continue;
+    }
+    if (!inSection) continue;
+    const match = /^[-*]\s+\[([^\]]+)\]\(([^)\s]+)\)\s*$/.exec(line);
+    if (match?.[1] && match[2]) attachments.push({ name: match[1], url: match[2] });
+  }
+  return attachments;
+}
+
+export function appendMaterialAttachment(content: string, attachment: MaterialAttachment): string {
+  const normalized = content.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  const link = `- [${attachment.name.trim()}](${attachment.url.trim()})`;
+  const headingIndex = lines.findIndex((line) => /^##\s+附件\s*$/.test(line.trim()));
+  if (headingIndex < 0) {
+    const base = normalized.trimEnd();
+    const block = ["## 附件", "", link];
+    return base ? `${base}\n\n${block.join("\n")}\n` : `${block.join("\n")}\n`;
+  }
+  let end = lines.length;
+  for (let index = headingIndex + 1; index < lines.length; index += 1) {
+    if (/^##\s+/.test(lines[index]!.trim())) {
+      end = index;
+      break;
+    }
+  }
+  const section = lines.slice(headingIndex + 1, end);
+  while (section.length > 0 && section[section.length - 1]!.trim() === "") section.pop();
+  const rebuilt = [...section, link];
+  const merged = [...lines.slice(0, headingIndex), lines[headingIndex]!, ...rebuilt, "", ...lines.slice(end)];
+  return `${merged.join("\n").trimEnd()}\n`;
+}
+
+export function materialTypeForFile(filename: string): MaterialType {
+  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
+  if (["mp3", "wav", "m4a", "aac", "ogg"].includes(ext)) return "音视频";
+  if (["png", "jpg", "jpeg", "webp", "gif", "bmp"].includes(ext)) return "截图或图片";
+  if (["xlsx", "xls", "csv"].includes(ext)) return "规则表或表格";
+  if (ext === "pdf") return "PDF";
+  if (["md", "txt", "doc", "docx", "rtf"].includes(ext)) return "访谈纪要";
+  return "其他";
+}
+
+export function todayISO(now: Date = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Trace comment written to the selected doc when a question is asked. */
+export function assistantTraceComment(question: string, answer: string): string {
+  return `【调研追问助手】\n问：${question.trim()}\n答：${answer.trim()}`;
+}
+
+export const PRIORITY_OPTIONS: readonly { value: IssuePriority; label: string }[] = [
+  { value: "urgent", label: "紧急" },
+  { value: "high", label: "高" },
+  { value: "medium", label: "中" },
+  { value: "low", label: "低" },
+  { value: "none", label: "无" },
+];
+
+/** Initial column for a new candidate requirement: station_1 when listed, else the workflow's first middle column. */
+export function candidateInitialStatus(middleKeys: readonly string[]): string {
+  if (middleKeys.includes("station_1")) return "station_1";
+  return middleKeys[0] ?? "backlog";
+}
