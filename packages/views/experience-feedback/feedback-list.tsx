@@ -150,7 +150,7 @@ function buildFeedbackColumns({
     {
       key: "linked_issue",
       header: "关联任务号",
-      width: "w-[8rem]",
+      width: "w-[14rem]",
       cellClassName: "relative p-0",
       cell: (row) => (
         <FeedbackLinkedIssueCell

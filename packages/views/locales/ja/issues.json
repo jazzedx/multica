@@ -1,4 +1,20 @@
 {
+  "feedback_matches": {
+    "failed": "検索できません。送信は可能です。",
+    "hint": "類似のフィードバック",
+    "open": "既存の項目に追記",
+    "submit": "このまま送信"
+  },
+  "feedback_links": {
+    "search": "番号またはタイトルで検索",
+    "manage": "関連を管理",
+    "link": "タスクを関連付ける",
+    "replace": "{{id}} を変更",
+    "remove": "{{id}} の関連を解除",
+    "add": "関連を追加",
+    "loading": "読み込み中…",
+    "warning": "{{count}} 件のタスクが同時に進行中"
+  },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",
     "stale_marker": "Upstream not done: {{identifiers}}",

@@ -163,7 +163,7 @@ func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Req
 // body, event timeline, who submitted it and its attachments.
 func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *http.Request, member db.Member, viewerUserID string, row db.ExperienceFeedback) (ExperienceFeedbackDetailResponse, bool) {
 	wsUUID := row.WorkspaceID
-	item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, row)
+	item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, row, h.feedbackLinks(r, []db.ExperienceFeedback{row}))
 	h.hydrateExperienceFeedbackNames(r, &item)
 
 	events, err := h.Queries.ListExperienceFeedbackEvents(r.Context(), db.ListExperienceFeedbackEventsParams{
@@ -452,11 +452,10 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 				return
 			}
 			u, err := qtx.UpdateExperienceFeedbackAccepted(r.Context(), db.UpdateExperienceFeedbackAcceptedParams{
-				WorkspaceID:   wsUUID,
-				ID:            row.ID,
-				HandlerType:   pgtype.Text{String: req.HandlerType, Valid: true},
-				HandlerID:     handlerID,
-				LinkedIssueID: pgtype.UUID{},
+				WorkspaceID: wsUUID,
+				ID:          row.ID,
+				HandlerType: pgtype.Text{String: req.HandlerType, Valid: true},
+				HandlerID:   handlerID,
 			})
 			if err != nil {
 				writeError(w, http.StatusConflict, "cannot accept feedback")
@@ -489,7 +488,7 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 			return
 		}
 		updated = u
-	case "link_issue":
+	case "link_issue", "add_issue", "remove_issue":
 		// An explicit empty issue ID clears the link, including on closed feedback.
 		linkedIssueID := pgtype.UUID{}
 		if req.IssueID != "" {
@@ -499,17 +498,24 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 			}
 			linkedIssueID = issue.ID
 		}
-		u, err := qtx.UpdateExperienceFeedbackLinkedIssue(r.Context(), db.UpdateExperienceFeedbackLinkedIssueParams{
-			WorkspaceID:   wsUUID,
-			ID:            row.ID,
-			LinkedIssueID: linkedIssueID,
-		})
+		if req.Action != "link_issue" && !linkedIssueID.Valid {
+			writeError(w, http.StatusBadRequest, "issue_id required")
+			return
+		}
+		locked, err := qtx.LockFeedbackLinks(r.Context(), db.LockFeedbackLinksParams{WorkspaceID: wsUUID, ID: row.ID})
+		if err != nil {
+			writeError(w, http.StatusConflict, "feedback unavailable")
+			return
+		}
+		fromStatus = locked.Status
+		params := changeFeedbackLinks(locked, req.Action, linkedIssueID)
+		u, err := qtx.SetFeedbackLinks(r.Context(), params)
 		if err != nil {
 			writeError(w, http.StatusConflict, "cannot link issue")
 			return
 		}
 		updated = u
-		if updated.Status == "accepted" && updated.TypeKey != "requirement" && linkedIssueID.Valid {
+		if updated.Status == "accepted" && updated.TypeKey != "requirement" && req.Action != "remove_issue" && linkedIssueID.Valid {
 			u2, err := qtx.UpdateExperienceFeedbackStatus(r.Context(), db.UpdateExperienceFeedbackStatusParams{
 				WorkspaceID: wsUUID,
 				ID:          row.ID,
@@ -581,7 +587,7 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, updated)
+	item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, updated, h.feedbackLinks(r, []db.ExperienceFeedback{updated}))
 	h.hydrateExperienceFeedbackNames(r, &item)
 	writeJSON(w, http.StatusOK, item)
 }
@@ -690,7 +696,7 @@ func experienceFeedbackTransitionTarget(action, requestedToStatus, status string
 		// A handler can be set or changed in any state, including closed and
 		// declined feedback.
 		return status, "", true
-	case "link_issue":
+	case "link_issue", "add_issue", "remove_issue":
 		// A task can be bound or changed in any state, terminal ones included.
 		return status, "", true
 	default:
@@ -783,7 +789,7 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 		return
 	}
 
-	item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, updated)
+	item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, updated, h.feedbackLinks(r, []db.ExperienceFeedback{updated}))
 	h.hydrateExperienceFeedbackNames(r, &item)
 	writeJSON(w, http.StatusOK, item)
 }

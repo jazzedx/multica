@@ -6126,6 +6126,15 @@ export class ApiClient {
     return parseExperienceFeedbackList(raw);
   }
 
+  async similarExperienceFeedback(workspaceId: string, title: string, scene: string) {
+    const { parseFeedbackMatches } = await import("../experience-feedback/queries");
+    const params = new URLSearchParams({ similar_title: title, similar_scene: scene });
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback?${params}`,
+    );
+    return parseFeedbackMatches(raw);
+  }
+
   async createExperienceFeedback(
     workspaceId: string,
     body: { type_key: string; title: string; body?: string; scene_key: string },

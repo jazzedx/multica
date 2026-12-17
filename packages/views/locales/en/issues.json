@@ -1,4 +1,20 @@
 {
+  "feedback_matches": {
+    "failed": "Couldn’t check for similar feedback. You can still submit.",
+    "hint": "Similar feedback",
+    "open": "Add to existing",
+    "submit": "Submit anyway"
+  },
+  "feedback_links": {
+    "search": "Search by task number or title",
+    "manage": "Manage",
+    "link": "Link task",
+    "replace": "Replace {{id}}",
+    "remove": "Unlink {{id}}",
+    "add": "Add a task",
+    "loading": "Loading…",
+    "warning": "{{count}} tasks in progress"
+  },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",
     "stale_marker": "Upstream not done: {{identifiers}}",

@@ -1,5 +1,7 @@
 "use client";
 
+import type { LinkedIssueChoice } from "./feedback-linked-issue-cell";
+
 import { useState, useCallback, useEffect } from "react";
 import { useDebouncedValue } from "../common/use-debounced-value";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -167,15 +169,15 @@ export function FeedbackHubPage() {
       issue,
     }: {
       row: ExperienceFeedbackListItem;
-      issue: { id: string; identifier: string } | null;
+      issue: LinkedIssueChoice | null;
     }) =>
       api.transitionExperienceFeedback(wsId, row.display_id, {
-        action: "link_issue",
+        action: issue?.action ?? "link_issue",
         issue_id: issue?.id ?? "",
       }),
     onSuccess: async (_data, { issue }) => {
       await invalidateFeedback();
-      toast.success(issue ? "已关联任务" : "已取消关联");
+      toast.success(issue && issue.action !== "remove_issue" ? "已关联任务" : "已取消关联");
     },
     onError: () => toast.error("关联任务失败"),
   });
@@ -229,7 +231,7 @@ export function FeedbackHubPage() {
   );
 
   const handleLink = useCallback(
-    (row: ExperienceFeedbackListItem, issue: { id: string; identifier: string } | null) => {
+    (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => {
       linkMutation.mutate({ row, issue });
     },
     [linkMutation],
@@ -352,7 +354,15 @@ export function FeedbackHubPage() {
         />
       </div>
 
-      <FeedbackCreateDialog open={createOpen} onOpenChange={setCreateOpen} workspaceId={wsId} />
+      <FeedbackCreateDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        workspaceId={wsId}
+        onExisting={(ref) => {
+          setDetailEditing(false);
+          setDetailRef(ref);
+        }}
+      />
       <FeedbackDetailSheet
         workspaceId={wsId}
         refId={detailRef}

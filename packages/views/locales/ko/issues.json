@@ -1,4 +1,20 @@
 {
+  "feedback_matches": {
+    "failed": "검색할 수 없습니다. 제출은 가능합니다.",
+    "hint": "비슷한 피드백",
+    "open": "기존 항목에 추가",
+    "submit": "그대로 제출"
+  },
+  "feedback_links": {
+    "search": "번호 또는 제목 검색",
+    "manage": "연결 관리",
+    "link": "작업 연결",
+    "replace": "{{id}} 변경",
+    "remove": "{{id}} 연결 해제",
+    "add": "작업 추가",
+    "loading": "로딩 중…",
+    "warning": "작업 {{count}}개 동시 진행 중"
+  },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",
     "stale_marker": "Upstream not done: {{identifiers}}",

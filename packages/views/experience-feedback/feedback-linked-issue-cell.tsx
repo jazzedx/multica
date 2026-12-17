@@ -5,6 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
+import { useStatusLabel } from "../issues/utils/status-label";
+import { AppLink } from "../navigation";
+import { useT } from "../i18n";
 import { cn } from "@multica/ui/lib/utils";
 import { useDebouncedValue } from "../common/use-debounced-value";
 import { CollectionEmptyValue } from "../layout/collection-list";
@@ -14,14 +18,8 @@ import {
   PropertyPicker,
 } from "../issues/components/pickers/property-picker";
 
-export type LinkedIssueChoice = { id: string; identifier: string; title?: string };
+export type LinkedIssueChoice = { id: string; identifier: string; title?: string; action?: "link_issue" | "add_issue" | "remove_issue" };
 
-/**
- * 关联任务号 cell. Like the 当前处理人 cell, the value itself is the control:
- * clicking the identifier (or the「未关联」placeholder) opens a searchable list
- * of the workspace's tasks, and picking one binds it to the feedback. An
- * already-bound task can be replaced, or cleared with「取消关联」.
- */
 export function FeedbackLinkedIssueCell({
   row,
   onLink,
@@ -36,8 +34,6 @@ export function FeedbackLinkedIssueCell({
   /** Optional prefix, e.g.「关联任务」in the detail header. */
   label?: string;
   showEmptyValue?: boolean;
-  /** Fill the entire table cell as the click target (pair with a `p-0`
-   *  cell so no dead padding opens the row detail instead). */
   fullCell?: boolean;
 }) {
   const wsId = useWorkspaceId() ?? "";
@@ -45,7 +41,12 @@ export function FeedbackLinkedIssueCell({
   const [filter, setFilter] = useState("");
   const query = useDebouncedValue(filter.trim(), 250);
   const linked = row.linked_issue;
-  const identifier = linked?.identifier?.trim() ?? "";
+  const links = row.linked_issues ?? (linked ? [linked] : []);
+  const count = links.filter((issue) => issue.status_category === "in_progress").length;
+  const paths = useWorkspacePaths();
+  const statusLabel = useStatusLabel(wsId);
+  const { t } = useT("issues");
+  const [replace, setReplace] = useState(false);
 
   const issuesQuery = useQuery({
     queryKey: ["experience-feedback", "linked-issue-picker", wsId, query],
@@ -62,93 +63,82 @@ export function FeedbackLinkedIssueCell({
 
   const issues = useMemo(() => issuesQuery.data?.issues ?? [], [issuesQuery.data]);
 
-  if (!onLink) {
-    if (!identifier) return showEmptyValue ? <CollectionEmptyValue /> : null;
-    return (
-      <span
-        className={cn(
-          fullCell
-            ? "flex max-w-full items-center gap-1 px-3.5 py-3"
-            : "inline-flex max-w-full items-center gap-1",
-          className,
-        )}
-      >
-        {label ? <span className="shrink-0 text-muted-foreground">{label}</span> : null}
-        <span className="truncate font-mono tabular-nums text-info">{identifier}</span>
-      </span>
-    );
-  }
+  if (!onLink && !links.length) return showEmptyValue ? <CollectionEmptyValue /> : null;
+  const close = () => {
+    setOpen(false);
+    setFilter("");
+    setReplace(false);
+  };
 
   return (
-    <PropertyPicker
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setFilter("");
-      }}
-      width="w-72"
-      align="start"
-      searchable
-      searchPlaceholder="搜索任务号或标题"
-      onSearchChange={setFilter}
-      triggerRender={
-        <button
-          type="button"
-          title="点击关联任务"
-          aria-label={identifier ? `更换关联任务：${identifier}` : "关联任务"}
-          className={cn(
-            fullCell
-              ? "absolute inset-0 flex w-full items-center gap-1 px-3.5 text-left transition-colors hover:bg-surface-hover hover:text-foreground"
-              : "inline-flex max-w-full items-center gap-1 rounded-md px-1 -mx-1 text-left transition-colors hover:bg-surface-hover hover:text-foreground",
-            className,
-          )}
-          onClick={(event) => event.stopPropagation()}
-        >
-          {label ? <span className="shrink-0 text-muted-foreground">{label}</span> : null}
-          {identifier ? (
-            <span className="truncate font-mono tabular-nums text-info">{identifier}</span>
-          ) : (
-            <span className="truncate text-muted-foreground">未关联</span>
-          )}
-        </button>
-      }
-      trigger={<span />}
-    >
-      {linked ? (
-        <PickerItem
-          selected={false}
-          emptyValue
-          onClick={() => {
-            onLink(row, null);
-            setOpen(false);
-          }}
-        >
-          <span className="text-muted-foreground">取消关联</span>
-        </PickerItem>
-      ) : null}
-      {issuesQuery.isLoading ? (
-        <div className="px-2 py-3 text-center text-body text-muted-foreground">加载中…</div>
-      ) : issues.length === 0 ? (
-        <PickerEmpty />
-      ) : (
-        issues.map((issue) => (
-          <PickerItem
-            key={issue.id}
-            selected={linked?.id === issue.id}
-            onClick={() => {
-              onLink(row, { id: issue.id, identifier: issue.identifier, title: issue.title });
-              setOpen(false);
-            }}
-          >
-            <span className="flex min-w-0 items-baseline gap-2">
-              <span className="shrink-0 font-mono tabular-nums text-caption text-info">
-                {issue.identifier}
-              </span>
-              <span className="min-w-0 truncate text-body">{issue.title}</span>
+    <div className={cn("inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1", fullCell && "px-3.5 py-2", className)}>
+      {label && <span className="text-muted-foreground">{label}</span>}
+      {links.map((issue) => (
+        <span key={issue.id} className="inline-flex min-w-0 max-w-full items-center gap-1">
+          <AppLink href={paths.issueDetail(issueRouteRef(issue))} onClick={(e) => e.stopPropagation()}
+            className="shrink-0 font-mono text-info hover:underline">
+            {issue.identifier}
+          </AppLink>
+          {issue.status && (
+            <span className={cn("truncate text-caption",
+              issue.status_category === "in_progress" ? "text-info"
+              : issue.status_category === "done" ? "text-success" : "text-muted-foreground")}>
+              {statusLabel(issue.status)}
             </span>
-          </PickerItem>
-        ))
+          )}
+        </span>
+      ))}
+      {count > 1 && <span className="text-caption font-medium text-warning">{t(($) => $.feedback_links.warning, {count})}</span>}
+      {onLink && (
+        <PropertyPicker
+          open={open}
+          onOpenChange={(next) => next ? setOpen(true) : close()}
+          width="w-72"
+          align="start"
+          searchable
+          searchPlaceholder={t(($) => $.feedback_links.search)}
+          onSearchChange={setFilter}
+          triggerRender={
+            <button type="button" onClick={(e) => e.stopPropagation()}
+              className="rounded-md px-1 text-caption text-muted-foreground hover:bg-surface-hover hover:text-foreground">
+              {links.length ? t(($) => $.feedback_links.manage) : t(($) => $.feedback_links.link)}
+            </button>
+          }
+          trigger={<span />}
+        >
+          {linked && (
+            <PickerItem selected={replace} onClick={() => setReplace(!replace)}>
+              {t(($) => $.feedback_links.replace, {id: linked.identifier})}
+            </PickerItem>
+          )}
+          {links.map((issue) => (
+            <PickerItem key={issue.id} selected={false} emptyValue onClick={() => {
+              onLink(row, { ...issue, action: "remove_issue" });
+              close();
+            }}>
+              {t(($) => $.feedback_links.remove, {id: issue.identifier})}
+            </PickerItem>
+          ))}
+          <div className="px-2 py-1 text-caption text-muted-foreground">
+            {replace && linked ? t(($) => $.feedback_links.replace, {id: linked.identifier}) : t(($) => $.feedback_links.add)}
+          </div>
+          {issuesQuery.isLoading ? (
+            <div className="px-2 py-3 text-center text-body text-muted-foreground">{t(($) => $.feedback_links.loading)}</div>
+          ) : issues.length === 0 ? (
+            <PickerEmpty />
+          ) : issues.map((issue) => (
+            <PickerItem key={issue.id} selected={links.some((item) => item.id === issue.id)} onClick={() => {
+              onLink(row, { id: issue.id, identifier: issue.identifier, title: issue.title, action: replace ? "link_issue" : "add_issue" });
+              close();
+            }}>
+              <span className="flex min-w-0 items-baseline gap-2">
+                <span className="shrink-0 font-mono tabular-nums text-caption text-info">{issue.identifier}</span>
+                <span className="min-w-0 truncate text-body">{issue.title}</span>
+              </span>
+            </PickerItem>
+          ))}
+        </PropertyPicker>
       )}
-    </PropertyPicker>
+    </div>
   );
 }

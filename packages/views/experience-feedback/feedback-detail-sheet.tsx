@@ -120,13 +120,13 @@ export function FeedbackDetailSheet({
   const linkMutation = useMutation({
     mutationFn: (issue: LinkedIssueChoice | null) =>
       api.transitionExperienceFeedback(workspaceId, refId!, {
-        action: "link_issue",
+        action: issue?.action ?? "link_issue",
         issue_id: issue?.id ?? "",
       }),
     onSuccess: async (_data, issue) => {
       await invalidateAll();
       await detailQuery.refetch();
-      toast.success(issue ? "已关联任务" : "已取消关联");
+      toast.success(issue && issue.action !== "remove_issue" ? "已关联任务" : "已取消关联");
     },
     onError: () => toast.error("关联任务失败"),
   });

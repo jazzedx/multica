@@ -1,4 +1,20 @@
 {
+  "feedback_matches": {
+    "failed": "Поиск недоступен. Отзыв можно отправить.",
+    "hint": "Похожие отзывы",
+    "open": "Дополнить",
+    "submit": "Всё равно отправить"
+  },
+  "feedback_links": {
+    "search": "Номер или название",
+    "manage": "Управление",
+    "link": "Связать задачу",
+    "replace": "Заменить {{id}}",
+    "remove": "Отвязать {{id}}",
+    "add": "Добавить задачу",
+    "loading": "Загрузка…",
+    "warning": "Задач в работе одновременно — {{count}}"
+  },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",
     "stale_marker": "Upstream not done: {{identifiers}}",

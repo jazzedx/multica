@@ -1,4 +1,20 @@
 {
+  "feedback_matches": {
+    "failed": "Recherche indisponible. Vous pouvez envoyer votre avis.",
+    "hint": "Avis similaires",
+    "open": "Compléter",
+    "submit": "Envoyer quand même"
+  },
+  "feedback_links": {
+    "search": "Numéro ou titre",
+    "manage": "Gérer",
+    "link": "Lier une tâche",
+    "replace": "Remplacer {{id}}",
+    "remove": "Dissocier {{id}}",
+    "add": "Ajouter une tâche",
+    "loading": "Chargement…",
+    "warning": "{{count}} tâches en cours"
+  },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",
     "stale_marker": "Upstream not done: {{identifiers}}",

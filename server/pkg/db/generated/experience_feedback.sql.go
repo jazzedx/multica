@@ -102,7 +102,7 @@ INSERT INTO experience_feedback (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9
 )
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
 `
 
 type CreateExperienceFeedbackParams struct {
@@ -147,6 +147,7 @@ func (q *Queries) CreateExperienceFeedback(ctx context.Context, arg CreateExperi
 		&i.UpdatedAt,
 		&i.SubmittedByType,
 		&i.SubmittedByID,
+		&i.AdditionalIssueIds,
 	)
 	return i, err
 }
@@ -370,7 +371,7 @@ func (q *Queries) DeleteExperienceFeedbackRowsByWorkspace(ctx context.Context, w
 }
 
 const getExperienceFeedbackByID = `-- name: GetExperienceFeedbackByID :one
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
 FROM experience_feedback
 WHERE workspace_id = $1 AND id = $2
 `
@@ -400,12 +401,13 @@ func (q *Queries) GetExperienceFeedbackByID(ctx context.Context, arg GetExperien
 		&i.UpdatedAt,
 		&i.SubmittedByType,
 		&i.SubmittedByID,
+		&i.AdditionalIssueIds,
 	)
 	return i, err
 }
 
 const getExperienceFeedbackByTypeNumber = `-- name: GetExperienceFeedbackByTypeNumber :one
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
 FROM experience_feedback
 WHERE workspace_id = $1 AND type_key = $2 AND number = $3
 `
@@ -436,6 +438,7 @@ func (q *Queries) GetExperienceFeedbackByTypeNumber(ctx context.Context, arg Get
 		&i.UpdatedAt,
 		&i.SubmittedByType,
 		&i.SubmittedByID,
+		&i.AdditionalIssueIds,
 	)
 	return i, err
 }
@@ -485,7 +488,7 @@ func (q *Queries) IncrementExperienceFeedbackCounter(ctx context.Context, arg In
 }
 
 const listExperienceFeedback = `-- name: ListExperienceFeedback :many
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
 FROM experience_feedback
 WHERE workspace_id = $1
   AND ($2::text IS NULL OR type_key = $2)
@@ -579,6 +582,7 @@ func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperience
 			&i.UpdatedAt,
 			&i.SubmittedByType,
 			&i.SubmittedByID,
+			&i.AdditionalIssueIds,
 		); err != nil {
 			return nil, err
 		}
@@ -676,7 +680,7 @@ func (q *Queries) ListExperienceFeedbackEvents(ctx context.Context, arg ListExpe
 }
 
 const listExperienceFeedbackWorkflowOrder = `-- name: ListExperienceFeedbackWorkflowOrder :many
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
 FROM experience_feedback
 WHERE workspace_id = $1
   AND ($2::text IS NULL OR type_key = $2)
@@ -756,6 +760,7 @@ func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg L
 			&i.UpdatedAt,
 			&i.SubmittedByType,
 			&i.SubmittedByID,
+			&i.AdditionalIssueIds,
 		); err != nil {
 			return nil, err
 		}
@@ -765,6 +770,126 @@ func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg L
 		return nil, err
 	}
 	return items, nil
+}
+
+const listFeedbackLinkedIssues = `-- name: ListFeedbackLinkedIssues :many
+SELECT id, number, status, project_id
+FROM issue
+WHERE workspace_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ListFeedbackLinkedIssuesParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	Ids         []pgtype.UUID `json:"ids"`
+}
+
+type ListFeedbackLinkedIssuesRow struct {
+	ID        pgtype.UUID `json:"id"`
+	Number    int32       `json:"number"`
+	Status    string      `json:"status"`
+	ProjectID pgtype.UUID `json:"project_id"`
+}
+
+func (q *Queries) ListFeedbackLinkedIssues(ctx context.Context, arg ListFeedbackLinkedIssuesParams) ([]ListFeedbackLinkedIssuesRow, error) {
+	rows, err := q.db.Query(ctx, listFeedbackLinkedIssues, arg.WorkspaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFeedbackLinkedIssuesRow{}
+	for rows.Next() {
+		var i ListFeedbackLinkedIssuesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Status,
+			&i.ProjectID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFeedbackTitles = `-- name: ListFeedbackTitles :many
+SELECT type_key, number, title, scene_key, status
+FROM experience_feedback
+WHERE workspace_id = $1
+ORDER BY updated_at DESC, id
+`
+
+type ListFeedbackTitlesRow struct {
+	TypeKey  string `json:"type_key"`
+	Number   int32  `json:"number"`
+	Title    string `json:"title"`
+	SceneKey string `json:"scene_key"`
+	Status   string `json:"status"`
+}
+
+func (q *Queries) ListFeedbackTitles(ctx context.Context, workspaceID pgtype.UUID) ([]ListFeedbackTitlesRow, error) {
+	rows, err := q.db.Query(ctx, listFeedbackTitles, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFeedbackTitlesRow{}
+	for rows.Next() {
+		var i ListFeedbackTitlesRow
+		if err := rows.Scan(
+			&i.TypeKey,
+			&i.Number,
+			&i.Title,
+			&i.SceneKey,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockFeedbackLinks = `-- name: LockFeedbackLinks :one
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids FROM experience_feedback
+WHERE workspace_id = $1 AND id = $2
+FOR NO KEY UPDATE
+`
+
+type LockFeedbackLinksParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) LockFeedbackLinks(ctx context.Context, arg LockFeedbackLinksParams) (ExperienceFeedback, error) {
+	row := q.db.QueryRow(ctx, lockFeedbackLinks, arg.WorkspaceID, arg.ID)
+	var i ExperienceFeedback
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.TypeKey,
+		&i.Number,
+		&i.Title,
+		&i.Body,
+		&i.SceneKey,
+		&i.Status,
+		&i.ReporterUserID,
+		&i.HandlerType,
+		&i.HandlerID,
+		&i.LinkedIssueID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SubmittedByType,
+		&i.SubmittedByID,
+		&i.AdditionalIssueIds,
+	)
+	return i, err
 }
 
 const setExperienceFeedbackIdempotencyFeedback = `-- name: SetExperienceFeedbackIdempotencyFeedback :exec
@@ -784,32 +909,26 @@ func (q *Queries) SetExperienceFeedbackIdempotencyFeedback(ctx context.Context, 
 	return err
 }
 
-const updateExperienceFeedbackAccepted = `-- name: UpdateExperienceFeedbackAccepted :one
+const setFeedbackLinks = `-- name: SetFeedbackLinks :one
 UPDATE experience_feedback
-SET status = 'accepted',
-    handler_type = $3,
-    handler_id = $4,
-    linked_issue_id = $5,
-    updated_at = now()
-WHERE workspace_id = $1 AND id = $2 AND status = 'pending'
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id
+SET linked_issue_id = $3, additional_issue_ids = $4, updated_at = now()
+WHERE workspace_id = $1 AND id = $2
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
 `
 
-type UpdateExperienceFeedbackAcceptedParams struct {
-	WorkspaceID   pgtype.UUID `json:"workspace_id"`
-	ID            pgtype.UUID `json:"id"`
-	HandlerType   pgtype.Text `json:"handler_type"`
-	HandlerID     pgtype.UUID `json:"handler_id"`
-	LinkedIssueID pgtype.UUID `json:"linked_issue_id"`
+type SetFeedbackLinksParams struct {
+	WorkspaceID        pgtype.UUID   `json:"workspace_id"`
+	ID                 pgtype.UUID   `json:"id"`
+	LinkedIssueID      pgtype.UUID   `json:"linked_issue_id"`
+	AdditionalIssueIds []pgtype.UUID `json:"additional_issue_ids"`
 }
 
-func (q *Queries) UpdateExperienceFeedbackAccepted(ctx context.Context, arg UpdateExperienceFeedbackAcceptedParams) (ExperienceFeedback, error) {
-	row := q.db.QueryRow(ctx, updateExperienceFeedbackAccepted,
+func (q *Queries) SetFeedbackLinks(ctx context.Context, arg SetFeedbackLinksParams) (ExperienceFeedback, error) {
+	row := q.db.QueryRow(ctx, setFeedbackLinks,
 		arg.WorkspaceID,
 		arg.ID,
-		arg.HandlerType,
-		arg.HandlerID,
 		arg.LinkedIssueID,
+		arg.AdditionalIssueIds,
 	)
 	var i ExperienceFeedback
 	err := row.Scan(
@@ -829,6 +948,54 @@ func (q *Queries) UpdateExperienceFeedbackAccepted(ctx context.Context, arg Upda
 		&i.UpdatedAt,
 		&i.SubmittedByType,
 		&i.SubmittedByID,
+		&i.AdditionalIssueIds,
+	)
+	return i, err
+}
+
+const updateExperienceFeedbackAccepted = `-- name: UpdateExperienceFeedbackAccepted :one
+UPDATE experience_feedback
+SET status = 'accepted',
+    handler_type = $3,
+    handler_id = $4,
+    updated_at = now()
+WHERE workspace_id = $1 AND id = $2 AND status = 'pending'
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
+`
+
+type UpdateExperienceFeedbackAcceptedParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+	HandlerType pgtype.Text `json:"handler_type"`
+	HandlerID   pgtype.UUID `json:"handler_id"`
+}
+
+func (q *Queries) UpdateExperienceFeedbackAccepted(ctx context.Context, arg UpdateExperienceFeedbackAcceptedParams) (ExperienceFeedback, error) {
+	row := q.db.QueryRow(ctx, updateExperienceFeedbackAccepted,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.HandlerType,
+		arg.HandlerID,
+	)
+	var i ExperienceFeedback
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.TypeKey,
+		&i.Number,
+		&i.Title,
+		&i.Body,
+		&i.SceneKey,
+		&i.Status,
+		&i.ReporterUserID,
+		&i.HandlerType,
+		&i.HandlerID,
+		&i.LinkedIssueID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SubmittedByType,
+		&i.SubmittedByID,
+		&i.AdditionalIssueIds,
 	)
 	return i, err
 }
@@ -840,7 +1007,7 @@ SET title = $3,
     scene_key = $5,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
 `
 
 type UpdateExperienceFeedbackContentParams struct {
@@ -877,6 +1044,7 @@ func (q *Queries) UpdateExperienceFeedbackContent(ctx context.Context, arg Updat
 		&i.UpdatedAt,
 		&i.SubmittedByType,
 		&i.SubmittedByID,
+		&i.AdditionalIssueIds,
 	)
 	return i, err
 }
@@ -887,7 +1055,7 @@ SET handler_type = $3,
     handler_id = $4,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
 `
 
 type UpdateExperienceFeedbackHandlerParams struct {
@@ -922,44 +1090,7 @@ func (q *Queries) UpdateExperienceFeedbackHandler(ctx context.Context, arg Updat
 		&i.UpdatedAt,
 		&i.SubmittedByType,
 		&i.SubmittedByID,
-	)
-	return i, err
-}
-
-const updateExperienceFeedbackLinkedIssue = `-- name: UpdateExperienceFeedbackLinkedIssue :one
-UPDATE experience_feedback
-SET linked_issue_id = $3,
-    updated_at = now()
-WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id
-`
-
-type UpdateExperienceFeedbackLinkedIssueParams struct {
-	WorkspaceID   pgtype.UUID `json:"workspace_id"`
-	ID            pgtype.UUID `json:"id"`
-	LinkedIssueID pgtype.UUID `json:"linked_issue_id"`
-}
-
-func (q *Queries) UpdateExperienceFeedbackLinkedIssue(ctx context.Context, arg UpdateExperienceFeedbackLinkedIssueParams) (ExperienceFeedback, error) {
-	row := q.db.QueryRow(ctx, updateExperienceFeedbackLinkedIssue, arg.WorkspaceID, arg.ID, arg.LinkedIssueID)
-	var i ExperienceFeedback
-	err := row.Scan(
-		&i.ID,
-		&i.WorkspaceID,
-		&i.TypeKey,
-		&i.Number,
-		&i.Title,
-		&i.Body,
-		&i.SceneKey,
-		&i.Status,
-		&i.ReporterUserID,
-		&i.HandlerType,
-		&i.HandlerID,
-		&i.LinkedIssueID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.SubmittedByType,
-		&i.SubmittedByID,
+		&i.AdditionalIssueIds,
 	)
 	return i, err
 }
@@ -969,7 +1100,7 @@ UPDATE experience_feedback
 SET status = $3,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
 `
 
 type UpdateExperienceFeedbackStatusParams struct {
@@ -998,6 +1129,7 @@ func (q *Queries) UpdateExperienceFeedbackStatus(ctx context.Context, arg Update
 		&i.UpdatedAt,
 		&i.SubmittedByType,
 		&i.SubmittedByID,
+		&i.AdditionalIssueIds,
 	)
 	return i, err
 }

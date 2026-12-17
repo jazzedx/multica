@@ -779,3 +779,68 @@ func TestExperienceFeedbackLinkIssueInAnyStatus(t *testing.T) {
 		t.Fatalf("linked = %+v, want nil after clearing", cleared.LinkedIssue)
 	}
 }
+
+func TestExperienceFeedbackSimilar(t *testing.T) {
+	created := createExperienceFeedbackForTest(t, "Device login failed")
+	for _, title := range []string{"Device login failed again", "Device login failure", "Login failed on device", "network"} {
+		createExperienceFeedbackForTest(t, title)
+	}
+	search := func(term string) []feedbackMatch {
+		req := withURLParams(asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?similar_scene=boards.task&similar_title="+term, nil), testUserID), "id", testWorkspaceID)
+		var result struct{ Matches []feedbackMatch }
+		testutil.Call(t, testHandler.ListExperienceFeedback, req).Want(http.StatusOK).JSON(&result)
+		return result.Matches
+	}
+	if m := search("device+LOGIN-failed"); len(m) != 3 || m[0].DisplayID != created.DisplayID {
+		t.Fatalf("matches: %+v", m)
+	}
+	if m := search("..."); len(m) != 0 {
+		t.Fatalf("unexpected match: %+v", m)
+	}
+}
+
+func TestExperienceFeedbackMultipleLinks(t *testing.T) {
+	created := createExperienceFeedbackForTest(t, "Parallel tasks")
+	a, b, c := seedExperienceFeedbackIssue(t), seedExperienceFeedbackIssue(t), seedExperienceFeedbackIssue(t)
+	path := "/api/workspaces/" + testWorkspaceID + "/experience-feedback/" + created.DisplayID
+	link := func(action, id string) ExperienceFeedbackListItem {
+		req := withURLParams(asUser(newRequest(http.MethodPost, path+"/transitions", map[string]any{"action": action, "issue_id": id}), testUserID), "id", testWorkspaceID, "ref", created.DisplayID)
+		var item ExperienceFeedbackListItem
+		testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusOK).JSON(&item)
+		return item
+	}
+	link("link_issue", a)
+	link("add_issue", b)
+	if v := link("add_issue", b); len(v.LinkedIssues) != 2 || v.LinkedIssue.ID != a {
+		t.Fatalf("dup: %+v", v.LinkedIssues)
+	}
+	if v := link("link_issue", c); len(v.LinkedIssues) != 2 || v.LinkedIssue.ID != c || v.LinkedIssues[1].ID != b {
+		t.Fatalf("replace: %+v", v.LinkedIssues)
+	}
+	if _, err := testPool.Exec(t.Context(), "UPDATE issue SET status='in_progress' WHERE id=$1 OR id=$2", b, c); err != nil {
+		t.Fatal(err)
+	}
+	detail := func(user string) ExperienceFeedbackListItem {
+		req := withURLParams(asUser(newRequest(http.MethodGet, path, nil), user), "id", testWorkspaceID, "ref", created.DisplayID)
+		var item ExperienceFeedbackListItem
+		testutil.Call(t, testHandler.GetExperienceFeedbackDetail, req).Want(http.StatusOK).JSON(&item)
+		return item
+	}
+	if v := detail(testUserID); len(v.LinkedIssues) != 2 || v.LinkedIssue.Status != "in_progress" || v.LinkedIssues[1].StatusCategory != "in_progress" {
+		t.Fatalf("status: %+v", v.LinkedIssues)
+	}
+	var project struct{ ID string }
+	createPrivateProjectAs(t, testUserID, "private-"+created.ID).Want(http.StatusCreated).JSON(&project)
+	if _, err := testPool.Exec(t.Context(), "UPDATE issue SET project_id=$1 WHERE id=$2", project.ID, c); err != nil {
+		t.Fatal(err)
+	}
+	if v := detail(seedExperienceFeedbackMember(t, "member")); v.LinkedIssue != nil || len(v.LinkedIssues) != 1 || v.LinkedIssues[0].ID != b {
+		t.Fatalf("privacy: %+v", v.LinkedIssues)
+	}
+	if v := link("remove_issue", c); len(v.LinkedIssues) != 1 || v.LinkedIssue.ID != b {
+		t.Fatalf("promotion: %+v", v.LinkedIssues)
+	}
+	if v := link("link_issue", ""); len(v.LinkedIssues) != 0 || v.LinkedIssue != nil {
+		t.Fatal("not cleared")
+	}
+}

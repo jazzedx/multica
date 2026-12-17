@@ -26,6 +26,14 @@ export const EXPERIENCE_FEEDBACK_EMPTY_PERMISSIONS = {
   can_delete: false,
 };
 
+const feedbackIssueSchema = z.object({
+  id: z.string(),
+  identifier: z.string(),
+  status: z.string().optional().catch(undefined),
+  status_category: z.string().optional().catch(undefined),
+  status_name: z.string().optional().catch(undefined),
+});
+
 export const ExperienceFeedbackListItemSchema = z.object({
   id: z.string(),
   display_id: z.string(),
@@ -43,10 +51,8 @@ export const ExperienceFeedbackListItemSchema = z.object({
     .object({ type: z.string(), id: z.string(), name: z.string().optional().catch(undefined) })
     .nullable()
     .catch(null),
-  linked_issue: z
-    .object({ id: z.string(), identifier: z.string() })
-    .nullable()
-    .catch(null),
+  linked_issue: feedbackIssueSchema.nullable().catch(null),
+  linked_issues: z.array(feedbackIssueSchema).optional().catch(undefined),
   permissions: ExperienceFeedbackPermissionsSchema.catch(EXPERIENCE_FEEDBACK_EMPTY_PERMISSIONS),
   transitions: z.array(z.unknown()).catch([]),
 });

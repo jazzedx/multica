@@ -1,4 +1,20 @@
 {
+  "feedback_matches": {
+    "failed": "暫時無法查找相似回饋，仍可提交。",
+    "hint": "已有相似回饋",
+    "open": "併入已有",
+    "submit": "仍要提交"
+  },
+  "feedback_links": {
+    "search": "搜尋任務號或標題",
+    "manage": "管理關聯",
+    "link": "關聯任務",
+    "replace": "更換 {{id}}",
+    "remove": "取消關聯 {{id}}",
+    "add": "追加關聯",
+    "loading": "載入中…",
+    "warning": "{{count}} 個任務同時進行中"
+  },
   "dependencies": {
     "marker": "等待 {{identifiers}}",
     "stale_marker": "上游未完成：{{identifiers}}",

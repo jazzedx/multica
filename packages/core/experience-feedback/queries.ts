@@ -56,6 +56,18 @@ export function experienceFeedbackListOptions(
   });
 }
 
+const feedbackMatchesSchema = z.object({
+  matches: z.array(ExperienceFeedbackListItemSchema.pick({
+    display_id: true, title: true, type_key: true, status: true,
+  })),
+});
+
+export function parseFeedbackMatches(raw: unknown) {
+  return parseWithFallback<z.infer<typeof feedbackMatchesSchema>>(raw, feedbackMatchesSchema, { matches: [] }, {
+    endpoint: "GET /api/workspaces/:id/experience-feedback?similar_title",
+  }).matches.slice(0, 3);
+}
+
 export function parseExperienceFeedbackList(raw: unknown): {
   items: ExperienceFeedbackListItem[];
   total: number;

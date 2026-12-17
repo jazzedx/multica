@@ -110,8 +110,11 @@ type ExperienceFeedbackHandlerView struct {
 }
 
 type ExperienceFeedbackLinkedIssueView struct {
-	ID         string `json:"id"`
-	Identifier string `json:"identifier"`
+	Status         string `json:"status"`
+	StatusCategory string `json:"status_category"`
+	StatusName     string `json:"status_name,omitempty"`
+	ID             string `json:"id"`
+	Identifier     string `json:"identifier"`
 }
 
 type ExperienceFeedbackPermissions struct {
@@ -131,20 +134,21 @@ type ExperienceFeedbackTransitionOption struct {
 }
 
 type ExperienceFeedbackListItem struct {
-	ID          string                               `json:"id"`
-	DisplayID   string                               `json:"display_id"`
-	TypeKey     string                               `json:"type_key"`
-	Title       string                               `json:"title"`
-	SceneKey    string                               `json:"scene_key"`
-	Status      string                               `json:"status"`
-	CreatedAt   string                               `json:"created_at"`
-	UpdatedAt   string                               `json:"updated_at"`
-	Reporter    ExperienceFeedbackHandlerView        `json:"reporter"`
-	Handler     *ExperienceFeedbackHandlerView       `json:"handler"`
-	LinkedIssue *ExperienceFeedbackLinkedIssueView   `json:"linked_issue"`
-	URL         string                               `json:"url"`
-	Permissions ExperienceFeedbackPermissions        `json:"permissions"`
-	Transitions []ExperienceFeedbackTransitionOption `json:"transitions"`
+	LinkedIssues []ExperienceFeedbackLinkedIssueView  `json:"linked_issues,omitempty"`
+	ID           string                               `json:"id"`
+	DisplayID    string                               `json:"display_id"`
+	TypeKey      string                               `json:"type_key"`
+	Title        string                               `json:"title"`
+	SceneKey     string                               `json:"scene_key"`
+	Status       string                               `json:"status"`
+	CreatedAt    string                               `json:"created_at"`
+	UpdatedAt    string                               `json:"updated_at"`
+	Reporter     ExperienceFeedbackHandlerView        `json:"reporter"`
+	Handler      *ExperienceFeedbackHandlerView       `json:"handler"`
+	LinkedIssue  *ExperienceFeedbackLinkedIssueView   `json:"linked_issue"`
+	URL          string                               `json:"url"`
+	Permissions  ExperienceFeedbackPermissions        `json:"permissions"`
+	Transitions  []ExperienceFeedbackTransitionOption `json:"transitions"`
 }
 
 type ExperienceFeedbackSummaryResponse struct {
@@ -283,6 +287,7 @@ func (h *Handler) enrichExperienceFeedbackItem(
 	member db.Member,
 	viewerUserID string,
 	row db.ExperienceFeedback,
+	links map[pgtype.UUID]ExperienceFeedbackLinkedIssueView,
 ) ExperienceFeedbackListItem {
 	item := ExperienceFeedbackListItem{
 		ID:        uuidToString(row.ID),
@@ -324,19 +329,12 @@ func (h *Handler) enrichExperienceFeedbackItem(
 	if ws, err := h.Queries.GetWorkspace(r.Context(), row.WorkspaceID); err == nil {
 		item.URL = experienceFeedbackWebURL(h.cfg.AppURL, ws.Slug, item.DisplayID)
 	}
-	if row.LinkedIssueID.Valid {
-		ident := uuidToString(row.LinkedIssueID)
-		if issue, err := h.Queries.GetIssueInWorkspace(r.Context(), db.GetIssueInWorkspaceParams{
-			ID:          row.LinkedIssueID,
-			WorkspaceID: row.WorkspaceID,
-		}); err == nil && issue.ID.Valid {
-			if ws, werr := h.Queries.GetWorkspace(r.Context(), row.WorkspaceID); werr == nil {
-				ident = issuePrefixForWorkspace(ws) + "-" + strconv.Itoa(int(issue.Number))
+	for _, id := range feedbackLinkIDs(row) {
+		if view, ok := links[id]; ok {
+			item.LinkedIssues = append(item.LinkedIssues, view)
+			if id == row.LinkedIssueID {
+				item.LinkedIssue = &view
 			}
-		}
-		item.LinkedIssue = &ExperienceFeedbackLinkedIssueView{
-			ID:         uuidToString(row.LinkedIssueID),
-			Identifier: ident,
 		}
 	}
 	return item
@@ -358,6 +356,10 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 
 	viewerUserID, ok := requireUserID(w, r)
 	if !ok {
+		return
+	}
+	if title := strings.TrimSpace(r.URL.Query().Get("similar_title")); title != "" {
+		h.similarFeedback(w, r, wsUUID, title, r.URL.Query().Get("similar_scene"))
 		return
 	}
 	admin := isExperienceFeedbackAdmin(member.Role)
@@ -427,9 +429,10 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	links := h.feedbackLinks(r, rows)
 	items := make([]ExperienceFeedbackListItem, 0, len(rows))
 	for _, row := range rows {
-		item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, row)
+		item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, row, links)
 		h.hydrateExperienceFeedbackNames(r, &item)
 		items = append(items, item)
 	}

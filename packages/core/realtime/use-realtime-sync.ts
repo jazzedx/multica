@@ -23,6 +23,8 @@ import { createLogger } from "../logger";
 import { clearWorkspaceStorage } from "../platform/storage-cleanup";
 import { defaultStorage } from "../platform/storage";
 import { getCurrentWsId, getCurrentSlug } from "../platform/workspace-storage";
+import { experienceFeedbackKeys } from "../experience-feedback/queries";
+import type { ExperienceFeedbackListItem } from "../experience-feedback/types";
 import { issueKeys } from "../issues/queries";
 import type { SidebarIssuesRequest } from "../issues/sidebar-list";
 import { refreshIssueUnread } from "../issues/unread";
@@ -910,6 +912,20 @@ export interface RealtimeSyncStores {
   authStore: UseBoundStore<StoreApi<AuthState>>;
 }
 
+function refreshFeedbackLinks(qc: QueryClient, wsId: string, id: string) {
+  const linked = (row: ExperienceFeedbackListItem) =>
+    row.linked_issue?.id === id || row.linked_issues?.some((item) => item.id === id) === true;
+  void qc.invalidateQueries({
+    queryKey: experienceFeedbackKeys.all(wsId),
+    predicate: ({queryKey, state}) => {
+      if (!state.data) return false;
+      if (queryKey[3] === "detail") return linked(state.data as ExperienceFeedbackListItem);
+      if (queryKey[3] !== "list") return false;
+      return (state.data as {items: ExperienceFeedbackListItem[]}).items.some(linked);
+    },
+  });
+}
+
 /**
  * Centralized WS -> store sync. Called once from WSProvider.
  *
@@ -1489,6 +1505,10 @@ export function useRealtimeSync(
         if (wsId) refreshIssueQueries(qc, wsId);
       }
       if (!issue?.id) return;
+      if (payload.status_changed || payload.project_changed) {
+        const wsId = getCurrentWsId();
+        if (wsId) refreshFeedbackLinks(qc, wsId, issue.id);
+      }
       const subtreeFilter = {
         queryKey: issueKeys.tasksAll(),
         predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[3] === "subtree",
@@ -1561,6 +1581,7 @@ export function useRealtimeSync(
       qc.invalidateQueries({ queryKey: issueKeys.tasksAll(), predicate: (q) => q.queryKey[3] === "subtree" });
       const wsId = getCurrentWsId();
       if (wsId) {
+        refreshFeedbackLinks(qc, wsId, issue_id);
         onIssueDeleted(qc, wsId, issue_id);
         refreshIssueQueries(qc, wsId);
         void onInboxIssueDeleted(qc, wsId, issue_id);

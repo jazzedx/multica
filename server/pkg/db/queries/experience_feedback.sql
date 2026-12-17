@@ -39,19 +39,11 @@ SET handler_type = $3,
 WHERE workspace_id = $1 AND id = $2
 RETURNING *;
 
--- name: UpdateExperienceFeedbackLinkedIssue :one
-UPDATE experience_feedback
-SET linked_issue_id = $3,
-    updated_at = now()
-WHERE workspace_id = $1 AND id = $2
-RETURNING *;
-
 -- name: UpdateExperienceFeedbackAccepted :one
 UPDATE experience_feedback
 SET status = 'accepted',
     handler_type = $3,
     handler_id = $4,
-    linked_issue_id = $5,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2 AND status = 'pending'
 RETURNING *;
@@ -243,3 +235,25 @@ WHERE workspace_id = $1 AND idempotency_key = $2;
 -- name: DeleteExperienceFeedbackIdempotencyByFeedback :exec
 DELETE FROM experience_feedback_idempotency
 WHERE workspace_id = $1 AND feedback_id = $2;
+
+-- name: ListFeedbackTitles :many
+SELECT type_key, number, title, scene_key, status
+FROM experience_feedback
+WHERE workspace_id = $1
+ORDER BY updated_at DESC, id;
+
+-- name: ListFeedbackLinkedIssues :many
+SELECT id, number, status, project_id
+FROM issue
+WHERE workspace_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: LockFeedbackLinks :one
+SELECT * FROM experience_feedback
+WHERE workspace_id = $1 AND id = $2
+FOR NO KEY UPDATE;
+
+-- name: SetFeedbackLinks :one
+UPDATE experience_feedback
+SET linked_issue_id = $3, additional_issue_ids = $4, updated_at = now()
+WHERE workspace_id = $1 AND id = $2
+RETURNING *;

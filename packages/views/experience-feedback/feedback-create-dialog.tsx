@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { isImeComposing } from "@multica/core/utils";
 import { experienceFeedbackKeys } from "@multica/core/experience-feedback/queries";
@@ -16,6 +16,9 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Label } from "@multica/ui/components/ui/label";
 import { toast } from "sonner";
+import { useDebouncedValue } from "../common/use-debounced-value";
+import { useT } from "../i18n";
+import { FeedbackStatusBadge } from "./feedback-status-badge";
 import { useFeedbackSceneCatalog } from "./feedback-scene-catalog";
 import { FeedbackSceneSelect } from "./feedback-scene-select";
 import { FeedbackTypePicker } from "./feedback-type-picker";
@@ -31,13 +34,16 @@ export function FeedbackCreateDialog({
   onOpenChange,
   workspaceId,
   initial,
+  onExisting,
 }: {
   open: boolean;
+  onExisting: (ref: string) => void;
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
   /** Prefill when the dialog is opened to edit an existing feedback. */
   initial?: Pick<ExperienceFeedbackListItem, "type_key" | "scene_key"> | null;
 }) {
+  const { t } = useT("issues");
   const queryClient = useQueryClient();
   const { groups: sceneGroups, defaultSceneKey } = useFeedbackSceneCatalog();
   const [typeKey, setTypeKey] = useState("problem");
@@ -48,6 +54,17 @@ export function FeedbackCreateDialog({
   // before that the disabled button is the only signal.
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
+  const term = title.trim();
+  const debounced = useDebouncedValue(term, 300);
+  const checking = open && term.length >= 2 && term === debounced;
+  const similar = useQuery({
+    queryKey: [...experienceFeedbackKeys.all(workspaceId), "similar", debounced, sceneKey],
+    queryFn: () => api.similarExperienceFeedback(workspaceId, debounced, sceneKey),
+    enabled: checking,
+    retry: false,
+    gcTime: 30_000,
+  });
+  const matches = checking ? similar.data ?? [] : [];
 
   useEffect(() => {
     if (!open) return;
@@ -145,6 +162,29 @@ export function FeedbackCreateDialog({
               autoComplete="off"
               className="h-9"
             />
+            {checking && similar.isError && (
+              <p role="status" className="text-caption text-muted-foreground">
+                {t(($) => $.feedback_matches.failed)}
+              </p>
+            )}
+            {matches.length > 0 && (
+              <div aria-live="polite" className="space-y-1 rounded-lg border bg-muted/30 p-2">
+                <p className="text-caption text-muted-foreground">{t(($) => $.feedback_matches.hint)}</p>
+                {matches.map((match) => (
+                  <div key={match.display_id} className="flex min-w-0 items-center gap-2 text-caption">
+                    <span className="shrink-0 font-mono text-muted-foreground">{match.display_id}</span>
+                    <span className="min-w-0 flex-1 truncate" title={match.title}>{match.title}</span>
+                    <FeedbackStatusBadge status={match.status} typeKey={match.type_key} />
+                    <Button size="sm" variant="ghost" disabled={createMutation.isPending} onClick={() => {
+                      onOpenChange(false);
+                      onExisting(match.display_id);
+                    }}>
+                      {t(($) => $.feedback_matches.open)}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="grid min-w-0 gap-1.5">
@@ -180,7 +220,7 @@ export function FeedbackCreateDialog({
               disabled={createMutation.isPending}
               onClick={submit}
             >
-              {createMutation.isPending ? "提交中…" : "提交"}
+              {createMutation.isPending ? "提交中…" : matches.length ? t(($) => $.feedback_matches.submit) : "提交"}
             </Button>
           </div>
         </div>
