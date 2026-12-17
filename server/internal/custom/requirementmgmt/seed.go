@@ -57,6 +57,30 @@ const (
 	OptionSourceFeedback  = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e05"
 	OptionSourceTicket    = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e06"
 	OptionSourceOther     = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e07"
+	// MULT-92: requirement kind and starting stage. The value keys are fixed
+	// like the existing seeded options, so a backfill can set defaults by
+	// option id without knowing the workspace's row ids.
+	OptionRequirementTypeStandard    = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e08"
+	OptionRequirementTypeLightweight = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e09"
+	OptionStartPhaseResearch         = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e0a"
+	OptionStartPhaseAnalysis         = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e0b"
+	OptionStartPhaseDevelopment      = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e0c"
+)
+
+// MULT-92 requirement vocabulary shared with the client and the backfill.
+const (
+	PropertyTypeName             = "类型"
+	PropertySourceName           = "来源"
+	PropertyTargetVersionName    = "目标版本"
+	RequirementTypePropertyName  = "需求类型"
+	StartPhasePropertyName       = "起始阶段"
+	RequirementTypeStandard      = "标准"
+	RequirementTypeLightweight   = "轻量"
+	StartPhaseResearch           = "调研"
+	StartPhaseAnalysis           = "分析"
+	StartPhaseDevelopment        = "研发"
+	DefaultStandardStartPhase    = StartPhaseResearch
+	DefaultLightweightStartPhase = StartPhaseDevelopment
 )
 
 type propertyOption struct {
@@ -102,6 +126,27 @@ var propertySeeds = []propertySeed{
 		Type:        "text",
 		Description: "计划交付的版本",
 		Icon:        "milestone",
+	},
+	{
+		Name:        RequirementTypePropertyName,
+		Type:        "select",
+		Description: "标准需求走完整调研/分析/研发流程；轻量需求从起始阶段直接进入研发",
+		Icon:        "workflow",
+		Options: []propertyOption{
+			{ID: OptionRequirementTypeStandard, Name: RequirementTypeStandard, Color: requirementLabelColor},
+			{ID: OptionRequirementTypeLightweight, Name: RequirementTypeLightweight, Color: "#f59e0b"},
+		},
+	},
+	{
+		Name:        StartPhasePropertyName,
+		Type:        "select",
+		Description: "轻量需求的起始阶段（默认研发）；标准需求默认调研",
+		Icon:        "flag",
+		Options: []propertyOption{
+			{ID: OptionStartPhaseResearch, Name: StartPhaseResearch, Color: sourceLabelColor},
+			{ID: OptionStartPhaseAnalysis, Name: StartPhaseAnalysis, Color: sourceLabelColor},
+			{ID: OptionStartPhaseDevelopment, Name: StartPhaseDevelopment, Color: sourceLabelColor},
+		},
 	},
 }
 

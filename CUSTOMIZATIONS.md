@@ -135,12 +135,15 @@ merge.
 ## server/internal/custom/requirementmgmt + packages/custom-requirements (CUST-5, requirement management)
 
 Requirement management is a workspace-level default: every workspace gets the
-`类型` / `来源` / `目标版本` property definitions, the `需求` and `来源:*` labels,
-the `需求池` / `PRD` / `调研` doc folders with their two templates, and the
+`类型` / `来源` / `目标版本` / `需求类型` / `起始阶段` property definitions, the
+`需求` and `来源:*` labels, the
+`需求池` / `PRD` / `调研` doc folders with their two templates, and the
 `需求池` saved view that lists unplanned requirements by priority.
 
-`server/internal/custom/requirementmgmt` owns the seeding (`Ensure`) and the
-backfill (`Backfill`). Seeding is idempotent and never overwrites a definition,
+`server/internal/custom/requirementmgmt` owns the seeding (`Ensure`), the
+property backfill and the requirement flow rules (MULT-92: derived seven-state
+lifecycle, project pool slices, G2–G5 gate/artifact checks and the
+`## 来源追溯` section). Seeding is idempotent and never overwrites a definition,
 label, folder, doc or view whose name the workspace already has, so a member's
 later edit survives a re-run and an existing workspace can be backfilled in
 place. `server/cmd/backfill_requirement_mgmt` is a new command (own file, no
@@ -170,6 +173,8 @@ Seams in upstream files:
 | --- | --- | --- |
 | `server/internal/handler/workspace.go` | one guarded call to `h.seedRequirementDefaults(...)` after the issue-status seed, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand and keep it after the status seed. |
 | `server/internal/handler/requirement_seed.go` | thin adapter only: the `requirementmgmt.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
+| `server/cmd/server/router.go` | two route lines: `POST /api/requirements/gate` and `POST /api/requirements/direct-input` in the auth-only group, guarded by `RequireHumanActor`; both handlers check membership/project visibility themselves | Low. Registry shape. |
+| `server/internal/handler/requirement_flow.go` | new file (no upstream counterpart): thin HTTP adapter for the two MULT-92 requirement flow endpoints; validation, lifecycle, gate/PRD checks and source-trace formatting delegate to `requirementmgmt` | Low. Own file; business rules stay in the custom package. |
 | `packages/views/locales/*/requirements.json` (all 9 locales) | the `requirements` namespace copy | Low. Owned content. |
 | `packages/views/locales/*.ts` (all 9 locales) | import + register the `requirements` namespace | Low. Registry shape. |
 | `packages/views/i18n/resources-types.ts` | declare the `requirements` namespace in the global `Resources` interface | Low. Registry shape. |

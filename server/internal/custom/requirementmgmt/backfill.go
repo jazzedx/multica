@@ -104,6 +104,9 @@ func seedWorkspace(ctx context.Context, pool *pgxpool.Pool, t target) error {
 	if err := Ensure(ctx, db.New(tx), t.WorkspaceID, t.OwnerID); err != nil {
 		return err
 	}
+	if err := backfillRequirementProperties(ctx, tx, t.WorkspaceID); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
 	}

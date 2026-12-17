@@ -1959,6 +1959,12 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// 404.
 		r.With(handler.RequireHumanActor).Post("/api/workbench/assistant", h.WorkbenchAssistantReply)
 
+		// Requirement flow endpoints (custom, MULT-92). Auth-only for the same
+		// reason: both check workspace membership themselves and answer 403 for
+		// a non-member.
+		r.With(handler.RequireHumanActor).Post("/api/requirements/gate", h.RequirementGateDecision)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/direct-input", h.RequirementDirectInput)
+
 		// Attachment download — user-scoped (auth-only), NOT
 		// workspace-scoped. The handler self-resolves the workspace
 		// from the attachment row and enforces membership inside, so

@@ -1,4 +1,16 @@
 import type { Issue, IssuePriority, IssueStatusCategory, Label } from "@multica/core/types";
+import type {
+  LifecycleStageKey,
+  RequirementLifecycleState,
+  RequirementOrigin,
+  RequirementWorkbenchSlice,
+  StageAvailability,
+} from "../lifecycle";
+import type {
+  RequirementSourceTrace,
+  RequirementStartPhase,
+  RequirementType,
+} from "../model";
 
 export type DeliveryTab = "overview" | "requirements";
 export type PhaseId = "discovery" | "development" | "release" | "archive";
@@ -69,6 +81,23 @@ export interface Requirement {
   todos: RequirementTodo[];
   /** Where clicking the row navigates; omitted when the row is not linked. */
   href?: string;
+  /** MULT-92: persisted requirement kind and start phase. */
+  requirementType?: RequirementType;
+  startPhase?: RequirementStartPhase;
+  /** MULT-92: derived lifecycle view (never persisted). */
+  lifecycle?: RequirementLifecycleState;
+  lifecycleLabel?: string;
+  lifecycleStage?: LifecycleStageKey | null;
+  lifecycleStages?: StageAvailability[];
+  /** Blocking is an orthogonal marker, not a lifecycle state. */
+  blocked?: boolean;
+  /** Number of five-stage slots counted for this requirement. */
+  progressDenominator?: number;
+  /** Source workbench: pool, 分析通过, or 工程师直接输入. */
+  origin?: RequirementOrigin;
+  /** Workbench slices this requirement appears in. */
+  workbenchSlices?: RequirementWorkbenchSlice[];
+  sourceTrace?: RequirementSourceTrace;
   /** Project the requirement belongs to (from issue.project_id); absent for legacy rows. */
   projectId?: string | null;
 }
