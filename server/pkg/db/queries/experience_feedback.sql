@@ -66,7 +66,27 @@ WHERE workspace_id = sqlc.arg(workspace_id)
     OR status = ANY (sqlc.narg(status_in)::text[])
   )
   AND (sqlc.narg(title_ilike)::text IS NULL OR title ILIKE sqlc.narg(title_ilike))
-ORDER BY updated_at DESC
+ORDER BY
+  CASE WHEN sqlc.arg(sort_field)::text = 'display_id' AND sqlc.arg(sort_dir)::text = 'asc'
+    THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END ASC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'display_id' AND sqlc.arg(sort_dir)::text = 'desc'
+    THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END DESC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'type_key' AND sqlc.arg(sort_dir)::text = 'asc' THEN type_key END ASC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'type_key' AND sqlc.arg(sort_dir)::text = 'desc' THEN type_key END DESC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'title' AND sqlc.arg(sort_dir)::text = 'asc' THEN lower(title) END ASC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'title' AND sqlc.arg(sort_dir)::text = 'desc' THEN lower(title) END DESC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'status' AND sqlc.arg(sort_dir)::text = 'asc' THEN
+    CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
+  END ASC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'status' AND sqlc.arg(sort_dir)::text = 'desc' THEN
+    CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
+  END DESC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'created_at' AND sqlc.arg(sort_dir)::text = 'asc' THEN created_at END ASC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'created_at' AND sqlc.arg(sort_dir)::text = 'desc' THEN created_at END DESC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'updated_at' AND sqlc.arg(sort_dir)::text = 'asc' THEN updated_at END ASC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'updated_at' AND sqlc.arg(sort_dir)::text = 'desc' THEN updated_at END DESC NULLS LAST,
+  created_at DESC,
+  id DESC
 LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
 
 -- name: ListExperienceFeedbackWorkflowOrder :many

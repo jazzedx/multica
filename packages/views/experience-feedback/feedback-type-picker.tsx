@@ -77,7 +77,7 @@ function toneRingClass(typeKey: string): string {
     case "optimization":
       return "ring-info/50";
     case "requirement":
-      return "ring-violet-500/50";
+      return "ring-yellow-500/50";
     default:
       return "ring-border";
   }

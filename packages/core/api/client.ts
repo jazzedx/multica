@@ -6081,6 +6081,7 @@ export class ApiClient {
       type_key?: string;
       q?: string;
       sort?: string;
+      order?: string;
     } = {},
   ) {
     const { parseExperienceFeedbackList } = await import("../experience-feedback/queries");
@@ -6092,6 +6093,7 @@ export class ApiClient {
     if (params.type_key) q.set("type_key", params.type_key);
     if (params.q) q.set("q", params.q);
     if (params.sort) q.set("sort", params.sort);
+    if (params.order) q.set("order", params.order);
     const suffix = q.toString() ? `?${q.toString()}` : "";
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback${suffix}`,

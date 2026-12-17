@@ -15,6 +15,7 @@ function buildRow(overrides: Partial<ExperienceFeedbackListItem> = {}): Experien
     title: "状态流程图",
     scene_key: "boards.collab.task",
     status: "pending",
+    created_at: "2026-12-16T09:00:00Z",
     updated_at: "2026-12-16T10:00:00Z",
     reporter: { type: "member", id: "u-1", name: "yangrongfeng" },
     handler: null,

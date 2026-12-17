@@ -45,14 +45,14 @@ export function FeedbackHubPage() {
   const [detailRef, setDetailRef] = useState<string | null>(null);
   const [detailEditing, setDetailEditing] = useState(false);
   const [workflowRow, setWorkflowRow] = useState<ExperienceFeedbackListItem | null>(null);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(20);
+  const [sortField, setSortField] = useState("created_at");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   const summaryQuery = useQuery({
     ...experienceFeedbackSummaryOptions(wsId),
     enabled: enabled && !!wsId,
   });
-  const listSortWorkflow =
-    view === "all" && bucket === "all" && typeKey === "all" && !titleQuery;
   const listQuery = useQuery({
     ...experienceFeedbackListOptions(wsId, {
       page,
@@ -61,7 +61,8 @@ export function FeedbackHubPage() {
       view: view !== "all" ? view : undefined,
       type_key: typeKey === "all" ? undefined : typeKey,
       q: titleQuery || undefined,
-      sort: listSortWorkflow ? "workflow" : undefined,
+      sort: sortField,
+      order: sortDir,
     }),
     enabled: enabled && !!wsId,
   });
@@ -82,6 +83,19 @@ export function FeedbackHubPage() {
 
   const filtered =
     bucket !== "all" || view !== "all" || typeKey !== "all" || titleSearch.trim() !== "";
+
+  const handleToggleSort = useCallback((field: string) => {
+    setSortField((prevField) => {
+      if (prevField === field) {
+        setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+        return prevField;
+      }
+      // Text fields read best A→Z first; time fields newest-first.
+      setSortDir(field === "created_at" || field === "updated_at" ? "desc" : "asc");
+      return field;
+    });
+    setPage(1);
+  }, []);
 
   const openDetail = useCallback((row: ExperienceFeedbackListItem, editing = false) => {
     setDetailEditing(editing);
@@ -266,6 +280,11 @@ export function FeedbackHubPage() {
           statusPending={transitionStatusMutation.isPending}
           handoverPending={false}
           deletePending={deleteMutation.isPending}
+          sort={{
+            field: sortField,
+            direction: sortDir,
+            onToggle: handleToggleSort,
+          }}
           footer={
             list && list.total > 0 ? (
               <TablePager

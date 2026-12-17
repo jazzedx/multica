@@ -15,6 +15,7 @@ function row(overrides: Record<string, unknown> = {}) {
     title: "键盘快捷键误触发",
     scene_key: "boards.collab.task",
     status: "pending",
+    created_at: "2026-12-16T09:00:00Z",
     updated_at: "2026-12-16T10:00:00Z",
     reporter: { type: "member", id: "u-1", name: "yangrongfeng" },
     handler: null,
@@ -79,7 +80,7 @@ describe("parseExperienceFeedbackList", () => {
 
   it("keeps rendering when the envelope is malformed", () => {
     const parsed = parseExperienceFeedbackList("nope");
-    expect(parsed).toEqual({ items: [], total: 0, page: 1, page_size: 10 });
+    expect(parsed).toEqual({ items: [], total: 0, page: 1, page_size: 20 });
   });
 
   it("drops a malformed row but keeps its siblings", () => {

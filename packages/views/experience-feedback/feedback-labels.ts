@@ -13,8 +13,7 @@ const TYPE_DOCUMENT_LABELS: Record<string, string> = {
 /**
  * One hue per feedback type, so a row's type reads at a glance from the type
  * tag, the display id prefix and the title's leading dot alike. The three
- * hues are the ones the design tokens already use for "what kind of trouble
- * is this": destructive (broken), info (slower than it should be), brand
+ * hues: destructive (broken), info (slower than it should be), yellow
  * (not built yet). Anything unknown falls back to the muted tail.
  */
 export type FeedbackTypeTone = "problem" | "optimization" | "requirement" | "unknown";
@@ -33,7 +32,7 @@ export function experienceFeedbackTypeTextClass(typeKey: string): string {
     case "optimization":
       return "text-info";
     case "requirement":
-      return "text-violet-600 dark:text-violet-400";
+      return "text-yellow-600 dark:text-yellow-400";
     default:
       return "text-muted-foreground";
   }
@@ -47,7 +46,7 @@ export function experienceFeedbackTypeDotClass(typeKey: string): string {
     case "optimization":
       return "bg-info";
     case "requirement":
-      return "bg-violet-500";
+      return "bg-yellow-500";
     default:
       return "bg-muted-foreground/60";
   }

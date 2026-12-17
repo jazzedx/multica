@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode } from "react";
+import { ArrowDown, ArrowUp, ChevronsUpDown } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { BoardTableScroll } from "../../boards/board-table-scroll";
@@ -21,8 +22,19 @@ export type CollectionDataTableColumn<T> = {
    */
   hideBelow?: "sm" | "md" | "lg" | "xl" | "2xl";
   align?: "left" | "right";
+  /** Sort field this column's header toggles. */
+  sortKey?: string;
   cell: (row: T) => ReactNode;
 };
+
+export type CollectionDataTableSortDirection = "asc" | "desc";
+
+export interface CollectionDataTableSort {
+  field: string;
+  direction: CollectionDataTableSortDirection;
+  /** Header click: flips direction on the active field, else switches field. */
+  onToggle: (field: string) => void;
+}
 
 const HIDE_COL_BELOW = {
   sm: "hidden sm:table-column",
@@ -44,14 +56,17 @@ export function CollectionDataTableHeaderCell({
   children,
   align = "left",
   className,
+  ariaSort,
 }: {
   children: ReactNode;
   align?: "left" | "right";
   className?: string;
+  ariaSort?: "ascending" | "descending" | "none";
 }) {
   return (
     <th
       scope="col"
+      aria-sort={ariaSort}
       className={cn(
         HEADER_CELL,
         align === "right" && "text-right",
@@ -60,6 +75,36 @@ export function CollectionDataTableHeaderCell({
     >
       {children}
     </th>
+  );
+}
+
+function SortableHeaderLabel({
+  label,
+  direction,
+  onToggle,
+}: {
+  label: ReactNode;
+  direction: CollectionDataTableSortDirection | null;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      className={cn(
+        "-mx-1 inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1 py-0.5 transition-colors hover:text-foreground",
+        direction && "font-medium text-foreground",
+      )}
+    >
+      <span className="truncate">{label}</span>
+      {direction === "asc" ? (
+        <ArrowUp className="size-3 shrink-0" aria-hidden />
+      ) : direction === "desc" ? (
+        <ArrowDown className="size-3 shrink-0" aria-hidden />
+      ) : (
+        <ChevronsUpDown className="size-3 shrink-0 opacity-60" aria-hidden />
+      )}
+    </button>
   );
 }
 
@@ -109,6 +154,7 @@ export interface CollectionDataTableProps<T> {
   tableClassName?: string;
   className?: string;
   onRowClick?: (row: T) => void;
+  sort?: CollectionDataTableSort;
 }
 
 /**
@@ -126,6 +172,7 @@ export function CollectionDataTable<T>({
   tableClassName = "min-w-[64rem]",
   className,
   onRowClick,
+  sort,
 }: CollectionDataTableProps<T>) {
   const colSpan = columns.length;
 
@@ -142,15 +189,35 @@ export function CollectionDataTable<T>({
 
   const headerRow = (
     <>
-      {columns.map((col) => (
-        <CollectionDataTableHeaderCell
-          key={col.key}
-          align={col.align}
-          className={col.hideBelow ? HIDE_CELL_BELOW[col.hideBelow] : undefined}
-        >
-          {col.header}
-        </CollectionDataTableHeaderCell>
-      ))}
+      {columns.map((col) => {
+        const sorted = sort && col.sortKey && sort.field === col.sortKey ? sort.direction : null;
+        return (
+          <CollectionDataTableHeaderCell
+            key={col.key}
+            align={col.align}
+            className={col.hideBelow ? HIDE_CELL_BELOW[col.hideBelow] : undefined}
+            ariaSort={
+              col.sortKey && sort
+                ? sorted === "asc"
+                  ? "ascending"
+                  : sorted === "desc"
+                    ? "descending"
+                    : "none"
+                : undefined
+            }
+          >
+            {col.sortKey && sort ? (
+              <SortableHeaderLabel
+                label={col.header}
+                direction={sorted}
+                onToggle={() => sort.onToggle(col.sortKey!)}
+              />
+            ) : (
+              col.header
+            )}
+          </CollectionDataTableHeaderCell>
+        );
+      })}
     </>
   );
 

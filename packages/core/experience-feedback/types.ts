@@ -33,6 +33,7 @@ export const ExperienceFeedbackListItemSchema = z.object({
   title: z.string(),
   scene_key: z.string(),
   status: z.string(),
+  created_at: z.string().catch(""),
   updated_at: z.string(),
   reporter: z.object({ type: z.string(), id: z.string(), name: z.string().optional().catch(undefined) }).catch({
     type: "member",
@@ -61,7 +62,7 @@ export const ExperienceFeedbackListResponseSchema = z.object({
   items: z.array(z.unknown()).catch([]),
   total: z.number().catch(0),
   page: z.number().catch(1),
-  page_size: z.number().catch(10),
+  page_size: z.number().catch(20),
 });
 
 export const ExperienceFeedbackSummarySchema = z.object({

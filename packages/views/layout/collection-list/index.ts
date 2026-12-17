@@ -21,4 +21,6 @@ export {
   CollectionDataTableHeaderCell,
   type CollectionDataTableColumn,
   type CollectionDataTableProps,
+  type CollectionDataTableSort,
+  type CollectionDataTableSortDirection,
 } from "./collection-data-table";

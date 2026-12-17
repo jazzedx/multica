@@ -134,6 +134,7 @@ type ExperienceFeedbackListItem struct {
 	Title       string                               `json:"title"`
 	SceneKey    string                               `json:"scene_key"`
 	Status      string                               `json:"status"`
+	CreatedAt   string                               `json:"created_at"`
 	UpdatedAt   string                               `json:"updated_at"`
 	Reporter    ExperienceFeedbackHandlerView        `json:"reporter"`
 	Handler     *ExperienceFeedbackHandlerView       `json:"handler"`
@@ -190,6 +191,29 @@ func experienceFeedbackTitleIlike(r *http.Request) pgtype.Text {
 	return pgtype.Text{String: "%" + escapeLike(raw) + "%", Valid: true}
 }
 
+// experienceFeedbackListSort reads the header-sort request. `sort` names the
+// column (created_at by default) and `order` is asc/desc (desc by default);
+// the legacy `sort=workflow` still maps to the workflow-status order.
+func experienceFeedbackListSort(r *http.Request) (field string, dir string, workflow bool) {
+	q := r.URL.Query()
+	rawField := strings.ToLower(strings.TrimSpace(q.Get("sort")))
+	rawDir := strings.ToLower(strings.TrimSpace(q.Get("order")))
+	if rawDir != "asc" && rawDir != "desc" {
+		rawDir = "desc"
+	}
+	switch rawField {
+	case "", "workflow":
+		if rawField == "workflow" {
+			return "status", "asc", true
+		}
+		return "created_at", rawDir, false
+	case "created_at", "updated_at", "title", "display_id", "type_key", "status":
+		return rawField, rawDir, false
+	default:
+		return "created_at", rawDir, false
+	}
+}
+
 func (h *Handler) enrichExperienceFeedbackItem(
 	r *http.Request,
 	member db.Member,
@@ -204,6 +228,7 @@ func (h *Handler) enrichExperienceFeedbackItem(
 		Title:     row.Title,
 		SceneKey:  row.SceneKey,
 		Status:    row.Status,
+		CreatedAt: timestampToString(row.CreatedAt),
 		UpdatedAt: timestampToString(row.UpdatedAt),
 		Reporter: ExperienceFeedbackHandlerView{
 			Type: "member",
@@ -276,16 +301,16 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		statusIn = []string{}
 	}
 	page := queryIntDefault(r, "page", 1)
-	pageSize := queryIntDefault(r, "page_size", 10)
+	pageSize := queryIntDefault(r, "page_size", 20)
 	if page < 1 {
 		page = 1
 	}
 	if pageSize < 1 || pageSize > 50 {
-		pageSize = 10
+		pageSize = 20
 	}
 	offset := (page - 1) * pageSize
 	titleIlike := experienceFeedbackTitleIlike(r)
-	workflowSort := strings.TrimSpace(r.URL.Query().Get("sort")) == "workflow"
+	sortField, sortDir, workflowSort := experienceFeedbackListSort(r)
 
 	countParams := db.CountExperienceFeedbackParams{
 		WorkspaceID:    wsUUID,
@@ -317,6 +342,8 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 			ReporterUserID: reporterID,
 			StatusIn:       statusIn,
 			TitleIlike:     titleIlike,
+			SortField:      sortField,
+			SortDir:        sortDir,
 			PageLimit:      int32(pageSize),
 			PageOffset:     int32(offset),
 		})

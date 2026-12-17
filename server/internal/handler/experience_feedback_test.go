@@ -343,3 +343,73 @@ func TestExperienceFeedbackAssignHandler(t *testing.T) {
 	)
 	testutil.Call(t, testHandler.TransitionExperienceFeedback, forbiddenReq).Want(http.StatusForbidden)
 }
+
+func TestExperienceFeedbackListSortingAndPagingDefaults(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	older := createExperienceFeedbackForTest(t, "Sort older")
+	time.Sleep(10 * time.Millisecond)
+	newer := createExperienceFeedbackForTest(t, "Sort newer")
+	if older.CreatedAt == "" || newer.CreatedAt == "" {
+		t.Fatalf("created_at missing: older=%q newer=%q", older.CreatedAt, newer.CreatedAt)
+	}
+
+	// Default: newest created first, page_size defaults to 20.
+	req := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	var def struct {
+		Items    []ExperienceFeedbackListItem `json:"items"`
+		PageSize int                          `json:"page_size"`
+	}
+	testutil.Call(t, testHandler.ListExperienceFeedback, req).Want(http.StatusOK).JSON(&def)
+	if def.PageSize != 20 {
+		t.Fatalf("default page_size = %d, want 20", def.PageSize)
+	}
+	newerIdx, olderIdx := -1, -1
+	for i, item := range def.Items {
+		if item.ID == newer.ID {
+			newerIdx = i
+		}
+		if item.ID == older.ID {
+			olderIdx = i
+		}
+	}
+	if newerIdx < 0 || olderIdx < 0 || newerIdx > olderIdx {
+		t.Fatalf("default sort should put newer first: newer=%d older=%d", newerIdx, olderIdx)
+	}
+
+	// Explicit ascending order flips the pair.
+	reqAsc := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?sort=created_at&order=asc&page_size=50", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	var asc struct {
+		Items []ExperienceFeedbackListItem `json:"items"`
+	}
+	testutil.Call(t, testHandler.ListExperienceFeedback, reqAsc).Want(http.StatusOK).JSON(&asc)
+	newerIdx, olderIdx = -1, -1
+	for i, item := range asc.Items {
+		if item.ID == newer.ID {
+			newerIdx = i
+		}
+		if item.ID == older.ID {
+			olderIdx = i
+		}
+	}
+	if newerIdx < 0 || olderIdx < 0 || olderIdx > newerIdx {
+		t.Fatalf("ascending created_at should put older first: newer=%d older=%d", newerIdx, olderIdx)
+	}
+
+	// Title sort is accepted and unknown fields fall back to the default.
+	reqTitle := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?sort=title&order=asc&page_size=50", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	testutil.Call(t, testHandler.ListExperienceFeedback, reqTitle).Want(http.StatusOK)
+	reqBogus := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?sort=bogus&order=sideways", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	testutil.Call(t, testHandler.ListExperienceFeedback, reqBogus).Want(http.StatusOK)
+}

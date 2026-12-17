@@ -402,8 +402,28 @@ WHERE workspace_id = $1
     OR status = ANY ($4::text[])
   )
   AND ($5::text IS NULL OR title ILIKE $5)
-ORDER BY updated_at DESC
-LIMIT $7 OFFSET $6
+ORDER BY
+  CASE WHEN $6::text = 'display_id' AND $7::text = 'asc'
+    THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END ASC NULLS LAST,
+  CASE WHEN $6::text = 'display_id' AND $7::text = 'desc'
+    THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END DESC NULLS LAST,
+  CASE WHEN $6::text = 'type_key' AND $7::text = 'asc' THEN type_key END ASC NULLS LAST,
+  CASE WHEN $6::text = 'type_key' AND $7::text = 'desc' THEN type_key END DESC NULLS LAST,
+  CASE WHEN $6::text = 'title' AND $7::text = 'asc' THEN lower(title) END ASC NULLS LAST,
+  CASE WHEN $6::text = 'title' AND $7::text = 'desc' THEN lower(title) END DESC NULLS LAST,
+  CASE WHEN $6::text = 'status' AND $7::text = 'asc' THEN
+    CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
+  END ASC NULLS LAST,
+  CASE WHEN $6::text = 'status' AND $7::text = 'desc' THEN
+    CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
+  END DESC NULLS LAST,
+  CASE WHEN $6::text = 'created_at' AND $7::text = 'asc' THEN created_at END ASC NULLS LAST,
+  CASE WHEN $6::text = 'created_at' AND $7::text = 'desc' THEN created_at END DESC NULLS LAST,
+  CASE WHEN $6::text = 'updated_at' AND $7::text = 'asc' THEN updated_at END ASC NULLS LAST,
+  CASE WHEN $6::text = 'updated_at' AND $7::text = 'desc' THEN updated_at END DESC NULLS LAST,
+  created_at DESC,
+  id DESC
+LIMIT $9 OFFSET $8
 `
 
 type ListExperienceFeedbackParams struct {
@@ -412,6 +432,8 @@ type ListExperienceFeedbackParams struct {
 	ReporterUserID pgtype.UUID `json:"reporter_user_id"`
 	StatusIn       []string    `json:"status_in"`
 	TitleIlike     pgtype.Text `json:"title_ilike"`
+	SortField      string      `json:"sort_field"`
+	SortDir        string      `json:"sort_dir"`
 	PageOffset     int32       `json:"page_offset"`
 	PageLimit      int32       `json:"page_limit"`
 }
@@ -423,6 +445,8 @@ func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperience
 		arg.ReporterUserID,
 		arg.StatusIn,
 		arg.TitleIlike,
+		arg.SortField,
+		arg.SortDir,
 		arg.PageOffset,
 		arg.PageLimit,
 	)

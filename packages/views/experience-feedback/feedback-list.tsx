@@ -13,6 +13,7 @@ import {
   CollectionDataTable,
   CollectionEmptyValue,
   type CollectionDataTableColumn,
+  type CollectionDataTableSort,
 } from "../layout/collection-list";
 import {
   CollectionListEmpty,
@@ -56,6 +57,7 @@ function buildFeedbackColumns({
       key: "display_id",
       header: "反馈单号",
       width: "w-[9.5rem]",
+      sortKey: "display_id",
       cell: (row) => (
         <TruncatedTooltip content={row.display_id}>
           <span className="block truncate font-mono text-caption tabular-nums">{row.display_id}</span>
@@ -66,6 +68,7 @@ function buildFeedbackColumns({
       key: "type",
       header: "类型",
       width: "w-20",
+      sortKey: "type_key",
       // The tag carries the type hue; the row reads kind-first because the
       // colour is consistent everywhere the type appears.
       cell: (row) => <FeedbackTypeTag typeKey={row.type_key} />,
@@ -74,12 +77,14 @@ function buildFeedbackColumns({
       key: "title",
       header: "标题",
       width: "w-auto",
+      sortKey: "title",
       cell: (row) => <span className="line-clamp-2 font-medium">{row.title}</span>,
     },
     {
       key: "status",
       header: "流程状态",
       width: "w-[7.5rem]",
+      sortKey: "status",
       cell: (row) => (
         <FeedbackWorkflowCell
           row={row}
@@ -90,9 +95,19 @@ function buildFeedbackColumns({
       ),
     },
     {
+      key: "created_at",
+      header: "创建时间",
+      width: "w-24",
+      sortKey: "created_at",
+      cell: (row) => (
+        <RelativeTime value={row.created_at} className="tabular-nums text-muted-foreground" />
+      ),
+    },
+    {
       key: "updated",
       header: "更新",
       width: "w-24",
+      sortKey: "updated_at",
       // Below `xl` the row already reads in workflow order, so the timestamp
       // is the column that yields; the detail sheet shows it.
       hideBelow: "xl",
@@ -233,6 +248,7 @@ export interface ExperienceFeedbackListProps {
   statusPending?: boolean;
   handoverPending?: boolean;
   deletePending?: boolean;
+  sort?: CollectionDataTableSort;
   footer?: ReactNode;
 }
 
@@ -254,6 +270,7 @@ export function ExperienceFeedbackList({
   statusPending,
   handoverPending,
   deletePending,
+  sort,
   footer,
 }: ExperienceFeedbackListProps) {
   const columns = useMemo(
@@ -311,7 +328,8 @@ export function ExperienceFeedbackList({
       empty={empty}
       footer={footer}
       onRowClick={onOpenRow}
-      tableClassName="min-w-[57.5rem] xl:min-w-[64rem]"
+      sort={sort}
+      tableClassName="min-w-[63.5rem] xl:min-w-[70rem]"
       className="hidden sm:flex"
     />
     <FeedbackCardList
@@ -404,7 +422,7 @@ function FeedbackCardList({
               <div className="mt-2 flex items-center gap-2 text-caption text-muted-foreground">
                 <span className="truncate">
                   {row.reporter.name?.trim() || "—"}
-                  <RelativeTime value={row.updated_at} className="ml-1.5 text-faint-foreground" />
+                  <RelativeTime value={row.created_at} className="ml-1.5 text-faint-foreground" />
                 </span>
                 {row.linked_issue?.identifier ? (
                   <span className="truncate font-mono tabular-nums text-info">

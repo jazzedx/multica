@@ -52,7 +52,7 @@ describe("experienceFeedbackTypeTone", () => {
 
   it("keeps requirement apart from optimization's blue and problem's red", () => {
     const requirement = experienceFeedbackTypeTextClass("requirement");
-    expect(requirement).toContain("violet");
+    expect(requirement).toContain("yellow");
     expect(requirement).not.toBe("text-brand");
     expect(requirement).not.toBe("text-info");
     expect(requirement).not.toBe("text-destructive");

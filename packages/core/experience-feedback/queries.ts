@@ -45,6 +45,7 @@ export function experienceFeedbackListOptions(
     type_key?: string;
     q?: string;
     sort?: string;
+    order?: string;
   } = {},
 ) {
   return queryOptions({
@@ -64,7 +65,7 @@ export function parseExperienceFeedbackList(raw: unknown): {
     items: [],
     total: 0,
     page: 1,
-    page_size: 10,
+    page_size: 20,
   }, { endpoint: "GET /api/workspaces/:id/experience-feedback" });
   const items: ExperienceFeedbackListItem[] = [];
   for (const item of envelope.items) {
