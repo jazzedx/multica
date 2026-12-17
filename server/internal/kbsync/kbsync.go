@@ -92,7 +92,6 @@ type Source struct {
 	// Connection names how the source reaches the platform: "direct" reads it
 	// from the server, "relay" through a station in the member's network.
 	Connection string
-	RelayID    string
 	// BaseURL is the platform's endpoint when the source names its own.
 	BaseURL      string
 	MCPServerID  string

@@ -32,7 +32,7 @@ import {
   useDeleteDocSyncSource,
   useRunDocSync,
 } from "@multica/core/docs";
-import { workspaceMcpServersOptions, workspaceRelaysOptions } from "@multica/core/workspace";
+import { workspaceMcpServersOptions } from "@multica/core/workspace";
 import { useWorkspaceId } from "@multica/core/hooks";
 import type {
   DocSyncConnection,
@@ -56,25 +56,14 @@ import {
   needsTeam,
   nextStep,
   previousStep,
+  syncServiceItems,
   wizardSteps,
   type DocSyncStep,
 } from "./doc-sync-wizard";
 
 const NO_FOLDER = "root";
-const NO_RELAY = "";
 
 const PROVIDERS: DocSyncProvider[] = ["ones", "confluence", "feishu", "dingtalk"];
-
-/** The station adapter that serves each platform. A station that predates a
- *  platform simply has no such adapter, which the picker says. */
-const adapterFor = (provider: DocSyncProvider) =>
-  provider === "confluence"
-    ? "confluence"
-    : provider === "ones"
-      ? "ones-wiki"
-      : provider === "feishu"
-        ? "feishu"
-        : "dingtalk";
 
 /** Mirrors pages or group documents of one remote knowledge base into Docs.
  *  One-way: the remote service is the only author. The dialog connects first
@@ -92,7 +81,6 @@ export function DocSyncDialog({
   const sources = useQuery({ ...docSyncSourcesOptions(wsId), enabled: open });
   const tree = useQuery(docTreeOptions(wsId));
   const servers = useQuery({ ...workspaceMcpServersOptions(wsId), enabled: open });
-  const relays = useQuery({ ...workspaceRelaysOptions(wsId), enabled: open });
   const createSource = useCreateDocSyncSource();
   const deleteSource = useDeleteDocSyncSource();
   const runSync = useRunDocSync();
@@ -103,7 +91,7 @@ export function DocSyncDialog({
   // without a station, and a station is a deliberate choice.
   const [connection, setConnection] = useState<DocSyncConnection>("direct");
   const [baseUrl, setBaseUrl] = useState("");
-  const [relayId, setRelayId] = useState(NO_RELAY);
+  const [serviceId, setServiceId] = useState("");
   const [appId, setAppId] = useState("");
   const [token, setToken] = useState("");
   // The ONES team is chosen in its own step, after the token has been proved.
@@ -130,31 +118,13 @@ export function DocSyncDialog({
   const [spaceFilter, setSpaceFilter] = useState("");
 
   const profile = docSyncProfile(provider);
-  const adapter = adapterFor(provider);
-
-  /** The relay station list is what the user chooses from; the adapter entry a
-   *  station exposes for the provider is an implementation detail, resolved
-   *  here so the picker never shows internal MCP resources. */
-  const stationItems = useMemo(
-    () =>
-      (relays.data?.relays ?? [])
-        .filter((relay) => relay.status !== "revoked")
-        .map((relay) => ({ value: relay.id, label: relay.name })),
-    [relays.data],
+  const serviceItems = useMemo(
+    () => syncServiceItems(provider, servers.data ?? []),
+    [provider, servers.data],
   );
-  const adapterForStation = (station: string) =>
-    (servers.data ?? []).find(
-      (server) =>
-        server.transport === "relay-adapter" &&
-        server.relay_id === station &&
-        server.adapter === adapter &&
-        server.personal_auth !== false,
-    ) ?? null;
-  const adapterServer = useMemo(
-    () => (connection === "relay" ? adapterForStation(relayId) : null),
-    [servers.data, relayId, adapter, connection],
-  );
-  const mcpServerId = connection === "relay" ? (adapterServer?.id ?? "") : "";
+  const mcpServerId = connection === "relay" && serviceItems.some((item) => item.value === serviceId)
+    ? serviceId
+    : "";
 
   const submittedOptions = useMemo(
     () => ({
@@ -220,7 +190,7 @@ export function DocSyncDialog({
 
   const resetWizard = () => {
     setStep("connect");
-    setRelayId(NO_RELAY);
+    setServiceId("");
     setToken("");
     setTeam("");
     setAppId("");
@@ -244,18 +214,17 @@ export function DocSyncDialog({
     setSpaceId("");
     setSelection(new Set());
     setExpanded(new Set());
-  }, [provider, connection, baseUrl, appId, relayId]);
+  }, [provider, connection, baseUrl, appId, mcpServerId]);
 
   useEffect(() => {
     if (!open) resetWizard();
   }, [open]);
 
-  // A station selected on its own is the only sensible connection target.
   useEffect(() => {
-    if (!open || connection !== "relay" || relayId !== NO_RELAY || stationItems.length !== 1) return;
-    const only = stationItems[0];
-    if (only) setRelayId(only.value);
-  }, [open, connection, relayId, stationItems]);
+    if (!open || connection !== "relay" || serviceId || serviceItems.length !== 1) return;
+    const only = serviceItems[0];
+    if (only) setServiceId(only.value);
+  }, [open, connection, serviceId, serviceItems]);
 
   // Advance past the connect step once per verified connection, so going back
   // to review it does not bounce forward again. ONES proves the token by
@@ -315,7 +284,7 @@ export function DocSyncDialog({
     if (!spaceId || treeQuery.data === undefined || openedFor.current === spaceId) return;
     openedFor.current = spaceId;
     setExpanded(new Set(initiallyExpandedRows(roots, childMap)));
-  }, [spaceId, treeQuery.data, childMap]);
+  }, [spaceId, treeQuery.data, roots, childMap]);
   useEffect(() => {
     if (!spaceId) openedFor.current = "";
   }, [spaceId]);
@@ -410,7 +379,7 @@ export function DocSyncDialog({
         : t(($) => $.sync.step_pages),
   };
   const activeIndex = steps.indexOf(step);
-  const ready = connectionReady({ provider, connection, relayId, token, appId });
+  const ready = connectionReady({ provider, connection, mcpServerId, token, appId });
   const workspaceCredential = profile.credentials.includes("appId");
 
   return (
@@ -470,7 +439,10 @@ export function DocSyncDialog({
                     <button
                       key={value}
                       type="button"
-                      onClick={() => setProvider(value)}
+                      onClick={() => {
+                        if (value !== provider) setServiceId("");
+                        setProvider(value);
+                      }}
                       className={
                         provider === value
                           ? "rounded-lg border border-primary bg-primary/5 px-3 py-2.5 text-left text-body font-medium"
@@ -540,37 +512,25 @@ export function DocSyncDialog({
                     {t(($) => $.sync.mcp_server)}
                   </span>
                   <Select
-                    items={stationItems}
-                    value={relayId}
-                    onValueChange={(value) => setRelayId(value ?? NO_RELAY)}
+                    items={serviceItems}
+                    value={mcpServerId || null}
+                    onValueChange={(value) => setServiceId(value ?? "")}
+                    disabled={serviceItems.length === 0}
                   >
                     <SelectTrigger className="h-9 w-full" aria-label={t(($) => $.sync.mcp_server)}>
                       <SelectValue placeholder={t(($) => $.sync.mcp_placeholder)} />
                     </SelectTrigger>
                     <SelectContent align="start" alignItemWithTrigger={false} sideOffset={6} className="max-h-72">
-                      {stationItems.map((item) => {
-                        const usable = adapterForStation(item.value) !== null;
-                        return (
-                          <SelectItem key={item.value} value={item.value} disabled={!usable}>
-                            <span className="truncate">{item.label}</span>
-                            {!usable && (
-                              <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
-                                {t(($) => $.sync.relay_missing_adapter, { adapter })}
-                              </span>
-                            )}
-                          </SelectItem>
-                        );
-                      })}
+                      {serviceItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          <span className="truncate">{item.label}</span>
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
-                  {relays.isSuccess && stationItems.length === 0 && (
+                  {servers.isSuccess && serviceItems.length === 0 && (
                     <p className="text-caption leading-relaxed text-muted-foreground">
                       {t(($) => $.sync.no_relay)}
-                    </p>
-                  )}
-                  {relayId !== NO_RELAY && mcpServerId === "" && (
-                    <p className="text-caption leading-relaxed text-destructive">
-                      {t(($) => $.sync.relay_missing_adapter, { adapter })}
                     </p>
                   )}
                 </div>

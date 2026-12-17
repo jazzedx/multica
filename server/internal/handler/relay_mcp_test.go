@@ -409,6 +409,18 @@ func postTestRelayMethod(id, bearer, method string) *httptest.ResponseRecorder {
 // Exercise the broker and both station sockets with an in-process upstream.
 func relayTestExchange(t *testing.T, station, hash string) func(string, string, int, ...string) (*httptest.ResponseRecorder, wire.Request) {
 	t.Helper()
+	exchange := relayTestCall(t, station, hash)
+	return func(resource, bearer string, status int, issued ...string) (*httptest.ResponseRecorder, wire.Request) {
+		payload := `{"tools":[]}`
+		if status != 200 {
+			payload = `{"internal":"fixture-secret"}`
+		}
+		return exchange(resource, func() *httptest.ResponseRecorder { return postTestRelayMCP(resource, bearer) }, status, payload, issued...)
+	}
+}
+
+func relayTestCall(t *testing.T, station, hash string) func(string, func() *httptest.ResponseRecorder, int, string, ...string) (*httptest.ResponseRecorder, wire.Request) {
+	t.Helper()
 	sessions := testHandler.RelaySessions
 	ws, id := parseUUID(testWorkspaceID), parseUUID(station)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -440,10 +452,10 @@ func relayTestExchange(t *testing.T, station, hash string) func(string, string, 
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	return func(resource, bearer string, status int, issued ...string) (*httptest.ResponseRecorder, wire.Request) {
+	return func(resource string, call func() *httptest.ResponseRecorder, status int, payload string, issued ...string) (*httptest.ResponseRecorder, wire.Request) {
 		t.Helper()
 		done := make(chan *httptest.ResponseRecorder, 1)
-		go func() { done <- postTestRelayMCP(resource, bearer) }()
+		go func() { done <- call() }()
 		var invoke wire.Invoke
 		control.SetReadDeadline(time.Now().Add(3 * time.Second))
 		if err := control.ReadJSON(&invoke); err != nil {
@@ -470,10 +482,6 @@ func relayTestExchange(t *testing.T, station, hash string) func(string, string, 
 		}
 		if err := data.WriteJSON(response); err != nil {
 			t.Fatal(err)
-		}
-		payload := `{"tools":[]}`
-		if status != 200 {
-			payload = `{"internal":"fixture-secret"}`
 		}
 		// The broker can close a denied exchange as soon as it receives its status.
 		_ = data.WriteMessage(websocket.BinaryMessage, []byte(payload))

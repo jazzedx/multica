@@ -1,4 +1,4 @@
-import type { DocSyncConnection, DocSyncProvider } from "@multica/core/types";
+import type { DocSyncConnection, DocSyncProvider, WorkspaceMcpServer } from "@multica/core/types";
 
 /**
  * The wizard's step list and the connect form, derived from what is being
@@ -122,19 +122,32 @@ export function endpointFor(provider: DocSyncProvider, raw: string): string {
   return trimmed === docSyncProfile(provider).endpoint ? "" : trimmed;
 }
 
+/** A source follows the same workspace service across relay changes. */
+export function syncServiceItems(provider: DocSyncProvider, servers: WorkspaceMcpServer[]) {
+  const adapter = provider === "ones" ? "ones-wiki" : provider;
+  return servers
+    .filter((server) =>
+      server.transport === "relay-adapter" &&
+      server.adapter === adapter &&
+      server.personal_auth === true &&
+      Boolean(server.relay_id),
+    )
+    .map((server) => ({ value: server.id, label: server.name }));
+}
+
 /** connectionReady reports whether the connect form is complete enough to try.
- *  A relay connection needs its station; a direct connection needs credentials
+ *  A relay connection needs a workspace service. Both modes need credentials
  *  the platform accepts. The ONES team is not part of it: it is chosen in its
  *  own step, after the token has been proved. */
 export function connectionReady(input: {
   provider: DocSyncProvider;
   connection: DocSyncConnection;
-  relayId: string;
+  mcpServerId: string;
   token: string;
   appId: string;
 }): boolean {
   if (!input.token.trim()) return false;
-  if (input.connection === "relay" && !input.relayId) return false;
+  if (input.connection === "relay" && !input.mcpServerId) return false;
   const profile = docSyncProfile(input.provider);
   if (profile.credentials.includes("appId") && !input.appId.trim()) return false;
   return true;

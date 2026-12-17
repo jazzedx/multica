@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   connectionReady,
+  syncServiceItems,
   docSyncProfile,
   documentTokenOf,
   endpointFor,
@@ -50,11 +51,34 @@ describe("doc sync connect form", () => {
     );
   });
 
-  it("needs a station only for a relay connection", () => {
-    const base = { provider: "ones" as const, token: "tok", appId: "",  };
-    expect(connectionReady({ ...base, connection: "direct", relayId: "" })).toBe(true);
-    expect(connectionReady({ ...base, connection: "relay", relayId: "" })).toBe(false);
-    expect(connectionReady({ ...base, connection: "relay", relayId: "relay-1" })).toBe(true);
+  it("keeps the selected service when it moves to another relay", () => {
+    const wiki = {
+      id: "service",
+      name: "Wiki",
+      workspace_id: "workspace",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      transport: "relay-adapter",
+      adapter: "ones-wiki",
+      relay_id: "original",
+      personal_auth: true,
+    } as const;
+    for (const station of ["original", "replacement"]) {
+      expect(syncServiceItems("ones", [
+        { ...wiki, relay_id: station },
+        { ...wiki, id: "wrong-provider", adapter: "confluence" },
+        { ...wiki, id: "shared", personal_auth: false },
+        { ...wiki, id: "unbound", relay_id: null },
+        { ...wiki, id: "url", transport: "http" },
+      ])).toEqual([{ value: "service", label: "Wiki" }]);
+    }
+  });
+
+  it("needs a service only for a relay connection", () => {
+    const base = { provider: "ones" as const, token: "tok", appId: "" };
+    expect(connectionReady({ ...base, connection: "direct", mcpServerId: "" })).toBe(true);
+    expect(connectionReady({ ...base, connection: "relay", mcpServerId: "" })).toBe(false);
+    expect(connectionReady({ ...base, connection: "relay", mcpServerId: "service-1" })).toBe(true);
   });
 
   it("needs an application id and secret for a hosted platform", () => {
@@ -62,7 +86,7 @@ describe("doc sync connect form", () => {
       connectionReady({
         provider: "feishu",
         connection: "direct",
-        relayId: "",
+        mcpServerId: "",
         token: "secret",
         appId: "",
       }),
@@ -71,7 +95,7 @@ describe("doc sync connect form", () => {
       connectionReady({
         provider: "feishu",
         connection: "direct",
-        relayId: "",
+        mcpServerId: "",
         token: "secret",
         appId: "cli_abc",
       }),
@@ -83,7 +107,7 @@ describe("doc sync connect form", () => {
       connectionReady({
         provider: "dingtalk",
         connection: "direct",
-        relayId: "",
+        mcpServerId: "",
         token: "",
         appId: "dingkey",
       }),

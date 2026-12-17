@@ -144,8 +144,14 @@ type docSyncRunRow struct {
 	FinishedAt     pgtype.Timestamptz
 }
 
+// Report the current station for older clients. Legacy snapshots on the
+// source are never used for routing, even when the service is unavailable.
 const docSyncSourceColumns = `id::text, workspace_id::text, name, provider, connection,
-COALESCE(relay_id::text, ''), COALESCE(mcp_server_id::text, ''), base_url, app_id,
+COALESCE((SELECT r.id::text FROM workspace_mcp_server m
+ JOIN workspace_relay r ON r.workspace_id = m.workspace_id AND r.id = m.relay_id AND r.revoked_at IS NULL
+ WHERE doc_sync_source.connection = 'relay' AND m.workspace_id = doc_sync_source.workspace_id
+ AND m.id = doc_sync_source.mcp_server_id AND m.personal_auth), ''),
+COALESCE(mcp_server_id::text, ''), base_url, app_id,
 remote_space, remote_space_name, remote_root_id, remote_selection, target_folder_id::text, enabled,
 created_by_type, created_by_id::text, last_status, last_error, pat_sealed, pat_team, last_run_at, created_at, updated_at`
 
@@ -391,8 +397,7 @@ func (h *Handler) CreateDocSyncSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// A relay source must name a station that can serve the provider; a direct
-	// source needs no station at all.
+	// A relay source selects a workspace service for this provider.
 	var server db.WorkspaceMcpServer
 	if connection == kbsync.ConnectionRelay {
 		server, ok = h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
@@ -453,21 +458,20 @@ func (h *Handler) CreateDocSyncSource(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Only a relay source keeps a station; a direct source has neither a relay
-	// nor an MCP server to record.
-	relayID, mcpServerID := (*string)(nil), (*string)(nil)
+	// Keep the service identity, never the station that happens to serve it.
+	var mcpServerID *string
 	if connection == kbsync.ConnectionRelay {
-		relay, serverID := uuidToString(server.RelayID), uuidToString(server.ID)
-		relayID, mcpServerID = &relay, &serverID
+		serverID := uuidToString(server.ID)
+		mcpServerID = &serverID
 	}
 
 	var id string
 	var createdAt, updatedAt time.Time
 	if err := h.DB.QueryRow(r.Context(), `INSERT INTO doc_sync_source
-(workspace_id, name, provider, connection, base_url, app_id, relay_id, mcp_server_id, remote_space, remote_space_name, remote_root_id, remote_selection, target_folder_id, created_by_type, created_by_id, pat_sealed, pat_team)
-VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::uuid, $8::uuid, $9, $10, $11, $12, $13::uuid, 'member', $14::uuid, $15, $16)
+(workspace_id, name, provider, connection, base_url, app_id, mcp_server_id, remote_space, remote_space_name, remote_root_id, remote_selection, target_folder_id, created_by_type, created_by_id, pat_sealed, pat_team)
+VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::uuid, $8, $9, $10, $11, $12::uuid, 'member', $13::uuid, $14, $15)
 RETURNING id::text, created_at, updated_at`,
-		wsUUID, name, provider, connection, baseURL, appID, relayID, mcpServerID, space, spaceName, root, selection,
+		wsUUID, name, provider, connection, baseURL, appID, mcpServerID, space, spaceName, root, selection,
 		targetFolder, userID, sealed, team).Scan(&id, &createdAt, &updatedAt); err != nil {
 		slog.Error("create doc sync source", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to create sync source")
@@ -491,34 +495,54 @@ func (h *Handler) docSyncMcpServer(w http.ResponseWriter, r *http.Request, wsUUI
 	if !ok {
 		return db.WorkspaceMcpServer{}, false
 	}
-	server, err := h.Queries.GetWorkspaceMcpServer(r.Context(), db.GetWorkspaceMcpServerParams{ID: serverID, WorkspaceID: wsUUID})
+	server, err := h.docSyncService(r.Context(), wsUUID, serverID, adapter)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "mcp_server_id does not name a server in this workspace")
-		return db.WorkspaceMcpServer{}, false
-	}
-	if !server.RelayID.Valid {
-		writeError(w, http.StatusBadRequest, "the MCP server must be bound to a relay station")
-		return db.WorkspaceMcpServer{}, false
-	}
-	config, err := h.storedWorkspaceMcpConfig(server)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "the MCP server configuration is unreadable")
-		return db.WorkspaceMcpServer{}, false
-	}
-	request, err := relayMCPRequest(config, uuidToString(server.ID), true)
-	if err != nil || request.Adapter != adapter {
-		writeError(w, http.StatusBadRequest, "the MCP server must be a relay adapter for "+adapter)
-		return db.WorkspaceMcpServer{}, false
-	}
-	if !server.PersonalAuth {
-		writeError(w, http.StatusBadRequest, "the MCP server must use each member's own domain account")
-		return db.WorkspaceMcpServer{}, false
-	}
-	if h.RelaySessions == nil {
-		writeError(w, http.StatusServiceUnavailable, "relay is not available")
+		status := http.StatusBadRequest
+		if errors.Is(err, errProbePersonalUnauthorized) {
+			status = http.StatusForbidden
+		} else if errors.Is(err, relay.ErrOffline) {
+			status = http.StatusServiceUnavailable
+		}
+		writeError(w, status, err.Error())
 		return db.WorkspaceMcpServer{}, false
 	}
 	return server, true
+}
+
+// Resolve the selected service at the start of each read or sync. Only
+// the current binding of this exact workspace service can receive its
+// credentials. Never fall back to another adapter or to a direct request.
+func (h *Handler) docSyncService(ctx context.Context, workspaceID, serverID pgtype.UUID, adapter string) (db.WorkspaceMcpServer, error) {
+	var empty db.WorkspaceMcpServer
+	server, err := h.Queries.GetWorkspaceMcpServer(ctx, db.GetWorkspaceMcpServerParams{ID: serverID, WorkspaceID: workspaceID})
+	if err != nil {
+		return empty, errors.New("mcp_server_id does not name a server in this workspace")
+	}
+	if !server.RelayID.Valid {
+		return empty, errors.New("the selected service has no relay")
+	}
+	if !server.PersonalAuth {
+		return empty, errors.New("the selected service must use personal authentication")
+	}
+	config, err := h.storedWorkspaceMcpConfig(server)
+	if err != nil {
+		return empty, errors.New("the MCP server configuration is unreadable")
+	}
+	request, err := relayMCPRequest(config, uuidToString(server.ID), true)
+	if err != nil || adapter == "" || request.Adapter != adapter {
+		return empty, errors.New("the selected service must use the " + adapter + " adapter")
+	}
+	if !h.relayPersonalAllowed(uuidToString(server.RelayID), "", adapter) {
+		return empty, errProbePersonalUnauthorized
+	}
+	if h.RelaySessions == nil {
+		return empty, relay.ErrOffline
+	}
+	stations, err := h.Queries.ListWorkspaceRelays(ctx, db.ListWorkspaceRelaysParams{WorkspaceID: workspaceID, RelayID: server.RelayID})
+	if err != nil || len(stations) != 1 || stations[0].Status == "revoked" || stations[0].Status == "pending" {
+		return empty, relay.ErrOffline
+	}
+	return server, nil
 }
 
 type docSyncRemoteSpacesRequest struct {
@@ -676,9 +700,9 @@ func normalizeDocSyncToken(raw string) (string, error) {
 // docSyncReadCaller returns the reader a picker's discovery call goes
 // through: the server itself for a direct connection, or the station adapter
 // the request names for a relay connection.
-func (h *Handler) docSyncReadCaller(w http.ResponseWriter, r *http.Request, wsUUID pgtype.UUID, userID, provider, connection, baseURL, appID, token string, server db.WorkspaceMcpServer) (kbsync.Client, bool) {
+func (h *Handler) docSyncReadCaller(w http.ResponseWriter, r *http.Request, userID, provider, connection, baseURL, appID, token string, server db.WorkspaceMcpServer) (kbsync.Client, bool) {
 	if connection == kbsync.ConnectionRelay {
-		return h.docSyncPreviewCaller(w, r, wsUUID, server, userID, token, appID)
+		return h.docSyncPreviewCaller(w, r, server, docSyncAdapterFor[provider], userID, token, appID)
 	}
 	credential, ok := h.docSyncDirectCredential(w, r, userID, token, appID)
 	if !ok {
@@ -720,17 +744,15 @@ func (h *Handler) docSyncDirectCredential(w http.ResponseWriter, r *http.Request
 // docSyncPreviewCaller returns a reader for a relay adapter, without a stored
 // source. A submitted personal access token takes precedence over the member's
 // domain account, so the picker can verify a standalone connection.
-func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, wsUUID pgtype.UUID, server db.WorkspaceMcpServer, userID, token, appID string) (kbsync.Client, bool) {
-	// The hosted platforms sign in an application: the app id travels as the
-	// station credential's username and the secret as its personal access
-	// token, so one auth carries both kinds of connection.
-	if appID != "" {
-	} else if token == "" {
+func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, server db.WorkspaceMcpServer, adapter, userID, token, appID string) (kbsync.Client, bool) {
+	username, secret := strings.TrimSpace(appID), ""
+	if username == "" && token == "" {
 		if h.PoissonAccounts == nil {
 			writeError(w, http.StatusServiceUnavailable, "domain accounts are not configured")
 			return nil, false
 		}
-		bound, boundSecret, err := h.PoissonAccounts.Get(r.Context(), userID)
+		var err error
+		username, secret, err = h.PoissonAccounts.Get(r.Context(), userID)
 		if err != nil {
 			if errors.Is(err, poissonaccount.ErrNotConfigured) {
 				writeErrorCode(w, http.StatusForbidden, "personal_account_required", "bind your domain account or provide a personal access token")
@@ -739,50 +761,8 @@ func (h *Handler) docSyncPreviewCaller(w http.ResponseWriter, r *http.Request, w
 			writeError(w, http.StatusServiceUnavailable, "domain accounts are unavailable")
 			return nil, false
 		}
-		token = ""
-		config, err := h.storedWorkspaceMcpConfig(server)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "the MCP server configuration is unreadable")
-			return nil, false
-		}
-		request, err := relayMCPRequest(config, uuidToString(server.ID), true)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "the MCP server configuration is invalid")
-			return nil, false
-		}
-		return &docSyncClient{
-			h: h,
-			source: kbsync.Source{
-				WorkspaceID: uuidToString(wsUUID),
-				RelayID:     uuidToString(server.RelayID),
-				MCPServerID: uuidToString(server.ID),
-			},
-			adapter:  request.Adapter,
-			username: bound,
-			secret:   boundSecret,
-		}, true
 	}
-	config, err := h.storedWorkspaceMcpConfig(server)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "the MCP server configuration is unreadable")
-		return nil, false
-	}
-	request, err := relayMCPRequest(config, uuidToString(server.ID), true)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "the MCP server configuration is invalid")
-		return nil, false
-	}
-	return &docSyncClient{
-		h: h,
-		source: kbsync.Source{
-			WorkspaceID: uuidToString(wsUUID),
-			RelayID:     uuidToString(server.RelayID),
-			MCPServerID: uuidToString(server.ID),
-		},
-		adapter:  request.Adapter,
-		username: strings.TrimSpace(appID),
-		pat:      token,
-	}, true
+	return h.docSyncRelayClient(server, adapter, username, secret, token), true
 }
 
 // docSyncDiscoveryError turns a provider failure into a response the picker
@@ -825,8 +805,7 @@ func (h *Handler) ListDocSyncRemoteTeams(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// A relay source must name a station that can serve the provider; a direct
-	// source needs no station at all.
+	// A relay source selects a workspace service for this provider.
 	var server db.WorkspaceMcpServer
 	if connection == kbsync.ConnectionRelay {
 		server, ok = h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
@@ -839,7 +818,7 @@ func (h *Handler) ListDocSyncRemoteTeams(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	caller, ok := h.docSyncReadCaller(w, r, wsUUID, userID, provider, connection, baseURL, req.AppID, token, server)
+	caller, ok := h.docSyncReadCaller(w, r, userID, provider, connection, baseURL, req.AppID, token, server)
 	if !ok {
 		return
 	}
@@ -886,8 +865,7 @@ func (h *Handler) ListDocSyncRemoteSpaces(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// A relay source must name a station that can serve the provider; a direct
-	// source needs no station at all.
+	// A relay source selects a workspace service for this provider.
 	var server db.WorkspaceMcpServer
 	if connection == kbsync.ConnectionRelay {
 		server, ok = h.docSyncMcpServer(w, r, wsUUID, req.MCPServerID, adapter)
@@ -900,7 +878,7 @@ func (h *Handler) ListDocSyncRemoteSpaces(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	caller, ok := h.docSyncReadCaller(w, r, wsUUID, userID, provider, connection, baseURL, req.AppID, token, server)
+	caller, ok := h.docSyncReadCaller(w, r, userID, provider, connection, baseURL, req.AppID, token, server)
 	if !ok {
 		return
 	}
@@ -971,14 +949,13 @@ func (h *Handler) ListDocSyncRemoteTree(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	caller, ok := h.docSyncReadCaller(w, r, wsUUID, userID, provider, connection, baseURL, req.AppID, token, server)
+	caller, ok := h.docSyncReadCaller(w, r, userID, provider, connection, baseURL, req.AppID, token, server)
 	if !ok {
 		return
 	}
 	source := kbsync.Source{
 		WorkspaceID:  workspaceID,
 		Connection:   connection,
-		RelayID:      uuidToString(server.RelayID),
 		MCPServerID:  uuidToString(server.ID),
 		BaseURL:      baseURL,
 		Provider:     kbsync.Provider(provider),
@@ -1168,7 +1145,6 @@ func (h *Handler) docSyncSourceFromRow(row docSyncSourceRow) (kbsync.Source, err
 		Connection:     row.Connection,
 		BaseURL:        row.BaseURL,
 		AppID:          row.AppID,
-		RelayID:        row.RelayID,
 		MCPServerID:    row.MCPServerID,
 		Name:           row.Name,
 		Provider:       kbsync.Provider(row.Provider),
@@ -1449,36 +1425,31 @@ func (h *Handler) docSyncRemote(ctx context.Context, source kbsync.Source) (kbsy
 	if err != nil {
 		return nil, errors.New("同步来源的工作区无效")
 	}
-	server, err := h.Queries.GetWorkspaceMcpServer(ctx, db.GetWorkspaceMcpServerParams{
-		ID:          pgtype.UUID{Bytes: id, Valid: true},
-		WorkspaceID: pgtype.UUID{Bytes: wsUUID, Valid: true},
-	})
+	adapter := docSyncAdapterFor[string(source.Provider)]
+	server, err := h.docSyncService(ctx, pgtype.UUID{Bytes: wsUUID, Valid: true}, pgtype.UUID{Bytes: id, Valid: true}, adapter)
 	if err != nil {
-		return nil, errors.New("同步来源的 MCP 服务器已不存在")
+		return nil, err
 	}
-	config, err := h.storedWorkspaceMcpConfig(server)
-	if err != nil {
-		return nil, errors.New("同步来源的 MCP 服务器配置不可读")
+	return kbsync.NewRemote(source, h.docSyncRelayClient(server, adapter, username, secret, pat))
+}
+
+func (h *Handler) docSyncRelayClient(server db.WorkspaceMcpServer, adapter, username, secret, pat string) *docSyncClient {
+	return &docSyncClient{
+		h: h, workspaceID: uuidToString(server.WorkspaceID), serviceID: uuidToString(server.ID),
+		relayID: uuidToString(server.RelayID), adapter: adapter, username: username, secret: secret, pat: pat,
 	}
-	request, err := relayMCPRequest(config, uuidToString(server.ID), true)
-	if err != nil {
-		return nil, errors.New("同步来源的 MCP 服务器配置无效")
-	}
-	if !server.RelayID.Valid || uuidToString(server.RelayID) != source.RelayID {
-		return nil, errors.New("同步来源的中转站配置已变化")
-	}
-	client := &docSyncClient{h: h, source: source, adapter: request.Adapter, username: username, secret: secret, pat: pat}
-	return kbsync.NewRemote(source, client)
 }
 
 // docSyncClient performs the native sync reads on the source's relay station.
 // The station owns the upstream protocol; this side only names the read.
 type docSyncClient struct {
-	h        *Handler
-	source   kbsync.Source
-	adapter  string
-	username string
-	secret   string
+	h           *Handler
+	workspaceID string
+	serviceID   string
+	relayID     string
+	adapter     string
+	username    string
+	secret      string
 	// pat is a personal access token standing in for username/secret; the
 	// station authenticates the upstream wiki with it directly.
 	pat string
@@ -1493,7 +1464,7 @@ func (c *docSyncClient) Read(ctx context.Context, provider kbsync.Provider, acti
 		return nil, err
 	}
 	request := relay.Request{
-		ResourceID:    c.source.MCPServerID,
+		ResourceID:    c.serviceID,
 		Kind:          relay.KBSyncKind,
 		Operation:     action,
 		Provider:      string(provider),
@@ -1501,7 +1472,7 @@ func (c *docSyncClient) Read(ctx context.Context, provider kbsync.Provider, acti
 		Auth:          relay.Auth{Mode: "personal", Username: c.username, Secret: c.secret, PAT: c.pat},
 		ContentLength: int64(len(body)),
 	}
-	res, err := c.h.RelaySessions.Dispatch(ctx, c.source.WorkspaceID, c.source.RelayID, request, io.NopCloser(bytes.NewReader(body)))
+	res, err := c.h.RelaySessions.Dispatch(ctx, c.workspaceID, c.relayID, request, io.NopCloser(bytes.NewReader(body)))
 	if err != nil {
 		return nil, fmt.Errorf("中转站调用失败：%w", err)
 	}
