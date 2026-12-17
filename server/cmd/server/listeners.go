@@ -53,6 +53,14 @@ var internalOnlyPayloadKeys = map[string][]string{
 // time this is called, but the producer still owns the map and a second
 // forwarder may yet read it, so mutating it in place would be a landmine.
 func projectOutbound(eventType string, payload any) any {
+	// All workspace clients use agent events to invalidate their authorized
+	// lists. The event bus also carries full definitions for internal users.
+	// Never forward those objects (or skills, runtime settings or identifiers)
+	// to subscribers outside the agent's current audience.
+	switch eventType {
+	case protocol.EventAgentCreated, protocol.EventAgentArchived, protocol.EventAgentRestored, protocol.EventAgentStatus:
+		return map[string]any{}
+	}
 	keys := internalOnlyPayloadKeys[eventType]
 	if len(keys) == 0 {
 		return payload

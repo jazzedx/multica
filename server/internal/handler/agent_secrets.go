@@ -21,6 +21,15 @@ var (
 	agentArgsPlaceholder = []byte("[]")
 )
 
+// Workflow copies start with empty credentials even when the original
+// agent has sealed settings.
+func withoutAgentSecrets(params db.CreateAgentParams) db.CreateAgentParams {
+	params.CustomEnv, params.CustomEnvSealed = agentEnvPlaceholder, nil
+	params.CustomArgs, params.CustomArgsSealed = agentArgsPlaceholder, nil
+	params.McpConfig, params.McpConfigSealed = nil, nil
+	return params
+}
+
 func logAgentSecretReadFailure(field agentsecret.Field, rowID pgtype.UUID, err error) {
 	// err is one of the agentsecret sentinels and never carries row bytes.
 	slog.Error("agent secret: cannot open sealed value", "field", string(field), "row_id", uuidToString(rowID), "error", err)

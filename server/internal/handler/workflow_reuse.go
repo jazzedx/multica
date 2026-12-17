@@ -300,13 +300,13 @@ func copyWorkflowAgent(r *http.Request, q *db.Queries, m db.Member, rt db.AgentR
 	}
 	// Positive list only. In particular, no args, credentials, ACLs, MCP,
 	// provider settings or original execution identity. Use target defaults.
-	a, err := q.CreateAgent(ctx, db.CreateAgentParams{
+	a, err := q.CreateAgent(ctx, withoutAgentSecrets(db.CreateAgentParams{
 		WorkspaceID: m.WorkspaceID, OwnerID: m.UserID, RuntimeID: rt.ID, RuntimeMode: rt.RuntimeMode,
 		Model: pgtype.Text{String: in.Model, Valid: in.Model != ""},
 		Name:  in.Title + " · " + src.Name, Description: src.Description, Instructions: instructions + deploymentMarker + target,
 		Visibility: "private", PermissionMode: "private", MaxConcurrentTasks: max(1, min(50, src.MaxConcurrentTasks)),
-		RuntimeConfig: []byte("{}"), CustomEnv: []byte("{}"), CustomArgs: []byte("[]"), ConversationStarters: []byte("[]"),
-	})
+		RuntimeConfig: []byte("{}"), ConversationStarters: []byte("[]"),
+	}))
 	if err != nil {
 		return a, err
 	}

@@ -233,3 +233,17 @@ func TestProjectOutbound_PassesThroughUnlistedEvents(t *testing.T) {
 		t.Errorf("non-map payload was altered: got %#v, want %#v", got, tp)
 	}
 }
+
+func TestAgentEventsOnlyInvalidateWorkspaceClients(t *testing.T) {
+	for _, kind := range []string{protocol.EventAgentCreated, protocol.EventAgentStatus, protocol.EventAgentArchived, protocol.EventAgentRestored} {
+		for _, p := range []map[string]any{
+			{"agent": map[string]any{"name": "private", "instructions": "private", "description": "private", "runtime_config": "private"}},
+			{"agent_id": "private", "skills": []string{"private"}},
+		} {
+			out, err := json.Marshal(projectOutbound(kind, p))
+			if err != nil || string(out) != "{}" || len(p) == 0 {
+				t.Errorf("%s should send only an invalidation and retain the internal event", kind)
+			}
+		}
+	}
+}

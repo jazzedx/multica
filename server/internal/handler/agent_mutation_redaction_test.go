@@ -68,3 +68,11 @@ func TestArchiveRestoreAgent_ResponseFollowsReadRedaction(t *testing.T) {
 	testHandler.RestoreAgent(restoreW, withURLParam(newRequest(http.MethodPost, "/api/agents/"+agentID+"/restore", nil), "id", agentID))
 	check("RestoreAgent", restoreW)
 }
+
+func TestAgentBroadcastOmitsDefinition(t *testing.T) {
+	a := AgentResponse{ID: "id", Instructions: "test instruction", Description: "test description", SystemInstructions: "system", ConversationStarters: []AgentConversationStarter{{}}}
+	out := broadcastAgentResponse(a)
+	if out.Instructions != "" || out.Description != "" || out.SystemInstructions != "" || len(out.ConversationStarters) > 0 || a.Instructions == "" || out.ID != a.ID {
+		t.Fatal("broadcast includes definition or changed the original")
+	}
+}
