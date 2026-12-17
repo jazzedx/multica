@@ -109,7 +109,7 @@ export function FeedbackCreateDialog({
           </p>
         </DialogHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
           {/* The type picker takes the whole row: its three cards need ~200px
               each for the one-line hint, which half a row never gave them. */}
           <div className="grid gap-1.5">
@@ -147,7 +147,7 @@ export function FeedbackCreateDialog({
             />
           </div>
 
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor="feedback-body" className="text-label">详细说明</Label>
             <FeedbackRichEditorField
               id="feedback-body"

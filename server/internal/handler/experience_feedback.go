@@ -113,6 +113,7 @@ type ExperienceFeedbackLinkedIssueView struct {
 
 type ExperienceFeedbackPermissions struct {
 	CanAccept   bool `json:"can_accept"`
+	CanAssign   bool `json:"can_assign"`
 	CanHandover bool `json:"can_handover"`
 	CanVerify   bool `json:"can_verify"`
 	CanEdit     bool `json:"can_edit"`
@@ -218,6 +219,9 @@ func (h *Handler) enrichExperienceFeedbackItem(
 	item.Transitions = experienceFeedbackAvailableTransitions(row.Status, admin, reporter)
 	if admin && row.Status == "pending" {
 		item.Permissions.CanAccept = true
+	}
+	if admin && row.Status != "closed" && row.Status != "declined" {
+		item.Permissions.CanAssign = true
 	}
 	if admin && !row.LinkedIssueID.Valid && (row.Status == "accepted" || row.Status == "in_progress") {
 		item.Permissions.CanHandover = true

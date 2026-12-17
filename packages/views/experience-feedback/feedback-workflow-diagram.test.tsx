@@ -21,6 +21,7 @@ function buildRow(overrides: Partial<ExperienceFeedbackListItem> = {}): Experien
     linked_issue: null,
     permissions: {
       can_accept: true,
+      can_assign: true,
       can_handover: false,
       can_verify: false,
       can_edit: true,

@@ -308,3 +308,38 @@ func TestDeleteExperienceFeedback(t *testing.T) {
 	)
 	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, detailReq).Want(http.StatusNotFound)
 }
+
+func TestExperienceFeedbackAssignHandler(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "Assignable handler")
+
+	if !created.Permissions.CanAssign {
+		t.Fatalf("permissions = %+v, want admin can assign", created.Permissions)
+	}
+
+	assignReq := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+			"action":       "set_handler",
+			"handler_type": "member",
+			"handler_id":   testUserID,
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	var assigned ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, assignReq).Want(http.StatusOK).JSON(&assigned)
+	if assigned.Handler == nil || assigned.Handler.ID != testUserID {
+		t.Fatalf("handler = %+v, want the assigned member", assigned.Handler)
+	}
+
+	// A plain member may not assign a handler.
+	memberID := seedExperienceFeedbackMember(t, "member")
+	forbiddenReq := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+			"action":       "set_handler",
+			"handler_type": "member",
+			"handler_id":   memberID,
+		}), memberID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, forbiddenReq).Want(http.StatusForbidden)
+}

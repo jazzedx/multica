@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const ExperienceFeedbackPermissionsSchema = z.object({
   can_accept: z.boolean().catch(false),
+  can_assign: z.boolean().catch(false),
   can_handover: z.boolean().catch(false),
   can_verify: z.boolean().catch(false),
   can_edit: z.boolean().catch(false),
@@ -18,6 +19,7 @@ export type ExperienceFeedbackTransition = z.infer<typeof ExperienceFeedbackTran
 
 export const EXPERIENCE_FEEDBACK_EMPTY_PERMISSIONS = {
   can_accept: false,
+  can_assign: false,
   can_handover: false,
   can_verify: false,
   can_edit: false,
