@@ -946,6 +946,10 @@ type SendChatMessageRequest struct {
 	SubmissionID  *string  `json:"submission_id"`
 	Content       string   `json:"content"`
 	AttachmentIDs []string `json:"attachment_ids"`
+	// Timezone is the IANA name of the sender's viewing timezone (VTX-141).
+	// Optional: an invalid or missing value is ignored and the sender's saved
+	// user.timezone is used instead; neither present leaves the turn on UTC.
+	Timezone string `json:"timezone"`
 }
 
 type SendChatMessageResponse = service.ChatSubmissionResponse
@@ -1103,6 +1107,13 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 		if uid, verified := poissonVerifiedBrowserUser(r); verified && uid == actorID && uid == userID {
 			r = r.WithContext(service.WithPrivateQuerySender(r.Context(), uid))
 		}
+	}
+	// The timezone travels with the message, not only in the user's saved
+	// preference: a viewer whose browser differs from their saved preference
+	// must get a prompt and a footer in the same zone (VTX-141). Invalid
+	// values are dropped here and the service falls back to user.timezone.
+	if tz := service.NormalizeRequesterTimezone(req.Timezone); tz != "" {
+		r = r.WithContext(service.WithRequesterTimezone(r.Context(), tz))
 	}
 	var sent *service.DirectChatSendResult
 	if submissionID.Valid {
