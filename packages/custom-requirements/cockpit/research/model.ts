@@ -104,6 +104,8 @@ export interface ProjectKnowledgeBase {
   tree: KnowledgeBaseTree;
   materials: readonly KnowledgeBaseMaterial[];
   knowledge: readonly KnowledgeBaseCategory[];
+  /** Documents in `04 复盘归档`, newest archive output first. */
+  archiveDocs: readonly KnowledgeDocSummary[];
   validationIssues: readonly KnowledgeBaseCatalogIssue[];
 }
 
@@ -275,6 +277,7 @@ export function parseKnowledgeBase(raw: unknown): ProjectKnowledgeBase | null {
     },
     materials,
     knowledge,
+    archiveDocs: parseDocSummaries(record.archive_docs),
     validationIssues,
   };
 }

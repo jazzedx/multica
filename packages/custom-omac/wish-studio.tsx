@@ -41,6 +41,8 @@ interface WishStudioProps {
   onDispatched: (result: DispatchResult) => void;
   /** Prefills the parent Epic so a blueprint started from a requirement links back to it. */
   initialParentIssueId?: string;
+  /** Project of the linked requirement; contract task issues are filed here. */
+  projectId?: string;
   /** Requirement issue/PRD input that seeds the planner's blueprint. */
   requirementContext?: OmacRequirementContext | null;
 }
@@ -53,6 +55,7 @@ export function WishStudio({
   bridge,
   onDispatched,
   initialParentIssueId,
+  projectId,
   requirementContext = null,
 }: WishStudioProps) {
   const [messages, setMessages] = useState<StudioMessage[]>([]);
@@ -267,7 +270,11 @@ export function WishStudio({
     setLocked(true);
     setDispatchError(null);
     try {
-      const result = await bridge.dispatch(validated, parentIssueId.trim() || undefined);
+      const result = await bridge.dispatch(
+        validated,
+        parentIssueId.trim() || undefined,
+        projectId,
+      );
       onDispatched(result);
     } catch (error) {
       setDispatchError(`${OMAC_COPY.dispatchFailed} ${errorText(error)}`);

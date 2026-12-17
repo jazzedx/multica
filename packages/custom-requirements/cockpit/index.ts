@@ -1,5 +1,6 @@
 export { CockpitPage, type CockpitPageProps } from "./cockpit-page";
 export { COCKPIT_COPY } from "./copy";
+export { DevWorkbench, type DevWorkbenchProps } from "./dev/dev-workbench";
 export {
   FIVE_STAGES,
   FIVE_STAGE_BY_STATUS,

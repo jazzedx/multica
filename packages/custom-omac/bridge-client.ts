@@ -43,7 +43,11 @@ export interface OmacBridge {
   probeRepo(terms: string[]): Promise<RepoProbeResult>;
   ackRequirementChange(contractId: string, fingerprint: string): Promise<ContractRecord>;
   planWish(request: WishPlanRequest): Promise<WishPlanResult>;
-  dispatch(blueprint: WishBlueprint, parentIssueId?: string): Promise<DispatchResult>;
+  dispatch(
+    blueprint: WishBlueprint,
+    parentIssueId?: string,
+    projectId?: string,
+  ): Promise<DispatchResult>;
   injectHitl(contractId: string, taskId: string, message: string): Promise<HitlResult>;
   refresh(contractId: string): Promise<BridgeState>;
   uploadAttachment(file: File): Promise<UploadResult>;
@@ -129,13 +133,19 @@ export class OmacBridgeClient implements OmacBridge {
     );
   }
 
-  dispatch(blueprint: WishBlueprint, parentIssueId?: string): Promise<DispatchResult> {
+  dispatch(
+    blueprint: WishBlueprint,
+    parentIssueId?: string,
+    projectId?: string,
+  ): Promise<DispatchResult> {
     const trimmedParent = parentIssueId?.trim();
+    const trimmedProject = projectId?.trim();
     return this.request("/api/wish/dispatch", dispatchResultSchema, {
       method: "POST",
       body: JSON.stringify({
         blueprint,
         ...(trimmedParent ? { parentIssueId: trimmedParent } : {}),
+        ...(trimmedProject ? { projectId: trimmedProject } : {}),
       }),
     });
   }

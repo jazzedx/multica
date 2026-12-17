@@ -158,10 +158,16 @@ export class MulticaClient {
     task: ContractTask,
     blockedBy: string[] = [],
     parentIssueId?: string,
+    parentProjectId?: string,
   ): Promise<MulticaIssue> {
     const comment = contractComment(contract, task);
     const status = OMAC_STAGES.find((stage) => stage.id === task.stage)?.status ?? "backlog";
     const assigneeId = resolveMulticaAssignee(this.config, task.role);
+    // Contract tasks belong to the requirement's project: the dispatched
+    // project wins, then the parent requirement's own project, and only then
+    // the bridge's configured fallback. They carry no requirement label, so
+    // they never enter the requirement pool.
+    const projectId = contract.projectId || parentProjectId || this.config.multicaProjectId;
     // An unblocked issue assigned at creation is enqueued by Multica right
     // away. A blocked issue must not run before its dependencies close, so it
     // is created unassigned and assigned in a second write; the assign update
@@ -177,7 +183,7 @@ export class MulticaClient {
           description: `${contract.wish}\n\n${comment}`,
           status,
           priority: "medium",
-          ...(this.config.multicaProjectId ? { project_id: this.config.multicaProjectId } : {}),
+          ...(projectId ? { project_id: projectId } : {}),
           ...(parentIssueId ? { parent_issue_id: parentIssueId } : {}),
           ...(assignOnCreate ? { assignee_type: "agent", assignee_id: assigneeId } : {}),
           blocked_by: blockedBy,
@@ -276,9 +282,16 @@ export class MulticaClient {
   ): Promise<ContractRecord> {
     const contract = structuredClone(input);
     let parentIssueId: string | undefined;
+    let parentProjectId: string | undefined;
     if (contract.parentIssueId) {
       const parent = await this.getIssue(contract.parentIssueId);
       parentIssueId = parent.id;
+      if (typeof parent.project_id === "string" && parent.project_id.trim()) {
+        parentProjectId = parent.project_id.trim();
+      }
+      if (!contract.projectId && parentProjectId) {
+        contract.projectId = parentProjectId;
+      }
     }
     const issueIds = new Map<string, string>();
     for (const task of contract.tasks) {
@@ -292,6 +305,7 @@ export class MulticaClient {
           task,
           task.deps.map((dep) => issueIds.get(dep)).filter((id): id is string => Boolean(id)),
           parentIssueId,
+          parentProjectId,
         );
         task.issueId = issue.id;
         task.issueIdentifier = issue.identifier;

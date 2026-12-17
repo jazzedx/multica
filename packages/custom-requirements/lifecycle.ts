@@ -403,6 +403,53 @@ export function nextAnalysisGate(approvedGates: readonly string[] = []): Analysi
   return ANALYSIS_GATE_SEQUENCE.find((gate) => !approvedGates.includes(gate)) ?? null;
 }
 
+export const DEV_GATE_SEQUENCE = ["gate_6", "gate_7", "gate_8", "gate_9"] as const;
+export type DevGateId = (typeof DEV_GATE_SEQUENCE)[number];
+
+export const DEV_GATE_TITLES: Readonly<Record<DevGateId, string>> = {
+  gate_6: "G6 粒度确认",
+  gate_7: "G7 提测确认",
+  gate_8: "G8 验收确认",
+  gate_9: "G9 发布确认",
+};
+
+export function isDevGateId(gateId: string): gateId is DevGateId {
+  return (DEV_GATE_SEQUENCE as readonly string[]).includes(gateId);
+}
+
+/** The delivery gate that must be approved next, or null once G9 is through. */
+export function nextDevGate(approvedGates: readonly string[] = []): DevGateId | null {
+  return DEV_GATE_SEQUENCE.find((gate) => !approvedGates.includes(gate)) ?? null;
+}
+
+/**
+ * G6→G9 order enforcement. Standard requirements must pass G5 first;
+ * lightweight requirements start directly at G6.
+ */
+export function devGateProblems(
+  gateId: string,
+  approvedGates: readonly string[] = [],
+  requirementType: RequirementType = "标准",
+): string[] {
+  if (!isDevGateId(gateId)) return [`未知研发门禁：${gateId}`];
+  const index = (DEV_GATE_SEQUENCE as readonly string[]).indexOf(gateId);
+  const problems: string[] = [];
+  if (requirementType === "标准" && !approvedGates.includes("gate_5")) {
+    problems.push("必须先通过 G5 契约确认（gate_5）");
+  }
+  for (const earlier of DEV_GATE_SEQUENCE.slice(0, index)) {
+    if (!approvedGates.includes(earlier)) {
+      problems.push(`必须先通过 ${DEV_GATE_TITLES[earlier]}（${earlier}）`);
+    }
+  }
+  return problems;
+}
+
+/** Target workflow column after a G6–G9 approval; G9 moves the requirement to released. */
+export function devGateTargetStatus(gateId: DevGateId): string {
+  return gateId === "gate_9" ? "released" : gateId;
+}
+
 /** G2→G5 order enforcement for a standard requirement. */
 export function analysisGateProblems(
   gateId: string,

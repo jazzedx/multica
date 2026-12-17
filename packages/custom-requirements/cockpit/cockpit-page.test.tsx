@@ -55,6 +55,15 @@ interface ResearchProps {
   onOpenWorkbench: (href: string | undefined) => void;
 }
 
+interface DevProps {
+  wsId: string;
+  slug: string;
+  project: Project;
+  requirements: readonly Requirement[];
+  selected: Requirement | null;
+  contracts: readonly ContractRecord[];
+}
+
 const mocks = vi.hoisted(() => ({
   projects: [] as readonly Project[],
   requirements: [] as readonly Requirement[],
@@ -78,6 +87,7 @@ const mocks = vi.hoisted(() => ({
   retroProps: null as RetroProps | null,
   docsProps: null as DocsProps | null,
   researchProps: null as ResearchProps | null,
+  devProps: null as DevProps | null,
   requirementContext: {
     id: "REQ-0241",
     issueId: "issue-uuid-1",
@@ -231,6 +241,30 @@ vi.mock("./research/research-workbench", () => ({
       />
     );
   },
+}));
+
+vi.mock("./dev/dev-workbench", () => ({
+  DevWorkbench: (props: DevProps) => {
+    mocks.devProps = props;
+    return (
+      <div
+        data-testid="dev-workbench"
+        data-project={props.project.id}
+        data-requirements={props.requirements.map((row) => row.id).join(",")}
+        data-selected={props.selected?.id ?? ""}
+      />
+    );
+  },
+}));
+
+vi.mock("./dev/api", () => ({
+  REQUIREMENT_GATE_ENDPOINT: "/api/requirements/gate",
+  REQUIREMENT_DIRECT_INPUT_ENDPOINT: "/api/requirements/direct",
+  approveRequirementGate: vi.fn(),
+  createDirectRequirement: vi.fn(),
+  gateErrorMessage: vi.fn(),
+  parseGateDecisionResponse: vi.fn(),
+  setRequirementProperty: vi.fn(),
 }));
 
 import { COCKPIT_COPY } from "./copy";
@@ -390,6 +424,7 @@ beforeEach(() => {
   mocks.retroProps = null;
   mocks.docsProps = null;
   mocks.researchProps = null;
+  mocks.devProps = null;
   mocks.prd = { id: "doc-1", title: "已读同步 PRD", content: "# PRD" };
 });
 
@@ -477,15 +512,13 @@ describe("CockpitPage workbench shell", () => {
     mocks.search = "?project=p1&req=REQ-0235";
     renderPage("dev");
     const dev = await screen.findByRole("region", { name: "研发工作台" });
-    expect(dev.querySelectorAll("[data-requirement]")).toHaveLength(2);
-    expect(dev.querySelector('[data-requirement="REQ-0235"]')).toBeTruthy();
-    expect(dev.querySelector('[data-requirement="REQ-0221"]')).toBeTruthy();
-    expect(mocks.detailProps?.workbench).toBe("dev");
-    expect(mocks.workspaceProps?.initialParentIssueId).toBe("issue-uuid-2");
-    expect(mocks.workspaceProps?.linkedRequirement).toEqual({
-      id: "REQ-0235",
-      label: "REQ-0235 需求池字段与看板筛选对齐",
-    });
+    const devWorkbench = within(dev).getByTestId("dev-workbench");
+    expect(devWorkbench.getAttribute("data-project")).toBe("p1");
+    expect(devWorkbench.getAttribute("data-requirements")).toContain("REQ-0235");
+    expect(devWorkbench.getAttribute("data-requirements")).toContain("REQ-0221");
+    expect(devWorkbench.getAttribute("data-selected")).toBe("REQ-0235");
+    expect(mocks.devProps?.project.id).toBe("p1");
+    expect(mocks.devProps?.selected?.id).toBe("REQ-0235");
   });
 
   it("shows the select-project empty state without mounting workbench content", async () => {
@@ -551,8 +584,9 @@ describe("CockpitPage workbench shell", () => {
     cleanup();
 
     renderPage("dev");
-    expect(await screen.findByText(COCKPIT_COPY.devEmptyTitle)).toBeTruthy();
-    expect(screen.queryByTestId("omac-workspace")).toBeNull();
+    const dev = await screen.findByRole("region", { name: "研发工作台" });
+    expect(within(dev).getByTestId("dev-workbench")).toBeTruthy();
+    expect(mocks.devProps?.requirements).toEqual([]);
   });
 
   it("shows a slice-empty state when the project has data in other slices", async () => {
@@ -594,8 +628,10 @@ describe("CockpitPage workbench shell", () => {
     renderPage("dev");
     await screen.findByRole("region", { name: "研发工作台" });
     expect(screen.queryByRole("region", { name: COCKPIT_COPY.retroReadonlyTitle })).toBeNull();
-    expect(screen.getByTestId("retro-archive").getAttribute("data-req")).toBe("REQ-0221");
-    expect(mocks.retroProps?.contracts.map((entry) => entry.id)).toEqual(["retro-contract"]);
+    const dev = await screen.findByRole("region", { name: "研发工作台" });
+    expect(within(dev).getByTestId("dev-workbench")).toBeTruthy();
+    expect(mocks.devProps?.selected?.id).toBe("REQ-0221");
+    expect(mocks.devProps?.contracts.map((entry) => entry.id)).toEqual(["retro-contract"]);
   });
 
   it("renders requirement loading and error states with retry", async () => {
@@ -613,16 +649,14 @@ describe("CockpitPage workbench shell", () => {
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it("shows bridge errors and reconnect in the dev workbench", async () => {
+  it("passes the project and selected requirement into the dev workbench", async () => {
     mocks.search = "?project=p1&req=REQ-0235";
-    mocks.omac.connection = "error";
-    mocks.omac.connectionError = "connection refused";
     renderPage("dev");
     await screen.findByRole("region", { name: "研发工作台" });
 
-    expect(screen.getByRole("alert").textContent).toContain("connection refused");
-    expect(screen.getByText(COCKPIT_COPY.bridgeDisconnected)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: COCKPIT_COPY.reconnect }));
-    expect(mocks.omac.reconnect).toHaveBeenCalledTimes(1);
+    expect(mocks.devProps?.wsId).toBe("ws-1");
+    expect(mocks.devProps?.slug).toBe("acme");
+    expect(mocks.devProps?.project.id).toBe("p1");
+    expect(mocks.devProps?.selected?.id).toBe("REQ-0235");
   });
 });

@@ -200,7 +200,8 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		return
 	}
 	requirementType, _ := requirementTypeOf(issue, properties)
-	if requirementType == requirementmgmt.RequirementTypeLightweight {
+	isDevGate := requirementmgmt.IsDevGate(req.GateID)
+	if requirementType == requirementmgmt.RequirementTypeLightweight && !isDevGate {
 		writeError(w, http.StatusConflict, "轻量需求跳过 G2–G5 分析门禁")
 		return
 	}
@@ -218,8 +219,23 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	}
 	approved, artifacts := requirementmgmt.ReadFlowMarkers(contents)
 
-	problems := requirementmgmt.AnalysisGateProblems(req.GateID, approved)
-	problems = append(problems, requirementmgmt.GateArtifactProblems(req.GateID, artifacts, req.ArchitectureChanged)...)
+	problems := []string{}
+	if isDevGate {
+		problems = append(problems, requirementmgmt.DevGateProblems(req.GateID, requirementType, approved)...)
+		if req.GateID == requirementmgmt.GateGranularity && len(problems) == 0 {
+			children, err := h.Queries.ListChildIssues(r.Context(), issue.ID)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to load requirement children")
+				return
+			}
+			if len(children) == 0 {
+				problems = append(problems, "G6 需要先完成需求拆分（至少一个子任务或合同任务）")
+			}
+		}
+	} else {
+		problems = append(problems, requirementmgmt.AnalysisGateProblems(req.GateID, approved)...)
+		problems = append(problems, requirementmgmt.GateArtifactProblems(req.GateID, artifacts, req.ArchitectureChanged)...)
+	}
 
 	report := requirementmgmt.AnalysisArtifacts(artifacts)
 	kinds := []struct {
@@ -300,12 +316,15 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	title := map[string]string{
-		requirementmgmt.GateRange:    "G2 范围确认",
-		requirementmgmt.GatePRD:      "G3 PRD 确认",
-		requirementmgmt.GateDesign:   "G4 设计确认",
-		requirementmgmt.GateContract: "G5 契约确认",
-	}[req.GateID]
+	title, isDev := requirementmgmt.DevGateTitle(req.GateID)
+	if !isDev {
+		title = map[string]string{
+			requirementmgmt.GateRange:    "G2 范围确认",
+			requirementmgmt.GatePRD:      "G3 PRD 确认",
+			requirementmgmt.GateDesign:   "G4 设计确认",
+			requirementmgmt.GateContract: "G5 契约确认",
+		}[req.GateID]
+	}
 	lines := []string{
 		"/note",
 		"<!-- pipeline:gate gate=" + req.GateID + " -->",
