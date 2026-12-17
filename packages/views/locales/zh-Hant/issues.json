@@ -1,4 +1,12 @@
 {
+  "feedback_counts": {
+    "label": "回饋統計",
+    "all": "全部",
+    "accepted": "已接納",
+    "closed": "已結案",
+    "pending_admin": "待受理",
+    "needs_verify": "待我驗證"
+  },
   "feedback_matches": {
     "failed": "暫時無法查找相似回饋，仍可提交。",
     "hint": "已有相似回饋",

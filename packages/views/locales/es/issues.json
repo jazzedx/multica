@@ -1,4 +1,12 @@
 {
+  "feedback_counts": {
+    "label": "Total de comentarios",
+    "all": "Todos",
+    "accepted": "Aceptados",
+    "closed": "Cerrados",
+    "pending_admin": "Por revisar",
+    "needs_verify": "Para que yo verifique"
+  },
   "feedback_matches": {
     "failed": "Búsqueda no disponible. Puedes enviar tu comentario.",
     "hint": "Comentarios similares",

@@ -1,5 +1,6 @@
 "use client";
 
+import { useT } from "../i18n";
 import { NumberFlow } from "@multica/ui/components/ui/number-flow";
 import { cn } from "@multica/ui/lib/utils";
 
@@ -15,15 +16,16 @@ export function FeedbackKpiStrip({
   selected: FeedbackKpi | null;
   onSelect: (key: FeedbackKpi) => void;
 }) {
+  const { t } = useT("issues");
   const cells: { key: FeedbackKpi; label: string }[] = [
-    { key: "all", label: "全部" },
-    { key: "accepted", label: "已接纳" },
-    { key: "closed", label: "已闭环" },
+    { key: "all", label: t(($) => $.feedback_counts.all) },
+    { key: "accepted", label: t(($) => $.feedback_counts.accepted) },
+    { key: "closed", label: t(($) => $.feedback_counts.closed) },
   ];
   if (counts.pending_admin !== undefined) {
-    cells.push({ key: "pending_admin", label: "待受理" });
+    cells.push({ key: "pending_admin", label: t(($) => $.feedback_counts.pending_admin) });
   }
-  cells.push({ key: "needs_verify", label: "待我验证" });
+  cells.push({ key: "needs_verify", label: t(($) => $.feedback_counts.needs_verify) });
 
   return (
     <div
@@ -32,7 +34,7 @@ export function FeedbackKpiStrip({
         counts.pending_admin === undefined ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3 sm:grid-cols-5",
       )}
       role="group"
-      aria-label="反馈 KPI"
+      aria-label={t(($) => $.feedback_counts.label)}
     >
       {cells.map(({ key, label }) => {
         const active = selected === key;

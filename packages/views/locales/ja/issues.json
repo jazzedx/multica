@@ -1,4 +1,12 @@
 {
+  "feedback_counts": {
+    "label": "フィードバック件数",
+    "all": "すべて",
+    "accepted": "受理済み",
+    "closed": "完了",
+    "pending_admin": "未受理",
+    "needs_verify": "自分の確認待ち"
+  },
   "feedback_matches": {
     "failed": "検索できません。送信は可能です。",
     "hint": "類似のフィードバック",

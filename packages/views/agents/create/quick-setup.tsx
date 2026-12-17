@@ -47,8 +47,9 @@ export function QuickSetup({
   const [name, setName] = useState("");
   const [instructions, setInstructions] = useState("");
   const [choice, setChoice] = useState<string | null>(null);
-  const available = Array.from(options.values()).filter(({ option: { runtime } }) =>
-    runtime.status === "online" && isRuntimeUsableForUser(runtime, currentUserId),
+  const available = Array.from(options.values()).filter(
+    ({ option: { runtime } }) =>
+      runtime.status === "online" && isRuntimeUsableForUser(runtime, currentUserId),
   );
   const items = available.map(({ option, where }) => ({
     value: option.runtime.id,
@@ -65,9 +66,13 @@ export function QuickSetup({
   const error = submit.nameError ?? submit.formError;
   const ready = !!runtime && !!name.trim() && !submit.creating;
   const start = () => {
-    setChoice(items.some((item) => item.value === selectedId)
-      ? selectedId
-      : items.length === 1 ? items[0]?.value ?? null : null);
+    setChoice(
+      items.some((item) => item.value === selectedId)
+        ? selectedId
+        : items.length === 1
+          ? (items[0]?.value ?? null)
+          : null,
+    );
     setOpen(true);
   };
 
@@ -80,42 +85,71 @@ export function QuickSetup({
         </p>
       </div>
       {items.length ? (
-        <Button size="sm" onClick={start}>{t(($) => $.quick_setup.start)}</Button>
+        <Button size="sm" onClick={start}>
+          {t(($) => $.quick_setup.start)}
+        </Button>
       ) : (
-        <Button size="sm" onClick={onConnect}>{t(($) => $.creation_studio.runtime_step.add_remote)}</Button>
+        <Button size="sm" onClick={onConnect}>
+          {t(($) => $.creation_studio.runtime_step.add_remote)}
+        </Button>
       )}
-      <Dialog open={open} onOpenChange={(next) => { if (!submit.creating) setOpen(next); }}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!submit.creating) setOpen(next);
+        }}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{t(($) => $.quick_setup.start)}</DialogTitle>
             <DialogDescription>{t(($) => $.quick_setup.defaults)}</DialogDescription>
           </DialogHeader>
-          <form className="space-y-4" onSubmit={(event) => {
-            event.preventDefault();
-            if (ready) void submit.create();
-          }}>
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (ready) void submit.create();
+            }}
+          >
             <div className="space-y-2">
               <Label htmlFor={id}>{t(($) => $.create_dialog.name_label)}</Label>
-              <Input id={id} autoFocus required disabled={submit.creating}
-                value={name} placeholder={t(($) => $.create_dialog.name_placeholder)}
-                onChange={(event) => { setName(event.target.value); submit.clearNameError(); }} />
+              <Input
+                id={id}
+                autoFocus
+                required
+                disabled={submit.creating}
+                value={name}
+                placeholder={t(($) => $.create_dialog.name_placeholder)}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  submit.clearNameError();
+                }}
+              />
             </div>
             <div className="space-y-2">
               <Label id={id + "-runtime"}>{t(($) => $.quick_setup.machine)}</Label>
-              <Select items={items} value={runtime?.id ?? null} onValueChange={setChoice}
-                disabled={submit.creating || !items.length}>
+              <Select
+                items={items}
+                value={runtime?.id ?? null}
+                onValueChange={setChoice}
+                disabled={submit.creating || !items.length}
+              >
                 <SelectTrigger aria-labelledby={id + "-runtime"} className="w-full">
                   <SelectValue placeholder={t(($) => $.creation_studio.steps.runtime)} />
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
                   {items.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
               {choice && !runtime && (
                 <p role="alert" className="text-caption text-destructive">
-                  {items.length ? t(($) => $.quick_setup.reselect) : t(($) => $.quick_setup.unavailable)}
+                  {items.length
+                    ? t(($) => $.quick_setup.reselect)
+                    : t(($) => $.quick_setup.unavailable)}
                 </p>
               )}
               {runtime?.owner_id && runtime.owner_id !== currentUserId && (
@@ -128,17 +162,33 @@ export function QuickSetup({
             </div>
             <div className="space-y-2">
               <Label htmlFor={id + "-instructions"}>{t(($) => $.quick_setup.goal)}</Label>
-              <Textarea id={id + "-instructions"} rows={2} disabled={submit.creating}
+              <Textarea
+                id={id + "-instructions"}
+                rows={2}
+                disabled={submit.creating}
                 placeholder={t(($) => $.create_dialog.instructions.editor_placeholder)}
-                value={instructions} onChange={(event) => setInstructions(event.target.value)} />
+                value={instructions}
+                onChange={(event) => setInstructions(event.target.value)}
+              />
             </div>
-            {error && <p role="alert" className="text-caption text-destructive">{error}</p>}
+            {error && (
+              <p role="alert" className="text-caption text-destructive">
+                {error}
+              </p>
+            )}
             <DialogFooter>
-              <Button type="button" variant="outline" disabled={submit.creating} onClick={() => setOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={submit.creating}
+                onClick={() => setOpen(false)}
+              >
                 {t(($) => $.creation_studio.runtime_step.cancel)}
               </Button>
               <Button type="submit" disabled={!ready}>
-                {submit.creating ? t(($) => $.creation_studio.creating) : t(($) => $.creation_studio.create_agent)}
+                {submit.creating
+                  ? t(($) => $.creation_studio.creating)
+                  : t(($) => $.creation_studio.create_agent)}
               </Button>
             </DialogFooter>
           </form>

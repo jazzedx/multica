@@ -18,7 +18,12 @@ import {
   PropertyPicker,
 } from "../issues/components/pickers/property-picker";
 
-export type LinkedIssueChoice = { id: string; identifier: string; title?: string; action?: "link_issue" | "add_issue" | "remove_issue" };
+export type LinkedIssueChoice = {
+  id: string;
+  identifier: string;
+  title?: string;
+  action?: "link_issue" | "add_issue" | "remove_issue";
+};
 
 export function FeedbackLinkedIssueCell({
   row,
@@ -71,36 +76,59 @@ export function FeedbackLinkedIssueCell({
   };
 
   return (
-    <div className={cn("inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1", fullCell && "px-3.5 py-2", className)}>
+    <div
+      className={cn(
+        "inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1",
+        fullCell && "px-3.5 py-2",
+        className,
+      )}
+    >
       {label && <span className="text-muted-foreground">{label}</span>}
       {links.map((issue) => (
         <span key={issue.id} className="inline-flex min-w-0 max-w-full items-center gap-1">
-          <AppLink href={paths.issueDetail(issueRouteRef(issue))} onClick={(e) => e.stopPropagation()}
-            className="shrink-0 font-mono text-info hover:underline">
+          <AppLink
+            href={paths.issueDetail(issueRouteRef(issue))}
+            onClick={(e) => e.stopPropagation()}
+            className="shrink-0 font-mono text-info hover:underline"
+          >
             {issue.identifier}
           </AppLink>
           {issue.status && (
-            <span className={cn("truncate text-caption",
-              issue.status_category === "in_progress" ? "text-info"
-              : issue.status_category === "done" ? "text-success" : "text-muted-foreground")}>
+            <span
+              className={cn(
+                "truncate text-caption",
+                issue.status_category === "in_progress"
+                  ? "text-info"
+                  : issue.status_category === "done"
+                    ? "text-success"
+                    : "text-muted-foreground",
+              )}
+            >
               {statusLabel(issue.status)}
             </span>
           )}
         </span>
       ))}
-      {count > 1 && <span className="text-caption font-medium text-warning">{t(($) => $.feedback_links.warning, {count})}</span>}
+      {count > 1 && (
+        <span className="text-caption font-medium text-warning">
+          {t(($) => $.feedback_links.warning, { count })}
+        </span>
+      )}
       {onLink && (
         <PropertyPicker
           open={open}
-          onOpenChange={(next) => next ? setOpen(true) : close()}
+          onOpenChange={(next) => (next ? setOpen(true) : close())}
           width="w-72"
           align="start"
           searchable
           searchPlaceholder={t(($) => $.feedback_links.search)}
           onSearchChange={setFilter}
           triggerRender={
-            <button type="button" onClick={(e) => e.stopPropagation()}
-              className="rounded-md px-1 text-caption text-muted-foreground hover:bg-surface-hover hover:text-foreground">
+            <button
+              type="button"
+              onClick={(e) => e.stopPropagation()}
+              className="rounded-md px-1 text-caption text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+            >
               {links.length ? t(($) => $.feedback_links.manage) : t(($) => $.feedback_links.link)}
             </button>
           }
@@ -108,35 +136,57 @@ export function FeedbackLinkedIssueCell({
         >
           {linked && (
             <PickerItem selected={replace} onClick={() => setReplace(!replace)}>
-              {t(($) => $.feedback_links.replace, {id: linked.identifier})}
+              {t(($) => $.feedback_links.replace, { id: linked.identifier })}
             </PickerItem>
           )}
           {links.map((issue) => (
-            <PickerItem key={issue.id} selected={false} emptyValue onClick={() => {
-              onLink(row, { ...issue, action: "remove_issue" });
-              close();
-            }}>
-              {t(($) => $.feedback_links.remove, {id: issue.identifier})}
+            <PickerItem
+              key={issue.id}
+              selected={false}
+              emptyValue
+              onClick={() => {
+                onLink(row, { ...issue, action: "remove_issue" });
+                close();
+              }}
+            >
+              {t(($) => $.feedback_links.remove, { id: issue.identifier })}
             </PickerItem>
           ))}
           <div className="px-2 py-1 text-caption text-muted-foreground">
-            {replace && linked ? t(($) => $.feedback_links.replace, {id: linked.identifier}) : t(($) => $.feedback_links.add)}
+            {replace && linked
+              ? t(($) => $.feedback_links.replace, { id: linked.identifier })
+              : t(($) => $.feedback_links.add)}
           </div>
           {issuesQuery.isLoading ? (
-            <div className="px-2 py-3 text-center text-body text-muted-foreground">{t(($) => $.feedback_links.loading)}</div>
+            <div className="px-2 py-3 text-center text-body text-muted-foreground">
+              {t(($) => $.feedback_links.loading)}
+            </div>
           ) : issues.length === 0 ? (
             <PickerEmpty />
-          ) : issues.map((issue) => (
-            <PickerItem key={issue.id} selected={links.some((item) => item.id === issue.id)} onClick={() => {
-              onLink(row, { id: issue.id, identifier: issue.identifier, title: issue.title, action: replace ? "link_issue" : "add_issue" });
-              close();
-            }}>
-              <span className="flex min-w-0 items-baseline gap-2">
-                <span className="shrink-0 font-mono tabular-nums text-caption text-info">{issue.identifier}</span>
-                <span className="min-w-0 truncate text-body">{issue.title}</span>
-              </span>
-            </PickerItem>
-          ))}
+          ) : (
+            issues.map((issue) => (
+              <PickerItem
+                key={issue.id}
+                selected={links.some((item) => item.id === issue.id)}
+                onClick={() => {
+                  onLink(row, {
+                    id: issue.id,
+                    identifier: issue.identifier,
+                    title: issue.title,
+                    action: replace ? "link_issue" : "add_issue",
+                  });
+                  close();
+                }}
+              >
+                <span className="flex min-w-0 items-baseline gap-2">
+                  <span className="shrink-0 font-mono tabular-nums text-caption text-info">
+                    {issue.identifier}
+                  </span>
+                  <span className="min-w-0 truncate text-body">{issue.title}</span>
+                </span>
+              </PickerItem>
+            ))
+          )}
         </PropertyPicker>
       )}
     </div>

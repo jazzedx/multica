@@ -63,6 +63,12 @@ If you added a new status, save the workflow before setting up that status's han
 
 **Keep assignee** hands nothing off. Handing to a member assigns the work without starting an agent. Handing to an agent asks it to start this step; it still needs to be available to you, and its computer needs to be online to run.
 
+## Reuse a workflow in a new project
+
+Open a saved workflow and select **Reuse in new project**. Name the project, select a connected repository, branch or tag, and online runtime, then choose a deployment target or disable deployment. Review the step and agent instructions for old addresses, paths, or secrets before confirming.
+
+The new project is visible to the workspace. Each agent assigned directly to a step gets one private copy with its skill bindings. Member and squad assignments stay in place. Copies omit credentials and access lists. Creating the project starts no tasks or deployments.
+
 ## Use it in a project
 
 Open a project and choose its **Workflow**. Workspace owners, admins, and the project's lead, when that lead is a member, can change this choice.

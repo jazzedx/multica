@@ -21,14 +21,28 @@ vi.mock("./use-create-agent-submit", () => ({
 afterEach(cleanup);
 
 function machine(id: string, owner = "me", status = "online") {
-  const runtime = { id, provider: "codex", owner_id: owner, visibility: "private", status } as RuntimeDevice;
-  return [id, { option: { runtime, label: "Codex", custom: false, version: null }, where: id }] as const;
+  const runtime = {
+    id,
+    provider: "codex",
+    owner_id: owner,
+    visibility: "private",
+    status,
+  } as RuntimeDevice;
+  return [
+    id,
+    { option: { runtime, label: "Codex", custom: false, version: null }, where: id },
+  ] as const;
 }
 
 const props = { currentUserId: "me", selectedId: null, ownerName: () => null, onConnect: vi.fn() };
 
 it("offers connection instead of using an offline or inaccessible machine", () => {
-  renderWithI18n(<QuickSetup {...props} options={new Map([machine("a", "me", "offline"), machine("b", "other")])} />);
+  renderWithI18n(
+    <QuickSetup
+      {...props}
+      options={new Map([machine("a", "me", "offline"), machine("b", "other")])}
+    />,
+  );
   expect(screen.queryByText("Quick setup")).toBeNull();
   fireEvent.click(screen.getByRole("button"));
   expect(props.onConnect).toHaveBeenCalledOnce();

@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApiInstance } from "@multica/core/api";
 import { experienceFeedbackKeys } from "@multica/core/experience-feedback/queries";
+import { renderWithI18n } from "../test/i18n";
 import { FeedbackHubPage } from "./feedback-hub-page";
 
 const member = vi.hoisted(() => ({ role: "member" }));
@@ -15,7 +16,7 @@ vi.mock("@multica/core/permissions", async (importOriginal) => ({
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/config", () => ({ useFeatureEnabled: () => true }));
 vi.mock("../navigation", () => ({ useNavigation: () => ({ searchParams: new URLSearchParams() }) }));
-vi.mock("../i18n", () => ({ useT: () => ({ t: vi.fn() }) }));
+
 vi.mock("../layout/collection-page", () => ({ CollectionPageState: () => null }));
 vi.mock("./feedback-scene-catalog", () => ({ useFeedbackSceneCatalog: () => ({}) }));
 vi.mock("./feedback-handover", () => ({ openExperienceFeedbackHandover: vi.fn() }));
@@ -57,7 +58,7 @@ function renderHub(role: string, pending = 23, verify = 2) {
   });
   setApiInstance(new ApiClient("https://example.test"));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><FeedbackHubPage /></QueryClientProvider>);
+  renderWithI18n(<QueryClientProvider client={client}><FeedbackHubPage /></QueryClientProvider>, { locale: "zh-Hans" });
   return { client, summary, last: () => Object.fromEntries(requests.at(-1) ?? []) };
 }
 

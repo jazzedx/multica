@@ -1,4 +1,12 @@
 {
+  "feedback_counts": {
+    "label": "Feedback counts",
+    "all": "All",
+    "accepted": "Accepted",
+    "closed": "Closed",
+    "pending_admin": "Awaiting review",
+    "needs_verify": "For me to verify"
+  },
   "feedback_matches": {
     "failed": "Couldn’t check for similar feedback. You can still submit.",
     "hint": "Similar feedback",

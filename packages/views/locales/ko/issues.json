@@ -1,4 +1,12 @@
 {
+  "feedback_counts": {
+    "label": "피드백 통계",
+    "all": "전체",
+    "accepted": "수락됨",
+    "closed": "종료됨",
+    "pending_admin": "접수 대기",
+    "needs_verify": "내 확인 대기"
+  },
   "feedback_matches": {
     "failed": "검색할 수 없습니다. 제출은 가능합니다.",
     "hint": "비슷한 피드백",

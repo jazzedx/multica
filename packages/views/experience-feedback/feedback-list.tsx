@@ -110,9 +110,9 @@ function buildFeedbackColumns({
       header: "更新",
       width: "w-24",
       sortKey: "updated_at",
-      // Below `xl` the row already reads in workflow order, so the timestamp
+      // Below `2xl` the row already reads in workflow order, so the timestamp
       // is the column that yields; the detail sheet shows it.
-      hideBelow: "xl",
+      hideBelow: "2xl",
       cell: (row) => (
         <RelativeTime value={row.updated_at} className="tabular-nums text-muted-foreground" />
       ),
@@ -150,7 +150,7 @@ function buildFeedbackColumns({
     {
       key: "linked_issue",
       header: "关联任务号",
-      width: "w-[14rem]",
+      width: "w-[12rem]",
       cellClassName: "relative p-0",
       cell: (row) => (
         <FeedbackLinkedIssueCell
@@ -331,7 +331,7 @@ export function ExperienceFeedbackList({
       footer={footer}
       onRowClick={onOpenRow}
       sort={sort}
-      tableClassName="min-w-[60.5rem] xl:min-w-[67rem]"
+      tableClassName="min-w-[64rem] xl:min-w-[72rem] 2xl:min-w-[78rem]"
       className="hidden sm:flex"
     />
     <FeedbackCardList
@@ -427,7 +427,7 @@ function FeedbackCardList({
                 </span>
               </div>
               <p className="mt-1.5 line-clamp-2 text-body font-medium">{row.title}</p>
-              <div className="mt-2 flex items-center gap-2 text-caption text-muted-foreground">
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
                 <span className="truncate">
                   {row.reporter.name?.trim() || "—"}
                   <RelativeTime value={row.created_at} className="ml-1.5 text-faint-foreground" />

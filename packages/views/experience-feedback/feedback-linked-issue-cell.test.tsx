@@ -1,9 +1,18 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
+
+import { renderWithI18n } from "../test/i18n";
+
+vi.mock("@multica/core/paths", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@multica/core/paths")>(),
+  useWorkspacePaths: () => ({ issueDetail: (ref: string) => "/test/issues/" + ref }),
+}));
+vi.mock("../navigation", () => ({ AppLink: "a" }));
+vi.mock("../issues/utils/status-label", () => ({ useStatusLabel: () => (key: string) => key }));
 
 const listIssues = vi.fn();
 vi.mock("@multica/core/api", () => ({
@@ -48,22 +57,23 @@ function buildRow(overrides: Partial<ExperienceFeedbackListItem> = {}): Experien
 
 function renderCell(node: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  return renderWithI18n(<QueryClientProvider client={client}>{node}</QueryClientProvider>, {locale: "zh-Hans"});
 }
 
 describe("FeedbackLinkedIssueCell", () => {
-  it("turns the linked identifier into the trigger", () => {
+  it("keeps navigation separate from editing", () => {
     renderCell(
       <FeedbackLinkedIssueCell
         row={buildRow({ linked_issue: { id: "i-1", identifier: "VERT-FEAT-6" } })}
         onLink={vi.fn()}
       />,
     );
-    const trigger = screen.getByRole("button", { name: "更换关联任务：VERT-FEAT-6" });
-    expect(trigger).toHaveTextContent("VERT-FEAT-6");
+    const trigger = screen.getByRole("button", { name: "管理关联" });
+    expect(trigger).toBeVisible();
+    expect(screen.getByRole("link", { name: "VERT-FEAT-6" })).toHaveAttribute("href", "/test/issues/VERT-FEAT-6");
   });
 
-  it("shows 未关联 when no task is bound and opens the task list on click", async () => {
+  it("opens the task list and adds a link", async () => {
     listIssues.mockResolvedValue({
       issues: [
         { id: "i-1", identifier: "VERT-FEAT-6", title: "Multica CLI 支持体验反馈" },
@@ -75,7 +85,6 @@ describe("FeedbackLinkedIssueCell", () => {
     renderCell(<FeedbackLinkedIssueCell row={buildRow()} onLink={onLink} />);
 
     const trigger = screen.getByRole("button", { name: "关联任务" });
-    expect(trigger).toHaveTextContent("未关联");
     fireEvent.click(trigger);
 
     const option = await screen.findByRole("button", { name: /VERT-FEAT-6/ });
@@ -87,11 +96,12 @@ describe("FeedbackLinkedIssueCell", () => {
         id: "i-1",
         identifier: "VERT-FEAT-6",
         title: "Multica CLI 支持体验反馈",
+        action: "add_issue",
       }),
     );
   });
 
-  it("offers 取消关联 when a task is already bound", async () => {
+  it("removes a specific link", async () => {
     listIssues.mockResolvedValue({ issues: [], total: 0 });
     const onLink = vi.fn();
     renderCell(
@@ -100,21 +110,22 @@ describe("FeedbackLinkedIssueCell", () => {
         onLink={onLink}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "更换关联任务：VERT-FEAT-6" }));
+    fireEvent.click(screen.getByRole("button", { name: "管理关联" }));
     fireEvent.click(await screen.findByRole("button", { name: /取消关联/ }));
-    await waitFor(() => expect(onLink).toHaveBeenCalledWith(expect.objectContaining({ id: "fb-1" }), null));
+    await waitFor(() => expect(onLink).toHaveBeenCalledWith(expect.objectContaining({ id: "fb-1" }), expect.objectContaining({ id: "i-1", action: "remove_issue" })));
   });
 
-  it("fills the whole table cell when fullCell is set", () => {
-    renderCell(
-      <FeedbackLinkedIssueCell
-        row={buildRow({ linked_issue: { id: "i-1", identifier: "VERT-FEAT-6" } })}
-        onLink={vi.fn()}
-        fullCell
-      />,
+  it("warns only for concurrent work, including custom statuses", () => {
+    const first = { id: "a", identifier: "TEST-1", status: "review", status_category: "in_progress" };
+    const second = { ...first, id: "b", identifier: "TEST-2" };
+    const done = { ...first, id: "c", identifier: "TEST-3", status: "done", status_category: "done" };
+    const { unmount } = renderCell(
+      <FeedbackLinkedIssueCell row={buildRow({ linked_issues: [first, second, done] })} fullCell />,
     );
-    const trigger = screen.getByRole("button", { name: "更换关联任务：VERT-FEAT-6" });
-    expect(trigger).toHaveClass("absolute", "inset-0", "w-full");
+    expect(screen.getByText(/2 个任务同时进行中/)).toBeVisible();
+    unmount();
+    renderCell(<FeedbackLinkedIssueCell row={buildRow({ linked_issues: [first, done] })} />);
+    expect(screen.queryByText(/同时进行中/)).toBeNull();
   });
 
   it("does not bubble picker clicks to a clickable row", async () => {
@@ -133,7 +144,7 @@ describe("FeedbackLinkedIssueCell", () => {
     expect(onRowClick).not.toHaveBeenCalled();
   });
 
-  it("falls back to plain text when no handler is provided", () => {
+  it("disables editing without a handler", () => {
     renderCell(
       <FeedbackLinkedIssueCell
         row={buildRow({ linked_issue: { id: "i-1", identifier: "VERT-FEAT-6" } })}

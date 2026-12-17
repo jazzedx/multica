@@ -1,4 +1,12 @@
 {
+  "feedback_counts": {
+    "label": "Contagem de feedback",
+    "all": "Todos",
+    "accepted": "Aceitos",
+    "closed": "Encerrados",
+    "pending_admin": "Aguardando análise",
+    "needs_verify": "Para eu verificar"
+  },
   "feedback_matches": {
     "failed": "Busca indisponível. Você ainda pode enviar.",
     "hint": "Comentários semelhantes",

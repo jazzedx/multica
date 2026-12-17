@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   parseExperienceFeedbackComments,
+  parseFeedbackMatches,
   parseExperienceFeedbackDetail,
   parseExperienceFeedbackListItem,
   parseExperienceFeedbackList,
@@ -174,4 +175,21 @@ describe("parseExperienceFeedbackComments", () => {
     ).toHaveLength(1);
     expect(parseExperienceFeedbackComments({})).toEqual([]);
   });
+});
+
+it("accepts both single links and live status lists from newer servers", () => {
+  const legacy = { id: "a", identifier: "TEST-1" };
+  const live = { id: "b", identifier: "TEST-2", status: "done", status_category: "done" };
+  const parse = (extra: unknown) => parseExperienceFeedbackListItem(
+    row({ linked_issue: legacy, linked_issues: extra }), { endpoint: "test" },
+  );
+  expect(parse(undefined)?.linked_issue).toEqual(legacy);
+  expect(parse([legacy, live])?.linked_issues).toEqual([legacy, live]);
+  expect(parse([42])?.linked_issue).toEqual(legacy);
+  expect(parse([42])?.linked_issues).toBeUndefined();
+});
+
+it("hides malformed matches and limits suggestions", () => {
+  expect(parseFeedbackMatches({ matches: [row({ title: 42 })] })).toEqual([]);
+  expect(parseFeedbackMatches({ matches: [row(), row(), row(), row()] })).toHaveLength(3);
 });
