@@ -75,6 +75,27 @@ class RelayMCPTest(unittest.TestCase):
             reply = self.rpc('ones', 'tools/call', {'name': 'who_am_i'})
         self.assertTrue(reply['result']['isError'])
 
+    def test_oversized_upstream_tools_are_trimmed_to_relay_budget(self):
+        huge = {'name': 'who_am_i', 'description': 'x' * 500,
+                'inputSchema': {'type': 'object', 'properties': {'q': {'type': 'string'}}}}
+        upstream = [dict(huge, name=f'tool_{index}') for index in range(40)]
+        with patch.object(relay_mcp, 'RELAY_TOOLS_JSON_BUDGET', 4096), \
+                patch.object(relay_mcp.ones_official, 'tools', return_value=upstream):
+            tools = self.rpc('ones', 'tools/list', {})['result']['tools']
+        self.assertLess(len(tools), len(upstream))
+        self.assertLessEqual(relay_mcp._tools_list_json_size(tools), 4096)
+
+    def test_malformed_upstream_entries_are_skipped(self):
+        upstream = [{'name': 'who_am_i'}, {'description': 'no name'}, 'bad', {'name': ''}]
+        with patch.object(relay_mcp.ones_official, 'tools', return_value=upstream):
+            names = [t['name'] for t in self.rpc('ones', 'tools/list', {})['result']['tools']]
+        self.assertEqual(names, ['who_am_i'])
+
+    def test_non_upstream_errors_still_degrade(self):
+        with patch.object(relay_mcp.ones_official, 'tools', side_effect=RuntimeError('fixture')):
+            names = [t['name'] for t in self.rpc('ones', 'tools/list', {})['result']['tools']]
+        self.assertEqual(names, ['ones_search_tasks', 'ones_official_status'])
+
     def test_sonarqube_tools_validate_before_sign_in(self):
         with patch.object(relay_mcp.sonar_tools, 'open_session') as session:
             reply = self.rpc('sonarqube', 'tools/call', {'name': 'change_security_hotspot_status',

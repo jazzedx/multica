@@ -26,6 +26,9 @@ CONFLUENCE_LOCAL = {'confluence_search_pages', 'confluence_sync_spaces', 'conflu
 UPSTREAM = {'ones': ones_official, 'confluence': confluence_mcp}
 STATUS = {'ones': 'ones_official_status', 'confluence': 'confluence_full_status'}
 VERSIONS = ('2025-06-18', '2025-03-26', '2024-11-05')
+# relayclient rejects adapter stdout above 2 MiB; keep headroom for the {"reply": ...} wrapper.
+RELAY_TOOLS_JSON_BUDGET = (2 << 20) - 8192
+_DESCRIPTION_LIMIT = 2000
 
 
 def basic_tools(adapter):
@@ -49,6 +52,69 @@ BUILTIN_ONLY = {'ones': {'ones_search_tasks'},
                 'sonarqube': {'sonarqube_search_projects', 'sonarqube_get_quality_gate'}}
 
 
+def _tools_list_json_size(tools):
+    return len(json.dumps({'tools': tools}, ensure_ascii=False, allow_nan=False).encode())
+
+
+def _sanitize_listed_tool(tool):
+    if type(tool) is not dict:
+        return None
+    name = tool.get('name')
+    if type(name) is not str or not name:
+        return None
+    clean = {'name': name}
+    description = tool.get('description')
+    if type(description) is str and description:
+        clean['description'] = description[:_DESCRIPTION_LIMIT]
+    schema = tool.get('inputSchema')
+    if type(schema) is dict:
+        try:
+            json.dumps(schema, allow_nan=False)
+            clean['inputSchema'] = schema
+        except (TypeError, ValueError):
+            clean['inputSchema'] = {'type': 'object', 'properties': {}, 'additionalProperties': True}
+    annotations = tool.get('annotations')
+    if type(annotations) is dict:
+        try:
+            json.dumps(annotations, allow_nan=False)
+            clean['annotations'] = annotations
+        except (TypeError, ValueError):
+            pass
+    return clean
+
+
+def _fit_tools_for_relay(pinned_names, tools):
+    sanitized = [entry for entry in (_sanitize_listed_tool(tool) for tool in tools) if entry]
+    while sanitized:
+        try:
+            if _tools_list_json_size(sanitized) <= RELAY_TOOLS_JSON_BUDGET:
+                return sanitized
+        except (TypeError, ValueError):
+            break
+        dropped = False
+        for index in range(len(sanitized) - 1, -1, -1):
+            if sanitized[index]['name'] not in pinned_names:
+                sanitized.pop(index)
+                dropped = True
+                break
+        if not dropped:
+            break
+    pinned = [entry for entry in sanitized if entry['name'] in pinned_names]
+    try:
+        if pinned and _tools_list_json_size(pinned) <= RELAY_TOOLS_JSON_BUDGET:
+            return pinned
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def _degraded_upstream_list(adapter, basic):
+    tools = list(basic)
+    if adapter in STATUS:
+        tools.append(_status_tool(adapter))
+    return tools
+
+
 def adapter_tools(adapter, username=None, secret=None):
     """The tools this adapter advertises, which is exactly what it can dispatch."""
     basic = basic_tools(adapter)
@@ -65,13 +131,23 @@ def adapter_tools(adapter, username=None, secret=None):
     upstream = UPSTREAM.get(adapter)
     if upstream is None or not username or not secret:
         return basic
+    pinned = {tool['name'] for tool in basic}
+    if adapter in STATUS:
+        pinned.add(STATUS[adapter])
     try:
         extra = upstream.tools(username, secret)
     except mcp_client.UpstreamError:
-        return basic + [_status_tool(adapter)]
+        return _degraded_upstream_list(adapter, basic)
+    except Exception:
+        return _degraded_upstream_list(adapter, basic)
+    if type(extra) is not list:
+        return _degraded_upstream_list(adapter, basic)
     # The service's own list is authoritative while it is reachable: the
     # built-in fallbacks are hidden so the advertised count stays truthful.
-    return extra
+    fitted = _fit_tools_for_relay(pinned, extra)
+    if fitted is None:
+        return _degraded_upstream_list(adapter, basic)
+    return fitted
 
 
 def _local(adapter, name):
