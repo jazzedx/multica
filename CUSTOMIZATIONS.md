@@ -295,9 +295,10 @@ the requirement issue.
   issue title/status/body, uploaded attachment **filenames** only, the workflow
   main chain, the selected stage's four blocks (person/squad/artifacts/gate)
   and sub-tasks/handoffs, the latest requirement comments, the newest 20
-  workbench-chat turns and the workspace directory. Document bodies and
-  attachment contents are never read. Upstream failures degrade to an
-  unavailable answer after a 30s timeout.
+  workbench-chat turns and the workspace directory. For issue-scoped
+  questions, document bodies and attachment contents are never read;
+  project-scoped questions read only the project's knowledge-base tree (below).
+  Upstream failures degrade to an unavailable answer after a 30s timeout.
 
 Seams in upstream files:
 
@@ -336,6 +337,24 @@ Additional upstream seam for this endpoint:
 | File | Change | Risk |
 | --- | --- | --- |
 | `server/internal/handler/workbench_drafts.go` | thin handler resolving user/workspace and calling `workbench.Endpoint{...}.ExtractDrafts`; the route line is the second `RequireHumanActor` route in `router.go` already noted above | Low. Adapter only; no logic. |
+
+### Project-scoped knowledge retrieval (research workbench assistant)
+
+Project-scoped questions (`{projectId, stageId, message}`) answer from the
+project's knowledge-base tree only, read through `knowledgebase.LoadCatalog`
+(the same catalog the knowledge-base API uses). `server/internal/custom/workbench/project.go`
+assembles a compact index of material/knowledge ids, titles and statuses (rune
+budgeted) plus the chunks selected by `retrieveProjectContext` in
+`retrieval.go`, replacing the old fixed 6000/8000-rune body truncation. The
+retrieval layer chunks each material's `可检索文本` and each knowledge entry
+body at sentence/paragraph boundaries with overlap, scores chunks against the
+question (explicit `MAT/BP/BR/TM/RL/PN/OQ-NNN` ids, ASCII terms, CJK bigrams
+after removing question scaffolding), caps chunks per parent and per section,
+and returns nothing when the question has no lexical match. The fixed system
+prompt requires citing source ids (`MAT-NNN` / category ids), never invents
+ids, and marks `待确认` / `已废弃` entries as such instead of presenting them as
+confirmed. Tests live in `server/internal/custom/workbench/retrieval_test.go`
+and `project_test.go`. No new table, route or upstream seam was added.
 
 ## server/internal/custom/stationflow (CUST-7, nine-station pipeline)
 
