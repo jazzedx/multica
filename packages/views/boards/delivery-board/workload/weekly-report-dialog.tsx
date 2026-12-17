@@ -308,7 +308,7 @@ function ReportBody({
   };
 
   return (
-    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+    <DialogContent className="max-h-[90%] overflow-y-auto sm:max-w-lg">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
           <FileText className="size-4 text-muted-foreground" aria-hidden="true" />

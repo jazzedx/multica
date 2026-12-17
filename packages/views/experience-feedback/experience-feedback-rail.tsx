@@ -1,6 +1,5 @@
 "use client";
 
-import { useT } from "../i18n";
 import { useQuery } from "@tanstack/react-query";
 import { MessageSquare } from "@multica/ui/icons";
 import { EXPERIENCE_FEEDBACK_V1_FLAG } from "@multica/core/feature-flags";
@@ -12,12 +11,17 @@ import { useCurrentMember } from "@multica/core/permissions";
 import { CappedNumberFlow } from "@multica/ui/components/ui/number-flow";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { cn } from "@multica/ui/lib/utils";
+import { useT } from "../i18n";
 import { AppLink, useNavigation } from "../navigation";
 import { RAIL_ICON_BUTTON_CLASS } from "../layout/rail-styles";
 
 export function ExperienceFeedbackRailEntry() {
-  const { t } = useT("issues");
   const enabled = useFeatureEnabled(EXPERIENCE_FEEDBACK_V1_FLAG, false);
+  return enabled ? <EnabledFeedbackRailEntry /> : null;
+}
+
+function EnabledFeedbackRailEntry() {
+  const { t } = useT("issues");
   const ws = useCurrentWorkspace();
   const p = useWorkspacePaths();
   const { pathname } = useNavigation();
@@ -26,21 +30,16 @@ export function ExperienceFeedbackRailEntry() {
 
   const wsId = ws?.id ?? "";
   const { role } = useCurrentMember(wsId);
-  const summaryQuery = useQuery({
-    ...experienceFeedbackSummaryOptions(wsId),
-    enabled: enabled && !!wsId,
-  });
-
-  if (!enabled) return null;
+  const summaryQuery = useQuery(experienceFeedbackSummaryOptions(wsId));
 
   const badge = experienceFeedbackRailBadgeCount(summaryQuery.data, role);
 
   return (
     <li className="list-none">
-      <TooltipHint label="体验反馈" side="right">
+      <TooltipHint label={t(($) => $.feedback_board.hub)} side="right">
         <AppLink
           href={href}
-          aria-label="体验反馈"
+          aria-label={t(($) => $.feedback_board.hub)}
           aria-current={active ? "page" : undefined}
           className={cn(
             RAIL_ICON_BUTTON_CLASS,

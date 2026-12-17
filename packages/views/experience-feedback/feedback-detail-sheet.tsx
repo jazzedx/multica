@@ -205,7 +205,7 @@ export function FeedbackDetailSheet({
           built-in one is turned off — otherwise two X's stack at the corner. */}
       <DialogContent
         showCloseButton={false}
-        className="flex max-h-[min(92vh,54rem)] flex-col gap-0 p-0 sm:max-w-4xl"
+        className="flex max-h-[min(92%,54rem)] flex-col gap-0 p-0 sm:max-w-4xl"
       >
         {detailQuery.isLoading ? (
           <div className="flex items-center justify-between gap-3 p-6">

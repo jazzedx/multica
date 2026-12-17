@@ -21,6 +21,8 @@ const { resolveIssueIdentifierMock, mermaidRenderMock } = vi.hoisted(() => ({
   mermaidRenderMock: vi.fn(),
 }));
 
+vi.mock("../common/use-viewing-timezone", () => ({ useViewingTimezone: () => "UTC" }));
+
 vi.mock("../issues/hooks", () => ({
   useResolveIssueIdentifier: (identifier: string) =>
     resolveIssueIdentifierMock(identifier),

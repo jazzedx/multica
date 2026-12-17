@@ -127,7 +127,7 @@ export function FeedbackCreateDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(92vh,50rem)] flex-col gap-0 p-0 sm:max-w-2xl">
+      <DialogContent className="flex max-h-[min(92%,50rem)] flex-col gap-0 p-0 sm:max-w-2xl">
         <DialogHeader className="shrink-0 border-b border-border px-5 pb-3 pt-4">
           <DialogTitle>{t(($) => $.feedback_board.new)}</DialogTitle>
           <p className="mt-1 text-caption text-muted-foreground">

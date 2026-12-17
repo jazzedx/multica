@@ -12,7 +12,7 @@
     "cancel": "Cancel",
     "declined": "Declined",
     "continue": "Continue",
-    "loading": "Loading…",
+    "loading": "Loading...",
     "reporter": "Reported by",
     "empty_body": "No details yet",
     "actions": "Actions",
@@ -33,7 +33,7 @@
     "view_diagram": "View status workflow",
     "scope": "Workspace members can submit feedback. The assignee and progress follow the primary task once linked.",
     "verify_hint": "Approval closes the feedback. If unresolved, add details or a screenshot to return it to development.",
-    "delete_hint": "This permanently deletes {{id}} “{{title}}”, its comments and status history."
+    "delete_hint": "This permanently deletes {{id}} \"{{title}}\", its comments and status history."
   },
   "feedback_counts": {
     "label": "Feedback counts",
@@ -59,7 +59,7 @@
     "replace": "Replace {{id}}",
     "remove": "Unlink {{id}}",
     "add": "Add a task",
-    "loading": "Loading…",
+    "loading": "Loading...",
     "warning": "{{count}} tasks in progress"
   },
   "dependencies": {

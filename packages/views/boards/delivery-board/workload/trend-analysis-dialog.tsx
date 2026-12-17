@@ -167,7 +167,7 @@ function TrendBody({ daily }: { daily: readonly DashboardWorkloadDailyPoint[] })
   }, [buckets]);
 
   return (
-    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+    <DialogContent className="max-h-[90%] overflow-y-auto sm:max-w-3xl">
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
           <Activity className="size-4 text-muted-foreground" aria-hidden="true" />
