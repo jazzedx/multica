@@ -304,6 +304,8 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
             </>
           ) : projectRows.length === 0 && workbench !== "dev" ? (
             <EmptyGuidance workbench={workbench} />
+          ) : workbench === "dev" && projectRows.length > 0 && sliceRows.length === 0 ? (
+            <SliceEmptyState />
           ) : workbench === "dev" ? (
             <DevWorkbench
               wsId={wsId ?? ""}
@@ -340,12 +342,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
               <div className="flex min-h-0 flex-1 flex-col gap-3 xl:flex-row">
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
                   {sliceRows.length === 0 ? (
-                    <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center text-body text-muted-foreground">
-                      <div>
-                        <p className="font-medium text-foreground">{COCKPIT_COPY.sliceEmptyTitle}</p>
-                        <p className="mt-1 text-caption">{COCKPIT_COPY.sliceEmptyHint}</p>
-                      </div>
-                    </div>
+                    <SliceEmptyState />
                   ) : (
                     <RequirementTable
                       requirements={sliceRows}
@@ -536,6 +533,17 @@ function EmptyGuidance({ workbench }: { workbench: WorkbenchId }) {
       <div className="max-w-lg">
         <p className="text-title-sm font-semibold text-foreground">{copy.title}</p>
         <p className="mt-2 text-body text-muted-foreground">{copy.hint}</p>
+      </div>
+    </div>
+  );
+}
+
+function SliceEmptyState() {
+  return (
+    <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center text-body text-muted-foreground">
+      <div>
+        <p className="font-medium text-foreground">{COCKPIT_COPY.sliceEmptyTitle}</p>
+        <p className="mt-1 text-caption">{COCKPIT_COPY.sliceEmptyHint}</p>
       </div>
     </div>
   );
