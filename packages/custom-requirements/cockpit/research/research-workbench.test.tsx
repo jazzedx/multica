@@ -952,6 +952,30 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     expect(created.content).not.toContain("访谈一.pdf");
     expect(created.content).not.toContain("现场照片.jpg");
   });
+
+  it("unifies drop and ask into one entry and keeps drafts when switching modes", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: { files: [new File(["a"], "访谈一.pdf", { type: "application/pdf" })] },
+    });
+    expect(screen.queryByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeNull();
+
+    const askTab = screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk });
+    fireEvent.click(askTab);
+    expect(askTab.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
+    const askPanel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
+    expect(within(askPanel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabDeliver }));
+    const restored = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    expect((within(restored).getByRole("textbox") as HTMLTextAreaElement).value).toBe("门店每周一补货。");
+    expect(within(restored).getByText("访谈一.pdf")).toBeTruthy();
+  });
 });
 
 describe("ResearchWorkbench output zone", () => {
@@ -1029,6 +1053,7 @@ describe("ResearchWorkbench assistant", () => {
     await waitForCatalog();
     fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
     await screen.findByRole("link", { name: "访谈.pdf" });
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
 
     const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
     fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel), {
@@ -1069,6 +1094,7 @@ describe("ResearchWorkbench assistant", () => {
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
     const card = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
     fireEvent.click(card.querySelector("button") as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
 
     const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
     fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel), {
@@ -1108,6 +1134,14 @@ describe("ResearchWorkbench review fixes", () => {
 
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.emptyDropCta }));
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
+    expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.emptyDropCta }));
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
+    expect(
+      screen.getByRole("button", { name: RESEARCH_COPY.composerTabDeliver }).getAttribute("aria-pressed"),
+    ).toBe("true");
   });
 
   it("keeps the conflict nav, filter and per-domain counts in sync", async () => {
@@ -1148,6 +1182,7 @@ describe("ResearchWorkbench review fixes", () => {
 
     const br = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
     fireEvent.click(br.querySelector("button") as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
     const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
     expect(panel.textContent).toContain(RESEARCH_COPY.copilotTarget("业务规则"));
 
@@ -1229,6 +1264,7 @@ describe("ResearchWorkbench visibility guardrails", () => {
   it("answers a global research question without a selection and traces it to the index doc", async () => {
     renderWorkbench();
     await waitForCatalog();
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
 
     const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
     expect(panel.textContent).toContain(RESEARCH_COPY.copilotGlobalTarget("00 项目知识索引"));
@@ -1264,6 +1300,7 @@ describe("ResearchWorkbench visibility guardrails", () => {
     mocks.catalog = fixture;
     renderWorkbench();
     await waitForCatalog();
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
 
     const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
     expect(panel.textContent).toContain(RESEARCH_COPY.copilotGlobalTarget("业务流程"));
