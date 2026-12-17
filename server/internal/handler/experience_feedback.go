@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/featureflags"
@@ -151,10 +153,30 @@ type ExperienceFeedbackSummaryResponse struct {
 	NeedsVerifyMine int64 `json:"needs_verify_for_reporter"`
 }
 
-func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin bool) (typeKey pgtype.Text, statusIn []string, reporterID pgtype.UUID, handlerID pgtype.UUID) {
+func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin bool) (typeKey pgtype.Text, sceneKey pgtype.Text, statusIn []string, reporterID pgtype.UUID, handlerID pgtype.UUID) {
 	q := r.URL.Query()
 	if tk := strings.TrimSpace(q.Get("type_key")); tk != "" {
 		typeKey = pgtype.Text{String: tk, Valid: true}
+	}
+	if sk := strings.TrimSpace(q.Get("scene_key")); sk != "" {
+		sceneKey = pgtype.Text{String: sk, Valid: true}
+	}
+	if rid := strings.TrimSpace(q.Get("reporter_user_id")); rid != "" {
+		if id, err := util.ParseUUID(rid); err == nil {
+			reporterID = id
+		}
+	}
+	if hid := strings.TrimSpace(q.Get("handler_id")); hid != "" {
+		if id, err := util.ParseUUID(hid); err == nil {
+			handlerID = id
+		}
+	}
+	if raw := strings.TrimSpace(q.Get("statuses")); raw != "" {
+		for _, part := range strings.Split(raw, ",") {
+			if s := strings.TrimSpace(part); s != "" {
+				statusIn = append(statusIn, s)
+			}
+		}
 	}
 	view := strings.TrimSpace(q.Get("view"))
 	switch view {
@@ -186,15 +208,24 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin b
 			statusIn = []string{"closed", "declined"}
 		}
 	}
-	return typeKey, statusIn, reporterID, handlerID
+	return typeKey, sceneKey, statusIn, reporterID, handlerID
 }
 
-func experienceFeedbackTitleIlike(r *http.Request) pgtype.Text {
+// experienceFeedbackSearchDirs reads the keyword search. `search_in` selects
+// the columns the keyword matches: title (default, the web behaviour), body, or
+// all. The web app never sends it; the CLI defaults to all when deduplicating.
+func experienceFeedbackSearch(r *http.Request) (pgtype.Text, string) {
 	raw := strings.TrimSpace(r.URL.Query().Get("q"))
-	if raw == "" {
-		return pgtype.Text{}
+	searchIn := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("search_in")))
+	switch searchIn {
+	case "title", "body", "all":
+	default:
+		searchIn = "title"
 	}
-	return pgtype.Text{String: "%" + escapeLike(raw) + "%", Valid: true}
+	if raw == "" {
+		return pgtype.Text{}, searchIn
+	}
+	return pgtype.Text{String: "%" + escapeLike(raw) + "%", Valid: true}, searchIn
 }
 
 // experienceFeedbackListSort reads the header-sort request. `sort` names the
@@ -300,7 +331,7 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	admin := isExperienceFeedbackAdmin(member.Role)
-	typeKey, statusIn, reporterID, handlerID := experienceFeedbackListFilters(r, viewerUserID, admin)
+	typeKey, sceneKey, statusIn, reporterID, handlerID := experienceFeedbackListFilters(r, viewerUserID, admin)
 	if statusIn == nil {
 		statusIn = []string{}
 	}
@@ -313,16 +344,18 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		pageSize = 20
 	}
 	offset := (page - 1) * pageSize
-	titleIlike := experienceFeedbackTitleIlike(r)
+	searchQuery, searchIn := experienceFeedbackSearch(r)
 	sortField, sortDir, workflowSort := experienceFeedbackListSort(r)
 
 	countParams := db.CountExperienceFeedbackParams{
 		WorkspaceID:    wsUUID,
 		TypeKey:        typeKey,
+		SceneKey:       sceneKey,
 		ReporterUserID: reporterID,
 		HandlerID:      handlerID,
 		StatusIn:       statusIn,
-		TitleIlike:     titleIlike,
+		SearchQuery:    searchQuery,
+		SearchIn:       searchIn,
 	}
 	total, err := h.Queries.CountExperienceFeedback(r.Context(), countParams)
 	if err != nil {
@@ -334,10 +367,12 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		rows, err = h.Queries.ListExperienceFeedbackWorkflowOrder(r.Context(), db.ListExperienceFeedbackWorkflowOrderParams{
 			WorkspaceID:    wsUUID,
 			TypeKey:        typeKey,
+			SceneKey:       sceneKey,
 			ReporterUserID: reporterID,
 			HandlerID:      handlerID,
 			StatusIn:       statusIn,
-			TitleIlike:     titleIlike,
+			SearchQuery:    searchQuery,
+			SearchIn:       searchIn,
 			PageLimit:      int32(pageSize),
 			PageOffset:     int32(offset),
 		})
@@ -345,10 +380,12 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		rows, err = h.Queries.ListExperienceFeedback(r.Context(), db.ListExperienceFeedbackParams{
 			WorkspaceID:    wsUUID,
 			TypeKey:        typeKey,
+			SceneKey:       sceneKey,
 			ReporterUserID: reporterID,
 			HandlerID:      handlerID,
 			StatusIn:       statusIn,
-			TitleIlike:     titleIlike,
+			SearchQuery:    searchQuery,
+			SearchIn:       searchIn,
 			SortField:      sortField,
 			SortDir:        sortDir,
 			PageLimit:      int32(pageSize),
@@ -443,15 +480,25 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 }
 
 type CreateExperienceFeedbackRequest struct {
-	TypeKey  string `json:"type_key"`
-	Title    string `json:"title"`
-	Body     string `json:"body"`
-	SceneKey string `json:"scene_key"`
+	TypeKey       string   `json:"type_key"`
+	Title         string   `json:"title"`
+	Body          string   `json:"body"`
+	SceneKey      string   `json:"scene_key"`
+	AttachmentIDs []string `json:"attachment_ids"`
 }
 
 func validExperienceFeedbackTypeKey(key string) bool {
 	_, ok := experienceFeedbackTypePrefix[key]
 	return ok
+}
+
+// ExperienceFeedbackCreateResponse returns the feedback in the same shape as
+// the detail endpoint, plus whether this response replayed an earlier create
+// (same Idempotency-Key) and the key it was attributed to.
+type ExperienceFeedbackCreateResponse struct {
+	ExperienceFeedbackDetailResponse
+	Replayed       bool   `json:"replayed"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
 func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Request) {
@@ -467,7 +514,11 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	userID, ok := requireUserID(w, r)
+	viewerUserID, ok := requireUserID(w, r)
+	if !ok {
+		return
+	}
+	actor, ok := h.resolveFeedbackActor(w, r, workspaceID)
 	if !ok {
 		return
 	}
@@ -484,6 +535,18 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusBadRequest, "invalid feedback fields")
 		return
 	}
+	attachmentIDs := make([]pgtype.UUID, 0, len(req.AttachmentIDs))
+	for _, raw := range req.AttachmentIDs {
+		id, ok := parseAttachmentID(raw)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "invalid attachment_ids")
+			return
+		}
+		attachmentIDs = append(attachmentIDs, id)
+	}
+
+	idempotencyKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	requestHash := experienceFeedbackRequestHash(req)
 
 	tx, err := h.TxStarter.Begin(r.Context())
 	if err != nil {
@@ -492,6 +555,63 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	}
 	defer tx.Rollback(r.Context())
 	qtx := h.Queries.WithTx(tx)
+
+	if idempotencyKey != "" {
+		if len(idempotencyKey) > 200 {
+			writeError(w, http.StatusBadRequest, "invalid Idempotency-Key")
+			return
+		}
+		if _, err := qtx.CreateExperienceFeedbackIdempotency(r.Context(), db.CreateExperienceFeedbackIdempotencyParams{
+			WorkspaceID:    wsUUID,
+			IdempotencyKey: idempotencyKey,
+			RequestHash:    requestHash,
+		}); err != nil {
+			if !errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusInternalServerError, "failed to create feedback")
+				return
+			}
+			// The key was already used: replay the original feedback for the
+			// same request, refuse a different one.
+			existing, err := qtx.GetExperienceFeedbackIdempotency(r.Context(), db.GetExperienceFeedbackIdempotencyParams{
+				WorkspaceID:    wsUUID,
+				IdempotencyKey: idempotencyKey,
+			})
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to create feedback")
+				return
+			}
+			if existing.RequestHash != requestHash {
+				writeError(w, http.StatusConflict, "idempotency key already used with a different request")
+				return
+			}
+			if !existing.FeedbackID.Valid {
+				writeError(w, http.StatusConflict, "request with this idempotency key is still in progress")
+				return
+			}
+			row, err := qtx.GetExperienceFeedbackByID(r.Context(), db.GetExperienceFeedbackByIDParams{
+				WorkspaceID: wsUUID,
+				ID:          existing.FeedbackID,
+			})
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to create feedback")
+				return
+			}
+			if err := tx.Commit(r.Context()); err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to create feedback")
+				return
+			}
+			detail, ok := h.experienceFeedbackDetailResponse(w, r, member, viewerUserID, row)
+			if !ok {
+				return
+			}
+			writeJSON(w, http.StatusOK, ExperienceFeedbackCreateResponse{
+				ExperienceFeedbackDetailResponse: detail,
+				Replayed:                         true,
+				IdempotencyKey:                   idempotencyKey,
+			})
+			return
+		}
+	}
 
 	num, err := qtx.IncrementExperienceFeedbackCounter(r.Context(), db.IncrementExperienceFeedbackCounterParams{
 		WorkspaceID: wsUUID,
@@ -503,38 +623,69 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 	created, err := qtx.CreateExperienceFeedback(r.Context(), db.CreateExperienceFeedbackParams{
-		WorkspaceID:    wsUUID,
-		TypeKey:        req.TypeKey,
-		Number:         num,
-		Title:          req.Title,
-		Body:           req.Body,
-		SceneKey:       req.SceneKey,
-		ReporterUserID: parseUUID(userID),
+		WorkspaceID:     wsUUID,
+		TypeKey:         req.TypeKey,
+		Number:          num,
+		Title:           req.Title,
+		Body:            req.Body,
+		SceneKey:        req.SceneKey,
+		ReporterUserID:  parseUUID(actor.ReporterID),
+		SubmittedByType: pgtype.Text{String: actor.Type, Valid: true},
+		SubmittedByID:   parseUUID(actor.ID),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create feedback")
 		return
 	}
+	for _, attachmentID := range attachmentIDs {
+		if _, err := qtx.BindAttachmentToFeedback(r.Context(), db.BindAttachmentToFeedbackParams{
+			ID:          attachmentID,
+			WorkspaceID: wsUUID,
+			FeedbackID:  created.ID,
+		}); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusBadRequest, "attachment not found")
+				return
+			}
+			writeError(w, http.StatusInternalServerError, "failed to create feedback")
+			return
+		}
+	}
 	if _, err := qtx.CreateExperienceFeedbackEvent(r.Context(), db.CreateExperienceFeedbackEventParams{
 		WorkspaceID: wsUUID,
 		FeedbackID:  created.ID,
 		Kind:        "system",
-		ActorType:   "member",
-		ActorID:     parseUUID(userID),
+		ActorType:   actor.Type,
+		ActorID:     parseUUID(actor.ID),
 		ToStatus:    pgtype.Text{String: "pending", Valid: true},
 		Payload:     []byte(`{"action":"created"}`),
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create feedback")
 		return
 	}
+	if idempotencyKey != "" {
+		if err := qtx.SetExperienceFeedbackIdempotencyFeedback(r.Context(), db.SetExperienceFeedbackIdempotencyFeedbackParams{
+			WorkspaceID:    wsUUID,
+			IdempotencyKey: idempotencyKey,
+			FeedbackID:     created.ID,
+		}); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to create feedback")
+			return
+		}
+	}
 	if err := tx.Commit(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create feedback")
 		return
 	}
 
-	item := h.enrichExperienceFeedbackItem(r, member, userID, created)
-	h.hydrateExperienceFeedbackNames(r, &item)
-	writeJSON(w, http.StatusCreated, item)
+	detail, ok := h.experienceFeedbackDetailResponse(w, r, member, viewerUserID, created)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusCreated, ExperienceFeedbackCreateResponse{
+		ExperienceFeedbackDetailResponse: detail,
+		IdempotencyKey:                   idempotencyKey,
+	})
 }
 
 func queryIntDefault(r *http.Request, key string, def int) int {

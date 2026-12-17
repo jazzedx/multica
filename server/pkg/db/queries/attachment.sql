@@ -378,3 +378,19 @@ WHERE workspace_id = sqlc.arg(workspace_id);
 SELECT * FROM attachment
 WHERE comment_id = $1 AND workspace_id = $2
 ORDER BY created_at ASC;
+
+
+-- name: ListFeedbackAttachments :many
+SELECT * FROM attachment
+WHERE workspace_id = $1 AND feedback_id = $2
+ORDER BY created_at ASC;
+
+-- name: BindAttachmentToFeedback :one
+UPDATE attachment
+SET feedback_id = $3
+WHERE id = $1 AND workspace_id = $2 AND feedback_id IS NULL
+RETURNING *;
+
+-- name: DeleteFeedbackAttachments :exec
+DELETE FROM attachment
+WHERE workspace_id = $1 AND feedback_id = $2;

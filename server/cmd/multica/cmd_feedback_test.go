@@ -1,0 +1,444 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/multica-ai/multica/server/internal/cli"
+)
+
+func newFeedbackListTestCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "list"}
+	cmd.Flags().String("q", "", "")
+	cmd.Flags().String("search-in", "all", "")
+	cmd.Flags().String("type", "", "")
+	cmd.Flags().String("scene", "", "")
+	cmd.Flags().StringSlice("status", nil, "")
+	cmd.Flags().String("reporter", "", "")
+	cmd.Flags().String("handler", "", "")
+	cmd.Flags().Int("page", 1, "")
+	cmd.Flags().Int("page-size", 20, "")
+	cmd.Flags().Bool("all", false, "")
+	cmd.Flags().String("output", "table", "")
+	return cmd
+}
+
+func newFeedbackSearchTestCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "search"}
+	cmd.Flags().String("type", "", "")
+	cmd.Flags().String("scene", "", "")
+	cmd.Flags().StringSlice("status", nil, "")
+	cmd.Flags().String("reporter", "", "")
+	cmd.Flags().String("handler", "", "")
+	cmd.Flags().String("output", "table", "")
+	return cmd
+}
+
+func newFeedbackCreateTestCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "create"}
+	cmd.Flags().String("type", "", "")
+	cmd.Flags().String("title", "", "")
+	cmd.Flags().String("body", "", "")
+	cmd.Flags().String("body-file", "", "")
+	cmd.Flags().String("scene", "", "")
+	cmd.Flags().StringArray("attach", nil, "")
+	cmd.Flags().String("idempotency-key", "", "")
+	cmd.Flags().String("output", "table", "")
+	return cmd
+}
+
+func newFeedbackEditTestCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "edit"}
+	cmd.Flags().String("title", "", "")
+	cmd.Flags().String("body", "", "")
+	cmd.Flags().String("body-file", "", "")
+	cmd.Flags().String("scene", "", "")
+	cmd.Flags().String("output", "table", "")
+	return cmd
+}
+
+func newFeedbackTransitionTestCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "transition"}
+	cmd.Flags().String("action", "", "")
+	cmd.Flags().String("to-status", "", "")
+	cmd.Flags().String("note", "", "")
+	cmd.Flags().String("handler-type", "", "")
+	cmd.Flags().String("handler-id", "", "")
+	cmd.Flags().String("issue", "", "")
+	cmd.Flags().String("output", "table", "")
+	return cmd
+}
+
+func feedbackTestItem(displayID string) map[string]any {
+	return map[string]any{
+		"id":         "00000000-0000-0000-0000-00000000000" + displayID[len(displayID)-1:],
+		"display_id": displayID,
+		"type_key":   "requirement",
+		"title":      "title of " + displayID,
+		"scene_key":  "feedback.hub",
+		"status":     "open",
+		"created_at": "2026-01-02T03:04:05Z",
+		"updated_at": "2026-01-02T03:04:05Z",
+		"reporter":   map[string]any{"type": "member", "id": "u-1", "name": "Dana"},
+		"handler":    nil,
+		"transitions": []any{
+			map[string]any{"to_status": "accepted", "action": "accept"},
+		},
+	}
+}
+
+func TestFeedbackSearchFindsMatchOnPageTwo(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/workspaces/ws-1/experience-feedback" {
+			t.Errorf("path = %q", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		q := r.URL.Query()
+		if q.Get("search_in") != "all" {
+			t.Errorf("search_in = %q, want all", q.Get("search_in"))
+		}
+		if q.Get("page_size") != "50" {
+			t.Errorf("page_size = %q, want 50", q.Get("page_size"))
+		}
+		if q.Get("q") != "共享智能体 运行时" {
+			t.Errorf("q = %q", q.Get("q"))
+		}
+		mu.Lock()
+		seen = append(seen, q.Get("page"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch q.Get("page") {
+		case "1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []any{feedbackTestItem("VERT-FEAT-1")}, "total": 2, "page": 1, "page_size": 50,
+			})
+		case "2":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []any{feedbackTestItem("VERT-FEAT-2")}, "total": 2, "page": 2, "page_size": 50,
+			})
+		default:
+			t.Errorf("unexpected page %q", q.Get("page"))
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	setCLITestServerEnv(t, srv.URL)
+
+	cmd := newFeedbackSearchTestCmd()
+	_ = cmd.Flags().Set("output", "json")
+	out, err := captureStdout(t, func() error { return runFeedbackSearch(cmd, []string{"共享智能体 运行时"}) })
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	var got struct {
+		Query    string           `json:"query"`
+		Total    int              `json:"total"`
+		Complete bool             `json:"complete"`
+		Items    []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("decode output %q: %v", out, err)
+	}
+	if !got.Complete {
+		t.Fatalf("complete = false, want true; output:\n%s", out)
+	}
+	if got.Total != 2 || len(got.Items) != 2 {
+		t.Fatalf("total=%d items=%d, want 2 and 2", got.Total, len(got.Items))
+	}
+	found := false
+	for _, it := range got.Items {
+		if it["display_id"] == "VERT-FEAT-2" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("page-2 item missing from result: %v", got.Items)
+	}
+	if len(seen) != 2 {
+		t.Fatalf("pages requested = %v, want 1 and 2", seen)
+	}
+}
+
+func TestFeedbackSearchFailsWhenLaterPageFails(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "1" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []any{feedbackTestItem("VERT-FEAT-1")}, "total": 2, "page": 1, "page_size": 50,
+			})
+			return
+		}
+		http.Error(w, `{"error":"boom"}`, http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	setCLITestServerEnv(t, srv.URL)
+
+	cmd := newFeedbackSearchTestCmd()
+	_ = cmd.Flags().Set("output", "json")
+	out, err := captureStdout(t, func() error { return runFeedbackSearch(cmd, []string{"shared runtime"}) })
+	if err == nil {
+		t.Fatalf("expected error when page 2 fails, got output:\n%s", out)
+	}
+	if cli.ExitCodeFor(err) == 0 {
+		t.Fatalf("exit code for %v = 0, want non-zero", err)
+	}
+	if !strings.Contains(err.Error(), "incomplete") {
+		t.Fatalf("error should say the result is incomplete: %v", err)
+	}
+	if strings.TrimSpace(out) != "" {
+		t.Fatalf("must not print a successful result on a failed page, got:\n%s", out)
+	}
+}
+
+func TestFeedbackSearchNotFoundExitCode(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	setCLITestServerEnv(t, srv.URL)
+
+	cmd := newFeedbackSearchTestCmd()
+	_, err := captureStdout(t, func() error { return runFeedbackSearch(cmd, []string{"anything"}) })
+	if err == nil {
+		t.Fatal("expected error on 404")
+	}
+	if code := cli.ExitCodeFor(err); code != cli.ExitNotFound {
+		t.Fatalf("exit code = %d, want %d (%v)", code, cli.ExitNotFound, err)
+	}
+}
+
+func TestFeedbackCreateSendsIdempotencyKeyBodyFileAttachmentAndReplays(t *testing.T) {
+	dir := t.TempDir()
+	bodyFile := filepath.Join(dir, "body.md")
+	if err := os.WriteFile(bodyFile, []byte("line one\nline two\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	attachFile := filepath.Join(dir, "shot.png")
+	if err := os.WriteFile(attachFile, []byte("png-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var uploadCalls, createCalls int
+	var gotHeader string
+	var gotBody map[string]any
+	replayed := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/upload-file":
+			mu.Lock()
+			uploadCalls++
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "att-1", "url": "https://files.example/att-1", "filename": "shot.png",
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/workspaces/ws-1/experience-feedback":
+			mu.Lock()
+			createCalls++
+			gotHeader = r.Header.Get("Idempotency-Key")
+			replayed = createCalls > 1
+			mu.Unlock()
+			if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+				t.Errorf("decode create body: %v", err)
+			}
+			status := http.StatusCreated
+			if createCalls > 1 {
+				status = http.StatusOK
+			}
+			w.WriteHeader(status)
+			item := feedbackTestItem("VERT-FEAT-12")
+			item["body"] = gotBody["body"]
+			item["events"] = []any{}
+			item["attachments"] = []any{}
+			item["replayed"] = replayed
+			item["idempotency_key"] = gotHeader
+			_ = json.NewEncoder(w).Encode(item)
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	setCLITestServerEnv(t, srv.URL)
+
+	run := func() map[string]any {
+		cmd := newFeedbackCreateTestCmd()
+		_ = cmd.Flags().Set("type", "requirement")
+		_ = cmd.Flags().Set("title", "共享智能体运行时")
+		_ = cmd.Flags().Set("body-file", bodyFile)
+		_ = cmd.Flags().Set("scene", "feedback.hub")
+		_ = cmd.Flags().Set("attach", attachFile)
+		_ = cmd.Flags().Set("idempotency-key", "key-123")
+		_ = cmd.Flags().Set("output", "json")
+		out, err := captureStdout(t, func() error { return runFeedbackCreate(cmd, nil) })
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+		var resp map[string]any
+		if err := json.Unmarshal([]byte(out), &resp); err != nil {
+			t.Fatalf("decode output %q: %v", out, err)
+		}
+		return resp
+	}
+
+	first := run()
+	if gotHeader != "key-123" {
+		t.Fatalf("Idempotency-Key header = %q, want key-123", gotHeader)
+	}
+	if uploadCalls != 1 {
+		t.Fatalf("upload calls = %d, want 1", uploadCalls)
+	}
+	if gotBody["type_key"] != "requirement" || gotBody["scene_key"] != "feedback.hub" {
+		t.Fatalf("create body = %v", gotBody)
+	}
+	if gotBody["title"] != "共享智能体运行时" {
+		t.Fatalf("title = %v", gotBody["title"])
+	}
+	if gotBody["body"] != "line one\nline two\n" {
+		t.Fatalf("body from --body-file = %q", gotBody["body"])
+	}
+	ids, _ := gotBody["attachment_ids"].([]any)
+	if len(ids) != 1 || ids[0] != "att-1" {
+		t.Fatalf("attachment_ids = %v, want [att-1]", gotBody["attachment_ids"])
+	}
+	if first["replayed"] != false {
+		t.Fatalf("first create replayed = %v, want false", first["replayed"])
+	}
+	if first["idempotency_key"] != "key-123" {
+		t.Fatalf("first create idempotency_key = %v", first["idempotency_key"])
+	}
+
+	second := run()
+	if second["replayed"] != true {
+		t.Fatalf("replay replayed = %v, want true", second["replayed"])
+	}
+	if createCalls != 2 {
+		t.Fatalf("create calls = %d, want 2", createCalls)
+	}
+}
+
+func TestFeedbackTransitionPostsActionAndToStatus(t *testing.T) {
+	var method, path string
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, path = r.Method, r.URL.Path
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		item := feedbackTestItem("VERT-FEAT-12")
+		item["status"] = "accepted"
+		item["transitions"] = []any{
+			map[string]any{"to_status": "in_progress", "action": "start"},
+		}
+		_ = json.NewEncoder(w).Encode(item)
+	}))
+	defer srv.Close()
+	setCLITestServerEnv(t, srv.URL)
+
+	cmd := newFeedbackTransitionTestCmd()
+	_ = cmd.Flags().Set("action", "accept")
+	_ = cmd.Flags().Set("to-status", "accepted")
+	_ = cmd.Flags().Set("note", "picked up")
+	out, err := captureStdout(t, func() error { return runFeedbackTransition(cmd, []string{"VERT-FEAT-12"}) })
+	if err != nil {
+		t.Fatalf("transition: %v", err)
+	}
+	if method != http.MethodPost || path != "/api/workspaces/ws-1/experience-feedback/VERT-FEAT-12/transitions" {
+		t.Fatalf("request = %s %s", method, path)
+	}
+	if body["action"] != "accept" || body["to_status"] != "accepted" || body["note"] != "picked up" {
+		t.Fatalf("transition body = %v", body)
+	}
+	if !strings.Contains(out, "accepted") || !strings.Contains(out, "start -> in_progress") {
+		t.Fatalf("output missing status/transitions:\n%s", out)
+	}
+}
+
+func TestFeedbackEditMergesFieldsFromPriorGet(t *testing.T) {
+	var putBody map[string]any
+	var putCalled bool
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/api/workspaces/ws-1/experience-feedback/VERT-FEAT-12" {
+			t.Errorf("path = %q", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			detail := feedbackTestItem("VERT-FEAT-12")
+			detail["title"] = "Original title"
+			detail["body"] = "original body text"
+			detail["events"] = []any{}
+			detail["attachments"] = []any{}
+			_ = json.NewEncoder(w).Encode(detail)
+		case http.MethodPut:
+			mu.Lock()
+			putCalled = true
+			mu.Unlock()
+			if err := json.NewDecoder(r.Body).Decode(&putBody); err != nil {
+				t.Errorf("decode put body: %v", err)
+			}
+			item := feedbackTestItem("VERT-FEAT-12")
+			item["title"] = putBody["title"]
+			_ = json.NewEncoder(w).Encode(item)
+		default:
+			t.Errorf("unexpected method %s", r.Method)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	setCLITestServerEnv(t, srv.URL)
+
+	cmd := newFeedbackEditTestCmd()
+	_ = cmd.Flags().Set("title", "New title")
+	_ = cmd.Flags().Set("output", "json")
+	if _, err := captureStdout(t, func() error { return runFeedbackEdit(cmd, []string{"VERT-FEAT-12"}) }); err != nil {
+		t.Fatalf("edit: %v", err)
+	}
+	if !putCalled {
+		t.Fatal("PUT was not called")
+	}
+	if putBody["title"] != "New title" {
+		t.Fatalf("title = %v, want New title", putBody["title"])
+	}
+	if putBody["body"] != "original body text" {
+		t.Fatalf("body = %v, want the preserved original", putBody["body"])
+	}
+	if putBody["scene_key"] != "feedback.hub" {
+		t.Fatalf("scene_key = %v, want the preserved scene", putBody["scene_key"])
+	}
+}
+
+func TestFeedbackEditWithoutChangesIsAnError(t *testing.T) {
+	cmd := newFeedbackEditTestCmd()
+	if _, err := captureStdout(t, func() error { return runFeedbackEdit(cmd, []string{"VERT-FEAT-12"}) }); err == nil {
+		t.Fatal("expected error when nothing is changed")
+	}
+}
+
+func TestFeedbackCreateRequiresFlags(t *testing.T) {
+	cmd := newFeedbackCreateTestCmd()
+	_ = cmd.Flags().Set("title", "only a title")
+	_, err := captureStdout(t, func() error { return runFeedbackCreate(cmd, nil) })
+	if err == nil || !strings.Contains(err.Error(), "--type is required") {
+		t.Fatalf("err = %v, want --type required", err)
+	}
+	if code := cli.ExitCodeFor(err); code != cli.ExitGeneric {
+		t.Fatalf("exit code = %d, want %d", code, cli.ExitGeneric)
+	}
+}

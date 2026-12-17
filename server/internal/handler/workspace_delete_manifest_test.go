@@ -74,6 +74,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"experience_feedback_comment":        workspaceDelete,
 	"experience_feedback_counter":        workspaceDelete,
 	"experience_feedback_event":          workspaceDelete,
+	"experience_feedback_idempotency":    workspaceDelete,
 	"dingtalk_group_route":               workspaceDelete,
 	"doc_sync_link":                      workspaceDelete,
 	"doc_sync_run":                       workspaceDelete,

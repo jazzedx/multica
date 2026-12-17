@@ -1,0 +1,375 @@
+package handler
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+const feedbackTestAgentID = "11111111-1111-4111-8111-111111111111"
+
+// withFeedbackTaskToken simulates what the auth middleware stamps for a mat_
+// task token whose run was triggered by originatorID. A nil originator models
+// a run no human triggered (system/webhook), which has no initiator.
+func withFeedbackTaskToken(req *http.Request, agentID string, originator *string) *http.Request {
+	req.Header.Set("X-Actor-Source", "task_token")
+	req.Header.Set("X-Agent-ID", agentID)
+	req.Header.Set("X-Task-ID", feedbackTestAgentID)
+	run := middleware.NewTaskRun(parseUUID(testUserID), parseUUID(testUserID), pgtype.UUID{}, pgtype.UUID{})
+	if originator != nil {
+		run.OriginatorID = parseUUID(*originator)
+	}
+	return req.WithContext(middleware.WithTaskRun(req.Context(), run))
+}
+
+func createFeedbackViaHandler(t *testing.T, title, body string) ExperienceFeedbackCreateResponse {
+	t.Helper()
+	req := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback", map[string]any{
+			"type_key":  "problem",
+			"title":     title,
+			"body":      body,
+			"scene_key": "feedback.hub",
+		}), testUserID),
+		"id", testWorkspaceID,
+	)
+	var created ExperienceFeedbackCreateResponse
+	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, req).Want(http.StatusCreated).JSON(&created)
+	return created
+}
+
+func TestExperienceFeedbackSearchMatchesBodyWhenAsked(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	needle := "zq-body-only-" + uuid.NewString()[:8]
+	created := createFeedbackViaHandler(t, "Unique title "+uuid.NewString()[:8], "details contain "+needle)
+
+	list := func(searchIn string) []ExperienceFeedbackListItem {
+		path := "/api/workspaces/" + testWorkspaceID + "/experience-feedback?q=" + needle
+		if searchIn != "" {
+			path += "&search_in=" + searchIn
+		}
+		req := withURLParams(
+			asUser(newRequest(http.MethodGet, path, nil), testUserID),
+			"id", testWorkspaceID,
+		)
+		var out struct {
+			Items []ExperienceFeedbackListItem `json:"items"`
+			Total int64                        `json:"total"`
+		}
+		testutil.Call(t, testHandler.ListExperienceFeedback, req).Want(http.StatusOK).JSON(&out)
+		return out.Items
+	}
+
+	// Default keeps the web behaviour: title only.
+	if items := list(""); len(items) != 0 {
+		t.Fatalf("default title search returned %d items, want 0", len(items))
+	}
+	if items := list("title"); len(items) != 0 {
+		t.Fatalf("title search returned %d items, want 0", len(items))
+	}
+	items := list("all")
+	if len(items) != 1 || items[0].DisplayID != created.DisplayID {
+		t.Fatalf("search_in=all items = %+v, want only %s", items, created.DisplayID)
+	}
+	if items := list("body"); len(items) != 1 || items[0].DisplayID != created.DisplayID {
+		t.Fatalf("search_in=body items = %+v, want only %s", items, created.DisplayID)
+	}
+}
+
+func TestExperienceFeedbackSearchHonoursFiltersAndPaging(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	needle := "zq-filter-" + uuid.NewString()[:8]
+	first := createFeedbackViaHandler(t, "Filter one "+needle, "")
+	second := createFeedbackViaHandler(t, "Filter two "+needle, "")
+
+	path := "/api/workspaces/" + testWorkspaceID + "/experience-feedback?q=" + needle +
+		"&scene_key=feedback.hub&statuses=pending&page=2&page_size=1"
+	req := withURLParams(asUser(newRequest(http.MethodGet, path, nil), testUserID), "id", testWorkspaceID)
+	var out struct {
+		Items []ExperienceFeedbackListItem `json:"items"`
+		Total int64                        `json:"total"`
+	}
+	testutil.Call(t, testHandler.ListExperienceFeedback, req).Want(http.StatusOK).JSON(&out)
+	if out.Total != 2 || len(out.Items) != 1 {
+		t.Fatalf("page 2 total=%d items=%d, want 2 and 1", out.Total, len(out.Items))
+	}
+	if out.Items[0].DisplayID != first.DisplayID && out.Items[0].DisplayID != second.DisplayID {
+		t.Fatalf("page 2 item = %s, want one of the two fixture feedbacks", out.Items[0].DisplayID)
+	}
+}
+
+func TestExperienceFeedbackAgentCreateUsesTokenOriginator(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	agentID := createHandlerTestAgent(t, "feedback-delegated-agent", nil)
+
+	req := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback", map[string]any{
+			"type_key":  "requirement",
+			"title":     "Delegated feedback " + uuid.NewString()[:8],
+			"body":      "submitted by an agent",
+			"scene_key": "feedback.hub",
+		}), testUserID),
+		"id", testWorkspaceID,
+	)
+	req = withFeedbackTaskToken(req, agentID, &testUserID)
+	var resp ExperienceFeedbackCreateResponse
+	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, req).Want(http.StatusCreated).JSON(&resp)
+	if resp.Reporter.Type != "member" || resp.Reporter.ID != testUserID {
+		t.Fatalf("reporter = %+v, want the originator member %s", resp.Reporter, testUserID)
+	}
+	if resp.SubmittedBy == nil || resp.SubmittedBy.Type != "agent" || resp.SubmittedBy.ID != agentID {
+		t.Fatalf("submitted_by = %+v, want the acting agent %s", resp.SubmittedBy, agentID)
+	}
+	if len(resp.Events) == 0 || resp.Events[0].ActorType != "agent" || resp.Events[0].ActorID != agentID {
+		t.Fatalf("events = %+v, want the create event attributed to the agent", resp.Events)
+	}
+}
+
+func TestExperienceFeedbackAgentWriteRefusedWithoutInitiator(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	agentID := createHandlerTestAgent(t, "feedback-delegated-agent", nil)
+
+	countBefore := experienceFeedbackCount(t)
+	stranger := uuid.NewString()
+
+	cases := []struct {
+		name       string
+		originator *string
+		want       int
+	}{
+		// No initiator in the token: refused with the explicit error code.
+		{"no originator", nil, http.StatusForbidden},
+		// The role cap already refuses a run whose initiator is not in the
+		// workspace, which surfaces as the same not-found as any non-member.
+		{"originator not a member", &stranger, http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := withURLParams(
+				asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback", map[string]any{
+					"type_key":  "problem",
+					"title":     "Should not be created " + uuid.NewString()[:8],
+					"body":      "",
+					"scene_key": "feedback.hub",
+				}), testUserID),
+				"id", testWorkspaceID,
+			)
+			req = withFeedbackTaskToken(req, agentID, tc.originator)
+			testutil.Call(t, testHandler.CreateExperienceFeedbackItem, req).Want(tc.want)
+		})
+	}
+	if got := experienceFeedbackCount(t); got != countBefore {
+		t.Fatalf("refused creates changed feedback count from %d to %d", countBefore, got)
+	}
+}
+
+func experienceFeedbackCount(t *testing.T) int64 {
+	t.Helper()
+	var total int64
+	if err := testPool.QueryRow(context.Background(),
+		`SELECT count(*) FROM experience_feedback WHERE workspace_id = $1`, testWorkspaceID,
+	).Scan(&total); err != nil {
+		t.Fatalf("count feedback: %v", err)
+	}
+	return total
+}
+
+func TestExperienceFeedbackCreateIdempotencyReplayAndConflict(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	key := "idem-" + uuid.NewString()
+	payload := map[string]any{
+		"type_key":  "problem",
+		"title":     "Idempotent feedback " + uuid.NewString()[:8],
+		"body":      "created once",
+		"scene_key": "feedback.hub",
+	}
+	post := func(body map[string]any) *http.Request {
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback", body), testUserID),
+			"id", testWorkspaceID,
+		)
+		req.Header.Set("Idempotency-Key", key)
+		return req
+	}
+
+	var first ExperienceFeedbackCreateResponse
+	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, post(payload)).Want(http.StatusCreated).JSON(&first)
+	if first.Replayed || first.IdempotencyKey != key {
+		t.Fatalf("first response replayed=%v key=%q, want new with key", first.Replayed, first.IdempotencyKey)
+	}
+
+	var replay ExperienceFeedbackCreateResponse
+	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, post(payload)).Want(http.StatusOK).JSON(&replay)
+	if !replay.Replayed || replay.ID != first.ID || replay.DisplayID != first.DisplayID {
+		t.Fatalf("replay = %+v, want replayed original %s", replay, first.DisplayID)
+	}
+
+	changed := map[string]any{
+		"type_key":  "problem",
+		"title":     "Different title " + uuid.NewString()[:8],
+		"body":      "created once",
+		"scene_key": "feedback.hub",
+	}
+	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, post(changed)).Want(http.StatusConflict)
+}
+
+func TestExperienceFeedbackAgentCommentAndTransitionAreAttributed(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	agentID := createHandlerTestAgent(t, "feedback-delegated-agent", nil)
+	created := createFeedbackViaHandler(t, "Talk to agent "+uuid.NewString()[:8], "")
+
+	commentReq := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/comments", map[string]any{
+			"content": "agent comment",
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	commentReq = withFeedbackTaskToken(commentReq, agentID, &testUserID)
+	var comment ExperienceFeedbackCommentView
+	testutil.Call(t, testHandler.CreateExperienceFeedbackComment, commentReq).Want(http.StatusCreated).JSON(&comment)
+	if comment.AuthorType != "agent" || comment.AuthorID != agentID {
+		t.Fatalf("comment author = %s/%s, want agent/%s", comment.AuthorType, comment.AuthorID, agentID)
+	}
+
+	transitionReq := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+			"action": "accept",
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	transitionReq = withFeedbackTaskToken(transitionReq, agentID, &testUserID)
+	var moved ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, transitionReq).Want(http.StatusOK).JSON(&moved)
+	if moved.Status != "accepted" {
+		t.Fatalf("status = %s, want accepted", moved.Status)
+	}
+
+	detailReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	var detail ExperienceFeedbackDetailResponse
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, detailReq).Want(http.StatusOK).JSON(&detail)
+	sawAgentTransition := false
+	for _, ev := range detail.Events {
+		if ev.Kind == "status_change" && ev.ActorType == "agent" && ev.ActorID == agentID {
+			sawAgentTransition = true
+		}
+	}
+	if !sawAgentTransition {
+		t.Fatalf("events = %+v, want a status change attributed to the agent", detail.Events)
+	}
+}
+
+func TestExperienceFeedbackAttachmentBinding(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createFeedbackViaHandler(t, "Attachment feedback "+uuid.NewString()[:8], "")
+
+	attachmentID := uuid.NewString()
+	if _, err := testHandler.Queries.CreateAttachment(context.Background(), db.CreateAttachmentParams{
+		ID:           parseUUID(attachmentID),
+		WorkspaceID:  parseUUID(testWorkspaceID),
+		UploaderType: "member",
+		UploaderID:   parseUUID(testUserID),
+		Filename:     "evidence.txt",
+		Url:          "/api/attachments/" + attachmentID + "/download",
+		ContentType:  "text/plain",
+		SizeBytes:    7,
+	}); err != nil {
+		t.Fatalf("create attachment fixture: %v", err)
+	}
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM attachment WHERE id = $1`, attachmentID)
+	})
+
+	bindReq := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/attachments", map[string]any{
+			"attachment_id": attachmentID,
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	var bound ExperienceFeedbackAttachmentView
+	testutil.Call(t, testHandler.AddExperienceFeedbackAttachment, bindReq).Want(http.StatusCreated).JSON(&bound)
+	if bound.ID != attachmentID || bound.Filename != "evidence.txt" {
+		t.Fatalf("bound attachment = %+v", bound)
+	}
+
+	// Binding the same attachment again is refused: it already belongs to a feedback.
+	bindAgain := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/attachments", map[string]any{
+			"attachment_id": attachmentID,
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.AddExperienceFeedbackAttachment, bindAgain).Want(http.StatusBadRequest)
+
+	detailReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	var detail ExperienceFeedbackDetailResponse
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, detailReq).Want(http.StatusOK).JSON(&detail)
+	if len(detail.Attachments) != 1 || detail.Attachments[0].ID != attachmentID {
+		t.Fatalf("detail attachments = %+v, want the bound attachment", detail.Attachments)
+	}
+}
+
+func TestExperienceFeedbackTypesListsScenes(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	req := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/types", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	var out struct {
+		Types  []ExperienceFeedbackTypeView  `json:"types"`
+		Scenes []ExperienceFeedbackSceneView `json:"scenes"`
+	}
+	testutil.Call(t, testHandler.GetExperienceFeedbackTypes, req).Want(http.StatusOK).JSON(&out)
+	if len(out.Types) != 3 || len(out.Scenes) == 0 {
+		t.Fatalf("types=%d scenes=%d, want 3 types and a scene list", len(out.Types), len(out.Scenes))
+	}
+	found := false
+	for _, s := range out.Scenes {
+		if s.Key == "feedback.hub" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("scenes missing feedback.hub: %+v", out.Scenes)
+	}
+}
+
+func TestRequireFeedbackWriterRejectsExternalMachineActors(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		want   int
+	}{
+		{"human", "", http.StatusOK},
+		{"task token", "task_token", http.StatusOK},
+		{"mcp", "mcp", http.StatusForbidden},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback", nil)
+			if tc.source != "" {
+				req.Header.Set("X-Actor-Source", tc.source)
+			}
+			rec := httptest.NewRecorder()
+			RequireFeedbackWriter(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			})).ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
+}

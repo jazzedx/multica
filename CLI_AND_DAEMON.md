@@ -1510,6 +1510,44 @@ multica doc folder move <folder-id> --parent <folder-id>|root [--visibility work
 
 A workspace doc holds at most 65,536 characters (Unicode code points) across `doc create`, `doc update`, `doc edit`, and `doc restore`; longer writes are rejected with HTTP 413 (`field_too_long`). A longer doc saved before this limit can still be edited and shortened (not made longer), and bypasses live co-editing until it is under the limit.
 
+## Multica feedback
+
+Read and act on experience feedback items (problems, optimizations, requirements) in the current workspace:
+
+```bash
+# Read
+multica feedback list [--q <kw>] [--search-in title|body|all] [--type <type_key>] [--scene <scene_key>] \
+  [--status <status>[,<status>...]] [--reporter <user-id>] [--handler <user-id>] \
+  [--page 1] [--page-size 20] [--all] [--output table|json]
+multica feedback search "<query>" [same filters] [--output table|json]   # always search_in=all, walks every page
+multica feedback get <ref>                                               # VERT-FEAT-12 or uuid
+multica feedback types                                                  # type_key and scene_key values
+
+# Write
+multica feedback create --type <type_key> --title "<title>" --scene <scene_key> \
+  [--body "<text>" | --body-file ./body.md] [--attach ./shot.png] [--idempotency-key <key>] [--output table|json]
+multica feedback edit <ref> [--title "<title>"] [--body "<text>" | --body-file ./body.md] [--scene <scene_key>]
+multica feedback comment <ref> (--content "<text>" | --content-file ./reply.md)
+multica feedback comments <ref>
+multica feedback attach <ref> <file>...
+multica feedback transition <ref> --action <action> [--to-status <status>] [--note "<text>"] \
+  [--handler-type member|agent --handler-id <id>] [--issue <issue-id-or-identifier>]
+```
+
+`feedback search` returns `{"query":...,"total":N,"complete":true,"items":[...]}` with `--output json`; `feedback list` returns the raw page `{"items":[...],"total":N,"page":P,"page_size":S}`. `feedback create` returns the created (or replayed) item together with `"idempotency_key"` and `"replayed":true|false`.
+
+To avoid duplicates, search first and create only when the search is complete and empty; retry a network failure with the same idempotency key:
+
+```bash
+multica feedback search "共享智能体 运行时" --output json
+# only if this succeeds with "complete":true and "items":[]
+multica feedback create --type requirement --title "共享智能体运行时" \
+  --body-file ./body.md --scene feedback.hub --idempotency-key K --output json
+# on a network failure, retry with the SAME --idempotency-key K
+```
+
+`feedback search` fails (non-zero exit) if any page request fails: an error means the result is incomplete, never "no match" — do not create on it. Feedback commands keep the tiered exit codes: `2` network, `3` HTTP 401/403, `4` HTTP 404 (unknown ref), `5` HTTP 400/422 (invalid request), `1` other/generic errors such as a missing required flag.
+
 ## Multica MCP (stdio bridge)
 
 Expose your Multica workspace as a local stdio Model Context Protocol (MCP) server for external coding agents and MCP clients without configuring OAuth or a separate static token:

@@ -329,6 +329,7 @@ type Attachment struct {
 	SourceContextID pgtype.UUID        `json:"source_context_id"`
 	Width           pgtype.Int4        `json:"width"`
 	Height          pgtype.Int4        `json:"height"`
+	FeedbackID      pgtype.UUID        `json:"feedback_id"`
 }
 
 type Autopilot struct {
@@ -1145,20 +1146,22 @@ type EntitlementLimitOverage struct {
 }
 
 type ExperienceFeedback struct {
-	ID             pgtype.UUID        `json:"id"`
-	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
-	TypeKey        string             `json:"type_key"`
-	Number         int32              `json:"number"`
-	Title          string             `json:"title"`
-	Body           string             `json:"body"`
-	SceneKey       string             `json:"scene_key"`
-	Status         string             `json:"status"`
-	ReporterUserID pgtype.UUID        `json:"reporter_user_id"`
-	HandlerType    pgtype.Text        `json:"handler_type"`
-	HandlerID      pgtype.UUID        `json:"handler_id"`
-	LinkedIssueID  pgtype.UUID        `json:"linked_issue_id"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	TypeKey         string             `json:"type_key"`
+	Number          int32              `json:"number"`
+	Title           string             `json:"title"`
+	Body            string             `json:"body"`
+	SceneKey        string             `json:"scene_key"`
+	Status          string             `json:"status"`
+	ReporterUserID  pgtype.UUID        `json:"reporter_user_id"`
+	HandlerType     pgtype.Text        `json:"handler_type"`
+	HandlerID       pgtype.UUID        `json:"handler_id"`
+	LinkedIssueID   pgtype.UUID        `json:"linked_issue_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	SubmittedByType pgtype.Text        `json:"submitted_by_type"`
+	SubmittedByID   pgtype.UUID        `json:"submitted_by_id"`
 }
 
 type ExperienceFeedbackComment struct {
@@ -1190,6 +1193,14 @@ type ExperienceFeedbackEvent struct {
 	ToStatus    pgtype.Text        `json:"to_status"`
 	Payload     []byte             `json:"payload"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type ExperienceFeedbackIdempotency struct {
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	RequestHash    string             `json:"request_hash"`
+	FeedbackID     pgtype.UUID        `json:"feedback_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
 type Feedback struct {
