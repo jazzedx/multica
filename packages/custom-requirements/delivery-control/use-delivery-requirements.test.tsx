@@ -8,7 +8,10 @@ import type { Issue, IssueWorkflow, Label } from "@multica/core/types";
 
 const mocks = vi.hoisted(() => ({
   labels: [] as Label[],
+  properties: [] as import("@multica/core/types").IssueProperty[],
   listIssues: vi.fn(),
+  listComments: vi.fn(),
+  commentsByIssue: {} as Record<string, { content: string; created_at: string }[]>,
   progressRows: [] as { parent_issue_id: string; total: number; done: number }[],
   statuses: [] as { key: string; name: string }[],
   workflows: [] as IssueWorkflow[],
@@ -37,9 +40,17 @@ vi.mock("@multica/core/labels/queries", () => ({
   }),
 }));
 
+vi.mock("@multica/core/properties", () => ({
+  propertyListOptions: () => ({
+    queryKey: ["properties", "ws-1"],
+    queryFn: () => Promise.resolve(mocks.properties),
+  }),
+}));
+
 vi.mock("@multica/core/api", () => ({
   api: {
     listIssues: (...args: unknown[]) => mocks.listIssues(...args),
+    listComments: (issueId: string) => mocks.listComments(issueId),
     getChildIssueProgress: () =>
       Promise.resolve({ progress: mocks.progressRows }),
     listIssueStatuses: () =>
@@ -94,7 +105,13 @@ beforeEach(() => {
   mocks.progressRows = [];
   mocks.statuses = [];
   mocks.workflows = [];
+  mocks.properties = [];
+  mocks.commentsByIssue = {};
   mocks.listIssues.mockReset();
+  mocks.listComments.mockReset();
+  mocks.listComments.mockImplementation((issueId: string) =>
+    Promise.resolve(mocks.commentsByIssue[issueId] ?? []),
+  );
 });
 
 afterEach(() => {
@@ -129,36 +146,48 @@ describe("useDeliveryRequirements", () => {
       sort_direction: "desc",
     });
     expect(result.current.isError).toBe(false);
-    expect(result.current.requirements).toEqual([
-      {
-        id: "REQ-0241",
-        issueId: "issue-1",
-        title: "跨端消息已读同步",
-        group: "human",
-        statusKey: "backlog",
-        status: "backlog",
-        priority: "必达",
-        specStatus: "missing",
-        openQuestions: 0,
-        slices: { done: 0, total: 0 },
-        todos: [],
-        href: "/acme/requirements/collab/issue-1",
-      },
-      {
-        id: "REQ-0235",
-        issueId: "issue-2",
-        title: "需求池字段与看板筛选对齐",
-        group: "ai",
-        statusKey: "station_1",
-        status: "需求调研",
-        priority: "期望",
-        specStatus: "missing",
-        openQuestions: 0,
-        slices: { done: 0, total: 0 },
-        todos: [],
-        href: "/acme/requirements/collab/issue-2",
-      },
-    ]);
+    expect(result.current.requirements).toHaveLength(2);
+    expect(result.current.requirements[0]).toMatchObject({
+      id: "REQ-0241",
+      issueId: "issue-1",
+      title: "跨端消息已读同步",
+      group: "human",
+      statusKey: "backlog",
+      status: "backlog",
+      priority: "必达",
+      specStatus: "missing",
+      openQuestions: 0,
+      slices: { done: 0, total: 0 },
+      todos: [],
+      href: "/acme/requirements/collab/issue-1",
+      projectId: null,
+      requirementType: "标准",
+      startPhase: "调研",
+      lifecycle: "candidate",
+      lifecycleLabel: "候选",
+      progressDenominator: 5,
+      origin: "pool",
+      workbenchSlices: ["research", "docs"],
+    });
+    expect(result.current.requirements[1]).toMatchObject({
+      id: "REQ-0235",
+      issueId: "issue-2",
+      title: "需求池字段与看板筛选对齐",
+      group: "ai",
+      statusKey: "station_1",
+      status: "需求调研",
+      priority: "期望",
+      specStatus: "missing",
+      openQuestions: 0,
+      slices: { done: 0, total: 0 },
+      todos: [],
+      href: "/acme/requirements/collab/issue-2",
+      lifecycle: "candidate",
+      workbenchSlices: ["research", "docs"],
+    });
+    expect(result.current.slices.research.map((row) => row.id)).toEqual(["REQ-0241", "REQ-0235"]);
+    expect(result.current.slices.docs.map((row) => row.id)).toEqual(["REQ-0241", "REQ-0235"]);
+    expect(result.current.slices.dev).toEqual([]);
   });
 
   it("projects spec status, questions, slices and collab gate todos onto requirement rows", async () => {
@@ -267,6 +296,10 @@ describe("useDeliveryRequirements", () => {
       sort_direction: "desc",
     });
     expect(result.current.requirements[0]).toMatchObject({ id: "REQ-1", projectId: "p1" });
+    expect(result.current.slices.research.map((row) => row.id)).toEqual(["REQ-1"]);
+    expect(result.current.slices.docs.map((row) => row.id)).toEqual(["REQ-1"]);
+    expect(result.current.slices.dev).toEqual([]);
+    expect(mocks.listComments).not.toHaveBeenCalled();
   });
 
   it("does not query issues while no project is selected", async () => {
@@ -274,6 +307,130 @@ describe("useDeliveryRequirements", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(mocks.listIssues).not.toHaveBeenCalled();
     expect(result.current.requirements).toEqual([]);
+    expect(result.current.slices).toEqual({ research: [], docs: [], dev: [] });
     expect(result.current.isError).toBe(false);
+  });
+
+  it("projects a lightweight direct input into the dev slice and skips front stages", async () => {
+    mocks.properties = [
+      {
+        id: "prop-type",
+        name: "需求类型",
+        type: "select",
+        config: {
+          options: [
+            { id: "opt-standard", name: "标准", color: "#0" },
+            { id: "opt-light", name: "轻量", color: "#0" },
+          ],
+        },
+      },
+      {
+        id: "prop-phase",
+        name: "起始阶段",
+        type: "select",
+        config: {
+          options: [
+            { id: "opt-research", name: "调研", color: "#0" },
+            { id: "opt-analysis", name: "分析", color: "#0" },
+            { id: "opt-dev", name: "研发", color: "#0" },
+          ],
+        },
+      },
+    ] as import("@multica/core/types").IssueProperty[];
+    mocks.listIssues.mockResolvedValue({
+      issues: [
+        issue({
+          id: "issue-9",
+          identifier: "REQ-9",
+          project_id: "proj-1",
+          status: "station_6",
+          status_category: "started",
+          status_name: "需求拆分",
+          description: "## 来源追溯\n\n- 来源：内部\n- 工程师直接输入：alice",
+          properties: { "prop-type": "opt-light", "prop-phase": "opt-dev" },
+        }),
+      ],
+      total: 1,
+    });
+
+    const { result } = renderHook(() => useDeliveryRequirements("proj-1"), { wrapper });
+    await waitFor(() => expect(result.current.requirements).toHaveLength(1));
+    expect(result.current.requirements[0]).toMatchObject({
+      requirementType: "轻量",
+      startPhase: "研发",
+      lifecycle: "in_dev",
+      lifecycleLabel: "研发中",
+      progressDenominator: 3,
+      origin: "direct_input",
+      workbenchSlices: ["dev"],
+    });
+    expect(
+      result.current.requirements[0]?.lifecycleStages?.slice(0, 2).map((stage) => stage.displayNote),
+    ).toEqual(["不适用", "不适用"]);
+    expect(result.current.slices.dev.map((row) => row.id)).toEqual(["REQ-9"]);
+    expect(result.current.slices.docs).toEqual([]);
+    expect(result.current.slices.research).toEqual([]);
+    expect(mocks.listComments).not.toHaveBeenCalled();
+  });
+
+  it("moves a G5-approved standard requirement into the dev slice once its artifacts are registered", async () => {
+    mocks.listIssues.mockResolvedValue({
+      issues: [
+        issue({
+          id: "issue-5",
+          identifier: "REQ-5",
+          project_id: "proj-1",
+          status: "gate_5",
+        }),
+      ],
+      total: 1,
+    });
+    mocks.commentsByIssue = {
+      "issue-5": [
+        { content: "<!-- pipeline:gate gate=gate_5 -->", created_at: "2026-12-16T00:00:00Z" },
+        {
+          content: "<!-- pipeline:artifact stage=station_3 kind=prd -->\nPRD：[导出](mention://doc/doc-prd)",
+          created_at: "2026-12-16T00:01:00Z",
+        },
+        {
+          content: "<!-- pipeline:artifact stage=station_4 kind=ued -->\nUED：[交互](mention://doc/doc-ued)",
+          created_at: "2026-12-16T00:02:00Z",
+        },
+        {
+          content: "<!-- pipeline:artifact stage=station_5 kind=contract -->\n契约：[API](mention://doc/doc-contract)",
+          created_at: "2026-12-16T00:03:00Z",
+        },
+      ],
+    };
+
+    const { result } = renderHook(() => useDeliveryRequirements("proj-1"), { wrapper });
+    await waitFor(() => expect(result.current.requirements[0]?.lifecycle).toBe("ready_for_dev"));
+    expect(result.current.requirements[0]).toMatchObject({
+      lifecycleLabel: "可研发",
+      origin: "analysis_passed",
+      workbenchSlices: ["dev"],
+    });
+    expect(result.current.slices.dev.map((row) => row.id)).toEqual(["REQ-5"]);
+    expect(mocks.listComments).toHaveBeenCalledWith("issue-5");
+  });
+
+  it("keeps a standard requirement dragged into a dev column in analysis without G5 evidence", async () => {
+    mocks.listIssues.mockResolvedValue({
+      issues: [
+        issue({
+          id: "issue-7",
+          identifier: "REQ-7",
+          project_id: "proj-1",
+          status: "station_7",
+        }),
+      ],
+      total: 1,
+    });
+    mocks.commentsByIssue = { "issue-7": [] };
+
+    const { result } = renderHook(() => useDeliveryRequirements("proj-1"), { wrapper });
+    await waitFor(() => expect(result.current.requirements[0]?.lifecycle).toBe("analyzing"));
+    expect(result.current.slices.dev).toEqual([]);
+    expect(result.current.slices.docs.map((row) => row.id)).toEqual(["REQ-7"]);
   });
 });

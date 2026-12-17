@@ -1,0 +1,228 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import type { Issue, IssueProperty } from "@multica/core/types";
+import {
+  analysisArtifactsComplete,
+  analysisGateProblems,
+  gateArtifactProblems,
+  nextAnalysisGate,
+  prdApprovalProblems,
+  progressDenominator,
+  progressStages,
+  requirementLifecycle,
+  requirementOriginOf,
+  requirementSlicesOf,
+  requirementStages,
+} from "./lifecycle";
+import {
+  normalizeDirectInput,
+  parseSourceTrace,
+  requirementMetaFromIssue,
+  requirementPropertyValues,
+  resolveRequirementProperties,
+  sourceTraceSection,
+  withSourceTrace,
+} from "./model";
+
+const base = { requirementType: "标准" as const, startPhase: "调研" as const };
+
+describe("requirement lifecycle (derived seven states)", () => {
+  it("maps candidate, analyzing, ready, dev, released, archived and cancelled states", () => {
+    expect(requirementLifecycle({ ...base, statusKey: "backlog" }).state).toBe("candidate");
+    expect(requirementLifecycle({ ...base, statusKey: "station_1" }).state).toBe("candidate");
+    expect(requirementLifecycle({ ...base, statusKey: "station_3" }).state).toBe("analyzing");
+    expect(requirementLifecycle({ ...base, statusKey: "gate_5", approvedGates: ["gate_5"], artifacts: [] }).state).toBe(
+      "analyzing",
+    );
+    expect(
+      requirementLifecycle({
+        ...base,
+        statusKey: "gate_5",
+        approvedGates: ["gate_5"],
+        artifacts: [
+          { kind: "prd" },
+          { kind: "ued" },
+          { kind: "contract" },
+        ],
+      }).state,
+    ).toBe("ready_for_dev");
+    expect(requirementLifecycle({ ...base, statusKey: "station_6", approvedGates: ["gate_5"] }).state).toBe("in_dev");
+    expect(requirementLifecycle({ ...base, statusKey: "released" }).state).toBe("released");
+    expect(requirementLifecycle({ ...base, statusKey: "archived" }).state).toBe("retro_done");
+    expect(requirementLifecycle({ ...base, statusKey: "cancelled" }).state).toBe("terminated");
+  });
+
+  it("does not treat a dragged dev status as released when gate_5 has no evidence", () => {
+    const view = requirementLifecycle({
+      ...base,
+      statusKey: "station_7",
+      approvedGates: [],
+    });
+    expect(view.state).toBe("analyzing");
+    expect(view.label).toBe("分析中");
+  });
+
+  it("keeps blocking orthogonal to the lifecycle state", () => {
+    const view = requirementLifecycle({ ...base, statusKey: "blocked", status: "阻塞" });
+    expect(view.state).toBe("candidate");
+    expect(view.blocked).toBe(true);
+  });
+
+  it("marks lightweight front stages as not applicable and excludes them from the denominator", () => {
+    const stages = requirementStages("轻量", "研发");
+    expect(stages.map((stage) => stage.applicable)).toEqual([false, false, true, true, true]);
+    expect(stages[0]?.displayNote).toBe("不适用");
+    expect(progressDenominator("轻量", "研发")).toBe(3);
+    expect(progressStages("轻量", "研发")).toEqual(["development", "release", "retro"]);
+    expect(progressDenominator("标准", "调研")).toBe(5);
+  });
+
+  it("places lightweight requirements directly in dev, never in docs/research slices", () => {
+    const lifecycle = requirementLifecycle({
+      statusKey: "station_6",
+      requirementType: "轻量",
+      startPhase: "研发",
+    });
+    expect(lifecycle.state).toBe("in_dev");
+    expect(
+      requirementSlicesOf({
+        requirementType: "轻量",
+        lifecycle,
+        sourceTrace: parseSourceTrace("## 来源追溯\n\n- 来源：内部\n- 工程师直接输入：alice"),
+      }),
+    ).toEqual(["dev"]);
+  });
+
+  it("slices standard requirements into research+docs while candidate, docs while analyzing, dev after G5", () => {
+    const candidate = requirementLifecycle({ ...base, statusKey: "backlog" });
+    const analyzing = requirementLifecycle({ ...base, statusKey: "station_2" });
+    const ready = requirementLifecycle({
+      ...base,
+      statusKey: "gate_5",
+      approvedGates: ["gate_5"],
+      artifacts: [{ kind: "prd" }, { kind: "ued" }, { kind: "contract" }],
+    });
+    expect(requirementSlicesOf({ requirementType: "标准", lifecycle: candidate })).toEqual([
+      "research",
+      "docs",
+    ]);
+    expect(requirementSlicesOf({ requirementType: "标准", lifecycle: analyzing })).toEqual(["docs"]);
+    expect(requirementSlicesOf({ requirementType: "标准", lifecycle: ready })).toEqual(["dev"]);
+    expect(requirementOriginOf({ requirementType: "标准", lifecycle: ready })).toBe("analysis_passed");
+  });
+});
+
+describe("G2–G5 release rules", () => {
+  it("requires gates in G2→G5 order", () => {
+    expect(analysisGateProblems("gate_2", [])).toEqual([]);
+    expect(analysisGateProblems("gate_3", ["gate_2"])).toEqual([]);
+    expect(analysisGateProblems("gate_4", ["gate_2"])).toEqual([
+      "必须先通过 G3 PRD 确认（gate_3）",
+    ]);
+    expect(nextAnalysisGate(["gate_2", "gate_3"])).toBe("gate_4");
+    expect(nextAnalysisGate(["gate_2", "gate_3", "gate_4", "gate_5"])).toBeNull();
+  });
+
+  it("rejects a PRD whose rules lack acceptance criteria or has no rules", () => {
+    expect(prdApprovalProblems("")).toEqual(["PRD 还没有 REQ 规则条目"]);
+    const prd = `### REQ-001 导出报表
+
+**验收标准**：
+- 给出导出结果与筛选条件一致
+
+### REQ-002 权限校验
+`;
+    expect(prdApprovalProblems(prd)).toEqual(["REQ-002 缺少可验证验收标准"]);
+  });
+
+  it("checks registered artifacts per gate and 4A reference on G5", () => {
+    const artifacts = [{ kind: "prd" }, { kind: "ued" }];
+    expect(gateArtifactProblems("gate_3", artifacts)).toEqual([]);
+    expect(gateArtifactProblems("gate_4", artifacts)).toEqual([]);
+    expect(gateArtifactProblems("gate_5", artifacts)).toContain("G5 需要已登记的契约/数据模型/ADR 文档");
+    expect(gateArtifactProblems("gate_5", [...artifacts, { kind: "contract" }])).toEqual([]);
+    expect(
+      gateArtifactProblems("gate_5", [...artifacts, { kind: "contract" }], { architectureChanged: true }),
+    ).toEqual(["涉架构变更的 G5 需要引用或更新 4A 架构章节"]);
+    expect(analysisArtifactsComplete([...artifacts, { kind: "adr" }])).toBe(true);
+  });
+});
+
+describe("source trace and requirement properties", () => {
+  it("writes and parses the fixed ## 来源追溯 section without replacing other sections", () => {
+    const description = withSourceTrace("背景说明", {
+      source: "客户",
+      materials: ["MAT-001", "MAT-002"],
+      knowledge: ["BP-001", "OQ-003"],
+      stageDocs: ["PRD - MULT-1"],
+      feedback: "客户访谈 12/16",
+    });
+    expect(description).toContain("背景说明");
+    expect(description).toContain(sourceTraceSection({ source: "客户", materials: ["MAT-001"] }));
+    const parsed = parseSourceTrace(description);
+    expect(parsed.present).toBe(true);
+    expect(parsed.source).toBe("客户");
+    expect(parsed.materials).toEqual(["MAT-001", "MAT-002"]);
+    expect(parsed.knowledge).toEqual(["BP-001", "OQ-003"]);
+    expect(parsed.stageDocs).toEqual(["PRD - MULT-1"]);
+    expect(parsed.feedback).toBe("客户访谈 12/16");
+    expect(parseSourceTrace("没有小节").present).toBe(false);
+  });
+
+  it("normalizes engineer direct input to 内部 with default 轻量 and 研发", () => {
+    const input = normalizeDirectInput({ title: "修复导出", description: "用户反馈导出失败", operatorName: "alice" });
+    expect(input.requirementType).toBe("轻量");
+    expect(input.startPhase).toBe("研发");
+    expect(input.source).toBe("内部");
+    expect(input.description).toContain("用户反馈导出失败");
+    const parsed = parseSourceTrace(input.description);
+    expect(parsed.source).toBe("内部");
+    expect(parsed.directInputBy).toBe("alice");
+  });
+
+  it("resolves 需求类型 / 起始阶段 values and defaults from the property catalog", () => {
+    const definitions: IssueProperty[] = [
+      {
+        id: "prop-type",
+        name: "需求类型",
+        type: "select",
+        config: {
+          options: [
+            { id: "opt-standard", name: "标准", color: "#0" },
+            { id: "opt-light", name: "轻量", color: "#0" },
+          ],
+        },
+      },
+      {
+        id: "prop-phase",
+        name: "起始阶段",
+        type: "select",
+        config: {
+          options: [
+            { id: "opt-research", name: "调研", color: "#0" },
+            { id: "opt-analysis", name: "分析", color: "#0" },
+            { id: "opt-dev", name: "研发", color: "#0" },
+          ],
+        },
+      },
+    ] as IssueProperty[];
+    const issue = { properties: { "prop-type": "opt-light" } } as unknown as Pick<Issue, "properties">;
+    expect(requirementMetaFromIssue(issue, definitions)).toEqual({
+      requirementType: "轻量",
+      startPhase: "研发",
+      hasRequirementTypeValue: true,
+      hasStartPhaseValue: false,
+    });
+    expect(requirementMetaFromIssue({ properties: {} } as Pick<Issue, "properties">, definitions)).toEqual({
+      requirementType: "标准",
+      startPhase: "调研",
+      hasRequirementTypeValue: false,
+      hasStartPhaseValue: false,
+    });
+    const ids = resolveRequirementProperties(definitions, "内部");
+    expect(requirementPropertyValues(ids, "", { requirementType: "轻量" })).toMatchObject({
+      "prop-type": "opt-light",
+      "prop-phase": "opt-dev",
+    });
+  });
+});

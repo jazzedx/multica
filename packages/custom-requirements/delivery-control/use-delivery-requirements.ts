@@ -1,33 +1,54 @@
 "use client";
 
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueStatusListOptions } from "@multica/core/issue-statuses";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows";
 import { childIssueProgressOptions } from "@multica/core/issues";
 import { labelListOptions } from "@multica/core/labels/queries";
+import { propertyListOptions } from "@multica/core/properties";
 import { useRequiredWorkspaceSlug, paths } from "@multica/core/paths";
 import { findCollabWorkflow, gateKeysOf } from "../collab";
-import { REQUIREMENT_LABEL_NAME } from "../model";
+import { readRootMarkers } from "../dispatch/markers";
+import {
+  requirementLifecycle,
+  requirementOriginOf,
+  requirementSlicesOf,
+  statusNeedsGateEvidence,
+  type RequirementWorkbenchSlice,
+} from "../lifecycle";
+import { REQUIREMENT_LABEL_NAME, parseSourceTrace, requirementMetaFromIssue } from "../model";
 import { requirementFromIssue, type Requirement } from "./model";
 
 export const deliveryRequirementKeys = {
   all: (wsId: string) => ["custom-requirements", "delivery-requirements", wsId] as const,
   list: (wsId: string, labelId: string, projectId: string | null = null) =>
     [...deliveryRequirementKeys.all(wsId), projectId ?? "all", labelId] as const,
+  evidence: (wsId: string, issueId: string) =>
+    [...deliveryRequirementKeys.all(wsId), "evidence", issueId] as const,
 };
+
+export interface DeliveryRequirementSlices {
+  research: readonly Requirement[];
+  docs: readonly Requirement[];
+  dev: readonly Requirement[];
+}
+
+const EMPTY_SLICES: DeliveryRequirementSlices = { research: [], docs: [], dev: [] };
 
 /**
  * Requirements are issues carrying the seeded `需求` label. Passing a
  * `projectId` scopes the projection to that project and issues the list
  * query with `project_id`; `null` disables the query (no selected project).
  * Omitting the argument keeps the workspace-wide projection the legacy
- * delivery console still consumes.
+ * delivery console still consumes. Each row carries the MULT-92 derived
+ * lifecycle, workbench slices and source trace.
  */
 export function useDeliveryRequirements(projectId?: string | null): {
   requirements: readonly Requirement[];
+  slices: DeliveryRequirementSlices;
   isLoading: boolean;
   isError: boolean;
   refresh: () => void;
@@ -37,6 +58,7 @@ export function useDeliveryRequirements(projectId?: string | null): {
   const wsId = useWorkspaceId();
   const slug = useRequiredWorkspaceSlug();
   const labels = useQuery(labelListOptions(wsId));
+  const properties = useQuery(propertyListOptions(wsId));
   const requirementLabel = useMemo(
     () => labels.data?.find((label) => label.name.trim() === REQUIREMENT_LABEL_NAME),
     [labels.data],
@@ -76,35 +98,114 @@ export function useDeliveryRequirements(projectId?: string | null): {
     [statuses.data],
   );
 
-  const requirements = useMemo(
+  const evidenceIssues = useMemo(() => {
+    if (!scopeProjectId || !issues.data || !properties.data) return [];
+    return issues.data.issues.filter(
+      (issue) =>
+        issue.project_id === scopeProjectId &&
+        statusNeedsGateEvidence(issue.status) &&
+        requirementMetaFromIssue(issue, properties.data).requirementType === "标准",
+    );
+  }, [issues.data, scopeProjectId, properties.data]);
+
+  const evidenceQueries = useQueries({
+    queries: evidenceIssues.map((issue) => ({
+      queryKey: deliveryRequirementKeys.evidence(wsId, issue.id),
+      queryFn: () => api.listComments(issue.id),
+      staleTime: 30_000,
+      refetchOnWindowFocus: true,
+    })),
+  });
+
+  // Gate and artifact evidence lives in the root issue's timeline, the same
+  // markers the server reads, so a dragged status column cannot pass G5.
+  const markersByIssue = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof readRootMarkers>>();
+    evidenceIssues.forEach((issue, index) => {
+      const comments = evidenceQueries[index]?.data;
+      if (comments) map.set(issue.id, readRootMarkers(comments));
+    });
+    return map;
+  }, [evidenceIssues, evidenceQueries]);
+
+  const requirements = useMemo<Requirement[]>(
     () =>
       (issues.data?.issues ?? [])
         .filter((issue) => !scopeProjectId || issue.project_id === scopeProjectId)
         .map((issue) => {
           const workflow = workflows.data ? findCollabWorkflow(workflows.data, issue.project_id) : null;
           const gateKeys = workflow ? gateKeysOf(workflow, statusNames) : undefined;
+          const base = requirementFromIssue(issue, {
+            slices: progress.data?.get(issue.id),
+            statusNames,
+            gateKeys,
+          });
+          const meta = requirementMetaFromIssue(issue, properties.data ?? []);
+          const sourceTrace = parseSourceTrace(issue.description);
+          const markers = markersByIssue.get(issue.id);
+          const lifecycle = requirementLifecycle({
+            statusKey: issue.status,
+            status: base.status,
+            group: base.group,
+            requirementType: meta.requirementType,
+            startPhase: meta.startPhase,
+            approvedGates: markers?.approvedGates,
+            artifacts: markers?.artifacts,
+          });
+          const sliceInput = {
+            requirementType: meta.requirementType,
+            lifecycle,
+            sourceTrace,
+          };
           return {
-            ...requirementFromIssue(issue, {
-              slices: progress.data?.get(issue.id),
-              statusNames,
-              gateKeys,
-            }),
+            ...base,
+            projectId: issue.project_id,
+            requirementType: meta.requirementType,
+            startPhase: meta.startPhase,
+            lifecycle: lifecycle.state,
+            lifecycleLabel: lifecycle.label,
+            lifecycleStage: lifecycle.stage,
+            lifecycleStages: lifecycle.stages,
+            blocked: lifecycle.blocked,
+            progressDenominator: lifecycle.progressDenominator,
+            origin: requirementOriginOf(sliceInput),
+            workbenchSlices: requirementSlicesOf(sliceInput),
+            sourceTrace,
             href: paths.workspace(slug).requirementWorkbench(issue.id),
           };
         }),
-    [issues.data, scopeProjectId, slug, workflows.data, statusNames, progress.data],
+    [
+      issues.data,
+      scopeProjectId,
+      markersByIssue,
+      properties.data,
+      slug,
+      workflows.data,
+      statusNames,
+      progress.data,
+    ],
   );
+
+  const slices = useMemo<DeliveryRequirementSlices>(() => {
+    if (requirements.length === 0) return EMPTY_SLICES;
+    const bySlice = (slice: RequirementWorkbenchSlice) =>
+      requirements.filter((row) => row.workbenchSlices?.includes(slice));
+    return { research: bySlice("research"), docs: bySlice("docs"), dev: bySlice("dev") };
+  }, [requirements]);
 
   return {
     requirements,
+    slices,
     isLoading: labels.isLoading || (enabled && issues.isLoading),
     isError: labels.isError || (enabled && issues.isError),
     refresh: () => {
       void labels.refetch();
+      void properties.refetch();
       void issues.refetch();
       void statuses.refetch();
       void workflows.refetch();
       void progress.refetch();
+      for (const query of evidenceQueries) void query.refetch();
     },
   };
 }

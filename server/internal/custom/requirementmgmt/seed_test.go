@@ -149,11 +149,11 @@ func (f *fakeStore) ListDocs(_ context.Context, _ pgtype.UUID) ([]db.ListDocsRow
 	out := []db.ListDocsRow{}
 	for _, d := range f.docs {
 		out = append(out, db.ListDocsRow{
-			ID:          d.ID,
-			WorkspaceID: d.WorkspaceID,
-			FolderID:    d.FolderID,
-			Title:       d.Title,
-			Revision:    d.Revision,
+			ID:           d.ID,
+			WorkspaceID:  d.WorkspaceID,
+			FolderID:     d.FolderID,
+			Title:        d.Title,
+			Revision:     d.Revision,
 			VersionCount: d.VersionCount,
 		})
 	}
@@ -283,7 +283,10 @@ func TestEnsureSeedsEveryDefaultOnAnEmptyWorkspace(t *testing.T) {
 		t.Fatalf("doc tree lock taken %d times, want 1", f.locks)
 	}
 
-	wantProperties := map[string]string{"类型": "select", "来源": "select", "目标版本": "text"}
+	wantProperties := map[string]string{
+		"类型": "select", "来源": "select", "目标版本": "text",
+		RequirementTypePropertyName: "select", StartPhasePropertyName: "select",
+	}
 	if len(f.properties) != len(wantProperties) {
 		t.Fatalf("seeded %d properties, want %d", len(f.properties), len(wantProperties))
 	}

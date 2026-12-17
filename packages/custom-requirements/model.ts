@@ -19,9 +19,27 @@ export const RESEARCH_FOLDER_TITLE = "调研";
 export const TYPE_PROPERTY_NAME = "类型";
 export const SOURCE_PROPERTY_NAME = "来源";
 export const TARGET_VERSION_PROPERTY_NAME = "目标版本";
+export const REQUIREMENT_TYPE_PROPERTY_NAME = "需求类型";
+export const START_PHASE_PROPERTY_NAME = "起始阶段";
 export const REQUIREMENT_TYPE_OPTION_NAME = "需求";
 /** A requirement waits in the backlog until it is planned. */
 export const POOL_STATUS = "backlog";
+
+/** MULT-92: the requirement kind, persisted on the seeded 需求类型 property. */
+export const REQUIREMENT_TYPES = ["标准", "轻量"] as const;
+export type RequirementType = (typeof REQUIREMENT_TYPES)[number];
+export const DEFAULT_REQUIREMENT_TYPE: RequirementType = "标准";
+
+/** MULT-92: where a requirement enters the five stages; 轻量 always starts at 研发 by default. */
+export const REQUIREMENT_START_PHASES = ["调研", "分析", "研发"] as const;
+export type RequirementStartPhase = (typeof REQUIREMENT_START_PHASES)[number];
+export const DEFAULT_START_PHASE: Readonly<Record<RequirementType, RequirementStartPhase>> = {
+  标准: "调研",
+  轻量: "研发",
+};
+
+/** MULT-92: the fixed heading a requirement body keeps its provenance under. */
+export const SOURCE_TRACE_HEADING = "## 来源追溯";
 
 /**
  * The nine-station workflow `server/internal/custom/stationflow` seeds
@@ -141,13 +159,153 @@ ${issue}
 `;
 }
 
+export interface RequirementSourceTraceInput {
+  source?: RequirementSource;
+  /** Material docs (`MAT-NNN` / mention links). */
+  materials?: readonly string[];
+  /** Knowledge entries (`BP/BR/TM/RL/PN/OQ-NNN`). */
+  knowledge?: readonly string[];
+  /** Registered stage docs (PRD/UED/4A/contract). */
+  stageDocs?: readonly string[];
+  /** External feedback, free text or link. */
+  feedback?: string;
+  /** Who entered the requirement directly in the dev workbench. */
+  directInputBy?: string;
+  note?: string;
+}
+
+function traceValue(values: readonly string[] | undefined): string | null {
+  const cleaned = (values ?? []).map((value) => value.trim()).filter(Boolean);
+  return cleaned.length > 0 ? cleaned.join("、") : null;
+}
+
+/**
+ * The fixed `## 来源追溯` section (MULT-92). Provenance is a Markdown
+ * convention, not a metadata table: material/knowledge IDs and doc links are
+ * written as stable IDs or mention links.
+ */
+export function sourceTraceSection(input: RequirementSourceTraceInput): string {
+  const lines = [SOURCE_TRACE_HEADING, "", `- 来源：${input.source ?? "内部"}`];
+  const materials = traceValue(input.materials);
+  const knowledge = traceValue(input.knowledge);
+  const stageDocs = traceValue(input.stageDocs);
+  if (materials) lines.push(`- 素材：${materials}`);
+  if (knowledge) lines.push(`- 知识条目：${knowledge}`);
+  if (stageDocs) lines.push(`- 阶段文档：${stageDocs}`);
+  if (input.feedback?.trim()) lines.push(`- 外部反馈：${input.feedback.trim()}`);
+  if (input.directInputBy?.trim()) {
+    lines.push(`- 工程师直接输入：${input.directInputBy.trim()}`);
+  }
+  if (input.note?.trim()) lines.push(`- 备注：${input.note.trim()}`);
+  return lines.join("\n");
+}
+
+/** Splices the source-trace section into a requirement body, replacing an old one. */
+export function withSourceTrace(
+  description: string | null | undefined,
+  input: RequirementSourceTraceInput,
+): string {
+  const body = (description ?? "").replace(/\r\n?/g, "\n").trim();
+  const lines = body.split("\n");
+  const start = lines.findIndex((line) => line.trim() === SOURCE_TRACE_HEADING);
+  let withoutTrace = body;
+  if (start >= 0) {
+    let end = lines.length;
+    for (let index = start + 1; index < lines.length; index += 1) {
+      if (/^##\s/.test(lines[index]!.trim())) {
+        end = index;
+        break;
+      }
+    }
+    withoutTrace = [...lines.slice(0, start), ...lines.slice(end)].join("\n").trim();
+  }
+  const section = sourceTraceSection(input);
+  return withoutTrace ? `${withoutTrace}\n\n${section}` : section;
+}
+
+export interface RequirementSourceTrace {
+  present: boolean;
+  source: string | null;
+  materials: string[];
+  knowledge: string[];
+  stageDocs: string[];
+  feedback: string | null;
+  directInputBy: string | null;
+  note: string | null;
+}
+
+function splitTraceList(value: string): string[] {
+  return value
+    .split(/[、,，]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+/** Reads the `## 来源追溯` section; an absent section reports `present: false`. */
+export function parseSourceTrace(description: string | null | undefined): RequirementSourceTrace {
+  const trace: RequirementSourceTrace = {
+    present: false,
+    source: null,
+    materials: [],
+    knowledge: [],
+    stageDocs: [],
+    feedback: null,
+    directInputBy: null,
+    note: null,
+  };
+  const text = (description ?? "").replace(/\r\n?/g, "\n");
+  let inSection = false;
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trim();
+    if (!inSection) {
+      if (line === SOURCE_TRACE_HEADING) {
+        inSection = true;
+        trace.present = true;
+      }
+      continue;
+    }
+    if (/^#{1,2}\s/.test(line) && line !== SOURCE_TRACE_HEADING) break;
+    const match = /^[-*]\s*([^：:]+)[：:]\s*(.*)$/.exec(line);
+    if (!match) continue;
+    const key = (match[1] ?? "").trim();
+    const value = (match[2] ?? "").trim();
+    if (!value) continue;
+    switch (key) {
+      case "来源":
+        trace.source = value;
+        break;
+      case "素材":
+        trace.materials = splitTraceList(value);
+        break;
+      case "知识条目":
+        trace.knowledge = splitTraceList(value);
+        break;
+      case "阶段文档":
+        trace.stageDocs = splitTraceList(value);
+        break;
+      case "外部反馈":
+        trace.feedback = value;
+        break;
+      case "工程师直接输入":
+        trace.directInputBy = value;
+        break;
+      case "备注":
+        trace.note = value;
+        break;
+    }
+  }
+  return trace;
+}
+
 export function requirementDescription(
   draft: RequirementDraft,
   prdTitle: string,
   prdDocId: string,
+  trace?: RequirementSourceTraceInput,
 ): string {
   const lines = [`PRD：${docMention(prdTitle, prdDocId)}`, `来源：${draft.source}`];
   if (draft.targetVersion.trim()) lines.push(`目标版本：${draft.targetVersion.trim()}`);
+  if (trace) return `${lines.join("\n")}\n\n${sourceTraceSection({ source: draft.source, ...trace })}`;
   return lines.join("\n");
 }
 
@@ -174,10 +332,27 @@ export interface RequirementPropertyIds {
   sourcePropertyId?: string;
   sourceOptionId?: string;
   targetVersionPropertyId?: string;
+  requirementTypePropertyId?: string;
+  requirementTypeOptionIds?: Partial<Record<RequirementType, string>>;
+  startPhasePropertyId?: string;
+  startPhaseOptionIds?: Partial<Record<RequirementStartPhase, string>>;
 }
 
 function optionIdOf(definition: IssueProperty | undefined, optionName: string): string | undefined {
   return definition?.config?.options?.find((option) => option.name === optionName)?.id;
+}
+
+function optionIdsOf<T extends string>(
+  definition: IssueProperty | undefined,
+  names: readonly T[],
+): Partial<Record<T, string>> | undefined {
+  if (!definition) return undefined;
+  const ids: Partial<Record<T, string>> = {};
+  for (const name of names) {
+    const id = optionIdOf(definition, name);
+    if (id) ids[name] = id;
+  }
+  return Object.keys(ids).length > 0 ? ids : undefined;
 }
 
 /** Ids of the seeded property definitions and the options a requirement uses. */
@@ -188,19 +363,35 @@ export function resolveRequirementProperties(
   const type = definitions.find((d) => d.name === TYPE_PROPERTY_NAME);
   const sourceDefinition = definitions.find((d) => d.name === SOURCE_PROPERTY_NAME);
   const version = definitions.find((d) => d.name === TARGET_VERSION_PROPERTY_NAME);
+  const requirementType = definitions.find((d) => d.name === REQUIREMENT_TYPE_PROPERTY_NAME);
+  const startPhase = definitions.find((d) => d.name === START_PHASE_PROPERTY_NAME);
   return {
     typePropertyId: type?.id,
     typeOptionId: optionIdOf(type, REQUIREMENT_TYPE_OPTION_NAME),
     sourcePropertyId: sourceDefinition?.id,
     sourceOptionId: optionIdOf(sourceDefinition, source),
     targetVersionPropertyId: version?.id,
+    requirementTypePropertyId: requirementType?.id,
+    requirementTypeOptionIds: optionIdsOf(requirementType, REQUIREMENT_TYPES),
+    startPhasePropertyId: startPhase?.id,
+    startPhaseOptionIds: optionIdsOf(startPhase, REQUIREMENT_START_PHASES),
   };
 }
 
-/** Property values for the issue create, omitting what the workspace lacks. */
+export interface RequirementPropertyValueOptions {
+  requirementType?: RequirementType;
+  startPhase?: RequirementStartPhase;
+}
+
+/**
+ * Property values for the issue create, omitting what the workspace lacks.
+ * `需求类型` defaults to 标准; `起始阶段` defaults to the requirement type's
+ * start (轻量 → 研发, 标准 → 调研).
+ */
 export function requirementPropertyValues(
   ids: RequirementPropertyIds,
   targetVersion: string,
+  options: RequirementPropertyValueOptions = {},
 ): IssuePropertyValues {
   const values: IssuePropertyValues = {};
   if (ids.typePropertyId && ids.typeOptionId) values[ids.typePropertyId] = ids.typeOptionId;
@@ -208,7 +399,99 @@ export function requirementPropertyValues(
   if (ids.targetVersionPropertyId && targetVersion.trim()) {
     values[ids.targetVersionPropertyId] = targetVersion.trim();
   }
+  const requirementType = options.requirementType ?? DEFAULT_REQUIREMENT_TYPE;
+  const typeOption = ids.requirementTypeOptionIds?.[requirementType];
+  if (ids.requirementTypePropertyId && typeOption) {
+    values[ids.requirementTypePropertyId] = typeOption;
+  }
+  const startPhase = options.startPhase ?? DEFAULT_START_PHASE[requirementType];
+  const phaseOption = ids.startPhaseOptionIds?.[startPhase];
+  if (ids.startPhasePropertyId && phaseOption) {
+    values[ids.startPhasePropertyId] = phaseOption;
+  }
   return values;
+}
+
+export interface RequirementMeta {
+  requirementType: RequirementType;
+  startPhase: RequirementStartPhase;
+  /** Whether the issue already carries a stored 需求类型 value. */
+  hasRequirementTypeValue: boolean;
+  /** Whether the issue already carries a stored 起始阶段 value. */
+  hasStartPhaseValue: boolean;
+}
+
+function selectOptionName(
+  definition: IssueProperty | undefined,
+  value: unknown,
+  allowed: readonly string[],
+): string | null {
+  if (!definition || typeof value !== "string") return null;
+  const option = definition.config?.options?.find(
+    (candidate) => candidate.id === value || candidate.name === value,
+  );
+  const name = option?.name ?? value;
+  return allowed.includes(name) ? name : null;
+}
+
+/**
+ * Reads `需求类型` / `起始阶段` off an issue's property bag. Missing or
+ * unrecognised values fall back to the MULT-92 defaults (标准, and 标准→调研 /
+ * 轻量→研发) so an unbackfilled row still derives a sensible lifecycle.
+ */
+export function requirementMetaFromIssue(
+  issue: Pick<Issue, "properties">,
+  definitions: readonly IssueProperty[],
+): RequirementMeta {
+  const typeDefinition = definitions.find((d) => d.name === REQUIREMENT_TYPE_PROPERTY_NAME);
+  const phaseDefinition = definitions.find((d) => d.name === START_PHASE_PROPERTY_NAME);
+  const rawType = typeDefinition ? issue.properties?.[typeDefinition.id] : undefined;
+  const rawPhase = phaseDefinition ? issue.properties?.[phaseDefinition.id] : undefined;
+  const storedType = selectOptionName(typeDefinition, rawType, REQUIREMENT_TYPES);
+  const storedPhase = selectOptionName(phaseDefinition, rawPhase, REQUIREMENT_START_PHASES);
+  const requirementType = (storedType as RequirementType | null) ?? DEFAULT_REQUIREMENT_TYPE;
+  const startPhase =
+    (storedPhase as RequirementStartPhase | null) ?? DEFAULT_START_PHASE[requirementType];
+  return {
+    requirementType,
+    startPhase,
+    hasRequirementTypeValue: storedType !== null,
+    hasStartPhaseValue: storedPhase !== null,
+  };
+}
+
+/** Direct input from the dev workbench: 内部 + a source-trace section naming the inputter. */
+export interface DirectInputDraft {
+  title: string;
+  description?: string;
+  requirementType?: RequirementType;
+  startPhase?: RequirementStartPhase;
+  targetVersion?: string;
+  operatorName?: string;
+}
+
+export interface NormalizedDirectInput {
+  requirementType: RequirementType;
+  startPhase: RequirementStartPhase;
+  source: RequirementSource;
+  description: string;
+}
+
+export function normalizeDirectInput(draft: DirectInputDraft): NormalizedDirectInput {
+  const requirementType = draft.requirementType ?? "轻量";
+  const startPhase = draft.startPhase ?? DEFAULT_START_PHASE[requirementType];
+  const body = draft.description?.trim();
+  const trace = sourceTraceSection({
+    source: "内部",
+    directInputBy: draft.operatorName?.trim() || "工程师直接输入",
+    ...(draft.targetVersion?.trim() ? { note: `目标版本：${draft.targetVersion.trim()}` } : {}),
+  });
+  return {
+    requirementType,
+    startPhase,
+    source: "内部",
+    description: body ? `${body}\n\n${trace}` : trace,
+  };
 }
 
 export interface SubIssueCoverage {
