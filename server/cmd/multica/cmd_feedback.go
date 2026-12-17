@@ -406,31 +406,40 @@ func fetchFeedbackPage(ctx context.Context, client *cli.APIClient, basePath stri
 // return a partial result. Any failure, inconsistency or repeated id means
 // the caller cannot conclude "no match" and must not create a duplicate.
 func collectFeedbackSearchItems(ctx context.Context, client *cli.APIClient, basePath string, params url.Values, pageSize int) ([]map[string]any, int, error) {
+	return collectFeedbackPages(ctx, client, basePath, params, 1, pageSize, "search feedback", `; do not treat this as "no match"`)
+}
+
+// collectFeedbackPages walks every page from startPage and refuses to return a
+// partial result. total must stay stable across pages, ids must not repeat,
+// the rows must not exceed total, and an empty page before total is reached is
+// an error. Any failure leaves the result incomplete instead of silently
+// shrinking it.
+func collectFeedbackPages(ctx context.Context, client *cli.APIClient, basePath string, params url.Values, startPage, pageSize int, op, hint string) ([]map[string]any, int, error) {
 	items := make([]map[string]any, 0)
 	seen := make(map[string]struct{})
 	total := -1
-	for page := 1; ; page++ {
-		if page > 1000 {
-			return nil, 0, fmt.Errorf("search feedback: stopped after 1000 pages; the result is incomplete — do not treat it as %q", "no match")
+	for page := startPage; ; page++ {
+		if page > startPage+1000 {
+			return nil, 0, fmt.Errorf("%s: stopped after 1000 pages; the result is incomplete%s", op, hint)
 		}
 		pg, err := fetchFeedbackPage(ctx, client, basePath, params, page, pageSize)
 		if err != nil {
-			// Any page failure makes the whole search inconclusive: the caller
+			// Any page failure makes the whole result inconclusive: the caller
 			// must never read a failure as "no match" and go create a duplicate.
-			return nil, 0, fmt.Errorf("search feedback: page %d failed, result is incomplete (do not treat this as %q): %w", page, "no match", err)
+			return nil, 0, fmt.Errorf("%s: page %d failed, result is incomplete%s: %w", op, page, hint, err)
 		}
 		if total < 0 {
 			total = pg.total
 		} else if pg.total != total {
-			return nil, 0, fmt.Errorf("search feedback: page %d reported total %d, expected %d; result is incomplete (do not treat this as %q)", page, pg.total, total, "no match")
+			return nil, 0, fmt.Errorf("%s: page %d reported total %d, expected %d; result is incomplete%s", op, page, pg.total, total, hint)
 		}
 		if len(items)+len(pg.items) > total {
-			return nil, 0, fmt.Errorf("search feedback: page %d returned more items than total %d; result is incomplete (do not treat this as %q)", page, total, "no match")
+			return nil, 0, fmt.Errorf("%s: page %d returned more items than total %d; result is incomplete%s", op, page, total, hint)
 		}
 		for _, item := range pg.items {
 			id, _ := item["id"].(string)
 			if _, dup := seen[id]; dup {
-				return nil, 0, fmt.Errorf("search feedback: page %d repeated item %s; result is incomplete (do not treat this as %q)", page, id, "no match")
+				return nil, 0, fmt.Errorf("%s: page %d repeated item %s; result is incomplete%s", op, page, id, hint)
 			}
 			seen[id] = struct{}{}
 			items = append(items, item)
@@ -439,7 +448,7 @@ func collectFeedbackSearchItems(ctx context.Context, client *cli.APIClient, base
 			break
 		}
 		if len(pg.items) == 0 {
-			return nil, 0, fmt.Errorf("search feedback: page %d was empty before reaching total %d; result is incomplete (do not treat this as %q)", page, total, "no match")
+			return nil, 0, fmt.Errorf("%s: page %d was empty before reaching total %d; result is incomplete%s", op, page, total, hint)
 		}
 	}
 	return items, total, nil
@@ -569,31 +578,10 @@ func runFeedbackList(cmd *cobra.Command, _ []string) error {
 	items := make([]map[string]any, 0)
 	total := 0
 	if all {
-		seen := make(map[string]struct{})
-		for {
-			if page > 1000 {
-				return fmt.Errorf("list feedback: stopped after 1000 pages (incomplete result)")
-			}
-			pg, err := fetchFeedbackPage(ctx, client, basePath, params, page, pageSize)
-			if err != nil {
-				return fmt.Errorf("list feedback: %w", err)
-			}
-			total = pg.total
-			for _, item := range pg.items {
-				id, _ := item["id"].(string)
-				if _, dup := seen[id]; dup {
-					return fmt.Errorf("list feedback: page %d repeated item %s (incomplete result)", page, id)
-				}
-				seen[id] = struct{}{}
-				items = append(items, item)
-			}
-			if len(items) >= total {
-				break
-			}
-			if len(pg.items) == 0 {
-				return fmt.Errorf("list feedback: page %d was empty before reaching total %d (incomplete result)", page, total)
-			}
-			page++
+		var err error
+		items, total, err = collectFeedbackPages(ctx, client, basePath, params, page, pageSize, "list feedback", "")
+		if err != nil {
+			return err
 		}
 	} else {
 		params.Set("page", strconv.Itoa(page))

@@ -626,13 +626,16 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 				writeError(w, http.StatusInternalServerError, "failed to create feedback")
 				return
 			}
-			if !h.reconcileReplayAttachments(w, r, qtx, wsUUID, row.ID, attachmentIDs) {
+			duplicateURLs, ok := h.reconcileReplayAttachments(w, r, qtx, wsUUID, row.ID, attachmentIDs, actor)
+			if !ok {
 				return
 			}
 			if err := tx.Commit(r.Context()); err != nil {
 				writeError(w, http.StatusInternalServerError, "failed to create feedback")
 				return
 			}
+			// Only drop the stored objects once the rows are really gone.
+			h.deleteS3Objects(r.Context(), duplicateURLs)
 			detail, ok := h.experienceFeedbackDetailResponse(w, r, member, viewerUserID, row)
 			if !ok {
 				return
@@ -733,11 +736,30 @@ func queryIntDefault(r *http.Request, key string, def int) int {
 	return n
 }
 
+// feedbackAttachmentHasOtherBinding reports whether an attachment already
+// belongs to another record (issue, comment, chat, task or captured source
+// context). Such a row must never be treated as a retry duplicate.
+func feedbackAttachmentHasOtherBinding(a db.Attachment) bool {
+	return a.IssueID.Valid || a.CommentID.Valid || a.ChatSessionID.Valid ||
+		a.ChatMessageID.Valid || a.TaskID.Valid || a.SourceContextID.Valid
+}
+
+// feedbackActorOwnsAttachment reports whether the acting member or agent
+// uploaded this attachment. Cleanup only ever removes the retry's own upload.
+func feedbackActorOwnsAttachment(a db.Attachment, actor feedbackActor) bool {
+	return a.UploaderType == actor.Type && uuidToString(a.UploaderID) == actor.ID
+}
+
 // reconcileReplayAttachments handles attachment_ids sent with an idempotent
 // replay. The original create already committed its attachments, so files the
 // retry uploaded again are duplicates: delete the unbound copy instead of
 // leaving it behind. A file the feedback is still missing (the first attempt
 // failed before binding it) is bound now so the retry converges.
+//
+// It returns the storage URLs of rows deleted as duplicates so the caller can
+// remove their objects after the transaction commits, and whether the replay
+// may proceed. Deletion is limited to uploads by this same actor that carry no
+// other business binding.
 func (h *Handler) reconcileReplayAttachments(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -745,9 +767,10 @@ func (h *Handler) reconcileReplayAttachments(
 	wsUUID pgtype.UUID,
 	feedbackID pgtype.UUID,
 	attachmentIDs []pgtype.UUID,
-) bool {
+	actor feedbackActor,
+) ([]string, bool) {
 	if len(attachmentIDs) == 0 {
-		return true
+		return nil, true
 	}
 	existing, err := qtx.ListFeedbackAttachments(r.Context(), db.ListFeedbackAttachmentsParams{
 		WorkspaceID: wsUUID,
@@ -755,12 +778,13 @@ func (h *Handler) reconcileReplayAttachments(
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create feedback")
-		return false
+		return nil, false
 	}
 	attachedNames := make(map[string]int, len(existing))
 	for _, a := range existing {
 		attachedNames[a.Filename]++
 	}
+	deletedURLs := make([]string, 0)
 	for _, attachmentID := range attachmentIDs {
 		att, err := qtx.GetAttachment(r.Context(), db.GetAttachmentParams{
 			ID:          attachmentID,
@@ -769,10 +793,10 @@ func (h *Handler) reconcileReplayAttachments(
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				writeError(w, http.StatusBadRequest, "attachment not found")
-				return false
+				return nil, false
 			}
 			writeError(w, http.StatusInternalServerError, "failed to create feedback")
-			return false
+			return nil, false
 		}
 		if att.FeedbackID == feedbackID {
 			if attachedNames[att.Filename] > 0 {
@@ -782,16 +806,28 @@ func (h *Handler) reconcileReplayAttachments(
 		}
 		if att.FeedbackID.Valid {
 			writeError(w, http.StatusBadRequest, "attachment not found")
-			return false
+			return nil, false
+		}
+		if feedbackAttachmentHasOtherBinding(att) {
+			writeError(w, http.StatusBadRequest, "attachment not found")
+			return nil, false
 		}
 		if attachedNames[att.Filename] > 0 {
 			attachedNames[att.Filename]--
-			if _, err := qtx.DeleteAttachment(r.Context(), db.DeleteAttachmentParams{
+			if !feedbackActorOwnsAttachment(att, actor) {
+				writeError(w, http.StatusBadRequest, "attachment not found")
+				return nil, false
+			}
+			deleted, err := qtx.DeleteAttachment(r.Context(), db.DeleteAttachmentParams{
 				ID:          att.ID,
 				WorkspaceID: wsUUID,
-			}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			})
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				writeError(w, http.StatusInternalServerError, "failed to create feedback")
-				return false
+				return nil, false
+			}
+			if err == nil && deleted.Changed {
+				deletedURLs = append(deletedURLs, att.Url)
 			}
 			continue
 		}
@@ -802,11 +838,11 @@ func (h *Handler) reconcileReplayAttachments(
 		}); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				writeError(w, http.StatusBadRequest, "attachment not found")
-				return false
+				return nil, false
 			}
 			writeError(w, http.StatusInternalServerError, "failed to create feedback")
-			return false
+			return nil, false
 		}
 	}
-	return true
+	return deletedURLs, true
 }

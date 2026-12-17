@@ -222,12 +222,15 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 }
 
 func experienceFeedbackAttachmentView(a db.Attachment) ExperienceFeedbackAttachmentView {
+	// The stored URL may be a private storage path (LocalStorage writes
+	// /uploads/...). Serve the authenticated download route instead so the web
+	// link works with the member session and re-signs on every hit.
 	return ExperienceFeedbackAttachmentView{
 		ID:          uuidToString(a.ID),
 		Filename:    a.Filename,
 		ContentType: a.ContentType,
 		SizeBytes:   a.SizeBytes,
-		URL:         a.Url,
+		URL:         util.AttachmentDownloadPath(uuidToString(a.ID)),
 		CreatedAt:   timestampToString(a.CreatedAt),
 	}
 }

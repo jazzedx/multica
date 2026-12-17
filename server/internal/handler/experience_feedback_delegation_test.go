@@ -322,6 +322,75 @@ func TestExperienceFeedbackAttachmentBinding(t *testing.T) {
 	}
 }
 
+func TestExperienceFeedbackReplayDropsOnlyOwnDuplicateUpload(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	key := "replay-attach-" + uuid.NewString()
+	title := "Replay attachments " + uuid.NewString()[:8]
+	createAttachment := func(uploaderType, uploaderID, filename string) string {
+		t.Helper()
+		id := uuid.NewString()
+		if _, err := testHandler.Queries.CreateAttachment(context.Background(), db.CreateAttachmentParams{
+			ID:           parseUUID(id),
+			WorkspaceID:  parseUUID(testWorkspaceID),
+			UploaderType: uploaderType,
+			UploaderID:   parseUUID(uploaderID),
+			Filename:     filename,
+			Url:          "workspaces/" + testWorkspaceID + "/" + id + ".txt",
+			ContentType:  "text/plain",
+			SizeBytes:    5,
+		}); err != nil {
+			t.Fatalf("create attachment fixture: %v", err)
+		}
+		t.Cleanup(func() {
+			testPool.Exec(context.Background(), `DELETE FROM attachment WHERE id = $1`, id)
+		})
+		return id
+	}
+	post := func(attachmentIDs ...string) *http.Request {
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback", map[string]any{
+				"type_key":       "problem",
+				"title":          title,
+				"body":           "",
+				"scene_key":      "feedback.hub",
+				"attachment_ids": attachmentIDs,
+			}), testUserID),
+			"id", testWorkspaceID,
+		)
+		req.Header.Set("Idempotency-Key", key)
+		return req
+	}
+
+	original := createAttachment("member", testUserID, "dup.txt")
+	var first ExperienceFeedbackCreateResponse
+	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, post(original)).Want(http.StatusCreated).JSON(&first)
+
+	// The retry uploaded the same file again: the duplicate row and its object
+	// are cleaned up and the original attachment stays bound.
+	retry := createAttachment("member", testUserID, "dup.txt")
+	var replay ExperienceFeedbackCreateResponse
+	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, post(retry)).Want(http.StatusOK).JSON(&replay)
+	if !replay.Replayed || len(replay.Attachments) != 1 || replay.Attachments[0].ID != original {
+		t.Fatalf("replay = %+v, want only the original attachment %s", replay.Attachments, original)
+	}
+	if _, err := testHandler.Queries.GetAttachment(context.Background(), db.GetAttachmentParams{
+		ID:          parseUUID(retry),
+		WorkspaceID: parseUUID(testWorkspaceID),
+	}); err == nil {
+		t.Fatalf("retry upload %s should have been deleted", retry)
+	}
+
+	// An upload someone else made is never removed as a retry duplicate.
+	foreign := createAttachment("agent", uuid.NewString(), "dup.txt")
+	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, post(foreign)).Want(http.StatusBadRequest)
+	if _, err := testHandler.Queries.GetAttachment(context.Background(), db.GetAttachmentParams{
+		ID:          parseUUID(foreign),
+		WorkspaceID: parseUUID(testWorkspaceID),
+	}); err != nil {
+		t.Fatalf("foreign upload %s should have been left alone: %v", foreign, err)
+	}
+}
+
 func TestExperienceFeedbackTypesListsScenes(t *testing.T) {
 	withExperienceFeedbackV1(t)
 	req := withURLParams(
