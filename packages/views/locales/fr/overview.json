@@ -342,7 +342,7 @@
   "viz_line": "Aire",
   "viz_coverage": "{{count}} jours avec données",
   "viz_model_mix": "Modèles",
-  "viz_work": "Charge de l’équipe",
+  "viz_work": "Project overview",
   "viz_priced": "Couverture des tarifs",
   "viz_work_hint": "Survolez ou sélectionnez un membre",
   "viz_inspect": "Voir le détail",
@@ -543,5 +543,9 @@
   "wl_report_priority_score": "Score",
   "wl_report_kind": "Type",
   "wl_report_priority": "Priorité",
-  "wl_report_failed_n": "{{count}} en échec"
+  "wl_report_failed_n": "{{count}} en échec",
+  "wl_member_expand": "Expand or collapse {{name}}’s tasks and details",
+  "wl_contribution_score": "Score {{score}} · total {{total}}",
+  "wl_member_tasks_title": "Tasks (latest {{count}})",
+  "wl_member_tasks_empty": "No tasks in this window"
 }

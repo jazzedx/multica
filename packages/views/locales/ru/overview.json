@@ -342,7 +342,7 @@
   "viz_line": "Область",
   "viz_coverage": "Дней с данными {{count}}",
   "viz_model_mix": "Модели",
-  "viz_work": "Нагрузка команды",
+  "viz_work": "Project overview",
   "viz_priced": "Охват ценами",
   "viz_work_hint": "Наведите курсор или выберите участника",
   "viz_inspect": "Подробнее",
@@ -543,5 +543,9 @@
   "wl_report_priority_score": "Балл вклада",
   "wl_report_kind": "Тип",
   "wl_report_priority": "Приоритет",
-  "wl_report_failed_n": "Сбоев: {{count}}"
+  "wl_report_failed_n": "Сбоев: {{count}}",
+  "wl_member_expand": "Expand or collapse {{name}}’s tasks and details",
+  "wl_contribution_score": "Score {{score}} · total {{total}}",
+  "wl_member_tasks_title": "Tasks (latest {{count}})",
+  "wl_member_tasks_empty": "No tasks in this window"
 }

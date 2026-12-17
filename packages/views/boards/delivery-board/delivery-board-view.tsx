@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collaborationOptions } from "@multica/core/collaboration";
-import { deliveryKeys, deliveryRowsOptions } from "@multica/core/delivery";
+import { deliveryKeys, deliveryRisksOptions, deliveryRowsOptions } from "@multica/core/delivery";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { issueDetailOptions } from "@multica/core/issues/queries";
@@ -13,7 +13,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { BoardSelect } from "../board-select";
 import { Package, Search } from "@multica/ui/icons";
-import type { DeliveryRow } from "@multica/core/types";
+import type { DeliveryRiskItem, DeliveryRow } from "@multica/core/types";
 import { CollectionPageState } from "../../layout/collection-page";
 import { useBoardDay } from "../use-board-day";
 import { useBoardsT } from "../i18n";
@@ -23,9 +23,8 @@ import { buildTaskRows, indexCollaboration } from "../boards-model";
 import { columnIdForStatus } from "../task-board/columns";
 import { TaskDetailDrawer } from "../task-board/task-detail-drawer";
 import type { TaskBoardEntry } from "../task-board/task-board-data";
-import { DeliveryKpiStrip } from "./delivery-kpi-strip";
 import { DeliveryTable } from "./delivery-table";
-import { DeliveryRiskSection } from "./delivery-risk-section";
+import { UnassignedRiskGroup } from "./delivery-risk-section";
 import { WorkloadBoard } from "./workload/workload-board";
 import {
   DELIVERY_CATEGORY_IDS,
@@ -58,6 +57,8 @@ export function DeliveryBoardView({
   const workspace = useCurrentWorkspace();
   const workspaceName = workspace?.name ?? "";
   const { calendar, today, refresh: refreshDay } = useBoardDay();
+  const risksOptions = deliveryRisksOptions(wsId, today, calendar.timeZone);
+  const risksQuery = useQuery(risksOptions);
   const [focus, setFocus] = useState<DeliveryFocus>("rows");
   const [filters, setFilters] = useState<DeliveryFilters>(EMPTY_DELIVERY_FILTERS);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -99,12 +100,13 @@ export function DeliveryBoardView({
     try {
       await Promise.all([
         client.refetchQueries({ queryKey: deliveryKeys.all(wsId), type: "active" }),
+        client.refetchQueries({ queryKey: risksOptions.queryKey, type: "active" }),
         client.refetchQueries({ queryKey: collaborationOptions(wsId, 168).queryKey, type: "active" }),
       ]);
     } finally {
       setSyncing(false);
     }
-  }, [client, refreshDay, wsId]);
+  }, [client, refreshDay, risksOptions.queryKey, wsId]);
 
   useEffect(() => {
     if (!onHeaderSync) return;
@@ -185,45 +187,43 @@ export function DeliveryBoardView({
   const categoryValue =
     filters.category === null ? "all" : filters.category === "" ? "none" : filters.category;
 
-  return (
+  // Risk tasks are grouped under their project so the board reads project by
+  // project; tasks without a visible project fall into the 无项目 group.
+  const riskItems = risksQuery.data?.items ?? [];
+  const visibleProjectIds = new Set(rows.map((row) => row.project.id));
+  const risksByProject = new Map<string, DeliveryRiskItem[]>();
+  const noProjectRisks: DeliveryRiskItem[] = [];
+  for (const item of riskItems) {
+    if (item.project_id && visibleProjectIds.has(item.project_id)) {
+      const list = risksByProject.get(item.project_id) ?? [];
+      list.push(item);
+      risksByProject.set(item.project_id, list);
+    } else {
+      noProjectRisks.push(item);
+    }
+  }
+
+  const statusOptions = [
+    { value: "rows", label: t(($) => $.delivery.kpi.rows), count: kpis.rows },
+    { value: "mine", label: t(($) => $.delivery.kpi.mine), count: kpis.mine },
+    { value: "overdue", label: t(($) => $.delivery.kpi.overdue), count: kpis.overdue },
+    { value: "blocked", label: t(($) => $.delivery.kpi.blocked), count: kpis.blocked },
+  ].map((option) => ({
+    value: option.value,
+    label: `${option.label} · ${option.count}`,
+  }));
+
+  const projectsSection = (
     <div className="@container space-y-3">
-      <DeliveryRiskSection
-        wsId={wsId}
-        today={today}
-        timeZone={calendar.timeZone}
-        onOpenIssue={setIssueId}
-      />
-      <DeliveryKpiStrip kpis={kpis} focus={focus} onSelect={setFocus} />
-      {rowsQuery.isError ? (
-        <p role="alert" className="flex items-center gap-2 text-caption text-destructive">
-          {t(($) => $.delivery.stale)}
-          <Button variant="outline" size="sm" disabled={syncing} onClick={() => void handleRefresh()}>
-            {t(($) => $.delivery.retry)}
-          </Button>
-        </p>
-      ) : null}
-      {kpis.incomplete ? (
-        <p role="status" className="text-caption text-warning">
-          {t(($) => $.delivery.partial)}
-        </p>
-      ) : null}
-      {detail.isError && issueId ? (
-        <p role="alert" className="flex items-center gap-2 text-caption text-destructive">
-          {t(($) => $.delivery.detail_error)}
-          <Button size="sm" variant="outline" onClick={() => void detail.refetch()}>
-            {t(($) => $.delivery.retry)}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setIssueId(null)}>
-            {t(($) => $.delivery.edit.cancel)}
-          </Button>
-        </p>
-      ) : null}
-      {issueId && detail.isLoading ? (
-        <p role="status" className="text-caption text-muted-foreground">
-          {t(($) => $.delivery.drill.loading)}
-        </p>
-      ) : null}
       <div className="flex flex-wrap items-center gap-2">
+        <BoardSelect
+          value={focus}
+          options={statusOptions}
+          onChange={(next) => setFocus(next as DeliveryFocus)}
+          label={t(($) => $.delivery.kpi.group)}
+          ariaLabel={t(($) => $.delivery.kpi.group)}
+          className="w-44"
+        />
         <BoardSelect
           value={categoryValue}
           options={categoryItems}
@@ -255,6 +255,20 @@ export function DeliveryBoardView({
         </span>
       </div>
 
+      {rowsQuery.isError ? (
+        <p role="alert" className="flex items-center gap-2 text-caption text-destructive">
+          {t(($) => $.delivery.stale)}
+          <Button variant="outline" size="sm" disabled={syncing} onClick={() => void handleRefresh()}>
+            {t(($) => $.delivery.retry)}
+          </Button>
+        </p>
+      ) : null}
+      {kpis.incomplete ? (
+        <p role="status" className="text-caption text-warning">
+          {t(($) => $.delivery.partial)}
+        </p>
+      ) : null}
+
       {rows.length === 0 ? (
         <CollectionPageState
           icon={Package}
@@ -273,12 +287,52 @@ export function DeliveryBoardView({
           expandedId={expanded}
           editingId={editingId}
           index={index}
+          risksByProject={risksByProject}
           onToggle={toggleRow}
           onEdit={openEdit}
           onCloseEdit={() => setEditingId(null)}
           onOpenIssue={setIssueId}
         />
       )}
+
+      <UnassignedRiskGroup
+        wsId={wsId}
+        today={today}
+        timeZone={calendar.timeZone}
+        items={noProjectRisks}
+        isLoading={risksQuery.isLoading}
+        isError={risksQuery.isError}
+        onRetry={() => void risksQuery.refetch()}
+        onOpenIssue={setIssueId}
+      />
+    </div>
+  );
+
+  return (
+    <div className="@container space-y-3">
+      {detail.isError && issueId ? (
+        <p role="alert" className="flex items-center gap-2 text-caption text-destructive">
+          {t(($) => $.delivery.detail_error)}
+          <Button size="sm" variant="outline" onClick={() => void detail.refetch()}>
+            {t(($) => $.delivery.retry)}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setIssueId(null)}>
+            {t(($) => $.delivery.edit.cancel)}
+          </Button>
+        </p>
+      ) : null}
+      {issueId && detail.isLoading ? (
+        <p role="status" className="text-caption text-muted-foreground">
+          {t(($) => $.delivery.drill.loading)}
+        </p>
+      ) : null}
+
+      <WorkloadBoard
+        key={wsId}
+        wsId={wsId}
+        workspaceName={workspaceName}
+        projectsSection={projectsSection}
+      />
 
       <TaskDetailDrawer
         entry={detailEntry}
@@ -292,10 +346,6 @@ export function DeliveryBoardView({
         projects={rows.map((row) => row.project)}
         issues={undefined}
       />
-
-      <section aria-label={t(($) => $.delivery.workload_title)} className="border-t border-border pt-4">
-        <WorkloadBoard key={wsId} wsId={wsId} workspaceName={workspaceName} />
-      </section>
     </div>
   );
 }

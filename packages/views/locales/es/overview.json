@@ -342,7 +342,7 @@
   "viz_line": "Área",
   "viz_coverage": "{{count}} días con datos",
   "viz_model_mix": "Modelos",
-  "viz_work": "Carga del equipo",
+  "viz_work": "Project overview",
   "viz_priced": "Cobertura de precios",
   "viz_work_hint": "Pasa el cursor o fija un miembro",
   "viz_inspect": "Ver detalles",
@@ -543,5 +543,9 @@
   "wl_report_priority_score": "Puntuación",
   "wl_report_kind": "Tipo",
   "wl_report_priority": "Prioridad",
-  "wl_report_failed_n": "{{count}} fallidas"
+  "wl_report_failed_n": "{{count}} fallidas",
+  "wl_member_expand": "Expand or collapse {{name}}’s tasks and details",
+  "wl_contribution_score": "Score {{score}} · total {{total}}",
+  "wl_member_tasks_title": "Tasks (latest {{count}})",
+  "wl_member_tasks_empty": "No tasks in this window"
 }

@@ -342,7 +342,7 @@
   "viz_line": "面積圖",
   "viz_coverage": "有記錄 {{count}} 天",
   "viz_model_mix": "模型分佈",
-  "viz_work": "團隊工作量",
+  "viz_work": "專案總覽",
   "viz_priced": "報價涵蓋率",
   "viz_work_hint": "懸停預覽，點按成員鎖定比較",
   "viz_inspect": "查看明細",
@@ -543,5 +543,9 @@
   "wl_report_priority_score": "貢獻分",
   "wl_report_kind": "類型",
   "wl_report_priority": "優先級",
-  "wl_report_failed_n": "失敗 {{count}}"
+  "wl_report_failed_n": "失敗 {{count}}",
+  "wl_member_expand": "Expand or collapse {{name}}’s tasks and details",
+  "wl_contribution_score": "Score {{score}} · total {{total}}",
+  "wl_member_tasks_title": "Tasks (latest {{count}})",
+  "wl_member_tasks_empty": "No tasks in this window"
 }

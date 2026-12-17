@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "@multica/core/appearance";
-import { Pin, Users } from "@multica/ui/icons";
+import { ChevronRight, Pin, Users } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
@@ -18,9 +18,9 @@ import { dashboardWorkloadOptions } from "./queries";
 import { formatTokenCount } from "../../../common/format-token-count";
 import {
   activeWorkloadRows,
+  reportedCost,
   sortWorkloadRows,
   summarizeWorkload,
-  taskValueRows,
   workloadCodeVisible,
   workloadSnapshot,
   type WorkloadMetricKey,
@@ -31,7 +31,8 @@ import { WorkloadPlot } from "./workload-plot";
 import { WorkloadTrendPanel } from "./workload-trend";
 import { WeeklyReportDialog } from "./weekly-report-dialog";
 import { TrendAnalysisDialog } from "./trend-analysis-dialog";
-import { DailyBreakdown } from "./daily-breakdown";
+import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
+import { AppLink } from "../../../navigation";
 
 const RANGES = ["daily", 7, 30, 90] as const;
 type RangeOption = (typeof RANGES)[number];
@@ -55,7 +56,7 @@ interface SortState {
   direction: "asc" | "desc";
 }
 
-export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspaceName: string }) {
+export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: string; workspaceName: string; projectsSection?: ReactNode }) {
   const { t } = useT("overview");
   const viewerId = useAuthStore((s) => s.user?.id ?? "");
   const { calendar, today } = useBoardDay();
@@ -64,7 +65,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
   const project = projects.data?.find((p) => p.id === projectId);
   const scope = { wsId, viewerId, projectId, timeZone: calendar.timeZone };
   const [range, setRange] = useState<RangeOption>(30);
-  const days = range === "daily" ? 30 : range;
+  const days = range === "daily" ? 1 : range;
   const [sort, setSort] = useState<SortState>({ key: "issues_created", direction: "desc" });
   const workload = useQuery(dashboardWorkloadOptions(scope, days, today));
   const snapshot = useMemo(() => workload.data
@@ -81,6 +82,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
   const cutoff = useCutoff(workload.data?.to, calendar.timeZone);
   const sorted = useMemo(() => sortWorkloadRows(rows, sort.key, sort.direction), [rows, sort]);
   const [selectedId,setSelectedId]=useState<string|null>(null);
+  const [expandedMember,setExpandedMember]=useState<string|null>(null);
   const selected=rows.find(row=>row.member_id===selectedId && row.active);
   const pinnedRef=useRef<HTMLTableRowElement>(null);
   const reduce=useReducedMotion();
@@ -109,6 +111,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
           {[0, 1, 2, 3, 4, 5].map((item) => <Skeleton key={item} className="h-20 rounded-lg" />)}
         </div>
         <Skeleton className="h-64 rounded-xl" />
+        {projectsSection ? <div className="space-y-3">{projectsSection}</div> : null}
         <Skeleton className="h-72 rounded-xl" />
       </div>
     );
@@ -116,19 +119,30 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
 
   if (workload.isError || (projectId && !project)) {
     return (
-      <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-body">
-        <p>{t(($) => $.wl_failed)}</p>
-        <button
-          type="button"
-          className="mt-3 rounded-md border bg-surface px-3 py-1.5 text-label hover:bg-muted"
-          onClick={() => { void workload.refetch(); void projects.refetch(); }}
-        >
-          {t(($) => $.retry)}
-        </button>
-        {projectId ? <Button variant="ghost" size="sm" onClick={() => setProjectId(null)}>{t(($) => $.usage_back_global)}</Button> : null}
+      <div className="space-y-4">
+        <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-body">
+          <p>{t(($) => $.wl_failed)}</p>
+          <button
+            type="button"
+            className="mt-3 rounded-md border bg-surface px-3 py-1.5 text-label hover:bg-muted"
+            onClick={() => { void workload.refetch(); void projects.refetch(); }}
+          >
+            {t(($) => $.retry)}
+          </button>
+          {projectId ? <Button variant="ghost" size="sm" onClick={() => setProjectId(null)}>{t(($) => $.usage_back_global)}</Button> : null}
+        </div>
+        {projectsSection}
       </div>
     );
   }
+
+  // Contribution rank by priority-weighted score completed in the window. The
+  // ranking used to be its own card; it now rides in the member's name cell so
+  // the roster stays the single place to read who contributed what.
+  const rankedCompleted = activeWorkloadRows(rows)
+    .filter((row) => row.priorityScoreCompleted > 0)
+    .sort((a, b) => b.priorityScoreCompleted - a.priorityScoreCompleted || a.name.localeCompare(b.name));
+  const rankOf = new Map(rankedCompleted.map((row, index) => [row.member_id, index + 1]));
 
   const headers: Array<{ key: WorkloadMetricKey | null; label: string; numeric?: boolean }> = [
     { key: null, label: t(($) => $.wl_member) },
@@ -153,11 +167,7 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
     <div className="@container/workload space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 space-y-1 text-caption text-muted-foreground">
-          <p>
-            {range === "daily"
-              ? t(($) => $.wl_daily_hint, { days })
-              : t(($) => $.wl_hint, { days })}
-          </p>
+          <p>{t(($) => $.wl_hint, { days })}</p>
           <p>{cutoff}</p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -195,14 +205,12 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
         </div>
       </div>
 
-      {range === "daily" ? <DailyBreakdown daily={daily} days={days} /> : null}
-
       <WorkloadPlot
         rows={rows} summary={summary} codeStatus={codeStatus} codeCoverage={codeCoverage} selected={selected}
         onSelect={setSelectedId} onDetails={focusRow}
       />
 
-      <ContributionAndTaskValue rows={rows} />
+      {projectsSection}
 
       <WorkloadTrendPanel rows={rows} />
 
@@ -256,16 +264,42 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
                     {t(($) => $.wl_empty)}
                   </td>
                 </tr>
-              ) : sorted.map((row) => (
-                <tr key={row.member_id}
+              ) : sorted.map((row) => {
+                const open = expandedMember === row.member_id;
+                const rank = rankOf.get(row.member_id);
+                return (
+                <Fragment key={row.member_id}>
+                <tr
                   ref={row === selected ? pinnedRef : undefined}
                   tabIndex={row === selected ? -1 : undefined}
-                  className={cn("border-b border-border/50", !row.active && "text-muted-foreground", row === selected && "bg-brand/10")}
+                  className={cn("border-b border-border/50", !row.active && "text-muted-foreground", row === selected && "bg-brand/10", open && "bg-surface-hover/40")}
                 >
                   <td className="sticky left-0 bg-surface px-2 py-2.5">
                     <div className="flex min-w-0 items-center gap-2">
-                      {row === selected && <Pin className="size-3.5 shrink-0 text-brand" />}
-                      <span className="min-w-0 truncate text-label font-medium">{row.name}</span>
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        aria-label={t(($) => $.wl_member_expand, { name: row.name })}
+                        onClick={() => setExpandedMember(open ? null : row.member_id)}
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-input text-left focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <ChevronRight
+                          aria-hidden="true"
+                          className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-90")}
+                        />
+                        {row === selected && <Pin className="size-3.5 shrink-0 text-brand" />}
+                        {rank ? (
+                          <span className="shrink-0 rounded-full bg-brand/10 px-1.5 py-0.5 text-caption font-medium tabular-nums text-brand" title={t(($) => $.wl_contribution_title)}>
+                            #{rank}
+                          </span>
+                        ) : null}
+                        <span className="min-w-0">
+                          <span className="block truncate text-label font-medium">{row.name}</span>
+                          <span className="block truncate text-caption text-muted-foreground tabular-nums">
+                            {t(($) => $.wl_contribution_score, { score: row.priorityScoreCompleted, total: row.priorityScore })}
+                          </span>
+                        </span>
+                      </button>
                     </div>
                   </td>
                   <td className="px-2 py-2.5 text-right tabular-nums">{row.issues_created}</td>
@@ -307,7 +341,16 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
                     </>
                   ) : null}
                 </tr>
-              ))}
+                {open ? (
+                  <tr className="border-b border-border/50 bg-surface-hover/30">
+                    <td colSpan={headers.length} className="px-4 py-3">
+                      <MemberDetail row={row} codeVisible={codeVisible} />
+                    </td>
+                  </tr>
+                ) : null}
+                </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </CardContent>
@@ -318,75 +361,85 @@ export function WorkloadBoard({ wsId, workspaceName }: { wsId: string; workspace
   );
 }
 
+
 /**
- * Contribution ranking by priority-weighted score and the most valuable tasks
- * in the window. Counts say how much someone did; the weighted score says how
- * much it mattered, so a single urgent task is not drowned by ten low ones.
+ * One member expanded in the roster: the detailed statistics behind their row
+ * and the tasks the server sent for them. Contribution ranking and task value
+ * used to live in two separate cards; they are folded into this detail and the
+ * member's name cell, so the numbers stay next to the person they describe.
  */
-function ContributionAndTaskValue({ rows }: { rows: WorkloadRow[] }) {
+function MemberDetail({ row, codeVisible }: { row: WorkloadRow; codeVisible: boolean }) {
   const { t } = useT("overview");
-  const ranked = useMemo(
-    () => sortWorkloadRows(activeWorkloadRows(rows), "priorityScoreCompleted", "desc").slice(0, 8),
-    [rows],
-  );
-  const peak = ranked[0]?.priorityScoreCompleted ?? 0;
-  const tasks = useMemo(() => taskValueRows(rows), [rows]);
+  const paths = useWorkspacePaths();
+  const stats: Array<[string, string]> = [
+    [t(($) => $.wl_created), String(row.issues_created ?? 0)],
+    [t(($) => $.wl_completed), row.issues_completed === undefined ? "—" : String(row.issues_completed)],
+    [t(($) => $.wl_done), String(row.issues_done ?? 0)],
+    [t(($) => $.wl_completion), row.completion === null ? "—" : `${row.completion}%`],
+    [t(($) => $.wl_comments), String(row.comments ?? 0)],
+    [t(($) => $.wl_runs), String(row.runs ?? 0)],
+    [t(($) => $.wl_success), row.success === null ? "—" : `${row.success}%`],
+    [t(($) => $.wl_tokens), formatTokenCount(row.tokens ?? 0)],
+    [t(($) => $.wl_cost), reportedCost(row)],
+    [t(($) => $.wl_priority_score), String(row.priorityScore)],
+    [t(($) => $.wl_priority_score_done), String(row.priorityScoreDone)],
+    [t(($) => $.wl_priority_score_completed), String(row.priorityScoreCompleted)],
+    ...(codeVisible
+      ? ([
+          [t(($) => $.wl_commits), String(row.commits ?? 0)],
+          [t(($) => $.wl_code_merges), String(row.code_merges ?? 0)],
+          [t(($) => $.wl_code), `+${row.code_additions ?? 0} −${row.code_deletions ?? 0}`],
+          [t(($) => $.wl_code_repos), String(row.codeRepos)],
+        ] as Array<[string, string]>)
+      : []),
+  ];
+  const tasks = row.recent_issues ?? [];
   return (
-    <div className="grid gap-4 @3xl/workload:grid-cols-2">
-      <Card className="shadow-none">
-        <CardHeader className="pb-1">
-          <CardTitle className="text-title-sm">{t(($) => $.wl_contribution_title)}</CardTitle>
-          <p className="text-caption text-muted-foreground">{t(($) => $.wl_priority_note)}</p>
-        </CardHeader>
-        <CardContent>
-          {ranked.length === 0 ? (
-            <p className="py-6 text-center text-caption text-muted-foreground">
-              {t(($) => $.wl_contribution_empty)}
-            </p>
-          ) : (
-            <ol className="space-y-2">
-              {ranked.map((row, index) => (
-                <li key={row.member_id} className="flex items-center gap-3 text-body">
-                  <span className="w-5 text-right text-caption tabular-nums text-muted-foreground">{index + 1}</span>
-                  <span className="min-w-0 flex-1 truncate">{row.name}</span>
-                  <span className="hidden w-28 sm:block">
-                    <Meter value={row.priorityScoreCompleted} max={peak} color="var(--chart-3)" />
-                  </span>
-                  <span className="w-20 text-right tabular-nums font-medium">{row.priorityScoreCompleted}</span>
-                  <span className="hidden w-24 text-right text-caption tabular-nums text-muted-foreground sm:block">
-                    {t(($) => $.wl_priority_score)} {row.priorityScore}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
-        </CardContent>
-      </Card>
-      <Card className="shadow-none">
-        <CardHeader className="pb-1">
-          <CardTitle className="text-title-sm">{t(($) => $.wl_task_value_title)}</CardTitle>
-          <p className="text-caption text-muted-foreground">{t(($) => $.wl_priority_note)}</p>
-        </CardHeader>
-        <CardContent>
-          {tasks.length === 0 ? (
-            <p className="py-6 text-center text-caption text-muted-foreground">{t(($) => $.wl_task_empty)}</p>
-          ) : (
-            <ul className="space-y-1.5">
-              {tasks.map((task) => (
-                <li key={task.id} className="flex min-w-0 items-center gap-2 border-b border-border/40 pb-1.5 text-caption">
-                  <span className="shrink-0 tabular-nums text-muted-foreground">{task.identifier}</span>
-                  <span className="min-w-0 flex-1 truncate" title={task.title}>{task.title}</span>
-                  <span className="shrink-0 text-muted-foreground">{task.owner}</span>
-                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5">
-                    {t(($) => $[priorityLabelKey(task.priority)])}
-                  </span>
-                  <span className="w-8 shrink-0 text-right font-medium tabular-nums">{task.weight}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+    <div className="space-y-3">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-caption @md:grid-cols-4 @3xl:grid-cols-6">
+        {stats.map(([label, value]) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="tabular-nums font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div>
+        <h4 className="mb-1.5 text-caption font-medium text-muted-foreground">
+          {t(($) => $.wl_member_tasks_title, { count: tasks.length })}
+        </h4>
+        {tasks.length === 0 ? (
+          <p className="text-caption text-muted-foreground">{t(($) => $.wl_member_tasks_empty)}</p>
+        ) : (
+          <ul className="divide-y divide-border/50 rounded-lg border border-border/60 bg-card">
+            {tasks.map((issue) => (
+              <li key={issue.id} className="flex min-w-0 items-center gap-2 px-3 py-1.5 text-caption">
+                <span className="shrink-0 font-mono text-muted-foreground tabular-nums">{issue.identifier}</span>
+                <AppLink
+                  href={paths.issueDetail(issueRouteRef({ id: issue.id, identifier: issue.identifier }))}
+                  className="min-w-0 flex-1 truncate hover:underline"
+                  title={issue.title}
+                >
+                  {issue.title}
+                </AppLink>
+                <span className="shrink-0 text-muted-foreground">
+                  {issue.status_category === "done"
+                    ? t(($) => $.wl_status_done)
+                    : issue.status_category === "closed"
+                      ? t(($) => $.wl_status_closed)
+                      : t(($) => $.wl_status_active)}
+                </span>
+                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5">
+                  {t(($) => $[priorityLabelKey(issue.priority ?? "")])}
+                </span>
+                <span className="w-8 shrink-0 text-right font-medium tabular-nums" title={t(($) => $.wl_task_value_title)}>
+                  {issue.priority_weight}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActorName } from "@multica/core/workspace/hooks";
-import type { DeliveryRow } from "@multica/core/types";
+import type { DeliveryRiskItem, DeliveryRow } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
 import { ChevronRight, Lock, Pencil, ArrowRight } from "@multica/ui/icons";
@@ -10,6 +10,7 @@ import { useBoardsT } from "../i18n";
 import type { CollaborationIndex } from "../boards-model";
 import { DeliveryInlineEdit } from "./delivery-inline-edit";
 import { DeliveryDrilldown } from "./delivery-drilldown";
+import { ProjectRiskList } from "./delivery-risk-section";
 import { BoardCompactProgress } from "./board-compact-progress";
 import {
   dayDifference,
@@ -77,6 +78,7 @@ export function DeliveryRowGroup({
   expanded,
   editing,
   index,
+  risks = [],
   onToggle,
   onEdit,
   onCloseEdit,
@@ -88,6 +90,7 @@ export function DeliveryRowGroup({
   expanded: boolean;
   editing: boolean;
   index: CollaborationIndex | null;
+  risks?: DeliveryRiskItem[];
   onToggle: (id: string) => void;
   onEdit: (id: string) => void;
   onCloseEdit: () => void;
@@ -242,6 +245,7 @@ export function DeliveryRowGroup({
           </Button>
         </div>
         {editing && editable ? <DeliveryInlineEdit row={row} onClose={onCloseEdit} /> : null}
+        <ProjectRiskList items={risks} onOpenIssue={onOpenIssue} />
         <DeliveryDrilldown project={project} index={index} onOpenIssue={onOpenIssue} />
       </CollapsibleContent>
     </Collapsible>

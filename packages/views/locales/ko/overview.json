@@ -342,7 +342,7 @@
   "viz_line": "영역",
   "viz_coverage": "기록이 있는 날 {{count}}일",
   "viz_model_mix": "모델",
-  "viz_work": "팀 작업량",
+  "viz_work": "Project overview",
   "viz_priced": "가격 확인 비율",
   "viz_work_hint": "마우스를 올려 미리 보거나 멤버 선택",
   "viz_inspect": "세부 정보",
@@ -543,5 +543,9 @@
   "wl_report_priority_score": "기여 점수",
   "wl_report_kind": "유형",
   "wl_report_priority": "우선순위",
-  "wl_report_failed_n": "실패 {{count}}건"
+  "wl_report_failed_n": "실패 {{count}}건",
+  "wl_member_expand": "Expand or collapse {{name}}’s tasks and details",
+  "wl_contribution_score": "Score {{score}} · total {{total}}",
+  "wl_member_tasks_title": "Tasks (latest {{count}})",
+  "wl_member_tasks_empty": "No tasks in this window"
 }

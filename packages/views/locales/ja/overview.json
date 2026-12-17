@@ -342,7 +342,7 @@
   "viz_line": "面グラフ",
   "viz_coverage": "記録のある日数 {{count}} 日",
   "viz_model_mix": "モデル別",
-  "viz_work": "チームの作業量",
+  "viz_work": "Project overview",
   "viz_priced": "価格判明率",
   "viz_work_hint": "ホバーで確認、クリックで固定",
   "viz_inspect": "詳細を表示",
@@ -543,5 +543,9 @@
   "wl_report_priority_score": "貢献スコア",
   "wl_report_kind": "種別",
   "wl_report_priority": "優先度",
-  "wl_report_failed_n": "失敗 {{count}} 件"
+  "wl_report_failed_n": "失敗 {{count}} 件",
+  "wl_member_expand": "Expand or collapse {{name}}’s tasks and details",
+  "wl_contribution_score": "Score {{score}} · total {{total}}",
+  "wl_member_tasks_title": "Tasks (latest {{count}})",
+  "wl_member_tasks_empty": "No tasks in this window"
 }

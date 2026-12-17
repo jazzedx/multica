@@ -1,6 +1,6 @@
 "use client";
 
-import type { DeliveryRow } from "@multica/core/types";
+import type { DeliveryRiskItem, DeliveryRow } from "@multica/core/types";
 import type { CollaborationIndex } from "../boards-model";
 import { useBoardsT } from "../i18n";
 import { DeliveryRowGroup, deliveryGrid } from "./delivery-row";
@@ -13,6 +13,7 @@ export function DeliveryTable({
   expandedId,
   editingId,
   index,
+  risksByProject,
   onToggle,
   onEdit,
   onCloseEdit,
@@ -24,6 +25,7 @@ export function DeliveryTable({
   expandedId: string | null;
   editingId: string | null;
   index: CollaborationIndex | null;
+  risksByProject?: Map<string, DeliveryRiskItem[]>;
   onToggle: (projectId: string) => void;
   onEdit: (projectId: string) => void;
   onCloseEdit: () => void;
@@ -51,6 +53,7 @@ export function DeliveryTable({
           expanded={expandedId === row.project.id}
           editing={editingId === row.project.id}
           index={index}
+          risks={risksByProject?.get(row.project.id) ?? []}
           onToggle={onToggle}
           onEdit={onEdit}
           onCloseEdit={onCloseEdit}

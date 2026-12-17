@@ -692,7 +692,7 @@ WITH win AS (
 ), catalog AS (
     SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
 ), moves AS (
-    SELECT a.issue_id, a.created_at, a.details->>'from' AS old_key, a.details->>'to' AS new_key
+    SELECT a.issue_id, a.id, a.created_at, a.details->>'from' AS old_key, a.details->>'to' AS new_key
     FROM activity_log a CROSS JOIN win
     WHERE a.workspace_id = $1::uuid AND a.action = 'status_changed'
       AND a.created_at >= win.since AND a.created_at < win.until

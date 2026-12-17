@@ -697,7 +697,9 @@
       "priority_high": "High",
       "priority_medium": "Medium",
       "priority_low": "Low",
-      "priority_none": "None"
+      "priority_none": "None",
+      "no_project": "No project",
+      "no_project_hint": "Risk and blocker tasks without a project, or whose project is not visible"
     },
     "workload_title": "Workload and contribution"
   },

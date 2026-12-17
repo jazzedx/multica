@@ -342,7 +342,7 @@
   "viz_line": "Area",
   "viz_coverage": "{{count}} days with records",
   "viz_model_mix": "Models",
-  "viz_work": "Team workload",
+  "viz_work": "Project overview",
   "viz_priced": "Pricing coverage",
   "viz_work_hint": "Hover to preview or select a member to keep in view",
   "viz_inspect": "Show details",
@@ -543,5 +543,9 @@
   "wl_report_priority_score": "Score",
   "wl_report_kind": "Kind",
   "wl_report_priority": "Priority",
-  "wl_report_failed_n": "{{count}} failed"
+  "wl_report_failed_n": "{{count}} failed",
+  "wl_member_expand": "Expand or collapse {{name}}’s tasks and details",
+  "wl_contribution_score": "Score {{score}} · total {{total}}",
+  "wl_member_tasks_title": "Tasks (latest {{count}})",
+  "wl_member_tasks_empty": "No tasks in this window"
 }

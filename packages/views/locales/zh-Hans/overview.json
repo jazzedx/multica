@@ -342,7 +342,7 @@
   "viz_line": "面积图",
   "viz_coverage": "有记录 {{count}} 天",
   "viz_model_mix": "模型分布",
-  "viz_work": "团队工作量",
+  "viz_work": "项目总览",
   "viz_priced": "报价覆盖率",
   "viz_work_hint": "悬停预览，点击成员锁定对比",
   "viz_inspect": "查看明细",
@@ -543,5 +543,9 @@
   "wl_report_priority_score": "贡献分",
   "wl_report_kind": "类型",
   "wl_report_priority": "优先级",
-  "wl_report_failed_n": "失败 {{count}}"
+  "wl_report_failed_n": "失败 {{count}}",
+  "wl_member_expand": "展开或收起 {{name}} 的任务与详细统计",
+  "wl_contribution_score": "贡献分 {{score}} · 累计 {{total}}",
+  "wl_member_tasks_title": "任务（最近 {{count}} 条）",
+  "wl_member_tasks_empty": "该时间范围内没有任务记录"
 }
