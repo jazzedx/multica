@@ -8,7 +8,7 @@ import { experienceFeedbackKeys } from "@multica/core/experience-feedback/querie
 import { toast } from "sonner";
 import { EXPERIENCE_FEEDBACK_V1_FLAG } from "@multica/core/feature-flags";
 import { useFeatureEnabled } from "@multica/core/config";
-import type { ExperienceFeedbackViewFilter } from "@multica/core/experience-feedback/types";
+import { isWorkspaceAdminLike, useCurrentMember } from "@multica/core/permissions";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { MessageSquare, TriangleAlert } from "@multica/ui/icons";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -23,7 +23,7 @@ import { useT } from "../i18n";
 import { useNavigation } from "../navigation";
 import { FeedbackKpiStrip, type FeedbackBucket } from "./feedback-kpi-strip";
 import { ExperienceFeedbackList } from "./feedback-list";
-import { FeedbackToolbar } from "./feedback-toolbar";
+import { FeedbackToolbar, type FeedbackView } from "./feedback-toolbar";
 import { FeedbackCreateDialog } from "./feedback-create-dialog";
 import { FeedbackDetailSheet } from "./feedback-detail-sheet";
 import { openExperienceFeedbackHandover } from "./feedback-handover";
@@ -34,16 +34,20 @@ import { FeedbackDeclineConfirmDialog } from "./feedback-decline-confirm";
 export function FeedbackHubPage() {
   const enabled = useFeatureEnabled(EXPERIENCE_FEEDBACK_V1_FLAG, false);
   const wsId = useWorkspaceId() ?? "";
+  const { role } = useCurrentMember(wsId);
+  const isAdmin = isWorkspaceAdminLike(role);
   const queryClient = useQueryClient();
   const { searchParams, replaceSearch } = useNavigation();
   const { sceneLineFor } = useFeedbackSceneCatalog();
   const { t: tBoards } = useT("boards");
   const [bucket, setBucket] = useState<FeedbackBucket>("all");
-  const [view, setView] = useState<ExperienceFeedbackViewFilter>("all");
+  const [selectedView, setView] = useState<FeedbackView>("all");
+  const view = selectedView === "pending_admin" && !isAdmin ? "all" : selectedView;
   const [typeKey, setTypeKey] = useState("all");
   const [page, setPage] = useState(1);
   const [titleSearch, setTitleSearch] = useState("");
-  const titleQuery = useDebouncedValue(titleSearch.trim(), 250);
+  const debouncedTitle = useDebouncedValue(titleSearch.trim(), 250);
+  const titleQuery = titleSearch.trim() ? debouncedTitle : "";
   const [createOpen, setCreateOpen] = useState(false);
   const [detailRef, setDetailRef] = useState<string | null>(null);
   // A feedback link opens the item directly: /{workspace}/feedback?ref=VERT-BUG-12.
@@ -75,7 +79,9 @@ export function FeedbackHubPage() {
       page,
       page_size: pageSize,
       bucket: view === "all" && bucket !== "all" ? bucket : undefined,
-      view: view !== "all" ? view : undefined,
+      // The API's pending view filters by handler, not workflow status.
+      statuses: view === "pending_admin" ? "pending" : undefined,
+      view: view !== "all" && view !== "pending_admin" ? view : undefined,
       type_key: typeKey === "all" ? undefined : typeKey,
       q: titleQuery || undefined,
       sort: sortField,
@@ -283,21 +289,32 @@ export function FeedbackHubPage() {
           all: summary?.all ?? 0,
           accepted: summary?.accepted_bucket ?? 0,
           closed: summary?.closed_bucket ?? 0,
+          pending_admin: isAdmin ? summary?.pending_for_admin ?? 0 : undefined,
+          needs_verify: summary?.needs_verify_for_reporter ?? 0,
         }}
-        bucket={bucket}
-        onBucketChange={(next) => {
-          setBucket(next);
-          setView("all");
+        selected={view === "all" ? bucket : view === "pending_admin" || view === "needs_verify" ? view : null}
+        onSelect={(next) => {
+          if (next === "pending_admin" || next === "needs_verify") {
+            setBucket("all");
+            setView(next);
+            setTypeKey("all");
+            setTitleSearch("");
+          } else {
+            setBucket(next);
+            setView("all");
+          }
           setPage(1);
         }}
       />
 
       <FeedbackToolbar
         view={view}
+        isAdmin={isAdmin}
         typeKey={typeKey}
         titleSearch={titleSearch}
         onTitleSearchChange={setTitleSearch}
         onViewChange={(next) => {
+          setBucket("all");
           setView(next);
           setPage(1);
         }}

@@ -4,35 +4,49 @@ import { NumberFlow } from "@multica/ui/components/ui/number-flow";
 import { cn } from "@multica/ui/lib/utils";
 
 export type FeedbackBucket = "all" | "accepted" | "closed";
+type FeedbackKpi = FeedbackBucket | "pending_admin" | "needs_verify";
 
 export function FeedbackKpiStrip({
   counts,
-  bucket,
-  onBucketChange,
+  selected,
+  onSelect,
 }: {
-  counts: { all: number; accepted: number; closed: number };
-  bucket: FeedbackBucket;
-  onBucketChange: (b: FeedbackBucket) => void;
+  counts: Record<FeedbackBucket | "needs_verify", number> & { pending_admin?: number };
+  selected: FeedbackKpi | null;
+  onSelect: (key: FeedbackKpi) => void;
 }) {
-  const cells: { key: FeedbackBucket; label: string }[] = [
+  const cells: { key: FeedbackKpi; label: string }[] = [
     { key: "all", label: "全部" },
     { key: "accepted", label: "已接纳" },
     { key: "closed", label: "已闭环" },
   ];
+  if (counts.pending_admin !== undefined) {
+    cells.push({ key: "pending_admin", label: "待受理" });
+  }
+  cells.push({ key: "needs_verify", label: "待我验证" });
+
   return (
-    <div className="grid grid-cols-3 gap-2" role="group" aria-label="反馈 KPI">
+    <div
+      className={cn(
+        "grid gap-2",
+        counts.pending_admin === undefined ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3 sm:grid-cols-5",
+      )}
+      role="group"
+      aria-label="反馈 KPI"
+    >
       {cells.map(({ key, label }) => {
-        const selected = bucket === key;
-        const value = key === "all" ? counts.all : key === "accepted" ? counts.accepted : counts.closed;
+        const active = selected === key;
+        const value = counts[key] ?? 0;
         return (
           <button
             key={key}
             type="button"
-            aria-pressed={selected}
-            onClick={() => onBucketChange(key)}
+            aria-label={`${label} ${value}`}
+            aria-pressed={active}
+            onClick={() => onSelect(key)}
             className={cn(
               "flex min-w-0 flex-col gap-1 rounded-xl border px-3 py-2.5 text-left transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring",
-              selected ? "border-brand/60 bg-brand/5" : "bg-card",
+              active ? "border-brand/60 bg-brand/5" : "bg-card",
             )}
           >
             <span className="text-caption font-medium text-muted-foreground">{label}</span>
