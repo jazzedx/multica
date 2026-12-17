@@ -29,6 +29,7 @@ import { FeedbackEventTimeline } from "./feedback-event-timeline";
 import { FeedbackCommentThread } from "./feedback-comment-thread";
 import { FeedbackCommentComposer } from "./feedback-comment-composer";
 import { FeedbackHandlerCell } from "./feedback-handler-cell";
+import { FeedbackLinkedIssueCell, type LinkedIssueChoice } from "./feedback-linked-issue-cell";
 import { FeedbackVerifyPassConfirmDialog } from "./feedback-verify-pass-confirm";
 import { FeedbackDeclineConfirmDialog } from "./feedback-decline-confirm";
 import { FeedbackRichEditorField } from "./feedback-rich-editor-field";
@@ -111,6 +112,20 @@ export function FeedbackDetailSheet({
       setDeclineConfirmOpen(false);
     },
     onError: () => toast.error("操作失败"),
+  });
+
+  const linkMutation = useMutation({
+    mutationFn: (issue: LinkedIssueChoice | null) =>
+      api.transitionExperienceFeedback(workspaceId, refId!, {
+        action: "link_issue",
+        issue_id: issue?.id ?? "",
+      }),
+    onSuccess: async (_data, issue) => {
+      await invalidateAll();
+      await detailQuery.refetch();
+      toast.success(issue ? "已关联任务" : "已取消关联");
+    },
+    onError: () => toast.error("关联任务失败"),
   });
 
   const saveMutation = useMutation({
@@ -213,9 +228,12 @@ export function FeedbackDetailSheet({
                     <span className="font-mono text-[11px] text-faint-foreground">{detail.display_id}</span>
                     <FeedbackTypeTag typeKey={detail.type_key} />
                     <FeedbackStatusBadge status={detail.status} typeKey={detail.type_key} />
-                    {detail.linked_issue?.identifier ? (
-                      <span className="font-mono text-[11px] text-info">{detail.linked_issue.identifier}</span>
-                    ) : null}
+                    <FeedbackLinkedIssueCell
+                      row={detail}
+                      showEmptyValue={false}
+                      className="text-[11px]"
+                      onLink={(_row, issue) => linkMutation.mutate(issue)}
+                    />
                   </div>
                   {editing ? (
                     <Input

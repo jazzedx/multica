@@ -681,3 +681,92 @@ func TestExperienceFeedbackPendingAndClosedViews(t *testing.T) {
 		t.Fatalf("已闭环 should include closed feedback %s", created.DisplayID)
 	}
 }
+
+func seedExperienceFeedbackIssue(t *testing.T) string {
+	t.Helper()
+	var id string
+	if err := testPool.QueryRow(context.Background(), `
+		INSERT INTO issue (workspace_id, title, status, priority, creator_type, creator_id, number)
+		VALUES ($1, 'feedback link fixture', 'todo', 'medium', 'member', $2,
+		        (SELECT COALESCE(MAX(number), 0) + 1 FROM issue WHERE workspace_id = $1))
+		RETURNING id::text
+	`, testWorkspaceID, testUserID).Scan(&id); err != nil {
+		t.Fatalf("seed issue: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = testPool.Exec(context.Background(), `DELETE FROM issue WHERE id = $1`, id)
+	})
+	return id
+}
+
+func TestExperienceFeedbackLinkIssueInAnyStatus(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "Linkable in any status")
+	issueA := seedExperienceFeedbackIssue(t)
+	issueB := seedExperienceFeedbackIssue(t)
+	memberID := seedExperienceFeedbackMember(t, "member")
+
+	transition := func(body map[string]any) *http.Request {
+		return withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", body), memberID),
+			"id", testWorkspaceID, "ref", created.DisplayID,
+		)
+	}
+	link := func(issueID string) *http.Request {
+		return transition(map[string]any{"action": "link_issue", "issue_id": issueID})
+	}
+	walk := func(status string) {
+		t.Helper()
+		// Roll back to pending first, then take the forward edges.
+		testutil.Call(t, testHandler.TransitionExperienceFeedback, transition(map[string]any{
+			"action": "set_status", "to_status": "pending",
+		})).Want(http.StatusOK)
+		if status == "pending" {
+			return
+		}
+		for _, to := range []string{"accepted", "in_progress", "awaiting_verification", "closed"} {
+			testutil.Call(t, testHandler.TransitionExperienceFeedback, transition(map[string]any{
+				"action": "set_status", "to_status": to,
+			})).Want(http.StatusOK)
+			if to == status {
+				return
+			}
+		}
+	}
+
+	// Pending feedback can be linked directly by a plain member.
+	var linked ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, link(issueA)).Want(http.StatusOK).JSON(&linked)
+	if linked.LinkedIssue == nil || linked.LinkedIssue.ID != issueA {
+		t.Fatalf("linked = %+v, want issue %s", linked.LinkedIssue, issueA)
+	}
+	if linked.Status != "pending" {
+		t.Fatalf("status = %q, want pending to stay unchanged", linked.Status)
+	}
+
+	// Re-linking replaces the bound task in any state, terminal ones included.
+	for _, state := range []string{"declined", "closed"} {
+		if state == "declined" {
+			testutil.Call(t, testHandler.TransitionExperienceFeedback, transition(map[string]any{
+				"action": "set_status", "to_status": "declined",
+			})).Want(http.StatusOK)
+		} else {
+			walk("closed")
+		}
+		var relinked ExperienceFeedbackListItem
+		testutil.Call(t, testHandler.TransitionExperienceFeedback, link(issueB)).Want(http.StatusOK).JSON(&relinked)
+		if relinked.LinkedIssue == nil || relinked.LinkedIssue.ID != issueB {
+			t.Fatalf("%s: linked = %+v, want issue %s", state, relinked.LinkedIssue, issueB)
+		}
+		if relinked.Status != state {
+			t.Fatalf("status = %q, want %q", relinked.Status, state)
+		}
+	}
+
+	// An empty issue_id clears the link.
+	var cleared ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, link("")).Want(http.StatusOK).JSON(&cleared)
+	if cleared.LinkedIssue != nil {
+		t.Fatalf("linked = %+v, want nil after clearing", cleared.LinkedIssue)
+	}
+}

@@ -146,6 +146,25 @@ export function FeedbackHubPage() {
     onError: () => toast.error("指派失败"),
   });
 
+  const linkMutation = useMutation({
+    mutationFn: ({
+      row,
+      issue,
+    }: {
+      row: ExperienceFeedbackListItem;
+      issue: { id: string; identifier: string } | null;
+    }) =>
+      api.transitionExperienceFeedback(wsId, row.display_id, {
+        action: "link_issue",
+        issue_id: issue?.id ?? "",
+      }),
+    onSuccess: async (_data, { issue }) => {
+      await invalidateFeedback();
+      toast.success(issue ? "已关联任务" : "已取消关联");
+    },
+    onError: () => toast.error("关联任务失败"),
+  });
+
   const deleteMutation = useMutation({
     mutationFn: (row: ExperienceFeedbackListItem) => api.deleteExperienceFeedback(wsId, row.display_id),
     onSuccess: async (_data, row) => {
@@ -192,6 +211,13 @@ export function FeedbackHubPage() {
       deleteMutation.mutate(row, { onSettled: () => onDone?.() });
     },
     [deleteMutation],
+  );
+
+  const handleLink = useCallback(
+    (row: ExperienceFeedbackListItem, issue: { id: string; identifier: string } | null) => {
+      linkMutation.mutate({ row, issue });
+    },
+    [linkMutation],
   );
 
   const handleAssign = useCallback(
@@ -280,6 +306,7 @@ export function FeedbackHubPage() {
           onEditRow={(row) => openDetail(row, true)}
           onDeleteRow={handleDelete}
           onAssignRow={handleAssign}
+          onLinkRow={handleLink}
           onTransitionStatus={handleTransitionStatus}
           onViewWorkflow={handleViewWorkflow}
           onHandover={handleHandover}

@@ -384,37 +384,36 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		}
 		updated = u
 	case "link_issue":
-		if row.LinkedIssueID.Valid {
-			writeError(w, http.StatusConflict, "already linked")
-			return
-		}
-		if strings.TrimSpace(req.IssueID) == "" {
-			writeError(w, http.StatusBadRequest, "issue_id required")
-			return
-		}
-		issueUUID, err := util.ParseUUID(req.IssueID)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid issue_id")
-			return
-		}
-		if _, err := h.Queries.GetIssueInWorkspace(r.Context(), db.GetIssueInWorkspaceParams{
-			ID:          issueUUID,
-			WorkspaceID: wsUUID,
-		}); err != nil {
-			writeError(w, http.StatusBadRequest, "issue not found")
-			return
+		// Linking (or re-linking / unlinking, with an empty issue_id) is open
+		// in any status, like assigning a handler: members bind the task from
+		// the list's 关联任务号 cell directly.
+		linkedIssueID := pgtype.UUID{}
+		if strings.TrimSpace(req.IssueID) != "" {
+			issueUUID, err := util.ParseUUID(req.IssueID)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "invalid issue_id")
+				return
+			}
+			if _, err := h.Queries.GetIssueInWorkspace(r.Context(), db.GetIssueInWorkspaceParams{
+				ID:          issueUUID,
+				WorkspaceID: wsUUID,
+			}); err != nil {
+				writeError(w, http.StatusBadRequest, "issue not found")
+				return
+			}
+			linkedIssueID = issueUUID
 		}
 		u, err := qtx.UpdateExperienceFeedbackLinkedIssue(r.Context(), db.UpdateExperienceFeedbackLinkedIssueParams{
 			WorkspaceID:   wsUUID,
 			ID:            row.ID,
-			LinkedIssueID: issueUUID,
+			LinkedIssueID: linkedIssueID,
 		})
 		if err != nil {
 			writeError(w, http.StatusConflict, "cannot link issue")
 			return
 		}
 		updated = u
-		if updated.Status == "accepted" && updated.TypeKey != "requirement" {
+		if updated.Status == "accepted" && updated.TypeKey != "requirement" && linkedIssueID.Valid {
 			u2, err := qtx.UpdateExperienceFeedbackStatus(r.Context(), db.UpdateExperienceFeedbackStatusParams{
 				WorkspaceID: wsUUID,
 				ID:          row.ID,
@@ -596,9 +595,7 @@ func experienceFeedbackTransitionTarget(action, requestedToStatus, status string
 		// declined feedback.
 		return status, "", true
 	case "link_issue":
-		if status != "accepted" && status != "in_progress" {
-			return "", "invalid status transition", false
-		}
+		// A task can be bound or changed in any state, terminal ones included.
 		return status, "", true
 	default:
 		return "", "unknown action", false

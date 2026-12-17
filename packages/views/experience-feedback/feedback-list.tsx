@@ -21,6 +21,7 @@ import {
 } from "../layout/collection-page";
 import { FeedbackTypeTag } from "./feedback-type-tag";
 import { FeedbackHandlerCell } from "./feedback-handler-cell";
+import { FeedbackLinkedIssueCell, type LinkedIssueChoice } from "./feedback-linked-issue-cell";
 import { FeedbackListRowAction } from "./feedback-list-row-action";
 import { FeedbackWorkflowCell } from "./feedback-workflow-cell";
 
@@ -32,6 +33,7 @@ function buildFeedbackColumns({
   onEditRow,
   onDeleteRow,
   onAssignRow,
+  onLinkRow,
   onHandover,
   statusPending,
   handoverPending,
@@ -42,6 +44,7 @@ function buildFeedbackColumns({
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem, onDone?: () => void) => void;
   onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => void;
+  onLinkRow?: (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
   statusPending?: boolean;
   handoverPending?: boolean;
@@ -145,17 +148,14 @@ function buildFeedbackColumns({
     {
       key: "linked_issue",
       header: "关联任务号",
-      width: "w-24",
-      cell: (row) =>
-        row.linked_issue?.identifier ? (
-          <TruncatedTooltip content={row.linked_issue.identifier}>
-            <span className="block truncate font-mono tabular-nums text-info">
-              {row.linked_issue.identifier}
-            </span>
-          </TruncatedTooltip>
-        ) : (
-          <CollectionEmptyValue />
-        ),
+      width: "w-[8rem]",
+      cell: (row) => (
+        <FeedbackLinkedIssueCell
+          row={row}
+          onLink={onLinkRow}
+          className="block max-w-full truncate text-body"
+        />
+      ),
     },
     {
       key: "actions",
@@ -238,6 +238,7 @@ export interface ExperienceFeedbackListProps {
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem, onDone?: () => void) => void;
   onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => void;
+  onLinkRow?: (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => void;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
@@ -260,6 +261,7 @@ export function ExperienceFeedbackList({
   onEditRow,
   onDeleteRow,
   onAssignRow,
+  onLinkRow,
   onTransitionStatus,
   onViewWorkflow,
   onHandover,
@@ -277,6 +279,7 @@ export function ExperienceFeedbackList({
         onEditRow,
         onDeleteRow,
         onAssignRow,
+        onLinkRow,
         onHandover,
         statusPending,
         handoverPending,
@@ -288,6 +291,7 @@ export function ExperienceFeedbackList({
       onEditRow,
       onDeleteRow,
       onAssignRow,
+      onLinkRow,
       onHandover,
       statusPending,
       handoverPending,
@@ -335,6 +339,7 @@ export function ExperienceFeedbackList({
       onEditRow={onEditRow}
       onDeleteRow={onDeleteRow}
       onAssignRow={onAssignRow}
+      onLinkRow={onLinkRow}
       onTransitionStatus={onTransitionStatus}
       onViewWorkflow={onViewWorkflow}
       onHandover={onHandover}
@@ -359,6 +364,7 @@ function FeedbackCardList({
   onEditRow,
   onDeleteRow,
   onAssignRow,
+  onLinkRow,
   onTransitionStatus,
   onViewWorkflow,
   onHandover,
@@ -374,6 +380,7 @@ function FeedbackCardList({
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem) => void;
   onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => void;
+  onLinkRow?: (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => void;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
@@ -421,11 +428,9 @@ function FeedbackCardList({
                   {row.reporter.name?.trim() || "—"}
                   <RelativeTime value={row.created_at} className="ml-1.5 text-faint-foreground" />
                 </span>
-                {row.linked_issue?.identifier ? (
-                  <span className="truncate font-mono tabular-nums text-info">
-                    {row.linked_issue.identifier}
-                  </span>
-                ) : null}
+                <span className="min-w-0 shrink" onClick={(event) => event.stopPropagation()}>
+                  <FeedbackLinkedIssueCell row={row} onLink={onLinkRow} showEmptyValue={false} />
+                </span>
                 <span
                   className="min-w-0 shrink truncate"
                   onClick={(event) => event.stopPropagation()}
