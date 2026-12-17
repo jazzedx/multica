@@ -261,7 +261,13 @@ func shellOp(t Target, o Operation, run func(string) ([]byte, error)) (any, erro
 		}
 		// The shell ran but reported nothing: the host is reachable and the
 		// parse below reports which system data it could not read.
-		return parseSample(t, string(b)), nil
+		s := parseSample(t, string(b))
+		if s.Status == "unavailable" {
+			if ws, ok := windowsSample(t, run); ok {
+				return ws, nil
+			}
+		}
+		return s, nil
 	case "list":
 		if o.Path != "/" {
 			return nil, ErrPath
