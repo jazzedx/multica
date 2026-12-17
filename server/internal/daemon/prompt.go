@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -182,6 +183,9 @@ func buildJoinedWakeupsBlock(notes string) string {
 // daemon's own execution context can answer. Kept behind PromptOption so the
 // common BuildPrompt(task, provider) call sites stay unchanged.
 type promptOpts struct {
+	// now is the clock the per-turn time context is rendered from (VTX-141).
+	// Zero means "use time.Now()"; tests inject a fixed instant.
+	now                         time.Time
 	sharedLocalDirectory        bool
 	skillDirectories            map[string]string
 	omitChatMessage             bool
@@ -195,6 +199,54 @@ type promptOpts struct {
 
 // PromptOption tunes per-turn prompt copy with run-scoped context.
 type PromptOption func(*promptOpts)
+
+// WithNow fixes the instant the chat prompt's time context is rendered from.
+// Production callers leave it unset (time.Now()); tests pin it so the prompt
+// text is deterministic.
+func WithNow(now time.Time) PromptOption {
+	return func(o *promptOpts) { o.now = now }
+}
+
+func (o promptOpts) currentTime() time.Time {
+	if o.now.IsZero() {
+		return time.Now()
+	}
+	return o.now
+}
+
+// requesterLocation resolves the task's requester timezone to a *time.Location.
+// An empty or unrecognised name reports false, which selects the prompt's
+// UTC-only branch rather than guessing the user's local time.
+func requesterLocation(name string) (*time.Location, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" || name == "Local" || len(name) > 64 {
+		return nil, false
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, false
+	}
+	return loc, true
+}
+
+// chatTimeContextBlock tells the chat agent what wall-clock time the user is
+// looking at and how to render times it mentions, so the reply body and the
+// chat footer agree (VTX-141). With a known timezone it states the current
+// time in that zone and the conversion rule; without one it names UTC and
+// forbids guessing.
+func chatTimeContextBlock(task Task, now time.Time) string {
+	var b strings.Builder
+	if loc, ok := requesterLocation(task.RequesterTimezone); ok {
+		local := now.In(loc)
+		fmt.Fprintf(&b, "Current time: %s (%s, UTC%s). User timezone: %s.\n",
+			local.Format("2006-01-02 15:04"), loc.String(), local.Format("-07:00"), loc.String())
+		b.WriteString("When your reply mentions a time or date: Multica API timestamps are UTC (RFC 3339 ending in Z). Convert them to the user's timezone and always write the timezone next to the time, for example `16:19 (Asia/Shanghai)`. If an input already carries an offset or timezone, convert from that offset as given — never treat it as UTC and never convert it twice. Do not add or subtract a fixed number of hours; use the timezone's own rules.\n")
+		return b.String()
+	}
+	fmt.Fprintf(&b, "Current time: %s (UTC). User timezone: unknown.\n", now.UTC().Format("2006-01-02 15:04"))
+	b.WriteString("When your reply mentions a time or date: Multica API timestamps are UTC (RFC 3339 ending in Z). The user's timezone is unknown, so write times in UTC and label them UTC, for example `08:19 (UTC)`; do not guess the user's local time. If an input already carries an offset or timezone, keep and label that timezone as given — do not convert it again.\n")
+	return b.String()
+}
 
 // WithSharedLocalDirectory marks a turn that runs inside the user's own
 // directory WITHOUT holding its path mutex — today, a chat turn on an in_place
@@ -901,6 +953,10 @@ func buildChatPromptWithOptions(task Task, opts promptOpts) string {
 	default:
 		b.WriteString("Audience: direct room.\n\n")
 	}
+	// The clock the user sees (VTX-141): the reply body must use the same
+	// timezone the chat footer renders in.
+	b.WriteString(chatTimeContextBlock(task, opts.currentTime()))
+	b.WriteString("\n")
 	// Channel awareness (MUL-3871). When the session is backed by an IM channel,
 	// the agent must KNOW where the conversation lives — otherwise an ask like
 	// "what did you just talk about" sends it to read Multica issues instead of

@@ -5723,15 +5723,21 @@ export class ApiClient {
     sessionId: string,
     content: string,
     attachmentIds?: string[],
-    options?: { queue?: boolean },
+    options?: { queue?: boolean; timezone?: string },
   ): Promise<SendChatMessageResponse> {
     const body: {
       content: string;
       steer: boolean;
       attachment_ids?: string[];
+      timezone?: string;
     } = { content, steer: options?.queue !== true };
     if (attachmentIds && attachmentIds.length > 0) {
       body.attachment_ids = attachmentIds;
+    }
+    // The sender's viewing timezone rides with the message so the chat prompt
+    // and the chat footer format wall-clock times in one zone (VTX-141).
+    if (options?.timezone) {
+      body.timezone = options.timezone;
     }
     const raw = await this.fetch<unknown>(`/api/chat/sessions/${sessionId}/messages`, {
       method: "POST",

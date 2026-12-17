@@ -50,6 +50,12 @@ vi.mock("react-virtuoso", () => ({
   },
 }));
 
+// The footer formats reply times in the viewer's timezone; these tests do
+// not mount the auth store, so pin the zone.
+vi.mock("../../common/use-viewing-timezone", () => ({
+  useViewingTimezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+}));
+
 import { ChatMessageList } from "./chat-message-list";
 
 const TEST_RESOURCES = { en: { chat: enChat } };
