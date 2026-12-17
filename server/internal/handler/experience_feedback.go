@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -141,6 +142,7 @@ type ExperienceFeedbackListItem struct {
 	Reporter    ExperienceFeedbackHandlerView        `json:"reporter"`
 	Handler     *ExperienceFeedbackHandlerView       `json:"handler"`
 	LinkedIssue *ExperienceFeedbackLinkedIssueView   `json:"linked_issue"`
+	URL         string                               `json:"url"`
 	Permissions ExperienceFeedbackPermissions        `json:"permissions"`
 	Transitions []ExperienceFeedbackTransitionOption `json:"transitions"`
 }
@@ -225,7 +227,32 @@ func experienceFeedbackSearch(r *http.Request) (pgtype.Text, string) {
 	if raw == "" {
 		return pgtype.Text{}, searchIn
 	}
-	return pgtype.Text{String: "%" + escapeLike(raw) + "%", Valid: true}, searchIn
+	// A query written as several words matches items that contain every word
+	// in order, with anything (or nothing) between them. "共享智能体 运行时"
+	// therefore finds "共享智能体运行时" instead of missing it, which matters
+	// most for the CLI dedupe search before creating a new item.
+	terms := splitSearchTerms(raw)
+	if len(terms) == 0 {
+		return pgtype.Text{}, searchIn
+	}
+	for i, term := range terms {
+		terms[i] = escapeLike(term)
+	}
+	return pgtype.Text{String: "%" + strings.Join(terms, "%") + "%", Valid: true}, searchIn
+}
+
+// experienceFeedbackWebURL points at the feedback page, opening the item when
+// the display id is known. It is relative when the deployment has no
+// configured web origin so callers still get a usable path.
+func experienceFeedbackWebURL(appURL, workspaceSlug, displayID string) string {
+	if workspaceSlug == "" || displayID == "" {
+		return ""
+	}
+	path := "/" + workspaceSlug + "/feedback?ref=" + url.QueryEscape(displayID)
+	if appURL == "" {
+		return path
+	}
+	return strings.TrimRight(appURL, "/") + path
 }
 
 // experienceFeedbackListSort reads the header-sort request. `sort` names the
@@ -293,6 +320,9 @@ func (h *Handler) enrichExperienceFeedbackItem(
 			Type: row.HandlerType.String,
 			ID:   uuidToString(row.HandlerID),
 		}
+	}
+	if ws, err := h.Queries.GetWorkspace(r.Context(), row.WorkspaceID); err == nil {
+		item.URL = experienceFeedbackWebURL(h.cfg.AppURL, ws.Slug, item.DisplayID)
 	}
 	if row.LinkedIssueID.Valid {
 		ident := uuidToString(row.LinkedIssueID)
@@ -596,6 +626,9 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 				writeError(w, http.StatusInternalServerError, "failed to create feedback")
 				return
 			}
+			if !h.reconcileReplayAttachments(w, r, qtx, wsUUID, row.ID, attachmentIDs) {
+				return
+			}
 			if err := tx.Commit(r.Context()); err != nil {
 				writeError(w, http.StatusInternalServerError, "failed to create feedback")
 				return
@@ -698,4 +731,82 @@ func queryIntDefault(r *http.Request, key string, def int) int {
 		return def
 	}
 	return n
+}
+
+// reconcileReplayAttachments handles attachment_ids sent with an idempotent
+// replay. The original create already committed its attachments, so files the
+// retry uploaded again are duplicates: delete the unbound copy instead of
+// leaving it behind. A file the feedback is still missing (the first attempt
+// failed before binding it) is bound now so the retry converges.
+func (h *Handler) reconcileReplayAttachments(
+	w http.ResponseWriter,
+	r *http.Request,
+	qtx *db.Queries,
+	wsUUID pgtype.UUID,
+	feedbackID pgtype.UUID,
+	attachmentIDs []pgtype.UUID,
+) bool {
+	if len(attachmentIDs) == 0 {
+		return true
+	}
+	existing, err := qtx.ListFeedbackAttachments(r.Context(), db.ListFeedbackAttachmentsParams{
+		WorkspaceID: wsUUID,
+		FeedbackID:  feedbackID,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to create feedback")
+		return false
+	}
+	attachedNames := make(map[string]int, len(existing))
+	for _, a := range existing {
+		attachedNames[a.Filename]++
+	}
+	for _, attachmentID := range attachmentIDs {
+		att, err := qtx.GetAttachment(r.Context(), db.GetAttachmentParams{
+			ID:          attachmentID,
+			WorkspaceID: wsUUID,
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusBadRequest, "attachment not found")
+				return false
+			}
+			writeError(w, http.StatusInternalServerError, "failed to create feedback")
+			return false
+		}
+		if att.FeedbackID == feedbackID {
+			if attachedNames[att.Filename] > 0 {
+				attachedNames[att.Filename]--
+			}
+			continue
+		}
+		if att.FeedbackID.Valid {
+			writeError(w, http.StatusBadRequest, "attachment not found")
+			return false
+		}
+		if attachedNames[att.Filename] > 0 {
+			attachedNames[att.Filename]--
+			if _, err := qtx.DeleteAttachment(r.Context(), db.DeleteAttachmentParams{
+				ID:          att.ID,
+				WorkspaceID: wsUUID,
+			}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusInternalServerError, "failed to create feedback")
+				return false
+			}
+			continue
+		}
+		if _, err := qtx.BindAttachmentToFeedback(r.Context(), db.BindAttachmentToFeedbackParams{
+			ID:          att.ID,
+			WorkspaceID: wsUUID,
+			FeedbackID:  feedbackID,
+		}); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusBadRequest, "attachment not found")
+				return false
+			}
+			writeError(w, http.StatusInternalServerError, "failed to create feedback")
+			return false
+		}
+	}
+	return true
 }

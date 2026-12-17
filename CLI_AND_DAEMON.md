@@ -1534,7 +1534,9 @@ multica feedback transition <ref> --action <action> [--to-status <status>] [--no
   [--handler-type member|agent --handler-id <id>] [--issue <issue-id-or-identifier>]
 ```
 
-`feedback search` returns `{"query":...,"total":N,"complete":true,"items":[...]}` with `--output json`; `feedback list` returns the raw page `{"items":[...],"total":N,"page":P,"page_size":S}`. `feedback create` returns the created (or replayed) item together with `"idempotency_key"` and `"replayed":true|false`.
+`feedback search` returns `{"query":...,"total":N,"complete":true,"items":[...]}` with `--output json`; `feedback list` returns the raw page `{"items":[...],"total":N,"page":P,"page_size":S}`. `feedback create` returns the created (or replayed) item together with `"idempotency_key"` and `"replayed":true|false`. Each feedback item carries `"url"`, a link to the web feedback page that opens that item (`/{workspace}/feedback?ref=<display_id>`).
+
+`feedback types` lists the same scenes the web dialog offers, including `boards.collab.task|pipeline|ops|delivery|workbench`. A search query written as several words matches items containing every word in order, so `"共享智能体 运行时"` finds `共享智能体运行时`. With `--attach`, an idempotent replay deletes the duplicate uploads the retry sent for files the item already carries and binds any file the first attempt did not bind, so no unbound upload is left behind.
 
 To avoid duplicates, search first and create only when the search is complete and empty; retry a network failure with the same idempotency key:
 
@@ -1546,7 +1548,7 @@ multica feedback create --type requirement --title "共享智能体运行时" \
 # on a network failure, retry with the SAME --idempotency-key K
 ```
 
-`feedback search` fails (non-zero exit) if any page request fails: an error means the result is incomplete, never "no match" — do not create on it. Feedback commands keep the tiered exit codes: `2` network, `3` HTTP 401/403, `4` HTTP 404 (unknown ref), `5` HTTP 400/422 (invalid request), `1` other/generic errors such as a missing required flag.
+`feedback search` fails (non-zero exit) if any page request fails or returns a malformed, inconsistent, duplicate or prematurely empty page: an error means the result is incomplete, never "no match" — do not create on it. Feedback commands keep the tiered exit codes: `2` network, `3` HTTP 401/403, `4` HTTP 404 (unknown ref), `5` HTTP 400/422 (invalid request), `1` other/generic errors such as a missing required flag.
 
 ## Multica MCP (stdio bridge)
 

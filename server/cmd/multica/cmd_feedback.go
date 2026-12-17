@@ -122,7 +122,8 @@ var feedbackCreateCmd = &cobra.Command{
 	Short: "Create an experience feedback item",
 	Long: "Create an experience feedback item. --type, --title and --scene are required.\n\n" +
 		"Put long bodies in a file and pass --body-file. --attach uploads local files first and sends their " +
-		"attachment ids as attachment_ids.\n\n" +
+		"attachment ids as attachment_ids; an idempotent replay removes retry uploads that duplicate an " +
+		"already attached file instead of leaving them unbound.\n\n" +
 		"ALWAYS pass --idempotency-key (the CLI generates one when omitted) and ALWAYS retry a network failure " +
 		"with the SAME key: the server replays the request instead of creating a duplicate. The JSON output " +
 		"includes idempotency_key and replayed so a caller can tell a fresh create from a replay.\n\n" +
@@ -309,6 +310,141 @@ func feedbackMapItems(m map[string]any, key string) []map[string]any {
 	return out
 }
 
+// feedbackPage is one validated page of the list/search response. Parsing is
+// strict on purpose: a search that silently drops a malformed item, treats a
+// short page as the end, or accepts a response missing its fields would look
+// like "no match" and make a dedupe-then-create flow create a duplicate.
+type feedbackPage struct {
+	total    int
+	page     int
+	pageSize int
+	items    []map[string]any
+}
+
+func feedbackIntStrict(v any) (int, bool) {
+	switch n := v.(type) {
+	case float64:
+		if float64(int(n)) != n {
+			return 0, false
+		}
+		return int(n), true
+	case int:
+		return n, true
+	case int64:
+		return int(n), true
+	}
+	return 0, false
+}
+
+// parseFeedbackPage validates one response page against the page that was
+// requested. Every field the paging contract needs (total, page, page_size,
+// items) must be present, each item must be an object with an id, and the
+// response must describe the page that was asked for.
+func parseFeedbackPage(resp map[string]any, wantPage, wantPageSize int) (feedbackPage, error) {
+	if resp == nil {
+		return feedbackPage{}, fmt.Errorf("empty response body")
+	}
+	totalRaw, ok := resp["total"]
+	if !ok {
+		return feedbackPage{}, fmt.Errorf("response has no total")
+	}
+	total, ok := feedbackIntStrict(totalRaw)
+	if !ok || total < 0 {
+		return feedbackPage{}, fmt.Errorf("response has an invalid total %v", totalRaw)
+	}
+	pageRaw, ok := resp["page"]
+	if !ok {
+		return feedbackPage{}, fmt.Errorf("response has no page")
+	}
+	page, ok := feedbackIntStrict(pageRaw)
+	if !ok || page != wantPage {
+		return feedbackPage{}, fmt.Errorf("response page %v does not match requested page %d", pageRaw, wantPage)
+	}
+	sizeRaw, ok := resp["page_size"]
+	if !ok {
+		return feedbackPage{}, fmt.Errorf("response has no page_size")
+	}
+	pageSize, ok := feedbackIntStrict(sizeRaw)
+	if !ok || pageSize != wantPageSize {
+		return feedbackPage{}, fmt.Errorf("response page_size %v does not match requested page_size %d", sizeRaw, wantPageSize)
+	}
+	rawItems, ok := resp["items"].([]any)
+	if !ok {
+		return feedbackPage{}, fmt.Errorf("response has no items array")
+	}
+	items := make([]map[string]any, 0, len(rawItems))
+	for i, raw := range rawItems {
+		item, ok := raw.(map[string]any)
+		if !ok {
+			return feedbackPage{}, fmt.Errorf("item %d is not an object", i)
+		}
+		id, _ := item["id"].(string)
+		if strings.TrimSpace(id) == "" {
+			return feedbackPage{}, fmt.Errorf("item %d has no id", i)
+		}
+		items = append(items, item)
+	}
+	return feedbackPage{total: total, page: page, pageSize: pageSize, items: items}, nil
+}
+
+// fetchFeedbackPage requests one page and validates its envelope.
+func fetchFeedbackPage(ctx context.Context, client *cli.APIClient, basePath string, params url.Values, page, pageSize int) (feedbackPage, error) {
+	params.Set("page", strconv.Itoa(page))
+	params.Set("page_size", strconv.Itoa(pageSize))
+	var resp map[string]any
+	if err := client.GetJSON(ctx, basePath+"?"+params.Encode(), &resp); err != nil {
+		return feedbackPage{}, err
+	}
+	parsed, err := parseFeedbackPage(resp, page, pageSize)
+	if err != nil {
+		return feedbackPage{}, fmt.Errorf("page %d is malformed: %w", page, err)
+	}
+	return parsed, nil
+}
+
+// collectFeedbackSearchItems walks every page of a search and refuses to
+// return a partial result. Any failure, inconsistency or repeated id means
+// the caller cannot conclude "no match" and must not create a duplicate.
+func collectFeedbackSearchItems(ctx context.Context, client *cli.APIClient, basePath string, params url.Values, pageSize int) ([]map[string]any, int, error) {
+	items := make([]map[string]any, 0)
+	seen := make(map[string]struct{})
+	total := -1
+	for page := 1; ; page++ {
+		if page > 1000 {
+			return nil, 0, fmt.Errorf("search feedback: stopped after 1000 pages; the result is incomplete — do not treat it as %q", "no match")
+		}
+		pg, err := fetchFeedbackPage(ctx, client, basePath, params, page, pageSize)
+		if err != nil {
+			// Any page failure makes the whole search inconclusive: the caller
+			// must never read a failure as "no match" and go create a duplicate.
+			return nil, 0, fmt.Errorf("search feedback: page %d failed, result is incomplete (do not treat this as %q): %w", page, "no match", err)
+		}
+		if total < 0 {
+			total = pg.total
+		} else if pg.total != total {
+			return nil, 0, fmt.Errorf("search feedback: page %d reported total %d, expected %d; result is incomplete (do not treat this as %q)", page, pg.total, total, "no match")
+		}
+		if len(items)+len(pg.items) > total {
+			return nil, 0, fmt.Errorf("search feedback: page %d returned more items than total %d; result is incomplete (do not treat this as %q)", page, total, "no match")
+		}
+		for _, item := range pg.items {
+			id, _ := item["id"].(string)
+			if _, dup := seen[id]; dup {
+				return nil, 0, fmt.Errorf("search feedback: page %d repeated item %s; result is incomplete (do not treat this as %q)", page, id, "no match")
+			}
+			seen[id] = struct{}{}
+			items = append(items, item)
+		}
+		if len(items) == total {
+			break
+		}
+		if len(pg.items) == 0 {
+			return nil, 0, fmt.Errorf("search feedback: page %d was empty before reaching total %d; result is incomplete (do not treat this as %q)", page, total, "no match")
+		}
+	}
+	return items, total, nil
+}
+
 // feedbackNestedName returns the display name of a nested actor object such as
 // reporter, handler or submitted_by.
 func feedbackNestedName(m map[string]any, key string) string {
@@ -366,10 +502,11 @@ func feedbackItemRow(item map[string]any) []string {
 		strVal(item, "title"),
 		strVal(item, "scene_key"),
 		feedbackShortDate(strVal(item, "created_at")),
+		strVal(item, "url"),
 	}
 }
 
-var feedbackListHeaders = []string{"DISPLAY_ID", "TYPE", "STATUS", "TITLE", "SCENE", "CREATED"}
+var feedbackListHeaders = []string{"DISPLAY_ID", "TYPE", "STATUS", "TITLE", "SCENE", "CREATED", "LINK"}
 
 func feedbackPrintItemRows(items []map[string]any) {
 	rows := make([][]string, 0, len(items))
@@ -424,32 +561,49 @@ func runFeedbackList(cmd *cobra.Command, _ []string) error {
 		pageSize = 20
 	}
 	all, _ := cmd.Flags().GetBool("all")
+	if all && pageSize > 50 {
+		pageSize = 50
+	}
 
 	basePath := feedbackBasePath(client)
 	items := make([]map[string]any, 0)
 	total := 0
-	for {
+	if all {
+		seen := make(map[string]struct{})
+		for {
+			if page > 1000 {
+				return fmt.Errorf("list feedback: stopped after 1000 pages (incomplete result)")
+			}
+			pg, err := fetchFeedbackPage(ctx, client, basePath, params, page, pageSize)
+			if err != nil {
+				return fmt.Errorf("list feedback: %w", err)
+			}
+			total = pg.total
+			for _, item := range pg.items {
+				id, _ := item["id"].(string)
+				if _, dup := seen[id]; dup {
+					return fmt.Errorf("list feedback: page %d repeated item %s (incomplete result)", page, id)
+				}
+				seen[id] = struct{}{}
+				items = append(items, item)
+			}
+			if len(items) >= total {
+				break
+			}
+			if len(pg.items) == 0 {
+				return fmt.Errorf("list feedback: page %d was empty before reaching total %d (incomplete result)", page, total)
+			}
+			page++
+		}
+	} else {
 		params.Set("page", strconv.Itoa(page))
 		params.Set("page_size", strconv.Itoa(pageSize))
 		var resp map[string]any
 		if err := client.GetJSON(ctx, basePath+"?"+params.Encode(), &resp); err != nil {
 			return fmt.Errorf("list feedback: %w", err)
 		}
-		pageItems := feedbackMapItems(resp, "items")
-		if _, ok := resp["total"]; ok {
-			total = feedbackIntVal(resp, "total")
-		}
-		items = append(items, pageItems...)
-		if !all {
-			break
-		}
-		if len(pageItems) == 0 || len(items) >= total {
-			break
-		}
-		page++
-		if page > 1000 {
-			return fmt.Errorf("list feedback: stopped after 1000 pages (incomplete result)")
-		}
+		items = feedbackMapItems(resp, "items")
+		total = feedbackIntVal(resp, "total")
 	}
 
 	output, _ := cmd.Flags().GetString("output")
@@ -485,26 +639,9 @@ func runFeedbackSearch(cmd *cobra.Command, args []string) error {
 
 	basePath := feedbackBasePath(client)
 	const searchPageSize = 50
-	items := make([]map[string]any, 0)
-	total := 0
-	for page := 1; ; page++ {
-		if page > 1000 {
-			return fmt.Errorf("search feedback: stopped after 1000 pages; the result is incomplete — do not treat it as \"no match\"")
-		}
-		params.Set("page", strconv.Itoa(page))
-		params.Set("page_size", strconv.Itoa(searchPageSize))
-		var resp map[string]any
-		if err := client.GetJSON(ctx, basePath+"?"+params.Encode(), &resp); err != nil {
-			// Any page failure makes the whole search inconclusive: the caller
-			// must never read a failure as "no match" and go create a duplicate.
-			return fmt.Errorf("search feedback: page %d failed, result is incomplete (do not treat this as \"no match\"): %w", page, err)
-		}
-		pageItems := feedbackMapItems(resp, "items")
-		total = feedbackIntVal(resp, "total")
-		items = append(items, pageItems...)
-		if len(pageItems) == 0 || len(items) >= total {
-			break
-		}
+	items, total, err := collectFeedbackSearchItems(ctx, client, basePath, params, searchPageSize)
+	if err != nil {
+		return err
 	}
 
 	output, _ := cmd.Flags().GetString("output")
@@ -554,6 +691,9 @@ func printFeedbackDetail(detail map[string]any) {
 	fmt.Fprintf(w, "Status:        %s\n", strVal(detail, "status"))
 	fmt.Fprintf(w, "Title:         %s\n", strVal(detail, "title"))
 	fmt.Fprintf(w, "Scene:         %s\n", strVal(detail, "scene_key"))
+	if link := strVal(detail, "url"); link != "" {
+		fmt.Fprintf(w, "Link:          %s\n", link)
+	}
 	fmt.Fprintf(w, "Reporter:      %s\n", feedbackNestedName(detail, "reporter"))
 	fmt.Fprintf(w, "Handler:       %s\n", feedbackNestedName(detail, "handler"))
 	fmt.Fprintf(w, "Submitted by:  %s\n", feedbackNestedName(detail, "submitted_by"))
@@ -776,6 +916,9 @@ func runFeedbackCreate(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(os.Stdout, "ID:              %s\n", id)
 	}
 	fmt.Fprintf(os.Stdout, "Status:          %s\n", strVal(resp, "status"))
+	if link := strVal(resp, "url"); link != "" {
+		fmt.Fprintf(os.Stdout, "Link:            %s\n", link)
+	}
 	fmt.Fprintf(os.Stdout, "Replayed:        %v\n", replayed)
 	fmt.Fprintf(os.Stdout, "Idempotency key: %s\n", strVal(resp, "idempotency_key"))
 	if displayID != "" {

@@ -78,6 +78,11 @@ var experienceFeedbackScenes = []ExperienceFeedbackSceneView{
 	{Key: "boards.overview.usage", Label: "用量", Group: "协作看板"},
 	{Key: "boards.overview.workload", Label: "负载", Group: "协作看板"},
 	{Key: "boards.overview.missions", Label: "任务视图", Group: "协作看板"},
+	{Key: "boards.collab.task", Label: "任务看板", Group: "协作看板"},
+	{Key: "boards.collab.pipeline", Label: "流水线看板", Group: "协作看板"},
+	{Key: "boards.collab.ops", Label: "运维看板", Group: "协作看板"},
+	{Key: "boards.collab.delivery", Label: "项目交付看板", Group: "协作看板"},
+	{Key: "boards.collab.workbench", Label: "个人工作台", Group: "协作看板"},
 	{Key: "team.agents", Label: "智能体", Group: "团队"},
 	{Key: "team.squads", Label: "小队", Group: "团队"},
 	{Key: "team.skills", Label: "技能", Group: "团队"},
@@ -490,16 +495,10 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusBadRequest, "issue_id required")
 			return
 		}
-		issueUUID, err := util.ParseUUID(req.IssueID)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid issue_id")
-			return
-		}
-		if _, err := h.Queries.GetIssueInWorkspace(r.Context(), db.GetIssueInWorkspaceParams{
-			ID:          issueUUID,
-			WorkspaceID: wsUUID,
-		}); err != nil {
-			writeError(w, http.StatusBadRequest, "issue not found")
+		// Accept either an issue UUID or its workspace identifier (e.g. QA-1),
+		// matching how every other issue-reference input resolves.
+		issueUUID, ok := h.resolveFeedbackIssueRef(w, r, workspaceID, wsUUID, req.IssueID)
+		if !ok {
 			return
 		}
 		u, err := qtx.UpdateExperienceFeedbackLinkedIssue(r.Context(), db.UpdateExperienceFeedbackLinkedIssueParams{
@@ -942,4 +941,44 @@ func (h *Handler) AddExperienceFeedbackAttachment(w http.ResponseWriter, r *http
 		return
 	}
 	writeJSON(w, http.StatusCreated, experienceFeedbackAttachmentView(bound))
+}
+
+// resolveFeedbackIssueRef resolves an issue reference from the transition
+// request: either the workspace identifier ("QA-1", case-insensitive) or the
+// issue UUID. It only resolves issues in the same workspace.
+func (h *Handler) resolveFeedbackIssueRef(
+	w http.ResponseWriter,
+	r *http.Request,
+	workspaceID string,
+	wsUUID pgtype.UUID,
+	ref string,
+) (pgtype.UUID, bool) {
+	ref = strings.TrimSpace(ref)
+	issue, found, err := h.resolveIssueByIdentifier(r.Context(), ref, workspaceID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if writeQueryCancellation(w, r, err) {
+			return pgtype.UUID{}, false
+		}
+		writeError(w, http.StatusInternalServerError, "failed to resolve issue")
+		return pgtype.UUID{}, false
+	}
+	if found && err == nil {
+		if !h.requireProjectVisible(w, r, workspaceID, issue.ProjectID, http.StatusBadRequest, "issue not found") {
+			return pgtype.UUID{}, false
+		}
+		return issue.ID, true
+	}
+	issueUUID, err := util.ParseUUID(ref)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid issue_id")
+		return pgtype.UUID{}, false
+	}
+	if _, err := h.Queries.GetIssueInWorkspace(r.Context(), db.GetIssueInWorkspaceParams{
+		ID:          issueUUID,
+		WorkspaceID: wsUUID,
+	}); err != nil {
+		writeError(w, http.StatusBadRequest, "issue not found")
+		return pgtype.UUID{}, false
+	}
+	return issueUUID, true
 }

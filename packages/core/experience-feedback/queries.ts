@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "../api";
 import { parseWithFallback } from "../api/schema";
 import {
+  ExperienceFeedbackAttachmentSchema,
   ExperienceFeedbackCommentSchema,
   ExperienceFeedbackEventSchema,
   ExperienceFeedbackListItemSchema,
@@ -128,8 +129,12 @@ export function parseExperienceFeedbackDetail(raw: unknown): ExperienceFeedbackD
   if (!item || !item.id || !item.display_id) return null;
   const envelope = parseWithFallback(
     raw,
-    z.object({ body: z.string().catch(""), events: z.array(z.unknown()).catch([]) }),
-    { body: "", events: [] },
+    z.object({
+      body: z.string().catch(""),
+      events: z.array(z.unknown()).catch([]),
+      attachments: z.array(z.unknown()).catch([]),
+    }),
+    { body: "", events: [], attachments: [] },
     { endpoint: "GET /api/workspaces/:id/experience-feedback/:ref" },
   );
   const events: ExperienceFeedbackDetail["events"] = [];
@@ -139,7 +144,14 @@ export function parseExperienceFeedbackDetail(raw: unknown): ExperienceFeedbackD
     });
     if (row) events.push(row);
   }
-  return { ...item, body: envelope.body, events };
+  const attachments: ExperienceFeedbackDetail["attachments"] = [];
+  for (const rawAttachment of envelope.attachments) {
+    const row = parseWithFallback(rawAttachment, ExperienceFeedbackAttachmentSchema, null, {
+      endpoint: "GET /api/workspaces/:id/experience-feedback/:ref#attachment",
+    });
+    if (row) attachments.push(row);
+  }
+  return { ...item, body: envelope.body, events, attachments };
 }
 
 export function parseExperienceFeedbackComments(raw: unknown): ExperienceFeedbackComment[] {

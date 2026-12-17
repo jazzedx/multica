@@ -336,14 +336,21 @@ func TestExperienceFeedbackTypesListsScenes(t *testing.T) {
 	if len(out.Types) != 3 || len(out.Scenes) == 0 {
 		t.Fatalf("types=%d scenes=%d, want 3 types and a scene list", len(out.Types), len(out.Scenes))
 	}
-	found := false
+	keys := make(map[string]bool, len(out.Scenes))
 	for _, s := range out.Scenes {
-		if s.Key == "feedback.hub" {
-			found = true
-		}
+		keys[s.Key] = true
 	}
-	if !found {
-		t.Fatalf("scenes missing feedback.hub: %+v", out.Scenes)
+	for _, want := range []string{
+		"feedback.hub",
+		"boards.collab.task",
+		"boards.collab.pipeline",
+		"boards.collab.ops",
+		"boards.collab.delivery",
+		"boards.collab.workbench",
+	} {
+		if !keys[want] {
+			t.Fatalf("scenes missing %s: %+v", want, out.Scenes)
+		}
 	}
 }
 

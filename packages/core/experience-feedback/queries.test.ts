@@ -123,6 +123,39 @@ describe("parseExperienceFeedbackDetail", () => {
   });
 });
 
+describe("parseExperienceFeedbackDetail attachments", () => {
+  it("keeps the attachments the detail endpoint returns", () => {
+    const detail = parseExperienceFeedbackDetail({
+      ...row(),
+      body: "",
+      events: [],
+      attachments: [
+        {
+          id: "att-1",
+          filename: "shot.png",
+          content_type: "image/png",
+          size_bytes: 2048,
+          url: "https://files.example/att-1",
+          created_at: "2026-12-16T10:00:00Z",
+        },
+        { id: "bad" },
+      ],
+    });
+    expect(detail?.attachments).toHaveLength(1);
+    expect(detail?.attachments[0]).toMatchObject({
+      id: "att-1",
+      filename: "shot.png",
+      size_bytes: 2048,
+      url: "https://files.example/att-1",
+    });
+  });
+
+  it("defaults to no attachments for an older payload", () => {
+    const detail = parseExperienceFeedbackDetail({ ...row(), body: "", events: [] });
+    expect(detail?.attachments).toEqual([]);
+  });
+});
+
 describe("parseExperienceFeedbackComments", () => {
   it("parses the comment list and tolerates a missing one", () => {
     expect(

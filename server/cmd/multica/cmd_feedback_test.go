@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -247,14 +248,15 @@ func TestFeedbackCreateSendsIdempotencyKeyBodyFileAttachmentAndReplays(t *testin
 		case r.Method == http.MethodPost && r.URL.Path == "/api/workspaces/ws-1/experience-feedback":
 			mu.Lock()
 			createCalls++
+			calls := createCalls
 			gotHeader = r.Header.Get("Idempotency-Key")
-			replayed = createCalls > 1
+			replayed = calls > 1
 			mu.Unlock()
 			if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
 				t.Errorf("decode create body: %v", err)
 			}
 			status := http.StatusCreated
-			if createCalls > 1 {
+			if calls > 1 {
 				status = http.StatusOK
 			}
 			w.WriteHeader(status)
@@ -440,5 +442,68 @@ func TestFeedbackCreateRequiresFlags(t *testing.T) {
 	}
 	if code := cli.ExitCodeFor(err); code != cli.ExitGeneric {
 		t.Fatalf("exit code = %d, want %d", code, cli.ExitGeneric)
+	}
+}
+
+func TestFeedbackSearchRejectsIncompletePages(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		pages []string
+	}{
+		{"missing_fields", []string{`{}`}},
+		{"empty_first_page", []string{`{"total":1,"page":1,"page_size":50,"items":[]}`}},
+		{"empty_later_page", []string{`{"total":2,"page":1,"page_size":50,"items":[{"id":"a"}]}`, `{"total":2,"page":2,"page_size":50,"items":[]}`}},
+		{"duplicate_item", []string{`{"total":2,"page":1,"page_size":50,"items":[{"id":"a"}]}`, `{"total":2,"page":2,"page_size":50,"items":[{"id":"a"}]}`}},
+		{"malformed_items", []string{`{"total":1,"page":1,"page_size":50,"items":["broken"]}`}},
+		{"wrong_page_number", []string{`{"total":1,"page":2,"page_size":50,"items":[{"id":"a"}]}`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+				if page < 1 || page > len(tc.pages) {
+					http.Error(w, "no more pages", http.StatusInternalServerError)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.pages[page-1]))
+			}))
+			defer srv.Close()
+			setCLITestServerEnv(t, srv.URL)
+			cmd := newFeedbackSearchTestCmd()
+			_ = cmd.Flags().Set("output", "json")
+			out, err := captureStdout(t, func() error { return runFeedbackSearch(cmd, []string{"example"}) })
+			if err == nil {
+				t.Fatalf("expected incomplete search to fail, got output=%s", out)
+			}
+			if strings.TrimSpace(out) != "" {
+				t.Fatalf("must not print a successful result on an incomplete page, got:\n%s", out)
+			}
+			if !strings.Contains(err.Error(), "incomplete") {
+				t.Fatalf("error should say the result is incomplete: %v", err)
+			}
+		})
+	}
+}
+
+func TestFeedbackSearchTokenizesWordsThroughServer(t *testing.T) {
+	// The CLI sends the query untouched; the server turns its words into an
+	// ordered LIKE pattern so "共享智能体 运行时" finds "共享智能体运行时".
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query().Get("q")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"items": []any{}, "total": 0, "page": 1, "page_size": 50,
+		})
+	}))
+	defer srv.Close()
+	setCLITestServerEnv(t, srv.URL)
+	cmd := newFeedbackSearchTestCmd()
+	_ = cmd.Flags().Set("output", "json")
+	if _, err := captureStdout(t, func() error { return runFeedbackSearch(cmd, []string{"共享智能体 运行时"}) }); err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if gotQuery != "共享智能体 运行时" {
+		t.Fatalf("q = %q, want the query unchanged", gotQuery)
 	}
 }
