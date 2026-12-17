@@ -55,12 +55,31 @@ ENV NODE_ENV=production
 ENV COLLAB_PORT=8095
 
 WORKDIR /app
-COPY --from=deps /app ./
+# A checkout made with umask 077 can have 0600 manifests and 0700 directories.
+# Keep the application root-owned and readable, never writable by the service.
+COPY --from=deps --chmod=u=rwX,go=rX /app ./
 # Ship the license and attribution notices with the image (LICENSE condition 1b)
 COPY LICENSE NOTICE ./
 
 USER node
 WORKDIR /app/apps/collab
+
+# Exercise the real entry point as the runtime user before publishing the image.
+# No backend or deployment credentials are needed to start the local listener.
+RUN --network=none COLLAB_SECRET=build-check MULTICA_API_URL=http://127.0.0.1:8096 \
+    timeout 60 node --import tsx --input-type=module <<'JS'
+import { readFileSync } from "node:fs";
+for (const dir of [".", "apps/collab", "packages/views", "packages/core", "packages/ui"]) {
+  readFileSync("/app/" + dir + "/package.json");
+}
+await import("./src/index.ts");
+const result = await fetch("http://127.0.0.1:8095/health");
+if (!result.ok || !(await result.json()).ok) throw new Error("Collab startup check failed");
+process.kill(process.pid, "SIGTERM");
+JS
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+    CMD wget -qO /dev/null "http://127.0.0.1:${COLLAB_PORT}/health" || exit 1
 
 EXPOSE 8095
 
