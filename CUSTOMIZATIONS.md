@@ -273,7 +273,9 @@ the requirement issue.
   Messages are capped at 4000 code points, matching the server.
 - `collab/assistant.ts` validates the endpoint response and posts
   `{issueId, stageId, message}` to `POST /api/workbench/assistant` through
-  `api.request`.
+  `api.request`. The research workbench (`cockpit/research/api.ts`) posts
+  `{projectId, stageId, message}` to the same endpoint for project-scoped
+  questions.
 - `collab/workbench-effects.ts` posts the question comment first, asks the
   endpoint, posts the answer comment, and settles the chat with an explicit
   outcome (`replied` / `unavailable` / `refused` / `forbidden` /
@@ -302,7 +304,7 @@ Seams in upstream files:
 | File | Change | Risk |
 | --- | --- | --- |
 | `server/cmd/server/router.go` | one route line: `POST /api/workbench/assistant` in the auth-only group, guarded by `RequireHumanActor`; membership is checked inside the endpoint so a non-member gets 403 rather than the workspace middleware's 404 | Low. Registry shape; no generic LLM passthrough. |
-| `server/internal/handler/workbench_assistant.go` | thin handler resolving user/workspace and calling `workbench.Endpoint{Store: h.Queries, Model: h.LLM}.Reply` | Low. Adapter only; no logic. |
+| `server/internal/handler/workbench_assistant.go` | thin handler resolving user/workspace and calling `workbench.Endpoint{Store: h.Queries, Model: h.LLM, ProjectGuard: h.requireProjectVisible(...)}.Reply` | Low. Adapter only; no logic. |
 | `server/pkg/llm/client.go` | package doc consumer list adds the workbench assistant | None. Comment only. |
 | `server/pkg/llm/outbound_contract_test.go` | comment wording covers private workbench context | None. Test only. |
 | `.env.example`, `apps/docs/content/docs/environment-variables*.mdx` (7 locales) | LLM consumer list adds the workbench assistant and the unconfigured fallback | Low. Docs only. |
@@ -702,6 +704,43 @@ The older CUST-14 notes below describe the P0/P1 data model services the shell
 still composes (requirement projection, OMAC workspace, progress and detail
 actions); the dual-cabin view preference and `?view=` switch are retired from
 the UI.
+
+### MULT-93 调研工作台四 Zone
+
+`/cockpit/research` now renders `ResearchWorkbench`
+(`packages/custom-requirements/cockpit/research/`) instead of a placeholder:
+概览 (counts and pending items from the knowledge-base catalog plus the
+candidate slice), 素材 (list of `MAT-NNN` documents in `01 原始素材`, create
+one, edit its `## 可检索文本`, upload attachments by appending an `## 附件`
+section, see linked knowledge and ask the assistant), 知识 (six category tabs,
+`### <ID> <标题>` entries add/edit via `api.getDoc` + `useUpdateDoc`, 已确认
+still human-only, open questions highlighted, jump-to-analysis link) and
+需求产出 (candidate table, new candidate creates an issue with the `需求`
+label, `来源:<source>` label, project ownership and standard/调研 requirement
+properties, plus source trace, jump-to-analysis and shared
+`RequirementDetail`). The right-hand assistant asks
+`POST /api/workbench/assistant` with `{projectId, stageId, message}`; the
+question and answer are recorded as doc comments anchored on the current
+material/entry title, so the workbench never rewrites document bodies through
+the assistant. All persistence still uses the existing doc/issue APIs; no new
+route, table or migration.
+
+- `cockpit/research/model.ts` owns catalog parsing (`parseKnowledgeBase`),
+  summary/open-question derivation, material and knowledge builders/parsers,
+  attachment parsing, candidate status/property mapping and trace comments.
+- `cockpit/research/api.ts` owns `GET`/`POST /api/projects/{id}/knowledge-base`
+  and the project-scoped assistant request; `use-knowledge-base.ts` fetches the
+  catalog and auto-ensures it once when `exists=false`.
+- `server/internal/custom/workbench/project.go` extends the
+  existing custom endpoint with a project branch: when `issueId` is absent and
+  a `projectId` UUID is present, it checks project visibility through the
+  handler's `ProjectGuard`, reads the project's parsed materials and knowledge
+  entries via `knowledgebase.LoadCatalog`, builds a bounded project prompt and
+  replies with the same `{available, reply}` shape; missing project returns
+  404. Issue-scoped behavior is unchanged. No new upstream seam.
+- `cockpit/cockpit-page.tsx` mounts `ResearchWorkbench` for the research
+  workbench while keeping the shared header and retro notice; docs/dev
+  placeholders are unchanged.
 
 ## packages/custom-requirements/cockpit (CUST-14, dual-cabin cockpit)
 
