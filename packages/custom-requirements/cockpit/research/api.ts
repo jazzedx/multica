@@ -1,16 +1,22 @@
 import { api } from "@multica/core/api";
 import { parseAssistantReply, type AssistantReply } from "../../collab/assistant";
 import {
+  parseConfirmationSheetResult,
   parseKnowledgeBase,
+  parseKnowledgeBaseChanges,
   parseKnowledgeDraftReply,
+  type ConfirmationSheetResult,
+  type KnowledgeBaseChanges,
   type KnowledgeDraftReply,
+  type KnowledgeEntryAction,
+  type KnowledgeEntryDraft,
   type ProjectKnowledgeBase,
 } from "./model";
 
 /**
- * The project knowledge-base REST endpoints and the project-scoped research
- * assistant call. Responses are validated by `parseKnowledgeBase` /
- * `parseAssistantReply` before the UI consumes them.
+ * The project knowledge-base REST endpoints, the server-owned knowledge entry
+ * write endpoint and the project-scoped research assistant call. Responses are
+ * validated before the UI consumes them.
  */
 
 const KNOWLEDGE_BASE_PATH = (projectId: string) =>
@@ -30,8 +36,49 @@ export async function ensureProjectKnowledgeBase(projectId: string): Promise<Pro
   return catalog;
 }
 
+export async function fetchKnowledgeBaseChanges(projectId: string): Promise<KnowledgeBaseChanges> {
+  const raw = await api.request(`${KNOWLEDGE_BASE_PATH(projectId)}/changes`);
+  const changes = parseKnowledgeBaseChanges(raw);
+  if (!changes) throw new Error("项目知识库变更记录无法识别");
+  return changes;
+}
+
 export const RESEARCH_ASSISTANT_ENDPOINT = "/api/workbench/assistant";
 export const KNOWLEDGE_DRAFTS_ENDPOINT = "/api/workbench/knowledge-drafts";
+export const KNOWLEDGE_ENTRIES_ENDPOINT = "/api/workbench/knowledge-entries";
+
+export interface KnowledgeEntryWritePayload {
+  projectId: string;
+  categoryKey: string;
+  docId?: string;
+  baseRevision: number;
+  action?: KnowledgeEntryAction;
+  entry?: KnowledgeEntryDraft;
+  entries?: readonly KnowledgeEntryDraft[];
+  entryId?: string;
+  decision?: string;
+  message?: string;
+}
+
+export async function writeKnowledgeEntry(payload: KnowledgeEntryWritePayload): Promise<void> {
+  await api.request(KNOWLEDGE_ENTRIES_ENDPOINT, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function requestConfirmationSheet(
+  projectId: string,
+  lockedOnly: boolean,
+): Promise<ConfirmationSheetResult> {
+  const raw = await api.request(`${KNOWLEDGE_BASE_PATH(projectId)}/confirmation-sheets`, {
+    method: "POST",
+    body: JSON.stringify({ lockedOnly }),
+  });
+  const result = parseConfirmationSheetResult(raw);
+  if (!result) throw new Error("调研确认单返回内容无法识别");
+  return result;
+}
 
 export type ResearchAssistantZone = "research.materials" | "research.knowledge";
 

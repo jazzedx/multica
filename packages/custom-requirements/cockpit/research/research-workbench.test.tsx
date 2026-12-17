@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => {
     getDoc: vi.fn(),
     updateDoc: vi.fn(),
     createDoc: vi.fn(),
+    knowledgeWrites: [] as Record<string, unknown>[],
+    sheetCalls: [] as { lockedOnly: boolean }[],
     uploadFile: vi.fn(),
     listDocComments: vi.fn(),
     createDocComment: vi.fn(),
@@ -285,6 +287,8 @@ function resetFixtures() {
   mocks.getDoc.mockReset();
   mocks.updateDoc.mockReset();
   mocks.createDoc.mockReset();
+  mocks.knowledgeWrites = [];
+  mocks.sheetCalls = [];
   mocks.uploadFile.mockReset();
   mocks.listDocComments.mockReset();
   mocks.createDocComment.mockReset();
@@ -321,12 +325,51 @@ function resetFixtures() {
   mocks.assistantReply = { available: true, reply: "客户希望支持导出（MAT-001）。" };
   mocks.draftsReply = { available: true, entries: [] };
 
-  mocks.request.mockImplementation(async (path: string, init?: { method?: string }) => {
+  mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
     if (path.endsWith("/knowledge-base")) {
       if (init?.method === "POST") {
         mocks.catalog = catalogFixture({ exists: true });
       }
       return mocks.catalog;
+    }
+    if (path.endsWith("/knowledge-base/changes")) {
+      return {
+        project_id: "p1",
+        entries: {
+          "BR-001": {
+            change: "unchanged",
+            doc_id: "doc-br",
+            revision: 4,
+            version_number: 4,
+            previous_version: 3,
+            changed_fields: [],
+          },
+          "OQ-001": {
+            change: "added",
+            doc_id: "doc-oq",
+            revision: 1,
+            version_number: 1,
+            previous_version: 0,
+            changed_fields: [],
+          },
+        },
+      };
+    }
+    if (path.endsWith("/knowledge-base/confirmation-sheets")) {
+      const body = JSON.parse(init?.body ?? "{}") as { lockedOnly?: boolean };
+      const lockedOnly = Boolean(body.lockedOnly);
+      mocks.sheetCalls.push({ lockedOnly });
+      return {
+        doc: { id: "doc-sheet", title: lockedOnly ? "项目一 已锁定调研确认单" : "项目一 调研确认单", revision: 1 },
+        created: true,
+        updated: false,
+        entry_count: lockedOnly ? 1 : 2,
+      };
+    }
+    if (path === "/api/workbench/knowledge-entries") {
+      const body = JSON.parse(init?.body ?? "{}") as Record<string, unknown>;
+      mocks.knowledgeWrites.push(body);
+      return { documents: [], entries: [] };
     }
     if (path === "/api/workbench/assistant") return mocks.assistantReply;
     if (path === "/api/workbench/knowledge-drafts") return mocks.draftsReply;
@@ -520,24 +563,33 @@ describe("ResearchWorkbench material verification and intake", () => {
         body: JSON.stringify({ projectId: "p1", materialId: "MAT-001" }),
       }),
     );
-    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(2));
 
-    const saves = mocks.updateDoc.mock.calls.map(
-      (call) => call[0] as { id: string; content: string; baseRevision: number; message: string },
-    );
-    const ruleSave = saves.find((save) => save.id === "doc-br")!;
-    expect(ruleSave.baseRevision).toBe(4);
-    expect(ruleSave.message).toContain("MAT-001");
-    expect(ruleSave.content).toContain("### BR-002 导出规则");
-    expect(ruleSave.content).toContain("- 内容：客户希望支持导出。");
-    expect(ruleSave.content).toContain("- 来源：MAT-001");
-    expect(ruleSave.content).toContain("- 关联需求：MULT-101");
-    expect(ruleSave.content).toContain("- 状态：待确认");
+    const ruleWrite = mocks.knowledgeWrites.find((write) => write.categoryKey === "business_rule")!;
+    expect(ruleWrite.action).toBe("upsert");
+    expect(ruleWrite.docId).toBe("doc-br");
+    expect(ruleWrite.baseRevision).toBe(4);
+    expect(String(ruleWrite.message)).toContain("MAT-001");
+    const ruleEntries = ruleWrite.entries as {
+      id: string;
+      content: string;
+      source: string;
+      relatedRequirements: string[];
+      status: string;
+    }[];
+    expect(ruleEntries).toHaveLength(1);
+    expect(ruleEntries[0]!.id).toBe("BR-002");
+    expect(ruleEntries[0]!.content).toBe("客户希望支持导出。");
+    expect(ruleEntries[0]!.source).toBe("MAT-001");
+    expect(ruleEntries[0]!.relatedRequirements).toEqual(["MULT-101"]);
+    expect(ruleEntries[0]!.status).toBe("待确认");
 
-    const questionSave = saves.find((save) => save.id === "doc-oq")!;
-    expect(questionSave.content).toContain("### OQ-002 导出格式");
-    expect(questionSave.content).toContain("- 来源：MAT-001");
-    expect(questionSave.content).toContain("- 状态：待确认");
+    const questionWrite = mocks.knowledgeWrites.find((write) => write.categoryKey === "open_question")!;
+    expect(questionWrite.docId).toBe("doc-oq");
+    const questionEntries = questionWrite.entries as { id: string; source: string; status: string }[];
+    expect(questionEntries[0]!.id).toBe("OQ-002");
+    expect(questionEntries[0]!.source).toBe("MAT-001");
+    expect(questionEntries[0]!.status).toBe("待确认");
     expect(await screen.findByText(RESEARCH_COPY.draftSaved(2, "MAT-001"))).toBeTruthy();
   });
 
@@ -553,6 +605,7 @@ describe("ResearchWorkbench material verification and intake", () => {
     expect(
       await screen.findByText(`${RESEARCH_COPY.draftUnavailable}服务端未配置模型，助手不可用`),
     ).toBeTruthy();
+    expect(mocks.knowledgeWrites).toHaveLength(0);
     expect(mocks.updateDoc).not.toHaveBeenCalled();
   });
 
@@ -608,14 +661,25 @@ describe("ResearchWorkbench structured canvas", () => {
     fireEvent.change(screen.getByLabelText(RESEARCH_COPY.entryContentLabel), {
       target: { value: "14 天内可退款" },
     });
+    fireEvent.change(screen.getByLabelText(RESEARCH_COPY.entryConditionLabel), {
+      target: { value: "已支付" },
+    });
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.entrySave }));
-    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
-    const edited = mocks.updateDoc.mock.calls[0]![0] as { id: string; content: string; baseRevision: number };
-    expect(edited.id).toBe("doc-br");
-    expect(edited.baseRevision).toBe(4);
-    expect(edited.content).toContain("- 内容：14 天内可退款");
-    expect((edited.content.match(/### BR-001/g) ?? []).length).toBe(1);
-    expect(edited.content).toContain("- 状态：已确认");
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    const editedWrite = mocks.knowledgeWrites[0]!;
+    expect(editedWrite.action).toBe("upsert");
+    expect(editedWrite.docId).toBe("doc-br");
+    expect(editedWrite.baseRevision).toBe(4);
+    const editedEntry = editedWrite.entry as {
+      id: string;
+      content: string;
+      condition: string;
+      status: string;
+    };
+    expect(editedEntry.id).toBe("BR-001");
+    expect(editedEntry.content).toBe("14 天内可退款");
+    expect(editedEntry.condition).toBe("已支付");
+    expect(editedEntry.status).toBe("已确认");
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(within(document.querySelector('[data-group="rule"]') as HTMLElement).getByRole("button", { name: RESEARCH_COPY.addEntry }));
@@ -624,11 +688,17 @@ describe("ResearchWorkbench structured canvas", () => {
     fireEvent.change(screen.getByLabelText(RESEARCH_COPY.entryContentLabel), { target: { value: "先审核后退款" } });
     fireEvent.change(screen.getByLabelText(RESEARCH_COPY.entrySourceLabel), { target: { value: "MAT-001" } });
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.entrySave }));
-    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(2));
-    const created = mocks.updateDoc.mock.calls[1]![0] as { content: string };
-    expect(created.content).toContain("### BR-002 退款流程");
-    expect(created.content).toContain("- 来源：MAT-001");
-    expect(created.content).toContain("- 关联需求：无");
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(2));
+    const createdEntry = mocks.knowledgeWrites[1]!.entry as {
+      id: string;
+      title: string;
+      source: string;
+      relatedRequirements: string[];
+    };
+    expect(createdEntry.id).toBe("BR-002");
+    expect(createdEntry.title).toBe("退款流程");
+    expect(createdEntry.source).toBe("MAT-001");
+    expect(createdEntry.relatedRequirements).toEqual([]);
   });
 
   it("toggles the graph view and locks/unlocks an entry through the doc API", async () => {
@@ -644,10 +714,12 @@ describe("ResearchWorkbench structured canvas", () => {
     // BR-001 arrives 已确认, so the action is to unlock it.
     const br = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
     fireEvent.click(within(br).getByRole("button", { name: RESEARCH_COPY.unlockAction }));
-    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
-    const saved = mocks.updateDoc.mock.calls[0]![0] as { id: string; content: string };
-    expect(saved.id).toBe("doc-br");
-    expect(saved.content).toContain("- 状态：待确认");
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    const saved = mocks.knowledgeWrites[0]!;
+    expect(saved.action).toBe("unconfirm");
+    expect(saved.entryId).toBe("BR-001");
+    expect(saved.docId).toBe("doc-br");
+    expect(saved.baseRevision).toBe(4);
   });
 
   it("exports the confirmation sheet and pushes only locked assets", async () => {
@@ -655,20 +727,31 @@ describe("ResearchWorkbench structured canvas", () => {
     await waitForCatalog();
 
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.exportSheet }));
-    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
-    const sheet = mocks.createDoc.mock.calls[0]![0] as { title: string; folderId: string; content: string };
-    expect(sheet.title).toContain("项目一 调研确认单");
-    expect(sheet.folderId).toBe("f-knowledge");
-    expect(sheet.content).toContain("## RULE 业务规则手册");
-    expect(sheet.content).toContain("### BR-001 退款规则");
-    expect(sheet.content).toContain("## 冲突待决");
-    expect(sheet.content).toContain("OQ-001 发票规则");
+    await waitFor(() => expect(mocks.sheetCalls).toEqual([{ lockedOnly: false }]));
+    expect(
+      await screen.findByText(`${RESEARCH_COPY.exportSheetReady("项目一 调研确认单")} · ${RESEARCH_COPY.exportSheetHint}`),
+    ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.lockAndPush }));
-    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(2));
-    const pushed = mocks.createDoc.mock.calls[1]![0] as { content: string };
-    expect(pushed.content).toContain("BR-001 退款规则");
-    expect(pushed.content).not.toContain("## 冲突待决");
+    await waitFor(() => expect(mocks.sheetCalls).toEqual([{ lockedOnly: false }, { lockedOnly: true }]));
+    expect(await screen.findByText(RESEARCH_COPY.lockAndPushDone(1))).toBeTruthy();
+    expect(mocks.createDoc).not.toHaveBeenCalled();
+  });
+
+  it("arbitrates a conflict through the server action without appending to 内容", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="OQ-001"]')).toBeTruthy());
+
+    const oq = document.querySelector('[data-entry="OQ-001"]') as HTMLElement;
+    fireEvent.click(within(oq).getByRole("button", { name: RESEARCH_COPY.conflictMerge }));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    const write = mocks.knowledgeWrites[0]!;
+    expect(write.action).toBe("arbitrate");
+    expect(write.entryId).toBe("OQ-001");
+    expect(write.decision).toBe(RESEARCH_COPY.conflictMerge);
+    expect(write.entry).toBeUndefined();
+    expect(String(write.message)).toContain("裁决冲突 OQ-001");
   });
 });
 
@@ -718,12 +801,14 @@ describe("ResearchWorkbench material intake (drop box)", () => {
         body: JSON.stringify({ projectId: "p1", materialId: "MAT-002" }),
       }),
     );
-    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
-    const saved = mocks.updateDoc.mock.calls[0]![0] as { id: string; content: string };
-    expect(saved.id).toBe("doc-br");
-    expect(saved.content).toContain("### BR-002 每周补货");
-    expect(saved.content).toContain("- 来源：MAT-002");
-    expect(saved.content).toContain("- 状态：待确认");
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    const saved = mocks.knowledgeWrites[0]!;
+    expect(saved.categoryKey).toBe("business_rule");
+    expect(saved.docId).toBe("doc-br");
+    const entries = saved.entries as { id: string; source: string; status: string }[];
+    expect(entries[0]!.id).toBe("BR-002");
+    expect(entries[0]!.source).toBe("MAT-002");
+    expect(entries[0]!.status).toBe("待确认");
   });
 });
 

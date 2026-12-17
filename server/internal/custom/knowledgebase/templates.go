@@ -65,17 +65,30 @@ func BuildMaterialDoc(input MaterialInput) (string, string, error) {
 
 // KnowledgeEntryInput is everything needed to render one knowledge entry.
 type KnowledgeEntryInput struct {
-	ID                  string
-	Title               string
-	Content             string
-	Source              string
-	RelatedRequirements []string
-	Status              string
+	ID                  string   `json:"id"`
+	Title               string   `json:"title"`
+	Content             string   `json:"content"`
+	Condition           string   `json:"condition,omitempty"`
+	Action              string   `json:"action,omitempty"`
+	Exception           string   `json:"exception,omitempty"`
+	FlowSteps           string   `json:"flowSteps,omitempty"`
+	FlowException       string   `json:"flowException,omitempty"`
+	ConstraintCategory  string   `json:"constraintCategory,omitempty"`
+	ConstraintImpact    string   `json:"constraintImpact,omitempty"`
+	Arbitration         string   `json:"arbitration,omitempty"`
+	ArbitratedAt        string   `json:"arbitratedAt,omitempty"`
+	ConfirmedBy         string   `json:"confirmedBy,omitempty"`
+	ConfirmedAt         string   `json:"confirmedAt,omitempty"`
+	ConfirmedRevision   int64    `json:"confirmedRevision,omitempty"`
+	Source              string   `json:"source"`
+	RelatedRequirements []string `json:"relatedRequirements"`
+	Status              string   `json:"status"`
 }
 
-// RenderKnowledgeEntry renders one `### <ID> <标题>` entry with the five
-// required fields. The source may be a material id, a markdown mention link,
-// or plain text; the caller keeps the link when it has a doc id.
+// RenderKnowledgeEntry renders one `### <ID> <标题>` entry with its required
+// fields and the optional structured/confirmation fields when present. The
+// source may be a material id, a markdown mention link, or plain text; the
+// caller keeps the link when it has a doc id.
 func RenderKnowledgeEntry(input KnowledgeEntryInput) (string, error) {
 	id := strings.TrimSpace(input.ID)
 	match := knowledgeIDPattern.FindStringSubmatch(id)
@@ -104,22 +117,115 @@ func RenderKnowledgeEntry(input KnowledgeEntryInput) (string, error) {
 	if !ValidEntryStatus(status) {
 		return "", fmt.Errorf("knowledge entry status must be 待确认/已确认/已废弃, got %q", status)
 	}
+	constraintCategory := strings.TrimSpace(input.ConstraintCategory)
+	if constraintCategory != "" && !ValidConstraintCategory(constraintCategory) {
+		return "", fmt.Errorf("knowledge entry constraint category must be one of %s, got %q", strings.Join(ConstraintCategories, "/"), constraintCategory)
+	}
+	constraintImpact := strings.TrimSpace(input.ConstraintImpact)
+	if constraintImpact != "" && !ValidConstraintImpact(constraintImpact) {
+		return "", fmt.Errorf("knowledge entry constraint impact must be one of %s, got %q", strings.Join(ConstraintImpacts, "/"), constraintImpact)
+	}
 
 	var builder strings.Builder
 	builder.WriteString("### " + id + " " + title + "\n")
 	builder.WriteString("- 标题：" + title + "\n")
 	builder.WriteString("- 内容：" + content + "\n")
+	writeOptionalField := func(label, value string) {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			builder.WriteString("- " + label + "：" + trimmed + "\n")
+		}
+	}
+	writeOptionalField("条件", input.Condition)
+	writeOptionalField("动作", input.Action)
+	writeOptionalField("例外", input.Exception)
+	writeOptionalField("流程步骤", input.FlowSteps)
+	writeOptionalField("流程异常分支", input.FlowException)
+	writeOptionalField("约束类别", constraintCategory)
+	writeOptionalField("影响", constraintImpact)
+	writeOptionalField("裁决", input.Arbitration)
+	writeOptionalField("裁决时间", input.ArbitratedAt)
+	writeOptionalField("确认人", input.ConfirmedBy)
+	writeOptionalField("确认时间", input.ConfirmedAt)
+	if input.ConfirmedRevision > 0 {
+		builder.WriteString("- 确认版本：" + strconv.FormatInt(input.ConfirmedRevision, 10) + "\n")
+	}
 	builder.WriteString("- 来源：" + source + "\n")
 	builder.WriteString("- 关联需求：" + joinIDList(input.RelatedRequirements) + "\n")
 	builder.WriteString("- 状态：" + status + "\n")
 	return builder.String(), nil
 }
 
+// KnowledgeEntryInputFromEntry converts a parsed entry back into render input.
+func KnowledgeEntryInputFromEntry(entry KnowledgeEntry) KnowledgeEntryInput {
+	return KnowledgeEntryInput{
+		ID:                  entry.ID,
+		Title:               entry.Title,
+		Content:             entry.Content,
+		Condition:           entry.Condition,
+		Action:              entry.Action,
+		Exception:           entry.Exception,
+		FlowSteps:           entry.FlowSteps,
+		FlowException:       entry.FlowException,
+		ConstraintCategory:  entry.ConstraintCategory,
+		ConstraintImpact:    entry.ConstraintImpact,
+		Arbitration:         entry.Arbitration,
+		ArbitratedAt:        entry.ArbitratedAt,
+		ConfirmedBy:         entry.ConfirmedBy,
+		ConfirmedAt:         entry.ConfirmedAt,
+		ConfirmedRevision:   entry.ConfirmedRevision,
+		Source:              entry.Source,
+		RelatedRequirements: entry.RelatedRequirements,
+		Status:              entry.Status,
+	}
+}
+
+// UpsertEntryBlock replaces the `### <id> ...` block in a knowledge doc, or
+// appends rendered at the end when the id is new. Prose outside entry blocks is
+// preserved, matching the client-side `upsertKnowledgeEntry` behavior.
+func UpsertEntryBlock(content, entryID, rendered string) string {
+	normalized := strings.ReplaceAll(content, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	lines := strings.Split(normalized, "\n")
+	wanted := strings.TrimSpace(entryID)
+	renderedLines := splitLines(strings.TrimRight(rendered, "\n"))
+	start := -1
+	for index, line := range lines {
+		match := entryHeadingPattern.FindStringSubmatch(line)
+		if match != nil && match[1] == wanted {
+			start = index
+			break
+		}
+	}
+	if start >= 0 {
+		end := len(lines)
+		for index := start + 1; index < len(lines); index++ {
+			trimmed := strings.TrimSpace(lines[index])
+			if anyHeadingAfterH1.MatchString(trimmed) {
+				end = index
+				break
+			}
+		}
+		merged := make([]string, 0, len(lines)+len(renderedLines))
+		merged = append(merged, lines[:start]...)
+		merged = append(merged, renderedLines...)
+		if end < len(lines) {
+			merged = append(merged, "")
+			merged = append(merged, lines[end:]...)
+		}
+		return strings.TrimRight(strings.Join(merged, "\n"), "\n") + "\n"
+	}
+	base := strings.TrimRight(normalized, "\n")
+	if base == "" {
+		return strings.Join(renderedLines, "\n") + "\n"
+	}
+	return base + "\n\n" + strings.Join(renderedLines, "\n") + "\n"
+}
+
 // KnowledgeDocSkeleton returns the title and initial body of the base
 // business-knowledge document for a category.
 func KnowledgeDocSkeleton(category KnowledgeCategory) (string, string) {
 	title := category.Title
-	content := fmt.Sprintf("# %s\n\n> 条目格式：`### %s-001 标题`，每条包含 标题、内容、来源、关联需求、状态 字段。\n",
+	content := fmt.Sprintf("# %s\n\n> 条目格式：`### %s-001 标题`，每条包含 标题、内容、来源、关联需求、状态 字段；可选 条件/动作/例外、流程步骤/流程异常分支、约束类别/影响 等结构化字段。\n",
 		category.Title, category.Prefix)
 	return title, content
 }

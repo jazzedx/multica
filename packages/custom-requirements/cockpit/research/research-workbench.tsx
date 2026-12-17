@@ -57,7 +57,14 @@ import {
   workbenchUrl,
   type WorkbenchRequirement,
 } from "../workbench-model";
-import { askResearchAssistant, extractKnowledgeDrafts, fetchProjectKnowledgeBase, type ResearchAssistantZone } from "./api";
+import {
+  askResearchAssistant,
+  extractKnowledgeDrafts,
+  fetchProjectKnowledgeBase,
+  requestConfirmationSheet,
+  writeKnowledgeEntry,
+  type ResearchAssistantZone,
+} from "./api";
 import { RESEARCH_COPY } from "./copy";
 import {
   KNOWLEDGE_ENTRY_STATUSES,
@@ -66,12 +73,12 @@ import {
   allocateDraftEntries,
   appendMaterialAttachment,
   assistantTraceComment,
-  buildConfirmationMarkdown,
   candidateInitialStatus,
   categoryForEntry,
-  constraintMeta,
+  constraintMetaForEntry,
   domainEntries,
   evidenceForEntry,
+  flowStepsForEntry,
   hasKnowledgeEntry,
   isLockedEntry,
   isOpenQuestion,
@@ -81,27 +88,28 @@ import {
   nextKnowledgeId,
   nextMaterialId,
   openQuestions,
-  parseFlowSteps,
   parseMaterialAttachments,
-  parseRuleTriple,
   replaceMaterialSearchableText,
   renderMaterialDoc,
   researchEntryChangeKind,
   researchFilterCounts,
   researchStats,
+  ruleTripleForEntry,
   splitIdField,
   todayISO,
-  upsertKnowledgeEntry,
   type DraftMaterialInput,
+  type EntryChangeInfo,
   type KnowledgeBaseCategory,
   type KnowledgeBaseEntry,
   type KnowledgeBaseMaterial,
+  type KnowledgeEntryAction,
+  type KnowledgeEntryDraft,
   type ProjectKnowledgeBase,
   type ResearchChangeFilter,
   type ResearchDomain,
   type ResearchDomainKey,
 } from "./model";
-import { useProjectKnowledgeBase } from "./use-knowledge-base";
+import { useKnowledgeBaseChanges, useProjectKnowledgeBase } from "./use-knowledge-base";
 
 type CanvasView = "cards" | "graph";
 type ChangeFilter = ResearchChangeFilter;
@@ -235,9 +243,10 @@ export function ResearchWorkbench({
 }: ResearchWorkbenchProps) {
   const navigation = useOptionalNavigation();
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
-  const createDoc = useCreateDoc();
-  const updateDoc = useUpdateDoc();
   const catalog = knowledgeBase.catalog;
+  const changesState = useKnowledgeBaseChanges(wsId, project.id, Boolean(catalog?.exists));
+  const changeEntries = changesState?.entries;
+  const entryChanges = useMemo(() => changeEntries ?? {}, [changeEntries]);
 
   const [activeDomain, setActiveDomain] = useState<ResearchDomainKey | "all">("all");
   const [focusMaterialId, setFocusMaterialId] = useState<string | null>(null);
@@ -293,7 +302,7 @@ export function ResearchWorkbench({
     [entry.id, entry.title, entry.content, entry.source, category.title].join(" ").toLowerCase().includes(query);
 
   const matchesFilter = (entry: KnowledgeBaseEntry) =>
-    filter === "all" || researchEntryChangeKind(entry) === filter;
+    filter === "all" || researchEntryChangeKind(entry, entryChanges[entry.id]) === filter;
 
   const query = navQuery.trim().toLowerCase();
 
@@ -321,13 +330,13 @@ export function ResearchWorkbench({
   const visibleRows = useMemo(
     () => scopedRows.filter((row) => matchesFilter(row.entry)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scopedRows, filter],
+    [scopedRows, filter, entryChanges],
   );
 
   const conflictRows = useMemo(
     () => scopedConflictRows.filter((row) => matchesFilter(row.entry)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scopedConflictRows, filter],
+    [scopedConflictRows, filter, entryChanges],
   );
 
   const groups = useMemo<EntryGroup[]>(() => {
@@ -349,11 +358,14 @@ export function ResearchWorkbench({
   const changedCount = useMemo(
     () =>
       scopedEntries.filter((entry) =>
-        ["added", "revised", "conflict"].includes(researchEntryChangeKind(entry)),
+        ["added", "revised", "conflict"].includes(researchEntryChangeKind(entry, entryChanges[entry.id])),
       ).length,
-    [scopedEntries],
+    [scopedEntries, entryChanges],
   );
-  const filterCounts = useMemo(() => researchFilterCounts(scopedEntries), [scopedEntries]);
+  const filterCounts = useMemo(
+    () => researchFilterCounts(scopedEntries, entryChanges),
+    [scopedEntries, entryChanges],
+  );
 
   const focusMaterial = useMemo(
     () => catalog?.materials.find((material) => material.materialId === focusMaterialId) ?? null,
@@ -370,43 +382,50 @@ export function ResearchWorkbench({
     navigation.push(workbenchUrl(slug, "docs", { project: project.id, req: requirementId ?? null }));
   };
 
+  const locateEntryDoc = async (category: KnowledgeBaseCategory, entryId: string) => {
+    for (const summary of category.documents) {
+      const doc = await api.getDoc(summary.id);
+      if (hasKnowledgeEntry(doc.content, entryId)) return doc;
+    }
+    const first = category.documents[0];
+    if (!first) throw new Error(RESEARCH_COPY.knowledgeEntryDocMissing);
+    return api.getDoc(first.id);
+  };
+
   const writeEntry = async (
     category: KnowledgeBaseCategory,
-    draft: {
-      id: string;
-      title: string;
-      content: string;
-      source: string;
-      relatedRequirements: readonly string[];
-      status: string;
-    },
+    draft: KnowledgeEntryDraft,
     message: string,
   ) => {
-    const candidatesDocs = [...category.documents];
-    let targetDocId: string | null = null;
-    let targetContent = "";
-    let targetRevision = 0;
-    for (const summary of candidatesDocs) {
-      const doc = await api.getDoc(summary.id);
-      if (hasKnowledgeEntry(doc.content, draft.id)) {
-        targetDocId = doc.id;
-        targetContent = doc.content;
-        targetRevision = doc.revision;
-        break;
-      }
-    }
-    if (!targetDocId) {
-      const first = candidatesDocs[0];
-      if (!first) throw new Error(RESEARCH_COPY.knowledgeEntryDocMissing);
-      const doc = await api.getDoc(first.id);
-      targetDocId = doc.id;
-      targetContent = doc.content;
-      targetRevision = doc.revision;
-    }
-    await updateDoc.mutateAsync({
-      id: targetDocId,
-      baseRevision: targetRevision,
-      content: upsertKnowledgeEntry(targetContent, draft),
+    const target = await locateEntryDoc(category, draft.id);
+    await writeKnowledgeEntry({
+      projectId: project.id,
+      categoryKey: category.key,
+      docId: target.id,
+      baseRevision: target.revision,
+      action: "upsert",
+      entry: draft,
+      message,
+    });
+    knowledgeBase.refresh();
+  };
+
+  const writeEntryAction = async (
+    category: KnowledgeBaseCategory,
+    entryId: string,
+    action: KnowledgeEntryAction,
+    message: string,
+    decision?: string,
+  ) => {
+    const target = await locateEntryDoc(category, entryId);
+    await writeKnowledgeEntry({
+      projectId: project.id,
+      categoryKey: category.key,
+      docId: target.id,
+      baseRevision: target.revision,
+      action,
+      entryId,
+      decision,
       message,
     });
     knowledgeBase.refresh();
@@ -455,21 +474,20 @@ export function ResearchWorkbench({
         const docSummary = category?.documents.find((doc) => doc.id);
         if (!category || !docSummary) continue;
         const doc = await api.getDoc(docSummary.id);
-        let content = doc.content;
-        for (const entry of entries) {
-          content = upsertKnowledgeEntry(content, {
+        await writeKnowledgeEntry({
+          projectId: project.id,
+          categoryKey,
+          docId: doc.id,
+          baseRevision: doc.revision,
+          action: "upsert",
+          entries: entries.map((entry) => ({
             id: entry.id,
             title: entry.title,
             content: entry.content,
             source: entry.source,
             relatedRequirements: entry.relatedRequirements,
             status: entry.status,
-          });
-        }
-        await updateDoc.mutateAsync({
-          id: doc.id,
-          baseRevision: doc.revision,
-          content,
+          })),
           message: `从素材 ${materialId} 生成知识草稿`,
         });
         written += entries.length;
@@ -488,14 +506,7 @@ export function ResearchWorkbench({
     }
   };
 
-  const saveEntry = async (draft: {
-    id: string;
-    title: string;
-    content: string;
-    source: string;
-    relatedRequirements: readonly string[];
-    status: string;
-  }) => {
+  const saveEntry = async (draft: KnowledgeEntryDraft) => {
     if (!editing || busy) return;
     setBusy(true);
     setNotice(null);
@@ -516,16 +527,10 @@ export function ResearchWorkbench({
     const locked = isLockedEntry(row.entry);
     setBusy(true);
     try {
-      await writeEntry(
+      await writeEntryAction(
         row.category,
-        {
-          id: row.entry.id,
-          title: row.entry.title,
-          content: row.entry.content,
-          source: row.entry.source,
-          relatedRequirements: row.entry.relatedRequirements,
-          status: locked ? "待确认" : "已确认",
-        },
+        row.entry.id,
+        locked ? "unconfirm" : "confirm",
         `${locked ? "解除锁定" : "锁定资产"} ${row.entry.id}`,
       );
       setNotice(`${locked ? RESEARCH_COPY.unlockAction : RESEARCH_COPY.lockedBadge} ${row.entry.id}`);
@@ -538,20 +543,14 @@ export function ResearchWorkbench({
 
   const arbitrate = async (row: CanvasEntry, decision: string) => {
     if (busy) return;
-    const suffix = `\n- 裁决：${decision}（${todayISO()}）`;
     setBusy(true);
     try {
-      await writeEntry(
+      await writeEntryAction(
         row.category,
-        {
-          id: row.entry.id,
-          title: row.entry.title,
-          content: `${row.entry.content.trimEnd()}${suffix}`,
-          source: row.entry.source,
-          relatedRequirements: row.entry.relatedRequirements,
-          status: "已确认",
-        },
+        row.entry.id,
+        "arbitrate",
         `裁决冲突 ${row.entry.id}：${decision}`,
+        decision,
       );
       setNotice(`${RESEARCH_COPY.conflictResolved}${decision}`);
     } catch (error) {
@@ -565,15 +564,8 @@ export function ResearchWorkbench({
     if (!catalog || busy) return;
     setBusy(true);
     try {
-      const markdown = buildConfirmationMarkdown(catalog);
-      const name = RESEARCH_COPY.pushDocTitle(project.title, todayISO());
-      await createDoc.mutateAsync({
-        title: name,
-        content: markdown,
-        folderId: catalog.tree.folders.knowledge.id,
-        message: RESEARCH_COPY.exportSheet,
-      });
-      setNotice(`${RESEARCH_COPY.exportSheetReady(name)} · ${RESEARCH_COPY.exportSheetHint}`);
+      const result = await requestConfirmationSheet(project.id, false);
+      setNotice(`${RESEARCH_COPY.exportSheetReady(result.docTitle)} · ${RESEARCH_COPY.exportSheetHint}`);
       knowledgeBase.refresh();
     } catch (error) {
       setNotice(errorText(error));
@@ -590,14 +582,7 @@ export function ResearchWorkbench({
     }
     setBusy(true);
     try {
-      const markdown = buildConfirmationMarkdown(catalog, { lockedOnly: true });
-      const name = RESEARCH_COPY.pushDocTitle(project.title, todayISO());
-      await createDoc.mutateAsync({
-        title: name,
-        content: markdown,
-        folderId: catalog.tree.folders.knowledge.id,
-        message: RESEARCH_COPY.lockAndPush,
-      });
+      await requestConfirmationSheet(project.id, true);
       setNotice(RESEARCH_COPY.lockAndPushDone(stats.locked));
       knowledgeBase.refresh();
     } catch (error) {
@@ -729,6 +714,7 @@ export function ResearchWorkbench({
           ) : (
             <StructuredCanvas
               catalog={catalog!}
+              changes={entryChanges}
               view={view}
               onView={setView}
               diffEnabled={diffEnabled}
@@ -977,6 +963,7 @@ const viewButtonActive = "bg-background font-medium text-foreground shadow-sm";
 
 function StructuredCanvas({
   catalog,
+  changes,
   view,
   onView,
   diffEnabled,
@@ -1002,6 +989,7 @@ function StructuredCanvas({
   onGenerateDrafts,
 }: {
   catalog: ProjectKnowledgeBase;
+  changes: Readonly<Record<string, EntryChangeInfo>>;
   view: CanvasView;
   onView: (view: CanvasView) => void;
   diffEnabled: boolean;
@@ -1143,6 +1131,7 @@ function StructuredCanvas({
                         <KnowledgeCard
                           row={row}
                           catalog={catalog}
+                          change={changes[row.entry.id] ?? null}
                           diffEnabled={diffEnabled}
                           selected={selectedEntryId === row.entry.id}
                           onSelect={() => onSelectEntry(row)}
@@ -1216,6 +1205,7 @@ function GraphView({
 function KnowledgeCard({
   row,
   catalog,
+  change,
   diffEnabled,
   selected,
   onSelect,
@@ -1226,6 +1216,7 @@ function KnowledgeCard({
 }: {
   row: CanvasEntry;
   catalog: ProjectKnowledgeBase;
+  change: EntryChangeInfo | null;
   diffEnabled: boolean;
   selected: boolean;
   onSelect: () => void;
@@ -1235,7 +1226,7 @@ function KnowledgeCard({
   onGoDocsAnalysis: () => void;
 }) {
   const { entry, domain } = row;
-  const kind = researchEntryChangeKind(entry);
+  const kind = researchEntryChangeKind(entry, change);
   const locked = isLockedEntry(entry);
   const conflict = kind === "conflict";
   const dim = diffEnabled && (kind === "locked" || kind === "stable");
@@ -1276,14 +1267,21 @@ function KnowledgeCard({
       </div>
 
       <div className="mt-2">
-        {domain.key === "rule" || row.domain.code === "OQ" ? <RuleBody content={entry.content} /> : null}
-        {domain.key === "flow" ? <FlowBody content={entry.content} /> : null}
+        {domain.key === "rule" || row.domain.code === "OQ" ? <RuleBody entry={entry} /> : null}
+        {domain.key === "flow" ? <FlowBody entry={entry} /> : null}
         {domain.key === "mod" && row.domain.code !== "OQ" ? <ModuleBody content={entry.content} /> : null}
-        {domain.key === "const" ? <ConstBody content={entry.content} /> : null}
+        {domain.key === "const" ? <ConstBody entry={entry} /> : null}
       </div>
+
+      {entry.arbitration ? (
+        <p className="mt-1 text-caption text-muted-foreground">
+          {`${RESEARCH_COPY.entryArbitrationLabel}${entry.arbitration}${entry.arbitratedAt ? `（${entry.arbitratedAt}）` : ""}`}
+        </p>
+      ) : null}
 
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
         {entry.source ? <span className="break-words">{`${RESEARCH_COPY.knowledgeSourcePrefix}${entry.source}`}</span> : null}
+        {entry.confirmedBy ? <span>{`${RESEARCH_COPY.entryConfirmedBy}${entry.confirmedBy}`}</span> : null}
         <span>{RESEARCH_COPY.cardEvidenceCount(evidenceCount)}</span>
       </div>
 
@@ -1316,15 +1314,15 @@ function KnowledgeCard({
   );
 }
 
-function RuleBody({ content }: { content: string }) {
-  const triple = parseRuleTriple(content);
+function RuleBody({ entry }: { entry: KnowledgeBaseEntry }) {
+  const triple = ruleTripleForEntry(entry);
   const blocks = [
     { label: "IF", text: triple.condition, className: "border-blue-400/40 bg-blue-500/5 text-blue-700 dark:text-blue-300" },
     { label: "THEN", text: triple.action, className: "border-emerald-400/40 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300" },
     { label: "ELSE", text: triple.exception, className: "border-amber-400/40 bg-amber-500/5 text-amber-700 dark:text-amber-300" },
   ].filter((block) => block.text.length > 0);
   if (!triple.structured || blocks.length === 0) {
-    return <p className="whitespace-pre-wrap break-words text-label text-muted-foreground">{content}</p>;
+    return <p className="whitespace-pre-wrap break-words text-label text-muted-foreground">{entry.content}</p>;
   }
   return (
     <div className="grid gap-1.5">
@@ -1341,8 +1339,11 @@ function RuleBody({ content }: { content: string }) {
   );
 }
 
-function FlowBody({ content }: { content: string }) {
-  const steps = parseFlowSteps(content);
+function FlowBody({ entry }: { entry: KnowledgeBaseEntry }) {
+  const steps = flowStepsForEntry(entry);
+  if (steps.main.length === 0 && steps.exception.length === 0) {
+    return <p className="whitespace-pre-wrap break-words text-label text-muted-foreground">{entry.content}</p>;
+  }
   return (
     <div className="grid gap-1.5">
       <div className="flex flex-wrap items-center gap-1">
@@ -1379,8 +1380,8 @@ function ModuleBody({ content }: { content: string }) {
   );
 }
 
-function ConstBody({ content }: { content: string }) {
-  const meta = constraintMeta(content);
+function ConstBody({ entry }: { entry: KnowledgeBaseEntry }) {
+  const meta = constraintMetaForEntry(entry);
   const impactClass = meta.impact === "高" ? "text-destructive" : meta.impact === "中" ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground";
   return (
     <div className="grid gap-1.5">
@@ -1388,7 +1389,7 @@ function ConstBody({ content }: { content: string }) {
         <Badge variant="outline">{meta.category}</Badge>
         <Badge variant="outline" className={impactClass}>{RESEARCH_COPY.constraintImpact(meta.impact)}</Badge>
       </div>
-      <p className="whitespace-pre-wrap break-words text-label text-muted-foreground">{content}</p>
+      <p className="whitespace-pre-wrap break-words text-label text-muted-foreground">{entry.content}</p>
     </div>
   );
 }
@@ -1997,6 +1998,9 @@ function MaterialDetail({
   );
 }
 
+const CONSTRAINT_CATEGORY_OPTIONS = ["合规", "接口", "性能", "排期", "业务约束", "其他"] as const;
+const CONSTRAINT_IMPACT_OPTIONS = ["高", "中", "低"] as const;
+
 function EntryEditor({
   catalog,
   category,
@@ -2011,18 +2015,18 @@ function EntryEditor({
   entry?: KnowledgeBaseEntry;
   allEntryIds: readonly string[];
   busy: boolean;
-  onSave: (draft: {
-    id: string;
-    title: string;
-    content: string;
-    source: string;
-    relatedRequirements: readonly string[];
-    status: string;
-  }) => void;
+  onSave: (draft: KnowledgeEntryDraft) => void;
   onCancel: () => void;
 }) {
   const [title, setTitle] = useState(entry?.title ?? "");
   const [content, setContent] = useState(entry?.content ?? "");
+  const [condition, setCondition] = useState(entry?.condition ?? "");
+  const [action, setAction] = useState(entry?.action ?? "");
+  const [exception, setException] = useState(entry?.exception ?? "");
+  const [flowSteps, setFlowSteps] = useState(entry?.flowSteps ?? "");
+  const [flowException, setFlowException] = useState(entry?.flowException ?? "");
+  const [constraintCategory, setConstraintCategory] = useState(entry?.constraintCategory ?? "");
+  const [constraintImpact, setConstraintImpact] = useState(entry?.constraintImpact ?? "");
   const [source, setSource] = useState(entry?.source ?? "");
   const [related, setRelated] = useState(entry?.relatedRequirements.join("、") ?? "");
   const [status, setStatus] = useState(entry?.status || "待确认");
@@ -2038,7 +2042,21 @@ function EntryEditor({
     if (!content.trim()) { setError(RESEARCH_COPY.entryContentRequired); return; }
     if (!source.trim()) { setError(RESEARCH_COPY.entrySourceRequired); return; }
     setError(null);
-    onSave({ id, title: title.trim(), content: content.trim(), source: source.trim(), relatedRequirements: splitIdField(related), status });
+    onSave({
+      id,
+      title: title.trim(),
+      content: content.trim(),
+      condition: condition.trim(),
+      action: action.trim(),
+      exception: exception.trim(),
+      flowSteps: flowSteps.trim(),
+      flowException: flowException.trim(),
+      constraintCategory: constraintCategory.trim(),
+      constraintImpact: constraintImpact.trim(),
+      source: source.trim(),
+      relatedRequirements: splitIdField(related),
+      status,
+    });
   };
 
   return (
@@ -2063,6 +2081,69 @@ function EntryEditor({
         <Field id="research-entry-content" label={RESEARCH_COPY.entryContentLabel}>
           <textarea id="research-entry-content" value={content} onChange={(event) => setContent(event.target.value)} rows={4} className={inputClass} />
         </Field>
+        {category.key === "business_rule" || category.key === "open_question" ? (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field id="research-entry-condition" label={RESEARCH_COPY.entryConditionLabel}>
+              <input id="research-entry-condition" value={condition} onChange={(event) => setCondition(event.target.value)} className={inputClass} />
+            </Field>
+            <Field id="research-entry-action" label={RESEARCH_COPY.entryActionLabel}>
+              <input id="research-entry-action" value={action} onChange={(event) => setAction(event.target.value)} className={inputClass} />
+            </Field>
+            <Field id="research-entry-exception" label={RESEARCH_COPY.entryExceptionLabel}>
+              <input id="research-entry-exception" value={exception} onChange={(event) => setException(event.target.value)} className={inputClass} />
+            </Field>
+          </div>
+        ) : null}
+        {category.key === "business_process" ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field id="research-entry-flow-steps" label={RESEARCH_COPY.entryFlowStepsLabel}>
+              <textarea
+                id="research-entry-flow-steps"
+                value={flowSteps}
+                onChange={(event) => setFlowSteps(event.target.value)}
+                rows={2}
+                className={inputClass}
+                placeholder={RESEARCH_COPY.entryFlowStepsPlaceholder}
+              />
+            </Field>
+            <Field id="research-entry-flow-exception" label={RESEARCH_COPY.entryFlowExceptionLabel}>
+              <textarea
+                id="research-entry-flow-exception"
+                value={flowException}
+                onChange={(event) => setFlowException(event.target.value)}
+                rows={2}
+                className={inputClass}
+                placeholder={RESEARCH_COPY.entryFlowExceptionPlaceholder}
+              />
+            </Field>
+          </div>
+        ) : null}
+        {category.key === "pain_goal" ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field id="research-entry-constraint-category" label={RESEARCH_COPY.entryConstraintCategoryLabel}>
+              <select
+                id="research-entry-constraint-category"
+                value={constraintCategory}
+                onChange={(event) => setConstraintCategory(event.target.value)}
+                className={inputClass}
+              >
+                <option value="">{RESEARCH_COPY.entryConstraintUnset}</option>
+                {CONSTRAINT_CATEGORY_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </Field>
+            <Field id="research-entry-constraint-impact" label={RESEARCH_COPY.entryConstraintImpactLabel}>
+              <select
+                id="research-entry-constraint-impact"
+                value={constraintImpact}
+                onChange={(event) => setConstraintImpact(event.target.value)}
+                className={inputClass}
+              >
+                <option value="">{RESEARCH_COPY.entryConstraintUnset}</option>
+                {CONSTRAINT_IMPACT_OPTIONS.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </Field>
+          </div>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field id="research-entry-source" label={RESEARCH_COPY.entrySourceLabel}>
             <input id="research-entry-source" value={source} onChange={(event) => setSource(event.target.value)} className={inputClass} placeholder={RESEARCH_COPY.knowledgeEntrySourcePlaceholder} />

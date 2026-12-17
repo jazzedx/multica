@@ -21,6 +21,7 @@ var (
 	entryHeadingPattern     = regexp.MustCompile(`^###\s+(\S+)\s+(.+?)\s*$`)
 	sectionHeadingPattern   = regexp.MustCompile(`^##\s+`)
 	anyHeadingAfterH1       = regexp.MustCompile(`^#{2,6}\s+`)
+	attachmentLinePattern   = regexp.MustCompile(`^[-*]\s+\[([^\]]+)\]\(([^)\s]+)\)\s*$`)
 )
 
 var nonRequirementPrefixes = map[string]bool{
@@ -34,28 +35,50 @@ type DocRef struct {
 	DocID string `json:"doc_id"`
 }
 
+// MaterialAttachment is one original file linked under `## 附件`.
+type MaterialAttachment struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
 // MaterialDoc is a parsed `01 原始素材` document.
 type MaterialDoc struct {
-	DocID               string   `json:"doc_id,omitempty"`
-	DocTitle            string   `json:"doc_title"`
-	Revision            int64    `json:"revision,omitempty"`
-	MaterialID          string   `json:"material_id"`
-	Name                string   `json:"name"`
-	MaterialType        string   `json:"material_type"`
-	Source              string   `json:"source"`
-	CollectedAt         string   `json:"collected_at"`
-	RelatedRequirements []string `json:"related_requirements"`
-	Status              string   `json:"status"`
-	SourceDocIDs        []string `json:"source_doc_ids,omitempty"`
-	SearchableText      string   `json:"searchable_text"`
-	Issues              []string `json:"issues,omitempty"`
+	DocID               string               `json:"doc_id,omitempty"`
+	DocTitle            string               `json:"doc_title"`
+	Revision            int64                `json:"revision,omitempty"`
+	MaterialID          string               `json:"material_id"`
+	Name                string               `json:"name"`
+	MaterialType        string               `json:"material_type"`
+	Source              string               `json:"source"`
+	CollectedAt         string               `json:"collected_at"`
+	RelatedRequirements []string             `json:"related_requirements"`
+	Status              string               `json:"status"`
+	SourceDocIDs        []string             `json:"source_doc_ids,omitempty"`
+	SearchableText      string               `json:"searchable_text"`
+	Attachments         []MaterialAttachment `json:"attachments,omitempty"`
+	Issues              []string             `json:"issues,omitempty"`
 }
 
 // KnowledgeEntry is one `### <ID> <标题>` item inside a `02 业务知识` doc.
+// Required fields are 标题/内容/来源/关联需求/状态. Structured fields are
+// optional and persisted in the document body, so clients read them instead of
+// guessing rule/flow/constraint shapes from prose.
 type KnowledgeEntry struct {
 	ID                  string   `json:"id"`
 	Title               string   `json:"title"`
 	Content             string   `json:"content"`
+	Condition           string   `json:"condition,omitempty"`
+	Action              string   `json:"action,omitempty"`
+	Exception           string   `json:"exception,omitempty"`
+	FlowSteps           string   `json:"flow_steps,omitempty"`
+	FlowException       string   `json:"flow_exception,omitempty"`
+	ConstraintCategory  string   `json:"constraint_category,omitempty"`
+	ConstraintImpact    string   `json:"constraint_impact,omitempty"`
+	Arbitration         string   `json:"arbitration,omitempty"`
+	ArbitratedAt        string   `json:"arbitrated_at,omitempty"`
+	ConfirmedBy         string   `json:"confirmed_by,omitempty"`
+	ConfirmedAt         string   `json:"confirmed_at,omitempty"`
+	ConfirmedRevision   int64    `json:"confirmed_revision,omitempty"`
 	Source              string   `json:"source"`
 	RelatedRequirements []string `json:"related_requirements"`
 	Status              string   `json:"status"`
@@ -149,6 +172,10 @@ func ParseMaterialDoc(docTitle, content string) MaterialDoc {
 
 	doc.SourceDocIDs = uniqueStrings(extractDocMentionIDs(doc.Source))
 	doc.SearchableText = searchableText(content)
+	doc.Attachments = extractMaterialAttachments(content)
+	if len(doc.Attachments) > 0 && !hasSearchableTextSection(content) {
+		doc.Issues = append(doc.Issues, "附件尚未转写：请在 ## 可检索文本 中补充正文后再检索")
+	}
 	if utf8.RuneCountInString(content) > MaxDocChars {
 		doc.Issues = append(doc.Issues, "正文超过 65,536 字符，请按主题拆篇")
 	}
@@ -248,6 +275,35 @@ func finishKnowledgeEntry(entry *KnowledgeEntry, lines []string, expectedPrefix 
 		entry.Content = content
 	} else {
 		entry.Issues = append(entry.Issues, "缺少字段：内容")
+	}
+	entry.Condition, _ = valueOrAlias("条件")
+	entry.Action, _ = valueOrAlias("动作")
+	entry.Exception, _ = valueOrAlias("例外")
+	entry.FlowSteps, _ = valueOrAlias("流程步骤")
+	entry.FlowException, _ = valueOrAlias("流程异常分支")
+	if category, ok := valueOrAlias("约束类别"); ok {
+		entry.ConstraintCategory = category
+		if !ValidConstraintCategory(category) {
+			entry.Issues = append(entry.Issues, "约束类别需为 "+strings.Join(ConstraintCategories, "/")+"："+category)
+		}
+	}
+	if impact, ok := valueOrAlias("影响"); ok {
+		entry.ConstraintImpact = impact
+		if !ValidConstraintImpact(impact) {
+			entry.Issues = append(entry.Issues, "影响需为 "+strings.Join(ConstraintImpacts, "/")+"："+impact)
+		}
+	}
+	entry.Arbitration, _ = valueOrAlias("裁决")
+	entry.ArbitratedAt, _ = valueOrAlias("裁决时间")
+	entry.ConfirmedBy, _ = valueOrAlias("确认人")
+	entry.ConfirmedAt, _ = valueOrAlias("确认时间")
+	if raw, ok := valueOrAlias("确认版本"); ok {
+		revision, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if err != nil || revision <= 0 {
+			entry.Issues = append(entry.Issues, "确认版本需为正整数："+raw)
+		} else {
+			entry.ConfirmedRevision = revision
+		}
 	}
 	if source, ok := valueOrAlias("来源"); ok {
 		entry.Source = source
@@ -467,18 +523,34 @@ func headerContent(content string) string {
 	return strings.Join(kept, "\n")
 }
 
+func hasSearchableTextSection(content string) bool {
+	text, found := sectionText(content, "可检索文本")
+	return found && strings.TrimSpace(text) != ""
+}
+
 func searchableText(content string) string {
+	text, found := sectionText(content, "可检索文本")
+	if found {
+		return text
+	}
+	if text, ok := sectionText(content, "正文"); ok {
+		return text
+	}
+	return strings.TrimSpace(content)
+}
+
+func sectionText(content, title string) (string, bool) {
 	lines := splitLines(content)
 	var collected []string
 	inSection := false
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if sectionHeadingPattern.MatchString(trimmed) {
-			title := strings.TrimSpace(strings.TrimPrefix(trimmed, "##"))
+			current := strings.TrimSpace(strings.TrimPrefix(trimmed, "##"))
 			if inSection {
 				break
 			}
-			if title == "可检索文本" || title == "正文" {
+			if current == title {
 				inSection = true
 				continue
 			}
@@ -487,10 +559,37 @@ func searchableText(content string) string {
 			collected = append(collected, line)
 		}
 	}
-	if inSection {
-		return strings.TrimSpace(strings.Join(collected, "\n"))
+	if !inSection {
+		return "", false
 	}
-	return strings.TrimSpace(content)
+	return strings.TrimSpace(strings.Join(collected, "\n")), true
+}
+
+func extractMaterialAttachments(content string) []MaterialAttachment {
+	lines := splitLines(content)
+	attachments := []MaterialAttachment{}
+	inSection := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if sectionHeadingPattern.MatchString(trimmed) {
+			inSection = strings.TrimSpace(strings.TrimPrefix(trimmed, "##")) == "附件"
+			continue
+		}
+		if !inSection {
+			continue
+		}
+		match := attachmentLinePattern.FindStringSubmatch(trimmed)
+		if match == nil {
+			continue
+		}
+		name := strings.TrimSpace(match[1])
+		url := strings.TrimSpace(match[2])
+		if name == "" || url == "" {
+			continue
+		}
+		attachments = append(attachments, MaterialAttachment{Name: name, URL: url})
+	}
+	return attachments
 }
 
 func extractMaterialIDs(value string) []string {

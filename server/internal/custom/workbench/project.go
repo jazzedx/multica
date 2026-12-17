@@ -76,10 +76,18 @@ func loadProjectFacts(
 		return facts, nil
 	}
 	for _, material := range catalog.Materials {
+		meta := fmt.Sprintf("%s；来源：%s；采集时间：%s；处理状态：%s", material.MaterialType, material.Source, material.CollectedAt, material.Status)
+		if len(material.Attachments) > 0 {
+			names := make([]string, 0, len(material.Attachments))
+			for _, attachment := range material.Attachments {
+				names = append(names, attachment.Name)
+			}
+			meta += "；附件：" + strings.Join(names, "、")
+		}
 		facts.Materials = append(facts.Materials, projectFact{
 			ID:      material.MaterialID,
 			Title:   material.Name,
-			Meta:    fmt.Sprintf("%s；来源：%s；采集时间：%s；处理状态：%s", material.MaterialType, material.Source, material.CollectedAt, material.Status),
+			Meta:    meta,
 			Body:    material.SearchableText,
 			Status:  material.Status,
 			Source:  material.Source,
@@ -91,7 +99,7 @@ func loadProjectFacts(
 			facts.Knowledge = append(facts.Knowledge, projectFact{
 				ID:       entry.ID,
 				Title:    entry.Title,
-				Body:     entry.Content,
+				Body:     knowledgeEntryFactBody(entry),
 				Status:   entry.Status,
 				Source:   entry.Source,
 				Related:  entry.RelatedRequirements,
@@ -100,6 +108,32 @@ func loadProjectFacts(
 		}
 	}
 	return facts, nil
+}
+
+// knowledgeEntryFactBody adds persisted structured fields to the retrieved
+// entry text so the assistant answers from agreed fields instead of guessing.
+func knowledgeEntryFactBody(entry knowledgebase.KnowledgeEntry) string {
+	parts := []string{strings.TrimSpace(entry.Content)}
+	add := func(label, value string) {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			parts = append(parts, label+"："+trimmed)
+		}
+	}
+	add("条件", entry.Condition)
+	add("动作", entry.Action)
+	add("例外", entry.Exception)
+	add("流程步骤", entry.FlowSteps)
+	add("流程异常分支", entry.FlowException)
+	add("约束类别", entry.ConstraintCategory)
+	add("影响", entry.ConstraintImpact)
+	add("裁决", entry.Arbitration)
+	result := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part != "" {
+			result = append(result, part)
+		}
+	}
+	return strings.Join(result, "\n")
 }
 
 func (f projectFacts) prompt(message string) string {

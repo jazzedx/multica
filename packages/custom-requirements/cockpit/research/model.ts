@@ -51,6 +51,11 @@ export interface KnowledgeBaseTree {
   indexDoc: KnowledgeDocSummary | null;
 }
 
+export interface MaterialAttachment {
+  name: string;
+  url: string;
+}
+
 export interface KnowledgeBaseMaterial {
   docId: string | null;
   docTitle: string;
@@ -64,6 +69,7 @@ export interface KnowledgeBaseMaterial {
   status: string;
   sourceDocIds: readonly string[];
   searchableText: string;
+  attachments: readonly MaterialAttachment[];
   issues: readonly string[];
 }
 
@@ -71,6 +77,18 @@ export interface KnowledgeBaseEntry {
   id: string;
   title: string;
   content: string;
+  condition: string;
+  action: string;
+  exception: string;
+  flowSteps: string;
+  flowException: string;
+  constraintCategory: string;
+  constraintImpact: string;
+  arbitration: string;
+  arbitratedAt: string;
+  confirmedBy: string;
+  confirmedAt: string;
+  confirmedRevision: number;
   source: string;
   relatedRequirements: readonly string[];
   status: string;
@@ -78,6 +96,30 @@ export interface KnowledgeBaseEntry {
   sourceMaterialIds: readonly string[];
   line: number;
   issues: readonly string[];
+}
+
+export interface EntryChangeInfo {
+  change: "added" | "revised" | "unchanged";
+  docId: string;
+  revision: number;
+  versionNumber: number;
+  previousVersion: number;
+  changedFields: readonly string[];
+}
+
+export interface KnowledgeBaseChanges {
+  projectId: string;
+  entries: Readonly<Record<string, EntryChangeInfo>>;
+}
+
+export type KnowledgeEntryAction = "upsert" | "confirm" | "unconfirm" | "deprecate" | "arbitrate";
+
+export interface ConfirmationSheetResult {
+  docId: string;
+  docTitle: string;
+  created: boolean;
+  updated: boolean;
+  entryCount: number;
 }
 
 export interface KnowledgeBaseCategory {
@@ -159,6 +201,19 @@ function parseDocSummaries(value: unknown): KnowledgeDocSummary[] {
     .filter((entry): entry is KnowledgeDocSummary => entry !== null);
 }
 
+function parseAttachments(value: unknown): MaterialAttachment[] {
+  if (!Array.isArray(value)) return [];
+  const result: MaterialAttachment[] = [];
+  for (const entry of value) {
+    const record = asRecord(entry);
+    if (!record) continue;
+    const name = asString(record.name).trim();
+    const url = asString(record.url).trim();
+    if (name && url) result.push({ name, url });
+  }
+  return result;
+}
+
 function parseMaterial(value: unknown): KnowledgeBaseMaterial | null {
   const record = asRecord(value);
   if (!record) return null;
@@ -179,6 +234,7 @@ function parseMaterial(value: unknown): KnowledgeBaseMaterial | null {
     status: asString(record.status),
     sourceDocIds: asStringArray(record.source_doc_ids),
     searchableText: asString(record.searchable_text),
+    attachments: parseAttachments(record.attachments),
     issues: asStringArray(record.issues),
   };
 }
@@ -192,6 +248,18 @@ function parseEntry(value: unknown): KnowledgeBaseEntry | null {
     id,
     title: asString(record.title),
     content: asString(record.content),
+    condition: asString(record.condition),
+    action: asString(record.action),
+    exception: asString(record.exception),
+    flowSteps: asString(record.flow_steps),
+    flowException: asString(record.flow_exception),
+    constraintCategory: asString(record.constraint_category),
+    constraintImpact: asString(record.constraint_impact),
+    arbitration: asString(record.arbitration),
+    arbitratedAt: asString(record.arbitrated_at),
+    confirmedBy: asString(record.confirmed_by),
+    confirmedAt: asString(record.confirmed_at),
+    confirmedRevision: asNumber(record.confirmed_revision),
     source: asString(record.source),
     relatedRequirements: asStringArray(record.related_requirements),
     status: asString(record.status),
@@ -199,6 +267,46 @@ function parseEntry(value: unknown): KnowledgeBaseEntry | null {
     sourceMaterialIds: asStringArray(record.source_material_ids),
     line: asNumber(record.line),
     issues: asStringArray(record.issues),
+  };
+}
+
+export function parseKnowledgeBaseChanges(raw: unknown): KnowledgeBaseChanges | null {
+  const record = asRecord(raw);
+  if (!record) return null;
+  const entries: Record<string, EntryChangeInfo> = {};
+  const rawEntries = asRecord(record.entries);
+  if (rawEntries) {
+    for (const [id, value] of Object.entries(rawEntries)) {
+      const item = asRecord(value);
+      if (!item || !id) continue;
+      const change = asString(item.change);
+      if (change !== "added" && change !== "revised" && change !== "unchanged") continue;
+      entries[id] = {
+        change,
+        docId: asString(item.doc_id),
+        revision: asNumber(item.revision),
+        versionNumber: asNumber(item.version_number),
+        previousVersion: asNumber(item.previous_version),
+        changedFields: asStringArray(item.changed_fields),
+      };
+    }
+  }
+  return { projectId: asString(record.project_id), entries };
+}
+
+export function parseConfirmationSheetResult(raw: unknown): ConfirmationSheetResult | null {
+  const record = asRecord(raw);
+  if (!record) return null;
+  const doc = asRecord(record.doc) ?? {};
+  const docId = asString(doc.id);
+  const docTitle = asString(doc.title);
+  if (!docId && !docTitle) return null;
+  return {
+    docId,
+    docTitle,
+    created: record.created === true,
+    updated: record.updated === true,
+    entryCount: asNumber(record.entry_count),
   };
 }
 
@@ -441,20 +549,55 @@ export interface KnowledgeEntryDraft {
   id: string;
   title: string;
   content: string;
+  condition?: string;
+  action?: string;
+  exception?: string;
+  flowSteps?: string;
+  flowException?: string;
+  constraintCategory?: string;
+  constraintImpact?: string;
+  arbitration?: string;
+  arbitratedAt?: string;
+  confirmedBy?: string;
+  confirmedAt?: string;
+  confirmedRevision?: number;
   source: string;
   relatedRequirements: readonly string[];
   status: string;
 }
 
 export function renderKnowledgeEntry(entry: KnowledgeEntryDraft): string {
-  return [
+  const lines = [
     `### ${entry.id.trim()} ${entry.title.trim()}`,
     `- 标题：${entry.title.trim()}`,
     `- 内容：${entry.content.trim()}`,
+  ];
+  const optional: [string, string | undefined][] = [
+    ["条件", entry.condition],
+    ["动作", entry.action],
+    ["例外", entry.exception],
+    ["流程步骤", entry.flowSteps],
+    ["流程异常分支", entry.flowException],
+    ["约束类别", entry.constraintCategory],
+    ["影响", entry.constraintImpact],
+    ["裁决", entry.arbitration],
+    ["裁决时间", entry.arbitratedAt],
+    ["确认人", entry.confirmedBy],
+    ["确认时间", entry.confirmedAt],
+  ];
+  for (const [label, value] of optional) {
+    const trimmed = value?.trim();
+    if (trimmed) lines.push(`- ${label}：${trimmed}`);
+  }
+  if (entry.confirmedRevision && entry.confirmedRevision > 0) {
+    lines.push(`- 确认版本：${entry.confirmedRevision}`);
+  }
+  lines.push(
     `- 来源：${entry.source.trim()}`,
     `- 关联需求：${joinIdField(entry.relatedRequirements)}`,
     `- 状态：${entry.status.trim() || "待确认"}`,
-  ].join("\n");
+  );
+  return lines.join("\n");
 }
 
 const ENTRY_HEADING = /^###\s+(\S+)(?:\s+.*)?$/;
@@ -521,11 +664,6 @@ export function replaceMaterialSearchableText(content: string, text: string): st
   const headingBlock = [lines[start]!, "", body];
   const merged = tail.length > 0 ? [...lines.slice(0, start), ...headingBlock, "", ...tail] : [...lines.slice(0, start), ...headingBlock];
   return `${merged.join("\n").trimEnd()}\n`;
-}
-
-export interface MaterialAttachment {
-  name: string;
-  url: string;
 }
 
 export function parseMaterialAttachments(content: string): MaterialAttachment[] {
@@ -690,49 +828,26 @@ export interface RuleTriple {
   structured: boolean;
 }
 
-const CONDITION_MARKER = /^(?:前置条件|触发条件|条件|如果|若|IF|WHEN)\s*[:：]?\s*/i;
-const ACTION_MARKER = /^(?:动作|执行|处理|则|THEN|DO)\s*[:：]?\s*/i;
-const EXCEPTION_MARKER = /^(?:例外|异常|否则|但|ELSE|EXCEPT)\s*[:：]?\s*/i;
+function splitStructuredValue(value: string): string[] {
+  return value
+    .replace(/\r\n?/g, "\n")
+    .split(/\n+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
 
 /**
- * Splits rule prose into IF / THEN / ELSE blocks when explicit markers are
- * present. Without markers the whole body becomes the action and `structured`
- * is false, so the card can fall back to plain text rather than inventing a
- * structure the source never stated.
+ * Reads the persisted 条件/动作/例外 fields. Entries without those fields are
+ * rendered as plain prose (`structured: false`) instead of guessing structure
+ * from the content text.
  */
-export function parseRuleTriple(content: string): RuleTriple {
-  const result: RuleTriple = { condition: [], action: [], exception: [], structured: false };
-  let section: keyof Pick<RuleTriple, "condition" | "action" | "exception"> = "action";
-  for (const raw of content.replace(/\r\n?/g, "\n").split("\n")) {
-    const line = raw.trim();
-    if (!line) continue;
-    const condition = CONDITION_MARKER.exec(line);
-    if (condition) {
-      section = "condition";
-      result.structured = true;
-      const rest = line.slice(condition[0].length).trim();
-      if (rest) result.condition.push(rest);
-      continue;
-    }
-    const exception = EXCEPTION_MARKER.exec(line);
-    if (exception) {
-      section = "exception";
-      result.structured = true;
-      const rest = line.slice(exception[0].length).trim();
-      if (rest) result.exception.push(rest);
-      continue;
-    }
-    const action = ACTION_MARKER.exec(line);
-    if (action) {
-      section = "action";
-      result.structured = true;
-      const rest = line.slice(action[0].length).trim();
-      if (rest) result.action.push(rest);
-      continue;
-    }
-    result[section].push(line);
-  }
-  return result;
+export function ruleTripleForEntry(
+  entry: Pick<KnowledgeBaseEntry, "condition" | "action" | "exception">,
+): RuleTriple {
+  const condition = splitStructuredValue(entry.condition);
+  const action = splitStructuredValue(entry.action);
+  const exception = splitStructuredValue(entry.exception);
+  return { condition, action, exception, structured: condition.length > 0 || action.length > 0 || exception.length > 0 };
 }
 
 export interface FlowSteps {
@@ -740,27 +855,23 @@ export interface FlowSteps {
   exception: string[];
 }
 
-/** Splits flow prose into a main path and an exception path (if any). */
-export function parseFlowSteps(content: string): FlowSteps {
-  const rawLines = content
+function splitFlowValue(value: string): string[] {
+  const trimmed = value.trim();
+  if (!trimmed) return [];
+  const rawLines = trimmed
     .replace(/\r\n?/g, "\n")
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-  const lines =
-    rawLines.length > 1
-      ? rawLines
-      : (rawLines[0] ?? "")
-          .split(/→|->|=>|、|；|;/)
-          .map((part) => part.trim())
-          .filter(Boolean);
-  const main: string[] = [];
-  const exception: string[] = [];
-  for (const line of lines) {
-    if (/异常|例外|否则|失败|exception|else/i.test(line)) exception.push(line);
-    else main.push(line);
-  }
-  return { main, exception };
+  const parts = rawLines.length > 1 ? rawLines : (rawLines[0] ?? "").split(/→|->|=>|；|;/);
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+/** Reads the persisted 流程步骤 / 流程异常分支 fields. */
+export function flowStepsForEntry(
+  entry: Pick<KnowledgeBaseEntry, "flowSteps" | "flowException">,
+): FlowSteps {
+  return { main: splitFlowValue(entry.flowSteps), exception: splitFlowValue(entry.flowException) };
 }
 
 /** Materials that back a knowledge entry, by cited id or by name in 来源. */
@@ -780,16 +891,21 @@ export type ResearchChangeKind = "added" | "revised" | "conflict" | "locked" | "
 export type ResearchChangeFilter = "all" | "added" | "revised" | "conflict" | "locked";
 
 /**
- * View-only change classification for the Diff lens. Derived from the fields
- * the catalog already carries (status, issues, evidence count, OQ prefix); it
- * is a heuristic for highlighting, not an authoritative revision history.
+ * View classification for the Diff lens. Conflict/locked/stable reflect the
+ * entry's domain status; added/revised come from the server's doc-version
+ * comparison (`GET /api/projects/{id}/knowledge-base/changes`), never from
+ * guessed evidence counts. Missing change history is treated as stable.
  */
-export function researchEntryChangeKind(entry: KnowledgeBaseEntry): ResearchChangeKind {
+export function researchEntryChangeKind(
+  entry: KnowledgeBaseEntry,
+  change?: EntryChangeInfo | null,
+): ResearchChangeKind {
   if (entry.issues.length > 0 || isOpenQuestion(entry)) return "conflict";
   if (isLockedEntry(entry)) return "locked";
   if (entry.status === "已废弃") return "stable";
-  if (entry.sourceMaterialIds.length > 1) return "revised";
-  return "added";
+  if (change?.change === "revised") return "revised";
+  if (change?.change === "added") return "added";
+  return "stable";
 }
 
 /**
@@ -798,7 +914,10 @@ export function researchEntryChangeKind(entry: KnowledgeBaseEntry): ResearchChan
  * are deliberately excluded from every filter: they carry no change signal,
  * so no filter should claim them (the Diff lens dims them instead).
  */
-export function researchFilterCounts(entries: readonly KnowledgeBaseEntry[]): Record<ResearchChangeFilter, number> {
+export function researchFilterCounts(
+  entries: readonly KnowledgeBaseEntry[],
+  changes?: Readonly<Record<string, EntryChangeInfo>>,
+): Record<ResearchChangeFilter, number> {
   const counts: Record<ResearchChangeFilter, number> = {
     all: entries.length,
     added: 0,
@@ -807,7 +926,7 @@ export function researchFilterCounts(entries: readonly KnowledgeBaseEntry[]): Re
     locked: 0,
   };
   for (const entry of entries) {
-    const kind = researchEntryChangeKind(entry);
+    const kind = researchEntryChangeKind(entry, changes?.[entry.id] ?? null);
     if (kind === "stable") continue;
     counts[kind] += 1;
   }
@@ -819,22 +938,14 @@ export interface ConstraintMeta {
   impact: "高" | "中" | "低";
 }
 
-/** Best-effort view classification of a constraint card, derived from prose. */
-export function constraintMeta(content: string): ConstraintMeta {
-  const category = /合规|法规|审计|财务/.test(content)
-    ? "合规"
-    : /接口|API|系统|集成|字段/.test(content)
-      ? "接口"
-      : /性能|时延|并发|容量|响应/.test(content)
-        ? "性能"
-        : /排期|上线|里程碑|交付/.test(content)
-          ? "排期"
-          : "业务约束";
-  const impact: "高" | "中" | "低" = /阻塞|必须|禁止|高/.test(content)
-    ? "高"
-    : /建议|可选|低/.test(content)
-      ? "低"
-      : "中";
+/** Reads the persisted 约束类别 / 影响 fields instead of guessing from prose. */
+export function constraintMetaForEntry(
+  entry: Pick<KnowledgeBaseEntry, "constraintCategory" | "constraintImpact">,
+): ConstraintMeta {
+  const category = entry.constraintCategory.trim() || "未分类";
+  const rawImpact = entry.constraintImpact.trim();
+  const impact: "高" | "中" | "低" =
+    rawImpact === "高" || rawImpact === "中" || rawImpact === "低" ? rawImpact : "中";
   return { category, impact };
 }
 

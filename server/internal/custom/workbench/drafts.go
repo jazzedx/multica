@@ -221,6 +221,13 @@ func draftPrompt(projectTitle string, material knowledgebase.MaterialDoc, existi
 	}
 	b.WriteString("- 关联需求：" + related + "\n")
 	b.WriteString("- 处理状态：" + material.Status + "\n")
+	if len(material.Attachments) > 0 {
+		names := make([]string, 0, len(material.Attachments))
+		for _, attachment := range material.Attachments {
+			names = append(names, attachment.Name)
+		}
+		b.WriteString("- 附件：" + strings.Join(names, "、") + "\n")
+	}
 	b.WriteString("\n【素材可检索文本】\n")
 	b.WriteString(truncateRunes(strings.TrimSpace(material.SearchableText), maxDraftMaterialRunes))
 	b.WriteString("\n\n【已有知识条目】（仅用于去重）\n")

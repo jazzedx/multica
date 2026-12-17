@@ -9,10 +9,11 @@ import {
   buildConfirmationMarkdown,
   candidateInitialStatus,
   categoryForEntry,
-  constraintMeta,
+  constraintMetaForEntry,
   domainEntries,
   domainForCategoryKey,
   evidenceForEntry,
+  flowStepsForEntry,
   hasKnowledgeEntry,
   isLockedEntry,
   isOpenQuestion,
@@ -21,19 +22,21 @@ import {
   nextKnowledgeId,
   nextMaterialId,
   openQuestions,
-  parseFlowSteps,
+  parseConfirmationSheetResult,
   parseKnowledgeBase,
+  parseKnowledgeBaseChanges,
   parseKnowledgeDraftReply,
   parseMaterialAttachments,
-  parseRuleTriple,
   renderKnowledgeEntry,
   renderMaterialDoc,
   replaceMaterialSearchableText,
   researchEntryChangeKind,
   researchFilterCounts,
   researchStats,
+  ruleTripleForEntry,
   splitIdField,
   upsertKnowledgeEntry,
+  type EntryChangeInfo,
 } from "./model";
 
 const RAW_CATALOG = {
@@ -65,6 +68,7 @@ const RAW_CATALOG = {
       related_requirements: ["MULT-1"],
       status: "已处理",
       searchable_text: "客户希望支持导出。",
+      attachments: [{ name: "访谈.pdf", url: "https://files/1" }],
       issues: [],
     },
   ],
@@ -79,6 +83,14 @@ const RAW_CATALOG = {
           id: "BR-001",
           title: "退款时限",
           content: "7 天内可退款",
+          condition: "已支付",
+          action: "自动退款",
+          exception: "超期人工审核",
+          constraint_category: "合规",
+          constraint_impact: "高",
+          confirmed_by: "张三",
+          confirmed_at: "2026-12-17T10:00:00Z",
+          confirmed_revision: 4,
           source: "MAT-001",
           related_requirements: ["MULT-1"],
           status: "已确认",
@@ -135,6 +147,10 @@ describe("parseKnowledgeBase", () => {
     expect(catalog?.materials[0]?.relatedRequirements).toEqual(["MULT-1"]);
     expect(catalog?.knowledge[0]?.documents[0]?.id).toBe("d-br");
     expect(catalog?.knowledge[0]?.entries[0]?.status).toBe("已确认");
+    expect(catalog?.knowledge[0]?.entries[0]?.condition).toBe("已支付");
+    expect(catalog?.knowledge[0]?.entries[0]?.confirmedBy).toBe("张三");
+    expect(catalog?.knowledge[0]?.entries[0]?.confirmedRevision).toBe(4);
+    expect(catalog?.materials[0]?.attachments).toEqual([{ name: "访谈.pdf", url: "https://files/1" }]);
     expect(catalog?.archiveDocs.map((doc) => doc.id)).toEqual(["d-archive-biz", "d-archive-eng"]);
     expect(catalog?.archiveDocs[0]?.folderId).toBe("f-archive");
     expect(catalog?.validationIssues).toHaveLength(1);
@@ -249,6 +265,69 @@ describe("ids and documents", () => {
     );
   });
 
+  it("renders optional structured and confirmation fields, and parses sheet results", () => {
+    const rendered = renderKnowledgeEntry({
+      id: "BR-001",
+      title: "退款规则",
+      content: "7 天内可退款",
+      condition: "已支付",
+      action: "自动退款",
+      exception: "超期人工审核",
+      constraintCategory: "合规",
+      constraintImpact: "高",
+      arbitration: "保留旧版",
+      confirmedBy: "张三",
+      confirmedAt: "2026-12-17T10:00:00Z",
+      confirmedRevision: 4,
+      source: "MAT-001",
+      relatedRequirements: [],
+      status: "已确认",
+    });
+    expect(rendered).toContain("- 条件：已支付");
+    expect(rendered).toContain("- 动作：自动退款");
+    expect(rendered).toContain("- 例外：超期人工审核");
+    expect(rendered).toContain("- 约束类别：合规");
+    expect(rendered).toContain("- 影响：高");
+    expect(rendered).toContain("- 裁决：保留旧版");
+    expect(rendered).toContain("- 确认人：张三");
+    expect(rendered).toContain("- 确认版本：4");
+
+    const changes = parseKnowledgeBaseChanges({
+      project_id: "p1",
+      entries: {
+        "BR-001": {
+          change: "revised",
+          doc_id: "d-br",
+          revision: 5,
+          version_number: 5,
+          previous_version: 4,
+          changed_fields: ["content", "condition"],
+        },
+        bad: { change: "weird" },
+      },
+    });
+    expect(changes?.entries["BR-001"]?.change).toBe("revised");
+    expect(changes?.entries["BR-001"]?.changedFields).toEqual(["content", "condition"]);
+    expect(changes?.entries["bad"]).toBeUndefined();
+    expect(parseKnowledgeBaseChanges(null)).toBeNull();
+
+    expect(
+      parseConfirmationSheetResult({
+        doc: { id: "d-sheet", title: "项目一 调研确认单" },
+        created: true,
+        updated: false,
+        entry_count: 2,
+      }),
+    ).toEqual({
+      docId: "d-sheet",
+      docTitle: "项目一 调研确认单",
+      created: true,
+      updated: false,
+      entryCount: 2,
+    });
+    expect(parseConfirmationSheetResult({})).toBeNull();
+  });
+
   it("replaces the searchable text section and keeps later sections", () => {
     const base = "- 素材类型：访谈纪要\n\n## 可检索文本\n\n旧正文\n\n## 附件\n\n- [a.pdf](https://files/a.pdf)\n";
     const updated = replaceMaterialSearchableText(base, "新正文\n第二行");
@@ -315,6 +394,18 @@ describe("research workbench presentation helpers", () => {
     id: "BR-100",
     title: "示例",
     content: "示例内容",
+    condition: "",
+    action: "",
+    exception: "",
+    flowSteps: "",
+    flowException: "",
+    constraintCategory: "",
+    constraintImpact: "",
+    arbitration: "",
+    arbitratedAt: "",
+    confirmedBy: "",
+    confirmedAt: "",
+    confirmedRevision: 0,
     source: "MAT-001",
     relatedRequirements: [],
     status: "待确认",
@@ -323,6 +414,15 @@ describe("research workbench presentation helpers", () => {
     line: 1,
     issues: [],
   };
+
+  const change = (value: EntryChangeInfo["change"]): EntryChangeInfo => ({
+    change: value,
+    docId: "d-br",
+    revision: 4,
+    versionNumber: 4,
+    previousVersion: 3,
+    changedFields: [],
+  });
 
   it("maps the six backend categories into the four view-only domains", () => {
     expect(RESEARCH_DOMAINS.map((domain) => domain.key)).toEqual(["mod", "flow", "rule", "const"]);
@@ -359,40 +459,27 @@ describe("research workbench presentation helpers", () => {
     expect(isLockedEntry({ ...baseEntry, status: "待确认" })).toBe(false);
   });
 
-  it("parses rule prose into IF / THEN / ELSE blocks for Chinese and English markers", () => {
-    const chinese = parseRuleTriple("条件：7 天内\n动作：自动退款\n例外：超期人工审核");
-    expect(chinese).toEqual({
+  it("reads persisted rule fields without guessing from prose", () => {
+    const structured = ruleTripleForEntry({ condition: "7 天内", action: "自动退款", exception: "超期人工审核" });
+    expect(structured).toEqual({
       condition: ["7 天内"],
       action: ["自动退款"],
       exception: ["超期人工审核"],
       structured: true,
     });
-
-    const english = parseRuleTriple("IF overdue\nTHEN refund\nELSE manual");
-    expect(english).toEqual({
-      condition: ["overdue"],
-      action: ["refund"],
-      exception: ["manual"],
-      structured: true,
-    });
-
-    const continuation = parseRuleTriple("条件：已支付\n订单未发货\n动作：允许退款");
-    expect(continuation.condition).toEqual(["已支付", "订单未发货"]);
-    expect(continuation.action).toEqual(["允许退款"]);
-
-    const plain = parseRuleTriple("7 天内可退款");
+    const plain = ruleTripleForEntry({ condition: "", action: "", exception: "" });
     expect(plain.structured).toBe(false);
-    expect(plain.action).toEqual(["7 天内可退款"]);
+    expect(plain.action).toEqual([]);
   });
 
-  it("splits flow prose into a main path and an exception path", () => {
-    expect(parseFlowSteps("提交申请 → 主管审核 → 财务打款")).toEqual({
+  it("reads persisted flow steps and exception branches", () => {
+    expect(flowStepsForEntry({ flowSteps: "提交申请 → 主管审核 → 财务打款", flowException: "" })).toEqual({
       main: ["提交申请", "主管审核", "财务打款"],
       exception: [],
     });
-    expect(parseFlowSteps("提交申请\n主管审核\n异常：退回重提")).toEqual({
+    expect(flowStepsForEntry({ flowSteps: "提交申请\n主管审核", flowException: "超时自动退回" })).toEqual({
       main: ["提交申请", "主管审核"],
-      exception: ["异常：退回重提"],
+      exception: ["超时自动退回"],
     });
   });
 
@@ -403,26 +490,35 @@ describe("research workbench presentation helpers", () => {
     expect(evidenceForEntry(catalog, { ...baseEntry, source: "客户访谈" })).toEqual([]);
   });
 
-  it("classifies entries for the diff lens", () => {
+  it("classifies entries from doc-version change history", () => {
     const br = catalog.knowledge[0]!.entries[0]!;
     const oq = catalog.knowledge[1]!.entries[0]!;
-    expect(researchEntryChangeKind(br)).toBe("locked");
-    expect(researchEntryChangeKind(oq)).toBe("conflict");
-    expect(researchEntryChangeKind({ ...baseEntry, issues: ["缺来源"] })).toBe("conflict");
-    expect(researchEntryChangeKind({ ...baseEntry, status: "已废弃" })).toBe("stable");
-    expect(researchEntryChangeKind({ ...baseEntry, sourceMaterialIds: ["MAT-001", "MAT-002"] })).toBe("revised");
-    expect(researchEntryChangeKind(baseEntry)).toBe("added");
+    expect(researchEntryChangeKind(br, change("added"))).toBe("locked");
+    expect(researchEntryChangeKind(oq, change("added"))).toBe("conflict");
+    expect(researchEntryChangeKind({ ...baseEntry, issues: ["缺来源"] }, change("added"))).toBe("conflict");
+    expect(researchEntryChangeKind({ ...baseEntry, status: "已废弃" }, change("revised"))).toBe("stable");
+    expect(researchEntryChangeKind(baseEntry, change("revised"))).toBe("revised");
+    expect(researchEntryChangeKind(baseEntry, change("added"))).toBe("added");
+    expect(researchEntryChangeKind(baseEntry, change("unchanged"))).toBe("stable");
+    expect(researchEntryChangeKind(baseEntry)).toBe("stable");
   });
 
   it("counts change filters over a visible entry set", () => {
     const entries = [
       baseEntry, // added
-      { ...baseEntry, id: "BR-101", sourceMaterialIds: ["MAT-001", "MAT-002"] }, // revised
+      { ...baseEntry, id: "BR-101" }, // revised
       { ...baseEntry, id: "OQ-100" }, // conflict (open question)
       { ...baseEntry, id: "BR-102", status: "已确认" }, // locked
       { ...baseEntry, id: "BR-103", status: "已废弃" }, // stable
     ];
-    expect(researchFilterCounts(entries)).toEqual({
+    const changes: Record<string, EntryChangeInfo> = {
+      "BR-100": change("added"),
+      "BR-101": change("revised"),
+      "OQ-100": change("added"),
+      "BR-102": change("added"),
+      "BR-103": change("added"),
+    };
+    expect(researchFilterCounts(entries, changes)).toEqual({
       all: 5,
       added: 1,
       revised: 1,
@@ -432,10 +528,19 @@ describe("research workbench presentation helpers", () => {
     expect(researchFilterCounts([])).toEqual({ all: 0, added: 0, revised: 0, conflict: 0, locked: 0 });
   });
 
-  it("classifies constraint cards from prose", () => {
-    expect(constraintMeta("必须支持审计留痕")).toEqual({ category: "合规", impact: "高" });
-    expect(constraintMeta("接口响应应控制在 200ms")).toEqual({ category: "接口", impact: "中" });
-    expect(constraintMeta("建议优化交互")).toEqual({ category: "业务约束", impact: "低" });
+  it("reads persisted constraint category and impact", () => {
+    expect(constraintMetaForEntry({ constraintCategory: "合规", constraintImpact: "高" })).toEqual({
+      category: "合规",
+      impact: "高",
+    });
+    expect(constraintMetaForEntry({ constraintCategory: "接口", constraintImpact: "中" })).toEqual({
+      category: "接口",
+      impact: "中",
+    });
+    expect(constraintMetaForEntry({ constraintCategory: "", constraintImpact: "" })).toEqual({
+      category: "未分类",
+      impact: "中",
+    });
   });
 
   it("builds a confirmation sheet with evidence anchors and optional locked-only scope", () => {

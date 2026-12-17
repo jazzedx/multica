@@ -304,7 +304,7 @@ Seams in upstream files:
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/cmd/server/router.go` | route lines: `POST /api/workbench/assistant` and `POST /api/workbench/knowledge-drafts` in the auth-only group, guarded by `RequireHumanActor`; membership is checked inside the endpoint so a non-member gets 403 rather than the workspace middleware's 404 | Low. Registry shape; no generic LLM passthrough. |
+| `server/cmd/server/router.go` | route lines: `POST /api/workbench/assistant` and `POST /api/workbench/knowledge-drafts` in the auth-only group, guarded by `RequireHumanActor`; `POST /api/workbench/knowledge-entries` in the same group without the human guard because non-human actors may still write `待确认` entries (the service enforces the confirmed-entry and human-only action rules); membership is checked inside the endpoints so a non-member gets 403 rather than the workspace middleware's 404 | Low. Registry shape; no generic LLM passthrough. |
 | `server/internal/handler/workbench_assistant.go` | thin handler resolving user/workspace and calling `workbench.Endpoint{Store: h.Queries, Model: h.LLM, ProjectGuard: h.requireProjectVisible(...)}.Reply` | Low. Adapter only; no logic. |
 | `server/pkg/llm/client.go` | package doc consumer list adds the workbench assistant | None. Comment only. |
 | `server/pkg/llm/outbound_contract_test.go` | comment wording covers private workbench context | None. Test only. |
@@ -326,8 +326,10 @@ always overwritten to the material's `MAT-NNN` id, or `{available:false,
 reason}` with 200 when the model is unconfigured/fails/unparsable. Drafts are
 never written by the server: `packages/custom-requirements/cockpit/research`
 allocates stable category-prefixed ids from the fresh catalog, skips titles
-already present, and saves the entries as `待确认` through the normal doc API;
-a person still edits or locks them to `已确认`. Material detail exposes a
+already present, and saves the entries as `待确认` through
+`POST /api/workbench/knowledge-entries` (batched `entries` upsert, human-only
+confirmation still enforced server-side); a person still edits or locks them to
+`已确认`. Material detail exposes a
 「生成知识草稿」 button and a pasted drop-box note triggers the same extraction
 after the material doc is created (files without searchable text wait for
 manual transcription). Tests live in `server/internal/custom/workbench/drafts_test.go`.
@@ -791,31 +793,44 @@ requirement.
 candidate slice), 素材 (list of `MAT-NNN` documents in `01 原始素材`, create
 one, edit its `## 可检索文本`, upload attachments by appending an `## 附件`
 section, see linked knowledge and ask the assistant), 知识 (six category tabs,
-`### <ID> <标题>` entries add/edit via `api.getDoc` + `useUpdateDoc`, 已确认
-still human-only, open questions highlighted, jump-to-analysis link) and
-需求产出 (candidate table, new candidate creates an issue with the `需求`
-label, `来源:<source>` label, project ownership and standard/调研 requirement
+`### <ID> <标题>` entries add/edit via the server-owned
+`POST /api/workbench/knowledge-entries` write endpoint, with persisted
+structured fields, confirmation/unconfirmation/arbitration actions and Diff
+from `GET /api/projects/{id}/knowledge-base/changes`, 已确认 still
+human-only, open questions highlighted, jump-to-analysis link) and 需求产出
+(candidate table, new candidate creates an issue with the `需求` label,
+`来源:<source>` label, project ownership and standard/调研 requirement
 properties, plus source trace, jump-to-analysis and shared
 `RequirementDetail`). The right-hand assistant asks
 `POST /api/workbench/assistant` with `{projectId, stageId, message}`; the
 question and answer are recorded as doc comments anchored on the current
 material/entry title, so the workbench never rewrites document bodies through
-the assistant. All persistence still uses the existing doc/issue APIs; no new
-route, table or migration.
+the assistant. Export/push of the confirmation sheet calls
+`POST /api/projects/{id}/knowledge-base/confirmation-sheets` (server-rendered,
+idempotent, archived in `04 复盘归档`). All persistence still uses the existing
+doc/version/revision tables; no new route surface outside the custom
+knowledgebase package, table or migration.
 
 - `cockpit/research/model.ts` owns catalog parsing (`parseKnowledgeBase`),
   summary/open-question derivation, material and knowledge builders/parsers,
-  attachment parsing, candidate status/property mapping and trace comments.
-- `cockpit/research/api.ts` owns `GET`/`POST /api/projects/{id}/knowledge-base`
-  and the project-scoped assistant request; `use-knowledge-base.ts` fetches the
-  catalog and auto-ensures it once when `exists=false`.
+  attachment parsing, persisted structured fields/change parsing, candidate
+  status/property mapping and trace comments. Rule/flow/constraint lenses read
+  the persisted fields instead of regex-guessing prose.
+- `cockpit/research/api.ts` owns `GET`/`POST /api/projects/{id}/knowledge-base`,
+  `GET .../changes`, `POST .../confirmation-sheets`, the
+  `POST /api/workbench/knowledge-entries` write call and the project-scoped
+  assistant request; `use-knowledge-base.ts` fetches the catalog and
+  auto-ensures it once when `exists=false`, and lazily loads changes keyed
+  under the same project key so `refresh()` invalidates both.
 - `server/internal/custom/workbench/project.go` extends the
   existing custom endpoint with a project branch: when `issueId` is absent and
   a `projectId` UUID is present, it checks project visibility through the
   handler's `ProjectGuard`, reads the project's parsed materials and knowledge
   entries via `knowledgebase.LoadCatalog`, builds a bounded project prompt and
   replies with the same `{available, reply}` shape; missing project returns
-  404. Issue-scoped behavior is unchanged. No new upstream seam.
+  404. Structured entry fields and attachment names are appended to the
+  retrieved fact text; the material draft prompt also lists attachment names.
+  Issue-scoped behavior is unchanged. No new upstream seam.
 - `cockpit/cockpit-page.tsx` mounts `ResearchWorkbench` for the research
   workbench while keeping the shared header and retro notice; the docs workbench
   is mounted separately by MULT-94 and dev keeps its existing detail panel.
@@ -973,16 +988,38 @@ API/CLI (optimistic lock / version history / selection comments unchanged).
 `catalog.go` locates or explicitly ensures the folder tree and six base
 knowledge docs idempotently inside one doc-tree-locked transaction; matching a
 project folder parses the UUID suffix, so a renamed project still finds its
-folder. `parse.go` parses material metadata, `### <ID> <标题>` knowledge entries,
-stage-doc headers, requirement `## 来源追溯` sections and gate doc-revision
-markers (`<!-- pipeline:doc-revision gate=<gate> doc=<docId> revision=<n> -->`,
-which sits beside the existing `pipeline:gate` marker without changing its
-syntax). `trace.go` derives the bidirectional requirement/material/knowledge
-trace graph from parsed docs at read time.
+folder. `parse.go` parses material metadata (including `## 附件` links into
+`attachments[]` and flags attachments whose `## 可检索文本` is missing/empty),
+`### <ID> <标题>` knowledge entries (persisted optional structured fields
+`条件/动作/例外`, `流程步骤/流程异常分支`, `约束类别/影响`, and confirmation/
+arbitration metadata `确认人/确认时间/确认版本/裁决/裁决时间`), stage-doc
+headers, requirement `## 来源追溯` sections and gate doc-revision markers
+(`<!-- pipeline:doc-revision gate=<gate> doc=<docId> revision=<n> -->`, which
+sits beside the existing `pipeline:gate` marker without changing its syntax).
+`trace.go` derives the bidirectional requirement/material/knowledge trace graph
+from parsed docs at read time.
+
+`write.go` / `sheet.go` / `changes.go` implement the server-side knowledge
+governance on the same doc tables (no new table, migration or metadata store):
+`WriteEntries` validates and applies `upsert/confirm/unconfirm/deprecate/
+arbitrate` inside one locked transaction, keeps confirmation/arbitration
+human-only, rejects non-human edits to `已确认` entries, records who/when/which
+source revision confirmed an entry, stores arbitration as structured fields
+without appending to `内容`, and splits a category into `业务规则（N）` when the
+next entry would exceed 60,000 characters. `WriteConfirmationSheet` renders the
+confirmation sheet server-side and idempotently writes one stable-titled doc in
+`04 复盘归档` (no date in the title). `LoadChanges` compares current entries
+with the previous `doc_version` snapshot to report added/revised/unchanged and
+changed fields. `ConfirmedEntriesPreserved` is the guard the generic doc write
+path uses so non-human `PATCH /api/docs/{id}` / `POST /api/docs/{id}/edits`
+cannot alter, remove or duplicate confirmed entries.
 
 Seams in upstream files:
 
 | File | Change | Risk |
 | --- | --- | --- |
 | `server/internal/handler/project_knowledge_base.go` | thin adapter only: project visibility check (`requireProjectVisible`), transaction bridge for `knowledgebase.Ensure`, JSON responses | Low. Own file, no upstream counterpart. |
-| `server/cmd/server/router.go` | three route lines under `/api/projects/{id}`: `GET /knowledge-base`, `POST /knowledge-base`, `GET /knowledge-base/trace` | Low. Registry shape; re-apply on merges touching the project routes. |
+| `server/internal/handler/workbench_knowledge.go` | thin adapters only: membership/visibility checks, transaction bridge for `knowledgebase.WriteEntries` / `WriteConfirmationSheet`, JSON handlers for KB-04/05/06 | Low. Own file, no upstream counterpart. |
+| `server/cmd/server/router.go` | route lines under `/api/projects/{id}`: `GET /knowledge-base`, `POST /knowledge-base`, `GET /knowledge-base/trace`, `GET /knowledge-base/changes`, `POST /knowledge-base/confirmation-sheets`; auth-only `POST /api/workbench/knowledge-entries` | Low. Registry shape; re-apply on merges touching the project/workbench routes. |
+| `server/internal/handler/doc.go` | pre-check in `UpdateDoc` before the collab/transaction path for non-member content edits on knowledge docs, plus `403` mapping for the `commitDocWrite` guard error | **Medium.** In-body guard; upstream has no extension point. The one check only rejects when `knowledgebase.ConfirmedEntriesPreserved` fails, so non-knowledge docs are untouched. |
+| `server/internal/handler/doc_collab.go` | `ConfirmedEntriesPreserved` guard in `commitDocWrite`, preview guard in `EditDoc`'s collab path, and `errConfirmedKnowledgeEntry` (`403` mapping) | **Medium.** In-body guard; re-apply after upstream merges touching doc write/collab. Non-knowledge docs always pass. |
