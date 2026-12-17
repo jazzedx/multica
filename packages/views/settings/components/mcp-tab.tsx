@@ -35,6 +35,7 @@ import type { ManagedMcpServer } from "../../agents/components/tabs/mcp-config-m
 import { adapterLabels } from "../../common/mcp-transport";
 import { SettingsCopyButton } from "./settings-copy-button";
 import { McpServerRow } from "../../common/mcp-server-row";
+import { McpToolCountButton, McpToolsDialog } from "./mcp-tools-dialog";
 import { useT } from "../../i18n";
 import {
   SettingsCard,
@@ -100,6 +101,7 @@ export function McpTab() {
     null,
   );
   const [testingServer, setTestingServer] = useState<string | null>(null);
+  const [toolsServer, setToolsServer] = useState<WorkspaceMcpServer | null>(null);
 
   const handleTest = async (server: WorkspaceMcpServer) => {
     if (testingServer) return;
@@ -318,6 +320,12 @@ export function McpTab() {
                     )}
                   </>}
                   status={<>
+                    <McpToolCountButton
+                      wsId={wsId}
+                      serverId={server.id}
+                      serverName={server.name}
+                      onOpen={() => setToolsServer(server)}
+                    />
                     {server.adapter && <span className="text-caption">{adapterLabels[server.adapter]}</span>}
                     <AccessSummary wsId={wsId} service="mcp" relayId={server.relay_id} personal={server.personal_auth === true} />
                     {server.enabled === false ? (
@@ -369,6 +377,8 @@ export function McpTab() {
           )}
         </SettingsCard>
       </SettingsSection>
+
+      <McpToolsDialog wsId={wsId} server={toolsServer} onClose={() => setToolsServer(null)} />
 
       {routingServer && canManage && <AccessSettingsDialog wsId={wsId} service="mcp" name={routingServer.name} requireRelay={routingServer.transport === "relay-adapter"}
         initial={{ relayId: routingServer.relay_id ?? null, personal: routingServer.personal_auth === true }} onClose={() => setRoutingServer(null)}

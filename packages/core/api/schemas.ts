@@ -5432,6 +5432,17 @@ export const WorkspaceMcpServerSchema = z.object({
 
 export const WorkspaceMcpServerListSchema = z.array(WorkspaceMcpServerSchema);
 
+/** One tool from an MCP server's tools/list; names and descriptions only. */
+export const WorkspaceMcpToolSchema = z.object({
+  name: z.string().default(""),
+  description: z.string().default(""),
+});
+
+export const WorkspaceMcpToolsSchema = z.object({
+  tools: z.array(WorkspaceMcpToolSchema).default([]),
+  count: z.number().int().nonnegative().optional(),
+});
+
 export const EMPTY_WORKSPACE_MCP_SERVER: WorkspaceMcpServer = {
   id: "",
   workspace_id: "",

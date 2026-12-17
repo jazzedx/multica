@@ -1,0 +1,128 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/multica-ai/multica/server/internal/mcpprobe"
+	"github.com/multica-ai/multica/server/internal/poissonaccount"
+	"github.com/multica-ai/multica/server/internal/relay"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+// WorkspaceMcpToolsResponse is what the settings page shows behind a server's
+// tool count. Names and descriptions only — never schemas or headers.
+type WorkspaceMcpToolsResponse struct {
+	Tools []mcpprobe.Tool `json:"tools"`
+	Count int             `json:"count"`
+}
+
+const mcpToolsRequest = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
+
+// ListWorkspaceMcpTools asks the stored MCP server for its live tools/list and
+// returns the tool names and descriptions. It is the read behind the tool
+// count badge and the tool list dialog; a failure is surfaced as an error so
+// the page shows "unknown" rather than "0 tools".
+func (h *Handler) ListWorkspaceMcpTools(w http.ResponseWriter, r *http.Request) {
+	workspaceID := workspaceIDFromURL(r, "id")
+	idUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id")
+	if !ok {
+		return
+	}
+	if _, ok := h.workspaceMember(w, r, workspaceID); !ok {
+		return
+	}
+	serverUUID, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "serverId"), "server id")
+	if !ok {
+		return
+	}
+	server, err := h.Queries.GetWorkspaceMcpServer(r.Context(), db.GetWorkspaceMcpServerParams{ID: serverUUID, WorkspaceID: idUUID})
+	if err != nil {
+		writeError(w, http.StatusNotFound, "mcp server not found")
+		return
+	}
+	config, err := h.storedWorkspaceMcpConfig(server)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "mcp server configuration unavailable")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), mcpProbeTimeout)
+	defer cancel()
+	tools, err := h.listWorkspaceMcpTools(ctx, r, server, config)
+	if err != nil {
+		if errors.Is(err, mcpprobe.ErrNoSessionSupport) || errors.Is(err, errProbeLocalOnly) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeProbeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, WorkspaceMcpToolsResponse{Tools: tools, Count: len(tools)})
+}
+
+func (h *Handler) listWorkspaceMcpTools(ctx context.Context, r *http.Request, server db.WorkspaceMcpServer, config json.RawMessage) ([]mcpprobe.Tool, error) {
+	transport := mcpTransportOf(config)
+	var entry mcpProbeEntry
+	if json.Unmarshal(config, &entry) != nil {
+		return nil, mcpprobe.ErrRejected
+	}
+	switch transport {
+	case "stdio":
+		return nil, errProbeLocalOnly
+	case "sse":
+		return nil, mcpprobe.ErrNoSessionSupport
+	}
+	if !server.RelayID.Valid {
+		if transport != "http" || !relayHTTPS(entry.URL) {
+			return nil, mcpprobe.ErrRejected
+		}
+		return mcpprobe.ListTools(ctx, entry.URL, entry.Headers)
+	}
+	if h.RelaySessions == nil {
+		return nil, relay.ErrOffline
+	}
+	request, err := relayMCPRequest(config, uuidToString(server.ID), server.PersonalAuth)
+	if err != nil {
+		return nil, mcpprobe.ErrRejected
+	}
+	if server.PersonalAuth {
+		if !h.relayPersonalAllowed(uuidToString(server.RelayID), request.Target, request.Adapter) {
+			return nil, errProbePersonalUnauthorized
+		}
+		if h.PoissonAccounts == nil {
+			return nil, mcpprobe.ErrRejected
+		}
+		username, secret, err := h.PoissonAccounts.Get(ctx, requestUserID(r))
+		if errors.Is(err, poissonaccount.ErrNotConfigured) {
+			return nil, errors.New("a personal Poisson account is required for this server")
+		}
+		if err != nil {
+			return nil, err
+		}
+		request.Auth.Username, request.Auth.Secret = username, secret
+		if request.Adapter != "" {
+			ctx = h.withRelayToken(ctx, uuidToString(server.RelayID), requestUserID(r), &request)
+		}
+	}
+	request.ContentLength = int64(len(mcpToolsRequest))
+	res, err := h.RelaySessions.Dispatch(ctx, uuidToString(server.WorkspaceID), uuidToString(server.RelayID), request, io.NopCloser(strings.NewReader(mcpToolsRequest)))
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusUnauthorized {
+		return nil, mcpprobe.ErrRejected
+	}
+	if res.StatusCode == http.StatusForbidden {
+		return nil, errProbeRelayRefused
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return nil, mcpprobe.ErrUnreachable
+	}
+	return mcpprobe.ParseToolsResult(io.LimitReader(res.Body, 2<<20), res.Header.Get("Content-Type"))
+}

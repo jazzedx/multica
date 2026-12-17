@@ -775,6 +775,20 @@
     "rename_failed_toast": "共有 MCP サーバーの名前を変更できませんでした",
     "remove_failed_toast": "共有 MCP サーバーを削除できませんでした"
   },
+  "mcp_tools": {
+    "count_other": "ツール {{count}} 個",
+    "loading": "ツール数を読み込み中…",
+    "unknown": "ツール数不明",
+    "view_aria": "{{name}} のツールを表示（{{count}} 個）",
+    "dialog_title": "{{name}} のツール",
+    "dialog_description": "この MCP サーバーが現在公開しているツールです。",
+    "search_placeholder": "ツールを検索",
+    "refresh": "更新",
+    "retry": "再試行",
+    "load_failed": "このサーバーのツール一覧を取得できませんでした。",
+    "empty": "このサーバーはツールを公開していません。",
+    "no_match": "一致するツールがありません。"
+  },
   "page": {
     "title": "設定",
     "workspace_fallback": "ワークスペース",

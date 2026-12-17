@@ -781,6 +781,21 @@
     "rename_failed_toast": "Impossible de renommer le serveur MCP partagé",
     "remove_failed_toast": "Impossible de retirer le serveur MCP partagé"
   },
+  "mcp_tools": {
+    "count_one": "{{count}} outil",
+    "count_other": "{{count}} outils",
+    "loading": "Chargement des outils…",
+    "unknown": "Nombre d’outils inconnu",
+    "view_aria": "Voir les outils de {{name}} ({{count}})",
+    "dialog_title": "Outils de {{name}}",
+    "dialog_description": "Outils actuellement exposés par ce serveur MCP.",
+    "search_placeholder": "Rechercher des outils",
+    "refresh": "Actualiser",
+    "retry": "Réessayer",
+    "load_failed": "Impossible de charger les outils de ce serveur.",
+    "empty": "Ce serveur n’expose aucun outil.",
+    "no_match": "Aucun outil ne correspond à la recherche."
+  },
   "page": {
     "title": "Paramètres",
     "workspace_fallback": "Espace de travail",

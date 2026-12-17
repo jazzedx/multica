@@ -781,6 +781,21 @@
     "rename_failed_toast": "No se ha podido renombrar el servidor MCP compartido",
     "remove_failed_toast": "No se ha podido eliminar el servidor MCP compartido"
   },
+  "mcp_tools": {
+    "count_one": "{{count}} herramienta",
+    "count_other": "{{count}} herramientas",
+    "loading": "Cargando herramientas…",
+    "unknown": "Número de herramientas desconocido",
+    "view_aria": "Ver herramientas de {{name}} ({{count}})",
+    "dialog_title": "Herramientas de {{name}}",
+    "dialog_description": "Herramientas que expone actualmente este servidor MCP.",
+    "search_placeholder": "Buscar herramientas",
+    "refresh": "Actualizar",
+    "retry": "Reintentar",
+    "load_failed": "No se pudieron cargar las herramientas de este servidor.",
+    "empty": "Este servidor no expone herramientas.",
+    "no_match": "Ninguna herramienta coincide con la búsqueda."
+  },
   "page": {
     "title": "Configuración",
     "workspace_fallback": "Espacio de trabajo",

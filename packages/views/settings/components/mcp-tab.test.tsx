@@ -25,18 +25,34 @@ const server = (over: Record<string, unknown>) => ({
 
 const data = vi.hoisted(() => ({
   servers: [] as Array<Record<string, unknown>>,
+  tools: {} as Record<string, Array<{ name: string; description: string }>>,
+  toolsError: false,
   isLoading: false,
   role: "owner" as "owner" | "admin" | "member",
 }));
 
 vi.mock("@tanstack/react-query", () => ({
   queryOptions: <T,>(options: T) => options,
-  useQuery: (options: { queryKey: string[] }) => ({ data: options.queryKey.at(-1) === "relays" ? { relays: [{ id: "r1", name: "Workshop", status: "online" }] } : data.servers, refetch: () => Promise.resolve({ data: { relays: [{ id: "r1", name: "Workshop", status: "online" }] } }), isLoading: data.isLoading }),
+  useQuery: (options: { queryKey: string[] }) => {
+    const last = options.queryKey.at(-1);
+    if (last === "tools") {
+      const serverId = options.queryKey.at(-2) ?? "";
+      return {
+        data: data.toolsError ? undefined : (data.tools[serverId] ?? []),
+        isError: data.toolsError,
+        isFetching: false,
+        refetch: () => Promise.resolve({ data: data.tools[serverId] ?? [] }),
+        isLoading: false,
+      };
+    }
+    return { data: last === "relays" ? { relays: [{ id: "r1", name: "Workshop", status: "online" }] } : data.servers, refetch: () => Promise.resolve({ data: { relays: [{ id: "r1", name: "Workshop", status: "online" }] } }), isLoading: data.isLoading };
+  },
 }));
 
 vi.mock("@multica/core/workspace/queries", () => ({
   workspaceRelaysOptions: () => ({ queryKey: ["workspaces", "workspace-1", "relays"] }),
   workspaceMcpServersOptions: () => ({ queryKey: ["workspaces", "workspace-1", "mcp-servers"] }),
+  workspaceMcpToolsOptions: (_wsId: string, serverId: string) => ({ queryKey: ["workspaces", "workspace-1", "mcp-servers", serverId, "tools"] }),
   memberListOptions: () => ({ queryKey: ["workspaces", "workspace-1", "members"] }),
 }));
 
@@ -75,6 +91,8 @@ describe("McpTab", () => {
     vi.clearAllMocks();
     data.role = "owner";
     data.isLoading = false;
+    data.toolsError = false;
+    data.tools = {};
     data.servers = [
       server({ id: "srv-1", name: "linear", transport: "http" }),
       server({ id: "srv-2", name: "local-tool", transport: "stdio" }),
@@ -82,6 +100,39 @@ describe("McpTab", () => {
     mockCreate.mockResolvedValue({});
     mockUpdate.mockResolvedValue({});
     mockDelete.mockResolvedValue({});
+  });
+
+  it("shows each server's live tool count and opens the tool list on click", async () => {
+    const user = userEvent.setup();
+    data.servers = [server({ id: "srv-1", name: "confluence", transport: "relay-adapter", adapter: "confluence" })];
+    data.tools = {
+      "srv-1": [
+        { name: "confluence_get_page", description: "Read one page" },
+        { name: "confluence_search", description: "Search pages" },
+      ],
+    };
+    render(<McpTab />, { wrapper: Wrapper });
+
+    const badge = screen.getByRole("button", { name: "View tools for confluence (2)" });
+    expect(badge).toHaveTextContent("2 tools");
+    await user.click(badge);
+
+    expect(await screen.findByText("confluence_get_page")).toBeInTheDocument();
+    expect(screen.getByText("Read one page")).toBeInTheDocument();
+    expect(screen.getByText("confluence_search")).toBeInTheDocument();
+
+    await user.type(screen.getByRole("textbox", { name: "Search tools" }), "search");
+    expect(screen.queryByText("confluence_get_page")).toBeNull();
+    expect(screen.getByText("confluence_search")).toBeInTheDocument();
+  });
+
+  it("shows an unknown tool count instead of zero when the server cannot be probed", async () => {
+    data.servers = [server({ id: "srv-1", name: "confluence", transport: "relay-adapter", adapter: "confluence" })];
+    data.toolsError = true;
+    render(<McpTab />, { wrapper: Wrapper });
+
+    const badge = screen.getByRole("button", { name: "View tools for confluence (0)" });
+    expect(badge).toHaveTextContent("Tool count unknown");
   });
 
   it("shows each transport as visible text beside its labeled icon", async () => {

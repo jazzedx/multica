@@ -25,6 +25,8 @@ export const workspaceKeys = {
   skills: (wsId: string) => ["workspaces", wsId, "skills"] as const,
   relays: (wsId: string) => ["workspaces", wsId, "relays"] as const,
   mcpServers: (wsId: string) => ["workspaces", wsId, "mcp-servers"] as const,
+  mcpTools: (wsId: string, serverId: string) =>
+    ["workspaces", wsId, "mcp-servers", serverId, "tools"] as const,
 };
 
 export function workspaceRelaysOptions(wsId: string) {
@@ -253,6 +255,21 @@ export function workspaceMcpServersOptions(wsId: string) {
     queryKey: workspaceKeys.mcpServers(wsId),
     queryFn: () => api.listWorkspaceMcpServers(wsId),
     enabled: wsId !== "",
+  });
+}
+
+/**
+ * One workspace MCP server's live tool listing. Cached for five minutes so
+ * the count badge does not probe every server on every settings visit, and
+ * never retried automatically: an unreachable server shows "unknown".
+ */
+export function workspaceMcpToolsOptions(wsId: string, serverId: string) {
+  return queryOptions({
+    queryKey: workspaceKeys.mcpTools(wsId, serverId),
+    queryFn: () => api.listWorkspaceMcpTools(wsId, serverId),
+    enabled: wsId !== "" && serverId !== "",
+    staleTime: 5 * 60 * 1000,
+    retry: false,
   });
 }
 

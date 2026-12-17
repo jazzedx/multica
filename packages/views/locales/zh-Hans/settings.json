@@ -775,6 +775,20 @@
     "rename_failed_toast": "无法重命名共享 MCP 服务器",
     "remove_failed_toast": "无法移除共享 MCP 服务器"
   },
+  "mcp_tools": {
+    "count_other": "{{count}} 个工具",
+    "loading": "加载工具数...",
+    "unknown": "工具数未知",
+    "view_aria": "查看 {{name}} 的工具（{{count}} 个）",
+    "dialog_title": "{{name}} 的工具",
+    "dialog_description": "此 MCP 服务器当前暴露的工具。",
+    "search_placeholder": "搜索工具",
+    "refresh": "刷新",
+    "retry": "重试",
+    "load_failed": "无法获取此服务器的工具列表。",
+    "empty": "此服务器没有暴露任何工具。",
+    "no_match": "没有匹配的工具。"
+  },
   "page": {
     "title": "设置",
     "workspace_fallback": "工作区",
