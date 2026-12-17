@@ -267,8 +267,8 @@ export function FeedbackDetailSheet({
               </nav>
             </DialogHeader>
 
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+              <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4">
                 {tab === "detail" ? (
                   <section aria-label="描述">
                     {editing ? (
