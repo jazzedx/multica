@@ -161,7 +161,12 @@ export function FeedbackDetailSheet({
       onOpenChange={(next) => !next && onClose()}
       disablePointerDismissal
     >
-      <DialogContent className="flex max-h-[min(92vh,54rem)] flex-col gap-0 p-0 sm:max-w-4xl">
+      {/* The sheet draws its own close button in the header, so the dialog's
+          built-in one is turned off — otherwise two X's stack at the corner. */}
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[min(92vh,54rem)] flex-col gap-0 p-0 sm:max-w-4xl"
+      >
         {detailQuery.isLoading || !detail ? (
           <div className="p-6 text-caption text-muted-foreground">加载中…</div>
         ) : (
