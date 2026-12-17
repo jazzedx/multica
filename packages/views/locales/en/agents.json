@@ -1,4 +1,13 @@
 {
+  "definition": {
+    "share": "Share definition only",
+    "stop": "Stop sharing and make private",
+    "help": "Members use their own runtimes. Your description, instructions and skills stay in sync.",
+    "choose": "Choose your runtime to use this agent privately. Future edits by the author apply to your tasks.",
+    "open": "Open my agent",
+    "source": "View shared definition",
+    "revoked": "Sharing unavailable. Check access with the owner."
+  },
   "page": {
     "title": "Agents",
     "new_agent": "New agent",

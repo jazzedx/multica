@@ -55,8 +55,11 @@ type AgentConversationStarter struct {
 }
 
 type AgentResponse struct {
-	ID          string `json:"id"`
-	WorkspaceID string `json:"workspace_id"`
+	ShareDefinition       bool    `json:"share_definition"`
+	DefinitionSourceID    *string `json:"definition_source_id,omitempty"`
+	DefinitionUnavailable bool    `json:"definition_unavailable,omitempty"`
+	ID                    string  `json:"id"`
+	WorkspaceID           string  `json:"workspace_id"`
 	// RuntimeID is the empty string when the agent is unbound — it kept its
 	// configuration and history when its runtime was deleted, and needs a new
 	// runtime before it can run again (MUL-5559). The wire type stays a string
@@ -209,6 +212,8 @@ func (h *Handler) agentToResponse(a db.Agent) AgentResponse {
 	return AgentResponse{
 		ID:                       uuidToString(a.ID),
 		WorkspaceID:              uuidToString(a.WorkspaceID),
+		ShareDefinition:          a.ShareDefinition,
+		DefinitionSourceID:       uuidToPtr(a.DefinitionSourceID),
 		RuntimeID:                uuidToString(a.RuntimeID),
 		RuntimeBound:             a.RuntimeID.Valid,
 		Name:                     a.Name,
@@ -1370,6 +1375,26 @@ func (h *Handler) ListAgents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load agent invocation targets")
 		return
 	}
+	// Reuse the workspace snapshot for linked agents. Check membership once
+	// even when an administrator can see many personal agents.
+	sources := make(map[pgtype.UUID]*db.Agent)
+	for i := range agents {
+		a := &agents[i]
+		if a.ShareDefinition && !a.ArchivedAt.Valid && !a.DefinitionSourceID.Valid && a.PermissionMode == "public_to" {
+			sources[a.ID] = a
+		}
+	}
+	active := make(map[pgtype.UUID]bool)
+	if len(sources) > 0 {
+		members, err := h.Queries.ListMembers(r.Context(), parseUUID(workspaceID))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load definition access")
+			return
+		}
+		for _, m := range members {
+			active[m.UserID] = !projectaccess.IsGuestRole(m.Role)
+		}
+	}
 	visible := make([]AgentResponse, 0, len(agents))
 	for _, a := range agents {
 		targets := targetsByAgent[uuidToString(a.ID)]
@@ -1386,7 +1411,17 @@ func (h *Handler) ListAgents(w http.ResponseWriter, r *http.Request) {
 			resp.RuntimeAvailability = availability
 		}
 		applyInvocationTargetsToResponse(&resp, targets)
-		if skills, ok := skillMap[resp.ID]; ok {
+		skillsID := resp.ID
+		if a.DefinitionSourceID.Valid {
+			source := sources[a.DefinitionSourceID]
+			if source != nil && source.OwnerID != a.OwnerID && active[a.OwnerID] && memberHitsInvocationTargets(targetsByAgent[uuidToString(source.ID)], uuidToString(a.OwnerID)) {
+				resp.Instructions, resp.Description = source.Instructions, source.Description
+				skillsID = uuidToString(source.ID)
+			} else {
+				resp.DefinitionUnavailable = true
+			}
+		}
+		if skills, ok := skillMap[skillsID]; ok && !resp.DefinitionUnavailable {
 			resp.Skills = skills
 		}
 		// Agent actors NEVER see mcp_config secrets, even when their host's
@@ -1512,6 +1547,7 @@ func (h *Handler) redactAgentMutationResponse(r *http.Request, agent db.Agent, a
 }
 
 type CreateAgentRequest struct {
+	DefinitionSourceID   string                     `json:"definition_source_id"`
 	Name                 string                     `json:"name"`
 	Description          string                     `json:"description"`
 	Instructions         string                     `json:"instructions"`
@@ -1856,7 +1892,23 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var sourceID pgtype.UUID
+	if req.DefinitionSourceID != "" {
+		sourceID, ok = parseUUIDOrBadRequest(w, req.DefinitionSourceID, "definition_source_id")
+		if !ok {
+			return
+		}
+		if perm.mode != "private" || req.Instructions != "" || req.Description != "" || isMachineCredentialActor(r) {
+			writeError(w, http.StatusBadRequest, "create a private personal agent without local instructions or description")
+			return
+		}
+		if _, ok := h.sharedDefinition(r.Context(), db.Agent{WorkspaceID: wsUUID, OwnerID: parseUUID(ownerID), DefinitionSourceID: sourceID}); !ok {
+			writeError(w, http.StatusForbidden, "shared definition is unavailable")
+			return
+		}
+	}
 	created, err := qtx.CreateAgent(r.Context(), db.CreateAgentParams{
+		DefinitionSourceID:       sourceID,
 		WorkspaceID:              wsUUID,
 		Name:                     req.Name,
 		Description:              req.Description,
@@ -1951,6 +2003,7 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 }
 
 type UpdateAgentRequest struct {
+	ShareDefinition      *bool                       `json:"share_definition"`
 	Name                 *string                     `json:"name"`
 	Description          *string                     `json:"description"`
 	Instructions         *string                     `json:"instructions"`
@@ -2242,6 +2295,17 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	params := db.UpdateAgentParams{
 		ID: existing.ID,
 	}
+	if req.ShareDefinition != nil {
+		if isMachineCredentialActor(r) || requestUserID(r) != uuidToString(existing.OwnerID) || existing.DefinitionSourceID.Valid || existing.SystemKey.Valid {
+			writeError(w, http.StatusForbidden, "only the owner of an original agent can share its definition")
+			return
+		}
+		params.ShareDefinition = pgtype.Bool{Bool: *req.ShareDefinition, Valid: true}
+	}
+	if existing.DefinitionSourceID.Valid && (req.Description != nil || req.Instructions != nil) {
+		writeError(w, http.StatusBadRequest, "edit the description and instructions on the original agent")
+		return
+	}
 	if req.ToolDetailsVisibility != nil {
 		if !validToolDetailsVisibility(*req.ToolDetailsVisibility) {
 			writeError(w, http.StatusBadRequest, `tool_details_visibility must be "everyone" or "restricted"`)
@@ -2495,6 +2559,10 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 			}
 			resolvedPerm = perm
 			replacePermissionTargets = true
+			if existing.DefinitionSourceID.Valid && perm.mode != "private" {
+				writeError(w, http.StatusBadRequest, "personal agents must remain private")
+				return
+			}
 			params.PermissionMode = pgtype.Text{String: perm.mode, Valid: true}
 			params.Visibility = pgtype.Text{String: perm.legacyVisibility(), Valid: true}
 			if agentPermissionNeedsCurrentTargets(perm) {
@@ -2902,6 +2970,19 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 // handlers that don't refresh it would otherwise serve a misleading
 // empty array on every successful response (#3459).
 func (h *Handler) attachAgentSkills(ctx context.Context, resp *AgentResponse, agentID pgtype.UUID) error {
+	if resp.DefinitionSourceID != nil {
+		personal, err := h.Queries.GetAgent(ctx, agentID)
+		if err != nil {
+			return err
+		}
+		source, ok := h.sharedDefinition(ctx, personal)
+		if !ok {
+			resp.DefinitionUnavailable = true
+			return nil
+		}
+		resp.Description, resp.Instructions = source.Description, source.Instructions
+		agentID = source.ID
+	}
 	skills, err := h.Queries.ListAgentSkillSummaries(ctx, agentID)
 	if err != nil {
 		return err

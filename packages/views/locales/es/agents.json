@@ -1,4 +1,13 @@
 {
+  "definition": {
+    "share": "Compartir solo la definición",
+    "stop": "Dejar de compartir y hacer privado",
+    "help": "Cada miembro usa su entorno. Se sincronizan descripción, instrucciones y habilidades.",
+    "choose": "Elige tu entorno privado. Los cambios del autor se aplicarán a tus tareas.",
+    "open": "Abrir mi agente",
+    "source": "Ver definición compartida",
+    "revoked": "Consulta el acceso con el propietario."
+  },
   "page": {
     "title": "Agentes",
     "new_agent": "Nuevo agente",

@@ -256,7 +256,7 @@ export function AgentDetailInspector({
                     value={description}
                     onChange={(event) => descriptionField.edit(event.target.value)}
                     onBlur={profileAutoSave.flush}
-                    disabled={!canEdit}
+                    disabled={!canEdit || !!agent.definition_source_id}
                     rows={5}
                     // No maxLength: it counts UTF-16 units and would disagree
                     // with the counter on emoji. Past the limit the counter

@@ -85,6 +85,10 @@ export function canAssignAgentToIssue(
   // Guests never run agents, not even one they owned as a member.
   if (ctx.role === "guest") return guestDenied("Guests can't assign work to agents.");
 
+  if (agent.definition_unavailable || (agent.share_definition && agent.owner_id !== ctx.userId)) {
+    return deny("private_visibility", "Open the agent to check sharing and select your own runtime.");
+  }
+
   // The owner may always invoke their own agent, regardless of mode.
   if (agent.owner_id !== null && agent.owner_id === ctx.userId) {
     return ALLOW;

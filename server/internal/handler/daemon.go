@@ -3386,6 +3386,17 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			"error_runtime_access_denied", http.StatusForbidden, "private runtime does not permit task agent",
 		)
 	}
+	definitionID := agent.ID
+	if agent.ShareDefinition || agent.DefinitionSourceID.Valid {
+		source, allowed := h.sharedDefinition(r.Context(), agent)
+		if !allowed || !task.OriginatorUserID.Valid || task.OriginatorUserID != agent.OwnerID {
+			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.failClaimedTaskBeforeLaunch(r.Context(), task,
+				"Shared definition unavailable. Check access and select your own runtime.", taskfailure.ReasonRuntimeAccessDenied,
+				"error_definition_access", http.StatusForbidden, "shared definition unavailable")
+		}
+		agent.Description, agent.Instructions = source.Description, source.Instructions
+		definitionID = source.ID
+	}
 	useSkillRefs := requestHasClientCapability(r, protocol.DaemonCapabilitySkillBundlesV1)
 	// A daemon older than the multica-platform merge assembles a brief that
 	// still names the built-ins this server stopped shipping. It cannot be
@@ -3554,14 +3565,14 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		resp.Agent.Instructions = service.ComposeMikaInstructions(agent.Name, agent.Instructions)
 	}
 	if useSkillRefs {
-		_, skillRefs, err := h.TaskService.LoadAgentSkillBundles(r.Context(), task.AgentID, agent.SystemKey.String, legacySkillRedirects)
+		_, skillRefs, err := h.TaskService.LoadAgentSkillBundles(r.Context(), definitionID, agent.SystemKey.String, legacySkillRedirects)
 		if err != nil {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.rejectClaimSkillLoad(task, err)
 		}
 		agentSkillCount = len(skillRefs)
 		resp.Agent.SkillRefs = skillRefs
 	} else {
-		skills, err := h.TaskService.LoadAgentSkills(r.Context(), task.AgentID)
+		skills, err := h.TaskService.LoadAgentSkills(r.Context(), definitionID)
 		if err != nil {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.rejectClaimSkillLoad(task, err)
 		}
@@ -5114,7 +5125,17 @@ func (h *Handler) ResolveTaskSkillBundles(w http.ResponseWriter, r *http.Request
 	// so serving these out of the agent's full bundle set meant reading and
 	// hashing every skill the agent has, once per request, to return one of
 	// them — quadratic in skill count across a cold dispatch.
-	allowed, err := h.TaskService.LoadRequestedAgentSkillBundles(r.Context(), task.AgentID, wanted)
+	personal, err := h.Queries.GetAgent(r.Context(), task.AgentID)
+	if err != nil || personal.RuntimeID != task.RuntimeID {
+		writeError(w, http.StatusForbidden, "agent unavailable")
+		return
+	}
+	source, ok := h.sharedDefinition(r.Context(), personal)
+	if !ok {
+		writeError(w, http.StatusForbidden, "shared definition unavailable")
+		return
+	}
+	allowed, err := h.TaskService.LoadRequestedAgentSkillBundles(r.Context(), source.ID, wanted)
 	if err != nil {
 		// 5xx, not a partial answer: the daemon's resolve retry can recover a
 		// transient read, and a bundle assembled from a failed read would pass

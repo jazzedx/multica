@@ -788,3 +788,57 @@ func TestShouldEnqueueOnComment_PrivateAgentGate(t *testing.T) {
 		})
 	}
 }
+
+func TestSharedDefinitionIsolation(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	originalRuntime, owner, member := runtimeVisibilityFixture(t)
+	personalRuntime := dbfx.Runtime(t, "personal", testutil.Cols{"owner_id": member, "visibility": "private"})
+	original := dbfx.Agent(t, "source", originalRuntime, testutil.Cols{"owner_id": owner, "permission_mode": "public_to", "visibility": "workspace", "instructions": "original"})
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": original, "target_type": "workspace", "target_id": testWorkspaceID})
+	update := func(id, user string, fields map[string]any, status int) {
+		testutil.Call(t, testHandler.UpdateAgent, withURLParam(newRequestAs(user, "PATCH", "/api/agents/"+id, fields), "id", id)).Want(status)
+	}
+	create := func(rt string, status int) AgentResponse {
+		var result AgentResponse
+		res := testutil.Call(t, testHandler.CreateAgent, newRequestAs(member, "POST", "/api/agents", map[string]string{"name": "personal", "runtime_id": rt, "definition_source_id": original})).Want(status)
+		if status == http.StatusCreated {
+			res.JSON(&result)
+			t.Cleanup(func() { testPool.Exec(context.Background(), "DELETE FROM agent WHERE id=$1", result.ID) })
+		}
+		return result
+	}
+	create(personalRuntime, 403)
+	update(original, owner, map[string]any{"share_definition": true}, 200)
+	create(originalRuntime, 403)
+	personal := create(personalRuntime, 201)
+	if personal.Instructions != "original" || personal.RuntimeID != personalRuntime || personal.PermissionMode != "private" {
+		t.Fatal("personal agent did not inherit instructions with independent runtime")
+	}
+	update(personal.ID, member, map[string]any{"instructions": "local"}, 400)
+	update(personal.ID, member, map[string]any{"visibility": "workspace"}, 400)
+	update(original, owner, map[string]any{"instructions": "changed", "description": "role"}, 200)
+	if _, err := testPool.Exec(t.Context(), "UPDATE agent_runtime SET status='offline' WHERE id=$1", originalRuntime); err != nil {
+		t.Fatal(err)
+	}
+	var got AgentResponse
+	testutil.Call(t, testHandler.GetAgent, withURLParam(newRequestAs(member, "GET", "/api/agents/"+personal.ID, nil), "id", personal.ID)).Want(200).JSON(&got)
+	if got.Instructions != "changed" || got.Description != "role" || got.RuntimeID != personalRuntime {
+		t.Fatal("definition update lost or runtime changed")
+	}
+	canRun := func(id, user string) bool {
+		a, err := testHandler.Queries.GetAgent(t.Context(), parseUUID(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return testHandler.canInvokeAgent(t.Context(), a, "member", user, "", testWorkspaceID)
+	}
+	if canRun(original, member) || canRun(personal.ID, owner) || !canRun(personal.ID, member) || !canRun(original, owner) {
+		t.Fatal("run isolation failed")
+	}
+	update(original, owner, map[string]any{"share_definition": false}, 200)
+	if canRun(personal.ID, member) {
+		t.Fatal("revoked grant still runs")
+	}
+}

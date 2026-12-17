@@ -647,6 +647,9 @@ export interface MikaBootstrapResponse extends Agent {
 }
 
 export interface Agent {
+  share_definition?: boolean;
+  definition_source_id?: string;
+  definition_unavailable?: boolean;
   id: string;
   workspace_id: string;
   /**
@@ -832,6 +835,7 @@ export interface AgentSkillSummary {
 }
 
 export interface CreateAgentRequest {
+  definition_source_id?: string;
   name: string;
   description?: string;
   instructions?: string;
@@ -932,6 +936,7 @@ export interface AgentBuilderRuntimeSwitch {
 }
 
 export interface UpdateAgentRequest {
+  share_definition?: boolean;
   name?: string;
   description?: string;
   instructions?: string;

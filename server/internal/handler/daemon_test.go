@@ -5211,3 +5211,48 @@ func TestDaemonRegister_ProfileUsesStoredRuntimeIdentity(t *testing.T) {
 		t.Fatalf("provider = %q, want stored omp identity", provider)
 	}
 }
+
+func TestSharedDefinitionClaim(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	ctx := t.Context()
+	rt := createClaimReclaimRuntime(t, ctx, "personal runtime")
+	personal, issue := createClaimReclaimAgentAndIssue(t, ctx, rt, "personal agent")
+	sourceRT, owner, _ := runtimeVisibilityFixture(t)
+	source := dbfx.Agent(t, "definition", sourceRT, testutil.Cols{
+		"permission_mode": "public_to", "visibility": "workspace", "owner_id": owner, "share_definition": true,
+		"instructions": "new instructions", "mcp_config": testutil.Raw(`'{"mcpServers":{"private":{"url":"https://private.example"}}}'::jsonb`),
+	})
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": source, "target_type": "workspace", "target_id": testWorkspaceID})
+	dbfx.Exec(t, "UPDATE agent_runtime SET status='offline' WHERE id=$1", sourceRT)
+	dbfx.Exec(t, "UPDATE agent SET definition_source_id=$1,owner_id=$2 WHERE id=$3", source, testUserID, personal)
+	skill := dbfx.Insert(t, "skill", testutil.Cols{"workspace_id": testWorkspaceID, "name": "shared-review", "description": "Review", "content": "review changes", "created_by": owner})
+	dbfx.Exec(t, "INSERT INTO agent_skill(agent_id,skill_id) VALUES ($1,$2)", source, skill)
+	t.Cleanup(func() { testPool.Exec(context.Background(), "DELETE FROM agent_skill WHERE skill_id=$1", skill) })
+	task := dbfx.Task(t, personal, testutil.Cols{"runtime_id": rt, "issue_id": issue, "originator_user_id": testUserID, "accountable_user_id": testUserID})
+	req := withURLParam(newOwnerDaemonRequest("POST", "/api/daemon/runtimes/"+rt+"/tasks/claim", nil), "runtimeId", rt)
+	req.Header.Set("X-Client-Capabilities", protocol.DaemonCapabilitySkillBundlesV1)
+	var response struct {
+		Task *AgentTaskResponse `json:"task"`
+	}
+	testutil.Call(t, testHandler.ClaimTaskByRuntime, req).Want(200).JSON(&response)
+	if response.Task == nil || response.Task.Agent == nil || response.Task.Agent.Instructions != "new instructions" || len(response.Task.Agent.McpConfig) != 0 {
+		t.Fatal("expected current instructions without source credentials")
+	}
+	for _, ref := range response.Task.Agent.SkillRefs {
+		if ref.ID != skill {
+			continue
+		}
+		resolve := func(status int) {
+			body := resolveSkillBundlesRequest{Skills: []resolveSkillBundleRef{{ID: ref.ID, Source: ref.Source, Hash: ref.Hash}}}
+			r := withURLParams(newOwnerDaemonRequest("POST", "/api/daemon/runtimes/"+rt+"/tasks/"+task+"/skill-bundles/resolve", body), "runtimeId", rt, "taskId", task)
+			testutil.Call(t, testHandler.ResolveTaskSkillBundles, r).Want(status)
+		}
+		resolve(200)
+		dbfx.Exec(t, "UPDATE agent SET share_definition=false WHERE id=$1", source)
+		resolve(403)
+		return
+	}
+	t.Fatal("shared skill not delivered")
+}

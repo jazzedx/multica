@@ -81,6 +81,16 @@ func (h *Handler) invokeAgentDecision(ctx context.Context, agent db.Agent, actor
 		effectiveUser = originatorUserID
 	}
 
+	if agent.ShareDefinition && (effectiveUser == "" || uuidToString(agent.OwnerID) != effectiveUser) {
+		return false
+	}
+	if agent.DefinitionSourceID.Valid {
+		if effectiveUser == "" || effectiveUser != uuidToString(agent.OwnerID) {
+			return false
+		}
+		_, ok := h.sharedDefinition(ctx, agent)
+		return ok
+	}
 	isWorkspaceMember := false
 	if effectiveUser != "" {
 		m, err := h.getWorkspaceMember(ctx, effectiveUser, workspaceID)
@@ -479,4 +489,21 @@ func (h *Handler) canEnqueueSquadLeader(ctx context.Context, leaderID pgtype.UUI
 		return false
 	}
 	return h.canInvokeAgent(ctx, agent, actorType, actorID, originatorUserID, workspaceID)
+}
+
+// sharedDefinition rechecks the source grants on each use. Only the description,
+// instructions and skill IDs may cross the boundary between these two agents.
+func (h *Handler) sharedDefinition(ctx context.Context, personal db.Agent) (db.Agent, bool) {
+	if !personal.DefinitionSourceID.Valid {
+		return personal, true
+	}
+	source, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: personal.DefinitionSourceID, WorkspaceID: personal.WorkspaceID})
+	if err != nil || !source.ShareDefinition || source.ArchivedAt.Valid || source.DefinitionSourceID.Valid || !personal.OwnerID.Valid || source.OwnerID == personal.OwnerID || source.PermissionMode != "public_to" {
+		return db.Agent{}, false
+	}
+	// Evaluate the existing allow-list for reading the definition only.
+	grant := source
+	grant.ShareDefinition = false
+	user := uuidToString(personal.OwnerID)
+	return source, h.invokeAgentDecision(ctx, grant, "member", user, "", uuidToString(source.WorkspaceID))
 }

@@ -41,7 +41,8 @@ import {
   memberListOptions,
   workspaceKeys,
 } from "@multica/core/workspace/queries";
-import { runtimeListOptions } from "@multica/core/runtimes";
+import { RuntimePicker } from "./inspector/runtime-picker";
+import { isRuntimeUsableForUser, runtimeListOptions } from "@multica/core/runtimes";
 import { AGENT_ACCESS_COMPOSIO_OWNER_ONLY_CODE } from "@multica/core/runtimes/management";
 import { useAgentPermissions } from "@multica/core/permissions";
 import { Button } from "@multica/ui/components/ui/button";
@@ -128,6 +129,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
   const navigation = useNavigation();
   const qc = useQueryClient();
   const paidFeatureError = usePaidFeatureErrorMessage();
+  const [binding, setBinding] = useState(false);
   const currentUser = useAuthStore((s) => s.user);
   const composioAppsEnabled = useFeatureEnabled(COMPOSIO_MCP_APPS_FLAG, false);
 
@@ -453,6 +455,26 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
     ? members.find((m) => m.user_id === agent.owner_id) ?? null
     : null;
   const currentUserId = currentUser?.id ?? null;
+  const personal = agents.find((item) => item.definition_source_id === agent.id && item.owner_id === currentUserId && !item.archived_at);
+  const bindDefinition = async (runtimeId: string) => {
+    if (!agent || !currentUserId || binding || !runtimeId) return;
+    setBinding(true);
+    try {
+      const created = await api.createAgent({
+        name: `${agent.name} · ${currentUser?.name || currentUserId.slice(0, 8)}`,
+        runtime_id: runtimeId,
+        permission_mode: "private",
+        definition_source_id: agent.id,
+      });
+      cacheAgentResponse(qc, wsId, created);
+      void qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
+      navigation.push(paths.agentDetail(created.id));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t(($) => $.detail.update_failed_toast));
+    } finally {
+      setBinding(false);
+    }
+  };
   const runningCount = presence?.runningCount ?? 0;
   const queuedCount = presence?.queuedCount ?? 0;
   const hasActiveWork = runningCount + queuedCount > 0;
@@ -700,6 +722,42 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
                 ) : null
               }
             />
+            {!isArchived && currentUserId && !agent.system_key && (
+              agent.definition_source_id ? (
+                <p className="text-body text-muted-foreground">
+                  {agent.definition_unavailable ? t(($) => $.definition.revoked) : (
+                    <AppLink className="underline" href={paths.agentDetail(agent.definition_source_id)}>
+                      {t(($) => $.definition.source)}
+                    </AppLink>
+                  )}
+                  {!agent.runtime_id && t(($) => $.definition.choose)}
+                </p>
+              ) : agent.owner_id === currentUserId ? (
+                <div className="space-y-2">
+                  <p className="text-body text-muted-foreground">{t(($) => $.definition.help)}</p>
+                  <Button variant="outline" size="sm" onClick={() => {
+                    void handleUpdate(agent.id, agent.share_definition
+                      ? { share_definition: false, permission_mode: "private", invocation_targets: [] }
+                      : { share_definition: true }).catch(() => {});
+                  }}>
+                    {agent.share_definition ? t(($) => $.definition.stop) : t(($) => $.definition.share)}
+                  </Button>
+                </div>
+              ) : agent.share_definition ? (
+                personal ? (
+                  <Button variant="outline" size="sm" onClick={() => navigation.push(paths.agentDetail(personal.id))}>
+                    {t(($) => $.definition.open)}
+                  </Button>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="text-body text-muted-foreground">{t(($) => $.definition.choose)}</p>
+                    <RuntimePicker value="" variant="field" currentUserId={currentUserId}
+                      members={members} canEdit={!binding} onChange={bindDefinition}
+                      runtimes={runtimes.filter((item) => isRuntimeUsableForUser(item, currentUserId))} />
+                  </div>
+                )
+              ) : null
+            )}
             <AgentChannelLinks agent={agent} />
             {notices.length > 0 && <div className="space-y-2">{notices}</div>}
           </div>
@@ -715,7 +773,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
 
           <AgentInstructionsSection
             agent={agent}
-            canEdit={canEdit.allowed}
+            canEdit={canEdit.allowed && !agent.definition_source_id}
             onUpdate={handleUpdate}
           />
 
@@ -731,7 +789,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
               )}
               <AgentSkillsSection
                 agent={agent}
-                canEdit={canEdit.allowed}
+                canEdit={canEdit.allowed && !agent.definition_source_id}
                 onManage={() => openAdvanced("skills")}
               />
             </>

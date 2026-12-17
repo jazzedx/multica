@@ -285,7 +285,7 @@ export function AgentAdvancedSettings({
                       agent={agent}
                       members={members}
                       currentUserId={currentUserId}
-                      canEdit={canEdit}
+                      canEdit={canEdit && !agent.definition_source_id}
                       onDirtyChange={setDirty}
                       onUpdate={onUpdate}
                     />
@@ -322,7 +322,7 @@ export function AgentAdvancedSettings({
                       agent={agent}
                       runtime={runtime}
                       currentUserId={currentUserId}
-                      canEdit={canEdit}
+                      canEdit={canEdit && !agent.definition_source_id}
                     />
                   )}
                   {active.id === "mcp_config" && (

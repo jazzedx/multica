@@ -2911,7 +2911,12 @@ func (h *Handler) ListAgentSkills(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	skills, err := h.Queries.ListAgentSkillSummaries(r.Context(), agent.ID)
+	source, ok := h.sharedDefinition(r.Context(), agent)
+	if !ok {
+		writeError(w, http.StatusForbidden, "shared definition unavailable")
+		return
+	}
+	skills, err := h.Queries.ListAgentSkillSummaries(r.Context(), source.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list agent skills")
 		return
@@ -2932,6 +2937,10 @@ func (h *Handler) SetAgentSkills(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	agent, ok := h.loadAgentForUser(w, r, id)
 	if !ok {
+		return
+	}
+	if agent.DefinitionSourceID.Valid {
+		writeError(w, http.StatusForbidden, "edit skills on the original agent")
 		return
 	}
 	if !h.canManageAgent(w, r, agent) {
@@ -2993,6 +3002,10 @@ func (h *Handler) AddAgentSkills(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if agent.DefinitionSourceID.Valid {
+		writeError(w, http.StatusForbidden, "edit skills on the original agent")
+		return
+	}
 	if !h.canManageAgent(w, r, agent) {
 		return
 	}
@@ -3046,6 +3059,10 @@ func (h *Handler) SetAgentSkillEnabled(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if agent.DefinitionSourceID.Valid {
+		writeError(w, http.StatusForbidden, "edit skills on the original agent")
+		return
+	}
 	if !h.canManageAgent(w, r, agent) {
 		return
 	}
@@ -3082,6 +3099,10 @@ func (h *Handler) RemoveAgentSkill(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	agent, ok := h.loadAgentForUser(w, r, id)
 	if !ok {
+		return
+	}
+	if agent.DefinitionSourceID.Valid {
+		writeError(w, http.StatusForbidden, "edit skills on the original agent")
 		return
 	}
 	if !h.canManageAgent(w, r, agent) {
