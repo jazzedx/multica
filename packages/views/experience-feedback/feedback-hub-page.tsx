@@ -43,6 +43,7 @@ export function FeedbackHubPage() {
   const titleQuery = useDebouncedValue(titleSearch.trim(), 250);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailRef, setDetailRef] = useState<string | null>(null);
+  const [detailEditing, setDetailEditing] = useState(false);
   const [workflowRow, setWorkflowRow] = useState<ExperienceFeedbackListItem | null>(null);
   const [pageSize, setPageSize] = useState(10);
 
@@ -74,7 +75,8 @@ export function FeedbackHubPage() {
     setPage(1);
   }, []);
 
-  const openDetail = useCallback((row: ExperienceFeedbackListItem) => {
+  const openDetail = useCallback((row: ExperienceFeedbackListItem, editing = false) => {
+    setDetailEditing(editing);
     setDetailRef(row.display_id);
   }, []);
 
@@ -215,7 +217,7 @@ export function FeedbackHubPage() {
           totalInWorkspace={summary?.all ?? 0}
           onClearBucket={clearBucket}
           onOpenRow={openDetail}
-          onEditRow={openDetail}
+          onEditRow={(row) => openDetail(row, true)}
           onDeleteRow={handleDelete}
           onTransitionStatus={handleTransitionStatus}
           onViewWorkflow={handleViewWorkflow}
@@ -243,7 +245,12 @@ export function FeedbackHubPage() {
       </div>
 
       <FeedbackCreateDialog open={createOpen} onOpenChange={setCreateOpen} workspaceId={wsId} />
-      <FeedbackDetailSheet workspaceId={wsId} refId={detailRef} onClose={() => setDetailRef(null)} />
+      <FeedbackDetailSheet
+        workspaceId={wsId}
+        refId={detailRef}
+        initialEditing={detailEditing}
+        onClose={() => setDetailRef(null)}
+      />
       <FeedbackWorkflowDialog
         row={workflowRow}
         open={!!workflowRow}

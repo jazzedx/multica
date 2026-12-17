@@ -46,10 +46,13 @@ type DetailTab = "detail" | "workflow" | "comments" | "activity";
 export function FeedbackDetailSheet({
   workspaceId,
   refId,
+  initialEditing = false,
   onClose,
 }: {
   workspaceId: string;
   refId: string | null;
+  /** Open straight into edit mode (the list's pencil) once the detail loads. */
+  initialEditing?: boolean;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -71,6 +74,9 @@ export function FeedbackDetailSheet({
   const [draftTitle, setDraftTitle] = useState("");
   const [draftBody, setDraftBody] = useState("");
   const editorKeyRef = useRef(0);
+  // Set while the sheet opens in edit mode; consumed once the detail is loaded
+  // so the drafts can be seeded from it.
+  const editOnLoadRef = useRef(false);
 
   const detail = detailQuery.data;
 
@@ -78,7 +84,8 @@ export function FeedbackDetailSheet({
     setTab("detail");
     setEditing(false);
     setVerifyNote("");
-  }, [refId]);
+    editOnLoadRef.current = open && initialEditing;
+  }, [refId, open, initialEditing]);
 
   const invalidateAll = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: experienceFeedbackKeys.all(workspaceId) });
@@ -138,6 +145,16 @@ export function FeedbackDetailSheet({
     editorKeyRef.current += 1;
     setEditing(true);
   };
+
+  useEffect(() => {
+    if (!editOnLoadRef.current || !detail) return;
+    editOnLoadRef.current = false;
+    if (!detail.permissions.can_edit) return;
+    setDraftTitle(detail.title);
+    setDraftBody(detail.body);
+    editorKeyRef.current += 1;
+    setEditing(true);
+  }, [detail]);
 
   const transitions = detail?.transitions ?? [];
   const showOps = !!detail && transitions.length > 0;
