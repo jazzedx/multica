@@ -7,7 +7,7 @@ import { useReducedMotion } from "@multica/core/appearance";
 import type { GraphEvent } from "../../graph-data";
 import { eventTone, useActivityText } from "./activity-content";
 import { limit } from "./camera";
-import { usePlotSize } from "./plot-frame";
+import { usePlotSize } from "@multica/views/common/plot-frame";
 import {
   clusterTimes,
   portion,

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { summarizeWorkload } from "../workload-model";
+import { summarizeWorkload } from "./workload-model";
 import { measure, ratios, workSegments } from "./workload-series";
 
 const row = {

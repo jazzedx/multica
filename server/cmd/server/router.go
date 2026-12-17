@@ -2149,6 +2149,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// this project's human lead" and a machine credential must not
 					// borrow its owner's lead row to satisfy that.
 					r.Get("/delivery-packages", h.ListDeliveryPackages)
+					// Task-level risk and blocker list for the delivery board.
+					r.Get("/delivery-risks", h.ListDeliveryRisks)
 					r.Get("/experience-feedback", h.ListExperienceFeedback)
 					r.Get("/experience-feedback/summary", h.GetExperienceFeedbackSummary)
 					r.Get("/experience-feedback/types", h.GetExperienceFeedbackTypes)

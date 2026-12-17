@@ -68,8 +68,43 @@ type DashboardWorkloadIssue struct {
 	// StatusCategory folds custom pipeline statuses into the built-in
 	// categories, so the client groups tasks without shipping a status table.
 	StatusCategory string `json:"status_category"`
+	// Priority and its score weight make one task's value visible on the board.
+	Priority       string `json:"priority"`
+	PriorityWeight int64  `json:"priority_weight"`
 	CreatedAt      string `json:"created_at"`
 	UpdatedAt      string `json:"updated_at"`
+}
+
+// DashboardWorkloadDailyPoint is one calendar day of workspace output: what was
+// created, what reached done, what reopened or got blocked, and how much open
+// work remained at the end of the day. It powers the daily dimension and the
+// trend analysis (daily / weekly / monthly buckets are built from these days).
+type DashboardWorkloadDailyPoint struct {
+	Date                   string `json:"date"`
+	Created                int64  `json:"created"`
+	Completed              int64  `json:"completed"`
+	Reopened               int64  `json:"reopened"`
+	Blocked                int64  `json:"blocked"`
+	Remaining              int64  `json:"remaining"`
+	PriorityScoreCreated   int64  `json:"priority_score_created"`
+	PriorityScoreCompleted int64  `json:"priority_score_completed"`
+}
+
+// Priority weights: a task's value grows with how urgent it is. None is not
+// worthless, so it still scores 1 instead of disappearing from the ranking.
+func workloadPriorityWeight(priority string) int64 {
+	switch priority {
+	case "urgent":
+		return 5
+	case "high":
+		return 4
+	case "medium":
+		return 3
+	case "low":
+		return 2
+	default:
+		return 1
+	}
 }
 
 // DashboardWorkloadTrendPoint is one day of a member's open backlog, counted at
@@ -110,15 +145,24 @@ type DashboardWorkloadPerson struct {
 	// One point per day of the window: how many of the member's tasks were
 	// still open at the end of that day.
 	RemainingTrend []DashboardWorkloadTrendPoint `json:"remaining_trend"`
+	// Priority-weighted contribution scores: the sum of task weights for work
+	// created, still done at the cutoff, and completed in the window. This is
+	// the value-based score the board ranks people by, instead of raw counts.
+	PriorityScore          int64 `json:"priority_score"`
+	PriorityScoreDone      int64 `json:"priority_score_done"`
+	PriorityScoreCompleted int64 `json:"priority_score_completed"`
 }
 
 type DashboardWorkloadTotals struct {
 	Members int64 `json:"members"`
 	WorkloadMeasures
-	Commits       int64 `json:"commits"`
-	CodeMerges    int64 `json:"code_merges"`
-	CodeAdditions int64 `json:"code_additions"`
-	CodeDeletions int64 `json:"code_deletions"`
+	Commits                int64 `json:"commits"`
+	CodeMerges             int64 `json:"code_merges"`
+	CodeAdditions          int64 `json:"code_additions"`
+	CodeDeletions          int64 `json:"code_deletions"`
+	PriorityScore          int64 `json:"priority_score"`
+	PriorityScoreDone      int64 `json:"priority_score_done"`
+	PriorityScoreCompleted int64 `json:"priority_score_completed"`
 }
 
 type DashboardWorkloadResponse struct {
@@ -141,6 +185,9 @@ type DashboardWorkloadResponse struct {
 	// complete when a code host was never readable.
 	CodeReposConnected int `json:"code_repos_connected"`
 	CodeReposRead      int `json:"code_repos_read"`
+	// Daily is the workspace's day-by-day series across the window, oldest
+	// first. A failed read leaves it empty rather than failing the board.
+	Daily []DashboardWorkloadDailyPoint `json:"daily"`
 }
 
 // parseWorkloadWindow resolves the window this request asks for. An explicit
@@ -243,6 +290,7 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 	// that cannot list a member's tasks still shows the member.
 	h.attachWorkloadWorkItems(r, &resp, member, since, until, project, hidden)
 	h.attachWorkloadCode(r, &resp, member, since, until)
+	h.attachWorkloadInsights(r, &resp, member, since, until, project, hidden)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -328,7 +376,7 @@ WITH win AS (
     FROM member m JOIN "user" u ON u.id = m.user_id
     WHERE m.workspace_id = $1::uuid AND u.kind = 'human'
 ), visible AS (
-    SELECT i.id, i.number, i.title, i.status, i.created_at, i.updated_at, i.workspace_id,
+    SELECT i.id, i.number, i.title, i.status, i.priority, i.created_at, i.updated_at, i.workspace_id,
            COALESCE(m.user_id, win.missing) AS user_id
     FROM issue i CROSS JOIN win
     LEFT JOIN roster m ON m.user_id = COALESCE(i.requester_user_id,
@@ -342,7 +390,7 @@ WITH win AS (
 ), ranked AS (
     SELECT v.user_id, v.id,
            COALESCE(NULLIF(w.issue_prefix, ''), '') || '-' || v.number::text AS identifier,
-           v.title, v.status,
+           v.title, v.status, v.priority,
            COALESCE(s.category,
                CASE v.status
                    WHEN 'done' THEN 'done'
@@ -364,7 +412,7 @@ WITH win AS (
     WHERE v.created_at >= win.since AND v.created_at < win.until
       AND v.user_id <> win.missing
 )
-SELECT user_id::text, id::text, identifier, title, status, category,
+SELECT user_id::text, id::text, identifier, title, status, priority, category,
        created_at, updated_at
 FROM ranked
 WHERE rn <= $4
@@ -495,12 +543,14 @@ func (h *Handler) listWorkloadRecentIssues(
 			&issue.Identifier,
 			&issue.Title,
 			&issue.Status,
+			&issue.Priority,
 			&issue.StatusCategory,
 			&createdAt,
 			&updatedAt,
 		); err != nil {
 			return nil, err
 		}
+		issue.PriorityWeight = workloadPriorityWeight(issue.Priority)
 		issue.CreatedAt = createdAt.UTC().Format(time.RFC3339)
 		issue.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
 		byUser[userID] = append(byUser[userID], issue)
@@ -611,5 +661,236 @@ func (h *Handler) attachWorkloadCode(
 		t.CodeMerges += code.merges
 		t.CodeAdditions += code.additions
 		t.CodeDeletions += code.deletions
+	}
+}
+
+// workloadPrioritySQL sums priority-weighted contribution scores per member
+// over the window. The attribution (requester first, then a direct human
+// creator) and the completed/done definitions mirror ListDashboardWorkload so
+// the weighted ranking never disagrees with the counts beside it.
+//
+// $1 workspace, $2 window start, $3 window end, $4 project filter,
+// $5 hidden project ids.
+const workloadPrioritySQL = `
+WITH win AS (
+    SELECT $2::timestamptz AS since, $3::timestamptz AS until,
+           '00000000-0000-0000-0000-000000000000'::uuid AS missing
+), roster AS MATERIALIZED (
+    SELECT m.id, m.user_id
+    FROM member m JOIN "user" u ON u.id = m.user_id
+    WHERE m.workspace_id = $1::uuid AND u.kind = 'human'
+), visible AS MATERIALIZED (
+    SELECT i.id, i.status, i.priority, i.created_at,
+           COALESCE(m.user_id, win.missing) AS user_id
+    FROM issue i CROSS JOIN win
+    LEFT JOIN roster m ON m.user_id = COALESCE(i.requester_user_id,
+        CASE WHEN i.creator_type = 'member' THEN i.creator_id END)
+    WHERE i.workspace_id = $1::uuid
+      AND ($4::uuid IS NULL OR i.project_id = $4::uuid)
+      AND ($5::uuid[] IS NULL OR
+           NOT (COALESCE(i.project_id, win.missing) = ANY($5::uuid[])))
+), catalog AS (
+    SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
+), moves AS (
+    SELECT a.issue_id, a.created_at, a.details->>'from' AS old_key, a.details->>'to' AS new_key
+    FROM activity_log a CROSS JOIN win
+    WHERE a.workspace_id = $1::uuid AND a.action = 'status_changed'
+      AND a.created_at >= win.since AND a.created_at < win.until
+), history AS (
+    SELECT e.issue_id,
+        (array_agg(e.old_key ORDER BY e.created_at, e.id)
+            FILTER (WHERE e.created_at >= win.until AND e.old_key <> ''))[1] AS at_cutoff,
+        (array_agg(e.old_key ORDER BY e.created_at, e.id)
+            FILTER (WHERE e.old_key <> ''))[1] AS initial_key,
+        bool_or(e.created_at < win.until AND (e.new_key = 'done' OR new_status.category = 'done')
+          AND NOT COALESCE(e.old_key = 'done' OR old_status.category = 'done', false)) AS completed
+    FROM moves e CROSS JOIN win
+    LEFT JOIN catalog new_status ON new_status.key = e.new_key
+    LEFT JOIN catalog old_status ON old_status.key = e.old_key
+    GROUP BY e.issue_id
+), outcomes AS (
+    SELECT i.user_id,
+           CASE i.priority WHEN 'urgent' THEN 5 WHEN 'high' THEN 4
+                           WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END AS weight,
+           i.created_at >= win.since AS created,
+           COALESCE(s.category, CASE COALESCE(h.at_cutoff, i.status)
+               WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' ELSE 'open' END) AS state,
+           COALESCE(h.completed, false) AS completed,
+           (h.initial_key = 'done' OR initial.category = 'done') AS born_done
+    FROM visible i CROSS JOIN win
+    LEFT JOIN history h ON h.issue_id = i.id
+    LEFT JOIN catalog s ON s.key = COALESCE(h.at_cutoff, i.status)
+    LEFT JOIN catalog initial ON initial.key = h.initial_key
+    WHERE i.user_id <> win.missing
+      AND i.created_at < win.until AND (i.created_at >= win.since OR h.completed)
+)
+SELECT user_id::text,
+       COALESCE(sum(weight) FILTER (WHERE created), 0)::bigint AS score_created,
+       COALESCE(sum(weight) FILTER (WHERE created AND state = 'done'), 0)::bigint AS score_done,
+       COALESCE(sum(weight) FILTER (WHERE completed OR (created AND (born_done OR state = 'done'))), 0)::bigint AS score_completed
+FROM outcomes
+GROUP BY user_id
+`
+
+// workloadDailySQL builds the workspace-wide day-by-day output series in the
+// viewer's zone: created, completed, reopened, newly blocked, weighted scores
+// and the open backlog at the end of each day. It mirrors the workload SQL's
+// status-transition definitions so a day's "completed" matches the roster's
+// issues_completed when summed.
+//
+// $1 workspace, $2 window start, $3 window end, $4 viewer zone,
+// $5 project filter, $6 hidden project ids.
+const workloadDailySQL = `
+WITH win AS (
+    SELECT $2::timestamptz AS since, $3::timestamptz AS until,
+           '00000000-0000-0000-0000-000000000000'::uuid AS missing
+), visible AS MATERIALIZED (
+    SELECT i.id, i.status, i.priority, i.created_at, i.updated_at,
+           COALESCE(i.project_id, win.missing) AS project_id
+    FROM issue i CROSS JOIN win
+    WHERE i.workspace_id = $1::uuid
+      AND ($5::uuid IS NULL OR i.project_id = $5::uuid)
+      AND ($6::uuid[] IS NULL OR
+           NOT (COALESCE(i.project_id, win.missing) = ANY($6::uuid[])))
+), st AS (
+    SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
+), cat AS (
+    SELECT v.id, v.status, v.priority, v.created_at, v.updated_at,
+           COALESCE(s.category,
+               CASE v.status
+                   WHEN 'done' THEN 'done'
+                   WHEN 'cancelled' THEN 'closed'
+                   WHEN 'in_progress' THEN 'started'
+                   WHEN 'in_review' THEN 'started'
+                   WHEN 'blocked' THEN 'started'
+                   ELSE 'unstarted'
+               END) AS category
+    FROM visible v LEFT JOIN st s ON s.key = v.status
+), moves AS (
+    SELECT a.issue_id, a.created_at, a.details->>'from' AS old_key, a.details->>'to' AS new_key
+    FROM activity_log a JOIN visible v ON v.id = a.issue_id CROSS JOIN win
+    WHERE a.workspace_id = $1::uuid AND a.action = 'status_changed'
+      AND a.created_at >= win.since AND a.created_at < win.until
+), events AS (
+    SELECT m.created_at,
+           ((m.new_key = 'done' OR ns.category = 'done')
+             AND NOT COALESCE(m.old_key = 'done' OR os.category = 'done', false)) AS completed,
+           ((m.old_key = 'done' OR os.category = 'done')
+             AND NOT COALESCE(m.new_key = 'done' OR ns.category = 'done', false)) AS reopened,
+           (m.new_key = 'blocked') AS blocked,
+           CASE v.priority WHEN 'urgent' THEN 5 WHEN 'high' THEN 4
+                           WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END AS weight
+    FROM moves m JOIN visible v ON v.id = m.issue_id
+    LEFT JOIN st ns ON ns.key = m.new_key
+    LEFT JOIN st os ON os.key = m.old_key
+), days AS (
+    SELECT day::date AS day
+    FROM generate_series(
+        (($2::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
+        (($3::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
+        interval '1 day'
+    ) AS day
+), created AS (
+    SELECT ((v.created_at AT TIME ZONE $4::text)::date) AS day,
+           count(*)::bigint AS n,
+           sum(CASE v.priority WHEN 'urgent' THEN 5 WHEN 'high' THEN 4
+                               WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END)::bigint AS score
+    FROM visible v CROSS JOIN win
+    WHERE v.created_at >= win.since AND v.created_at < win.until
+    GROUP BY 1
+), completed AS (
+    SELECT ((e.created_at AT TIME ZONE $4::text)::date) AS day,
+           count(*)::bigint AS n, sum(e.weight)::bigint AS score
+    FROM events e WHERE e.completed GROUP BY 1
+), reopened AS (
+    SELECT ((e.created_at AT TIME ZONE $4::text)::date) AS day, count(*)::bigint AS n
+    FROM events e WHERE e.reopened GROUP BY 1
+), blocked AS (
+    SELECT ((e.created_at AT TIME ZONE $4::text)::date) AS day, count(*)::bigint AS n
+    FROM events e WHERE e.blocked GROUP BY 1
+), remaining AS (
+    SELECT d.day, count(*)::bigint AS n
+    FROM days d CROSS JOIN cat c
+    WHERE c.created_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
+      AND NOT (c.category IN ('done', 'closed')
+               AND c.updated_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text))
+    GROUP BY d.day
+)
+SELECT d.day,
+       COALESCE(cr.n, 0)::bigint, COALESCE(cr.score, 0)::bigint,
+       COALESCE(co.n, 0)::bigint, COALESCE(co.score, 0)::bigint,
+       COALESCE(re.n, 0)::bigint, COALESCE(bl.n, 0)::bigint, COALESCE(rm.n, 0)::bigint
+FROM days d
+LEFT JOIN created cr ON cr.day = d.day
+LEFT JOIN completed co ON co.day = d.day
+LEFT JOIN reopened re ON re.day = d.day
+LEFT JOIN blocked bl ON bl.day = d.day
+LEFT JOIN remaining rm ON rm.day = d.day
+ORDER BY d.day
+`
+
+// attachWorkloadInsights adds the priority-weighted scores and the daily
+// series. Both are best effort: a failed read leaves zeros or an empty series
+// instead of failing the roster that already answered.
+func (h *Handler) attachWorkloadInsights(
+	r *http.Request,
+	resp *DashboardWorkloadResponse,
+	member db.Member,
+	since, until time.Time,
+	project pgtype.UUID,
+	hidden projectaccess.Hidden,
+) {
+	resp.Daily = []DashboardWorkloadDailyPoint{}
+	if rows, err := h.DB.Query(r.Context(), workloadPrioritySQL,
+		member.WorkspaceID, since, until, project, hidden.Param()); err != nil {
+		slog.Warn("workload priority scores unavailable", "workspace_id", member.WorkspaceID, "error", err)
+	} else {
+		defer rows.Close()
+		for rows.Next() {
+			var userID string
+			var created, done, completed int64
+			if err := rows.Scan(&userID, &created, &done, &completed); err != nil {
+				slog.Warn("workload priority scores scan failed", "error", err)
+				break
+			}
+			resp.Totals.PriorityScore += created
+			resp.Totals.PriorityScoreDone += done
+			resp.Totals.PriorityScoreCompleted += completed
+			for i := range resp.People {
+				if resp.People[i].UserID == userID {
+					resp.People[i].PriorityScore = created
+					resp.People[i].PriorityScoreDone = done
+					resp.People[i].PriorityScoreCompleted = completed
+					break
+				}
+			}
+		}
+		if err := rows.Err(); err != nil {
+			slog.Warn("workload priority scores read failed", "error", err)
+		}
+	}
+
+	tz := h.resolveViewingTZ(r)
+	dayRows, err := h.DB.Query(r.Context(), workloadDailySQL,
+		member.WorkspaceID, since, until, tz, project, hidden.Param())
+	if err != nil {
+		slog.Warn("workload daily series unavailable", "workspace_id", member.WorkspaceID, "error", err)
+		return
+	}
+	defer dayRows.Close()
+	for dayRows.Next() {
+		var day time.Time
+		var point DashboardWorkloadDailyPoint
+		if err := dayRows.Scan(&day, &point.Created, &point.PriorityScoreCreated,
+			&point.Completed, &point.PriorityScoreCompleted,
+			&point.Reopened, &point.Blocked, &point.Remaining); err != nil {
+			slog.Warn("workload daily series scan failed", "error", err)
+			break
+		}
+		point.Date = day.Format(time.DateOnly)
+		resp.Daily = append(resp.Daily, point)
+	}
+	if err := dayRows.Err(); err != nil {
+		slog.Warn("workload daily series read failed", "error", err)
 	}
 }

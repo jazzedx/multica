@@ -17,7 +17,7 @@ import {
 } from "@multica/ui/icons";
 import { useT } from "@multica/views/i18n";
 import type { GraphEvent } from "../../graph-data";
-import { PlotButton, PlotFrame } from "./plot-frame";
+import { PlotButton, PlotFrame } from "@multica/views/common/plot-frame";
 import { PlotPager, PlotSearch } from "./plot-controls";
 import {
   ActivityMetrics,

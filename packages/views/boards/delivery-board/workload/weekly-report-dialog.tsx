@@ -2,6 +2,8 @@
 
 import { useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { deliveryRisksOptions, deliveryRowsOptions } from "@multica/core/delivery";
+import { useActorName } from "@multica/core/workspace/hooks";
 import type { DashboardWorkloadPerson } from "@multica/core/types";
 import { Download, FileText } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
@@ -14,18 +16,27 @@ import {
   DialogTitle,
 } from "@multica/ui/components/ui/dialog";
 import { Input } from "@multica/ui/components/ui/input";
-import { useLocale, useT } from "@multica/views/i18n";
-import { dashboardWorkloadRangeOptions, type WorkloadScope } from "../queries";
-import { OverviewSelect } from "./overview-select";
+import { useLocale, useT } from "../../../i18n";
+import { dashboardWorkloadRangeOptions, type WorkloadScope } from "./queries";
+import { OverviewSelect } from "../../../common/overview-select";
 import { useCutoff, useWorkloadDetails } from "./workload-details";
 import {
+  bucketDaily,
+  trendChangePoints,
   workloadSnapshot,
   summarizeWorkload,
   reportRange,
   reportWeek,
   type ReportDates,
+  type TrendBucket,
 } from "./workload-model";
-import { buildWeeklyReportHtml, type WeeklyReportLabels } from "./weekly-report";
+import {
+  buildWeeklyReportHtml,
+  type WeeklyReportDelivery,
+  type WeeklyReportLabels,
+  type WeeklyReportTrend,
+} from "./weekly-report";
+import { ruleRisk, toneOf } from "../delivery-model";
 
 interface ReportProps {
   scope: WorkloadScope;
@@ -86,6 +97,9 @@ function ReportBody({
     [fromDate, toDate, scope.timeZone, today],
   );
   const report = useQuery(dashboardWorkloadRangeOptions(scope, range?.from ?? "", range?.to ?? ""));
+  const deliveryQuery = useQuery(deliveryRowsOptions(scope.wsId));
+  const risksQuery = useQuery(deliveryRisksOptions(scope.wsId, today, scope.timeZone));
+  const { getActorName } = useActorName();
   const options = useMemo(
     () => members.filter((row) => row.user_id).sort((a, b) => a.name.localeCompare(b.name)),
     [members],
@@ -102,6 +116,101 @@ function ReportBody({
     [report.data, personId, t],
   );
   const details = useWorkloadDetails(snapshot);
+  const deliveryInput = useMemo<WeeklyReportDelivery | undefined>(() => {
+    if (!deliveryQuery.data) return undefined;
+    const actor = (type: string | null, id: string | null) =>
+      type && id ? getActorName(type, id) : "—";
+    const priorityLabel = (priority: string) =>
+      priority === "urgent" || priority === "high" || priority === "medium" || priority === "low"
+        ? t(($) => $[`wl_priority_${priority}`])
+        : t(($) => $.wl_priority_none);
+    const ctx = { today };
+    const projects = deliveryQuery.data.items.map((row) => {
+      const { project, health, delivery } = row;
+      const reasons = ruleRisk(row, ctx);
+      const tone = toneOf(row);
+      const riskParts: string[] = [];
+      if (tone === "done") riskParts.push(t(($) => $.wl_report_done));
+      if (reasons.includes("overdue")) riskParts.push(t(($) => $.wl_report_overdue));
+      if (health.blocked_issues > 0) riskParts.push(t(($) => $.wl_report_blocked, { count: health.blocked_issues }));
+      if (health.failed_issues > 0) riskParts.push(t(($) => $.wl_report_failed_n, { count: health.failed_issues }));
+      if (!project.progress?.scope) riskParts.push(t(($) => $.wl_report_unplanned));
+      const progress = project.progress?.scope
+        ? `${project.progress.completed}/${project.progress.scope} (${project.progress.percent}%)`
+        : "—";
+      return {
+        title: project.title,
+        owner: actor(project.lead_type, project.lead_id),
+        dueDate: project.due_date ?? "—",
+        progress,
+        risk: riskParts.join(" · ") || delivery?.category_id || "—",
+      };
+    });
+    const risks = (risksQuery.data?.items ?? []).map((item) => ({
+      identifier: item.identifier,
+      title: item.title,
+      project: item.project_title || "—",
+      owner: actor(item.assignee_type, item.assignee_id),
+      dueDate: item.due_date ?? "—",
+      kind: item.kinds
+        .map((kind) =>
+          kind === "blocked"
+            ? t(($) => $.wl_trend_blocked)
+            : kind === "overdue"
+              ? t(($) => $.wl_report_overdue)
+              : t(($) => $.wl_report_due_soon),
+        )
+        .join(" · "),
+      priority: priorityLabel(item.priority),
+    }));
+    return {
+      projects,
+      risks,
+      blocked: risksQuery.data?.items.filter((item) => item.kinds.includes("blocked")).length ?? 0,
+      overdue: risksQuery.data?.items.filter((item) => item.kinds.includes("overdue")).length ?? 0,
+      dueSoon: risksQuery.data?.items.filter((item) => item.kinds.includes("due_soon")).length ?? 0,
+    };
+  }, [deliveryQuery.data, risksQuery.data, today, t, getActorName]);
+  const trendInput = useMemo<WeeklyReportTrend | undefined>(() => {
+    const daily = report.data?.daily ?? [];
+    if (daily.length === 0) return undefined;
+    const buckets = bucketDaily(daily, "week");
+    const metricLabel = (metric: string) =>
+      metric === "created"
+        ? t(($) => $.wl_trend_metric_created)
+        : metric === "completed"
+          ? t(($) => $.wl_trend_metric_completed)
+          : metric === "scoreCompleted"
+            ? t(($) => $.wl_trend_metric_scoreCompleted)
+            : t(($) => $.wl_trend_metric_remaining);
+    const changePoints = trendChangePoints(buckets).map((point) => {
+      const label = `${point.bucket}`;
+      if (point.kind === "status") {
+        return `${label} · ${
+          point.metric === "reopened"
+            ? t(($) => $.wl_report_status_reopened, { count: point.current })
+            : t(($) => $.wl_report_status_blocked, { count: point.current })
+        }`;
+      }
+      return `${label} · ${
+        point.kind === "up"
+          ? t(($) => $.wl_report_change_up, { metric: metricLabel(point.metric), delta: point.delta })
+          : t(($) => $.wl_report_change_down, { metric: metricLabel(point.metric), delta: Math.abs(point.delta) })
+      }`;
+    });
+    return {
+      rows: buckets.map((bucket: TrendBucket) => ({
+        label: `${bucket.from.slice(5)}~${bucket.to.slice(5)}`,
+        created: bucket.created,
+        completed: bucket.completed,
+        reopened: bucket.reopened,
+        blocked: bucket.blocked,
+        remaining: bucket.remaining,
+        scoreCompleted: bucket.scoreCompleted,
+      })),
+      changePoints,
+    };
+  }, [report.data, t]);
   const cutoff = useCutoff(report.data?.to, scope.timeZone);
   const missing = !!personId && !!report.data && snapshot.rows.length !== 1;
   const canExport = !!range && report.isSuccess && !report.isFetching && !missing;
@@ -143,6 +252,32 @@ function ReportBody({
       statusActive: t(($) => $.wl_status_active),
       statusClosed: t(($) => $.wl_status_closed),
       other: t(($) => $.wl_others),
+      deliveryTitle: t(($) => $.wl_report_delivery_title),
+      riskTitle: t(($) => $.wl_report_risk_title),
+      trendTitle: t(($) => $.wl_report_trend_title),
+      noProjects: t(($) => $.wl_report_no_projects),
+      noRisks: t(($) => $.wl_report_no_risks),
+      noChanges: t(($) => $.wl_report_no_changes),
+      project: t(($) => $.wl_report_project),
+      owner: t(($) => $.wl_report_owner),
+      dueDate: t(($) => $.wl_report_due),
+      progress: t(($) => $.wl_report_progress),
+      risk: t(($) => $.wl_report_risk),
+      blocked: t(($) => $.wl_report_blocked),
+      overdue: t(($) => $.wl_report_overdue),
+      dueSoon: t(($) => $.wl_report_due_soon),
+      failed: t(($) => $.wl_report_failed_n),
+      unplanned: t(($) => $.wl_report_unplanned),
+      finished: t(($) => $.wl_report_done),
+      task: t(($) => $.wl_report_task),
+      kind: t(($) => $.wl_report_kind),
+      priority: t(($) => $.wl_report_priority),
+      priorityScore: t(($) => $.wl_report_priority_score),
+      trendCreated: t(($) => $.wl_trend_created),
+      trendCompleted: t(($) => $.wl_trend_completed),
+      trendReopened: t(($) => $.wl_trend_reopened),
+      trendBlocked: t(($) => $.wl_trend_blocked),
+      trendRemaining: t(($) => $.wl_trend_remaining),
     }),
     [t],
   );
@@ -162,6 +297,8 @@ function ReportBody({
         summary: snapshot.summary,
         details,
         labels,
+        delivery: deliveryInput,
+        trend: trendInput,
       });
       saveReport(html, scopeName, dates);
       close();

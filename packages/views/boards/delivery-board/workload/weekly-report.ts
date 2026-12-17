@@ -1,5 +1,5 @@
 import type { WorkloadDetails, CostRow } from "./workload-details";
-import { formatTokenCount } from "./usage-model";
+import { formatTokenCount } from "../../../common/format-token-count";
 import type { WorkloadRow, WorkloadSummary } from "./workload-model";
 
 /**
@@ -53,6 +53,72 @@ export interface WeeklyReportLabels {
   statusClosed: string;
   other: string;
   statusTitle: string;
+  // Delivery board and trend analysis sections.
+  deliveryTitle: string;
+  riskTitle: string;
+  trendTitle: string;
+  noProjects: string;
+  noRisks: string;
+  noChanges: string;
+  project: string;
+  owner: string;
+  dueDate: string;
+  progress: string;
+  risk: string;
+  blocked: string;
+  overdue: string;
+  dueSoon: string;
+  failed: string;
+  unplanned: string;
+  finished: string;
+  task: string;
+  kind: string;
+  priority: string;
+  priorityScore: string;
+  trendCreated: string;
+  trendCompleted: string;
+  trendReopened: string;
+  trendBlocked: string;
+  trendRemaining: string;
+}
+
+export interface WeeklyReportProjectRow {
+  title: string;
+  owner: string;
+  dueDate: string;
+  progress: string;
+  risk: string;
+}
+
+export interface WeeklyReportRiskRow {
+  identifier: string;
+  title: string;
+  project: string;
+  owner: string;
+  dueDate: string;
+  kind: string;
+  priority: string;
+}
+
+export interface WeeklyReportDelivery {
+  projects: WeeklyReportProjectRow[];
+  risks: WeeklyReportRiskRow[];
+  blocked: number;
+  overdue: number;
+  dueSoon: number;
+}
+
+export interface WeeklyReportTrend {
+  rows: Array<{
+    label: string;
+    created: number;
+    completed: number;
+    reopened: number;
+    blocked: number;
+    remaining: number;
+    scoreCompleted: number;
+  }>;
+  changePoints: string[];
 }
 
 export interface WeeklyReportInput {
@@ -68,6 +134,10 @@ export interface WeeklyReportInput {
   rows: readonly WorkloadRow[];
   summary: WorkloadSummary;
   labels: WeeklyReportLabels;
+  /** Delivery board data: projects, risks and their counts. */
+  delivery?: WeeklyReportDelivery;
+  /** Trend analysis buckets (weekly) and their change points. */
+  trend?: WeeklyReportTrend;
 }
 
 const CHART_COLORS = ["#3b6fd8", "#1f8a70", "#c4841d", "#7a56b8", "#c45b78", "#5b7f95"];
@@ -206,11 +276,13 @@ export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
     )
     .join("");
 
+  const scoreVisible = rows.some((row) => (row.priorityScoreCompleted ?? 0) > 0 || (row.priorityScore ?? 0) > 0);
   const tableHead = [
     labels.member,
     labels.created,
     labels.kpiDone,
     labels.done,
+    ...(scoreVisible ? [labels.priorityScore] : []),
     labels.completion,
     labels.comments,
     labels.runs,
@@ -230,6 +302,7 @@ export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
         <td class="num">${number(row.issues_created)}</td>
         <td class="num">${row.issues_completed === undefined ? "—" : number(row.issues_completed)}</td>
         <td class="num">${number(row.issues_done)}</td>
+        ${scoreVisible ? `<td class="num">${number(row.priorityScoreCompleted ?? 0)}</td>` : ""}
         <td class="num">${escapeHtml(percent(row.completion))}</td>
         <td class="num">${number(row.comments)}</td>
         <td class="num">${number(row.runs)}</td>
@@ -254,6 +327,65 @@ export function buildWeeklyReportHtml(input: WeeklyReportInput): string {
     </tr>`).join("");
     return `<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   };
+  const delivery = input.delivery;
+  const riskSection = delivery
+    ? `<section>
+    <h2>${escapeHtml(labels.riskTitle)} <span class="sub">${escapeHtml(labels.blocked.replace("{{count}}", number(delivery.blocked)))} · ${escapeHtml(labels.overdue)} ${number(delivery.overdue)} · ${escapeHtml(labels.dueSoon)} ${number(delivery.dueSoon)}</span></h2>
+    ${delivery.risks.length === 0
+      ? `<p class="muted">${escapeHtml(labels.noRisks)}</p>`
+      : `<div class="scroll"><table>
+          <thead><tr><th>${escapeHtml(labels.task)}</th><th>${escapeHtml(labels.project)}</th><th>${escapeHtml(labels.owner)}</th><th>${escapeHtml(labels.dueDate)}</th><th>${escapeHtml(labels.kind)}</th><th>${escapeHtml(labels.priority)}</th></tr></thead>
+          <tbody>${delivery.risks.map((risk) => `<tr>
+            <td><span class="member-name">${escapeHtml(risk.identifier)}</span> ${escapeHtml(risk.title)}</td>
+            <td>${escapeHtml(risk.project)}</td>
+            <td>${escapeHtml(risk.owner)}</td>
+            <td class="num">${escapeHtml(risk.dueDate)}</td>
+            <td>${escapeHtml(risk.kind)}</td>
+            <td>${escapeHtml(risk.priority)}</td>
+          </tr>`).join("")}</tbody>
+        </table></div>`}
+  </section>`
+    : "";
+  const deliverySection = delivery
+    ? `<section>
+    <h2>${escapeHtml(labels.deliveryTitle)}</h2>
+    ${delivery.projects.length === 0
+      ? `<p class="muted">${escapeHtml(labels.noProjects)}</p>`
+      : `<div class="scroll"><table>
+          <thead><tr><th>${escapeHtml(labels.project)}</th><th>${escapeHtml(labels.owner)}</th><th>${escapeHtml(labels.dueDate)}</th><th>${escapeHtml(labels.progress)}</th><th>${escapeHtml(labels.risk)}</th></tr></thead>
+          <tbody>${delivery.projects.map((project) => `<tr>
+            <td><span class="member-name">${escapeHtml(project.title)}</span></td>
+            <td>${escapeHtml(project.owner)}</td>
+            <td class="num">${escapeHtml(project.dueDate)}</td>
+            <td class="num">${escapeHtml(project.progress)}</td>
+            <td>${escapeHtml(project.risk)}</td>
+          </tr>`).join("")}</tbody>
+        </table></div>`}
+  </section>`
+    : "";
+  const trend = input.trend;
+  const trendSection = trend
+    ? `<section>
+    <h2>${escapeHtml(labels.trendTitle)}</h2>
+    ${trend.rows.length === 0
+      ? `<p class="muted">${escapeHtml(labels.noChanges)}</p>`
+      : `<div class="scroll"><table>
+          <thead><tr><th>${escapeHtml(labels.trendTitle)}</th><th class="num">${escapeHtml(labels.trendCreated)}</th><th class="num">${escapeHtml(labels.trendCompleted)}</th><th class="num">${escapeHtml(labels.trendReopened)}</th><th class="num">${escapeHtml(labels.trendBlocked)}</th><th class="num">${escapeHtml(labels.trendRemaining)}</th><th class="num">${escapeHtml(labels.priorityScore)}</th></tr></thead>
+          <tbody>${trend.rows.map((row) => `<tr>
+            <td>${escapeHtml(row.label)}</td>
+            <td class="num">${number(row.created)}</td>
+            <td class="num">${number(row.completed)}</td>
+            <td class="num">${number(row.reopened)}</td>
+            <td class="num">${number(row.blocked)}</td>
+            <td class="num">${number(row.remaining)}</td>
+            <td class="num">${number(row.scoreCompleted)}</td>
+          </tr>`).join("")}</tbody>
+        </table></div>`}
+    ${trend.changePoints.length === 0
+      ? `<p class="muted">${escapeHtml(labels.noChanges)}</p>`
+      : `<ul class="highlights">${trend.changePoints.map((text) => `<li>${escapeHtml(text)}</li>`).join("")}</ul>`}
+  </section>`
+    : "";
   const generatedLabel = generatedAt.toLocaleString(lang, {
     timeZone: input.timeZone,
     hourCycle: "h23",
@@ -352,10 +484,15 @@ h1,th,.member-name{overflow-wrap:anywhere}
 
   <div class="kpis">${kpiHtml}</div>
 
+  ${riskSection}
+
   <section class="summary">
     <h2>${escapeHtml(labels.highlights)}</h2>
     ${highlights}
   </section>
+
+  ${deliverySection}
+  ${trendSection}
 
   <div class="grid">
     <section style="margin-top:0">

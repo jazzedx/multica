@@ -3,7 +3,7 @@
 import { useId, useMemo, useRef, type PointerEvent } from "react";
 import { area, curveMonotoneX, line } from "d3-shape";
 import { useT } from "@multica/views/i18n";
-import { usePlotSize } from "./plot-frame";
+import { usePlotSize } from "@multica/views/common/plot-frame";
 import { axisCeiling, nextSpan, spanEdges, type Span } from "./usage-series";
 
 export type RangePoint = { date: string; value: number | null; label: string };
