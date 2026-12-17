@@ -50,13 +50,13 @@ export function FeedbackRichEditorField({
         // A column box: the editor takes the height the caller gives and the
         // status line pins to the bottom, so a two-line placeholder on a phone
         // never runs into it.
-        "flex min-h-0 flex-col rounded-input border border-input bg-transparent transition-[border-color,box-shadow] focus-within:border-brand dark:bg-input/30",
+        "flex min-h-0 min-w-0 max-w-full flex-col overflow-hidden rounded-input border border-input bg-transparent transition-[border-color,box-shadow] focus-within:border-brand dark:bg-input/30",
         disabled && "pointer-events-none opacity-60",
         className,
       )}
       aria-disabled={disabled || undefined}
     >
-      <div className="min-h-0 flex-1 px-3 py-2.5">
+      <div className="min-h-0 min-w-0 flex-1 px-3 py-2.5">
         <ContentEditor
           defaultValue={value}
           placeholder={placeholder}
