@@ -461,6 +461,12 @@ async function waitForCatalog() {
   await waitFor(() => expect(document.querySelector('[data-domain="all"]')).toBeTruthy());
 }
 
+function fileWithSize(name: string, size: number, type = "application/pdf") {
+  const file = new File(["x"], name, { type });
+  Object.defineProperty(file, "size", { value: size });
+  return file;
+}
+
 function clickDomain(key: string) {
   fireEvent.click(document.querySelector(`[data-domain="${key}"]`) as HTMLElement);
 }
@@ -547,6 +553,20 @@ describe("ResearchWorkbench material verification and intake", () => {
     await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(2));
     const attachmentSave = mocks.updateDoc.mock.calls[1]![0] as { content: string };
     expect(attachmentSave.content).toContain("- [补充附件.png](https://files/补充附件.png)");
+  });
+
+  it("rejects an oversized material attachment before calling the API", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+
+    const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    fireEvent.change(within(detail).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: { files: [fileWithSize("模板.pdf", 100 * 1024 * 1024 + 1)] },
+    });
+    expect(await within(detail).findByText(`${RESEARCH_COPY.materialUploadFailed}${RESEARCH_COPY.uploadFileTooLarge("模板.pdf")}`)).toBeTruthy();
+    expect(mocks.uploadFile).not.toHaveBeenCalled();
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
   });
 
   it("extracts pending knowledge drafts from a material and cites the material id", async () => {
@@ -877,6 +897,21 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     expect(entries[0]!.id).toBe("BR-002");
     expect(entries[0]!.source).toBe("MAT-002");
     expect(entries[0]!.status).toBe("待确认");
+  });
+
+  it("rejects files over the 100 MB upload limit before calling the API", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: { files: [fileWithSize("模板.pdf", 100 * 1024 * 1024 + 1)] },
+    });
+    expect(within(dropBox).getByText(`${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge("模板.pdf")}`)).toBeTruthy();
+
+    fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+    expect(mocks.uploadFile).not.toHaveBeenCalled();
+    expect(mocks.createDoc).not.toHaveBeenCalled();
   });
 
   it("stages multiple picked or dropped files, removes one, and appends the rest", async () => {

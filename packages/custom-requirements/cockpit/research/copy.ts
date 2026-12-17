@@ -314,4 +314,5 @@ export const RESEARCH_COPY = {
   dropQuestionRequired: "请输入随手记或添加附件。",
   dropFailed: "素材投递失败：",
   dropDone: (id: string) => `已归档 ${id}，画布已刷新。`,
+  uploadFileTooLarge: (name: string) => `文件超过 100 MB 上限（${name}）`,
 } as const;

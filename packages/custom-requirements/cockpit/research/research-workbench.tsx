@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
+import { MAX_FILE_SIZE } from "@multica/core/constants/upload";
 import { docCommentsOptions, useCreateDoc, useUpdateDoc } from "@multica/core/docs";
 import { useCreateIssue } from "@multica/core/issues";
 import { issueWorkflowListOptions, workflowMiddleKeys } from "@multica/core/issue-workflows";
@@ -150,6 +151,10 @@ const CONFLICT_DOMAIN: ResearchDomain = {
 function errorText(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   return String(error);
+}
+
+function oversizedFileName(files: File[]): string | null {
+  return files.find((file) => file.size > MAX_FILE_SIZE)?.name ?? null;
 }
 
 function focusRing() {
@@ -2178,8 +2183,9 @@ function DropBox({
 
   const addFiles = (incoming: File[]) => {
     if (incoming.length === 0) return;
+    const oversized = oversizedFileName(incoming);
     setFiles((current) => [...current, ...incoming]);
-    setError(null);
+    setError(oversized ? `${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}` : null);
     setDone(null);
   };
 
@@ -2192,6 +2198,11 @@ function DropBox({
     if (sending) return;
     if (!note.trim() && files.length === 0) {
       setError(RESEARCH_COPY.dropQuestionRequired);
+      return;
+    }
+    const oversized = oversizedFileName(files);
+    if (oversized) {
+      setError(`${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}`);
       return;
     }
     const materialsFolderId = catalog.tree.folders.materials.id;
@@ -2371,6 +2382,11 @@ function MaterialDetail({
 
   const uploadFiles = async (selectedFiles: File[]) => {
     if (!docId || uploading || selectedFiles.length === 0) return;
+    const oversized = oversizedFileName(selectedFiles);
+    if (oversized) {
+      setUploadError(`${RESEARCH_COPY.materialUploadFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}`);
+      return;
+    }
     setUploading(true);
     setUploadError(null);
     try {
