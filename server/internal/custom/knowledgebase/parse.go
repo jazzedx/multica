@@ -29,6 +29,11 @@ var nonRequirementPrefixes = map[string]bool{
 	"REQ": true, "API": true, "ADR": true, "PRD": true, "UED": true, "DOC": true,
 }
 
+var materialHeaderFields = map[string]bool{
+	"素材类型": true, "来源": true, "来源/提供人": true,
+	"采集时间": true, "关联需求": true, "处理状态": true,
+}
+
 // DocRef is one workspace doc mentioned by a stable id or mention link.
 type DocRef struct {
 	Title string `json:"title,omitempty"`
@@ -536,7 +541,26 @@ func searchableText(content string) string {
 	if text, ok := sectionText(content, "正文"); ok {
 		return text
 	}
-	return strings.TrimSpace(content)
+	// Legacy plain materials without section headings fall back to their
+	// non-metadata body lines. Structured materials (for example header plus
+	// `## 附件` only) have no searchable body.
+	for _, line := range splitLines(content) {
+		if sectionHeadingPattern.MatchString(strings.TrimSpace(line)) {
+			return ""
+		}
+	}
+	var body []string
+	for _, line := range splitLines(content) {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "# ") {
+			continue
+		}
+		if key, _, ok := parseFieldLine(trimmed); ok && materialHeaderFields[key] {
+			continue
+		}
+		body = append(body, line)
+	}
+	return strings.TrimSpace(strings.Join(body, "\n"))
 }
 
 func sectionText(content, title string) (string, bool) {

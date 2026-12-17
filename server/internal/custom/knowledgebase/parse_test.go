@@ -221,8 +221,16 @@ func TestParseMaterialDocAttachmentsAndStructuredKnowledgeFields(t *testing.T) {
 		t.Fatalf("attachments not parsed: %+v", parsedMaterial.Attachments)
 	}
 	untranscribed := strings.Replace(material, "## 可检索文本\n\n正文\n", "", 1)
-	if issues := ParseMaterialDoc("MAT-001 客户访谈", untranscribed).Issues; len(issues) == 0 || !strings.Contains(strings.Join(issues, "|"), "附件尚未转写") {
+	parsedUntranscribed := ParseMaterialDoc("MAT-001 客户访谈", untranscribed)
+	if issues := parsedUntranscribed.Issues; len(issues) == 0 || !strings.Contains(strings.Join(issues, "|"), "附件尚未转写") {
 		t.Fatalf("attachments without transcription must be flagged: %v", issues)
+	}
+	if parsedUntranscribed.SearchableText != "" {
+		t.Fatalf("structured material without searchable section must not expose body text: %q", parsedUntranscribed.SearchableText)
+	}
+	headerOnly := ParseMaterialDoc("MAT-001 客户访谈", "- 素材类型：访谈纪要\n- 来源：客户现场\n- 采集时间：2026-12-01\n- 关联需求：无\n- 处理状态：待处理\n")
+	if headerOnly.SearchableText != "" {
+		t.Fatalf("header-only material must have no searchable text: %q", headerOnly.SearchableText)
 	}
 
 	category, _ := KnowledgeCategoryForDocTitle("业务规则")
