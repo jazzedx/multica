@@ -84,7 +84,10 @@ it("sends each credential in a POST body, bypasses recording and projects the lo
     { current_password: "first passphrase", new_password: "second passphrase" },
   ]);
   for (const [, options] of fetch.mock.calls) {
-    expect(options).toMatchObject({ method: "POST", cache: "no-store", redirect: "error", credentials: "same-origin" });
+    expect(options).toMatchObject({
+      method: "POST", cache: "no-store", redirect: "error", credentials: "same-origin",
+      mode: "same-origin", referrerPolicy: "strict-origin",
+    });
   }
   expect(fetch.mock.calls[2]?.[1].headers).toMatchObject({ "X-CSRF-Token": "example" });
   expect(observer.onStart).not.toHaveBeenCalled();
@@ -171,6 +174,11 @@ it("uses a browser session for member codes and rejects incomplete responses", a
   await client.sendMemberCode("member@example.test");
   await expect(client.verifyMemberCode("member@example.test", "123456")).resolves.toMatchObject({ user: { id: "member" }, mustChangePassword: false });
   await expect(client.verifyMemberCode("member@example.test", "123456")).rejects.toThrow();
-  expect(fetch).toHaveBeenNthCalledWith(2, expect.any(URL), expect.objectContaining({ credentials: "same-origin", redirect: "error" }));
+  for (const [, options] of fetch.mock.calls) {
+    expect(options).toMatchObject({
+      credentials: "same-origin", redirect: "error", mode: "same-origin",
+      referrerPolicy: "strict-origin",
+    });
+  }
   expect(observer.onStart).not.toHaveBeenCalled();
 });

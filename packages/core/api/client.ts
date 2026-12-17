@@ -1872,9 +1872,11 @@ export class ApiClient {
       headers[CSRF_HEADER] = csrf;
     }
     // The generic request path records bodies and can replay a request on CSRF failure.
+    // WebKit sends Origin: null with no-referrer on same-origin POSTs. Keep the
+    // origin required for sign-in without disclosing the page path or query.
     const response = await fetch(new URL(`${this.baseUrl}${path}`, window.location.href), {
       method: "POST", credentials: "same-origin", mode: "same-origin", cache: "no-store",
-      redirect: "error", referrerPolicy: "no-referrer", headers, body: JSON.stringify(body),
+      redirect: "error", referrerPolicy: "strict-origin", headers, body: JSON.stringify(body),
     });
     const noContent = path === "/api/me/password" || path === "/auth/password/activate" || path.startsWith("/auth/password/reset/");
     if (!response.ok || (noContent && response.status !== 204)) {
