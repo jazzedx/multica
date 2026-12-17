@@ -598,6 +598,16 @@ describe("CockpitPage workbench shell", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
+  it("mounts the dev workbench for a selected requirement outside the dev slice", async () => {
+    mocks.requirements = REQUIREMENTS.filter((row) => row.id === "REQ-0241");
+    mocks.search = "?project=p1&req=REQ-0241";
+    renderPage("dev");
+    const dev = await screen.findByRole("region", { name: "研发工作台" });
+    expect(within(dev).getByTestId("dev-workbench")).toBeTruthy();
+    expect(screen.queryByText(COCKPIT_COPY.sliceEmptyTitle)).toBeNull();
+    expect(mocks.devProps?.selected?.id).toBe("REQ-0241");
+  });
+
   it("updates project and requirement selection through the URL", async () => {
     mocks.search = "?project=p1&req=REQ-0241";
     renderPage();

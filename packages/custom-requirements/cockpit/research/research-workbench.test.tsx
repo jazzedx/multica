@@ -174,6 +174,7 @@ function catalogFixture(overrides: Record<string, unknown> = {}) {
       root_folder: { id: "f-root", title: "项目知识库", exists: true },
       project_folder: { id: "f-project", title: "项目一 (p1)", exists: true },
       folders: baseFolders,
+      index_doc: { id: "doc-index", title: "00 项目知识索引", revision: 1 },
     },
     materials: [
       {
@@ -313,6 +314,12 @@ function resetFixtures() {
     title: "待确认问题",
     revision: 1,
     content: "# 待确认问题\n\n### OQ-001 发票规则\n- 标题：发票规则\n- 内容：电子发票待确认\n- 来源：MAT-001\n- 关联需求：无\n- 状态：待确认\n",
+  });
+  mocks.docs.set("doc-index", {
+    id: "doc-index",
+    title: "00 项目知识索引",
+    revision: 1,
+    content: "# 项目知识索引\n",
   });
   for (const id of ["doc-bp", "doc-tm", "doc-rl", "doc-pn"]) {
     mocks.docs.set(id, { id, title: id, revision: 1, content: "# 说明\n" });
@@ -614,6 +621,7 @@ describe("ResearchWorkbench material verification and intake", () => {
       id: `att-${file.name}`,
       filename: file.name,
       url: `https://files/${file.name}`,
+      markdown_url: `/api/attachments/att-${file.name}/download`,
     }));
     renderWorkbench();
     await waitForCatalog();
@@ -633,8 +641,8 @@ describe("ResearchWorkbench material verification and intake", () => {
     await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
     const saved = mocks.updateDoc.mock.calls[0]![0] as { content: string; message?: string };
-    expect(saved.content).toContain("- [补充附件.png](https://files/补充附件.png)");
-    expect(saved.content).toContain("- [复盘录音.m4a](https://files/复盘录音.m4a)");
+    expect(saved.content).toContain("- [补充附件.png](/api/attachments/att-补充附件.png/download)");
+    expect(saved.content).toContain("- [复盘录音.m4a](/api/attachments/att-复盘录音.m4a/download)");
     expect(saved.message).toBe("上传素材附件 补充附件.png、复盘录音.m4a");
   });
 
@@ -769,6 +777,33 @@ describe("ResearchWorkbench structured canvas", () => {
       ),
     ).toBeTruthy();
     expect(mocks.createDoc).not.toHaveBeenCalled();
+  });
+
+  it("creates an open question from the conflict view through the server write endpoint", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    clickDomain("conflict");
+
+    const group = await waitFor(() => {
+      const node = document.querySelector('[data-group="conflict"]');
+      if (!node) throw new Error("conflict group missing");
+      return node as HTMLElement;
+    });
+    fireEvent.click(within(group).getByRole("button", { name: RESEARCH_COPY.addOpenQuestion }));
+    expect((screen.getByLabelText(RESEARCH_COPY.knowledgeIdLabel) as HTMLInputElement).value).toBe("OQ-002");
+    fireEvent.change(screen.getByLabelText(RESEARCH_COPY.entryTitleLabel), { target: { value: "导出格式" } });
+    fireEvent.change(screen.getByLabelText(RESEARCH_COPY.entryContentLabel), { target: { value: "导出格式待确认" } });
+    fireEvent.change(screen.getByLabelText(RESEARCH_COPY.entrySourceLabel), { target: { value: "MAT-001" } });
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.entrySave }));
+
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    const write = mocks.knowledgeWrites[0]!;
+    expect(write.categoryKey).toBe("open_question");
+    expect(write.docId).toBe("doc-oq");
+    expect(write.action).toBe("upsert");
+    expect((write.entry as { id: string; title: string; status: string }).id).toBe("OQ-002");
+    expect((write.entry as { title: string }).title).toBe("导出格式");
+    expect((write.entry as { status: string }).status).toBe("待确认");
   });
 
   it("arbitrates a conflict through the server action without appending to 内容", async () => {
@@ -1108,5 +1143,186 @@ describe("ResearchWorkbench review fixes", () => {
       (await screen.findByRole("checkbox", { name: /MAT-001/ }) as HTMLInputElement).checked,
     ).toBe(true);
     expect((screen.getByRole("checkbox", { name: /BR-001/ }) as HTMLInputElement).checked).toBe(true);
+  });
+});
+
+describe("ResearchWorkbench visibility guardrails", () => {
+  it("keeps every material visible by default and filters pending ones with 待归类", async () => {
+    const fixture = catalogFixture();
+    (fixture.materials as Record<string, unknown>[]).push({
+      doc_id: "doc-mat-2",
+      doc_title: "MAT-002 现场录音",
+      revision: 1,
+      material_id: "MAT-002",
+      name: "现场录音",
+      material_type: "音视频",
+      source: "现场走访",
+      collected_at: "2026-12-02",
+      related_requirements: [],
+      status: "待处理",
+      searchable_text: "待整理录音",
+      issues: [],
+    });
+    mocks.catalog = fixture;
+    mocks.docs.set("doc-mat-2", {
+      id: "doc-mat-2",
+      title: "MAT-002 现场录音",
+      revision: 1,
+      content: "- 素材类型：音视频\n\n## 可检索文本\n\n待整理录音\n",
+    });
+    renderWorkbench();
+    await waitForCatalog();
+
+    expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
+    expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy();
+    expect(document.querySelector('[data-material="MAT-002"]')?.textContent).toContain(
+      RESEARCH_COPY.materialPendingBadge,
+    );
+    expect(document.querySelector('[data-material="MAT-001"]')?.textContent).not.toContain(
+      RESEARCH_COPY.materialPendingBadge,
+    );
+
+    fireEvent.click(document.querySelector('[data-material-filter="pending"]') as HTMLElement);
+    expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy();
+    expect(document.querySelector('[data-material="MAT-001"]')).toBeNull();
+
+    fireEvent.click(document.querySelector('[data-material-filter="all"]') as HTMLElement);
+    expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
+    expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy();
+  });
+
+  it("answers a global research question without a selection and traces it to the index doc", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+
+    const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
+    expect(panel.textContent).toContain(RESEARCH_COPY.copilotGlobalTarget("00 项目知识索引"));
+    const input = within(panel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel) as HTMLTextAreaElement;
+    expect(input.disabled).toBe(false);
+    fireEvent.change(input, { target: { value: "项目里有哪些待确认问题？" } });
+    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.assistantAsk }));
+
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
+        method: "POST",
+        body: JSON.stringify({
+          projectId: "p1",
+          stageId: "research.global",
+          message: "项目里有哪些待确认问题？",
+        }),
+      }),
+    );
+    await waitFor(() => expect(mocks.createDocComment).toHaveBeenCalledTimes(1));
+    const [docId, comment] = mocks.createDocComment.mock.calls[0]! as [
+      string,
+      { content: string; anchorQuote: string },
+    ];
+    expect(docId).toBe("doc-index");
+    expect(comment.anchorQuote).toBe("00 项目知识索引");
+    expect(comment.content).toContain("【调研追问助手】");
+    expect(await within(panel).findByText("客户希望支持导出（MAT-001）。")).toBeTruthy();
+  });
+
+  it("falls back to an existing knowledge doc for global traces when the index doc is absent", async () => {
+    const fixture = catalogFixture();
+    delete (fixture.tree as { index_doc?: unknown }).index_doc;
+    mocks.catalog = fixture;
+    renderWorkbench();
+    await waitForCatalog();
+
+    const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
+    expect(panel.textContent).toContain(RESEARCH_COPY.copilotGlobalTarget("业务流程"));
+    expect(panel.textContent).not.toContain(RESEARCH_COPY.assistantTraceUnavailable);
+
+    fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel), {
+      target: { value: "项目背景是什么？" },
+    });
+    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.assistantAsk }));
+
+    await waitFor(() => expect(mocks.createDocComment).toHaveBeenCalledTimes(1));
+    const [docId] = mocks.createDocComment.mock.calls[0]! as [string, { content: string }];
+    expect(docId).toBe("doc-bp");
+  });
+
+  it("links a focused material to its knowledge entries and back to the entry's evidence", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+
+    const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.evidenceTitle });
+    const linked = await waitFor(() => {
+      const button = panel.querySelector('[data-evidence-entry="BR-001"]');
+      if (!button) throw new Error("linked knowledge button missing");
+      return button as HTMLElement;
+    });
+    fireEvent.click(linked);
+
+    await waitFor(() => expect(panel.textContent).toContain(RESEARCH_COPY.copilotTarget("业务规则")));
+    expect(panel.querySelector('[data-evidence="MAT-001"]')).toBeTruthy();
+    expect(
+      panel.querySelector('[data-evidence-entry="BR-001"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("orders pending entries first and folds long bodies while keeping card identity visible", async () => {
+    const longContent = "超长规则说明需要折叠展示。".repeat(20);
+    const fixture = catalogFixture();
+    const rules = fixture.knowledge.find((category) => category.key === "business_rule")!;
+    rules.entries.push({
+      id: "BR-002",
+      title: "长规则",
+      content: longContent,
+      source: "MAT-001",
+      related_requirements: [],
+      status: "待确认",
+      source_material_ids: ["MAT-001"],
+      line: 5,
+      issues: [],
+    });
+    mocks.catalog = fixture;
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-002"]')).toBeTruthy());
+
+    const group = document.querySelector('[data-group="rule"]') as HTMLElement;
+    const cards = Array.from(group.querySelectorAll("[data-entry]"));
+    expect(cards.map((card) => card.getAttribute("data-entry"))).toEqual(["BR-002", "BR-001"]);
+
+    const card = document.querySelector('[data-entry="BR-002"]') as HTMLElement;
+    expect(card.textContent).toContain("长规则");
+    expect(card.textContent).toContain(RESEARCH_COPY.knowledgePendingBadge);
+    expect(card.textContent).toContain(RESEARCH_COPY.cardEvidenceCount(1));
+    expect(within(card).queryByText(longContent)).toBeNull();
+    const toggle = card.querySelector('[data-body-toggle="BR-002"]') as HTMLElement;
+    expect(toggle).toBeTruthy();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(toggle);
+    expect(within(card).getByText(longContent)).toBeTruthy();
+    expect(
+      card.querySelector('[data-body-toggle="BR-002"]')?.getAttribute("aria-expanded"),
+    ).toBe("true");
+  });
+
+  it("returns to the full canvas after generating drafts so new pending cards stay visible", async () => {
+    mocks.draftsReply = {
+      available: true,
+      entries: [
+        { category: "business_rule", title: "导出规则", content: "客户希望支持导出。", source: "MAT-001" },
+      ],
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    fireEvent.click(document.querySelector('[data-filter="locked"]') as HTMLElement);
+    expect(document.querySelector('[data-filter="locked"]')?.getAttribute("aria-pressed")).toBe("true");
+
+    const detail = await screen.findByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }));
+
+    await waitFor(() =>
+      expect(document.querySelector('[data-filter="all"]')?.getAttribute("aria-pressed")).toBe("true"),
+    );
+    expect(screen.getByText(RESEARCH_COPY.draftSaved(1, "MAT-001"))).toBeTruthy();
   });
 });

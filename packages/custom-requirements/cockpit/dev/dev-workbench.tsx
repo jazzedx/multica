@@ -22,6 +22,7 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import { useOptionalNavigation } from "@multica/views/navigation";
 import { readRootMarkers } from "../../dispatch/markers";
+import { RequirementWorkbench } from "../../collab";
 import {
   devGateProblems,
   devGateTargetStatus,
@@ -96,12 +97,11 @@ export function DevWorkbench({
   omac,
   onSelectRequirement,
   onChanged,
-  onOpenWorkbench,
 }: DevWorkbenchProps) {
   const navigation = useOptionalNavigation();
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
   const properties = useQuery(propertyListOptions(wsId));
-  const [zone, setZone] = useState<DevZone>("overview");
+  const [zone, setZone] = useState<DevZone>(() => (selected ? "collab" : "overview"));
   const [bucket, setBucket] = useState<DeliveryBucket>("ready");
   const [directInputNotice, setDirectInputNotice] = useState<string | null>(null);
 
@@ -173,8 +173,10 @@ export function DevWorkbench({
             onDirectInputNotice={setDirectInputNotice}
             onSelectRequirement={onSelectRequirement}
             onChanged={onChanged}
-            onOpenWorkbench={onOpenWorkbench}
+            onOpenCollab={() => setZone("collab")}
           />
+        ) : zone === "collab" ? (
+          <CollabZone selected={selected} />
         ) : zone === "blueprint" ? (
           <BlueprintZone
             project={project}
@@ -198,6 +200,26 @@ export function DevWorkbench({
           />
         )}
       </section>
+    </div>
+  );
+}
+
+function CollabZone({ selected }: { selected: WorkbenchRequirement | null }) {
+  if (!selected) {
+    return (
+      <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-body text-muted-foreground">
+        {DEV_COPY.collabNoSelected}
+      </div>
+    );
+  }
+  const issueId = selected.issueId ?? selected.id;
+  return (
+    <div
+      aria-label={DEV_COPY.collabTitle}
+      data-collab-requirement={selected.id}
+      className="flex h-[calc(100vh-220px)] min-h-[560px] min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card"
+    >
+      <RequirementWorkbench key={issueId} issueId={issueId} />
     </div>
   );
 }
@@ -356,7 +378,7 @@ function DeliveryZone({
   onDirectInputNotice,
   onSelectRequirement,
   onChanged,
-  onOpenWorkbench,
+  onOpenCollab,
 }: {
   wsId: string;
   projectId: string;
@@ -370,7 +392,7 @@ function DeliveryZone({
   onDirectInputNotice: (notice: string | null) => void;
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
-  onOpenWorkbench: (href: string | undefined) => void;
+  onOpenCollab: () => void;
 }) {
   const groups = useMemo(() => groupDeliveryRequirements(requirements), [requirements]);
   const [formOpen, setFormOpen] = useState(false);
@@ -509,7 +531,7 @@ function DeliveryZone({
           contracts={contracts}
           properties={properties}
           onChanged={onChanged}
-          onOpenWorkbench={onOpenWorkbench}
+          onOpenCollab={onOpenCollab}
         />
       ) : (
         <p className="text-caption text-muted-foreground">{DEV_COPY.noSelectedHint}</p>
@@ -632,14 +654,14 @@ function SelectedRequirementView({
   contracts,
   properties,
   onChanged,
-  onOpenWorkbench,
+  onOpenCollab,
 }: {
   wsId: string;
   requirement: WorkbenchRequirement;
   contracts: readonly ContractRecord[];
   properties: readonly IssueProperty[];
   onChanged: () => void;
-  onOpenWorkbench: (href: string | undefined) => void;
+  onOpenCollab: () => void;
 }) {
   const issueId = requirement.issueId ?? requirement.id;
   const children = useQuery({
@@ -677,18 +699,16 @@ function SelectedRequirementView({
         </div>
       </div>
 
-      {requirement.href && onOpenWorkbench ? (
-        <div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenWorkbench(requirement.href)}
-          >
-            {DEV_COPY.openDelivery}
-          </Button>
-        </div>
-      ) : null}
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onOpenCollab}
+        >
+          {DEV_COPY.openDelivery}
+        </Button>
+      </div>
 
       <section aria-label={DEV_COPY.sourceTraceTitle} className="grid gap-1.5">
         <h4 className="text-label font-semibold">{DEV_COPY.sourceTraceTitle}</h4>

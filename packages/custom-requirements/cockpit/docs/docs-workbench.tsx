@@ -54,12 +54,19 @@ import {
   type StageDocCategory,
 } from "./model";
 import { RequirementAnalysis } from "./requirement-analysis";
+import { SpecStudio } from "./spec-studio";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
 import { useProjectKnowledgeBase } from "./use-knowledge-base";
 
-type DocsZone = "overview" | "analysis" | "stageDocs" | "knowledge";
+type DocsZone = "studio" | "overview" | "analysis" | "stageDocs" | "knowledge";
 
-const DOCS_ZONES: readonly DocsZone[] = ["overview", "analysis", "stageDocs", "knowledge"];
+const DOCS_ZONES: readonly DocsZone[] = [
+  "studio",
+  "overview",
+  "analysis",
+  "stageDocs",
+  "knowledge",
+];
 
 function errorText(error: unknown): string {
   return error instanceof Error && error.message ? error.message : String(error);
@@ -168,7 +175,7 @@ export function DocsWorkbench({
   onOpenWorkbench,
 }: DocsWorkbenchProps) {
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
-  const [zone, setZone] = useState<DocsZone>("overview");
+  const [zone, setZone] = useState<DocsZone>("studio");
   const [stageCategory, setStageCategory] = useState<StageDocCategory | "全部">("全部");
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [knowledgeCategoryKey, setKnowledgeCategoryKey] = useState<string | null>(null);
@@ -251,7 +258,18 @@ export function DocsWorkbench({
         aria-label={DOCS_COPY.zones[zone]}
         className="flex min-h-0 min-w-0 flex-1 flex-col gap-4"
       >
-        {zone === "overview"
+        {zone === "studio"
+          ? knowledgeGate(
+              <SpecStudio
+                wsId={wsId}
+                project={project}
+                catalog={catalog!}
+                selectedRequirementId={selected?.id ?? null}
+                onRefreshCatalog={knowledgeBase.refresh}
+                onChanged={onChanged}
+              />,
+            )
+          : zone === "overview"
           ? knowledgeGate(
               <OverviewZone
                 catalog={catalog!}

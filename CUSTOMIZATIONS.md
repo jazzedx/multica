@@ -785,6 +785,30 @@ docs workbench even when the project has no requirements, because stage docs
 and knowledge are project-level and the supplement form creates the first
 requirement.
 
+### Spec & UED Studio（规格工作室）
+
+`/cockpit/docs` 的默认分区新增「规格工作室」（`cockpit/docs/spec-studio.tsx` +
+`cockpit/docs/studio-model.ts`），原有四 Zone（概览 / 需求分析 / 阶段文档 / 知识引用）
+全部保留。工作台三栏：左栏把 `02 业务知识` 的 BP/BR/TM/RL/PN 条目归并为
+MOD/FLOW/RULE/CONST 只读引用资产（`[+ 引用]` 挂载为 Copilot 上下文）并列出
+`03 阶段文档` 的 PRD/UED/契约文档；中栏在双屏联动 / 纯 PRD / 纯 UED / 覆盖率体检之间切换，
+PRD 按结构化 REQ 块解析字段表、交互规则与验收标准，UED 依据字段控件与 `IF … -> …`
+交互规则做实时校验、必填/数值/长度/文件格式检查、按钮置灰与编号逻辑标注，支持桌面/移动视口与
+离线 HTML 演示包导出；覆盖率视图把上游规则与 REQ 引用矩阵比对并标红未覆盖、未知引用与待确认规则；
+右栏 Copilot 快捷生成 PRD / UED / 状态机 / 覆盖率核验，产物卡片支持应用覆盖中栏、归档至
+`03 阶段文档`、派生验收标准，自由指令走现有项目级 `POST /api/workbench/assistant`（`stageId=docs.spec`）。
+
+- 所有持久化仍走既有 `useCreateDoc` / `useUpdateDoc`、`api.getDoc` 与
+  `GET /api/projects/{id}/knowledge-base/changes`；没有新表、迁移、路由或存储对象。
+- `cockpit/docs/studio-model.ts` 为纯模型（资产归并、结构化 PRD 解析/渲染、UED 校验求值、
+  覆盖率、草稿生成、上游修订同步、HTML 导出），`cockpit/docs/spec-studio.tsx` 为三栏界面；
+  `cockpit/docs/model.ts` 补充结构化知识点字段与变更记录解析，`api.ts`/`use-knowledge-base.ts`
+  增加变更读取与工作室助手调用，`docs-workbench.tsx` 仅把 `studio` 作为默认 zone 挂载。
+- 新增单测：`cockpit/docs/studio-model.test.ts`（17 条纯模型用例）与
+  `cockpit/docs/docs-workbench.test.tsx` 的 Spec & UED Studio 集成用例（双屏校验、覆盖率、
+  阈值编辑回流、草稿生成/应用/归档、Copilot 指令、上游波纹同步、知识库同步）。
+- 无新增上游接缝（定制逻辑全部在 `packages/custom-requirements/cockpit/docs/`）。
+
 ### MULT-93 调研工作台四 Zone
 
 `/cockpit/research` now renders `ResearchWorkbench`

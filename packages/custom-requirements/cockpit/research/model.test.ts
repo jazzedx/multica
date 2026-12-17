@@ -12,18 +12,22 @@ import {
   constraintMetaForEntry,
   domainEntries,
   domainForCategoryKey,
+  entryBodyText,
   evidenceForEntry,
   flowStepsForEntry,
   hasKnowledgeEntry,
   isLockedEntry,
   isOpenQuestion,
   isPendingEntry,
+  isPendingMaterial,
   knowledgeBaseSummary,
   knowledgeLinkedToMaterial,
+  materialAttachmentHref,
   matchesResearchFilter,
   nextKnowledgeId,
   nextMaterialId,
   openQuestions,
+  orderEntriesPendingFirst,
   parseConfirmationSheetResult,
   parseKnowledgeBase,
   parseKnowledgeBaseChanges,
@@ -36,9 +40,11 @@ import {
   researchFilterCounts,
   researchStats,
   ruleTripleForEntry,
+  shouldCollapseEntryBody,
   splitIdField,
   upsertKnowledgeEntry,
   type EntryChangeInfo,
+  type KnowledgeBaseEntry,
 } from "./model";
 
 const RAW_CATALOG = {
@@ -385,8 +391,17 @@ describe("knowledge projections", () => {
   it("formats the trace comment and picks the candidate initial column", () => {
     expect(assistantTraceComment(" 退款多久？ ", "7 天")).toContain("问：退款多久？\n答：7 天");
     expect(candidateInitialStatus(["station_1", "station_2"])).toBe("station_1");
-    expect(candidateInitialStatus(["drafting", "editing"])).toBe("drafting");
+    expect(candidateInitialStatus(["started_2", "started_3", "prd"])).toBe("todo");
     expect(candidateInitialStatus([])).toBe("backlog");
+  });
+
+  it("rewrites legacy local upload links to the authenticated attachment endpoint", () => {
+    const id = "01a283ba-e352-7a2c-b0f8-a71de7a7eb1b";
+    expect(
+      materialAttachmentHref(`/uploads/workspaces/33d1c03c-025f-401d-a1fe-5334bca7ce50/${id}.md`),
+    ).toBe(`/api/attachments/${id}/download`);
+    expect(materialAttachmentHref(`/api/attachments/${id}/download`)).toBe(`/api/attachments/${id}/download`);
+    expect(materialAttachmentHref("https://files.example.test/a.pdf")).toBe("https://files.example.test/a.pdf");
   });
 });
 
@@ -654,5 +669,64 @@ describe("knowledge draft extraction helpers", () => {
         relatedRequirements: ["MULT-1"],
       },
     ]);
+  });
+});
+
+describe("research visibility helpers", () => {
+  const entry = (overrides: Partial<KnowledgeBaseEntry> = {}): KnowledgeBaseEntry => ({
+    id: "BR-001",
+    title: "退款规则",
+    content: "",
+    condition: "",
+    action: "",
+    exception: "",
+    flowSteps: "",
+    flowException: "",
+    constraintCategory: "",
+    constraintImpact: "",
+    arbitration: "",
+    arbitratedAt: "",
+    confirmedBy: "",
+    confirmedAt: "",
+    confirmedRevision: 0,
+    source: "",
+    relatedRequirements: [],
+    status: "待确认",
+    sourceDocIds: [],
+    sourceMaterialIds: [],
+    line: 0,
+    issues: [],
+    ...overrides,
+  });
+
+  it("flags only unprocessed materials as pending", () => {
+    expect(isPendingMaterial({ status: "待处理" })).toBe(true);
+    expect(isPendingMaterial({ status: "处理中" })).toBe(true);
+    expect(isPendingMaterial({ status: "" })).toBe(true);
+    expect(isPendingMaterial({ status: "已处理" })).toBe(false);
+  });
+
+  it("orders pending entries first without dropping or reordering the rest", () => {
+    const locked = entry({ id: "BR-001", status: "已确认" });
+    const pending = entry({ id: "BR-002", status: "待确认" });
+    const deprecated = entry({ id: "BR-003", status: "已废弃" });
+    const alsoPending = entry({ id: "BR-004", status: "待确认" });
+    const ordered = orderEntriesPendingFirst(
+      [locked, pending, deprecated, alsoPending].map((item) => ({ entry: item })),
+    );
+    expect(ordered.map((row) => row.entry.id)).toEqual(["BR-002", "BR-004", "BR-001", "BR-003"]);
+  });
+
+  it("folds only long bodies while keeping structured rule fields readable when expanded", () => {
+    const short = entry({ condition: "已支付", action: "自动退款", exception: "超期人工审核" });
+    expect(entryBodyText(short, "rule")).toBe("已支付\n自动退款\n超期人工审核");
+    expect(shouldCollapseEntryBody(short, "rule")).toBe(false);
+
+    const longProse = entry({ content: "超长规则正文".repeat(40) });
+    expect(shouldCollapseEntryBody(longProse, "rule")).toBe(true);
+    expect(shouldCollapseEntryBody(longProse, "flow")).toBe(true);
+
+    const longRule = entry({ condition: "条件".repeat(90), action: "动作" });
+    expect(shouldCollapseEntryBody(longRule, "rule")).toBe(true);
   });
 });

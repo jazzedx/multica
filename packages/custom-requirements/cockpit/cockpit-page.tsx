@@ -298,7 +298,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
             </>
           ) : projectRows.length === 0 && workbench !== "dev" ? (
             <EmptyGuidance workbench={workbench} />
-          ) : workbench === "dev" && projectRows.length > 0 && sliceRows.length === 0 ? (
+          ) : workbench === "dev" && projectRows.length > 0 && sliceRows.length === 0 && !selected ? (
             <SliceEmptyState />
           ) : workbench === "dev" ? (
             <DevWorkbench

@@ -115,6 +115,13 @@ export interface DocsKnowledgeEntry {
   id: string;
   title: string;
   content: string;
+  condition: string;
+  action: string;
+  exception: string;
+  flowSteps: string;
+  flowException: string;
+  constraintCategory: string;
+  constraintImpact: string;
   source: string;
   relatedRequirements: readonly string[];
   status: string;
@@ -122,6 +129,20 @@ export interface DocsKnowledgeEntry {
   sourceMaterialIds: readonly string[];
   line: number;
   issues: readonly string[];
+}
+
+export interface EntryChangeInfo {
+  change: "added" | "revised" | "unchanged";
+  docId: string;
+  revision: number;
+  versionNumber: number;
+  previousVersion: number;
+  changedFields: readonly string[];
+}
+
+export interface DocsKnowledgeChanges {
+  projectId: string;
+  entries: Readonly<Record<string, EntryChangeInfo>>;
 }
 
 export interface DocsKnowledgeCategory {
@@ -237,6 +258,13 @@ function parseEntry(value: unknown): DocsKnowledgeEntry | null {
     id,
     title: asString(record.title),
     content: asString(record.content),
+    condition: asString(record.condition),
+    action: asString(record.action),
+    exception: asString(record.exception),
+    flowSteps: asString(record.flow_steps),
+    flowException: asString(record.flow_exception),
+    constraintCategory: asString(record.constraint_category),
+    constraintImpact: asString(record.constraint_impact),
     source: asString(record.source),
     relatedRequirements: asStringArray(record.related_requirements),
     status: asString(record.status),
@@ -299,6 +327,36 @@ function parseIssue(value: unknown): DocsCatalogIssue | null {
     entryId: typeof record.entry_id === "string" ? record.entry_id : null,
     message,
   };
+}
+
+function parseEntryChange(value: unknown): EntryChangeInfo | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const change = asString(record.change);
+  if (change !== "added" && change !== "revised" && change !== "unchanged") return null;
+  return {
+    change,
+    docId: asString(record.doc_id),
+    revision: asNumber(record.revision),
+    versionNumber: asNumber(record.version_number),
+    previousVersion: asNumber(record.previous_version),
+    changedFields: asStringArray(record.changed_fields),
+  };
+}
+
+/** Normalizes the server entry-change map used by the upstream ripple bar. */
+export function parseDocsKnowledgeChanges(raw: unknown): DocsKnowledgeChanges | null {
+  const record = asRecord(raw);
+  if (!record) return null;
+  const entriesRecord = asRecord(record.entries);
+  const entries: Record<string, EntryChangeInfo> = {};
+  if (entriesRecord) {
+    for (const [id, value] of Object.entries(entriesRecord)) {
+      const parsed = parseEntryChange(value);
+      if (parsed) entries[id] = parsed;
+    }
+  }
+  return { projectId: asString(record.project_id), entries };
 }
 
 /** Normalizes one knowledge-base API response. Returns null for a non-object body. */
@@ -739,10 +797,16 @@ export const PRIORITY_OPTIONS: readonly { value: IssuePriority; label: string }[
   { value: "none", label: "无" },
 ];
 
-/** Initial column for a new candidate requirement: station_1 when listed, else the workflow's first middle column. */
+/**
+ * Initial column for a new candidate requirement. Lifecycle only classifies
+ * `station_1` / `todo` / `backlog` as candidate, so workflows without
+ * `station_1` start in `todo` instead of a custom middle column that would
+ * make the candidate vanish from the research slice.
+ */
 export function candidateInitialStatus(middleKeys: readonly string[]): string {
   if (middleKeys.includes("station_1")) return "station_1";
-  return middleKeys[0] ?? "backlog";
+  if (middleKeys.length > 0) return "todo";
+  return "backlog";
 }
 
 /**

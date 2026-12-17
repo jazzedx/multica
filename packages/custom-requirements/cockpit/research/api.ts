@@ -80,7 +80,7 @@ export async function requestConfirmationSheet(
   return result;
 }
 
-export type ResearchAssistantZone = "research.materials" | "research.knowledge";
+export type ResearchAssistantZone = "research.materials" | "research.knowledge" | "research.global";
 
 export function parseResearchAssistantReply(raw: unknown): AssistantReply {
   return parseAssistantReply(raw);

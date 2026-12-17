@@ -1,5 +1,11 @@
 import { api } from "@multica/core/api";
-import { parseDocsCatalog, type DocsCatalog } from "./model";
+import { parseAssistantReply, type AssistantReply } from "../../collab/assistant";
+import {
+  parseDocsCatalog,
+  parseDocsKnowledgeChanges,
+  type DocsCatalog,
+  type DocsKnowledgeChanges,
+} from "./model";
 
 /**
  * The project knowledge-base REST endpoints and the requirement gate decision
@@ -22,6 +28,35 @@ export async function ensureProjectKnowledgeBase(projectId: string): Promise<Doc
   const catalog = parseDocsCatalog(raw);
   if (!catalog) throw new Error("项目知识库初始化返回内容无法识别");
   return catalog;
+}
+
+export async function fetchDocsKnowledgeChanges(projectId: string): Promise<DocsKnowledgeChanges> {
+  const raw = await api.request(`${KNOWLEDGE_BASE_PATH(projectId)}/changes`);
+  const changes = parseDocsKnowledgeChanges(raw);
+  if (!changes) throw new Error("项目知识库变更记录无法识别");
+  return changes;
+}
+
+export const DOCS_ASSISTANT_STAGE = "docs.spec";
+
+/** Asks the project-scoped workbench assistant from the Spec & UED Studio. */
+export async function askDocsAssistant(input: {
+  projectId: string;
+  message: string;
+  contextRefs?: readonly string[];
+}): Promise<AssistantReply> {
+  const contextLine = input.contextRefs?.length
+    ? `\n已挂载上下文：${input.contextRefs.join("、")}`
+    : "";
+  const raw = await api.request("/api/workbench/assistant", {
+    method: "POST",
+    body: JSON.stringify({
+      projectId: input.projectId,
+      stageId: DOCS_ASSISTANT_STAGE,
+      message: `${input.message.trim()}${contextLine}`,
+    }),
+  });
+  return parseAssistantReply(raw);
 }
 
 export interface RequirementGateRequest {

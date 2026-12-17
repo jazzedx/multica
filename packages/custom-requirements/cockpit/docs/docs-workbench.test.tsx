@@ -37,6 +37,9 @@ const mocks = vi.hoisted(() => ({
   properties: [] as unknown[],
   workflows: [] as unknown[],
   projectDetail: null as unknown,
+  changesEntries: {} as Record<string, unknown>,
+  assistantReply: { available: true, reply: "" } as unknown,
+  assistantError: null as unknown,
 }));
 
 vi.mock("@multica/core/docs", () => ({
@@ -248,6 +251,98 @@ function baseCatalogRaw() {
   };
 }
 
+function studioCatalogRaw() {
+  const base = baseCatalogRaw();
+  return {
+    ...base,
+    knowledge: [
+      {
+        key: "business_process",
+        title: "业务流程",
+        prefix: "BP",
+        documents: [{ id: "doc-bp", title: "业务流程", revision: 1 }],
+        entries: [
+          {
+            id: "BP-001",
+            title: "超期退货特批流程",
+            content: "提交特批申请后进入区域总经理审批",
+            flow_steps: "提交申请 → 区域总经理审批 → 财务复核",
+            flow_exception: "金额超限退回",
+            source: "素材：M-001",
+            related_requirements: ["REQ-0241"],
+            status: "已确认",
+          },
+        ],
+      },
+      {
+        key: "business_rule",
+        title: "业务规则",
+        prefix: "BR",
+        documents: [{ id: "doc-br", title: "业务规则", revision: 2 }],
+        entries: [
+          {
+            id: "BR-004",
+            title: "超期退货特批限额",
+            content: "超期 VIP 客户金额 ≤ 5000 元可特批",
+            condition: "超期",
+            action: "金额 ≤ 5000 可特批",
+            exception: "超过 5000 拒绝",
+            source: "素材：M-001",
+            related_requirements: ["REQ-0241"],
+            status: "已确认",
+          },
+          {
+            id: "BR-005",
+            title: "超期 30 天禁用",
+            content: "超期超过 30 天禁止申请",
+            source: "素材：M-001",
+            related_requirements: ["REQ-0241"],
+            status: "待确认",
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function studioDocs(): Record<string, DocRecord> {
+  const docs = baseDocs();
+  docs["doc-prd"] = {
+    id: "doc-prd",
+    title: "SPEC-01 逆向退货业务规格书",
+    revision: 2,
+    content: [
+      "- 项目：项目一",
+      "- 关联需求：REQ-0241",
+      "- 文档类型：PRD",
+      "- 状态/版本说明：v1.2",
+      "- 来源知识条目：BR-004",
+      "",
+      "## 正文",
+      "",
+      "### REQ-001 超期退货特批申请",
+      "- 优先级：P0",
+      "- 关联规则：BR-004、BP-001",
+      "- 说明：超期 VIP 客户可申请特批",
+      "- 字段：",
+      "  - 申请金额 | 数值输入 | 必填，>0 | BR-004",
+      "- 交互规则：",
+      "  - IF 申请金额 > 5000 -> 禁用提交按钮；提示：超期金额超限",
+      "- 验收标准：",
+      "  - 输入 6000 元时按钮置灰并提示超期金额超限",
+      "",
+    ].join("\n"),
+  };
+  docs["doc-ued"] = {
+    id: "doc-ued",
+    title: "UED-01 超期退货特批交互原型",
+    revision: 1,
+    content:
+      "- 项目：项目一\n- 关联需求：REQ-0241\n- 文档类型：UED\n- 状态/版本说明：v1\n- 来源知识条目：BR-004\n\n## 正文\n\n## REQ-001 超期退货特批申请\n- 字段：申请金额\n",
+  };
+  return docs;
+}
+
 function baseDocs(): Record<string, DocRecord> {
   return {
     "doc-prd": {
@@ -312,6 +407,9 @@ beforeEach(() => {
   mocks.gateError = null;
   mocks.gateRequest = null;
   mocks.createdIssueInput = null;
+  mocks.changesEntries = {};
+  mocks.assistantReply = { available: true, reply: "建议补充超期 >30 天禁用逻辑" };
+  mocks.assistantError = null;
   mocks.onSelectRequirement.mockReset();
   mocks.onChanged.mockReset();
   mocks.onOpenWorkbench.mockReset();
@@ -363,7 +461,14 @@ beforeEach(() => {
   mocks.request.mockReset();
   mocks.request.mockImplementation(
     async (path: string, init?: { method?: string; body?: string }) => {
+      if (path.endsWith("/knowledge-base/changes")) {
+        return { project_id: "p1", entries: mocks.changesEntries };
+      }
       if (path.endsWith("/knowledge-base")) return mocks.catalogRaw;
+      if (path === "/api/workbench/assistant") {
+        if (mocks.assistantError) throw mocks.assistantError;
+        return mocks.assistantReply;
+      }
       if (path === "/api/requirements/gate") {
         if (mocks.gateError) throw mocks.gateError;
         const body = init?.body ? JSON.parse(init.body) : {};
@@ -407,13 +512,22 @@ afterEach(() => {
 });
 
 describe("DocsWorkbench four zones", () => {
-  it("renders the four zones and overview counts for standard requirements only", async () => {
+  it("renders the studio by default and the four zones with overview counts for standard requirements only", async () => {
     const { container } = renderWorkbench({ requirements: [...ROWS, LIGHTWEIGHT_ROW] });
 
-    expect(screen.getByRole("tab", { name: "概览" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "规格工作室" }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+    expect(screen.getByRole("tab", { name: "概览" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "需求分析" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "阶段文档" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "知识引用" })).toBeTruthy();
+    await waitFor(() =>
+      expect(container.querySelector("[data-spec-studio]")).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "概览" }));
+    expect(screen.getByRole("tab", { name: "概览" }).getAttribute("aria-selected")).toBe("true");
 
     expect(await screen.findByText("文档工作台概览")).toBeTruthy();
     const stat = (key: string) => container.querySelector(`[data-stat="${key}"]`) as HTMLElement;
@@ -659,5 +773,146 @@ describe("DocsWorkbench four zones", () => {
     expect(mocks.onChanged).toHaveBeenCalled();
     expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0242");
     expect(container.querySelectorAll("[data-requirement]").length).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("Spec & UED Studio", () => {
+  it("references upstream assets, validates the UED threshold live and reports rule coverage", async () => {
+    mocks.catalogRaw = studioCatalogRaw();
+    mocks.docs = studioDocs();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-req="REQ-001"]')).toBeTruthy(),
+    );
+    expect(container.querySelector('[data-req="REQ-001"]')?.textContent).toContain(
+      "超期退货特批申请",
+    );
+    expect(container.querySelector('[data-asset="BR-004"]')).toBeTruthy();
+    expect(container.querySelector('[data-asset="BP-001"]')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "覆盖率体检" }));
+    expect(await screen.findByText("规则覆盖率 50%（1/2）")).toBeTruthy();
+    expect(
+      container.querySelector('[data-coverage-rule="BR-004"]')?.getAttribute("data-covered"),
+    ).toBe("true");
+    expect(
+      container.querySelector('[data-coverage-rule="BR-005"]')?.getAttribute("data-covered"),
+    ).toBe("false");
+
+    fireEvent.click(screen.getByRole("button", { name: "双屏联动" }));
+    fireEvent.click(screen.getByRole("button", { name: "引用 BR-004" }));
+    expect(container.querySelector('[data-context-ref="BR-004"]')).toBeTruthy();
+
+    const amount = (await screen.findByLabelText("申请金额")) as HTMLInputElement;
+    fireEvent.change(amount, { target: { value: "6000" } });
+    expect((screen.getByRole("button", { name: "提交" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    const notices = container.querySelector("[data-ued-notices]") as HTMLElement;
+    expect(notices.textContent).toContain("超期金额超限");
+
+    fireEvent.change(amount, { target: { value: "3000" } });
+    expect((screen.getByRole("button", { name: "提交" }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "提交" }));
+    expect(await screen.findByText(/已提交「超期退货特批申请」/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "移动端" }));
+    expect(container.querySelector('[data-ued-viewport="mobile"]')).toBeTruthy();
+  });
+
+  it("edits thresholds, generates drafts, derives acceptance, sends Copilot commands and syncs docs", async () => {
+    mocks.catalogRaw = studioCatalogRaw();
+    mocks.docs = studioDocs();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-req="REQ-001"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑规格" }));
+    const form = await screen.findByRole("form", { name: "编辑规格" });
+    const interactions = within(form).getByLabelText(/交互规则/) as HTMLTextAreaElement;
+    fireEvent.change(interactions, {
+      target: { value: "IF 申请金额 > 4000 -> 禁用提交按钮；提示：超期金额超限" },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: "应用修改" }));
+
+    const amount = (await screen.findByLabelText("申请金额")) as HTMLInputElement;
+    fireEvent.change(amount, { target: { value: "4500" } });
+    expect((screen.getByRole("button", { name: "提交" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "保存 PRD" }));
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    const savedPrd = mocks.updateDoc.mock.calls[0]?.[0] as { content: string; message: string };
+    expect(savedPrd.content).toContain("IF 申请金额 > 4000");
+    expect(savedPrd.message).toBe("Spec Studio PRD edit");
+    expect(await screen.findByText("PRD 已保存")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "引用 BR-004" }));
+    fireEvent.click(screen.getByRole("button", { name: "生成 PRD 规格" }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-archive-card="prd"]')).toBeTruthy(),
+    );
+    const card = container.querySelector('[data-archive-card="prd"]') as HTMLElement;
+    expect(card.textContent).toContain("REQ-002");
+    expect(card.textContent).toContain("金额");
+    fireEvent.click(within(card).getByRole("button", { name: "应用并覆盖中栏画布" }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-req="REQ-002"]')).toBeTruthy(),
+    );
+    expect(container.querySelector('[data-req="REQ-002"]')?.textContent).toContain("金额");
+    expect(await screen.findByText("已应用到 PRD 画布")).toBeTruthy();
+
+    const input = screen.getByLabelText("Copilot 指令输入") as HTMLTextAreaElement;
+    fireEvent.change(input, {
+      target: { value: "在 UED 补充超期 >30 天彻底禁用的逻辑" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    expect(await screen.findByText("建议补充超期 >30 天禁用逻辑")).toBeTruthy();
+    expect(mocks.request).toHaveBeenCalledWith(
+      "/api/workbench/assistant",
+      expect.objectContaining({ method: "POST" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "一键同步至 Multica 知识库" }));
+    await waitFor(() =>
+      expect(
+        mocks.updateDoc.mock.calls.some(
+          (call) => (call[0] as { message: string }).message === "Spec Studio UED sync",
+        ),
+      ).toBe(true),
+    );
+    expect(await screen.findByText("已同步 PRD 与 UED 至 03 阶段文档")).toBeTruthy();
+  });
+
+  it("shows the upstream rule ripple bar and syncs the clause into the canvas", async () => {
+    mocks.catalogRaw = studioCatalogRaw();
+    mocks.docs = studioDocs();
+    mocks.changesEntries = {
+      "BR-004": {
+        change: "revised",
+        doc_id: "doc-br",
+        revision: 3,
+        version_number: 3,
+        previous_version: 2,
+        changed_fields: ["content"],
+      },
+    };
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-req="REQ-001"]')).toBeTruthy(),
+    );
+    expect(await screen.findByText(/上游规则已修订：BR-004/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "同步更新规格" }));
+    expect(await screen.findByText(/已同步 \d+ 条规格更新/)).toBeTruthy();
+    await waitFor(() =>
+      expect(container.textContent).toContain("IF 金额 > 5000 -> 禁用提交按钮"),
+    );
   });
 });

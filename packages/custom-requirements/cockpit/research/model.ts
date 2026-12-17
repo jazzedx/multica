@@ -1,4 +1,8 @@
 import type { IssuePriority } from "@multica/core/types";
+import {
+  attachmentDownloadPath,
+  attachmentIdFromLocalUploadURL,
+} from "@multica/core/types/attachment-url";
 
 /**
  * MULT-93 pure model for the research workbench: projects the server's
@@ -54,6 +58,16 @@ export interface KnowledgeBaseTree {
 export interface MaterialAttachment {
   name: string;
   url: string;
+}
+
+/**
+ * Resolve a persisted material attachment link for the browser. New uploads
+ * persist the durable attachment download path; historical `/uploads/...`
+ * storage links are rewritten to the authenticated endpoint by attachment id.
+ */
+export function materialAttachmentHref(url: string): string {
+  const id = attachmentIdFromLocalUploadURL(url);
+  return id ? attachmentDownloadPath(id) : url;
 }
 
 export interface KnowledgeBaseMaterial {
@@ -736,10 +750,16 @@ export const PRIORITY_OPTIONS: readonly { value: IssuePriority; label: string }[
   { value: "none", label: "无" },
 ];
 
-/** Initial column for a new candidate requirement: station_1 when listed, else the workflow's first middle column. */
+/**
+ * Initial column for a new candidate requirement. Lifecycle only classifies
+ * `station_1` / `todo` / `backlog` as candidate, so workflows without
+ * `station_1` start in `todo` instead of a custom middle column that would
+ * make the candidate vanish from the research slice.
+ */
 export function candidateInitialStatus(middleKeys: readonly string[]): string {
   if (middleKeys.includes("station_1")) return "station_1";
-  return middleKeys[0] ?? "backlog";
+  if (middleKeys.length > 0) return "todo";
+  return "backlog";
 }
 
 // ---------------------------------------------------------------------------
@@ -899,6 +919,58 @@ export function isPendingEntry(entry: KnowledgeBaseEntry): boolean {
   if (isOpenQuestion(entry)) return false;
   if (isLockedEntry(entry)) return false;
   return entry.status !== "已废弃";
+}
+
+/** A material still waiting to be processed/classified; shown as 待归类, never hidden. */
+export function isPendingMaterial(material: Pick<KnowledgeBaseMaterial, "status">): boolean {
+  const status = material.status.trim();
+  return status === "" || status === "待处理" || status === "处理中";
+}
+
+/** Stable pending-first order within a group:待确认 entries surface without hiding the rest. */
+export function orderEntriesPendingFirst<T extends { entry: KnowledgeBaseEntry }>(
+  rows: readonly T[],
+): T[] {
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((left, right) => {
+      const pendingDelta =
+        Number(isPendingEntry(right.row.entry)) - Number(isPendingEntry(left.row.entry));
+      return pendingDelta !== 0 ? pendingDelta : left.index - right.index;
+    })
+    .map((item) => item.row);
+}
+
+export const ENTRY_BODY_COLLAPSE_THRESHOLD = 160;
+
+/** The long-form body a card may fold, depending on its domain's structured fields. */
+export function entryBodyText(entry: KnowledgeBaseEntry, domainKey: ResearchDomainKey): string {
+  if (domainKey === "rule") {
+    const structured = [entry.condition, entry.action, entry.exception]
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .join("\n");
+    return structured || entry.content;
+  }
+  if (domainKey === "flow") {
+    const structured = [entry.flowSteps, entry.flowException]
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .join("\n");
+    return structured || entry.content;
+  }
+  return entry.content;
+}
+
+/**
+ * Long bodies start collapsed so card density stays low; the title, status
+ * and evidence count always remain on screen.
+ */
+export function shouldCollapseEntryBody(
+  entry: KnowledgeBaseEntry,
+  domainKey: ResearchDomainKey,
+): boolean {
+  return entryBodyText(entry, domainKey).trim().length > ENTRY_BODY_COLLAPSE_THRESHOLD;
 }
 
 /**
