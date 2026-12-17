@@ -2211,7 +2211,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// The payload is names and transports only; the stored
 					// entries are write-only.
 					r.Get("/mcp-servers", h.ListWorkspaceMcpServers)
-					r.Get("/mcp-servers/{serverId}/tools", h.ListWorkspaceMcpTools)
+					// A live tool probe can use the caller's personal account.
+					r.With(handler.RequireHumanActor).Get("/mcp-servers/{serverId}/tools", h.ListWorkspaceMcpTools)
 					r.Get("/servers", h.ListWorkspaceServers)
 					r.Get("/servers/{serverId}", h.GetWorkspaceServer)
 					r.Get("/servers/{serverId}/sample", h.SampleWorkspaceServer)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -229,7 +230,8 @@ func TestRelayMCPPrivateClaim(t *testing.T) {
 			Tasks []struct {
 				ID    string
 				Agent struct {
-					MCP struct {
+					Instructions string
+					MCP          struct {
 						Servers map[string]transport `json:"mcpServers"`
 					} `json:"mcp_config"`
 				}
@@ -240,8 +242,17 @@ func TestRelayMCPPrivateClaim(t *testing.T) {
 		if err != nil || code != 200 || !decoded || !expectedTask {
 			t.Fatalf("claim status=%d rpc_ok=%t decoded=%t tasks=%d expected_task=%t", code, err == nil, decoded, len(result.Tasks), expectedTask)
 		}
-		if strings.Contains(string(raw), "fixed-value") || strings.Contains(string(raw), "fixture-secret") {
-			t.Fatal("claim included upstream credentials")
+		// Only the two private process environment entries may carry the
+		// initiating member's secret. Check the entire wire response.
+		sanitized := raw
+		for _, key := range []string{poissonDomainPasswordEnv, poissonDomainPassEnv} {
+			sanitized = bytes.Replace(sanitized, []byte(`"`+key+`":"fixture-secret"`), nil, 1)
+		}
+		if bytes.Contains(raw, []byte("fixed-value")) || bytes.Contains(sanitized, []byte("fixture-secret")) {
+			t.Fatal("claim included upstream credentials outside the private environment")
+		}
+		if taskID == task && expected["fixed"] != "" && len(expected) == 1 && !strings.Contains(result.Tasks[0].Agent.Instructions, "personal account") {
+			t.Error("missing actionable account notice")
 		}
 		servers := result.Tasks[0].Agent.MCP.Servers
 		for name, id := range expected {
@@ -252,7 +263,19 @@ func TestRelayMCPPrivateClaim(t *testing.T) {
 		}
 		return servers
 	}
+	without := claim(task, map[string]string{"fixed": fixed})
+	if len(without) != 1 {
+		t.Error("unbound member received personal tools")
+	}
+	if err := testHandler.PoissonAccounts.Set(ctx, testUserID, "test-member", "fixture-secret"); err != nil {
+		t.Fatal(err)
+	}
+	dbfx.Cleanup(t, "DELETE FROM user_poisson_account WHERE user_id=$1", testUserID)
+	dbfx.Exec(t, "UPDATE agent_task_queue SET status='queued', dispatched_at=NULL WHERE id=$1", task)
 	servers := claim(task, map[string]string{"personal": personal, "fixed": fixed, "adapter": adapter})
+	if err := testHandler.PoissonAccounts.Delete(ctx, testUserID); err != nil {
+		t.Fatal(err)
+	}
 	post := func(id, bearer string, want int, reason string) {
 		t.Helper()
 		w := postTestRelayMCP(id, bearer)
@@ -275,6 +298,15 @@ func TestRelayMCPPrivateClaim(t *testing.T) {
 	}
 	dbfx.Cleanup(t, `DELETE FROM user_poisson_account WHERE user_id=$1`, testUserID)
 	post(personal, personalAuth, 502, "relay upstream unavailable")
+	for _, method := range []string{"initialize", "notifications/initialized", "tools/list"} {
+		w := postTestRelayMethod(adapter, servers["adapter"].Headers["Authorization"], method)
+		if w.Code < 200 || w.Code >= 300 || (method == "tools/list" && !strings.Contains(w.Body.String(), `"tools":[]`)) {
+			t.Errorf("offline discovery %s failed with %d", method, w.Code)
+		}
+		if w := postTestRelayMethod(personal, fixedAuth, method); w.Code != 401 {
+			t.Fatal("bad credential bypassed auth")
+		}
+	}
 	t.Run("station responses", func(t *testing.T) {
 		exchange := relayTestExchange(t, station, hash)
 		for _, tc := range []struct {
@@ -331,15 +363,18 @@ func TestRelayMCPPrivateClaim(t *testing.T) {
 	post(fixed, fixedAuth, 502, "relay upstream unavailable")
 	issue := dbfx.Issue(t, "assigned issue", testutil.Cols{"assignee_type": "agent", "assignee_id": agent})
 	assignment := dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": issue, "accountable_user_id": testUserID, "initiator_user_id": testUserID, "originator_user_id": testUserID, "originator_source": "direct_human", "trigger_evidence_kind": "issue_assignment", "trigger_evidence_ref_id": issue, "status": "queued"})
+	if err := testHandler.PoissonAccounts.Set(ctx, testUserID, "test-member", "fixture-secret"); err != nil {
+		t.Fatal(err)
+	}
 	assigned := claim(assignment, map[string]string{"personal": personal})["personal"].Headers["Authorization"]
-	post(personal, assigned, 403, "personal account required")
+	post(personal, assigned, 502, "relay upstream unavailable")
 	dbfx.Exec(t, `UPDATE issue SET assignee_type=NULL, assignee_id=NULL WHERE id=$1`, issue)
 	post(personal, assigned, 403, "relay access denied")
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status='completed' WHERE id=$1`, assignment)
 	comment := dbfx.Comment(t, issue, "request review")
 	commented := dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": issue, "accountable_user_id": testUserID, "originator_user_id": testUserID, "originator_source": "direct_human", "trigger_evidence_kind": "comment", "trigger_comment_id": comment, "trigger_evidence_ref_id": comment, "status": "queued"})
 	mentioned := claim(commented, map[string]string{"personal": personal})["personal"].Headers["Authorization"]
-	post(personal, mentioned, 403, "personal account required")
+	post(personal, mentioned, 502, "relay upstream unavailable")
 	dbfx.Exec(t, `UPDATE issue SET project_id=$1 WHERE id=$2`, privateProject, issue)
 	post(personal, mentioned, 403, "relay access denied")
 	dbfx.Exec(t, `UPDATE agent_task_queue SET status='completed' WHERE id=$1`, commented)
@@ -360,7 +395,11 @@ func TestRelayMCPPrivateClaim(t *testing.T) {
 }
 
 func postTestRelayMCP(id, bearer string) *httptest.ResponseRecorder {
-	req := withURLParam(httptest.NewRequest("POST", relayTestOrigin+"/api/relay/mcp/"+id, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)), "resourceID", id)
+	return postTestRelayMethod(id, bearer, "tools/call")
+}
+
+func postTestRelayMethod(id, bearer, method string) *httptest.ResponseRecorder {
+	req := withURLParam(httptest.NewRequest("POST", relayTestOrigin+"/api/relay/mcp/"+id, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`"}`)), "resourceID", id)
 	req.Header.Set("Authorization", bearer)
 	w := httptest.NewRecorder()
 	testHandler.RelayMCP(w, req)
@@ -445,6 +484,32 @@ func relayTestExchange(t *testing.T, station, hash string) func(string, string, 
 		case <-time.After(3 * time.Second):
 			t.Fatal("broker response timed out")
 			return nil, meta
+		}
+	}
+}
+
+func TestRelayDiscoveryRetry(t *testing.T) {
+	for _, tc := range []struct {
+		method       string
+		status, want int
+	}{
+		{"tools/list", 503, 2}, {"tools/list", 403, 1}, {"tools/call", 503, 1}, {"initialize", 503, 1},
+	} {
+		calls := 0
+		res, err := dispatchRelayMCP(t.Context(), tc.method, func() (*http.Response, error) {
+			calls++
+			status := tc.status
+			if calls > 1 {
+				status = 200
+			}
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(""))}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if calls != tc.want || (tc.want > 1 && res.StatusCode != 200) {
+			t.Errorf("%s %d: got %d attempts, final status %d", tc.method, tc.status, calls, res.StatusCode)
 		}
 	}
 }

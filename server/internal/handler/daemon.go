@@ -3520,8 +3520,9 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	if verified && h.poissonQuery != nil {
 		mcpConfig = h.addPoissonQueryForClaim(r.Context(), *task, mcpConfig, identity)
 	}
+	var relayNotice string
 	if verified && slices.Contains(identity.RuntimeIDs, uuidToString(task.RuntimeID)) {
-		if mcpConfig, err = h.addRelayMCPForClaim(r.Context(), *task, mcpConfig); err != nil {
+		if mcpConfig, relayNotice, err = h.addRelayMCPForClaim(r.Context(), *task, mcpConfig); err != nil {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
 		}
 	}
@@ -3563,6 +3564,9 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// place a claimed task's agent payload is assembled.
 	if agent.SystemKey.String == service.MikaSystemKey {
 		resp.Agent.Instructions = service.ComposeMikaInstructions(agent.Name, agent.Instructions)
+	}
+	if relayNotice != "" {
+		resp.Agent.Instructions += "\n\n" + relayNotice
 	}
 	if useSkillRefs {
 		_, skillRefs, err := h.TaskService.LoadAgentSkillBundles(r.Context(), definitionID, agent.SystemKey.String, legacySkillRedirects)

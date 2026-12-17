@@ -53,24 +53,37 @@ func (h *Handler) relayMCPTask(ctx context.Context, taskID string) (poissonRun, 
 	return run, err == nil
 }
 
-func (h *Handler) addRelayMCPForClaim(ctx context.Context, task db.AgentTaskQueue, base json.RawMessage) (json.RawMessage, error) {
+func (h *Handler) addRelayMCPForClaim(ctx context.Context, task db.AgentTaskQueue, base json.RawMessage) (json.RawMessage, string, error) {
+	var notice string
 	if h.RelaySessions == nil {
-		return base, nil
+		return base, notice, nil
 	}
 	run, ok := h.relayMCPTask(ctx, uuidToString(task.ID))
 	if !ok || !relayClaimBoundToTask(task, run) {
-		return base, nil
+		return base, notice, nil
 	}
 	resources, err := h.Queries.ListEnabledAgentRelayMcpServers(ctx, db.ListEnabledAgentRelayMcpServersParams{WorkspaceID: parseUUID(run.Workspace), AgentID: task.AgentID})
 	if err != nil || len(resources) == 0 {
-		return base, err
+		return base, notice, err
 	}
 	var personal poissonRun
 	if slices.ContainsFunc(resources, func(r db.WorkspaceMcpServer) bool { return r.PersonalAuth }) {
 		personal, ok = h.relayTaskPrincipalForClaim(ctx, task, run)
 		matches := ok && relayPersonalPrincipalMatches(task, run, personal)
-		if !matches {
-			slog.Warn("daemon claim: relay MCP personal principal unavailable; omitting personal resources",
+		// An identified caller may still lack an account. Keep unrelated tools
+		// usable and never borrow the agent owner's credentials.
+		var configured bool
+		if matches {
+			configured, err = h.PoissonAccounts.Configured(ctx, personal.User)
+			if err != nil {
+				notice = "Personal integrations are temporarily unavailable. Continue independent work. If a required tool is missing, report the blocker and do not claim that step succeeded."
+			} else if !configured {
+				notice = "The initiating member has not connected a personal account in Settings. Continue independent work. If a required tool is missing, ask the initiator to connect their own account and retry. Never request credentials in chat."
+			}
+		}
+		if !matches || !configured {
+			slog.Info("daemon claim: omitting unavailable personal resources",
+				"configured", configured, "account_check_failed", err != nil,
 				"task_id", uuidToString(task.ID),
 				"issue_id", uuidToString(task.IssueID),
 				"trigger_evidence_kind", task.TriggerEvidenceKind.String,
@@ -79,17 +92,17 @@ func (h *Handler) addRelayMCPForClaim(ctx context.Context, task db.AgentTaskQueu
 			)
 			resources = slices.DeleteFunc(resources, func(r db.WorkspaceMcpServer) bool { return r.PersonalAuth })
 			if len(resources) == 0 {
-				return base, nil
+				return base, notice, nil
 			}
 		}
 	}
 	endpoint, err := url.Parse(h.cfg.PublicURL)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
-		return base, errors.New("configure an HTTPS public URL for relay MCP")
+		return base, notice, errors.New("configure an HTTPS public URL for relay MCP")
 	}
 	key, err := relayMCPKey()
 	if err != nil {
-		return base, err
+		return base, notice, err
 	}
 	servers := map[string]any{}
 	for _, resource := range resources {
@@ -101,7 +114,7 @@ func (h *Handler) addRelayMCPForClaim(ctx context.Context, task db.AgentTaskQueu
 		claims := relayMCPClaims{Run: principal, Resource: id, Relay: uuidToString(resource.RelayID), RegisteredClaims: jwt.RegisteredClaims{Issuer: relayMCPIssuer, Audience: jwt.ClaimStrings{relayMCPIssuer}, ExpiresAt: jwt.NewNumericDate(time.Now().Add(12 * time.Hour))}}
 		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(key)
 		if err != nil {
-			return base, err
+			return base, notice, err
 		}
 		serverURL := endpoint.JoinPath("api/relay/mcp", id)
 		q := url.Values{}
@@ -111,9 +124,10 @@ func (h *Handler) addRelayMCPForClaim(ctx context.Context, task db.AgentTaskQueu
 	}
 	overlay, err := json.Marshal(map[string]any{"mcpServers": servers})
 	if err != nil {
-		return base, err
+		return base, notice, err
 	}
-	return mergeMCPOverlay(base, overlay)
+	merged, err := mergeMCPOverlay(base, overlay)
+	return merged, notice, err
 }
 
 func relayMCPAuthorize(bearer, resource string, key []byte) (relayMCPClaims, bool) {
@@ -182,7 +196,11 @@ func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusRequestEntityTooLarge)
 		return
 	}
-	var rpc struct{ JSONRPC, Method string }
+	var rpc struct {
+		JSONRPC, Method string
+		ID              json.RawMessage
+		Params          struct{ ProtocolVersion string }
+	}
 	if json.Unmarshal(raw, &rpc) != nil || rpc.JSONRPC != "2.0" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
@@ -222,9 +240,27 @@ func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
 	if selected.PersonalAuth {
 		ctx = h.withRelayToken(ctx, claims.Relay, run.User, &request)
 	}
-	res, err := h.RelaySessions.Dispatch(ctx, run.Workspace, claims.Relay, request, io.NopCloser(bytes.NewReader(raw)))
-	if err != nil {
+	// Discovery is optional for a run. Keep actual calls single-shot and
+	// preserve authorization failures even when a station goes away.
+	discovery := rpc.Method != "tools/call"
+	if discovery {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+	}
+	res, err := dispatchRelayMCP(ctx, rpc.Method, func() (*http.Response, error) {
+		return h.RelaySessions.Dispatch(ctx, run.Workspace, claims.Relay, request, io.NopCloser(bytes.NewReader(raw)))
+	})
+	unavailable := func() {
+		if discovery && !errors.Is(err, relay.ErrInvalidOperation) && request.Adapter != "" && r.Context().Err() == nil && (len(rpc.ID) > 0 || rpc.Method == "notifications/initialized") {
+			slog.Warn("relay discovery unavailable", "resource_id", id, "method", rpc.Method)
+			writeUnavailableDiscovery(w, rpc.Method, rpc.ID, rpc.Params.ProtocolVersion)
+			return
+		}
 		writeError(w, http.StatusBadGateway, "relay upstream unavailable")
+	}
+	if err != nil {
+		unavailable()
 		return
 	}
 	defer res.Body.Close()
@@ -238,6 +274,10 @@ func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, res.StatusCode, "relay_upstream_access_denied", "relay upstream access denied")
 		return
 	}
+	if res.StatusCode >= 500 {
+		unavailable()
+		return
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		writeError(w, http.StatusBadGateway, "relay upstream unavailable")
 		return
@@ -245,12 +285,54 @@ func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
 	const limit = 2 << 20
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil || len(data) > limit || (len(data) > 0 && !json.Valid(data)) {
-		writeError(w, http.StatusBadGateway, "relay upstream unavailable")
+		unavailable()
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(res.StatusCode)
 	_, _ = w.Write(data)
+}
+
+func dispatchRelayMCP(ctx context.Context, method string, dispatch func() (*http.Response, error)) (*http.Response, error) {
+	res, err := dispatch()
+	transient := errors.Is(err, relay.ErrOffline) || (err == nil && res.StatusCode >= 500)
+	if method != "tools/list" || !transient || ctx.Err() != nil {
+		return res, err
+	}
+	if res != nil {
+		res.Body.Close()
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(200 * time.Millisecond):
+		return dispatch()
+	}
+}
+
+// Only built-in adapters support stateless initialization. No session
+// is fabricated for an external endpoint and no tool call is acknowledged.
+func writeUnavailableDiscovery(w http.ResponseWriter, method string, id json.RawMessage, version string) {
+	result := map[string]any{}
+	switch method {
+	case "notifications/initialized":
+		w.WriteHeader(http.StatusAccepted)
+		return
+	case "initialize":
+		switch version {
+		case "2025-06-18", "2025-03-26", "2024-11-05":
+		default:
+			version = "2025-06-18"
+		}
+		result["protocolVersion"] = version
+		result["serverInfo"] = map[string]string{"name": "relay-unavailable", "version": "1"}
+		result["capabilities"] = map[string]any{"tools": struct{}{}}
+		result["instructions"] = "This integration is temporarily unavailable. Do not report work that requires it as complete."
+	case "tools/list":
+		result["tools"] = []any{}
+		result["_meta"] = map[string]bool{"unavailable": true}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
 }
 
 func relayMCPRequest(config json.RawMessage, id string, personal bool) (relay.Request, error) {
