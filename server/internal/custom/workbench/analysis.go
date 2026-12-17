@@ -1,0 +1,442 @@
+package workbench
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/knowledgebase"
+	"github.com/multica-ai/multica/server/internal/custom/requirementmgmt"
+	"github.com/multica-ai/multica/server/internal/util"
+)
+
+// analysisStageID is the stage token the docs workbench sends when it asks
+// the requirement-scoped analysis assistant. The endpoint then projects the
+// bounded requirement analysis package (source trace, knowledge, OQ, stage
+// docs, scope/exclusions and gaps) into the fixed prompt.
+const analysisStageID = "docs.analysis"
+
+const analysisSystemPrompt = `你是文档工作台的「需求分析助手」。用户正在对一条标准需求进行 G2 范围确认，你根据下面给出的需求分析包回答。
+
+规则：
+- 只使用给出的事实。事实里没有的，直接说不知道，不要编造素材、知识条目、OQ、阶段文档、范围或状态。
+- 用与用户提问相同的语言回答。
+- 只输出一个 JSON 对象，不要输出任何其他文字，也不要包在代码块里。
+- JSON 的形状是：{"reply":"给用户看的回答","scopeDraft":["范围条目"],"exclusionDraft":["排除项条目"],"oqSuggestions":[{"id":"OQ-001","decision":"关闭|延后|转需求|豁免","owner":"责任人"}]}
+- reply 要简洁、具体、可执行；scopeDraft / exclusionDraft / oqSuggestions 可选，仅在有助于修订范围与排除项草稿或给出 OQ 处理建议时输出。
+- 引用依据时必须标明来源 ID（素材 MAT-NNN，知识条目 BP/BR/TM/RL/PN/OQ-NNN，阶段文档标题与 revision），不要引用没有出现的 ID。
+- 状态为「已确认」的知识条目由人确认。引用「待确认」或「已废弃」条目时必须写明其状态，不得把待确认内容说成已确认结论。
+- 缺失来源追溯、未知引用、待确认知识、未决 OQ、缺失范围或排除项时，必须显式标注为缺口/待确认，不得写成已确认。
+- 你只能建议范围、排除项与 OQ 处理，不能声称已经通过 G2、确认或废弃了条目；G2 由人在确认卡上点击通过。
+- 不要输出任何 HTML 注释或流程标记（例如 <!-- ... -->）。`
+
+const analysisMaterialLimit = 20
+const analysisKnowledgeLimit = 40
+const analysisStageDocLimit = 20
+
+type analysisMaterialFact struct {
+	ID       string
+	Name     string
+	DocID    string
+	DocTitle string
+	Found    bool
+}
+
+type analysisKnowledgeFact struct {
+	ID     string
+	Title  string
+	Status string
+	Found  bool
+}
+
+type analysisStageDocFact struct {
+	DocID      string
+	Title      string
+	Revision   int64
+	Category   string
+	MatchedBy  string
+}
+
+type analysisFacts struct {
+	projectTitle     string
+	issueTitle       string
+	description      string
+	trace            requirementmgmt.SourceTrace
+	decision         requirementmgmt.AnalysisDecision
+	materials        []analysisMaterialFact
+	knowledge        []analysisKnowledgeFact
+	openQuestions    []analysisKnowledgeFact
+	stageDocs        []analysisStageDocFact
+	gaps             []string
+	conversation     []chatTurn
+}
+
+var stageDocMention = regexp.MustCompile(`\[([^\]]*)\]\(mention://doc/([^)\s]+)\)`)
+
+func loadAnalysisFacts(
+	ctx context.Context,
+	store Store,
+	workspaceID pgtype.UUID,
+	facts facts,
+	contents []string,
+) (analysisFacts, error) {
+	pkg := analysisFacts{
+		projectTitle: facts.projectTitle,
+		issueTitle:   facts.issueTitle,
+		description:  facts.issueDescription,
+		trace:        requirementmgmt.ParseSourceTrace(facts.issueDescription),
+		conversation: facts.conversation,
+	}
+	pkg.decision = requirementmgmt.ParseAnalysisDecision(facts.issueDescription, contents)
+
+	var catalog *knowledgebase.Catalog
+	if knowledgeStore, ok := store.(knowledgebase.Store); ok && facts.projectID.Valid {
+		loaded, err := knowledgebase.LoadCatalog(ctx, knowledgeStore, workspaceID, util.UUIDToString(facts.projectID), facts.projectTitle)
+		if err != nil {
+			return analysisFacts{}, err
+		}
+		catalog = loaded
+	}
+	entries := map[string]knowledgebase.KnowledgeEntry{}
+	if catalog != nil {
+		for _, category := range catalog.Knowledge {
+			for _, entry := range category.Entries {
+				if id := strings.ToUpper(strings.TrimSpace(entry.ID)); id != "" {
+					entries[id] = entry
+				}
+			}
+		}
+	}
+	dispositionRecorded := func(id string) bool {
+		disposition, ok := pkg.decision.Dispositions[strings.ToUpper(strings.TrimSpace(id))]
+		return ok && strings.TrimSpace(disposition.Decision) != ""
+	}
+
+	if !pkg.trace.Present {
+		pkg.gaps = append(pkg.gaps, "需求正文缺少「## 来源追溯」小节，无法确认素材与知识依据。")
+	}
+
+	for _, rawID := range pkg.trace.Materials {
+		id := strings.TrimSpace(rawID)
+		upper := strings.ToUpper(id)
+		fact := analysisMaterialFact{ID: id}
+		if catalog != nil {
+			for _, material := range catalog.Materials {
+				if strings.ToUpper(strings.TrimSpace(material.MaterialID)) == upper ||
+					strings.Contains(strings.ToUpper(material.DocTitle), upper) {
+					fact.Name = material.Name
+					if fact.Name == "" {
+						fact.Name = material.DocTitle
+					}
+					fact.DocID = material.DocID
+					fact.DocTitle = material.DocTitle
+					fact.Found = true
+					break
+				}
+			}
+		}
+		if !fact.Found {
+			pkg.gaps = append(pkg.gaps, "来源追溯引用了不存在的素材 "+id)
+		}
+		pkg.materials = append(pkg.materials, fact)
+	}
+
+	seenKnowledge := map[string]bool{}
+	addKnowledge := func(rawID string) {
+		id := strings.TrimSpace(rawID)
+		upper := strings.ToUpper(id)
+		if id == "" || seenKnowledge[upper] {
+			return
+		}
+		seenKnowledge[upper] = true
+		entry, found := entries[upper]
+		if found {
+			fact := analysisKnowledgeFact{ID: entry.ID, Title: entry.Title, Status: entry.Status, Found: true}
+			if strings.HasPrefix(upper, "OQ-") {
+				if entry.Status != "已废弃" && entry.Status != "已确认" {
+					pkg.openQuestions = append(pkg.openQuestions, fact)
+				}
+			} else {
+				pkg.knowledge = append(pkg.knowledge, fact)
+			}
+			return
+		}
+		pkg.gaps = append(pkg.gaps, "来源追溯引用了不存在的知识条目 "+id)
+		if !strings.HasPrefix(upper, "OQ-") {
+			pkg.knowledge = append(pkg.knowledge, analysisKnowledgeFact{ID: id})
+		}
+	}
+	for _, id := range pkg.trace.Knowledge {
+		addKnowledge(id)
+	}
+	if catalog != nil {
+		// Include knowledge entries explicitly linked to this requirement.
+		for _, category := range catalog.Knowledge {
+			for _, entry := range category.Entries {
+				linked := false
+				for _, related := range entry.RelatedRequirements {
+					if strings.EqualFold(strings.TrimSpace(related), strings.TrimSpace(facts.issueTitle)) {
+						linked = true
+						break
+					}
+				}
+				if linked {
+					addKnowledge(entry.ID)
+				}
+			}
+		}
+	}
+	for _, fact := range pkg.knowledge {
+		if !fact.Found || fact.Status == "已确认" || fact.Status == "已废弃" || dispositionRecorded(fact.ID) {
+			continue
+		}
+		pkg.gaps = append(pkg.gaps, fmt.Sprintf("关键知识 %s 为「%s」，尚未有结论或显式豁免", fact.ID, fact.Status))
+	}
+	for _, fact := range pkg.openQuestions {
+		if dispositionRecorded(fact.ID) {
+			continue
+		}
+		pkg.gaps = append(pkg.gaps, fmt.Sprintf("未决问题 %s「%s」尚未有处理结论或显式豁免", fact.ID, fact.Title))
+	}
+
+	seenDocs := map[string]bool{}
+	addStageDoc := func(doc knowledgebase.StageDoc, matchedBy string) {
+		if doc.DocID == "" || seenDocs[doc.DocID] {
+			return
+		}
+		seenDocs[doc.DocID] = true
+		pkg.stageDocs = append(pkg.stageDocs, analysisStageDocFact{
+			DocID: doc.DocID, Title: doc.DocTitle, Revision: doc.Revision,
+			Category: doc.Category, MatchedBy: matchedBy,
+		})
+	}
+	for _, raw := range pkg.trace.StageDocs {
+		value := strings.TrimSpace(raw)
+		mention := stageDocMention.FindStringSubmatch(value)
+		wantedDocID := ""
+		wantedTitle := value
+		if mention != nil {
+			wantedDocID = strings.TrimSpace(mention[2])
+			wantedTitle = strings.TrimSpace(mention[1])
+		}
+		found := false
+		if catalog != nil {
+			for _, doc := range catalog.StageDocs {
+				if (wantedDocID != "" && doc.DocID == wantedDocID) ||
+					strings.EqualFold(strings.TrimSpace(doc.DocID), value) ||
+					(wantedTitle != "" && strings.Contains(strings.ToLower(doc.DocTitle), strings.ToLower(wantedTitle))) {
+					addStageDoc(doc, "trace")
+					found = true
+					break
+				}
+			}
+		}
+		if !found {
+			pkg.gaps = append(pkg.gaps, "来源追溯引用了无法解析的阶段文档 "+(wantedTitle))
+		}
+	}
+	if catalog != nil {
+		for _, doc := range catalog.StageDocs {
+			matched := false
+			for _, related := range doc.RelatedRequirements {
+				if strings.EqualFold(strings.TrimSpace(related), strings.TrimSpace(facts.issueTitle)) {
+					matched = true
+					break
+				}
+			}
+			for _, sourceID := range doc.SourceKnowledgeIDs {
+				if seenKnowledge[strings.ToUpper(strings.TrimSpace(sourceID))] {
+					matched = true
+					break
+				}
+			}
+			if matched {
+				addStageDoc(doc, "requirement")
+			}
+		}
+	}
+
+	if len(pkg.decision.Scope) == 0 {
+		pkg.gaps = append(pkg.gaps, "范围与排除项缺少范围说明。")
+	}
+	if !pkg.decision.ExclusionsRecorded {
+		pkg.gaps = append(pkg.gaps, "缺少排除项说明；如确无排除项，请显式填写「无」。")
+	}
+	return pkg, nil
+}
+
+func (a analysisFacts) prompt(message string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "【项目】%s\n", a.projectTitle)
+	fmt.Fprintf(&b, "【需求项】%s\n", a.issueTitle)
+	b.WriteString("\n【需求项正文】\n")
+	if strings.TrimSpace(a.description) == "" {
+		b.WriteString("暂无正文。\n")
+	} else {
+		b.WriteString(a.description)
+		b.WriteString("\n")
+	}
+
+	b.WriteString("\n【来源追溯】\n")
+	if !a.trace.Present {
+		b.WriteString("缺少「## 来源追溯」。\n")
+	} else {
+		fmt.Fprintf(&b, "- 来源：%s\n", fallbackText(a.trace.Source, "未填写"))
+		if len(a.trace.Materials) > 0 {
+			fmt.Fprintf(&b, "- 素材：%s\n", strings.Join(a.trace.Materials, "、"))
+		}
+		if len(a.trace.Knowledge) > 0 {
+			fmt.Fprintf(&b, "- 知识条目：%s\n", strings.Join(a.trace.Knowledge, "、"))
+		}
+		if len(a.trace.StageDocs) > 0 {
+			fmt.Fprintf(&b, "- 阶段文档：%s\n", strings.Join(a.trace.StageDocs, "、"))
+		}
+		if a.trace.Feedback != "" {
+			fmt.Fprintf(&b, "- 外部反馈：%s\n", a.trace.Feedback)
+		}
+		if a.trace.DirectInputBy != "" {
+			fmt.Fprintf(&b, "- 工程师直接输入：%s\n", a.trace.DirectInputBy)
+		}
+		if a.trace.Note != "" {
+			fmt.Fprintf(&b, "- 备注：%s\n", a.trace.Note)
+		}
+	}
+
+	b.WriteString("\n【素材文档】\n")
+	if len(a.materials) == 0 {
+		b.WriteString("未引用素材文档。\n")
+	} else {
+		for index, material := range a.materials {
+			if index >= analysisMaterialLimit {
+				fmt.Fprintf(&b, "…另有 %d 条未列出。\n", len(a.materials)-index)
+				break
+			}
+			if material.Found {
+				fmt.Fprintf(&b, "- %s %s（文档：%s，docId=%s）\n", material.ID, material.Name, material.DocTitle, material.DocID)
+			} else {
+				fmt.Fprintf(&b, "- %s（不存在）\n", material.ID)
+			}
+		}
+	}
+
+	b.WriteString("\n【关键知识】\n")
+	if len(a.knowledge) == 0 {
+		b.WriteString("暂无关键知识条目。\n")
+	} else {
+		for index, entry := range a.knowledge {
+			if index >= analysisKnowledgeLimit {
+				fmt.Fprintf(&b, "…另有 %d 条未列出。\n", len(a.knowledge)-index)
+				break
+			}
+			if entry.Found {
+				fmt.Fprintf(&b, "- %s %s（状态：%s）\n", entry.ID, entry.Title, fallbackText(entry.Status, "待确认"))
+			} else {
+				fmt.Fprintf(&b, "- %s（不存在）\n", entry.ID)
+			}
+		}
+	}
+
+	b.WriteString("\n【未决 OQ】\n")
+	if len(a.openQuestions) == 0 {
+		b.WriteString("暂无未决 OQ。\n")
+	} else {
+		for _, entry := range a.openQuestions {
+			disposition, ok := a.decision.Dispositions[strings.ToUpper(entry.ID)]
+			status := ""
+			if ok && strings.TrimSpace(disposition.Decision) != "" {
+				status = fmt.Sprintf("；已记录处理：%s", disposition.Decision)
+				if disposition.Owner != "" {
+					status += "（责任人：" + disposition.Owner + "）"
+				}
+			}
+			fmt.Fprintf(&b, "- %s %s（状态：%s%s）\n", entry.ID, entry.Title, fallbackText(entry.Status, "待确认"), status)
+		}
+	}
+
+	b.WriteString("\n【相关阶段文档】\n")
+	if len(a.stageDocs) == 0 {
+		b.WriteString("暂无相关阶段文档。\n")
+	} else {
+		for index, doc := range a.stageDocs {
+			if index >= analysisStageDocLimit {
+				fmt.Fprintf(&b, "…另有 %d 条未列出。\n", len(a.stageDocs)-index)
+				break
+			}
+			fmt.Fprintf(&b, "- %s（%s，revision=%d，docId=%s，匹配方式：%s）\n", doc.Title, doc.Category, doc.Revision, doc.DocID, doc.MatchedBy)
+		}
+	}
+
+	b.WriteString("\n【范围与排除项】\n")
+	if len(a.decision.Scope) == 0 {
+		b.WriteString("- 范围：缺失\n")
+	} else {
+		fmt.Fprintf(&b, "- 范围：%s\n", strings.Join(a.decision.Scope, "、"))
+	}
+	if !a.decision.ExclusionsRecorded {
+		b.WriteString("- 排除项：缺失\n")
+	} else if len(a.decision.Exclusions) == 0 {
+		b.WriteString("- 排除项：无\n")
+	} else {
+		fmt.Fprintf(&b, "- 排除项：%s\n", strings.Join(a.decision.Exclusions, "、"))
+	}
+
+	b.WriteString("\n【已记录的处理结论】\n")
+	if len(a.decision.Dispositions) == 0 {
+		b.WriteString("暂无处理记录。\n")
+	} else {
+		ids := make([]string, 0, len(a.decision.Dispositions))
+		for id := range a.decision.Dispositions {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			disposition := a.decision.Dispositions[id]
+			line := fmt.Sprintf("- %s：%s", disposition.ID, disposition.Decision)
+			if disposition.Owner != "" {
+				line += "（责任人：" + disposition.Owner + "）"
+			}
+			if disposition.Note != "" {
+				line += " 说明：" + disposition.Note
+			}
+			b.WriteString(line + "\n")
+		}
+	}
+
+	b.WriteString("\n【缺口清单】\n")
+	if len(a.gaps) == 0 {
+		b.WriteString("未发现缺口。\n")
+	} else {
+		for _, gap := range a.gaps {
+			fmt.Fprintf(&b, "- %s\n", gap)
+		}
+	}
+
+	b.WriteString("\n【对话历史】（最近 20 条）\n")
+	if len(a.conversation) == 0 {
+		b.WriteString("暂无对话历史。\n")
+	}
+	for _, turn := range a.conversation {
+		if turn.role == chatRoleAssistant {
+			fmt.Fprintf(&b, "[助手] %s\n", turn.text)
+			continue
+		}
+		author := turn.author
+		if author == "" {
+			author = "成员"
+		}
+		fmt.Fprintf(&b, "[用户 %s] %s\n", author, turn.text)
+	}
+
+	fmt.Fprintf(&b, "\n【本次提问】\n%s\n", message)
+	return b.String()
+}
+
+func fallbackText(value, fallback string) string {
+	if trimmed := strings.TrimSpace(value); trimmed != "" {
+		return trimmed
+	}
+	return fallback
+}

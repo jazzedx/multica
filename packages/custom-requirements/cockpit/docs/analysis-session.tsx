@@ -1,0 +1,847 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCreateComment } from "@multica/core/issues";
+import { paths, useWorkspaceSlug } from "@multica/core/paths";
+import { AlertCircle, Check, FileText, LoaderCircle } from "@multica/ui/icons";
+import { Badge } from "@multica/ui/components/ui/badge";
+import { Button } from "@multica/ui/components/ui/button";
+import { Textarea } from "@multica/ui/components/ui/textarea";
+import { cn } from "@multica/ui/lib/utils";
+import type { WorkbenchRequirement } from "../workbench-model";
+import {
+  analysisDecisionComment,
+  analysisSessionComment,
+  buildG2Draft,
+  hasAnalysisSession,
+  type AnalysisAssistantSuggestion,
+  type AnalysisComment,
+  type AnalysisDisposition,
+  type AnalysisPackage,
+  type AnalysisSessionTurn,
+} from "./analysis-model";
+import { DOCS_COPY } from "./copy";
+import { inputClass } from "./stage-doc-editor";
+
+function errorText(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : String(error);
+}
+
+function badgeVariantForStatus(status: string): "secondary" | "outline" | "destructive" {
+  if (status === "已确认") return "secondary";
+  if (status === "已废弃") return "destructive";
+  return "outline";
+}
+
+export interface AnalysisSessionPanelProps {
+  requirement: WorkbenchRequirement;
+  comments: readonly AnalysisComment[];
+  timelineReady: boolean;
+  timelineRefetch: () => Promise<unknown>;
+  pkg: AnalysisPackage;
+  turns: readonly AnalysisSessionTurn[];
+  busy: boolean;
+  unavailable: string | null;
+  error: string | null;
+  onSend: (message: string) => Promise<void>;
+  onOpenStageDoc?: (docId: string) => void;
+  onOpenKnowledge?: (categoryKey?: string | null) => void;
+}
+
+/**
+ * Requirement analysis session: auto-creates/resumes the session marker,
+ * renders the assembled analysis package (sources, knowledge, OQ, stage docs,
+ * scope and gaps) and the AI/user message stream.
+ */
+export function AnalysisSessionPanel({
+  requirement,
+  comments,
+  timelineReady,
+  timelineRefetch,
+  pkg,
+  turns,
+  busy,
+  unavailable,
+  error,
+  onSend,
+  onOpenStageDoc,
+  onOpenKnowledge,
+}: AnalysisSessionPanelProps) {
+  const issueId = requirement.issueId ?? requirement.id;
+  const createComment = useCreateComment(issueId);
+  const slug = useWorkspaceSlug();
+  const initializedFor = useRef<string | null>(null);
+  const [input, setInput] = useState("");
+  const [inputError, setInputError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setInput("");
+    setInputError(null);
+    initializedFor.current = null;
+  }, [requirement.id]);
+
+  useEffect(() => {
+    if (!timelineReady) return;
+    if (hasAnalysisSession(comments, requirement.id)) return;
+    if (initializedFor.current === requirement.id) return;
+    initializedFor.current = requirement.id;
+    void createComment
+      .mutateAsync({ content: analysisSessionComment(requirement.id) })
+      .then(() => timelineRefetch())
+      .catch(() => {
+        // The session still works without the bootstrap marker; the next
+        // render retries only after the requirement is selected again.
+      });
+  }, [comments, createComment, requirement.id, timelineReady, timelineRefetch]);
+
+  const docHref = (docId: string | null | undefined) =>
+    docId && slug ? paths.workspace(slug).docDetail(docId) : undefined;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    const message = input.trim();
+    if (!message) {
+      setInputError(DOCS_COPY.analysisSessionInputRequired);
+      return;
+    }
+    setInputError(null);
+    setInput("");
+    await onSend(message);
+  };
+
+  return (
+    <section
+      aria-label={DOCS_COPY.analysisSessionTitle}
+      className="grid gap-3 rounded-xl border bg-card p-3"
+    >
+      <div>
+        <h4 className="text-label font-semibold">{DOCS_COPY.analysisSessionTitle}</h4>
+        <p className="mt-0.5 text-caption text-muted-foreground">
+          {DOCS_COPY.analysisSessionHint}
+        </p>
+      </div>
+
+      <section
+        aria-label={DOCS_COPY.analysisPackageTitle}
+        className="grid gap-3 rounded-lg border bg-background p-3"
+      >
+        <div>
+          <h5 className="text-caption font-semibold text-foreground">
+            {DOCS_COPY.analysisPackageTitle}
+          </h5>
+          <p className="mt-0.5 text-caption text-muted-foreground">
+            {DOCS_COPY.analysisPackageHint}
+          </p>
+        </div>
+
+        <div className="grid gap-2">
+          <p className="text-caption font-medium text-foreground">{DOCS_COPY.analysisTraceTitle}</p>
+          {!pkg.trace.present ? (
+            <p className="flex items-start gap-1.5 rounded-lg border border-dashed px-2.5 py-1.5 text-caption text-destructive">
+              <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              {DOCS_COPY.analysisTraceMissing}
+            </p>
+          ) : (
+            <ul className="grid gap-1 text-caption text-muted-foreground">
+              {pkg.trace.source ? <li>{DOCS_COPY.analysisTraceSource(pkg.trace.source)}</li> : null}
+              {pkg.trace.feedback ? (
+                <li className="break-words">{DOCS_COPY.analysisTraceFeedback(pkg.trace.feedback)}</li>
+              ) : null}
+              {pkg.trace.directInputBy ? (
+                <li className="break-words">
+                  {DOCS_COPY.analysisTraceDirectInput(pkg.trace.directInputBy)}
+                </li>
+              ) : null}
+              {pkg.trace.note ? (
+                <li className="break-words">{DOCS_COPY.analysisTraceNote(pkg.trace.note)}</li>
+              ) : null}
+            </ul>
+          )}
+        </div>
+
+        <div className="grid gap-1.5">
+          <p className="text-caption font-medium text-foreground">
+            {DOCS_COPY.analysisMaterialsTitle}
+          </p>
+          {pkg.materials.length === 0 ? (
+            <p className="text-caption text-muted-foreground">{DOCS_COPY.analysisMaterialsEmpty}</p>
+          ) : (
+            <ul className="grid gap-1">
+              {pkg.materials.map((material) => (
+                <li
+                  key={material.id}
+                  data-analysis-material={material.id}
+                  className="flex min-w-0 flex-wrap items-center gap-2 text-caption"
+                >
+                  <span className="font-mono text-muted-foreground">{material.id}</span>
+                  {material.found ? (
+                    material.docId && docHref(material.docId) ? (
+                      <a
+                        href={docHref(material.docId)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="min-w-0 break-words text-primary underline-offset-2 hover:underline"
+                      >
+                        {material.name || material.docTitle || material.id}
+                      </a>
+                    ) : (
+                      <span className="min-w-0 break-words">{material.name || material.docTitle}</span>
+                    )
+                  ) : (
+                    <span className="text-destructive">{DOCS_COPY.analysisMaterialsMissing(material.id)}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="grid gap-1.5">
+          <p className="text-caption font-medium text-foreground">
+            {DOCS_COPY.analysisPackageKnowledgeTitle}
+          </p>
+          {pkg.knowledge.length === 0 ? (
+            <p className="text-caption text-muted-foreground">
+              {DOCS_COPY.analysisPackageKnowledgeEmpty}
+            </p>
+          ) : (
+            <ul className="grid gap-1">
+              {pkg.knowledge.map((entry) => (
+                <li
+                  key={entry.id}
+                  data-analysis-knowledge={entry.id}
+                  className="flex min-w-0 items-center justify-between gap-2 rounded-md border bg-muted/20 px-2 py-1 text-caption"
+                >
+                  <span className="min-w-0 break-words">
+                    <span className="mr-1.5 font-mono text-muted-foreground">{entry.id}</span>
+                    {entry.found ? entry.title : "（不存在）"}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {entry.found ? (
+                      <Badge variant={badgeVariantForStatus(entry.status)}>
+                        {DOCS_COPY.analysisKnowledgeStatus(entry.status)}
+                      </Badge>
+                    ) : null}
+                    {entry.categoryKey && onOpenKnowledge ? (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={() => onOpenKnowledge(entry.categoryKey)}
+                      >
+                        {DOCS_COPY.analysisGapOpen}
+                      </Button>
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="grid gap-1.5">
+          <p className="text-caption font-medium text-foreground">
+            {DOCS_COPY.analysisOpenQuestionsTitle}
+          </p>
+          {pkg.openQuestions.length === 0 ? (
+            <p className="text-caption text-muted-foreground">
+              {DOCS_COPY.analysisOpenQuestionsEmpty}
+            </p>
+          ) : (
+            <ul className="grid gap-1">
+              {pkg.openQuestions.map((entry) => (
+                <li
+                  key={entry.id}
+                  data-analysis-oq={entry.id}
+                  className="flex min-w-0 items-center justify-between gap-2 rounded-md border bg-muted/20 px-2 py-1 text-caption"
+                >
+                  <span className="min-w-0 break-words">
+                    <span className="mr-1.5 font-mono text-muted-foreground">{entry.id}</span>
+                    {entry.title}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    <Badge variant={badgeVariantForStatus(entry.status)}>
+                      {DOCS_COPY.analysisKnowledgeStatus(entry.status)}
+                    </Badge>
+                    {entry.categoryKey && onOpenKnowledge ? (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={() => onOpenKnowledge(entry.categoryKey)}
+                      >
+                        {DOCS_COPY.analysisGapOpen}
+                      </Button>
+                    ) : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="grid gap-1.5">
+          <p className="text-caption font-medium text-foreground">
+            {DOCS_COPY.analysisStageDocsTitle}
+          </p>
+          {pkg.stageDocs.length === 0 ? (
+            <p className="text-caption text-muted-foreground">{DOCS_COPY.analysisStageDocsEmpty}</p>
+          ) : (
+            <ul className="grid gap-1">
+              {pkg.stageDocs.map((doc) => (
+                <li
+                  key={doc.docId}
+                  data-analysis-stage-doc={doc.docId}
+                  className="flex min-w-0 items-center justify-between gap-2 rounded-md border bg-muted/20 px-2 py-1 text-caption"
+                >
+                  <span className="min-w-0 break-words">
+                    <span className="mr-1.5 text-muted-foreground">{doc.category}</span>
+                    {doc.title}
+                    <span className="ml-1.5 text-muted-foreground">
+                      {DOCS_COPY.analysisStageDocRevision(doc.revision)}
+                    </span>
+                  </span>
+                  {onOpenStageDoc ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => onOpenStageDoc(doc.docId)}
+                    >
+                      {DOCS_COPY.analysisGapOpen}
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="grid gap-1.5">
+          <p className="text-caption font-medium text-foreground">{DOCS_COPY.analysisScopeTitle}</p>
+          <div className="grid gap-1 text-caption">
+            <span className="text-muted-foreground">{DOCS_COPY.analysisScopeInScope}</span>
+            {pkg.scope.scope.length === 0 ? (
+              <span className="text-destructive">{DOCS_COPY.analysisScopeEmpty}</span>
+            ) : (
+              <ul className="list-disc pl-4">
+                {pkg.scope.scope.map((item) => (
+                  <li key={item} className="break-words">
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <span className="text-muted-foreground">{DOCS_COPY.analysisScopeExclusions}</span>
+            {!pkg.scope.exclusionsRecorded ? (
+              <span className="text-destructive">{DOCS_COPY.analysisExclusionsEmpty}</span>
+            ) : pkg.scope.exclusions.length === 0 ? (
+              <span>{DOCS_COPY.analysisNoExclusions}</span>
+            ) : (
+              <ul className="list-disc pl-4">
+                {pkg.scope.exclusions.map((item) => (
+                  <li key={item} className="break-words">
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        <div className="grid gap-1.5">
+          <p className="text-caption font-medium text-foreground">{DOCS_COPY.analysisGapsTitle}</p>
+          {pkg.gaps.length === 0 ? (
+            <p className="text-caption text-muted-foreground">{DOCS_COPY.analysisGapsEmpty}</p>
+          ) : (
+            <ul className="grid gap-1">
+              {pkg.gaps.map((gap, index) => (
+                <li
+                  key={`${gap.kind}-${gap.targetId ?? index}`}
+                  data-analysis-gap={gap.kind}
+                  className="flex min-w-0 items-start justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2 py-1 text-caption text-destructive"
+                >
+                  <span className="min-w-0 break-words">{gap.message}</span>
+                  {gap.kind === "unknown_stage_doc" && gap.docId && onOpenStageDoc ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => onOpenStageDoc(gap.docId!)}
+                    >
+                      {DOCS_COPY.analysisGapOpen}
+                    </Button>
+                  ) : gap.categoryKey && onOpenKnowledge ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => onOpenKnowledge(gap.categoryKey)}
+                    >
+                      {DOCS_COPY.analysisGapOpen}
+                    </Button>
+                  ) : gap.kind === "unknown_material" && gap.targetId ? (
+                    <span className="shrink-0 font-mono">{gap.targetId}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      <section aria-label={DOCS_COPY.analysisSessionLogLabel} className="grid gap-2">
+        <div
+          role="log"
+          aria-label={DOCS_COPY.analysisSessionLogLabel}
+          className="grid max-h-72 gap-2 overflow-y-auto rounded-lg border bg-background p-2"
+        >
+          {turns.length === 0 ? (
+            <p className="text-caption text-muted-foreground">{DOCS_COPY.analysisSessionEmpty}</p>
+          ) : (
+            turns.map((turn, index) => (
+              <div
+                key={`${turn.role}-${index}`}
+                data-analysis-turn={turn.role}
+                className={cn(
+                  "max-w-[92%] rounded-lg border px-2.5 py-1.5 text-caption",
+                  turn.role === "assistant"
+                    ? "justify-self-start bg-muted/30"
+                    : "justify-self-end bg-primary/5",
+                )}
+              >
+                <p className="mb-0.5 font-medium text-foreground">
+                  {turn.role === "assistant"
+                    ? DOCS_COPY.analysisSessionAssistantLabel
+                    : DOCS_COPY.analysisSessionUserLabel}
+                </p>
+                <p className="whitespace-pre-wrap break-words text-foreground">{turn.text}</p>
+              </div>
+            ))
+          )}
+        </div>
+
+        {unavailable ? (
+          <p role="status" className="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-caption text-destructive">
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">
+              {DOCS_COPY.analysisSessionUnavailable(unavailable)}
+              <span className="mt-0.5 block text-muted-foreground">
+                {DOCS_COPY.analysisSessionUnavailableManual}
+              </span>
+            </span>
+          </p>
+        ) : null}
+        {error ? (
+          <p role="alert" className="flex items-start gap-1.5 text-caption text-destructive">
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">{error}</span>
+          </p>
+        ) : null}
+
+        <form onSubmit={submit} className="grid gap-2">
+          <label htmlFor="analysis-session-input" className="text-caption font-medium text-foreground">
+            {DOCS_COPY.analysisSessionInputLabel}
+          </label>
+          <Textarea
+            id="analysis-session-input"
+            aria-label={DOCS_COPY.analysisSessionInputLabel}
+            value={input}
+            onChange={(event) => {
+              setInput(event.target.value);
+              setInputError(null);
+            }}
+            placeholder={DOCS_COPY.analysisSessionPlaceholder}
+            rows={2}
+            className="text-caption"
+          />
+          {inputError ? (
+            <p role="alert" className="text-caption text-destructive">
+              {inputError}
+            </p>
+          ) : null}
+          <div>
+            <Button type="submit" size="sm" disabled={busy}>
+              {busy ? (
+                <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              ) : null}
+              {busy ? DOCS_COPY.analysisSessionSending : DOCS_COPY.analysisSessionSend}
+            </Button>
+          </div>
+        </form>
+      </section>
+    </section>
+  );
+}
+
+export interface G2ConfirmationCardProps {
+  requirementId: string;
+  pkg: AnalysisPackage;
+  suggestions: AnalysisAssistantSuggestion | null;
+  gateBusy: boolean;
+  busy: boolean;
+  onSaveDecision: (content: string) => Promise<void>;
+  onApproveG2: (note: string) => Promise<void>;
+  onRequestChanges: (feedback: string) => Promise<boolean>;
+}
+
+/**
+ * G2 range confirmation card: AI/package-drafted scope, exclusions and OQ
+ * dispositions; the human edits/confirms and clicks 通过 G2 or 需要修改.
+ */
+export function G2ConfirmationCard({
+  requirementId,
+  pkg,
+  suggestions,
+  gateBusy,
+  busy,
+  onSaveDecision,
+  onApproveG2,
+  onRequestChanges,
+}: G2ConfirmationCardProps) {
+  const [scopeText, setScopeText] = useState("");
+  const [exclusionsText, setExclusionsText] = useState("");
+  const [oqDrafts, setOqDrafts] = useState<
+    { id: string; decision: string; owner: string; note: string }[]
+  >([]);
+  const [knowledgeDrafts, setKnowledgeDrafts] = useState<
+    { id: string; decision: string; owner: string; note: string }[]
+  >([]);
+  const [dirty, setDirty] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDirty(false);
+    setFeedback("");
+    setError(null);
+  }, [requirementId]);
+
+  useEffect(() => {
+    if (dirty) return;
+    const next = buildG2Draft(pkg, suggestions);
+    setScopeText(next.scope.join("\n"));
+    setExclusionsText(next.exclusions.length > 0 ? next.exclusions.join("\n") : "");
+    setOqDrafts(next.oqDrafts);
+    setKnowledgeDrafts(next.knowledgeDrafts);
+  }, [dirty, pkg, suggestions]);
+
+  const scope = useMemo(
+    () =>
+      scopeText
+        .split(/\n+/)
+        .map((line) => line.trim())
+        .filter(Boolean),
+    [scopeText],
+  );
+  const exclusionLines = useMemo(
+    () =>
+      exclusionsText
+        .split(/\n+/)
+        .map((line) => line.trim())
+        .filter(Boolean),
+    [exclusionsText],
+  );
+  const exclusionsExplicit = exclusionLines.length > 0;
+  const exclusions = exclusionLines.filter((line) => line !== "无");
+
+  const dispositions: AnalysisDisposition[] = useMemo(
+    () =>
+      [...oqDrafts, ...knowledgeDrafts]
+        .filter((entry) => entry.decision.trim())
+        .map((entry) => ({
+          id: entry.id,
+          decision: entry.decision.trim(),
+          owner: entry.owner.trim(),
+          note: entry.note.trim(),
+        })),
+    [oqDrafts, knowledgeDrafts],
+  );
+
+  const liveProblems = useMemo(() => {
+    const problems: string[] = [];
+    if (!pkg.trace.present) problems.push("G2 预检：需求正文缺少「## 来源追溯」");
+    if (scope.length === 0) problems.push("G2 预检：缺少范围说明");
+    if (!exclusionsExplicit) problems.push("G2 预检：缺少排除项说明");
+    for (const ref of pkg.knowledge) {
+      if (!ref.found || ref.status === "已确认" || ref.status === "已废弃") continue;
+      const draft = knowledgeDrafts.find((entry) => entry.id === ref.id);
+      if (!draft?.decision.trim()) {
+        problems.push(`G2 预检：待确认知识 ${ref.id} 尚未有结论或显式豁免`);
+      }
+    }
+    for (const ref of pkg.openQuestions) {
+      const draft = oqDrafts.find((entry) => entry.id === ref.id);
+      if (!draft?.decision.trim()) {
+        problems.push(`G2 预检：${ref.id} 尚未有处理结论或显式豁免`);
+      }
+    }
+    return problems;
+  }, [exclusionsExplicit, knowledgeDrafts, oqDrafts, pkg, scope.length]);
+
+  const updateOq = (id: string, patch: Partial<{ decision: string; owner: string }>) => {
+    setDirty(true);
+    setOqDrafts((current) =>
+      current.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)),
+    );
+  };
+
+  const updateKnowledge = (id: string, patch: Partial<{ decision: string; owner: string }>) => {
+    setDirty(true);
+    setKnowledgeDrafts((current) =>
+      current.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)),
+    );
+  };
+
+  const approve = async () => {
+    if (gateBusy || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const content = analysisDecisionComment({
+        requirementId,
+        scope,
+        exclusions,
+        exclusionsExplicit,
+        dispositions,
+      });
+      await onSaveDecision(content);
+      setDirty(false);
+      const scopeSummary = scope.length > 0 ? scope.join("、") : "待补充";
+      const exclusionSummary =
+        exclusions.length > 0 ? exclusions.join("、") : exclusionsExplicit ? "无" : "待补充";
+      const dispositionSummary = dispositions
+        .map((entry) => `${entry.id} ${entry.decision}${entry.owner ? `（${entry.owner}）` : ""}`)
+        .join("、");
+      const note = `${DOCS_COPY.analysisG2NotePrefix}范围：${scopeSummary}；排除项：${exclusionSummary}${
+        dispositionSummary ? `；处理：${dispositionSummary}` : ""
+      }`;
+      await onApproveG2(note);
+    } catch (saveError) {
+      setError(`${DOCS_COPY.analysisG2SaveFailed}${errorText(saveError)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const requestChanges = async () => {
+    if (busy) return;
+    const text = feedback.trim();
+    if (!text) {
+      setError(DOCS_COPY.analysisG2FeedbackRequired);
+      return;
+    }
+    setError(null);
+    const ok = await onRequestChanges(text);
+    if (ok) setFeedback("");
+  };
+
+  return (
+    <section
+      aria-label={DOCS_COPY.analysisG2Title}
+      className="grid gap-3 rounded-xl border bg-card p-3"
+    >
+      <div>
+        <h4 className="text-label font-semibold">{DOCS_COPY.analysisG2Title}</h4>
+        <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.analysisG2Hint}</p>
+      </div>
+
+      <div className="grid gap-2">
+        <label className="grid gap-1">
+          <span className="text-caption font-medium text-foreground">
+            {DOCS_COPY.analysisG2ScopeLabel}
+          </span>
+          <Textarea
+            aria-label={DOCS_COPY.analysisG2ScopeLabel}
+            value={scopeText}
+            onChange={(event) => {
+              setScopeText(event.target.value);
+              setDirty(true);
+            }}
+            rows={3}
+            className="text-caption"
+          />
+        </label>
+        <label className="grid gap-1">
+          <span className="text-caption font-medium text-foreground">
+            {DOCS_COPY.analysisG2ExclusionsLabel}
+          </span>
+          <Textarea
+            aria-label={DOCS_COPY.analysisG2ExclusionsLabel}
+            value={exclusionsText}
+            onChange={(event) => {
+              setExclusionsText(event.target.value);
+              setDirty(true);
+            }}
+            rows={2}
+            className="text-caption"
+          />
+        </label>
+      </div>
+
+      <div className="grid gap-1.5">
+        <p className="text-caption font-medium text-foreground">{DOCS_COPY.analysisG2OqTitle}</p>
+        {oqDrafts.length === 0 ? (
+          <p className="text-caption text-muted-foreground">{DOCS_COPY.analysisG2OqEmpty}</p>
+        ) : (
+          <ul className="grid gap-1.5">
+            {oqDrafts.map((entry) => {
+              const ref = pkg.openQuestions.find((item) => item.id === entry.id);
+              return (
+                <li
+                  key={entry.id}
+                  data-g2-oq={entry.id}
+                  className="grid gap-1.5 rounded-lg border bg-background p-2 text-caption sm:grid-cols-[minmax(0,1fr)_120px_120px]"
+                >
+                  <span className="min-w-0 break-words">
+                    <span className="mr-1.5 font-mono text-muted-foreground">{entry.id}</span>
+                    {ref?.title}
+                  </span>
+                  <select
+                    aria-label={`${entry.id} ${DOCS_COPY.analysisG2DecisionLabel}`}
+                    value={entry.decision}
+                    onChange={(event) => updateOq(entry.id, { decision: event.target.value })}
+                    className={inputClass}
+                  >
+                    <option value="">{DOCS_COPY.analysisG2DecisionPlaceholder}</option>
+                    {DOCS_COPY.analysisG2OqOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    aria-label={`${entry.id} ${DOCS_COPY.analysisG2OwnerLabel}`}
+                    value={entry.owner}
+                    onChange={(event) => updateOq(entry.id, { owner: event.target.value })}
+                    placeholder={DOCS_COPY.analysisG2OwnerLabel}
+                    className={inputClass}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <div className="grid gap-1.5">
+        <p className="text-caption font-medium text-foreground">
+          {DOCS_COPY.analysisG2KnowledgeTitle}
+        </p>
+        {knowledgeDrafts.length === 0 ? (
+          <p className="text-caption text-muted-foreground">
+            {DOCS_COPY.analysisG2KnowledgeEmpty}
+          </p>
+        ) : (
+          <ul className="grid gap-1.5">
+            {knowledgeDrafts.map((entry) => {
+              const ref = pkg.knowledge.find((item) => item.id === entry.id);
+              return (
+                <li
+                  key={entry.id}
+                  data-g2-knowledge={entry.id}
+                  className="grid gap-1.5 rounded-lg border bg-background p-2 text-caption sm:grid-cols-[minmax(0,1fr)_120px_120px]"
+                >
+                  <span className="min-w-0 break-words">
+                    <span className="mr-1.5 font-mono text-muted-foreground">{entry.id}</span>
+                    {ref?.title}
+                  </span>
+                  <select
+                    aria-label={`${entry.id} ${DOCS_COPY.analysisG2DecisionLabel}`}
+                    value={entry.decision}
+                    onChange={(event) => updateKnowledge(entry.id, { decision: event.target.value })}
+                    className={inputClass}
+                  >
+                    <option value="">{DOCS_COPY.analysisG2DecisionPlaceholder}</option>
+                    {DOCS_COPY.analysisG2KnowledgeOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    aria-label={`${entry.id} ${DOCS_COPY.analysisG2OwnerLabel}`}
+                    value={entry.owner}
+                    onChange={(event) => updateKnowledge(entry.id, { owner: event.target.value })}
+                    placeholder={DOCS_COPY.analysisG2OwnerLabel}
+                    className={inputClass}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <div className="grid gap-1.5">
+        <p className="text-caption font-medium text-foreground">
+          {DOCS_COPY.analysisG2PrecheckTitle}
+        </p>
+        {liveProblems.length === 0 ? (
+          <p role="status" className="flex items-center gap-1.5 text-caption text-primary">
+            <Check className="size-3.5" aria-hidden="true" />
+            {DOCS_COPY.analysisG2PrecheckOk}
+          </p>
+        ) : (
+          <ul className="grid gap-1 rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-caption text-destructive">
+            {liveProblems.map((problem) => (
+              <li key={problem} className="flex items-start gap-1.5 break-words">
+                <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                {problem}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <label className="grid gap-1">
+        <span className="text-caption font-medium text-foreground">
+          {DOCS_COPY.analysisG2FeedbackLabel}
+        </span>
+        <Textarea
+          aria-label={DOCS_COPY.analysisG2FeedbackLabel}
+          value={feedback}
+          onChange={(event) => setFeedback(event.target.value)}
+          placeholder={DOCS_COPY.analysisG2FeedbackPlaceholder}
+          rows={2}
+          className="text-caption"
+        />
+      </label>
+
+      {error ? (
+        <p role="alert" className="flex items-start gap-1.5 text-caption text-destructive">
+          <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">{error}</span>
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" disabled={gateBusy || saving || busy} onClick={() => void approve()}>
+          {gateBusy || saving ? (
+            <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          ) : null}
+          {gateBusy || saving ? DOCS_COPY.analysisG2Approving : DOCS_COPY.analysisG2Approve}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy || saving}
+          onClick={() => void requestChanges()}
+        >
+          {busy ? (
+            <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          ) : (
+            <FileText aria-hidden="true" />
+          )}
+          {busy ? DOCS_COPY.analysisG2Requesting : DOCS_COPY.analysisG2RequestChanges}
+        </Button>
+        <span className="text-caption text-muted-foreground">
+          {DOCS_COPY.analysisG2UnavailableManual}
+        </span>
+      </div>
+    </section>
+  );
+}

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "re
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useCreateDoc, useUpdateDoc } from "@multica/core/docs";
-import { issueTimelineOptions, useCreateComment, useUpdateIssue } from "@multica/core/issues";
+import { issueDetailOptions, issueTimelineOptions, useCreateComment, useUpdateIssue } from "@multica/core/issues";
 import type { IssueStatus, Project } from "@multica/core/types";
 import { AlertCircle, Check, FileText, LoaderCircle } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
@@ -21,7 +21,14 @@ import {
   type AnalysisGateId,
 } from "../../lifecycle";
 import type { WorkbenchRequirement } from "../workbench-model";
-import { gateProblemsFromError, submitRequirementGate } from "./api";
+import {
+  analysisChatComment,
+  analysisSessionTurns,
+  buildAnalysisPackage,
+  type AnalysisAssistantSuggestion,
+} from "./analysis-model";
+import { AnalysisSessionPanel, G2ConfirmationCard } from "./analysis-session";
+import { askAnalysisAssistant, gateProblemsFromError, submitRequirementGate } from "./api";
 import { DOCS_COPY } from "./copy";
 import {
   ANALYSIS_ARTIFACT_CONFIGS,
@@ -58,6 +65,8 @@ export interface RequirementAnalysisProps {
   onChanged: () => void;
   onRefreshCatalog: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
+  onOpenStageDoc?: (docId: string) => void;
+  onOpenKnowledge?: (categoryKey?: string | null) => void;
 }
 
 function errorText(error: unknown): string {
@@ -807,10 +816,18 @@ export function RequirementAnalysis({
   onChanged,
   onRefreshCatalog,
   onOpenWorkbench,
+  onOpenStageDoc,
+  onOpenKnowledge,
 }: RequirementAnalysisProps) {
   const issueId = requirement.issueId ?? requirement.id;
   const timeline = useQuery(issueTimelineOptions(issueId));
+  const issueDetail = useQuery({
+    ...issueDetailOptions(wsId, issueId),
+    enabled: Boolean(wsId && issueId),
+  });
+  const createComment = useCreateComment(issueId);
   const updateIssue = useUpdateIssue();
+  const description = issueDetail.data?.description ?? "";
   const comments = useMemo(
     () =>
       (timeline.data ?? []).flatMap((entry) =>
@@ -823,6 +840,27 @@ export function RequirementAnalysis({
   const markers = useMemo(() => readRootMarkers(comments), [comments]);
   const approvedGates = markers.approvedGates;
   const nextGate = nextAnalysisGate(approvedGates);
+  const analysisPackage = useMemo(
+    () =>
+      buildAnalysisPackage({
+        requirementId: requirement.id,
+        requirementTitle: requirement.title,
+        issueId,
+        description,
+        catalog,
+        comments,
+      }),
+    [catalog, comments, description, issueId, requirement.id, requirement.title],
+  );
+  const analysisTurns = useMemo(
+    () => analysisSessionTurns(comments, requirement.id),
+    [comments, requirement.id],
+  );
+  const [assistantSuggestions, setAssistantSuggestions] =
+    useState<AnalysisAssistantSuggestion | null>(null);
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatUnavailable, setChatUnavailable] = useState<string | null>(null);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [gateNote, setGateNote] = useState("");
   const [architectureChanged, setArchitectureChanged] = useState(false);
   const [gateBusy, setGateBusy] = useState(false);
@@ -831,6 +869,10 @@ export function RequirementAnalysis({
   const [gateNotice, setGateNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    setAssistantSuggestions(null);
+    setChatBusy(false);
+    setChatUnavailable(null);
+    setChatError(null);
     setGateNote("");
     setArchitectureChanged(false);
     setGateError(null);
@@ -838,7 +880,49 @@ export function RequirementAnalysis({
     setGateNotice(null);
   }, [requirement.id]);
 
-  const approveNextGate = async (gateId: AnalysisGateId) => {
+  const sendAnalysisMessage = async (raw: string): Promise<boolean> => {
+    if (chatBusy) return false;
+    const message = raw.trim();
+    if (!message) return false;
+    setChatBusy(true);
+    setChatUnavailable(null);
+    setChatError(null);
+    try {
+      await createComment.mutateAsync({
+        content: analysisChatComment(requirement.id, "user", message),
+      });
+      await timeline.refetch();
+      const reply = await askAnalysisAssistant({
+        issueId,
+        projectId: project.id,
+        message,
+      });
+      if (!reply.available) {
+        setChatUnavailable(reply.reason);
+        return false;
+      }
+      await createComment.mutateAsync({
+        content: analysisChatComment(requirement.id, "assistant", reply.reply),
+      });
+      setAssistantSuggestions(reply.suggestions);
+      await timeline.refetch();
+      onChanged();
+      return true;
+    } catch (error) {
+      setChatError(`${DOCS_COPY.analysisSessionFailed}${errorText(error)}`);
+      return false;
+    } finally {
+      setChatBusy(false);
+    }
+  };
+
+  const saveDecisionComment = async (content: string) => {
+    await createComment.mutateAsync({ content });
+    await timeline.refetch();
+    onChanged();
+  };
+
+  const approveNextGate = async (gateId: AnalysisGateId, noteOverride?: string) => {
     if (gateBusy) return;
     setGateBusy(true);
     setGateError(null);
@@ -848,7 +932,7 @@ export function RequirementAnalysis({
       const result = await submitRequirementGate({
         issueId,
         gateId,
-        note: gateNote,
+        note: noteOverride ?? gateNote,
         architectureChanged: gateId === "gate_5" && architectureChanged,
       });
       try {
@@ -912,6 +996,23 @@ export function RequirementAnalysis({
         </div>
       </div>
 
+      <AnalysisSessionPanel
+        requirement={requirement}
+        comments={comments}
+        timelineReady={timeline.data !== undefined}
+        timelineRefetch={timeline.refetch}
+        pkg={analysisPackage}
+        turns={analysisTurns}
+        busy={chatBusy}
+        unavailable={chatUnavailable}
+        error={chatError}
+        onSend={async (message) => {
+          await sendAnalysisMessage(message);
+        }}
+        onOpenStageDoc={onOpenStageDoc}
+        onOpenKnowledge={onOpenKnowledge}
+      />
+
       <section
         aria-label={DOCS_COPY.gateProgressTitle}
         className="grid gap-2 rounded-xl border bg-card p-3"
@@ -951,49 +1052,62 @@ export function RequirementAnalysis({
         </ol>
 
         {nextGate ? (
-          <form
-            aria-label={DOCS_COPY.gateApprove(ANALYSIS_GATE_TITLES[nextGate])}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void approveNextGate(nextGate);
-            }}
-            className="grid gap-2"
-          >
-            <label className="grid gap-1">
-              <span className="text-caption text-muted-foreground">{DOCS_COPY.gateNoteLabel}</span>
-              <Textarea
-                aria-label={DOCS_COPY.gateNoteLabel}
-                value={gateNote}
-                onChange={(event) => setGateNote(event.target.value)}
-                placeholder={DOCS_COPY.gateNotePlaceholder}
-                rows={2}
-                className="text-caption"
-              />
-            </label>
-            {nextGate === "gate_5" ? (
-              <label className="flex items-center gap-2 text-caption">
-                <input
-                  type="checkbox"
-                  checked={architectureChanged}
-                  onChange={(event) => setArchitectureChanged(event.target.checked)}
+          nextGate === "gate_2" ? (
+            <G2ConfirmationCard
+              requirementId={requirement.id}
+              pkg={analysisPackage}
+              suggestions={assistantSuggestions}
+              gateBusy={gateBusy}
+              busy={chatBusy}
+              onSaveDecision={saveDecisionComment}
+              onApproveG2={(note) => approveNextGate("gate_2", note)}
+              onRequestChanges={sendAnalysisMessage}
+            />
+          ) : (
+            <form
+              aria-label={DOCS_COPY.gateApprove(ANALYSIS_GATE_TITLES[nextGate])}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void approveNextGate(nextGate);
+              }}
+              className="grid gap-2"
+            >
+              <label className="grid gap-1">
+                <span className="text-caption text-muted-foreground">{DOCS_COPY.gateNoteLabel}</span>
+                <Textarea
+                  aria-label={DOCS_COPY.gateNoteLabel}
+                  value={gateNote}
+                  onChange={(event) => setGateNote(event.target.value)}
+                  placeholder={DOCS_COPY.gateNotePlaceholder}
+                  rows={2}
+                  className="text-caption"
                 />
-                {DOCS_COPY.gateArchitectureChanged}
               </label>
-            ) : null}
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" size="sm" disabled={gateBusy}>
-                {gateBusy ? (
-                  <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                ) : null}
-                {gateBusy
-                  ? DOCS_COPY.gateApproving
-                  : DOCS_COPY.gateApprove(ANALYSIS_GATE_TITLES[nextGate])}
-              </Button>
-              <span className="text-caption text-muted-foreground">
-                {DOCS_COPY.gatePassedStatusNote}
-              </span>
-            </div>
-          </form>
+              {nextGate === "gate_5" ? (
+                <label className="flex items-center gap-2 text-caption">
+                  <input
+                    type="checkbox"
+                    checked={architectureChanged}
+                    onChange={(event) => setArchitectureChanged(event.target.checked)}
+                  />
+                  {DOCS_COPY.gateArchitectureChanged}
+                </label>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="submit" size="sm" disabled={gateBusy}>
+                  {gateBusy ? (
+                    <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  ) : null}
+                  {gateBusy
+                    ? DOCS_COPY.gateApproving
+                    : DOCS_COPY.gateApprove(ANALYSIS_GATE_TITLES[nextGate])}
+                </Button>
+                <span className="text-caption text-muted-foreground">
+                  {DOCS_COPY.gatePassedStatusNote}
+                </span>
+              </div>
+            </form>
+          )
         ) : (
           <p role="status" className="rounded-lg border bg-primary/5 px-3 py-2 text-caption">
             {DOCS_COPY.gateAllPassed}

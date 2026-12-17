@@ -809,6 +809,31 @@ PRD 按结构化 REQ 块解析字段表、交互规则与验收标准，UED 依�
   阈值编辑回流、草稿生成/应用/归档、Copilot 指令、上游波纹同步、知识库同步）。
 - 无新增上游接缝（定制逻辑全部在 `packages/custom-requirements/cockpit/docs/`）。
 
+### MULT-99 需求分析会话与 G2 范围确认卡
+
+`/cockpit/docs` 需求分析 Zone 选中标准需求后自动创建/恢复分析会话：会话启动与对话写入需求
+Issue 评论（`<!-- analysis:session requirement=... -->` 与 `role=user|assistant`），范围/排除项与
+OQ/待确认知识处理写入结构化决定评论（`<!-- analysis:decision requirement=... -->`），G2 放行仍
+调用现有 `POST /api/requirements/gate`（人工身份，`gateId=gate_2`，自动生成门禁备注）。分析包由
+需求正文 `## 来源追溯` 与项目知识库目录装配，展示素材/关键知识/未决 OQ/相关阶段文档/范围与
+排除项/缺口清单；缺口与引用可跳转阶段文档或知识分类。会话追问复用
+`POST /api/workbench/assistant`（`stageId=docs.analysis`），服务端校验项目/需求可见性并投影有界
+分析包上下文，助手不可用时返回明确不可用态且不伪造回复。G2 预检校验来源追溯、范围与排除项、
+待确认知识/OQ 结论或显式豁免，未通过返回既有 409 `problems` 结构。无新增表、存储或路由。
+
+- 前端：`cockpit/docs/analysis-model.ts`（解析/装配/预检/标记纯模型）、
+  `cockpit/docs/analysis-session.tsx`（会话与确认卡）、`requirement-analysis.tsx` / `api.ts` /
+  `docs-workbench.tsx` 挂载；`collab/chat.ts` 识别分析会话标记避免影响流程状态。
+- 服务端：`server/internal/custom/workbench/analysis.go` 投影需求级分析包并扩展助手响应可选
+  `scopeDraft`/`exclusionDraft`/`oqSuggestions`；`server/internal/custom/requirementmgmt/analysis.go`
+  解析决定评论并提供 `G2RangeProblems`。
+- 新增单测：`analysis-model.test.ts`、`docs-workbench.test.tsx` 会话/G2 用例、
+  `server/internal/custom/workbench/analysis_test.go`、`server/internal/custom/requirementmgmt/analysis_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/requirement_flow.go` | G2 分支内加载项目知识库状态并调用 `requirementmgmt.G2RangeProblems` 追加预检 problems | Low. One conditional block inside the existing gate decision; G3–G5 unchanged. |
+
 ### MULT-93 调研工作台四 Zone
 
 `/cockpit/research` now renders `ResearchWorkbench`

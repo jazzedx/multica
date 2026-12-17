@@ -600,7 +600,10 @@ func ReadFlowMarkers(contents []string) ([]string, []RequirementArtifact) {
 	var gates []string
 	var artifacts []RequirementArtifact
 	for _, content := range contents {
-		if !strings.Contains(content, "<!--") || strings.Contains(content, "workbench:chat") {
+		if !strings.Contains(content, "<!--") ||
+			strings.Contains(content, "workbench:chat") ||
+			strings.Contains(content, "analysis:session") ||
+			strings.Contains(content, "analysis:decision") {
 			continue
 		}
 		for _, match := range markerGate.FindAllStringSubmatch(content, -1) {

@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   docs: {} as Record<string, DocRecord>,
   docSeq: 0,
   timelineComments: [] as { type: string; content: string; created_at: string }[],
+  issueDescription: "" as string,
   gateError: null as unknown,
   gateRequest: null as { issueId: string; gateId: string; note?: string; architectureChanged?: boolean } | null,
   createdIssueInput: null as unknown,
@@ -71,6 +72,10 @@ vi.mock("@multica/core/issues", () => ({
   useCreateIssue: () => ({ mutateAsync: mocks.createIssue }),
   useCreateComment: () => ({ mutateAsync: mocks.createComment }),
   useUpdateIssue: () => ({ mutateAsync: mocks.updateIssue }),
+  issueDetailOptions: (issueId: string) => ({
+    queryKey: ["test-issue-detail", issueId],
+    queryFn: async () => ({ id: issueId, description: mocks.issueDescription }),
+  }),
   issueTimelineOptions: (issueId: string) => ({
     queryKey: ["test-timeline", issueId],
     queryFn: async () => mocks.timelineComments,
@@ -404,6 +409,8 @@ beforeEach(() => {
   mocks.timelineComments = [
     { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_2 -->", created_at: "2026-12-16T00:00:00Z" },
   ];
+  mocks.issueDescription =
+    "支持列表导出。\n\n## 来源追溯\n\n- 来源：客户\n- 素材：M-001\n- 知识条目：BIZ-001、OQ-001";
   mocks.gateError = null;
   mocks.gateRequest = null;
   mocks.createdIssueInput = null;
@@ -607,7 +614,13 @@ describe("DocsWorkbench four zones", () => {
     fireEvent.click(within(prdCard).getByRole("button", { name: "登记到需求" }));
 
     await waitFor(() => expect(mocks.createComment).toHaveBeenCalled());
-    const arg = mocks.createComment.mock.calls[0]?.[0] as { content: string };
+    const artifactCall = mocks.createComment.mock.calls.find((call) =>
+      String((call[0] as { content?: string }).content ?? "").includes(
+        "<!-- pipeline:artifact stage=station_3 kind=prd -->",
+      ),
+    );
+    expect(artifactCall).toBeTruthy();
+    const arg = artifactCall?.[0] as { content: string };
     expect(arg.content).toContain("<!-- pipeline:artifact stage=station_3 kind=prd -->");
     expect(arg.content).toContain("[REQ-0241 PRD](mention://doc/doc-prd)");
     await waitFor(() => expect(within(prdCard).getAllByText("已登记").length).toBeGreaterThan(0));
@@ -773,6 +786,162 @@ describe("DocsWorkbench four zones", () => {
     expect(mocks.onChanged).toHaveBeenCalled();
     expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0242");
     expect(container.querySelectorAll("[data-requirement]").length).toBeGreaterThanOrEqual(0);
+  });
+
+  it("auto-creates the analysis session, renders the package and completes G2 through the confirmation card", async () => {
+    mocks.timelineComments = [];
+    mocks.issueDescription = [
+      "支持列表导出。",
+      "",
+      "## 来源追溯",
+      "",
+      "- 来源：客户",
+      "- 素材：M-001",
+      "- 知识条目：BIZ-001、OQ-001",
+      "",
+      "## 范围",
+      "",
+      "- 列表导出",
+      "",
+      "## 排除项",
+      "",
+      "- 导入",
+    ].join("\n");
+    mocks.request.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        if (path.endsWith("/knowledge-base/changes")) {
+          return { project_id: "p1", entries: {} };
+        }
+        if (path.endsWith("/knowledge-base")) return mocks.catalogRaw;
+        if (path === "/api/workbench/assistant") {
+          return {
+            available: true,
+            reply: "建议将 OQ-001 关闭。",
+            scopeDraft: ["列表导出"],
+            exclusionDraft: ["导入"],
+            oqSuggestions: [{ id: "OQ-001", decision: "关闭", owner: "张三" }],
+          };
+        }
+        if (path === "/api/requirements/gate") {
+          const body = init?.body ? JSON.parse(init.body) : {};
+          mocks.gateRequest = body;
+          return {
+            issueId: body.issueId,
+            gateId: body.gateId,
+            gateTitle: "G2 范围确认",
+            approvedGates: ["gate_2"],
+            recordedDocuments: [],
+            comment: "/note\n<!-- pipeline:gate gate=gate_2 -->",
+          };
+        }
+        throw new Error(`unexpected request ${path}`);
+      },
+    );
+
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    await screen.findByRole("region", { name: "分析会话" });
+    await waitFor(() =>
+      expect(
+        mocks.createComment.mock.calls.some((call) =>
+          String((call[0] as { content?: string }).content ?? "").includes(
+            "<!-- analysis:session requirement=REQ-0241 -->",
+          ),
+        ),
+      ).toBe(true),
+    );
+    expect(container.querySelector('[data-analysis-material="M-001"]')).toBeTruthy();
+    expect(container.querySelector('[data-analysis-knowledge="BIZ-001"]')).toBeTruthy();
+    expect(container.querySelector('[data-analysis-oq="OQ-001"]')).toBeTruthy();
+    expect(container.querySelector('[data-analysis-stage-doc="doc-prd"]')).toBeTruthy();
+    expect(container.querySelector('[data-analysis-gap="unconfirmed_knowledge"]')).toBeTruthy();
+    expect(container.querySelector('[data-analysis-gap="unresolved_oq"]')).toBeTruthy();
+
+    const input = screen.getByLabelText("向分析助手提问") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "范围是否包含导出？" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    expect(await screen.findByText("建议将 OQ-001 关闭。")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        mocks.createComment.mock.calls.some((call) =>
+          String((call[0] as { content?: string }).content ?? "").includes("role=assistant"),
+        ),
+      ).toBe(true),
+    );
+
+    const card = await screen.findByRole("region", { name: "G2 范围确认卡" });
+    await waitFor(() =>
+      expect(within(card).getByLabelText("OQ-001 处理方式")).toBeTruthy(),
+    );
+    fireEvent.change(within(card).getByLabelText("OQ-001 处理方式"), {
+      target: { value: "关闭" },
+    });
+    fireEvent.change(within(card).getByLabelText("OQ-001 责任人"), {
+      target: { value: "张三" },
+    });
+    fireEvent.change(within(card).getByLabelText("BIZ-001 处理方式"), {
+      target: { value: "豁免" },
+    });
+    fireEvent.click(within(card).getByRole("button", { name: "通过 G2" }));
+
+    await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
+    expect(mocks.gateRequest?.gateId).toBe("gate_2");
+    expect(mocks.gateRequest?.note).toContain("G2 范围确认：");
+    expect(mocks.gateRequest?.note).toContain("OQ-001 关闭（张三）");
+    await waitFor(() =>
+      expect(
+        mocks.createComment.mock.calls.some((call) =>
+          String((call[0] as { content?: string }).content ?? "").includes(
+            "<!-- analysis:decision requirement=REQ-0241 -->",
+          ),
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(mocks.updateIssue).toHaveBeenCalledWith({
+        id: "issue-REQ-0241",
+        status: "gate_2",
+        suppress_run: true,
+      }),
+    );
+  });
+
+  it("shows structured G2 precheck problems from a blocked gate and the assistant unavailable state", async () => {
+    mocks.timelineComments = [];
+    mocks.issueDescription = "没有来源追溯";
+    mocks.assistantReply = { available: false, reason: "服务端未配置模型，助手不可用" };
+    mocks.gateError = Object.assign(new Error("blocked"), {
+      body: {
+        code: "requirement_gate_blocked",
+        problems: [
+          "G2 预检：需求正文缺少「## 来源追溯」",
+          "G2 预检：缺少范围说明",
+        ],
+      },
+    });
+
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    const input = await screen.findByLabelText("向分析助手提问");
+    fireEvent.change(input, { target: { value: "怎么补充范围？" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+
+    expect(await screen.findByText(/助手不可用：服务端未配置模型，助手不可用/)).toBeTruthy();
+    const assistantComments = mocks.createComment.mock.calls.filter((call) =>
+      String((call[0] as { content?: string }).content ?? "").includes("role=assistant"),
+    );
+    expect(assistantComments).toHaveLength(0);
+
+    const card = await screen.findByRole("region", { name: "G2 范围确认卡" });
+    expect(within(card).getByText("G2 预检：缺少范围说明")).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "通过 G2" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("门禁记录失败");
+    expect(alert.textContent).toContain("G2 预检：需求正文缺少「## 来源追溯」");
+    expect(mocks.updateIssue).not.toHaveBeenCalled();
   });
 });
 
