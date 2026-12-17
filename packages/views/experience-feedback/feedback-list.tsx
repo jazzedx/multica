@@ -4,6 +4,7 @@ import { useMemo, type ReactNode } from "react";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import { Button } from "@multica/ui/components/ui/button";
+import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { MessageSquare, Plus } from "@multica/ui/icons";
 import type { IconComponent } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
@@ -44,11 +45,15 @@ function buildFeedbackColumns({
   handoverPending?: boolean;
   deletePending?: boolean;
 }): readonly CollectionDataTableColumn<ExperienceFeedbackListItem>[] {
+  // `table-fixed`: the narrow columns get pixel widths that fit their
+  // content (a type tag, a status pill, four 28px action icons), and the
+  // title takes the remainder. Percentages clipped the tag and the action
+  // column as soon as the table was narrower than its min-width.
   return [
     {
       key: "display_id",
       header: "反馈单号",
-      width: "w-[10%]",
+      width: "w-[9.5rem]",
       cell: (row) => (
         <TruncatedTooltip content={row.display_id}>
           <span className="block truncate font-mono text-caption tabular-nums">{row.display_id}</span>
@@ -58,7 +63,7 @@ function buildFeedbackColumns({
     {
       key: "type",
       header: "类型",
-      width: "w-[5%]",
+      width: "w-20",
       // The tag carries the type hue; the row reads kind-first because the
       // colour is consistent everywhere the type appears.
       cell: (row) => <FeedbackTypeTag typeKey={row.type_key} />,
@@ -66,13 +71,13 @@ function buildFeedbackColumns({
     {
       key: "title",
       header: "标题",
-      width: "w-[23%]",
+      width: "w-auto",
       cell: (row) => <span className="line-clamp-2 font-medium">{row.title}</span>,
     },
     {
       key: "status",
       header: "流程状态",
-      width: "w-[10%]",
+      width: "w-[7.5rem]",
       cell: (row) => (
         <FeedbackWorkflowCell
           row={row}
@@ -85,7 +90,10 @@ function buildFeedbackColumns({
     {
       key: "updated",
       header: "更新",
-      width: "w-[7%]",
+      width: "w-24",
+      // Below `xl` the row already reads in workflow order, so the timestamp
+      // is the column that yields; the detail sheet shows it.
+      hideBelow: "xl",
       cell: (row) => (
         <RelativeTime value={row.updated_at} className="tabular-nums text-muted-foreground" />
       ),
@@ -93,7 +101,7 @@ function buildFeedbackColumns({
     {
       key: "reporter",
       header: "提交人",
-      width: "w-[8%]",
+      width: "w-[7.5rem]",
       cell: (row) =>
         row.reporter.name?.trim() ? (
           <TruncatedTooltip content={row.reporter.name}>
@@ -106,7 +114,10 @@ function buildFeedbackColumns({
     {
       key: "handler",
       header: "当前处理人",
-      width: "w-[9%]",
+      width: "w-[7rem]",
+      // Mostly empty for members; below `xl` nine columns do not fit, so it
+      // yields (the detail sheet still shows it).
+      hideBelow: "xl",
       cell: (row) =>
         row.handler?.name?.trim() ? (
           <TruncatedTooltip content={row.handler.name}>
@@ -119,7 +130,7 @@ function buildFeedbackColumns({
     {
       key: "linked_issue",
       header: "关联任务号",
-      width: "w-[9%]",
+      width: "w-24",
       cell: (row) =>
         row.linked_issue?.identifier ? (
           <TruncatedTooltip content={row.linked_issue.identifier}>
@@ -134,7 +145,7 @@ function buildFeedbackColumns({
     {
       key: "actions",
       header: "操作",
-      width: "w-[8%]",
+      width: "w-[9.5rem]",
       align: "left",
       cell: (row) => (
         <FeedbackListRowAction
@@ -180,6 +191,7 @@ function buildEmptyState({
         description="换个关键词或清除筛选后再看。"
         onReset={onClearFilters}
         hasFilters
+        hasSearch={hasSearch}
       />
     );
   }
@@ -188,10 +200,15 @@ function buildEmptyState({
       icon={emptyIcon}
       title={emptyTitle}
       description={emptyDescription}
+      actions={
+        <Button type="button" size="sm" onClick={onCreate}>
+          <Plus className="size-3.5" aria-hidden />
+          新建反馈
+        </Button>
+      }
     />
   );
 }
-        hasSearch={hasSearch}
 
 export interface ExperienceFeedbackListProps {
   rows: readonly ExperienceFeedbackListItem[];
@@ -204,12 +221,6 @@ export interface ExperienceFeedbackListProps {
   onClearFilters: () => void;
   onCreate: () => void;
   onOpenRow?: (row: ExperienceFeedbackListItem) => void;
-      actions={
-        <Button type="button" size="sm" onClick={onCreate}>
-          <Plus className="size-3.5" aria-hidden />
-          新建反馈
-        </Button>
-      }
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem) => void;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
@@ -283,6 +294,7 @@ export function ExperienceFeedbackList({
   );
 
   return (
+    <>
     <CollectionDataTable
       label="体验反馈列表"
       columns={columns}
@@ -292,7 +304,126 @@ export function ExperienceFeedbackList({
       empty={empty}
       footer={footer}
       onRowClick={onOpenRow}
-      tableClassName={cn("min-w-[62rem]")}
+      tableClassName="min-w-[57.5rem] xl:min-w-[64rem]"
+      className="hidden sm:flex"
     />
+    <FeedbackCardList
+      rows={rows}
+      loading={loading}
+      empty={empty}
+      footer={footer}
+      onOpenRow={onOpenRow}
+      onEditRow={onEditRow}
+      onDeleteRow={onDeleteRow}
+      onTransitionStatus={onTransitionStatus}
+      onViewWorkflow={onViewWorkflow}
+      onHandover={onHandover}
+      statusPending={statusPending}
+      handoverPending={handoverPending}
+      deletePending={deletePending}
+    />
+    </>
+  );
+}
+
+/**
+ * Below `sm` the table is a horizontal scroller wider than the phone. A card
+ * per feedback keeps the status and the row actions on screen instead.
+ */
+function FeedbackCardList({
+  rows,
+  loading,
+  empty,
+  footer,
+  onOpenRow,
+  onEditRow,
+  onDeleteRow,
+  onTransitionStatus,
+  onViewWorkflow,
+  onHandover,
+  statusPending,
+  handoverPending,
+  deletePending,
+}: {
+  rows: readonly ExperienceFeedbackListItem[];
+  loading?: boolean;
+  empty: ReactNode;
+  footer?: ReactNode;
+  onOpenRow?: (row: ExperienceFeedbackListItem) => void;
+  onEditRow?: (row: ExperienceFeedbackListItem) => void;
+  onDeleteRow?: (row: ExperienceFeedbackListItem) => void;
+  onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
+  onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
+  onHandover?: (row: ExperienceFeedbackListItem) => void;
+  statusPending?: boolean;
+  handoverPending?: boolean;
+  deletePending?: boolean;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col sm:hidden" role="region" aria-label="体验反馈列表">
+      <ul className="min-h-0 flex-1 overflow-y-auto">
+        {loading ? (
+          Array.from({ length: 4 }).map((_, i) => (
+            <li key={i} className="border-b border-border px-4 py-3">
+              <Skeleton className="mb-2 h-3.5 w-32" />
+              <Skeleton className="h-4 w-full" />
+            </li>
+          ))
+        ) : (
+          rows.map((row) => (
+            <li
+              key={row.id}
+              className={cn(
+                "border-b border-border px-4 py-3 transition-colors hover:bg-surface-hover",
+                onOpenRow && "cursor-pointer",
+              )}
+              onClick={onOpenRow ? () => onOpenRow(row) : undefined}
+            >
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-caption tabular-nums text-muted-foreground">
+                  {row.display_id}
+                </span>
+                <FeedbackTypeTag typeKey={row.type_key} />
+                <span className="ml-auto">
+                  <FeedbackWorkflowCell
+                    row={row}
+                    onTransitionStatus={onTransitionStatus}
+                    onViewWorkflow={onViewWorkflow}
+                    pending={statusPending}
+                  />
+                </span>
+              </div>
+              <p className="mt-1.5 line-clamp-2 text-body font-medium">{row.title}</p>
+              <div className="mt-2 flex items-center gap-2 text-caption text-muted-foreground">
+                <span className="truncate">
+                  {row.reporter.name?.trim() || "—"}
+                  <RelativeTime value={row.updated_at} className="ml-1.5 text-faint-foreground" />
+                </span>
+                {row.linked_issue?.identifier ? (
+                  <span className="truncate font-mono tabular-nums text-info">
+                    {row.linked_issue.identifier}
+                  </span>
+                ) : null}
+                <span className="ml-auto shrink-0" onClick={(event) => event.stopPropagation()}>
+                  <FeedbackListRowAction
+                    row={row}
+                    onOpen={onOpenRow}
+                    onEdit={onEditRow}
+                    onHandover={onHandover}
+                    onDelete={onDeleteRow}
+                    handoverPending={handoverPending}
+                    deletePending={deletePending}
+                  />
+                </span>
+              </div>
+            </li>
+          ))
+        )}
+        {!loading && rows.length === 0 ? (
+          <li className="flex min-h-[280px] items-center justify-center">{empty}</li>
+        ) : null}
+      </ul>
+      {footer ? <div className="shrink-0 border-t border-border bg-surface px-4 py-2">{footer}</div> : null}
+    </div>
   );
 }
