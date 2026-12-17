@@ -22,6 +22,7 @@ import { ConnectRemoteDialog } from "../../runtimes/components/connect-remote-di
 import { RemoteRuntimeDialog } from "../../runtimes/components/remote-runtime-dialog";
 import { QODER_RUNTIME_LOCATOR } from "../../runtimes/components/qoder-detail-page";
 import { buildRuntimeMachines } from "../../runtimes/components/runtime-machines";
+import { QuickSetup } from "./quick-setup";
 import { CreateFlowFooter } from "./create-agent-footer";
 import { AgentCreateShell } from "./create-shell";
 import { buildRuntimeChoiceGroups, type HarnessOption } from "./runtime-choice";
@@ -215,6 +216,16 @@ export function ChooseRuntimePage({
     >
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-5 py-8 sm:px-8">
+          {!squadId && currentUserId && !runtimesLoading && selection?.kind !== "qoder" && (
+            <QuickSetup
+              key={wsId}
+              options={options}
+              currentUserId={currentUserId}
+              selectedId={nextRuntimeId}
+              ownerName={ownerName}
+              onConnect={() => setShowConnectRemote(true)}
+            />
+          )}
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 className="min-w-0 text-balance text-title font-semibold tracking-tight">
               {t(($) => $.creation_studio.runtime_step.title)}

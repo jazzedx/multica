@@ -1,4 +1,14 @@
 {
+  "quick_setup": {
+    "title": "Premier agent ?",
+    "start": "Configuration rapide",
+    "hint": "Choisissez un nom et un ordinateur connecté. Pour plus de réglages, utilisez la liste ci-dessous.",
+    "unavailable": "Connectez un ordinateur ou demandez l’accès à son propriétaire.",
+    "defaults": "Vous seul pouvez utiliser cet agent. Le modèle par défaut est utilisé. Ajoutez des compétences ensuite.",
+    "machine": "Ordinateur et outil",
+    "goal": "Mission de l’agent (facultatif)",
+    "reselect": "Ordinateur indisponible. Choisissez-en un autre."
+  },
   "definition": {
     "share": "Partager uniquement la définition",
     "stop": "Arrêter le partage et rendre privé",

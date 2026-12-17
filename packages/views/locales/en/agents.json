@@ -1,4 +1,14 @@
 {
+  "quick_setup": {
+    "title": "First agent?",
+    "start": "Quick setup",
+    "hint": "Start with a name and an online machine. Use the list below for advanced settings.",
+    "unavailable": "Connect a machine or ask its owner for access. Offline machines need to reconnect.",
+    "defaults": "Only you can run this agent. It uses the default model. You can add skills later.",
+    "machine": "Machine and tool",
+    "goal": "What should the agent do? (optional)",
+    "reselect": "This machine is no longer available. Choose another."
+  },
   "definition": {
     "share": "Share definition only",
     "stop": "Stop sharing and make private",

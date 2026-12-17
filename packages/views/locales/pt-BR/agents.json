@@ -1,4 +1,14 @@
 {
+  "quick_setup": {
+    "title": "Primeiro agente?",
+    "start": "Configuração rápida",
+    "hint": "Escolha um nome e um computador online. A lista abaixo traz opções avançadas.",
+    "unavailable": "Conecte um computador ou solicite acesso ao proprietário.",
+    "defaults": "Só você pode usá-lo. O modelo padrão será usado. Adicione habilidades depois.",
+    "machine": "Computador e ferramenta",
+    "goal": "Objetivo (opcional)",
+    "reselect": "Computador indisponível. Escolha outro."
+  },
   "definition": {
     "share": "Compartilhar apenas a definição",
     "stop": "Parar de compartilhar e tornar privado",

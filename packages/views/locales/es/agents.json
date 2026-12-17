@@ -1,4 +1,14 @@
 {
+  "quick_setup": {
+    "title": "¿Primer agente?",
+    "start": "Configuración rápida",
+    "hint": "Elige un nombre y un equipo en línea. Usa la lista para opciones avanzadas.",
+    "unavailable": "Conecta un equipo o pide acceso a su propietario.",
+    "defaults": "Solo tú puedes usarlo. Se usa el modelo predeterminado. Puedes añadir habilidades después.",
+    "machine": "Equipo y herramienta",
+    "goal": "Objetivo (opcional)",
+    "reselect": "Equipo no disponible. Elige otro."
+  },
   "definition": {
     "share": "Compartir solo la definición",
     "stop": "Dejar de compartir y hacer privado",
