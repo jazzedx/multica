@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { Project } from "@multica/core/types";
 import type { ContractRecord } from "@multica/custom-omac/model";
 import type { Requirement } from "../delivery-control/model";
-
-type OmacConnection = "loading" | "connected" | "error";
+import type { WorkbenchId } from "./workbench-model";
 
 interface WorkspaceProps {
   state: { contracts: ContractRecord[] };
@@ -20,8 +21,9 @@ interface DetailProps {
   contracts: readonly ContractRecord[];
   prd: { id: string; title: string; content: string } | null;
   requirementContext?: { id: string } | null;
+  workbench: WorkbenchId;
   onChanged: () => void;
-  onOpenEngineering: () => void;
+  onSwitchWorkbench?: (workbench: WorkbenchId) => void;
   onOpenWorkbench?: (href: string | undefined) => void;
 }
 
@@ -32,6 +34,7 @@ interface RetroProps {
 }
 
 const mocks = vi.hoisted(() => ({
+  projects: [] as readonly Project[],
   requirements: [] as readonly Requirement[],
   loading: false,
   listError: false,
@@ -39,10 +42,12 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
   search: "",
+  modalOpen: vi.fn(),
+  deliveryProjectId: null as string | null | undefined,
   omac: {
     state: { contracts: [] as ContractRecord[] },
     setState: vi.fn(),
-    connection: "connected" as OmacConnection,
+    connection: "connected" as "loading" | "connected" | "error",
     connectionError: null as string | null,
     reconnect: vi.fn(),
   },
@@ -64,13 +69,41 @@ const mocks = vi.hoisted(() => ({
   } as { id: string; title: string; content: string } | null,
 }));
 
-vi.mock("../delivery-control/use-delivery-requirements", () => ({
-  useDeliveryRequirements: () => ({
-    requirements: mocks.requirements,
-    isLoading: mocks.loading,
-    isError: mocks.listError,
-    refresh: mocks.refresh,
+vi.mock("@multica/core/hooks", () => ({
+  useWorkspaceId: () => "ws-1",
+}));
+
+vi.mock("@multica/core/modals", () => ({
+  useModalStore: {
+    getState: () => ({ open: mocks.modalOpen }),
+  },
+}));
+
+vi.mock("@multica/core/paths", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/core/paths")>();
+  return {
+    ...actual,
+    useRequiredWorkspaceSlug: () => "acme",
+  };
+});
+
+vi.mock("@multica/core/projects/queries", () => ({
+  projectListOptions: () => ({
+    queryKey: ["test-projects", "ws-1"],
+    queryFn: async () => mocks.projects,
   }),
+}));
+
+vi.mock("../delivery-control/use-delivery-requirements", () => ({
+  useDeliveryRequirements: (projectId?: string | null) => {
+    mocks.deliveryProjectId = projectId;
+    return {
+      requirements: mocks.requirements,
+      isLoading: mocks.loading,
+      isError: mocks.listError,
+      refresh: mocks.refresh,
+    };
+  },
 }));
 
 vi.mock("@multica/views/navigation", async (importOriginal) => {
@@ -115,14 +148,18 @@ vi.mock("./requirement-detail", () => ({
   RequirementDetail: (props: DetailProps) => {
     mocks.detailProps = props;
     return (
-      <aside data-testid="requirement-detail" data-req={props.requirement.id}>
+      <aside
+        data-testid="requirement-detail"
+        data-req={props.requirement.id}
+        data-workbench={props.workbench}
+      >
         <button type="button" onClick={props.onChanged}>刷新需求</button>
-        <button type="button" onClick={props.onOpenEngineering}>在研发蓝图舱继续</button>
+        <button type="button" onClick={() => props.onSwitchWorkbench?.("dev")}>切换研发</button>
         <button
           type="button"
           onClick={() => props.onOpenWorkbench?.("/acme/requirements/collab/issue-uuid-1")}
         >
-          前往工作台
+          打开门禁深链
         </button>
       </aside>
     );
@@ -136,13 +173,43 @@ vi.mock("./retro-archive", () => ({
   },
 }));
 
-import { COCKPIT_VIEW_PREF_KEY } from "./model";
+import { COCKPIT_COPY } from "./copy";
 import { CockpitPage } from "./cockpit-page";
+import { cockpitProjectPrefKey } from "./workbench-model";
+
+function project(overrides: Partial<Project>): Project {
+  return {
+    id: "p1",
+    workspace_id: "ws-1",
+    title: "项目一",
+    visibility: "workspace",
+    description: null,
+    icon: null,
+    status: "planned",
+    priority: "none",
+    lead_type: null,
+    lead_id: null,
+    start_date: null,
+    due_date: null,
+    created_at: "2026-12-15T00:00:00Z",
+    updated_at: "2026-12-15T00:00:00Z",
+    issue_count: 0,
+    done_count: 0,
+    resource_count: 0,
+    ...overrides,
+  };
+}
+
+const PROJECTS: readonly Project[] = [
+  project({ id: "p1", title: "项目一" }),
+  project({ id: "p2", title: "项目二" }),
+];
 
 const REQUIREMENTS: readonly Requirement[] = [
   {
     id: "REQ-0241",
     issueId: "issue-uuid-1",
+    projectId: "p1",
     title: "跨端消息已读同步",
     group: "human",
     statusKey: "station_1",
@@ -155,8 +222,24 @@ const REQUIREMENTS: readonly Requirement[] = [
     href: "/acme/requirements/collab/issue-uuid-1",
   },
   {
+    id: "REQ-0239",
+    issueId: "issue-uuid-9",
+    projectId: "p1",
+    title: "PRD 规则矩阵",
+    group: "ai",
+    statusKey: "station_3",
+    status: "PRD 定稿",
+    priority: "期望",
+    specStatus: "draft",
+    openQuestions: 0,
+    slices: { done: 1, total: 2 },
+    todos: [],
+    href: "/acme/requirements/collab/issue-uuid-9",
+  },
+  {
     id: "REQ-0235",
     issueId: "issue-uuid-2",
+    projectId: "p1",
     title: "需求池字段与看板筛选对齐",
     group: "ai",
     statusKey: "station_7",
@@ -171,6 +254,7 @@ const REQUIREMENTS: readonly Requirement[] = [
   {
     id: "REQ-0221",
     issueId: "issue-uuid-3",
+    projectId: "p1",
     title: "需求覆盖率统计接入",
     group: "milestone",
     statusKey: "archived",
@@ -179,6 +263,21 @@ const REQUIREMENTS: readonly Requirement[] = [
     specStatus: "finalized",
     openQuestions: 0,
     slices: { done: 2, total: 2 },
+    todos: [],
+    href: "/acme/requirements/collab/issue-uuid-3",
+  },
+  {
+    id: "REQ-0300",
+    issueId: "issue-uuid-30",
+    projectId: "p2",
+    title: "另一个项目的候选需求",
+    group: "human",
+    statusKey: "station_1",
+    status: "需求调研",
+    priority: "可选",
+    specStatus: "missing",
+    openQuestions: 0,
+    slices: { done: 0, total: 0 },
     todos: [],
   },
 ];
@@ -198,15 +297,29 @@ function contract(overrides: Partial<ContractRecord>): ContractRecord {
   };
 }
 
+function renderPage(workbench?: WorkbenchId) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <CockpitPage workbench={workbench} />
+    </QueryClientProvider>,
+  );
+}
+
 beforeEach(() => {
   localStorage.clear();
+  mocks.projects = PROJECTS;
   mocks.requirements = REQUIREMENTS;
   mocks.loading = false;
   mocks.listError = false;
-  mocks.search = "";
+  mocks.search = "?project=p1";
   mocks.refresh.mockReset();
   mocks.push.mockReset();
   mocks.replace.mockReset();
+  mocks.modalOpen.mockReset();
+  mocks.deliveryProjectId = undefined;
   mocks.omac.state = { contracts: [] };
   mocks.omac.setState.mockReset();
   mocks.omac.connection = "connected";
@@ -222,233 +335,222 @@ afterEach(() => {
   cleanup();
 });
 
-describe("CockpitPage", () => {
-  it("renders the five-stage rail and the delivery projection in the business cabin", () => {
-    render(<CockpitPage />);
+describe("CockpitPage workbench shell", () => {
+  it("renders the shared header, non-clickable five-stage track and research slice", async () => {
+    renderPage();
 
-    expect(screen.getByRole("button", { name: "业务需求舱" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: "研发蓝图舱" }).getAttribute("aria-pressed")).toBe("false");
-    expect(document.querySelectorAll("[data-stage]")).toHaveLength(5);
-    const stageCount = (key: string) =>
-      document.querySelector(`[data-stage="${key}"]`)?.getAttribute("data-count");
-    expect(stageCount("research")).toBe("1");
-    expect(stageCount("analysis")).toBe("0");
-    expect(stageCount("development")).toBe("1");
-    expect(stageCount("release")).toBe("0");
-    expect(stageCount("retro")).toBe("1");
+    const region = await screen.findByRole("region", { name: "调研工作台" });
+    expect(screen.getByRole("button", { name: "调研工作台" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "文档工作台" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "研发工作台" }).getAttribute("aria-pressed")).toBe("false");
 
-    const business = screen.getByRole("region", { name: "业务需求舱" });
-    expect(within(business).getByText("需求规格清单")).toBeTruthy();
-    expect(within(business).getByText("REQ-0241")).toBeTruthy();
-    expect(within(business).getByText("跨端消息已读同步")).toBeTruthy();
-    expect(within(business).getByText("待澄清")).toBeTruthy();
-    expect(within(business).getByText("1/3")).toBeTruthy();
-    expect(within(business).getByText("1 项")).toBeTruthy();
-    expect(within(business).getByText("调研")).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "研发蓝图舱" })).toBeNull();
-    expect(screen.getByText("未选择需求")).toBeTruthy();
-    expect(screen.getByTestId("omac-workspace").closest("section")?.hasAttribute("hidden")).toBe(true);
+    const projectSelect = screen.getByLabelText("项目选择器") as HTMLSelectElement;
+    expect(projectSelect.value).toBe("p1");
+    expect(Array.from(projectSelect.options).map((option) => option.textContent)).toEqual([
+      "选择项目",
+      "项目一",
+      "项目二",
+    ]);
+    const requirementSelect = screen.getByLabelText("需求选择器") as HTMLSelectElement;
+    expect(Array.from(requirementSelect.options).map((option) => option.textContent)).toEqual([
+      "选择需求",
+      "REQ-0241 跨端消息已读同步",
+    ]);
+
+    const track = screen.getByRole("region", { name: "五阶段进度" });
+    expect(track.querySelectorAll("[data-stage]")).toHaveLength(5);
+    expect(within(track).queryAllByRole("button")).toHaveLength(0);
+    expect(within(track).queryAllByRole("link")).toHaveLength(0);
+    expect(track.querySelector('[data-stage="research"]')?.getAttribute("data-count")).toBe("1");
+    expect(track.querySelector('[data-stage="analysis"]')?.getAttribute("data-count")).toBe("1");
+    expect(track.querySelector('[data-stage="development"]')?.getAttribute("data-count")).toBe("1");
+    expect(track.querySelector('[data-stage="retro"]')?.getAttribute("data-count")).toBe("1");
+
+    expect(within(region).getByText("项目需求池")).toBeTruthy();
+    expect(region.querySelectorAll("[data-requirement]")).toHaveLength(1);
+    expect(region.querySelector('[data-requirement="REQ-0241"]')).toBeTruthy();
+    expect(region.querySelector('[data-requirement="REQ-0235"]')).toBeNull();
+    expect(mocks.deliveryProjectId).toBe("p1");
+    await waitFor(() =>
+      expect(localStorage.getItem(cockpitProjectPrefKey("ws-1"))).toBe("p1"),
+    );
   });
 
-  it("switches cabin, persists the preference and updates the URL", () => {
-    render(<CockpitPage />);
+  it("switches workbench while preserving ?project= and ?req=", async () => {
+    mocks.search = "?project=p1&req=REQ-0241";
+    renderPage();
+    await screen.findByRole("region", { name: "调研工作台" });
 
-    fireEvent.click(screen.getByRole("button", { name: "研发蓝图舱" }));
-    expect(screen.getByRole("button", { name: "研发蓝图舱" }).getAttribute("aria-pressed")).toBe("true");
-    expect(localStorage.getItem(COCKPIT_VIEW_PREF_KEY)).toBe("engineering");
-    expect(mocks.replace).toHaveBeenCalledWith("/acme/cockpit?view=engineering");
-    expect(screen.getByTestId("omac-workspace")).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "业务需求舱" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "文档工作台" }));
+    expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/docs?project=p1&req=REQ-0241");
+
+    fireEvent.click(screen.getByRole("button", { name: "研发工作台" }));
+    expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/dev?project=p1&req=REQ-0241");
   });
 
-  it("starts on the stored cabin preference", () => {
-    localStorage.setItem(COCKPIT_VIEW_PREF_KEY, "engineering");
-    render(<CockpitPage />);
-    expect(screen.getByRole("button", { name: "研发蓝图舱" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByTestId("omac-workspace")).toBeTruthy();
-  });
+  it("slices the same project pool by workbench and passes the workbench to detail", async () => {
+    mocks.search = "?project=p1&req=REQ-0241";
+    renderPage("docs");
 
-  it("reads the cabin and selected requirement from the URL and links the blueprint", () => {
-    mocks.search = "?view=engineering&req=REQ-0241";
-    mocks.omac.state = {
-      contracts: [
-        contract({ id: "id-link", parentIssueId: "REQ-0241", version: 2, createdAt: 20 }),
-        contract({ id: "uuid-link", parentIssueId: "issue-uuid-1", version: 3, createdAt: 30 }),
-      ],
-    };
-    render(<CockpitPage />);
+    const docs = await screen.findByRole("region", { name: "文档工作台" });
+    expect(docs.querySelectorAll("[data-requirement]")).toHaveLength(2);
+    expect(within(docs).getByText("待分析")).toBeTruthy();
+    expect(within(docs).getByText("分析中")).toBeTruthy();
+    expect(docs.querySelector('[data-requirement="REQ-0235"]')).toBeNull();
+    expect((screen.getByLabelText("需求选择器") as HTMLSelectElement).options).toHaveLength(3);
+    expect(mocks.detailProps?.workbench).toBe("docs");
+    expect(mocks.detailProps?.requirement.id).toBe("REQ-0241");
 
-    expect(screen.getByRole("button", { name: "研发蓝图舱" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByText("Spec 待澄清 · 蓝图 v3")).toBeTruthy();
-    expect(screen.getByText("已关联 2 份蓝图")).toBeTruthy();
-    const workspace = screen.getByTestId("omac-workspace");
-    expect(workspace.getAttribute("data-parent")).toBe("issue-uuid-1");
-    expect(workspace.getAttribute("data-linked")).toBe("REQ-0241");
+    fireEvent.click(screen.getByRole("button", { name: "切换研发" }));
+    expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/dev?project=p1&req=REQ-0241");
+    cleanup();
+
+    mocks.search = "?project=p1&req=REQ-0235";
+    renderPage("dev");
+    const dev = await screen.findByRole("region", { name: "研发工作台" });
+    expect(dev.querySelectorAll("[data-requirement]")).toHaveLength(2);
+    expect(dev.querySelector('[data-requirement="REQ-0235"]')).toBeTruthy();
+    expect(dev.querySelector('[data-requirement="REQ-0221"]')).toBeTruthy();
+    expect(mocks.detailProps?.workbench).toBe("dev");
+    expect(mocks.workspaceProps?.initialParentIssueId).toBe("issue-uuid-2");
     expect(mocks.workspaceProps?.linkedRequirement).toEqual({
-      id: "REQ-0241",
-      label: "REQ-0241 跨端消息已读同步",
+      id: "REQ-0235",
+      label: "REQ-0235 需求池字段与看板筛选对齐",
     });
-    expect(mocks.workspaceProps?.requirementContext).toBe(mocks.requirementContext);
   });
 
-  it("selects a requirement row, shows its spec badge and opens the collaboration workbench", () => {
-    render(<CockpitPage />);
+  it("shows the select-project empty state without mounting workbench content", async () => {
+    mocks.search = "";
+    renderPage();
 
-    fireEvent.click(screen.getByText("跨端消息已读同步"));
-    expect(mocks.replace).toHaveBeenCalledWith("/acme/cockpit?view=business&req=REQ-0241");
-    expect(screen.getByText("Spec 待澄清 · 蓝图未关联")).toBeTruthy();
-    const row = document.querySelector('[data-requirement="REQ-0241"]') as HTMLElement;
-    expect(row.getAttribute("data-selected")).toBe("true");
-
-    mocks.replace.mockClear();
-    fireEvent.click(within(row).getByRole("button", { name: "打开协同工作台" }));
-    expect(mocks.push).toHaveBeenCalledWith("/acme/requirements/collab/issue-uuid-1");
+    expect(await screen.findByText(COCKPIT_COPY.projectSelectTitle)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "调研工作台" })).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByTestId("requirement-detail")).toBeNull();
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 
-  it("shows per-requirement progress and hands the detail panel to the engineering cabin", () => {
-    mocks.omac.state = {
-      contracts: [
-        contract({
-          id: "linked",
-          parentIssueId: "REQ-0241",
-          version: 2,
-          createdAt: 20,
-          tasks: [
-            {
-              id: "TASK-1",
-              title: "实现同步",
-              role: "Worker",
-              deps: [],
-              stage: "merge",
-              acceptance: [],
-              logs: [],
-            },
-            {
-              id: "TASK-2",
-              title: "验证同步",
-              role: "Reviewer",
-              deps: ["TASK-1"],
-              stage: "exec",
-              acceptance: [],
-              logs: [],
-            },
-          ],
-        }),
-      ],
-    };
-    render(<CockpitPage />);
+  it("restores the last accessible project into the URL and waits before mounting content", async () => {
+    localStorage.setItem(cockpitProjectPrefKey("ws-1"), "p1");
+    mocks.search = "";
+    renderPage();
 
-    fireEvent.click(screen.getByText("跨端消息已读同步"));
-    const row = document.querySelector('[data-requirement="REQ-0241"]') as HTMLElement;
-    const progressCell = row.querySelector("[data-progress]");
-    expect(progressCell?.getAttribute("data-progress")).toBe("40");
-    expect(progressCell?.textContent).toBe("40%");
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith("/acme/cockpit/research?project=p1"),
+    );
+    expect(screen.queryByRole("region", { name: "调研工作台" })).toBeNull();
+  });
 
-    expect(screen.getByTestId("requirement-detail").getAttribute("data-req")).toBe("REQ-0241");
-    expect(mocks.detailProps?.requirement.id).toBe("REQ-0241");
-    expect(mocks.detailProps?.contracts).toHaveLength(1);
-    expect(mocks.detailProps?.prd).toEqual(mocks.prd);
-    expect(mocks.detailProps?.requirementContext).toBe(mocks.requirementContext);
-    expect(screen.getByTestId("omac-workspace").getAttribute("data-context")).toBe("REQ-0241");
+  it("offers project creation when no projects are visible", async () => {
+    mocks.projects = [];
+    mocks.search = "";
+    renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "刷新需求" }));
-    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(COCKPIT_COPY.noProjectsTitle)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "调研工作台" })).toBeNull();
+    expect((screen.getByLabelText("项目选择器") as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: COCKPIT_COPY.createProject }));
+    expect(mocks.modalOpen).toHaveBeenCalledWith("create-project");
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "前往工作台" }));
-    expect(mocks.push).toHaveBeenCalledWith("/acme/requirements/collab/issue-uuid-1");
+  it("does not mount content for an inaccessible or private project param", async () => {
+    mocks.search = "?project=p-private";
+    renderPage();
+
+    expect(await screen.findByText(COCKPIT_COPY.projectUnavailableTitle)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "调研工作台" })).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    const options = Array.from(
+      (screen.getByLabelText("项目选择器") as HTMLSelectElement).options,
+    ).map((option) => option.textContent);
+    expect(options).not.toContain("私有项目");
+    expect(screen.queryByText("私有项目")).toBeNull();
+  });
+
+  it("shows guided empty states per workbench when the project has no data", async () => {
+    mocks.requirements = [];
+    renderPage("research");
+    expect(await screen.findByText(COCKPIT_COPY.researchEmptyTitle)).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    cleanup();
+
+    renderPage("docs");
+    expect(await screen.findByText(COCKPIT_COPY.docsEmptyTitle)).toBeTruthy();
+    cleanup();
+
+    renderPage("dev");
+    expect(await screen.findByText(COCKPIT_COPY.devEmptyTitle)).toBeTruthy();
+    expect(screen.queryByTestId("omac-workspace")).toBeNull();
+  });
+
+  it("shows a slice-empty state when the project has data in other slices", async () => {
+    mocks.requirements = REQUIREMENTS.filter((row) => row.id === "REQ-0235");
+    renderPage("research");
+    expect(await screen.findByText(COCKPIT_COPY.sliceEmptyTitle)).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("updates project and requirement selection through the URL", async () => {
+    mocks.search = "?project=p1&req=REQ-0241";
+    renderPage();
+    await screen.findByRole("region", { name: "调研工作台" });
+
+    fireEvent.change(screen.getByLabelText("项目选择器"), { target: { value: "p2" } });
+    expect(mocks.replace).toHaveBeenCalledWith("/acme/cockpit/research?project=p2");
 
     mocks.replace.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "在研发蓝图舱继续" }));
-    expect(localStorage.getItem(COCKPIT_VIEW_PREF_KEY)).toBe("engineering");
-    expect(mocks.replace).toHaveBeenCalledWith("/acme/cockpit?view=engineering&req=REQ-0241");
-    expect(screen.getByRole("button", { name: "研发蓝图舱" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.change(screen.getByLabelText("需求选择器"), { target: { value: "REQ-0241" } });
+    expect(mocks.replace).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=REQ-0241",
+    );
   });
 
-  it("shows a dash when a requirement has neither child slices nor linked contract tasks", () => {
-    mocks.requirements = [{ ...REQUIREMENTS[0]!, slices: { done: 0, total: 0 }, todos: [] }];
-    render(<CockpitPage />);
+  it("keeps retro sign-off in the dev workbench and only offers a read-only jump elsewhere", async () => {
+    mocks.search = "?project=p1&req=REQ-0221";
+    renderPage("research");
+    await screen.findByRole("region", { name: "调研工作台" });
+    expect(screen.getByRole("region", { name: COCKPIT_COPY.retroReadonlyTitle })).toBeTruthy();
+    expect(screen.queryByTestId("retro-archive")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: COCKPIT_COPY.retroGoDev }));
+    expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/dev?project=p1&req=REQ-0221");
+    cleanup();
 
-    const row = document.querySelector('[data-requirement="REQ-0241"]') as HTMLElement;
-    const progressCell = row.querySelector("[data-progress]");
-    expect(progressCell?.getAttribute("data-progress")).toBe("");
-    expect(progressCell?.textContent).toBe("—");
+    mocks.search = "?project=p1&req=REQ-0221";
+    mocks.omac.state = {
+      contracts: [contract({ id: "retro-contract", parentIssueId: "REQ-0221", version: 4, createdAt: 20 })],
+    };
+    renderPage("dev");
+    await screen.findByRole("region", { name: "研发工作台" });
+    expect(screen.queryByRole("region", { name: COCKPIT_COPY.retroReadonlyTitle })).toBeNull();
+    expect(screen.getByTestId("retro-archive").getAttribute("data-req")).toBe("REQ-0221");
+    expect(mocks.retroProps?.contracts.map((entry) => entry.id)).toEqual(["retro-contract"]);
   });
 
-  it("shows loading, error and empty requirement states", () => {
+  it("renders requirement loading and error states with retry", async () => {
     mocks.loading = true;
-    render(<CockpitPage />);
-    expect(screen.getByText("正在加载需求…")).toBeTruthy();
+    renderPage();
+    expect(await screen.findByText(COCKPIT_COPY.loadingRequirements)).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
     cleanup();
 
     mocks.loading = false;
     mocks.listError = true;
-    render(<CockpitPage />);
-    expect(screen.getByText("需求加载失败，请稍后重试")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    renderPage();
+    expect(await screen.findByText(COCKPIT_COPY.loadRequirementsFailed)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: COCKPIT_COPY.retry }));
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
-    cleanup();
-
-    mocks.listError = false;
-    mocks.requirements = [];
-    render(<CockpitPage />);
-    expect(screen.getByText("暂无需求")).toBeTruthy();
   });
 
-  it("shows the spec-changed pill when a linked blueprint snapshot differs from live context", () => {
-    mocks.omac.state = {
-      contracts: [
-        contract({
-          id: "linked",
-          parentIssueId: "REQ-0241",
-          version: 2,
-          createdAt: 20,
-          sourceRequirement: {
-            id: "REQ-0241",
-            title: "跨端消息已读同步",
-            issueHash: "old",
-            prdHash: "old",
-            questionsHash: "old",
-            fingerprint: "old",
-          },
-        }),
-      ],
-    };
-    render(<CockpitPage />);
-
-    fireEvent.click(screen.getByText("跨端消息已读同步"));
-    expect(screen.getByText("Spec 已变更 · 待研发确认")).toBeTruthy();
-    expect(mocks.detailProps?.requirementContext).toBe(mocks.requirementContext);
-  });
-
-  it("renders the merged retro archive view for a requirement in the retro stage", () => {
-    mocks.omac.state = {
-      contracts: [
-        contract({ id: "retro-contract", parentIssueId: "REQ-0221", version: 4, createdAt: 20 }),
-      ],
-    };
-    render(<CockpitPage />);
-
-    fireEvent.click(screen.getByText("需求覆盖率统计接入"));
-    expect(screen.getByTestId("retro-archive").getAttribute("data-req")).toBe("REQ-0221");
-    expect(mocks.retroProps?.requirement.id).toBe("REQ-0221");
-    expect(mocks.retroProps?.contracts.map((entry) => entry.id)).toEqual(["retro-contract"]);
-    expect(mocks.retroProps?.prd).toEqual(mocks.prd);
-    expect(screen.queryByTestId("requirement-detail")).toBeTruthy();
-
-    fireEvent.click(screen.getByText("跨端消息已读同步"));
-    expect(screen.queryByTestId("retro-archive")).toBeNull();
-  });
-
-  it("shows the bridge disconnect with reconnect in the engineering cabin", () => {
-    mocks.search = "?view=engineering";
+  it("shows bridge errors and reconnect in the dev workbench", async () => {
+    mocks.search = "?project=p1&req=REQ-0235";
     mocks.omac.connection = "error";
     mocks.omac.connectionError = "connection refused";
-    render(<CockpitPage />);
+    renderPage("dev");
+    await screen.findByRole("region", { name: "研发工作台" });
 
     expect(screen.getByRole("alert").textContent).toContain("connection refused");
-    expect(screen.getByText("Bridge 已断开")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "重新连接" }));
+    expect(screen.getByText(COCKPIT_COPY.bridgeDisconnected)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: COCKPIT_COPY.reconnect }));
     expect(mocks.omac.reconnect).toHaveBeenCalledTimes(1);
   });
 });

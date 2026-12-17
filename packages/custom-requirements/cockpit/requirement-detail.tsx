@@ -22,6 +22,7 @@ import {
   requirementProgress,
 } from "./model";
 import type { RequirementPrdSource } from "./requirement-context";
+import type { WorkbenchId } from "./workbench-model";
 import {
   adoptCommentToIssue,
   adoptCommentToPrd,
@@ -33,8 +34,9 @@ interface RequirementDetailProps {
   contracts: readonly ContractRecord[];
   prd: RequirementPrdSource | null;
   requirementContext?: OmacRequirementContext | null;
+  workbench: WorkbenchId;
   onChanged: () => void;
-  onOpenEngineering: () => void;
+  onSwitchWorkbench?: (workbench: WorkbenchId) => void;
   onOpenWorkbench?: (href: string | undefined) => void;
 }
 
@@ -47,8 +49,9 @@ export function RequirementDetail({
   contracts,
   prd,
   requirementContext = null,
+  workbench,
   onChanged,
-  onOpenEngineering,
+  onSwitchWorkbench,
   onOpenWorkbench,
 }: RequirementDetailProps) {
   const issueId = requirement.issueId ?? requirement.id;
@@ -161,11 +164,22 @@ export function RequirementDetail({
           <p className="text-caption text-muted-foreground">
             {COCKPIT_COPY.requirementChangeParts(change.parts.map(requirementChangePartLabel))}
           </p>
-          <div>
-            <Button type="button" variant="outline" size="sm" onClick={onOpenEngineering}>
-              {COCKPIT_COPY.requirementChangeConfirmEngineering}
-            </Button>
-          </div>
+          {workbench === "dev" ? (
+            <p className="text-caption text-muted-foreground">
+              {COCKPIT_COPY.requirementChangeConfirmInDev}
+            </p>
+          ) : (
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onSwitchWorkbench?.("dev")}
+              >
+                {COCKPIT_COPY.requirementChangeConfirmEngineering}
+              </Button>
+            </div>
+          )}
         </section>
       ) : null}
 
@@ -256,10 +270,41 @@ export function RequirementDetail({
             ))}
           </ul>
         )}
+      </section>
+
+      <section aria-label={COCKPIT_COPY.requirementActionsTitle} className="grid gap-2">
+        <h4 className="text-label font-semibold">{COCKPIT_COPY.requirementActionsTitle}</h4>
         <div>
-          <Button type="button" variant="outline" size="sm" onClick={onOpenEngineering}>
-            {COCKPIT_COPY.openEngineering}
-          </Button>
+          {workbench === "research" ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onSwitchWorkbench?.("docs")}
+            >
+              {COCKPIT_COPY.actionGoDocs}
+            </Button>
+          ) : null}
+          {workbench === "docs" && requirement.href && onOpenWorkbench ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onOpenWorkbench(requirement.href)}
+            >
+              {COCKPIT_COPY.actionOpenAnalysis}
+            </Button>
+          ) : null}
+          {workbench === "dev" && requirement.href && onOpenWorkbench ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onOpenWorkbench(requirement.href)}
+            >
+              {COCKPIT_COPY.actionOpenDelivery}
+            </Button>
+          ) : null}
         </div>
       </section>
 
@@ -315,7 +360,7 @@ export function RequirementDetail({
             })}
           </ul>
         )}
-        {requirement.href && onOpenWorkbench ? (
+        {workbench === "dev" && requirement.href && onOpenWorkbench ? (
           <div>
             <Button
               type="button"

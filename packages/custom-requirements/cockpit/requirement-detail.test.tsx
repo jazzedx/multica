@@ -66,6 +66,7 @@ const requirement: Requirement = {
     { kind: "question", text: "支付方式？", blocking: true },
     { kind: "question", text: "文案语气？", blocking: false },
   ],
+  href: "/acme/requirements/collab/issue-uuid-1",
 };
 
 const contract: ContractRecord = {
@@ -121,7 +122,7 @@ function timelineComment(overrides: Partial<TimelineEntry>): TimelineEntry {
 
 function renderDetail(overrides: Partial<Parameters<typeof RequirementDetail>[0]> = {}) {
   const onChanged = vi.fn();
-  const onOpenEngineering = vi.fn();
+  const onSwitchWorkbench = vi.fn();
   const onOpenWorkbench = vi.fn();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -132,14 +133,15 @@ function renderDetail(overrides: Partial<Parameters<typeof RequirementDetail>[0]
         requirement={requirement}
         contracts={[contract]}
         prd={{ id: "doc-1", title: "已读同步 PRD", content: "# PRD" }}
+        workbench="docs"
         onChanged={onChanged}
-        onOpenEngineering={onOpenEngineering}
+        onSwitchWorkbench={onSwitchWorkbench}
         onOpenWorkbench={onOpenWorkbench}
         {...overrides}
       />
     </QueryClientProvider>,
   );
-  return { onChanged, onOpenEngineering, onOpenWorkbench };
+  return { onChanged, onSwitchWorkbench, onOpenWorkbench };
 }
 
 beforeEach(() => {
@@ -166,8 +168,8 @@ afterEach(() => {
 });
 
 describe("RequirementDetail", () => {
-  it("shows aggregated progress, requirement and blueprint signals, comments and cabin handoff", async () => {
-    const { onOpenEngineering } = renderDetail();
+  it("shows aggregated progress, requirement and blueprint signals, comments and workbench handoff", async () => {
+    const { onOpenWorkbench } = renderDetail();
 
     expect(screen.getByRole("progressbar", { name: "进度" }).getAttribute("aria-valuenow")).toBe("40");
     expect(screen.getByText("40%")).toBeTruthy();
@@ -184,8 +186,23 @@ describe("RequirementDetail", () => {
     expect(screen.getAllByRole("button", { name: "写回 Issue" })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "写回 PRD" })).toHaveLength(2);
 
-    fireEvent.click(screen.getByRole("button", { name: "在研发蓝图舱继续" }));
-    expect(onOpenEngineering).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "打开需求分析门禁" }));
+    expect(onOpenWorkbench).toHaveBeenCalledWith("/acme/requirements/collab/issue-uuid-1");
+  });
+
+  it("changes detail actions with the workbench context", () => {
+    const research = renderDetail({ workbench: "research" });
+    expect(screen.getByRole("button", { name: "前往文档工作台分析" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "打开需求分析门禁" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "前往文档工作台分析" }));
+    expect(research.onSwitchWorkbench).toHaveBeenCalledWith("docs");
+    cleanup();
+
+    const dev = renderDetail({ workbench: "dev" });
+    expect(screen.getByRole("button", { name: "打开协同工作台完成交付" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "前往协同工作台完成业务验收" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "前往文档工作台分析" })).toBeNull();
+    expect(dev.onSwitchWorkbench).not.toHaveBeenCalled();
   });
 
   it("validates, submits and reports comment failures", async () => {
@@ -279,7 +296,7 @@ describe("RequirementDetail", () => {
     expect(screen.getByText("暂无子 Issue 或合同任务")).toBeTruthy();
     expect(screen.getByText("需求正文没有未决开放问题")).toBeTruthy();
     expect(screen.getByText("关联蓝图没有待确认问题")).toBeTruthy();
-    expect(screen.getByText("尚未关联研发蓝图，暂无交付证据。")).toBeTruthy();
+    expect(screen.getByText("尚未关联交付蓝图，暂无交付证据。")).toBeTruthy();
     expect(screen.getByText("未关联 PRD 文档")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "写回 PRD" })).toBeNull();
     expect(await screen.findByText("暂无批注，可在下方发表第一条澄清或回复。")).toBeTruthy();
@@ -306,6 +323,7 @@ describe("RequirementDetail", () => {
     const { onOpenWorkbench } = renderDetail({
       requirement: { ...requirement, href: "/acme/requirements/collab/issue-uuid-1" },
       contracts: [evidenceContract],
+      workbench: "dev",
     });
 
     expect(screen.getByText("交付证据与业务验收")).toBeTruthy();
@@ -339,14 +357,32 @@ describe("RequirementDetail", () => {
       ...contract,
       sourceRequirement: requirementSnapshot(sourceContext),
     };
-    const { onOpenEngineering } = renderDetail({
+    const { onSwitchWorkbench } = renderDetail({
       contracts: [changedContract],
       requirementContext: liveContext,
     });
 
     expect(screen.getByText("Spec 已变更，关联蓝图待研发确认")).toBeTruthy();
     expect(screen.getByText("变更范围：需求 Issue 正文")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "在研发蓝图舱确认变更" }));
-    expect(onOpenEngineering).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "前往研发工作台确认变更" }));
+    expect(onSwitchWorkbench).toHaveBeenCalledWith("dev");
+  });
+
+  it("shows the in-dev hint instead of the handoff button in the dev workbench", () => {
+    const sourceContext: OmacRequirementContext = {
+      id: requirement.id,
+      issueId: requirement.issueId,
+      title: requirement.title,
+      issueContent: "旧正文",
+      prdContent: "# PRD",
+      openQuestions: [],
+    };
+    renderDetail({
+      workbench: "dev",
+      contracts: [{ ...contract, sourceRequirement: requirementSnapshot(sourceContext) }],
+      requirementContext: { ...sourceContext, issueContent: "新正文" },
+    });
+    expect(screen.getByText("请在下方蓝图与任务中确认变更")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "前往研发工作台确认变更" })).toBeNull();
   });
 });

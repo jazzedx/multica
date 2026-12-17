@@ -69,6 +69,8 @@ export interface Requirement {
   todos: RequirementTodo[];
   /** Where clicking the row navigates; omitted when the row is not linked. */
   href?: string;
+  /** Project the requirement belongs to (from issue.project_id); absent for legacy rows. */
+  projectId?: string | null;
 }
 
 export interface OpenQuestionItem {
@@ -282,7 +284,7 @@ export function requirementFromIssue(
   for (const question of questions) {
     todos.push({ kind: "question", text: question.text, blocking: question.blocking });
   }
-  return {
+  const row: Requirement = {
     id: issue.identifier || issue.id,
     issueId: issue.id,
     title: issue.title,
@@ -295,6 +297,8 @@ export function requirementFromIssue(
     slices,
     todos,
   };
+  if (issue.project_id) row.projectId = issue.project_id;
+  return row;
 }
 
 /** Explicit human todos across the loaded requirements, in row order. */

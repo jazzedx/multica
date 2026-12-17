@@ -30,9 +30,11 @@ describe("appRoutes titles", () => {
     expect(workspacePaths).not.toContain("omac");
   });
 
-  it("exposes the dual-cabin cockpit at the cockpit path", () => {
-    expect(workspacePaths).toContain("cockpit");
-    expect(parseTabSubject("/acme/cockpit").kind).not.toBe("unknown");
+  it("exposes the FDE workbench routes", () => {
+    for (const path of ["cockpit", "cockpit/research", "cockpit/docs", "cockpit/dev"]) {
+      expect(workspacePaths).toContain(path);
+      expect(parseTabSubject(`/acme/${path}`).kind).not.toBe("unknown");
+    }
   });
 
   it("finds the workspace routes", () => {

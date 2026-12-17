@@ -1,4 +1,4 @@
-export { CockpitPage } from "./cockpit-page";
+export { CockpitPage, type CockpitPageProps } from "./cockpit-page";
 export { COCKPIT_COPY } from "./copy";
 export {
   FIVE_STAGES,
@@ -53,3 +53,30 @@ export {
   type AdoptIssueTarget,
   type VisibleRequirementComment,
 } from "./requirement-writeback";
+export {
+  WORKBENCH_IDS,
+  cockpitProjectPrefKey,
+  isRetroRequirement,
+  legacyCockpitRedirectTarget,
+  projectRequirements,
+  readLastProjectId,
+  requirementLifecycleLabel,
+  requirementLifecycleState,
+  requirementOrigin,
+  requirementOriginLabel,
+  requirementWorkbenchSlices,
+  resolveCockpitProjectContext,
+  sliceRequirements,
+  workbenchEmptyCopy,
+  workbenchSliceLabel,
+  workbenchUrl,
+  writeLastProjectId,
+  type CockpitProjectContextInput,
+  type CockpitProjectState,
+  type LegacyCockpitEntry,
+  type RequirementLifecycleState,
+  type RequirementWorkbenchFields,
+  type WorkbenchId,
+  type WorkbenchRequirement,
+  type WorkbenchUrlParams,
+} from "./workbench-model";
