@@ -104,7 +104,7 @@ export interface ProjectKnowledgeBase {
   tree: KnowledgeBaseTree;
   materials: readonly KnowledgeBaseMaterial[];
   knowledge: readonly KnowledgeBaseCategory[];
-  /** Documents in `04 复盘归档`, newest archive output first. */
+  /** Dual-sign archive docs in `04 复盘归档` (business + engineering). */
   archiveDocs: readonly KnowledgeDocSummary[];
   validationIssues: readonly KnowledgeBaseCatalogIssue[];
 }

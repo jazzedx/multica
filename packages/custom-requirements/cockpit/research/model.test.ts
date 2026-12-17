@@ -103,6 +103,10 @@ const RAW_CATALOG = {
       ],
     },
   ],
+  archive_docs: [
+    { id: "d-archive-biz", title: "需求一 业务知识归档", revision: 1, folder_id: "f-archive" },
+    { id: "d-archive-eng", title: "需求一 工程实践归档", revision: 1, folder_id: "f-archive" },
+  ],
   validation_issues: [{ scope: "knowledge", doc_id: "d-br", entry_id: "BR-001", message: "提示" }],
 };
 
@@ -117,6 +121,8 @@ describe("parseKnowledgeBase", () => {
     expect(catalog?.materials[0]?.relatedRequirements).toEqual(["MULT-1"]);
     expect(catalog?.knowledge[0]?.documents[0]?.id).toBe("d-br");
     expect(catalog?.knowledge[0]?.entries[0]?.status).toBe("已确认");
+    expect(catalog?.archiveDocs.map((doc) => doc.id)).toEqual(["d-archive-biz", "d-archive-eng"]);
+    expect(catalog?.archiveDocs[0]?.folderId).toBe("f-archive");
     expect(catalog?.validationIssues).toHaveLength(1);
   });
 
@@ -127,6 +133,7 @@ describe("parseKnowledgeBase", () => {
     expect(catalog?.exists).toBe(false);
     expect(catalog?.materials).toEqual([]);
     expect(catalog?.knowledge).toEqual([]);
+    expect(catalog?.archiveDocs).toEqual([]);
     expect(catalog?.tree.folders.materials.exists).toBe(false);
     expect(catalog?.tree.folders.materials.title).toBe("01 原始素材");
   });

@@ -59,12 +59,23 @@ type ArchiveInput struct {
 	IssuePrefix  string
 	AuthorType   string
 	AuthorID     pgtype.UUID
+	// ProjectID/ProjectTitle are set by the adapter when the archived issue
+	// belongs to a project. Project archives land in that project's knowledge
+	// base `04 复盘归档`; legacy issues without a project keep the workspace
+	// folder below. Titles mirror custom/knowledgebase conventions without
+	// importing that package, so the two custom packages stay decoupled.
+	ProjectID    pgtype.UUID
+	ProjectTitle string
 }
 
 const (
 	defaultArchiveParentFolder = "需求池"
 	defaultArchiveFolder       = "知识沉淀"
 	archiveCommentLimit        = 100000
+
+	// Project knowledge-base folder titles (MULT-83/96 convention).
+	projectKBRootFolder     = "项目知识库"
+	projectArchiveSubfolder = "04 复盘归档"
 )
 
 var (
@@ -102,6 +113,21 @@ func ResolveArchiveFolderDestination(settings []byte) ArchiveFolderDestination {
 		dest.Title = configured.Title
 	}
 	return dest
+}
+
+// ProjectArchiveDestination resolves the knowledge-base folder for a project
+// archive: `<项目名> (<projectId>) / 04 复盘归档` under `项目知识库`. It mirrors
+// knowledgebase.ProjectFolderTitle / ArchiveFolderTitle so archives reuse the
+// project tree the research and docs workbenches read through LoadCatalog.
+func ProjectArchiveDestination(projectTitle, projectID string) ArchiveFolderDestination {
+	name := strings.TrimSpace(projectTitle)
+	if name == "" {
+		name = "未命名项目"
+	}
+	return ArchiveFolderDestination{
+		ParentTitle: fmt.Sprintf("%s (%s)", name, strings.TrimSpace(projectID)),
+		Title:       projectArchiveSubfolder,
+	}
 }
 
 func validMarkerID(value string) string {
@@ -276,6 +302,62 @@ func resolveArchiveFolder(ctx context.Context, q ArchiveStore, wsID pgtype.UUID,
 	return child.ID, nil
 }
 
+// resolveProjectArchiveFolder walks the project knowledge-base tree
+// `项目知识库 / <项目名> (<id>) / 04 复盘归档`, creating missing folders. It
+// reuses the project folder title emitted by ProjectArchiveDestination, so
+// archives land where LoadCatalog reads them back.
+func resolveProjectArchiveFolder(ctx context.Context, q ArchiveStore, wsID pgtype.UUID, dest ArchiveFolderDestination, authorType string, authorID pgtype.UUID) (pgtype.UUID, error) {
+	folders, err := q.ListDocFolders(ctx, wsID)
+	if err != nil {
+		return pgtype.UUID{}, fmt.Errorf("list doc folders: %w", err)
+	}
+	find := func(parentID pgtype.UUID, title string) (pgtype.UUID, bool) {
+		for _, folder := range folders {
+			if folder.Title == title && folder.ParentID == parentID {
+				return folder.ID, true
+			}
+		}
+		return pgtype.UUID{}, false
+	}
+	create := func(parentID pgtype.UUID, title string) (pgtype.UUID, error) {
+		folder, err := q.CreateDocFolder(ctx, db.CreateDocFolderParams{
+			WorkspaceID:   wsID,
+			ParentID:      parentID,
+			Title:         title,
+			CreatedByType: authorType,
+			CreatedByID:   authorID,
+		})
+		if err != nil {
+			return pgtype.UUID{}, fmt.Errorf("create project archive folder %q: %w", title, err)
+		}
+		folders = append(folders, folder)
+		return folder.ID, nil
+	}
+
+	rootID, ok := find(pgtype.UUID{}, projectKBRootFolder)
+	if !ok {
+		rootID, err = create(pgtype.UUID{}, projectKBRootFolder)
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
+	projectID, ok := find(rootID, dest.ParentTitle)
+	if !ok {
+		projectID, err = create(rootID, dest.ParentTitle)
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
+	archiveID, ok := find(projectID, dest.Title)
+	if !ok {
+		archiveID, err = create(projectID, dest.Title)
+		if err != nil {
+			return pgtype.UUID{}, err
+		}
+	}
+	return archiveID, nil
+}
+
 func archiveContributorsJSON(authorType, authorID string) []byte {
 	encoded, err := json.Marshal([]struct {
 		Type string `json:"type"`
@@ -318,6 +400,12 @@ func ArchiveOnTerminal(ctx context.Context, starter Transactor, in ArchiveInput)
 		return false, fmt.Errorf("load archive workspace: %w", err)
 	}
 	dest := ResolveArchiveFolderDestination(workspace.Settings)
+	// A project-scoped archive lands in that project's knowledge base; legacy
+	// issues without a project keep the workspace-level configured folder.
+	projectArchive := in.ProjectID.Valid
+	if projectArchive {
+		dest = ProjectArchiveDestination(in.ProjectTitle, util.UUIDToString(in.ProjectID))
+	}
 
 	statuses, err := store.ListIssueStatusEntries(ctx, db.ListIssueStatusEntriesParams{WorkspaceID: in.WorkspaceID})
 	if err != nil {
@@ -356,7 +444,12 @@ func ArchiveOnTerminal(ctx context.Context, starter Transactor, in ArchiveInput)
 	if err := store.LockDocTree(ctx, in.WorkspaceID); err != nil {
 		return false, fmt.Errorf("lock doc tree: %w", err)
 	}
-	folderID, err := resolveArchiveFolder(ctx, store, in.WorkspaceID, dest, in.AuthorType, in.AuthorID)
+	var folderID pgtype.UUID
+	if projectArchive {
+		folderID, err = resolveProjectArchiveFolder(ctx, store, in.WorkspaceID, dest, in.AuthorType, in.AuthorID)
+	} else {
+		folderID, err = resolveArchiveFolder(ctx, store, in.WorkspaceID, dest, in.AuthorType, in.AuthorID)
+	}
 	if err != nil {
 		return false, err
 	}

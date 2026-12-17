@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/custom/unifiedpipeline"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -38,6 +39,17 @@ func (h *Handler) archiveUnifiedPipelineTerminal(ctx context.Context, prev, issu
 	if err != nil {
 		return
 	}
+	var projectID pgtype.UUID
+	var projectTitle string
+	if issue.ProjectID.Valid {
+		project, projectErr := h.Queries.GetProjectInWorkspace(ctx, db.GetProjectInWorkspaceParams{
+			ID: issue.ProjectID, WorkspaceID: issue.WorkspaceID,
+		})
+		if projectErr == nil {
+			projectID = project.ID
+			projectTitle = project.Title
+		}
+	}
 	created, err := unifiedpipeline.ArchiveOnTerminal(ctx, unifiedArchiveStarter{h}, unifiedpipeline.ArchiveInput{
 		WorkspaceID:  issue.WorkspaceID,
 		PrevStatus:   prev.Status,
@@ -46,6 +58,8 @@ func (h *Handler) archiveUnifiedPipelineTerminal(ctx context.Context, prev, issu
 		IssuePrefix:  h.getIssuePrefix(ctx, issue.WorkspaceID),
 		AuthorType:   actorType,
 		AuthorID:     authorID,
+		ProjectID:    projectID,
+		ProjectTitle: projectTitle,
 	})
 	if err != nil {
 		slog.Warn("unified pipeline: archive doc failed",
