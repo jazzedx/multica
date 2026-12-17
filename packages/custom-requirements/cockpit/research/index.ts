@@ -33,6 +33,8 @@ export {
   hasKnowledgeEntry,
   isLockedEntry,
   isOpenQuestion,
+  isPendingEntry,
+  matchesResearchFilter,
   knowledgeBaseSummary,
   knowledgeLinkedToMaterial,
   materialDocTitle,

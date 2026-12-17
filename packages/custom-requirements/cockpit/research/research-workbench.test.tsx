@@ -609,6 +609,35 @@ describe("ResearchWorkbench material verification and intake", () => {
     expect(mocks.updateDoc).not.toHaveBeenCalled();
   });
 
+  it("uploads multiple selected attachments to the focused material in one doc update", async () => {
+    mocks.uploadFile.mockImplementation(async (file: File) => ({
+      id: `att-${file.name}`,
+      filename: file.name,
+      url: `https://files/${file.name}`,
+    }));
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+
+    const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    await within(detail).findByRole("link", { name: "访谈.pdf" });
+    fireEvent.change(within(detail).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: {
+        files: [
+          new File(["a"], "补充附件.png", { type: "image/png" }),
+          new File(["b"], "复盘录音.m4a", { type: "audio/mp4" }),
+        ],
+      },
+    });
+
+    await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    const saved = mocks.updateDoc.mock.calls[0]![0] as { content: string; message?: string };
+    expect(saved.content).toContain("- [补充附件.png](https://files/补充附件.png)");
+    expect(saved.content).toContain("- [复盘录音.m4a](https://files/复盘录音.m4a)");
+    expect(saved.message).toBe("上传素材附件 补充附件.png、复盘录音.m4a");
+  });
+
 });
 
 describe("ResearchWorkbench structured canvas", () => {
@@ -729,12 +758,16 @@ describe("ResearchWorkbench structured canvas", () => {
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.exportSheet }));
     await waitFor(() => expect(mocks.sheetCalls).toEqual([{ lockedOnly: false }]));
     expect(
-      await screen.findByText(`${RESEARCH_COPY.exportSheetReady("项目一 调研确认单")} · ${RESEARCH_COPY.exportSheetHint}`),
+      await screen.findByText(RESEARCH_COPY.exportSheetReady("项目一 调研确认单")),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.lockAndPush }));
     await waitFor(() => expect(mocks.sheetCalls).toEqual([{ lockedOnly: false }, { lockedOnly: true }]));
-    expect(await screen.findByText(RESEARCH_COPY.lockAndPushDone(1))).toBeTruthy();
+    expect(
+      await screen.findByText(
+        RESEARCH_COPY.lockAndPushDone(1, "项目一 已锁定调研确认单"),
+      ),
+    ).toBeTruthy();
     expect(mocks.createDoc).not.toHaveBeenCalled();
   });
 
@@ -809,6 +842,45 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     expect(entries[0]!.id).toBe("BR-002");
     expect(entries[0]!.source).toBe("MAT-002");
     expect(entries[0]!.status).toBe("待确认");
+  });
+
+  it("stages multiple picked or dropped files, removes one, and appends the rest", async () => {
+    mocks.uploadFile.mockImplementation(async (file: File) => ({
+      id: `att-${file.name}`,
+      filename: file.name,
+      url: `https://files/${file.name}`,
+    }));
+    renderWorkbench();
+    await waitForCatalog();
+
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: {
+        files: [
+          new File(["a"], "访谈一.pdf", { type: "application/pdf" }),
+          new File(["b"], "白板.png", { type: "image/png" }),
+        ],
+      },
+    });
+    fireEvent.drop(dropBox, {
+      dataTransfer: { files: [new File(["c"], "现场照片.jpg", { type: "image/jpeg" })] },
+    });
+    expect(within(dropBox).getByText("访谈一.pdf")).toBeTruthy();
+    expect(within(dropBox).getByText("白板.png")).toBeTruthy();
+    expect(within(dropBox).getByText("现场照片.jpg")).toBeTruthy();
+
+    fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.attachRemove("访谈一.pdf") }));
+    fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.attachRemove("现场照片.jpg") }));
+    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1);
+    const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
+    expect(created.title).toBe("MAT-002 白板");
+    expect(created.content).toContain("- [白板.png](https://files/白板.png)");
+    expect(created.content).not.toContain("访谈一.pdf");
+    expect(created.content).not.toContain("现场照片.jpg");
   });
 });
 
@@ -944,5 +1016,97 @@ describe("ResearchWorkbench assistant", () => {
         "助手暂时不可用：服务端未配置模型，助手不可用",
       ),
     );
+  });
+});
+
+describe("ResearchWorkbench review fixes", () => {
+  it("guides the empty state to the drop box instead of a missing create-material button", async () => {
+    const empty = catalogFixture({ materials: [] });
+    empty.knowledge = empty.knowledge.map((category) => ({ ...category, entries: [] }));
+    mocks.catalog = empty;
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-stat="rules"]')?.textContent).toContain("0"));
+
+    expect(screen.getAllByText(RESEARCH_COPY.emptyDropTitle).length).toBeGreaterThan(0);
+    expect(
+      (screen.getByRole("button", { name: RESEARCH_COPY.exportSheet }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: RESEARCH_COPY.lockAndPush }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.emptyDropCta }));
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
+  });
+
+  it("keeps the conflict nav, filter and per-domain counts in sync", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    clickDomain("conflict");
+    expect(document.querySelector('[data-domain="conflict"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector('[data-domain="all"]')?.getAttribute("aria-pressed")).toBe("false");
+    expect(document.querySelector('[data-filter="conflict"]')?.getAttribute("aria-pressed")).toBe("true");
+
+    clickDomain("rule");
+    expect(document.querySelector('[data-filter="conflict"]')?.textContent).toContain("0");
+    fireEvent.click(document.querySelector('[data-filter="conflict"]') as HTMLElement);
+    expect(await screen.findByText(RESEARCH_COPY.filterEmpty)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.clearFilter }));
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+  });
+
+  it("offers a pending filter and clears an empty search", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    expect(document.querySelector('[data-filter="pending"]')).toBeTruthy();
+    const search = screen.getByLabelText(RESEARCH_COPY.navSearch);
+    fireEvent.change(search, { target: { value: "不存在" } });
+    expect(await screen.findByText(RESEARCH_COPY.searchEmpty("不存在"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.navSearchClear }));
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+  });
+
+  it("resets selection and assistant context when switching from an entry to a material", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    const br = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
+    fireEvent.click(br.querySelector("button") as HTMLElement);
+    const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
+    expect(panel.textContent).toContain(RESEARCH_COPY.copilotTarget("业务规则"));
+
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    await waitFor(() =>
+      expect(panel.textContent).toContain(RESEARCH_COPY.copilotTarget("MAT-001 客户访谈")),
+    );
+    expect(
+      document.querySelector('[data-entry="BR-001"] button[aria-pressed="true"]'),
+    ).toBeNull();
+  });
+
+  it("seeds a candidate requirement from a knowledge card with its trace", async () => {
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: `${RESEARCH_COPY.cardCreateCandidate} BR-001` }));
+    await waitFor(() =>
+      expect((screen.getByLabelText(RESEARCH_COPY.candidateTitleLabel) as HTMLInputElement).value).toBe(
+        "退款规则",
+      ),
+    );
+    expect(
+      (screen.getByLabelText(RESEARCH_COPY.candidateDescriptionLabel) as HTMLTextAreaElement).value,
+    ).toBe("7 天内可退款");
+    expect(
+      (await screen.findByRole("checkbox", { name: /MAT-001/ }) as HTMLInputElement).checked,
+    ).toBe(true);
+    expect((screen.getByRole("checkbox", { name: /BR-001/ }) as HTMLInputElement).checked).toBe(true);
   });
 });

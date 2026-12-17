@@ -17,8 +17,10 @@ import {
   hasKnowledgeEntry,
   isLockedEntry,
   isOpenQuestion,
+  isPendingEntry,
   knowledgeBaseSummary,
   knowledgeLinkedToMaterial,
+  matchesResearchFilter,
   nextKnowledgeId,
   nextMaterialId,
   openQuestions,
@@ -495,12 +497,18 @@ describe("research workbench presentation helpers", () => {
     const oq = catalog.knowledge[1]!.entries[0]!;
     expect(researchEntryChangeKind(br, change("added"))).toBe("locked");
     expect(researchEntryChangeKind(oq, change("added"))).toBe("conflict");
-    expect(researchEntryChangeKind({ ...baseEntry, issues: ["缺来源"] }, change("added"))).toBe("conflict");
+    // Field issues alone do not make an entry a conflict; the change signal stays visible.
+    expect(researchEntryChangeKind({ ...baseEntry, issues: ["缺来源"] }, change("added"))).toBe("added");
+    // A confirmed open question leaves the conflict bucket.
+    expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-101", status: "已确认" }, change("added"))).toBe("locked");
+    expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-102", status: "已废弃" }, change("added"))).toBe("stable");
     expect(researchEntryChangeKind({ ...baseEntry, status: "已废弃" }, change("revised"))).toBe("stable");
     expect(researchEntryChangeKind(baseEntry, change("revised"))).toBe("revised");
     expect(researchEntryChangeKind(baseEntry, change("added"))).toBe("added");
     expect(researchEntryChangeKind(baseEntry, change("unchanged"))).toBe("stable");
     expect(researchEntryChangeKind(baseEntry)).toBe("stable");
+    expect(isPendingEntry({ ...baseEntry, status: "已确认" })).toBe(false);
+    expect(isPendingEntry(baseEntry)).toBe(true);
   });
 
   it("counts change filters over a visible entry set", () => {
@@ -524,8 +532,18 @@ describe("research workbench presentation helpers", () => {
       revised: 1,
       conflict: 1,
       locked: 1,
+      pending: 2,
     });
-    expect(researchFilterCounts([])).toEqual({ all: 0, added: 0, revised: 0, conflict: 0, locked: 0 });
+    expect(researchFilterCounts([])).toEqual({
+      all: 0,
+      added: 0,
+      revised: 0,
+      conflict: 0,
+      locked: 0,
+      pending: 0,
+    });
+    expect(matchesResearchFilter(entries[0]!, changes["BR-100"], "pending")).toBe(true);
+    expect(matchesResearchFilter(entries[3]!, changes["BR-102"], "pending")).toBe(false);
   });
 
   it("reads persisted constraint category and impact", () => {

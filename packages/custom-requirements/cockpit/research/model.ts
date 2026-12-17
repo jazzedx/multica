@@ -888,11 +888,23 @@ export function evidenceForEntry(
 }
 
 export type ResearchChangeKind = "added" | "revised" | "conflict" | "locked" | "stable";
-export type ResearchChangeFilter = "all" | "added" | "revised" | "conflict" | "locked";
+export type ResearchChangeFilter = "all" | "added" | "revised" | "conflict" | "locked" | "pending";
 
 /**
- * View classification for the Diff lens. Conflict/locked/stable reflect the
- * entry's domain status; added/revised come from the server's doc-version
+ * An entry still waiting for a human decision: not an open question, not
+ * confirmed and not deprecated. Open questions are tracked by the conflict
+ * filter instead, so the two lists never double-count.
+ */
+export function isPendingEntry(entry: KnowledgeBaseEntry): boolean {
+  if (isOpenQuestion(entry)) return false;
+  if (isLockedEntry(entry)) return false;
+  return entry.status !== "已废弃";
+}
+
+/**
+ * View classification for the Diff lens. Open questions stay "conflict" until
+ * a human confirms or deprecates them; field issues alone do not turn an
+ * entry into a conflict. added/revised come from the server's doc-version
  * comparison (`GET /api/projects/{id}/knowledge-base/changes`), never from
  * guessed evidence counts. Missing change history is treated as stable.
  */
@@ -900,7 +912,10 @@ export function researchEntryChangeKind(
   entry: KnowledgeBaseEntry,
   change?: EntryChangeInfo | null,
 ): ResearchChangeKind {
-  if (entry.issues.length > 0 || isOpenQuestion(entry)) return "conflict";
+  if (isOpenQuestion(entry)) {
+    if (entry.status === "已废弃") return "stable";
+    return isLockedEntry(entry) ? "locked" : "conflict";
+  }
   if (isLockedEntry(entry)) return "locked";
   if (entry.status === "已废弃") return "stable";
   if (change?.change === "revised") return "revised";
@@ -909,10 +924,24 @@ export function researchEntryChangeKind(
 }
 
 /**
+ * Single predicate shared by the canvas filter and the filter counts so the
+ * capsule numbers always match the visible rows.
+ */
+export function matchesResearchFilter(
+  entry: KnowledgeBaseEntry,
+  change: EntryChangeInfo | null | undefined,
+  filter: ResearchChangeFilter,
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "pending") return isPendingEntry(entry);
+  return researchEntryChangeKind(entry, change) === filter;
+}
+
+/**
  * Capsule counts for the change filters. `all` is every visible entry; the
- * other keys count entries classified into that change kind. `stable` entries
- * are deliberately excluded from every filter: they carry no change signal,
- * so no filter should claim them (the Diff lens dims them instead).
+ * other keys count entries matching that filter. `stable` entries are
+ * deliberately excluded from every change filter: they carry no change
+ * signal, so no filter should claim them (the Diff lens dims them instead).
  */
 export function researchFilterCounts(
   entries: readonly KnowledgeBaseEntry[],
@@ -924,8 +953,10 @@ export function researchFilterCounts(
     revised: 0,
     conflict: 0,
     locked: 0,
+    pending: 0,
   };
   for (const entry of entries) {
+    if (isPendingEntry(entry)) counts.pending += 1;
     const kind = researchEntryChangeKind(entry, changes?.[entry.id] ?? null);
     if (kind === "stable") continue;
     counts[kind] += 1;
