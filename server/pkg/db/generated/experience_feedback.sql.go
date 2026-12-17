@@ -772,6 +772,46 @@ func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg L
 	return items, nil
 }
 
+const listFeedbackActorNames = `-- name: ListFeedbackActorNames :many
+SELECT 'member'::text AS actor_type, id, name FROM "user"
+WHERE id = ANY($1::uuid[])
+UNION ALL
+SELECT 'agent'::text AS actor_type, id, name FROM agent
+WHERE workspace_id = $2 AND id = ANY($3::uuid[])
+`
+
+type ListFeedbackActorNamesParams struct {
+	UserIds     []pgtype.UUID `json:"user_ids"`
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	AgentIds    []pgtype.UUID `json:"agent_ids"`
+}
+
+type ListFeedbackActorNamesRow struct {
+	ActorType string      `json:"actor_type"`
+	ID        pgtype.UUID `json:"id"`
+	Name      string      `json:"name"`
+}
+
+func (q *Queries) ListFeedbackActorNames(ctx context.Context, arg ListFeedbackActorNamesParams) ([]ListFeedbackActorNamesRow, error) {
+	rows, err := q.db.Query(ctx, listFeedbackActorNames, arg.UserIds, arg.WorkspaceID, arg.AgentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFeedbackActorNamesRow{}
+	for rows.Next() {
+		var i ListFeedbackActorNamesRow
+		if err := rows.Scan(&i.ActorType, &i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFeedbackLinkedIssues = `-- name: ListFeedbackLinkedIssues :many
 SELECT id, number, status, project_id
 FROM issue

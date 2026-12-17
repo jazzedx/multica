@@ -123,13 +123,6 @@ func (h *Handler) fillExperienceFeedbackActorName(r *http.Request, actorType str
 	return ""
 }
 
-func (h *Handler) hydrateExperienceFeedbackNames(r *http.Request, item *ExperienceFeedbackListItem) {
-	item.Reporter.Name = h.fillExperienceFeedbackActorName(r, "member", parseUUID(item.Reporter.ID))
-	if item.Handler != nil {
-		item.Handler.Name = h.fillExperienceFeedbackActorName(r, item.Handler.Type, parseUUID(item.Handler.ID))
-	}
-}
-
 func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Request) {
 	if !h.requireExperienceFeedbackV1(w, r) {
 		return
@@ -139,11 +132,11 @@ func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	member, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
+	_, ok = h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
 	if !ok {
 		return
 	}
-	viewerUserID, ok := requireUserID(w, r)
+	_, ok = requireUserID(w, r)
 	if !ok {
 		return
 	}
@@ -152,7 +145,7 @@ func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	detail, ok := h.experienceFeedbackDetailResponse(w, r, member, viewerUserID, row)
+	detail, ok := h.experienceFeedbackDetailResponse(w, r, row)
 	if !ok {
 		return
 	}
@@ -161,10 +154,9 @@ func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Req
 
 // experienceFeedbackDetailResponse builds the detail view: the list item plus
 // body, event timeline, who submitted it and its attachments.
-func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *http.Request, member db.Member, viewerUserID string, row db.ExperienceFeedback) (ExperienceFeedbackDetailResponse, bool) {
+func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *http.Request, row db.ExperienceFeedback) (ExperienceFeedbackDetailResponse, bool) {
 	wsUUID := row.WorkspaceID
-	item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, row, h.feedbackLinks(r, []db.ExperienceFeedback{row}))
-	h.hydrateExperienceFeedbackNames(r, &item)
+	item := h.experienceFeedbackItems(r, []db.ExperienceFeedback{row})[0]
 
 	events, err := h.Queries.ListExperienceFeedbackEvents(r.Context(), db.ListExperienceFeedbackEventsParams{
 		WorkspaceID: wsUUID,
@@ -349,6 +341,7 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 		CreatedAt:  timestampToString(created.CreatedAt),
 	}
 	view.AuthorName = h.fillExperienceFeedbackActorName(r, actor.Type, parseUUID(actor.ID))
+	h.publishFeedbackChange(workspaceID)
 	writeJSON(w, http.StatusCreated, view)
 }
 
@@ -361,11 +354,11 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	member, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
+	_, ok = h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
 	if !ok {
 		return
 	}
-	viewerUserID, ok := requireUserID(w, r)
+	_, ok = requireUserID(w, r)
 	if !ok {
 		return
 	}
@@ -391,6 +384,47 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	req.HandlerID = strings.TrimSpace(req.HandlerID)
 	req.IssueID = strings.TrimSpace(req.IssueID)
 
+	var linkedIssueID pgtype.UUID
+	linkAction := req.Action == "link_issue" || req.Action == "add_issue" || req.Action == "remove_issue"
+	if linkAction {
+		if req.IssueID != "" {
+			issue, ok := h.loadIssueForUserInWorkspace(w, r, req.IssueID, workspaceID)
+			if !ok {
+				return
+			}
+			linkedIssueID = issue.ID
+		} else if req.Action != "link_issue" {
+			writeError(w, http.StatusBadRequest, "issue_id required")
+			return
+		}
+	}
+
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update feedback")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := h.Queries.WithTx(tx)
+
+	// Issue updates lock the issue before the linked feedback. Match this order
+	// so a concurrent deletion cannot commit between validation and linking.
+	if linkedIssueID.Valid {
+		if _, err := qtx.LockIssueForWrite(r.Context(), db.LockIssueForWriteParams{ID: linkedIssueID, WorkspaceID: wsUUID}); err != nil {
+			writeError(w, http.StatusConflict, "issue unavailable")
+			return
+		}
+	}
+	locked, err := qtx.LockFeedbackLinks(r.Context(), db.LockFeedbackLinksParams{WorkspaceID: wsUUID, ID: row.ID})
+	if err != nil || (!linkAction && locked.Status != row.Status) {
+		writeError(w, http.StatusConflict, "feedback changed, refresh to try again")
+		return
+	}
+	row = locked
+	if row.LinkedIssueID.Valid && (req.Action == "set_handler" || (req.Action == "accept" && (req.HandlerType != "" || req.HandlerID != ""))) {
+		writeError(w, http.StatusConflict, "change the assignee on the primary issue")
+		return
+	}
 	fromStatus := row.Status
 	if req.Action == "set_status" {
 		// The list's workflow column sends the status the viewer picked; resolve
@@ -414,14 +448,6 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusConflict, errMsg)
 		return
 	}
-
-	tx, err := h.TxStarter.Begin(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to update feedback")
-		return
-	}
-	defer tx.Rollback(r.Context())
-	qtx := h.Queries.WithTx(tx)
 
 	updated := row
 	switch req.Action {
@@ -489,25 +515,6 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		}
 		updated = u
 	case "link_issue", "add_issue", "remove_issue":
-		// An explicit empty issue ID clears the link, including on closed feedback.
-		linkedIssueID := pgtype.UUID{}
-		if req.IssueID != "" {
-			issue, ok := h.loadIssueForUserInWorkspace(w, r, req.IssueID, workspaceID)
-			if !ok {
-				return
-			}
-			linkedIssueID = issue.ID
-		}
-		if req.Action != "link_issue" && !linkedIssueID.Valid {
-			writeError(w, http.StatusBadRequest, "issue_id required")
-			return
-		}
-		locked, err := qtx.LockFeedbackLinks(r.Context(), db.LockFeedbackLinksParams{WorkspaceID: wsUUID, ID: row.ID})
-		if err != nil {
-			writeError(w, http.StatusConflict, "feedback unavailable")
-			return
-		}
-		fromStatus = locked.Status
 		params := changeFeedbackLinks(locked, req.Action, linkedIssueID)
 		u, err := qtx.SetFeedbackLinks(r.Context(), params)
 		if err != nil {
@@ -515,18 +522,6 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 			return
 		}
 		updated = u
-		if updated.Status == "accepted" && updated.TypeKey != "requirement" && req.Action != "remove_issue" && linkedIssueID.Valid {
-			u2, err := qtx.UpdateExperienceFeedbackStatus(r.Context(), db.UpdateExperienceFeedbackStatusParams{
-				WorkspaceID: wsUUID,
-				ID:          row.ID,
-				Status:      "in_progress",
-			})
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to update feedback")
-				return
-			}
-			updated = u2
-		}
 	case "decline":
 		u, err := qtx.UpdateExperienceFeedbackStatus(r.Context(), db.UpdateExperienceFeedbackStatusParams{
 			WorkspaceID: wsUUID,
@@ -587,8 +582,8 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, updated, h.feedbackLinks(r, []db.ExperienceFeedback{updated}))
-	h.hydrateExperienceFeedbackNames(r, &item)
+	h.publishFeedbackChange(workspaceID)
+	item := h.experienceFeedbackItems(r, []db.ExperienceFeedback{updated})[0]
 	writeJSON(w, http.StatusOK, item)
 }
 
@@ -722,11 +717,11 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	member, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
+	_, ok = h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
 	if !ok {
 		return
 	}
-	viewerUserID, ok := requireUserID(w, r)
+	_, ok = requireUserID(w, r)
 	if !ok {
 		return
 	}
@@ -789,8 +784,8 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 		return
 	}
 
-	item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, updated, h.feedbackLinks(r, []db.ExperienceFeedback{updated}))
-	h.hydrateExperienceFeedbackNames(r, &item)
+	h.publishFeedbackChange(workspaceID)
+	item := h.experienceFeedbackItems(r, []db.ExperienceFeedback{updated})[0]
 	writeJSON(w, http.StatusOK, item)
 }
 
@@ -823,6 +818,10 @@ func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	defer tx.Rollback(r.Context())
 	qtx := h.Queries.WithTx(tx)
 
+	if _, err := qtx.LockFeedbackLinks(r.Context(), db.LockFeedbackLinksParams{WorkspaceID: wsUUID, ID: row.ID}); err != nil {
+		writeError(w, http.StatusConflict, "feedback unavailable")
+		return
+	}
 	if err := qtx.DeleteExperienceFeedbackCommentsByFeedback(r.Context(), db.DeleteExperienceFeedbackCommentsByFeedbackParams{
 		WorkspaceID: wsUUID,
 		FeedbackID:  row.ID,
@@ -862,6 +861,7 @@ func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
 		return
 	}
+	h.publishFeedbackChange(workspaceID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -943,5 +943,6 @@ func (h *Handler) AddExperienceFeedbackAttachment(w http.ResponseWriter, r *http
 		writeError(w, http.StatusInternalServerError, "failed to attach file")
 		return
 	}
+	h.publishFeedbackChange(workspaceID)
 	writeJSON(w, http.StatusCreated, experienceFeedbackAttachmentView(bound))
 }

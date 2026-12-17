@@ -18,6 +18,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 var experienceFeedbackDisplayIDRe = regexp.MustCompile(`(?i)^(VERT-BUG|VERT-IMPROVE|VERT-FEAT)-(\d+)$`)
@@ -282,10 +283,59 @@ func experienceFeedbackListSort(r *http.Request) (field string, dir string, work
 	}
 }
 
-func (h *Handler) enrichExperienceFeedbackItem(
-	r *http.Request,
-	member db.Member,
-	viewerUserID string,
+// Resolve the workspace, links and actors once per page. A quiet open
+// board should not need a database round trip per row on every refresh.
+func (h *Handler) experienceFeedbackItems(r *http.Request, rows []db.ExperienceFeedback) []ExperienceFeedbackListItem {
+	items := make([]ExperienceFeedbackListItem, 0, len(rows))
+	if len(rows) == 0 {
+		return items
+	}
+	wsID := rows[0].WorkspaceID
+	ws, err := h.Queries.GetWorkspace(r.Context(), wsID)
+	var prefix, slug string
+	if err == nil {
+		prefix = issuePrefixForWorkspace(ws)
+		slug = ws.Slug
+	}
+	links := h.feedbackLinks(r, rows, prefix)
+	ids := db.ListFeedbackActorNamesParams{WorkspaceID: wsID}
+	for _, row := range rows {
+		ids.UserIds = append(ids.UserIds, row.ReporterUserID)
+		if row.HandlerID.Valid {
+			switch row.HandlerType.String {
+			case "member":
+				ids.UserIds = append(ids.UserIds, row.HandlerID)
+			case "agent":
+				ids.AgentIds = append(ids.AgentIds, row.HandlerID)
+			}
+		}
+	}
+	type actorKey struct {
+		kind string
+		id   pgtype.UUID
+	}
+	names := map[actorKey]string{}
+	actors, err := h.Queries.ListFeedbackActorNames(r.Context(), ids)
+	if err == nil {
+		for _, actor := range actors {
+			names[actorKey{actor.ActorType, actor.ID}] = actor.Name
+		}
+	}
+	for _, row := range rows {
+		item := experienceFeedbackItem(row, links)
+		if slug != "" {
+			item.URL = experienceFeedbackWebURL(h.cfg.AppURL, slug, item.DisplayID)
+		}
+		item.Reporter.Name = names[actorKey{"member", row.ReporterUserID}]
+		if item.Handler != nil {
+			item.Handler.Name = names[actorKey{row.HandlerType.String, row.HandlerID}]
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
+func experienceFeedbackItem(
 	row db.ExperienceFeedback,
 	links map[pgtype.UUID]ExperienceFeedbackLinkedIssueView,
 ) ExperienceFeedbackListItem {
@@ -313,21 +363,19 @@ func (h *Handler) enrichExperienceFeedbackItem(
 	if row.Status == "pending" {
 		item.Permissions.CanAccept = true
 	}
-	item.Permissions.CanAssign = true
+	item.Permissions.CanAssign = !row.LinkedIssueID.Valid
 	if !row.LinkedIssueID.Valid && (row.Status == "accepted" || row.Status == "in_progress") {
 		item.Permissions.CanHandover = true
 	}
 	if row.Status == "awaiting_verification" {
 		item.Permissions.CanVerify = true
 	}
-	if row.HandlerType.Valid && row.HandlerID.Valid {
+	_, primaryVisible := links[row.LinkedIssueID]
+	if row.HandlerType.Valid && row.HandlerID.Valid && (!row.LinkedIssueID.Valid || primaryVisible) {
 		item.Handler = &ExperienceFeedbackHandlerView{
 			Type: row.HandlerType.String,
 			ID:   uuidToString(row.HandlerID),
 		}
-	}
-	if ws, err := h.Queries.GetWorkspace(r.Context(), row.WorkspaceID); err == nil {
-		item.URL = experienceFeedbackWebURL(h.cfg.AppURL, ws.Slug, item.DisplayID)
 	}
 	for _, id := range feedbackLinkIDs(row) {
 		if view, ok := links[id]; ok {
@@ -429,13 +477,7 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	links := h.feedbackLinks(r, rows)
-	items := make([]ExperienceFeedbackListItem, 0, len(rows))
-	for _, row := range rows {
-		item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, row, links)
-		h.hydrateExperienceFeedbackNames(r, &item)
-		items = append(items, item)
-	}
+	items := h.experienceFeedbackItems(r, rows)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":     items,
 		"total":     total,
@@ -543,11 +585,11 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	member, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
+	_, ok = h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
 	if !ok {
 		return
 	}
-	viewerUserID, ok := requireUserID(w, r)
+	_, ok = requireUserID(w, r)
 	if !ok {
 		return
 	}
@@ -639,7 +681,7 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 			}
 			// Only drop the stored objects once the rows are really gone.
 			h.deleteS3Objects(r.Context(), duplicateURLs)
-			detail, ok := h.experienceFeedbackDetailResponse(w, r, member, viewerUserID, row)
+			detail, ok := h.experienceFeedbackDetailResponse(w, r, row)
 			if !ok {
 				return
 			}
@@ -718,7 +760,8 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	detail, ok := h.experienceFeedbackDetailResponse(w, r, member, viewerUserID, created)
+	h.publishFeedbackChange(workspaceID)
+	detail, ok := h.experienceFeedbackDetailResponse(w, r, created)
 	if !ok {
 		return
 	}
@@ -850,4 +893,9 @@ func (h *Handler) reconcileReplayAttachments(
 		}
 	}
 	return deletedURLs, true
+}
+
+// Send an invalidation only. Each viewer reloads the links they may access.
+func (h *Handler) publishFeedbackChange(workspaceID string) {
+	h.publish(protocol.EventFeedbackChanged, workspaceID, "system", "", map[string]any{})
 }

@@ -121,6 +121,9 @@ const (
 	// member list changed (MUL-8472).
 	EventProjectMembersChanged = "project:members_changed"
 
+	// Feedback invalidation carries no task or account details.
+	EventFeedbackChanged = "feedback:changed"
+
 	// Label events
 	EventLabelCreated       = "label:created"
 	EventLabelUpdated       = "label:updated"

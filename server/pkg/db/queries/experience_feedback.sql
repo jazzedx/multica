@@ -257,3 +257,10 @@ UPDATE experience_feedback
 SET linked_issue_id = $3, additional_issue_ids = $4, updated_at = now()
 WHERE workspace_id = $1 AND id = $2
 RETURNING *;
+
+-- name: ListFeedbackActorNames :many
+SELECT 'member'::text AS actor_type, id, name FROM "user"
+WHERE id = ANY(sqlc.arg(user_ids)::uuid[])
+UNION ALL
+SELECT 'agent'::text AS actor_type, id, name FROM agent
+WHERE workspace_id = sqlc.arg(workspace_id) AND id = ANY(sqlc.arg(agent_ids)::uuid[]);
