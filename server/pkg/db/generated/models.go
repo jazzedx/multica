@@ -2710,6 +2710,14 @@ type WeixinLoginSession struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
+type WorkflowReuse struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	UserID      pgtype.UUID `json:"user_id"`
+	RequestID   pgtype.UUID `json:"request_id"`
+	RequestHash []byte      `json:"request_hash"`
+	Result      []byte      `json:"result"`
+}
+
 type Workspace struct {
 	ID           pgtype.UUID        `json:"id"`
 	Name         string             `json:"name"`
