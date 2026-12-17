@@ -705,6 +705,29 @@ still composes (requirement projection, OMAC workspace, progress and detail
 actions); the dual-cabin view preference and `?view=` switch are retired from
 the UI.
 
+### MULT-94 文档工作台四 Zone
+
+`/cockpit/docs` renders `DocsWorkbench` (`packages/custom-requirements/cockpit/docs/`)
+with four zones: 概览 (stage-doc category counts, 待分析/分析中 standard
+requirements, G2–G5 to-dos and recent stage docs), 需求分析 (the docs slice
+table, `补充需求/来源` standard-candidate creation, per-requirement G2→G5 gate
+progression, PRD REQ-matrix and UED-slot previews, artifact selection/creation
+and registration, and knowledge write-back), 阶段文档 (7-category filter, stage
+doc creation in `03 阶段文档`, Markdown editing with comments/version history,
+knowledge reference append) and 知识引用 (6 knowledge categories, OQ list,
+entry create/edit). Artifacts and knowledge entries are stored in the project
+knowledge-base docs created by CUST-15; gate decisions and artifact
+registration go through the existing `POST /api/requirements/gate` and
+`pipeline:artifact` root-issue comments, so no new table, migration, document
+storage or review object is introduced. The analysis slice only includes
+standard requirements in 待分析/分析中 (lightweight requirements are excluded),
+and 已确认 knowledge status is only selectable manually in the entry form.
+There are no upstream seams beyond the `cockpit-page.tsx` workbench branch
+already registered under MULT-90; the shell now mounts `DocsWorkbench` for the
+docs workbench even when the project has no requirements, because stage docs
+and knowledge are project-level and the supplement form creates the first
+requirement.
+
 ### MULT-93 调研工作台四 Zone
 
 `/cockpit/research` now renders `ResearchWorkbench`
@@ -739,8 +762,8 @@ route, table or migration.
   replies with the same `{available, reply}` shape; missing project returns
   404. Issue-scoped behavior is unchanged. No new upstream seam.
 - `cockpit/cockpit-page.tsx` mounts `ResearchWorkbench` for the research
-  workbench while keeping the shared header and retro notice; docs/dev
-  placeholders are unchanged.
+  workbench while keeping the shared header and retro notice; the docs workbench
+  is mounted separately by MULT-94 and dev keeps its existing detail panel.
 
 ## packages/custom-requirements/cockpit (CUST-14, dual-cabin cockpit)
 

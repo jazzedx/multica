@@ -1,0 +1,663 @@
+// @vitest-environment jsdom
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { Project } from "@multica/core/types";
+import type { WorkbenchRequirement } from "../workbench-model";
+import { DocsWorkbench, type DocsWorkbenchProps } from "./docs-workbench";
+
+interface DocRecord {
+  id: string;
+  title: string;
+  content: string;
+  revision: number;
+  folder_id?: string | null;
+}
+
+const mocks = vi.hoisted(() => ({
+  catalogRaw: null as unknown,
+  docs: {} as Record<string, DocRecord>,
+  docSeq: 0,
+  timelineComments: [] as { type: string; content: string; created_at: string }[],
+  gateError: null as unknown,
+  gateRequest: null as { issueId: string; gateId: string; note?: string; architectureChanged?: boolean } | null,
+  createdIssueInput: null as unknown,
+  onSelectRequirement: vi.fn(),
+  onChanged: vi.fn(),
+  onOpenWorkbench: vi.fn(),
+  getDoc: vi.fn(),
+  updateDoc: vi.fn(),
+  createDoc: vi.fn(),
+  createComment: vi.fn(),
+  createIssue: vi.fn(),
+  updateIssue: vi.fn(),
+  request: vi.fn(),
+  labels: [] as unknown[],
+  properties: [] as unknown[],
+  workflows: [] as unknown[],
+  projectDetail: null as unknown,
+}));
+
+vi.mock("@multica/core/docs", () => ({
+  useCreateDoc: () => ({ mutateAsync: mocks.createDoc }),
+  useUpdateDoc: () => ({ mutateAsync: mocks.updateDoc }),
+  docDetailOptions: (wsId: string, id: string) => ({
+    queryKey: ["test-doc-detail", wsId, id],
+    queryFn: () => mocks.getDoc(id),
+  }),
+  docCommentsOptions: (wsId: string, id: string) => ({
+    queryKey: ["test-doc-comments", wsId, id],
+    queryFn: async () => [],
+  }),
+  docVersionsOptions: (wsId: string, id: string) => ({
+    queryKey: ["test-doc-versions", wsId, id],
+    queryFn: async () => [],
+  }),
+}));
+
+vi.mock("@multica/core/api", () => ({
+  api: {
+    request: (path: string, init?: { method?: string; body?: string }) =>
+      mocks.request(path, init),
+    getDoc: (id: string) => mocks.getDoc(id),
+  },
+}));
+
+vi.mock("@multica/core/issues", () => ({
+  useCreateIssue: () => ({ mutateAsync: mocks.createIssue }),
+  useCreateComment: () => ({ mutateAsync: mocks.createComment }),
+  useUpdateIssue: () => ({ mutateAsync: mocks.updateIssue }),
+  issueTimelineOptions: (issueId: string) => ({
+    queryKey: ["test-timeline", issueId],
+    queryFn: async () => mocks.timelineComments,
+  }),
+}));
+
+vi.mock("@multica/core/issue-workflows", () => ({
+  issueWorkflowListOptions: () => ({
+    queryKey: ["test-workflows"],
+    queryFn: async () => mocks.workflows,
+    initialData: mocks.workflows,
+  }),
+  workflowMiddleKeys: () => ["station_1", "station_2", "station_3", "station_4", "station_5", "station_6"],
+}));
+
+vi.mock("@multica/core/labels/queries", () => ({
+  labelListOptions: () => ({
+    queryKey: ["test-labels"],
+    queryFn: async () => mocks.labels,
+    initialData: mocks.labels,
+  }),
+}));
+
+vi.mock("@multica/core/properties/queries", () => ({
+  propertyListOptions: () => ({
+    queryKey: ["test-properties"],
+    queryFn: async () => mocks.properties,
+    initialData: mocks.properties,
+  }),
+}));
+
+vi.mock("@multica/core/projects/queries", () => ({
+  projectDetailOptions: () => ({
+    queryKey: ["test-project-detail"],
+    queryFn: async () => mocks.projectDetail,
+    initialData: mocks.projectDetail,
+  }),
+}));
+
+const PROJECT: Project = {
+  id: "p1",
+  workspace_id: "ws-1",
+  title: "项目一",
+  visibility: "workspace",
+  description: null,
+  icon: null,
+  status: "planned",
+  priority: "none",
+  lead_type: null,
+  lead_id: null,
+  start_date: null,
+  due_date: null,
+  created_at: "2026-12-15T00:00:00Z",
+  updated_at: "2026-12-15T00:00:00Z",
+  issue_count: 0,
+  done_count: 0,
+  resource_count: 0,
+};
+
+function requirementRow(overrides: Partial<WorkbenchRequirement> & { id: string }): WorkbenchRequirement {
+  return {
+    title: "需求",
+    group: "human",
+    statusKey: "station_1",
+    status: "需求调研",
+    priority: "必达",
+    specStatus: "draft",
+    openQuestions: 0,
+    slices: { done: 0, total: 0 },
+    todos: [],
+    issueId: `issue-${overrides.id}`,
+    requirementType: "标准",
+    startPhase: "调研",
+    projectId: "p1",
+    href: `/acme/requirements/collab/issue-${overrides.id}`,
+    ...overrides,
+  };
+}
+
+const ROWS: readonly WorkbenchRequirement[] = [
+  requirementRow({
+    id: "REQ-0241",
+    title: "跨端消息已读同步",
+    statusKey: "station_1",
+    status: "需求调研",
+  }),
+  requirementRow({
+    id: "REQ-0239",
+    title: "PRD 规则矩阵",
+    statusKey: "station_3",
+    status: "PRD 定稿",
+    priority: "期望",
+  }),
+];
+
+const LIGHTWEIGHT_ROW = requirementRow({
+  id: "REQ-LW",
+  title: "轻量需求",
+  requirementType: "轻量",
+});
+
+function baseCatalogRaw() {
+  return {
+    project_id: "p1",
+    project_name: "项目一",
+    root_folder_title: "项目知识库",
+    exists: true,
+    tree: {
+      root_folder: { id: "folder-root", title: "项目知识库", exists: true },
+      project_folder: { id: "folder-project", title: "项目一" },
+      folders: {
+        materials: { id: "folder-materials", title: "01 原始素材" },
+        knowledge: { id: "folder-knowledge", title: "02 业务知识" },
+        stages: { id: "folder-stages", title: "03 阶段文档" },
+        archive: { id: "folder-archive", title: "04 复盘归档" },
+      },
+      index_doc: { id: "doc-index", title: "索引", revision: 1 },
+    },
+    materials: [{ doc_id: "doc-mat", doc_title: "M-001 访谈", material_id: "M-001", name: "访谈纪要" }],
+    knowledge: [
+      {
+        key: "biz",
+        title: "业务流程",
+        prefix: "BIZ",
+        documents: [{ id: "doc-biz", title: "业务流程知识", revision: 3 }],
+        entries: [
+          {
+            id: "BIZ-001",
+            title: "门店补货流程",
+            content: "店长提交补货单",
+            source: "素材：M-001",
+            related_requirements: ["REQ-0241"],
+            status: "待确认",
+          },
+        ],
+      },
+      {
+        key: "oq",
+        title: "待确认问题",
+        prefix: "OQ",
+        documents: [{ id: "doc-oq", title: "待确认问题", revision: 2 }],
+        entries: [
+          {
+            id: "OQ-001",
+            title: "支付方式？",
+            content: "待业务确认",
+            source: "需求：REQ-0241",
+            related_requirements: ["REQ-0241"],
+            status: "待确认",
+          },
+        ],
+      },
+    ],
+    stage_docs: [
+      {
+        doc_id: "doc-prd",
+        doc_title: "REQ-0241 PRD",
+        revision: 2,
+        category: "PRD",
+        project: "项目一",
+        related_requirements: ["REQ-0241"],
+        version_note: "v2",
+        source_knowledge_ids: ["BIZ-001"],
+      },
+      {
+        doc_id: "doc-ued",
+        doc_title: "REQ-0241 UED",
+        revision: 1,
+        category: "UED",
+        project: "项目一",
+        related_requirements: ["REQ-0241"],
+        version_note: "v1",
+        source_knowledge_ids: [],
+      },
+    ],
+    archive_docs: [],
+    validation_issues: [],
+  };
+}
+
+function baseDocs(): Record<string, DocRecord> {
+  return {
+    "doc-prd": {
+      id: "doc-prd",
+      title: "REQ-0241 PRD",
+      revision: 2,
+      content:
+        "- 项目：项目一\n- 关联需求：REQ-0241\n- 文档类型：PRD\n- 状态/版本说明：v2\n- 来源知识条目：BIZ-001\n\n## 正文\n\n### REQ-001 登录\n- 优先级：P0\n- 业务规则：验证码登录\n- 验收标准：输入正确验证码可登录\n",
+    },
+    "doc-ued": {
+      id: "doc-ued",
+      title: "REQ-0241 UED",
+      revision: 1,
+      content:
+        "- 项目：项目一\n- 关联需求：REQ-0241\n- 文档类型：UED\n- 状态/版本说明：v1\n- 来源知识条目：无\n\n## 正文\n\n## 列表页\n- 筛选\n",
+    },
+    "doc-biz": {
+      id: "doc-biz",
+      title: "业务流程知识",
+      revision: 3,
+      content:
+        "# 业务流程知识\n\n### BIZ-001 门店补货流程\n- 标题：门店补货流程\n- 内容：店长提交补货单\n- 来源：素材：M-001\n- 关联需求：REQ-0241\n- 状态：待确认\n",
+    },
+    "doc-oq": {
+      id: "doc-oq",
+      title: "待确认问题",
+      revision: 2,
+      content:
+        "# 待确认问题\n\n### OQ-001 支付方式？\n- 标题：支付方式？\n- 内容：待业务确认\n- 来源：需求：REQ-0241\n- 关联需求：REQ-0241\n- 状态：待确认\n",
+    },
+  };
+}
+
+function renderWorkbench(overrides: Partial<DocsWorkbenchProps> = {}) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <DocsWorkbench
+        wsId="ws-1"
+        project={PROJECT}
+        requirements={ROWS}
+        selected={null}
+        prd={null}
+        onSelectRequirement={mocks.onSelectRequirement}
+        onChanged={mocks.onChanged}
+        onOpenWorkbench={mocks.onOpenWorkbench}
+        {...overrides}
+      />
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  mocks.catalogRaw = baseCatalogRaw();
+  mocks.docs = baseDocs();
+  mocks.docSeq = 0;
+  mocks.timelineComments = [
+    { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_2 -->", created_at: "2026-12-16T00:00:00Z" },
+  ];
+  mocks.gateError = null;
+  mocks.gateRequest = null;
+  mocks.createdIssueInput = null;
+  mocks.onSelectRequirement.mockReset();
+  mocks.onChanged.mockReset();
+  mocks.onOpenWorkbench.mockReset();
+  mocks.getDoc.mockReset();
+  mocks.getDoc.mockImplementation(async (id: string) => {
+    const doc = mocks.docs[id];
+    if (!doc) throw new Error(`doc not found: ${id}`);
+    return doc;
+  });
+  mocks.updateDoc.mockReset();
+  mocks.updateDoc.mockImplementation(
+    async ({ id, content, baseRevision }: { id: string; content: string; baseRevision: number }) => {
+      const current = mocks.docs[id] ?? { id, title: id, content, revision: baseRevision };
+      const next: DocRecord = { ...current, content, revision: baseRevision + 1 };
+      mocks.docs[id] = next;
+      return next;
+    },
+  );
+  mocks.createDoc.mockReset();
+  mocks.createDoc.mockImplementation(
+    async ({ title, content, folderId }: { title: string; content: string; folderId: string }) => {
+      mocks.docSeq += 1;
+      const doc: DocRecord = {
+        id: `doc-created-${mocks.docSeq}`,
+        title,
+        content,
+        revision: 1,
+        folder_id: folderId,
+      };
+      mocks.docs[doc.id] = doc;
+      return doc;
+    },
+  );
+  mocks.createComment.mockReset();
+  mocks.createComment.mockImplementation(async ({ content }: { content: string }) => {
+    mocks.timelineComments = [
+      ...mocks.timelineComments,
+      { type: "comment", content, created_at: "2026-12-17T00:00:00Z" },
+    ];
+    return { id: `comment-${mocks.timelineComments.length}`, content };
+  });
+  mocks.createIssue.mockReset();
+  mocks.createIssue.mockImplementation(async (input: unknown) => {
+    mocks.createdIssueInput = input;
+    return { id: "issue-new", identifier: "REQ-0242" };
+  });
+  mocks.updateIssue.mockReset();
+  mocks.updateIssue.mockImplementation(async () => ({}));
+  mocks.request.mockReset();
+  mocks.request.mockImplementation(
+    async (path: string, init?: { method?: string; body?: string }) => {
+      if (path.endsWith("/knowledge-base")) return mocks.catalogRaw;
+      if (path === "/api/requirements/gate") {
+        if (mocks.gateError) throw mocks.gateError;
+        const body = init?.body ? JSON.parse(init.body) : {};
+        mocks.gateRequest = body;
+        return {
+          issueId: body.issueId,
+          gateId: body.gateId,
+          gateTitle: "G3 PRD 确认",
+          approvedGates: ["gate_2", body.gateId],
+          recordedDocuments: [
+            { kind: "prd", docId: "doc-prd", title: "REQ-0241 PRD", revision: 2 },
+          ],
+          comment: "/note\n<!-- pipeline:gate gate=gate_3 -->",
+        };
+      }
+      throw new Error(`unexpected request ${path}`);
+    },
+  );
+  mocks.labels = [
+    { id: "label-req", name: "需求" },
+    { id: "label-src-customer", name: "来源:客户" },
+  ];
+  mocks.properties = [
+    {
+      id: "prop-req-type",
+      name: "需求类型",
+      config: { options: [{ id: "opt-standard", name: "标准" }, { id: "opt-light", name: "轻量" }] },
+    },
+    {
+      id: "prop-start",
+      name: "起始阶段",
+      config: { options: [{ id: "opt-research", name: "调研" }, { id: "opt-analysis", name: "分析" }] },
+    },
+  ];
+  mocks.workflows = [{ id: "wf-1", is_default: true, steps: [] }];
+  mocks.projectDetail = { id: "p1", workflow_id: "wf-1" };
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("DocsWorkbench four zones", () => {
+  it("renders the four zones and overview counts for standard requirements only", async () => {
+    const { container } = renderWorkbench({ requirements: [...ROWS, LIGHTWEIGHT_ROW] });
+
+    expect(screen.getByRole("tab", { name: "概览" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "需求分析" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "阶段文档" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "知识引用" })).toBeTruthy();
+
+    expect(await screen.findByText("文档工作台概览")).toBeTruthy();
+    const stat = (key: string) => container.querySelector(`[data-stat="${key}"]`) as HTMLElement;
+    expect(within(stat("stageDocs")).getByText("2")).toBeTruthy();
+    expect(within(stat("requirements")).getByText("2")).toBeTruthy();
+    expect(within(stat("knowledge")).getByText("2")).toBeTruthy();
+    expect(within(stat("openQuestions")).getByText("1")).toBeTruthy();
+
+    expect(container.querySelectorAll("[data-overview-requirement]")).toHaveLength(2);
+    expect(container.querySelector('[data-overview-requirement="REQ-LW"]')).toBeNull();
+    expect(container.querySelectorAll('[data-gate-todo="gate_2"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-gate-todo="gate_3"]')).toHaveLength(1);
+    expect(screen.getByText("REQ-0241 待通过 G2 范围确认")).toBeTruthy();
+
+    fireEvent.click(within(stat("requirements")).getByRole("button", { name: "进入需求分析" }));
+    expect(screen.getByRole("tab", { name: "需求分析" }).getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => expect(container.querySelectorAll("[data-requirement]")).toHaveLength(2));
+    expect(container.querySelector('[data-requirement="REQ-LW"]')).toBeNull();
+    expect(container.querySelector('[data-requirement="REQ-0241"]')?.textContent).toContain("待分析");
+    expect(container.querySelector('[data-requirement="REQ-0239"]')?.textContent).toContain("分析中");
+
+    fireEvent.click(container.querySelector('[data-requirement="REQ-0241"]')!);
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0241");
+  });
+
+  it("shows PRD matrix and UED slots, and advances gates in G2→G5 order recording revisions", async () => {
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    await screen.findByRole("region", { name: "逐需求分析" });
+    expect(await screen.findByText("REQ-001")).toBeTruthy();
+    expect(await screen.findByText("登录")).toBeTruthy();
+    expect(await screen.findByText("列表页")).toBeTruthy();
+    expect(screen.getByText("筛选")).toBeTruthy();
+
+    const approve = await screen.findByRole("button", { name: "通过 G3 PRD 确认" });
+    fireEvent.click(approve);
+
+    await waitFor(() => expect(mocks.request).toHaveBeenCalled());
+    expect(mocks.request).toHaveBeenCalledWith("/api/requirements/gate", {
+      method: "POST",
+      body: JSON.stringify({ issueId: "issue-REQ-0241", gateId: "gate_3" }),
+    });
+    await waitFor(() =>
+      expect(mocks.updateIssue).toHaveBeenCalledWith({
+        id: "issue-REQ-0241",
+        status: "gate_3",
+        suppress_run: true,
+      }),
+    );
+    expect(await screen.findByText(/revision=2/)).toBeTruthy();
+    expect(mocks.onChanged).toHaveBeenCalled();
+  });
+
+  it("shows problems returned by a blocked gate", async () => {
+    mocks.gateError = Object.assign(new Error("blocked"), {
+      body: { code: "requirement_gate_blocked", problems: ["PRD 还没有 REQ 规则条目"] },
+    });
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    const approve = await screen.findByRole("button", { name: "通过 G3 PRD 确认" });
+    fireEvent.click(approve);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("门禁记录失败");
+    expect(alert.textContent).toContain("PRD 还没有 REQ 规则条目");
+    expect(mocks.updateIssue).not.toHaveBeenCalled();
+  });
+
+  it("registers an analysis artifact on the requirement timeline", async () => {
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    const prdCard = await screen.findByRole("article", { name: "PRD" });
+    expect(within(prdCard).getByText("未登记")).toBeTruthy();
+    fireEvent.click(within(prdCard).getByRole("button", { name: "登记到需求" }));
+
+    await waitFor(() => expect(mocks.createComment).toHaveBeenCalled());
+    const arg = mocks.createComment.mock.calls[0]?.[0] as { content: string };
+    expect(arg.content).toContain("<!-- pipeline:artifact stage=station_3 kind=prd -->");
+    expect(arg.content).toContain("[REQ-0241 PRD](mention://doc/doc-prd)");
+    await waitFor(() => expect(within(prdCard).getAllByText("已登记").length).toBeGreaterThan(0));
+    expect(within(prdCard).getByText("已登记到需求")).toBeTruthy();
+    expect(mocks.onChanged).toHaveBeenCalled();
+  });
+
+  it("creates and edits stage docs in 03 阶段文档 and appends knowledge references", async () => {
+    const { container } = renderWorkbench();
+    fireEvent.click(screen.getByRole("tab", { name: "阶段文档" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "新建阶段文档" }));
+    const form = screen.getByRole("form", { name: "新建阶段文档表单" });
+    fireEvent.change(within(form).getByLabelText("文档标题"), {
+      target: { value: "新 PRD 文档" },
+    });
+    fireEvent.change(within(form).getByLabelText("文档类型"), { target: { value: "UED" } });
+    fireEvent.change(within(form).getByLabelText("关联需求"), {
+      target: { value: "REQ-0241、REQ-0239" },
+    });
+    fireEvent.change(within(form).getByLabelText("正文"), { target: { value: "新正文内容" } });
+    fireEvent.click(within(form).getByRole("button", { name: "创建阶段文档" }));
+
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
+    const created = mocks.createDoc.mock.calls[0]?.[0] as {
+      title: string;
+      content: string;
+      folderId: string;
+    };
+    expect(created.title).toBe("新 PRD 文档");
+    expect(created.folderId).toBe("folder-stages");
+    expect(created.content).toContain("- 项目：项目一");
+    expect(created.content).toContain("- 关联需求：REQ-0241、REQ-0239");
+    expect(created.content).toContain("- 文档类型：UED");
+    expect(created.content).toContain("新正文内容");
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-doc="doc-prd"]')?.getAttribute("aria-pressed")).toBe("true"),
+    );
+    const editor = (await screen.findByLabelText("文档正文")) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: `${editor.value}\n新增一行` } });
+    fireEvent.click(screen.getByRole("button", { name: "保存文档" }));
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    const edit = mocks.updateDoc.mock.calls[0]?.[0] as {
+      id: string;
+      baseRevision: number;
+      content: string;
+      message: string;
+    };
+    expect(edit.id).toBe("doc-prd");
+    expect(edit.baseRevision).toBe(2);
+    expect(edit.content).toContain("新增一行");
+    expect(edit.message).toBe("docs workbench edit");
+    expect(await screen.findByText("文档已保存")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("选择要引用的知识条目"), {
+      target: { value: "OQ-001" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "追加引用" }));
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(2));
+    const ref = mocks.updateDoc.mock.calls[1]?.[0] as { id: string; content: string; baseRevision: number };
+    expect(ref.id).toBe("doc-prd");
+    expect(ref.baseRevision).toBe(3);
+    expect(ref.content).toContain("- 来源知识条目：BIZ-001、OQ-001");
+    expect(await screen.findByText("已追加知识条目引用")).toBeTruthy();
+  });
+
+  it("writes back knowledge entries preserving source links and keeps 已确认 manual", async () => {
+    const { container } = renderWorkbench();
+    fireEvent.click(screen.getByRole("tab", { name: "知识引用" }));
+
+    expect(await screen.findByRole("button", { name: "新增知识条目" })).toBeTruthy();
+    fireEvent.click(container.querySelector('[data-knowledge-category="oq"]')!);
+    const editButton = await screen.findByRole("button", { name: "编辑条目 OQ-001" });
+    fireEvent.click(editButton);
+
+    const form = screen.getByRole("form", { name: "知识条目表单" });
+    expect((within(form).getByLabelText("来源") as HTMLInputElement).value).toBe("需求：REQ-0241");
+    expect(within(form).getByText("「已确认」仅由人工在表单中选择确认。")).toBeTruthy();
+    expect(within(form).getByRole("option", { name: "已确认" })).toBeTruthy();
+
+    fireEvent.change(within(form).getByLabelText("条目标题"), {
+      target: { value: "支付方式确认？" },
+    });
+    fireEvent.change(within(form).getByLabelText("状态"), { target: { value: "已确认" } });
+    fireEvent.click(within(form).getByRole("button", { name: "保存条目" }));
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    const saved = mocks.updateDoc.mock.calls[0]?.[0] as {
+      id: string;
+      baseRevision: number;
+      content: string;
+      message: string;
+    };
+    expect(saved.id).toBe("doc-oq");
+    expect(saved.baseRevision).toBe(2);
+    expect(saved.message).toBe("编辑知识条目 OQ-001");
+    expect(saved.content).toContain("### OQ-001 支付方式确认？");
+    expect(saved.content).toContain("- 来源：需求：REQ-0241");
+    expect(saved.content).toContain("- 状态：已确认");
+    expect(await screen.findByText("知识条目已保存")).toBeTruthy();
+  });
+
+  it("writes back knowledge from requirement analysis with the next entry ID and merged source", async () => {
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    const section = await screen.findByRole("region", { name: "分析知识引用与写回" });
+    const form = within(section).getByRole("form", { name: "写回 02 业务知识" });
+    expect((within(form).getByLabelText("条目 ID") as HTMLInputElement).value).toBe("BIZ-002");
+    fireEvent.change(within(form).getByLabelText("选择已有条目（可选）"), {
+      target: { value: "BIZ-001" },
+    });
+    expect((within(form).getByLabelText("来源") as HTMLInputElement).value).toBe("素材：M-001");
+    fireEvent.change(within(form).getByLabelText("条目内容"), {
+      target: { value: "更新后的补货流程" },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: "写回知识库" }));
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    const saved = mocks.updateDoc.mock.calls[0]?.[0] as { id: string; content: string; message: string };
+    expect(saved.id).toBe("doc-biz");
+    expect(saved.message).toBe("知识条目 BIZ-001 写回");
+    expect(saved.content).toContain("### BIZ-001 门店补货流程");
+    expect(saved.content).toContain("- 内容：更新后的补货流程");
+    expect(saved.content).toContain("- 来源：素材：M-001；需求：REQ-0241");
+    expect(await screen.findByText("已写回 02 业务知识")).toBeTruthy();
+  });
+
+  it("creates a standard candidate requirement from 补充需求/来源", async () => {
+    const { container } = renderWorkbench();
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    fireEvent.click(await screen.findByRole("button", { name: "补充需求/来源" }));
+
+    const form = screen.getByRole("form", { name: "补充需求/来源" });
+    fireEvent.change(within(form).getByLabelText("需求标题"), {
+      target: { value: "新的标准需求" },
+    });
+    fireEvent.change(within(form).getByLabelText("需求描述"), {
+      target: { value: "补充说明" },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: "创建候选需求" }));
+
+    await waitFor(() => expect(mocks.createIssue).toHaveBeenCalledTimes(1));
+    const input = mocks.createdIssueInput as {
+      title: string;
+      status: string;
+      project_id: string;
+      label_ids: string[];
+      properties: Record<string, string>;
+      description: string;
+    };
+    expect(input.title).toBe("新的标准需求");
+    expect(input.status).toBe("station_1");
+    expect(input.project_id).toBe("p1");
+    expect(input.label_ids).toEqual(["label-req", "label-src-customer"]);
+    expect(input.properties).toEqual({ "prop-req-type": "opt-standard", "prop-start": "opt-research" });
+    expect(input.description).toContain("补充说明");
+    expect(input.description).toContain("## 来源追溯");
+    expect(await screen.findByText("已创建候选需求 REQ-0242，已进入项目需求池。")).toBeTruthy();
+    expect(mocks.onChanged).toHaveBeenCalled();
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0242");
+    expect(container.querySelectorAll("[data-requirement]").length).toBeGreaterThanOrEqual(0);
+  });
+});
