@@ -5,6 +5,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -109,20 +110,24 @@ export function FeedbackWorkflowCell({
         }
       />
       <DropdownMenuContent align="start" className="min-w-52">
-        <DropdownMenuLabel>选择流转状态</DropdownMenuLabel>
-        {choices.map((choice) => (
-          <DropdownMenuItem
-            key={choice.to_status}
-            disabled={pending}
-            onClick={() => onTransitionStatus?.(row, choice)}
-          >
-            <StatusDot variant={experienceFeedbackStatusDotVariant(choice.to_status, row.type_key)} />
-            {experienceFeedbackStatusLabel(choice.to_status, row.type_key)}
-          </DropdownMenuItem>
-        ))}
-        {choices.length === 0 ? (
-          <DropdownMenuItem disabled>当前状态无可流转选项</DropdownMenuItem>
-        ) : null}
+        {/* `DropdownMenuLabel` is Base UI's Menu.GroupLabel, which throws
+            (invariant #31) unless a Menu.Group wraps it. */}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>选择流转状态</DropdownMenuLabel>
+          {choices.map((choice) => (
+            <DropdownMenuItem
+              key={choice.to_status}
+              disabled={pending}
+              onClick={() => onTransitionStatus?.(row, choice)}
+            >
+              <StatusDot variant={experienceFeedbackStatusDotVariant(choice.to_status, row.type_key)} />
+              {experienceFeedbackStatusLabel(choice.to_status, row.type_key)}
+            </DropdownMenuItem>
+          ))}
+          {choices.length === 0 ? (
+            <DropdownMenuItem disabled>当前状态无可流转选项</DropdownMenuItem>
+          ) : null}
+        </DropdownMenuGroup>
         {onViewWorkflow ? (
           <>
             <DropdownMenuSeparator />
