@@ -86,10 +86,15 @@ export function FeedbackHubPage() {
     mutationFn: ({
       row,
       choice,
-    }: { row: ExperienceFeedbackListItem; choice: { to_status: string; action: string } }) =>
+    }: {
+      row: ExperienceFeedbackListItem;
+      choice: { to_status: string; action: string; handler_type?: string; handler_id?: string };
+    }) =>
       api.transitionExperienceFeedback(wsId, row.display_id, {
         action: choice.action,
         to_status: choice.to_status,
+        handler_type: choice.handler_type,
+        handler_id: choice.handler_id,
       }),
     onSuccess: async () => {
       await invalidateFeedback();
@@ -98,9 +103,27 @@ export function FeedbackHubPage() {
     onError: () => toast.error("状态流转失败"),
   });
 
+  const assignMutation = useMutation({
+    mutationFn: ({
+      row,
+      handler,
+    }: { row: ExperienceFeedbackListItem; handler: { type: "member" | "agent"; id: string } }) =>
+      api.transitionExperienceFeedback(wsId, row.display_id, {
+        action: "set_handler",
+        handler_type: handler.type,
+        handler_id: handler.id,
+      }),
+    onSuccess: async () => {
+      await invalidateFeedback();
+      toast.success("处理人已更新");
+    },
+    onError: () => toast.error("指派失败"),
+  });
+
   const deleteMutation = useMutation({
     mutationFn: (row: ExperienceFeedbackListItem) => api.deleteExperienceFeedback(wsId, row.display_id),
-    onSuccess: async () => {
+    onSuccess: async (_data, row) => {
+      if (detailRef === row.display_id) setDetailRef(null);
       await invalidateFeedback();
       toast.success("反馈已删除");
     },
@@ -135,10 +158,17 @@ export function FeedbackHubPage() {
   }, []);
 
   const handleDelete = useCallback(
-    (row: ExperienceFeedbackListItem) => {
-      deleteMutation.mutate(row);
+    (row: ExperienceFeedbackListItem, onDone?: () => void) => {
+      deleteMutation.mutate(row, { onSettled: () => onDone?.() });
     },
     [deleteMutation],
+  );
+
+  const handleAssign = useCallback(
+    (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => {
+      assignMutation.mutate({ row, handler });
+    },
+    [assignMutation],
   );
 
   if (!enabled) {
@@ -217,6 +247,7 @@ export function FeedbackHubPage() {
           onOpenRow={openDetail}
           onEditRow={openDetail}
           onDeleteRow={handleDelete}
+          onAssignRow={handleAssign}
           onTransitionStatus={handleTransitionStatus}
           onViewWorkflow={handleViewWorkflow}
           onHandover={handleHandover}

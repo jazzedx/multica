@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { IconButton } from "@multica/ui/components/common/icon-button";
-import { ArrowLeftRight, Eye, Pencil, Trash2, type IconComponent } from "@multica/ui/icons";
+import { ArrowLeftRight, Eye, Pencil, Trash2, UserPlus, type IconComponent } from "@multica/ui/icons";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,6 +15,8 @@ import {
   AlertDialogTitle,
 } from "@multica/ui/components/ui/alert-dialog";
 import { CollectionEmptyValue } from "../layout/collection-list";
+import { AssigneePicker } from "../issues/components/pickers/assignee-picker";
+import type { UpdateIssueRequest } from "@multica/core/types";
 
 type RowAction = {
   key: string;
@@ -40,6 +42,7 @@ export function FeedbackListRowAction({
   onEdit,
   onHandover,
   onDelete,
+  onAssign,
   handoverPending,
   deletePending,
 }: {
@@ -48,6 +51,7 @@ export function FeedbackListRowAction({
   onEdit?: (row: ExperienceFeedbackListItem) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
   onDelete?: (row: ExperienceFeedbackListItem, onDone: () => void) => void;
+  onAssign?: (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => void;
   handoverPending?: boolean;
   deletePending?: boolean;
 }) {
@@ -58,6 +62,7 @@ export function FeedbackListRowAction({
     !row.linked_issue &&
     (row.status === "accepted" || row.status === "in_progress");
   const canVerify = row.permissions.can_verify && row.status === "awaiting_verification";
+  const canAssign = row.permissions.can_assign && !terminal;
 
   const actions: RowAction[] = [
     {
@@ -103,6 +108,32 @@ export function FeedbackListRowAction({
   return (
     <>
       <div className="flex items-center gap-0.5">
+        {canAssign && onAssign ? (
+          <AssigneePicker
+            assigneeType={row.handler?.type === "agent" ? "agent" : row.handler?.type === "member" ? "member" : null}
+            assigneeId={row.handler?.id ?? null}
+            recordPicks={false}
+            align="start"
+            onUpdate={(updates: Partial<UpdateIssueRequest>) => {
+              const type = updates.assignee_type;
+              const id = updates.assignee_id;
+              if (type !== "member" && type !== "agent") return;
+              if (!id) return;
+              onAssign(row, { type, id });
+            }}
+            triggerRender={
+              <IconButton
+                type="button"
+                size="icon-xs"
+                label={row.handler?.name?.trim() ? "改派处理人" : "指派处理人"}
+                className="text-muted-foreground hover:text-foreground"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <UserPlus className="size-3.5" aria-hidden />
+              </IconButton>
+            }
+          />
+        ) : null}
         {actions.map((action) => {
           const Icon = action.icon;
           return (
@@ -129,7 +160,7 @@ export function FeedbackListRowAction({
       </div>
       {onDelete ? (
         <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-          <AlertDialogContent>
+          <AlertDialogContent onClick={(event) => event.stopPropagation()}>
             <AlertDialogHeader>
               <AlertDialogTitle>删除这条反馈？</AlertDialogTitle>
               <AlertDialogDescription>

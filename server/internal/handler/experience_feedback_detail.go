@@ -576,7 +576,7 @@ func experienceFeedbackTransitionTarget(action, status string, admin, reporter b
 		}
 		return "in_progress", "", true
 	case "set_handler":
-		if !admin || (status != "accepted" && status != "in_progress") {
+		if !admin || status == "closed" || status == "declined" {
 			return "", "forbidden", false
 		}
 		return status, "", true

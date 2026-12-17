@@ -47,13 +47,13 @@ export function FeedbackRichEditorField({
     <div
       id={id}
       className={cn(
-        "min-h-0 rounded-input border border-input bg-transparent transition-[border-color,box-shadow] focus-within:border-brand dark:bg-input/30",
+        "min-h-0 min-w-0 max-w-full overflow-hidden rounded-input border border-input bg-transparent transition-[border-color,box-shadow] focus-within:border-brand dark:bg-input/30",
         disabled && "pointer-events-none opacity-60",
         className,
       )}
       aria-disabled={disabled || undefined}
     >
-      <div className="px-3 py-2.5">
+      <div className="min-w-0 px-3 py-2.5">
         <ContentEditor
           defaultValue={value}
           placeholder={placeholder}

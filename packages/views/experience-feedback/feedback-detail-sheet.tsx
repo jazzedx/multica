@@ -161,9 +161,26 @@ export function FeedbackDetailSheet({
       onOpenChange={(next) => !next && onClose()}
       disablePointerDismissal
     >
-      <DialogContent className="flex max-h-[min(92vh,54rem)] flex-col gap-0 p-0 sm:max-w-4xl">
-        {detailQuery.isLoading || !detail ? (
-          <div className="p-6 text-caption text-muted-foreground">加载中…</div>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[min(92vh,54rem)] flex-col gap-0 p-0 sm:max-w-4xl"
+      >
+        {detailQuery.isLoading ? (
+          <div className="flex items-center justify-between gap-3 p-6">
+            <p className="text-caption text-muted-foreground">加载中…</p>
+            <IconButton label="关闭" onClick={onClose}>
+              <X className="size-4" />
+            </IconButton>
+          </div>
+        ) : !detail ? (
+          <div className="flex items-center justify-between gap-3 p-6">
+            <p className="text-caption text-muted-foreground">
+              {detailQuery.isError ? "反馈不存在或已被删除。" : "反馈暂无数据。"}
+            </p>
+            <IconButton label="关闭" onClick={onClose}>
+              <X className="size-4" />
+            </IconButton>
+          </div>
         ) : (
           <>
             <DialogHeader className="shrink-0 gap-0 border-b border-border px-5 pb-3 pt-4">
@@ -236,7 +253,7 @@ export function FeedbackDetailSheet({
                 {tab === "detail" ? (
                   <section aria-label="描述">
                     {editing ? (
-                      <div className="flex flex-col gap-2">
+                      <div className="flex min-w-0 flex-col gap-2">
                         <FeedbackRichEditorField
                           key={editorKeyRef.current}
                           value={draftBody}
@@ -298,10 +315,12 @@ export function FeedbackDetailSheet({
                               未接纳
                             </Button>
                           ) : null}
-                          {detail.permissions.can_accept &&
-                          (detail.status === "accepted" || detail.status === "in_progress") ? (
+                          {detail.permissions.can_assign &&
+                          detail.status !== "closed" &&
+                          detail.status !== "declined" ? (
                             <FeedbackAcceptAssign
                               disabled={transitionMutation.isPending}
+                              handler={detail.handler}
                               onAssign={({ type, id }) =>
                                 transitionMutation.mutate({
                                   action: "set_handler",

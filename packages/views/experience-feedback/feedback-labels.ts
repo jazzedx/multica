@@ -33,7 +33,7 @@ export function experienceFeedbackTypeTextClass(typeKey: string): string {
     case "optimization":
       return "text-info";
     case "requirement":
-      return "text-brand";
+      return "text-violet-600 dark:text-violet-400";
     default:
       return "text-muted-foreground";
   }
@@ -47,7 +47,7 @@ export function experienceFeedbackTypeDotClass(typeKey: string): string {
     case "optimization":
       return "bg-info";
     case "requirement":
-      return "bg-brand";
+      return "bg-violet-500";
     default:
       return "bg-muted-foreground/60";
   }

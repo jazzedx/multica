@@ -50,6 +50,14 @@ describe("experienceFeedbackTypeTone", () => {
     expect(experienceFeedbackTypeTextClass("mystery")).toBe("text-muted-foreground");
   });
 
+  it("keeps requirement apart from optimization's blue and problem's red", () => {
+    const requirement = experienceFeedbackTypeTextClass("requirement");
+    expect(requirement).toContain("violet");
+    expect(requirement).not.toBe("text-brand");
+    expect(requirement).not.toBe("text-info");
+    expect(requirement).not.toBe("text-destructive");
+  });
+
   it("still names types and their document forms", () => {
     expect(experienceFeedbackTypeLabel("problem")).toBe("问题");
     expect(experienceFeedbackTypeDocumentLabel("problem")).toBe("问题单");

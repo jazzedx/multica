@@ -29,6 +29,7 @@ function buildFeedbackColumns({
   onOpenRow,
   onEditRow,
   onDeleteRow,
+  onAssignRow,
   onHandover,
   statusPending,
   handoverPending,
@@ -38,7 +39,8 @@ function buildFeedbackColumns({
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
   onOpenRow?: (row: ExperienceFeedbackListItem) => void;
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
-  onDeleteRow?: (row: ExperienceFeedbackListItem) => void;
+  onDeleteRow?: (row: ExperienceFeedbackListItem, onDone?: () => void) => void;
+  onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
   statusPending?: boolean;
   handoverPending?: boolean;
@@ -143,6 +145,7 @@ function buildFeedbackColumns({
           onEdit={onEditRow}
           onHandover={onHandover}
           onDelete={onDeleteRow}
+          onAssign={onAssignRow}
           handoverPending={handoverPending}
           deletePending={deletePending}
         />
@@ -193,7 +196,8 @@ export interface ExperienceFeedbackListProps {
   onClearBucket: () => void;
   onOpenRow?: (row: ExperienceFeedbackListItem) => void;
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
-  onDeleteRow?: (row: ExperienceFeedbackListItem) => void;
+  onDeleteRow?: (row: ExperienceFeedbackListItem, onDone?: () => void) => void;
+  onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => void;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
@@ -212,6 +216,7 @@ export function ExperienceFeedbackList({
   onOpenRow,
   onEditRow,
   onDeleteRow,
+  onAssignRow,
   onTransitionStatus,
   onViewWorkflow,
   onHandover,
@@ -228,6 +233,7 @@ export function ExperienceFeedbackList({
         onOpenRow,
         onEditRow,
         onDeleteRow,
+        onAssignRow,
         onHandover,
         statusPending,
         handoverPending,
@@ -239,6 +245,7 @@ export function ExperienceFeedbackList({
       onOpenRow,
       onEditRow,
       onDeleteRow,
+      onAssignRow,
       onHandover,
       statusPending,
       handoverPending,

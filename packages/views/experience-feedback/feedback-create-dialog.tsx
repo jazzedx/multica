@@ -95,8 +95,8 @@ export function FeedbackCreateDialog({
           </p>
         </DialogHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-          <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label htmlFor="feedback-type" className="text-label">
                 反馈类型 <span className="text-destructive">*</span>
@@ -132,7 +132,7 @@ export function FeedbackCreateDialog({
             />
           </div>
 
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <div className="flex items-baseline justify-between gap-2">
               <Label htmlFor="feedback-body" className="text-label">详细说明</Label>
               <span className="text-[11px] text-muted-foreground">
