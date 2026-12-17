@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   RESEARCH_DOMAINS,
   allocateDraftEntries,
+  allocateDraftEntriesForMaterials,
   appendMaterialAttachment,
   assistantTraceComment,
   buildConfirmationMarkdown,
@@ -18,6 +19,7 @@ import {
   hasKnowledgeEntry,
   isLockedEntry,
   isOpenQuestion,
+  isRevisionConflict,
   isPendingEntry,
   isPendingMaterial,
   knowledgeBaseSummary,
@@ -669,6 +671,77 @@ describe("knowledge draft extraction helpers", () => {
         relatedRequirements: ["MULT-1"],
       },
     ]);
+  });
+
+  it("allocates merged multi-material drafts with validated sources and reserved pending ids", () => {
+    const materials = [
+      {
+        materialId: "MAT-001",
+        searchableText: "客户希望支持导出。",
+        relatedRequirements: ["MULT-1"],
+      },
+      {
+        materialId: "MAT-002",
+        searchableText: "工单 24 小时内响应。",
+        relatedRequirements: ["MULT-2"],
+      },
+    ];
+    const allocated = allocateDraftEntriesForMaterials(
+      catalog,
+      materials,
+      [
+        { category: "business_rule", title: "退款时限", content: "与已有条目重名", source: "MAT-001" },
+        { category: "business_rule", title: "导出规则", content: "可导出 CSV", source: "mat-002" },
+        { category: "business_rule", title: "导出规则", content: "同批次重名", source: "MAT-001" },
+        { category: "business_rule", title: "越界来源", content: "未知来源回退到首份素材", source: "MAT-999" },
+        { category: "open_question", title: "导出格式", content: "已占用编号", source: "MAT-001" },
+      ],
+      [{ id: "OQ-003", categoryKey: "open_question", title: "待确认占位" }],
+    );
+
+    expect(
+      allocated.map((entry) => ({
+        id: entry.id,
+        categoryKey: entry.categoryKey,
+        title: entry.title,
+        source: entry.source,
+        status: entry.status,
+        relatedRequirements: entry.relatedRequirements,
+      })),
+    ).toEqual([
+      {
+        id: "BR-002",
+        categoryKey: "business_rule",
+        title: "导出规则",
+        source: "MAT-002",
+        status: "待确认",
+        relatedRequirements: ["MULT-2"],
+      },
+      {
+        id: "BR-003",
+        categoryKey: "business_rule",
+        title: "越界来源",
+        source: "MAT-001",
+        status: "待确认",
+        relatedRequirements: ["MULT-1"],
+      },
+      {
+        id: "OQ-004",
+        categoryKey: "open_question",
+        title: "导出格式",
+        source: "MAT-001",
+        status: "待确认",
+        relatedRequirements: ["MULT-1"],
+      },
+    ]);
+  });
+
+  it("detects optimistic-lock revision conflicts from status or message", () => {
+    expect(isRevisionConflict({ status: 409, message: "conflict" })).toBe(true);
+    expect(isRevisionConflict(new Error("版本冲突：baseRevision 4 已过期"))).toBe(true);
+    expect(isRevisionConflict(new Error("409 conflict"))).toBe(true);
+    expect(isRevisionConflict(new Error("网络错误"))).toBe(false);
+    expect(isRevisionConflict(null)).toBe(false);
   });
 });
 

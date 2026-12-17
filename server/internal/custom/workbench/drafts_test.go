@@ -2,12 +2,14 @@ package workbench
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func draftQuestion() map[string]string {
@@ -251,5 +253,178 @@ func TestExtractDraftsReportsUpstreamFailure(t *testing.T) {
 	callDrafts(t, Endpoint{Store: store, Model: model}, draftQuestion()).Want(http.StatusOK).JSON(&out)
 	if out.Available || out.Reason != reasonUpstreamFailed {
 		t.Fatalf("response = %+v, want %q", out, reasonUpstreamFailed)
+	}
+}
+
+func addTestMaterial(t *testing.T, store *projectFakeStore, suffix, title, text string) {
+	t.Helper()
+	workspace := store.folders[0].WorkspaceID
+	materialsFolder := store.folders[2].ID
+	store.docs = append(store.docs, db.Doc{
+		ID:          mustUUID(t, "bbbbbbbb-0000-0000-0000-000000000"+suffix),
+		WorkspaceID: workspace,
+		FolderID:    materialsFolder,
+		Title:       title,
+		Revision:    1,
+		Content: "- 素材类型：访谈纪要\n- 来源：客户访谈\n- 采集时间：2026-12-02\n- 关联需求：无\n- 处理状态：已处理\n\n## 可检索文本\n\n" + text + "\n",
+	})
+}
+
+func TestExtractDraftsMergesRequestedMaterialsAndValidatesSources(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	addTestMaterial(t, store, "101", "MAT-002 工单访谈", "工单需要在 24 小时内响应。")
+	addTestMaterial(t, store, "102", "MAT-003 未选素材", "未选素材的机密内容不应进入提示词。")
+	model := &fakeModel{
+		enabled: true,
+		raw: `{"entries":[
+			{"category":"business_rule","title":"退款时限","content":"签收后 7 天内可退款","source":"MAT-002"},
+			{"category":"business_rule","title":"退款时限","content":"重复标题应被去重","source":"MAT-001"},
+			{"category":"open_question","title":"发票规则","content":"是否支持电子发票待确认","source":"MAT-003"},
+			{"category":"business_process","title":"工单响应","content":"工单 24 小时内响应","source":"mat-003"},
+			{"category":"business_term","title":"SLA","content":"服务级别约定","source":"mat-001"}
+		]}`,
+	}
+
+	var out draftsAvailableReply
+	callDrafts(t, Endpoint{Store: store, Model: model}, map[string]any{
+		"projectId":   testProjectID,
+		"materialIds": []string{"MAT-002", "mat-001", "MAT-002"},
+	}).Want(http.StatusOK).JSON(&out)
+
+	if !out.Available {
+		t.Fatalf("response = %+v, want available drafts", out)
+	}
+	if len(out.Entries) != 4 {
+		t.Fatalf("entries = %+v, want 4 merged de-duplicated drafts", out.Entries)
+	}
+	sources := make([]string, 0, len(out.Entries))
+	for _, entry := range out.Entries {
+		sources = append(sources, entry.Source)
+	}
+	wantSources := []string{"MAT-002", "MAT-002", "MAT-002", "MAT-001"}
+	for i, want := range wantSources {
+		if sources[i] != want {
+			t.Fatalf("sources = %v, want %v", sources, wantSources)
+		}
+	}
+	for _, entry := range out.Entries {
+		if entry.Source == "MAT-003" {
+			t.Fatalf("entry %+v leaked an unrequested material source", entry)
+		}
+	}
+
+	prompt := model.userPrompt
+	for _, want := range []string{
+		"智能客服项目",
+		"MAT-001",
+		"MAT-002",
+		"客户希望微信渠道也能查询订单。",
+		"工单需要在 24 小时内响应。",
+		"本次合并多份素材整理",
+		"只能从这些 MAT 编号中选择",
+		"BR-001",
+		"退款时限",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt does not carry %q:\n%s", want, prompt)
+		}
+	}
+	if strings.Contains(prompt, "MAT-003") || strings.Contains(prompt, "未选素材的机密内容") {
+		t.Fatalf("prompt leaked a material outside the requested scope:\n%s", prompt)
+	}
+	if model.systemPrompt != draftSystemPrompt {
+		t.Fatal("the model was not given the fixed draft system prompt")
+	}
+	for _, want := range []string{"source", "MAT-NNN", "不要编造"} {
+		if !strings.Contains(model.systemPrompt, want) {
+			t.Fatalf("draft system prompt does not carry %q", want)
+		}
+	}
+}
+
+func TestExtractDraftsRejectsInvalidMaterialScopes(t *testing.T) {
+	tooMany := make([]string, 0, maxDraftMaterials+1)
+	for i := 0; i < maxDraftMaterials+1; i++ {
+		tooMany = append(tooMany, fmt.Sprintf("MAT-%03d", i+1))
+	}
+	cases := []struct {
+		name   string
+		body   any
+		status int
+	}{
+		{name: "too many material ids", body: map[string]any{"projectId": testProjectID, "materialIds": tooMany}, status: http.StatusBadRequest},
+		{name: "empty material ids", body: map[string]any{"projectId": testProjectID, "materialIds": []string{}}, status: http.StatusBadRequest},
+		{name: "blank material id", body: map[string]any{"projectId": testProjectID, "materialIds": []string{"MAT-001", " "}}, status: http.StatusBadRequest},
+		{name: "material ids wrong type", body: map[string]any{"projectId": testProjectID, "materialIds": "MAT-001"}, status: http.StatusBadRequest},
+		{name: "unknown material id", body: map[string]any{"projectId": testProjectID, "materialIds": []string{"MAT-001", "MAT-999"}}, status: http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := projectWorkbenchStore(t)
+			model := &fakeModel{enabled: true, raw: `{"entries":[]}`}
+			callDrafts(t, Endpoint{Store: store, Model: model}, tc.body).Want(tc.status)
+			if model.calls != 0 {
+				t.Fatalf("model calls = %d, want none for a rejected material scope", model.calls)
+			}
+		})
+	}
+}
+
+func TestExtractDraftsReturnsEmptyWhenAllSelectedMaterialsHaveNoText(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	store.docs[0].Content = "- 素材类型：访谈纪要\n- 来源：客户访谈\n- 采集时间：2026-12-01\n- 关联需求：无\n- 处理状态：待处理\n"
+	addTestMaterial(t, store, "103", "MAT-004 空文本素材", " ")
+	store.docs[len(store.docs)-1].Content = "- 素材类型：访谈纪要\n- 来源：客户访谈\n- 采集时间：2026-12-02\n- 关联需求：无\n- 处理状态：待处理\n\n## 可检索文本\n\n"
+	model := &fakeModel{enabled: true, raw: `{"entries":[{"category":"business_rule","title":"x","content":"y"}]}`}
+
+	var out draftsAvailableReply
+	callDrafts(t, Endpoint{Store: store, Model: model}, map[string]any{
+		"projectId":   testProjectID,
+		"materialIds": []string{"MAT-001", "MAT-004"},
+	}).Want(http.StatusOK).JSON(&out)
+	if !out.Available || len(out.Entries) != 0 {
+		t.Fatalf("response = %+v, want available with no drafts", out)
+	}
+	if model.calls != 0 {
+		t.Fatalf("model calls = %d, want none when no selected material has searchable text", model.calls)
+	}
+}
+
+func TestExtractDraftsSkipsEmptyMaterialsWhenOtherSelectedMaterialsHaveText(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	addTestMaterial(t, store, "104", "MAT-005 空文本素材", " ")
+	store.docs[len(store.docs)-1].Content = "- 素材类型：访谈纪要\n- 来源：客户访谈\n- 采集时间：2026-12-02\n- 关联需求：无\n- 处理状态：待处理\n\n## 可检索文本\n\n"
+	model := &fakeModel{
+		enabled: true,
+		raw:     `{"entries":[{"category":"business_rule","title":"空素材来源","content":"内容","source":"MAT-005"}]}`,
+	}
+
+	var out draftsAvailableReply
+	callDrafts(t, Endpoint{Store: store, Model: model}, map[string]any{
+		"projectId":   testProjectID,
+		"materialIds": []string{"MAT-001", "MAT-005"},
+	}).Want(http.StatusOK).JSON(&out)
+	if !out.Available || len(out.Entries) != 1 {
+		t.Fatalf("response = %+v, want one draft", out)
+	}
+	if out.Entries[0].Source != "MAT-001" {
+		t.Fatalf("source = %q, want the usable requested material MAT-001", out.Entries[0].Source)
+	}
+	if strings.Contains(model.userPrompt, "MAT-005") || strings.Contains(model.userPrompt, "空文本素材") {
+		t.Fatalf("prompt included a material without searchable text:\n%s", model.userPrompt)
+	}
+}
+
+func TestExtractDraftsRefusesANonMemberForMaterialScope(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	store.fakeStore.member = nil
+	model := &fakeModel{enabled: true, raw: `{"entries":[]}`}
+
+	callDrafts(t, Endpoint{Store: store, Model: model}, map[string]any{
+		"projectId":   testProjectID,
+		"materialIds": []string{"MAT-001"},
+	}).Want(http.StatusForbidden)
+	if model.calls != 0 {
+		t.Fatalf("model calls = %d, want none for a non-member", model.calls)
 	}
 }

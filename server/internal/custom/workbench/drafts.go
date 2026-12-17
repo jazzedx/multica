@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -20,12 +21,12 @@ import (
 // and the material to read; it cannot supply a prompt, a model or a token
 // budget, so this stays a material-to-knowledge extraction endpoint rather
 // than a general completion proxy.
-const draftSystemPrompt = `你是项目调研工作台的「知识草稿提取助手」。你从给定的一份调研素材中提取可沉淀为项目业务知识的候选条目，供人确认或修订。
+const draftSystemPrompt = `你是项目调研工作台的「知识草稿提取助手」。你从给定的调研素材中提取可沉淀为项目业务知识的候选条目，供人确认或修订。
 
 规则：
 - 只使用【素材】中给出的信息。素材没有提到的不要编造，也不要补充常识性的行业规则。
 - 只输出一个 JSON 对象，不要输出任何其他文字，也不要包在代码块里。
-- JSON 的形状是：{"entries":[{"category":"...","title":"...","content":"..."}]}
+- JSON 的形状是：{"entries":[{"category":"...","title":"...","content":"...","source":"..."}]}
 - category 只能是下面六个键之一：
   - business_process（业务流程）
   - business_rule（业务规则）
@@ -34,27 +35,35 @@ const draftSystemPrompt = `你是项目调研工作台的「知识草稿提取�
   - pain_goal（业务痛点与目标）
   - open_question（待确认问题）
 - title 简洁明确，不超过 40 字；content 必须自包含、可验证，保留素材中的条件、时限、角色、数字等关键信息。
+- source 填写该条内容出自的素材 ID（只能使用【素材】里给出的 MAT-NNN 编号）；只有一份素材时可省略，服务端会校验并强制写入真实来源。
 - 素材中明确表达为疑问、待确认或没有结论的内容，归入 open_question。
 - 【已有知识条目】只用于避免重复；已被它们覆盖的内容不要再输出。
 - 最多返回 12 条；素材没有可提取的新内容时返回 {"entries":[]}。
 - 不要输出任何 HTML 注释或流程标记（例如 <!-- ... -->）。`
 
 const (
-	maxDraftMaterialRunes    = 12000
-	maxDraftExistingRunes    = 6000
-	maxDraftEntries          = 12
-	maxDraftTitleRunes       = 120
-	maxDraftContentRunes     = 2000
-	maxDraftCompletionTokens = 3000
+	maxDraftMaterials           = 10
+	maxDraftMaterialRunes       = 12000
+	maxDraftTotalMaterialRunes  = 24000
+	maxDraftExistingRunes       = 6000
+	maxDraftEntries             = 12
+	maxDraftTitleRunes          = 120
+	maxDraftContentRunes        = 2000
+	maxDraftCompletionTokens    = 3000
 )
 
-// draftRequest names the project knowledge base and the material to extract
-// drafts from. The material id is the stable MAT-NNN id, not a doc UUID.
+// draftRequest names the project knowledge base and the material(s) to
+// extract drafts from. `materialId` is the original single-material shape;
+// `materialIds` extends it to an ordered, de-duplicated scope of up to
+// maxDraftMaterials materials. Material ids are the stable MAT-NNN ids, not
+// doc UUIDs.
 type draftRequest struct {
-	ProjectID  string `json:"projectId"`
-	MaterialID string `json:"materialId"`
+	ProjectID   string   `json:"projectId"`
+	MaterialID  string   `json:"materialId"`
+	MaterialIDs []string `json:"materialIds"`
 
-	project pgtype.UUID
+	project     pgtype.UUID
+	materialIDs []string
 }
 
 type draftItem struct {
@@ -69,12 +78,12 @@ type draftsAvailableReply struct {
 	Entries   []draftItem `json:"entries"`
 }
 
-// ExtractDrafts answers one extraction request for a project material. The
-// model sees only the requested material's searchable text and the existing
-// knowledge entries (for de-duplication); the draft source is always the
-// material id, never a model-supplied value. Drafts are not written here:
-// the client saves them as 待确认 through the normal doc API so a person
-// confirms or edits them.
+// ExtractDrafts answers one extraction request for one or more project
+// materials. The model sees only the requested materials' searchable text and
+// the existing knowledge entries (for de-duplication); the draft source is
+// always a real requested material id, never an unvalidated model-supplied
+// value. Drafts are not written here: the client shows them as 待确认 cards
+// that a person confirms through the normal doc API.
 func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Actor) {
 	request, ok := decodeDraftRequest(w, r)
 	if !ok {
@@ -126,12 +135,22 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 		return
 	}
 
-	material := findMaterial(catalog, request.MaterialID)
-	if material == nil {
-		writeError(w, http.StatusNotFound, "material not found")
-		return
+	materials := make([]knowledgebase.MaterialDoc, 0, len(request.materialIDs))
+	for _, materialID := range request.materialIDs {
+		material := findMaterial(catalog, materialID)
+		if material == nil {
+			writeError(w, http.StatusNotFound, "material not found")
+			return
+		}
+		materials = append(materials, *material)
 	}
-	if strings.TrimSpace(material.SearchableText) == "" {
+	usable := make([]knowledgebase.MaterialDoc, 0, len(materials))
+	for _, material := range materials {
+		if strings.TrimSpace(material.SearchableText) != "" {
+			usable = append(usable, material)
+		}
+	}
+	if len(usable) == 0 {
 		writeJSON(w, http.StatusOK, draftsAvailableReply{Available: true, Entries: []draftItem{}})
 		return
 	}
@@ -144,7 +163,7 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 	ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
 	defer cancel()
 
-	raw, err := e.Model.GenerateJSON(ctx, assistantModel, draftSystemPrompt, draftPrompt(project.Title, *material, existing), 0, maxDraftCompletionTokens)
+	raw, err := e.Model.GenerateJSON(ctx, assistantModel, draftSystemPrompt, draftPrompt(project.Title, usable, existing), 0, maxDraftCompletionTokens)
 	if err != nil {
 		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonUpstreamFailed})
 		return
@@ -154,8 +173,17 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonBadModelOutput})
 		return
 	}
+	allowed := make(map[string]string, len(usable))
+	for _, material := range usable {
+		allowed[strings.ToUpper(material.MaterialID)] = material.MaterialID
+	}
+	fallbackSource := usable[0].MaterialID
 	for i := range drafts {
-		drafts[i].Source = material.MaterialID
+		if canonical, ok := allowed[strings.ToUpper(strings.TrimSpace(drafts[i].Source))]; ok {
+			drafts[i].Source = canonical
+		} else {
+			drafts[i].Source = fallbackSource
+		}
 	}
 	writeJSON(w, http.StatusOK, draftsAvailableReply{Available: true, Entries: drafts})
 }
@@ -174,7 +202,6 @@ func decodeDraftRequest(w http.ResponseWriter, r *http.Request) (draftRequest, b
 		return draftRequest{}, false
 	}
 	request.ProjectID = strings.TrimSpace(request.ProjectID)
-	request.MaterialID = strings.ToUpper(strings.TrimSpace(request.MaterialID))
 	if request.ProjectID == "" {
 		writeError(w, http.StatusBadRequest, "projectId is required")
 		return draftRequest{}, false
@@ -185,10 +212,40 @@ func decodeDraftRequest(w http.ResponseWriter, r *http.Request) (draftRequest, b
 		return draftRequest{}, false
 	}
 	request.project = projectID
+
+	if request.MaterialIDs != nil {
+		if len(request.MaterialIDs) == 0 {
+			writeError(w, http.StatusBadRequest, "materialIds must not be empty")
+			return draftRequest{}, false
+		}
+		if len(request.MaterialIDs) > maxDraftMaterials {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("materialIds supports at most %d materials", maxDraftMaterials))
+			return draftRequest{}, false
+		}
+		seen := make(map[string]bool, len(request.MaterialIDs))
+		normalized := make([]string, 0, len(request.MaterialIDs))
+		for _, raw := range request.MaterialIDs {
+			id := strings.ToUpper(strings.TrimSpace(raw))
+			if id == "" {
+				writeError(w, http.StatusBadRequest, "materialIds must not contain empty values")
+				return draftRequest{}, false
+			}
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			normalized = append(normalized, id)
+		}
+		request.materialIDs = normalized
+		return request, true
+	}
+
+	request.MaterialID = strings.ToUpper(strings.TrimSpace(request.MaterialID))
 	if request.MaterialID == "" {
 		writeError(w, http.StatusBadRequest, "materialId is required")
 		return draftRequest{}, false
 	}
+	request.materialIDs = []string{request.MaterialID}
 	return request, true
 }
 
@@ -204,40 +261,69 @@ func findMaterial(catalog *knowledgebase.Catalog, materialID string) *knowledgeb
 	return nil
 }
 
-func draftPrompt(projectTitle string, material knowledgebase.MaterialDoc, existing []knowledgebase.KnowledgeEntry) string {
+func draftPrompt(projectTitle string, materials []knowledgebase.MaterialDoc, existing []knowledgebase.KnowledgeEntry) string {
 	var b strings.Builder
 	project := strings.TrimSpace(projectTitle)
 	if project == "" {
 		project = "未命名项目"
 	}
 	b.WriteString("【项目】" + project + "\n")
-	b.WriteString("\n【素材】" + material.MaterialID + " " + material.Name + "\n")
-	b.WriteString("- 素材类型：" + material.MaterialType + "\n")
-	b.WriteString("- 来源：" + material.Source + "\n")
-	b.WriteString("- 采集时间：" + material.CollectedAt + "\n")
-	related := strings.Join(material.RelatedRequirements, "、")
-	if related == "" {
-		related = "无"
-	}
-	b.WriteString("- 关联需求：" + related + "\n")
-	b.WriteString("- 处理状态：" + material.Status + "\n")
-	if len(material.Attachments) > 0 {
-		names := make([]string, 0, len(material.Attachments))
-		for _, attachment := range material.Attachments {
-			names = append(names, attachment.Name)
+	multiple := len(materials) > 1
+	if multiple {
+		ids := make([]string, 0, len(materials))
+		for _, material := range materials {
+			ids = append(ids, material.MaterialID)
 		}
-		b.WriteString("- 附件：" + strings.Join(names, "、") + "\n")
+		b.WriteString("【整理范围】本次合并多份素材整理（" + strings.Join(ids, "、") + "）；每条草稿的 source 必须填写其内容出自的素材 ID，只能从这些 MAT 编号中选择。\n")
 	}
-	b.WriteString("\n【素材可检索文本】\n")
-	b.WriteString(truncateRunes(strings.TrimSpace(material.SearchableText), maxDraftMaterialRunes))
+	remaining := maxDraftTotalMaterialRunes
+	for index, material := range materials {
+		header := "【素材】"
+		textHeader := "\n【素材可检索文本】\n"
+		if multiple {
+			header = fmt.Sprintf("【素材 %d】", index+1)
+			textHeader = fmt.Sprintf("\n【素材 %d 可检索文本】\n", index+1)
+		}
+		b.WriteString("\n" + header + material.MaterialID + " " + material.Name + "\n")
+		b.WriteString("- 素材类型：" + material.MaterialType + "\n")
+		b.WriteString("- 来源：" + material.Source + "\n")
+		b.WriteString("- 采集时间：" + material.CollectedAt + "\n")
+		related := strings.Join(material.RelatedRequirements, "、")
+		if related == "" {
+			related = "无"
+		}
+		b.WriteString("- 关联需求：" + related + "\n")
+		b.WriteString("- 处理状态：" + material.Status + "\n")
+		if len(material.Attachments) > 0 {
+			names := make([]string, 0, len(material.Attachments))
+			for _, attachment := range material.Attachments {
+				names = append(names, attachment.Name)
+			}
+			b.WriteString("- 附件：" + strings.Join(names, "、") + "\n")
+		}
+		b.WriteString(textHeader)
+		budget := maxDraftMaterialRunes
+		if remaining < budget {
+			budget = remaining
+		}
+		if budget < 0 {
+			budget = 0
+		}
+		text := truncateRunes(strings.TrimSpace(material.SearchableText), budget)
+		remaining -= utf8.RuneCountInString(text)
+		b.WriteString(text)
+		if multiple {
+			b.WriteString("\n")
+		}
+	}
 	b.WriteString("\n\n【已有知识条目】（仅用于去重）\n")
 	if len(existing) == 0 {
 		b.WriteString("暂无知识条目。\n")
 		return b.String()
 	}
-	remaining := maxDraftExistingRunes
+	remainingExisting := maxDraftExistingRunes
 	for _, entry := range existing {
-		if remaining <= 0 {
+		if remainingExisting <= 0 {
 			break
 		}
 		line := "- [" + entry.ID + "] " + entry.Title
@@ -245,9 +331,9 @@ func draftPrompt(projectTitle string, material knowledgebase.MaterialDoc, existi
 		if body != "" {
 			line += "：" + body
 		}
-		line = truncateRunes(line, remaining) + "\n"
+		line = truncateRunes(line, remainingExisting) + "\n"
 		b.WriteString(line)
-		remaining -= utf8.RuneCountInString(line)
+		remainingExisting -= utf8.RuneCountInString(line)
 	}
 	return b.String()
 }
@@ -258,6 +344,7 @@ func parseDraftReply(raw string) ([]draftItem, bool) {
 			Category string `json:"category"`
 			Title    string `json:"title"`
 			Content  string `json:"content"`
+			Source   string `json:"source"`
 		} `json:"entries"`
 	}
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
@@ -293,12 +380,13 @@ func parseDraftReply(raw string) ([]draftItem, bool) {
 		}
 		title = truncateRunes(title, maxDraftTitleRunes)
 		content = truncateRunes(content, maxDraftContentRunes)
+		source := truncateRunes(strings.TrimSpace(item.Source), 40)
 		key := category + "\x00" + strings.ToLower(title)
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		drafts = append(drafts, draftItem{Category: category, Title: title, Content: content})
+		drafts = append(drafts, draftItem{Category: category, Title: title, Content: content, Source: source})
 	}
 	if len(parsed.Entries) > 0 && len(drafts) == 0 {
 		return nil, false
