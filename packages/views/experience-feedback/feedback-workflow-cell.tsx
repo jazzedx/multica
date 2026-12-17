@@ -80,7 +80,7 @@ export function FeedbackWorkflowCell({
         <span className="truncate text-body">{label}</span>
       </span>
       {showVerifyHint ? (
-        <span className="shrink-0 rounded-md bg-warning/15 px-1 py-0.5 text-[10px] font-semibold text-warning">
+        <span className="shrink-0 rounded-md bg-warning/15 px-1 py-0.5 text-micro font-semibold text-warning">
           需你验证
         </span>
       ) : null}
