@@ -29,8 +29,9 @@ class RelayMCPTest(unittest.TestCase):
         groups = {'ones': {'who_am_i'},
                   'confluence': {'confluence_get_page', 'confluence_search'},
                   'sonarqube': {'sonarqube_get_quality_gate', 'sonarqube_search_projects'} | relay_mcp.sonar_tools.NAMES,
-                  'ones-wiki': {'wiki_tool_info', 'wiki_list_spaces', 'wiki_read_page', 'wiki_create_page',
-                                'wiki_edit_page', 'wiki_operation_status', 'wiki_preview_edit'}}
+                  'ones-wiki': {'wiki_tool_info', 'wiki_read_page', 'wiki_preview_edit', 'wiki_edit_page',
+                                'wiki_operation_status', 'wiki_read_page_tree', 'wiki_move_page',
+                                'wiki_upload_file', 'wiki_resume_upload'}}
         self.enter(patch.object(relay_mcp.relay_wiki, 'extension', return_value=None))
         self.enter(patch.object(relay_mcp.ones_official, 'tools', return_value=[{'name': 'who_am_i'}]))
         self.enter(patch.object(relay_mcp.confluence_mcp, 'available', return_value=True))
@@ -219,11 +220,37 @@ class AdapterToolsetTest(unittest.TestCase):
                 patch.object(relay_mcp.confluence_mcp, '_close'):
             tools = relay_mcp.confluence_mcp.tools('u', 'p')
         names = [tool['name'] for tool in tools]
-        self.assertEqual(names, ['confluence_get_page', 'confluence_upload_attachment'])
+        self.assertEqual(names, ['confluence_get_page', 'confluence_upload_attachment', 'confluence_upload_attachments'])
         upload = tools[1]
         self.assertNotIn('file_path', upload['inputSchema']['properties'])
         self.assertEqual(upload['inputSchema']['required'], ['content_id'])
         self.assertNotIn('Provide the file either', upload['description'])
+        bulk = tools[2]
+        self.assertNotIn('file_paths', bulk['inputSchema']['properties'])
+        self.assertEqual(bulk['inputSchema']['required'], ['files'])
+        self.assertEqual(bulk['inputSchema']['properties']['files']['type'], 'array')
+
+    def test_confluence_multi_upload_uses_base64_per_file(self):
+        calls = []
+        def request(method, params):
+            calls.append(params)
+            return {'result': {'content': [{'type': 'text', 'text': '{"success":true}'}]}}
+        session = SimpleNamespace(request=request)
+        with patch.object(relay_mcp.confluence_mcp, '_session', return_value=session), \
+                patch.object(relay_mcp.confluence_mcp, '_close'):
+            reply = relay_mcp.confluence_mcp.call('confluence_upload_attachments', {
+                'content_id': '1', 'files': [{'filename': 'a.txt', 'content_base64': 'YQ=='},
+                                             {'filename': 'b.txt', 'content_base64': 'Yg=='}]}, 'u', 'p')
+        self.assertEqual(len(calls), 2)
+        self.assertEqual([c['arguments']['filename'] for c in calls], ['a.txt', 'b.txt'])
+        self.assertTrue(all(c['name'] == 'confluence_upload_attachment' for c in calls))
+        payload = json.loads(reply['result']['content'][0]['text'])
+        self.assertEqual(payload['total'], 2)
+        with patch.object(relay_mcp.confluence_mcp, '_session') as session:
+            reply = relay_mcp.confluence_mcp.call('confluence_upload_attachments', {
+                'content_id': '1', 'file_paths': '/etc/passwd'}, 'u', 'p')
+            session.assert_not_called()
+        self.assertIn('error', reply)
 
     def test_confluence_upload_refuses_a_station_path(self):
         with patch.object(relay_mcp.confluence_mcp, '_session') as session:

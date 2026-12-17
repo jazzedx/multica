@@ -5,8 +5,11 @@ for task search, keep one personal API key named multica-ones-mcp-plus and
 call the wiki with that key. The key stays in the daemon private directory.
 """
 
+import base64
+import binascii
 import hashlib
 import json
+import mimetypes
 import os
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -36,6 +39,9 @@ _REV = re.compile(r'^[a-f0-9]{64}$')
 # ONES personal-key scopes use colon names such as read:wiki:page.
 _SCOPE = re.compile(r'^[A-Za-z0-9_.:-]{1,160}$')
 KEY_NAME = 'multica-ones-mcp-plus'
+UPLOAD_LIMIT = 512 * 1024
+ENCODED_LIMIT = 4 * ((UPLOAD_LIMIT + 2) // 3)
+EXTENDED = {'wiki_read_page_tree', 'wiki_move_page', 'wiki_upload_file', 'wiki_resume_upload'}
 _SPEC = {
     'wiki_tool_info': (set(), set()),
     'wiki_list_spaces': (set(), {'team'}),
@@ -45,6 +51,16 @@ _SPEC = {
                        {'page_id', 'team', 'request_id', 'base_revision', 'operations', 'title'}),
     'wiki_operation_status': ({'request_id'}, {'request_id'}),
     'wiki_create_page': ({'title', 'request_id'}, {'team', 'space_id', 'parent_page_id', 'title', 'markdown', 'request_id'}),
+    'wiki_read_page_tree': ({'space_id'}, {'space_id', 'parent_page_id', 'recursive', 'team'}),
+    'wiki_move_page': ({'page_id', 'request_id', 'tree_revision'},
+                       {'page_id', 'request_id', 'tree_revision', 'parent_page_id', 'position',
+                        'reference_page_id', 'team'}),
+    'wiki_upload_file': ({'page_id', 'request_id', 'filename', 'content_base64', 'kind'},
+                         {'page_id', 'request_id', 'filename', 'content_base64', 'kind', 'team',
+                          'placement', 'block_id', 'image_index', 'card_config', 'base_revision'}),
+    'wiki_resume_upload': ({'source_request_id', 'request_id', 'base_revision'},
+                           {'source_request_id', 'request_id', 'base_revision', 'team',
+                            'placement', 'block_id', 'image_index', 'card_config'}),
 }
 
 
@@ -53,24 +69,72 @@ def validate(name, arguments):
     if required is None or type(arguments) is not dict or arguments.keys() - fields or not arguments.keys() >= required:
         raise ValueError('Invalid wiki arguments. Check the tool schema.')
     for key, value in arguments.items():
-        if key == 'include_content':
+        if key in ('include_content', 'recursive'):
             if type(value) is not bool:
-                raise ValueError('Invalid include_content argument. Check the tool schema.')
+                raise ValueError(f'Invalid {key} argument. Check the tool schema.')
         elif key == 'operations':
             _operations(value)
-        elif key in ('title',):
+        elif key == 'title':
             _plain(value, 120, newlines=False, label=key)
         elif key == 'markdown':
             _plain(value, 4000, newlines=True, label=key)
-        elif key == 'base_revision':
+        elif key in ('base_revision', 'tree_revision'):
             if type(value) is not str or _REV.fullmatch(value) is None:
-                raise ValueError('Invalid base_revision argument. Check the tool schema.')
+                raise ValueError(f'Invalid {key} argument. Check the tool schema.')
+        elif key == 'parent_page_id' and value == '':
+            continue
+        elif key == 'filename':
+            if (type(value) is not str or not value.strip() or len(value) > 180
+                    or value in ('.', '..') or not value.isprintable()
+                    or any(char in value for char in '/\\:\0')):
+                raise ValueError('Invalid filename argument. Check the tool schema.')
+        elif key == 'content_base64':
+            if (type(value) is not str or not value or len(value) > ENCODED_LIMIT
+                    or any(char.isspace() for char in value)):
+                raise ValueError('Invalid content_base64 argument. Check the tool schema.')
+        elif key == 'card_config':
+            if type(value) is not dict:
+                raise ValueError('Invalid card_config argument. Check the tool schema.')
+        elif key == 'image_index':
+            if type(value) is not int or value < 0:
+                raise ValueError('Invalid image_index argument. Check the tool schema.')
+        elif key in ('position', 'placement', 'kind'):
+            allowed = {'position': {'first', 'last', 'before', 'after'},
+                       'placement': {'append', 'before', 'after', 'replace', 'attachment_only'},
+                       'kind': {'image', 'audio', 'video', 'attachment'}}[key]
+            if type(value) is not str or value not in allowed:
+                raise ValueError(f'Invalid {key} argument. Check the tool schema.')
         elif type(value) is not str or _ID.fullmatch(value) is None:
             raise ValueError(f'Invalid {key} argument. Check the tool schema.')
     if name == 'wiki_edit_page' and 'title' not in arguments and 'operations' not in arguments:
         raise ValueError('Invalid wiki arguments. Provide a title or operations.')
     if name == 'wiki_create_page' and 'space_id' not in arguments and 'parent_page_id' not in arguments:
         raise ValueError('Invalid wiki arguments. Provide space_id or parent_page_id.')
+    if name == 'wiki_move_page':
+        position = arguments.get('position', 'last')
+        if position in ('first', 'last') and 'reference_page_id' in arguments:
+            raise ValueError('Invalid wiki arguments. first and last do not accept reference_page_id.')
+        if position in ('before', 'after') and 'reference_page_id' not in arguments:
+            raise ValueError('Invalid wiki arguments. Provide reference_page_id.')
+    if name == 'wiki_upload_file':
+        kind = arguments.get('kind')
+        placement = arguments.get('placement', 'append')
+        if placement == 'attachment_only' and kind != 'attachment':
+            raise ValueError('Invalid wiki arguments. attachment_only requires kind attachment.')
+        if placement in ('before', 'after', 'replace') and 'block_id' not in arguments:
+            raise ValueError('Invalid wiki arguments. Provide block_id for this placement.')
+        if placement in ('append', 'attachment_only') and 'block_id' in arguments:
+            raise ValueError('Invalid wiki arguments. This placement does not accept block_id.')
+        if placement != 'attachment_only' and 'base_revision' not in arguments:
+            raise ValueError('Invalid wiki arguments. Provide base_revision.')
+    if name == 'wiki_resume_upload':
+        placement = arguments.get('placement', 'append')
+        if placement == 'attachment_only':
+            raise ValueError('Invalid wiki arguments. Choose a page placement for resume_upload.')
+        if placement in ('before', 'after', 'replace') and 'block_id' not in arguments:
+            raise ValueError('Invalid wiki arguments. Provide block_id for this placement.')
+        if placement == 'append' and 'block_id' in arguments:
+            raise ValueError('Invalid wiki arguments. append does not accept block_id.')
 
 
 def _plain(value, limit, newlines, label):
@@ -114,7 +178,9 @@ def call(name, arguments, username, passphrase, pat=None):
         return {'name': 'ones-mcp-plus', 'apiKeyName': KEY_NAME,
                 'authentication': 'Personal access token.' if pat else
                 'Domain login creates or reuses one personal ONES API key. The key is not returned.',
-                'operations': ['append {markdown}', 'replace text {block_id, old, new}', 'replace block {block_id, markdown}']}
+                'operations': ['append {markdown}', 'replace text {block_id, old, new}', 'replace block {block_id, markdown}'],
+                'upload_limit_bytes': UPLOAD_LIMIT,
+                'movement': 'Same-space moves use the ONES_SESSION_FILE web login and a separate tree_revision.'}
     if pat:
         return _pat_call(name, arguments, pat)
     with authenticated_member(username, passphrase) as (client, bearer, member, teams, store):
@@ -141,6 +207,9 @@ def _pat_call(name, arguments, pat):
         if not arguments.get('include_content'):
             page.pop('content', None)
         return page
+    if name == 'wiki_read_page_tree':
+        index = _openapi_tree(client, pat, team, arguments['space_id'])
+        return _tree_result(index, arguments)
     return {'tree': _space_tree(client, pat, team, arguments.get('space_id'))}
 
 
@@ -204,6 +273,14 @@ def _dispatch(client, bearer, store, teams, name, arguments):
     key = _api_key(client, bearer, store, team)
     if name == 'wiki_list_spaces':
         return {'team': team, 'spaces': _spaces(client, key, team)}
+    if name == 'wiki_read_page_tree':
+        return _read_tree(client, key, team, arguments, store)
+    if name == 'wiki_move_page':
+        return _run_once(store, team, request_id, fingerprint,
+                         lambda: _move(client, store, team, arguments))
+    if name in ('wiki_upload_file', 'wiki_resume_upload'):
+        return _run_once(store, team, request_id, fingerprint,
+                         lambda: _upload(client, key, store, team, name, arguments))
     if name == 'wiki_create_page':
         parent = arguments.get('parent_page_id') or _home_page(client, key, team, arguments.get('space_id'))
         if not parent:
@@ -589,4 +666,381 @@ def _run_once(store, team, request_id, fingerprint, write):
     except (ones.QueryError, WikiError, OSError):
         return pending
     store.execute('UPDATE operations SET result=? WHERE request_id=?', (json.dumps(result), request_id))
+    return result
+
+
+# --- ONES Wiki directory, move and upload (ones-mcp-plus tool names) ---
+
+def _openapi_tree(client, token, team, space_id):
+    """Build a full tree snapshot from the OpenAPI page list."""
+    data = _data(client.request(
+        f'/openapi/v2/wiki/spaces/{urllib.parse.quote(space_id)}/pages?teamID={urllib.parse.quote(team)}&limit=500', bearer=token))
+    rows = data.get('pages') if isinstance(data, dict) else None
+    nodes = {}
+    order = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or type(row.get('id')) is not str or _ID.fullmatch(row['id']) is None:
+            continue
+        parent = row.get('parentID') if type(row.get('parentID')) is str else ''
+        nodes[row['id']] = {'id': row['id'], 'title': str(row.get('title') or '')[:300], 'parent_id': parent}
+        order.append(row['id'])
+    children = {}
+    roots = []
+    for page_id in order:
+        parent = nodes[page_id]['parent_id']
+        if parent and parent in nodes and parent != page_id:
+            children.setdefault(parent, []).append(page_id)
+        else:
+            roots.append(page_id)
+            nodes[page_id]['parent_id'] = None
+    for page_id in order:
+        children.setdefault(page_id, [])
+    if len(roots) == 1:
+        root_id = roots[0]
+        children[root_id] = children.get(root_id, [])
+    else:
+        root_id = ''
+        children[root_id] = roots
+    return {'space_id': space_id, 'root_id': root_id, 'nodes': nodes, 'children': children}
+
+
+def _session_headers():
+    """The ONES web login session used by the legacy directory API."""
+    user_id = os.environ.get('ONES_USER_ID')
+    auth_token = os.environ.get('ONES_AUTH_TOKEN')
+    if user_id and auth_token:
+        return {'Ones-User-Id': user_id, 'Ones-Auth-Token': auth_token}, False
+    filename = os.environ.get('ONES_SESSION_FILE')
+    if not filename:
+        return None, False
+    try:
+        path = Path(filename).expanduser()
+        if not path.is_file() or path.stat().st_size > 65536:
+            return None, False
+        payload = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, UnicodeError):
+        return None, False
+    if not isinstance(payload, dict):
+        return None, False
+    if set(payload) <= {'access_token', 'csrf_token', 'refresh_token', 'expires_at'} and type(payload.get('access_token')) is str:
+        return {'Authorization': 'Bearer ' + payload['access_token']}, True
+    if set(payload) == {'user_id', 'auth_token'} and type(payload.get('user_id')) is str and type(payload.get('auth_token')) is str:
+        return {'Ones-User-Id': payload['user_id'], 'Ones-Auth-Token': payload['auth_token']}, False
+    return None, False
+
+
+def _legacy_request(client, session, method, path, payload=None):
+    headers = {'Referer': ones.SITE + '/wiki/', 'Accept': 'application/json'}
+    headers.update(session['headers'])
+    data = None
+    if method == 'GET':
+        if session['bearer']:
+            headers['X-REQUEST-CSRF-TOKEN'] = '1'
+    else:
+        data = json.dumps(payload or {}, ensure_ascii=False).encode('utf-8')
+        headers['Content-Type'] = 'application/json'
+        if session['bearer'] and session.get('csrf'):
+            headers['X-CSRF-TOKEN'] = session['csrf']
+    request = urllib.request.Request(ones.SITE + path, data=data, headers=headers, method=method)
+    try:
+        with client.opener.open(request, timeout=30) as reply:
+            csrf = reply.headers.get('X-CSRF-TOKEN')
+            if csrf:
+                session['csrf'] = csrf
+            raw = reply.read(ones.RESPONSE_LIMIT + 1)
+            status = reply.status
+    except urllib.error.HTTPError as exc:
+        with exc:
+            pass
+        raise WikiHTTPError(exc.code) from None
+    except (OSError, urllib.error.URLError):
+        raise WikiError('ONES directory connection failed. Check the network and the web session.') from None
+    if status != 200:
+        raise WikiHTTPError(status)
+    try:
+        result = json.loads(raw)
+    except ValueError:
+        raise WikiError('ONES returned an invalid directory response.') from None
+    if not isinstance(result, dict):
+        raise WikiError('ONES returned an invalid directory response.')
+    for key in ('code', 'errcode', 'error_code'):
+        if key in result and result[key] not in (0, '0', 200, '200'):
+            raise WikiError('ONES rejected the directory request.')
+    if result.get('result') in ('FAIL', 'ERROR') or result.get('success') is False or result.get('error'):
+        raise WikiError('ONES rejected the directory request.')
+    return result
+
+
+def _legacy_tree(client, session, team, space_id):
+    payload = _legacy_request(
+        client, session, 'GET',
+        f'/wiki/api/wiki/team/{team}/space/{urllib.parse.quote(space_id)}/pages?status=1')
+    pages = payload.get('pages')
+    if not isinstance(pages, list):
+        raise WikiError('ONES did not return a complete page directory.')
+    nodes = {}
+    children = {}
+    roots = []
+    for page in pages:
+        if not isinstance(page, dict):
+            raise WikiError('ONES did not return a complete page directory.')
+        page_id = page.get('uuid') or page.get('page_uuid')
+        if type(page_id) is not str or _ID.fullmatch(page_id) is None:
+            raise WikiError('ONES did not return a complete page directory.')
+        parent = page.get('parent_uuid') if type(page.get('parent_uuid')) is str else ''
+        nodes[page_id] = {'id': page_id, 'title': str(page.get('title') or '')[:300],
+                          'parent_id': parent or None, 'movable': page.get('is_can_edit') is True,
+                          'can_attach_children': page.get('can_attach_child_pages') is not False,
+                          'archived': page.get('archived') is True}
+        if parent:
+            children.setdefault(parent, []).append(page_id)
+        else:
+            roots.append(page_id)
+    if len(roots) != 1:
+        raise WikiError('ONES did not return a single-rooted page directory.')
+    root_id = roots[0]
+    for page_id in nodes:
+        children.setdefault(page_id, [])
+    return {'space_id': space_id, 'root_id': root_id, 'nodes': nodes, 'children': children}
+
+
+def _tree_revision(index):
+    raw = json.dumps({'space_id': index['space_id'], 'root_id': index['root_id'],
+                      'nodes': index['nodes'], 'children': index['children']},
+                     sort_keys=True, separators=(',', ':')).encode('utf-8')
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _read_tree(client, token, team, arguments, store=None):
+    space_id = arguments['space_id']
+    session = None
+    headers, bearer = _session_headers()
+    if headers:
+        session = {'headers': headers, 'bearer': bearer, 'csrf': None}
+        try:
+            index = _legacy_tree(client, session, team, space_id)
+        except WikiError:
+            index = None
+    else:
+        index = None
+    if index is None:
+        index = _openapi_tree(client, token, team, space_id)
+    result = _tree_result(index, arguments)
+    if store is not None:
+        store.execute('INSERT OR REPLACE INTO operations VALUES (?, ?, ?, ?)',
+                      ('tree:' + result['tree_revision'], team, 'tree', json.dumps(index)))
+    return result
+
+
+def _tree_result(index, arguments):
+    parent = arguments.get('parent_page_id') or index['root_id']
+    children = index['children']
+    if parent not in children:
+        raise WikiError('The parent page is not in this space directory.')
+    recursive = bool(arguments.get('recursive'))
+    pages = []
+    pending = list(reversed(children.get(parent, [])))
+    while pending:
+        page_id = pending.pop()
+        node = index['nodes'].get(page_id)
+        if node is None:
+            continue
+        pages.append({'id': page_id, 'title': node['title'], 'parent_page_id': node.get('parent_id'),
+                      'child_count': len(children.get(page_id, []))})
+        if recursive:
+            pending.extend(reversed(children.get(page_id, [])))
+    return {'space_id': index['space_id'], 'root_page_id': index['root_id'], 'parent_page_id': parent,
+            'pages': pages, 'total_pages': len(index['nodes']) - (index['root_id'] in index['nodes']),
+            'tree_revision': _tree_revision(index), 'protection': 'best_effort',
+            'message': 'Directory order read; the revision is for page moves, not content edits.'}
+
+
+def _move(client, store, team, arguments):
+    page_id = arguments['page_id']
+    headers, bearer = _session_headers()
+    if not headers:
+        raise WikiError('Moving pages needs an ONES web login session: set ONES_SESSION_FILE or ONES_USER_ID and ONES_AUTH_TOKEN.')
+    session = {'headers': headers, 'bearer': bearer, 'csrf': None}
+    row = store.execute('SELECT team, result FROM operations WHERE request_id=?',
+                        ('tree:' + arguments['tree_revision'],)).fetchone()
+    if not row or row[0] != team:
+        raise WikiError('Read the directory again with wiki_read_page_tree and use its tree_revision.')
+    try:
+        index = json.loads(row[1])
+    except ValueError:
+        raise WikiError('The stored directory snapshot is unreadable.') from None
+    space_id = index['space_id']
+    index = _legacy_tree(client, session, team, space_id)
+    if _tree_revision(index) != arguments['tree_revision']:
+        return {'request_id': arguments['request_id'], 'page_id': page_id, 'space_id': space_id,
+                'state': 'conflict', 'moved': False, 'saved': False, 'verified': False,
+                'tree_revision': _tree_revision(index),
+                'message': 'The directory changed; read the tree again and use a new request_id.'}
+    nodes = index['nodes']
+    if page_id not in nodes or page_id == index['root_id']:
+        raise WikiError('The page is not in this directory or cannot be moved.')
+    target_parent = nodes[page_id]['parent_id'] if 'parent_page_id' not in arguments else (
+        arguments['parent_page_id'] or index['root_id'])
+    if target_parent not in nodes and target_parent != index['root_id']:
+        raise WikiError('The target parent page is not in this space.')
+    position = arguments.get('position', 'last')
+    reference = arguments.get('reference_page_id')
+    siblings = [pid for pid in index['children'].get(target_parent, []) if pid != page_id]
+    if position == 'first':
+        at = 0
+    elif position == 'last':
+        at = len(siblings)
+    else:
+        if reference not in siblings:
+            raise WikiError('The reference page is not under the target parent.')
+        at = siblings.index(reference) + (position == 'after')
+    siblings.insert(at, page_id)
+    if index['children'].get(target_parent) == siblings and nodes[page_id]['parent_id'] == target_parent:
+        return {'request_id': arguments['request_id'], 'page_id': page_id, 'space_id': space_id,
+                'state': 'unchanged', 'moved': False, 'saved': False, 'verified': True,
+                'tree_revision': arguments['tree_revision'], 'parent_page_id': target_parent,
+                'message': 'The page is already at the requested position.'}
+    if at == 0:
+        previous_uuid, relation = target_parent, 'child'
+    else:
+        previous_uuid, relation = siblings[at - 1], 'brother'
+    _legacy_request(client, session, 'POST',
+                    f'/wiki/api/wiki/team/{team}/space/{urllib.parse.quote(space_id)}/page/{urllib.parse.quote(page_id)}/sort',
+                    {'previous_uuid': previous_uuid, 'previous_relation': relation})
+    try:
+        latest = _legacy_tree(client, session, team, space_id)
+    except WikiError:
+        return {'request_id': arguments['request_id'], 'page_id': page_id, 'space_id': space_id,
+                'state': 'unconfirmed', 'moved': None, 'saved': None, 'verified': False,
+                'message': 'Could not read the directory back; check the same request_id before retrying.'}
+    verified = (latest['nodes'].get(page_id, {}).get('parent_id') == target_parent
+                and latest['children'].get(target_parent) == siblings)
+    return {'request_id': arguments['request_id'], 'page_id': page_id, 'space_id': space_id,
+            'state': 'verified' if verified else 'unconfirmed', 'moved': True if verified else None,
+            'saved': True if verified else None, 'verified': verified, 'parent_page_id': target_parent,
+            'tree_revision': _tree_revision(latest), 'content_written': False,
+            'message': 'Move verified.' if verified else 'The directory does not match the target; check the page before retrying.'}
+
+
+def _multipart(field, filename, data, mime):
+    boundary = '----multica' + secrets.token_hex(8)
+    head = (f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{filename}"\r\n'
+            f'Content-Type: {mime}\r\n\r\n').encode('utf-8')
+    tail = f'\r\n--{boundary}--\r\n'.encode('utf-8')
+    return head + data + tail, 'multipart/form-data; boundary=' + boundary
+
+
+def _upload(client, key, store, team, name, arguments):
+    if name == 'wiki_resume_upload':
+        row = store.execute('SELECT team, result FROM operations WHERE request_id=?',
+                            (arguments['source_request_id'],)).fetchone()
+        if not row or row[0] != team:
+            raise WikiError('No accessible wiki upload uses that source_request_id.')
+        try:
+            source = json.loads(row[1])
+        except ValueError:
+            raise WikiError('The stored upload record is unreadable.') from None
+        upload = source.get('upload') if isinstance(source, dict) else None
+        if not isinstance(upload, dict) or type(upload.get('id')) is not str:
+            raise WikiError('The source request has no confirmed upload to reuse.')
+        request_id = arguments['request_id']
+        page_id = upload['page_id']
+        placement = arguments.get('placement', 'append')
+        block_id = arguments.get('block_id')
+        image_index = arguments.get('image_index', 0)
+        card_config = arguments.get('card_config')
+        kind = upload['kind']
+        base_revision = arguments['base_revision']
+    else:
+        request_id = arguments['request_id']
+        page_id = arguments['page_id']
+        kind = arguments['kind']
+        placement = arguments.get('placement', 'append')
+        block_id = arguments.get('block_id')
+        image_index = arguments.get('image_index', 0)
+        card_config = arguments.get('card_config')
+        base_revision = arguments.get('base_revision')
+        filename = arguments['filename']
+        try:
+            data = base64.b64decode(arguments['content_base64'], validate=True)
+        except (ValueError, binascii.Error):
+            raise WikiError('Invalid base64 upload content.') from None
+        if not data or len(data) > UPLOAD_LIMIT:
+            raise WikiError('Uploaded files must be between 1 byte and 512 KiB.')
+        mime = mimetypes.guess_type(filename)[0] or 'application/octet-stream'
+        upload = None
+    page = _read(client, key, team, page_id)
+    if placement != 'attachment_only':
+        if not base_revision or base_revision != page['base_revision']:
+            return {'request_id': request_id, 'page_id': page_id, 'state': 'conflict',
+                    'saved': False, 'verified': False, 'base_revision': page['base_revision'],
+                    'message': 'The page changed; read it again and use a new request_id.'}
+    if upload is None:
+        endpoint = 'attachments' if kind == 'attachment' else 'resources'
+        body, content_type = _multipart('file', filename, data, mime)
+        created = _data(_send(client,
+            f'/openapi/v2/wiki/pages/{urllib.parse.quote(page_id)}/{endpoint}?teamID={urllib.parse.quote(team)}',
+            body, content_type, key))
+        upload_id = created.get('id') if isinstance(created, dict) else None
+        if type(upload_id) is not str or _ID.fullmatch(upload_id) is None:
+            raise WikiError('ONES did not return the uploaded file id.')
+        upload = {'id': upload_id, 'name': filename, 'size': len(data), 'mime_type': mime,
+                  'kind': kind, 'page_id': page_id}
+    if placement == 'attachment_only':
+        return {'request_id': request_id, 'page_id': page_id, 'state': 'uploaded', 'upload': upload,
+                'saved': False, 'protection': 'best_effort', 'message': 'Attachment uploaded; no page block added.'}
+    if 'content' not in page:
+        raise WikiError('This collaboration page is too large to edit with this tool.')
+    content = page['content']
+    blocks = content.setdefault('blocks', [])
+    if kind == 'attachment':
+        card_id = upload.get('card_id')
+        if not card_id:
+            config = card_config if card_config is not None else {
+                'attachments': [{'uuid': upload['id'], 'name': upload['name'], 'mimetype': upload['mime_type']}]}
+            card = _data(_send(client,
+                f'/openapi/v2/wiki/pages/{urllib.parse.quote(page_id)}/cards?teamID={urllib.parse.quote(team)}',
+                json.dumps({'type': 'attachment', 'config': config}, ensure_ascii=False).encode('utf-8'),
+                'application/json', key))
+            card_id = card.get('id') if isinstance(card, dict) else None
+            if type(card_id) is not str or _ID.fullmatch(card_id) is None:
+                raise WikiError('ONES did not return the attachment card id.')
+            upload['card_id'] = card_id
+        new_block = {'id': 'b' + secrets.token_hex(8), 'type': 'embed', 'embedType': 'file-list',
+                     'embedData': {'cardUuid': card_id}}
+    else:
+        data_map = {'src': upload['id']}
+        if kind == 'image':
+            data_map.update(widthPercent=100, **{'0_flex': 1})
+        else:
+            data_map.update(fileName=upload['name'], fileSize=upload['size'], fileType=upload['mime_type'])
+        new_block = {'id': 'b' + secrets.token_hex(8), 'type': 'embed', 'embedType': kind, 'embedData': data_map}
+    if placement == 'replace':
+        target = _block(blocks, block_id)
+        expected = 'file-list' if kind == 'attachment' else kind
+        if target.get('embedType') != expected:
+            raise WikiError('The target block has a different media type.')
+        if kind == 'image':
+            sources = str(target.get('embedData', {}).get('src', '')).split('|')
+            if not 0 <= image_index < len(sources):
+                raise WikiError('The image index is out of range.')
+            sources[image_index] = upload['id']
+            new_block = {**target, 'embedData': {**target.get('embedData', {}), 'src': '|'.join(sources)}}
+        index = blocks.index(target)
+        blocks[index] = new_block
+    else:
+        at = len(blocks)
+        if placement in ('before', 'after'):
+            anchor = _block(blocks, block_id)
+            at = blocks.index(anchor) + (1 if placement == 'after' else 0)
+        blocks.insert(at, new_block)
+    _write(client, key, team, page_id, page['title'], content)
+    checked = _read(client, key, team, page_id)
+    verified = any(isinstance(block, dict) and block.get('id') == new_block['id']
+                   for block in (checked.get('content') or {}).get('blocks', []))
+    result = {'request_id': request_id, 'page_id': page_id, 'url': checked['url'],
+              'saved': True if verified else None, 'verified': verified,
+              'base_revision': checked['base_revision'], 'protection': 'best_effort',
+              'state': 'verified' if verified else 'unconfirmed', 'upload': upload,
+              'message': 'Upload saved and read back.' if verified else 'The page does not show this change; read it again.'}
     return result

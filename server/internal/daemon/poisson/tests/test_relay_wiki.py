@@ -94,14 +94,14 @@ class NativeWikiTests(unittest.TestCase):
 
     def test_discovery_and_unavailable_extension(self):
         tools = relay_mcp.adapter_tools('ones-wiki')
-        self.assertEqual(len(tools), 11)
+        self.assertEqual(len(tools), 9)
         self.assertEqual(len(relay_wiki.NEW_TOOLS & {tool['name'] for tool in tools}), 4)
         info = self.invoke('wiki_tool_info')
         self.assertIn('set_table_cell', info['native_operations'])
         self.login.assert_not_called()
         self.assertEqual(info['upload_limit_bytes'], relay_wiki.UPLOAD_LIMIT)
         with patch.object(relay_wiki, 'extension', return_value=None):
-            self.assertEqual(sum(len(relay_mcp.adapter_tools(a)) for a in relay_mcp.TOOLS), 12)
+            self.assertEqual(len(relay_mcp.adapter_tools('ones-wiki')), 9)
             self.assertNotIn('native_version', self.invoke('wiki_tool_info'))
 
     def test_native_preview_edit_conflict_status_and_identity(self):
