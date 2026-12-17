@@ -14,9 +14,31 @@ export type CollectionDataTableColumn<T> = {
   header: ReactNode;
   /** Col width for `table-fixed`, e.g. `w-[9%]` or `w-28`. */
   width: string;
+  /**
+   * Hide the whole column below a breakpoint. Written as full literal
+   * classes so Tailwind sees them; the `<col>` needs `table-column` while
+   * the cells need `table-cell`.
+   */
+  hideBelow?: "sm" | "md" | "lg" | "xl" | "2xl";
   align?: "left" | "right";
   cell: (row: T) => ReactNode;
 };
+
+const HIDE_COL_BELOW = {
+  sm: "hidden sm:table-column",
+  md: "hidden md:table-column",
+  lg: "hidden lg:table-column",
+  xl: "hidden xl:table-column",
+  "2xl": "hidden 2xl:table-column",
+} as const;
+
+const HIDE_CELL_BELOW = {
+  sm: "hidden sm:table-cell",
+  md: "hidden md:table-cell",
+  lg: "hidden lg:table-cell",
+  xl: "hidden xl:table-cell",
+  "2xl": "hidden 2xl:table-cell",
+} as const;
 
 export function CollectionDataTableHeaderCell({
   children,
@@ -110,7 +132,10 @@ export function CollectionDataTable<T>({
   const colGroup = (
     <colgroup>
       {columns.map((col) => (
-        <col key={col.key} className={col.width} />
+        <col
+          key={col.key}
+          className={cn(col.width, col.hideBelow && HIDE_COL_BELOW[col.hideBelow])}
+        />
       ))}
     </colgroup>
   );
@@ -118,7 +143,11 @@ export function CollectionDataTable<T>({
   const headerRow = (
     <>
       {columns.map((col) => (
-        <CollectionDataTableHeaderCell key={col.key} align={col.align}>
+        <CollectionDataTableHeaderCell
+          key={col.key}
+          align={col.align}
+          className={col.hideBelow ? HIDE_CELL_BELOW[col.hideBelow] : undefined}
+        >
           {col.header}
         </CollectionDataTableHeaderCell>
       ))}
@@ -146,6 +175,7 @@ export function CollectionDataTable<T>({
             className={cn(
               BODY_CELL,
               col.align === "right" && "text-right",
+              col.hideBelow && HIDE_CELL_BELOW[col.hideBelow],
             )}
           >
             {col.cell(row)}

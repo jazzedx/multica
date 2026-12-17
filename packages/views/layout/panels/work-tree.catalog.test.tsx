@@ -14,13 +14,16 @@ import { ProjectsSection } from "./work-tree";
 
 vi.mock("@dnd-kit/core", () => ({
   DndContext: ({ children }: { children: ReactNode }) => <>{children}</>,
+  DragOverlay: ({ children }: { children: ReactNode }) => <>{children}</>,
   PointerSensor: vi.fn(),
   closestCenter: vi.fn(),
   pointerWithin: vi.fn(),
   useDroppable: () => ({ setNodeRef: vi.fn(), isOver: false }),
+  useDraggable: () => ({ listeners: {}, setNodeRef: vi.fn(), isDragging: false }),
   useSensor: vi.fn(),
   useSensors: vi.fn(),
 }));
+vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/ui/components/common/tooltip-hint", () => ({
   TooltipHint: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));

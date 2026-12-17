@@ -59,7 +59,7 @@ export function FeedbackTypePicker({
               <FeedbackTypeDot typeKey={typeKey} />
               {experienceFeedbackTypeLabel(typeKey)}
             </span>
-            <span className="line-clamp-1 text-[11px] leading-4 text-muted-foreground">
+            <span className="line-clamp-2 text-micro leading-4 text-muted-foreground">
               {TYPE_HINTS[experienceFeedbackTypeTone(typeKey)] ?? ""}
             </span>
             <span className="sr-only">{experienceFeedbackTypeDocumentLabel(typeKey)}</span>

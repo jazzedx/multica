@@ -7,27 +7,31 @@ import { experienceFeedbackTypeLabel, experienceFeedbackTypeTone } from "./feedb
  * One hue per feedback type (问题 / 优化 / 需求), so the kind of a document is
  * legible before reading it. Everywhere the type shows up — this tag, the
  * display-id prefix, the row's leading dot — resolves back to these tones.
+ *
+ * The tag's text stays `text-foreground`: brand and info both sit near 4.1:1
+ * on their 10% tint, under the 4.5:1 an 11px label needs. The dot, border and
+ * tint carry the hue; the label stays readable.
  */
 const TYPE_TONE: Record<string, { tag: string; dot: string; edge: string }> = {
   problem: {
-    tag: "border-destructive/25 bg-destructive/10 text-destructive dark:bg-destructive/15 dark:text-destructive",
+    tag: "border-destructive/25 bg-destructive/10 dark:bg-destructive/15",
     dot: "bg-destructive",
     edge: "border-destructive/40",
   },
   optimization: {
-    tag: "border-info/25 bg-info/10 text-info dark:bg-info/15",
+    tag: "border-info/25 bg-info/10 dark:bg-info/15",
     dot: "bg-info",
     edge: "border-info/40",
   },
   requirement: {
-    tag: "border-violet-500/30 bg-violet-500/10 text-violet-600 dark:bg-violet-400/15 dark:text-violet-400",
+    tag: "border-violet-500/30 bg-violet-500/10 dark:bg-violet-400/15",
     dot: "bg-violet-500",
     edge: "border-violet-500/40",
   },
 };
 
 const FALLBACK_TONE = {
-  tag: "border-border bg-muted text-muted-foreground",
+  tag: "border-border bg-muted",
   dot: "bg-muted-foreground/60",
   edge: "border-border",
 };
@@ -41,11 +45,12 @@ export function FeedbackTypeTag({ typeKey, className }: { typeKey: string; class
   return (
     <span
       className={cn(
-        "inline-flex max-w-full shrink-0 truncate rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-4",
+        "inline-flex max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-micro font-semibold leading-4 text-foreground",
         toneFor(typeKey).tag,
         className,
       )}
     >
+      <FeedbackTypeDot typeKey={typeKey} />
       {label}
     </span>
   );

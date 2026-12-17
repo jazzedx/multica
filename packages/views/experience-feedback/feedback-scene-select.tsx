@@ -25,10 +25,12 @@ export function FeedbackSceneSelect({
   onValueChange: (key: string) => void;
   className?: string;
 }) {
+  // The trigger shows only the leaf label; the group it lives under is
+  // visible in the dropdown itself, so the trigger never reads like a path.
   const flatItems = groups.flatMap((g) =>
     g.items.map((item) => ({
       value: item.key,
-      label: `${g.label} => ${item.label}`,
+      label: item.label,
     })),
   );
 

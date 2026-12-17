@@ -140,7 +140,7 @@ export function FeedbackListRowAction({
             <IconButton
               key={action.key}
               type="button"
-              size="icon-xs"
+              size="icon-sm"
               label={action.label}
               disabled={action.pending}
               className={
@@ -169,7 +169,10 @@ export function FeedbackListRowAction({
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>取消</AlertDialogCancel>
-              <AlertDialogAction onClick={() => onDelete(row, () => setConfirmOpen(false))}>
+              <AlertDialogAction
+                variant="destructive"
+                onClick={() => onDelete(row, () => setConfirmOpen(false))}
+              >
                 删除
               </AlertDialogAction>
             </AlertDialogFooter>

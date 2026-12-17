@@ -725,6 +725,19 @@ html[data-resizing] [data-right-sidebar-panel] {
   body {
     @apply bg-background text-foreground;
   }
+  /* Tailwind v4's preflight dropped the v3 `button { cursor: pointer }`, so
+   * every button in the product renders with the arrow. Restore it for fine
+   * pointers only; a touch device shows no cursor anyway, and a disabled
+   * control keeps the default so its own `cursor-not-allowed` utilities win. */
+  @media (pointer: fine) {
+    button:not(:disabled):not([aria-disabled="true"]),
+    [role="button"]:not([aria-disabled="true"]),
+    [role="tab"]:not([aria-disabled="true"]),
+    [role="menuitem"],
+    [role="option"] {
+      cursor: pointer;
+    }
+  }
   html {
     @apply font-sans;
     /* Auto-insert 1/4em space between CJK ideographs and Latin letters/numerals.

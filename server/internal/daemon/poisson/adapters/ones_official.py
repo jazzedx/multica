@@ -9,6 +9,8 @@ import stat
 from adapters import mcp_client, ones, ones_wiki
 
 MCP_URL = ones.SITE + '/mcp'
+MAX_LISTED_TOOLS = 400
+_DESCRIPTION_LIMIT = 2000
 # ONES serves /mcp only to a token issued by 个人中心 → 已授权 MCP 客户端. The
 # OAuth access token the web login returns is refused there with HTTP 401, so
 # the station creates one MCP token per member and team and reuses it from the
@@ -26,6 +28,19 @@ TOKEN_SCOPES = [
     'update:testcase:library', 'update:testcase:testcase',
 ]
 TOKEN_EXPIRES_IN = 311040000
+
+
+def _trim_listed_tool(tool):
+    if type(tool) is not dict or type(tool.get('name')) is not str or not tool['name']:
+        return None
+    trimmed = {'name': tool['name']}
+    description = tool.get('description')
+    if type(description) is str and description:
+        trimmed['description'] = description[:_DESCRIPTION_LIMIT]
+    # Full schemas are not needed for relay discovery; large or exotic schemas
+    # can make the JSON-RPC reply exceed the relay's 2 MiB stdout cap.
+    trimmed['inputSchema'] = {'type': 'object', 'properties': {}, 'additionalProperties': True}
+    return trimmed
 
 
 def _store(org, member):
@@ -106,7 +121,12 @@ def tools(username, password):
             result = reply.get('result') if isinstance(reply, dict) else None
             if not isinstance(result, dict) or not isinstance(result.get('tools'), list):
                 raise mcp_client.UpstreamError('ONES MCP returned no tool list.')
-            listed.extend(tool for tool in result['tools'] if isinstance(tool, dict) and isinstance(tool.get('name'), str))
+            for tool in result['tools']:
+                entry = _trim_listed_tool(tool)
+                if entry is not None:
+                    listed.append(entry)
+                if len(listed) >= MAX_LISTED_TOOLS:
+                    return listed
             cursor = result.get('nextCursor')
             if not cursor:
                 return listed

@@ -43,6 +43,7 @@ export function FeedbackHubPage() {
   const titleQuery = useDebouncedValue(titleSearch.trim(), 250);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailRef, setDetailRef] = useState<string | null>(null);
+  const [detailEditing, setDetailEditing] = useState(false);
   const [workflowRow, setWorkflowRow] = useState<ExperienceFeedbackListItem | null>(null);
   const [pageSize, setPageSize] = useState(10);
 
@@ -69,12 +70,21 @@ export function FeedbackHubPage() {
     setPage(1);
   }, [titleQuery, view, bucket, typeKey]);
 
-  const clearBucket = useCallback(() => {
+  // Every filter the list can narrow with, cleared in one go for the
+  // no-matches empty state.
+  const clearFilters = useCallback(() => {
     setBucket("all");
+    setView("all");
+    setTypeKey("all");
+    setTitleSearch("");
     setPage(1);
   }, []);
 
-  const openDetail = useCallback((row: ExperienceFeedbackListItem) => {
+  const filtered =
+    bucket !== "all" || view !== "all" || typeKey !== "all" || titleSearch.trim() !== "";
+
+  const openDetail = useCallback((row: ExperienceFeedbackListItem, editing = false) => {
+    setDetailEditing(editing);
     setDetailRef(row.display_id);
   }, []);
 
@@ -241,11 +251,13 @@ export function FeedbackHubPage() {
         <ExperienceFeedbackList
           rows={list?.items ?? []}
           loading={listQuery.isLoading}
-          bucket={bucket}
           totalInWorkspace={summary?.all ?? 0}
-          onClearBucket={clearBucket}
+          filtered={filtered}
+          hasSearch={titleSearch.trim() !== ""}
+          onClearFilters={clearFilters}
+          onCreate={() => setCreateOpen(true)}
           onOpenRow={openDetail}
-          onEditRow={openDetail}
+          onEditRow={(row) => openDetail(row, true)}
           onDeleteRow={handleDelete}
           onAssignRow={handleAssign}
           onTransitionStatus={handleTransitionStatus}
@@ -274,7 +286,12 @@ export function FeedbackHubPage() {
       </div>
 
       <FeedbackCreateDialog open={createOpen} onOpenChange={setCreateOpen} workspaceId={wsId} />
-      <FeedbackDetailSheet workspaceId={wsId} refId={detailRef} onClose={() => setDetailRef(null)} />
+      <FeedbackDetailSheet
+        workspaceId={wsId}
+        refId={detailRef}
+        initialEditing={detailEditing}
+        onClose={() => setDetailRef(null)}
+      />
       <FeedbackWorkflowDialog
         row={workflowRow}
         open={!!workflowRow}

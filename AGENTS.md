@@ -8,6 +8,7 @@ Multica is a task management platform where people and agents collaborate on iss
 - For naming, i18n glossary, or Chinese UI/docs copy, read [conventions.mdx](apps/docs/content/docs/developers/conventions.mdx) and [conventions.zh.mdx](apps/docs/content/docs/developers/conventions.zh.mdx).
 - For layout-changing UI motion (overlays, expand/collapse, list rows, drag and drop, content switches, indicators, value feedback), read [packages/ui/docs/motion.md](packages/ui/docs/motion.md) and attach a GIF + `scripts/motion/capture.mjs` output to the PR.
 - To draw a missing icon in `@multica/ui/icons`, follow `.agents/skills/multica-icons/SKILL.md`.
+- Before running the web app locally or pointing it at a backend (tunnel, local Go, docker), follow `.agents/skills/multica-local-debug/SKILL.md`.
 
 ## Package Boundaries
 
