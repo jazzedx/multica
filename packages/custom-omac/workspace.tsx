@@ -34,6 +34,8 @@ export interface OmacWorkspaceProps {
   onState: (state: BridgeState) => void;
   /** Prefilled parent Epic when the blueprint starts from a requirement. */
   initialParentIssueId?: string;
+  /** Project the linked requirement belongs to; contract tasks are filed here. */
+  projectId?: string;
   /** Requirement issue/PRD context passed through to Wish Studio planning. */
   requirementContext?: OmacRequirementContext | null;
   linkedRequirement?: OmacLinkedRequirement | null;
@@ -58,6 +60,7 @@ export function OmacWorkspace({
   state,
   onState,
   initialParentIssueId,
+  projectId,
   requirementContext = null,
   linkedRequirement = null,
 }: OmacWorkspaceProps) {
@@ -130,6 +133,7 @@ export function OmacWorkspace({
               bridge={bridge}
               onDispatched={handleDispatched}
               initialParentIssueId={initialParentIssueId}
+              projectId={projectId}
               requirementContext={requirementContext}
             />
           </div>

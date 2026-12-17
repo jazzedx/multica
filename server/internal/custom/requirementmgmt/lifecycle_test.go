@@ -107,6 +107,45 @@ func TestAnalysisGateAndPRDRules(t *testing.T) {
 	}
 }
 
+func TestDevGateRules(t *testing.T) {
+	light := RequirementTypeLightweight
+	standard := RequirementTypeStandard
+
+	if problems := DevGateProblems(GateGranularity, light, nil); len(problems) != 0 {
+		t.Fatalf("lightweight G6 without G5 problems = %v, want none", problems)
+	}
+	if problems := DevGateProblems(GateGranularity, standard, nil); len(problems) != 1 {
+		t.Fatalf("standard G6 without G5 problems = %v, want one", problems)
+	}
+	if problems := DevGateProblems(GateGranularity, standard, []string{GateContract}); len(problems) != 0 {
+		t.Fatalf("standard G6 after G5 problems = %v, want none", problems)
+	}
+	if problems := DevGateProblems(GateTestReady, light, []string{GateGranularity}); len(problems) != 0 {
+		t.Fatalf("lightweight G7 after G6 problems = %v, want none", problems)
+	}
+	if problems := DevGateProblems(GateAcceptance, light, []string{GateGranularity}); len(problems) != 1 {
+		t.Fatalf("lightweight G8 after G6 only problems = %v, want one", problems)
+	}
+	if problems := DevGateProblems(GateRelease, light, []string{GateGranularity, GateTestReady, GateAcceptance}); len(problems) != 0 {
+		t.Fatalf("lightweight G9 after G6-G8 problems = %v, want none", problems)
+	}
+	if problems := DevGateProblems("gate_unknown", light, nil); len(problems) != 1 {
+		t.Fatalf("unknown dev gate problems = %v, want one", problems)
+	}
+	if !IsDevGate(GateGranularity) || IsDevGate(GateContract) {
+		t.Fatal("dev gate classification mismatch")
+	}
+
+	lightReleased := LifecycleInput{StatusKey: "released", RequirementType: RequirementTypeLightweight, StartPhase: StartPhaseDevelopment}
+	if state := RequirementLifecycle(lightReleased).State; state != LifecycleReleased {
+		t.Fatalf("lightweight released lifecycle = %q, want released", state)
+	}
+	lightArchived := LifecycleInput{StatusKey: "archived", RequirementType: RequirementTypeLightweight, StartPhase: StartPhaseDevelopment}
+	if state := RequirementLifecycle(lightArchived).State; state != LifecycleRetroDone {
+		t.Fatalf("lightweight archived lifecycle = %q, want retro_done", state)
+	}
+}
+
 func TestReadFlowMarkers(t *testing.T) {
 	contents := []string{
 		"<!-- pipeline:gate gate=gate_2 -->",

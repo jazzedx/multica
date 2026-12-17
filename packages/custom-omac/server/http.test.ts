@@ -325,11 +325,13 @@ describe("OMAC HTTP bridge", () => {
           ],
         },
         parentIssueId: "  MUL-123  ",
+        projectId: "  project-requirement  ",
       }),
     });
     expect(resolved.status).toBe(200);
     const result = await resolved.json() as DispatchResult;
     expect(result.contract.parentIssueId).toBe("MUL-123");
+    expect(result.contract.projectId).toBe("project-requirement");
   });
 
   it("uses the configured parent Epic when dispatch omits it and lets the request override it", async () => {

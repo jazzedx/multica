@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, LoaderCircle, RefreshCw } from "@multica/ui/icons";
+import { AlertCircle, LoaderCircle } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
@@ -12,8 +12,8 @@ import { useRequiredWorkspaceSlug } from "@multica/core/paths";
 import { selectableProjects } from "@multica/core/projects";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { Project } from "@multica/core/types";
-import { OmacBridgeClient, OmacWorkspace, useOmacBridgeState } from "@multica/custom-omac";
-import type { ContractRecord, OmacRequirementContext } from "@multica/custom-omac/model";
+import { OmacBridgeClient, useOmacBridgeState } from "@multica/custom-omac";
+import type { ContractRecord } from "@multica/custom-omac/model";
 import { PageHeader } from "@multica/views/layout/page-header";
 import { useOptionalNavigation } from "@multica/views/navigation";
 import { useDeliveryRequirements } from "../delivery-control/use-delivery-requirements";
@@ -24,12 +24,11 @@ import {
   type FiveStageTrackItem,
 } from "./five-stage";
 import {
-  linkedContractsForRequirement,
   requirementProgress,
   type RequirementProgress,
 } from "./model";
+import { DevWorkbench } from "./dev/dev-workbench";
 import { RequirementDetail } from "./requirement-detail";
-import { RetroArchivePanel } from "./retro-archive";
 import { ResearchWorkbench } from "./research/research-workbench";
 import { useRequirementContext } from "./use-requirement-context";
 import {
@@ -111,13 +110,6 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
     [projectRows, selected?.id],
   );
   const { context: requirementContext, prd } = useRequirementContext(selected);
-  const linkedCount = useMemo(
-    () =>
-      selected
-        ? linkedContractsForRequirement(selected, omac.state.contracts).length
-        : 0,
-    [selected, omac.state.contracts],
-  );
 
   useEffect(() => {
     if (projectState.status !== "restore" || !navigation) return;
@@ -293,19 +285,28 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
                 onOpenWorkbench={openHref}
               />
             </>
-          ) : projectRows.length === 0 ? (
+          ) : projectRows.length === 0 && workbench !== "dev" ? (
             <EmptyGuidance workbench={workbench} />
+          ) : workbench === "dev" ? (
+            <DevWorkbench
+              wsId={wsId ?? ""}
+              slug={slug}
+              project={projectState.project}
+              requirements={sliceRows}
+              selected={selected}
+              contracts={omac.state.contracts}
+              prd={prd}
+              requirementContext={requirementContext}
+              bridge={bridge}
+              omac={omac}
+              onSelectRequirement={selectRequirement}
+              onChanged={requirementsState.refresh}
+              onOpenWorkbench={openHref}
+            />
           ) : (
             <>
-              {selected && isRetroRequirement(selected) && workbench !== "dev" ? (
+              {selected && isRetroRequirement(selected) ? (
                 <RetroReadonlyNotice onGoDev={() => switchWorkbench("dev")} />
-              ) : null}
-              {selected && isRetroRequirement(selected) && workbench === "dev" ? (
-                <RetroArchivePanel
-                  requirement={selected}
-                  contracts={linkedContractsForRequirement(selected, omac.state.contracts)}
-                  prd={prd}
-                />
               ) : null}
               <div className="flex min-w-0 flex-wrap items-end justify-between gap-2">
                 <div>
@@ -352,16 +353,6 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
                   />
                 ) : null}
               </div>
-
-              {workbench === "dev" ? (
-                <EngineeringCabin
-                  bridge={bridge}
-                  omac={omac}
-                  selected={selected}
-                  linkedCount={linkedCount}
-                  requirementContext={requirementContext}
-                />
-              ) : null}
             </>
           )}
         </section>
@@ -647,88 +638,6 @@ function RequirementTable({
           })}
         </tbody>
       </table>
-    </div>
-  );
-}
-
-interface EngineeringCabinProps {
-  bridge: OmacBridgeClient;
-  omac: ReturnType<typeof useOmacBridgeState>;
-  selected: WorkbenchRequirement | null;
-  linkedCount: number;
-  requirementContext: OmacRequirementContext | null;
-}
-
-function EngineeringCabin({
-  bridge,
-  omac,
-  selected,
-  linkedCount,
-  requirementContext,
-}: EngineeringCabinProps) {
-  const connectionLabel =
-    omac.connection === "connected"
-      ? COCKPIT_COPY.bridgeConnected
-      : omac.connection === "loading"
-        ? COCKPIT_COPY.bridgeConnecting
-        : COCKPIT_COPY.bridgeDisconnected;
-
-  return (
-    <div className="flex h-[560px] min-h-[420px] shrink-0 flex-col gap-3">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border bg-card px-4 py-3">
-        {selected ? (
-          <>
-            <Badge variant="secondary" className="shrink-0">
-              {COCKPIT_COPY.linkedRequirementChip(selected.id)}
-            </Badge>
-            <span className="min-w-0 flex-1 truncate text-label font-medium">{selected.title}</span>
-            {linkedCount > 0 ? (
-              <Badge variant="outline" className="shrink-0">
-                {COCKPIT_COPY.linkedContracts(linkedCount)}
-              </Badge>
-            ) : null}
-          </>
-        ) : (
-          <p className="min-w-0 flex-1 text-caption text-muted-foreground">
-            {COCKPIT_COPY.noLinkedRequirementHint}
-          </p>
-        )}
-        <Badge variant={omac.connection === "error" ? "destructive" : "outline"} className="shrink-0">
-          {omac.connection === "loading" ? (
-            <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          ) : null}
-          {connectionLabel}
-        </Badge>
-      </div>
-
-      {omac.connection === "error" ? (
-        <div
-          role="alert"
-          className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-2 text-label text-destructive"
-        >
-          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1 break-words">
-            {`${COCKPIT_COPY.bridgeError} ${omac.connectionError ?? ""}`.trim()}
-          </span>
-          <Button type="button" variant="outline" size="sm" onClick={omac.reconnect}>
-            <RefreshCw aria-hidden="true" />
-            {COCKPIT_COPY.reconnect}
-          </Button>
-        </div>
-      ) : null}
-
-      <div className="min-h-0 flex-1 overflow-hidden rounded-xl border bg-background">
-        <OmacWorkspace
-          bridge={bridge}
-          state={omac.state}
-          onState={omac.setState}
-          initialParentIssueId={selected ? selected.issueId ?? selected.id : undefined}
-          requirementContext={requirementContext}
-          linkedRequirement={
-            selected ? { id: selected.id, label: `${selected.id} ${selected.title}` } : null
-          }
-        />
-      </div>
     </div>
   );
 }

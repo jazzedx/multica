@@ -4,8 +4,11 @@ import type { Issue, IssueProperty } from "@multica/core/types";
 import {
   analysisArtifactsComplete,
   analysisGateProblems,
+  devGateProblems,
+  devGateTargetStatus,
   gateArtifactProblems,
   nextAnalysisGate,
+  nextDevGate,
   prdApprovalProblems,
   progressDenominator,
   progressStages,
@@ -145,6 +148,35 @@ describe("G2–G5 release rules", () => {
       gateArtifactProblems("gate_5", [...artifacts, { kind: "contract" }], { architectureChanged: true }),
     ).toEqual(["涉架构变更的 G5 需要引用或更新 4A 架构章节"]);
     expect(analysisArtifactsComplete([...artifacts, { kind: "adr" }])).toBe(true);
+  });
+});
+
+describe("G6–G9 delivery gates", () => {
+  it("lets lightweight requirements start at G6 and requires G5 first for standard ones", () => {
+    expect(devGateProblems("gate_6", [], "轻量")).toEqual([]);
+    expect(devGateProblems("gate_6", [], "标准")).toEqual([
+      "必须先通过 G5 契约确认（gate_5）",
+    ]);
+    expect(devGateProblems("gate_6", ["gate_5"], "标准")).toEqual([]);
+    expect(devGateProblems("gate_7", ["gate_6"], "轻量")).toEqual([]);
+    expect(devGateProblems("gate_8", ["gate_6"], "轻量")).toEqual([
+      "必须先通过 G7 提测确认（gate_7）",
+    ]);
+    expect(devGateProblems("gate_9", ["gate_6", "gate_7", "gate_8"], "轻量")).toEqual([]);
+    expect(nextDevGate(["gate_6", "gate_7"])).toBe("gate_8");
+    expect(nextDevGate(["gate_6", "gate_7", "gate_8", "gate_9"])).toBeNull();
+    expect(devGateTargetStatus("gate_8")).toBe("gate_8");
+    expect(devGateTargetStatus("gate_9")).toBe("released");
+    expect(devGateProblems("gate_4", [], "轻量")).toEqual(["未知研发门禁：gate_4"]);
+  });
+
+  it("maps lightweight requirements to released and retro_done once the status moves", () => {
+    expect(
+      requirementLifecycle({ statusKey: "released", requirementType: "轻量", startPhase: "研发" }).state,
+    ).toBe("released");
+    expect(
+      requirementLifecycle({ statusKey: "archived", requirementType: "轻量", startPhase: "研发" }).state,
+    ).toBe("retro_done");
   });
 });
 

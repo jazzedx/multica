@@ -1,0 +1,357 @@
+import type { Issue, IssueProperty } from "@multica/core/types";
+import type { ContractRecord } from "@multica/custom-omac/model";
+import {
+  resolveRequirementProperties,
+  type RequirementSourceTrace,
+  type RequirementType,
+} from "../../model";
+import { DEV_GATE_TITLES, type DevGateId } from "../../lifecycle";
+import {
+  linkedContractsForRequirement,
+  requirementDeliveryEvidence,
+  requirementRefs,
+} from "../model";
+import {
+  requirementLifecycleState,
+  requirementOriginLabel,
+  type WorkbenchRequirement,
+} from "../workbench-model";
+
+/**
+ * MULT-95 pure model for the dev workbench: delivery slices, G6–G9 pending
+ * gates, split tree projection, direct-input parsing and release overview.
+ */
+
+export type DevZone = "overview" | "delivery" | "blueprint" | "release";
+export const DEV_ZONES: readonly DevZone[] = ["overview", "delivery", "blueprint", "release"];
+
+export type DeliveryBucket = "ready" | "in_dev" | "released" | "retro_done";
+export const DELIVERY_BUCKETS: readonly DeliveryBucket[] = [
+  "ready",
+  "in_dev",
+  "released",
+  "retro_done",
+];
+
+export function deliveryBucketOf(
+  requirement: WorkbenchRequirement,
+): DeliveryBucket | null {
+  switch (requirementLifecycleState(requirement)) {
+    case "ready_for_dev":
+      return "ready";
+    case "in_dev":
+      return "in_dev";
+    case "released":
+      return "released";
+    case "retro_done":
+      return "retro_done";
+    default:
+      return null;
+  }
+}
+
+export function groupDeliveryRequirements(
+  requirements: readonly WorkbenchRequirement[],
+): Record<DeliveryBucket, WorkbenchRequirement[]> {
+  const groups: Record<DeliveryBucket, WorkbenchRequirement[]> = {
+    ready: [],
+    in_dev: [],
+    released: [],
+    retro_done: [],
+  };
+  for (const requirement of requirements) {
+    const bucket = deliveryBucketOf(requirement);
+    if (bucket) groups[bucket].push(requirement);
+  }
+  return groups;
+}
+
+/**
+ * The delivery gate the requirement is waiting on, derived from its workflow
+ * column. Released, retro-done and terminated requirements have none.
+ */
+export function pendingDevGateFor(requirement: WorkbenchRequirement): DevGateId | null {
+  const state = requirementLifecycleState(requirement);
+  if (state === "released" || state === "retro_done" || state === "terminated") return null;
+  const statusKey = requirement.statusKey?.trim() ?? "";
+  if (statusKey === "gate_9") return "gate_9";
+  if (
+    statusKey === "gate_8" ||
+    statusKey === "station_9"
+  ) {
+    return "gate_9";
+  }
+  if (
+    statusKey === "gate_7" ||
+    statusKey === "station_8" ||
+    statusKey === "dev_verify" ||
+    statusKey === "dev_gate_evidence" ||
+    statusKey === "dev_candidate"
+  ) {
+    return "gate_8";
+  }
+  if (
+    statusKey === "gate_6" ||
+    statusKey === "station_7" ||
+    statusKey === "dev_build" ||
+    statusKey === "dev_gate_design"
+  ) {
+    return "gate_7";
+  }
+  if (state === "ready_for_dev" || state === "in_dev" || statusKey === "station_6") {
+    return "gate_6";
+  }
+  return null;
+}
+
+export function devGateTitle(gateId: DevGateId): string {
+  return DEV_GATE_TITLES[gateId];
+}
+
+export interface DevPendingGateItem {
+  requirementId: string;
+  requirementTitle: string;
+  gateId: DevGateId;
+  gateTitle: string;
+}
+
+export interface DevEvidenceTotals {
+  video: number;
+  sandbox: number;
+  link: number;
+}
+
+export interface DevRecentContract {
+  contractId: string;
+  version: number;
+  wish: string;
+  requirementId: string | null;
+}
+
+export interface DevOverview {
+  counts: Record<DeliveryBucket, number>;
+  pendingGates: DevPendingGateItem[];
+  blocked: { requirementId: string; requirementTitle: string }[];
+  evidenceMissing: { requirementId: string; requirementTitle: string }[];
+  evidence: DevEvidenceTotals;
+  recentContracts: DevRecentContract[];
+}
+
+function linkedRequirementIdOf(
+  contract: ContractRecord,
+  requirements: readonly WorkbenchRequirement[],
+): string | null {
+  const parent = (contract.parentIssueId ?? "").trim().toLowerCase();
+  if (!parent) return null;
+  for (const requirement of requirements) {
+    if (requirementRefs(requirement).includes(parent)) return requirement.id;
+  }
+  return null;
+}
+
+export function devOverview(
+  requirements: readonly WorkbenchRequirement[],
+  contracts: readonly ContractRecord[],
+): DevOverview {
+  const groups = groupDeliveryRequirements(requirements);
+  const pendingGates: DevPendingGateItem[] = [];
+  const blocked: { requirementId: string; requirementTitle: string }[] = [];
+  const evidenceMissing: { requirementId: string; requirementTitle: string }[] = [];
+  const evidence: DevEvidenceTotals = { video: 0, sandbox: 0, link: 0 };
+
+  for (const requirement of requirements) {
+    const gateId = pendingDevGateFor(requirement);
+    if (gateId) {
+      pendingGates.push({
+        requirementId: requirement.id,
+        requirementTitle: requirement.title,
+        gateId,
+        gateTitle: devGateTitle(gateId),
+      });
+    }
+    if (requirement.blocked || requirement.group === "abnormal") {
+      blocked.push({ requirementId: requirement.id, requirementTitle: requirement.title });
+    }
+    const linked = linkedContractsForRequirement(requirement, contracts);
+    const evidenceForRequirement = requirementDeliveryEvidence(requirement, contracts);
+    evidence.video += evidenceForRequirement.video;
+    evidence.sandbox += evidenceForRequirement.sandbox;
+    evidence.link += evidenceForRequirement.link;
+    if (linked.length > 0 && evidenceForRequirement.items.length === 0) {
+      evidenceMissing.push({
+        requirementId: requirement.id,
+        requirementTitle: requirement.title,
+      });
+    }
+  }
+
+  const recentContracts = [...contracts]
+    .sort((left, right) => right.createdAt - left.createdAt)
+    .slice(0, 5)
+    .map((contract) => ({
+      contractId: contract.id,
+      version: contract.version,
+      wish: contract.wish,
+      requirementId: linkedRequirementIdOf(contract, requirements),
+    }));
+
+  return {
+    counts: {
+      ready: groups.ready.length,
+      in_dev: groups.in_dev.length,
+      released: groups.released.length,
+      retro_done: groups.retro_done.length,
+    },
+    pendingGates,
+    blocked,
+    evidenceMissing,
+    evidence,
+    recentContracts,
+  };
+}
+
+export interface SplitIssueNode {
+  id: string;
+  identifier: string;
+  title: string;
+  status: string;
+  statusName: string;
+  isContractTask: boolean;
+}
+
+/** Projects child issues of a requirement into the split-tree view. */
+export function splitIssuesOf(children: readonly Issue[]): SplitIssueNode[] {
+  return children.map((issue) => ({
+    id: issue.id,
+    identifier: issue.identifier || issue.id,
+    title: issue.title,
+    status: issue.status,
+    statusName: issue.status_name?.trim() || issue.status,
+    isContractTask: (issue.description ?? "").includes("<!-- omac:contract:v1 -->"),
+  }));
+}
+
+export interface DirectInputDraft {
+  title: string;
+  description: string;
+  requirementType: RequirementType;
+}
+
+export function validateDirectInput(draft: DirectInputDraft): string[] {
+  const problems: string[] = [];
+  if (!draft.title.trim()) problems.push("请输入需求标题。");
+  if (draft.requirementType !== "标准" && draft.requirementType !== "轻量") {
+    problems.push("需求类型必须是 标准 或 轻量。");
+  }
+  return problems;
+}
+
+export function directInputPayload(
+  projectId: string,
+  draft: DirectInputDraft,
+): {
+  projectId: string;
+  title: string;
+  description: string;
+  requirementType: RequirementType;
+  startPhase: "调研" | "研发";
+} {
+  const requirementType = draft.requirementType;
+  return {
+    projectId,
+    title: draft.title.trim(),
+    description: draft.description.trim(),
+    requirementType,
+    startPhase: requirementType === "轻量" ? "研发" : "调研",
+  };
+}
+
+export interface CreatedRequirement {
+  issueId: string;
+  identifier?: string;
+  requirementType?: string;
+  projectId?: string;
+}
+
+export function parseDirectInputResponse(raw: unknown): CreatedRequirement | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const issue =
+    record.issue && typeof record.issue === "object" && !Array.isArray(record.issue)
+      ? (record.issue as Record<string, unknown>)
+      : null;
+  if (!issue) return null;
+  const issueId = typeof issue.id === "string" ? issue.id.trim() : "";
+  if (!issueId) return null;
+  const identifier = typeof issue.identifier === "string" ? issue.identifier.trim() : "";
+  return {
+    issueId,
+    ...(identifier ? { identifier } : {}),
+    ...(typeof record.requirementType === "string"
+      ? { requirementType: record.requirementType }
+      : {}),
+    ...(typeof record.projectId === "string" ? { projectId: record.projectId } : {}),
+  };
+}
+
+/** Requirement row id (`identifier` when present) the created issue projects to. */
+export function createdRequirementRef(created: CreatedRequirement): string {
+  return created.identifier || created.issueId;
+}
+
+export interface StandardRequirementPropertyOp {
+  propertyId: string;
+  optionId: string;
+}
+
+/** Property ids needed to switch a lightweight requirement's 需求类型 to 标准. */
+export function standardRequirementPropertyOp(
+  definitions: readonly IssueProperty[],
+): StandardRequirementPropertyOp | null {
+  const ids = resolveRequirementProperties(definitions, "内部");
+  const optionId = ids.requirementTypeOptionIds?.["标准"];
+  if (!ids.requirementTypePropertyId || !optionId) return null;
+  return { propertyId: ids.requirementTypePropertyId, optionId };
+}
+
+export function sourceTraceLines(trace: RequirementSourceTrace | undefined): {
+  label: string;
+  value: string;
+}[] {
+  if (!trace || !trace.present) return [];
+  const lines: { label: string; value: string }[] = [];
+  if (trace.source) lines.push({ label: "来源", value: trace.source });
+  if (trace.materials.length > 0) lines.push({ label: "素材", value: trace.materials.join("、") });
+  if (trace.knowledge.length > 0) {
+    lines.push({ label: "知识条目", value: trace.knowledge.join("、") });
+  }
+  if (trace.stageDocs.length > 0) {
+    lines.push({ label: "阶段文档", value: trace.stageDocs.join("、") });
+  }
+  if (trace.feedback) lines.push({ label: "外部反馈", value: trace.feedback });
+  if (trace.directInputBy) {
+    lines.push({ label: "工程师直接输入", value: trace.directInputBy });
+  }
+  if (trace.note) lines.push({ label: "备注", value: trace.note });
+  return lines;
+}
+
+export function requirementMetaLine(requirement: WorkbenchRequirement): {
+  origin: string;
+  type: string;
+  startPhase: string;
+} {
+  return {
+    origin: requirementOriginLabel(requirement),
+    type: requirement.requirementType ?? "标准",
+    startPhase: requirement.startPhase ?? "调研",
+  };
+}
+
+/** Requirement list rows for the release/retro zone. */
+export function releaseRequirements(
+  requirements: readonly WorkbenchRequirement[],
+): WorkbenchRequirement[] {
+  const groups = groupDeliveryRequirements(requirements);
+  return [...groups.released, ...groups.retro_done];
+}

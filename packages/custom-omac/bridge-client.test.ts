@@ -127,6 +127,21 @@ describe("OmacBridgeClient HTTP", () => {
     });
   });
 
+  it("sends the requirement project with dispatch when provided", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ contract }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new OmacBridgeClient();
+
+    await expect(
+      client.dispatch(blueprint, " MUL-123 ", " project-requirement "),
+    ).resolves.toEqual({ contract });
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({
+      blueprint,
+      parentIssueId: "MUL-123",
+      projectId: "project-requirement",
+    });
+  });
+
   it("defaults clarification artifacts when an older bridge omits them", async () => {
     const legacyBlueprint = {
       version: 1,

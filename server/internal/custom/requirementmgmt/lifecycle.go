@@ -33,11 +33,15 @@ const (
 	OriginAnalysisPassed = "analysis_passed"
 	OriginDirectInput    = "direct_input"
 
-	GateRange      = "gate_2"
-	GatePRD        = "gate_3"
-	GateDesign     = "gate_4"
-	GateContract   = "gate_5"
-	SourceTraceHdr = "## 来源追溯"
+	GateRange       = "gate_2"
+	GatePRD         = "gate_3"
+	GateDesign      = "gate_4"
+	GateContract    = "gate_5"
+	GateGranularity = "gate_6"
+	GateTestReady   = "gate_7"
+	GateAcceptance  = "gate_8"
+	GateRelease     = "gate_9"
+	SourceTraceHdr  = "## 来源追溯"
 )
 
 var lifecycleLabels = map[string]string{
@@ -82,6 +86,27 @@ var analysisGateTitles = map[string]string{
 	GatePRD:      "G3 PRD 确认",
 	GateDesign:   "G4 设计确认",
 	GateContract: "G5 契约确认",
+}
+
+var devGateSequence = []string{GateGranularity, GateTestReady, GateAcceptance, GateRelease}
+
+var devGateTitles = map[string]string{
+	GateGranularity: "G6 粒度确认",
+	GateTestReady:   "G7 提测确认",
+	GateAcceptance:  "G8 验收确认",
+	GateRelease:     "G9 发布确认",
+}
+
+// IsDevGate reports whether gateID is a G6–G9 delivery gate.
+func IsDevGate(gateID string) bool {
+	_, ok := devGateTitles[gateID]
+	return ok
+}
+
+// DevGateTitle returns the display title of a G6–G9 delivery gate.
+func DevGateTitle(gateID string) (string, bool) {
+	title, ok := devGateTitles[gateID]
+	return title, ok
 }
 
 var analysisStatusKeys = map[string]bool{
@@ -391,6 +416,32 @@ func AnalysisGateProblems(gateID string, approvedGates []string) []string {
 	for _, earlier := range analysisGateSequence[:index] {
 		if !containsString(approvedGates, earlier) {
 			problems = append(problems, "必须先通过 "+analysisGateTitles[earlier]+"（"+earlier+"）")
+		}
+	}
+	return problems
+}
+
+// DevGateProblems enforces G6→G9 ordering for a requirement. Standard
+// requirements must have passed G5 before G6; lightweight requirements start
+// directly at G6 and walk the same delivery gates.
+func DevGateProblems(gateID, requirementType string, approvedGates []string) []string {
+	index := -1
+	for i, gate := range devGateSequence {
+		if gate == gateID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return []string{"未知研发门禁：" + gateID}
+	}
+	problems := []string{}
+	if requirementType == RequirementTypeStandard && !containsString(approvedGates, GateContract) {
+		problems = append(problems, "必须先通过 "+analysisGateTitles[GateContract]+"（"+GateContract+"）")
+	}
+	for _, earlier := range devGateSequence[:index] {
+		if !containsString(approvedGates, earlier) {
+			problems = append(problems, "必须先通过 "+devGateTitles[earlier]+"（"+earlier+"）")
 		}
 	}
 	return problems

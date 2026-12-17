@@ -588,6 +588,8 @@ export const contractRecordSchema = z.object({
   version: z.number().int().min(1),
   wish: z.string(),
   parentIssueId: z.string().trim().min(1).max(200).optional(),
+  /** Project the requirement belongs to; contract task issues are filed here. */
+  projectId: z.string().trim().min(1).max(200).optional(),
   attachments: z.array(attachmentSchema),
   openQuestions: z.array(openQuestionSchema).max(30).optional(),
   conflicts: z.array(glossaryConflictSchema).max(30).optional(),

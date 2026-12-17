@@ -240,6 +240,51 @@ describe("MulticaClient", () => {
     expect(calls[0]!.url).toBe("http://multica.test/api/issues/MUL-404");
   });
 
+  it("files contract tasks under the requirement project and never labels them as requirements", async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      if (!init?.method) {
+        return jsonResponse({
+          id: "parent-uuid",
+          identifier: "REQ-1",
+          status: "in_progress",
+          revision: 1,
+          project_id: "project-from-parent",
+        });
+      }
+      if (String(url).endsWith("/comments")) return jsonResponse({ id: "comment-1" });
+      return jsonResponse({ id: "issue-1", identifier: "DEMO-1", status: "todo", revision: 1 });
+    });
+    const client = new MulticaClient(config(), { fetch: fetcher as typeof fetch });
+
+    const fromParent = await client.syncContract({ ...contract(), parentIssueId: "REQ-1" });
+
+    expect(fromParent.projectId).toBe("project-from-parent");
+    const creates = calls.filter((call) => call.url.endsWith("/api/issues"));
+    expect(creates).toHaveLength(2);
+    for (const create of creates) {
+      const body = JSON.parse(String(create.init?.body));
+      expect(body.project_id).toBe("project-from-parent");
+      expect(body.parent_issue_id).toBe("parent-uuid");
+      expect(body).not.toHaveProperty("labels");
+      expect(body).not.toHaveProperty("label_ids");
+    }
+
+    calls.length = 0;
+    const fromContract = await client.syncContract({
+      ...contract(),
+      parentIssueId: "REQ-1",
+      projectId: "project-from-contract",
+    });
+    const contractCreates = calls.filter((call) => call.url.endsWith("/api/issues"));
+    expect(contractCreates).toHaveLength(2);
+    for (const create of contractCreates) {
+      expect(JSON.parse(String(create.init?.body)).project_id).toBe("project-from-contract");
+    }
+    expect(fromContract.projectId).toBe("project-from-contract");
+  });
+
   it("assigns unblocked tasks on create and blocked tasks after creation when agents are mapped", async () => {
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {

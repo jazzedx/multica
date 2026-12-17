@@ -49,6 +49,7 @@ const refreshSchema = z.object({ contractId: z.string().min(1).optional() });
 const dispatchSchema = z.object({
   blueprint: z.unknown(),
   parentIssueId: z.string().trim().max(200).optional(),
+  projectId: z.string().trim().max(200).optional(),
 });
 const attachmentSchema = z.object({
   name: z.string().min(1).max(200),
@@ -150,6 +151,7 @@ function contractFromBlueprint(
   store: BridgeStore,
   multica: boolean,
   parentIssueId?: string,
+  projectId?: string,
 ): ContractRecord {
   const id = randomUUID();
   return {
@@ -157,6 +159,7 @@ function contractFromBlueprint(
     version: blueprint.version,
     wish: blueprint.wish,
     ...(parentIssueId ? { parentIssueId } : {}),
+    ...(projectId ? { projectId } : {}),
     attachments: blueprint.attachments,
     openQuestions: blueprint.openQuestions,
     conflicts: blueprint.conflicts,
@@ -383,7 +386,8 @@ export function createBridgeServer(
           throw new HttpError(400, `仍有阻塞项，不能派发：${blockers.join("；")}`);
         }
         const parentIssueId = parsedBody?.parentIssueId || config.multicaParentIssueId;
-        let contract = contractFromBlueprint(blueprint, store, Boolean(multica), parentIssueId);
+        const projectId = parsedBody?.projectId?.trim() || undefined;
+        let contract = contractFromBlueprint(blueprint, store, Boolean(multica), parentIssueId, projectId);
         await store.saveContract(contract);
         const execution = executor?.dispatch(contract) ?? "not_configured";
         contract = await store.updateContract(contract.id, (current) => ({ ...current, execution }));
