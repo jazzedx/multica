@@ -20,6 +20,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { CollectionPageState } from "../layout/collection-page";
 import { TablePager } from "../common/table-pager";
 import { useT } from "../i18n";
+import { useNavigation } from "../navigation";
 import { FeedbackKpiStrip, type FeedbackBucket } from "./feedback-kpi-strip";
 import { ExperienceFeedbackList } from "./feedback-list";
 import { FeedbackToolbar } from "./feedback-toolbar";
@@ -34,6 +35,7 @@ export function FeedbackHubPage() {
   const enabled = useFeatureEnabled(EXPERIENCE_FEEDBACK_V1_FLAG, false);
   const wsId = useWorkspaceId() ?? "";
   const queryClient = useQueryClient();
+  const { searchParams, replaceSearch } = useNavigation();
   const { sceneLineFor } = useFeedbackSceneCatalog();
   const { t: tBoards } = useT("boards");
   const [bucket, setBucket] = useState<FeedbackBucket>("all");
@@ -44,6 +46,19 @@ export function FeedbackHubPage() {
   const titleQuery = useDebouncedValue(titleSearch.trim(), 250);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailRef, setDetailRef] = useState<string | null>(null);
+  // A feedback link opens the item directly: /{workspace}/feedback?ref=VERT-BUG-12.
+  const linkedRef = searchParams.get("ref");
+  useEffect(() => {
+    if (linkedRef) setDetailRef(linkedRef);
+  }, [linkedRef]);
+  const closeDetail = useCallback(() => {
+    setDetailRef(null);
+    if (searchParams.has("ref") && replaceSearch) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("ref");
+      replaceSearch(next);
+    }
+  }, [searchParams, replaceSearch]);
   const [detailEditing, setDetailEditing] = useState(false);
   const [workflowRow, setWorkflowRow] = useState<ExperienceFeedbackListItem | null>(null);
   const [declineTarget, setDeclineTarget] = useState<ExperienceFeedbackListItem | null>(null);
@@ -342,7 +357,7 @@ export function FeedbackHubPage() {
         workspaceId={wsId}
         refId={detailRef}
         initialEditing={detailEditing}
-        onClose={() => setDetailRef(null)}
+        onClose={closeDetail}
       />
       <FeedbackWorkflowDialog
         row={workflowRow}

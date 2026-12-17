@@ -1209,6 +1209,11 @@ func (h *Handler) loadIssueForUser(w http.ResponseWriter, r *http.Request, issue
 		return db.Issue{}, false
 	}
 
+	return h.loadIssueForUserInWorkspace(w, r, issueID, workspaceID)
+}
+
+// loadIssueForUserInWorkspace uses the workspace already authorized by the caller.
+func (h *Handler) loadIssueForUserInWorkspace(w http.ResponseWriter, r *http.Request, issueID, workspaceID string) (db.Issue, bool) {
 	// Try identifier format first (e.g., "JIA-42"). resolveIssueByIdentifier
 	// silently returns false for non-identifier strings, falling through to
 	// the UUID path below.

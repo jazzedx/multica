@@ -2,10 +2,12 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/util"
@@ -14,8 +16,19 @@ import (
 
 type ExperienceFeedbackDetailResponse struct {
 	ExperienceFeedbackListItem
-	Body   string                        `json:"body"`
-	Events []ExperienceFeedbackEventView `json:"events"`
+	Body        string                             `json:"body"`
+	Events      []ExperienceFeedbackEventView      `json:"events"`
+	SubmittedBy *ExperienceFeedbackHandlerView     `json:"submitted_by,omitempty"`
+	Attachments []ExperienceFeedbackAttachmentView `json:"attachments"`
+}
+
+type ExperienceFeedbackAttachmentView struct {
+	ID          string `json:"id"`
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type"`
+	SizeBytes   int64  `json:"size_bytes"`
+	URL         string `json:"url,omitempty"`
+	CreatedAt   string `json:"created_at"`
 }
 
 type ExperienceFeedbackEventView struct {
@@ -42,6 +55,46 @@ type ExperienceFeedbackTypeView struct {
 	TypeKey  string `json:"type_key"`
 	Label    string `json:"label"`
 	IDPrefix string `json:"id_prefix"`
+}
+
+type ExperienceFeedbackSceneView struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Group string `json:"group"`
+}
+
+// experienceFeedbackScenes mirrors the scene keys the web feedback dialog
+// offers (packages/views/experience-feedback/feedback-scene-catalog.ts) so a
+// CLI caller can pick a valid scene_key. Labels are the zh-CN names.
+var experienceFeedbackScenes = []ExperienceFeedbackSceneView{
+	{Key: "work.inbox", Label: "收件箱", Group: "工作"},
+	{Key: "work.my_issues", Label: "我的任务", Group: "工作"},
+	{Key: "work.views", Label: "视图", Group: "工作"},
+	{Key: "work.projects", Label: "项目", Group: "工作"},
+	{Key: "boards.overview", Label: "总览", Group: "协作看板"},
+	{Key: "boards.overview.agents", Label: "智能体", Group: "协作看板"},
+	{Key: "boards.overview.squads", Label: "小队", Group: "协作看板"},
+	{Key: "boards.overview.tasks", Label: "任务", Group: "协作看板"},
+	{Key: "boards.overview.usage", Label: "用量", Group: "协作看板"},
+	{Key: "boards.overview.workload", Label: "负载", Group: "协作看板"},
+	{Key: "boards.overview.missions", Label: "任务视图", Group: "协作看板"},
+	{Key: "boards.collab.task", Label: "任务看板", Group: "协作看板"},
+	{Key: "boards.collab.pipeline", Label: "流水线看板", Group: "协作看板"},
+	{Key: "boards.collab.ops", Label: "运维看板", Group: "协作看板"},
+	{Key: "boards.collab.delivery", Label: "项目交付看板", Group: "协作看板"},
+	{Key: "boards.collab.workbench", Label: "个人工作台", Group: "协作看板"},
+	{Key: "team.agents", Label: "智能体", Group: "团队"},
+	{Key: "team.squads", Label: "小队", Group: "团队"},
+	{Key: "team.skills", Label: "技能", Group: "团队"},
+	{Key: "team.runtimes", Label: "运行时", Group: "团队"},
+	{Key: "team.usage", Label: "用量", Group: "团队"},
+	{Key: "docs.hub", Label: "文档", Group: "体验反馈与其它"},
+	{Key: "chat.hub", Label: "对话", Group: "体验反馈与其它"},
+	{Key: "repositories.hub", Label: "代码仓库", Group: "体验反馈与其它"},
+	{Key: "servers.hub", Label: "服务器", Group: "体验反馈与其它"},
+	{Key: "autopilots.hub", Label: "自动驾驶", Group: "体验反馈与其它"},
+	{Key: "settings.hub", Label: "设置", Group: "体验反馈与其它"},
+	{Key: "feedback.hub", Label: "反馈列表", Group: "体验反馈与其它"},
 }
 
 type ExperienceFeedbackTransitionRequest struct {
@@ -99,7 +152,17 @@ func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
+	detail, ok := h.experienceFeedbackDetailResponse(w, r, member, viewerUserID, row)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
 
+// experienceFeedbackDetailResponse builds the detail view: the list item plus
+// body, event timeline, who submitted it and its attachments.
+func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *http.Request, member db.Member, viewerUserID string, row db.ExperienceFeedback) (ExperienceFeedbackDetailResponse, bool) {
+	wsUUID := row.WorkspaceID
 	item := h.enrichExperienceFeedbackItem(r, member, viewerUserID, row)
 	h.hydrateExperienceFeedbackNames(r, &item)
 
@@ -109,7 +172,7 @@ func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Req
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load feedback")
-		return
+		return ExperienceFeedbackDetailResponse{}, false
 	}
 	eventViews := make([]ExperienceFeedbackEventView, 0, len(events))
 	for _, ev := range events {
@@ -130,11 +193,46 @@ func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Req
 		eventViews = append(eventViews, view)
 	}
 
-	writeJSON(w, http.StatusOK, ExperienceFeedbackDetailResponse{
+	detail := ExperienceFeedbackDetailResponse{
 		ExperienceFeedbackListItem: item,
 		Body:                       row.Body,
 		Events:                     eventViews,
+		Attachments:                []ExperienceFeedbackAttachmentView{},
+	}
+	if row.SubmittedByType.Valid && row.SubmittedByID.Valid {
+		submittedBy := &ExperienceFeedbackHandlerView{
+			Type: row.SubmittedByType.String,
+			ID:   uuidToString(row.SubmittedByID),
+		}
+		submittedBy.Name = h.fillExperienceFeedbackActorName(r, submittedBy.Type, parseUUID(submittedBy.ID))
+		detail.SubmittedBy = submittedBy
+	}
+	attachments, err := h.Queries.ListFeedbackAttachments(r.Context(), db.ListFeedbackAttachmentsParams{
+		WorkspaceID: wsUUID,
+		FeedbackID:  row.ID,
 	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load feedback")
+		return ExperienceFeedbackDetailResponse{}, false
+	}
+	for _, a := range attachments {
+		detail.Attachments = append(detail.Attachments, experienceFeedbackAttachmentView(a))
+	}
+	return detail, true
+}
+
+func experienceFeedbackAttachmentView(a db.Attachment) ExperienceFeedbackAttachmentView {
+	// The stored URL may be a private storage path (LocalStorage writes
+	// /uploads/...). Serve the authenticated download route instead so the web
+	// link works with the member session and re-signs on every hit.
+	return ExperienceFeedbackAttachmentView{
+		ID:          uuidToString(a.ID),
+		Filename:    a.Filename,
+		ContentType: a.ContentType,
+		SizeBytes:   a.SizeBytes,
+		URL:         util.AttachmentDownloadPath(uuidToString(a.ID)),
+		CreatedAt:   timestampToString(a.CreatedAt),
+	}
 }
 
 func (h *Handler) GetExperienceFeedbackTypes(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +248,7 @@ func (h *Handler) GetExperienceFeedbackTypes(w http.ResponseWriter, r *http.Requ
 		{TypeKey: "optimization", Label: "优化单", IDPrefix: "VERT-IMPROVE"},
 		{TypeKey: "requirement", Label: "需求单", IDPrefix: "VERT-FEAT"},
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"types": types})
+	writeJSON(w, http.StatusOK, map[string]any{"types": types, "scenes": experienceFeedbackScenes})
 }
 
 func (h *Handler) ListExperienceFeedbackComments(w http.ResponseWriter, r *http.Request) {
@@ -209,7 +307,10 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 	if _, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found"); !ok {
 		return
 	}
-	userID, ok := requireUserID(w, r)
+	if _, ok := requireUserID(w, r); !ok {
+		return
+	}
+	actor, ok := h.resolveFeedbackActor(w, r, workspaceID)
 	if !ok {
 		return
 	}
@@ -232,7 +333,8 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 		WorkspaceID: wsUUID,
 		FeedbackID:  row.ID,
 		ParentID:    pgtype.UUID{},
-		AuthorID:    parseUUID(userID),
+		AuthorType:  actor.Type,
+		AuthorID:    parseUUID(actor.ID),
 		Content:     req.Content,
 	})
 	if err != nil {
@@ -241,12 +343,12 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 	}
 	view := ExperienceFeedbackCommentView{
 		ID:         uuidToString(created.ID),
-		AuthorType: "member",
-		AuthorID:   userID,
+		AuthorType: actor.Type,
+		AuthorID:   actor.ID,
 		Content:    created.Content,
 		CreatedAt:  timestampToString(created.CreatedAt),
 	}
-	view.AuthorName = h.fillExperienceFeedbackActorName(r, "member", parseUUID(userID))
+	view.AuthorName = h.fillExperienceFeedbackActorName(r, actor.Type, parseUUID(actor.ID))
 	writeJSON(w, http.StatusCreated, view)
 }
 
@@ -264,6 +366,10 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		return
 	}
 	viewerUserID, ok := requireUserID(w, r)
+	if !ok {
+		return
+	}
+	actor, ok := h.resolveFeedbackActor(w, r, workspaceID)
 	if !ok {
 		return
 	}
@@ -384,24 +490,14 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		}
 		updated = u
 	case "link_issue":
-		// Linking (or re-linking / unlinking, with an empty issue_id) is open
-		// in any status, like assigning a handler: members bind the task from
-		// the list's 关联任务号 cell directly.
+		// An explicit empty issue ID clears the link, including on closed feedback.
 		linkedIssueID := pgtype.UUID{}
-		if strings.TrimSpace(req.IssueID) != "" {
-			issueUUID, err := util.ParseUUID(req.IssueID)
-			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid issue_id")
+		if req.IssueID != "" {
+			issue, ok := h.loadIssueForUserInWorkspace(w, r, req.IssueID, workspaceID)
+			if !ok {
 				return
 			}
-			if _, err := h.Queries.GetIssueInWorkspace(r.Context(), db.GetIssueInWorkspaceParams{
-				ID:          issueUUID,
-				WorkspaceID: wsUUID,
-			}); err != nil {
-				writeError(w, http.StatusBadRequest, "issue not found")
-				return
-			}
-			linkedIssueID = issueUUID
+			linkedIssueID = issue.ID
 		}
 		u, err := qtx.UpdateExperienceFeedbackLinkedIssue(r.Context(), db.UpdateExperienceFeedbackLinkedIssueParams{
 			WorkspaceID:   wsUUID,
@@ -470,8 +566,8 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		WorkspaceID: wsUUID,
 		FeedbackID:  row.ID,
 		Kind:        eventKind,
-		ActorType:   "member",
-		ActorID:     parseUUID(viewerUserID),
+		ActorType:   actor.Type,
+		ActorID:     parseUUID(actor.ID),
 		FromStatus:  pgtype.Text{String: fromStatus, Valid: statusEvent},
 		ToStatus:    pgtype.Text{String: updated.Status, Valid: statusEvent},
 		Payload:     payloadBytes,
@@ -628,6 +724,10 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
+	actor, ok := h.resolveFeedbackActor(w, r, workspaceID)
+	if !ok {
+		return
+	}
 	ref := chi.URLParam(r, "ref")
 	row, ok := h.loadExperienceFeedbackForMember(w, r, wsUUID, ref)
 	if !ok {
@@ -671,8 +771,8 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 		WorkspaceID: wsUUID,
 		FeedbackID:  row.ID,
 		Kind:        "system",
-		ActorType:   "member",
-		ActorID:     parseUUID(viewerUserID),
+		ActorType:   actor.Type,
+		ActorID:     parseUUID(actor.ID),
 		Payload:     []byte(`{"action":"updated"}`),
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update feedback")
@@ -731,6 +831,20 @@ func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
 		return
 	}
+	if err := qtx.DeleteFeedbackAttachments(r.Context(), db.DeleteFeedbackAttachmentsParams{
+		WorkspaceID: wsUUID,
+		FeedbackID:  row.ID,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
+		return
+	}
+	if err := qtx.DeleteExperienceFeedbackIdempotencyByFeedback(r.Context(), db.DeleteExperienceFeedbackIdempotencyByFeedbackParams{
+		WorkspaceID: wsUUID,
+		FeedbackID:  row.ID,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
+		return
+	}
 	if err := qtx.DeleteExperienceFeedback(r.Context(), db.DeleteExperienceFeedbackParams{
 		WorkspaceID: wsUUID,
 		ID:          row.ID,
@@ -743,4 +857,85 @@ func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type addExperienceFeedbackAttachmentRequest struct {
+	AttachmentID string `json:"attachment_id"`
+}
+
+// AddExperienceFeedbackAttachment binds an already uploaded attachment to a
+// feedback. The upload itself goes through POST /api/upload-file, which only
+// creates an unbound row; binding here is what ties it to the feedback.
+func (h *Handler) AddExperienceFeedbackAttachment(w http.ResponseWriter, r *http.Request) {
+	if !h.requireExperienceFeedbackV1(w, r) {
+		return
+	}
+	workspaceID := chi.URLParam(r, "id")
+	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace_id")
+	if !ok {
+		return
+	}
+	if _, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found"); !ok {
+		return
+	}
+	actor, ok := h.resolveFeedbackActor(w, r, workspaceID)
+	if !ok {
+		return
+	}
+	ref := chi.URLParam(r, "ref")
+	row, ok := h.loadExperienceFeedbackForMember(w, r, wsUUID, ref)
+	if !ok {
+		return
+	}
+	var req addExperienceFeedbackAttachmentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	attachmentID, ok := parseAttachmentID(req.AttachmentID)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid attachment_id")
+		return
+	}
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to attach file")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := h.Queries.WithTx(tx)
+	bound, err := qtx.BindAttachmentToFeedback(r.Context(), db.BindAttachmentToFeedbackParams{
+		UploaderType: actor.Type, UploaderID: parseUUID(actor.ID),
+		ID:          attachmentID,
+		WorkspaceID: wsUUID,
+		FeedbackID:  row.ID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusBadRequest, "attachment not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to attach file")
+		return
+	}
+	payload, _ := json.Marshal(map[string]string{
+		"action":        "attachment_added",
+		"attachment_id": req.AttachmentID,
+	})
+	if _, err := qtx.CreateExperienceFeedbackEvent(r.Context(), db.CreateExperienceFeedbackEventParams{
+		WorkspaceID: wsUUID,
+		FeedbackID:  row.ID,
+		Kind:        "system",
+		ActorType:   actor.Type,
+		ActorID:     parseUUID(actor.ID),
+		Payload:     payload,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to attach file")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to attach file")
+		return
+	}
+	writeJSON(w, http.StatusCreated, experienceFeedbackAttachmentView(bound))
 }

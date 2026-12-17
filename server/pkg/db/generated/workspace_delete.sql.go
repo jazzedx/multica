@@ -861,6 +861,9 @@ deleted_experience_feedback_rows AS (
 deleted_experience_feedback_counters AS (
     DELETE FROM experience_feedback_counter WHERE experience_feedback_counter.workspace_id = $1
 ),
+deleted_experience_feedback_idempotency AS (
+    DELETE FROM experience_feedback_idempotency WHERE experience_feedback_idempotency.workspace_id = $1
+),
 deleted_delivery_packages AS (
     -- The delivery board's extension table has no foreign key to project
     -- (project delete cleans it up in the handler), so teardown removes it

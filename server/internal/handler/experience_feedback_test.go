@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -762,6 +763,14 @@ func TestExperienceFeedbackLinkIssueInAnyStatus(t *testing.T) {
 			t.Fatalf("status = %q, want %q", relinked.Status, state)
 		}
 	}
+
+	// The readable identifier and UUID both resolve within the route workspace.
+	var byKey ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, link(strings.ToLower(linked.LinkedIssue.Identifier))).Want(http.StatusOK).JSON(&byKey)
+	if byKey.LinkedIssue == nil || byKey.LinkedIssue.ID != issueA || byKey.Status != "closed" {
+		t.Fatalf("link by identifier: %+v", byKey)
+	}
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, link("UNKNOWN-99999999")).Want(http.StatusNotFound)
 
 	// An empty issue_id clears the link.
 	var cleared ExperienceFeedbackListItem

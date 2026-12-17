@@ -18,10 +18,12 @@ import {
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { IconButton } from "@multica/ui/components/common/icon-button";
-import { Pencil, X } from "@multica/ui/icons";
+import { Paperclip, Pencil, X } from "@multica/ui/icons";
 import { toast } from "sonner";
+import { useT } from "../i18n";
 import { ReadonlyContent } from "../editor";
 import { RelativeTime } from "../common/relative-time";
+import { formatBytes } from "../common/format-bytes";
 import { FeedbackTypeTag } from "./feedback-type-tag";
 import { FeedbackStatusBadge } from "./feedback-status-badge";
 import { FeedbackWorkflowDiagram } from "./feedback-workflow-diagram";
@@ -57,6 +59,7 @@ export function FeedbackDetailSheet({
   initialEditing?: boolean;
   onClose: () => void;
 }) {
+  const { t: tLayout } = useT("layout");
   const queryClient = useQueryClient();
   const open = !!refId;
   const detailQuery = useQuery({
@@ -340,6 +343,32 @@ export function FeedbackDetailSheet({
                     ) : (
                       <p className="text-caption text-muted-foreground">暂无详细说明</p>
                     )}
+
+                    {detail.attachments.length > 0 ? (
+                      <div className="mt-4 border-t border-border pt-3">
+                        <h3 className={SECTION_TITLE}>{tLayout(($) => $.tab.attachment)}</h3>
+                        <ul className="flex flex-col gap-1.5">
+                          {detail.attachments.map((attachment) => (
+                            <li key={attachment.id}>
+                              <a
+                                href={attachment.url || undefined}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex max-w-full items-center gap-1.5 text-caption text-info hover:underline"
+                              >
+                                <Paperclip className="size-3.5 shrink-0" />
+                                <span className="truncate">{attachment.filename}</span>
+                                {attachment.size_bytes > 0 ? (
+                                  <span className="shrink-0 text-faint-foreground">
+                                    {formatBytes(attachment.size_bytes)}
+                                  </span>
+                                ) : null}
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
 
                     {showOps ? (
                       <div className="mt-5 border-t border-border pt-3">

@@ -86,14 +86,27 @@ export const ExperienceFeedbackEventSchema = z.object({
   created_at: z.string(),
 });
 
+export const ExperienceFeedbackAttachmentSchema = z.object({
+  id: z.string(),
+  filename: z.string(),
+  content_type: z.string().catch(""),
+  size_bytes: z.number().catch(0),
+  url: z.string().catch(""),
+  created_at: z.string().catch(""),
+});
+
+export type ExperienceFeedbackAttachment = z.infer<typeof ExperienceFeedbackAttachmentSchema>;
+
 export const ExperienceFeedbackDetailSchema = ExperienceFeedbackListItemSchema.extend({
   body: z.string().catch(""),
   events: z.array(z.unknown()).catch([]),
+  attachments: z.array(z.unknown()).catch([]),
 });
 
 export type ExperienceFeedbackDetail = ExperienceFeedbackListItem & {
   body: string;
   events: Array<z.infer<typeof ExperienceFeedbackEventSchema>>;
+  attachments: ExperienceFeedbackAttachment[];
 };
 
 export const ExperienceFeedbackCommentSchema = z.object({

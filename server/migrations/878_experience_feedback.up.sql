@@ -24,11 +24,9 @@ CREATE TABLE experience_feedback (
     CHECK (
         (handler_type IS NULL AND handler_id IS NULL)
         OR (handler_type IS NOT NULL AND handler_id IS NOT NULL)
-    )
+    ),
+    CONSTRAINT uq_experience_feedback_workspace_type_number UNIQUE (workspace_id, type_key, number)
 );
-
-CREATE UNIQUE INDEX uq_experience_feedback_workspace_type_number
-    ON experience_feedback (workspace_id, type_key, number);
 
 CREATE TABLE experience_feedback_counter (
     workspace_id UUID NOT NULL,

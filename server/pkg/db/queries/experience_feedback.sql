@@ -7,9 +7,10 @@ RETURNING counter;
 
 -- name: CreateExperienceFeedback :one
 INSERT INTO experience_feedback (
-    workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id
+    workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id,
+    submitted_by_type, submitted_by_id
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, 'pending', $7
+    $1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9
 )
 RETURNING *;
 
@@ -60,13 +61,18 @@ SELECT *
 FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
+  AND (sqlc.narg(scene_key)::text IS NULL OR scene_key = sqlc.narg(scene_key))
   AND (sqlc.narg(reporter_user_id)::uuid IS NULL OR reporter_user_id = sqlc.narg(reporter_user_id))
   AND (sqlc.narg(handler_id)::uuid IS NULL OR (handler_id = sqlc.narg(handler_id) AND handler_type = 'member'))
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
     OR status = ANY (sqlc.narg(status_in)::text[])
   )
-  AND (sqlc.narg(title_ilike)::text IS NULL OR title ILIKE sqlc.narg(title_ilike))
+  AND (
+    sqlc.narg(search_query)::text IS NULL
+    OR (sqlc.arg(search_in)::text IN ('title', 'all') AND title ILIKE sqlc.narg(search_query))
+    OR (sqlc.arg(search_in)::text IN ('body', 'all') AND body ILIKE sqlc.narg(search_query))
+  )
 ORDER BY
   CASE WHEN sqlc.arg(sort_field)::text = 'display_id' AND sqlc.arg(sort_dir)::text = 'asc'
     THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END ASC NULLS LAST,
@@ -95,13 +101,18 @@ SELECT *
 FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
+  AND (sqlc.narg(scene_key)::text IS NULL OR scene_key = sqlc.narg(scene_key))
   AND (sqlc.narg(reporter_user_id)::uuid IS NULL OR reporter_user_id = sqlc.narg(reporter_user_id))
   AND (sqlc.narg(handler_id)::uuid IS NULL OR (handler_id = sqlc.narg(handler_id) AND handler_type = 'member'))
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
     OR status = ANY (sqlc.narg(status_in)::text[])
   )
-  AND (sqlc.narg(title_ilike)::text IS NULL OR title ILIKE sqlc.narg(title_ilike))
+  AND (
+    sqlc.narg(search_query)::text IS NULL
+    OR (sqlc.arg(search_in)::text IN ('title', 'all') AND title ILIKE sqlc.narg(search_query))
+    OR (sqlc.arg(search_in)::text IN ('body', 'all') AND body ILIKE sqlc.narg(search_query))
+  )
 ORDER BY
   CASE status
     WHEN 'pending' THEN 1
@@ -120,13 +131,18 @@ SELECT count(*)::bigint
 FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
+  AND (sqlc.narg(scene_key)::text IS NULL OR scene_key = sqlc.narg(scene_key))
   AND (sqlc.narg(reporter_user_id)::uuid IS NULL OR reporter_user_id = sqlc.narg(reporter_user_id))
   AND (sqlc.narg(handler_id)::uuid IS NULL OR (handler_id = sqlc.narg(handler_id) AND handler_type = 'member'))
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
     OR status = ANY (sqlc.narg(status_in)::text[])
   )
-  AND (sqlc.narg(title_ilike)::text IS NULL OR title ILIKE sqlc.narg(title_ilike));
+  AND (
+    sqlc.narg(search_query)::text IS NULL
+    OR (sqlc.arg(search_in)::text IN ('title', 'all') AND title ILIKE sqlc.narg(search_query))
+    OR (sqlc.arg(search_in)::text IN ('body', 'all') AND body ILIKE sqlc.narg(search_query))
+  );
 
 -- name: CountExperienceFeedbackByStatus :one
 SELECT count(*)::bigint
@@ -158,7 +174,7 @@ ORDER BY created_at ASC;
 INSERT INTO experience_feedback_comment (
     workspace_id, feedback_id, parent_id, author_type, author_id, content
 ) VALUES (
-    $1, $2, $3, 'member', $4, $5
+    $1, $2, $3, $4, $5, $6
 )
 RETURNING *;
 
@@ -202,4 +218,28 @@ WHERE workspace_id = $1 AND feedback_id = $2;
 
 -- name: DeleteExperienceFeedbackEventsByFeedback :exec
 DELETE FROM experience_feedback_event
+WHERE workspace_id = $1 AND feedback_id = $2;
+
+
+-- name: CreateExperienceFeedbackIdempotency :one
+INSERT INTO experience_feedback_idempotency (
+    workspace_id, idempotency_key, request_hash
+) VALUES (
+    $1, $2, $3
+)
+ON CONFLICT (workspace_id, idempotency_key) DO NOTHING
+RETURNING *;
+
+-- name: GetExperienceFeedbackIdempotency :one
+SELECT *
+FROM experience_feedback_idempotency
+WHERE workspace_id = $1 AND idempotency_key = $2;
+
+-- name: SetExperienceFeedbackIdempotencyFeedback :exec
+UPDATE experience_feedback_idempotency
+SET feedback_id = $3
+WHERE workspace_id = $1 AND idempotency_key = $2;
+
+-- name: DeleteExperienceFeedbackIdempotencyByFeedback :exec
+DELETE FROM experience_feedback_idempotency
 WHERE workspace_id = $1 AND feedback_id = $2;
