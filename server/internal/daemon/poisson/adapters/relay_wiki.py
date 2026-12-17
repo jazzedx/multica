@@ -37,33 +37,35 @@ def _enum(values):
 
 
 def tools(basic):
-    if extension() is None:
-        return basic
-    for tool in basic:
-        name = tool['name']
-        fields = tool['inputSchema']['properties']
-        if name == 'wiki_read_page':
-            fields['native'] = {**BOOL, 'description': 'Read native blocks and snapshot for native operations and uploads.'}
-        if name in {'wiki_edit_page', 'wiki_preview_edit'}:
-            fields['base_revision'] = REVISION
-            fields['operations'] = {'type': 'array', 'maxItems': 64, 'items': {'type': 'object'},
-                                    'description': 'Simple edits or native op objects from wiki_tool_info. Use native=true when reading before a native edit.'}
-        if name == 'wiki_operation_status':
-            fields['team'] = query_tools._TEAM
-            tool['description'] = 'Check a create, edit, upload, resume or move by request_id. Use after an interrupted write.'
+    if extension() is not None:
+        for tool in basic:
+            name = tool['name']
+            fields = tool['inputSchema']['properties']
+            if name == 'wiki_read_page':
+                fields['native'] = {**BOOL, 'description': 'Read native blocks and snapshot for native operations and uploads.'}
+            if name in {'wiki_edit_page', 'wiki_preview_edit'}:
+                fields['base_revision'] = REVISION
+                fields['operations'] = {'type': 'array', 'maxItems': 64, 'items': {'type': 'object'},
+                                        'description': 'Simple edits or native op objects from wiki_tool_info. Use native=true when reading before a native edit.'}
+            if name == 'wiki_operation_status':
+                fields['team'] = query_tools._TEAM
+                tool['description'] = 'Check a create, edit, upload, resume or move by request_id. Use after an interrupted write.'
+    native = extension() is not None
+    revision = NATIVE_REV if native else {'type': 'string', 'pattern': '^[0-9a-f]{64}$'}
+    upload_fields = {**UPLOAD_FIELDS, 'base_revision': revision}
     specs = [
         ('wiki_read_page_tree', 'Read ordered children and tree_revision using the caller’s web session.',
          {'space_id': ID, 'parent_page_id': ID, 'recursive': BOOL}, ['space_id'], True),
         ('wiki_move_page', 'Move a page within its space using tree_revision. Empty parent_page_id selects the root.',
-         {'page_id': ID, 'request_id': ID, 'tree_revision': NATIVE_REV, 'parent_page_id': {**ID, 'minLength': 0, 'pattern': '^[A-Za-z0-9_-]*$'},
+         {'page_id': ID, 'request_id': ID, 'tree_revision': revision, 'parent_page_id': {**ID, 'minLength': 0, 'pattern': '^[A-Za-z0-9_-]*$'},
           'position': _enum(['first', 'last', 'before', 'after']), 'reference_page_id': ID},
          ['page_id', 'request_id', 'tree_revision'], False),
-        ('wiki_upload_file', 'Upload caller-provided bytes (512 KiB maximum). Body changes require a native base_revision.',
-         {**UPLOAD_FIELDS, 'page_id': ID, 'request_id': ID, 'filename': {'type': 'string', 'minLength': 1, 'maxLength': 180},
+        ('wiki_upload_file', 'Upload caller-provided bytes (512 KiB maximum). Body changes require a base_revision.',
+         {**upload_fields, 'page_id': ID, 'request_id': ID, 'filename': {'type': 'string', 'minLength': 1, 'maxLength': 180},
           'content_base64': {'type': 'string', 'maxLength': ENCODED_LIMIT}, 'kind': _enum(['image', 'audio', 'video', 'attachment']),
           'placement': _enum([*PLACEMENTS, 'attachment_only'])}, ['page_id', 'request_id', 'filename', 'content_base64', 'kind'], False),
-        ('wiki_resume_upload', 'Reuse a confirmed upload on its original page using a new request_id and native base_revision.',
-         {**UPLOAD_FIELDS, 'source_request_id': ID, 'request_id': ID, 'placement': _enum(PLACEMENTS)},
+        ('wiki_resume_upload', 'Reuse a confirmed upload on its original page using a new request_id and base_revision.',
+         {**upload_fields, 'source_request_id': ID, 'request_id': ID, 'placement': _enum(PLACEMENTS)},
          ['source_request_id', 'request_id', 'base_revision'], False),
     ]
     return basic + [query_tools._tool(name, desc, {**fields, 'team': query_tools._TEAM}, required, read_only=read_only)
@@ -105,14 +107,31 @@ def upload_bytes(args):
     return data
 
 
+def _builtin(name, args, username, secret, pat=None):
+    try:
+        return ones_wiki.call(name, args, username, secret, pat)
+    except ones_wiki.WikiError as exc:
+        raise query_tools.ToolExecutionError(str(exc)) from None
+    except ValueError as exc:
+        raise query_tools.ToolInputError(str(exc)) from None
+
+
 def call(tool, args, username, secret, pat=None):
     name = tool['name']
     if pat:
         # A personal access token cannot open the web session the native
         # extension needs, so every tool stays on the openapi path.
+        if name in NEW_TOOLS:
+            _validate(tool, args)
+            if name != 'wiki_read_page_tree':
+                raise query_tools.ToolInputError('A personal access token can read and sync the wiki only. Use a domain account to edit pages.')
+            return _builtin(name, args, '', '', pat)
         return query_tools.call_tool(name, args, '', '', pat)
     native = extension()
     if native is None:
+        _validate(tool, args)
+        if name in NEW_TOOLS:
+            return _builtin(name, args, username, secret)
         return query_tools.call_tool(name, args, username, secret)
     _validate(tool, args)
     if name == 'wiki_tool_info':

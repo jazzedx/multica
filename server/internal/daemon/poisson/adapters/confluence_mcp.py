@@ -4,6 +4,9 @@ The company wiki is Confluence Data Center, which accepts the domain account
 over Basic authentication; mcp-atlassian takes that password in
 CONFLUENCE_API_TOKEN. uvx must be installed on the relay station.
 """
+import base64
+import binascii
+import json
 import shutil
 import tempfile
 
@@ -17,6 +20,8 @@ URL = 'https://' + HOST
 # argument is removed and only the base64 form of a single upload is offered.
 STATION_FILE_TOOLS = frozenset({'confluence_upload_attachment', 'confluence_upload_attachments'})
 BASE64_UPLOAD = 'confluence_upload_attachment'
+MULTI_UPLOAD = 'confluence_upload_attachments'
+UPLOAD_LIMIT = 10 * 1024 * 1024
 
 
 def available():
@@ -61,6 +66,28 @@ def _upload_schema(tool):
             'inputSchema': {**schema, 'properties': properties, 'required': required}}
 
 
+def _multi_upload_schema(tool):
+    """Replace the station-path list with base64 files for a bulk upload."""
+    schema = tool.get('inputSchema') if isinstance(tool.get('inputSchema'), dict) else {}
+    fields = schema.get('properties') if isinstance(schema.get('properties'), dict) else {}
+    if 'file_paths' not in fields:
+        return None
+    properties = {name: value for name, value in fields.items() if name != 'file_paths'}
+    properties['files'] = {
+        'type': 'array', 'minItems': 1,
+        'description': 'Files to upload; each needs a plain filename and base64-encoded content.',
+        'items': {'type': 'object', 'additionalProperties': False,
+                  'properties': {'filename': {'type': 'string', 'minLength': 1, 'maxLength': 255},
+                                 'content_base64': {'type': 'string', 'minLength': 1}},
+                  'required': ['filename', 'content_base64']},
+    }
+    required = [name for name in schema.get('required') or [] if name != 'file_paths'] + ['files']
+    description = ('Upload multiple attachments to Confluence content in a single operation. '
+                   'Provide files as base64 content with filenames; new versions are created when a name already exists.')
+    return {**tool, 'description': description,
+            'inputSchema': {**schema, 'properties': properties, 'required': required}}
+
+
 def tools(username, password):
     session = _session(username, password)
     try:
@@ -78,6 +105,10 @@ def tools(username, password):
                 if (sanitized := _upload_schema(tool)) is not None:
                     listed.append(sanitized)
                 continue
+            if tool.get('name') == MULTI_UPLOAD:
+                if (sanitized := _multi_upload_schema(tool)) is not None:
+                    listed.append(sanitized)
+                continue
             if tool.get('name') in STATION_FILE_TOOLS:
                 continue
             listed.append(tool)
@@ -86,9 +117,76 @@ def tools(username, password):
         _close(session)
 
 
+def _upload_files(arguments):
+    arguments = arguments if isinstance(arguments, dict) else {}
+    if 'file_paths' in arguments:
+        return None, 'Uploading files from the relay station is not available; send files with filename and content_base64.'
+    content_id = arguments.get('content_id')
+    files = arguments.get('files')
+    if type(content_id) is not str or not content_id.strip():
+        return None, 'Provide content_id.'
+    if type(files) is not list or not files or len(files) > 20:
+        return None, 'Provide one to twenty files.'
+    items = []
+    for entry in files:
+        if (type(entry) is not dict or set(entry) - {'filename', 'content_base64'}
+                or type(entry.get('filename')) is not str or not entry['filename'].strip()
+                or type(entry.get('content_base64')) is not str or not entry['content_base64']):
+            return None, 'Each file needs filename and content_base64.'
+        filename = entry['filename']
+        if filename in ('.', '..') or any(char in filename for char in '/\\:\0') or not filename.isprintable():
+            return None, 'Each filename must be a plain display name without path components.'
+        try:
+            raw = base64.b64decode(entry['content_base64'], validate=True)
+        except (ValueError, binascii.Error):
+            return None, 'Invalid base64 upload content.'
+        if not raw or len(raw) > UPLOAD_LIMIT:
+            return None, 'Each uploaded file must be between 1 byte and 10 MiB.'
+        items.append({'filename': filename, 'content_base64': entry['content_base64']})
+    return {'content_id': content_id, 'files': items,
+            'comment': arguments.get('comment'), 'minor_edit': arguments.get('minor_edit')}, None
+
+
+def _multi_upload(session, arguments):
+    upload, problem = _upload_files(arguments)
+    if problem:
+        return {'error': {'code': -32602, 'message': problem}}
+    results = []
+    failed = []
+    for item in upload['files']:
+        params = {'content_id': upload['content_id'], 'filename': item['filename'],
+                  'content_base64': item['content_base64']}
+        if upload['comment'] is not None:
+            params['comment'] = upload['comment']
+        if upload['minor_edit'] is not None:
+            params['minor_edit'] = upload['minor_edit']
+        reply = session.request('tools/call', {'name': BASE64_UPLOAD, 'arguments': params})
+        result = reply.get('result') if isinstance(reply, dict) else None
+        if not isinstance(result, dict) or result.get('isError'):
+            failed.append({'filename': item['filename'], 'error': 'Upload failed.'})
+            continue
+        text = ''
+        for part in result.get('content') or []:
+            if isinstance(part, dict) and type(part.get('text')) is str:
+                text += part['text']
+        results.append({'filename': item['filename'], 'result': text})
+    payload = {'content_id': upload['content_id'], 'total': len(upload['files']),
+               'uploaded': results, 'failed': failed}
+    return {'result': {'content': [{'type': 'text', 'text': json.dumps(payload, ensure_ascii=False)}]}}
+
+
 def call(name, arguments, username, password):
-    if name in STATION_FILE_TOOLS - {BASE64_UPLOAD}:
+    if name in STATION_FILE_TOOLS - {BASE64_UPLOAD, MULTI_UPLOAD}:
         return {'error': {'code': -32602, 'message': 'Uploading files from the relay station is not available.'}}
+    if name == MULTI_UPLOAD:
+        upload, problem = _upload_files(arguments)
+        if problem:
+            return {'error': {'code': -32602, 'message': problem}}
+        session = _session(username, password)
+        try:
+            return _multi_upload(session, arguments)
+        finally:
+            _close(session)
     if name == BASE64_UPLOAD:
         arguments = {key: value for key, value in (arguments or {}).items() if value is not None}
         if 'file_path' in arguments:
