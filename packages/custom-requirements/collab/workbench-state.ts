@@ -1,4 +1,5 @@
 import { gateOf, gatesLocking, isStepUnlocked, setStepHandler, stepOf } from "./config";
+import { foldedStepOrdinal } from "./projection";
 import { dispatchKey, stepEntryCommand } from "./dispatch";
 import { isPrdStep, scopeArtifactInstruction } from "./scope";
 import type { AdapterDispatchResult } from "../dispatch/adapter";
@@ -149,7 +150,8 @@ export function chainLabel(config: FlowConfig, id: string): string {
   const gate = gateOf(config, id);
   const step = stepOf(config, id) ?? (gate ? stepOf(config, gate.afterStep) : undefined);
   if (!step) return id;
-  const station = `${CIRCLED[step.order - 1] ?? `${step.order}.`} ${step.title}`;
+  const order = foldedStepOrdinal(config, step.id) ?? step.order;
+  const station = `${CIRCLED[order - 1] ?? `${order}.`} ${step.title}`;
   return gate ? `${station}${COLLAB_COPY.dot}${gate.title}` : station;
 }
 

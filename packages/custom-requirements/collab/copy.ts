@@ -24,8 +24,6 @@ export const COLLAB_COPY = {
     stepWaiting: "等待验收确认",
     stepLabel: (order: number, title: string) => `第 ${order} 步，${title}`,
     analysisGroupTitle: "需求分析",
-    analysisGroupLabel: (from: number, to: number, title: string) =>
-      `第 ${from}–${to} 步，${title}`,
   },
   network: {
     title: "协作关系",

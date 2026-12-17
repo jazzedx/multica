@@ -152,18 +152,13 @@ export function StepChain({
                 : COLLAB_COPY.chain.stepWaiting
               : meta.label;
           const first = members[0]!;
-          const last = members[members.length - 1]!;
           return (
             <li key={`group:${group.key}`} className="flex min-w-[150px] flex-1 shrink-0">
               <button
                 type="button"
                 aria-current={current ? "step" : undefined}
                 aria-pressed={selected}
-                aria-label={COLLAB_COPY.chain.analysisGroupLabel(
-                  first.index,
-                  last.index,
-                  COLLAB_COPY.chain.analysisGroupTitle,
-                )}
+                aria-label={COLLAB_COPY.chain.stepLabel(first.index, COLLAB_COPY.chain.analysisGroupTitle)}
                 onClick={() => onSelect(focus.stepId)}
                 className={chainCardClass({ dim, status, current, selected })}
               >

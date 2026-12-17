@@ -122,11 +122,34 @@ export interface StationCard {
   gateReady: boolean;
   /** The station's folded status: gate approval completes the station. */
   status: StepRunStatus;
-  /** Shown in the shared analysis workspace; adjacent ones fold into one chain card. */
+  /** True when the station is analysis, and thus folds into the shared analysis card. */
   analysis: boolean;
 }
 
+/**
+ * The ordinal each step is shown under in the folded chain: adjacent analysis
+ * stations fold into one card and share its ordinal, so the visible cards run
+ * 1..N without gaps while the workflow's own `order` stays untouched for guards.
+ */
+export function foldedStepOrdinals(config: FlowConfig): Map<string, number> {
+  const ordinals = new Map<string, number>();
+  let ordinal = 0;
+  let previousAnalysis = false;
+  for (const step of stepsInOrder(config)) {
+    const analysis = isAnalysisStep(step);
+    if (!analysis || !previousAnalysis) ordinal += 1;
+    ordinals.set(step.id, ordinal);
+    previousAnalysis = analysis;
+  }
+  return ordinals;
+}
+
+export function foldedStepOrdinal(config: FlowConfig, stepId: string): number | null {
+  return foldedStepOrdinals(config).get(stepId) ?? null;
+}
+
 export function stationCards(config: FlowConfig, graph: CollabGraph): StationCard[] {
+  const ordinals = foldedStepOrdinals(config);
   return stepsInOrder(config).map((step, position) => {
     const stepStatus = graph.nodes.find((node) => node.id === `step:${step.id}`)?.status ?? "not_started";
     const gate = config.gates.find((candidate) => candidate.afterStep === step.id) ?? null;
@@ -140,7 +163,7 @@ export function stationCards(config: FlowConfig, graph: CollabGraph): StationCar
       else if (gateReady && stepStatus === "waiting_human") status = "waiting_human";
     }
     return {
-      index: position + 1,
+      index: ordinals.get(step.id) ?? position + 1,
       stepId: step.id,
       title: step.title,
       gateId: gate?.id ?? null,

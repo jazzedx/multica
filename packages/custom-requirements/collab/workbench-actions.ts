@@ -1,4 +1,5 @@
 import { gatesLocking, isStepUnlocked, stepOf, stepsInOrder } from "./config";
+import { foldedStepOrdinal } from "./projection";
 import { COLLAB_COPY } from "./copy";
 import { isScopeGate, scopeApprovalProblems } from "./scope";
 import { handlerName } from "./workbench-facts";
@@ -77,7 +78,8 @@ export function primaryActionFor(input: PrimaryActionInput): WorkbenchPrimaryAct
       COLLAB_COPY.network[step.handler.kind],
     );
   };
-  const stepHeading = (step: FlowStep): string => COLLAB_COPY.primary.heading(step.order, step.title);
+  const stepHeading = (step: FlowStep): string =>
+    COLLAB_COPY.primary.heading(foldedStepOrdinal(config, step.id) ?? step.order, step.title);
 
   const stepAction = (step: FlowStep, mode: StepMode): WorkbenchPrimaryAction => {
     const heading = stepHeading(step);

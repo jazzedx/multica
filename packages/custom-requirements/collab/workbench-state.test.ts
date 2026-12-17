@@ -79,6 +79,31 @@ describe("选择与联动", () => {
     expect(chainLabel(config(), "ui_draft")).toBe("③ 交互草案");
   });
 
+  it("折叠后的分析工位与后续工位共用同一套卡片序号", () => {
+    const flow = config();
+    const station = (source: FlowConfig["steps"][number], id: string, title: string, order: number) => ({
+      ...source,
+      id,
+      title,
+      order,
+    });
+    const folded: FlowConfig = {
+      ...flow,
+      steps: [
+        station(flow.steps[0]!, "station_1", "需求调研", 1),
+        station(flow.steps[1]!, "station_2", "产品分析", 2),
+        station(flow.steps[1]!, "station_3", "PRD 定稿", 3),
+        station(flow.steps[2]!, "station_4", "UED 设计", 4),
+        station(flow.steps[2]!, "station_5", "架构与契约", 5),
+      ],
+      gates: [],
+    };
+    expect(chainLabel(folded, "station_2")).toBe("② 产品分析");
+    expect(chainLabel(folded, "station_3")).toBe("② PRD 定稿");
+    expect(chainLabel(folded, "station_4")).toBe("② UED 设计");
+    expect(chainLabel(folded, "station_5")).toBe("③ 架构与契约");
+  });
+
   it("聊天上下文引用选中的节点", () => {
     expect(chatContext({ kind: "step", id: "prd" }, config())).toBe("② PRD 草案");
     expect(chatContext({ kind: "leader", id: "a-lead" }, config())).toBe("Leader");

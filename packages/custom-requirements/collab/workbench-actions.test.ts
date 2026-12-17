@@ -286,6 +286,33 @@ describe("primaryActionFor", () => {
     expect(stale?.heading).toBe("第 1 步 · 客户调研");
   });
 
+  it("折叠分析工位后，后续步骤标题使用连续的卡片序号", () => {
+    const base = createDefaultFlow({
+      member: { kind: "member", id: "u1" },
+      prd: agents.prd,
+      designer: agents.designer,
+    });
+    const station = (source: FlowConfig["steps"][number], id: string, title: string, order: number) => ({
+      ...source,
+      id,
+      title,
+      order,
+    });
+    const config: FlowConfig = {
+      ...base,
+      steps: [
+        station(base.steps[0]!, "station_1", "需求调研", 1),
+        station(base.steps[1]!, "station_2", "产品分析", 2),
+        station(base.steps[1]!, "station_3", "PRD 定稿", 3),
+        station(base.steps[2]!, "station_4", "UED 设计", 4),
+        station(base.steps[2]!, "station_5", "架构与契约", 5),
+      ],
+      gates: [],
+    };
+    const action = primaryActionFor(inputOf(config, { currentStep: "station_5" }));
+    expect(action?.heading).toBe("第 3 步 · 架构与契约");
+  });
+
   it("派发中对应按钮显示忙碌状态", () => {
     const action = primaryActionFor(
       inputOf(

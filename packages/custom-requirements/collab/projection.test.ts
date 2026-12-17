@@ -292,6 +292,46 @@ describe("projectCollabGraph", () => {
     });
   });
 
+  it("numbers adjacent analysis stations by their shared folded card and keeps later ordinals continuous", () => {
+    const base = createDefaultFlow({
+      member: { kind: "member", id: "u1" },
+      prd: { kind: "agent", id: "agent-pm" },
+      designer: { kind: "agent", id: "agent-designer" },
+    });
+    const station = (source: (typeof base.steps)[number], id: string, title: string, order: number) => ({
+      ...source,
+      id,
+      title,
+      order,
+    });
+    const steps = [
+      station(base.steps[0]!, "station_1", "需求调研", 1),
+      station(base.steps[1]!, "station_2", "产品分析", 2),
+      station(base.steps[1]!, "station_3", "PRD 定稿", 3),
+      station(base.steps[2]!, "station_4", "UED 设计", 4),
+      station(base.steps[2]!, "station_5", "架构与契约", 5),
+      station(base.steps[0]!, "station_6", "需求拆分", 6),
+      station(base.steps[1]!, "station_7", "开发", 7),
+      station(base.steps[2]!, "station_8", "测试联调", 8),
+      station(base.steps[2]!, "station_9", "发布复盘", 9),
+      station(base.steps[1]!, "released", "已发布", 10),
+    ];
+    const config = { ...base, steps, gates: [] };
+    const cards = stationCards(config, projectCollabGraph(snapshot({ config })));
+    expect(cards.map((card) => [card.stepId, card.index])).toEqual([
+      ["station_1", 1],
+      ["station_2", 2],
+      ["station_3", 2],
+      ["station_4", 2],
+      ["station_5", 3],
+      ["station_6", 4],
+      ["station_7", 5],
+      ["station_8", 6],
+      ["station_9", 7],
+      ["released", 8],
+    ]);
+  });
+
   it("gives every node and edge a unique id", () => {
     const facts = {
       ...snapshot().facts,
