@@ -23,8 +23,12 @@ vi.mock("../../issue-views/use-view-actions", () => ({ useIssueViewActions: () =
 vi.mock("../../issue-views/delete-view-dialog", () => ({ DeleteViewDialog: () => null }));
 vi.mock("@dnd-kit/core", () => ({
   DndContext: ({ children }: { children: ReactNode }) => <>{children}</>,
+  DragOverlay: ({ children }: { children: ReactNode }) => <>{children}</>,
   PointerSensor: vi.fn(),
   closestCenter: vi.fn(),
+  pointerWithin: vi.fn(),
+  useDroppable: () => ({ setNodeRef: vi.fn(), isOver: false }),
+  useDraggable: () => ({ listeners: {}, setNodeRef: vi.fn(), isDragging: false }),
   useSensor: vi.fn(),
   useSensors: vi.fn(),
 }));

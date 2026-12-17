@@ -1,7 +1,8 @@
 "use client";
 
-import { forwardRef, memo, useLayoutEffect, useRef, useState } from "react";
+import { forwardRef, memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useDraggable } from "@dnd-kit/core";
 import { Bell, ChevronDown, ChevronRight, ChevronUp, Clock3, Lock } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
@@ -31,6 +32,7 @@ import { useStatusLabel } from "../../issues/utils/status-label";
 import { DeferredPopup } from "../../common/deferred-popup";
 import { useT, useTimeAgo } from "../../i18n";
 import { PANEL_ROW_CLASS, panelRowAnchor, panelRowStateClass, usePanelDisclosureSettled } from "../panel-nav";
+import { issueDragId } from "./issue-drag";
 
 /** A working agent's issue title: dimmer at rest and a wider highlight than
  *  the default shimmer, so the sweep reads at sidebar size. */
@@ -321,6 +323,7 @@ export function SidebarIssueList({
   openIssueId = activeIssueId,
   ownsOpen,
   onCollapse,
+  draggable = false,
 }: {
   id: string;
   wsId: string;
@@ -332,6 +335,8 @@ export function SidebarIssueList({
   openIssueId?: string | null;
   ownsOpen?: (issue: Issue) => boolean;
   onCollapse: () => void;
+  /** Rows can be picked up and dropped on a project row. Only the project tree makes them draggable. */
+  draggable?: boolean;
 }) {
   const { t } = useT("layout");
   const p = useWorkspacePaths();
@@ -422,6 +427,7 @@ export function SidebarIssueList({
                 statusIcon={statusCatalog.iconOf(issue.status)}
                 statusLabel={statusLabel(issue.status)}
                 onKeyDown={onKeyDown}
+                draggable={draggable}
               />
             </li>
           ))}
@@ -627,6 +633,7 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
   statusIcon,
   statusLabel,
   onKeyDown,
+  draggable = false,
 }: {
   wsId: string;
   issue: Issue;
@@ -638,12 +645,26 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
   statusIcon: string | null;
   statusLabel: string;
   onKeyDown: (event: React.KeyboardEvent) => void;
+  /** The row is a drag source for moving the issue to another project. */
+  draggable?: boolean;
 }) {
   const agents = useIssueAgentState(wsId, issue.id);
   const waitingWakeup = useIssueWaitingWakeup(wsId, agents ? "" : issue.id);
   const unread = useIssueUnread(wsId, issue.id);
   const inFlight = Boolean(agents || waitingWakeup);
   const rowRef = useRef<HTMLDivElement>(null);
+  const { listeners, setNodeRef: setDraggableNodeRef, isDragging } = useDraggable({
+    id: issueDragId(issue.id),
+    data: { issue },
+    disabled: !draggable,
+  });
+  const setRowRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      rowRef.current = node;
+      setDraggableNodeRef(node);
+    },
+    [setDraggableNodeRef],
+  );
   useLayoutEffect(() => {
     if (!locating) return;
     rowRef.current?.scrollIntoView?.({ block: "nearest" });
@@ -654,8 +675,15 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
     <IssueActionsContextMenu issue={issue}>
       <div
         {...panelRowAnchor(active)}
-        ref={rowRef}
-        className={cn(TREE_CHILD_ROW_CLASS, panelRowStateClass(active), issueRowMenuOpenClass(active), "relative")}
+        {...(draggable ? listeners : undefined)}
+        ref={setRowRef}
+        className={cn(
+          TREE_CHILD_ROW_CLASS,
+          panelRowStateClass(active),
+          issueRowMenuOpenClass(active),
+          "relative",
+          isDragging && "opacity-30",
+        )}
       >
         <SidebarIssueStatus
           issue={issue}
@@ -667,6 +695,7 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
         <AppLink
           href={unreadIssueHref(href, unread)}
           newTabTitle={issue.title}
+          draggable={false}
           data-issue-id={issue.id}
           aria-current={active ? "page" : undefined}
           onKeyDown={onKeyDown}
