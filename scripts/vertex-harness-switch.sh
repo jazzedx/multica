@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Called by vertex-harness-deploy.sh with its release lock held.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${COMMIT:?missing release commit}"
+site=$(readlink -e "${VERTEX_NGINX_SITE:?missing nginx site}")
+services=("$@")
+runtime=(-f docker-compose.selfhost.yml -f docker-compose.vertex-harness.yml)
+has_port() { grep -Eq "^[[:space:]]*proxy_pass http://127\.0\.0\.1:$1;" "$site"; }
+
+if has_port 13000 && has_port 13080 && ! has_port 13100 && ! has_port 13180; then
+  old=multica new=multica-green old_web=13000 old_api=13080
+  export FRONTEND_PORT=13100 BACKEND_PORT=13180
+  runtime+=(-f docker-compose.vertex-harness.green.yml)
+elif has_port 13100 && has_port 13180 && ! has_port 13000 && ! has_port 13080; then
+  old=multica-green new=multica old_web=13100 old_api=13180
+  export FRONTEND_PORT=13000 BACKEND_PORT=13080
+else
+  echo "Unrecognized or mixed upstream ports. Leaving the site alone." >&2
+  exit 1
+fi
+
+compose() { docker compose -p "$new" "${runtime[@]}" "$@"; }
+probe() { curl -fsS --max-time 5 --noproxy '*' "$@"; }
+origin=$(docker exec "$old-backend-1" printenv FRONTEND_ORIGIN)
+origin=${origin%/}
+[[ $origin =~ ^https://[a-zA-Z0-9.-]+$ ]]
+public_health() { probe --resolve "${origin#https://}:443:127.0.0.1" "$origin/health"; }
+previous=$(probe "http://127.0.0.1:$old_api/health")
+[[ $previous == *'"status":"ok"'* && $(public_health) == "$previous" ]]
+docker volume inspect multica_backend_uploads >/dev/null
+if [[ $new == multica-green ]]; then
+  docker network inspect multica_green >/dev/null 2>&1 || docker network create multica_green
+  if ! docker inspect -f '{{range $k, $_ := .NetworkSettings.Networks}}{{println $k}}{{end}}' multica-postgres-1 | grep -qx multica_green; then
+    docker network connect --alias postgres multica_green multica-postgres-1
+  fi
+fi
+
+# Stage edits outside sites-enabled and preserve the symlink and permissions.
+tmp=$(mktemp -d "$(dirname "$site")/.multica.XXXXXXXX")
+cp -p "$site" "$tmp/previous"
+cp -p "$site" "$tmp/next"
+sed -E "s@^([[:space:]]*proxy_pass http://127\\.0\\.0\\.1:)$old_web;@\\1$FRONTEND_PORT;@;s@^([[:space:]]*proxy_pass http://127\\.0\\.0\\.1:)$old_api;@\\1$BACKEND_PORT;@" "$site" >"$tmp/next"
+live=false
+modified=false
+stored=false
+recover() {
+  local code=$?
+  trap - EXIT
+  if ! "$live"; then
+    echo "Release failed. Restoring $old." >&2
+    # Keep both backends up if even restoring the proxy fails.
+    if "$modified"; then
+      mv "$tmp/previous" "$site"
+      nginx -t
+      nginx -s reload
+      for ((i=0;i<20;i++)); do
+        if [[ $(public_health) == "$previous" ]]; then break; fi
+        sleep 0.25
+      done
+      [[ $(public_health) == "$previous" ]] || { echo "Rollback could not be verified" >&2; exit 1; }
+    fi
+    if "$stored"; then
+      # A failed post-switch check may still have let editors connect.
+      # Close that writer while its own persistence endpoint is alive.
+      docker stop -t 30 "$new-collab-1"
+      docker start "$old-collab-1"
+    fi
+    compose stop -t 30 "${services[@]}" || true
+  fi
+  rm -r -- "$tmp"
+  exit "$code"
+}
+trap recover EXIT
+trap 'exit 1' INT TERM
+
+echo "==> Starting $new and checking readiness"
+compose up -d --no-build --no-deps --pull never --force-recreate --wait --wait-timeout 90 "${services[@]}"
+api=http://127.0.0.1:$BACKEND_PORT
+web=http://127.0.0.1:$FRONTEND_PORT
+probe --retry 15 --retry-delay 1 --retry-all-errors "$api/readyz"
+candidate=$(probe "$api/health")
+[[ $candidate == *'"status":"ok"'* && $candidate == *"\"commit\":\"$COMMIT\""* && $candidate != "$previous" ]]
+[[ $(probe --retry 10 --retry-delay 1 --retry-all-errors "$web/health") == "$candidate" ]]
+probe -o /dev/null "$web/"
+if [[ " ${services[*]} " == *" collab "* ]]; then
+  compose exec -T backend wget -qO- -T 5 http://collab:8095/health | grep -q '"ok":true'
+fi
+cmp "$site" "$tmp/previous"
+modified=true
+mv "$tmp/next" "$site"
+nginx -t
+
+# Only one document server may accept edits. Save all open documents
+# through the old backend before the new one takes its first connection.
+if [[ $(docker inspect -f '{{.State.Running}}' "$old-collab-1" 2>/dev/null || true) == true ]]; then
+  [[ " ${services[*]} " == *" collab "* ]] || { echo "Active document server missing from release" >&2; exit 1; }
+  stored=true
+  docker stop -t 30 "$old-collab-1"
+  [[ $(docker inspect -f '{{.State.ExitCode}}' "$old-collab-1") == 0 ]]
+fi
+nginx -s reload
+for ((i=0;i<20;i++)); do
+  if [[ $(public_health) == "$candidate" ]]; then break; fi
+  sleep 0.25
+done
+[[ $(public_health) == "$candidate" ]]
+sleep 3
+[[ $(public_health) == "$candidate" ]]
+probe "$api/readyz"
+live=true
+echo "==> Verified $new. Draining $old."
+docker stop -t 35 "$old-backend-1" "$old-frontend-1"
+echo "Multica is running!"

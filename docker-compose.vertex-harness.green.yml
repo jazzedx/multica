@@ -1,0 +1,11 @@
+# Only the alternate application slot. Keep backend and collab DNS private to
+# their slot, and use the existing database and uploads in both directions.
+networks:
+  default:
+    name: multica_green
+    external: true
+
+volumes:
+  backend_uploads:
+    name: multica_backend_uploads
+    external: true

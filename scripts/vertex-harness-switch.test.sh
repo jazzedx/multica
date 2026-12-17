@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Exercise both directions and failure recovery without a live site.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+fixture=$(mktemp -d)
+trap 'rm -r -- "$fixture"' EXIT
+export VERTEX_NGINX_SITE="$fixture/enabled" COMMIT=next
+export site_file="$fixture/site" calls="$fixture/calls" route="$fixture/active"
+ln -s "$site_file" "$VERTEX_NGINX_SITE"
+
+docker() {
+  echo "docker $*" >>"$calls"
+  case "$1" in
+    inspect)
+      case "$*" in
+        *Networks*) echo multica_green ;;
+        *ExitCode*) echo 0 ;;
+        *Running*) echo true ;;
+      esac ;;
+    exec) echo https://example.test ;;
+    compose)
+      if [[ "$*" == *" up "* && "$failure" == up ]]; then return 1; fi
+      if [[ "$*" == *" exec "* ]]; then echo '{"ok":true}'; fi
+      if [[ "$*" == *" exec "* && "$failure" == collab ]]; then return 1; fi ;;
+    network|volume|start|stop) ;;
+    *) return 1 ;;
+  esac
+}
+nginx() {
+  echo "nginx $*" >>"$calls"
+  if [[ "$1" == -t && "$failure" == syntax ]] && grep -q ":$next_web;" "$site_file"; then return 1; fi
+  if [[ "$1" == -s ]]; then cp "$site_file" "$route"; fi
+}
+curl() {
+  echo "curl $*" >>"$calls"
+  local url="${!#}"
+  if [[ "$url" == https:* ]]; then
+    if ! grep -q ":$next_web;" "$route"; then echo '{"status":"ok","commit":"old"}';return 0;fi
+    if [[ "$failure" == public ]]; then return 1;fi
+  elif [[ "$url" == *":$next_api/readyz" && "$failure" == readiness ]]; then
+    return 1
+  elif [[ "$url" != *":$next_api/"* && "$url" != *":$next_web/"* ]]; then
+    echo '{"status":"ok","commit":"old"}';return 0
+  fi
+  echo '{"status":"ok","commit":"next"}'
+}
+sleep() { :; }
+export -f docker curl nginx sleep
+run_case() {
+  local from=$1 old_web=13000 old_api=13080 old=multica new=multica-green
+  export failure="$2" next_web=13100 next_api=13180
+  if [[ $from == green ]];then
+    old_web=13100 old_api=13180 next_web=13000 next_api=13080 old=multica-green new=multica
+  fi
+  printf '    proxy_pass http://127.0.0.1:%s;\n' "$old_web" "$old_api" "$old_api" >"$site_file"
+  cp "$site_file" "$route"
+  : >"$calls"
+  if bash scripts/vertex-harness-switch.sh backend frontend collab >"$fixture/out" 2>&1; then
+    [[ -z $failure ]] || { echo "ignored $failure";exit 1; }
+    grep -q ":$next_web;" "$route"
+    [[ $(grep -c ":$next_api;" "$route") == 2 ]]
+    grep -q "^docker stop .* $old-backend-1" "$calls"
+    grep -q "^docker compose -p $new .* up .*--no-deps" "$calls"
+    [[ $(grep -n 'readyz' "$calls"|head -1|cut -d: -f1) -lt $(grep -n '^nginx -s' "$calls"|head -1|cut -d: -f1) ]]
+  else
+    [[ -n $failure ]] || { cat "$fixture/out";exit 1; }
+    grep -q ":$old_web;" "$route"
+    grep -q ":$old_api;" "$site_file"
+    if grep -q "^docker stop .* $old-backend-1" "$calls";then exit 1;fi
+    if [[ $failure == public ]];then
+      grep -q "^docker start $old-collab-1" "$calls"
+      [[ $(grep -c '^nginx -s' "$calls") == 2 ]]
+    fi
+  fi
+  [[ -L "$VERTEX_NGINX_SITE" ]]
+  if grep -qE 'docker (stop|start).*postgres|compose .* down' "$calls";then exit 1;fi
+}
+for direction in blue green; do
+  for stage in '' up readiness collab syntax public;do run_case "$direction" "$stage";done
+done
+echo "Both switches and rollback checks passed"

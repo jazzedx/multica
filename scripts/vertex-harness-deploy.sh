@@ -15,6 +15,16 @@ VERSION="${base}-vtx.$(git rev-parse --short=9 HEAD)"
 DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export COMMIT VERSION DATE CLI_VERSION="$VERSION" NEXT_PUBLIC_APP_VERSION="$VERSION"
 
+# Serialize the build and cutover on the managed host. Never silently
+# fall back to an in-place restart when a configured site is missing.
+if [[ -n ${VERTEX_NGINX_SITE:-} || -e /etc/nginx/sites-enabled/multica ]]; then
+  export VERTEX_NGINX_SITE=${VERTEX_NGINX_SITE:-/etc/nginx/sites-enabled/multica}
+  [[ -f $VERTEX_NGINX_SITE ]]
+  exec 9>/run/lock/multica-release.lock
+  flock -n 9 || { echo "Another release is running" >&2; exit 1; }
+  export MULTICA_IMAGE_TAG="$VERSION"
+fi
+
 runtime=(-f docker-compose.selfhost.yml -f docker-compose.vertex-harness.yml)
 # Apply the runtime files last so the build uses the exact images that up
 # will start, including a custom registry or tag, instead of the dev tags.
@@ -32,6 +42,10 @@ fi
 
 echo "==> Building ${VERSION} (${COMMIT})"
 docker compose "${build[@]}" build "${services[@]}"
+if [[ -n ${VERTEX_NGINX_SITE:-} ]]; then
+  exec bash scripts/vertex-harness-switch.sh "${services[@]}"
+fi
+
 echo "==> Restarting ${services[*]}"
 # Postgres predates this Compose project here, so a dependency restart would
 # collide with its container name. Wait for the collab image's health check.
