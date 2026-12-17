@@ -129,13 +129,6 @@ func repositorySources(ws db.Workspace, conns []db.VcsConnection, insts []db.Git
 				identity = inst.Scheme + "://" + strings.ToLower(inst.Host) + strings.TrimRight(inst.Path, "/") + "/" + v.Name
 				parts := strings.Split(v.Name, "/")
 				switch {
-				case conn.RelayID.Valid && (v.Provider == "gitea" || v.Provider == "forgejo") && len(parts) == 2:
-					// The relay's repository activity only speaks GitLab: a
-					// station refuses Gitea/Forgejo reads, so routing them
-					// through it leaves the repository permanently
-					// unconfigured. Read the host directly with the credential
-					// the connection holds (board token or its own token).
-					v.base = base + "/api/v1/repos/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1])
 				case conn.RelayID.Valid:
 					v.relayConnection = &conn
 					v.Status = "unconfigured"

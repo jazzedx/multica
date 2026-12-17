@@ -124,7 +124,7 @@ export function FeedbackListRowAction({
             triggerRender={
               <IconButton
                 type="button"
-                size="icon-xs"
+                size="icon-sm"
                 label={row.handler?.name?.trim() ? "改派处理人" : "指派处理人"}
                 className="text-muted-foreground hover:text-foreground"
                 onClick={(event) => event.stopPropagation()}
