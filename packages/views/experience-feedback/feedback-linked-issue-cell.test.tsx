@@ -117,6 +117,22 @@ describe("FeedbackLinkedIssueCell", () => {
     expect(trigger).toHaveClass("absolute", "inset-0", "w-full");
   });
 
+  it("does not bubble picker clicks to a clickable row", async () => {
+    listIssues.mockResolvedValue({
+      issues: [{ id: "i-1", identifier: "VERT-FEAT-6", title: "任务" }],
+      total: 1,
+    });
+    const onRowClick = vi.fn();
+    renderCell(
+      <div onClick={onRowClick}>
+        <FeedbackLinkedIssueCell row={buildRow()} onLink={vi.fn()} />
+      </div>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "关联任务" }));
+    fireEvent.click(await screen.findByRole("button", { name: /VERT-FEAT-6/ }));
+    expect(onRowClick).not.toHaveBeenCalled();
+  });
+
   it("falls back to plain text when no handler is provided", () => {
     renderCell(
       <FeedbackLinkedIssueCell

@@ -115,7 +115,15 @@ export function PropertyPicker({
       ) : (
         popoverTrigger
       )}
-      <PopoverContent align={align} side={side} className={`${width} gap-0 p-0`}>
+      <PopoverContent
+        align={align}
+        side={side}
+        className={`${width} gap-0 p-0`}
+        // The popup is a React portal, so its clicks still bubble through the
+        // component tree to clickable rows/cells that host the trigger. Keep
+        // picking a value from also opening the host row's detail view.
+        onClick={(event) => event.stopPropagation()}
+      >
         <PickerPanel
           open={open}
           searchable={searchable}
