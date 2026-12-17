@@ -104,6 +104,8 @@ export interface ProjectKnowledgeBase {
   tree: KnowledgeBaseTree;
   materials: readonly KnowledgeBaseMaterial[];
   knowledge: readonly KnowledgeBaseCategory[];
+  /** Dual-sign archive docs in `04 复盘归档` (business + engineering). */
+  archiveDocs: readonly KnowledgeDocSummary[];
   validationIssues: readonly KnowledgeBaseCatalogIssue[];
 }
 
@@ -275,6 +277,11 @@ export function parseKnowledgeBase(raw: unknown): ProjectKnowledgeBase | null {
     },
     materials,
     knowledge,
+    archiveDocs: Array.isArray(record.archive_docs)
+      ? record.archive_docs
+          .map(parseDocSummary)
+          .filter((entry): entry is KnowledgeDocSummary => entry !== null)
+      : [],
     validationIssues,
   };
 }

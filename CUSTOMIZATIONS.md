@@ -543,6 +543,17 @@ a same-titled doc already in the target folder are no-ops. The logical folder
 `需求池 / 知识沉淀`, and is resolved to a real folder id by title. No new table,
 migration or foreign key is involved.
 
+MULT-96 project archives: when the archived issue has a `project_id`, the thin
+handler adapter loads the project title and passes it with the id into
+`ArchiveInput`. `archive.go` then files the archive under that project's
+knowledge base (`项目知识库 / <项目名> (<projectId>) / 04 复盘归档`) instead of
+the workspace folder, walking/creating the three-level folder chain by title.
+`ProjectArchiveDestination` mirrors the `knowledgebase` naming convention
+locally so `unifiedpipeline` and `knowledgebase` stay decoupled. Legacy issues
+without a project keep the `workspace.settings` folder. The frontend
+`cockpit/research/model.ts` now parses the server catalog's `archive_docs` so
+the dev/retro zones can link to both archive docs without a second store.
+
 Seams in upstream files:
 
 | File | Change | Risk |
@@ -550,7 +561,7 @@ Seams in upstream files:
 | `server/internal/handler/workspace.go` | one guarded call to `h.seedUnifiedPipeline(...)` after `seedRequirementDefaults`, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the requirement seed (both take the same status-catalog lock). |
 | `server/internal/handler/unified_pipeline_seed.go` | thin adapter only: the `unifiedpipeline.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
 | `server/internal/handler/issue.go` | one call to `h.archiveUnifiedPipelineTerminal(...)` after the actor is resolved in `UpdateIssue`, once the issue write has succeeded | **High.** Inside an upstream function body with no extension point; a merge that rewrites `UpdateIssue` can drop it. The adapter resolves the project workflow name, then delegates all behavior to the custom package. Re-apply after the actor resolution and before the event publish. |
-| `server/internal/handler/unified_pipeline_archive.go` | thin adapter only: project-workflow lookup, transaction-starter bridge and logging | Low. Own file, no upstream counterpart. |
+| `server/internal/handler/unified_pipeline_archive.go` | thin adapter only: project-workflow lookup, project title/id passthrough for MULT-96, transaction-starter bridge and logging | Low. Own file, no upstream counterpart. |
 
 ## packages/custom-requirements/delivery-control (CUST-12, delivery control)
 

@@ -335,3 +335,49 @@ func TestArchiveOnTerminalWritesDualDocsWhenBothConfirmed(t *testing.T) {
 		t.Fatalf("re-entry dual archive = %v, %v, docs=%d", created, err, len(store.createdDocs))
 	}
 }
+
+func TestProjectArchiveDestination(t *testing.T) {
+	dest := ProjectArchiveDestination("  项目一  ", "p1")
+	if dest.ParentTitle != "项目一 (p1)" {
+		t.Fatalf("parent title = %q", dest.ParentTitle)
+	}
+	if dest.Title != "04 复盘归档" {
+		t.Fatalf("archive title = %q", dest.Title)
+	}
+	fallback := ProjectArchiveDestination("  ", "p2")
+	if fallback.ParentTitle != "未命名项目 (p2)" {
+		t.Fatalf("unnamed project parent = %q", fallback.ParentTitle)
+	}
+}
+
+func TestArchiveOnTerminalTargetsProjectKnowledgeBase(t *testing.T) {
+	store := archiveTestStore()
+	starter := &fakeArchiveTransactor{store: store}
+	root := archiveTestIssue("00000000-0000-0000-0000-000000000011", "导出报表", ArchivedStatusKey)
+	root.ProjectID = util.MustParseUUID("00000000-0000-0000-0000-000000000055")
+
+	input := archiveTestInput(root, ReleasedStatusKey)
+	input.ProjectID = root.ProjectID
+	input.ProjectTitle = "项目一"
+
+	created, err := ArchiveOnTerminal(context.Background(), starter, input)
+	if err != nil || !created {
+		t.Fatalf("project archive = %v, %v", created, err)
+	}
+	// The three-level tree: 项目知识库 / 项目一 (id) / 04 复盘归档.
+	if len(store.createdFolders) != 3 {
+		t.Fatalf("created folders = %d, want 3", len(store.createdFolders))
+	}
+	if store.createdFolders[0].Title != "项目知识库" || store.createdFolders[0].ParentID.Valid {
+		t.Fatalf("root folder = %q, parent valid=%v", store.createdFolders[0].Title, store.createdFolders[0].ParentID.Valid)
+	}
+	if store.createdFolders[1].Title != "项目一 (00000000-0000-0000-0000-000000000055)" {
+		t.Fatalf("project folder = %q", store.createdFolders[1].Title)
+	}
+	if store.createdFolders[2].Title != "04 复盘归档" {
+		t.Fatalf("archive folder = %q", store.createdFolders[2].Title)
+	}
+	if len(store.createdDocs) != 1 || store.createdDocs[0].FolderID != store.createdFolders[2].ID {
+		t.Fatalf("archive doc not filed into 04 复盘归档: %+v", store.createdDocs)
+	}
+}
