@@ -9,7 +9,6 @@ import {
   Ellipsis,
   Pencil,
   Trash2,
-  UserPlus,
   type IconComponent,
 } from "@multica/ui/icons";
 import {
@@ -30,8 +29,6 @@ import {
 } from "@multica/ui/components/ui/dropdown-menu";
 import { cn } from "@multica/ui/lib/utils";
 import { CollectionEmptyValue } from "../layout/collection-list";
-import { AssigneePicker } from "../issues/components/pickers/assignee-picker";
-import type { UpdateIssueRequest } from "@multica/core/types";
 
 type RowAction = {
   key: string;
@@ -58,7 +55,6 @@ export function FeedbackListRowAction({
   onEdit,
   onHandover,
   onDelete,
-  onAssign,
   handoverPending,
   deletePending,
 }: {
@@ -66,20 +62,18 @@ export function FeedbackListRowAction({
   onEdit?: (row: ExperienceFeedbackListItem) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
   onDelete?: (row: ExperienceFeedbackListItem, onDone: () => void) => void;
-  onAssign?: (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => void;
   handoverPending?: boolean;
   deletePending?: boolean;
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const terminal = row.status === "closed" || row.status === "declined";
   const canHandover =
     row.permissions.can_handover &&
     !row.linked_issue &&
     (row.status === "accepted" || row.status === "in_progress");
   const canVerify = row.permissions.can_verify && row.status === "awaiting_verification";
-  const canAssign = row.permissions.can_assign && !terminal;
 
-  // Status-flow actions first (assign, handover), then edit, then delete.
+  // Status-flow actions first (handover), then edit, then delete. Assigning a
+  // handler lives on the 当前处理人 cell itself, not here.
   const actions: RowAction[] = [
     {
       key: "handover",
@@ -95,7 +89,7 @@ export function FeedbackListRowAction({
       label: "编辑",
       icon: Pencil,
       onClick: () => onEdit?.(row),
-      hidden: !row.permissions.can_edit || terminal || !onEdit,
+      hidden: !row.permissions.can_edit || !onEdit,
       pending: false,
       destructive: false,
     },
@@ -109,34 +103,6 @@ export function FeedbackListRowAction({
       destructive: true,
     },
   ].filter((action) => !action.hidden);
-
-  const assignNode =
-    canAssign && onAssign ? (
-      <AssigneePicker
-        assigneeType={row.handler?.type === "agent" ? "agent" : row.handler?.type === "member" ? "member" : null}
-        assigneeId={row.handler?.id ?? null}
-        recordPicks={false}
-        align="start"
-        onUpdate={(updates: Partial<UpdateIssueRequest>) => {
-          const type = updates.assignee_type;
-          const id = updates.assignee_id;
-          if (type !== "member" && type !== "agent") return;
-          if (!id) return;
-          onAssign(row, { type, id });
-        }}
-        triggerRender={
-          <IconButton
-            type="button"
-            size="icon-sm"
-            label={row.handler?.name?.trim() ? "改派处理人" : "指派处理人"}
-            className="text-muted-foreground hover:text-foreground"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <UserPlus className="size-3.5" aria-hidden />
-          </IconButton>
-        }
-      />
-    ) : null;
 
   const iconButton = (action: RowAction) => {
     const Icon = action.icon;
@@ -164,7 +130,6 @@ export function FeedbackListRowAction({
 
   type Slot = { key: string; node: ReactNode; action?: RowAction };
   const slots: Slot[] = [];
-  if (assignNode) slots.push({ key: "assign", node: assignNode });
   for (const action of actions) slots.push({ key: action.key, node: iconButton(action), action });
 
   if (slots.length === 0 && !canVerify) return <CollectionEmptyValue />;

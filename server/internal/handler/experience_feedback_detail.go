@@ -285,38 +285,26 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	req.HandlerID = strings.TrimSpace(req.HandlerID)
 	req.IssueID = strings.TrimSpace(req.IssueID)
 
-	admin := isExperienceFeedbackAdmin(member.Role)
-	reporter := uuidToString(row.ReporterUserID) == viewerUserID
 	fromStatus := row.Status
 	if req.Action == "set_status" {
 		// The list's workflow column sends the status the viewer picked; resolve
 		// it to the action the state machine knows, so the two paths share one
-		// permission matrix.
+		// transition table.
 		resolved := ""
-		for _, tr := range experienceFeedbackAvailableTransitions(row.Status, admin, reporter) {
+		for _, tr := range experienceFeedbackAvailableTransitions(row.Status) {
 			if tr.ToStatus == req.ToStatus {
 				resolved = tr.Action
 				break
 			}
 		}
 		if resolved == "" {
-			// A status that exists for SOMEONE at this state but not for this
-			// viewer is a permission problem, not a bogus target.
-			if experienceFeedbackStatusReachable(row.Status, req.ToStatus) {
-				writeError(w, http.StatusForbidden, "not allowed")
-			} else {
-				writeError(w, http.StatusConflict, "invalid status transition")
-			}
+			writeError(w, http.StatusConflict, "invalid status transition")
 			return
 		}
 		req.Action = resolved
 	}
-	toStatus, errMsg, ok := experienceFeedbackTransitionTarget(req.Action, req.ToStatus, row.Status, admin, reporter)
+	toStatus, errMsg, ok := experienceFeedbackTransitionTarget(req.Action, req.ToStatus, row.Status)
 	if !ok {
-		if errMsg == "forbidden" {
-			writeError(w, http.StatusForbidden, "not allowed")
-			return
-		}
 		writeError(w, http.StatusConflict, errMsg)
 		return
 	}
@@ -503,21 +491,11 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, item)
 }
 
-// experienceFeedbackStatusReachable reports whether any viewer could move a
-// feedback at `status` to `toStatus`.
-func experienceFeedbackStatusReachable(status, toStatus string) bool {
-	for _, tr := range experienceFeedbackAvailableTransitions(status, true, true) {
-		if tr.ToStatus == toStatus {
-			return true
-		}
-	}
-	return false
-}
-
-// experienceFeedbackAvailableTransitions lists the statuses this viewer may
-// move the feedback to, in the order the workflow column should offer them.
-// A terminal feedback offers nothing.
-func experienceFeedbackAvailableTransitions(status string, admin, reporter bool) []ExperienceFeedbackTransitionOption {
+// experienceFeedbackAvailableTransitions lists the statuses a viewer may move
+// the feedback to, in the order the workflow column should offer them. Every
+// workspace member gets the same list: the forward edge(s) of the current
+// state plus a rollback to the initial state (and other earlier states).
+func experienceFeedbackAvailableTransitions(status string) []ExperienceFeedbackTransitionOption {
 	out := make([]ExperienceFeedbackTransitionOption, 0, 8)
 	seen := make(map[string]bool, 8)
 	add := func(toStatus, action string) {
@@ -527,36 +505,29 @@ func experienceFeedbackAvailableTransitions(status string, admin, reporter bool)
 		seen[toStatus] = true
 		out = append(out, ExperienceFeedbackTransitionOption{ToStatus: toStatus, Action: action})
 	}
-	if admin {
-		switch status {
-		case "pending":
-			add("accepted", "accept")
-			add("declined", "decline")
-		case "accepted":
-			add("in_progress", "start_progress")
-		case "in_progress":
-			add("awaiting_verification", "request_verification")
-		}
+	switch status {
+	case "pending":
+		add("accepted", "accept")
+		add("declined", "decline")
+	case "accepted":
+		add("in_progress", "start_progress")
+	case "in_progress":
+		add("awaiting_verification", "request_verification")
+	case "awaiting_verification":
+		add("closed", "verify_pass")
+		add("in_progress", "verify_reject")
 	}
-	if admin || reporter {
-		switch status {
-		case "awaiting_verification":
-			add("closed", "verify_pass")
-			add("in_progress", "verify_reject")
-		}
-	}
-	// Admins may undo a misclick by rolling a feedback back to any earlier
-	// state in the workflow, including reopening a terminal one.
-	if admin {
-		for _, target := range experienceFeedbackRollbackTargets(status) {
-			add(target, "rollback")
-		}
+	// Any state may roll back to an earlier state, including the initial
+	// 待处理, and a terminal feedback can be reopened the same way.
+	for _, target := range experienceFeedbackRollbackTargets(status) {
+		add(target, "rollback")
 	}
 	return out
 }
 
-// experienceFeedbackRollbackTargets lists the states an admin may roll a
-// feedback back to from `status`, nearest first.
+// experienceFeedbackRollbackTargets lists the states a feedback may roll back
+// to from `status`, nearest first. Every non-initial state can always reach
+// the initial 待处理.
 func experienceFeedbackRollbackTargets(status string) []string {
 	switch status {
 	case "accepted":
@@ -583,54 +554,50 @@ func experienceFeedbackCanRollback(fromStatus, toStatus string) bool {
 	return false
 }
 
-func experienceFeedbackTransitionTarget(action, requestedToStatus, status string, admin, reporter bool) (toStatus string, errMsg string, ok bool) {
+func experienceFeedbackTransitionTarget(action, requestedToStatus, status string) (toStatus string, errMsg string, ok bool) {
 	switch action {
 	case "accept":
-		if !admin || status != "pending" {
-			return "", "forbidden", false
+		if status != "pending" {
+			return "", "invalid status transition", false
 		}
 		return "accepted", "", true
 	case "decline":
-		if !admin || status != "pending" {
-			return "", "forbidden", false
+		if status != "pending" {
+			return "", "invalid status transition", false
 		}
 		return "declined", "", true
 	case "start_progress":
-		if !admin || status != "accepted" {
-			return "", "forbidden", false
+		if status != "accepted" {
+			return "", "invalid status transition", false
 		}
 		return "in_progress", "", true
 	case "request_verification":
-		if !admin || status != "in_progress" {
-			return "", "forbidden", false
+		if status != "in_progress" {
+			return "", "invalid status transition", false
 		}
 		return "awaiting_verification", "", true
 	case "verify_pass":
-		if (!reporter && !admin) || status != "awaiting_verification" {
-			return "", "forbidden", false
+		if status != "awaiting_verification" {
+			return "", "invalid status transition", false
 		}
 		return "closed", "", true
 	case "verify_reject":
-		if (!reporter && !admin) || status != "awaiting_verification" {
-			return "", "forbidden", false
+		if status != "awaiting_verification" {
+			return "", "invalid status transition", false
 		}
 		return "in_progress", "", true
 	case "rollback":
-		if !admin {
-			return "", "forbidden", false
-		}
 		if !experienceFeedbackCanRollback(status, requestedToStatus) {
 			return "", "invalid status transition", false
 		}
 		return requestedToStatus, "", true
 	case "set_handler":
-		if !admin || status == "closed" || status == "declined" {
-			return "", "forbidden", false
-		}
+		// A handler can be set or changed in any state, including closed and
+		// declined feedback.
 		return status, "", true
 	case "link_issue":
-		if !admin || (status != "accepted" && status != "in_progress") {
-			return "", "forbidden", false
+		if status != "accepted" && status != "in_progress" {
+			return "", "invalid status transition", false
 		}
 		return status, "", true
 	default:
@@ -645,8 +612,8 @@ type updateExperienceFeedbackContentRequest struct {
 }
 
 // UpdateExperienceFeedbackContent edits the reporter's own words: title, rich
-// text body and scene. The reporter may fix their own feedback at any point;
-// workspace admins may edit any feedback.
+// text body and scene. Any workspace member may edit any feedback so the team
+// can collaborate on it.
 func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http.Request) {
 	if !h.requireExperienceFeedbackV1(w, r) {
 		return
@@ -667,10 +634,6 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	ref := chi.URLParam(r, "ref")
 	row, ok := h.loadExperienceFeedbackForMember(w, r, wsUUID, ref)
 	if !ok {
-		return
-	}
-	if !isExperienceFeedbackAdmin(member.Role) && uuidToString(row.ReporterUserID) != viewerUserID {
-		writeError(w, http.StatusForbidden, "not allowed")
 		return
 	}
 
@@ -740,21 +703,12 @@ func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	member, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
-	if !ok {
-		return
-	}
-	viewerUserID, ok := requireUserID(w, r)
-	if !ok {
+	if _, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found"); !ok {
 		return
 	}
 	ref := chi.URLParam(r, "ref")
 	row, ok := h.loadExperienceFeedbackForMember(w, r, wsUUID, ref)
 	if !ok {
-		return
-	}
-	if !isExperienceFeedbackAdmin(member.Role) && uuidToString(row.ReporterUserID) != viewerUserID {
-		writeError(w, http.StatusForbidden, "not allowed")
 		return
 	}
 

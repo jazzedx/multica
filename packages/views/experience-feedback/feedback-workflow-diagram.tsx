@@ -242,10 +242,10 @@ export function FeedbackWorkflowDiagram({
       </svg>
       <p className="text-caption text-muted-foreground">
         {row.transitions.length > 0
-          ? "点击可流转的状态节点即可更新单号状态。"
+          ? "点击可流转的状态节点即可更新单号状态；任意状态都可以回退到待处理。"
           : isExperienceFeedbackTerminalStatus(row.status)
             ? "该反馈已结束流转。"
-            : "你当前没有可流转的状态（可能需要管理员权限，或等待验证结果）。"}
+            : "你当前没有可流转的状态。"}
       </p>
     </div>
   );

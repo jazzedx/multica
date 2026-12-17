@@ -20,6 +20,7 @@ import {
   CollectionNoMatches,
 } from "../layout/collection-page";
 import { FeedbackTypeTag } from "./feedback-type-tag";
+import { FeedbackHandlerCell } from "./feedback-handler-cell";
 import { FeedbackListRowAction } from "./feedback-list-row-action";
 import { FeedbackWorkflowCell } from "./feedback-workflow-cell";
 
@@ -129,18 +130,17 @@ function buildFeedbackColumns({
     {
       key: "handler",
       header: "当前处理人",
-      width: "w-[7rem]",
+      width: "w-[7.5rem]",
       // Mostly empty for members; below `xl` nine columns do not fit, so it
       // yields (the detail sheet still shows it).
       hideBelow: "xl",
-      cell: (row) =>
-        row.handler?.name?.trim() ? (
-          <TruncatedTooltip content={row.handler.name}>
-            <span className="block truncate">{row.handler.name}</span>
-          </TruncatedTooltip>
-        ) : (
-          <CollectionEmptyValue />
-        ),
+      cell: (row) => (
+        <FeedbackHandlerCell
+          row={row}
+          onAssign={onAssignRow}
+          className="block max-w-full truncate text-body"
+        />
+      ),
     },
     {
       key: "linked_issue",
@@ -168,7 +168,6 @@ function buildFeedbackColumns({
           onEdit={onEditRow}
           onHandover={onHandover}
           onDelete={onDeleteRow}
-          onAssign={onAssignRow}
           handoverPending={handoverPending}
           deletePending={deletePending}
         />
@@ -335,6 +334,7 @@ export function ExperienceFeedbackList({
       onOpenRow={onOpenRow}
       onEditRow={onEditRow}
       onDeleteRow={onDeleteRow}
+      onAssignRow={onAssignRow}
       onTransitionStatus={onTransitionStatus}
       onViewWorkflow={onViewWorkflow}
       onHandover={onHandover}
@@ -358,6 +358,7 @@ function FeedbackCardList({
   onOpenRow,
   onEditRow,
   onDeleteRow,
+  onAssignRow,
   onTransitionStatus,
   onViewWorkflow,
   onHandover,
@@ -372,6 +373,7 @@ function FeedbackCardList({
   onOpenRow?: (row: ExperienceFeedbackListItem) => void;
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem) => void;
+  onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => void;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
@@ -424,6 +426,12 @@ function FeedbackCardList({
                     {row.linked_issue.identifier}
                   </span>
                 ) : null}
+                <span
+                  className="min-w-0 shrink truncate"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <FeedbackHandlerCell row={row} onAssign={onAssignRow} />
+                </span>
                 <span className="ml-auto shrink-0" onClick={(event) => event.stopPropagation()}>
                   <FeedbackListRowAction
                     row={row}

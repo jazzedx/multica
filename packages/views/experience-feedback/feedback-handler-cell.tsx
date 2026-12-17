@@ -1,0 +1,80 @@
+"use client";
+
+import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
+import type { UpdateIssueRequest } from "@multica/core/types";
+import { cn } from "@multica/ui/lib/utils";
+import { CollectionEmptyValue } from "../layout/collection-list";
+import { AssigneePicker } from "../issues/components/pickers/assignee-picker";
+
+type Handler = { type: "member" | "agent"; id: string };
+
+/**
+ * 当前处理人 cell. The handler itself is the control: clicking the name (or
+ * the「未指派」placeholder) opens the assignee picker, so there is no separate
+ * 指派处理人 button. Works in any status, terminal ones included.
+ */
+export function FeedbackHandlerCell({
+  row,
+  onAssign,
+  className,
+  label,
+  showEmptyValue = true,
+}: {
+  row: ExperienceFeedbackListItem;
+  onAssign?: (row: ExperienceFeedbackListItem, handler: Handler) => void;
+  className?: string;
+  /** Optional prefix, e.g.「处理人」in the detail header. */
+  label?: string;
+  showEmptyValue?: boolean;
+}) {
+  const name = row.handler?.name?.trim() ?? "";
+  const handler = row.handler;
+  const assigneeType =
+    handler?.type === "agent" ? "agent" : handler?.type === "member" ? "member" : null;
+  const assigneeId = handler?.id ?? null;
+
+  if (!row.permissions.can_assign || !onAssign) {
+    if (!name) return showEmptyValue ? <CollectionEmptyValue /> : null;
+    return (
+      <span className={cn("inline-flex max-w-full items-center gap-1", className)}>
+        {label ? <span className="shrink-0 text-muted-foreground">{label}</span> : null}
+        <span className="truncate">{name}</span>
+      </span>
+    );
+  }
+
+  return (
+    <AssigneePicker
+      assigneeType={assigneeType}
+      assigneeId={assigneeId}
+      recordPicks={false}
+      align="start"
+      onUpdate={(updates: Partial<UpdateIssueRequest>) => {
+        const type = updates.assignee_type;
+        const id = updates.assignee_id;
+        if (type !== "member" && type !== "agent") return;
+        if (!id) return;
+        onAssign(row, { type, id });
+      }}
+      triggerRender={
+        <button
+          type="button"
+          title="点击指派处理人"
+          aria-label={name ? `改派处理人：${name}` : "指派处理人"}
+          className={cn(
+            "inline-flex max-w-full items-center gap-1 rounded-md px-1 -mx-1 text-left transition-colors hover:bg-surface-hover hover:text-foreground",
+            className,
+          )}
+          onClick={(event) => event.stopPropagation()}
+        >
+          {label ? <span className="shrink-0 text-muted-foreground">{label}</span> : null}
+          {name ? (
+            <span className="truncate">{name}</span>
+          ) : (
+            <span className="truncate text-muted-foreground">未指派</span>
+          )}
+        </button>
+      }
+    />
+  );
+}

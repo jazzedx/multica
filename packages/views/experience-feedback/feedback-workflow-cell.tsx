@@ -20,14 +20,12 @@ import {
 
 /**
  * The workflow options the current viewer may pick for this row. The server
- * authors the list per viewer, so a member who is neither admin nor reporter
- * simply gets an empty list and a static pill.
+ * authors the list, so a row without any transition still renders a static
+ * pill.
  */
 function feedbackRowStatusChoices(
   row: ExperienceFeedbackListItem,
 ): { to_status: string; action: string }[] {
-  // Terminal rows may still carry admin rollback options, so the server's
-  // per-viewer list is the only source of truth.
   return row.transitions;
 }
 

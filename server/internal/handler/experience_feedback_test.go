@@ -216,11 +216,12 @@ func TestExperienceFeedbackSetStatusWalksWorkflow(t *testing.T) {
 	transition("bogus").Want(http.StatusConflict)
 }
 
-func TestExperienceFeedbackSetStatusForbiddenForPlainMember(t *testing.T) {
+func TestExperienceFeedbackPlainMemberCanCollaborate(t *testing.T) {
 	withExperienceFeedbackV1(t)
-	created := createExperienceFeedbackForTest(t, "Member cannot accept")
+	created := createExperienceFeedbackForTest(t, "Member can collaborate")
 	memberID := seedExperienceFeedbackMember(t, "member")
 
+	// Any workspace member may move a feedback through the workflow.
 	req := withURLParams(
 		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
 			"action":    "set_status",
@@ -228,7 +229,11 @@ func TestExperienceFeedbackSetStatusForbiddenForPlainMember(t *testing.T) {
 		}), memberID),
 		"id", testWorkspaceID, "ref", created.DisplayID,
 	)
-	testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusForbidden)
+	var accepted ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusOK).JSON(&accepted)
+	if accepted.Status != "accepted" {
+		t.Fatalf("status = %q, want accepted", accepted.Status)
+	}
 
 	detailReq := withURLParams(
 		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), memberID),
@@ -236,12 +241,23 @@ func TestExperienceFeedbackSetStatusForbiddenForPlainMember(t *testing.T) {
 	)
 	var detail ExperienceFeedbackDetailResponse
 	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, detailReq).Want(http.StatusOK).JSON(&detail)
-	if detail.Permissions.CanEdit || detail.Permissions.CanDelete {
-		t.Fatalf("permissions = %+v, want no edit/delete for an unrelated member", detail.Permissions)
+	if !detail.Permissions.CanEdit || !detail.Permissions.CanDelete || !detail.Permissions.CanAssign {
+		t.Fatalf("permissions = %+v, want edit/delete/assign for a plain member", detail.Permissions)
 	}
-	if len(detail.Transitions) != 0 {
-		t.Fatalf("transitions = %+v, want none for an unrelated member", detail.Transitions)
+	if len(detail.Transitions) == 0 {
+		t.Fatalf("transitions = %+v, want transitions for a plain member", detail.Transitions)
 	}
+
+	// Any workspace member may also edit the feedback.
+	updateReq := withURLParams(
+		asUser(newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, map[string]any{
+			"title":     "Edited by member",
+			"body":      "body",
+			"scene_key": "boards.task",
+		}), memberID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, updateReq).Want(http.StatusOK)
 }
 
 func TestUpdateExperienceFeedbackContent(t *testing.T) {
@@ -285,14 +301,14 @@ func TestUpdateExperienceFeedbackContent(t *testing.T) {
 	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, blankReq).Want(http.StatusBadRequest)
 
 	memberID := seedExperienceFeedbackMember(t, "member")
-	forbiddenReq := withURLParams(
+	memberReq := withURLParams(
 		asUser(newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, map[string]any{
-			"title":     "Hijacked",
+			"title":     "Edited by member",
 			"scene_key": "boards.task",
 		}), memberID),
 		"id", testWorkspaceID, "ref", created.DisplayID,
 	)
-	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, forbiddenReq).Want(http.StatusForbidden)
+	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, memberReq).Want(http.StatusOK)
 }
 
 func TestDeleteExperienceFeedback(t *testing.T) {
@@ -300,14 +316,8 @@ func TestDeleteExperienceFeedback(t *testing.T) {
 	created := createExperienceFeedbackForTest(t, "Deletable feedback")
 
 	memberID := seedExperienceFeedbackMember(t, "member")
-	forbiddenReq := withURLParams(
-		asUser(newRequest(http.MethodDelete, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), memberID),
-		"id", testWorkspaceID, "ref", created.DisplayID,
-	)
-	testutil.Call(t, testHandler.DeleteExperienceFeedbackItem, forbiddenReq).Want(http.StatusForbidden)
-
 	deleteReq := withURLParams(
-		asUser(newRequest(http.MethodDelete, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), testUserID),
+		asUser(newRequest(http.MethodDelete, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), memberID),
 		"id", testWorkspaceID, "ref", created.DisplayID,
 	)
 	testutil.Call(t, testHandler.DeleteExperienceFeedbackItem, deleteReq).Want(http.StatusNoContent)
@@ -341,9 +351,9 @@ func TestExperienceFeedbackAssignHandler(t *testing.T) {
 		t.Fatalf("handler = %+v, want the assigned member", assigned.Handler)
 	}
 
-	// A plain member may not assign a handler.
+	// A plain member may assign a handler too.
 	memberID := seedExperienceFeedbackMember(t, "member")
-	forbiddenReq := withURLParams(
+	memberAssignReq := withURLParams(
 		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
 			"action":       "set_handler",
 			"handler_type": "member",
@@ -351,7 +361,51 @@ func TestExperienceFeedbackAssignHandler(t *testing.T) {
 		}), memberID),
 		"id", testWorkspaceID, "ref", created.DisplayID,
 	)
-	testutil.Call(t, testHandler.TransitionExperienceFeedback, forbiddenReq).Want(http.StatusForbidden)
+	var memberAssigned ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, memberAssignReq).Want(http.StatusOK).JSON(&memberAssigned)
+	if memberAssigned.Handler == nil || memberAssigned.Handler.ID != memberID {
+		t.Fatalf("handler = %+v, want the member to assign themselves", memberAssigned.Handler)
+	}
+
+	// Closed and declined feedback can still have their handler set.
+	for _, terminal := range []string{"declined", "closed"} {
+		if terminal == "closed" {
+			for _, to := range []string{"pending", "accepted", "in_progress", "awaiting_verification", "closed"} {
+				req := withURLParams(
+					asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+						"action":    "set_status",
+						"to_status": to,
+					}), memberID),
+					"id", testWorkspaceID, "ref", created.DisplayID,
+				)
+				testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusOK)
+			}
+		} else {
+			declineReq := withURLParams(
+				asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+					"action": "decline",
+				}), memberID),
+				"id", testWorkspaceID, "ref", created.DisplayID,
+			)
+			testutil.Call(t, testHandler.TransitionExperienceFeedback, declineReq).Want(http.StatusOK)
+		}
+		assignReq := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+				"action":       "set_handler",
+				"handler_type": "member",
+				"handler_id":   testUserID,
+			}), memberID),
+			"id", testWorkspaceID, "ref", created.DisplayID,
+		)
+		var assignedTerminal ExperienceFeedbackListItem
+		testutil.Call(t, testHandler.TransitionExperienceFeedback, assignReq).Want(http.StatusOK).JSON(&assignedTerminal)
+		if assignedTerminal.Status != terminal {
+			t.Fatalf("status = %q, want %q", assignedTerminal.Status, terminal)
+		}
+		if assignedTerminal.Handler == nil || assignedTerminal.Handler.ID != testUserID {
+			t.Fatalf("handler = %+v, want assignment on %s feedback", assignedTerminal.Handler, terminal)
+		}
+	}
 }
 
 func TestExperienceFeedbackListSortingAndPagingDefaults(t *testing.T) {
@@ -478,33 +532,46 @@ func TestExperienceFeedbackAdminRollback(t *testing.T) {
 	}
 }
 
-func TestExperienceFeedbackRollbackForbiddenForReporter(t *testing.T) {
+func TestExperienceFeedbackAnyStatusRollsBackToPending(t *testing.T) {
 	withExperienceFeedbackV1(t)
-	created := createExperienceFeedbackForTest(t, "Reporter cannot rollback")
+	created := createExperienceFeedbackForTest(t, "Any status rolls back to pending")
+	memberID := seedExperienceFeedbackMember(t, "member")
 
-	// Walk the feedback to awaiting_verification as admin.
-	for _, to := range []string{"accepted", "in_progress", "awaiting_verification"} {
+	transition := func(actorID, action, to string) *testutil.Response {
+		body := map[string]any{"action": action}
+		if to != "" {
+			body["to_status"] = to
+		}
 		req := withURLParams(
-			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
-				"action":    "set_status",
-				"to_status": to,
-			}), testUserID),
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", body), actorID),
 			"id", testWorkspaceID, "ref", created.DisplayID,
 		)
-		testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusOK)
+		return testutil.Call(t, testHandler.TransitionExperienceFeedback, req)
 	}
 
-	// The reporter (testUserID) is an admin in this fixture, so seed a plain
-	// member and confirm they cannot use rollback either.
-	memberID := seedExperienceFeedbackMember(t, "member")
-	req := withURLParams(
-		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
-			"action":    "rollback",
-			"to_status": "pending",
-		}), memberID),
-		"id", testWorkspaceID, "ref", created.DisplayID,
-	)
-	testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusForbidden)
+	// Walk forward as a plain member to every non-initial state, and from
+	// each one roll back to 待处理 (the initial state).
+	steps := []string{"accepted", "in_progress", "awaiting_verification", "closed"}
+	for i, to := range steps {
+		transition(memberID, "set_status", to).Want(http.StatusOK)
+		var rolledBack ExperienceFeedbackListItem
+		transition(memberID, "set_status", "pending").Want(http.StatusOK).JSON(&rolledBack)
+		if rolledBack.Status != "pending" {
+			t.Fatalf("rollback from %s: status = %q, want pending", to, rolledBack.Status)
+		}
+		// Re-walk to the next step.
+		for _, replay := range steps[:i+1] {
+			transition(memberID, "set_status", replay).Want(http.StatusOK)
+		}
+	}
+	// Declined also rolls back to pending.
+	transition(memberID, "set_status", "pending").Want(http.StatusOK)
+	transition(memberID, "set_status", "declined").Want(http.StatusOK)
+	var declinedReopened ExperienceFeedbackListItem
+	transition(memberID, "set_status", "pending").Want(http.StatusOK).JSON(&declinedReopened)
+	if declinedReopened.Status != "pending" {
+		t.Fatalf("rollback from declined: status = %q, want pending", declinedReopened.Status)
+	}
 }
 
 func TestExperienceFeedbackPendingAndClosedViews(t *testing.T) {
@@ -540,10 +607,10 @@ func TestExperienceFeedbackPendingAndClosedViews(t *testing.T) {
 	)
 	testutil.Call(t, testHandler.TransitionExperienceFeedback, assignReq).Want(http.StatusOK)
 
-	// 待我处理: an admin sees pending feedback; a plain member sees the
-	// feedback whose handler is themselves.
-	if !listDisplayIDs(testUserID, "view=pending")[created.DisplayID] {
-		t.Fatalf("admin 待我处理 should include pending feedback %s", created.DisplayID)
+	// 待我处理: feedback whose current handler (当前处理人) is the viewer,
+	// for admins and plain members alike.
+	if listDisplayIDs(testUserID, "view=pending")[created.DisplayID] {
+		t.Fatalf("admin 待我处理 should not include feedback assigned to another member %s", created.DisplayID)
 	}
 	if !listDisplayIDs(memberID, "view=pending")[created.DisplayID] {
 		t.Fatalf("handler 待我处理 should include assigned feedback %s", created.DisplayID)
@@ -552,8 +619,35 @@ func TestExperienceFeedbackPendingAndClosedViews(t *testing.T) {
 		t.Fatalf("unrelated member 待我处理 should not include %s", created.DisplayID)
 	}
 
-	// Once accepted, it is no longer pending for the admin, but it is still
-	// the member's assignment.
+	// Assign it to the admin: now it is the admin's 待我处理 and no longer the
+	// member's.
+	assignAdminReq := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+			"action":       "set_handler",
+			"handler_type": "member",
+			"handler_id":   testUserID,
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, assignAdminReq).Want(http.StatusOK)
+	if !listDisplayIDs(testUserID, "view=pending")[created.DisplayID] {
+		t.Fatalf("admin 待我处理 should include feedback assigned to the admin %s", created.DisplayID)
+	}
+	if listDisplayIDs(memberID, "view=pending")[created.DisplayID] {
+		t.Fatalf("member 待我处理 should not include feedback reassigned to the admin %s", created.DisplayID)
+	}
+
+	// Reassign to the member; acceptance does not change whose assignment it is.
+	reassignReq := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+			"action":       "set_handler",
+			"handler_type": "member",
+			"handler_id":   memberID,
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, reassignReq).Want(http.StatusOK)
+
 	acceptReq := withURLParams(
 		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
 			"action": "accept",

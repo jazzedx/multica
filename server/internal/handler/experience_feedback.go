@@ -163,11 +163,9 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin b
 			reporterID = parseUUID(viewerUserID)
 		}
 	case "pending":
-		// 「待我处理」: admins see pending feedback waiting to be accepted;
-		// everyone else sees the feedback currently assigned to them.
-		if admin {
-			statusIn = []string{"pending"}
-		} else if viewerUserID != "" {
+		// 「待我处理」: feedback whose current handler (当前处理人) is the
+		// viewer — the same rule for admins and ordinary members alike.
+		if viewerUserID != "" {
 			handlerID = parseUUID(viewerUserID)
 		}
 	case "needs_verify":
@@ -228,7 +226,6 @@ func (h *Handler) enrichExperienceFeedbackItem(
 	viewerUserID string,
 	row db.ExperienceFeedback,
 ) ExperienceFeedbackListItem {
-	userID := viewerUserID
 	item := ExperienceFeedbackListItem{
 		ID:        uuidToString(row.ID),
 		DisplayID: experienceFeedbackDisplayID(row.TypeKey, row.Number),
@@ -245,21 +242,19 @@ func (h *Handler) enrichExperienceFeedbackItem(
 		Permissions: ExperienceFeedbackPermissions{},
 		Transitions: []ExperienceFeedbackTransitionOption{},
 	}
-	admin := isExperienceFeedbackAdmin(member.Role)
-	reporter := uuidToString(row.ReporterUserID) == userID
-	item.Permissions.CanEdit = admin || reporter
-	item.Permissions.CanDelete = admin || reporter
-	item.Transitions = experienceFeedbackAvailableTransitions(row.Status, admin, reporter)
-	if admin && row.Status == "pending" {
+	// Collaboration is open to every workspace member: anyone may edit,
+	// delete, assign, hand over and move a feedback through its workflow.
+	item.Permissions.CanEdit = true
+	item.Permissions.CanDelete = true
+	item.Transitions = experienceFeedbackAvailableTransitions(row.Status)
+	if row.Status == "pending" {
 		item.Permissions.CanAccept = true
 	}
-	if admin && row.Status != "closed" && row.Status != "declined" {
-		item.Permissions.CanAssign = true
-	}
-	if admin && !row.LinkedIssueID.Valid && (row.Status == "accepted" || row.Status == "in_progress") {
+	item.Permissions.CanAssign = true
+	if !row.LinkedIssueID.Valid && (row.Status == "accepted" || row.Status == "in_progress") {
 		item.Permissions.CanHandover = true
 	}
-	if row.Status == "awaiting_verification" && (reporter || admin) {
+	if row.Status == "awaiting_verification" {
 		item.Permissions.CanVerify = true
 	}
 	if row.HandlerType.Valid && row.HandlerID.Valid {

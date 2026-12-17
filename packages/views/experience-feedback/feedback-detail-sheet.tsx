@@ -28,7 +28,7 @@ import { FeedbackWorkflowDiagram } from "./feedback-workflow-diagram";
 import { FeedbackEventTimeline } from "./feedback-event-timeline";
 import { FeedbackCommentThread } from "./feedback-comment-thread";
 import { FeedbackCommentComposer } from "./feedback-comment-composer";
-import { FeedbackAcceptAssign } from "./feedback-accept-assign";
+import { FeedbackHandlerCell } from "./feedback-handler-cell";
 import { FeedbackVerifyPassConfirmDialog } from "./feedback-verify-pass-confirm";
 import { FeedbackDeclineConfirmDialog } from "./feedback-decline-confirm";
 import { FeedbackRichEditorField } from "./feedback-rich-editor-field";
@@ -236,9 +236,19 @@ export function FeedbackDetailSheet({
                       提交人 {detail.reporter.name?.trim() || "—"}
                       <RelativeTime value={detail.updated_at} className="ml-1 text-faint-foreground" />
                     </span>
-                    {detail.handler?.name?.trim() ? (
-                      <span>处理人 {detail.handler.name}</span>
-                    ) : null}
+                    <FeedbackHandlerCell
+                      row={detail}
+                      label="处理人"
+                      showEmptyValue={false}
+                      className="text-caption"
+                      onAssign={(_row, handler) =>
+                        transitionMutation.mutate({
+                          action: "set_handler",
+                          handler_type: handler.type,
+                          handler_id: handler.id,
+                        })
+                      }
+                    />
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -337,21 +347,6 @@ export function FeedbackDetailSheet({
                             >
                               未接纳
                             </Button>
-                          ) : null}
-                          {detail.permissions.can_assign &&
-                          detail.status !== "closed" &&
-                          detail.status !== "declined" ? (
-                            <FeedbackAcceptAssign
-                              disabled={transitionMutation.isPending}
-                              handler={detail.handler}
-                              onAssign={({ type, id }) =>
-                                transitionMutation.mutate({
-                                  action: "set_handler",
-                                  handler_type: type,
-                                  handler_id: id,
-                                })
-                              }
-                            />
                           ) : null}
                           {detail.transitions
                             .filter((tr) => tr.action !== "accept" && tr.action !== "decline")
