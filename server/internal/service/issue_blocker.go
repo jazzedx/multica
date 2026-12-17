@@ -87,7 +87,8 @@ func (s *IssueWakeupService) backfillBlockerRules(ctx context.Context) error {
  WHERE i.parent_issue_id IS NOT NULL AND i.stage IS NOT NULL
  AND i.status NOT IN ('done','cancelled')
  AND NOT EXISTS(SELECT 1 FROM issue_wakeup w WHERE w.issue_id=i.id AND w.system_rule='blockers_done')
- AND issue_has_open_blockers(i.workspace_id,i.id) LIMIT 100`)
+ AND EXISTS (SELECT 1 FROM workspace ws WHERE ws.id=i.workspace_id)
+ AND issue_has_open_blockers(i.workspace_id,i.id) LIMIT 100 FOR KEY SHARE OF i`)
 	if err != nil {
 		return err
 	}

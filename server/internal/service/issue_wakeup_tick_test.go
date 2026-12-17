@@ -395,3 +395,40 @@ func TestPendingWakeupInputsReportsAnIncompleteScan(t *testing.T) {
 		t.Fatal("a scan whose context ended reported a complete result")
 	}
 }
+
+// Reproduce legacy rows left behind by writers that bypassed the normal
+// workspace and issue teardown paths.
+func TestWakeupTickDeletedOwners(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		deleteWorkspace bool
+		system          bool
+	}{
+		{"workspace", true, true},
+		{"issue", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, s, issue, agent := wakeFixture(t)
+			ws := parseTestUUID(t, f.WorkspaceID)
+			var id pgtype.UUID
+			if tc.system {
+				id = dbid.NewV7()
+				f.Exec(t, `INSERT INTO issue_wakeup (id,workspace_id,issue_id,instruction,kind,mode,event_types,timezone,condition,system_rule,next_fire_at)
+    VALUES ($1,$2,$3,'','event','continuous',ARRAY['issue.status_changed'],'UTC','{"type":"blockers_done"}','blockers_done',now())`, id, ws, issue)
+			} else {
+				id = wakeCreate(t, f, s, issue, WakeupInput{AgentID: agent, Kind: "event", Instruction: "Review", Condition: condition(t, map[string]any{"type": "issue_field", "field": "status", "value": "blocked"})}).ID
+				f.Exec(t, "UPDATE issue_wakeup SET next_fire_at=now() WHERE id=$1", id)
+			}
+			f.Exec(t, "DELETE FROM issue WHERE id=$1", issue)
+			if tc.deleteWorkspace {
+				f.Exec(t, "DELETE FROM workspace WHERE id=$1", ws)
+			}
+			if err := s.TickWorkspaces(t.Context(), ws); err != nil {
+				t.Fatal(err)
+			}
+			if f.Count(t, "SELECT count(*) FROM issue_wakeup WHERE id=$1", id) != 0 {
+				t.Fatal("deleted owner still scheduled")
+			}
+		})
+	}
+}

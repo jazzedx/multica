@@ -345,3 +345,41 @@ SELECT count(*) FROM agent_task_queue WHERE id=ANY(@ids::uuid[]) AND agent_id= @
 -- from the rule instead.
 UPDATE issue_wakeup SET parent_comment_id=NULL
 WHERE workspace_id= @workspace_id AND parent_comment_id=ANY(@comment_ids::uuid[]);
+
+-- name: LockSystemWakeupParent :one
+-- Workspace teardown and single-issue deletion both lock issues FOR UPDATE
+-- before sweeping their rules. A backfill must not recreate one afterwards.
+SELECT i.* FROM issue i JOIN workspace ws ON ws.id=i.workspace_id
+WHERE i.id = @issue_id FOR KEY SHARE OF i;
+
+-- name: SweepOrphanWakeups :one
+-- A disabled or event-only rule can outlive a deleted owner without ever
+-- becoming due. Walk bounded primary-key pages, including receipts whose
+-- rule already disappeared. Revisit busy rows on the next trip around.
+WITH rules AS MATERIALIZED (
+ SELECT w.id, w.workspace_id, w.issue_id FROM issue_wakeup w
+ WHERE w.id > @after_rule::uuid ORDER BY w.id LIMIT 512
+), stale AS MATERIALIZED (
+ SELECT w.id FROM rules p JOIN issue_wakeup w ON w.id=p.id
+ WHERE NOT EXISTS (SELECT 1 FROM workspace ws WHERE ws.id=p.workspace_id)
+    OR NOT EXISTS (SELECT 1 FROM issue i WHERE i.id=p.issue_id AND i.workspace_id=p.workspace_id)
+ FOR UPDATE OF w SKIP LOCKED
+), receipts AS MATERIALIZED (
+ SELECT r.id,r.wakeup_id FROM issue_wakeup_receipt r
+ WHERE r.id > @after_receipt::uuid ORDER BY r.id LIMIT 1024
+), lost AS MATERIALIZED (
+ SELECT r.id FROM receipts p JOIN issue_wakeup_receipt r ON r.id=p.id
+ WHERE NOT EXISTS (SELECT 1 FROM issue_wakeup w WHERE w.id=p.wakeup_id)
+ FOR UPDATE OF r SKIP LOCKED
+), removed_receipts AS (
+ DELETE FROM issue_wakeup_receipt r USING (
+   SELECT x.id FROM stale s JOIN issue_wakeup_receipt x ON x.wakeup_id=s.id
+   UNION ALL SELECT id FROM lost
+ ) victims WHERE r.id=victims.id RETURNING r.id
+), removed_rules AS (
+ DELETE FROM issue_wakeup w WHERE w.id IN (SELECT id FROM stale) RETURNING w.id
+)
+SELECT COALESCE((SELECT id FROM rules ORDER BY id OFFSET 511 LIMIT 1),'00000000-0000-0000-0000-000000000000')::uuid AS next_rule,
+       COALESCE((SELECT id FROM receipts ORDER BY id OFFSET 1023 LIMIT 1),'00000000-0000-0000-0000-000000000000')::uuid AS next_receipt,
+       (SELECT count(*) FROM removed_rules) AS rules_removed,
+       (SELECT count(*) FROM removed_receipts) AS receipts_removed;

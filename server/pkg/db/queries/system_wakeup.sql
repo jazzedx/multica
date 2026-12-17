@@ -40,6 +40,7 @@ UPDATE workspace SET settings=COALESCE(settings,'{}'::jsonb) || @patch::jsonb,up
 -- Open parents that predate their rule, for the one-time backfill.
 SELECT p.* FROM (SELECT DISTINCT c.parent_issue_id AS id FROM issue c WHERE c.parent_issue_id IS NOT NULL) parents
 JOIN issue p ON p.id=parents.id
+JOIN workspace ws ON ws.id=p.workspace_id
 WHERE NOT EXISTS(SELECT 1 FROM issue_wakeup w WHERE w.issue_id=p.id AND w.system_rule= @system_rule)
  AND p.status NOT IN ('done','cancelled')
  AND NOT EXISTS(SELECT 1 FROM issue_status s WHERE s.workspace_id=p.workspace_id AND s.key=p.status AND s.category IN ('done','closed'))

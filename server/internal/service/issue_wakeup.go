@@ -113,6 +113,7 @@ func (s *IssueWakeupService) Expiry(in *WakeupInput, now time.Time) (pgtype.Time
 type IssueWakeupService struct {
 	Tasks              *TaskService
 	blockersBackfilled atomic.Bool
+	sweepCursor        atomic.Pointer[db.SweepOrphanWakeupsParams]
 }
 
 func (s *IssueWakeupService) Validate(in *WakeupInput, now time.Time) (pgtype.Timestamptz, error) {
@@ -679,7 +680,25 @@ func (s *IssueWakeupService) Tick(ctx context.Context) error {
 	if err := s.backfillBlockerRules(ctx); err != nil {
 		return err
 	}
-	return s.tick(ctx, nil)
+	// Dispatch first so maintenance cannot starve live schedules. The cursor
+	// is only a scan position: restarting from the beginning is harmless.
+	dispatchErr := s.tick(ctx, nil)
+	cleanupCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cursor := s.sweepCursor.Load()
+	if cursor == nil {
+		zero := pgtype.UUID{Valid: true}
+		cursor = &db.SweepOrphanWakeupsParams{AfterRule: zero, AfterReceipt: zero}
+	}
+	page, err := s.Tasks.Queries.SweepOrphanWakeups(cleanupCtx, *cursor)
+	if err != nil {
+		return errors.Join(dispatchErr, fmt.Errorf("clean orphan wakeups: %w", err))
+	}
+	s.sweepCursor.Store(&db.SweepOrphanWakeupsParams{AfterRule: page.NextRule, AfterReceipt: page.NextReceipt})
+	if page.RulesRemoved+page.ReceiptsRemoved > 0 {
+		slog.InfoContext(ctx, "cleaned orphan wakeups", "rules", page.RulesRemoved, "receipts", page.ReceiptsRemoved)
+	}
+	return dispatchErr
 }
 
 // TickWorkspaces is one Tick pass over the given workspaces' ready wakeups.
@@ -1048,28 +1067,8 @@ func (s *IssueWakeupService) dispatch(ctx context.Context, prev db.IssueWakeup) 
 		return err
 	}
 	q := s.Tasks.Queries.WithTx(tx)
-	var fenced bool
-	if candidate.ID.Valid {
-		if err = tx.QueryRow(ctx, "SELECT lock_task_owner_rows($1,$2,$3)", candidate.ID, prev.IssueID, candidate.RuntimeID).Scan(&fenced); err != nil {
-			return err
-		}
-		if !fenced {
-			return pgx.ErrNoRows
-		}
-	} else {
-		if _, err = q.LockWorkspaceForChatSessionCreate(ctx, prev.WorkspaceID); err != nil {
-			return err
-		}
-	}
-	issue, err := q.LockWakeupIssue(ctx, prev.IssueID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return qCleanupMissingWakeup(ctx, tx, prev.ID)
-	}
-	if err != nil {
-		return err
-	}
-	w, err := q.LockIssueWakeup(ctx, prev.ID)
-	if err != nil {
+	issue, w, err := lockWakeupDispatch(ctx, tx, q, prev, candidate)
+	if err != nil || !w.ID.Valid {
 		return err
 	}
 	if w.Revision != prev.Revision {
@@ -1465,7 +1464,44 @@ func (s *IssueWakeupService) dispatch(ctx context.Context, prev db.IssueWakeup) 
 	return nil
 }
 
-func qCleanupMissingWakeup(ctx context.Context, tx pgx.Tx, id pgtype.UUID) error {
+// lockWakeupDispatch returns an empty rule if teardown won the race. Both
+// system and personal rules can lose their owner after the scheduler's scan.
+func lockWakeupDispatch(ctx context.Context, tx pgx.Tx, q *db.Queries, prev db.IssueWakeup, agent db.Agent) (db.Issue, db.IssueWakeup, error) {
+	var fenced bool
+	if agent.ID.Valid {
+		if err := tx.QueryRow(ctx, "SELECT lock_task_owner_rows($1,$2,$3)", agent.ID, prev.IssueID, agent.RuntimeID).Scan(&fenced); err != nil {
+			return db.Issue{}, db.IssueWakeup{}, err
+		}
+	}
+	if !fenced {
+		// A failed fence can also mean a missing agent or runtime. Only
+		// discard the rule if the workspace or the issue itself is gone.
+		_, err := q.LockWorkspaceForChatSessionCreate(ctx, prev.WorkspaceID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return db.Issue{}, db.IssueWakeup{}, cleanupMissingWakeup(ctx, tx, prev.ID)
+		}
+		if err != nil {
+			return db.Issue{}, db.IssueWakeup{}, err
+		}
+	}
+	issue, err := q.LockWakeupIssue(ctx, prev.IssueID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Issue{}, db.IssueWakeup{}, cleanupMissingWakeup(ctx, tx, prev.ID)
+	}
+	if err != nil {
+		return db.Issue{}, db.IssueWakeup{}, err
+	}
+	if issue.WorkspaceID != prev.WorkspaceID || (agent.ID.Valid && !fenced) {
+		return db.Issue{}, db.IssueWakeup{}, pgx.ErrNoRows
+	}
+	w, err := q.LockIssueWakeup(ctx, prev.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Issue{}, db.IssueWakeup{}, nil
+	}
+	return issue, w, err
+}
+
+func cleanupMissingWakeup(ctx context.Context, tx pgx.Tx, id pgtype.UUID) error {
 	if _, err := tx.Exec(ctx, "DELETE FROM issue_wakeup_receipt WHERE wakeup_id=$1", id); err != nil {
 		return err
 	}

@@ -1592,6 +1592,53 @@ func (q *Queries) LockIssueWakeup(ctx context.Context, id pgtype.UUID) (IssueWak
 	return i, err
 }
 
+const lockSystemWakeupParent = `-- name: LockSystemWakeupParent :one
+SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority, i.assignee_type, i.assignee_id, i.creator_type, i.creator_id, i.parent_issue_id, i.acceptance_criteria, i.context_refs, i.position, i.due_date, i.created_at, i.updated_at, i.number, i.project_id, i.origin_type, i.origin_id, i.first_executed_at, i.start_date, i.metadata, i.stage, i.properties, i.revision, i.last_activity_at, i.triage_state, i.duplicate_of_issue_id, i.requester_user_id, i.description_revision FROM issue i JOIN workspace ws ON ws.id=i.workspace_id
+WHERE i.id = $1 FOR KEY SHARE OF i
+`
+
+// Workspace teardown and single-issue deletion both lock issues FOR UPDATE
+// before sweeping their rules. A backfill must not recreate one afterwards.
+func (q *Queries) LockSystemWakeupParent(ctx context.Context, issueID pgtype.UUID) (Issue, error) {
+	row := q.db.QueryRow(ctx, lockSystemWakeupParent, issueID)
+	var i Issue
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Title,
+		&i.Description,
+		&i.Status,
+		&i.Priority,
+		&i.AssigneeType,
+		&i.AssigneeID,
+		&i.CreatorType,
+		&i.CreatorID,
+		&i.ParentIssueID,
+		&i.AcceptanceCriteria,
+		&i.ContextRefs,
+		&i.Position,
+		&i.DueDate,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Number,
+		&i.ProjectID,
+		&i.OriginType,
+		&i.OriginID,
+		&i.FirstExecutedAt,
+		&i.StartDate,
+		&i.Metadata,
+		&i.Stage,
+		&i.Properties,
+		&i.Revision,
+		&i.LastActivityAt,
+		&i.TriageState,
+		&i.DuplicateOfIssueID,
+		&i.RequesterUserID,
+		&i.DescriptionRevision,
+	)
+	return i, err
+}
+
 const lockWakeupIssue = `-- name: LockWakeupIssue :one
 SELECT id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, stage, properties, revision, last_activity_at, triage_state, duplicate_of_issue_id, requester_user_id, description_revision FROM issue WHERE id= $1 FOR NO KEY UPDATE
 `
@@ -2068,6 +2115,63 @@ type SetWakeupConditionStateParams struct {
 func (q *Queries) SetWakeupConditionState(ctx context.Context, arg SetWakeupConditionStateParams) error {
 	_, err := q.db.Exec(ctx, setWakeupConditionState, arg.ConditionState, arg.NextFireAt, arg.ID)
 	return err
+}
+
+const sweepOrphanWakeups = `-- name: SweepOrphanWakeups :one
+WITH rules AS MATERIALIZED (
+ SELECT w.id, w.workspace_id, w.issue_id FROM issue_wakeup w
+ WHERE w.id > $1::uuid ORDER BY w.id LIMIT 512
+), stale AS MATERIALIZED (
+ SELECT w.id FROM rules p JOIN issue_wakeup w ON w.id=p.id
+ WHERE NOT EXISTS (SELECT 1 FROM workspace ws WHERE ws.id=p.workspace_id)
+    OR NOT EXISTS (SELECT 1 FROM issue i WHERE i.id=p.issue_id AND i.workspace_id=p.workspace_id)
+ FOR UPDATE OF w SKIP LOCKED
+), receipts AS MATERIALIZED (
+ SELECT r.id,r.wakeup_id FROM issue_wakeup_receipt r
+ WHERE r.id > $2::uuid ORDER BY r.id LIMIT 1024
+), lost AS MATERIALIZED (
+ SELECT r.id FROM receipts p JOIN issue_wakeup_receipt r ON r.id=p.id
+ WHERE NOT EXISTS (SELECT 1 FROM issue_wakeup w WHERE w.id=p.wakeup_id)
+ FOR UPDATE OF r SKIP LOCKED
+), removed_receipts AS (
+ DELETE FROM issue_wakeup_receipt r USING (
+   SELECT x.id FROM stale s JOIN issue_wakeup_receipt x ON x.wakeup_id=s.id
+   UNION ALL SELECT id FROM lost
+ ) victims WHERE r.id=victims.id RETURNING r.id
+), removed_rules AS (
+ DELETE FROM issue_wakeup w WHERE w.id IN (SELECT id FROM stale) RETURNING w.id
+)
+SELECT COALESCE((SELECT id FROM rules ORDER BY id OFFSET 511 LIMIT 1),'00000000-0000-0000-0000-000000000000')::uuid AS next_rule,
+       COALESCE((SELECT id FROM receipts ORDER BY id OFFSET 1023 LIMIT 1),'00000000-0000-0000-0000-000000000000')::uuid AS next_receipt,
+       (SELECT count(*) FROM removed_rules) AS rules_removed,
+       (SELECT count(*) FROM removed_receipts) AS receipts_removed
+`
+
+type SweepOrphanWakeupsParams struct {
+	AfterRule    pgtype.UUID `json:"after_rule"`
+	AfterReceipt pgtype.UUID `json:"after_receipt"`
+}
+
+type SweepOrphanWakeupsRow struct {
+	NextRule        pgtype.UUID `json:"next_rule"`
+	NextReceipt     pgtype.UUID `json:"next_receipt"`
+	RulesRemoved    int64       `json:"rules_removed"`
+	ReceiptsRemoved int64       `json:"receipts_removed"`
+}
+
+// A disabled or event-only rule can outlive a deleted owner without ever
+// becoming due. Walk bounded primary-key pages, including receipts whose
+// rule already disappeared. Revisit busy rows on the next trip around.
+func (q *Queries) SweepOrphanWakeups(ctx context.Context, arg SweepOrphanWakeupsParams) (SweepOrphanWakeupsRow, error) {
+	row := q.db.QueryRow(ctx, sweepOrphanWakeups, arg.AfterRule, arg.AfterReceipt)
+	var i SweepOrphanWakeupsRow
+	err := row.Scan(
+		&i.NextRule,
+		&i.NextReceipt,
+		&i.RulesRemoved,
+		&i.ReceiptsRemoved,
+	)
+	return i, err
 }
 
 const touchWakeupDispatch = `-- name: TouchWakeupDispatch :exec

@@ -166,6 +166,11 @@ func (s *IssueWakeupService) processChildEvents(ctx context.Context, parentID pg
 	}
 	defer tx.Rollback(ctx)
 	q := s.Tasks.Queries.WithTx(tx)
+	// Take the parent before the events, in the same order as deletion.
+	parent, parentErr := q.LockSystemWakeupParent(ctx, parentID)
+	if parentErr != nil && !errors.Is(parentErr, pgx.ErrNoRows) {
+		return parentErr
+	}
 	events, err := q.ClaimChildEvents(ctx, parentID)
 	if err != nil || len(events) == 0 {
 		return err
@@ -196,12 +201,8 @@ func (s *IssueWakeupService) processChildEvents(ctx context.Context, parentID pg
 		}
 		return tx.Commit(ctx)
 	}
-	parent, err := q.GetIssue(ctx, parentID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(parentErr, pgx.ErrNoRows) {
 		return finish()
-	}
-	if err != nil {
-		return err
 	}
 	active, err := wakeupIssueActive(ctx, q, parent)
 	if err != nil {
@@ -294,7 +295,15 @@ func (s *IssueWakeupService) ensureRule(ctx context.Context, parent db.Issue) er
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err = EnsureChildDoneRule(ctx, tx, s.Tasks.Queries.WithTx(tx), parent); err != nil {
+	q := s.Tasks.Queries.WithTx(tx)
+	current, err := q.LockSystemWakeupParent(ctx, parent.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = EnsureChildDoneRule(ctx, tx, q, current); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -420,26 +429,8 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 		return err
 	}
 	q := s.Tasks.Queries.WithTx(tx)
-	if target.Agent.ID.Valid {
-		var fenced bool
-		if err = tx.QueryRow(ctx, "SELECT lock_task_owner_rows($1,$2,$3)", target.Agent.ID, prev.IssueID, target.Agent.RuntimeID).Scan(&fenced); err != nil {
-			return err
-		}
-		if !fenced {
-			return pgx.ErrNoRows
-		}
-	} else if _, err = q.LockWorkspaceForChatSessionCreate(ctx, prev.WorkspaceID); err != nil {
-		return err
-	}
-	issue, err := q.LockWakeupIssue(ctx, prev.IssueID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return qCleanupMissingWakeup(ctx, tx, prev.ID)
-	}
-	if err != nil {
-		return err
-	}
-	w, err := q.LockIssueWakeup(ctx, prev.ID)
-	if err != nil {
+	issue, w, err := lockWakeupDispatch(ctx, tx, q, prev, target.Agent)
+	if err != nil || !w.ID.Valid {
 		return err
 	}
 	if w.Revision != prev.Revision {
