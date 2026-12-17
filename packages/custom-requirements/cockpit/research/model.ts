@@ -603,3 +603,255 @@ export function candidateInitialStatus(middleKeys: readonly string[]): string {
   if (middleKeys.includes("station_1")) return "station_1";
   return middleKeys[0] ?? "backlog";
 }
+
+// ---------------------------------------------------------------------------
+// Presentation groupings for the three-column research workbench. These are
+// view-only lenses over the existing six knowledge categories; no new server
+// categories or document conventions are introduced.
+// ---------------------------------------------------------------------------
+
+export type ResearchDomainKey = "mod" | "flow" | "rule" | "const";
+
+export interface ResearchDomain {
+  key: ResearchDomainKey;
+  code: string;
+  title: string;
+  categoryKeys: readonly string[];
+}
+
+export const RESEARCH_DOMAINS: readonly ResearchDomain[] = [
+  { key: "mod", code: "MOD", title: "业务功能模块", categoryKeys: ["business_term", "role_responsibility"] },
+  { key: "flow", code: "FLOW", title: "核心业务流程", categoryKeys: ["business_process"] },
+  { key: "rule", code: "RULE", title: "业务规则手册", categoryKeys: ["business_rule"] },
+  { key: "const", code: "CONST", title: "业务与系统约束", categoryKeys: ["pain_goal"] },
+];
+
+export function domainForCategoryKey(categoryKey: string): ResearchDomainKey | null {
+  return RESEARCH_DOMAINS.find((domain) => domain.categoryKeys.includes(categoryKey))?.key ?? null;
+}
+
+export interface DomainEntry {
+  entry: KnowledgeBaseEntry;
+  category: KnowledgeBaseCategory;
+}
+
+export function domainEntries(catalog: ProjectKnowledgeBase | null, key: ResearchDomainKey): DomainEntry[] {
+  if (!catalog) return [];
+  const domain = RESEARCH_DOMAINS.find((item) => item.key === key);
+  if (!domain) return [];
+  const result: DomainEntry[] = [];
+  for (const category of catalog.knowledge) {
+    if (!domain.categoryKeys.includes(category.key)) continue;
+    for (const entry of category.entries) result.push({ entry, category });
+  }
+  return result;
+}
+
+export interface ResearchStats {
+  modules: number;
+  flows: number;
+  rules: number;
+  conflicts: number;
+  materials: number;
+  locked: number;
+}
+
+/** Capsule counts for the workbench header. Conflicts are pending OQ entries. */
+export function researchStats(catalog: ProjectKnowledgeBase | null): ResearchStats {
+  if (!catalog) {
+    return { modules: 0, flows: 0, rules: 0, conflicts: 0, materials: 0, locked: 0 };
+  }
+  const locked = catalog.knowledge.reduce(
+    (total, category) =>
+      total + category.entries.filter((entry) => isLockedEntry(entry)).length,
+    0,
+  );
+  return {
+    modules: domainEntries(catalog, "mod").length,
+    flows: domainEntries(catalog, "flow").length,
+    rules: domainEntries(catalog, "rule").length,
+    conflicts: openQuestions(catalog).filter(
+      (entry) => entry.status === "待确认" || entry.status === "",
+    ).length,
+    materials: catalog.materials.length,
+    locked,
+  };
+}
+
+/** A knowledge entry is "locked" once a human has confirmed it. */
+export function isLockedEntry(entry: KnowledgeBaseEntry): boolean {
+  return entry.status === "已确认";
+}
+
+export interface RuleTriple {
+  condition: string[];
+  action: string[];
+  exception: string[];
+  structured: boolean;
+}
+
+const CONDITION_MARKER = /^(?:前置条件|触发条件|条件|如果|若|IF|WHEN)\s*[:：]?\s*/i;
+const ACTION_MARKER = /^(?:动作|执行|处理|则|THEN|DO)\s*[:：]?\s*/i;
+const EXCEPTION_MARKER = /^(?:例外|异常|否则|但|ELSE|EXCEPT)\s*[:：]?\s*/i;
+
+/**
+ * Splits rule prose into IF / THEN / ELSE blocks when explicit markers are
+ * present. Without markers the whole body becomes the action and `structured`
+ * is false, so the card can fall back to plain text rather than inventing a
+ * structure the source never stated.
+ */
+export function parseRuleTriple(content: string): RuleTriple {
+  const result: RuleTriple = { condition: [], action: [], exception: [], structured: false };
+  let section: keyof Pick<RuleTriple, "condition" | "action" | "exception"> = "action";
+  for (const raw of content.replace(/\r\n?/g, "\n").split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    const condition = CONDITION_MARKER.exec(line);
+    if (condition) {
+      section = "condition";
+      result.structured = true;
+      const rest = line.slice(condition[0].length).trim();
+      if (rest) result.condition.push(rest);
+      continue;
+    }
+    const exception = EXCEPTION_MARKER.exec(line);
+    if (exception) {
+      section = "exception";
+      result.structured = true;
+      const rest = line.slice(exception[0].length).trim();
+      if (rest) result.exception.push(rest);
+      continue;
+    }
+    const action = ACTION_MARKER.exec(line);
+    if (action) {
+      section = "action";
+      result.structured = true;
+      const rest = line.slice(action[0].length).trim();
+      if (rest) result.action.push(rest);
+      continue;
+    }
+    result[section].push(line);
+  }
+  return result;
+}
+
+export interface FlowSteps {
+  main: string[];
+  exception: string[];
+}
+
+/** Splits flow prose into a main path and an exception path (if any). */
+export function parseFlowSteps(content: string): FlowSteps {
+  const rawLines = content
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const lines =
+    rawLines.length > 1
+      ? rawLines
+      : (rawLines[0] ?? "")
+          .split(/→|->|=>|、|；|;/)
+          .map((part) => part.trim())
+          .filter(Boolean);
+  const main: string[] = [];
+  const exception: string[] = [];
+  for (const line of lines) {
+    if (/异常|例外|否则|失败|exception|else/i.test(line)) exception.push(line);
+    else main.push(line);
+  }
+  return { main, exception };
+}
+
+/** Materials that back a knowledge entry, by cited id or by name in 来源. */
+export function evidenceForEntry(
+  catalog: ProjectKnowledgeBase | null,
+  entry: KnowledgeBaseEntry,
+): KnowledgeBaseMaterial[] {
+  if (!catalog) return [];
+  return catalog.materials.filter(
+    (material) =>
+      entry.sourceMaterialIds.includes(material.materialId) ||
+      Boolean(material.materialId && entry.source.includes(material.materialId)),
+  );
+}
+
+export type ResearchChangeKind = "added" | "revised" | "conflict" | "locked" | "stable";
+
+/**
+ * View-only change classification for the Diff lens. Derived from the fields
+ * the catalog already carries (status, issues, evidence count, OQ prefix); it
+ * is a heuristic for highlighting, not an authoritative revision history.
+ */
+export function researchEntryChangeKind(entry: KnowledgeBaseEntry): ResearchChangeKind {
+  if (entry.issues.length > 0 || isOpenQuestion(entry)) return "conflict";
+  if (isLockedEntry(entry)) return "locked";
+  if (entry.status === "已废弃") return "stable";
+  if (entry.sourceMaterialIds.length > 1) return "revised";
+  return "added";
+}
+
+export interface ConstraintMeta {
+  category: string;
+  impact: "高" | "中" | "低";
+}
+
+/** Best-effort view classification of a constraint card, derived from prose. */
+export function constraintMeta(content: string): ConstraintMeta {
+  const category = /合规|法规|审计|财务/.test(content)
+    ? "合规"
+    : /接口|API|系统|集成|字段/.test(content)
+      ? "接口"
+      : /性能|时延|并发|容量|响应/.test(content)
+        ? "性能"
+        : /排期|上线|里程碑|交付/.test(content)
+          ? "排期"
+          : "业务约束";
+  const impact: "高" | "中" | "低" = /阻塞|必须|禁止|高/.test(content)
+    ? "高"
+    : /建议|可选|低/.test(content)
+      ? "低"
+      : "中";
+  return { category, impact };
+}
+
+export interface ConfirmationBuildOptions {
+  lockedOnly?: boolean;
+}
+
+/** Builds the sign-off Markdown sheet with per-entry evidence anchors. */
+export function buildConfirmationMarkdown(
+  catalog: ProjectKnowledgeBase | null,
+  options: ConfirmationBuildOptions = {},
+): string {
+  if (!catalog) return "";
+  const lines: string[] = [
+    `# 调研确认单：${catalog.projectName || "未命名项目"}`,
+    "",
+    `导出时间：${todayISO()}`,
+    "",
+  ];
+  for (const domain of RESEARCH_DOMAINS) {
+    const rows = domainEntries(catalog, domain.key).filter(
+      (row) => !options.lockedOnly || isLockedEntry(row.entry),
+    );
+    if (rows.length === 0) continue;
+    lines.push(`## ${domain.code} ${domain.title}`, "");
+    for (const { entry } of rows) {
+      const anchor = entry.sourceMaterialIds.length > 0 ? `（溯源：${entry.sourceMaterialIds.join("、")}）` : "";
+      lines.push(`### ${entry.id} ${entry.title} ${anchor}`.trim());
+      if (entry.content) lines.push("", entry.content);
+      if (entry.source) lines.push("", `- 来源：${entry.source}`);
+      lines.push(`- 状态：${entry.status || "待确认"}`, "");
+    }
+  }
+  const conflicts = openQuestions(catalog).filter((entry) => !options.lockedOnly || isLockedEntry(entry));
+  if (conflicts.length > 0) {
+    lines.push("## 冲突待决", "");
+    for (const entry of conflicts) {
+      lines.push(`- ${entry.id} ${entry.title}：${entry.content || "待补充"}`);
+    }
+    lines.push("");
+  }
+  return `${lines.join("\n").trimEnd()}\n`;
+}
