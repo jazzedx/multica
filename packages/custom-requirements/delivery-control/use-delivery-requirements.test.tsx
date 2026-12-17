@@ -246,4 +246,34 @@ describe("useDeliveryRequirements", () => {
     expect(result.current.isError).toBe(false);
     expect(mocks.listIssues).toHaveBeenCalledTimes(2);
   });
+
+  it("scopes and filters requirements to the selected project", async () => {
+    mocks.listIssues.mockResolvedValue({
+      issues: [
+        issue({ id: "issue-1", identifier: "REQ-1", project_id: "p1" }),
+        issue({ id: "issue-2", identifier: "REQ-2", project_id: "p2" }),
+      ],
+      total: 2,
+    });
+    const { result } = renderHook(() => useDeliveryRequirements("p1"), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await waitFor(() => expect(result.current.requirements).toHaveLength(1));
+
+    expect(mocks.listIssues).toHaveBeenCalledWith({
+      project_id: "p1",
+      label_ids: ["label-req"],
+      limit: 100,
+      sort_by: "updated_at",
+      sort_direction: "desc",
+    });
+    expect(result.current.requirements[0]).toMatchObject({ id: "REQ-1", projectId: "p1" });
+  });
+
+  it("does not query issues while no project is selected", async () => {
+    const { result } = renderHook(() => useDeliveryRequirements(null), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(mocks.listIssues).not.toHaveBeenCalled();
+    expect(result.current.requirements).toEqual([]);
+    expect(result.current.isError).toBe(false);
+  });
 });

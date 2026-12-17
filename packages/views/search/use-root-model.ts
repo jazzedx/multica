@@ -43,7 +43,7 @@ const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
   myIssues: ["my", "issues", "assigned", "mine", "我的", "任务"],
   issues: ["issues", "tasks", "bugs", "任务"],
   views: ["views", "saved", "filters", "视图", "筛选"],
-  cockpit: ["cockpit", "cabin", "dual", "business-cabin", "engineering-cabin", "双舱", "协同台", "业务需求舱", "研发蓝图舱"],
+  cockpit: ["cockpit", "fde", "workbench", "research", "docs", "dev", "调研工作台", "文档工作台", "研发工作台", "三工作台"],
   projects: ["projects", "kanban", "项目"],
   autopilots: ["autopilot", "autopilots", "automation", "schedule", "cron", "webhook", "自动化", "定时"],
   agents: ["agents", "bots", "ai", "智能体"],

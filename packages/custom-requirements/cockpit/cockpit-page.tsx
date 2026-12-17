@@ -1,103 +1,169 @@
 "use client";
 
-import { useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, LoaderCircle, RefreshCw } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
+import { useWorkspaceId } from "@multica/core/hooks";
+import { useModalStore } from "@multica/core/modals";
+import { useRequiredWorkspaceSlug } from "@multica/core/paths";
+import { selectableProjects } from "@multica/core/projects";
+import { projectListOptions } from "@multica/core/projects/queries";
+import type { Project } from "@multica/core/types";
 import { OmacBridgeClient, OmacWorkspace, useOmacBridgeState } from "@multica/custom-omac";
 import type { ContractRecord, OmacRequirementContext } from "@multica/custom-omac/model";
 import { PageHeader } from "@multica/views/layout/page-header";
 import { useOptionalNavigation } from "@multica/views/navigation";
-import { SPEC_STATUS_LABELS } from "../delivery-control/copy";
 import { useDeliveryRequirements } from "../delivery-control/use-delivery-requirements";
-import type { Requirement } from "../delivery-control/model";
 import { COCKPIT_COPY } from "./copy";
 import {
-  FIVE_STAGES,
   buildFiveStageTrack,
   fiveStageOfRequirement,
   type FiveStageTrackItem,
 } from "./five-stage";
 import {
-  cockpitPath,
-  cockpitVersionBadge,
   linkedContractsForRequirement,
-  readViewPreference,
-  requirementChangeSummary,
   requirementProgress,
-  viewFromParam,
-  writeViewPreference,
-  type CockpitView,
+  type RequirementProgress,
 } from "./model";
 import { RequirementDetail } from "./requirement-detail";
-import type { RequirementPrdSource } from "./requirement-context";
 import { RetroArchivePanel } from "./retro-archive";
 import { useRequirementContext } from "./use-requirement-context";
+import {
+  WORKBENCH_IDS,
+  isRetroRequirement,
+  projectRequirements,
+  readLastProjectId,
+  requirementOriginLabel,
+  resolveCockpitProjectContext,
+  sliceRequirements,
+  workbenchEmptyCopy,
+  workbenchSliceLabel,
+  workbenchUrl,
+  writeLastProjectId,
+  type CockpitProjectState,
+  type WorkbenchId,
+  type WorkbenchRequirement,
+} from "./workbench-model";
 
-const VIEWS: readonly CockpitView[] = ["business", "engineering"];
+export interface CockpitPageProps {
+  /** Current workbench route; `/cockpit` defaults to the research workbench. */
+  workbench?: WorkbenchId;
+}
 
 /**
- * The dual-cabin cockpit: one shell with a five-stage rail, a per-browser
- * cabin preference and a version badge over the delivery console's
- * requirement projection and the omac bridge's linked blueprints.
+ * FDE workbench shell: shared header (three-workbench switcher, persistent
+ * project and requirement selectors, non-clickable five-stage progress rail)
+ * over the active workbench's slice of the project requirement pool.
+ *
+ * `?project=` is the single source of truth for shared project context;
+ * `?req=` selects a requirement in the shared pool. Missing project context
+ * never mounts workbench content.
  */
-export function CockpitPage() {
+export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
   const navigation = useOptionalNavigation();
-  const { requirements, isLoading, isError, refresh } = useDeliveryRequirements();
+  const wsId = useWorkspaceId();
+  const slug = useRequiredWorkspaceSlug();
+  const searchParams = navigation?.searchParams ?? new URLSearchParams();
+  const projectParam = searchParams.get("project")?.trim() || null;
+  const reqParam = searchParams.get("req")?.trim() || null;
+
+  const projectsQuery = useQuery(projectListOptions(wsId));
+  const projects = useMemo(() => (projectsQuery.data ?? []) as Project[], [projectsQuery.data]);
+  const lastProjectId = useMemo(() => (wsId ? readLastProjectId(wsId) : null), [wsId]);
+  const projectState = useMemo(
+    () =>
+      resolveCockpitProjectContext({
+        projectParam,
+        projects,
+        loading: projectsQuery.isLoading,
+        error: projectsQuery.isError,
+        lastProjectId,
+      }),
+    [projectParam, projects, projectsQuery.isLoading, projectsQuery.isError, lastProjectId],
+  );
+  const selectedProject = projectState.status === "ready" ? projectState.project : null;
+
+  const requirementsState = useDeliveryRequirements(selectedProject?.id ?? null);
   const [bridge] = useState(() => new OmacBridgeClient());
   const omac = useOmacBridgeState(bridge);
-  const [view, setView] = useState<CockpitView>(() => {
-    const fromQuery = viewFromParam(navigation?.searchParams.get("view"));
-    return fromQuery ?? readViewPreference();
-  });
-  const [selectedId, setSelectedId] = useState<string | null>(
-    () => navigation?.searchParams.get("req")?.trim() || null,
-  );
 
+  const projectRows = useMemo(
+    () => projectRequirements(requirementsState.requirements, selectedProject?.id ?? null),
+    [requirementsState.requirements, selectedProject?.id],
+  );
+  const sliceRows = useMemo(
+    () => sliceRequirements(projectRows, workbench),
+    [projectRows, workbench],
+  );
   const selected = useMemo(
     () =>
-      selectedId
-        ? requirements.find((row) => row.id === selectedId || row.issueId === selectedId) ?? null
+      reqParam
+        ? projectRows.find((row) => row.id === reqParam || row.issueId === reqParam) ?? null
         : null,
-    [requirements, selectedId],
+    [projectRows, reqParam],
   );
   const track = useMemo(
-    () => buildFiveStageTrack(requirements, selected?.id ?? null),
-    [requirements, selected],
+    () => buildFiveStageTrack(projectRows, selected?.id ?? null),
+    [projectRows, selected?.id],
   );
   const { context: requirementContext, prd } = useRequirementContext(selected);
-  const linked = useMemo(
-    () => linkedContractsForRequirement(selected, omac.state.contracts),
+  const linkedCount = useMemo(
+    () =>
+      selected
+        ? linkedContractsForRequirement(selected, omac.state.contracts).length
+        : 0,
     [selected, omac.state.contracts],
   );
-  const badge = useMemo(
-    () => cockpitVersionBadge(selected, omac.state.contracts),
-    [selected, omac.state.contracts],
-  );
-  const change = useMemo(
-    () => requirementChangeSummary(selected, omac.state.contracts, requirementContext),
-    [selected, omac.state.contracts, requirementContext],
-  );
-  const linkedCount = linked.length;
-  const isRetro = selected ? fiveStageOfRequirement(selected) === "retro" : false;
 
-  const replaceUrl = (nextView: CockpitView, nextSelected: Requirement | null) => {
-    if (!navigation) return;
+  useEffect(() => {
+    if (projectState.status !== "restore" || !navigation) return;
     navigation.replace(
-      cockpitPath(navigation.pathname, navigation.hash, nextView, nextSelected?.id ?? null),
+      workbenchUrl(slug, workbench, { project: projectState.project.id, req: reqParam }),
+    );
+  }, [projectState, navigation, slug, workbench, reqParam]);
+
+  useEffect(() => {
+    if (projectState.status === "ready" && wsId) {
+      writeLastProjectId(wsId, projectState.project.id);
+    }
+  }, [projectState, wsId]);
+
+  const projectChoices = useMemo(
+    () => selectableProjects(projects, selectedProject?.id ?? projectParam),
+    [projects, selectedProject?.id, projectParam],
+  );
+
+  const switchWorkbench = (target: WorkbenchId) => {
+    if (!navigation || target === workbench) return;
+    navigation.push(
+      workbenchUrl(slug, target, {
+        project: selectedProject?.id ?? projectParam,
+        req: reqParam,
+      }),
     );
   };
 
-  const changeView = (nextView: CockpitView) => {
-    setView(nextView);
-    writeViewPreference(nextView);
-    replaceUrl(nextView, selected);
+  const selectProject = (projectId: string) => {
+    if (!navigation) return;
+    navigation.replace(
+      workbenchUrl(slug, workbench, {
+        project: projectId || null,
+        req: null,
+      }),
+    );
   };
 
-  const selectRequirement = (requirement: Requirement) => {
-    setSelectedId(requirement.id);
-    replaceUrl(view, requirement);
+  const selectRequirement = (requirementId: string) => {
+    if (!navigation) return;
+    navigation.replace(
+      workbenchUrl(slug, workbench, {
+        project: selectedProject?.id ?? projectParam,
+        req: requirementId || null,
+      }),
+    );
   };
 
   const openHref = (href: string | undefined) => {
@@ -107,93 +173,179 @@ export function CockpitPage() {
   return (
     <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
       <PageHeader className="bg-background">
-        <h1 className="min-w-0 flex-1 truncate text-title-sm font-semibold">{COCKPIT_COPY.title}</h1>
+        <h1 className="min-w-0 shrink-0 truncate text-title-sm font-semibold">
+          {COCKPIT_COPY.title}
+        </h1>
         <div
           role="group"
-          aria-label={COCKPIT_COPY.viewSwitcherLabel}
-          className="grid shrink-0 grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1"
+          aria-label={COCKPIT_COPY.workbenchSwitcherLabel}
+          className="grid shrink-0 grid-cols-3 gap-1 rounded-lg bg-muted/60 p-1"
         >
-          {VIEWS.map((key) => (
+          {WORKBENCH_IDS.map((key) => (
             <button
               key={key}
               type="button"
-              aria-pressed={view === key}
-              onClick={() => changeView(key)}
+              aria-pressed={workbench === key}
+              onClick={() => switchWorkbench(key)}
               className={cn(
-                "rounded-md px-3 py-1.5 text-label transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                "rounded-md px-2.5 py-1.5 text-label transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
                 "hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
-                view === key
+                workbench === key
                   ? "bg-background font-medium text-foreground shadow-sm"
                   : "text-muted-foreground",
               )}
             >
-              {key === "business" ? COCKPIT_COPY.businessTab : COCKPIT_COPY.engineeringTab}
+              {COCKPIT_COPY.workbenchLabels[key]}
             </button>
           ))}
         </div>
-        <span className="hidden min-w-0 max-w-64 truncate text-caption text-muted-foreground lg:block">
-          {selected
-            ? `${COCKPIT_COPY.selectedRequirement}：${selected.id} ${selected.title}`
-            : COCKPIT_COPY.noRequirementSelected}
-        </span>
-        {badge ? (
-          <Badge variant={badge.linked ? "secondary" : "outline"} className="shrink-0">
-            {`${badge.specLabel} · ${badge.blueprintLabel}`}
-          </Badge>
-        ) : null}
-        {change.pending ? (
-          <Badge variant="destructive" className="shrink-0">
-            {COCKPIT_COPY.specChangedPending}
-          </Badge>
-        ) : null}
+        <label className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+          <span className="sr-only">{COCKPIT_COPY.projectSelectorLabel}</span>
+          <select
+            aria-label={COCKPIT_COPY.projectSelectorLabel}
+            value={projectState.status === "ready" ? projectState.project.id : ""}
+            disabled={projectsQuery.isLoading || projects.length === 0}
+            onChange={(event) => selectProject(event.target.value)}
+            className="h-8 max-w-44 min-w-0 truncate rounded-md border bg-background px-2 text-label text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          >
+            <option value="" disabled>
+              {projects.length === 0 && !projectsQuery.isLoading
+                ? COCKPIT_COPY.noVisibleProjectsOption
+                : COCKPIT_COPY.projectPlaceholder}
+            </option>
+            {projectChoices.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+          <span className="sr-only">{COCKPIT_COPY.requirementSelectorLabel}</span>
+          <select
+            aria-label={COCKPIT_COPY.requirementSelectorLabel}
+            value={
+              selected && sliceRows.some((row) => row.id === selected.id) ? selected.id : ""
+            }
+            disabled={!selectedProject || requirementsState.isLoading || sliceRows.length === 0}
+            onChange={(event) => selectRequirement(event.target.value)}
+            className="h-8 max-w-52 min-w-0 truncate rounded-md border bg-background px-2 text-label text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          >
+            <option value="" disabled>
+              {!selectedProject
+                ? COCKPIT_COPY.requirementSelectorDisabledHint
+                : sliceRows.length === 0
+                  ? COCKPIT_COPY.requirementSelectorEmptyHint
+                  : COCKPIT_COPY.requirementPlaceholder}
+            </option>
+            {sliceRows.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.id} {row.title}
+              </option>
+            ))}
+          </select>
+        </label>
       </PageHeader>
 
       <FiveStageTrack track={track} />
 
-      {selected && isRetro ? (
-        <RetroArchivePanel requirement={selected} contracts={linked} prd={prd} />
-      ) : null}
-
-      <section
-        aria-label={COCKPIT_COPY.businessTab}
-        hidden={view !== "business"}
-        className={cn(
-          "min-h-0 flex-1 flex-col gap-3 p-4 sm:p-6",
-          view === "business" ? "flex" : "hidden",
-        )}
-      >
-        <BusinessCabin
-          requirements={requirements}
-          contracts={omac.state.contracts}
-          loading={isLoading}
-          listError={isError}
-          selected={selected}
-          prd={prd}
-          requirementContext={requirementContext}
-          onRetry={refresh}
-          onSelect={selectRequirement}
-          onOpen={openHref}
-          onChanged={refresh}
-          onOpenEngineering={() => changeView("engineering")}
+      {projectState.status !== "ready" ? (
+        <ProjectStatePanel
+          state={projectState}
+          loading={projectsQuery.isLoading}
+          onRetry={() => void projectsQuery.refetch()}
         />
-      </section>
+      ) : (
+        <section
+          aria-label={COCKPIT_COPY.workbenchLabels[workbench]}
+          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 sm:p-6"
+        >
+          {requirementsState.isLoading ? (
+            <StateCard role="status" text={COCKPIT_COPY.loadingRequirements} loading />
+          ) : requirementsState.isError ? (
+            <StateCard
+              role="alert"
+              text={COCKPIT_COPY.loadRequirementsFailed}
+              tone="destructive"
+              action={
+                <Button type="button" variant="outline" size="sm" onClick={requirementsState.refresh}>
+                  {COCKPIT_COPY.retry}
+                </Button>
+              }
+            />
+          ) : projectRows.length === 0 ? (
+            <EmptyGuidance workbench={workbench} />
+          ) : (
+            <>
+              {selected && isRetroRequirement(selected) && workbench !== "dev" ? (
+                <RetroReadonlyNotice onGoDev={() => switchWorkbench("dev")} />
+              ) : null}
+              {selected && isRetroRequirement(selected) && workbench === "dev" ? (
+                <RetroArchivePanel
+                  requirement={selected}
+                  contracts={linkedContractsForRequirement(selected, omac.state.contracts)}
+                  prd={prd}
+                />
+              ) : null}
+              <div className="flex min-w-0 flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h2 className="font-heading text-title-sm font-semibold">
+                    {COCKPIT_COPY.requirementsTitle}
+                  </h2>
+                  <p className="mt-1 text-caption text-muted-foreground">
+                    {COCKPIT_COPY.requirementsHint[workbench]}
+                  </p>
+                </div>
+                <Badge variant="outline">{COCKPIT_COPY.requirementCount(sliceRows.length)}</Badge>
+              </div>
 
-      <section
-        aria-label={COCKPIT_COPY.engineeringTab}
-        hidden={view !== "engineering"}
-        className={cn(
-          "min-h-0 flex-1 flex-col gap-3 p-4 sm:p-6",
-          view === "engineering" ? "flex" : "hidden",
-        )}
-      >
-        <EngineeringCabin
-          bridge={bridge}
-          omac={omac}
-          selected={selected}
-          linkedCount={linkedCount}
-          requirementContext={requirementContext}
-        />
-      </section>
+              <div className="flex min-h-0 flex-1 flex-col gap-3 xl:flex-row">
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+                  {sliceRows.length === 0 ? (
+                    <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center text-body text-muted-foreground">
+                      <div>
+                        <p className="font-medium text-foreground">{COCKPIT_COPY.sliceEmptyTitle}</p>
+                        <p className="mt-1 text-caption">{COCKPIT_COPY.sliceEmptyHint}</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <RequirementTable
+                      requirements={sliceRows}
+                      workbench={workbench}
+                      contracts={omac.state.contracts}
+                      selectedId={selected?.id ?? null}
+                      onSelect={(row) => selectRequirement(row.id)}
+                      onOpen={openHref}
+                    />
+                  )}
+                </div>
+                {selected ? (
+                  <RequirementDetail
+                    requirement={selected}
+                    contracts={omac.state.contracts}
+                    prd={prd}
+                    requirementContext={requirementContext}
+                    workbench={workbench}
+                    onChanged={requirementsState.refresh}
+                    onSwitchWorkbench={switchWorkbench}
+                    onOpenWorkbench={openHref}
+                  />
+                ) : null}
+              </div>
+
+              {workbench === "dev" ? (
+                <EngineeringCabin
+                  bridge={bridge}
+                  omac={omac}
+                  selected={selected}
+                  linkedCount={linkedCount}
+                  requirementContext={requirementContext}
+                />
+              ) : null}
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }
@@ -228,177 +380,261 @@ function FiveStageTrack({ track }: { track: readonly FiveStageTrackItem[] }) {
   );
 }
 
-interface BusinessCabinProps {
-  requirements: readonly Requirement[];
-  contracts: readonly ContractRecord[];
-  loading: boolean;
-  listError: boolean;
-  selected: Requirement | null;
-  prd: RequirementPrdSource | null;
-  requirementContext: OmacRequirementContext | null;
-  onRetry: () => void;
-  onSelect: (requirement: Requirement) => void;
-  onOpen: (href: string | undefined) => void;
-  onChanged: () => void;
-  onOpenEngineering: () => void;
+function StateCard({
+  text,
+  tone,
+  loading = false,
+  action,
+  title,
+  hint,
+  role,
+}: {
+  text?: string;
+  tone?: "destructive";
+  loading?: boolean;
+  action?: React.ReactNode;
+  title?: string;
+  hint?: string;
+  role?: "status" | "alert" | "region";
+}) {
+  const destructive = tone === "destructive";
+  return (
+    <div
+      role={role}
+      className={cn(
+        "grid min-h-40 place-items-center rounded-xl border border-dashed p-8 text-center",
+        destructive
+          ? "border-destructive/30 bg-destructive/10 text-destructive"
+          : "text-muted-foreground",
+      )}
+    >
+      <div className="grid max-w-md justify-items-center gap-2">
+        {title ? <p className="text-title-sm font-semibold text-foreground">{title}</p> : null}
+        <p className="flex items-center gap-2 text-body">
+          {loading ? (
+            <LoaderCircle
+              className="size-4 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          ) : destructive ? (
+            <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+          ) : null}
+          {text}
+        </p>
+        {hint ? <p className="text-caption text-muted-foreground">{hint}</p> : null}
+        {action}
+      </div>
+    </div>
+  );
 }
 
-function BusinessCabin({
-  requirements,
-  contracts,
+function ProjectStatePanel({
+  state,
   loading,
-  listError,
-  selected,
-  prd,
-  requirementContext,
   onRetry,
+}: {
+  state: Exclude<CockpitProjectState, { status: "ready" }>;
+  loading: boolean;
+  onRetry: () => void;
+}) {
+  switch (state.status) {
+    case "loading":
+      return (
+        <div className="p-4 sm:p-6">
+          <StateCard role="status" text={COCKPIT_COPY.loadingProjects} loading={loading} />
+        </div>
+      );
+    case "error":
+      return (
+        <div className="p-4 sm:p-6">
+          <StateCard
+            role="alert"
+            text={COCKPIT_COPY.projectsLoadFailed}
+            tone="destructive"
+            action={
+              <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+                {COCKPIT_COPY.retry}
+              </Button>
+            }
+          />
+        </div>
+      );
+    case "no-projects":
+      return (
+        <div className="p-4 sm:p-6">
+          <StateCard
+            title={COCKPIT_COPY.noProjectsTitle}
+            hint={COCKPIT_COPY.noProjectsHint}
+            action={
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => useModalStore.getState().open("create-project")}
+              >
+                {COCKPIT_COPY.createProject}
+              </Button>
+            }
+          />
+        </div>
+      );
+    case "unavailable":
+      return (
+        <div className="p-4 sm:p-6">
+          <StateCard
+            title={COCKPIT_COPY.projectUnavailableTitle}
+            hint={COCKPIT_COPY.projectUnavailableHint}
+          />
+        </div>
+      );
+    case "restore":
+      return (
+        <div className="p-4 sm:p-6">
+          <StateCard role="status" text={COCKPIT_COPY.loadingProjects} loading />
+        </div>
+      );
+    case "select":
+      return (
+        <div className="p-4 sm:p-6">
+          <StateCard title={COCKPIT_COPY.projectSelectTitle} hint={COCKPIT_COPY.projectSelectHint} />
+        </div>
+      );
+  }
+}
+
+function EmptyGuidance({ workbench }: { workbench: WorkbenchId }) {
+  const copy = workbenchEmptyCopy(workbench);
+  return (
+    <div className="grid min-h-48 place-items-center rounded-xl border border-dashed p-8 text-center">
+      <div className="max-w-lg">
+        <p className="text-title-sm font-semibold text-foreground">{copy.title}</p>
+        <p className="mt-2 text-body text-muted-foreground">{copy.hint}</p>
+      </div>
+    </div>
+  );
+}
+
+function RetroReadonlyNotice({ onGoDev }: { onGoDev: () => void }) {
+  return (
+    <section
+      aria-label={COCKPIT_COPY.retroReadonlyTitle}
+      className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3"
+    >
+      <div className="min-w-0 flex-1">
+        <h2 className="text-label font-semibold">{COCKPIT_COPY.retroReadonlyTitle}</h2>
+        <p className="mt-0.5 text-caption text-muted-foreground">{COCKPIT_COPY.retroReadonlyHint}</p>
+      </div>
+      <Button type="button" variant="outline" size="sm" onClick={onGoDev}>
+        {COCKPIT_COPY.retroGoDev}
+      </Button>
+    </section>
+  );
+}
+
+function RequirementTable({
+  requirements,
+  workbench,
+  contracts,
+  selectedId,
   onSelect,
   onOpen,
-  onChanged,
-  onOpenEngineering,
-}: BusinessCabinProps) {
-  const selectedId = selected?.id ?? null;
+}: {
+  requirements: readonly WorkbenchRequirement[];
+  workbench: WorkbenchId;
+  contracts: readonly ContractRecord[];
+  selectedId: string | null;
+  onSelect: (requirement: WorkbenchRequirement) => void;
+  onOpen: (href: string | undefined) => void;
+}) {
   return (
-    <>
-      <div className="flex shrink-0 flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="font-heading text-title-sm font-semibold">{COCKPIT_COPY.requirementsTitle}</h2>
-          <p className="mt-1 text-caption text-muted-foreground">{COCKPIT_COPY.requirementsHint}</p>
-        </div>
-        <Badge variant="outline">{COCKPIT_COPY.requirementCount(requirements.length)}</Badge>
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col gap-3 xl:flex-row">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-          {loading ? (
-        <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed p-8 text-body text-muted-foreground">
-          <p role="status" className="flex items-center gap-2">
-            <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            {COCKPIT_COPY.loadingRequirements}
-          </p>
-        </div>
-      ) : listError ? (
-        <div
-          role="alert"
-          className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-label text-destructive"
-        >
-          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1">{COCKPIT_COPY.loadRequirementsFailed}</span>
-          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-            {COCKPIT_COPY.retry}
-          </Button>
-        </div>
-      ) : requirements.length === 0 ? (
-        <div className="grid min-h-48 place-items-center rounded-xl border border-dashed p-8 text-center text-body text-muted-foreground">
-          <p>{COCKPIT_COPY.emptyRequirements}</p>
-        </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card">
-          <table className="w-full min-w-[920px] border-collapse text-left text-label">
-            <thead>
-              <tr className="bg-muted/40 text-caption text-muted-foreground">
-                <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colId}</th>
-                <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colTitle}</th>
-                <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colStage}</th>
-                <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colStatus}</th>
-                <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colSpec}</th>
-                <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colQuestions}</th>
-                <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colSlices}</th>
-                <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colProgress}</th>
-                <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colPriority}</th>
-                <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colTodos}</th>
-                <th className="px-3 py-2 font-medium" />
+    <div className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card">
+      <table className="w-full min-w-[760px] border-collapse text-left text-label">
+        <thead>
+          <tr className="bg-muted/40 text-caption text-muted-foreground">
+            <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colId}</th>
+            <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colTitle}</th>
+            <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colSlice}</th>
+            <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colOrigin}</th>
+            <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colStatus}</th>
+            <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colPriority}</th>
+            <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colProgress}</th>
+            {workbench !== "research" ? <th className="px-3 py-2 font-medium" /> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {requirements.map((row) => {
+            const selectedRow = row.id === selectedId;
+            const progress: RequirementProgress | null = requirementProgress(row, contracts);
+            const open = (event: MouseEvent | KeyboardEvent) => {
+              event.stopPropagation();
+              onOpen(row.href);
+            };
+            const stage = fiveStageOfRequirement(row);
+            return (
+              <tr
+                key={row.id}
+                data-requirement={row.id}
+                data-selected={selectedRow}
+                data-stage={stage}
+                tabIndex={0}
+                onClick={() => onSelect(row)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  event.preventDefault();
+                  onSelect(row);
+                }}
+                className={cn(
+                  "cursor-pointer border-t transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+                  selectedRow ? "bg-primary/5" : undefined,
+                )}
+              >
+                <td className="whitespace-nowrap px-3 py-2 font-mono text-caption text-muted-foreground">
+                  {row.id}
+                </td>
+                <td className="px-3 py-2 font-medium">{row.title}</td>
+                <td className="whitespace-nowrap px-3 py-2">
+                  <Badge variant="outline">{workbenchSliceLabel(workbench, row)}</Badge>
+                </td>
+                <td className="whitespace-nowrap px-3 py-2">
+                  {requirementOriginLabel(row)}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2">{row.status}</td>
+                <td className="whitespace-nowrap px-3 py-2">{row.priority}</td>
+                <td
+                  className="px-3 py-2 tabular-nums"
+                  data-progress={progress ? progress.percent : ""}
+                >
+                  {progress
+                    ? COCKPIT_COPY.progressValue(progress.percent)
+                    : COCKPIT_COPY.progressUnavailable}
+                </td>
+                {workbench !== "research" ? (
+                  <td className="px-3 py-2 text-right">
+                    {row.href ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={open}
+                        onKeyDown={open}
+                      >
+                        {COCKPIT_COPY.openWorkbench}
+                      </Button>
+                    ) : null}
+                  </td>
+                ) : null}
               </tr>
-            </thead>
-            <tbody>
-              {requirements.map((row) => {
-                const selectedRow = row.id === selectedId;
-                const stage = fiveStageOfRequirement(row);
-                const stageLabel = FIVE_STAGES.find((entry) => entry.key === stage)?.label ?? stage;
-                const progress = requirementProgress(row, contracts);
-                const open = (event: MouseEvent | KeyboardEvent) => {
-                  event.stopPropagation();
-                  onOpen(row.href);
-                };
-                return (
-                  <tr
-                    key={row.id}
-                    data-requirement={row.id}
-                    data-selected={selectedRow}
-                    tabIndex={0}
-                    onClick={() => onSelect(row)}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Enter" && event.key !== " ") return;
-                      event.preventDefault();
-                      onSelect(row);
-                    }}
-                    className={cn(
-                      "cursor-pointer border-t transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
-                      selectedRow ? "bg-primary/5" : undefined,
-                    )}
-                  >
-                    <td className="whitespace-nowrap px-3 py-2 font-mono text-caption text-muted-foreground">
-                      {row.id}
-                    </td>
-                    <td className="px-3 py-2 font-medium">{row.title}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{stageLabel}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{row.status}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{SPEC_STATUS_LABELS[row.specStatus]}</td>
-                    <td className="px-3 py-2 tabular-nums">{row.openQuestions}</td>
-                    <td className="px-3 py-2 tabular-nums">
-                      {COCKPIT_COPY.sliceValue(row.slices.done, row.slices.total)}
-                    </td>
-                    <td
-                      className="px-3 py-2 tabular-nums"
-                      data-progress={progress ? progress.percent : ""}
-                    >
-                      {progress
-                        ? COCKPIT_COPY.progressValue(progress.percent)
-                        : COCKPIT_COPY.progressUnavailable}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2">{row.priority}</td>
-                    <td className="px-3 py-2 tabular-nums">{COCKPIT_COPY.todoCount(row.todos.length)}</td>
-                    <td className="px-3 py-2 text-right">
-                      {row.href ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={open}
-                          onKeyDown={open}
-                        >
-                          {COCKPIT_COPY.openWorkbench}
-                        </Button>
-                      ) : null}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-          )}
-        </div>
-        {selected ? (
-          <RequirementDetail
-            requirement={selected}
-            contracts={contracts}
-            prd={prd}
-            requirementContext={requirementContext}
-            onChanged={onChanged}
-            onOpenEngineering={onOpenEngineering}
-            onOpenWorkbench={onOpen}
-          />
-        ) : null}
-      </div>
-    </>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 interface EngineeringCabinProps {
   bridge: OmacBridgeClient;
   omac: ReturnType<typeof useOmacBridgeState>;
-  selected: Requirement | null;
+  selected: WorkbenchRequirement | null;
   linkedCount: number;
   requirementContext: OmacRequirementContext | null;
 }
@@ -418,7 +654,7 @@ function EngineeringCabin({
         : COCKPIT_COPY.bridgeDisconnected;
 
   return (
-    <>
+    <div className="flex h-[560px] min-h-[420px] shrink-0 flex-col gap-3">
       <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border bg-card px-4 py-3">
         {selected ? (
           <>
@@ -473,6 +709,6 @@ function EngineeringCabin({
           }
         />
       </div>
-    </>
+    </div>
   );
 }

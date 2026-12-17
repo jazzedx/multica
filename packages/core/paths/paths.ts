@@ -111,9 +111,14 @@ function workspaceScoped(slug: string) {
     // Delivery-control entry (fork). The Work panel links here without
     // importing the custom package; the nav and the route share this path.
     delivery: () => `${ws}/delivery`,
-    // Dual-cabin cockpit entry (fork): the business and engineering cabins
-    // over the delivery projection and the omac bridge.
+    // FDE workbench entry (fork): /cockpit defaults to the research workbench
+    // and redirects to /cockpit/research; the three workbenches are peers.
     cockpit: () => `${ws}/cockpit`,
+    cockpitResearch: () => `${ws}/cockpit/research`,
+    cockpitDocs: () => `${ws}/cockpit/docs`,
+    cockpitDev: () => `${ws}/cockpit/dev`,
+    cockpitWorkbench: (workbench: "research" | "docs" | "dev") =>
+      `${ws}/cockpit/${encode(workbench)}`,
     runtimes: () => `${ws}/runtimes`,
     runtimeDetail: (id: string) => `${ws}/runtimes/${encode(id)}`,
     runtimeSettings: (machineId: string, runtimeId: string) =>

@@ -37,6 +37,11 @@ describe("paths.workspace(slug)", () => {
     expect(ws.squadDetail("sq_1")).toBe("/acme/squads/sq_1");
     expect(ws.settings()).toBe("/acme/settings");
     expect(ws.attachmentPreview("att_42")).toBe("/acme/attachments/att_42/preview");
+    expect(ws.cockpit()).toBe("/acme/cockpit");
+    expect(ws.cockpitResearch()).toBe("/acme/cockpit/research");
+    expect(ws.cockpitDocs()).toBe("/acme/cockpit/docs");
+    expect(ws.cockpitDev()).toBe("/acme/cockpit/dev");
+    expect(ws.cockpitWorkbench("docs")).toBe("/acme/cockpit/docs");
   });
 
   it("URL-encodes special characters in ids", () => {

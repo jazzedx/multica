@@ -658,6 +658,46 @@ Seams in upstream files:
 | `apps/desktop/package.json` | workspace dependency on `@multica/custom-omac` | Low. Dependency registration only. |
 | `apps/desktop/src/renderer/src/globals.css` | Tailwind `@source` entry for the custom package | Low. Style scanning only. |
 
+## packages/custom-requirements/cockpit (CUST-14, FDE workbench shell)
+
+### MULT-90 FDE workbench shell and route convergence
+
+`/cockpit` is now the shared FDE workbench shell with three peer workbenches:
+`/cockpit/research` (调研工作台, default), `/cockpit/docs` (文档工作台) and
+`/cockpit/dev` (研发工作台). The shell keeps one shared header with the
+three-workbench switcher, a persistent project selector, a requirement
+selector and a non-clickable five-stage progress rail; `?project=` is the
+single project context (missing param restores the last accessible project or
+stops at a select-project empty state without mounting workbench content) and
+`?req=` selects a requirement from the shared project pool. Slices reuse the
+MULT-92 lifecycle fields when present (`workbenchSlices`/`lifecycle`) and fall
+back to the same derived rules from issue status; research shows candidates,
+docs shows pending/analyzing standard requirements, dev shows analysis-passed,
+direct-input and delivered requirements. Requirement detail is shared across
+workbenches with context-specific actions; the retro dual-sign panel is
+rendered only in the dev workbench during the retro stage, while other
+workbenches show a read-only notice with a jump. Legacy `/cockpit?view=`,
+`/omac`, `/delivery` (`?tab=requirements`) and `/requirements/new` normalize to
+the new subpaths on web redirects and desktop tab-path sanitization; global
+search no longer carries the retired cabin aliases.
+
+Seams added for this shell:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/core/paths/paths.ts` | `cockpitResearch` / `cockpitDocs` / `cockpitDev` / `cockpitWorkbench` path builders | Low. Path registration only. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/cockpit/page.tsx` | server redirect through `legacyCockpitRedirectTarget` (inherits `project`/`req`) | Low. Own route. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/cockpit/{research,docs,dev}/page.tsx` | one-line route wrappers rendering `CockpitPage` with the workbench prop | Low. Thin route adapters. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/{delivery,omac}/page.tsx`, `requirements/new/page.tsx` | server redirects to the canonical workbench path | Low. Own legacy routes. |
+| `apps/desktop/src/renderer/src/routes.tsx` | `cockpit/research`, `cockpit/docs`, `cockpit/dev` child routes | Low. Thin route adapter. |
+| `apps/desktop/src/renderer/src/stores/tab-store.ts` | `sanitizeTabPath` normalizes old `/cockpit`, `/omac`, `/delivery` and `/requirements/new` tabs to workbench subpaths | **Medium.** Existing persisted tab state passes through this normalizer. |
+| `packages/views/search/use-root-model.ts` | `cockpit` search keywords updated to 调研/文档/研发工作台; retired dual-cabin aliases removed | Low. Search aliases only. |
+
+The older CUST-14 notes below describe the P0/P1 data model services the shell
+still composes (requirement projection, OMAC workspace, progress and detail
+actions); the dual-cabin view preference and `?view=` switch are retired from
+the UI.
+
 ## packages/custom-requirements/cockpit (CUST-14, dual-cabin cockpit)
 
 P0/P1 of the dual-cabin model: one workspace page at `/{slug}/cockpit` with a
