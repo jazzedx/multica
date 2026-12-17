@@ -77,7 +77,7 @@ describe("UI primitive micro-interactions", () => {
     }
   });
 
-  it("gives Input, Textarea, and SelectTrigger light and dark hover feedback", () => {
+  it("keeps neutral hover borders and highlights keyboard focus with the brand color", () => {
     render(
       <>
         <Input aria-label="Name" />
@@ -90,11 +90,13 @@ describe("UI primitive micro-interactions", () => {
       </>,
     );
 
-    expect(slotClasses("input")).toContain("hover:border-ring/70");
-    expect(slotClasses("textarea")).toContain("hover:border-ring/70");
+    for (const control of ["input", "textarea", "select-trigger"]) {
+      expect(slotClasses(control)).toContain("hover:border-input");
+      expect(slotClasses(control)).toContain("focus-visible:border-brand");
+    }
     const trigger = slotClasses("select-trigger");
     expect(trigger).toContain("hover:bg-muted/50");
-    expect(trigger).toContain("hover:border-ring/70");
+    expect(trigger).toContain("data-popup-open:border-brand");
     expect(trigger).toContain("dark:hover:bg-input/50");
   });
 
