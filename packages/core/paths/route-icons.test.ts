@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { paths } from "./paths";
 import {
   WORKSPACE_PAGES,
+  STANDALONE_PAGE_ICONS,
   DEFAULT_ROUTE_ICON_NAME,
   resolveRouteIconName,
   pageForSegment,
@@ -11,17 +12,22 @@ import {
 // Guards the class of bug where a workspace nav route exists but has no
 // explicit page entry, so it silently falls back to the default (ListTodo) and
 // visually diverges from the rest of the UI. Every parameterless workspace
-// route that shows up in the sidebar/tab bar must map to a WORKSPACE_PAGES
-// entry.
+// route that shows up in the sidebar/tab bar must declare a shared or standalone page icon.
 describe("workspace page coverage", () => {
   // `root` aliases `issues` (same segment) and is never rendered as its own
   // nav item; the parameterized detail routes are resources, not pages.
   const EXCLUDED_METHODS = new Set(["root"]);
-  const KNOWN_SEGMENTS = new Set(
-    (Object.keys(WORKSPACE_PAGES) as WorkspacePageKey[]).map(
+  const KNOWN_SEGMENTS = new Set([
+    ...(Object.keys(WORKSPACE_PAGES) as WorkspacePageKey[]).map(
       (k) => WORKSPACE_PAGES[k].segment,
     ),
-  );
+    ...Object.keys(STANDALONE_PAGE_ICONS),
+  ]);
+
+  it("uses the feedback rail icon without enabling a shared space", () => {
+    expect(resolveRouteIconName(paths.workspace("acme").feedback())).toBe("MessageSquare");
+    expect(pageForSegment("feedback")).toBeNull();
+  });
 
   it("every parameterless workspace route segment maps to a page", () => {
     const ws = paths.workspace("acme") as unknown as Record<string, () => string>;

@@ -106,6 +106,7 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 	"files/{fileId}":                 {why: "a skill file or a file in a workspace repository commit"},
 	"versions/{version}":             {why: "a skill version"},
 	"servers/{serverId}":             {why: "a workspace-owned server connection shared with all agents in the workspace"},
+	"experience-feedback/{ref}":      {why: "a workspace feedback entry, independent of any issue linked to it"},
 	"mcp-servers/{serverId}":         {why: "a workspace MCP server"},
 	"relays/{relayID}":               {why: "a workspace relay station"},
 	"machines/{daemonId}":            {why: "a workspace machine, keyed by its daemon id"},

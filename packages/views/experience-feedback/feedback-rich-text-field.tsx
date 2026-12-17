@@ -165,7 +165,7 @@ export function FeedbackRichTextField({
                 type="button"
                 size="icon-xs"
                 label="移除图片"
-                className="absolute right-0.5 top-0.5 bg-background/90 opacity-0 shadow-sm transition-opacity group-hover/thumb:opacity-100 group-focus-within/thumb:opacity-100"
+                className="absolute right-0.5 top-0.5 bg-background/90 opacity-0 shadow-surface transition-opacity group-hover/thumb:opacity-100 group-focus-within/thumb:opacity-100"
                 disabled={disabled || uploading}
                 onClick={() => onChange(removeImageMarkdown(value, img.full))}
               >

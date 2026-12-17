@@ -24,9 +24,9 @@ const TYPE_TONE: Record<string, { tag: string; dot: string; edge: string }> = {
     edge: "border-info/40",
   },
   requirement: {
-    tag: "border-yellow-500/35 bg-yellow-500/10 dark:bg-yellow-400/15",
-    dot: "bg-yellow-500",
-    edge: "border-yellow-500/40",
+    tag: "border-warning/35 bg-warning/10 dark:bg-warning/15",
+    dot: "bg-warning",
+    edge: "border-warning/40",
   },
 };
 

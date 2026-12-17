@@ -138,6 +138,12 @@ export function pageForSegment(segment: string): WorkspacePageKey | null {
   return PAGE_BY_SEGMENT[segment] ?? null;
 }
 
+// Full-width pages with their own rail entries stay out of the shared
+// space navigation and the unfiltered command palette.
+export const STANDALONE_PAGE_ICONS = {
+  feedback: "MessageSquare",
+} as const satisfies Record<string, RouteIconName>;
+
 /** Fallback icon name used when a path's route segment has no explicit page. */
 export const DEFAULT_ROUTE_ICON_NAME: RouteIconName = "ListTodo";
 
@@ -155,6 +161,9 @@ export const DEFAULT_ROUTE_ICON_NAME: RouteIconName = "ListTodo";
 export function resolveRouteIconName(path: string): RouteIconName {
   const pathname = path.split(/[?#]/)[0] ?? "";
   const segment = pathname.split("/").filter(Boolean)[1] ?? "";
+  if (Object.hasOwn(STANDALONE_PAGE_ICONS, segment)) {
+    return STANDALONE_PAGE_ICONS[segment as keyof typeof STANDALONE_PAGE_ICONS];
+  }
   const page = pageForSegment(segment);
   return page ? WORKSPACE_PAGES[page].icon : DEFAULT_ROUTE_ICON_NAME;
 }
