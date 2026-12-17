@@ -40,6 +40,25 @@ export function toUploadResult(att: Attachment): UploadResult {
   return { ...att, link: att.url, markdownLink: pickMarkdownLink(att) };
 }
 
+// Transient failures that are worth retrying: gateway errors while a proxy or
+// the web tier restarts, and fetch-level network errors. A 4xx is a real
+// refusal (auth, size, storage limit) and retrying would only repeat it.
+const RETRYABLE_STATUSES = new Set([502, 503, 504]);
+const RETRY_DELAYS_MS = [400, 1200];
+
+function isRetryableUploadError(err: unknown): boolean {
+  if (err instanceof Error && err.name === "AbortError") return false;
+  const status = (err as { status?: unknown } | null)?.status;
+  if (typeof status === "number") return RETRYABLE_STATUSES.has(status);
+  // `fetch` rejects with a TypeError when the request never got a response
+  // (connection reset / upstream unavailable during a deploy).
+  return err instanceof TypeError;
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export function useFileUpload(
   api: ApiClient,
   // Receives the failing `file` alongside the error so hosts can name it in
@@ -72,12 +91,27 @@ export function useFileUpload(
 
       setInFlight((n) => n + 1);
       try {
-        const att: Attachment = await api.uploadFile(file, {
-          issueId: ctx?.issueId,
-          commentId: ctx?.commentId,
-          chatSessionId: ctx?.chatSessionId,
-        });
-        return toUploadResult(att);
+        let lastErr: unknown;
+        for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+          try {
+            const att: Attachment = await api.uploadFile(file, {
+              issueId: ctx?.issueId,
+              commentId: ctx?.commentId,
+              chatSessionId: ctx?.chatSessionId,
+            });
+            return toUploadResult(att);
+          } catch (err) {
+            lastErr = err;
+            if (
+              attempt === RETRY_DELAYS_MS.length ||
+              !isRetryableUploadError(err)
+            ) {
+              throw err;
+            }
+            await wait(RETRY_DELAYS_MS[attempt]!);
+          }
+        }
+        throw lastErr;
       } finally {
         setInFlight((n) => n - 1);
       }

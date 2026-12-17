@@ -61,8 +61,8 @@ export function FeedbackRichTextField({
   onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const { uploadWithToast, uploading } = useFileUpload(api, (_err, file) => {
-    toast.error(`「${file.name}」上传失败`);
+  const { uploadWithToast, uploading } = useFileUpload(api, (err, file) => {
+    toast.error(`「${file.name}」上传失败${err.message ? `：${err.message}` : ""}`);
   });
 
   const images = useMemo(() => listMarkdownImages(value), [value]);

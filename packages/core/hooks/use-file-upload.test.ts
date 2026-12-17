@@ -213,3 +213,61 @@ describe("useFileUpload — concurrent uploads (MUL-3339 regression)", () => {
     expect(result.current.uploading).toBe(false);
   });
 });
+
+// A pasted image used to fail outright when the web tier or gateway was
+// briefly unavailable during a deploy (502/503/504 or a fetch TypeError).
+// Transient failures retry with backoff; real refusals (4xx) do not.
+describe("useFileUpload — transient failure retry", () => {
+  function apiError(status: number): Error {
+    const err = new Error(`HTTP ${status}`) as Error & { status: number };
+    err.status = status;
+    return err;
+  }
+
+  it("retries a 502 and succeeds once the upstream is back", async () => {
+    const att = makeAttachment();
+    const uploadFile = vi
+      .fn<(file: File) => Promise<Attachment>>()
+      .mockRejectedValueOnce(apiError(502))
+      .mockRejectedValueOnce(apiError(503))
+      .mockResolvedValueOnce(att);
+    const api = { uploadFile } as unknown as ApiClient;
+
+    const upload = await runUpload(api);
+    expect(upload?.id).toBe(att.id);
+    expect(uploadFile).toHaveBeenCalledTimes(3);
+  });
+
+  it("retries a fetch-level network error (TypeError)", async () => {
+    const att = makeAttachment();
+    const uploadFile = vi
+      .fn<(file: File) => Promise<Attachment>>()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(att);
+    const api = { uploadFile } as unknown as ApiClient;
+
+    const upload = await runUpload(api);
+    expect(upload?.id).toBe(att.id);
+    expect(uploadFile).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry a 4xx refusal", async () => {
+    const uploadFile = vi
+      .fn<(file: File) => Promise<Attachment>>()
+      .mockRejectedValue(apiError(413));
+    const api = { uploadFile } as unknown as ApiClient;
+
+    await expect(runUpload(api)).rejects.toThrow(/413/);
+    expect(uploadFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up after the retry budget and reports the last error", async () => {
+    const uploadFile = vi
+      .fn<(file: File) => Promise<Attachment>>()
+      .mockRejectedValue(apiError(502));
+    const api = { uploadFile } as unknown as ApiClient;
+
+    await expect(runUpload(api)).rejects.toThrow(/502/);
+    expect(uploadFile).toHaveBeenCalledTimes(3);
+  });
+});

@@ -33,8 +33,8 @@ export function FeedbackRichEditorField({
   ariaLabel?: string;
   className?: string;
 }) {
-  const { uploadWithToast, uploading } = useFileUpload(api, (_err, file) => {
-    toast.error(`「${file.name}」上传失败`);
+  const { uploadWithToast, uploading } = useFileUpload(api, (err, file) => {
+    toast.error(`「${file.name}」上传失败${err.message ? `：${err.message}` : ""}`);
   });
   const [editorUploading, setEditorUploading] = useState(false);
 
