@@ -938,6 +938,16 @@ func main() {
 	})); err != nil {
 		slog.Error("scheduler: register issue notify sweep", "error", err)
 	}
+	if raw := strings.TrimSpace(os.Getenv("MULTICA_REVIEW_REMINDER_WORKSPACE_ID")); raw != "" {
+		var ws pgtype.UUID
+		if err := ws.Scan(raw); err != nil {
+			slog.Error("scheduler: invalid review reminder workspace", "error", err)
+		} else if err := schedulerMgr.Register(scheduler.ReviewReminderJob(func(ctx context.Context) (int, error) {
+			return sweepReviewReminders(ctx, pool, bus, ws)
+		})); err != nil {
+			slog.Error("scheduler: register review reminders", "error", err)
+		}
+	}
 	// MUL-11202: replays delegated-failure recovery signals; the candidate scan
 	// reads every unsettled signal, so one replica runs each bucket.
 	if err := schedulerMgr.Register(scheduler.DelegatedFailureRecoveryJob(func(ctx context.Context) (int, error) {

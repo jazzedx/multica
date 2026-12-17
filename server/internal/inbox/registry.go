@@ -33,6 +33,7 @@ const (
 // `mentioned` is deliberately apart from `comments`: muting comment volume
 // must not silence someone asking for you by name.
 var typeGroups = map[string]string{
+	"review_requested":   GroupAssignments,
 	"issue_assigned":     GroupAssignments,
 	"unassigned":         GroupAssignments,
 	"assignee_changed":   GroupAssignments,
@@ -49,7 +50,7 @@ var typeGroups = map[string]string{
 	"app_action_result":  GroupAgentActivity,
 	"issue_created":      GroupNewIssues,
 
-	"issue_subscribed":         "",
+	"issue_subscribed": "",
 	// Personal snooze reminder created when snoozing an issue that is not
 	// currently in the caller's inbox (MUL-11141). Always delivered; never muted.
 	"issue_snoozed":            "",
@@ -74,7 +75,6 @@ var typeGroups = map[string]string{
 // but Deliver refuses them. Retiring a type moves it here rather than
 // deleting it.
 var legacyTypes = []string{
-	"review_requested",
 	"task_completed",
 	"agent_blocked",
 	"agent_completed",

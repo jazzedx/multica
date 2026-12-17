@@ -320,23 +320,24 @@ func issueNotification(
 	}
 }
 
-// archiveStaleTaskFailedInbox archives all task_failed inbox rows for the
+// archiveStaleIssueInbox archives all inbox rows of a given type for the
 // given issue and notifies each affected member recipient via
 // inbox:batch-archived so connected clients self-heal.
-func archiveStaleTaskFailedInbox(
+func archiveStaleIssueInbox(
 	ctx context.Context,
 	queries *db.Queries,
 	bus *events.Bus,
 	workspaceID string,
 	issueID string,
+	notificationType string,
 ) {
 	rows, err := queries.ArchiveInboxByIssueAndType(ctx, db.ArchiveInboxByIssueAndTypeParams{
 		WorkspaceID: parseUUID(workspaceID),
 		IssueID:     parseUUID(issueID),
-		Type:        "task_failed",
+		Type:        notificationType,
 	})
 	if err != nil {
-		slog.Error("auto-archive task_failed inbox: query failed",
+		slog.Error("auto-archive issue inbox: query failed", "type", notificationType,
 			"workspace_id", workspaceID, "issue_id", issueID, "error", err)
 		return
 	}
@@ -349,7 +350,7 @@ func archiveStaleTaskFailedInbox(
 	}
 	count := publishInboxBatchArchived(bus, workspaceID, issueID, recipients)
 
-	slog.Info("auto-archive task_failed inbox: archived stale rows",
+	slog.Info("auto-archive issue inbox: archived stale rows", "type", notificationType,
 		"workspace_id", workspaceID, "issue_id", issueID,
 		"row_count", len(rows), "recipient_count", count)
 }
@@ -948,6 +949,11 @@ func registerNotificationListeners(bus *events.Bus, pool *pgxpool.Pool) {
 		prevAssigneeType, _ := payload["prev_assignee_type"].(*string)
 		prevAssigneeID, _ := payload["prev_assignee_id"].(*string)
 		archiveActions := issueFieldActions(payload)
+		projectChanged, _ := payload["project_changed"].(bool)
+		if (statusChanged && payload["prev_status"] == issuestatus.InReview) ||
+			(issue.Status == issuestatus.InReview && (assigneeChanged || projectChanged)) {
+			archiveStaleIssueInbox(ctx, queries, bus, e.WorkspaceID, issue.ID, "review_requested")
+		}
 
 		if assigneeChanged {
 			// Build structured details for assignee change.
@@ -1045,7 +1051,7 @@ func registerNotificationListeners(bus *events.Bus, pool *pgxpool.Pool) {
 				slog.Warn("resolve issue status handoff for task_failed dismissal; keeping rows",
 					"issue_id", issue.ID, "status", issue.Status, "error", handoffErr)
 			case handoff && issue.Status != issuestatus.Blocked:
-				archiveStaleTaskFailedInbox(ctx, queries, bus, e.WorkspaceID, issue.ID)
+				archiveStaleIssueInbox(ctx, queries, bus, e.WorkspaceID, issue.ID, "task_failed")
 			}
 
 			// Archived at the end of this listener, after the status_changed

@@ -8,6 +8,7 @@ services:
     extra_hosts:
       - "${MULTICA_MAIL_HOST_ENTRY:-multica-mail.localhost=host-gateway}"
     environment:
+      MULTICA_REVIEW_REMINDER_WORKSPACE_ID: "${MULTICA_REVIEW_REMINDER_WORKSPACE_ID:-}"
       SMTP_FROM_EMAIL: "vertex-ai@vertex-harness.poissonsoft.com"
       SMTP_USERNAME: ""
       SMTP_PASSWORD: ""

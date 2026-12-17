@@ -16,8 +16,18 @@ const JobNameIssueNotifySweep = "issue_notify_sweep"
 // so the per-issue active-work checks do not multiply with the replica count
 // (MUL-10967). run returns how many turns it settled.
 func IssueNotifySweepJob(run func(ctx context.Context) (int, error)) JobSpec {
+	return issueNotificationJob(JobNameIssueNotifySweep, run)
+}
+
+// ReviewReminderJob uses a separate lease so a reminder failure never delays
+// pending agent notifications.
+func ReviewReminderJob(run func(context.Context) (int, error)) JobSpec {
+	return issueNotificationJob("issue_review_reminders", run)
+}
+
+func issueNotificationJob(name string, run func(context.Context) (int, error)) JobSpec {
 	return JobSpec{
-		Name:              JobNameIssueNotifySweep,
+		Name:              name,
 		Cadence:           5 * time.Minute,
 		CatchUpMode:       CatchUpLatestOnly,
 		CatchUpWindow:     time.Hour,

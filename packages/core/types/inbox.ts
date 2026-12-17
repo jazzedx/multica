@@ -4,6 +4,7 @@ export type InboxSeverity = "action_required" | "attention" | "info";
 
 export type InboxItemType =
   | "issue_assigned"
+  | "review_requested"
   | "issue_subscribed"
   // Personal snooze reminder created from outside the inbox (MUL-11141).
   | "issue_snoozed"
@@ -25,7 +26,6 @@ export type InboxItemType =
   | "reaction_added"
   // No longer written, but older servers wrote them and those rows remain;
   // keep their labels and filter groups so history still reads and filters.
-  | "review_requested"
   | "task_completed"
   | "agent_blocked"
   | "agent_completed"
