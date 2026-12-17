@@ -114,6 +114,17 @@ for endpoint in "$api" "$web"; do
     exit 1
   }
 done
+# Capture only the sessions attached before the cutover. A release must
+# not revoke registrations or disconnect a station that already moved.
+station_query() {
+  docker exec -i multica-postgres-1 sh -c 'exec psql -XqAt -v ON_ERROR_STOP=1 -v "sessions=$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh "${1:-}"
+}
+old_sessions=$(station_query <<'SQL'
+SELECT COALESCE(array_agg(session_id), '{}'::uuid[])
+FROM workspace_relay
+WHERE revoked_at IS NULL AND session_id IS NOT NULL AND last_seen_at > now() - interval '90 seconds';
+SQL
+)
 cmp "$site" "$tmp/previous"
 modified=true
 mv "$tmp/next" "$site"
@@ -137,7 +148,20 @@ sleep 3
 [[ $(public_health) == "$candidate" ]]
 probe "$api/readyz"
 [[ $(relay_status --resolve "$host:443:127.0.0.1" "$origin/api/relay/connect") == 401 ]]
+# The old process still owns these control sockets. Use the normal
+# replacement signal so clients reconnect to the verified entry point now,
+# independently of the lifetime of in-flight browser requests.
+if [[ $old_sessions != '{}' ]]; then
+  station_query "$old_sessions" <<'SQL'
+SELECT pg_notify('workspace_relay_session_end', session_id::text || ':replaced')
+FROM workspace_relay WHERE revoked_at IS NULL AND session_id = ANY(:'sessions'::uuid[]);
+SQL
+fi
 live=true
 echo "==> Verified $new. Draining $old."
+# Old nginx workers may have accepted TLS connections whose first request
+# has not arrived yet. Cover the default 60-second client header timeout.
+sleep 65
+[[ $(public_health) == "$candidate" ]]
 docker stop -t 35 "$old-backend-1" "$old-frontend-1"
 echo "Multica is running!"

@@ -18,7 +18,16 @@ docker() {
         *ExitCode*) echo 0 ;;
         *Running*) echo true ;;
       esac ;;
-    exec) echo https://example.test ;;
+    exec)
+      if [[ $2 == -i ]]; then
+        if grep -q 'pg_notify' ; then
+          echo reconnect >>"$calls"
+        else
+          echo '{12345678-1234-1234-1234-123456789abc}'
+        fi
+      else
+        echo https://example.test
+      fi ;;
     compose)
       if [[ "$*" == *" up "* && "$*" == *" multica-green "* && "$*" == *" backend"* ]]; then
         [[ ${VERTEX_SLOT_PROXIES:-} == "192.0.2.1/32,192.0.2.5/32" ]] || return 1
@@ -59,7 +68,7 @@ curl() {
   fi
   echo '{"status":"ok","commit":"next"}'
 }
-sleep() { :; }
+sleep() { echo "sleep $1" >>"$calls"; }
 export -f docker curl nginx sleep
 run_case() {
   local from=$1 old_web=13000 old_api=13080 old=multica new=multica-green
@@ -75,11 +84,15 @@ run_case() {
     grep -q ":$next_web;" "$route"
     [[ $(grep -c ":$next_api;" "$route") == 2 ]]
     grep -q "^docker stop .* $old-backend-1" "$calls"
+    grep -q '^reconnect$' "$calls"
+    grep -q '^sleep 65$' "$calls"
+    [[ $(grep -n '^reconnect$' "$calls"|cut -d: -f1) -lt $(grep -n '^sleep 65$' "$calls"|cut -d: -f1) ]]
     grep -q "^docker compose -p $new .* up .*--no-deps" "$calls"
     [[ $(grep -n 'readyz' "$calls"|head -1|cut -d: -f1) -lt $(grep -n '^nginx -s' "$calls"|head -1|cut -d: -f1) ]]
   else
     [[ -n $failure ]] || { cat "$fixture/out";exit 1; }
     grep -q ":$old_web;" "$route"
+    if grep -q '^reconnect$' "$calls";then exit 1;fi
     grep -q ":$old_api;" "$site_file"
     if grep -q "^docker stop .* $old-backend-1" "$calls";then exit 1;fi
     if [[ $failure == *proxy ]] && grep -q "^docker stop .* $old-collab-1" "$calls"; then exit 1; fi

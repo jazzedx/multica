@@ -291,6 +291,37 @@ func (h *Handler) RelaySocket(w http.ResponseWriter, r *http.Request) {
 	h.RelaySessions.Connect(w, r, ws, id, hash)
 }
 
+// A restart may close an older station's control connection just before
+// its upgrade response arrives. Only accept a fresh online report whose
+// executable digest matches the release, never the version string alone.
+func (h *Handler) relayReleaseActive(ctx context.Context, ws, id pgtype.UUID, version string) (bool, error) {
+	rows, err := h.Queries.ListWorkspaceRelays(ctx, db.ListWorkspaceRelaysParams{WorkspaceID: ws, RelayID: id})
+	if err != nil || len(rows) != 1 {
+		return false, err
+	}
+	v := h.workspaceRelayView(rows[0])
+	return v.Status == "online" && v.Upgrade != nil && v.Upgrade.Status == "current" &&
+		v.Upgrade.TargetRelease == version && v.Upgrade.RunningVersion == version, nil
+}
+
+func (h *Handler) confirmRelayRestart(ctx context.Context, ws, id pgtype.UUID, version string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	tick := time.NewTicker(300 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		active, err := h.relayReleaseActive(ctx, ws, id, version)
+		if err != nil || active {
+			return active
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-tick.C:
+		}
+	}
+}
+
 // UpgradeWorkspaceRelay sends the server's CLI build to an online relay
 // station, which verifies and installs it and then restarts itself.
 func (h *Handler) UpgradeWorkspaceRelay(w http.ResponseWriter, r *http.Request) {
@@ -334,6 +365,13 @@ func (h *Handler) UpgradeWorkspaceRelay(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	res, err := h.RelaySessions.Dispatch(ctx, uuidToString(ws), uuidToString(id), req, io.NopCloser(bytes.NewReader(archive)))
 	if err != nil {
+		// Never redeliver an installation. Reconcile the result of the
+		// original attempt against the same workspace and station.
+		if h.confirmRelayRestart(ctx, ws, id, version) {
+			slog.Info("relay upgrade verified after reconnect", "workspace_id", uuidToString(ws), "relay_id", uuidToString(id), "to", version)
+			writeJSON(w, 200, map[string]string{"status": "restarting", "target_release": version})
+			return
+		}
 		writeError(w, 502, "relay did not respond")
 		return
 	}

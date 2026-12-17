@@ -178,7 +178,14 @@ func (c *Client) call(parent context.Context, state *calls, i relayprotocol.Invo
 		defer res.Body.Close()
 	}
 	writeCallResult(ws, i.Operation, res, err)
-	if r.Kind == "station" {
+	if r.Kind == "station" && err == nil {
+		// The server closes the data socket after consuming the reply.
+		// Closing control first cancels the in-flight transfer on the server.
+		select {
+		case <-readDone:
+		case <-ctx.Done():
+		case <-time.After(2 * time.Second):
+		}
 		state.announceUpgrade()
 	}
 }
