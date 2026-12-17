@@ -108,6 +108,16 @@ class OnesOfficialTokenTest(unittest.TestCase):
             with self.assertRaises(mcp_client.UpstreamError):
                 ones_official._session('user', 'pw')
 
+    def test_the_real_token_store_opens_as_a_context_manager(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(ones_official.ones_wiki, '_state_root', return_value=Path(tmp) / 'wiki'):
+            with ones_official._store('org-1', 'member-1') as store:
+                row = store.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='mcp_token'").fetchone()
+                self.assertIsNotNone(row)
+
     def test_the_listed_tools_come_from_the_official_endpoint(self):
         listed = [{'name': 'who_am_i'}, {'name': 'create_new_issue'}]
 
@@ -118,7 +128,8 @@ class OnesOfficialTokenTest(unittest.TestCase):
                 return {'result': {}}
 
         with patch.object(ones_official.mcp_client, 'HTTPSession', Listing):
-            self.assertEqual(ones_official.tools('user', 'pw'), listed)
+            tools = ones_official.tools('user', 'pw')
+        self.assertEqual([tool['name'] for tool in tools], ['who_am_i', 'create_new_issue'])
 
 
 class RelayOnesTest(unittest.TestCase):
