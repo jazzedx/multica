@@ -35,6 +35,7 @@ const EDGE_LABEL: Record<string, string> = {
   "in_progress>awaiting_verification": "提请验证",
   "awaiting_verification>closed": "验证通过",
   "awaiting_verification>in_progress": "仍未解决",
+  "declined>pending": "回到待处理",
 };
 
 type Edge = { from: string; to: string };
@@ -47,6 +48,7 @@ const EDGES: Edge[] = [
   { from: "in_progress", to: "awaiting_verification" },
   { from: "awaiting_verification", to: "closed" },
   { from: "awaiting_verification", to: "in_progress" },
+  { from: "declined", to: "pending" },
 ];
 
 const STATUS_NODES = [...MAIN_LINE, "declined"] as const;
@@ -133,26 +135,39 @@ export function FeedbackWorkflowDiagram({
           const a = nodePosition(from);
           const b = nodePosition(to);
           const returnEdge = b.x <= a.x;
+          // declined sits directly below pending: the reopen edge is a short
+          // vertical line up into pending's bottom edge. The forward
+          // pending→declined edge keeps its downward branch path.
+          const verticalEdge = a.x === b.x && b.y < a.y;
           const label = EDGE_LABEL[`${from}>${to}`];
 
           // A return edge (verify-reject) dips under the main line instead of
           // overlapping the forward edges it would otherwise cross.
-          const path = returnEdge
-            ? `M ${a.x + NODE_WIDTH / 2} ${a.y + NODE_HEIGHT / 2} C ${a.x + NODE_WIDTH / 2} ${
-                a.y + REJECT_DROP
-              }, ${b.x + NODE_WIDTH / 2} ${b.y + REJECT_DROP}, ${b.x + NODE_WIDTH / 2} ${
+          const path = verticalEdge
+            ? `M ${a.x + NODE_WIDTH / 2} ${a.y - NODE_HEIGHT / 2} L ${b.x + NODE_WIDTH / 2} ${
                 b.y + NODE_HEIGHT / 2
               }`
-            : `M ${a.x + NODE_WIDTH} ${a.y} C ${a.x + NODE_WIDTH + 46} ${a.y}, ${b.x - 46} ${b.y}, ${b.x} ${b.y}`;
+            : returnEdge
+              ? `M ${a.x + NODE_WIDTH / 2} ${a.y + NODE_HEIGHT / 2} C ${a.x + NODE_WIDTH / 2} ${
+                  a.y + REJECT_DROP
+                }, ${b.x + NODE_WIDTH / 2} ${b.y + REJECT_DROP}, ${b.x + NODE_WIDTH / 2} ${
+                  b.y + NODE_HEIGHT / 2
+                }`
+              : `M ${a.x + NODE_WIDTH} ${a.y} C ${a.x + NODE_WIDTH + 46} ${a.y}, ${b.x - 46} ${b.y}, ${b.x} ${b.y}`;
 
-          const labelX = returnEdge
-            ? (a.x + b.x) / 2 + NODE_WIDTH / 2
-            : a.x + NODE_WIDTH + (b.x - (a.x + NODE_WIDTH)) / 2;
-          const labelY = returnEdge
-            ? (a.y + b.y) / 2 + REJECT_DROP / 2 + 6
-            : from === "pending"
-              ? (a.y + b.y) / 2 + NODE_HEIGHT / 2 + 4
-              : a.y - NODE_HEIGHT / 2 - 6;
+          const labelX = verticalEdge
+            ? a.x + NODE_WIDTH / 2 + 8
+            : returnEdge
+              ? (a.x + b.x) / 2 + NODE_WIDTH / 2
+              : a.x + NODE_WIDTH + (b.x - (a.x + NODE_WIDTH)) / 2;
+          const labelY = verticalEdge
+            ? (a.y + b.y) / 2 + 3
+            : returnEdge
+              ? (a.y + b.y) / 2 + REJECT_DROP / 2 + 6
+              : from === "pending"
+                ? (a.y + b.y) / 2 + NODE_HEIGHT / 2 + 4
+                : a.y - NODE_HEIGHT / 2 - 6;
+          const labelAnchor = verticalEdge ? "start" : "middle";
 
           return (
             <g key={`${from}>${to}`}>
@@ -162,7 +177,7 @@ export function FeedbackWorkflowDiagram({
                 strokeWidth={1.25}
                 markerEnd="url(#feedback-workflow-arrow)"
               />
-              <text x={labelX} y={labelY} textAnchor="middle" className="fill-muted-foreground text-[10px]">
+              <text x={labelX} y={labelY} textAnchor={labelAnchor} className="fill-muted-foreground text-[10px]">
                 {label}
               </text>
             </g>

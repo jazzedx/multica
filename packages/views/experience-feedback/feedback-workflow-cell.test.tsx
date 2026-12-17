@@ -89,6 +89,28 @@ describe("FeedbackWorkflowCell", () => {
     );
   });
 
+  it("shows the 待验证 status without the extra yellow verify tag", () => {
+    render(
+      <FeedbackWorkflowCell
+        row={buildRow({
+          status: "awaiting_verification",
+          permissions: {
+            can_accept: false,
+            can_assign: true,
+            can_handover: false,
+            can_verify: true,
+            can_edit: true,
+            can_delete: true,
+          },
+          transitions: [{ to_status: "closed", action: "verify_pass" }],
+        })}
+      />,
+    );
+    expect(screen.getByText("待验证")).toBeInTheDocument();
+    expect(screen.queryByText("需你验证")).toBeNull();
+    expect(screen.queryByText("待我验证")).toBeNull();
+  });
+
   it("renders a plain pill for a terminal feedback, with no menu", () => {
     render(<FeedbackWorkflowCell row={buildRow({ status: "closed", transitions: [] })} />);
     expect(screen.getByText("已闭环")).toBeInTheDocument();

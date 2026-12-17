@@ -17,17 +17,19 @@ FROM experience_feedback
 WHERE workspace_id = $1
   AND ($2::text IS NULL OR type_key = $2)
   AND ($3::uuid IS NULL OR reporter_user_id = $3)
+  AND ($4::uuid IS NULL OR (handler_id = $4 AND handler_type = 'member'))
   AND (
-    cardinality($4::text[]) = 0
-    OR status = ANY ($4::text[])
+    cardinality($5::text[]) = 0
+    OR status = ANY ($5::text[])
   )
-  AND ($5::text IS NULL OR title ILIKE $5)
+  AND ($6::text IS NULL OR title ILIKE $6)
 `
 
 type CountExperienceFeedbackParams struct {
 	WorkspaceID    pgtype.UUID `json:"workspace_id"`
 	TypeKey        pgtype.Text `json:"type_key"`
 	ReporterUserID pgtype.UUID `json:"reporter_user_id"`
+	HandlerID      pgtype.UUID `json:"handler_id"`
 	StatusIn       []string    `json:"status_in"`
 	TitleIlike     pgtype.Text `json:"title_ilike"`
 }
@@ -37,6 +39,7 @@ func (q *Queries) CountExperienceFeedback(ctx context.Context, arg CountExperien
 		arg.WorkspaceID,
 		arg.TypeKey,
 		arg.ReporterUserID,
+		arg.HandlerID,
 		arg.StatusIn,
 		arg.TitleIlike,
 	)
@@ -397,39 +400,41 @@ FROM experience_feedback
 WHERE workspace_id = $1
   AND ($2::text IS NULL OR type_key = $2)
   AND ($3::uuid IS NULL OR reporter_user_id = $3)
+  AND ($4::uuid IS NULL OR (handler_id = $4 AND handler_type = 'member'))
   AND (
-    cardinality($4::text[]) = 0
-    OR status = ANY ($4::text[])
+    cardinality($5::text[]) = 0
+    OR status = ANY ($5::text[])
   )
-  AND ($5::text IS NULL OR title ILIKE $5)
+  AND ($6::text IS NULL OR title ILIKE $6)
 ORDER BY
-  CASE WHEN $6::text = 'display_id' AND $7::text = 'asc'
+  CASE WHEN $7::text = 'display_id' AND $8::text = 'asc'
     THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END ASC NULLS LAST,
-  CASE WHEN $6::text = 'display_id' AND $7::text = 'desc'
+  CASE WHEN $7::text = 'display_id' AND $8::text = 'desc'
     THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END DESC NULLS LAST,
-  CASE WHEN $6::text = 'type_key' AND $7::text = 'asc' THEN type_key END ASC NULLS LAST,
-  CASE WHEN $6::text = 'type_key' AND $7::text = 'desc' THEN type_key END DESC NULLS LAST,
-  CASE WHEN $6::text = 'title' AND $7::text = 'asc' THEN lower(title) END ASC NULLS LAST,
-  CASE WHEN $6::text = 'title' AND $7::text = 'desc' THEN lower(title) END DESC NULLS LAST,
-  CASE WHEN $6::text = 'status' AND $7::text = 'asc' THEN
+  CASE WHEN $7::text = 'type_key' AND $8::text = 'asc' THEN type_key END ASC NULLS LAST,
+  CASE WHEN $7::text = 'type_key' AND $8::text = 'desc' THEN type_key END DESC NULLS LAST,
+  CASE WHEN $7::text = 'title' AND $8::text = 'asc' THEN lower(title) END ASC NULLS LAST,
+  CASE WHEN $7::text = 'title' AND $8::text = 'desc' THEN lower(title) END DESC NULLS LAST,
+  CASE WHEN $7::text = 'status' AND $8::text = 'asc' THEN
     CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
   END ASC NULLS LAST,
-  CASE WHEN $6::text = 'status' AND $7::text = 'desc' THEN
+  CASE WHEN $7::text = 'status' AND $8::text = 'desc' THEN
     CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
   END DESC NULLS LAST,
-  CASE WHEN $6::text = 'created_at' AND $7::text = 'asc' THEN created_at END ASC NULLS LAST,
-  CASE WHEN $6::text = 'created_at' AND $7::text = 'desc' THEN created_at END DESC NULLS LAST,
-  CASE WHEN $6::text = 'updated_at' AND $7::text = 'asc' THEN updated_at END ASC NULLS LAST,
-  CASE WHEN $6::text = 'updated_at' AND $7::text = 'desc' THEN updated_at END DESC NULLS LAST,
+  CASE WHEN $7::text = 'created_at' AND $8::text = 'asc' THEN created_at END ASC NULLS LAST,
+  CASE WHEN $7::text = 'created_at' AND $8::text = 'desc' THEN created_at END DESC NULLS LAST,
+  CASE WHEN $7::text = 'updated_at' AND $8::text = 'asc' THEN updated_at END ASC NULLS LAST,
+  CASE WHEN $7::text = 'updated_at' AND $8::text = 'desc' THEN updated_at END DESC NULLS LAST,
   created_at DESC,
   id DESC
-LIMIT $9 OFFSET $8
+LIMIT $10 OFFSET $9
 `
 
 type ListExperienceFeedbackParams struct {
 	WorkspaceID    pgtype.UUID `json:"workspace_id"`
 	TypeKey        pgtype.Text `json:"type_key"`
 	ReporterUserID pgtype.UUID `json:"reporter_user_id"`
+	HandlerID      pgtype.UUID `json:"handler_id"`
 	StatusIn       []string    `json:"status_in"`
 	TitleIlike     pgtype.Text `json:"title_ilike"`
 	SortField      string      `json:"sort_field"`
@@ -443,6 +448,7 @@ func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperience
 		arg.WorkspaceID,
 		arg.TypeKey,
 		arg.ReporterUserID,
+		arg.HandlerID,
 		arg.StatusIn,
 		arg.TitleIlike,
 		arg.SortField,
@@ -574,11 +580,12 @@ FROM experience_feedback
 WHERE workspace_id = $1
   AND ($2::text IS NULL OR type_key = $2)
   AND ($3::uuid IS NULL OR reporter_user_id = $3)
+  AND ($4::uuid IS NULL OR (handler_id = $4 AND handler_type = 'member'))
   AND (
-    cardinality($4::text[]) = 0
-    OR status = ANY ($4::text[])
+    cardinality($5::text[]) = 0
+    OR status = ANY ($5::text[])
   )
-  AND ($5::text IS NULL OR title ILIKE $5)
+  AND ($6::text IS NULL OR title ILIKE $6)
 ORDER BY
   CASE status
     WHEN 'pending' THEN 1
@@ -590,13 +597,14 @@ ORDER BY
     ELSE 99
   END,
   updated_at DESC
-LIMIT $7 OFFSET $6
+LIMIT $8 OFFSET $7
 `
 
 type ListExperienceFeedbackWorkflowOrderParams struct {
 	WorkspaceID    pgtype.UUID `json:"workspace_id"`
 	TypeKey        pgtype.Text `json:"type_key"`
 	ReporterUserID pgtype.UUID `json:"reporter_user_id"`
+	HandlerID      pgtype.UUID `json:"handler_id"`
 	StatusIn       []string    `json:"status_in"`
 	TitleIlike     pgtype.Text `json:"title_ilike"`
 	PageOffset     int32       `json:"page_offset"`
@@ -608,6 +616,7 @@ func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg L
 		arg.WorkspaceID,
 		arg.TypeKey,
 		arg.ReporterUserID,
+		arg.HandlerID,
 		arg.StatusIn,
 		arg.TitleIlike,
 		arg.PageOffset,

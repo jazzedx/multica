@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   EXPERIENCE_FEEDBACK_STATUS_ORDER,
   EXPERIENCE_FEEDBACK_WORKFLOW_CHOICES,
+  experienceFeedbackDeclineConfirmMessage,
   experienceFeedbackStatusDotVariant,
   experienceFeedbackStatusLabel,
   experienceFeedbackTypeDocumentLabel,
@@ -101,8 +102,16 @@ describe("status dots", () => {
     expect(experienceFeedbackStatusDotVariant("in_progress")).toBe("pulse");
     expect(experienceFeedbackStatusDotVariant("accepted", "requirement")).toBe("pulse");
     expect(experienceFeedbackStatusDotVariant("accepted", "problem")).toBe("brand");
-    expect(experienceFeedbackStatusDotVariant("closed")).toBe("solid");
+    expect(experienceFeedbackStatusDotVariant("closed")).toBe("success");
     expect(experienceFeedbackStatusDotVariant("declined")).toBe("solid");
+  });
+});
+
+describe("decline confirm copy", () => {
+  it("names the exact status change it confirms", () => {
+    expect(experienceFeedbackDeclineConfirmMessage("VERT-BUG-3", "problem")).toBe(
+      "VERT-BUG-3流程状态将由待处理流转到未接纳，是否继续？",
+    );
   });
 });
 

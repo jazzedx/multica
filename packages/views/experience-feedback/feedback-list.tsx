@@ -28,7 +28,6 @@ type StatusChoice = { to_status: string; action: string };
 function buildFeedbackColumns({
   onTransitionStatus,
   onViewWorkflow,
-  onOpenRow,
   onEditRow,
   onDeleteRow,
   onAssignRow,
@@ -39,7 +38,6 @@ function buildFeedbackColumns({
 }: {
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
-  onOpenRow?: (row: ExperienceFeedbackListItem) => void;
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem, onDone?: () => void) => void;
   onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => void;
@@ -49,8 +47,8 @@ function buildFeedbackColumns({
   deletePending?: boolean;
 }): readonly CollectionDataTableColumn<ExperienceFeedbackListItem>[] {
   // `table-fixed`: the narrow columns get pixel widths that fit their
-  // content (a type tag, a status pill, four 28px action icons), and the
-  // title takes the remainder. Percentages clipped the tag and the action
+  // content (a type tag, a status pill, at most three 28px action slots), and
+  // the title takes the remainder. Percentages clipped the tag and the action
   // column as soon as the table was narrower than its min-width.
   return [
     {
@@ -162,12 +160,11 @@ function buildFeedbackColumns({
     {
       key: "actions",
       header: "操作",
-      width: "w-[9.5rem]",
+      width: "w-[6.5rem]",
       align: "left",
       cell: (row) => (
         <FeedbackListRowAction
           row={row}
-          onOpen={onOpenRow}
           onEdit={onEditRow}
           onHandover={onHandover}
           onDelete={onDeleteRow}
@@ -278,7 +275,6 @@ export function ExperienceFeedbackList({
       buildFeedbackColumns({
         onTransitionStatus,
         onViewWorkflow,
-        onOpenRow,
         onEditRow,
         onDeleteRow,
         onAssignRow,
@@ -290,7 +286,6 @@ export function ExperienceFeedbackList({
     [
       onTransitionStatus,
       onViewWorkflow,
-      onOpenRow,
       onEditRow,
       onDeleteRow,
       onAssignRow,
@@ -329,7 +324,7 @@ export function ExperienceFeedbackList({
       footer={footer}
       onRowClick={onOpenRow}
       sort={sort}
-      tableClassName="min-w-[63.5rem] xl:min-w-[70rem]"
+      tableClassName="min-w-[60.5rem] xl:min-w-[67rem]"
       className="hidden sm:flex"
     />
     <FeedbackCardList
@@ -432,7 +427,6 @@ function FeedbackCardList({
                 <span className="ml-auto shrink-0" onClick={(event) => event.stopPropagation()}>
                   <FeedbackListRowAction
                     row={row}
-                    onOpen={onOpenRow}
                     onEdit={onEditRow}
                     onHandover={onHandover}
                     onDelete={onDeleteRow}

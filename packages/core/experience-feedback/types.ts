@@ -112,4 +112,5 @@ export type ExperienceFeedbackViewFilter =
   | "mine_submitted"
   | "pending"
   | "needs_verify"
+  | "closed"
   | "open";

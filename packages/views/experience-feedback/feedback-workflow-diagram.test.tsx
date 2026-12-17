@@ -47,6 +47,7 @@ describe("FeedbackWorkflowDiagram", () => {
     }
     expect(screen.getByText("接纳")).toBeInTheDocument();
     expect(screen.getByText("仍未解决")).toBeInTheDocument();
+    expect(screen.getByText("回到待处理")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "反馈状态流程图" })).toBeInTheDocument();
   });
 
@@ -76,6 +77,21 @@ describe("FeedbackWorkflowDiagram", () => {
       <FeedbackWorkflowDiagram
         row={buildRow({
           status: "closed",
+          transitions: [{ to_status: "pending", action: "rollback" }],
+        })}
+        onTransitionStatus={onTransitionStatus}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "流转到待处理" }));
+    expect(onTransitionStatus).toHaveBeenCalledWith({ to_status: "pending", action: "rollback" });
+  });
+
+  it("lets an admin move a declined feedback back to pending from the diagram", () => {
+    const onTransitionStatus = vi.fn();
+    render(
+      <FeedbackWorkflowDiagram
+        row={buildRow({
+          status: "declined",
           transitions: [{ to_status: "pending", action: "rollback" }],
         })}
         onTransitionStatus={onTransitionStatus}

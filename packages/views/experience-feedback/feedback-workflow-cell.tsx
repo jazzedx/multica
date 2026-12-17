@@ -18,11 +18,6 @@ import {
   experienceFeedbackStatusLabel,
 } from "./feedback-labels";
 
-/** The row needs the reporter's verification pass right now. */
-function feedbackRowNeedsVerifyHint(row: ExperienceFeedbackListItem): boolean {
-  return row.status === "awaiting_verification" && row.permissions.can_verify;
-}
-
 /**
  * The workflow options the current viewer may pick for this row. The server
  * authors the list per viewer, so a member who is neither admin nor reporter
@@ -44,6 +39,7 @@ function StatusDot({ variant }: { variant: ReturnType<typeof experienceFeedbackS
         variant === "ring" && "border-[1.5px] border-muted-foreground/50 bg-transparent",
         variant === "brand" && "bg-brand",
         variant === "solid" && "bg-muted-foreground/70",
+        variant === "success" && "bg-success",
         variant === "pulse" &&
           "bg-brand motion-safe:animate-[feedback-status-pulse_1.4s_ease-in-out_infinite] motion-reduce:opacity-100",
       )}
@@ -71,7 +67,6 @@ export function FeedbackWorkflowCell({
   const label = experienceFeedbackStatusLabel(row.status, row.type_key);
   const dot = experienceFeedbackStatusDotVariant(row.status, row.type_key);
   const choices = feedbackRowStatusChoices(row);
-  const showVerifyHint = feedbackRowNeedsVerifyHint(row);
 
   const pill = (
     <span className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap">
@@ -79,11 +74,6 @@ export function FeedbackWorkflowCell({
         <StatusDot variant={dot} />
         <span className="truncate text-body">{label}</span>
       </span>
-      {showVerifyHint ? (
-        <span className="shrink-0 rounded-md bg-warning/15 px-1 py-0.5 text-micro font-semibold text-warning">
-          需你验证
-        </span>
-      ) : null}
     </span>
   );
 

@@ -30,6 +30,7 @@ import { FeedbackCommentThread } from "./feedback-comment-thread";
 import { FeedbackCommentComposer } from "./feedback-comment-composer";
 import { FeedbackAcceptAssign } from "./feedback-accept-assign";
 import { FeedbackVerifyPassConfirmDialog } from "./feedback-verify-pass-confirm";
+import { FeedbackDeclineConfirmDialog } from "./feedback-decline-confirm";
 import { FeedbackRichEditorField } from "./feedback-rich-editor-field";
 import { FeedbackRichTextField } from "./feedback-rich-text-field";
 import { experienceFeedbackStatusLabel } from "./feedback-labels";
@@ -70,6 +71,7 @@ export function FeedbackDetailSheet({
   const [comment, setComment] = useState("");
   const [verifyNote, setVerifyNote] = useState("");
   const [verifyPassConfirmOpen, setVerifyPassConfirmOpen] = useState(false);
+  const [declineConfirmOpen, setDeclineConfirmOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftBody, setDraftBody] = useState("");
@@ -84,6 +86,7 @@ export function FeedbackDetailSheet({
     setTab("detail");
     setEditing(false);
     setVerifyNote("");
+    setDeclineConfirmOpen(false);
     editOnLoadRef.current = open && initialEditing;
   }, [refId, open, initialEditing]);
 
@@ -105,6 +108,7 @@ export function FeedbackDetailSheet({
       await detailQuery.refetch();
       toast.success("流程状态已更新");
       setVerifyPassConfirmOpen(false);
+      setDeclineConfirmOpen(false);
     },
     onError: () => toast.error("操作失败"),
   });
@@ -329,7 +333,7 @@ export function FeedbackDetailSheet({
                               variant="outline"
                               className="h-7"
                               disabled={transitionMutation.isPending}
-                              onClick={() => transitionMutation.mutate({ action: "decline" })}
+                              onClick={() => setDeclineConfirmOpen(true)}
                             >
                               未接纳
                             </Button>
@@ -401,6 +405,10 @@ export function FeedbackDetailSheet({
                       onTransitionStatus={(choice) => {
                         if (choice.action === "verify_pass") {
                           setVerifyPassConfirmOpen(true);
+                          return;
+                        }
+                        if (choice.action === "decline") {
+                          setDeclineConfirmOpen(true);
                           return;
                         }
                         transitionMutation.mutate({
@@ -483,13 +491,22 @@ export function FeedbackDetailSheet({
         )}
       </DialogContent>
       {detail ? (
-        <FeedbackVerifyPassConfirmDialog
-          target={{ display_id: detail.display_id, type_key: detail.type_key }}
-          open={verifyPassConfirmOpen}
-          onOpenChange={setVerifyPassConfirmOpen}
-          onConfirm={() => transitionMutation.mutate({ action: "verify_pass" })}
-          pending={transitionMutation.isPending}
-        />
+        <>
+          <FeedbackVerifyPassConfirmDialog
+            target={{ display_id: detail.display_id, type_key: detail.type_key }}
+            open={verifyPassConfirmOpen}
+            onOpenChange={setVerifyPassConfirmOpen}
+            onConfirm={() => transitionMutation.mutate({ action: "verify_pass" })}
+            pending={transitionMutation.isPending}
+          />
+          <FeedbackDeclineConfirmDialog
+            target={{ display_id: detail.display_id, type_key: detail.type_key }}
+            open={declineConfirmOpen}
+            onOpenChange={setDeclineConfirmOpen}
+            onConfirm={() => transitionMutation.mutate({ action: "decline" })}
+            pending={transitionMutation.isPending}
+          />
+        </>
       ) : null}
     </Dialog>
   );

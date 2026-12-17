@@ -151,7 +151,7 @@ type ExperienceFeedbackSummaryResponse struct {
 	NeedsVerifyMine int64 `json:"needs_verify_for_reporter"`
 }
 
-func experienceFeedbackListFilters(r *http.Request, viewerUserID string) (typeKey pgtype.Text, statusIn []string, reporterID pgtype.UUID) {
+func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin bool) (typeKey pgtype.Text, statusIn []string, reporterID pgtype.UUID, handlerID pgtype.UUID) {
 	q := r.URL.Query()
 	if tk := strings.TrimSpace(q.Get("type_key")); tk != "" {
 		typeKey = pgtype.Text{String: tk, Valid: true}
@@ -163,12 +163,20 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string) (typeKe
 			reporterID = parseUUID(viewerUserID)
 		}
 	case "pending":
-		statusIn = []string{"pending"}
+		// 「待我处理」: admins see pending feedback waiting to be accepted;
+		// everyone else sees the feedback currently assigned to them.
+		if admin {
+			statusIn = []string{"pending"}
+		} else if viewerUserID != "" {
+			handlerID = parseUUID(viewerUserID)
+		}
 	case "needs_verify":
 		statusIn = []string{"awaiting_verification"}
 		if viewerUserID != "" {
 			reporterID = parseUUID(viewerUserID)
 		}
+	case "closed":
+		statusIn = []string{"closed"}
 	case "open":
 		statusIn = []string{"accepted", "in_progress", "awaiting_verification"}
 	default:
@@ -180,7 +188,7 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string) (typeKe
 			statusIn = []string{"closed", "declined"}
 		}
 	}
-	return typeKey, statusIn, reporterID
+	return typeKey, statusIn, reporterID, handlerID
 }
 
 func experienceFeedbackTitleIlike(r *http.Request) pgtype.Text {
@@ -296,7 +304,8 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	typeKey, statusIn, reporterID := experienceFeedbackListFilters(r, viewerUserID)
+	admin := isExperienceFeedbackAdmin(member.Role)
+	typeKey, statusIn, reporterID, handlerID := experienceFeedbackListFilters(r, viewerUserID, admin)
 	if statusIn == nil {
 		statusIn = []string{}
 	}
@@ -316,6 +325,7 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		WorkspaceID:    wsUUID,
 		TypeKey:        typeKey,
 		ReporterUserID: reporterID,
+		HandlerID:      handlerID,
 		StatusIn:       statusIn,
 		TitleIlike:     titleIlike,
 	}
@@ -330,6 +340,7 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 			WorkspaceID:    wsUUID,
 			TypeKey:        typeKey,
 			ReporterUserID: reporterID,
+			HandlerID:      handlerID,
 			StatusIn:       statusIn,
 			TitleIlike:     titleIlike,
 			PageLimit:      int32(pageSize),
@@ -340,6 +351,7 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 			WorkspaceID:    wsUUID,
 			TypeKey:        typeKey,
 			ReporterUserID: reporterID,
+			HandlerID:      handlerID,
 			StatusIn:       statusIn,
 			TitleIlike:     titleIlike,
 			SortField:      sortField,

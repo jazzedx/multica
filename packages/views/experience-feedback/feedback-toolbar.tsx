@@ -17,6 +17,7 @@ const VIEW_OPTIONS: { value: ExperienceFeedbackViewFilter; label: string }[] = [
   { value: "mine_submitted", label: "我提交的" },
   { value: "pending", label: "待我处理" },
   { value: "needs_verify", label: "待我验证" },
+  { value: "closed", label: "已闭环" },
 ];
 
 const TYPE_OPTIONS = [

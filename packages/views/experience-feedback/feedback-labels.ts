@@ -56,7 +56,7 @@ export function experienceFeedbackTypeDocumentLabel(typeKey: string): string {
   return TYPE_DOCUMENT_LABELS[typeKey] ?? typeKey;
 }
 
-export type ExperienceFeedbackStatusDot = "ring" | "brand" | "pulse" | "solid";
+export type ExperienceFeedbackStatusDot = "ring" | "brand" | "pulse" | "solid" | "success";
 
 /**
  * The workflow states, in the order the feedback moves through them, with
@@ -103,7 +103,8 @@ export function experienceFeedbackStatusDotVariant(
   typeKey?: string,
 ): ExperienceFeedbackStatusDot {
   if (status === "pending") return "ring";
-  if (status === "closed" || status === "declined") return "solid";
+  if (status === "closed") return "success";
+  if (status === "declined") return "solid";
   if (status === "in_progress") return "pulse";
   if (status === "accepted" && typeKey === "requirement") return "pulse";
   return "brand";
@@ -111,6 +112,16 @@ export function experienceFeedbackStatusDotVariant(
 
 export function experienceFeedbackTypeLabel(typeKey: string): string {
   return TYPE_LABELS[typeKey] ?? typeKey;
+}
+
+/** Copy for the decline confirm (pending → declined). */
+export function experienceFeedbackDeclineConfirmMessage(
+  displayId: string,
+  typeKey: string,
+): string {
+  const from = experienceFeedbackStatusLabel("pending", typeKey);
+  const to = experienceFeedbackStatusLabel("declined", typeKey);
+  return `${displayId}流程状态将由${from}流转到${to}，是否继续？`;
 }
 
 /** Copy for verify-pass confirm (awaiting_verification → closed). */

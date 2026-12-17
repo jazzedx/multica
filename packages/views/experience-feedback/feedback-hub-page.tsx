@@ -28,6 +28,7 @@ import { FeedbackDetailSheet } from "./feedback-detail-sheet";
 import { openExperienceFeedbackHandover } from "./feedback-handover";
 import { useFeedbackSceneCatalog } from "./feedback-scene-catalog";
 import { FeedbackWorkflowDialog } from "./feedback-workflow-dialog";
+import { FeedbackDeclineConfirmDialog } from "./feedback-decline-confirm";
 
 export function FeedbackHubPage() {
   const enabled = useFeatureEnabled(EXPERIENCE_FEEDBACK_V1_FLAG, false);
@@ -45,6 +46,7 @@ export function FeedbackHubPage() {
   const [detailRef, setDetailRef] = useState<string | null>(null);
   const [detailEditing, setDetailEditing] = useState(false);
   const [workflowRow, setWorkflowRow] = useState<ExperienceFeedbackListItem | null>(null);
+  const [declineTarget, setDeclineTarget] = useState<ExperienceFeedbackListItem | null>(null);
   const [pageSize, setPageSize] = useState(20);
   const [sortField, setSortField] = useState("created_at");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -172,6 +174,10 @@ export function FeedbackHubPage() {
 
   const handleTransitionStatus = useCallback(
     (row: ExperienceFeedbackListItem, choice: { to_status: string; action: string }) => {
+      if (choice.action === "decline") {
+        setDeclineTarget(row);
+        return;
+      }
       transitionStatusMutation.mutate({ row, choice });
     },
     [transitionStatusMutation],
@@ -322,6 +328,20 @@ export function FeedbackHubPage() {
           if (!workflowRow) return;
           handleTransitionStatus(workflowRow, choice);
         }}
+      />
+      <FeedbackDeclineConfirmDialog
+        target={declineTarget}
+        open={!!declineTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeclineTarget(null);
+        }}
+        onConfirm={() => {
+          if (!declineTarget) return;
+          const row = declineTarget;
+          setDeclineTarget(null);
+          transitionStatusMutation.mutate({ row, choice: { to_status: "declined", action: "decline" } });
+        }}
+        pending={transitionStatusMutation.isPending}
       />
     </div>
   );

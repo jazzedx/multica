@@ -61,6 +61,7 @@ FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
   AND (sqlc.narg(reporter_user_id)::uuid IS NULL OR reporter_user_id = sqlc.narg(reporter_user_id))
+  AND (sqlc.narg(handler_id)::uuid IS NULL OR (handler_id = sqlc.narg(handler_id) AND handler_type = 'member'))
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
     OR status = ANY (sqlc.narg(status_in)::text[])
@@ -95,6 +96,7 @@ FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
   AND (sqlc.narg(reporter_user_id)::uuid IS NULL OR reporter_user_id = sqlc.narg(reporter_user_id))
+  AND (sqlc.narg(handler_id)::uuid IS NULL OR (handler_id = sqlc.narg(handler_id) AND handler_type = 'member'))
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
     OR status = ANY (sqlc.narg(status_in)::text[])
@@ -119,6 +121,7 @@ FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
   AND (sqlc.narg(reporter_user_id)::uuid IS NULL OR reporter_user_id = sqlc.narg(reporter_user_id))
+  AND (sqlc.narg(handler_id)::uuid IS NULL OR (handler_id = sqlc.narg(handler_id) AND handler_type = 'member'))
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
     OR status = ANY (sqlc.narg(status_in)::text[])

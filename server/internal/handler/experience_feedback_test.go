@@ -506,3 +506,84 @@ func TestExperienceFeedbackRollbackForbiddenForReporter(t *testing.T) {
 	)
 	testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusForbidden)
 }
+
+func TestExperienceFeedbackPendingAndClosedViews(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "View filters by role")
+	memberID := seedExperienceFeedbackMember(t, "member")
+	otherMemberID := seedExperienceFeedbackMember(t, "member")
+
+	listDisplayIDs := func(actorID, query string) map[string]bool {
+		req := withURLParams(
+			asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?page_size=50&"+query, nil), actorID),
+			"id", testWorkspaceID,
+		)
+		var resp struct {
+			Items []ExperienceFeedbackListItem `json:"items"`
+		}
+		testutil.Call(t, testHandler.ListExperienceFeedback, req).Want(http.StatusOK).JSON(&resp)
+		got := make(map[string]bool, len(resp.Items))
+		for _, item := range resp.Items {
+			got[item.DisplayID] = true
+		}
+		return got
+	}
+
+	// Assign the pending feedback to a plain member.
+	assignReq := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+			"action":       "set_handler",
+			"handler_type": "member",
+			"handler_id":   memberID,
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, assignReq).Want(http.StatusOK)
+
+	// 待我处理: an admin sees pending feedback; a plain member sees the
+	// feedback whose handler is themselves.
+	if !listDisplayIDs(testUserID, "view=pending")[created.DisplayID] {
+		t.Fatalf("admin 待我处理 should include pending feedback %s", created.DisplayID)
+	}
+	if !listDisplayIDs(memberID, "view=pending")[created.DisplayID] {
+		t.Fatalf("handler 待我处理 should include assigned feedback %s", created.DisplayID)
+	}
+	if listDisplayIDs(otherMemberID, "view=pending")[created.DisplayID] {
+		t.Fatalf("unrelated member 待我处理 should not include %s", created.DisplayID)
+	}
+
+	// Once accepted, it is no longer pending for the admin, but it is still
+	// the member's assignment.
+	acceptReq := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+			"action": "accept",
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, acceptReq).Want(http.StatusOK)
+
+	if listDisplayIDs(testUserID, "view=pending")[created.DisplayID] {
+		t.Fatalf("admin 待我处理 should not include accepted feedback %s", created.DisplayID)
+	}
+	if !listDisplayIDs(memberID, "view=pending")[created.DisplayID] {
+		t.Fatalf("handler 待我处理 should still include accepted feedback %s", created.DisplayID)
+	}
+
+	// 已闭环: only closed feedback.
+	if listDisplayIDs(testUserID, "view=closed")[created.DisplayID] {
+		t.Fatalf("已闭环 should not include accepted feedback %s", created.DisplayID)
+	}
+	for _, to := range []string{"in_progress", "awaiting_verification", "closed"} {
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+				"action":    "set_status",
+				"to_status": to,
+			}), testUserID),
+			"id", testWorkspaceID, "ref", created.DisplayID,
+		)
+		testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusOK)
+	}
+	if !listDisplayIDs(testUserID, "view=closed")[created.DisplayID] {
+		t.Fatalf("已闭环 should include closed feedback %s", created.DisplayID)
+	}
+}
