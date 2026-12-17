@@ -26,9 +26,11 @@ CONFLUENCE_LOCAL = {'confluence_search_pages', 'confluence_sync_spaces', 'conflu
 UPSTREAM = {'ones': ones_official, 'confluence': confluence_mcp}
 STATUS = {'ones': 'ones_official_status', 'confluence': 'confluence_full_status'}
 VERSIONS = ('2025-06-18', '2025-03-26', '2024-11-05')
-# relayclient rejects adapter stdout above 2 MiB; keep headroom for the {"reply": ...} wrapper.
-RELAY_TOOLS_JSON_BUDGET = (2 << 20) - 8192
+# relayclient rejects adapter stdout above 2 MiB; leave margin for JSON-RPC framing,
+# optional {"reply": ..., "token": ...} wrapping, and relay headers.
+RELAY_TOOLS_JSON_BUDGET = (2 << 20) - (64 << 10)
 _DESCRIPTION_LIMIT = 2000
+_DISCOVERY_SCHEMA = {'type': 'object', 'properties': {}, 'additionalProperties': True}
 
 
 def basic_tools(adapter):
@@ -52,11 +54,12 @@ BUILTIN_ONLY = {'ones': {'ones_search_tasks'},
                 'sonarqube': {'sonarqube_search_projects', 'sonarqube_get_quality_gate'}}
 
 
-def _tools_list_json_size(tools):
-    return len(json.dumps({'tools': tools}, ensure_ascii=False, allow_nan=False).encode())
+def _tools_list_reply_size(tools, rpc_id=1):
+    payload = {'jsonrpc': '2.0', 'id': rpc_id, 'result': {'tools': tools}}
+    return len(json.dumps(payload, ensure_ascii=False, allow_nan=False).encode())
 
 
-def _sanitize_listed_tool(tool):
+def _sanitize_listed_tool(tool, discovery=False):
     if type(tool) is not dict:
         return None
     name = tool.get('name')
@@ -66,28 +69,31 @@ def _sanitize_listed_tool(tool):
     description = tool.get('description')
     if type(description) is str and description:
         clean['description'] = description[:_DESCRIPTION_LIMIT]
-    schema = tool.get('inputSchema')
-    if type(schema) is dict:
-        try:
-            json.dumps(schema, allow_nan=False)
-            clean['inputSchema'] = schema
-        except (TypeError, ValueError):
-            clean['inputSchema'] = {'type': 'object', 'properties': {}, 'additionalProperties': True}
-    annotations = tool.get('annotations')
-    if type(annotations) is dict:
-        try:
-            json.dumps(annotations, allow_nan=False)
-            clean['annotations'] = annotations
-        except (TypeError, ValueError):
-            pass
+    if discovery:
+        clean['inputSchema'] = _DISCOVERY_SCHEMA
+    else:
+        schema = tool.get('inputSchema')
+        if type(schema) is dict:
+            try:
+                json.dumps(schema, allow_nan=False)
+                clean['inputSchema'] = schema
+            except (TypeError, ValueError):
+                clean['inputSchema'] = _DISCOVERY_SCHEMA
+        annotations = tool.get('annotations')
+        if type(annotations) is dict:
+            try:
+                json.dumps(annotations, allow_nan=False)
+                clean['annotations'] = annotations
+            except (TypeError, ValueError):
+                pass
     return clean
 
 
 def _fit_tools_for_relay(pinned_names, tools):
-    sanitized = [entry for entry in (_sanitize_listed_tool(tool) for tool in tools) if entry]
+    sanitized = [entry for entry in (_sanitize_listed_tool(tool, discovery=True) for tool in tools) if entry]
     while sanitized:
         try:
-            if _tools_list_json_size(sanitized) <= RELAY_TOOLS_JSON_BUDGET:
+            if _tools_list_reply_size(sanitized) <= RELAY_TOOLS_JSON_BUDGET:
                 return sanitized
         except (TypeError, ValueError):
             break
@@ -101,7 +107,7 @@ def _fit_tools_for_relay(pinned_names, tools):
             break
     pinned = [entry for entry in sanitized if entry['name'] in pinned_names]
     try:
-        if pinned and _tools_list_json_size(pinned) <= RELAY_TOOLS_JSON_BUDGET:
+        if pinned and _tools_list_reply_size(pinned) <= RELAY_TOOLS_JSON_BUDGET:
             return pinned
     except (TypeError, ValueError):
         pass
@@ -146,6 +152,12 @@ def adapter_tools(adapter, username=None, secret=None):
     # built-in fallbacks are hidden so the advertised count stays truthful.
     fitted = _fit_tools_for_relay(pinned, extra)
     if fitted is None:
+        return _degraded_upstream_list(adapter, basic)
+    try:
+        json.dumps({'jsonrpc': '2.0', 'id': 1, 'result': {'tools': fitted}}, ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError):
+        return _degraded_upstream_list(adapter, basic)
+    if _tools_list_reply_size(fitted) > RELAY_TOOLS_JSON_BUDGET:
         return _degraded_upstream_list(adapter, basic)
     return fitted
 

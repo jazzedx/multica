@@ -83,7 +83,7 @@ class RelayMCPTest(unittest.TestCase):
                 patch.object(relay_mcp.ones_official, 'tools', return_value=upstream):
             tools = self.rpc('ones', 'tools/list', {})['result']['tools']
         self.assertLess(len(tools), len(upstream))
-        self.assertLessEqual(relay_mcp._tools_list_json_size(tools), 4096)
+        self.assertLessEqual(relay_mcp._tools_list_reply_size(tools), 4096)
 
     def test_malformed_upstream_entries_are_skipped(self):
         upstream = [{'name': 'who_am_i'}, {'description': 'no name'}, 'bad', {'name': ''}]
