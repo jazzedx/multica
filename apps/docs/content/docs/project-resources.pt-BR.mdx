@@ -26,6 +26,14 @@ A lista de repositórios vinculados ao espaço de trabalho é sempre incluída n
 
 Um diretório local se aplica apenas ao daemon ao qual está vinculado. Quando o daemon que executa uma rodada tem um diretório local correspondente, o agente o utiliza em modo `in_place` ou em um worktree isolado no modo `worktree`; outros computadores continuam usando os repositórios do GitHub do projeto ou os repositórios do espaço de trabalho.
 
+## Importar grupo GitLab
+
+Nos recursos do projeto escolha grupo GitLab, informe a URL HTTPS e a opção de subgrupos. Execute o comando copiado na pasta de destino. Para grupos privados configure `GITLAB_HOST` e `GITLAB_TOKEN`. Selecione `1,3=dev` ou `all`. As alterações locais são preservadas. Para tentar um repositório novamente troque `--interactive` por `--select team/api`.
+
+```bash
+multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID" --dir . --subgroups --filter api --branch main --interactive
+```
+
 ## Adicionar um repositório do GitHub
 
 Abra o projeto, clique em **Adicionar** em **Recursos** e escolha **Repositório do GitHub**. Busque um repositório já vinculado ao espaço de trabalho ou cole uma URL Git. Os repositórios do espaço de trabalho são gerenciados em **Configurações → Código**; com o GitHub conectado, a mesma página oferece **Escolher no GitHub** para importar repositórios aos quais o App tem autorização.

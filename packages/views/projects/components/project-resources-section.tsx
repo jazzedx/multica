@@ -41,6 +41,7 @@ import {
 import { useConfigStore } from "@multica/core/config";
 import { isImeComposing } from "@multica/core/utils";
 import { Button } from "@multica/ui/components/ui/button";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Spinner } from "@multica/ui/components/ui/spinner";
 import {
   Dialog,
@@ -337,6 +338,7 @@ function AddResourceMenu({
   const { t } = useT("projects");
   const createResource = useCreateProjectResource(wsId, projectId);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [groupMode, setGroupMode] = useState(false);
   const [repoOpen, setRepoOpen] = useState(false);
   // The menu hands focus back to its trigger as it closes, which would pull
   // focus out of the repository popover opening in its place.
@@ -470,6 +472,17 @@ function AddResourceMenu({
             title={t(($) => $.resources.add_repo)}
             hint={t(($) => $.resources.add_repo_hint)}
             onClick={() => {
+              setGroupMode(false);
+              openingRepo.current = true;
+              setRepoOpen(true);
+            }}
+          />
+          <AddMenuItem
+            icon={<GitBranch />}
+            title={t(($) => $.resources.gitlab_title)}
+            hint={t(($) => $.resources.gitlab_hint)}
+            onClick={() => {
+              setGroupMode(true);
               openingRepo.current = true;
               setRepoOpen(true);
             }}
@@ -485,12 +498,16 @@ function AddResourceMenu({
       </DropdownMenu>
       <Popover open={repoOpen} onOpenChange={setRepoOpen}>
         <PopoverContent anchor={anchor} align="end" className="w-72 p-2">
-          <AddRepositoryPanel
-            workspaceRepos={workspaceRepos}
-            attachedUrls={attachedUrls}
-            busy={createResource.isPending}
-            onAttach={attachRepo}
-          />
+          {groupMode ? (
+            <GitLabGroupPanel projectId={projectId} />
+          ) : (
+            <AddRepositoryPanel
+              workspaceRepos={workspaceRepos}
+              attachedUrls={attachedUrls}
+              busy={createResource.isPending}
+              onAttach={attachRepo}
+            />
+          )}
         </PopoverContent>
       </Popover>
       <Dialog
@@ -866,6 +883,50 @@ function useRemoveResource(resource: ProjectResource) {
     }
   };
   return { remove, removing: deleteResource.isPending };
+}
+
+function GitLabGroupPanel({ projectId }: { projectId: string }) {
+  const { t } = useT("projects");
+  const [query, setQuery] = useState("");
+  const [ref, setRef] = useState("");
+  const [subgroups, setSubgroups] = useState(true);
+  // Only interpolate literal URL components, project IDs and branch names
+  // that are safe as unquoted arguments on all supported shells.
+  const group = query.trim();
+  const branch = ref.trim();
+  const canCopyGroup = /^https:\/\/[a-z0-9.-]+(:[0-9]+)?(\/[a-z0-9_.-]+)+\/?$/i.test(group)
+    && !group.endsWith(".git") && /^[a-z0-9-]+$/i.test(projectId)
+    && (!branch || /^[a-z0-9_][a-z0-9_./-]*$/i.test(branch));
+  const copyGroupCommand = async () => {
+    if (!canCopyGroup || githubRefHasError(ref)) return;
+    const command = `multica repo gitlab-group ${group} --project ${projectId} --dir .${subgroups ? " --subgroups" : ""} --interactive${branch ? " --branch " + branch : ""}`;
+    if (await copyText(command)) toast.success(t(($) => $.resources.toast_copied));
+  };
+  return (
+    <div className="space-y-3 p-1">
+      <label className="block space-y-1 text-caption">
+        {t(($) => $.resources.gitlab_title)}
+        <input
+          autoFocus
+          type="url"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="https://gitlab.example.com/team"
+          className="h-8 w-full rounded-md border bg-transparent px-2 outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        />
+      </label>
+      <label className="flex items-center gap-2 text-caption">
+        <Checkbox checked={subgroups} onCheckedChange={setSubgroups} />
+        {t(($) => $.resources.gitlab_subgroups)}
+      </label>
+      <GithubRefField id="gitlab-group-ref" value={ref} onChange={setRef} onSubmit={() => void copyGroupCommand()} />
+      <Button size="sm" className="w-full" disabled={!canCopyGroup || githubRefHasError(ref)} onClick={() => void copyGroupCommand()}>
+        <Copy />
+        {t(($) => $.resources.gitlab_group)}
+      </Button>
+      <p className="text-caption text-muted-foreground">{t(($) => $.resources.gitlab_help)}</p>
+    </div>
+  );
 }
 
 /**

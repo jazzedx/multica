@@ -26,6 +26,14 @@ La liste des dépôts rattachés à l'espace de travail est toujours incluse dan
 
 Un répertoire local ne s'applique qu'au daemon auquel il est lié. Lorsque le daemon chargé d'une exécution dispose d'un répertoire local correspondant, l'agent utilise le répertoire d'origine en mode `in_place`, ou un worktree isolé de celui-ci en mode `worktree` ; les autres ordinateurs continuent d'utiliser les dépôts du projet ou de l'espace de travail.
 
+## Importer un groupe GitLab
+
+Dans les ressources, ajoutez un groupe GitLab avec son URL HTTPS, choisissez les sous-groupes et exécutez la commande copiée dans le dossier cible. Pour un groupe privé, définissez `GITLAB_HOST` et `GITLAB_TOKEN`. Sélectionnez `1,3=dev` ou `all`. La synchronisation préserve les modifications locales. Remplacez `--interactive` par `--select team/api` pour réessayer un seul dépôt.
+
+```bash
+multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID" --dir . --subgroups --filter api --branch main --interactive
+```
+
 ## Ajouter un dépôt GitHub
 
 Ouvrez le projet, cliquez sur **Ajouter** dans **Ressources**, puis choisissez **Dépôt GitHub**. Recherchez un dépôt rattaché à l'espace de travail ou collez une URL Git. Les dépôts de l'espace de travail se gèrent dans **Paramètres → Code** ; une fois GitHub connecté, la même page propose **Choisir depuis GitHub** pour importer les dépôts auxquels la GitHub App a accès.

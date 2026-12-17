@@ -26,6 +26,14 @@ import { LocalDirModeDemo } from "@/components/demos/local-dir-mode-demo";
 
 本地目錄只對繫結它的守護程序有效。執行所在的守護程序有匹配的本地目錄時，AI 代理按 `in_place` 模式在原目錄工作，或按 `worktree` 模式在其獨立 worktree 中工作；其他電腦仍使用專案中的 GitHub 倉庫或工作區倉庫。
 
+## 匯入 GitLab 群組
+
+在專案資源選擇 GitLab 群組，輸入 HTTPS 網址，選擇是否包含子群組，在目標目錄執行複製的指令。私有群組請設定 `GITLAB_HOST` 和 `GITLAB_TOKEN`。輸入 `1,3=dev` 或 `all`。再次執行會略過本機修改，單獨重試請將 `--interactive` 換為 `--select team/api`。
+
+```bash
+multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID" --dir . --subgroups --filter api --branch main --interactive
+```
+
 ## 新增 GitHub 倉庫
 
 開啟專案，在 **資源** 中點選 **新增**，選擇 **GitHub 倉庫**。搜尋已關聯到工作區的倉庫，或貼上 Git URL。工作區倉庫在 **設定 → 程式碼** 中維護；連線 GitHub 後，可在同一頁面透過 **從 GitHub 選擇** 匯入 App 已授權的倉庫。

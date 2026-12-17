@@ -26,6 +26,14 @@ import { LocalDirModeDemo } from "@/components/demos/local-dir-mode-demo";
 
 ローカルディレクトリは、それを紐づけたデーモンに対してのみ有効です。実行を担当するデーモンに一致するローカルディレクトリがある場合、エージェントは `in_place` モードでは元のディレクトリで、`worktree` モードではその独立した worktree で作業します。ほかのコンピュータは引き続き、プロジェクトまたはワークスペースのリポジトリを使います。
 
+## GitLab グループの取り込み
+
+プロジェクトのリソースで GitLab グループを選び、HTTPS URL とサブグループの設定を入力し、コピーしたコマンドを保存先で実行します。非公開の場合は `GITLAB_HOST` と `GITLAB_TOKEN` を設定します。`1,3=dev` または `all` で選択します。ローカルの変更は保持されます。個別に再試行するには `--interactive` を `--select team/api` に置き換えます。
+
+```bash
+multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID" --dir . --subgroups --filter api --branch main --interactive
+```
+
 ## GitHub リポジトリの追加
 
 プロジェクトの **リソース** で **追加** をクリックし、**GitHub リポジトリ** を選びます。ワークスペースに紐づけ済みのリポジトリを検索するか、Git URL を貼り付けます。ワークスペースのリポジトリは **設定 → コード** で管理します。GitHub を接続すると、同じページの **GitHub から選択** で、App が認可済みのリポジトリをインポートできます。
