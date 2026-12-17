@@ -160,7 +160,7 @@ function buildFeedbackColumns({
     {
       key: "actions",
       header: "操作",
-      width: "w-[6.5rem]",
+      width: "w-[9rem]",
       align: "left",
       cell: (row) => (
         <FeedbackListRowAction

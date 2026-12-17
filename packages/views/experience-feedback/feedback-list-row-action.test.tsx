@@ -58,7 +58,10 @@ describe("FeedbackListRowAction", () => {
     expect(screen.getByRole("button", { name: "编辑" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "删除" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    const moreTrigger = screen.getByRole("button", { name: "更多操作" });
+    expect(moreTrigger).toHaveTextContent("更多");
+    expect(moreTrigger.querySelector("svg")).not.toBeNull();
+    fireEvent.click(moreTrigger);
     await waitFor(() => expect(screen.getByRole("menuitem", { name: "删除" })).toBeInTheDocument());
   });
 

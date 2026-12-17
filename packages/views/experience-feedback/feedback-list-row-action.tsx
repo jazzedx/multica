@@ -6,7 +6,7 @@ import { IconButton } from "@multica/ui/components/common/icon-button";
 import {
   ArrowLeftRight,
   ChevronDown,
-  Ellipsis,
+  ChevronsUpDown,
   Pencil,
   Trash2,
   type IconComponent,
@@ -157,12 +157,13 @@ export function FeedbackListRowAction({
                   type="button"
                   aria-label="更多操作"
                   className={cn(
-                    "inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 text-muted-foreground transition-colors",
+                    "inline-flex h-7 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-caption text-muted-foreground transition-colors",
                     "hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   )}
                   onClick={(event) => event.stopPropagation()}
                 >
-                  <Ellipsis className="size-3.5" aria-hidden />
+                  更多
+                  <ChevronsUpDown className="size-3.5 shrink-0" aria-hidden />
                   <ChevronDown className="size-3" aria-hidden />
                 </button>
               }
