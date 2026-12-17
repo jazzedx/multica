@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
+import { isImeComposing } from "@multica/core/utils";
 import { experienceFeedbackKeys } from "@multica/core/experience-feedback/queries";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import {
@@ -43,11 +44,16 @@ export function FeedbackCreateDialog({
   const [sceneKey, setSceneKey] = useState(defaultSceneKey);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  // The "still missing" hint only speaks up once the user tried to submit;
+  // before that the disabled button is the only signal.
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     setTypeKey(initial?.type_key ?? "problem");
     setSceneKey(initial?.scene_key ?? defaultSceneKey);
+    setSubmitAttempted(false);
   }, [open, defaultSceneKey, initial?.type_key, initial?.scene_key]);
 
   const createMutation = useMutation({
@@ -74,11 +80,19 @@ export function FeedbackCreateDialog({
   ].filter(Boolean) as string[];
 
   const submit = () => {
-    if (missing.length > 0 || createMutation.isPending) return;
+    setSubmitAttempted(true);
+    if (createMutation.isPending) return;
+    // A disabled submit would never explain itself; keep it enabled and,
+    // on a gap, say what is missing and put the cursor there.
+    if (missing.length > 0) {
+      if (!title.trim()) titleRef.current?.focus();
+      return;
+    }
     createMutation.mutate();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(event)) return;
     if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();
       submit();
@@ -96,24 +110,24 @@ export function FeedbackCreateDialog({
         </DialogHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="grid gap-1.5">
-              <Label htmlFor="feedback-type" className="text-label">
-                反馈类型 <span className="text-destructive">*</span>
-              </Label>
-              <FeedbackTypePicker id="feedback-type" value={typeKey} onValueChange={setTypeKey} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="feedback-scene" className="text-label">
-                反馈场景 <span className="text-destructive">*</span>
-              </Label>
-              <FeedbackSceneSelect
-                id="feedback-scene"
-                groups={sceneGroups}
-                value={sceneKey}
-                onValueChange={setSceneKey}
-              />
-            </div>
+          {/* The type picker takes the whole row: its three cards need ~200px
+              each for the one-line hint, which half a row never gave them. */}
+          <div className="grid gap-1.5">
+            <Label htmlFor="feedback-type" className="text-label">
+              反馈类型 <span className="text-destructive">*</span>
+            </Label>
+            <FeedbackTypePicker id="feedback-type" value={typeKey} onValueChange={setTypeKey} />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="feedback-scene" className="text-label">
+              反馈场景 <span className="text-destructive">*</span>
+            </Label>
+            <FeedbackSceneSelect
+              id="feedback-scene"
+              groups={sceneGroups}
+              value={sceneKey}
+              onValueChange={setSceneKey}
+            />
           </div>
 
           <div className="grid gap-1.5">
@@ -121,6 +135,7 @@ export function FeedbackCreateDialog({
               标题 <span className="text-destructive">*</span>
             </Label>
             <Input
+              ref={titleRef}
               id="feedback-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -133,17 +148,12 @@ export function FeedbackCreateDialog({
           </div>
 
           <div className="grid gap-1.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <Label htmlFor="feedback-body" className="text-label">详细说明</Label>
-              <span className="text-[11px] text-muted-foreground">
-                操作路径、期望行为；可粘贴或拖入图片
-              </span>
-            </div>
+            <Label htmlFor="feedback-body" className="text-label">详细说明</Label>
             <FeedbackRichEditorField
               id="feedback-body"
               value={body}
               onChange={setBody}
-              placeholder="描述你遇到的情况，例如：进入某页面 → 点击某按钮 → 期望…"
+              placeholder="操作路径、期望行为；例如：进入某页面 → 点击某按钮 → 期望…"
               ariaLabel="详细说明"
               className="min-h-40"
             />
@@ -152,7 +162,7 @@ export function FeedbackCreateDialog({
 
         <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-surface px-5 py-3">
           <p className="text-caption text-muted-foreground">
-            {missing.length > 0
+            {submitAttempted && missing.length > 0
               ? `还需填写：${missing.join("、")}`
               : "提交后管理员会在「体验反馈」中受理。"}
           </p>
@@ -167,7 +177,7 @@ export function FeedbackCreateDialog({
             </Button>
             <Button
               type="button"
-              disabled={missing.length > 0 || createMutation.isPending}
+              disabled={createMutation.isPending}
               onClick={submit}
             >
               {createMutation.isPending ? "提交中…" : "提交"}
