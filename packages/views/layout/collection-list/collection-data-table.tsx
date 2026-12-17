@@ -22,6 +22,9 @@ export type CollectionDataTableColumn<T> = {
    */
   hideBelow?: "sm" | "md" | "lg" | "xl" | "2xl";
   align?: "left" | "right";
+  /** Extra classes on every body cell of this column, e.g. `relative p-0`
+   *  when the cell content itself fills the whole cell as a click target. */
+  cellClassName?: string;
   /** Sort field this column's header toggles. */
   sortKey?: string;
   cell: (row: T) => ReactNode;
@@ -242,6 +245,7 @@ export function CollectionDataTable<T>({
             className={cn(
               BODY_CELL,
               col.align === "right" && "text-right",
+              col.cellClassName,
               col.hideBelow && HIDE_CELL_BELOW[col.hideBelow],
             )}
           >

@@ -19,6 +19,7 @@ export function FeedbackHandlerCell({
   className,
   label,
   showEmptyValue = true,
+  fullCell = false,
 }: {
   row: ExperienceFeedbackListItem;
   onAssign?: (row: ExperienceFeedbackListItem, handler: Handler) => void;
@@ -26,6 +27,9 @@ export function FeedbackHandlerCell({
   /** Optional prefix, e.g.「处理人」in the detail header. */
   label?: string;
   showEmptyValue?: boolean;
+  /** Fill the entire table cell as the click target (pair with a `p-0`
+   *  cell so no dead padding opens the row detail instead). */
+  fullCell?: boolean;
 }) {
   const name = row.handler?.name?.trim() ?? "";
   const handler = row.handler;
@@ -36,7 +40,14 @@ export function FeedbackHandlerCell({
   if (!row.permissions.can_assign || !onAssign) {
     if (!name) return showEmptyValue ? <CollectionEmptyValue /> : null;
     return (
-      <span className={cn("inline-flex max-w-full items-center gap-1", className)}>
+      <span
+        className={cn(
+          fullCell
+            ? "flex max-w-full items-center gap-1 px-3.5 py-3"
+            : "inline-flex max-w-full items-center gap-1",
+          className,
+        )}
+      >
         {label ? <span className="shrink-0 text-muted-foreground">{label}</span> : null}
         <span className="truncate">{name}</span>
       </span>
@@ -62,7 +73,9 @@ export function FeedbackHandlerCell({
           title="点击指派处理人"
           aria-label={name ? `改派处理人：${name}` : "指派处理人"}
           className={cn(
-            "inline-flex max-w-full items-center gap-1 rounded-md px-1 -mx-1 text-left transition-colors hover:bg-surface-hover hover:text-foreground",
+            fullCell
+              ? "absolute inset-0 flex w-full items-center gap-1 px-3.5 text-left transition-colors hover:bg-surface-hover hover:text-foreground"
+              : "inline-flex max-w-full items-center gap-1 rounded-md px-1 -mx-1 text-left transition-colors hover:bg-surface-hover hover:text-foreground",
             className,
           )}
           onClick={(event) => event.stopPropagation()}

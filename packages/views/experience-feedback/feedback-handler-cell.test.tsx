@@ -64,6 +64,12 @@ describe("FeedbackHandlerCell", () => {
     }
   });
 
+  it("fills the whole table cell when fullCell is set", () => {
+    render(<FeedbackHandlerCell row={buildRow()} onAssign={vi.fn()} fullCell />);
+    const trigger = screen.getByRole("button", { name: "改派处理人：liangyuhan" });
+    expect(trigger).toHaveClass("absolute", "inset-0", "w-full");
+  });
+
   it("falls back to plain text when the viewer cannot assign", () => {
     render(
       <FeedbackHandlerCell

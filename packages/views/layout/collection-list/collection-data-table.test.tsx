@@ -44,3 +44,22 @@ describe("CollectionDataTable sorting headers", () => {
     expect(onToggle).toHaveBeenCalledWith("name");
   });
 });
+
+describe("CollectionDataTable cell classes", () => {
+  it("applies cellClassName to every body cell in the column", () => {
+    const cols: CollectionDataTableColumn<Row>[] = [
+      { key: "name", header: "名称", width: "w-32", cellClassName: "relative p-0", cell: (row) => row.name },
+    ];
+    render(
+      <CollectionDataTable
+        label="列表"
+        columns={cols}
+        rows={rows}
+        getRowId={(row) => row.id}
+        empty={null}
+      />,
+    );
+    const cell = screen.getByRole("cell");
+    expect(cell).toHaveClass("relative", "p-0");
+  });
+});

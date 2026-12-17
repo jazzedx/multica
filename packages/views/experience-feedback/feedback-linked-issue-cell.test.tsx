@@ -105,6 +105,18 @@ describe("FeedbackLinkedIssueCell", () => {
     await waitFor(() => expect(onLink).toHaveBeenCalledWith(expect.objectContaining({ id: "fb-1" }), null));
   });
 
+  it("fills the whole table cell when fullCell is set", () => {
+    renderCell(
+      <FeedbackLinkedIssueCell
+        row={buildRow({ linked_issue: { id: "i-1", identifier: "VERT-FEAT-6" } })}
+        onLink={vi.fn()}
+        fullCell
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: "更换关联任务：VERT-FEAT-6" });
+    expect(trigger).toHaveClass("absolute", "inset-0", "w-full");
+  });
+
   it("falls back to plain text when no handler is provided", () => {
     renderCell(
       <FeedbackLinkedIssueCell

@@ -134,6 +134,7 @@ function buildFeedbackColumns({
       key: "handler",
       header: "当前处理人",
       width: "w-[7.5rem]",
+      cellClassName: "relative p-0",
       // Mostly empty for members; below `xl` nine columns do not fit, so it
       // yields (the detail sheet still shows it).
       hideBelow: "xl",
@@ -141,7 +142,8 @@ function buildFeedbackColumns({
         <FeedbackHandlerCell
           row={row}
           onAssign={onAssignRow}
-          className="block max-w-full truncate text-body"
+          fullCell
+          className="text-body"
         />
       ),
     },
@@ -149,11 +151,13 @@ function buildFeedbackColumns({
       key: "linked_issue",
       header: "关联任务号",
       width: "w-[8rem]",
+      cellClassName: "relative p-0",
       cell: (row) => (
         <FeedbackLinkedIssueCell
           row={row}
           onLink={onLinkRow}
-          className="block max-w-full truncate text-body"
+          fullCell
+          className="text-body"
         />
       ),
     },
