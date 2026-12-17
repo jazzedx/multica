@@ -8,11 +8,11 @@ La page **Tableaux** de la barre latérale propose quatre vues du même espace d
 - **Tableau des tâches** — les tâches de l'espace de travail en colonnes par statut, avec la file d'attente, une vue liste et les statistiques d'exécution.
 - **Tableau du pipeline** — l'activité sur les dépôts liés : commits, fusions, temps d'attente d'une modification avant revue, et pull requests ouvertes.
 - **Tableau des opérations** — la santé du parc de runtimes : joignabilité, pics de CPU, de mémoire et de disque, et les alertes à traiter.
-- **Tableau de livraison** — une ligne par projet, pour revoir une livraison entière plutôt qu'une seule tâche.
+- **Livraison de projets** — une ligne par projet, pour revoir une livraison entière plutôt qu'une seule tâche.
 
 Chaque vue a sa propre adresse, donc un lien que vous envoyez ouvre la même : `/boards?view=delivery`. Changer de vue laisse le reste de la chaîne de requête intact, et `/boards` sans `view` ouvre le tableau des tâches. Chaque tableau se rafraîchit de son côté — le tableau de livraison interroge le serveur environ une fois par minute — et la ligne de synchronisation de l'en-tête se rafraîchit immédiatement quand vous cliquez dessus.
 
-## Le tableau de livraison
+## Livraison de projets
 
 Une ligne est un projet, pas une tâche. Le tableau montre les projets que vous pouvez voir, dans l'ordre où la liste des projets les renvoie, et il garde un projet dans la liste même avant que quiconque ait rempli ses champs de livraison. Ces trois champs sont la seule chose stockée pour ce tableau ; un projet qui n'en a aucun affiche `—`.
 
@@ -53,6 +53,17 @@ Un projet peut avoir plus de tâches qu'une requête n'en renvoie, l'exploration
 **Modifier** sur une ligne ouvre les trois champs sur place. L'enregistrement les écrit en une seule requête : le premier enregistrement crée la fiche du projet, les suivants la mettent à jour, si bien qu'un rafraîchissement affiche encore ce que vous avez enregistré.
 
 Vous pouvez modifier un projet que vous dirigez, et un propriétaire ou un administrateur de l'espace de travail peut modifier n'importe quel projet. Un projet sans responsable n'est modifiable que par les propriétaires et les administrateurs — c'est délibéré : un projet sur lequel personne ne figure ne doit pas être lisible et modifiable par quiconque ouvre la page. Les autres voient le bouton grisé avec la raison à côté, et le serveur refuse l'écriture même si la requête est faite directement.
+
+## Risques et blocages, charge de travail et tendances
+
+Le tableau **Livraison de projets** fusionne le tableau de livraison et l'ancien tableau de charge de travail, de haut en bas :
+
+- **Risques et blocages** — épinglé en premier : tâches ouvertes bloquées, en retard ou dont l'échéance arrive sous trois jours, avec identifiant, projet, responsable, échéance, priorité et type de risque ; un clic ouvre la tâche (`GET /api/workspaces/{id}/delivery-risks`).
+- **Lignes de projet** — le tableau une ligne par projet et l'édition des champs de livraison.
+- **Charge de travail** — attribuée à la personne qui a porté la tâche, avec une plage **Quotidien** à côté de 7 / 30 / 90 jours : tâches créées, terminées, rouvertes, nouveaux blocages, restantes et score pondéré par jour.
+- **Contribution et valeur des tâches** — pondération par priorité (urgente 5, haute 4, moyenne 3, basse 2, aucune 1) ; classement des membres par score de contribution et score terminé, et liste des tâches de plus forte valeur.
+- **Analyse des tendances** — un bouton **Analyse des tendances** ouvre une fenêtre quotidienne, hebdomadaire ou mensuelle : barres créées/terminées, points de changement (variations par période, réouvertures, nouveaux blocages) et tableau par période.
+- **Rapport hebdomadaire** — le rapport HTML téléchargé intègre désormais le tableau et l'analyse des tendances : risques et blocages, livraisons de projets, détail des membres avec score de contribution, tableau hebdomadaire et points de changement.
 
 ## Voir aussi
 

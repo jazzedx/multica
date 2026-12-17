@@ -1,4 +1,4 @@
-import type { WorkloadRow, WorkloadSummary } from "../workload-model";
+import type { WorkloadRow, WorkloadSummary } from "./workload-model";
 
 export type WorkloadMode = "issues_created" | "issues_completed" | "runs" | "tokens";
 type Scope = WorkloadRow | WorkloadSummary;

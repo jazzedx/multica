@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from "@multica/ui/icons";
 import { useT } from "@multica/views/i18n";
-import { PlotButton } from "./plot-frame";
+import { PlotButton } from "@multica/views/common/plot-frame";
 
 export function usePlayback(count: number, delay = 1800) {
   const [step, setStep] = useState<number | null>(null);

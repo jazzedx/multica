@@ -10,7 +10,17 @@ import type { DeliveryRow, DeliveryRowsResponse, UpdateDeliveryFieldsRequest } f
 export const deliveryKeys = {
   all: (wsId: string) => [...projectKeys.all(wsId), "delivery"] as const,
   list: (wsId: string) => [...deliveryKeys.all(wsId), "list"] as const,
+  risks: (wsId: string, today: string) => [...deliveryKeys.all(wsId), "risks", today] as const,
 };
+
+/** The risk and blocker task list, scoped to the board's "today". */
+export function deliveryRisksOptions(wsId: string, today: string, timeZone?: string, dueSoonDays = 3) {
+  return queryOptions({
+    queryKey: deliveryKeys.risks(wsId, today),
+    queryFn: () => api.listDeliveryRisks(wsId, { today, due_soon_days: dueSoonDays, tz: timeZone }),
+    enabled: !!wsId && !!today,
+  });
+}
 
 export function deliveryRowsOptions(wsId: string) {
   return queryOptions({

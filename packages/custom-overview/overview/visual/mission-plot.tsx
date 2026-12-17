@@ -22,7 +22,7 @@ import { useT } from "@multica/views/i18n";
 import { useStatusLabel } from "@multica/views/issues/utils/status-label";
 import type { Mission } from "../mission-model";
 import type { AgentExecution } from "../model";
-import { PlotButton, PlotFrame } from "./plot-frame";
+import { PlotButton, PlotFrame } from "@multica/views/common/plot-frame";
 import { PlotSearch } from "./plot-controls";
 import { Playback, usePlayback } from "./playback";
 import { MapViewport } from "./map-viewport";

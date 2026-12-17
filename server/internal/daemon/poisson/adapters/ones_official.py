@@ -2,7 +2,7 @@
 import hashlib
 import json
 import os
-from contextlib import closing
+from contextlib import closing, contextmanager
 import sqlite3
 import stat
 
@@ -43,6 +43,7 @@ def _trim_listed_tool(tool):
     return trimmed
 
 
+@contextmanager
 def _store(org, member):
     """The member's private token database, next to the wiki state."""
     owner = hashlib.sha256(json.dumps([ones.SITE, org, member]).encode()).hexdigest()

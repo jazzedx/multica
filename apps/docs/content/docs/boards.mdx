@@ -8,11 +8,11 @@ The **Boards** page in the sidebar holds four views over the same workspace:
 - **Task board** — the workspace's issues as columns by status, with the queue, a list view, and run statistics.
 - **Pipeline board** — activity on the linked repositories: commits, merges, how long changes wait for review, and open pull requests.
 - **Ops board** — health of the runtime fleet: reachability, peak CPU, memory and disk, and the alerts that need attention.
-- **Delivery board** — one row per project, for reviewing a whole delivery rather than one task.
+- **Project delivery** — one row per project, for reviewing a whole delivery rather than one task; it now includes the former workload board with a daily dimension, priority-weighted contribution, trend analysis, and a pinned risks and blockers section.
 
 Each view has its own address, so a link you send opens the same one: `/boards?view=delivery`. Switching views leaves the rest of the query string alone, and `/boards` with no `view` opens the task board. Each board refreshes on its own — the delivery board polls about once a minute — and the sync line in the header refreshes immediately when you click it.
 
-## The delivery board
+## Project delivery
 
 A row is a project, not a task. The table shows the projects you can see, in the order the project list returns them, and it keeps a project in the list even before anyone has filled in its delivery fields. Those three fields are the only thing stored for this board; a project with none shows `—`.
 
@@ -53,6 +53,17 @@ A project can have more tasks than one request returns, so the drill-down says h
 **Edit** on a row opens the three fields in place. Saving writes them in one request: the first save creates the project's record, and later ones update it, so a refresh still shows what you saved.
 
 You can edit a project you lead, and a workspace owner or admin can edit any project. A project with no lead is editable by owners and admins only — that is deliberate: a project with nobody on it should not be readable-and-writable by whoever happens to open the page. Everyone else sees the button greyed out with the reason beside it, and the server rejects the write even if the request is made directly.
+
+## Risks and blockers, workload, and trends
+
+The **Project delivery** board merges the delivery board with the former workload board, top to bottom:
+
+- **Risks and blockers** — pinned first: open tasks that are blocked, past their due date, or due within three days, each with identifier, project, owner, due date, priority and risk kind; clicking opens the task. Backed by `GET /api/workspaces/{id}/delivery-risks`.
+- **Project rows** — the existing one-row-per-project table and inline delivery fields.
+- **Workload** — attributed to the person who drove the task, with a **Daily** range option next to 7 / 30 / 90 days showing each day's created tasks, completions, reopened, newly blocked, open backlog and weighted completion score.
+- **Contribution and task value** — tasks are weighted by priority (urgent 5, high 4, medium 3, low 2, none 1); members are ranked by contribution score and completed score, and the highest-value tasks are listed.
+- **Trend analysis** — a **Trend analysis** button in the toolbar opens a dialog with daily, weekly and monthly views: created vs completed bars, change points (period-over-period moves, reopen and new-blocker status changes) and a per-bucket table.
+- **Weekly report** — the downloaded HTML report now combines the board and the trend analysis: risks and blockers, delivery projects, member detail with contribution scores, and a weekly trend table with change points.
 
 ## Related
 

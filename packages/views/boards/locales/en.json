@@ -5,7 +5,7 @@
     "task": "Task board",
     "pipeline": "Pipeline board",
     "ops": "Ops board",
-    "delivery": "Delivery board",
+    "delivery": "Project delivery",
     "workbench": "My workbench"
   },
   "pager": {
@@ -568,7 +568,7 @@
     "service_failed": "Failed"
   },
   "delivery": {
-    "title": "Delivery board",
+    "title": "Project delivery",
     "empty": "No projects to deliver yet.",
     "empty_hint": "Create a project and file tasks into it; the delivery board lists it as one row.",
     "empty_filtered": "No projects match the filters.",
@@ -671,7 +671,35 @@
       "check": "Check task status",
       "end": "No pending steps"
     },
-    "stale": "Refresh failed. Showing the last available snapshot."
+    "stale": "Refresh failed. Showing the last available snapshot.",
+    "risk_section": {
+      "title": "Risks & blockers",
+      "hint": "Blocked, overdue and due-soon tasks, shown first",
+      "blocked": "Blocked",
+      "overdue": "Overdue",
+      "due_soon": "Due soon",
+      "empty": "No blocked, overdue or due-soon tasks",
+      "loading": "Loading risk tasks…",
+      "error": "Risk tasks failed to load",
+      "retry": "Retry",
+      "more": "{{count}} more not shown",
+      "overdue_days": "{{days}}d overdue",
+      "overdue_single": "1d overdue",
+      "due_today": "Due today",
+      "due_tomorrow": "Due tomorrow",
+      "due_in": "Due in {{days}}d",
+      "open": "Open task {{identifier}}",
+      "project": "Project",
+      "owner": "Owner",
+      "priority": "Priority",
+      "blocked_count": "{{total}} blocked",
+      "priority_urgent": "Urgent",
+      "priority_high": "High",
+      "priority_medium": "Medium",
+      "priority_low": "Low",
+      "priority_none": "None"
+    },
+    "workload_title": "Workload and contribution"
   },
   "window": {
     "label": "Collaboration window",

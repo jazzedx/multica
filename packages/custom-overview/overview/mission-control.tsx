@@ -28,7 +28,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { AppLink } from "@multica/views/navigation";
 import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useT } from "@multica/views/i18n";
-import { OverviewSelect } from "./overview-select";
+import { OverviewSelect } from "@multica/views/common/overview-select";
 import { useStatusLabel } from "@multica/views/issues/utils/status-label";
 import { buildWorkspaceOverview } from "./model";
 import { buildMissionOverview, type Mission, type MissionNode } from "./mission-model";

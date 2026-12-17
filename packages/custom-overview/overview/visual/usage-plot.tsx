@@ -23,7 +23,7 @@ import { useLocale, useT } from "@multica/views/i18n";
 import { formatUsd } from "@multica/views/runtimes/utils";
 import { formatTokenCount, type UsageFacts } from "../usage-model";
 import { formatLatency } from "../time-model";
-import { PlotButton, PlotFrame, PlotJump } from "./plot-frame";
+import { PlotButton, PlotFrame, PlotJump } from "@multica/views/common/plot-frame";
 import { RangePlot } from "./range-plot";
 import {
   metricAt,

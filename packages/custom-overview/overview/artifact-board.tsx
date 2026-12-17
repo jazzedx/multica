@@ -9,7 +9,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { useT } from "@multica/views/i18n";
-import { OverviewSelect } from "./overview-select";
+import { OverviewSelect } from "@multica/views/common/overview-select";
 import { artifactOptions, graphOptions } from "../queries";
 import { shiftCalendarDay } from "@multica/core/calendar";
 import { RefreshCw } from "@multica/ui/icons";

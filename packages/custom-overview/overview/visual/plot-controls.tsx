@@ -2,7 +2,7 @@
 import { isImeComposing } from "@multica/core/utils";
 import { useT } from "@multica/views/i18n";
 import { ChevronLeft, ChevronRight, Search, X } from "@multica/ui/icons";
-import { PlotButton } from "./plot-frame";
+import { PlotButton } from "@multica/views/common/plot-frame";
 
 export function PlotSearch({
   query,

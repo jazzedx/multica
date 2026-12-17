@@ -3,6 +3,7 @@ import type {
   DashboardWorkload,
   DashboardWorkloadCodeStatus,
   DashboardWorkloadCost,
+  DashboardWorkloadDailyPoint,
   DashboardWorkloadPerson,
   DashboardWorkloadTotals,
   DashboardWorkloadTrendPoint,
@@ -41,6 +42,10 @@ export interface WorkloadRow extends DashboardWorkloadPerson {
   active: boolean;
   /** One point per window day, oldest first. Always an array. */
   trend: DashboardWorkloadTrendPoint[];
+  /** Priority-weighted scores: created, still done at cutoff, completed. */
+  priorityScore: number;
+  priorityScoreDone: number;
+  priorityScoreCompleted: number;
 }
 
 export type WorkloadMetricKey =
@@ -58,7 +63,11 @@ export type WorkloadMetricKey =
   | "commits"
   | "code_merges"
   | "codeLines"
-  | "codeRepos";
+  | "codeRepos"
+  /** Priority-weighted contribution scores. */
+  | "priorityScore"
+  | "priorityScoreDone"
+  | "priorityScoreCompleted";
 
 type RunCounts = Pick<DashboardWorkloadPerson, "runs" | "runs_failed" | "runs_succeeded">;
 
@@ -102,6 +111,9 @@ export function toWorkloadRow(person: DashboardWorkloadPerson): WorkloadRow {
       codeLines > 0 ||
       (person.commits ?? 0) > 0,
     trend: person.remaining_trend ?? [],
+    priorityScore: person.priority_score ?? 0,
+    priorityScoreDone: person.priority_score_done ?? 0,
+    priorityScoreCompleted: person.priority_score_completed ?? 0,
   };
 }
 
@@ -142,6 +154,10 @@ export interface WorkloadSummary extends DashboardWorkloadTotals {
   lines: number;
   /** Lines authored in the connected repositories. */
   codeLines: number;
+  /** Priority-weighted contribution scores folded from the visible rows. */
+  priorityScore: number;
+  priorityScoreDone: number;
+  priorityScoreCompleted: number;
 }
 
 const measuredFields = [
@@ -160,6 +176,9 @@ export function summarizeWorkload(
   rows: readonly WorkloadRow[],
   serverTotals?: DashboardWorkloadTotals,
 ): WorkloadSummary {
+  let priorityScore = 0;
+  let priorityScoreDone = 0;
+  let priorityScoreCompleted = 0;
   const folded = rows.reduce<DashboardWorkloadTotals & { activeMembers: number }>(
     (acc, row) => {
       if (!row.isUnattributed) acc.members += 1;
@@ -188,6 +207,9 @@ export function summarizeWorkload(
       acc.code_merges = (acc.code_merges ?? 0) + (row.code_merges ?? 0);
       acc.code_additions = (acc.code_additions ?? 0) + (row.code_additions ?? 0);
       acc.code_deletions = (acc.code_deletions ?? 0) + (row.code_deletions ?? 0);
+      priorityScore += row.priorityScore;
+      priorityScoreDone += row.priorityScoreDone;
+      priorityScoreCompleted += row.priorityScoreCompleted;
       if (row.active && !row.isUnattributed) acc.activeMembers += 1;
       return acc;
     },
@@ -222,6 +244,9 @@ export function summarizeWorkload(
   return {
     ...totals,
     activeMembers: folded.activeMembers,
+    priorityScore: serverTotals?.priority_score ?? priorityScore,
+    priorityScoreDone: serverTotals?.priority_score_done ?? priorityScoreDone,
+    priorityScoreCompleted: serverTotals?.priority_score_completed ?? priorityScoreCompleted,
     lines: totals.additions + totals.deletions,
     codeLines: (totals.code_additions ?? 0) + (totals.code_deletions ?? 0),
     completion: totals.issues_created > 0
@@ -429,6 +454,7 @@ export function workloadSnapshot(data: DashboardWorkload, personId: string, unkn
     rows,
     summary: summarizeWorkload(rows, personId ? undefined : data.totals),
     projects: personId ? undefined : data.projects,
+    daily: data.daily ?? [],
     // Why the code block is empty matters: an unconnected workspace has no
     // number to show, and saying so beats a silent zero.
     codeStatus: data.code_status ?? "none",
@@ -505,6 +531,200 @@ export function workloadTokenTotal(rows: readonly WorkloadRow[]): number {
  */
 export function topContributors(rows: readonly WorkloadRow[], limit = 3): WorkloadRow[] {
   return sortWorkloadRows(activeWorkloadRows(rows), "issues_done", "desc").slice(0, limit);
+}
+
+/** Priority weights, mirrored from the server so a task's value reads the same. */
+export const PRIORITY_WEIGHTS: Record<string, number> = {
+  urgent: 5,
+  high: 4,
+  medium: 3,
+  low: 2,
+  none: 1,
+};
+
+export function priorityWeight(priority: string | null | undefined): number {
+  return PRIORITY_WEIGHTS[priority ?? "none"] ?? 1;
+}
+
+/** One task's value row for the task-value list. */
+export interface TaskValueRow {
+  id: string;
+  identifier: string;
+  title: string;
+  status: string;
+  priority: string;
+  weight: number;
+  owner: string;
+  updatedAt: string;
+}
+
+/** The most recently updated tasks across the roster, richest first. */
+export function taskValueRows(rows: readonly WorkloadRow[], limit = 8): TaskValueRow[] {
+  const tasks: TaskValueRow[] = [];
+  for (const row of rows) {
+    for (const issue of row.recent_issues ?? []) {
+      tasks.push({
+        id: issue.id,
+        identifier: issue.identifier,
+        title: issue.title,
+        status: issue.status,
+        priority: issue.priority ?? "none",
+        weight: issue.priority_weight ?? priorityWeight(issue.priority),
+        owner: row.name,
+        updatedAt: issue.updated_at,
+      });
+    }
+  }
+  return tasks
+    .sort((a, b) => b.weight - a.weight || b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, limit);
+}
+
+export type TrendGranularity = "day" | "week" | "month";
+
+/** One bucket of the daily series: a day, an ISO week (Mon–Sun) or a month. */
+export interface TrendBucket {
+  key: string;
+  /** First and last calendar day covered by the bucket (YYYY-MM-DD). */
+  from: string;
+  to: string;
+  created: number;
+  completed: number;
+  reopened: number;
+  blocked: number;
+  remaining: number;
+  scoreCreated: number;
+  scoreCompleted: number;
+  /** completed / created, or null when nothing was created. */
+  completionRate: number | null;
+}
+
+export interface TrendChangePoint {
+  bucket: string;
+  kind: "up" | "down" | "status";
+  metric: "created" | "completed" | "scoreCompleted" | "remaining" | "reopened" | "blocked";
+  delta: number;
+  current: number;
+  previous: number;
+}
+
+function startOfWeek(day: string): string {
+  const date = new Date(day + "T00:00:00Z");
+  const offset = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - offset);
+  return date.toISOString().slice(0, 10);
+}
+
+function bucketKey(day: string, granularity: TrendGranularity): string {
+  if (granularity === "day") return day;
+  if (granularity === "month") return day.slice(0, 7);
+  return startOfWeek(day);
+}
+
+function bucketRange(key: string, granularity: TrendGranularity): { from: string; to: string } {
+  if (granularity === "day") return { from: key, to: key };
+  if (granularity === "month") {
+    const start = new Date(key + "-01T00:00:00Z");
+    const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
+    return { from: key + "-01", to: end.toISOString().slice(0, 10) };
+  }
+  const start = new Date(key + "T00:00:00Z");
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 6);
+  return { from: key, to: end.toISOString().slice(0, 10) };
+}
+
+/**
+ * Folds the server's daily series into day / week / month buckets. The daily
+ * series is already oldest-first; an out-of-order server response is sorted
+ * first so consecutive buckets always compare forward in time. `remaining`
+ * takes the bucket's last day — it is a stock, not a flow.
+ */
+export function bucketDaily(
+  daily: readonly DashboardWorkloadDailyPoint[],
+  granularity: TrendGranularity,
+): TrendBucket[] {
+  const ordered = [...daily].sort((a, b) => a.date.localeCompare(b.date));
+  const buckets = new Map<string, TrendBucket>();
+  for (const point of ordered) {
+    const key = bucketKey(point.date, granularity);
+    const range = bucketRange(key, granularity);
+    const current = buckets.get(key) ?? {
+      key,
+      from: range.from,
+      to: range.to,
+      created: 0,
+      completed: 0,
+      reopened: 0,
+      blocked: 0,
+      remaining: 0,
+      scoreCreated: 0,
+      scoreCompleted: 0,
+      completionRate: null,
+    };
+    current.created += point.created;
+    current.completed += point.completed;
+    current.reopened += point.reopened;
+    current.blocked += point.blocked;
+    current.scoreCreated += point.priority_score_created;
+    current.scoreCompleted += point.priority_score_completed;
+    current.remaining = point.remaining;
+    current.completionRate = current.created > 0
+      ? Math.round((current.completed / current.created) * 100)
+      : null;
+    buckets.set(key, current);
+  }
+  return [...buckets.values()];
+}
+
+/**
+ * The biggest period-over-period moves plus buckets where the status mix
+ * changed (a task reopened or newly blocked). A flat series returns an empty
+ * list so the panel can say "no notable change" instead of inventing one.
+ */
+export function trendChangePoints(buckets: readonly TrendBucket[], limit = 6): TrendChangePoint[] {
+  const points: TrendChangePoint[] = [];
+  for (let index = 1; index < buckets.length; index++) {
+    const previous = buckets[index - 1]!;
+    const current = buckets[index]!;
+    const moves: Array<[TrendChangePoint["metric"], number]> = [
+      ["created", current.created - previous.created],
+      ["completed", current.completed - previous.completed],
+      ["scoreCompleted", current.scoreCompleted - previous.scoreCompleted],
+      ["remaining", current.remaining - previous.remaining],
+    ];
+    for (const [metric, delta] of moves) {
+      if (delta === 0) continue;
+      points.push({
+        bucket: current.key,
+        kind: delta > 0 ? "up" : "down",
+        metric,
+        delta,
+        current: current[metric],
+        previous: previous[metric],
+      });
+    }
+  }
+  const changes = [...points].sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, limit);
+  const status: TrendChangePoint[] = [];
+  for (const bucket of buckets) {
+    for (const metric of ["reopened", "blocked"] as const) {
+      const value = bucket[metric];
+      if (value <= 0) continue;
+      status.push({
+        bucket: bucket.key,
+        kind: "status",
+        metric,
+        delta: value,
+        current: value,
+        previous: 0,
+      });
+    }
+  }
+  // Status changes are shown alongside the top moves rather than competing
+  // with them for the same limit: a reopen or a new blocker is the kind of
+  // event the trend panel exists to surface.
+  return [...changes, ...status.slice(0, limit)];
 }
 
 export type { DashboardWorkload };

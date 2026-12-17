@@ -3,8 +3,8 @@
 import { useState } from "react";
 import type { DashboardWorkload, DashboardWorkloadCost } from "@multica/core/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
-import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
-import { useLocale, useT } from "@multica/views/i18n";
+import { SegmentedToggle } from "../../../common/segmented-toggle";
+import { useLocale, useT } from "../../../i18n";
 import { reportedCost, type WorkloadRow, type WorkloadSummary } from "./workload-model";
 
 export interface CostRow {

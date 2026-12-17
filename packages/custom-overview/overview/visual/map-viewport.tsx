@@ -25,7 +25,7 @@ import {
   type Size,
   type ViewBounds,
 } from "./camera";
-import { PlotButton, usePlotSize } from "./plot-frame";
+import { PlotButton, usePlotSize } from "@multica/views/common/plot-frame";
 
 type Drag = { pointer: number; start: Point; camera: Camera; moved: boolean };
 type Center = Point & { key: string; minimum?: number };
