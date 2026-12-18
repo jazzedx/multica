@@ -106,6 +106,14 @@ export const ExperienceFeedbackSummarySchema = z.object({
 
 export type ExperienceFeedbackSummary = z.infer<typeof ExperienceFeedbackSummarySchema>;
 
+/** Someone who reported feedback the viewer can see (submitter filter). */
+export const ExperienceFeedbackReporterSchema = z.object({
+  id: z.string(),
+  name: z.string().catch(""),
+});
+
+export type ExperienceFeedbackReporter = z.infer<typeof ExperienceFeedbackReporterSchema>;
+
 export const ExperienceFeedbackEventSchema = z.object({
   id: z.string(),
   kind: z.string(),

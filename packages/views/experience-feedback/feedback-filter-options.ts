@@ -7,6 +7,7 @@ import {
   ME_FILTER,
   UNASSIGNED_FILTER,
 } from "@multica/core/experience-feedback/filters";
+import { experienceFeedbackReportersOptions } from "@multica/core/experience-feedback/queries";
 import { humanMembers } from "@multica/core/workspace/members";
 import { useT } from "../i18n";
 import type { FeedbackFilterOption } from "./feedback-filter-controls";
@@ -27,15 +28,26 @@ export function useFeedbackFilterOptions(wsId: string, enabled: boolean) {
     ...agentListOptions(wsId),
     enabled: enabled && !!wsId,
   });
+  // Hub feedback is reported from other workspaces whose people are usually
+  // not members here; the server lists them so they can be picked and named.
+  const { data: reporters } = useQuery({
+    ...experienceFeedbackReportersOptions(wsId),
+    enabled: enabled && !!wsId,
+  });
 
   return useMemo(() => {
     const memberRows = Array.isArray(members) ? members : [];
     const agentRows = Array.isArray(agents) ? agents : [];
     const humans = humanMembers(memberRows);
+    const memberIds = new Set(humans.map((m) => m.user_id));
+    const outsideReporters = (Array.isArray(reporters) ? reporters : []).filter(
+      (r) => !memberIds.has(r.id),
+    );
     const meOption: FeedbackFilterOption = { value: ME_FILTER, label: "我" };
     const submitterOptions: FeedbackFilterOption[] = [
       meOption,
       ...humans.map((m) => ({ value: m.user_id, label: m.name || m.email || m.user_id })),
+      ...outsideReporters.map((r) => ({ value: r.id, label: r.name || r.id })),
     ];
     const assigneeOptions: FeedbackFilterOption[] = [
       meOption,
@@ -56,7 +68,8 @@ export function useFeedbackFilterOptions(wsId: string, enabled: boolean) {
     const names = new Map<string, string>();
     for (const m of humans) names.set(m.user_id, m.name || m.email || m.user_id);
     for (const a of agentRows) names.set(a.id, a.name);
+    for (const r of outsideReporters) if (r.name) names.set(r.id, r.name);
     const nameOf = (id: string) => names.get(id) ?? id;
     return { submitterOptions, assigneeOptions, nameOf };
-  }, [members, agents, archived]);
+  }, [members, agents, reporters, archived]);
 }

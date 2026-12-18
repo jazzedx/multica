@@ -2210,6 +2210,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(h.PreferTrigger).Get("/experience-feedback", h.ListExperienceFeedback)
 					r.With(h.PreferTrigger).Get("/experience-feedback/summary", h.GetExperienceFeedbackSummary)
 					r.Get("/experience-feedback/types", h.GetExperienceFeedbackTypes)
+					r.With(h.PreferTrigger).Get("/experience-feedback/reporters", h.ListExperienceFeedbackReporters)
 					r.With(handler.RequireFeedbackWriter, h.RequireTrigger).Post("/experience-feedback", h.CreateExperienceFeedbackItem)
 					r.With(h.PreferTrigger).Get("/experience-feedback/{ref}", h.GetExperienceFeedbackDetail)
 					r.With(handler.RequireFeedbackWriter, h.RequireTrigger).Put("/experience-feedback/{ref}", h.UpdateExperienceFeedbackContent)

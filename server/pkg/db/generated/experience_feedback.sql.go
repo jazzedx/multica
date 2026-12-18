@@ -766,6 +766,57 @@ func (q *Queries) ListExperienceFeedbackEvents(ctx context.Context, arg ListExpe
 	return items, nil
 }
 
+const listExperienceFeedbackReporters = `-- name: ListExperienceFeedbackReporters :many
+SELECT u.id, u.name
+FROM "user" u
+WHERE u.id IN (
+  SELECT f.reporter_user_id
+  FROM experience_feedback f
+  WHERE f.workspace_id = $1
+    AND (
+      $2::uuid IS NULL
+      OR f.source_workspace_id = $2
+      OR f.reporter_user_id = $3
+    )
+)
+ORDER BY u.name, u.id
+LIMIT 500
+`
+
+type ListExperienceFeedbackReportersParams struct {
+	WorkspaceID        pgtype.UUID `json:"workspace_id"`
+	VisibleWorkspaceID pgtype.UUID `json:"visible_workspace_id"`
+	VisibleUserID      pgtype.UUID `json:"visible_user_id"`
+}
+
+type ListExperienceFeedbackReportersRow struct {
+	ID   pgtype.UUID `json:"id"`
+	Name string      `json:"name"`
+}
+
+// Everyone who reported feedback the viewer can see, for the submitter
+// filter: hub feedback is reported from source workspaces whose people are
+// usually not hub members. A non-hub viewer passes visible_* like the list.
+func (q *Queries) ListExperienceFeedbackReporters(ctx context.Context, arg ListExperienceFeedbackReportersParams) ([]ListExperienceFeedbackReportersRow, error) {
+	rows, err := q.db.Query(ctx, listExperienceFeedbackReporters, arg.WorkspaceID, arg.VisibleWorkspaceID, arg.VisibleUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListExperienceFeedbackReportersRow{}
+	for rows.Next() {
+		var i ListExperienceFeedbackReportersRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExperienceFeedbackSources = `-- name: ListExperienceFeedbackSources :many
 SELECT f.source_workspace_id AS workspace_id, w.name, w.slug, count(*)::bigint AS count
 FROM experience_feedback f

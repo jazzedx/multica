@@ -6050,6 +6050,14 @@ export class ApiClient {
     return parseExperienceFeedbackSummary(raw);
   }
 
+  async listExperienceFeedbackReporters(workspaceId: string) {
+    const { parseExperienceFeedbackReporters } = await import("../experience-feedback/queries");
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/reporters`,
+    );
+    return parseExperienceFeedbackReporters(raw);
+  }
+
   async listExperienceFeedback(
     workspaceId: string,
     params: {

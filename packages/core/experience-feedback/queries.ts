@@ -10,11 +10,13 @@ import {
   ExperienceFeedbackEventSchema,
   ExperienceFeedbackListItemSchema,
   ExperienceFeedbackListResponseSchema,
+  ExperienceFeedbackReporterSchema,
   ExperienceFeedbackSummarySchema,
   ExperienceFeedbackTransitionSchema,
   type ExperienceFeedbackComment,
   type ExperienceFeedbackDetail,
   type ExperienceFeedbackListItem,
+  type ExperienceFeedbackReporter,
   type ExperienceFeedbackSummary,
   type ExperienceFeedbackTransition,
 } from "./types";
@@ -28,6 +30,7 @@ export const experienceFeedbackKeys = {
     [...experienceFeedbackKeys.all(wsId), "detail", ref] as const,
   comments: (wsId: string, ref: string) =>
     [...experienceFeedbackKeys.all(wsId), "comments", ref] as const,
+  reporters: (wsId: string) => [...experienceFeedbackKeys.all(wsId), "reporters"] as const,
 };
 
 // Invalidation alone can reuse an initial read that started before the
@@ -65,6 +68,33 @@ export function experienceFeedbackSummaryOptions(wsId: string) {
     queryFn: () => api.getExperienceFeedbackSummary(wsId),
     enabled: !!wsId,
   });
+}
+
+// Reporters of the feedback the viewer can see. Under experienceFeedbackKeys.all
+// so a feedback:changed refresh picks up a new reporter.
+export function experienceFeedbackReportersOptions(wsId: string) {
+  return queryOptions({
+    queryKey: experienceFeedbackKeys.reporters(wsId),
+    queryFn: () => api.listExperienceFeedbackReporters(wsId),
+    enabled: !!wsId,
+  });
+}
+
+export function parseExperienceFeedbackReporters(raw: unknown): ExperienceFeedbackReporter[] {
+  const envelope = parseWithFallback(
+    raw,
+    z.object({ items: z.array(z.unknown()).catch([]) }),
+    { items: [] },
+    { endpoint: "GET /api/workspaces/:id/experience-feedback/reporters" },
+  );
+  const items: ExperienceFeedbackReporter[] = [];
+  for (const item of envelope.items) {
+    const row = parseWithFallback(item, ExperienceFeedbackReporterSchema, null, {
+      endpoint: "GET /api/workspaces/:id/experience-feedback/reporters#item",
+    });
+    if (row) items.push(row);
+  }
+  return items;
 }
 
 export function experienceFeedbackListOptions(

@@ -369,6 +369,25 @@ UNION ALL
 SELECT 'agent'::text AS actor_type, id, name FROM agent
 WHERE workspace_id = sqlc.arg(workspace_id) AND id = ANY(sqlc.arg(agent_ids)::uuid[]);
 
+-- name: ListExperienceFeedbackReporters :many
+-- Everyone who reported feedback the viewer can see, for the submitter
+-- filter: hub feedback is reported from source workspaces whose people are
+-- usually not hub members. A non-hub viewer passes visible_* like the list.
+SELECT u.id, u.name
+FROM "user" u
+WHERE u.id IN (
+  SELECT f.reporter_user_id
+  FROM experience_feedback f
+  WHERE f.workspace_id = sqlc.arg(workspace_id)
+    AND (
+      sqlc.narg(visible_workspace_id)::uuid IS NULL
+      OR f.source_workspace_id = sqlc.narg(visible_workspace_id)
+      OR f.reporter_user_id = sqlc.narg(visible_user_id)
+    )
+)
+ORDER BY u.name, u.id
+LIMIT 500;
+
 -- name: ListFeedbackActorNamesByIDs :many
 -- Names of the members and agents in a feedback's timeline and comments. The
 -- rows were already authorized through the feedback, and agents of source

@@ -210,6 +210,47 @@ func TestExperienceFeedbackHubListLabelsEverySourceWorkspace(t *testing.T) {
 	}
 }
 
+func TestExperienceFeedbackReportersIncludeSourceWorkspaceReporters(t *testing.T) {
+	hubID := setupExperienceFeedbackHub(t)
+	hubMember := seedMemberInWorkspace(t, hubID, "member")
+	otherWS := createUnrelatedWorkspaceForTest(t)
+	otherMember := seedMemberInWorkspace(t, otherWS, "member")
+
+	createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Reported from the test workspace")
+	createHubFeedbackFrom(t, otherWS, otherMember, "Reported from the other workspace")
+
+	reporters := func(wsID, actorID string) map[string]string {
+		req := withURLParams(
+			asUser(newRequest(http.MethodGet, "/api/workspaces/"+wsID+"/experience-feedback/reporters", nil), actorID),
+			"id", wsID,
+		)
+		var resp struct {
+			Items []ExperienceFeedbackReporterView `json:"items"`
+		}
+		testutil.Call(t, testHandler.ListExperienceFeedbackReporters, req).Want(http.StatusOK).JSON(&resp)
+		out := map[string]string{}
+		for _, item := range resp.Items {
+			out[item.ID] = item.Name
+		}
+		return out
+	}
+
+	// The hub lists reporters from every source workspace, members or not.
+	hub := reporters(hubID, hubMember)
+	if hub[testUserID] == "" || hub[otherMember] == "" {
+		t.Fatalf("hub reporters = %v, want %s and %s with names", hub, testUserID, otherMember)
+	}
+
+	// A source workspace only lists the reporters of feedback it can see.
+	source := reporters(otherWS, otherMember)
+	if source[otherMember] == "" {
+		t.Fatalf("source reporters = %v, want its own reporter %s", source, otherMember)
+	}
+	if _, leaked := source[testUserID]; leaked {
+		t.Fatalf("source reporters = %v, must not include another workspace's reporter", source)
+	}
+}
+
 func createUnrelatedWorkspaceForTest(t *testing.T) string {
 	t.Helper()
 	slug := fmt.Sprintf("vtx171-other-%d", time.Now().UnixNano())

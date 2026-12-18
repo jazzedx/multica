@@ -762,6 +762,53 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// ExperienceFeedbackReporterView is one choice of the submitter filter.
+type ExperienceFeedbackReporterView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ListExperienceFeedbackReporters lists who reported the feedback the viewer
+// can see. Hub feedback comes from source workspaces whose reporters are
+// usually not members of the hub, so the workspace member list cannot name
+// them in the submitter filter.
+func (h *Handler) ListExperienceFeedbackReporters(w http.ResponseWriter, r *http.Request) {
+	if !h.requireExperienceFeedbackV1(w, r) {
+		return
+	}
+	workspaceID := chi.URLParam(r, "id")
+	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace_id")
+	if !ok {
+		return
+	}
+	if _, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found"); !ok {
+		return
+	}
+	viewerUserID, ok := requireUserID(w, r)
+	if !ok {
+		return
+	}
+	acc, ok := h.requireExperienceFeedbackAccess(w, r, wsUUID, viewerUserID)
+	if !ok {
+		return
+	}
+	params := db.ListExperienceFeedbackReportersParams{WorkspaceID: acc.storageWS}
+	if !acc.seesHub() {
+		params.VisibleWorkspaceID = wsUUID
+		params.VisibleUserID = parseUUID(viewerUserID)
+	}
+	rows, err := h.Queries.ListExperienceFeedbackReporters(r.Context(), params)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list reporters")
+		return
+	}
+	items := make([]ExperienceFeedbackReporterView, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, ExperienceFeedbackReporterView{ID: uuidToString(row.ID), Name: row.Name})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Request) {
 	if !h.requireExperienceFeedbackV1(w, r) {
 		return

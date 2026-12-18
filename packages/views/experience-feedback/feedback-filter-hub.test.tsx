@@ -61,6 +61,9 @@ function renderHub(search = "") {
     if (pathname.endsWith("/members")) {
       return Response.json([{ id: "m1", workspace_id: "ws", user_id: "u1", role: "member", name: "张三", email: "z@example.test", created_at: "" }]);
     }
+    if (pathname.endsWith("/experience-feedback/reporters")) {
+      return Response.json({ items: [{ id: "u1", name: "张三" }, { id: "u9", name: "李四" }] });
+    }
     if (pathname.endsWith("/agents")) {
       return Response.json([{ id: "a1", name: "小明", archived_at: "2026-01-01T00:00:00Z" }]);
     }
@@ -121,6 +124,26 @@ describe("Feedback hub filter model", () => {
     fireEvent.click(sheet.getByText("小明"));
     fireEvent.click(sheet.getByRole("button", { name: "应用" }));
     await waitFor(() => expect(last()).toMatchObject({ submitter_ids: "u1", assignee_ids: "a1" }));
+  });
+
+  it("names the chip of a reporter from another workspace", async () => {
+    const { last } = renderHub("submitter=u9");
+    await waitFor(() => expect(last().submitter_ids).toBe("u9"));
+    expect(await screen.findByText(/李四/)).toBeInTheDocument();
+    expect(screen.queryByText(/u9/)).toBeNull();
+  });
+
+  it("lists reporters from other workspaces as submitter choices", async () => {
+    renderHub();
+    await screen.findByText("Total 40");
+    fireEvent.click(screen.getByRole("button", { name: "高级筛选" }));
+    const sheet = within(await screen.findByRole("dialog"));
+    fireEvent.change(sheet.getByLabelText("搜索提交人"), { target: { value: "李" } });
+    expect(await sheet.findByText("李四")).toBeInTheDocument();
+    // A reporter who is also a member is listed once among the submitters;
+    // the other 张三 is the handler choice.
+    fireEvent.change(sheet.getByLabelText("搜索提交人"), { target: { value: "张" } });
+    await waitFor(() => expect(sheet.getAllByText("张三")).toHaveLength(2));
   });
 
   it("keeps only the latest choice when a personal view and a column target the same person field", async () => {
