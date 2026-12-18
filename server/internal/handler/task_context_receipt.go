@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/multica-ai/multica/server/internal/custom/runfast"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -25,17 +26,20 @@ const (
 // the raw body) drops any field this server does not know, so the column only
 // ever holds metadata the reader is built for.
 type contextReceipt struct {
-	SchemaVersion  int                    `json:"schema_version"`
-	Runtime        string                 `json:"runtime"`
-	RuntimeVersion string                 `json:"runtime_version,omitempty"`
-	Model          string                 `json:"model,omitempty"`
-	PromptBytes    int                    `json:"prompt_bytes"`
-	BriefBytes     int                    `json:"brief_bytes"`
-	BriefDelivery  string                 `json:"brief_delivery"`
-	ResumedSession bool                   `json:"resumed_session"`
-	FreshRetry     bool                   `json:"fresh_retry,omitempty"`
-	MCPServers     []string               `json:"mcp_servers"`
-	Sources        []contextReceiptSource `json:"sources"`
+	SchemaVersion      int                    `json:"schema_version"`
+	Runtime            string                 `json:"runtime"`
+	RuntimeVersion     string                 `json:"runtime_version,omitempty"`
+	Model              string                 `json:"model,omitempty"`
+	PromptBytes        int                    `json:"prompt_bytes"`
+	BriefBytes         int                    `json:"brief_bytes"`
+	BriefDelivery      string                 `json:"brief_delivery"`
+	ResumedSession     bool                   `json:"resumed_session"`
+	FreshRetry         bool                   `json:"fresh_retry,omitempty"`
+	StablePrefixSHA256 string                 `json:"stable_prefix_sha256,omitempty"`
+	StablePrefixBytes  int                    `json:"stable_prefix_bytes"`
+	WarmReuse          string                 `json:"warm_reuse,omitempty"`
+	MCPServers         []string               `json:"mcp_servers"`
+	Sources            []contextReceiptSource `json:"sources"`
 }
 
 type contextReceiptSource struct {
@@ -57,7 +61,13 @@ func (c *contextReceipt) valid() bool {
 	if len(c.Sources) > maxContextReceiptSources || len(c.MCPServers) > maxContextReceiptMCP {
 		return false
 	}
-	if c.PromptBytes < 0 || c.BriefBytes < 0 {
+	if c.PromptBytes < 0 || c.BriefBytes < 0 || c.StablePrefixBytes < 0 {
+		return false
+	}
+	if len(c.StablePrefixSHA256) > 32 {
+		return false
+	}
+	if c.WarmReuse != "" && !runfast.IsValidWarmReuse(c.WarmReuse) {
 		return false
 	}
 	for _, s := range []string{c.Runtime, c.RuntimeVersion, c.Model, c.BriefDelivery} {
