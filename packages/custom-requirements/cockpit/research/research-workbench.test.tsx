@@ -476,6 +476,10 @@ function clickDomain(key: string) {
   fireEvent.click(document.querySelector(`[data-domain="${key}"]`) as HTMLElement);
 }
 
+function openDeliverPanel() {
+  fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverOpen }));
+}
+
 beforeEach(() => {
   resetFixtures();
 });
@@ -852,6 +856,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
   it("archives a pasted note as a new MAT-NNN material doc", async () => {
     renderWorkbench();
     await waitForCatalog();
+    openDeliverPanel();
 
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
     fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
@@ -883,6 +888,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     };
     renderWorkbench();
     await waitForCatalog();
+    openDeliverPanel();
 
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
     fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
@@ -907,6 +913,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
   it("rejects files over the 100 MB upload limit before calling the API", async () => {
     renderWorkbench();
     await waitForCatalog();
+    openDeliverPanel();
 
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
     fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
@@ -927,6 +934,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     }));
     renderWorkbench();
     await waitForCatalog();
+    openDeliverPanel();
 
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
     fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
@@ -958,28 +966,86 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     expect(created.content).not.toContain("现场照片.jpg");
   });
 
-  it("unifies drop and ask into one entry and keeps drafts when switching modes", async () => {
+  it("opens material delivery from the persistent left button and restores it after closing", async () => {
     renderWorkbench();
     await waitForCatalog();
 
+    expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
+    const openButton = screen.getByRole("button", { name: RESEARCH_COPY.deliverOpen });
+    expect(openButton.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(openButton);
+    expect(openButton.getAttribute("aria-expanded")).toBe("true");
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
     fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
     fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
       target: { files: [new File(["a"], "访谈一.pdf", { type: "application/pdf" })] },
     });
-    expect(screen.queryByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeNull();
 
-    const askTab = screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk });
-    fireEvent.click(askTab);
-    expect(askTab.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }));
+    expect(openButton.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
-    const askPanel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
-    expect(within(askPanel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabDeliver }));
+    fireEvent.click(openButton);
     const restored = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
     expect((within(restored).getByRole("textbox") as HTMLTextAreaElement).value).toBe("门店每周一补货。");
     expect(within(restored).getByText("访谈一.pdf")).toBeTruthy();
+  });
+
+  it("keeps delivery out of the right panel and switches between assistant and source trace", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.evidenceTitle });
+    expect(within(panel).queryByRole("button", { name: RESEARCH_COPY.dropTitle })).toBeNull();
+    expect(within(panel).queryByText("统一素材投递")).toBeNull();
+    expect(within(panel).queryByText("投递与追问")).toBeNull();
+    expect(within(panel).getByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeTruthy();
+    expect(within(panel).getByRole("region", { name: RESEARCH_COPY.gapRadarTitle })).toBeTruthy();
+
+    const evidenceTab = within(panel).getByRole("button", { name: RESEARCH_COPY.rightViewEvidence });
+    const assistantTab = within(panel).getByRole("button", { name: RESEARCH_COPY.rightViewAssistant });
+    expect(assistantTab.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(evidenceTab);
+    expect(evidenceTab.getAttribute("aria-pressed")).toBe("true");
+    expect(within(panel).getByText(RESEARCH_COPY.evidenceNoEntry)).toBeTruthy();
+    expect(within(panel).queryByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeNull();
+    expect(within(panel).queryByRole("region", { name: RESEARCH_COPY.gapRadarTitle })).toBeNull();
+
+    fireEvent.click(assistantTab);
+    expect(within(panel).getByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeTruthy();
+
+    const br = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
+    fireEvent.click(br.querySelector("button") as HTMLElement);
+    await waitFor(() =>
+      expect(within(panel).getByRole("button", { name: RESEARCH_COPY.rightViewEvidence }).getAttribute("aria-pressed")).toBe("true"),
+    );
+    expect(within(panel).queryByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeNull();
+    expect(panel.querySelector('[data-evidence="MAT-001"]')).toBeTruthy();
+    expect(await within(panel).findByText("客户希望支持导出。")).toBeTruthy();
+    expect(await within(panel).findByRole("link", { name: "访谈.pdf" })).toBeTruthy();
+
+    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
+    expect(within(panel).getByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeTruthy();
+    expect(panel.textContent).toContain(RESEARCH_COPY.copilotTarget("业务规则"));
+
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    await waitFor(() =>
+      expect(within(panel).getByRole("button", { name: RESEARCH_COPY.rightViewEvidence }).getAttribute("aria-pressed")).toBe("true"),
+    );
+    expect(panel.querySelector('[data-evidence="MAT-001"]')).toBeTruthy();
+    expect(panel.querySelector('[data-evidence-entry="BR-001"]')).toBeTruthy();
+  });
+
+  it("uses one delivery name across copy and removes legacy labels", () => {
+    const serialized = JSON.stringify(RESEARCH_COPY);
+    expect(serialized).not.toContain("统一素材投递");
+    expect(serialized).not.toContain("投递与追问");
+    expect(RESEARCH_COPY.dropTitle).toBe(RESEARCH_COPY.deliverOpen);
+    expect(RESEARCH_COPY.emptyDropHint).toContain(RESEARCH_COPY.deliverOpen);
+    expect(RESEARCH_COPY.navMaterialsEmpty).toContain(RESEARCH_COPY.deliverOpen);
   });
 });
 
@@ -1022,8 +1088,9 @@ describe("ResearchWorkbench output zone", () => {
     fireEvent.change(screen.getByLabelText(RESEARCH_COPY.candidateTraceFeedbackLabel), {
       target: { value: "客户群反馈" },
     });
-    fireEvent.click(await screen.findByRole("checkbox", { name: /MAT-001/ }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /BR-001/ }));
+    const createForm = screen.getByRole("form", { name: RESEARCH_COPY.newCandidate });
+    fireEvent.click(await within(createForm).findByRole("checkbox", { name: /MAT-001/ }));
+    fireEvent.click(within(createForm).getByRole("checkbox", { name: /BR-001/ }));
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.candidateCreate }));
 
     await waitFor(() => expect(mocks.createIssue).toHaveBeenCalledTimes(1));
@@ -1058,7 +1125,7 @@ describe("ResearchWorkbench assistant", () => {
     await waitForCatalog();
     fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
     await screen.findByRole("link", { name: "访谈.pdf" });
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
 
     const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
     fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel), {
@@ -1099,7 +1166,7 @@ describe("ResearchWorkbench assistant", () => {
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
     const card = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
     fireEvent.click(card.querySelector("button") as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
 
     const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
     fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel), {
@@ -1121,7 +1188,7 @@ describe("ResearchWorkbench assistant", () => {
 });
 
 describe("ResearchWorkbench review fixes", () => {
-  it("guides the empty state to the drop box instead of a missing create-material button", async () => {
+  it("guides the empty state to the delivery entry and reopens it after closing", async () => {
     const empty = catalogFixture({ materials: [] });
     empty.knowledge = empty.knowledge.map((category) => ({ ...category, entries: [] }));
     mocks.catalog = empty;
@@ -1136,16 +1203,19 @@ describe("ResearchWorkbench review fixes", () => {
     expect(
       (screen.getByRole("button", { name: RESEARCH_COPY.lockAndPush }) as HTMLButtonElement).disabled,
     ).toBe(true);
+    expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.emptyDropCta }));
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
+    expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }));
     expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
+
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.emptyDropCta }));
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
     expect(
-      screen.getByRole("button", { name: RESEARCH_COPY.composerTabDeliver }).getAttribute("aria-pressed"),
+      screen.getByRole("button", { name: RESEARCH_COPY.deliverOpen }).getAttribute("aria-expanded"),
     ).toBe("true");
   });
 
@@ -1187,7 +1257,7 @@ describe("ResearchWorkbench review fixes", () => {
 
     const br = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
     fireEvent.click(br.querySelector("button") as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
     const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
     expect(panel.textContent).toContain(RESEARCH_COPY.copilotTarget("业务规则"));
 
@@ -1214,10 +1284,11 @@ describe("ResearchWorkbench review fixes", () => {
     expect(
       (screen.getByLabelText(RESEARCH_COPY.candidateDescriptionLabel) as HTMLTextAreaElement).value,
     ).toBe("7 天内可退款");
+    const createForm = screen.getByRole("form", { name: RESEARCH_COPY.newCandidate });
     expect(
-      (await screen.findByRole("checkbox", { name: /MAT-001/ }) as HTMLInputElement).checked,
+      (await within(createForm).findByRole("checkbox", { name: /MAT-001/ }) as HTMLInputElement).checked,
     ).toBe(true);
-    expect((screen.getByRole("checkbox", { name: /BR-001/ }) as HTMLInputElement).checked).toBe(true);
+    expect((within(createForm).getByRole("checkbox", { name: /BR-001/ }) as HTMLInputElement).checked).toBe(true);
   });
 });
 
@@ -1269,7 +1340,7 @@ describe("ResearchWorkbench visibility guardrails", () => {
   it("answers a global research question without a selection and traces it to the index doc", async () => {
     renderWorkbench();
     await waitForCatalog();
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
 
     const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
     expect(panel.textContent).toContain(RESEARCH_COPY.copilotGlobalTarget("00 项目知识索引"));
@@ -1305,7 +1376,7 @@ describe("ResearchWorkbench visibility guardrails", () => {
     mocks.catalog = fixture;
     renderWorkbench();
     await waitForCatalog();
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
 
     const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
     expect(panel.textContent).toContain(RESEARCH_COPY.copilotGlobalTarget("业务流程"));
@@ -1406,7 +1477,7 @@ describe("ResearchWorkbench visibility guardrails", () => {
 
 describe("ResearchWorkbench assistant knowledge drafts", () => {
   function openAssistant() {
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
     return screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
   }
 
@@ -1640,7 +1711,7 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
 
 describe("ResearchWorkbench assistant gap questions", () => {
   function openAssistant() {
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
     return screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
   }
 
@@ -1909,7 +1980,7 @@ describe("ResearchWorkbench assistant gap questions", () => {
 
 describe("ResearchWorkbench assistant structured answers", () => {
   function openAssistant() {
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
     return screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
   }
 
