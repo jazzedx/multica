@@ -12,9 +12,9 @@ import {
 import { cn } from "@multica/ui/lib/utils";
 
 /**
- * Base UI reads an empty string as "no selection", so a board that stores
- * "ungrouped" as `""` — the delivery board's group filter and its inline
- * editor both do — travels under this sentinel.
+ * Base UI reads an empty string as "no selection", so an option whose value
+ * is `""` ("ungrouped", "all projects", "all models") travels under this
+ * sentinel.
  */
 const UNSET = "__unset__";
 
@@ -30,8 +30,9 @@ export type BoardSelectOption = {
 };
 
 /**
- * A board toolbar dropdown in the task board's workflow-picker shape: one line
- * high, an optional field name, the current choice, a chevron.
+ * The one toolbar dropdown of the boards and overview pages, in the task
+ * board's workflow-picker shape: one line high, an optional field name, the
+ * current choice, a chevron.
  *
  * The panel opens UNDER the trigger. Base UI's default `alignItemWithTrigger`
  * centres the selected item on the trigger, which puts the popup on top of the
@@ -46,7 +47,7 @@ export function BoardSelect({
   ariaLabel,
   className,
 }: {
-  /** `""` matches the option whose value is `""` (usually "ungrouped"). */
+  /** `""` matches the option whose value is `""` (usually "ungrouped" or "all"). */
   value: string;
   options: BoardSelectOption[];
   onChange: (value: string) => void;

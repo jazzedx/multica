@@ -9,7 +9,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { useT } from "@multica/views/i18n";
-import { OverviewSelect } from "@multica/views/common/overview-select";
+import { BoardSelect } from "@multica/views/common/board-select";
 import { artifactOptions, graphOptions } from "../queries";
 import { shiftCalendarDay } from "@multica/core/calendar";
 import { RefreshCw } from "@multica/ui/icons";
@@ -174,8 +174,8 @@ function GraphStage({
         </span>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {!!graph.projects.length && (
-            <OverviewSelect
-              aria-label={t(($) => $.usage_by_project)}
+            <BoardSelect
+              ariaLabel={t(($) => $.usage_by_project)}
               className="w-52"
               value={selected}
               onChange={setProject}

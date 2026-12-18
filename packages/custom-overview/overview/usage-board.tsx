@@ -10,7 +10,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { useBoardDay } from "@multica/views/boards/use-board-day";
 import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useT } from "@multica/views/i18n";
-import { OverviewSelect } from "@multica/views/common/overview-select";
+import { BoardSelect } from "@multica/views/common/board-select";
 import { UsagePlot, formatUsageCost } from "./visual/usage-plot";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { AppLink } from "@multica/views/navigation";
@@ -845,8 +845,8 @@ function UsageDetailTable({
           />
           <label className="flex items-center gap-1 text-caption text-muted-foreground">
             <span>{t(($) => $.usage_filter_model)}</span>
-            <OverviewSelect
-              aria-label={t(($) => $.usage_filter_model)}
+            <BoardSelect
+              ariaLabel={t(($) => $.usage_filter_model)}
               className="w-40 text-foreground"
               value={model}
               onChange={setModel}
@@ -858,8 +858,8 @@ function UsageDetailTable({
           </label>
           <label className="flex items-center gap-1 text-caption text-muted-foreground">
             <span>{t(($) => $.usage_filter_usage)}</span>
-            <OverviewSelect
-              aria-label={t(($) => $.usage_filter_usage)}
+            <BoardSelect
+              ariaLabel={t(($) => $.usage_filter_usage)}
               className="w-32 text-foreground"
               value={usage}
               onChange={(next) => setUsage(next as UsagePresence)}

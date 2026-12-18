@@ -16,7 +16,7 @@ import { useCurrentMember } from "@multica/core/permissions";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
-import { BoardSelect } from "../board-select";
+import { BoardSelect } from "../../common/board-select";
 import { Package, Search } from "@multica/ui/icons";
 import type { DeliveryRow } from "@multica/core/types";
 import { CollectionPageState } from "../../layout/collection-page";

@@ -13,7 +13,7 @@ import { projectListOptions } from "@multica/core/projects/queries";
 import { useBoardDay } from "../../use-board-day";
 import { SegmentedToggle } from "../../../common/segmented-toggle";
 import { useT } from "../../../i18n";
-import { OverviewSelect } from "../../../common/overview-select";
+import { BoardSelect } from "../../../common/board-select";
 import { dashboardWorkloadOptions } from "./queries";
 import { formatTokenCount } from "../../../common/format-token-count";
 import {
@@ -205,8 +205,8 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
           {projects.isError ? (
             <Button variant="outline" size="sm" onClick={() => void projects.refetch()}>{t(($) => $.retry)} · {t(($) => $.usage_by_project)}</Button>
           ) : (
-            <OverviewSelect
-              aria-label={t(($) => $.usage_by_project)}
+            <BoardSelect
+              ariaLabel={t(($) => $.usage_by_project)}
               className="w-52"
               value={projectId ?? ""}
               onChange={(next) => setProjectId(next || null)}

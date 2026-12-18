@@ -9,7 +9,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@multica/ui/components/ui/input-group";
-import { BoardSelect } from "../boards/board-select";
+import { BoardSelect } from "../common/board-select";
 import { EXPERIENCE_FEEDBACK_TYPE_OPTIONS } from "./feedback-labels";
 import type { ExperienceFeedbackViewFilter } from "@multica/core/experience-feedback/types";
 import { isEditableShortcutTarget } from "@multica/core/shortcuts";

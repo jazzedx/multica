@@ -28,7 +28,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { AppLink } from "@multica/views/navigation";
 import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useT } from "@multica/views/i18n";
-import { OverviewSelect } from "@multica/views/common/overview-select";
+import { BoardSelect } from "@multica/views/common/board-select";
 import { useStatusLabel } from "@multica/views/issues/utils/status-label";
 import { buildWorkspaceOverview } from "./model";
 import { buildMissionOverview, type Mission, type MissionNode } from "./mission-model";
@@ -270,8 +270,8 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
           >
             <ChevronLeft />
           </Button>
-          <OverviewSelect
-            aria-label={t(($) => $.mission_list)}
+          <BoardSelect
+            ariaLabel={t(($) => $.mission_list)}
             className="w-80 flex-1 font-medium"
             value={active.root.id}
             onChange={selectMission}

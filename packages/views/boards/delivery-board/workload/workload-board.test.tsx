@@ -62,8 +62,8 @@ vi.mock("./workload-compare-view", () => ({
     return <div data-testid="compare-view">Split comparison</div>;
   },
 }));
-vi.mock("../../../common/overview-select", () => ({
-  OverviewSelect: () => <div data-testid="project-select" />,
+vi.mock("../../../common/board-select", () => ({
+  BoardSelect: () => <div data-testid="project-select" />,
 }));
 vi.mock("../../../common/segmented-toggle", () => ({
   SegmentedToggle: ({

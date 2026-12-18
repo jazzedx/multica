@@ -7,7 +7,7 @@ import { isImeComposing } from "@multica/core/utils";
 import { ApiError } from "@multica/core/api";
 import { useUpdateDeliveryPackage } from "@multica/core/delivery";
 import type { DeliveryRow } from "@multica/core/types";
-import { BoardSelect } from "../board-select";
+import { BoardSelect } from "../../common/board-select";
 import { useBoardsT } from "../i18n";
 import { DELIVERY_CATEGORY_IDS } from "./delivery-model";
 
