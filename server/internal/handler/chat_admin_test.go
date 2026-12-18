@@ -410,6 +410,11 @@ func TestGetAdminChatSessionMessages_PagesWithinOneSecond(t *testing.T) {
 		for _, m := range resp.Messages {
 			seen[m.ID]++
 		}
+		// Only the newest page carries the header's total; older pages skip
+		// the count.
+		if wantTotal := map[bool]int{true: 5, false: 0}[page == 0]; resp.Total != wantTotal {
+			t.Fatalf("page %d: expected total %d, got %d", page, wantTotal, resp.Total)
+		}
 		if !resp.HasMore {
 			if resp.NextCursor != nil {
 				t.Fatal("the last page must not carry a next cursor")

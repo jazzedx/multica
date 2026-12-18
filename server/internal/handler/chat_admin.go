@@ -91,6 +91,8 @@ type AdminChatSessionListResponse struct {
 
 // AdminChatTranscriptResponse is one session's transcript as the admin reader
 // sees it: oldest-first so it renders top-to-bottom like the chat surface.
+// Total and the header's creator and agent names are filled on the newest page
+// (no cursor) only; older pages leave them zero.
 type AdminChatTranscriptResponse struct {
 	Session     AdminChatSessionResponse `json:"session"`
 	Messages    []ChatMessageResponse    `json:"messages"`
@@ -244,13 +246,19 @@ func (h *Handler) GetAdminChatSessionMessages(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusInternalServerError, "failed to list chat messages")
 		return
 	}
-	total, err := h.Queries.CountAdminChatSessionMessages(r.Context(), db.CountAdminChatSessionMessagesParams{
-		ChatSessionID: sessionUUID,
-		WorkspaceID:   workspaceUUID,
-	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to count chat messages")
-		return
+	// The header (total, creator and agent names) is read from the newest
+	// page only; "load earlier" pages skip the count and the lookups.
+	firstPage := !beforeCreatedAt.Valid
+	var total int32
+	if firstPage {
+		total, err = h.Queries.CountAdminChatSessionMessages(r.Context(), db.CountAdminChatSessionMessagesParams{
+			ChatSessionID: sessionUUID,
+			WorkspaceID:   workspaceUUID,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to count chat messages")
+			return
+		}
 	}
 
 	hasMore := int32(len(messages)) > limit
@@ -278,8 +286,18 @@ func (h *Handler) GetAdminChatSessionMessages(w http.ResponseWriter, r *http.Req
 		out = append(out, chatMessageToResponse(messages[i], attachments[uuidToString(messages[i].ID)]))
 	}
 
-	creator, _ := h.Queries.GetUser(r.Context(), session.CreatorID)
-	agent, _ := h.Queries.GetAgent(r.Context(), session.AgentID)
+	var creator db.User
+	var agent db.Agent
+	if firstPage {
+		// A failed lookup only blanks a name in the header, so it is logged
+		// rather than failing the transcript.
+		if creator, err = h.Queries.GetUser(r.Context(), session.CreatorID); err != nil {
+			slog.Warn("admin chat transcript: load creator failed", append(logger.RequestAttrs(r), "error", err, "chat_session_id", sessionID)...)
+		}
+		if agent, err = h.Queries.GetAgent(r.Context(), session.AgentID); err != nil {
+			slog.Warn("admin chat transcript: load agent failed", append(logger.RequestAttrs(r), "error", err, "chat_session_id", sessionID)...)
+		}
+	}
 
 	writeJSON(w, http.StatusOK, AdminChatTranscriptResponse{
 		Session:     adminChatSessionDetail(session, creator, agent, total, beforeCreatedAt),
