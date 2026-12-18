@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, UserPlus, X } from "@multica/ui/icons";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
-import { squadMemberAgents } from "../squads/member-agents";
+import { useSquadMemberAgents, type SquadMemberAgent } from "../squads/member-agents";
 import { canAssignAgentToIssue } from "@multica/core/permissions/rules";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -92,7 +92,7 @@ export function CreateSquadModal({
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [leaderId, setLeaderId] = useState("");
   const [picks, setPicks] = useState<SelectedMember[]>([]);
-  const memberAgents = squadMemberAgents(agents, currentUserId, role).filter((a) => a.share_definition || a.runtime_id);
+  const memberAgents = useSquadMemberAgents(agents, wsId, currentUserId, role, open).filter((a) => a.share_definition || a.runtime_id);
   const selectedMembers = picks.filter((m) =>
     m.type === "member" || memberAgents.some((a) => a.id === m.id && !!a.share_definition === !!m.definition),
   );
@@ -417,7 +417,7 @@ function AdditionalMembersPicker({
   value,
   onChange,
 }: {
-  agents: Agent[];
+  agents: SquadMemberAgent[];
   members: MemberWithUser[];
   currentUserId: string | null;
   leaderId: string;
@@ -425,7 +425,6 @@ function AdditionalMembersPicker({
   onChange: (next: SelectedMember[]) => void;
 }) {
   const { t } = useT("modals");
-  const { t: squadT } = useT("squads");
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
 
@@ -462,8 +461,8 @@ function AdditionalMembersPicker({
   );
 
   const q = filter.trim().toLowerCase();
-  const agentMatches = (a: Agent) =>
-    !q || a.name.toLowerCase().includes(q) || matchesPinyin(a.name, q);
+  const agentMatches = (a: SquadMemberAgent) =>
+    !q || a.personalName?.toLowerCase().includes(q) || a.name.toLowerCase().includes(q) || matchesPinyin(a.name, q);
   const memberMatches = (m: MemberWithUser) =>
     !q || m.name.toLowerCase().includes(q) || matchesPinyin(m.name, q);
 
@@ -563,8 +562,10 @@ function AdditionalMembersPicker({
                     }
                   >
                     <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot={!a.share_definition} />
-                    <span className="truncate">{a.name}</span>
-                    {a.share_definition && <span className="text-caption text-muted-foreground">{squadT(($) => $.personal_runtime)}</span>}
+                    <span className="min-w-0 text-left">
+                      <span className="block truncate">{a.name}</span>
+                      {a.bindingLabel && <span className="block text-caption text-muted-foreground whitespace-normal wrap-anywhere">{a.bindingLabel}</span>}
+                    </span>
                   </PickerItem>
                 ))}
               </PickerSection>
@@ -580,8 +581,10 @@ function AdditionalMembersPicker({
                     }
                   >
                     <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot={!a.share_definition} />
-                    <span className="truncate">{a.name}</span>
-                    {a.share_definition && <span className="text-caption text-muted-foreground">{squadT(($) => $.personal_runtime)}</span>}
+                    <span className="min-w-0 text-left">
+                      <span className="block truncate">{a.name}</span>
+                      {a.bindingLabel && <span className="block text-caption text-muted-foreground whitespace-normal wrap-anywhere">{a.bindingLabel}</span>}
+                    </span>
                   </PickerItem>
                 ))}
               </PickerSection>

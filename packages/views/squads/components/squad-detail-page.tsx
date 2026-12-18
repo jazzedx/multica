@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
-import { squadMemberAgents } from "../member-agents";
+import { useSquadMemberAgents, type SquadMemberAgent } from "../member-agents";
 import { useCurrentWorkspace, useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useModalStore } from "@multica/core/modals";
@@ -176,6 +176,7 @@ export function SquadDetailPage() {
     isWorkspaceAdmin || (!!currentUser && squad?.creator_id === currentUser.id);
 
   const [showAddMember, setShowAddMember] = useState(false);
+  const memberAgents = useSquadMemberAgents(agents, wsId, currentUser?.id ?? null, myRole, showAddMember);
   const [confirmArchive, setConfirmArchive] = useState(false);
   // TitleEditor takes its text at mount, so remounting is how a rejected or
   // emptied name goes back to the saved one.
@@ -301,7 +302,7 @@ export function SquadDetailPage() {
     );
   }
 
-  const availableAgents = squadMemberAgents(agents, currentUser?.id ?? null, myRole).filter((agent) =>
+  const availableAgents = memberAgents.filter((agent) =>
     !members.some((m) => m.member_type === "agent" && m.member_id === agent.id),
   );
   const availableMembers = humanMembers(wsMembers).filter((m) => !members.some((sm) => sm.member_type === "member" && sm.member_id === m.user_id));
@@ -1061,7 +1062,7 @@ function AddMemberDialog({
   onSubmit,
 }: {
   availableMembers: MemberWithUser[];
-  availableAgents: Agent[];
+  availableAgents: SquadMemberAgent[];
   onClose: () => void;
   onSubmit: (input: { type: "agent" | "member"; id: string; definition?: boolean; role?: string }) => Promise<void>;
 }) {
@@ -1078,7 +1079,7 @@ function AddMemberDialog({
 
   const query = pickerFilter.trim().toLowerCase();
   const filteredMembers = availableMembers.filter((m) => m.name.toLowerCase().includes(query) || matchesPinyin(m.name, query));
-  const filteredAgents = availableAgents.filter((a) => a.name.toLowerCase().includes(query) || matchesPinyin(a.name, query));
+  const filteredAgents = availableAgents.filter((a) => a.personalName?.toLowerCase().includes(query) || a.name.toLowerCase().includes(query) || matchesPinyin(a.name, query));
 
   const canSubmit = !!target && !submitting;
 
@@ -1117,7 +1118,7 @@ function AddMemberDialog({
                   </div>
                   {target && (
                     <div className="truncate text-caption text-muted-foreground">
-                      {target.definition ? t(($) => $.personal_runtime) : t(($) => $.member_type[target.type])}
+                      {target.definition ? availableAgents.find((a) => a.id === target.id)?.bindingLabel : t(($) => $.member_type[target.type])}
                     </div>
                   )}
                 </div>
@@ -1166,8 +1167,10 @@ function AddMemberDialog({
                           }}
                         >
                           <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot={!a.share_definition} />
-                          <span>{a.name}</span>
-                          {a.share_definition && <span className="text-caption text-muted-foreground">{t(($) => $.personal_runtime)}</span>}
+                          <span className="min-w-0 text-left">
+                            <span className="block truncate">{a.name}</span>
+                            {a.bindingLabel && <span className="block text-caption text-muted-foreground whitespace-normal wrap-anywhere">{a.bindingLabel}</span>}
+                          </span>
                         </PickerItem>
                       ))}
                     </PickerSection>

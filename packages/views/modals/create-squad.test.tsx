@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tanstack/react-query", () => ({
+  queryOptions: <T,>(options: T) => options,
   useQuery: (opts: { queryKey?: unknown[] }) => {
     const key = opts.queryKey ?? [];
     if (Array.isArray(key) && key.includes("agents")) {

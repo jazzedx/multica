@@ -1,4 +1,12 @@
 {
+  "binding": {
+    "from": "De {{author}}",
+    "shared": "Définition partagée",
+    "bound": "Mon ordinateur associé",
+    "offline": "Mon ordinateur associé (hors ligne)",
+    "unbound": "Associer à la première utilisation",
+    "conflict": "Vérifier les agents personnels"
+  },
   "setup": {
     "title": "Choisir votre ordinateur",
     "description": "Ces agents partagés utiliseront votre ordinateur. Les agents personnels manquants seront créés automatiquement.",

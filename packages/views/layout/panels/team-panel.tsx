@@ -23,6 +23,7 @@ import { humanMembers } from "@multica/core/workspace/members";
 import type { Agent, AgentTask, Squad } from "@multica/core/types";
 import { useNavigation } from "../../navigation";
 import { isFloatingChatRouteSuppressed } from "../../chat/floating-chat-visibility";
+import { definitionBindings } from "../../agents/definition-bindings";
 import { AgentRowActions } from "../../agents/components/agent-row-actions";
 import { shouldOpenRowMenu, useRowMenu } from "../../common/point-menu";
 import { CollectionRowContext } from "../collection-list/row-context";
@@ -417,6 +418,10 @@ export function TeamPanel() {
     return runtimeMachineCounts(machines);
   }, [runtimes]);
 
+  const allCount = useMemo(
+    () => definitionBindings(agents, wsId, userId ?? null).rows.length,
+    [agents, wsId, userId],
+  );
   const mineCount = userId ? agents.filter((agent) => agent.owner_id === userId).length : 0;
   const myRole = members.find((member) => member.user_id === userId)?.role;
   const people = humanMembers(members);
@@ -550,7 +555,7 @@ export function TeamPanel() {
               icon={<Bot />}
               label={t(($) => $.panels.team.all_agents)}
               active={onAgents && agentsScope === "all"}
-              trailing={<PanelCount value={agents.length} />}
+              trailing={<PanelCount value={allCount} />}
               onNavigate={() => setAgentsScope("all")}
             />
             <PanelLink

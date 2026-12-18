@@ -1,4 +1,12 @@
 {
+  "binding": {
+    "from": "来自 {{author}}",
+    "shared": "共享定义",
+    "bound": "已绑定我的电脑",
+    "offline": "已绑定我的电脑（离线）",
+    "unbound": "首次使用时绑定",
+    "conflict": "请检查个人智能体"
+  },
   "setup": {
     "title": "选择执行任务的电脑",
     "description": "以下共享智能体将在你的电脑上运行。系统会自动创建缺少的个人智能体。",

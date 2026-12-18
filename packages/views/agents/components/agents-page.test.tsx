@@ -494,3 +494,32 @@ describe("AgentsPage owner column (VTX-66)", () => {
     expect(screen.getByText("Owner")).toBeInTheDocument();
   });
 });
+
+it.each(["all", "mine"] as const)("shows the current shared name once and opens my own agent in %s", (scope) => {
+  mocks.viewState.scope = scope;
+  mocks.agents = [
+    makeAgent({ id: "source", name: "Current name", owner_id: "author", share_definition: true,
+      permission_mode: "public_to", invocation_targets: [{ target_type: "workspace", target_id: "workspace-1" }] }),
+    makeAgent({ id: "personal", name: "Old name · Me", definition_source_id: "source", runtime_id: "" }),
+  ];
+  renderPage();
+  const row = screen.getByText("Current name").closest('[role="row"]');
+  expect(row).toHaveAttribute("data-row-id", "personal");
+  expect(row).toHaveTextContent("From author · Link on first use");
+  expect(screen.queryByText("Old name · Me")).toBeNull();
+});
+
+it.each([
+  { owner_id: "another-member" },
+  { workspace_id: "other-workspace" },
+  { definition_unavailable: true },
+  { definition_source_id: undefined },
+])("keeps unrelated or unavailable agents separate %o", (overrides) => {
+  mocks.agents = [
+    makeAgent({ id: "shared", name: "Shared", owner_id: "author", share_definition: true, permission_mode: "public_to" }),
+    makeAgent({ id: "copy", name: "Personal", definition_source_id: "shared", ...overrides }),
+  ];
+  renderPage();
+  expect(screen.getByText("Shared")).toBeInTheDocument();
+  expect(screen.getByText("Personal")).toBeInTheDocument();
+});

@@ -1,4 +1,12 @@
 {
+  "binding": {
+    "from": "From {{author}}",
+    "shared": "Shared definition",
+    "bound": "My computer linked",
+    "offline": "My computer linked (offline)",
+    "unbound": "Link on first use",
+    "conflict": "Check personal agents"
+  },
   "setup": {
     "title": "Choose your computer",
     "description": "These shared agents will use your computer. Missing personal agents will be created automatically.",

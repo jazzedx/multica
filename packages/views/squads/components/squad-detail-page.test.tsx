@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tanstack/react-query", () => ({
+  queryOptions: <T,>(options: T) => options,
   useQuery: (options: { queryKey?: readonly unknown[] }) => {
     const key = (options.queryKey ?? []).join("/");
     mocks.asked.add(key);
@@ -308,6 +309,7 @@ describe("SquadDetailPage", () => {
   it.each(["member", "admin"])("offers one shared definition and authorized agents for a %s", async (role) => {
     const user = userEvent.setup();
     const shared = {
+      workspace_id: "ws-1",
       owner_id: "viewer",
       permission_mode: "public_to",
       invocation_targets: [{ target_type: "workspace" }],
@@ -316,7 +318,7 @@ describe("SquadDetailPage", () => {
       agents: { data: [
         { ...shared, id: "team", name: "Workspace helper" },
         { ...shared, id: "source", name: "Definition only", share_definition: true },
-        { ...shared, id: "mine", name: "My personal copy", owner_id: "creator", definition_source_id: "source", permission_mode: "private" },
+        { ...shared, id: "mine", runtime_id: "mine-rt", name: "My personal copy", owner_id: "creator", definition_source_id: "source", permission_mode: "private" },
         { ...shared, id: "revoked", name: "Revoked copy", owner_id: "creator", definition_unavailable: true },
         { ...shared, id: "invited", name: "Explicit grant", invocation_targets: [{ target_type: "member", target_id: "creator" }] },
         { ...shared, id: "restricted", name: "Restricted", invocation_targets: [{ target_type: "member", target_id: "viewer" }] },
@@ -326,6 +328,9 @@ describe("SquadDetailPage", () => {
       ] },
       members: { data: [{ user_id: "creator", name: "Creator", role }, { user_id: "viewer", name: "Viewer", role: "member" }] },
     });
+    mocks.queries["runtimes/ws-1/list"] = { data: [
+      { id: "mine-rt", workspace_id: "ws-1", owner_id: "creator", name: "Laptop", status: "offline" },
+    ] };
     renderPage();
     await user.click(within(section("Members")).getByRole("button", { name: "Add member" }));
     await user.click(await screen.findByText("Select a member or agent"));
@@ -337,6 +342,8 @@ describe("SquadDetailPage", () => {
     for (const name of ["My personal copy", "Revoked copy", "Restricted", "Someone else's agent", "Retired", "Already added"]) {
       expect(picker.queryByText(name)).toBeNull();
     }
+    expect(picker.getByText("Shared definition · My computer linked (offline) · Laptop")).toBeInTheDocument();
+    await user.type(search, "personal copy");
     await user.click(picker.getByText("Definition only"));
     await user.click(screen.getByRole("button", { name: "Add" }));
     expect(mocks.api.addSquadMember).toHaveBeenCalledWith("sq-1", { member_type: "agent", member_id: "source", use_personal_runtime: true, role: undefined });

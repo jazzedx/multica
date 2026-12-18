@@ -66,6 +66,8 @@ import {
   type CollectionColumn,
   type CollectionSort,
 } from "../../layout/collection-list";
+import { definitionBindings } from "../definition-bindings";
+import { useBindingLabel } from "../use-binding-label";
 import { availabilityConfig } from "../presence";
 import { AgentRowActions } from "./agent-row-actions";
 import { AgentSetupChecklist } from "./agent-setup-checklist";
@@ -78,6 +80,9 @@ import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 
 export interface AgentListRow {
   agent: Agent;
+  source?: Agent;
+  author?: string;
+  runtimesLoaded?: boolean;
   runtime: AgentRuntime | null;
   presence: AgentPresenceDetail | null;
   activity: AgentActivity | null;
@@ -110,6 +115,8 @@ export function matchesAgentSearch(row: AgentListRow, search: string): boolean {
   if (!query) return true;
   const { name, description } = row.agent;
   return (
+    row.source?.name.toLowerCase().includes(query) ||
+    (!!row.source && matchesPinyin(row.source.name, query)) ||
     name.toLowerCase().includes(query) ||
     matchesPinyin(name, query) ||
     (!!description &&
@@ -222,37 +229,63 @@ function ListError({
 function NameCell({ row }: { row: AgentListRow }) {
   const { t } = useT("agents");
   const { agent, isOwnedByMe } = row;
+  const bindingLabel = useBindingLabel();
+  const { t: squadT } = useT("squads");
   const isArchived = !!agent.archived_at;
   const isPrivate = agent.visibility === "private";
+  const icon = (
+    <ActorAvatar
+      actorType="agent"
+      actorId={agent.id}
+      size="sm"
+      className={`shrink-0 ${isArchived ? "opacity-50 grayscale" : ""}`}
+      showStatusDot
+    />
+  );
+  const badges = (
+    <>
+      {isPrivate && !isArchived && (
+        <Tooltip>
+          <TooltipTrigger render={<Lock className="h-3 w-3 shrink-0 text-faint-foreground" />} />
+          <TooltipContent>{VISIBILITY_TOOLTIP.private}</TooltipContent>
+        </Tooltip>
+      )}
+      {isOwnedByMe && <CollectionTag>{t(($) => $.row.you)}</CollectionTag>}
+    </>
+  );
+  if (row.source && row.author) {
+    const from = squadT(($) => $.binding.from, { author: row.author });
+    const { status } = bindingLabel(agent, row.runtime ?? undefined, row.runtimesLoaded ?? false);
+    const binding = [from, status].filter(Boolean).join(" · ");
+    return (
+      <span className="flex min-w-0 flex-1 items-center gap-2" title={`${row.source.name} · ${binding}`}>
+        {icon}
+        <span className="min-w-0">
+          <span className="flex items-center gap-1 leading-4">
+            <span className="truncate font-medium">{row.source.name}</span>
+            {badges}
+          </span>
+          <span className="flex text-caption leading-4 text-muted-foreground">
+            <span className="truncate">{from}</span>
+            {status && <span className="max-w-full shrink-0 truncate whitespace-pre">{` · ${status}`}</span>}
+          </span>
+        </span>
+      </span>
+    );
+  }
   return (
     <CollectionNameCell
-      icon={
-        <ActorAvatar
-          actorType="agent"
-          actorId={agent.id}
-          size="sm"
-          className={`shrink-0 ${isArchived ? "opacity-50 grayscale" : ""}`}
-          showStatusDot
-        />
-      }
+      icon={icon}
       title={agent.name}
       muted={isArchived}
-      badges={
-        <>
-          {isPrivate && !isArchived && (
-            <Tooltip>
-              <TooltipTrigger
-                render={<Lock className="h-3 w-3 shrink-0 text-faint-foreground" />}
-              />
-              <TooltipContent>{VISIBILITY_TOOLTIP.private}</TooltipContent>
-            </Tooltip>
-          )}
-          {isOwnedByMe && <CollectionTag>{t(($) => $.row.you)}</CollectionTag>}
-        </>
-      }
+      badges={badges}
       description={agent.description || undefined}
     />
   );
+}
+
+function rowName(row: AgentListRow) {
+  return row.source?.name ?? row.agent.name;
 }
 
 // Availability dot + label, with the workload folded in as a suffix
@@ -380,11 +413,15 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
   const currentUser = useAuthStore((s) => s.user);
 
   const {
-    data: agents = [],
+    data: allAgents = [],
     isLoading,
     error: listError,
     refetch: refetchList,
   } = useQuery(agentListOptions(wsId));
+  const { rows: agents, sourceByWorker } = useMemo(
+    () => definitionBindings(allAgents, wsId, currentUser?.id ?? null),
+    [allAgents, wsId, currentUser?.id],
+  );
   const { data: runtimes = [], isSuccess: runtimesLoaded } = useQuery(
     runtimeListOptions(wsId),
   );
@@ -473,8 +510,13 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     return inScope.map((agent) => {
       const isOwner = !!currentUser?.id && agent.owner_id === currentUser.id;
       const activity = activityMap.get(agent.id) ?? null;
+      const source = sourceByWorker.get(agent.id);
+      const author = source?.owner_id ? membersById.get(source.owner_id)?.name || source.owner_id.slice(0, 8) : undefined;
       return {
         agent,
+        source,
+        author,
+        runtimesLoaded,
         runtime: runtimesById.get(agent.runtime_id) ?? null,
         presence: presenceMap.get(agent.id) ?? null,
         activity,
@@ -490,6 +532,8 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     scope,
     currentUser,
     runtimesById,
+    runtimesLoaded,
+    sourceByWorker,
     membersById,
     presenceMap,
     activityMap,
@@ -506,11 +550,11 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     const dir = sortDirection === "asc" ? 1 : -1;
     filtered.sort((a, b) => {
       if (sortField === "name") {
-        return a.agent.name.localeCompare(b.agent.name) * dir;
+        return rowName(a).localeCompare(rowName(b)) * dir;
       }
       if (sortField === "runs") {
         return (a.runCount - b.runCount) * dir ||
-          a.agent.name.localeCompare(b.agent.name);
+          rowName(a).localeCompare(rowName(b));
       }
       if (sortField === "created") {
         return (
@@ -526,7 +570,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
       const byDays = sortDirection === "desc" ? av - bv : bv - av;
       return (
         byDays || b.runCount - a.runCount ||
-        a.agent.name.localeCompare(b.agent.name)
+        rowName(a).localeCompare(rowName(b))
       );
     });
     return filtered;
@@ -759,7 +803,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
           loading={isLoading || !listReady}
           getRowId={(row) => row.agent.id}
           getRowHref={(row) => paths.agentDetail(row.agent.id)}
-          getRowTitle={(row) => row.agent.name}
+          getRowTitle={rowName}
           rowMenu={(row) => (
             <AgentRowActions
               agent={row.agent}
