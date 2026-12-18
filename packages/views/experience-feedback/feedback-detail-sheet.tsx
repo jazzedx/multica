@@ -43,7 +43,8 @@ import { experienceFeedbackStatusLabel } from "./feedback-labels";
 
 const SECTION_TITLE = "mb-2 text-label font-semibold text-muted-foreground";
 
-type DetailTab = "detail" | "workflow" | "comments" | "activity";
+export type FeedbackDetailTab = "detail" | "workflow" | "comments" | "activity";
+type DetailTab = FeedbackDetailTab;
 
 /**
  * 反馈详情 as a floating modal (Ones' issue popup shape) rather than the old
@@ -54,12 +55,15 @@ export function FeedbackDetailSheet({
   workspaceId,
   refId,
   initialEditing = false,
+  initialTab = "detail",
   onClose,
 }: {
   workspaceId: string;
   refId: string | null;
   /** Open straight into edit mode (the list's pencil) once the detail loads. */
   initialEditing?: boolean;
+  /** Tab shown when the sheet opens, e.g. comments for a verification reject. */
+  initialTab?: DetailTab;
   onClose: () => void;
 }) {
   const { t } = useT("issues");
@@ -90,12 +94,12 @@ export function FeedbackDetailSheet({
   const detail = detailQuery.data;
 
   useEffect(() => {
-    setTab("detail");
+    setTab(initialTab);
     setEditing(false);
     setVerifyNote("");
     setDeclineConfirmOpen(false);
     editOnLoadRef.current = open && initialEditing;
-  }, [refId, open, initialEditing]);
+  }, [refId, open, initialEditing, initialTab]);
 
   const invalidateAll = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: experienceFeedbackKeys.all(workspaceId) });
@@ -459,6 +463,12 @@ export function FeedbackDetailSheet({
                         }
                         if (choice.action === "decline") {
                           setDeclineConfirmOpen(true);
+                          return;
+                        }
+                        // A verification reject needs a note: send the user to
+                        // the verification section instead of rejecting blind.
+                        if (choice.action === "verify_reject") {
+                          setTab("comments");
                           return;
                         }
                         transitionMutation.mutate({

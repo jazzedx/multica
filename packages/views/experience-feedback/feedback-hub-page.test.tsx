@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApiInstance } from "@multica/core/api";
@@ -21,14 +21,42 @@ vi.mock("../layout/collection-page", () => ({ CollectionPageState: () => null })
 vi.mock("./feedback-scene-catalog", () => ({ useFeedbackSceneCatalog: () => ({}) }));
 vi.mock("./feedback-handover", () => ({ openExperienceFeedbackHandover: vi.fn() }));
 vi.mock("./feedback-create-dialog", () => ({ FeedbackCreateDialog: () => null }));
-vi.mock("./feedback-detail-sheet", () => ({ FeedbackDetailSheet: () => null }));
+const detailSheet = vi.hoisted(() => ({ props: null as null | { refId: string | null; initialTab?: string } }));
+vi.mock("./feedback-detail-sheet", () => ({
+  FeedbackDetailSheet: (props: { refId: string | null; initialTab?: string }) => {
+    detailSheet.props = props;
+    return null;
+  },
+}));
 vi.mock("./feedback-workflow-dialog", () => ({ FeedbackWorkflowDialog: () => null }));
 vi.mock("./feedback-decline-confirm", () => ({ FeedbackDeclineConfirmDialog: () => null }));
 vi.mock("@multica/ui/components/ui/number-flow", () => ({
   NumberFlow: ({ value }: { value: number }) => <span>{value}</span>,
 }));
+const verifyRow = vi.hoisted(() => ({
+  id: "fb-9",
+  display_id: "VERT-BUG-9",
+  type_key: "problem",
+  status: "awaiting_verification",
+}));
 vi.mock("./feedback-list", () => ({
-  ExperienceFeedbackList: ({ footer }: { footer: ReactNode }) => footer,
+  ExperienceFeedbackList: ({
+    footer,
+    onTransitionStatus,
+  }: {
+    footer: ReactNode;
+    onTransitionStatus: (row: unknown, choice: { to_status: string; action: string }) => void;
+  }) => (
+    <>
+      {footer}
+      <button onClick={() => onTransitionStatus(verifyRow, { to_status: "closed", action: "verify_pass" })}>
+        row-verify-pass
+      </button>
+      <button onClick={() => onTransitionStatus(verifyRow, { to_status: "in_progress", action: "verify_reject" })}>
+        row-verify-reject
+      </button>
+    </>
+  ),
 }));
 vi.mock("../common/table-pager", () => ({
   TablePager: ({ total, onPageChange }: { total: number; onPageChange: (page: number) => void }) => (
@@ -158,5 +186,40 @@ describe("Feedback hub action cards", () => {
     await waitFor(() => expect(last().view).toBe("pending_admin"));
     fireEvent.click(screen.getByRole("button", { name: "待我验证 0" }));
     await waitFor(() => expect(last().view).toBe("needs_verify"));
+  });
+});
+
+describe("Feedback hub verification from the status cell", () => {
+  function recordTransitions() {
+    const posts: string[] = [];
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push(new URL(url).pathname);
+        return Response.json({});
+      }
+      return inner(url, init);
+    });
+    return posts;
+  }
+
+  it("asks for confirmation before verify_pass closes the feedback", async () => {
+    renderHub("member");
+    const posts = recordTransitions();
+    await screen.findByText("Total 40");
+    fireEvent.click(screen.getByRole("button", { name: "row-verify-pass" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(posts).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "继续" }));
+    await waitFor(() => expect(posts).toEqual(["/api/workspaces/ws/experience-feedback/VERT-BUG-9/transitions"]));
+  });
+
+  it("opens the detail on its verification section for verify_reject", async () => {
+    renderHub("member");
+    const posts = recordTransitions();
+    await screen.findByText("Total 40");
+    fireEvent.click(screen.getByRole("button", { name: "row-verify-reject" }));
+    await waitFor(() => expect(detailSheet.props).toMatchObject({ refId: "VERT-BUG-9", initialTab: "comments" }));
+    expect(posts).toEqual([]);
   });
 });

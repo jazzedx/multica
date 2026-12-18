@@ -27,11 +27,12 @@ import { FeedbackKpiStrip, type FeedbackBucket } from "./feedback-kpi-strip";
 import { ExperienceFeedbackList } from "./feedback-list";
 import { FeedbackToolbar, type FeedbackView } from "./feedback-toolbar";
 import { FeedbackCreateDialog } from "./feedback-create-dialog";
-import { FeedbackDetailSheet } from "./feedback-detail-sheet";
+import { FeedbackDetailSheet, type FeedbackDetailTab } from "./feedback-detail-sheet";
 import { openExperienceFeedbackHandover } from "./feedback-handover";
 import { useFeedbackSceneCatalog } from "./feedback-scene-catalog";
 import { FeedbackWorkflowDialog } from "./feedback-workflow-dialog";
 import { FeedbackDeclineConfirmDialog } from "./feedback-decline-confirm";
+import { FeedbackVerifyPassConfirmDialog } from "./feedback-verify-pass-confirm";
 import {
   EMPTY_EXPERIENCE_FEEDBACK_FILTER,
   experienceFeedbackFilterApiParams,
@@ -89,6 +90,7 @@ export function FeedbackHubPage() {
   }, [linkedRef]);
   const closeDetail = useCallback(() => {
     setDetailRef(null);
+    setDetailTab("detail");
     if (searchParams.has("ref") && replaceSearch) {
       const next = new URLSearchParams(searchParams);
       next.delete("ref");
@@ -96,8 +98,10 @@ export function FeedbackHubPage() {
     }
   }, [searchParams, replaceSearch]);
   const [detailEditing, setDetailEditing] = useState(false);
+  const [detailTab, setDetailTab] = useState<FeedbackDetailTab>("detail");
   const [workflowRow, setWorkflowRow] = useState<ExperienceFeedbackListItem | null>(null);
   const [declineTarget, setDeclineTarget] = useState<ExperienceFeedbackListItem | null>(null);
+  const [verifyPassTarget, setVerifyPassTarget] = useState<ExperienceFeedbackListItem | null>(null);
   const [pageSize, setPageSize] = useState(20);
   const [sortField, setSortField] = useState("created_at");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -198,10 +202,14 @@ export function FeedbackHubPage() {
     setPage(1);
   }, []);
 
-  const openDetail = useCallback((row: ExperienceFeedbackListItem, editing = false) => {
-    setDetailEditing(editing);
-    setDetailRef(row.display_id);
-  }, []);
+  const openDetail = useCallback(
+    (row: ExperienceFeedbackListItem, editing = false, tab: FeedbackDetailTab = "detail") => {
+      setDetailEditing(editing);
+      setDetailTab(tab);
+      setDetailRef(row.display_id);
+    },
+    [],
+  );
 
   const invalidateFeedback = useCallback(async () => {
     await refreshExperienceFeedback(queryClient, wsId);
@@ -296,9 +304,22 @@ export function FeedbackHubPage() {
         setDeclineTarget(row);
         return;
       }
+      // Closing a feedback after verification asks for confirmation, as the
+      // detail sheet does.
+      if (choice.action === "verify_pass") {
+        setVerifyPassTarget(row);
+        return;
+      }
+      // A verification reject needs a note, which only the detail sheet's
+      // verification section collects.
+      if (choice.action === "verify_reject") {
+        setWorkflowRow(null);
+        openDetail(row, false, "comments");
+        return;
+      }
       transitionStatusMutation.mutate({ row, choice });
     },
-    [transitionStatusMutation],
+    [transitionStatusMutation, openDetail],
   );
 
   const handleViewWorkflow = useCallback((row: ExperienceFeedbackListItem) => {
@@ -521,6 +542,7 @@ export function FeedbackHubPage() {
         workspaceId={wsId}
         onExisting={(ref) => {
           setDetailEditing(false);
+          setDetailTab("detail");
           setDetailRef(ref);
         }}
       />
@@ -528,6 +550,7 @@ export function FeedbackHubPage() {
         workspaceId={wsId}
         refId={detailRef}
         initialEditing={detailEditing}
+        initialTab={detailTab}
         onClose={closeDetail}
       />
       <FeedbackWorkflowDialog
@@ -553,6 +576,20 @@ export function FeedbackHubPage() {
           const row = declineTarget;
           setDeclineTarget(null);
           transitionStatusMutation.mutate({ row, choice: { to_status: "declined", action: "decline" } });
+        }}
+        pending={transitionStatusMutation.isPending}
+      />
+      <FeedbackVerifyPassConfirmDialog
+        target={verifyPassTarget}
+        open={!!verifyPassTarget}
+        onOpenChange={(open) => {
+          if (!open) setVerifyPassTarget(null);
+        }}
+        onConfirm={() => {
+          if (!verifyPassTarget) return;
+          const row = verifyPassTarget;
+          setVerifyPassTarget(null);
+          transitionStatusMutation.mutate({ row, choice: { to_status: "closed", action: "verify_pass" } });
         }}
         pending={transitionStatusMutation.isPending}
       />
