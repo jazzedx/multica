@@ -706,10 +706,12 @@ WITH win AS (
 ), catalog AS (
     SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
 ), moves AS (
+    -- No upper bound: the first change after the cutoff gives the state at
+    -- the cutoff, exactly as in ListDashboardWorkload.
     SELECT a.issue_id, a.id, a.created_at, a.details->>'from' AS old_key, a.details->>'to' AS new_key
     FROM activity_log a CROSS JOIN win
     WHERE a.workspace_id = $1::uuid AND a.action = 'status_changed'
-      AND a.created_at >= win.since AND a.created_at < win.until
+      AND a.created_at >= win.since
 ), history AS (
     SELECT e.issue_id,
         (array_agg(e.old_key ORDER BY e.created_at, e.id)

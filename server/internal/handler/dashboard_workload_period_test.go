@@ -81,10 +81,19 @@ func TestWorkloadCohortsAttributionAndPrivacy(t *testing.T) {
 			if row.IssuesCreated != 1 || row.IssuesDone != 0 || row.IssuesCarried != 1 || row.IssuesCompleted != 1 || row.IssuesActive != 1 || row.ReviewReturns != 1 {
 				t.Fatalf("direct work %+v", row)
 			}
+			// The weighted done score follows the state at the cutoff, like
+			// IssuesDone: "Done afterwards" was still open then.
+			if row.PriorityScoreDone != 0 {
+				t.Fatalf("direct work done score %d, want 0", row.PriorityScoreDone)
+			}
 		case other:
 			seen++
 			if row.IssuesCreated != 1 || row.IssuesDone != 1 || row.IssuesCarried != 0 || row.IssuesCompleted != 1 {
 				t.Fatalf("requester %+v", row)
+			}
+			// "Born done" was done at the cutoff and reopened only later.
+			if row.PriorityScoreDone != row.PriorityScore || row.PriorityScore == 0 {
+				t.Fatalf("requester done score %d of %d", row.PriorityScoreDone, row.PriorityScore)
 			}
 		}
 	}
