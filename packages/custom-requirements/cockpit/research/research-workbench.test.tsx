@@ -1072,6 +1072,118 @@ describe("ResearchWorkbench material intake (drop box)", () => {
   });
 });
 
+describe("ResearchWorkbench delivery panel readability", () => {
+  it("shows a complete placeholder in a taller auto-growing textarea without internal scrolling", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    openDeliverPanel();
+
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    const textarea = within(dropBox).getByRole("textbox") as HTMLTextAreaElement;
+    expect(textarea.getAttribute("placeholder")).toBe(RESEARCH_COPY.dropPlaceholder);
+    expect(RESEARCH_COPY.dropPlaceholder.length).toBeLessThanOrEqual(16);
+    expect(textarea.rows).toBe(3);
+    expect(textarea.className).toContain("overflow-hidden");
+    expect(textarea.className).toContain("min-h-20");
+    expect(textarea.className).not.toContain("overflow-y-auto");
+
+    Object.defineProperty(textarea, "scrollHeight", { configurable: true, value: 120 });
+    fireEvent.change(textarea, { target: { value: "第一行\n第二行\n第三行\n第四行" } });
+    expect(textarea.style.height).toBe("120px");
+  });
+
+  it("defers the empty-content error until submit and clears it on input or attachment", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    openDeliverPanel();
+
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    expect(within(dropBox).queryByRole("alert")).toBeNull();
+    expect(within(dropBox).queryByText(RESEARCH_COPY.dropQuestionRequired)).toBeNull();
+
+    fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+    expect(within(dropBox).getByRole("alert").textContent).toContain(RESEARCH_COPY.dropQuestionRequired);
+
+    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    expect(within(dropBox).queryByRole("alert")).toBeNull();
+
+    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "" } });
+    fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+    expect(within(dropBox).getByRole("alert").textContent).toContain(RESEARCH_COPY.dropQuestionRequired);
+
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: { files: [new File(["a"], "访谈一.pdf", { type: "application/pdf" })] },
+    });
+    expect(within(dropBox).queryByRole("alert")).toBeNull();
+  });
+
+  it("renders the attachment picker as a secondary button and exposes a file-mode dropzone", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    openDeliverPanel();
+
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    const attachButton = within(dropBox).getByRole("button", { name: RESEARCH_COPY.attachFiles });
+    expect(attachButton.getAttribute("data-variant")).toBe("outline");
+    expect(attachButton.className).toContain("text-foreground");
+
+    fireEvent.click(dropBox.querySelector('[data-drop-mode="file"]') as HTMLElement);
+    const zone = dropBox.querySelector("[data-drop-zone]") as HTMLElement;
+    expect(zone).toBeTruthy();
+    expect(zone.textContent).toContain(RESEARCH_COPY.dropDropzoneHint);
+    const choose = within(zone).getByRole("button", { name: RESEARCH_COPY.dropChooseFile });
+    expect(choose.id).toBe("research-drop-attachment");
+    expect(choose.getAttribute("data-variant")).toBe("outline");
+    expect((dropBox.querySelector("#research-drop-note") as HTMLTextAreaElement).getAttribute("placeholder")).toBe(
+      RESEARCH_COPY.dropFilePlaceholder,
+    );
+  });
+
+  it("delivers a file picked from the file-mode dropzone", async () => {
+    mocks.uploadFile.mockImplementation(async (file: File) => ({
+      id: `att-${file.name}`,
+      filename: file.name,
+      url: `https://files/${file.name}`,
+    }));
+    renderWorkbench();
+    await waitForCatalog();
+    openDeliverPanel();
+
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    fireEvent.click(dropBox.querySelector('[data-drop-mode="file"]') as HTMLElement);
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: { files: [new File(["a"], "访谈一.pdf", { type: "application/pdf" })] },
+    });
+    expect(within(dropBox).getByText("访谈一.pdf")).toBeTruthy();
+    fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
+    const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
+    expect(created.title).toBe("MAT-002 访谈一");
+    expect(created.content).toContain("- [访谈一.pdf](https://files/访谈一.pdf)");
+  });
+
+  it("distinguishes the selected delivery mode tab from the unselected one", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    openDeliverPanel();
+
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    const textTab = dropBox.querySelector('[data-drop-mode="text"]') as HTMLElement;
+    const fileTab = dropBox.querySelector('[data-drop-mode="file"]') as HTMLElement;
+    expect(textTab.getAttribute("aria-pressed")).toBe("true");
+    expect(textTab.className).toContain("font-semibold");
+    expect(textTab.className).toContain("text-primary");
+    expect(fileTab.className).toContain("text-muted-foreground");
+    expect(fileTab.className).not.toContain("font-semibold");
+
+    fireEvent.click(fileTab);
+    expect(fileTab.className).toContain("font-semibold");
+    expect(fileTab.className).toContain("text-primary");
+    expect(textTab.className).toContain("text-muted-foreground");
+  });
+});
+
 describe("ResearchWorkbench output zone", () => {
   it("lists the candidate slice, shows source trace and jumps to the docs analysis", async () => {
     renderWorkbench();

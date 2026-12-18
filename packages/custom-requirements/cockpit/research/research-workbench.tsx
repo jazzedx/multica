@@ -770,8 +770,8 @@ export function ResearchWorkbench({
     }
   };
 
-  const openDeliver = (mode: DeliverMode = "text") => {
-    setDeliverMode(mode);
+  const openDeliver = (mode: DeliverMode | MouseEvent = "text") => {
+    setDeliverMode(mode === "file" ? "file" : "text");
     setDeliverOpen(true);
     setFocusDropTick((tick) => tick + 1);
   };
@@ -4586,11 +4586,11 @@ function AttachmentPicker({
         id={buttonId}
         type="button"
         size="xs"
-        variant="ghost"
+        variant="outline"
         disabled={disabled || busy}
         aria-busy={busy || undefined}
         onClick={() => inputRef.current?.click()}
-        className={cn("gap-1 text-muted-foreground", className)}
+        className={cn("gap-1 text-foreground", className)}
       >
         {busy ? (
           <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -4676,10 +4676,20 @@ function DropBox({
   const [sending, setSending] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [emptyError, setEmptyError] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const modeRef = useRef(entryMode);
   modeRef.current = entryMode;
+
+  useEffect(() => {
+    const textarea = noteRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    if (textarea.scrollHeight > 0) {
+      textarea.style.height = `${Math.min(textarea.scrollHeight, 176)}px`;
+    }
+  }, [note]);
 
   useEffect(() => {
     if (focusTick <= 0) return;
@@ -4695,6 +4705,7 @@ function DropBox({
     if (incoming.length === 0) return;
     const oversized = oversizedFileName(incoming);
     setFiles((current) => [...current, ...incoming]);
+    setEmptyError(false);
     setError(oversized ? `${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}` : null);
     setDone(null);
   };
@@ -4707,7 +4718,7 @@ function DropBox({
     event.preventDefault();
     if (sending) return;
     if (!note.trim() && files.length === 0) {
-      setError(RESEARCH_COPY.dropQuestionRequired);
+      setEmptyError(true);
       return;
     }
     const oversized = oversizedFileName(files);
@@ -4722,6 +4733,7 @@ function DropBox({
     }
     setSending(true);
     setError(null);
+    setEmptyError(false);
     setDone(null);
     try {
       const materialId = nextMaterialId(catalog.materials);
@@ -4791,56 +4803,87 @@ function DropBox({
         addFiles(Array.from(event.dataTransfer?.files ?? []));
       }}
     >
-      <div role="group" aria-label={RESEARCH_COPY.dropModeLabel} className="flex w-fit items-center gap-1 rounded-md bg-muted/50 p-0.5">
+      <div
+        role="group"
+        aria-label={RESEARCH_COPY.dropModeLabel}
+        className="flex w-fit items-center gap-1 rounded-lg border bg-muted/40 p-0.5"
+      >
         {[
           { key: "text" as const, label: RESEARCH_COPY.dropModeText },
           { key: "file" as const, label: RESEARCH_COPY.dropModeFile },
-        ].map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            data-drop-mode={item.key}
-            aria-pressed={entryMode === item.key}
-            onClick={() => onModeChange(item.key)}
-            className={cn(
-              "rounded px-2 py-0.5 text-caption transition-colors duration-150 motion-reduce:transition-none",
-              focusRing(),
-              entryMode === item.key
-                ? "bg-background font-medium text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {item.label}
-          </button>
-        ))}
+        ].map((item) => {
+          const active = entryMode === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              data-drop-mode={item.key}
+              aria-pressed={active}
+              onClick={() => onModeChange(item.key)}
+              className={cn(
+                "rounded-md px-2.5 py-1 text-caption transition-colors duration-150 motion-reduce:transition-none",
+                focusRing(),
+                active
+                  ? "bg-background font-semibold text-primary shadow-sm ring-1 ring-primary/30"
+                  : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
+              )}
+            >
+              {item.label}
+            </button>
+          );
+        })}
       </div>
       <p className="text-caption text-muted-foreground">
         {entryMode === "file" ? RESEARCH_COPY.dropFileModeHint : RESEARCH_COPY.dropHint}
       </p>
+      {entryMode === "file" ? (
+        <div
+          data-drop-zone
+          className={cn(
+            "flex flex-col items-center gap-1.5 rounded-lg border border-dashed px-3 py-3 text-center transition-colors duration-150 motion-reduce:transition-none",
+            dragActive ? "border-primary bg-primary/5" : "border-border bg-muted/20",
+          )}
+        >
+          <p className="text-caption text-muted-foreground">{RESEARCH_COPY.dropDropzoneHint}</p>
+          <AttachmentPicker
+            buttonId="research-drop-attachment"
+            label={RESEARCH_COPY.dropChooseFile}
+            inputLabel={RESEARCH_COPY.materialUpload}
+            onFiles={addFiles}
+            disabled={sending}
+          />
+        </div>
+      ) : null}
       <label htmlFor="research-drop-note" className="sr-only">{RESEARCH_COPY.dropTitle}</label>
       <textarea
         ref={noteRef}
         id="research-drop-note"
         value={note}
-        onChange={(event) => setNote(event.target.value)}
-        rows={2}
-        className={inputClass}
-        placeholder={RESEARCH_COPY.dropPlaceholder}
+        onChange={(event) => {
+          setNote(event.target.value);
+          setEmptyError(false);
+        }}
+        rows={3}
+        className={cn(inputClass, "max-h-44 min-h-20 resize-none overflow-hidden")}
+        placeholder={entryMode === "file" ? RESEARCH_COPY.dropFilePlaceholder : RESEARCH_COPY.dropPlaceholder}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <AttachmentPicker
-          buttonId="research-drop-attachment"
-          label={RESEARCH_COPY.attachFiles}
-          inputLabel={RESEARCH_COPY.materialUpload}
-          onFiles={addFiles}
-          disabled={sending}
-        />
+        {entryMode === "text" ? (
+          <AttachmentPicker
+            buttonId="research-drop-attachment"
+            label={RESEARCH_COPY.attachFiles}
+            inputLabel={RESEARCH_COPY.materialUpload}
+            onFiles={addFiles}
+            disabled={sending}
+          />
+        ) : null}
         <StagedFiles files={files} onRemove={removeFile} disabled={sending} />
         <Button type="submit" size="xs" className="ml-auto" disabled={sending}>
           {sending ? RESEARCH_COPY.dropSending : RESEARCH_COPY.dropSend}
         </Button>
       </div>
       {error ? <ErrorLine>{error}</ErrorLine> : null}
+      {!error && emptyError ? <ErrorLine>{RESEARCH_COPY.dropQuestionRequired}</ErrorLine> : null}
       {done ? <p role="status" className="rounded-md border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground">{done}</p> : null}
       <span className="sr-only">{wsId} {projectId}</span>
     </form>
