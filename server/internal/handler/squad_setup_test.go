@@ -20,19 +20,22 @@ func TestSquadPersonalSetup(t *testing.T) {
 	squad := createSquadAs(t, member, "setup squad", leader)
 	source := dbfx.Agent(t, "shared worker", authorRT, testutil.Cols{"owner_id": author, "permission_mode": "public_to", "visibility": "workspace", "share_definition": true})
 	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": source, "target_type": "workspace", "target_id": testWorkspaceID})
+	var unavailable []squadSetupItem
 	setup := func(user string, status int) []squadSetupItem {
 		t.Helper()
 		var result struct {
-			Missing []squadSetupItem `json:"missing"`
+			Missing     []squadSetupItem `json:"missing"`
+			Unavailable []squadSetupItem `json:"unavailable"`
 		}
 		req := squadScopeReq(user, "GET", "/api/squads/"+squad.ID+"/personal-setup", nil, map[string]string{"id": squad.ID})
 		resp := testutil.Call(t, h.SquadPersonalSetup, req).Want(status)
 		if status == 200 {
 			resp.JSON(&result)
-			if result.Missing == nil {
+			if result.Missing == nil || result.Unavailable == nil {
 				t.Fatal("no setup response")
 			}
 		}
+		unavailable = result.Unavailable
 		return result.Missing
 	}
 	if len(setup(member, 200)) != 0 {
@@ -58,11 +61,25 @@ func TestSquadPersonalSetup(t *testing.T) {
 		t.Fatalf("another person's public computer accepted: %d", status)
 	}
 	dbfx.Exec(t, "UPDATE agent SET share_definition=false WHERE id=$1", source)
-	setup(member, 403)
+	// A revoked role no longer blocks assigning the squad.
+	if items := setup(member, 200); len(items) != 0 || len(unavailable) != 1 || unavailable[0].ID != source || unavailable[0].ExistingID != "" {
+		t.Fatalf("revoked definition: missing=%+v unavailable=%+v", items, unavailable)
+	}
 	if status := create(own, "revoked"); status != 403 {
 		t.Fatalf("revoked definition accepted: %d", status)
 	}
 	dbfx.Exec(t, "UPDATE agent SET share_definition=true WHERE id=$1", source)
+	// Shared with another member only: still not a blocker for this viewer.
+	dbfx.Exec(t, "DELETE FROM agent_invocation_target WHERE agent_id=$1", source)
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": source, "target_type": "member", "target_id": author})
+	if items := setup(member, 200); len(items) != 0 || len(unavailable) != 1 {
+		t.Fatalf("member-restricted definition: missing=%+v unavailable=%+v", items, unavailable)
+	}
+	dbfx.Exec(t, "DELETE FROM agent_invocation_target WHERE agent_id=$1", source)
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": source, "target_type": "workspace", "target_id": testWorkspaceID})
+	if items := setup(member, 200); len(items) != 1 || len(unavailable) != 0 {
+		t.Fatalf("restored definition: missing=%+v unavailable=%+v", items, unavailable)
+	}
 	dbfx.Cleanup(t, "DELETE FROM agent WHERE definition_source_id=$1 AND owner_id=$2", source, member)
 	results := make(chan int, 2)
 	go func() { results <- create(own, "new worker") }()

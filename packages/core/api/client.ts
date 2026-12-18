@@ -6975,6 +6975,9 @@ export class ApiClient {
         name: z.string(),
         existing_id: z.string().min(1).optional(),
       })),
+      // Roles the viewer cannot use; the server skips them, so they never
+      // block an assignment. Older servers omit the field.
+      unavailable: z.array(z.object({ id: z.string(), name: z.string().catch("") })).catch([]),
     });
     // An empty fallback would incorrectly let dispatch proceed.
     const result = parseWithFallback<z.infer<typeof schema> | null>(raw, schema, null, { endpoint });

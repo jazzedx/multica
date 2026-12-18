@@ -92,6 +92,15 @@ describe("first squad assignment", () => {
     expect(useSquadComputerStore.getState().defaults).toEqual({});
   });
 
+  it("assigns right away when the only shared roles are unavailable to the viewer", async () => {
+    calls.check.mockResolvedValue({ workspace_id: "ws", user_id: "person", missing: [], unavailable: [{ id: "a", name: "Reviewer" }] });
+    const click = setup();
+    await click("Assign");
+    await waitFor(() => expect(calls.send).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText("Reviewer")).toBeNull();
+    expect(calls.create).not.toHaveBeenCalled();
+  });
+
   it("requires confirmation to repair an unbound copy and honors opting out", async () => {
     missing = [{ id: "a", name: "Reviewer", existing_id: "copy" }];
     useSquadComputerStore.getState().remember("person:ws:team", "own");
