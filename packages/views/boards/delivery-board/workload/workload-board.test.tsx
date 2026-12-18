@@ -1,0 +1,195 @@
+/** @vitest-environment jsdom */
+import "@testing-library/jest-dom/vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DashboardWorkload, DashboardWorkloadPerson } from "@multica/core/types";
+
+const { workloadCalls, compareProps, downloads, blobs } = vi.hoisted(() => ({
+  workloadCalls: [] as Array<{ days: number }>,
+  compareProps: [] as Array<{ initialPreset: string }>,
+  downloads: [] as string[],
+  blobs: [] as Blob[],
+}));
+
+function person(over: Partial<DashboardWorkloadPerson> = {}): DashboardWorkloadPerson {
+  return {
+    member_id: "m1",
+    user_id: "u1",
+    name: "Ada",
+    avatar_url: null,
+    role: "member",
+    issues_created: 1,
+    issues_done: 1,
+    issues_active: 0,
+    issues_assigned: 0,
+    comments: 0,
+    runs: 0,
+    runs_failed: 0,
+    agents: 0,
+    run_seconds: 0,
+    tokens: 0,
+    cost_usd_ticks: 0,
+    prs_merged: 0,
+    additions: 0,
+    deletions: 0,
+    ...over,
+  };
+}
+
+vi.mock("./queries", () => ({
+  dashboardWorkloadOptions: (_scope: unknown, days: number) => ({
+    queryKey: ["dashboard", "workload", "days", days],
+    queryFn: async (): Promise<DashboardWorkload> => {
+      workloadCalls.push({ days });
+      return { from: "2026-12-01T00:00:00Z", to: "2026-12-18T16:00:00Z", days, people: [person()] };
+    },
+  }),
+  dashboardWorkloadRangeOptions: (_scope: unknown, from: string, to: string) => ({
+    queryKey: ["dashboard", "workload", "range", from, to],
+    queryFn: async (): Promise<DashboardWorkload> => ({
+      from, to, days: 1, people: [person()],
+    }),
+    enabled: false,
+  }),
+}));
+
+vi.mock("./workload-plot", () => ({ WorkloadPlot: () => <div data-testid="plot">Workload plot</div> }));
+vi.mock("./workload-trend", () => ({ WorkloadTrendPanel: () => <div data-testid="trend">Trend panel</div> }));
+vi.mock("./workload-compare-view", () => ({
+  WorkloadCompareView: (props: { initialPreset: string }) => {
+    compareProps.push(props);
+    return <div data-testid="compare-view">Split comparison</div>;
+  },
+}));
+vi.mock("../../../common/overview-select", () => ({
+  OverviewSelect: () => <div data-testid="project-select" />,
+}));
+vi.mock("../../../common/segmented-toggle", () => ({
+  SegmentedToggle: ({
+    options,
+    value,
+    onChange,
+  }: {
+    options: ReadonlyArray<readonly [string, string]>;
+    value: string;
+    onChange: (value: string) => void;
+  }) => (
+    <div data-testid="range-toggle">
+      {options.map(([key, label]) => (
+        <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  ),
+}));
+vi.mock("../../use-board-day", () => ({
+  useBoardDay: () => ({ calendar: { timeZone: "Asia/Shanghai" }, today: "2026-12-18", refresh: () => {} }),
+}));
+vi.mock("../../../navigation", () => ({ AppLink: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
+vi.mock("@multica/core/paths", () => ({
+  useWorkspacePaths: () => ({ issueDetail: () => "#" }),
+  issueRouteRef: () => ({}),
+}));
+vi.mock("@multica/core/auth", () => ({
+  useAuthStore: (selector: (state: { user: { id: string } }) => unknown) => selector({ user: { id: "u1" } }),
+}));
+vi.mock("@multica/core/appearance", () => ({ useReducedMotion: () => true }));
+vi.mock("@multica/core/projects/queries", () => ({
+  projectListOptions: () => ({ queryKey: ["projects"], queryFn: async () => [] }),
+}));
+
+vi.mock("../../../i18n", async () => {
+  const zh = (await import("../../../locales/zh-Hans/overview.json")).default;
+  const translate = (selector: (dict: Record<string, string>) => string, vars?: Record<string, string>) => {
+    let out = selector(zh as Record<string, string>) ?? "";
+    for (const [key, value] of Object.entries(vars ?? {})) out = out.replaceAll(`{{${key}}}`, value);
+    return out;
+  };
+  return {
+    useT: () => ({ t: translate }),
+    useLocale: () => "zh-Hans",
+  };
+});
+
+import { WorkloadBoard } from "./workload-board";
+
+beforeEach(() => {
+  workloadCalls.length = 0;
+  compareProps.length = 0;
+  downloads.length = 0;
+  blobs.length = 0;
+  URL.createObjectURL = vi.fn((blob: Blob) => {
+    blobs.push(blob);
+    return "blob:mock";
+  });
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    downloads.push(this.download);
+  });
+});
+
+afterEach(cleanup);
+
+function renderBoard() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <WorkloadBoard wsId="ws" workspaceName="Vertex AI" />
+    </QueryClientProvider>,
+  );
+}
+
+describe("WorkloadBoard export and compare entry", () => {
+  it("exports what the page renders as standalone HTML for the selected range", async () => {
+    renderBoard();
+    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "导出数据" })).toBeInTheDocument();
+    expect(screen.queryByText("趋势分析")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "导出数据" }));
+    expect(blobs).toHaveLength(1);
+    const html = await blobs[0]!.text();
+    expect(html.startsWith("<!doctype html>")).toBe(true);
+    expect(html).toContain("Workload plot");
+    expect(html).toContain("Trend panel");
+    expect(html).toContain("Ada");
+    // Export controls themselves are not part of the exported page.
+    expect(html).not.toContain("导出数据");
+    expect(downloads.at(-1)).toContain("project-delivery-30d");
+  });
+
+  it("follows the selected time range and loads that range's data", async () => {
+    renderBoard();
+    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    expect(workloadCalls.at(-1)?.days).toBe(30);
+
+    fireEvent.click(screen.getByRole("button", { name: "7 天" }));
+    await waitFor(() => expect(workloadCalls.at(-1)?.days).toBe(7));
+    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "导出数据" }));
+    expect(downloads.at(-1)).toContain("project-delivery-7d");
+  });
+
+  it("switches to the split comparison mode and exports the comparison view", async () => {
+    renderBoard();
+    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "对比分析" }));
+    expect(screen.getByTestId("compare-view")).toBeInTheDocument();
+    expect(screen.queryByTestId("plot")).not.toBeInTheDocument();
+    expect(compareProps.at(-1)?.initialPreset).toBe("this-month-last-month");
+    expect(screen.getByRole("button", { name: "退出对比" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "导出数据" }));
+    const html = await blobs.at(-1)!.text();
+    expect(html).toContain("Split comparison");
+    expect(html).not.toContain("Workload plot");
+    expect(downloads.at(-1)).toContain("project-delivery-compare");
+
+    fireEvent.click(screen.getByRole("button", { name: "退出对比" }));
+    expect(screen.getByTestId("plot")).toBeInTheDocument();
+  });
+});

@@ -5,6 +5,7 @@ import {
   activeWorkloadRows,
   costUsdOf,
   reportWeek,
+  reportMonth,
   workloadSnapshot,
   workloadCodeNote,
   workloadCodeVisible,
@@ -17,10 +18,8 @@ import {
   toWorkloadRow,
   topContributors,
   workloadRows,
-  bucketDaily,
   priorityWeight,
   taskValueRows,
-  trendChangePoints,
 } from "./workload-model";
 
 function person(over: Partial<DashboardWorkloadPerson> = {}): DashboardWorkloadPerson {
@@ -229,6 +228,13 @@ describe("report ranges", () => {
     expect(reportWeek("2026-01-02")).toEqual({ fromDate: "2025-12-29", toDate: "2026-01-02" });
   });
 
+  it("covers the current month and the whole previous month", () => {
+    expect(reportMonth("2026-03-15")).toEqual({ fromDate: "2026-03-01", toDate: "2026-03-15" });
+    expect(reportMonth("2026-03-15", true)).toEqual({ fromDate: "2026-02-01", toDate: "2026-02-28" });
+    expect(reportMonth("2026-01-05", true)).toEqual({ fromDate: "2025-12-01", toDate: "2025-12-31" });
+    expect(reportMonth("2024-03-10", true)).toEqual({ fromDate: "2024-02-01", toDate: "2024-02-29" });
+  });
+
   it("accepts 23- and 25-hour days, refuses future, skipped and oversized dates", () => {
     expect(reportRange("2024-03-10", "2024-03-10", "America/Los_Angeles")).toEqual({
       from: "2024-03-10T08:00:00.000Z", to: "2024-03-11T07:00:00.000Z",
@@ -350,41 +356,5 @@ describe("priority-weighted contribution", () => {
     const tasks = taskValueRows(rows);
     expect(tasks.map((task) => task.identifier)).toEqual(["P-2", "P-1"]);
     expect(tasks[0]).toMatchObject({ weight: 5, priority: "urgent", owner: "Ada" });
-  });
-});
-
-describe("daily dimension and trend analysis", () => {
-  const daily = [
-    { date: "2026-12-14", created: 2, completed: 1, reopened: 0, blocked: 0, remaining: 5, priority_score_created: 6, priority_score_completed: 3 },
-    { date: "2026-12-15", created: 3, completed: 4, reopened: 1, blocked: 0, remaining: 4, priority_score_created: 8, priority_score_completed: 12 },
-    { date: "2026-12-16", created: 1, completed: 0, reopened: 0, blocked: 2, remaining: 5, priority_score_created: 2, priority_score_completed: 0 },
-    { date: "2026-12-21", created: 4, completed: 2, reopened: 0, blocked: 0, remaining: 7, priority_score_created: 9, priority_score_completed: 4 },
-  ];
-
-  it("keeps one bucket per day and sums totals", () => {
-    const buckets = bucketDaily(daily, "day");
-    expect(buckets).toHaveLength(4);
-    expect(buckets[1]).toMatchObject({ key: "2026-12-15", created: 3, completed: 4, reopened: 1, remaining: 4, scoreCompleted: 12, completionRate: 133 });
-  });
-
-  it("groups into ISO weeks starting Monday and months, taking the last remaining", () => {
-    const weeks = bucketDaily(daily, "week");
-    expect(weeks.map((bucket) => bucket.key)).toEqual(["2026-12-14", "2026-12-21"]);
-    expect(weeks[0]).toMatchObject({ from: "2026-12-14", to: "2026-12-20", created: 6, completed: 5, reopened: 1, blocked: 2, remaining: 5 });
-    expect(weeks[1]).toMatchObject({ created: 4, completed: 2, remaining: 7 });
-    const months = bucketDaily(daily, "month");
-    expect(months).toHaveLength(1);
-    expect(months[0]).toMatchObject({ key: "2026-12", created: 10, completed: 7, remaining: 7 });
-  });
-
-  it("reports the biggest moves and status changes, and nothing for a flat series", () => {
-    const changes = trendChangePoints(bucketDaily(daily, "day"));
-    expect(changes.some((point) => point.kind === "up" && point.metric === "completed" && point.delta === 3)).toBe(true);
-    expect(changes.some((point) => point.kind === "status" && point.metric === "reopened")).toBe(true);
-    expect(changes.some((point) => point.kind === "status" && point.metric === "blocked" && point.current === 2)).toBe(true);
-    expect(trendChangePoints(bucketDaily([], "day"))).toEqual([]);
-    const flatDay = { date: "2026-12-14", created: 1, completed: 1, reopened: 0, blocked: 0, remaining: 1, priority_score_created: 1, priority_score_completed: 0 };
-    const flat = [flatDay, { ...flatDay, date: "2026-12-15" }];
-    expect(trendChangePoints(bucketDaily(flat, "day"))).toEqual([]);
   });
 });

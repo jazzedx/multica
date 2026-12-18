@@ -3,7 +3,7 @@
 import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "@multica/core/appearance";
-import { ChevronRight, Pin, Users } from "@multica/ui/icons";
+import { ArrowLeftRight, ChevronRight, Download, Pin, Users } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
@@ -29,8 +29,9 @@ import {
 import { WorkloadCosts, useCutoff, useWorkloadDetails } from "./workload-details";
 import { WorkloadPlot } from "./workload-plot";
 import { WorkloadTrendPanel } from "./workload-trend";
-import { WeeklyReportDialog } from "./weekly-report-dialog";
-import { TrendAnalysisDialog } from "./trend-analysis-dialog";
+import { WorkloadCompareView } from "./workload-compare-view";
+import { defaultComparePreset } from "./workload-compare";
+import { buildElementExportHtml, downloadHtml, exportHtmlFileName } from "./export-html";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { AppLink } from "../../../navigation";
 
@@ -68,6 +69,9 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
   const days = range === "daily" ? 1 : range;
   const [sort, setSort] = useState<SortState>({ key: "issues_created", direction: "desc" });
   const workload = useQuery(dashboardWorkloadOptions(scope, days, today));
+  const [compareMode, setCompareMode] = useState(false);
+  const [exportError, setExportError] = useState(false);
+  const exportRef = useRef<HTMLDivElement>(null);
   const snapshot = useMemo(() => workload.data
     ? workloadSnapshot(workload.data, "", t(($) => $.wl_unknown))
     : {
@@ -77,7 +81,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
         codeCoverage: { connected: 0, read: 0 },
         daily: [],
       }, [workload.data, t]);
-  const { rows, summary, codeStatus, codeCoverage, daily } = snapshot;
+  const { rows, summary, codeStatus, codeCoverage } = snapshot;
   const details = useWorkloadDetails(snapshot);
   const cutoff = useCutoff(workload.data?.to, calendar.timeZone);
   const sorted = useMemo(() => sortWorkloadRows(rows, sort.key, sort.direction), [rows, sort]);
@@ -163,14 +167,40 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
     ] : []),
   ];
 
+  const exportView = () => {
+    const node = exportRef.current;
+    if (!node) return;
+    setExportError(false);
+    try {
+      const projectLabel = project?.title ?? t(($) => $.wl_all_projects);
+      const title = [workspaceName, projectLabel, t(($) => $.wl_export_title)].filter(Boolean).join(" · ");
+      const html = buildElementExportHtml(node, title);
+      const fileParts = [
+        "project-delivery",
+        compareMode ? "compare" : range === "daily" ? "daily" : `${range}d`,
+        projectLabel,
+        today,
+      ];
+      downloadHtml(html, exportHtmlFileName(fileParts));
+    } catch {
+      setExportError(true);
+    }
+  };
+
   return (
-    <div className="@container/workload space-y-4">
+    <div ref={exportRef} className="@container/workload space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 space-y-1 text-caption text-muted-foreground">
-          <p>{t(($) => $.wl_hint, { days })}</p>
-          <p>{cutoff}</p>
+          {compareMode ? (
+            <p>{t(($) => $.wl_compare_hint)}</p>
+          ) : (
+            <>
+              <p>{t(($) => $.wl_hint, { days })}</p>
+              <p>{cutoff}</p>
+            </>
+          )}
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2" data-export-ignore>
           {projects.isError ? (
             <Button variant="outline" size="sm" onClick={() => void projects.refetch()}>{t(($) => $.retry)} · {t(($) => $.usage_by_project)}</Button>
           ) : (
@@ -185,26 +215,53 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
               ]}
             />
           )}
-          <SegmentedToggle
-            size="board"
-            aria-label={t(($) => $.usage_range)}
-            value={String(range)}
-            options={RANGES.map((option) =>
-              [
-                String(option),
-                option === "daily"
-                  ? t(($) => $.wl_range_daily)
-                  : t(($) => $.wl_days, { days: option }),
-              ] as const,
-            )}
-            onChange={(next) => setRange(next === "daily" ? "daily" : (Number(next) as 7 | 30 | 90))}
-          />
-          <TrendAnalysisDialog daily={daily} />
-          <WeeklyReportDialog scope={scope} workspaceName={workspaceName}
-            projectName={project?.title} today={today} members={workload.data.people} />
+          {!compareMode ? (
+            <SegmentedToggle
+              size="board"
+              aria-label={t(($) => $.usage_range)}
+              value={String(range)}
+              options={RANGES.map((option) =>
+                [
+                  String(option),
+                  option === "daily"
+                    ? t(($) => $.wl_range_daily)
+                    : t(($) => $.wl_days, { days: option }),
+                ] as const,
+              )}
+              onChange={(next) => setRange(next === "daily" ? "daily" : (Number(next) as 7 | 30 | 90))}
+            />
+          ) : null}
+          <Button
+            variant={compareMode ? "secondary" : "outline"}
+            size="sm"
+            aria-pressed={compareMode}
+            onClick={() => { setExportError(false); setCompareMode((current) => !current); }}
+          >
+            <ArrowLeftRight className="size-4" aria-hidden="true" />
+            {compareMode ? t(($) => $.wl_compare_exit) : t(($) => $.wl_compare_button)}
+          </Button>
+          <Button variant="outline" size="sm" onClick={exportView}>
+            <Download className="size-4" aria-hidden="true" />
+            {t(($) => $.wl_export)}
+          </Button>
         </div>
       </div>
+      {exportError ? (
+        <p role="alert" className="text-caption text-destructive">{t(($) => $.wl_export_failed)}</p>
+      ) : null}
 
+      {compareMode ? (
+        <>
+          <WorkloadCompareView
+            scope={scope}
+            today={today}
+            initialPreset={defaultComparePreset(range)}
+            unknownLabel={t(($) => $.wl_unknown)}
+          />
+          {projectsSection}
+        </>
+      ) : (
+      <>
       <WorkloadPlot
         rows={rows} summary={summary} codeStatus={codeStatus} codeCoverage={codeCoverage} selected={selected}
         onSelect={setSelectedId} onDetails={focusRow}
@@ -357,6 +414,8 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
       </Card>
       <p className="text-caption text-muted-foreground">{t(($) => $.wl_priority_note)}</p>
       <p className="text-caption text-muted-foreground">{t(($) => $.wl_report_footer)}</p>
+      </>
+      )}
     </div>
   );
 }
