@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +23,52 @@ import (
 // checkpoint that flushes the whole cluster, which on a loaded CI runner can
 // take well past the few seconds it needs on an idle one.
 const isolatedDBTimeout = 2 * time.Minute
+
+// staleIsolatedDBAge is far longer than any test binary may run, so a
+// database this old was left behind by a panic or a -timeout kill.
+const staleIsolatedDBAge = 6 * time.Hour
+
+var isolatedDBName = regexp.MustCompile(`^multica_test_([0-9]+)_[0-9a-f]{32}$`)
+
+// staleIsolatedDB reports whether name is an isolated test database created
+// more than staleIsolatedDBAge before now. Other names are never stale.
+func staleIsolatedDB(name string, now time.Time) bool {
+	match := isolatedDBName.FindStringSubmatch(name)
+	if match == nil {
+		return false
+	}
+	created, err := strconv.ParseInt(match[1], 10, 64)
+	if err != nil {
+		return false
+	}
+	return now.Sub(time.Unix(created, 0)) > staleIsolatedDBAge
+}
+
+// sweepStaleIsolatedDBs drops leaked isolated databases that nobody is
+// connected to. Failures are reported and never block the caller's tests.
+func sweepStaleIsolatedDBs(ctx context.Context, admin *pgxpool.Pool, now time.Time) {
+	rows, err := admin.Query(ctx, `SELECT d.datname FROM pg_database d
+		WHERE d.datname LIKE 'multica\_test\_%'
+		  AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datname = d.datname)`)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "list stale isolated test databases: %v\n", err)
+		return
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "list stale isolated test databases: %v\n", err)
+		return
+	}
+	for _, name := range names {
+		if !staleIsolatedDB(name, now) {
+			continue
+		}
+		// Without FORCE, a database someone connected to meanwhile survives.
+		if _, err := admin.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()); err != nil {
+			fmt.Fprintf(os.Stderr, "drop stale isolated test database %s: %v\n", name, err)
+		}
+	}
+}
 
 // IsolatedDB creates an empty database on the explicitly supplied test server
 // and applies the normal migration command, including its hooks and conditions.
@@ -57,7 +105,11 @@ func IsolatedDB(t *testing.T, dsn string) *pgxpool.Pool {
 func OpenIsolatedDB(admin *pgxpool.Pool) (*pgxpool.Pool, func() error, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), isolatedDBTimeout)
 	defer cancel()
-	name := "multica_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	// A panic or -timeout kill skips drop; the creation time in the name
+	// lets a later run remove what such a run left behind.
+	now := time.Now()
+	sweepStaleIsolatedDBs(ctx, admin, now)
+	name := fmt.Sprintf("multica_test_%d_%s", now.Unix(), strings.ReplaceAll(uuid.NewString(), "-", ""))
 	ident := pgx.Identifier{name}.Sanitize()
 	dsn, err := isolatedDatabaseDSN(admin.Config().ConnString(), name)
 	if err != nil {
@@ -149,6 +201,6 @@ func isolatedDatabaseDSN(dsn, name string) (string, error) {
 		return u.String(), nil
 	}
 	// In keyword/value DSNs the last database setting wins. name contains
-	// only the generated prefix and hex digits, so needs no value escaping.
+	// only the generated prefix, digits and hex digits, so needs no value escaping.
 	return dsn + " dbname=" + name, nil
 }
