@@ -140,6 +140,8 @@ import {
   type WorkbenchAssistantResult,
 } from "./model";
 import { useKnowledgeBaseChanges, useProjectKnowledgeBase } from "./use-knowledge-base";
+import { researchDeliverableDocs } from "./deliverable-model";
+import { ResearchDeliverablePanel } from "./research-deliverable";
 
 type CanvasView = "cards" | "graph";
 type ChangeFilter = ResearchChangeFilter;
@@ -317,7 +319,7 @@ export function ResearchWorkbench({
 
   const [activeDomain, setActiveDomain] = useState<ResearchDomainKey | "all">("all");
   const [focusMaterialId, setFocusMaterialId] = useState<string | null>(null);
-  const [canvasMode, setCanvasMode] = useState<"research" | "output">("research");
+  const [canvasMode, setCanvasMode] = useState<"research" | "output" | "deliverable">("research");
   const [view, setView] = useState<CanvasView>("cards");
   const [diffEnabled, setDiffEnabled] = useState(false);
   const [filter, setFilter] = useState<ChangeFilter>("all");
@@ -772,6 +774,13 @@ export function ResearchWorkbench({
     setFilter("all");
   };
 
+  const selectDeliverable = () => {
+    setCanvasMode("deliverable");
+    setFocusMaterialId(null);
+    setFilter("all");
+    setSelectedEntryId(null);
+  };
+
   const selectMaterial = (material: KnowledgeBaseMaterial) => {
     setFocusMaterialId(material.materialId);
     setActiveDomain("all");
@@ -907,6 +916,8 @@ export function ResearchWorkbench({
             onSelectMaterial={selectMaterial}
             onSelectConflicts={selectConflicts}
             onSelectOutput={selectOutput}
+            onSelectDeliverable={selectDeliverable}
+            deliverableCount={catalog ? researchDeliverableDocs(catalog).length : 0}
             onMaterialFilter={setMaterialFilter}
             onToggleMaterialSelection={toggleMaterialSelected}
             onSelectMaterials={selectMaterials}
@@ -946,7 +957,16 @@ export function ResearchWorkbench({
             }
           />
 
-          {canvasMode === "output" ? (
+          {canvasMode === "deliverable" ? (
+            <div className="grid min-w-0 gap-3">
+              <div className="flex flex-wrap items-center justify-end gap-1.5">{topActions}</div>
+              <ResearchDeliverablePanel
+                project={project}
+                catalog={catalog!}
+                refreshKnowledgeBase={knowledgeBase.refresh}
+              />
+            </div>
+          ) : canvasMode === "output" ? (
             <div className="grid min-w-0 gap-3">
               <div className="flex flex-wrap items-center justify-end gap-1.5">{topActions}</div>
               <OutputZone
@@ -1074,6 +1094,8 @@ function NavTree({
   onSelectMaterial,
   onSelectConflicts,
   onSelectOutput,
+  onSelectDeliverable,
+  deliverableCount,
   onMaterialFilter,
   onToggleMaterialSelection,
   onSelectMaterials,
@@ -1088,7 +1110,7 @@ function NavTree({
   activeDomain: ResearchDomainKey | "all";
   activeFilter: ChangeFilter;
   focusMaterialId: string | null;
-  canvasMode: "research" | "output";
+  canvasMode: "research" | "output" | "deliverable";
   navQuery: string;
   materialFilter: MaterialFilter;
   selectedMaterialIds: readonly string[];
@@ -1097,6 +1119,8 @@ function NavTree({
   onSelectMaterial: (material: KnowledgeBaseMaterial) => void;
   onSelectConflicts: () => void;
   onSelectOutput: () => void;
+  onSelectDeliverable: () => void;
+  deliverableCount: number;
   onMaterialFilter: (filter: MaterialFilter) => void;
   onToggleMaterialSelection: (materialId: string, selected: boolean) => void;
   onSelectMaterials: (materialIds: readonly string[], selected: boolean) => void;
@@ -1374,6 +1398,19 @@ function NavTree({
               <GitBranch className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.zoneLabels.output}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{candidateCount}</Badge>
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              data-domain="deliverable"
+              aria-pressed={canvasMode === "deliverable"}
+              onClick={onSelectDeliverable}
+              className={cn(navRowClass, canvasMode === "deliverable" && navRowActive)}
+            >
+              <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.deliverable.navTitle}</span>
+              <Badge variant="outline" className="shrink-0 tabular-nums">{deliverableCount}</Badge>
             </button>
           </li>
         </ul>

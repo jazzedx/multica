@@ -43,6 +43,19 @@ export interface KnowledgeDocSummary {
   folderId: string | null;
 }
 
+/** One `03 阶段文档` entry parsed from the project knowledge-base catalog. */
+export interface ResearchStageDoc {
+  docId: string | null;
+  docTitle: string;
+  revision: number | null;
+  category: string;
+  project: string;
+  relatedRequirements: readonly string[];
+  versionNote: string;
+  sourceKnowledgeIds: readonly string[];
+  issues: readonly string[];
+}
+
 export interface KnowledgeBaseTree {
   rootFolder: KnowledgeFolderRef;
   projectFolder: KnowledgeFolderRef;
@@ -165,6 +178,8 @@ export interface ProjectKnowledgeBase {
   knowledge: readonly KnowledgeBaseCategory[];
   /** Dual-sign archive docs in `04 复盘归档` (business + engineering). */
   archiveDocs: readonly KnowledgeDocSummary[];
+  /** Parsed docs under `03 阶段文档`, including research-owned outputs. */
+  stageDocs: readonly ResearchStageDoc[];
   validationIssues: readonly KnowledgeBaseCatalogIssue[];
 }
 
@@ -364,6 +379,26 @@ function parseIssue(value: unknown): KnowledgeBaseCatalogIssue | null {
 }
 
 /** Normalizes one knowledge-base API response. Returns null for a non-object body. */
+function parseStageDoc(value: unknown): ResearchStageDoc | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const docTitle = asString(record.doc_title);
+  const docId = typeof record.doc_id === "string" && record.doc_id ? record.doc_id : null;
+  if (!docTitle && !docId) return null;
+  const revision = record.revision;
+  return {
+    docId,
+    docTitle,
+    revision: typeof revision === "number" && Number.isFinite(revision) ? revision : null,
+    category: asString(record.category),
+    project: asString(record.project),
+    relatedRequirements: asStringArray(record.related_requirements),
+    versionNote: asString(record.version_note),
+    sourceKnowledgeIds: asStringArray(record.source_knowledge_ids),
+    issues: asStringArray(record.issues),
+  };
+}
+
 export function parseKnowledgeBase(raw: unknown): ProjectKnowledgeBase | null {
   const record = asRecord(raw);
   if (!record) return null;
@@ -405,6 +440,11 @@ export function parseKnowledgeBase(raw: unknown): ProjectKnowledgeBase | null {
     materials,
     knowledge,
     archiveDocs: parseDocSummaries(record.archive_docs),
+    stageDocs: Array.isArray(record.stage_docs)
+      ? record.stage_docs
+          .map(parseStageDoc)
+          .filter((entry): entry is ResearchStageDoc => entry !== null)
+      : [],
     validationIssues,
   };
 }

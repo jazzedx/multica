@@ -164,7 +164,7 @@ function stageDocRelevant(doc: DocsStageDoc, wanted: Set<string>): boolean {
   return false;
 }
 
-const BASELINE_STAGE_CATEGORIES = ["PRD", "UED", "契约与决策", "4A 架构"] as const;
+const BASELINE_STAGE_CATEGORIES = ["PRD", "UED", "契约与决策", "4A 架构", "调研成稿", "会议纪要"] as const;
 
 function sourceFromKnowledge(
   entry: DocsKnowledgeEntry,

@@ -1339,3 +1339,45 @@ Seams in upstream files:
 | `server/internal/daemon/daemon.go` | one line in the launch-site `contextReceiptInput` literal: `EnvReused: envReused` | **Medium.** Launch-point single-field pass-through of an existing local; re-apply on merges touching the receipt input assembly. |
 | `server/internal/handler/issue_context.go` | new handler file (thin adapter: auth via `loadIssueForUser`, existing queries, calls `runfast` for DTO/truncation/budget) | Low. Own file, no upstream counterpart. |
 | `server/cmd/multica/cmd_issue_context.go` | new CLI command file with its own `init()` registration on `issueCmd` | Low. Own file; `cmd_issue.go` untouched. |
+
+### MULT-108 调研工作台：调研成稿与会议总结生成（归属调研工作台）
+
+XHB 明确调研成稿 / 会议纪要与会议总结归调研工作台，文档工作台只引用不生产。
+调研工作台新增「调研成稿 / 会议总结」视图（`cockpit/research` 内，不新增主导航层级或路由）：
+提供 `调研成稿 / 调研报告` 与 `会议纪要 / 会议总结` 两类模板，参数确认（素材/受众/用途/是否对外/篇幅/
+关联需求）→ 大纲 → 正文 → 人工修订/定稿；输出写入项目知识库 `03 阶段文档`（`03 阶段文档` 分类新增
+`调研成稿`、`会议纪要`），元信息头记录文档类型、关联素材 `MAT-*`、素材来源版本 `MAT-xxx@rev`、关联需求、
+来源知识条目、受众/用途/可见范围、文档状态（AI 草稿 / 待审 / 已定稿）与生成方式；人工修订与状态变更
+走现有 doc API，保留 revision 与版本历史，无新增表或存储。
+
+助手复用 `POST /api/workbench/assistant` 项目级调用（新增 `stageId=research.report|research.meeting`
+固定提示词，只使用项目知识库与给定依据，不编造、缺失标待确认/待补充）；助手不可用时展示明确不可用态
+并回退本地确定性草稿。定稿前自检标注缺失来源、未知引用、未确认知识与对外版内部敏感信息。
+成稿中的 `待确认` 项与 `建议补充业务规则/术语/流程…` 行生成写回建议，必须人在调研工作台逐条确认后
+才通过 `POST /api/workbench/knowledge-entries` 以 `待确认` 状态写回 `02 业务知识`/`OQ-`，不覆盖已确认
+/已废弃条目，不自动设置 `已确认`。
+
+文档工作台边界：不新增调研成稿 / 会议纪要 / 会议总结模板或生成入口（既有 9 个模板与边界回归通过）；
+但文档工作台把研究成稿/会议纪要作为 `03 阶段文档` 引用来源展示（方案汇报/业务沟通/阶段汇报等模板
+上下文纳入这两类，分析包背景按需求关联纳入），来源引用显示 `docId@revision` 且可点击打开阶段文档。
+
+- 前端（均在现有定制包 `packages/custom-requirements/cockpit/` 内）：新增
+  `research/deliverable-model.ts`（模板/参数/上下文装配/元信息头与状态/本地草稿/自检/助手消息/
+  写回建议与冲突保护）、`research/research-deliverable.tsx`（成稿/会议总结面板）、
+  `research/deliverable-model.test.ts`、`research/research-deliverable.test.tsx`；修改
+  `research/model.ts`（解析 `stage_docs` 为 `stageDocs`）、`research/api.ts`
+  （`askResearchDeliverableAssistant`）、`research/copy.ts`、`research/index.ts`、
+  `research/research-workbench.tsx`（左栏新增成稿入口并挂载面板）；`docs/workshop-model.ts` 与
+  `docs/architecture-model.ts` 将 `调研成稿`/`会议纪要` 纳入引用来源阶段文档分类；`docs/workshop.tsx`、
+  `docs/architecture-baseline.tsx` 的来源阶段文档 `docId@revision` 可点击打开对应阶段文档；
+  `docs/copy.ts`、`docs/docs-workbench.test.tsx`、`docs/analysis-model.test.ts`。
+- 服务端：修改 `server/internal/custom/knowledgebase/conventions.go`（`StageCategories` 新增
+  `调研成稿`/`会议纪要`）与 `server/internal/custom/workbench/workshop.go`（新增
+  `research.report`/`research.meeting` 固定提示词并接入 `projectSystemPromptForStage`）；
+  新增 `server/internal/custom/knowledgebase/research_category_test.go`，更新
+  `server/internal/custom/workbench/workshop_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/knowledgebase/conventions.go` | `StageCategories` 新增 `StageCategoryResearchReport = "调研成稿"` / `StageCategoryMeetingNotes = "会议纪要"` | Low. Own custom package; existing categories and parsing unchanged. |
+| `server/internal/custom/workbench/workshop.go` | 新增 `ResearchReportStageID` / `ResearchMeetingStageID` 固定系统提示词与 stage dispatch；4A 架构提示词补充保留人工编辑说明 | Low. Own custom package; existing docs prompts/JSON shape unchanged. |

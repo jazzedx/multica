@@ -118,7 +118,15 @@ function sourceKindLabel(kind: ArchitectureSource["kind"]): string {
   }
 }
 
-function SourceGroup({ label, sources }: { label: string; sources: readonly ArchitectureSource[] }) {
+function SourceGroup({
+  label,
+  sources,
+  onOpenDoc,
+}: {
+  label: string;
+  sources: readonly ArchitectureSource[];
+  onOpenDoc?: (docId: string) => void;
+}) {
   if (sources.length === 0) return null;
   return (
     <div className="grid gap-1">
@@ -134,7 +142,18 @@ function SourceGroup({ label, sources }: { label: string; sources: readonly Arch
               source.confirmed ? "bg-background" : "border-primary/30 bg-primary/5",
             )}
           >
-            <span className="font-mono text-muted-foreground">{source.ref}</span>
+            {source.kind === "stage_doc" && source.docId && onOpenDoc ? (
+              <button
+                type="button"
+                data-architecture-source-open={source.docId}
+                onClick={() => onOpenDoc(source.docId!)}
+                className={cn("rounded-sm font-mono text-primary hover:underline", focusRing())}
+              >
+                {source.ref}
+              </button>
+            ) : (
+              <span className="font-mono text-muted-foreground">{source.ref}</span>
+            )}
             <span className="min-w-0 flex-1 break-words text-label">{source.title}</span>
             <Badge variant={source.confirmed ? "outline" : "secondary"}>
               {source.confirmed
@@ -148,7 +167,13 @@ function SourceGroup({ label, sources }: { label: string; sources: readonly Arch
   );
 }
 
-function ContextSources({ context }: { context: ArchitectureContext }) {
+function ContextSources({
+  context,
+  onOpenStageDoc,
+}: {
+  context: ArchitectureContext;
+  onOpenStageDoc?: (docId: string) => void;
+}) {
   const total =
     context.knowledge.length +
     context.openQuestions.length +
@@ -168,7 +193,7 @@ function ContextSources({ context }: { context: ArchitectureContext }) {
           <SourceGroup label={sourceKindLabel("knowledge")} sources={context.knowledge} />
           <SourceGroup label={sourceKindLabel("open_question")} sources={context.openQuestions} />
           <SourceGroup label={sourceKindLabel("requirement")} sources={context.requirements} />
-          <SourceGroup label={sourceKindLabel("stage_doc")} sources={context.stageDocs} />
+          <SourceGroup label={sourceKindLabel("stage_doc")} sources={context.stageDocs} onOpenDoc={onOpenStageDoc} />
           <SourceGroup label={sourceKindLabel("material")} sources={context.materials} />
         </>
       )}
@@ -558,7 +583,7 @@ export function ArchitectureBaselinePanel({
               </div>
             )}
           </fieldset>
-          <ContextSources context={context} />
+          <ContextSources context={context} onOpenStageDoc={onOpenStageDoc} />
           {error ? <ErrorLine>{error}</ErrorLine> : null}
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" size="sm" disabled={busy !== null}>
@@ -598,7 +623,7 @@ export function ArchitectureBaselinePanel({
               className="font-mono text-caption"
             />
           </Field>
-          <ContextSources context={context} />
+          <ContextSources context={context} onOpenStageDoc={onOpenStageDoc} />
           {error ? <ErrorLine>{error}</ErrorLine> : null}
           <div className="flex flex-wrap items-center gap-2">
             <Button

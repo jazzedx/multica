@@ -18,6 +18,24 @@ func TestProjectSystemPromptForStage(t *testing.T) {
 	if got := projectSystemPromptForStage("docs.spec"); got != projectSystemPrompt {
 		t.Fatalf("other project stages should keep the research prompt")
 	}
+	report := projectSystemPromptForStage(ResearchReportStageID)
+	if report != researchReportSystemPrompt {
+		t.Fatalf("research.report should select the research report prompt")
+	}
+	for _, want := range []string{"调研成稿", "MAT-", "待确认", "待补充", "不得编造", "建议补充的业务知识", "JSON"} {
+		if !strings.Contains(report, want) {
+			t.Fatalf("research report prompt missing %q", want)
+		}
+	}
+	meeting := projectSystemPromptForStage(ResearchMeetingStageID)
+	if meeting != researchMeetingSystemPrompt {
+		t.Fatalf("research.meeting should select the research meeting prompt")
+	}
+	for _, want := range []string{"会议纪要", "议题", "结论与决议", "待办与责任人", "待确认问题", "会议总结", "MAT-", "待确认", "不得编造"} {
+		if !strings.Contains(meeting, want) {
+			t.Fatalf("research meeting prompt missing %q", want)
+		}
+	}
 	arch := projectSystemPromptForStage(ArchitectureStageID)
 	if arch != architectureSystemPrompt {
 		t.Fatalf("docs.architecture should select the 4A architecture prompt")

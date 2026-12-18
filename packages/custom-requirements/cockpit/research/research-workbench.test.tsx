@@ -2749,3 +2749,15 @@ describe("ResearchWorkbench topbar delivery, extraction badges and material mult
     expect(checkboxFor("MAT-001").getAttribute("aria-checked")).toBe("false");
   });
 });
+
+describe("MULT-108 research deliverable entry", () => {
+  it("opens the 调研成稿 / 会议总结 workspace from the left rail without a new nav level", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    const entry = document.querySelector('[data-domain="deliverable"]') as HTMLElement;
+    expect(entry).toBeTruthy();
+    expect(entry.textContent).toContain(RESEARCH_COPY.deliverable.navTitle);
+    fireEvent.click(entry);
+    expect(await screen.findByRole("region", { name: RESEARCH_COPY.deliverable.title })).toBeTruthy();
+  });
+});
