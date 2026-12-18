@@ -1,4 +1,15 @@
 {
+  "setup": {
+    "title": "選擇執行任務的電腦",
+    "description": "以下共享智能體將在你的電腦上執行。系統會自動建立缺少的個人智能體。",
+    "empty": "請在自己的電腦上啟動 Multica CLI，登入目前的工作區後重試。",
+    "offline": "離線，等待上線",
+    "remember": "在此裝置為這個小隊記住預設電腦",
+    "cancel": "取消",
+    "confirm": "確認並分派",
+    "changed": "小隊成員已變更，請重新分派。",
+    "restore": "現有的綁定將更新，排隊中的任務也會移到這台電腦。"
+  },
   "personal_runtime": "共享定義 · 在發起人的電腦上執行",
   "page": {
     "template_button": "從範本建立",

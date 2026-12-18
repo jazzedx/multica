@@ -1,5 +1,6 @@
 "use client";
 
+import { useSquadSetup } from "../squads/use-squad-setup";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -119,6 +120,7 @@ export function RunConfirmModal({
   const { report: reportBatch } = useBatchResultToast();
 
   const wsId = useWorkspaceId();
+  const squadSetup = useSquadSetup(wsId);
   // Built-ins resolve through i18n, custom statuses through the catalog, so the
   // promotion headline reads the same way the picker the user just used does.
   const statusLabel = useStatusLabel(wsId);
@@ -149,6 +151,11 @@ export function RunConfirmModal({
     setPendingAction(suppressRun ? "suppress" : "go");
     const payload = applyTo(suppressRun ? { suppress_run: true } : {});
     try {
+      if (!suppressRun && d.assigneeType === "squad" && d.assigneeId &&
+        !(await squadSetup.prepare(d.assigneeId))) {
+        setPendingAction(null);
+        return;
+      }
       // Completion is silent, exactly as before: the assignee and any run show
       // up through the issue's normal assignee / run-status updates, so there is
       // no result toast to add here. Whether a run started is the server's
@@ -239,6 +246,7 @@ export function RunConfirmModal({
           send-shortcut keycaps against the 352px the default leaves, so the
           dialog's overflow-auto showed a horizontal scrollbar. */}
       <DialogContent className="sm:max-w-lg" onKeyDown={onDialogKeyDown}>
+        {squadSetup.dialog}
         <DialogHeader>
           <DialogTitle>
             {isPromote

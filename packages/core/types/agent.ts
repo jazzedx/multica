@@ -835,6 +835,7 @@ export interface AgentSkillSummary {
 }
 
 export interface CreateAgentRequest {
+  definition_squad_id?: string;
   definition_source_id?: string;
   name: string;
   description?: string;
@@ -936,6 +937,7 @@ export interface AgentBuilderRuntimeSwitch {
 }
 
 export interface UpdateAgentRequest {
+  definition_squad_id?: string;
   share_definition?: boolean;
   name?: string;
   description?: string;

@@ -1,5 +1,6 @@
 "use client";
 
+import { useSquadSetup } from "../squads/use-squad-setup";
 import { issueStatusCategory } from "@multica/core/issues";
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -297,6 +298,7 @@ export function ManualCreatePanel({
   // Fetch parent issue details for the chip (status/identifier/title).
   // List cache usually has it already, so this resolves synchronously.
   const wsId = useWorkspaceId();
+  const squadSetup = useSquadSetup(wsId);
   const queryClient = useQueryClient();
   const { categoryOf: draftStatusCategory, colorOf, iconOf } = useIssueStatuses(wsId);
   const { data: workspaceProperties = [] } = useQuery(propertyListOptions(wsId));
@@ -527,6 +529,8 @@ export function ManualCreatePanel({
       const activeAttachmentIds = draftAttachments
         .filter((a) => contentReferencesAttachment(description ?? "", a))
         .map((a) => a.id);
+      if (assigneeType === "squad" && assigneeId && status !== "backlog" &&
+        !(await squadSetup.prepare(assigneeId))) return false;
       let issue: Issue;
       if (anchorCommentId && sourcePreview) {
         issue = await createCommentSubIssueMutation.mutateAsync({
@@ -961,6 +965,7 @@ export function ManualCreatePanel({
 
   return (
     <>
+            {squadSetup.dialog}
             <DialogTitle className="sr-only">{t(($) => $.create_issue.sr_manual)}</DialogTitle>
 
             {/* Header */}

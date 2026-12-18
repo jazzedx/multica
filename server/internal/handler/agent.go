@@ -1547,6 +1547,7 @@ func (h *Handler) redactAgentMutationResponse(r *http.Request, agent db.Agent, a
 }
 
 type CreateAgentRequest struct {
+	DefinitionSquadID    string                     `json:"definition_squad_id"`
 	DefinitionSourceID   string                     `json:"definition_source_id"`
 	Name                 string                     `json:"name"`
 	Description          string                     `json:"description"`
@@ -1882,6 +1883,19 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	// Serialize creation across tabs and machines for one member, even if
+	// two requests selected different runtimes for the same definition.
+	if req.DefinitionSquadID != "" && req.DefinitionSourceID == "" {
+		writeError(w, http.StatusBadRequest, "a squad binding needs a definition")
+		return
+	}
+	if req.DefinitionSourceID != "" {
+		locked, err := qtx.GetMemberForUpdate(r.Context(), member.ID)
+		if err != nil || locked.UserID != parseUUID(ownerID) || locked.WorkspaceID != wsUUID || locked.Role == "guest" {
+			writeError(w, http.StatusForbidden, "shared definition unavailable")
+			return
+		}
+	}
 	runtime, err = qtx.LockAgentRuntimeForAccessChange(r.Context(), runtimeUUID)
 	if err != nil || runtime.WorkspaceID != wsUUID {
 		writeError(w, http.StatusBadRequest, "invalid runtime_id")
@@ -1906,6 +1920,27 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "shared definition is unavailable")
 			return
 		}
+		if req.DefinitionSquadID != "" {
+			squadID, ok := parseUUIDOrBadRequest(w, req.DefinitionSquadID, "definition_squad_id")
+			if !ok {
+				return
+			}
+			user := parseUUID(ownerID)
+			if runtime.OwnerID != user || !h.requestIsUser(r, user) || !h.canBindSquadDefinition(r.Context(), squadID, wsUUID, sourceID, user) {
+				writeError(w, http.StatusForbidden, "choose your own computer for an accessible squad definition")
+				return
+			}
+		}
+		copies, err := qtx.ListSquadPersonalExecutors(r.Context(), db.ListSquadPersonalExecutorsParams{WorkspaceID: wsUUID, OwnerID: parseUUID(ownerID), SourceID: sourceID})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to check personal bindings")
+			return
+		}
+		if len(copies) > 0 {
+			writeError(w, http.StatusConflict, "a personal agent already exists for this definition")
+			return
+		}
+
 	}
 	created, err := qtx.CreateAgent(r.Context(), db.CreateAgentParams{
 		DefinitionSourceID:       sourceID,
@@ -2003,6 +2038,7 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 }
 
 type UpdateAgentRequest struct {
+	DefinitionSquadID    string                      `json:"definition_squad_id"`
 	ShareDefinition      *bool                       `json:"share_definition"`
 	Name                 *string                     `json:"name"`
 	Description          *string                     `json:"description"`
@@ -2262,6 +2298,11 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	rawFields, err := decodeJSONBodyWithRawFields(r.Body, &req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	if req.DefinitionSquadID != "" && (req.RuntimeID == nil || len(rawFields) != 2 || isMachineCredentialActor(r) || !h.requestIsUser(r, existing.OwnerID)) {
+		writeError(w, http.StatusForbidden, "only the owner may restore a squad binding")
 		return
 	}
 
@@ -2829,6 +2870,25 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to lock agent")
 			return
+		}
+		if req.DefinitionSquadID != "" {
+			squadID, ok := parseUUIDOrBadRequest(w, req.DefinitionSquadID, "definition_squad_id")
+			if !ok {
+				return
+			}
+			source, allowed := h.sharedDefinition(r.Context(), locked)
+			if !allowed || locked.ArchivedAt.Valid || locked.OwnerID != member.UserID || runtime.OwnerID != locked.OwnerID ||
+				!h.canUseSquadDefinition(r.Context(), source, locked.OwnerID) || !h.canBindSquadDefinition(r.Context(), squadID, locked.WorkspaceID, source.ID, locked.OwnerID) {
+				writeError(w, http.StatusForbidden, "shared definition unavailable")
+				return
+			}
+			if locked.RuntimeID.Valid {
+				old, err := updateQueries.GetAgentRuntimeForWorkspace(r.Context(), db.GetAgentRuntimeForWorkspaceParams{ID: locked.RuntimeID, WorkspaceID: locked.WorkspaceID})
+				if err != nil || old.OwnerID == locked.OwnerID {
+					writeError(w, http.StatusConflict, "the personal binding changed, please try again")
+					return
+				}
+			}
 		}
 		if locked.RuntimeID != runtime.ID {
 			reassignment, err := updateQueries.ReassignPendingAgentTasksToRuntime(r.Context(), db.ReassignPendingAgentTasksToRuntimeParams{

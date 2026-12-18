@@ -6986,6 +6986,24 @@ export class ApiClient {
     await this.fetch(`/api/squads/${id}`, { method: "DELETE" });
   }
 
+  async getSquadPersonalSetup(squadId: string) {
+    const endpoint = "/api/squads/:id/personal-setup";
+    const raw = await this.fetch<unknown>(`/api/squads/${squadId}/personal-setup`);
+    const schema = z.object({
+      user_id: z.string().min(1),
+      workspace_id: z.string().min(1),
+      missing: z.array(z.object({
+        id: z.string().min(1),
+        name: z.string(),
+        existing_id: z.string().min(1).optional(),
+      })),
+    });
+    // An empty fallback would incorrectly let dispatch proceed.
+    const result = parseWithFallback<z.infer<typeof schema> | null>(raw, schema, null, { endpoint });
+    if (!result) throw new Error("Malformed squad setup response");
+    return result;
+  }
+
   async listSquadMembers(squadId: string): Promise<SquadMember[]> {
     return this.fetch(`/api/squads/${squadId}/members`);
   }

@@ -1,0 +1,97 @@
+package handler
+
+import (
+	"net/http/httptest"
+	"testing"
+
+	"github.com/multica-ai/multica/server/internal/testutil"
+)
+
+func TestSquadPersonalSetup(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	h := testHandler
+	authorRT, author, member := runtimeVisibilityFixture(t)
+	own := dbfx.Runtime(t, "my computer", testutil.Cols{"owner_id": member, "status": "offline"})
+	laptop := dbfx.Runtime(t, "my laptop", testutil.Cols{"owner_id": member})
+	foreign := dbfx.Runtime(t, "public computer", testutil.Cols{"owner_id": author, "visibility": "public"})
+	leader := createHandlerTestAgent(t, "setup leader", nil)
+	squad := createSquadAs(t, member, "setup squad", leader)
+	source := dbfx.Agent(t, "shared worker", authorRT, testutil.Cols{"owner_id": author, "permission_mode": "public_to", "visibility": "workspace", "share_definition": true})
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": source, "target_type": "workspace", "target_id": testWorkspaceID})
+	setup := func(user string, status int) []squadSetupItem {
+		t.Helper()
+		var result struct {
+			Missing []squadSetupItem `json:"missing"`
+		}
+		req := squadScopeReq(user, "GET", "/api/squads/"+squad.ID+"/personal-setup", nil, map[string]string{"id": squad.ID})
+		resp := testutil.Call(t, h.SquadPersonalSetup, req).Want(status)
+		if status == 200 {
+			resp.JSON(&result)
+			if result.Missing == nil {
+				t.Fatal("no setup response")
+			}
+		}
+		return result.Missing
+	}
+	if len(setup(member, 200)) != 0 {
+		t.Fatal("no definition should require setup")
+	}
+	create := func(rt, name string) int {
+		req := newRequestAs(member, "POST", "/api/agents", map[string]string{"name": name, "runtime_id": rt, "permission_mode": "private", "definition_source_id": source, "definition_squad_id": squad.ID})
+		w := httptest.NewRecorder()
+		h.CreateAgent(w, req)
+		return w.Code
+	}
+	if status := create(own, "not in squad"); status != 403 {
+		t.Fatalf("non-member definition: %d", status)
+	}
+	dbfx.SquadMember(t, squad.ID, "agent", source, testutil.Cols{"use_personal_runtime": true})
+	if items := setup(member, 200); len(items) != 1 || items[0].ID != source || items[0].ExistingID != "" {
+		t.Fatalf("first setup: %+v", items)
+	}
+	if len(setup(author, 200)) != 0 {
+		t.Fatal("the definition owner already has a computer")
+	}
+	if status := create(foreign, "borrowed"); status != 403 {
+		t.Fatalf("another person's public computer accepted: %d", status)
+	}
+	dbfx.Exec(t, "UPDATE agent SET share_definition=false WHERE id=$1", source)
+	setup(member, 403)
+	if status := create(own, "revoked"); status != 403 {
+		t.Fatalf("revoked definition accepted: %d", status)
+	}
+	dbfx.Exec(t, "UPDATE agent SET share_definition=true WHERE id=$1", source)
+	dbfx.Cleanup(t, "DELETE FROM agent WHERE definition_source_id=$1 AND owner_id=$2", source, member)
+	results := make(chan int, 2)
+	go func() { results <- create(own, "new worker") }()
+	go func() { results <- create(laptop, "second tab") }()
+	a, b := <-results, <-results
+	if !(a == 201 && b == 409 || b == 201 && a == 409) {
+		t.Fatalf("concurrent bindings: %d %d", a, b)
+	}
+	var copyID string
+	if err := testPool.QueryRow(t.Context(), "SELECT id FROM agent WHERE owner_id=$1 AND definition_source_id=$2 AND permission_mode='private'", member, source).Scan(&copyID); err != nil {
+		t.Fatal(err)
+	}
+	dbfx.Exec(t, "UPDATE agent SET runtime_id=$1 WHERE id=$2", own, copyID)
+	if len(setup(member, 200)) != 0 {
+		t.Fatal("offline binding must wait, not create another copy")
+	}
+	restore := func(rt string, status int) {
+		t.Helper()
+		req := withURLParam(newRequestAs(member, "PATCH", "/api/agents/"+copyID, map[string]string{"runtime_id": rt, "definition_squad_id": squad.ID}), "id", copyID)
+		testutil.Call(t, h.UpdateAgent, req).Want(status)
+	}
+	restore(laptop, 409)
+	dbfx.Exec(t, "UPDATE agent SET runtime_id=NULL WHERE id=$1", copyID)
+	if items := setup(member, 200); len(items) != 1 || items[0].ExistingID != copyID {
+		t.Fatalf("expected existing agent: %+v", items)
+	}
+	restore(foreign, 403)
+	restore(laptop, 200)
+	if len(setup(member, 200)) != 0 {
+		t.Fatal("binding was not repaired")
+	}
+}

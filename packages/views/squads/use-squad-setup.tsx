@@ -1,0 +1,153 @@
+"use client";
+
+import { useLayoutEffect, useRef, useState } from "react";
+import { api } from "@multica/core/api";
+import { useAuthStore } from "@multica/core/auth";
+import { useSquadComputerStore } from "@multica/core/issues/stores/squad-computer-store";
+import { isRuntimeUsableForUser, runtimeDisplayLabel } from "@multica/core/runtimes";
+import type { AgentRuntime } from "@multica/core/types";
+import { Button } from "@multica/ui/components/ui/button";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
+import { useT } from "../i18n";
+
+type Setup = Awaited<ReturnType<typeof api.getSquadPersonalSetup>>;
+type Choice = { runtimeId: string; remember: boolean };
+type Prompt = {
+  items: Setup["missing"];
+  computers: AgentRuntime[];
+  finish: (choice: Choice | null) => void;
+};
+
+function ComputerDialog({ items, computers, finish }: Prompt) {
+  const { t } = useT("squads");
+  const [selected, select] = useState(computers.length === 1 ? computers[0]?.id : undefined);
+  const [remember, setRemember] = useState(true);
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) finish(null); }}>
+      <DialogContent className="sm:max-w-md" onKeyDown={(e) => e.stopPropagation()}>
+        <DialogHeader>
+          <DialogTitle>{t(($) => $.setup.title)}</DialogTitle>
+          <DialogDescription>{t(($) => $.setup.description)}</DialogDescription>
+        </DialogHeader>
+        <ul className="max-h-32 overflow-y-auto text-body">
+          {items.map((item) => <li key={item.id} className="wrap-anywhere">{item.name}</li>)}
+        </ul>
+        {items.some((item) => item.existing_id) && <p className="text-body">{t(($) => $.setup.restore)}</p>}
+        {computers.length === 0 ? (
+          <p className="text-body">{t(($) => $.setup.empty)}</p>
+        ) : (
+          <>
+            <div className="flex max-h-56 flex-col gap-2 overflow-y-auto">
+              {computers.map((rt) => (
+                <Button key={rt.id} type="button" variant={selected === rt.id ? "secondary" : "outline"}
+                  className="w-full justify-between" aria-pressed={selected === rt.id} onClick={() => select(rt.id)}>
+                  <span className="truncate">{runtimeDisplayLabel(rt)}</span>
+                  {rt.status !== "online" && <span className="text-caption">{t(($) => $.setup.offline)}</span>}
+                </Button>
+              ))}
+            </div>
+            <label className="flex items-center gap-2 text-body">
+              <Checkbox checked={remember} onCheckedChange={(v) => setRemember(v === true)} />
+              {t(($) => $.setup.remember)}
+            </label>
+          </>
+        )}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => finish(null)}>{t(($) => $.setup.cancel)}</Button>
+          <Button type="button" disabled={!selected} onClick={() => selected && finish({ runtimeId: selected, remember })}>
+            {t(($) => $.setup.confirm)}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// The calling composer keeps its normal single-flight guard and draft. Only
+// the caller submits the issue, and only after setup has been verified.
+export function useSquadSetup(wsId: string) {
+  const { t } = useT("squads");
+  const [prompt, setPrompt] = useState<Prompt | null>(null);
+  const pending = useRef<Prompt["finish"] | null>(null);
+  const active = useRef(false);
+  const generation = useRef(0);
+  useLayoutEffect(() => () => {
+    generation.current++;
+    pending.current?.(null);
+  }, [wsId]);
+
+  async function prepare(squadId: string): Promise<boolean> {
+    if (active.current) return false;
+    active.current = true;
+    const attempt = generation.current;
+    const user = useAuthStore.getState().user;
+    const current = () => generation.current === attempt && useAuthStore.getState().user?.id === user?.id;
+    try {
+      if (!user) return false;
+      const check = async () => {
+        const setup = await api.getSquadPersonalSetup(squadId);
+        if (!current() || setup.workspace_id !== wsId || setup.user_id !== user.id) return null;
+        return setup.missing;
+      };
+      const items = await check();
+      if (!items) return false;
+      if (!items.length) return true;
+      const ownComputers = async () =>
+        (await api.listRuntimes({ workspace_id: wsId, owner: "me" })).filter((rt) =>
+          rt.workspace_id === wsId && rt.owner_id === user.id && isRuntimeUsableForUser(rt, user.id),
+        );
+      const computers = await ownComputers();
+      if (!current()) return false;
+      const scope = [user.id, wsId, squadId].join(":");
+      const prefs = useSquadComputerStore.getState();
+      const saved = prefs.defaults[scope];
+      const reuse = saved && computers.some((rt) => rt.id === saved) && items.every((item) => !item.existing_id);
+      const choice = reuse
+        ? { runtimeId: saved, remember: true }
+        : await new Promise<Choice | null>((resolve) => {
+          const finish = (value: Choice | null) => {
+            if (pending.current !== finish) return;
+            pending.current = null;
+            if (current()) setPrompt(null);
+            resolve(value);
+          };
+          pending.current = finish;
+          setPrompt({ items, computers, finish });
+        });
+      if (!choice || !current()) return false;
+      // A different tab may have created the copy while the prompt was open.
+      // Never move an existing binding or silently accept a new roster item.
+      const fresh = reuse ? items : await check();
+      if (!fresh) return false;
+      if (fresh.some((item) => !items.some((prev) => prev.id === item.id && prev.existing_id === item.existing_id))) {
+        throw new Error(t(($) => $.setup.changed));
+      }
+      for (const item of fresh) {
+        if (!current()) return false;
+        if (item.existing_id) {
+          await api.updateAgent(item.existing_id, { runtime_id: choice.runtimeId, definition_squad_id: squadId });
+        } else {
+          await api.createAgent({
+            name: `${item.name} · ${user.name || user.id.slice(0, 8)}`,
+            permission_mode: "private",
+            definition_source_id: item.id,
+            definition_squad_id: squadId,
+            runtime_id: choice.runtimeId,
+          });
+        }
+      }
+      if (!current()) return false;
+      const remaining = await check();
+      if (!remaining) return false;
+      if (remaining.length) throw new Error(t(($) => $.setup.changed));
+      if (!reuse) prefs.remember(scope, choice.remember ? choice.runtimeId : null);
+      return true;
+    } finally {
+      active.current = false;
+    }
+  }
+
+  return { prepare, dialog: prompt && <ComputerDialog {...prompt} /> };
+}

@@ -3,9 +3,11 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/inbox"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
@@ -66,22 +68,30 @@ func (h *Handler) squadDefinitionRoute(ctx context.Context, issue db.Issue, agen
 	return squadID, user, nil
 }
 
+var errSquadBindingConflict = errors.New("conflicting personal bindings")
+
 // Offline is deliberately not a rejection: the normal queue waits for this
 // exact runtime. A shared runtime owned by another user is never a substitute.
-func (h *Handler) personalSquadAgent(ctx context.Context, source db.Agent, user pgtype.UUID) (db.Agent, bool) {
+func (h *Handler) personalSquadAgent(ctx context.Context, source db.Agent, user pgtype.UUID) (db.Agent, bool, error) {
 	worker := source
 	if source.OwnerID != user {
 		copies, err := h.Queries.ListSquadPersonalExecutors(ctx, db.ListSquadPersonalExecutorsParams{OwnerID: user, WorkspaceID: source.WorkspaceID, SourceID: source.ID})
-		if err != nil || len(copies) != 1 || copies[0].PermissionMode != "private" {
-			return db.Agent{}, false
+		if err != nil || len(copies) == 0 {
+			return db.Agent{}, false, err
+		}
+		if len(copies) != 1 || copies[0].PermissionMode != "private" {
+			return db.Agent{}, false, errSquadBindingConflict
 		}
 		worker = copies[0]
 	}
 	if !worker.RuntimeID.Valid {
-		return db.Agent{}, false
+		return worker, false, nil
 	}
 	runtime, err := h.Queries.GetAgentRuntimeForWorkspace(ctx, db.GetAgentRuntimeForWorkspaceParams{ID: worker.RuntimeID, WorkspaceID: source.WorkspaceID})
-	return worker, err == nil && runtime.OwnerID == user
+	if errors.Is(err, pgx.ErrNoRows) {
+		return worker, false, nil
+	}
+	return worker, err == nil && runtime.OwnerID == user, err
 }
 
 func (h *Handler) squadDefinitionClaimAllowed(ctx context.Context, task db.AgentTaskQueue, agent db.Agent, runtimeOwner pgtype.UUID) bool {
@@ -101,8 +111,8 @@ func (h *Handler) squadDefinitionClaimAllowed(ctx context.Context, task db.Agent
 	if err != nil || !shared {
 		return false
 	}
-	current, ok := h.personalSquadAgent(ctx, source, user)
-	return ok && current.ID == agent.ID && current.RuntimeID == task.RuntimeID
+	current, ok, err := h.personalSquadAgent(ctx, source, user)
+	return err == nil && ok && current.ID == agent.ID && current.RuntimeID == task.RuntimeID
 }
 
 type definitionSetup struct {

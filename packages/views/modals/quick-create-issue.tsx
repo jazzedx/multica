@@ -1,5 +1,6 @@
 "use client";
 
+import { useSquadSetup } from "../squads/use-squad-setup";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
@@ -147,6 +148,7 @@ export function AgentCreatePanel({
   const workspaceName = useCurrentWorkspace()?.name;
   const workspacePaths = useWorkspacePaths();
   const wsId = useWorkspaceId();
+  const squadSetup = useSquadSetup(wsId);
   const anchorCommentId = typeof data?.anchor_comment_id === "string" ? data.anchor_comment_id : null;
   const sourcePreview = data?.source_context_preview as SourceContextPreview | undefined;
   const sourceContextLoading = data?.source_context_loading === true;
@@ -525,6 +527,7 @@ export function AgentCreatePanel({
         .map((a) => a.id);
       setError(null);
       try {
+        if (actor.type === "squad" && !(await squadSetup.prepare(actor.id))) return false;
         if (anchorCommentId && sourcePreview) {
           await api.createCommentSubIssue(anchorCommentId, {
             mode: "agent",
@@ -751,6 +754,7 @@ export function AgentCreatePanel({
 
   return (
     <>
+        {squadSetup.dialog}
         <DialogTitle className="sr-only">{t(($) => $.create_issue.sr_agent)}</DialogTitle>
 
         {/* Header */}

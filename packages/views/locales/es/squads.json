@@ -1,4 +1,15 @@
 {
+  "setup": {
+    "title": "Elige tu ordenador",
+    "description": "Estos agentes compartidos usarán tu ordenador. Los agentes personales que falten se crearán automáticamente.",
+    "empty": "Inicia Multica CLI en tu ordenador, accede a este espacio de trabajo y vuelve a intentarlo.",
+    "offline": "En espera de conexión",
+    "remember": "Recordar este ordenador para este equipo en este dispositivo",
+    "cancel": "Cancelar",
+    "confirm": "Confirmar y asignar",
+    "changed": "El equipo ha cambiado. Inténtalo de nuevo.",
+    "restore": "Se actualizará la vinculación y se moverán las tareas pendientes a este ordenador."
+  },
   "personal_runtime": "Definición compartida · Equipo del solicitante",
   "page": {
     "template_button": "Start from a template",

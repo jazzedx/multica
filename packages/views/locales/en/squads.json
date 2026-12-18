@@ -1,4 +1,15 @@
 {
+  "setup": {
+    "title": "Choose your computer",
+    "description": "These shared agents will use your computer. Missing personal agents will be created automatically.",
+    "empty": "Start Multica CLI on your computer and sign in to this workspace, then try again.",
+    "offline": "Wait for reconnection",
+    "remember": "Use this computer by default for this squad on this device",
+    "cancel": "Cancel",
+    "confirm": "Confirm and assign",
+    "changed": "The squad changed. Please try again.",
+    "restore": "This updates the existing binding and moves queued work to this computer."
+  },
   "personal_runtime": "Shared definition · Requester’s computer",
   "page": {
     "template_button": "Start from a template",

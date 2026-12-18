@@ -201,6 +201,7 @@ vi.mock("@multica/core/api", () => ({
   api: {
     createCommentSubIssue: mockCreateCommentSubIssue,
     quickCreateIssue: mockQuickCreateIssue,
+    getSquadPersonalSetup: async () => ({ user_id: "user-1", workspace_id: "ws-test", missing: [] }),
     uploadFile: mockApiUploadFile,
   },
   ApiError,
@@ -262,8 +263,11 @@ vi.mock("@multica/core/issues/stores/create-mode-store", () => ({
 }));
 
 vi.mock("@multica/core/auth", () => ({
-  useAuthStore: (selector?: (state: { user: { id: string } }) => unknown) =>
-    (selector ? selector({ user: { id: "user-1" } }) : { user: { id: "user-1" } }),
+  useAuthStore: Object.assign(
+    (selector?: (state: { user: { id: string } }) => unknown) =>
+      (selector ? selector({ user: { id: "user-1" } }) : { user: { id: "user-1" } }),
+    { getState: () => ({ user: { id: "user-1" } }) },
+  ),
 }));
 
 // Use the REAL version-check helpers (not stubs): the fix hinges on how the

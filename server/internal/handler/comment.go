@@ -3665,7 +3665,11 @@ func (h *Handler) resolveMentionedAgentCommentTriggers(ctx context.Context, issu
 				blockTarget("agent", m.ID, ReasonInvocationNotAllowed)
 				continue
 			}
-			worker, ok := h.personalSquadAgent(ctx, agent, person)
+			worker, ok, err := h.personalSquadAgent(ctx, agent, person)
+			if err != nil {
+				blockTarget("agent", m.ID, ReasonInternalError)
+				continue
+			}
 			if !ok {
 				addTarget(commentMentionTarget{TargetType: "agent", TargetID: m.ID, Status: DispatchBlocked, ReasonCode: ReasonAgentRuntimeRequired, setup: &definitionSetup{person, agent}})
 				continue

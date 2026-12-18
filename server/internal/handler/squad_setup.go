@@ -1,0 +1,82 @@
+package handler
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/projectaccess"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+type squadSetupItem struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	ExistingID string `json:"existing_id,omitempty"`
+}
+
+func (h *Handler) canBindSquadDefinition(ctx context.Context, squadID, ws, source, user pgtype.UUID) bool {
+	squad, err := h.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: squadID, WorkspaceID: ws})
+	if err != nil || squad.ArchivedAt.Valid || squad.LeaderID == source {
+		return false
+	}
+	shared, err := h.Queries.HasSquadDefinition(ctx, db.HasSquadDefinitionParams{SquadID: squadID, WorkspaceID: ws, MemberID: source})
+	return err == nil && shared && h.canEnqueueSquadLeader(ctx, squad.LeaderID, "member", uuidToString(user), "", uuidToString(ws))
+}
+
+// SquadPersonalSetup is a read-only preflight. Never return another member's
+// personal agents or machines, even to a workspace administrator.
+func (h *Handler) SquadPersonalSetup(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	squad, workspaceID, ok := h.loadSquadInWorkspace(w, r)
+	if !ok {
+		return
+	}
+	member, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
+	if !ok {
+		return
+	}
+	user := member.UserID
+	if isMachineCredentialActor(r) || !h.requestIsUser(r, user) || projectaccess.IsGuestRole(member.Role) || squad.ArchivedAt.Valid ||
+		!h.canEnqueueSquadLeader(ctx, squad.LeaderID, "member", uuidToString(user), "", workspaceID) {
+		writeError(w, http.StatusForbidden, "squad unavailable")
+		return
+	}
+	roster, err := h.Queries.ListSquadMembers(ctx, squad.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to check squad members")
+		return
+	}
+	missing := []squadSetupItem{}
+	for _, slot := range roster {
+		if !slot.UsePersonalRuntime || slot.MemberType != "agent" {
+			continue
+		}
+		source, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: slot.MemberID, WorkspaceID: squad.WorkspaceID})
+		if err != nil || !h.canUseSquadDefinition(ctx, source, user) {
+			writeError(w, http.StatusForbidden, "shared definition unavailable")
+			return
+		}
+		item := squadSetupItem{ID: uuidToString(source.ID), Name: source.Name}
+		worker, bound, err := h.personalSquadAgent(ctx, source, user)
+		if errors.Is(err, errSquadBindingConflict) {
+			writeError(w, http.StatusConflict, "resolve conflicting personal bindings before assigning")
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to check personal bindings")
+			return
+		}
+		if bound {
+			continue
+		}
+		// Restoring an existing binding always requires an explicit choice.
+		if worker.ID.Valid {
+			item.ExistingID = uuidToString(worker.ID)
+		}
+		missing = append(missing, item)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"user_id": uuidToString(user), "workspace_id": workspaceID, "missing": missing})
+}
