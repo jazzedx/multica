@@ -525,6 +525,28 @@
     "issue": "Задача",
     "trigger": "Триггер",
     "enabled": "Включено",
+    "columns": {
+      "action": "Действия"
+    },
+    "groups": {
+      "relation": "Пробуждение",
+      "source_ends": "Источник и срок",
+      "runs": "Недавние запуски"
+    },
+    "state": {
+      "waiting": "Ожидает",
+      "running": "Выполняется",
+      "attention": "Требует внимания",
+      "paused": "На паузе",
+      "disabled": "Выключено",
+      "ended": "Завершено"
+    },
+    "switch_on": "Вкл",
+    "switch_off": "Выкл",
+    "saving": "Сохранение…",
+    "read_only_short": "Только чтение",
+    "last_run_failed": "Последний запуск не удался",
+    "last_run_failed_short": "Последний сбой",
     "all_triggers": "Все триггеры",
     "event": "Событие",
     "at": "Однократно",
@@ -563,6 +585,10 @@
       "system": "Система"
     },
     "runs_7d": "Запуски (7 дней)",
+    "runs_count_one": "{{count}} запуск",
+    "runs_count_few": "{{count}} запуска",
+    "runs_count_many": "{{count}} запусков",
+    "runs_count_other": "{{count}} запуска",
     "ends": "Заканчивается",
     "until_issue_ends": "Пока задача не завершится",
     "fires_once": "Срабатывает один раз",
