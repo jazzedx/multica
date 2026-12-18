@@ -328,6 +328,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Locate Go caches outside the runner home
+        run: |
+          echo "GOMODCACHE=$RUNNER_TEMP/go-mod" >> "$GITHUB_ENV"
+
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
@@ -341,7 +345,7 @@ jobs:
       - name: Restore Go module cache
         uses: actions/cache/restore@v6
         with:
-          path: ~/go/pkg/mod
+          path: ${{ runner.temp }}/go-mod
           key: go-mod-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/go.sum') }}
 
       - name: Setup pnpm
@@ -514,6 +518,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Locate Go caches outside the runner home
+        run: |
+          echo "GOMODCACHE=$RUNNER_TEMP/go-mod" >> "$GITHUB_ENV"
+          echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
 
       - name: Setup Go
         id: go
@@ -528,7 +539,7 @@ jobs:
       - name: Restore Go module cache
         uses: actions/cache@v6
         with:
-          path: ~/go/pkg/mod
+          path: ${{ runner.temp }}/go-mod
           key: go-mod-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/go.sum') }}
 
       # ImageOS is a runner environment variable, not a context value, so a
@@ -540,7 +551,7 @@ jobs:
       - name: Restore Go build cache
         uses: actions/cache/restore@v6
         with:
-          path: ~/.cache/go-build
+          path: ${{ runner.temp }}/go-build
           key: ${{ steps.gocache.outputs.prefix }}${{ github.sha }}
           restore-keys: ${{ steps.gocache.outputs.prefix }}
 
@@ -572,11 +583,13 @@ jobs:
         run: cd server && go run ./cmd/migrate up
 
       - name: Verify Go test wrapper
-        run: bash scripts/test-go.test.sh
+        run: |
+          bash scripts/test-go.test.sh
+          bash scripts/ci-test-go.test.sh
 
       - name: Test
         # pkg/agent runs on its own runner: backend-agent-tests below.
-        run: bash scripts/test-go.sh --race --only regular
+        run: bash scripts/ci-test-go.sh regular
 
       # Go's own trim (cmd/go/internal/cache) with this run as the window
       # instead of five days: only `-a`/`-d` entries, and an executable entry
@@ -584,10 +597,10 @@ jobs:
       - name: Prune Go build cache to this run's entries
         if: ${{ !cancelled() && github.event_name == 'push' && steps.goepoch.outcome == 'success' }}
         run: |
-          du -sh ~/.cache/go-build
-          find ~/.cache/go-build -mindepth 2 -maxdepth 2 \( -name '*-a' -o -name '*-d' \) \
+          du -sh "$GOCACHE"
+          find "$GOCACHE" -mindepth 2 -maxdepth 2 \( -name '*-a' -o -name '*-d' \) \
             ! -newer "$RUNNER_TEMP/go-build-epoch" -exec rm -rf {} +
-          du -sh ~/.cache/go-build
+          du -sh "$GOCACHE"
 
       # Publishes from main only; see the job comment. `!cancelled()` so a red
       # main still refreshes the objects for the next run, and the key step's
@@ -597,7 +610,7 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'push' && steps.gocache.outcome == 'success' }}
         uses: actions/cache/save@v6
         with:
-          path: ~/.cache/go-build
+          path: ${{ runner.temp }}/go-build
           key: ${{ steps.gocache.outputs.prefix }}${{ github.sha }}
 
   # pkg/agent used to run as the tail of backend-tests: ~2m20s for a single
@@ -620,6 +633,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Locate Go caches outside the runner home
+        run: |
+          echo "GOMODCACHE=$RUNNER_TEMP/go-mod" >> "$GITHUB_ENV"
+          echo "GOCACHE=$RUNNER_TEMP/go-build" >> "$GITHUB_ENV"
 
       - name: Setup Go
         id: go
@@ -632,7 +652,7 @@ jobs:
       - name: Restore Go module cache
         uses: actions/cache/restore@v6
         with:
-          path: ~/go/pkg/mod
+          path: ${{ runner.temp }}/go-mod
           key: go-mod-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('server/go.sum') }}
 
       # Must match backend-tests' key step exactly.
@@ -643,12 +663,12 @@ jobs:
       - name: Restore Go build cache
         uses: actions/cache/restore@v6
         with:
-          path: ~/.cache/go-build
+          path: ${{ runner.temp }}/go-build
           key: ${{ steps.gocache.outputs.prefix }}${{ github.sha }}
           restore-keys: ${{ steps.gocache.outputs.prefix }}
 
       - name: Test agent package
-        run: bash scripts/test-go.sh --race --only agent
+        run: bash scripts/ci-test-go.sh agent
 
   # Keep the live vulnerability database from hiding build and test results.
   # The aggregate backend job below still treats both jobs as one merge gate.

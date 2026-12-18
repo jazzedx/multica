@@ -60,6 +60,8 @@
     "docker-compose.selfhost.yml",
     "scripts/agent-cli-command-names.txt",
     "scripts/go-test-with-agent-cli-guard.sh",
+    "scripts/ci-test-go.sh",
+    "scripts/ci-test-go.test.sh",
     "scripts/test-go.sh",
     "scripts/test-go.test.sh",
     "Makefile",

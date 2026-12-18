@@ -34,6 +34,8 @@ for (const [name, files, selected] of [
   ["mobile UI", ["apps/mobile/app/index.tsx"], ["quality"]],
   ["collaboration service", ["apps/collab/src/documents.ts"], ["frontend", "quality"]],
   ["migration only", ["server/migrations/999_example.up.sql"], ["backend", "sqlc", "e2e"]],
+  ["Go CI privilege drop", ["scripts/ci-test-go.sh"], ["backend"]],
+  ["Go CI privilege regression test", ["scripts/ci-test-go.test.sh"], ["backend"]],
   ["agent process code", ["server/pkg/agent/cursor_background.go"], ["backend", "e2e"]],
   ["runtime env variables", ["server/internal/daemon/agents_probe.go"], ["backend", "docs", "e2e"]],
   ["built-in runtime registry", ["server/pkg/agent/builtin_runtimes.go"], ["backend", "docs", "e2e"]],
