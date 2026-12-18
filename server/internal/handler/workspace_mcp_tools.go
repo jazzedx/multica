@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/multica-ai/multica/server/internal/mcpprobe"
@@ -23,6 +26,44 @@ type WorkspaceMcpToolsResponse struct {
 }
 
 const mcpToolsRequest = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
+
+// workspaceMcpToolsTTL bounds how often member page views open an upstream
+// session on a direct server, which always uses the stored workspace headers.
+// The key includes updated_at, so an edited server is listed again at once.
+const workspaceMcpToolsTTL = time.Minute
+
+type mcpToolsCache struct {
+	mu      sync.Mutex
+	entries map[string]mcpToolsCacheEntry
+}
+
+type mcpToolsCacheEntry struct {
+	tools   []mcpprobe.Tool
+	expires time.Time
+}
+
+var workspaceMcpTools = mcpToolsCache{entries: map[string]mcpToolsCacheEntry{}}
+
+func (c *mcpToolsCache) get(key string, now time.Time) ([]mcpprobe.Tool, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[key]
+	if !ok || !now.Before(entry.expires) {
+		return nil, false
+	}
+	return entry.tools, true
+}
+
+func (c *mcpToolsCache) put(key string, tools []mcpprobe.Tool, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, entry := range c.entries {
+		if !now.Before(entry.expires) {
+			delete(c.entries, k)
+		}
+	}
+	c.entries[key] = mcpToolsCacheEntry{tools: tools, expires: now.Add(workspaceMcpToolsTTL)}
+}
 
 // ListWorkspaceMcpTools asks the stored MCP server for its live tools/list and
 // returns the tool names and descriptions. It is the read behind the tool
@@ -81,7 +122,15 @@ func (h *Handler) listWorkspaceMcpTools(ctx context.Context, r *http.Request, se
 		if transport != "http" || !relayHTTPS(entry.URL) {
 			return nil, mcpprobe.ErrRejected
 		}
-		return mcpprobe.ListTools(ctx, entry.URL, entry.Headers)
+		key := fmt.Sprintf("%s\x00%d", uuidToString(server.ID), server.UpdatedAt.Time.UnixNano())
+		if tools, ok := workspaceMcpTools.get(key, time.Now()); ok {
+			return tools, nil
+		}
+		tools, err := mcpprobe.ListTools(ctx, nil, entry.URL, entry.Headers)
+		if err == nil {
+			workspaceMcpTools.put(key, tools, time.Now())
+		}
+		return tools, err
 	}
 	if h.RelaySessions == nil {
 		return nil, relay.ErrOffline

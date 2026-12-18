@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Tool is the non-secret part of one entry from an MCP server's tools/list.
@@ -59,7 +60,7 @@ func decodeReply(body io.Reader, contentType string) (rpcReply, error) {
 	return reply, nil
 }
 
-func postRPC(ctx context.Context, url string, headers map[string]string, session string, payload any) (*http.Response, error) {
+func postRPC(ctx context.Context, client *http.Client, url string, headers map[string]string, session string, payload any) (*http.Response, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, ErrRejected
@@ -76,7 +77,7 @@ func postRPC(ctx context.Context, url string, headers map[string]string, session
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, ErrUnreachable
 	}
@@ -91,15 +92,56 @@ func postRPC(ctx context.Context, url string, headers map[string]string, session
 	return res, nil
 }
 
+// noRedirects copies client (nil means http.DefaultClient) so that no
+// request is ever redirected: the configured headers carry the server's
+// secrets, and Go forwards custom headers to any redirect target, including
+// another host or a plain-HTTP URL. A 3xx answer then fails like any other
+// non-2xx status.
+func noRedirects(client *http.Client) *http.Client {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	copied := *client
+	copied.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &copied
+}
+
+// closeSession ends the server-side session ListTools opened, so repeated
+// listings do not leave sessions behind. Failures are ignored: the server
+// may not support explicit termination.
+func closeSession(ctx context.Context, client *http.Client, url string, headers map[string]string, session string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, url, nil)
+	if err != nil {
+		return
+	}
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+	req.Header.Set("Mcp-Session-Id", session)
+	res, err := client.Do(req)
+	if err != nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
+	res.Body.Close()
+}
+
 // ListTools runs an initialize handshake and then pages through tools/list on
-// a streamable-HTTP MCP endpoint. A legacy SSE endpoint has no single-request
-// listing and yields ErrNoSessionSupport.
-func ListTools(ctx context.Context, url string, headers map[string]string) ([]Tool, error) {
-	res, err := postRPC(ctx, url, headers, "", json.RawMessage(Request))
+// a streamable-HTTP MCP endpoint, then closes the session. Redirects are never
+// followed. A legacy SSE endpoint has no single-request listing and yields
+// ErrNoSessionSupport.
+func ListTools(ctx context.Context, client *http.Client, url string, headers map[string]string) ([]Tool, error) {
+	client = noRedirects(client)
+	res, err := postRPC(ctx, client, url, headers, "", json.RawMessage(Request))
 	if err != nil {
 		return nil, err
 	}
 	session := res.Header.Get("Mcp-Session-Id")
+	if session != "" {
+		defer closeSession(ctx, client, url, headers, session)
+	}
 	_, err = decodeReply(io.LimitReader(res.Body, maxToolsBody), res.Header.Get("Content-Type"))
 	res.Body.Close()
 	if err != nil {
@@ -107,7 +149,7 @@ func ListTools(ctx context.Context, url string, headers map[string]string) ([]To
 	}
 
 	// notifications/initialized has no id and may answer 202 with no body.
-	note, err := postRPC(ctx, url, headers, session, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
+	note, err := postRPC(ctx, client, url, headers, session, map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +164,7 @@ func ListTools(ctx context.Context, url string, headers map[string]string) ([]To
 		if cursor != "" {
 			params["cursor"] = cursor
 		}
-		res, err := postRPC(ctx, url, headers, session, map[string]any{"jsonrpc": "2.0", "id": 2 + page, "method": "tools/list", "params": params})
+		res, err := postRPC(ctx, client, url, headers, session, map[string]any{"jsonrpc": "2.0", "id": 2 + page, "method": "tools/list", "params": params})
 		if err != nil {
 			return nil, err
 		}
