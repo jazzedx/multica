@@ -99,7 +99,7 @@ describe("Feedback hub filter model", () => {
     });
   });
 
-  it("opens the advanced filter drawer and applies a combination", async () => {
+  it("opens the advanced filter popover anchored to the filter button and applies a combination", async () => {
     const { last } = renderHub();
     await screen.findByText("Total 40");
     fireEvent.click(screen.getByRole("button", { name: "高级筛选" }));

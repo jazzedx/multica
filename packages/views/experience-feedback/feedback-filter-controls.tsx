@@ -6,7 +6,6 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@multica/ui/components/ui/input-group";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
-import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@multica/ui/components/ui/sheet";
 import { cn } from "@multica/ui/lib/utils";
 import { toggleFilterValue, type ExperienceFeedbackFilter } from "@multica/core/experience-feedback/filters";
 import { useT } from "../i18n";
@@ -170,41 +169,40 @@ export function FeedbackColumnFilter({
 }
 
 /**
- * The advanced filter drawer: every filter field in one place, applied as a
- * whole when the reader confirms so a half-edited combination never queries.
+ * The advanced filter popover: every filter field in one floating panel
+ * anchored under the toolbar's 筛选 button, applied as a whole when the reader
+ * confirms so a half-edited combination never queries.
  */
-export function FeedbackAdvancedFilterSheet({
+export function FeedbackAdvancedFilterPopover({
   wsId,
-  open,
-  onOpenChange,
   filter,
   total,
   statusOptions,
   typeOptions,
+  activeFilterCount = 0,
   onApply,
   onReset,
 }: {
   wsId: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
   filter: ExperienceFeedbackFilter;
   total: number;
   statusOptions: readonly FeedbackFilterOption[];
   typeOptions: readonly FeedbackFilterOption[];
+  activeFilterCount?: number;
   onApply: (next: ExperienceFeedbackFilter) => void;
   onReset: () => void;
 }) {
   const { t } = useT("issues");
+  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<ExperienceFeedbackFilter>(filter);
-  const [wasOpen, setWasOpen] = useState(false);
   const { submitterOptions, assigneeOptions } = useFeedbackFilterOptions(wsId, open);
 
-  // Reset the draft each time the drawer opens so a cancelled edit is not
+  // Reset the draft each time the popover opens so a cancelled edit is not
   // carried into the next open.
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) setDraft(filter);
-  }
+  const handleOpenChange = (next: boolean) => {
+    if (next) setDraft(filter);
+    setOpen(next);
+  };
 
   const update = <K extends keyof ExperienceFeedbackFilter>(
     key: K,
@@ -212,14 +210,44 @@ export function FeedbackAdvancedFilterSheet({
   ) => setDraft((prev) => ({ ...prev, [key]: value }));
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full gap-0 sm:max-w-md">
-        <SheetHeader>
-          <SheetTitle>{t(($) => $.filters.advanced_title)}</SheetTitle>
-        </SheetHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
-          <section className="flex flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">{t(($) => $.feedback_board.reporter)}</span>
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label={
+              activeFilterCount > 0 ? `高级筛选（已选 ${activeFilterCount} 项）` : "高级筛选"
+            }
+            aria-expanded={open}
+          />
+        }
+      >
+        <Filter className="size-3.5" aria-hidden />
+        {t(($) => $.filters.tooltip)}
+        {activeFilterCount > 0 ? (
+          <span className="ml-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
+            {activeFilterCount}
+          </span>
+        ) : null}
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        side="bottom"
+        sideOffset={6}
+        className="w-[26rem] max-w-[calc(100vw-1rem)] gap-0 p-0"
+      >
+        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+          <span className="text-body font-semibold text-foreground">
+            {t(($) => $.filters.advanced_title)}
+          </span>
+        </div>
+        <div className="grid max-h-[min(70vh,32rem)] grid-cols-2 gap-x-4 gap-y-3 overflow-y-auto px-4 py-3">
+          <section className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-label font-semibold text-muted-foreground">
+              {t(($) => $.feedback_board.reporter)}
+            </span>
             <SearchableOptionList
               options={submitterOptions}
               selected={draft.submitterIds}
@@ -227,8 +255,10 @@ export function FeedbackAdvancedFilterSheet({
               searchPlaceholder={t(($) => $.feedback_board.search_reporter)}
             />
           </section>
-          <section className="flex flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">{t(($) => $.feedback_board.handler)}</span>
+          <section className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-label font-semibold text-muted-foreground">
+              {t(($) => $.feedback_board.handler)}
+            </span>
             <SearchableOptionList
               options={assigneeOptions}
               selected={draft.assigneeIds}
@@ -236,24 +266,30 @@ export function FeedbackAdvancedFilterSheet({
               searchPlaceholder={t(($) => $.feedback_board.search_handler)}
             />
           </section>
-          <section className="flex flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">{t(($) => $.feedback_board.status)}</span>
+          <section className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-label font-semibold text-muted-foreground">
+              {t(($) => $.feedback_board.status)}
+            </span>
             <OptionList
               options={statusOptions}
               selected={draft.statuses}
               onToggle={(value) => update("statuses", toggleFilterValue(draft.statuses, value))}
             />
           </section>
-          <section className="flex flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">{t(($) => $.feedback_board.type)}</span>
+          <section className="flex min-w-0 flex-col gap-1.5">
+            <span className="text-label font-semibold text-muted-foreground">
+              {t(($) => $.feedback_board.type)}
+            </span>
             <OptionList
               options={typeOptions}
               selected={draft.types}
               onToggle={(value) => update("types", toggleFilterValue(draft.types, value))}
             />
           </section>
-          <section className="flex flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">{t(($) => $.filters.date_field_created)}</span>
+          <section className="col-span-2 flex flex-col gap-1.5">
+            <span className="text-label font-semibold text-muted-foreground">
+              {t(($) => $.filters.date_field_created)}
+            </span>
             <div className="flex items-center gap-2">
               <input
                 type="date"
@@ -273,8 +309,10 @@ export function FeedbackAdvancedFilterSheet({
             </div>
           </section>
         </div>
-        <SheetFooter className="flex-row items-center justify-between border-t border-border">
-          <span className="text-caption text-muted-foreground">{t(($) => $.feedback_board.total, { total })}</span>
+        <div className="flex items-center justify-between border-t border-border px-4 py-2.5">
+          <span className="text-caption text-muted-foreground">
+            {t(($) => $.feedback_board.total, { total })}
+          </span>
           <div className="flex items-center gap-2">
             <Button
               type="button"
@@ -300,15 +338,15 @@ export function FeedbackAdvancedFilterSheet({
               size="sm"
               onClick={() => {
                 onApply(draft);
-                onOpenChange(false);
+                setOpen(false);
               }}
             >
               {t(($) => $.filters.date_apply)}
             </Button>
           </div>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
