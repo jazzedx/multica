@@ -2,6 +2,7 @@
   "binding": {
     "from": "来自 {{author}}",
     "shared": "共享定义",
+    "my_copy": "我的副本 \"{{name}}\"",
     "bound": "已绑定我的电脑",
     "offline": "已绑定我的电脑（离线）",
     "unbound": "首次使用时绑定",

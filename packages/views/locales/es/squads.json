@@ -2,6 +2,7 @@
   "binding": {
     "from": "De {{author}}",
     "shared": "Definición compartida",
+    "my_copy": "Mi copia «{{name}}»",
     "bound": "Mi equipo vinculado",
     "offline": "Mi equipo vinculado (sin conexión)",
     "unbound": "Vincular en el primer uso",

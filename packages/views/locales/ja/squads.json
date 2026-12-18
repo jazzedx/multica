@@ -2,6 +2,7 @@
   "binding": {
     "from": "{{author}} から共有",
     "shared": "共有定義",
+    "my_copy": "自分のコピー「{{name}}」",
     "bound": "自分の端末を設定済み",
     "offline": "自分の端末を設定済み（オフライン）",
     "unbound": "初回利用時に設定",

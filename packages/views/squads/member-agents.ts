@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { runtimeListOptions } from "@multica/core/runtimes";
 import { definitionBindings } from "../agents/definition-bindings";
 import { useBindingLabel } from "../agents/use-binding-label";
+import { useT } from "../i18n";
+import { matchesPinyin } from "../editor/extensions/pinyin-match";
 import { canAssignAgentToIssue } from "@multica/core/permissions/rules";
 import type { Agent, MemberRole } from "@multica/core/types";
 
@@ -19,7 +21,20 @@ export function squadMemberAgents(agents: Agent[], userId: string | null, role: 
   });
 }
 
-export type SquadMemberAgent = Agent & { bindingLabel?: string; personalName?: string };
+export type SquadMemberAgent = Agent & {
+  bindingLabel?: string;
+  personalCopy?: Pick<Agent, "id" | "name">;
+};
+
+export function matchesSquadAgent(agent: SquadMemberAgent, query: string) {
+  return [agent.name, agent.personalCopy?.name].some(
+    (name) => name && (name.toLowerCase().includes(query) || matchesPinyin(name, query)),
+  );
+}
+
+export function representsSquadAgent(agent: SquadMemberAgent, id: string) {
+  return agent.id === id || agent.personalCopy?.id === id;
+}
 
 export function useSquadMemberAgents(
   agents: Agent[], wsId: string, userId: string | null, role: MemberRole | null, open: boolean,
@@ -30,16 +45,24 @@ export function useSquadMemberAgents(
     enabled: open && available.some((agent) => agent.share_definition),
   });
   const bindingLabel = useBindingLabel();
+  const { t } = useT("squads");
   if (!open) return available;
   const { workers } = definitionBindings(agents, wsId, userId);
   const byId = new Map(runtimes?.map((runtime) => [runtime.id, runtime]));
   return available.map((agent) => {
     if (!agent.share_definition) return agent;
     const worker = workers.get(agent.id);
+    const personalCopy = worker?.definition_source_id === agent.id
+      ? { id: worker.id, name: worker.name }
+      : undefined;
+    const prefix = [
+      t(($) => $.personal_runtime),
+      personalCopy && t(($) => $.binding.my_copy, { name: personalCopy.name }),
+    ].filter(Boolean).join(" · ");
     return {
       ...agent,
-      personalName: worker?.name,
-      bindingLabel: bindingLabel(worker, worker ? byId.get(worker.runtime_id) : undefined, isSuccess).label,
+      personalCopy,
+      bindingLabel: bindingLabel(worker, worker ? byId.get(worker.runtime_id) : undefined, isSuccess, prefix).label,
     };
   });
 }

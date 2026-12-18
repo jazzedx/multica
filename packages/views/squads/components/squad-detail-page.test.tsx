@@ -342,11 +342,46 @@ describe("SquadDetailPage", () => {
     for (const name of ["My personal copy", "Revoked copy", "Restricted", "Someone else's agent", "Retired", "Already added"]) {
       expect(picker.queryByText(name)).toBeNull();
     }
-    expect(picker.getByText("Shared definition · My computer linked (offline) · Laptop")).toBeInTheDocument();
+    const binding = 'Shared definition · Requester’s computer · My copy "My personal copy" · My computer linked (offline) · Laptop';
+    expect(picker.getByText(binding)).toBeInTheDocument();
     await user.type(search, "personal copy");
-    await user.click(picker.getByText("Definition only"));
+    expect(picker.getAllByText("Definition only")).toHaveLength(1);
+    await user.click(picker.getByText(binding));
+    expect(screen.getByRole("button", { name: /Definition only.*My personal copy.*Laptop/ })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add" }));
     expect(mocks.api.addSquadMember).toHaveBeenCalledWith("sq-1", { member_type: "agent", member_id: "source", use_personal_runtime: true, role: undefined });
+  });
+
+  it("shows the viewer's copy on the roster without exposing another person's copy or computer", () => {
+    const source = {
+      id: "source", workspace_id: "ws-1", name: "Reviewer", owner_id: "author", share_definition: true,
+      permission_mode: "public_to", invocation_targets: [{ target_type: "workspace" }],
+    };
+    const copy = {
+      ...source, share_definition: false, definition_source_id: source.id,
+      permission_mode: "private", owner_id: "viewer", name: "Review locally", id: "copy", runtime_id: "rt",
+    };
+    seed(SQUAD, {
+      agents: { data: [source, copy, { ...copy, name: "Other copy", id: "other", owner_id: "other" }] },
+      "squads/sq-1/members": { data: [{ ...member("source", "agent"), use_personal_runtime: true }] },
+      "runtimes/ws-1/list": { data: [
+        { id: "rt", workspace_id: "ws-1", owner_id: "viewer", status: "online", name: "Workstation" },
+      ] },
+    });
+    mocks.userId = "viewer";
+    const { refresh } = renderPage();
+    const roster = within(section("Members"));
+    expect(roster.getByText(/My copy "Review locally" · My computer linked · Workstation/)).toBeInTheDocument();
+    expect(roster.queryByText(/Other copy/)).toBeNull();
+    expect(roster.queryByRole("button", { name: "Add member" })).toBeNull();
+    mocks.userId = "creator";
+    refresh();
+    expect(roster.queryByText(/Review locally|Workstation|Other copy/)).toBeNull();
+    expect(roster.getByText(/Requester’s computer · Link on first use/)).toBeInTheDocument();
+    mocks.queries.agents = { data: [source, { ...copy, owner_id: "creator" }] };
+    refresh();
+    expect(roster.queryByText(/Workstation/)).toBeNull();
+    expect(roster.getByText(/My copy "Review locally" · Link on first use/)).toBeInTheDocument();
   });
 
   it("discards a selected agent when its run permission is revoked", async () => {

@@ -2,6 +2,7 @@
   "binding": {
     "from": "{{author}} 님이 공유",
     "shared": "공유 정의",
+    "my_copy": "내 사본 \"{{name}}\"",
     "bound": "내 컴퓨터 연결됨",
     "offline": "내 컴퓨터 연결됨(오프라인)",
     "unbound": "처음 사용할 때 연결",

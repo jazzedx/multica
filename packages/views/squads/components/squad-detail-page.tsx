@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
-import { useSquadMemberAgents, type SquadMemberAgent } from "../member-agents";
+import { matchesSquadAgent, representsSquadAgent, useSquadMemberAgents, type SquadMemberAgent } from "../member-agents";
 import { useCurrentWorkspace, useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useModalStore } from "@multica/core/modals";
@@ -176,7 +176,10 @@ export function SquadDetailPage() {
     isWorkspaceAdmin || (!!currentUser && squad?.creator_id === currentUser.id);
 
   const [showAddMember, setShowAddMember] = useState(false);
-  const memberAgents = useSquadMemberAgents(agents, wsId, currentUser?.id ?? null, myRole, showAddMember);
+  const memberAgents = useSquadMemberAgents(
+    agents, wsId, currentUser?.id ?? null, myRole,
+    showAddMember || members.some((m) => m.use_personal_runtime),
+  );
   const [confirmArchive, setConfirmArchive] = useState(false);
   // TitleEditor takes its text at mount, so remounting is how a rejected or
   // emptied name goes back to the saved one.
@@ -303,7 +306,7 @@ export function SquadDetailPage() {
   }
 
   const availableAgents = memberAgents.filter((agent) =>
-    !members.some((m) => m.member_type === "agent" && m.member_id === agent.id),
+    !members.some((m) => m.member_type === "agent" && representsSquadAgent(agent, m.member_id)),
   );
   const availableMembers = humanMembers(wsMembers).filter((m) => !members.some((sm) => sm.member_type === "member" && sm.member_id === m.user_id));
   const isLeader = (m: SquadMember) => m.member_type === "agent" && squad.leader_id === m.member_id;
@@ -460,6 +463,7 @@ export function SquadDetailPage() {
 
         <SquadMembersSection
           members={members}
+          memberAgents={memberAgents}
           memberStatusById={memberStatusById}
           runGraphHref={isDesktopShell() ? null : `${p.overview()}?board=squads&squad=${encodeURIComponent(squad.id)}`}
           canManage={canManage && !archived}
@@ -602,6 +606,7 @@ const SQUAD_STATUS_LABEL_KEYS = {
 
 function SquadMembersSection({
   members,
+  memberAgents,
   memberStatusById,
   runGraphHref,
   canManage,
@@ -615,6 +620,7 @@ function SquadMembersSection({
   setLeaderPending,
 }: {
   members: SquadMember[];
+  memberAgents: SquadMemberAgent[];
   memberStatusById: Map<string, SquadMemberStatus>;
   /** The squads board with this squad's run graph open. */
   runGraphHref: string | null;
@@ -660,6 +666,9 @@ function SquadMembersSection({
         <ObjectSectionCard>
           {members.map((m) => {
             const name = getEntityName(m.member_type, m.member_id);
+            const bindingLabel = m.use_personal_runtime
+              ? memberAgents.find((a) => a.id === m.member_id)?.bindingLabel ?? t(($) => $.personal_runtime)
+              : null;
             const leader = isLeader(m);
             const status = memberStatusById.get(m.member_id);
             const statusValue = status?.status ?? null;
@@ -679,21 +688,28 @@ function SquadMembersSection({
                   actorType={m.member_type}
                   actorId={m.member_id}
                   size="md"
-                  showStatusDot
+                  showStatusDot={!m.use_personal_runtime}
                   enableHoverCard={m.member_type === "agent"}
                   hoverCardVariant="live"
                 />
                 <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <span className="truncate font-medium">{name}</span>
+                  {bindingLabel ? (
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{name}</span>
+                      <span className="block text-caption text-muted-foreground whitespace-normal wrap-anywhere">{bindingLabel}</span>
+                    </span>
+                  ) : (
+                    <span className="truncate font-medium">{name}</span>
+                  )}
                   {leader && (
                     <span className="inline-flex shrink-0 items-center gap-0.5 rounded-sm border px-1 text-caption text-muted-foreground">
                       <Crown className="size-3" />
                       {t(($) => $.members_tab.leader_chip)}
                     </span>
                   )}
-                  <span className="shrink-0 text-caption text-muted-foreground">
-                    {m.use_personal_runtime ? t(($) => $.personal_runtime) : t(($) => $.member_type[m.member_type])}
-                  </span>
+                  {!bindingLabel && (
+                    <span className="shrink-0 text-caption text-muted-foreground">{t(($) => $.member_type[m.member_type])}</span>
+                  )}
                   {canManage ? (
                     <RoleEditor
                       value={m.role ?? ""}
@@ -1079,7 +1095,7 @@ function AddMemberDialog({
 
   const query = pickerFilter.trim().toLowerCase();
   const filteredMembers = availableMembers.filter((m) => m.name.toLowerCase().includes(query) || matchesPinyin(m.name, query));
-  const filteredAgents = availableAgents.filter((a) => a.personalName?.toLowerCase().includes(query) || a.name.toLowerCase().includes(query) || matchesPinyin(a.name, query));
+  const filteredAgents = availableAgents.filter((a) => matchesSquadAgent(a, query));
 
   const canSubmit = !!target && !submitting;
 
@@ -1117,7 +1133,7 @@ function AddMemberDialog({
                     {target?.name ?? t(($) => $.add_member_dialog.select_target)}
                   </div>
                   {target && (
-                    <div className="truncate text-caption text-muted-foreground">
+                    <div className="text-caption text-muted-foreground whitespace-normal wrap-anywhere">
                       {target.definition ? availableAgents.find((a) => a.id === target.id)?.bindingLabel : t(($) => $.member_type[target.type])}
                     </div>
                   )}

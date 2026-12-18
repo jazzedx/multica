@@ -10,9 +10,10 @@ import enCommon from "../locales/en/common.json";
 import enModals from "../locales/en/modals.json";
 import enAgents from "../locales/en/agents.json";
 import enIssues from "../locales/en/issues.json";
+import enSquads from "../locales/en/squads.json";
 
 const TEST_RESOURCES = {
-  en: { common: enCommon, modals: enModals, agents: enAgents, issues: enIssues },
+  en: { common: enCommon, modals: enModals, agents: enAgents, issues: enIssues, squads: enSquads },
 };
 
 const ME = "user-me";
@@ -40,6 +41,9 @@ vi.mock("@tanstack/react-query", () => ({
     }
     if (Array.isArray(key) && key.includes("members")) {
       return { data: mocks.members };
+    }
+    if (key.includes("runtimes")) {
+      return { data: [{ workspace_id: "ws-1", id: "rt-1", name: "Desktop", owner_id: ME, status: "online" }], isSuccess: true };
     }
     return { data: [] };
   },
@@ -287,6 +291,32 @@ describe("CreateSquadModal", () => {
     expect(screen.getAllByText("Shared definition")).toHaveLength(1);
     expect(screen.queryByText("Private agent")).toBeNull();
     expect(screen.getAllByText("OtherAgentOne")).toHaveLength(2);
+  });
+
+  it("recognizes a personal copy in one shared slot and never adds the leader twice", async () => {
+    mocks.agents.push(
+      { ...otherAgent, id: "source", name: "Review", share_definition: true },
+      { ...myAgent, id: "copy", name: "Personal reviewer", definition_source_id: "source" },
+    );
+    mocks.createSquad.mockResolvedValueOnce(makeSquad());
+    mocks.addSquadMember.mockResolvedValueOnce({});
+    renderModal();
+    const label = /My copy "Personal reviewer" · My computer linked · Desktop/;
+    expect(screen.getAllByText(label)).toHaveLength(1);
+    fireEvent.click(screen.getByText(label));
+    expect(screen.getByRole("combobox")).toHaveTextContent(label);
+    fireEvent.click(screen.getByText("Personal reviewer"));
+    expect(screen.queryByText(label)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove Review" })).toBeNull();
+    fireEvent.click(firstMatch("MineAgentOne"));
+    expect(screen.queryByRole("button", { name: "Remove Review" })).toBeNull();
+    fireEvent.click(screen.getByText(label));
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. Frontend Team/i), { target: { value: "Squad" } });
+    fireEvent.click(getSubmitButton());
+    await waitFor(() => expect(mocks.addSquadMember).toHaveBeenCalledTimes(1));
+    expect(mocks.addSquadMember).toHaveBeenCalledWith("sq-new", {
+      member_type: "agent", member_id: "source", use_personal_runtime: true,
+    });
   });
 
   it("supports the non-native members trigger without button warnings", () => {
