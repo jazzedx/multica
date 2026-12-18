@@ -160,4 +160,12 @@ describe("DevWorkbench collaboration workbench migration", () => {
       screen.getByRole("tab", { name: DEV_COPY.zoneLabels.collab }).getAttribute("aria-selected"),
     ).toBe("true");
   });
+
+  it("opens the delivery zone with the direct-input form when requested from the shell", () => {
+    renderWorkbench({ requirements: [], selected: null, openDirectInput: true });
+    expect(
+      screen.getByRole("tab", { name: DEV_COPY.zoneLabels.delivery }).getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(screen.getByRole("form", { name: DEV_COPY.directInputTitle })).toBeTruthy();
+  });
 });
