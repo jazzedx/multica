@@ -32,6 +32,9 @@ docker() {
         echo https://example.test
       fi ;;
     compose)
+      if [[ "$*" == *" up "* && "$VERTEX_PERSONAL_QUERY" == enabled && "$*" != *" -f docker-compose.vertex-harness.personal.yml "* ]]; then
+        return 1
+      fi
       if [[ "$*" == *" up "* && "$*" == *" multica-green "* && "$*" == *" backend"* ]]; then
         [[ ${VERTEX_SLOT_PROXIES:-} == "192.0.2.1/32,192.0.2.5/32" ]] || return 1
       fi
@@ -50,6 +53,11 @@ nginx() {
 curl() {
   echo "curl $*" >>"$calls"
   local url="${!#}"
+  if [[ "$url" == */api/poisson/health ]]; then
+    if [[ "$failure" == query ]]; then return 22; fi
+    if [[ "$failure" == unconfigured ]]; then echo '{"configured":false}'; else echo '{"configured":true}'; fi
+    return 0
+  fi
   if [[ "$url" == */api/relay/connect ]]; then
     if [[ "$failure" == proxy && "$url" == *":$next_api/"* ]] ||
        [[ "$failure" == webproxy && "$url" == *":$next_web/"* ]]; then
@@ -76,6 +84,7 @@ export -f docker curl nginx sleep
 run_case() {
   local from=$1 old_web=13000 old_api=13080 old=multica new=multica-green
   export failure="$2" next_web=13100 next_api=13180
+  export VERTEX_PERSONAL_QUERY=${3:-enabled}
   if [[ $from == green ]];then
     old_web=13100 old_api=13180 next_web=13000 next_api=13080 old=multica-green new=multica
   fi
@@ -94,6 +103,9 @@ run_case() {
     grep -q '^sleep 65$' "$calls"
     [[ $(grep -n '^reconnect$' "$calls"|cut -d: -f1) -lt $(grep -n '^sleep 65$' "$calls"|cut -d: -f1) ]]
     grep -q "^docker compose -p $new .* up .*--no-deps" "$calls"
+    if [[ "$VERTEX_PERSONAL_QUERY" == enabled ]]; then
+      grep -q ":$next_api/api/poisson/health" "$calls"
+    elif grep -Eq 'personal.yml|/api/poisson/health' "$calls"; then exit 1; fi
     [[ $(grep -n 'readyz' "$calls"|head -1|cut -d: -f1) -lt $(grep -n '^nginx -s' "$calls"|head -1|cut -d: -f1) ]]
   else
     [[ -n $failure ]] || { cat "$fixture/out";exit 1; }
@@ -103,6 +115,10 @@ run_case() {
     grep -q ":$old_api;" "$site_file"
     if grep -q "^docker stop .* $old-backend-1" "$calls";then exit 1;fi
     if [[ $failure == *proxy ]] && grep -q "^docker stop .* $old-collab-1" "$calls"; then exit 1; fi
+    if [[ $failure == query || $failure == unconfigured ]]; then
+      grep -q ":$next_api/api/poisson/health" "$calls"
+      if grep -Eq "^nginx -s|^docker stop .* $old-collab-1" "$calls"; then exit 1; fi
+    fi
     if [[ $failure == public ]];then
       grep -q "^docker start $old-collab-1" "$calls"
       [[ $(grep -c '^nginx -s' "$calls") == 2 ]]
@@ -112,7 +128,8 @@ run_case() {
   if grep -qE 'docker (stop|start).*postgres|compose .* down' "$calls";then exit 1;fi
 }
 for direction in blue green; do
-  for stage in '' up readiness collab proxy webproxy syntax public;do run_case "$direction" "$stage";done
+  run_case "$direction" '' disabled
+  for stage in '' up readiness collab query unconfigured proxy webproxy syntax public;do run_case "$direction" "$stage";done
 done
 mkdir "$fixture/occupied"
 touch "$fixture/occupied/current"

@@ -28,6 +28,7 @@ Use an administrator-owned release directory and Python installation, with read 
    | --- | --- | --- |
    | Server and daemon | `MULTICA_POISSON_RUNTIME_ID` | Exact enrolled runtime UUID |
    | Server and daemon | `MULTICA_POISSON_RUNTIME_KEY_FILE` | Absolute path to the protected host key, POSIX mode `0600` or `0400` on Linux |
+   | Server running `scripts/vertex-harness-deploy.sh` | `MULTICA_POISSON_RUNTIME_KEY_SOURCE` | Absolute path on the Docker host to the enrolled key. Set the server's `MULTICA_POISSON_RUNTIME_KEY_FILE` to `/run/secrets/multica-poisson-runtime-key` inside the backend. |
    | Server | `MULTICA_PUBLIC_URL` | Public HTTPS origin used by the daemon and task MCP client |
    | Server | `MULTICA_TRUSTED_PROXIES` | Only the actual TLS proxy addresses when terminating TLS upstream |
    | Server | `JWT_SECRET` | Existing strong server secret of at least 32 bytes |
@@ -39,6 +40,8 @@ Use an administrator-owned release directory and Python installation, with read 
    | Daemon | `POISSON_SYNC_GITEA_TOKEN_FILE` | Optional private file containing read-only source credentials, only with HTTPS source origin |
 
 5. Ensure TLS proxy rules overwrite the forwarding scheme on every HTTP and HTTPS entry point. Keep the backend port reachable only from approved proxies. For multiple backend replicas, direct this daemon and its task MCP calls to the same backend instance. Personal dispatch is connection-local. Queue ordinary work until the current daemon is idle, stop it using the existing startup mechanism, switch its executable path and restart it once. Verify the running executable path, version, daemon ID and runtime ID. Check both an ordinary task and an interactive member query from the intended runtime. A healthy configuration endpoint alone cannot verify host authentication or upstream access.
+
+The deployment script uses `jq` to check the effective Compose settings. It mounts the key read-only in the backend when both enrollment settings are present, then checks `/api/poisson/health` before switching traffic. Leave the enrollment settings unset on installations without this gateway. Keep the host key outside the checkout and pass only its path in the deployment environment.
 
 The helper runs once per tool request. Its private input pipe closes after a maximum of 32 KiB, output is capped at 2 MiB, and execution times out after 32 seconds. Personal access requires the fresh host-key proof on the verified WSS socket. Legacy and HTTP-polling clients can still claim ordinary tasks. Upstream timeouts or disconnects return an unavailable result. For a write whose reply was interrupted, verify the remote branch state before retrying.
 

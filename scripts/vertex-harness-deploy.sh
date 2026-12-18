@@ -49,6 +49,20 @@ if [[ -n ${VERTEX_NGINX_SITE:-} || -e /etc/nginx/sites-enabled/multica ]]; then
 fi
 
 runtime=(-f docker-compose.selfhost.yml -f docker-compose.vertex-harness.yml)
+# Read the effective settings through Compose, including .env overrides. Do
+# not load a secret mount on installations without an enrolled query host.
+VERTEX_PERSONAL_QUERY=$(docker compose "${runtime[@]}" config --format json | jq -er '
+  .services.backend.environment
+  | (.MULTICA_POISSON_RUNTIME_ID // "") as $id
+  | (.MULTICA_POISSON_RUNTIME_KEY_FILE // "") as $file
+  | if $id == "" and $file == "" then "disabled"
+    elif $id != "" and $file == "/run/secrets/multica-poisson-runtime-key" then "enabled"
+    else error("Incomplete personal query enrollment or unexpected key destination")
+    end')
+export VERTEX_PERSONAL_QUERY
+if [[ $VERTEX_PERSONAL_QUERY == enabled ]]; then
+  runtime+=(-f docker-compose.vertex-harness.personal.yml)
+fi
 # Apply the runtime files last so the build uses the exact images that up
 # will start, including a custom registry or tag, instead of the dev tags.
 build=(-f docker-compose.selfhost.build.yml "${runtime[@]}")
@@ -84,6 +98,10 @@ docker compose "${runtime[@]}" up -d --no-build --no-deps --pull never \
   --wait --wait-timeout 90 "${services[@]}"
 curl -fsS --retry 30 --retry-delay 2 --retry-all-errors --max-time 5 http://127.0.0.1:13080/health
 echo
+if [[ $VERTEX_PERSONAL_QUERY == enabled ]]; then
+  curl -fsS --noproxy '*' --max-time 5 http://127.0.0.1:13080/api/poisson/health |
+    jq -e '.configured == true' >/dev/null
+fi
 if "$collab_enabled"; then
   docker compose "${runtime[@]}" exec -T backend wget -qO- -T 5 http://collab:8095/health
   echo

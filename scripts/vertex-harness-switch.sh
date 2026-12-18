@@ -6,6 +6,11 @@ cd "$(dirname "$0")/.."
 site=$(readlink -e "${VERTEX_NGINX_SITE:?missing nginx site}")
 services=("$@")
 runtime=(-f docker-compose.selfhost.yml -f docker-compose.vertex-harness.yml)
+case ${VERTEX_PERSONAL_QUERY:?missing personal query deployment mode} in
+  enabled) runtime+=(-f docker-compose.vertex-harness.personal.yml) ;;
+  disabled) ;;
+  *) echo "Invalid personal query deployment mode" >&2; exit 1 ;;
+esac
 has_port() { grep -Eq "^[[:space:]]*proxy_pass http://127\.0\.0\.1:$1;" "$site"; }
 
 if has_port 13000 && has_port 13080 && ! has_port 13100 && ! has_port 13180; then
@@ -115,6 +120,13 @@ probe --retry 15 --retry-delay 1 --retry-all-errors "$api/readyz"
 candidate=$(probe "$api/health")
 [[ $candidate == *'"status":"ok"'* && $candidate == *"\"commit\":\"$COMMIT\""* && $candidate != "$previous" ]]
 [[ $(probe --retry 10 --retry-delay 1 --retry-all-errors "$web/health") == "$candidate" ]]
+if [[ $VERTEX_PERSONAL_QUERY == enabled ]]; then
+  # General readiness does not cover the optional personal query gateway.
+  if ! probe "$api/api/poisson/health" | jq -e '.configured == true' >/dev/null; then
+    echo "Personal query enrollment failed on the candidate backend" >&2
+    exit 1
+  fi
+fi
 probe -o /dev/null "$web/"
 if [[ " ${services[*]} " == *" collab "* ]]; then
   compose exec -T backend wget -qO- -T 5 http://collab:8095/health | grep -q '"ok":true'

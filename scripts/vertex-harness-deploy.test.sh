@@ -5,12 +5,13 @@ cd "$(dirname "$0")/.."
 fixture=$(mktemp -d)
 trap 'rm -r -- "$fixture"' EXIT
 mkdir "$fixture/scripts"
-cp Dockerfile docker-compose.selfhost*.yml docker-compose.vertex-harness.yml "$fixture"
+cp Dockerfile docker-compose.selfhost*.yml docker-compose.vertex-harness*.yml "$fixture"
 cp scripts/vertex-harness-deploy.sh "$fixture/scripts"
 cd "$fixture"
 export JWT_SECRET=fixture COLLAB_SECRET=fixture MULTICA_IMAGE_TAG=test-release
 export MULTICA_COLLAB_IMAGE=local/collab
 export COMPOSE_PROJECT_NAME=test-deploy
+unset MULTICA_POISSON_RUNTIME_ID MULTICA_POISSON_RUNTIME_KEY_FILE MULTICA_POISSON_RUNTIME_KEY_SOURCE
 
 git() {
   case "$1" in
@@ -19,7 +20,14 @@ git() {
     *) return 1 ;;
   esac
 }
-curl() { echo backend-health >>calls; }
+curl() {
+  if [[ "${!#}" == */api/poisson/health ]]; then
+    echo personal-health >>calls
+    [[ "${fail_at:-}" != personal ]] && echo '{"configured":true}'
+  else
+    echo backend-health >>calls
+  fi
+}
 docker() {
   [[ "$1" == compose ]] || return 1
   shift
@@ -32,6 +40,7 @@ docker() {
     config) command docker compose "${files[@]}" "$@" ;;
     build|up)
       command docker compose "${files[@]}" config --images | sort > "$1.images"
+      command docker compose "${files[@]}" config --format json > "$1.json"
       echo "$*" >>calls
       [[ "$1" != "${fail_at:-}" ]]
       ;;
@@ -54,6 +63,18 @@ grep -qx 'build backend frontend' calls
 grep -q '^up .* --no-deps .* --wait .* backend frontend$' calls
 if grep -q 'collab' calls; then exit 1; fi
 cmp build.images up.images
+check_keys() {
+  jq -e --argjson count "$1" --arg key "$fixture/runtime-key" '
+    [.services | to_entries[] | .key as $service | .value.volumes[]?
+      | select(.target == "/run/secrets/multica-poisson-runtime-key" or .source == $key)
+      | {service: $service, mount: .}]
+    | length == $count and all(.[]; .service == "backend" and .mount.type == "bind"
+        and .mount.source == $key and .mount.target == "/run/secrets/multica-poisson-runtime-key"
+        and .mount.read_only and .mount.bind.create_host_path == false)
+  ' "$2" >/dev/null
+}
+check_keys 0 up.json
+if grep -q '^personal-health' calls; then exit 1; fi
 
 MIRROR=1 run_deploy collab
 grep -qx 'build backend frontend collab' calls
@@ -72,4 +93,20 @@ for stage in build up exec; do
     exit 1
   fi
 done
+
+export MULTICA_POISSON_RUNTIME_ID=12345678-1234-4234-8234-123456789abc
+if run_deploy collab || [[ -s calls ]]; then echo "Accepted partial enrollment"; exit 1; fi
+export MULTICA_POISSON_RUNTIME_KEY_FILE=/run/secrets/multica-poisson-runtime-key
+if run_deploy collab || [[ -s calls ]]; then echo "Accepted missing host path"; exit 1; fi
+export MULTICA_POISSON_RUNTIME_KEY_SOURCE="$fixture/runtime-key"
+printf '%064d\n' 1 > "$MULTICA_POISSON_RUNTIME_KEY_SOURCE"
+chmod 600 "$MULTICA_POISSON_RUNTIME_KEY_SOURCE"
+MIRROR=1 run_deploy collab
+check_keys 1 up.json
+check_keys 1 build.json
+grep -q '^personal-health' calls
+if run_deploy collab personal || grep -q 'Multica is running' output; then
+  echo "Ignored unavailable personal query service"
+  exit 1
+fi
 echo "Deployment profile, image and failure checks passed"
