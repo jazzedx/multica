@@ -99,6 +99,12 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
     () => sliceRequirements(projectRows, workbench),
     [projectRows, workbench],
   );
+  const sliceCounts = useMemo(() => {
+    const counts: Record<WorkbenchId, number> = { research: 0, docs: 0, dev: 0 };
+    for (const key of WORKBENCH_IDS) counts[key] = sliceRequirements(projectRows, key).length;
+    return counts;
+  }, [projectRows]);
+  const [devDirectInputOpen, setDevDirectInputOpen] = useState(false);
   const selected = useMemo(
     () =>
       reqParam
@@ -124,6 +130,10 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
       writeLastProjectId(wsId, projectState.project.id);
     }
   }, [projectState, wsId]);
+
+  useEffect(() => {
+    setDevDirectInputOpen(false);
+  }, [workbench, selectedProject?.id]);
 
   const projectChoices = useMemo(
     () => selectableProjects(projects, selectedProject?.id ?? projectParam),
@@ -164,6 +174,9 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
     if (href) navigation?.push(href);
   };
 
+  const selectedOutsideSlice =
+    selected && !sliceRows.some((row) => row.id === selected.id) ? selected : null;
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
       <PageHeader className="bg-background">
@@ -173,32 +186,54 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
           aria-label={COCKPIT_COPY.workbenchSwitcherLabel}
           className="grid shrink-0 grid-cols-3 gap-1 rounded-lg bg-muted/60 p-1"
         >
-          {WORKBENCH_IDS.map((key) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={workbench === key}
-              onClick={() => switchWorkbench(key)}
-              className={cn(
-                "rounded-md px-2.5 py-1.5 text-label transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
-                "hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
-                workbench === key
-                  ? "bg-background font-medium text-foreground shadow-sm"
-                  : "text-muted-foreground",
-              )}
-            >
-              {COCKPIT_COPY.workbenchLabels[key]}
-            </button>
-          ))}
+          {WORKBENCH_IDS.map((key) => {
+            const label = COCKPIT_COPY.workbenchLabels[key];
+            const count = sliceCounts[key];
+            const active = workbench === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                data-workbench={key}
+                data-count={count}
+                aria-pressed={active}
+                aria-label={COCKPIT_COPY.workbenchCountLabel(label, count)}
+                title={COCKPIT_COPY.workbenchCountLabel(label, count)}
+                onClick={() => switchWorkbench(key)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-label transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                  "hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+                  active
+                    ? "bg-background font-medium text-foreground shadow-sm"
+                    : "text-muted-foreground",
+                )}
+              >
+                {label}
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "inline-flex min-w-5 items-center justify-center rounded-full px-1 text-caption tabular-nums",
+                    active ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
         </div>
         <label className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+          <span className="shrink-0" aria-hidden="true">
+            {COCKPIT_COPY.projectFieldLabel}
+          </span>
           <span className="sr-only">{COCKPIT_COPY.projectSelectorLabel}</span>
           <select
             aria-label={COCKPIT_COPY.projectSelectorLabel}
+            title={selectedProject?.title}
             value={projectState.status === "ready" ? projectState.project.id : ""}
             disabled={projectsQuery.isLoading || projects.length === 0}
             onChange={(event) => selectProject(event.target.value)}
-            className="h-8 max-w-44 min-w-0 truncate rounded-md border bg-background px-2 text-label text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+            className="h-8 max-w-56 min-w-0 truncate rounded-md border bg-background px-2 text-label text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
           >
             <option value="" disabled>
               {projects.length === 0 && !projectsQuery.isLoading
@@ -212,15 +247,19 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
             ))}
           </select>
         </label>
-        {sliceRows.length > 0 ? (
+        {sliceRows.length > 0 || selected ? (
           <label className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+            <span className="shrink-0" aria-hidden="true">
+              {COCKPIT_COPY.requirementFieldLabel}
+            </span>
             <span className="sr-only">{COCKPIT_COPY.requirementSelectorLabel}</span>
             <select
               aria-label={COCKPIT_COPY.requirementSelectorLabel}
-              value={selected && sliceRows.some((row) => row.id === selected.id) ? selected.id : ""}
+              title={selected ? `${selected.id} ${selected.title}` : undefined}
+              value={selected ? selected.id : ""}
               disabled={requirementsState.isLoading}
               onChange={(event) => selectRequirement(event.target.value)}
-              className="h-8 max-w-52 min-w-0 truncate rounded-md border bg-background px-2 text-label text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+              className="h-8 max-w-64 min-w-0 truncate rounded-md border bg-background px-2 text-label text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
             >
               <option value="" disabled>
                 {COCKPIT_COPY.requirementPlaceholder}
@@ -230,6 +269,11 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
                   {row.id} {row.title}
                 </option>
               ))}
+              {selectedOutsideSlice ? (
+                <option value={selectedOutsideSlice.id}>
+                  {`${selectedOutsideSlice.id} ${selectedOutsideSlice.title}（${COCKPIT_COPY.requirementOutsideSlice}）`}
+                </option>
+              ) : null}
             </select>
           </label>
         ) : null}
@@ -300,8 +344,17 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
             </>
           ) : projectRows.length === 0 && workbench !== "dev" ? (
             <EmptyGuidance workbench={workbench} />
-          ) : workbench === "dev" && projectRows.length > 0 && sliceRows.length === 0 && !selected ? (
-            <SliceEmptyState />
+          ) : workbench === "dev" &&
+            projectRows.length > 0 &&
+            sliceRows.length === 0 &&
+            !selected &&
+            !devDirectInputOpen ? (
+            <SliceEmptyState
+              workbench="dev"
+              sliceCounts={sliceCounts}
+              onSwitchWorkbench={switchWorkbench}
+              onOpenDirectInput={() => setDevDirectInputOpen(true)}
+            />
           ) : workbench === "dev" ? (
             <DevWorkbench
               wsId={wsId ?? ""}
@@ -314,6 +367,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
               requirementContext={requirementContext}
               bridge={bridge}
               omac={omac}
+              openDirectInput={devDirectInputOpen}
               onSelectRequirement={selectRequirement}
               onChanged={requirementsState.refresh}
               onOpenWorkbench={openHref}
@@ -338,7 +392,11 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
               <div className="flex min-h-0 flex-1 flex-col gap-3 xl:flex-row">
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
                   {sliceRows.length === 0 ? (
-                    <SliceEmptyState />
+                    <SliceEmptyState
+                      workbench={workbench}
+                      sliceCounts={sliceCounts}
+                      onSwitchWorkbench={switchWorkbench}
+                    />
                   ) : (
                     <RequirementTable
                       requirements={sliceRows}
@@ -534,12 +592,48 @@ function EmptyGuidance({ workbench }: { workbench: WorkbenchId }) {
   );
 }
 
-function SliceEmptyState() {
+function SliceEmptyState({
+  workbench,
+  sliceCounts,
+  onSwitchWorkbench,
+  onOpenDirectInput,
+}: {
+  workbench: WorkbenchId;
+  sliceCounts: Readonly<Record<WorkbenchId, number>>;
+  onSwitchWorkbench: (workbench: WorkbenchId) => void;
+  onOpenDirectInput?: () => void;
+}) {
+  const otherWorkbenches = WORKBENCH_IDS.filter(
+    (key) => key !== workbench && sliceCounts[key] > 0,
+  );
   return (
-    <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center text-body text-muted-foreground">
-      <div>
+    <div className="grid min-h-48 place-items-center rounded-xl border border-dashed p-6 text-center text-body text-muted-foreground">
+      <div className="grid max-w-lg justify-items-center gap-2">
         <p className="font-medium text-foreground">{COCKPIT_COPY.sliceEmptyTitle}</p>
-        <p className="mt-1 text-caption">{COCKPIT_COPY.sliceEmptyHint}</p>
+        <p className="text-caption">{COCKPIT_COPY.sliceEmptyHint}</p>
+        {otherWorkbenches.length > 0 ? (
+          <div className="mt-1 flex flex-wrap justify-center gap-2">
+            {otherWorkbenches.map((key) => (
+              <Button
+                key={key}
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onSwitchWorkbench(key)}
+              >
+                {COCKPIT_COPY.sliceGoWorkbench(COCKPIT_COPY.workbenchLabels[key], sliceCounts[key])}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        {onOpenDirectInput ? (
+          <div className="mt-2 grid justify-items-center gap-1.5">
+            <p className="text-caption">{COCKPIT_COPY.sliceDirectInputHint}</p>
+            <Button type="button" size="sm" onClick={onOpenDirectInput}>
+              {COCKPIT_COPY.sliceDirectInputAction}
+            </Button>
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -49,27 +49,38 @@ import {
   upsertKnowledgeEntry,
   withStageDocSourceKnowledgeRef,
   type DocsCatalog,
+  type DocsCatalogSummary,
   type DocsKnowledgeCategory,
   type DocsKnowledgeEntry,
   type DocsStageDoc,
+  type StageCategoryCount,
   type StageDocCategory,
 } from "./model";
+import {
+  gateQueue,
+  pendingKnowledgeQueue,
+  unresolvedQuestionQueue,
+  workshopQueue,
+  type GateQueueItem,
+  type WorkshopQueueItem,
+} from "./queue-model";
 import { RequirementAnalysis } from "./requirement-analysis";
 import { SpecStudio } from "./spec-studio";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
 import { useProjectKnowledgeBase } from "./use-knowledge-base";
 import { WorkshopZone } from "./workshop";
+import {
+  parseWorkshopDocMeta,
+  workshopDocsFromCatalog,
+  type WorkshopDocMeta,
+} from "./workshop-model";
 
-type DocsZone = "studio" | "overview" | "analysis" | "workshop" | "stageDocs" | "knowledge";
+type DocsWorkType = "studio" | "workshop" | "library";
+type StudioMode = "analysis" | "manual";
+type LibraryTab = "stageDocs" | "knowledge";
 
-const DOCS_ZONES: readonly DocsZone[] = [
-  "studio",
-  "overview",
-  "analysis",
-  "workshop",
-  "stageDocs",
-  "knowledge",
-];
+const WORK_TYPE_ORDER: readonly DocsWorkType[] = ["studio", "workshop", "library"];
+const EMPTY_STAGE_DOCS: readonly DocsStageDoc[] = [];
 
 function errorText(error: unknown): string {
   return error instanceof Error && error.message ? error.message : String(error);
@@ -163,13 +174,121 @@ export interface DocsWorkbenchProps {
   onOpenWorkbench: (href: string | undefined) => void;
 }
 
+function useWorkshopDocMetas(
+  docs: readonly DocsStageDoc[],
+): Readonly<Record<string, WorkshopDocMeta | null>> {
+  const [metas, setMetas] = useState<Record<string, WorkshopDocMeta | null>>({});
+  useEffect(() => {
+    let cancelled = false;
+    const targets = docs
+      .map((doc) => doc.docId)
+      .filter((docId): docId is string => Boolean(docId))
+      .filter((docId) => !(docId in metas));
+    if (targets.length === 0) return;
+    void Promise.all(
+      targets.map(async (docId) => {
+        try {
+          const detail = await api.getDoc(docId);
+          return [docId, parseWorkshopDocMeta(detail.content)] as const;
+        } catch {
+          return [docId, null] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      setMetas((current) => {
+        const next = { ...current };
+        for (const [docId, meta] of entries) {
+          if (!(docId in next)) next[docId] = meta;
+        }
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [docs, metas]);
+  return metas;
+}
+
+function QueueState({
+  text,
+  loading,
+  destructive,
+  onRetry,
+}: {
+  text: string;
+  loading?: boolean;
+  destructive?: boolean;
+  onRetry?: () => void;
+}) {
+  return (
+    <div
+      role={destructive ? "alert" : "status"}
+      className={cn(
+        "flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-dashed px-2.5 py-2 text-caption",
+        destructive
+          ? "border-destructive/30 bg-destructive/10 text-destructive"
+          : "text-muted-foreground",
+      )}
+    >
+      {loading ? (
+        <LoaderCircle
+          className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+      ) : null}
+      <span className="min-w-0 flex-1 break-words">{text}</span>
+      {onRetry ? (
+        <Button type="button" variant="outline" size="xs" onClick={onRetry}>
+          {DOCS_COPY.retry}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function CatalogContent({
+  catalog,
+  loading,
+  error,
+  errorText: message,
+  onRetry,
+  children,
+}: {
+  catalog: DocsCatalog | null;
+  loading: boolean;
+  error: boolean;
+  errorText: string;
+  onRetry: () => void;
+  children: (catalog: DocsCatalog) => ReactNode;
+}) {
+  if (loading) return <StatePanel loading text={DOCS_COPY.loadingKnowledgeBase} />;
+  if (error) {
+    return (
+      <StatePanel
+        tone="destructive"
+        text={`${DOCS_COPY.loadKnowledgeBaseFailed}：${message}`}
+        action={
+          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            {DOCS_COPY.retry}
+          </Button>
+        }
+      />
+    );
+  }
+  if (!catalog) return <StatePanel text={DOCS_COPY.loadingKnowledgeBase} loading />;
+  return <>{children(catalog)}</>;
+}
+
 /**
- * FDE docs workbench (MULT-94): four zones over the existing project doc
- * folder and requirement APIs — 概览 / 需求分析 / 阶段文档 / 知识引用.
- * Analysis artifacts live in `03 阶段文档`, knowledge entries in `02 业务知识`
- * and gate decisions are recorded on the root requirement timeline through
- * `/api/requirements/gate`; nothing here introduces separate storage or a
- * second review object.
+ * FDE docs workbench (MULT-94 / MULT-130): a three-column workbench over the
+ * existing project knowledge-base catalog and requirement APIs — 「我的工作」
+ * on the left, the active work type (规格工作室 / 文档工坊 / 文档库) in the
+ * middle, and read-only context on the right. Analysis artifacts live in
+ * `03 阶段文档`, knowledge entries in `02 业务知识` and gate decisions on the
+ * requirement timeline through `/api/requirements/gate`; nothing here
+ * introduces separate storage or a second review object.
  */
 export function DocsWorkbench({
   wsId,
@@ -184,537 +303,963 @@ export function DocsWorkbench({
   onOpenWorkbench,
 }: DocsWorkbenchProps) {
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
-  const [zone, setZone] = useState<DocsZone>("studio");
+  const [work, setWork] = useState<DocsWorkType>("studio");
+  const [studioMode, setStudioMode] = useState<StudioMode>("analysis");
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>("stageDocs");
+  const [libraryReturnWork, setLibraryReturnWork] = useState<"studio" | "workshop" | null>(null);
   const [stageCategory, setStageCategory] = useState<StageDocCategory | "全部">("全部");
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [knowledgeCategoryKey, setKnowledgeCategoryKey] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [createdNotice, setCreatedNotice] = useState<string | null>(null);
   const catalog = knowledgeBase.catalog;
+  const catalogLoading = knowledgeBase.isLoading || (!catalog && !knowledgeBase.isError);
 
   const analysisRows = useMemo(
     () => requirements.filter((row) => row.requirementType !== "轻量"),
     [requirements],
   );
-  const openStageDocs = (category: StageDocCategory | "全部") => {
-    setStageCategory(category);
-    setZone("stageDocs");
-  };
-
-  const openKnowledge = (categoryKey?: string | null) => {
-    setKnowledgeCategoryKey(categoryKey ?? null);
-    setZone("knowledge");
-  };
-
-  const openAnalysis = (requirementId?: string) => {
-    if (requirementId) onSelectRequirement(requirementId);
-    setZone("analysis");
-  };
-
-  const knowledgeGate = (content: ReactNode) => {
-    if (knowledgeBase.isLoading) {
-      return <StatePanel loading text={DOCS_COPY.loadingKnowledgeBase} />;
-    }
-    if (knowledgeBase.isError) {
-      return (
-        <StatePanel
-          tone="destructive"
-          text={`${DOCS_COPY.loadKnowledgeBaseFailed}：${errorText(knowledgeBase.error)}`}
-          action={
-            <Button type="button" variant="outline" size="sm" onClick={knowledgeBase.refresh}>
-              {DOCS_COPY.retry}
-            </Button>
-          }
-        />
-      );
-    }
-    if (!catalog) {
-      return <StatePanel text={DOCS_COPY.loadingKnowledgeBase} loading />;
-    }
-    return content;
-  };
-
-  return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-      <div
-        role="tablist"
-        aria-label={DOCS_COPY.zonesLabel}
-        className="flex flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-1"
-      >
-        {DOCS_ZONES.map((key) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            data-zone={key}
-            aria-selected={zone === key}
-            onClick={() => setZone(key)}
-            className={cn(
-              "rounded-md px-3 py-1.5 text-label transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
-              "hover:text-foreground",
-              focusRing(),
-              "motion-reduce:transition-none",
-              zone === key
-                ? "bg-background font-medium text-foreground shadow-sm"
-                : "text-muted-foreground",
-            )}
-          >
-            {DOCS_COPY.zones[key]}
-          </button>
-        ))}
-      </div>
-
-      <section
-        role="tabpanel"
-        aria-label={DOCS_COPY.zones[zone]}
-        className="flex min-h-0 min-w-0 flex-1 flex-col gap-4"
-      >
-        {zone === "studio"
-          ? knowledgeGate(
-              <SpecStudio
-                wsId={wsId}
-                project={project}
-                catalog={catalog!}
-                selectedRequirementId={selected?.id ?? null}
-                onRefreshCatalog={knowledgeBase.refresh}
-                onChanged={onChanged}
-              />,
-            )
-          : zone === "overview"
-          ? knowledgeGate(
-              <OverviewZone
-                catalog={catalog!}
-                requirements={analysisRows}
-                onOpenStageDocs={openStageDocs}
-                onOpenAnalysis={openAnalysis}
-                onOpenKnowledge={openKnowledge}
-              />,
-            )
-          : zone === "analysis"
-            ? knowledgeGate(
-                <AnalysisZone
-                  wsId={wsId}
-                  project={project}
-                  requirements={analysisRows}
-                  selected={selected}
-                  prd={prd}
-                  catalog={catalog!}
-                  onSelectRequirement={onSelectRequirement}
-                  onChanged={onChanged}
-                  onRefreshCatalog={knowledgeBase.refresh}
-                  onOpenWorkbench={onOpenWorkbench}
-                  onOpenStageDoc={(docId) => {
-                    setSelectedDocId(docId);
-                    setZone("stageDocs");
-                  }}
-                  onOpenKnowledge={(categoryKey) => {
-                    setKnowledgeCategoryKey(categoryKey ?? null);
-                    setZone("knowledge");
-                  }}
-                />,
-              )
-            : zone === "workshop"
-              ? knowledgeGate(
-                  <WorkshopZone
-                    wsId={wsId}
-                    project={project}
-                    catalog={catalog!}
-                    requirements={requirements}
-                    projectRequirements={projectRequirements}
-                    contracts={contracts}
-                    onRefreshCatalog={knowledgeBase.refresh}
-                    onChanged={onChanged}
-                    onOpenStageDoc={(docId) => {
-                      setSelectedDocId(docId);
-                      setZone("stageDocs");
-                    }}
-                  />,
-                )
-            : zone === "stageDocs"
-              ? knowledgeGate(
-                  <StageDocsZone
-                    wsId={wsId}
-                    project={project}
-                    catalog={catalog!}
-                    category={stageCategory}
-                    onSelectCategory={setStageCategory}
-                    selectedDocId={selectedDocId}
-                    onSelectDocId={setSelectedDocId}
-                    onRefreshCatalog={knowledgeBase.refresh}
-                    onChanged={onChanged}
-                  />,
-                )
-              : knowledgeGate(
-                  <KnowledgeZone
-                    catalog={catalog!}
-                    categoryKey={knowledgeCategoryKey}
-                    onSelectCategoryKey={setKnowledgeCategoryKey}
-                    onRefreshCatalog={knowledgeBase.refresh}
-                  />,
-                )}
-      </section>
-    </div>
-  );
-}
-
-function OverviewZone({
-  catalog,
-  requirements,
-  onOpenStageDocs,
-  onOpenAnalysis,
-  onOpenKnowledge,
-}: {
-  catalog: DocsCatalog;
-  requirements: readonly WorkbenchRequirement[];
-  onOpenStageDocs: (category: StageDocCategory | "全部") => void;
-  onOpenAnalysis: (requirementId?: string) => void;
-  onOpenKnowledge: (categoryKey?: string | null) => void;
-}) {
-  const summary = useMemo(() => docsCatalogSummary(catalog), [catalog]);
-  const categoryCounts = useMemo(() => stageCategoryCounts(catalog.stageDocs), [catalog]);
-  const gateTodos = useMemo(
-    () =>
-      requirements.flatMap((row) => {
-        const nextGate = nextGateForStatus(row.statusKey);
-        return nextGate
-          ? [{ id: row.id, gate: nextGate, title: ANALYSIS_GATE_TITLES[nextGate] }]
-          : [];
-      }),
-    [requirements],
-  );
-  const recentDocs = useMemo(
-    () =>
-      [...catalog.stageDocs]
-        .sort((left, right) => (right.revision ?? 0) - (left.revision ?? 0))
-        .slice(0, 5),
-    [catalog.stageDocs],
-  );
-  const openQuestionCategory = catalog.knowledge.find(
-    (category) => category.prefix.toUpperCase() === "OQ",
-  );
-
-  const stats = [
-    {
-      key: "stageDocs",
-      label: DOCS_COPY.statStageDocs,
-      count: summary.stageDocs,
-      action: DOCS_COPY.openStageDocs,
-      onOpen: () => onOpenStageDocs("全部"),
-    },
-    {
-      key: "requirements",
-      label: DOCS_COPY.statRequirements,
-      count: requirements.length,
-      action: DOCS_COPY.openAnalysis,
-      onOpen: () => onOpenAnalysis(),
-    },
-    {
-      key: "knowledge",
-      label: DOCS_COPY.statKnowledge,
-      count: summary.knowledgeEntries,
-      action: DOCS_COPY.zones.knowledge,
-      onOpen: () => onOpenKnowledge(),
-    },
-    {
-      key: "openQuestions",
-      label: DOCS_COPY.statOpenQuestions,
-      count: summary.pendingOpenQuestions,
-      action: DOCS_COPY.knowledgeOpenTitle,
-      onOpen: () =>
-        openQuestionCategory
-          ? onOpenKnowledge(openQuestionCategory.key)
-          : onOpenKnowledge(),
-    },
-  ];
-
-  return (
-    <div className="grid gap-4">
-      <div>
-        <h2 className="font-heading text-title-sm font-semibold">{DOCS_COPY.overviewTitle}</h2>
-        <p className="mt-1 text-caption text-muted-foreground">{DOCS_COPY.overviewHint}</p>
-      </div>
-
-      <ul aria-label={DOCS_COPY.overviewTitle} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map((stat) => (
-          <li
-            key={stat.key}
-            data-stat={stat.key}
-            className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4"
-          >
-            <span className="text-caption text-muted-foreground">{stat.label}</span>
-            <span className="font-heading text-title font-semibold tabular-nums">{stat.count}</span>
-            <Button type="button" variant="outline" size="xs" className="self-start" onClick={stat.onOpen}>
-              {stat.action}
-            </Button>
-          </li>
-        ))}
-      </ul>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section aria-label={DOCS_COPY.overviewStageDocsTitle} className="rounded-xl border bg-card p-4">
-          <h3 className="text-label font-semibold">{DOCS_COPY.overviewStageDocsTitle}</h3>
-          {catalog.stageDocs.length === 0 ? (
-            <p className="mt-2 text-caption text-muted-foreground">
-              {DOCS_COPY.overviewStageDocsEmpty}
-            </p>
-          ) : (
-            <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
-              {categoryCounts.map((entry) => (
-                <li key={entry.category}>
-                  <button
-                    type="button"
-                    data-stage-category={entry.category}
-                    onClick={() => onOpenStageDocs(entry.category)}
-                    className={cn(
-                      "flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 text-left text-label transition-colors duration-150",
-                      "hover:bg-muted/40",
-                      focusRing(),
-                      "motion-reduce:transition-none",
-                    )}
-                  >
-                    <span className="min-w-0 truncate">{entry.category}</span>
-                    <Badge variant="outline" className="shrink-0 tabular-nums">
-                      {entry.count}
-                    </Badge>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section aria-label={DOCS_COPY.overviewPendingTitle} className="rounded-xl border bg-card p-4">
-          <h3 className="text-label font-semibold">{DOCS_COPY.overviewPendingTitle}</h3>
-          {requirements.length === 0 ? (
-            <p className="mt-2 text-caption text-muted-foreground">
-              {DOCS_COPY.overviewPendingEmpty}
-            </p>
-          ) : (
-            <ul className="mt-3 grid gap-1.5">
-              {requirements.map((row) => (
-                <li
-                  key={row.id}
-                  data-overview-requirement={row.id}
-                  className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2"
-                >
-                  <span className="min-w-0 flex-1 break-words text-label">
-                    <span className="mr-1.5 font-mono text-caption text-muted-foreground">{row.id}</span>
-                    {row.title}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    onClick={() => onOpenAnalysis(row.id)}
-                  >
-                    {DOCS_COPY.openAnalysis}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section aria-label={DOCS_COPY.overviewGateTitle} className="rounded-xl border bg-card p-4">
-          <h3 className="text-label font-semibold">{DOCS_COPY.overviewGateTitle}</h3>
-          {gateTodos.length === 0 ? (
-            <p className="mt-2 text-caption text-muted-foreground">{DOCS_COPY.overviewGateEmpty}</p>
-          ) : (
-            <ul className="mt-3 grid gap-1.5">
-              {gateTodos.map((todo) => (
-                <li
-                  key={todo.id}
-                  data-gate-todo={todo.gate}
-                  className="flex min-w-0 items-center gap-2 rounded-lg border bg-background px-3 py-2 text-label"
-                >
-                  <span className="min-w-0 break-words">
-                    {DOCS_COPY.overviewGateItem(todo.id, todo.title)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section aria-label={DOCS_COPY.overviewRecentTitle} className="rounded-xl border bg-card p-4">
-          <h3 className="text-label font-semibold">{DOCS_COPY.overviewRecentTitle}</h3>
-          {recentDocs.length === 0 ? (
-            <p className="mt-2 text-caption text-muted-foreground">{DOCS_COPY.overviewRecentEmpty}</p>
-          ) : (
-            <ul className="mt-3 grid gap-1.5">
-              {recentDocs.map((doc) => (
-                <li
-                  key={doc.docId ?? doc.docTitle}
-                  className="flex min-w-0 items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 text-label"
-                >
-                  <span className="min-w-0 truncate">{doc.docTitle}</span>
-                  <span className="shrink-0 text-caption text-muted-foreground">
-                    {DOCS_COPY.overviewRecentDoc(doc.docTitle, doc.revision ?? 0)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-    </div>
-  );
-}
-
-function AnalysisZone({
-  wsId,
-  project,
-  requirements,
-  selected,
-  prd,
-  catalog,
-  onSelectRequirement,
-  onChanged,
-  onRefreshCatalog,
-  onOpenWorkbench,
-  onOpenStageDoc,
-  onOpenKnowledge,
-}: {
-  wsId: string;
-  project: Project;
-  requirements: readonly WorkbenchRequirement[];
-  selected: WorkbenchRequirement | null;
-  prd: RequirementPrdSource | null;
-  catalog: DocsCatalog;
-  onSelectRequirement: (requirementId: string) => void;
-  onChanged: () => void;
-  onRefreshCatalog: () => void;
-  onOpenWorkbench: (href: string | undefined) => void;
-  onOpenStageDoc: (docId: string) => void;
-  onOpenKnowledge: (categoryKey?: string | null) => void;
-}) {
-  const [showCreate, setShowCreate] = useState(false);
-  const [createdNotice, setCreatedNotice] = useState<string | null>(null);
   const selectedRow =
     selected && requirements.some((row) => row.id === selected.id) ? selected : null;
+  const gateTodos = useMemo(() => gateQueue(analysisRows), [analysisRows]);
+  const pendingKnowledge = useMemo(() => pendingKnowledgeQueue(catalog), [catalog]);
+  const unresolvedOq = useMemo(() => unresolvedQuestionQueue(catalog), [catalog]);
+  const summary = useMemo(() => docsCatalogSummary(catalog), [catalog]);
+  const categoryCounts = useMemo(
+    () => stageCategoryCounts(catalog ? catalog.stageDocs : EMPTY_STAGE_DOCS),
+    [catalog],
+  );
+  const workshopDocs = useMemo(() => workshopDocsFromCatalog(catalog), [catalog]);
+  const docMetas = useWorkshopDocMetas(workshopDocs);
+  const workshopItems = useMemo(
+    () => workshopQueue(workshopDocs, docMetas),
+    [workshopDocs, docMetas],
+  );
+  const catalogErrorText = knowledgeBase.isError ? errorText(knowledgeBase.error) : "";
+
+  const selectWork = (next: DocsWorkType) => {
+    if (next === "library") {
+      if (work !== "library") setLibraryReturnWork(work);
+      setLibraryTab("stageDocs");
+    }
+    setWork(next);
+  };
+
+  const selectRequirementForStudio = (requirementId: string) => {
+    onSelectRequirement(requirementId);
+    setStudioMode("analysis");
+    setWork("studio");
+  };
+
+  const openStageWork = (category: StageDocCategory | "全部") => {
+    setStageCategory(category);
+    setLibraryTab("stageDocs");
+    if (work !== "library") setLibraryReturnWork(work);
+    setWork("library");
+  };
+
+  const openKnowledgeWork = (categoryKey?: string | null) => {
+    setKnowledgeCategoryKey(categoryKey ?? null);
+    setLibraryTab("knowledge");
+    if (work !== "library") setLibraryReturnWork(work);
+    setWork("library");
+  };
+
+  const openStageDoc = (docId: string) => {
+    setSelectedDocId(docId);
+    setLibraryTab("stageDocs");
+    if (work !== "library") setLibraryReturnWork(work);
+    setWork("library");
+  };
+
+  const openWorkshopWork = () => {
+    setWork("workshop");
+  };
+
+  const toggleSupplement = () => {
+    setShowCreate((value) => !value);
+    setWork("studio");
+  };
+
+  const catalogState = {
+    catalog,
+    loading: catalogLoading,
+    error: knowledgeBase.isError,
+    errorText: catalogErrorText,
+    onRetry: knowledgeBase.refresh,
+  };
 
   return (
-    <div className="grid min-h-0 gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="font-heading text-title-sm font-semibold">{DOCS_COPY.analysisTitle}</h2>
-          <p className="mt-1 text-caption text-muted-foreground">{DOCS_COPY.analysisHint}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">{DOCS_COPY.analysisCount(requirements.length)}</Badge>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => setShowCreate((value) => !value)}
-          >
-            {DOCS_COPY.supplementRequirement}
-          </Button>
-        </div>
-      </div>
+    <div
+      data-docs-workbench
+      className="grid min-h-0 min-w-0 gap-4 min-[1100px]:grid-cols-[260px_minmax(0,1fr)_380px] min-[1100px]:items-start"
+    >
+      <WorkSidebar
+        work={work}
+        onSelectWork={selectWork}
+        analysisRows={analysisRows}
+        gateTodos={gateTodos}
+        pendingKnowledge={pendingKnowledge}
+        unresolvedOq={unresolvedOq}
+        catalog={catalog}
+        catalogLoading={catalogLoading}
+        catalogError={knowledgeBase.isError}
+        catalogErrorText={catalogErrorText}
+        onRetryCatalog={knowledgeBase.refresh}
+        workshopItems={workshopItems}
+        categoryCounts={categoryCounts}
+        summary={summary}
+        supplementOpen={showCreate}
+        onToggleSupplement={toggleSupplement}
+        onSelectRequirement={selectRequirementForStudio}
+        onOpenKnowledge={openKnowledgeWork}
+        onOpenStageCategory={openStageWork}
+        onOpenLibrary={() => {
+          if (work !== "library") setLibraryReturnWork(work);
+          setLibraryTab("stageDocs");
+          setWork("library");
+        }}
+        onOpenWorkshop={openWorkshopWork}
+      />
 
-      {createdNotice ? (
-        <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">
-          {createdNotice}
-        </p>
-      ) : null}
-
-      {showCreate ? (
-        <SupplementRequirementForm
+      {work === "studio" ? (
+        <StudioWorkspace
           wsId={wsId}
           project={project}
-          catalog={catalog}
-          onCancel={() => setShowCreate(false)}
+          catalogState={catalogState}
+          selectedRow={selectedRow}
+          hasSelection={Boolean(selected)}
+          analysisRows={analysisRows}
+          prd={prd}
+          studioMode={studioMode}
+          onSelectStudioMode={setStudioMode}
+          showCreate={showCreate}
+          onCloseCreate={() => setShowCreate(false)}
+          createdNotice={createdNotice}
           onCreated={(createdId) => {
             setShowCreate(false);
             setCreatedNotice(DOCS_COPY.candidateCreated(createdId));
             onChanged();
             onSelectRequirement(createdId);
           }}
+          onChanged={onChanged}
+          onOpenWorkbench={onOpenWorkbench}
+          onOpenStageDoc={openStageDoc}
+          onOpenKnowledge={openKnowledgeWork}
         />
+      ) : work === "workshop" ? (
+        <section
+          aria-label={DOCS_COPY.workTypes.workshop}
+          data-work-workspace="workshop"
+          className="flex min-w-0 flex-col gap-3"
+        >
+          <header className="min-w-0">
+            <p className="text-caption text-muted-foreground">{DOCS_COPY.workEyebrows.workshop}</p>
+            <h2 className="mt-0.5 break-words font-heading text-title-sm font-semibold">
+              {DOCS_COPY.workTypes.workshop}
+            </h2>
+          </header>
+          <CatalogContent {...catalogState}>
+            {(readyCatalog) => (
+              <WorkshopZone
+                wsId={wsId}
+                project={project}
+                catalog={readyCatalog}
+                requirements={requirements}
+                projectRequirements={projectRequirements}
+                contracts={contracts}
+                onRefreshCatalog={knowledgeBase.refresh}
+                onChanged={onChanged}
+                onOpenStageDoc={openStageDoc}
+              />
+            )}
+          </CatalogContent>
+        </section>
+      ) : (
+        <LibraryWorkspace
+          wsId={wsId}
+          project={project}
+          catalogState={catalogState}
+          libraryTab={libraryTab}
+          onSelectLibraryTab={setLibraryTab}
+          returnWork={libraryReturnWork}
+          onReturnToWork={() => {
+            if (libraryReturnWork) setWork(libraryReturnWork);
+          }}
+          onOpenWorkshop={openWorkshopWork}
+          stageCategory={stageCategory}
+          onSelectStageCategory={setStageCategory}
+          selectedDocId={selectedDocId}
+          onSelectDocId={setSelectedDocId}
+          knowledgeCategoryKey={knowledgeCategoryKey}
+          onSelectKnowledgeCategoryKey={setKnowledgeCategoryKey}
+          onRefreshCatalog={knowledgeBase.refresh}
+          onChanged={onChanged}
+        />
+      )}
+
+      <ContextPanel
+        work={work}
+        selectedRow={selectedRow}
+        summary={summary}
+        workshopTotal={workshopDocs.length}
+        workshopUnfinalized={workshopItems.length}
+        pendingKnowledgeCount={pendingKnowledge.length}
+        unresolvedQuestionCount={unresolvedOq.length}
+        catalogLoading={catalogLoading}
+        catalogError={knowledgeBase.isError}
+        catalogReady={Boolean(catalog) && !catalogLoading && !knowledgeBase.isError}
+      />
+    </div>
+  );
+}
+
+interface CatalogViewState {
+  catalog: DocsCatalog | null;
+  loading: boolean;
+  error: boolean;
+  errorText: string;
+  onRetry: () => void;
+}
+
+interface WorkSidebarProps {
+  work: DocsWorkType;
+  onSelectWork: (work: DocsWorkType) => void;
+  analysisRows: readonly WorkbenchRequirement[];
+  gateTodos: readonly GateQueueItem[];
+  pendingKnowledge: readonly DocsKnowledgeEntry[];
+  unresolvedOq: readonly DocsKnowledgeEntry[];
+  catalog: DocsCatalog | null;
+  catalogLoading: boolean;
+  catalogError: boolean;
+  catalogErrorText: string;
+  onRetryCatalog: () => void;
+  workshopItems: readonly WorkshopQueueItem[];
+  categoryCounts: readonly StageCategoryCount[];
+  summary: DocsCatalogSummary;
+  supplementOpen: boolean;
+  onToggleSupplement: () => void;
+  onSelectRequirement: (requirementId: string) => void;
+  onOpenKnowledge: (categoryKey?: string | null) => void;
+  onOpenStageCategory: (category: StageDocCategory | "全部") => void;
+  onOpenLibrary: () => void;
+  onOpenWorkshop: () => void;
+}
+
+function WorkSidebar({
+  work,
+  onSelectWork,
+  analysisRows,
+  gateTodos,
+  pendingKnowledge,
+  unresolvedOq,
+  catalog,
+  catalogLoading,
+  catalogError,
+  catalogErrorText,
+  onRetryCatalog,
+  workshopItems,
+  categoryCounts,
+  summary,
+  supplementOpen,
+  onToggleSupplement,
+  onSelectRequirement,
+  onOpenKnowledge,
+  onOpenStageCategory,
+  onOpenLibrary,
+  onOpenWorkshop,
+}: WorkSidebarProps) {
+  const itemClass = cn(
+    "flex min-w-0 flex-col gap-0.5 rounded-lg border bg-background px-2.5 py-2 text-left transition-colors duration-150",
+    "hover:bg-muted/40",
+    focusRing(),
+    "motion-reduce:transition-none",
+  );
+  const groups = (
+    <>
+      {gateTodos.length > 0 ? (
+        <div className="grid gap-1">
+          <h4 className="text-caption font-medium text-muted-foreground">
+            {DOCS_COPY.pendingGateTitle}
+          </h4>
+          <ul className="grid gap-1">
+            {gateTodos.map((todo) => (
+              <li key={todo.id}>
+                <button
+                  type="button"
+                  data-gate-todo={todo.gate}
+                  data-gate-todo-requirement={todo.id}
+                  onClick={() => onSelectRequirement(todo.id)}
+                  className={itemClass}
+                >
+                  <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <Badge variant="outline" className="shrink-0">
+                      {todo.gateShortLabel}
+                    </Badge>
+                    <span className="min-w-0 break-words text-label font-medium">
+                      {todo.id} {todo.title}
+                    </span>
+                  </span>
+                  <span className="break-words text-caption text-muted-foreground">
+                    {DOCS_COPY.pendingGateMeta(todo.status, todo.gateTitle)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
-      <div className="grid min-h-0 gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="flex min-h-0 min-w-0 flex-col gap-3">
-          {requirements.length === 0 ? (
-            <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center">
-              <div>
-                <p className="font-medium text-foreground">{DOCS_COPY.analysisEmptyTitle}</p>
-                <p className="mt-1 text-caption text-muted-foreground">
-                  {DOCS_COPY.analysisEmptyHint}
-                </p>
-              </div>
+      {catalogLoading ? (
+        <QueueState loading text={DOCS_COPY.loadingKnowledgeBase} />
+      ) : catalogError ? (
+        <QueueState
+          destructive
+          text={`${DOCS_COPY.loadKnowledgeBaseFailed}：${catalogErrorText}`}
+          onRetry={onRetryCatalog}
+        />
+      ) : catalog ? (
+        <>
+          {pendingKnowledge.length > 0 ? (
+            <div className="grid gap-1">
+              <h4 className="text-caption font-medium text-muted-foreground">
+                {DOCS_COPY.pendingKnowledgeTitle}
+              </h4>
+              <ul className="grid gap-1">
+                {pendingKnowledge.map((entry) => (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      data-pending-knowledge={entry.id}
+                      onClick={() =>
+                        onOpenKnowledge(categoryForEntry(catalog, entry.id)?.key ?? null)
+                      }
+                      className={itemClass}
+                    >
+                      <span className="break-words text-label font-medium">
+                        <span className="mr-1 font-mono text-caption text-muted-foreground">
+                          {entry.id}
+                        </span>
+                        {entry.title}
+                      </span>
+                      <span className="break-words text-caption text-muted-foreground">
+                        {DOCS_COPY.pendingKnowledgeSource(entry.source)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
-          ) : (
-            <div className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card">
-              <table className="w-full min-w-[560px] border-collapse text-left text-label">
-                <thead>
-                  <tr className="bg-muted/40 text-caption text-muted-foreground">
-                    <th className="px-3 py-2 font-medium">{DOCS_COPY.colRequirement}</th>
-                    <th className="px-3 py-2 font-medium">{DOCS_COPY.colTitle}</th>
-                    <th className="px-3 py-2 font-medium">{DOCS_COPY.colSlice}</th>
-                    <th className="px-3 py-2 font-medium">{DOCS_COPY.colPriority}</th>
-                    <th className="px-3 py-2 font-medium">{DOCS_COPY.colStatus}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {requirements.map((row) => {
-                    const rowSelected = selectedRow?.id === row.id;
-                    return (
-                      <tr
-                        key={row.id}
-                        data-requirement={row.id}
-                        data-selected={rowSelected}
-                        tabIndex={0}
-                        onClick={() => onSelectRequirement(row.id)}
-                        onKeyDown={(event) => {
-                          if (event.key !== "Enter" && event.key !== " ") return;
-                          event.preventDefault();
-                          onSelectRequirement(row.id);
-                        }}
-                        className={cn(
-                          "cursor-pointer border-t transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
-                          rowSelected ? "bg-primary/5" : undefined,
-                        )}
-                      >
-                        <td className="whitespace-nowrap px-3 py-2 font-mono text-caption text-muted-foreground">
-                          {row.id}
-                        </td>
-                        <td className="px-3 py-2 font-medium">{row.title}</td>
-                        <td className="whitespace-nowrap px-3 py-2">
-                          <Badge variant="outline">{workbenchSliceLabel("docs", row)}</Badge>
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2">{row.priority}</td>
-                        <td className="whitespace-nowrap px-3 py-2">{row.status}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+          ) : null}
 
-        {selectedRow ? (
-          <RequirementAnalysis
-            key={selectedRow.id}
-            wsId={wsId}
-            project={project}
-            requirement={selectedRow}
-            catalog={catalog}
-            prd={prd}
-            onChanged={onChanged}
-            onRefreshCatalog={onRefreshCatalog}
-            onOpenWorkbench={onOpenWorkbench}
-            onOpenStageDoc={onOpenStageDoc}
-            onOpenKnowledge={onOpenKnowledge}
-          />
-        ) : (
-          <p className="flex min-h-32 items-start gap-2 rounded-xl border border-dashed bg-muted/20 p-4 text-caption text-muted-foreground">
-            <FileText className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            {DOCS_COPY.analysisSelectHint}
+          {unresolvedOq.length > 0 ? (
+            <div className="grid gap-1">
+              <h4 className="text-caption font-medium text-muted-foreground">
+                {DOCS_COPY.pendingQuestionsTitle}
+              </h4>
+              <ul className="grid gap-1">
+                {unresolvedOq.map((entry) => (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      data-unresolved-oq={entry.id}
+                      onClick={() =>
+                        onOpenKnowledge(categoryForEntry(catalog, entry.id)?.key ?? null)
+                      }
+                      className={itemClass}
+                    >
+                      <span className="break-words text-label font-medium">
+                        <span className="mr-1 font-mono text-caption text-muted-foreground">
+                          {entry.id}
+                        </span>
+                        {entry.title}
+                      </span>
+                      <span className="break-words text-caption text-muted-foreground">
+                        {entry.status || "待确认"} · {DOCS_COPY.pendingKnowledgeSource(entry.source)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {gateTodos.length === 0 && pendingKnowledge.length === 0 && unresolvedOq.length === 0 ? (
+            <p className="text-caption text-muted-foreground">{DOCS_COPY.pendingEmpty}</p>
+          ) : null}
+        </>
+      ) : null}
+    </>
+  );
+
+  const progressHasItems =
+    analysisRows.length > 0 || (!catalogLoading && !catalogError && workshopItems.length > 0);
+
+  return (
+    <aside
+      aria-label={DOCS_COPY.myWorkTitle}
+      data-work-sidebar
+      className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-3"
+    >
+      <div className="grid gap-2">
+        <h2 className="font-heading text-title-sm font-semibold">{DOCS_COPY.myWorkTitle}</h2>
+        <div role="group" aria-label={DOCS_COPY.workTypeLabel} className="grid gap-1">
+          {WORK_TYPE_ORDER.map((key) => {
+            const active = work === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                data-work-type={key}
+                aria-pressed={active}
+                onClick={() => onSelectWork(key)}
+                className={cn(
+                  "rounded-lg border px-2.5 py-2 text-left text-label transition-colors duration-150",
+                  "hover:bg-muted/40",
+                  focusRing(),
+                  "motion-reduce:transition-none",
+                  active
+                    ? "border-primary/40 bg-primary/5 font-medium text-foreground"
+                    : "bg-background text-muted-foreground",
+                )}
+              >
+                {DOCS_COPY.workTypes[key]}
+              </button>
+            );
+          })}
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-expanded={supplementOpen}
+          onClick={onToggleSupplement}
+        >
+          {DOCS_COPY.supplementRequirement}
+        </Button>
+      </div>
+
+      <section aria-label={DOCS_COPY.pendingTitle} data-pending-decisions className="grid gap-2">
+        <h3 className="text-label font-semibold">{DOCS_COPY.pendingTitle}</h3>
+        {groups}
+      </section>
+
+      <section aria-label={DOCS_COPY.inProgressTitle} data-in-progress className="grid gap-2">
+        <h3 className="text-label font-semibold">{DOCS_COPY.inProgressTitle}</h3>
+        {analysisRows.length > 0 ? (
+          <div className="grid gap-1">
+            <h4 className="text-caption font-medium text-muted-foreground">
+              {DOCS_COPY.inProgressRequirementTitle}
+            </h4>
+            <ul className="grid gap-1">
+              {analysisRows.map((row) => (
+                <li key={row.id}>
+                  <button
+                    type="button"
+                    data-progress-requirement={row.id}
+                    onClick={() => onSelectRequirement(row.id)}
+                    className={itemClass}
+                  >
+                    <span className="break-words text-label font-medium">
+                      <span className="mr-1 font-mono text-caption text-muted-foreground">
+                        {row.id}
+                      </span>
+                      {row.title}
+                    </span>
+                    <span className="text-caption text-muted-foreground">
+                      {workbenchSliceLabel("docs", row)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {catalogLoading ? (
+          <QueueState loading text={DOCS_COPY.loadingKnowledgeBase} />
+        ) : catalogError ? (
+          <QueueState text={DOCS_COPY.loadKnowledgeBaseFailed} destructive />
+        ) : catalog ? (
+          workshopItems.length > 0 ? (
+            <div className="grid gap-1">
+              <h4 className="text-caption font-medium text-muted-foreground">
+                {DOCS_COPY.inProgressWorkshopTitle}
+              </h4>
+              <ul className="grid gap-1">
+                {workshopItems.map((doc) => (
+                  <li key={doc.docId}>
+                    <button
+                      type="button"
+                      data-progress-workshop={doc.docId}
+                      onClick={onOpenWorkshop}
+                      className={itemClass}
+                    >
+                      <span className="break-words text-label font-medium">{doc.title}</span>
+                      <span className="break-words text-caption text-muted-foreground">
+                        {DOCS_COPY.workshopProgressMeta(doc.status, doc.revision)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null
+        ) : null}
+
+        {!progressHasItems && !catalogLoading && !catalogError ? (
+          <p className="text-caption text-muted-foreground">{DOCS_COPY.inProgressEmpty}</p>
+        ) : null}
+      </section>
+
+      <section
+        aria-label={DOCS_COPY.librarySummaryTitle}
+        data-library-summary
+        className="grid gap-2"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-label font-semibold">{DOCS_COPY.librarySummaryTitle}</h3>
+          <Button type="button" size="xs" variant="outline" onClick={onOpenLibrary}>
+            {DOCS_COPY.openLibrary}
+          </Button>
+        </div>
+        {catalogLoading ? (
+          <p role="status" className="flex items-center gap-1.5 text-caption text-muted-foreground">
+            <LoaderCircle
+              className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+            {DOCS_COPY.loadingKnowledgeBase}
           </p>
-        )}
+        ) : catalogError ? (
+          <p role="alert" className="break-words text-caption text-destructive">
+            {`${DOCS_COPY.loadKnowledgeBaseFailed}：${catalogErrorText}`}
+          </p>
+        ) : catalog ? (
+          <>
+            <p className="text-caption text-muted-foreground">
+              {DOCS_COPY.librarySummaryCounts(summary.stageDocs, summary.knowledgeEntries)}
+            </p>
+            {summary.stageDocs === 0 ? (
+              <p className="text-caption text-muted-foreground">
+                {DOCS_COPY.librarySummaryEmpty}
+              </p>
+            ) : (
+              <ul className="grid gap-1">
+                {categoryCounts
+                  .filter((entry) => entry.count > 0)
+                  .map((entry) => (
+                    <li key={entry.category}>
+                      <button
+                        type="button"
+                        data-library-category={entry.category}
+                        aria-label={DOCS_COPY.libraryCategoryLabel(entry.category, entry.count)}
+                        onClick={() => onOpenStageCategory(entry.category)}
+                        className={cn(itemClass, "flex-row items-center justify-between gap-2")}
+                      >
+                        <span className="min-w-0 break-words">{entry.category}</span>
+                        <Badge variant="outline" className="shrink-0 tabular-nums">
+                          {entry.count}
+                        </Badge>
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            )}
+            {catalog.knowledge.length > 0 ? (
+              <ul className="grid gap-1">
+                {catalog.knowledge.map((category) => (
+                  <li key={category.key}>
+                    <button
+                      type="button"
+                      data-library-knowledge-category={category.key}
+                      aria-label={DOCS_COPY.libraryKnowledgeCategoryLabel(
+                        category.title,
+                        category.entries.length,
+                      )}
+                      onClick={() => onOpenKnowledge(category.key)}
+                      className={cn(itemClass, "flex-row items-center justify-between gap-2")}
+                    >
+                      <span className="min-w-0 break-words">
+                        {category.title}
+                        <span className="ml-1.5 font-mono text-caption text-muted-foreground">
+                          {category.prefix}
+                        </span>
+                      </span>
+                      <Badge variant="outline" className="shrink-0 tabular-nums">
+                        {category.entries.length}
+                      </Badge>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </>
+        ) : null}
+      </section>
+    </aside>
+  );
+}
+
+interface StudioWorkspaceProps {
+  wsId: string;
+  project: Project;
+  catalogState: CatalogViewState;
+  selectedRow: WorkbenchRequirement | null;
+  hasSelection: boolean;
+  analysisRows: readonly WorkbenchRequirement[];
+  prd: RequirementPrdSource | null;
+  studioMode: StudioMode;
+  onSelectStudioMode: (mode: StudioMode) => void;
+  showCreate: boolean;
+  onCloseCreate: () => void;
+  createdNotice: string | null;
+  onCreated: (createdId: string) => void;
+  onChanged: () => void;
+  onOpenWorkbench: (href: string | undefined) => void;
+  onOpenStageDoc: (docId: string) => void;
+  onOpenKnowledge: (categoryKey?: string | null) => void;
+}
+
+function StudioWorkspace({
+  wsId,
+  project,
+  catalogState,
+  selectedRow,
+  hasSelection,
+  analysisRows,
+  prd,
+  studioMode,
+  onSelectStudioMode,
+  showCreate,
+  onCloseCreate,
+  createdNotice,
+  onCreated,
+  onChanged,
+  onOpenWorkbench,
+  onOpenStageDoc,
+  onOpenKnowledge,
+}: StudioWorkspaceProps) {
+  const emptyState = (
+    <div
+      data-studio-empty
+      className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center"
+    >
+      <div className="grid max-w-md justify-items-center gap-1.5">
+        <p className="font-medium text-foreground">
+          {hasSelection ? DOCS_COPY.studioOutsideSliceHint : DOCS_COPY.studioEmptyTitle}
+        </p>
+        {!hasSelection ? (
+          <p className="text-caption text-muted-foreground">{DOCS_COPY.studioEmptyHint}</p>
+        ) : null}
+        {!hasSelection && analysisRows.length === 0 ? (
+          <p className="text-caption text-muted-foreground">
+            {DOCS_COPY.studioEmptyPoolHint}
+          </p>
+        ) : null}
       </div>
     </div>
+  );
+
+  return (
+    <section
+      aria-label={DOCS_COPY.workTypes.studio}
+      data-work-workspace="studio"
+      className="flex min-w-0 flex-col gap-3"
+    >
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-caption text-muted-foreground">{DOCS_COPY.workEyebrows.studio}</p>
+          <h2 className="mt-0.5 break-words font-heading text-title-sm font-semibold">
+            {selectedRow
+              ? DOCS_COPY.contextRequirementLabel(selectedRow.id, selectedRow.title)
+              : DOCS_COPY.workTypes.studio}
+          </h2>
+          {selectedRow ? (
+            <p className="mt-0.5 text-caption text-muted-foreground">{selectedRow.status}</p>
+          ) : null}
+        </div>
+        <div
+          role="group"
+          aria-label={DOCS_COPY.studioModesLabel}
+          className="flex flex-wrap items-center gap-2"
+        >
+          {(["analysis", "manual"] as const).map((mode) => (
+            <Button
+              key={mode}
+              type="button"
+              size="sm"
+              variant={studioMode === mode ? "default" : "outline"}
+              aria-pressed={studioMode === mode}
+              data-studio-mode={mode}
+              onClick={() => onSelectStudioMode(mode)}
+            >
+              {DOCS_COPY.studioModes[mode]}
+            </Button>
+          ))}
+        </div>
+      </header>
+
+      {createdNotice ? (
+        <p
+          role="status"
+          className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
+        >
+          {createdNotice}
+        </p>
+      ) : null}
+
+      {!selectedRow && !showCreate ? (
+        emptyState
+      ) : (
+        <CatalogContent {...catalogState}>
+          {(readyCatalog) => (
+            <>
+              {showCreate ? (
+                <SupplementRequirementForm
+                  wsId={wsId}
+                  project={project}
+                  catalog={readyCatalog}
+                  onCancel={onCloseCreate}
+                  onCreated={onCreated}
+                />
+              ) : null}
+              {selectedRow ? (
+                studioMode === "manual" ? (
+                  <SpecStudio
+                    wsId={wsId}
+                    project={project}
+                    catalog={readyCatalog}
+                    selectedRequirementId={selectedRow.id}
+                    onRefreshCatalog={catalogState.onRetry}
+                    onChanged={onChanged}
+                  />
+                ) : (
+                  <RequirementAnalysis
+                    key={selectedRow.id}
+                    wsId={wsId}
+                    project={project}
+                    requirement={selectedRow}
+                    catalog={readyCatalog}
+                    prd={prd}
+                    onChanged={onChanged}
+                    onRefreshCatalog={catalogState.onRetry}
+                    onOpenWorkbench={onOpenWorkbench}
+                    onOpenStageDoc={onOpenStageDoc}
+                    onOpenKnowledge={onOpenKnowledge}
+                  />
+                )
+              ) : (
+                emptyState
+              )}
+            </>
+          )}
+        </CatalogContent>
+      )}
+    </section>
+  );
+}
+
+interface LibraryWorkspaceProps {
+  wsId: string;
+  project: Project;
+  catalogState: CatalogViewState;
+  libraryTab: LibraryTab;
+  onSelectLibraryTab: (tab: LibraryTab) => void;
+  returnWork: "studio" | "workshop" | null;
+  onReturnToWork: () => void;
+  onOpenWorkshop: () => void;
+  stageCategory: StageDocCategory | "全部";
+  onSelectStageCategory: (category: StageDocCategory | "全部") => void;
+  selectedDocId: string | null;
+  onSelectDocId: (docId: string | null) => void;
+  knowledgeCategoryKey: string | null;
+  onSelectKnowledgeCategoryKey: (key: string) => void;
+  onRefreshCatalog: () => void;
+  onChanged: () => void;
+}
+
+function LibraryWorkspace({
+  wsId,
+  project,
+  catalogState,
+  libraryTab,
+  onSelectLibraryTab,
+  returnWork,
+  onReturnToWork,
+  onOpenWorkshop,
+  stageCategory,
+  onSelectStageCategory,
+  selectedDocId,
+  onSelectDocId,
+  knowledgeCategoryKey,
+  onSelectKnowledgeCategoryKey,
+  onRefreshCatalog,
+  onChanged,
+}: LibraryWorkspaceProps) {
+  return (
+    <section
+      aria-label={DOCS_COPY.workTypes.library}
+      data-work-workspace="library"
+      className="flex min-w-0 flex-col gap-3"
+    >
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-caption text-muted-foreground">{DOCS_COPY.workEyebrows.library}</p>
+          <h2 className="mt-0.5 break-words font-heading text-title-sm font-semibold">
+            {DOCS_COPY.libraryTitle}
+          </h2>
+          <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.libraryHint}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {returnWork ? (
+            <Button type="button" size="sm" variant="outline" onClick={onReturnToWork}>
+              {DOCS_COPY.libraryBack(DOCS_COPY.workTypes[returnWork])}
+            </Button>
+          ) : null}
+          <Button type="button" size="sm" variant="outline" onClick={onOpenWorkshop}>
+            {DOCS_COPY.libraryGenerate}
+          </Button>
+        </div>
+      </header>
+
+      <div role="group" aria-label={DOCS_COPY.libraryTabsLabel} className="flex flex-wrap gap-2">
+        {(["stageDocs", "knowledge"] as const).map((tab) => (
+          <Button
+            key={tab}
+            type="button"
+            size="sm"
+            variant={libraryTab === tab ? "default" : "outline"}
+            aria-pressed={libraryTab === tab}
+            data-library-tab={tab}
+            onClick={() => onSelectLibraryTab(tab)}
+          >
+            {DOCS_COPY.libraryTabs[tab]}
+          </Button>
+        ))}
+      </div>
+
+      <CatalogContent {...catalogState}>
+        {(readyCatalog) =>
+          libraryTab === "stageDocs" ? (
+            <StageDocsZone
+              wsId={wsId}
+              project={project}
+              catalog={readyCatalog}
+              category={stageCategory}
+              onSelectCategory={onSelectStageCategory}
+              selectedDocId={selectedDocId}
+              onSelectDocId={onSelectDocId}
+              onRefreshCatalog={onRefreshCatalog}
+              onChanged={onChanged}
+            />
+          ) : (
+            <KnowledgeZone
+              catalog={readyCatalog}
+              categoryKey={knowledgeCategoryKey}
+              onSelectCategoryKey={onSelectKnowledgeCategoryKey}
+              onRefreshCatalog={onRefreshCatalog}
+            />
+          )
+        }
+      </CatalogContent>
+    </section>
+  );
+}
+
+interface ContextPanelProps {
+  work: DocsWorkType;
+  selectedRow: WorkbenchRequirement | null;
+  summary: DocsCatalogSummary;
+  workshopTotal: number;
+  workshopUnfinalized: number;
+  pendingKnowledgeCount: number;
+  unresolvedQuestionCount: number;
+  catalogLoading: boolean;
+  catalogError: boolean;
+  catalogReady: boolean;
+}
+
+function ContextPanel({
+  work,
+  selectedRow,
+  summary,
+  workshopTotal,
+  workshopUnfinalized,
+  pendingKnowledgeCount,
+  unresolvedQuestionCount,
+  catalogLoading,
+  catalogError,
+  catalogReady,
+}: ContextPanelProps) {
+  const nextGate = selectedRow ? nextGateForStatus(selectedRow.statusKey) : null;
+  return (
+    <aside
+      aria-label={DOCS_COPY.contextTitle}
+      data-context-panel
+      className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-3"
+    >
+      <h2 className="font-heading text-title-sm font-semibold">{DOCS_COPY.contextTitle}</h2>
+
+      <section aria-label={DOCS_COPY.contextWorkTitle} data-context-work={work} className="grid gap-1.5">
+        <h3 className="text-label font-semibold">{DOCS_COPY.contextWorkTitle}</h3>
+        {work === "studio" ? (
+          selectedRow ? (
+            <>
+              <p className="break-words text-label font-medium">
+                {DOCS_COPY.contextRequirementLabel(selectedRow.id, selectedRow.title)}
+              </p>
+              <p className="break-words text-caption text-muted-foreground">
+                {selectedRow.status}
+              </p>
+              <p className="break-words text-caption text-muted-foreground">
+                {DOCS_COPY.contextNextGate(
+                  nextGate ? ANALYSIS_GATE_TITLES[nextGate] : null,
+                )}
+              </p>
+            </>
+          ) : (
+            <p className="text-caption text-muted-foreground">
+              {DOCS_COPY.contextNoRequirement}
+            </p>
+          )
+        ) : work === "workshop" ? (
+          <p className="break-words text-caption text-muted-foreground">
+            {DOCS_COPY.contextWorkshopCount(workshopTotal, workshopUnfinalized)}
+          </p>
+        ) : (
+          <p className="break-words text-caption text-muted-foreground">
+            {DOCS_COPY.contextLibraryCount(summary.stageDocs, summary.knowledgeEntries)}
+          </p>
+        )}
+      </section>
+
+      <section aria-label={DOCS_COPY.contextSummaryTitle} data-context-summary className="grid gap-1.5">
+        <h3 className="text-label font-semibold">{DOCS_COPY.contextSummaryTitle}</h3>
+        {catalogLoading ? (
+          <QueueState loading text={DOCS_COPY.contextLoading} />
+        ) : catalogError ? (
+          <QueueState text={DOCS_COPY.contextError} destructive />
+        ) : catalogReady ? (
+          <ul className="grid gap-1 text-caption text-muted-foreground">
+            <li data-context-summary-item="stageDocs">
+              {DOCS_COPY.contextSummaryStageDocs(summary.stageDocs)}
+            </li>
+            <li data-context-summary-item="knowledge">
+              {DOCS_COPY.contextSummaryKnowledge(summary.knowledgeEntries)}
+            </li>
+            <li data-context-summary-item="pendingKnowledge">
+              {DOCS_COPY.contextSummaryPendingKnowledge(pendingKnowledgeCount)}
+            </li>
+            <li data-context-summary-item="openQuestions">
+              {DOCS_COPY.contextSummaryOpenQuestions(unresolvedQuestionCount)}
+            </li>
+          </ul>
+        ) : (
+          <p className="text-caption text-muted-foreground">{DOCS_COPY.contextEmpty}</p>
+        )}
+      </section>
+    </aside>
   );
 }
 
