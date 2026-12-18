@@ -162,7 +162,11 @@ const (
 	StageCategoryStageExchange    = "阶段交流材料"
 	StageCategoryBusinessExchange = "业务沟通材料"
 	StageCategoryDeliveryTraining = "交付与培训"
-	StageCategoryOther            = "其他"
+	// Research-owned deliverables also live in `03 阶段文档` so the docs
+	// workbench can cite them; only the research workbench generates them.
+	StageCategoryResearchReport = "调研成稿"
+	StageCategoryMeetingNotes   = "会议纪要"
+	StageCategoryOther          = "其他"
 )
 
 // StageCategories lists every accepted value of a stage doc's `文档类型` field.
@@ -174,6 +178,8 @@ var StageCategories = []string{
 	StageCategoryStageExchange,
 	StageCategoryBusinessExchange,
 	StageCategoryDeliveryTraining,
+	StageCategoryResearchReport,
+	StageCategoryMeetingNotes,
 	StageCategoryOther,
 }
 

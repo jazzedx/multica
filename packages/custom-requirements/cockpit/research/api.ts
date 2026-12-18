@@ -115,6 +115,29 @@ export async function askResearchAssistant(input: {
   return parseResearchAssistantReply(raw);
 }
 
+/** Asks the project-scoped research deliverable assistant (调研成稿 / 会议纪要) to draft or revise. */
+export async function askResearchDeliverableAssistant(input: {
+  projectId: string;
+  stageId: string;
+  message: string;
+  materialIds?: readonly string[];
+}): Promise<ResearchAssistantReply> {
+  const materialIds = (input.materialIds ?? []).map((id) => id.trim()).filter(Boolean);
+  const raw = await api.request(RESEARCH_ASSISTANT_ENDPOINT, {
+    method: "POST",
+    body: JSON.stringify({
+      projectId: input.projectId,
+      stageId: input.stageId,
+      message: input.message.trim(),
+      context:
+        materialIds.length > 0
+          ? { scope: "selection", materialIds }
+          : { scope: "global" },
+    }),
+  });
+  return parseResearchAssistantReply(raw);
+}
+
 export async function askWorkbenchAssistant(input: {
   projectId: string;
   intent?: WorkbenchAssistantIntent | "auto";

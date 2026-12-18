@@ -3357,3 +3357,62 @@ describe("MULT-107 multi-version, external summary and rhythmic drafts", () => {
     expect(container.querySelector('[data-draft-item="doc-created-1"]')).toBeTruthy();
   });
 });
+
+describe("MULT-108 research deliverables cited by the docs workbench", () => {
+  it("shows 调研成稿/会议纪要 only as citation sources, opens them with revision, and offers no generation template", async () => {
+    const raw = mocks.catalogRaw as { stage_docs: unknown[] };
+    raw.stage_docs.push({
+      doc_id: "doc-research-report",
+      doc_title: "调研成稿 - 项目一",
+      revision: 3,
+      category: "调研成稿",
+      project: "项目一",
+      related_requirements: ["REQ-0241"],
+      version_note: "待审 · v1",
+      source_knowledge_ids: ["BIZ-001"],
+    });
+    mocks.docs["doc-research-report"] = {
+      id: "doc-research-report",
+      title: "调研成稿 - 项目一",
+      revision: 3,
+      content: [
+        "- 项目：项目一",
+        "- 关联需求：REQ-0241",
+        "- 文档类型：调研成稿",
+        "- 状态/版本说明：待审 · v1",
+        "- 来源知识条目：BIZ-001",
+        "- 关联素材：M-001",
+        "",
+        "## 正文",
+        "",
+        "## 三、关键发现",
+        "- 门店补货流程待确认（来源：BIZ-001，待确认）",
+      ].join("\n"),
+    };
+    renderWorkbench();
+    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    await screen.findByRole("button", { name: "确认参数，生成大纲" });
+
+    // No research deliverable template or generation entry exists in docs workshop.
+    const templateButtons = Array.from(document.querySelectorAll("[data-workshop-template]"));
+    expect(templateButtons).toHaveLength(9);
+    for (const button of templateButtons) {
+      expect(button.textContent ?? "").not.toMatch(/调研成稿|会议纪要|会议总结/);
+    }
+
+    fireEvent.click(
+      document.querySelector('[data-workshop-template="solution_report"]') as HTMLElement,
+    );
+    const source = document.querySelector('[data-workshop-source="doc-research-report"]') as HTMLElement;
+    expect(source).toBeTruthy();
+    expect(source.textContent).toContain("doc-research-report@3");
+    expect(source.querySelector('[data-workshop-source-open="doc-research-report"]')).toBeTruthy();
+
+    fireEvent.click(
+      source.querySelector('[data-workshop-source-open="doc-research-report"]') as HTMLElement,
+    );
+    await waitFor(() => expect(document.querySelector('[data-doc="doc-research-report"]')).toBeTruthy());
+    expect(screen.getAllByText("revision 3").length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading", { name: "调研成稿 - 项目一" })).toBeTruthy();
+  });
+});

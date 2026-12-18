@@ -103,7 +103,7 @@ export const WORKSHOP_TEMPLATES: readonly WorkshopTemplate[] = [
       "四、风险与待确认事项",
       "五、下一步计划",
     ],
-    stageCategories: ["阶段交流材料", "PRD", "UED", "契约与决策"],
+    stageCategories: ["阶段交流材料", "PRD", "UED", "契约与决策", "调研成稿", "会议纪要"],
   },
   {
     key: "requirement_confirmation",
@@ -122,7 +122,7 @@ export const WORKSHOP_TEMPLATES: readonly WorkshopTemplate[] = [
       "四、待确认问题",
       "五、确认结论",
     ],
-    stageCategories: ["PRD", "UED", "契约与决策"],
+    stageCategories: ["PRD", "UED", "契约与决策", "调研成稿", "会议纪要"],
   },
   {
     key: "review_decision",
@@ -160,7 +160,7 @@ export const WORKSHOP_TEMPLATES: readonly WorkshopTemplate[] = [
       "四、需重新确认事项",
       "五、生效条件与时间",
     ],
-    stageCategories: ["PRD", "UED", "4A 架构", "契约与决策", "交付与培训", "阶段交流材料"],
+    stageCategories: ["PRD", "UED", "4A 架构", "契约与决策", "交付与培训", "阶段交流材料", "调研成稿", "会议纪要"],
   },
   {
     key: "solution_report",
@@ -180,7 +180,7 @@ export const WORKSHOP_TEMPLATES: readonly WorkshopTemplate[] = [
       "五、风险与待确认",
       "六、计划与下一步",
     ],
-    stageCategories: ["PRD", "UED", "4A 架构", "契约与决策", "阶段交流材料", "业务沟通材料", "其他"],
+    stageCategories: ["PRD", "UED", "4A 架构", "契约与决策", "阶段交流材料", "业务沟通材料", "其他", "调研成稿", "会议纪要"],
   },
   {
     key: "user_manual",
@@ -199,7 +199,7 @@ export const WORKSHOP_TEMPLATES: readonly WorkshopTemplate[] = [
       "四、常见问题（FAQ）",
       "五、异常处理与支持",
     ],
-    stageCategories: ["PRD", "UED", "交付与培训", "阶段交流材料", "业务沟通材料"],
+    stageCategories: ["PRD", "UED", "交付与培训", "阶段交流材料", "业务沟通材料", "调研成稿", "会议纪要"],
     knowledgePrefixes: ["BR", "TM", "BP"],
   },
   {
@@ -219,7 +219,7 @@ export const WORKSHOP_TEMPLATES: readonly WorkshopTemplate[] = [
       "四、待确认与未覆盖项",
       "五、验收结论与签认",
     ],
-    stageCategories: ["PRD", "UED", "4A 架构", "契约与决策", "交付与培训"],
+    stageCategories: ["PRD", "UED", "4A 架构", "契约与决策", "交付与培训", "调研成稿", "会议纪要"],
   },
   {
     key: "release_announcement",
@@ -238,7 +238,7 @@ export const WORKSHOP_TEMPLATES: readonly WorkshopTemplate[] = [
       "四、支持与反馈渠道",
       "五、待确认事项",
     ],
-    stageCategories: ["阶段交流材料", "业务沟通材料", "交付与培训", "PRD", "契约与决策"],
+    stageCategories: ["阶段交流材料", "业务沟通材料", "交付与培训", "PRD", "契约与决策", "调研成稿", "会议纪要"],
   },
   {
     key: "retro_summary",
@@ -257,7 +257,7 @@ export const WORKSHOP_TEMPLATES: readonly WorkshopTemplate[] = [
       "三、关键变更",
       "四、遗留问题与建议",
     ],
-    stageCategories: ["PRD", "UED", "4A 架构", "契约与决策", "阶段交流材料", "业务沟通材料", "交付与培训"],
+    stageCategories: ["PRD", "UED", "4A 架构", "契约与决策", "阶段交流材料", "业务沟通材料", "交付与培训", "调研成稿", "会议纪要"],
   },
 ];
 

@@ -339,3 +339,47 @@ describe("analysis session comments and assistant reply parsing", () => {
     });
   });
 });
+
+describe("MULT-108 research deliverable citations in the analysis package", () => {
+  it("includes requirement-linked 调研成稿/会议纪要 stage docs as background citations with revision", () => {
+    const catalog = {
+      ...CATALOG!,
+      stageDocs: [
+        ...CATALOG!.stageDocs,
+        {
+          docId: "doc-research-report",
+          docTitle: "调研成稿 - 项目一",
+          revision: 3,
+          category: "调研成稿",
+          project: "项目一",
+          relatedRequirements: ["REQ-0241"],
+          versionNote: "待审 · v1",
+          sourceKnowledgeIds: ["BR-001"],
+          issues: [],
+        },
+        {
+          docId: "doc-meeting",
+          docTitle: "会议纪要 - 项目一",
+          revision: 1,
+          category: "会议纪要",
+          project: "项目一",
+          relatedRequirements: ["REQ-0241"],
+          versionNote: "AI 草稿 · v1",
+          sourceKnowledgeIds: [],
+          issues: [],
+        },
+      ],
+    };
+    const pkg = buildAnalysisPackage({
+      requirementId: "REQ-0241",
+      requirementTitle: "导出需求",
+      issueId: "issue-1",
+      description: DESCRIPTION,
+      catalog,
+      comments: [],
+    });
+    const refs = pkg.stageDocs.filter((doc) => doc.matchedBy === "requirement");
+    expect(refs.some((doc) => doc.docId === "doc-research-report" && doc.category === "调研成稿" && doc.revision === 3)).toBe(true);
+    expect(refs.some((doc) => doc.docId === "doc-meeting" && doc.category === "会议纪要" && doc.revision === 1)).toBe(true);
+  });
+});

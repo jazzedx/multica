@@ -164,7 +164,7 @@ function stageDocRelevant(doc: DocsStageDoc, wanted: Set<string>): boolean {
   return false;
 }
 
-const BASELINE_STAGE_CATEGORIES = ["PRD", "UED", "契约与决策", "4A 架构"] as const;
+const BASELINE_STAGE_CATEGORIES = ["PRD", "UED", "契约与决策", "4A 架构", "调研成稿", "会议纪要"] as const;
 
 function sourceFromKnowledge(
   entry: DocsKnowledgeEntry,
@@ -1100,7 +1100,8 @@ export interface ArchitectureUpstreamRef {
 export function parseArchitectureUpstreamRefs(value: string): ArchitectureUpstreamRef[] {
   const refs: ArchitectureUpstreamRef[] = [];
   const seen = new Set<string>();
-  const pattern = /(?:(PRD|UED|契约|4A 架构|知识|既有基线|需求)\s+)?([A-Za-z0-9_-]+)@(\d+)/g;
+  const pattern =
+    /(?:(调研成稿|会议纪要|PRD|UED|契约|4A 架构|知识|既有基线|需求)\s+)?([A-Za-z0-9_-]+)@(\d+)/g;
   for (const match of value.matchAll(pattern)) {
     const kind = match[1]?.trim() || "";
     const docId = match[2] ?? "";
@@ -1153,6 +1154,8 @@ const CATEGORY_CHAPTERS: Record<string, ArchitectureChapterKey[]> = {
   UED: ["application"],
   契约与决策: ["application", "data", "technology"],
   "4A 架构": ["technology"],
+  调研成稿: ["business", "application"],
+  会议纪要: ["business", "application"],
 };
 
 function chaptersFromLabels(labels: readonly string[] | undefined): ArchitectureChapterKey[] {

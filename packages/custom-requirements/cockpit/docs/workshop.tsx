@@ -189,7 +189,15 @@ function sourceKindLabel(kind: WorkshopSource["kind"]): string {
   }
 }
 
-function SourceGroup({ label, sources }: { label: string; sources: readonly WorkshopSource[] }) {
+function SourceGroup({
+  label,
+  sources,
+  onOpenDoc,
+}: {
+  label: string;
+  sources: readonly WorkshopSource[];
+  onOpenDoc?: (docId: string) => void;
+}) {
   if (sources.length === 0) return null;
   return (
     <div className="grid gap-1">
@@ -205,7 +213,19 @@ function SourceGroup({ label, sources }: { label: string; sources: readonly Work
               source.confirmed ? "bg-background" : "border-primary/30 bg-primary/5",
             )}
           >
-            <span className="font-mono text-muted-foreground">{source.ref}</span>
+            {source.kind === "stage_doc" && source.docId && onOpenDoc ? (
+              <button
+                type="button"
+                data-workshop-source-open={source.docId}
+                title={DOCS_COPY.workshop.sourceOpenHint(source.ref)}
+                onClick={() => onOpenDoc(source.docId!)}
+                className={cn("rounded-sm font-mono text-primary hover:underline", focusRing())}
+              >
+                {source.ref}
+              </button>
+            ) : (
+              <span className="font-mono text-muted-foreground">{source.ref}</span>
+            )}
             <span className="min-w-0 flex-1 break-words text-label">{source.title}</span>
             <Badge variant={source.confirmed ? "outline" : "secondary"}>
               {source.confirmed ? DOCS_COPY.workshop.sourceConfirmed : DOCS_COPY.workshop.sourcePending}
@@ -217,7 +237,13 @@ function SourceGroup({ label, sources }: { label: string; sources: readonly Work
   );
 }
 
-function ContextSources({ context }: { context: WorkshopContext }) {
+function ContextSources({
+  context,
+  onOpenStageDoc,
+}: {
+  context: WorkshopContext;
+  onOpenStageDoc?: (docId: string) => void;
+}) {
   const total =
     context.knowledge.length +
     context.openQuestions.length +
@@ -239,7 +265,7 @@ function ContextSources({ context }: { context: WorkshopContext }) {
           <SourceGroup label={sourceKindLabel("knowledge")} sources={context.knowledge} />
           <SourceGroup label={sourceKindLabel("open_question")} sources={context.openQuestions} />
           <SourceGroup label={sourceKindLabel("requirement")} sources={context.requirements} />
-          <SourceGroup label={sourceKindLabel("stage_doc")} sources={context.stageDocs} />
+          <SourceGroup label={sourceKindLabel("stage_doc")} sources={context.stageDocs} onOpenDoc={onOpenStageDoc} />
           <SourceGroup label={sourceKindLabel("material")} sources={context.materials} />
           <SourceGroup label={sourceKindLabel("archive_doc")} sources={context.archiveDocs} />
           {context.changeDiffs.length > 0 ? (
@@ -936,7 +962,7 @@ export function WorkshopZone({
                   </div>
                 )}
               </fieldset>
-              <ContextSources context={context} />
+              <ContextSources context={context} onOpenStageDoc={onOpenStageDoc} />
               {templateKey === "retro_summary" ? (
                 <p className="text-caption text-muted-foreground">
                   {DOCS_COPY.variants.summaryTemplateHint}
@@ -972,7 +998,7 @@ export function WorkshopZone({
                   className="font-mono text-caption"
                 />
               </Field>
-              <ContextSources context={context} />
+              <ContextSources context={context} onOpenStageDoc={onOpenStageDoc} />
               {error ? <ErrorLine>{error}</ErrorLine> : null}
               <div className="flex flex-wrap items-center gap-2">
                 <Button
