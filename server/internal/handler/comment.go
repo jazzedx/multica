@@ -3657,7 +3657,7 @@ func (h *Handler) resolveMentionedAgentCommentTriggers(ctx context.Context, issu
 		}
 		definitionSquad, person, routeErr := h.squadDefinitionRoute(ctx, issue, agent, authorType, authorID, opts)
 		if routeErr != nil {
-			blockTarget("agent", m.ID, ReasonInvocationNotAllowed)
+			blockTarget("agent", m.ID, ReasonInternalError)
 			continue
 		}
 		if definitionSquad.Valid {

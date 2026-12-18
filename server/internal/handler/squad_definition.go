@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"strings"
 
@@ -57,8 +56,12 @@ func (h *Handler) squadDefinitionRoute(ctx context.Context, issue db.Issue, agen
 		return pgtype.UUID{}, user, err
 	}
 	squad, err := h.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: squadID, WorkspaceID: issue.WorkspaceID})
-	if err != nil || squad.ArchivedAt.Valid || squad.LeaderID == agent.ID || !user.Valid {
-		return squadID, user, errors.New("invalid squad definition context")
+	if err != nil {
+		return squadID, user, err
+	}
+	if squad.ArchivedAt.Valid || squad.LeaderID == agent.ID {
+		// A roster entry that cannot be used must never become a direct invocation.
+		return squadID, pgtype.UUID{}, nil
 	}
 	return squadID, user, nil
 }
