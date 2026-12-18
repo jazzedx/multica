@@ -1,4 +1,12 @@
-import type { WorkbenchRequirement } from "../workbench-model";
+import type { ContractRecord } from "@multica/custom-omac/model";
+import {
+  requirementDeliveryEvidence,
+} from "../model";
+import {
+  requirementLifecycleLabel,
+  requirementLifecycleState,
+  type WorkbenchRequirement,
+} from "../workbench-model";
 import {
   allKnowledgeEntries,
   isOpenQuestion,
@@ -9,13 +17,16 @@ import {
   type DocsStageDoc,
   type StageDocCategory,
 } from "./model";
+import { parsePrdSpec } from "./studio-model";
 
 /**
- * MULT-104 pure model for the docs workshop (文档工坊): the three P0 document
- * templates, parameter confirmation, bounded context assembly from the
- * project knowledge base, metadata header rendering/parsing, pre-finalize
- * self-check, local deterministic drafts (used when the assistant is
- * unavailable or for tests) and assistant prompt construction.
+ * MULT-104/MULT-106 pure model for the docs workshop (文档工坊): document
+ * templates (P0 communication templates + P1 delivery/training templates),
+ * parameter confirmation, bounded context assembly from the project
+ * knowledge base and dev-workbench delivery facts, metadata header
+ * rendering/parsing, pre-finalize self-check, local deterministic drafts
+ * (used when the assistant is unavailable or for tests) and assistant prompt
+ * construction.
  *
  * Everything persists through the existing doc API into `03 阶段文档`; the
  * workshop never touches G2–G5 gates or `pipeline:artifact` markers.
@@ -36,8 +47,26 @@ export const WORKSHOP_TEMPLATE_KEYS = [
   "progress_report",
   "requirement_confirmation",
   "review_decision",
+  "change_notice",
+  "solution_report",
+  "user_manual",
+  "acceptance_checklist",
+  "release_announcement",
 ] as const;
 export type WorkshopTemplateKey = (typeof WORKSHOP_TEMPLATE_KEYS)[number];
+
+export const WORKSHOP_P1_TEMPLATE_KEYS = [
+  "change_notice",
+  "solution_report",
+  "user_manual",
+  "acceptance_checklist",
+  "release_announcement",
+] as const;
+export type WorkshopP1TemplateKey = (typeof WORKSHOP_P1_TEMPLATE_KEYS)[number];
+
+export function isP1WorkshopTemplate(key: WorkshopTemplateKey): key is WorkshopP1TemplateKey {
+  return (WORKSHOP_P1_TEMPLATE_KEYS as readonly string[]).includes(key);
+}
 
 export interface WorkshopTemplate {
   key: WorkshopTemplateKey;
@@ -51,6 +80,8 @@ export interface WorkshopTemplate {
   defaultLength: WorkshopLength;
   outline: readonly string[];
   stageCategories: readonly string[];
+  /** Optional knowledge-ID prefixes this template may cite (empty = all). */
+  knowledgePrefixes?: readonly string[];
 }
 
 export const WORKSHOP_TEMPLATES: readonly WorkshopTemplate[] = [
@@ -111,6 +142,103 @@ export const WORKSHOP_TEMPLATES: readonly WorkshopTemplate[] = [
     ],
     stageCategories: ["契约与决策", "PRD", "UED", "4A 架构", "其他"],
   },
+  {
+    key: "change_notice",
+    label: "变更说明与影响告知",
+    shortLabel: "变更说明",
+    category: "业务沟通材料",
+    description: "面向业务/客户说明新旧版本差异、影响范围、需重新确认事项与生效条件。",
+    defaultAudience: "业务方 / 客户",
+    defaultPurpose: "说明变更内容与影响范围",
+    defaultScope: "对外",
+    defaultLength: "中等",
+    outline: [
+      "一、变更摘要",
+      "二、新旧版本差异",
+      "三、影响范围",
+      "四、需重新确认事项",
+      "五、生效条件与时间",
+    ],
+    stageCategories: ["PRD", "UED", "4A 架构", "契约与决策", "交付与培训", "阶段交流材料"],
+  },
+  {
+    key: "solution_report",
+    label: "方案汇报材料",
+    shortLabel: "方案汇报",
+    category: "阶段交流材料",
+    description: "面向管理层/客户汇报目标、范围、方案、关键决策与备选、风险与待确认及计划。",
+    defaultAudience: "管理层 / 客户",
+    defaultPurpose: "汇报方案与关键决策",
+    defaultScope: "对外",
+    defaultLength: "中等",
+    outline: [
+      "一、目标与背景",
+      "二、方案范围",
+      "三、推荐方案",
+      "四、关键决策与备选",
+      "五、风险与待确认",
+      "六、计划与下一步",
+    ],
+    stageCategories: ["PRD", "UED", "4A 架构", "契约与决策", "阶段交流材料", "业务沟通材料", "其他"],
+  },
+  {
+    key: "user_manual",
+    label: "用户操作手册 / 培训材料 / FAQ",
+    shortLabel: "用户手册 / 培训 FAQ",
+    category: "交付与培训",
+    description: "面向非技术受众生成操作步骤、角色权限、字段说明、常见问题与异常处理。",
+    defaultAudience: "业务用户 / 门店人员",
+    defaultPurpose: "指导操作与培训答疑",
+    defaultScope: "对外",
+    defaultLength: "详细",
+    outline: [
+      "一、适用角色与权限",
+      "二、操作步骤",
+      "三、字段与规则说明",
+      "四、常见问题（FAQ）",
+      "五、异常处理与支持",
+    ],
+    stageCategories: ["PRD", "UED", "交付与培训", "阶段交流材料", "业务沟通材料"],
+    knowledgePrefixes: ["BR", "TM", "BP"],
+  },
+  {
+    key: "acceptance_checklist",
+    label: "验收清单 / 交付确认单",
+    shortLabel: "验收清单 / 交付确认单",
+    category: "交付与培训",
+    description: "基于 PRD 验收标准矩阵与研发工作台交付证据/发布事实整理业务验收清单与签认项。",
+    defaultAudience: "业务验收方 / 交付方",
+    defaultPurpose: "组织业务验收与交付签认",
+    defaultScope: "内部",
+    defaultLength: "中等",
+    outline: [
+      "一、验收范围与依据",
+      "二、需求验收标准清单",
+      "三、交付证据与发布事实",
+      "四、待确认与未覆盖项",
+      "五、验收结论与签认",
+    ],
+    stageCategories: ["PRD", "UED", "4A 架构", "契约与决策", "交付与培训"],
+  },
+  {
+    key: "release_announcement",
+    label: "上线 / 交付公告",
+    shortLabel: "上线 / 交付公告",
+    category: "业务沟通材料",
+    description: "基于交付说明、发布记录与需求状态生成对外/对内公告草稿（范围、时间、影响、支持渠道）。",
+    defaultAudience: "业务用户 / 客户",
+    defaultPurpose: "发布上线或交付公告",
+    defaultScope: "对外",
+    defaultLength: "简短",
+    outline: [
+      "一、上线/交付范围",
+      "二、时间与生效条件",
+      "三、影响说明",
+      "四、支持与反馈渠道",
+      "五、待确认事项",
+    ],
+    stageCategories: ["阶段交流材料", "业务沟通材料", "交付与培训", "PRD", "契约与决策"],
+  },
 ];
 
 export function workshopTemplate(key: WorkshopTemplateKey): WorkshopTemplate {
@@ -121,6 +249,13 @@ export function workshopTemplate(key: WorkshopTemplateKey): WorkshopTemplate {
 export function inferWorkshopTemplate(instruction: string): WorkshopTemplateKey | null {
   const text = instruction.trim();
   if (!text) return null;
+  if (/变更说明|变更告知|影响告知|变更通知|变更影响|版本差异/.test(text)) return "change_notice";
+  if (/方案汇报|汇报材料|汇报大纲/.test(text)) return "solution_report";
+  if (/用户手册|操作手册|培训材料|培训 FAQ|培训|FAQ|常见问题|使用手册|手册/.test(text)) {
+    return "user_manual";
+  }
+  if (/验收清单|验收确认|交付确认|交付清单|签认|验收/.test(text)) return "acceptance_checklist";
+  if (/上线公告|交付公告|上线通知|发布公告|公告/.test(text)) return "release_announcement";
   if (/周报|进展|里程碑|阶段汇报/.test(text)) return "progress_report";
   if (/确认单|范围|排除项|范围确认/.test(text)) return "requirement_confirmation";
   if (/评审|决策|结论|退回|通过/.test(text)) return "review_decision";
@@ -134,6 +269,10 @@ export interface WorkshopParams {
   length: WorkshopLength;
   relatedRequirements: string[];
   instruction: string;
+  /** Optional scope lines supplied for change notices / solution reports. */
+  scopeItems?: string[];
+  /** Optional exclusion lines supplied for change notices / solution reports. */
+  exclusionItems?: string[];
 }
 
 export function defaultWorkshopParams(
@@ -148,6 +287,8 @@ export function defaultWorkshopParams(
     length: template.defaultLength,
     relatedRequirements: [],
     instruction: "",
+    scopeItems: [],
+    exclusionItems: [],
     ...overrides,
   };
 }
@@ -179,6 +320,76 @@ export interface WorkshopSource {
   docId?: string | null;
   revision?: number | null;
   body?: string;
+  /** Structured business-knowledge fields kept for manual/FAQ generation. */
+  condition?: string;
+  action?: string;
+  exception?: string;
+  flowSteps?: string;
+  flowException?: string;
+}
+
+/** Current and optional previous revision content of a stage doc. */
+export interface WorkshopDocSnapshot {
+  docId: string;
+  title: string;
+  category: string;
+  revision: number | null;
+  content: string;
+  previousRevision?: number | null;
+  previousContent?: string;
+}
+
+export interface WorkshopDocChange {
+  docId: string;
+  title: string;
+  category: string;
+  fromRevision: number | null;
+  toRevision: number | null;
+  addedLines: readonly string[];
+  removedLines: readonly string[];
+}
+
+export interface WorkshopPrdField {
+  name: string;
+  control: string;
+  validation: string;
+  ruleRefs: readonly string[];
+}
+
+export interface WorkshopPrdRequirement {
+  reqId: string;
+  title: string;
+  description: string;
+  ruleRefs: readonly string[];
+  fields: readonly WorkshopPrdField[];
+  interactions: readonly string[];
+  acceptance: readonly string[];
+  sourceRef: string;
+}
+
+export interface WorkshopDeliveryEvidence {
+  requirementId: string;
+  requirementTitle: string;
+  contractId: string;
+  contractVersion: number;
+  taskId: string;
+  taskTitle: string;
+  criterion: string;
+  criterionStatus: string;
+  evidenceKind: string;
+  evidenceUrl: string;
+  evidenceLabel: string;
+  ref: string;
+}
+
+export interface WorkshopReleaseFact {
+  requirementId: string;
+  title: string;
+  status: string;
+  statusKey: string;
+  lifecycle: string;
+  lifecycleLabel: string;
+  released: boolean;
 }
 
 export interface WorkshopContext {
@@ -191,6 +402,12 @@ export interface WorkshopContext {
   stageDocs: WorkshopSource[];
   materials: WorkshopSource[];
   gaps: string[];
+  scopeItems: string[];
+  exclusionItems: string[];
+  changeDiffs: WorkshopDocChange[];
+  prdRequirements: WorkshopPrdRequirement[];
+  deliveryEvidence: WorkshopDeliveryEvidence[];
+  releaseFacts: WorkshopReleaseFact[];
 }
 
 function upperSet(values: readonly string[]): Set<string> {
@@ -235,7 +452,153 @@ function sourceFromKnowledge(entry: DocsKnowledgeEntry, kind: "knowledge" | "ope
     confirmed: entry.status === "已确认",
     ref: entry.id,
     body: entry.content,
+    ...(entry.condition ? { condition: entry.condition } : {}),
+    ...(entry.action ? { action: entry.action } : {}),
+    ...(entry.exception ? { exception: entry.exception } : {}),
+    ...(entry.flowSteps ? { flowSteps: entry.flowSteps } : {}),
+    ...(entry.flowException ? { flowException: entry.flowException } : {}),
   };
+}
+
+function cleanTextList(values: readonly string[] | undefined): string[] {
+  const result: string[] = [];
+  for (const raw of values ?? []) {
+    for (const part of raw.split(/\r?\n/)) {
+      const value = part.trim().replace(/^[-*+\d.、]\s*/, "");
+      if (!value || value === "无" || result.includes(value)) continue;
+      result.push(value);
+    }
+  }
+  return result;
+}
+
+function knowledgePrefixOf(entry: DocsKnowledgeEntry): string {
+  const raw = entry.id.split("-")[0] ?? "";
+  return raw.trim().toUpperCase();
+}
+
+function snapshotPrdRequirements(
+  snapshots: readonly WorkshopDocSnapshot[],
+): WorkshopPrdRequirement[] {
+  const result: WorkshopPrdRequirement[] = [];
+  const seen = new Set<string>();
+  for (const snapshot of snapshots) {
+    if (snapshot.category !== "PRD" && !/PRD/i.test(snapshot.title)) continue;
+    let spec;
+    try {
+      spec = parsePrdSpec(snapshot.content);
+    } catch {
+      continue;
+    }
+    const sourceRef = `${snapshot.docId}@${snapshot.revision ?? 0}`;
+    for (const requirement of spec.requirements) {
+      const key = `${sourceRef}|${requirement.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push({
+        reqId: requirement.id,
+        title: requirement.title,
+        description: requirement.description,
+        ruleRefs: [...requirement.ruleRefs],
+        fields: requirement.fields.map((field) => ({
+          name: field.name,
+          control: field.control,
+          validation: field.validation,
+          ruleRefs: [...field.ruleRefs],
+        })),
+        interactions: [...requirement.interactions],
+        acceptance: [...requirement.acceptance],
+        sourceRef,
+      });
+    }
+  }
+  return result;
+}
+
+function changeDiffsFromSnapshots(
+  stageDocs: readonly WorkshopSource[],
+  snapshots: readonly WorkshopDocSnapshot[],
+): WorkshopDocChange[] {
+  const byId = new Map(snapshots.map((snapshot) => [snapshot.docId, snapshot]));
+  const result: WorkshopDocChange[] = [];
+  for (const source of stageDocs) {
+    if (!source.docId) continue;
+    const snapshot = byId.get(source.docId);
+    if (!snapshot || snapshot.previousContent === undefined) continue;
+    if (snapshot.previousRevision !== undefined && snapshot.previousRevision === null) continue;
+    const diff = workshopDiffLines(snapshot.previousContent, snapshot.content);
+    const addedLines = diff
+      .filter((line) => line.kind === "add")
+      .map((line) => line.text.trim())
+      .filter(Boolean)
+      .slice(0, 8);
+    const removedLines = diff
+      .filter((line) => line.kind === "remove")
+      .map((line) => line.text.trim())
+      .filter(Boolean)
+      .slice(0, 8);
+    if (addedLines.length === 0 && removedLines.length === 0) continue;
+    result.push({
+      docId: source.docId,
+      title: snapshot.title || source.title,
+      category: source.status || snapshot.category || "其他",
+      fromRevision: snapshot.previousRevision ?? null,
+      toRevision: snapshot.revision ?? source.revision ?? null,
+      addedLines,
+      removedLines,
+    });
+  }
+  return result;
+}
+
+function deliveryEvidenceFor(
+  rows: readonly WorkbenchRequirement[],
+  contracts: readonly ContractRecord[],
+): WorkshopDeliveryEvidence[] {
+  if (contracts.length === 0) return [];
+  const result: WorkshopDeliveryEvidence[] = [];
+  for (const row of rows) {
+    const evidence = requirementDeliveryEvidence(row, contracts);
+    for (const item of evidence.items) {
+      const contract = contracts.find((entry) => entry.id === item.contractId);
+      const task = contract?.tasks.find((entry) => entry.id === item.taskId);
+      const criterion = task?.acceptance.find((entry) => entry.text === item.criterion);
+      result.push({
+        requirementId: row.id,
+        requirementTitle: row.title,
+        contractId: item.contractId,
+        contractVersion: item.contractVersion,
+        taskId: item.taskId,
+        taskTitle: item.taskTitle,
+        criterion: item.criterion,
+        criterionStatus: criterion?.status ?? "",
+        evidenceKind: item.link.kind,
+        evidenceUrl: item.link.url,
+        evidenceLabel: item.link.label || item.link.url,
+        ref: `${item.contractId}@v${item.contractVersion}`,
+      });
+      if (result.length >= 40) return result;
+    }
+  }
+  return result;
+}
+
+function releaseFactsFor(rows: readonly WorkbenchRequirement[]): WorkshopReleaseFact[] {
+  return rows.map((row) => {
+    const state = requirementLifecycleState(row);
+    const status = row.status || row.statusKey || "未知";
+    const released =
+      state === "released" || state === "retro_done" || /已发布/.test(status);
+    return {
+      requirementId: row.id,
+      title: row.title,
+      status,
+      statusKey: row.statusKey ?? "",
+      lifecycle: state,
+      lifecycleLabel: requirementLifecycleLabel(row),
+      released,
+    };
+  });
 }
 
 /**
@@ -250,14 +613,22 @@ export function assembleWorkshopContext(input: {
   requirements: readonly WorkbenchRequirement[];
   templateKey: WorkshopTemplateKey;
   params: WorkshopParams;
+  /** Dev-workbench contracts used to cite delivery evidence/release facts. */
+  contracts?: readonly ContractRecord[];
+  /** Current/previous revision contents of stage docs used for diffs/AC. */
+  docSnapshots?: readonly WorkshopDocSnapshot[];
 }): WorkshopContext {
   const template = workshopTemplate(input.templateKey);
   const wanted = upperSet(input.params.relatedRequirements);
   const gaps: string[] = [];
+  const scopeItems = cleanTextList(input.params.scopeItems);
+  const exclusionItems = cleanTextList(input.params.exclusionItems);
 
   const requirementSources: WorkshopSource[] = [];
+  const includedRows: WorkbenchRequirement[] = [];
   for (const row of input.requirements) {
     if (wanted.size > 0 && !wanted.has(row.id.toUpperCase())) continue;
+    includedRows.push(row);
     requirementSources.push({
       kind: "requirement",
       id: row.id,
@@ -276,8 +647,14 @@ export function assembleWorkshopContext(input: {
   }
 
   const entries = allKnowledgeEntries(input.catalog).filter((entry) => entry.status !== "已废弃");
+  const prefixes = template.knowledgePrefixes;
   const nonOq = entries
-    .filter((entry) => !isOpenQuestion(entry) && knowledgeRelevant(entry, wanted))
+    .filter(
+      (entry) =>
+        !isOpenQuestion(entry) &&
+        knowledgeRelevant(entry, wanted) &&
+        (!prefixes || prefixes.includes(knowledgePrefixOf(entry))),
+    )
     .sort((left, right) => {
       const leftConfirmed = left.status === "已确认" ? 0 : 1;
       const rightConfirmed = right.status === "已确认" ? 0 : 1;
@@ -331,11 +708,61 @@ export function assembleWorkshopContext(input: {
       ref: material.materialId || material.docId || material.name,
     }));
 
+  const snapshots = input.docSnapshots ?? [];
+  const includedDocIds = new Set(stageDocs.map((source) => source.docId).filter(Boolean));
+  const relevantSnapshots = snapshots.filter(
+    (snapshot) => includedDocIds.size === 0 || includedDocIds.has(snapshot.docId),
+  );
+  const changeDiffs =
+    template.key === "change_notice"
+      ? changeDiffsFromSnapshots(stageDocs, relevantSnapshots)
+      : [];
+  const prdRequirements = templateRequiresPrdDetails(template.key)
+    ? snapshotPrdRequirements(relevantSnapshots)
+    : [];
+  const deliveryEvidence =
+    template.key === "acceptance_checklist"
+      ? deliveryEvidenceFor(includedRows, input.contracts ?? [])
+      : [];
+  const releaseFacts =
+    template.key === "change_notice" ||
+    template.key === "acceptance_checklist" ||
+    template.key === "release_announcement"
+      ? releaseFactsFor(includedRows)
+      : [];
+
   if (knowledge.length === 0 && oqSources.length === 0) {
     gaps.push("项目知识库缺少可引用的知识条目与 OQ");
   }
   if (stageDocs.length === 0) {
     gaps.push("未找到相关阶段文档（PRD/UED/契约等）");
+  }
+  if (template.key === "change_notice") {
+    if (stageDocs.length > 0 && changeDiffs.length === 0) {
+      gaps.push("未获取到新旧 revision 差异（缺少历史版本内容），请人工补充差异并标注待确认");
+    }
+    if (scopeItems.length === 0) gaps.push("未填写变更范围（待补充）");
+    if (exclusionItems.length === 0) gaps.push("未填写排除项（待补充）");
+  }
+  if (template.key === "user_manual") {
+    if (prdRequirements.length === 0) {
+      gaps.push("缺少 PRD 文档内容，无法按 REQ/规则逐条追溯操作步骤");
+    }
+    if (knowledge.length === 0) gaps.push("缺少可引用的 BR/TM/BP 业务知识条目");
+  }
+  if (template.key === "acceptance_checklist") {
+    if (prdRequirements.length === 0) {
+      gaps.push("缺少 PRD 验收标准矩阵（需读取 PRD 文档内容）");
+    }
+    if (deliveryEvidence.length === 0) {
+      gaps.push("研发工作台暂无可引用的交付证据（不编造证据）");
+    }
+    if (releaseFacts.length === 0) gaps.push("未找到关联需求状态与发布事实");
+  }
+  if (template.key === "release_announcement") {
+    if (!releaseFacts.some((fact) => fact.released)) {
+      gaps.push("尚未检测到已发布需求事实（上线时间与范围待确认）");
+    }
   }
 
   return {
@@ -348,6 +775,12 @@ export function assembleWorkshopContext(input: {
     stageDocs,
     materials,
     gaps,
+    scopeItems,
+    exclusionItems,
+    changeDiffs,
+    prdRequirements,
+    deliveryEvidence,
+    releaseFacts,
   };
 }
 
@@ -486,6 +919,16 @@ export function buildWorkshopDocContent(input: {
     `- 文档状态：${input.status}`,
     `- 依据素材：${joinRefList(basisMaterials)}`,
     `- 依据阶段文档：${joinRefList(basisStageDocs)}`,
+    ...(input.context.changeDiffs.length > 0
+      ? [
+          `- 变更差异：${input.context.changeDiffs
+            .map(
+              (diff) =>
+                `${diff.docId}@${diff.fromRevision ?? 0}→${diff.toRevision ?? 0}`,
+            )
+            .join("、")}`,
+        ]
+      : []),
     "- 生成方式：AI 对话生成",
     "",
     "## 正文",
@@ -620,6 +1063,371 @@ export function buildLocalWorkshopOutline(context: WorkshopContext): string {
   return lines.join("\n");
 }
 
+interface P1BodyParts {
+  knowledgeLines: string[];
+  pendingLines: string[];
+  requirementLines: string[];
+  stageDocLines: string[];
+  materialLines: string[];
+  fallbackCite: string;
+}
+
+function manualKnowledgeLine(source: WorkshopSource): string {
+  const details = [
+    source.body,
+    source.condition ? `条件：${source.condition}` : "",
+    source.action ? `动作：${source.action}` : "",
+    source.exception ? `例外：${source.exception}` : "",
+    source.flowSteps ? `步骤：${source.flowSteps}` : "",
+    source.flowException ? `异常分支：${source.flowException}` : "",
+  ]
+    .filter(Boolean)
+    .join("；");
+  const suffix = source.confirmed ? "" : "，待确认";
+  return `- ${source.id} ${source.title}：${details || "待补充"}（来源：${source.ref}${suffix}）`;
+}
+
+function p1SectionLines(
+  templateKey: WorkshopTemplateKey,
+  heading: string,
+  context: WorkshopContext,
+  parts: P1BodyParts,
+): string[] | null {
+  const confirmedKnowledge = context.knowledge.filter((source) => source.confirmed);
+  const manualKnowledgeLines = context.knowledge.map(manualKnowledgeLine);
+
+  if (templateKey === "change_notice") {
+    if (heading.includes("变更摘要")) {
+      const lines = [
+        `- 项目：${context.projectName}`,
+        `- 范围：${context.scopeItems.length > 0 ? context.scopeItems.join("；") : "待补充"}`,
+        `- 排除项：${context.exclusionItems.length > 0 ? context.exclusionItems.join("；") : "待补充"}`,
+        `- 变更文档：${
+          context.changeDiffs.length > 0
+            ? context.changeDiffs
+                .map((diff) => `${diff.docId}@${diff.fromRevision ?? "?"} → ${diff.toRevision ?? "?"}`)
+                .join("、")
+            : "待补充（未获取到新旧 revision 差异）"
+        }`,
+        ...parts.requirementLines,
+        ...parts.stageDocLines,
+      ];
+      if (lines.length <= 5) lines.push(`- 依据：${parts.fallbackCite}`);
+      return lines;
+    }
+    if (heading.includes("新旧版本差异") || heading.includes("版本差异")) {
+      if (context.changeDiffs.length === 0) {
+        return [
+          "- （待补充：缺少历史版本内容，无法比较新旧 revision 差异；请人工核对并标注待确认）",
+          `- 依据：${parts.fallbackCite}`,
+        ];
+      }
+      const lines: string[] = [];
+      for (const diff of context.changeDiffs) {
+        lines.push(
+          `- ${diff.title}（${diff.docId}：revision ${diff.fromRevision ?? "?"} → ${diff.toRevision ?? "?"}）（依据：${diff.docId}@${diff.toRevision ?? 0}）`,
+        );
+        for (const added of diff.addedLines.slice(0, 4)) {
+          lines.push(`  - 新增：${added}（依据：${diff.docId}@${diff.toRevision ?? 0}）`);
+        }
+        for (const removed of diff.removedLines.slice(0, 4)) {
+          lines.push(`  - 移除：${removed}（依据：${diff.docId}@${diff.fromRevision ?? 0}）`);
+        }
+      }
+      return lines;
+    }
+    if (heading.includes("影响范围")) {
+      const lines = [...parts.knowledgeLines, ...parts.requirementLines];
+      if (lines.length === 0) lines.push("- （待补充：受影响知识/规则与需求范围）");
+      lines.push(`- 依据：${parts.fallbackCite}`);
+      return lines;
+    }
+    if (heading.includes("需重新确认") || heading.includes("重新确认")) {
+      const lines = [...parts.pendingLines];
+      for (const diff of context.changeDiffs) {
+        lines.push(
+          `- 需复核：${diff.title}（依据：${diff.docId}@${diff.toRevision ?? 0}，待确认）`,
+        );
+      }
+      if (lines.length === 0) lines.push("- 暂无待确认项");
+      return lines;
+    }
+    if (heading.includes("生效条件")) {
+      const lines = [
+        "- 生效条件：（待补充：以发布确认与需求状态为准）",
+        "- 生效时间：（待补充：缺少发布记录，不编造日期）",
+      ];
+      for (const fact of context.releaseFacts) {
+        lines.push(
+          `- ${fact.requirementId} ${fact.title}：${fact.status}${fact.released ? "（已发布）" : "（未发布）"}（来源：${fact.requirementId}）`,
+        );
+      }
+      return lines;
+    }
+  }
+
+  if (templateKey === "solution_report") {
+    const external = context.params.scope === "对外";
+    const reportKnowledgeLines = external
+      ? confirmedKnowledge.map(sourceBullet)
+      : parts.knowledgeLines;
+    if (heading.includes("目标与背景")) {
+      const lines = [
+        `- 项目：${context.projectName}`,
+        `- 目标：${context.params.purpose}`,
+        ...parts.requirementLines,
+        ...reportKnowledgeLines,
+      ];
+      if (lines.length <= 2) lines.push(`- 依据：${parts.fallbackCite}`);
+      return lines;
+    }
+    if (heading.includes("方案范围")) {
+      return [
+        `- 范围：${context.scopeItems.length > 0 ? context.scopeItems.join("；") : "待补充"}`,
+        `- 排除项：${context.exclusionItems.length > 0 ? context.exclusionItems.join("；") : "待补充"}`,
+        ...parts.requirementLines,
+        ...parts.stageDocLines,
+      ];
+    }
+    if (heading.includes("推荐方案")) {
+      const lines = [...parts.stageDocLines, ...reportKnowledgeLines];
+      for (const requirement of context.prdRequirements.slice(0, 6)) {
+        lines.push(
+          `- 方案要点：${requirement.reqId} ${requirement.title}：${requirement.description || "待补充"}（需求：${requirement.reqId}；来源：${requirement.sourceRef}）`,
+        );
+      }
+      if (lines.length === 0) lines.push(`- （待补充：推荐方案与依据）${parts.fallbackCite}`);
+      return lines;
+    }
+    if (heading.includes("关键决策")) {
+      const decisionDocs = context.stageDocs.filter(
+        (source) => source.status === "契约与决策" || source.status === "4A 架构",
+      );
+      const lines = decisionDocs.map(
+        (source) => `- 决策/架构依据：${source.title}（依据：${source.ref}）`,
+      );
+      lines.push("- 备选方案：（待补充：需业务/研发确认，不编造）");
+      if (lines.length === 1) lines.push(`- 依据：${parts.fallbackCite}`);
+      return lines;
+    }
+    if (heading.includes("风险") || heading.includes("待确认")) {
+      if (external) {
+        return [
+          `- 对外版提示：不展开内部未决项与内部追踪号；待确认事项 ${parts.pendingLines.length} 项需内部确认后再披露（待确认）`,
+          "- 风险影响与应对：（待确认：由项目组内部确认后补充）",
+        ];
+      }
+      const lines = [...parts.pendingLines];
+      if (lines.length === 0) lines.push("- 暂无待确认项");
+      lines.push("- （待补充：风险影响、应对措施与责任人）");
+      return lines;
+    }
+    if (heading.includes("计划")) {
+      return ["- （待补充：里程碑计划、负责人与时间点；不编造日期）"];
+    }
+  }
+
+  if (templateKey === "user_manual") {
+    if (heading.includes("适用角色") || heading.includes("角色与权限")) {
+      const lines = [...manualKnowledgeLines];
+      if (lines.length === 0) {
+        lines.push("- （待补充：角色、权限与术语说明；缺少 BR/TM/BP 知识条目）");
+      }
+      lines.push(`- 依据：${parts.fallbackCite}`);
+      return lines;
+    }
+    if (heading.includes("操作步骤")) {
+      const lines: string[] = [];
+      if (context.prdRequirements.length === 0) {
+        lines.push("- （待补充：PRD 尚未定义 REQ/操作步骤，不得编造未定义行为）");
+        lines.push(...parts.requirementLines);
+      }
+      for (const requirement of context.prdRequirements.slice(0, 8)) {
+        lines.push(
+          `- 步骤：${requirement.title}（需求：${requirement.reqId}；来源：${requirement.sourceRef}）`,
+        );
+        if (requirement.description.trim()) {
+          lines.push(
+            `  - 说明：${requirement.description.trim()}（需求：${requirement.reqId}；来源：${requirement.sourceRef}）`,
+          );
+        }
+        for (const field of requirement.fields.slice(0, 6)) {
+          const rules = field.ruleRefs.length > 0 ? `；规则：${field.ruleRefs.join("、")}` : "";
+          lines.push(
+            `  - 字段「${field.name || "待补充"}」：${field.control || "待补充"}，校验：${field.validation || "待补充"}${rules}（需求：${requirement.reqId}；来源：${requirement.sourceRef}）`,
+          );
+        }
+        for (const interaction of requirement.interactions.slice(0, 4)) {
+          lines.push(
+            `  - 交互：${interaction}（需求：${requirement.reqId}；来源：${requirement.sourceRef}）`,
+          );
+        }
+      }
+      const uedDocs = context.stageDocs.filter((source) => source.status === "UED");
+      lines.push(
+        uedDocs.length > 0
+          ? `- UED 交互依据：${uedDocs.map((source) => `${source.title}（依据：${source.ref}）`).join("；")}`
+          : "- UED 交互依据：（待补充：未找到 UED 交互稿）",
+      );
+      if (lines.length <= 1) lines.push(`- 依据：${parts.fallbackCite}`);
+      return lines;
+    }
+    if (heading.includes("字段") || heading.includes("规则说明")) {
+      const lines = [...manualKnowledgeLines];
+      for (const requirement of context.prdRequirements.slice(0, 6)) {
+        for (const field of requirement.fields.slice(0, 4)) {
+          const rules = field.ruleRefs.length > 0 ? `；规则：${field.ruleRefs.join("、")}` : "";
+          lines.push(
+            `- ${requirement.reqId} 字段「${field.name || "待补充"}」：${field.validation || "待补充"}${rules}（需求：${requirement.reqId}；来源：${requirement.sourceRef}）`,
+          );
+        }
+      }
+      if (lines.length === 0) lines.push(`- （待补充：字段与规则说明）${parts.fallbackCite}`);
+      return lines;
+    }
+    if (heading.includes("FAQ") || heading.includes("常见问题")) {
+      const lines = [...parts.pendingLines];
+      if (lines.length === 0) lines.push("- 暂无待确认 FAQ；未定义行为请标注待确认。");
+      lines.push("- （待补充：常见操作问题与标准答复，不得编造未定义行为）");
+      return lines;
+    }
+    if (heading.includes("异常处理") || heading.includes("异常") || heading.includes("支持")) {
+      const lines: string[] = [];
+      for (const source of context.knowledge) {
+        const exception = [source.exception, source.flowException].filter(Boolean).join("；");
+        if (!exception) continue;
+        lines.push(
+          `- ${source.id} ${source.title}：${exception}（来源：${source.ref}${source.confirmed ? "" : "，待确认"}）`,
+        );
+      }
+      if (lines.length === 0) {
+        lines.push("- （待补充：异常处理分支与支持渠道；PRD/UED 未定义行为不得编造）");
+      }
+      lines.push("- 支持渠道：（待补充）");
+      return lines;
+    }
+  }
+
+  if (templateKey === "acceptance_checklist") {
+    if (heading.includes("验收范围") || heading.includes("验收依据")) {
+      const lines = [
+        ...parts.requirementLines,
+        ...parts.stageDocLines,
+      ];
+      if (lines.length === 0) lines.push(`- （待补充：验收范围与依据）${parts.fallbackCite}`);
+      return lines;
+    }
+    if (heading.includes("验收标准清单") || heading.includes("需求验收标准")) {
+      const lines: string[] = [];
+      if (context.prdRequirements.length === 0) {
+        lines.push("- （待补充：缺少 PRD 验收标准矩阵，无法生成逐条验收清单）");
+      }
+      for (const requirement of context.prdRequirements.slice(0, 8)) {
+        lines.push(
+          `- ${requirement.reqId} ${requirement.title}（来源：${requirement.sourceRef}）`,
+        );
+        if (requirement.acceptance.length === 0) {
+          lines.push(
+            `  - 验收标准：（待补充：PRD 未定义可验证验收标准；待确认）（需求：${requirement.reqId}；来源：${requirement.sourceRef}）`,
+          );
+        }
+        for (const criterion of requirement.acceptance.slice(0, 6)) {
+          lines.push(
+            `  - 验收标准：${criterion}（需求：${requirement.reqId}；来源：${requirement.sourceRef}）`,
+          );
+        }
+      }
+      if (lines.length === 0) lines.push(`- 依据：${parts.fallbackCite}`);
+      return lines;
+    }
+    if (heading.includes("交付证据") || heading.includes("发布事实")) {
+      const lines: string[] = [];
+      for (const evidence of context.deliveryEvidence.slice(0, 20)) {
+        lines.push(
+          `- ${evidence.requirementId} ${evidence.criterion}：${evidence.evidenceLabel}（${evidence.evidenceKind}）${evidence.evidenceUrl}（依据：${evidence.ref}；需求：${evidence.requirementId}）`,
+        );
+      }
+      if (context.deliveryEvidence.length === 0) {
+        lines.push("- 暂无交付证据记录（研发工作台未提供或尚未关联蓝图），不得编造证据。");
+      }
+      for (const fact of context.releaseFacts) {
+        lines.push(
+          `- ${fact.requirementId} ${fact.title}：状态 ${fact.status}（${fact.lifecycleLabel}）${fact.released ? "，已发布" : "，未发布"}（来源：${fact.requirementId}）`,
+        );
+      }
+      if (context.releaseFacts.length === 0) {
+        lines.push("- 发布事实：（待补充：缺少需求状态与发布记录）");
+      }
+      return lines;
+    }
+    if (heading.includes("待确认") || heading.includes("未覆盖")) {
+      const lines = [...parts.pendingLines];
+      if (lines.length === 0) lines.push("- 暂无待确认项");
+      lines.push(
+        "- 未覆盖/待核对：验收标准与交付证据的逐条对应需人工核对（待确认）；未提供证据的验收项不得视为通过。",
+      );
+      return lines;
+    }
+    if (heading.includes("验收结论") || heading.includes("签认")) {
+      return [
+        "- 验收结论：（待确认：由业务验收人填写）",
+        "- 验收人 / 日期：（待确认）",
+        "- 交付签认：（待确认）",
+      ];
+    }
+  }
+
+  if (templateKey === "release_announcement") {
+    const external = context.params.scope === "对外";
+    if (heading.includes("上线") || heading.includes("交付范围") || heading.includes("范围")) {
+      const lines = [...parts.requirementLines, ...parts.stageDocLines];
+      for (const fact of context.releaseFacts) {
+        lines.push(
+          `- ${fact.requirementId} ${fact.title}：${fact.status}${fact.released ? "（已发布）" : "（未发布）"}（来源：${fact.requirementId}）`,
+        );
+      }
+      if (lines.length === 0) lines.push(`- （待补充：上线/交付范围）${parts.fallbackCite}`);
+      return lines;
+    }
+    if (heading.includes("时间") || heading.includes("生效条件")) {
+      const lines = [
+        "- 上线/交付时间：（待补充：缺少发布记录，不编造日期）",
+        "- 生效条件：（待确认）",
+      ];
+      for (const fact of context.releaseFacts.filter((item) => item.released)) {
+        lines.push(`- 已发布事实：${fact.requirementId} ${fact.title}（来源：${fact.requirementId}）`);
+      }
+      return lines;
+    }
+    if (heading.includes("影响说明") || heading.includes("影响")) {
+      if (external) {
+        const lines = [
+          ...confirmedKnowledge.map(sourceBullet),
+          `- 待确认影响：${context.openQuestions.length} 项未决 OQ 与未确认知识不对外展开（待确认）`,
+        ];
+        if (lines.length === 1) lines.push(`- 依据：${parts.fallbackCite}`);
+        return lines;
+      }
+      const lines = [...parts.knowledgeLines, ...parts.pendingLines];
+      if (lines.length === 0) lines.push(`- 影响说明：（待补充）${parts.fallbackCite}`);
+      return lines;
+    }
+    if (heading.includes("支持") || heading.includes("反馈渠道")) {
+      return ["- 支持渠道：（待补充：联系人/工单入口/帮助中心）"];
+    }
+    if (heading.includes("待确认")) {
+      const lines = external ? [] : [...parts.pendingLines];
+      if (external && parts.pendingLines.length > 0) {
+        lines.push(`- 待确认事项：${parts.pendingLines.length} 项内部未决项不对外展开（待确认）`);
+      }
+      lines.push("- 待确认：公告发布时间、影响范围与支持渠道。");
+      return lines;
+    }
+  }
+
+  return null;
+}
+
 /**
  * Deterministic offline body draft built from the assembled context. It never
  * invents metrics: missing facts stay as explicit 待补充 prompts, and
@@ -650,6 +1458,15 @@ export function buildLocalWorkshopBody(context: WorkshopContext, outline?: strin
   const fallbackCite = firstCitation(context);
 
   const sectionBody = (heading: string): string[] => {
+    const p1 = p1SectionLines(template.key, heading, context, {
+      knowledgeLines,
+      pendingLines,
+      requirementLines,
+      stageDocLines,
+      materialLines,
+      fallbackCite,
+    });
+    if (p1) return p1;
     if (heading.includes("阶段概览") || heading.includes("确认范围") || heading.includes("评审对象")) {
       const lines = [
         `- 项目：${context.projectName}`,
@@ -781,6 +1598,22 @@ export function checkWorkshopDocument(input: {
       known.add(source.id.toUpperCase());
       known.add(source.ref.toUpperCase());
     }
+    for (const requirement of input.context.prdRequirements) {
+      known.add(requirement.reqId.toUpperCase());
+      known.add(requirement.sourceRef.toUpperCase());
+      for (const ref of requirement.ruleRefs) known.add(ref.toUpperCase());
+    }
+    for (const diff of input.context.changeDiffs) {
+      known.add(diff.docId.toUpperCase());
+      known.add(`${diff.docId}@${diff.toRevision ?? 0}`.toUpperCase());
+    }
+    for (const evidence of input.context.deliveryEvidence) {
+      known.add(evidence.ref.toUpperCase());
+      known.add(evidence.contractId.toUpperCase());
+    }
+    for (const fact of input.context.releaseFacts) {
+      known.add(fact.requirementId.toUpperCase());
+    }
   }
   if (input.catalog) {
     for (const entry of allKnowledgeEntries(input.catalog)) known.add(entry.id.toUpperCase());
@@ -794,7 +1627,13 @@ export function checkWorkshopDocument(input: {
     meta.sourceKnowledgeIds.length > 0 ||
     meta.basisStageDocs.length > 0 ||
     meta.relatedRequirements.length > 0 ||
-    Boolean(input.context && workshopContextSources(input.context).length > 0);
+    Boolean(
+      input.context &&
+        (workshopContextSources(input.context).length > 0 ||
+          input.context.prdRequirements.length > 0 ||
+          input.context.deliveryEvidence.length > 0 ||
+          input.context.releaseFacts.length > 0),
+    );
   if (hasContextSources && citedSources.length === 0) {
     issues.push({
       kind: "missing_sources",
@@ -872,6 +1711,17 @@ export function checkWorkshopDocument(input: {
   };
 }
 
+const PRD_DETAIL_TEMPLATE_KEYS: readonly WorkshopTemplateKey[] = [
+  "change_notice",
+  "solution_report",
+  "user_manual",
+  "acceptance_checklist",
+];
+
+function templateRequiresPrdDetails(key: WorkshopTemplateKey): boolean {
+  return PRD_DETAIL_TEMPLATE_KEYS.includes(key);
+}
+
 /** Builds the project-scoped assistant message for outline/body/revision generation. */
 export function buildWorkshopAssistantMessage(input: {
   mode: "outline" | "body" | "revise";
@@ -915,9 +1765,103 @@ export function buildWorkshopAssistantMessage(input: {
     lines.push("原始素材：");
     for (const source of context.materials) lines.push(`- ${source.title}（依据：${source.ref}）`);
   }
+  if (isP1WorkshopTemplate(context.template.key)) {
+    if (context.template.key === "change_notice" || context.template.key === "solution_report") {
+      lines.push(
+        "",
+        "【范围与排除项】",
+        `变更/方案范围：${context.scopeItems.length > 0 ? context.scopeItems.join("；") : "待补充"}`,
+        `排除项：${context.exclusionItems.length > 0 ? context.exclusionItems.join("；") : "待补充"}`,
+      );
+    }
+    if (context.changeDiffs.length > 0) {
+      lines.push("", "【新旧版本差异】");
+      for (const diff of context.changeDiffs) {
+        lines.push(
+          `- ${diff.title}（${diff.docId}：revision ${diff.fromRevision ?? "?"} → ${diff.toRevision ?? "?"}）（依据：${diff.docId}@${diff.toRevision ?? 0}）`,
+        );
+        for (const added of diff.addedLines.slice(0, 6)) {
+          lines.push(`  - 新增：${added}`);
+        }
+        for (const removed of diff.removedLines.slice(0, 6)) {
+          lines.push(`  - 移除：${removed}`);
+        }
+      }
+    } else if (context.template.key === "change_notice") {
+      lines.push(
+        "",
+        "【新旧版本差异】未提供可比较的历史版本内容；缺失差异写「待补充」，不得编造。",
+      );
+    }
+    if (
+      templateRequiresPrdDetails(context.template.key) &&
+      context.prdRequirements.length > 0
+    ) {
+      lines.push("", "【PRD REQ 与验收标准】");
+      for (const requirement of context.prdRequirements.slice(0, 12)) {
+        lines.push(
+          `- ${requirement.reqId} ${requirement.title}：${requirement.description || "说明待补充"}${
+            requirement.ruleRefs.length > 0 ? `；规则：${requirement.ruleRefs.join("、")}` : ""
+          }（需求：${requirement.reqId}；来源：${requirement.sourceRef}）`,
+        );
+        for (const field of requirement.fields.slice(0, 4)) {
+          lines.push(
+            `  - 字段「${field.name || "待补充"}」：${field.control || "待补充"}，${field.validation || "待补充"}${
+              field.ruleRefs.length > 0 ? `；规则：${field.ruleRefs.join("、")}` : ""
+            }`,
+          );
+        }
+        for (const interaction of requirement.interactions.slice(0, 3)) {
+          lines.push(`  - 交互：${interaction}`);
+        }
+        for (const acceptance of requirement.acceptance.slice(0, 4)) {
+          lines.push(`  - 验收标准：${acceptance}`);
+        }
+      }
+    }
+    if (
+      context.template.key === "acceptance_checklist" ||
+      context.template.key === "release_announcement"
+    ) {
+      lines.push("", "【交付证据与发布事实（研发工作台，只读引用）】");
+      for (const evidence of context.deliveryEvidence.slice(0, 20)) {
+        lines.push(
+          `- ${evidence.requirementId} ${evidence.criterion}：${evidence.evidenceLabel}（${evidence.evidenceKind}）${evidence.evidenceUrl}（依据：${evidence.ref}；需求：${evidence.requirementId}）`,
+        );
+      }
+      if (context.deliveryEvidence.length === 0) {
+        lines.push("- 研发工作台未提供交付证据；不得编造证据或验收通过结论。");
+      }
+      for (const fact of context.releaseFacts) {
+        lines.push(
+          `- ${fact.requirementId} ${fact.title}：状态 ${fact.status}（${fact.lifecycleLabel}）${fact.released ? "，已发布" : "，未发布"}（来源：${fact.requirementId}）`,
+        );
+      }
+      if (context.releaseFacts.length === 0) {
+        lines.push("- 未提供发布事实；时间、范围与渠道缺失处写「待补充」或「待确认」。");
+      }
+    }
+  }
   if (context.gaps.length > 0) {
     lines.push("", `【已知缺口】${context.gaps.join("；")}`);
   }
+  const templateConstraints: Partial<Record<WorkshopTemplateKey, readonly string[]>> = {
+    change_notice: [
+      "- 变更说明必须基于给出的新旧 revision 差异、范围与排除项、受影响知识/规则；逐项标注来源 revision；缺失差异写「待补充」，不得编造。",
+    ],
+    solution_report: [
+      "- 面向管理层/客户输出目标、范围、方案、关键决策与备选、风险与待确认、计划；对外版不得泄露内部未决项或内部追踪号，未确认项仅以脱敏后的待确认占位呈现。",
+    ],
+    user_manual: [
+      "- 面向非技术受众输出操作步骤、角色权限、字段说明、FAQ 与异常处理；每一步标注对应 REQ 或规则 ID，PRD/UED 未定义的行为写「待确认」，不得编造。",
+    ],
+    acceptance_checklist: [
+      "- 仅引用给出的交付证据与发布事实（合同/任务/需求/文档链接与 revision），不得复制或编造证据；未覆盖或缺少证据的验收项标注「待确认」或「待补充」。",
+    ],
+    release_announcement: [
+      "- 只写范围、时间、影响与支持渠道；缺少发布记录、时间或渠道时留空并写「待补充」，不得编造日期或渠道。",
+    ],
+  };
   lines.push(
     "",
     "【约束】",
@@ -925,6 +1869,7 @@ export function buildWorkshopAssistantMessage(input: {
     "- 未确认知识或未决 OQ 必须标注「待确认」，不得写成已确认结论。",
     "- 关键事实后标注来源，例如（来源：BR-001）或（依据：docId@revision）。",
     "- 不输出 HTML 注释或流程标记。",
+    ...(templateConstraints[context.template.key] ?? []),
     "",
   );
   if (input.mode === "outline") {
@@ -949,7 +1894,7 @@ export function buildWorkshopAssistantMessage(input: {
   return lines.join("\n");
 }
 
-/** Stage docs that belong to the workshop's three communication categories. */
+/** Stage docs that belong to the workshop's communication/delivery categories. */
 export function workshopDocsFromCatalog(catalog: DocsCatalog | null): DocsStageDoc[] {
   if (!catalog) return [];
   const categories = new Set(WORKSHOP_TEMPLATES.map((template) => template.category));

@@ -223,12 +223,36 @@ describe("stage doc helpers", () => {
     expect(stageDocById(catalog.stageDocs, null)).toBeNull();
   });
 
-  it("counts stage docs per category with all seven categories present", () => {
+  it("counts stage docs per category with all eight categories present", () => {
     const counts = stageCategoryCounts(catalog.stageDocs);
-    expect(counts).toHaveLength(7);
+    expect(counts).toHaveLength(8);
     expect(counts.find((entry) => entry.category === "PRD")?.count).toBe(2);
     expect(counts.find((entry) => entry.category === "UED")?.count).toBe(1);
+    expect(counts.find((entry) => entry.category === "交付与培训")?.count).toBe(0);
     expect(counts.find((entry) => entry.category === "其他")?.count).toBe(0);
+  });
+
+  it("accepts 交付与培训 in stage doc creation and filtering", () => {
+    const content = buildStageDocContent({
+      title: "用户操作手册 - 项目一",
+      project: "项目一",
+      relatedRequirements: ["REQ-0241"],
+      category: "交付与培训",
+      versionNote: "v1",
+      sourceKnowledgeIds: ["BIZ-001"],
+      body: "## 操作步骤",
+    });
+    expect(content).toContain("- 文档类型：交付与培训");
+    const trainingDoc = {
+      ...catalog.stageDocs[0]!,
+      docId: "doc-training",
+      docTitle: "用户操作手册 - 项目一",
+      category: "交付与培训",
+    };
+    expect(stageDocsForCategory([...catalog.stageDocs, trainingDoc], "交付与培训")).toHaveLength(1);
+    expect(
+      filterStageDocs([...catalog.stageDocs, trainingDoc], "交付与培训").map((doc) => doc.docId),
+    ).toEqual(["doc-training"]);
   });
 
   it("builds the stage doc metadata header and body", () => {

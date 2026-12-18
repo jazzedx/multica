@@ -161,6 +161,7 @@ const (
 	StageCategoryContract         = "契约与决策"
 	StageCategoryStageExchange    = "阶段交流材料"
 	StageCategoryBusinessExchange = "业务沟通材料"
+	StageCategoryDeliveryTraining = "交付与培训"
 	StageCategoryOther            = "其他"
 )
 
@@ -172,6 +173,7 @@ var StageCategories = []string{
 	StageCategoryContract,
 	StageCategoryStageExchange,
 	StageCategoryBusinessExchange,
+	StageCategoryDeliveryTraining,
 	StageCategoryOther,
 }
 
