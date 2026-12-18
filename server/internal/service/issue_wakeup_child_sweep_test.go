@@ -79,7 +79,7 @@ func TestWakeupStaleChildBackfill(t *testing.T) {
 	}
 }
 
-func TestWakeupTickSweepsOrphans(t *testing.T) {
+func TestWakeupSweepsOrphans(t *testing.T) {
 	pool := testutil.IsolatedDB(t, sharedTestPool(t).Config().ConnString())
 	f := testutil.New(pool, "", "")
 	f.UserID = f.User(t, "Wakeup owner", "owner@example.test")
@@ -104,7 +104,7 @@ func TestWakeupTickSweepsOrphans(t *testing.T) {
 		SELECT gen_random_uuid(),gen_random_uuid(),1,'lost','issue.status_changed','{}' FROM generate_series(1,1030)`)
 	tick := func() {
 		t.Helper()
-		if err := svc.Tick(t.Context()); err != nil {
+		if err := svc.SweepOrphans(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 	}

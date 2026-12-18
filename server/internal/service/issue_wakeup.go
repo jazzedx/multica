@@ -680,25 +680,29 @@ func (s *IssueWakeupService) Tick(ctx context.Context) error {
 	if err := s.backfillBlockerRules(ctx); err != nil {
 		return err
 	}
-	// Dispatch first so maintenance cannot starve live schedules. The cursor
-	// is only a scan position: restarting from the beginning is harmless.
-	dispatchErr := s.tick(ctx, nil)
-	cleanupCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
+	// Orphan cleanup runs as its own job (SweepOrphans), so a slow or failed
+	// sweep is never reported as a failed dispatch.
+	return s.tick(ctx, nil)
+}
+
+// SweepOrphans removes one page of wakeup rules and receipts whose owner is
+// gone. The cursor is only a scan position: restarting from the beginning,
+// as a new process does, is harmless.
+func (s *IssueWakeupService) SweepOrphans(ctx context.Context) error {
 	cursor := s.sweepCursor.Load()
 	if cursor == nil {
 		zero := pgtype.UUID{Valid: true}
 		cursor = &db.SweepOrphanWakeupsParams{AfterRule: zero, AfterReceipt: zero}
 	}
-	page, err := s.Tasks.Queries.SweepOrphanWakeups(cleanupCtx, *cursor)
+	page, err := s.Tasks.Queries.SweepOrphanWakeups(ctx, *cursor)
 	if err != nil {
-		return errors.Join(dispatchErr, fmt.Errorf("clean orphan wakeups: %w", err))
+		return fmt.Errorf("clean orphan wakeups: %w", err)
 	}
 	s.sweepCursor.Store(&db.SweepOrphanWakeupsParams{AfterRule: page.NextRule, AfterReceipt: page.NextReceipt})
 	if page.RulesRemoved+page.ReceiptsRemoved > 0 {
 		slog.InfoContext(ctx, "cleaned orphan wakeups", "rules", page.RulesRemoved, "receipts", page.ReceiptsRemoved)
 	}
-	return dispatchErr
+	return nil
 }
 
 // TickWorkspaces is one Tick pass over the given workspaces' ready wakeups.
