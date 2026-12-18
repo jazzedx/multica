@@ -232,6 +232,7 @@ func LoadCatalog(ctx context.Context, store Store, workspaceID pgtype.UUID, proj
 		}
 		appendItemIssues(catalog, "knowledge", parsed.DocID, parsed.DocTitle, "", parsed.Issues)
 	}
+	markMaterialExtraction(catalog)
 
 	for _, row := range docsByFolder[catalog.Tree.Folders.Stages.ID] {
 		doc, err := store.GetDoc(ctx, db.GetDocParams{ID: row.ID, WorkspaceID: workspaceID})
@@ -504,6 +505,46 @@ func createDocWithAudit(ctx context.Context, store Store, workspaceID, folderID 
 		return db.Doc{}, fmt.Errorf("create doc revision: %w", err)
 	}
 	return created, nil
+}
+
+// markMaterialExtraction derives each material's 未提取/已提取 badge in read
+// mode: a non-deprecated knowledge entry citing the MAT id means drafts exist,
+// and legacy 已处理 status is kept as extracted for older materials. Nothing
+// is persisted or migrated.
+func markMaterialExtraction(catalog *Catalog) {
+	referenced := map[string]bool{}
+	entryIDs := map[string][]string{}
+	seen := map[string]map[string]bool{}
+	for _, category := range catalog.Knowledge {
+		for _, entry := range category.Entries {
+			if strings.TrimSpace(entry.Status) == "已废弃" {
+				continue
+			}
+			materialIDs := append([]string{}, entry.SourceMaterialIDs...)
+			materialIDs = append(materialIDs, extractMaterialIDs(entry.Source)...)
+			for _, materialID := range uniqueStrings(materialIDs) {
+				referenced[materialID] = true
+				if entry.ID == "" {
+					continue
+				}
+				if seen[materialID] == nil {
+					seen[materialID] = map[string]bool{}
+				}
+				if seen[materialID][entry.ID] {
+					continue
+				}
+				seen[materialID][entry.ID] = true
+				entryIDs[materialID] = append(entryIDs[materialID], entry.ID)
+			}
+		}
+	}
+	for i := range catalog.Materials {
+		material := &catalog.Materials[i]
+		if referenced[material.MaterialID] || strings.TrimSpace(material.Status) == "已处理" {
+			material.Extracted = true
+			material.ExtractedEntryIDs = entryIDs[material.MaterialID]
+		}
+	}
 }
 
 func appendItemIssues(catalog *Catalog, scope, docID, docTitle, entryID string, issues []string) {

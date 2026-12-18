@@ -1231,3 +1231,37 @@ Seams in upstream files:
 | File | Change | Risk |
 | --- | --- | --- |
 | `server/internal/custom/workbench/workshop.go` | 新增 `ArchitectureStageID` 与固定 4A 架构系统提示词，并在 `projectSystemPromptForStage` 增加一个分支 | Low. Own custom package; other stage prompts unchanged. |
+
+## server/internal/custom/runfast (CUST-16, run context observability and aggregated context read)
+
+MULT-117 adds two small, additive capabilities without touching prompt
+assembly, skill materialization, worktree lifecycle, the database schema or
+the UI:
+
+- **Receipt observability.** `runfast.StablePrefixDigest` fingerprints the
+  managed runtime brief with `sha256("runfast.stable_prefix.v1\x00" || brief)[:12]`
+  and `StablePrefixBytes` reports its byte length. `runfast.WarmReuse` derives
+  a five-value `warm_reuse` (`fallback_fresh` > `reused_session_workdir` >
+  `reused_workdir` > `reused_session` > `cold`) from the existing launch facts
+  `EnvReused`, `ResumedSession` and `FreshRetry`. Nothing here changes prompt
+  content, reuse decisions or the worktree lifecycle (worktree mode still
+  rebuilds its env root each run).
+- **Aggregated context read.** `GET /api/issues/{id}/context` and
+  `multica issue context <id>` return the issue, recent root comments, project
+  and matched workflow step in one bounded response. `runfast` owns the pure
+  field/limit parsing, UTF-8 truncation, 400-byte excerpt and 32 KiB total
+  excerpt budget; the handler only loads rows through existing queries
+  (`loadIssueForUser`, `ListRootCommentsForIssue`, `ListPinnedCommentsForIssue`,
+  `issueworkflow.ForProject`) and writes JSON. Existing `issue get` and
+  `comment list` behavior is unchanged.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/daemon/context_receipt.go` | additive `ContextReceipt` fields (`stable_prefix_sha256`, `stable_prefix_bytes`, `warm_reuse`), `contextReceiptInput.EnvReused`, and calls to `runfast.StablePrefixDigest` / `StablePrefixBytes` / `WarmReuse` in `buildContextReceipt` | Low. Additive wire fields; existing fields and semantics untouched. |
+| `server/internal/handler/task_context_receipt.go` | additive fields on `contextReceipt`, `valid()` checks for sha length (≤32), non-negative bytes and `warm_reuse` enum (`runfast.IsValidWarmReuse`); empty values keep legacy receipts valid | Low. Additive struct/validation only; unknown fields still dropped as before. |
+| `server/cmd/server/router.go` | one route line `r.Get("/context", h.GetIssueContext)` in the `/api/issues/{id}` group | Low. Registry shape; re-apply on merges touching issue routes. |
+| `server/internal/daemon/daemon.go` | one line in the launch-site `contextReceiptInput` literal: `EnvReused: envReused` | **Medium.** Launch-point single-field pass-through of an existing local; re-apply on merges touching the receipt input assembly. |
+| `server/internal/handler/issue_context.go` | new handler file (thin adapter: auth via `loadIssueForUser`, existing queries, calls `runfast` for DTO/truncation/budget) | Low. Own file, no upstream counterpart. |
+| `server/cmd/multica/cmd_issue_context.go` | new CLI command file with its own `init()` registration on `issueCmd` | Low. Own file; `cmd_issue.go` untouched. |

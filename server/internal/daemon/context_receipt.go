@@ -12,6 +12,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/multica-ai/multica/server/internal/custom/runfast"
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 )
 
@@ -72,9 +73,15 @@ type ContextReceipt struct {
 	ResumedSession bool `json:"resumed_session"`
 	// FreshRetry marks the receipt rewritten for the cold retry after a
 	// resume was rejected; it replaces the first attempt's receipt.
-	FreshRetry bool                   `json:"fresh_retry,omitempty"`
-	MCPServers []string               `json:"mcp_servers"`
-	Sources    []ContextReceiptSource `json:"sources"`
+	FreshRetry bool `json:"fresh_retry,omitempty"`
+	// StablePrefixSHA256 / StablePrefixBytes fingerprint the managed runtime
+	// brief at launch; WarmReuse records which reuse facts held (derived, not
+	// a behaviour change).
+	StablePrefixSHA256 string                 `json:"stable_prefix_sha256"`
+	StablePrefixBytes  int                    `json:"stable_prefix_bytes"`
+	WarmReuse          string                 `json:"warm_reuse"`
+	MCPServers         []string               `json:"mcp_servers"`
+	Sources            []ContextReceiptSource `json:"sources"`
 }
 
 // ContextReceiptSource is one row of the receipt.
@@ -141,6 +148,7 @@ type contextReceiptInput struct {
 	BriefWritten   bool
 	ResumedSession bool
 	FreshRetry     bool
+	EnvReused      bool
 	MCPConfig      json.RawMessage
 	TaskCtx        execenv.TaskContextForEnv
 	Skills         []execenv.SkillReceipt
@@ -151,15 +159,18 @@ type contextReceiptInput struct {
 
 func buildContextReceipt(in contextReceiptInput) ContextReceipt {
 	r := ContextReceipt{
-		SchemaVersion:  ContextReceiptSchemaVersion,
-		Runtime:        in.Provider,
-		RuntimeVersion: in.RuntimeVersion,
-		Model:          in.Model,
-		PromptBytes:    len(in.Prompt),
-		BriefBytes:     len(in.RuntimeBrief),
-		ResumedSession: in.ResumedSession,
-		FreshRetry:     in.FreshRetry,
-		MCPServers:     receiptMCPServerNames(in.MCPConfig),
+		SchemaVersion:      ContextReceiptSchemaVersion,
+		Runtime:            in.Provider,
+		RuntimeVersion:     in.RuntimeVersion,
+		Model:              in.Model,
+		PromptBytes:        len(in.Prompt),
+		BriefBytes:         len(in.RuntimeBrief),
+		ResumedSession:     in.ResumedSession,
+		FreshRetry:         in.FreshRetry,
+		StablePrefixSHA256: runfast.StablePrefixDigest(in.RuntimeBrief),
+		StablePrefixBytes:  runfast.StablePrefixBytes(in.RuntimeBrief),
+		WarmReuse:          runfast.WarmReuse(in.EnvReused, in.ResumedSession, in.FreshRetry),
+		MCPServers:         receiptMCPServerNames(in.MCPConfig),
 	}
 
 	configPath := execenv.RuntimeConfigRelPath(in.WorkDir, in.Provider)
