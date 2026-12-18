@@ -247,9 +247,19 @@ function ErrorLine({ children }: { children: React.ReactNode }) {
 }
 
 function EntryStatusBadge({ entry }: { entry: KnowledgeBaseEntry }) {
+  const locked = isLockedEntry(entry);
+  const deprecated = entry.status === "已废弃";
+  const pending = !locked && !deprecated;
   return (
-    <Badge variant={isLockedEntry(entry) ? "secondary" : "outline"}>
-      {isLockedEntry(entry) ? RESEARCH_COPY.lockedBadge : entry.status || RESEARCH_COPY.knowledgePendingBadge}
+    <Badge
+      variant={locked ? "secondary" : "outline"}
+      data-status-tone={locked ? "confirmed" : deprecated ? "deprecated" : "pending"}
+      className={cn(
+        pending && "border-warning/50 bg-warning/10 text-foreground",
+        deprecated && "text-muted-foreground",
+      )}
+    >
+      {locked ? RESEARCH_COPY.lockedBadge : entry.status || RESEARCH_COPY.knowledgePendingBadge}
     </Badge>
   );
 }
@@ -791,7 +801,7 @@ export function ResearchWorkbench({
   );
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 bg-page-canvas">
       {notice ? <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{notice}</p> : null}
 
       {knowledgeGate(
@@ -1025,7 +1035,7 @@ function NavTree({
     !focusMaterialId;
   void selectedEntryId;
   return (
-    <nav aria-label={RESEARCH_COPY.zonesLabel} className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-3">
+    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-w-0 flex-col gap-3 rounded-xl border border-sidebar-border bg-app-shell p-3">
       <div className="flex items-center gap-1.5 rounded-md border bg-background px-2 py-1.5">
         <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -1070,7 +1080,7 @@ function NavTree({
         </h3>
         <p className="text-caption text-muted-foreground">{RESEARCH_COPY.navEvidenceHint}</p>
         {deliverPanel}
-        <div role="group" aria-label={RESEARCH_COPY.materialFilterLabel} className="flex flex-wrap items-center gap-1">
+        <div role="group" aria-label={RESEARCH_COPY.materialFilterLabel} className="inline-flex w-fit flex-wrap items-center gap-0.5 rounded-lg bg-background/70 p-0.5">
           {[
             { key: "all" as const, label: RESEARCH_COPY.materialFilterAll, count: catalog.materials.length },
             { key: "pending" as const, label: RESEARCH_COPY.materialFilterPending, count: pendingMaterialsCount },
@@ -1082,11 +1092,11 @@ function NavTree({
               aria-pressed={materialFilter === item.key}
               onClick={() => onMaterialFilter(item.key)}
               className={cn(
-                "rounded-md border px-2 py-0.5 text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
+                "rounded-md px-2 py-0.5 text-caption transition-colors duration-150 motion-reduce:transition-none hover:text-foreground",
                 focusRing(),
                 materialFilter === item.key
-                  ? "border-primary/40 bg-primary/10 font-medium text-primary"
-                  : "bg-background text-muted-foreground",
+                  ? "bg-surface font-medium text-foreground shadow-sm"
+                  : "text-muted-foreground",
               )}
             >
               {item.label}
@@ -1221,6 +1231,9 @@ function MaterialTypeIcon({ type }: { type: string }) {
 const viewButtonClass =
   "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-caption transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none hover:text-foreground";
 const viewButtonActive = "bg-background font-medium text-foreground shadow-sm";
+const filterPillClass =
+  "rounded-md px-2.5 py-1 text-caption transition-colors duration-150 motion-reduce:transition-none hover:text-foreground";
+const filterPillActive = "bg-surface font-medium text-foreground shadow-sm";
 
 function StructuredCanvas({
   catalog,
@@ -1376,7 +1389,7 @@ function StructuredCanvas({
             {RESEARCH_COPY.diffChangedCount(changedCount)}
           </Badge>
         ) : null}
-        <div role="group" aria-label={RESEARCH_COPY.filterLabel} className="flex flex-wrap items-center gap-1">
+        <div role="group" aria-label={RESEARCH_COPY.filterLabel} className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted/50 p-0.5">
           {filters.map((item) => (
             <button
               key={item.key}
@@ -1386,9 +1399,9 @@ function StructuredCanvas({
               aria-pressed={filter === item.key}
               onClick={() => onFilter(item.key)}
               className={cn(
-                "rounded-md border px-2.5 py-1 text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
+                filterPillClass,
                 focusRing(),
-                filter === item.key ? "border-primary/40 bg-primary/10 font-medium text-primary" : "bg-background text-muted-foreground",
+                filter === item.key ? filterPillActive : "text-muted-foreground",
               )}
             >
               {item.label}
@@ -1423,7 +1436,7 @@ function StructuredCanvas({
           ) : focusMaterial ? (
             <p>{RESEARCH_COPY.materialLinkedKnowledgeEmpty}</p>
           ) : !hasAnyEntries ? (
-            <div data-coldstart className="grid w-full max-w-2xl gap-4 rounded-xl border border-dashed bg-card p-5 text-left">
+            <div data-coldstart className="grid w-full max-w-2xl gap-4 rounded-xl border border-dashed border-surface-border bg-background p-5 text-left">
               <div className="grid justify-items-center gap-2 text-center">
                 <p className="font-medium text-foreground">{RESEARCH_COPY.emptyDropTitle}</p>
                 <p>{RESEARCH_COPY.emptyDropHint}</p>
@@ -1437,7 +1450,7 @@ function StructuredCanvas({
                     aria-label={entry.title}
                     onClick={() => onFocusDrop(entry.mode)}
                     className={cn(
-                      "grid min-w-0 gap-1.5 rounded-lg border bg-background p-3 text-left transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
+                      "grid min-w-0 gap-1.5 rounded-lg border border-surface-border bg-surface p-3 text-left shadow-[var(--surface-shadow)] transition-colors duration-150 motion-reduce:transition-none hover:border-primary/40",
                       focusRing(),
                     )}
                   >
@@ -1453,25 +1466,25 @@ function StructuredCanvas({
               <div
                 data-coldstart-preview
                 aria-label={RESEARCH_COPY.coldStartPreviewTitle}
-                className="grid gap-2 rounded-lg border bg-muted/20 p-3"
+                className="grid gap-2 rounded-lg border border-surface-border bg-muted/20 p-3"
               >
                 <p className="text-caption font-medium text-foreground">{RESEARCH_COPY.coldStartPreviewTitle}</p>
                 <ol className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
-                  <li className="flex items-center gap-1 rounded-md border bg-background px-2 py-1">
+                  <li className="flex items-center gap-1 rounded-md border border-surface-border bg-surface px-2 py-1">
                     <FileText className="size-3.5 shrink-0" aria-hidden="true" />
                     {RESEARCH_COPY.coldStartPreviewDeliver}
                   </li>
                   <li aria-hidden="true"><ChevronRight className="size-3.5" /></li>
-                  <li className="flex items-center gap-1 rounded-md border bg-background px-2 py-1">
+                  <li className="flex items-center gap-1 rounded-md border border-surface-border bg-surface px-2 py-1">
                     <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                     {RESEARCH_COPY.coldStartPreviewExtract}
                   </li>
                   <li aria-hidden="true"><ChevronRight className="size-3.5" /></li>
-                  <li className="flex items-center gap-1 rounded-md border bg-background px-2 py-1">
+                  <li className="flex items-center gap-1 rounded-md border border-surface-border bg-surface px-2 py-1">
                     {RESEARCH_COPY.coldStartPreviewDraft}
                   </li>
                   <li aria-hidden="true"><ChevronRight className="size-3.5" /></li>
-                  <li className="flex items-center gap-1 rounded-md border bg-background px-2 py-1">
+                  <li className="flex items-center gap-1 rounded-md border border-surface-border bg-surface px-2 py-1">
                     <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                     {RESEARCH_COPY.coldStartPreviewConfirm}
                   </li>
@@ -1512,13 +1525,13 @@ function StructuredCanvas({
           {groups.map((group) => {
             const isCollapsed = collapsed[group.key] ?? false;
             return (
-              <section key={group.key} data-group={group.key} className="rounded-xl border bg-card p-3">
+              <section key={group.key} data-group={group.key} data-surface="canvas" className="rounded-xl border border-surface-border bg-background p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
                     aria-expanded={!isCollapsed}
                     onClick={() => onToggleGroup(group.key)}
-                    className={cn("flex min-w-0 items-center gap-1.5 rounded-md text-left text-label font-semibold", focusRing())}
+                    className={cn("flex min-w-0 items-center gap-1.5 rounded-md text-left text-body font-semibold text-foreground", focusRing())}
                   >
                     <ChevronRight
                       className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none", !isCollapsed && "rotate-90")}
@@ -1580,14 +1593,14 @@ function GraphView({
   onSelectEntry: (row: CanvasEntry) => void;
 }) {
   return (
-    <div data-graph-view className="grid gap-3 rounded-xl border bg-card p-4">
+    <div data-graph-view className="grid gap-3 rounded-xl border border-surface-border bg-page-canvas p-4">
       <div className="flex items-center gap-2 text-caption text-muted-foreground">
         <Workflow className="size-4" aria-hidden="true" />
         {RESEARCH_COPY.viewGraph}
       </div>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {groups.map((group) => (
-          <section key={group.key} className="grid content-start gap-2 rounded-lg border bg-background p-2">
+          <section key={group.key} className="grid content-start gap-2 rounded-lg border border-surface-border bg-muted/20 p-2">
             <h3 className="flex items-center gap-1.5 text-caption font-semibold">
               <span className="font-mono text-muted-foreground">{group.domain.code}</span>
               {group.domain.title}
@@ -1601,9 +1614,11 @@ function GraphView({
                     aria-pressed={selectedEntryId === row.entry.id}
                     onClick={() => onSelectEntry(row)}
                     className={cn(
-                      "flex w-full min-w-0 items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
+                      "flex w-full min-w-0 items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:border-primary/40",
                       focusRing(),
-                      selectedEntryId === row.entry.id ? "border-primary/40 bg-primary/10" : "bg-card",
+                      selectedEntryId === row.entry.id
+                        ? "border-primary/60 border-l-2 border-l-primary bg-primary/10 font-medium text-primary"
+                        : "border-surface-border bg-surface",
                     )}
                   >
                     <span className="shrink-0 font-mono text-muted-foreground">{row.entry.id}</span>
@@ -1658,11 +1673,13 @@ function KnowledgeCard({
     <article
       data-entry={entry.id}
       data-kind={kind}
+      data-selected={selected}
+      data-surface="card"
       className={cn(
-        "rounded-xl border p-3 transition-colors duration-150 motion-reduce:transition-none",
-        selected ? "border-primary/50 bg-primary/5" : "bg-background",
+        "rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)] transition-colors duration-150 motion-reduce:transition-none",
+        conflict && "border-destructive/50 border-l-2 border-l-destructive bg-destructive/5",
+        selected && "border-primary/60 border-l-2 border-l-primary bg-primary/5",
         dim && "opacity-60",
-        conflict ? "border-destructive/40" : undefined,
       )}
     >
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
@@ -1673,7 +1690,7 @@ function KnowledgeCard({
           className={cn("flex min-w-0 flex-1 items-center gap-1.5 rounded-md text-left", focusRing())}
         >
           <span className="shrink-0 font-mono text-caption text-muted-foreground">{entry.id}</span>
-          <span className="min-w-0 truncate text-label font-medium">{entry.title}</span>
+          <span className="min-w-0 truncate text-label font-semibold">{entry.title}</span>
         </button>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           {diffEnabled && ["added", "revised"].includes(kind) ? (
@@ -1932,7 +1949,7 @@ function EvidencePanel({
       active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
     );
   return (
-    <aside aria-label={RESEARCH_COPY.evidenceTitle} className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-3">
+    <aside aria-label={RESEARCH_COPY.evidenceTitle} data-surface="rail" className="flex min-w-0 flex-col gap-3 rounded-xl border border-sidebar-border bg-app-shell p-3">
       <div className="grid gap-2">
         <h2 className="flex items-center gap-1.5 text-label font-semibold">
           <Search className="size-3.5 text-muted-foreground" aria-hidden="true" />
@@ -3565,7 +3582,7 @@ function MaterialDetail({
   };
 
   return (
-    <section aria-label={RESEARCH_COPY.materialDetailTitle} className="grid gap-3 rounded-xl border bg-card p-3">
+    <section aria-label={RESEARCH_COPY.materialDetailTitle} data-surface="card" className="grid gap-3 rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)]">
       <div className="min-w-0">
         <h3 className="font-heading text-title-sm font-semibold">
           <span className="mr-2 font-mono text-label text-muted-foreground">{material.materialId}</span>
