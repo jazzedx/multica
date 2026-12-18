@@ -490,18 +490,23 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbac
 		}
 	}
 	sourceViews := map[pgtype.UUID]*ExperienceFeedbackSourceWorkspaceView{}
+	sourceIDs := []pgtype.UUID{}
+	seenSource := map[pgtype.UUID]bool{}
 	for _, row := range rows {
-		if !row.SourceWorkspaceID.Valid || row.SourceWorkspaceID == row.WorkspaceID {
+		if !row.SourceWorkspaceID.Valid || row.SourceWorkspaceID == row.WorkspaceID || seenSource[row.SourceWorkspaceID] {
 			continue
 		}
-		if _, ok := sourceViews[row.SourceWorkspaceID]; ok {
-			continue
-		}
-		if sws, err := h.Queries.GetWorkspace(r.Context(), row.SourceWorkspaceID); err == nil {
-			sourceViews[row.SourceWorkspaceID] = &ExperienceFeedbackSourceWorkspaceView{
-				ID:   uuidToString(row.SourceWorkspaceID),
-				Name: sws.Name,
-				Slug: sws.Slug,
+		seenSource[row.SourceWorkspaceID] = true
+		sourceIDs = append(sourceIDs, row.SourceWorkspaceID)
+	}
+	if len(sourceIDs) > 0 {
+		if sources, err := h.Queries.ListWorkspaceNamesByIDs(r.Context(), sourceIDs); err == nil {
+			for _, sws := range sources {
+				sourceViews[sws.ID] = &ExperienceFeedbackSourceWorkspaceView{
+					ID:   uuidToString(sws.ID),
+					Name: sws.Name,
+					Slug: sws.Slug,
+				}
 			}
 		}
 	}

@@ -307,3 +307,9 @@ UPDATE member
 SET pinned_at = CASE WHEN @pinned::bool THEN COALESCE(pinned_at, now()) ELSE NULL END
 WHERE workspace_id = @workspace_id AND user_id = @user_id
 RETURNING pinned_at;
+
+-- name: ListWorkspaceNamesByIDs :many
+-- Name and slug of several workspaces in one round trip, for list views that
+-- label rows by their source workspace.
+SELECT id, name, slug FROM workspace
+WHERE id = ANY(sqlc.arg(ids)::uuid[]);

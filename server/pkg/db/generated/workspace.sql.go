@@ -433,6 +433,39 @@ func (q *Queries) ListDaemonWorkspaces(ctx context.Context, userID pgtype.UUID) 
 	return items, nil
 }
 
+const listWorkspaceNamesByIDs = `-- name: ListWorkspaceNamesByIDs :many
+SELECT id, name, slug FROM workspace
+WHERE id = ANY($1::uuid[])
+`
+
+type ListWorkspaceNamesByIDsRow struct {
+	ID   pgtype.UUID `json:"id"`
+	Name string      `json:"name"`
+	Slug string      `json:"slug"`
+}
+
+// Name and slug of several workspaces in one round trip, for list views that
+// label rows by their source workspace.
+func (q *Queries) ListWorkspaceNamesByIDs(ctx context.Context, ids []pgtype.UUID) ([]ListWorkspaceNamesByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listWorkspaceNamesByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWorkspaceNamesByIDsRow{}
+	for rows.Next() {
+		var i ListWorkspaceNamesByIDsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Slug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkspaces = `-- name: ListWorkspaces :many
 SELECT w.id, w.name, w.slug, w.description, w.settings,
        w.created_at, w.updated_at, w.context, w.repos,

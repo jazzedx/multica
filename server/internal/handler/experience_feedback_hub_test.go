@@ -185,6 +185,31 @@ func TestExperienceFeedbackHubVisibilityAndSourceFilter(t *testing.T) {
 	}
 }
 
+func TestExperienceFeedbackHubListLabelsEverySourceWorkspace(t *testing.T) {
+	hubID := setupExperienceFeedbackHub(t)
+	hubMember := seedMemberInWorkspace(t, hubID, "member")
+	otherWS := createUnrelatedWorkspaceForTest(t)
+	otherMember := seedMemberInWorkspace(t, otherWS, "member")
+
+	fromTest := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "From the test workspace")
+	fromOther := createHubFeedbackFrom(t, otherWS, otherMember, "From the other workspace")
+
+	want := map[string]string{fromTest.ID: testWorkspaceID, fromOther.ID: otherWS}
+	for _, item := range listFeedbackFrom(t, hubID, hubMember, "") {
+		wsID, ok := want[item.ID]
+		if !ok {
+			continue
+		}
+		if item.SourceWorkspace == nil || item.SourceWorkspace.ID != wsID || item.SourceWorkspace.Slug == "" || item.SourceWorkspace.Name == "" {
+			t.Fatalf("item %s source_workspace = %+v, want workspace %s with name and slug", item.DisplayID, item.SourceWorkspace, wsID)
+		}
+		delete(want, item.ID)
+	}
+	if len(want) != 0 {
+		t.Fatalf("hub list is missing %v", want)
+	}
+}
+
 func createUnrelatedWorkspaceForTest(t *testing.T) string {
 	t.Helper()
 	slug := fmt.Sprintf("vtx171-other-%d", time.Now().UnixNano())
