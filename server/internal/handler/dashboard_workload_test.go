@@ -426,3 +426,66 @@ func TestDashboardWorkloadProjectRemainingTrend(t *testing.T) {
 		t.Fatalf("project %s missing from project_trends (%d entries)", project, len(resp.ProjectTrends))
 	}
 }
+
+// A finished task leaves the remaining-backlog series on the day it entered
+// its closed category, not on its last edit: issue.updated_at moves with any
+// later change. Every remaining series (workspace daily, per member, per
+// project) must agree.
+func TestDashboardWorkloadRemainingUsesCloseTime(t *testing.T) {
+	project := newDeliveryProject(t, "Close time project", nil, "workspace")
+	transition := func(id, from, to, at string) {
+		dbfx.Insert(t, "activity_log", testutil.Cols{"workspace_id": testWorkspaceID, "issue_id": id,
+			"action": "status_changed", "created_at": at, "details": `{"from":"` + from + `","to":"` + to + `"}`})
+	}
+	done := dbfx.Issue(t, "Closed then edited", testutil.Cols{"project_id": project, "status": "done",
+		"created_at": "2024-02-26T01:00:00Z", "updated_at": "2024-03-01T10:00:00Z"})
+	transition(done, "todo", "done", "2024-02-27T10:00:00Z")
+	// Moving between closed statuses does not reopen the task.
+	cancelled := dbfx.Issue(t, "Closed then cancelled", testutil.Cols{"project_id": project, "status": "cancelled",
+		"created_at": "2024-02-26T01:00:00Z", "updated_at": "2024-03-01T10:00:00Z"})
+	transition(cancelled, "todo", "done", "2024-02-27T10:00:00Z")
+	transition(cancelled, "done", "cancelled", "2024-02-29T10:00:00Z")
+
+	resp := readWorkloadPeriod(t, testUserID, project)
+	want := func(date string) int64 {
+		if date == "2024-02-26" {
+			return 2
+		}
+		return 0
+	}
+	if len(resp.Daily) == 0 {
+		t.Fatal("no daily series")
+	}
+	for _, point := range resp.Daily {
+		if point.Remaining != want(point.Date) {
+			t.Errorf("daily remaining on %s = %d, want %d", point.Date, point.Remaining, want(point.Date))
+		}
+	}
+	check := func(name string, series []DashboardWorkloadTrendPoint) {
+		t.Helper()
+		if len(series) != len(resp.Daily) {
+			t.Fatalf("%s has %d points, want %d", name, len(series), len(resp.Daily))
+		}
+		for _, point := range series {
+			if point.Remaining != want(point.Date) {
+				t.Errorf("%s remaining on %s = %d, want %d", name, point.Date, point.Remaining, want(point.Date))
+			}
+		}
+	}
+	var member, projectSeen bool
+	for _, person := range resp.People {
+		if person.UserID == testUserID {
+			member = true
+			check("member trend", person.RemainingTrend)
+		}
+	}
+	for _, trend := range resp.ProjectTrends {
+		if trend.ProjectID != nil && *trend.ProjectID == project {
+			projectSeen = true
+			check("project trend", trend.RemainingTrend)
+		}
+	}
+	if !member || !projectSeen {
+		t.Fatalf("missing member (%v) or project (%v) series", member, projectSeen)
+	}
+}

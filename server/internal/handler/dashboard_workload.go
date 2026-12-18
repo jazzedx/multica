@@ -433,6 +433,30 @@ WHERE rn <= $4
 ORDER BY user_id, rn
 `
 
+// workloadClosedCTE resolves when each finished task entered its current
+// done/closed category: the latest status change into that category from an
+// open one. issue.updated_at moves on every later edit, so it is only the
+// fallback for tasks without recorded status history. The remaining-backlog
+// series use it so a task closed on day N and edited on day M is not counted
+// as open in between. A task last edited before the window start ($2) was
+// closed by then as well, so only tasks touched since are looked up. It needs
+// a cat CTE (id, updated_at, category) and the workspace status catalog st.
+const workloadClosedCTE = `closed AS (
+    SELECT c.id, CASE WHEN c.updated_at < $2::timestamptz THEN c.updated_at ELSE COALESCE((
+        SELECT max(a.created_at)
+        FROM activity_log a
+        LEFT JOIN st ns ON ns.key = a.details->>'to'
+        LEFT JOIN st os ON os.key = a.details->>'from'
+        WHERE a.issue_id = c.id AND a.action = 'status_changed'
+          AND COALESCE(ns.category, CASE a.details->>'to'
+                  WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) IN ('done', 'closed')
+          AND COALESCE(os.category, CASE a.details->>'from'
+                  WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END, 'open') NOT IN ('done', 'closed')
+    ), c.updated_at) END AS closed_at
+    FROM cat c
+    WHERE c.category IN ('done', 'closed')
+)`
+
 // workloadTrendSQL counts each member's open backlog at the close of every day
 // in the window. It reads the tasks that exist now, so the series is a
 // reconstruction rather than a recorded snapshot: a task that was still open on
@@ -461,7 +485,21 @@ WITH win AS (
            NOT (COALESCE(i.project_id, win.missing) = ANY($6::uuid[])))
 ), st AS (
     SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
-), days AS (
+), cat AS (
+    SELECT v.id, v.user_id, v.created_at, v.updated_at,
+           COALESCE(s.category,
+               CASE v.status
+                   WHEN 'done' THEN 'done'
+                   WHEN 'cancelled' THEN 'closed'
+                   WHEN 'in_progress' THEN 'started'
+                   WHEN 'in_review' THEN 'started'
+                   WHEN 'blocked' THEN 'started'
+                   ELSE 'unstarted'
+               END) AS category
+    FROM visible v CROSS JOIN win
+    LEFT JOIN st s ON s.key = v.status
+    WHERE v.user_id <> win.missing
+), ` + workloadClosedCTE + `, days AS (
     SELECT day::date AS day
     FROM generate_series(
         (($2::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
@@ -469,25 +507,12 @@ WITH win AS (
         interval '1 day'
     ) AS day
 )
-SELECT v.user_id::text, d.day, count(*)::bigint
-FROM visible v
+SELECT c.user_id::text, d.day, count(*)::bigint
+FROM cat c
 CROSS JOIN days d
-LEFT JOIN st s ON s.key = v.status
-CROSS JOIN win
-WHERE v.user_id <> win.missing
-  AND v.created_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
-  AND NOT (
-      COALESCE(s.category,
-          CASE v.status
-              WHEN 'done' THEN 'done'
-              WHEN 'cancelled' THEN 'closed'
-              WHEN 'in_progress' THEN 'started'
-              WHEN 'in_review' THEN 'started'
-              WHEN 'blocked' THEN 'started'
-              ELSE 'unstarted'
-          END) IN ('done', 'closed')
-      AND v.updated_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
-  )
+LEFT JOIN closed x ON x.id = c.id
+WHERE c.created_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
+  AND NOT COALESCE(x.closed_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text), false)
 GROUP BY 1, 2
 ORDER BY 1, 2
 `
@@ -824,12 +849,12 @@ WITH win AS (
 ), blocked AS (
     SELECT ((e.created_at AT TIME ZONE $4::text)::date) AS day, count(*)::bigint AS n
     FROM events e WHERE e.blocked GROUP BY 1
-), remaining AS (
+), ` + workloadClosedCTE + `, remaining AS (
     SELECT d.day, count(*)::bigint AS n
     FROM days d CROSS JOIN cat c
+    LEFT JOIN closed x ON x.id = c.id
     WHERE c.created_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
-      AND NOT (c.category IN ('done', 'closed')
-               AND c.updated_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text))
+      AND NOT COALESCE(x.closed_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text), false)
     GROUP BY d.day
 )
 SELECT d.day,
@@ -877,7 +902,7 @@ WITH win AS (
                    ELSE 'unstarted'
                END) AS category
     FROM visible v LEFT JOIN st s ON s.key = v.status
-), days AS (
+), ` + workloadClosedCTE + `, days AS (
     SELECT day::date AS day
     FROM generate_series(
         (($2::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
@@ -888,9 +913,9 @@ WITH win AS (
 SELECT c.project_id::text, d.day, count(*)::bigint
 FROM days d
 CROSS JOIN cat c
+LEFT JOIN closed x ON x.id = c.id
 WHERE c.created_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
-  AND NOT (c.category IN ('done', 'closed')
-           AND c.updated_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text))
+  AND NOT COALESCE(x.closed_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text), false)
 GROUP BY 1, 2
 ORDER BY 1, 2
 `
