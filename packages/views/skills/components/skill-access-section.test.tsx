@@ -43,6 +43,7 @@ const MEMBERS = [
   { user_id: "u1", name: "Alice", role: "member" },
   { user_id: "u2", name: "Bob", role: "admin" },
   { user_id: "g1", name: "Guest", role: "guest" },
+  { user_id: "svc", name: "Self-hosted cloud", role: "member", kind: "service" },
 ] as unknown as MemberWithUser[];
 
 function skill(overrides: Partial<Skill> = {}): Skill {
@@ -82,7 +83,7 @@ describe("SkillAccessSection", () => {
     vi.clearAllMocks();
   });
 
-  it("limits the skill to picked members, never offering the creator or guests", async () => {
+  it("limits the skill to picked members, never offering the creator, guests or the service account", async () => {
     renderSection(skill());
     await waitFor(() => expect(membersButton()).toBeEnabled());
     expect(everyoneButton()).toHaveAttribute("aria-pressed", "true");
@@ -91,6 +92,7 @@ describe("SkillAccessSection", () => {
     expect(screen.getByRole("checkbox", { name: "Bob" })).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Creator" })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Guest" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Self-hosted cloud" })).not.toBeInTheDocument();
     fireEvent.click(alice);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>

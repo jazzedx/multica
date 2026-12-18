@@ -47,11 +47,14 @@ UPDATE skill SET visible_to = array_remove(visible_to, @user_id::uuid)
 WHERE workspace_id = @workspace_id AND @user_id::uuid = ANY(visible_to);
 
 -- name: ListSkillAccessMemberIDs :many
--- The non-guest members among user_ids; validates a visible_to list.
-SELECT user_id FROM member
-WHERE workspace_id = @workspace_id
-  AND user_id = ANY(@user_ids::uuid[])
-  AND role <> 'guest';
+-- The non-guest human members among user_ids; validates a visible_to list.
+-- The workspace service account is never picked as a person.
+SELECT m.user_id FROM member m
+JOIN "user" u ON u.id = m.user_id
+WHERE m.workspace_id = @workspace_id
+  AND m.user_id = ANY(@user_ids::uuid[])
+  AND m.role <> 'guest'
+  AND u.kind = 'human';
 
 -- name: UpdateSkill :one
 UPDATE skill SET

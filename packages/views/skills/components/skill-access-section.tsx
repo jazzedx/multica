@@ -11,6 +11,7 @@ import { useFeatureEnabled } from "@multica/core/config";
 import { SKILL_MEMBER_ACCESS_FLAG } from "@multica/core/feature-flags";
 import { refreshFeaturesOnLockedError, usePaidFeatureAccess } from "@multica/core/billing";
 import { memberListOptions } from "@multica/core/workspace/queries";
+import { humanMembers } from "@multica/core/workspace/members";
 import { useUpdateSkillAccess } from "@multica/core/skills/mutations";
 import {
   Popover,
@@ -168,11 +169,12 @@ function SkillAccessEditor({ skill, canAdd }: { skill: Skill; canAdd: boolean })
   const { members, persisted, recipients } = useSkillRecipients(skill);
   const [pickerOpen, setPickerOpen] = useState(false);
   // The creator always sees the skill and guests never can, so neither is a
-  // choice. Without the feature only people already on the list stay
-  // pickable, so saving can only remove.
+  // choice, and the workspace service account is not a person. Without the
+  // feature only people already on the list stay pickable, so saving can
+  // only remove.
   const candidates = useMemo(
     () =>
-      members.filter(
+      humanMembers(members).filter(
         (member) =>
           member.role !== "guest" &&
           member.user_id !== skill.created_by &&

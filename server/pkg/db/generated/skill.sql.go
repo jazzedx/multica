@@ -606,10 +606,12 @@ func (q *Queries) ListAgentSkillsByWorkspace(ctx context.Context, workspaceID pg
 }
 
 const listSkillAccessMemberIDs = `-- name: ListSkillAccessMemberIDs :many
-SELECT user_id FROM member
-WHERE workspace_id = $1
-  AND user_id = ANY($2::uuid[])
-  AND role <> 'guest'
+SELECT m.user_id FROM member m
+JOIN "user" u ON u.id = m.user_id
+WHERE m.workspace_id = $1
+  AND m.user_id = ANY($2::uuid[])
+  AND m.role <> 'guest'
+  AND u.kind = 'human'
 `
 
 type ListSkillAccessMemberIDsParams struct {
@@ -617,7 +619,8 @@ type ListSkillAccessMemberIDsParams struct {
 	UserIds     []pgtype.UUID `json:"user_ids"`
 }
 
-// The non-guest members among user_ids; validates a visible_to list.
+// The non-guest human members among user_ids; validates a visible_to list.
+// The workspace service account is never picked as a person.
 func (q *Queries) ListSkillAccessMemberIDs(ctx context.Context, arg ListSkillAccessMemberIDsParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listSkillAccessMemberIDs, arg.WorkspaceID, arg.UserIds)
 	if err != nil {

@@ -166,6 +166,8 @@ func TestUpdateSkillVisibilityValidation(t *testing.T) {
 	member := skillAccessMember(t, "member")
 	other := skillAccessMember(t, "other")
 	guest := skillAccessMemberWithRole(t, "guest", "guest")
+	service := skillAccessMember(t, "service")
+	dbfx.Exec(t, `UPDATE "user" SET kind = 'service' WHERE id = $1`, service)
 
 	var skill SkillWithFilesResponse
 	createSkillAs(t, testUserID, map[string]any{"content": "body"}).Want(http.StatusCreated).JSON(&skill)
@@ -179,6 +181,7 @@ func TestUpdateSkillVisibilityValidation(t *testing.T) {
 		{"invalid id", map[string]any{"visibility": "members", "visible_to": []string{"not-a-uuid"}}},
 		{"not a member", map[string]any{"visibility": "members", "visible_to": []string{uuid.NewString()}}},
 		{"guest", map[string]any{"visibility": "members", "visible_to": []string{guest}}},
+		{"service account", map[string]any{"visibility": "members", "visible_to": []string{service}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			updateSkillAs(t, testUserID, skill.ID, tc.body).Want(http.StatusBadRequest)
