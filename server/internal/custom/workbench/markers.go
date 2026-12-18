@@ -31,7 +31,7 @@ var (
 	returnMarker        = regexp.MustCompile(`<!--\s*collab:return\s+from=([^\s]+)\s+to=([^\s]+)\s*-->`)
 	resolveReturnMarker = regexp.MustCompile(`<!--\s*collab:return-resolved\s+from=([^\s]+)\s+to=([^\s]+)\s*-->`)
 	dispatchMarker      = regexp.MustCompile(`<!--\s*collab:dispatch\s+([^>]*?)\s*-->`)
-	chatMarker          = regexp.MustCompile(`<!--\s*workbench:chat\s+([^>]*?)\s*-->`)
+	chatMarker          = regexp.MustCompile(`<!--\s*(?:workbench:chat|analysis:session)\s+([^>]*?)\s*-->`)
 	markerAttribute     = regexp.MustCompile(`([a-z]+)=([^\s]+)`)
 	docMention          = regexp.MustCompile(`\[([^\]]*)\]\(mention://doc/([^)\s]+)\)`)
 	markerID            = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)

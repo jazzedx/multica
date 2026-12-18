@@ -292,6 +292,14 @@ export function DocsWorkbench({
                   onChanged={onChanged}
                   onRefreshCatalog={knowledgeBase.refresh}
                   onOpenWorkbench={onOpenWorkbench}
+                  onOpenStageDoc={(docId) => {
+                    setSelectedDocId(docId);
+                    setZone("stageDocs");
+                  }}
+                  onOpenKnowledge={(categoryKey) => {
+                    setKnowledgeCategoryKey(categoryKey ?? null);
+                    setZone("knowledge");
+                  }}
                 />,
               )
             : zone === "stageDocs"
@@ -536,6 +544,8 @@ function AnalysisZone({
   onChanged,
   onRefreshCatalog,
   onOpenWorkbench,
+  onOpenStageDoc,
+  onOpenKnowledge,
 }: {
   wsId: string;
   project: Project;
@@ -547,6 +557,8 @@ function AnalysisZone({
   onChanged: () => void;
   onRefreshCatalog: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
+  onOpenStageDoc: (docId: string) => void;
+  onOpenKnowledge: (categoryKey?: string | null) => void;
 }) {
   const [showCreate, setShowCreate] = useState(false);
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
@@ -666,6 +678,8 @@ function AnalysisZone({
             onChanged={onChanged}
             onRefreshCatalog={onRefreshCatalog}
             onOpenWorkbench={onOpenWorkbench}
+            onOpenStageDoc={onOpenStageDoc}
+            onOpenKnowledge={onOpenKnowledge}
           />
         ) : (
           <p className="flex min-h-32 items-start gap-2 rounded-xl border border-dashed bg-muted/20 p-4 text-caption text-muted-foreground">

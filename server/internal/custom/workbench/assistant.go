@@ -125,10 +125,20 @@ type ProjectGuard func(w http.ResponseWriter, r *http.Request, workspaceID strin
 
 // availableReply and unavailableReply are the two response shapes. They are
 // separate types so an unavailable answer can never carry a reply and an
-// available one always carries its reply.
+// available one always carries its reply. The optional analysis draft fields
+// are only present for requirement-analysis replies.
 type availableReply struct {
-	Available bool   `json:"available"`
-	Reply     string `json:"reply"`
+	Available     bool           `json:"available"`
+	Reply         string         `json:"reply"`
+	ScopeDraft    []string       `json:"scopeDraft,omitempty"`
+	ExclusionDraft []string      `json:"exclusionDraft,omitempty"`
+	OQSuggestions []oqSuggestion `json:"oqSuggestions,omitempty"`
+}
+
+type oqSuggestion struct {
+	ID       string `json:"id"`
+	Decision string `json:"decision"`
+	Owner    string `json:"owner"`
 }
 
 type unavailableReply struct {
@@ -184,6 +194,29 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 		writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
 		return
 	}
+	if e.ProjectGuard != nil && facts.projectID.Valid {
+		if !e.ProjectGuard(w, r, util.UUIDToString(actor.WorkspaceID), facts.projectID) {
+			return
+		}
+	}
+	if request.project.Valid && facts.projectID.Valid && request.project != facts.projectID {
+		writeError(w, http.StatusNotFound, "issue not found")
+		return
+	}
+
+	isAnalysis := request.StageID == analysisStageID
+	promptText := facts.prompt(request.Message)
+	system := systemPrompt
+	if isAnalysis {
+		analysis, err := loadAnalysisFacts(r.Context(), e.Store, actor.WorkspaceID, facts, facts.commentContents)
+		if err != nil {
+			slog.Warn("workbench assistant analysis context failed", "issue_id", request.IssueID, "error", err)
+			writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
+			return
+		}
+		promptText = analysis.prompt(request.Message)
+		system = analysisSystemPrompt
+	}
 
 	timeout := e.Timeout
 	if timeout <= 0 {
@@ -192,7 +225,7 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
-	raw, err := e.Model.GenerateJSON(ctx, assistantModel, systemPrompt, facts.prompt(request.Message), 0, maxCompletionTokens)
+	raw, err := e.Model.GenerateJSON(ctx, assistantModel, system, promptText, 0, maxCompletionTokens)
 	if err != nil {
 		slog.Warn("workbench assistant model call failed", "issue_id", request.IssueID, "error", err)
 		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonUpstreamFailed})
@@ -205,7 +238,14 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonBadModelOutput})
 		return
 	}
-	writeJSON(w, http.StatusOK, availableReply{Available: true, Reply: reply})
+	answer := availableReply{Available: true, Reply: reply}
+	if isAnalysis {
+		extras := parseAnalysisExtras(raw)
+		answer.ScopeDraft = extras.ScopeDraft
+		answer.ExclusionDraft = extras.ExclusionDraft
+		answer.OQSuggestions = extras.OQSuggestions
+	}
+	writeJSON(w, http.StatusOK, answer)
 }
 
 // replyProject answers a question scoped to a project's knowledge base: the
@@ -260,6 +300,44 @@ func (e Endpoint) replyProject(w http.ResponseWriter, r *http.Request, request R
 	writeJSON(w, http.StatusOK, availableReply{Available: true, Reply: reply})
 }
 
+// parseAnalysisExtras reads the optional G2 draft fields from an analysis
+// model reply. Missing or malformed extras are ignored; the reply itself
+// still stands.
+func parseAnalysisExtras(raw string) availableReply {
+	var parsed struct {
+		ScopeDraft     []string       `json:"scopeDraft"`
+		ExclusionDraft []string       `json:"exclusionDraft"`
+		OQSuggestions  []oqSuggestion `json:"oqSuggestions"`
+	}
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return availableReply{}
+	}
+	trimList := func(values []string) []string {
+		out := make([]string, 0, len(values))
+		for _, value := range values {
+			if trimmed := strings.TrimSpace(value); trimmed != "" {
+				out = append(out, trimmed)
+			}
+		}
+		return out
+	}
+	extras := availableReply{
+		ScopeDraft:     trimList(parsed.ScopeDraft),
+		ExclusionDraft: trimList(parsed.ExclusionDraft),
+	}
+	for _, suggestion := range parsed.OQSuggestions {
+		id := strings.TrimSpace(suggestion.ID)
+		decision := strings.TrimSpace(suggestion.Decision)
+		if id == "" || decision == "" {
+			continue
+		}
+		extras.OQSuggestions = append(extras.OQSuggestions, oqSuggestion{
+			ID: id, Decision: decision, Owner: strings.TrimSpace(suggestion.Owner),
+		})
+	}
+	return extras
+}
+
 // parseModelReply turns the model's JSON into the reply text. It reports false
 // when there is no usable reply at all.
 func parseModelReply(raw string) (string, bool) {
@@ -309,7 +387,8 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 			return Request{}, false
 		}
 		request.issue = issueID
-	} else {
+	}
+	if request.ProjectID != "" {
 		projectID, err := util.ParseUUID(request.ProjectID)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "projectId must be a UUID")

@@ -1,0 +1,313 @@
+// @vitest-environment node
+
+import { describe, expect, it } from "vitest";
+import {
+  analysisChatComment,
+  analysisDecisionComment,
+  analysisSessionComment,
+  analysisSessionTurns,
+  buildAnalysisPackage,
+  buildG2Draft,
+  g2PrecheckProblems,
+  hasAnalysisSession,
+  parseAnalysisAssistantReply,
+  parseAnalysisDecision,
+} from "./analysis-model";
+import { parseDocsCatalog } from "./model";
+
+const CATALOG = parseDocsCatalog({
+  project_id: "p1",
+  project_name: "项目一",
+  exists: true,
+  tree: {
+    root_folder: { id: "f-root", title: "项目知识库" },
+    project_folder: { id: "f-project", title: "项目一" },
+    folders: {
+      materials: { id: "f-materials", title: "01 原始素材" },
+      knowledge: { id: "f-knowledge", title: "02 业务知识" },
+      stages: { id: "f-stages", title: "03 阶段文档" },
+      archive: { id: "f-archive", title: "04 复盘归档" },
+    },
+  },
+  materials: [
+    { doc_id: "doc-mat", doc_title: "MAT-001 访谈纪要", material_id: "MAT-001", name: "访谈纪要" },
+  ],
+  knowledge: [
+    {
+      key: "br",
+      title: "业务规则",
+      prefix: "BR",
+      documents: [{ id: "doc-br", title: "业务规则", revision: 2 }],
+      entries: [
+        {
+          id: "BR-001",
+          title: "超期退货规则",
+          content: "超期 30 天禁用",
+          related_requirements: ["REQ-0241"],
+          status: "待确认",
+        },
+        {
+          id: "BR-002",
+          title: "已确认规则",
+          content: "已确认内容",
+          related_requirements: ["REQ-0241"],
+          status: "已确认",
+        },
+      ],
+    },
+    {
+      key: "oq",
+      title: "待确认问题",
+      prefix: "OQ",
+      documents: [{ id: "doc-oq", title: "待确认问题", revision: 1 }],
+      entries: [
+        {
+          id: "OQ-001",
+          title: "支付方式？",
+          content: "待确认",
+          related_requirements: ["REQ-0241"],
+          status: "待确认",
+        },
+      ],
+    },
+  ],
+  stage_docs: [
+    {
+      doc_id: "doc-prd",
+      doc_title: "REQ-0241 PRD",
+      revision: 2,
+      category: "PRD",
+      project: "项目一",
+      related_requirements: ["REQ-0241"],
+      version_note: "v2",
+      source_knowledge_ids: ["BR-001"],
+    },
+  ],
+})!;
+
+const DESCRIPTION = [
+  "支持导出列表。",
+  "",
+  "## 来源追溯",
+  "",
+  "- 来源：客户",
+  "- 素材：MAT-001",
+  "- 知识条目：BR-001、BR-002、OQ-001",
+  "- 阶段文档：[REQ-0241 PRD](mention://doc/doc-prd)",
+  "- 外部反馈：客户希望本周上线",
+].join("\n");
+
+describe("analysis package assembly", () => {
+  it("assembles source trace, resolved references, open questions and gaps", () => {
+    const pkg = buildAnalysisPackage({
+      requirementId: "REQ-0241",
+      requirementTitle: "导出需求",
+      issueId: "issue-1",
+      description: DESCRIPTION,
+      catalog: CATALOG,
+      comments: [],
+    });
+    expect(pkg.trace.present).toBe(true);
+    expect(pkg.materials).toEqual([
+      {
+        id: "MAT-001",
+        name: "访谈纪要",
+        docId: "doc-mat",
+        docTitle: "MAT-001 访谈纪要",
+        found: true,
+      },
+    ]);
+    expect(pkg.knowledge.map((entry) => [entry.id, entry.status])).toEqual([
+      ["BR-001", "待确认"],
+      ["BR-002", "已确认"],
+    ]);
+    expect(pkg.openQuestions.map((entry) => entry.id)).toEqual(["OQ-001"]);
+    expect(pkg.stageDocs.map((doc) => [doc.docId, doc.matchedBy])).toEqual([["doc-prd", "trace"]]);
+    expect(pkg.gaps.map((gap) => gap.kind)).toEqual([
+      "unconfirmed_knowledge",
+      "unresolved_oq",
+      "missing_scope",
+      "missing_exclusions",
+    ]);
+  });
+
+  it("flags missing trace and unknown referenced assets", () => {
+    const pkg = buildAnalysisPackage({
+      requirementId: "REQ-0241",
+      requirementTitle: "导出需求",
+      issueId: "issue-1",
+      description:
+        "## 来源追溯\n\n- 来源：内部\n- 素材：MAT-999\n- 知识条目：BR-999、OQ-999\n- 阶段文档：不存在的文档",
+      catalog: CATALOG,
+      comments: [],
+    });
+    expect(pkg.gaps.map((gap) => gap.kind)).toEqual([
+      "unknown_material",
+      "unknown_knowledge",
+      "unknown_knowledge",
+      "unconfirmed_knowledge",
+      "unresolved_oq",
+      "unknown_stage_doc",
+      "missing_scope",
+      "missing_exclusions",
+    ]);
+    const missing = buildAnalysisPackage({
+      requirementId: "REQ-0241",
+      requirementTitle: "导出需求",
+      issueId: "issue-1",
+      description: "没有来源追溯",
+      catalog: CATALOG,
+      comments: [],
+    });
+    expect(missing.gaps[0]?.kind).toBe("missing_trace");
+  });
+
+  it("parses scope sections and decision comments with later comments winning", () => {
+    const description = `${DESCRIPTION}\n\n## 范围\n\n- 列表导出\n\n## 排除项\n\n- 无`;
+    const first = parseAnalysisDecision([], description);
+    expect(first.scope).toEqual(["列表导出"]);
+    expect(first.exclusions).toEqual([]);
+    expect(first.exclusionsRecorded).toBe(true);
+
+    const comment = analysisDecisionComment({
+      requirementId: "REQ-0241",
+      scope: ["列表导出", "批量导出"],
+      exclusions: ["导入"],
+      dispositions: [
+        { id: "BR-001", decision: "豁免", owner: "张三", note: "后续确认" },
+        { id: "OQ-001", decision: "延后", owner: "李四", note: "" },
+      ],
+    });
+    expect(comment).toContain("<!-- analysis:decision requirement=REQ-0241 -->");
+    expect(comment).toContain("- 范围：列表导出、批量导出");
+    expect(comment).toContain("- 排除项：导入");
+    const merged = parseAnalysisDecision(
+      [{ content: comment, created_at: "2026-12-17T00:00:00Z" }],
+      description,
+    );
+    expect(merged.scope).toEqual(["列表导出", "批量导出"]);
+    expect(merged.exclusions).toEqual(["导入"]);
+    expect(merged.dispositions["BR-001"]).toEqual({
+      id: "BR-001",
+      decision: "豁免",
+      owner: "张三",
+      note: "后续确认",
+    });
+    expect(merged.dispositions["OQ-001"]?.decision).toBe("延后");
+  });
+
+  it("builds G2 precheck problems and clears them with recorded decisions", () => {
+    const pkg = buildAnalysisPackage({
+      requirementId: "REQ-0241",
+      requirementTitle: "导出需求",
+      issueId: "issue-1",
+      description: DESCRIPTION,
+      catalog: CATALOG,
+      comments: [],
+    });
+    expect(g2PrecheckProblems(pkg)).toEqual([
+      "G2 预检：缺少范围说明",
+      "G2 预检：缺少排除项说明",
+      "G2 预检：待确认知识 BR-001 尚未有结论或显式豁免",
+      "G2 预检：OQ-001 尚未有处理结论或显式豁免",
+    ]);
+
+    const decision = analysisDecisionComment({
+      requirementId: "REQ-0241",
+      scope: ["列表导出"],
+      exclusions: [],
+      exclusionsExplicit: true,
+      dispositions: [
+        { id: "BR-001", decision: "豁免", owner: "张三", note: "" },
+        { id: "OQ-001", decision: "关闭", owner: "李四", note: "已确认" },
+      ],
+    });
+    const resolved = buildAnalysisPackage({
+      requirementId: "REQ-0241",
+      requirementTitle: "导出需求",
+      issueId: "issue-1",
+      description: DESCRIPTION,
+      catalog: CATALOG,
+      comments: [{ content: decision, created_at: "2026-12-17T00:00:00Z" }],
+    });
+    expect(g2PrecheckProblems(resolved)).toEqual([]);
+    expect(resolved.gaps).toEqual([]);
+  });
+
+  it("builds drafts from package scope, existing dispositions and assistant suggestions", () => {
+    const pkg = buildAnalysisPackage({
+      requirementId: "REQ-0241",
+      requirementTitle: "导出需求",
+      issueId: "issue-1",
+      description: DESCRIPTION,
+      catalog: CATALOG,
+      comments: [],
+    });
+    const draft = buildG2Draft(pkg, {
+      scopeDraft: ["AI 范围"],
+      exclusionDraft: ["AI 排除"],
+      oqSuggestions: [{ id: "OQ-001", decision: "转需求", owner: "王五" }],
+    });
+    expect(draft.scope).toEqual(["AI 范围"]);
+    expect(draft.exclusions).toEqual(["AI 排除"]);
+    expect(draft.oqDrafts).toEqual([
+      { id: "OQ-001", decision: "转需求", owner: "王五", note: "" },
+    ]);
+    expect(draft.knowledgeDrafts).toEqual([
+      { id: "BR-001", decision: "", owner: "", note: "" },
+    ]);
+  });
+});
+
+describe("analysis session comments and assistant reply parsing", () => {
+  it("writes and reads session markers and turns", () => {
+    const init = analysisSessionComment("REQ-0241");
+    expect(init).toContain("<!-- analysis:session requirement=REQ-0241 -->");
+    const user = analysisChatComment("REQ-0241", "user", "范围是否包含导出？");
+    const assistant = analysisChatComment("REQ-0241", "assistant", "只覆盖列表导出。");
+    expect(user).toContain("role=user");
+    expect(assistant).toContain("role=assistant");
+    const comments = [
+      { content: init, created_at: "2026-12-17T00:00:00Z" },
+      { content: user, created_at: "2026-12-17T00:01:00Z" },
+      { content: assistant, created_at: "2026-12-17T00:02:00Z" },
+      { content: "普通评论", created_at: "2026-12-17T00:03:00Z" },
+    ];
+    expect(hasAnalysisSession(comments, "REQ-0241")).toBe(true);
+    expect(hasAnalysisSession(comments, "REQ-0000")).toBe(false);
+    expect(analysisSessionTurns(comments, "REQ-0241")).toEqual([
+      { role: "user", text: "范围是否包含导出？" },
+      { role: "assistant", text: "只覆盖列表导出。" },
+    ]);
+  });
+
+  it("parses available replies with suggestions and rejects unusable ones", () => {
+    const parsed = parseAnalysisAssistantReply({
+      available: true,
+      reply: "建议范围如下。",
+      scopeDraft: ["列表导出", " "],
+      exclusionDraft: ["导入"],
+      oqSuggestions: [
+        { id: "OQ-001", decision: "关闭", owner: "张三" },
+        { id: "", decision: "关闭", owner: "" },
+      ],
+    });
+    expect(parsed).toEqual({
+      available: true,
+      reply: "建议范围如下。",
+      suggestions: {
+        scopeDraft: ["列表导出"],
+        exclusionDraft: ["导入"],
+        oqSuggestions: [{ id: "OQ-001", decision: "关闭", owner: "张三" }],
+      },
+    });
+    expect(parseAnalysisAssistantReply({ available: false, reason: "助手暂时不可用" })).toEqual({
+      available: false,
+      reason: "助手暂时不可用",
+    });
+    expect(parseAnalysisAssistantReply({ available: true, reply: "  " })).toEqual({
+      available: false,
+      reason: "助手返回的内容无法识别",
+    });
+  });
+});

@@ -36,11 +36,11 @@ export function messageTooLong(text: string): boolean {
 }
 
 /** The marker a workbench-chat comment carries; its `role` attribute is the side. */
-const CHAT_MARKER = /<!--\s*workbench:chat\s+([^>]*?)\s*-->/;
+const CHAT_MARKER = /<!--\s*(?:workbench:chat|analysis:session)\s+([^>]*?)\s*-->/;
 
 /** Every machine marker the workbench writes; none of them is part of what a person wrote. */
 const MACHINE_MARKERS =
-  /<!--\s*(?:workbench:chat|collab:step|collab:accept|pipeline:gate|pipeline:artifact|collab:return|collab:return-resolved|collab:dispatch)\b[^>]*?-->/g;
+  /<!--\s*(?:workbench:chat|analysis:session|analysis:decision|collab:step|collab:accept|pipeline:gate|pipeline:artifact|collab:return|collab:return-resolved|collab:dispatch)\b[^>]*?-->/g;
 
 /** One whole HTML comment: the shape every marker reader looks for. */
 const HTML_COMMENT = /<!--[\s\S]*?-->/g;

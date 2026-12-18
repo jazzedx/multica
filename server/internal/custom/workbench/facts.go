@@ -330,6 +330,9 @@ type chatTurn struct {
 
 // facts is everything the endpoint read for one question.
 type facts struct {
+	issueID          pgtype.UUID
+	projectID        pgtype.UUID
+	projectTitle     string
 	issueTitle       string
 	issueDescription string
 	issueStatus      string
@@ -347,6 +350,7 @@ type facts struct {
 	conversation []chatTurn
 	// timeline is the newest ordinary requirement comments, oldest first.
 	timeline        []chatTurn
+	commentContents []string
 	currentStageID  string
 	selectedStageID string
 }
@@ -419,6 +423,9 @@ func loadFacts(ctx context.Context, store Store, workspaceID, issueID pgtype.UUI
 	}
 
 	loaded := facts{
+		issueID:          issue.ID,
+		projectID:        issue.ProjectID,
+		projectTitle:     project.Title,
 		issueTitle:       issue.Title,
 		issueDescription: truncate(strings.TrimSpace(issue.Description.String), maxDescriptionRunes),
 		issueStatus:      statusName(statusNames, issue.Status),
@@ -441,10 +448,15 @@ func loadFacts(ctx context.Context, store Store, workspaceID, issueID pgtype.UUI
 		if comment.DeletedAt.Valid {
 			continue
 		}
-		// A workbench-chat comment is conversation, not flow bookkeeping: a
-		// marker quoted inside a question or an answer must never move the
-		// flow's state.
+		loaded.commentContents = append(loaded.commentContents, comment.Content)
+		// A workbench-chat or analysis-session comment is conversation, not
+		// flow bookkeeping: a marker quoted inside a question or an answer
+		// must never move the flow's state.
 		if _, isChat := chatRole(comment.Content); isChat {
+			continue
+		}
+		if strings.Contains(comment.Content, "analysis:session") ||
+			strings.Contains(comment.Content, "analysis:decision") {
 			continue
 		}
 		contents = append(contents, comment.Content)

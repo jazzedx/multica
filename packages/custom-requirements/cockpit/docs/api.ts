@@ -1,6 +1,11 @@
 import { api } from "@multica/core/api";
 import { parseAssistantReply, type AssistantReply } from "../../collab/assistant";
 import {
+  ANALYSIS_STAGE_ID,
+  parseAnalysisAssistantReply,
+  type AnalysisAssistantReply,
+} from "./analysis-model";
+import {
   parseDocsCatalog,
   parseDocsKnowledgeChanges,
   type DocsCatalog,
@@ -57,6 +62,24 @@ export async function askDocsAssistant(input: {
     }),
   });
   return parseAssistantReply(raw);
+}
+
+/** Asks the requirement-scoped analysis assistant with the requirement + package context. */
+export async function askAnalysisAssistant(input: {
+  issueId: string;
+  projectId: string;
+  message: string;
+}): Promise<AnalysisAssistantReply> {
+  const raw = await api.request("/api/workbench/assistant", {
+    method: "POST",
+    body: JSON.stringify({
+      issueId: input.issueId,
+      projectId: input.projectId,
+      stageId: ANALYSIS_STAGE_ID,
+      message: input.message.trim(),
+    }),
+  });
+  return parseAnalysisAssistantReply(raw);
 }
 
 export interface RequirementGateRequest {

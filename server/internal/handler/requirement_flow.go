@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/knowledgebase"
 	"github.com/multica-ai/multica/server/internal/custom/requirementmgmt"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
 	"github.com/multica-ai/multica/server/internal/logger"
@@ -235,6 +236,25 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	} else {
 		problems = append(problems, requirementmgmt.AnalysisGateProblems(req.GateID, approved)...)
 		problems = append(problems, requirementmgmt.GateArtifactProblems(req.GateID, artifacts, req.ArchitectureChanged)...)
+		if req.GateID == requirementmgmt.GateRange {
+			knowledgeStatus := map[string]string{}
+			if issue.ProjectID.Valid {
+				if project, err := h.Queries.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{
+					ID: issue.ProjectID, WorkspaceID: workspaceUUID,
+				}); err == nil {
+					if catalog, err := knowledgebase.LoadCatalog(r.Context(), h.Queries, workspaceUUID, util.UUIDToString(issue.ProjectID), project.Title); err == nil && catalog != nil {
+						for _, category := range catalog.Knowledge {
+							for _, entry := range category.Entries {
+								knowledgeStatus[strings.ToUpper(strings.TrimSpace(entry.ID))] = entry.Status
+							}
+						}
+					} else if err != nil {
+						slog.Warn("requirement gate: load knowledge base failed", append(logger.RequestAttrs(r), "error", err)...)
+					}
+				}
+			}
+			problems = append(problems, requirementmgmt.G2RangeProblems(issue.Description.String, contents, knowledgeStatus)...)
+		}
 	}
 
 	report := requirementmgmt.AnalysisArtifacts(artifacts)
