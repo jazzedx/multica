@@ -34,7 +34,25 @@ vi.mock("./feedback-detail-sheet", () => ({
     return null;
   },
 }));
-vi.mock("./feedback-workflow-dialog", () => ({ FeedbackWorkflowDialog: () => null }));
+vi.mock("./feedback-workflow-dialog", () => ({
+  FeedbackWorkflowDialog: ({
+    row,
+    open,
+    onTransitionStatus,
+  }: {
+    row: { status: string } | null;
+    open: boolean;
+    onTransitionStatus?: (choice: { to_status: string; action: string }) => void;
+  }) =>
+    open && row ? (
+      <div role="dialog" aria-label="workflow">
+        current {row.status}
+        <button onClick={() => onTransitionStatus?.({ to_status: "in_progress", action: "start_progress" })}>
+          workflow-start-progress
+        </button>
+      </div>
+    ) : null,
+}));
 vi.mock("./feedback-decline-confirm", () => ({ FeedbackDeclineConfirmDialog: () => null }));
 vi.mock("@multica/ui/components/ui/number-flow", () => ({
   NumberFlow: ({ value }: { value: number }) => <span>{value}</span>,
@@ -48,13 +66,18 @@ const verifyRow = vi.hoisted(() => ({
 vi.mock("./feedback-list", () => ({
   ExperienceFeedbackList: ({
     footer,
+    rows,
     onTransitionStatus,
+    onViewWorkflow,
   }: {
     footer: ReactNode;
+    rows: unknown[];
     onTransitionStatus: (row: unknown, choice: { to_status: string; action: string }) => void;
+    onViewWorkflow: (row: unknown) => void;
   }) => (
     <>
       {footer}
+      {rows[0] ? <button onClick={() => onViewWorkflow(rows[0])}>row-view-workflow</button> : null}
       <button onClick={() => onTransitionStatus(verifyRow, { to_status: "closed", action: "verify_pass" })}>
         row-verify-pass
       </button>
@@ -272,5 +295,40 @@ describe("Feedback hub list errors", () => {
     fireEvent.click(within(alert).getByRole("button", { name: "清除筛选" }));
     await screen.findByText("Total 40");
     expect(screen.getByLabelText("搜索标题")).toHaveValue("");
+  });
+});
+
+describe("Feedback hub status-flow dialog", () => {
+  it("shows the row's status after a transition, not the one it opened with", async () => {
+    const { client } = renderHub("admin");
+    // Let the first load settle so the invalidation below refetches through
+    // this test's stub instead of deduping onto the in-flight initial requests.
+    await screen.findByText("Total 40");
+    const row = {
+      id: "fb-3", display_id: "VERT-BUG-3", type_key: "problem", title: "T",
+      scene_key: "boards.task", status: "accepted", updated_at: "2026-01-01",
+    };
+    const posts: string[] = [];
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const { pathname } = new URL(url);
+      if (init?.method === "POST") {
+        posts.push(JSON.parse(String(init.body)).action);
+        row.status = "in_progress";
+        return Response.json(row);
+      }
+      if (pathname.endsWith("/experience-feedback")) return Response.json({ items: [row], total: 1 });
+      return inner(url, init);
+    });
+    await client.invalidateQueries({ queryKey: experienceFeedbackKeys.all("ws") });
+    fireEvent.click(await screen.findByRole("button", { name: "row-view-workflow" }));
+    const dialog = await screen.findByRole("dialog", { name: "workflow" });
+    expect(dialog).toHaveTextContent("current accepted");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "workflow-start-progress" }));
+    await waitFor(() => expect(posts).toEqual(["start_progress"]));
+    await waitFor(() =>
+      expect(screen.getByRole("dialog", { name: "workflow" })).toHaveTextContent("current in_progress"),
+    );
   });
 });

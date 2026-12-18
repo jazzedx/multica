@@ -100,7 +100,10 @@ export function FeedbackHubPage() {
   }, [searchParams, replaceSearch]);
   const [detailEditing, setDetailEditing] = useState(false);
   const [detailTab, setDetailTab] = useState<FeedbackDetailTab>("detail");
-  const [workflowRow, setWorkflowRow] = useState<ExperienceFeedbackListItem | null>(null);
+  // The status-flow dialog follows the row by id, so it always shows the
+  // row's current status and choices from the latest list, never a snapshot
+  // taken before a transition.
+  const [workflowRef, setWorkflowRef] = useState<string | null>(null);
   const [declineTarget, setDeclineTarget] = useState<ExperienceFeedbackListItem | null>(null);
   const [verifyPassTarget, setVerifyPassTarget] = useState<ExperienceFeedbackListItem | null>(null);
   const [pageSize, setPageSize] = useState(20);
@@ -314,7 +317,7 @@ export function FeedbackHubPage() {
       // A verification reject needs a note, which only the detail sheet's
       // verification section collects.
       if (choice.action === "verify_reject") {
-        setWorkflowRow(null);
+        setWorkflowRef(null);
         openDetail(row, false, "comments");
         return;
       }
@@ -323,8 +326,15 @@ export function FeedbackHubPage() {
     [transitionStatusMutation, openDetail],
   );
 
+  // A row that left the list (deleted, or moved out of the current view)
+  // closes the dialog for good instead of reopening if it comes back.
+  useEffect(() => {
+    if (!workflowRef || !listQuery.data) return;
+    if (!listQuery.data.items.some((item) => item.display_id === workflowRef)) setWorkflowRef(null);
+  }, [workflowRef, listQuery.data]);
+
   const handleViewWorkflow = useCallback((row: ExperienceFeedbackListItem) => {
-    setWorkflowRow(row);
+    setWorkflowRef(row.display_id);
   }, []);
 
   const handleDelete = useCallback(
@@ -360,6 +370,9 @@ export function FeedbackHubPage() {
 
   const summary = summaryQuery.data;
   const list = listQuery.data;
+  const workflowRow = workflowRef
+    ? list?.items.find((item) => item.display_id === workflowRef) ?? null
+    : null;
   // Source workspace options (with counts) come from the summary and are only returned
   // to hub members; everyone else sees no source filter at all.
   const sourceOptions = [
@@ -567,7 +580,7 @@ export function FeedbackHubPage() {
         row={workflowRow}
         open={!!workflowRow}
         onOpenChange={(open) => {
-          if (!open) setWorkflowRow(null);
+          if (!open) setWorkflowRef(null);
         }}
         pending={transitionStatusMutation.isPending}
         onTransitionStatus={(choice) => {
