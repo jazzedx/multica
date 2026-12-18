@@ -322,6 +322,10 @@ func (h *Handler) confirmRelayRestart(ctx context.Context, ws, id pgtype.UUID, v
 	}
 }
 
+// relayUpgradeDispatchTimeout bounds how long a station may take to verify,
+// install and acknowledge an upgrade. Tests shorten it.
+var relayUpgradeDispatchTimeout = 6 * time.Minute
+
 // UpgradeWorkspaceRelay sends the server's CLI build to an online relay
 // station, which verifies and installs it and then restarts itself.
 func (h *Handler) UpgradeWorkspaceRelay(w http.ResponseWriter, r *http.Request) {
@@ -361,13 +365,15 @@ func (h *Handler) UpgradeWorkspaceRelay(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	req := relay.Request{Kind: "station", Operation: "upgrade", ResourceID: uuidToString(id), Target: view.Upgrade.GOOS + "/" + view.Upgrade.GOARCH, ContentLength: int64(len(archive)), ReleaseSHA256: sum, Auth: relay.Auth{Mode: "fixed"}}
-	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Minute)
+	ctx, cancel := context.WithTimeout(r.Context(), relayUpgradeDispatchTimeout)
 	defer cancel()
 	res, err := h.RelaySessions.Dispatch(ctx, uuidToString(ws), uuidToString(id), req, io.NopCloser(bytes.NewReader(archive)))
 	if err != nil {
 		// Never redeliver an installation. Reconcile the result of the
-		// original attempt against the same workspace and station.
-		if h.confirmRelayRestart(ctx, ws, id, version) {
+		// original attempt against the same workspace and station. The
+		// dispatch deadline may be what failed, so the reconciliation gets
+		// its own budget instead of inheriting an expired context.
+		if h.confirmRelayRestart(context.WithoutCancel(r.Context()), ws, id, version) {
 			slog.Info("relay upgrade verified after reconnect", "workspace_id", uuidToString(ws), "relay_id", uuidToString(id), "to", version)
 			writeJSON(w, 200, map[string]string{"status": "restarting", "target_release": version})
 			return
