@@ -81,3 +81,30 @@ func TestCreateBuildDeploymentChecksRepository(t *testing.T) {
 		testutil.Call(t, testHandler.CreateBuildDeployment, start(id)).Want(http.StatusBadRequest)
 	}
 }
+
+func TestListBuildDeploymentsExpiresStaleBuilds(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build stale", "build-stale-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	insert := func(seq int, startedAgo string) {
+		dbfx.Exec(t, `INSERT INTO build_deployments
+    (workspace_id, version, year_offset, month, seq, status, started_at, created_at, updated_at)
+VALUES ($1, $2, 0, 1, $3, 'building', now() - $4::interval, now(), now())`,
+			ws, deployment.FormatVersion(0, 1, seq), seq, startedAgo)
+	}
+	// A deploy killed before its finish report, and one still running.
+	insert(1, "3 hours")
+	insert(2, "5 minutes")
+
+	req := withURLParam(newRequest(http.MethodGet, "/api/workspaces/"+ws+"/build-deployments", nil), "workspaceId", ws)
+	var got struct {
+		BuildDeployments []BuildDeploymentResponse `json:"build_deployments"`
+	}
+	testutil.Call(t, testHandler.ListBuildDeployments, req).Want(http.StatusOK).JSON(&got)
+	status := map[int]string{}
+	for _, row := range got.BuildDeployments {
+		status[row.Seq] = row.Status
+	}
+	if status[1] != buildDeploymentStatusFailed || status[2] != buildDeploymentStatusBuilding {
+		t.Fatalf("statuses = %v, want seq 1 failed and seq 2 building", status)
+	}
+}

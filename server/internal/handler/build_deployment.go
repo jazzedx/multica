@@ -41,6 +41,11 @@ const (
 	// buildDeploymentAllocateAttempts bounds the retries of a server-allocated
 	// version that lost a race on the (workspace, month, seq) unique index.
 	buildDeploymentAllocateAttempts = 5
+	// buildDeploymentStaleAfter is how long a build may stay 'building'
+	// before the list reports it as failed. The deploy script reports finish
+	// from an EXIT trap, which never runs after SIGKILL or a host reboot, and
+	// nothing else moves a row out of 'building'.
+	buildDeploymentStaleAfter = 2 * time.Hour
 )
 
 type BuildDeploymentResponse struct {
@@ -240,13 +245,24 @@ LIMIT $2`, wsUUID, limit)
 			writeError(w, http.StatusInternalServerError, "failed to list build deployments")
 			return
 		}
-		items = append(items, buildDeploymentToResponse(row))
+		items = append(items, buildDeploymentToResponse(expireStaleBuild(row, time.Now())))
 	}
 	if err := rows.Err(); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list build deployments")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"build_deployments": items})
+}
+
+// expireStaleBuild reports a build that has been 'building' for longer than
+// buildDeploymentStaleAfter as failed. The stored row is left alone, so a
+// late finish report still records the real outcome.
+func expireStaleBuild(row buildDeploymentRow, now time.Time) buildDeploymentRow {
+	if row.Status == buildDeploymentStatusBuilding && row.StartedAt.Valid &&
+		now.Sub(row.StartedAt.Time) > buildDeploymentStaleAfter {
+		row.Status = buildDeploymentStatusFailed
+	}
+	return row
 }
 
 type createBuildDeploymentRequest struct {

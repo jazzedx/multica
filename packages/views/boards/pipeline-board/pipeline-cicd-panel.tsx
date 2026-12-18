@@ -12,6 +12,22 @@ function formatTime(iso: string | null | undefined, tz: string, locale: string):
   return `${calendarDateInTz(iso, tz)} ${formatActivityClock(iso, locale, tz)}`;
 }
 
+/** Matches the server's buildDeploymentStaleAfter. */
+const BUILD_STALE_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * The build the "building" badge stands for: the newest record, while it is
+ * still building and started recently. An older row left in "building" by a
+ * deploy that died before reporting finish must not keep the badge up.
+ */
+export function activeBuild(records: BuildDeployment[], now: number): BuildDeployment | null {
+  const newest = records[0];
+  if (!newest || newest.status !== "building") return null;
+  const started = Date.parse(newest.started_at);
+  if (!Number.isFinite(started) || now - started > BUILD_STALE_MS) return null;
+  return newest;
+}
+
 export function PipelineCicdPanel({
   deployments,
   isError,
@@ -26,7 +42,7 @@ export function PipelineCicdPanel({
   const { t } = useBoardsT();
   const locale = useLocale();
   const records = deployments ?? [];
-  const building = records.find((row) => row.status === "building") ?? null;
+  const building = activeBuild(records, Date.now());
   const current =
     records.find((row) => row.status === "succeeded" && row.deployed_at) ??
     records.find((row) => row.status === "succeeded") ??
