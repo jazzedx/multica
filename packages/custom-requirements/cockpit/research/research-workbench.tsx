@@ -32,7 +32,6 @@ import {
   Search,
   Send,
   Sparkles,
-  Upload,
   Workflow,
   X,
 } from "@multica/ui/icons";
@@ -1772,14 +1771,17 @@ function EvidencePanel({
         ) : null}
       </div>
 
-      <DropBox
+      <ComposerDock
         wsId={wsId}
         projectId={projectId}
         catalog={catalog}
         refreshKnowledgeBase={refreshKnowledgeBase}
         onMaterialCreated={onMaterialCreated}
         onGenerateDrafts={onGenerateDrafts}
-        focusTick={focusDropTick}
+        focusDropTick={focusDropTick}
+        zone={zone}
+        targetDoc={targetDoc}
+        globalContext={globalContext}
       />
 
       <section aria-label={RESEARCH_COPY.evidenceRelated(capsules.length)} className="grid gap-2 rounded-lg border bg-background p-3">
@@ -1874,14 +1876,6 @@ function EvidencePanel({
         )}
         <p className="text-caption text-muted-foreground">{RESEARCH_COPY.gapRadarHint}</p>
       </section>
-
-      <AssistantPanel
-        wsId={wsId}
-        projectId={projectId}
-        zone={zone}
-        targetDoc={targetDoc}
-        globalContext={globalContext}
-      />
     </aside>
   );
 }
@@ -1928,18 +1922,100 @@ function EvidencePreview({ docId, catalog }: { docId: string; catalog: ProjectKn
   );
 }
 
-function AssistantPanel({
+type ComposerMode = "deliver" | "ask";
+
+function ComposerDock({
   wsId,
   projectId,
+  catalog,
+  refreshKnowledgeBase,
+  onMaterialCreated,
+  onGenerateDrafts,
+  focusDropTick,
   zone,
   targetDoc,
   globalContext,
 }: {
   wsId: string;
   projectId: string;
+  catalog: ProjectKnowledgeBase;
+  refreshKnowledgeBase: () => void;
+  onMaterialCreated: (materialId: string) => void;
+  onGenerateDrafts: (material: DraftMaterialInput) => void;
+  focusDropTick: number;
   zone: ResearchAssistantZone;
   targetDoc: { id: string; title: string } | null;
   globalContext: boolean;
+}) {
+  const [mode, setMode] = useState<ComposerMode>("deliver");
+
+  useEffect(() => {
+    if (focusDropTick > 0) setMode("deliver");
+  }, [focusDropTick]);
+
+  const tabClass = (active: boolean) =>
+    cn(
+      "flex-1 rounded px-2.5 py-1 text-caption font-medium transition-colors duration-150 motion-reduce:transition-none",
+      focusRing(),
+      active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+    );
+
+  return (
+    <section aria-label={RESEARCH_COPY.composerTitle} className="grid gap-2 rounded-lg border bg-background p-3">
+      <div role="group" aria-label={RESEARCH_COPY.composerTabsLabel} className="flex gap-1 rounded-md bg-muted/50 p-0.5">
+        <button
+          type="button"
+          aria-pressed={mode === "deliver"}
+          onClick={() => setMode("deliver")}
+          className={tabClass(mode === "deliver")}
+        >
+          {RESEARCH_COPY.composerTabDeliver}
+        </button>
+        <button
+          type="button"
+          aria-pressed={mode === "ask"}
+          onClick={() => setMode("ask")}
+          className={tabClass(mode === "ask")}
+        >
+          {RESEARCH_COPY.composerTabAsk}
+        </button>
+      </div>
+      <DropBox
+        wsId={wsId}
+        projectId={projectId}
+        catalog={catalog}
+        refreshKnowledgeBase={refreshKnowledgeBase}
+        onMaterialCreated={onMaterialCreated}
+        onGenerateDrafts={onGenerateDrafts}
+        focusTick={mode === "deliver" ? focusDropTick : 0}
+        hidden={mode !== "deliver"}
+      />
+      <AssistantPanel
+        wsId={wsId}
+        projectId={projectId}
+        zone={zone}
+        targetDoc={targetDoc}
+        globalContext={globalContext}
+        hidden={mode !== "ask"}
+      />
+    </section>
+  );
+}
+
+function AssistantPanel({
+  wsId,
+  projectId,
+  zone,
+  targetDoc,
+  globalContext,
+  hidden,
+}: {
+  wsId: string;
+  projectId: string;
+  zone: ResearchAssistantZone;
+  targetDoc: { id: string; title: string } | null;
+  globalContext: boolean;
+  hidden?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [question, setQuestion] = useState("");
@@ -1994,14 +2070,7 @@ function AssistantPanel({
 
   const recentComments = (comments.data ?? []).slice(-5);
   return (
-    <section aria-label={RESEARCH_COPY.assistantTitle} className="grid gap-2 rounded-lg border bg-background p-3">
-      <div>
-        <h3 className="flex items-center gap-1.5 text-label font-semibold">
-          <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
-          {RESEARCH_COPY.copilotTitle}
-        </h3>
-        <p className="mt-1 text-caption text-muted-foreground">{RESEARCH_COPY.copilotArchived}</p>
-      </div>
+    <section aria-label={RESEARCH_COPY.assistantTitle} hidden={hidden} className="grid gap-2">
       {globalContext ? (
         <p className="text-caption text-muted-foreground">
           {targetDoc
@@ -2157,6 +2226,7 @@ function DropBox({
   onMaterialCreated,
   onGenerateDrafts,
   focusTick,
+  hidden,
 }: {
   wsId: string;
   projectId: string;
@@ -2165,6 +2235,7 @@ function DropBox({
   onMaterialCreated: (materialId: string) => void;
   onGenerateDrafts: (material: DraftMaterialInput) => void;
   focusTick: number;
+  hidden?: boolean;
 }) {
   const createDoc = useCreateDoc();
   const [note, setNote] = useState("");
@@ -2261,9 +2332,10 @@ function DropBox({
     <form
       onSubmit={submit}
       aria-label={RESEARCH_COPY.dropTitle}
+      hidden={hidden}
       className={cn(
-        "grid gap-2 rounded-lg border bg-background p-3 transition-colors duration-150 motion-reduce:transition-none",
-        dragActive && "border-primary/60 bg-primary/5",
+        "grid gap-2 rounded-md transition-colors duration-150 motion-reduce:transition-none",
+        dragActive && "bg-primary/5 ring-1 ring-primary/40",
       )}
       onDragOver={(event) => {
         if (!event.dataTransfer?.types?.includes("Files")) return;
@@ -2281,13 +2353,7 @@ function DropBox({
         addFiles(Array.from(event.dataTransfer?.files ?? []));
       }}
     >
-      <div>
-        <h3 className="flex items-center gap-1.5 text-label font-semibold">
-          <Upload className="size-3.5 text-muted-foreground" aria-hidden="true" />
-          {RESEARCH_COPY.dropTitle}
-        </h3>
-        <p className="mt-1 text-caption text-muted-foreground">{RESEARCH_COPY.dropHint}</p>
-      </div>
+      <p className="text-caption text-muted-foreground">{RESEARCH_COPY.dropHint}</p>
       <label htmlFor="research-drop-note" className="sr-only">{RESEARCH_COPY.dropTitle}</label>
       <textarea
         ref={noteRef}
