@@ -441,7 +441,12 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbac
 			}
 		}
 	}
-	links := h.feedbackLinks(r, rows, prefix)
+	// Seeing a feedback in its submitting workspace grants no access to
+	// the hub's issues, even when those issues have no project.
+	var links map[pgtype.UUID]ExperienceFeedbackLinkedIssueView
+	if acc.canManage() {
+		links = h.feedbackLinks(r, rows, prefix)
+	}
 	ids := db.ListFeedbackActorNamesParams{WorkspaceID: wsID}
 	for _, row := range rows {
 		ids.UserIds = append(ids.UserIds, row.ReporterUserID)

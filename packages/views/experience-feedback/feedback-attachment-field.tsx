@@ -87,7 +87,7 @@ export function FeedbackAttachmentField({
         },
       ]);
       try {
-        const result = await upload(file);
+        const result = await upload(file, { workspaceId });
         if (!result) throw new Error(t(($) => $.feedback_board.upload_failed));
         // The user removed the row, or closed the dialog, while the request
         // was in flight: drop the server row rather than leave it orphaned.
@@ -127,7 +127,7 @@ export function FeedbackAttachmentField({
         );
       }
     },
-    [discardUploaded, onChange, t, upload],
+    [discardUploaded, onChange, t, upload, workspaceId],
   );
 
   const addFiles = useCallback(

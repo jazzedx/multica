@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ApiClient, setApiInstance } from "@multica/core/api";
 import { renderWithI18n } from "../test/i18n";
 import { FeedbackCreateDialog } from "./feedback-create-dialog";
+import { FeedbackDetailAttachments } from "./feedback-detail-attachments";
 
 vi.mock("./feedback-rich-editor-field", () => ({ FeedbackRichEditorField: () => null }));
 vi.mock("./feedback-scene-catalog", () => ({
@@ -253,4 +254,64 @@ it("keeps the dialog usable after a failed upload and submits without it", async
   fireEvent.click(submit);
   await waitFor(() => expect(bodies).toHaveLength(1));
   expect(bodies[0]?.attachment_ids).toBeUndefined();
+});
+
+function renderDetail(canEdit: boolean) {
+  setApiInstance(new ApiClient("https://example.test"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  const file = {
+    id: "file1", filename: "notes.txt", url: "/api/attachments/file1/download",
+    content_type: "text/plain", size_bytes: 4, created_at: "", can_remove: canEdit,
+  };
+  const result = renderWithI18n(
+    <QueryClientProvider client={client}>
+      <FeedbackDetailAttachments
+        workspaceId="source" feedbackId="feedback" canEdit={canEdit}
+        attachments={[file, { ...file, id: "file2", filename: "other.log", url: "", can_remove: false }]}
+      />
+    </QueryClientProvider>,
+    { locale: "zh-Hans" },
+  );
+  return { ...result, invalidate };
+}
+
+it("keeps follow-up uploads in their original workspace and refreshes after closing", async () => {
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    requests.push(new URL(url).pathname + " " + new Headers(init.headers).get("X-Workspace-ID"));
+    return attachmentResponse("new", "more.md");
+  });
+  const { unmount, invalidate } = renderDetail(true);
+  await pickFiles([new File(["note"], "more.md")]);
+  unmount();
+  await waitFor(() => expect(invalidate).toHaveBeenCalled());
+  expect(requests).toEqual([
+    "/api/upload-file source",
+    "/api/workspaces/source/experience-feedback/feedback/attachments source",
+  ]);
+});
+
+it("requires confirmation before deleting an uploaded file", async () => {
+  const request = vi.fn(async () => new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", request);
+  const { invalidate } = renderDetail(true);
+  const open = screen.getByRole("button", { name: "移除附件 notes.txt" });
+  fireEvent.click(open);
+  fireEvent.click(await screen.findByRole("button", { name: "取消" }));
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(open);
+  fireEvent.click(await screen.findByRole("button", { name: "移除附件" }));
+  await waitFor(() => expect(invalidate).toHaveBeenCalled());
+  expect(request).toHaveBeenCalledWith(
+    "https://example.test/api/attachments/file1",
+    expect.objectContaining({ method: "DELETE" }),
+  );
+});
+
+it("omits editing and restricted download controls for readers", () => {
+  renderDetail(false);
+  expect(screen.queryByRole("button", { name: /移除附件|上传附件/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: "other.log" })).toBeNull();
+  expect(screen.getByRole("link", { name: "notes.txt" })).toBeInTheDocument();
 });

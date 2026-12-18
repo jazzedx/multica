@@ -51,6 +51,8 @@
     "verify_hint": "L’approbation clôt le retour. Sinon, ajoutez des détails ou une capture pour le renvoyer en développement.",
     "delete_hint": "{{id}} « {{title}} », ses commentaires et son historique seront définitivement supprimés.",
     "attachments": "Pièces jointes",
+    "source_issues": "Anciennes tâches de l’espace de travail d’origine",
+    "agent_label": "Agent",
     "upload_attachment": "Importer des pièces jointes",
     "attachment_hint": "Images, documents, journaux et autres fichiers jusqu’à 100 Mo chacun",
     "remove_attachment": "Supprimer la pièce jointe",

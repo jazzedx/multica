@@ -18,6 +18,7 @@ export type UploadResult = Attachment & {
 };
 
 export interface UploadContext {
+  workspaceId?: string;
   issueId?: string;
   commentId?: string;
   chatSessionId?: string;
@@ -95,6 +96,7 @@ export function useFileUpload(
         for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
           try {
             const att: Attachment = await api.uploadFile(file, {
+              workspaceId: ctx?.workspaceId,
               issueId: ctx?.issueId,
               commentId: ctx?.commentId,
               chatSessionId: ctx?.chatSessionId,

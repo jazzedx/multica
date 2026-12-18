@@ -70,8 +70,12 @@ WHERE workspace_id = sqlc.arg(workspace_id)
   )
   AND (
     (cardinality(sqlc.narg(assignee_ids)::uuid[]) = 0 AND NOT sqlc.arg(include_unassigned)::bool)
-    OR handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
-    OR (sqlc.arg(include_unassigned)::bool AND handler_id IS NULL)
+    -- A non-hub viewer must not infer hidden issue assignees from filter results.
+    OR CASE WHEN sqlc.narg(visible_workspace_id)::uuid IS NOT NULL AND linked_issue_id IS NOT NULL
+         THEN sqlc.arg(include_unassigned)::bool
+         ELSE handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
+              OR (sqlc.arg(include_unassigned)::bool AND handler_id IS NULL)
+       END
   )
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
@@ -135,8 +139,12 @@ WHERE workspace_id = sqlc.arg(workspace_id)
   )
   AND (
     (cardinality(sqlc.narg(assignee_ids)::uuid[]) = 0 AND NOT sqlc.arg(include_unassigned)::bool)
-    OR handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
-    OR (sqlc.arg(include_unassigned)::bool AND handler_id IS NULL)
+    -- A non-hub viewer must not infer hidden issue assignees from filter results.
+    OR CASE WHEN sqlc.narg(visible_workspace_id)::uuid IS NOT NULL AND linked_issue_id IS NOT NULL
+         THEN sqlc.arg(include_unassigned)::bool
+         ELSE handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
+              OR (sqlc.arg(include_unassigned)::bool AND handler_id IS NULL)
+       END
   )
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
@@ -190,8 +198,12 @@ WHERE workspace_id = sqlc.arg(workspace_id)
   )
   AND (
     (cardinality(sqlc.narg(assignee_ids)::uuid[]) = 0 AND NOT sqlc.arg(include_unassigned)::bool)
-    OR handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
-    OR (sqlc.arg(include_unassigned)::bool AND handler_id IS NULL)
+    -- A non-hub viewer must not infer hidden issue assignees from filter results.
+    OR CASE WHEN sqlc.narg(visible_workspace_id)::uuid IS NOT NULL AND linked_issue_id IS NOT NULL
+         THEN sqlc.arg(include_unassigned)::bool
+         ELSE handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
+              OR (sqlc.arg(include_unassigned)::bool AND handler_id IS NULL)
+       END
   )
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0

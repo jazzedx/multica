@@ -16,13 +16,15 @@ import (
 
 type ExperienceFeedbackDetailResponse struct {
 	ExperienceFeedbackListItem
-	Body        string                             `json:"body"`
-	Events      []ExperienceFeedbackEventView      `json:"events"`
-	SubmittedBy *ExperienceFeedbackHandlerView     `json:"submitted_by,omitempty"`
-	Attachments []ExperienceFeedbackAttachmentView `json:"attachments"`
+	Body         string                             `json:"body"`
+	Events       []ExperienceFeedbackEventView      `json:"events"`
+	SubmittedBy  *ExperienceFeedbackHandlerView     `json:"submitted_by,omitempty"`
+	Attachments  []ExperienceFeedbackAttachmentView `json:"attachments"`
+	SourceIssues []FeedbackSourceIssueView          `json:"source_issues,omitempty"`
 }
 
 type ExperienceFeedbackAttachmentView struct {
+	CanRemove   bool   `json:"can_remove"`
 	ID          string `json:"id"`
 	Filename    string `json:"filename"`
 	ContentType string `json:"content_type"`
@@ -153,6 +155,7 @@ func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
+	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, detail)
 }
 
@@ -171,7 +174,19 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		return ExperienceFeedbackDetailResponse{}, false
 	}
 	eventViews := make([]ExperienceFeedbackEventView, 0, len(events))
+	var sourceIDs []pgtype.UUID
 	for _, ev := range events {
+		if ev.ActorType == "system" && ev.Kind == "system" {
+			var audit struct {
+				Action    string        `json:"action"`
+				SourceIDs []pgtype.UUID `json:"source_issue_ids"`
+			}
+			if json.Unmarshal(ev.Payload, &audit) == nil && audit.Action == "archive_source_issues" {
+				// Keep this migration record out of the public timeline.
+				sourceIDs = append(sourceIDs, audit.SourceIDs...)
+				continue
+			}
+		}
 		view := ExperienceFeedbackEventView{
 			ID:        uuidToString(ev.ID),
 			Kind:      ev.Kind,
@@ -193,6 +208,7 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		ExperienceFeedbackListItem: item,
 		Body:                       row.Body,
 		Events:                     eventViews,
+		SourceIssues:               h.feedbackSourceIssues(r, row, sourceIDs),
 		Attachments:                []ExperienceFeedbackAttachmentView{},
 	}
 	if row.SubmittedByType.Valid && row.SubmittedByID.Valid {
@@ -208,8 +224,20 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		writeError(w, http.StatusInternalServerError, "failed to load feedback")
 		return ExperienceFeedbackDetailResponse{}, false
 	}
+	// Files stay in the workspace that accepted the upload. Viewing the
+	// feedback in the hub does not grant access to another workspace's files.
+	visible := map[pgtype.UUID]bool{acc.requestWS: true}
 	for _, a := range attachments {
-		detail.Attachments = append(detail.Attachments, experienceFeedbackAttachmentView(a))
+		if _, known := visible[a.WorkspaceID]; !known {
+			visible[a.WorkspaceID] = h.feedbackWorkspaceMember(r, a.WorkspaceID)
+		}
+		view := experienceFeedbackAttachmentView(a)
+		if !visible[a.WorkspaceID] {
+			view.URL = ""
+		}
+		view.CanRemove = a.WorkspaceID == acc.requestWS && a.UploaderType == "member" &&
+			uuidToString(a.UploaderID) == acc.viewerID && !isMachineCredentialActor(r)
+		detail.Attachments = append(detail.Attachments, view)
 	}
 	return detail, true
 }
@@ -403,48 +431,6 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	req.HandlerID = strings.TrimSpace(req.HandlerID)
 	req.IssueID = strings.TrimSpace(req.IssueID)
 
-	var linkedIssueID pgtype.UUID
-	linkAction := req.Action == "link_issue" || req.Action == "add_issue" || req.Action == "remove_issue"
-	if linkAction {
-		if req.IssueID != "" {
-			issue, ok := h.loadIssueForUserInWorkspace(w, r, req.IssueID, uuidToString(row.WorkspaceID))
-			if !ok {
-				return
-			}
-			linkedIssueID = issue.ID
-		} else if req.Action != "link_issue" {
-			writeError(w, http.StatusBadRequest, "issue_id required")
-			return
-		}
-	}
-
-	tx, err := h.TxStarter.Begin(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to update feedback")
-		return
-	}
-	defer tx.Rollback(r.Context())
-	qtx := h.Queries.WithTx(tx)
-
-	// Issue updates lock the issue before the linked feedback. Match this order
-	// so a concurrent deletion cannot commit between validation and linking.
-	if linkedIssueID.Valid {
-		if _, err := qtx.LockIssueForWrite(r.Context(), db.LockIssueForWriteParams{ID: linkedIssueID, WorkspaceID: storageWS}); err != nil {
-			writeError(w, http.StatusConflict, "issue unavailable")
-			return
-		}
-	}
-	locked, err := qtx.LockFeedbackLinks(r.Context(), db.LockFeedbackLinksParams{WorkspaceID: storageWS, ID: row.ID})
-	if err != nil || (!linkAction && locked.Status != row.Status) {
-		writeError(w, http.StatusConflict, "feedback changed, refresh to try again")
-		return
-	}
-	row = locked
-	if row.LinkedIssueID.Valid && (req.Action == "set_handler" || (req.Action == "accept" && (req.HandlerType != "" || req.HandlerID != ""))) {
-		writeError(w, http.StatusConflict, "change the assignee on the primary issue")
-		return
-	}
-	fromStatus := row.Status
 	if req.Action == "set_status" {
 		// The list's workflow column sends the status the viewer picked; resolve
 		// it to the action the state machine knows, so the two paths share one
@@ -477,6 +463,69 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 			return
 		}
 	}
+	assigning := req.Action == "set_handler" || (req.Action == "accept" && (req.HandlerType != "" || req.HandlerID != ""))
+	var handlerID pgtype.UUID
+	if assigning {
+		if req.HandlerType != "member" && req.HandlerType != "agent" {
+			writeError(w, http.StatusBadRequest, "invalid handler_type")
+			return
+		}
+		handlerID, ok = parseUUIDOrBadRequest(w, req.HandlerID, "handler_id")
+		if !ok {
+			return
+		}
+		// Assignment belongs to the hub. Never infer a handler from the
+		// caller's runtime or accept an ID from a different workspace.
+		if code, msg := h.validateAssigneePair(r.Context(), r, uuidToString(storageWS), pgtype.Text{String: req.HandlerType, Valid: true}, handlerID); code != 0 {
+			writeError(w, code, msg)
+			return
+		}
+	}
+
+	var linkedIssueID pgtype.UUID
+	linkAction := req.Action == "link_issue" || req.Action == "add_issue" || req.Action == "remove_issue"
+	if linkAction {
+		if req.IssueID != "" {
+			issue, ok := h.loadIssueForUserInWorkspace(w, r, req.IssueID, uuidToString(row.WorkspaceID))
+			if !ok {
+				return
+			}
+			linkedIssueID = issue.ID
+		} else if req.Action != "link_issue" {
+			writeError(w, http.StatusBadRequest, "issue_id required")
+			return
+		}
+	}
+
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update feedback")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := h.Queries.WithTx(tx)
+
+	// Issue updates lock the issue before the linked feedback. Match this order
+	// so a concurrent deletion cannot commit between validation and linking.
+	if linkedIssueID.Valid {
+		if _, err := qtx.LockIssueForWrite(r.Context(), db.LockIssueForWriteParams{ID: linkedIssueID, WorkspaceID: storageWS}); err != nil {
+			writeError(w, http.StatusConflict, "issue unavailable")
+			return
+		}
+	}
+	locked, err := qtx.LockFeedbackLinks(r.Context(), db.LockFeedbackLinksParams{WorkspaceID: storageWS, ID: row.ID})
+	// The transition above is valid only for the status it was resolved
+	// against. Link changes work in any state and use the locked row below.
+	if err != nil || (!linkAction && locked.Status != row.Status) {
+		writeError(w, http.StatusConflict, "feedback changed, refresh to try again")
+		return
+	}
+	row = locked
+	if row.LinkedIssueID.Valid && assigning {
+		writeError(w, http.StatusConflict, "change the assignee on the primary issue")
+		return
+	}
+	fromStatus := row.Status
 	updated := row
 	switch req.Action {
 	case "accept":
@@ -492,19 +541,6 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 			}
 			updated = u
 		} else {
-			if req.HandlerType == "" || req.HandlerID == "" {
-				writeError(w, http.StatusBadRequest, "handler required")
-				return
-			}
-			handlerID, err := util.ParseUUID(req.HandlerID)
-			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid handler_id")
-				return
-			}
-			if req.HandlerType != "member" && req.HandlerType != "agent" {
-				writeError(w, http.StatusBadRequest, "invalid handler_type")
-				return
-			}
 			u, err := qtx.UpdateExperienceFeedbackAccepted(r.Context(), db.UpdateExperienceFeedbackAcceptedParams{
 				WorkspaceID: storageWS,
 				ID:          row.ID,
@@ -518,19 +554,6 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 			updated = u
 		}
 	case "set_handler":
-		if req.HandlerType == "" || req.HandlerID == "" {
-			writeError(w, http.StatusBadRequest, "handler required")
-			return
-		}
-		handlerID, err := util.ParseUUID(req.HandlerID)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid handler_id")
-			return
-		}
-		if req.HandlerType != "member" && req.HandlerType != "agent" {
-			writeError(w, http.StatusBadRequest, "invalid handler_type")
-			return
-		}
 		u, err := qtx.UpdateExperienceFeedbackHandler(r.Context(), db.UpdateExperienceFeedbackHandlerParams{
 			WorkspaceID: storageWS,
 			ID:          row.ID,
@@ -942,6 +965,10 @@ func (h *Handler) AddExperienceFeedbackAttachment(w http.ResponseWriter, r *http
 		writeError(w, http.StatusNotFound, "feedback not found")
 		return
 	}
+	if !acc.canEdit(row) {
+		writeError(w, http.StatusForbidden, "cannot edit this feedback")
+		return
+	}
 	storageWS := row.WorkspaceID
 	var req addExperienceFeedbackAttachmentRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -960,10 +987,20 @@ func (h *Handler) AddExperienceFeedbackAttachment(w http.ResponseWriter, r *http
 	}
 	defer tx.Rollback(r.Context())
 	qtx := h.Queries.WithTx(tx)
+	// Serialize with feedback deletion so an in-flight upload cannot
+	// attach itself to a row that no longer exists.
+	if _, err := qtx.LockFeedbackLinks(r.Context(), db.LockFeedbackLinksParams{WorkspaceID: storageWS, ID: row.ID}); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "feedback not found")
+		} else {
+			writeError(w, http.StatusInternalServerError, "failed to attach file")
+		}
+		return
+	}
 	bound, err := qtx.BindAttachmentToFeedback(r.Context(), db.BindAttachmentToFeedbackParams{
 		UploaderType: actor.Type, UploaderID: parseUUID(actor.ID),
 		ID:          attachmentID,
-		WorkspaceID: storageWS,
+		WorkspaceID: wsUUID,
 		FeedbackID:  row.ID,
 	})
 	if err != nil {

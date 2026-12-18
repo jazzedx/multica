@@ -51,6 +51,8 @@
     "verify_hint": "Approval closes the feedback. If unresolved, add details or a screenshot to return it to development.",
     "delete_hint": "This permanently deletes {{id}} \"{{title}}\", its comments and status history.",
     "attachments": "Attachments",
+    "source_issues": "Previous issues in the source workspace",
+    "agent_label": "Agent",
     "upload_attachment": "Upload attachments",
     "attachment_hint": "Images, documents, logs and other files up to 100 MB each",
     "remove_attachment": "Remove attachment",

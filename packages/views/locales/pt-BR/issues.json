@@ -51,6 +51,8 @@
     "verify_hint": "A aprovação encerra o feedback. Se o problema persistir, adicione detalhes ou uma captura para devolvê-lo ao desenvolvimento.",
     "delete_hint": "Isso exclui permanentemente {{id}} “{{title}}”, os comentários e o histórico.",
     "attachments": "Anexos",
+    "source_issues": "Tarefas anteriores do espaço de origem",
+    "agent_label": "Agente",
     "upload_attachment": "Enviar anexos",
     "attachment_hint": "Imagens, documentos, logs e outros arquivos de até 100 MB cada",
     "remove_attachment": "Remover anexo",

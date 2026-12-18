@@ -5300,7 +5300,7 @@ export class ApiClient {
   // File Upload & Attachments
   async uploadFile(
     file: File,
-    opts?: { issueId?: string; commentId?: string; chatSessionId?: string },
+    opts?: { workspaceId?: string; issueId?: string; commentId?: string; chatSessionId?: string },
     // Optional abort signal so a module-level upload coordinator (MUL-5181)
     // can cancel an in-flight upload on logout. When aborted, `fetch` rejects
     // with an AbortError, which the coordinator distinguishes from a real
@@ -5320,7 +5320,10 @@ export class ApiClient {
     const credentialUsed = this.getToken();
     const res = await fetch(`${this.baseUrl}/api/upload-file`, {
       method: "POST",
-      headers: this.authHeaders(),
+      headers: {
+        ...this.authHeaders(),
+        ...(opts?.workspaceId && workspaceHeader({ workspaceId: opts.workspaceId })),
+      },
       body: formData,
       credentials: "include",
       signal,
@@ -6020,7 +6023,11 @@ export class ApiClient {
     const { parseWithFallback } = await import("./schema");
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/attachments`,
-      { method: "POST", body: JSON.stringify({ attachment_id: attachmentId }) },
+      {
+        method: "POST",
+        headers: workspaceHeader({ workspaceId }),
+        body: JSON.stringify({ attachment_id: attachmentId }),
+      },
     );
     return parseWithFallback(raw, ExperienceFeedbackAttachmentSchema, null, {
       endpoint: "POST /api/workspaces/:id/experience-feedback/:ref/attachments",

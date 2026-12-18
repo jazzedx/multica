@@ -33,8 +33,12 @@ WHERE workspace_id = $1
   )
   AND (
     (cardinality($9::uuid[]) = 0 AND NOT $10::bool)
-    OR handler_id = ANY ($9::uuid[])
-    OR ($10::bool AND handler_id IS NULL)
+    -- A non-hub viewer must not infer hidden issue assignees from filter results.
+    OR CASE WHEN $5::uuid IS NOT NULL AND linked_issue_id IS NOT NULL
+         THEN $10::bool
+         ELSE handler_id = ANY ($9::uuid[])
+              OR ($10::bool AND handler_id IS NULL)
+       END
   )
   AND (
     cardinality($11::text[]) = 0
@@ -548,8 +552,12 @@ WHERE workspace_id = $1
   )
   AND (
     (cardinality($9::uuid[]) = 0 AND NOT $10::bool)
-    OR handler_id = ANY ($9::uuid[])
-    OR ($10::bool AND handler_id IS NULL)
+    -- A non-hub viewer must not infer hidden issue assignees from filter results.
+    OR CASE WHEN $5::uuid IS NOT NULL AND linked_issue_id IS NOT NULL
+         THEN $10::bool
+         ELSE handler_id = ANY ($9::uuid[])
+              OR ($10::bool AND handler_id IS NULL)
+       END
   )
   AND (
     cardinality($11::text[]) = 0
@@ -821,8 +829,12 @@ WHERE workspace_id = $1
   )
   AND (
     (cardinality($9::uuid[]) = 0 AND NOT $10::bool)
-    OR handler_id = ANY ($9::uuid[])
-    OR ($10::bool AND handler_id IS NULL)
+    -- A non-hub viewer must not infer hidden issue assignees from filter results.
+    OR CASE WHEN $5::uuid IS NOT NULL AND linked_issue_id IS NOT NULL
+         THEN $10::bool
+         ELSE handler_id = ANY ($9::uuid[])
+              OR ($10::bool AND handler_id IS NULL)
+       END
   )
   AND (
     cardinality($11::text[]) = 0

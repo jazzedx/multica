@@ -4,6 +4,7 @@ import { api } from "../api";
 import { parseWithFallback } from "../api/schema";
 import {
   ExperienceFeedbackAttachmentSchema,
+  ExperienceFeedbackSourceIssueSchema,
   ExperienceFeedbackCommentSchema,
   ExperienceFeedbackEventSchema,
   ExperienceFeedbackListItemSchema,
@@ -165,9 +166,10 @@ export function parseExperienceFeedbackDetail(raw: unknown): ExperienceFeedbackD
     z.object({
       body: z.string().catch(""),
       events: z.array(z.unknown()).catch([]),
+      source_issues: z.array(z.unknown()).catch([]),
       attachments: z.array(z.unknown()).catch([]),
     }),
-    { body: "", events: [], attachments: [] },
+    { body: "", events: [], attachments: [], source_issues: [] },
     { endpoint: "GET /api/workspaces/:id/experience-feedback/:ref" },
   );
   const events: ExperienceFeedbackDetail["events"] = [];
@@ -184,7 +186,14 @@ export function parseExperienceFeedbackDetail(raw: unknown): ExperienceFeedbackD
     });
     if (row) attachments.push(row);
   }
-  return { ...item, body: envelope.body, events, attachments };
+  const sourceIssues: NonNullable<ExperienceFeedbackDetail["source_issues"]> = [];
+  for (const rawIssue of envelope.source_issues) {
+    const row = parseWithFallback(rawIssue, ExperienceFeedbackSourceIssueSchema, null, {
+      endpoint: "GET /api/workspaces/:id/experience-feedback/:ref#source_issue",
+    });
+    if (row) sourceIssues.push(row);
+  }
+  return { ...item, body: envelope.body, events, attachments, source_issues: sourceIssues };
 }
 
 export function parseExperienceFeedbackComments(raw: unknown): ExperienceFeedbackComment[] {

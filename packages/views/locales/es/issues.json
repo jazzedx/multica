@@ -51,6 +51,8 @@
     "verify_hint": "La aprobación cierra el comentario. Si sigue pendiente, añade detalles o una captura para devolverlo a desarrollo.",
     "delete_hint": "Se eliminarán definitivamente {{id}} «{{title}}», sus comentarios y su historial.",
     "attachments": "Archivos adjuntos",
+    "source_issues": "Tareas anteriores del espacio de origen",
+    "agent_label": "Agente",
     "upload_attachment": "Subir archivos adjuntos",
     "attachment_hint": "Imágenes, documentos, registros y otros archivos de hasta 100 MB cada uno",
     "remove_attachment": "Quitar archivo adjunto",

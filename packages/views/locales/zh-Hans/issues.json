@@ -51,6 +51,8 @@
     "verify_hint": "通过后反馈会闭环。若仍未解决，请附上说明或截图，反馈将回到开发中。",
     "delete_hint": "将永久删除 {{id}} \"{{title}}\" 及其评论和流转记录。",
     "attachments": "附件",
+    "source_issues": "来源工作区的历史任务",
+    "agent_label": "智能体",
     "upload_attachment": "上传附件",
     "attachment_hint": "支持图片、文档、日志等常见文件，单个不超过 100 MB",
     "remove_attachment": "移除附件",

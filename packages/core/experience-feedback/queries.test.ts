@@ -154,6 +154,18 @@ describe("parseExperienceFeedbackDetail attachments", () => {
   it("defaults to no attachments for an older payload", () => {
     const detail = parseExperienceFeedbackDetail({ ...row(), body: "", events: [] });
     expect(detail?.attachments).toEqual([]);
+    expect(detail?.source_issues).toEqual([]);
+  });
+
+  it("ignores incomplete source links and invalid attachment permissions", () => {
+    const issue = { id: "i", identifier: "ABC-7", workspace_slug: "source" };
+    const detail = parseExperienceFeedbackDetail({
+      ...row(), body: "", events: [],
+      source_issues: [issue, { ...issue, workspace_slug: "" }, null],
+      attachments: [{ id: "file", filename: "note", can_remove: "true" }],
+    });
+    expect(detail?.source_issues).toEqual([issue]);
+    expect(detail?.attachments[0]?.can_remove).toBe(false);
   });
 });
 

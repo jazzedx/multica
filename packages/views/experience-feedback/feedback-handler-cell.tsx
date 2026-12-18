@@ -38,6 +38,11 @@ export function FeedbackHandlerCell({
   const assigneeType =
     handler?.type === "agent" ? "agent" : handler?.type === "member" ? "member" : null;
   const assigneeId = handler?.id ?? null;
+  const agentLabel = name && assigneeType === "agent" ? (
+    <span className="shrink-0 text-caption text-muted-foreground">
+      {t(($) => $.feedback_board.agent_label)}
+    </span>
+  ) : null;
 
   if (!row.permissions.can_assign || !onAssign) {
     const hint = row.linked_issue ? t(($) => $.feedback_links.sync_hint) : undefined;
@@ -54,6 +59,7 @@ export function FeedbackHandlerCell({
       >
         {label ? <span className="shrink-0 text-muted-foreground">{label}</span> : null}
         {name ? <span className="truncate">{name}</span> : <CollectionEmptyValue />}
+        {agentLabel}
       </span>
     );
   }
@@ -90,6 +96,7 @@ export function FeedbackHandlerCell({
           ) : (
             <span className="truncate text-muted-foreground">{t(($) => $.feedback_board.unassigned)}</span>
           )}
+          {agentLabel}
         </button>
       }
     />

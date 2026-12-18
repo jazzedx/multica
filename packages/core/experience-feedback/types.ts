@@ -108,7 +108,14 @@ export const ExperienceFeedbackEventSchema = z.object({
   created_at: z.string(),
 });
 
+export const ExperienceFeedbackSourceIssueSchema = z.object({
+  id: z.string().min(1),
+  identifier: z.string().min(1),
+  workspace_slug: z.string().min(1),
+});
+
 export const ExperienceFeedbackAttachmentSchema = z.object({
+  can_remove: z.boolean().optional().catch(false),
   id: z.string(),
   filename: z.string(),
   content_type: z.string().catch(""),
@@ -122,12 +129,14 @@ export type ExperienceFeedbackAttachment = z.infer<typeof ExperienceFeedbackAtta
 export const ExperienceFeedbackDetailSchema = ExperienceFeedbackListItemSchema.extend({
   body: z.string().catch(""),
   events: z.array(z.unknown()).catch([]),
+  source_issues: z.array(z.unknown()).catch([]),
   attachments: z.array(z.unknown()).catch([]),
 });
 
 export type ExperienceFeedbackDetail = ExperienceFeedbackListItem & {
   body: string;
   events: Array<z.infer<typeof ExperienceFeedbackEventSchema>>;
+  source_issues?: Array<z.infer<typeof ExperienceFeedbackSourceIssueSchema>>;
   attachments: ExperienceFeedbackAttachment[];
 };
 

@@ -51,6 +51,8 @@
     "verify_hint": "通過後回饋會結案。若仍未解決，請附上說明或截圖，回饋將回到開發中。",
     "delete_hint": "將永久刪除 {{id}}「{{title}}」及其評論和流轉記錄。",
     "attachments": "附件",
+    "source_issues": "來源工作區的歷史任務",
+    "agent_label": "智慧體",
     "upload_attachment": "上傳附件",
     "attachment_hint": "支援圖片、文件、日誌等常見檔案，單個不超過 100 MB",
     "remove_attachment": "移除附件",

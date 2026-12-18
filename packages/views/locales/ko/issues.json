@@ -51,6 +51,8 @@
     "verify_hint": "승인하면 피드백이 종료됩니다. 해결되지 않았다면 설명이나 스크린샷을 첨부해 개발 단계로 돌려보내세요.",
     "delete_hint": "{{id}} “{{title}}” 및 댓글과 상태 기록이 영구 삭제됩니다.",
     "attachments": "첨부파일",
+    "source_issues": "원본 워크스페이스의 이전 이슈",
+    "agent_label": "에이전트",
     "upload_attachment": "첨부파일 업로드",
     "attachment_hint": "이미지, 문서, 로그 등 일반 파일 지원(파일당 최대 100 MB)",
     "remove_attachment": "첨부파일 제거",

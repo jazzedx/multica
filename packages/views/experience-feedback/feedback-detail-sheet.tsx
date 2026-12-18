@@ -18,12 +18,14 @@ import {
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { IconButton } from "@multica/ui/components/common/icon-button";
-import { Paperclip, Pencil, X } from "@multica/ui/icons";
+import { Pencil, X } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { useT } from "../i18n";
 import { ReadonlyContent } from "../editor";
 import { RelativeTime } from "../common/relative-time";
-import { formatBytes } from "../common/format-bytes";
+import { paths, issueRouteRef } from "@multica/core/paths";
+import { AppLink } from "../navigation";
+import { FeedbackDetailAttachments } from "./feedback-detail-attachments";
 import { FeedbackTypeTag } from "./feedback-type-tag";
 import { FeedbackStatusBadge } from "./feedback-status-badge";
 import { FeedbackWorkflowDiagram } from "./feedback-workflow-diagram";
@@ -61,7 +63,6 @@ export function FeedbackDetailSheet({
   onClose: () => void;
 }) {
   const { t } = useT("issues");
-  const { t: tLayout } = useT("layout");
   const queryClient = useQueryClient();
   const open = !!refId;
   const detailQuery = useQuery({
@@ -267,7 +268,7 @@ export function FeedbackDetailSheet({
                     </span>
                     <FeedbackHandlerCell
                       row={detail}
-                      label="处理人"
+                      label={t(($) => $.feedback_board.handler)}
                       showEmptyValue={false}
                       className="text-caption"
                       onAssign={(_row, handler) =>
@@ -278,7 +279,24 @@ export function FeedbackDetailSheet({
                         })
                       }
                     />
+                    {detail.linked_issue ? (
+                      <span>{t(($) => $.feedback_links.sync_hint)}</span>
+                    ) : null}
                   </div>
+                  {detail.source_issues?.length ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+                      {t(($) => $.feedback_board.source_issues)}
+                      {detail.source_issues.map((issue) => (
+                        <AppLink
+                          key={issue.id}
+                          className="text-info hover:underline"
+                          href={paths.workspace(issue.workspace_slug).issueDetail(issueRouteRef(issue))}
+                        >
+                          {issue.identifier}
+                        </AppLink>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {canEdit && !editing ? (
@@ -352,31 +370,13 @@ export function FeedbackDetailSheet({
                       <p className="text-caption text-muted-foreground">{t(($) => $.feedback_board.empty_body)}</p>
                     )}
 
-                    {detail.attachments.length > 0 ? (
-                      <div className="mt-4 border-t border-border pt-3">
-                        <h3 className={SECTION_TITLE}>{tLayout(($) => $.tab.attachment)}</h3>
-                        <ul className="flex flex-col gap-1.5">
-                          {detail.attachments.map((attachment) => (
-                            <li key={attachment.id}>
-                              <a
-                                href={attachment.url || undefined}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex max-w-full items-center gap-1.5 text-caption text-info hover:underline"
-                              >
-                                <Paperclip className="size-3.5 shrink-0" />
-                                <span className="truncate">{attachment.filename}</span>
-                                {attachment.size_bytes > 0 ? (
-                                  <span className="shrink-0 text-faint-foreground">
-                                    {formatBytes(attachment.size_bytes)}
-                                  </span>
-                                ) : null}
-                              </a>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
+                    <FeedbackDetailAttachments
+                      key={detail.id}
+                      workspaceId={workspaceId}
+                      feedbackId={detail.id}
+                      canEdit={canEdit}
+                      attachments={detail.attachments}
+                    />
 
                     {showOps ? (
                       <div className="mt-5 border-t border-border pt-3">

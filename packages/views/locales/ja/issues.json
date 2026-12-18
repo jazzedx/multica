@@ -51,6 +51,8 @@
     "verify_hint": "承認すると完了します。未解決の場合は説明か画像を添えて開発に戻してください。",
     "delete_hint": "{{id}}「{{title}}」とコメント、変更履歴が完全に削除されます。",
     "attachments": "添付ファイル",
+    "source_issues": "元のワークスペースの過去のタスク",
+    "agent_label": "エージェント",
     "upload_attachment": "添付ファイルをアップロード",
     "attachment_hint": "画像・ドキュメント・ログなど一般的なファイルに対応（1 ファイル 100 MB まで）",
     "remove_attachment": "添付ファイルを削除",

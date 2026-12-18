@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/projectaccess"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -63,11 +64,20 @@ func (h *Handler) experienceFeedbackAccessFor(r *http.Request, requestWS pgtype.
 	acc.isHub = hub.ID == requestWS
 	acc.isHubMember = acc.isHub
 	if !acc.isHub {
-		if _, err := h.getWorkspaceMember(r.Context(), viewerID, uuidToString(hub.ID)); err == nil {
-			acc.isHubMember = true
-		}
+		acc.isHubMember = h.feedbackWorkspaceMember(r, hub.ID)
 	}
 	return acc
+}
+
+// A cross-workspace feedback does not extend the scope of a machine or
+// workspace-bound credential. Check membership again in the target workspace.
+func (h *Handler) feedbackWorkspaceMember(r *http.Request, ws pgtype.UUID) bool {
+	id := uuidToString(ws)
+	if !ws.Valid || isMachineCredentialActor(r) || patBoundToOtherWorkspace(r, id) {
+		return false
+	}
+	member, err := h.getWorkspaceMember(r.Context(), requestUserID(r), id)
+	return err == nil && !projectaccess.IsGuestRole(member.Role)
 }
 
 // canManage reports whether the viewer may accept, assign, move, link or hand

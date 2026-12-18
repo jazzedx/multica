@@ -456,3 +456,61 @@ func TestRequireFeedbackWriterRejectsExternalMachineActors(t *testing.T) {
 		})
 	}
 }
+
+func TestExperienceFeedbackFollowUpUploadFromSource(t *testing.T) {
+	hub := setupExperienceFeedbackHub(t)
+	created := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Follow-up evidence "+uuid.NewString())
+	other := seedMemberInWorkspace(t, testWorkspaceID, "member")
+	reviewer := seedMemberInWorkspace(t, hub, "member")
+	upload := func(workspace, user string) string {
+		t.Helper()
+		id := uuid.NewString()
+		_, err := testHandler.Queries.CreateAttachment(t.Context(), db.CreateAttachmentParams{
+			ID: parseUUID(id), WorkspaceID: parseUUID(workspace), UploaderType: "member", UploaderID: parseUUID(user),
+			Filename: "evidence.log", Url: "/api/attachments/" + id + "/download", ContentType: "text/plain", SizeBytes: 7,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { testPool.Exec(context.Background(), "DELETE FROM attachment WHERE id=$1", id) })
+		return id
+	}
+	bind := func(user, id string, code int) {
+		t.Helper()
+		req := withURLParams(asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/attachments", map[string]any{"attachment_id": id}), user), "id", testWorkspaceID, "ref", created.DisplayID)
+		testutil.Call(t, testHandler.AddExperienceFeedbackAttachment, req).Want(code)
+	}
+	detail := func(ws, user string) []ExperienceFeedbackAttachmentView {
+		t.Helper()
+		req := withURLParams(asUser(newRequest(http.MethodGet, "/api/workspaces/"+ws+"/experience-feedback/"+created.DisplayID, nil), user), "id", ws, "ref", created.DisplayID)
+		var got ExperienceFeedbackDetailResponse
+		testutil.Call(t, testHandler.GetExperienceFeedbackDetail, req).Want(http.StatusOK).JSON(&got)
+		return got.Attachments
+	}
+	notMine := upload(testWorkspaceID, other)
+	bind(other, notMine, http.StatusForbidden)
+	bind(testUserID, notMine, http.StatusBadRequest)
+	bind(testUserID, upload(hub, testUserID), http.StatusBadRequest)
+	id := upload(testWorkspaceID, testUserID)
+	bind(testUserID, id, http.StatusCreated)
+	if got := detail(testWorkspaceID, testUserID); len(got) != 1 || got[0].ID != id || got[0].URL == "" || !got[0].CanRemove {
+		t.Fatalf("uploader view: %+v", got)
+	}
+	if got := detail(testWorkspaceID, other); len(got) != 1 || got[0].CanRemove {
+		t.Fatalf("other member view: %+v", got)
+	}
+	if got := detail(hub, reviewer); len(got) != 1 || got[0].URL != "" || got[0].CanRemove {
+		t.Fatalf("hub view: %+v", got)
+	}
+	remove := func(user string, code int) {
+		t.Helper()
+		req := withURLParams(asUser(newRequest(http.MethodDelete, "/api/attachments/"+id, nil), user), "id", id)
+		req.Header.Set("X-Workspace-ID", testWorkspaceID)
+		testutil.Call(t, testHandler.DeleteAttachment, req).Want(code)
+	}
+	remove(other, http.StatusForbidden)
+	remove(testUserID, http.StatusNoContent)
+	if got := detail(testWorkspaceID, testUserID); len(got) != 0 {
+		t.Fatalf("still attached: %+v", got)
+	}
+}
