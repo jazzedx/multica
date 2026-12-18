@@ -28,8 +28,10 @@ vi.mock("@multica/core/paths", async (original) => ({
     docs: () => "/docs", docDetail: (id: string) => `/docs/${id}`, docFolder: (id: string) => `/docs/folders/${id}`,
   }),
 }));
+// The open page, so a test can check whether a bulk delete navigates away.
+const nav = vi.hoisted(() => ({ pathname: "/docs", push: vi.fn() }));
 vi.mock("../../navigation", () => ({
-  useNavigation: () => ({ pathname: "/docs", push: vi.fn() }),
+  useNavigation: () => nav,
   AppLink: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a>,
 }));
 vi.mock("./use-prefetch-doc", () => ({ usePrefetchDoc: () => () => ({}), useWarmDocPage: () => undefined }));
@@ -45,6 +47,7 @@ const tree = {
 let qc: QueryClient;
 beforeEach(() => {
   vi.clearAllMocks();
+  nav.pathname = "/docs";
   apiMock.listDocTree.mockResolvedValue(tree);
   apiMock.deleteDoc.mockResolvedValue(undefined);
   apiMock.moveDoc.mockResolvedValue({});
@@ -88,6 +91,32 @@ it("keeps failed bulk-delete items selected", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(apiMock.deleteDoc).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.getByText("1 selected")).toBeTruthy());
+});
+
+it("stays on the open doc when deleting it failed", async () => {
+  nav.pathname = "/docs/two";
+  apiMock.deleteDoc.mockImplementation((id: string) =>
+    id === "two" ? Promise.reject(new Error("forbidden")) : Promise.resolve(),
+  );
+  mount();
+  enterSelection();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select One" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Two" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(screen.getByText("1 selected")).toBeTruthy());
+  expect(nav.push).not.toHaveBeenCalled();
+});
+
+it("leaves the open doc once it was deleted", async () => {
+  nav.pathname = "/docs/two";
+  mount();
+  enterSelection();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select One" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Two" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(nav.push).toHaveBeenCalledWith("/docs"));
 });
 
 it("moves multiple selected docs through the move dialog", async () => {

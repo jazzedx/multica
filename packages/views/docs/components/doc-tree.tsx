@@ -318,7 +318,6 @@ export function BulkDeleteDialog({
   const pending = docDelete.isPending || folderDelete.isPending;
   const confirm = async () => {
     if (list.length === 0) return;
-    const impact = docDeletionImpact(list, folders, docs);
     const settled = await Promise.allSettled(
       list.map((target) =>
         target.kind === "doc"
@@ -327,6 +326,13 @@ export function BulkDeleteDialog({
               .then(() => removeDocDraft(`${wsId}:${target.item.id}`))
           : folderDelete.mutateAsync(target.item.id),
       ),
+    );
+    // Leave the open page only for items actually removed, resolved against
+    // the pre-deletion tree so a deleted folder's descendants still count.
+    const impact = docDeletionImpact(
+      list.filter((_, index) => settled[index]?.status === "fulfilled"),
+      folders,
+      docs,
     );
     const failed = list.filter((_, index) => settled[index]?.status === "rejected");
     if (failed.length > 0) {
