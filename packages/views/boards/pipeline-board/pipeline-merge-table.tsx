@@ -5,7 +5,6 @@ import { TruncatedTooltip } from "@multica/ui/components/common/truncated-toolti
 import { cn } from "@multica/ui/lib/utils";
 import type { CollaborationIndex } from "../boards-model";
 import type { PipelineMergeRow } from "./pipeline-board-model";
-import { SLOW_MERGE_HOURS, formatDurationHours } from "./pipeline-board-model";
 import { PipelineLineDelta } from "./pipeline-line-delta";
 import { PipelineTaskLink } from "./pipeline-task-link";
 import { useBoardsT } from "../i18n";
@@ -89,7 +88,6 @@ export function PipelineMergeTable({
                 <th className="px-4 py-2 font-medium">{t(($) => $.pipeline.col_mr)}</th>
                 <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_author)}</th>
                 <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_delta)}</th>
-                <th className="px-3 py-2 font-medium text-right">{t(($) => $.pipeline.col_wait)}</th>
                 <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_task)}</th>
                 <th className="px-4 py-2 font-medium text-right">{t(($) => $.pipeline.col_merged_at)}</th>
               </tr>
@@ -97,9 +95,6 @@ export function PipelineMergeTable({
             <tbody>
               {merges.map((row) => {
                 const hit = selectedKey === row.key;
-                const slow = (row.waitHours ?? 0) > SLOW_MERGE_HOURS;
-                const waitLabel =
-                  row.waitHours == null ? "—" : formatDurationHours(row.waitHours);
                 const day = calendarDateInTz(row.mergedAt, tz);
                 const clock = formatActivityClock(row.mergedAt, locale, tz);
                 const mrLabel = `#${row.number} ${row.title}`;
@@ -142,14 +137,6 @@ export function PipelineMergeTable({
                     </td>
                     <td className="px-3 py-2">
                       <PipelineLineDelta added={row.additions} removed={row.deletions} />
-                    </td>
-                    <td
-                      className={cn(
-                        "px-3 py-2 text-right font-mono tabular-nums",
-                        slow && "font-semibold text-warning",
-                      )}
-                    >
-                      {waitLabel}
                     </td>
                     <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
                       {row.taskId ? (

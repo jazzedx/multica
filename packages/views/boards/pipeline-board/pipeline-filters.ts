@@ -25,6 +25,8 @@ export function usePipelineFilters() {
   const repositoryId = params.get("repository") || null;
   const page = Math.max(1, Number(params.get("page")) || 1);
   const perPage = parsePipelinePageSize(params.get("per_page"));
+  const commitPage = Math.max(1, Number(params.get("commit_page")) || 1);
+  const commitPerPage = parsePipelinePageSize(params.get("commit_per_page"));
   const typeParam = params.get("type");
   const eventKind: PipelineEventKind = typeParam === "commit" || typeParam === "merge" ? typeParam : "all";
 
@@ -38,6 +40,16 @@ export function usePipelineFilters() {
     const scopeChange = "days" in patch || "repository" in patch || "per_page" in patch;
     if (patch.page == null && scopeChange) {
       next.delete("page");
+    }
+    const commitScopeChange = "days" in patch || "repository" in patch || "commit_per_page" in patch;
+    if (patch.commit_page == null && commitScopeChange) {
+      next.delete("commit_page");
+    }
+    // Publish the new filters to links in the same input event: replaceSearch
+    // updates the location snapshot synchronously, unlike a path replace.
+    if (nav.replaceSearch) {
+      nav.replaceSearch(next);
+      return;
     }
     const search = next.toString();
     nav.replace(search ? `${nav.pathname}?${search}` : nav.pathname);
@@ -63,6 +75,8 @@ export function usePipelineFilters() {
     period,
     page,
     perPage,
+    commitPage,
+    commitPerPage,
     eventKind,
     update,
   };

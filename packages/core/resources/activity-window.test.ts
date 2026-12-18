@@ -8,13 +8,14 @@ vi.mock("../api", () => ({ api: { request: vi.fn() } }));
 const request = vi.mocked(api.request);
 const options = () => activityWindowOptions("ws", "repo", { since: "a", until: "b" }, "UTC", { includeOpen: true });
 
-function activities(page: number, numbers: number[], more: boolean) {
+function activities(page: number, numbers: number[], more: boolean, commitsMore = false) {
   return {
     summary: { merges: 25, commits: 52 },
     page,
     per_page: 20,
-    has_more: true,
+    has_more: commitsMore,
     has_more_merges: more,
+    commits: [],
     merges: numbers.map((number) => ({
       number, title: "A", author: "B", attribution: "agent", merged_at: "2026-01-02T00:00:00Z",
     })),
@@ -43,5 +44,29 @@ it("stops if the provider repeats a page and labels an incomplete sample", async
   const data = await new QueryClient().fetchQuery(options());
   expect(data.merges).toHaveLength(20);
   expect(data.partial).toBe(true);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("merges paginated commits by sha alongside the merge window", async () => {
+  const commit = (sha: string) => ({
+    sha, subject: `commit ${sha}`, author: "A", committed_at: "2026-01-02T00:00:00Z",
+    additions: 1, deletions: 0, attribution: "agent",
+  });
+  request
+    .mockResolvedValueOnce({
+      summary: { merges: 1, commits: 3 },
+      page: 1, per_page: 20, has_more: true, has_more_merges: false,
+      commits: [commit("aaa"), commit("bbb")],
+      merges: [{ number: 1, title: "A", author: "B", attribution: "agent", merged_at: "2026-01-02T00:00:00Z" }],
+    })
+    .mockResolvedValueOnce({
+      summary: { merges: 1, commits: 3 },
+      page: 2, per_page: 20, has_more: false, has_more_merges: false,
+      commits: [commit("ccc"), commit("bbb")],
+      merges: [],
+    });
+  const data = await new QueryClient().fetchQuery(options());
+  expect(data.commits.map((row) => row.sha)).toEqual(["aaa", "bbb", "ccc"]);
+  expect(data.partial).toBe(false);
   expect(request).toHaveBeenCalledTimes(2);
 });

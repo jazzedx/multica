@@ -37,6 +37,21 @@ export type PipelineMergeRow = {
   repositoryName?: string;
 };
 
+export type PipelineCommitRow = {
+  key: string;
+  sha: string;
+  shortSha: string;
+  subject: string;
+  author: string;
+  isAgent: boolean;
+  additions: number | null;
+  deletions: number | null;
+  taskId: string | null;
+  committedAt: string;
+  repositoryId?: string;
+  repositoryName?: string;
+};
+
 export type PipelineOpenRow = {
   key: string;
   number: number;
@@ -51,6 +66,7 @@ export type PipelineOpenRow = {
 };
 
 type MergeRecord = RepositoryActivity["merges"][number];
+type CommitRecord = RepositoryActivity["commits"][number];
 
 export function extractTaskId(text: string, prefix?: string | null): string | null {
   const prefixes = prefix ? [prefix.toUpperCase()] : ["VTX", "VERT"];
@@ -208,8 +224,59 @@ export function formatDurationHours(hours: number): string {
   return parts.join(" ") || "0m";
 }
 
-/** Slice after combining repositories and applying the scatter filter. */
-export function pipelinePage(rows: PipelineMergeRow[], requested: number, size: number) {
+export function mapCommitRow(commit: CommitRecord, prefix?: string | null): PipelineCommitRow {
+  const sha = commit.sha ?? "";
+  return {
+    key: sha,
+    sha,
+    shortSha: sha.slice(0, 7),
+    subject: commit.subject,
+    author: commit.agent_name || commit.author,
+    isAgent: isAgentAttribution(commit.attribution),
+    additions: commit.additions ?? null,
+    deletions: commit.deletions ?? null,
+    taskId: extractTaskId(commit.subject, prefix),
+    committedAt: commit.committed_at,
+  };
+}
+
+export function commitRowsFromActivity(
+  activity: RepositoryActivity | undefined,
+  repository?: Repository,
+  prefix?: string | null,
+): PipelineCommitRow[] {
+  if (!activity?.commits?.length) return [];
+  return activity.commits
+    .filter((commit) => Boolean(commit.sha))
+    .map((commit) => {
+      const row = mapCommitRow(commit, prefix);
+      if (!repository) return row;
+      return {
+        ...row,
+        key: `${repository.id}-${row.sha}`,
+        repositoryId: repository.id,
+        repositoryName: repository.name,
+      };
+    })
+    .sort((a, b) => b.committedAt.localeCompare(a.committedAt));
+}
+
+export function countAgentCommits(commits: PipelineCommitRow[]): number {
+  return commits.filter((row) => row.isAgent).length;
+}
+
+export function agentCommitRatio(commits: PipelineCommitRow[]): {
+  agent: number;
+  total: number;
+  pct: number | null;
+} {
+  const total = commits.length;
+  const agent = countAgentCommits(commits);
+  return { agent, total, pct: total > 0 ? Math.round((agent / total) * 100) : null };
+}
+
+/** Slice after combining repositories and applying the active filter. */
+export function pipelinePage<T>(rows: T[], requested: number, size: number) {
   const last = Math.max(1, Math.ceil(rows.length / size));
   const page = Number.isSafeInteger(requested) ? Math.max(1, Math.min(last, requested)) : 1;
   const start = (page - 1) * size;

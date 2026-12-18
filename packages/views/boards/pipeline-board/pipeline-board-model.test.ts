@@ -113,3 +113,61 @@ describe("pipeline totals and pagination", () => {
     expect(computeWaitHours("0001-01-01T00:00:00Z", "2026-01-01T00:00:00Z")).toBeNull();
   });
 });
+
+describe("commit rows", () => {
+  it("maps commit rows, detects task ids and computes the agent commit ratio", async () => {
+    const { commitRowsFromActivity, agentCommitRatio } = await import("./pipeline-board-model");
+    const rows = commitRowsFromActivity(
+      {
+        summary: {
+          commits: 3,
+          merges: 0,
+          commit_additions: 1,
+          commit_deletions: 0,
+          merge_additions: 0,
+          merge_deletions: 0,
+        },
+        contributors: [],
+        commits: [
+          {
+            sha: "abcdef1234567890",
+            subject: "feat: VTX-160 pipeline",
+            author: "bot",
+            committed_at: "2026-12-18T01:00:00Z",
+            additions: 10,
+            deletions: 2,
+            attribution: "agent",
+            agent_name: "流水线开发智能体",
+          },
+          {
+            sha: "1234567abcdef",
+            subject: "chore: no task",
+            author: "ann",
+            committed_at: "2026-12-18T02:00:00Z",
+            additions: 1,
+            deletions: 0,
+            attribution: "unattributed",
+          },
+        ],
+        merges: [],
+        buckets: [],
+        page: 1,
+        per_page: 100,
+        has_more: false,
+        has_more_merges: false,
+        open_merges: [],
+        partial: false,
+      },
+      { id: "r1", name: "multica", provider: "gitea", status: "ready" },
+      "VTX",
+    );
+    expect(rows[0]?.key).toBe("r1-1234567abcdef");
+    expect(rows[1]?.shortSha).toBe("abcdef1");
+    expect(rows[1]?.taskId).toBe("VTX-160");
+    expect(rows[1]?.isAgent).toBe(true);
+    expect(rows[1]?.repositoryName).toBe("multica");
+    const ratio = agentCommitRatio(rows);
+    expect(ratio).toEqual({ agent: 1, total: 2, pct: 50 });
+    expect(agentCommitRatio([])).toEqual({ agent: 0, total: 0, pct: null });
+  });
+});

@@ -2,7 +2,7 @@
 
 import { NumberFlow } from "@multica/ui/components/ui/number-flow";
 import { cn } from "@multica/ui/lib/utils";
-import { GitBranch, GitMerge, Clock, CirclePause, Unlink } from "@multica/ui/icons";
+import { GitBranch, GitMerge, CirclePause, Rocket, Bot } from "@multica/ui/icons";
 import type { ReactNode } from "react";
 import { useBoardsT } from "../i18n";
 import { EllipsisText } from "../ellipsis-text";
@@ -11,26 +11,28 @@ type Props = {
   commits: number;
   merges: number;
   agentMerges: number;
-  unlinked: number;
+  agentCommitPct: number | null;
+  agentCommits: number;
   openCount: number;
-  avgWaitLabel: string | null;
-  avgWaitSub: string;
+  currentVersion: string | null;
+  currentVersionSub: string;
   openSub: string;
   onOpenFocus?: () => void;
-  onUnlinkedFocus?: () => void;
+  onVersionFocus?: () => void;
 };
 
 export function PipelineSummaryStrip({
   commits,
   merges,
   agentMerges,
-  unlinked,
+  agentCommitPct,
+  agentCommits,
   openCount,
-  avgWaitLabel,
-  avgWaitSub,
+  currentVersion,
+  currentVersionSub,
   openSub,
   onOpenFocus,
-  onUnlinkedFocus,
+  onVersionFocus,
 }: Props) {
   const { t } = useBoardsT();
   const cell = "relative flex min-w-0 flex-col gap-1 px-4 py-3 text-left";
@@ -61,11 +63,12 @@ export function PipelineSummaryStrip({
       sub: t(($) => $.pipeline.merges_sub, { count: agentMerges }),
     },
     {
-      key: "avg",
-      icon: <Clock className="size-3.5 shrink-0" aria-hidden />,
-      title: t(($) => $.pipeline.avg_wait),
-      value: <span className={figure}>{avgWaitLabel ?? "—"}</span>,
-      sub: avgWaitSub,
+      key: "version",
+      icon: <Rocket className="size-3.5 shrink-0" aria-hidden />,
+      title: t(($) => $.pipeline.current_version),
+      value: <span className={figure}>{currentVersion ?? "—"}</span>,
+      sub: currentVersionSub,
+      onClick: onVersionFocus,
     },
     {
       key: "open",
@@ -81,17 +84,21 @@ export function PipelineSummaryStrip({
       onClick: openCount > 0 ? onOpenFocus : undefined,
     },
     {
-      key: "unlinked",
-      icon: <Unlink className="size-3.5 shrink-0" aria-hidden />,
-      title: t(($) => $.pipeline.unlinked),
+      key: "agent-ratio",
+      icon: <Bot className="size-3.5 shrink-0" aria-hidden />,
+      title: t(($) => $.pipeline.agent_commit_ratio),
       value: (
         <span className={figure}>
-          <NumberFlow value={unlinked} />
+          {agentCommitPct == null ? "—" : `${agentCommitPct}%`}
         </span>
       ),
-      sub: unlinked > 0 ? t(($) => $.pipeline.unlinked_hint) : t(($) => $.pipeline.unlinked_all),
-      warn: unlinked > 0,
-      onClick: unlinked > 0 ? onUnlinkedFocus : undefined,
+      sub:
+        agentCommitPct == null
+          ? t(($) => $.pipeline.agent_commit_ratio_empty)
+          : t(($) => $.pipeline.agent_commit_ratio_sub, {
+              agent: agentCommits,
+              total: commits,
+            }),
     },
   ];
 
