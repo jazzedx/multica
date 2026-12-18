@@ -1,11 +1,11 @@
 import { api } from "@multica/core/api";
-import { parseAssistantReply, type AssistantReply } from "../../collab/assistant";
 import {
   parseConfirmationSheetResult,
   parseGapQuestionsReply,
   parseKnowledgeBase,
   parseKnowledgeBaseChanges,
   parseKnowledgeDraftReply,
+  parseResearchAssistantReply,
   type ConfirmationSheetResult,
   type GapQuestionsReply,
   type KnowledgeBaseChanges,
@@ -13,6 +13,7 @@ import {
   type KnowledgeEntryAction,
   type KnowledgeEntryDraft,
   type ProjectKnowledgeBase,
+  type ResearchAssistantReply,
 } from "./model";
 
 /**
@@ -84,15 +85,13 @@ export async function requestConfirmationSheet(
 
 export type ResearchAssistantZone = "research.materials" | "research.knowledge" | "research.global";
 
-export function parseResearchAssistantReply(raw: unknown): AssistantReply {
-  return parseAssistantReply(raw);
-}
+export { parseResearchAssistantReply };
 
 export async function askResearchAssistant(input: {
   projectId: string;
   zone: ResearchAssistantZone;
   message: string;
-}): Promise<AssistantReply> {
+}): Promise<ResearchAssistantReply> {
   const raw = await api.request(RESEARCH_ASSISTANT_ENDPOINT, {
     method: "POST",
     body: JSON.stringify({

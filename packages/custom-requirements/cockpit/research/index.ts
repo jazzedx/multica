@@ -16,6 +16,7 @@ export {
 } from "./api";
 export { GAP_QUESTION_PRIORITY_LABELS, GAP_QUESTION_TYPE_LABELS, RESEARCH_COPY } from "./copy";
 export {
+  ASSISTANT_CITATION_TYPES,
   ENTRY_BODY_COLLAPSE_THRESHOLD,
   GAP_QUESTION_PRIORITIES,
   GAP_QUESTION_TYPES,
@@ -28,6 +29,7 @@ export {
   assistantTraceComment,
   buildConfirmationMarkdown,
   buildNewGapOpenQuestion,
+  buildSuggestedQuestionOpenQuestion,
   buildUpdatedGapOpenQuestion,
   candidateInitialStatus,
   categoryForEntry,
@@ -69,8 +71,11 @@ export {
   openQuestions,
   resolveGapQuestionWriteTarget,
   splitIdField,
+  suggestedQuestionKey,
   todayISO,
   upsertKnowledgeEntry,
+  type AssistantCitation,
+  type AssistantCitationType,
   type ConfirmationSheetResult,
   type EntryChangeInfo,
   type GapQuestion,
@@ -91,6 +96,9 @@ export {
   type ResearchDomain,
   type ResearchDomainKey,
   type ResearchChangeKind,
+  type ResearchAssistantReply,
+  type SuggestedQuestion,
+  type SuggestedQuestionConversionInput,
   type ConstraintMeta,
   type DomainEntry,
   type ResearchStats,

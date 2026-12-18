@@ -9,6 +9,7 @@ import {
   assistantTraceComment,
   buildConfirmationMarkdown,
   buildNewGapOpenQuestion,
+  buildSuggestedQuestionOpenQuestion,
   buildUpdatedGapOpenQuestion,
   candidateInitialStatus,
   categoryForEntry,
@@ -38,7 +39,9 @@ import {
   parseKnowledgeDraftReply,
   parseGapQuestionsReply,
   parseMaterialAttachments,
+  parseResearchAssistantReply,
   resolveGapQuestionWriteTarget,
+  suggestedQuestionKey,
   renderKnowledgeEntry,
   renderMaterialDoc,
   replaceMaterialSearchableText,
@@ -937,5 +940,123 @@ describe("assistant gap questions", () => {
     );
     expect(locked?.existing).toBeNull();
     expect(locked?.lockedExisting?.id).toBe("OQ-002");
+  });
+});
+
+describe("structured assistant answers", () => {
+  it("parses grounded citations and suggested questions, and degrades legacy replies", () => {
+    const parsed = parseResearchAssistantReply({
+      available: true,
+      reply: " 签收后 7 天内可退款（BR-001，已确认）。 ",
+      grounded: true,
+      citations: [
+        { type: "material", id: " MAT-001 ", title: " 客户访谈 " },
+        { type: "material", id: "mat-001", title: "重复" },
+        { type: "knowledge", id: "BR-001" },
+        { type: "bogus", id: "OQ-001", title: "发票规则" },
+        { type: "", id: "BR-001" },
+        "bad",
+        { type: "knowledge", id: "BR-404" },
+      ],
+      suggestedQuestions: [
+        { question: " 退款超时如何处理？ ", reason: " 知识库未说明超时规则 " },
+        { question: "退款超时如何处理？", reason: "重复" },
+        { question: "   " },
+        "bad",
+        { question: "退款是否需要审批？" },
+        { question: "退款流程是什么？", reason: "补充流程" },
+        { question: "第四条问句？" },
+      ],
+    });
+    expect(parsed).toEqual({
+      available: true,
+      reply: "签收后 7 天内可退款（BR-001，已确认）。",
+      grounded: true,
+      citations: [
+        { type: "material", id: "MAT-001", title: "客户访谈" },
+        { type: "knowledge", id: "BR-001", title: "BR-001" },
+        { type: "open_question", id: "OQ-001", title: "发票规则" },
+        { type: "knowledge", id: "BR-404", title: "BR-404" },
+      ],
+      suggestedQuestions: [
+        { question: "退款超时如何处理？", reason: "知识库未说明超时规则" },
+        { question: "退款是否需要审批？", reason: "" },
+        { question: "退款流程是什么？", reason: "补充流程" },
+      ],
+    });
+
+    expect(parseResearchAssistantReply({ available: true, reply: "纯文本回答" })).toEqual({
+      available: true,
+      reply: "纯文本回答",
+      grounded: null,
+      citations: [],
+      suggestedQuestions: [],
+    });
+    expect(
+      parseResearchAssistantReply({
+        available: true,
+        reply: "没有依据",
+        grounded: false,
+        citations: [{ type: "material", id: "MAT-001", title: "客户访谈" }],
+        suggestedQuestions: [{ question: "追问什么？", reason: "缺少依据" }],
+      }),
+    ).toEqual({
+      available: true,
+      reply: "没有依据",
+      grounded: false,
+      citations: [{ type: "material", id: "MAT-001", title: "客户访谈" }],
+      suggestedQuestions: [{ question: "追问什么？", reason: "缺少依据" }],
+    });
+    expect(parseResearchAssistantReply({ available: false, reason: " 模型不可用 " })).toEqual({
+      available: false,
+      reason: "模型不可用",
+    });
+    expect(parseResearchAssistantReply({ available: false })).toEqual({
+      available: false,
+      reason: "助手返回的内容无法识别",
+    });
+    expect(parseResearchAssistantReply(null)).toEqual({
+      available: false,
+      reason: "助手返回的内容无法识别",
+    });
+    expect(parseResearchAssistantReply({ available: true, reply: "  " })).toEqual({
+      available: false,
+      reason: "助手返回的内容无法识别",
+    });
+  });
+
+  it("builds a pending OQ draft from a suggested question with traceable context", () => {
+    const catalog = parseKnowledgeBase(RAW_CATALOG)!;
+    const created = buildSuggestedQuestionOpenQuestion(catalog, {
+      question: " 退款超时如何处理？ ",
+      reason: " 知识库没有超期规则 ",
+      askedQuestion: "超期退款怎么办？",
+      contextRef: "MAT-001",
+    });
+    expect(created).toMatchObject({
+      id: "OQ-003",
+      title: "退款超时如何处理？",
+      status: "待确认",
+      relatedRequirements: ["MULT-1"],
+    });
+    expect(created?.source).toContain("MAT-001");
+    expect(created?.source).toContain("追问：超期退款怎么办？");
+    expect(created?.content).toContain("建议追问原因：知识库没有超期规则");
+    expect(created?.content).toContain("来源问题：超期退款怎么办？");
+
+    const reserved = buildSuggestedQuestionOpenQuestion(
+      catalog,
+      {
+        question: "另一个问题？",
+        askedQuestion: "问题",
+        contextRef: "客户访谈",
+      },
+      ["OQ-003"],
+    );
+    expect(reserved?.id).toBe("OQ-004");
+    expect(reserved?.source).toContain("客户访谈");
+    expect(buildSuggestedQuestionOpenQuestion(catalog, { question: "  ", askedQuestion: "问", contextRef: "" })).toBeNull();
+    expect(buildSuggestedQuestionOpenQuestion(null, { question: "问题？", askedQuestion: "问", contextRef: "" })).toBeNull();
+    expect(suggestedQuestionKey(" 退款超时，如何处理？ ")).toBe(suggestedQuestionKey("退款超时如何处理"));
   });
 });

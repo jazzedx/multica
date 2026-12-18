@@ -1546,3 +1546,173 @@ export function buildUpdatedGapOpenQuestion(
     status: "待确认",
   };
 }
+
+// ---------------------------------------------------------------------------
+// Structured assistant answers (MULT-112). The server validates citations
+// against its own project projection and returns suggested follow-up
+// questions when an answer has no knowledge-base basis; the workbench turns
+// those questions into 待确认 OQ entries through the existing write endpoint.
+// Older responses only carry {available, reply} and stay plain text.
+// ---------------------------------------------------------------------------
+
+export const ASSISTANT_CITATION_TYPES = ["material", "knowledge", "open_question"] as const;
+export type AssistantCitationType = (typeof ASSISTANT_CITATION_TYPES)[number];
+
+export interface AssistantCitation {
+  type: AssistantCitationType;
+  id: string;
+  title: string;
+}
+
+export interface SuggestedQuestion {
+  question: string;
+  reason: string;
+}
+
+export type ResearchAssistantReply =
+  | {
+      available: true;
+      reply: string;
+      /** null when the response predates structured answer fields. */
+      grounded: boolean | null;
+      citations: AssistantCitation[];
+      suggestedQuestions: SuggestedQuestion[];
+    }
+  | { available: false; reason: string };
+
+const ASSISTANT_UNUSABLE_REASON = "助手返回的内容无法识别";
+const MAX_ASSISTANT_CITATIONS = 8;
+const MAX_SUGGESTED_QUESTIONS = 3;
+
+function isAssistantCitationType(value: string): value is AssistantCitationType {
+  return (ASSISTANT_CITATION_TYPES as readonly string[]).includes(value);
+}
+
+function inferredCitationType(id: string): AssistantCitationType {
+  const upper = id.toUpperCase();
+  if (upper.startsWith("MAT-")) return "material";
+  if (upper.startsWith(`${OPEN_QUESTION_PREFIX}-`)) return "open_question";
+  return "knowledge";
+}
+
+export function suggestedQuestionKey(question: string): string {
+  return normalizeGapQuestionTitle(question.trim());
+}
+
+/**
+ * Normalizes one project assistant response. Responses without any structured
+ * field read as legacy plain-text answers (`grounded: null`) so old servers
+ * keep working without errors.
+ */
+export function parseResearchAssistantReply(raw: unknown): ResearchAssistantReply {
+  const record = asRecord(raw);
+  if (!record || record.available !== true) {
+    const reason = record ? asString(record.reason).trim() : "";
+    return { available: false, reason: reason || ASSISTANT_UNUSABLE_REASON };
+  }
+  const reply = asString(record.reply).trim();
+  if (!reply) return { available: false, reason: ASSISTANT_UNUSABLE_REASON };
+
+  const citations: AssistantCitation[] = [];
+  const seenCitations = new Set<string>();
+  if (Array.isArray(record.citations)) {
+    for (const value of record.citations) {
+      if (citations.length >= MAX_ASSISTANT_CITATIONS) break;
+      const item = asRecord(value);
+      if (!item) continue;
+      const id = asString(item.id).trim();
+      if (!id) continue;
+      const seenKey = id.toUpperCase();
+      if (seenCitations.has(seenKey)) continue;
+      seenCitations.add(seenKey);
+      const rawType = asString(item.type).trim().toLowerCase();
+      const type = isAssistantCitationType(rawType) ? rawType : inferredCitationType(id);
+      const title = asString(item.title).trim() || id;
+      citations.push({ type, id, title });
+    }
+  }
+
+  const suggestedQuestions: SuggestedQuestion[] = [];
+  const seenQuestions = new Set<string>();
+  if (Array.isArray(record.suggestedQuestions)) {
+    for (const value of record.suggestedQuestions) {
+      if (suggestedQuestions.length >= MAX_SUGGESTED_QUESTIONS) break;
+      const item = asRecord(value);
+      if (!item) continue;
+      const question = asString(item.question).trim();
+      if (!question) continue;
+      const key = normalizeGapQuestionTitle(question);
+      if (!key || seenQuestions.has(key)) continue;
+      seenQuestions.add(key);
+      suggestedQuestions.push({ question, reason: asString(item.reason).trim() });
+    }
+  }
+
+  const hasStructured =
+    typeof record.grounded === "boolean" ||
+    Array.isArray(record.citations) ||
+    Array.isArray(record.suggestedQuestions);
+  let grounded: boolean | null = null;
+  if (typeof record.grounded === "boolean") {
+    grounded = record.grounded;
+  } else if (hasStructured) {
+    grounded = citations.length > 0;
+  }
+  if (grounded === true && citations.length === 0) grounded = false;
+
+  return {
+    available: true,
+    reply,
+    grounded,
+    citations,
+    suggestedQuestions,
+  };
+}
+
+export interface SuggestedQuestionConversionInput {
+  question: string;
+  reason?: string;
+  askedQuestion: string;
+  /** The selected knowledge entry ID, material ID or asked document title. */
+  contextRef: string;
+}
+
+/**
+ * Allocates a new 待确认 OQ entry draft for an assistant suggested follow-up
+ * question. The source records the current question context and the asked
+ * document/material so the resulting OQ stays traceable.
+ */
+export function buildSuggestedQuestionOpenQuestion(
+  catalog: ProjectKnowledgeBase | null,
+  input: SuggestedQuestionConversionInput,
+  reservedIds: readonly string[] = [],
+): KnowledgeEntryDraft | null {
+  const category = openQuestionCategory(catalog);
+  if (!catalog || !category) return null;
+  const title = input.question.trim();
+  if (!title) return null;
+  const reason = input.reason?.trim() ?? "";
+  const asked = input.askedQuestion.trim();
+  const context = input.contextRef.trim();
+  const contentParts: string[] = [];
+  if (reason) contentParts.push(`建议追问原因：${reason}`);
+  if (asked) contentParts.push(`来源问题：${asked}`);
+  const content = contentParts.join("\n") || title;
+  const sourceParts: string[] = [];
+  if (context) sourceParts.push(context);
+  if (asked) sourceParts.push(`追问：${asked}`);
+  const source = sourceParts.join("；") || "调研追问助手";
+  const existingIds = [
+    ...catalog.knowledge.flatMap((item) => item.entries.map((entry) => entry.id)),
+    ...reservedIds,
+  ];
+  const id = nextKnowledgeId(category.prefix || OPEN_QUESTION_PREFIX, existingIds);
+  return {
+    id,
+    title,
+    content,
+    source,
+    relatedRequirements: context ? gapRelatedRequirements(catalog, [context]) : [],
+    status: "待确认",
+  };
+}
