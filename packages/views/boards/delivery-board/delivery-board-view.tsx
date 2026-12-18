@@ -73,6 +73,15 @@ export function DeliveryBoardView({
     [wsId, today, calendar.timeZone],
   );
   const risksQuery = useQuery(risksOptions);
+  // A risk list that is still loading or failed must not read as "no risks"
+  // in every project's risk cell.
+  const risksFailed = risksQuery.isError && !risksQuery.data;
+  const risksLoading = risksQuery.isPending && !risksFailed;
+  const refetchRisks = risksQuery.refetch;
+  const riskState = useMemo(
+    () => ({ isLoading: risksLoading, isError: risksFailed, onRetry: () => void refetchRisks() }),
+    [refetchRisks, risksFailed, risksLoading],
+  );
   const noProjectCount = useQuery(noProjectDeliveryCountOptions(wsId));
   const [focus, setFocus] = useState<DeliveryFocus>("rows");
   const [filters, setFilters] = useState<DeliveryFilters>(EMPTY_DELIVERY_FILTERS);
@@ -307,6 +316,7 @@ export function DeliveryBoardView({
           index={index}
           risksByProject={risksByProject}
           riskCounts={riskCounts}
+          riskState={riskState}
           noProject={
             showNoProject
               ? {

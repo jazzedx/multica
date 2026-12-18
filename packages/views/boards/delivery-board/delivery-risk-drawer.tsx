@@ -3,6 +3,7 @@
 import { useActorName } from "@multica/core/workspace/hooks";
 import type { DeliveryRiskItem, DeliveryRiskProjectCount } from "@multica/core/types";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@multica/ui/components/ui/sheet";
+import { Button } from "@multica/ui/components/ui/button";
 import { ArrowRight } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useBoardsT } from "../i18n";
@@ -156,19 +157,48 @@ export function DeliveryRiskDrawer({
 }
 
 /** The risk counts cell in the delivery table: blocked, overdue and due soon. */
+/** Whether the risk list behind the counts could be read at all. */
+export type DeliveryRiskState = {
+  isLoading: boolean;
+  /** The risk list failed and there is nothing to show. */
+  isError: boolean;
+  onRetry: () => void;
+};
+
 export function DeliveryRiskCounts({
   title,
   items,
   counts: serverCounts,
+  state,
   onClick,
 }: {
   title: string;
   items: DeliveryRiskItem[];
   /** The server's exact counts for this group, when it sends them. */
   counts?: DeliveryRiskProjectCount;
+  /** A list that is loading or failed must not read as "no risks". */
+  state?: DeliveryRiskState;
   onClick: () => void;
 }) {
   const { t } = useBoardsT();
+  if (state?.isError) {
+    return (
+      <span role="alert" className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
+        <span aria-hidden="true">—</span>
+        {t(($) => $.delivery.risk_section.error)}
+        <Button variant="outline" size="xs" onClick={state.onRetry}>
+          {t(($) => $.delivery.risk_section.retry)}
+        </Button>
+      </span>
+    );
+  }
+  if (state?.isLoading) {
+    return (
+      <span role="status" className="text-caption text-muted-foreground">
+        {t(($) => $.delivery.risk_section.loading)}
+      </span>
+    );
+  }
   const counts = riskBadgeCounts(items, serverCounts);
   const total = counts.total;
   if (total === 0) {

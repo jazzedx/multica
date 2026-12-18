@@ -351,6 +351,19 @@ describe("DeliveryTable", () => {
     expect(screen.queryByRole("button", { name: /View risks/ })).not.toBeInTheDocument();
   });
 
+  it("says the risk list failed instead of showing no risks, and retries it", async () => {
+    const onRetry = vi.fn();
+    renderTable({ riskState: { isLoading: false, isError: true, onRetry } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Risk tasks failed to load");
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the risk list as loading until it arrives", () => {
+    renderTable({ riskState: { isLoading: true, isError: false, onRetry: vi.fn() } });
+    expect(screen.getByText("Loading risk tasks…")).toBeInTheDocument();
+  });
+
   it("keeps a project with no lead readable", () => {
     renderTable({
       rows: [row({ project: project({ lead_type: null, lead_id: null }) })],

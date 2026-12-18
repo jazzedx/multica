@@ -5,7 +5,7 @@ import type { DeliveryRiskItem, DeliveryRiskProjectCount, DeliveryRow } from "@m
 import type { CollaborationIndex } from "../boards-model";
 import { useBoardsT } from "../i18n";
 import { DeliveryRowGroup, NO_PROJECT_GROUP_ID, NoProjectRowGroup, deliveryGrid } from "./delivery-row";
-import { DeliveryRiskDrawer } from "./delivery-risk-drawer";
+import { DeliveryRiskDrawer, type DeliveryRiskState } from "./delivery-risk-drawer";
 import { NO_PROJECT_RISK_KEY, type DeliveryCtx } from "./delivery-model";
 
 export function DeliveryTable({
@@ -17,6 +17,7 @@ export function DeliveryTable({
   index,
   risksByProject,
   riskCounts,
+  riskState,
   noProject,
   onToggle,
   onEdit,
@@ -32,6 +33,8 @@ export function DeliveryTable({
   risksByProject?: Map<string, DeliveryRiskItem[]>;
   /** Exact risk counts per project id (no-project under NO_PROJECT_RISK_KEY). */
   riskCounts?: Map<string, DeliveryRiskProjectCount> | null;
+  /** Loading / failed state of the risk list, so neither reads as "no risks". */
+  riskState?: DeliveryRiskState;
   /** The 无项目 group: tasks outside every project, shown as a row beside the projects. */
   noProject?: {
     total: number;
@@ -87,6 +90,7 @@ export function DeliveryTable({
           index={index}
           risks={risksByProject?.get(row.project.id) ?? []}
           riskCounts={riskCounts?.get(row.project.id)}
+          riskState={riskState}
           onOpenRisks={setRiskTarget}
           onToggle={onToggle}
           onEdit={onEdit}
@@ -100,6 +104,7 @@ export function DeliveryTable({
           total={noProject.total}
           risks={noProject.risks}
           riskCounts={riskCounts?.get(NO_PROJECT_RISK_KEY)}
+          riskState={riskState}
           index={index}
           isLoading={noProject.isLoading}
           isError={noProject.isError}

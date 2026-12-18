@@ -11,7 +11,7 @@ import type { CollaborationIndex } from "../boards-model";
 import { DeliveryInlineEdit } from "./delivery-inline-edit";
 import { DeliveryDrilldown } from "./delivery-drilldown";
 import { BoardCompactProgress } from "./board-compact-progress";
-import { DeliveryRiskCounts } from "./delivery-risk-drawer";
+import { DeliveryRiskCounts, type DeliveryRiskState } from "./delivery-risk-drawer";
 import {
   dayDifference,
   formatPlanRange,
@@ -80,6 +80,7 @@ export function DeliveryRowGroup({
   index,
   risks = [],
   riskCounts,
+  riskState,
   onOpenRisks,
   onToggle,
   onEdit,
@@ -94,6 +95,7 @@ export function DeliveryRowGroup({
   index: CollaborationIndex | null;
   risks?: DeliveryRiskItem[];
   riskCounts?: DeliveryRiskProjectCount;
+  riskState?: DeliveryRiskState;
   onOpenRisks: (id: string) => void;
   onToggle: (id: string) => void;
   onEdit: (id: string) => void;
@@ -167,6 +169,7 @@ export function DeliveryRowGroup({
             title={project.title}
             items={risks}
             counts={riskCounts}
+            state={riskState}
             onClick={() => onOpenRisks(project.id)}
           />
         </div>
@@ -277,6 +280,7 @@ export function NoProjectRowGroup({
   total,
   risks,
   riskCounts,
+  riskState,
   index,
   isLoading,
   isError,
@@ -288,6 +292,7 @@ export function NoProjectRowGroup({
   total: number;
   risks: DeliveryRiskItem[];
   riskCounts?: DeliveryRiskProjectCount;
+  riskState?: DeliveryRiskState;
   index: CollaborationIndex | null;
   isLoading: boolean;
   isError: boolean;
@@ -337,6 +342,7 @@ export function NoProjectRowGroup({
             title={t(($) => $.delivery.risk_section.no_project)}
             items={risks}
             counts={riskCounts}
+            state={riskState}
             onClick={() => onOpenRisks(NO_PROJECT_GROUP_ID)}
           />
         </div>

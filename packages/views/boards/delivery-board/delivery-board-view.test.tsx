@@ -21,6 +21,11 @@ vi.mock("../i18n", async () => {
   };
 });
 
+const mocks = vi.hoisted(() => ({
+  risks: { fail: false, calls: 0 },
+  tableProps: [] as Array<Record<string, unknown>>,
+}));
+
 // Each call builds a fresh options object, exactly like the real
 // `deliveryRisksOptions`: the query key is a new array every time, so anything
 // that depends on its identity changes on every render.
@@ -71,7 +76,14 @@ vi.mock("@multica/core/delivery", () => {
       risks: (wsId: string, today: string) => ["project", wsId, "delivery", "risks", today],
     },
     deliveryRowsOptions: () => ({ queryKey: ["project", "ws", "delivery", "list"], queryFn: async () => rows }),
-    deliveryRisksOptions: () => ({ queryKey: ["project", "ws", "delivery", "risks", "2026-12-18"], queryFn: async () => risks }),
+    deliveryRisksOptions: () => ({
+      queryKey: ["project", "ws", "delivery", "risks", "2026-12-18"],
+      queryFn: async () => {
+        mocks.risks.calls += 1;
+        if (mocks.risks.fail) throw new Error("boom");
+        return risks;
+      },
+    }),
     noProjectDeliveryCountOptions: () => ({
       queryKey: ["project", "ws", "delivery", "issues", "__no_project__", "count"],
       queryFn: async () => 0,
@@ -107,13 +119,25 @@ vi.mock("../use-board-day", () => {
 
 // Only the header-sync contract is under test here: the table and the embedded
 // workload board each own their own queries and render tests.
-vi.mock("./delivery-table", () => ({ DeliveryTable: () => <div>table</div> }));
-vi.mock("./workload/workload-board", () => ({ WorkloadBoard: () => <div>workload</div> }));
+vi.mock("./delivery-table", () => ({
+  DeliveryTable: (props: Record<string, unknown>) => {
+    mocks.tableProps.push(props);
+    return <div>table</div>;
+  },
+}));
+vi.mock("./workload/workload-board", () => ({
+  WorkloadBoard: ({ projectsSection }: { projectsSection?: React.ReactNode }) => <div>{projectsSection}</div>,
+}));
 vi.mock("../task-board/task-detail-drawer", () => ({ TaskDetailDrawer: () => null }));
 
 import { DeliveryBoardView } from "./delivery-board-view";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mocks.risks.fail = false;
+  mocks.risks.calls = 0;
+  mocks.tableProps.length = 0;
+});
 
 /**
  * The header contract BoardsPage owns: it stores whatever the board pushes and
@@ -164,5 +188,24 @@ describe("DeliveryBoardView header sync", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
     expect(onPush.mock.calls.length).toBe(settled);
     expect(settled).toBeLessThanOrEqual(3);
+  });
+
+  it("tells the table when the risk list failed instead of passing no risks", async () => {
+    mocks.risks.fail = true;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeliveryBoardView />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(mocks.tableProps.at(-1)?.riskState).toMatchObject({ isLoading: false, isError: true }),
+    );
+    const { onRetry } = mocks.tableProps.at(-1)!.riskState as { onRetry: () => void };
+    mocks.risks.fail = false;
+    await act(async () => onRetry());
+    await waitFor(() =>
+      expect(mocks.tableProps.at(-1)?.riskState).toMatchObject({ isLoading: false, isError: false }),
+    );
   });
 });
