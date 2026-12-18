@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -22,16 +23,30 @@ import (
 // EXPERIENCE_FEEDBACK_HUB_WORKSPACE_SLUG.
 const defaultExperienceFeedbackHubSlug = "vertex-ai"
 
+// feedbackHubCacheTTL bounds how long a resolved hub is reused. A hub
+// workspace that is created, renamed or deleted while the server runs takes
+// effect within this window instead of waiting for a restart.
+const feedbackHubCacheTTL = 30 * time.Second
+
 // feedbackHubCache remembers which workspace the configured hub slug resolved
-// to, so a request does not look the hub up again. The hub is a deployment
-// setting: a hub workspace created after the server started takes effect on
-// the next restart. Changing the slug (tests do) resolves it again.
+// to, so a request does not look the hub up again. The answer expires after
+// feedbackHubCacheTTL; changing the slug (tests do) resolves it again at once.
 type feedbackHubCache struct {
 	mu       sync.Mutex
 	resolved bool
 	slug     string
 	ws       db.Workspace
 	enabled  bool
+	at       time.Time
+	// now is the clock; nil means time.Now. Tests replace it.
+	now func() time.Time
+}
+
+func (c *feedbackHubCache) clock() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+	return time.Now()
 }
 
 // errExperienceFeedbackHubUnavailable is returned when the hub lookup fails
@@ -59,7 +74,7 @@ func (h *Handler) experienceFeedbackHubWorkspace(ctx context.Context) (db.Worksp
 	if cache != nil {
 		cache.mu.Lock()
 		defer cache.mu.Unlock()
-		if cache.resolved && cache.slug == slug {
+		if cache.resolved && cache.slug == slug && cache.clock().Sub(cache.at) < feedbackHubCacheTTL {
 			return cache.ws, cache.enabled, nil
 		}
 	}
@@ -74,13 +89,17 @@ func (h *Handler) experienceFeedbackHubWorkspace(ctx context.Context) (db.Worksp
 		ws, enabled = db.Workspace{}, false
 	}
 	if cache != nil {
-		cache.resolved, cache.slug, cache.ws, cache.enabled = true, slug, ws, enabled
-		slog.Info("experience feedback hub resolved", "slug", slug, "enabled", enabled, "workspace_id", uuidToString(ws.ID))
+		// Log only when the answer changes, not on every refresh.
+		changed := !cache.resolved || cache.slug != slug || cache.enabled != enabled || cache.ws.ID != ws.ID
+		cache.resolved, cache.slug, cache.ws, cache.enabled, cache.at = true, slug, ws, enabled, cache.clock()
+		if changed {
+			slog.Info("experience feedback hub resolved", "slug", slug, "enabled", enabled, "workspace_id", uuidToString(ws.ID))
+		}
 	}
 	return ws, enabled, nil
 }
 
-// ResolveExperienceFeedbackHub resolves the hub once at startup so the log
+// ResolveExperienceFeedbackHub resolves the hub at startup so the log
 // states which hub is in effect. A failure is logged and left unresolved;
 // the first feedback request retries it.
 func (h *Handler) ResolveExperienceFeedbackHub(ctx context.Context) {

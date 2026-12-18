@@ -589,6 +589,37 @@ func TestExperienceFeedbackHubResolvedOnce(t *testing.T) {
 	}
 }
 
+// A hub created while the server runs is picked up once the cached "no hub"
+// answer expires, without a restart.
+func TestExperienceFeedbackHubCacheExpires(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	hubID := setupExperienceFeedbackHub(t)
+	dbtx := &hubLookupDBTX{DBTX: testPool}
+	h := *testHandler
+	h.Queries = db.New(dbtx)
+	now := time.Now()
+	h.feedbackHub = &feedbackHubCache{now: func() time.Time { return now }}
+
+	// Seed a stale "no hub" answer for the same slug.
+	h.feedbackHub.resolved, h.feedbackHub.slug, h.feedbackHub.at = true, h.experienceFeedbackHubSlug(), now
+
+	if _, ok, err := h.experienceFeedbackHubWorkspace(context.Background()); err != nil || ok {
+		t.Fatalf("within the TTL ok=%v err=%v, want the cached answer", ok, err)
+	}
+	if dbtx.lookups != 0 {
+		t.Fatalf("hub lookups within the TTL = %d, want 0", dbtx.lookups)
+	}
+
+	now = now.Add(feedbackHubCacheTTL)
+	ws, ok, err := h.experienceFeedbackHubWorkspace(context.Background())
+	if err != nil || !ok || uuidToString(ws.ID) != hubID {
+		t.Fatalf("after the TTL hub = %s ok=%v err=%v, want %s", uuidToString(ws.ID), ok, err, hubID)
+	}
+	if dbtx.lookups != 1 {
+		t.Fatalf("hub lookups after the TTL = %d, want 1", dbtx.lookups)
+	}
+}
+
 // A hub member browsing from another workspace reads the whole hub but
 // manages nothing there: the issues, assignees and projects those actions
 // pick from belong to the hub.
