@@ -166,7 +166,16 @@ export function FeedbackCreateDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // Esc and the close button must not abandon the draft while it is
+        // being submitted: the cleanup would delete the attachments the
+        // in-flight request is binding to the new feedback.
+        if (!next && createMutation.isPending) return;
+        handleOpenChange(next);
+      }}
+    >
       <DialogContent className="flex max-h-[min(92%,50rem)] flex-col gap-0 p-0 sm:max-w-2xl">
         <DialogHeader className="shrink-0 border-b border-border px-5 pb-3 pt-4">
           <DialogTitle>{t(($) => $.feedback_board.new)}</DialogTitle>

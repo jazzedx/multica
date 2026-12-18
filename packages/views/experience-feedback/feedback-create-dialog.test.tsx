@@ -11,6 +11,15 @@ vi.mock("./feedback-scene-catalog", () => ({
 }));
 vi.mock("./feedback-scene-select", () => ({ FeedbackSceneSelect: () => null }));
 vi.mock("./feedback-type-picker", () => ({ FeedbackTypePicker: () => null }));
+vi.mock("./feedback-attachment-field", () => ({
+  FeedbackAttachmentField: ({ onChange }: { onChange: (next: unknown[]) => void }) => (
+    <button type="button" onClick={() => onChange([
+      { key: "k1", id: "att-1", filename: "shot.png", sizeBytes: 1, status: "done" },
+    ])}>
+      attach-done
+    </button>
+  ),
+}));
 
 afterEach(() => {
   cleanup();
@@ -52,4 +61,39 @@ it("reuses the request key on lost replies and rotates it after an edit or a suc
   fireEvent.change(title, { target: { value: "Changed" } });
   await submit(4);
   expect(keys[3]).not.toBe(keys[2]);
+});
+
+it("keeps the attachments when Esc is pressed while the submit is in flight", async () => {
+  const deleted: string[] = [];
+  let release: (() => void) | undefined;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method === "DELETE") {
+      deleted.push(new URL(url).pathname);
+      return new Response(null, { status: 204 });
+    }
+    if (init.method !== "POST") return Response.json({ matches: [] });
+    await new Promise<void>((resolve) => { release = resolve; });
+    return Response.json({
+      id: "feedback", display_id: "F-1", title: "First", type_key: "problem",
+      scene_key: "boards.task", status: "pending", updated_at: "2026-01-01",
+    });
+  });
+  setApiInstance(new ApiClient("https://example.test"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const close = vi.fn();
+  renderWithI18n(<QueryClientProvider client={client}>
+    <FeedbackCreateDialog open workspaceId="ws" onOpenChange={close} onExisting={vi.fn()} />
+  </QueryClientProvider>, { locale: "zh-Hans" });
+  fireEvent.change(await screen.findByLabelText(/^标题/), { target: { value: "First" } });
+  fireEvent.click(screen.getByRole("button", { name: "attach-done" }));
+  fireEvent.click(screen.getByRole("button", { name: "提交" }));
+  await screen.findByRole("button", { name: "提交中…" });
+  await waitFor(() => expect(release).toBeDefined());
+
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(close).not.toHaveBeenCalled();
+
+  release?.();
+  await waitFor(() => expect(close).toHaveBeenCalledWith(false));
+  expect(deleted).toEqual([]);
 });
