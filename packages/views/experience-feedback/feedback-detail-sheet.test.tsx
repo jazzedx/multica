@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiClient, setApiInstance } from "@multica/core/api";
 import { renderWithI18n } from "../test/i18n";
@@ -53,4 +53,35 @@ it("does not carry an unsent comment over to another feedback", async () => {
   rerender(sheet("F-2"));
   await screen.findByText("Title F-2");
   expect(await screen.findByLabelText("comment-draft")).toHaveValue("");
+});
+
+it("reads the detail once after saving an edit", async () => {
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const { pathname } = new URL(url);
+    const method = init?.method ?? "GET";
+    requests.push(`${method} ${pathname}`);
+    if (pathname.endsWith("/comments")) return Response.json([]);
+    return Response.json({
+      id: "F-1", display_id: "F-1", type_key: "problem", title: "Title F-1",
+      scene_key: "boards.task", status: "pending", updated_at: "2026-01-01",
+      reporter: { type: "member", id: "u1" }, body: "",
+      permissions: { can_edit: true },
+    });
+  });
+  setApiInstance(new ApiClient("https://example.test"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderWithI18n(
+    <QueryClientProvider client={client}>
+      <FeedbackDetailSheet workspaceId="ws" refId="F-1" onClose={vi.fn()} />
+    </QueryClientProvider>,
+    { locale: "zh-Hans" },
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "编辑" }));
+  requests.length = 0;
+  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "保存" })).toBeNull());
+  const detailReads = requests.filter((r) => r === "GET /api/workspaces/ws/experience-feedback/F-1");
+  expect(requests[0]).toBe("PUT /api/workspaces/ws/experience-feedback/F-1");
+  expect(detailReads).toHaveLength(1);
 });

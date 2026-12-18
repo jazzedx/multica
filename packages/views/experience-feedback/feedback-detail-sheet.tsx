@@ -6,7 +6,7 @@ import { api } from "@multica/core/api";
 import {
   experienceFeedbackCommentsOptions,
   experienceFeedbackDetailOptions,
-  experienceFeedbackKeys,
+  refreshExperienceFeedback,
 } from "@multica/core/experience-feedback/queries";
 import { useFeedbackSceneCatalog } from "./feedback-scene-catalog";
 import {
@@ -105,9 +105,12 @@ export function FeedbackDetailSheet({
     editOnLoadRef.current = open && initialEditing;
   }, [refId, open, initialEditing, initialTab]);
 
-  const invalidateAll = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: experienceFeedbackKeys.all(workspaceId) });
-  }, [queryClient, workspaceId]);
+  // Refetches the active detail, comments, list and summary in one pass, so
+  // the mutations below need no extra detail refetch.
+  const invalidateAll = useCallback(
+    () => refreshExperienceFeedback(queryClient, workspaceId),
+    [queryClient, workspaceId],
+  );
 
   const transitionMutation = useMutation({
     mutationFn: (body: {
@@ -120,7 +123,6 @@ export function FeedbackDetailSheet({
     }) => api.transitionExperienceFeedback(workspaceId, refId!, body),
     onSuccess: async () => {
       await invalidateAll();
-      await detailQuery.refetch();
       toast.success("流程状态已更新");
       setVerifyPassConfirmOpen(false);
       setDeclineConfirmOpen(false);
@@ -136,7 +138,6 @@ export function FeedbackDetailSheet({
       }),
     onSuccess: async (_data, issue) => {
       await invalidateAll();
-      await detailQuery.refetch();
       toast.success(issue && issue.action !== "remove_issue" ? "已关联任务" : "已取消关联");
     },
     onError: () => toast.error("关联任务失败"),
@@ -151,7 +152,6 @@ export function FeedbackDetailSheet({
       }),
     onSuccess: async () => {
       await invalidateAll();
-      await detailQuery.refetch();
       setEditing(false);
       toast.success("已保存");
     },

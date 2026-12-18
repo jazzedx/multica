@@ -4,7 +4,10 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { isImeComposing } from "@multica/core/utils";
-import { experienceFeedbackKeys } from "@multica/core/experience-feedback/queries";
+import {
+  experienceFeedbackKeys,
+  refreshExperienceFeedback,
+} from "@multica/core/experience-feedback/queries";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import {
   Dialog,
@@ -145,7 +148,7 @@ export function FeedbackCreateDialog({
       attempt.current = null;
       submittedRef.current = true;
       setAttachments([]);
-      await queryClient.invalidateQueries({ queryKey: experienceFeedbackKeys.all(workspaceId) });
+      await refreshExperienceFeedback(queryClient, workspaceId);
       toast.success("反馈已提交");
       handleOpenChange(false);
       setTitle("");
