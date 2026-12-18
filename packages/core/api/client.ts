@@ -378,6 +378,19 @@ import { type Logger, noopLogger } from "../logger";
 import { createRequestId, createSafeId } from "../utils";
 import { getCurrentSlug, getCurrentWsId } from "../platform/workspace-storage";
 import { parseWithFallback } from "./schema";
+import {
+  parseExperienceFeedbackComments,
+  parseExperienceFeedbackDetail,
+  parseExperienceFeedbackList,
+  parseExperienceFeedbackListItem,
+  parseExperienceFeedbackReporters,
+  parseExperienceFeedbackSummary,
+  parseFeedbackMatches,
+} from "../experience-feedback/schema";
+import {
+  ExperienceFeedbackAttachmentSchema,
+  ExperienceFeedbackCommentSchema,
+} from "../experience-feedback/types";
 import { z } from "zod";
 
 const poissonStatusSchema = z.object({ configured: z.boolean() });
@@ -6038,12 +6051,7 @@ export class ApiClient {
     await this.fetch(`/api/projects/${id}`, { method: "DELETE" });
   }
 
-  // The delivery board fetches every visible project once, with its hand-filled
-  // fields and task health attached. Rows are parsed one at a time: a single
-  // malformed row drops that row, whereas parsing the whole list would empty the
-  // board — the same degradation an older server (404) already produces.
   async getExperienceFeedbackSummary(workspaceId: string) {
-    const { parseExperienceFeedbackSummary } = await import("../experience-feedback/queries");
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback/summary`,
     );
@@ -6051,7 +6059,6 @@ export class ApiClient {
   }
 
   async listExperienceFeedbackReporters(workspaceId: string) {
-    const { parseExperienceFeedbackReporters } = await import("../experience-feedback/queries");
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback/reporters`,
     );
@@ -6078,7 +6085,6 @@ export class ApiClient {
       order?: string;
     } = {},
   ) {
-    const { parseExperienceFeedbackList } = await import("../experience-feedback/queries");
     const q = new URLSearchParams();
     if (params.page) q.set("page", String(params.page));
     if (params.page_size) q.set("page_size", String(params.page_size));
@@ -6103,7 +6109,6 @@ export class ApiClient {
   }
 
   async similarExperienceFeedback(workspaceId: string, title: string, scene: string) {
-    const { parseFeedbackMatches } = await import("../experience-feedback/queries");
     const params = new URLSearchParams({ similar_title: title, similar_scene: scene });
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback?${params}`,
@@ -6122,7 +6127,6 @@ export class ApiClient {
     },
     idempotencyKey: string,
   ) {
-    const { parseExperienceFeedbackListItem } = await import("../experience-feedback/queries");
     const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/experience-feedback`, {
       method: "POST",
       headers: { "Idempotency-Key": idempotencyKey },
@@ -6134,8 +6138,6 @@ export class ApiClient {
   }
 
   async addExperienceFeedbackAttachment(workspaceId: string, ref: string, attachmentId: string) {
-    const { ExperienceFeedbackAttachmentSchema } = await import("../experience-feedback/types");
-    const { parseWithFallback } = await import("./schema");
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/attachments`,
       {
@@ -6150,7 +6152,6 @@ export class ApiClient {
   }
 
   async getExperienceFeedbackDetail(workspaceId: string, ref: string) {
-    const { parseExperienceFeedbackDetail } = await import("../experience-feedback/queries");
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}`,
     );
@@ -6158,7 +6159,6 @@ export class ApiClient {
   }
 
   async listExperienceFeedbackComments(workspaceId: string, ref: string) {
-    const { parseExperienceFeedbackComments } = await import("../experience-feedback/queries");
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/comments`,
     );
@@ -6166,8 +6166,6 @@ export class ApiClient {
   }
 
   async createExperienceFeedbackComment(workspaceId: string, ref: string, content: string) {
-    const { ExperienceFeedbackCommentSchema } = await import("../experience-feedback/types");
-    const { parseWithFallback } = await import("./schema");
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/comments`,
       { method: "POST", body: JSON.stringify({ content }) },
@@ -6189,7 +6187,6 @@ export class ApiClient {
       issue_id?: string;
     },
   ) {
-    const { parseExperienceFeedbackListItem } = await import("../experience-feedback/queries");
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/transitions`,
       { method: "POST", body: JSON.stringify(body) },
@@ -6204,7 +6201,6 @@ export class ApiClient {
     ref: string,
     body: { title: string; body: string; scene_key: string },
   ) {
-    const { parseExperienceFeedbackListItem } = await import("../experience-feedback/queries");
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}`,
       { method: "PUT", body: JSON.stringify(body) },
@@ -6220,6 +6216,10 @@ export class ApiClient {
     });
   }
 
+  // The delivery board fetches every visible project once, with its hand-filled
+  // fields and task health attached. Rows are parsed one at a time: a single
+  // malformed row drops that row, whereas parsing the whole list would empty the
+  // board — the same degradation an older server (404) already produces.
   async listDeliveryPackages(workspaceId: string): Promise<DeliveryRowsResponse> {
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/delivery-packages`,
