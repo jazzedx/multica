@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -911,8 +910,7 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	}
 
 	var req CreateExperienceFeedbackRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+	if !decodeExperienceFeedbackBody(w, r, experienceFeedbackContentBodyLimit, &req) {
 		return
 	}
 	req.Title = strings.TrimSpace(req.Title)
@@ -920,6 +918,10 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	req.SceneKey = strings.TrimSpace(req.SceneKey)
 	if !validExperienceFeedbackTypeKey(req.TypeKey) || !validExperienceFeedbackFields(req.Title, req.Body, req.SceneKey) {
 		writeError(w, http.StatusBadRequest, "invalid feedback fields")
+		return
+	}
+	if len(req.AttachmentIDs) > experienceFeedbackMaxCreateAttachments {
+		writeError(w, http.StatusBadRequest, "too many attachment_ids")
 		return
 	}
 	attachmentIDs := make([]pgtype.UUID, 0, len(req.AttachmentIDs))

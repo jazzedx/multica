@@ -413,8 +413,7 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 		return
 	}
 	var req createExperienceFeedbackCommentRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+	if !decodeExperienceFeedbackBody(w, r, experienceFeedbackSmallBodyLimit, &req) {
 		return
 	}
 	req.Content = strings.TrimSpace(req.Content)
@@ -487,8 +486,7 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	storageWS := row.WorkspaceID
 
 	var req ExperienceFeedbackTransitionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+	if !decodeExperienceFeedbackBody(w, r, experienceFeedbackSmallBodyLimit, &req) {
 		return
 	}
 	req.Action = strings.TrimSpace(req.Action)
@@ -867,8 +865,7 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	storageWS := row.WorkspaceID
 
 	var req updateExperienceFeedbackContentRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+	if !decodeExperienceFeedbackBody(w, r, experienceFeedbackContentBodyLimit, &req) {
 		return
 	}
 	req.Title = strings.TrimSpace(req.Title)
@@ -1049,8 +1046,7 @@ func (h *Handler) AddExperienceFeedbackAttachment(w http.ResponseWriter, r *http
 	}
 	storageWS := row.WorkspaceID
 	var req addExperienceFeedbackAttachmentRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+	if !decodeExperienceFeedbackBody(w, r, experienceFeedbackSmallBodyLimit, &req) {
 		return
 	}
 	attachmentID, ok := parseAttachmentID(req.AttachmentID)

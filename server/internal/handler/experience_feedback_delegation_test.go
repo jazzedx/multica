@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -119,6 +120,40 @@ func TestExperienceFeedbackListCapsOversizedPage(t *testing.T) {
 	testutil.Call(t, testHandler.ListExperienceFeedback, req).Want(http.StatusOK).JSON(&out)
 	if out.PageSize != 50 {
 		t.Fatalf("page_size = %d, want the cap of 50", out.PageSize)
+	}
+}
+
+func TestExperienceFeedbackCreateRejectsOversizedRequests(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	countBefore := experienceFeedbackCount(t)
+	post := func(body map[string]any) *testutil.Response {
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback", body), testUserID),
+			"id", testWorkspaceID,
+		)
+		return testutil.Call(t, testHandler.CreateExperienceFeedbackItem, req)
+	}
+
+	ids := make([]string, experienceFeedbackMaxCreateAttachments+1)
+	for i := range ids {
+		ids[i] = uuid.NewString()
+	}
+	post(map[string]any{
+		"type_key":       "problem",
+		"title":          "Too many attachments",
+		"scene_key":      "feedback.hub",
+		"attachment_ids": ids,
+	}).Want(http.StatusBadRequest)
+
+	post(map[string]any{
+		"type_key":  "problem",
+		"title":     "Oversized body",
+		"body":      strings.Repeat("x", experienceFeedbackContentBodyLimit),
+		"scene_key": "feedback.hub",
+	}).Want(http.StatusRequestEntityTooLarge)
+
+	if got := experienceFeedbackCount(t); got != countBefore {
+		t.Fatalf("rejected creates changed feedback count from %d to %d", countBefore, got)
 	}
 }
 

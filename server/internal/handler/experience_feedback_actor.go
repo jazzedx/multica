@@ -3,6 +3,8 @@ package handler
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -97,6 +99,34 @@ const (
 	experienceFeedbackBodyMaxChars    = 50000
 	experienceFeedbackCommentMaxChars = 20000
 )
+
+// Request body caps. They leave room for the character limits above even
+// when every character arrives as a six-byte \uXXXX JSON escape, and stop a
+// client from streaming an unbounded body into the decoder.
+const (
+	experienceFeedbackContentBodyLimit = 512 << 10
+	experienceFeedbackSmallBodyLimit   = 160 << 10
+	// experienceFeedbackMaxCreateAttachments caps attachment_ids on create:
+	// each id is bound by its own UPDATE while the hub's per-type counter row
+	// stays locked.
+	experienceFeedbackMaxCreateAttachments = 50
+)
+
+// decodeExperienceFeedbackBody decodes a JSON request body of at most limit
+// bytes. It writes 413 for an oversized body and 400 for invalid JSON.
+func decodeExperienceFeedbackBody(w http.ResponseWriter, r *http.Request, limit int64, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return false
+		}
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return false
+	}
+	return true
+}
 
 // validExperienceFeedbackFields checks trimmed create/update input against
 // the table's CHECK constraints, so an over-long field is a 400 instead of a
