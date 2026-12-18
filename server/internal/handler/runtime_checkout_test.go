@@ -46,6 +46,9 @@ func TestRuntimeCheckoutScope(t *testing.T) {
 		if req.Status != runtimeDirectoryFailed || checkoutAllows(req, rt, "fetch", job.Repository) {
 			t.Fatal("legacy listing counted as a checkout or access outlived transfer")
 		}
+		if req.ErrorCode != runtimeDirectoryErrorMachineUpdateRequired {
+			t.Fatalf("legacy listing error_code = %q, want %q", req.ErrorCode, runtimeDirectoryErrorMachineUpdateRequired)
+		}
 	})
 }
 
@@ -79,7 +82,11 @@ func TestRuntimeCheckoutWebAndLegacyDaemon(t *testing.T) {
 	var claimed claimRuntimeDirectoryResponse
 	old := withURLParam(newOwnerDaemonRequest(http.MethodPost, "/", nil), "runtimeId", rt)
 	testutil.Call(t, testHandler.ClaimRuntimeDirectoryRequests, old).Want(http.StatusOK).JSON(&claimed)
-	if len(claimed.Requests) != 0 || mustGetDirectoryRequest(t, testHandler.RuntimeDirectoryStore, job.ID).Status != runtimeDirectoryFailed {
+	ended := mustGetDirectoryRequest(t, testHandler.RuntimeDirectoryStore, job.ID)
+	if len(claimed.Requests) != 0 || ended.Status != runtimeDirectoryFailed {
 		t.Fatal("legacy daemon received a checkout")
+	}
+	if ended.ErrorCode != runtimeDirectoryErrorMachineUpdateRequired {
+		t.Fatalf("legacy daemon error_code = %q, want %q", ended.ErrorCode, runtimeDirectoryErrorMachineUpdateRequired)
 	}
 }

@@ -54,11 +54,19 @@ const (
 	maxRuntimeDirectoryDetail  = 500
 )
 
+// runtimeDirectoryErrorMachineUpdateRequired is the error_code of a checkout
+// the target daemon is too old to perform.
+const runtimeDirectoryErrorMachineUpdateRequired = "machine_update_required"
+
 var errRuntimeDirectoryBusy = errors.New("too many directory listings waiting for this runtime")
 
 // RuntimeDirectoryListing is what the daemon found at a path.
 type RuntimeDirectoryListing struct {
 	CheckoutStatus string `json:"checkout_status,omitempty"`
+	// CheckoutCode is the machine-readable outcome of a checkout (cloned,
+	// updated, up_to_date, local_changes, branch_mismatch). Clients branch on
+	// it; Detail is for display. Daemons that predate it leave it empty.
+	CheckoutCode string `json:"checkout_code,omitempty"`
 	// Path is the absolute path that was read. It differs from the path asked
 	// for when that was empty (the daemon's home directory) or not clean.
 	Path      string `json:"path"`
@@ -75,7 +83,9 @@ type RuntimeDirectoryListing struct {
 	Detail  string `json:"detail"`
 }
 
-// RuntimeDirectoryRequest is one listing and how far it has got.
+// RuntimeDirectoryRequest is one listing and how far it has got. ErrorCode is
+// the machine-readable reason a request failed (so far only
+// machine_update_required); Error is for display.
 type RuntimeDirectoryRequest struct {
 	Checkout  *RuntimeCheckout `json:"checkout,omitempty"`
 	ID        string           `json:"id"`
@@ -87,6 +97,7 @@ type RuntimeDirectoryRequest struct {
 	ProbeWrite bool                     `json:"probe_write"`
 	Listing    *RuntimeDirectoryListing `json:"listing,omitempty"`
 	Error      string                   `json:"error,omitempty"`
+	ErrorCode  string                   `json:"error_code,omitempty"`
 	CreatedAt  time.Time                `json:"created_at"`
 	UpdatedAt  time.Time                `json:"updated_at"`
 
@@ -149,10 +160,15 @@ func finishRuntimeDirectory(req *RuntimeDirectoryRequest, status string, listing
 
 // answerRuntimeDirectory applies a daemon's report to a request that is still
 // open.
+//
+// A checkout answered with a listing but no known checkout status comes from a
+// daemon that cannot check out; ClaimRuntimeDirectoryRequests records such a
+// daemon's checkout requests the same way, with an empty listing.
 func answerRuntimeDirectory(req *RuntimeDirectoryRequest, listing *RuntimeDirectoryListing, errMsg string, now time.Time) {
 	if req.Checkout != nil && listing != nil && listing.CheckoutStatus != "success" && listing.CheckoutStatus != "skipped" {
-		listing = nil
-		errMsg = "machine update required"
+		finishRuntimeDirectory(req, runtimeDirectoryFailed, nil, "machine update required", now)
+		req.ErrorCode = runtimeDirectoryErrorMachineUpdateRequired
+		return
 	}
 	if listing == nil {
 		finishRuntimeDirectory(req, runtimeDirectoryFailed, nil, errMsg, now)
@@ -389,7 +405,9 @@ func (h *Handler) ClaimRuntimeDirectoryRequests(w http.ResponseWriter, r *http.R
 	out := make([]daemonDirectoryListingRequest, 0, len(claimed))
 	for _, req := range claimed {
 		if req.Checkout != nil && r.URL.Query().Get("checkout") != "1" {
-			_, _ = h.RuntimeDirectoryStore.Report(r.Context(), req.RuntimeID, req.ID, nil, "machine update required")
+			// An empty listing without a checkout status is how the store
+			// records a daemon too old to check out (machine_update_required).
+			_, _ = h.RuntimeDirectoryStore.Report(r.Context(), req.RuntimeID, req.ID, &RuntimeDirectoryListing{}, "")
 			continue
 		}
 		out = append(out, daemonDirectoryListingRequest{ID: req.ID, Checkout: req.Checkout, Path: req.Path, ProbeWrite: req.ProbeWrite})
@@ -439,6 +457,7 @@ func boundRuntimeDirectoryListing(listing *RuntimeDirectoryListing) *RuntimeDire
 	out := *listing
 	out.Path = truncateRunes(out.Path, maxRuntimeDirectoryPath)
 	out.Detail = truncateRunes(out.Detail, maxRuntimeDirectoryDetail)
+	out.CheckoutCode = truncateRunes(out.CheckoutCode, maxRuntimeDirectoryName)
 	if out.Separator != `\` {
 		out.Separator = "/"
 	}

@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/multica-ai/multica/server/internal/gitlabgroup"
 )
 
 func TestGitLabGroupBoundary(t *testing.T) {
@@ -75,27 +77,31 @@ func TestGitLabGroupCheckout(t *testing.T) {
 		git("-C", origin, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "test")
 	}
 	commit()
-	checkout := func(path, branch, status string) {
-		got, reason := syncGitLabRepo(t.Context(), root, path, origin, branch, "")
-		if got != status {
-			t.Fatalf("%s: got %s (%s), want %s", path, got, reason, status)
+	// code is the machine-readable outcome callers branch on; the reason
+	// text is for display only.
+	checkout := func(path, branch, status, code string) {
+		got, gotCode, reason := syncGitLabRepo(t.Context(), root, path, origin, branch, "")
+		if got != status || gotCode != code {
+			t.Fatalf("%s: got %s/%s (%s), want %s/%s", path, got, gotCode, reason, status, code)
 		}
 	}
-	checkout("group/web", "main", "success")
-	checkout("group/sub/web", "missing", "failed")
-	checkout("group/sub/web", "main", "success")
-	checkout("group/web", "main", "skipped")
+	checkout("group/web", "main", "success", gitlabgroup.CodeCloned)
+	checkout("group/sub/web", "missing", "failed", "")
+	checkout("group/sub/web", "main", "success", gitlabgroup.CodeCloned)
+	checkout("group/web", "main", "skipped", gitlabgroup.CodeUpToDate)
 	commit()
 	file := filepath.Join(root, "group", "web", "draft")
 	if err := os.WriteFile(file, []byte("local"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	checkout("group/web", "main", "skipped")
-	checkout("group/sub/web", "main", "success")
+	checkout("group/web", "main", "skipped", gitlabgroup.CodeLocalChanges)
+	checkout("group/sub/web", "main", "success", gitlabgroup.CodeUpdated)
 	if data, err := os.ReadFile(file); err != nil || string(data) != "local" {
 		t.Fatal("lost local changes")
 	}
+	git("-C", filepath.Join(root, "group", "sub", "web"), "checkout", "-q", "-b", "topic")
+	checkout("group/sub/web", "main", "skipped", gitlabgroup.CodeBranchMismatch)
 	if err := os.Symlink(origin, filepath.Join(root, "link")); err == nil {
-		checkout("link/web", "main", "failed")
+		checkout("link/web", "main", "failed", "")
 	}
 }

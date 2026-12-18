@@ -1,5 +1,5 @@
 import { api } from "@multica/core/api";
-import type { VCSConnection } from "@multica/core/types";
+import type { RuntimeDirectoryRequest, VCSConnection } from "@multica/core/types";
 
 export type GroupRepo = { path: string; url: string; branch: string; name?: string };
 export type GroupSource = { connectionId: string; base: string; group: string };
@@ -40,6 +40,14 @@ export async function discoverGroup(wsId: string, source: GroupSource, nested: b
   throw new Error("Incomplete GitLab group listing");
 }
 
+/** A checkout that did not complete; `code` is the server's error_code, if any. */
+export class CheckoutError extends Error {
+  constructor(message: string, readonly code?: RuntimeDirectoryRequest["error_code"]) {
+    super(message);
+    this.name = "CheckoutError";
+  }
+}
+
 export async function checkoutRepo(runtime: string, source: GroupSource, repo: GroupRepo, path: string) {
   let request = await api.startRepositoryCheckout(runtime, {
     connection_id: source.connectionId, repository: repo.path, path, branch: repo.branch,
@@ -50,7 +58,7 @@ export async function checkoutRepo(runtime: string, source: GroupSource, repo: G
     request = await api.getRuntimeDirectoryRequest(runtime, request.id);
   }
   if (request.status !== "completed" || !request.listing?.checkout_status) {
-    throw new Error(request.error || "Checkout did not complete");
+    throw new CheckoutError(request.error || "Checkout did not complete", request.error_code);
   }
   return request.listing;
 }

@@ -254,7 +254,7 @@ func (o groupOptions) run(cmd *cobra.Command, raw string) error {
 			branch = p.Default
 		}
 		result := groupResult{Path: p.Path, Branch: branch}
-		result.Status, result.Reason = syncGitLabRepo(ctx, o.dir, p.Path, remote, branch, token)
+		result.Status, _, result.Reason = syncGitLabRepo(ctx, o.dir, p.Path, remote, branch, token)
 		if result.Status != "failed" && !exists {
 			body := map[string]any{"resource_type": "github_repo", "resource_ref": map[string]string{"url": remote, "ref": branch}}
 			var created map[string]any
@@ -298,7 +298,7 @@ func groupRepoKey(raw string) string {
 	return raw
 }
 
-func syncGitLabRepo(ctx context.Context, root, path, remote, branch, token string) (string, string) {
+func syncGitLabRepo(ctx context.Context, root, path, remote, branch, token string) (string, string, string) {
 	auth := ""
 	if token != "" {
 		auth = "Basic " + base64.StdEncoding.EncodeToString([]byte("oauth2:"+token))

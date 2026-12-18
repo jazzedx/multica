@@ -6191,6 +6191,11 @@ export const IssueDeliveryOverviewSchema = z.object({
 // typed by hand.
 export const RuntimeDirectoryListingSchema = z.object({
   checkout_status: z.enum(["success", "skipped"]).optional().catch(undefined),
+  // Daemons that predate the code send none; an unknown one reads as absent.
+  checkout_code: z
+    .enum(["cloned", "updated", "up_to_date", "local_changes", "branch_mismatch"])
+    .optional()
+    .catch(undefined),
   path: z.string().default(""),
   separator: z.enum(["/", "\\"]).catch("/").default("/"),
   entries: z.array(z.string()).default([]),
@@ -6221,6 +6226,7 @@ export const RuntimeDirectoryRequestSchema = z.object({
   path: z.string().default(""),
   listing: RuntimeDirectoryListingSchema.nullable().default(null),
   error: z.string().default(""),
+  error_code: z.enum(["machine_update_required"]).optional().catch(undefined),
 }).loose();
 
 export const GithubStarCheckResponseSchema = z.object({

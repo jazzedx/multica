@@ -16,7 +16,7 @@ import { useDebouncedValue } from "../../common/use-debounced-value";
 import { useT } from "../../i18n";
 import { directoryMachines } from "./remote-directory-adder";
 import { githubRefHasError } from "./github-ref-field";
-import { checkoutRepo, discoverGroup, resolveGroup, type GroupRepo, type GroupSource } from "./gitlab-group";
+import { CheckoutError, checkoutRepo, discoverGroup, resolveGroup, type GroupRepo, type GroupSource } from "./gitlab-group";
 import { repositoryIdentity } from "./repository-identity";
 
 type Props = {
@@ -129,7 +129,10 @@ export function GitLabGroupDialog({ wsId, initial = "", existing, onImport, onCl
         if (runtime) {
           try {
             const listing = await checkoutRepo(runtime, source, repo, dest);
-            if (listing.checkout_status === "skipped" && listing.detail !== "already up to date") {
+            // Only an up-to-date checkout counts as current; any other skip
+            // (local changes, another branch, or an older daemon that sends
+            // no code) left the checkout as it was and needs a look.
+            if (listing.checkout_status === "skipped" && listing.checkout_code !== "up_to_date") {
               mark(row, t(($) => $.resources.gitlab_preserved), true);
               continue;
             }
@@ -138,7 +141,7 @@ export function GitLabGroupDialog({ wsId, initial = "", existing, onImport, onCl
               continue;
             }
           } catch (e) {
-            mark(row, e instanceof Error && e.message === "machine update required"
+            mark(row, e instanceof CheckoutError && e.code === "machine_update_required"
               ? t(($) => $.resources.gitlab_upgrade) : t(($) => $.resources.gitlab_failed), true);
             continue;
           }

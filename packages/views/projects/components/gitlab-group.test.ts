@@ -51,6 +51,21 @@ describe("GitLab group imports", () => {
     await expect(checkoutRepo("rt", source, { path: "org/dev/api", url: "", branch: "dev" }, "/work")).rejects.toThrow();
   });
 
+  it("passes the checkout outcome and the server's error code through as codes", async () => {
+    respond(
+      { id: "job", status: "completed", listing: { checkout_status: "skipped", checkout_code: "up_to_date", detail: "reworded" } },
+      { id: "job", status: "failed", error: "reworded", error_code: "machine_update_required" },
+      { id: "job", status: "failed", error: "machine update required" },
+    );
+    const repo = { path: "org/dev/api", url: "", branch: "dev" };
+    expect((await checkoutRepo("rt", source, repo, "/work")).checkout_code).toBe("up_to_date");
+    await expect(checkoutRepo("rt", source, repo, "/work")).rejects.toMatchObject({
+      name: "CheckoutError", code: "machine_update_required",
+    });
+    // Without a code the message text alone decides nothing.
+    await expect(checkoutRepo("rt", source, repo, "/work")).rejects.toMatchObject({ code: undefined });
+  });
+
   it("sends a scoped checkout and waits for the individual result", async () => {
     const fetcher = respond({ id: "job", status: "pending" }, {
       id: "job", status: "completed", listing: { checkout_status: "skipped", detail: "local changes preserved" },

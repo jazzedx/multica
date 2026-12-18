@@ -74,9 +74,9 @@ func (c *Client) checkoutDirectory(ctx context.Context, runtimeID string, req Di
 	go func() { _ = server.Serve(listener) }()
 	defer server.Close()
 	transport := fmt.Sprintf("http://%s%s", listener.Addr(), prefix)
-	status, detail := gitlabgroup.Sync(ctx, root, job.Repository, job.Remote, job.Branch, transport, "")
+	status, code, detail := gitlabgroup.Sync(ctx, root, job.Repository, job.Remote, job.Branch, transport, "")
 	if status == "failed" {
 		return fail(detail)
 	}
-	return directoryListingReport{Listing: &DirectoryListing{Path: root, CheckoutStatus: status, Detail: detail}}
+	return directoryListingReport{Listing: &DirectoryListing{Path: root, CheckoutStatus: status, CheckoutCode: code, Detail: detail}}
 }

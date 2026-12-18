@@ -30,9 +30,11 @@ type DirectoryListingRequest struct {
 }
 
 // DirectoryListing is what was found at a path. It names directories only:
-// no files, and nothing of their contents.
+// no files, and nothing of their contents. For a checkout, CheckoutCode is
+// the gitlabgroup.Code* outcome clients branch on; Detail is for display.
 type DirectoryListing struct {
 	CheckoutStatus string   `json:"checkout_status,omitempty"`
+	CheckoutCode   string   `json:"checkout_code,omitempty"`
 	Path           string   `json:"path"`
 	Separator      string   `json:"separator"`
 	Entries        []string `json:"entries"`

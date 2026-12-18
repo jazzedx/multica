@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { parseWithFallback } from "./schema";
 import { RuntimeDirectoryRequestSchema } from "./schemas";
+import type { RuntimeDirectoryRequest } from "../types";
 
 const endpoint = "POST /api/runtimes/:id/directories";
 const fallback = {
@@ -27,6 +28,25 @@ describe("RuntimeDirectoryRequestSchema", () => {
       error: "",
       listing: { path: "/srv", separator: "/", entries: ["app"], truncated: false, is_git_repo: false, problem: "", detail: "" },
     });
+  });
+
+  it("keeps known checkout and error codes and drops unknown ones", () => {
+    const known = parseWithFallback<RuntimeDirectoryRequest>(
+      { id: "req-1", status: "failed", error: "x", error_code: "machine_update_required", listing: { checkout_status: "skipped", checkout_code: "up_to_date" } },
+      RuntimeDirectoryRequestSchema,
+      fallback,
+      { endpoint },
+    );
+    expect(known.error_code).toBe("machine_update_required");
+    expect(known.listing?.checkout_code).toBe("up_to_date");
+    const unknown = parseWithFallback<RuntimeDirectoryRequest>(
+      { id: "req-1", status: "failed", error_code: "later", listing: { checkout_code: "later" } },
+      RuntimeDirectoryRequestSchema,
+      fallback,
+      { endpoint },
+    );
+    expect(unknown.error_code).toBeUndefined();
+    expect(unknown.listing?.checkout_code).toBeUndefined();
   });
 
   it("reads a status or problem it does not know as a failure", () => {

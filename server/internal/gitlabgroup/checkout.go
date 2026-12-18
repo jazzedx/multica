@@ -55,11 +55,23 @@ func groupDestination(root, path string) (string, error) {
 	return dir, nil
 }
 
-// Sync fetches through transport, while retaining the original GitLab URL on disk.
-func Sync(ctx context.Context, root, path, remote, branch, transport, authorization string) (string, string) {
+// Machine-readable outcomes of a Sync that did not fail. Callers branch on
+// these; the detail string is for display only.
+const (
+	CodeCloned         = "cloned"
+	CodeUpdated        = "updated"
+	CodeUpToDate       = "up_to_date"
+	CodeLocalChanges   = "local_changes"
+	CodeBranchMismatch = "branch_mismatch"
+)
+
+// Sync fetches through transport, while retaining the original GitLab URL on
+// disk. It returns the status (success, skipped or failed), a Code* constant
+// for a status other than failed, and a human-readable detail.
+func Sync(ctx context.Context, root, path, remote, branch, transport, authorization string) (string, string, string) {
 	dest, err := groupDestination(root, path)
 	if err != nil {
-		return "failed", "invalid or inaccessible destination"
+		return "failed", "", "invalid or inaccessible destination"
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
@@ -87,44 +99,44 @@ func Sync(ctx context.Context, root, path, remote, branch, transport, authorizat
 		return strings.TrimSpace(string(output)), err
 	}
 	if branch == "" || strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "@{") {
-		return "failed", "missing or invalid branch"
+		return "failed", "", "missing or invalid branch"
 	}
 	if _, err := git("", false, "check-ref-format", "refs/heads/"+branch); err != nil {
-		return "failed", "invalid branch or Git unavailable"
+		return "failed", "", "invalid branch or Git unavailable"
 	}
 	if _, err := os.Lstat(dest); os.IsNotExist(err) {
 		if _, err := git("", true, "clone", "--quiet", "--branch", branch, "--", remote, dest); err != nil {
-			return "failed", "clone failed; check branch, repository access and disk space"
+			return "failed", "", "clone failed; check branch, repository access and disk space"
 		}
-		return "success", "cloned"
+		return "success", CodeCloned, "cloned"
 	}
 	info, err := os.Lstat(filepath.Join(dest, ".git"))
 	if err != nil || !info.IsDir() {
-		return "failed", "destination is not a standalone Git checkout"
+		return "failed", "", "destination is not a standalone Git checkout"
 	}
 	origin, err := git(dest, false, "config", "--get", "remote.origin.url")
 	if err != nil || origin != remote {
-		return "failed", "destination has a different origin"
+		return "failed", "", "destination has a different origin"
 	}
 	current, err := git(dest, false, "symbolic-ref", "--short", "HEAD")
 	if err != nil || current != branch {
-		return "skipped", "different active branch; switch manually or use another directory"
+		return "skipped", CodeBranchMismatch, "different active branch; switch manually or use another directory"
 	}
 	changes, err := git(dest, false, "status", "--porcelain", "--untracked-files=normal")
 	if err != nil {
-		return "failed", "cannot inspect working tree"
+		return "failed", "", "cannot inspect working tree"
 	}
 	if changes != "" {
-		return "skipped", "local changes preserved"
+		return "skipped", CodeLocalChanges, "local changes preserved"
 	}
 	if _, err := git(dest, true, "fetch", "--no-tags", "--no-recurse-submodules", "origin", "refs/heads/"+branch); err != nil {
-		return "failed", "fetch failed; check branch and access"
+		return "failed", "", "fetch failed; check branch and access"
 	}
 	if _, err := git(dest, false, "merge-base", "--is-ancestor", "FETCH_HEAD", "HEAD"); err == nil {
-		return "skipped", "already up to date"
+		return "skipped", CodeUpToDate, "already up to date"
 	}
 	if _, err := git(dest, false, "merge", "--ff-only", "--no-overwrite-ignore", "FETCH_HEAD"); err != nil {
-		return "failed", "cannot fast-forward safely; inspect local history"
+		return "failed", "", "cannot fast-forward safely; inspect local history"
 	}
-	return "success", "updated"
+	return "success", CodeUpdated, "updated"
 }
