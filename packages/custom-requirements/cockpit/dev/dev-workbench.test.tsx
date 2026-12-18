@@ -24,9 +24,37 @@ vi.mock("@multica/core/properties/queries", () => ({
   }),
 }));
 
-vi.mock("@multica/custom-omac", () => ({
-  OmacWorkspace: () => null,
+const omacMock = vi.hoisted(() => ({
+  props: [] as Array<Record<string, unknown>>,
 }));
+
+vi.mock("@multica/custom-omac", async () => {
+  const { useState } = await import("react");
+  return {
+    OmacWorkspace: (props: Record<string, unknown>) => {
+      const [draft, setDraft] = useState("");
+      omacMock.props.push(props);
+      const context = props.requirementContext as { id?: string } | null | undefined;
+      return (
+        <div
+          data-testid="omac-workspace"
+          data-parent={typeof props.initialParentIssueId === "string" ? props.initialParentIssueId : ""}
+          data-project={typeof props.projectId === "string" ? props.projectId : ""}
+          data-context={context?.id ?? ""}
+          data-linked={typeof props.linkedRequirement === "object" && props.linkedRequirement
+            ? (props.linkedRequirement as { id?: string }).id ?? ""
+            : ""}
+        >
+          <textarea
+            aria-label="愿望草稿"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+        </div>
+      );
+    },
+  };
+});
 
 vi.mock("@multica/views/navigation", () => ({
   useOptionalNavigation: () => null,
@@ -126,6 +154,7 @@ function renderWorkbench(overrides: Partial<DevWorkbenchProps> = {}) {
 
 beforeEach(() => {
   cleanup();
+  omacMock.props.length = 0;
 });
 
 describe("DevWorkbench collaboration workbench migration", () => {
@@ -167,5 +196,91 @@ describe("DevWorkbench collaboration workbench migration", () => {
       screen.getByRole("tab", { name: DEV_COPY.zoneLabels.delivery }).getAttribute("aria-selected"),
     ).toBe("true");
     expect(screen.getByRole("form", { name: DEV_COPY.directInputTitle })).toBeTruthy();
+  });
+});
+
+describe("DevWorkbench wish studio", () => {
+  const context = {
+    id: "REQ-0235",
+    issueId: "issue-uuid-5",
+    title: "消息已读同步",
+    issueContent: "需求正文",
+    prdContent: "",
+    openQuestions: [],
+  };
+
+  it("labels the zone 许愿台 and opens directly without a selected requirement", () => {
+    renderWorkbench({ selected: null, requirementContext: null });
+    expect(DEV_COPY.zoneLabels.blueprint).toBe("许愿台");
+    fireEvent.click(screen.getByRole("tab", { name: "许愿台" }));
+    const workspace = screen.getByTestId("omac-workspace");
+    expect(workspace.getAttribute("data-parent")).toBe("");
+    expect(workspace.getAttribute("data-context")).toBe("");
+    expect(workspace.getAttribute("data-project")).toBe("p1");
+    expect(screen.getByRole("heading", { name: "许愿台" })).toBeTruthy();
+    expect(screen.getByText(DEV_COPY.directWishHint)).toBeTruthy();
+    expect(screen.queryByText(/^关联需求 /)).toBeNull();
+    expect(screen.getByLabelText(DEV_COPY.wishRequirementLabel)).toHaveProperty("value", "");
+    const props = omacMock.props.at(-1)!;
+    expect(props.initialParentIssueId).toBeUndefined();
+    expect(props.requirementContext).toBeNull();
+    expect(props.linkedRequirement).toBeUndefined();
+    expect(props.projectId).toBe("p1");
+  });
+
+  it("prefills the parent Epic, context and linked chip when entered from a requirement", () => {
+    renderWorkbench({ requirementContext: context });
+    fireEvent.click(screen.getByRole("tab", { name: "许愿台" }));
+    const workspace = screen.getByTestId("omac-workspace");
+    expect(workspace.getAttribute("data-parent")).toBe("issue-uuid-5");
+    expect(workspace.getAttribute("data-context")).toBe("REQ-0235");
+    expect(screen.getAllByText("关联需求 REQ-0235")).toHaveLength(1);
+    const props = omacMock.props.at(-1)!;
+    expect(props.initialParentIssueId).toBe("issue-uuid-5");
+    expect(props.requirementContext).toEqual(context);
+    expect(props.linkedRequirement).toBeUndefined();
+  });
+
+  it("jumps directly from the delivery requirement detail to the wish studio", () => {
+    renderWorkbench({ requirementContext: context });
+    fireEvent.click(screen.getByRole("tab", { name: DEV_COPY.zoneLabels.delivery }));
+    fireEvent.click(screen.getByRole("button", { name: DEV_COPY.openWish }));
+    expect(
+      screen.getByRole("tab", { name: "许愿台" }).getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(screen.getByTestId("omac-workspace").getAttribute("data-parent")).toBe("issue-uuid-5");
+  });
+
+  it("resets the draft and association when switching linked requirements or unlinking", () => {
+    const rowA = requirement();
+    const rowB = requirement({
+      id: "REQ-0236",
+      issueId: "issue-uuid-6",
+      title: "离线草稿同步",
+    });
+    const onSelectRequirement = vi.fn();
+    renderWorkbench({
+      requirements: [rowA, rowB],
+      onSelectRequirement,
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "许愿台" }));
+    fireEvent.change(screen.getByLabelText("愿望草稿"), { target: { value: "草稿 A" } });
+    expect(screen.getByLabelText("愿望草稿")).toHaveProperty("value", "草稿 A");
+
+    const selector = screen.getByLabelText(DEV_COPY.wishRequirementLabel);
+    fireEvent.change(selector, { target: { value: "REQ-0236" } });
+    expect(onSelectRequirement).toHaveBeenLastCalledWith("REQ-0236");
+    expect(screen.getByLabelText("愿望草稿")).toHaveProperty("value", "");
+    expect(screen.getByTestId("omac-workspace").getAttribute("data-parent")).toBe("issue-uuid-6");
+    expect(screen.getAllByText("关联需求 REQ-0236")).toHaveLength(1);
+
+    fireEvent.change(screen.getByLabelText("愿望草稿"), { target: { value: "草稿 B" } });
+    fireEvent.change(selector, { target: { value: "" } });
+    expect(onSelectRequirement).toHaveBeenLastCalledWith("");
+    expect(screen.getByLabelText("愿望草稿")).toHaveProperty("value", "");
+    const workspace = screen.getByTestId("omac-workspace");
+    expect(workspace.getAttribute("data-parent")).toBe("");
+    expect(workspace.getAttribute("data-context")).toBe("");
+    expect(screen.queryByText(/^关联需求 /)).toBeNull();
   });
 });

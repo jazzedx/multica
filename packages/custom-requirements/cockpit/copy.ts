@@ -136,7 +136,7 @@ export const COCKPIT_COPY = {
   requirementChangePartPrd: "PRD 文档",
   requirementChangePartQuestions: "开放问题",
   requirementChangeConfirmEngineering: "前往研发工作台确认变更",
-  requirementChangeConfirmInDev: "请在下方蓝图与任务中确认变更",
+  requirementChangeConfirmInDev: "请在下方许愿台中确认变更",
 
   requirementActionsTitle: "工作台动作",
   actionGoDocs: "前往文档工作台分析",
