@@ -206,6 +206,31 @@ func testRelaySeed(t *testing.T, partial bool) {
 		t.Fatal("fast-forward did not reuse cache", logs.String())
 	}
 
+	clones := func() int { return strings.Count(logs.String(), "repo cache: cloning") }
+	// A branch merged and then deleted leaves nothing unreachable: keep the seed.
+	git("-C", remote, "checkout", "-b", "merged")
+	commit("merged")
+	git("-C", remote, "checkout", "dev")
+	update(ws, next())
+	git("-C", remote, "merge", "--ff-only", "merged")
+	git("-C", remote, "branch", "-D", "merged")
+	update(ws, next())
+	if clones() != 1 {
+		t.Fatal("merged and deleted branch discarded the seed", logs.String())
+	}
+
+	// A force-pushed branch whose old tip is gone must not be copied.
+	git("-C", remote, "checkout", "-b", "rewritten")
+	draft := commit("draft")
+	git("-C", remote, "checkout", "dev")
+	update(ws, next())
+	git("-C", remote, "branch", "-f", "rewritten", "dev")
+	rewritten := next()
+	update(ws, rewritten)
+	if clones() != 2 || strings.Contains(git("-C", cache.Lookup(ws, rewritten.URL), "cat-file", "--batch-all-objects", "--batch-check=%(objectname)"), draft) {
+		t.Fatal("rewritten branch history leaked into a reused seed", logs.String())
+	}
+
 	// A newly private branch may no longer be copied, even as an unreferenced object.
 	git("-C", remote, "branch", "-D", "temporary")
 	narrow := next()

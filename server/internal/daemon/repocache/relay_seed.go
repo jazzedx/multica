@@ -1,6 +1,7 @@
 package repocache
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -125,18 +126,34 @@ func seedRefs(ctx context.Context, seed string) (map[string]string, error) {
 	return refs, nil
 }
 
+// seedHistoryVisible reports whether every object the seed held before the
+// fetch is still reachable from a current head or tag, so a local clone of it
+// cannot expose history the caller may no longer read. A deleted or rewritten
+// branch whose old tip survives in another ref (merged, then deleted) keeps
+// the seed; one reachability walk covers every moved ref.
 func seedHistoryVisible(ctx context.Context, seed string, before, after map[string]string) bool {
-	for name, old := range before {
-		current := after[name]
-		if old == current {
+	var old strings.Builder
+	for name, oid := range before {
+		if after[name] == oid {
 			continue
 		}
-		if current == "" || !strings.HasPrefix(name, "refs/heads/") ||
-			runGitContext(ctx, "-C", seed, "merge-base", "--is-ancestor", old, current) != nil {
+		// An annotated tag object is not reached by a commit walk, so a
+		// moved or deleted tag still forces a fresh seed.
+		if !strings.HasPrefix(name, "refs/heads/") {
 			return false
 		}
+		old.WriteString(oid)
+		old.WriteByte('\n')
 	}
-	return true
+	if old.Len() == 0 {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(ctx, repoCacheGitTimeout)
+	defer cancel()
+	cmd := newGitCommandContext(ctx, "-C", seed, "rev-list", "--max-count=1", "--stdin", "--not", "--all")
+	cmd.Stdin = strings.NewReader(old.String())
+	out, err := processtree.Output(ctx, cmd, 5*time.Second)
+	return err == nil && len(bytes.TrimSpace(out)) == 0
 }
 
 // Fetch the files of just the requested branch tip once, not all history.
