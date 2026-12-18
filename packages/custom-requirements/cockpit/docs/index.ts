@@ -13,5 +13,7 @@ export * from "./studio-model";
 export { StageDocEditor } from "./stage-doc-editor";
 export { useProjectKnowledgeBase, docsKnowledgeBaseKeys } from "./use-knowledge-base";
 export { WorkshopZone, type WorkshopZoneProps } from "./workshop";
+export { ArchitectureBaselinePanel, type ArchitectureBaselinePanelProps } from "./architecture-baseline";
+export * from "./architecture-model";
 export * from "./workshop-model";
 export * from "./model";
