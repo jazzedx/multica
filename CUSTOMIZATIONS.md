@@ -1199,6 +1199,39 @@ Seams in upstream files:
 | `server/internal/handler/doc.go` | pre-check in `UpdateDoc` before the collab/transaction path for non-member content edits on knowledge docs, plus `403` mapping for the `commitDocWrite` guard error | **Medium.** In-body guard; upstream has no extension point. The one check only rejects when `knowledgebase.ConfirmedEntriesPreserved` fails, so non-knowledge docs are untouched. |
 | `server/internal/handler/doc_collab.go` | `ConfirmedEntriesPreserved` guard in `commitDocWrite`, preview guard in `EditDoc`'s collab path, and `errConfirmedKnowledgeEntry` (`403` mapping) | **Medium.** In-body guard; re-apply after upstream merges touching doc write/collab. Non-knowledge docs always pass. |
 
+### MULT-105 4A 架构基线生成与变更章节维护
+
+文档工作台「文档工坊」新增「4A 架构基线」视图（不新增 Zone/路由），用于生成与维护项目级
+`03 阶段文档` 下的 `4A 架构` 基线：固定四章（业务架构 / 应用架构 / 数据架构 / 技术架构），每章含
+`现状 / 约束 / 关键决策 / 待确认缺口`，正文事实引用知识条目 ID 或 `docId@revision`，缺失内容显式标注
+「待确认」，不编造系统/接口/数据。生成流程沿用「范围确认（受众、详略、纳入层级、关联需求、补充指令 +
+自动装配依据来源）→ 大纲确认 → 正文生成 → 审阅定稿」，元信息头兼容 `03 阶段文档` 与 G5 的
+`上游 revision` 检查（记录 `PRD docId@rev`、`UED docId@rev`、`契约 docId@rev`、`知识 docId@rev`、
+`来源 REQ`、来源知识条目与生成方式），状态由人从 AI 草稿推进到待审与已定稿，不套 G2–G5 门禁、
+不写 `pipeline:artifact`。增量维护：解析基线元信息头的 `上游 revision`，对比当前阶段文档（PRD/UED/
+契约）revision、知识文档 revision 与 `knowledge-changes`、新增关联需求以及需求 Issue 评论中的 G5
+架构影响标记（`analysis:impact`），列出新增/修改/删除项与受影响章节；生成修订时仅在受影响章节的托管
+`### 变更记录（AI 草稿）` 块（`<!-- 4a:change chapter=... -->`）插入/替换内容并更新头字段，保留人工
+编辑的章节正文，先展示行级 diff，人确认后基于最新 revision 写入新 revision，冲突时不覆盖人工修改。
+知识/OQ 回写：根据变更、未确认知识/OQ 与助手建议生成待确认回写建议，人工勾选确认后才通过现有
+知识文档更新写入 `02 业务知识`，保留原来源并标记新条目为 `待确认`，已确认知识冲突显式提示。
+助手复用项目级 `POST /api/workbench/assistant`（`stageId=docs.architecture`），服务端仅在自定义
+`workbench` 包内选择 4A 架构固定提示词，无新增表、存储或上游接缝。
+
+- 前端（均在现有定制包 `packages/custom-requirements/cockpit/docs/` 内）：新增
+  `architecture-model.ts`（上下文装配/大纲/本地草稿/元信息头与状态/四章解析/自检/助手消息/变更检测/
+  增量修订 diff/知识回写建议）、`architecture-baseline.tsx`（4A 架构基线视图与审阅更新面板）、
+  `architecture-model.test.ts`；修改 `workshop.tsx`（工坊内视图切换挂载）、`api.ts`
+  （`askArchitectureAssistant`）、`copy.ts`、`index.ts`、`docs-workbench.test.tsx`。
+- 服务端：修改 `server/internal/custom/workbench/workshop.go`、`workshop_test.go`（新增
+  `docs.architecture` 固定提示词选择），未触碰上游文件。
+- 新增单测：`cockpit/docs/architecture-model.test.ts`、`cockpit/docs/docs-workbench.test.tsx`
+  MULT-105 用例（生成/助手降级/增量修订与冲突/知识回写）、`server/internal/custom/workbench/workshop_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/workbench/workshop.go` | 新增 `ArchitectureStageID` 与固定 4A 架构系统提示词，并在 `projectSystemPromptForStage` 增加一个分支 | Low. Own custom package; other stage prompts unchanged. |
+
 ## server/internal/custom/runfast (CUST-16, run context observability and aggregated context read)
 
 MULT-117 adds two small, additive capabilities without touching prompt

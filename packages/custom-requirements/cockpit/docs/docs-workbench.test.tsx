@@ -2599,3 +2599,382 @@ describe("MULT-104 docs workshop", () => {
     expect(mocks.docs["doc-ws"]?.content).not.toContain("冲突修订内容");
   });
 });
+
+function existingArchitectureContent(): string {
+  return [
+    "- 项目：项目一",
+    "- 关联需求：REQ-0241",
+    "- 文档类型：4A 架构",
+    "- 状态/版本说明：AI 草稿 · v1",
+    "- 来源知识条目：BIZ-001、OQ-001",
+    "- 上游 revision：PRD doc-prd@2；UED doc-ued@1；知识 doc-biz@3、doc-oq@2；需求 REQ-0241",
+    "- 生成方式：AI 对话生成 · 4A 架构基线",
+    "- 文档状态：AI 草稿",
+    "",
+    "## 正文",
+    "",
+    "## 业务架构",
+    "人工确认的业务现状：店长发起补货。",
+    "### 现状",
+    "- 人工编辑的现状（来源：BIZ-001，待确认）",
+    "### 约束",
+    "- 人工编辑的约束",
+    "### 关键决策",
+    "- 人工确认：沿用现有审批链",
+    "### 待确认缺口",
+    "- 待确认：区域经理审批阈值",
+    "",
+    "## 应用架构",
+    "### 现状",
+    "- 人工确认的应用现状（依据：doc-prd@2）",
+    "### 约束",
+    "- 待确认",
+    "### 关键决策",
+    "- 待确认",
+    "### 待确认缺口",
+    "- 待确认",
+    "",
+    "## 数据架构",
+    "### 现状",
+    "- 人工确认的数据现状（依据：doc-prd@2）",
+    "### 约束",
+    "- 待确认",
+    "### 关键决策",
+    "- 待确认",
+    "### 待确认缺口",
+    "- 待确认",
+    "",
+    "## 技术架构",
+    "### 现状",
+    "- 人工确认的技术现状（依据：doc-ued@1）",
+    "### 约束",
+    "- 待确认",
+    "### 关键决策",
+    "- 待确认",
+    "### 待确认缺口",
+    "- 待确认",
+    "",
+  ].join("\n");
+}
+
+describe("MULT-105 4A architecture baseline", () => {
+  it("generates a four-chapter baseline through scope → outline → body → review → finalize", async () => {
+    const assistantBody = [
+      "## 业务架构",
+      "### 现状",
+      "- 门店补货由店长发起（来源：BIZ-001，待确认）",
+      "### 约束",
+      "- 补货需审批（来源：BIZ-001，待确认）",
+      "### 关键决策",
+      "- 待确认：审批链决策",
+      "### 待确认缺口",
+      "- 待确认：审批阈值（来源：OQ-001，待确认）",
+      "",
+      "## 应用架构",
+      "### 现状",
+      "- 依据 PRD 功能范围（依据：doc-prd@2）",
+      "### 约束",
+      "- 待确认",
+      "### 关键决策",
+      "- 待确认",
+      "### 待确认缺口",
+      "- 待确认",
+      "",
+      "## 数据架构",
+      "### 现状",
+      "- 依据 PRD 数据字段（依据：doc-prd@2）",
+      "### 约束",
+      "- 待确认",
+      "### 关键决策",
+      "- 待确认",
+      "### 待确认缺口",
+      "- 待确认",
+      "",
+      "## 技术架构",
+      "### 现状",
+      "- 依据 UED 交互约束（依据：doc-ued@1）",
+      "### 约束",
+      "- 待确认",
+      "### 关键决策",
+      "- 待确认",
+      "### 待确认缺口",
+      "- 待确认",
+    ].join("\n");
+    mocks.assistantReplies = [
+      { available: true, reply: "# 4A 大纲\n1. ## 业务架构\n2. ## 应用架构" },
+      { available: true, reply: assistantBody },
+    ];
+
+    const { container } = renderWorkbench();
+    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-panel="architecture"]')).toBeTruthy(),
+    );
+    fireEvent.click(
+      container.querySelector('[data-workshop-panel="architecture"]') as HTMLElement,
+    );
+    await screen.findByRole("heading", { name: "4A 架构基线" });
+    expect(
+      container.querySelector('[data-architecture-source="BIZ-001"]')?.getAttribute("data-pending"),
+    ).toBe("true");
+    expect(
+      container.querySelector('[data-architecture-source="doc-prd"]')?.textContent,
+    ).toContain("doc-prd@2");
+    fireEvent.click(screen.getByLabelText(/REQ-0241/));
+    fireEvent.click(screen.getByRole("button", { name: "确认范围，生成大纲" }));
+
+    const outline = (await screen.findByLabelText("基线大纲")) as HTMLTextAreaElement;
+    await waitFor(() => expect(outline.value).toContain("4A 大纲"));
+    const firstRequest = mocks.assistantRequests[0] as {
+      projectId: string;
+      stageId: string;
+      message: string;
+    };
+    expect(firstRequest.projectId).toBe("p1");
+    expect(firstRequest.stageId).toBe("docs.architecture");
+    expect(firstRequest.message).toContain("业务架构、应用架构、数据架构、技术架构");
+
+    fireEvent.click(screen.getByRole("button", { name: "确认大纲，生成正文" }));
+    const body = (await screen.findByLabelText("基线正文")) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toContain("门店补货由店长发起"));
+    fireEvent.change(screen.getByLabelText("文档标题"), {
+      target: { value: "4A 架构基线 - 项目一" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建基线文档" }));
+
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
+    const createdInput = mocks.createDoc.mock.calls[0]?.[0] as {
+      title: string;
+      content: string;
+      folderId: string;
+    };
+    expect(createdInput.title).toBe("4A 架构基线 - 项目一");
+    expect(createdInput.folderId).toBe("folder-stages");
+    expect(createdInput.content).toContain("- 文档类型：4A 架构");
+    expect(createdInput.content).toContain("- 状态/版本说明：AI 草稿 · v1");
+    expect(createdInput.content).toContain("- 来源知识条目：BIZ-001、OQ-001");
+    expect(createdInput.content).toContain("PRD doc-prd@2");
+    expect(createdInput.content).toContain("UED doc-ued@1");
+    expect(createdInput.content).toContain("- 生成方式：AI 对话生成 · 4A 架构基线");
+    expect(createdInput.content).toContain("- 文档状态：AI 草稿");
+    expect(createdInput.content).toContain("- 关联需求：REQ-0241");
+
+    const review = await screen.findByRole("region", { name: "基线审阅与定稿" });
+    await waitFor(() =>
+      expect(review.getAttribute("data-architecture-status")).toBe("AI 草稿"),
+    );
+    expect(review.querySelectorAll("[data-architecture-chapter]")).toHaveLength(4);
+    expect(review.querySelectorAll('[data-chapter-present="true"]')).toHaveLength(4);
+    expect(
+      review.querySelector('[data-architecture-check-kind="missing_chapters"]'),
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "提交待审" }));
+    await waitFor(() =>
+      expect(review.getAttribute("data-architecture-status")).toBe("待审"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "定稿" }));
+    await waitFor(() =>
+      expect(review.getAttribute("data-architecture-status")).toBe("已定稿"),
+    );
+    const saved = Object.values(mocks.docs).find((doc) => doc.title === "4A 架构基线 - 项目一");
+    expect(saved?.content).toContain("- 文档状态：已定稿");
+  });
+
+  it("falls back to the deterministic local baseline when the assistant is unavailable", async () => {
+    mocks.assistantReply = { available: false, reason: "服务端未配置模型，助手不可用" };
+    const { container } = renderWorkbench();
+    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-panel="architecture"]')).toBeTruthy(),
+    );
+    fireEvent.click(
+      container.querySelector('[data-workshop-panel="architecture"]') as HTMLElement,
+    );
+    await screen.findByRole("heading", { name: "4A 架构基线" });
+    fireEvent.click(screen.getByRole("button", { name: "确认范围，生成大纲" }));
+    const outline = (await screen.findByLabelText("基线大纲")) as HTMLTextAreaElement;
+    await waitFor(() =>
+      expect(screen.getAllByText(/助手不可用：服务端未配置模型，助手不可用/).length).toBeGreaterThan(0),
+    );
+    for (const chapter of ["业务架构", "应用架构", "数据架构", "技术架构"]) {
+      expect(outline.value).toContain(`## ${chapter}`);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "确认大纲，生成正文" }));
+    const body = (await screen.findByLabelText("基线正文")) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toContain("## 业务架构"));
+    expect(body.value).toContain("### 待确认缺口");
+    expect(body.value).toContain("待确认");
+    expect(body.value).toContain("（来源：BIZ-001，待确认）");
+    fireEvent.click(screen.getByRole("button", { name: "创建基线文档" }));
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
+    const created = mocks.createDoc.mock.calls[0]?.[0] as { content: string };
+    expect(created.content).toContain("- 文档类型：4A 架构");
+    expect(created.content).toContain("## 技术架构");
+    expect(created.content).toContain("### 关键决策");
+  });
+
+  it("detects upstream changes, previews a diff, applies without overwriting human edits, and confirms write-backs", async () => {
+    const raw = mocks.catalogRaw as {
+      stage_docs: {
+        doc_id: string;
+        doc_title: string;
+        revision: number;
+        category: string;
+        project: string;
+        related_requirements: string[];
+        version_note: string;
+        source_knowledge_ids: string[];
+      }[];
+      knowledge: { documents: { id: string; revision: number }[]; entries: unknown[] }[];
+    };
+    raw.stage_docs.find((doc) => doc.doc_id === "doc-prd")!.revision = 3;
+    raw.stage_docs.push({
+      doc_id: "doc-arch",
+      doc_title: "4A 架构基线 - 项目一",
+      revision: 1,
+      category: "4A 架构",
+      project: "项目一",
+      related_requirements: ["REQ-0241"],
+      version_note: "AI 草稿 · v1",
+      source_knowledge_ids: ["BIZ-001"],
+    });
+    const bizCategory = raw.knowledge.find((category) =>
+      category.documents.some((doc) => doc.id === "doc-biz"),
+    );
+    bizCategory!.documents.find((doc) => doc.id === "doc-biz")!.revision = 4;
+    mocks.changesEntries = {
+      "BIZ-001": {
+        change: "revised",
+        doc_id: "doc-biz",
+        revision: 4,
+        version_number: 4,
+        previous_version: 3,
+        changed_fields: ["content"],
+      },
+    };
+    mocks.docs["doc-arch"] = {
+      id: "doc-arch",
+      title: "4A 架构基线 - 项目一",
+      revision: 1,
+      content: existingArchitectureContent(),
+    };
+    mocks.timelineComments = [
+      {
+        type: "comment",
+        content:
+          "/note\n<!-- analysis:impact requirement=REQ-0241 changed=yes prd=doc-prd@3 ued=doc-ued@1 -->\n\n4A 架构影响分析：补货审批引入新接口\n- 应用架构：需更新\n- 依据：PRD REQ-001",
+        created_at: "2026-12-18T02:00:00Z",
+      },
+    ];
+    mocks.assistantReplies = [
+      {
+        available: true,
+        reply: "## 应用架构\n### 现状\n- AI 建议：补货审批接入新接口（依据：doc-prd@3）",
+      },
+    ];
+
+    const { container } = renderWorkbench();
+    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-panel="architecture"]')).toBeTruthy(),
+    );
+    fireEvent.click(
+      container.querySelector('[data-workshop-panel="architecture"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-architecture-doc-item="doc-arch"]')).toBeTruthy(),
+    );
+    fireEvent.click(
+      container.querySelector('[data-architecture-doc-item="doc-arch"]') as HTMLElement,
+    );
+    const review = await screen.findByRole("region", { name: "基线审阅与定稿" });
+    await waitFor(() =>
+      expect(review.querySelector("[data-architecture-change-summary]")?.textContent).toContain(
+        "检测到",
+      ),
+    );
+    expect(
+      review.querySelector('[data-architecture-change="doc-prd"]')?.getAttribute(
+        "data-change-operation",
+      ),
+    ).toBe("modify");
+    expect(review.querySelector('[data-architecture-change="REQ-0241"]')).toBeTruthy();
+    expect(
+      review.querySelector('[data-architecture-change="doc-prd"]')?.textContent,
+    ).toContain("doc-prd@3");
+
+    fireEvent.change(screen.getByLabelText("修订意见（可选）"), {
+      target: { value: "仅更新受影响章节" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "生成修订草稿" }));
+    const diff = await screen.findByRole("group", { name: "待应用修订差异" });
+    expect(
+      [...diff.querySelectorAll('[data-diff-kind="add"]')].some((node) =>
+        node.textContent?.includes("变更记录（AI 草稿）"),
+      ),
+    ).toBe(true);
+    expect(
+      review.querySelector("[data-architecture-affected-chapters]")?.textContent,
+    ).toContain("影响章节：");
+    const updateRequest = mocks.assistantRequests[mocks.assistantRequests.length - 1] as {
+      stageId: string;
+      message: string;
+    };
+    expect(updateRequest.stageId).toBe("docs.architecture");
+    expect(updateRequest.message).toContain("仅更新受影响章节");
+    expect(updateRequest.message).toContain("保留人工");
+
+    fireEvent.click(screen.getByRole("button", { name: "应用修订" }));
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    const applied = mocks.updateDoc.mock.calls[0]?.[0] as {
+      id: string;
+      baseRevision: number;
+      content: string;
+    };
+    expect(applied.id).toBe("doc-arch");
+    expect(applied.baseRevision).toBe(1);
+    expect(applied.content).toContain("人工确认的业务现状：店长发起补货。");
+    expect(applied.content).toContain("- 人工编辑的约束");
+    expect(applied.content).toContain("- 人工确认：沿用现有审批链");
+    expect(applied.content).toContain("### 变更记录（AI 草稿）");
+    expect(applied.content).toContain("修改：REQ-0241 PRD revision 2 → 3（依据：doc-prd@3");
+    expect(applied.content).toContain("AI 建议：补货审批接入新接口（依据：doc-prd@3）");
+    expect(applied.content).toContain("- 上游 revision：PRD doc-prd@3");
+    expect(screen.getByText("4A 架构基线已更新并生成新 revision。")).toBeTruthy();
+
+    // Conflicting human edit: the generated update is rejected and nothing is overwritten.
+    await waitFor(() =>
+      expect(review.querySelector("[data-architecture-change-summary]")?.textContent).toContain(
+        "检测到",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "生成修订草稿" }));
+    await screen.findByRole("group", { name: "待应用修订差异" });
+    const beforeConflict = mocks.docs["doc-arch"]?.content ?? "";
+    mocks.updateDoc.mockImplementationOnce(async () => {
+      throw new Error("revision conflict");
+    });
+    fireEvent.click(screen.getByRole("button", { name: "应用修订" }));
+    await waitFor(() => expect(screen.getByText(/未覆盖人工修改/)).toBeTruthy());
+    expect(mocks.docs["doc-arch"]?.content).toBe(beforeConflict);
+
+    // Knowledge write-back only after human confirmation; source retained.
+    const writebackBoxes = review.querySelectorAll(
+      "[data-architecture-writeback] [data-writeback-suggestion] input[type=checkbox]",
+    );
+    expect(writebackBoxes.length).toBeGreaterThan(0);
+    fireEvent.click(writebackBoxes[0] as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: /确认写回（1 条）/ }));
+    await waitFor(() =>
+      expect(screen.getByText(/已人工确认写回 1 条知识\/OQ 建议并保留来源/)).toBeTruthy(),
+    );
+    const writebackCall = mocks.updateDoc.mock.calls.find(
+      (call) => (call[0] as { id: string }).id !== "doc-arch",
+    )?.[0] as { id: string; content: string; message: string } | undefined;
+    expect(writebackCall).toBeTruthy();
+    expect(writebackCall!.message).toContain("4A 架构基线知识回写");
+    expect(writebackCall!.content).toContain("4A 架构基线");
+    expect(writebackCall!.content).toContain("- 状态：待确认");
+  });
+});

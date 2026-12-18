@@ -5,6 +5,7 @@ import {
   parseAnalysisAssistantReply,
   type AnalysisAssistantReply,
 } from "./analysis-model";
+import { ARCHITECTURE_STAGE_ID } from "./architecture-model";
 import {
   parseDocsCatalog,
   parseDocsKnowledgeChanges,
@@ -75,6 +76,22 @@ export async function askWorkshopAssistant(input: {
     body: JSON.stringify({
       projectId: input.projectId,
       stageId: WORKSHOP_STAGE_ID,
+      message: input.message.trim(),
+    }),
+  });
+  return parseAssistantReply(raw);
+}
+
+/** Asks the project-scoped 4A architecture assistant to draft/update a baseline. */
+export async function askArchitectureAssistant(input: {
+  projectId: string;
+  message: string;
+}): Promise<AssistantReply> {
+  const raw = await api.request("/api/workbench/assistant", {
+    method: "POST",
+    body: JSON.stringify({
+      projectId: input.projectId,
+      stageId: ARCHITECTURE_STAGE_ID,
       message: input.message.trim(),
     }),
   });

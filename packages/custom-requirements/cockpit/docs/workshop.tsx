@@ -12,6 +12,7 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import type { WorkbenchRequirement } from "../workbench-model";
 import { askWorkshopAssistant } from "./api";
+import { ArchitectureBaselinePanel } from "./architecture-baseline";
 import { DOCS_COPY } from "./copy";
 import type { DocsCatalog } from "./model";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
@@ -203,6 +204,7 @@ export function WorkshopZone({
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<"workshop" | "architecture">("workshop");
 
   const template = workshopTemplate(templateKey);
   const context = useMemo(
@@ -403,8 +405,55 @@ export function WorkshopZone({
     setTitle(workshopDocTitle(template, projectName));
   };
 
+  const viewSwitch = (
+    <div
+      role="group"
+      aria-label={DOCS_COPY.workshop.title}
+      className="flex flex-wrap items-center gap-2"
+    >
+      <Button
+        type="button"
+        size="sm"
+        variant={panel === "workshop" ? "default" : "outline"}
+        aria-pressed={panel === "workshop"}
+        data-workshop-panel="workshop"
+        onClick={() => setPanel("workshop")}
+      >
+        {DOCS_COPY.workshop.title}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant={panel === "architecture" ? "default" : "outline"}
+        aria-pressed={panel === "architecture"}
+        data-workshop-panel="architecture"
+        onClick={() => setPanel("architecture")}
+      >
+        {DOCS_COPY.architecture.tabLabel}
+      </Button>
+    </div>
+  );
+
+  if (panel === "architecture") {
+    return (
+      <div data-workshop className="grid min-h-0 gap-4">
+        {viewSwitch}
+        <ArchitectureBaselinePanel
+          wsId={wsId}
+          project={project}
+          catalog={catalog}
+          requirements={requirements}
+          onRefreshCatalog={onRefreshCatalog}
+          onChanged={onChanged}
+          onOpenStageDoc={onOpenStageDoc}
+        />
+      </div>
+    );
+  }
+
   return (
     <div data-workshop className="grid min-h-0 gap-4">
+      {viewSwitch}
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="font-heading text-title-sm font-semibold">{DOCS_COPY.workshop.title}</h2>
