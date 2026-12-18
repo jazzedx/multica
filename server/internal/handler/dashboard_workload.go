@@ -165,6 +165,16 @@ type DashboardWorkloadTotals struct {
 	PriorityScoreCompleted int64 `json:"priority_score_completed"`
 }
 
+// WorkloadProjectTrend is one project's remaining open-task series over the
+// window, oldest day first. It is the project-level counterpart of Daily's
+// workspace remaining count, so the board can plot the total and each project
+// on the same dates.
+type WorkloadProjectTrend struct {
+	ProjectID      *string                       `json:"project_id"`
+	Name           string                        `json:"name"`
+	RemainingTrend []DashboardWorkloadTrendPoint `json:"remaining_trend"`
+}
+
 type DashboardWorkloadResponse struct {
 	From         string                    `json:"from"`
 	To           string                    `json:"to"`
@@ -188,6 +198,10 @@ type DashboardWorkloadResponse struct {
 	// Daily is the workspace's day-by-day series across the window, oldest
 	// first. A failed read leaves it empty rather than failing the board.
 	Daily []DashboardWorkloadDailyPoint `json:"daily"`
+	// ProjectTrends carries each visible project's remaining open tasks per
+	// day, matching Daily's dates. The total series is Daily.Remaining; this
+	// list breaks it down by project.
+	ProjectTrends []WorkloadProjectTrend `json:"project_trends"`
 }
 
 // parseWorkloadWindow resolves the window this request asks for. An explicit
@@ -278,7 +292,7 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := DashboardWorkloadResponse{From: since.UTC().Format(time.RFC3339Nano), To: until.UTC().Format(time.RFC3339Nano),
 		GeneratedAt: generatedAt.Format(time.RFC3339Nano), Days: days,
-		People: []DashboardWorkloadPerson{}, Projects: []WorkloadProjectCost{}}
+		People: []DashboardWorkloadPerson{}, Projects: []WorkloadProjectCost{}, ProjectTrends: []WorkloadProjectTrend{}}
 	for _, row := range rows {
 		resp.add(row)
 	}
@@ -829,6 +843,56 @@ LEFT JOIN remaining rm ON rm.day = d.day
 ORDER BY d.day
 `
 
+// workloadProjectTrendSQL counts each project's remaining open tasks at the
+// close of every day in the window. It uses the same open-task definition as
+// workloadDailySQL's remaining count, so summing the project series reproduces
+// the total. Tasks outside every project fall into the NULL project bucket.
+//
+// $1 workspace, $2 window start, $3 window end, $4 viewer zone,
+// $5 project filter, $6 hidden project ids.
+const workloadProjectTrendSQL = `
+WITH win AS (
+    SELECT $2::timestamptz AS since, $3::timestamptz AS until,
+           '00000000-0000-0000-0000-000000000000'::uuid AS missing
+), visible AS MATERIALIZED (
+    SELECT i.id, i.status, i.created_at, i.updated_at, i.project_id
+    FROM issue i CROSS JOIN win
+    WHERE i.workspace_id = $1::uuid
+      AND ($5::uuid IS NULL OR i.project_id = $5::uuid)
+      AND ($6::uuid[] IS NULL OR
+           NOT (COALESCE(i.project_id, win.missing) = ANY($6::uuid[])))
+), st AS (
+    SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
+), cat AS (
+    SELECT v.id, v.project_id, v.created_at, v.updated_at,
+           COALESCE(s.category,
+               CASE v.status
+                   WHEN 'done' THEN 'done'
+                   WHEN 'cancelled' THEN 'closed'
+                   WHEN 'in_progress' THEN 'started'
+                   WHEN 'in_review' THEN 'started'
+                   WHEN 'blocked' THEN 'started'
+                   ELSE 'unstarted'
+               END) AS category
+    FROM visible v LEFT JOIN st s ON s.key = v.status
+), days AS (
+    SELECT day::date AS day
+    FROM generate_series(
+        (($2::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
+        (($3::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
+        interval '1 day'
+    ) AS day
+)
+SELECT c.project_id::text, d.day, count(*)::bigint
+FROM days d
+CROSS JOIN cat c
+WHERE c.created_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
+  AND NOT (c.category IN ('done', 'closed')
+           AND c.updated_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text))
+GROUP BY 1, 2
+ORDER BY 1, 2
+`
+
 // attachWorkloadInsights adds the priority-weighted scores and the daily
 // series. Both are best effort: a failed read leaves zeros or an empty series
 // instead of failing the roster that already answered.
@@ -893,4 +957,94 @@ func (h *Handler) attachWorkloadInsights(
 	if err := dayRows.Err(); err != nil {
 		slog.Warn("workload daily series read failed", "error", err)
 	}
+	h.attachWorkloadProjectTrends(r, resp, member, since, until, tz, project, hidden)
+}
+
+// attachWorkloadProjectTrends fills each project's remaining-open-task series,
+// zero-filled across the window. A failed read leaves the list empty rather
+// than failing the board.
+func (h *Handler) attachWorkloadProjectTrends(
+	r *http.Request,
+	resp *DashboardWorkloadResponse,
+	member db.Member,
+	since, until time.Time,
+	tz string,
+	project pgtype.UUID,
+	hidden projectaccess.Hidden,
+) {
+	resp.ProjectTrends = []WorkloadProjectTrend{}
+	days := workloadTrendDays(since, until, tz)
+	if len(days) == 0 {
+		return
+	}
+	rows, err := h.DB.Query(r.Context(), workloadProjectTrendSQL,
+		member.WorkspaceID, since, until, tz, project, hidden.Param())
+	if err != nil {
+		slog.Warn("workload project trend unavailable", "workspace_id", member.WorkspaceID, "error", err)
+		return
+	}
+	defer rows.Close()
+
+	type projectBucket struct {
+		id    string
+		byDay map[string]int64
+	}
+	buckets := map[string]*projectBucket{}
+	order := []string{}
+	for rows.Next() {
+		var projectID *string
+		var day time.Time
+		var remaining int64
+		if err := rows.Scan(&projectID, &day, &remaining); err != nil {
+			slog.Warn("workload project trend scan failed", "error", err)
+			break
+		}
+		key := ""
+		if projectID != nil {
+			key = *projectID
+		}
+		bucket := buckets[key]
+		if bucket == nil {
+			bucket = &projectBucket{id: key, byDay: map[string]int64{}}
+			buckets[key] = bucket
+			order = append(order, key)
+		}
+		bucket.byDay[day.Format(time.DateOnly)] = remaining
+	}
+	if err := rows.Err(); err != nil {
+		slog.Warn("workload project trend read failed", "error", err)
+		return
+	}
+	if len(order) == 0 {
+		return
+	}
+	// Project titles come from the visible project rows; the no-project bucket
+	// has no row and reaches the client with an empty name, which the board
+	// labels with its own "no project" wording.
+	names := map[string]string{}
+	projectRows, err := h.Queries.ListProjects(r.Context(), db.ListProjectsParams{
+		WorkspaceID: member.WorkspaceID, IncludeArchived: true,
+	})
+	if err == nil {
+		for _, p := range projectRows {
+			names[uuidToString(p.ID)] = p.Title
+		}
+	} else {
+		slog.Warn("workload project trend names unavailable", "workspace_id", member.WorkspaceID, "error", err)
+	}
+	out := make([]WorkloadProjectTrend, 0, len(order))
+	for _, key := range order {
+		bucket := buckets[key]
+		series := make([]DashboardWorkloadTrendPoint, 0, len(days))
+		for _, day := range days {
+			series = append(series, DashboardWorkloadTrendPoint{Date: day, Remaining: bucket.byDay[day]})
+		}
+		entry := WorkloadProjectTrend{Name: names[key], RemainingTrend: series}
+		if key != "" {
+			id := key
+			entry.ProjectID = &id
+		}
+		out = append(out, entry)
+	}
+	resp.ProjectTrends = out
 }

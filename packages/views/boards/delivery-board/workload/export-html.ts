@@ -10,7 +10,22 @@
 
 export const EXPORT_IGNORE_ATTRIBUTE = "data-export-ignore";
 
-/** Every CSS rule the document can read, in cascade order. */
+/** True when a CSS value points at something the export file cannot reach. */
+function hasExternalUrl(css: string): boolean {
+  for (const match of css.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)) {
+    const value = (match[2] ?? "").trim();
+    if (value && !value.startsWith("data:") && !value.startsWith("#")) return true;
+  }
+  return false;
+}
+
+/**
+ * Every CSS rule the document can read, in cascade order.
+ *
+ * Font faces and any other rule referencing a relative or absolute asset are
+ * dropped: a downloaded file opened from disk has no app server behind it, so
+ * those references would only fail with file-not-found errors in the console.
+ */
 export function collectDocumentStyles(doc: Document): string {
   const parts: string[] = [];
   for (const sheet of Array.from(doc.styleSheets ?? [])) {
@@ -24,7 +39,10 @@ export function collectDocumentStyles(doc: Document): string {
     }
     if (!rules) continue;
     for (const rule of Array.from(rules)) {
-      parts.push(rule.cssText);
+      const text = rule.cssText;
+      if (/^@font-face\b/i.test(text.trim())) continue;
+      if (hasExternalUrl(text)) continue;
+      parts.push(text);
     }
   }
   return parts.join("\n");
@@ -95,6 +113,17 @@ function escapeText(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+/** App-shell classes that lock a document to the viewport and stop scrolling. */
+const LOCKED_ROOT_CLASSES = new Set([
+  "h-full",
+  "h-screen",
+  "overflow-hidden",
+  "overflow-x-hidden",
+  "overflow-y-hidden",
+  "overflow-clip",
+  "fixed",
+]);
+
 function attributeRecord(element: Element | null): Record<string, string> {
   const out: Record<string, string> = {};
   if (!element) return out;
@@ -103,6 +132,15 @@ function attributeRecord(element: Element | null): Record<string, string> {
     out[attr.name] = attr.value;
   }
   return out;
+}
+
+/** Drops app-shell classes from <html>/<body> so the exported page can scroll. */
+function unlockedRootAttributes(attributes: Record<string, string> | undefined) {
+  if (!attributes?.class) return attributes;
+  const classNames = attributes.class
+    .split(/\s+/)
+    .filter((token) => token && !LOCKED_ROOT_CLASSES.has(token));
+  return { ...attributes, class: classNames.join(" ") };
 }
 
 function serializeAttributes(attributes: Record<string, string> | undefined): string {
@@ -114,7 +152,7 @@ function serializeAttributes(attributes: Record<string, string> | undefined): st
 }
 
 const PAGE_CSS = [
-  "html, body { margin: 0; }",
+  "html, body { margin: 0; height: auto !important; min-height: 100%; overflow: auto !important; }",
   "body { padding: 24px; background: var(--background, #fff); color: var(--foreground, #111); }",
   "@media print { body { padding: 0; } }",
 ].join("\n");
@@ -154,8 +192,8 @@ export function buildElementExportHtml(root: HTMLElement, title: string): string
     title,
     css: collectDocumentStyles(doc),
     bodyHtml: clone.outerHTML,
-    htmlAttributes: attributeRecord(doc?.documentElement ?? null),
-    bodyAttributes: attributeRecord(doc?.body ?? null),
+    htmlAttributes: unlockedRootAttributes(attributeRecord(doc?.documentElement ?? null)),
+    bodyAttributes: unlockedRootAttributes(attributeRecord(doc?.body ?? null)),
   });
 }
 

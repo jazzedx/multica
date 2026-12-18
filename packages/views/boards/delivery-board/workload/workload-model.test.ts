@@ -2,7 +2,9 @@
 import { describe, expect, it } from "vitest";
 import type { DashboardWorkloadPerson } from "@multica/core/types";
 import {
+  TREND_TOTAL_ID,
   activeWorkloadRows,
+  workloadTrendChart,
   costUsdOf,
   reportWeek,
   reportMonth,
@@ -247,6 +249,76 @@ describe("report ranges", () => {
     expect(reportRange("2024-02-28", "2024-02-29", "Asia/Shanghai", "2024-02-28")).toBeNull();
     expect(reportRange("2024-01-01", "2024-12-31", "UTC")).toBeNull();
     expect(reportRange("2024-01-01", "2024-12-30", "UTC")).not.toBeNull();
+  });
+});
+
+describe("workloadTrendChart", () => {
+  it("plots the total remaining line and the projects with open work", () => {
+    const chart = workloadTrendChart(
+      {
+        total: [
+          { date: "2026-12-17", remaining: 5 },
+          { date: "2026-12-18", remaining: 3 },
+        ],
+        projects: [
+          {
+            project_id: "p1",
+            name: "Alpha",
+            remaining_trend: [
+              { date: "2026-12-17", remaining: 3 },
+              { date: "2026-12-18", remaining: 2 },
+            ],
+          },
+          {
+            project_id: "p2",
+            name: "Beta",
+            remaining_trend: [
+              { date: "2026-12-17", remaining: 2 },
+              { date: "2026-12-18", remaining: 1 },
+            ],
+          },
+          {
+            project_id: "p3",
+            name: "Done",
+            remaining_trend: [
+              { date: "2026-12-17", remaining: 0 },
+              { date: "2026-12-18", remaining: 0 },
+            ],
+          },
+        ],
+      },
+      { total: "Total", noProject: "No project" },
+    );
+    expect(chart.series.map((series) => series.id)).toEqual([TREND_TOTAL_ID, "p1", "p2"]);
+    expect(chart.series[0]?.name).toBe("Total");
+    expect(chart.data).toEqual([
+      { date: "2026-12-17", [TREND_TOTAL_ID]: 5, p1: 3, p2: 2 },
+      { date: "2026-12-18", [TREND_TOTAL_ID]: 3, p1: 2, p2: 1 },
+    ]);
+    expect(chart.candidates).toBe(2);
+    expect(chart.peak).toBe(5);
+  });
+
+  it("labels the no-project bucket and returns an empty chart with no open work", () => {
+    const chart = workloadTrendChart(
+      {
+        total: [{ date: "2026-12-18", remaining: 2 }],
+        projects: [{
+          project_id: null,
+          name: "",
+          remaining_trend: [{ date: "2026-12-18", remaining: 2 }],
+        }],
+      },
+      { total: "Total", noProject: "No project" },
+    );
+    expect(chart.series.at(-1)?.name).toBe("No project");
+
+    const empty = workloadTrendChart(
+      { total: [{ date: "2026-12-18", remaining: 0 }], projects: [] },
+      { total: "Total", noProject: "No project" },
+    );
+    expect(empty.series).toEqual([]);
+    expect(empty.data).toEqual([]);
   });
 });
 

@@ -142,6 +142,7 @@ export type {
   DashboardWorkloadDailyPoint,
   DashboardWorkloadIssue,
   DashboardWorkloadProject,
+  DashboardWorkloadProjectTrend,
   DashboardWorkloadMeasures,
   DashboardWorkloadPerson,
   DashboardWorkloadTotals,

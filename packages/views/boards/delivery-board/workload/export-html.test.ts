@@ -19,6 +19,18 @@ describe("collectDocumentStyles", () => {
     const doc = { styleSheets: [readable, blocked] } as unknown as Document;
     expect(collectDocumentStyles(doc)).toBe(".a { color: red; }\n.b { color: blue; }");
   });
+
+  it("drops font faces and rules that would fetch missing files", () => {
+    const readable = {
+      cssRules: [
+        { cssText: '@font-face { font-family: Inter; src: url("../media/inter.woff2") format("woff2"); }' },
+        { cssText: '.hero { background-image: url("/images/frost/noise.webp"); }' },
+        { cssText: '.keep { color: red; }' },
+      ],
+    };
+    const doc = { styleSheets: [readable] } as unknown as Document;
+    expect(collectDocumentStyles(doc)).toBe(".keep { color: red; }");
+  });
 });
 
 describe("cloneForExport", () => {
@@ -83,6 +95,19 @@ describe("buildStandaloneHtml / buildElementExportHtml", () => {
     expect(html).toContain('data-x="a&quot;b"');
     expect(html).toContain('class="dark"');
     expect(html).not.toContain("onclick");
+  });
+
+  it("unlocks scrolling on the exported html and body", () => {
+    const root = document.createElement("div");
+    root.innerHTML = "<p>x</p>";
+    document.documentElement.className = "font-sans h-full theme-light";
+    document.body.className = "h-full overflow-hidden";
+    const html = buildElementExportHtml(root, "t");
+    expect(html).not.toContain('class="h-full"');
+    expect(html).not.toContain("overflow-hidden");
+    expect(html).toContain("overflow: auto !important");
+    document.documentElement.className = "";
+    document.body.className = "";
   });
 });
 

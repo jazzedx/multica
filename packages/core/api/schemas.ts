@@ -2501,6 +2501,12 @@ const DashboardWorkloadProjectSchema = z.object({
   name: z.string().default(""),
 }).loose();
 
+const DashboardWorkloadProjectTrendSchema = z.object({
+  project_id: z.string().nullable().catch(null),
+  name: z.string().default(""),
+  remaining_trend: z.array(DashboardWorkloadTrendPointSchema).default([]),
+}).loose();
+
 export const DashboardWorkloadSchema = z.object({
   from: z.string().default(""),
   to: z.string().default(""),
@@ -2512,6 +2518,7 @@ export const DashboardWorkloadSchema = z.object({
   totals: z.object({ ...workloadMeasures, ...workloadCodeVolume, ...workloadPriorityScores, members: z.number().default(0) }).loose().optional().catch(undefined),
   code_status: z.enum(["ok", "partial", "unavailable", "none"]).optional().catch(undefined),
   daily: z.array(DashboardWorkloadDailyPointSchema).default([]),
+  project_trends: z.array(DashboardWorkloadProjectTrendSchema).optional().catch(undefined),
 }).loose();
 
 const DeliveryRiskKindSchema = z.enum(["blocked", "overdue", "due_soon"]);
