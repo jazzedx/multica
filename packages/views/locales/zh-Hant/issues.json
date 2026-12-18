@@ -1901,6 +1901,7 @@
       "from_template": "從模板建立"
     },
     "editor": {
+      "reuse_description_secret": "This agent's description contains credentials. Remove them on the agent page before reusing this workflow.",
       "strict_label": "智慧體只能按以上去向改狀態",
       "strict_hint": "這一步的執行改成其他狀態會被拒絕，成員不受限。",
       "max_returns_label": "最多退回",

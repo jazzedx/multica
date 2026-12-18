@@ -24,10 +24,20 @@ import { useStatusLabel } from "../issues/utils/status-label";
 import { useStepHandlerLabel } from "./step-handler";
 
 // Surface project-specific addresses/paths for review. Server-side validation
-// independently rejects common embedded secrets, even for non-browser callers.
+// independently rejects common embedded secrets, even for non-browser callers;
+// mask at least what its reuseSecret pattern rejects (any URL scheme with
+// userinfo, private key blocks, key=value secrets, bearer and GitLab tokens).
 const targetHint = /https?:\/\/|git@|\/(?:root|home|data|opt|srv)\/|[a-z]:\\|(?:\d{1,3}\.){3}\d{1,3}/i;
 function preview(text: string) {
-  return text.replace(/(?:https?:\/\/[^/\s]+@|-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)|(?:password|api[_-]?key|token|secret)\s*[:=]\s*["']?[a-z0-9_./+-]{6,}|bearer\s+[a-z0-9_.-]{6,}|glpat-[a-z0-9_-]{8,})/gi, "****");
+  return text.replace(/(?:[a-z][a-z0-9+.-]*:\/\/[^/\s]+@|-----BEGIN [^\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\n]*PRIVATE KEY-----|$)|(?:password|api[_-]?key|token|secret)\s*[:=]\s*["']?[a-z0-9_./+-]{6,}|bearer\s+[a-z0-9_.-]{6,}|glpat-[a-z0-9_-]{8,})/gi, "****");
+}
+
+function maskedEdits(originals: readonly (readonly [string, string])[], edits: Record<string, string>) {
+  const out: Record<string, string> = {};
+  for (const [key, text] of originals) {
+    if (text && preview(text) !== text) out[key] = preview(text);
+  }
+  return { ...out, ...edits };
 }
 
 type Props = { workflow: IssueWorkflow; disabled: boolean; onCreated: (id: string) => void };
@@ -141,10 +151,15 @@ function ReuseDialog({ workflow, onClose, onCreated }: Omit<Props, "disabled"> &
             </details>
           ))}
           {sources.map((a) => a && (
-            <details key={a.id} open={targetHint.test(a.instructions) || undefined}>
+            <details key={a.id} open={targetHint.test(a.instructions) || preview(a.description ?? "") !== (a.description ?? "") || undefined}>
               <summary className="cursor-pointer font-medium">{a.name} → {title} · {a.name}</summary>
               <Textarea aria-label={a.name} value={instructions[a.id] ?? preview(a.instructions ?? "")}
                 onChange={(e) => { setInstructions({ ...instructions, [a.id]: e.target.value }); setReviewed(false); }} />
+              {preview(a.description ?? "") !== (a.description ?? "") && (
+                <p role="alert" className="text-caption text-destructive">
+                  {t(($) => $.workflows.editor.reuse_description_secret)}
+                </p>
+              )}
             </details>
           ))}
           {unavailable && <p role="alert">{t(($) => $.workflows.editor.reuse_missing)}</p>}
@@ -163,7 +178,11 @@ function ReuseDialog({ workflow, onClose, onCreated }: Omit<Props, "disabled"> &
             mutation.mutate({
               request_id: requestId, updated_at: workflow.updated_at, title, repository, ref,
               runtime_id: runtime, model, server_id: server, service, reviewed,
-              step_instructions: steps, agent_instructions: instructions,
+              // Masked text the user left as shown still differs from the
+              // stored text, so send it; otherwise the server checks the
+              // unmasked original and rejects a credential nobody can see.
+              step_instructions: maskedEdits(workflow.steps.map((s) => [s.status_key, s.instructions]), steps),
+              agent_instructions: maskedEdits(sources.flatMap((a) => a ? [[a.id, a.instructions ?? ""] as const] : []), instructions),
             }, { onSuccess: (result) => {
               toast.success(t(($) => $.workflows.editor.reuse_done, { name: title }));
               onClose();

@@ -432,9 +432,11 @@ func (h *Handler) reuseWorkflowSources(w http.ResponseWriter, r *http.Request, q
 		if text, changed := in.AgentInstructions[key]; changed {
 			a.Instructions = text
 		}
-		if !safeReuseText(a.Instructions) || !safeReuseText(a.Description) || !safeReuseText(a.Name) {
-			writeError(w, 400, "remove credentials from agent at step "+s.StatusKey)
-			return nil, nil, false
+		for _, field := range []struct{ name, text string }{{"instructions", a.Instructions}, {"description", a.Description}, {"name", a.Name}} {
+			if !safeReuseText(field.text) {
+				writeError(w, 400, "remove credentials from the agent "+field.name+" at step "+s.StatusKey)
+				return nil, nil, false
+			}
 		}
 		sources[key] = a
 	}

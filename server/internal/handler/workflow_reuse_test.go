@@ -147,6 +147,13 @@ func TestWorkflowReuseText(t *testing.T) {
 	if safeReuseText("https://user:secret@example.org") || !safeReuseText("review {{status:done}}") {
 		t.Fatal("text filter")
 	}
+	// The reuse dialog masks the same shapes before it sends unedited text
+	// (workflow-reuse.tsx preview); keep both sides rejecting these.
+	for _, secret := range []string{"ssh://git@example.org/app", "token: abcdef123", "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----"} {
+		if safeReuseText(secret) {
+			t.Fatalf("accepted %q", secret)
+		}
+	}
 	if strings.Contains(remapAgentRefs("mention://agent/source", map[string]string{"source": "target"}), "source") {
 		t.Fatal("stale agent link")
 	}

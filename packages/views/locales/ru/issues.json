@@ -2116,6 +2116,7 @@
       "usage_default_many": "{{count}} проектов и задачи без проекта"
     },
     "editor": {
+      "reuse_description_secret": "This agent's description contains credentials. Remove them on the agent page before reusing this workflow.",
       "strict_label": "Runs can only make these moves",
       "strict_hint": "Any other status change from this step's run is refused. People are not limited.",
       "max_returns_label": "Send back at most",

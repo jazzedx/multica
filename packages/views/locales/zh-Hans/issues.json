@@ -1901,6 +1901,7 @@
       "from_template": "从模板创建"
     },
     "editor": {
+      "reuse_description_secret": "该智能体的描述包含凭据，请先在智能体页面删除，再复用此工作流。",
       "strict_label": "智能体只能按以上去向改状态",
       "strict_hint": "这一步的运行改成其他状态会被拒绝，成员不受限。",
       "max_returns_label": "最多打回",

@@ -73,3 +73,41 @@ it("requires fresh bindings, previews one copy per agent and retries with the sa
     agent_instructions: { agent: "Use target" }, ref: "main",
   });
 });
+
+it("sends masked instructions the user left unedited and flags a description with credentials", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  qc.setQueryData(agentListOptions("ws").queryKey, [
+    { id: "agent", name: "Builder", instructions: "Clone ssh://git@example.org/app", description: "token: abcdef123" },
+  ] as never);
+  qc.setQueryData(runtimeListOptions("ws").queryKey, [
+    { id: "rt", name: "Destination", provider: "codex", status: "online", owner_id: "owner" },
+  ] as never);
+  const send = vi.mocked(api.request).mockReset().mockResolvedValue({ project_id: "p", workflow_id: "copy", agents: { agent: "new" } });
+  const workflow: IssueWorkflow = {
+    id: "src", workspace_id: "ws", name: "Source", description: "", owner_id: "owner",
+    project_ids: [], is_default: false, created_at: "", updated_at: "revision",
+    steps: [
+      { status_key: "todo", handler: { type: "agent", id: "agent" }, instructions: "Use token: abcdef123 here" },
+      { status_key: "done", handler: { type: "agent", id: "agent" }, instructions: "Plain" },
+    ],
+  };
+  renderWithI18n(
+    <QueryClientProvider client={qc}>
+      <WorkflowReuse workflow={workflow} disabled={false} onCreated={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Reuse in new project" }));
+  expect(screen.getByRole("alert").textContent).toMatch(/description contains credentials/);
+  const change = (name: RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  change(/Project and workflow name/, "Target");
+  change(/Connected repository/, "https://git.example/org/target.git");
+  change(/Branch or tag/, "main");
+  change(/Runtime/, "rt");
+  change(/Deployment server/, "none");
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Reuse in new project" }));
+  await waitFor(() => expect(send.mock.calls.some(([url]) => url.endsWith("/src/reuse"))).toBe(true));
+  const body = JSON.parse(String(send.mock.calls.find(([url]) => url.endsWith("/src/reuse"))![1]?.body));
+  expect(body.step_instructions).toEqual({ todo: "Use **** here" });
+  expect(body.agent_instructions).toEqual({ agent: "Clone ****example.org/app" });
+});
