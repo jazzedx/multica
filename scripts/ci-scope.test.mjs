@@ -479,5 +479,7 @@ test("web checks work with mobile excluded and mobile checks follow workspace me
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout.trim(), `mobile=${enabled}`);
   }
+  assert.match(mobile, /if: steps.workspace.outputs.mobile == 'true'\n        uses: actions\/setup-node@/);
+  assert.match(mobile, /if: steps.workspace.outputs.mobile == 'true'\n        run: pnpm install/);
   assert.match(mobile, /if: steps.workspace.outputs.mobile == 'true'\n        run: pnpm exec turbo .*--filter=@multica\/mobile/);
 });

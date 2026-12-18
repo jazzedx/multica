@@ -60,12 +60,6 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: pnpm
-
       # Mobile sources can be present without being part of the pnpm workspace.
       - name: Check mobile workspace membership
         id: workspace
@@ -74,8 +68,18 @@ jobs:
           pnpm list -r --depth=-1 --json | node -e '
             const projects = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
             const mobile = projects.some(project => project.name === "@multica/mobile");
+            if (!mobile) console.error("Mobile is outside this workspace. Skipping mobile checks.");
             console.log("mobile=" + mobile);
           ' >> "$GITHUB_OUTPUT"
+
+      # setup-node also saves the pnpm store during cleanup. No install means
+      # no store to save on a fresh runner.
+      - name: Setup Node.js
+        if: steps.workspace.outputs.mobile == 'true'
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
 
       - name: Install dependencies
         if: steps.workspace.outputs.mobile == 'true'
