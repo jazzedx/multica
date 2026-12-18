@@ -186,13 +186,15 @@ var feedbackTransitionCmd = &cobra.Command{
 	Use:   "transition <ref>",
 	Short: "Apply a status transition to a feedback item",
 	Long: "Apply a transition to an experience feedback item. --action is required.\n\n" +
-		"Optional: --to-status, --note, --handler-type member|agent with --handler-id, and --issue to link an " +
-		"issue. Read the item's available transitions first with `multica feedback get <ref> --output json` " +
+		"Optional: --to-status, --note, --handler-type member|agent with --handler-id, and --issue to link the " +
+		"primary issue (link_issue) or add or remove an additional one (add_issue, remove_issue). Read the item's available transitions first with `multica feedback get <ref> --output json` " +
 		"(transitions[{to_status,action}]); the printed result lists what is available afterwards.",
 	Example: `  $ multica feedback transition VERT-FEAT-12 --action accept --to-status accepted --note "开始处理"
   $ multica feedback transition VERT-FEAT-12 --action set_handler --handler-type agent --handler-id <agent-id>
   $ multica feedback transition VERT-FEAT-12 --action link_issue --issue ABC-123
-  $ multica feedback transition VERT-FEAT-12 --action link_issue --issue ""`,
+  $ multica feedback transition VERT-FEAT-12 --action link_issue --issue ""
+  $ multica feedback transition VERT-FEAT-12 --action add_issue --issue ABC-124
+  $ multica feedback transition VERT-FEAT-12 --action remove_issue --issue ABC-124`,
 	Args: exactArgs(1),
 	RunE: runFeedbackTransition,
 }
@@ -241,7 +243,7 @@ func init() {
 	feedbackTransitionCmd.Flags().String("note", "", "Note recorded with the transition")
 	feedbackTransitionCmd.Flags().String("handler-type", "", "Handler type: member or agent (with --handler-id)")
 	feedbackTransitionCmd.Flags().String("handler-id", "", "Handler id (user id or agent id, with --handler-type)")
-	feedbackTransitionCmd.Flags().String("issue", "", "Issue ID or identifier for link_issue (pass an empty string to unlink)")
+	feedbackTransitionCmd.Flags().String("issue", "", "Issue ID or identifier for link_issue, add_issue or remove_issue (link_issue: an empty string unlinks)")
 	feedbackTransitionCmd.Flags().String("output", "table", "Output format: table or json")
 
 	// Filters shared by list and search.
@@ -1123,13 +1125,24 @@ func runFeedbackTransition(cmd *cobra.Command, args []string) error {
 		payload["handler_type"] = handlerType
 		payload["handler_id"] = handlerID
 	}
-	if action == "link_issue" && !cmd.Flags().Changed("issue") {
-		return fmt.Errorf("--issue is required for link_issue (pass an empty string to unlink)")
+	switch action {
+	case "link_issue":
+		if !cmd.Flags().Changed("issue") {
+			return fmt.Errorf("--issue is required for link_issue (pass an empty string to unlink)")
+		}
+	case "add_issue", "remove_issue":
+		// Additional links name one issue each; only link_issue can unlink.
+		if v, _ := cmd.Flags().GetString("issue"); strings.TrimSpace(v) == "" {
+			return fmt.Errorf("--issue with an issue ID or identifier is required for %s", action)
+		}
 	}
 	if cmd.Flags().Changed("issue") {
 		v, _ := cmd.Flags().GetString("issue")
-		if action != "link_issue" || (v != "" && strings.TrimSpace(v) == "") {
-			return fmt.Errorf("use --action link_issue and --issue with an issue ID, identifier or an empty string to unlink")
+		switch {
+		case action != "link_issue" && action != "add_issue" && action != "remove_issue":
+			return fmt.Errorf("--issue is only used with --action link_issue, add_issue or remove_issue")
+		case v != "" && strings.TrimSpace(v) == "":
+			return fmt.Errorf("--issue needs an issue ID or identifier (link_issue also accepts an empty string to unlink)")
 		}
 		payload["issue_id"] = strings.TrimSpace(v)
 	}

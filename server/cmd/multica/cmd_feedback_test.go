@@ -542,6 +542,52 @@ func TestFeedbackLinkRequiresExplicitIssue(t *testing.T) {
 	}
 }
 
+func TestFeedbackAddAndRemoveIssueSendIssueID(t *testing.T) {
+	var got []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		got = append(got, body)
+		_ = json.NewEncoder(w).Encode(body)
+	}))
+	defer srv.Close()
+	setCLITestServerEnv(t, srv.URL)
+	for _, action := range []string{"add_issue", "remove_issue"} {
+		cmd := newFeedbackTransitionTestCmd()
+		_ = cmd.Flags().Set("action", action)
+		_ = cmd.Flags().Set("output", "json")
+		_ = cmd.Flags().Set("issue", " ABC-124 ")
+		if _, err := captureStdout(t, func() error { return runFeedbackTransition(cmd, []string{"VERT-FEAT-12"}) }); err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+	}
+	if len(got) != 2 || got[0]["action"] != "add_issue" || got[0]["issue_id"] != "ABC-124" ||
+		got[1]["action"] != "remove_issue" || got[1]["issue_id"] != "ABC-124" {
+		t.Fatalf("payloads = %v, want add_issue and remove_issue with ABC-124", got)
+	}
+
+	// add/remove name one issue: omitted or empty --issue is a usage error,
+	// and --issue stays refused for unrelated actions.
+	for _, tc := range []struct{ action, issue string }{
+		{"add_issue", "omitted"}, {"add_issue", ""}, {"remove_issue", "  "}, {"accept", "ABC-1"},
+	} {
+		cmd := newFeedbackTransitionTestCmd()
+		_ = cmd.Flags().Set("action", tc.action)
+		if tc.issue != "omitted" {
+			_ = cmd.Flags().Set("issue", tc.issue)
+		}
+		err := runFeedbackTransition(cmd, []string{"VERT-FEAT-12"})
+		if err == nil || !strings.Contains(err.Error(), "--issue") {
+			t.Fatalf("%s with issue %q: err = %v, want a --issue usage error", tc.action, tc.issue, err)
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("refused commands reached the server: %v", got[2:])
+	}
+}
+
 func TestFeedbackWorkflowExtensibleJSON(t *testing.T) {
 	// Unknown statuses, actions and review fields must survive a JSON round trip.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

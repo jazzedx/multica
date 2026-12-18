@@ -1575,6 +1575,8 @@ multica feedback transition <ref> --action <action> [--to-status <status>] [--no
 multica feedback transition <ref> --action set_handler --handler-type member --handler-id <id>
 multica feedback transition <ref> --action link_issue --issue ABC-123
 multica feedback transition <ref> --action link_issue --issue ""  # unlink
+multica feedback transition <ref> --action add_issue --issue ABC-124     # additional linked issue
+multica feedback transition <ref> --action remove_issue --issue ABC-124
 ```
 
 `feedback search` returns `{"query":...,"total":N,"complete":true,"items":[...]}` with `--output json`; `feedback list` returns the raw page `{"items":[...],"total":N,"page":P,"page_size":S}`. `feedback create` returns the created (or replayed) item together with `"idempotency_key"` and `"replayed":true|false`. Each feedback item carries `"url"`, a link to the web feedback page that opens that item (`/{workspace}/feedback?ref=<display_id>`).
