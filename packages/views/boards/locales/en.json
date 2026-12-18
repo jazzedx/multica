@@ -699,8 +699,8 @@
       "priority_low": "Low",
       "priority_none": "None",
       "no_project": "No project",
-      "no_project_count": "{{total}} risk tasks",
-      "no_project_hint": "Risk and blocker tasks without a project, or whose project is not visible"
+      "no_project_count": "{{total}} tasks",
+      "no_project_hint": "Tasks not linked to any project"
     },
     "workload_title": "Workload and contribution"
   },

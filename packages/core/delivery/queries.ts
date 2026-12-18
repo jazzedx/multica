@@ -36,6 +36,7 @@ export const DELIVERY_DRILLDOWN_LIMIT = 50;
 export const deliveryIssueKeys = {
   all: (wsId: string) => [...deliveryKeys.all(wsId), "issues"] as const,
   byProject: (wsId: string, projectId: string) => [...deliveryIssueKeys.all(wsId), projectId] as const,
+  noProject: (wsId: string) => [...deliveryIssueKeys.all(wsId), "__no_project__"] as const,
 };
 
 /**
@@ -61,6 +62,41 @@ export function projectDeliveryIssuesOptions(wsId: string, projectId: string, se
       const next = offset + issues.length;
       return issues.length > 0 && next < total ? next : undefined;
     },
+  });
+}
+
+/**
+ * Every task outside a project, newest activity first, paged like a project's
+ * drill-down. This is the full 无项目 list — the project rows' counterpart —
+ * not only the ones carrying a risk.
+ */
+export function noProjectDeliveryIssuesOptions(wsId: string, search = "") {
+  return infiniteQueryOptions({
+    queryKey: [...deliveryIssueKeys.noProject(wsId), search.trim()] as const,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      api.listIssues({
+        workspace_id: wsId,
+        include_no_project: true,
+        q: search.trim() || undefined,
+        offset: pageParam,
+        limit: DELIVERY_DRILLDOWN_LIMIT,
+        sort_by: "updated_at",
+        sort_direction: "desc",
+      }),
+    getNextPageParam: ({ issues, total }, _pages, offset) => {
+      const next = offset + issues.length;
+      return issues.length > 0 && next < total ? next : undefined;
+    },
+  });
+}
+
+/** How many tasks in the workspace sit outside every project. */
+export function noProjectDeliveryCountOptions(wsId: string) {
+  return queryOptions({
+    queryKey: [...deliveryIssueKeys.noProject(wsId), "count"] as const,
+    queryFn: async () => (await api.listIssues({ workspace_id: wsId, include_no_project: true, limit: 1 })).total,
+    enabled: !!wsId,
   });
 }
 

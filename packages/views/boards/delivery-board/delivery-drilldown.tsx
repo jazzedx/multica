@@ -2,11 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { projectDeliveryIssuesOptions } from "@multica/core/delivery";
+import { noProjectDeliveryIssuesOptions, projectDeliveryIssuesOptions } from "@multica/core/delivery";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueStatusWorkflow, issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
 import { useActorName } from "@multica/core/workspace/hooks";
-import type { Project } from "@multica/core/types";
+import type { DeliveryRiskItem, DeliveryRiskKind, Project } from "@multica/core/types";
 import { useDebouncedValue } from "../../common/use-debounced-value";
 import { Input } from "@multica/ui/components/ui/input";
 import { Button } from "@multica/ui/components/ui/button";
@@ -16,14 +16,19 @@ import type { CollaborationIndex } from "../boards-model";
 import { useStatusLabel } from "../../issues/utils/status-label";
 import { BoardCompactProgress } from "./board-compact-progress";
 import { loadedIssues, taskStepPercent } from "./delivery-model";
+import { RiskKindBadges } from "./delivery-risk-section";
 
 export function DeliveryDrilldown({
   project,
   index,
+  risks = [],
   onOpenIssue,
 }: {
-  project: Project;
+  /** The project whose tasks to list; omit for the 无项目 group. */
+  project?: Project;
   index: CollaborationIndex | null;
+  /** Risk tasks of this list, marked inline on their rows. */
+  risks?: DeliveryRiskItem[];
   onOpenIssue: (id: string) => void;
 }) {
   const { t } = useBoardsT();
@@ -32,18 +37,35 @@ export function DeliveryDrilldown({
   const { getActorName } = useActorName();
   const [search, setSearch] = useState("");
   const phrase = useDebouncedValue(search.trim(), 250);
-  const query = useInfiniteQuery(projectDeliveryIssuesOptions(wsId, project.id, phrase));
+  const projectQuery = useInfiniteQuery({
+    ...projectDeliveryIssuesOptions(wsId, project?.id ?? "", phrase),
+    enabled: !!project,
+  });
+  const noProjectQuery = useInfiniteQuery({
+    ...noProjectDeliveryIssuesOptions(wsId, phrase),
+    enabled: !project,
+  });
+  const query = project ? projectQuery : noProjectQuery;
   const issues = useMemo(() => loadedIssues(query.data?.pages ?? []), [query.data]);
   const total = query.data?.pages.at(-1)?.total ?? 0;
   const changed = !query.hasNextPage && issues.length !== total && !query.isError;
   // A task's step is read off its project's workflow — the same resolution the
-  // task drawer uses, because an issue carries no workflow of its own.
+  // task drawer uses, because an issue carries no workflow of its own. Tasks
+  // outside every project use the workspace default workflow.
   const workflowsQuery = useQuery(issueWorkflowListOptions(wsId));
-  const steps = issueStatusWorkflow(workflowsQuery.data, [project], { project_id: project.id })?.steps ?? [];
+  const steps =
+    issueStatusWorkflow(workflowsQuery.data, project ? [project] : [], {
+      project_id: project?.id ?? null,
+    })?.steps ?? [];
+  const riskKinds = useMemo(() => {
+    const map = new Map<string, DeliveryRiskKind[]>();
+    for (const item of risks) map.set(item.id, item.kinds);
+    return map;
+  }, [risks]);
 
   const loading = query.isLoading || search.trim() !== phrase;
   const empty = !query.isError && !changed && !issues.length;
-  const allowSearch = !!search || !!phrase || (project.issue_count ?? total) > 10 || total > 10;
+  const allowSearch = !!search || !!phrase || (project?.issue_count ?? total) > 10 || total > 10;
 
   return (
     <section aria-label={t(($) => $.delivery.drill.caption)} className="border-t border-border/60">
@@ -87,6 +109,7 @@ export function DeliveryDrilldown({
                   >
                     <BoardStatusIcon status={issue.status} />
                     <span className="min-w-0 break-words">
+                      <RiskKindBadges kinds={riskKinds.get(issue.id) ?? []} />{" "}
                       <span className="mr-2 tabular-nums text-muted-foreground">{issue.identifier}</span>{" "}
                       <span>{issue.title}</span>
                     </span>
