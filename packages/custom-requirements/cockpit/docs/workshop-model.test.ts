@@ -145,7 +145,10 @@ function catalog() {
         source_knowledge_ids: [],
       },
     ],
-    archive_docs: [],
+    archive_docs: [
+      { id: "doc-archive-biz", title: "业务知识归档 - 项目一", revision: 2, folder_id: "folder-archive" },
+      { id: "doc-archive-eng", title: "工程实践归档 - 项目一", revision: 1, folder_id: "folder-archive" },
+    ],
     validation_issues: [],
   })!;
 }
@@ -198,6 +201,7 @@ describe("workshop templates and params", () => {
       "user_manual",
       "acceptance_checklist",
       "release_announcement",
+      "retro_summary",
     ]);
     expect(WORKSHOP_TEMPLATES.map((entry) => entry.category)).toEqual([
       "阶段交流材料",
@@ -207,6 +211,7 @@ describe("workshop templates and params", () => {
       "阶段交流材料",
       "交付与培训",
       "交付与培训",
+      "业务沟通材料",
       "业务沟通材料",
     ]);
     for (const template of WORKSHOP_TEMPLATES) {
@@ -230,6 +235,7 @@ describe("workshop templates and params", () => {
     expect(inferWorkshopTemplate("生成用户操作手册与培训 FAQ")).toBe("user_manual");
     expect(inferWorkshopTemplate("整理验收清单和交付确认单")).toBe("acceptance_checklist");
     expect(inferWorkshopTemplate("起草上线公告")).toBe("release_announcement");
+    expect(inferWorkshopTemplate("生成对外项目总结与复盘摘要")).toBe("retro_summary");
     expect(inferWorkshopTemplate("随便写点东西")).toBeNull();
   });
 
@@ -793,5 +799,70 @@ describe("MULT-106 P1 delivery and communication templates", () => {
     const message = buildWorkshopAssistantMessage({ mode: "body", context });
     expect(message).toContain("上线 / 交付公告");
     expect(message).toContain("不得编造日期或渠道");
+  });
+
+  it("cites 04 复盘归档 and delivery facts for the external retro summary without copying archives", () => {
+    const context = p1Context("retro_summary");
+    expect(context.archiveDocs.map((source) => source.ref)).toEqual([
+      "doc-archive-biz@2",
+      "doc-archive-eng@1",
+    ]);
+    expect(context.releaseFacts.some((fact) => fact.released)).toBe(true);
+    const { body, content, meta } = p1Content("retro_summary", context);
+    expect(body).toContain("业务知识归档 - 项目一（依据：doc-archive-biz@2）");
+    expect(body).toContain("工程实践归档 - 项目一（依据：doc-archive-eng@1）");
+    expect(body).toContain("已发布");
+    expect(body).not.toContain("归档正文");
+    expect(content).toContain("- 文档类型：业务沟通材料");
+    expect(content).toContain("- 文档模板：对外项目总结 / 复盘摘要");
+    expect(content).toContain("- 依据归档：doc-archive-biz@2、doc-archive-eng@1");
+    expect(content).not.toContain("04 复盘归档 中暂无归档文档");
+    expect(meta.basisArchiveDocs).toEqual(["doc-archive-biz@2", "doc-archive-eng@1"]);
+    const check = checkWorkshopDocument({ meta, content, catalog: catalog(), context });
+    expect(check.issues.filter((issue) => issue.kind === "unknown_source")).toEqual([]);
+    expect(check.ok).toBe(true);
+    const message = buildWorkshopAssistantMessage({ mode: "body", context });
+    expect(message).toContain("04 复盘归档（只读引用，不复制归档正文）");
+    expect(message).toContain("doc-archive-biz@2");
+    expect(message).toContain("不得复制归档正文");
+  });
+
+  it("flags a missing archive gap for the retro summary instead of fabricating citations", () => {
+    const emptyCatalog = parseDocsCatalog({
+      ...{
+        project_id: "p1",
+        project_name: "项目一",
+        root_folder_title: "项目知识库",
+        exists: true,
+        tree: {
+          root_folder: { id: "folder-root", title: "项目知识库", exists: true },
+          project_folder: { id: "folder-project", title: "项目一" },
+          folders: {
+            materials: { id: "folder-materials", title: "01 原始素材" },
+            knowledge: { id: "folder-knowledge", title: "02 业务知识" },
+            stages: { id: "folder-stages", title: "03 阶段文档" },
+            archive: { id: "folder-archive", title: "04 复盘归档" },
+          },
+          index_doc: null,
+        },
+        materials: [],
+        knowledge: [],
+        stage_docs: [],
+        archive_docs: [],
+        validation_issues: [],
+      },
+    })!;
+    const context = assembleWorkshopContext({
+      projectName: "项目一",
+      catalog: emptyCatalog,
+      requirements: ROWS,
+      templateKey: "retro_summary",
+      params: defaultWorkshopParams("retro_summary"),
+    });
+    expect(context.archiveDocs).toEqual([]);
+    expect(context.gaps.join(" ")).toContain("04 复盘归档 中暂无归档文档可引用");
+    const body = buildLocalWorkshopBody(context);
+    expect(body).toContain("待补充");
+    expect(body).not.toContain("doc-archive-");
   });
 });

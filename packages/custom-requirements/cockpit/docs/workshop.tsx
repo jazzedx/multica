@@ -17,6 +17,12 @@ import { ArchitectureBaselinePanel } from "./architecture-baseline";
 import { DOCS_COPY } from "./copy";
 import type { DocsCatalog } from "./model";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
+import { VariantPanel } from "./variant-panel";
+import {
+  applyExternalRedaction,
+  evaluateFinalizeGate,
+  setExternalRedactionAck,
+} from "./variant-model";
 import {
   WORKSHOP_LENGTHS,
   WORKSHOP_SCOPES,
@@ -176,6 +182,8 @@ function sourceKindLabel(kind: WorkshopSource["kind"]): string {
       return DOCS_COPY.workshop.sourceKindRequirement;
     case "stage_doc":
       return DOCS_COPY.workshop.sourceKindStageDoc;
+    case "archive_doc":
+      return DOCS_COPY.variants.sourceKindArchive;
     default:
       return DOCS_COPY.workshop.sourceKindMaterial;
   }
@@ -216,6 +224,7 @@ function ContextSources({ context }: { context: WorkshopContext }) {
     context.requirements.length +
     context.stageDocs.length +
     context.materials.length +
+    context.archiveDocs.length +
     context.changeDiffs.length +
     context.prdRequirements.length +
     context.deliveryEvidence.length +
@@ -232,6 +241,7 @@ function ContextSources({ context }: { context: WorkshopContext }) {
           <SourceGroup label={sourceKindLabel("requirement")} sources={context.requirements} />
           <SourceGroup label={sourceKindLabel("stage_doc")} sources={context.stageDocs} />
           <SourceGroup label={sourceKindLabel("material")} sources={context.materials} />
+          <SourceGroup label={sourceKindLabel("archive_doc")} sources={context.archiveDocs} />
           {context.changeDiffs.length > 0 ? (
             <div className="grid gap-1">
               <h4 className="text-caption font-medium text-muted-foreground">
@@ -384,7 +394,7 @@ export function WorkshopZone({
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"workshop" | "architecture">("workshop");
+  const [panel, setPanel] = useState<"workshop" | "architecture" | "variants">("workshop");
   const [snapshots, setSnapshots] = useState<WorkshopDocSnapshot[]>([]);
 
   const template = workshopTemplate(templateKey);
@@ -635,6 +645,16 @@ export function WorkshopZone({
       >
         {DOCS_COPY.architecture.tabLabel}
       </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant={panel === "variants" ? "default" : "outline"}
+        aria-pressed={panel === "variants"}
+        data-workshop-panel="variants"
+        onClick={() => setPanel("variants")}
+      >
+        {DOCS_COPY.variants.tabLabel}
+      </Button>
     </div>
   );
 
@@ -647,6 +667,23 @@ export function WorkshopZone({
           project={project}
           catalog={catalog}
           requirements={requirementOptions}
+          onRefreshCatalog={onRefreshCatalog}
+          onChanged={onChanged}
+          onOpenStageDoc={onOpenStageDoc}
+        />
+      </div>
+    );
+  }
+
+  if (panel === "variants") {
+    return (
+      <div data-workshop className="grid min-h-0 gap-4">
+        {viewSwitch}
+        <VariantPanel
+          project={project}
+          catalog={catalog}
+          requirements={requirementOptions}
+          contracts={contractList}
           onRefreshCatalog={onRefreshCatalog}
           onChanged={onChanged}
           onOpenStageDoc={onOpenStageDoc}
@@ -900,6 +937,11 @@ export function WorkshopZone({
                 )}
               </fieldset>
               <ContextSources context={context} />
+              {templateKey === "retro_summary" ? (
+                <p className="text-caption text-muted-foreground">
+                  {DOCS_COPY.variants.summaryTemplateHint}
+                </p>
+              ) : null}
               {error ? <ErrorLine>{error}</ErrorLine> : null}
               <div className="flex flex-wrap items-center gap-2">
                 <Button type="submit" size="sm" disabled={busy !== null}>
@@ -1043,6 +1085,7 @@ function ReviewPanel({
   });
   const updateDoc = useUpdateDoc();
   const [statusBusy, setStatusBusy] = useState(false);
+  const [redactionBusy, setRedactionBusy] = useState(false);
   const [revisionInput, setRevisionInput] = useState("");
   const [revisionBusy, setRevisionBusy] = useState(false);
   const [pendingRevision, setPendingRevision] = useState<{
@@ -1073,9 +1116,18 @@ function ReviewPanel({
 
   const meta = parseWorkshopDocMeta(detail.data.content);
   const check = checkWorkshopDocument({ meta, content: detail.data.content, catalog });
+  const finalizeGate = evaluateFinalizeGate({
+    meta,
+    content: detail.data.content,
+    catalog,
+  });
 
   const changeStatus = async (status: WorkshopDocStatus) => {
     if (statusBusy) return;
+    if (status === "已定稿" && !finalizeGate.allowed) {
+      setError(finalizeGate.reason);
+      return;
+    }
     setStatusBusy(true);
     setError(null);
     setNotice(null);
@@ -1096,6 +1148,56 @@ function ReviewPanel({
       setError(`${DOCS_COPY.workshop.statusUpdateFailed}${errorText(statusError)}`);
     } finally {
       setStatusBusy(false);
+    }
+  };
+
+  const applyRedaction = async () => {
+    if (redactionBusy) return;
+    setRedactionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const latest = await api.getDoc(docId);
+      const nextContent = applyExternalRedaction(latest.content, catalog);
+      await updateDoc.mutateAsync({
+        id: docId,
+        baseRevision: latest.revision,
+        content: nextContent,
+        message: "对外版脱敏处理",
+      });
+      setNotice(DOCS_COPY.variants.desensitizeOk);
+      await detail.refetch();
+      onRefreshCatalog();
+      onChanged();
+    } catch (redactionError) {
+      setError(`${DOCS_COPY.workshop.statusUpdateFailed}${errorText(redactionError)}`);
+    } finally {
+      setRedactionBusy(false);
+    }
+  };
+
+  const confirmRedaction = async () => {
+    if (redactionBusy) return;
+    setRedactionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const latest = await api.getDoc(docId);
+      const nextContent = setExternalRedactionAck(latest.content, true);
+      await updateDoc.mutateAsync({
+        id: docId,
+        baseRevision: latest.revision,
+        content: nextContent,
+        message: "人工确认对外版脱敏检查结果",
+      });
+      setNotice(DOCS_COPY.variants.desensitizeConfirmed);
+      await detail.refetch();
+      onRefreshCatalog();
+      onChanged();
+    } catch (redactionError) {
+      setError(`${DOCS_COPY.workshop.statusUpdateFailed}${errorText(redactionError)}`);
+    } finally {
+      setRedactionBusy(false);
     }
   };
 
@@ -1299,6 +1401,82 @@ function ReviewPanel({
         )}
       </section>
 
+      {meta.scope === "对外" ? (
+        <section
+          aria-label={DOCS_COPY.variants.desensitizeTitle}
+          data-desensitize-check
+          data-desensitize-ack={meta.redactionAck ? "true" : "false"}
+          className="grid gap-2 rounded-lg border border-primary/30 bg-primary/5 p-3"
+        >
+          <div>
+            <h4 className="text-label font-semibold">{DOCS_COPY.variants.desensitizeTitle}</h4>
+            <p className="mt-0.5 text-caption text-muted-foreground">
+              {DOCS_COPY.variants.desensitizeHint}
+            </p>
+          </div>
+          {finalizeGate.issues.length === 0 ? (
+            <p role="status" className="text-caption text-muted-foreground">
+              {DOCS_COPY.variants.desensitizeOk}
+            </p>
+          ) : (
+            <ul className="grid gap-1">
+              {finalizeGate.issues.map((issue) => (
+                <li
+                  key={`${issue.kind}-${issue.message}`}
+                  data-redaction-kind={issue.kind}
+                  className="break-words text-caption text-destructive"
+                >
+                  {DOCS_COPY.variants.issuePrefix}
+                  {issue.kind === "internal_id"
+                    ? DOCS_COPY.variants.issueKindInternalId
+                    : issue.kind === "internal_risk"
+                      ? DOCS_COPY.variants.issueKindInternalRisk
+                      : issue.kind === "internal_comment" || issue.kind === "internal_person"
+                        ? DOCS_COPY.variants.issueKindInternalComment
+                        : DOCS_COPY.variants.issueKindUnconfirmed}
+                  {`：${issue.message}`}
+                </li>
+              ))}
+            </ul>
+          )}
+          {meta.redactionAck ? (
+            <p className="text-caption text-muted-foreground">
+              {DOCS_COPY.variants.desensitizeConfirmed}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={redactionBusy || statusBusy}
+              onClick={() => void applyRedaction()}
+            >
+              {DOCS_COPY.variants.desensitizeApply}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={
+                redactionBusy ||
+                statusBusy ||
+                finalizeGate.issues.length > 0 ||
+                meta.redactionAck
+              }
+              onClick={() => void confirmRedaction()}
+            >
+              {DOCS_COPY.variants.desensitizeConfirm}
+            </Button>
+          </div>
+          {!finalizeGate.allowed ? (
+            <p role="status" className="text-caption text-destructive">
+              {finalizeGate.reason || DOCS_COPY.variants.desensitizeNeeded}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
       <div className="flex flex-wrap items-center gap-2">
         {meta.status === "AI 草稿" ? (
           <Button type="button" size="sm" disabled={statusBusy} onClick={() => void changeStatus("待审")}>
@@ -1306,9 +1484,19 @@ function ReviewPanel({
           </Button>
         ) : null}
         {meta.status === "待审" ? (
-          <Button type="button" size="sm" disabled={statusBusy} onClick={() => void changeStatus("已定稿")}>
+          <Button
+            type="button"
+            size="sm"
+            disabled={statusBusy || !finalizeGate.allowed}
+            onClick={() => void changeStatus("已定稿")}
+          >
             {DOCS_COPY.workshop.finalize}
           </Button>
+        ) : null}
+        {meta.status === "待审" && !finalizeGate.allowed ? (
+          <p role="status" data-finalize-blocked className="text-caption text-destructive">
+            {finalizeGate.reason || DOCS_COPY.variants.desensitizeNeeded}
+          </p>
         ) : null}
         {meta.status === "已定稿" ? (
           <Button type="button" size="sm" variant="outline" disabled={statusBusy} onClick={() => void changeStatus("待审")}>
