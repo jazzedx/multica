@@ -3,7 +3,6 @@
 import { useActorName } from "@multica/core/workspace/hooks";
 import { AlertTriangle, ArrowRight } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
-import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { useBoardsT } from "../i18n";
 import type { DeliveryRiskItem, DeliveryRiskKind } from "@multica/core/types";
@@ -121,7 +120,8 @@ export function ProjectRiskList({
 
 /**
  * Risk and blocker tasks whose project is missing or invisible, rendered inside
- * the "无项目" row's expanded panel alongside the project rows.
+ * the "无项目" row's expanded panel. Uses the same list layout as a project's
+ * task drilldown so the row reads as one more project row.
  */
 export function NoProjectRiskContent({
   items,
@@ -137,38 +137,104 @@ export function NoProjectRiskContent({
   onOpenIssue: (id: string) => void;
 }) {
   const { t } = useBoardsT();
+  const { getActorName } = useActorName();
   if (isLoading && items.length === 0) {
     return (
-      <div className="space-y-2 px-4 pb-3">
-        <Skeleton className="h-10 rounded-lg" />
-        <Skeleton className="h-10 rounded-lg" />
-      </div>
+      <p role="status" className="px-4 py-3 text-caption text-muted-foreground">
+        {t(($) => $.delivery.risk_section.loading)}
+      </p>
     );
   }
   if (isError && items.length === 0) {
     return (
-      <div role="alert" className="flex flex-wrap items-center gap-2 px-4 pb-3 text-caption text-destructive">
-        {t(($) => $.delivery.risk_section.error)}
-        <Button size="sm" variant="outline" onClick={onRetry}>
-          {t(($) => $.delivery.risk_section.retry)}
-        </Button>
-      </div>
+      <section className="border-t border-border/60">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-caption">
+          <span role="alert" className="text-destructive">
+            {t(($) => $.delivery.risk_section.error)}
+          </span>
+          <Button size="sm" variant="outline" onClick={onRetry}>
+            {t(($) => $.delivery.risk_section.retry)}
+          </Button>
+        </div>
+      </section>
     );
   }
   if (items.length === 0) {
     return (
-      <p className="px-4 pb-3 text-caption text-muted-foreground">
+      <p role="status" className="px-4 py-3 text-caption text-muted-foreground">
         {t(($) => $.delivery.risk_section.empty)}
       </p>
     );
   }
   return (
-    <div className="mx-4 mb-3 overflow-hidden rounded-lg border border-destructive/20 bg-card">
-      <ul className="max-h-72 overflow-y-auto">
-        {items.map((item) => (
-          <RiskTaskItem key={item.id} item={item} compact onOpenIssue={onOpenIssue} />
-        ))}
+    <section aria-label={t(($) => $.delivery.risk_section.title)} className="border-t border-border/60">
+      <ul>
+        {items.map((item) => {
+          const owner =
+            item.assignee_type && item.assignee_id
+              ? getActorName(item.assignee_type, item.assignee_id)
+              : t(($) => $.delivery.unassigned);
+          const dueText = !item.due_date
+            ? "—"
+            : item.kinds.includes("overdue")
+              ? item.days_overdue === 1
+                ? t(($) => $.delivery.risk_section.overdue_single)
+                : t(($) => $.delivery.risk_section.overdue_days, { days: item.days_overdue })
+              : item.days_left === 0
+                ? t(($) => $.delivery.risk_section.due_today)
+                : item.days_left === 1
+                  ? t(($) => $.delivery.risk_section.due_tomorrow)
+                  : t(($) => $.delivery.risk_section.due_in, { days: item.days_left });
+          return (
+            <li key={item.id} className="border-b border-border/60">
+              <button
+                type="button"
+                onClick={() => onOpenIssue(item.id)}
+                aria-label={t(($) => $.delivery.risk_section.open, { identifier: item.identifier })}
+                className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-2 text-left text-caption hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @2xl:grid-cols-[auto_minmax(0,1fr)_minmax(5rem,18%)_minmax(5rem,15%)] @2xl:gap-x-4 @2xl:px-6"
+              >
+                <span className="flex shrink-0 flex-col items-start gap-1">
+                  {item.kinds.map((kind) => (
+                    <span
+                      key={kind}
+                      className={cn("rounded-full px-2 py-0.5 text-caption font-medium", KIND_STYLE[kind])}
+                    >
+                      {t(($) => $.delivery.risk_section[kind])}
+                    </span>
+                  ))}
+                </span>
+                <span className="min-w-0 break-words">
+                  <span className="mr-2 tabular-nums text-muted-foreground">{item.identifier}</span>{" "}
+                  <span>{item.title}</span>
+                </span>
+                <span className="col-start-2 truncate text-muted-foreground @2xl:col-auto">{owner}</span>
+                <span className="col-start-3 row-start-1 flex max-w-40 flex-col gap-1 @2xl:col-auto @2xl:row-auto">
+                  <span className="flex items-baseline gap-1.5 tabular-nums">
+                    {item.due_date ? (
+                      <>
+                        <span className="text-muted-foreground">{item.due_date}</span>
+                        <span
+                          className={
+                            item.kinds.includes("overdue")
+                              ? "text-destructive"
+                              : item.kinds.includes("due_soon")
+                                ? "text-brand"
+                                : "text-muted-foreground"
+                          }
+                        >
+                          {dueText}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
-    </div>
+    </section>
   );
 }
