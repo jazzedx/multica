@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -61,5 +62,45 @@ func TestWorkloadCodeStatus(t *testing.T) {
 		if got := workloadCodeStatus(tc.connected, tc.ready, tc.answered, tc.truncated); got != tc.want {
 			t.Errorf("%+v: got %s", tc, got)
 		}
+	}
+}
+
+// Two loads within the same minute share one cached sweep instead of keying a
+// new entry on the nanosecond the request arrived.
+func TestLoadRepositoryCodeSharesSweepWithinMinute(t *testing.T) {
+	h := &Handler{ActivityHistoryCache: NewActivityHistoryCache(0)}
+	ws := parseUUID(uuid.NewString())
+	member := db.Member{UserID: parseUUID(uuid.NewString())}
+	source := repositorySource{ID: "repo-minute", Name: "repo", Provider: "gitea", Status: "ready", boardToken: "token"}
+	since := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	first := time.Date(2026, 12, 18, 10, 15, 5, 123456789, time.UTC)
+	owners := map[string]string{"ada": "user-1"}
+
+	codeSince, codeUntil := workloadCodeWindow(since, first)
+	if !codeSince.Equal(since) || !codeUntil.Equal(time.Date(2026, 12, 18, 10, 16, 0, 0, time.UTC)) {
+		t.Fatalf("window = %v..%v, want since kept and until rounded up to 10:16", codeSince, codeUntil)
+	}
+	if _, end := workloadCodeWindow(since, codeUntil); !end.Equal(codeUntil) {
+		t.Fatalf("a minute-aligned until moved to %v", end)
+	}
+
+	loads := 0
+	if _, err := h.cachedActivity(ws, member, source.ID, activityQuery{since: codeSince, until: codeUntil}, "history",
+		func() (repoactivity.History, error) {
+			loads++
+			return repoactivity.History{Commits: []repoactivity.Commit{{SHA: "a1", Author: "Ada"}}}, nil
+		}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	for _, until := range []time.Time{first, first.Add(40 * time.Second)} {
+		folded, _, failed := h.loadRepositoryCode(ctx, ws, member, source, since, until, owners)
+		if failed || folded["user-1"] == nil {
+			t.Fatalf("until %v missed the cached sweep: failed=%v folded=%+v", until, failed, folded)
+		}
+	}
+	if loads != 1 {
+		t.Fatalf("sweep loaded %d times, want 1", loads)
 	}
 }

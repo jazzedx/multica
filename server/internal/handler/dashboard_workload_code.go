@@ -167,7 +167,8 @@ func (h *Handler) loadRepositoryCode(
 	}
 	defer done()
 	client.Stats = activityStatsStore{h: h, repoID: source.ID}
-	window := activityQuery{since: since, until: until, page: 1, size: 100}
+	codeSince, codeUntil := workloadCodeWindow(since, until)
+	window := activityQuery{since: codeSince, until: codeUntil, page: 1, size: 100}
 	history, err := h.cachedActivity(wsID, member, source.ID, window, "history", func() (repoactivity.History, error) {
 		return client.History(ctx, window.since, window.until)
 	})
@@ -227,6 +228,20 @@ func (h *Handler) loadRepositoryCode(
 		}
 	}
 	return out, history.Partial, false
+}
+
+// workloadCodeWindow widens the sweep's window to whole minutes. A window
+// that ends "now" differs at nanosecond precision on every request, which
+// keyed a fresh ActivityHistoryCache entry per load and re-read every
+// repository from its code host each time. Rounding since down and until up
+// lets loads within the same minute share one sweep; the SQL parts of the
+// board keep the exact bounds.
+func workloadCodeWindow(since, until time.Time) (time.Time, time.Time) {
+	since = since.Truncate(time.Minute)
+	if rounded := until.Truncate(time.Minute); !rounded.Equal(until) {
+		until = rounded.Add(time.Minute)
+	}
+	return since, until
 }
 
 // workloadCodeOwners maps a normalized author identity to a member's user id.
