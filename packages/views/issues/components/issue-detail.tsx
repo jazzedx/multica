@@ -4443,7 +4443,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                   clearSelectionOnApply
                 />
 
-                {!subIssuesCollapsed && (
+                {!guest && !subIssuesCollapsed && (
                   <DeliveryOverview issueId={issue.id} revision={childIssues.map((c) => c.status).join(",")} />
                 )}
                 {!subIssuesCollapsed && <SubIssueGraph issues={childIssues} />}
