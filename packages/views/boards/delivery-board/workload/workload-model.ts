@@ -3,7 +3,6 @@ import type {
   DashboardWorkload,
   DashboardWorkloadCodeStatus,
   DashboardWorkloadCost,
-  DashboardWorkloadDailyPoint,
   DashboardWorkloadPerson,
   DashboardWorkloadTotals,
   DashboardWorkloadTrendPoint,
@@ -493,6 +492,18 @@ export function reportWeek(today: string, previous = false): ReportDates {
     : { fromDate: monday, toDate: today };
 }
 
+/**
+ * First of the month through today, or the whole previous month. Like
+ * `reportWeek`, `previous` picks the complete range that ended just before
+ * the current one.
+ */
+export function reportMonth(today: string, previous = false): ReportDates {
+  const first = today.slice(0, 8) + "01";
+  if (!previous) return { fromDate: first, toDate: today };
+  const last = shiftCalendarDay(first, -1);
+  return { fromDate: last.slice(0, 8) + "01", toDate: last };
+}
+
 function isoDay(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const ms = Date.parse(value + "T00:00:00Z");
@@ -578,153 +589,6 @@ export function taskValueRows(rows: readonly WorkloadRow[], limit = 8): TaskValu
   return tasks
     .sort((a, b) => b.weight - a.weight || b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, limit);
-}
-
-export type TrendGranularity = "day" | "week" | "month";
-
-/** One bucket of the daily series: a day, an ISO week (Mon–Sun) or a month. */
-export interface TrendBucket {
-  key: string;
-  /** First and last calendar day covered by the bucket (YYYY-MM-DD). */
-  from: string;
-  to: string;
-  created: number;
-  completed: number;
-  reopened: number;
-  blocked: number;
-  remaining: number;
-  scoreCreated: number;
-  scoreCompleted: number;
-  /** completed / created, or null when nothing was created. */
-  completionRate: number | null;
-}
-
-export interface TrendChangePoint {
-  bucket: string;
-  kind: "up" | "down" | "status";
-  metric: "created" | "completed" | "scoreCompleted" | "remaining" | "reopened" | "blocked";
-  delta: number;
-  current: number;
-  previous: number;
-}
-
-function startOfWeek(day: string): string {
-  const date = new Date(day + "T00:00:00Z");
-  const offset = (date.getUTCDay() + 6) % 7;
-  date.setUTCDate(date.getUTCDate() - offset);
-  return date.toISOString().slice(0, 10);
-}
-
-function bucketKey(day: string, granularity: TrendGranularity): string {
-  if (granularity === "day") return day;
-  if (granularity === "month") return day.slice(0, 7);
-  return startOfWeek(day);
-}
-
-function bucketRange(key: string, granularity: TrendGranularity): { from: string; to: string } {
-  if (granularity === "day") return { from: key, to: key };
-  if (granularity === "month") {
-    const start = new Date(key + "-01T00:00:00Z");
-    const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
-    return { from: key + "-01", to: end.toISOString().slice(0, 10) };
-  }
-  const start = new Date(key + "T00:00:00Z");
-  const end = new Date(start);
-  end.setUTCDate(end.getUTCDate() + 6);
-  return { from: key, to: end.toISOString().slice(0, 10) };
-}
-
-/**
- * Folds the server's daily series into day / week / month buckets. The daily
- * series is already oldest-first; an out-of-order server response is sorted
- * first so consecutive buckets always compare forward in time. `remaining`
- * takes the bucket's last day — it is a stock, not a flow.
- */
-export function bucketDaily(
-  daily: readonly DashboardWorkloadDailyPoint[],
-  granularity: TrendGranularity,
-): TrendBucket[] {
-  const ordered = [...daily].sort((a, b) => a.date.localeCompare(b.date));
-  const buckets = new Map<string, TrendBucket>();
-  for (const point of ordered) {
-    const key = bucketKey(point.date, granularity);
-    const range = bucketRange(key, granularity);
-    const current = buckets.get(key) ?? {
-      key,
-      from: range.from,
-      to: range.to,
-      created: 0,
-      completed: 0,
-      reopened: 0,
-      blocked: 0,
-      remaining: 0,
-      scoreCreated: 0,
-      scoreCompleted: 0,
-      completionRate: null,
-    };
-    current.created += point.created;
-    current.completed += point.completed;
-    current.reopened += point.reopened;
-    current.blocked += point.blocked;
-    current.scoreCreated += point.priority_score_created;
-    current.scoreCompleted += point.priority_score_completed;
-    current.remaining = point.remaining;
-    current.completionRate = current.created > 0
-      ? Math.round((current.completed / current.created) * 100)
-      : null;
-    buckets.set(key, current);
-  }
-  return [...buckets.values()];
-}
-
-/**
- * The biggest period-over-period moves plus buckets where the status mix
- * changed (a task reopened or newly blocked). A flat series returns an empty
- * list so the panel can say "no notable change" instead of inventing one.
- */
-export function trendChangePoints(buckets: readonly TrendBucket[], limit = 6): TrendChangePoint[] {
-  const points: TrendChangePoint[] = [];
-  for (let index = 1; index < buckets.length; index++) {
-    const previous = buckets[index - 1]!;
-    const current = buckets[index]!;
-    const moves: Array<[TrendChangePoint["metric"], number]> = [
-      ["created", current.created - previous.created],
-      ["completed", current.completed - previous.completed],
-      ["scoreCompleted", current.scoreCompleted - previous.scoreCompleted],
-      ["remaining", current.remaining - previous.remaining],
-    ];
-    for (const [metric, delta] of moves) {
-      if (delta === 0) continue;
-      points.push({
-        bucket: current.key,
-        kind: delta > 0 ? "up" : "down",
-        metric,
-        delta,
-        current: current[metric],
-        previous: previous[metric],
-      });
-    }
-  }
-  const changes = [...points].sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, limit);
-  const status: TrendChangePoint[] = [];
-  for (const bucket of buckets) {
-    for (const metric of ["reopened", "blocked"] as const) {
-      const value = bucket[metric];
-      if (value <= 0) continue;
-      status.push({
-        bucket: bucket.key,
-        kind: "status",
-        metric,
-        delta: value,
-        current: value,
-        previous: 0,
-      });
-    }
-  }
-  // Status changes are shown alongside the top moves rather than competing
-  // with them for the same limit: a reopen or a new blocker is the kind of
-  // event the trend panel exists to surface.
-  return [...changes, ...status.slice(0, limit)];
 }
 
 export type { DashboardWorkload };
