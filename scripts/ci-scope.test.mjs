@@ -485,3 +485,8 @@ test("web checks work with mobile excluded and mobile checks follow workspace me
   assert.match(mobile, /if: steps.workspace.outputs.mobile == 'true'\n        run: pnpm install/);
   assert.match(mobile, /if: steps.workspace.outputs.mobile == 'true'\n        run: pnpm exec turbo .*--filter=@multica\/mobile/);
 });
+
+test("both backend suites use the unprivileged CI entry point", () => {
+  assert.match(jobs["backend-tests"], /^        run: bash scripts\/ci-test-go\.sh regular$/m);
+  assert.match(jobs["backend-agent-tests"], /^        run: bash scripts\/ci-test-go\.sh agent$/m);
+});

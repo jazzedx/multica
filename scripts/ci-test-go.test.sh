@@ -22,6 +22,7 @@ chmod +x scripts/go-test-with-agent-cli-guard.sh
 cat > scripts/test-go.sh <<'SUITE'
 #!/usr/bin/env bash
 set -eu
+(( ( $(umask) & 0022 ) == 0022 ))
 [[ $EUID != 0 && -w "$HOME" && -w "$GOCACHE" && -w "$GOMODCACHE" ]]
 [[ -z ${IS_SANDBOX:-} && "$*" == "--race --only $EXPECTED" ]]
 if [[ $EXPECTED == agent ]]; then exit 23; fi
@@ -35,7 +36,7 @@ if (( EUID == 0 )); then
   fi
   [[ -O other ]]
 fi
-EXPECTED=regular bash scripts/ci-test-go.sh regular
+(umask 000; EXPECTED=regular bash scripts/ci-test-go.sh regular)
 [[ ! -e preflight ]]
 status=0
 EXPECTED=agent bash scripts/ci-test-go.sh agent || status=$?

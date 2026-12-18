@@ -7,6 +7,8 @@ case "${1:-}" in
   *) echo "usage: $0 regular|agent" >&2; exit 2 ;;
 esac
 
+# Do not inherit group/world write access on shared runners.
+umask go-w
 unset IS_SANDBOX
 if (( EUID != 0 )); then
   exec bash scripts/test-go.sh --race --only "$suite"

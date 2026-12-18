@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -133,6 +134,17 @@ func TestKnownHostStationCall(t *testing.T) {
 		}
 	}
 	trust(knownhosts.Line([]string{net.JoinHostPort(target.Host, "2222")}, key) + "\n")
+	if runtime.GOOS == "linux" {
+		// A matching key cannot override an unsafe home directory. Set both
+		// modes explicitly so the result is independent of the runner's umask.
+		if err := os.Chmod(home, 0770); err != nil {
+			t.Fatal(err)
+		}
+		invoke(enabled, req, call, 403, denied)
+		if err := os.Chmod(home, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Once the matching key exists, the existing network policy rejects loopback.
 	invoke(enabled, req, call, 400, "")
 	trust("")
