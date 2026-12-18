@@ -11,6 +11,7 @@ import type { CollaborationIndex } from "../boards-model";
 import { DeliveryInlineEdit } from "./delivery-inline-edit";
 import { DeliveryDrilldown } from "./delivery-drilldown";
 import { BoardCompactProgress } from "./board-compact-progress";
+import { DeliveryRiskCounts } from "./delivery-risk-drawer";
 import {
   dayDifference,
   formatPlanRange,
@@ -22,7 +23,7 @@ import {
 } from "./delivery-model";
 
 export const deliveryGrid =
-  "grid-cols-2 items-center gap-x-4 gap-y-2 px-3 @2xl:grid-cols-[minmax(0,1.5fr)_minmax(0,0.85fr)_minmax(0,0.8fr)_minmax(0,1.35fr)] @2xl:px-4";
+  "grid-cols-2 items-center gap-x-4 gap-y-2 px-3 @2xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,0.75fr)_minmax(0,1.25fr)] @2xl:px-4";
 
 function DeliveryRisk({ row, ctx }: { row: DeliveryRow; ctx: DeliveryCtx }) {
   const { t } = useBoardsT();
@@ -78,6 +79,7 @@ export function DeliveryRowGroup({
   editing,
   index,
   risks = [],
+  onOpenRisks,
   onToggle,
   onEdit,
   onCloseEdit,
@@ -90,6 +92,7 @@ export function DeliveryRowGroup({
   editing: boolean;
   index: CollaborationIndex | null;
   risks?: DeliveryRiskItem[];
+  onOpenRisks: (id: string) => void;
   onToggle: (id: string) => void;
   onEdit: (id: string) => void;
   onCloseEdit: () => void;
@@ -157,6 +160,13 @@ export function DeliveryRowGroup({
             <DeliveryRisk row={row} ctx={ctx} />
           </span>
         </CollapsibleTrigger>
+        <div className="col-span-2 min-w-0 pl-6 @2xl:col-span-1 @2xl:pl-0">
+          <DeliveryRiskCounts
+            title={project.title}
+            items={risks}
+            onClick={() => onOpenRisks(project.id)}
+          />
+        </div>
         <div className="min-w-0 pl-6 @2xl:pl-0">
           <div className="truncate font-medium" title={owner}>
             {owner}
@@ -266,6 +276,7 @@ export function NoProjectRowGroup({
   index,
   isLoading,
   isError,
+  onOpenRisks,
   onToggle,
   onOpenIssue,
 }: {
@@ -275,6 +286,7 @@ export function NoProjectRowGroup({
   index: CollaborationIndex | null;
   isLoading: boolean;
   isError: boolean;
+  onOpenRisks: (id: string) => void;
   onToggle: (id: string) => void;
   onOpenIssue: (id: string) => void;
 }) {
@@ -315,6 +327,13 @@ export function NoProjectRowGroup({
             </span>
           </span>
         </CollapsibleTrigger>
+        <div className="col-span-2 min-w-0 pl-6 @2xl:col-span-1 @2xl:pl-0">
+          <DeliveryRiskCounts
+            title={t(($) => $.delivery.risk_section.no_project)}
+            items={risks}
+            onClick={() => onOpenRisks(NO_PROJECT_GROUP_ID)}
+          />
+        </div>
         <div className="min-w-0 pl-6 @2xl:pl-0">
           <span className="block truncate font-medium text-muted-foreground">—</span>
         </div>

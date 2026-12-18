@@ -1,4 +1,4 @@
-import type { DeliveryRow, Issue, ProjectProgress } from "@multica/core/types";
+import type { DeliveryRiskItem, DeliveryRiskKind, DeliveryRow, Issue, ProjectProgress } from "@multica/core/types";
 
 export type DeliveryCtx = { today: string };
 export type RiskReason = "started_without_task" | "overdue" | "blocked_or_failed";
@@ -195,3 +195,12 @@ export function filterRows(rows: DeliveryRow[], filters: DeliveryFilters): Deliv
 
 /** The five group values, in the prototype's order, as stored in the DB. */
 export const DELIVERY_CATEGORY_IDS = ["", "pipeline", "product", "delivery", "toolkit"] as const;
+
+/** How many risk tasks of each kind a project (or 无项目) has. */
+export function countRiskKinds(items: readonly DeliveryRiskItem[]): Record<DeliveryRiskKind, number> {
+  const counts: Record<DeliveryRiskKind, number> = { blocked: 0, overdue: 0, due_soon: 0 };
+  for (const item of items) {
+    for (const kind of item.kinds) counts[kind]++;
+  }
+  return counts;
+}

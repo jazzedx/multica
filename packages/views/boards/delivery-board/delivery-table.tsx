@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import type { DeliveryRiskItem, DeliveryRow } from "@multica/core/types";
 import type { CollaborationIndex } from "../boards-model";
 import { useBoardsT } from "../i18n";
 import { DeliveryRowGroup, NO_PROJECT_GROUP_ID, NoProjectRowGroup, deliveryGrid } from "./delivery-row";
+import { DeliveryRiskDrawer } from "./delivery-risk-drawer";
 import type { DeliveryCtx } from "./delivery-model";
 
 export function DeliveryTable({
@@ -40,6 +42,18 @@ export function DeliveryTable({
   onOpenIssue: (id: string) => void;
 }) {
   const { t } = useBoardsT();
+  const [riskTarget, setRiskTarget] = useState<string | null>(null);
+  const selectedProject = riskTarget
+    ? rows.find((row) => row.project.id === riskTarget)
+    : undefined;
+  const drawerTitle =
+    riskTarget === NO_PROJECT_GROUP_ID
+      ? t(($) => $.delivery.risk_section.no_project)
+      : (selectedProject?.project.title ?? "");
+  const drawerItems =
+    riskTarget === NO_PROJECT_GROUP_ID
+      ? (noProject?.risks ?? [])
+      : (risksByProject?.get(riskTarget ?? "") ?? []);
   return (
     <section className="overflow-hidden rounded-xl border bg-card" aria-label={t(($) => $.delivery.title)}>
       <div
@@ -48,6 +62,7 @@ export function DeliveryTable({
         }
       >
         <span className="pl-6">{t(($) => $.delivery.columns.title)}</span>
+        <span>{t(($) => $.delivery.columns.risks)}</span>
         <span>{t(($) => $.delivery.columns.owner)}</span>
         <span>{t(($) => $.delivery.columns.progress)}</span>
         <span>{t(($) => $.delivery.columns.next)}</span>
@@ -62,6 +77,7 @@ export function DeliveryTable({
           editing={editingId === row.project.id}
           index={index}
           risks={risksByProject?.get(row.project.id) ?? []}
+          onOpenRisks={setRiskTarget}
           onToggle={onToggle}
           onEdit={onEdit}
           onCloseEdit={onCloseEdit}
@@ -76,10 +92,23 @@ export function DeliveryTable({
           index={index}
           isLoading={noProject.isLoading}
           isError={noProject.isError}
+          onOpenRisks={setRiskTarget}
           onToggle={onToggle}
           onOpenIssue={onOpenIssue}
         />
       ) : null}
+      <DeliveryRiskDrawer
+        open={riskTarget != null}
+        title={drawerTitle}
+        items={drawerItems}
+        onOpenChange={(open) => {
+          if (!open) setRiskTarget(null);
+        }}
+        onOpenIssue={(id) => {
+          setRiskTarget(null);
+          onOpenIssue(id);
+        }}
+      />
     </section>
   );
 }
