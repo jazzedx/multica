@@ -9,8 +9,10 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func TestWorkflowReuse(t *testing.T) {
@@ -147,5 +149,28 @@ func TestWorkflowReuseText(t *testing.T) {
 	}
 	if strings.Contains(remapAgentRefs("mention://agent/source", map[string]string{"source": "target"}), "source") {
 		t.Fatal("stale agent link")
+	}
+}
+
+func TestWorkflowReuseSkipsSkillsTheMemberCannotSee(t *testing.T) {
+	user := parseUUID(uuid.NewString())
+	other := parseUUID(uuid.NewString())
+	member := db.Member{UserID: user, Role: "member"}
+	restricted := db.ListAgentSkillSummariesRow{CreatedBy: other, Visibility: skillVisibilityMembers}
+	for _, tc := range []struct {
+		name  string
+		m     db.Member
+		skill db.ListAgentSkillSummariesRow
+		want  bool
+	}{
+		{"workspace skill", member, db.ListAgentSkillSummariesRow{CreatedBy: other, Visibility: "workspace"}, true},
+		{"members-only, not listed", member, restricted, false},
+		{"members-only, listed", member, db.ListAgentSkillSummariesRow{CreatedBy: other, Visibility: skillVisibilityMembers, VisibleTo: []pgtype.UUID{user}}, true},
+		{"members-only, own skill", member, db.ListAgentSkillSummariesRow{CreatedBy: user, Visibility: skillVisibilityMembers}, true},
+		{"members-only, admin", db.Member{UserID: user, Role: "admin"}, restricted, true},
+	} {
+		if got := memberMayCopySkill(tc.m, tc.skill); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

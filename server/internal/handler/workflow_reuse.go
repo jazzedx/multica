@@ -287,6 +287,15 @@ func remapAgentRefs(text string, ids map[string]string) string {
 	return text
 }
 
+// memberMayCopySkill reports whether a reused agent may keep a skill bound to
+// its source. The copy belongs to the requesting member, and a bound skill is
+// visible to the agent's runs, so a members-only skill the member cannot see
+// is left out, as CreateAgent refuses it.
+func memberMayCopySkill(m db.Member, skill db.ListAgentSkillSummariesRow) bool {
+	access := skillAccessOfSummary(skill.ID, skill.CreatedBy, skill.Visibility, skill.VisibleTo)
+	return memberCanViewSkill(access, m.UserID, roleAllowed(m.Role, "owner", "admin"))
+}
+
 func copyWorkflowAgent(r *http.Request, q *db.Queries, m db.Member, rt db.AgentRuntime, src db.Agent, in workflowReuseRequest, target string) (db.Agent, error) {
 	ctx := r.Context()
 	// Only replace our own metadata line, preserving edits below it.
@@ -317,6 +326,9 @@ func copyWorkflowAgent(r *http.Request, q *db.Queries, m db.Member, rt db.AgentR
 	for _, skill := range skills {
 		if skill.WorkspaceID != m.WorkspaceID {
 			return a, errors.New("invalid workspace skill")
+		}
+		if !memberMayCopySkill(m, skill) {
+			continue
 		}
 		if err = q.AddAgentSkill(ctx, db.AddAgentSkillParams{AgentID: a.ID, SkillID: skill.ID}); err != nil {
 			return a, err
