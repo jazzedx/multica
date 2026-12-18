@@ -317,6 +317,9 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin, 
 		}
 	}
 
+	// A quick view or KPI bucket narrows the explicit status filter rather
+	// than adding to it, so the two are intersected below.
+	var viewStatuses []string
 	view := strings.TrimSpace(q.Get("view"))
 	switch view {
 	case "mine_submitted":
@@ -330,7 +333,7 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin, 
 		if !admin {
 			return f, false
 		}
-		f.StatusIn = append(f.StatusIn, "pending")
+		viewStatuses = append(viewStatuses, "pending")
 	case "pending":
 		// 「待我处理」: feedback whose current handler (当前处理人) is the
 		// viewer — the same rule for admins and ordinary members alike.
@@ -338,22 +341,25 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin, 
 			f.AssigneeIDs = appendUUID(f.AssigneeIDs, viewerUserID)
 		}
 	case "needs_verify":
-		f.StatusIn = append(f.StatusIn, "awaiting_verification")
+		viewStatuses = append(viewStatuses, "awaiting_verification")
 		if viewerUserID != "" {
 			f.SubmitterIDs = appendUUID(f.SubmitterIDs, viewerUserID)
 		}
 	case "closed":
-		f.StatusIn = append(f.StatusIn, "closed")
+		viewStatuses = append(viewStatuses, "closed")
 	case "open":
-		f.StatusIn = append(f.StatusIn, "accepted", "in_progress", "awaiting_verification")
+		viewStatuses = append(viewStatuses, "accepted", "in_progress", "awaiting_verification")
 	default:
 		bucket := strings.TrimSpace(q.Get("bucket"))
 		switch bucket {
 		case "accepted":
-			f.StatusIn = append(f.StatusIn, "accepted", "in_progress", "awaiting_verification")
+			viewStatuses = append(viewStatuses, "accepted", "in_progress", "awaiting_verification")
 		case "closed":
-			f.StatusIn = append(f.StatusIn, "closed", "declined")
+			viewStatuses = append(viewStatuses, "closed", "declined")
 		}
+	}
+	if viewStatuses != nil {
+		f.StatusIn = intersectFeedbackStatuses(f.StatusIn, viewStatuses)
 	}
 	if f.TypeKeys == nil {
 		f.TypeKeys = []string{}
@@ -368,6 +374,33 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin, 
 		f.StatusIn = []string{}
 	}
 	return f, true
+}
+
+// experienceFeedbackNoStatus matches no feedback status. It stands in for an
+// empty intersection, since an empty status list means "any status".
+const experienceFeedbackNoStatus = "__none__"
+
+// intersectFeedbackStatuses keeps the view's statuses the caller also asked
+// for. Without an explicit status filter the view's statuses apply as they
+// are; an empty intersection matches nothing.
+func intersectFeedbackStatuses(requested, view []string) []string {
+	if len(requested) == 0 {
+		return view
+	}
+	wanted := make(map[string]bool, len(requested))
+	for _, s := range requested {
+		wanted[s] = true
+	}
+	out := []string{}
+	for _, s := range view {
+		if wanted[s] {
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		return []string{experienceFeedbackNoStatus}
+	}
+	return out
 }
 
 // experienceFeedbackSearchDirs reads the keyword search. `search_in` selects

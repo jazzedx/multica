@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1010,4 +1012,35 @@ func TestExperienceFeedbackFieldLimits(t *testing.T) {
 	}
 	comment(strings.Repeat("c", 20001)).Want(http.StatusBadRequest)
 	comment(strings.Repeat("评", 20000)).Want(http.StatusCreated)
+}
+
+func TestExperienceFeedbackListFiltersIntersectViewAndStatuses(t *testing.T) {
+	cases := []struct {
+		query string
+		want  []string
+	}{
+		{"view=pending_admin", []string{"pending"}},
+		{"view=pending_admin&statuses=closed", []string{experienceFeedbackNoStatus}},
+		{"view=pending_admin&statuses=pending,closed", []string{"pending"}},
+		{"bucket=accepted&statuses=declined", []string{experienceFeedbackNoStatus}},
+		{"bucket=accepted&statuses=in_progress,declined", []string{"in_progress"}},
+		{"bucket=closed", []string{"closed", "declined"}},
+		{"view=needs_verify&statuses=accepted", []string{experienceFeedbackNoStatus}},
+		{"view=open&statuses=awaiting_verification", []string{"awaiting_verification"}},
+		{"statuses=closed,declined", []string{"closed", "declined"}},
+		{"view=mine_submitted&statuses=closed", []string{"closed"}},
+		{"", []string{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.query, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/x?"+tc.query, nil)
+			f, ok := experienceFeedbackListFilters(r, testUserID, true, true)
+			if !ok {
+				t.Fatalf("filters refused %q", tc.query)
+			}
+			if !slices.Equal(f.StatusIn, tc.want) {
+				t.Fatalf("StatusIn = %v, want %v", f.StatusIn, tc.want)
+			}
+		})
+	}
 }
