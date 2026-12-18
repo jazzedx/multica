@@ -523,6 +523,37 @@ describe("ResearchWorkbench three-column layout", () => {
     expect(screen.queryByRole("button", { name: /发布|研发|拆分|部署/ })).toBeNull();
   });
 
+  it("separates rail, canvas and card surfaces and keeps focus semantics explicit", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    const nav = screen.getByRole("navigation", { name: RESEARCH_COPY.zonesLabel });
+    const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.evidenceTitle });
+    const group = document.querySelector('[data-group="rule"]') as HTMLElement;
+    const card = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
+    const conflict = document.querySelector('[data-entry="OQ-001"]') as HTMLElement;
+
+    expect(nav.getAttribute("data-surface")).toBe("rail");
+    expect(aside.getAttribute("data-surface")).toBe("rail");
+    expect(group.getAttribute("data-surface")).toBe("canvas");
+    expect(card.getAttribute("data-surface")).toBe("card");
+    expect(conflict.getAttribute("data-kind")).toBe("conflict");
+
+    // Cards read as the raised surface against the group canvas, not the reverse.
+    expect(card.className).not.toMatch(/(^|\s)bg-background(\s|$)/);
+    expect(group.className).not.toMatch(/(^|\s)bg-card(\s|$)/);
+
+    fireEvent.click(card.querySelector("button") as HTMLElement);
+    await waitFor(() => expect(card.getAttribute("data-selected")).toBe("true"));
+    expect(card.querySelector("button")?.getAttribute("aria-pressed")).toBe("true");
+
+    const confirmed = within(card).getByText(RESEARCH_COPY.lockedBadge);
+    expect(confirmed.getAttribute("data-status-tone")).toBe("confirmed");
+    const pending = within(conflict).getByText(RESEARCH_COPY.knowledgePendingBadge);
+    expect(pending.getAttribute("data-status-tone")).toBe("pending");
+  });
+
   it("initializes the knowledge base once when the project has none", async () => {
     mocks.request.mockImplementation(async (path: string, init?: { method?: string }) => {
       if (path.endsWith("/knowledge-base")) {
