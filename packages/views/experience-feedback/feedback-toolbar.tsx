@@ -19,7 +19,7 @@ export type FeedbackView = ExperienceFeedbackViewFilter | "pending_admin";
 // the viewer (全部 / 我提交的 / 待我处理 = 当前处理人是我 / 待我验证), the last
 // is the admins' intake queue — every feedback still awaiting acceptance,
 // whoever handles it.
-const VIEW_OPTIONS: { value: FeedbackView; label: string; group: string }[] = [
+export const VIEW_OPTIONS: { value: FeedbackView; label: string; group: string }[] = [
   { value: "all", label: "全部", group: "mine" },
   { value: "mine_submitted", label: "我提交的", group: "mine" },
   { value: "pending", label: "待我处理", group: "mine" },

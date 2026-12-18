@@ -15,7 +15,14 @@ vi.mock("@multica/core/permissions", async (importOriginal) => ({
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/config", () => ({ useFeatureEnabled: () => true }));
-vi.mock("../navigation", () => ({ useNavigation: () => ({ searchParams: new URLSearchParams() }), AppLink: "a" }));
+const nav = vi.hoisted(() => ({
+  searchParams: new URLSearchParams(),
+  replaceSearch: undefined as undefined | ((next: URLSearchParams) => void),
+}));
+vi.mock("../navigation", () => ({
+  useNavigation: () => ({ searchParams: nav.searchParams, replaceSearch: nav.replaceSearch }),
+  AppLink: "a",
+}));
 
 vi.mock("../layout/collection-page", () => ({
   CollectionPageState: ({ description, actions }: { description?: ReactNode; actions?: ReactNode }) => (
@@ -96,6 +103,8 @@ vi.mock("../common/table-pager", () => ({
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  nav.searchParams = new URLSearchParams();
+  nav.replaceSearch = undefined;
 });
 
 function renderHub(
@@ -330,5 +339,55 @@ describe("Feedback hub status-flow dialog", () => {
     await waitFor(() =>
       expect(screen.getByRole("dialog", { name: "workflow" })).toHaveTextContent("current in_progress"),
     );
+  });
+});
+
+describe("Feedback hub URL state", () => {
+  it("reopens the quick view and bucket a copied link carries", async () => {
+    const urls: string[] = [];
+    nav.searchParams = new URLSearchParams("view=needs_verify&type=problem");
+    nav.replaceSearch = (next) => urls.push(next.toString());
+    const { last } = renderHub("member");
+    await screen.findByText("Total 2");
+    expect(last()).toMatchObject({ view: "needs_verify", type_key: "problem" });
+    expect(screen.getByLabelText("只看")).toHaveTextContent("待我验证");
+    expect(urls).not.toHaveLength(0);
+    expect(urls.every((url) => new URLSearchParams(url).get("view") === "needs_verify")).toBe(true);
+    cleanup();
+
+    urls.length = 0;
+    nav.searchParams = new URLSearchParams("bucket=closed");
+    renderHub("member");
+    await waitFor(() => expect(screen.getByRole("button", { name: "已闭环 7" })).toHaveAttribute("aria-pressed", "true"));
+    expect(urls).not.toHaveLength(0);
+    expect(urls.every((url) => new URLSearchParams(url).get("bucket") === "closed")).toBe(true);
+    cleanup();
+
+    urls.length = 0;
+    nav.searchParams = new URLSearchParams("view=closed");
+    const closed = renderHub("member");
+    await waitFor(() => expect(closed.last().view).toBe("closed"));
+    expect(screen.getByLabelText("只看")).toHaveTextContent("已闭环");
+    expect(urls).not.toHaveLength(0);
+    expect(urls.every((url) => new URLSearchParams(url).get("view") === "closed")).toBe(true);
+  });
+
+  it("keeps a linked intake queue until the summary allows it", async () => {
+    const urls: string[] = [];
+    nav.searchParams = new URLSearchParams("view=pending_admin");
+    nav.replaceSearch = (next) => urls.push(next.toString());
+    const { last } = renderHub("member", 4, 0, true);
+    await screen.findByText("Total 4");
+    expect(last().view).toBe("pending_admin");
+    expect(urls).not.toHaveLength(0);
+    expect(urls.every((url) => url === "view=pending_admin")).toBe(true);
+  });
+
+  it("ignores unknown views and buckets", async () => {
+    nav.searchParams = new URLSearchParams("view=bogus&bucket=nope");
+    const { last } = renderHub("member");
+    await screen.findByText("Total 40");
+    expect(last()).not.toHaveProperty("view");
+    expect(last()).not.toHaveProperty("bucket");
   });
 });

@@ -25,7 +25,7 @@ import { AppLink, useNavigation } from "../navigation";
 import { paths } from "@multica/core/paths";
 import { FeedbackKpiStrip, type FeedbackBucket } from "./feedback-kpi-strip";
 import { ExperienceFeedbackList } from "./feedback-list";
-import { FeedbackToolbar, type FeedbackView } from "./feedback-toolbar";
+import { FeedbackToolbar, VIEW_OPTIONS, type FeedbackView } from "./feedback-toolbar";
 import { FeedbackCreateDialog } from "./feedback-create-dialog";
 import { FeedbackDetailSheet, type FeedbackDetailTab } from "./feedback-detail-sheet";
 import { openExperienceFeedbackHandover } from "./feedback-handover";
@@ -63,6 +63,18 @@ const TYPE_FILTER_OPTIONS = [
   { value: "requirement", label: "需求单" },
 ];
 
+// Quick views and KPI buckets a copied link may carry (?view=, ?bucket=).
+const URL_VIEWS: readonly FeedbackView[] = VIEW_OPTIONS.map((option) => option.value).filter((view) => view !== "all");
+const URL_BUCKETS: readonly FeedbackBucket[] = ["accepted", "closed"];
+
+function parseUrlView(value: string | null): FeedbackView {
+  return URL_VIEWS.find((view) => view === value) ?? "all";
+}
+
+function parseUrlBucket(value: string | null): FeedbackBucket {
+  return URL_BUCKETS.find((bucket) => bucket === value) ?? "all";
+}
+
 export function FeedbackHubPage() {
   const { t } = useT("issues");
   const enabled = useFeatureEnabled(EXPERIENCE_FEEDBACK_V1_FLAG, false);
@@ -72,8 +84,8 @@ export function FeedbackHubPage() {
   const { sceneLineFor } = useFeedbackSceneCatalog();
   const { t: tBoards } = useT("boards");
   const { t: tLayout } = useT("layout");
-  const [bucket, setBucket] = useState<FeedbackBucket>("all");
-  const [selectedView, setView] = useState<FeedbackView>("all");
+  const [bucket, setBucket] = useState<FeedbackBucket>(() => parseUrlBucket(searchParams.get("bucket")));
+  const [selectedView, setView] = useState<FeedbackView>(() => parseUrlView(searchParams.get("view")));
   const [filter, setFilter] = useState<ExperienceFeedbackFilter>(() =>
     parseExperienceFeedbackFilter(searchParams),
   );
@@ -144,17 +156,21 @@ export function FeedbackHubPage() {
   }, [titleQuery, view, bucket, filter]);
 
   // Keep the filter and the quick view in the URL so a copied link reopens
-  // the same list. `ref` (an open detail) is preserved.
-  const urlSignature = `${serializeExperienceFeedbackFilter(filter).toString()}|${view}|${bucket}`;
+  // the same list. `ref` (an open detail) is preserved. The keyword is the
+  // debounced one, so typing rewrites the URL once per pause. Until the
+  // summary says whether 待受理 is allowed, keep the view the link asked for
+  // instead of stripping it.
+  const urlFilter = serializeExperienceFeedbackFilter(apiFilter);
+  const urlView = summaryQuery.data ? view : selectedView;
+  const urlSignature = `${urlFilter.toString()}|${urlView}|${bucket}`;
   const lastUrlSignature = useRef<string>("");
   useEffect(() => {
     if (!replaceSearch) return;
     if (lastUrlSignature.current === urlSignature) return;
     lastUrlSignature.current = urlSignature;
     const next = new URLSearchParams();
-    const serialized = serializeExperienceFeedbackFilter(filter);
-    serialized.forEach((value, key) => next.set(key, value));
-    if (view !== "all") next.set("view", view);
+    urlFilter.forEach((value, key) => next.set(key, value));
+    if (urlView !== "all") next.set("view", urlView);
     if (bucket !== "all") next.set("bucket", bucket);
     const ref = searchParams.get("ref");
     if (ref) next.set("ref", ref);
