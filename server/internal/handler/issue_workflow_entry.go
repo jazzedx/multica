@@ -376,6 +376,10 @@ func (h *Handler) workflowHandoffBrief(ctx context.Context, issue db.Issue, hand
 // project's workflow, for the assignee's brief.
 func (h *Handler) workflowBriefInput(ctx context.Context, issue db.Issue, def issueworkflow.Definition, project db.Project) issueworkflow.BriefInput {
 	resolver := issuestatus.NewResolver(issue.WorkspaceID)
+	// A brief names the same handler once per step that hands off to it. The
+	// issue and project are fixed for this input, so one lookup per handler
+	// (initiator resolution costs several queries) serves every step.
+	handlerNames := map[issueworkflow.Handler]string{}
 	return issueworkflow.BriefInput{
 		Workflow:        def,
 		ProjectName:     project.Title,
@@ -397,7 +401,12 @@ func (h *Handler) workflowBriefInput(ctx context.Context, issue db.Issue, def is
 			if !step.HandsOff() {
 				return ""
 			}
-			return h.stepHandlerName(ctx, issue, project, step)
+			if name, ok := handlerNames[step.Handler]; ok {
+				return name
+			}
+			name := h.stepHandlerName(ctx, issue, project, step)
+			handlerNames[step.Handler] = name
+			return name
 		},
 	}
 }

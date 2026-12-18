@@ -1713,3 +1713,21 @@ func TestDescriptionHandoffExplicitMemberOverride(t *testing.T) {
 		t.Fatalf("explicit member overridden: assignee=%s/%s", kind, id)
 	}
 }
+
+func TestWorkflowBriefInputResolvesEachHandlerOnce(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	agent := dbfx.Agent(t, "brief handler", testRuntimeID)
+	issue := db.Issue{WorkspaceID: parseUUID(testWorkspaceID)}
+	input := testHandler.workflowBriefInput(t.Context(), issue, issueworkflow.Definition{}, db.Project{WorkspaceID: issue.WorkspaceID})
+	step := issueworkflow.Step{StatusKey: "todo", Handler: issueworkflow.Handler{Type: issueworkflow.HandlerAgent, ID: agent}}
+	if got := input.HandlerName(step); got != "brief handler" {
+		t.Fatalf("first name %q", got)
+	}
+	dbfx.Exec(t, "UPDATE agent SET name='renamed brief handler' WHERE id=$1", agent)
+	step.StatusKey = "in_progress"
+	if got := input.HandlerName(step); got != "brief handler" {
+		t.Fatalf("handler resolved again: %q", got)
+	}
+}
