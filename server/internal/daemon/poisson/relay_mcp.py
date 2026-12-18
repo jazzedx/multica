@@ -31,6 +31,12 @@ VERSIONS = ('2025-06-18', '2025-03-26', '2024-11-05')
 RELAY_TOOLS_JSON_BUDGET = (2 << 20) - (64 << 10)
 _DESCRIPTION_LIMIT = 2000
 _DISCOVERY_SCHEMA = {'type': 'object', 'properties': {}, 'additionalProperties': True}
+# A single schema above this size is replaced by the open discovery schema.
+SCHEMA_LIMIT = 64 << 10
+
+
+def _json_size(value):
+    return len(json.dumps(value, ensure_ascii=False, allow_nan=False).encode())
 
 
 def basic_tools(adapter):
@@ -59,7 +65,7 @@ def _tools_list_reply_size(tools, rpc_id=1):
     return len(json.dumps(payload, ensure_ascii=False, allow_nan=False).encode())
 
 
-def _sanitize_listed_tool(tool, discovery=False):
+def _sanitize_listed_tool(tool):
     if type(tool) is not dict:
         return None
     name = tool.get('name')
@@ -69,28 +75,46 @@ def _sanitize_listed_tool(tool, discovery=False):
     description = tool.get('description')
     if type(description) is str and description:
         clean['description'] = description[:_DESCRIPTION_LIMIT]
-    if discovery:
-        clean['inputSchema'] = _DISCOVERY_SCHEMA
-    else:
-        schema = tool.get('inputSchema')
-        if type(schema) is dict:
-            try:
-                json.dumps(schema, allow_nan=False)
+    # Agents need the real argument names and required fields; fall back
+    # to the open schema only for a missing, non-object or oversized one.
+    schema = tool.get('inputSchema')
+    clean['inputSchema'] = _DISCOVERY_SCHEMA
+    if type(schema) is dict and schema.get('type') == 'object':
+        try:
+            if _json_size(schema) <= SCHEMA_LIMIT:
                 clean['inputSchema'] = schema
-            except (TypeError, ValueError):
-                clean['inputSchema'] = _DISCOVERY_SCHEMA
-        annotations = tool.get('annotations')
-        if type(annotations) is dict:
-            try:
-                json.dumps(annotations, allow_nan=False)
+        except (TypeError, ValueError):
+            pass
+    annotations = tool.get('annotations')
+    if type(annotations) is dict:
+        try:
+            if _json_size(annotations) <= SCHEMA_LIMIT:
                 clean['annotations'] = annotations
-            except (TypeError, ValueError):
-                pass
+        except (TypeError, ValueError):
+            pass
     return clean
 
 
+def _open_schemas_until_fit(pinned_names, sanitized):
+    """Replace the largest schemas, other tools before pinned ones, until the reply fits."""
+    try:
+        size = _tools_list_reply_size(sanitized)
+    except (TypeError, ValueError):
+        return
+    discovery = _json_size(_DISCOVERY_SCHEMA)
+    detailed = [entry for entry in sanitized if entry['inputSchema'] is not _DISCOVERY_SCHEMA]
+    detailed.sort(key=lambda entry: (entry['name'] in pinned_names, -_json_size(entry['inputSchema'])))
+    for entry in detailed:
+        if size <= RELAY_TOOLS_JSON_BUDGET:
+            return
+        size -= _json_size(entry['inputSchema']) - discovery
+        entry['inputSchema'] = _DISCOVERY_SCHEMA
+
+
 def _fit_tools_for_relay(pinned_names, tools):
-    sanitized = [entry for entry in (_sanitize_listed_tool(tool, discovery=True) for tool in tools) if entry]
+    sanitized = [entry for entry in (_sanitize_listed_tool(tool) for tool in tools) if entry]
+    # Schemas go before tools: an open schema still lets agents call a tool.
+    _open_schemas_until_fit(pinned_names, sanitized)
     while sanitized:
         try:
             if _tools_list_reply_size(sanitized) <= RELAY_TOOLS_JSON_BUDGET:

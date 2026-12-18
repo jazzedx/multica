@@ -87,6 +87,46 @@ class RelayMCPTest(unittest.TestCase):
         self.assertLess(len(tools), len(upstream))
         self.assertLessEqual(relay_mcp._tools_list_reply_size(tools), 4096)
 
+    def test_upstream_schemas_and_annotations_reach_tools_list(self):
+        confluence = [{'name': 'confluence_get_page', 'annotations': {'readOnlyHint': True},
+                       'inputSchema': {'type': 'object', 'properties': {'page_id': {'type': 'string'}}, 'required': ['page_id']}},
+                      {'name': 'confluence_upload_attachments', 'description': 'Bulk',
+                       'inputSchema': {'type': 'object', 'properties': {'content_id': {'type': 'string'},
+                                                                        'file_paths': {'type': 'string'}},
+                                       'required': ['content_id', 'file_paths']}}]
+        session = SimpleNamespace(request=lambda method, params, request_id=1: {'result': {'tools': confluence}})
+        with patch.object(relay_mcp.confluence_mcp, 'available', return_value=True), \
+                patch.object(relay_mcp.confluence_mcp, '_session', return_value=session), \
+                patch.object(relay_mcp.confluence_mcp, '_close'):
+            tools = {t['name']: t for t in self.rpc('confluence', 'tools/list', {})['result']['tools']}
+        self.assertEqual(tools['confluence_get_page']['inputSchema']['required'], ['page_id'])
+        self.assertEqual(tools['confluence_get_page']['annotations'], {'readOnlyHint': True})
+        upload = tools['confluence_upload_attachments']['inputSchema']
+        self.assertEqual(upload['required'], ['content_id', 'files'])
+        self.assertEqual(upload['properties']['files']['items']['required'], ['filename', 'content_base64'])
+
+        ones = [{'name': 'get_issue_details', 'annotations': {'readOnlyHint': True},
+                 'inputSchema': {'type': 'object', 'properties': {'issueID': {'type': 'string'}}, 'required': ['issueID']}}]
+        session = SimpleNamespace(request=lambda method, params, request_id=1: {'result': {'tools': ones}},
+                                  close=lambda: None)
+        with patch.object(relay_mcp.ones_official, '_session', return_value=session):
+            tools = self.rpc('ones', 'tools/list', {})['result']['tools']
+        self.assertEqual(tools[0]['inputSchema']['required'], ['issueID'])
+        self.assertEqual(tools[0]['annotations'], {'readOnlyHint': True})
+
+    def test_schemas_are_opened_before_tools_are_dropped(self):
+        schema = {'type': 'object', 'properties': {f'field_{n}': {'type': 'string', 'description': 'x' * 80} for n in range(10)}}
+        upstream = [{'name': f'tool_{index}', 'inputSchema': schema} for index in range(20)]
+        upstream.append({'name': 'small', 'inputSchema': {'type': 'object', 'properties': {'q': {'type': 'string'}}, 'required': ['q']}})
+        opened = [{'name': tool['name'], 'inputSchema': relay_mcp._DISCOVERY_SCHEMA} for tool in upstream]
+        budget = relay_mcp._tools_list_reply_size(opened) + 200
+        with patch.object(relay_mcp, 'RELAY_TOOLS_JSON_BUDGET', budget), \
+                patch.object(relay_mcp.ones_official, 'tools', return_value=upstream):
+            tools = self.rpc('ones', 'tools/list', {})['result']['tools']
+        self.assertEqual(len(tools), len(upstream))
+        self.assertLessEqual(relay_mcp._tools_list_reply_size(tools), budget)
+        self.assertEqual(tools[-1]['inputSchema']['required'], ['q'])
+
     def test_malformed_upstream_entries_are_skipped(self):
         upstream = [{'name': 'who_am_i'}, {'description': 'no name'}, 'bad', {'name': ''}]
         with patch.object(relay_mcp.ones_official, 'tools', return_value=upstream):

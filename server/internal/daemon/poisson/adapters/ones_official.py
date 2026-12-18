@@ -37,9 +37,12 @@ def _trim_listed_tool(tool):
     description = tool.get('description')
     if type(description) is str and description:
         trimmed['description'] = description[:_DESCRIPTION_LIMIT]
-    # Full schemas are not needed for relay discovery; large or exotic schemas
-    # can make the JSON-RPC reply exceed the relay's 2 MiB stdout cap.
-    trimmed['inputSchema'] = {'type': 'object', 'properties': {}, 'additionalProperties': True}
+    # Keep the schema and annotations so agents see argument names and hints.
+    # The relay replaces oversized or invalid schemas, and fits the whole
+    # reply into its 2 MiB stdout cap before tools are dropped.
+    for key in ('inputSchema', 'annotations'):
+        if type(tool.get(key)) is dict:
+            trimmed[key] = tool[key]
     return trimmed
 
 
