@@ -104,10 +104,23 @@ export interface AnalysisPackage {
   gaps: AnalysisGap[];
 }
 
+export interface AnalysisKnowledgeSuggestion {
+  id: string;
+  categoryKey: string;
+  title: string;
+  content: string;
+  source: string;
+  relatedRequirements: string[];
+  kind: string;
+  conflict: boolean;
+  conflictReason: string;
+}
+
 export interface AnalysisAssistantSuggestion {
   scopeDraft: string[];
   exclusionDraft: string[];
   oqSuggestions: { id: string; decision: string; owner: string }[];
+  knowledgeSuggestions: AnalysisKnowledgeSuggestion[];
 }
 
 export type AnalysisAssistantReply =
@@ -710,6 +723,47 @@ export function parseAnalysisAssistantReply(raw: unknown): AnalysisAssistantRepl
         return [{ id, decision, owner }];
       })
     : [];
+  const knowledgeSuggestions = Array.isArray(record.knowledgeSuggestions)
+    ? record.knowledgeSuggestions.flatMap((entry) => {
+        if (typeof entry !== "object" || entry === null) return [];
+        const item = entry as Record<string, unknown>;
+        const id = typeof item.id === "string" ? item.id.trim() : "";
+        const title = typeof item.title === "string" ? item.title.trim() : "";
+        const content = typeof item.content === "string" ? item.content.trim() : "";
+        if (!id && !title) return [];
+        const categoryKey =
+          typeof item.categoryKey === "string"
+            ? item.categoryKey.trim()
+            : typeof item.category_key === "string"
+              ? item.category_key.trim()
+              : "";
+        const source = typeof item.source === "string" ? item.source.trim() : "";
+        const relatedRequirements = stringList(
+          item.relatedRequirements ?? item.related_requirements,
+        );
+        const kind = typeof item.kind === "string" ? item.kind.trim() : "";
+        const conflict = item.conflict === true;
+        const conflictReason =
+          typeof item.conflictReason === "string"
+            ? item.conflictReason.trim()
+            : typeof item.conflict_reason === "string"
+              ? item.conflict_reason.trim()
+              : "";
+        return [
+          {
+            id,
+            categoryKey,
+            title,
+            content,
+            source,
+            relatedRequirements,
+            kind,
+            conflict,
+            conflictReason,
+          },
+        ];
+      })
+    : [];
   return {
     available: true,
     reply,
@@ -717,6 +771,7 @@ export function parseAnalysisAssistantReply(raw: unknown): AnalysisAssistantRepl
       scopeDraft: stringList(record.scopeDraft),
       exclusionDraft: stringList(record.exclusionDraft),
       oqSuggestions,
+      knowledgeSuggestions,
     },
   };
 }

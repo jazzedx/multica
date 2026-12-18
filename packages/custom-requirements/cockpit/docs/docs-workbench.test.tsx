@@ -2092,3 +2092,304 @@ describe("Spec & UED Studio", () => {
     );
   });
 });
+
+describe("MULT-103 consolidated review, stale sync and knowledge write-back", () => {
+  const REVIEW_DECISION = [
+    "/note <!-- analysis:decision requirement=REQ-0241 -->",
+    "",
+    "- 范围：列表导出",
+    "- 排除项：导入",
+    "- BIZ-001：豁免｜责任人：张三",
+    "- OQ-001：关闭｜责任人：张三",
+  ].join("\n");
+
+  const CONTRACT_CONTENT = [
+    "- 项目：项目一",
+    "- 关联需求：REQ-0241",
+    "- 文档类型：契约与决策",
+    "- 状态/版本说明：AI 草稿",
+    "- 来源知识条目：BR-001",
+    "- 上游 revision：PRD doc-prd@2；UED doc-ued@2",
+    "",
+    "## 正文",
+    "",
+    "人工契约与决策内容。",
+    "",
+  ].join("\n");
+
+  const ARCH_CONTENT = [
+    "- 项目：项目一",
+    "- 关联需求：REQ-0241",
+    "- 文档类型：4A 架构",
+    "- 状态/版本说明：AI 草稿",
+    "- 来源知识条目：BR-001",
+    "- 上游 revision：PRD doc-prd@2；UED doc-ued@2；需求 REQ-0241",
+    "",
+    "## 正文",
+    "",
+    "## 业务架构",
+    "- 现状：人工架构基线",
+    "",
+  ].join("\n");
+
+  const CONTRACT_STAGE_DOC = {
+    doc_id: "doc-contract",
+    doc_title: "契约与决策 - REQ-0241 跨端消息已读同步",
+    revision: 1,
+    category: "契约与决策",
+    project: "项目一",
+    related_requirements: ["REQ-0241"],
+    version_note: "AI 草稿",
+    source_knowledge_ids: ["BR-001"],
+  };
+
+  const ARCH_STAGE_DOC = {
+    doc_id: "doc-arch",
+    doc_title: "4A 架构 - REQ-0241 跨端消息已读同步",
+    revision: 1,
+    category: "4A 架构",
+    project: "项目一",
+    related_requirements: ["REQ-0241"],
+    version_note: "AI 草稿",
+    source_knowledge_ids: ["BR-001"],
+  };
+
+  it("shows G2–G5 evidence in one review sheet and approves overall in G2→G5 order", async () => {
+    mocks.catalogRaw = g3CatalogRaw([
+      ...(g4StageDocs(true, 2) as unknown[]),
+      CONTRACT_STAGE_DOC,
+      ARCH_STAGE_DOC,
+    ]);
+    mocks.docs = {
+      ...baseDocs(),
+      "doc-prd": g4PrdDoc(2),
+      "doc-ued": g4UedDoc(2),
+      "doc-contract": {
+        id: "doc-contract",
+        title: "契约与决策 - REQ-0241 跨端消息已读同步",
+        revision: 1,
+        content: CONTRACT_CONTENT,
+      },
+      "doc-arch": {
+        id: "doc-arch",
+        title: "4A 架构 - REQ-0241 跨端消息已读同步",
+        revision: 1,
+        content: ARCH_CONTENT,
+      },
+    };
+    mocks.timelineComments = [
+      { type: "comment", content: REVIEW_DECISION, created_at: "2026-12-16T00:00:00Z" },
+    ];
+    mocks.issueDescription = G3_DESCRIPTION;
+    const gates: string[] = [];
+    mocks.request.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        if (path.endsWith("/knowledge-base/changes")) {
+          return { project_id: "p1", entries: {} };
+        }
+        if (path.endsWith("/knowledge-base")) return mocks.catalogRaw;
+        if (path === "/api/requirements/gate") {
+          const body = init?.body ? JSON.parse(init.body) : {};
+          gates.push(body.gateId);
+          return {
+            issueId: body.issueId,
+            gateId: body.gateId,
+            gateTitle: "人工门禁",
+            approvedGates: [...gates],
+            recordedDocuments: [],
+            comment: "",
+          };
+        }
+        throw new Error(`unexpected request ${path}`);
+      },
+    );
+
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    const panel = await screen.findByRole("region", { name: "分析评审单" });
+    await waitFor(() => expect(panel.querySelectorAll("[data-review-gate]")).toHaveLength(4));
+    expect(panel.querySelector('[data-review-gate="gate_2"]')).toBeTruthy();
+    expect(panel.querySelector('[data-review-gate="gate_5"]')).toBeTruthy();
+
+    const overall = within(panel).getByRole("button", { name: "整体通过 G2–G5" });
+    await waitFor(() => expect((overall as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(overall);
+    await waitFor(() => expect(gates).toEqual(["gate_2", "gate_3", "gate_4", "gate_5"]));
+    await waitFor(() =>
+      expect(
+        mocks.updateIssue.mock.calls.map((call) => (call[0] as { status: string }).status),
+      ).toEqual(["gate_2", "gate_3", "gate_4", "gate_5"]),
+    );
+    expect(await within(panel).findByText(/整体通过完成/)).toBeTruthy();
+  });
+
+  it("blocks later approval when a stage precheck is unmet and shows its problems", async () => {
+    mocks.catalogRaw = g3CatalogRaw(G3_STAGE_DOCS);
+    mocks.docs = { ...baseDocs(), "doc-prd": g3StageDocDoc(2, G3_BROKEN_PRD) };
+    mocks.timelineComments = [
+      { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_2 -->", created_at: "2026-12-16T00:00:00Z" },
+    ];
+    mocks.issueDescription = G3_DESCRIPTION;
+    const gates: string[] = [];
+    mocks.request.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        if (path.endsWith("/knowledge-base/changes")) return { project_id: "p1", entries: {} };
+        if (path.endsWith("/knowledge-base")) return mocks.catalogRaw;
+        if (path === "/api/requirements/gate") {
+          const body = init?.body ? JSON.parse(init.body) : {};
+          gates.push(body.gateId);
+          return {
+            issueId: body.issueId,
+            gateId: body.gateId,
+            gateTitle: "人工门禁",
+            approvedGates: ["gate_2", body.gateId],
+            recordedDocuments: [],
+            comment: "",
+          };
+        }
+        throw new Error(`unexpected request ${path}`);
+      },
+    );
+
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    const panel = await screen.findByRole("region", { name: "分析评审单" });
+    const overall = within(panel).getByRole("button", { name: "整体通过 G2–G5" });
+    await waitFor(() => expect((overall as HTMLButtonElement).disabled).toBe(true));
+    expect(panel.querySelector('[data-review-gate="gate_3"]')?.textContent).toContain("REQ-001 缺少可验证验收标准");
+    const single = within(panel).getByRole("button", { name: "单阶段通过 G3" }) as HTMLButtonElement;
+    expect(single.disabled).toBe(true);
+    fireEvent.click(single);
+    await waitFor(() => expect(panel.textContent).toContain("REQ-001 缺少可验证验收标准"));
+    expect(gates).toEqual([]);
+  });
+
+  it("flags stale knowledge evidence, generates a reviewable revision draft and clears stale after apply", async () => {
+    mocks.catalogRaw = g3CatalogRaw(G3_STAGE_DOCS);
+    mocks.docs = { ...baseDocs(), "doc-prd": g3StageDocDoc(2, G3_VALID_PRD) };
+    mocks.timelineComments = [
+      { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_2 -->", created_at: "2026-12-16T00:00:00Z" },
+    ];
+    mocks.issueDescription = G3_DESCRIPTION;
+    mocks.changesEntries = {
+      "BR-001": {
+        change: "revised",
+        doc_id: "doc-br",
+        revision: 3,
+        version_number: 3,
+        previous_version: 2,
+        changed_fields: ["content"],
+      },
+    };
+
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    const panel = await screen.findByRole("region", { name: "分析评审单" });
+    await waitFor(() => expect(panel.querySelector('[data-review-stale="prd"]')).toBeTruthy());
+    expect(panel.textContent).toContain("需复核（依据已变更）");
+    expect((within(panel).getByRole("button", { name: "单阶段通过 G3" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(within(panel).getByRole("button", { name: "查看差异 / 重新生成（prd）" }));
+    await waitFor(() => expect(panel.querySelector('[data-review-draft="prd"]')).toBeTruthy());
+    expect(panel.querySelector("[data-review-diff-summary]")?.textContent).toContain("差异摘要");
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "应用修订并更新依据 revision" }),
+    );
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    const saved = mocks.updateDoc.mock.calls[0]?.[0] as {
+      id: string;
+      baseRevision: number;
+      content: string;
+      message: string;
+    };
+    expect(saved.id).toBe("doc-prd");
+    expect(saved.baseRevision).toBe(2);
+    expect(saved.message).toBe("上游变更复核修订");
+    expect(saved.content).toContain("- 上游 revision：知识 doc-br@2");
+    await waitFor(() => expect(panel.querySelector('[data-review-stale="prd"]')).toBeNull());
+  });
+
+  it("shows AI knowledge suggestions, requires explicit conflict confirmation and writes back with merged source", async () => {
+    mocks.catalogRaw = g3CatalogRaw(G3_STAGE_DOCS);
+    mocks.docs = {
+      ...baseDocs(),
+      "doc-prd": g3StageDocDoc(2, G3_VALID_PRD),
+      "doc-br": {
+        id: "doc-br",
+        title: "业务规则",
+        revision: 2,
+        content:
+          "# 业务规则\n\n### BR-001 超期退货特批限额\n- 标题：超期退货特批限额\n- 内容：原规则\n- 来源：素材：M-001\n- 关联需求：REQ-0241\n- 状态：已确认\n",
+      },
+    };
+    mocks.timelineComments = [
+      { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_2 -->", created_at: "2026-12-16T00:00:00Z" },
+    ];
+    mocks.issueDescription = G3_DESCRIPTION;
+    mocks.assistantReply = {
+      available: true,
+      reply: "发现一条新规则与一条冲突。",
+      knowledgeSuggestions: [
+        {
+          id: "BR-002",
+          categoryKey: "business_rule",
+          title: "超期 30 天禁用",
+          content: "超期超过 30 天禁止申请",
+          source: "素材：M-001",
+          relatedRequirements: ["REQ-0241"],
+          kind: "new",
+        },
+        {
+          id: "BR-001",
+          categoryKey: "business_rule",
+          title: "超期退货特批限额",
+          content: "改为超过 8000 拒绝",
+          source: "素材：M-001",
+          relatedRequirements: ["REQ-0241"],
+          kind: "update",
+        },
+      ],
+    };
+
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    const input = await screen.findByLabelText("向分析助手提问");
+    fireEvent.change(input, { target: { value: "检查知识冲突" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    const panel = await screen.findByRole("region", { name: "分析评审单" });
+    await waitFor(() => expect(panel.querySelector('[data-writeback-suggestion="BR-002"]')).toBeTruthy());
+
+    const newRule = panel.querySelector('[data-writeback-suggestion="BR-002"]') as HTMLElement;
+    expect(newRule.textContent).toContain("需求：REQ-0241");
+    expect(newRule.textContent).toContain("revision 2");
+    const conflictRule = panel.querySelector('[data-writeback-suggestion="BR-001"]') as HTMLElement;
+    expect(conflictRule.textContent).toContain("与已确认知识条目 BR-001 不一致");
+    expect((within(conflictRule).getByRole("button", { name: "确认写回 BR-001" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    fireEvent.click(within(newRule).getByRole("button", { name: "确认写回 BR-002" }));
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    const saved = mocks.updateDoc.mock.calls[0]?.[0] as {
+      id: string;
+      content: string;
+      message: string;
+      baseRevision: number;
+    };
+    expect(saved.id).toBe("doc-br");
+    expect(saved.message).toBe("知识回写 BR-002");
+    expect(saved.content).toContain("### BR-002 超期 30 天禁用");
+    expect(saved.content).toContain("- 来源：素材：M-001；需求：REQ-0241");
+    expect(saved.content).toContain("revision 2");
+    expect(saved.content).toContain("- 状态：待确认");
+    await waitFor(() =>
+      expect(
+        mocks.createComment.mock.calls.some((call) =>
+          String((call[0] as { content?: string }).content ?? "").includes(
+            "<!-- analysis:writeback ",
+          ),
+        ),
+      ).toBe(true),
+    );
+  });
+});

@@ -89,7 +89,27 @@ import {
   type StageDocCategory,
 } from "./model";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
+import { useDocsKnowledgeChanges } from "./use-knowledge-base";
+import {
+  buildAnalysisReview,
+  buildStaleRevisionDraft,
+  buildWritebackItems,
+  analysisReturnComment,
+  staleReviewMessage,
+  writebackRecordComment,
+  planOverallApproval,
+  type ReviewMode,
+  type ReviewDocSnapshot,
+  type StaleRevisionDraft,
+} from "./review-model";
+import { AnalysisReviewPanel, type WritebackSelection } from "./analysis-review";
 import type { RequirementPrdSource } from "../requirement-context";
+
+const REVIEW_MODE_COPY = {
+  label: "评审模式",
+  consolidated: "集中评审单",
+  strict: "严格模式（逐阶段确认卡）",
+} as const;
 
 export interface RequirementAnalysisProps {
   wsId: string;
@@ -1001,6 +1021,10 @@ export function RequirementAnalysis({
   );
 
   const registeredArch = artifactReport.current.architecture;
+  const stageArch = useMemo(
+    () => stageDocForRequirement(catalog.stageDocs, requirement.id, "4A 架构"),
+    [catalog.stageDocs, requirement.id],
+  );
   const projectArchDoc = useMemo(() => {
     if (registeredArch?.docId) {
       const registered = catalog.stageDocs.find((doc) => doc.docId === registeredArch.docId);
@@ -1022,6 +1046,114 @@ export function RequirementAnalysis({
     ...docDetailOptions(wsId, archDocId),
     enabled: Boolean(wsId && archDocId),
   });
+  const knowledgeChanges = useDocsKnowledgeChanges(wsId, project.id, catalog.exists);
+  const docsSnapshots = useMemo(() => {
+    const snapshots: Partial<Record<"prd" | "ued" | "contract" | "architecture", ReviewDocSnapshot>> =
+      {};
+    if (prdDocId) {
+      snapshots.prd = {
+        docId: prdDocId,
+        title: prdDetail.data?.title ?? stagePrd?.docTitle ?? autoPrdDoc?.title ?? "PRD",
+        revision: prdRevision,
+        content: prdContent,
+      };
+    }
+    if (uedDocId) {
+      snapshots.ued = {
+        docId: uedDocId,
+        title: uedDetail.data?.title ?? stageUed?.docTitle ?? autoUedDoc?.title ?? "UED",
+        revision: uedRevision,
+        content: uedContent,
+      };
+    }
+    if (contractDocId) {
+      snapshots.contract = {
+        docId: contractDocId,
+        title:
+          contractDetail.data?.title ??
+          registeredContract?.title ??
+          stageContract?.docTitle ??
+          "契约与决策",
+        revision: contractDetail.data?.revision ?? stageContract?.revision ?? null,
+        content: contractDetail.data?.content ?? "",
+      };
+    }
+    if (archDocId) {
+      snapshots.architecture = {
+        docId: archDocId,
+        title:
+          archDetail.data?.title ?? registeredArch?.title ?? stageArch?.docTitle ?? "4A 架构",
+        revision: archDetail.data?.revision ?? stageArch?.revision ?? null,
+        content: archDetail.data?.content ?? "",
+      };
+    }
+    return snapshots;
+  }, [
+    archDetail.data?.content,
+    archDetail.data?.revision,
+    archDetail.data?.title,
+    archDocId,
+    autoPrdDoc?.title,
+    autoUedDoc?.title,
+    contractDetail.data?.content,
+    contractDetail.data?.revision,
+    contractDetail.data?.title,
+    contractDocId,
+    prdContent,
+    prdDetail.data?.title,
+    prdDocId,
+    prdRevision,
+    registeredArch?.title,
+    registeredContract?.title,
+    stageArch?.docTitle,
+    stageArch?.revision,
+    stageContract?.docTitle,
+    stageContract?.revision,
+    stagePrd?.docTitle,
+    stageUed?.docTitle,
+    uedContent,
+    uedDetail.data?.title,
+    uedDocId,
+    uedRevision,
+  ]);
+  const review = useMemo(
+    () =>
+      buildAnalysisReview({
+        requirementId: requirement.id,
+        requirementTitle: requirement.title,
+        issueId,
+        description,
+        catalog,
+        comments,
+        approvedGates,
+        docs: docsSnapshots,
+        changes: knowledgeChanges,
+      }),
+    [
+      approvedGates,
+      catalog,
+      comments,
+      description,
+      docsSnapshots,
+      issueId,
+      knowledgeChanges,
+      requirement.id,
+      requirement.title,
+    ],
+  );
+  const [reviewMode, setReviewMode] = useState<ReviewMode>("review");
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewProblems, setReviewProblems] = useState<string[]>([]);
+  const [staleDraft, setStaleDraft] = useState<StaleRevisionDraft | null>(null);
+  const [staleBusy, setStaleBusy] = useState(false);
+  const [staleNotice, setStaleNotice] = useState<string | null>(null);
+  const [staleError, setStaleError] = useState<string | null>(null);
+  const [staleConflict, setStaleConflict] = useState(false);
+  const [writebackBusy, setWritebackBusy] = useState(false);
+  const [writebackNotice, setWritebackNotice] = useState<string | null>(null);
+  const [writebackError, setWritebackError] = useState<string | null>(null);
   const archRevision =
     archDetail.data?.revision ?? autoArchDoc?.revision ?? projectArchDoc?.revision ?? null;
   const archTitle =
@@ -1263,6 +1395,19 @@ export function RequirementAnalysis({
     setPendingUedRevision(null);
     setUedRegenerating(false);
     autoUedGenRef.current = null;
+    setReviewMode("review");
+    setReviewBusy(false);
+    setReviewNotice(null);
+    setReviewError(null);
+    setReviewProblems([]);
+    setStaleDraft(null);
+    setStaleBusy(false);
+    setStaleNotice(null);
+    setStaleError(null);
+    setStaleConflict(false);
+    setWritebackBusy(false);
+    setWritebackNotice(null);
+    setWritebackError(null);
     setAutoContractDoc(null);
     setAutoContractBusy(false);
     setAutoContractError(null);
@@ -2003,6 +2148,358 @@ export function RequirementAnalysis({
     }
   };
 
+  const refetchStaleDetail = async (kind: "prd" | "ued" | "contract" | "architecture") => {
+    if (kind === "prd") {
+      await prdDetail.refetch();
+      void previousPrdVersion.refetch();
+    } else if (kind === "ued") {
+      await uedDetail.refetch();
+      void previousUedVersion.refetch();
+    } else if (kind === "contract") {
+      await contractDetail.refetch();
+    } else {
+      await archDetail.refetch();
+    }
+  };
+
+  const getLatestSnapshot = async (
+    kind: "prd" | "ued" | "contract" | "architecture",
+  ): Promise<ReviewDocSnapshot | null> => {
+    const current = docsSnapshots[kind];
+    if (!current) return null;
+    const raw = (await api.getDoc(current.docId)) as {
+      title?: string;
+      content?: string;
+      revision?: number;
+    };
+    return {
+      docId: current.docId,
+      title: raw?.title || current.title,
+      revision: typeof raw?.revision === "number" ? raw.revision : current.revision,
+      content: raw?.content ?? current.content,
+    };
+  };
+
+  const approveGateFromReview = async (gateId: AnalysisGateId) => {
+    if (reviewBusy || gateBusy) return;
+    const stage = review.stages[gateId];
+    if (!stage.eligible || stage.blockedReasons.length > 0) {
+      setReviewError(DOCS_COPY.gateFailed);
+      setReviewProblems(stage.blockedReasons);
+      return;
+    }
+    setReviewBusy(true);
+    setReviewError(null);
+    setReviewProblems([]);
+    setReviewNotice(null);
+    try {
+      const result = await submitRequirementGate({
+        issueId,
+        gateId,
+        architectureChanged: gateId === "gate_5" && architectureChanged,
+      });
+      try {
+        await updateIssue.mutateAsync({
+          id: issueId,
+          status: gateId as IssueStatus,
+          suppress_run: true,
+        });
+      } catch {
+        // A custom workflow may not carry the seeded gate column; the gate
+        // comment itself is still recorded and drives the lifecycle.
+      }
+      const recorded = result.recordedDocuments
+        .map((doc) => `${doc.kind}《${doc.title}》revision ${doc.revision}`)
+        .join("、");
+      setReviewNotice(
+        `${DOCS_COPY.gateApprovedNotice(result.gateTitle || ANALYSIS_GATE_TITLES[gateId])}${
+          recorded ? ` ${DOCS_COPY.gateRecordedDocs(recorded)}` : ""
+        }`,
+      );
+      await timeline.refetch();
+      onChanged();
+    } catch (error) {
+      setReviewError(DOCS_COPY.gateFailed);
+      setReviewProblems(gateProblemsFromError(error));
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const approveOverallFromReview = async () => {
+    if (reviewBusy || gateBusy) return;
+    const plan = planOverallApproval(review);
+    if (plan.steps.length === 0) return;
+    setReviewBusy(true);
+    setReviewError(null);
+    setReviewProblems([]);
+    setReviewNotice(null);
+    let approvedCount = 0;
+    let stopped = false;
+    try {
+      for (const step of plan.steps) {
+        if (step.action === "blocked") {
+          setReviewError(DOCS_COPY.gateFailed);
+          setReviewProblems(step.problems);
+          stopped = true;
+          break;
+        }
+        try {
+          const result = await submitRequirementGate({
+            issueId,
+            gateId: step.gate,
+            architectureChanged: step.gate === "gate_5" && architectureChanged,
+          });
+          try {
+            await updateIssue.mutateAsync({
+              id: issueId,
+              status: step.gate as IssueStatus,
+              suppress_run: true,
+            });
+          } catch {
+            // Same workflow-column fallback as the single-stage approval.
+          }
+          approvedCount += 1;
+          const recorded = result.recordedDocuments
+            .map((doc) => `${doc.kind}《${doc.title}》revision ${doc.revision}`)
+            .join("、");
+          setReviewNotice(
+            `${DOCS_COPY.gateApprovedNotice(result.gateTitle || ANALYSIS_GATE_TITLES[step.gate])}${
+              recorded ? ` ${DOCS_COPY.gateRecordedDocs(recorded)}` : ""
+            }`,
+          );
+        } catch (error) {
+          setReviewError(DOCS_COPY.gateFailed);
+          setReviewProblems(gateProblemsFromError(error));
+          stopped = true;
+          break;
+        }
+      }
+      if (approvedCount > 0) {
+        await timeline.refetch();
+        onChanged();
+        if (!stopped) {
+          setReviewNotice("整体通过完成：已按 G2→G5 顺序通过并推进到可研发。");
+        }
+      }
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const returnStageFromReview = async (gateId: AnalysisGateId, note: string) => {
+    if (reviewBusy) return;
+    setReviewBusy(true);
+    setReviewError(null);
+    setReviewProblems([]);
+    setReviewNotice(null);
+    try {
+      await createComment.mutateAsync({
+        content: analysisReturnComment({ requirementId: requirement.id, gateId, note }),
+      });
+      await timeline.refetch();
+      onChanged();
+      setReviewNotice(`${ANALYSIS_GATE_TITLES[gateId]} 已退回修改。`);
+    } catch (error) {
+      setReviewError(`退回修改失败：${errorText(error)}`);
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const generateStaleDraftForKind = async (
+    kind: "prd" | "ued" | "contract" | "architecture",
+  ) => {
+    if (staleBusy) return;
+    setStaleBusy(true);
+    setStaleError(null);
+    setStaleNotice(null);
+    setStaleConflict(false);
+    try {
+      const latest = await getLatestSnapshot(kind);
+      const docs = latest ? { ...docsSnapshots, [kind]: latest } : docsSnapshots;
+      const draft = buildStaleRevisionDraft({
+        artifactKind: kind,
+        requirementId: requirement.id,
+        requirementTitle: requirement.title,
+        projectName: catalog.projectName || project.title,
+        catalog,
+        pkg: analysisPackage,
+        docs,
+      });
+      if (!draft) {
+        setStaleError("未找到需复核的产物文档。");
+        return;
+      }
+      setStaleDraft(draft);
+      setStaleNotice(`已生成 ${draft.title} 的修订草稿，请审阅后应用。`);
+    } catch (error) {
+      setStaleError(`生成修订草稿失败：${errorText(error)}`);
+    } finally {
+      setStaleBusy(false);
+    }
+  };
+
+  const applyStaleDraft = async () => {
+    if (!staleDraft || staleBusy) return;
+    const draft = staleDraft;
+    setStaleBusy(true);
+    setStaleError(null);
+    setStaleNotice(null);
+    try {
+      await updateDoc.mutateAsync({
+        id: draft.docId,
+        baseRevision: draft.baseRevision ?? 0,
+        content: draft.content,
+        message: "上游变更复核修订",
+      });
+      setStaleDraft(null);
+      setStaleConflict(false);
+      setStaleNotice(`${draft.title} 已应用修订并更新依据 revision。`);
+      onRefreshCatalog();
+      onChanged();
+      await refetchStaleDetail(draft.artifactKind);
+    } catch (error) {
+      if (isRevisionConflict(error)) {
+        try {
+          const latest = await getLatestSnapshot(draft.artifactKind);
+          if (!latest) throw error;
+          const docs = { ...docsSnapshots, [draft.artifactKind]: latest };
+          const next = buildStaleRevisionDraft({
+            artifactKind: draft.artifactKind,
+            requirementId: requirement.id,
+            requirementTitle: requirement.title,
+            projectName: catalog.projectName || project.title,
+            catalog,
+            pkg: analysisPackage,
+            docs,
+          });
+          if (next) {
+            setStaleDraft(next);
+            setStaleConflict(true);
+            setStaleNotice("检测到文档已被人工编辑，已基于最新 revision 重新生成修订草稿。");
+          }
+          await refetchStaleDetail(draft.artifactKind);
+        } catch (reloadError) {
+          setStaleError(`应用修订失败：${errorText(reloadError)}`);
+        }
+      } else {
+        setStaleError(`应用修订失败：${errorText(error)}`);
+      }
+    } finally {
+      setStaleBusy(false);
+    }
+  };
+
+  const writebackItems = useMemo(
+    () =>
+      buildWritebackItems({
+        suggestions: assistantSuggestions?.knowledgeSuggestions ?? [],
+        catalog,
+        requirementId: requirement.id,
+        prd: docsSnapshots.prd ?? null,
+      }),
+    [assistantSuggestions, catalog, docsSnapshots.prd, requirement.id],
+  );
+
+  const applyWritebackSelections = async (selections: readonly WritebackSelection[]) => {
+    if (writebackBusy || selections.length === 0) return;
+    setWritebackBusy(true);
+    setWritebackError(null);
+    setWritebackNotice(null);
+    const written: string[] = [];
+    try {
+      for (const { item, status: chosenStatus, ack } of selections) {
+        if (item.conflict && !ack) {
+          throw new Error(`建议 ${item.entryId} 与已确认知识冲突，需显式确认覆盖`);
+        }
+        const draft = {
+          id: item.entryId,
+          title: item.title,
+          content: item.content,
+          source: item.source,
+          relatedRequirements: item.relatedRequirements,
+          status: chosenStatus,
+        };
+        const latest = (await api.getDoc(item.docId)) as {
+          content?: string;
+          revision?: number;
+        };
+        const nextContent = upsertKnowledgeEntry(latest.content ?? "", draft);
+        let updated: unknown;
+        try {
+          updated = await updateDoc.mutateAsync({
+            id: item.docId,
+            baseRevision: latest.revision ?? 0,
+            content: nextContent,
+            message: `知识回写 ${item.entryId}`,
+          });
+        } catch (error) {
+          if (!isRevisionConflict(error)) throw error;
+          const latestAgain = (await api.getDoc(item.docId)) as {
+            content?: string;
+            revision?: number;
+          };
+          updated = await updateDoc.mutateAsync({
+            id: item.docId,
+            baseRevision: latestAgain.revision ?? 0,
+            content: upsertKnowledgeEntry(latestAgain.content ?? "", draft),
+            message: `知识回写 ${item.entryId}`,
+          });
+        }
+        const revision =
+          typeof (updated as { revision?: unknown } | null)?.revision === "number"
+            ? (updated as { revision: number }).revision
+            : latest.revision ?? null;
+        await createComment.mutateAsync({
+          content: writebackRecordComment({
+            requirementId: requirement.id,
+            entryId: item.entryId,
+            docId: item.docId,
+            revision,
+            title: item.title,
+            status: chosenStatus,
+            source: item.source,
+          }),
+        });
+        written.push(item.entryId);
+      }
+      await timeline.refetch();
+      onRefreshCatalog();
+      onChanged();
+      if (written.length > 0) {
+        setWritebackNotice(`已写回 ${written.length} 条知识条目：${written.join("、")}`);
+      }
+    } catch (error) {
+      setWritebackError(`知识回写失败：${errorText(error)}`);
+    } finally {
+      setWritebackBusy(false);
+    }
+  };
+
+  const prdPrecheckForCard = useMemo(() => {
+    const extra = review.stages.gate_3.stale.map(staleReviewMessage);
+    if (extra.length === 0) return prdPrecheck;
+    return {
+      ...prdPrecheck,
+      problems: [
+        ...prdPrecheck.problems,
+        ...extra.filter((message) => !prdPrecheck.problems.includes(message)),
+      ],
+    };
+  }, [prdPrecheck, review]);
+
+  const g4PrecheckForCard = useMemo(() => {
+    const extra = review.stages.gate_4.stale.map(staleReviewMessage);
+    if (extra.length === 0) return g4PrecheckResult;
+    return {
+      ...g4PrecheckResult,
+      problems: [
+        ...g4PrecheckResult.problems,
+        ...extra.filter((message) => !g4PrecheckResult.problems.includes(message)),
+      ],
+    };
+  }, [g4PrecheckResult, review]);
   const requestContractChanges = async (raw: string): Promise<boolean> => {
     const feedback = raw.trim();
     if (!feedback || !contractDocId || contractBusy) return false;
@@ -2160,7 +2657,6 @@ export function RequirementAnalysis({
       setArchBusy(false);
     }
   };
-
   const openCollab = () => {
     const href =
       requirement.href ??
@@ -2208,6 +2704,64 @@ export function RequirementAnalysis({
         onOpenStageDoc={onOpenStageDoc}
         onOpenKnowledge={onOpenKnowledge}
       />
+
+      <div
+        role="group"
+        aria-label="分析评审模式"
+        className="flex flex-wrap items-center gap-2 rounded-xl border bg-card px-3 py-2"
+      >
+        <span className="text-caption text-muted-foreground">{REVIEW_MODE_COPY.label}</span>
+        <Button
+          type="button"
+          size="xs"
+          variant={reviewMode === "review" ? "default" : "outline"}
+          aria-pressed={reviewMode === "review"}
+          onClick={() => setReviewMode("review")}
+        >
+          {REVIEW_MODE_COPY.consolidated}
+        </Button>
+        <Button
+          type="button"
+          size="xs"
+          variant={reviewMode === "strict" ? "default" : "outline"}
+          aria-pressed={reviewMode === "strict"}
+          onClick={() => setReviewMode("strict")}
+        >
+          {REVIEW_MODE_COPY.strict}
+        </Button>
+      </div>
+
+      {reviewMode === "review" ? (
+        <AnalysisReviewPanel
+          review={review}
+          mode={reviewMode}
+          busy={reviewBusy || gateBusy}
+          notice={reviewNotice}
+          error={reviewError}
+          problems={reviewProblems}
+          onApproveStage={approveGateFromReview}
+          onReturnStage={returnStageFromReview}
+          onOverallApprove={approveOverallFromReview}
+          staleDraft={staleDraft}
+          staleBusy={staleBusy}
+          staleNotice={staleNotice}
+          staleError={staleError}
+          staleConflict={staleConflict}
+          onGenerateStaleDraft={generateStaleDraftForKind}
+          onApplyStaleDraft={applyStaleDraft}
+          onDiscardStaleDraft={() => {
+            setStaleDraft(null);
+            setStaleConflict(false);
+          }}
+          writebackItems={writebackItems}
+          writebackBusy={writebackBusy}
+          writebackNotice={writebackNotice}
+          writebackError={writebackError}
+          onWriteback={applyWritebackSelections}
+          onOpenStageDoc={onOpenStageDoc}
+          onOpenKnowledge={onOpenKnowledge}
+        />
+      ) : null}
 
       <section
         aria-label={DOCS_COPY.gateProgressTitle}
@@ -2277,7 +2831,7 @@ export function RequirementAnalysis({
                   : null
               }
               pkg={analysisPackage}
-              precheck={prdPrecheck}
+              precheck={prdPrecheckForCard}
               previousDiff={previousPrdDiff}
               pendingRevision={pendingRevision}
               generating={autoGenBusy}
@@ -2323,7 +2877,7 @@ export function RequirementAnalysis({
                     }
                   : null
               }
-              precheck={g4PrecheckResult}
+              precheck={g4PrecheckForCard}
               previousDiff={previousUedDiff}
               pendingRevision={pendingUedRevision}
               generating={autoUedBusy}

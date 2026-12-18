@@ -247,6 +247,7 @@ describe("analysis package assembly", () => {
       scopeDraft: ["AI 范围"],
       exclusionDraft: ["AI 排除"],
       oqSuggestions: [{ id: "OQ-001", decision: "转需求", owner: "王五" }],
+      knowledgeSuggestions: [],
     });
     expect(draft.scope).toEqual(["AI 范围"]);
     expect(draft.exclusions).toEqual(["AI 排除"]);
@@ -291,6 +292,20 @@ describe("analysis session comments and assistant reply parsing", () => {
         { id: "OQ-001", decision: "关闭", owner: "张三" },
         { id: "", decision: "关闭", owner: "" },
       ],
+      knowledgeSuggestions: [
+        {
+          id: "BR-003",
+          categoryKey: "business_rule",
+          title: "新规则",
+          content: "超期 30 天禁止申请",
+          source: "素材：MAT-001",
+          relatedRequirements: ["REQ-0241"],
+          kind: "new",
+          conflict: true,
+          conflictReason: "与已确认规则矛盾",
+        },
+        { id: "", title: "", content: "" },
+      ],
     });
     expect(parsed).toEqual({
       available: true,
@@ -299,6 +314,19 @@ describe("analysis session comments and assistant reply parsing", () => {
         scopeDraft: ["列表导出"],
         exclusionDraft: ["导入"],
         oqSuggestions: [{ id: "OQ-001", decision: "关闭", owner: "张三" }],
+        knowledgeSuggestions: [
+          {
+            id: "BR-003",
+            categoryKey: "business_rule",
+            title: "新规则",
+            content: "超期 30 天禁止申请",
+            source: "素材：MAT-001",
+            relatedRequirements: ["REQ-0241"],
+            kind: "new",
+            conflict: true,
+            conflictReason: "与已确认规则矛盾",
+          },
+        ],
       },
     });
     expect(parseAnalysisAssistantReply({ available: false, reason: "助手暂时不可用" })).toEqual({

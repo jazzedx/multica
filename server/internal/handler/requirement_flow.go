@@ -223,6 +223,8 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	problems := []string{}
 	knowledgeStatus := map[string]string{}
 	materialIDs := map[string]bool{}
+	var knowledgeCatalog *knowledgebase.Catalog
+	knowledgeProjectTitle := ""
 	if isDevGate {
 		problems = append(problems, requirementmgmt.DevGateProblems(req.GateID, requirementType, approved)...)
 		if req.GateID == requirementmgmt.GateGranularity && len(problems) == 0 {
@@ -238,12 +240,14 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	} else {
 		problems = append(problems, requirementmgmt.AnalysisGateProblems(req.GateID, approved)...)
 		problems = append(problems, requirementmgmt.GateArtifactProblems(req.GateID, artifacts, req.ArchitectureChanged)...)
-		if req.GateID == requirementmgmt.GateRange || req.GateID == requirementmgmt.GatePRD || req.GateID == requirementmgmt.GateContract {
+		if req.GateID == requirementmgmt.GateRange || req.GateID == requirementmgmt.GatePRD || req.GateID == requirementmgmt.GateDesign || req.GateID == requirementmgmt.GateContract {
 			if issue.ProjectID.Valid {
 				if project, err := h.Queries.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{
 					ID: issue.ProjectID, WorkspaceID: workspaceUUID,
 				}); err == nil {
+					knowledgeProjectTitle = project.Title
 					if catalog, err := knowledgebase.LoadCatalog(r.Context(), h.Queries, workspaceUUID, util.UUIDToString(issue.ProjectID), project.Title); err == nil && catalog != nil {
+						knowledgeCatalog = catalog
 						for _, category := range catalog.Knowledge {
 							for _, entry := range category.Entries {
 								knowledgeStatus[strings.ToUpper(strings.TrimSpace(entry.ID))] = entry.Status
@@ -315,6 +319,7 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 
 	docs := make([]recordedDocument, 0, len(kinds))
 	seenDocs := map[string]bool{}
+	loadedDocs := map[string]*db.Doc{}
 	var g4PRDDoc *db.Doc
 	var g4UEDDoc *db.Doc
 	var g5PRDDoc *db.Doc
@@ -347,6 +352,13 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 			case "UED":
 				g4UEDDoc = &copied
 			}
+		}
+		kindKey := map[string]string{
+			"PRD": "prd", "UED": "ued", "契约": "contract", "4A 架构": "architecture",
+		}[kind.label]
+		if kindKey != "" {
+			copied := doc
+			loadedDocs[kindKey] = &copied
 		}
 		if req.GateID == requirementmgmt.GateContract {
 			copied := doc
@@ -388,6 +400,54 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 			UEDRevision:         g5UEDDoc.Revision,
 			ArchitectureChanged: req.ArchitectureChanged,
 		})...)
+	}
+
+	if req.GateID == requirementmgmt.GatePRD || req.GateID == requirementmgmt.GateDesign || req.GateID == requirementmgmt.GateContract {
+		currentDocIDs := map[string]string{}
+		currentRevisions := map[string]int64{}
+		for kindKey, doc := range loadedDocs {
+			docID := util.UUIDToString(doc.ID)
+			currentDocIDs[kindKey] = docID
+			currentRevisions[docID] = doc.Revision
+		}
+		if knowledgeCatalog != nil {
+			for _, category := range knowledgeCatalog.Knowledge {
+				for _, summary := range category.Documents {
+					currentRevisions[summary.ID] = summary.Revision
+				}
+			}
+		}
+		revisedKnowledge := map[string]string{}
+		if knowledgeCatalog != nil && knowledgeProjectTitle != "" && issue.ProjectID.Valid {
+			if changes, err := knowledgebase.LoadChanges(r.Context(), h.Queries, workspaceUUID, util.UUIDToString(issue.ProjectID), knowledgeProjectTitle); err == nil && changes != nil {
+				for id, change := range changes.Entries {
+					if change.Change != "revised" {
+						continue
+					}
+					revisedKnowledge[strings.ToUpper(strings.TrimSpace(id))] = fmt.Sprintf(
+						"知识条目 %s 已修订（%s revision %d）", id, change.DocID, change.Revision,
+					)
+				}
+			}
+		}
+		if req.GateID == requirementmgmt.GatePRD || req.GateID == requirementmgmt.GateDesign {
+			if prdDoc := loadedDocs["prd"]; prdDoc != nil {
+				problems = append(problems, requirementmgmt.UpstreamStaleProblems("prd", prdDoc.Content, currentDocIDs, currentRevisions)...)
+				problems = append(problems, requirementmgmt.KnowledgeRevisionStaleProblems("prd", prdDoc.Content, revisedKnowledge)...)
+			}
+		}
+		if req.GateID == requirementmgmt.GateContract {
+			for _, kindKey := range []string{"prd", "ued", "contract", "architecture"} {
+				doc := loadedDocs[kindKey]
+				if doc == nil {
+					continue
+				}
+				problems = append(problems, requirementmgmt.UpstreamStaleProblems(kindKey, doc.Content, currentDocIDs, currentRevisions)...)
+				if kindKey == "prd" {
+					problems = append(problems, requirementmgmt.KnowledgeRevisionStaleProblems("prd", doc.Content, revisedKnowledge)...)
+				}
+			}
+		}
 	}
 
 	if len(problems) > 0 {
