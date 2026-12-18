@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/testutil"
@@ -462,4 +464,34 @@ func withMemberWorkspaceCtx(t *testing.T, req *http.Request, userID string) *htt
 		t.Fatalf("load member row: %v", err)
 	}
 	return req.WithContext(middleware.SetMemberContext(req.Context(), testWorkspaceID, memberRow))
+}
+
+// TestChatSearchSnippet_CaseMappingChangesByteLength covers runes whose
+// lowercase form has a different UTF-8 length. The match must be located in
+// the original content, or the window shifts and can index past its end.
+func TestChatSearchSnippet_CaseMappingChangesByteLength(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+		keyword string
+		want    string
+	}{
+		// U+023A is 2 bytes; its lowercase U+2C65 is 3.
+		{"lowercase grows", strings.Repeat("Ⱥ", 100) + "abc", "abc", "abc"},
+		// U+212A KELVIN SIGN is 3 bytes; its lowercase is ASCII "k".
+		{"lowercase shrinks", strings.Repeat("\u212A", 100) + "abc", "abc", "abc"},
+		{"keyword case differs", "prefix " + strings.Repeat("x", 120) + " Roadmap here", "roadmap", "Roadmap"},
+		{"no match truncates", "nothing to see", "absent", "nothing to see"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := chatSearchSnippet(tc.content, tc.keyword)
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("snippet %q does not contain %q", got, tc.want)
+			}
+			if !utf8.ValidString(got) {
+				t.Fatalf("snippet %q is not valid UTF-8", got)
+			}
+		})
+	}
 }

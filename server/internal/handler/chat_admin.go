@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -420,19 +421,18 @@ func parseAdminChatMessagesParams(r *http.Request) (int32, pgtype.Timestamptz, p
 // chatSearchSnippet shows where the keyword hit: a window of whole runes
 // around the first case-insensitive match, ellipsized on either side.
 func chatSearchSnippet(content, keyword string) string {
-	lowerContent := strings.ToLower(content)
-	idx := strings.Index(lowerContent, strings.ToLower(keyword))
-	if idx < 0 {
+	// Match on content itself: lowercasing can change a rune's byte length
+	// (U+023A grows, U+212A KELVIN SIGN shrinks), so an offset found in a
+	// lowercased copy does not index the original.
+	loc := regexp.MustCompile("(?i)" + regexp.QuoteMeta(keyword)).FindStringIndex(content)
+	if loc == nil {
 		return truncateRunes(content, adminChatSnippetRunes)
 	}
-	// idx is a byte offset into the lowercased string; lowercasing is
-	// length-preserving for every case mapping we care about here (ASCII,
-	// CJK, accented Latin), so it indexes content directly.
-	start := idx - adminChatSnippetRunes/2
+	start := loc[0] - adminChatSnippetRunes/2
 	if start < 0 {
 		start = 0
 	}
-	end := idx + len(keyword) + adminChatSnippetRunes/2
+	end := loc[1] + adminChatSnippetRunes/2
 	if end > len(content) {
 		end = len(content)
 	}
