@@ -58,7 +58,7 @@ type poissonRun struct {
 	Squad     string `json:"squad,omitempty"`
 	Runtime   string `json:"runtime"`
 	Dispatch  int64  `json:"dispatch"`
-	// A secondary origin is authorized by the stored registration of the pinned host.
+	// Both direct and secondary origins are bound to the pinned host registration.
 	Egress       string `json:"egress,omitempty"`
 	RuntimeOwner string `json:"runtime_owner,omitempty"`
 	Daemon       string `json:"daemon,omitempty"`
@@ -67,6 +67,15 @@ type poissonRun struct {
 type poissonClaims struct {
 	Run poissonRun `json:"run"`
 	jwt.RegisteredClaims
+}
+
+func (c poissonClaims) matches(live poissonRun) bool {
+	// Keep the shared dispatch rounding tolerance. Personal grants also
+	// require the original conversation or issue and host registration.
+	return relayBrokerPrincipalMatches(c.Run, live) &&
+		c.Run.Chat == live.Chat && c.Run.Issue == live.Issue &&
+		c.Run.Egress == live.Egress && c.Run.RuntimeOwner == live.RuntimeOwner &&
+		c.Run.Daemon == live.Daemon
 }
 
 func (h *Handler) relayTaskPrincipal(ctx context.Context, taskID string) (poissonRun, bool) {
@@ -351,16 +360,18 @@ func (h *Handler) poissonRun(ctx context.Context, taskID string) (poissonRun, bo
 	if !ok {
 		return poissonRun{}, false
 	}
+	err := h.DB.QueryRow(ctx, `SELECT pin.owner_id, pin.daemon_id
+		FROM agent_runtime pin JOIN agent_runtime origin ON origin.daemon_id=pin.daemon_id AND origin.owner_id=pin.owner_id
+		JOIN member mp ON mp.workspace_id=pin.workspace_id AND mp.user_id=pin.owner_id
+		JOIN member mo ON mo.workspace_id=origin.workspace_id AND mo.user_id=origin.owner_id
+		WHERE pin.id=$1 AND origin.id=$2 AND origin.workspace_id=$3 AND btrim(pin.daemon_id)<>''`,
+		h.poissonQuery.runtimeID, run.Runtime, run.Workspace).Scan(&run.RuntimeOwner, &run.Daemon)
+	if err != nil {
+		return poissonRun{}, false
+	}
+	// Only a verified secondary origin needs an alternate dispatch target.
 	if run.Runtime != h.poissonQuery.runtimeID {
-		err := h.DB.QueryRow(ctx, `SELECT pin.id, pin.owner_id, pin.daemon_id
-			FROM agent_runtime pin JOIN agent_runtime origin ON origin.daemon_id=pin.daemon_id AND origin.owner_id=pin.owner_id
-			JOIN member mp ON mp.workspace_id=pin.workspace_id AND mp.user_id=pin.owner_id
-			JOIN member mo ON mo.workspace_id=origin.workspace_id AND mo.user_id=origin.owner_id
-			WHERE pin.id=$1 AND origin.id=$2 AND origin.workspace_id=$3 AND btrim(pin.daemon_id)<>''`,
-			h.poissonQuery.runtimeID, run.Runtime, run.Workspace).Scan(&run.Egress, &run.RuntimeOwner, &run.Daemon)
-		if err != nil {
-			return poissonRun{}, false
-		}
+		run.Egress = h.poissonQuery.runtimeID
 	}
 	return run, true
 }
@@ -414,7 +425,7 @@ func (h *Handler) PoissonQueryMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run, ok := h.poissonRun(r.Context(), claims.Run.Task)
-	if !ok || !relayBrokerPrincipalMatches(claims.Run, run) {
+	if !ok || !claims.matches(run) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}

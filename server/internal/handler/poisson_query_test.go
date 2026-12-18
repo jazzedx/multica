@@ -237,6 +237,24 @@ func TestPoissonQueryPrivateClaim(t *testing.T) {
 		return "Bearer " + signed
 	}
 	rpc(sign(run, time.Now().Add(-time.Minute)), "tools/list", "{}", 401)
+	for _, delta := range []int64{-1, 1} {
+		rounded := run
+		rounded.Dispatch += delta
+		rpc(sign(rounded, time.Now().Add(time.Hour)), "ping", "{}", 200)
+	}
+	for _, change := range []func(*poissonRun){
+		func(r *poissonRun) { r.Chat = uuid.NewString() },
+		func(r *poissonRun) { r.Egress = uuid.NewString() },
+		func(r *poissonRun) { r.RuntimeOwner = uuid.NewString() },
+		func(r *poissonRun) { r.Daemon = uuid.NewString() },
+	} {
+		stale := run
+		change(&stale)
+		rpc(sign(stale, time.Now().Add(time.Hour)), "tools/list", "{}", 403)
+	}
+	dbfx.Exec(t, `UPDATE agent_runtime SET daemon_id=$2 WHERE id=$1`, runtime, uuid.NewString())
+	rpc(bearer, "tools/list", "{}", 403)
+	dbfx.Exec(t, `UPDATE agent_runtime SET daemon_id=$2 WHERE id=$1`, runtime, daemon)
 	run.User = uuid.NewString()
 	rpc(sign(run, time.Now().Add(time.Hour)), "tools/list", "{}", 403)
 	rpc(bearer, "initialize", `{"protocolVersion":"2025-11-25"}`, 200)
