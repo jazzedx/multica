@@ -71,6 +71,7 @@ export function FeedbackHubPage() {
   const { searchParams, replaceSearch } = useNavigation();
   const { sceneLineFor } = useFeedbackSceneCatalog();
   const { t: tBoards } = useT("boards");
+  const { t: tLayout } = useT("layout");
   const [bucket, setBucket] = useState<FeedbackBucket>("all");
   const [selectedView, setView] = useState<FeedbackView>("all");
   const [filter, setFilter] = useState<ExperienceFeedbackFilter>(() =>
@@ -357,22 +358,6 @@ export function FeedbackHubPage() {
     );
   }
 
-  if (listQuery.isError) {
-    return (
-      <CollectionPageState
-        icon={TriangleAlert}
-        title="体验反馈"
-        description="列表加载失败"
-        tone="destructive"
-        actions={
-          <Button variant="outline" size="sm" onClick={() => void invalidateFeedback()}>
-            {tBoards(($) => $.retry)}
-          </Button>
-        }
-      />
-    );
-  }
-
   const summary = summaryQuery.data;
   const list = listQuery.data;
   // Source workspace options (with counts) come from the summary and are only returned
@@ -483,57 +468,82 @@ export function FeedbackHubPage() {
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface">
-        <ExperienceFeedbackList
-          rows={list?.items ?? []}
-          loading={listQuery.isLoading}
-          totalInWorkspace={summary?.all ?? 0}
-          filtered={filtered}
-          hasSearch={titleSearch.trim() !== ""}
-          onClearFilters={clearFilters}
-          onCreate={() => setCreateOpen(true)}
-          onOpenRow={openDetail}
-          onEditRow={(row) => openDetail(row, true)}
-          onDeleteRow={handleDelete}
-          onAssignRow={handleAssign}
-          onLinkRow={handleLink}
-          onTransitionStatus={handleTransitionStatus}
-          onViewWorkflow={handleViewWorkflow}
-          onHandover={handleHandover}
-          statusPending={transitionStatusMutation.isPending}
-          handoverPending={false}
-          deletePending={deleteMutation.isPending}
-          submitterFilter={{
-            wsId,
-            selected: filter.submitterIds,
-            onChange: (submitterIds) => updateFilter({ ...filter, submitterIds }),
-          }}
-          assigneeFilter={{
-            wsId,
-            selected: filter.assigneeIds,
-            onChange: (assigneeIds) => updateFilter({ ...filter, assigneeIds }),
-          }}
-          sort={{
-            field: sortField,
-            direction: sortDir,
-            onToggle: handleToggleSort,
-          }}
-          footer={
-            list && list.total > 0 ? (
-              <TablePager
-                total={list.total}
-                page={page}
-                pageSize={pageSize}
-                pageSizeOptions={[10, 20, 50]}
-                className="border-t-0 bg-transparent px-0 py-0"
-                onPageChange={setPage}
-                onPageSizeChange={(size) => {
-                  setPageSize(size);
-                  setPage(1);
-                }}
-              />
-            ) : undefined
-          }
-        />
+        {/* A failed (re)fetch with rows already loaded keeps showing them. Only
+            a list that never loaded shows the error, and it stays inside the
+            table so the toolbar, the filters that may have caused it and any
+            open dialog remain mounted. */}
+        {listQuery.isError && !list ? (
+          <CollectionPageState
+            icon={TriangleAlert}
+            title="体验反馈"
+            description="列表加载失败"
+            tone="destructive"
+            actions={
+              <>
+                <Button variant="outline" size="sm" onClick={() => void invalidateFeedback()}>
+                  {tBoards(($) => $.retry)}
+                </Button>
+                {filtered ? (
+                  <Button variant="ghost" size="sm" onClick={clearFilters}>
+                    {tLayout(($) => $.collection.clear_filters)}
+                  </Button>
+                ) : null}
+              </>
+            }
+          />
+        ) : (
+          <ExperienceFeedbackList
+            rows={list?.items ?? []}
+            loading={listQuery.isLoading}
+            totalInWorkspace={summary?.all ?? 0}
+            filtered={filtered}
+            hasSearch={titleSearch.trim() !== ""}
+            onClearFilters={clearFilters}
+            onCreate={() => setCreateOpen(true)}
+            onOpenRow={openDetail}
+            onEditRow={(row) => openDetail(row, true)}
+            onDeleteRow={handleDelete}
+            onAssignRow={handleAssign}
+            onLinkRow={handleLink}
+            onTransitionStatus={handleTransitionStatus}
+            onViewWorkflow={handleViewWorkflow}
+            onHandover={handleHandover}
+            statusPending={transitionStatusMutation.isPending}
+            handoverPending={false}
+            deletePending={deleteMutation.isPending}
+            submitterFilter={{
+              wsId,
+              selected: filter.submitterIds,
+              onChange: (submitterIds) => updateFilter({ ...filter, submitterIds }),
+            }}
+            assigneeFilter={{
+              wsId,
+              selected: filter.assigneeIds,
+              onChange: (assigneeIds) => updateFilter({ ...filter, assigneeIds }),
+            }}
+            sort={{
+              field: sortField,
+              direction: sortDir,
+              onToggle: handleToggleSort,
+            }}
+            footer={
+              list && list.total > 0 ? (
+                <TablePager
+                  total={list.total}
+                  page={page}
+                  pageSize={pageSize}
+                  pageSizeOptions={[10, 20, 50]}
+                  className="border-t-0 bg-transparent px-0 py-0"
+                  onPageChange={setPage}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size);
+                    setPage(1);
+                  }}
+                />
+              ) : undefined
+            }
+          />
+        )}
       </div>
 
       <FeedbackCreateDialog

@@ -17,10 +17,16 @@ vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/config", () => ({ useFeatureEnabled: () => true }));
 vi.mock("../navigation", () => ({ useNavigation: () => ({ searchParams: new URLSearchParams() }), AppLink: "a" }));
 
-vi.mock("../layout/collection-page", () => ({ CollectionPageState: () => null }));
+vi.mock("../layout/collection-page", () => ({
+  CollectionPageState: ({ description, actions }: { description?: ReactNode; actions?: ReactNode }) => (
+    <div role="alert">{description}{actions}</div>
+  ),
+}));
 vi.mock("./feedback-scene-catalog", () => ({ useFeedbackSceneCatalog: () => ({}) }));
 vi.mock("./feedback-handover", () => ({ openExperienceFeedbackHandover: vi.fn() }));
-vi.mock("./feedback-create-dialog", () => ({ FeedbackCreateDialog: () => null }));
+vi.mock("./feedback-create-dialog", () => ({
+  FeedbackCreateDialog: ({ open }: { open: boolean }) => (open ? <div role="dialog">create-dialog</div> : null),
+}));
 const detailSheet = vi.hoisted(() => ({ props: null as null | { refId: string | null; initialTab?: string } }));
 vi.mock("./feedback-detail-sheet", () => ({
   FeedbackDetailSheet: (props: { refId: string | null; initialTab?: string }) => {
@@ -221,5 +227,50 @@ describe("Feedback hub verification from the status cell", () => {
     fireEvent.click(screen.getByRole("button", { name: "row-verify-reject" }));
     await waitFor(() => expect(detailSheet.props).toMatchObject({ refId: "VERT-BUG-9", initialTab: "comments" }));
     expect(posts).toEqual([]);
+  });
+});
+
+describe("Feedback hub list errors", () => {
+  function failLists(fail: { now: boolean }) {
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (fail.now && !new URL(url).pathname.endsWith("/summary")) {
+        return Response.json({ error: "boom" }, { status: 500 });
+      }
+      return inner(url, init);
+    });
+  }
+
+  it("keeps the toolbar and an open dialog when a refetch fails", async () => {
+    const { client } = renderHub("member");
+    const fail = { now: false };
+    failLists(fail);
+    await screen.findByText("Total 40");
+    fireEvent.click(screen.getByRole("button", { name: "新建反馈" }));
+    await screen.findByText("create-dialog");
+
+    fail.now = true;
+    await client.invalidateQueries({ queryKey: experienceFeedbackKeys.all("ws") });
+    await waitFor(() => expect(client.getQueryCache().findAll({ predicate: (q) => q.state.status === "error" })).not.toHaveLength(0));
+    expect(screen.getByText("create-dialog")).toBeInTheDocument();
+    expect(screen.getByLabelText("搜索标题")).toBeInTheDocument();
+    expect(screen.getByText("Total 40")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the error inside the table with a way out of the filters", async () => {
+    renderHub("member");
+    const fail = { now: false };
+    failLists(fail);
+    await screen.findByText("Total 40");
+    fail.now = true;
+    fireEvent.change(screen.getByLabelText("搜索标题"), { target: { value: "old" } });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("列表加载失败");
+    expect(screen.getByLabelText("搜索标题")).toBeInTheDocument();
+    fail.now = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "清除筛选" }));
+    await screen.findByText("Total 40");
+    expect(screen.getByLabelText("搜索标题")).toHaveValue("");
   });
 });

@@ -103,6 +103,23 @@ export function FeedbackCreateDialog({
     onOpenChange(next);
   };
 
+  // Leaving the page with the dialog open abandons the draft the same way,
+  // unless a submit is binding those attachments right now.
+  const pendingRef = useRef(false);
+  useEffect(
+    () => () => {
+      if (submittedRef.current || pendingRef.current) return;
+      for (const item of attachmentsRef.current) {
+        if (item.status === "done" && item.id) {
+          void api.deleteAttachment(item.id, { workspaceId }).catch(() => {});
+        }
+      }
+    },
+    // Runs on unmount only; the refs hold the latest draft.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   // A reply can be lost after the write commits. Keep the key with this
   // draft until the submitted content changes or the server confirms it.
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
@@ -136,6 +153,8 @@ export function FeedbackCreateDialog({
     },
     onError: () => toast.error("提交失败"),
   });
+
+  pendingRef.current = createMutation.isPending;
 
   const missing = [
     !title.trim() ? "标题" : null,

@@ -97,3 +97,22 @@ it("keeps the attachments when Esc is pressed while the submit is in flight", as
   await waitFor(() => expect(close).toHaveBeenCalledWith(false));
   expect(deleted).toEqual([]);
 });
+
+it("deletes unsubmitted attachments when the dialog unmounts with the page", async () => {
+  const deleted: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method === "DELETE") {
+      deleted.push(new URL(url).pathname);
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ matches: [] });
+  });
+  setApiInstance(new ApiClient("https://example.test"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { unmount } = renderWithI18n(<QueryClientProvider client={client}>
+    <FeedbackCreateDialog open workspaceId="ws" onOpenChange={vi.fn()} onExisting={vi.fn()} />
+  </QueryClientProvider>, { locale: "zh-Hans" });
+  fireEvent.click(await screen.findByRole("button", { name: "attach-done" }));
+  unmount();
+  await waitFor(() => expect(deleted).toEqual(["/api/attachments/att-1"]));
+});
