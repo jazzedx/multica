@@ -11,7 +11,10 @@ RETURNING *;
 -- delete it, and the per-task deletes are best-effort (GitHub #11378).
 -- originator_user_id, accountable_user_id and agent_owner_id are the other
 -- people behind the run; authorization caps the token's authority at theirs.
-SELECT tt.*, q.originator_user_id, q.accountable_user_id, a.owner_id AS agent_owner_id
+-- runtime_owner_is_service saves the run a separate read to tell whether the
+-- runtime owner is a workspace service account.
+SELECT tt.*, q.originator_user_id, q.accountable_user_id, a.owner_id AS agent_owner_id,
+       EXISTS (SELECT 1 FROM "user" u WHERE u.id = tt.user_id AND u.kind = 'service') AS runtime_owner_is_service
 FROM task_token tt
 JOIN agent_task_queue q ON q.id = tt.task_id
 JOIN agent a ON a.id = tt.agent_id

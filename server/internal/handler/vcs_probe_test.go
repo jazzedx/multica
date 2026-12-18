@@ -13,6 +13,7 @@ import (
 // stores, so an admin can tell a rejected token from an unreachable instance
 // without reconnecting the host.
 func TestTestVCSConnectionUsesStoredToken(t *testing.T) {
+	t.Cleanup(allowLoopbackVCSInstances(t))
 	ctx := context.Background()
 	box := withVCSBox(t)
 	var reject atomic.Bool

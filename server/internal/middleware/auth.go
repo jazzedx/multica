@@ -184,7 +184,7 @@ func Auth(queries *db.Queries, patCache *auth.PATCache, cfSigner *auth.CloudFron
 				// this header is allowed to carry — strip anything else a
 				// client tried to send.
 				r.Header.Set("X-Actor-Source", "task_token")
-				run := NewTaskRun(tt.UserID, tt.AgentOwnerID, tt.OriginatorUserID, tt.AccountableUserID)
+				run := NewTaskRun(tt.UserID, tt.AgentOwnerID, tt.OriginatorUserID, tt.AccountableUserID).withServiceOwner(tt.RuntimeOwnerIsService)
 				next.ServeHTTP(w, r.WithContext(WithTaskRun(r.Context(), run)))
 				return
 			}

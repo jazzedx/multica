@@ -236,7 +236,8 @@ function RichLink({ href, children }: { href?: string; children?: ReactNode }) {
   const desktopTabs = !!useOptionalNavigation()?.openInNewTab;
 
   if (href?.startsWith("slash://skill/")) {
-    return <span className="slash-command">{children}</span>;
+    const rawLabel = (childrenToLabel(children) ?? "").replace(/^[/$]/, "");
+    return <span className="slash-command">${rawLabel || "?"}</span>;
   }
 
   // A link to one of this deployment's attachments — the stable download URL

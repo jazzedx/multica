@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 func TestAuthRetryOneProbeAcrossRuntimes(t *testing.T) {
@@ -77,7 +79,7 @@ func TestDaemonAuthRetrySharedByHeartbeatAndClaims(t *testing.T) {
 				return d.claimTasksWSFirst(ctx, "daemon", []string{"r1", "r2"}, 1, "r2")
 			}
 			if status == http.StatusUnauthorized {
-				d.runHeartbeatTick(ctx, "r1")
+				d.sendRuntimeHeartbeat(ctx, "r1", protocol.HeartbeatReasonWSAckStale)
 				if !strings.Contains(logs.String(), "multica login") || strings.Contains(logs.String(), "sensitive-body") {
 					t.Fatalf("expected a safe login hint, got %s", logs.String())
 				}
@@ -88,7 +90,7 @@ func TestDaemonAuthRetrySharedByHeartbeatAndClaims(t *testing.T) {
 			}
 			for _, legacy := range []bool{true, false} {
 				d.batchClaimUnsupported.Store(legacy)
-				d.runHeartbeatTick(ctx, "r2")
+				d.sendRuntimeHeartbeat(ctx, "r2", protocol.HeartbeatReasonWSAckStale)
 				result, err := claim()
 				if err != nil || result.ForceRecheckedRuntimeIDs == nil || len(*result.ForceRecheckedRuntimeIDs) != 0 {
 					t.Fatalf("skipped claim consumed a wakeup: %+v, %v", result, err)
@@ -101,7 +103,7 @@ func TestDaemonAuthRetrySharedByHeartbeatAndClaims(t *testing.T) {
 				t.Fatalf("result reporting blocked: %v", err)
 			}
 			d.authRetry.next = time.Time{}
-			d.runHeartbeatTick(ctx, "r1")
+			d.sendRuntimeHeartbeat(ctx, "r1", protocol.HeartbeatReasonWSAckStale)
 			if _, err := claim(); err != nil || requests.Load() != 4 || d.authRetry.pending() {
 				t.Fatalf("successful probe did not restore polling: requests=%d, err=%v", requests.Load(), err)
 			}
@@ -131,7 +133,7 @@ func TestDaemonRedirectStaysOnOrigin(t *testing.T) {
 	defer srv.Close()
 	d := &Daemon{client: NewClient(srv.URL), logger: captureLogger(&bytes.Buffer{})}
 	d.client.SetToken("test-login")
-	if _, err := d.client.SendHeartbeat(t.Context(), "r"); err != nil {
+	if _, err := d.client.SendHeartbeat(t.Context(), "r", protocol.HeartbeatReasonWSAckStale); err != nil {
 		t.Fatal(err)
 	}
 	_, claimErr := d.claimTasksWSFirst(t.Context(), "daemon", []string{"r"}, 1)
@@ -211,5 +213,29 @@ func TestDaemonAuthRetryReloadsChangedLoginOnlyWhenIdle(t *testing.T) {
 	d.authRetry.finish(2, &requestError{StatusCode: http.StatusUnauthorized}, time.Now())
 	if !d.restartOnLoginChange(t.Context()) || !claimsPaused(t, d) || restarts.Load() != 1 || attempts.Load() != 2 {
 		t.Fatal("idle daemon did not schedule a protected restart")
+	}
+}
+
+func TestHeartbeatRoundBatchFollowsAuthRetry(t *testing.T) {
+	t.Parallel()
+
+	hs, srv := newHeartbeatServer(t, func(w http.ResponseWriter, req heartbeatRequest) {
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	runtimes := make([]string, protocol.DaemonHeartbeatMaxBatchRuntimes+1)
+	for i := range runtimes {
+		runtimes[i] = fmt.Sprintf("rt-%03d", i)
+	}
+	d := newHeartbeatTestDaemon(srv.URL, 15*time.Second, runtimes...)
+	state := &heartbeatRoundState{interval: 15 * time.Second}
+
+	// The first batch is rejected, so the rest of the round is skipped too.
+	d.runHeartbeatRound(t.Context(), state)
+	if got := len(hs.snapshot()); got != 1 || !d.authRetry.pending() {
+		t.Fatalf("requests = %d, pending = %v; want one rejected probe", got, d.authRetry.pending())
+	}
+	d.runHeartbeatRound(t.Context(), state)
+	if got := len(hs.snapshot()); got != 1 {
+		t.Fatalf("requests = %d during cooldown, want 1", got)
 	}
 }

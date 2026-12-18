@@ -2,7 +2,6 @@
 
 import { deploymentOffers } from "@multica/core/deployment";
 import {
-  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -19,7 +18,7 @@ import {
   Server,
   SquareTerminal,
 } from "@multica/ui/icons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -35,11 +34,7 @@ import {
 import { agentTaskSnapshotOptions } from "@multica/core/agents";
 import { chatSessionsOptions } from "@multica/core/chat/queries";
 import { runtimeProfileListOptions } from "@multica/core/runtimes";
-import {
-  runtimeListOptions,
-  runtimeKeys,
-} from "@multica/core/runtimes/queries";
-import { useWSEvent } from "@multica/core/realtime";
+import { runtimeListOptions } from "@multica/core/runtimes/queries";
 import {
   agentListOptions,
   memberListOptions,
@@ -195,7 +190,6 @@ export function RuntimesPage({
   const isAuthLoading = useAuthStore((state) => state.isLoading);
   const currentUserId = useAuthStore((state) => state.user?.id);
   const wsId = useWorkspaceId();
-  const qc = useQueryClient();
   const paths = useWorkspacePaths();
   const offers = deploymentOffers();
   const { data: qoderConnection, isLoading: qoderLoading } = useQuery({
@@ -225,11 +219,6 @@ export function RuntimesPage({
   const { data: chatSessions = [], isLoading: chatSessionsLoading } = useQuery(
     chatSessionsOptions(wsId),
   );
-
-  const handleDaemonEvent = useCallback(() => {
-    qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) });
-  }, [qc, wsId]);
-  useWSEvent("daemon:register", handleDaemonEvent);
 
   const workloadIndex = useMemo(
     () => buildWorkloadIndex(agents, snapshot),

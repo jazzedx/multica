@@ -75,6 +75,7 @@ func TestCodeHostAPIDirectPersonal(t *testing.T) {
 }
 
 func TestCodeHostIdentity(t *testing.T) {
+	t.Cleanup(allowLoopbackVCSInstances(t))
 	const origin = "https://identity.example.test"
 	const bound = "fixture-member-token"
 	t.Setenv("APP_ENV", "production")

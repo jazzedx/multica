@@ -12,3 +12,9 @@ export const WORKSPACE_GUESTS_FLAG = "workspace_guests";
 // range is never offered to a server that predates it.
 export const DASHBOARD_HISTORY_365D_FLAG = "dashboard_history_365d";
 export const EXPERIENCE_FEEDBACK_V1_FLAG = "experience_feedback_v1";
+
+// Skill visibility (MUL-6205): whether this deployment offers limiting who
+// can view a skill. A missing key reads as off; an existing member list stays
+// reducible either way, and the plan then decides through the
+// "skill_access_members" paid feature.
+export const SKILL_MEMBER_ACCESS_FLAG = "skill_member_access";

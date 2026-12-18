@@ -332,7 +332,7 @@ export function partitionMachinesByKind(machines: RuntimeMachine[]): {
   return { selfHosted, personal };
 }
 
-function runtimeMachineId(runtime: AgentRuntime): string {
+export function runtimeMachineId(runtime: AgentRuntime): string {
   if (runtime.daemon_id) return `${runtime.runtime_mode}:${runtime.daemon_id}`;
   const deviceName = runtimeDeviceName(runtime);
   if (deviceName) return `${runtime.runtime_mode}:device:${deviceName}`;

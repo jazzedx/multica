@@ -8,6 +8,17 @@ import { HelpLauncher } from "./help-launcher";
 
 vi.mock("../platform/local-directory", () => ({ isDesktopShell: () => false }));
 
+// HelpLauncher reads the signed-in user for the GitHub star probe.
+const authStore = vi.hoisted(() => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { create } = require("zustand") as typeof import("zustand");
+  return create<{ user: { id: string; star_prompt_starred_at: string | null } | null }>(() => ({
+    user: { id: "u1", star_prompt_starred_at: null },
+  }));
+});
+
+vi.mock("@multica/core/auth", () => ({ useAuthStore: authStore }));
+
 vi.mock("../whats-new/whats-new-menu-panel", () => ({
   useWhatsNewMenuPanel: () => ({ available: false }),
   WhatsNewMenuPanel: () => null,

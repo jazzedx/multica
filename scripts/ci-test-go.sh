@@ -3,8 +3,8 @@
 set -euo pipefail
 
 case "${1:-}" in
-  regular|agent) suite=$1 ;;
-  *) echo "usage: $0 regular|agent" >&2; exit 2 ;;
+  regular|handler|migrate|agent) suite=$1 ;;
+  *) echo "usage: $0 regular|handler|migrate|agent" >&2; exit 2 ;;
 esac
 
 # Do not inherit group/world write access on shared runners.

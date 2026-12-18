@@ -14,6 +14,7 @@ import (
 // The board service token is stored write-only, checked against the code host
 // before it is saved, and reported to the client by state only.
 func TestSetVCSBoardToken(t *testing.T) {
+	t.Cleanup(allowLoopbackVCSInstances(t))
 	var calls atomic.Int32
 	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)

@@ -44,9 +44,16 @@ func gitHTTPOrigin(raw string) string {
 	return u.Scheme + "://" + u.Host
 }
 
+// gitEnvWithAuth is gitEnvForContext plus the connected code host's
+// Authorization header, if any. When the context already carries per-remote
+// credentials (Managed Bot mode, see withRemoteAuthFor) those win, so a
+// remote never receives two Authorization headers.
 func gitEnvWithAuth(ctx context.Context) []string {
-	env := gitEnv()
+	env := gitEnvForContext(ctx)
 	if ctx == nil {
+		return env
+	}
+	if _, ok := remoteAuthFromContext(ctx); ok {
 		return env
 	}
 	auth, _ := ctx.Value(gitAuthKey{}).(gitHTTPAuth)

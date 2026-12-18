@@ -37,10 +37,11 @@ jobs:
     runs-on: multica-07
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v6.1.0
         with:
           fetch-depth: 0
           filter: blob:none
+          persist-credentials: false
 
       - name: Check against the latest main
         env:
@@ -58,7 +59,7 @@ jobs:
       # Runs the base branch script only. PR heads are read as git trees, never
       # checked out or executed, so the write token never meets PR code.
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v6.1.0
         with:
           ref: vertex-dev
           fetch-depth: 0

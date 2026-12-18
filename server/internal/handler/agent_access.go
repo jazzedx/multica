@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/multica-ai/multica/server/internal/projectaccess"
+	"github.com/multica-ai/multica/server/internal/agentinvoke"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -74,91 +74,7 @@ func (h *Handler) canInvokeAgent(ctx context.Context, agent db.Agent, actorType,
 // invokeAgentDecision is canInvokeAgent's pure verdict, split out so the gate has
 // exactly one place to observe a denial from.
 func (h *Handler) invokeAgentDecision(ctx context.Context, agent db.Agent, actorType, actorID, originatorUserID, workspaceID string) bool {
-	effectiveUser := actorID
-	if actorType != "member" {
-		// agent / system: never trust the immediate principal, only the
-		// resolved human originator at the top of the chain.
-		effectiveUser = originatorUserID
-	}
-
-	if agent.ShareDefinition && (effectiveUser == "" || uuidToString(agent.OwnerID) != effectiveUser) {
-		return false
-	}
-	if agent.DefinitionSourceID.Valid {
-		if effectiveUser == "" || effectiveUser != uuidToString(agent.OwnerID) {
-			return false
-		}
-		_, ok := h.sharedDefinition(ctx, agent)
-		return ok
-	}
-	isWorkspaceMember := false
-	if effectiveUser != "" {
-		m, err := h.getWorkspaceMember(ctx, effectiveUser, workspaceID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			// The human behind the chain has left the workspace. Nothing
-			// they started may trigger new runs, including a server-side
-			// replay of comments their agent posted while they were a
-			// member, so the workspace-internal exception below must not
-			// stand in for them.
-			return false
-		}
-		if err != nil {
-			return false
-		}
-		// Guests never run agents (MUL-9420), not even one they owned
-		// before becoming a guest.
-		if projectaccess.IsGuestRole(m.Role) {
-			return false
-		}
-		isWorkspaceMember = true
-	}
-
-	// The agent owner may always invoke their own agent.
-	if effectiveUser != "" && uuidToString(agent.OwnerID) == effectiveUser {
-		return true
-	}
-
-	if agent.PermissionMode != "public_to" {
-		// private (or any unknown mode) is deny-by-default: no admin bypass,
-		// no A2A bypass. Only the owner branch above passes.
-		return false
-	}
-
-	targets, err := h.Queries.ListAgentInvocationTargets(ctx, agent.ID)
-	if err != nil {
-		return false
-	}
-
-	// Agents and system triggers are workspace-internal principals: a
-	// workspace target admits them even when no human originator resolved.
-	// This is a DELIBERATE, product-approved exception (MUL-3963): webhook /
-	// system / workspace-wide automation must be able to trigger a
-	// `public_to workspace` agent even though there is no human at the top of
-	// the chain. It is scoped tightly — it ONLY relaxes the *workspace* target.
-	// member/team targets still require a resolved human originator to match,
-	// so an unattributed agent/system trigger FAILS CLOSED against a
-	// member-/team-scoped private-ish allow-list and can never smuggle itself
-	// onto someone's specific-people grant.
-	workspaceBroad := actorType == "agent" || actorType == "system"
-
-	for _, t := range targets {
-		switch t.TargetType {
-		case "workspace":
-			if isWorkspaceMember || workspaceBroad {
-				return true
-			}
-		case "member":
-			// Requires a resolved human. agent/system triggers with no
-			// originator (effectiveUser == "") never match here — fail closed.
-			if effectiveUser != "" && uuidToString(t.TargetID) == effectiveUser {
-				return true
-			}
-		case "team":
-			// Reserved: team membership does not exist yet in V1, so team
-			// targets never admit anyone (also fail-closed for system/agent).
-		}
-	}
-	return false
+	return agentinvoke.Invocable(ctx, h.Queries, agent, actorType, actorID, originatorUserID, workspaceID)
 }
 
 // canAccessPrivateAgent gates the VIEW surfaces (list/detail navigation, chat
@@ -491,19 +407,8 @@ func (h *Handler) canEnqueueSquadLeader(ctx context.Context, leaderID pgtype.UUI
 	return h.canInvokeAgent(ctx, agent, actorType, actorID, originatorUserID, workspaceID)
 }
 
-// sharedDefinition rechecks the source grants on each use. Only the description,
-// instructions and skill IDs may cross the boundary between these two agents.
+// sharedDefinition rechecks the source grants on each use; see
+// agentinvoke.SharedDefinition.
 func (h *Handler) sharedDefinition(ctx context.Context, personal db.Agent) (db.Agent, bool) {
-	if !personal.DefinitionSourceID.Valid {
-		return personal, true
-	}
-	source, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: personal.DefinitionSourceID, WorkspaceID: personal.WorkspaceID})
-	if err != nil || !source.ShareDefinition || source.ArchivedAt.Valid || source.DefinitionSourceID.Valid || !personal.OwnerID.Valid || source.OwnerID == personal.OwnerID || source.PermissionMode != "public_to" {
-		return db.Agent{}, false
-	}
-	// Evaluate the existing allow-list for reading the definition only.
-	grant := source
-	grant.ShareDefinition = false
-	user := uuidToString(personal.OwnerID)
-	return source, h.invokeAgentDecision(ctx, grant, "member", user, "", uuidToString(source.WorkspaceID))
+	return agentinvoke.SharedDefinition(ctx, h.Queries, personal)
 }

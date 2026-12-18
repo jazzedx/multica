@@ -15,9 +15,9 @@ import { defaultStorage } from "../platform/storage";
 import { issueKeys } from "../issues/queries";
 import { issueSystemWakeupsOptions, issueWakeupsOptions } from "../issues/wakeups";
 import { chatKeys } from "../chat/queries";
-import { runtimeKeys } from "../runtimes/queries";
+import { runtimeKeys, runtimeListOptions } from "../runtimes/queries";
 import { agentActivityKeys, agentRunCountsKeys, agentTaskSnapshotKeys, agentTaskSnapshotOptions, agentTasksOptions, taskUsageKeys, workspaceWorkingAgentsKeys, workspaceWorkingAgentsOptions } from "../agents/queries";
-import { myInvitationListOptions, workspaceKeys } from "../workspace/queries";
+import { agentListOptions, myInvitationListOptions, workspaceKeys } from "../workspace/queries";
 import { issueStatusKeys } from "../issue-statuses/queries";
 import { issueWorkflowKeys } from "../issue-workflows/queries";
 import { issueViewKeys } from "../issue-views/queries";
@@ -156,16 +156,18 @@ describe("useRealtimeSync — ws instance change", () => {
     rerender({ ws: ws2 });
 
     // Should have called invalidateQueries for all workspace-scoped keys
-    // (21 workspace-scoped [incl. feedback, property definitions, workflows, saved views
-    // view preferences, and docs] + 5 per-issue prefixes + the workspace
-    // working-agents projection + 6 per-chat prefixes + 1 workspaceKeys.list()
-    // + 1 cross-workspace inbox unread summary + 1 issue unread marks + 1
-    // subscribed issue ids + 1 account invitation list = 39 calls).
+    // (19 workspace-scoped [incl. feedback, property definitions, workflows,
+    // saved views view preferences, and docs] + 5 per-issue prefixes + the
+    // workspace working-agents projection + 6 per-chat prefixes + 1
+    // workspaceKeys.list() + 1 cross-workspace inbox unread summary + 1 issue
+    // unread marks + 1 subscribed issue ids + 1 account invitation list = 37
+    // calls). The agent and runtime lists go through the coalesced refresh
+    // instead.
     //
     // Awaited rather than counted synchronously: the inbox unread summary
     // refresh cancels any in-flight request before invalidating (see
     // onInboxSummaryInvalidate), so that one lands after the synchronous ones.
-    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledTimes(39));
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledTimes(37));
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["workspaces", "ws-1", "experience-feedback"] });
   });
 
@@ -319,7 +321,7 @@ describe("useRealtimeSync — ws instance change", () => {
     }
   });
 
-  it("refreshes the skill catalog and agent list/details after a remote skill deletion", () => {
+  it("refreshes the skill catalog and agent list/details after a remote skill deletion", async () => {
     vi.useFakeTimers();
     try {
       const keys = [
@@ -336,7 +338,7 @@ describe("useRealtimeSync — ws instance change", () => {
       onAny({ type: "skill:deleted", payload: { skill_id: "skill-1" } } as never);
       // A following catalog event must not swallow the deletion's agent refresh.
       onAny({ type: "skill:updated", payload: { skill_id: "skill-2" } } as never);
-      vi.advanceTimersByTime(100);
+      await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS);
 
       for (const key of keys) expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
       expect(qc.getQueryState(workspaceKeys.agents("ws-2"))?.isInvalidated).toBe(false);
@@ -345,9 +347,38 @@ describe("useRealtimeSync — ws instance change", () => {
     }
   });
 
-  it("invalidates agent projections when a daemon changes liveness", () => {
+  it("refreshes agent list/details after a remote skill update", async () => {
     vi.useFakeTimers();
     try {
+      const keys = [workspaceKeys.agents("ws-1"), workspaceKeys.agent("ws-1", "agent-1")];
+      for (const key of keys) qc.setQueryData(key, []);
+      qc.setQueryData(workspaceKeys.agents("ws-2"), []);
+      const ws = createMockWs();
+      renderHook(() => useRealtimeSync(ws, stores), { wrapper: createWrapper(qc) });
+      const onAny = vi.mocked(ws.onAny).mock.calls[0]![0];
+
+      // A visibility change rewrites the agent's embedded skill summaries.
+      onAny({ type: "skill:updated", payload: { skill_id: "skill-1" } } as never);
+      await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS);
+
+      for (const key of keys) expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+      expect(qc.getQueryState(workspaceKeys.agents("ws-2"))?.isInvalidated).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("invalidates agent projections when a daemon changes liveness", async () => {
+    vi.useFakeTimers();
+    try {
+      const affected = [
+        runtimeKeys.list("ws-1"),
+        runtimeKeys.listMine("ws-1"),
+        workspaceKeys.agents("ws-1"),
+        workspaceKeys.agent("ws-1", "agent-1"),
+      ];
+      const untouched = [runtimeKeys.list("ws-2"), workspaceKeys.agents("ws-2")];
+      for (const key of [...affected, ...untouched]) qc.setQueryData(key, []);
       const ws = createMockWs();
       renderHook(() => useRealtimeSync(ws, stores), {
         wrapper: createWrapper(qc),
@@ -355,16 +386,11 @@ describe("useRealtimeSync — ws instance change", () => {
       const onAny = vi.mocked(ws.onAny).mock.calls[0]?.[0];
       expect(onAny).toBeDefined();
 
-      invalidateSpy.mockClear();
       onAny!({ type: "daemon:register", payload: {} } as never);
-      vi.advanceTimersByTime(100);
+      await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS);
 
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: runtimeKeys.all("ws-1"),
-      });
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: workspaceKeys.agents("ws-1"),
-      });
+      for (const key of affected) expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+      for (const key of untouched) expect(qc.getQueryState(key)?.isInvalidated).toBe(false);
     } finally {
       vi.useRealTimers();
     }
@@ -744,6 +770,118 @@ describe("useRealtimeSync — ws instance change", () => {
     } finally {
       unsubscribe();
     }
+  });
+});
+
+describe("useRealtimeSync — agent and runtime lists (MUL-11292)", () => {
+  let qc: QueryClient;
+  let stores: RealtimeSyncStores;
+
+  beforeEach(() => {
+    // Like the app's client (createQueryClient): these lists do not refetch
+    // on window focus, so nothing but realtime sync refreshes them on show.
+    qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, refetchOnWindowFocus: false } } });
+    stores = createStores();
+  });
+
+  afterEach(() => {
+    cleanup();
+    qc.clear();
+    focusManager.setFocused(undefined);
+    vi.useRealTimers();
+  });
+
+  function mountRealtime() {
+    vi.useFakeTimers();
+    const ws = createMockWs();
+    renderHook(() => useRealtimeSync(ws, stores), { wrapper: createWrapper(qc) });
+    const onAny = vi.mocked(ws.onAny).mock.calls[0]![0];
+    const reconnect = vi.mocked(ws.onReconnect).mock.calls[0]![0];
+    return { emit: (type: string) => onAny({ type, payload: {} } as never), reconnect };
+  }
+
+  // Both stay mounted for the whole workspace session in every open tab.
+  function observeLists() {
+    const agentsFn = vi.fn(async () => []);
+    const runtimesFn = vi.fn(async () => []);
+    qc.setQueryData(workspaceKeys.agents("ws-1"), []);
+    qc.setQueryData(runtimeKeys.list("ws-1"), []);
+    const unsubscribes = [
+      new QueryObserver(qc, { ...agentListOptions("ws-1"), queryFn: agentsFn }).subscribe(() => {}),
+      new QueryObserver(qc, { ...runtimeListOptions("ws-1"), queryFn: runtimesFn }).subscribe(() => {}),
+    ];
+    return { agentsFn, runtimesFn, unsubscribe: () => unsubscribes.forEach((unsubscribe) => unsubscribe()) };
+  }
+
+  async function setPageVisible(visible: boolean) {
+    await act(async () => {
+      focusManager.setFocused(visible);
+    });
+  }
+
+  it("refreshes each list once for the daemon and agent events of one window", async () => {
+    const { emit } = mountRealtime();
+    const { agentsFn, runtimesFn, unsubscribe } = observeLists();
+    for (const type of ["daemon:register", "agent:status", "daemon:register", "agent:updated", "daemon:register"]) {
+      emit(type);
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(agentsFn).toHaveBeenCalledTimes(1);
+    expect(runtimesFn).toHaveBeenCalledTimes(1);
+
+    // An agent event alone leaves the runtime list alone.
+    emit("agent:status");
+    await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS);
+    expect(agentsFn).toHaveBeenCalledTimes(2);
+    expect(runtimesFn).toHaveBeenCalledTimes(1);
+    unsubscribe();
+  });
+
+  it("holds both lists while the page is hidden and refreshes each once when it is shown", async () => {
+    const { emit } = mountRealtime();
+    const { agentsFn, runtimesFn, unsubscribe } = observeLists();
+    await setPageVisible(false);
+    for (let i = 0; i < 10; i++) {
+      emit(i % 2 ? "agent:status" : "daemon:register");
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    expect(agentsFn).not.toHaveBeenCalled();
+    expect(runtimesFn).not.toHaveBeenCalled();
+
+    await setPageVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(agentsFn).toHaveBeenCalledTimes(1);
+    expect(runtimesFn).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(agentsFn).toHaveBeenCalledTimes(1);
+    expect(runtimesFn).toHaveBeenCalledTimes(1);
+    unsubscribe();
+  });
+
+  it("refreshes both lists after a reconnect, holding the refresh until a hidden page is shown", async () => {
+    const { reconnect } = mountRealtime();
+    const { agentsFn, runtimesFn, unsubscribe } = observeLists();
+    await act(async () => {
+      await reconnect();
+    });
+    await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS);
+    expect(agentsFn).toHaveBeenCalledTimes(1);
+    expect(runtimesFn).toHaveBeenCalledTimes(1);
+
+    await setPageVisible(false);
+    await act(async () => {
+      await reconnect();
+    });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(agentsFn).toHaveBeenCalledTimes(1);
+    expect(runtimesFn).toHaveBeenCalledTimes(1);
+
+    await setPageVisible(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(agentsFn).toHaveBeenCalledTimes(2);
+    expect(runtimesFn).toHaveBeenCalledTimes(2);
+    unsubscribe();
   });
 });
 

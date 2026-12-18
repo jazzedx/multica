@@ -30,6 +30,7 @@ import {
   isRuntimeUsableForUser,
   runtimeProfileListOptions,
   runtimeUsageOptions,
+  workspaceRuntimeRateLimitsOptions,
 } from "@multica/core/runtimes";
 import { canManageRuntimeAsOwner } from "@multica/core/runtimes/management";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -542,6 +543,7 @@ export function RuntimeList({
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: snapshot = [] } = useQuery(agentTaskSnapshotOptions(wsId));
   const { data: profiles = [] } = useQuery(runtimeProfileListOptions(wsId));
+  const { data: workspaceRateLimits } = useQuery(workspaceRuntimeRateLimitsOptions(wsId));
 
   const currentMember = user
     ? members.find((m) => m.user_id === user.id)
@@ -662,6 +664,7 @@ export function RuntimeList({
           <RateLimitCell
             runtime={row.runtime}
             enabled={canReadRuntimeUsage(row.runtime, user?.id ?? null)}
+            rateLimits={workspaceRateLimits?.rate_limits[row.runtime.id] ?? null}
           />
         ),
     },

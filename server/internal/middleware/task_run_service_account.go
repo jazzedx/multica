@@ -40,6 +40,18 @@ func (run TaskRun) runtimeOwnerIsService(ctx context.Context, q serviceAccountCh
 	return isService, nil
 }
 
+// withServiceOwner records whether the runtime owner is a workspace service
+// account when the caller already read it, so the run does not look it up
+// again.
+func (run TaskRun) withServiceOwner(isService bool) TaskRun {
+	if run.roles != nil {
+		run.roles.mu.Lock()
+		run.roles.serviceOwner = &isService
+		run.roles.mu.Unlock()
+	}
+	return run
+}
+
 // HumanPeople is People without a runtime owner that is a workspace service
 // account: the people whose permissions a run on a self-hosted machine
 // carries, the same people as on one of their own computers.

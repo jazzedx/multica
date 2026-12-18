@@ -10,7 +10,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/testutil"
-	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 // collaborationAsForTest reads the snapshot as userID; "" is the workspace owner.
@@ -1002,11 +1001,14 @@ func TestGetCollaborationKeepsSourcesOfCoalescedComments(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get agent: %v", err)
 	}
-	issue := db.Issue{ID: parseUUID(issueID), WorkspaceID: parseUUID(testWorkspaceID)}
+	issue, err := testHandler.Queries.GetIssue(ctx, parseUUID(issueID))
+	if err != nil {
+		t.Fatalf("get issue: %v", err)
+	}
 	fold := func(commentID string) {
 		t.Helper()
 		trigger := commentAgentTrigger{Agent: agent, Source: commentTriggerSourceMentionAgent}
-		if result := testHandler.mergeCommentIntoPendingTask(ctx, issue, trigger, parseUUID(commentID), pgtype.Text{}); result != commentMergeSucceeded {
+		if result := testHandler.mergeCommentIntoPendingTask(ctx, issue, trigger, commentDeliveryRecordForTest(t, parseUUID(commentID), agent.ID), pgtype.Text{}); result != commentMergeSucceeded {
 			t.Fatalf("merge of comment %s = %d, want commentMergeSucceeded", commentID, result)
 		}
 	}

@@ -166,7 +166,7 @@ func warmRelayBranch(ctx context.Context, seed, branch string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, repoCacheGitTimeout)
 	defer cancel()
-	cmd := newGitCommand(ctx, "-C", seed, "fetch", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--recurse-submodules=no", "--filter="+partialCloneFilter, "--stdin", "origin")
+	cmd := newGitCommandContext(ctx, "-C", seed, "fetch", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--recurse-submodules=no", "--filter="+partialCloneFilter, "--stdin", "origin")
 	cmd.Stdin = strings.NewReader(missing.String())
 	return processtree.Run(ctx, cmd, 5*time.Second)
 }

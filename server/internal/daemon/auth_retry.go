@@ -74,12 +74,25 @@ func authRetryAfter(value string, now time.Time) time.Duration {
 	return 0
 }
 
-func (d *Daemon) pollHeartbeat(ctx context.Context, runtimeID string) (*HeartbeatResponse, error) {
+func (d *Daemon) pollHeartbeat(ctx context.Context, runtimeID, reason string) (*HeartbeatResponse, error) {
 	generation, ok := d.authRetry.begin(time.Now())
 	if !ok {
 		return nil, nil
 	}
-	resp, err := d.client.SendHeartbeat(ctx, runtimeID)
+	resp, err := d.client.SendHeartbeat(ctx, runtimeID, reason)
+	d.authRetry.finish(generation, err, time.Now())
+	return resp, err
+}
+
+// pollHeartbeatBatch is pollHeartbeat for the batch form: one request covers
+// many runtimes, so it is also one probe. A nil response with a nil error
+// means the request was skipped during a cooldown.
+func (d *Daemon) pollHeartbeatBatch(ctx context.Context, runtimeIDs []string, reason string) (*HeartbeatBatchResponse, error) {
+	generation, ok := d.authRetry.begin(time.Now())
+	if !ok {
+		return nil, nil
+	}
+	resp, err := d.client.SendHeartbeatBatch(ctx, runtimeIDs, reason)
 	d.authRetry.finish(generation, err, time.Now())
 	return resp, err
 }
