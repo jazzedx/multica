@@ -162,7 +162,7 @@ export function GitLabGroupDialog({ wsId, initial = "", existing, onImport, onCl
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-      <DialogContent className="flex max-h-[90dvh] flex-col overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="flex max-h-[90%] flex-col overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t(($) => $.resources.gitlab_title)}</DialogTitle>
           <DialogDescription>{t(($) => $.resources.gitlab_help)}</DialogDescription>
