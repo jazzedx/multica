@@ -1808,12 +1808,19 @@ export function useRealtimeSync(
     };
 
     // Only the tree lists docs and folders; an open doc's body and comments
-    // are not touched by these.
+    // are not touched by these. A recursive folder delete emits one event per
+    // removed doc and folder, so tree refetches are coalesced instead of each
+    // event cancelling the in-flight fetch and starting another.
+    const refreshDocTree = (wsId: string) => {
+      debouncedRefresh(`doc-tree:${wsId}`, () => {
+        void qc.invalidateQueries({ queryKey: docKeys.tree(wsId) });
+      });
+    };
     const docUnsubs = ([
       "doc:created", "doc_folder:created", "doc_folder:deleted",
     ] as const).map((event) => ws.on(event, () => {
       const wsId = getCurrentWsId();
-      if (wsId) void qc.invalidateQueries({ queryKey: docKeys.tree(wsId) });
+      if (wsId) refreshDocTree(wsId);
     }));
     docUnsubs.push(ws.on("doc_folder:updated", (p) => {
       const wsId = getCurrentWsId();
@@ -1826,7 +1833,7 @@ export function useRealtimeSync(
     docUnsubs.push(ws.on("doc:deleted", (p) => {
       const wsId = getCurrentWsId();
       if (!wsId) return;
-      void qc.invalidateQueries({ queryKey: docKeys.tree(wsId) });
+      refreshDocTree(wsId);
       const docId = (p as { doc_id?: string } | undefined)?.doc_id;
       if (docId) void qc.invalidateQueries({ queryKey: docKeys.detail(wsId, docId) });
     }));
