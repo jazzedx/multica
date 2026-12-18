@@ -10,7 +10,7 @@ import { issueWorkflowListOptions, workflowMiddleKeys } from "@multica/core/issu
 import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties/queries";
 import { projectDetailOptions } from "@multica/core/projects/queries";
-import type { IssuePriority, Project } from "@multica/core/types";
+import type { CreateDocRequest, IssuePriority, Project } from "@multica/core/types";
 import {
   AlertCircle,
   AlertTriangle,
@@ -91,6 +91,7 @@ import {
   evidenceForEntry,
   filterResearchMaterials,
   flowStepsForEntry,
+  groupResearchMaterials,
   hasKnowledgeEntry,
   isLockedEntry,
   isMaterialExtracted,
@@ -228,6 +229,17 @@ function errorText(error: unknown): string {
 
 function oversizedFileName(files: File[]): string | null {
   return files.find((file) => file.size > MAX_FILE_SIZE)?.name ?? null;
+}
+
+function clipboardFiles(data: DataTransfer | null): File[] {
+  if (!data) return [];
+  const direct = Array.from(data.files ?? []);
+  if (direct.length > 0) return direct;
+  const items = Array.from(data.items ?? []);
+  return items
+    .filter((item) => item.kind === "file")
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => Boolean(file));
 }
 
 function focusRing() {
@@ -1128,6 +1140,7 @@ export function ResearchWorkbench({
             resolvedContext={resolvedContext}
             onRemoveContextMaterial={removeContextMaterial}
             onAddContextMaterial={addContextMaterial}
+            onMaterialCreated={handleMaterialCreated}
             refreshKnowledgeBase={knowledgeBase.refresh}
             onOpenEvidenceMaterial={openEvidenceMaterial}
             onOpenEvidenceCitation={openEvidenceCitation}
@@ -1211,19 +1224,26 @@ function NavTree({
   onOpenDeliver: () => void;
   deliverPanel: React.ReactNode;
 }) {
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const query = navQuery.trim();
   const pendingMaterialsCount = catalog.materials.filter((material) =>
     isPendingMaterial(material),
   ).length;
   const materials = filterResearchMaterials(catalog.materials, materialFilter, navQuery);
-  const visibleMaterialIds = materials.map((material) => material.materialId).filter(Boolean);
+  const groups = groupResearchMaterials(materials);
+  // Searching keeps every matching group expanded so hits stay visible.
+  const effectiveCollapsed = query ? {} : collapsedGroups;
+  const visibleMaterials = groups
+    .filter((group) => !effectiveCollapsed[group.type])
+    .flatMap((group) => group.materials);
+  const visibleMaterialIds = visibleMaterials.map((material) => material.materialId).filter(Boolean);
   const selectedVisibleCount = visibleMaterialIds.filter((materialId) =>
     selectedMaterialIds.includes(materialId),
   ).length;
   const allVisibleSelected =
     visibleMaterialIds.length > 0 && selectedVisibleCount === visibleMaterialIds.length;
   const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
-  const visibleUnextractedIds = materials
+  const visibleUnextractedIds = visibleMaterials
     .filter((material) => !isMaterialExtracted(material, catalog))
     .map((material) => material.materialId)
     .filter(Boolean);
@@ -1278,32 +1298,36 @@ function NavTree({
             </button>
           ) : null}
         </h3>
-        <p className="text-caption text-muted-foreground">{RESEARCH_COPY.navEvidenceHint}</p>
+        {catalog.materials.length > 0 ? (
+          <p className="text-caption text-muted-foreground">{RESEARCH_COPY.navEvidenceHint}</p>
+        ) : null}
         {deliverPanel}
-        <div role="group" aria-label={RESEARCH_COPY.materialFilterLabel} className="inline-flex w-fit flex-wrap items-center gap-0.5 rounded-lg bg-background/70 p-0.5">
-          {[
-            { key: "all" as const, label: RESEARCH_COPY.materialFilterAll, count: catalog.materials.length },
-            { key: "pending" as const, label: RESEARCH_COPY.materialFilterPending, count: pendingMaterialsCount },
-          ].map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              data-material-filter={item.key}
-              aria-pressed={materialFilter === item.key}
-              onClick={() => onMaterialFilter(item.key)}
-              className={cn(
-                "rounded-md px-2 py-0.5 text-caption transition-colors duration-150 motion-reduce:transition-none hover:text-foreground",
-                focusRing(),
-                materialFilter === item.key
-                  ? "bg-surface font-medium text-foreground shadow-sm"
-                  : "text-muted-foreground",
-              )}
-            >
-              {item.label}
-              <span className="ml-1 tabular-nums opacity-70">{item.count}</span>
-            </button>
-          ))}
-        </div>
+        {catalog.materials.length > 0 ? (
+          <div role="group" aria-label={RESEARCH_COPY.materialFilterLabel} className="inline-flex w-fit flex-wrap items-center gap-0.5 rounded-lg bg-background/70 p-0.5">
+            {[
+              { key: "all" as const, label: RESEARCH_COPY.materialFilterAll, count: catalog.materials.length },
+              { key: "pending" as const, label: RESEARCH_COPY.materialFilterPending, count: pendingMaterialsCount },
+            ].map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                data-material-filter={item.key}
+                aria-pressed={materialFilter === item.key}
+                onClick={() => onMaterialFilter(item.key)}
+                className={cn(
+                  "rounded-md px-2 py-0.5 text-caption transition-colors duration-150 motion-reduce:transition-none hover:text-foreground",
+                  focusRing(),
+                  materialFilter === item.key
+                    ? "bg-surface font-medium text-foreground shadow-sm"
+                    : "text-muted-foreground",
+                )}
+              >
+                {item.label}
+                <span className="ml-1 tabular-nums opacity-70">{item.count}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
         {catalog.materials.length > 0 ? (
           <div className="grid gap-1 rounded-md border bg-background/60 px-2 py-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1341,79 +1365,126 @@ function NavTree({
             <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectScopeHint}</p>
           </div>
         ) : null}
-        <ul className="grid gap-0.5">
-          {materials.length === 0 ? (
-            <li className="text-caption text-muted-foreground">
-              {catalog.materials.length === 0
-                ? RESEARCH_COPY.navMaterialsEmpty
-                : materialFilter === "pending" && !query
-                  ? RESEARCH_COPY.navPendingMaterialsEmpty
-                  : RESEARCH_COPY.materialEmpty}
-            </li>
-          ) : (
-            materials.map((material) => {
-              const active = focusMaterialId === material.materialId && canvasMode === "research";
-              const pending = isPendingMaterial(material);
-              const extracted = isMaterialExtracted(material, catalog);
-              const selected = Boolean(material.materialId && selectedMaterialIds.includes(material.materialId));
+        {catalog.materials.length === 0 ? (
+          <p data-materials-empty className="text-caption text-muted-foreground">
+            {RESEARCH_COPY.navMaterialsEmpty}
+          </p>
+        ) : groups.length === 0 ? (
+          <p data-materials-empty className="text-caption text-muted-foreground">
+            {materialFilter === "pending" && !query
+              ? RESEARCH_COPY.navPendingMaterialsEmpty
+              : RESEARCH_COPY.materialEmpty}
+          </p>
+        ) : (
+          <div role="tree" aria-label={RESEARCH_COPY.materialTypeGroupsLabel} className="grid gap-1">
+            {groups.map((group) => {
+              const expanded = !effectiveCollapsed[group.type];
+              const listId = `research-material-group-${group.type}`;
               return (
-                <li key={material.docId ?? material.materialId}>
-                  <div className="flex min-w-0 items-start gap-1">
-                    <Checkbox
-                      className="ml-1 mt-1.5"
-                      checked={selected}
-                      disabled={!material.materialId}
-                      onCheckedChange={(checked) =>
-                        onToggleMaterialSelection(material.materialId, checked === true)
-                      }
-                      aria-label={RESEARCH_COPY.materialSelectLabel(
-                        material.materialId || material.name || RESEARCH_COPY.navMaterialUntitled,
+                <div
+                  key={group.type}
+                  role="group"
+                  aria-label={`${group.type}（${group.materials.length}）`}
+                  className="grid gap-0.5"
+                >
+                  <button
+                    type="button"
+                    data-material-group={group.type}
+                    aria-expanded={expanded}
+                    aria-controls={listId}
+                    onClick={() =>
+                      setCollapsedGroups((current) => ({
+                        ...current,
+                        [group.type]: !current[group.type],
+                      }))
+                    }
+                    className={cn(navRowClass, focusRing(), "justify-between")}
+                  >
+                    <span className="flex min-w-0 items-center gap-1">
+                      {expanded ? (
+                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      ) : (
+                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                       )}
-                    />
-                    <button
-                      type="button"
-                      data-material={material.materialId}
-                      aria-pressed={active}
-                      onClick={() => onSelectMaterial(material)}
-                      className={cn(navRowClass, "min-w-0 flex-1 items-start", active && navRowActive)}
+                      <span className="truncate font-medium">{group.type}</span>
+                    </span>
+                    <span
+                      data-material-group-count
+                      className="shrink-0 tabular-nums text-caption text-muted-foreground"
                     >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate">
-                          <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
-                          {material.name || RESEARCH_COPY.navMaterialUntitled}
-                        </span>
-                        <span className="mt-0.5 flex flex-wrap items-center gap-1">
-                          <Badge
-                            variant="outline"
-                            data-extraction-state={extracted ? "extracted" : "unextracted"}
-                            className={cn(
-                              "shrink-0",
-                              extracted
-                                ? "border-success/30 bg-success/10 text-success"
-                                : "border-info/30 bg-info/10 text-info",
-                            )}
-                          >
-                            {extracted ? (
-                              <Check className="size-3" aria-hidden="true" />
-                            ) : (
-                              <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-                            )}
-                            {extracted
-                              ? RESEARCH_COPY.materialExtractedBadge
-                              : RESEARCH_COPY.materialUnextractedBadge}
-                          </Badge>
-                          {pending ? (
-                            <Badge variant="secondary" className="shrink-0">{RESEARCH_COPY.materialPendingBadge}</Badge>
-                          ) : null}
-                        </span>
-                      </span>
-                    </button>
-                  </div>
-                </li>
+                      {group.materials.length}
+                    </span>
+                  </button>
+                  {expanded ? (
+                    <ul id={listId} role="group" aria-label={group.type} className="grid gap-0.5 pl-2">
+                      {group.materials.map((material) => {
+                        const active = focusMaterialId === material.materialId && canvasMode === "research";
+                        const pending = isPendingMaterial(material);
+                        const extracted = isMaterialExtracted(material, catalog);
+                        const selected = Boolean(material.materialId && selectedMaterialIds.includes(material.materialId));
+                        return (
+                          <li key={material.docId ?? material.materialId}>
+                            <div className="flex min-w-0 items-start gap-1">
+                              <Checkbox
+                                className="ml-1 mt-1.5"
+                                checked={selected}
+                                disabled={!material.materialId}
+                                onCheckedChange={(checked) =>
+                                  onToggleMaterialSelection(material.materialId, checked === true)
+                                }
+                                aria-label={RESEARCH_COPY.materialSelectLabel(
+                                  material.materialId || material.name || RESEARCH_COPY.navMaterialUntitled,
+                                )}
+                              />
+                              <button
+                                type="button"
+                                data-material={material.materialId}
+                                aria-pressed={active}
+                                onClick={() => onSelectMaterial(material)}
+                                className={cn(navRowClass, focusRing(), "min-w-0 flex-1 items-start", active && navRowActive)}
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate">
+                                    <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
+                                    {material.name || RESEARCH_COPY.navMaterialUntitled}
+                                  </span>
+                                  <span className="mt-0.5 flex flex-wrap items-center gap-1">
+                                    <Badge
+                                      variant="outline"
+                                      data-extraction-state={extracted ? "extracted" : "unextracted"}
+                                      className={cn(
+                                        "shrink-0",
+                                        extracted
+                                          ? "border-success/30 bg-success/10 text-success"
+                                          : "border-info/30 bg-info/10 text-info",
+                                      )}
+                                    >
+                                      {extracted ? (
+                                        <Check className="size-3" aria-hidden="true" />
+                                      ) : (
+                                        <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                                      )}
+                                      {extracted
+                                        ? RESEARCH_COPY.materialExtractedBadge
+                                        : RESEARCH_COPY.materialUnextractedBadge}
+                                    </Badge>
+                                    {pending ? (
+                                      <Badge variant="secondary" className="shrink-0">{RESEARCH_COPY.materialPendingBadge}</Badge>
+                                    ) : null}
+                                  </span>
+                                </span>
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+                </div>
               );
-            })
-          )}
-        </ul>
+            })}
+          </div>
+        )}
       </section>
 
       <section aria-label={RESEARCH_COPY.navOutputsTitle} className="grid gap-1 border-t pt-3">
@@ -2272,6 +2343,7 @@ interface EvidencePanelProps {
   resolvedContext: ResolvedResearchContext;
   onRemoveContextMaterial: (materialId: string) => void;
   onAddContextMaterial: (materialId: string) => void;
+  onMaterialCreated: (materialId: string) => void;
   refreshKnowledgeBase: () => void;
   onOpenEvidenceMaterial: (
     materialId: string,
@@ -2291,6 +2363,7 @@ function EvidencePanel({
   resolvedContext,
   onRemoveContextMaterial,
   onAddContextMaterial,
+  onMaterialCreated,
   refreshKnowledgeBase,
   onOpenEvidenceMaterial,
   onOpenEvidenceCitation,
@@ -2350,6 +2423,7 @@ function EvidencePanel({
         previewMaterialName={previewMaterialName}
         onRemoveContextMaterial={onRemoveContextMaterial}
         onAddContextMaterial={onAddContextMaterial}
+        onMaterialCreated={onMaterialCreated}
         onOpenEvidenceMaterial={onOpenEvidenceMaterial}
         onOpenEvidenceCitation={onOpenEvidenceCitation}
       />
@@ -2681,6 +2755,7 @@ function AssistantPanel({
   previewMaterialName,
   onRemoveContextMaterial,
   onAddContextMaterial,
+  onMaterialCreated,
   onOpenEvidenceMaterial,
   onOpenEvidenceCitation,
 }: {
@@ -2694,6 +2769,7 @@ function AssistantPanel({
   previewMaterialName: string | null;
   onRemoveContextMaterial: (materialId: string) => void;
   onAddContextMaterial: (materialId: string) => void;
+  onMaterialCreated: (materialId: string) => void;
   onOpenEvidenceMaterial: (
     materialId: string,
     options?: { quote?: string; start?: number; end?: number; label?: string },
@@ -2701,9 +2777,13 @@ function AssistantPanel({
   onOpenEvidenceCitation: (citation: AssistantCitation) => void;
 }) {
   const queryClient = useQueryClient();
+  const createDoc = useCreateDoc();
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const [prompt, setPrompt] = useState("");
+  const [attachments, setAttachments] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [composerDragActive, setComposerDragActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [traceError, setTraceError] = useState<string | null>(null);
   const [pendingDrafts, setPendingDrafts] = useState<DraftKnowledgeEntry[]>([]);
@@ -3062,9 +3142,73 @@ function AssistantPanel({
     }
   };
 
+  const addComposerFiles = (incoming: File[]) => {
+    if (incoming.length === 0) return;
+    const oversized = oversizedFileName(incoming);
+    setAttachments((current) => [...current, ...incoming]);
+    setError(oversized ? `${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}` : null);
+  };
+
+  const removeComposerFile = (index: number) => {
+    setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index));
+  };
+
+  const archiveComposerMaterial = async () => {
+    if (sending || archiving) return;
+    const note = prompt.trim();
+    if (!note && attachments.length === 0) {
+      setError(RESEARCH_COPY.agentArchiveRequired);
+      return;
+    }
+    const oversized = oversizedFileName(attachments);
+    if (oversized) {
+      setError(`${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}`);
+      return;
+    }
+    setArchiving(true);
+    setError(null);
+    let archived: ArchivedMaterial | null = null;
+    try {
+      archived = await archiveMaterial({
+        catalog,
+        note,
+        files: attachments,
+        createDoc: createDoc.mutateAsync,
+      });
+      setPrompt("");
+      setAttachments([]);
+      onAddContextMaterial(archived.materialId);
+      onMaterialCreated(archived.materialId);
+      refreshKnowledgeBase();
+    } catch (failure) {
+      setError(`${RESEARCH_COPY.dropFailed}${errorText(failure)}`);
+    } finally {
+      setArchiving(false);
+    }
+    if (!archived) return;
+    const userMessage = RESEARCH_COPY.agentArchiveUserMessage(archived.materialId);
+    if (archived.searchableText) {
+      void executeRequest(
+        {
+          intent: "extract_drafts",
+          message: userMessage,
+          context: { scope: "selection", materialIds: [archived.materialId], entryId: contextRef },
+        },
+        { userText: userMessage },
+      );
+    } else {
+      setTurns((current) => [...current, { id: nextId("user"), role: "user", text: userMessage }]);
+      appendNotice(RESEARCH_COPY.agentArchiveNoText(archived.materialId));
+    }
+  };
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (sending) return;
+    if (sending || archiving) return;
+    if (attachments.length > 0) {
+      void archiveComposerMaterial();
+      return;
+    }
     const message = prompt.trim();
     if (!message) {
       setError(RESEARCH_COPY.assistantQuestionRequired);
@@ -4388,7 +4532,29 @@ function AssistantPanel({
         {traceError ? <ErrorLine>{traceError}</ErrorLine> : null}
       </div>
 
-      <form data-agent-composer onSubmit={handleSubmit} className="grid shrink-0 gap-2 rounded-lg border bg-background p-2.5">
+      <form
+        data-agent-composer
+        onSubmit={handleSubmit}
+        className={cn(
+          "grid shrink-0 gap-2 rounded-lg border bg-background p-2.5 transition-colors duration-150 motion-reduce:transition-none",
+          composerDragActive && "bg-primary/5 ring-1 ring-primary/40",
+        )}
+        onDragOver={(event) => {
+          if (!event.dataTransfer?.types?.includes("Files")) return;
+          event.preventDefault();
+          if (!sending && !archiving) setComposerDragActive(true);
+        }}
+        onDragLeave={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setComposerDragActive(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setComposerDragActive(false);
+          if (sending || archiving) return;
+          addComposerFiles(Array.from(event.dataTransfer?.files ?? []));
+        }}
+      >
         <div data-context-capsule className="grid gap-1.5 rounded-md border bg-muted/20 p-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-caption font-medium text-muted-foreground">
@@ -4454,6 +4620,12 @@ function AssistantPanel({
           rows={2}
           className={inputClass}
           placeholder={RESEARCH_COPY.agentInputPlaceholder}
+          onPaste={(event) => {
+            const pasted = clipboardFiles(event.clipboardData);
+            if (pasted.length === 0) return;
+            event.preventDefault();
+            addComposerFiles(pasted);
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
@@ -4461,8 +4633,30 @@ function AssistantPanel({
             }
           }}
         />
+        <StagedFiles
+          files={attachments}
+          onRemove={removeComposerFile}
+          disabled={sending || archiving}
+          label={RESEARCH_COPY.agentStagedFilesLabel}
+        />
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" size="sm" variant="outline" disabled={sending} data-agent-send>
+          <AttachmentPicker
+            label={RESEARCH_COPY.agentAttachFiles}
+            inputLabel={RESEARCH_COPY.agentAttachFiles}
+            onFiles={addComposerFiles}
+            disabled={sending || archiving}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-agent-archive
+            disabled={sending || archiving}
+            onClick={() => void archiveComposerMaterial()}
+          >
+            {archiving ? RESEARCH_COPY.agentArchiving : RESEARCH_COPY.agentArchive}
+          </Button>
+          <Button type="submit" size="sm" variant="outline" disabled={sending || archiving} data-agent-send>
             {sending ? (
               <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
             ) : null}
@@ -4531,18 +4725,77 @@ function AttachmentPicker({
   );
 }
 
+interface ArchivedMaterial {
+  materialId: string;
+  name: string;
+  searchableText: string;
+}
+
+/**
+ * Shared material archive flow used by the left delivery panel and the right
+ * composer: uploads attachments, creates the MAT-NNN material doc in 01 原始素材
+ * and returns the assigned id.
+ */
+async function archiveMaterial({
+  catalog,
+  note,
+  files,
+  createDoc,
+}: {
+  catalog: ProjectKnowledgeBase;
+  note: string;
+  files: readonly File[];
+  createDoc: (input: CreateDocRequest) => Promise<unknown>;
+}): Promise<ArchivedMaterial> {
+  const materialsFolderId = catalog.tree.folders.materials.id;
+  if (!materialsFolderId || !catalog.exists) {
+    throw new Error(RESEARCH_COPY.knowledgeBaseMissing);
+  }
+  const materialId = nextMaterialId(catalog.materials);
+  const searchableText = note.trim();
+  const primaryFile = files[0];
+  const name = primaryFile?.name ? primaryFile.name.replace(/\.[^.]+$/, "") : RESEARCH_COPY.navMaterialUntitled;
+  const materialType = primaryFile ? materialTypeForFile(primaryFile.name) : "访谈纪要";
+  let content = renderMaterialDoc({
+    materialId,
+    name,
+    materialType,
+    source: RESEARCH_COPY.evidenceCapsuleNote,
+    collectedAt: todayISO(),
+    relatedRequirements: [],
+    status: "待处理",
+    searchableText,
+  });
+  for (const selected of files) {
+    const attachment = await api.uploadFile(selected);
+    content = appendMaterialAttachment(content, {
+      name: attachment.filename || selected.name,
+      url: attachment.markdown_url || attachment.download_url || attachment.url,
+    });
+  }
+  await createDoc({
+    title: materialDocTitle(materialId, name),
+    content,
+    folderId: materialsFolderId,
+    message: RESEARCH_COPY.dropTitle,
+  });
+  return { materialId, name, searchableText };
+}
+
 function StagedFiles({
   files,
   onRemove,
   disabled,
+  label,
 }: {
   files: File[];
   onRemove: (index: number) => void;
   disabled?: boolean;
+  label?: string;
 }) {
   if (files.length === 0) return null;
   return (
-    <ul aria-label={RESEARCH_COPY.stagedFilesLabel} className="flex min-w-0 flex-wrap items-center gap-1.5">
+    <ul aria-label={label ?? RESEARCH_COPY.stagedFilesLabel} className="flex min-w-0 flex-wrap items-center gap-1.5">
       {files.map((selected, index) => (
         <li key={`${selected.name}:${selected.size}:${selected.lastModified}:${index}`}>
           <Badge variant="secondary" className="max-w-52 gap-1 pr-1">
@@ -4640,55 +4893,28 @@ function DropBox({
       setError(`${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}`);
       return;
     }
-    const materialsFolderId = catalog.tree.folders.materials.id;
-    if (!materialsFolderId || !catalog.exists) {
-      setError(RESEARCH_COPY.knowledgeBaseMissing);
-      return;
-    }
     setSending(true);
     setError(null);
     setEmptyError(false);
     setDone(null);
     try {
-      const materialId = nextMaterialId(catalog.materials);
-      const searchableText = note.trim();
-      const primaryFile = files[0];
-      const name = primaryFile?.name ? primaryFile.name.replace(/\.[^.]+$/, "") : RESEARCH_COPY.navMaterialUntitled;
-      const materialType = primaryFile ? materialTypeForFile(primaryFile.name) : "访谈纪要";
-      let content = renderMaterialDoc({
-        materialId,
-        name,
-        materialType,
-        source: RESEARCH_COPY.evidenceCapsuleNote,
-        collectedAt: todayISO(),
-        relatedRequirements: [],
-        status: "待处理",
-        searchableText,
-      });
-      for (const selected of files) {
-        const attachment = await api.uploadFile(selected);
-        content = appendMaterialAttachment(content, {
-          name: attachment.filename || selected.name,
-          url: attachment.markdown_url || attachment.download_url || attachment.url,
-        });
-      }
-      await createDoc.mutateAsync({
-        title: materialDocTitle(materialId, name),
-        content,
-        folderId: materialsFolderId,
-        message: RESEARCH_COPY.dropTitle,
+      const archived = await archiveMaterial({
+        catalog,
+        note,
+        files,
+        createDoc: createDoc.mutateAsync,
       });
       setNote("");
       setFiles([]);
       setDone(
-        searchableText
-          ? RESEARCH_COPY.dropDone(materialId)
-          : RESEARCH_COPY.dropDoneNeedsText(materialId),
+        archived.searchableText
+          ? RESEARCH_COPY.dropDone(archived.materialId)
+          : RESEARCH_COPY.dropDoneNeedsText(archived.materialId),
       );
       refreshKnowledgeBase();
-      onMaterialCreated(materialId);
-      if (searchableText) {
-        onGenerateDrafts({ materialId, searchableText, relatedRequirements: [] });
+      onMaterialCreated(archived.materialId);
+      if (archived.searchableText) {
+        onGenerateDrafts({ materialId: archived.materialId, searchableText: archived.searchableText, relatedRequirements: [] });
       }
     } catch (failure) {
       setError(`${RESEARCH_COPY.dropFailed}${errorText(failure)}`);

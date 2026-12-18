@@ -1087,7 +1087,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     expect(serialized).not.toContain("投递与追问");
     expect(RESEARCH_COPY.dropTitle).toBe(RESEARCH_COPY.deliverOpen);
     expect(RESEARCH_COPY.emptyDropHint).toContain(RESEARCH_COPY.deliverOpen);
-    expect(RESEARCH_COPY.navMaterialsEmpty).toContain(RESEARCH_COPY.deliverOpen);
+    expect(RESEARCH_COPY.navMaterialsEmpty).toBe("暂无素材");
   });
 });
 
@@ -3246,5 +3246,300 @@ describe("ResearchWorkbench structured review, conflict diff and inline actions 
     expect((write.entry as { title: string }).title).toBe("退款超期如何处理（修订）？");
     expect(await within(panel).findByText(RESEARCH_COPY.assistantGapBatchWritten(1))).toBeTruthy();
     expect(gapCard.querySelector("[data-gap-question]")).toBeNull();
+  });
+});
+
+describe("ResearchWorkbench material tree and composer intake (MULT-126)", () => {
+  function pushMaterial(
+    fixture: Record<string, unknown>,
+    id: string,
+    name: string,
+    type: string,
+    status: string,
+    overrides: Record<string, unknown> = {},
+  ) {
+    (fixture.materials as Record<string, unknown>[]).push({
+      doc_id: `doc-${id}`,
+      doc_title: `${id} ${name}`,
+      revision: 1,
+      material_id: id,
+      name,
+      material_type: type,
+      source: "客户现场",
+      collected_at: "2026-12-18",
+      related_requirements: [],
+      status,
+      searchable_text: `正文 ${id}`,
+      issues: [],
+      ...overrides,
+    });
+  }
+
+  function syncCatalogOnCreate() {
+    const baseCreate = mocks.createDoc.getMockImplementation();
+    mocks.createDoc.mockImplementation(async (args: { title: string; content?: string; folderId?: string }) => {
+      const doc = await baseCreate!(args as never);
+      const match = /^(MAT-\d+)\s+(.*)$/.exec(args.title);
+      const materialId = match?.[1] ?? "MAT-002";
+      const name = match?.[2] ?? "未命名素材";
+      const searchableText = args.content?.split("## 可检索文本\n\n")[1]?.split(/\n\n## |\n*$/)[0]?.trim() ?? "";
+      const materialType = /- 素材类型：([^\n]+)/.exec(args.content ?? "")?.[1]?.trim() || "访谈纪要";
+      const catalog = mocks.catalog as Record<string, unknown>;
+      (catalog.materials as Record<string, unknown>[]).push({
+        doc_id: doc.id,
+        doc_title: args.title,
+        revision: 1,
+        material_id: materialId,
+        name,
+        material_type: materialType,
+        source: "随手记",
+        collected_at: "2026-12-18",
+        related_requirements: [],
+        status: "待处理",
+        searchable_text: searchableText,
+        issues: [],
+      });
+      return doc;
+    });
+  }
+
+  it("renders materials in collapsible type groups and scopes select-all to visible rows", async () => {
+    const fixture = catalogFixture();
+    pushMaterial(fixture, "MAT-002", "现场录音", "音视频", "待处理");
+    pushMaterial(fixture, "MAT-003", "访谈补充", "访谈纪要", "待处理");
+    mocks.catalog = fixture;
+    renderWorkbench();
+    await waitForCatalog();
+
+    const groups = Array.from(document.querySelectorAll<HTMLElement>("[data-material-group]"));
+    expect(groups.map((group) => group.getAttribute("data-material-group"))).toEqual(["访谈纪要", "音视频"]);
+    expect(groups[0]?.getAttribute("aria-expanded")).toBe("true");
+    expect(groups[0]?.querySelector("[data-material-group-count]")?.textContent).toBe("2");
+    expect(groups[1]?.querySelector("[data-material-group-count]")?.textContent).toBe("1");
+    expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
+
+    fireEvent.click(document.querySelector('[data-material-group="访谈纪要"]') as HTMLElement);
+    expect(
+      document.querySelector('[data-material-group="访谈纪要"]')?.getAttribute("aria-expanded"),
+    ).toBe("false");
+    expect(document.querySelector('[data-material="MAT-001"]')).toBeNull();
+    expect(document.querySelector('[data-material="MAT-003"]')).toBeNull();
+    expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: RESEARCH_COPY.materialSelectAll }));
+    await waitFor(() =>
+      expect(document.querySelector("[data-selection-count]")?.textContent).toContain(
+        RESEARCH_COPY.materialSelectionCount(1),
+      ),
+    );
+    expect(
+      screen
+        .getByRole("checkbox", { name: RESEARCH_COPY.materialSelectLabel("MAT-002") })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(document.querySelector('[data-material="MAT-001"]')).toBeNull();
+
+    fireEvent.click(document.querySelector('[data-material-group="访谈纪要"]') as HTMLElement);
+    expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
+    expect(document.querySelector('[data-material="MAT-003"]')).toBeTruthy();
+    expect(
+      screen
+        .getByRole("checkbox", { name: RESEARCH_COPY.materialSelectLabel("MAT-001") })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
+  it("keeps only matching groups under filter/search and auto-expands search hits", async () => {
+    const fixture = catalogFixture();
+    pushMaterial(fixture, "MAT-002", "现场录音", "音视频", "待处理");
+    pushMaterial(fixture, "MAT-003", "访谈补充", "访谈纪要", "待处理");
+    mocks.catalog = fixture;
+    renderWorkbench();
+    await waitForCatalog();
+
+    fireEvent.click(document.querySelector('[data-material-group="音视频"]') as HTMLElement);
+    expect(document.querySelector('[data-material="MAT-002"]')).toBeNull();
+
+    const search = screen.getByLabelText(RESEARCH_COPY.navSearch);
+    fireEvent.change(search, { target: { value: "录音" } });
+    const groupTypes = () =>
+      Array.from(document.querySelectorAll("[data-material-group]")).map((group) =>
+        group.getAttribute("data-material-group"),
+      );
+    expect(groupTypes()).toEqual(["音视频"]);
+    expect(
+      document.querySelector('[data-material-group="音视频"]')?.getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: "" } });
+    fireEvent.click(document.querySelector('[data-material-filter="pending"]') as HTMLElement);
+    expect(groupTypes()).toEqual(["访谈纪要", "音视频"]);
+    expect(
+      document.querySelector('[data-material-group="访谈纪要"] [data-material-group-count]')?.textContent,
+    ).toBe("1");
+    expect(document.querySelector('[data-material="MAT-001"]')).toBeNull();
+
+    fireEvent.change(search, { target: { value: "不存在" } });
+    expect(groupTypes()).toEqual([]);
+    expect(document.querySelector("[data-materials-empty]")?.textContent).toBe(RESEARCH_COPY.materialEmpty);
+  });
+
+  it("shows only the root and one short empty line for a zero-material tree", async () => {
+    const empty = catalogFixture({ materials: [] });
+    empty.knowledge = empty.knowledge.map((category) => ({ ...category, entries: [] }));
+    mocks.catalog = empty;
+    renderWorkbench();
+    await waitForCatalog();
+
+    const treeSection = document.querySelector('section[aria-label="原始调研素材库"]') as HTMLElement;
+    expect(treeSection.querySelector("[data-materials-empty]")?.textContent).toBe("暂无素材");
+    expect(document.querySelectorAll("[data-material-group]")).toHaveLength(0);
+    expect(document.querySelector("[data-material-filter]")).toBeNull();
+    expect(treeSection.textContent).not.toContain(RESEARCH_COPY.navEvidenceHint);
+    expect(document.querySelector("[data-deliver-open]")).toBeNull();
+
+    const composer = document.querySelector("[data-agent-composer]") as HTMLElement;
+    expect(within(composer).getByRole("button", { name: RESEARCH_COPY.agentAttachFiles })).toBeTruthy();
+    expect(within(composer).getByRole("button", { name: RESEARCH_COPY.agentArchive })).toBeTruthy();
+  });
+
+  it("stages composer attachments from picker, drag and paste chips with removal and size guard", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    const composer = document.querySelector("[data-agent-composer]") as HTMLElement;
+    const input = within(composer).getByLabelText(RESEARCH_COPY.agentInputLabel) as HTMLTextAreaElement;
+
+    fireEvent.change(within(composer).getByLabelText(RESEARCH_COPY.agentAttachFiles), {
+      target: { files: [new File(["a"], "访谈录音.mp3", { type: "audio/mpeg" })] },
+    });
+    const staged = within(composer).getByRole("list", { name: RESEARCH_COPY.agentStagedFilesLabel });
+    expect(staged.textContent).toContain("访谈录音.mp3");
+
+    fireEvent.dragOver(composer, { dataTransfer: { types: ["Files"] } });
+    fireEvent.drop(composer, {
+      dataTransfer: { files: [new File(["b"], "规则表.xlsx")] },
+    });
+    expect(staged.textContent).toContain("规则表.xlsx");
+
+    fireEvent.paste(input, {
+      clipboardData: { files: [new File(["c"], "截图.png", { type: "image/png" })] },
+    });
+    expect(staged.textContent).toContain("截图.png");
+    expect(input.value).toBe("");
+
+    fireEvent.paste(input, { clipboardData: { files: [], items: [] } });
+    expect(staged.querySelectorAll("li")).toHaveLength(3);
+
+    fireEvent.click(
+      within(composer).getByRole("button", { name: RESEARCH_COPY.attachRemove("规则表.xlsx") }),
+    );
+    expect(staged.textContent).not.toContain("规则表.xlsx");
+
+    fireEvent.change(within(composer).getByLabelText(RESEARCH_COPY.agentAttachFiles), {
+      target: { files: [fileWithSize("大文件.pdf", 101 * 1024 * 1024)] },
+    });
+    expect(
+      within(composer).getByText(
+        `${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge("大文件.pdf")}`,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("archives composer text as a material, enters context and continues the knowledge draft intent", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    syncCatalogOnCreate();
+
+    const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    const composer = document.querySelector("[data-agent-composer]") as HTMLElement;
+    const input = within(composer).getByLabelText(RESEARCH_COPY.agentInputLabel) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "门店每周一补货。" } });
+    fireEvent.click(within(composer).getByRole("button", { name: RESEARCH_COPY.agentArchive }));
+
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
+    const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
+    expect(created.title).toBe("MAT-002 未命名素材");
+    expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
+    expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
+
+    await waitFor(() =>
+      expect(document.querySelector("[data-context-capsule]")?.textContent).toContain("MAT-002"),
+    );
+    expect(document.querySelector("[data-agent-conversation]")?.textContent).toContain("MAT-002");
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith(
+        "/api/workbench/assistant",
+        expect.objectContaining({
+          method: "POST",
+          body: expect.stringContaining('"intent":"extract_drafts"'),
+        }),
+      ),
+    );
+    const assistantCall = mocks.request.mock.calls.find(([path]) => path === "/api/workbench/assistant");
+    expect((assistantCall?.[1] as { body?: string })?.body).toContain('"materialIds":["MAT-002"]');
+
+    await waitFor(() => expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy());
+    expect(document.querySelector('[data-material-group="访谈纪要"]')?.textContent).toContain("2");
+    expect(input.value).toBe("");
+    expect(within(panel).queryByRole("list", { name: RESEARCH_COPY.agentStagedFilesLabel })).toBeNull();
+  });
+
+  it("archives staged attachments with send, clears them and shows the new material in the tree", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    syncCatalogOnCreate();
+
+    const composer = document.querySelector("[data-agent-composer]") as HTMLElement;
+    const input = within(composer).getByLabelText(RESEARCH_COPY.agentInputLabel) as HTMLTextAreaElement;
+    const file = new File(["a"], "现场录音.mp3", { type: "audio/mpeg" });
+    fireEvent.change(input, { target: { value: "访谈要点" } });
+    fireEvent.change(within(composer).getByLabelText(RESEARCH_COPY.agentAttachFiles), {
+      target: { files: [file] },
+    });
+    fireEvent.click(within(composer).getByRole("button", { name: RESEARCH_COPY.agentSend }));
+
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
+    const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
+    expect(created.title).toBe("MAT-002 现场录音");
+    expect(created.content).toContain("## 可检索文本\n\n访谈要点");
+    expect(created.content).toContain("- [补充附件.png](https://files/补充附件.png)");
+    expect(input.value).toBe("");
+    expect(within(composer).queryByRole("list", { name: RESEARCH_COPY.agentStagedFilesLabel })).toBeNull();
+    await waitFor(() =>
+      expect(document.querySelector("[data-context-capsule]")?.textContent).toContain("MAT-002"),
+    );
+    await waitFor(() => expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy());
+    const audioGroup = document.querySelector('[data-material-group="音视频"]');
+    expect(audioGroup?.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      document
+        .getElementById(audioGroup?.getAttribute("aria-controls") ?? "")
+        ?.querySelector('[data-material="MAT-002"]'),
+    ).toBeTruthy();
+  });
+
+  it("keeps composer text and attachments and shows the error when archiving fails", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    mocks.createDoc.mockRejectedValueOnce(new Error("网络中断"));
+
+    const composer = document.querySelector("[data-agent-composer]") as HTMLElement;
+    const input = within(composer).getByLabelText(RESEARCH_COPY.agentInputLabel) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "失败也要保留" } });
+    fireEvent.change(within(composer).getByLabelText(RESEARCH_COPY.agentAttachFiles), {
+      target: { files: [new File(["a"], "截图.png", { type: "image/png" })] },
+    });
+    fireEvent.click(within(composer).getByRole("button", { name: RESEARCH_COPY.agentArchive }));
+
+    expect(
+      await within(composer).findByText(`${RESEARCH_COPY.dropFailed}网络中断`),
+    ).toBeTruthy();
+    expect(input.value).toBe("失败也要保留");
+    expect(
+      within(composer).getByRole("list", { name: RESEARCH_COPY.agentStagedFilesLabel }).textContent,
+    ).toContain("截图.png");
+    expect(document.querySelector('[data-context-material="MAT-002"]')).toBeNull();
   });
 });
