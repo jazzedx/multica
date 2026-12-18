@@ -1,0 +1,358 @@
+package handler
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/multica-ai/multica/server/internal/deployment"
+)
+
+// Build deployment records. The pipeline board reads them as a workspace
+// member; the deploy script reports build start and finish with a shared
+// report token instead of a user session.
+
+const buildDeploymentColumns = `id, workspace_id, repository_id, version, year_offset, month, seq,
+commit_sha, commit_subject, branch, status, started_at, finished_at, deployed_at,
+image, environment, triggered_by, created_at`
+
+const (
+	buildDeploymentStatusBuilding  = "building"
+	buildDeploymentStatusSucceeded = "succeeded"
+	buildDeploymentStatusFailed    = "failed"
+)
+
+const (
+	buildReportTokenEnv = "MULTICA_BUILD_REPORT_TOKEN"
+	buildDeploymentsDefaultLimit   = 20
+	buildDeploymentsMaxLimit       = 100
+)
+
+type BuildDeploymentResponse struct {
+	ID            string  `json:"id"`
+	WorkspaceID   string  `json:"workspace_id"`
+	RepositoryID  *string `json:"repository_id"`
+	Version       string  `json:"version"`
+	YearOffset    int     `json:"year_offset"`
+	Month         int     `json:"month"`
+	Seq           int     `json:"seq"`
+	CommitSHA     string  `json:"commit_sha"`
+	CommitSubject string  `json:"commit_subject"`
+	Branch        string  `json:"branch"`
+	Status        string  `json:"status"`
+	StartedAt     string  `json:"started_at"`
+	FinishedAt    *string `json:"finished_at"`
+	DeployedAt    *string `json:"deployed_at"`
+	Image         string  `json:"image"`
+	Environment   string  `json:"environment"`
+	TriggeredBy   string  `json:"triggered_by"`
+	CreatedAt     string  `json:"created_at"`
+}
+
+type buildDeploymentRow struct {
+	ID            pgtype.UUID
+	WorkspaceID   pgtype.UUID
+	RepositoryID  pgtype.UUID
+	Version       string
+	YearOffset    int32
+	Month         int32
+	Seq           int32
+	CommitSHA     string
+	CommitSubject string
+	Branch        string
+	Status        string
+	StartedAt     pgtype.Timestamptz
+	FinishedAt    pgtype.Timestamptz
+	DeployedAt    pgtype.Timestamptz
+	Image         string
+	Environment   string
+	TriggeredBy   string
+	CreatedAt     pgtype.Timestamptz
+}
+
+func scanBuildDeployment(scanner interface{ Scan(...any) error }) (buildDeploymentRow, error) {
+	var row buildDeploymentRow
+	err := scanner.Scan(
+		&row.ID, &row.WorkspaceID, &row.RepositoryID, &row.Version, &row.YearOffset, &row.Month, &row.Seq,
+		&row.CommitSHA, &row.CommitSubject, &row.Branch, &row.Status, &row.StartedAt, &row.FinishedAt, &row.DeployedAt,
+		&row.Image, &row.Environment, &row.TriggeredBy, &row.CreatedAt,
+	)
+	return row, err
+}
+
+func buildDeploymentToResponse(row buildDeploymentRow) BuildDeploymentResponse {
+	return BuildDeploymentResponse{
+		ID:            uuidToString(row.ID),
+		WorkspaceID:   uuidToString(row.WorkspaceID),
+		RepositoryID:  uuidToPtr(row.RepositoryID),
+		Version:       row.Version,
+		YearOffset:    int(row.YearOffset),
+		Month:         int(row.Month),
+		Seq:           int(row.Seq),
+		CommitSHA:     row.CommitSHA,
+		CommitSubject: row.CommitSubject,
+		Branch:        row.Branch,
+		Status:        row.Status,
+		StartedAt:     timestampToString(row.StartedAt),
+		FinishedAt:    timestampToPtr(row.FinishedAt),
+		DeployedAt:    timestampToPtr(row.DeployedAt),
+		Image:         row.Image,
+		Environment:   row.Environment,
+		TriggeredBy:   row.TriggeredBy,
+		CreatedAt:     timestampToString(row.CreatedAt),
+	}
+}
+
+// RegisterBuildDeploymentReportRoutes mounts the token-gated write endpoints
+// on the root router, outside the user-session auth groups: the build script
+// has no user login and authenticates with MULTICA_BUILD_REPORT_TOKEN.
+func (h *Handler) RegisterBuildDeploymentReportRoutes(r chi.Router) {
+	r.Post("/api/workspaces/{workspaceId}/build-deployments", h.CreateBuildDeployment)
+	r.Post("/api/workspaces/{workspaceId}/build-deployments/{id}/finish", h.FinishBuildDeployment)
+}
+
+// requireBuildReportToken enforces the shared report token. An unset env var
+// disables the report endpoints (503); a missing or wrong token is 401.
+func (h *Handler) requireBuildReportToken(w http.ResponseWriter, r *http.Request) bool {
+	token := strings.TrimSpace(os.Getenv(buildReportTokenEnv))
+	if token == "" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "build_report_disabled"})
+		return false
+	}
+	presented := ""
+	if raw := strings.TrimSpace(r.Header.Get("Authorization")); raw != "" {
+		if scheme, value, ok := strings.Cut(raw, " "); ok && strings.EqualFold(scheme, "bearer") {
+			presented = strings.TrimSpace(value)
+		}
+	}
+	if presented == "" {
+		presented = strings.TrimSpace(r.Header.Get("X-Build-Token"))
+	}
+	if presented == "" || subtle.ConstantTimeCompare([]byte(presented), []byte(token)) != 1 {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return false
+	}
+	return true
+}
+
+func workspaceIDFromRequest(r *http.Request) string {
+	if id := chi.URLParam(r, "workspaceId"); id != "" {
+		return id
+	}
+	return chi.URLParam(r, "id")
+}
+
+// ListBuildDeployments handles GET /api/workspaces/{workspaceId}/build-deployments.
+func (h *Handler) ListBuildDeployments(w http.ResponseWriter, r *http.Request) {
+	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceIDFromRequest(r), "workspace id")
+	if !ok {
+		return
+	}
+	limit := buildDeploymentsDefaultLimit
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			writeError(w, http.StatusBadRequest, "invalid limit")
+			return
+		}
+		if n > buildDeploymentsMaxLimit {
+			n = buildDeploymentsMaxLimit
+		}
+		limit = n
+	}
+	rows, err := h.DB.Query(r.Context(), `SELECT `+buildDeploymentColumns+`
+FROM build_deployments
+WHERE workspace_id = $1
+ORDER BY started_at DESC, id DESC
+LIMIT $2`, wsUUID, limit)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list build deployments")
+		return
+	}
+	defer rows.Close()
+	items := make([]BuildDeploymentResponse, 0, limit)
+	for rows.Next() {
+		row, err := scanBuildDeployment(rows)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to list build deployments")
+			return
+		}
+		items = append(items, buildDeploymentToResponse(row))
+	}
+	if err := rows.Err(); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list build deployments")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"build_deployments": items})
+}
+
+type createBuildDeploymentRequest struct {
+	Version       string  `json:"version"`
+	RepositoryID  *string `json:"repository_id"`
+	CommitSHA     string  `json:"commit_sha"`
+	CommitSubject string  `json:"commit_subject"`
+	Branch        string  `json:"branch"`
+	Image         string  `json:"image"`
+	Environment   string  `json:"environment"`
+	TriggeredBy   string  `json:"triggered_by"`
+}
+
+// CreateBuildDeployment handles POST /api/workspaces/{workspaceId}/build-deployments.
+func (h *Handler) CreateBuildDeployment(w http.ResponseWriter, r *http.Request) {
+	if !h.requireBuildReportToken(w, r) {
+		return
+	}
+	wsUUID, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "workspaceId"), "workspace id")
+	if !ok {
+		return
+	}
+	var req createBuildDeploymentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	var repoUUID pgtype.UUID
+	if req.RepositoryID != nil && strings.TrimSpace(*req.RepositoryID) != "" {
+		parsed, err := parseUUIDStrict(strings.TrimSpace(*req.RepositoryID))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid repository id")
+			return
+		}
+		repoUUID = parsed
+	}
+
+	var version deployment.Version
+	versionText := strings.TrimSpace(req.Version)
+	if versionText != "" {
+		parsed, err := deployment.ParseVersion(versionText)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid version")
+			return
+		}
+		version = parsed
+	} else {
+		now := time.Now().UTC()
+		yearOffset := now.Year() - deployment.FirstVersionYear
+		month := int(now.Month())
+		var nextSeq int32
+		if err := h.DB.QueryRow(r.Context(), `SELECT COALESCE(MAX(seq), 0) + 1
+FROM build_deployments
+WHERE workspace_id = $1 AND year_offset = $2 AND month = $3`, wsUUID, yearOffset, month).Scan(&nextSeq); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to allocate version")
+			return
+		}
+		version = deployment.Version{YearOffset: yearOffset, Month: month, Seq: int(nextSeq)}
+		versionText = version.String()
+	}
+
+	row, err := scanBuildDeployment(h.DB.QueryRow(r.Context(), `INSERT INTO build_deployments
+    (workspace_id, repository_id, version, year_offset, month, seq,
+     commit_sha, commit_subject, branch, status, image, environment, triggered_by,
+     started_at, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'building', $10, $11, $12, now(), now(), now())
+RETURNING `+buildDeploymentColumns,
+		wsUUID, repoUUID, versionText, version.YearOffset, version.Month, version.Seq,
+		req.CommitSHA, req.CommitSubject, req.Branch, req.Image, req.Environment, req.TriggeredBy))
+	if err != nil {
+		if isUniqueViolation(err) {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error":        "version_taken",
+				"next_version": deployment.FormatVersion(version.YearOffset, version.Month, version.Seq+1),
+			})
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to create build deployment")
+		return
+	}
+	writeJSON(w, http.StatusCreated, buildDeploymentToResponse(row))
+}
+
+type finishBuildDeploymentRequest struct {
+	Status     string  `json:"status"`
+	Image      *string `json:"image"`
+	DeployedAt *string `json:"deployed_at"`
+	FinishedAt *string `json:"finished_at"`
+}
+
+func parseOptionalTime(raw *string, field string) (pgtype.Timestamptz, string) {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return pgtype.Timestamptz{}, ""
+	}
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(*raw))
+	if err != nil {
+		return pgtype.Timestamptz{}, field
+	}
+	return pgtype.Timestamptz{Time: t, Valid: true}, ""
+}
+
+// FinishBuildDeployment handles POST /api/workspaces/{workspaceId}/build-deployments/{id}/finish.
+func (h *Handler) FinishBuildDeployment(w http.ResponseWriter, r *http.Request) {
+	if !h.requireBuildReportToken(w, r) {
+		return
+	}
+	wsUUID, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "workspaceId"), "workspace id")
+	if !ok {
+		return
+	}
+	idUUID, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "id"), "build deployment id")
+	if !ok {
+		return
+	}
+	var req finishBuildDeploymentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Status != buildDeploymentStatusSucceeded && req.Status != buildDeploymentStatusFailed {
+		writeError(w, http.StatusBadRequest, "status must be succeeded or failed")
+		return
+	}
+	finishedAt, badField := parseOptionalTime(req.FinishedAt, "finished_at")
+	if badField != "" {
+		writeError(w, http.StatusBadRequest, "invalid "+badField)
+		return
+	}
+	deployedAt, badField := parseOptionalTime(req.DeployedAt, "deployed_at")
+	if badField != "" {
+		writeError(w, http.StatusBadRequest, "invalid "+badField)
+		return
+	}
+
+	row, err := scanBuildDeployment(h.DB.QueryRow(r.Context(), `UPDATE build_deployments SET
+    status = $3,
+    finished_at = COALESCE($4::timestamptz, now()),
+    deployed_at = COALESCE($5::timestamptz, deployed_at),
+    image = CASE WHEN $6::text IS NOT NULL THEN $6::text ELSE image END,
+    updated_at = now()
+WHERE id = $1 AND workspace_id = $2 AND status = 'building'
+RETURNING `+buildDeploymentColumns, idUUID, wsUUID, req.Status, finishedAt, deployedAt, req.Image))
+	if err != nil {
+		if isNotFound(err) {
+			var existing string
+			if selErr := h.DB.QueryRow(r.Context(), `SELECT status FROM build_deployments WHERE id = $1 AND workspace_id = $2`,
+				idUUID, wsUUID).Scan(&existing); selErr != nil {
+				if isNotFound(selErr) {
+					writeError(w, http.StatusNotFound, "build deployment not found")
+				} else {
+					writeError(w, http.StatusInternalServerError, "failed to load build deployment")
+				}
+				return
+			}
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"error":  "build_deployment_already_finished",
+				"status": existing,
+			})
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to finish build deployment")
+		return
+	}
+	writeJSON(w, http.StatusOK, buildDeploymentToResponse(row))
+}

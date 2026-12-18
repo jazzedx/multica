@@ -15,6 +15,29 @@ VERSION="${base}-vtx.$(git rev-parse --short=9 HEAD)"
 DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export COMMIT VERSION DATE CLI_VERSION="$VERSION" NEXT_PUBLIC_APP_VERSION="$VERSION"
 
+# Build-deployment reporting is optional: scripts/build-report.sh exits 0
+# quietly when MULTICA_BUILD_REPORT_URL/TOKEN/WORKSPACE_ID are not set, so
+# deploys without reporting configured behave exactly as before.
+REPORT_ID=""
+report_finish() {
+  local status="$1"
+  if [[ -n $REPORT_ID && -x scripts/build-report.sh ]]; then
+    scripts/build-report.sh finish "$REPORT_ID" "$status" || true
+    REPORT_ID=""
+  fi
+}
+report_fail_on_exit() {
+  local rc=$?
+  if [[ -n $REPORT_ID ]]; then
+    if (( rc == 0 )); then
+      report_finish succeeded
+    else
+      report_finish failed
+    fi
+  fi
+}
+trap report_fail_on_exit EXIT
+
 # Serialize the build and cutover on the managed host. Never silently
 # fall back to an in-place restart when a configured site is missing.
 if [[ -n ${VERTEX_NGINX_SITE:-} || -e /etc/nginx/sites-enabled/multica ]]; then
@@ -40,10 +63,18 @@ if grep -qx collab <<<"$enabled"; then
   collab_enabled=true
 fi
 
+if [[ -x scripts/build-report.sh ]]; then
+  report_output=$(MULTICA_BUILD_COMMIT_SHA="${MULTICA_BUILD_COMMIT_SHA:-$COMMIT}" \
+    scripts/build-report.sh start || true)
+  REPORT_ID=$(sed -n 's/^ID=//p' <<<"$report_output" | head -n 1)
+fi
+
 echo "==> Building ${VERSION} (${COMMIT})"
 docker compose "${build[@]}" build "${services[@]}"
 if [[ -n ${VERTEX_NGINX_SITE:-} ]]; then
-  exec bash scripts/vertex-harness-switch.sh "${services[@]}"
+  # No exec: the EXIT trap must run so a failed cutover reports finish=failed.
+  bash scripts/vertex-harness-switch.sh "${services[@]}"
+  exit $?
 fi
 
 echo "==> Restarting ${services[*]}"
@@ -58,3 +89,4 @@ if "$collab_enabled"; then
   echo
 fi
 echo "Multica is running!"
+report_finish succeeded

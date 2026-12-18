@@ -5,6 +5,7 @@ import { ApiError } from "../api/client";
 import { parseWithFallback } from "../api/schema";
 import {
   activitySchema,
+  buildDeploymentsSchema,
   changesSchema,
   diffSchema,
   repositoriesSchema,
@@ -128,24 +129,58 @@ export const activityWindowOptions = (
   queryFn: async ({ signal }) => {
     const first = await readActivityPage(ws, id, range, 1, tz, 100, flags, signal);
     const byNumber = new Map(first.merges.map((row) => [row.number, row]));
+    const bySha = new Map(first.commits.map((row) => [row.sha, row]));
     let current = first;
     let partial = first.partial;
     const size = Math.max(1, first.per_page);
-    for (let page = 2; current.has_more_merges && byNumber.size < first.summary.merges; page++) {
-      const before = byNumber.size;
+    const tracksCommits = first.commits.length > 0 || first.summary.commits === 0;
+    let hasMoreMerges = first.has_more_merges;
+    let hasMoreCommits = tracksCommits && first.has_more;
+    for (
+      let page = 2;
+      (hasMoreMerges && byNumber.size < first.summary.merges) ||
+      (hasMoreCommits && bySha.size < first.summary.commits);
+      page++
+    ) {
+      const beforeMerges = byNumber.size;
+      const beforeCommits = bySha.size;
       current = await readActivityPage(ws, id, range, page, tz, size, { ...flags, includeOpen: false }, signal);
       for (const merge of current.merges) byNumber.set(merge.number, merge);
-      partial ||= current.partial || current.summary.merges !== first.summary.merges;
-      if (byNumber.size === before) break;
+      for (const commit of current.commits) bySha.set(commit.sha, commit);
+      hasMoreMerges = current.has_more_merges;
+      hasMoreCommits = current.has_more;
+      partial ||= current.partial || current.summary.merges !== first.summary.merges || (tracksCommits && current.summary.commits !== first.summary.commits);
+      const stalled =
+        (beforeMerges === byNumber.size || !hasMoreMerges) &&
+        (beforeCommits === bySha.size || !hasMoreCommits);
+      if (stalled) break;
     }
     return {
       ...first,
       merges: Array.from(byNumber.values()),
-      has_more_merges: current.has_more_merges,
-      partial: partial || current.has_more_merges || byNumber.size !== first.summary.merges,
+      commits: Array.from(bySha.values()),
+      has_more_merges: hasMoreMerges,
+      has_more: hasMoreCommits,
+      partial:
+        partial ||
+        hasMoreMerges ||
+        hasMoreCommits ||
+        byNumber.size !== first.summary.merges ||
+        (tracksCommits && bySha.size !== first.summary.commits),
     };
   },
 });
+
+const buildDeployments = (ws: string) => `${base(ws)}/build-deployments`;
+export const buildDeploymentsOptions = (ws: string, limit = 20) =>
+  queryOptions({
+    queryKey: ["build-deployments", ws, limit],
+    queryFn: ({ signal }) =>
+      read(`${buildDeployments(ws)}?limit=${limit}`, buildDeploymentsSchema, signal),
+    enabled: !!ws,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
 
 export const changesOptions = (
   ws: string,

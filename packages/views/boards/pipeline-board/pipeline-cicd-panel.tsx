@@ -1,0 +1,152 @@
+"use client";
+
+import type { BuildDeployment } from "@multica/core/resources";
+import { cn } from "@multica/ui/lib/utils";
+import { useBoardsT } from "../i18n";
+import { useLocale } from "../../i18n/use-locale";
+import { calendarDateInTz, formatActivityClock } from "../../resources/activity-time";
+import { EllipsisText } from "../ellipsis-text";
+
+function formatTime(iso: string | null | undefined, tz: string, locale: string): string {
+  if (!iso || iso.startsWith("0001-01-01")) return "—";
+  return `${calendarDateInTz(iso, tz)} ${formatActivityClock(iso, locale, tz)}`;
+}
+
+export function PipelineCicdPanel({
+  deployments,
+  isError,
+  isLoading,
+  tz,
+}: {
+  deployments: BuildDeployment[] | undefined;
+  isError?: boolean;
+  isLoading?: boolean;
+  tz: string;
+}) {
+  const { t } = useBoardsT();
+  const locale = useLocale();
+  const records = deployments ?? [];
+  const building = records.find((row) => row.status === "building") ?? null;
+  const current =
+    records.find((row) => row.status === "succeeded" && row.deployed_at) ??
+    records.find((row) => row.status === "succeeded") ??
+    null;
+
+  return (
+    <section id="pipeline-cicd-section" className="overflow-hidden rounded-xl border bg-card scroll-mt-3">
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+        <h3 className="text-label font-semibold">{t(($) => $.pipeline.cicd_title)}</h3>
+        {building ? (
+          <span className="inline-flex h-[18px] items-center rounded-full bg-warning/15 px-1.5 text-caption text-warning">
+            {t(($) => $.pipeline.cicd_building)}
+          </span>
+        ) : null}
+      </div>
+      {isError ? (
+        <p className="px-4 py-8 text-center text-caption text-muted-foreground">
+          {t(($) => $.pipeline.cicd_load_failed)}
+        </p>
+      ) : isLoading ? (
+        <p className="px-4 py-8 text-center text-caption text-muted-foreground">
+          {t(($) => $.pipeline.cicd_loading)}
+        </p>
+      ) : records.length === 0 ? (
+        <p className="px-4 py-8 text-center text-caption text-muted-foreground">
+          {t(($) => $.pipeline.cicd_empty)}
+        </p>
+      ) : (
+        <>
+          <dl className="grid grid-cols-2 gap-px border-y border-border bg-border sm:grid-cols-3 lg:grid-cols-5">
+            <Field label={t(($) => $.pipeline.cicd_version)} value={current?.version ?? "—"} mono />
+            <Field
+              label={t(($) => $.pipeline.cicd_deployed_at)}
+              value={formatTime(current?.deployed_at ?? current?.finished_at, tz, locale)}
+            />
+            <Field
+              label={t(($) => $.pipeline.cicd_commit)}
+              value={
+                current?.commit_sha
+                  ? `${current.commit_sha.slice(0, 7)}${current.commit_subject ? ` ${current.commit_subject}` : ""}`
+                  : "—"
+              }
+              mono
+            />
+            <Field label={t(($) => $.pipeline.cicd_image)} value={current?.image || "—"} mono />
+            <Field
+              label={t(($) => $.pipeline.cicd_environment)}
+              value={current?.environment || "—"}
+            />
+          </dl>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] border-collapse text-caption">
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th className="px-4 py-2 font-medium">{t(($) => $.pipeline.cicd_col_version)}</th>
+                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_status)}</th>
+                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_commit)}</th>
+                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_image)}</th>
+                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_environment)}</th>
+                  <th className="px-4 py-2 text-right font-medium">{t(($) => $.pipeline.cicd_col_started_at)}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {records.map((row) => (
+                  <tr key={row.id} className="border-b last:border-b-0 hover:bg-surface-hover">
+                    <td className="px-4 py-2 font-mono font-semibold">{row.version}</td>
+                    <td className="px-3 py-2">
+                      <span
+                        className={cn(
+                          "inline-flex h-[18px] items-center rounded-full px-1.5 text-caption",
+                          row.status === "succeeded" && "bg-success/15 text-success",
+                          row.status === "failed" && "bg-danger/15 text-danger",
+                          row.status === "building" && "bg-warning/15 text-warning",
+                        )}
+                      >
+                        {t(($) => $.pipeline.cicd_status[row.status])}
+                      </span>
+                    </td>
+                    <td className="max-w-[220px] px-3 py-2 font-mono">
+                      <EllipsisText
+                        content={
+                          row.commit_sha
+                            ? `${row.commit_sha.slice(0, 7)}${row.commit_subject ? ` ${row.commit_subject}` : ""}`
+                            : "—"
+                        }
+                      />
+                    </td>
+                    <td className="max-w-[180px] px-3 py-2 font-mono text-muted-foreground">
+                      <EllipsisText content={row.image || "—"} />
+                    </td>
+                    <td className="px-3 py-2 text-muted-foreground">{row.environment || "—"}</td>
+                    <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums text-muted-foreground">
+                      {formatTime(row.started_at, tz, locale)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Field({
+  label,
+  value,
+  mono,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <div className="min-w-0 bg-card px-4 py-3">
+      <dt className="truncate text-caption text-muted-foreground">{label}</dt>
+      <dd className={cn("mt-0.5 truncate text-label font-medium", mono && "font-mono")}>
+        <EllipsisText content={value} />
+      </dd>
+    </div>
+  );
+}

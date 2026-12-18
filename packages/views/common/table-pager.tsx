@@ -84,7 +84,6 @@ export function TablePager({
               onValueChange={(value) => {
                 if (!value) return;
                 onPageSizeChange?.(Number(value));
-                onPageChange(1);
               }}
               items={sizes.map((n) => ({ value: String(n), label: String(n) }))}
             >

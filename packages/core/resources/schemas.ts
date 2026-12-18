@@ -191,6 +191,29 @@ const file = z.object({
   binary: z.boolean().default(false),
   truncated: z.boolean().default(false),
 });
+export const buildDeploymentSchema = z.object({
+  id: z.string(),
+  workspace_id: z.string().default(""),
+  repository_id: optionalText,
+  version: z.string(),
+  year_offset: count.default(0),
+  month: count.default(0),
+  seq: count.default(0),
+  commit_sha: optionalText,
+  commit_subject: optionalText,
+  branch: optionalText,
+  status: z.enum(["building", "succeeded", "failed"]).catch("failed"),
+  started_at: z.string(),
+  finished_at: optionalText,
+  deployed_at: optionalText,
+  image: optionalText,
+  environment: optionalText,
+  triggered_by: optionalText,
+  created_at: optionalText,
+});
+export const buildDeploymentsSchema = z.object({
+  build_deployments: z.array(buildDeploymentSchema).default([]),
+});
 export const changesSchema = z.object({
   commit,
   files: list(file),
@@ -208,3 +231,4 @@ export type Repository = z.infer<
   typeof repositoriesSchema
 >["repositories"][number];
 export type RepositoryActivity = z.infer<typeof activitySchema>;
+export type BuildDeployment = z.infer<typeof buildDeploymentSchema>;
