@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
-import { experienceFeedbackKeys } from "@multica/core/experience-feedback/queries";
+import { issueKeys } from "@multica/core/issues/queries";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useStatusLabel } from "../issues/utils/status-label";
@@ -13,6 +13,7 @@ import { useT } from "../i18n";
 import { cn } from "@multica/ui/lib/utils";
 import { useDebouncedValue } from "../common/use-debounced-value";
 import { CollectionEmptyValue } from "../layout/collection-list";
+import { DeferredPopup } from "../common/deferred-popup";
 import {
   PickerEmpty,
   PickerItem,
@@ -46,38 +47,22 @@ export function FeedbackLinkedIssueCell({
   // The picker lists the current workspace's issues, which the server only
   // accepts where the viewer manages the feedback (can_link).
   const onLink = row.permissions.can_link ? onLinkProp : undefined;
-  const [open, setOpen] = useState(false);
-  const [filter, setFilter] = useState("");
-  const query = useDebouncedValue(filter.trim(), 250);
   const linked = row.linked_issue;
   const links = row.linked_issues ?? (linked ? [linked] : []);
   const count = links.filter((issue) => issue.status_category === "in_progress").length;
   const paths = useWorkspacePaths();
-  const statusLabel = useStatusLabel(wsId);
   const { t } = useT("issues");
-  const [replace, setReplace] = useState(false);
-
-  const issuesQuery = useQuery({
-    queryKey: [...experienceFeedbackKeys.all(wsId), "linked-issue-picker", query],
-    queryFn: () =>
-      api.listIssues({
-        workspace_id: wsId || undefined,
-        q: query || undefined,
-        limit: 20,
-        sort_by: "updated_at",
-        sort_direction: "desc",
-      }),
-    enabled: open && !!wsId,
-  });
-
-  const issues = useMemo(() => issuesQuery.data?.issues ?? [], [issuesQuery.data]);
 
   if (!onLink && !links.length) return showEmptyValue ? <CollectionEmptyValue /> : null;
-  const close = () => {
-    setOpen(false);
-    setFilter("");
-    setReplace(false);
-  };
+  const trigger = (
+    <button
+      type="button"
+      onClick={(e) => e.stopPropagation()}
+      className="rounded-md px-1 text-caption text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+    >
+      {links.length ? t(($) => $.feedback_links.manage) : t(($) => $.feedback_links.link)}
+    </button>
+  );
 
   return (
     <div
@@ -98,18 +83,7 @@ export function FeedbackLinkedIssueCell({
             {issue.identifier}
           </AppLink>
           {issue.status && (
-            <span
-              className={cn(
-                "truncate text-caption",
-                issue.status_category === "in_progress"
-                  ? "text-info"
-                  : issue.status_category === "done"
-                    ? "text-success"
-                    : "text-muted-foreground",
-              )}
-            >
-              {statusLabel(issue.status)}
-            </span>
+            <LinkedIssueStatus wsId={wsId} status={issue.status} category={issue.status_category} />
           )}
         </span>
       ))}
@@ -119,80 +93,162 @@ export function FeedbackLinkedIssueCell({
         </span>
       )}
       {onLink && (
-        <PropertyPicker
-          open={open}
-          onOpenChange={(next) => (next ? setOpen(true) : close())}
-          width="w-72"
-          align="start"
-          searchable
-          searchPlaceholder={t(($) => $.feedback_links.search)}
-          onSearchChange={setFilter}
-          triggerRender={
-            <button
-              type="button"
-              onClick={(e) => e.stopPropagation()}
-              className="rounded-md px-1 text-caption text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-            >
-              {links.length ? t(($) => $.feedback_links.manage) : t(($) => $.feedback_links.link)}
-            </button>
-          }
-          trigger={<span />}
-        >
-          {linked && (
-            <PickerItem selected={replace} onClick={() => setReplace(!replace)}>
-              {t(($) => $.feedback_links.replace, { id: linked.identifier })}
-            </PickerItem>
+        // Rows mount one cell each; the picker, its issue search and its
+        // popup machinery are mounted only once the trigger is used.
+        <DeferredPopup triggerRender={trigger}>
+          {(open, setOpen) => (
+            <LinkedIssuePicker
+              wsId={wsId}
+              row={row}
+              links={links}
+              onLink={onLink}
+              open={open}
+              setOpen={setOpen}
+              trigger={trigger}
+            />
           )}
-          {links.map((issue) => (
-            <PickerItem
-              key={issue.id}
-              selected={false}
-              emptyValue
-              onClick={() => {
-                onLink(row, { ...issue, action: "remove_issue" });
-                close();
-              }}
-            >
-              {t(($) => $.feedback_links.remove, { id: issue.identifier })}
-            </PickerItem>
-          ))}
-          <div className="px-2 py-1 text-caption text-muted-foreground">
-            {replace && linked
-              ? t(($) => $.feedback_links.replace, { id: linked.identifier })
-              : t(($) => $.feedback_links.add)}
-          </div>
-          {issuesQuery.isLoading ? (
-            <div className="px-2 py-3 text-center text-body text-muted-foreground">
-              {t(($) => $.feedback_links.loading)}
-            </div>
-          ) : issues.length === 0 ? (
-            <PickerEmpty />
-          ) : (
-            issues.map((issue) => (
-              <PickerItem
-                key={issue.id}
-                selected={links.some((item) => item.id === issue.id)}
-                onClick={() => {
-                  onLink(row, {
-                    id: issue.id,
-                    identifier: issue.identifier,
-                    title: issue.title,
-                    action: replace ? "link_issue" : "add_issue",
-                  });
-                  close();
-                }}
-              >
-                <span className="flex min-w-0 items-baseline gap-2">
-                  <span className="shrink-0 font-mono tabular-nums text-caption text-info">
-                    {issue.identifier}
-                  </span>
-                  <span className="min-w-0 truncate text-body">{issue.title}</span>
-                </span>
-              </PickerItem>
-            ))
-          )}
-        </PropertyPicker>
+        </DeferredPopup>
       )}
     </div>
+  );
+}
+
+function LinkedIssueStatus({
+  wsId,
+  status,
+  category,
+}: {
+  wsId: string;
+  status: string;
+  category?: string;
+}) {
+  const statusLabel = useStatusLabel(wsId);
+  return (
+    <span
+      className={cn(
+        "truncate text-caption",
+        category === "in_progress"
+          ? "text-info"
+          : category === "done"
+            ? "text-success"
+            : "text-muted-foreground",
+      )}
+    >
+      {statusLabel(status)}
+    </span>
+  );
+}
+
+function LinkedIssuePicker({
+  wsId,
+  row,
+  links,
+  onLink,
+  open,
+  setOpen,
+  trigger,
+}: {
+  wsId: string;
+  row: ExperienceFeedbackListItem;
+  links: NonNullable<ExperienceFeedbackListItem["linked_issues"]>;
+  onLink: (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => void;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  trigger: ReactElement<Record<string, unknown>>;
+}) {
+  const { t } = useT("issues");
+  const [filter, setFilter] = useState("");
+  const [replace, setReplace] = useState(false);
+  const query = useDebouncedValue(filter.trim(), 250);
+  const linked = row.linked_issue;
+
+  // Issue search results belong to the issue cache, so issue events refresh
+  // an open picker and feedback events leave it alone.
+  const issuesQuery = useQuery({
+    queryKey: [...issueKeys.all(wsId), "feedback-link-picker", query],
+    queryFn: () =>
+      api.listIssues({
+        workspace_id: wsId || undefined,
+        q: query || undefined,
+        limit: 20,
+        sort_by: "updated_at",
+        sort_direction: "desc",
+      }),
+    enabled: open && !!wsId,
+  });
+
+  const issues = useMemo(() => issuesQuery.data?.issues ?? [], [issuesQuery.data]);
+  const close = () => {
+    setOpen(false);
+    setFilter("");
+    setReplace(false);
+  };
+
+  return (
+    <PropertyPicker
+      open={open}
+      onOpenChange={(next) => (next ? setOpen(true) : close())}
+      width="w-72"
+      align="start"
+      searchable
+      searchPlaceholder={t(($) => $.feedback_links.search)}
+      onSearchChange={setFilter}
+      triggerRender={trigger}
+      trigger={<span />}
+    >
+      {linked && (
+        <PickerItem selected={replace} onClick={() => setReplace(!replace)}>
+          {t(($) => $.feedback_links.replace, { id: linked.identifier })}
+        </PickerItem>
+      )}
+      {links.map((issue) => (
+        <PickerItem
+          key={issue.id}
+          selected={false}
+          emptyValue
+          onClick={() => {
+            onLink(row, { ...issue, action: "remove_issue" });
+            close();
+          }}
+        >
+          {t(($) => $.feedback_links.remove, { id: issue.identifier })}
+        </PickerItem>
+      ))}
+      <div className="px-2 py-1 text-caption text-muted-foreground">
+        {replace && linked
+          ? t(($) => $.feedback_links.replace, { id: linked.identifier })
+          : t(($) => $.feedback_links.add)}
+      </div>
+      {issuesQuery.isLoading ? (
+        <div className="px-2 py-3 text-center text-body text-muted-foreground">
+          {t(($) => $.feedback_links.loading)}
+        </div>
+      ) : issues.length === 0 ? (
+        <PickerEmpty />
+      ) : (
+        issues.map((issue) => (
+          <PickerItem
+            key={issue.id}
+            selected={links.some((item) => item.id === issue.id)}
+            onClick={() => {
+              onLink(row, {
+                id: issue.id,
+                identifier: issue.identifier,
+                title: issue.title,
+                action: replace ? "link_issue" : "add_issue",
+              });
+              close();
+            }}
+          >
+            <span className="flex min-w-0 items-baseline gap-2">
+              <span className="shrink-0 font-mono tabular-nums text-caption text-info">
+                {issue.identifier}
+              </span>
+              <span className="min-w-0 truncate text-body">{issue.title}</span>
+            </span>
+          </PickerItem>
+        ))
+      )}
+    </PropertyPicker>
   );
 }

@@ -58,7 +58,10 @@ function buildRow(overrides: Partial<ExperienceFeedbackListItem> = {}): Experien
 
 function renderCell(node: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return renderWithI18n(<QueryClientProvider client={client}>{node}</QueryClientProvider>, {locale: "zh-Hans"});
+  return {
+    client,
+    ...renderWithI18n(<QueryClientProvider client={client}>{node}</QueryClientProvider>, {locale: "zh-Hans"}),
+  };
 }
 
 describe("FeedbackLinkedIssueCell", () => {
@@ -110,6 +113,19 @@ describe("FeedbackLinkedIssueCell", () => {
         action: "add_issue",
       }),
     );
+  });
+
+  it("mounts the picker and its issue search only once the trigger is used", async () => {
+    listIssues.mockResolvedValue({ issues: [], total: 0 });
+    const { client } = renderCell(<FeedbackLinkedIssueCell row={buildRow()} onLink={vi.fn()} />);
+    expect(client.getQueryCache().getAll()).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "关联任务" }));
+    await waitFor(() => expect(listIssues).toHaveBeenCalled());
+    // Issue search results live in the issue cache, not the feedback one.
+    expect(client.getQueryCache().getAll().map((q) => q.queryKey.slice(0, 3))).toEqual([
+      ["issues", "ws-1", "feedback-link-picker"],
+    ]);
   });
 
   it("removes a specific link", async () => {
