@@ -204,3 +204,27 @@ export function countRiskKinds(items: readonly DeliveryRiskItem[]): Record<Deliv
   }
   return counts;
 }
+
+/**
+ * Splits risk tasks into the listed projects' groups and the 无项目 group.
+ * Only tasks with no project count as no-project; a task whose project is not
+ * listed (archived, hidden, or not loaded yet) is left out rather than
+ * misfiled under 无项目.
+ */
+export function groupRisksByProject(
+  items: readonly DeliveryRiskItem[],
+  projectIds: ReadonlySet<string>,
+): { byProject: Map<string, DeliveryRiskItem[]>; noProject: DeliveryRiskItem[] } {
+  const byProject = new Map<string, DeliveryRiskItem[]>();
+  const noProject: DeliveryRiskItem[] = [];
+  for (const item of items) {
+    if (!item.project_id) {
+      noProject.push(item);
+    } else if (projectIds.has(item.project_id)) {
+      const list = byProject.get(item.project_id) ?? [];
+      list.push(item);
+      byProject.set(item.project_id, list);
+    }
+  }
+  return { byProject, noProject };
+}

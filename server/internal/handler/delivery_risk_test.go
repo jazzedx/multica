@@ -65,3 +65,36 @@ func TestDeliveryRisksCountsEachTaskOnce(t *testing.T) {
 		t.Fatalf("blocked task appears %d times in the risk list, want 1", count)
 	}
 }
+
+// TestDeliveryRisksSkipsArchivedProjects keeps the risk list in step with the
+// delivery row list, which leaves archived projects out. A risk task of an
+// archived project used to fall into the board's no-project group.
+func TestDeliveryRisksSkipsArchivedProjects(t *testing.T) {
+	live := newDeliveryProject(t, "Delivery risk live project", nil, "workspace")
+	archived := dbfx.Project(t, "Delivery risk archived project", testutil.Cols{
+		"visibility":  "workspace",
+		"archived_at": "2026-12-01T00:00:00Z",
+	})
+	liveID := dbfx.Issue(t, "Live project blocked task", testutil.Cols{"project_id": live, "status": "blocked"})
+	archivedID := dbfx.Issue(t, "Archived project blocked task", testutil.Cols{"project_id": archived, "status": "blocked"})
+	looseID := dbfx.Issue(t, "No project blocked task", testutil.Cols{"status": "blocked"})
+
+	req := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/delivery-risks?today=2026-12-18", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	resp := testutil.Decode[struct {
+		Items []DeliveryRiskItem `json:"items"`
+	}](t, testHandler.ListDeliveryRisks, req, http.StatusOK)
+
+	seen := map[string]bool{}
+	for _, item := range resp.Items {
+		seen[item.ID] = true
+	}
+	if !seen[liveID] || !seen[looseID] {
+		t.Fatalf("risk list misses the live-project or no-project task: %v", seen)
+	}
+	if seen[archivedID] {
+		t.Fatalf("risk list includes a task of an archived project")
+	}
+}

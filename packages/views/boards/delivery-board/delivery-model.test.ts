@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import type { DeliveryRow, Project, Issue } from "@multica/core/types";
+import type { DeliveryRiskItem, DeliveryRow, Project, Issue } from "@multica/core/types";
 import {
   canEditRow,
   computeKpis,
   filterRows,
   formatPlanRange,
+  groupRisksByProject,
   isProgressActive,
   focusRows,
   loadedIssues,
@@ -352,5 +353,35 @@ describe("taskStepPercent", () => {
   it("counts a status the workflow does not define as not started", () => {
     expect(taskStepPercent(steps, { status: "unknown" })).toBe(0);
     expect(taskStepPercent([], { status: "todo" })).toBe(0);
+  });
+});
+
+describe("groupRisksByProject", () => {
+  const risk = (id: string, projectId: string | null): DeliveryRiskItem => ({
+    id,
+    identifier: id,
+    title: id,
+    status: "blocked",
+    status_category: "started",
+    priority: "none",
+    priority_weight: 1,
+    due_date: null,
+    project_id: projectId,
+    project_title: "",
+    assignee_type: null,
+    assignee_id: null,
+    kinds: ["blocked"],
+    days_overdue: 0,
+    days_left: 0,
+  });
+
+  it("files only project-less tasks under no-project and drops unlisted projects", () => {
+    const { byProject, noProject } = groupRisksByProject(
+      [risk("a", "p1"), risk("b", null), risk("c", "archived"), risk("d", "p1")],
+      new Set(["p1"]),
+    );
+    expect(byProject.get("p1")?.map((item) => item.id)).toEqual(["a", "d"]);
+    expect(byProject.has("archived")).toBe(false);
+    expect(noProject.map((item) => item.id)).toEqual(["b"]);
   });
 });

@@ -47,6 +47,9 @@ type DeliveryRiskItem struct {
 // open effective blocker, or an open blocked_by dependency) so the section and
 // the project row count the same tasks.
 //
+// Tasks of archived projects are left out, like the projects themselves are
+// left out of the delivery row list.
+//
 // $1 workspace, $2 today (viewer zone), $3 due-soon days, $4 terminal status
 // keys, $5 hidden project ids.
 const deliveryRiskSQL = `
@@ -67,7 +70,11 @@ WITH st AS (
            (i.status = 'blocked') AS explicit_blocked
     FROM issue i
     LEFT JOIN st s ON s.key = i.status
+    LEFT JOIN project ip ON ip.id = i.project_id AND ip.workspace_id = $1::uuid
     WHERE i.workspace_id = $1::uuid
+      -- Archived projects are not rows on the delivery board, so their
+      -- tasks are not its risks either.
+      AND ip.archived_at IS NULL
       AND ($5::uuid[] IS NULL OR
            NOT (COALESCE(i.project_id, '00000000-0000-0000-0000-000000000000'::uuid) = ANY($5::uuid[])))
 ), blocked AS MATERIALIZED (

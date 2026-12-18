@@ -18,7 +18,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { BoardSelect } from "../board-select";
 import { Package, Search } from "@multica/ui/icons";
-import type { DeliveryRiskItem, DeliveryRow } from "@multica/core/types";
+import type { DeliveryRow } from "@multica/core/types";
 import { CollectionPageState } from "../../layout/collection-page";
 import { useBoardDay } from "../use-board-day";
 import { useBoardsT } from "../i18n";
@@ -37,6 +37,7 @@ import {
   computeKpis,
   filterRows,
   focusRows,
+  groupRisksByProject,
   type DeliveryFocus,
   type DeliveryFilters,
 } from "./delivery-model";
@@ -200,20 +201,12 @@ export function DeliveryBoardView({
     filters.category === null ? "all" : filters.category === "" ? "none" : filters.category;
 
   // Risk tasks are grouped under their project so the board reads project by
-  // project; tasks without a visible project fall into the 无项目 group.
+  // project; tasks without a project fall into the 无项目 group.
   const riskItems = risksQuery.data?.items ?? [];
-  const visibleProjectIds = new Set(rows.map((row) => row.project.id));
-  const risksByProject = new Map<string, DeliveryRiskItem[]>();
-  const noProjectRisks: DeliveryRiskItem[] = [];
-  for (const item of riskItems) {
-    if (item.project_id && visibleProjectIds.has(item.project_id)) {
-      const list = risksByProject.get(item.project_id) ?? [];
-      list.push(item);
-      risksByProject.set(item.project_id, list);
-    } else {
-      noProjectRisks.push(item);
-    }
-  }
+  const { byProject: risksByProject, noProject: noProjectRisks } = groupRisksByProject(
+    riskItems,
+    new Set(rows.map((row) => row.project.id)),
+  );
 
   const noProjectTotal = noProjectCount.data ?? 0;
   const showNoProject =
