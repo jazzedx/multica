@@ -1,0 +1,120 @@
+import type { ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiClient, setApiInstance } from "@multica/core/api";
+import { renderWithI18n } from "../test/i18n";
+import { FeedbackHubPage } from "./feedback-hub-page";
+
+const nav = vi.hoisted(() => ({
+  searchParams: new URLSearchParams(),
+  replaceSearch: vi.fn(),
+}));
+
+vi.mock("@multica/core/permissions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/permissions")>()),
+  useCurrentMember: () => ({ role: "member", userId: "me-user" }),
+}));
+vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
+vi.mock("@multica/core/config", () => ({ useFeatureEnabled: () => true }));
+vi.mock("../navigation", () => ({
+  useNavigation: () => ({ searchParams: nav.searchParams, replaceSearch: nav.replaceSearch }),
+}));
+vi.mock("../layout/collection-page", () => ({ CollectionPageState: () => null }));
+vi.mock("./feedback-scene-catalog", () => ({ useFeedbackSceneCatalog: () => ({}) }));
+vi.mock("./feedback-handover", () => ({ openExperienceFeedbackHandover: vi.fn() }));
+vi.mock("./feedback-create-dialog", () => ({ FeedbackCreateDialog: () => null }));
+vi.mock("./feedback-detail-sheet", () => ({ FeedbackDetailSheet: () => null }));
+vi.mock("./feedback-workflow-dialog", () => ({ FeedbackWorkflowDialog: () => null }));
+vi.mock("./feedback-decline-confirm", () => ({ FeedbackDeclineConfirmDialog: () => null }));
+vi.mock("@multica/ui/components/ui/number-flow", () => ({
+  NumberFlow: ({ value }: { value: number }) => <span>{value}</span>,
+}));
+vi.mock("./feedback-list", () => ({
+  ExperienceFeedbackList: ({ footer, submitterFilter }: { footer: ReactNode; submitterFilter?: { onChange: (next: string[]) => void } }) => (
+    <div>
+      <button onClick={() => submitterFilter?.onChange(["me"])}>pick-me-submitter</button>
+      {footer}
+    </div>
+  ),
+}));
+vi.mock("../common/table-pager", () => ({
+  TablePager: ({ total }: { total: number }) => <span>Total {total}</span>,
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  nav.searchParams = new URLSearchParams();
+  nav.replaceSearch.mockReset();
+});
+
+function renderHub(search = "") {
+  nav.searchParams = new URLSearchParams(search);
+  const requests: URLSearchParams[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname.endsWith("/summary")) {
+      return Response.json({ all: 40, accepted_bucket: 10, closed_bucket: 7, pending_for_admin: 0, needs_verify_for_reporter: 0 });
+    }
+    if (pathname.endsWith("/members")) {
+      return Response.json([{ id: "m1", workspace_id: "ws", user_id: "u1", role: "member", name: "张三", email: "z@example.test", created_at: "" }]);
+    }
+    if (pathname.endsWith("/agents")) {
+      return Response.json([]);
+    }
+    requests.push(searchParams);
+    return Response.json({ items: [], total: 40 });
+  });
+  setApiInstance(new ApiClient("https://example.test"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderWithI18n(<QueryClientProvider client={client}><FeedbackHubPage /></QueryClientProvider>, { locale: "zh-Hans" });
+  return { last: () => Object.fromEntries(requests.at(-1) ?? []) };
+}
+
+describe("Feedback hub filter model", () => {
+  it("restores filters from the URL on first load", async () => {
+    const { last } = renderHub("submitter=me&assignee=unassigned&status=pending&type=problem&q=crash&from=2026-12-01&to=2026-12-18");
+    await waitFor(() =>
+      expect(last()).toMatchObject({
+        submitter_ids: "me",
+        assignee_ids: "unassigned",
+        statuses: "pending",
+        type_key: "problem",
+        q: "crash",
+        created_from: "2026-12-01",
+        created_to: "2026-12-18",
+      }),
+    );
+  });
+
+  it("writes active filters into the URL", async () => {
+    renderHub();
+    await screen.findByText("Total 40");
+    fireEvent.click(screen.getByRole("button", { name: "pick-me-submitter" }));
+    await waitFor(() => {
+      const params = nav.replaceSearch.mock.calls.at(-1)?.[0] as URLSearchParams;
+      expect(params.get("submitter")).toBe("me");
+    });
+  });
+
+  it("opens the advanced filter drawer and applies a combination", async () => {
+    const { last } = renderHub();
+    await screen.findByText("Total 40");
+    fireEvent.click(screen.getByRole("button", { name: "高级筛选" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByText("问题单"));
+    fireEvent.click(screen.getByRole("button", { name: "应用" }));
+    await waitFor(() => expect(last()).toMatchObject({ type_key: "problem" }));
+  });
+
+  it("clears every filter from the active filter chips", async () => {
+    const { last } = renderHub("submitter=me&type=problem");
+    await waitFor(() => expect(last().submitter_ids).toBe("me"));
+    fireEvent.click(screen.getByRole("button", { name: "清空全部" }));
+    await waitFor(() => {
+      expect(last()).not.toHaveProperty("submitter_ids");
+      expect(last()).not.toHaveProperty("type_key");
+    });
+  });
+});

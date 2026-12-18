@@ -6124,6 +6124,11 @@ export class ApiClient {
       bucket?: string;
       statuses?: string;
       type_key?: string;
+      type_keys?: string;
+      submitter_ids?: string;
+      assignee_ids?: string;
+      created_from?: string;
+      created_to?: string;
       q?: string;
       sort?: string;
       order?: string;
@@ -6137,6 +6142,11 @@ export class ApiClient {
     if (params.bucket) q.set("bucket", params.bucket);
     if (params.statuses) q.set("statuses", params.statuses);
     if (params.type_key) q.set("type_key", params.type_key);
+    if (params.type_keys) q.set("type_keys", params.type_keys);
+    if (params.submitter_ids) q.set("submitter_ids", params.submitter_ids);
+    if (params.assignee_ids) q.set("assignee_ids", params.assignee_ids);
+    if (params.created_from) q.set("created_from", params.created_from);
+    if (params.created_to) q.set("created_to", params.created_to);
     if (params.q) q.set("q", params.q);
     if (params.sort) q.set("sort", params.sort);
     if (params.order) q.set("order", params.order);
