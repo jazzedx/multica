@@ -312,6 +312,8 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 
 	docs := make([]recordedDocument, 0, len(kinds))
 	seenDocs := map[string]bool{}
+	var g4PRDDoc *db.Doc
+	var g4UEDDoc *db.Doc
 	for _, kind := range kinds {
 		if kind.artifact == nil || kind.artifact.DocID == "" || seenDocs[kind.artifact.DocID] {
 			continue
@@ -330,9 +332,25 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		if req.GateID == requirementmgmt.GatePRD && kind.label == "PRD" {
 			problems = append(problems, requirementmgmt.G3PRDProblems(doc.Content, knowledgeStatus, materialIDs)...)
 		}
+		if req.GateID == requirementmgmt.GateDesign {
+			copied := doc
+			switch kind.label {
+			case "PRD":
+				g4PRDDoc = &copied
+			case "UED":
+				g4UEDDoc = &copied
+			}
+		}
 		docs = append(docs, recordedDocument{
 			Kind: kind.label, DocID: kind.artifact.DocID, Title: doc.Title, Revision: doc.Revision,
 		})
+	}
+	if req.GateID == requirementmgmt.GateDesign {
+		if report.CurrentPRD == nil {
+			problems = append(problems, "G4 预检：需要已登记的 PRD 阶段文档")
+		} else if g4PRDDoc != nil && g4UEDDoc != nil {
+			problems = append(problems, requirementmgmt.G4UEDProblems(g4UEDDoc.Content, g4PRDDoc.Content, report.CurrentPRD.DocID, g4PRDDoc.Revision)...)
+		}
 	}
 
 	if len(problems) > 0 {
