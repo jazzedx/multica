@@ -128,11 +128,11 @@ type ProjectGuard func(w http.ResponseWriter, r *http.Request, workspaceID strin
 // available one always carries its reply. The optional analysis draft fields
 // are only present for requirement-analysis replies.
 type availableReply struct {
-	Available     bool           `json:"available"`
-	Reply         string         `json:"reply"`
-	ScopeDraft    []string       `json:"scopeDraft,omitempty"`
-	ExclusionDraft []string      `json:"exclusionDraft,omitempty"`
-	OQSuggestions []oqSuggestion `json:"oqSuggestions,omitempty"`
+	Available      bool           `json:"available"`
+	Reply          string         `json:"reply"`
+	ScopeDraft     []string       `json:"scopeDraft,omitempty"`
+	ExclusionDraft []string       `json:"exclusionDraft,omitempty"`
+	OQSuggestions  []oqSuggestion `json:"oqSuggestions,omitempty"`
 }
 
 type oqSuggestion struct {
@@ -291,13 +291,19 @@ func (e Endpoint) replyProject(w http.ResponseWriter, r *http.Request, request R
 		return
 	}
 
-	reply, ok := parseModelReply(raw)
+	parsed, ok := parseProjectReply(raw, facts)
 	if !ok {
 		slog.Warn("workbench assistant model output was unusable", "project_id", request.ProjectID)
 		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonBadModelOutput})
 		return
 	}
-	writeJSON(w, http.StatusOK, availableReply{Available: true, Reply: reply})
+	writeJSON(w, http.StatusOK, projectAvailableReply{
+		Available:          true,
+		Reply:              parsed.Reply,
+		Grounded:           parsed.Grounded,
+		Citations:          parsed.Citations,
+		SuggestedQuestions: parsed.SuggestedQuestions,
+	})
 }
 
 // parseAnalysisExtras reads the optional G2 draft fields from an analysis

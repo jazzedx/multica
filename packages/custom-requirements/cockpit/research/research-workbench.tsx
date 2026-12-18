@@ -81,6 +81,7 @@ import {
   appendMaterialAttachment,
   assistantTraceComment,
   buildNewGapOpenQuestion,
+  buildSuggestedQuestionOpenQuestion,
   buildUpdatedGapOpenQuestion,
   candidateInitialStatus,
   categoryForEntry,
@@ -112,7 +113,9 @@ import {
   ruleTripleForEntry,
   shouldCollapseEntryBody,
   splitIdField,
+  suggestedQuestionKey,
   todayISO,
+  type AssistantCitation,
   type DraftKnowledgeEntry,
   type DraftMaterialInput,
   type EntryChangeInfo,
@@ -126,6 +129,7 @@ import {
   type ResearchChangeFilter,
   type ResearchDomain,
   type ResearchDomainKey,
+  type SuggestedQuestion,
 } from "./model";
 import { useKnowledgeBaseChanges, useProjectKnowledgeBase } from "./use-knowledge-base";
 
@@ -1781,6 +1785,11 @@ function EvidencePanel({
       ? "research.materials"
       : "research.global";
   const globalContext = !selectedRow && !focusMaterial;
+  const assistantContextRef = selectedRow
+    ? selectedRow.entry.id
+    : focusMaterial
+      ? focusMaterial.materialId
+      : targetDoc?.title ?? "调研追问助手";
   return (
     <aside aria-label={RESEARCH_COPY.evidenceTitle} className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-3">
       <div>
@@ -1808,6 +1817,8 @@ function EvidencePanel({
         globalContext={globalContext}
         defaultMaterialIds={defaultMaterialIds}
         onSelectMaterial={onSelectMaterial}
+        onSelectEntryId={onSelectEntryId}
+        contextRef={assistantContextRef}
       />
 
       <section aria-label={RESEARCH_COPY.evidenceRelated(capsules.length)} className="grid gap-2 rounded-lg border bg-background p-3">
@@ -1970,6 +1981,8 @@ function ComposerDock({
   globalContext,
   defaultMaterialIds,
   onSelectMaterial,
+  onSelectEntryId,
+  contextRef,
 }: {
   wsId: string;
   projectId: string;
@@ -1983,6 +1996,8 @@ function ComposerDock({
   globalContext: boolean;
   defaultMaterialIds: readonly string[];
   onSelectMaterial: (material: KnowledgeBaseMaterial) => void;
+  onSelectEntryId: (entryId: string) => void;
+  contextRef: string;
 }) {
   const [mode, setMode] = useState<ComposerMode>("deliver");
 
@@ -2034,6 +2049,8 @@ function ComposerDock({
         refreshKnowledgeBase={refreshKnowledgeBase}
         defaultMaterialIds={defaultMaterialIds}
         onSelectMaterial={onSelectMaterial}
+        onSelectEntryId={onSelectEntryId}
+        contextRef={contextRef}
         zone={zone}
         targetDoc={targetDoc}
         globalContext={globalContext}
@@ -2050,6 +2067,8 @@ function AssistantPanel({
   refreshKnowledgeBase,
   defaultMaterialIds,
   onSelectMaterial,
+  onSelectEntryId,
+  contextRef,
   zone,
   targetDoc,
   globalContext,
@@ -2061,6 +2080,8 @@ function AssistantPanel({
   refreshKnowledgeBase: () => void;
   defaultMaterialIds: readonly string[];
   onSelectMaterial: (material: KnowledgeBaseMaterial) => void;
+  onSelectEntryId: (entryId: string) => void;
+  contextRef: string;
   zone: ResearchAssistantZone;
   targetDoc: { id: string; title: string } | null;
   globalContext: boolean;
@@ -2071,7 +2092,18 @@ function AssistantPanel({
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [traceError, setTraceError] = useState<string | null>(null);
-  const [reply, setReply] = useState<{ question: string; answer: string; available: boolean } | null>(null);
+  const [reply, setReply] = useState<{
+    question: string;
+    answer: string;
+    available: boolean;
+    grounded: boolean | null;
+    citations: AssistantCitation[];
+    suggestedQuestions: SuggestedQuestion[];
+  } | null>(null);
+  const [suggestedOqIds, setSuggestedOqIds] = useState<Record<string, string>>({});
+  const [suggestedErrors, setSuggestedErrors] = useState<Record<string, string>>({});
+  const [suggestedWritingKey, setSuggestedWritingKey] = useState<string | null>(null);
+  const [suggestedNotice, setSuggestedNotice] = useState<string | null>(null);
   const [chatCollapsed, setChatCollapsed] = useState(false);
   const [scopeIds, setScopeIds] = useState<string[]>([]);
   const [drafting, setDrafting] = useState(false);
@@ -2378,6 +2410,95 @@ function AssistantPanel({
     }
   };
 
+  const convertSuggestedQuestion = async (item: SuggestedQuestion) => {
+    if (suggestedWritingKey) return;
+    const key = suggestedQuestionKey(item.question);
+    if (!key || suggestedOqIds[key]) return;
+    const askedQuestion = reply?.question ?? "";
+    setSuggestedNotice(null);
+    setSuggestedErrors((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setSuggestedWritingKey(key);
+    try {
+      const fresh = await fetchProjectKnowledgeBase(projectId);
+      const target = resolveGapQuestionWriteTarget(fresh, {
+        title: item.question,
+        content: "",
+        gapType: "missing_rule",
+        reason: item.reason,
+        sources: [contextRef || "调研追问助手"],
+        priority: "medium",
+        existingOqId: null,
+        updateable: false,
+      });
+      if (!target) {
+        setSuggestedErrors((current) => ({
+          ...current,
+          [key]: RESEARCH_COPY.assistantSuggestedCategoryMissing,
+        }));
+        return;
+      }
+      if (target.lockedExisting) {
+        setSuggestedErrors((current) => ({
+          ...current,
+          [key]: RESEARCH_COPY.assistantSuggestedExistingLocked,
+        }));
+        return;
+      }
+      if (target.existing) {
+        const existingId = target.existing.id;
+        setSuggestedOqIds((current) => ({ ...current, [key]: existingId }));
+        setSuggestedNotice(RESEARCH_COPY.assistantSuggestedAlreadyConverted(existingId));
+        refreshKnowledgeBase();
+        return;
+      }
+      if (target.category.documents.length === 0) {
+        setSuggestedErrors((current) => ({
+          ...current,
+          [key]: RESEARCH_COPY.assistantSuggestedDocMissing,
+        }));
+        return;
+      }
+      const doc = await api.getDoc(target.category.documents[0]!.id);
+      const entry = buildSuggestedQuestionOpenQuestion(fresh, {
+        question: item.question,
+        reason: item.reason,
+        askedQuestion,
+        contextRef,
+      });
+      if (!entry) {
+        setSuggestedErrors((current) => ({
+          ...current,
+          [key]: RESEARCH_COPY.assistantSuggestedCategoryMissing,
+        }));
+        return;
+      }
+      await writeKnowledgeEntry({
+        projectId,
+        categoryKey: target.category.key,
+        docId: doc.id,
+        baseRevision: doc.revision,
+        action: "upsert",
+        entry,
+        message: `助手建议追问问句转为 OQ ${entry.id}`,
+      });
+      setSuggestedOqIds((current) => ({ ...current, [key]: entry.id }));
+      refreshKnowledgeBase();
+    } catch (failure) {
+      const conflict = isRevisionConflict(failure);
+      const prefix = conflict
+        ? RESEARCH_COPY.assistantSuggestedConflict
+        : RESEARCH_COPY.assistantSuggestedConvertFailed;
+      setSuggestedErrors((current) => ({ ...current, [key]: `${prefix}${errorText(failure)}` }));
+      if (conflict) refreshKnowledgeBase();
+    } finally {
+      setSuggestedWritingKey(null);
+    }
+  };
+
   const pendingDraftGroups = catalog.knowledge
     .map((category) => ({
       category,
@@ -2404,7 +2525,16 @@ function AssistantPanel({
     try {
       const result = await askResearchAssistant({ projectId, zone, message });
       const answer = result.available ? result.reply : `${RESEARCH_COPY.assistantUnavailable}${result.reason}`;
-      setReply({ question: message, answer, available: result.available });
+      setReply({
+        question: message,
+        answer,
+        available: result.available,
+        grounded: result.available ? result.grounded : null,
+        citations: result.available ? result.citations : [],
+        suggestedQuestions: result.available ? result.suggestedQuestions : [],
+      });
+      setSuggestedNotice(null);
+      setSuggestedErrors({});
       setQuestion("");
       if (targetDoc) {
         try {
@@ -2426,6 +2556,28 @@ function AssistantPanel({
     } finally {
       setAsking(false);
     }
+  };
+
+  const citationTypeLabel = (type: AssistantCitation["type"]) =>
+    type === "material"
+      ? RESEARCH_COPY.assistantCitationMaterial
+      : type === "open_question"
+        ? RESEARCH_COPY.assistantCitationOpenQuestion
+        : RESEARCH_COPY.assistantCitationKnowledge;
+
+  const jumpToCitation = (citation: AssistantCitation) => {
+    const wanted = citation.id.trim().toUpperCase();
+    const material = catalog.materials.find(
+      (item) => item.materialId.trim().toUpperCase() === wanted,
+    );
+    if (material) {
+      onSelectMaterial(material);
+      return;
+    }
+    const entry = catalog.knowledge
+      .flatMap((category) => category.entries)
+      .find((item) => item.id.trim().toUpperCase() === wanted);
+    if (entry) onSelectEntryId(entry.id);
   };
 
   const recentComments = (comments.data ?? []).slice(-5);
@@ -2796,9 +2948,112 @@ function AssistantPanel({
         ) : null}
       </section>
       {reply ? (
-        <div data-assistant-reply role="status" className="grid gap-1 rounded-lg border bg-muted/20 px-3 py-2">
+        <div data-assistant-reply role="status" className="grid gap-1.5 rounded-lg border bg-muted/20 px-3 py-2">
           <p className="text-caption font-medium text-muted-foreground">{RESEARCH_COPY.assistantReplyTitle}</p>
+          {reply.available && reply.grounded === false ? (
+            <p
+              data-assistant-ungrounded
+              role="status"
+              className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-caption text-destructive"
+            >
+              {RESEARCH_COPY.assistantUngroundedNotice}
+            </p>
+          ) : null}
           <p className="whitespace-pre-wrap break-words text-label">{reply.answer}</p>
+          {reply.available && reply.citations.length > 0 ? (
+            <div data-assistant-citations className="grid gap-1">
+              <p className="text-caption font-medium text-muted-foreground">
+                {RESEARCH_COPY.assistantCitationsTitle}
+              </p>
+              <ul className="flex flex-wrap gap-1.5">
+                {reply.citations.map((citation) => (
+                  <li key={`${citation.type}:${citation.id}`}>
+                    <button
+                      type="button"
+                      data-citation-id={citation.id}
+                      title={RESEARCH_COPY.assistantCitationJump(citation.id)}
+                      onClick={() => jumpToCitation(citation)}
+                      className={cn(
+                        "flex min-w-0 items-center gap-1 rounded-md border bg-background px-2 py-1 text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
+                        focusRing(),
+                      )}
+                    >
+                      <span className="shrink-0 text-muted-foreground">
+                        {citationTypeLabel(citation.type)}
+                      </span>
+                      <span className="shrink-0 font-mono text-primary">{citation.id}</span>
+                      <span className="max-w-40 truncate">{citation.title}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {reply.available && reply.suggestedQuestions.length > 0 ? (
+            <section
+              data-assistant-suggestions
+              aria-label={RESEARCH_COPY.assistantSuggestedTitle(reply.suggestedQuestions.length)}
+              className="grid gap-1.5"
+            >
+              <p className="text-caption font-medium text-muted-foreground">
+                {RESEARCH_COPY.assistantSuggestedTitle(reply.suggestedQuestions.length)}
+              </p>
+              {suggestedNotice ? (
+                <p
+                  role="status"
+                  className="rounded-md border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground"
+                >
+                  {suggestedNotice}
+                </p>
+              ) : null}
+              <ul className="grid gap-2">
+                {reply.suggestedQuestions.map((item) => {
+                  const key = suggestedQuestionKey(item.question);
+                  const convertedId = suggestedOqIds[key];
+                  const writing = suggestedWritingKey === key;
+                  return (
+                    <li key={key} data-suggested-question={item.question}>
+                      <article className="grid gap-1.5 rounded-md border bg-card p-2.5">
+                        <p className="break-words text-label font-medium">{item.question}</p>
+                        {item.reason ? (
+                          <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">
+                            {`${RESEARCH_COPY.assistantSuggestedReasonLabel}：${item.reason}`}
+                          </p>
+                        ) : null}
+                        {suggestedErrors[key] ? <ErrorLine>{suggestedErrors[key]}</ErrorLine> : null}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {convertedId ? (
+                            <Badge variant="outline" data-suggested-converted={convertedId}>
+                              {RESEARCH_COPY.assistantSuggestedConverted(convertedId)}
+                            </Badge>
+                          ) : (
+                            <Button
+                              type="button"
+                              size="xs"
+                              disabled={suggestedWritingKey !== null}
+                              onClick={() => void convertSuggestedQuestion(item)}
+                            >
+                              {writing ? (
+                                <LoaderCircle
+                                  className="size-3.5 animate-spin motion-reduce:animate-none"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Check aria-hidden="true" />
+                              )}
+                              {writing
+                                ? RESEARCH_COPY.assistantSuggestedConverting
+                                : RESEARCH_COPY.assistantSuggestedConvert}
+                            </Button>
+                          )}
+                        </div>
+                      </article>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
         </div>
       ) : null}
       {recentComments.length > 0 ? (

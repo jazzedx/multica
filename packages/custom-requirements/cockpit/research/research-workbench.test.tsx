@@ -1906,3 +1906,239 @@ describe("ResearchWorkbench assistant gap questions", () => {
     });
   });
 });
+
+describe("ResearchWorkbench assistant structured answers", () => {
+  function openAssistant() {
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
+    return screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
+  }
+
+  function applyOpenQuestionWriteToCatalog(requestBody: Record<string, unknown>) {
+    const catalog = mocks.catalog as {
+      knowledge: { key: string; entries: Record<string, unknown>[] }[];
+    };
+    const category = catalog.knowledge.find((item) => item.key === "open_question");
+    if (!category) return;
+    const entry = requestBody.entry as Record<string, unknown>;
+    const existing = category.entries.find((item) => item.id === entry.id);
+    const next = {
+      ...(existing ?? {}),
+      ...entry,
+      related_requirements: entry.relatedRequirements ?? [],
+    };
+    if (existing) Object.assign(existing, next);
+    else category.entries.push(next);
+  }
+
+  function mockKnowledgeWrites() {
+    const baseRequest = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path === "/api/workbench/knowledge-entries") {
+        const body = JSON.parse(init?.body ?? "{}") as Record<string, unknown>;
+        mocks.knowledgeWrites.push(body);
+        applyOpenQuestionWriteToCatalog(body);
+        return { documents: [], entries: [] };
+      }
+      return baseRequest(path, init);
+    });
+    return baseRequest;
+  }
+
+  function ask(panel: HTMLElement, question: string) {
+    fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel), {
+      target: { value: question },
+    });
+    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.assistantAsk }));
+  }
+
+  it("shows validated citations and jumps to the cited knowledge entry or material", async () => {
+    mocks.assistantReply = {
+      available: true,
+      reply: "签收后 7 天内可退款（BR-001，已确认）。",
+      grounded: true,
+      citations: [
+        { type: "material", id: "MAT-001", title: "客户访谈" },
+        { type: "knowledge", id: "BR-001", title: "退款规则" },
+      ],
+      suggestedQuestions: [],
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    const panel = openAssistant();
+    ask(panel, "退款规则是什么？");
+
+    const replyBlock = (await waitFor(() => {
+      const node = panel.querySelector("[data-assistant-reply]") as HTMLElement | null;
+      if (!node?.textContent?.includes("签收后 7 天内可退款")) throw new Error("reply not rendered");
+      return node;
+    })) as HTMLElement;
+    expect(replyBlock.querySelector("[data-assistant-ungrounded]")).toBeNull();
+    expect(replyBlock.querySelector("[data-assistant-suggestions]")).toBeNull();
+    expect(within(replyBlock).getByText(RESEARCH_COPY.assistantCitationsTitle)).toBeTruthy();
+    const knowledgeCitation = replyBlock.querySelector('[data-citation-id="BR-001"]') as HTMLElement;
+    const materialCitation = replyBlock.querySelector('[data-citation-id="MAT-001"]') as HTMLElement;
+    expect(knowledgeCitation.textContent).toContain("退款规则");
+    expect(materialCitation.textContent).toContain("客户访谈");
+
+    fireEvent.click(knowledgeCitation);
+    await waitFor(() =>
+      expect(screen.getByText(RESEARCH_COPY.copilotTarget("业务规则"))).toBeTruthy(),
+    );
+
+    const materialCitationAgain = panel.querySelector('[data-citation-id="MAT-001"]') as HTMLElement;
+    fireEvent.click(materialCitationAgain);
+    await waitFor(() =>
+      expect(screen.getByText(RESEARCH_COPY.copilotTarget("MAT-001 客户访谈"))).toBeTruthy(),
+    );
+  });
+
+  it("shows the ungrounded notice and converts a suggested question into a pending OQ feeding the radar", async () => {
+    mocks.assistantReply = {
+      available: true,
+      reply: "知识库中没有找到关于退货的依据。",
+      grounded: false,
+      citations: [],
+      suggestedQuestions: [
+        { question: "退货超期如何处理？", reason: "素材没有说明退货超期" },
+        { question: "退货超期如何处理？", reason: "重复" },
+      ],
+    };
+    mockKnowledgeWrites();
+
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    const panel = openAssistant();
+    ask(panel, "退货怎么办？");
+
+    const replyBlock = (await waitFor(() => {
+      const node = panel.querySelector("[data-assistant-reply]") as HTMLElement | null;
+      if (!node?.textContent?.includes("知识库中没有找到关于退货的依据")) {
+        throw new Error("reply not rendered");
+      }
+      return node;
+    })) as HTMLElement;
+    expect(replyBlock.querySelector("[data-assistant-ungrounded]")?.textContent).toContain(
+      RESEARCH_COPY.assistantUngroundedNotice,
+    );
+    expect(replyBlock.querySelector("[data-assistant-citations]")).toBeNull();
+    const suggestionCards = replyBlock.querySelectorAll("[data-suggested-question]");
+    expect(suggestionCards).toHaveLength(1);
+    const card = suggestionCards[0] as HTMLElement;
+    expect(card.textContent).toContain("退货超期如何处理？");
+    expect(card.textContent).toContain("素材没有说明退货超期");
+    expect(within(card).getByRole("button", { name: RESEARCH_COPY.assistantSuggestedConvert })).toBeTruthy();
+
+    fireEvent.click(within(card).getByRole("button", { name: RESEARCH_COPY.assistantSuggestedConvert }));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    const write = mocks.knowledgeWrites[0]!;
+    expect(write.categoryKey).toBe("open_question");
+    expect(write.docId).toBe("doc-oq");
+    expect(write.baseRevision).toBe(1);
+    expect(write.action).toBe("upsert");
+    const entry = write.entry as {
+      id: string;
+      title: string;
+      content: string;
+      source: string;
+      status: string;
+      relatedRequirements: string[];
+    };
+    expect(entry.id).toBe("OQ-002");
+    expect(entry.title).toBe("退货超期如何处理？");
+    expect(entry.status).toBe("待确认");
+    expect(entry.source).toContain("MAT-001");
+    expect(entry.source).toContain("追问：退货怎么办？");
+    expect(entry.content).toContain("建议追问原因：素材没有说明退货超期");
+    expect(entry.content).toContain("来源问题：退货怎么办？");
+    expect(entry.relatedRequirements).toEqual(["MULT-101"]);
+
+    const convertedCard = replyBlock.querySelector(
+      '[data-suggested-question="退货超期如何处理？"]',
+    ) as HTMLElement;
+    expect(
+      await within(convertedCard).findByText(RESEARCH_COPY.assistantSuggestedConverted("OQ-002")),
+    ).toBeTruthy();
+    expect(
+      within(convertedCard).queryByRole("button", { name: RESEARCH_COPY.assistantSuggestedConvert }),
+    ).toBeNull();
+    expect(mocks.knowledgeWrites).toHaveLength(1);
+
+    const radar = screen.getByRole("region", { name: RESEARCH_COPY.gapRadarTitle });
+    await waitFor(() => expect(radar.textContent).toContain("OQ-002"));
+    expect(radar.textContent).toContain("退货超期如何处理？");
+    expect(radar.textContent).toContain("待确认");
+  });
+
+  it("keeps the suggested question on a 409 conflict and converts it after retry", async () => {
+    mocks.assistantReply = {
+      available: true,
+      reply: "知识库中没有找到相关依据。",
+      grounded: false,
+      citations: [],
+      suggestedQuestions: [{ question: "退款超时如何处理？", reason: "缺少超期规则" }],
+    };
+    const baseRequest = mockKnowledgeWrites();
+    let attempts = 0;
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path === "/api/workbench/knowledge-entries") {
+        attempts += 1;
+        if (attempts === 1) {
+          throw Object.assign(new Error("版本已更新"), { status: 409 });
+        }
+        const body = JSON.parse(init?.body ?? "{}") as Record<string, unknown>;
+        mocks.knowledgeWrites.push(body);
+        applyOpenQuestionWriteToCatalog(body);
+        return { documents: [], entries: [] };
+      }
+      return baseRequest(path, init);
+    });
+
+    renderWorkbench();
+    await waitForCatalog();
+    const panel = openAssistant();
+    ask(panel, "超期退款怎么办？");
+
+    const card = (await waitFor(() => {
+      const node = panel.querySelector('[data-suggested-question="退款超时如何处理？"]') as HTMLElement | null;
+      if (!node) throw new Error("suggested question not rendered");
+      return node;
+    })) as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: RESEARCH_COPY.assistantSuggestedConvert }));
+    expect(
+      await within(card).findByText(`${RESEARCH_COPY.assistantSuggestedConflict}版本已更新`),
+    ).toBeTruthy();
+    expect(
+      panel.querySelector('[data-suggested-question="退款超时如何处理？"]')?.textContent,
+    ).toContain("退款超时如何处理？");
+    expect(mocks.knowledgeWrites).toHaveLength(0);
+
+    fireEvent.click(within(card).getByRole("button", { name: RESEARCH_COPY.assistantSuggestedConvert }));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    expect(mocks.knowledgeWrites[0]!.entry).toMatchObject({
+      id: "OQ-002",
+      status: "待确认",
+    });
+    expect(
+      await within(card).findByText(RESEARCH_COPY.assistantSuggestedConverted("OQ-002")),
+    ).toBeTruthy();
+  });
+
+  it("keeps legacy plain-text replies working without structured sections", async () => {
+    mocks.assistantReply = { available: true, reply: "旧版纯文本回答。" };
+    renderWorkbench();
+    await waitForCatalog();
+    const panel = openAssistant();
+    ask(panel, "旧问题？");
+
+    const replyBlock = (await waitFor(() => {
+      const node = panel.querySelector("[data-assistant-reply]") as HTMLElement | null;
+      if (!node?.textContent?.includes("旧版纯文本回答。")) throw new Error("legacy reply not rendered");
+      return node;
+    })) as HTMLElement;
+    expect(replyBlock.querySelector("[data-assistant-ungrounded]")).toBeNull();
+    expect(replyBlock.querySelector("[data-assistant-citations]")).toBeNull();
+    expect(replyBlock.querySelector("[data-assistant-suggestions]")).toBeNull();
+    expect(mocks.createDocComment).toHaveBeenCalledTimes(1);
+  });
+});

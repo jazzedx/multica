@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -21,7 +22,10 @@ const projectSystemPrompt = `你是项目调研工作台的「追问助手」。
 - 检索片段只覆盖与问题最相关的部分；没有检索到依据时，要说明知识库里没有找到依据，不要猜测或补全。
 - 用与用户提问相同的语言回答。
 - 只输出一个 JSON 对象，不要输出任何其他文字，也不要包在代码块里。
-- JSON 的形状是：{"reply": "给用户看的回答"}
+- JSON 的形状是：{"reply": "给用户看的回答", "grounded": true, "citations": [{"type": "material", "id": "MAT-001"}], "suggestedQuestions": [{"question": "可直接追问客户或业务方的问句", "reason": "为什么需要追问"}]}
+- grounded 表示回答是否有给出的项目素材、知识条目或未决 OQ 作为依据：有依据时为 true，并在 citations 中列出支撑回答的真实来源（type 只能是 material、knowledge、open_question，id 填素材 MAT-NNN 或知识条目 BP/BR/TM/RL/PN/OQ-NNN）；只能引用索引或片段里出现过的编号，不要编造 ID。
+- 没有检索到依据或知识库无法回答时，grounded 必须为 false，不得编造；reply 必须明确说明知识库中没有找到依据，citations 为空数组，并在 suggestedQuestions 中给出 1-3 条可直接用于追问客户或业务方的问句。
+- 有依据但存在明显缺口时，也可以在 suggestedQuestions 中给出 0-3 条建议追问问句；建议问句要简洁、具体、可直接提问。
 - 回答要简洁、具体、可执行；需要人确认或操作的事项，说明由人在页面上操作。
 - 引用依据时必须标明来源 ID（素材 MAT-NNN，知识条目 BP/BR/TM/RL/PN/OQ-NNN），不要引用索引或片段里没有出现的 ID。
 - 状态为「已确认」的知识条目由人确认。引用「待确认」或「已废弃」条目时必须写明其状态，不得把待确认内容说成已确认结论。
@@ -290,4 +294,165 @@ func truncateRunes(text string, limit int) string {
 	}
 	runes := []rune(text)
 	return string(runes[:limit]) + "…"
+}
+
+const (
+	maxProjectCitations          = 8
+	maxProjectSuggestedQuestions = 3
+	maxProjectQuestionRunes      = 200
+	maxProjectReasonRunes        = 300
+)
+
+// projectCitation is one validated source reference returned with a project
+// assistant answer. Type is material, knowledge or open_question; ID and Title
+// always come from the server's own project projection, never the model.
+type projectCitation struct {
+	Type  string `json:"type"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+type projectSuggestedQuestion struct {
+	Question string `json:"question"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// projectAvailableReply is the structured project-scoped response shape. Old
+// clients that only read available/reply stay compatible.
+type projectAvailableReply struct {
+	Available          bool                       `json:"available"`
+	Reply              string                     `json:"reply"`
+	Grounded           bool                       `json:"grounded"`
+	Citations          []projectCitation          `json:"citations"`
+	SuggestedQuestions []projectSuggestedQuestion `json:"suggestedQuestions"`
+}
+
+type parsedProjectReply struct {
+	Reply              string
+	Grounded           bool
+	Citations          []projectCitation
+	SuggestedQuestions []projectSuggestedQuestion
+}
+
+// citationIndex maps every real material and knowledge entry ID in the
+// project projection to its canonical citation. OQ entries are typed as
+// open_question so the browser can present them consistently with the gap
+// radar.
+func (f projectFacts) citationIndex() map[string]projectCitation {
+	index := make(map[string]projectCitation, len(f.Materials)+len(f.Knowledge))
+	add := func(citation projectCitation) {
+		id := strings.TrimSpace(citation.ID)
+		if id == "" {
+			return
+		}
+		title := strings.TrimSpace(citation.Title)
+		if title == "" {
+			title = id
+		}
+		citation.ID = id
+		citation.Title = title
+		index[strings.ToUpper(id)] = citation
+	}
+	for _, material := range f.Materials {
+		add(projectCitation{Type: "material", ID: material.ID, Title: material.Title})
+	}
+	for _, entry := range f.Knowledge {
+		kind := "knowledge"
+		if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(entry.ID)), "OQ-") {
+			kind = "open_question"
+		}
+		add(projectCitation{Type: kind, ID: entry.ID, Title: entry.Title})
+	}
+	return index
+}
+
+// parseProjectReply validates and cleans one structured project assistant
+// reply. Citations are filtered against the server projection; a grounded
+// answer without at least one valid citation is downgraded to ungrounded so
+// fabricated references cannot present an unsupported answer as grounded.
+// Suggested questions are trimmed, deduped and capped.
+func parseProjectReply(raw string, facts projectFacts) (parsedProjectReply, bool) {
+	var payload struct {
+		Reply              string          `json:"reply"`
+		Grounded           *bool           `json:"grounded"`
+		Citations          json.RawMessage `json:"citations"`
+		SuggestedQuestions json.RawMessage `json:"suggestedQuestions"`
+	}
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return parsedProjectReply{}, false
+	}
+	reply := strings.TrimSpace(payload.Reply)
+	if reply == "" {
+		return parsedProjectReply{}, false
+	}
+
+	index := facts.citationIndex()
+	citations := make([]projectCitation, 0)
+	seenCitations := map[string]bool{}
+	var citationItems []json.RawMessage
+	if len(payload.Citations) > 0 {
+		_ = json.Unmarshal(payload.Citations, &citationItems)
+	}
+	for _, itemRaw := range citationItems {
+		if len(citations) >= maxProjectCitations {
+			break
+		}
+		var item struct {
+			Type string `json:"type"`
+			ID   string `json:"id"`
+		}
+		if err := json.Unmarshal(itemRaw, &item); err != nil {
+			continue
+		}
+		canonical, ok := index[strings.ToUpper(strings.TrimSpace(item.ID))]
+		if !ok {
+			continue
+		}
+		key := strings.ToUpper(canonical.ID)
+		if seenCitations[key] {
+			continue
+		}
+		seenCitations[key] = true
+		citations = append(citations, canonical)
+	}
+	grounded := payload.Grounded != nil && *payload.Grounded && len(citations) > 0
+	if !grounded {
+		citations = make([]projectCitation, 0)
+	}
+
+	suggestions := make([]projectSuggestedQuestion, 0)
+	seenSuggestions := map[string]bool{}
+	var suggestionItems []json.RawMessage
+	if len(payload.SuggestedQuestions) > 0 {
+		_ = json.Unmarshal(payload.SuggestedQuestions, &suggestionItems)
+	}
+	for _, itemRaw := range suggestionItems {
+		if len(suggestions) >= maxProjectSuggestedQuestions {
+			break
+		}
+		var item struct {
+			Question string `json:"question"`
+			Reason   string `json:"reason"`
+		}
+		if err := json.Unmarshal(itemRaw, &item); err != nil {
+			continue
+		}
+		question := truncateRunes(strings.TrimSpace(item.Question), maxProjectQuestionRunes)
+		key := normalizeGapTitle(question)
+		if question == "" || key == "" || seenSuggestions[key] {
+			continue
+		}
+		seenSuggestions[key] = true
+		suggestions = append(suggestions, projectSuggestedQuestion{
+			Question: question,
+			Reason:   truncateRunes(strings.TrimSpace(item.Reason), maxProjectReasonRunes),
+		})
+	}
+
+	return parsedProjectReply{
+		Reply:              reply,
+		Grounded:           grounded,
+		Citations:          citations,
+		SuggestedQuestions: suggestions,
+	}, true
 }
