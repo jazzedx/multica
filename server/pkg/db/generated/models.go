@@ -455,6 +455,28 @@ type AutopilotTrigger struct {
 	CreatedByID pgtype.UUID `json:"created_by_id"`
 }
 
+type BuildDeployment struct {
+	ID            pgtype.UUID        `json:"id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	RepositoryID  pgtype.UUID        `json:"repository_id"`
+	Version       string             `json:"version"`
+	YearOffset    int32              `json:"year_offset"`
+	Month         int32              `json:"month"`
+	Seq           int32              `json:"seq"`
+	CommitSha     string             `json:"commit_sha"`
+	CommitSubject string             `json:"commit_subject"`
+	Branch        string             `json:"branch"`
+	Status        string             `json:"status"`
+	StartedAt     pgtype.Timestamptz `json:"started_at"`
+	FinishedAt    pgtype.Timestamptz `json:"finished_at"`
+	DeployedAt    pgtype.Timestamptz `json:"deployed_at"`
+	Image         string             `json:"image"`
+	Environment   string             `json:"environment"`
+	TriggeredBy   string             `json:"triggered_by"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
 type ChannelBindingToken struct {
 	TokenHash      string             `json:"token_hash"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
