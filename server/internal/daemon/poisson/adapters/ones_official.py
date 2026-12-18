@@ -62,6 +62,11 @@ def _store(org, member):
         yield store
 
 
+class VerificationRequired(mcp_client.UpstreamError):
+    def __init__(self):
+        super().__init__('ONES requires a CAPTCHA for this sign-in. Connect your personal ONES MCP token in the tool list.')
+
+
 def _login(username, password):
     """Return the signed-in client and the member's first team."""
     client = ones.Client()
@@ -70,6 +75,8 @@ def _login(username, password):
         identity = client.request('/project/api/project/auth/token_info', bearer=bearer)
         member = ones.identifier(identity.get('user'), 'uuid')
         teams = [ones.identifier(team, 'uuid') for team in identity.get('teams') or []]
+    except ones.CaptchaRequired:
+        raise VerificationRequired() from None
     except ones.QueryError as exc:
         raise mcp_client.UpstreamError(f'ONES sign-in failed: {exc}') from None
     if not teams:
@@ -113,8 +120,15 @@ def _session(username, password):
                         'ONES refused the MCP token for this account; check the 已授权 MCP 客户端 list.') from None
 
 
-def tools(username, password):
-    session = _session(username, password)
+class PersonalSession(mcp_client.HTTPSession):
+    """User-supplied MCP credentials only apply to the fixed official service."""
+
+    def auth_headers(self):
+        return {'X-ONES-MCP-Token': self.token}
+
+
+def tools(username, password, pat=None):
+    session = PersonalSession(MCP_URL, pat).open() if pat else _session(username, password)
     try:
         listed, cursor = [], None
         for _ in range(20):
@@ -136,9 +150,9 @@ def tools(username, password):
         session.close()
 
 
-def call(name, arguments, username, password):
+def call(name, arguments, username, password, pat=None):
     """Return the upstream JSON-RPC result or error object for tools/call."""
-    session = _session(username, password)
+    session = PersonalSession(MCP_URL, pat).open() if pat else _session(username, password)
     try:
         reply = session.request('tools/call', {'name': name, 'arguments': arguments or {}})
         return reply

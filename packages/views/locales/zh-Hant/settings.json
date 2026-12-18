@@ -775,6 +775,14 @@
     "rename_failed_toast": "無法重新命名共享 MCP Server",
     "remove_failed_toast": "無法移除共享 MCP Server"
   },
+  "ones_access": {
+    "title": "個人 ONES MCP 權杖",
+    "hint": "請使用本人電子郵件對應的權杖，僅限目前中繼站的此連線使用。測試時會讀取一筆由你負責的工作項目。",
+    "required": "請先在安全網頁上登入並綁定網域帳號。",
+    "checked": "已核對工作項目清單和詳情。",
+    "no_items": "連線正常，暫無由你負責的工作項目可供核對。",
+    "failed": "請檢查 ONES 個人授權和中繼站連線。"
+  },
   "mcp_tools": {
     "count_other": "{{count}} 個工具",
     "loading": "載入工具數…",

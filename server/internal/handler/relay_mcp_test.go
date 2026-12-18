@@ -349,6 +349,30 @@ func TestRelayMCPPrivateClaim(t *testing.T) {
 		if _, req := exchange(personal, personalAuth, 200); req.Auth.Token != "" {
 			t.Fatal("service token sent to a non-adapter resource")
 		}
+		service := onesService(station, adapter)
+		if testHandler.PoissonAccounts.BindToken(ctx, testUserID, service, "test-member", "old-secret", "stale") == nil {
+			t.Fatal("saved a grant for a stale account")
+		}
+		if err := testHandler.PoissonAccounts.BindToken(ctx, testUserID, service, "test-member", "fixture-secret", "member-grant"); err != nil {
+			t.Fatal(err)
+		}
+		if w, req := exchange(adapter, adapterAuth, 200); w.Code != 200 || req.Auth.PAT != "member-grant" || req.Auth.Token != "" || req.Auth.Secret != "" || req.Auth.Username != "" {
+			t.Fatal("expected an isolated personal grant")
+		}
+		for _, other := range []string{onesService(uuid.NewString(), adapter), onesService(station, uuid.NewString())} {
+			if token, err := testHandler.PoissonAccounts.Token(ctx, testUserID, other, "test-member"); err != nil || token != "" {
+				t.Fatal("grant escaped its station or resource")
+			}
+		}
+		if token, err := testHandler.PoissonAccounts.Token(ctx, uuid.NewString(), service, "test-member"); err != nil || token != "" {
+			t.Fatal("grant escaped its owner")
+		}
+		if err := testHandler.PoissonAccounts.DeleteToken(ctx, testUserID, service); err != nil {
+			t.Fatal(err)
+		}
+		if _, req := exchange(adapter, adapterAuth, 200); req.Auth.PAT != "" || req.Auth.Token != "station-token" {
+			t.Fatal("revocation affected the wrong grant")
+		}
 		if err := testHandler.PoissonAccounts.Set(ctx, testUserID, "test-member", "fixture-secret"); err != nil {
 			t.Fatal(err)
 		}

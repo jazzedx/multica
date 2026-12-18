@@ -775,6 +775,14 @@
     "rename_failed_toast": "공유 MCP 서버 이름을 변경하지 못했습니다",
     "remove_failed_toast": "공유 MCP 서버를 제거하지 못했습니다"
   },
+  "ones_access": {
+    "title": "개인 ONES MCP 토큰",
+    "hint": "본인 이메일의 토큰은 이 릴레이의 현재 연결에만 사용됩니다. 테스트 시 담당 업무 한 건을 읽습니다.",
+    "required": "보안 사이트에 로그인하고 도메인 계정을 연결하세요.",
+    "checked": "업무 목록과 상세 정보를 확인했습니다.",
+    "no_items": "연결되었습니다. 담당 업무가 없습니다.",
+    "failed": "ONES 인증 및 릴레이 연결을 확인하세요."
+  },
   "mcp_tools": {
     "count_other": "도구 {{count}}개",
     "loading": "도구 수 불러오는 중…",

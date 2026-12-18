@@ -25,6 +25,10 @@ class QueryError(Exception):
     """Only messages safe for the launcher's stderr belong here."""
 
 
+class CaptchaRequired(QueryError):
+    """This sign-in needs interactive verification."""
+
+
 def text(obj, key):
     value = obj.get(key) if isinstance(obj, dict) else None
     if not isinstance(value, str) or not value:
@@ -168,7 +172,9 @@ class Client:
                     self.csrf = reply.headers.get('X-CSRF-TOKEN')
                 raw = reply.read(RESPONSE_LIMIT + 1)
         except urllib.error.HTTPError as exc:
-            exc.close()
+            with exc:
+                if path == '/api/project/ldap/exchange_token' and exc.code == 401 and b'captcha' in exc.read(4096).lower():
+                    raise CaptchaRequired('ONES requires a CAPTCHA for this domain sign-in.') from None
             raise QueryError(f'ONES HTTP {exc.code} at {path}.') from None
         except (OSError, urllib.error.URLError):
             raise QueryError('ONES connection failed. Check the network and TLS certificate trust.') from None

@@ -141,6 +141,12 @@ func (h *Handler) probeWorkspaceMcpServer(ctx context.Context, r *http.Request, 
 			return "", err
 		}
 		request.Auth.Username, request.Auth.Secret = username, secret
+		if request.Adapter == "ones" {
+			ctx, err = h.personalMCPContext(ctx, uuidToString(server.RelayID), requestUserID(r), &request)
+			if err != nil {
+				return "", err
+			}
+		}
 	}
 	request.ContentLength = int64(len(mcpprobe.Request))
 	res, err := h.RelaySessions.Dispatch(ctx, uuidToString(server.WorkspaceID), uuidToString(server.RelayID), request, io.NopCloser(strings.NewReader(mcpprobe.Request)))

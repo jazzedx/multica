@@ -139,6 +139,10 @@ def adapter_tools(adapter, username=None, secret=None):
         pinned.add(STATUS[adapter])
     try:
         extra = upstream.tools(username, secret)
+    except ones_official.VerificationRequired as exc:
+        fallback = _degraded_upstream_list(adapter, basic)
+        fallback[-1]['description'] = str(exc)
+        return fallback
     except mcp_client.UpstreamError:
         return _degraded_upstream_list(adapter, basic)
     except Exception:
@@ -175,7 +179,10 @@ def _upstream_status(adapter, username, secret):
 
 def _proxy(adapter, reply, name, arguments, envelope):
     try:
-        upstream = UPSTREAM[adapter].call(name, arguments, envelope['username'], envelope['secret'])
+        if adapter == 'ones' and envelope.get('pat'):
+            upstream = ones_official.call(name, arguments, '', '', pat=envelope['pat'])
+        else:
+            upstream = UPSTREAM[adapter].call(name, arguments, envelope['username'], envelope['secret'])
     except mcp_client.UpstreamError as exc:
         return {**reply, 'result': {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}}
     if isinstance(upstream.get('result'), dict):
@@ -222,7 +229,15 @@ def _dispatch(envelope, account):
         result = {'protocolVersion': version if version in VERSIONS else VERSIONS[0],
                   'serverInfo': {'name': adapter, 'version': '1'}, 'capabilities': {'tools': {}}}
     elif method == 'tools/list':
-        # A personal access token cannot drive the upstream toolset, so only
+        if adapter == 'ones' and envelope.get('pat'):
+            try:
+                tools = _fit_tools_for_relay(set(), ones_official.tools('', '', pat=envelope['pat']))
+            except mcp_client.UpstreamError:
+                tools = None
+            if not tools:
+                return {**reply, 'error': {'code': -32603, 'message': 'Check your personal ONES authorization and connection.'}}
+            return {**reply, 'result': {'tools': tools}}
+        # Other personal access tokens cannot drive the upstream toolset, so only
         # the built-in tools are advertised.
         result = {'tools': basic_tools(adapter) if envelope.get('pat') else adapter_tools(adapter, envelope['username'], envelope['secret'])}
     elif method == 'tools/call':
@@ -230,6 +245,8 @@ def _dispatch(envelope, account):
         arguments = params.get('arguments', {})
         if type(name) is not str or not name:
             return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
+        if adapter == 'ones' and envelope.get('pat'):
+            return _proxy(adapter, reply, name, arguments, envelope)
         if adapter in STATUS and name == STATUS[adapter]:
             return {**reply, 'result': _upstream_status(adapter, envelope['username'], envelope['secret'])}
         if adapter in UPSTREAM and not _local(adapter, name):

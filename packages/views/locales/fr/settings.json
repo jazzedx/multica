@@ -781,6 +781,14 @@
     "rename_failed_toast": "Impossible de renommer le serveur MCP partagé",
     "remove_failed_toast": "Impossible de retirer le serveur MCP partagé"
   },
+  "ones_access": {
+    "title": "Jeton MCP personnel ONES",
+    "hint": "Utilisez le jeton de votre adresse pour cette connexion sur ce relais. Le test lit une tâche qui vous est attribuée.",
+    "required": "Connectez-vous au site sécurisé et associez votre compte de domaine.",
+    "checked": "Liste et détails vérifiés.",
+    "no_items": "Connexion établie. Aucune tâche attribuée.",
+    "failed": "Vérifiez votre autorisation ONES et le relais."
+  },
   "mcp_tools": {
     "count_one": "{{count}} outil",
     "count_other": "{{count}} outils",

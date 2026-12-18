@@ -106,7 +106,10 @@ func (h *Handler) listWorkspaceMcpTools(ctx context.Context, r *http.Request, se
 		}
 		request.Auth.Username, request.Auth.Secret = username, secret
 		if request.Adapter != "" {
-			ctx = h.withRelayToken(ctx, uuidToString(server.RelayID), requestUserID(r), &request)
+			ctx, err = h.personalMCPContext(ctx, uuidToString(server.RelayID), requestUserID(r), &request)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	request.ContentLength = int64(len(mcpToolsRequest))

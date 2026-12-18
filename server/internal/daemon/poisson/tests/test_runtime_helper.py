@@ -39,10 +39,18 @@ class RuntimeHelperTests(unittest.TestCase):
                 self.assertNotIn(other.encode(), response.stdout)
 
     def test_closed_schema_and_failed_authentication(self):
-        for updates in ({'arguments': {'username': 'bob'}}, {'url': 'https://fixture.invalid'},
-                        {'password': 'fixture-bob'}, {'name': 'unknown'}):
+        self.assert_private_failure(self.request('alice', url='https://fixture.invalid'))
+        # The private helper returns a safe tool error for valid envelopes.
+        for updates, message in (
+            ({'arguments': {'username': 'bob'}}, 'Invalid query arguments. Check the tool schema.'),
+            ({'password': 'fixture-bob'}, 'Service query failed. Check account access and service availability.'),
+            ({'name': 'unknown'}, 'Unknown query tool.'),
+        ):
             with self.subTest(updates=list(updates)):
-                self.assert_private_failure(self.request('alice', **updates))
+                response = self.request('alice', **updates)
+                self.assertEqual(response.returncode, 0)
+                self.assertEqual(response.stderr, b'')
+                self.assertEqual(json.loads(response.stdout), {'error': message})
 
     def test_token_file_on_loopback_blocks_only_sync_before_reading_secret(self):
         with patch.dict(os.environ, {'POISSON_SYNC_GITEA_TOKEN_FILE': 'nonexistent-test-token',

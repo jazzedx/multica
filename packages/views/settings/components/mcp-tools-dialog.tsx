@@ -1,7 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { api } from "@multica/core/api";
+import { useAuthStore } from "@multica/core/auth";
+import type { WorkspaceMcpServer } from "@multica/core/types";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Search } from "@multica/ui/icons";
 import {
   Dialog,
@@ -26,13 +29,13 @@ export function McpToolsDialog({
   onClose,
 }: {
   wsId: string;
-  server: { id: string; name: string } | null;
+  server: Pick<WorkspaceMcpServer, "id" | "name" | "adapter" | "personal_auth" | "relay_id"> | null;
   onClose: () => void;
 }) {
   const { t } = useT("settings");
   return (
     <Dialog open={server !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="max-h-[92%] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
             {t(($) => $.mcp_tools.dialog_title, { name: server?.name ?? "" })}
@@ -50,7 +53,7 @@ function McpToolsBody({
   server,
 }: {
   wsId: string;
-  server: { id: string; name: string };
+  server: Pick<WorkspaceMcpServer, "id" | "name" | "adapter" | "personal_auth" | "relay_id">;
 }) {
   const { t } = useT("settings");
   const [search, setSearch] = useState("");
@@ -68,6 +71,9 @@ function McpToolsBody({
 
   return (
     <div className="space-y-3">
+      {server.adapter === "ones" && server.personal_auth && server.relay_id ? (
+        <PersonalOnesAccess key={server.relay_id} wsId={wsId} serverId={server.id} relayId={server.relay_id} />
+      ) : null}
       {toolsQuery.isLoading ? (
         <div className="flex items-center justify-center py-10 text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
@@ -173,5 +179,72 @@ export function McpToolCountButton({
       ) : null}
       {label}
     </Button>
+  );
+}
+
+function PersonalOnesAccess({ wsId, serverId, relayId }: { wsId: string; serverId: string; relayId: string }) {
+  const { t } = useT("settings");
+  const user = useAuthStore((s) => s.user?.id);
+  const client = useQueryClient();
+  const key = ["workspaces", wsId, "ones-authorization", serverId, relayId, user] as const;
+  const status = useQuery({
+    queryKey: key,
+    queryFn: () => api.personalOnesAuthorization(wsId, serverId, relayId, "GET"),
+    enabled: !!user,
+    retry: false,
+  });
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [result, setResult] = useState<"checked" | "no_items" | "failed" | null>(null);
+
+  async function submit(method: "PUT" | "DELETE" | "POST", token?: string) {
+    if (busy) return;
+    setBusy(true);
+    setResult(null);
+    setConfirm(false);
+    try {
+      const ok = await api.personalOnesAuthorization(wsId, serverId, relayId, method, token);
+      if (method === "POST") {
+        setResult(ok ? "checked" : "no_items");
+      } else {
+        await client.invalidateQueries({ queryKey: key });
+        await client.invalidateQueries({ queryKey: workspaceMcpToolsOptions(wsId, serverId).queryKey });
+      }
+    } catch {
+      setResult("failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (status.isError) return <p role="alert" className="text-caption text-destructive">{t(($) => $.ones_access.required)}</p>;
+  if (status.isPending) return null;
+  return (
+    <form className="space-y-2 rounded-lg border border-surface-border p-3" onSubmit={(event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const token = String(new FormData(form).get("authorization") ?? "").trim();
+      form.reset();
+      if (token) void submit("PUT", token);
+    }}>
+      <label className="block space-y-1 text-body font-medium">
+        <span>{t(($) => $.ones_access.title)}{status.data ? " · " + t(($) => $.poisson.connected) : null}</span>
+        <Input type="password" name="authorization" autoComplete="off" required maxLength={4096} disabled={busy} />
+      </label>
+      <p className="text-caption text-muted-foreground">{t(($) => $.ones_access.hint)}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" disabled={busy}>{t(($) => $.poisson.save)}</Button>
+        {status.data ? (
+          <>
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void submit("POST")}>{t(($) => $.resources.test_connection)}</Button>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => confirm ? void submit("DELETE") : setConfirm(true)}>
+              {confirm ? t(($) => $.poisson.confirm) : t(($) => $.poisson.remove)}
+            </Button>
+            {confirm ? <Button type="button" size="sm" variant="ghost" onClick={() => setConfirm(false)}>{t(($) => $.poisson.cancel)}</Button> : null}
+          </>
+        ) : null}
+      </div>
+      {result ? <p className="text-caption" role="status">{t(($) => $.ones_access[result])}</p> : null}
+    </form>
   );
 }

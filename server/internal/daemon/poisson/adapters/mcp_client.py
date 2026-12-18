@@ -74,9 +74,12 @@ class HTTPSession:
         self.opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=_tls()), _NoRedirect())
 
+    def auth_headers(self):
+        return {'Authorization': 'Bearer ' + self.token}
+
     def _post(self, message):
         headers = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream',
-                   'Authorization': 'Bearer ' + self.token}
+                   **self.auth_headers()}
         if self.session:
             headers['Mcp-Session-Id'] = self.session
         if self.version:
@@ -117,7 +120,7 @@ class HTTPSession:
     def close(self):
         if not self.session:
             return
-        headers = {'Authorization': 'Bearer ' + self.token, 'Mcp-Session-Id': self.session}
+        headers = {**self.auth_headers(), 'Mcp-Session-Id': self.session}
         try:
             self.opener.open(urllib.request.Request(self.url, headers=headers, method='DELETE'), timeout=5).close()
         except Exception:

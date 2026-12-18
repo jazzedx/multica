@@ -238,7 +238,11 @@ func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if selected.PersonalAuth {
-		ctx = h.withRelayToken(ctx, claims.Relay, run.User, &request)
+		ctx, err = h.personalMCPContext(ctx, claims.Relay, run.User, &request)
+		if err != nil {
+			writeError(w, 503, "personal authorization unavailable")
+			return
+		}
 	}
 	// Discovery is optional for a run. Keep actual calls single-shot and
 	// preserve authorization failures even when a station goes away.

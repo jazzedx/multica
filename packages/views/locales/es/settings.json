@@ -781,6 +781,14 @@
     "rename_failed_toast": "No se ha podido renombrar el servidor MCP compartido",
     "remove_failed_toast": "No se ha podido eliminar el servidor MCP compartido"
   },
+  "ones_access": {
+    "title": "Token MCP personal de ONES",
+    "hint": "Usa un token de tu correo solo para esta conexión y este relé. La prueba lee una tarea asignada a ti.",
+    "required": "Inicia sesión en el sitio seguro y vincula tu cuenta de dominio.",
+    "checked": "Lista y detalles verificados.",
+    "no_items": "Conexión correcta. No tienes tareas asignadas.",
+    "failed": "Revisa la autorización de ONES y la conexión del relé."
+  },
   "mcp_tools": {
     "count_one": "{{count}} herramienta",
     "count_other": "{{count}} herramientas",

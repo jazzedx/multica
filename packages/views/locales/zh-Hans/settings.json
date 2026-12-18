@@ -775,6 +775,14 @@
     "rename_failed_toast": "无法重命名共享 MCP 服务器",
     "remove_failed_toast": "无法移除共享 MCP 服务器"
   },
+  "ones_access": {
+    "title": "个人 ONES MCP 令牌",
+    "hint": "请使用本人邮箱对应的令牌，仅限当前中转站的此连接使用。测试时会读取一条由你负责的工作项。",
+    "required": "请先在安全网页上登录并绑定域账号。",
+    "checked": "已核对工作项列表和详情。",
+    "no_items": "连接正常，暂无由你负责的工作项可供核对。",
+    "failed": "请检查 ONES 个人授权和中转站连接。"
+  },
   "mcp_tools": {
     "count_other": "{{count}} 个工具",
     "loading": "加载工具数...",

@@ -56,3 +56,31 @@ it("fails closed for malformed status and never forwards secret bodies to reques
   expect(fetch.mock.calls[1]?.[1]).toMatchObject({ redirect: "error", credentials: "include", cache: "no-store", headers: { "X-CSRF-Token": "synthetic" } });
   expect(observer.onStart).not.toHaveBeenCalled();
 });
+
+it("sends personal ONES authorization only to the selected relay in a verified browser", async () => {
+  page("https:");
+  const client = new ApiClient("https://api.example.test");
+  const fetch = vi.fn().mockResolvedValueOnce(new Response(null, {status:204}))
+    .mockResolvedValueOnce(Response.json({ detail_verified: true }))
+    .mockResolvedValueOnce(Response.json({ configured: "invalid" }));
+  vi.stubGlobal("fetch", fetch);
+  const observer = { onStart: vi.fn(), onEnd: vi.fn() };
+  setApiRequestObserver(observer);
+  const bind = () => client.personalOnesAuthorization("ws", "server", "station", "PUT", "fixture");
+  client.setToken("synthetic");
+  await expect(bind()).rejects.toThrow();
+  client.setToken(null);
+  await expect(bind()).rejects.toThrow();
+  expect(fetch).not.toHaveBeenCalled();
+  document.cookie = "multica_csrf=synthetic";
+  try {
+    await expect(bind()).resolves.toBe(true);
+    await expect(client.personalOnesAuthorization("ws", "server", "station", "POST")).resolves.toBe(true);
+    await expect(client.personalOnesAuthorization("ws", "server", "station", "GET")).rejects.toThrow();
+  } finally {
+    document.cookie = "multica_csrf=; Max-Age=0";
+  }
+  expect(String(fetch.mock.calls[0][0])).toBe("https://api.example.test/api/workspaces/ws/mcp-servers/server/ones-authorization?relay_id=station");
+  expect(fetch.mock.calls[0][1]).toMatchObject({ method: "PUT", redirect: "error", cache: "no-store", body: JSON.stringify({token:"fixture"}) });
+  expect(observer.onStart).not.toHaveBeenCalled();
+});

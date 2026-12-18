@@ -2037,6 +2037,25 @@ export class ApiClient {
     return parsed.configured;
   }
 
+  async personalOnesAuthorization(
+    wsId: string,
+    serverId: string,
+    relayId: string,
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    token?: string,
+  ): Promise<boolean> {
+    const path = `/api/workspaces/${encodeURIComponent(wsId)}/mcp-servers/${encodeURIComponent(serverId)}/ones-authorization?relay_id=${encodeURIComponent(relayId)}`;
+    const response = await this.personalSecretRequest(method, path, method === "PUT" ? { token } : undefined);
+    if (method === "PUT" || method === "DELETE") return method === "PUT";
+    const raw: unknown = await response.json();
+    const schema = z.object({ configured: z.boolean().optional(), detail_verified: z.boolean().optional() });
+    const status = parseWithFallback<z.infer<typeof schema> | null>(raw, schema, null,
+      { endpoint: "personal ONES authorization", sensitive: true });
+    const flag = method === "GET" ? status?.configured : status?.detail_verified;
+    if (flag === undefined) throw new Error("Personal ONES authorization unavailable");
+    return flag;
+  }
+
   async savePoissonAccount(username: string, password: string): Promise<void> {
     await this.poissonRequest("PUT", { username, password });
   }

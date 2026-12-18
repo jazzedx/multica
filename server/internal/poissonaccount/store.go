@@ -154,6 +154,20 @@ func (s *Store) Token(ctx context.Context, userID, service, username string) (st
 // SetToken caches a token issued for username, unless the account has
 // changed since the call that issued it started.
 func (s *Store) SetToken(ctx context.Context, userID, service, username, token string) error {
+	return s.BindToken(ctx, userID, service, username, "", token)
+}
+
+func (s *Store) DeleteToken(ctx context.Context, userID, service string) error {
+	if s == nil {
+		return ErrUnavailable
+	}
+	_, err := s.db.Exec(ctx, "DELETE FROM user_poisson_service_token WHERE user_id=$1 AND service=$2", userID, service)
+	return err
+}
+
+// BindToken also checks that the domain credentials haven't changed during
+// the upstream identity check when the caller supplies the original password.
+func (s *Store) BindToken(ctx context.Context, userID, service, username, password, token string) error {
 	if s == nil {
 		return ErrUnavailable
 	}
@@ -177,7 +191,7 @@ func (s *Store) SetToken(ctx context.Context, userID, service, username, token s
 	if tx.QueryRow(ctx, `SELECT sealed_account FROM user_poisson_account WHERE user_id = $1 FOR UPDATE`, userID).Scan(&account) != nil {
 		return ErrUnavailable
 	}
-	if current, _, err := s.open(userID, account); err != nil || current != username {
+	if current, existing, err := s.open(userID, account); err != nil || current != username || password != "" && existing != password {
 		return ErrUnavailable
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO user_poisson_service_token (user_id, service, sealed_token) VALUES ($1, $2, $3)

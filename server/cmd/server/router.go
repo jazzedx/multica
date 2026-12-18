@@ -2213,6 +2213,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/mcp-servers", h.ListWorkspaceMcpServers)
 					// A live tool probe can use the caller's personal account.
 					r.With(handler.RequireHumanActor).Get("/mcp-servers/{serverId}/tools", h.ListWorkspaceMcpTools)
+					r.With(handler.RequireHumanActor).Get("/mcp-servers/{serverId}/ones-authorization", h.PersonalOnesAuthorization)
+					r.With(handler.RequireHumanActor).Put("/mcp-servers/{serverId}/ones-authorization", h.PersonalOnesAuthorization)
+					r.With(handler.RequireHumanActor).Post("/mcp-servers/{serverId}/ones-authorization", h.PersonalOnesAuthorization)
+					r.With(handler.RequireHumanActor).Delete("/mcp-servers/{serverId}/ones-authorization", h.PersonalOnesAuthorization)
 					r.Get("/servers", h.ListWorkspaceServers)
 					r.Get("/servers/{serverId}", h.GetWorkspaceServer)
 					r.Get("/servers/{serverId}/sample", h.SampleWorkspaceServer)
