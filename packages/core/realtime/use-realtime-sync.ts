@@ -1558,9 +1558,8 @@ export function useRealtimeSync(
         if (wsId) refreshIssueQueries(qc, wsId);
       }
       if (!issue?.id) return;
-      if (payload.status_changed || payload.project_changed || payload.assignee_changed) {
-        debouncedRefresh("feedback", refreshFeedback);
-      }
+      // Feedback that follows this issue is refreshed by the feedback:changed
+      // event the server sends when the change touched a linked issue.
       const subtreeFilter = {
         queryKey: issueKeys.tasksAll(),
         predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[3] === "subtree",
@@ -1633,7 +1632,6 @@ export function useRealtimeSync(
       qc.invalidateQueries({ queryKey: issueKeys.tasksAll(), predicate: (q) => q.queryKey[3] === "subtree" });
       const wsId = getCurrentWsId();
       if (wsId) {
-        debouncedRefresh("feedback", refreshFeedback);
         onIssueDeleted(qc, wsId, issue_id);
         refreshIssueQueries(qc, wsId);
         void onInboxIssueDeleted(qc, wsId, issue_id);

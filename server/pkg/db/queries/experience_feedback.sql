@@ -368,3 +368,19 @@ WHERE id = ANY(sqlc.arg(user_ids)::uuid[])
 UNION ALL
 SELECT 'agent'::text AS actor_type, id, name FROM agent
 WHERE workspace_id = sqlc.arg(workspace_id) AND id = ANY(sqlc.arg(agent_ids)::uuid[]);
+
+-- name: ListFeedbackSourcesLinkedToIssue :many
+-- Source workspaces of the feedback linked to an issue, primary or additional.
+-- An empty result means an issue change cannot have touched any feedback.
+SELECT DISTINCT source_workspace_id
+FROM experience_feedback
+WHERE workspace_id = sqlc.arg(workspace_id)
+  AND (linked_issue_id = sqlc.arg(issue_id)::uuid
+       OR additional_issue_ids @> ARRAY[sqlc.arg(issue_id)::uuid]);
+
+-- name: ListFeedbackSourceWorkspaceIDs :many
+-- Every workspace that submitted feedback stored in this one; empty when the
+-- workspace stores no feedback.
+SELECT DISTINCT source_workspace_id
+FROM experience_feedback
+WHERE workspace_id = $1;

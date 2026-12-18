@@ -1027,6 +1027,69 @@ func (q *Queries) ListFeedbackLinkedIssues(ctx context.Context, arg ListFeedback
 	return items, nil
 }
 
+const listFeedbackSourceWorkspaceIDs = `-- name: ListFeedbackSourceWorkspaceIDs :many
+SELECT DISTINCT source_workspace_id
+FROM experience_feedback
+WHERE workspace_id = $1
+`
+
+// Every workspace that submitted feedback stored in this one; empty when the
+// workspace stores no feedback.
+func (q *Queries) ListFeedbackSourceWorkspaceIDs(ctx context.Context, workspaceID pgtype.UUID) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listFeedbackSourceWorkspaceIDs, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var source_workspace_id pgtype.UUID
+		if err := rows.Scan(&source_workspace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, source_workspace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFeedbackSourcesLinkedToIssue = `-- name: ListFeedbackSourcesLinkedToIssue :many
+SELECT DISTINCT source_workspace_id
+FROM experience_feedback
+WHERE workspace_id = $1
+  AND (linked_issue_id = $2::uuid
+       OR additional_issue_ids @> ARRAY[$2::uuid])
+`
+
+type ListFeedbackSourcesLinkedToIssueParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	IssueID     pgtype.UUID `json:"issue_id"`
+}
+
+// Source workspaces of the feedback linked to an issue, primary or additional.
+// An empty result means an issue change cannot have touched any feedback.
+func (q *Queries) ListFeedbackSourcesLinkedToIssue(ctx context.Context, arg ListFeedbackSourcesLinkedToIssueParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listFeedbackSourcesLinkedToIssue, arg.WorkspaceID, arg.IssueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var source_workspace_id pgtype.UUID
+		if err := rows.Scan(&source_workspace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, source_workspace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFeedbackTitles = `-- name: ListFeedbackTitles :many
 SELECT type_key, number, title, scene_key, status
 FROM experience_feedback
