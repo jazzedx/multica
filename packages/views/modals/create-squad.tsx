@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, UserPlus, X } from "@multica/ui/icons";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
+import { canAssignAgentToIssue } from "@multica/core/permissions/rules";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import {
@@ -75,31 +76,38 @@ export function CreateSquadModal({
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
   const { data: wsMembers = [] } = useQuery(memberListOptions(wsId));
 
+  const role = wsMembers.find((m) => m.user_id === currentUserId)?.role ?? null;
   const activeAgents = useMemo(
-    () => agents.filter((a: Agent) => !a.archived_at && a.runtime_id),
-    [agents],
+    () => agents.filter((agent) =>
+      !agent.archived_at && agent.runtime_id && role !== null &&
+      canAssignAgentToIssue(agent, { userId: currentUserId, role }).allowed,
+    ),
+    [agents, currentUserId, role],
   );
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [leaderId, setLeaderId] = useState("");
-  const [selectedMembers, setSelectedMembers] = useState<SelectedMember[]>([]);
+  const [picks, setPicks] = useState<SelectedMember[]>([]);
+  const selectedMembers = picks.filter((m) =>
+    m.type === "member" || activeAgents.some((a) => a.id === m.id),
+  );
   const [creating, setCreating] = useState(false);
 
-  // Promoting an agent to leader must actually drop it from selectedMembers,
+  // Promoting an agent to leader must actually drop it from the selection,
   // not merely hide it. Otherwise switching leader away later resurrects the
   // hidden pick and silently submits it as a member.
   const handleLeaderChange = (id: string) => {
     setLeaderId(id);
     if (id) {
-      setSelectedMembers((prev) =>
+      setPicks((prev) =>
         prev.filter((m) => !(m.type === "agent" && m.id === id)),
       );
     }
   };
 
-  const canSubmit = !!name.trim() && !!leaderId && !creating;
+  const canSubmit = !!name.trim() && activeAgents.some((a) => a.id === leaderId) && !creating;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -229,7 +237,7 @@ export function CreateSquadModal({
               currentUserId={currentUserId}
               leaderId={leaderId}
               value={selectedMembers}
-              onChange={setSelectedMembers}
+              onChange={setPicks}
             />
           </div>
         </div>

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
+import { canAssignAgentToIssue } from "@multica/core/permissions/rules";
 import { useCurrentWorkspace, useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useModalStore } from "@multica/core/modals";
@@ -299,7 +300,12 @@ export function SquadDetailPage() {
     );
   }
 
-  const availableAgents = agents.filter((a: Agent) => !a.archived_at && !members.some((m) => m.member_type === "agent" && m.member_id === a.id));
+  const availableAgents = agents.filter((agent) =>
+    !agent.archived_at &&
+    myRole !== null &&
+    canAssignAgentToIssue(agent, { userId: currentUser?.id ?? null, role: myRole }).allowed &&
+    !members.some((m) => m.member_type === "agent" && m.member_id === agent.id),
+  );
   const availableMembers = humanMembers(wsMembers).filter((m) => !members.some((sm) => sm.member_type === "member" && sm.member_id === m.user_id));
   const isLeader = (m: SquadMember) => m.member_type === "agent" && squad.leader_id === m.member_id;
   const isArchived = (m: SquadMember) =>
@@ -1062,7 +1068,11 @@ function AddMemberDialog({
   onSubmit: (input: { type: "agent" | "member"; id: string; role?: string }) => Promise<void>;
 }) {
   const { t } = useT("squads");
-  const [target, setTarget] = useState<{ type: "agent" | "member"; id: string; name: string } | null>(null);
+  const [selection, setSelection] = useState<{ type: "agent" | "member"; id: string; name: string } | null>(null);
+  // A permissions refresh can remove the selection while the dialog is open.
+  const target = selection?.type === "agent" && !availableAgents.some((a) => a.id === selection.id)
+    ? null
+    : selection;
   const [role, setRole] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerFilter, setPickerFilter] = useState("");
@@ -1134,7 +1144,7 @@ function AddMemberDialog({
                           key={m.user_id}
                           selected={target?.type === "member" && target.id === m.user_id}
                           onClick={() => {
-                            setTarget({ type: "member", id: m.user_id, name: m.name });
+                            setSelection({ type: "member", id: m.user_id, name: m.name });
                             setPickerOpen(false);
                             setPickerFilter("");
                           }}
@@ -1152,7 +1162,7 @@ function AddMemberDialog({
                           key={a.id}
                           selected={target?.type === "agent" && target.id === a.id}
                           onClick={() => {
-                            setTarget({ type: "agent", id: a.id, name: a.name });
+                            setSelection({ type: "agent", id: a.id, name: a.name });
                             setPickerOpen(false);
                             setPickerFilter("");
                           }}

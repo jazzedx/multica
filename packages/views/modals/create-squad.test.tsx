@@ -264,14 +264,28 @@ function renderModal() {
 
 const myAgent = makeAgent({ id: "agent-mine-1", name: "MineAgentOne", owner_id: ME });
 const myAgent2 = makeAgent({ id: "agent-mine-2", name: "MineAgentTwo", owner_id: ME });
-const otherAgent = makeAgent({ id: "agent-other-1", name: "OtherAgentOne", owner_id: OTHER });
+const otherAgent = makeAgent({
+  id: "agent-other-1", name: "OtherAgentOne", owner_id: OTHER,
+  permission_mode: "public_to", invocation_targets: [{ target_type: "workspace", target_id: null }],
+});
 const wsMember = makeMember(OTHER, "Workspace Pal");
 
 describe("CreateSquadModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.agents = [otherAgent, myAgent, myAgent2];
-    mocks.members = [wsMember];
+    mocks.members = [makeMember(ME, "Myself"), wsMember];
+  });
+
+  it("omits shared definitions and private agents from both squad pickers", () => {
+    mocks.agents.push(
+      { ...otherAgent, id: "source", name: "Shared definition", share_definition: true },
+      { ...otherAgent, id: "private", name: "Private agent", permission_mode: "private" },
+    );
+    renderModal();
+    expect(screen.queryByText("Shared definition")).toBeNull();
+    expect(screen.queryByText("Private agent")).toBeNull();
+    expect(screen.getAllByText("OtherAgentOne")).toHaveLength(2);
   });
 
   it("supports the non-native members trigger without button warnings", () => {

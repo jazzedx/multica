@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
     updateSquad: vi.fn(),
     deleteSquad: vi.fn(),
     removeSquadMember: vi.fn(),
+    addSquadMember: vi.fn(),
   },
 }));
 
@@ -201,12 +202,13 @@ function renderPage(search = "") {
     hash: "",
     getShareableUrl: (path) => `https://multica.test${path}`,
   };
-  renderWithI18n(
+  const page = () => (
     <NavigationProvider value={adapter}>
       <SquadDetailPage />
-    </NavigationProvider>,
+    </NavigationProvider>
   );
-  return adapter;
+  const { rerender } = renderWithI18n(page());
+  return { ...adapter, refresh: () => rerender(page()) };
 }
 
 function section(name: string) {
@@ -221,6 +223,7 @@ beforeEach(() => {
   mocks.copyText.mockReset().mockResolvedValue(true);
   mocks.api.updateSquad.mockReset().mockResolvedValue(SQUAD);
   mocks.api.deleteSquad.mockReset().mockResolvedValue(undefined);
+  mocks.api.addSquadMember.mockReset().mockResolvedValue(undefined);
   mocks.api.removeSquadMember.mockReset().mockResolvedValue(undefined);
 });
 
@@ -300,6 +303,58 @@ describe("SquadDetailPage", () => {
 
     const recent = section("Recent work");
     expect(within(recent).getByRole("link", { name: /Fix login/ })).toHaveAttribute("href", "/acme/issues/ARIE-2");
+  });
+
+  it.each(["member", "admin"])("only offers agents the %s can run when adding a member", async (role) => {
+    const user = userEvent.setup();
+    const shared = {
+      owner_id: "viewer",
+      permission_mode: "public_to",
+      invocation_targets: [{ target_type: "workspace" }],
+    };
+    seed(SQUAD, {
+      agents: { data: [
+        { ...shared, id: "team", name: "Workspace helper" },
+        { ...shared, id: "source", name: "Definition only", share_definition: true },
+        { ...shared, id: "mine", name: "My personal copy", owner_id: "creator", definition_source_id: "source", permission_mode: "private" },
+        { ...shared, id: "revoked", name: "Revoked copy", owner_id: "creator", definition_unavailable: true },
+        { ...shared, id: "invited", name: "Explicit grant", invocation_targets: [{ target_type: "member", target_id: "creator" }] },
+        { ...shared, id: "restricted", name: "Restricted", invocation_targets: [{ target_type: "member", target_id: "viewer" }] },
+        { ...shared, id: "private", name: "Someone else's agent", permission_mode: "private" },
+        { ...shared, id: "archived", name: "Retired", archived_at: SQUAD.created_at },
+        { ...shared, id: "agent-2", name: "Already added" },
+      ] },
+      members: { data: [{ user_id: "creator", name: "Creator", role }, { user_id: "viewer", name: "Viewer", role: "member" }] },
+    });
+    renderPage();
+    await user.click(within(section("Members")).getByRole("button", { name: "Add member" }));
+    await user.click(await screen.findByText("Select a member or agent"));
+    const search = await screen.findByPlaceholderText("Search members or agents...");
+    const picker = within(search.closest<HTMLElement>('[data-slot="popover-content"]')!);
+    for (const name of ["Workspace helper", "My personal copy", "Explicit grant", "Viewer"]) {
+      expect(picker.getByText(name)).toBeInTheDocument();
+    }
+    for (const name of ["Definition only", "Revoked copy", "Restricted", "Someone else's agent", "Retired", "Already added"]) {
+      expect(picker.queryByText(name)).toBeNull();
+    }
+    await user.click(picker.getByText("My personal copy"));
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(mocks.api.addSquadMember).toHaveBeenCalledWith("sq-1", { member_type: "agent", member_id: "mine", role: undefined });
+  });
+
+  it("discards a selected agent when its run permission is revoked", async () => {
+    const user = userEvent.setup();
+    const agent = { id: "helper", name: "Helper", owner_id: "viewer", permission_mode: "public_to", invocation_targets: [{ target_type: "workspace" }] };
+    seed(SQUAD, { agents: { data: [agent] } });
+    const { refresh } = renderPage();
+    await user.click(within(section("Members")).getByRole("button", { name: "Add member" }));
+    await user.click(await screen.findByText("Select a member or agent"));
+    await user.click(await screen.findByText("Helper"));
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    mocks.queries.agents = { data: [{ ...agent, share_definition: true }] };
+    refresh();
+    expect(screen.queryByText("Helper")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
   });
 
   it("keeps per-member actions in the row menu", async () => {
