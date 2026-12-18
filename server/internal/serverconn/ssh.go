@@ -255,6 +255,14 @@ func shellOp(t Target, o Operation, run func(string) ([]byte, error)) (any, erro
 		}
 		return map[string]string{"status": "connected"}, nil
 	case "sample":
+		// A host last sampled through PowerShell skips the POSIX script,
+		// which can only fail there, and falls back to it if that changed.
+		windows := o.Platform == "windows"
+		if windows {
+			if ws, ok := windowsSample(t, run); ok {
+				return ws, nil
+			}
+		}
 		b, e := run(sampleCommand)
 		if e != nil && !errors.Is(e, errCommandExit) {
 			return nil, e
@@ -263,10 +271,14 @@ func shellOp(t Target, o Operation, run func(string) ([]byte, error)) (any, erro
 		// parse below reports which system data it could not read.
 		s := parseSample(t, string(b))
 		if s.Status == "unavailable" {
-			if ws, ok := windowsSample(t, run); ok {
-				return ws, nil
+			if !windows {
+				if ws, ok := windowsSample(t, run); ok {
+					return ws, nil
+				}
 			}
+			return s, nil
 		}
+		s.Platform = "posix"
 		return s, nil
 	case "list":
 		if o.Path != "/" {

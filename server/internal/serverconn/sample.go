@@ -74,6 +74,9 @@ type Sample struct {
 	ContainersAvailable bool         `json:"containers_available"`
 	ServicesAvailable   bool         `json:"services_available"`
 	PortsAvailable      bool         `json:"ports_available"`
+	// Platform records which probe produced the sample ("posix" or
+	// "windows") so the next sample of the host can run it first.
+	Platform string `json:"platform,omitempty"`
 }
 
 func EmptySample(t Target) Sample {

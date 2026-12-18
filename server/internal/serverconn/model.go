@@ -126,6 +126,10 @@ type Operation struct {
 	Path      string `json:"path,omitempty"`
 	Command   string `json:"command,omitempty"`
 	Timeout   int    `json:"timeout_seconds,omitempty"`
+	// Platform is the host platform an earlier sample detected ("posix" or
+	// "windows"). It only orders the sample probes, so it is never read
+	// from a request body.
+	Platform string `json:"-"`
 }
 
 func (o Operation) validExec() error {

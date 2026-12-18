@@ -337,3 +337,47 @@ func startTestSSHServer(t *testing.T, cfg *ssh.ServerConfig) net.Listener {
 	}()
 	return ln
 }
+
+// A host whose last sample came through PowerShell is asked through
+// PowerShell first, without the POSIX script that can only fail there, and a
+// host that stopped answering PowerShell still falls back to POSIX.
+func TestSampleOrdersProbesByRecordedPlatform(t *testing.T) {
+	sample := func(platform string, outputs map[string]string) (Sample, []string) {
+		t.Helper()
+		var sent []string
+		v, err := shellOp(Target{Protocol: "ssh"}, Operation{Operation: "sample", Platform: platform}, func(cmd string) ([]byte, error) {
+			sent = append(sent, cmd)
+			out, ok := outputs[cmd]
+			if !ok {
+				return nil, errCommandExit
+			}
+			return []byte(out), nil
+		})
+		if err != nil {
+			t.Fatalf("sample: %v", err)
+		}
+		return v.(Sample), sent
+	}
+	windows := map[string]string{windowsSampleCommand(): windowsFixtureSample}
+	posix := map[string]string{sampleCommand: fixtureSample}
+
+	s, sent := sample("", windows)
+	if s.Platform != "windows" || len(sent) != 2 || sent[0] != sampleCommand {
+		t.Fatalf("first windows sample = %q after %d commands", s.Platform, len(sent))
+	}
+	s, sent = sample("windows", windows)
+	if s.Platform != "windows" || len(sent) != 1 || sent[0] != windowsSampleCommand() {
+		t.Fatalf("recorded windows sample = %q after %d commands", s.Platform, len(sent))
+	}
+	s, sent = sample("windows", posix)
+	if s.Platform != "posix" || s.Status != "available" || len(sent) != 2 || sent[1] != sampleCommand {
+		t.Fatalf("windows hint on a posix host = %q/%q after %d commands", s.Platform, s.Status, len(sent))
+	}
+	s, sent = sample("", posix)
+	if s.Platform != "posix" || len(sent) != 1 {
+		t.Fatalf("posix sample = %q after %d commands", s.Platform, len(sent))
+	}
+	if s, sent = sample("windows", nil); s.Status != "unavailable" || len(sent) != 2 {
+		t.Fatalf("unreadable host = %q after %d commands", s.Status, len(sent))
+	}
+}

@@ -211,5 +211,6 @@ func windowsSample(t Target, run func(string) ([]byte, error)) (Sample, bool) {
 	if s.Status == "unavailable" {
 		return Sample{}, false
 	}
+	s.Platform = "windows"
 	return s, true
 }

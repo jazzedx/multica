@@ -514,7 +514,11 @@ func (h *Handler) collectServerSample(ctx context.Context, s savedServer) (serve
 	if monitor, secret, e := h.samplingConnection(s); e != nil {
 		result.Reason = "credential_key_unavailable"
 	} else {
-		v, e := h.runServer(ctx, monitor, secret, serverconn.Operation{Operation: "sample"})
+		op := serverconn.Operation{Operation: "sample"}
+		if s.sample != nil {
+			op.Platform = s.sample.Platform
+		}
+		v, e := h.runServer(ctx, monitor, secret, op)
 		if e == nil {
 			result = v.(serverconn.Sample)
 			h.fillRelayContainers(ctx, monitor, secret, &result)
