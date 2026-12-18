@@ -1,0 +1,1113 @@
+"use client";
+
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@multica/core/api";
+import { docDetailOptions, useCreateDoc, useUpdateDoc } from "@multica/core/docs";
+import type { Project } from "@multica/core/types";
+import { AlertCircle, FileText, LoaderCircle } from "@multica/ui/icons";
+import { Badge } from "@multica/ui/components/ui/badge";
+import { Button } from "@multica/ui/components/ui/button";
+import { Textarea } from "@multica/ui/components/ui/textarea";
+import { cn } from "@multica/ui/lib/utils";
+import type { WorkbenchRequirement } from "../workbench-model";
+import { askWorkshopAssistant } from "./api";
+import { DOCS_COPY } from "./copy";
+import type { DocsCatalog } from "./model";
+import { StageDocEditor, inputClass } from "./stage-doc-editor";
+import {
+  WORKSHOP_LENGTHS,
+  WORKSHOP_SCOPES,
+  WORKSHOP_TEMPLATES,
+  assembleWorkshopContext,
+  buildLocalWorkshopBody,
+  buildLocalWorkshopOutline,
+  buildWorkshopAssistantMessage,
+  buildWorkshopDocContent,
+  checkWorkshopDocument,
+  defaultWorkshopParams,
+  inferWorkshopTemplate,
+  parseWorkshopDocMeta,
+  replaceWorkshopDocBody,
+  setWorkshopDocStatus,
+  validateWorkshopParams,
+  workshopDiffLines,
+  workshopDocTitle,
+  workshopDocsFromCatalog,
+  workshopTemplate,
+  type WorkshopContext,
+  type WorkshopDiffLine,
+  type WorkshopDocStatus,
+  type WorkshopLength,
+  type WorkshopParams,
+  type WorkshopScope,
+  type WorkshopSource,
+  type WorkshopTemplateKey,
+} from "./workshop-model";
+
+export interface WorkshopZoneProps {
+  wsId: string;
+  project: Project;
+  catalog: DocsCatalog;
+  requirements: readonly WorkbenchRequirement[];
+  onRefreshCatalog: () => void;
+  onChanged: () => void;
+  onOpenStageDoc: (docId: string) => void;
+}
+
+type WorkshopStep = "params" | "outline" | "body" | "review";
+
+function errorText(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : String(error);
+}
+
+function focusRing() {
+  return "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+}
+
+function Field({
+  id,
+  label,
+  hint,
+  children,
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid gap-1">
+      <label htmlFor={id} className="text-label font-medium text-foreground">
+        {label}
+      </label>
+      {children}
+      {hint ? <p className="text-caption text-muted-foreground">{hint}</p> : null}
+    </div>
+  );
+}
+
+function ErrorLine({ children }: { children: ReactNode }) {
+  return (
+    <p role="alert" className="flex items-start gap-1.5 text-caption text-destructive">
+      <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 break-words">{children}</span>
+    </p>
+  );
+}
+
+function sourceKindLabel(kind: WorkshopSource["kind"]): string {
+  switch (kind) {
+    case "knowledge":
+      return DOCS_COPY.workshop.sourceKindKnowledge;
+    case "open_question":
+      return DOCS_COPY.workshop.sourceKindOq;
+    case "requirement":
+      return DOCS_COPY.workshop.sourceKindRequirement;
+    case "stage_doc":
+      return DOCS_COPY.workshop.sourceKindStageDoc;
+    default:
+      return DOCS_COPY.workshop.sourceKindMaterial;
+  }
+}
+
+function SourceGroup({ label, sources }: { label: string; sources: readonly WorkshopSource[] }) {
+  if (sources.length === 0) return null;
+  return (
+    <div className="grid gap-1">
+      <h4 className="text-caption font-medium text-muted-foreground">{label}</h4>
+      <ul className="grid gap-1">
+        {sources.map((source) => (
+          <li
+            key={`${source.kind}-${source.id}`}
+            data-workshop-source={source.id}
+            data-pending={source.confirmed ? undefined : "true"}
+            className={cn(
+              "flex min-w-0 flex-wrap items-center gap-1.5 rounded-md border px-2 py-1 text-caption",
+              source.confirmed ? "bg-background" : "border-primary/30 bg-primary/5",
+            )}
+          >
+            <span className="font-mono text-muted-foreground">{source.ref}</span>
+            <span className="min-w-0 flex-1 break-words text-label">{source.title}</span>
+            <Badge variant={source.confirmed ? "outline" : "secondary"}>
+              {source.confirmed ? DOCS_COPY.workshop.sourceConfirmed : DOCS_COPY.workshop.sourcePending}
+            </Badge>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ContextSources({ context }: { context: WorkshopContext }) {
+  const total =
+    context.knowledge.length +
+    context.openQuestions.length +
+    context.requirements.length +
+    context.stageDocs.length +
+    context.materials.length;
+  return (
+    <section aria-label={DOCS_COPY.workshop.sourcesTitle} className="grid gap-2 rounded-xl border bg-muted/20 p-3">
+      <h3 className="text-label font-semibold">{DOCS_COPY.workshop.sourcesTitle}</h3>
+      {total === 0 ? (
+        <p className="text-caption text-muted-foreground">{DOCS_COPY.workshop.sourcesEmpty}</p>
+      ) : (
+        <>
+          <SourceGroup label={sourceKindLabel("knowledge")} sources={context.knowledge} />
+          <SourceGroup label={sourceKindLabel("open_question")} sources={context.openQuestions} />
+          <SourceGroup label={sourceKindLabel("requirement")} sources={context.requirements} />
+          <SourceGroup label={sourceKindLabel("stage_doc")} sources={context.stageDocs} />
+          <SourceGroup label={sourceKindLabel("material")} sources={context.materials} />
+        </>
+      )}
+      {context.gaps.length > 0 ? (
+        <div className="grid gap-1 rounded-lg border border-primary/30 bg-primary/5 p-2">
+          <h4 className="text-caption font-medium">{DOCS_COPY.workshop.sourceGapsTitle}</h4>
+          <ul className="grid gap-0.5">
+            {context.gaps.map((gap) => (
+              <li key={gap} data-workshop-gap={gap} className="break-words text-caption text-muted-foreground">
+                {gap}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+export function WorkshopZone({
+  wsId,
+  project,
+  catalog,
+  requirements,
+  onRefreshCatalog,
+  onChanged,
+  onOpenStageDoc,
+}: WorkshopZoneProps) {
+  const createDoc = useCreateDoc();
+  const projectName = catalog.projectName || project.title;
+  const [templateKey, setTemplateKey] = useState<WorkshopTemplateKey>("progress_report");
+  const [params, setParams] = useState<WorkshopParams>(() =>
+    defaultWorkshopParams("progress_report"),
+  );
+  const [step, setStep] = useState<WorkshopStep>("params");
+  const [outline, setOutline] = useState("");
+  const [body, setBody] = useState("");
+  const [title, setTitle] = useState(() =>
+    workshopDocTitle(workshopTemplate("progress_report"), project.title),
+  );
+  const [busy, setBusy] = useState<"outline" | "body" | null>(null);
+  const [assistantNotice, setAssistantNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+
+  const template = workshopTemplate(templateKey);
+  const context = useMemo(
+    () =>
+      assembleWorkshopContext({
+        projectName,
+        catalog,
+        requirements,
+        templateKey,
+        params,
+      }),
+    [projectName, catalog, requirements, templateKey, params],
+  );
+  const existingDocs = useMemo(() => workshopDocsFromCatalog(catalog), [catalog]);
+
+  const selectTemplate = (key: WorkshopTemplateKey) => {
+    setTemplateKey(key);
+    setParams((current) =>
+      defaultWorkshopParams(key, {
+        relatedRequirements: current.relatedRequirements,
+        instruction: current.instruction,
+      }),
+    );
+    setTitle(workshopDocTitle(workshopTemplate(key), projectName));
+    setStep("params");
+    setSelectedDocId(null);
+    setOutline("");
+    setBody("");
+    setAssistantNotice(null);
+    setNotice(null);
+    setError(null);
+  };
+
+  const changeInstruction = (value: string) => {
+    const inferred = inferWorkshopTemplate(value);
+    const nextKey = inferred ?? templateKey;
+    if (nextKey !== templateKey) {
+      setTemplateKey(nextKey);
+      setParams((current) =>
+        defaultWorkshopParams(nextKey, {
+          relatedRequirements: current.relatedRequirements,
+          instruction: value,
+        }),
+      );
+      setTitle(workshopDocTitle(workshopTemplate(nextKey), projectName));
+      setAssistantNotice(null);
+    } else {
+      setParams((current) => ({ ...current, instruction: value }));
+    }
+  };
+
+  const toggleRelated = (id: string) => {
+    setParams((current) => ({
+      ...current,
+      relatedRequirements: current.relatedRequirements.includes(id)
+        ? current.relatedRequirements.filter((entry) => entry !== id)
+        : [...current.relatedRequirements, id],
+    }));
+  };
+
+  const generateOutline = async (targetContext: WorkshopContext) => {
+    setError(null);
+    setAssistantNotice(null);
+    setBusy("outline");
+    try {
+      const reply = await askWorkshopAssistant({
+        projectId: project.id,
+        message: buildWorkshopAssistantMessage({ mode: "outline", context: targetContext }),
+      });
+      if (!reply.available) {
+        setAssistantNotice(
+          `${DOCS_COPY.workshop.assistantUnavailable(reply.reason)}；${DOCS_COPY.workshop.assistantManualHint}`,
+        );
+        setOutline(buildLocalWorkshopOutline(targetContext));
+        return;
+      }
+      setOutline(reply.reply);
+    } catch (sendError) {
+      setAssistantNotice(
+        `${DOCS_COPY.workshop.assistantFailed}${errorText(sendError)}；${DOCS_COPY.workshop.assistantManualHint}`,
+      );
+      setOutline(buildLocalWorkshopOutline(targetContext));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const generateBody = async () => {
+    setError(null);
+    setAssistantNotice(null);
+    setBusy("body");
+    try {
+      const reply = await askWorkshopAssistant({
+        projectId: project.id,
+        message: buildWorkshopAssistantMessage({ mode: "body", context, outline }),
+      });
+      if (!reply.available) {
+        setAssistantNotice(
+          `${DOCS_COPY.workshop.assistantUnavailable(reply.reason)}；${DOCS_COPY.workshop.assistantManualHint}`,
+        );
+        setBody(buildLocalWorkshopBody(context, outline));
+        return;
+      }
+      setBody(reply.reply);
+    } catch (sendError) {
+      setAssistantNotice(
+        `${DOCS_COPY.workshop.assistantFailed}${errorText(sendError)}；${DOCS_COPY.workshop.assistantManualHint}`,
+      );
+      setBody(buildLocalWorkshopBody(context, outline));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const submitParams = async (event: FormEvent) => {
+    event.preventDefault();
+    const problems = validateWorkshopParams(params);
+    if (problems.length > 0) {
+      setError(problems.join(" "));
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setStep("outline");
+    await generateOutline(context);
+  };
+
+  const confirmOutline = async () => {
+    setError(null);
+    setNotice(null);
+    setStep("body");
+    await generateBody();
+  };
+
+  const submitCreate = async (event: FormEvent) => {
+    event.preventDefault();
+    if (creating) return;
+    if (!title.trim()) {
+      setError(DOCS_COPY.workshop.titleRequired);
+      return;
+    }
+    if (!body.trim()) {
+      setError(DOCS_COPY.workshop.bodyRequired);
+      return;
+    }
+    const folderId = catalog.tree.folders.stages.id;
+    if (!folderId) {
+      setError(DOCS_COPY.noStagesFolder);
+      return;
+    }
+    setCreating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const content = buildWorkshopDocContent({
+        projectName,
+        template,
+        params,
+        context,
+        body,
+        status: "AI 草稿",
+      });
+      const created = await createDoc.mutateAsync({
+        title: title.trim(),
+        content,
+        folderId,
+        message: `文档工坊创建 ${template.category}`,
+      });
+      setSelectedDocId(created.id);
+      setStep("review");
+      setNotice(DOCS_COPY.workshop.createdNotice(title.trim()));
+      onRefreshCatalog();
+      onChanged();
+    } catch (createError) {
+      setError(`${DOCS_COPY.workshop.createFailed}${errorText(createError)}`);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const openExisting = (docId: string) => {
+    setSelectedDocId(docId);
+    setStep("review");
+    setAssistantNotice(null);
+    setError(null);
+    setNotice(null);
+  };
+
+  const startNew = () => {
+    setSelectedDocId(null);
+    setStep("params");
+    setOutline("");
+    setBody("");
+    setAssistantNotice(null);
+    setError(null);
+    setNotice(null);
+    setParams(defaultWorkshopParams(templateKey));
+    setTitle(workshopDocTitle(template, projectName));
+  };
+
+  return (
+    <div data-workshop className="grid min-h-0 gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="font-heading text-title-sm font-semibold">{DOCS_COPY.workshop.title}</h2>
+          <p className="mt-1 text-caption text-muted-foreground">{DOCS_COPY.workshop.hint}</p>
+        </div>
+        {selectedDocId ? (
+          <Button type="button" size="sm" variant="outline" onClick={startNew}>
+            {DOCS_COPY.workshop.backToNew}
+          </Button>
+        ) : null}
+      </div>
+
+      {notice ? (
+        <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">
+          {notice}
+        </p>
+      ) : null}
+
+      {selectedDocId ? (
+        <ReviewPanel
+          key={selectedDocId}
+          wsId={wsId}
+          projectId={project.id}
+          catalog={catalog}
+          requirements={requirements}
+          docId={selectedDocId}
+          onRefreshCatalog={onRefreshCatalog}
+          onChanged={onChanged}
+          onOpenStageDoc={onOpenStageDoc}
+        />
+      ) : (
+        <>
+          <section aria-label={DOCS_COPY.workshop.templateLabel} className="grid gap-2">
+            <h3 className="text-label font-semibold">{DOCS_COPY.workshop.templateLabel}</h3>
+            <div role="group" aria-label={DOCS_COPY.workshop.templateLabel} className="grid gap-2 sm:grid-cols-3">
+              {WORKSHOP_TEMPLATES.map((entry) => {
+                const active = entry.key === templateKey;
+                return (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    data-workshop-template={entry.key}
+                    aria-pressed={active}
+                    onClick={() => selectTemplate(entry.key)}
+                    className={cn(
+                      "flex min-w-0 flex-col gap-1 rounded-xl border p-3 text-left transition-colors duration-150",
+                      "hover:bg-muted/40",
+                      focusRing(),
+                      "motion-reduce:transition-none",
+                      active ? "border-primary/40 bg-primary/5" : "bg-card",
+                    )}
+                  >
+                    <span className="text-label font-medium">{entry.label}</span>
+                    <span className="text-caption text-muted-foreground">{entry.description}</span>
+                    <span className="mt-1 flex items-center gap-1.5 text-caption text-muted-foreground">
+                      <Badge variant="outline">{entry.category}</Badge>
+                      <span>{entry.defaultScope}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section aria-label={DOCS_COPY.workshop.existingTitle} className="grid gap-2 rounded-xl border bg-card p-3">
+            <div>
+              <h3 className="text-label font-semibold">{DOCS_COPY.workshop.existingTitle}</h3>
+              <p className="text-caption text-muted-foreground">{DOCS_COPY.workshop.existingHint}</p>
+            </div>
+            {existingDocs.length === 0 ? (
+              <p className="text-caption text-muted-foreground">{DOCS_COPY.workshop.existingEmpty}</p>
+            ) : (
+              <ul className="grid gap-1.5 sm:grid-cols-2">
+                {existingDocs.map((doc) => (
+                  <li key={doc.docId ?? doc.docTitle}>
+                    <button
+                      type="button"
+                      data-workshop-doc-item={doc.docId ?? doc.docTitle}
+                      disabled={!doc.docId}
+                      onClick={() => doc.docId && openExisting(doc.docId)}
+                      className={cn(
+                        "flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 text-left text-label transition-colors duration-150",
+                        "hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-60",
+                        focusRing(),
+                        "motion-reduce:transition-none",
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span className="min-w-0 truncate">{doc.docTitle}</span>
+                      </span>
+                      <span className="shrink-0 text-caption text-muted-foreground">
+                        {DOCS_COPY.docRevision(doc.revision ?? 0)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {step === "params" ? (
+            <form
+              aria-label={DOCS_COPY.workshop.paramsTitle}
+              onSubmit={submitParams}
+              className="grid gap-4 rounded-xl border bg-card p-4"
+            >
+              <div>
+                <h3 className="text-label font-semibold">{DOCS_COPY.workshop.paramsTitle}</h3>
+                <p className="mt-0.5 text-caption text-muted-foreground">
+                  {DOCS_COPY.workshop.paramsHint}
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field id="workshop-audience" label={DOCS_COPY.workshop.audienceLabel}>
+                  <input
+                    id="workshop-audience"
+                    value={params.audience}
+                    onChange={(event) =>
+                      setParams((current) => ({ ...current, audience: event.target.value }))
+                    }
+                    className={inputClass}
+                  />
+                </Field>
+                <Field id="workshop-purpose" label={DOCS_COPY.workshop.purposeLabel}>
+                  <input
+                    id="workshop-purpose"
+                    value={params.purpose}
+                    onChange={(event) =>
+                      setParams((current) => ({ ...current, purpose: event.target.value }))
+                    }
+                    className={inputClass}
+                  />
+                </Field>
+                <Field id="workshop-scope" label={DOCS_COPY.workshop.scopeLabel}>
+                  <select
+                    id="workshop-scope"
+                    value={params.scope}
+                    onChange={(event) =>
+                      setParams((current) => ({
+                        ...current,
+                        scope: event.target.value as WorkshopScope,
+                      }))
+                    }
+                    className={inputClass}
+                  >
+                    {WORKSHOP_SCOPES.map((value) => (
+                      <option key={value} value={value}>
+                        {value}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field id="workshop-length" label={DOCS_COPY.workshop.lengthLabel}>
+                  <select
+                    id="workshop-length"
+                    value={params.length}
+                    onChange={(event) =>
+                      setParams((current) => ({
+                        ...current,
+                        length: event.target.value as WorkshopLength,
+                      }))
+                    }
+                    className={inputClass}
+                  >
+                    {WORKSHOP_LENGTHS.map((value) => (
+                      <option key={value} value={value}>
+                        {value}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+              <Field id="workshop-instruction" label={DOCS_COPY.workshop.instructionLabel}>
+                <Textarea
+                  id="workshop-instruction"
+                  value={params.instruction}
+                  onChange={(event) => changeInstruction(event.target.value)}
+                  rows={2}
+                  placeholder={DOCS_COPY.workshop.instructionPlaceholder}
+                  className="text-caption"
+                />
+              </Field>
+              <fieldset className="grid gap-1.5 rounded-lg border p-3">
+                <legend className="px-1 text-label font-medium">{DOCS_COPY.workshop.relatedLabel}</legend>
+                {requirements.length === 0 ? (
+                  <p className="text-caption text-muted-foreground">{DOCS_COPY.workshop.relatedEmpty}</p>
+                ) : (
+                  <div className="grid max-h-36 gap-1 overflow-y-auto sm:grid-cols-2">
+                    {requirements.map((row) => (
+                      <label key={row.id} className="flex min-w-0 items-center gap-2 text-label">
+                        <input
+                          type="checkbox"
+                          checked={params.relatedRequirements.includes(row.id)}
+                          onChange={() => toggleRelated(row.id)}
+                        />
+                        <span className="min-w-0 truncate">
+                          <span className="mr-1 font-mono text-caption text-muted-foreground">{row.id}</span>
+                          {row.title}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </fieldset>
+              <ContextSources context={context} />
+              {error ? <ErrorLine>{error}</ErrorLine> : null}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="submit" size="sm" disabled={busy !== null}>
+                  {DOCS_COPY.workshop.confirmParams}
+                </Button>
+              </div>
+            </form>
+          ) : null}
+
+          {step === "outline" ? (
+            <section aria-label={DOCS_COPY.workshop.outlineTitle} className="grid gap-3 rounded-xl border bg-card p-4">
+              <div>
+                <h3 className="text-label font-semibold">{DOCS_COPY.workshop.outlineTitle}</h3>
+                <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.workshop.outlineHint}</p>
+              </div>
+              {assistantNotice ? (
+                <p role="status" data-assistant-notice className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-caption">
+                  {assistantNotice}
+                </p>
+              ) : null}
+              <Field id="workshop-outline" label={DOCS_COPY.workshop.outlineLabel}>
+                <Textarea
+                  id="workshop-outline"
+                  aria-label={DOCS_COPY.workshop.outlineLabel}
+                  value={outline}
+                  onChange={(event) => setOutline(event.target.value)}
+                  rows={8}
+                  className="font-mono text-caption"
+                />
+              </Field>
+              <ContextSources context={context} />
+              {error ? <ErrorLine>{error}</ErrorLine> : null}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null}
+                  onClick={() => void generateOutline(context)}
+                >
+                  {busy === "outline" ? (
+                    <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  ) : null}
+                  {busy === "outline" ? DOCS_COPY.workshop.generatingOutline : DOCS_COPY.workshop.generateOutline}
+                </Button>
+                <Button type="button" size="sm" disabled={busy !== null} onClick={() => void confirmOutline()}>
+                  {DOCS_COPY.workshop.confirmOutline}
+                </Button>
+              </div>
+            </section>
+          ) : null}
+
+          {step === "body" ? (
+            <form
+              aria-label={DOCS_COPY.workshop.bodyTitle}
+              onSubmit={submitCreate}
+              className="grid gap-3 rounded-xl border bg-card p-4"
+            >
+              <div>
+                <h3 className="text-label font-semibold">{DOCS_COPY.workshop.bodyTitle}</h3>
+                <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.workshop.bodyHint}</p>
+              </div>
+              {assistantNotice ? (
+                <p role="status" data-assistant-notice className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-caption">
+                  {assistantNotice}
+                </p>
+              ) : null}
+              <Field id="workshop-doc-title" label={DOCS_COPY.workshop.docTitleLabel}>
+                <input
+                  id="workshop-doc-title"
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  className={inputClass}
+                />
+              </Field>
+              <Field id="workshop-body" label={DOCS_COPY.workshop.bodyLabel}>
+                <Textarea
+                  id="workshop-body"
+                  aria-label={DOCS_COPY.workshop.bodyLabel}
+                  value={body}
+                  onChange={(event) => setBody(event.target.value)}
+                  rows={12}
+                  className="min-h-56 font-mono text-caption"
+                />
+              </Field>
+              {error ? <ErrorLine>{error}</ErrorLine> : null}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy !== null || creating}
+                  onClick={() => void generateBody()}
+                >
+                  {busy === "body" ? (
+                    <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  ) : null}
+                  {busy === "body" ? DOCS_COPY.workshop.generatingBody : DOCS_COPY.workshop.generateBody}
+                </Button>
+                <Button type="submit" size="sm" disabled={busy !== null || creating}>
+                  {creating ? (
+                    <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  ) : null}
+                  {creating ? DOCS_COPY.workshop.creatingDoc : DOCS_COPY.workshop.createDoc}
+                </Button>
+              </div>
+            </form>
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+function ReviewPanel({
+  wsId,
+  projectId,
+  catalog,
+  requirements,
+  docId,
+  onRefreshCatalog,
+  onChanged,
+  onOpenStageDoc,
+}: {
+  wsId: string;
+  projectId: string;
+  catalog: DocsCatalog;
+  requirements: readonly WorkbenchRequirement[];
+  docId: string;
+  onRefreshCatalog: () => void;
+  onChanged: () => void;
+  onOpenStageDoc: (docId: string) => void;
+}) {
+  const detail = useQuery({
+    ...docDetailOptions(wsId, docId),
+    enabled: Boolean(docId),
+  });
+  const updateDoc = useUpdateDoc();
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [revisionInput, setRevisionInput] = useState("");
+  const [revisionBusy, setRevisionBusy] = useState(false);
+  const [pendingRevision, setPendingRevision] = useState<{
+    baseRevision: number;
+    nextContent: string;
+    diff: WorkshopDiffLine[];
+  } | null>(null);
+  const [assistantNotice, setAssistantNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  if (detail.isLoading) {
+    return (
+      <div role="status" className="flex items-center gap-2 rounded-xl border border-dashed p-4 text-caption text-muted-foreground">
+        <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        {DOCS_COPY.loadingKnowledgeBase}
+      </div>
+    );
+  }
+  if (detail.isError) {
+    return (
+      <ErrorLine>{`${DOCS_COPY.loadKnowledgeBaseFailed}：${errorText(detail.error)}`}</ErrorLine>
+    );
+  }
+  if (!detail.data) {
+    return <p className="text-caption text-muted-foreground">{DOCS_COPY.docNoContent}</p>;
+  }
+
+  const meta = parseWorkshopDocMeta(detail.data.content);
+  const check = checkWorkshopDocument({ meta, content: detail.data.content, catalog });
+
+  const changeStatus = async (status: WorkshopDocStatus) => {
+    if (statusBusy) return;
+    setStatusBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const latest = await api.getDoc(docId);
+      const nextContent = setWorkshopDocStatus(latest.content, status);
+      await updateDoc.mutateAsync({
+        id: docId,
+        baseRevision: latest.revision,
+        content: nextContent,
+        message: `文档状态更新为 ${status}`,
+      });
+      setNotice(DOCS_COPY.workshop.statusUpdated(status));
+      await detail.refetch();
+      onRefreshCatalog();
+      onChanged();
+    } catch (statusError) {
+      setError(`${DOCS_COPY.workshop.statusUpdateFailed}${errorText(statusError)}`);
+    } finally {
+      setStatusBusy(false);
+    }
+  };
+
+  const generateRevision = async () => {
+    if (revisionBusy) return;
+    if (!revisionInput.trim()) {
+      setError(DOCS_COPY.workshop.revisionRequired);
+      return;
+    }
+    setRevisionBusy(true);
+    setError(null);
+    setNotice(null);
+    setAssistantNotice(null);
+    try {
+      const latest = await api.getDoc(docId);
+      const latestMeta = parseWorkshopDocMeta(latest.content);
+      const matchedTemplate =
+        WORKSHOP_TEMPLATES.find(
+          (entry) => entry.label === latestMeta.template || entry.shortLabel === latestMeta.template,
+        ) ?? workshopTemplate("progress_report");
+      const reviseContext = assembleWorkshopContext({
+        projectName: latestMeta.project || catalog.projectName,
+        catalog,
+        requirements,
+        templateKey: matchedTemplate.key,
+        params: {
+          audience: latestMeta.audience || matchedTemplate.defaultAudience,
+          purpose: latestMeta.purpose || matchedTemplate.defaultPurpose,
+          scope: latestMeta.scope === "对外" ? "对外" : "内部",
+          length: matchedTemplate.defaultLength,
+          relatedRequirements: latestMeta.relatedRequirements,
+          instruction: revisionInput.trim(),
+        },
+      });
+      const reply = await askWorkshopAssistant({
+        projectId,
+        message: buildWorkshopAssistantMessage({
+          mode: "revise",
+          context: reviseContext,
+          body: latestMeta.body,
+          instruction: revisionInput.trim(),
+        }),
+      });
+      if (!reply.available) {
+        setAssistantNotice(DOCS_COPY.workshop.assistantUnavailable(reply.reason));
+        return;
+      }
+      const nextContent = replaceWorkshopDocBody(latest.content, reply.reply);
+      setPendingRevision({
+        baseRevision: latest.revision,
+        nextContent,
+        diff: workshopDiffLines(latest.content, nextContent),
+      });
+    } catch (revisionError) {
+      setError(`${DOCS_COPY.workshop.revisionFailed}${errorText(revisionError)}`);
+    } finally {
+      setRevisionBusy(false);
+    }
+  };
+
+  const applyRevision = async () => {
+    if (!pendingRevision || revisionBusy) return;
+    setRevisionBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await updateDoc.mutateAsync({
+        id: docId,
+        baseRevision: pendingRevision.baseRevision,
+        content: pendingRevision.nextContent,
+        message: "文档工坊对话修订",
+      });
+      setPendingRevision(null);
+      setRevisionInput("");
+      setNotice(DOCS_COPY.workshop.revisionApplied);
+      await detail.refetch();
+      onRefreshCatalog();
+      onChanged();
+    } catch {
+      setPendingRevision(null);
+      try {
+        const latest = await api.getDoc(docId);
+        setNotice(DOCS_COPY.workshop.revisionConflict(latest.revision));
+        await detail.refetch();
+      } catch (conflictError) {
+        setError(`${DOCS_COPY.workshop.revisionApplyFailed}${errorText(conflictError)}`);
+      }
+    } finally {
+      setRevisionBusy(false);
+    }
+  };
+
+  return (
+    <section
+      aria-label={DOCS_COPY.workshop.reviewTitle}
+      data-workshop-doc={docId}
+      data-workshop-status={meta.status}
+      className="grid gap-4 rounded-xl border bg-card p-4"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="break-words font-heading text-title-sm font-semibold">{detail.data.title}</h3>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <Badge variant={meta.status === "已定稿" ? "secondary" : "outline"}>{meta.status}</Badge>
+            <span className="text-caption text-muted-foreground">
+              {DOCS_COPY.docRevision(detail.data.revision)}
+            </span>
+            <Badge variant="outline">{meta.category}</Badge>
+          </div>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => onOpenStageDoc(docId)}
+        >
+          {DOCS_COPY.workshop.openStageDocs}
+        </Button>
+      </div>
+
+      {notice ? (
+        <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">
+          {notice}
+        </p>
+      ) : null}
+      {error ? <ErrorLine>{error}</ErrorLine> : null}
+
+      <section aria-label={DOCS_COPY.workshop.metaTitle} className="grid gap-2 rounded-lg border bg-muted/20 p-3">
+        <h4 className="text-label font-semibold">{DOCS_COPY.workshop.metaTitle}</h4>
+        <dl className="grid gap-1 text-caption sm:grid-cols-2">
+          <div className="flex gap-1.5">
+            <dt className="text-muted-foreground">{`${DOCS_COPY.workshop.metaTemplate}：`}</dt>
+            <dd className="min-w-0 break-words">{meta.template || DOCS_COPY.workshop.metaEmpty}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="text-muted-foreground">{`${DOCS_COPY.workshop.metaAudience}：`}</dt>
+            <dd className="min-w-0 break-words">{meta.audience || DOCS_COPY.workshop.metaEmpty}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="text-muted-foreground">{`${DOCS_COPY.workshop.metaScope}：`}</dt>
+            <dd>{meta.scope}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="text-muted-foreground">{`${DOCS_COPY.workshop.metaRelated}：`}</dt>
+            <dd className="min-w-0 break-words">
+              {meta.relatedRequirements.length > 0
+                ? meta.relatedRequirements.join("、")
+                : DOCS_COPY.workshop.metaEmpty}
+            </dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="text-muted-foreground">{`${DOCS_COPY.workshop.metaKnowledge}：`}</dt>
+            <dd className="min-w-0 break-words">
+              {meta.sourceKnowledgeIds.length > 0
+                ? meta.sourceKnowledgeIds.join("、")
+                : DOCS_COPY.workshop.metaEmpty}
+            </dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="text-muted-foreground">{`${DOCS_COPY.workshop.metaStageDocs}：`}</dt>
+            <dd className="min-w-0 break-words">
+              {meta.basisStageDocs.length > 0
+                ? meta.basisStageDocs.join("、")
+                : DOCS_COPY.workshop.metaEmpty}
+            </dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="text-muted-foreground">{`${DOCS_COPY.workshop.metaGeneration}：`}</dt>
+            <dd className="min-w-0 break-words">
+              {meta.generationMethod || DOCS_COPY.workshop.metaEmpty}
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section aria-label={DOCS_COPY.workshop.checkTitle} className="grid gap-2 rounded-lg border bg-muted/20 p-3">
+        <h4 className="text-label font-semibold">{DOCS_COPY.workshop.checkTitle}</h4>
+        {check.issues.length === 0 ? (
+          <p role="status" className="text-caption text-muted-foreground">
+            {DOCS_COPY.workshop.checkOk}
+          </p>
+        ) : (
+          <ul className="grid gap-1">
+            {check.issues.map((issue) => (
+              <li
+                key={`${issue.kind}-${issue.message}`}
+                data-check-kind={issue.kind}
+                data-check-severity={issue.severity}
+                className={cn(
+                  "break-words text-caption",
+                  issue.severity === "warning" ? "text-destructive" : "text-muted-foreground",
+                )}
+              >
+                {DOCS_COPY.workshop.checkIssuePrefix}
+                {issue.message}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {meta.status === "AI 草稿" ? (
+          <Button type="button" size="sm" disabled={statusBusy} onClick={() => void changeStatus("待审")}>
+            {DOCS_COPY.workshop.submitReview}
+          </Button>
+        ) : null}
+        {meta.status === "待审" ? (
+          <Button type="button" size="sm" disabled={statusBusy} onClick={() => void changeStatus("已定稿")}>
+            {DOCS_COPY.workshop.finalize}
+          </Button>
+        ) : null}
+        {meta.status === "已定稿" ? (
+          <Button type="button" size="sm" variant="outline" disabled={statusBusy} onClick={() => void changeStatus("待审")}>
+            {DOCS_COPY.workshop.reopenReview}
+          </Button>
+        ) : null}
+      </div>
+
+      <section aria-label={DOCS_COPY.workshop.revisionTitle} className="grid gap-2 rounded-lg border bg-muted/20 p-3">
+        <div>
+          <h4 className="text-label font-semibold">{DOCS_COPY.workshop.revisionTitle}</h4>
+          <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.workshop.revisionHint}</p>
+        </div>
+        {assistantNotice ? (
+          <p role="status" data-assistant-notice className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-caption">
+            {assistantNotice}
+          </p>
+        ) : null}
+        <Field id={`workshop-revision-${docId}`} label={DOCS_COPY.workshop.revisionLabel}>
+          <Textarea
+            id={`workshop-revision-${docId}`}
+            aria-label={DOCS_COPY.workshop.revisionLabel}
+            value={revisionInput}
+            onChange={(event) => setRevisionInput(event.target.value)}
+            rows={2}
+            placeholder={DOCS_COPY.workshop.revisionPlaceholder}
+            className="text-caption"
+          />
+        </Field>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" disabled={revisionBusy} onClick={() => void generateRevision()}>
+            {revisionBusy ? (
+              <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            ) : null}
+            {revisionBusy ? DOCS_COPY.workshop.generatingRevision : DOCS_COPY.workshop.generateRevision}
+          </Button>
+        </div>
+        {pendingRevision ? (
+          <div className="grid gap-2 rounded-lg border bg-background p-2">
+            <h5 className="text-caption font-medium">{DOCS_COPY.workshop.revisionPendingTitle}</h5>
+            <div
+              role="group"
+              aria-label={DOCS_COPY.workshop.revisionPendingTitle}
+              className="grid max-h-56 gap-0.5 overflow-auto rounded-md border bg-muted/20 p-2 font-mono text-caption"
+            >
+              {pendingRevision.diff.map((line, index) => (
+                <span
+                  key={`${line.kind}-${index}`}
+                  data-diff-kind={line.kind}
+                  className={cn(
+                    "whitespace-pre-wrap break-words",
+                    line.kind === "add"
+                      ? "text-foreground"
+                      : line.kind === "remove"
+                        ? "text-destructive line-through"
+                        : "text-muted-foreground",
+                  )}
+                >
+                  {line.kind === "add" ? "+ " : line.kind === "remove" ? "- " : "  "}
+                  {line.text}
+                </span>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" disabled={revisionBusy} onClick={() => void applyRevision()}>
+                {revisionBusy ? DOCS_COPY.workshop.applyingRevision : DOCS_COPY.workshop.applyRevision}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={revisionBusy}
+                onClick={() => setPendingRevision(null)}
+              >
+                {DOCS_COPY.workshop.discardRevision}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      <section aria-label={DOCS_COPY.docEditorLabel} className="grid gap-2 rounded-lg border bg-muted/20 p-3">
+        <StageDocEditor
+          key={`${docId}-${detail.data.revision}`}
+          wsId={wsId}
+          docId={docId}
+          onSaved={() => {
+            setNotice(DOCS_COPY.workshop.saveNotice);
+            void detail.refetch();
+            onRefreshCatalog();
+            onChanged();
+          }}
+        />
+      </section>
+    </section>
+  );
+}

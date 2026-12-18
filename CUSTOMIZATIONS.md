@@ -932,6 +932,34 @@ G5 通过后自动生成交接清单评论 `<!-- analysis:handoff ... -->`（REQ
 | --- | --- | --- |
 | `server/internal/handler/requirement_flow.go` | G5 分支加载项目知识库状态与调用 `G5KnowledgeProblems`；文档循环捕获 PRD/UED/契约/4A 并调用 `G5ContractProblems` 追加预检 problems | Low. Extends the existing catalog load/docs loop with one conditional G5 block; ordering/artifact/recording behavior unchanged. |
 
+### MULT-104 文档工坊 MVP（周报/汇报、需求确认单、评审结论/决策记录）
+
+`/cockpit/docs` 新增与需求分析并列的「文档工坊」Zone，不要求先选需求：提供三类 P0 模板
+（阶段进展周报 / 里程碑汇报 → `阶段交流材料`；需求确认单 / 范围与排除确认 → `业务沟通材料`；
+评审结论 / 决策记录 → `其他`），不提供调研成稿、会议纪要/会议总结入口或模板。流程为
+「参数确认（受众/用途/内部或对外/篇幅/关联需求 0..n + 自动装配的依据来源）→ 大纲确认 → 正文生成 →
+审阅与定稿」：上下文按模板有界装配项目知识（已确认条目、待确认条目、未决 `OQ-`）、关联需求与状态、
+`03 阶段文档`（PRD/UED/契约/4A 等及 `docId@revision`）与素材，不整项目倾倒。生成文档写入项目
+`03 阶段文档`，元信息头记录项目、关联需求、文档类型、模板、受众、用途、可见范围、来源知识条目、
+依据素材、依据阶段文档 `docId@revision`、生成方式与文档状态（AI 草稿 / 待审 / 已定稿）；正文关键事实
+附来源引用，未确认项标「待确认」，缺失数据留「待补充」不编造。人可通过现有文档编辑器/评论/版本历史
+直接修改，也可提交对话修订意见：先生成行级差异预览，确认后基于最新 revision 应用，冲突时不覆盖
+人工编辑并提示重新生成；定稿前自检缺失来源、未知来源、未确认项与对外版疑似内部敏感信息。状态由人
+点击推进（AI 草稿 → 待审 → 已定稿），不套 G2–G5 门禁、不写 `pipeline:artifact` 标记。对话生成复用现有
+项目级 `POST /api/workbench/assistant`（`stageId=docs.workshop`）；服务端仅在自定义 workbench 包内为
+该 stageId 选择文档生成系统提示，仍使用原有项目知识库事实与 JSON 响应形状，无新增表、存储或上游接缝。
+助手不可用（`available=false` 或请求失败）时显示明确不可用态，并填充本地模板大纲/正文草稿供人工编辑
+后继续创建。已生成文档可从工坊列表与 `03 阶段文档` 打开恢复审阅。
+
+- 前端：`cockpit/docs/workshop-model.ts`（模板/参数/上下文装配/元信息头与状态/本地草稿/自检/差异/
+  助手消息纯模型）、`cockpit/docs/workshop.tsx`（文档工坊 Zone 与审阅定稿面板）、`api.ts`
+  （`askWorkshopAssistant`）、`copy.ts`、`docs-workbench.tsx`（新增 Zone 挂载）、`index.ts`。
+- 服务端：`server/internal/custom/workbench/workshop.go` 提供 `docs.workshop` 固定提示词选择，
+  `assistant.go` 在项目分支按 stageId 选用提示词。
+- 新增单测：`cockpit/docs/workshop-model.test.ts`、`cockpit/docs/docs-workbench.test.tsx`
+  文档工坊完整流程/助手不可用手动创建/既有文档修订与冲突用例、
+  `server/internal/custom/workbench/workshop_test.go`。
+
 ### MULT-93 调研工作台四 Zone
 
 `/cockpit/research` now renders `ResearchWorkbench`
