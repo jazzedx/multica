@@ -141,6 +141,7 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
 	"892_experience_feedback_source_idx":                        "idx_experience_feedback_workspace_source",
+	"890_build_deployments_index":                               "uq_build_deployments_workspace_version",
 	"883_attachment_feedback_idx":                               "idx_attachment_feedback",
 	"880_experience_feedback_workspace_status_idx":              "idx_experience_feedback_workspace_status",
 	"879_experience_feedback_workspace_updated_idx":             "idx_experience_feedback_workspace_updated",
