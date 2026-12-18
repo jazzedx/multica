@@ -1,0 +1,428 @@
+package handler
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/multica-ai/multica/server/internal/testutil"
+)
+
+// setupExperienceFeedbackHub creates a hub workspace, points the handler's hub
+// slug at it, and removes it again when the test ends. It returns the hub id.
+func setupExperienceFeedbackHub(t *testing.T) string {
+	t.Helper()
+	ctx := context.Background()
+	slug := fmt.Sprintf("vtx171-hub-%d", time.Now().UnixNano())
+	var hubID string
+	if err := testPool.QueryRow(ctx,
+		`INSERT INTO workspace (name, slug, issue_prefix) VALUES ($1, $2, 'HUB') RETURNING id`,
+		"VTX171 Hub", slug,
+	).Scan(&hubID); err != nil {
+		t.Fatalf("seed hub workspace: %v", err)
+	}
+	prev := testHandler.cfg.ExperienceFeedbackHubSlug
+	testHandler.cfg.ExperienceFeedbackHubSlug = slug
+	t.Cleanup(func() {
+		testHandler.cfg.ExperienceFeedbackHubSlug = prev
+		bg := context.Background()
+		_, _ = testPool.Exec(bg, `DELETE FROM experience_feedback_event WHERE feedback_id IN (SELECT id FROM experience_feedback WHERE workspace_id = $1)`, hubID)
+		_, _ = testPool.Exec(bg, `DELETE FROM experience_feedback_comment WHERE feedback_id IN (SELECT id FROM experience_feedback WHERE workspace_id = $1)`, hubID)
+		_, _ = testPool.Exec(bg, `DELETE FROM experience_feedback_idempotency WHERE feedback_id IN (SELECT id FROM experience_feedback WHERE workspace_id = $1)`, hubID)
+		_, _ = testPool.Exec(bg, `DELETE FROM experience_feedback WHERE workspace_id = $1`, hubID)
+		_, _ = testPool.Exec(bg, `DELETE FROM experience_feedback_counter WHERE workspace_id = $1`, hubID)
+		_, _ = testPool.Exec(bg, `DELETE FROM workspace WHERE id = $1`, hubID)
+	})
+	return hubID
+}
+
+// seedMemberInWorkspace adds a fresh user as a member of the given workspace.
+func seedMemberInWorkspace(t *testing.T, workspaceID, role string) string {
+	t.Helper()
+	ctx := context.Background()
+	email := fmt.Sprintf("vtx171-%s-%d@multica.ai", role, time.Now().UnixNano())
+	var userID string
+	if err := testPool.QueryRow(ctx,
+		`INSERT INTO "user" (name, email) VALUES ($1, $2) RETURNING id`,
+		"VTX171 "+role, email,
+	).Scan(&userID); err != nil {
+		t.Fatalf("seed member user: %v", err)
+	}
+	if _, err := testPool.Exec(ctx,
+		`INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, $3)`,
+		workspaceID, userID, role,
+	); err != nil {
+		t.Fatalf("seed member row: %v", err)
+	}
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = testPool.Exec(bg, `DELETE FROM member WHERE workspace_id = $1 AND user_id = $2`, workspaceID, userID)
+		_, _ = testPool.Exec(bg, `DELETE FROM "user" WHERE id = $1`, userID)
+	})
+	return userID
+}
+
+func createHubFeedbackFrom(t *testing.T, wsID, actorID, title string) ExperienceFeedbackListItem {
+	t.Helper()
+	withExperienceFeedbackV1(t)
+	req := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+wsID+"/experience-feedback", map[string]any{
+			"type_key":  "problem",
+			"title":     title,
+			"body":      "body",
+			"scene_key": "feedback.hub",
+		}), actorID),
+		"id", wsID,
+	)
+	var created ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, req).Want(http.StatusCreated).JSON(&created)
+	return created
+}
+
+func listFeedbackFrom(t *testing.T, wsID, actorID, query string) []ExperienceFeedbackListItem {
+	t.Helper()
+	req := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+wsID+"/experience-feedback?page_size=50&"+query, nil), actorID),
+		"id", wsID,
+	)
+	var resp struct {
+		Items []ExperienceFeedbackListItem `json:"items"`
+		Total int64                        `json:"total"`
+	}
+	testutil.Call(t, testHandler.ListExperienceFeedback, req).Want(http.StatusOK).JSON(&resp)
+	return resp.Items
+}
+
+func hasFeedback(rows []ExperienceFeedbackListItem, id string) bool {
+	for _, row := range rows {
+		if row.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func TestExperienceFeedbackHubCreateRedirectsToHub(t *testing.T) {
+	hubID := setupExperienceFeedbackHub(t)
+	created := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Cross-workspace feedback")
+
+	if created.SourceWorkspace == nil || created.SourceWorkspace.ID != testWorkspaceID {
+		t.Fatalf("source_workspace = %+v, want the submitting workspace %s", created.SourceWorkspace, testWorkspaceID)
+	}
+	if created.SourceWorkspace.Slug != handlerTestWorkspaceSlug {
+		t.Fatalf("source_workspace.slug = %q, want %q", created.SourceWorkspace.Slug, handlerTestWorkspaceSlug)
+	}
+
+	var storedWS, storedSource string
+	if err := testPool.QueryRow(context.Background(),
+		`SELECT workspace_id, source_workspace_id FROM experience_feedback WHERE id = $1`, created.ID,
+	).Scan(&storedWS, &storedSource); err != nil {
+		t.Fatalf("load stored feedback: %v", err)
+	}
+	if storedWS != hubID {
+		t.Fatalf("workspace_id = %s, want hub %s", storedWS, hubID)
+	}
+	if storedSource != testWorkspaceID {
+		t.Fatalf("source_workspace_id = %s, want %s", storedSource, testWorkspaceID)
+	}
+	if created.Permissions.CanAccept || created.Permissions.CanAssign || created.Permissions.CanHandover {
+		t.Fatalf("permissions = %+v, want no management actions outside the hub", created.Permissions)
+	}
+}
+
+func TestExperienceFeedbackHubVisibilityAndSourceFilter(t *testing.T) {
+	hubID := setupExperienceFeedbackHub(t)
+	hubMember := seedMemberInWorkspace(t, hubID, "member")
+	sourceMember := seedMemberInWorkspace(t, testWorkspaceID, "member")
+
+	fromSource := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Submitted outside the hub")
+	fromHub := createHubFeedbackFrom(t, hubID, hubMember, "Submitted inside the hub")
+
+	// Hub members see everything in the hub by default.
+	all := listFeedbackFrom(t, hubID, hubMember, "")
+	if !hasFeedback(all, fromSource.ID) || !hasFeedback(all, fromHub.ID) {
+		t.Fatalf("hub member default list = %+v, want both items", all)
+	}
+
+	// The source filter narrows the list to one workspace.
+	filtered := listFeedbackFrom(t, hubID, hubMember, "source_workspace_id="+testWorkspaceID)
+	if !hasFeedback(filtered, fromSource.ID) || hasFeedback(filtered, fromHub.ID) {
+		t.Fatalf("source filter = %+v, want only the source workspace item", filtered)
+	}
+
+	// A member of the source workspace sees what their workspace submitted.
+	mine := listFeedbackFrom(t, testWorkspaceID, sourceMember, "")
+	if !hasFeedback(mine, fromSource.ID) {
+		t.Fatalf("source workspace member list = %+v, want the workspace's feedback", mine)
+	}
+	if hasFeedback(mine, fromHub.ID) {
+		t.Fatalf("source workspace member list = %+v, must not include hub-only feedback", mine)
+	}
+
+	// A member of an unrelated workspace sees nothing.
+	otherWS := createUnrelatedWorkspaceForTest(t)
+	otherMember := seedMemberInWorkspace(t, otherWS, "member")
+	if got := listFeedbackFrom(t, otherWS, otherMember, ""); len(got) != 0 {
+		t.Fatalf("unrelated workspace list = %+v, want empty", got)
+	}
+	detailReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+otherWS+"/experience-feedback/"+fromSource.DisplayID, nil), otherMember),
+		"id", otherWS, "ref", fromSource.DisplayID,
+	)
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, detailReq).Want(http.StatusNotFound)
+
+	// The source filter is ignored for non-hub members instead of refusing.
+	ignored := listFeedbackFrom(t, testWorkspaceID, sourceMember, "source_workspace_id="+hubID)
+	if !hasFeedback(ignored, fromSource.ID) {
+		t.Fatalf("non-hub source filter = %+v, want the filter ignored", ignored)
+	}
+}
+
+func createUnrelatedWorkspaceForTest(t *testing.T) string {
+	t.Helper()
+	slug := fmt.Sprintf("vtx171-other-%d", time.Now().UnixNano())
+	var wsID string
+	if err := testPool.QueryRow(context.Background(),
+		`INSERT INTO workspace (name, slug, issue_prefix) VALUES ($1, $2, 'OTH') RETURNING id`,
+		"VTX171 Other", slug,
+	).Scan(&wsID); err != nil {
+		t.Fatalf("seed other workspace: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = testPool.Exec(context.Background(), `DELETE FROM member WHERE workspace_id = $1`, wsID)
+		_, _ = testPool.Exec(context.Background(), `DELETE FROM workspace WHERE id = $1`, wsID)
+	})
+	return wsID
+}
+
+func TestExperienceFeedbackHubWritePermissions(t *testing.T) {
+	hubID := setupExperienceFeedbackHub(t)
+	hubMember := seedMemberInWorkspace(t, hubID, "member")
+	sourceMember := seedMemberInWorkspace(t, testWorkspaceID, "member")
+
+	created := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Write permission matrix")
+
+	transition := func(wsID, actorID, action string) *testutil.Response {
+		body := map[string]any{"action": action}
+		if action == "set_handler" {
+			body["handler_type"] = "member"
+			body["handler_id"] = hubMember
+		}
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+wsID+"/experience-feedback/"+created.DisplayID+"/transitions", body), actorID),
+			"id", wsID, "ref", created.DisplayID,
+		)
+		return testutil.Call(t, testHandler.TransitionExperienceFeedback, req)
+	}
+
+	// Outside the hub: accept, assign, decline are refused.
+	transition(testWorkspaceID, sourceMember, "accept").Want(http.StatusForbidden)
+	transition(testWorkspaceID, sourceMember, "set_handler").Want(http.StatusForbidden)
+	transition(testWorkspaceID, testUserID, "decline").Want(http.StatusForbidden)
+
+	// Hub members may accept and assign feedback from any source.
+	transition(hubID, hubMember, "accept").Want(http.StatusOK)
+	transition(hubID, hubMember, "set_handler").Want(http.StatusOK)
+
+	// A source-workspace member who did not report it may not edit or delete.
+	updateReq := withURLParams(
+		asUser(newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, map[string]any{
+			"title": "Edited by someone else", "body": "body", "scene_key": "feedback.hub",
+		}), sourceMember),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, updateReq).Want(http.StatusForbidden)
+	deleteReq := withURLParams(
+		asUser(newRequest(http.MethodDelete, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), sourceMember),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.DeleteExperienceFeedbackItem, deleteReq).Want(http.StatusForbidden)
+
+	// The reporter may still edit their own feedback.
+	reporterUpdate := withURLParams(
+		asUser(newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, map[string]any{
+			"title": "Edited by reporter", "body": "body", "scene_key": "feedback.hub",
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, reporterUpdate).Want(http.StatusOK)
+
+	// Walk the feedback to awaiting_verification as a hub member, then the
+	// reporter may pass verification while another source member may not.
+	walk := func(to string) {
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+hubID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+				"action": "set_status", "to_status": to,
+			}), hubMember),
+			"id", hubID, "ref", created.DisplayID,
+		)
+		testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusOK)
+	}
+	walk("in_progress")
+	walk("awaiting_verification")
+
+	verifyReq := func(wsID, actorID, action string) *testutil.Response {
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+wsID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+				"action": action,
+			}), actorID),
+			"id", wsID, "ref", created.DisplayID,
+		)
+		return testutil.Call(t, testHandler.TransitionExperienceFeedback, req)
+	}
+	verifyReq(testWorkspaceID, sourceMember, "verify_pass").Want(http.StatusForbidden)
+	verifyReq(testWorkspaceID, testUserID, "verify_reject").Want(http.StatusOK)
+	// verify_reject moved it back to in_progress; walk it back up and pass.
+	walk("awaiting_verification")
+	verifyReq(testWorkspaceID, testUserID, "verify_pass").Want(http.StatusOK)
+
+	// The reporter may delete their own feedback.
+	reporterDelete := withURLParams(
+		asUser(newRequest(http.MethodDelete, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.DeleteExperienceFeedbackItem, reporterDelete).Want(http.StatusNoContent)
+}
+
+func TestExperienceFeedbackHubSummaryAndPendingAdmin(t *testing.T) {
+	hubID := setupExperienceFeedbackHub(t)
+	hubMember := seedMemberInWorkspace(t, hubID, "member")
+	sourceMember := seedMemberInWorkspace(t, testWorkspaceID, "member")
+
+	created := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Summary counts")
+
+	var hubSummary ExperienceFeedbackSummaryResponse
+	hubReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+hubID+"/experience-feedback/summary", nil), hubMember),
+		"id", hubID,
+	)
+	testutil.Call(t, testHandler.GetExperienceFeedbackSummary, hubReq).Want(http.StatusOK).JSON(&hubSummary)
+	if hubSummary.PendingForAdmin < 1 {
+		t.Fatalf("hub pending_for_admin = %d, want at least 1", hubSummary.PendingForAdmin)
+	}
+	foundSource := false
+	for _, src := range hubSummary.Sources {
+		if src.WorkspaceID == testWorkspaceID && src.Count >= 1 && src.Slug == handlerTestWorkspaceSlug {
+			foundSource = true
+		}
+	}
+	if !foundSource {
+		t.Fatalf("hub sources = %+v, want the submitting workspace with a count", hubSummary.Sources)
+	}
+
+	var sourceSummary ExperienceFeedbackSummaryResponse
+	sourceReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/summary", nil), sourceMember),
+		"id", testWorkspaceID,
+	)
+	testutil.Call(t, testHandler.GetExperienceFeedbackSummary, sourceReq).Want(http.StatusOK).JSON(&sourceSummary)
+	if sourceSummary.PendingForAdmin != 0 {
+		t.Fatalf("non-hub pending_for_admin = %d, want 0", sourceSummary.PendingForAdmin)
+	}
+	if len(sourceSummary.Sources) != 0 {
+		t.Fatalf("non-hub sources = %+v, want none", sourceSummary.Sources)
+	}
+
+	// 「待我验证」 follows the reporter across the hub.
+	hubWalk := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+hubID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+			"action": "set_status", "to_status": "accepted",
+		}), hubMember),
+		"id", hubID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, hubWalk).Want(http.StatusOK)
+	for _, to := range []string{"in_progress", "awaiting_verification"} {
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+hubID+"/experience-feedback/"+created.DisplayID+"/transitions", map[string]any{
+				"action": "set_status", "to_status": to,
+			}), hubMember),
+			"id", hubID, "ref", created.DisplayID,
+		)
+		testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusOK)
+	}
+	var reporterSummary ExperienceFeedbackSummaryResponse
+	reporterReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/summary", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	testutil.Call(t, testHandler.GetExperienceFeedbackSummary, reporterReq).Want(http.StatusOK).JSON(&reporterSummary)
+	if reporterSummary.NeedsVerifyMine < 1 {
+		t.Fatalf("reporter needs_verify_for_reporter = %d, want at least 1", reporterSummary.NeedsVerifyMine)
+	}
+
+	// view=pending_admin is the hub's intake queue: refused outside the hub.
+	pendingReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?view=pending_admin", nil), sourceMember),
+		"id", testWorkspaceID,
+	)
+	testutil.Call(t, testHandler.ListExperienceFeedback, pendingReq).Want(http.StatusForbidden)
+	hubPendingReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+hubID+"/experience-feedback?view=pending_admin", nil), hubMember),
+		"id", hubID,
+	)
+	testutil.Call(t, testHandler.ListExperienceFeedback, hubPendingReq).Want(http.StatusOK)
+}
+
+func TestExperienceFeedbackHubNonHubPermissionsShape(t *testing.T) {
+	hubID := setupExperienceFeedbackHub(t)
+	hubMember := seedMemberInWorkspace(t, hubID, "member")
+	sourceMember := seedMemberInWorkspace(t, testWorkspaceID, "member")
+
+	created := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Permissions shape")
+
+	// Reporter sees edit/delete but no management actions.
+	reporterRows := listFeedbackFrom(t, testWorkspaceID, testUserID, "")
+	var reporterRow *ExperienceFeedbackListItem
+	for i := range reporterRows {
+		if reporterRows[i].ID == created.ID {
+			reporterRow = &reporterRows[i]
+		}
+	}
+	if reporterRow == nil {
+		t.Fatalf("reporter list = %+v, want the item", reporterRows)
+	}
+	if !reporterRow.Permissions.CanEdit || !reporterRow.Permissions.CanDelete {
+		t.Fatalf("reporter permissions = %+v, want edit/delete", reporterRow.Permissions)
+	}
+	if reporterRow.Permissions.CanAccept || reporterRow.Permissions.CanAssign || reporterRow.Permissions.CanHandover {
+		t.Fatalf("reporter permissions = %+v, want no management actions", reporterRow.Permissions)
+	}
+	if len(reporterRow.Transitions) != 0 {
+		t.Fatalf("reporter transitions on pending feedback = %+v, want none", reporterRow.Transitions)
+	}
+
+	// Another source-workspace member sees it but cannot edit it.
+	otherRows := listFeedbackFrom(t, testWorkspaceID, sourceMember, "")
+	var otherRow *ExperienceFeedbackListItem
+	for i := range otherRows {
+		if otherRows[i].ID == created.ID {
+			otherRow = &otherRows[i]
+		}
+	}
+	if otherRow == nil {
+		t.Fatalf("source member list = %+v, want the workspace's item", otherRows)
+	}
+	if otherRow.Permissions.CanEdit || otherRow.Permissions.CanDelete {
+		t.Fatalf("source member permissions = %+v, want no edit/delete", otherRow.Permissions)
+	}
+
+	// A hub member sees full collaboration permissions.
+	hubRows := listFeedbackFrom(t, hubID, hubMember, "")
+	var hubRow *ExperienceFeedbackListItem
+	for i := range hubRows {
+		if hubRows[i].ID == created.ID {
+			hubRow = &hubRows[i]
+		}
+	}
+	if hubRow == nil {
+		t.Fatalf("hub list = %+v, want the item", hubRows)
+	}
+	if !hubRow.Permissions.CanAccept || !hubRow.Permissions.CanAssign || !hubRow.Permissions.CanEdit || !hubRow.Permissions.CanDelete {
+		t.Fatalf("hub member permissions = %+v, want full collaboration", hubRow.Permissions)
+	}
+	if len(hubRow.Transitions) == 0 {
+		t.Fatalf("hub member transitions = %+v, want non-empty", hubRow.Transitions)
+	}
+}

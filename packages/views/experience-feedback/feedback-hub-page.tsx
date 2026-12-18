@@ -353,6 +353,16 @@ export function FeedbackHubPage() {
 
   const summary = summaryQuery.data;
   const list = listQuery.data;
+  // 「来源」 options (with counts) come from the summary and are only returned
+  // to hub members; everyone else sees no source filter at all.
+  const sourceOptions = [
+    { value: "", label: "全部" },
+    ...(summary?.sources ?? []).map((source) => ({
+      value: source.workspace_id,
+      label: `${source.name || source.slug} (${source.count})`,
+    })),
+  ];
+  const showSourceFilter = (summary?.sources ?? []).length > 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-4">
@@ -402,6 +412,9 @@ export function FeedbackHubPage() {
         onTypeChange={(next) => {
           updateFilter({ ...filter, types: next === "all" ? [] : [next] });
         }}
+        sourceWorkspaceId={filter.sourceWorkspaceId}
+        sourceOptions={showSourceFilter ? sourceOptions : []}
+        onSourceChange={(next) => updateFilter({ ...filter, sourceWorkspaceId: next })}
         onCreate={() => setCreateOpen(true)}
         filterControl={
           <FeedbackAdvancedFilterPopover
@@ -421,6 +434,7 @@ export function FeedbackHubPage() {
                 types: [],
                 createdFrom: "",
                 createdTo: "",
+                sourceWorkspaceId: "",
               })
             }
           />
@@ -430,6 +444,7 @@ export function FeedbackHubPage() {
       <FeedbackFilterChips
         filter={filter}
         memberName={nameOf}
+        sourceOptions={showSourceFilter ? sourceOptions : []}
         onChange={updateFilter}
         onClearAll={() => updateFilter(EMPTY_EXPERIENCE_FEEDBACK_FILTER)}
       />

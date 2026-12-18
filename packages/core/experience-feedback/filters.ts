@@ -16,6 +16,8 @@ export interface ExperienceFeedbackFilter {
   /** Inclusive date bounds, YYYY-MM-DD. */
   createdFrom: string;
   createdTo: string;
+  /** Submitting workspace id (hub members only); absent means all sources. */
+  sourceWorkspaceId?: string;
 }
 
 export const EMPTY_EXPERIENCE_FEEDBACK_FILTER: ExperienceFeedbackFilter = {
@@ -52,6 +54,7 @@ export function parseExperienceFeedbackFilter(
     types: csv(params.get("type")),
     createdFrom: params.get("from")?.trim() ?? "",
     createdTo: params.get("to")?.trim() ?? "",
+    ...(params.get("source")?.trim() ? { sourceWorkspaceId: params.get("source")!.trim() } : {}),
   };
 }
 
@@ -66,6 +69,7 @@ export function serializeExperienceFeedbackFilter(
   if (filter.types.length) params.set("type", filter.types.join(","));
   if (filter.createdFrom) params.set("from", filter.createdFrom);
   if (filter.createdTo) params.set("to", filter.createdTo);
+  if (filter.sourceWorkspaceId) params.set("source", filter.sourceWorkspaceId);
   return params;
 }
 
@@ -77,7 +81,8 @@ export function experienceFeedbackFilterIsActive(filter: ExperienceFeedbackFilte
     filter.statuses.length > 0 ||
     filter.types.length > 0 ||
     filter.createdFrom !== "" ||
-    filter.createdTo !== ""
+    filter.createdTo !== "" ||
+    Boolean(filter.sourceWorkspaceId)
   );
 }
 
@@ -88,6 +93,7 @@ export function experienceFeedbackFilterCount(filter: ExperienceFeedbackFilter):
   if (filter.statuses.length) count += 1;
   if (filter.types.length) count += 1;
   if (filter.createdFrom || filter.createdTo) count += 1;
+  if (filter.sourceWorkspaceId) count += 1;
   if (filter.keyword.trim()) count += 1;
   return count;
 }
@@ -109,6 +115,7 @@ export function experienceFeedbackFilterApiParams(
   else if (filter.types.length > 1) out.type_keys = filter.types.join(",");
   if (filter.createdFrom) out.created_from = filter.createdFrom;
   if (filter.createdTo) out.created_to = filter.createdTo;
+  if (filter.sourceWorkspaceId) out.source_workspace_id = filter.sourceWorkspaceId;
   return out;
 }
 

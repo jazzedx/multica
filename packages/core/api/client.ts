@@ -5949,6 +5949,7 @@ export class ApiClient {
       bucket?: string;
       statuses?: string;
       type_key?: string;
+      source_workspace_id?: string;
       type_keys?: string;
       submitter_ids?: string;
       assignee_ids?: string;
@@ -5967,6 +5968,7 @@ export class ApiClient {
     if (params.bucket) q.set("bucket", params.bucket);
     if (params.statuses) q.set("statuses", params.statuses);
     if (params.type_key) q.set("type_key", params.type_key);
+    if (params.source_workspace_id) q.set("source_workspace_id", params.source_workspace_id);
     if (params.type_keys) q.set("type_keys", params.type_keys);
     if (params.submitter_ids) q.set("submitter_ids", params.submitter_ids);
     if (params.assignee_ids) q.set("assignee_ids", params.assignee_ids);

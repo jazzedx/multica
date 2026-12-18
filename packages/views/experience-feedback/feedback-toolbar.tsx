@@ -39,9 +39,12 @@ export function FeedbackToolbar({
   view,
   isAdmin,
   typeKey,
+  sourceWorkspaceId = "",
+  sourceOptions = [],
   titleSearch,
   onViewChange,
   onTypeChange,
+  onSourceChange,
   onTitleSearchChange,
   onCreate,
   filterControl,
@@ -49,9 +52,14 @@ export function FeedbackToolbar({
   view: FeedbackView;
   isAdmin: boolean;
   typeKey: string;
+  /** Selected 「来源」 workspace id, or "" for all. */
+  sourceWorkspaceId?: string;
+  /** Workspaces that submitted feedback; empty hides the 「来源」 filter. */
+  sourceOptions?: { value: string; label: string }[];
   titleSearch: string;
   onViewChange: (view: FeedbackView) => void;
   onTypeChange: (typeKey: string) => void;
+  onSourceChange?: (sourceWorkspaceId: string) => void;
   onTitleSearchChange: (value: string) => void;
   onCreate: () => void;
   /** Advanced filter trigger, rendered next to the type picker. */
@@ -94,6 +102,15 @@ export function FeedbackToolbar({
           options={TYPE_OPTIONS}
           onChange={onTypeChange}
         />
+        {sourceOptions.length > 0 && onSourceChange ? (
+          <BoardSelect
+            label="来源"
+            ariaLabel="来源"
+            value={sourceWorkspaceId}
+            options={sourceOptions}
+            onChange={onSourceChange}
+          />
+        ) : null}
         {filterControl}
         <div className="min-w-[12rem] max-w-xs flex-1 sm:min-w-[14rem]">
           <InputGroup className="h-7 w-full">

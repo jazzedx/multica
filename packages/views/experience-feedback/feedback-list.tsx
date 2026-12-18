@@ -36,6 +36,18 @@ export interface FeedbackColumnFilterConfig {
 
 type StatusChoice = { to_status: string; action: string };
 
+/** 「来源」 chip for feedback submitted from another workspace than the hub. */
+export function FeedbackSourceChip({ row }: { row: ExperienceFeedbackListItem }) {
+  if (!row.source_workspace) return null;
+  const label = row.source_workspace.name || row.source_workspace.slug;
+  if (!label) return null;
+  return (
+    <span className="shrink-0 rounded-full border border-border bg-muted px-1.5 py-0.5 text-[11px] leading-none text-muted-foreground">
+      来源：{label}
+    </span>
+  );
+}
+
 function buildFeedbackColumns({
   onTransitionStatus,
   onViewWorkflow,
@@ -101,7 +113,10 @@ function buildFeedbackColumns({
       width: "w-auto",
       sortKey: "title",
       cell: (row) => (
-        <span data-feedback-text={row.id} className="line-clamp-2 font-medium select-text">{row.title}</span>
+        <span className="flex flex-wrap items-center gap-1.5">
+          <span data-feedback-text={row.id} className="line-clamp-2 font-medium select-text">{row.title}</span>
+          <FeedbackSourceChip row={row} />
+        </span>
       ),
     },
     {
@@ -499,8 +514,9 @@ function FeedbackCardList({
                   />
                 </span>
               </div>
-              <p data-feedback-text={row.id} className="mt-1.5 line-clamp-2 text-body font-medium select-text">
-                {row.title}
+              <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-body font-medium">
+                <span data-feedback-text={row.id} className="line-clamp-2 select-text">{row.title}</span>
+                <FeedbackSourceChip row={row} />
               </p>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
                 <span className="truncate">

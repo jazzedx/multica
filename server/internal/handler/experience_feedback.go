@@ -135,30 +135,49 @@ type ExperienceFeedbackTransitionOption struct {
 	Action   string `json:"action"`
 }
 
+// ExperienceFeedbackSourceWorkspaceView names the workspace a feedback was
+// submitted from when it differs from the hub that stores it.
+type ExperienceFeedbackSourceWorkspaceView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+}
+
 type ExperienceFeedbackListItem struct {
-	LinkedIssues []ExperienceFeedbackLinkedIssueView  `json:"linked_issues,omitempty"`
-	ID           string                               `json:"id"`
-	DisplayID    string                               `json:"display_id"`
-	TypeKey      string                               `json:"type_key"`
-	Title        string                               `json:"title"`
-	SceneKey     string                               `json:"scene_key"`
-	Status       string                               `json:"status"`
-	CreatedAt    string                               `json:"created_at"`
-	UpdatedAt    string                               `json:"updated_at"`
-	Reporter     ExperienceFeedbackHandlerView        `json:"reporter"`
-	Handler      *ExperienceFeedbackHandlerView       `json:"handler"`
-	LinkedIssue  *ExperienceFeedbackLinkedIssueView   `json:"linked_issue"`
-	URL          string                               `json:"url"`
-	Permissions  ExperienceFeedbackPermissions        `json:"permissions"`
-	Transitions  []ExperienceFeedbackTransitionOption `json:"transitions"`
+	LinkedIssues    []ExperienceFeedbackLinkedIssueView    `json:"linked_issues,omitempty"`
+	ID              string                                 `json:"id"`
+	DisplayID       string                                 `json:"display_id"`
+	TypeKey         string                                 `json:"type_key"`
+	Title           string                                 `json:"title"`
+	SceneKey        string                                 `json:"scene_key"`
+	Status          string                                 `json:"status"`
+	CreatedAt       string                                 `json:"created_at"`
+	UpdatedAt       string                                 `json:"updated_at"`
+	Reporter        ExperienceFeedbackHandlerView          `json:"reporter"`
+	Handler         *ExperienceFeedbackHandlerView         `json:"handler"`
+	LinkedIssue     *ExperienceFeedbackLinkedIssueView     `json:"linked_issue"`
+	SourceWorkspace *ExperienceFeedbackSourceWorkspaceView `json:"source_workspace"`
+	URL             string                                 `json:"url"`
+	Permissions     ExperienceFeedbackPermissions          `json:"permissions"`
+	Transitions     []ExperienceFeedbackTransitionOption   `json:"transitions"`
+}
+
+// ExperienceFeedbackSourceView is one option of the hub's 「来源」 filter: a
+// workspace that submitted feedback, with how many items it submitted.
+type ExperienceFeedbackSourceView struct {
+	WorkspaceID string `json:"workspace_id"`
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Count       int64  `json:"count"`
 }
 
 type ExperienceFeedbackSummaryResponse struct {
-	All             int64 `json:"all"`
-	AcceptedBucket  int64 `json:"accepted_bucket"`
-	ClosedBucket    int64 `json:"closed_bucket"`
-	PendingForAdmin int64 `json:"pending_for_admin"`
-	NeedsVerifyMine int64 `json:"needs_verify_for_reporter"`
+	All             int64                          `json:"all"`
+	AcceptedBucket  int64                          `json:"accepted_bucket"`
+	ClosedBucket    int64                          `json:"closed_bucket"`
+	PendingForAdmin int64                          `json:"pending_for_admin"`
+	NeedsVerifyMine int64                          `json:"needs_verify_for_reporter"`
+	Sources         []ExperienceFeedbackSourceView `json:"sources"`
 }
 
 // experienceFeedbackListFilters resolves the list query into column filters.
@@ -174,6 +193,13 @@ type experienceFeedbackFilter struct {
 	StatusIn          []string
 	CreatedFrom       pgtype.Timestamptz
 	CreatedTo         pgtype.Timestamptz
+	// SourceWorkspaceID narrows to one submitting workspace; only hub
+	// members may set it, everyone else has it ignored.
+	SourceWorkspaceID pgtype.UUID
+	// VisibleWorkspaceID/VisibleUserID restrict non-hub viewers to feedback
+	// sourced from their workspace or reported by them.
+	VisibleWorkspaceID pgtype.UUID
+	VisibleUserID      pgtype.UUID
 }
 
 func splitCSV(raw string) []string {
@@ -205,7 +231,7 @@ func parseFeedbackTime(raw string, endOfDay bool) pgtype.Timestamptz {
 	return pgtype.Timestamptz{}
 }
 
-func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin bool) (experienceFeedbackFilter, bool) {
+func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin, allowSource bool) (experienceFeedbackFilter, bool) {
 	q := r.URL.Query()
 	f := experienceFeedbackFilter{}
 	if tk := strings.TrimSpace(q.Get("type_key")); tk != "" {
@@ -252,6 +278,13 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin b
 		f.AssigneeIDs = appendUUID(f.AssigneeIDs, hid)
 	}
 	f.StatusIn = splitCSV(q.Get("statuses"))
+	if allowSource {
+		if raw := strings.TrimSpace(q.Get("source_workspace_id")); raw != "" {
+			if id, err := util.ParseUUID(raw); err == nil {
+				f.SourceWorkspaceID = id
+			}
+		}
+	}
 
 	view := strings.TrimSpace(q.Get("view"))
 	switch view {
@@ -373,7 +406,7 @@ func experienceFeedbackListSort(r *http.Request) (field string, dir string, work
 
 // Resolve the workspace, links and actors once per page. A quiet open
 // board should not need a database round trip per row on every refresh.
-func (h *Handler) experienceFeedbackItems(r *http.Request, rows []db.ExperienceFeedback) []ExperienceFeedbackListItem {
+func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbackAccess, rows []db.ExperienceFeedback) []ExperienceFeedbackListItem {
 	items := make([]ExperienceFeedbackListItem, 0, len(rows))
 	if len(rows) == 0 {
 		return items
@@ -384,6 +417,29 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, rows []db.ExperienceF
 	if err == nil {
 		prefix = issuePrefixForWorkspace(ws)
 		slug = ws.Slug
+	}
+	// The link opens the feedback where the viewer can act on it: the hub for
+	// hub members, otherwise the workspace the request came from.
+	if !acc.canManage() {
+		if lws, err := h.Queries.GetWorkspace(r.Context(), acc.requestWS); err == nil {
+			slug = lws.Slug
+		}
+	}
+	sourceViews := map[pgtype.UUID]*ExperienceFeedbackSourceWorkspaceView{}
+	for _, row := range rows {
+		if !row.SourceWorkspaceID.Valid || row.SourceWorkspaceID == row.WorkspaceID {
+			continue
+		}
+		if _, ok := sourceViews[row.SourceWorkspaceID]; ok {
+			continue
+		}
+		if sws, err := h.Queries.GetWorkspace(r.Context(), row.SourceWorkspaceID); err == nil {
+			sourceViews[row.SourceWorkspaceID] = &ExperienceFeedbackSourceWorkspaceView{
+				ID:   uuidToString(row.SourceWorkspaceID),
+				Name: sws.Name,
+				Slug: sws.Slug,
+			}
+		}
 	}
 	links := h.feedbackLinks(r, rows, prefix)
 	ids := db.ListFeedbackActorNamesParams{WorkspaceID: wsID}
@@ -410,9 +466,13 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, rows []db.ExperienceF
 		}
 	}
 	for _, row := range rows {
-		item := experienceFeedbackItem(row, links)
+		item := experienceFeedbackItem(row, links, acc)
 		if slug != "" {
 			item.URL = experienceFeedbackWebURL(h.cfg.AppURL, slug, item.DisplayID)
+		}
+		if view, ok := sourceViews[row.SourceWorkspaceID]; ok {
+			v := *view
+			item.SourceWorkspace = &v
 		}
 		item.Reporter.Name = names[actorKey{"member", row.ReporterUserID}]
 		if item.Handler != nil {
@@ -426,6 +486,7 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, rows []db.ExperienceF
 func experienceFeedbackItem(
 	row db.ExperienceFeedback,
 	links map[pgtype.UUID]ExperienceFeedbackLinkedIssueView,
+	acc experienceFeedbackAccess,
 ) ExperienceFeedbackListItem {
 	item := ExperienceFeedbackListItem{
 		ID:        uuidToString(row.ID),
@@ -443,20 +504,32 @@ func experienceFeedbackItem(
 		Permissions: ExperienceFeedbackPermissions{},
 		Transitions: []ExperienceFeedbackTransitionOption{},
 	}
-	// Collaboration is open to every workspace member: anyone may edit,
-	// delete, assign, hand over and move a feedback through its workflow.
-	item.Permissions.CanEdit = true
-	item.Permissions.CanDelete = true
-	item.Transitions = experienceFeedbackAvailableTransitions(row.Status)
-	if row.Status == "pending" {
-		item.Permissions.CanAccept = true
-	}
-	item.Permissions.CanAssign = !row.LinkedIssueID.Valid
-	if !row.LinkedIssueID.Valid && (row.Status == "accepted" || row.Status == "in_progress") {
-		item.Permissions.CanHandover = true
-	}
-	if row.Status == "awaiting_verification" {
-		item.Permissions.CanVerify = true
+	if acc.canManage() {
+		// Hub members collaborate on every feedback in the hub: anyone may
+		// edit, delete, assign, hand over and move it through its workflow.
+		item.Permissions.CanEdit = true
+		item.Permissions.CanDelete = true
+		item.Transitions = experienceFeedbackAvailableTransitions(row.Status)
+		if row.Status == "pending" {
+			item.Permissions.CanAccept = true
+		}
+		item.Permissions.CanAssign = !row.LinkedIssueID.Valid
+		if !row.LinkedIssueID.Valid && (row.Status == "accepted" || row.Status == "in_progress") {
+			item.Permissions.CanHandover = true
+		}
+		if row.Status == "awaiting_verification" {
+			item.Permissions.CanVerify = true
+		}
+	} else {
+		// Outside the hub a member only owns what they reported: they may edit
+		// or delete it and decide its verification, but never accept, assign,
+		// move or hand it over.
+		item.Permissions.CanEdit = acc.canEdit(row)
+		item.Permissions.CanDelete = acc.canEdit(row)
+		if row.Status == "awaiting_verification" && acc.canVerify(row) {
+			item.Permissions.CanVerify = true
+			item.Transitions = experienceFeedbackVerifyTransitions()
+		}
 	}
 	_, primaryVisible := links[row.LinkedIssueID]
 	if row.HandlerType.Valid && row.HandlerID.Valid && (!row.LinkedIssueID.Valid || primaryVisible) {
@@ -494,15 +567,25 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerUserID)
 	if title := strings.TrimSpace(r.URL.Query().Get("similar_title")); title != "" {
-		h.similarFeedback(w, r, wsUUID, title, r.URL.Query().Get("similar_scene"))
+		h.similarFeedback(w, r, acc, title, r.URL.Query().Get("similar_scene"))
 		return
 	}
-	admin := isExperienceFeedbackAdmin(member.Role)
-	filters, ok := experienceFeedbackListFilters(r, viewerUserID, admin)
+	// 「待受理」 is the hub's intake queue: only hub members may ask for it.
+	// Without a hub the legacy role rule applies.
+	admin := acc.canManage()
+	if !acc.hubEnabled {
+		admin = isExperienceFeedbackAdmin(member.Role)
+	}
+	filters, ok := experienceFeedbackListFilters(r, viewerUserID, admin, acc.canManage())
 	if !ok {
-		writeError(w, http.StatusForbidden, "admin role required")
+		writeError(w, http.StatusForbidden, "forbidden")
 		return
+	}
+	if !acc.canManage() {
+		filters.VisibleWorkspaceID = wsUUID
+		filters.VisibleUserID = parseUUID(viewerUserID)
 	}
 	page := queryIntDefault(r, "page", 1)
 	pageSize := queryIntDefault(r, "page_size", 20)
@@ -517,18 +600,21 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	sortField, sortDir, workflowSort := experienceFeedbackListSort(r)
 
 	countParams := db.CountExperienceFeedbackParams{
-		WorkspaceID:       wsUUID,
-		TypeKey:           filters.TypeKey,
-		SceneKey:          filters.SceneKey,
-		TypeKeys:          filters.TypeKeys,
-		SubmitterIds:      filters.SubmitterIDs,
-		AssigneeIds:       filters.AssigneeIDs,
-		IncludeUnassigned: filters.IncludeUnassigned,
-		StatusIn:          filters.StatusIn,
-		CreatedFrom:       filters.CreatedFrom,
-		CreatedTo:         filters.CreatedTo,
-		SearchQuery:       searchQuery,
-		SearchIn:          searchIn,
+		WorkspaceID:        acc.storageWS,
+		TypeKey:            filters.TypeKey,
+		SceneKey:           filters.SceneKey,
+		TypeKeys:           filters.TypeKeys,
+		SubmitterIds:       filters.SubmitterIDs,
+		AssigneeIds:        filters.AssigneeIDs,
+		IncludeUnassigned:  filters.IncludeUnassigned,
+		StatusIn:           filters.StatusIn,
+		CreatedFrom:        filters.CreatedFrom,
+		CreatedTo:          filters.CreatedTo,
+		SourceWorkspaceID:  filters.SourceWorkspaceID,
+		VisibleWorkspaceID: filters.VisibleWorkspaceID,
+		VisibleUserID:      filters.VisibleUserID,
+		SearchQuery:        searchQuery,
+		SearchIn:           searchIn,
 	}
 	total, err := h.Queries.CountExperienceFeedback(r.Context(), countParams)
 	if err != nil {
@@ -538,39 +624,45 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	var rows []db.ExperienceFeedback
 	if workflowSort {
 		rows, err = h.Queries.ListExperienceFeedbackWorkflowOrder(r.Context(), db.ListExperienceFeedbackWorkflowOrderParams{
-			WorkspaceID:       wsUUID,
-			TypeKey:           filters.TypeKey,
-			SceneKey:          filters.SceneKey,
-			TypeKeys:          filters.TypeKeys,
-			SubmitterIds:      filters.SubmitterIDs,
-			AssigneeIds:       filters.AssigneeIDs,
-			IncludeUnassigned: filters.IncludeUnassigned,
-			StatusIn:          filters.StatusIn,
-			CreatedFrom:       filters.CreatedFrom,
-			CreatedTo:         filters.CreatedTo,
-			SearchQuery:       searchQuery,
-			SearchIn:          searchIn,
-			PageLimit:         int32(pageSize),
-			PageOffset:        int32(offset),
+			WorkspaceID:        acc.storageWS,
+			TypeKey:            filters.TypeKey,
+			SceneKey:           filters.SceneKey,
+			TypeKeys:           filters.TypeKeys,
+			SubmitterIds:       filters.SubmitterIDs,
+			AssigneeIds:        filters.AssigneeIDs,
+			IncludeUnassigned:  filters.IncludeUnassigned,
+			StatusIn:           filters.StatusIn,
+			CreatedFrom:        filters.CreatedFrom,
+			CreatedTo:          filters.CreatedTo,
+			SourceWorkspaceID:  filters.SourceWorkspaceID,
+			VisibleWorkspaceID: filters.VisibleWorkspaceID,
+			VisibleUserID:      filters.VisibleUserID,
+			SearchQuery:        searchQuery,
+			SearchIn:           searchIn,
+			PageLimit:          int32(pageSize),
+			PageOffset:         int32(offset),
 		})
 	} else {
 		rows, err = h.Queries.ListExperienceFeedback(r.Context(), db.ListExperienceFeedbackParams{
-			WorkspaceID:       wsUUID,
-			TypeKey:           filters.TypeKey,
-			SceneKey:          filters.SceneKey,
-			TypeKeys:          filters.TypeKeys,
-			SubmitterIds:      filters.SubmitterIDs,
-			AssigneeIds:       filters.AssigneeIDs,
-			IncludeUnassigned: filters.IncludeUnassigned,
-			StatusIn:          filters.StatusIn,
-			CreatedFrom:       filters.CreatedFrom,
-			CreatedTo:         filters.CreatedTo,
-			SearchQuery:       searchQuery,
-			SearchIn:          searchIn,
-			SortField:         sortField,
-			SortDir:           sortDir,
-			PageLimit:         int32(pageSize),
-			PageOffset:        int32(offset),
+			WorkspaceID:        acc.storageWS,
+			TypeKey:            filters.TypeKey,
+			SceneKey:           filters.SceneKey,
+			TypeKeys:           filters.TypeKeys,
+			SubmitterIds:       filters.SubmitterIDs,
+			AssigneeIds:        filters.AssigneeIDs,
+			IncludeUnassigned:  filters.IncludeUnassigned,
+			StatusIn:           filters.StatusIn,
+			CreatedFrom:        filters.CreatedFrom,
+			CreatedTo:          filters.CreatedTo,
+			SourceWorkspaceID:  filters.SourceWorkspaceID,
+			VisibleWorkspaceID: filters.VisibleWorkspaceID,
+			VisibleUserID:      filters.VisibleUserID,
+			SearchQuery:        searchQuery,
+			SearchIn:           searchIn,
+			SortField:          sortField,
+			SortDir:            sortDir,
+			PageLimit:          int32(pageSize),
+			PageOffset:         int32(offset),
 		})
 	}
 	if err != nil {
@@ -578,7 +670,7 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	items := h.experienceFeedbackItems(r, rows)
+	items := h.experienceFeedbackItems(r, acc, rows)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":     items,
 		"total":     total,
@@ -601,44 +693,50 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 		return
 	}
 	userID := parseUUID(uuidToString(member.UserID))
+	viewerID := uuidToString(member.UserID)
+	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerID)
 
-	all, err := h.Queries.CountExperienceFeedback(r.Context(), db.CountExperienceFeedbackParams{
-		WorkspaceID:  wsUUID,
-		TypeKeys:     []string{},
-		SubmitterIds: []pgtype.UUID{},
-		AssigneeIds:  []pgtype.UUID{},
-		StatusIn:     []string{},
-	})
+	// Counts always cover what the viewer may see: the whole hub for hub
+	// members, their visible slice for everyone else.
+	var visibleWorkspaceID, visibleUserID pgtype.UUID
+	if !acc.canManage() {
+		visibleWorkspaceID = wsUUID
+		visibleUserID = userID
+	}
+	count := func(statusIn []string) (int64, error) {
+		return h.Queries.CountExperienceFeedback(r.Context(), db.CountExperienceFeedbackParams{
+			WorkspaceID:        acc.storageWS,
+			TypeKeys:           []string{},
+			SubmitterIds:       []pgtype.UUID{},
+			AssigneeIds:        []pgtype.UUID{},
+			StatusIn:           statusIn,
+			VisibleWorkspaceID: visibleWorkspaceID,
+			VisibleUserID:      visibleUserID,
+		})
+	}
+	all, err := count([]string{})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to summarize feedback")
 		return
 	}
-	accepted, err := h.Queries.CountExperienceFeedback(r.Context(), db.CountExperienceFeedbackParams{
-		WorkspaceID:  wsUUID,
-		TypeKeys:     []string{},
-		SubmitterIds: []pgtype.UUID{},
-		AssigneeIds:  []pgtype.UUID{},
-		StatusIn:     []string{"accepted", "in_progress", "awaiting_verification"},
-	})
+	accepted, err := count([]string{"accepted", "in_progress", "awaiting_verification"})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to summarize feedback")
 		return
 	}
-	closed, err := h.Queries.CountExperienceFeedback(r.Context(), db.CountExperienceFeedbackParams{
-		WorkspaceID:  wsUUID,
-		TypeKeys:     []string{},
-		SubmitterIds: []pgtype.UUID{},
-		AssigneeIds:  []pgtype.UUID{},
-		StatusIn:     []string{"closed", "declined"},
-	})
+	closed, err := count([]string{"closed", "declined"})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to summarize feedback")
 		return
 	}
 	var pendingAdmin int64
-	if isExperienceFeedbackAdmin(member.Role) {
+	admin := acc.canManage()
+	if !acc.hubEnabled {
+		admin = isExperienceFeedbackAdmin(member.Role)
+	}
+	if admin {
 		pendingAdmin, err = h.Queries.CountExperienceFeedbackByStatus(r.Context(), db.CountExperienceFeedbackByStatusParams{
-			WorkspaceID: wsUUID,
+			WorkspaceID: acc.storageWS,
 			Status:      "pending",
 		})
 		if err != nil {
@@ -647,12 +745,28 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 		}
 	}
 	needsVerify, err := h.Queries.CountExperienceFeedbackNeedsVerifyForReporter(r.Context(), db.CountExperienceFeedbackNeedsVerifyForReporterParams{
-		WorkspaceID:    wsUUID,
+		WorkspaceID:    acc.storageWS,
 		ReporterUserID: userID,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to summarize feedback")
 		return
+	}
+	sources := []ExperienceFeedbackSourceView{}
+	if acc.canManage() && acc.hubEnabled {
+		rows, err := h.Queries.ListExperienceFeedbackSources(r.Context(), acc.storageWS)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to summarize feedback")
+			return
+		}
+		for _, row := range rows {
+			sources = append(sources, ExperienceFeedbackSourceView{
+				WorkspaceID: uuidToString(row.WorkspaceID),
+				Name:        row.Name,
+				Slug:        row.Slug,
+				Count:       row.Count,
+			})
+		}
 	}
 
 	writeJSON(w, http.StatusOK, ExperienceFeedbackSummaryResponse{
@@ -661,6 +775,7 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 		ClosedBucket:    closed,
 		PendingForAdmin: pendingAdmin,
 		NeedsVerifyMine: needsVerify,
+		Sources:         sources,
 	})
 }
 
@@ -699,7 +814,7 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	_, ok = requireUserID(w, r)
+	viewerUserID, ok := requireUserID(w, r)
 	if !ok {
 		return
 	}
@@ -707,6 +822,10 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
+	// Feedback is stored in the hub workspace; source_workspace_id keeps the
+	// workspace the reporter submitted from. Idempotency keys and attachments
+	// stay scoped to the request workspace.
+	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerUserID)
 
 	var req CreateExperienceFeedbackRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -774,7 +893,7 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 				return
 			}
 			row, err := qtx.GetExperienceFeedbackByID(r.Context(), db.GetExperienceFeedbackByIDParams{
-				WorkspaceID: wsUUID,
+				WorkspaceID: acc.storageWS,
 				ID:          existing.FeedbackID,
 			})
 			if err != nil {
@@ -791,7 +910,7 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 			}
 			// Only drop the stored objects once the rows are really gone.
 			h.deleteS3Objects(r.Context(), duplicateURLs)
-			detail, ok := h.experienceFeedbackDetailResponse(w, r, row)
+			detail, ok := h.experienceFeedbackDetailResponse(w, r, acc, row)
 			if !ok {
 				return
 			}
@@ -805,7 +924,7 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	}
 
 	num, err := qtx.IncrementExperienceFeedbackCounter(r.Context(), db.IncrementExperienceFeedbackCounterParams{
-		WorkspaceID: wsUUID,
+		WorkspaceID: acc.storageWS,
 		TypeKey:     req.TypeKey,
 	})
 	if err != nil {
@@ -814,15 +933,16 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 	created, err := qtx.CreateExperienceFeedback(r.Context(), db.CreateExperienceFeedbackParams{
-		WorkspaceID:     wsUUID,
-		TypeKey:         req.TypeKey,
-		Number:          num,
-		Title:           req.Title,
-		Body:            req.Body,
-		SceneKey:        req.SceneKey,
-		ReporterUserID:  parseUUID(actor.ReporterID),
-		SubmittedByType: pgtype.Text{String: actor.Type, Valid: true},
-		SubmittedByID:   parseUUID(actor.ID),
+		WorkspaceID:       acc.storageWS,
+		TypeKey:           req.TypeKey,
+		Number:            num,
+		Title:             req.Title,
+		Body:              req.Body,
+		SceneKey:          req.SceneKey,
+		ReporterUserID:    parseUUID(actor.ReporterID),
+		SubmittedByType:   pgtype.Text{String: actor.Type, Valid: true},
+		SubmittedByID:     parseUUID(actor.ID),
+		SourceWorkspaceID: wsUUID,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create feedback")
@@ -844,7 +964,7 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		}
 	}
 	if _, err := qtx.CreateExperienceFeedbackEvent(r.Context(), db.CreateExperienceFeedbackEventParams{
-		WorkspaceID: wsUUID,
+		WorkspaceID: acc.storageWS,
 		FeedbackID:  created.ID,
 		Kind:        "system",
 		ActorType:   actor.Type,
@@ -870,8 +990,8 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	h.publishFeedbackChange(workspaceID)
-	detail, ok := h.experienceFeedbackDetailResponse(w, r, created)
+	h.publishExperienceFeedbackChange(workspaceID, acc.storageWS)
+	detail, ok := h.experienceFeedbackDetailResponse(w, r, acc, created)
 	if !ok {
 		return
 	}
@@ -929,10 +1049,7 @@ func (h *Handler) reconcileReplayAttachments(
 	if len(attachmentIDs) == 0 {
 		return nil, true
 	}
-	existing, err := qtx.ListFeedbackAttachments(r.Context(), db.ListFeedbackAttachmentsParams{
-		WorkspaceID: wsUUID,
-		FeedbackID:  feedbackID,
-	})
+	existing, err := qtx.ListFeedbackAttachments(r.Context(), feedbackID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create feedback")
 		return nil, false

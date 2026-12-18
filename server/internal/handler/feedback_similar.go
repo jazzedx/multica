@@ -88,8 +88,17 @@ func rankFeedbackTitles(query, scene string, rows []db.ListFeedbackTitlesRow) []
 	return best
 }
 
-func (h *Handler) similarFeedback(w http.ResponseWriter, r *http.Request, workspaceID pgtype.UUID, title, scene string) {
-	rows, err := h.Queries.ListFeedbackTitles(r.Context(), workspaceID)
+func (h *Handler) similarFeedback(w http.ResponseWriter, r *http.Request, acc experienceFeedbackAccess, title, scene string) {
+	var visibleWorkspaceID, visibleUserID pgtype.UUID
+	if !acc.canManage() {
+		visibleWorkspaceID = acc.requestWS
+		visibleUserID = parseUUID(acc.viewerID)
+	}
+	rows, err := h.Queries.ListFeedbackTitles(r.Context(), db.ListFeedbackTitlesParams{
+		WorkspaceID:        acc.storageWS,
+		VisibleWorkspaceID: visibleWorkspaceID,
+		VisibleUserID:      visibleUserID,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to check similar feedback")
 		return

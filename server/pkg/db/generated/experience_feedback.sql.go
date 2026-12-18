@@ -17,51 +17,60 @@ FROM experience_feedback
 WHERE workspace_id = $1
   AND ($2::text IS NULL OR type_key = $2)
   AND ($3::text IS NULL OR scene_key = $3)
+  AND ($4::uuid IS NULL OR source_workspace_id = $4)
   AND (
-    cardinality($4::text[]) = 0
-    OR type_key = ANY ($4::text[])
+    $5::uuid IS NULL
+    OR source_workspace_id = $5
+    OR reporter_user_id = $6
   )
   AND (
-    cardinality($5::uuid[]) = 0
-    OR reporter_user_id = ANY ($5::uuid[])
+    cardinality($7::text[]) = 0
+    OR type_key = ANY ($7::text[])
   )
   AND (
-    (cardinality($6::uuid[]) = 0 AND NOT $7::bool)
-    OR handler_id = ANY ($6::uuid[])
-    OR ($7::bool AND handler_id IS NULL)
+    cardinality($8::uuid[]) = 0
+    OR reporter_user_id = ANY ($8::uuid[])
   )
   AND (
-    cardinality($8::text[]) = 0
-    OR status = ANY ($8::text[])
+    (cardinality($9::uuid[]) = 0 AND NOT $10::bool)
+    OR handler_id = ANY ($9::uuid[])
+    OR ($10::bool AND handler_id IS NULL)
   )
   AND (
-    $9::timestamptz IS NULL
-    OR created_at >= $9::timestamptz
+    cardinality($11::text[]) = 0
+    OR status = ANY ($11::text[])
   )
   AND (
-    $10::timestamptz IS NULL
-    OR created_at < $10::timestamptz
+    $12::timestamptz IS NULL
+    OR created_at >= $12::timestamptz
   )
   AND (
-    $11::text IS NULL
-    OR ($12::text IN ('title', 'all') AND title ILIKE $11)
-    OR ($12::text IN ('body', 'all') AND body ILIKE $11)
+    $13::timestamptz IS NULL
+    OR created_at < $13::timestamptz
+  )
+  AND (
+    $14::text IS NULL
+    OR ($15::text IN ('title', 'all') AND title ILIKE $14)
+    OR ($15::text IN ('body', 'all') AND body ILIKE $14)
   )
 `
 
 type CountExperienceFeedbackParams struct {
-	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
-	TypeKey           pgtype.Text        `json:"type_key"`
-	SceneKey          pgtype.Text        `json:"scene_key"`
-	TypeKeys          []string           `json:"type_keys"`
-	SubmitterIds      []pgtype.UUID      `json:"submitter_ids"`
-	AssigneeIds       []pgtype.UUID      `json:"assignee_ids"`
-	IncludeUnassigned bool               `json:"include_unassigned"`
-	StatusIn          []string           `json:"status_in"`
-	CreatedFrom       pgtype.Timestamptz `json:"created_from"`
-	CreatedTo         pgtype.Timestamptz `json:"created_to"`
-	SearchQuery       pgtype.Text        `json:"search_query"`
-	SearchIn          string             `json:"search_in"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	TypeKey            pgtype.Text        `json:"type_key"`
+	SceneKey           pgtype.Text        `json:"scene_key"`
+	SourceWorkspaceID  pgtype.UUID        `json:"source_workspace_id"`
+	VisibleWorkspaceID pgtype.UUID        `json:"visible_workspace_id"`
+	VisibleUserID      pgtype.UUID        `json:"visible_user_id"`
+	TypeKeys           []string           `json:"type_keys"`
+	SubmitterIds       []pgtype.UUID      `json:"submitter_ids"`
+	AssigneeIds        []pgtype.UUID      `json:"assignee_ids"`
+	IncludeUnassigned  bool               `json:"include_unassigned"`
+	StatusIn           []string           `json:"status_in"`
+	CreatedFrom        pgtype.Timestamptz `json:"created_from"`
+	CreatedTo          pgtype.Timestamptz `json:"created_to"`
+	SearchQuery        pgtype.Text        `json:"search_query"`
+	SearchIn           string             `json:"search_in"`
 }
 
 func (q *Queries) CountExperienceFeedback(ctx context.Context, arg CountExperienceFeedbackParams) (int64, error) {
@@ -69,6 +78,9 @@ func (q *Queries) CountExperienceFeedback(ctx context.Context, arg CountExperien
 		arg.WorkspaceID,
 		arg.TypeKey,
 		arg.SceneKey,
+		arg.SourceWorkspaceID,
+		arg.VisibleWorkspaceID,
+		arg.VisibleUserID,
 		arg.TypeKeys,
 		arg.SubmitterIds,
 		arg.AssigneeIds,
@@ -125,23 +137,24 @@ func (q *Queries) CountExperienceFeedbackNeedsVerifyForReporter(ctx context.Cont
 const createExperienceFeedback = `-- name: CreateExperienceFeedback :one
 INSERT INTO experience_feedback (
     workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id,
-    submitted_by_type, submitted_by_id
+    submitted_by_type, submitted_by_id, source_workspace_id
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9
+    $1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9, $10
 )
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
 `
 
 type CreateExperienceFeedbackParams struct {
-	WorkspaceID     pgtype.UUID `json:"workspace_id"`
-	TypeKey         string      `json:"type_key"`
-	Number          int32       `json:"number"`
-	Title           string      `json:"title"`
-	Body            string      `json:"body"`
-	SceneKey        string      `json:"scene_key"`
-	ReporterUserID  pgtype.UUID `json:"reporter_user_id"`
-	SubmittedByType pgtype.Text `json:"submitted_by_type"`
-	SubmittedByID   pgtype.UUID `json:"submitted_by_id"`
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	TypeKey           string      `json:"type_key"`
+	Number            int32       `json:"number"`
+	Title             string      `json:"title"`
+	Body              string      `json:"body"`
+	SceneKey          string      `json:"scene_key"`
+	ReporterUserID    pgtype.UUID `json:"reporter_user_id"`
+	SubmittedByType   pgtype.Text `json:"submitted_by_type"`
+	SubmittedByID     pgtype.UUID `json:"submitted_by_id"`
+	SourceWorkspaceID pgtype.UUID `json:"source_workspace_id"`
 }
 
 func (q *Queries) CreateExperienceFeedback(ctx context.Context, arg CreateExperienceFeedbackParams) (ExperienceFeedback, error) {
@@ -155,6 +168,7 @@ func (q *Queries) CreateExperienceFeedback(ctx context.Context, arg CreateExperi
 		arg.ReporterUserID,
 		arg.SubmittedByType,
 		arg.SubmittedByID,
+		arg.SourceWorkspaceID,
 	)
 	var i ExperienceFeedback
 	err := row.Scan(
@@ -175,6 +189,7 @@ func (q *Queries) CreateExperienceFeedback(ctx context.Context, arg CreateExperi
 		&i.SubmittedByType,
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
+		&i.SourceWorkspaceID,
 	)
 	return i, err
 }
@@ -374,16 +389,11 @@ func (q *Queries) DeleteExperienceFeedbackEventsByWorkspace(ctx context.Context,
 
 const deleteExperienceFeedbackIdempotencyByFeedback = `-- name: DeleteExperienceFeedbackIdempotencyByFeedback :exec
 DELETE FROM experience_feedback_idempotency
-WHERE workspace_id = $1 AND feedback_id = $2
+WHERE feedback_id = $1
 `
 
-type DeleteExperienceFeedbackIdempotencyByFeedbackParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	FeedbackID  pgtype.UUID `json:"feedback_id"`
-}
-
-func (q *Queries) DeleteExperienceFeedbackIdempotencyByFeedback(ctx context.Context, arg DeleteExperienceFeedbackIdempotencyByFeedbackParams) error {
-	_, err := q.db.Exec(ctx, deleteExperienceFeedbackIdempotencyByFeedback, arg.WorkspaceID, arg.FeedbackID)
+func (q *Queries) DeleteExperienceFeedbackIdempotencyByFeedback(ctx context.Context, feedbackID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteExperienceFeedbackIdempotencyByFeedback, feedbackID)
 	return err
 }
 
@@ -398,7 +408,7 @@ func (q *Queries) DeleteExperienceFeedbackRowsByWorkspace(ctx context.Context, w
 }
 
 const getExperienceFeedbackByID = `-- name: GetExperienceFeedbackByID :one
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
 FROM experience_feedback
 WHERE workspace_id = $1 AND id = $2
 `
@@ -429,12 +439,13 @@ func (q *Queries) GetExperienceFeedbackByID(ctx context.Context, arg GetExperien
 		&i.SubmittedByType,
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
+		&i.SourceWorkspaceID,
 	)
 	return i, err
 }
 
 const getExperienceFeedbackByTypeNumber = `-- name: GetExperienceFeedbackByTypeNumber :one
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
 FROM experience_feedback
 WHERE workspace_id = $1 AND type_key = $2 AND number = $3
 `
@@ -466,6 +477,7 @@ func (q *Queries) GetExperienceFeedbackByTypeNumber(ctx context.Context, arg Get
 		&i.SubmittedByType,
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
+		&i.SourceWorkspaceID,
 	)
 	return i, err
 }
@@ -515,82 +527,91 @@ func (q *Queries) IncrementExperienceFeedbackCounter(ctx context.Context, arg In
 }
 
 const listExperienceFeedback = `-- name: ListExperienceFeedback :many
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
 FROM experience_feedback
 WHERE workspace_id = $1
   AND ($2::text IS NULL OR type_key = $2)
   AND ($3::text IS NULL OR scene_key = $3)
+  AND ($4::uuid IS NULL OR source_workspace_id = $4)
   AND (
-    cardinality($4::text[]) = 0
-    OR type_key = ANY ($4::text[])
+    $5::uuid IS NULL
+    OR source_workspace_id = $5
+    OR reporter_user_id = $6
   )
   AND (
-    cardinality($5::uuid[]) = 0
-    OR reporter_user_id = ANY ($5::uuid[])
+    cardinality($7::text[]) = 0
+    OR type_key = ANY ($7::text[])
   )
   AND (
-    (cardinality($6::uuid[]) = 0 AND NOT $7::bool)
-    OR handler_id = ANY ($6::uuid[])
-    OR ($7::bool AND handler_id IS NULL)
+    cardinality($8::uuid[]) = 0
+    OR reporter_user_id = ANY ($8::uuid[])
   )
   AND (
-    cardinality($8::text[]) = 0
-    OR status = ANY ($8::text[])
+    (cardinality($9::uuid[]) = 0 AND NOT $10::bool)
+    OR handler_id = ANY ($9::uuid[])
+    OR ($10::bool AND handler_id IS NULL)
   )
   AND (
-    $9::timestamptz IS NULL
-    OR created_at >= $9::timestamptz
+    cardinality($11::text[]) = 0
+    OR status = ANY ($11::text[])
   )
   AND (
-    $10::timestamptz IS NULL
-    OR created_at < $10::timestamptz
+    $12::timestamptz IS NULL
+    OR created_at >= $12::timestamptz
   )
   AND (
-    $11::text IS NULL
-    OR ($12::text IN ('title', 'all') AND title ILIKE $11)
-    OR ($12::text IN ('body', 'all') AND body ILIKE $11)
+    $13::timestamptz IS NULL
+    OR created_at < $13::timestamptz
+  )
+  AND (
+    $14::text IS NULL
+    OR ($15::text IN ('title', 'all') AND title ILIKE $14)
+    OR ($15::text IN ('body', 'all') AND body ILIKE $14)
   )
 ORDER BY
-  CASE WHEN $13::text = 'display_id' AND $14::text = 'asc'
+  CASE WHEN $16::text = 'display_id' AND $17::text = 'asc'
     THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END ASC NULLS LAST,
-  CASE WHEN $13::text = 'display_id' AND $14::text = 'desc'
+  CASE WHEN $16::text = 'display_id' AND $17::text = 'desc'
     THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END DESC NULLS LAST,
-  CASE WHEN $13::text = 'type_key' AND $14::text = 'asc' THEN type_key END ASC NULLS LAST,
-  CASE WHEN $13::text = 'type_key' AND $14::text = 'desc' THEN type_key END DESC NULLS LAST,
-  CASE WHEN $13::text = 'title' AND $14::text = 'asc' THEN lower(title) END ASC NULLS LAST,
-  CASE WHEN $13::text = 'title' AND $14::text = 'desc' THEN lower(title) END DESC NULLS LAST,
-  CASE WHEN $13::text = 'status' AND $14::text = 'asc' THEN
+  CASE WHEN $16::text = 'type_key' AND $17::text = 'asc' THEN type_key END ASC NULLS LAST,
+  CASE WHEN $16::text = 'type_key' AND $17::text = 'desc' THEN type_key END DESC NULLS LAST,
+  CASE WHEN $16::text = 'title' AND $17::text = 'asc' THEN lower(title) END ASC NULLS LAST,
+  CASE WHEN $16::text = 'title' AND $17::text = 'desc' THEN lower(title) END DESC NULLS LAST,
+  CASE WHEN $16::text = 'status' AND $17::text = 'asc' THEN
     CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
   END ASC NULLS LAST,
-  CASE WHEN $13::text = 'status' AND $14::text = 'desc' THEN
+  CASE WHEN $16::text = 'status' AND $17::text = 'desc' THEN
     CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
   END DESC NULLS LAST,
-  CASE WHEN $13::text = 'created_at' AND $14::text = 'asc' THEN created_at END ASC NULLS LAST,
-  CASE WHEN $13::text = 'created_at' AND $14::text = 'desc' THEN created_at END DESC NULLS LAST,
-  CASE WHEN $13::text = 'updated_at' AND $14::text = 'asc' THEN updated_at END ASC NULLS LAST,
-  CASE WHEN $13::text = 'updated_at' AND $14::text = 'desc' THEN updated_at END DESC NULLS LAST,
+  CASE WHEN $16::text = 'created_at' AND $17::text = 'asc' THEN created_at END ASC NULLS LAST,
+  CASE WHEN $16::text = 'created_at' AND $17::text = 'desc' THEN created_at END DESC NULLS LAST,
+  CASE WHEN $16::text = 'updated_at' AND $17::text = 'asc' THEN updated_at END ASC NULLS LAST,
+  CASE WHEN $16::text = 'updated_at' AND $17::text = 'desc' THEN updated_at END DESC NULLS LAST,
   created_at DESC,
   id DESC
-LIMIT $16 OFFSET $15
+LIMIT $19 OFFSET $18
 `
 
 type ListExperienceFeedbackParams struct {
-	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
-	TypeKey           pgtype.Text        `json:"type_key"`
-	SceneKey          pgtype.Text        `json:"scene_key"`
-	TypeKeys          []string           `json:"type_keys"`
-	SubmitterIds      []pgtype.UUID      `json:"submitter_ids"`
-	AssigneeIds       []pgtype.UUID      `json:"assignee_ids"`
-	IncludeUnassigned bool               `json:"include_unassigned"`
-	StatusIn          []string           `json:"status_in"`
-	CreatedFrom       pgtype.Timestamptz `json:"created_from"`
-	CreatedTo         pgtype.Timestamptz `json:"created_to"`
-	SearchQuery       pgtype.Text        `json:"search_query"`
-	SearchIn          string             `json:"search_in"`
-	SortField         string             `json:"sort_field"`
-	SortDir           string             `json:"sort_dir"`
-	PageOffset        int32              `json:"page_offset"`
-	PageLimit         int32              `json:"page_limit"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	TypeKey            pgtype.Text        `json:"type_key"`
+	SceneKey           pgtype.Text        `json:"scene_key"`
+	SourceWorkspaceID  pgtype.UUID        `json:"source_workspace_id"`
+	VisibleWorkspaceID pgtype.UUID        `json:"visible_workspace_id"`
+	VisibleUserID      pgtype.UUID        `json:"visible_user_id"`
+	TypeKeys           []string           `json:"type_keys"`
+	SubmitterIds       []pgtype.UUID      `json:"submitter_ids"`
+	AssigneeIds        []pgtype.UUID      `json:"assignee_ids"`
+	IncludeUnassigned  bool               `json:"include_unassigned"`
+	StatusIn           []string           `json:"status_in"`
+	CreatedFrom        pgtype.Timestamptz `json:"created_from"`
+	CreatedTo          pgtype.Timestamptz `json:"created_to"`
+	SearchQuery        pgtype.Text        `json:"search_query"`
+	SearchIn           string             `json:"search_in"`
+	SortField          string             `json:"sort_field"`
+	SortDir            string             `json:"sort_dir"`
+	PageOffset         int32              `json:"page_offset"`
+	PageLimit          int32              `json:"page_limit"`
 }
 
 func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperienceFeedbackParams) ([]ExperienceFeedback, error) {
@@ -598,6 +619,9 @@ func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperience
 		arg.WorkspaceID,
 		arg.TypeKey,
 		arg.SceneKey,
+		arg.SourceWorkspaceID,
+		arg.VisibleWorkspaceID,
+		arg.VisibleUserID,
 		arg.TypeKeys,
 		arg.SubmitterIds,
 		arg.AssigneeIds,
@@ -637,6 +661,7 @@ func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperience
 			&i.SubmittedByType,
 			&i.SubmittedByID,
 			&i.AdditionalIssueIds,
+			&i.SourceWorkspaceID,
 		); err != nil {
 			return nil, err
 		}
@@ -733,41 +758,88 @@ func (q *Queries) ListExperienceFeedbackEvents(ctx context.Context, arg ListExpe
 	return items, nil
 }
 
+const listExperienceFeedbackSources = `-- name: ListExperienceFeedbackSources :many
+SELECT f.source_workspace_id AS workspace_id, w.name, w.slug, count(*)::bigint AS count
+FROM experience_feedback f
+JOIN workspace w ON w.id = f.source_workspace_id
+WHERE f.workspace_id = $1
+GROUP BY f.source_workspace_id, w.name, w.slug
+ORDER BY count(*) DESC, w.name ASC
+`
+
+type ListExperienceFeedbackSourcesRow struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Name        string      `json:"name"`
+	Slug        string      `json:"slug"`
+	Count       int64       `json:"count"`
+}
+
+func (q *Queries) ListExperienceFeedbackSources(ctx context.Context, workspaceID pgtype.UUID) ([]ListExperienceFeedbackSourcesRow, error) {
+	rows, err := q.db.Query(ctx, listExperienceFeedbackSources, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListExperienceFeedbackSourcesRow{}
+	for rows.Next() {
+		var i ListExperienceFeedbackSourcesRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.Name,
+			&i.Slug,
+			&i.Count,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExperienceFeedbackWorkflowOrder = `-- name: ListExperienceFeedbackWorkflowOrder :many
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
 FROM experience_feedback
 WHERE workspace_id = $1
   AND ($2::text IS NULL OR type_key = $2)
   AND ($3::text IS NULL OR scene_key = $3)
+  AND ($4::uuid IS NULL OR source_workspace_id = $4)
   AND (
-    cardinality($4::text[]) = 0
-    OR type_key = ANY ($4::text[])
+    $5::uuid IS NULL
+    OR source_workspace_id = $5
+    OR reporter_user_id = $6
   )
   AND (
-    cardinality($5::uuid[]) = 0
-    OR reporter_user_id = ANY ($5::uuid[])
+    cardinality($7::text[]) = 0
+    OR type_key = ANY ($7::text[])
   )
   AND (
-    (cardinality($6::uuid[]) = 0 AND NOT $7::bool)
-    OR handler_id = ANY ($6::uuid[])
-    OR ($7::bool AND handler_id IS NULL)
+    cardinality($8::uuid[]) = 0
+    OR reporter_user_id = ANY ($8::uuid[])
   )
   AND (
-    cardinality($8::text[]) = 0
-    OR status = ANY ($8::text[])
+    (cardinality($9::uuid[]) = 0 AND NOT $10::bool)
+    OR handler_id = ANY ($9::uuid[])
+    OR ($10::bool AND handler_id IS NULL)
   )
   AND (
-    $9::timestamptz IS NULL
-    OR created_at >= $9::timestamptz
+    cardinality($11::text[]) = 0
+    OR status = ANY ($11::text[])
   )
   AND (
-    $10::timestamptz IS NULL
-    OR created_at < $10::timestamptz
+    $12::timestamptz IS NULL
+    OR created_at >= $12::timestamptz
   )
   AND (
-    $11::text IS NULL
-    OR ($12::text IN ('title', 'all') AND title ILIKE $11)
-    OR ($12::text IN ('body', 'all') AND body ILIKE $11)
+    $13::timestamptz IS NULL
+    OR created_at < $13::timestamptz
+  )
+  AND (
+    $14::text IS NULL
+    OR ($15::text IN ('title', 'all') AND title ILIKE $14)
+    OR ($15::text IN ('body', 'all') AND body ILIKE $14)
   )
 ORDER BY
   CASE status
@@ -780,24 +852,27 @@ ORDER BY
     ELSE 99
   END,
   updated_at DESC
-LIMIT $14 OFFSET $13
+LIMIT $17 OFFSET $16
 `
 
 type ListExperienceFeedbackWorkflowOrderParams struct {
-	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
-	TypeKey           pgtype.Text        `json:"type_key"`
-	SceneKey          pgtype.Text        `json:"scene_key"`
-	TypeKeys          []string           `json:"type_keys"`
-	SubmitterIds      []pgtype.UUID      `json:"submitter_ids"`
-	AssigneeIds       []pgtype.UUID      `json:"assignee_ids"`
-	IncludeUnassigned bool               `json:"include_unassigned"`
-	StatusIn          []string           `json:"status_in"`
-	CreatedFrom       pgtype.Timestamptz `json:"created_from"`
-	CreatedTo         pgtype.Timestamptz `json:"created_to"`
-	SearchQuery       pgtype.Text        `json:"search_query"`
-	SearchIn          string             `json:"search_in"`
-	PageOffset        int32              `json:"page_offset"`
-	PageLimit         int32              `json:"page_limit"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	TypeKey            pgtype.Text        `json:"type_key"`
+	SceneKey           pgtype.Text        `json:"scene_key"`
+	SourceWorkspaceID  pgtype.UUID        `json:"source_workspace_id"`
+	VisibleWorkspaceID pgtype.UUID        `json:"visible_workspace_id"`
+	VisibleUserID      pgtype.UUID        `json:"visible_user_id"`
+	TypeKeys           []string           `json:"type_keys"`
+	SubmitterIds       []pgtype.UUID      `json:"submitter_ids"`
+	AssigneeIds        []pgtype.UUID      `json:"assignee_ids"`
+	IncludeUnassigned  bool               `json:"include_unassigned"`
+	StatusIn           []string           `json:"status_in"`
+	CreatedFrom        pgtype.Timestamptz `json:"created_from"`
+	CreatedTo          pgtype.Timestamptz `json:"created_to"`
+	SearchQuery        pgtype.Text        `json:"search_query"`
+	SearchIn           string             `json:"search_in"`
+	PageOffset         int32              `json:"page_offset"`
+	PageLimit          int32              `json:"page_limit"`
 }
 
 func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg ListExperienceFeedbackWorkflowOrderParams) ([]ExperienceFeedback, error) {
@@ -805,6 +880,9 @@ func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg L
 		arg.WorkspaceID,
 		arg.TypeKey,
 		arg.SceneKey,
+		arg.SourceWorkspaceID,
+		arg.VisibleWorkspaceID,
+		arg.VisibleUserID,
 		arg.TypeKeys,
 		arg.SubmitterIds,
 		arg.AssigneeIds,
@@ -842,6 +920,7 @@ func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg L
 			&i.SubmittedByType,
 			&i.SubmittedByID,
 			&i.AdditionalIssueIds,
+			&i.SourceWorkspaceID,
 		); err != nil {
 			return nil, err
 		}
@@ -940,8 +1019,19 @@ const listFeedbackTitles = `-- name: ListFeedbackTitles :many
 SELECT type_key, number, title, scene_key, status
 FROM experience_feedback
 WHERE workspace_id = $1
+  AND (
+    $2::uuid IS NULL
+    OR source_workspace_id = $2
+    OR reporter_user_id = $3
+  )
 ORDER BY updated_at DESC, id
 `
+
+type ListFeedbackTitlesParams struct {
+	WorkspaceID        pgtype.UUID `json:"workspace_id"`
+	VisibleWorkspaceID pgtype.UUID `json:"visible_workspace_id"`
+	VisibleUserID      pgtype.UUID `json:"visible_user_id"`
+}
 
 type ListFeedbackTitlesRow struct {
 	TypeKey  string `json:"type_key"`
@@ -951,8 +1041,8 @@ type ListFeedbackTitlesRow struct {
 	Status   string `json:"status"`
 }
 
-func (q *Queries) ListFeedbackTitles(ctx context.Context, workspaceID pgtype.UUID) ([]ListFeedbackTitlesRow, error) {
-	rows, err := q.db.Query(ctx, listFeedbackTitles, workspaceID)
+func (q *Queries) ListFeedbackTitles(ctx context.Context, arg ListFeedbackTitlesParams) ([]ListFeedbackTitlesRow, error) {
+	rows, err := q.db.Query(ctx, listFeedbackTitles, arg.WorkspaceID, arg.VisibleWorkspaceID, arg.VisibleUserID)
 	if err != nil {
 		return nil, err
 	}
@@ -978,7 +1068,7 @@ func (q *Queries) ListFeedbackTitles(ctx context.Context, workspaceID pgtype.UUI
 }
 
 const lockFeedbackLinks = `-- name: LockFeedbackLinks :one
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids FROM experience_feedback
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id FROM experience_feedback
 WHERE workspace_id = $1 AND id = $2
 FOR NO KEY UPDATE
 `
@@ -1009,6 +1099,7 @@ func (q *Queries) LockFeedbackLinks(ctx context.Context, arg LockFeedbackLinksPa
 		&i.SubmittedByType,
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
+		&i.SourceWorkspaceID,
 	)
 	return i, err
 }
@@ -1034,7 +1125,7 @@ const setFeedbackLinks = `-- name: SetFeedbackLinks :one
 UPDATE experience_feedback
 SET linked_issue_id = $3, additional_issue_ids = $4, updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
 `
 
 type SetFeedbackLinksParams struct {
@@ -1070,6 +1161,7 @@ func (q *Queries) SetFeedbackLinks(ctx context.Context, arg SetFeedbackLinksPara
 		&i.SubmittedByType,
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
+		&i.SourceWorkspaceID,
 	)
 	return i, err
 }
@@ -1081,7 +1173,7 @@ SET status = 'accepted',
     handler_id = $4,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2 AND status = 'pending'
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
 `
 
 type UpdateExperienceFeedbackAcceptedParams struct {
@@ -1117,6 +1209,7 @@ func (q *Queries) UpdateExperienceFeedbackAccepted(ctx context.Context, arg Upda
 		&i.SubmittedByType,
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
+		&i.SourceWorkspaceID,
 	)
 	return i, err
 }
@@ -1128,7 +1221,7 @@ SET title = $3,
     scene_key = $5,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
 `
 
 type UpdateExperienceFeedbackContentParams struct {
@@ -1166,6 +1259,7 @@ func (q *Queries) UpdateExperienceFeedbackContent(ctx context.Context, arg Updat
 		&i.SubmittedByType,
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
+		&i.SourceWorkspaceID,
 	)
 	return i, err
 }
@@ -1176,7 +1270,7 @@ SET handler_type = $3,
     handler_id = $4,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
 `
 
 type UpdateExperienceFeedbackHandlerParams struct {
@@ -1212,6 +1306,7 @@ func (q *Queries) UpdateExperienceFeedbackHandler(ctx context.Context, arg Updat
 		&i.SubmittedByType,
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
+		&i.SourceWorkspaceID,
 	)
 	return i, err
 }
@@ -1221,7 +1316,7 @@ UPDATE experience_feedback
 SET status = $3,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
 `
 
 type UpdateExperienceFeedbackStatusParams struct {
@@ -1251,6 +1346,7 @@ func (q *Queries) UpdateExperienceFeedbackStatus(ctx context.Context, arg Update
 		&i.SubmittedByType,
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
+		&i.SourceWorkspaceID,
 	)
 	return i, err
 }
