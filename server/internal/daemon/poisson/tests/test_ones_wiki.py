@@ -230,6 +230,16 @@ with wiki._member_store('org', 'member') as store:
         with self.assertRaisesRegex(wiki.WikiError, 'No accessible'):
             self.invoke('wiki_operation_status', {'request_id': 'move1'})
 
+    def test_openapi_directory_refuses_a_truncated_page_list(self):
+        def rows(count):
+            return {'pages': [{'id': f'page{i}', 'title': str(i), 'parentID': ''} for i in range(count)]}
+        self.client.request.return_value = rows(wiki._OPENAPI_PAGE_LIMIT - 1)
+        tree = wiki._tree_result(wiki._openapi_tree(self.client, 'key', 'one', 'space'), {})
+        self.assertEqual(tree['total_pages'], wiki._OPENAPI_PAGE_LIMIT - 1)
+        self.client.request.return_value = rows(wiki._OPENAPI_PAGE_LIMIT)
+        with self.assertRaisesRegex(wiki.WikiError, 'too many pages'):
+            wiki._openapi_tree(self.client, 'key', 'one', 'space')
+
     def test_isolated_relay_process_loads_wiki_adapter(self):
         envelope = {'adapter': 'ones-wiki', 'username': 'user', 'secret': 'fixture',
                     'rpc': {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',

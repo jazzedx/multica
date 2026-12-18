@@ -210,32 +210,6 @@ def _pat_call(name, arguments, pat):
     if name == 'wiki_read_page_tree':
         index = _openapi_tree(client, pat, team, arguments['space_id'])
         return _tree_result(index, arguments)
-    return {'tree': _space_tree(client, pat, team, arguments.get('space_id'))}
-
-
-def _space_tree(client, token, team, space_id):
-    if type(space_id) is not str or not space_id:
-        raise WikiError('Select a space before reading its pages.')
-    data = _data(client.request(
-        f'/openapi/v2/wiki/spaces/{urllib.parse.quote(space_id)}/pages?teamID={urllib.parse.quote(team)}&limit=500', bearer=token))
-    rows = data.get('pages') if isinstance(data, dict) else None
-    nodes = {}
-    order = []
-    for row in rows if isinstance(rows, list) else []:
-        if not isinstance(row, dict) or type(row.get('id')) is not str or _ID.fullmatch(row['id']) is None:
-            continue
-        node = {'id': row['id'], 'title': str(row.get('title') or '')[:300],
-                'parent_page_id': row.get('parentID') if type(row.get('parentID')) is str else '', 'children': []}
-        nodes[node['id']] = node
-        order.append(node)
-    roots = []
-    for node in order:
-        parent = nodes.get(node['parent_page_id'])
-        if parent is None or parent is node:
-            roots.append(node)
-        else:
-            parent['children'].append(node)
-    return roots
 
 
 @contextmanager
@@ -674,11 +648,19 @@ def _run_once(store, team, request_id, fingerprint, write):
 
 # --- ONES Wiki directory, move and upload (ones-mcp-plus tool names) ---
 
+_OPENAPI_PAGE_LIMIT = 500
+
+
 def _openapi_tree(client, token, team, space_id):
     """Build a full tree snapshot from the OpenAPI page list."""
     data = _data(client.request(
-        f'/openapi/v2/wiki/spaces/{urllib.parse.quote(space_id)}/pages?teamID={urllib.parse.quote(team)}&limit=500', bearer=token))
+        f'/openapi/v2/wiki/spaces/{urllib.parse.quote(space_id)}/pages?teamID={urllib.parse.quote(team)}'
+        f'&limit={_OPENAPI_PAGE_LIMIT}', bearer=token))
     rows = data.get('pages') if isinstance(data, dict) else None
+    # The list has no cursor. A full page may hide more pages, and a partial
+    # directory would carry a wrong total and a revision that moves rely on.
+    if isinstance(rows, list) and len(rows) >= _OPENAPI_PAGE_LIMIT:
+        raise WikiError('This space has too many pages to read its directory completely.')
     nodes = {}
     order = []
     for row in rows if isinstance(rows, list) else []:
