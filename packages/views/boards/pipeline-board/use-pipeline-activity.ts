@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { collaborationOptions } from "@multica/core/collaboration";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentWorkspace } from "@multica/core/paths";
@@ -13,6 +13,7 @@ import {
   ISSUE_OWNERS_MAX_IDENTIFIERS,
   issueOwnersOptions,
   repositoryListOptions,
+  type RepositoryActivity,
 } from "@multica/core/resources";
 import { indexCollaboration, type CollaborationIndex } from "../boards-model";
 import {
@@ -36,6 +37,22 @@ import type { usePipelineFilters } from "./pipeline-filters";
 
 type PipelineFilterState = ReturnType<typeof usePipelineFilters>;
 
+/**
+ * Flattens the per-repository window queries into parallel arrays. Without a
+ * combine, useQueries hands back a new array every render and every memo
+ * below it recomputes; the combined result is structurally shared, so its
+ * arrays keep their identity until a query actually changes.
+ */
+export function combineActivity(results: UseQueryResult<RepositoryActivity>[]) {
+  return {
+    data: results.map((r) => r.data),
+    dataUpdatedAt: results.map((r) => r.dataUpdatedAt),
+    isPending: results.map((r) => r.isPending),
+    isError: results.map((r) => r.isError),
+    refetch: results.map((r) => r.refetch),
+  };
+}
+
 export function usePipelineActivity(filters: PipelineFilterState) {
   const wsId = useWorkspaceId();
   const { calendar } = filters;
@@ -56,12 +73,13 @@ export function usePipelineActivity(filters: PipelineFilterState) {
   const openRepoId = scopedRepos.length === 1 ? scopedRepos[0]!.id : picked.primary?.id ?? "";
   const toolId = picked.tool?.id;
 
-  const activityQueries = useQueries({
+  const activity = useQueries({
     queries: scopedRepos.map((repo) =>
       activityWindowOptions(wsId, repo.id, range, tz, {
         includeOpen: repo.id === openRepoId,
       }),
     ),
+    combine: combineActivity,
   });
   // The tool repository is normally one of the scoped windows; only a filter
   // that hides it needs a read of its own.
@@ -99,10 +117,19 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     enabled: !!wsId,
   });
 
-  const openQuery = activityQueries[scopedRepos.findIndex((repo) => repo.id === openRepoId)];
+  const openIndex = scopedRepos.findIndex((repo) => repo.id === openRepoId);
+  const openQuery =
+    openIndex >= 0
+      ? {
+          data: activity.data[openIndex],
+          dataUpdatedAt: activity.dataUpdatedAt[openIndex] ?? 0,
+          isPending: activity.isPending[openIndex] ?? false,
+          isError: activity.isError[openIndex] ?? false,
+        }
+      : undefined;
   const repoRows = useMemo(
-    () => rowsFromQueries(scopedRepos, activityQueries.map((q) => q.data)),
-    [activityQueries, scopedRepos],
+    () => rowsFromQueries(scopedRepos, activity.data),
+    [activity.data, scopedRepos],
   );
   const datasets = useMemo(() => repoRows.map((row) => row.data), [repoRows]);
   const summary = useMemo(() => aggregateActivitySummary(datasets), [datasets]);
@@ -159,14 +186,14 @@ export function usePipelineActivity(filters: PipelineFilterState) {
 
   const toolRow = toolId ? repoRows.find((row) => row.repository.id === toolId) : undefined;
   const toolCommits = toolRow?.data.summary.commits ?? toolQuery.data?.summary.commits ?? 0;
-  const activityPending = activityQueries.some((q) => q.isPending && !q.isError);
+  const activityPending = activity.isPending.some((pending, i) => pending && !activity.isError[i]);
   const commitRatio = useMemo(() => agentCommitRatio(commits), [commits]);
 
   // Query results are fresh objects every render; read them through a ref so
   // `refetch` keeps one identity and the header sync never sees a new callback.
   const latest = useRef({
     repos,
-    activityQueries,
+    activity,
     toolQuery,
     collaborationQuery,
     ownersQuery,
@@ -177,7 +204,7 @@ export function usePipelineActivity(filters: PipelineFilterState) {
   });
   latest.current = {
     repos,
-    activityQueries,
+    activity,
     toolQuery,
     collaborationQuery,
     ownersQuery,
@@ -190,7 +217,7 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     const q = latest.current;
     await Promise.all([
       q.repos.refetch(),
-      ...q.activityQueries.map((query) => query.refetch()),
+      ...q.activity.refetch.map((refetchOne) => refetchOne()),
       ...(q.needsTool ? [q.toolQuery.refetch()] : []),
       q.collaborationQuery.refetch(),
       ...(q.ownersEnabled ? [q.ownersQuery.refetch()] : []),
@@ -230,12 +257,12 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     partial,
     noReadyRepos: !repos.isPending && repos.isSuccess && readyRepos.length === 0,
     isLoading: repos.isPending || (scopedRepos.length > 0 && activityPending),
-    isError: repos.isError || activityQueries.some((q) => q.isError),
+    isError: repos.isError || activity.isError.some(Boolean),
     openSectionError: !!openQuery?.isError,
     openSectionLoading: openQuery ? openQuery.isPending : false,
     refetch,
     dataUpdatedAt: Math.max(
-      ...activityQueries.map((q) => q.dataUpdatedAt),
+      ...activity.dataUpdatedAt,
       toolQuery.dataUpdatedAt,
       0,
     ),
