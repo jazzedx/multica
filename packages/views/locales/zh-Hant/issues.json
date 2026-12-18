@@ -767,7 +767,7 @@
     "filter_empty": "目前篩選下沒有動態",
     "filter_mentions_empty": "沒有提及你的留言",
     "waiting_loading": "正在載入任務資訊，請稍候",
-    "waiting_processing": "資訊處理中，請等待更多資訊",
+    "waiting_processing": "智能體工作中，請等待",
     "waiting_failed": "處理失敗",
     "waiting_retry": "重試",
     "waiting_retrying": "重試中...",

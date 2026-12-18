@@ -1228,7 +1228,10 @@ export function IssueDetailSkeleton({
           </div>
         )}
       </div>
-      <IssueWaitingFloat state={{ kind: "loading" }} />
+      <IssueWaitingFloat
+        state={{ kind: "loading" }}
+        className="pointer-events-none absolute inset-x-0 bottom-6 z-20 px-4"
+      />
     </div>
   );
 }
@@ -4951,10 +4954,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           )}
           <div
             ref={composerRef}
+            data-comment-composer=""
             data-sticky-composer={stickyComposer || undefined}
             data-comment-images={commentImageLayout}
             className={cn(
-              "mt-4",
+              "relative mt-4",
               stickyComposer &&
                 "sticky bottom-0 z-10 bg-background pb-4 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-gradient-to-t before:from-background before:to-transparent",
               // Mirrors the column's bottom padding; the composer is never sticky below `md`.
@@ -4968,6 +4972,12 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                 draft key. */}
             {stickyComposer && (
               <ComposerDock className="bottom-full mb-3" jump={jumpToLatestButton} />
+            )}
+            {waitingState && (
+              <IssueWaitingFloat
+                state={waitingState}
+                className="pointer-events-none relative z-20 mb-2 px-4"
+              />
             )}
             {(desktopPage || !landingChromeHeld) && (
               <CommentInput
@@ -5019,7 +5029,6 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             className="absolute bottom-0 right-3 top-12"
           />
         )}
-        {waitingState && <IssueWaitingFloat state={waitingState} />}
       </div>
     </CurrentIssueRenderContextProvider>
   );

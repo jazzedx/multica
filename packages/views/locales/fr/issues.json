@@ -781,7 +781,7 @@
     "filter_empty": "Aucune activité ne correspond à ce filtre",
     "filter_mentions_empty": "Aucun commentaire ne vous mentionne ici",
     "waiting_loading": "Chargement des détails de la tâche, veuillez patienter",
-    "waiting_processing": "Traitement des informations, veuillez patienter",
+    "waiting_processing": "L'agent travaille, veuillez patienter",
     "waiting_failed": "Le traitement a échoué",
     "waiting_retry": "Réessayer",
     "waiting_retrying": "Nouvelle tentative...",

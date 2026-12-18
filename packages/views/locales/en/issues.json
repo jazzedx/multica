@@ -781,7 +781,7 @@
     "filter_empty": "No activity matches this filter",
     "filter_mentions_empty": "No comments mention you here",
     "waiting_loading": "Loading task details, please wait",
-    "waiting_processing": "Processing information, please wait for more",
+    "waiting_processing": "Agent is working, please wait",
     "waiting_failed": "Processing failed",
     "waiting_retry": "Retry",
     "waiting_retrying": "Retrying...",

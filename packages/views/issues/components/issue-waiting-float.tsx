@@ -11,12 +11,13 @@ export type IssueWaitingFloatState =
   | { kind: "failed"; reason: string; onRetry: () => void; retrying?: boolean };
 
 /**
- * Floating "still working" hint shown over the issue content column while the
- * timeline loads or an agent run is queued/running. The wrapper is
- * pointer-events-none so readers can keep scrolling and reading existing
- * comments; only the failure state's retry button takes pointer events.
- * Three-dot motion is disabled under prefers-reduced-motion, leaving a static
- * hint with the same text.
+ * "Still working" hint shown while the timeline loads or an agent run is
+ * queued/running. Callers dock it at the bottom of the content column, right
+ * above the comment composer, so it never sits over the conversation canvas.
+ * The wrapper is pointer-events-none so readers can keep scrolling and reading
+ * existing comments; only the failure state's retry button takes pointer
+ * events. Three-dot motion is disabled under prefers-reduced-motion, leaving a
+ * static hint with the same text.
  */
 export function IssueWaitingFloat({
   state,
@@ -32,7 +33,7 @@ export function IssueWaitingFloat({
     <div
       data-issue-waiting-float={state.kind}
       className={cn(
-        "pointer-events-none absolute inset-x-0 top-1/2 z-20 flex -translate-y-1/2 justify-center px-4",
+        "flex justify-center",
         className,
       )}
     >

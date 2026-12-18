@@ -5640,7 +5640,11 @@ describe("IssueDetail (shared)", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-issue-waiting-float="processing"]')).not.toBeNull(),
     );
-    expect(screen.getByText("Processing information, please wait for more")).toBeInTheDocument();
+    expect(screen.getByText("Agent is working, please wait")).toBeInTheDocument();
+    // Docked directly above the comment composer rather than floating over the canvas.
+    expect(
+      container.querySelector('[data-comment-composer] [data-issue-waiting-float="processing"]'),
+    ).not.toBeNull();
     // Existing comments stay rendered and readable behind the floating hint.
     expect(container.querySelector("#comment-comment-1")).not.toBeNull();
 

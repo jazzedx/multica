@@ -760,7 +760,7 @@
     "filter_empty": "Ninguna actividad coincide con este filtro",
     "filter_mentions_empty": "Ningún comentario te menciona aquí",
     "waiting_loading": "Cargando los datos de la tarea, espera un momento",
-    "waiting_processing": "Procesando información, espera más detalles",
+    "waiting_processing": "El agente está trabajando, espera un momento",
     "waiting_failed": "Error de procesamiento",
     "waiting_retry": "Reintentar",
     "waiting_retrying": "Reintentando...",

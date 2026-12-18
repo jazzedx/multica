@@ -28,7 +28,7 @@ describe("IssueWaitingFloat", () => {
   it("shows the processing hint while an agent run is active", () => {
     renderFloat({ kind: "processing" });
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Processing information, please wait for more",
+      "Agent is working, please wait",
     );
   });
 

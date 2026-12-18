@@ -767,7 +767,7 @@
     "filter_empty": "이 필터와 일치하는 활동이 없습니다",
     "filter_mentions_empty": "나를 멘션한 댓글이 없습니다",
     "waiting_loading": "작업 정보를 불러오는 중입니다. 잠시 기다려 주세요",
-    "waiting_processing": "정보를 처리 중입니다. 추가 정보를 기다려 주세요",
+    "waiting_processing": "에이전트가 작업 중입니다. 잠시 기다려 주세요",
     "waiting_failed": "처리 실패",
     "waiting_retry": "다시 시도",
     "waiting_retrying": "다시 시도 중...",

@@ -808,7 +808,7 @@
     "filter_empty": "Нет активности, соответствующей фильтру",
     "filter_mentions_empty": "Здесь нет комментариев с упоминанием вас",
     "waiting_loading": "Загрузка данных задачи, подождите",
-    "waiting_processing": "Обработка информации, ожидайте",
+    "waiting_processing": "Агент работает, подождите",
     "waiting_failed": "Ошибка обработки",
     "waiting_retry": "Повторить",
     "waiting_retrying": "Повтор…",
