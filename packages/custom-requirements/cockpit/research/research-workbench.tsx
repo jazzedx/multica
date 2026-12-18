@@ -137,6 +137,7 @@ type CanvasView = "cards" | "graph";
 type ChangeFilter = ResearchChangeFilter;
 type MaterialFilter = "all" | "pending";
 type RightPanelView = "assistant" | "evidence";
+type DeliverMode = "text" | "file";
 
 interface CanvasEntry {
   entry: KnowledgeBaseEntry;
@@ -304,12 +305,12 @@ export function ResearchWorkbench({
   const [draftBusyMaterialId, setDraftBusyMaterialId] = useState<string | null>(null);
   const [focusDropTick, setFocusDropTick] = useState(0);
   const [deliverOpen, setDeliverOpen] = useState(false);
+  const [deliverMode, setDeliverMode] = useState<DeliverMode>("text");
   const [rightView, setRightView] = useState<RightPanelView>("assistant");
   const [candidateSeed, setCandidateSeed] = useState<CandidateSeed | null>(null);
   const draftBusyRef = useRef(false);
 
   const stats = useMemo(() => researchStats(catalog), [catalog]);
-  const constCount = useMemo(() => domainEntries(catalog, "const").length, [catalog]);
   const canvasEntries = useMemo<CanvasEntry[]>(() => {
     if (!catalog) return [];
     const result: CanvasEntry[] = [];
@@ -662,7 +663,8 @@ export function ResearchWorkbench({
     }
   };
 
-  const openDeliver = () => {
+  const openDeliver = (mode: DeliverMode = "text") => {
+    setDeliverMode(mode);
     setDeliverOpen(true);
     setFocusDropTick((tick) => tick + 1);
   };
@@ -715,18 +717,6 @@ export function ResearchWorkbench({
     if (row) selectEntry(row);
   };
 
-  const resetToFullScope = () => {
-    setActiveDomain("all");
-    setFocusMaterialId(null);
-    setCanvasMode("research");
-    setView("cards");
-    setFilter("all");
-    setMaterialFilter("all");
-    setNavQuery("");
-    setSelectedEntryId(null);
-    setRightView("assistant");
-  };
-
   const handleMaterialCreated = (materialId: string) => {
     setFocusMaterialId(materialId);
     setActiveDomain("all");
@@ -772,63 +762,36 @@ export function ResearchWorkbench({
     return content;
   };
 
+  const topActions = (
+    <>
+      <label className="flex cursor-pointer items-center gap-2 text-caption" title={RESEARCH_COPY.diffToggleHint}>
+        <Switch checked={diffEnabled} onCheckedChange={setDiffEnabled} size="sm" aria-label={RESEARCH_COPY.diffToggle} />
+        {RESEARCH_COPY.diffToggle}
+      </label>
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        onClick={() => void exportSheet()}
+        disabled={busy || !catalog || !hasAnyEntries}
+        title={hasAnyEntries ? RESEARCH_COPY.exportSheetHint : RESEARCH_COPY.knowledgeEmpty}
+      >
+        {RESEARCH_COPY.exportSheet}
+      </Button>
+      <Button
+        type="button"
+        size="xs"
+        onClick={() => void lockAndPush()}
+        disabled={busy || !catalog || stats.locked === 0}
+        title={stats.locked === 0 ? RESEARCH_COPY.lockAndPushEmpty : RESEARCH_COPY.lockAndPushHint}
+      >
+        {RESEARCH_COPY.lockAndPush}
+      </Button>
+    </>
+  );
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-      <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-2">
-        <ul aria-label={RESEARCH_COPY.overviewTitle} className="flex flex-wrap items-center gap-1.5">
-          {[
-            { key: "materials", label: RESEARCH_COPY.statMaterials, value: stats.materials, onSelect: resetToFullScope },
-            { key: "modules", label: RESEARCH_COPY.statModules, value: stats.modules, onSelect: () => selectDomain("mod") },
-            { key: "flows", label: RESEARCH_COPY.statFlows, value: stats.flows, onSelect: () => selectDomain("flow") },
-            { key: "rules", label: RESEARCH_COPY.statRules, value: stats.rules, onSelect: () => selectDomain("rule") },
-            { key: "consts", label: RESEARCH_COPY.statConsts, value: constCount, onSelect: () => selectDomain("const") },
-            { key: "conflicts", label: RESEARCH_COPY.statConflicts, value: stats.conflicts, onSelect: selectConflicts },
-            { key: "candidates", label: RESEARCH_COPY.statCandidates, value: candidates.length, onSelect: selectOutput },
-          ].map((stat) => (
-            <li key={stat.key}>
-              <button
-                type="button"
-                data-stat={stat.key}
-                onClick={stat.onSelect}
-                className={cn(
-                  "flex items-center gap-1 rounded-md border bg-muted/40 px-2.5 py-1 text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/70",
-                  focusRing(),
-                )}
-              >
-                <span className="font-semibold tabular-nums">{stat.value}</span>
-                <span className="text-muted-foreground">{stat.label}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="flex cursor-pointer items-center gap-2 text-caption" title={RESEARCH_COPY.diffToggleHint}>
-            <Switch checked={diffEnabled} onCheckedChange={setDiffEnabled} size="sm" aria-label={RESEARCH_COPY.diffToggle} />
-            {RESEARCH_COPY.diffToggle}
-          </label>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            onClick={() => void exportSheet()}
-            disabled={busy || !catalog || !hasAnyEntries}
-            title={hasAnyEntries ? RESEARCH_COPY.exportSheetHint : RESEARCH_COPY.knowledgeEmpty}
-          >
-            {RESEARCH_COPY.exportSheet}
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            onClick={() => void lockAndPush()}
-            disabled={busy || !catalog || stats.locked === 0}
-            title={stats.locked === 0 ? RESEARCH_COPY.lockAndPushEmpty : RESEARCH_COPY.lockAndPushHint}
-          >
-            {RESEARCH_COPY.lockAndPush}
-          </Button>
-        </div>
-      </header>
-
       {notice ? <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{notice}</p> : null}
 
       {knowledgeGate(
@@ -877,28 +840,33 @@ export function ResearchWorkbench({
                   onMaterialCreated={handleMaterialCreated}
                   onGenerateDrafts={(material) => void generateDrafts(material)}
                   focusTick={deliverOpen ? focusDropTick : 0}
+                  entryMode={deliverMode}
+                  onModeChange={setDeliverMode}
                 />
               </div>
             }
           />
 
           {canvasMode === "output" ? (
-            <OutputZone
-              wsId={wsId}
-              project={project}
-              candidates={candidates}
-              selected={selected}
-              contracts={contracts}
-              prd={prd}
-              requirementContext={requirementContext}
-              catalog={catalog}
-              seed={candidateSeed}
-              onSeedConsumed={() => setCandidateSeed(null)}
-              onSelectRequirement={onSelectRequirement}
-              onChanged={onChanged}
-              onOpenWorkbench={onOpenWorkbench}
-              onGoDocsAnalysis={goDocsAnalysis}
-            />
+            <div className="grid min-w-0 gap-3">
+              <div className="flex flex-wrap items-center justify-end gap-1.5">{topActions}</div>
+              <OutputZone
+                wsId={wsId}
+                project={project}
+                candidates={candidates}
+                selected={selected}
+                contracts={contracts}
+                prd={prd}
+                requirementContext={requirementContext}
+                catalog={catalog}
+                seed={candidateSeed}
+                onSeedConsumed={() => setCandidateSeed(null)}
+                onSelectRequirement={onSelectRequirement}
+                onChanged={onChanged}
+                onOpenWorkbench={onOpenWorkbench}
+                onGoDocsAnalysis={goDocsAnalysis}
+              />
+            </div>
           ) : (
             <StructuredCanvas
               catalog={catalog!}
@@ -945,6 +913,7 @@ export function ResearchWorkbench({
               onClearQuery={() => setNavQuery("")}
               hasAnyEntries={hasAnyEntries}
               onFocusDrop={openDeliver}
+              topActions={topActions}
             />
           )}
 
@@ -966,6 +935,7 @@ export function ResearchWorkbench({
             onSelectMaterial={(material) => selectMaterial(material, true)}
             view={rightView}
             onView={setRightView}
+            onOpenDeliver={() => openDeliver()}
           />
         </div>,
       )}
@@ -1285,6 +1255,7 @@ function StructuredCanvas({
   onClearQuery,
   hasAnyEntries,
   onFocusDrop,
+  topActions,
 }: {
   catalog: ProjectKnowledgeBase;
   changes: Readonly<Record<string, EntryChangeInfo>>;
@@ -1317,7 +1288,8 @@ function StructuredCanvas({
   query: string;
   onClearQuery: () => void;
   hasAnyEntries: boolean;
-  onFocusDrop: () => void;
+  onFocusDrop: (mode?: DeliverMode) => void;
+  topActions: React.ReactNode;
 }) {
   const domainTitle = focusMaterial
     ? RESEARCH_COPY.canvasVerify(focusMaterial.name || focusMaterial.materialId)
@@ -1337,9 +1309,43 @@ function StructuredCanvas({
   ];
   const filterLabel = (label: string, count: number) => `${label}（${count}）`;
 
+  const coldStartEntries: {
+    key: string;
+    title: string;
+    hint: string;
+    mode: DeliverMode;
+    modeLabel: string;
+    icon: React.ReactNode;
+  }[] = [
+    {
+      key: "upload",
+      title: RESEARCH_COPY.coldStartUploadTitle,
+      hint: RESEARCH_COPY.coldStartUploadHint,
+      mode: "file",
+      modeLabel: RESEARCH_COPY.coldStartModeFile,
+      icon: <FileAudio className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />,
+    },
+    {
+      key: "paste",
+      title: RESEARCH_COPY.coldStartPasteTitle,
+      hint: RESEARCH_COPY.coldStartPasteHint,
+      mode: "text",
+      modeLabel: RESEARCH_COPY.coldStartModeText,
+      icon: <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />,
+    },
+    {
+      key: "import",
+      title: RESEARCH_COPY.coldStartImportTitle,
+      hint: RESEARCH_COPY.coldStartImportHint,
+      mode: "file",
+      modeLabel: RESEARCH_COPY.coldStartModeFile,
+      icon: <FileSpreadsheet className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />,
+    },
+  ];
+
   return (
     <section aria-label={RESEARCH_COPY.overviewTitle} className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
         <nav aria-label={RESEARCH_COPY.overviewTitle} className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground">
           <span className="shrink-0">{RESEARCH_COPY.canvasAll}</span>
           <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
@@ -1348,15 +1354,18 @@ function StructuredCanvas({
             <Badge variant="secondary" className="shrink-0">{RESEARCH_COPY.navEntryCount(focusLinkedCount)}</Badge>
           ) : null}
         </nav>
-        <div role="group" aria-label={RESEARCH_COPY.viewSwitchLabel} className="flex items-center gap-1 rounded-lg bg-muted/60 p-1">
-          <button type="button" aria-pressed={view === "cards"} onClick={() => onView("cards")} className={cn(viewButtonClass, view === "cards" && viewButtonActive)}>
-            <LayoutGrid className="size-3.5" aria-hidden="true" />
-            {RESEARCH_COPY.viewCards}
-          </button>
-          <button type="button" aria-pressed={view === "graph"} onClick={() => onView("graph")} className={cn(viewButtonClass, view === "graph" && viewButtonActive)}>
-            <Network className="size-3.5" aria-hidden="true" />
-            {RESEARCH_COPY.viewGraph}
-          </button>
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <div role="group" aria-label={RESEARCH_COPY.viewSwitchLabel} className="flex items-center gap-1 rounded-lg bg-muted/60 p-1">
+            <button type="button" aria-pressed={view === "cards"} onClick={() => onView("cards")} className={cn(viewButtonClass, view === "cards" && viewButtonActive)}>
+              <LayoutGrid className="size-3.5" aria-hidden="true" />
+              {RESEARCH_COPY.viewCards}
+            </button>
+            <button type="button" aria-pressed={view === "graph"} onClick={() => onView("graph")} className={cn(viewButtonClass, view === "graph" && viewButtonActive)}>
+              <Network className="size-3.5" aria-hidden="true" />
+              {RESEARCH_COPY.viewGraph}
+            </button>
+          </div>
+          {topActions}
         </div>
       </div>
 
@@ -1414,12 +1423,65 @@ function StructuredCanvas({
           ) : focusMaterial ? (
             <p>{RESEARCH_COPY.materialLinkedKnowledgeEmpty}</p>
           ) : !hasAnyEntries ? (
-            <div className="grid max-w-sm justify-items-center gap-2">
-              <p className="font-medium text-foreground">{RESEARCH_COPY.emptyDropTitle}</p>
-              <p>{RESEARCH_COPY.emptyDropHint}</p>
-              <Button type="button" size="sm" onClick={onFocusDrop}>
-                {RESEARCH_COPY.emptyDropCta}
-              </Button>
+            <div data-coldstart className="grid w-full max-w-2xl gap-4 rounded-xl border border-dashed bg-card p-5 text-left">
+              <div className="grid justify-items-center gap-2 text-center">
+                <p className="font-medium text-foreground">{RESEARCH_COPY.emptyDropTitle}</p>
+                <p>{RESEARCH_COPY.emptyDropHint}</p>
+              </div>
+              <div role="group" aria-label={RESEARCH_COPY.coldStartEntriesLabel} className="grid gap-2 sm:grid-cols-3">
+                {coldStartEntries.map((entry) => (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    data-coldstart-entry={entry.key}
+                    aria-label={entry.title}
+                    onClick={() => onFocusDrop(entry.mode)}
+                    className={cn(
+                      "grid min-w-0 gap-1.5 rounded-lg border bg-background p-3 text-left transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
+                      focusRing(),
+                    )}
+                  >
+                    <span className="flex min-w-0 items-start gap-2">
+                      {entry.icon}
+                      <span className="min-w-0 flex-1 text-label font-medium text-foreground">{entry.title}</span>
+                    </span>
+                    <span className="text-caption text-muted-foreground">{entry.hint}</span>
+                    <Badge variant="outline" className="w-fit">{entry.modeLabel}</Badge>
+                  </button>
+                ))}
+              </div>
+              <div
+                data-coldstart-preview
+                aria-label={RESEARCH_COPY.coldStartPreviewTitle}
+                className="grid gap-2 rounded-lg border bg-muted/20 p-3"
+              >
+                <p className="text-caption font-medium text-foreground">{RESEARCH_COPY.coldStartPreviewTitle}</p>
+                <ol className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
+                  <li className="flex items-center gap-1 rounded-md border bg-background px-2 py-1">
+                    <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+                    {RESEARCH_COPY.coldStartPreviewDeliver}
+                  </li>
+                  <li aria-hidden="true"><ChevronRight className="size-3.5" /></li>
+                  <li className="flex items-center gap-1 rounded-md border bg-background px-2 py-1">
+                    <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                    {RESEARCH_COPY.coldStartPreviewExtract}
+                  </li>
+                  <li aria-hidden="true"><ChevronRight className="size-3.5" /></li>
+                  <li className="flex items-center gap-1 rounded-md border bg-background px-2 py-1">
+                    {RESEARCH_COPY.coldStartPreviewDraft}
+                  </li>
+                  <li aria-hidden="true"><ChevronRight className="size-3.5" /></li>
+                  <li className="flex items-center gap-1 rounded-md border bg-background px-2 py-1">
+                    <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                    {RESEARCH_COPY.coldStartPreviewConfirm}
+                  </li>
+                </ol>
+              </div>
+              <div className="flex justify-center">
+                <Button type="button" size="sm" onClick={() => onFocusDrop()}>
+                  {RESEARCH_COPY.emptyDropCta}
+                </Button>
+              </div>
             </div>
           ) : (
             <div className="grid max-w-sm justify-items-center gap-2">
@@ -1803,6 +1865,7 @@ function EvidencePanel({
   onSelectMaterial,
   view,
   onView,
+  onOpenDeliver,
 }: {
   wsId: string;
   projectId: string;
@@ -1818,6 +1881,7 @@ function EvidencePanel({
   onSelectMaterial: (material: KnowledgeBaseMaterial) => void;
   view: RightPanelView;
   onView: (view: RightPanelView) => void;
+  onOpenDeliver: () => void;
 }) {
   const evidence = selectedRow ? evidenceForEntry(catalog, selectedRow.entry) : [];
   const defaultMaterialIds = selectedRow
@@ -1909,6 +1973,7 @@ function EvidencePanel({
           zone={zone}
           targetDoc={targetDoc}
           globalContext={globalContext}
+          onOpenDeliver={onOpenDeliver}
         />
         <section aria-label={RESEARCH_COPY.gapRadarTitle} className="grid gap-2 rounded-lg border bg-background p-3">
           <h3 className="flex items-center gap-1.5 text-label font-semibold">
@@ -2077,6 +2142,7 @@ function AssistantPanel({
   zone,
   targetDoc,
   globalContext,
+  onOpenDeliver,
 }: {
   wsId: string;
   projectId: string;
@@ -2089,6 +2155,7 @@ function AssistantPanel({
   zone: ResearchAssistantZone;
   targetDoc: { id: string; title: string } | null;
   globalContext: boolean;
+  onOpenDeliver: () => void;
 }) {
   const queryClient = useQueryClient();
   const [question, setQuestion] = useState("");
@@ -2617,16 +2684,27 @@ function AssistantPanel({
           {traceError ? <ErrorLine>{traceError}</ErrorLine> : null}
         </div>
       </form>
+      {catalog.materials.length === 0 ? (
+        <section
+          aria-label={RESEARCH_COPY.assistantDraftSectionTitle}
+          data-assistant-compact="draft"
+          className="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2.5"
+        >
+          <p className="min-w-0 flex-1 text-caption text-muted-foreground">
+            {RESEARCH_COPY.assistantDraftCompactHint}
+          </p>
+          <Button type="button" size="xs" variant="outline" onClick={onOpenDeliver}>
+            {RESEARCH_COPY.deliverOpen}
+          </Button>
+        </section>
+      ) : (
       <section
         aria-label={RESEARCH_COPY.assistantDraftSectionTitle}
         className="grid gap-2 rounded-lg border bg-background p-3"
       >
         <h3 className="text-label font-semibold">{RESEARCH_COPY.assistantDraftSectionTitle}</h3>
         <p className="text-caption text-muted-foreground">{RESEARCH_COPY.assistantDraftHint}</p>
-        {catalog.materials.length === 0 ? (
-          <p className="text-caption text-muted-foreground">{RESEARCH_COPY.assistantDraftNoMaterialAvailable}</p>
-        ) : (
-          <fieldset className="grid gap-1">
+        <fieldset className="grid gap-1">
             <legend className="text-caption text-muted-foreground">
               {RESEARCH_COPY.assistantMaterialPickerLabel}
             </legend>
@@ -2658,7 +2736,6 @@ function AssistantPanel({
               })}
             </ul>
           </fieldset>
-        )}
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
@@ -2821,6 +2898,21 @@ function AssistantPanel({
           </div>
         ) : null}
       </section>
+      )}
+      {catalog.materials.length === 0 ? (
+        <section
+          aria-label={RESEARCH_COPY.assistantGapSectionTitle}
+          data-assistant-compact="gap"
+          className="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2.5"
+        >
+          <p className="min-w-0 flex-1 text-caption text-muted-foreground">
+            {RESEARCH_COPY.assistantGapCompactHint}
+          </p>
+          <Button type="button" size="xs" variant="outline" onClick={onOpenDeliver}>
+            {RESEARCH_COPY.deliverOpen}
+          </Button>
+        </section>
+      ) : (
       <section
         aria-label={RESEARCH_COPY.assistantGapSectionTitle}
         className="grid gap-2 rounded-lg border bg-background p-3"
@@ -2950,6 +3042,7 @@ function AssistantPanel({
           </div>
         ) : null}
       </section>
+      )}
       {reply ? (
         <div data-assistant-reply role="status" className="grid gap-1.5 rounded-lg border bg-muted/20 px-3 py-2">
           <p className="text-caption font-medium text-muted-foreground">{RESEARCH_COPY.assistantReplyTitle}</p>
@@ -3092,6 +3185,7 @@ function AttachmentPicker({
   disabled,
   busy,
   className,
+  buttonId,
 }: {
   label: string;
   inputLabel: string;
@@ -3099,11 +3193,13 @@ function AttachmentPicker({
   disabled?: boolean;
   busy?: boolean;
   className?: string;
+  buttonId?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   return (
     <>
       <Button
+        id={buttonId}
         type="button"
         size="xs"
         variant="ghost"
@@ -3177,6 +3273,8 @@ function DropBox({
   onMaterialCreated,
   onGenerateDrafts,
   focusTick,
+  entryMode,
+  onModeChange,
 }: {
   wsId: string;
   projectId: string;
@@ -3185,6 +3283,8 @@ function DropBox({
   onMaterialCreated: (materialId: string) => void;
   onGenerateDrafts: (material: DraftMaterialInput) => void;
   focusTick: number;
+  entryMode: DeliverMode;
+  onModeChange: (mode: DeliverMode) => void;
 }) {
   const createDoc = useCreateDoc();
   const [note, setNote] = useState("");
@@ -3194,9 +3294,15 @@ function DropBox({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
+  const modeRef = useRef(entryMode);
+  modeRef.current = entryMode;
 
   useEffect(() => {
     if (focusTick <= 0) return;
+    if (modeRef.current === "file") {
+      document.getElementById("research-drop-attachment")?.focus();
+      return;
+    }
     noteRef.current?.scrollIntoView?.({ block: "center" });
     noteRef.current?.focus();
   }, [focusTick]);
@@ -3301,7 +3407,32 @@ function DropBox({
         addFiles(Array.from(event.dataTransfer?.files ?? []));
       }}
     >
-      <p className="text-caption text-muted-foreground">{RESEARCH_COPY.dropHint}</p>
+      <div role="group" aria-label={RESEARCH_COPY.dropModeLabel} className="flex w-fit items-center gap-1 rounded-md bg-muted/50 p-0.5">
+        {[
+          { key: "text" as const, label: RESEARCH_COPY.dropModeText },
+          { key: "file" as const, label: RESEARCH_COPY.dropModeFile },
+        ].map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            data-drop-mode={item.key}
+            aria-pressed={entryMode === item.key}
+            onClick={() => onModeChange(item.key)}
+            className={cn(
+              "rounded px-2 py-0.5 text-caption transition-colors duration-150 motion-reduce:transition-none",
+              focusRing(),
+              entryMode === item.key
+                ? "bg-background font-medium text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <p className="text-caption text-muted-foreground">
+        {entryMode === "file" ? RESEARCH_COPY.dropFileModeHint : RESEARCH_COPY.dropHint}
+      </p>
       <label htmlFor="research-drop-note" className="sr-only">{RESEARCH_COPY.dropTitle}</label>
       <textarea
         ref={noteRef}
@@ -3314,6 +3445,7 @@ function DropBox({
       />
       <div className="flex flex-wrap items-center gap-2">
         <AttachmentPicker
+          buttonId="research-drop-attachment"
           label={RESEARCH_COPY.attachFiles}
           inputLabel={RESEARCH_COPY.materialUpload}
           onFiles={addFiles}
