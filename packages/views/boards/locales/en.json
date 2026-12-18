@@ -585,7 +585,8 @@
     },
     "columns": {
       "toggle": "Tasks for {{title}}",
-      "title": "Project & risk",
+      "title": "Project",
+      "risks": "Risks & blockers",
       "owner": "Owner / due date",
       "plan": "Planned dates",
       "artifact": "Deliverable",
@@ -702,7 +703,13 @@
       "no_project_count": "{{total}} tasks",
       "no_project_hint": "Tasks not linked to any project"
     },
-    "workload_title": "Workload and contribution"
+    "workload_title": "Workload and contribution",
+    "risk_drawer": {
+      "title": "Risks & blockers",
+      "subtitle": "{{title}} · {{total}} risk or blocker tasks",
+      "open": "View risks & blockers for {{title}} ({{total}})",
+      "none": "—"
+    }
   },
   "window": {
     "label": "Collaboration window",

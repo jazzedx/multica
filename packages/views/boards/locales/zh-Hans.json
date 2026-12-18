@@ -585,7 +585,8 @@
     },
     "columns": {
       "toggle": "查看 {{title}} 的任务",
-      "title": "项目与风险",
+      "title": "项目",
+      "risks": "风险和阻塞点",
       "owner": "负责人 / 截止日",
       "plan": "计划起止",
       "artifact": "交付产物",
@@ -702,7 +703,13 @@
       "no_project_count": "{{total}} 项任务",
       "no_project_hint": "未关联项目的任务"
     },
-    "workload_title": "工作量与贡献度"
+    "workload_title": "工作量与贡献度",
+    "risk_drawer": {
+      "title": "风险和阻塞点",
+      "subtitle": "{{title}} · {{total}} 项风险与阻塞任务",
+      "open": "查看 {{title}} 的风险和阻塞点（{{total}} 项）",
+      "none": "—"
+    }
   },
   "window": {
     "label": "协作快照窗口",

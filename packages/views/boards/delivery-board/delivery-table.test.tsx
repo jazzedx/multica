@@ -117,7 +117,7 @@ function renderTable(props: Partial<React.ComponentProps<typeof DeliveryTable>> 
 describe("DeliveryTable", () => {
   it("puts risks, owners, real task totals and next actions first", () => {
     renderTable();
-    for (const label of ["Project & risk", "Owner / due date", "Tasks completed", "Next step"]) {
+    for (const label of ["Project", "Risks & blockers", "Owner / due date", "Tasks completed", "Next step"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(screen.getByText("1/4 done")).toBeInTheDocument();
@@ -263,6 +263,60 @@ describe("DeliveryTable", () => {
       noProject: { total: 25, risks: [risk], isLoading: false, isError: false },
     });
     expect(screen.getByTestId("drilldown")).toHaveTextContent("no-project");
+  });
+
+  it("lists blocked, overdue and due-soon task counts in the risk column and opens the risk drawer", async () => {
+    const risks = [
+      {
+        id: "t-1",
+        identifier: "MERO-135",
+        title: "Watchdog collector failing",
+        status: "blocked",
+        status_category: "started",
+        project_id: "p-1",
+        project_title: "交付包",
+        assignee_type: null,
+        assignee_id: null,
+        due_date: "2026-12-10",
+        kinds: ["overdue", "blocked"] as ("overdue" | "blocked")[],
+        days_overdue: 5,
+        days_left: 0,
+        priority: "high",
+        priority_weight: 4,
+      },
+      {
+        id: "t-2",
+        identifier: "MERO-136",
+        title: "Ship the fix",
+        status: "in_progress",
+        status_category: "started",
+        project_id: "p-1",
+        project_title: "交付包",
+        assignee_type: null,
+        assignee_id: null,
+        due_date: "2026-12-17",
+        kinds: ["due_soon"] as ("due_soon")[],
+        days_overdue: 0,
+        days_left: 2,
+        priority: "medium",
+        priority_weight: 3,
+      },
+    ];
+    renderTable({ risksByProject: new Map([["p-1", risks]]) });
+    const cell = screen.getByRole("button", { name: "View risks & blockers for 交付包 (2)" });
+    expect(cell).toHaveTextContent("Blocked1");
+    expect(cell).toHaveTextContent("Overdue1");
+    expect(cell).toHaveTextContent("Due soon1");
+    await userEvent.click(cell);
+    expect(screen.getAllByText("Risks & blockers").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("交付包 · 2 risk or blocker tasks")).toBeInTheDocument();
+    expect(screen.getByText("Watchdog collector failing")).toBeInTheDocument();
+  });
+
+  it("shows a dash in the risk column when a project has no risks", () => {
+    renderTable();
+    for (const dash of screen.getAllByText("—")) expect(dash).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /View risks/ })).not.toBeInTheDocument();
   });
 
   it("keeps a project with no lead readable", () => {
