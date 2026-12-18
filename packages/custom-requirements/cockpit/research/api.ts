@@ -6,6 +6,7 @@ import {
   parseKnowledgeBaseChanges,
   parseKnowledgeDraftReply,
   parseResearchAssistantReply,
+  parseWorkbenchAssistantReply,
   type ConfirmationSheetResult,
   type GapQuestionsReply,
   type KnowledgeBaseChanges,
@@ -14,6 +15,8 @@ import {
   type KnowledgeEntryDraft,
   type ProjectKnowledgeBase,
   type ResearchAssistantReply,
+  type WorkbenchAssistantIntent,
+  type WorkbenchAssistantReply,
 } from "./model";
 
 /**
@@ -85,6 +88,13 @@ export async function requestConfirmationSheet(
 
 export type ResearchAssistantZone = "research.materials" | "research.knowledge" | "research.global";
 
+export interface WorkbenchAssistantRequestContext {
+  scope: "selection" | "preview" | "global";
+  materialIds?: readonly string[];
+  previewMaterialId?: string;
+  entryId?: string;
+}
+
 export { parseResearchAssistantReply };
 
 export async function askResearchAssistant(input: {
@@ -101,6 +111,33 @@ export async function askResearchAssistant(input: {
     }),
   });
   return parseResearchAssistantReply(raw);
+}
+
+export async function askWorkbenchAssistant(input: {
+  projectId: string;
+  intent?: WorkbenchAssistantIntent | "auto";
+  message?: string;
+  context?: WorkbenchAssistantRequestContext;
+}): Promise<WorkbenchAssistantReply> {
+  const body: Record<string, unknown> = {
+    projectId: input.projectId,
+    intent: input.intent ?? "auto",
+  };
+  if (input.message !== undefined) body.message = input.message;
+  if (input.context) {
+    const context: Record<string, unknown> = { scope: input.context.scope };
+    if (input.context.materialIds && input.context.materialIds.length > 0) {
+      context.materialIds = [...input.context.materialIds];
+    }
+    if (input.context.previewMaterialId) context.previewMaterialId = input.context.previewMaterialId;
+    if (input.context.entryId) context.entryId = input.context.entryId;
+    body.context = context;
+  }
+  const raw = await api.request(RESEARCH_ASSISTANT_ENDPOINT, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  return parseWorkbenchAssistantReply(raw);
 }
 
 export async function extractKnowledgeDrafts(input: {
@@ -126,13 +163,17 @@ export async function extractKnowledgeDrafts(input: {
 
 export async function generateGapQuestions(input: {
   projectId: string;
+  materialIds?: readonly string[];
 }): Promise<GapQuestionsReply> {
+  const body: Record<string, unknown> = {
+    projectId: input.projectId,
+    intent: "gap_questions",
+  };
+  const materialIds = (input.materialIds ?? []).map((id) => id.trim()).filter(Boolean);
+  if (materialIds.length > 0) body.materialIds = materialIds;
   const raw = await api.request(RESEARCH_ASSISTANT_ENDPOINT, {
     method: "POST",
-    body: JSON.stringify({
-      projectId: input.projectId,
-      intent: "gap_questions",
-    }),
+    body: JSON.stringify(body),
   });
   const reply = parseGapQuestionsReply(raw);
   if (!reply) throw new Error("待追问问题返回内容无法识别");

@@ -1538,13 +1538,21 @@ function gapRelatedRequirements(catalog: ProjectKnowledgeBase, sources: readonly
   return related;
 }
 
-function gapQuestionContent(question: GapQuestion): string {
+/** Appends the inline field answer recorded on a gap card to OQ content. */
+function appendGapAnswer(content: string, answer: string): string {
+  const trimmed = answer.trim();
+  if (!trimmed) return content.trim();
+  if (content.includes(trimmed)) return content.trim();
+  return [content.trim(), `现场回答：${trimmed}`].filter(Boolean).join("\n");
+}
+
+function gapQuestionContent(question: GapQuestion, answer = ""): string {
   const pieces: string[] = [];
   const content = question.content.trim();
   if (content) pieces.push(content);
   const reason = question.reason.trim();
   if (reason) pieces.push(`缺口说明：${reason}`);
-  return pieces.join("\n");
+  return appendGapAnswer(pieces.join("\n"), answer);
 }
 
 /**
@@ -1555,6 +1563,7 @@ export function buildNewGapOpenQuestion(
   catalog: ProjectKnowledgeBase | null,
   question: GapQuestion,
   reservedIds: readonly string[] = [],
+  answer = "",
 ): KnowledgeEntryDraft | null {
   const category = openQuestionCategory(catalog);
   if (!catalog || !category) return null;
@@ -1569,7 +1578,7 @@ export function buildNewGapOpenQuestion(
   return {
     id,
     title,
-    content: gapQuestionContent(question) || title,
+    content: gapQuestionContent(question, answer) || title,
     source: sources.join("、"),
     relatedRequirements: gapRelatedRequirements(catalog, sources),
     status: "待确认",
@@ -1584,6 +1593,7 @@ export function buildUpdatedGapOpenQuestion(
   existing: KnowledgeBaseEntry,
   question: GapQuestion,
   catalog: ProjectKnowledgeBase | null = null,
+  answer = "",
 ): KnowledgeEntryDraft {
   const baseContent = existing.content.trim();
   const additions: string[] = [];
@@ -1591,6 +1601,8 @@ export function buildUpdatedGapOpenQuestion(
   if (content && !baseContent.includes(content)) additions.push(`补充：${content}`);
   const reason = question.reason.trim();
   if (reason && !baseContent.includes(reason)) additions.push(`缺口说明：${reason}`);
+  const trimmedAnswer = answer.trim();
+  if (trimmedAnswer && !baseContent.includes(trimmedAnswer)) additions.push(`现场回答：${trimmedAnswer}`);
   const mergedContent = [baseContent, ...additions].filter(Boolean).join("\n") || question.title.trim();
 
   const sources: string[] = [];
@@ -1642,6 +1654,11 @@ export interface AssistantCitation {
   type: AssistantCitationType;
   id: string;
   title: string;
+  /** Server-validated excerpt from a cited material's searchable text. */
+  quote?: string;
+  /** Rune offsets of the excerpt inside the material's searchable text. */
+  start?: number;
+  end?: number;
 }
 
 export interface SuggestedQuestion {
@@ -1708,7 +1725,14 @@ export function parseResearchAssistantReply(raw: unknown): ResearchAssistantRepl
       const rawType = asString(item.type).trim().toLowerCase();
       const type = isAssistantCitationType(rawType) ? rawType : inferredCitationType(id);
       const title = asString(item.title).trim() || id;
-      citations.push({ type, id, title });
+      const citation: AssistantCitation = { type, id, title };
+      const quote = asString(item.quote).trim();
+      if (quote) {
+        citation.quote = quote;
+        if (typeof item.start === "number" && Number.isFinite(item.start)) citation.start = item.start;
+        if (typeof item.end === "number" && Number.isFinite(item.end)) citation.end = item.end;
+      }
+      citations.push(citation);
     }
   }
 
@@ -1794,5 +1818,221 @@ export function buildSuggestedQuestionOpenQuestion(
     source,
     relatedRequirements: context ? gapRelatedRequirements(catalog, [context]) : [],
     status: "待确认",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Unified Agent conversation (MULT-121): context capsule resolution and the
+// intent-routed /assistant reply parser. The page always sends the resolved
+// scope/ids; the server stays the source of truth for prompts and writes.
+// ---------------------------------------------------------------------------
+
+export type ResearchContextScope = "selection" | "preview" | "global";
+export type ResearchContextSource = "selection" | "reference" | "preview" | "global";
+
+export interface ResearchContextInput {
+  selectedMaterialIds?: readonly string[];
+  referencedMaterialIds?: readonly string[];
+  previewMaterialId?: string | null;
+}
+
+export interface ResolvedResearchContext {
+  scope: ResearchContextScope;
+  source: ResearchContextSource;
+  materialIds: string[];
+  previewMaterialId: string | null;
+}
+
+export function normalizeMaterialIdList(ids: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of ids) {
+    const id = raw.trim().toUpperCase();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
+}
+
+/**
+ * Context priority: checked materials (including manual @ references) >
+ * single preview material > global project knowledge base. Referenced ids
+ * merge into the selected set; removing the last entry falls back one level.
+ */
+export function resolveResearchContext(input: ResearchContextInput): ResolvedResearchContext {
+  const selected = normalizeMaterialIdList(input.selectedMaterialIds ?? []);
+  const referenced = normalizeMaterialIdList(input.referencedMaterialIds ?? []);
+  const merged = normalizeMaterialIdList([...selected, ...referenced]);
+  const preview = input.previewMaterialId?.trim().toUpperCase() || null;
+  if (merged.length > 0) {
+    return {
+      scope: "selection",
+      source: selected.length > 0 ? "selection" : "reference",
+      materialIds: merged,
+      previewMaterialId: preview,
+    };
+  }
+  if (preview) {
+    return {
+      scope: "preview",
+      source: "preview",
+      materialIds: [preview],
+      previewMaterialId: preview,
+    };
+  }
+  return { scope: "global", source: "global", materialIds: [], previewMaterialId: null };
+}
+
+/** Splits a material scope into server-sized batches (the drafts/gap cap is 10). */
+export function chunkMaterialIds(ids: readonly string[], size = 10): string[][] {
+  const normalized = normalizeMaterialIdList(ids);
+  if (size <= 0) return normalized.length > 0 ? [normalized] : [];
+  const chunks: string[][] = [];
+  for (let index = 0; index < normalized.length; index += size) {
+    chunks.push(normalized.slice(index, index + size));
+  }
+  return chunks;
+}
+
+export type WorkbenchAssistantIntent = "question" | "extract_drafts" | "gap_questions" | "compound";
+
+export interface WorkbenchDraftsResult {
+  kind: "drafts";
+  available: boolean;
+  reason: string;
+  entries: KnowledgeDraft[];
+}
+
+export interface WorkbenchGapsResult {
+  kind: "gap_questions";
+  available: boolean;
+  reason: string;
+  questions: GapQuestion[];
+}
+
+export type WorkbenchAssistantResult = WorkbenchDraftsResult | WorkbenchGapsResult;
+
+export type WorkbenchAssistantReply =
+  | { available: false; reason: string }
+  | {
+      available: true;
+      intent: WorkbenchAssistantIntent;
+      reply: string;
+      grounded: boolean | null;
+      citations: AssistantCitation[];
+      suggestedQuestions: SuggestedQuestion[];
+      results: WorkbenchAssistantResult[];
+    };
+
+function parseWorkbenchAssistantResult(value: unknown): WorkbenchAssistantResult | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const kind = asString(record.kind).trim().toLowerCase();
+  if (kind === "drafts") {
+    const parsed = parseKnowledgeDraftReply(record);
+    if (!parsed) return null;
+    return parsed.available
+      ? { kind: "drafts", available: true, reason: "", entries: parsed.entries }
+      : { kind: "drafts", available: false, reason: parsed.reason, entries: [] };
+  }
+  if (kind === "gap_questions") {
+    const parsed = parseGapQuestionsReply(record);
+    if (!parsed) return null;
+    return parsed.available
+      ? { kind: "gap_questions", available: true, reason: "", questions: parsed.questions }
+      : { kind: "gap_questions", available: false, reason: parsed.reason, questions: [] };
+  }
+  return null;
+}
+
+function normalizeAssistantIntent(raw: string): WorkbenchAssistantIntent | null {
+  switch (raw.trim().toLowerCase()) {
+    case "question":
+      return "question";
+    case "extract_drafts":
+      return "extract_drafts";
+    case "gap_questions":
+      return "gap_questions";
+    case "compound":
+      return "compound";
+    default:
+      return null;
+  }
+}
+
+/**
+ * Normalizes the unified /api/workbench/assistant response (intent + results)
+ * and keeps legacy question answers / old servers readable.
+ */
+export function parseWorkbenchAssistantReply(raw: unknown): WorkbenchAssistantReply {
+  const record = asRecord(raw);
+  if (!record || record.available !== true) {
+    const reason = record ? asString(record.reason).trim() : "";
+    return { available: false, reason: reason || ASSISTANT_UNUSABLE_REASON };
+  }
+  const rawReply = asString(record.reply).trim();
+  const legacy = parseResearchAssistantReply(
+    rawReply ? record : { ...record, reply: "__pending__" },
+  );
+  if (!legacy.available) return legacy;
+
+  const results: WorkbenchAssistantResult[] = [];
+  if (Array.isArray(record.results)) {
+    for (const value of record.results) {
+      const parsed = parseWorkbenchAssistantResult(value);
+      if (parsed) results.push(parsed);
+    }
+  }
+  // Older/single-capability responses may only carry top-level entries or
+  // questions; project them into the same results list.
+  if (results.length === 0) {
+    if (Array.isArray(record.entries)) {
+      const parsed = parseKnowledgeDraftReply({ available: true, entries: record.entries });
+      if (parsed?.available) {
+        results.push({ kind: "drafts", available: true, reason: "", entries: parsed.entries });
+      }
+    }
+    if (Array.isArray(record.questions)) {
+      const parsed = parseGapQuestionsReply({ available: true, questions: record.questions });
+      if (parsed?.available) {
+        results.push({
+          kind: "gap_questions",
+          available: true,
+          reason: "",
+          questions: parsed.questions,
+        });
+      }
+    }
+  }
+
+  let intent = normalizeAssistantIntent(asString(record.intent));
+  if (!intent) {
+    if (results.length > 1) intent = "compound";
+    else if (results[0]?.kind === "drafts") intent = "extract_drafts";
+    else if (results[0]?.kind === "gap_questions") intent = "gap_questions";
+    else intent = "question";
+  }
+  if (intent === "compound" && results.length === 1) {
+    intent = results[0]?.kind === "drafts" ? "extract_drafts" : "gap_questions";
+  }
+
+  let reply = rawReply;
+  if (!reply && results.length > 0) {
+    reply =
+      results[0]?.kind === "drafts"
+        ? "已完成知识草稿整理。"
+        : "已完成知识缺口扫描。";
+  }
+  if (!reply) return { available: false, reason: ASSISTANT_UNUSABLE_REASON };
+
+  return {
+    available: true,
+    intent,
+    reply,
+    grounded: legacy.grounded,
+    citations: legacy.citations,
+    suggestedQuestions: legacy.suggestedQuestions,
+    results,
   };
 }
