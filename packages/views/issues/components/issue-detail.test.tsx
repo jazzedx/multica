@@ -5871,6 +5871,77 @@ describe("IssueDetail (shared)", () => {
     await waitFor(() => expect(mockApiObj.rerunIssue).toHaveBeenCalledWith("issue-1", "run-fail"));
   });
 
+  it("drops the failure hint once a retry's new run finishes", async () => {
+    const runningTask: AgentTask = {
+      id: "run-fail", agent_id: "agent-1", runtime_id: "rt-1", issue_id: "issue-1", kind: "direct",
+      status: "running", priority: 0,
+      created_at: "2026-01-17T00:00:00Z", dispatched_at: "2026-01-17T00:00:01Z",
+      started_at: "2026-01-17T00:00:02Z", completed_at: null, result: null, error: null,
+      delivered_comment_ids: [],
+    };
+    const failedTask: AgentTask = {
+      ...runningTask, status: "failed", completed_at: "2026-01-17T00:01:00Z", error: "policy blocked the run",
+    };
+    const rerun: AgentTask = {
+      ...runningTask, id: "run-retry", created_at: "2026-01-17T00:02:00Z",
+      dispatched_at: "2026-01-17T00:02:01Z", started_at: "2026-01-17T00:02:02Z",
+    };
+    mockApiObj.listTimeline.mockResolvedValue([]);
+    mockApiObj.listTasksByIssue.mockResolvedValue([runningTask]);
+
+    const { container, queryClient } = renderIssueDetail();
+    await waitFor(() =>
+      expect(container.querySelector('[data-issue-waiting-float="processing"]')).not.toBeNull(),
+    );
+    act(() => {
+      queryClient.setQueryData(issueKeys.tasks("issue-1"), [failedTask]);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-issue-waiting-float="failed"]')).not.toBeNull(),
+    );
+
+    // The retry creates a new run; the tasks refetch after it returns that run.
+    mockApiObj.listTasksByIssue.mockResolvedValue([failedTask, rerun]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-issue-waiting-float="processing"]')).not.toBeNull(),
+    );
+
+    act(() => {
+      queryClient.setQueryData(issueKeys.tasks("issue-1"), [
+        failedTask,
+        { ...rerun, status: "completed", completed_at: "2026-01-17T00:03:00Z" },
+      ]);
+    });
+    await waitFor(() => expect(container.querySelector("[data-issue-waiting-float]")).toBeNull());
+  });
+
+  it("does not offer a retry for a run a member cancelled", async () => {
+    const runningTask: AgentTask = {
+      id: "run-stop", agent_id: "agent-1", runtime_id: "rt-1", issue_id: "issue-1", kind: "direct",
+      status: "running", priority: 0,
+      created_at: "2026-01-17T00:00:00Z", dispatched_at: "2026-01-17T00:00:01Z",
+      started_at: "2026-01-17T00:00:02Z", completed_at: null, result: null, error: null,
+      delivered_comment_ids: [],
+    };
+    mockApiObj.listTimeline.mockResolvedValue([]);
+    mockApiObj.listTasksByIssue.mockResolvedValue([runningTask]);
+
+    const { container, queryClient } = renderIssueDetail();
+    await waitFor(() =>
+      expect(container.querySelector('[data-issue-waiting-float="processing"]')).not.toBeNull(),
+    );
+    act(() => {
+      queryClient.setQueryData(issueKeys.tasks("issue-1"), [
+        {
+          ...runningTask, status: "cancelled", completed_at: "2026-01-17T00:01:00Z",
+          cancelled_by: { type: "member", id: "user-1" },
+        },
+      ]);
+    });
+    await waitFor(() => expect(container.querySelector("[data-issue-waiting-float]")).toBeNull());
+  });
+
   function longActivityTimeline(): TimelineEntry[] {
     return [
       {

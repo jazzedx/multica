@@ -1126,6 +1126,17 @@ export function IssueLoadError({
 
 // Loading skeleton
 
+// A cancellation someone chose (a member stopped the run, the triggering
+// comment changed, the run moved to another agent) is not a failure, so the
+// waiting hint must not offer to retry it.
+function isIntentionalCancellation(task: AgentTask): boolean {
+  return (
+    task.cancelled_by?.type === "member" ||
+    task.cancelled_by_comment_change === true ||
+    !!task.reassigned_to_task_id
+  );
+}
+
 const ISSUE_DETAIL_LAYOUT_ID = "multica_issue_detail_layout";
 const ISSUE_PAGE_TITLE_CLASS = "text-display-sm font-semibold";
 /**
@@ -1861,7 +1872,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         task.kind !== "quick_create" &&
         observed.has(task.id) &&
         !activeIds.has(task.id) &&
-        (task.status === "failed" || task.status === "cancelled"),
+        (task.status === "failed" ||
+          (task.status === "cancelled" && !isIntentionalCancellation(task))),
     );
     setFailedWaitingTaskIds((prev) => {
       let next = prev.some((taskId) => activeIds.has(taskId))
@@ -1878,12 +1890,21 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   }, [commentTasks, activeWaitingTasks]);
   const latestFailedWaitingTask = useMemo<AgentTask | undefined>(() => {
     if (!commentTasks || failedWaitingTaskIds.length === 0) return undefined;
+    // A failure is only worth surfacing until a newer run starts (a retry, a
+    // fresh mention): once that run exists, the old failure is history, even
+    // if the newer run finished before we ever saw it active.
+    let newestRunAt = 0;
+    for (const task of commentTasks) {
+      if (task.kind === "quick_create") continue;
+      newestRunAt = Math.max(newestRunAt, Date.parse(task.created_at) || 0);
+    }
     let latest: AgentTask | undefined;
     let latestAt = "";
     for (const taskId of failedWaitingTaskIds) {
       const task = commentTasks.find((candidate) => candidate.id === taskId);
       if (!task) continue;
       const at = task.completed_at ?? task.created_at;
+      if (newestRunAt > (Date.parse(at) || 0)) continue;
       if (!latest || at > latestAt) {
         latest = task;
         latestAt = at;
@@ -1911,7 +1932,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       return {
         kind: "failed",
         reason,
-        retrying: retryWaitingRun.isPending || retryWaitingRun.isSuccess,
+        // Only the request itself: a successful retry's new run supersedes
+        // this failure (see latestFailedWaitingTask), so the hint goes away
+        // instead of staying stuck on a disabled "Retrying…".
+        retrying: retryWaitingRun.isPending,
         onRetry: () => {
           retryWaitingRun.mutate(latestFailedWaitingTask.id, {
             onError: () => toast.error(t(($) => $.execution_log.retry_failed)),
