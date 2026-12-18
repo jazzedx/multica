@@ -69,3 +69,14 @@ export const GitLabProjectsSchema = z.array(z.object({
   path_with_namespace: z.string().min(1),
 }));
 export type GitLabProjects = z.infer<typeof GitLabProjectsSchema>;
+
+export const GitLabGroupPageSchema = z.object({
+  status: z.number().int(),
+  headers: z.record(z.string(), z.string()).optional(),
+  body: z.array(z.object({
+    path_with_namespace: z.string(),
+    name: z.string().optional().catch(undefined),
+    default_branch: z.string().nullish(),
+  })).optional().catch(undefined),
+});
+export type GitLabGroupPage = z.infer<typeof GitLabGroupPageSchema>;

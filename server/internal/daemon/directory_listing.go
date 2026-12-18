@@ -21,8 +21,9 @@ const (
 
 // DirectoryListingRequest is one path the server wants read.
 type DirectoryListingRequest struct {
-	ID   string `json:"id"`
-	Path string `json:"path"`
+	Checkout *directoryCheckout `json:"checkout,omitempty"`
+	ID       string             `json:"id"`
+	Path     string             `json:"path"`
 	// ProbeWrite also checks that the daemon can write inside the path, by
 	// creating and removing a file there.
 	ProbeWrite bool `json:"probe_write"`
@@ -31,11 +32,12 @@ type DirectoryListingRequest struct {
 // DirectoryListing is what was found at a path. It names directories only:
 // no files, and nothing of their contents.
 type DirectoryListing struct {
-	Path      string   `json:"path"`
-	Separator string   `json:"separator"`
-	Entries   []string `json:"entries"`
-	Truncated bool     `json:"truncated"`
-	IsGitRepo bool     `json:"is_git_repo"`
+	CheckoutStatus string   `json:"checkout_status,omitempty"`
+	Path           string   `json:"path"`
+	Separator      string   `json:"separator"`
+	Entries        []string `json:"entries"`
+	Truncated      bool     `json:"truncated"`
+	IsGitRepo      bool     `json:"is_git_repo"`
 	// Problem is why Path cannot be a project's local directory; empty when
 	// nothing was found wrong.
 	Problem string `json:"problem"`
@@ -61,7 +63,7 @@ func (c *Client) ClaimDirectoryListings(ctx context.Context, runtimeID string) (
 	var resp struct {
 		Requests []DirectoryListingRequest `json:"requests"`
 	}
-	if err := c.postJSON(ctx, fmt.Sprintf("/api/daemon/runtimes/%s/directories/claim", runtimeID), map[string]any{}, &resp); err != nil {
+	if err := c.postJSON(ctx, fmt.Sprintf("/api/daemon/runtimes/%s/directories/claim?checkout=1", runtimeID), map[string]any{}, &resp); err != nil {
 		return nil, err
 	}
 	return resp.Requests, nil
@@ -88,19 +90,23 @@ func (d *Daemon) claimDirectoryListings(ctx context.Context, runtimeID string) {
 
 func (d *Daemon) answerDirectoryListing(ctx context.Context, runtimeID string, req DirectoryListingRequest) {
 	report := directoryListingReport{}
-	// Reading a directory cannot be cancelled, and one on a dead network mount
-	// can hang, so the answer is given up on rather than waited for.
-	found := make(chan DirectoryListing, 1)
-	go func() { found <- listDirectory(req.Path, req.ProbeWrite) }()
-	timer := time.NewTimer(directoryListingTimeout)
-	defer timer.Stop()
-	select {
-	case listing := <-found:
-		report.Listing = &listing
-	case <-timer.C:
-		report.Error = "reading the directory took too long"
-	case <-ctx.Done():
-		return
+	if req.Checkout != nil {
+		report = d.client.checkoutDirectory(ctx, runtimeID, req)
+	} else {
+		// Reading a directory cannot be cancelled, and one on a dead network mount
+		// can hang, so the answer is given up on rather than waited for.
+		found := make(chan DirectoryListing, 1)
+		go func() { found <- listDirectory(req.Path, req.ProbeWrite) }()
+		timer := time.NewTimer(directoryListingTimeout)
+		defer timer.Stop()
+		select {
+		case listing := <-found:
+			report.Listing = &listing
+		case <-timer.C:
+			report.Error = "reading the directory took too long"
+		case <-ctx.Done():
+			return
+		}
 	}
 	reportCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()

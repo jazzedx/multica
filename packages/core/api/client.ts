@@ -1,4 +1,4 @@
-import { type GitLabProjects, GitLabProjectsSchema, WorkspaceRelaysSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema, VcsWebhookSchema, type WorkspaceRelays, type RelayRegistration } from "../workspace/relay-schemas";
+import { type GitLabGroupPage, GitLabGroupPageSchema, type GitLabProjects, GitLabProjectsSchema, WorkspaceRelaysSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema, VcsWebhookSchema, type WorkspaceRelays, type RelayRegistration } from "../workspace/relay-schemas";
 import type { McpRouting } from "../types/workspace";
 import type { CodeHostIdentity, VCSConnection, VcsRoutingUpdate } from "../types/vcs";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
@@ -2752,6 +2752,17 @@ export class ApiClient {
       { id: "", runtime_id: runtimeId, status: "failed", path, listing: null, error: "" },
       { endpoint: "POST /api/runtimes/:id/directories" },
     );
+  }
+
+  async startRepositoryCheckout(
+    runtimeId: string,
+    input: { connection_id: string; repository: string; path: string; branch: string },
+  ): Promise<RuntimeDirectoryRequest> {
+    const endpoint = `/api/runtimes/${encodeURIComponent(runtimeId)}/checkout`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(input) });
+    return parseWithFallback<RuntimeDirectoryRequest>(raw, RuntimeDirectoryRequestSchema,
+      { id: "", runtime_id: runtimeId, status: "failed", path: input.path, listing: null, error: "" },
+      { endpoint, sensitive: true });
   }
 
   async getRuntimeDirectoryRequest(
@@ -7512,6 +7523,24 @@ export class ApiClient {
   async listVCSConnections(workspaceId: string): Promise<ListVCSConnectionsResponse> {
     const endpoint = `/api/workspaces/${workspaceId}/vcs/connections`;
     return parseWithFallback(await this.fetch(endpoint), VcsConnectionListSchema, { connections: [] }, { endpoint, sensitive: true });
+  }
+
+  async gitLabGroupPage(wsId: string, connectionId: string, group: string, subgroups: boolean, page: number) {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/api`;
+    const query = new URLSearchParams({
+      include_subgroups: String(subgroups), with_shared: "false", per_page: "100", page: String(page),
+    });
+    const raw = await this.fetch<unknown>(endpoint, {
+      method: "POST",
+      body: JSON.stringify({
+        host: connectionId, method: "GET", path: `groups/${encodeURIComponent(group)}/projects?${query}`,
+      }),
+    });
+    const response = parseWithFallback<GitLabGroupPage>(raw, GitLabGroupPageSchema, { status: 502 }, { endpoint, sensitive: true });
+    if (response.status !== 200 || !response.body) {
+      throw new ApiError("GitLab group unavailable", response.status, "");
+    }
+    return { projects: response.body, next: response.headers?.["X-Next-Page"] };
   }
 
   async listGitLabProjects(wsId: string, connectionId: string, query = "") {

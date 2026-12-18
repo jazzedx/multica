@@ -6073,6 +6073,7 @@ export const IssueDeliveryOverviewSchema = z.object({
 // unknown status as a failure, so the page stops waiting and lets the path be
 // typed by hand.
 export const RuntimeDirectoryListingSchema = z.object({
+  checkout_status: z.enum(["success", "skipped"]).optional().catch(undefined),
   path: z.string().default(""),
   separator: z.enum(["/", "\\"]).catch("/").default("/"),
   entries: z.array(z.string()).default([]),

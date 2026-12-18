@@ -1934,6 +1934,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/runtimes/{runtimeId}/environment-commands/claim", h.ClaimEnvironmentCommands)
 		r.Post("/runtimes/{runtimeId}/environment-commands/{commandId}/result", h.ReportEnvironmentCommandResult)
 		r.Post("/runtimes/{runtimeId}/directories/claim", h.ClaimRuntimeDirectoryRequests)
+		r.Get("/runtimes/{runtimeId}/checkout/{requestId}/*", h.RuntimeCheckoutGit)
+		r.Post("/runtimes/{runtimeId}/checkout/{requestId}/*", h.RuntimeCheckoutGit)
 		r.Post("/runtimes/{runtimeId}/directories/{requestId}/result", h.ReportRuntimeDirectoryResult)
 
 		r.Get("/tasks/{taskId}/status", h.GetTaskStatus)
@@ -3105,6 +3107,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/local-skills/import", h.InitiateImportLocalSkill)
 					r.Get("/local-skills/import/{requestId}", h.GetLocalSkillImportRequest)
 					r.Post("/directories", h.InitiateListRuntimeDirectory)
+					r.With(handler.RequireHumanActor).Post("/checkout", h.InitiateRuntimeCheckout)
 					r.Get("/directories/{requestId}", h.GetRuntimeDirectoryRequest)
 					r.Delete("/", h.DeleteAgentRuntime)
 					// Confirmed variant of DELETE: unbind every agent bound to

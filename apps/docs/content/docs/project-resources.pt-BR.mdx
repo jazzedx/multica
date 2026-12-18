@@ -28,7 +28,7 @@ Um diretório local se aplica apenas ao daemon ao qual está vinculado. Quando o
 
 ## Importar grupo GitLab
 
-Nos recursos do projeto escolha grupo GitLab, informe a URL HTTPS e a opção de subgrupos. Execute o comando copiado na pasta de destino. Para grupos privados configure `GITLAB_HOST` e `GITLAB_TOKEN`. Selecione `1,3=dev` ou `all`. As alterações locais são preservadas. Para tentar um repositório novamente troque `--interactive` por `--select team/api`.
+Em **Configurações → Código → Adicionar repositório** ou **Recursos → Adicionar** do projeto, escolha **Grupo GitLab**. Informe a URL HTTPS e a porta do grupo conectado e escolha se deseja incluir subgrupos. Configure o acesso pessoal nas configurações de identidade. Pesquise e selecione os repositórios e escolha a branch comum ou individual. Apenas adicione ou selecione um computador gerenciado online e uma pasta existente com acesso de gravação para baixar. Os caminhos dos grupos e as alterações locais são preservados. Pesquise novamente para encontrar novos repositórios e repita apenas as operações que falharam. A CLI é opcional.
 
 ```bash
 multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID" --dir . --subgroups --filter api --branch main --interactive

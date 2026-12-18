@@ -58,6 +58,7 @@ var errRuntimeDirectoryBusy = errors.New("too many directory listings waiting fo
 
 // RuntimeDirectoryListing is what the daemon found at a path.
 type RuntimeDirectoryListing struct {
+	CheckoutStatus string `json:"checkout_status,omitempty"`
 	// Path is the absolute path that was read. It differs from the path asked
 	// for when that was empty (the daemon's home directory) or not clean.
 	Path      string `json:"path"`
@@ -76,10 +77,11 @@ type RuntimeDirectoryListing struct {
 
 // RuntimeDirectoryRequest is one listing and how far it has got.
 type RuntimeDirectoryRequest struct {
-	ID        string `json:"id"`
-	RuntimeID string `json:"runtime_id"`
-	Status    string `json:"status"`
-	Path      string `json:"path"`
+	Checkout  *RuntimeCheckout `json:"checkout,omitempty"`
+	ID        string           `json:"id"`
+	RuntimeID string           `json:"runtime_id"`
+	Status    string           `json:"status"`
+	Path      string           `json:"path"`
 	// ProbeWrite asks the daemon to also check that it can write inside Path,
 	// which it does by creating a file there. Only asked before saving.
 	ProbeWrite bool                     `json:"probe_write"`
@@ -102,6 +104,7 @@ func runtimeDirectoryTerminal(status string) bool {
 // single node, Redis for several. Get and Wait return nil for an unknown
 // request.
 type RuntimeDirectoryStore interface {
+	CreateCheckout(ctx context.Context, runtimeID, path string, job *RuntimeCheckout) (*RuntimeDirectoryRequest, error)
 	// Create queues a listing for a runtime. It returns
 	// errRuntimeDirectoryBusy when the runtime already has too many waiting.
 	Create(ctx context.Context, runtimeID, path string, probeWrite bool) (*RuntimeDirectoryRequest, error)
@@ -129,7 +132,7 @@ func applyRuntimeDirectoryTimeout(req *RuntimeDirectoryRequest, now time.Time) b
 			return true
 		}
 	case runtimeDirectoryRunning:
-		if req.ClaimedAt != nil && now.Sub(*req.ClaimedAt) > runtimeDirectoryRunningTimeout {
+		if req.ClaimedAt != nil && now.Sub(*req.ClaimedAt) > req.runningTimeout() {
 			finishRuntimeDirectory(req, runtimeDirectoryTimeout, nil, "the machine did not answer in time", now)
 			return true
 		}
@@ -147,6 +150,10 @@ func finishRuntimeDirectory(req *RuntimeDirectoryRequest, status string, listing
 // answerRuntimeDirectory applies a daemon's report to a request that is still
 // open.
 func answerRuntimeDirectory(req *RuntimeDirectoryRequest, listing *RuntimeDirectoryListing, errMsg string, now time.Time) {
+	if req.Checkout != nil && listing != nil && listing.CheckoutStatus != "success" && listing.CheckoutStatus != "skipped" {
+		listing = nil
+		errMsg = "machine update required"
+	}
 	if listing == nil {
 		finishRuntimeDirectory(req, runtimeDirectoryFailed, nil, errMsg, now)
 		return
@@ -178,14 +185,22 @@ func (s *InMemoryRuntimeDirectoryStore) settle(req *RuntimeDirectoryRequest, cha
 	}
 }
 
-func (s *InMemoryRuntimeDirectoryStore) Create(_ context.Context, runtimeID, path string, probeWrite bool) (*RuntimeDirectoryRequest, error) {
+func (s *InMemoryRuntimeDirectoryStore) Create(ctx context.Context, runtimeID, path string, probeWrite bool) (*RuntimeDirectoryRequest, error) {
+	return s.enqueue(ctx, runtimeID, path, probeWrite, nil)
+}
+
+func (s *InMemoryRuntimeDirectoryStore) CreateCheckout(ctx context.Context, runtimeID, path string, job *RuntimeCheckout) (*RuntimeDirectoryRequest, error) {
+	return s.enqueue(ctx, runtimeID, path, false, job)
+}
+
+func (s *InMemoryRuntimeDirectoryStore) enqueue(ctx context.Context, runtimeID, path string, probeWrite bool, job *RuntimeCheckout) (*RuntimeDirectoryRequest, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	now := time.Now()
 	open := 0
 	for id, req := range s.requests {
-		if now.Sub(req.CreatedAt) > runtimeDirectoryRetention {
+		if now.Sub(req.CreatedAt) > req.retention() {
 			delete(s.requests, id)
 			delete(s.answered, id)
 			continue
@@ -204,6 +219,7 @@ func (s *InMemoryRuntimeDirectoryStore) Create(_ context.Context, runtimeID, pat
 		Status:     runtimeDirectoryPending,
 		Path:       path,
 		ProbeWrite: probeWrite,
+		Checkout:   job,
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
@@ -328,7 +344,7 @@ func (h *Handler) InitiateListRuntimeDirectory(w http.ResponseWriter, r *http.Re
 // GetRuntimeDirectoryRequest returns a listing that had no answer yet when it
 // was asked for.
 func (h *Handler) GetRuntimeDirectoryRequest(w http.ResponseWriter, r *http.Request) {
-	rt, _, ok := h.requireRuntimeReadAccess(w, r, obsmetrics.RuntimeLookupSourceRuntimeAPI, chi.URLParam(r, "runtimeId"))
+	rt, member, ok := h.requireRuntimeReadAccess(w, r, obsmetrics.RuntimeLookupSourceRuntimeAPI, chi.URLParam(r, "runtimeId"))
 	if !ok {
 		return
 	}
@@ -337,7 +353,7 @@ func (h *Handler) GetRuntimeDirectoryRequest(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, "failed to read the directory listing")
 		return
 	}
-	if req == nil || req.RuntimeID != uuidToString(rt.ID) {
+	if req == nil || req.RuntimeID != uuidToString(rt.ID) || (req.Checkout != nil && req.Checkout.UserID != member.UserID) {
 		writeError(w, http.StatusNotFound, "request not found")
 		return
 	}
@@ -348,9 +364,10 @@ func (h *Handler) GetRuntimeDirectoryRequest(w http.ResponseWriter, r *http.Requ
 }
 
 type daemonDirectoryListingRequest struct {
-	ID         string `json:"id"`
-	Path       string `json:"path"`
-	ProbeWrite bool   `json:"probe_write"`
+	Checkout   *RuntimeCheckout `json:"checkout,omitempty"`
+	ID         string           `json:"id"`
+	Path       string           `json:"path"`
+	ProbeWrite bool             `json:"probe_write"`
 }
 
 type claimRuntimeDirectoryResponse struct {
@@ -371,7 +388,11 @@ func (h *Handler) ClaimRuntimeDirectoryRequests(w http.ResponseWriter, r *http.R
 	}
 	out := make([]daemonDirectoryListingRequest, 0, len(claimed))
 	for _, req := range claimed {
-		out = append(out, daemonDirectoryListingRequest{ID: req.ID, Path: req.Path, ProbeWrite: req.ProbeWrite})
+		if req.Checkout != nil && r.URL.Query().Get("checkout") != "1" {
+			_, _ = h.RuntimeDirectoryStore.Report(r.Context(), req.RuntimeID, req.ID, nil, "machine update required")
+			continue
+		}
+		out = append(out, daemonDirectoryListingRequest{ID: req.ID, Checkout: req.Checkout, Path: req.Path, ProbeWrite: req.ProbeWrite})
 	}
 	writeJSON(w, http.StatusOK, claimRuntimeDirectoryResponse{Requests: out})
 }

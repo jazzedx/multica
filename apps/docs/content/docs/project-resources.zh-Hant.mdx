@@ -28,7 +28,7 @@ import { LocalDirModeDemo } from "@/components/demos/local-dir-mode-demo";
 
 ## 匯入 GitLab 群組
 
-在專案資源選擇 GitLab 群組，輸入 HTTPS 網址，選擇是否包含子群組，在目標目錄執行複製的指令。私有群組請設定 `GITLAB_HOST` 和 `GITLAB_TOKEN`。輸入 `1,3=dev` 或 `all`。再次執行會略過本機修改，單獨重試請將 `--interactive` 換為 `--select team/api`。
+在**設定 → 程式碼 → 新增儲存庫**或專案的**資源 → 新增**中選擇 **GitLab 群組**。輸入已連線的 HTTPS 群組網址及連接埠，可包含子群組。個人連線需在身分設定中授權。搜尋並選取儲存庫，設定共用或個別分支。可僅新增，或選擇有管理權限的線上電腦與可寫入的現有資料夾下載程式碼。系統保留群組路徑，略過本機變更和不同分支。再次查詢可發現新儲存庫，失敗項目可單獨重試。也可以使用命令列。
 
 ```bash
 multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID" --dir . --subgroups --filter api --branch main --interactive

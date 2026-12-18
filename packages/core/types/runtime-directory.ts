@@ -10,6 +10,7 @@ export type RuntimeDirectoryProblem =
 
 /** What a runtime's machine found at a path. */
 export interface RuntimeDirectoryListing {
+  checkout_status?: "success" | "skipped";
   /** The absolute path that was read; the machine's home directory when none was asked for. */
   path: string;
   separator: "/" | "\\";

@@ -28,7 +28,11 @@ import { LocalDirModeDemo } from "@/components/demos/local-dir-mode-demo";
 
 ## 导入 GitLab 群组
 
-在项目资源中选择**添加 → GitLab 群组**，输入群组的 HTTPS 地址，选择是否包含子群组，复制命令并在目标目录使用最新版 Multica CLI 运行。私有群组需要在本机将 `GITLAB_HOST` 设为准确的主机名，将 `GITLAB_TOKEN` 设为具备 `read_api` 和 `read_repository` 权限的令牌。输入 `1,3=dev` 可选中第 1 和第 3 个仓库并指定第 3 个使用 dev 分支，输入 `all` 全选。再次运行可发现新仓库，遇到本地改动或分支不同会跳过。单独重试时，将 `--interactive` 换成 `--select team/api`。
+在**设置 → 代码 → 代码仓库 → 添加仓库**或项目的**资源 → 添加**中选择 **GitLab 群组**。输入工作区已连接的 HTTPS 群组地址（包括端口），选择是否包含子群组，点击**查看仓库**。使用个人身份的连接需要在**设置 → 身份管理**中配置自己的访问权限。
+
+按名称或路径搜索，逐个勾选或全选当前结果。项目可统一指定分支，也可为单个仓库指定分支。可以仅添加仓库，也可以选择有管理权限的在线电脑，填写已有可写目录的完整路径，再点击**添加并拉取代码**。同名仓库按群组路径分开保存。再次查看可发现新仓库，已有仓库不会重复添加。本地有改动或分支不同时会跳过。失败后可逐个重试。
+
+也可以在目标目录使用命令行。私有群组需要设置 `GITLAB_HOST` 和有读取权限的 `GITLAB_TOKEN`。
 
 ```bash
 multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID" --dir . --subgroups --filter api --branch main --interactive

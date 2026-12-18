@@ -28,7 +28,7 @@ import { LocalDirModeDemo } from "@/components/demos/local-dir-mode-demo";
 
 ## GitLab グループの取り込み
 
-プロジェクトのリソースで GitLab グループを選び、HTTPS URL とサブグループの設定を入力し、コピーしたコマンドを保存先で実行します。非公開の場合は `GITLAB_HOST` と `GITLAB_TOKEN` を設定します。`1,3=dev` または `all` で選択します。ローカルの変更は保持されます。個別に再試行するには `--interactive` を `--select team/api` に置き換えます。
+**設定 → コード → リポジトリを追加** またはプロジェクトの **リソース → 追加** で GitLab グループを選択します。接続済みグループの HTTPS URL とポートを入力し、必要に応じてサブグループを含めます。個人接続の場合は設定で認証してください。検索してリポジトリを選び、共通または個別のブランチを指定します。追加のみ、または管理可能なオンラインのコンピューターと書き込み可能な既存フォルダーへの取得を選べます。グループのパスとローカルの変更は保持されます。再検索で新しいリポジトリを検出し、失敗した項目だけ再試行できます。CLI も利用できます。
 
 ```bash
 multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID" --dir . --subgroups --filter api --branch main --interactive

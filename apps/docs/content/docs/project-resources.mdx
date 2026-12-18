@@ -28,7 +28,11 @@ A local directory only applies to the daemon it is bound to. When the daemon exe
 
 ## Import a GitLab group
 
-In project resources, choose **Add → GitLab group**. Enter the HTTPS group URL, choose whether to include subgroups and copy the command. Run it in the destination folder with the current Multica CLI. For private groups set `GITLAB_HOST` to the exact host and `GITLAB_TOKEN` to a local token with `read_api` and `read_repository`. Select numbers like `1,3=dev` or `all`. Repeat the command to find new repositories. Local edits and differing branches are skipped. To retry one repository replace `--interactive` with `--select team/api`.
+Choose **GitLab group** under **Settings → Code → Repositories → Add repository** or **Resources → Add** in a project. Enter the HTTPS group URL on a connected GitLab instance, including its port. Choose whether to include subgroups and list repositories. For personal connections, set up your own access in **Settings → Identity**.
+
+Search by name or path and select individual repositories or all visible results. For projects, choose a common branch or override individual branches. Add repositories only, or select an online computer you manage and enter the absolute path of a writable folder to also download code. Group paths keep names distinct. List again to find new repositories. Existing links are skipped, local changes and different branches are preserved, and failed rows can be retried individually.
+
+The CLI is optional. For private groups set `GITLAB_HOST` and a read-only `GITLAB_TOKEN` in the local environment.
 
 ```bash
 multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID" --dir . --subgroups --filter api --branch main --interactive

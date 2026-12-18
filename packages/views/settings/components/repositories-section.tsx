@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   FolderGit2,
+  GitBranch,
   LoaderCircle,
   MoreHorizontal,
   Pencil,
@@ -73,52 +74,13 @@ import { useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
 import { SettingsCard, SettingsSection } from "./settings-layout";
 import type { useConnectGitHub } from "./use-connect-github";
+import { GitLabGroupDialog } from "../../projects/components/gitlab-group-dialog";
+import { repositoryIdentity } from "../../projects/components/repository-identity";
 import { GitHubMark } from "./github-mark";
 
 const EMPTY_REPOSITORIES: WorkspaceRepo[] = [];
 
-/** Default ports the URL parser keeps for schemes it does not know. */
-const DEFAULT_PORTS: Record<string, string> = { "ssh:": "22", "git:": "9418" };
-
-/**
- * Host + path identity of a clone URL, so HTTPS and SSH forms of the same
- * repository compare equal. Path casing is preserved: hosts are
- * case-insensitive, repository paths are not guaranteed to be. A non-default
- * port stays in the identity: it can name a different server, and treating
- * two instances as one would block adding the second.
- */
-export function repositoryIdentity(rawURL: string): string | null {
-  const value = rawURL.trim();
-  if (!value) return null;
-
-  let host = "";
-  let path = "";
-  if (!value.includes("://")) {
-    const scpLike = value.match(/^(?:[^@\s/]+@)?([^:\s/]+):(.+)$/);
-    if (scpLike) {
-      host = scpLike[1] ?? "";
-      path = scpLike[2] ?? "";
-    }
-  }
-  if (!host) {
-    try {
-      const parsed = new URL(value);
-      host = parsed.hostname;
-      if (parsed.port && parsed.port !== DEFAULT_PORTS[parsed.protocol]) {
-        host = `${host}:${parsed.port}`;
-      }
-      path = parsed.pathname;
-    } catch {
-      return null;
-    }
-  }
-
-  const normalizedPath = path
-    .replace(/^\/+|\/+$/g, "")
-    .replace(/\.git$/i, "");
-  if (!host || !normalizedPath) return null;
-  return `${host.toLowerCase()}/${normalizedPath}`;
-}
+export { repositoryIdentity } from "../../projects/components/repository-identity";
 
 interface RepositoryDraft {
   /**
@@ -145,6 +107,8 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
   const canManageWorkspace = role === "owner" || role === "admin";
   const repositories = workspace?.repos ?? EMPTY_REPOSITORIES;
 
+  const { t: tProjects } = useT("projects");
+  const [groupAddress, setGroupAddress] = useState<string | null>(null);
   const [draft, setDraft] = useState<RepositoryDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [pendingRemovalURL, setPendingRemovalURL] = useState<string | null>(null);
@@ -491,6 +455,10 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
                   </DropdownMenuItem>
                 </>
               ) : null}
+              <DropdownMenuItem onClick={() => setGroupAddress("")}>
+                <GitBranch />
+                {tProjects(($) => $.resources.gitlab_title)}
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => setDraft({ editingURL: null, url: "", description: "" })}
               >
@@ -568,6 +536,12 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
                         <Pencil />
                         {t(($) => $.repositories.edit)}
                       </DropdownMenuItem>
+                      {!repository.url.endsWith(".git") && (
+                        <DropdownMenuItem onClick={() => setGroupAddress(repository.url)}>
+                          <GitBranch />
+                          {tProjects(($) => $.resources.gitlab_title)}
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem
                         variant="destructive"
                         onClick={() => setPendingRemovalURL(repository.url)}
@@ -584,6 +558,23 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
         )}
       </SettingsCard>
 
+      {canManageWorkspace && groupAddress !== null && (
+        <GitLabGroupDialog
+          wsId={wsId}
+          initial={groupAddress}
+          existing={repositories}
+          onClose={() => setGroupAddress(null)}
+          onImport={async (rows) => {
+            const current = (await api.listWorkspaces()).find((item) => item.id === wsId);
+            if (!current) return new Set<string>();
+            const repos = current.repos ?? [];
+            const known = new Set(repos.map((r) => repositoryIdentity(r.url)));
+            const additions = rows.filter((r) => !known.has(repositoryIdentity(r.url))).map(({ url }) => ({ url }));
+            const saved = !additions.length || await persist([...repos, ...additions]);
+            return new Set(rows.filter((r) => saved || known.has(repositoryIdentity(r.url))).map((r) => r.url));
+          }}
+        />
+      )}
       <Dialog
         open={draft !== null}
         onOpenChange={(open) => {

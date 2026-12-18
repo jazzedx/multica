@@ -77,7 +77,7 @@ func (s *RedisRuntimeDirectoryStore) persistRequest(ctx context.Context, req *Ru
 	if err != nil {
 		return err
 	}
-	if err := s.rdb.Set(ctx, runtimeDirectoryKey(req.ID), data, runtimeDirectoryRetention).Err(); err != nil {
+	if err := s.rdb.Set(ctx, runtimeDirectoryKey(req.ID), data, req.retention()).Err(); err != nil {
 		return fmt.Errorf("persist directory listing: %w", err)
 	}
 	return nil
@@ -110,6 +110,14 @@ func (s *RedisRuntimeDirectoryStore) loadRequest(ctx context.Context, id string)
 // ones are not counted: a daemon answers them, or they time out, within
 // seconds.
 func (s *RedisRuntimeDirectoryStore) Create(ctx context.Context, runtimeID, path string, probeWrite bool) (*RuntimeDirectoryRequest, error) {
+	return s.enqueue(ctx, runtimeID, path, probeWrite, nil)
+}
+
+func (s *RedisRuntimeDirectoryStore) CreateCheckout(ctx context.Context, runtimeID, path string, job *RuntimeCheckout) (*RuntimeDirectoryRequest, error) {
+	return s.enqueue(ctx, runtimeID, path, false, job)
+}
+
+func (s *RedisRuntimeDirectoryStore) enqueue(ctx context.Context, runtimeID, path string, probeWrite bool, job *RuntimeCheckout) (*RuntimeDirectoryRequest, error) {
 	pendingKey := runtimeDirectoryPendingKey(runtimeID)
 	waiting, err := s.rdb.ZCard(ctx, pendingKey).Result()
 	if err != nil {
@@ -133,6 +141,7 @@ func (s *RedisRuntimeDirectoryStore) Create(ctx context.Context, runtimeID, path
 		Status:     runtimeDirectoryPending,
 		Path:       path,
 		ProbeWrite: probeWrite,
+		Checkout:   job,
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
@@ -144,7 +153,7 @@ func (s *RedisRuntimeDirectoryStore) Create(ctx context.Context, runtimeID, path
 	// A plain pipeline, as for model lists: the request is not visible to a
 	// claim until it is in the pending set, and managed Redis may deny MULTI.
 	pipe := s.rdb.Pipeline()
-	pipe.Set(ctx, requestKey, data, runtimeDirectoryRetention)
+	pipe.Set(ctx, requestKey, data, req.retention())
 	pipe.ZAdd(ctx, pendingKey, redis.Z{Score: float64(now.UnixNano()), Member: req.ID})
 	pipe.Expire(ctx, pendingKey, runtimeDirectoryRetention*2)
 	if _, err := pipe.Exec(ctx); err != nil {
@@ -231,7 +240,7 @@ func (s *RedisRuntimeDirectoryStore) Claim(ctx context.Context, runtimeID string
 		won, err := claimPendingScript.Run(
 			ctx, s.rdb,
 			[]string{pendingKey, runtimeDirectoryKey(id)},
-			id, data, int(runtimeDirectoryRetention.Seconds()),
+			id, data, int(req.retention().Seconds()),
 		).Int64()
 		if err != nil {
 			return out, fmt.Errorf("claim pending: %w", err)
