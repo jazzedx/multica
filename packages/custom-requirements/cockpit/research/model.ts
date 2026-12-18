@@ -1170,15 +1170,40 @@ export interface DraftKnowledgeEntry {
 }
 
 /**
- * Turns extracted drafts into 待确认 entry drafts: resolves the category prefix,
- * allocates the next stable ID, skips drafts whose title already exists in the
- * category or repeats in the same batch, and always cites the source material.
+ * True when a knowledge-entry write failed because the caller's baseRevision
+ * is stale (HTTP 409). The caller should refresh the catalog and retry while
+ * keeping the draft in place.
  */
-export function allocateDraftEntries(
+export function isRevisionConflict(error: unknown): boolean {
+  if (typeof error === "object" && error !== null) {
+    const status = (error as { status?: unknown }).status;
+    if (status === 409) return true;
+  }
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /\b409\b/.test(message) || /revision|版本冲突|版本已更新/i.test(message);
+}
+
+/**
+ * Turns extracted drafts into 待确认 entry drafts for one or more material
+ * inputs: resolves the category prefix, allocates the next stable ID, skips
+ * drafts whose title already exists in the category, repeats in the same
+ * batch or is reserved by already pending drafts, and keeps every source on a
+ * real provided material (falling back to the first provided material when the
+ * server/model source is not in scope).
+ */
+export function allocateDraftEntriesForMaterials(
   catalog: ProjectKnowledgeBase,
-  material: DraftMaterialInput,
+  materials: readonly DraftMaterialInput[],
   drafts: readonly KnowledgeDraft[],
+  reserved: readonly Pick<DraftKnowledgeEntry, "id" | "categoryKey" | "title">[] = [],
 ): DraftKnowledgeEntry[] {
+  const materialByKey = new Map<string, DraftMaterialInput>();
+  for (const material of materials) {
+    const key = material.materialId.trim().toUpperCase();
+    if (key && !materialByKey.has(key)) materialByKey.set(key, material);
+  }
+  const orderedMaterials = materials.filter((material) => material.materialId.trim());
+  const fallbackMaterial = materialByKey.get(orderedMaterials[0]?.materialId.trim().toUpperCase() ?? "") ?? null;
   const categoryByKey = new Map(catalog.knowledge.map((category) => [category.key, category]));
   const existingIds = catalog.knowledge.flatMap((category) =>
     category.entries.map((entry) => entry.id),
@@ -1188,6 +1213,11 @@ export function allocateDraftEntries(
       category.entries.map((entry) => `${category.key}:${entry.title.trim().toLowerCase()}`),
     ),
   );
+  for (const item of reserved) {
+    if (!existingIds.includes(item.id)) existingIds.push(item.id);
+    const title = item.title.trim().toLowerCase();
+    if (title) existingTitles.add(`${item.categoryKey}:${title}`);
+  }
   const allocated: DraftKnowledgeEntry[] = [];
   for (const draft of drafts) {
     const category = categoryByKey.get(draft.category);
@@ -1197,6 +1227,11 @@ export function allocateDraftEntries(
     if (!title || !content) continue;
     const dedupeKey = `${category.key}:${title.toLowerCase()}`;
     if (existingTitles.has(dedupeKey)) continue;
+    const requestedSource = draft.source.trim().toUpperCase();
+    const material = (requestedSource ? materialByKey.get(requestedSource) : undefined) ?? fallbackMaterial;
+    if (!material) continue;
+    const source = material.materialId.trim();
+    if (!source) continue;
     const id = nextKnowledgeId(category.prefix, existingIds);
     existingIds.push(id);
     existingTitles.add(dedupeKey);
@@ -1205,10 +1240,26 @@ export function allocateDraftEntries(
       id,
       title,
       content,
-      source: material.materialId,
+      source,
       relatedRequirements: [...material.relatedRequirements],
       status: "待确认",
     });
   }
   return allocated;
+}
+
+/**
+ * Single-material wrapper retained for the existing material-card flow; the
+ * source is always the material being extracted.
+ */
+export function allocateDraftEntries(
+  catalog: ProjectKnowledgeBase,
+  material: DraftMaterialInput,
+  drafts: readonly KnowledgeDraft[],
+): DraftKnowledgeEntry[] {
+  return allocateDraftEntriesForMaterials(
+    catalog,
+    [material],
+    drafts.map((draft) => ({ ...draft, source: material.materialId })),
+  );
 }

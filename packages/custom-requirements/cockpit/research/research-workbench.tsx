@@ -72,6 +72,7 @@ import {
   PRIORITY_OPTIONS,
   RESEARCH_DOMAINS,
   allocateDraftEntries,
+  allocateDraftEntriesForMaterials,
   appendMaterialAttachment,
   assistantTraceComment,
   candidateInitialStatus,
@@ -82,6 +83,7 @@ import {
   flowStepsForEntry,
   hasKnowledgeEntry,
   isLockedEntry,
+  isRevisionConflict,
   isOpenQuestion,
   isPendingMaterial,
   knowledgeLinkedToMaterial,
@@ -103,6 +105,7 @@ import {
   shouldCollapseEntryBody,
   splitIdField,
   todayISO,
+  type DraftKnowledgeEntry,
   type DraftMaterialInput,
   type EntryChangeInfo,
   type KnowledgeBaseCategory,
@@ -484,7 +487,7 @@ export function ResearchWorkbench({
     setDraftBusyMaterialId(materialId);
     setNotice(RESEARCH_COPY.draftGeneratingNotice(materialId));
     try {
-      const result = await extractKnowledgeDrafts({ projectId: project.id, materialId });
+      const result = await extractKnowledgeDrafts({ projectId: project.id, materialIds: [materialId] });
       if (!result.available) {
         setNotice(`${RESEARCH_COPY.draftUnavailable}${result.reason}`);
         return;
@@ -894,6 +897,7 @@ export function ResearchWorkbench({
             }}
             onGenerateDrafts={(material) => void generateDrafts(material)}
             focusDropTick={focusDropTick}
+            onSelectMaterial={selectMaterial}
           />
         </div>,
       )}
@@ -1709,6 +1713,7 @@ function EvidencePanel({
   onMaterialCreated,
   onGenerateDrafts,
   focusDropTick,
+  onSelectMaterial,
 }: {
   wsId: string;
   projectId: string;
@@ -1724,8 +1729,14 @@ function EvidencePanel({
   onMaterialCreated: (materialId: string) => void;
   onGenerateDrafts: (material: DraftMaterialInput) => void;
   focusDropTick: number;
+  onSelectMaterial: (material: KnowledgeBaseMaterial) => void;
 }) {
   const evidence = selectedRow ? evidenceForEntry(catalog, selectedRow.entry) : [];
+  const defaultMaterialIds = selectedRow
+    ? evidence.map((material) => material.materialId).filter((id) => id.length > 0)
+    : focusMaterial
+      ? [focusMaterial.materialId]
+      : [];
   const capsules = evidence.length > 0 ? evidence : focusMaterial ? [focusMaterial] : [];
   const linkedKnowledge = focusMaterial
     ? knowledgeLinkedToMaterial(catalog, focusMaterial.materialId)
@@ -1782,6 +1793,8 @@ function EvidencePanel({
         zone={zone}
         targetDoc={targetDoc}
         globalContext={globalContext}
+        defaultMaterialIds={defaultMaterialIds}
+        onSelectMaterial={onSelectMaterial}
       />
 
       <section aria-label={RESEARCH_COPY.evidenceRelated(capsules.length)} className="grid gap-2 rounded-lg border bg-background p-3">
@@ -1935,6 +1948,8 @@ function ComposerDock({
   zone,
   targetDoc,
   globalContext,
+  defaultMaterialIds,
+  onSelectMaterial,
 }: {
   wsId: string;
   projectId: string;
@@ -1946,6 +1961,8 @@ function ComposerDock({
   zone: ResearchAssistantZone;
   targetDoc: { id: string; title: string } | null;
   globalContext: boolean;
+  defaultMaterialIds: readonly string[];
+  onSelectMaterial: (material: KnowledgeBaseMaterial) => void;
 }) {
   const [mode, setMode] = useState<ComposerMode>("deliver");
 
@@ -1993,6 +2010,10 @@ function ComposerDock({
       <AssistantPanel
         wsId={wsId}
         projectId={projectId}
+        catalog={catalog}
+        refreshKnowledgeBase={refreshKnowledgeBase}
+        defaultMaterialIds={defaultMaterialIds}
+        onSelectMaterial={onSelectMaterial}
         zone={zone}
         targetDoc={targetDoc}
         globalContext={globalContext}
@@ -2005,6 +2026,10 @@ function ComposerDock({
 function AssistantPanel({
   wsId,
   projectId,
+  catalog,
+  refreshKnowledgeBase,
+  defaultMaterialIds,
+  onSelectMaterial,
   zone,
   targetDoc,
   globalContext,
@@ -2012,6 +2037,10 @@ function AssistantPanel({
 }: {
   wsId: string;
   projectId: string;
+  catalog: ProjectKnowledgeBase;
+  refreshKnowledgeBase: () => void;
+  defaultMaterialIds: readonly string[];
+  onSelectMaterial: (material: KnowledgeBaseMaterial) => void;
   zone: ResearchAssistantZone;
   targetDoc: { id: string; title: string } | null;
   globalContext: boolean;
@@ -2024,6 +2053,182 @@ function AssistantPanel({
   const [traceError, setTraceError] = useState<string | null>(null);
   const [reply, setReply] = useState<{ question: string; answer: string; available: boolean } | null>(null);
   const [chatCollapsed, setChatCollapsed] = useState(false);
+  const [scopeIds, setScopeIds] = useState<string[]>([]);
+  const [drafting, setDrafting] = useState(false);
+  const [pendingDrafts, setPendingDrafts] = useState<DraftKnowledgeEntry[]>([]);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editContent, setEditContent] = useState("");
+  const [adoptingDraftId, setAdoptingDraftId] = useState<string | null>(null);
+  const [draftErrors, setDraftErrors] = useState<Record<string, string>>({});
+
+  const defaultScopeKey = defaultMaterialIds
+    .map((id) => id.trim().toUpperCase())
+    .filter((id, index, list) => id.length > 0 && list.indexOf(id) === index)
+    .join(",");
+  useEffect(() => {
+    setScopeIds(defaultScopeKey ? defaultScopeKey.split(",") : []);
+  }, [defaultScopeKey]);
+
+  const toggleScopeMaterial = (materialId: string) => {
+    setScopeIds((current) => {
+      if (current.includes(materialId)) return current.filter((id) => id !== materialId);
+      if (current.length >= 10) return current;
+      return [...current, materialId];
+    });
+  };
+
+  const generateAssistantDrafts = async () => {
+    if (drafting) return;
+    setDraftNotice(null);
+    const selectedMaterials = catalog.materials.filter((material) =>
+      scopeIds.includes(material.materialId),
+    );
+    if (selectedMaterials.length === 0) {
+      setDraftNotice(RESEARCH_COPY.assistantDraftNoMaterial);
+      return;
+    }
+    if (!selectedMaterials.some((material) => material.searchableText.trim().length > 0)) {
+      setDraftNotice(RESEARCH_COPY.assistantDraftNoSearchableText);
+      return;
+    }
+    const materialIds = selectedMaterials.map((material) => material.materialId);
+    setDrafting(true);
+    try {
+      const result = await extractKnowledgeDrafts({ projectId, materialIds });
+      if (!result.available) {
+        setDraftNotice(`${RESEARCH_COPY.draftUnavailable}${result.reason}`);
+        return;
+      }
+      if (result.entries.length === 0) {
+        setDraftNotice(RESEARCH_COPY.draftEmpty);
+        return;
+      }
+      const fresh = await fetchProjectKnowledgeBase(projectId);
+      const inputs: DraftMaterialInput[] = selectedMaterials.map((material) => ({
+        materialId: material.materialId,
+        searchableText: material.searchableText,
+        relatedRequirements: material.relatedRequirements,
+      }));
+      const allocated = allocateDraftEntriesForMaterials(
+        fresh,
+        inputs,
+        result.entries,
+        pendingDrafts,
+      );
+      if (allocated.length === 0) {
+        setDraftNotice(RESEARCH_COPY.draftEmpty);
+        return;
+      }
+      setPendingDrafts((current) => [...current, ...allocated]);
+      setDraftNotice(RESEARCH_COPY.assistantDraftReady(allocated.length));
+    } catch (failure) {
+      setDraftNotice(`${RESEARCH_COPY.draftFailed}${errorText(failure)}`);
+    } finally {
+      setDrafting(false);
+    }
+  };
+
+  const startEditDraft = (draft: DraftKnowledgeEntry) => {
+    setEditingDraftId(draft.id);
+    setEditTitle(draft.title);
+    setEditContent(draft.content);
+  };
+
+  const saveEditDraft = (draftId: string) => {
+    const title = editTitle.trim();
+    const content = editContent.trim();
+    if (!title || !content) {
+      setDraftErrors((current) => ({ ...current, [draftId]: RESEARCH_COPY.assistantDraftEditInvalid }));
+      return;
+    }
+    setPendingDrafts((current) =>
+      current.map((item) => (item.id === draftId ? { ...item, title, content } : item)),
+    );
+    setDraftErrors((current) => {
+      const next = { ...current };
+      delete next[draftId];
+      return next;
+    });
+    setEditingDraftId(null);
+  };
+
+  const deleteDraft = (draftId: string) => {
+    setPendingDrafts((current) => current.filter((item) => item.id !== draftId));
+    setDraftErrors((current) => {
+      const next = { ...current };
+      delete next[draftId];
+      return next;
+    });
+    if (editingDraftId === draftId) setEditingDraftId(null);
+  };
+
+  const adoptDraft = async (draft: DraftKnowledgeEntry) => {
+    if (adoptingDraftId) return;
+    const category = catalog.knowledge.find((item) => item.key === draft.categoryKey);
+    if (!category) {
+      setDraftErrors((current) => ({
+        ...current,
+        [draft.id]: RESEARCH_COPY.assistantDraftCategoryMissing,
+      }));
+      return;
+    }
+    const docSummary = category.documents[0];
+    if (!docSummary) {
+      setDraftErrors((current) => ({
+        ...current,
+        [draft.id]: RESEARCH_COPY.assistantDraftDocMissing,
+      }));
+      return;
+    }
+    setAdoptingDraftId(draft.id);
+    setDraftNotice(null);
+    setDraftErrors((current) => {
+      const next = { ...current };
+      delete next[draft.id];
+      return next;
+    });
+    try {
+      const doc = await api.getDoc(docSummary.id);
+      await writeKnowledgeEntry({
+        projectId,
+        categoryKey: draft.categoryKey,
+        docId: doc.id,
+        baseRevision: doc.revision,
+        action: "upsert",
+        entry: {
+          id: draft.id,
+          title: draft.title,
+          content: draft.content,
+          source: draft.source,
+          relatedRequirements: draft.relatedRequirements,
+          status: "待确认",
+        },
+        message: `助手整理素材 ${draft.source} 写入知识草稿`,
+      });
+      setPendingDrafts((current) => current.filter((item) => item.id !== draft.id));
+      if (editingDraftId === draft.id) setEditingDraftId(null);
+      setDraftNotice(RESEARCH_COPY.assistantDraftAdopted(draft.id));
+      refreshKnowledgeBase();
+    } catch (failure) {
+      const conflict = isRevisionConflict(failure);
+      setDraftErrors((current) => ({
+        ...current,
+        [draft.id]: `${conflict ? RESEARCH_COPY.assistantDraftConflict : RESEARCH_COPY.assistantDraftWriteFailed}${errorText(failure)}`,
+      }));
+      if (conflict) refreshKnowledgeBase();
+    } finally {
+      setAdoptingDraftId(null);
+    }
+  };
+
+  const pendingDraftGroups = catalog.knowledge
+    .map((category) => ({
+      category,
+      items: pendingDrafts.filter((draft) => draft.categoryKey === category.key),
+    }))
+    .filter((group) => group.items.length > 0);
 
   const comments = useQuery({
     ...docCommentsOptions(wsId, targetDoc?.id ?? "none"),
@@ -2102,6 +2307,210 @@ function AssistantPanel({
           {traceError ? <ErrorLine>{traceError}</ErrorLine> : null}
         </div>
       </form>
+      <section
+        aria-label={RESEARCH_COPY.assistantDraftSectionTitle}
+        className="grid gap-2 rounded-lg border bg-background p-3"
+      >
+        <h3 className="text-label font-semibold">{RESEARCH_COPY.assistantDraftSectionTitle}</h3>
+        <p className="text-caption text-muted-foreground">{RESEARCH_COPY.assistantDraftHint}</p>
+        {catalog.materials.length === 0 ? (
+          <p className="text-caption text-muted-foreground">{RESEARCH_COPY.assistantDraftNoMaterialAvailable}</p>
+        ) : (
+          <fieldset className="grid gap-1">
+            <legend className="text-caption text-muted-foreground">
+              {RESEARCH_COPY.assistantMaterialPickerLabel}
+            </legend>
+            <ul className="grid max-h-32 gap-1 overflow-y-auto">
+              {catalog.materials.map((material) => {
+                const checked = scopeIds.includes(material.materialId);
+                const emptyText = !material.searchableText.trim();
+                return (
+                  <li key={material.materialId || material.docId}>
+                    <label className="flex min-w-0 items-center gap-2 text-caption">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        aria-label={`${material.materialId} ${material.name || RESEARCH_COPY.navMaterialUntitled}`}
+                        onChange={() => toggleScopeMaterial(material.materialId)}
+                      />
+                      <span className="min-w-0 flex-1 truncate">
+                        <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
+                        {material.name || RESEARCH_COPY.navMaterialUntitled}
+                      </span>
+                      {emptyText ? (
+                        <Badge variant="outline" className="shrink-0">
+                          {RESEARCH_COPY.assistantDraftNoTextBadge}
+                        </Badge>
+                      ) : null}
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </fieldset>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={drafting}
+            aria-busy={drafting || undefined}
+            onClick={() => void generateAssistantDrafts()}
+          >
+            {drafting ? (
+              <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            ) : (
+              <Sparkles aria-hidden="true" />
+            )}
+            {drafting ? RESEARCH_COPY.assistantDraftGenerating : RESEARCH_COPY.assistantDraftAction}
+          </Button>
+        </div>
+        {draftNotice ? (
+          <p role="status" className="rounded-md border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground">
+            {draftNotice}
+          </p>
+        ) : null}
+        {pendingDraftGroups.length > 0 ? (
+          <div className="grid gap-2">
+            <p className="text-caption font-medium text-muted-foreground">
+              {RESEARCH_COPY.assistantDraftPendingTitle(pendingDrafts.length)}
+            </p>
+            {pendingDraftGroups.map(({ category, items }) => (
+              <section key={category.key} data-draft-group={category.key} className="grid gap-1.5">
+                <h4 className="flex items-center gap-1.5 text-caption font-semibold">
+                  <Badge variant="outline">{category.prefix}</Badge>
+                  <span className="min-w-0 flex-1 truncate">{category.title}</span>
+                  <span className="tabular-nums text-muted-foreground">{items.length}</span>
+                </h4>
+                <ul className="grid gap-2">
+                  {items.map((draft) => (
+                    <li key={draft.id}>
+                      <article data-draft={draft.id} className="grid gap-1.5 rounded-md border bg-card p-2.5">
+                        {editingDraftId === draft.id ? (
+                          <div className="grid gap-1.5">
+                            <label htmlFor={`research-draft-title-${draft.id}`} className="sr-only">
+                              {RESEARCH_COPY.assistantDraftEditTitleLabel}
+                            </label>
+                            <input
+                              id={`research-draft-title-${draft.id}`}
+                              aria-label={RESEARCH_COPY.assistantDraftEditTitleLabel}
+                              value={editTitle}
+                              onChange={(event) => setEditTitle(event.target.value)}
+                              className={inputClass}
+                            />
+                            <label htmlFor={`research-draft-content-${draft.id}`} className="sr-only">
+                              {RESEARCH_COPY.assistantDraftEditContentLabel}
+                            </label>
+                            <textarea
+                              id={`research-draft-content-${draft.id}`}
+                              aria-label={RESEARCH_COPY.assistantDraftEditContentLabel}
+                              value={editContent}
+                              onChange={(event) => setEditContent(event.target.value)}
+                              rows={3}
+                              className={inputClass}
+                            />
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="xs"
+                                disabled={adoptingDraftId !== null}
+                                onClick={() => saveEditDraft(draft.id)}
+                              >
+                                {RESEARCH_COPY.assistantDraftSaveEdit}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                disabled={adoptingDraftId !== null}
+                                onClick={() => setEditingDraftId(null)}
+                              >
+                                {RESEARCH_COPY.materialCancelEdit}
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <p className="break-words text-label font-medium">
+                              <span className="mr-1.5 font-mono text-caption text-muted-foreground">
+                                {draft.id}
+                              </span>
+                              {draft.title}
+                            </p>
+                            <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">
+                              {draft.content}
+                            </p>
+                          </>
+                        )}
+                        <p className="flex flex-wrap items-center gap-1 text-caption text-muted-foreground">
+                          <span>{`${RESEARCH_COPY.assistantDraftSourceLabel}：`}</span>
+                          <button
+                            type="button"
+                            data-draft-source={draft.source}
+                            title={RESEARCH_COPY.assistantDraftSourceJump(draft.source)}
+                            onClick={() => {
+                              const material = catalog.materials.find(
+                                (item) => item.materialId === draft.source,
+                              );
+                              if (material) onSelectMaterial(material);
+                            }}
+                            className={cn(
+                              "rounded-sm font-mono text-primary hover:underline",
+                              focusRing(),
+                            )}
+                          >
+                            {draft.source}
+                          </button>
+                        </p>
+                        {draftErrors[draft.id] ? <ErrorLine>{draftErrors[draft.id]}</ErrorLine> : null}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="xs"
+                            disabled={adoptingDraftId !== null}
+                            onClick={() => void adoptDraft(draft)}
+                          >
+                            {adoptingDraftId === draft.id ? (
+                              <LoaderCircle
+                                className="size-3.5 animate-spin motion-reduce:animate-none"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Check aria-hidden="true" />
+                            )}
+                            {adoptingDraftId === draft.id
+                              ? RESEARCH_COPY.assistantDraftAdopting
+                              : RESEARCH_COPY.assistantDraftAdopt}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={adoptingDraftId !== null}
+                            onClick={() => startEditDraft(draft)}
+                          >
+                            {RESEARCH_COPY.assistantDraftEdit}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={adoptingDraftId !== null}
+                            onClick={() => deleteDraft(draft.id)}
+                          >
+                            {RESEARCH_COPY.assistantDraftDelete}
+                          </Button>
+                        </div>
+                      </article>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        ) : null}
+      </section>
       {reply ? (
         <div data-assistant-reply role="status" className="grid gap-1 rounded-lg border bg-muted/20 px-3 py-2">
           <p className="text-caption font-medium text-muted-foreground">{RESEARCH_COPY.assistantReplyTitle}</p>
