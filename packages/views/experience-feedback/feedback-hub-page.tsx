@@ -166,9 +166,15 @@ export function FeedbackHubPage() {
   }, []);
 
   const updateFilter = useCallback((next: ExperienceFeedbackFilter) => {
+    // A personal view adds the viewer to the same set as explicit picks.
+    // Keep the most recent choice instead of silently widening that set.
+    if ((view === "mine_submitted" || view === "needs_verify") && next.submitterIds.length) {
+      setView("all");
+    }
+    if (view === "pending" && next.assigneeIds.length) setView("all");
     setFilter(next);
     setPage(1);
-  }, []);
+  }, [view]);
 
   const { nameOf } = useFeedbackFilterOptions(
     wsId,
@@ -385,6 +391,11 @@ export function FeedbackHubPage() {
         titleSearch={titleSearch}
         onTitleSearchChange={(keyword) => updateFilter({ ...filter, keyword })}
         onViewChange={(next) => {
+          if (next === "mine_submitted" || next === "needs_verify") {
+            setFilter({ ...filter, submitterIds: [] });
+          } else if (next === "pending") {
+            setFilter({ ...filter, assigneeIds: [] });
+          }
           setBucket("all");
           setView(next);
           setPage(1);

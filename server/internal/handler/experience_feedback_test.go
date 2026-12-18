@@ -939,4 +939,24 @@ func TestExperienceFeedbackListMultiValueFilters(t *testing.T) {
 	if past := listIDs("created_to=2099-01-01"); !past[fbA.DisplayID] || !past[fbB.DisplayID] {
 		t.Fatalf("created_to past = %v, want all", past)
 	}
+
+	agentID := createHandlerTestAgent(t, "feedback-filter-agent", nil)
+	assignAgent := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+fbB.DisplayID+"/transitions", map[string]any{
+			"action":       "set_handler",
+			"handler_type": "agent",
+			"handler_id":   agentID,
+		}), testUserID),
+		"id", testWorkspaceID, "ref", fbB.DisplayID,
+	)
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, assignAgent).Want(http.StatusOK)
+	for _, sort := range []string{"created_at", "workflow"} {
+		filter := "assignee_ids=" + agentID + "&sort=" + sort
+		if got := listIDs(filter + "&submitter_ids=" + memberB); !got[fbB.DisplayID] || got[fbA.DisplayID] || got[fbC.DisplayID] {
+			t.Fatalf("agent and submitter filter (%s) = %v, want B", sort, got)
+		}
+		if got := listIDs(filter + "&submitter_ids=" + memberA); got[fbB.DisplayID] || got[fbA.DisplayID] {
+			t.Fatalf("mismatched agent and submitter (%s) = %v, want neither A nor B", sort, got)
+		}
+	}
 }

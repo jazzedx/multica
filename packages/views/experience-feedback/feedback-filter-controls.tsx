@@ -9,6 +9,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/
 import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@multica/ui/components/ui/sheet";
 import { cn } from "@multica/ui/lib/utils";
 import { toggleFilterValue, type ExperienceFeedbackFilter } from "@multica/core/experience-feedback/filters";
+import { useT } from "../i18n";
+import { matchesPinyin } from "../editor/extensions/pinyin-match";
 import { useFeedbackFilterOptions } from "./feedback-filter-options";
 
 export interface FeedbackFilterOption {
@@ -26,8 +28,9 @@ function OptionList({
   selected: readonly string[];
   onToggle: (value: string) => void;
 }) {
+  const { t } = useT("issues");
   if (options.length === 0) {
-    return <p className="px-2 py-3 text-caption text-muted-foreground">没有可选项</p>;
+    return <p className="px-2 py-3 text-caption text-muted-foreground">{t(($) => $.pickers.no_results)}</p>;
   }
   return (
     <div className="flex max-h-64 flex-col overflow-y-auto" role="group">
@@ -73,7 +76,9 @@ function SearchableOptionList({
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return options;
-    return options.filter((option) => option.label.toLowerCase().includes(needle));
+    return options.filter((option) =>
+      option.label.toLowerCase().includes(needle) || matchesPinyin(option.label, needle),
+    );
   }, [options, query]);
 
   return (
@@ -117,6 +122,7 @@ export function FeedbackColumnFilter({
   ariaLabel: string;
   searchPlaceholder?: string;
 }) {
+  const { t } = useT("issues");
   const [open, setOpen] = useState(false);
   const active = selected.length > 0;
   const { submitterOptions, assigneeOptions } = useFeedbackFilterOptions(wsId, open);
@@ -153,7 +159,7 @@ export function FeedbackColumnFilter({
           {active ? (
             <div className="mt-2 flex justify-end border-t border-border pt-2">
               <Button type="button" variant="ghost" size="sm" onClick={() => onChange([])}>
-                清空
+                {t(($) => $.filters.chip_clear)}
               </Button>
             </div>
           ) : null}
@@ -188,6 +194,7 @@ export function FeedbackAdvancedFilterSheet({
   onApply: (next: ExperienceFeedbackFilter) => void;
   onReset: () => void;
 }) {
+  const { t } = useT("issues");
   const [draft, setDraft] = useState<ExperienceFeedbackFilter>(filter);
   const [wasOpen, setWasOpen] = useState(false);
   const { submitterOptions, assigneeOptions } = useFeedbackFilterOptions(wsId, open);
@@ -208,29 +215,29 @@ export function FeedbackAdvancedFilterSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full gap-0 sm:max-w-md">
         <SheetHeader>
-          <SheetTitle>高级筛选</SheetTitle>
+          <SheetTitle>{t(($) => $.filters.advanced_title)}</SheetTitle>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
           <section className="flex flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">提交人</span>
+            <span className="text-label font-semibold text-muted-foreground">{t(($) => $.feedback_board.reporter)}</span>
             <SearchableOptionList
               options={submitterOptions}
               selected={draft.submitterIds}
               onToggle={(value) => update("submitterIds", toggleFilterValue(draft.submitterIds, value))}
-              searchPlaceholder="搜索提交人"
+              searchPlaceholder={t(($) => $.feedback_board.search_reporter)}
             />
           </section>
           <section className="flex flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">处理人</span>
+            <span className="text-label font-semibold text-muted-foreground">{t(($) => $.feedback_board.handler)}</span>
             <SearchableOptionList
               options={assigneeOptions}
               selected={draft.assigneeIds}
               onToggle={(value) => update("assigneeIds", toggleFilterValue(draft.assigneeIds, value))}
-              searchPlaceholder="搜索处理人"
+              searchPlaceholder={t(($) => $.feedback_board.search_handler)}
             />
           </section>
           <section className="flex flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">流程状态</span>
+            <span className="text-label font-semibold text-muted-foreground">{t(($) => $.feedback_board.status)}</span>
             <OptionList
               options={statusOptions}
               selected={draft.statuses}
@@ -238,7 +245,7 @@ export function FeedbackAdvancedFilterSheet({
             />
           </section>
           <section className="flex flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">反馈类型</span>
+            <span className="text-label font-semibold text-muted-foreground">{t(($) => $.feedback_board.type)}</span>
             <OptionList
               options={typeOptions}
               selected={draft.types}
@@ -246,7 +253,7 @@ export function FeedbackAdvancedFilterSheet({
             />
           </section>
           <section className="flex flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">创建时间</span>
+            <span className="text-label font-semibold text-muted-foreground">{t(($) => $.filters.date_field_created)}</span>
             <div className="flex items-center gap-2">
               <input
                 type="date"
@@ -255,7 +262,7 @@ export function FeedbackAdvancedFilterSheet({
                 onChange={(event) => update("createdFrom", event.target.value)}
                 className="h-8 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-body"
               />
-              <span className="text-muted-foreground">至</span>
+              <span className="text-muted-foreground">{t(($) => $.feedback_board.date_to)}</span>
               <input
                 type="date"
                 aria-label="创建时间止"
@@ -267,7 +274,7 @@ export function FeedbackAdvancedFilterSheet({
           </section>
         </div>
         <SheetFooter className="flex-row items-center justify-between border-t border-border">
-          <span className="text-caption text-muted-foreground">共 {total} 条</span>
+          <span className="text-caption text-muted-foreground">{t(($) => $.feedback_board.total, { total })}</span>
           <div className="flex items-center gap-2">
             <Button
               type="button"
@@ -286,7 +293,7 @@ export function FeedbackAdvancedFilterSheet({
                 onReset();
               }}
             >
-              重置
+              {t(($) => $.feedback_board.reset)}
             </Button>
             <Button
               type="button"
@@ -296,7 +303,7 @@ export function FeedbackAdvancedFilterSheet({
                 onOpenChange(false);
               }}
             >
-              应用
+              {t(($) => $.filters.date_apply)}
             </Button>
           </div>
         </SheetFooter>
@@ -316,6 +323,7 @@ export function FeedbackFilterChips({
   onChange: (next: ExperienceFeedbackFilter) => void;
   onClearAll: () => void;
 }) {
+  const { t } = useT("issues");
   const chips: { key: string; label: string; onRemove: () => void }[] = [];
   if (filter.keyword.trim()) {
     chips.push({
@@ -368,7 +376,7 @@ export function FeedbackFilterChips({
           key={chip.key}
           type="button"
           onClick={chip.onRemove}
-          className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-0.5 text-caption text-foreground transition-colors hover:bg-surface-hover"
+          className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-surface px-2.5 py-0.5 text-caption text-foreground transition-colors hover:bg-surface-hover"
           aria-label={`移除筛选：${chip.label}`}
         >
           <span className="truncate">{chip.label}</span>
@@ -380,7 +388,7 @@ export function FeedbackFilterChips({
         onClick={onClearAll}
         className="px-1 text-caption text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
       >
-        清空全部
+        {t(($) => $.feedback_board.clear_all)}
       </button>
     </div>
   );

@@ -71,12 +71,12 @@ function buildFeedbackColumns({
     {
       key: "display_id",
       header: "反馈单号",
-      width: "w-[9.5rem]",
+      width: "w-[12rem]",
       sortKey: "display_id",
       cell: (row) => (
         <span className="flex min-w-0 items-center gap-1">
           <TruncatedTooltip content={row.display_id}>
-            <span className="block truncate font-mono text-caption tabular-nums">{row.display_id}</span>
+            <span data-feedback-text={row.id} className="block truncate font-mono text-caption tabular-nums select-text">{row.display_id}</span>
           </TruncatedTooltip>
           <FeedbackCopyButton target={{ display_id: row.display_id, title: row.title, url: row.url }} size="xs" />
         </span>
@@ -96,7 +96,9 @@ function buildFeedbackColumns({
       header: "标题",
       width: "w-auto",
       sortKey: "title",
-      cell: (row) => <span className="line-clamp-2 font-medium">{row.title}</span>,
+      cell: (row) => (
+        <span data-feedback-text={row.id} className="line-clamp-2 font-medium select-text">{row.title}</span>
+      ),
     },
     {
       key: "status",
@@ -322,6 +324,16 @@ export function ExperienceFeedbackList({
   footer,
 }: ExperienceFeedbackListProps) {
   const { t } = useT("issues");
+  // A drag across cells can dispatch a click on their common row ancestor.
+  const openUnlessSelecting = (row: ExperienceFeedbackListItem) => {
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed) {
+      const anchor = selection.anchorNode;
+      const start = anchor instanceof HTMLElement ? anchor : anchor?.parentElement;
+      if (start?.dataset.feedbackText === row.id) return;
+    }
+    onOpenRow?.(row);
+  };
   const columns = useMemo(
     () =>
       buildFeedbackColumns({
@@ -381,7 +393,7 @@ export function ExperienceFeedbackList({
       getRowId={(row) => row.id}
       empty={empty}
       footer={footer}
-      onRowClick={onOpenRow}
+      onRowClick={onOpenRow && openUnlessSelecting}
       sort={sort}
       tableClassName="min-w-[64rem] xl:min-w-[72rem] 2xl:min-w-[78rem]"
       className="hidden sm:flex"
@@ -391,7 +403,7 @@ export function ExperienceFeedbackList({
       loading={loading}
       empty={empty}
       footer={footer}
-      onOpenRow={onOpenRow}
+      onOpenRow={onOpenRow && openUnlessSelecting}
       onEditRow={onEditRow}
       onDeleteRow={onDeleteRow}
       onAssignRow={onAssignRow}
@@ -464,8 +476,8 @@ function FeedbackCardList({
               )}
               onClick={onOpenRow ? () => onOpenRow(row) : undefined}
             >
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-caption tabular-nums text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-2">
+                <span data-feedback-text={row.id} className="font-mono text-caption tabular-nums text-muted-foreground select-text">
                   {row.display_id}
                 </span>
                 <FeedbackCopyButton target={{ display_id: row.display_id, title: row.title, url: row.url }} size="xs" />
@@ -479,7 +491,9 @@ function FeedbackCardList({
                   />
                 </span>
               </div>
-              <p className="mt-1.5 line-clamp-2 text-body font-medium">{row.title}</p>
+              <p data-feedback-text={row.id} className="mt-1.5 line-clamp-2 text-body font-medium select-text">
+                {row.title}
+              </p>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
                 <span className="truncate">
                   {row.reporter.name?.trim() || "—"}
