@@ -1965,7 +1965,7 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(copies) > 0 {
-			writeError(w, http.StatusConflict, "a personal agent already exists for this definition")
+			writeErrorCode(w, http.StatusConflict, agentPersonalCopyExistsCode, "a personal agent already exists for this definition")
 			return
 		}
 
@@ -2000,7 +2000,7 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		// Active agent names are unique per workspace — return a clear conflict
 		// error so the UI can show the right message instead of a generic 500.
 		if isAgentNameConflict(err) {
-			writeError(w, http.StatusConflict, fmt.Sprintf("an agent named %q already exists in this workspace", req.Name))
+			writeErrorCode(w, http.StatusConflict, agentNameTakenCode, fmt.Sprintf("an agent named %q already exists in this workspace", req.Name))
 			return
 		}
 		slog.Warn("create agent failed", append(logger.RequestAttrs(r), "error", err, "workspace_id", workspaceID)...)
@@ -2297,9 +2297,13 @@ func redactAgentResponseForActor(resp *AgentResponse, r *http.Request, actorType
 	}
 }
 
-// agentPersonalCopyExistsCode marks a refused restore of a personal copy of
-// a shared definition while its owner already has another active copy.
+// agentPersonalCopyExistsCode marks a refused create or restore of a personal
+// copy of a shared definition while its owner already has an active copy.
 const agentPersonalCopyExistsCode = "agent_personal_copy_exists"
+
+// agentNameTakenCode marks a create refused because an active agent in the
+// workspace already has the name, so a client may retry with another one.
+const agentNameTakenCode = "agent_name_taken"
 
 // agentDefinitionInUseCode marks a refused share_definition change: the
 // agent still runs for other people somewhere, listed in "usages".

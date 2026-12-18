@@ -876,6 +876,10 @@ func TestCreateAgent_RejectsDuplicateName(t *testing.T) {
 	if w2.Code != http.StatusConflict {
 		t.Fatalf("second CreateAgent with duplicate name: expected 409, got %d: %s", w2.Code, w2.Body.String())
 	}
+	var conflict map[string]any
+	if err := json.NewDecoder(w2.Body).Decode(&conflict); err != nil || conflict["code"] != agentNameTakenCode {
+		t.Fatalf("duplicate name conflict carries no %q code: %v %v", agentNameTakenCode, conflict, err)
+	}
 }
 
 func archiveHandlerTestAgentViaHandler(t *testing.T, id string) {

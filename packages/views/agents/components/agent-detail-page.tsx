@@ -22,6 +22,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Agent, UpdateAgentRequest } from "@multica/core/types";
 import {
   type AgentPresenceDetail,
+  createPersonalCopy,
   definitionInUseUsages,
   isAgentRuntimeBound,
   useWorkspacePresenceMap,
@@ -464,14 +465,11 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
     if (!agent || !currentUserId || binding || !runtimeId) return;
     setBinding(true);
     try {
-      const created = await api.createAgent({
-        name: `${agent.name} · ${currentUser?.name || currentUserId.slice(0, 8)}`,
-        runtime_id: runtimeId,
-        permission_mode: "private",
-        definition_source_id: agent.id,
+      const created = await createPersonalCopy(qc, wsId, {
+        source: agent,
+        user: { id: currentUserId, name: currentUser?.name },
+        runtimeId,
       });
-      cacheAgentResponse(qc, wsId, created);
-      void qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
       navigation.push(paths.agentDetail(created.id));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t(($) => $.detail.update_failed_toast));

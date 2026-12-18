@@ -1,6 +1,8 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { createPersonalCopy } from "@multica/core/agents";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useSquadComputerStore } from "@multica/core/issues/stores/squad-computer-store";
@@ -69,6 +71,7 @@ function ComputerDialog({ items, computers, finish }: Prompt) {
 // the caller submits the issue, and only after setup has been verified.
 export function useSquadSetup(wsId: string) {
   const { t } = useT("squads");
+  const qc = useQueryClient();
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const pending = useRef<Prompt["finish"] | null>(null);
   const active = useRef(false);
@@ -129,13 +132,7 @@ export function useSquadSetup(wsId: string) {
         if (item.existing_id) {
           await api.updateAgent(item.existing_id, { runtime_id: choice.runtimeId, definition_squad_id: squadId });
         } else {
-          await api.createAgent({
-            name: `${item.name} · ${user.name || user.id.slice(0, 8)}`,
-            permission_mode: "private",
-            definition_source_id: item.id,
-            definition_squad_id: squadId,
-            runtime_id: choice.runtimeId,
-          });
+          await createPersonalCopy(qc, wsId, { source: item, user, runtimeId: choice.runtimeId, squadId });
         }
       }
       if (!current()) return false;

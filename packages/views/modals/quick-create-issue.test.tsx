@@ -179,6 +179,8 @@ vi.mock("@tanstack/react-query", () => ({
         return { data: [] };
     }
   },
+  // The squad setup hook creates personal copies through the query client.
+  useQueryClient: () => ({}),
 }));
 
 const { ApiError } = vi.hoisted(() => {

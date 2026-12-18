@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ApiError } from "@multica/core/api";
 import { useSquadComputerStore } from "@multica/core/issues/stores/squad-computer-store";
 import { renderWithI18n } from "../test/i18n";
 import { useSquadSetup } from "./use-squad-setup";
@@ -26,7 +28,8 @@ const own = { id: "own", workspace_id: "ws", owner_id: "person", name: "Laptop",
 let missing: { id: string; name: string; existing_id?: string }[];
 function setup() {
   const user = userEvent.setup();
-  renderWithI18n(<Composer />);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderWithI18n(<QueryClientProvider client={qc}><Composer /></QueryClientProvider>);
   return (name: string) => user.click(screen.getByRole("button", { name }));
 }
 
@@ -39,6 +42,7 @@ describe("first squad assignment", () => {
     calls.list.mockResolvedValue([own, { ...own, name: "Shared", visibility: "public", owner_id: "someone" }]);
     calls.create.mockImplementation(async ({ definition_source_id }) => {
       missing = missing.filter((item) => item.id !== definition_source_id);
+      return { id: `copy-${definition_source_id}`, name: "copy" };
     });
   });
 
@@ -90,6 +94,17 @@ describe("first squad assignment", () => {
     await waitFor(() => expect(calls.fail).toHaveBeenCalledTimes(2));
     expect(calls.send).not.toHaveBeenCalled();
     expect(useSquadComputerStore.getState().defaults).toEqual({});
+  });
+
+  it("retries a taken name with a suffix", async () => {
+    missing = [{ id: "a", name: "Reviewer" }];
+    calls.create.mockRejectedValueOnce(new ApiError("taken", 409, "Conflict", { code: "agent_name_taken" }));
+    const click = setup();
+    await click("Assign");
+    await screen.findByText("Reviewer");
+    await click("Confirm and assign");
+    await waitFor(() => expect(calls.send).toHaveBeenCalledTimes(1));
+    expect(calls.create.mock.calls.map(([body]) => body.name)).toEqual(["Reviewer · Casey", "Reviewer · Casey · pers"]);
   });
 
   it("assigns right away when the only shared roles are unavailable to the viewer", async () => {

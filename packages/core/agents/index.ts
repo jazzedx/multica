@@ -19,5 +19,6 @@ export * from "./mcp-support";
 export * from "./openclaw-runtime-config";
 export * from "./runtime-binding";
 export * from "./definition-sharing";
+export * from "./mutations";
 
 export * from "./qoder-runtime-config";
