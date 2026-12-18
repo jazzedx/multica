@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/agentinvoke"
 	"github.com/multica-ai/multica/server/internal/agentsecret"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/attribution"
@@ -1434,7 +1435,7 @@ func (h *Handler) ListAgents(w http.ResponseWriter, r *http.Request) {
 		skillsID := resp.ID
 		if a.DefinitionSourceID.Valid {
 			source := sources[a.DefinitionSourceID]
-			if source != nil && source.OwnerID != a.OwnerID && active[a.OwnerID] && memberHitsInvocationTargets(targetsByAgent[uuidToString(source.ID)], uuidToString(a.OwnerID)) {
+			if source != nil && agentinvoke.DefinitionReadable(*source, a, active[a.OwnerID], targetsByAgent[uuidToString(source.ID)]) {
 				resp.Instructions, resp.Description = source.Instructions, source.Description
 				skillsID = uuidToString(source.ID)
 			} else {

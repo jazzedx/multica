@@ -3,6 +3,7 @@ package agentinvoke
 import (
 	"context"
 
+	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -42,12 +43,45 @@ func SharedDefinition(ctx context.Context, q *db.Queries, personal db.Agent) (db
 		return personal, true
 	}
 	source, err := q.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: personal.DefinitionSourceID, WorkspaceID: personal.WorkspaceID})
-	if err != nil || !source.ShareDefinition || source.ArchivedAt.Valid || source.DefinitionSourceID.Valid || !personal.OwnerID.Valid || source.OwnerID == personal.OwnerID || source.PermissionMode != "public_to" {
+	if err != nil || !sharesDefinitionWith(source, personal) {
 		return db.Agent{}, false
 	}
-	// Evaluate the existing allow-list for reading the definition only.
-	grant := source
-	grant.ShareDefinition = false
+	m, err := member(ctx, q, util.UUIDToString(personal.OwnerID), util.UUIDToString(source.WorkspaceID))
+	if err != nil {
+		return db.Agent{}, false
+	}
+	targets, err := q.ListAgentInvocationTargets(ctx, source.ID)
+	if err != nil {
+		return db.Agent{}, false
+	}
+	return source, DefinitionReadable(source, personal, !projectaccess.IsGuestRole(m.Role), targets)
+}
+
+// DefinitionReadable is the grant behind SharedDefinition, on rows the caller
+// already loaded, so a batch list applies exactly the rule a single read
+// does: personal's owner may read source's description, instructions and
+// skills. ownerActive is whether that owner is a workspace member who is not
+// a guest; sourceTargets are source's invocation targets. Only the source's
+// existing allow-list is evaluated, as if it did not share its definition.
+func DefinitionReadable(source, personal db.Agent, ownerActive bool, sourceTargets []db.AgentInvocationTarget) bool {
+	if !sharesDefinitionWith(source, personal) || !ownerActive {
+		return false
+	}
 	user := util.UUIDToString(personal.OwnerID)
-	return source, Invocable(ctx, q, grant, "member", user, "", util.UUIDToString(source.WorkspaceID))
+	for _, t := range sourceTargets {
+		switch t.TargetType {
+		case "workspace":
+			return true
+		case "member":
+			if util.UUIDToString(t.TargetID) == user {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func sharesDefinitionWith(source, personal db.Agent) bool {
+	return personal.DefinitionSourceID == source.ID && source.ShareDefinition && !source.ArchivedAt.Valid && !source.DefinitionSourceID.Valid &&
+		personal.OwnerID.Valid && source.OwnerID != personal.OwnerID && source.PermissionMode == "public_to"
 }
