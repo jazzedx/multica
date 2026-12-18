@@ -19,6 +19,21 @@ describe("issue deletion permissions", () => {
   ] as const)("role=%s creator=%s:%s allows=%s", (role, type, id, expected) => {
     expect(canDeleteIssue({ creator_type: type as "member" | "agent", creator_id: id }, "me", role as MemberRole | null, agents)).toBe(expected);
   });
+  it("allows the recorded requester of an agent-created issue", () => {
+    const issue = {
+      creator_type: "agent",
+      creator_id: "other",
+      requester_id: "me",
+    } as const;
+    expect(canDeleteIssue(issue, "me", "member", [])).toBe(true);
+    expect(canDeleteIssue(issue, "someone", "member", agents)).toBe(true);
+    expect(canDeleteIssue(issue, "third", "member", agents)).toBe(false);
+    expect(canDeleteIssue(issue, "me", "guest", agents)).toBe(false);
+    expect(canDeleteIssue(issue, "me", null, agents)).toBe(false);
+    expect(
+      canDeleteIssue({ ...issue, creator_type: "member" }, "me", "member", []),
+    ).toBe(false);
+  });
   it("does not grant former owners access after an agent changes owner", () => {
     expect(canDeleteIssue({ creator_type: "agent", creator_id: "owned" }, "me", "member", [{ id: "owned", owner_id: "someone" }])).toBe(false);
   });

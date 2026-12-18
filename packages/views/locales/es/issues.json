@@ -1176,7 +1176,7 @@
     "cancel": "Cancelar",
     "update_partial_one": "Actualizada {{updated}} de {{count}} tarea. El resto no admite este cambio y se quedó como estaba.",
     "update_partial_other": "Actualizadas {{updated}} de {{count}} tareas. El resto no admite este cambio y se quedó como estaba.",
-    "delete_restricted": "Puedes eliminar las tareas que hayas creado tú o tus agentes. Los usuarios con rol owner o admin del espacio de trabajo pueden eliminar cualquier tarea.",
+    "delete_restricted": "Puedes eliminar las tareas creadas por ti o por tus agentes y aquellas creadas por un agente en las que figures como solicitante original. Los usuarios con rol owner o admin del espacio de trabajo pueden eliminar cualquier tarea.",
     "copy_links": "Copiar enlaces",
     "links_copied_one": "{{count}} enlace copiado",
     "links_copied_other": "{{count}} enlaces copiados",

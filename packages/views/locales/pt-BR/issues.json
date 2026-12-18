@@ -1247,7 +1247,7 @@
     "confirm": "Parar execução"
   },
   "batch": {
-    "delete_restricted": "Você pode excluir tarefas que criou ou que seus agentes criaram. Proprietários e administradores do espaço de trabalho podem excluir qualquer tarefa.",
+    "delete_restricted": "Você pode excluir tarefas criadas por você ou por seus agentes e aquelas criadas por um agente em que você consta como solicitante original. Proprietários e administradores do espaço de trabalho podem excluir qualquer tarefa.",
     "selected": "{{count}} selecionada(s)",
     "status": "Status",
     "priority": "Prioridade",

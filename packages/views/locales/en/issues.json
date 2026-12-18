@@ -1247,7 +1247,7 @@
     "confirm": "Stop run"
   },
   "batch": {
-    "delete_restricted": "You can delete issues you created or that your agents created. Workspace owners and admins can delete any issue.",
+    "delete_restricted": "You can delete issues you or your agents created. If an agent created an issue on your behalf, you can also delete it when listed as the original requester. Workspace owners and admins can delete any issue.",
     "selected": "{{count}} selected",
     "status": "Status",
     "priority": "Priority",
