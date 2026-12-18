@@ -63,6 +63,9 @@ svg text{font-family:var(--font-sans);fill:var(--foreground);user-select:none}
 .nd .em{font-size:13px;text-anchor:middle;dominant-baseline:central}
 .nd .ct{font-size:10px;fill:var(--muted-foreground);font-variant-numeric:tabular-nums}
 .nd.sel circle.c{stroke:var(--foreground);stroke-width:2.6}
+.nd .halo{fill:none;stroke:var(--foreground);stroke-width:1.2;opacity:.5;pointer-events:none;transform-box:fill-box;transform-origin:center;animation:halo .9s ease-out forwards}
+@keyframes halo{from{transform:scale(1);opacity:.5}to{transform:scale(2.2);opacity:0}}
+@media (prefers-reduced-motion:reduce){.nd .halo{display:none}}
 .nd.work circle.c{stroke-width:2.2}
 .isq{cursor:pointer;stroke:var(--background);stroke-width:1}
 .isq.sel{stroke:var(--foreground);stroke-width:2}
@@ -73,6 +76,8 @@ svg text{font-family:var(--font-sans);fill:var(--foreground);user-select:none}
 .eh{fill:none;stroke:transparent;stroke-width:9;pointer-events:stroke}
 .dim .nd:not(.rel):not(.sel),.dim .isq:not(.rel):not(.sel){opacity:.18}
 .dim .e:not(.hi){opacity:.04!important}
+svg.hvp .nd:not(.hv),svg.hvp .isq:not(.hv){opacity:.2}
+svg.hvp .nd.hv circle.c{stroke-width:2.6}
 .scrub{position:relative;flex:none;height:40px;margin:8px 16px 0;border:1px solid var(--border);border-radius:8px;background:var(--background);cursor:pointer;overflow:hidden}
 .scrub svg{position:absolute;inset:0;width:100%;height:100%}
 .scrub .bar{fill:var(--foreground);opacity:.45}
@@ -83,17 +88,92 @@ svg text{font-family:var(--font-sans);fill:var(--foreground);user-select:none}
 .legend i.h{background:transparent;border:1.5px solid var(--c)}
 .tip{position:absolute;z-index:5;max-width:280px;pointer-events:none;background:var(--background);color:var(--foreground);border:1px solid var(--border);border-radius:8px;padding:8px 10px;box-shadow:0 8px 24px rgba(15,23,42,.08);font-size:12px;line-height:1.45;display:none}
 .tip b{font-size:13px}
-.drawer{position:absolute;z-index:4;top:8px;right:8px;bottom:8px;width:min(340px,46%);background:var(--background);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.08);padding:14px 14px 16px;overflow:auto;display:none}
-.drawer h2{font-size:16px;margin:0 36px 4px 0;font-weight:600}
-.drawer h3{font-size:13px;margin:14px 0 6px;color:var(--muted-foreground);font-weight:600}
-.drawer .x{position:absolute;top:10px;right:10px}
-.drawer p{margin:2px 0}
+.drawer{position:absolute;z-index:4;top:8px;right:8px;bottom:8px;width:min(460px,56%);background:var(--background);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.08);display:none;flex-direction:column;overflow:hidden}
+.drawer.open{display:flex}
+.pn-h{flex:none;display:flex;align-items:flex-start;gap:10px;padding:12px 12px 10px 16px;border-bottom:1px solid var(--border)}
+.pn-av{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:16px;background:color-mix(in srgb,var(--c,var(--muted-foreground)) 14%,var(--background));border:1px solid color-mix(in srgb,var(--c,var(--muted-foreground)) 32%,var(--border))}
+.pn-id{flex:1;min-width:0}
+.pn-id h2{display:flex;align-items:center;gap:6px;margin:0;font-size:15px;line-height:1.35;font-weight:600}
+.pn-kind{flex:none;font-size:11px;font-weight:500;line-height:16px;padding:0 5px;border:1px solid var(--border);border-radius:4px;color:var(--muted-foreground)}
+.pn-sub{margin:2px 0 0;font-size:12px;color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pn-met{margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--muted-foreground)}
+.pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;
+  background:color-mix(in srgb,var(--c,var(--muted-foreground)) 13%,var(--background));color:color-mix(in srgb,var(--c,var(--foreground)) 62%,var(--foreground))}
+.pill i{width:6px;height:6px;border-radius:50%;background:var(--c,var(--muted-foreground))}
+.pill.sm{height:18px;padding:0 7px;font-size:11px;gap:4px}
+.drawer .x{flex:none;height:28px;width:28px;padding:0;margin-left:2px;color:var(--muted-foreground);font-size:16px;line-height:1}
+.pn-tabs{flex:none;display:flex;gap:2px;padding:0 16px;border-bottom:1px solid var(--border)}
+.pn-tabs button{height:36px;border:0;border-bottom:2px solid transparent;border-radius:0;padding:0 10px;margin-bottom:-1px;font-size:13px;color:var(--muted-foreground);display:inline-flex;align-items:center;gap:5px}
+.pn-tabs button:hover{background:transparent;color:var(--foreground)}
+.pn-tabs button[aria-selected=true]{color:var(--foreground);font-weight:600;border-bottom-color:var(--foreground)}
+.pn-tabs b{font-size:11px;font-weight:500;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.pn-body{flex:1;min-height:0;overflow:auto;padding:12px 16px 12px}
+.pn-full{position:absolute;z-index:6;top:8px;right:8px;bottom:8px;width:min(1100px,calc(100% - 16px));display:none;flex-direction:column;overflow:hidden;background:var(--background);border:1px solid var(--border);border-radius:12px;box-shadow:0 14px 36px rgba(15,23,42,.14)}
+.pn-full.open{display:flex}
+.pf-body{flex:1;min-height:0;overflow:auto;padding:14px 20px 18px}
+.pf-body .sec,.pf-body .kpis{max-width:1040px}
+.pf-lead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;font-size:15px}
+.pf-peer{padding:6px 0;border-bottom:1px solid var(--border)}
+.pf-peer:last-child{border-bottom:0}
+.pf-peer .row{border-bottom:0;min-height:26px}
+.pf-bd{padding-bottom:2px;font-size:11.5px;color:var(--muted-foreground)}
+.pf-body .props{grid-template-columns:104px 1fr}
+.pn-body .sub,.pf-body .sub{white-space:normal}
+.pn-f{flex:none;display:flex;gap:8px;padding:8px 16px;border-top:1px solid var(--border)}
+.pn-f button{flex:1;height:32px;font-size:13px}
+.pn-f button.primary{background:var(--foreground);border-color:var(--foreground);color:var(--background)}
+.sec{margin-top:12px}
+.sec:first-child{margin-top:0}
+.sec-h{display:flex;align-items:baseline;gap:8px;margin:0 0 6px}
+.sec-h h3{margin:0;font-size:12px;font-weight:600;letter-spacing:.02em}
+.sec-h .n{margin-left:auto;font-size:11px;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.kpi{min-width:0;background:var(--background);padding:8px 10px 9px}
+.kpi b{display:block;font-size:19px;line-height:1.2;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi span{display:block;margin-top:1px;font-size:11px;color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kpi em{display:block;margin-top:2px;font-size:11px;font-style:normal;color:var(--muted-foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kpi .bar{height:4px;margin-top:5px;border-radius:2px;background:var(--muted);overflow:hidden}
+.kpi .bar i{display:block;height:100%;background:var(--c,var(--foreground));opacity:.85}
+.row{display:grid;grid-template-columns:1fr 84px 46px;gap:10px;align-items:center;min-height:36px;border-bottom:1px solid var(--border);font-size:13px}
+.row:last-child{border-bottom:0}
+.row .nm{display:flex;align-items:baseline;gap:6px;min-width:0;overflow:hidden}
+.row .nm a{white-space:nowrap}
+.row .rl{font-size:11px;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bidi{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--muted)}
+.bidi i{display:block;height:100%;opacity:.85}
+.row .ct{text-align:right;font-size:12px;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.ev{display:grid;grid-template-columns:36px 9px minmax(0,1fr);column-gap:9px;align-items:start;padding:8px 0;font-size:12.5px;line-height:1.5;border-top:1px solid var(--border)}
+.ev:first-child,.day+.ev{border-top:0}
+.ev .t{font-size:11px;line-height:1.65;color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.ev .d{width:7px;height:7px;border-radius:50%;background:var(--c);margin-top:7px}
+.ev .bd{min-width:0}
+.ev .hd{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px;row-gap:2px;min-width:0}
+.ev .meta{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;min-width:0}
+.ev .meta::before{content:'·';color:var(--muted-foreground);font-size:12px;line-height:1}
+.ev .w{min-width:0;color:var(--foreground);font-weight:500;overflow-wrap:anywhere}
+.ev .k{min-width:0;color:var(--muted-foreground);font-size:12px;overflow-wrap:anywhere}
+.ev .k a.lk{font-weight:400;color:inherit}
+.ev .tag{flex:none;margin:0;padding:0 6px;font-size:11px;line-height:15px}
+.ev .ex{margin-top:4px;font-size:11.5px;line-height:1.55;color:var(--muted-foreground);overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.day{margin:16px 0 0;padding-top:10px;border-top:1px solid var(--border);font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--muted-foreground)}
+.day:first-child{margin-top:0;padding-top:0;border-top:0}
+.tk{display:flex;align-items:center;gap:6px;padding:7px 9px;margin-bottom:6px;border:1px solid var(--border);border-radius:6px;font-size:13px;min-width:0;line-height:1.45}
+.tk>.pill,.tk>a.lk{flex:none;white-space:nowrap}
+.tk>a.lk{font-variant-numeric:tabular-nums}
+.tk .tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted-foreground)}
+.fold{display:flex;align-items:center;gap:6px;width:100%;height:30px;border:0;padding:0;background:transparent;color:var(--muted-foreground);font-size:12px;font-weight:600}
+.fold:hover{background:transparent;color:var(--foreground)}
+.fold i{font-style:normal;transition:transform .15s ease}
+.fold[aria-expanded=true] i{transform:rotate(90deg)}
+.props{display:grid;grid-template-columns:76px 1fr;gap:2px 10px;margin-top:4px;font-size:12px}
+.props dt{color:var(--muted-foreground)}
+.props dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.more{height:24px;padding:0 8px;margin-top:4px;font-size:12px;color:var(--muted-foreground);border-color:transparent}
+:is(.pn-tabs button,.pn-f button,.fold,button.more):focus-visible{outline:2px solid var(--foreground);outline-offset:2px}
 .tag{display:inline-block;border:1px solid var(--border);border-radius:999px;padding:1px 7px;font-size:13px;margin:0 4px 4px 0;color:var(--muted-foreground)}
 .kv{display:inline-block;margin-right:8px;white-space:nowrap}
 .kv i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--c);margin-right:3px}
-.li{padding:6px 0;border-bottom:1px solid var(--border);font-size:12px}
-.li .t{color:var(--muted-foreground);font-variant-numeric:tabular-nums;margin-right:6px}
-.li .q{color:var(--muted-foreground);display:block}
 a.lk{color:var(--foreground);cursor:pointer;text-decoration:none;font-weight:600}
 a.lk:hover{text-decoration:underline}
 @media (max-width:760px){
@@ -121,7 +201,7 @@ a.lk:hover{text-decoration:underline}
     <button type="button" class="chip" id="rv" style="--c:var(--foreground);--t:var(--background)"><i></i>评审<b>0</b></button>
     <button type="button" class="ghost" id="all">全部</button>
   </div>
-  <div class="stage" id="stage"><div class="stage-in" id="stagein"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><canvas id="fx"></canvas></div><div class="drawer" id="drawer"></div></div>
+  <div class="stage" id="stage"><div class="stage-in" id="stagein"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg><canvas id="fx"></canvas></div><div class="drawer" id="drawer"></div><div class="pn-full" id="full"></div></div>
   <div class="scrub" id="scrub"><svg id="hist" preserveAspectRatio="none"></svg><div class="head" id="head"></div></div>
   <div class="legend" id="legend"></div>
   <div class="tip" id="tip"></div>
@@ -288,7 +368,7 @@ function layout(clientW) {
   });
 }
 
-const S = { win: 7 * DAY, cats: new Set(CATS.map((c) => c[0])), rv: false, sel: null, play: true, speed: 1, t: END };
+const S = { win: 7 * DAY, cats: new Set(CATS.map((c) => c[0])), rv: false, sel: null, play: true, speed: 1, t: END, tab: 'overview', full: false };
 let WIN = [], VIS = [], REL = [], WINC = {};
 const FONT = getComputedStyle(document.body).fontFamily, mctx = document.createElement('canvas').getContext('2d');
 function measure(s, px) { mctx.font = px + 'px ' + FONT; return mctx.measureText(s).width; }
@@ -360,7 +440,7 @@ function render() {
   blocks.forEach((b) => b.leader && h.push(nodeSvg(b.leader, { lead: 1, lw: 110 })));
   D.members.forEach((m) => h.push(nodeSvg(m.id, { lead: 1, lw: g.mColW - 16, lines: 1, glyph: '👤' })));
   h.push(nodeSvg('sys', { ghost: 1, lw: g.L - 8, glyph: '⏰' }) + nodeSvg('auto', { ghost: 1, lw: g.L - 8, glyph: '🤖' }));
-
+  
   g.groups.forEach((gr) => {
     h.push(`<text class="pj" data-id="${gr.id}" x="${gr.x}" y="${gr.y + 8}">${esc(wrap(N[gr.id].name, g.R - 70, 10.5, 1)[0])}<tspan class="pj2" dx="5">${gr.n} 条</tspan></text>`);
     if (!gr.n) h.push(`<text class="cap2" x="${gr.x}" y="${gr.y + 22}">暂无任务</text>`);
@@ -513,7 +593,6 @@ function frame(now) {
 }
 const link = (id) => (N[id] ? `<a class="lk" data-go="${id}">${esc(nm(id))}</a>` : '—');
 const kv = (cat, n) => `<span class="kv" style="--c:${CAT[cat].color}"><i></i>${CAT[cat].name} ${n}</span>`;
-const stTag = (s) => `<span class="tag"><span class="dot" style="--c:${stColor(s)}"></span>${stName(s)}</span>`;
 const SRC = {
   agent: '智能体与小队成员名单（身份与小队）；任务动态与运行记录（往来与运行）；任务列表（停在这里的工作）',
   member: '工作区成员名单；任务动态（创建、评论 @）；运行记录（触发的运行）',
@@ -539,63 +618,336 @@ function summ(id, list) {
   });
   return s;
 }
-const cats = (o) => Object.keys(o).map((c) => kv(c, o[c])).join('') || '<span class="sub">无</span>';
+const sumOf = (o) => Object.keys(o || {}).reduce((a, k) => a + o[k], 0);
+const pctOf = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
+const TYPE = { agent: '智能体', member: '发起人', squad: '小队', project: '项目', issue: '任务', system: '系统唤醒', autopilot: '自动化' };
 function evRow(e) {
   const c = CAT[e.cat], via = e.v.replace('?', '');
   const what = e.kind === 'run_start' ? '运行开始 · ' + (VIA[via] || via) + (e.v.endsWith('?') ? '（上游运行不在快照内）' : '')
     : e.kind === 'status' ? '状态 ' + e.v.split('>').map(stName).join(' → ')
     : e.kind === 'run_done' ? '运行完成' + (e.d ? ' · 用时 ' + dur(e.d) : '') : e.kind === 'run_fail' ? '运行失败' : e.kind === 'run_cancel' ? '运行取消' : c.name;
-  return `<div class="li"><span class="t">${fmt(e.t)}</span><span class="kv" style="--c:${c.color}"><i></i>${esc(what)}</span>${link(e.f)}${e.o ? ' → ' + link(e.o) : ''}` +
-    `${e.i ? ' · ' + link(e.i) : ''}${e.rv ? ' <span class="tag">评审往来</span>' : ''}${e.x ? `<span class="q">${esc(e.x)}</span>` : ''}</div>`;
+  const who = link(e.f) + (e.o ? ' → ' + link(e.o) : '') + (e.i ? ' · ' + link(e.i) : '');
+  return `<div class="ev"><span class="t" title="${fmt(e.t, true)}">${fmt(e.t).slice(6)}</span><i class="d" style="--c:${c.color}"></i>` +
+    `<div class="bd"><div class="hd"><span class="w">${esc(what)}</span>` +
+    `<span class="meta"><span class="k">${who}</span>${e.rv ? '<span class="tag">评审往来</span>' : ''}</span></div>` +
+    `${e.x ? `<div class="ex" title="${esc(e.x)}">${esc(e.x)}</div>` : ''}</div></div>`;
 }
-const issueRow = (i) => `<div class="li">${stTag(i.status)}${link(i.id)} ${esc(i.title)}</div>`;
+const issueCard = (i) => `<div class="tk"><span class="pill sm" style="--c:${stColor(i.status)}"><i></i>${stName(i.status)}</span>${link(i.id)}<span class="tt">${esc(i.title)}</span></div>`;
+const dayOf = (t) => fmt(t).slice(0, 5);
+const pill = (text, color, sm) => `<span class="pill${sm ? ' sm' : ''}" style="--c:${color}"><i></i>${esc(text)}</span>`;
+const section = (title, count, body) => `<div class="sec"><div class="sec-h"><h3>${esc(title)}</h3>${count == null ? '' : `<span class="n">${count}</span>`}</div>${body}</div>`;
+function avatar(id) {
+  const n = N[id];
+  const c = n.type === 'agent' ? 'var(--chart-1)' : n.type === 'member' ? 'var(--chart-4)' : n.type === 'squad' ? 'var(--chart-3)' : n.type === 'issue' ? 'var(--chart-2)' : 'var(--muted-foreground)';
+  const g = n.emoji || (n.type === 'agent' ? 'A' : n.type === 'member' ? '人' : n.type === 'squad' ? '队' : n.type === 'issue' ? '#' : '项');
+  return `<span class="pn-av" style="--c:${c}" aria-hidden="true">${esc(g)}</span>`;
+}
+function statusPill(id) {
+  const n = N[id];
+  if (n.type === 'agent') {
+    const m = { working: ['执行中', 'var(--chart-2)'], idle: ['空闲', 'var(--chart-3)'], offline: ['离线', 'var(--muted-foreground)'] };
+    const [t, c] = m[n.status] || [n.status || '状态未知', 'var(--muted-foreground)'];
+    return pill(t, c);
+  }
+  if (n.type === 'squad') return pill(n.archived ? '已归档' : '在队', n.archived ? 'var(--muted-foreground)' : 'var(--chart-2)');
+  if (n.type === 'issue') return pill(stName(n.status), stColor(n.status));
+  if (n.type === 'member') return pill(n.role || '成员', 'var(--chart-4)');
+  if (n.type === 'system' || n.type === 'autopilot') return pill('平台', 'var(--muted-foreground)');
+  return '';
+}
+function subtitle(id) {
+  const n = N[id];
+  if (n.type === 'agent') return n.squads.map((q) => N[q.id].name + (q.role ? ' · ' + q.role : '')).join('、') || '未加入小队';
+  if (n.type === 'member') return `工作区成员 · ${n.role || '角色未填'}`;
+  if (n.type === 'squad') return `队长 ${N[n.leader] ? nm(n.leader) : '—'} · ${n.members.length} 个成员${n.handoff ? ' · ' + n.handoff : ''}`;
+  if (n.type === 'project') return n.none ? '没有归到任何项目的任务' : `项目 · ${D.issues.filter((i) => N[i.id].pid === id).length} 条任务`;
+  if (n.type === 'issue') return `${n.key} · 优先级 ${priName(n.priority)}`;
+  if (n.type === 'system') return '平台唤醒规则自动触发的运行';
+  return '';
+}
+function metaLine(id, n, s, st) {
+  const bits = [];
+  if (n.type === 'agent') {
+    if (D.squads.some((q) => q.leader === id)) bits.push('队长');
+    if (n.reviewer) bits.push(`评审者（依据：${esc(n.reviewer)}）`);
+    if (n.archived) bits.push('已归档');
+    bits.push(`停在这里 ${st.length} 条`);
+  } else if (n.type === 'member') bits.push(`等他确认 ${s.ic.ask || 0} 次`, `停在这里 ${st.length} 条`);
+  else if (n.type === 'squad') bits.push(`停在这里 ${st.length} 条`);
+  else if (n.type === 'issue') bits.push(`创建 ${link(n.creator)}`);
+  return bits.length ? `<span>${bits.join(' · ')}</span>` : '';
+}
+
+function kpiBox(items) {
+  return '<div class="kpis">' + items.map((k) => `<div class="kpi"${k.c ? ` style="--c:${k.c}"` : ''}><b>${esc(String(k.v))}</b><span>${esc(k.l)}</span>` +
+    (k.bar == null ? '' : `<div class="bar"><i style="width:${Math.max(0, Math.min(100, k.bar))}%"></i></div>`) +
+    (k.note ? `<em>${esc(k.note)}</em>` : '') + '</div>').join('') + '</div>';
+}
+const avgParts = (s) => {
+  if (!s.dn) return null;
+  const sec = Math.round(s.dsum / s.dn);
+  return sec >= 3600 ? [(sec / 3600).toFixed(1), '小时'] : sec >= 60 ? [Math.round(sec / 60), '分钟'] : [sec, '秒'];
+};
+const peerRole = (k) => (N[k].type === 'agent' ? N[k].squads.map((q) => N[q.id].name + (q.role ? ' · ' + q.role : '')).join('、') : N[k].type === 'member' ? N[k].role || '成员' : TYPE[N[k].type] || '');
+function peerRows(s, limit) {
+  const keys = Object.keys(s.peers).sort((a, b) => s.peers[b].n - s.peers[a].n);
+  const list = limit ? keys.slice(0, limit) : keys;
+  if (!list.length) return '<p class="sub">窗口内没有往来对象</p>';
+  const mx = Math.max(1, ...list.map((k) => s.peers[k].n));
+  return list.map((k) => {
+    const p = s.peers[k], out = sumOf(p.o), inn = sumOf(p.i), w = (p.n / mx) * 100, ow = out + inn ? (out / (out + inn)) * w : 0;
+    const role = peerRole(k);
+    return `<div class="row" data-peer="${k}"><span class="nm">${link(k)}${role ? `<span class="rl">${esc(role)}</span>` : ''}</span>` +
+      `<span class="bidi" title="发出 ${out} · 收到 ${inn}"><i style="width:${ow.toFixed(1)}%;background:var(--chart-2)"></i>` +
+      `<i style="width:${Math.max(0, w - ow).toFixed(1)}%;background:var(--chart-1)"></i></span><span class="ct">${p.n}</span></div>`;
+  }).join('');
+}
+const moreEvents = () => (REL.length > 3 ? `<button type="button" class="more" data-tab="events">查看全部 ${REL.length} 条 ›</button>` : '');
+function evList(list, limit) {
+  const arr = (limit ? list.slice(-limit) : list).slice().reverse();
+  if (!arr.length) return '<p class="sub">窗口内没有事件</p>';
+  const today = dayOf(END), yday = dayOf(END - DAY);
+  let out = '', last = '';
+  arr.forEach((e) => {
+    const d = dayOf(e.t);
+    if (d !== last) { out += `<div class="day">${d === today ? '今天 · ' + d : d === yday ? '昨天 · ' + d : d}</div>`; last = d; }
+    out += evRow(e);
+  });
+  return out;
+}
+const catBreakdown = (o) => Object.keys(o).sort((a, b) => o[b] - o[a]).map((c) => `<span class="kv" style="--c:${CAT[c].color}"><i></i>${CAT[c].name} ${o[c]}</span>`).join('') || '<span class="sub">无</span>';
+function propsList(rows) {
+  return '<dl class="props">' + rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('') + '</dl>';
+}
+function propRows(id, n, s) {
+  const rows = [], win = `最近 ${winName()}，受顶部事件类型筛选影响`;
+  if (n.type === 'agent') {
+    if (n.model) rows.push(['模型', esc(n.model)]);
+    rows.push(['小队', n.squads.map((q) => esc(N[q.id].name + (q.role ? ' · ' + q.role : ''))).join('、') || '未加入小队']);
+    if (n.desc) rows.push(['职责', esc(n.desc)]);
+    rows.push(['状态（快照时）', esc(stAgent(n.status))]);
+    if (n.reviewer) rows.push(['评审者依据', esc(n.reviewer)]);
+  } else if (n.type === 'member') {
+    rows.push(['工作区角色', esc(n.role || '未填')]);
+    rows.push(['发起的任务', `${D.issues.filter((i) => i.creator === id).length} 条`]);
+  } else if (n.type === 'squad') {
+    rows.push(['队长', N[n.leader] ? esc(nm(n.leader)) : '—']);
+    rows.push(['交接方式', esc(n.handoff || '未填')]);
+    rows.push(['入队门槛', esc(n.desc || '未填')]);
+    rows.push(['成员', `${n.members.length} 个`]);
+  } else if (n.type === 'project') {
+    rows.push(['任务', `${D.issues.filter((i) => N[i.id].pid === id).length} 条`]);
+    rows.push(['分类', esc(n.none ? '没有归到任何项目' : n.title || '项目')]);
+  } else if (n.type === 'issue') {
+    rows.push(['标识', esc(n.key || '—')]);
+    rows.push(['状态', esc(stName(n.status))]);
+    rows.push(['优先级', esc(priName(n.priority))]);
+  }
+  rows.push(['停在这里', `${(stuck[id] || []).length} 条`]);
+  rows.push(['统计口径', esc(win)]);
+  return rows;
+}
+function foldProps(rows) {
+  const id = 'fold' + Math.random().toString(36).slice(2, 7);
+  return `<div class="sec"><button type="button" class="fold" aria-expanded="false" aria-controls="${id}"><i>›</i>属性与口径</button>` +
+    `<div id="${id}" hidden>${propsList(rows)}</div></div>`;
+}
+
+const memberRows = (n) => section('成员', n.members.length, n.members.map((m) => `<div class="row"><span class="nm">${link(m.id)}${m.role ? `<span class="rl">${esc(m.role)}</span>` : ''}</span>` +
+  `<span class="rl">${N[m.id] ? esc(stAgent(N[m.id].status)) : ''}</span><span class="ct">${(stuck[m.id] || []).length || ''}</span></div>`).join('') || '<p class="sub">没有成员</p>');
+function kpiItems(id, n, s) {
+  if (n.type === 'agent') {
+    const total = s.done + s.fail, avg = avgParts(s), rate = pctOf(s.done, total);
+    return [
+      { v: s.done, l: '运行完成', c: 'var(--chart-2)', bar: rate, note: total ? `成功率 ${rate}%` : '窗口内没有运行' },
+      { v: avg ? avg[0] : '—', l: avg ? `平均用时 · ${avg[1]}` : '平均用时', c: 'var(--chart-1)', note: s.dn ? `${s.dn} 次有耗时` : '没有耗时记录' },
+      { v: s.runs, l: '被触发运行', c: 'var(--chart-4)', note: `失败或取消 ${s.fail} 次` },
+    ];
+  }
+  if (n.type === 'member') {
+    const created = (s.oc.create || 0) + (s.oc.sub || 0), mine = D.issues.filter((i) => i.creator === id);
+    return [
+      { v: created, l: '发起的任务 · 窗口内', c: 'var(--chart-4)', bar: pctOf(mine.filter((i) => i.status === 'done').length, mine.length || 1), note: `累计 ${mine.length} 条 · 已完成 ${mine.filter((i) => i.status === 'done').length}` },
+      { v: s.oc.run || 0, l: '触发的运行', c: 'var(--chart-1)', note: `窗口内事件 ${s.out + s.in} 条` },
+      { v: Object.keys(s.peers).filter((k) => N[k].type === 'agent').length, l: '协作的智能体', c: 'var(--chart-2)', note: `需要他确认 ${s.ic.ask || 0} 次` },
+    ];
+  }
+  if (n.type === 'squad') {
+    const q = REL.filter((e) => e.sq === id), onDuty = n.members.filter((m) => N[m.id] && N[m.id].status === 'working').length;
+    return [
+      { v: n.members.length, l: '成员', c: 'var(--chart-3)', bar: pctOf(onDuty, n.members.length || 1), note: `执行中 ${onDuty} 个` },
+      { v: q.filter((e) => e.cat === 'dispatch').length, l: '队长派发', c: 'var(--chart-2)', note: '按小队标记统计' },
+      { v: q.filter((e) => e.cat === 'report').length, l: '成员回报', c: 'var(--chart-1)', note: '成员触发的队长运行' },
+    ];
+  }
+  return null;
+}
+const peerCount = (s) => Object.keys(s.peers).length;
+/* 「最近事件」右上角计数：先说窗口内共几条，再说今天新增几条，避免只写「今天 0 条」而下方列着一排更早的事件 */
+function relCountLabel() {
+  if (!REL.length) return '窗口内 0 条';
+  const today = REL.filter((e) => e.t >= END - DAY).length;
+  return today ? `共 ${REL.length} 条 · 今天 ${today}` : `共 ${REL.length} 条`;
+}
+const peerSection = (s, limit) => section('协作对象', limit && peerCount(s) > limit ? `Top ${limit} / 共 ${peerCount(s)}` : `共 ${peerCount(s)}`, peerRows(s, limit));
+const progressSection = (st, limit) => (st.length ? section('进行中', st.length, st.slice(0, limit || st.length).map(issueCard).join('')) : '');
+const recentSection = (limit) => section('最近事件', relCountLabel(), evList(REL, limit) + (limit ? moreEvents() : ''));
+
+function ovAgent(id, n, s, st) {
+  return kpiBox(kpiItems(id, n, s)) + peerSection(s, 3) + progressSection(st) + recentSection(3) + foldProps(propRows(id, n, s));
+}
+function ovMember(id, n, s, st) {
+  return kpiBox(kpiItems(id, n, s)) + peerSection(s, 3) + progressSection(st) + recentSection(3) + foldProps(propRows(id, n, s));
+}
+function ovSquad(id, n, s, st) {
+  return kpiBox(kpiItems(id, n, s)) + memberRows(n) + progressSection(st) + recentSection(3) + foldProps(propRows(id, n, s));
+}
+const stAgent = (s) => ({ working: '执行中', idle: '空闲', offline: '离线' }[s] || s || '—');
+const PRIORITY = { none: '未设置', low: '低', medium: '中', high: '高', urgent: '紧急' };
+const priName = (v) => PRIORITY[v] || v || '未设置';
+function ovIssue(id, n, s, st) {
+  const kids = D.issues.filter((i) => i.parent === id);
+  return `<p class="lead"><b>${esc(n.title)}</b></p><div class="pn-met" style="margin:0 0 10px">${statusPill(id)}` +
+    `<span>优先级 ${esc(priName(n.priority))}</span><span>项目 ${link(n.pid)}</span><span>负责 ${link(n.assignee)}</span>` +
+    `<span>创建 ${link(n.creator)}</span>${n.requester ? `<span>需求方 ${link(n.requester)}</span>` : ''}${n.parent ? `<span>父任务 ${link(n.parent)}</span>` : ''}</div>` +
+    (kids.length ? section('子任务', kids.length, kids.map(issueCard).join('')) : '') +
+    section('最近事件', relCountLabel(), evList(REL, 3) + moreEvents());
+}
+function ovProject(id, n, s, st) {
+  const list = D.issues.filter((i) => N[i.id].pid === id), by = {};
+  list.forEach((i) => (by[i.status] = (by[i.status] || 0) + 1));
+  return `<div class="kpis">` + Object.keys(by).sort((a, b) => by[b] - by[a]).slice(0, 3).map((k) =>
+    `<div class="kpi" style="--c:${stColor(k)}"><b>${by[k]}</b><span>${esc(stName(k))}</span><div class="bar"><i style="width:${pctOf(by[k], list.length)}%"></i></div></div>`).join('') +
+    `</div>` + section('任务', list.length > 12 ? `已显示 12 / ${list.length}` : list.length, list.slice().reverse().slice(0, 12).map(issueCard).join('') || '<p class="sub">没有任务</p>') +
+    foldProps(propRows(id, n, s));
+}
+function ovPlain(id, n) {
+  const text = n.type === 'system'
+    ? '不是人也不是智能体：平台的唤醒规则（例如「子任务全部关闭」）自动触发的运行，从这里出发。'
+    : `工作区当前有 ${D.autopilots.length} 个自动化，所以这里没有任何连线。创建自动化后，它触发的工作会从这个节点出发。`;
+  return `<p class="sub" style="margin:0 0 10px">${esc(text)}</p>`;
+}
+function overviewTab(id, n, s, st) {
+  if (n.type === 'agent') return ovAgent(id, n, s, st);
+  if (n.type === 'member') return ovMember(id, n, s, st);
+  if (n.type === 'squad') return ovSquad(id, n, s, st);
+  if (n.type === 'issue') return ovIssue(id, n, s, st);
+  if (n.type === 'project') return ovProject(id, n, s, st);
+  return ovPlain(id, n);
+}
+function relationsTab(id, n, s, st) {
+  if (n.type === 'squad') {
+    const q = REL.filter((e) => e.sq === id);
+    return section('成员', n.members.length, n.members.map((m) => `<div class="row"><span class="nm">${link(m.id)}${m.role ? `<span class="rl">${esc(m.role)}</span>` : ''}</span>` +
+      `<span class="rl">${N[m.id] ? esc(stAgent(N[m.id].status)) : ''}</span><span class="ct">${(stuck[m.id] || []).length || ''}</span></div>`).join('') || '<p class="sub">没有成员</p>') +
+      section('队内协同', `最近 ${winName()}`, `<p>${catBreakdown({ dispatch: q.filter((e) => e.cat === 'dispatch').length, report: q.filter((e) => e.cat === 'report').length })}</p>` +
+        '<p class="sub">派发和回报按运行记录里的小队标记精确统计；其余往来按「双方都是本队成员」统计，成员同时属于多个小队时无法区分是哪个小队的工作。</p>');
+  }
+  if (n.type === 'issue' || n.type === 'project') {
+    const who = {};
+    REL.forEach((e) => [e.f, e.o].forEach((a) => a && N[a].type !== 'issue' && N[a].type !== 'project' && (who[a] = (who[a] || 0) + 1)));
+    const keys = Object.keys(who).sort((a, b) => who[b] - who[a]), mx = Math.max(1, ...keys.map((a) => who[a]));
+    return section(n.type === 'issue' ? '经手的人和智能体' : '经手的智能体', keys.length, keys.length
+      ? keys.map((a) => `<div class="row" data-peer="${a}"><span class="nm">${link(a)}${peerRole(a) ? `<span class="rl">${esc(peerRole(a))}</span>` : ''}</span>` +
+        `<span class="bidi"><i style="width:${((who[a] / mx) * 100).toFixed(1)}%;background:var(--chart-1)"></i></span><span class="ct">${who[a]}</span></div>`).join('')
+      : '<p class="sub">窗口内没有事件</p>');
+  }
+  const peers = Object.keys(s.peers).length;
+  return section('往来对象', peers, peerRows(s)) +
+    section('往来构成', `最近 ${winName()}`, `<p><b>发出 ${s.out}</b>　${catBreakdown(s.oc)}</p><p><b>收到 ${s.in}</b>　${catBreakdown(s.ic)}</p>` +
+      '<p class="sub">绿色是发出、蓝色是收到，长度按该对象的往来总数归一。</p>');
+}
+const EVENTS_CAP = 200;
+function eventsTab(id, n) {
+  const cut = REL.length > EVENTS_CAP;
+  return section('事件', REL.length, `<p class="sub" style="margin:0 0 6px">最近 ${winName()}，受顶部事件类型筛选影响</p>` +
+    evList(REL, cut ? EVENTS_CAP : null) + (cut ? `<p class="sub" style="margin:6px 0 0">只显示最近的 ${EVENTS_CAP} 条；缩小时间范围或取消事件类型筛选可以看更早的记录。</p>` : ''));
+}
+function panelTabs(id, s) {
+  const n = N[id], t = [['overview', '概览', null]];
+  if (n.type !== 'autopilot') {
+    const rel = n.type === 'issue' || n.type === 'project' ? new Set(REL.flatMap((e) => [e.f, e.o]).filter((a) => a && N[a].type !== 'issue' && N[a].type !== 'project')).size : Object.keys(s.peers).length;
+    t.push(['relations', '关系', rel || null]);
+    t.push(['events', '事件', REL.length || null]);
+  }
+  return t;
+}
+let lastId = null;
 function drawer() {
   const el = $('#drawer'), id = S.sel;
-  el.style.display = id ? 'block' : 'none';
-  if (!id) return;
-  const n = N[id], s = summ(id, VIS), st = stuck[id] || [], h = [];
-  h.push(`<button class="x">关闭</button><h2>${esc(nm(id))}</h2>`);
-  const win = `最近 ${winName()}，受事件类型筛选影响`;
-  if (n.type === 'agent') {
-    const lead = D.squads.filter((q) => q.leader === id);
-    h.push('<p>' + (lead.length ? '<span class="tag">队长</span>' : '') + (n.reviewer ? `<span class="tag">评审者（依据：${esc(n.reviewer)}）</span>` : '') +
-      `<span class="tag">快照时状态 ${esc(n.status)}</span>${n.archived ? '<span class="tag">已归档</span>' : ''}</p><p class="sub">${esc(n.desc)}</p>`);
-    h.push('<p>' + (n.squads.map((q) => `<span class="tag">${link(q.id)}${q.role ? ' · ' + esc(q.role) : ''}${q.leader ? ' · 队长' : ''}</span>`).join('') || '<span class="tag">未加入小队</span>') + '</p>');
-  } else if (n.type === 'member') h.push(`<p><span class="tag">成员 · ${esc(n.role)}</span></p>`);
-  else if (n.type === 'system') h.push('<p class="sub">不是人也不是智能体：平台的唤醒规则（例如「子任务全部关闭」）自动触发的运行，从这里出发。</p>');
-  else if (n.type === 'autopilot') h.push(`<p class="sub">工作区当前有 ${D.autopilots.length} 个自动化，所以这里没有任何连线。创建自动化后，它触发的工作会从这个节点出发。</p>`);
-  else if (n.type === 'squad') {
-    h.push(`<p><span class="tag">队长 ${link(n.leader)}</span><span class="tag">交接方式 ${esc(n.handoff)}</span>${n.archived ? '<span class="tag">已归档</span>' : ''}</p><p class="sub">${esc(n.desc)}</p>`);
-    h.push(`<h3>成员 ${n.members.length} 个</h3>` + n.members.map((m) => `<span class="tag">${link(m.id)}${m.role ? ' · ' + esc(m.role) : ''}</span>`).join(''));
-    const q = REL.filter((e) => e.sq === id);
-    h.push(`<h3>队内协同（${win}）</h3><p>${kv('dispatch', q.filter((e) => e.cat === 'dispatch').length)}${kv('report', q.filter((e) => e.cat === 'report').length)}</p>` +
-      '<p class="sub">派发和回报按运行记录里的小队标记精确统计；其余往来按「双方都是本队成员」统计，成员同时属于多个小队时无法区分是哪个小队的工作。</p>');
-  } else if (n.type === 'project') {
-    const list = D.issues.filter((i) => N[i.id].pid === id), by = {};
-    list.forEach((i) => (by[i.status] = (by[i.status] || 0) + 1));
-    h.push(`<p>${n.none ? '<span class="tag">没有归到任何项目的任务</span>' : `<span class="tag">项目状态 ${esc(n.status)}</span>`}` + Object.keys(by).map((k) => `<span class="tag"><span class="dot" style="--c:${stColor(k)}"></span>${stName(k)} ${by[k]}</span>`).join('') + '</p>');
-    const who = {};
-    REL.forEach((e) => [e.f, e.o].forEach((a) => a && N[a].type === 'agent' && (who[a] = (who[a] || 0) + 1)));
-    h.push(`<h3>经手的智能体（${win}）</h3><p>` + (Object.keys(who).sort((a, b) => who[b] - who[a]).slice(0, 12).map((a) => `<span class="tag">${link(a)} ${who[a]}</span>`).join('') || '<span class="sub">没有</span>') + '</p>');
-    h.push(`<h3>任务 ${list.length} 条</h3>` + list.slice().reverse().map(issueRow).join(''));
-  } else if (n.type === 'issue') {
-    h.push(`<p><b>${esc(n.title)}</b></p><p>${stTag(n.status)}<span class="tag">优先级 ${esc(n.priority)}</span><span class="tag">项目 ${link(n.pid)}</span><span class="tag">当前负责 ${link(n.assignee)}</span>` +
-      `<span class="tag">创建 ${link(n.creator)}</span>${n.requester ? `<span class="tag">需求方 ${link(n.requester)}</span>` : ''}${n.parent ? `<span class="tag">父任务 ${link(n.parent)}</span>` : ''}</p>`);
-    const kids = D.issues.filter((i) => i.parent === id), who = {};
-    if (kids.length) h.push(`<h3>子任务 ${kids.length} 条</h3>` + kids.map(issueRow).join(''));
-    REL.forEach((e) => [e.f, e.o].forEach((a) => a && N[a].type !== 'issue' && (who[a] = (who[a] || 0) + 1)));
-    h.push(`<h3>经手的人和智能体（${win}）</h3><p>` + (Object.keys(who).sort((a, b) => who[b] - who[a]).map((a) => `<span class="tag">${link(a)} ${who[a]}</span>`).join('') || '<span class="sub">窗口内没有事件</span>') + '</p>');
-  }
+  el.classList.toggle('open', !!id);
+  if (!id) { el.innerHTML = ''; lastId = null; S.full = false; fullPanel(); setShift(0); return; }
+  const n = N[id], s = summ(id, VIS), st = stuck[id] || [], tabs = panelTabs(id, s);
+  if (!tabs.some((t) => t[0] === S.tab)) S.tab = 'overview';
+  const body = S.tab === 'relations' ? relationsTab(id, n, s, st) : S.tab === 'events' ? eventsTab(id, n) : overviewTab(id, n, s, st);
+  el.innerHTML = `<header class="pn-h">${avatar(id)}<div class="pn-id"><h2>${esc(n.name || nm(id))}<span class="pn-kind">${TYPE[n.type] || ''}</span></h2>` +
+    `<p class="pn-sub">${esc(subtitle(id))}</p><div class="pn-met">${statusPill(id)}${metaLine(id, n, s, st)}</div></div>` +
+    `<button type="button" class="x" aria-label="关闭">×</button></header>` +
+    `<div class="pn-tabs" role="tablist" aria-label="详情视图">` + tabs.map(([k, label, cnt]) =>
+      `<button type="button" role="tab" id="pn-tab-${k}" data-tab="${k}" aria-selected="${k === S.tab}" aria-controls="pn-body" tabindex="${k === S.tab ? 0 : -1}">${esc(label)}${cnt == null ? '' : `<b>${cnt}</b>`}</button>`).join('') + '</div>' +
+    `<div class="pn-body" id="pn-body" role="tabpanel" aria-labelledby="pn-tab-${S.tab}">${body}</div>` +
+    `<div class="pn-f"><button type="button" class="primary" data-act="full">查看完整明细</button></div>`;
+  fullPanel();
+  const sc = el.querySelector('.pn-body');
+  if (sc && lastId !== id) sc.scrollTop = 0;
+  lastId = id;
+}
+function peerDetail(s) {
+  const keys = Object.keys(s.peers).sort((a, b) => s.peers[b].n - s.peers[a].n);
+  if (!keys.length) return '<p class="sub">窗口内没有往来对象</p>';
+  const mx = Math.max(1, ...keys.map((k) => s.peers[k].n));
+  return keys.map((k) => {
+    const p = s.peers[k], out = sumOf(p.o), inn = sumOf(p.i), w = (p.n / mx) * 100, ow = out + inn ? (out / (out + inn)) * w : 0;
+    return `<div class="pf-peer"><div class="row" data-peer="${k}"><span class="nm">${link(k)}${peerRole(k) ? `<span class="rl">${esc(peerRole(k))}</span>` : ''}</span>` +
+      `<span class="bidi" title="发出 ${out} · 收到 ${inn}"><i style="width:${ow.toFixed(1)}%;background:var(--chart-2)"></i>` +
+      `<i style="width:${Math.max(0, w - ow).toFixed(1)}%;background:var(--chart-1)"></i></span><span class="ct">${p.n}</span></div>` +
+      `<div class="pf-bd">发出 ${out}：${catBreakdown(p.o)}　收到 ${inn}：${catBreakdown(p.i)}</div></div>`;
+  }).join('');
+}
+function fullSections(id, n, s, st) {
+  const out = [`<div class="sec"><div class="sec-h"><h3>身份与状态</h3></div><p class="pf-lead"><b>${esc(n.name || nm(id))}</b>${statusPill(id)}` +
+    `<span class="pn-kind">${TYPE[n.type] || ''}</span></p><p class="sub" style="margin:4px 0 0">${esc(subtitle(id))}</p></div>`];
+  const k = kpiItems(id, n, s);
+  if (k) out.push(section('主指标', `最近 ${winName()}`, kpiBox(k)));
+  out.push(section('属性与口径', null, propsList(propRows(id, n, s))));
+  if (n.type === 'squad') out.push(memberRows(n));
   if (n.type === 'agent' || n.type === 'member' || n.type === 'system') {
-    h.push(`<h3>窗口内往来（${win}）</h3><p>发出 <b>${s.out}</b>：${cats(s.oc)}</p><p>收到 <b>${s.in}</b>：${cats(s.ic)}</p>`);
-    if (n.type === 'agent') h.push(`<p>被触发运行 <b>${s.runs}</b> 次 · 完成 ${s.done} · 失败或取消 ${s.fail}${s.dn ? ' · 平均用时 ' + dur(Math.round(s.dsum / s.dn)) : ''}</p>`);
-    const peers = Object.keys(s.peers).sort((a, b) => s.peers[b].n - s.peers[a].n).slice(0, 10);
-    h.push(`<h3>往来对象 ${Object.keys(s.peers).length} 个</h3>` + (peers.map((p) => `<div class="li">${link(p)} <b>${s.peers[p].n}</b><span class="q">发出：${cats(s.peers[p].o)}</span><span class="q">收到：${cats(s.peers[p].i)}</span></div>`).join('') || '<p class="sub">没有</p>'));
+    out.push(section('往来构成', `最近 ${winName()}`, `<p><b>发出 ${s.out}</b>　${catBreakdown(s.oc)}</p><p><b>收到 ${s.in}</b>　${catBreakdown(s.ic)}</p>`));
+    out.push(section('全部协作对象', peerCount(s), peerDetail(s)));
   }
-  if (n.type === 'agent' || n.type === 'member' || n.type === 'squad') h.push(`<h3>进行中 ${st.length}</h3>` + (st.map(issueRow).join('') || '<p class="sub">没有</p>'));
-  if (n.type !== 'autopilot') h.push(`<h3>最近事件</h3>` + (REL.slice(-40).reverse().map(evRow).join('') || '<p class="sub">没有</p>'));
-  el.innerHTML = h.join('');
-  el.scrollTop = 0;
+  if (n.type === 'issue' || n.type === 'project') {
+    const who = {};
+    REL.forEach((e) => [e.f, e.o].forEach((a) => a && N[a].type !== 'issue' && N[a].type !== 'project' && (who[a] = (who[a] || 0) + 1)));
+    const keys = Object.keys(who).sort((a, b) => who[b] - who[a]);
+    out.push(section('经手的人和智能体', keys.length, keys.length
+      ? keys.map((a) => `<div class="row"><span class="nm">${link(a)}${peerRole(a) ? `<span class="rl">${esc(peerRole(a))}</span>` : ''}</span><span></span><span class="ct">${who[a]}</span></div>`).join('')
+      : '<p class="sub">窗口内没有事件</p>'));
+  }
+  if (n.type === 'project') {
+    const list = D.issues.filter((i) => N[i.id].pid === id);
+    out.push(section('全部任务', list.length, list.slice().reverse().map(issueCard).join('') || '<p class="sub">没有任务</p>'));
+  }
+  if (n.type === 'issue') {
+    const kids = D.issues.filter((i) => i.parent === id);
+    out.push(section('子任务', kids.length, kids.length ? kids.map(issueCard).join('') : '<p class="sub">没有子任务</p>'));
+  }
+  if (st.length) out.push(progressSection(st));
+  const cut = REL.length > EVENTS_CAP;
+  out.push(section('全部事件', REL.length, evList(REL, cut ? EVENTS_CAP : null) +
+    (cut ? `<p class="sub" style="margin:6px 0 0">只显示最近的 ${EVENTS_CAP} 条；缩小时间范围或取消事件类型筛选可以看更早的记录。</p>` : '')));
+  out.push(section('数据来源', null, `<p class="sub">${esc(SRC[n.type] || '—')}</p>`));
+  return out.join('');
+}
+function fullPanel() {
+  const el = $('#full'), on = S.full && !!S.sel;
+  el.classList.toggle('open', on);
+  if (!on) { el.innerHTML = ''; return; }
+  const id = S.sel, n = N[id], s = summ(id, VIS), st = stuck[id] || [];
+  el.innerHTML = `<header class="pn-h"><div class="pn-id"><h2>${esc(n.name || nm(id))} · 完整明细<span class="pn-kind">${TYPE[n.type] || ''}</span></h2>` +
+    `<p class="pn-sub">最近 ${winName()} · 受顶部事件类型筛选影响</p></div>` +
+    `<button type="button" class="x" data-act="closefull" aria-label="关闭完整明细">×</button></header>` +
+    `<div class="pf-body">${fullSections(id, n, s, st)}</div>`;
+  el.querySelector('.pf-body').scrollTop = 0;
 }
 function tipHtml(id) {
   const n = N[id], s = summ(id, VIS), st = stuck[id] || [];
@@ -622,8 +974,10 @@ function showTip(html, ev) {
   tip.style.top = y + 'px';
 }
 function select(id) {
+  const prev = S.sel;
   S.sel = id && id !== S.sel && N[id] ? id : null;
   recompute();
+  if (S.sel && S.sel !== prev) { revealNode(S.sel); pulseNode(S.sel); }
 }
 function edgeTip(k) {
   const o = EDGES.get(k);
@@ -650,6 +1004,10 @@ app.addEventListener('click', (ev) => {
     else if (b.id === 'play') { S.play = !S.play; requestFrame(); b.textContent = S.play ? '暂停' : '播放'; return; }
     else if (b.id === 'speed') { S.speed = S.speed === 1 ? 2 : S.speed === 2 ? 4 : 1; b.textContent = S.speed + '×'; return; }
     else if (b.id === 'theme') { const h = document.documentElement, dark = getComputedStyle(document.body).backgroundColor.match(/\d+/g)[0] < 128; h.dataset.theme = dark ? 'light' : 'dark'; return; }
+    else if (b.dataset.tab) { S.tab = b.dataset.tab; drawer(); if (!ev.detail) { const nt = document.querySelector(`.pn-tabs [data-tab="${S.tab}"]`); if (nt) nt.focus(); } return; }
+    else if (b.classList.contains('fold')) { const open = b.getAttribute('aria-expanded') === 'true'; b.setAttribute('aria-expanded', String(!open)); const box = document.getElementById(b.getAttribute('aria-controls')); if (box) box.hidden = open; return; }
+    else if (b.dataset.act === 'full') { S.full = true; return drawer(); }
+    else if (b.dataset.act === 'closefull') { S.full = false; return drawer(); }
     else if (b.classList.contains('x')) S.sel = null;
     return recompute();
   }
@@ -659,14 +1017,68 @@ app.addEventListener('click', (ev) => {
 });
 app.addEventListener('mousemove', (ev) => {
   const t = ev.target, a = t.closest('[data-tip]'), nd = t.closest('#svg [data-id]'), e = t.closest('[data-e]');
+  markPeer(t.closest('[data-peer]') ? t.closest('[data-peer]').dataset.peer : null);
   if (a) showTip(a.dataset.tip, ev);
   else if (nd) showTip(tipHtml(nd.dataset.id), ev);
   else if (e) showTip(edgeTip(e.dataset.e), ev);
   else if (t.closest('#scrub')) { const r = $('#scrub').getBoundingClientRect(); showTip(fmt(END - S.win + ((ev.clientX - r.left) / r.width) * S.win, 1), ev); }
   else tip.style.display = 'none';
 });
-app.addEventListener('mouseleave', () => (tip.style.display = 'none'));
-document.addEventListener('keydown', (ev) => ev.key === 'Escape' && S.sel && select(null));
+app.addEventListener('mouseleave', () => { tip.style.display = 'none'; markPeer(null); });
+let hoverPeer = null;
+function markPeer(id) {
+  if (hoverPeer === id) return;
+  const svg = $('#svg');
+  if (hoverPeer) { const prev = svg.querySelector(`[data-id="${hoverPeer}"]`); if (prev) prev.classList.remove('hv'); }
+  hoverPeer = id;
+  svg.classList.toggle('hvp', !!id);
+  if (id) { const node = svg.querySelector(`[data-id="${id}"]`); if (node) node.classList.add('hv'); }
+}
+/* 选中即定位：面板打开就代表已定位。只有节点会被浮层挡住时，才把整张图谱轻推一下，
+   而不是给一颗「在图中定位」按钮让用户自己按。 */
+let shift = 0;
+function setShift(v) {
+  shift = v;
+  const svg = $('#svg'), fx = $('#fx');
+  if (!svg) return;
+  const t = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'none' : 'transform .3s ease';
+  svg.style.transition = t; svg.style.transform = v ? `translateX(${v.toFixed(1)}px)` : '';
+  if (fx) { fx.style.transition = t; fx.style.transform = v ? `translateX(${v.toFixed(1)}px)` : ''; }
+}
+function revealNode(id) {
+  const g = document.querySelector(`#svg [data-id="${id}"]`), dr = $('#drawer'), st = $('#stagein');
+  if (!g || !dr || !st) return;
+  if (!dr.classList.contains('open')) return setShift(0);
+  const r = g.getBoundingClientRect(), d = dr.getBoundingClientRect(), s = st.getBoundingClientRect();
+  const gap = 28;
+  let dx = 0;
+  if (r.right > d.left - gap) dx = (d.left - gap) - r.right;
+  else if (r.left < s.left + gap) dx = (s.left + gap) - r.left;
+  if (!dx) return;
+  setShift(Math.max(-(d.width + 60), Math.min(0, shift + dx)));
+}
+/* 选中时的一圈涟漪：替代原来那颗「在图中定位」按钮，告诉眼睛「就是它」 */
+function pulseNode(id) {
+  const g = document.querySelector(`#svg [data-id="${id}"]`), c = g && g.querySelector('circle.c');
+  if (!c) return;
+  const h = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  h.setAttribute('class', 'halo');
+  ['cx', 'cy', 'r'].forEach((a) => h.setAttribute(a, c.getAttribute(a)));
+  g.appendChild(h);
+  setTimeout(() => h.remove(), 1000);
+}
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && S.sel) { if (S.full) { S.full = false; return drawer(); } return select(null); }
+  const cur = document.activeElement;
+  if (!cur || !cur.dataset || !cur.dataset.tab || (ev.key !== 'ArrowRight' && ev.key !== 'ArrowLeft')) return;
+  const tabs = [...document.querySelectorAll('.pn-tabs [role=tab]')], i = tabs.indexOf(cur);
+  if (i < 0) return;
+  ev.preventDefault();
+  S.tab = tabs[(i + (ev.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].dataset.tab;
+  drawer();
+  const next = document.querySelector(`.pn-tabs [data-tab="${S.tab}"]`);
+  if (next) next.focus();
+});
 let embedded = true;
 try { embedded = window.self !== window.top; } catch (e) { /* cross-origin parent: embedded */ }
 if (embedded) { $('#theme').style.display = 'none'; const title = document.getElementById('title'); if (title) title.style.display = 'none'; }
@@ -686,9 +1098,21 @@ function renderFrame() {
   }
   framing = false;
 }
+/* 深链：?sel=<节点id>&tab=overview|relations|events&win=<毫秒数|max> 直接打开某个节点的详情，方便评审时互相发链接 */
+(() => {
+  const q = new URLSearchParams(location.search);
+  const tab = q.get('tab');
+  if (tab && ['overview', 'relations', 'events'].includes(tab)) S.tab = tab;
+  const sel = q.get('sel');
+  if (sel && N[sel]) S.sel = sel;
+  const win = q.get('win');
+  const w = win === 'max' ? WINS[WINS.length - 1][0] : Number(win);
+  if (w && WINS.some((x) => x[0] === w)) S.win = w;
+})();
 renderFrame();
 recompute();
-new ResizeObserver(() => renderFrame()).observe($('#stage'));
+if (S.sel) { revealNode(S.sel); pulseNode(S.sel); }
+new ResizeObserver(() => { renderFrame(); if (S.sel) revealNode(S.sel); }).observe($('#stage'));
 requestFrame();
 })();
 </script>
