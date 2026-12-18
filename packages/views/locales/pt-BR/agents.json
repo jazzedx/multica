@@ -10,6 +10,7 @@
     "reselect": "Computador indisponível. Escolha outro."
   },
   "definition": {
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
     "share": "Compartilhar apenas a definição",
     "stop": "Parar de compartilhar e tornar privado",
     "help": "Cada membro usa seu ambiente. Descrição, instruções e habilidades ficam sincronizadas.",

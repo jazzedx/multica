@@ -2297,6 +2297,28 @@ func redactAgentResponseForActor(resp *AgentResponse, r *http.Request, actorType
 	}
 }
 
+// agentDefinitionInUseCode marks a refused share_definition change: the
+// agent still runs for other people somewhere, listed in "usages".
+const agentDefinitionInUseCode = "agent_definition_in_use"
+
+type agentDefinitionUsage struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func writeDefinitionShareBlocked(w http.ResponseWriter, blockers []db.ListAgentDefinitionShareBlockersRow) {
+	usages := make([]agentDefinitionUsage, 0, len(blockers))
+	for _, b := range blockers {
+		usages = append(usages, agentDefinitionUsage{Kind: b.Kind, ID: uuidToString(b.ID), Name: b.Name})
+	}
+	writeJSON(w, http.StatusConflict, map[string]any{
+		"error":  "this agent still runs for other people in squads, Autopilots or workflows; remove it there before sharing its definition",
+		"code":   agentDefinitionInUseCode,
+		"usages": usages,
+	})
+}
+
 // canManageAgent checks whether the current user can update or archive an agent.
 // Only the agent owner or workspace owner/admin can manage any agent,
 // regardless of whether it is public or private.
@@ -2851,9 +2873,10 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Only binding writes need this transaction. Hold the same runtime lock as
-	// revocation until the new binding commits; a preflight-only check is stale
-	// as soon as a public runtime becomes private.
+	// Only binding writes and turning on definition sharing need this
+	// transaction. Hold the same runtime lock as revocation until the new
+	// binding commits; a preflight-only check is stale as soon as a public
+	// runtime becomes private.
 	updateQueries := h.Queries
 	var bindingTx pgx.Tx
 	// Set when queued/deferred rows were re-stamped, so the new runtime's daemon
@@ -2936,6 +2959,38 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			pendingMovedTo = runtime.ID
+		}
+	}
+	if req.ShareDefinition != nil && *req.ShareDefinition {
+		// A shared definition only runs for its owner, so every squad,
+		// Autopilot and workflow step that runs it for someone else would
+		// stop working. Lock the agent row (squad leader changes and
+		// Autopilot assignment hold FOR SHARE on it) so no new usage can
+		// land between this check and the commit.
+		if bindingTx == nil {
+			bindingTx, err = h.TxStarter.Begin(r.Context())
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to update agent")
+				return
+			}
+			defer bindingTx.Rollback(r.Context())
+			updateQueries = h.Queries.WithTx(bindingTx)
+			if _, err := updateQueries.GetAgentForUpdate(r.Context(), existing.ID); err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to lock agent")
+				return
+			}
+		}
+		blockers, err := updateQueries.ListAgentDefinitionShareBlockers(r.Context(), db.ListAgentDefinitionShareBlockersParams{
+			WorkspaceID: existing.WorkspaceID,
+			AgentID:     existing.ID,
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to check where the agent is used")
+			return
+		}
+		if len(blockers) > 0 {
+			writeDefinitionShareBlocked(w, blockers)
+			return
 		}
 	}
 	updated, err := updateQueries.UpdateAgent(r.Context(), params)

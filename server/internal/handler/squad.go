@@ -161,6 +161,14 @@ func (h *Handler) memberCanWireAgent(r *http.Request, member db.Member, agent db
 	return true
 }
 
+// ownerOnlyDefinitionAgent reports whether the agent shares its definition,
+// which makes it run only for its owner. Such an agent cannot lead a squad or
+// sit in an ordinary squad slot: the squad would stop working for every other
+// member. Members join through a personal-runtime slot instead.
+func ownerOnlyDefinitionAgent(agent db.Agent) bool {
+	return agent.ShareDefinition
+}
+
 // loadSquadInWorkspace loads a squad scoped to the current workspace.
 func (h *Handler) loadSquadInWorkspace(w http.ResponseWriter, r *http.Request) (db.Squad, string, bool) {
 	workspaceID := workspaceIDFromURL(r, "workspaceId")
@@ -324,6 +332,10 @@ func (h *Handler) CreateSquad(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "you can only use an agent you have access to as leader")
 		return
 	}
+	if ownerOnlyDefinitionAgent(leaderAgent) {
+		writeError(w, http.StatusBadRequest, "a shared definition cannot lead a squad")
+		return
+	}
 
 	avatarURL := pgtype.Text{}
 	if req.AvatarURL != nil {
@@ -485,6 +497,10 @@ func (h *Handler) UpdateSquad(w http.ResponseWriter, r *http.Request) {
 		// A non-admin creator may only promote an agent they can @-trigger.
 		if !h.memberCanWireAgent(r, member, newLeader, workspaceID) {
 			writeError(w, http.StatusForbidden, "you can only use an agent you have access to as leader")
+			return
+		}
+		if ownerOnlyDefinitionAgent(newLeader) {
+			writeError(w, http.StatusBadRequest, "a shared definition cannot lead a squad")
 			return
 		}
 		shared, err := qtx.HasSquadDefinition(r.Context(), db.HasSquadDefinitionParams{SquadID: squad.ID, WorkspaceID: squad.WorkspaceID, MemberID: lid})
@@ -991,6 +1007,10 @@ func (h *Handler) AddSquadMember(w http.ResponseWriter, r *http.Request) {
 			// agent (MUL-4223).
 			if !h.memberCanWireAgent(r, member, agent, workspaceID) {
 				writeError(w, http.StatusForbidden, "you can only add an agent you have access to")
+				return
+			}
+			if ownerOnlyDefinitionAgent(agent) {
+				writeError(w, http.StatusBadRequest, "add a shared definition as a personal-runtime role")
 				return
 			}
 			sm, err = h.Queries.AddSquadMember(r.Context(), params)

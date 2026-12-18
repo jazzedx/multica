@@ -5977,6 +5977,65 @@ func (q *Queries) ListActiveTasksByIssueFamily(ctx context.Context, arg ListActi
 	return items, nil
 }
 
+const listAgentDefinitionShareBlockers = `-- name: ListAgentDefinitionShareBlockers :many
+SELECT 'squad_leader'::text AS kind, s.id, s.name
+FROM squad s
+WHERE s.workspace_id = $1 AND s.leader_id = $2
+  AND s.archived_at IS NULL
+UNION ALL
+SELECT 'squad_member'::text AS kind, s.id, s.name
+FROM squad_member sm
+JOIN squad s ON s.id = sm.squad_id
+WHERE s.workspace_id = $1 AND s.archived_at IS NULL
+  AND sm.member_type = 'agent' AND sm.member_id = $2
+  AND NOT sm.use_personal_runtime AND s.leader_id <> $2
+UNION ALL
+SELECT 'autopilot'::text AS kind, a.id, a.title AS name
+FROM autopilot a
+WHERE a.workspace_id = $1 AND a.status <> 'archived'
+  AND a.assignee_type = 'agent' AND a.assignee_id = $2
+UNION ALL
+SELECT 'workflow'::text AS kind, w.id, w.name
+FROM issue_workflow w
+WHERE w.workspace_id = $1
+  AND w.steps @> jsonb_build_array(jsonb_build_object('handler', jsonb_build_object('type', 'agent', 'id', $2::text)))
+ORDER BY kind, name
+`
+
+type ListAgentDefinitionShareBlockersParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+}
+
+type ListAgentDefinitionShareBlockersRow struct {
+	Kind string      `json:"kind"`
+	ID   pgtype.UUID `json:"id"`
+	Name string      `json:"name"`
+}
+
+// Places that run the agent for people other than its owner. Sharing the
+// definition makes the agent owner-only, so each of these would stop working.
+// Personal-runtime squad slots are excluded: they run members' own copies.
+func (q *Queries) ListAgentDefinitionShareBlockers(ctx context.Context, arg ListAgentDefinitionShareBlockersParams) ([]ListAgentDefinitionShareBlockersRow, error) {
+	rows, err := q.db.Query(ctx, listAgentDefinitionShareBlockers, arg.WorkspaceID, arg.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAgentDefinitionShareBlockersRow{}
+	for rows.Next() {
+		var i ListAgentDefinitionShareBlockersRow
+		if err := rows.Scan(&i.Kind, &i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAgentTasks = `-- name: ListAgentTasks :many
 SELECT id, agent_id, issue_id, status, priority, dispatched_at, started_at, completed_at, result, error, created_at, context, runtime_id, session_id, work_dir, trigger_comment_id, chat_session_id, autopilot_run_id, attempt, max_attempts, parent_task_id, failure_reason, trigger_summary, force_fresh_session, is_leader_task, wait_reason, initiator_user_id, handoff_note, prepare_lease_expires_at, squad_id, runtime_mcp_overlay, escalation_for_task_id, fire_at, originator_user_id, runtime_connected_apps, coalesced_comment_ids, delivered_comment_ids, chat_input_task_id, chat_finalize_deferred_at, originator_source, delegated_from_task_id, retry_of_task_id, rerun_of_task_id, rule_version_id, trigger_evidence_kind, trigger_evidence_ref_id, accountable_user_id, session_rollout_missing, retired_session_id, quick_actions_disabled, regenerate_quick_actions_for, branch_name, durable_work_dir, channel_context_revision, comment_thread_id, cancelled_by_type, cancelled_by_id, cancelled_by_name, issue_snapshot, workflow_step, usage_squad_id, doc_id, doc_thread_id, doc_comment_id, transcript_purged_at, transcript_purged_by, first_dispatched_at, requester_timezone FROM agent_task_queue
 WHERE agent_id = $1

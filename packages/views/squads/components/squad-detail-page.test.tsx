@@ -419,6 +419,19 @@ describe("SquadDetailPage", () => {
     });
   });
 
+  it("does not offer a shared definition as squad leader", async () => {
+    const user = userEvent.setup();
+    mocks.queries.agents = { data: [
+      { id: "agent-lead", name: "Lambda", archived_at: null },
+      { id: "agent-2", name: "Kappa", archived_at: null, share_definition: true },
+    ] };
+    renderPage();
+
+    await user.click(screen.getByRole("button", { name: "Actions for Kappa" }));
+    expect(await screen.findByRole("menuitem", { name: "Open agent detail" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Make squad leader" })).toBeNull();
+  });
+
   it("switches how members hand off and previews what they receive", async () => {
     const user = userEvent.setup();
     renderPage();

@@ -10,6 +10,7 @@
     "reselect": "所選電腦無法使用，請重新選擇。"
   },
   "definition": {
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
     "share": "僅共享智慧體定義",
     "stop": "停止共享並設為私人",
     "help": "成員使用自己的執行環境，自動同步你的角色說明、指令和技能。",

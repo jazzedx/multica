@@ -10,6 +10,7 @@
     "reselect": "Компьютер недоступен. Выберите другой."
   },
   "definition": {
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
     "share": "Поделиться только определением",
     "stop": "Закрыть доступ и сделать личным",
     "help": "Каждый использует свою среду. Описание, инструкции и навыки синхронизируются.",

@@ -157,7 +157,8 @@ const mockCopyText = vi.hoisted(() => vi.fn());
 vi.mock("@multica/core/hooks", () => ({
   useWorkspaceId: () => "ws-1",
 }));
-vi.mock("@multica/core/agents", () => ({
+vi.mock("@multica/core/agents", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@multica/core/agents")>(),
   isAgentRuntimeBound: (agent: { runtime_id: string; runtime_bound?: boolean }) =>
     agent.runtime_bound !== false && agent.runtime_id.length > 0,
   useWorkspacePresenceMap: () => ({ byAgent: presenceRef.current }),
@@ -267,6 +268,7 @@ vi.mock("sonner", () => ({
 }));
 
 import { AgentDetailPage } from "./agent-detail-page";
+import { ApiError as CoreApiError } from "@multica/core/api/errors";
 
 const baseAgent: Agent = {
   id: "agent-1",
@@ -527,6 +529,24 @@ describe("AgentDetailPage direct-detail fallback", () => {
 
     await waitFor(() =>
       expect(mockToastError).toHaveBeenCalledWith(enAgents.access.composio_owner_only_readonly),
+    );
+  });
+
+  it("names the squads and workflows that block sharing the definition", async () => {
+    // The real error class: the shared-definition parser lives in core.
+    mockUpdateAgent.mockRejectedValue(
+      new CoreApiError("in use", 409, "Conflict", {
+        code: "agent_definition_in_use",
+        usages: [{ kind: "squad_leader", id: "sq-1", name: "Review squad" }, { kind: "workflow", id: "wf-1", name: "Release" }],
+      }),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: "Assign work" });
+
+    fireEvent.click(screen.getByRole("button", { name: "update model" }));
+
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(enAgents.definition.in_use.replace("{{names}}", "Review squad, Release")),
     );
   });
 

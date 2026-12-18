@@ -82,6 +82,9 @@ export function CreateSquadModal({
   const activeAgents = useMemo(
     () => agents.filter((agent) =>
       !agent.archived_at && agent.runtime_id && role !== null &&
+      // A shared definition only runs for its owner, so the server refuses
+      // it as leader.
+      !agent.share_definition &&
       canAssignAgentToIssue(agent, { userId: currentUserId, role }).allowed,
     ),
     [agents, currentUserId, role],

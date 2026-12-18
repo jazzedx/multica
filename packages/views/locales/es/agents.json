@@ -10,6 +10,7 @@
     "reselect": "Equipo no disponible. Elige otro."
   },
   "definition": {
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
     "share": "Compartir solo la definición",
     "stop": "Dejar de compartir y hacer privado",
     "help": "Cada miembro usa su entorno. Se sincronizan descripción, instrucciones y habilidades.",

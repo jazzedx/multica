@@ -379,7 +379,7 @@ func (h *Handler) reuseWorkflowSources(w http.ResponseWriter, r *http.Request, q
 		writeError(w, 500, "cannot decode workflow")
 		return nil, nil, false
 	}
-	if status, msg := h.validateHandoffHandlers(ctx, r, ws, steps, nil); status != 0 {
+	if status, msg := h.validateHandoffHandlers(ctx, r, q, ws, steps, nil); status != 0 {
 		writeError(w, status, msg)
 		return nil, nil, false
 	}

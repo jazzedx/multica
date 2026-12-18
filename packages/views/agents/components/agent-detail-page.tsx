@@ -22,6 +22,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Agent, UpdateAgentRequest } from "@multica/core/types";
 import {
   type AgentPresenceDetail,
+  definitionInUseUsages,
   isAgentRuntimeBound,
   useWorkspacePresenceMap,
 } from "@multica/core/agents";
@@ -301,10 +302,13 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
         }
         void qc.invalidateQueries({ queryKey });
         refreshFeaturesOnLockedError(qc, wsId, e);
+        const usages = definitionInUseUsages(e);
         toast.error(
           errorCode(e) === AGENT_ACCESS_COMPOSIO_OWNER_ONLY_CODE
             ? t(($) => $.access.composio_owner_only_readonly)
-            : paidFeatureError(e, e instanceof Error ? e.message : t(($) => $.detail.update_failed_toast)),
+            : usages
+              ? t(($) => $.definition.in_use, { names: usages.map((u) => u.name).filter(Boolean).join(", ") })
+              : paidFeatureError(e, e instanceof Error ? e.message : t(($) => $.detail.update_failed_toast)),
         );
         throw e;
       }

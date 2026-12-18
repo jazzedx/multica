@@ -10,6 +10,7 @@
     "reselect": "別の端末を選択してください。"
   },
   "definition": {
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
     "share": "定義のみ共有",
     "stop": "共有を停止し非公開にする",
     "help": "各自の環境で実行し、説明、指示、スキルを同期します。",

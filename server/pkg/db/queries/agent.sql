@@ -65,6 +65,33 @@ SELECT * FROM agent
 WHERE id = $1 AND workspace_id = $2 AND kind = 'user'
 FOR SHARE;
 
+-- name: ListAgentDefinitionShareBlockers :many
+-- Places that run the agent for people other than its owner. Sharing the
+-- definition makes the agent owner-only, so each of these would stop working.
+-- Personal-runtime squad slots are excluded: they run members' own copies.
+SELECT 'squad_leader'::text AS kind, s.id, s.name
+FROM squad s
+WHERE s.workspace_id = sqlc.arg(workspace_id) AND s.leader_id = sqlc.arg(agent_id)
+  AND s.archived_at IS NULL
+UNION ALL
+SELECT 'squad_member'::text AS kind, s.id, s.name
+FROM squad_member sm
+JOIN squad s ON s.id = sm.squad_id
+WHERE s.workspace_id = sqlc.arg(workspace_id) AND s.archived_at IS NULL
+  AND sm.member_type = 'agent' AND sm.member_id = sqlc.arg(agent_id)
+  AND NOT sm.use_personal_runtime AND s.leader_id <> sqlc.arg(agent_id)
+UNION ALL
+SELECT 'autopilot'::text AS kind, a.id, a.title AS name
+FROM autopilot a
+WHERE a.workspace_id = sqlc.arg(workspace_id) AND a.status <> 'archived'
+  AND a.assignee_type = 'agent' AND a.assignee_id = sqlc.arg(agent_id)
+UNION ALL
+SELECT 'workflow'::text AS kind, w.id, w.name
+FROM issue_workflow w
+WHERE w.workspace_id = sqlc.arg(workspace_id)
+  AND w.steps @> jsonb_build_array(jsonb_build_object('handler', jsonb_build_object('type', 'agent', 'id', sqlc.arg(agent_id)::text)))
+ORDER BY kind, name;
+
 -- name: CreateAgent :one
 INSERT INTO agent (
     workspace_id, name, description, avatar_url, runtime_mode,

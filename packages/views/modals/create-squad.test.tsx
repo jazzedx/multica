@@ -293,6 +293,14 @@ describe("CreateSquadModal", () => {
     expect(screen.getAllByText("OtherAgentOne")).toHaveLength(2);
   });
 
+  it("keeps the viewer's own shared definition out of the leader picker", () => {
+    mocks.agents.push({ ...myAgent, id: "mine-shared", name: "My shared role", share_definition: true });
+    renderModal();
+    // The owner's shared definition only runs for its owner, so it is not a
+    // leader candidate.
+    expect(screen.queryAllByText("My shared role")).toHaveLength(0);
+  });
+
   it("recognizes a personal copy in one shared slot and never adds the leader twice", async () => {
     mocks.agents.push(
       { ...otherAgent, id: "source", name: "Review", share_definition: true },

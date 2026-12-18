@@ -10,6 +10,7 @@
     "reselect": "This machine is no longer available. Choose another."
   },
   "definition": {
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
     "share": "Share definition only",
     "stop": "Stop sharing and make private",
     "help": "Members use their own runtimes. Your description, instructions and skills stay in sync.",

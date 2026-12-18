@@ -1914,6 +1914,13 @@ func (h *Handler) validateAutopilotAssigneeForSave(
 			writeError(w, http.StatusUnprocessableEntity, "assignee agent is archived; pick a different agent")
 			return false
 		}
+		// A shared definition only runs for its owner, so the Autopilot's
+		// issues would fail for everyone else. The FOR SHARE lock above
+		// serializes this with UpdateAgent turning sharing on.
+		if agent.ShareDefinition {
+			writeError(w, http.StatusBadRequest, "a shared definition cannot be an Autopilot assignee")
+			return false
+		}
 		if requireRuntime && !agent.RuntimeID.Valid {
 			writeError(w, http.StatusUnprocessableEntity, "assignee agent needs a runtime before this autopilot can be active")
 			return false

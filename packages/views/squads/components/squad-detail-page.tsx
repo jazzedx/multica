@@ -310,8 +310,13 @@ export function SquadDetailPage() {
   );
   const availableMembers = humanMembers(wsMembers).filter((m) => !members.some((sm) => sm.member_type === "member" && sm.member_id === m.user_id));
   const isLeader = (m: SquadMember) => m.member_type === "agent" && squad.leader_id === m.member_id;
-  const isArchived = (m: SquadMember) =>
-    m.member_type === "agent" && !!agents.find((a: Agent) => a.id === m.member_id)?.archived_at;
+  // A shared definition only runs for its owner, so the server refuses it as
+  // leader.
+  const canLead = (m: SquadMember) => {
+    if (m.member_type !== "agent" || m.use_personal_runtime) return false;
+    const agent = agents.find((a: Agent) => a.id === m.member_id);
+    return !agent?.archived_at && !agent?.share_definition;
+  };
   const archived = !!squad.archived_at;
   const createAgentHref = `${p.newAgent()}?squad=${encodeURIComponent(squadId)}`;
 
@@ -399,7 +404,7 @@ export function SquadDetailPage() {
             squad={squad}
             members={members}
             canManage={canManage && !archived}
-            isArchived={isArchived}
+            canLead={canLead}
             getEntityName={getEntityName}
             onSetLeader={(id) => setLeaderMut.mutate(id)}
             setLeaderPending={setLeaderMut.isPending}
@@ -468,7 +473,7 @@ export function SquadDetailPage() {
           runGraphHref={isDesktopShell() ? null : `${p.overview()}?board=squads&squad=${encodeURIComponent(squad.id)}`}
           canManage={canManage && !archived}
           isLeader={isLeader}
-          isArchived={isArchived}
+          canLead={canLead}
           getEntityName={getEntityName}
           onAddMemberClick={() => setShowAddMember(true)}
           onSetLeader={(id) => setLeaderMut.mutate(id)}
@@ -611,7 +616,7 @@ function SquadMembersSection({
   runGraphHref,
   canManage,
   isLeader,
-  isArchived,
+  canLead,
   getEntityName,
   onAddMemberClick,
   onSetLeader,
@@ -629,7 +634,7 @@ function SquadMembersSection({
   // server/internal/handler/squad.go.
   canManage: boolean;
   isLeader: (m: SquadMember) => boolean;
-  isArchived: (m: SquadMember) => boolean;
+  canLead: (m: SquadMember) => boolean;
   getEntityName: (type: string, id: string) => string;
   onAddMemberClick: () => void;
   onSetLeader: (agentId: string) => void;
@@ -679,7 +684,7 @@ function SquadMembersSection({
             const activeIssues = status?.active_issues ?? [];
             const primaryIssue = activeIssues[0];
             const extraIssueCount = Math.max(0, activeIssues.length - 1);
-            const canMakeLeader = canManage && m.member_type === "agent" && !m.use_personal_runtime && !leader && !isArchived(m);
+            const canMakeLeader = canManage && !leader && canLead(m);
             const canRemove = canManage && !leader;
             const hasMenu = m.member_type === "agent" || canMakeLeader || canRemove;
             return (
@@ -966,7 +971,7 @@ function SquadProperties({
   squad,
   members,
   canManage,
-  isArchived,
+  canLead,
   getEntityName,
   onSetLeader,
   setLeaderPending,
@@ -974,7 +979,7 @@ function SquadProperties({
   squad: Squad;
   members: SquadMember[];
   canManage: boolean;
-  isArchived: (m: SquadMember) => boolean;
+  canLead: (m: SquadMember) => boolean;
   getEntityName: (type: string, id: string) => string;
   onSetLeader: (agentId: string) => void;
   setLeaderPending: boolean;
@@ -983,7 +988,7 @@ function SquadProperties({
   const locale = useLocale();
   const timeAgo = useTimeAgo();
   const leaderName = getEntityName("agent", squad.leader_id);
-  const leaderCandidates = members.filter((m) => m.member_type === "agent" && !m.use_personal_runtime && !isArchived(m));
+  const leaderCandidates = members.filter(canLead);
   const leaderValue = (
     <>
       <ActorAvatar actorType="agent" actorId={squad.leader_id} size="xs" />
