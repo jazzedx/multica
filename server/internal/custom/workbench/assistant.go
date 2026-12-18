@@ -128,12 +128,27 @@ type ProjectGuard func(w http.ResponseWriter, r *http.Request, workspaceID strin
 // available one always carries its reply. The optional analysis draft fields
 // are only present for requirement-analysis replies.
 type availableReply struct {
-	Available      bool           `json:"available"`
-	Reply          string         `json:"reply"`
-	ScopeDraft     []string       `json:"scopeDraft,omitempty"`
-	ExclusionDraft []string       `json:"exclusionDraft,omitempty"`
-	OQSuggestions  []oqSuggestion `json:"oqSuggestions,omitempty"`
+	Available            bool                  `json:"available"`
+	Reply                string                `json:"reply"`
+	ScopeDraft           []string              `json:"scopeDraft,omitempty"`
+	ExclusionDraft       []string              `json:"exclusionDraft,omitempty"`
+	OQSuggestions        []oqSuggestion        `json:"oqSuggestions,omitempty"`
+	KnowledgeSuggestions []knowledgeSuggestion `json:"knowledgeSuggestions,omitempty"`
 }
+
+type knowledgeSuggestion struct {
+	ID                  string   `json:"id"`
+	CategoryKey         string   `json:"categoryKey,omitempty"`
+	Title               string   `json:"title"`
+	Content             string   `json:"content,omitempty"`
+	Source              string   `json:"source,omitempty"`
+	RelatedRequirements []string `json:"relatedRequirements,omitempty"`
+	Kind                string   `json:"kind,omitempty"`
+	Conflict            bool     `json:"conflict,omitempty"`
+	ConflictReason      string   `json:"conflictReason,omitempty"`
+}
+
+const maxKnowledgeSuggestions = 10
 
 type oqSuggestion struct {
 	ID       string `json:"id"`
@@ -244,6 +259,7 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 		answer.ScopeDraft = extras.ScopeDraft
 		answer.ExclusionDraft = extras.ExclusionDraft
 		answer.OQSuggestions = extras.OQSuggestions
+		answer.KnowledgeSuggestions = extras.KnowledgeSuggestions
 	}
 	writeJSON(w, http.StatusOK, answer)
 }
@@ -311,9 +327,10 @@ func (e Endpoint) replyProject(w http.ResponseWriter, r *http.Request, request R
 // still stands.
 func parseAnalysisExtras(raw string) availableReply {
 	var parsed struct {
-		ScopeDraft     []string       `json:"scopeDraft"`
-		ExclusionDraft []string       `json:"exclusionDraft"`
-		OQSuggestions  []oqSuggestion `json:"oqSuggestions"`
+		ScopeDraft           []string              `json:"scopeDraft"`
+		ExclusionDraft       []string              `json:"exclusionDraft"`
+		OQSuggestions        []oqSuggestion        `json:"oqSuggestions"`
+		KnowledgeSuggestions []knowledgeSuggestion `json:"knowledgeSuggestions"`
 	}
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		return availableReply{}
@@ -339,6 +356,34 @@ func parseAnalysisExtras(raw string) availableReply {
 		}
 		extras.OQSuggestions = append(extras.OQSuggestions, oqSuggestion{
 			ID: id, Decision: decision, Owner: strings.TrimSpace(suggestion.Owner),
+		})
+	}
+	for _, suggestion := range parsed.KnowledgeSuggestions {
+		if len(extras.KnowledgeSuggestions) >= maxKnowledgeSuggestions {
+			break
+		}
+		id := strings.TrimSpace(suggestion.ID)
+		title := strings.TrimSpace(suggestion.Title)
+		content := strings.TrimSpace(suggestion.Content)
+		if title == "" || (id == "" && content == "") {
+			continue
+		}
+		related := make([]string, 0, len(suggestion.RelatedRequirements))
+		for _, value := range suggestion.RelatedRequirements {
+			if trimmed := strings.TrimSpace(value); trimmed != "" {
+				related = append(related, trimmed)
+			}
+		}
+		extras.KnowledgeSuggestions = append(extras.KnowledgeSuggestions, knowledgeSuggestion{
+			ID:                  id,
+			CategoryKey:         strings.TrimSpace(suggestion.CategoryKey),
+			Title:               title,
+			Content:             content,
+			Source:              strings.TrimSpace(suggestion.Source),
+			RelatedRequirements: related,
+			Kind:                strings.TrimSpace(suggestion.Kind),
+			Conflict:            suggestion.Conflict,
+			ConflictReason:      strings.TrimSpace(suggestion.ConflictReason),
 		})
 	}
 	return extras
