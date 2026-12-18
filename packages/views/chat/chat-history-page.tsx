@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { toast } from "sonner";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useDefaultLayout } from "react-resizable-panels";
 import {
@@ -14,7 +13,6 @@ import {
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
-import { CopyCheckIcon } from "@multica/ui/components/common/copy-check-icon";
 import { Input } from "@multica/ui/components/ui/input";
 import {
   ResizableHandle,
@@ -28,12 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@multica/ui/components/ui/select";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@multica/ui/components/ui/tooltip";
-import { copyText } from "@multica/ui/lib/clipboard";
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -56,6 +48,7 @@ import { useDebouncedValue } from "../common/use-debounced-value";
 import { useNavigation } from "../navigation";
 import { useLocale, useT, useTimeAgo } from "../i18n";
 import { CHAT_COLUMN, CHAT_GUTTER } from "./components/chat-column";
+import { MessageCopyButton } from "./components/message-copy-button";
 
 /** The list pane's persisted split width (VTX-94 follow-up). */
 const HISTORY_LAYOUT_ID = "chat-history";
@@ -623,7 +616,7 @@ function TranscriptMessage({
         <span title={formatTimestamp(message.created_at, locale)}>
           {formatTimestamp(message.created_at, locale)}
         </span>
-        {hasContent && <TranscriptCopyButton content={message.content} />}
+        {hasContent && <MessageCopyButton content={message.content} />}
       </div>
       {/* Same markdown pipeline as the chat surface: a reply's table, code
        * fence or Mermaid diagram reads here exactly as the member saw it. The
@@ -656,45 +649,5 @@ function TranscriptMessage({
         </p>
       )}
     </div>
-  );
-}
-
-// Copies the message's original markdown — what the member or agent actually
-// wrote, not the rendered text — so a reviewer can quote it elsewhere.
-function TranscriptCopyButton({ content }: { content: string }) {
-  const { t } = useT("chat");
-  const [copied, setCopied] = useState(false);
-  const [timer, setTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
-
-  const handleCopy = async () => {
-    if (await copyText(content)) {
-      setCopied(true);
-      if (timer) clearTimeout(timer);
-      setTimer(setTimeout(() => setCopied(false), 2000));
-      toast.success(t(($) => $.message_list.copied_toast));
-    } else {
-      toast.error(t(($) => $.message_list.copy_failed_toast));
-    }
-  };
-
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="text-faint-foreground hover:text-foreground"
-            onClick={handleCopy}
-            aria-label={t(($) => $.message_list.copy_action)}
-          />
-        }
-      >
-        <CopyCheckIcon copied={copied} />
-      </TooltipTrigger>
-      <TooltipContent side="top">
-        {t(($) => $.message_list.copy_action)}
-      </TooltipContent>
-    </Tooltip>
   );
 }

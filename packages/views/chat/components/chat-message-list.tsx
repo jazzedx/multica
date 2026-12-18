@@ -39,14 +39,12 @@ import {
 } from "@multica/ui/icons";
 import { NumberFlow } from "@multica/ui/components/ui/number-flow";
 import { UI_EASE_IN, UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
-import { CopyCheckIcon } from "@multica/ui/components/common/copy-check-icon";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import { useScrollFade } from "@multica/ui/hooks/use-scroll-fade";
 import { useReducedMotion } from "@multica/core/appearance";
 import { isTaskMessageTaskId, taskMessagesOptions } from "@multica/core/chat/queries";
 import { RichContent } from "../../rich-content";
 import { RichContentScrollRootProvider } from "../../rich-content/scroll-root";
-import { copyText } from "@multica/ui/lib/clipboard";
 import { AttachmentList } from "../../issues/components/comment-card";
 import { PreviewSequenceProvider, collectPreviewSequence } from "../../editor";
 import type { AgentAvailability } from "@multica/core/agents";
@@ -73,6 +71,7 @@ import { LIVE_END_ROW_ATTR, useStickToBottom } from "./stick-to-bottom";
 import { JumpToLiveEndButton, useJumpToLiveEnd } from "./jump-to-live-end";
 import { formatElapsedMs, formatMessageTime } from "../lib/format";
 import { ChatRunTranscriptButton } from "./chat-run-transcript";
+import { MessageCopyButton } from "./message-copy-button";
 import {
   canonicalAnswerText,
   extractCopyText,
@@ -1162,53 +1161,6 @@ function MessageFooter({
         <ChatRunTranscriptButton sessionId={message.chat_session_id} taskId={message.task_id} />
       )}
     </div>
-  );
-}
-
-function MessageCopyButton({
-  content,
-}: {
-  content: string;
-}) {
-  const { t } = useT("chat");
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
-
-  const handleCopy = async () => {
-    if (await copyText(content)) {
-      setCopied(true);
-      if (timerRef.current) clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => setCopied(false), 2000);
-      toast.success(t(($) => $.message_list.copied_toast));
-    } else {
-      toast.error(t(($) => $.message_list.copy_failed_toast));
-    }
-  };
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="text-faint-foreground hover:text-foreground"
-            onClick={handleCopy}
-            aria-label={t(($) => $.message_list.copy_action)}
-          />
-        }
-      >
-        <CopyCheckIcon copied={copied} />
-      </TooltipTrigger>
-      <TooltipContent side="top">
-        {t(($) => $.message_list.copy_action)}
-      </TooltipContent>
-    </Tooltip>
   );
 }
 
