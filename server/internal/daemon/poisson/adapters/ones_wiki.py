@@ -180,7 +180,7 @@ def call(name, arguments, username, passphrase, pat=None):
                 'Domain login creates or reuses one personal ONES API key. The key is not returned.',
                 'operations': ['append {markdown}', 'replace text {block_id, old, new}', 'replace block {block_id, markdown}'],
                 'upload_limit_bytes': UPLOAD_LIMIT,
-                'movement': 'Same-space moves use the ONES_SESSION_FILE web login and a separate tree_revision.'}
+                'movement': 'Same-space moves use the caller’s own ONES login and a separate tree_revision.'}
     if pat:
         return _pat_call(name, arguments, pat)
     with authenticated_member(username, passphrase) as (client, bearer, member, teams, store):
@@ -274,10 +274,13 @@ def _dispatch(client, bearer, store, teams, name, arguments):
     if name == 'wiki_list_spaces':
         return {'team': team, 'spaces': _spaces(client, key, team)}
     if name == 'wiki_read_page_tree':
-        return _read_tree(client, key, team, arguments, store)
+        return _read_tree(client, key, team, arguments, store, bearer)
     if name == 'wiki_move_page':
+        # Check the snapshot before _run_once claims the request_id, so a move
+        # that cannot run is a clear error instead of an unconfirmed result.
+        space_id = _move_space(store, team, bearer, arguments)
         return _run_once(store, team, request_id, fingerprint,
-                         lambda: _move(client, store, team, arguments))
+                         lambda: _move(client, bearer, team, space_id, arguments))
     if name in ('wiki_upload_file', 'wiki_resume_upload'):
         return _run_once(store, team, request_id, fingerprint,
                          lambda: _upload(client, key, store, team, name, arguments))
@@ -704,29 +707,14 @@ def _openapi_tree(client, token, team, space_id):
     return {'space_id': space_id, 'root_id': root_id, 'nodes': nodes, 'children': children}
 
 
-def _session_headers():
-    """The ONES web login session used by the legacy directory API."""
-    user_id = os.environ.get('ONES_USER_ID')
-    auth_token = os.environ.get('ONES_AUTH_TOKEN')
-    if user_id and auth_token:
-        return {'Ones-User-Id': user_id, 'Ones-Auth-Token': auth_token}, False
-    filename = os.environ.get('ONES_SESSION_FILE')
-    if not filename:
-        return None, False
-    try:
-        path = Path(filename).expanduser()
-        if not path.is_file() or path.stat().st_size > 65536:
-            return None, False
-        payload = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, ValueError, UnicodeError):
-        return None, False
-    if not isinstance(payload, dict):
-        return None, False
-    if set(payload) <= {'access_token', 'csrf_token', 'refresh_token', 'expires_at'} and type(payload.get('access_token')) is str:
-        return {'Authorization': 'Bearer ' + payload['access_token']}, True
-    if set(payload) == {'user_id', 'auth_token'} and type(payload.get('user_id')) is str and type(payload.get('auth_token')) is str:
-        return {'Ones-User-Id': payload['user_id'], 'Ones-Auth-Token': payload['auth_token']}, False
-    return None, False
+def _member_session(client, bearer):
+    """The caller's own ONES login, for the legacy directory API.
+
+    Moves and directory reads must run as the requesting member, never as a
+    station-wide account: the bearer comes from this call's domain login.
+    """
+    return {'headers': {'Authorization': 'Bearer ' + bearer}, 'bearer': True,
+            'csrf': getattr(client, 'csrf', None)}
 
 
 def _legacy_request(client, session, method, path, payload=None):
@@ -811,20 +799,22 @@ def _tree_revision(index):
     return hashlib.sha256(raw).hexdigest()
 
 
-def _read_tree(client, token, team, arguments, store=None):
+def _read_tree(client, token, team, arguments, store=None, bearer=None):
     space_id = arguments['space_id']
-    session = None
-    headers, bearer = _session_headers()
-    if headers:
-        session = {'headers': headers, 'bearer': bearer, 'csrf': None}
+    index = None
+    # Without the caller's login (a personal access token) only the OpenAPI
+    # key reads the directory.
+    if bearer:
         try:
-            index = _legacy_tree(client, session, team, space_id)
+            index = _legacy_tree(client, _member_session(client, bearer), team, space_id)
+            index['source'] = 'legacy'
         except WikiError:
             index = None
-    else:
-        index = None
     if index is None:
         index = _openapi_tree(client, token, team, space_id)
+        # Moves need the legacy directory; record that this snapshot is not
+        # one, so a move can refuse it up front. The revision ignores 'source'.
+        index['source'] = 'openapi'
     result = _tree_result(index, arguments)
     if store is not None:
         store.execute('INSERT OR REPLACE INTO operations VALUES (?, ?, ?, ?)',
@@ -855,12 +845,10 @@ def _tree_result(index, arguments):
             'message': 'Directory order read; the revision is for page moves, not content edits.'}
 
 
-def _move(client, store, team, arguments):
-    page_id = arguments['page_id']
-    headers, bearer = _session_headers()
-    if not headers:
-        raise WikiError('Moving pages needs an ONES web login session: set ONES_SESSION_FILE or ONES_USER_ID and ONES_AUTH_TOKEN.')
-    session = {'headers': headers, 'bearer': bearer, 'csrf': None}
+def _move_space(store, team, bearer, arguments):
+    """Return the space of a stored snapshot that a move can use, or refuse."""
+    if not bearer:
+        raise WikiError('Moving pages needs the caller’s ONES domain login.')
     row = store.execute('SELECT team, result FROM operations WHERE request_id=?',
                         ('tree:' + arguments['tree_revision'],)).fetchone()
     if not row or row[0] != team:
@@ -869,7 +857,16 @@ def _move(client, store, team, arguments):
         index = json.loads(row[1])
     except ValueError:
         raise WikiError('The stored directory snapshot is unreadable.') from None
-    space_id = index['space_id']
+    if not isinstance(index, dict) or index.get('source') != 'legacy':
+        raise WikiError('Moving pages is not available: ONES did not accept your login for its web directory, '
+                        'so the directory was read through the OpenAPI, which cannot move pages. '
+                        'Read the tree again; if this repeats, move the page in ONES directly.')
+    return index['space_id']
+
+
+def _move(client, bearer, team, space_id, arguments):
+    page_id = arguments['page_id']
+    session = _member_session(client, bearer)
     index = _legacy_tree(client, session, team, space_id)
     if _tree_revision(index) != arguments['tree_revision']:
         return {'request_id': arguments['request_id'], 'page_id': page_id, 'space_id': space_id,

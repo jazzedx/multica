@@ -10,8 +10,10 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -253,11 +255,41 @@ func adapterRPC(ctx context.Context, r resource, auth relayprotocol.Auth, raw []
 	return result, "", nil
 }
 
+// adapterEnvKeys is everything an adapter, and the upstream children it
+// starts (see mcp_client.child_env), needs from the station's environment.
+// Adapters act with the caller's credentials only, so station secrets such
+// as a shared ONES login must never reach them.
+var adapterEnvKeys = []string{
+	"PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TEMP", "TMP",
+	"SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "PATHEXT", "COMSPEC", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "PROGRAMDATA",
+	"XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE",
+	"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
+	"UV_CACHE_DIR", "UV_TOOL_DIR", "UV_PYTHON_INSTALL_DIR", "UV_INDEX_URL", "UV_DEFAULT_INDEX", "UV_EXTRA_INDEX_URL", "PIP_INDEX_URL",
+}
+
+func adapterEnv(environ []string) []string {
+	env := make([]string, 0, len(adapterEnvKeys))
+	for _, entry := range environ {
+		name, _, ok := strings.Cut(entry, "=")
+		if !ok || name == "" {
+			continue
+		}
+		// Windows environment names are case-insensitive (SystemRoot).
+		if slices.ContainsFunc(adapterEnvKeys, func(key string) bool {
+			return key == name || runtime.GOOS == "windows" && strings.EqualFold(key, name)
+		}) {
+			env = append(env, entry)
+		}
+	}
+	return env
+}
+
 func runAdapter(ctx context.Context, r resource, input []byte) ([]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, r.Python, "-I", "-B", filepath.Join(r.BundleDir, "relay_mcp.py"))
 	cmd.Dir = r.BundleDir
+	cmd.Env = adapterEnv(os.Environ())
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.WaitDelay = time.Second
 	stdout, err := cmd.StdoutPipe()

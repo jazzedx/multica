@@ -175,6 +175,61 @@ with wiki._member_store('org', 'member') as store:
         self.assertTrue(result['verified'])
         self.assertEqual(result['base_revision'], page['base_revision'])
 
+    def test_tree_and_move_use_the_callers_login_not_station_variables(self):
+        operator = self.root / 'operator.json'
+        operator.write_text(json.dumps({'access_token': 'operator-token'}))
+        self.enterContext(patch.dict(os.environ, ONES_SESSION_FILE=str(operator),
+                                     ONES_USER_ID='operator', ONES_AUTH_TOKEN='operator-token'))
+        self.client.csrf = None
+        pages = [{'uuid': 'root', 'title': 'Root', 'parent_uuid': '', 'is_can_edit': True},
+                 {'uuid': 'page', 'title': 'Page', 'parent_uuid': 'root', 'is_can_edit': True},
+                 {'uuid': 'sibling', 'title': 'Sibling', 'parent_uuid': 'root', 'is_can_edit': True}]
+        sent = []
+
+        def open_(request, timeout=None):
+            sent.append(dict(request.header_items()))
+            if request.get_method() == 'POST':
+                pages[1], pages[2] = pages[2], pages[1]
+                body = {}
+            else:
+                body = {'pages': pages}
+            reply = Mock(status=200)
+            reply.headers = {'X-CSRF-TOKEN': 'member-csrf'}
+            reply.read.return_value = json.dumps(body).encode()
+            reply.__enter__ = Mock(return_value=reply)
+            reply.__exit__ = Mock(return_value=False)
+            return reply
+        self.client.opener.open.side_effect = open_
+        self.login.return_value = 'member-token'
+        tree = self.invoke('wiki_read_page_tree', {'space_id': 'space', 'team': 'one'})
+        self.assertEqual([page['id'] for page in tree['pages']], ['page', 'sibling'])
+        moved = self.invoke('wiki_move_page', {'page_id': 'page', 'request_id': 'move1', 'team': 'one',
+                                               'tree_revision': tree['tree_revision'],
+                                               'position': 'after', 'reference_page_id': 'sibling'})
+        self.assertTrue(moved['verified'])
+        self.assertGreaterEqual(len(sent), 4)
+        for headers in sent:
+            self.assertEqual(headers.get('Authorization'), 'Bearer member-token')
+            self.assertNotIn('Ones-auth-token', headers)
+            self.assertNotIn('operator', json.dumps(headers))
+        self.assertEqual(sent[2].get('X-csrf-token'), 'member-csrf')
+
+    def test_move_refuses_an_openapi_snapshot_before_claiming_the_request(self):
+        # ONES rejects the member's bearer on the legacy directory, so the tree
+        # comes from the OpenAPI and a move must refuse it outright.
+        self.enterContext(patch.object(wiki, '_legacy_tree', side_effect=wiki.WikiHTTPError(401)))
+        self.enterContext(patch.object(wiki, '_openapi_tree', return_value={
+            'space_id': 'space', 'root_id': 'root',
+            'nodes': {'root': {'id': 'root', 'title': 'Root', 'parent_id': None},
+                      'page': {'id': 'page', 'title': 'Page', 'parent_id': 'root'}},
+            'children': {'root': ['page'], 'page': []}}))
+        tree = self.invoke('wiki_read_page_tree', {'space_id': 'space', 'team': 'one'})
+        with self.assertRaisesRegex(wiki.WikiError, 'not available'):
+            self.invoke('wiki_move_page', {'page_id': 'page', 'request_id': 'move1', 'team': 'one',
+                                           'tree_revision': tree['tree_revision']})
+        with self.assertRaisesRegex(wiki.WikiError, 'No accessible'):
+            self.invoke('wiki_operation_status', {'request_id': 'move1'})
+
     def test_isolated_relay_process_loads_wiki_adapter(self):
         envelope = {'adapter': 'ones-wiki', 'username': 'user', 'secret': 'fixture',
                     'rpc': {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',

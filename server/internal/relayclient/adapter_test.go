@@ -47,6 +47,27 @@ else:
 	}
 }
 
+func TestAdapterDoesNotInheritStationSecrets(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake interpreter is a shell script")
+	}
+	t.Setenv("ONES_AUTH_TOKEN", "operator-token")
+	t.Setenv("ONES_SESSION_FILE", "/operator/session.json")
+	t.Setenv("PATH", os.Getenv("PATH"))
+	bundle := t.TempDir()
+	interpreter := filepath.Join(bundle, "python")
+	if err := os.WriteFile(interpreter, []byte("#!/bin/sh\nenv\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runAdapter(t.Context(), resource{Python: interpreter, BundleDir: bundle}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "ONES_") || !strings.Contains(string(out), "PATH=") {
+		t.Fatalf("adapter environment:\n%s", out)
+	}
+}
+
 func TestPackagedAdapterDiscovery(t *testing.T) {
 	command := "python3"
 	if runtime.GOOS == "windows" {
