@@ -156,8 +156,10 @@ export function issueRunsOptions(issueId: string) {
  * On-demand run details for the stage drill-down. Both endpoints already
  * carry their own workspace-scoped query keys upstream; reusing them keeps
  * the stage view on the same cache as the transcript and receipt dialogs.
+ * The messages hook also subscribes to a live run, since the server sends a
+ * run's frames only to clients subscribed to it.
  */
-export { taskMessagesOptions as stageMessagesOptions } from "@multica/core/chat/queries";
+export { useTaskMessages as useStageMessages } from "@multica/core/chat/queries";
 export { taskContextReceiptOptions as stageReceiptOptions } from "@multica/core/agents/queries";
 
 // Both representations are private to the current viewer. Keep credentials out of

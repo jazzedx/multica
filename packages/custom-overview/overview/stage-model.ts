@@ -152,6 +152,12 @@ export function pairedToolLatencies(
   return paired;
 }
 
+/** Whether a run may still write transcript messages, so its stage view
+ * must follow it live. */
+export function isLiveRun(task: Pick<AgentTask, "status">): boolean {
+  return ["queued", "dispatched", "waiting_local_directory", "running"].includes(task.status);
+}
+
 /** Stage breakdown for one run. The four stages are shown independently:
  * the context stage overlaps the dispatch window and must not be added to the
  * other durations. */

@@ -21,16 +21,17 @@ import {
   dashboardUsageDailyOptions,
   issueRunsOptions,
   issueUsageOptions,
-  stageMessagesOptions,
   stageReceiptOptions,
   usageProjectListOptions,
   usageProjectIssuesOptions,
+  useStageMessages,
   USAGE_PAGE_SIZE,
 } from "../queries";
 import {
   buildRunStages,
   buildStageRows,
   collectStageAdvice,
+  isLiveRun,
   type StageAdviceId,
   type StageId,
   type StageRow,
@@ -980,7 +981,6 @@ export function UsageBoard({ wsId, agents, squads }: {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [stageScope, setStageScope] = useState<"runs" | "cross">("runs");
 
-  const stageMessagesQuery = useQuery(stageMessagesOptions(selectedRunId ?? ""));
   const stageReceiptQuery = useQuery(stageReceiptOptions(wsId, selectedRunId ?? ""));
 
   const dailyQuery = useQuery(dashboardUsageDailyOptions(wsId, days, state.projectId, day));
@@ -1037,6 +1037,10 @@ export function UsageBoard({ wsId, agents, squads }: {
   const selectedRun = useMemo(
     () => runTasks.find((task) => task.id === selectedRunId) ?? null,
     [runTasks, selectedRunId],
+  );
+  const stageMessagesQuery = useStageMessages(
+    selectedRunId ?? "",
+    !!selectedRun && isLiveRun(selectedRun),
   );
   const stageRows = useMemo(
     () => selectedRun
