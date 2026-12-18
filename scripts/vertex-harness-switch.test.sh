@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 fixture=$(mktemp -d)
 trap 'rm -r -- "$fixture"' EXIT
 export VERTEX_NGINX_SITE="$fixture/enabled" COMMIT=next
-export site_file="$fixture/site" calls="$fixture/calls" route="$fixture/active"
+export site_file="$fixture/site" calls="$fixture/calls" route="$fixture/active" schema="$fixture/schema"
 ln -s "$site_file" "$VERTEX_NGINX_SITE"
 export VERTEX_RELEASE_STATE="$fixture/links" previous_dir="$fixture/old release"
 mkdir "$VERTEX_RELEASE_STATE" "$previous_dir"
@@ -23,8 +23,16 @@ docker() {
       esac ;;
     exec)
       if [[ $2 == -i ]]; then
-        if grep -q 'pg_notify' ; then
+        local sql
+        sql=$(cat)
+        if [[ $sql == *pg_notify* ]]; then
           echo reconnect >>"$calls"
+        elif [[ $sql == 'SELECT now();' ]]; then
+          echo '2026-01-01 00:00:00+00'
+        elif [[ $sql == *applied_at* ]]; then
+          echo 914_candidate
+        elif [[ $sql == *schema_migrations* ]]; then
+          cat "$schema"
         else
           echo '{12345678-1234-1234-1234-123456789abc}'
         fi
@@ -37,6 +45,10 @@ docker() {
       fi
       if [[ "$*" == *" up "* && "$*" == *" multica-green "* && "$*" == *" backend"* ]]; then
         [[ ${VERTEX_SLOT_PROXIES:-} == "192.0.2.1/32,192.0.2.5/32" ]] || return 1
+      fi
+      # The backend entrypoint migrates before compose reports the outcome.
+      if [[ "$*" == *" up "* && "$*" == *" backend"* && $migrate == yes ]]; then
+        echo '914 914_candidate' >"$schema"
       fi
       if [[ "$*" == *" up "* && "$failure" == up ]]; then return 1; fi
       if [[ "$*" == *" exec "* ]]; then echo '{"ok":true}'; fi
@@ -84,15 +96,21 @@ export -f docker curl nginx sleep
 run_case() {
   local from=$1 old_web=13000 old_api=13080 old=multica new=multica-green
   export failure="$2" next_web=13100 next_api=13180
-  export VERTEX_PERSONAL_QUERY=${3:-enabled}
+  export VERTEX_PERSONAL_QUERY=${3:-enabled} migrate=${4:-no}
   if [[ $from == green ]];then
     old_web=13100 old_api=13180 next_web=13000 next_api=13080 old=multica-green new=multica
   fi
   printf '    proxy_pass http://127.0.0.1:%s;\n' "$old_web" "$old_api" "$old_api" >"$site_file"
   cp "$site_file" "$route"
   : >"$calls"
+  echo '913 913_current' >"$schema"
   ln -sfnT "$previous_dir" "$VERTEX_RELEASE_STATE/current"
-  if bash scripts/vertex-harness-switch.sh backend frontend collab >"$fixture/out" 2>&1; then
+  local code=0
+  bash scripts/vertex-harness-switch.sh backend frontend collab >"$fixture/out" 2>&1 || code=$?
+  if [[ $migrate == yes ]]; then
+    grep -q '^914_candidate$' "$fixture/out"
+  elif grep -q 'migrat' "$fixture/out"; then exit 1; fi
+  if (( code == 0 )); then
     [[ -z $failure ]] || { echo "ignored $failure";exit 1; }
     [[ $(readlink "$VERTEX_RELEASE_STATE/current") == "$(pwd -P)" ]]
     [[ $(readlink "$VERTEX_RELEASE_STATE/previous") == "$previous_dir" ]]
@@ -109,6 +127,13 @@ run_case() {
     [[ $(grep -n 'readyz' "$calls"|head -1|cut -d: -f1) -lt $(grep -n '^nginx -s' "$calls"|head -1|cut -d: -f1) ]]
   else
     [[ -n $failure ]] || { cat "$fixture/out";exit 1; }
+    # A rollback over migrations the candidate applied is not a clean restore.
+    if [[ $migrate == yes ]]; then
+      [[ $code == 3 ]] || { cat "$fixture/out"; exit 1; }
+      grep -q 'running on a newer schema' "$fixture/out"
+    else
+      [[ $code != 3 ]]
+    fi
     [[ $(readlink "$VERTEX_RELEASE_STATE/current") == "$previous_dir" ]]
     grep -q ":$old_web;" "$route"
     if grep -q '^reconnect$' "$calls";then exit 1;fi
@@ -130,6 +155,7 @@ run_case() {
 for direction in blue green; do
   run_case "$direction" '' disabled
   for stage in '' up readiness collab query unconfigured proxy webproxy syntax public;do run_case "$direction" "$stage";done
+  for stage in '' readiness query public;do run_case "$direction" "$stage" enabled yes;done
 done
 mkdir "$fixture/occupied"
 touch "$fixture/occupied/current"

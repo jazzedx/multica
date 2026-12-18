@@ -63,11 +63,40 @@ live=false
 modified=false
 stored=false
 links=
+schema_before=
+station_query() {
+  docker exec -i multica-postgres-1 sh -c 'exec psql -XqAt -v ON_ERROR_STOP=1 -v "sessions=$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh "${1:-}"
+}
+# The candidate's entrypoint migrates the shared database before any check
+# runs, and a rollback only restores the proxy and the old containers.
+schema_state() {
+  station_query <<<"SELECT count(*) || ' ' || COALESCE(max(version), '') FROM schema_migrations;"
+}
+applied_since() {
+  station_query "$schema_since" <<<"SELECT version FROM schema_migrations WHERE applied_at >= :'sessions'::timestamptz ORDER BY version;"
+}
 recover() {
   local code=$?
   trap - EXIT
   if ! "$live"; then
     echo "Release failed. Restoring $old." >&2
+    local schema_after= schema_changed=false
+    if [[ -n $schema_before ]]; then
+      schema_after=$(schema_state 2>/dev/null) || schema_after=
+      [[ $schema_after == "$schema_before" ]] || schema_changed=true
+    fi
+    if "$schema_changed"; then
+      # The old slot now serves a schema it was never released against.
+      # Report it as a distinct failure rather than a clean restore.
+      echo "WARNING: $new migrated the shared database and the migrations stay applied." >&2
+      if [[ -n $schema_after ]]; then
+        echo "Schema was '$schema_before', now '$schema_after'. Applied:" >&2
+        applied_since >&2 2>/dev/null || true
+      else
+        echo "Could not read schema_migrations after the failure; check it before trusting $old." >&2
+      fi
+      echo "$old is running on a newer schema than it shipped with." >&2
+    fi
     # Keep both backends up if even restoring the proxy fails.
     if "$modified"; then
       mv "$tmp/previous" "$site"
@@ -86,6 +115,7 @@ recover() {
       docker start "$old-collab-1"
     fi
     compose stop -t 30 "${services[@]}" || true
+    if "$schema_changed"; then code=3; fi
   fi
   if [[ -n $links ]]; then rm -r -- "$links"; fi
   rm -r -- "$tmp"
@@ -97,6 +127,8 @@ links=$(mktemp -d "$state/.switch.XXXXXXXX")
 ln -s "$old_dir" "$links/previous"
 ln -s "$(pwd -P)" "$links/current"
 
+schema_since=$(station_query <<<'SELECT now();')
+schema_before=$(schema_state)
 echo "==> Starting $new and checking readiness"
 start_slot() {
   compose up -d --no-build --no-deps --pull never --force-recreate --wait --wait-timeout 90 "$@"
@@ -117,6 +149,10 @@ fi
 api=http://127.0.0.1:$BACKEND_PORT
 web=http://127.0.0.1:$FRONTEND_PORT
 probe --retry 15 --retry-delay 1 --retry-all-errors "$api/readyz"
+if [[ $(schema_state) != "$schema_before" ]]; then
+  echo "==> $new applied migrations to the shared database:"
+  applied_since
+fi
 candidate=$(probe "$api/health")
 [[ $candidate == *'"status":"ok"'* && $candidate == *"\"commit\":\"$COMMIT\""* && $candidate != "$previous" ]]
 [[ $(probe --retry 10 --retry-delay 1 --retry-all-errors "$web/health") == "$candidate" ]]
@@ -146,9 +182,6 @@ for endpoint in "$api" "$web"; do
 done
 # Capture only the sessions attached before the cutover. A release must
 # not revoke registrations or disconnect a station that already moved.
-station_query() {
-  docker exec -i multica-postgres-1 sh -c 'exec psql -XqAt -v ON_ERROR_STOP=1 -v "sessions=$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB"' sh "${1:-}"
-}
 old_sessions=$(station_query <<'SQL'
 SELECT COALESCE(array_agg(session_id), '{}'::uuid[])
 FROM workspace_relay
