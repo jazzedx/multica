@@ -597,3 +597,25 @@ func postFeedbackTransition(t *testing.T, wsID, actorID, ref string, body map[st
 	)
 	return testutil.Call(t, testHandler.TransitionExperienceFeedback, req)
 }
+
+// The similar-title hint ranks a bounded candidate set: the most recently
+// updated feedback, however large the hub grows.
+func TestListFeedbackTitlesIsBounded(t *testing.T) {
+	hubID := setupExperienceFeedbackHub(t)
+	if _, err := testPool.Exec(context.Background(), `
+		INSERT INTO experience_feedback
+			(workspace_id, type_key, number, title, scene_key, reporter_user_id, updated_at)
+		SELECT $1, 'problem', n, 'Bulk title ' || n, 'feedback.hub', $2, now() - make_interval(secs => 2000 - n)
+		FROM generate_series(1, 1001) n`, hubID, testUserID); err != nil {
+		t.Fatalf("seed feedback: %v", err)
+	}
+	rows, err := testHandler.Queries.ListFeedbackTitles(context.Background(), db.ListFeedbackTitlesParams{
+		WorkspaceID: parseUUID(hubID),
+	})
+	if err != nil {
+		t.Fatalf("list titles: %v", err)
+	}
+	if len(rows) != 1000 || rows[0].Number != 1001 {
+		t.Fatalf("titles = %d rows, first #%d; want 1000 rows starting with the most recent #1001", len(rows), rows[0].Number)
+	}
+}

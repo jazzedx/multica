@@ -1037,6 +1037,7 @@ WHERE workspace_id = $1
     OR reporter_user_id = $3
   )
 ORDER BY updated_at DESC, id
+LIMIT 1000
 `
 
 type ListFeedbackTitlesParams struct {
@@ -1053,6 +1054,9 @@ type ListFeedbackTitlesRow struct {
 	Status   string `json:"status"`
 }
 
+// Candidates for the similar-title hint, ranked in Go. Bounded to the most
+// recently updated feedback so a request costs the same however large the
+// hub grows.
 func (q *Queries) ListFeedbackTitles(ctx context.Context, arg ListFeedbackTitlesParams) ([]ListFeedbackTitlesRow, error) {
 	rows, err := q.db.Query(ctx, listFeedbackTitles, arg.WorkspaceID, arg.VisibleWorkspaceID, arg.VisibleUserID)
 	if err != nil {

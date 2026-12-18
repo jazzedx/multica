@@ -332,6 +332,9 @@ DELETE FROM experience_feedback_idempotency
 WHERE feedback_id = $1;
 
 -- name: ListFeedbackTitles :many
+-- Candidates for the similar-title hint, ranked in Go. Bounded to the most
+-- recently updated feedback so a request costs the same however large the
+-- hub grows.
 SELECT type_key, number, title, scene_key, status
 FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
@@ -340,7 +343,8 @@ WHERE workspace_id = sqlc.arg(workspace_id)
     OR source_workspace_id = sqlc.narg(visible_workspace_id)
     OR reporter_user_id = sqlc.narg(visible_user_id)
   )
-ORDER BY updated_at DESC, id;
+ORDER BY updated_at DESC, id
+LIMIT 1000;
 
 -- name: ListFeedbackLinkedIssues :many
 SELECT id, number, status, project_id
