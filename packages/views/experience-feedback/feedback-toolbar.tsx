@@ -15,13 +15,17 @@ import { isEditableShortcutTarget } from "@multica/core/shortcuts";
 
 export type FeedbackView = ExperienceFeedbackViewFilter | "pending_admin";
 
-const VIEW_OPTIONS: { value: FeedbackView; label: string }[] = [
-  { value: "all", label: "全部" },
-  { value: "mine_submitted", label: "我提交的" },
-  { value: "pending_admin", label: "待受理" },
-  { value: "pending", label: "待我处理" },
-  { value: "needs_verify", label: "待我验证" },
-  { value: "closed", label: "已闭环" },
+// Two kinds of view, kept apart by a separator: the first group is scoped to
+// the viewer (全部 / 我提交的 / 待我处理 = 当前处理人是我 / 待我验证), the last
+// is the admins' intake queue — every feedback still awaiting acceptance,
+// whoever handles it.
+const VIEW_OPTIONS: { value: FeedbackView; label: string; group: string }[] = [
+  { value: "all", label: "全部", group: "mine" },
+  { value: "mine_submitted", label: "我提交的", group: "mine" },
+  { value: "pending", label: "待我处理", group: "mine" },
+  { value: "needs_verify", label: "待我验证", group: "mine" },
+  { value: "closed", label: "已闭环", group: "mine" },
+  { value: "pending_admin", label: "待受理", group: "queue" },
 ];
 
 const TYPE_OPTIONS = [

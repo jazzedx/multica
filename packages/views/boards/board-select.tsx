@@ -1,9 +1,11 @@
 "use client";
 
+import { Fragment } from "react";
 import {
   Select,
   SelectContent,
   SelectItem,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@multica/ui/components/ui/select";
@@ -16,7 +18,16 @@ import { cn } from "@multica/ui/lib/utils";
  */
 const UNSET = "__unset__";
 
-export type BoardSelectOption = { value: string; label: string };
+export type BoardSelectOption = {
+  value: string;
+  label: string;
+  /**
+   * Options that share a group render together; a separator is drawn
+   * wherever the group changes, so a toolbar can keep filters of different
+   * kinds apart without a heading.
+   */
+  group?: string;
+};
 
 /**
  * A board toolbar dropdown in the task board's workflow-picker shape: one line
@@ -75,10 +86,13 @@ export function BoardSelect({
         </SelectValue>
       </SelectTrigger>
       <SelectContent align="start" alignItemWithTrigger={false} side="bottom">
-        {items.map((item) => (
-          <SelectItem key={item.value} value={item.value}>
-            <span className="truncate">{item.label}</span>
-          </SelectItem>
+        {options.map((option, index) => (
+          <Fragment key={option.value === "" ? UNSET : option.value}>
+            {index > 0 && option.group !== options[index - 1].group ? <SelectSeparator /> : null}
+            <SelectItem value={option.value === "" ? UNSET : option.value}>
+              <span className="truncate">{option.label}</span>
+            </SelectItem>
+          </Fragment>
         ))}
       </SelectContent>
     </Select>
