@@ -65,9 +65,10 @@ describe("FeedbackWorkflowDiagram", () => {
     expect(onTransitionStatus).toHaveBeenCalledWith({ to_status: "accepted", action: "accept" });
   });
 
-  it("explains when the viewer has nothing to move", () => {
+  it("renders no footer copy under the diagram when the viewer has nothing to move", () => {
     render(<FeedbackWorkflowDiagram row={buildRow({ transitions: [] })} />);
-    expect(screen.getByText(/你当前没有可流转的状态/)).toBeInTheDocument();
+    expect(screen.queryByText(/你当前没有可流转的状态/)).toBeNull();
+    expect(screen.queryByText(/点击可流转的状态节点/)).toBeNull();
     expect(screen.queryByRole("button", { name: /流转到/ })).toBeNull();
   });
 
@@ -101,12 +102,12 @@ describe("FeedbackWorkflowDiagram", () => {
     expect(onTransitionStatus).toHaveBeenCalledWith({ to_status: "pending", action: "rollback" });
   });
 
-  it("says a closed feedback is finished", () => {
+  it("renders no footer copy under the diagram for a closed feedback", () => {
     render(
       <FeedbackWorkflowDiagram
         row={buildRow({ status: "closed", transitions: [] })}
       />,
     );
-    expect(screen.getByText("该反馈已结束流转。")).toBeInTheDocument();
+    expect(screen.queryByText("该反馈已结束流转。")).toBeNull();
   });
 });
