@@ -493,10 +493,17 @@ describe("ResearchWorkbench three-column layout", () => {
     renderWorkbench();
     await waitForCatalog();
 
-    expect((document.querySelector('[data-stat="modules"]') as HTMLElement).textContent).toContain("0");
-    expect((document.querySelector('[data-stat="flows"]') as HTMLElement).textContent).toContain("0");
-    expect((document.querySelector('[data-stat="rules"]') as HTMLElement).textContent).toContain("1");
-    expect((document.querySelector('[data-stat="conflicts"]') as HTMLElement).textContent).toContain("1");
+    expect(document.querySelector("[data-stat]")).toBeNull();
+    const nav = screen.getByRole("navigation", { name: RESEARCH_COPY.zonesLabel });
+    expect((nav.querySelector('[data-domain="rule"]') as HTMLElement).textContent).toContain(RESEARCH_COPY.navEntryCount(1));
+    expect((nav.querySelector('[data-domain="flow"]') as HTMLElement).textContent).toContain(RESEARCH_COPY.navEntryCount(0));
+    expect((nav.querySelector('[data-domain="conflict"]') as HTMLElement).textContent).toContain("1");
+    expect((nav.querySelector('[data-domain="output"]') as HTMLElement).textContent).toContain("1");
+
+    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
+    expect(within(center).getByRole("button", { name: RESEARCH_COPY.exportSheet })).toBeTruthy();
+    expect(within(center).getByRole("button", { name: RESEARCH_COPY.lockAndPush })).toBeTruthy();
+    expect(within(center).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();
 
     expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
     for (const key of ["all", "mod", "flow", "rule", "const", "conflict", "output"]) {
@@ -1194,7 +1201,11 @@ describe("ResearchWorkbench review fixes", () => {
     mocks.catalog = empty;
     renderWorkbench();
     await waitForCatalog();
-    await waitFor(() => expect(document.querySelector('[data-stat="rules"]')?.textContent).toContain("0"));
+    await waitFor(() =>
+      expect((document.querySelector('[data-domain="rule"]') as HTMLElement).textContent).toContain(
+        RESEARCH_COPY.navEntryCount(0),
+      ),
+    );
 
     expect(screen.getAllByText(RESEARCH_COPY.emptyDropTitle).length).toBeGreaterThan(0);
     expect(
@@ -1215,8 +1226,69 @@ describe("ResearchWorkbench review fixes", () => {
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.emptyDropCta }));
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
     expect(
-      screen.getByRole("button", { name: RESEARCH_COPY.deliverOpen }).getAttribute("aria-expanded"),
+      (document.querySelector("[data-deliver-open]") as HTMLElement).getAttribute("aria-expanded"),
     ).toBe("true");
+  });
+
+  it("renders cold-start entries with a static extraction preview and presets the delivery mode", async () => {
+    const empty = catalogFixture({ materials: [] });
+    empty.knowledge = empty.knowledge.map((category) => ({ ...category, entries: [] }));
+    mocks.catalog = empty;
+    renderWorkbench();
+    await waitForCatalog();
+
+    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
+    const uploadEntry = within(center).getByRole("button", { name: RESEARCH_COPY.coldStartUploadTitle });
+    const pasteEntry = within(center).getByRole("button", { name: RESEARCH_COPY.coldStartPasteTitle });
+    const importEntry = within(center).getByRole("button", { name: RESEARCH_COPY.coldStartImportTitle });
+    expect(uploadEntry).toBeTruthy();
+    expect(pasteEntry).toBeTruthy();
+    expect(importEntry).toBeTruthy();
+
+    const preview = center.querySelector("[data-coldstart-preview]") as HTMLElement;
+    expect(preview).toBeTruthy();
+    expect(preview.textContent).toContain("RULE / FLOW / MOD");
+    expect(preview.textContent).toContain(RESEARCH_COPY.coldStartPreviewDeliver);
+    expect(preview.textContent).toContain(RESEARCH_COPY.coldStartPreviewDraft);
+    expect(preview.textContent).toContain(RESEARCH_COPY.coldStartPreviewConfirm);
+
+    const requestCount = mocks.request.mock.calls.length;
+    fireEvent.click(uploadEntry);
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-attachment")));
+    expect((document.querySelector('[data-drop-mode="file"]') as HTMLElement).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }));
+
+    fireEvent.click(pasteEntry);
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
+    expect((document.querySelector('[data-drop-mode="text"]') as HTMLElement).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }));
+    fireEvent.click(importEntry);
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-attachment")));
+    expect((document.querySelector('[data-drop-mode="file"]') as HTMLElement).getAttribute("aria-pressed")).toBe("true");
+    expect(mocks.request.mock.calls.length).toBe(requestCount);
+  });
+
+  it("collapses assistant draft and gap sections to compact delivery guidance when no materials exist", async () => {
+    mocks.catalog = catalogFixture({ materials: [] });
+    renderWorkbench();
+    await waitForCatalog();
+
+    const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.evidenceTitle });
+    const draftRegion = within(panel).getByRole("region", { name: RESEARCH_COPY.assistantDraftSectionTitle });
+    expect(draftRegion.getAttribute("data-assistant-compact")).toBe("draft");
+    expect(draftRegion.textContent).toContain(RESEARCH_COPY.assistantDraftCompactHint);
+    expect(within(draftRegion).queryByRole("button", { name: RESEARCH_COPY.assistantDraftAction })).toBeNull();
+
+    const gapRegion = within(panel).getByRole("region", { name: RESEARCH_COPY.assistantGapSectionTitle });
+    expect(gapRegion.getAttribute("data-assistant-compact")).toBe("gap");
+    expect(gapRegion.textContent).toContain(RESEARCH_COPY.assistantGapCompactHint);
+    expect(within(gapRegion).queryByRole("button", { name: RESEARCH_COPY.assistantGapAction })).toBeNull();
+
+    fireEvent.click(within(draftRegion).getByRole("button", { name: RESEARCH_COPY.deliverOpen }));
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
+    expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
   });
 
   it("keeps the conflict nav, filter and per-domain counts in sync", async () => {
@@ -1899,9 +1971,11 @@ describe("ResearchWorkbench assistant gap questions", () => {
     await waitForCatalog();
     panel = openAssistant();
     gapArea = gapSection(panel);
+    expect(gapArea.getAttribute("data-assistant-compact")).toBe("gap");
+    expect(within(gapArea).queryByRole("button", { name: RESEARCH_COPY.assistantGapAction })).toBeNull();
     mocks.request.mockClear();
-    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.assistantGapAction }));
-    expect(await within(gapArea).findByText(RESEARCH_COPY.assistantGapNoMaterial)).toBeTruthy();
+    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.deliverOpen }));
+    expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
     expect(mocks.request.mock.calls.some(([path]) => path === "/api/workbench/assistant")).toBe(false);
     expect(mocks.knowledgeWrites).toHaveLength(0);
     cleanup();
