@@ -376,15 +376,24 @@ func (d *Daemon) ClaimTasksWSFirst(ctx context.Context, daemonID string, runtime
 	return result.Tasks, result.ForceRecheckedRuntimeIDs, err
 }
 
+func (d *Daemon) pollLegacyClaims(ctx context.Context, runtimeIDs []string, maxTasks int) (claimTasksResult, error) {
+	generation, ok := d.authRetry.begin(time.Now())
+	if !ok {
+		return claimTasksResult{ForceRecheckedRuntimeIDs: ackNone()}, nil
+	}
+	tasks, err := d.client.claimTasksLegacy(ctx, runtimeIDs, maxTasks)
+	d.authRetry.finish(generation, err, time.Now())
+	// The legacy route cannot honour the hint, so report ABSENT (nil): the
+	// caller drops it instead of re-forcing a server that will never ack.
+	return claimTasksResult{Tasks: tasks}, err
+}
+
 func (d *Daemon) claimTasksWSFirst(ctx context.Context, daemonID string, runtimeIDs []string, maxTasks int, forceRecheckIDs ...string) (claimTasksResult, error) {
 	// Un-upgraded server without the batch route: a prior poll already learned
 	// this (via a 404), so go straight to the legacy per-runtime claim and skip
 	// the WS + batch attempts each cycle.
 	if d.batchClaimUnsupported.Load() {
-		tasks, err := d.client.claimTasksLegacy(ctx, runtimeIDs, maxTasks)
-		// The legacy route cannot honour the hint, so report ABSENT (nil): the
-		// caller drops it instead of re-forcing a server that will never ack.
-		return claimTasksResult{Tasks: tasks}, err
+		return d.pollLegacyClaims(ctx, runtimeIDs, maxTasks)
 	}
 	bypassWSOnce := false
 	if retryAfterNanos := d.wsClaimHTTPFallbackAfter.Load(); retryAfterNanos > 0 {
@@ -457,7 +466,13 @@ func (d *Daemon) claimTasksWSFirst(ctx context.Context, daemonID string, runtime
 		}
 		d.logger.Debug("ws claim failed; falling back to http", "error", err)
 	}
+	// Nothing sent while cooling down: keep all forced checks queued.
+	generation, ok := d.authRetry.begin(time.Now())
+	if !ok {
+		return claimTasksResult{ForceRecheckedRuntimeIDs: ackNone()}, nil
+	}
 	result, err := d.client.claimTasksWithBody(ctx, buildBody())
+	d.authRetry.finish(generation, err, time.Now())
 	if err == nil {
 		if sentRecovery {
 			d.finishClaimRecovery()
@@ -473,11 +488,7 @@ func (d *Daemon) claimTasksWSFirst(ctx context.Context, daemonID string, runtime
 	if isBatchClaimUnsupported(err) {
 		d.batchClaimUnsupported.Store(true)
 		d.logger.Info("batch claim route unsupported by server; using legacy per-runtime claim")
-		tasks, legacyErr := d.client.claimTasksLegacy(ctx, runtimeIDs, maxTasks)
-		// An old server without the batch route can never acknowledge the hint,
-		// so report ABSENT (nil) and let the caller drop it (pre-#7452 behaviour)
-		// rather than re-force it forever.
-		return claimTasksResult{Tasks: tasks}, legacyErr
+		return d.pollLegacyClaims(ctx, runtimeIDs, maxTasks)
 	}
 	if ctx.Err() == nil {
 		// A timeout or dropped connection can follow the server's commit.

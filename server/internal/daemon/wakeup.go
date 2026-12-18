@@ -52,6 +52,14 @@ func (d *Daemon) taskWakeupLoop(ctx context.Context, taskWakeups chan<- taskWake
 
 	for {
 		runtimeIDs := d.allRuntimeIDs()
+		// HTTP probes own recovery after a rejection. Leave a live socket
+		// alone, but don't spin up parallel reconnects with the same token.
+		if len(runtimeIDs) > 0 && d.authRetry.pending() {
+			if err := sleepWithContextOrRuntimeChange(ctx, 5*time.Second, runtimeSetCh); err != nil {
+				return
+			}
+			continue
+		}
 		connectedFor, err := d.runTaskWakeupConnection(ctx, runtimeIDs, taskWakeups, runtimeSetCh)
 		if ctx.Err() != nil {
 			return

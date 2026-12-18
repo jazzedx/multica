@@ -30,10 +30,33 @@ type requestError struct {
 	Path       string
 	StatusCode int
 	Body       string
+	RetryAfter string
+}
+
+func newRequestError(method, path string, resp *http.Response) *requestError {
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	return &requestError{
+		Method: method, Path: path, StatusCode: resp.StatusCode,
+		Body: strings.TrimSpace(string(data)), RetryAfter: resp.Header.Get("Retry-After"),
+	}
 }
 
 func (e *requestError) Error() string {
+	if e.serverURLRejected() {
+		return fmt.Sprintf("%s %s returned %d: use the server's HTTPS URL directly (check --server-url and MULTICA_SERVER_URL), then run 'multica login' and restart the daemon", e.Method, e.Path, e.StatusCode)
+	}
+	if e.StatusCode == http.StatusUnauthorized {
+		return fmt.Sprintf("%s %s returned 401: check the server URL, run 'multica login' for this profile and restart the daemon", e.Method, e.Path)
+	}
 	return fmt.Sprintf("%s %s returned %d: %s", e.Method, e.Path, e.StatusCode, e.Body)
+}
+
+func (e *requestError) serverURLRejected() bool {
+	switch e.StatusCode {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect, http.StatusUpgradeRequired:
+		return true
+	}
+	return false
 }
 
 var errInvalidResponseBody = errors.New("invalid response body")
@@ -131,11 +154,22 @@ type Client struct {
 func NewClient(baseURL string) *Client {
 	return &Client{
 		baseURL:      baseURL,
-		client:       &http.Client{Timeout: 30 * time.Second, Transport: newAPITransport()},
-		bundleClient: &http.Client{Transport: newAPITransport()},
+		client:       &http.Client{Timeout: 30 * time.Second, Transport: newAPITransport(), CheckRedirect: checkDaemonRedirect},
+		bundleClient: &http.Client{Transport: newAPITransport(), CheckRedirect: checkDaemonRedirect},
 		platform:     "daemon",
 		os:           normalizeGOOS(runtime.GOOS),
 	}
+}
+
+// Never replay a daemon request on a different origin. Following a redirect
+// can either disclose the request or turn the stripped credentials into a
+// misleading 401. Keep same-origin redirects and the standard ten-hop limit.
+func checkDaemonRedirect(req *http.Request, via []*http.Request) error {
+	origin := via[0].URL
+	if len(via) >= 10 || req.URL.Scheme != origin.Scheme || !strings.EqualFold(req.URL.Host, origin.Host) || req.URL.User != nil {
+		return http.ErrUseLastResponse
+	}
+	return nil
 }
 
 // newAPITransport clones the default transport and adds any extra trust roots
@@ -1048,9 +1082,8 @@ func (c *Client) ListWorkspaces(ctx context.Context) ([]WorkspaceInfo, error) {
 		}
 		return append([]WorkspaceInfo(nil), c.workspaceCache...), nil
 	}
-	if resp.StatusCode >= 400 {
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, &requestError{Method: http.MethodGet, Path: path, StatusCode: resp.StatusCode, Body: strings.TrimSpace(string(data))}
+	if resp.StatusCode >= http.StatusMultipleChoices {
+		return nil, newRequestError(http.MethodGet, path, resp)
 	}
 
 	var workspaces []WorkspaceInfo
@@ -1692,8 +1725,7 @@ func (c *Client) postJSONViaObserved(ctx context.Context, httpClient *http.Clien
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return &requestError{Method: http.MethodPost, Path: path, StatusCode: resp.StatusCode, Body: strings.TrimSpace(string(data))}
+		return newRequestError(http.MethodPost, path, resp)
 	}
 	stats.observeResponseStarted()
 	respReader := stats.wrap(resp.Body)
@@ -1730,9 +1762,8 @@ func (c *Client) getJSONWithToken(ctx context.Context, path, token string, respB
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 400 {
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return &requestError{Method: http.MethodGet, Path: path, StatusCode: resp.StatusCode, Body: strings.TrimSpace(string(data))}
+	if resp.StatusCode >= http.StatusMultipleChoices {
+		return newRequestError(http.MethodGet, path, resp)
 	}
 	if respBody == nil {
 		io.Copy(io.Discard, resp.Body)
@@ -1764,9 +1795,8 @@ func (c *Client) postJSONWithToken(ctx context.Context, path, token string, reqB
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode >= 400 {
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return &requestError{Method: http.MethodPost, Path: path, StatusCode: resp.StatusCode, Body: strings.TrimSpace(string(data))}
+	if resp.StatusCode >= http.StatusMultipleChoices {
+		return newRequestError(http.MethodPost, path, resp)
 	}
 	if respBody == nil {
 		io.Copy(io.Discard, resp.Body)
