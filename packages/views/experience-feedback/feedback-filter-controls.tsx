@@ -180,6 +180,7 @@ export function FeedbackAdvancedFilterPopover({
   statusOptions,
   typeOptions,
   activeFilterCount = 0,
+  sourceOptions = [],
   onApply,
   onReset,
 }: {
@@ -189,6 +190,8 @@ export function FeedbackAdvancedFilterPopover({
   statusOptions: readonly FeedbackFilterOption[];
   typeOptions: readonly FeedbackFilterOption[];
   activeFilterCount?: number;
+  /** Submitting workspaces; empty for viewers who cannot filter by source. */
+  sourceOptions?: readonly FeedbackFilterOption[];
   onApply: (next: ExperienceFeedbackFilter) => void;
   onReset: () => void;
 }) {
@@ -286,6 +289,18 @@ export function FeedbackAdvancedFilterPopover({
               onToggle={(value) => update("types", toggleFilterValue(draft.types, value))}
             />
           </section>
+          {sourceOptions.length > 0 ? (
+            <section className="col-span-2 flex flex-col gap-1.5">
+              <span className="text-label font-semibold text-muted-foreground">来源</span>
+              <OptionList
+                options={sourceOptions}
+                selected={draft.sourceWorkspaceId ? [draft.sourceWorkspaceId] : []}
+                onToggle={(value) =>
+                  update("sourceWorkspaceId", draft.sourceWorkspaceId === value ? "" : value)
+                }
+              />
+            </section>
+          ) : null}
           <section className="col-span-2 flex flex-col gap-1.5">
             <span className="text-label font-semibold text-muted-foreground">
               {t(($) => $.filters.date_field_created)}
@@ -327,6 +342,7 @@ export function FeedbackAdvancedFilterPopover({
                   types: [],
                   createdFrom: "",
                   createdTo: "",
+                  sourceWorkspaceId: "",
                 }));
                 onReset();
               }}
@@ -353,11 +369,13 @@ export function FeedbackAdvancedFilterPopover({
 export function FeedbackFilterChips({
   filter,
   memberName,
+  sourceOptions = [],
   onChange,
   onClearAll,
 }: {
   filter: ExperienceFeedbackFilter;
   memberName: (id: string) => string;
+  sourceOptions?: readonly FeedbackFilterOption[];
   onChange: (next: ExperienceFeedbackFilter) => void;
   onClearAll: () => void;
 }) {
@@ -396,6 +414,14 @@ export function FeedbackFilterChips({
       key: "types",
       label: `类型：${filter.types.length} 项`,
       onRemove: () => onChange({ ...filter, types: [] }),
+    });
+  }
+  if (filter.sourceWorkspaceId) {
+    const source = sourceOptions.find((option) => option.value === filter.sourceWorkspaceId);
+    chips.push({
+      key: "source",
+      label: `来源：${source?.label ?? filter.sourceWorkspaceId}`,
+      onRemove: () => onChange({ ...filter, sourceWorkspaceId: "" }),
     });
   }
   if (filter.createdFrom || filter.createdTo) {

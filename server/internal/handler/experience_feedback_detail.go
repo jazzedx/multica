@@ -132,20 +132,24 @@ func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	_, ok = h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
+	if _, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found"); !ok {
+		return
+	}
+	viewerUserID, ok := requireUserID(w, r)
 	if !ok {
 		return
 	}
-	_, ok = requireUserID(w, r)
-	if !ok {
-		return
-	}
+	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerUserID)
 	ref := chi.URLParam(r, "ref")
-	row, ok := h.loadExperienceFeedbackForMember(w, r, wsUUID, ref)
+	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
 	if !ok {
 		return
 	}
-	detail, ok := h.experienceFeedbackDetailResponse(w, r, row)
+	if !acc.canSee(row) {
+		writeError(w, http.StatusNotFound, "feedback not found")
+		return
+	}
+	detail, ok := h.experienceFeedbackDetailResponse(w, r, acc, row)
 	if !ok {
 		return
 	}
@@ -154,9 +158,9 @@ func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Req
 
 // experienceFeedbackDetailResponse builds the detail view: the list item plus
 // body, event timeline, who submitted it and its attachments.
-func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *http.Request, row db.ExperienceFeedback) (ExperienceFeedbackDetailResponse, bool) {
+func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *http.Request, acc experienceFeedbackAccess, row db.ExperienceFeedback) (ExperienceFeedbackDetailResponse, bool) {
 	wsUUID := row.WorkspaceID
-	item := h.experienceFeedbackItems(r, []db.ExperienceFeedback{row})[0]
+	item := h.experienceFeedbackItems(r, acc, []db.ExperienceFeedback{row})[0]
 
 	events, err := h.Queries.ListExperienceFeedbackEvents(r.Context(), db.ListExperienceFeedbackEventsParams{
 		WorkspaceID: wsUUID,
@@ -199,10 +203,7 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		submittedBy.Name = h.fillExperienceFeedbackActorName(r, submittedBy.Type, parseUUID(submittedBy.ID))
 		detail.SubmittedBy = submittedBy
 	}
-	attachments, err := h.Queries.ListFeedbackAttachments(r.Context(), db.ListFeedbackAttachmentsParams{
-		WorkspaceID: wsUUID,
-		FeedbackID:  row.ID,
-	})
+	attachments, err := h.Queries.ListFeedbackAttachments(r.Context(), row.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load feedback")
 		return ExperienceFeedbackDetailResponse{}, false
@@ -252,16 +253,22 @@ func (h *Handler) ListExperienceFeedbackComments(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
-	if _, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found"); !ok {
-		return
-	}
-	ref := chi.URLParam(r, "ref")
-	row, ok := h.loadExperienceFeedbackForMember(w, r, wsUUID, ref)
+	member, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
 	if !ok {
 		return
 	}
+	acc := h.experienceFeedbackAccessFor(r, wsUUID, uuidToString(member.UserID))
+	ref := chi.URLParam(r, "ref")
+	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
+	if !ok {
+		return
+	}
+	if !acc.canSee(row) {
+		writeError(w, http.StatusNotFound, "feedback not found")
+		return
+	}
 	rows, err := h.Queries.ListExperienceFeedbackComments(r.Context(), db.ListExperienceFeedbackCommentsParams{
-		WorkspaceID: wsUUID,
+		WorkspaceID: row.WorkspaceID,
 		FeedbackID:  row.ID,
 	})
 	if err != nil {
@@ -299,16 +306,22 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 	if _, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found"); !ok {
 		return
 	}
-	if _, ok := requireUserID(w, r); !ok {
+	viewerUserID, ok := requireUserID(w, r)
+	if !ok {
 		return
 	}
 	actor, ok := h.resolveFeedbackActor(w, r, workspaceID)
 	if !ok {
 		return
 	}
+	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerUserID)
 	ref := chi.URLParam(r, "ref")
-	row, ok := h.loadExperienceFeedbackForMember(w, r, wsUUID, ref)
+	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
 	if !ok {
+		return
+	}
+	if !acc.canSee(row) {
+		writeError(w, http.StatusNotFound, "feedback not found")
 		return
 	}
 	var req createExperienceFeedbackCommentRequest
@@ -322,7 +335,7 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 		return
 	}
 	created, err := h.Queries.CreateExperienceFeedbackComment(r.Context(), db.CreateExperienceFeedbackCommentParams{
-		WorkspaceID: wsUUID,
+		WorkspaceID: row.WorkspaceID,
 		FeedbackID:  row.ID,
 		ParentID:    pgtype.UUID{},
 		AuthorType:  actor.Type,
@@ -341,7 +354,7 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 		CreatedAt:  timestampToString(created.CreatedAt),
 	}
 	view.AuthorName = h.fillExperienceFeedbackActorName(r, actor.Type, parseUUID(actor.ID))
-	h.publishFeedbackChange(workspaceID)
+	h.publishExperienceFeedbackChange(workspaceID, row.WorkspaceID)
 	writeJSON(w, http.StatusCreated, view)
 }
 
@@ -358,7 +371,7 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	_, ok = requireUserID(w, r)
+	viewerUserID, ok := requireUserID(w, r)
 	if !ok {
 		return
 	}
@@ -366,11 +379,17 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
+	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerUserID)
 	ref := chi.URLParam(r, "ref")
-	row, ok := h.loadExperienceFeedbackForMember(w, r, wsUUID, ref)
+	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
 	if !ok {
 		return
 	}
+	if !acc.canSee(row) {
+		writeError(w, http.StatusNotFound, "feedback not found")
+		return
+	}
+	storageWS := row.WorkspaceID
 
 	var req ExperienceFeedbackTransitionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -388,7 +407,7 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	linkAction := req.Action == "link_issue" || req.Action == "add_issue" || req.Action == "remove_issue"
 	if linkAction {
 		if req.IssueID != "" {
-			issue, ok := h.loadIssueForUserInWorkspace(w, r, req.IssueID, workspaceID)
+			issue, ok := h.loadIssueForUserInWorkspace(w, r, req.IssueID, uuidToString(row.WorkspaceID))
 			if !ok {
 				return
 			}
@@ -410,12 +429,12 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	// Issue updates lock the issue before the linked feedback. Match this order
 	// so a concurrent deletion cannot commit between validation and linking.
 	if linkedIssueID.Valid {
-		if _, err := qtx.LockIssueForWrite(r.Context(), db.LockIssueForWriteParams{ID: linkedIssueID, WorkspaceID: wsUUID}); err != nil {
+		if _, err := qtx.LockIssueForWrite(r.Context(), db.LockIssueForWriteParams{ID: linkedIssueID, WorkspaceID: storageWS}); err != nil {
 			writeError(w, http.StatusConflict, "issue unavailable")
 			return
 		}
 	}
-	locked, err := qtx.LockFeedbackLinks(r.Context(), db.LockFeedbackLinksParams{WorkspaceID: wsUUID, ID: row.ID})
+	locked, err := qtx.LockFeedbackLinks(r.Context(), db.LockFeedbackLinksParams{WorkspaceID: storageWS, ID: row.ID})
 	if err != nil || (!linkAction && locked.Status != row.Status) {
 		writeError(w, http.StatusConflict, "feedback changed, refresh to try again")
 		return
@@ -448,13 +467,22 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusConflict, errMsg)
 		return
 	}
-
+	// Accepting, assigning, moving, linking and handing over belong to hub
+	// members. Everyone else may only decide the verification of their own
+	// feedback; any other action is refused.
+	if !acc.canManage() {
+		isVerify := req.Action == "verify_pass" || req.Action == "verify_reject"
+		if !isVerify || !acc.canVerify(row) {
+			writeError(w, http.StatusForbidden, "forbidden")
+			return
+		}
+	}
 	updated := row
 	switch req.Action {
 	case "accept":
 		if req.HandlerType == "" && req.HandlerID == "" {
 			u, err := qtx.UpdateExperienceFeedbackStatus(r.Context(), db.UpdateExperienceFeedbackStatusParams{
-				WorkspaceID: wsUUID,
+				WorkspaceID: storageWS,
 				ID:          row.ID,
 				Status:      "accepted",
 			})
@@ -478,7 +506,7 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 				return
 			}
 			u, err := qtx.UpdateExperienceFeedbackAccepted(r.Context(), db.UpdateExperienceFeedbackAcceptedParams{
-				WorkspaceID: wsUUID,
+				WorkspaceID: storageWS,
 				ID:          row.ID,
 				HandlerType: pgtype.Text{String: req.HandlerType, Valid: true},
 				HandlerID:   handlerID,
@@ -504,7 +532,7 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 			return
 		}
 		u, err := qtx.UpdateExperienceFeedbackHandler(r.Context(), db.UpdateExperienceFeedbackHandlerParams{
-			WorkspaceID: wsUUID,
+			WorkspaceID: storageWS,
 			ID:          row.ID,
 			HandlerType: pgtype.Text{String: req.HandlerType, Valid: true},
 			HandlerID:   handlerID,
@@ -524,7 +552,7 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		updated = u
 	case "decline":
 		u, err := qtx.UpdateExperienceFeedbackStatus(r.Context(), db.UpdateExperienceFeedbackStatusParams{
-			WorkspaceID: wsUUID,
+			WorkspaceID: storageWS,
 			ID:          row.ID,
 			Status:      "declined",
 		})
@@ -535,7 +563,7 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		updated = u
 	default:
 		u, err := qtx.UpdateExperienceFeedbackStatus(r.Context(), db.UpdateExperienceFeedbackStatusParams{
-			WorkspaceID: wsUUID,
+			WorkspaceID: storageWS,
 			ID:          row.ID,
 			Status:      toStatus,
 		})
@@ -564,7 +592,7 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	}
 	statusEvent := eventKind == "status_change" && fromStatus != updated.Status
 	if _, err := qtx.CreateExperienceFeedbackEvent(r.Context(), db.CreateExperienceFeedbackEventParams{
-		WorkspaceID: wsUUID,
+		WorkspaceID: storageWS,
 		FeedbackID:  row.ID,
 		Kind:        eventKind,
 		ActorType:   actor.Type,
@@ -582,8 +610,8 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	h.publishFeedbackChange(workspaceID)
-	item := h.experienceFeedbackItems(r, []db.ExperienceFeedback{updated})[0]
+	h.publishExperienceFeedbackChange(workspaceID, storageWS)
+	item := h.experienceFeedbackItems(r, acc, []db.ExperienceFeedback{updated})[0]
 	writeJSON(w, http.StatusOK, item)
 }
 
@@ -721,7 +749,7 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	_, ok = requireUserID(w, r)
+	viewerUserID, ok := requireUserID(w, r)
 	if !ok {
 		return
 	}
@@ -729,11 +757,21 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
+	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerUserID)
 	ref := chi.URLParam(r, "ref")
-	row, ok := h.loadExperienceFeedbackForMember(w, r, wsUUID, ref)
+	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
 	if !ok {
 		return
 	}
+	if !acc.canSee(row) {
+		writeError(w, http.StatusNotFound, "feedback not found")
+		return
+	}
+	if !acc.canEdit(row) {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	storageWS := row.WorkspaceID
 
 	var req updateExperienceFeedbackContentRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -758,7 +796,7 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	qtx := h.Queries.WithTx(tx)
 
 	updated, err := qtx.UpdateExperienceFeedbackContent(r.Context(), db.UpdateExperienceFeedbackContentParams{
-		WorkspaceID: wsUUID,
+		WorkspaceID: storageWS,
 		ID:          row.ID,
 		Title:       req.Title,
 		Body:        req.Body,
@@ -769,7 +807,7 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 		return
 	}
 	if _, err := qtx.CreateExperienceFeedbackEvent(r.Context(), db.CreateExperienceFeedbackEventParams{
-		WorkspaceID: wsUUID,
+		WorkspaceID: storageWS,
 		FeedbackID:  row.ID,
 		Kind:        "system",
 		ActorType:   actor.Type,
@@ -784,8 +822,8 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 		return
 	}
 
-	h.publishFeedbackChange(workspaceID)
-	item := h.experienceFeedbackItems(r, []db.ExperienceFeedback{updated})[0]
+	h.publishExperienceFeedbackChange(workspaceID, storageWS)
+	item := h.experienceFeedbackItems(r, acc, []db.ExperienceFeedback{updated})[0]
 	writeJSON(w, http.StatusOK, item)
 }
 
@@ -801,14 +839,25 @@ func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	if _, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found"); !ok {
-		return
-	}
-	ref := chi.URLParam(r, "ref")
-	row, ok := h.loadExperienceFeedbackForMember(w, r, wsUUID, ref)
+	member, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
 	if !ok {
 		return
 	}
+	acc := h.experienceFeedbackAccessFor(r, wsUUID, uuidToString(member.UserID))
+	ref := chi.URLParam(r, "ref")
+	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
+	if !ok {
+		return
+	}
+	if !acc.canSee(row) {
+		writeError(w, http.StatusNotFound, "feedback not found")
+		return
+	}
+	if !acc.canEdit(row) {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	storageWS := row.WorkspaceID
 
 	tx, err := h.TxStarter.Begin(r.Context())
 	if err != nil {
@@ -818,40 +867,34 @@ func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	defer tx.Rollback(r.Context())
 	qtx := h.Queries.WithTx(tx)
 
-	if _, err := qtx.LockFeedbackLinks(r.Context(), db.LockFeedbackLinksParams{WorkspaceID: wsUUID, ID: row.ID}); err != nil {
+	if _, err := qtx.LockFeedbackLinks(r.Context(), db.LockFeedbackLinksParams{WorkspaceID: storageWS, ID: row.ID}); err != nil {
 		writeError(w, http.StatusConflict, "feedback unavailable")
 		return
 	}
 	if err := qtx.DeleteExperienceFeedbackCommentsByFeedback(r.Context(), db.DeleteExperienceFeedbackCommentsByFeedbackParams{
-		WorkspaceID: wsUUID,
+		WorkspaceID: storageWS,
 		FeedbackID:  row.ID,
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
 		return
 	}
 	if err := qtx.DeleteExperienceFeedbackEventsByFeedback(r.Context(), db.DeleteExperienceFeedbackEventsByFeedbackParams{
-		WorkspaceID: wsUUID,
+		WorkspaceID: storageWS,
 		FeedbackID:  row.ID,
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
 		return
 	}
-	if err := qtx.DeleteFeedbackAttachments(r.Context(), db.DeleteFeedbackAttachmentsParams{
-		WorkspaceID: wsUUID,
-		FeedbackID:  row.ID,
-	}); err != nil {
+	if err := qtx.DeleteFeedbackAttachments(r.Context(), row.ID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
 		return
 	}
-	if err := qtx.DeleteExperienceFeedbackIdempotencyByFeedback(r.Context(), db.DeleteExperienceFeedbackIdempotencyByFeedbackParams{
-		WorkspaceID: wsUUID,
-		FeedbackID:  row.ID,
-	}); err != nil {
+	if err := qtx.DeleteExperienceFeedbackIdempotencyByFeedback(r.Context(), row.ID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
 		return
 	}
 	if err := qtx.DeleteExperienceFeedback(r.Context(), db.DeleteExperienceFeedbackParams{
-		WorkspaceID: wsUUID,
+		WorkspaceID: storageWS,
 		ID:          row.ID,
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
@@ -861,7 +904,7 @@ func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
 		return
 	}
-	h.publishFeedbackChange(workspaceID)
+	h.publishExperienceFeedbackChange(workspaceID, storageWS)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -881,18 +924,25 @@ func (h *Handler) AddExperienceFeedbackAttachment(w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	if _, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found"); !ok {
+	member, ok := h.requireWorkspaceMember(w, r, workspaceID, "workspace not found")
+	if !ok {
 		return
 	}
 	actor, ok := h.resolveFeedbackActor(w, r, workspaceID)
 	if !ok {
 		return
 	}
+	acc := h.experienceFeedbackAccessFor(r, wsUUID, uuidToString(member.UserID))
 	ref := chi.URLParam(r, "ref")
-	row, ok := h.loadExperienceFeedbackForMember(w, r, wsUUID, ref)
+	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
 	if !ok {
 		return
 	}
+	if !acc.canSee(row) {
+		writeError(w, http.StatusNotFound, "feedback not found")
+		return
+	}
+	storageWS := row.WorkspaceID
 	var req addExperienceFeedbackAttachmentRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -913,7 +963,7 @@ func (h *Handler) AddExperienceFeedbackAttachment(w http.ResponseWriter, r *http
 	bound, err := qtx.BindAttachmentToFeedback(r.Context(), db.BindAttachmentToFeedbackParams{
 		UploaderType: actor.Type, UploaderID: parseUUID(actor.ID),
 		ID:          attachmentID,
-		WorkspaceID: wsUUID,
+		WorkspaceID: storageWS,
 		FeedbackID:  row.ID,
 	})
 	if err != nil {
@@ -929,7 +979,7 @@ func (h *Handler) AddExperienceFeedbackAttachment(w http.ResponseWriter, r *http
 		"attachment_id": req.AttachmentID,
 	})
 	if _, err := qtx.CreateExperienceFeedbackEvent(r.Context(), db.CreateExperienceFeedbackEventParams{
-		WorkspaceID: wsUUID,
+		WorkspaceID: storageWS,
 		FeedbackID:  row.ID,
 		Kind:        "system",
 		ActorType:   actor.Type,
@@ -943,6 +993,6 @@ func (h *Handler) AddExperienceFeedbackAttachment(w http.ResponseWriter, r *http
 		writeError(w, http.StatusInternalServerError, "failed to attach file")
 		return
 	}
-	h.publishFeedbackChange(workspaceID)
+	h.publishExperienceFeedbackChange(workspaceID, storageWS)
 	writeJSON(w, http.StatusCreated, experienceFeedbackAttachmentView(bound))
 }

@@ -8,9 +8,9 @@ RETURNING counter;
 -- name: CreateExperienceFeedback :one
 INSERT INTO experience_feedback (
     workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id,
-    submitted_by_type, submitted_by_id
+    submitted_by_type, submitted_by_id, source_workspace_id
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9
+    $1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9, $10
 )
 RETURNING *;
 
@@ -54,6 +54,12 @@ FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
   AND (sqlc.narg(scene_key)::text IS NULL OR scene_key = sqlc.narg(scene_key))
+  AND (sqlc.narg(source_workspace_id)::uuid IS NULL OR source_workspace_id = sqlc.narg(source_workspace_id))
+  AND (
+    sqlc.narg(visible_workspace_id)::uuid IS NULL
+    OR source_workspace_id = sqlc.narg(visible_workspace_id)
+    OR reporter_user_id = sqlc.narg(visible_user_id)
+  )
   AND (
     cardinality(sqlc.narg(type_keys)::text[]) = 0
     OR type_key = ANY (sqlc.narg(type_keys)::text[])
@@ -113,6 +119,12 @@ FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
   AND (sqlc.narg(scene_key)::text IS NULL OR scene_key = sqlc.narg(scene_key))
+  AND (sqlc.narg(source_workspace_id)::uuid IS NULL OR source_workspace_id = sqlc.narg(source_workspace_id))
+  AND (
+    sqlc.narg(visible_workspace_id)::uuid IS NULL
+    OR source_workspace_id = sqlc.narg(visible_workspace_id)
+    OR reporter_user_id = sqlc.narg(visible_user_id)
+  )
   AND (
     cardinality(sqlc.narg(type_keys)::text[]) = 0
     OR type_key = ANY (sqlc.narg(type_keys)::text[])
@@ -162,6 +174,12 @@ FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
   AND (sqlc.narg(scene_key)::text IS NULL OR scene_key = sqlc.narg(scene_key))
+  AND (sqlc.narg(source_workspace_id)::uuid IS NULL OR source_workspace_id = sqlc.narg(source_workspace_id))
+  AND (
+    sqlc.narg(visible_workspace_id)::uuid IS NULL
+    OR source_workspace_id = sqlc.narg(visible_workspace_id)
+    OR reporter_user_id = sqlc.narg(visible_user_id)
+  )
   AND (
     cardinality(sqlc.narg(type_keys)::text[]) = 0
     OR type_key = ANY (sqlc.narg(type_keys)::text[])
@@ -192,6 +210,14 @@ WHERE workspace_id = sqlc.arg(workspace_id)
     OR (sqlc.arg(search_in)::text IN ('title', 'all') AND title ILIKE sqlc.narg(search_query))
     OR (sqlc.arg(search_in)::text IN ('body', 'all') AND body ILIKE sqlc.narg(search_query))
   );
+
+-- name: ListExperienceFeedbackSources :many
+SELECT f.source_workspace_id AS workspace_id, w.name, w.slug, count(*)::bigint AS count
+FROM experience_feedback f
+JOIN workspace w ON w.id = f.source_workspace_id
+WHERE f.workspace_id = $1
+GROUP BY f.source_workspace_id, w.name, w.slug
+ORDER BY count(*) DESC, w.name ASC;
 
 -- name: CountExperienceFeedbackByStatus :one
 SELECT count(*)::bigint
@@ -291,12 +317,17 @@ WHERE workspace_id = $1 AND idempotency_key = $2;
 
 -- name: DeleteExperienceFeedbackIdempotencyByFeedback :exec
 DELETE FROM experience_feedback_idempotency
-WHERE workspace_id = $1 AND feedback_id = $2;
+WHERE feedback_id = $1;
 
 -- name: ListFeedbackTitles :many
 SELECT type_key, number, title, scene_key, status
 FROM experience_feedback
-WHERE workspace_id = $1
+WHERE workspace_id = sqlc.arg(workspace_id)
+  AND (
+    sqlc.narg(visible_workspace_id)::uuid IS NULL
+    OR source_workspace_id = sqlc.narg(visible_workspace_id)
+    OR reporter_user_id = sqlc.narg(visible_user_id)
+  )
 ORDER BY updated_at DESC, id;
 
 -- name: ListFeedbackLinkedIssues :many

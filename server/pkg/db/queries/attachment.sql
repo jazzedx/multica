@@ -392,7 +392,7 @@ ORDER BY created_at ASC;
 
 -- name: ListFeedbackAttachments :many
 SELECT * FROM attachment
-WHERE workspace_id = $1 AND feedback_id = $2
+WHERE feedback_id = $1
 ORDER BY created_at ASC;
 
 -- name: BindAttachmentToFeedback :one
@@ -407,4 +407,4 @@ RETURNING *;
 
 -- name: DeleteFeedbackAttachments :exec
 DELETE FROM attachment
-WHERE workspace_id = $1 AND feedback_id = $2;
+WHERE feedback_id = $1;

@@ -53,6 +53,11 @@ export const ExperienceFeedbackListItemSchema = z.object({
     .catch(null),
   linked_issue: feedbackIssueSchema.nullable().catch(null),
   linked_issues: z.array(feedbackIssueSchema).optional().catch(undefined),
+  source_workspace: z
+    .object({ id: z.string(), name: z.string().catch(""), slug: z.string().catch("") })
+    .nullable()
+    .optional()
+    .catch(null),
   url: z.string().optional().catch(undefined),
   permissions: ExperienceFeedbackPermissionsSchema.catch(EXPERIENCE_FEEDBACK_EMPTY_PERMISSIONS),
   transitions: z.array(z.unknown()).catch([]),
@@ -72,12 +77,22 @@ export const ExperienceFeedbackListResponseSchema = z.object({
   page_size: z.number().catch(20),
 });
 
+export const ExperienceFeedbackSourceSchema = z.object({
+  workspace_id: z.string(),
+  name: z.string().catch(""),
+  slug: z.string().catch(""),
+  count: z.number().catch(0),
+});
+
+export type ExperienceFeedbackSource = z.infer<typeof ExperienceFeedbackSourceSchema>;
+
 export const ExperienceFeedbackSummarySchema = z.object({
   all: z.number().catch(0),
   accepted_bucket: z.number().catch(0),
   closed_bucket: z.number().catch(0),
   pending_for_admin: z.number().catch(0),
   needs_verify_for_reporter: z.number().catch(0),
+  sources: z.array(ExperienceFeedbackSourceSchema).catch([]),
 });
 
 export type ExperienceFeedbackSummary = z.infer<typeof ExperienceFeedbackSummarySchema>;

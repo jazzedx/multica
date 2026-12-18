@@ -57,6 +57,7 @@ export function experienceFeedbackListOptions(
     bucket?: string;
     statuses?: string;
     type_key?: string;
+    source_workspace_id?: string;
     type_keys?: string;
     submitter_ids?: string;
     assignee_ids?: string;
@@ -150,6 +151,7 @@ export function parseExperienceFeedbackSummary(raw: unknown): ExperienceFeedback
     closed_bucket: 0,
     pending_for_admin: 0,
     needs_verify_for_reporter: 0,
+    sources: [],
   }, { endpoint: "GET /api/workspaces/:id/experience-feedback/summary" });
 }
 
