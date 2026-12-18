@@ -7,6 +7,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useAppearanceStore } from "@multica/core/appearance";
 import type { Agent } from "@multica/core/types";
 import { I18nProvider } from "@multica/core/i18n/react";
+import { memberListOptions } from "@multica/core/workspace/queries";
 import enCommon from "../locales/en/common.json";
 import enChat from "../locales/en/chat.json";
 import {
@@ -192,6 +193,14 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: mockToastError },
 }));
 
+// The oversight entry reads the caller's role through useCurrentMember, which
+// takes the user id from the auth store.
+vi.mock("@multica/core/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/auth")>()),
+  useAuthStore: (select: (s: { user: { id: string } }) => unknown) =>
+    select({ user: { id: "user-1" } }),
+}));
+
 vi.mock("@multica/core/chat", () => ({
   useChatStore: Object.assign(
     (selector?: (s: { activeSessionId: string | null }) => unknown) =>
@@ -277,7 +286,13 @@ const agent: Agent = {
 
 const NO_ACCESS_MSG = "You don't have access to chat with this agent.";
 
-function renderPage(search: string, { strict = false } = {}) {
+function renderPage(
+  search: string,
+  {
+    strict = false,
+    members,
+  }: { strict?: boolean; members?: { user_id: string; role: string }[] } = {},
+) {
   const replace = vi.fn();
   let navigation: NavigationAdapter = {
     push: vi.fn(),
@@ -293,6 +308,10 @@ function renderPage(search: string, { strict = false } = {}) {
   // ChatPage reads the client-only quick-actions pending marker via useQuery,
   // so the page needs a QueryClient like it has in the real app shell.
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (members) {
+    qc.setQueryData(memberListOptions("ws-1").queryKey, members as never);
+    qc.setQueryDefaults(memberListOptions("ws-1").queryKey, { staleTime: Infinity });
+  }
   const makeUi = () => {
     const page = (
       <QueryClientProvider client={qc}>
@@ -691,5 +710,19 @@ describe("ChatPage archive and session transitions", () => {
     expect(mockArchiveSession).toHaveBeenCalledWith("session-1");
     expect(mockAdvanceSelectionAfterArchive).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "select-thread" })).toBeInTheDocument();
+  });
+});
+
+describe("ChatPage oversight entry", () => {
+  const HISTORY = "All chat history";
+
+  it("shows the chat history entry to a workspace admin", () => {
+    renderPage("", { members: [{ user_id: "user-1", role: "admin" }] });
+    expect(screen.getByRole("button", { name: HISTORY })).toBeInTheDocument();
+  });
+
+  it("hides the chat history entry from a plain member", () => {
+    renderPage("", { members: [{ user_id: "user-1", role: "member" }] });
+    expect(screen.queryByRole("button", { name: HISTORY })).not.toBeInTheDocument();
   });
 });
