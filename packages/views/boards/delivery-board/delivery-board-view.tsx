@@ -57,7 +57,14 @@ export function DeliveryBoardView({
   const workspace = useCurrentWorkspace();
   const workspaceName = workspace?.name ?? "";
   const { calendar, today, refresh: refreshDay } = useBoardDay();
-  const risksOptions = deliveryRisksOptions(wsId, today, calendar.timeZone);
+  // Memoed so its query key keeps its identity across renders: `handleRefresh`
+  // depends on that key, and the header-sync effect below depends on
+  // `handleRefresh`. A fresh key on every render would rebuild the refresh
+  // callback, push a new header state, re-render, and loop (React #185).
+  const risksOptions = useMemo(
+    () => deliveryRisksOptions(wsId, today, calendar.timeZone),
+    [wsId, today, calendar.timeZone],
+  );
   const risksQuery = useQuery(risksOptions);
   const [focus, setFocus] = useState<DeliveryFocus>("rows");
   const [filters, setFilters] = useState<DeliveryFilters>(EMPTY_DELIVERY_FILTERS);
