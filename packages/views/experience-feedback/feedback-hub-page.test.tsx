@@ -52,7 +52,7 @@ function renderHub(role: string, pending = 23, verify = 2) {
     const { pathname, searchParams } = new URL(url);
     if (pathname.endsWith("/summary")) return Response.json(summary);
     requests.push(searchParams);
-    const total = searchParams.get("statuses") === "pending" ? summary.pending_for_admin
+    const total = searchParams.get("view") === "pending_admin" ? summary.pending_for_admin
       : searchParams.get("view") === "needs_verify" ? summary.needs_verify_for_reporter : 40;
     return Response.json({ items: [], total });
   });
@@ -76,7 +76,7 @@ describe("Feedback hub action cards", () => {
 
     fireEvent.click(pending);
     await screen.findByText("Total 23");
-    expect(last()).toEqual({ statuses: "pending", page: "1", page_size: "20", sort: "created_at", order: "desc" });
+    expect(last()).toEqual({ view: "pending_admin", page: "1", page_size: "20", sort: "created_at", order: "desc" });
     expect(pending).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText("搜索标题")).toHaveValue("");
     expect(screen.getByLabelText("反馈类型")).toHaveTextContent("全部");
@@ -123,7 +123,7 @@ describe("Feedback hub action cards", () => {
     const { last } = renderHub("admin", 0, 0);
     await screen.findByText("Total 40");
     fireEvent.click(screen.getByRole("button", { name: "待受理 0" }));
-    await waitFor(() => expect(last().statuses).toBe("pending"));
+    await waitFor(() => expect(last().view).toBe("pending_admin"));
     fireEvent.click(screen.getByRole("button", { name: "待我验证 0" }));
     await waitFor(() => expect(last().view).toBe("needs_verify"));
   });

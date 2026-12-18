@@ -620,6 +620,19 @@ func TestExperienceFeedbackPendingAndClosedViews(t *testing.T) {
 		t.Fatalf("unrelated member 待我处理 should not include %s", created.DisplayID)
 	}
 
+	// 待受理 (pending_admin): every feedback still awaiting acceptance,
+	// whoever handles it — so the item assigned to the member still counts.
+	// Admins only; a plain member asking for the view is refused rather than
+	// silently handed the whole list.
+	if !listDisplayIDs(testUserID, "view=pending_admin")[created.DisplayID] {
+		t.Fatalf("admin 待受理 should include pending feedback regardless of handler %s", created.DisplayID)
+	}
+	forbiddenReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?view=pending_admin", nil), memberID),
+		"id", testWorkspaceID,
+	)
+	testutil.Call(t, testHandler.ListExperienceFeedback, forbiddenReq).Want(http.StatusForbidden)
+
 	// Assign it to the admin: now it is the admin's 待我处理 and no longer the
 	// member's.
 	assignAdminReq := withURLParams(

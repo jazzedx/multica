@@ -160,7 +160,10 @@ type ExperienceFeedbackSummaryResponse struct {
 	NeedsVerifyMine int64 `json:"needs_verify_for_reporter"`
 }
 
-func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin bool) (typeKey pgtype.Text, sceneKey pgtype.Text, statusIn []string, reporterID pgtype.UUID, handlerID pgtype.UUID) {
+// experienceFeedbackListFilters resolves the list's view into column filters.
+// ok is false when the caller asked for a view their role may not use, so the
+// handler can answer 403 instead of silently falling back to the whole list.
+func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin bool) (typeKey pgtype.Text, sceneKey pgtype.Text, statusIn []string, reporterID pgtype.UUID, handlerID pgtype.UUID, ok bool) {
 	q := r.URL.Query()
 	if tk := strings.TrimSpace(q.Get("type_key")); tk != "" {
 		typeKey = pgtype.Text{String: tk, Valid: true}
@@ -191,6 +194,14 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin b
 		if viewerUserID != "" {
 			reporterID = parseUUID(viewerUserID)
 		}
+	case "pending_admin":
+		// 「待受理」: every feedback still awaiting acceptance, whoever handles
+		// it. Admins only — the summary only counts it for them, and the web
+		// hides the option for everyone else.
+		if !admin {
+			return typeKey, sceneKey, statusIn, reporterID, handlerID, false
+		}
+		statusIn = []string{"pending"}
 	case "pending":
 		// 「待我处理」: feedback whose current handler (当前处理人) is the
 		// viewer — the same rule for admins and ordinary members alike.
@@ -215,7 +226,7 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin b
 			statusIn = []string{"closed", "declined"}
 		}
 	}
-	return typeKey, sceneKey, statusIn, reporterID, handlerID
+	return typeKey, sceneKey, statusIn, reporterID, handlerID, true
 }
 
 // experienceFeedbackSearchDirs reads the keyword search. `search_in` selects
@@ -411,7 +422,11 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	admin := isExperienceFeedbackAdmin(member.Role)
-	typeKey, sceneKey, statusIn, reporterID, handlerID := experienceFeedbackListFilters(r, viewerUserID, admin)
+	typeKey, sceneKey, statusIn, reporterID, handlerID, ok := experienceFeedbackListFilters(r, viewerUserID, admin)
+	if !ok {
+		writeError(w, http.StatusForbidden, "admin role required")
+		return
+	}
 	if statusIn == nil {
 		statusIn = []string{}
 	}

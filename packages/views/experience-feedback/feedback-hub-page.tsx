@@ -82,9 +82,9 @@ export function FeedbackHubPage() {
       page,
       page_size: pageSize,
       bucket: view === "all" && bucket !== "all" ? bucket : undefined,
-      // The API's pending view filters by handler, not workflow status.
-      statuses: view === "pending_admin" ? "pending" : undefined,
-      view: view !== "all" && view !== "pending_admin" ? view : undefined,
+      // Every view name is defined server-side (including pending_admin, the
+      // admins' intake queue); the page only picks one.
+      view: view !== "all" ? view : undefined,
       type_key: typeKey === "all" ? undefined : typeKey,
       q: titleQuery || undefined,
       sort: sortField,
