@@ -259,6 +259,9 @@ func parseFeedbackTime(raw string, endOfDay bool) pgtype.Timestamptz {
 	return pgtype.Timestamptz{}
 }
 
+// experienceFeedbackMaxPageSize is the largest list page the server returns.
+const experienceFeedbackMaxPageSize = 50
+
 func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin, allowSource bool) (experienceFeedbackFilter, bool) {
 	q := r.URL.Query()
 	f := experienceFeedbackFilter{}
@@ -624,8 +627,13 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	if page < 1 {
 		page = 1
 	}
-	if pageSize < 1 || pageSize > 50 {
+	if pageSize < 1 {
 		pageSize = 20
+	}
+	// Cap rather than reset an oversized page so a caller asking for more
+	// still gets the largest page, as the CLI help documents.
+	if pageSize > experienceFeedbackMaxPageSize {
+		pageSize = experienceFeedbackMaxPageSize
 	}
 	offset := (page - 1) * pageSize
 	searchQuery, searchIn := experienceFeedbackSearch(r)

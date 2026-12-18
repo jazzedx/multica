@@ -107,6 +107,21 @@ func TestExperienceFeedbackSearchHonoursFiltersAndPaging(t *testing.T) {
 	}
 }
 
+func TestExperienceFeedbackListCapsOversizedPage(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	req := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?page_size=100", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	var out struct {
+		PageSize int `json:"page_size"`
+	}
+	testutil.Call(t, testHandler.ListExperienceFeedback, req).Want(http.StatusOK).JSON(&out)
+	if out.PageSize != 50 {
+		t.Fatalf("page_size = %d, want the cap of 50", out.PageSize)
+	}
+}
+
 func TestExperienceFeedbackAgentCreateUsesTokenOriginator(t *testing.T) {
 	withExperienceFeedbackV1(t)
 	agentID := createHandlerTestAgent(t, "feedback-delegated-agent", nil)

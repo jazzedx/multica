@@ -573,10 +573,12 @@ func runFeedbackList(cmd *cobra.Command, _ []string) error {
 	if pageSize < 1 {
 		pageSize = 20
 	}
-	all, _ := cmd.Flags().GetBool("all")
-	if all && pageSize > 50 {
+	// The server caps page_size at 50; clamp here too so --all pages line up
+	// with what the server returns and the JSON output reports the real size.
+	if pageSize > 50 {
 		pageSize = 50
 	}
+	all, _ := cmd.Flags().GetBool("all")
 
 	basePath := feedbackBasePath(client)
 	items := make([]map[string]any, 0)
@@ -596,6 +598,9 @@ func runFeedbackList(cmd *cobra.Command, _ []string) error {
 		}
 		items = feedbackMapItems(resp, "items")
 		total = feedbackIntVal(resp, "total")
+		if size, ok := feedbackIntStrict(resp["page_size"]); ok && size > 0 {
+			pageSize = size
+		}
 	}
 
 	output, _ := cmd.Flags().GetString("output")

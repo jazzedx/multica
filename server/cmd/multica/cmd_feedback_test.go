@@ -642,3 +642,34 @@ func TestFeedbackWorkflowExtensibleJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestFeedbackListClampsPageSizeToServerCap(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("page_size"); got != "50" {
+			t.Errorf("page_size = %q, want 50", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"items": []any{feedbackTestItem("VERT-FEAT-1")}, "total": 1, "page": 1, "page_size": 50,
+		})
+	}))
+	defer srv.Close()
+	setCLITestServerEnv(t, srv.URL)
+
+	cmd := newFeedbackListTestCmd()
+	_ = cmd.Flags().Set("page-size", "100")
+	_ = cmd.Flags().Set("output", "json")
+	out, err := captureStdout(t, func() error { return runFeedbackList(cmd, nil) })
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	var got struct {
+		PageSize int `json:"page_size"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("decode output %q: %v", out, err)
+	}
+	if got.PageSize != 50 {
+		t.Fatalf("page_size = %d, want 50", got.PageSize)
+	}
+}
