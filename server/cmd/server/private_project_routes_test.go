@@ -74,9 +74,10 @@ type outsideProjectParam struct {
 // not probed.
 var routeParamsOutsideProjects = map[string]outsideProjectParam{
 	"workspaces/{id}":                {why: "the workspace itself", value: func(f *privateRouteFixture) string { return f.fx.WorkspaceID }},
+	"workspaces/{workspaceId}":       {why: "the workspace itself on build report routes", value: func(f *privateRouteFixture) string { return f.fx.WorkspaceID }},
 	"daemon-credentials/{id}":        {why: "the caller's own daemon credential"},
 	"daemon-credentials/{credId}":    {why: "a daemon credential of the workspace service account"},
-	"sources/{id}":                   {why: "a workspace knowledge base sync source"},
+	"build-deployments/{id}":         {why: "a workspace build report, scoped by workspace and deployment ID"},
 	"commits/{sha}":                  {why: "a commit in a workspace repository"},
 	"repository-activity/{repoId}":   {why: "a workspace repository key, independent of project ids"},
 	"members/{memberId}":             {why: "a workspace membership"},
