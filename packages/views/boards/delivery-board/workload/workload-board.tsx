@@ -65,7 +65,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
   const projects = useQuery({ ...projectListOptions(wsId), enabled: !!wsId });
   const project = projects.data?.find((p) => p.id === projectId);
   const scope = { wsId, viewerId, projectId, timeZone: calendar.timeZone };
-  const [range, setRange] = useState<RangeOption>(30);
+  const [range, setRange] = useState<RangeOption>(7);
   const days = range === "daily" ? 1 : range;
   const [sort, setSort] = useState<SortState>({ key: "issues_created", direction: "desc" });
   const workload = useQuery(dashboardWorkloadOptions(scope, days, today));
@@ -80,6 +80,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
         codeStatus: "none" as const,
         codeCoverage: { connected: 0, read: 0 },
         daily: [],
+        projectTrends: [],
       }, [workload.data, t]);
   const { rows, summary, codeStatus, codeCoverage } = snapshot;
   const details = useWorkloadDetails(snapshot);
@@ -269,7 +270,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
 
       {projectsSection}
 
-      <WorkloadTrendPanel rows={rows} />
+      <WorkloadTrendPanel total={snapshot.daily} projects={snapshot.projectTrends} />
 
       <WorkloadCosts details={details} onProject={setProjectId} />
 

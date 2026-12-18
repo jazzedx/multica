@@ -4,6 +4,7 @@ import type {
   DashboardWorkloadCodeStatus,
   DashboardWorkloadCost,
   DashboardWorkloadPerson,
+  DashboardWorkloadProjectTrend,
   DashboardWorkloadTotals,
   DashboardWorkloadTrendPoint,
 } from "@multica/core/types";
@@ -312,7 +313,7 @@ export const TREND_COLORS = [
 ] as const;
 
 export interface WorkloadTrendSeries {
-  /** The member's user id — the chart's data key. */
+  /** The series' data key: `__total__`, a project id, or `__no_project__`. */
   id: string;
   name: string;
   color: string;
@@ -320,65 +321,89 @@ export interface WorkloadTrendSeries {
 
 export interface WorkloadTrendChart {
   series: WorkloadTrendSeries[];
-  /** One row per day: `{ date, [userId]: remaining }`. */
+  /** One row per day: `{ date, [seriesId]: remaining }`. */
   data: Array<Record<string, number | string>>;
-  /** The last day's remaining count across the plotted members. */
+  /** The largest remaining count plotted. */
   peak: number;
-  /** Members with a backlog in the window, plotted or not. */
+  /** Projects with open work in the window, plotted or not. */
   candidates: number;
 }
 
+/** The total line's series key; project keys are their ids. */
+export const TREND_TOTAL_ID = "__total__";
+export const TREND_NO_PROJECT_ID = "__no_project__";
+
+function lastRemaining(trend: readonly DashboardWorkloadTrendPoint[]): number {
+  const last = trend[trend.length - 1];
+  return last ? last.remaining : 0;
+}
+
 /**
- * Builds the remaining-backlog chart.
+ * Builds the remaining-backlog chart from the workspace total and each
+ * project's series.
  *
- * The panel plots the members who finish the window with the most open work —
- * the ones whose line the reader came to see — and caps at the palette, because
- * a ninth hue would be a repeat. Colour follows the member for as long as the
- * plotted set stands: a day-to-day change in someone's backlog moves their line
- * up or down, never to another colour.
+ * The total line always leads; the projects that finish the window with the
+ * most open work follow, capped at the palette because a ninth hue would be a
+ * repeat. Colour follows the project for as long as the plotted set stands.
  */
 export function workloadTrendChart(
-  rows: readonly WorkloadRow[],
+  input: {
+    total: readonly DashboardWorkloadTrendPoint[];
+    projects: readonly DashboardWorkloadProjectTrend[];
+  },
+  labels: { total: string; noProject: string },
   limit = TREND_SERIES_LIMIT,
 ): WorkloadTrendChart {
-  const withTrend = rows.filter((row) => row.trend.length > 0);
-  const remainingAt = (row: WorkloadRow): number => {
-    const last = row.trend[row.trend.length - 1];
-    return last ? last.remaining : 0;
-  };
-  const candidates = withTrend.filter((row) => row.issues_created > 0 || remainingAt(row) > 0);
-  const plotted = [...candidates]
-    .sort((a, b) => {
-      const delta = remainingAt(b) - remainingAt(a);
-      if (delta !== 0) return delta;
-      return a.name.localeCompare(b.name);
+  const candidates = input.projects
+    .filter((project) => (project.remaining_trend ?? []).some((point) => point.remaining > 0))
+    .map((project) => {
+      const trend = project.remaining_trend ?? [];
+      return {
+        id: project.project_id ?? TREND_NO_PROJECT_ID,
+        name: project.name || labels.noProject,
+        trend,
+        last: lastRemaining(trend),
+      };
     })
-    .slice(0, Math.max(0, Math.min(limit, TREND_COLORS.length)));
+    .sort((a, b) => b.last - a.last || a.name.localeCompare(b.name));
+  const plotted = candidates.slice(0, Math.max(0, Math.min(limit, TREND_COLORS.length)));
+  const totalHasWork = input.total.some((point) => point.remaining > 0);
+
+  if (!totalHasWork && plotted.length === 0) {
+    return { series: [], data: [], peak: 0, candidates: candidates.length };
+  }
 
   const dates = new Map<string, true>();
-  for (const row of plotted) {
-    for (const point of row.trend) dates.set(point.date, true);
+  for (const point of input.total) dates.set(point.date, true);
+  for (const project of plotted) {
+    for (const point of project.trend) dates.set(point.date, true);
   }
   const ordered = [...dates.keys()].sort();
+  const totalByDate = new Map(input.total.map((point) => [point.date, point.remaining]));
   const data = ordered.map((date) => {
-    const entry: Record<string, number | string> = { date };
-    for (const row of plotted) {
-      const point = row.trend.find((candidate) => candidate.date === date);
-      entry[row.user_id] = point ? point.remaining : 0;
+    const entry: Record<string, number | string> = { date, [TREND_TOTAL_ID]: totalByDate.get(date) ?? 0 };
+    for (const project of plotted) {
+      const point = project.trend.find((candidate) => candidate.date === date);
+      entry[project.id] = point ? point.remaining : 0;
     }
     return entry;
   });
-
-  return {
-    series: plotted.map((row, index) => ({
-      id: row.user_id,
-      name: row.name,
+  const series: WorkloadTrendSeries[] = [
+    { id: TREND_TOTAL_ID, name: labels.total, color: "var(--viz-ink)" },
+    ...plotted.map((project, index) => ({
+      id: project.id,
+      name: project.name,
       color: TREND_COLORS[index % TREND_COLORS.length] ?? TREND_COLORS[0],
     })),
-    data,
-    peak: plotted.reduce((max, row) => Math.max(max, remainingAt(row)), 0),
-    candidates: candidates.length,
-  };
+  ];
+  let peak = 0;
+  for (const row of data) {
+    for (const item of series) {
+      const value = Number(row[item.id] ?? 0);
+      if (Number.isFinite(value) && value > peak) peak = value;
+    }
+  }
+  return { series, data, peak, candidates: candidates.length };
 }
 
 /** The largest value of a metric, for scaling meters and bar widths. */
@@ -454,6 +479,7 @@ export function workloadSnapshot(data: DashboardWorkload, personId: string, unkn
     summary: summarizeWorkload(rows, personId ? undefined : data.totals),
     projects: personId ? undefined : data.projects,
     daily: data.daily ?? [],
+    projectTrends: personId ? [] : (data.project_trends ?? []),
     // Why the code block is empty matters: an unconnected workspace has no
     // number to show, and saying so beats a silent zero.
     codeStatus: data.code_status ?? "none",

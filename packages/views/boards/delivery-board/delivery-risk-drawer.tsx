@@ -65,7 +65,7 @@ export function DeliveryRiskDrawer({
         )}
       >
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-4 pt-4">
-          <SheetHeader className="space-y-2 p-0 text-left">
+          <SheetHeader className="shrink-0 space-y-2 p-0 text-left">
             <SheetTitle className="pr-8">{t(($) => $.delivery.risk_drawer.title)}</SheetTitle>
             <p className="text-caption text-muted-foreground">
               {t(($) => $.delivery.risk_drawer.subtitle, { title, total: String(items.length) })}
@@ -90,7 +90,7 @@ export function DeliveryRiskDrawer({
               {t(($) => $.delivery.risk_section.empty)}
             </p>
           ) : (
-            <ul className="mt-4 overflow-hidden rounded-lg border bg-card">
+            <ul className="mt-4 shrink-0 overflow-hidden rounded-lg border bg-card">
               {items.map((item) => {
                 const owner =
                   item.assignee_type && item.assignee_id

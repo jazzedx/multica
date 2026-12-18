@@ -1516,6 +1516,14 @@ export interface DashboardWorkloadPerson extends DashboardWorkloadMeasures {
   priority_score_completed?: number;
 }
 
+/** One project's remaining open tasks per day across the window. */
+export interface DashboardWorkloadProjectTrend {
+  project_id: string | null;
+  name: string;
+  /** One point per window day, oldest first. */
+  remaining_trend?: DashboardWorkloadTrendPoint[];
+}
+
 /** Team totals include unattributed usage and count shared changes only once. */
 export interface DashboardWorkloadTotals extends DashboardWorkloadMeasures {
   members: number;
@@ -1547,6 +1555,8 @@ export interface DashboardWorkload {
   code_repos_read?: number;
   /** Workspace day-by-day series across the window, oldest first. */
   daily?: DashboardWorkloadDailyPoint[];
+  /** Remaining open tasks per project per day, matching daily's dates. */
+  project_trends?: DashboardWorkloadProjectTrend[];
 }
 
 export type RuntimeUpdateStatus =

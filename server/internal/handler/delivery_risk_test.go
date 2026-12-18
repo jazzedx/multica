@@ -1,6 +1,11 @@
 package handler
 
-import "testing"
+import (
+	"net/http"
+	"testing"
+
+	"github.com/multica-ai/multica/server/internal/testutil"
+)
 
 // TestWorkloadPriorityWeight pins the contribution-score weights the board
 // and the weekly report both display. Changing a weight is a visible product
@@ -19,5 +24,44 @@ func TestWorkloadPriorityWeight(t *testing.T) {
 		if got := workloadPriorityWeight(priority); got != want {
 			t.Errorf("workloadPriorityWeight(%q) = %d, want %d", priority, got, want)
 		}
+	}
+}
+
+// TestDeliveryRisksCountsEachTaskOnce guards the delivery board's risk count.
+// The query joins the issue's own workspace for its identifier; an unscoped
+// join multiplied every risk task by the number of workspaces in the database
+// and made the blocked count exceed the task count.
+func TestDeliveryRisksCountsEachTaskOnce(t *testing.T) {
+	otherWorkspace := dbfx.Workspace(t, "Other delivery workspace", "delivery-risk-other")
+	project := newDeliveryProject(t, "Delivery risk project", nil, "workspace")
+	blockedID := dbfx.Issue(t, "Blocked risk task", testutil.Cols{
+		"project_id": project,
+		"status":     "blocked",
+	})
+	otherID := dbfx.Issue(t, "Other workspace blocked task", testutil.Cols{
+		"workspace_id": otherWorkspace,
+		"status":       "blocked",
+	})
+
+	req := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/delivery-risks?today=2026-12-18", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	resp := testutil.Decode[struct {
+		Items []DeliveryRiskItem `json:"items"`
+		Total int                `json:"total"`
+	}](t, testHandler.ListDeliveryRisks, req, http.StatusOK)
+
+	count := 0
+	for _, item := range resp.Items {
+		if item.ID == blockedID {
+			count++
+		}
+		if item.ID == otherID {
+			t.Fatalf("risk list leaked a task from another workspace: %+v", item)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("blocked task appears %d times in the risk list, want 1", count)
 	}
 }

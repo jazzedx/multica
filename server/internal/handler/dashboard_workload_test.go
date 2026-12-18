@@ -384,3 +384,45 @@ func TestGetDashboardWorkloadRecentIssues(t *testing.T) {
 		t.Fatalf("roster has no row for the fixture member %s", testUserID)
 	}
 }
+
+// The trend chart reads the total remaining series plus one series per
+// project. ProjectTrends must carry full-length, zero-filled series so a
+// project with no open work on an early day reads as 0 rather than dropping
+// that day from the line.
+func TestDashboardWorkloadProjectRemainingTrend(t *testing.T) {
+	project := newDeliveryProject(t, "Trend project", nil, "workspace")
+	openID := dbfx.Issue(t, "Open trend task", testutil.Cols{
+		"project_id": project,
+		"status":     "todo",
+		"created_at": "2024-02-26T01:00:00Z",
+	})
+	resp := readWorkloadPeriod(t, testUserID, "")
+
+	var found bool
+	for _, trend := range resp.ProjectTrends {
+		if trend.ProjectID == nil || *trend.ProjectID != project {
+			continue
+		}
+		found = true
+		if trend.Name != "Trend project" {
+			t.Errorf("project trend name = %q, want Trend project", trend.Name)
+		}
+		if len(trend.RemainingTrend) != len(resp.Daily) {
+			t.Fatalf("project trend points = %d, want %d (daily dates)", len(trend.RemainingTrend), len(resp.Daily))
+		}
+		if trend.RemainingTrend[0].Date != resp.Daily[0].Date {
+			t.Errorf("first project trend date = %s, want %s", trend.RemainingTrend[0].Date, resp.Daily[0].Date)
+		}
+		lastDaily := resp.Daily[len(resp.Daily)-1].Date
+		if trend.RemainingTrend[len(trend.RemainingTrend)-1].Date != lastDaily {
+			t.Errorf("last project trend date = %s, want %s", trend.RemainingTrend[len(trend.RemainingTrend)-1].Date, lastDaily)
+		}
+		last := trend.RemainingTrend[len(trend.RemainingTrend)-1]
+		if last.Remaining < 1 {
+			t.Errorf("final project remaining = %d, want the open task %s", last.Remaining, openID)
+		}
+	}
+	if !found {
+		t.Fatalf("project %s missing from project_trends (%d entries)", project, len(resp.ProjectTrends))
+	}
+}

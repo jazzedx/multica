@@ -4,7 +4,8 @@ import { useState, type PointerEvent } from "react";
 import { Activity } from "@multica/ui/icons";
 import { useT } from "../../../i18n";
 import { PlotFrame, usePlotSize } from "../../../common/plot-frame";
-import { workloadTrendChart, type WorkloadRow, type WorkloadTrendChart } from "./workload-model";
+import { TREND_TOTAL_ID, workloadTrendChart, type WorkloadTrendChart } from "./workload-model";
+import type { DashboardWorkloadProjectTrend, DashboardWorkloadTrendPoint } from "@multica/core/types";
 
 const LEFT = 34;
 const RIGHT = 14;
@@ -159,10 +160,20 @@ function TrendPlot({ chart }: { chart: WorkloadTrendChart }) {
   );
 }
 
-export function WorkloadTrendPanel({ rows }: { rows: WorkloadRow[] }) {
+export function WorkloadTrendPanel({
+  total,
+  projects,
+}: {
+  total: DashboardWorkloadTrendPoint[];
+  projects: DashboardWorkloadProjectTrend[];
+}) {
   const { t } = useT("overview");
-  const chart = workloadTrendChart(rows);
+  const chart = workloadTrendChart(
+    { total, projects },
+    { total: t(($) => $.wl_trend_total), noProject: t(($) => $.usage_no_project) },
+  );
   const last = chart.data[chart.data.length - 1];
+  const plottedProjects = chart.series.filter((series) => series.id !== TREND_TOTAL_ID).length;
   return (
     <PlotFrame
       id="trend"
@@ -171,8 +182,8 @@ export function WorkloadTrendPanel({ rows }: { rows: WorkloadRow[] }) {
       className="min-w-0"
       caption={
         <span className="viz-note">
-          {chart.series.length > 0 && chart.candidates > chart.series.length
-            ? t(($) => $.wl_trend_hint, { count: chart.series.length })
+          {plottedProjects > 0 && chart.candidates > plottedProjects
+            ? t(($) => $.wl_trend_hint, { count: plottedProjects })
             : t(($) => $.wl_trend_note)}
         </span>
       }

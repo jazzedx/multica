@@ -157,20 +157,20 @@ describe("WorkloadBoard export and compare entry", () => {
     expect(html).toContain("Ada");
     // Export controls themselves are not part of the exported page.
     expect(html).not.toContain("导出数据");
-    expect(downloads.at(-1)).toContain("project-delivery-30d");
+    expect(downloads.at(-1)).toContain("project-delivery-7d");
   });
 
-  it("follows the selected time range and loads that range's data", async () => {
+  it("opens on 7 days and follows the selected time range", async () => {
     renderBoard();
     await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
-    expect(workloadCalls.at(-1)?.days).toBe(30);
+    expect(workloadCalls.at(-1)?.days).toBe(7);
 
-    fireEvent.click(screen.getByRole("button", { name: "7 天" }));
-    await waitFor(() => expect(workloadCalls.at(-1)?.days).toBe(7));
+    fireEvent.click(screen.getByRole("button", { name: "30 天" }));
+    await waitFor(() => expect(workloadCalls.at(-1)?.days).toBe(30));
     await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole("button", { name: "导出数据" }));
-    expect(downloads.at(-1)).toContain("project-delivery-7d");
+    expect(downloads.at(-1)).toContain("project-delivery-30d");
   });
 
   it("switches to the split comparison mode and exports the comparison view", async () => {
@@ -180,7 +180,7 @@ describe("WorkloadBoard export and compare entry", () => {
     fireEvent.click(screen.getByRole("button", { name: "对比分析" }));
     expect(screen.getByTestId("compare-view")).toBeInTheDocument();
     expect(screen.queryByTestId("plot")).not.toBeInTheDocument();
-    expect(compareProps.at(-1)?.initialPreset).toBe("this-month-last-month");
+    expect(compareProps.at(-1)?.initialPreset).toBe("this-week-last-week");
     expect(screen.getByRole("button", { name: "退出对比" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "导出数据" }));

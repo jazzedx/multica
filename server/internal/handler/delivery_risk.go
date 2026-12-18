@@ -52,8 +52,8 @@ type DeliveryRiskItem struct {
 const deliveryRiskSQL = `
 WITH st AS (
     SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
-), base AS (
-    SELECT i.id, i.number, i.title, i.status, i.priority, i.due_date,
+), base AS MATERIALIZED (
+    SELECT i.id, i.workspace_id, i.number, i.title, i.status, i.priority, i.due_date,
            i.project_id, i.assignee_type, i.assignee_id,
            COALESCE(s.category,
                CASE i.status
@@ -64,39 +64,44 @@ WITH st AS (
                    WHEN 'blocked' THEN 'started'
                    ELSE 'unstarted'
                END) AS category,
-           (i.status = 'blocked' OR EXISTS (
-               SELECT 1 FROM effective_issue_blocker b
-               JOIN issue dep ON dep.id = b.blocker_issue_id AND dep.workspace_id = b.workspace_id
-               WHERE b.workspace_id = i.workspace_id AND b.issue_id = i.id
-                 AND NOT (dep.status = ANY($4::text[]))
-           ) OR EXISTS (
-               SELECT 1 FROM issue_dependency d
-               JOIN issue dep ON dep.id = d.depends_on_issue_id AND dep.workspace_id = i.workspace_id
-               WHERE d.issue_id = i.id AND d.type = 'blocked_by'
-                 AND NOT (dep.status = ANY($4::text[]))
-           )) AS is_blocked
+           (i.status = 'blocked') AS explicit_blocked
     FROM issue i
     LEFT JOIN st s ON s.key = i.status
     WHERE i.workspace_id = $1::uuid
       AND ($5::uuid[] IS NULL OR
            NOT (COALESCE(i.project_id, '00000000-0000-0000-0000-000000000000'::uuid) = ANY($5::uuid[])))
+), blocked AS MATERIALIZED (
+    SELECT b.issue_id
+    FROM effective_issue_blocker b
+    JOIN issue dep ON dep.id = b.blocker_issue_id AND dep.workspace_id = b.workspace_id
+    JOIN base visible ON visible.id = b.issue_id
+    WHERE b.workspace_id = $1::uuid
+      AND NOT (dep.status = ANY($4::text[]))
+    UNION
+    SELECT d.issue_id
+    FROM issue_dependency d
+    JOIN issue dep ON dep.id = d.depends_on_issue_id AND dep.workspace_id = $1::uuid
+    JOIN base visible ON visible.id = d.issue_id
+    WHERE d.type = 'blocked_by'
+      AND NOT (dep.status = ANY($4::text[]))
 )
 SELECT b.id::text,
        COALESCE(NULLIF(w.issue_prefix, ''), '') || '-' || b.number::text AS identifier,
        b.title, b.status, b.category, b.priority, b.due_date::text,
        b.project_id::text, COALESCE(p.title, ''),
        b.assignee_type, b.assignee_id::text,
-       b.is_blocked,
+       (b.explicit_blocked OR bl.issue_id IS NOT NULL) AS is_blocked,
        (b.due_date IS NOT NULL AND b.due_date < $2::date) AS overdue,
        (b.due_date IS NOT NULL AND b.due_date >= $2::date
         AND b.due_date <= ($2::date + $3::int)) AS due_soon
 FROM base b
-CROSS JOIN workspace w
+JOIN workspace w ON w.id = b.workspace_id
+LEFT JOIN blocked bl ON bl.issue_id = b.id
 LEFT JOIN project p ON p.id = b.project_id AND p.workspace_id = $1::uuid
 WHERE b.category NOT IN ('done', 'closed')
-  AND (b.is_blocked
+  AND ((b.explicit_blocked OR bl.issue_id IS NOT NULL)
        OR (b.due_date IS NOT NULL AND b.due_date <= ($2::date + $3::int)))
-ORDER BY b.is_blocked DESC,
+ORDER BY (b.explicit_blocked OR bl.issue_id IS NOT NULL) DESC,
          (b.due_date IS NOT NULL AND b.due_date < $2::date) DESC,
          b.due_date ASC NULLS LAST,
          CASE b.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1
