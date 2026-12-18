@@ -1,8 +1,8 @@
 "use client";
 
 import { useT } from "../i18n";
-import { useEffect, useRef } from "react";
-import { Filter, Plus, Search } from "@multica/ui/icons";
+import { useEffect, useRef, type ReactNode } from "react";
+import { Plus, Search } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import {
   InputGroup,
@@ -44,8 +44,7 @@ export function FeedbackToolbar({
   onTypeChange,
   onTitleSearchChange,
   onCreate,
-  onOpenFilter,
-  activeFilterCount = 0,
+  filterControl,
 }: {
   view: FeedbackView;
   isAdmin: boolean;
@@ -55,8 +54,8 @@ export function FeedbackToolbar({
   onTypeChange: (typeKey: string) => void;
   onTitleSearchChange: (value: string) => void;
   onCreate: () => void;
-  onOpenFilter?: () => void;
-  activeFilterCount?: number;
+  /** Advanced filter trigger, rendered next to the type picker. */
+  filterControl?: ReactNode;
 }) {
   const { t } = useT("issues");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -95,23 +94,7 @@ export function FeedbackToolbar({
           options={TYPE_OPTIONS}
           onChange={onTypeChange}
         />
-        {onOpenFilter ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={onOpenFilter}
-            aria-label={activeFilterCount > 0 ? `高级筛选（已选 ${activeFilterCount} 项）` : "高级筛选"}
-          >
-            <Filter className="size-3.5" aria-hidden />
-            {t(($) => $.filters.tooltip)}
-            {activeFilterCount > 0 ? (
-              <span className="ml-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
-                {activeFilterCount}
-              </span>
-            ) : null}
-          </Button>
-        ) : null}
+        {filterControl}
         <div className="min-w-[12rem] max-w-xs flex-1 sm:min-w-[14rem]">
           <InputGroup className="h-7 w-full">
             <InputGroupAddon>

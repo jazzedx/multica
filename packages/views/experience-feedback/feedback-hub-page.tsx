@@ -42,7 +42,7 @@ import {
   type ExperienceFeedbackFilter,
 } from "@multica/core/experience-feedback/filters";
 import {
-  FeedbackAdvancedFilterSheet,
+  FeedbackAdvancedFilterPopover,
   FeedbackFilterChips,
 } from "./feedback-filter-controls";
 import { useFeedbackFilterOptions } from "./feedback-filter-options";
@@ -83,7 +83,6 @@ export function FeedbackHubPage() {
   const [page, setPage] = useState(1);
   const debouncedTitle = useDebouncedValue(titleSearch.trim(), 250);
   const titleQuery = titleSearch.trim() ? debouncedTitle : "";
-  const [filterOpen, setFilterOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailRef, setDetailRef] = useState<string | null>(null);
   // A feedback link opens the item directly: /{workspace}/feedback?ref=VERT-BUG-12.
@@ -404,8 +403,28 @@ export function FeedbackHubPage() {
           updateFilter({ ...filter, types: next === "all" ? [] : [next] });
         }}
         onCreate={() => setCreateOpen(true)}
-        onOpenFilter={() => setFilterOpen(true)}
-        activeFilterCount={experienceFeedbackFilterCount(filter)}
+        filterControl={
+          <FeedbackAdvancedFilterPopover
+            wsId={wsId}
+            filter={filter}
+            total={list?.total ?? 0}
+            statusOptions={STATUS_OPTIONS}
+            typeOptions={TYPE_FILTER_OPTIONS}
+            activeFilterCount={experienceFeedbackFilterCount(filter)}
+            onApply={(next) => updateFilter({ ...next, keyword: filter.keyword })}
+            onReset={() =>
+              updateFilter({
+                ...filter,
+                submitterIds: [],
+                assigneeIds: [],
+                statuses: [],
+                types: [],
+                createdFrom: "",
+                createdTo: "",
+              })
+            }
+          />
+        }
       />
 
       <FeedbackFilterChips
@@ -495,17 +514,6 @@ export function FeedbackHubPage() {
           if (!workflowRow) return;
           handleTransitionStatus(workflowRow, choice);
         }}
-      />
-      <FeedbackAdvancedFilterSheet
-        wsId={wsId}
-        open={filterOpen}
-        onOpenChange={setFilterOpen}
-        filter={filter}
-        total={list?.total ?? 0}
-        statusOptions={STATUS_OPTIONS}
-        typeOptions={TYPE_FILTER_OPTIONS}
-        onApply={(next) => updateFilter({ ...next, keyword: filter.keyword })}
-        onReset={() => updateFilter({ ...filter, submitterIds: [], assigneeIds: [], statuses: [], types: [], createdFrom: "", createdTo: "" })}
       />
       <FeedbackDeclineConfirmDialog
         target={declineTarget}
