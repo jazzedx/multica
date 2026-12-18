@@ -325,9 +325,21 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 	// purpose: folding them into the roster aggregate would multiply its joins
 	// and turn one snapshot into a row explosion. Neither is fatal — a board
 	// that cannot list a member's tasks still shows the member.
+	//
+	// The code sweep waits on code hosts for up to workloadCodeBudget while
+	// the rest are database reads, so it runs beside them instead of before
+	// them. It only reads the request, and its result is folded into resp
+	// after both are done, so the goroutine shares nothing it writes.
+	var code workloadCodeResult
+	codeDone := make(chan struct{})
+	go func() {
+		defer close(codeDone)
+		code = h.loadWorkloadCode(r, member, since, until)
+	}()
 	h.attachWorkloadWorkItems(r, &resp, member, since, until, project, hidden)
-	h.attachWorkloadCode(r, &resp, member, since, until)
 	h.attachWorkloadInsights(r, &resp, member, since, until, project, hidden)
+	<-codeDone
+	code.apply(&resp)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -686,25 +698,38 @@ func workloadTrendDays(since, until time.Time, tz string) []string {
 	return days
 }
 
-// attachWorkloadCode folds the workspace's connected repositories onto the
+// workloadCodeResult is the code sweep's answer, held until it is folded
+// into the response.
+type workloadCodeResult struct {
+	totals    map[string]*workloadCodeTotals
+	status    string
+	connected int
+	read      int
+}
+
+// loadWorkloadCode sweeps the workspace's connected repositories for the
 // members who authored their commits. It is best effort by design: a code host
 // that is slow or refused leaves the block absent and the roster intact.
-func (h *Handler) attachWorkloadCode(
+func (h *Handler) loadWorkloadCode(
 	r *http.Request,
-	resp *DashboardWorkloadResponse,
 	member db.Member,
 	since, until time.Time,
-) {
+) workloadCodeResult {
 	totals, status, connected, read := h.listWorkloadCode(r.Context(), r, member.WorkspaceID, member, since, until)
-	resp.CodeStatus = status
-	resp.CodeReposConnected = connected
-	resp.CodeReposRead = read
-	if len(totals) == 0 {
+	return workloadCodeResult{totals: totals, status: status, connected: connected, read: read}
+}
+
+// apply folds the sweep onto the roster rows and totals.
+func (c workloadCodeResult) apply(resp *DashboardWorkloadResponse) {
+	resp.CodeStatus = c.status
+	resp.CodeReposConnected = c.connected
+	resp.CodeReposRead = c.read
+	if len(c.totals) == 0 {
 		return
 	}
 	for i := range resp.People {
 		person := &resp.People[i]
-		code := totals[person.UserID]
+		code := c.totals[person.UserID]
 		if code == nil {
 			continue
 		}
@@ -908,13 +933,14 @@ WITH win AS (
         interval '1 day'
     ) AS day
 )
-SELECT c.project_id::text, d.day, count(*)::bigint
+SELECT c.project_id::text, COALESCE(p.title, ''), d.day, count(*)::bigint
 FROM days d
 CROSS JOIN live c
+LEFT JOIN project p ON p.id = c.project_id AND p.workspace_id = $1::uuid
 WHERE c.created_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
   AND NOT COALESCE(c.closed_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text), false)
-GROUP BY 1, 2
-ORDER BY 1, 2
+GROUP BY 1, 2, 3
+ORDER BY 1, 3
 `
 
 // attachWorkloadInsights adds the priority-weighted scores and the daily
@@ -1011,15 +1037,17 @@ func (h *Handler) attachWorkloadProjectTrends(
 
 	type projectBucket struct {
 		id    string
+		name  string
 		byDay map[string]int64
 	}
 	buckets := map[string]*projectBucket{}
 	order := []string{}
 	for rows.Next() {
 		var projectID *string
+		var name string
 		var day time.Time
 		var remaining int64
-		if err := rows.Scan(&projectID, &day, &remaining); err != nil {
+		if err := rows.Scan(&projectID, &name, &day, &remaining); err != nil {
 			slog.Warn("workload project trend scan failed", "error", err)
 			break
 		}
@@ -1029,7 +1057,7 @@ func (h *Handler) attachWorkloadProjectTrends(
 		}
 		bucket := buckets[key]
 		if bucket == nil {
-			bucket = &projectBucket{id: key, byDay: map[string]int64{}}
+			bucket = &projectBucket{id: key, name: name, byDay: map[string]int64{}}
 			buckets[key] = bucket
 			order = append(order, key)
 		}
@@ -1042,20 +1070,9 @@ func (h *Handler) attachWorkloadProjectTrends(
 	if len(order) == 0 {
 		return
 	}
-	// Project titles come from the visible project rows; the no-project bucket
-	// has no row and reaches the client with an empty name, which the board
-	// labels with its own "no project" wording.
-	names := map[string]string{}
-	projectRows, err := h.Queries.ListProjects(r.Context(), db.ListProjectsParams{
-		WorkspaceID: member.WorkspaceID, IncludeArchived: true,
-	})
-	if err == nil {
-		for _, p := range projectRows {
-			names[uuidToString(p.ID)] = p.Title
-		}
-	} else {
-		slog.Warn("workload project trend names unavailable", "workspace_id", member.WorkspaceID, "error", err)
-	}
+	// Project titles come with the series; the no-project bucket has no row
+	// and reaches the client with an empty name, which the board labels with
+	// its own "no project" wording.
 	out := make([]WorkloadProjectTrend, 0, len(order))
 	for _, key := range order {
 		bucket := buckets[key]
@@ -1063,7 +1080,7 @@ func (h *Handler) attachWorkloadProjectTrends(
 		for _, day := range days {
 			series = append(series, DashboardWorkloadTrendPoint{Date: day, Remaining: bucket.byDay[day]})
 		}
-		entry := WorkloadProjectTrend{Name: names[key], RemainingTrend: series}
+		entry := WorkloadProjectTrend{Name: bucket.name, RemainingTrend: series}
 		if key != "" {
 			id := key
 			entry.ProjectID = &id
