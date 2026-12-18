@@ -112,6 +112,17 @@ describe("Feedback hub filter model", () => {
     await waitFor(() => expect(last()).toMatchObject({ type_key: "problem" }));
   });
 
+  it("names status choices like the list's status pills", async () => {
+    const { last } = renderHub();
+    await screen.findByText("Total 40");
+    fireEvent.click(screen.getByRole("button", { name: "高级筛选" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByText("已拒绝")).toBeNull();
+    fireEvent.click(dialog.getByText("未接纳"));
+    fireEvent.click(screen.getByRole("button", { name: "应用" }));
+    await waitFor(() => expect(last()).toMatchObject({ statuses: "declined" }));
+  });
+
   it("finds historical handlers by pinyin alongside a submitter", async () => {
     const { last } = renderHub();
     await screen.findByText("Total 40");

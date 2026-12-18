@@ -47,21 +47,12 @@ import {
   FeedbackFilterChips,
 } from "./feedback-filter-controls";
 import { useFeedbackFilterOptions } from "./feedback-filter-options";
+import {
+  EXPERIENCE_FEEDBACK_TYPE_OPTIONS,
+  experienceFeedbackStatusOptions,
+} from "./feedback-labels";
 
-const STATUS_OPTIONS = [
-  { value: "pending", label: "待受理" },
-  { value: "accepted", label: "已受理" },
-  { value: "in_progress", label: "处理中" },
-  { value: "awaiting_verification", label: "待验证" },
-  { value: "closed", label: "已闭环" },
-  { value: "declined", label: "已拒绝" },
-];
-
-const TYPE_FILTER_OPTIONS = [
-  { value: "problem", label: "问题单" },
-  { value: "optimization", label: "优化单" },
-  { value: "requirement", label: "需求单" },
-];
+const STATUS_OPTIONS = experienceFeedbackStatusOptions();
 
 // Quick views and KPI buckets a copied link may carry (?view=, ?bucket=).
 const URL_VIEWS: readonly FeedbackView[] = VIEW_OPTIONS.map((option) => option.value).filter((view) => view !== "all");
@@ -469,7 +460,7 @@ export function FeedbackHubPage() {
             filter={filter}
             total={list?.total ?? 0}
             statusOptions={STATUS_OPTIONS}
-            typeOptions={TYPE_FILTER_OPTIONS}
+            typeOptions={EXPERIENCE_FEEDBACK_TYPE_OPTIONS}
             activeFilterCount={experienceFeedbackFilterCount(filter)}
             onApply={(next) => updateFilter({ ...next, keyword: filter.keyword })}
             onReset={() =>

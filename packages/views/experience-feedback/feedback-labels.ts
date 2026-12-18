@@ -28,6 +28,10 @@ export function experienceFeedbackTypeDocumentLabel(typeKey: string): string {
   return TYPE_DOCUMENT_LABELS[typeKey] ?? typeKey;
 }
 
+/** Type choices of the filters, named like the rows they select. */
+export const EXPERIENCE_FEEDBACK_TYPE_OPTIONS: readonly { value: string; label: string }[] =
+  Object.entries(TYPE_DOCUMENT_LABELS).map(([value, label]) => ({ value, label }));
+
 export type ExperienceFeedbackStatusDot = "ring" | "brand" | "pulse" | "solid" | "success";
 
 /**
@@ -43,6 +47,17 @@ export const EXPERIENCE_FEEDBACK_STATUS_ORDER = [
   "closed",
   "declined",
 ] as const;
+
+/**
+ * Status choices of the filters, named like the list's status pills so a
+ * filter selects rows that read the same.
+ */
+export function experienceFeedbackStatusOptions(): { value: string; label: string }[] {
+  return EXPERIENCE_FEEDBACK_STATUS_ORDER.map((value) => ({
+    value,
+    label: experienceFeedbackStatusLabel(value),
+  }));
+}
 
 /** List + drawer display labels (not raw DB enums). */
 export function experienceFeedbackStatusLabel(status: string, typeKey?: string): string {

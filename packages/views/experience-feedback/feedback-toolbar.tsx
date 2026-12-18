@@ -10,6 +10,7 @@ import {
   InputGroupInput,
 } from "@multica/ui/components/ui/input-group";
 import { BoardSelect } from "../boards/board-select";
+import { EXPERIENCE_FEEDBACK_TYPE_OPTIONS } from "./feedback-labels";
 import type { ExperienceFeedbackViewFilter } from "@multica/core/experience-feedback/types";
 import { isEditableShortcutTarget } from "@multica/core/shortcuts";
 
@@ -28,12 +29,7 @@ export const VIEW_OPTIONS: { value: FeedbackView; label: string; group: string }
   { value: "pending_admin", label: "待受理", group: "queue" },
 ];
 
-const TYPE_OPTIONS = [
-  { value: "all", label: "全部" },
-  { value: "problem", label: "问题单" },
-  { value: "optimization", label: "优化单" },
-  { value: "requirement", label: "需求单" },
-];
+const TYPE_OPTIONS = [{ value: "all", label: "全部" }, ...EXPERIENCE_FEEDBACK_TYPE_OPTIONS];
 
 export function FeedbackToolbar({
   view,

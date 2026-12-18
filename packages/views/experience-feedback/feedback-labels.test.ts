@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import {
   EXPERIENCE_FEEDBACK_STATUS_ORDER,
+  EXPERIENCE_FEEDBACK_TYPE_OPTIONS,
+  experienceFeedbackStatusOptions,
   experienceFeedbackDeclineConfirmMessage,
   experienceFeedbackStatusDotVariant,
   experienceFeedbackStatusLabel,
@@ -56,6 +58,22 @@ describe("workflow order", () => {
       "awaiting_verification",
       "closed",
       "declined",
+    ]);
+  });
+});
+
+describe("filter options", () => {
+  it("label statuses and types like the rows they select", () => {
+    expect(experienceFeedbackStatusOptions()).toEqual(
+      EXPERIENCE_FEEDBACK_STATUS_ORDER.map((value) => ({
+        value,
+        label: experienceFeedbackStatusLabel(value),
+      })),
+    );
+    expect(EXPERIENCE_FEEDBACK_TYPE_OPTIONS).toEqual([
+      { value: "problem", label: "问题单" },
+      { value: "optimization", label: "优化单" },
+      { value: "requirement", label: "需求单" },
     ]);
   });
 });
