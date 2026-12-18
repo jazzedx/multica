@@ -1,4 +1,5 @@
-import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { queryOptions, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { z } from "zod";
 import { api } from "../api";
 import { parseWithFallback } from "../api/schema";
@@ -40,11 +41,28 @@ export async function refreshExperienceFeedback(client: QueryClient, wsId: strin
   await client.invalidateQueries({ queryKey });
 }
 
+export const EXPERIENCE_FEEDBACK_POLL_MS = 30_000;
+
+// Feedback refreshes on feedback:changed, which reaches the request, hub and
+// source workspaces of a write. When the summary reports that this workspace
+// also shows feedback whose changes it is not told about (poll_changes),
+// refresh every active feedback query on a timer while the page is visible.
+export function useExperienceFeedbackPolling(wsId: string, poll: boolean) {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!wsId || !poll) return;
+    const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void refreshExperienceFeedback(client, wsId);
+    }, EXPERIENCE_FEEDBACK_POLL_MS);
+    return () => clearInterval(timer);
+  }, [client, wsId, poll]);
+}
+
 export function experienceFeedbackSummaryOptions(wsId: string) {
   return queryOptions({
     queryKey: experienceFeedbackKeys.summary(wsId),
     queryFn: () => api.getExperienceFeedbackSummary(wsId),
-    refetchInterval: 30_000,
     enabled: !!wsId,
   });
 }
@@ -72,7 +90,6 @@ export function experienceFeedbackListOptions(
   return queryOptions({
     queryKey: experienceFeedbackKeys.list(wsId, params),
     queryFn: () => api.listExperienceFeedback(wsId, params),
-    refetchInterval: 30_000,
     enabled: !!wsId,
   });
 }
@@ -154,6 +171,7 @@ export function parseExperienceFeedbackSummary(raw: unknown): ExperienceFeedback
     needs_verify_for_reporter: 0,
     sources: [],
     can_manage: false,
+    poll_changes: false,
   }, { endpoint: "GET /api/workspaces/:id/experience-feedback/summary" });
 }
 
@@ -218,7 +236,6 @@ export function experienceFeedbackDetailOptions(wsId: string, ref: string) {
   return queryOptions({
     queryKey: experienceFeedbackKeys.detail(wsId, ref),
     queryFn: () => api.getExperienceFeedbackDetail(wsId, ref),
-    refetchInterval: 30_000,
     enabled: !!wsId && !!ref,
   });
 }
@@ -227,7 +244,6 @@ export function experienceFeedbackCommentsOptions(wsId: string, ref: string) {
   return queryOptions({
     queryKey: experienceFeedbackKeys.comments(wsId, ref),
     queryFn: () => api.listExperienceFeedbackComments(wsId, ref),
-    refetchInterval: 30_000,
     enabled: !!wsId && !!ref,
   });
 }

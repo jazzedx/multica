@@ -10,6 +10,7 @@ const summary = (can_manage: boolean): ExperienceFeedbackSummary => ({
   needs_verify_for_reporter: 2,
   sources: [],
   can_manage,
+  poll_changes: false,
 });
 
 describe("experienceFeedbackRailBadgeCount", () => {

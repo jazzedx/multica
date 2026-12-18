@@ -445,7 +445,7 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 		CreatedAt:  timestampToString(created.CreatedAt),
 	}
 	view.AuthorName = h.fillExperienceFeedbackActorName(r, actor.Type, parseUUID(actor.ID))
-	h.publishExperienceFeedbackChange(workspaceID, row.WorkspaceID)
+	h.publishExperienceFeedbackChange(workspaceID, row.WorkspaceID, row.SourceWorkspaceID)
 	writeJSON(w, http.StatusCreated, view)
 }
 
@@ -698,7 +698,7 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	h.publishExperienceFeedbackChange(workspaceID, storageWS)
+	h.publishExperienceFeedbackChange(workspaceID, storageWS, row.SourceWorkspaceID)
 	item := h.experienceFeedbackItems(r, acc, []db.ExperienceFeedback{updated})[0]
 	writeJSON(w, http.StatusOK, item)
 }
@@ -911,7 +911,7 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 		return
 	}
 
-	h.publishExperienceFeedbackChange(workspaceID, storageWS)
+	h.publishExperienceFeedbackChange(workspaceID, storageWS, row.SourceWorkspaceID)
 	item := h.experienceFeedbackItems(r, acc, []db.ExperienceFeedback{updated})[0]
 	writeJSON(w, http.StatusOK, item)
 }
@@ -999,7 +999,7 @@ func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	}
 	// Only drop the stored objects once the rows are really gone.
 	h.deleteS3Objects(r.Context(), attachmentURLs)
-	h.publishExperienceFeedbackChange(workspaceID, storageWS)
+	h.publishExperienceFeedbackChange(workspaceID, storageWS, row.SourceWorkspaceID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1104,6 +1104,6 @@ func (h *Handler) AddExperienceFeedbackAttachment(w http.ResponseWriter, r *http
 		writeError(w, http.StatusInternalServerError, "failed to attach file")
 		return
 	}
-	h.publishExperienceFeedbackChange(workspaceID, storageWS)
+	h.publishExperienceFeedbackChange(workspaceID, storageWS, row.SourceWorkspaceID)
 	writeJSON(w, http.StatusCreated, experienceFeedbackAttachmentView(bound))
 }

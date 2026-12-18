@@ -644,3 +644,56 @@ func TestListFeedbackTitlesIsBounded(t *testing.T) {
 		t.Fatalf("titles = %d rows, first #%d; want 1000 rows starting with the most recent #1001", len(rows), rows[0].Number)
 	}
 }
+
+// A reporter browsing from a workspace that is neither the hub nor the one
+// they reported from still counts the report under 「待我验证」, but no
+// feedback:changed reaches that workspace, so the summary asks the web to
+// poll there and only there.
+func TestExperienceFeedbackSummaryPollsOutsideTheHub(t *testing.T) {
+	ctx := context.Background()
+	hubID := setupExperienceFeedbackHub(t)
+	hubMember := seedMemberInWorkspace(t, hubID, "member")
+
+	var otherID string
+	if err := testPool.QueryRow(ctx,
+		`INSERT INTO workspace (name, slug, issue_prefix) VALUES ($1, $2, 'OTH') RETURNING id`,
+		"Feedback poll other", fmt.Sprintf("feedback-poll-other-%d", time.Now().UnixNano()),
+	).Scan(&otherID); err != nil {
+		t.Fatalf("seed other workspace: %v", err)
+	}
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = testPool.Exec(bg, `DELETE FROM member WHERE workspace_id = $1`, otherID)
+		_, _ = testPool.Exec(bg, `DELETE FROM workspace WHERE id = $1`, otherID)
+	})
+	if _, err := testPool.Exec(ctx,
+		`INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, 'member')`, otherID, testUserID,
+	); err != nil {
+		t.Fatalf("seed reporter in other workspace: %v", err)
+	}
+
+	created := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Reported from the source")
+	for _, to := range []string{"accepted", "in_progress", "awaiting_verification"} {
+		postFeedbackTransition(t, hubID, hubMember, created.DisplayID, map[string]any{
+			"action": "set_status", "to_status": to,
+		}).Want(http.StatusOK)
+	}
+
+	summaryFrom := func(wsID, userID string) ExperienceFeedbackSummaryResponse {
+		var out ExperienceFeedbackSummaryResponse
+		testutil.Call(t, testHandler.GetExperienceFeedbackSummary, withURLParams(
+			asUser(newRequest(http.MethodGet, "/api/workspaces/"+wsID+"/experience-feedback/summary", nil), userID),
+			"id", wsID,
+		)).Want(http.StatusOK).JSON(&out)
+		return out
+	}
+	if got := summaryFrom(otherID, testUserID); got.NeedsVerifyMine < 1 || !got.PollChanges {
+		t.Fatalf("reporter summary from another workspace = needs_verify %d poll %v, want the report counted and polling", got.NeedsVerifyMine, got.PollChanges)
+	}
+	if got := summaryFrom(testWorkspaceID, testUserID); !got.PollChanges {
+		t.Fatalf("reporter summary from the source workspace: poll = false, want polling outside the hub")
+	}
+	if got := summaryFrom(hubID, hubMember); got.PollChanges {
+		t.Fatalf("hub summary: poll = true, want event-driven refresh only")
+	}
+}

@@ -205,6 +205,12 @@ type ExperienceFeedbackSummaryResponse struct {
 	// HubWorkspaceSlug names the hub for a hub member browsing from another
 	// workspace, where nothing can be managed, so the web can link there.
 	HubWorkspaceSlug string `json:"hub_workspace_slug,omitempty"`
+	// PollChanges asks the web to refresh feedback periodically. Writes
+	// publish feedback:changed only to the request, hub and source
+	// workspaces, yet outside the hub the viewer also sees feedback whose
+	// changes reach none of those: their own reports from other workspaces
+	// and, for a hub member, the whole hub.
+	PollChanges bool `json:"poll_changes"`
 }
 
 // experienceFeedbackListFilters resolves the list query into column filters.
@@ -855,6 +861,7 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 		Sources:          sources,
 		CanManage:        admin,
 		HubWorkspaceSlug: hubSlugForVisitor(acc),
+		PollChanges:      acc.hubEnabled && !acc.isHub,
 	})
 }
 
@@ -1081,7 +1088,7 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	h.publishExperienceFeedbackChange(workspaceID, acc.storageWS)
+	h.publishExperienceFeedbackChange(workspaceID, acc.storageWS, created.SourceWorkspaceID)
 	detail, ok := h.experienceFeedbackDetailResponse(w, r, acc, created)
 	if !ok {
 		return

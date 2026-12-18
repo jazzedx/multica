@@ -100,6 +100,8 @@ export const ExperienceFeedbackSummarySchema = z.object({
   can_manage: z.boolean().catch(false),
   /** Set for a hub member browsing from another workspace: manage there. */
   hub_workspace_slug: z.string().optional().catch(undefined),
+  /** Server decision: refresh periodically, change events miss some rows here. */
+  poll_changes: z.boolean().catch(false),
 });
 
 export type ExperienceFeedbackSummary = z.infer<typeof ExperienceFeedbackSummarySchema>;

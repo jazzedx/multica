@@ -203,12 +203,17 @@ func experienceFeedbackVerifyTransitions() []ExperienceFeedbackTransitionOption 
 	}
 }
 
-// publishExperienceFeedbackChange notifies viewers on both the request
-// workspace and the hub that stores the row, since a page open in either
-// place shows the feedback.
-func (h *Handler) publishExperienceFeedbackChange(requestWorkspaceID string, storageWS pgtype.UUID) {
+// publishExperienceFeedbackChange notifies viewers on the request workspace,
+// the hub that stores the row and the workspace the feedback was submitted
+// from, since a page open in any of them shows the feedback. Clients refresh
+// on this event instead of polling.
+func (h *Handler) publishExperienceFeedbackChange(requestWorkspaceID string, storageWS, sourceWS pgtype.UUID) {
 	h.publishFeedbackChange(requestWorkspaceID)
-	if s := uuidToString(storageWS); s != "" && s != requestWorkspaceID {
-		h.publishFeedbackChange(s)
+	sent := map[string]bool{requestWorkspaceID: true}
+	for _, ws := range []pgtype.UUID{storageWS, sourceWS} {
+		if s := uuidToString(ws); s != "" && !sent[s] {
+			sent[s] = true
+			h.publishFeedbackChange(s)
+		}
 	}
 }

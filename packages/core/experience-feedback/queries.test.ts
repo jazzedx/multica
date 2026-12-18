@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
+  experienceFeedbackCommentsOptions,
+  experienceFeedbackDetailOptions,
+  experienceFeedbackListOptions,
+  experienceFeedbackSummaryOptions,
   parseExperienceFeedbackComments,
   parseFeedbackMatches,
   parseExperienceFeedbackDetail,
@@ -204,4 +208,22 @@ it("accepts both single links and live status lists from newer servers", () => {
 it("hides malformed matches and limits suggestions", () => {
   expect(parseFeedbackMatches({ matches: [row({ title: 42 })] })).toEqual([]);
   expect(parseFeedbackMatches({ matches: [row(), row(), row(), row()] })).toHaveLength(3);
+});
+
+describe("experience feedback query options", () => {
+  // The server publishes feedback:changed to the request, hub and source
+  // workspaces on every write, and the realtime sync refreshes on it and on
+  // reconnect; the queries must not also poll. Where events miss rows the
+  // rail's useExperienceFeedbackPolling refreshes them instead.
+  it("does not poll", () => {
+    const options = [
+      experienceFeedbackSummaryOptions("ws-1"),
+      experienceFeedbackListOptions("ws-1"),
+      experienceFeedbackDetailOptions("ws-1", "VERT-BUG-1"),
+      experienceFeedbackCommentsOptions("ws-1", "VERT-BUG-1"),
+    ];
+    for (const option of options) {
+      expect(option.refetchInterval).toBeUndefined();
+    }
+  });
 });

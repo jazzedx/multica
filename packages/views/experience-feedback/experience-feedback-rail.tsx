@@ -5,7 +5,10 @@ import { MessageSquare } from "@multica/ui/icons";
 import { EXPERIENCE_FEEDBACK_V1_FLAG } from "@multica/core/feature-flags";
 import { useFeatureEnabled } from "@multica/core/config";
 import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
-import { experienceFeedbackSummaryOptions } from "@multica/core/experience-feedback/queries";
+import {
+  experienceFeedbackSummaryOptions,
+  useExperienceFeedbackPolling,
+} from "@multica/core/experience-feedback/queries";
 import { experienceFeedbackRailBadgeCount } from "@multica/core/experience-feedback/rail-badge";
 import { CappedNumberFlow } from "@multica/ui/components/ui/number-flow";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
@@ -29,6 +32,9 @@ function EnabledFeedbackRailEntry() {
 
   const wsId = ws?.id ?? "";
   const summaryQuery = useQuery(experienceFeedbackSummaryOptions(wsId));
+  // The rail is mounted on every workspace page, so it owns the fallback
+  // refresh for feedback that change events do not reach here.
+  useExperienceFeedbackPolling(wsId, summaryQuery.data?.poll_changes ?? false);
 
   const badge = experienceFeedbackRailBadgeCount(summaryQuery.data);
 

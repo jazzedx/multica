@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"net/http"
 	"slices"
 	"sync"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/multica-ai/multica/server/internal/events"
+	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
@@ -76,5 +78,40 @@ func TestFeedbackIssueListenersPublishOnlyForLinkedIssues(t *testing.T) {
 	deleted(createUnrelatedWorkspaceForTest(t))
 	if out := take(); len(out) != 0 {
 		t.Fatalf("issue delete in a workspace without feedback published to %v, want nothing", out)
+	}
+}
+
+// A hub member's write reaches the feedback's source workspace too, so a
+// reporter's open page refreshes without polling.
+func TestExperienceFeedbackWritePublishesToSourceWorkspace(t *testing.T) {
+	hubID := setupExperienceFeedbackHub(t)
+	hubMember := seedMemberInWorkspace(t, hubID, "member")
+	created := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Commented in the hub")
+
+	h := *testHandler
+	h.Bus = events.New()
+	var mu sync.Mutex
+	var got []string
+	h.Bus.Subscribe(protocol.EventFeedbackChanged, func(e events.Event) {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, e.WorkspaceID)
+	})
+
+	req := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+hubID+"/experience-feedback/"+created.DisplayID+"/comments", map[string]any{
+			"content": "looking into it",
+		}), hubMember),
+		"id", hubID, "ref", created.DisplayID,
+	)
+	testutil.Call(t, h.CreateExperienceFeedbackComment, req).Want(http.StatusCreated)
+
+	mu.Lock()
+	defer mu.Unlock()
+	slices.Sort(got)
+	want := []string{hubID, testWorkspaceID}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("comment published to %v, want the hub and the source workspace %v", got, want)
 	}
 }
