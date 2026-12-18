@@ -985,11 +985,17 @@ export function ResearchWorkbench({
   );
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 bg-page-canvas">
+    <div
+      data-research-workbench
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden bg-page-canvas"
+    >
       {notice ? <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{notice}</p> : null}
 
       {knowledgeGate(
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)_360px]">
+        <div
+          data-research-layout
+          className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_360px]"
+        >
           <NavTree
             catalog={catalog!}
             stats={stats}
@@ -1047,7 +1053,7 @@ export function ResearchWorkbench({
           />
 
           {canvasMode === "deliverable" ? (
-            <div className="grid min-w-0 gap-3">
+            <div className="grid min-h-0 min-w-0 gap-3 overflow-y-auto pr-0.5">
               <div className="flex flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
               <ResearchDeliverablePanel
                 project={project}
@@ -1056,7 +1062,7 @@ export function ResearchWorkbench({
               />
             </div>
           ) : canvasMode === "output" ? (
-            <div className="grid min-w-0 gap-3">
+            <div className="grid min-h-0 min-w-0 gap-3 overflow-y-auto pr-0.5">
               <div className="flex flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
               <OutputZone
                 wsId={wsId}
@@ -1241,8 +1247,8 @@ function NavTree({
     !focusMaterialId;
   void selectedEntryId;
   return (
-    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-w-0 flex-col gap-3 rounded-xl border border-sidebar-border bg-app-shell p-3">
-      <div className="flex items-center gap-1.5 rounded-md border bg-background px-2 py-1.5">
+    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3">
+      <div className="flex shrink-0 items-center gap-1.5 rounded-md border bg-background px-2 py-1.5">
         <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
           value={navQuery}
@@ -1263,7 +1269,7 @@ function NavTree({
         ) : null}
       </div>
 
-      <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="grid gap-1">
+      <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pr-0.5">
         <h3 className="flex items-center gap-1.5 text-label font-semibold">
           <FolderOpen className="size-3.5 text-muted-foreground" aria-hidden="true" />
           {RESEARCH_COPY.navEvidenceTitle}
@@ -1425,7 +1431,7 @@ function NavTree({
         </ul>
       </section>
 
-      <section aria-label={RESEARCH_COPY.navOutputsTitle} className="grid gap-1 border-t pt-3">
+      <section aria-label={RESEARCH_COPY.navOutputsTitle} className="grid shrink-0 gap-1 border-t pt-3">
         <h3 className="flex items-center gap-1.5 text-label font-semibold">
           <Network className="size-3.5 text-muted-foreground" aria-hidden="true" />
           {RESEARCH_COPY.navOutputsTitle}
@@ -1655,7 +1661,7 @@ function StructuredCanvas({
   ];
 
   return (
-    <section aria-label={RESEARCH_COPY.overviewTitle} className="flex min-w-0 flex-col gap-3">
+    <section aria-label={RESEARCH_COPY.overviewTitle} className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto pr-0.5">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <nav aria-label={RESEARCH_COPY.overviewTitle} className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground">
           <span className="shrink-0">{RESEARCH_COPY.canvasAll}</span>
@@ -2414,9 +2420,10 @@ function EvidencePanel({
     <aside
       aria-label={RESEARCH_COPY.agentRailTitle}
       data-surface="rail"
-      className="relative flex min-h-[420px] min-w-0 flex-col gap-3 rounded-xl border border-sidebar-border bg-app-shell p-3"
+      data-agent-rail
+      className="relative flex h-[75vh] max-h-[620px] min-h-0 min-w-0 flex-col gap-3 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3 lg:h-auto lg:max-h-none"
     >
-      <div className="grid gap-1">
+      <div className="grid shrink-0 gap-1">
         <h2 className="flex items-center gap-1.5 text-label font-semibold">
           <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
           {RESEARCH_COPY.agentRailTitle}
@@ -2817,11 +2824,18 @@ function AssistantPanel({
   const [suggestedWritingKey, setSuggestedWritingKey] = useState<string | null>(null);
   const [suggestedNotice, setSuggestedNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const conversationRef = useRef<HTMLDivElement>(null);
   const idSeqRef = useRef(0);
   const pendingDraftsRef = useRef<DraftKnowledgeEntry[]>([]);
   useEffect(() => {
     pendingDraftsRef.current = pendingDrafts;
   }, [pendingDrafts]);
+  const draftCount = pendingDrafts.length;
+  useEffect(() => {
+    const conversation = conversationRef.current;
+    if (!conversation) return;
+    conversation.scrollTop = conversation.scrollHeight;
+  }, [turns, draftCount, draftNotice, gapNotice, traceError]);
 
   const nextId = (prefix: string) => `${prefix}-${++idSeqRef.current}`;
 
@@ -4432,11 +4446,12 @@ function AssistantPanel({
   return (
     <section aria-label={RESEARCH_COPY.agentRailTitle} className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
       <div
+        ref={conversationRef}
         data-agent-conversation
         role="log"
         aria-label={RESEARCH_COPY.agentConversationLabel}
         aria-live="polite"
-        className="flex min-h-40 flex-1 flex-col gap-2 overflow-y-auto pr-0.5"
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5"
       >
         {catalog.materials.length === 0 ? (
           <section

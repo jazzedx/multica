@@ -3208,3 +3208,111 @@ describe("ResearchWorkbench structured review, conflict diff and inline actions 
     expect(gapCard.querySelector("[data-gap-question]")).toBeNull();
   });
 });
+
+describe("ResearchWorkbench viewport-bounded layout (MULT-136)", () => {
+  it("bounds the workspace height and gives each rail its own scroll container", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    const root = document.querySelector("[data-research-workbench]") as HTMLElement;
+    expect(root).toBeTruthy();
+    expect(root.className).toContain("min-h-0");
+    expect(root.className).toContain("overflow-hidden");
+
+    const layout = document.querySelector("[data-research-layout]") as HTMLElement;
+    expect(layout).toBeTruthy();
+    expect(layout.className).toContain("grid");
+    expect(layout.className).toContain("min-h-0");
+    expect(layout.className).toContain("flex-1");
+    expect(layout.className).toContain("grid-cols-1");
+    expect(layout.className).toContain("overflow-y-auto");
+    expect(layout.className).toContain("lg:overflow-hidden");
+
+    const nav = screen.getByRole("navigation", { name: RESEARCH_COPY.zonesLabel });
+    expect(layout.contains(nav)).toBe(true);
+    expect(nav.className).toContain("min-h-0");
+    expect(nav.className).toContain("overflow-hidden");
+    const materialScroll = nav.querySelector(`section[aria-label="${RESEARCH_COPY.navEvidenceTitle}"]`) as HTMLElement;
+    expect(materialScroll.className).toContain("min-h-0");
+    expect(materialScroll.className).toContain("flex-1");
+    expect(materialScroll.className).toContain("overflow-y-auto");
+    const outputs = nav.querySelector(`section[aria-label="${RESEARCH_COPY.navOutputsTitle}"]`) as HTMLElement;
+    expect(outputs.className).toContain("shrink-0");
+
+    const canvas = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
+    expect(layout.contains(canvas)).toBe(true);
+    expect(canvas.className).toContain("min-h-0");
+    expect(canvas.className).toContain("overflow-y-auto");
+
+    const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    expect(layout.contains(aside)).toBe(true);
+    expect(aside.getAttribute("data-agent-rail")).not.toBeNull();
+    expect(aside.className).toContain("relative");
+    expect(aside.className).toContain("min-h-0");
+    expect(aside.className).toContain("overflow-hidden");
+    expect(aside.className).not.toContain("min-h-[420px]");
+    expect(aside.className).toContain("lg:h-auto");
+    expect(aside.className).toContain("lg:max-h-none");
+
+    const conversation = aside.querySelector("[data-agent-conversation]") as HTMLElement;
+    expect(conversation.className).toContain("flex-1");
+    expect(conversation.className).toContain("min-h-0");
+    expect(conversation.className).toContain("overflow-y-auto");
+
+    const composer = aside.querySelector("[data-agent-composer]") as HTMLElement;
+    expect(composer.className).toContain("shrink-0");
+    expect(composer.querySelector("[data-context-capsule]")).toBeTruthy();
+  });
+
+  it("keeps the three-column layout across the 1024-1279px range with a visible Agent entry", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+
+    const layout = document.querySelector("[data-research-layout]") as HTMLElement;
+    expect(layout.className).toContain("lg:grid-cols-[200px_minmax(0,1fr)_300px]");
+    expect(layout.className).toContain("xl:grid-cols-[240px_minmax(0,1fr)_360px]");
+
+    const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    expect(aside.classList.contains("hidden")).toBe(false);
+    expect(aside.querySelector("[data-agent-composer]")).toBeTruthy();
+    expect(aside.querySelector("textarea[data-agent-input]")).toBeTruthy();
+    expect(aside.querySelector("[data-agent-send]")).toBeTruthy();
+  });
+
+  it("auto-scrolls the conversation to newly arrived turn content", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+
+    const conversation = document.querySelector("[data-agent-conversation]") as HTMLElement;
+    Object.defineProperty(conversation, "scrollHeight", { configurable: true, get: () => 1240 });
+    conversation.scrollTop = 0;
+
+    const baseRequest = mocks.request.getMockImplementation()!;
+    let releaseAssistant: (value: unknown) => void = () => {};
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path === "/api/workbench/assistant") {
+        return await new Promise((resolve) => {
+          releaseAssistant = resolve;
+        });
+      }
+      return baseRequest(path, init);
+    });
+
+    fireEvent.change(screen.getByLabelText(RESEARCH_COPY.agentInputLabel), {
+      target: { value: "这个项目有哪些待确认规则？" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.agentSend }));
+
+    await waitFor(() => expect(document.querySelector("[data-agent-loading]")).toBeTruthy());
+    await waitFor(() => expect(conversation.scrollTop).toBe(1240));
+
+    conversation.scrollTop = 0;
+    releaseAssistant({ available: true, reply: "共有 1 条待确认规则。" });
+
+    expect(
+      await within(conversation).findByText("共有 1 条待确认规则。"),
+    ).toBeTruthy();
+    await waitFor(() => expect(conversation.scrollTop).toBe(1240));
+  });
+});
