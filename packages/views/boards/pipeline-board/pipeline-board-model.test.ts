@@ -26,10 +26,16 @@ describe("pickPipelineRepos", () => {
 });
 
 describe("extractTaskId", () => {
-  it("matches vtx and vert prefixes", () => {
-    expect(extractTaskId("VTX-17 deploy")).toBe("VTX-17");
-    expect(extractTaskId("VERT-33019 chore")).toBe("VERT-33019");
-    expect(extractTaskId("no task here")).toBeNull();
+  it("matches only the workspace prefix", () => {
+    expect(extractTaskId("VTX-17 deploy", "VTX")).toBe("VTX-17");
+    expect(extractTaskId("vert-33019 chore", "VERT")).toBe("VERT-33019");
+    expect(extractTaskId("VTX-12 fix", "OPS")).toBeNull();
+    expect(extractTaskId("no task here", "VTX")).toBeNull();
+  });
+
+  it("links nothing until the workspace prefix is known", () => {
+    expect(extractTaskId("VTX-17 deploy")).toBeNull();
+    expect(extractTaskId("VERT-33019 chore", null)).toBeNull();
   });
 });
 
@@ -64,7 +70,7 @@ describe("mapMergeRow", () => {
       attribution: "agent",
       additions: 1,
       deletions: 0,
-    });
+    }, "VTX");
     expect(row.taskId).toBe("VTX-9");
     expect(row.waitHours).toBe(1);
   });
@@ -83,7 +89,7 @@ describe("averageWaitHours", () => {
 
 describe("resolveTaskId", () => {
   it("falls back to branch", () => {
-    expect(resolveTaskId({ title: "fix", branch: "feature/VERT-1" })).toBe("VERT-1");
+    expect(resolveTaskId({ title: "fix", branch: "feature/VERT-1" }, "VERT")).toBe("VERT-1");
   });
 });
 describe("pipeline totals and pagination", () => {

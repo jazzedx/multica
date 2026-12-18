@@ -68,11 +68,18 @@ export type PipelineOpenRow = {
 type MergeRecord = RepositoryActivity["merges"][number];
 type CommitRecord = RepositoryActivity["commits"][number];
 
+/**
+ * The first task id in `text` under the workspace's issue prefix. Without a
+ * known prefix (another workspace's, or before the workspace has loaded)
+ * nothing is linked: guessing a namespace would attribute commits to tasks
+ * that are not this workspace's.
+ */
 export function extractTaskId(text: string, prefix?: string | null): string | null {
-  const prefixes = prefix ? [prefix.toUpperCase()] : ["VTX", "VERT"];
+  if (!prefix) return null;
+  const key = `${prefix.toUpperCase()}-`;
   for (const id of text.match(TASK_ID_RE) ?? []) {
     const candidate = id.toUpperCase();
-    if (prefixes.some((key) => candidate.startsWith(`${key}-`))) return candidate;
+    if (candidate.startsWith(key)) return candidate;
   }
   return null;
 }
