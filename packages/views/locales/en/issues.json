@@ -26,6 +26,8 @@
     "copy_more": "More copy formats",
     "copied": "Copied",
     "copy_failed": "Copy failed. Select the text manually.",
+    "source": "Source",
+    "source_label": "Source: {{workspace}}",
     "search_reporter": "Search reporters",
     "search_handler": "Search handlers",
     "empty_body": "No details yet",

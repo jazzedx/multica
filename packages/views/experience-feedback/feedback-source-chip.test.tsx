@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
+import { renderWithI18n } from "../test/i18n";
 import { FeedbackSourceChip } from "./feedback-list";
 
 afterEach(cleanup);
@@ -34,19 +35,23 @@ function buildRow(overrides: Partial<ExperienceFeedbackListItem> = {}): Experien
 }
 
 describe("FeedbackSourceChip", () => {
-  it("shows the source workspace for feedback submitted from another workspace", () => {
-    render(
+  it.each([
+    ["zh-Hans", "来源：Design"],
+    ["en", "Source: Design"],
+  ] as const)("shows the source workspace in %s", (locale, expected) => {
+    renderWithI18n(
       <FeedbackSourceChip
         row={buildRow({
-          source_workspace: { id: "ws-2", name: "inteplm-v20", slug: "inteplm-v20" },
+          source_workspace: { id: "ws-2", name: "Design", slug: "design" },
         })}
       />,
+      { locale },
     );
-    expect(screen.getByText("来源：inteplm-v20")).toBeInTheDocument();
+    expect(screen.getByText(expected)).toBeInTheDocument();
   });
 
   it("renders nothing when the feedback was submitted in the hub itself", () => {
-    const { container } = render(
+    const { container } = renderWithI18n(
       <FeedbackSourceChip row={buildRow({ source_workspace: null })} />,
     );
     expect(container).toBeEmptyDOMElement();

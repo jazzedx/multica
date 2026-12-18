@@ -291,7 +291,7 @@ export function FeedbackAdvancedFilterPopover({
           </section>
           {sourceOptions.length > 0 ? (
             <section className="col-span-2 flex flex-col gap-1.5">
-              <span className="text-label font-semibold text-muted-foreground">来源</span>
+              <span className="text-label font-semibold text-muted-foreground">{t(($) => $.feedback_board.source)}</span>
               <OptionList
                 options={sourceOptions}
                 selected={draft.sourceWorkspaceId ? [draft.sourceWorkspaceId] : []}
@@ -420,7 +420,7 @@ export function FeedbackFilterChips({
     const source = sourceOptions.find((option) => option.value === filter.sourceWorkspaceId);
     chips.push({
       key: "source",
-      label: `来源：${source?.label ?? filter.sourceWorkspaceId}`,
+      label: t(($) => $.feedback_board.source_label, { workspace: source?.label ?? filter.sourceWorkspaceId }),
       onRemove: () => onChange({ ...filter, sourceWorkspaceId: "" }),
     });
   }

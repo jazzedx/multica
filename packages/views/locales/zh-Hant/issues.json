@@ -26,6 +26,8 @@
     "copy_more": "更多複製格式",
     "copied": "已複製",
     "copy_failed": "複製失敗，請手動選取",
+    "source": "來源",
+    "source_label": "來源：{{workspace}}",
     "search_reporter": "搜尋提交人",
     "search_handler": "搜尋處理人",
     "empty_body": "暫無詳細說明",

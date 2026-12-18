@@ -52,9 +52,9 @@ export function FeedbackToolbar({
   view: FeedbackView;
   isAdmin: boolean;
   typeKey: string;
-  /** Selected 「来源」 workspace id, or "" for all. */
+  /** Selected source workspace id, or "" for all. */
   sourceWorkspaceId?: string;
-  /** Workspaces that submitted feedback; empty hides the 「来源」 filter. */
+  /** Workspaces that submitted feedback; empty hides the source filter. */
   sourceOptions?: { value: string; label: string }[];
   titleSearch: string;
   onViewChange: (view: FeedbackView) => void;
@@ -104,8 +104,8 @@ export function FeedbackToolbar({
         />
         {sourceOptions.length > 0 && onSourceChange ? (
           <BoardSelect
-            label="来源"
-            ariaLabel="来源"
+            label={t(($) => $.feedback_board.source)}
+            ariaLabel={t(($) => $.feedback_board.source)}
             value={sourceWorkspaceId}
             options={sourceOptions}
             onChange={onSourceChange}

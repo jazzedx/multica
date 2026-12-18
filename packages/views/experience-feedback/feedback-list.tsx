@@ -36,14 +36,15 @@ export interface FeedbackColumnFilterConfig {
 
 type StatusChoice = { to_status: string; action: string };
 
-/** 「来源」 chip for feedback submitted from another workspace than the hub. */
+/** Identify feedback submitted from another workspace. */
 export function FeedbackSourceChip({ row }: { row: ExperienceFeedbackListItem }) {
+  const { t } = useT("issues");
   if (!row.source_workspace) return null;
   const label = row.source_workspace.name || row.source_workspace.slug;
   if (!label) return null;
   return (
     <span className="shrink-0 rounded-full border border-border bg-muted px-1.5 py-0.5 text-[11px] leading-none text-muted-foreground">
-      来源：{label}
+      {t(($) => $.feedback_board.source_label, { workspace: label })}
     </span>
   );
 }

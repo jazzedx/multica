@@ -26,6 +26,8 @@
     "copy_more": "その他のコピー形式",
     "copied": "コピーしました",
     "copy_failed": "コピーできませんでした。手動で選択してください。",
+    "source": "送信元",
+    "source_label": "送信元：{{workspace}}",
     "search_reporter": "報告者を検索",
     "search_handler": "担当者を検索",
     "empty_body": "詳細はまだありません",

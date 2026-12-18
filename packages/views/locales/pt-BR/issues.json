@@ -26,6 +26,8 @@
     "copy_more": "Mais formatos de cópia",
     "copied": "Copiado",
     "copy_failed": "Falha ao copiar. Selecione o texto manualmente.",
+    "source": "Origem",
+    "source_label": "Origem: {{workspace}}",
     "search_reporter": "Buscar autores",
     "search_handler": "Buscar responsáveis",
     "empty_body": "Sem detalhes",

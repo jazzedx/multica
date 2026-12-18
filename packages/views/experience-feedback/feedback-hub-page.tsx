@@ -353,10 +353,10 @@ export function FeedbackHubPage() {
 
   const summary = summaryQuery.data;
   const list = listQuery.data;
-  // 「来源」 options (with counts) come from the summary and are only returned
+  // Source workspace options (with counts) come from the summary and are only returned
   // to hub members; everyone else sees no source filter at all.
   const sourceOptions = [
-    { value: "", label: "全部" },
+    { value: "", label: t(($) => $.feedback_counts.all) },
     ...(summary?.sources ?? []).map((source) => ({
       value: source.workspace_id,
       label: `${source.name || source.slug} (${source.count})`,
