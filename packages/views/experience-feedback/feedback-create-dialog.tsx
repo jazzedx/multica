@@ -23,6 +23,10 @@ import { useFeedbackSceneCatalog } from "./feedback-scene-catalog";
 import { FeedbackSceneSelect } from "./feedback-scene-select";
 import { FeedbackTypePicker } from "./feedback-type-picker";
 import { FeedbackRichEditorField } from "./feedback-rich-editor-field";
+import {
+  FeedbackAttachmentField,
+  type FeedbackAttachmentDraft,
+} from "./feedback-attachment-field";
 
 /**
  * 新建反馈, laid out as a form like Ones'「提需求」: a full-width titled
@@ -50,6 +54,12 @@ export function FeedbackCreateDialog({
   const [sceneKey, setSceneKey] = useState(defaultSceneKey);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [attachments, setAttachments] = useState<FeedbackAttachmentDraft[]>([]);
+  const [attachmentEpoch, setAttachmentEpoch] = useState(0);
+  const submittedRef = useRef(false);
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
+  const uploadingAttachments = attachments.some((item) => item.status === "uploading");
   // The "still missing" hint only speaks up once the user tried to submit;
   // before that the disabled button is the only signal.
   const [submitAttempted, setSubmitAttempted] = useState(false);
@@ -74,12 +84,37 @@ export function FeedbackCreateDialog({
     setSubmitAttempted(false);
   }, [open, defaultSceneKey, initial?.type_key, initial?.scene_key]);
 
+  // Closing the dialog abandons every upload that was never bound to a
+  // feedback item. Successful submission clears attachments itself and sets
+  // submittedRef first, so bound files are kept.
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
+      if (!submittedRef.current) {
+        for (const item of attachmentsRef.current) {
+          if (item.status === "done" && item.id) {
+            void api.deleteAttachment(item.id, { workspaceId }).catch(() => {});
+          }
+        }
+      }
+      submittedRef.current = false;
+      setAttachments([]);
+      setAttachmentEpoch((n) => n + 1);
+    }
+    onOpenChange(next);
+  };
+
   // A reply can be lost after the write commits. Keep the key with this
   // draft until the submitted content changes or the server confirms it.
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const createMutation = useMutation({
-    mutationFn: async () => {
-      const draft = { type_key: typeKey, title: term, body: body.trim(), scene_key: sceneKey };
+    mutationFn: async (attachmentIds: string[]) => {
+      const draft = {
+        type_key: typeKey,
+        title: term,
+        body: body.trim(),
+        scene_key: sceneKey,
+        ...(attachmentIds.length > 0 ? { attachment_ids: attachmentIds } : {}),
+      };
       const fingerprint = JSON.stringify([workspaceId, draft]);
       if (attempt.current?.fingerprint !== fingerprint) {
         const key = globalThis.crypto?.randomUUID?.() ??
@@ -91,9 +126,11 @@ export function FeedbackCreateDialog({
     },
     onSuccess: async () => {
       attempt.current = null;
+      submittedRef.current = true;
+      setAttachments([]);
       await queryClient.invalidateQueries({ queryKey: experienceFeedbackKeys.all(workspaceId) });
       toast.success("反馈已提交");
-      onOpenChange(false);
+      handleOpenChange(false);
       setTitle("");
       setBody("");
     },
@@ -107,14 +144,17 @@ export function FeedbackCreateDialog({
 
   const submit = () => {
     setSubmitAttempted(true);
-    if (createMutation.isPending) return;
+    if (createMutation.isPending || uploadingAttachments) return;
     // A disabled submit would never explain itself; keep it enabled and,
     // on a gap, say what is missing and put the cursor there.
     if (missing.length > 0) {
       if (!title.trim()) titleRef.current?.focus();
       return;
     }
-    createMutation.mutate();
+    const attachmentIds = attachmentsRef.current
+      .filter((item) => item.status === "done" && item.id)
+      .map((item) => item.id as string);
+    createMutation.mutate(attachmentIds);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -126,7 +166,7 @@ export function FeedbackCreateDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="flex max-h-[min(92%,50rem)] flex-col gap-0 p-0 sm:max-w-2xl">
         <DialogHeader className="shrink-0 border-b border-border px-5 pb-3 pt-4">
           <DialogTitle>{t(($) => $.feedback_board.new)}</DialogTitle>
@@ -185,7 +225,7 @@ export function FeedbackCreateDialog({
                     <span className="min-w-0 flex-1 truncate" title={match.title}>{match.title}</span>
                     <FeedbackStatusBadge status={match.status} typeKey={match.type_key} />
                     <Button size="sm" variant="ghost" disabled={createMutation.isPending} onClick={() => {
-                      onOpenChange(false);
+                      handleOpenChange(false);
                       onExisting(match.display_id);
                     }}>
                       {t(($) => $.feedback_matches.open)}
@@ -207,26 +247,36 @@ export function FeedbackCreateDialog({
               className="min-h-40"
             />
           </div>
+
+          <FeedbackAttachmentField
+            key={attachmentEpoch}
+            workspaceId={workspaceId}
+            value={attachments}
+            onChange={setAttachments}
+            disabled={createMutation.isPending}
+          />
         </div>
 
         <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-surface px-5 py-3">
           <p className="text-caption text-muted-foreground">
-            {submitAttempted && missing.length > 0
-              ? `还需填写：${missing.join("、")}`
-              : "提交后可在反馈列表查看进度。"}
+            {uploadingAttachments
+              ? t(($) => $.feedback_board.attachment_uploading_hint)
+              : submitAttempted && missing.length > 0
+                ? `还需填写：${missing.join("、")}`
+                : "提交后可在反馈列表查看进度。"}
           </p>
           <div className="flex items-center gap-2">
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              onClick={() => handleOpenChange(false)}
               disabled={createMutation.isPending}
             >
               {t(($) => $.feedback_board.cancel)}
             </Button>
             <Button
               type="button"
-              disabled={createMutation.isPending}
+              disabled={createMutation.isPending || uploadingAttachments}
               onClick={submit}
             >
               {createMutation.isPending ? "提交中…" : matches.length ? t(($) => $.feedback_matches.submit) : "提交"}

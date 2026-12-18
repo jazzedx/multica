@@ -5764,6 +5764,16 @@ export class ApiClient {
     });
   }
 
+  // Deletes an attachment the caller uploaded (or a workspace admin may
+  // remove). Used to drop an unbound upload when a draft is abandoned, and to
+  // remove a file from a feedback item.
+  async deleteAttachment(id: string, workspace?: WorkspaceScope): Promise<void> {
+    await this.fetch(`/api/attachments/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: workspaceHeader(workspace),
+    });
+  }
+
   // Fetches a fresh attachment metadata record. The server re-signs
   // `download_url` on every call (30 min expiry), so the click-time
   // download flow uses this endpoint to avoid handing the user a stale
@@ -5983,7 +5993,13 @@ export class ApiClient {
 
   async createExperienceFeedback(
     workspaceId: string,
-    body: { type_key: string; title: string; body?: string; scene_key: string },
+    body: {
+      type_key: string;
+      title: string;
+      body?: string;
+      scene_key: string;
+      attachment_ids?: string[];
+    },
     idempotencyKey: string,
   ) {
     const { parseExperienceFeedbackListItem } = await import("../experience-feedback/queries");
@@ -5994,6 +6010,18 @@ export class ApiClient {
     });
     return parseExperienceFeedbackListItem(raw, {
       endpoint: "POST /api/workspaces/:id/experience-feedback",
+    });
+  }
+
+  async addExperienceFeedbackAttachment(workspaceId: string, ref: string, attachmentId: string) {
+    const { ExperienceFeedbackAttachmentSchema } = await import("../experience-feedback/types");
+    const { parseWithFallback } = await import("./schema");
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/attachments`,
+      { method: "POST", body: JSON.stringify({ attachment_id: attachmentId }) },
+    );
+    return parseWithFallback(raw, ExperienceFeedbackAttachmentSchema, null, {
+      endpoint: "POST /api/workspaces/:id/experience-feedback/:ref/attachments",
     });
   }
 

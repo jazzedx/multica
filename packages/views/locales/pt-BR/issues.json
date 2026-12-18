@@ -47,7 +47,15 @@
     "view_diagram": "Ver fluxo de status",
     "scope": "Os membros podem enviar feedback. O responsável e o progresso acompanham a tarefa principal vinculada.",
     "verify_hint": "A aprovação encerra o feedback. Se o problema persistir, adicione detalhes ou uma captura para devolvê-lo ao desenvolvimento.",
-    "delete_hint": "Isso exclui permanentemente {{id}} “{{title}}”, os comentários e o histórico."
+    "delete_hint": "Isso exclui permanentemente {{id}} “{{title}}”, os comentários e o histórico.",
+    "attachments": "Anexos",
+    "upload_attachment": "Enviar anexos",
+    "attachment_hint": "Imagens, documentos, logs e outros arquivos de até 100 MB cada",
+    "remove_attachment": "Remover anexo",
+    "remove_attachment_failed": "Falha ao remover anexo",
+    "uploading": "Enviando...",
+    "upload_failed": "Falha no envio",
+    "attachment_uploading_hint": "Enviando anexos, aguarde..."
   },
   "feedback_counts": {
     "label": "Contagem de feedback",

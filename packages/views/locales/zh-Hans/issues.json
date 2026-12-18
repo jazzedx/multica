@@ -47,7 +47,15 @@
     "view_diagram": "查看状态流程图",
     "scope": "工作区成员均可提交反馈。关联后，处理人和进度随主任务同步。",
     "verify_hint": "通过后反馈会闭环。若仍未解决，请附上说明或截图，反馈将回到开发中。",
-    "delete_hint": "将永久删除 {{id}} \"{{title}}\" 及其评论和流转记录。"
+    "delete_hint": "将永久删除 {{id}} \"{{title}}\" 及其评论和流转记录。",
+    "attachments": "附件",
+    "upload_attachment": "上传附件",
+    "attachment_hint": "支持图片、文档、日志等常见文件，单个不超过 100 MB",
+    "remove_attachment": "移除附件",
+    "remove_attachment_failed": "移除附件失败",
+    "uploading": "上传中...",
+    "upload_failed": "上传失败",
+    "attachment_uploading_hint": "附件上传中，请稍候..."
   },
   "feedback_counts": {
     "label": "反馈统计",

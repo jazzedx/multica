@@ -47,7 +47,15 @@
     "view_diagram": "상태 흐름도 보기",
     "scope": "워크스페이스 멤버가 제출할 수 있습니다. 연결하면 기본 작업과 담당자 및 진행 상황이 동기화됩니다.",
     "verify_hint": "승인하면 피드백이 종료됩니다. 해결되지 않았다면 설명이나 스크린샷을 첨부해 개발 단계로 돌려보내세요.",
-    "delete_hint": "{{id}} “{{title}}” 및 댓글과 상태 기록이 영구 삭제됩니다."
+    "delete_hint": "{{id}} “{{title}}” 및 댓글과 상태 기록이 영구 삭제됩니다.",
+    "attachments": "첨부파일",
+    "upload_attachment": "첨부파일 업로드",
+    "attachment_hint": "이미지, 문서, 로그 등 일반 파일 지원(파일당 최대 100 MB)",
+    "remove_attachment": "첨부파일 제거",
+    "remove_attachment_failed": "첨부파일 제거 실패",
+    "uploading": "업로드 중…",
+    "upload_failed": "업로드 실패",
+    "attachment_uploading_hint": "첨부파일 업로드 중입니다. 잠시만 기다려 주세요…"
   },
   "feedback_counts": {
     "label": "피드백 통계",

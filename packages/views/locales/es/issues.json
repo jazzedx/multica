@@ -47,7 +47,15 @@
     "view_diagram": "Ver flujo de estados",
     "scope": "Los miembros pueden enviar comentarios. El responsable y el progreso se sincronizan con la tarea principal vinculada.",
     "verify_hint": "La aprobación cierra el comentario. Si sigue pendiente, añade detalles o una captura para devolverlo a desarrollo.",
-    "delete_hint": "Se eliminarán definitivamente {{id}} «{{title}}», sus comentarios y su historial."
+    "delete_hint": "Se eliminarán definitivamente {{id}} «{{title}}», sus comentarios y su historial.",
+    "attachments": "Archivos adjuntos",
+    "upload_attachment": "Subir archivos adjuntos",
+    "attachment_hint": "Imágenes, documentos, registros y otros archivos de hasta 100 MB cada uno",
+    "remove_attachment": "Quitar archivo adjunto",
+    "remove_attachment_failed": "No se pudo quitar el archivo adjunto",
+    "uploading": "Subiendo...",
+    "upload_failed": "Error al subir",
+    "attachment_uploading_hint": "Subiendo archivos adjuntos, espera un momento..."
   },
   "feedback_counts": {
     "label": "Total de comentarios",

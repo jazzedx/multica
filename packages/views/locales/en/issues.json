@@ -47,7 +47,15 @@
     "view_diagram": "View status workflow",
     "scope": "Workspace members can submit feedback. The assignee and progress follow the primary task once linked.",
     "verify_hint": "Approval closes the feedback. If unresolved, add details or a screenshot to return it to development.",
-    "delete_hint": "This permanently deletes {{id}} \"{{title}}\", its comments and status history."
+    "delete_hint": "This permanently deletes {{id}} \"{{title}}\", its comments and status history.",
+    "attachments": "Attachments",
+    "upload_attachment": "Upload attachments",
+    "attachment_hint": "Images, documents, logs and other files up to 100 MB each",
+    "remove_attachment": "Remove attachment",
+    "remove_attachment_failed": "Failed to remove attachment",
+    "uploading": "Uploading...",
+    "upload_failed": "Upload failed",
+    "attachment_uploading_hint": "Uploading attachments, please wait..."
   },
   "feedback_counts": {
     "label": "Feedback counts",

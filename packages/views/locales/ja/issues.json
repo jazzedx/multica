@@ -47,7 +47,15 @@
     "view_diagram": "ステータスの流れを表示",
     "scope": "ワークスペースのメンバーが投稿できます。リンク後はメインタスクの担当者と進捗が反映されます。",
     "verify_hint": "承認すると完了します。未解決の場合は説明か画像を添えて開発に戻してください。",
-    "delete_hint": "{{id}}「{{title}}」とコメント、変更履歴が完全に削除されます。"
+    "delete_hint": "{{id}}「{{title}}」とコメント、変更履歴が完全に削除されます。",
+    "attachments": "添付ファイル",
+    "upload_attachment": "添付ファイルをアップロード",
+    "attachment_hint": "画像・ドキュメント・ログなど一般的なファイルに対応（1 ファイル 100 MB まで）",
+    "remove_attachment": "添付ファイルを削除",
+    "remove_attachment_failed": "添付ファイルの削除に失敗しました",
+    "uploading": "アップロード中…",
+    "upload_failed": "アップロードに失敗しました",
+    "attachment_uploading_hint": "添付ファイルをアップロード中です。しばらくお待ちください…"
   },
   "feedback_counts": {
     "label": "フィードバック件数",

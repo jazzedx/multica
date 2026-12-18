@@ -47,7 +47,15 @@
     "view_diagram": "Voir le cycle de traitement",
     "scope": "Les membres peuvent envoyer des retours. Le responsable et la progression suivent la tâche principale liée.",
     "verify_hint": "L’approbation clôt le retour. Sinon, ajoutez des détails ou une capture pour le renvoyer en développement.",
-    "delete_hint": "{{id}} « {{title}} », ses commentaires et son historique seront définitivement supprimés."
+    "delete_hint": "{{id}} « {{title}} », ses commentaires et son historique seront définitivement supprimés.",
+    "attachments": "Pièces jointes",
+    "upload_attachment": "Importer des pièces jointes",
+    "attachment_hint": "Images, documents, journaux et autres fichiers jusqu’à 100 Mo chacun",
+    "remove_attachment": "Supprimer la pièce jointe",
+    "remove_attachment_failed": "Échec de la suppression de la pièce jointe",
+    "uploading": "Importation...",
+    "upload_failed": "Échec de l’importation",
+    "attachment_uploading_hint": "Importation des pièces jointes, veuillez patienter..."
   },
   "feedback_counts": {
     "label": "Nombre d’avis",
