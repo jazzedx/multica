@@ -7,7 +7,6 @@ import { IconButton } from "@multica/ui/components/common/icon-button";
 import {
   ArrowLeftRight,
   ChevronDown,
-  ChevronsUpDown,
   Pencil,
   Trash2,
   type IconComponent,
@@ -165,7 +164,6 @@ export function FeedbackListRowAction({
                   onClick={(event) => event.stopPropagation()}
                 >
                   {t(($) => $.feedback_board.more)}
-                  <ChevronsUpDown className="size-3.5 shrink-0" aria-hidden />
                   <ChevronDown className="size-3" aria-hidden />
                 </button>
               }
