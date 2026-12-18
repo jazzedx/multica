@@ -307,6 +307,9 @@ func TestExperienceFeedbackHubSummaryAndPendingAdmin(t *testing.T) {
 	if hubSummary.PendingForAdmin < 1 {
 		t.Fatalf("hub pending_for_admin = %d, want at least 1", hubSummary.PendingForAdmin)
 	}
+	if !hubSummary.CanManage {
+		t.Fatalf("hub member can_manage = false, want true in the hub")
+	}
 	foundSource := false
 	for _, src := range hubSummary.Sources {
 		if src.WorkspaceID == testWorkspaceID && src.Count >= 1 && src.Slug == handlerTestWorkspaceSlug {
@@ -325,6 +328,9 @@ func TestExperienceFeedbackHubSummaryAndPendingAdmin(t *testing.T) {
 	testutil.Call(t, testHandler.GetExperienceFeedbackSummary, sourceReq).Want(http.StatusOK).JSON(&sourceSummary)
 	if sourceSummary.PendingForAdmin != 0 {
 		t.Fatalf("non-hub pending_for_admin = %d, want 0", sourceSummary.PendingForAdmin)
+	}
+	if sourceSummary.CanManage {
+		t.Fatalf("non-hub member can_manage = true, want false")
 	}
 	if len(sourceSummary.Sources) != 0 {
 		t.Fatalf("non-hub sources = %+v, want none", sourceSummary.Sources)
@@ -355,6 +361,10 @@ func TestExperienceFeedbackHubSummaryAndPendingAdmin(t *testing.T) {
 	testutil.Call(t, testHandler.GetExperienceFeedbackSummary, reporterReq).Want(http.StatusOK).JSON(&reporterSummary)
 	if reporterSummary.NeedsVerifyMine < 1 {
 		t.Fatalf("reporter needs_verify_for_reporter = %d, want at least 1", reporterSummary.NeedsVerifyMine)
+	}
+	// The source workspace's owner is no hub member: no intake queue.
+	if reporterSummary.CanManage {
+		t.Fatalf("source workspace owner can_manage = true, want false outside the hub")
 	}
 
 	// view=pending_admin is the hub's intake queue: refused outside the hub.

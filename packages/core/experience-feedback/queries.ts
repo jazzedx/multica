@@ -153,6 +153,7 @@ export function parseExperienceFeedbackSummary(raw: unknown): ExperienceFeedback
     pending_for_admin: 0,
     needs_verify_for_reporter: 0,
     sources: [],
+    can_manage: false,
   }, { endpoint: "GET /api/workspaces/:id/experience-feedback/summary" });
 }
 

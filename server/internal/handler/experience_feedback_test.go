@@ -104,6 +104,19 @@ func TestExperienceFeedbackSummary(t *testing.T) {
 	if summary.All < 0 {
 		t.Fatalf("summary.all = %d", summary.All)
 	}
+	// Without a hub the intake queue follows the workspace role.
+	if !summary.CanManage {
+		t.Fatalf("owner can_manage = false, want true without a hub")
+	}
+	member := seedExperienceFeedbackMember(t, "member")
+	var memberSummary ExperienceFeedbackSummaryResponse
+	testutil.Call(t, testHandler.GetExperienceFeedbackSummary, withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/summary", nil), member),
+		"id", testWorkspaceID,
+	)).Want(http.StatusOK).JSON(&memberSummary)
+	if memberSummary.CanManage {
+		t.Fatalf("plain member can_manage = true, want false without a hub")
+	}
 }
 func seedExperienceFeedbackMember(t *testing.T, role string) string {
 	t.Helper()

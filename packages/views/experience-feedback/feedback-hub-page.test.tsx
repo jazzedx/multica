@@ -41,11 +41,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderHub(role: string, pending = 23, verify = 2) {
+function renderHub(role: string, pending = 23, verify = 2, canManage = role === "owner" || role === "admin") {
   member.role = role;
   const summary = {
     all: 40, accepted_bucket: 10, closed_bucket: 7,
     pending_for_admin: pending, needs_verify_for_reporter: verify,
+    can_manage: canManage,
   };
   const requests: URLSearchParams[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
@@ -117,6 +118,20 @@ describe("Feedback hub action cards", () => {
     expect(card).toHaveAttribute("aria-pressed", "true");
     expect(last().view).toBe("needs_verify");
     expect(screen.queryByText("Total 1")).toBeNull();
+  });
+
+  it("follows the server's can_manage, not the workspace role", async () => {
+    renderHub("owner", 4, 0, false);
+    await screen.findByText("Total 40");
+    expect(screen.queryByRole("button", { name: /待受理/ })).toBeNull();
+    await userEvent.click(screen.getByRole("combobox", { name: "只看" }));
+    await screen.findByRole("option", { name: "待我处理" });
+    expect(screen.queryByRole("option", { name: "待受理" })).toBeNull();
+    cleanup();
+
+    const { last } = renderHub("member", 4, 0, true);
+    fireEvent.click(await screen.findByRole("button", { name: "待受理 4" }));
+    await waitFor(() => expect(last().view).toBe("pending_admin"));
   });
 
   it("keeps both empty queues selectable for an admin", async () => {

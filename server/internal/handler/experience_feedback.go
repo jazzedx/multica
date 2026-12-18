@@ -105,6 +105,16 @@ func isExperienceFeedbackAdmin(role string) bool {
 	return role == "owner" || role == "admin"
 }
 
+// experienceFeedbackCanTriage reports whether the viewer may use 「待受理」,
+// the intake queue: managers of the hub, or without a hub the workspace's
+// owners and admins. The list and the summary share it so they cannot drift.
+func experienceFeedbackCanTriage(acc experienceFeedbackAccess, role string) bool {
+	if !acc.hubEnabled {
+		return isExperienceFeedbackAdmin(role)
+	}
+	return acc.canManage()
+}
+
 type ExperienceFeedbackHandlerView struct {
 	Type string `json:"type"`
 	ID   string `json:"id"`
@@ -178,6 +188,9 @@ type ExperienceFeedbackSummaryResponse struct {
 	PendingForAdmin int64                          `json:"pending_for_admin"`
 	NeedsVerifyMine int64                          `json:"needs_verify_for_reporter"`
 	Sources         []ExperienceFeedbackSourceView `json:"sources"`
+	// CanManage tells the web whether the viewer may open the 「待受理」
+	// intake queue, so it never offers a view the list would refuse.
+	CanManage bool `json:"can_manage"`
 }
 
 // experienceFeedbackListFilters resolves the list query into column filters.
@@ -580,12 +593,7 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		h.similarFeedback(w, r, acc, title, r.URL.Query().Get("similar_scene"))
 		return
 	}
-	// 「待受理」 is the hub's intake queue: only hub members may ask for it.
-	// Without a hub the legacy role rule applies.
-	admin := acc.canManage()
-	if !acc.hubEnabled {
-		admin = isExperienceFeedbackAdmin(member.Role)
-	}
+	admin := experienceFeedbackCanTriage(acc, member.Role)
 	filters, ok := experienceFeedbackListFilters(r, viewerUserID, admin, acc.seesHub())
 	if !ok {
 		writeError(w, http.StatusForbidden, "forbidden")
@@ -741,10 +749,7 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var pendingAdmin int64
-	admin := acc.canManage()
-	if !acc.hubEnabled {
-		admin = isExperienceFeedbackAdmin(member.Role)
-	}
+	admin := experienceFeedbackCanTriage(acc, member.Role)
 	if admin {
 		pendingAdmin, err = h.Queries.CountExperienceFeedbackByStatus(r.Context(), db.CountExperienceFeedbackByStatusParams{
 			WorkspaceID: acc.storageWS,
@@ -787,6 +792,7 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 		PendingForAdmin: pendingAdmin,
 		NeedsVerifyMine: needsVerify,
 		Sources:         sources,
+		CanManage:       admin,
 	})
 }
 

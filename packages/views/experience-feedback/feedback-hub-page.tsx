@@ -9,7 +9,6 @@ import { api } from "@multica/core/api";
 import { toast } from "sonner";
 import { EXPERIENCE_FEEDBACK_V1_FLAG } from "@multica/core/feature-flags";
 import { useFeatureEnabled } from "@multica/core/config";
-import { isWorkspaceAdminLike, useCurrentMember } from "@multica/core/permissions";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { MessageSquare, TriangleAlert } from "@multica/ui/icons";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -66,15 +65,12 @@ export function FeedbackHubPage() {
   const { t } = useT("issues");
   const enabled = useFeatureEnabled(EXPERIENCE_FEEDBACK_V1_FLAG, false);
   const wsId = useWorkspaceId() ?? "";
-  const { role } = useCurrentMember(wsId);
-  const isAdmin = isWorkspaceAdminLike(role);
   const queryClient = useQueryClient();
   const { searchParams, replaceSearch } = useNavigation();
   const { sceneLineFor } = useFeedbackSceneCatalog();
   const { t: tBoards } = useT("boards");
   const [bucket, setBucket] = useState<FeedbackBucket>("all");
   const [selectedView, setView] = useState<FeedbackView>("all");
-  const view = selectedView === "pending_admin" && !isAdmin ? "all" : selectedView;
   const [filter, setFilter] = useState<ExperienceFeedbackFilter>(() =>
     parseExperienceFeedbackFilter(searchParams),
   );
@@ -109,6 +105,10 @@ export function FeedbackHubPage() {
     ...experienceFeedbackSummaryOptions(wsId),
     enabled: enabled && !!wsId,
   });
+  // The server decides who may use the 待受理 intake queue (hub managers, or
+  // workspace admins when there is no hub); the local role does not.
+  const isAdmin = summaryQuery.data?.can_manage ?? false;
+  const view = selectedView === "pending_admin" && !isAdmin ? "all" : selectedView;
   const apiFilter: ExperienceFeedbackFilter = {
     ...filter,
     keyword: titleQuery,

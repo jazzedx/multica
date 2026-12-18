@@ -7,7 +7,6 @@ import { useFeatureEnabled } from "@multica/core/config";
 import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
 import { experienceFeedbackSummaryOptions } from "@multica/core/experience-feedback/queries";
 import { experienceFeedbackRailBadgeCount } from "@multica/core/experience-feedback/rail-badge";
-import { useCurrentMember } from "@multica/core/permissions";
 import { CappedNumberFlow } from "@multica/ui/components/ui/number-flow";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { cn } from "@multica/ui/lib/utils";
@@ -29,10 +28,9 @@ function EnabledFeedbackRailEntry() {
   const active = pathname.includes("/feedback");
 
   const wsId = ws?.id ?? "";
-  const { role } = useCurrentMember(wsId);
   const summaryQuery = useQuery(experienceFeedbackSummaryOptions(wsId));
 
-  const badge = experienceFeedbackRailBadgeCount(summaryQuery.data, role);
+  const badge = experienceFeedbackRailBadgeCount(summaryQuery.data);
 
   return (
     <li className="list-none">

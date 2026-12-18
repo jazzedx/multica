@@ -93,6 +93,8 @@ export const ExperienceFeedbackSummarySchema = z.object({
   pending_for_admin: z.number().catch(0),
   needs_verify_for_reporter: z.number().catch(0),
   sources: z.array(ExperienceFeedbackSourceSchema).catch([]),
+  /** Server decision: may the viewer use the 待受理 intake queue. */
+  can_manage: z.boolean().catch(false),
 });
 
 export type ExperienceFeedbackSummary = z.infer<typeof ExperienceFeedbackSummarySchema>;
