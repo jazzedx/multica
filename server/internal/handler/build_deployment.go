@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"net/http"
@@ -33,6 +34,9 @@ const (
 	buildReportTokenEnv          = "MULTICA_BUILD_REPORT_TOKEN"
 	buildDeploymentsDefaultLimit = 20
 	buildDeploymentsMaxLimit     = 100
+	// buildDeploymentAllocateAttempts bounds the retries of a server-allocated
+	// version that lost a race on the (workspace, month, seq) unique index.
+	buildDeploymentAllocateAttempts = 5
 )
 
 type BuildDeploymentResponse struct {
@@ -230,31 +234,38 @@ func (h *Handler) CreateBuildDeployment(w http.ResponseWriter, r *http.Request) 
 
 	var version deployment.Version
 	versionText := strings.TrimSpace(req.Version)
-	if versionText != "" {
+	explicitVersion := versionText != ""
+	if explicitVersion {
 		parsed, err := deployment.ParseVersion(versionText)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid version")
 			return
 		}
 		version = parsed
-	} else {
-		now := time.Now().UTC()
-		yearOffset := now.Year() - deployment.FirstVersionYear
-		month := int(now.Month())
-		var nextSeq int32
-		if err := h.DB.QueryRow(r.Context(), `SELECT COALESCE(MAX(seq), 0) + 1
-FROM build_deployments
-WHERE workspace_id = $1 AND year_offset = $2 AND month = $3`, wsUUID, yearOffset, month).Scan(&nextSeq); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to allocate version")
-			return
-		}
-		version = deployment.Version{YearOffset: yearOffset, Month: month, Seq: int(nextSeq)}
-		versionText = version.String()
 	}
 
-	// Serialize the insert with LockWorkspaceForDelete. A delayed report must
-	// not recreate a build after the workspace has been removed.
-	row, err := scanBuildDeployment(h.DB.QueryRow(r.Context(), `WITH live AS (
+	// A server-allocated version can collide with a concurrent report that
+	// read the same MAX(seq); retry the allocation a few times before giving
+	// up. An explicit version is attempted once.
+	var row buildDeploymentRow
+	for attempt := 1; ; attempt++ {
+		if !explicitVersion {
+			now := time.Now().UTC()
+			yearOffset := now.Year() - deployment.FirstVersionYear
+			month := int(now.Month())
+			nextSeq, err := h.nextBuildDeploymentSeq(r.Context(), wsUUID, yearOffset, month)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to allocate version")
+				return
+			}
+			version = deployment.Version{YearOffset: yearOffset, Month: month, Seq: nextSeq}
+			versionText = version.String()
+		}
+
+		// Serialize the insert with LockWorkspaceForDelete. A delayed report must
+		// not recreate a build after the workspace has been removed.
+		var err error
+		row, err = scanBuildDeployment(h.DB.QueryRow(r.Context(), `WITH live AS (
     SELECT id FROM workspace WHERE id = $1 FOR KEY SHARE
 )
 INSERT INTO build_deployments
@@ -264,24 +275,45 @@ INSERT INTO build_deployments
 SELECT live.id, $2, $3, $4, $5, $6, $7, $8, $9, 'building', $10, $11, $12, now(), now(), now()
 FROM live
 RETURNING `+buildDeploymentColumns,
-		wsUUID, repoUUID, versionText, version.YearOffset, version.Month, version.Seq,
-		req.CommitSHA, req.CommitSubject, req.Branch, req.Image, req.Environment, req.TriggeredBy))
-	if err != nil {
+			wsUUID, repoUUID, versionText, version.YearOffset, version.Month, version.Seq,
+			req.CommitSHA, req.CommitSubject, req.Branch, req.Image, req.Environment, req.TriggeredBy))
+		if err == nil {
+			break
+		}
 		if isNotFound(err) {
 			writeError(w, http.StatusNotFound, "workspace not found")
 			return
 		}
-		if isUniqueViolation(err) {
-			writeJSON(w, http.StatusConflict, map[string]string{
-				"error":        "version_taken",
-				"next_version": deployment.FormatVersion(version.YearOffset, version.Month, version.Seq+1),
-			})
+		if !isUniqueViolation(err) {
+			writeError(w, http.StatusInternalServerError, "failed to create build deployment")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "failed to create build deployment")
+		if !explicitVersion && attempt < buildDeploymentAllocateAttempts {
+			continue
+		}
+		// Point the client at the first free seq of the month, not the
+		// requested seq+1, so a retry with next_version converges.
+		nextSeq, seqErr := h.nextBuildDeploymentSeq(r.Context(), wsUUID, version.YearOffset, version.Month)
+		if seqErr != nil {
+			writeError(w, http.StatusInternalServerError, "failed to allocate version")
+			return
+		}
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error":        "version_taken",
+			"next_version": deployment.FormatVersion(version.YearOffset, version.Month, nextSeq),
+		})
 		return
 	}
 	writeJSON(w, http.StatusCreated, buildDeploymentToResponse(row))
+}
+
+// nextBuildDeploymentSeq returns the first free seq of a workspace's month.
+func (h *Handler) nextBuildDeploymentSeq(ctx context.Context, wsUUID pgtype.UUID, yearOffset, month int) (int, error) {
+	var nextSeq int32
+	err := h.DB.QueryRow(ctx, `SELECT COALESCE(MAX(seq), 0) + 1
+FROM build_deployments
+WHERE workspace_id = $1 AND year_offset = $2 AND month = $3`, wsUUID, yearOffset, month).Scan(&nextSeq)
+	return int(nextSeq), err
 }
 
 type finishBuildDeploymentRequest struct {

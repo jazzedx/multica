@@ -95,14 +95,14 @@ resolve_commit_subject() {
   fi
 }
 
+# start_body omits the version so the server allocates the next free one for
+# the current month (MAX(seq)+1).
 start_body() {
-  local version="$1"
   local repo_part=""
   if [[ -n ${MULTICA_BUILD_REPOSITORY_ID:-} ]]; then
     repo_part=",\"repository_id\":\"$(json_escape "$MULTICA_BUILD_REPOSITORY_ID")\""
   fi
-  printf '{"version":"%s","commit_sha":"%s","commit_subject":"%s","branch":"%s","image":"%s","environment":"%s","triggered_by":"%s"%s}' \
-    "$(json_escape "$version")" \
+  printf '{"commit_sha":"%s","commit_subject":"%s","branch":"%s","image":"%s","environment":"%s","triggered_by":"%s"%s}' \
     "$(json_escape "$(resolve_commit_sha)")" \
     "$(json_escape "$(resolve_commit_subject)")" \
     "$(json_escape "$(resolve_branch)")" \
@@ -113,39 +113,26 @@ start_body() {
 }
 
 cmd_start() {
-  local tmpdir body_file response_file code version next_version id
+  local tmpdir body response_file code version id attempt
   tmpdir=$(mktemp -d)
   trap 'rm -rf -- "$tmpdir"' RETURN
-  body_file="$tmpdir/request.json"
   response_file="$tmpdir/response.json"
   : >"$response_file"
+  body=$(start_body)
 
-  local year month x
-  year=$(date -u +%Y)
-  month=$((10#$(date -u +%m)))
-  x=$((10#$year - 2026))
-  if (( x < 0 || month < 1 || month > 12 )); then
-    echo "build-report: cannot derive version from date ${year}-${month}" >&2
-    return 0
-  fi
-  version="v${x}.${month}.1"
-  start_body "$version" >"$body_file"
-
-  code=$(http_post "${BASE_URL}/api/workspaces/${WORKSPACE_ID}/build-deployments" "$(cat "$body_file")" "$response_file")
-  if [[ $code == "409" ]]; then
-    next_version=$(json_string_field "$response_file" next_version)
-    if [[ -n $next_version ]]; then
-      version="$next_version"
-      start_body "$version" >"$body_file"
-      code=$(http_post "${BASE_URL}/api/workspaces/${WORKSPACE_ID}/build-deployments" "$(cat "$body_file")" "$response_file")
-    fi
-  fi
+  # The server retries its own allocation, but a 409 can still surface when
+  # several builds start at once; each retry allocates afresh.
+  for attempt in 1 2 3 4 5; do
+    code=$(http_post "${BASE_URL}/api/workspaces/${WORKSPACE_ID}/build-deployments" "$body" "$response_file")
+    [[ $code == "409" ]] || break
+  done
 
   if [[ $code != "201" && $code != "200" ]]; then
     echo "build-report: start failed with HTTP ${code}: $(trim_file "$response_file")" >&2
     return 0
   fi
   id=$(json_string_field "$response_file" id)
+  version=$(json_string_field "$response_file" version)
   if [[ -z $id ]]; then
     echo "build-report: start response did not include an id: $(trim_file "$response_file")" >&2
     return 0
