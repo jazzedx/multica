@@ -11,6 +11,9 @@ cd "$fixture"
 export JWT_SECRET=fixture COLLAB_SECRET=fixture MULTICA_IMAGE_TAG=test-release
 export MULTICA_COLLAB_IMAGE=local/collab
 export COMPOSE_PROJECT_NAME=test-deploy
+# Keep a managed host's live nginx site and release lock out of the run.
+unset VERTEX_NGINX_SITE
+export VERTEX_NGINX_DEFAULT_SITE="$fixture/no-site"
 unset MULTICA_POISSON_RUNTIME_ID MULTICA_POISSON_RUNTIME_KEY_FILE MULTICA_POISSON_RUNTIME_KEY_SOURCE
 
 git() {

@@ -40,8 +40,10 @@ trap report_fail_on_exit EXIT
 
 # Serialize the build and cutover on the managed host. Never silently
 # fall back to an in-place restart when a configured site is missing.
-if [[ -n ${VERTEX_NGINX_SITE:-} || -e /etc/nginx/sites-enabled/multica ]]; then
-  export VERTEX_NGINX_SITE=${VERTEX_NGINX_SITE:-/etc/nginx/sites-enabled/multica}
+# VERTEX_NGINX_DEFAULT_SITE only exists so tests can ignore the host's site.
+default_site=${VERTEX_NGINX_DEFAULT_SITE:-/etc/nginx/sites-enabled/multica}
+if [[ -n ${VERTEX_NGINX_SITE:-} || -e $default_site ]]; then
+  export VERTEX_NGINX_SITE=${VERTEX_NGINX_SITE:-$default_site}
   [[ -f $VERTEX_NGINX_SITE ]]
   exec 9>/run/lock/multica-release.lock
   flock -n 9 || { echo "Another release is running" >&2; exit 1; }
