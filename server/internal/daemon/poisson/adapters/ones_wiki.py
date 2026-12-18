@@ -799,8 +799,14 @@ def _read_tree(client, token, team, arguments, store=None, bearer=None):
         index['source'] = 'openapi'
     result = _tree_result(index, arguments)
     if store is not None:
+        # Moves only accept the latest revision read, so keep one snapshot per
+        # team and space; older rows (and the unkeyed legacy 'tree' rows)
+        # would otherwise accumulate in the member's state forever.
+        key, kind = 'tree:' + result['tree_revision'], 'tree:' + index['space_id']
+        store.execute("DELETE FROM operations WHERE team=? AND fingerprint IN (?, 'tree') AND request_id<>?",
+                      (team, kind, key))
         store.execute('INSERT OR REPLACE INTO operations VALUES (?, ?, ?, ?)',
-                      ('tree:' + result['tree_revision'], team, 'tree', json.dumps(index)))
+                      (key, team, kind, json.dumps(index)))
     return result
 
 

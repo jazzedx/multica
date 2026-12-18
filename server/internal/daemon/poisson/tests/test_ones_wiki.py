@@ -1,7 +1,9 @@
 """Offline, cross-platform tests for authenticated Wiki writes and key provisioning."""
+from contextlib import closing
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -239,6 +241,23 @@ with wiki._member_store('org', 'member') as store:
         self.client.request.return_value = rows(wiki._OPENAPI_PAGE_LIMIT)
         with self.assertRaisesRegex(wiki.WikiError, 'too many pages'):
             wiki._openapi_tree(self.client, 'key', 'one', 'space')
+
+    def test_directory_reads_keep_one_snapshot_per_space(self):
+        def index(space, title):
+            return {'space_id': space, 'root_id': 'root',
+                    'nodes': {'root': {'id': 'root', 'title': 'Root', 'parent_id': None},
+                              'page': {'id': 'page', 'title': title, 'parent_id': 'root'}},
+                    'children': {'root': ['page'], 'page': []}}
+        legacy = self.enterContext(patch.object(wiki, '_legacy_tree'))
+        revisions = []
+        for space, title in [('space', 'First'), ('space', 'Second'), ('other', 'First')]:
+            legacy.return_value = index(space, title)
+            revisions.append(self.invoke('wiki_read_page_tree', {'space_id': space, 'team': 'one'})['tree_revision'])
+        self.assertEqual(len(set(revisions)), 3)
+        [database] = self.root.rglob('state.sqlite')
+        with closing(sqlite3.connect(database)) as store:
+            stored = sorted(row[0] for row in store.execute("SELECT request_id FROM operations WHERE request_id LIKE 'tree:%'"))
+        self.assertEqual(stored, sorted('tree:' + rev for rev in revisions[1:]))
 
     def test_isolated_relay_process_loads_wiki_adapter(self):
         envelope = {'adapter': 'ones-wiki', 'username': 'user', 'secret': 'fixture',
