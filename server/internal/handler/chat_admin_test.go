@@ -211,6 +211,33 @@ func TestListAdminChatSessions_TimeRangeFiltersByActivity(t *testing.T) {
 	if len(old) != 0 {
 		t.Fatalf("expected no rows before 2000, got %d", len(old))
 	}
+
+	// A window around the owner session's last message includes it, though
+	// the session row itself was created today.
+	now := time.Now().UTC()
+	around29 := f.sessionsByID(f.list(t, url.Values{
+		"from": {now.Add(-29*24*time.Hour - time.Hour).Format(time.RFC3339)},
+		"to":   {now.Add(-29*24*time.Hour + time.Hour).Format(time.RFC3339)},
+	}))
+	if _, ok := around29[f.ownerSession]; !ok {
+		t.Fatal("a window around the last message must include the session")
+	}
+	if _, ok := around29[f.memberSession]; ok {
+		t.Fatal("a session last active 30 days ago must fall outside a 29-day window")
+	}
+
+	// An old thread answered today is today's activity, not its creation day's.
+	insertAdminChatMessage(t, f.memberSession, "user", "Following up on the invoice export.")
+	today := f.sessionsByID(f.list(t, url.Values{
+		"from": {now.Add(-time.Hour).Format(time.RFC3339)},
+		"to":   {now.Add(time.Hour).Format(time.RFC3339)},
+	}))
+	if _, ok := today[f.memberSession]; !ok {
+		t.Fatal("a session created 30 days ago with a message today must appear in a today window")
+	}
+	if _, ok := today[f.ownerSession]; ok {
+		t.Fatal("a session created today whose last message is 29 days old must not appear in a today window")
+	}
 }
 
 // TestListAdminChatSessions_UserCountsFacet covers the user filter's dropdown
