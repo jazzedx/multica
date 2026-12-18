@@ -88,7 +88,7 @@ export function BoardSelect({
       <SelectContent align="start" alignItemWithTrigger={false} side="bottom">
         {options.map((option, index) => (
           <Fragment key={option.value === "" ? UNSET : option.value}>
-            {index > 0 && option.group !== options[index - 1].group ? <SelectSeparator /> : null}
+            {index > 0 && option.group !== options[index - 1]?.group ? <SelectSeparator /> : null}
             <SelectItem value={option.value === "" ? UNSET : option.value}>
               <span className="truncate">{option.label}</span>
             </SelectItem>
