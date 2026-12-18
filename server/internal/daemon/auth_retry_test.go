@@ -2,9 +2,11 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -50,6 +52,41 @@ func TestAuthRetryOneProbeAcrossRuntimes(t *testing.T) {
 		if retry.pending() {
 			t.Fatalf("unrelated status %d delayed polling", status)
 		}
+	}
+}
+
+func TestAuthRetryKeepsBackoffWhenProbeGetsNoAnswer(t *testing.T) {
+	for name, probeErr := range map[string]error{
+		"deadline": context.DeadlineExceeded,
+		"canceled": fmt.Errorf("heartbeat: %w", context.Canceled),
+		"network":  &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var retry authRetry
+			now := time.Now()
+			gen, _ := retry.begin(now)
+			retry.finish(gen, &requestError{StatusCode: http.StatusUnauthorized}, now)
+			now = now.Add(15 * time.Second)
+			gen, ok := retry.begin(now)
+			if !ok {
+				t.Fatal("expected probe after the cooldown")
+			}
+			retry.finish(gen, probeErr, now)
+			if !retry.pending() {
+				t.Fatal("a probe without an HTTP answer cleared the cooldown")
+			}
+			gen, ok = retry.begin(now)
+			if !ok {
+				t.Fatal("probe slot was not released")
+			}
+			retry.finish(gen, &requestError{StatusCode: http.StatusUnauthorized}, now)
+			if _, ok := retry.begin(now.Add(30*time.Second - time.Nanosecond)); ok {
+				t.Fatal("back-off restarted instead of doubling to 30s")
+			}
+			if _, ok := retry.begin(now.Add(30 * time.Second)); !ok {
+				t.Fatal("expected probe after 30s")
+			}
+		})
 	}
 }
 

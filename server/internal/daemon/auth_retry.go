@@ -48,9 +48,15 @@ func (a *authRetry) finish(generation uint64, err error, now time.Time) {
 		return
 	}
 	a.probing = false
-	a.checkLogin = false
 	var resp *requestError
-	if errors.As(err, &resp) && (resp.StatusCode == http.StatusUnauthorized || resp.serverURLRejected()) {
+	if err != nil && !errors.As(err, &resp) {
+		// No HTTP answer (timeout, cancellation, dropped connection) says
+		// nothing about the credentials: keep the cooldown and its back-off
+		// so the next probe still runs on schedule.
+		return
+	}
+	a.checkLogin = false
+	if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.serverURLRejected()) {
 		a.generation++
 		a.checkLogin = resp.StatusCode == http.StatusUnauthorized
 		a.delay = min(5*time.Minute, max(15*time.Second, 2*a.delay, authRetryAfter(resp.RetryAfter, now)))
