@@ -558,7 +558,9 @@ export function ManualCreatePanel({
       const activeAttachmentIds = draftAttachments
         .filter((a) => contentReferencesAttachment(description ?? "", a))
         .map((a) => a.id);
-      if (assigneeType === "squad" && assigneeId && status !== "backlog" &&
+      // Parked statuses start nothing (and send suppress_run), so they need no
+      // setup; which statuses park is per-workspace, never just Backlog.
+      if (assigneeType === "squad" && assigneeId && !isParked(status) &&
         !(await squadSetup.prepare(assigneeId))) return false;
       let issue: Issue;
       if (anchorCommentId && sourcePreview) {

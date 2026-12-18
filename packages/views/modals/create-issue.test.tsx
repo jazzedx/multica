@@ -18,6 +18,7 @@ import enCommon from "../locales/en/common.json";
 import enModals from "../locales/en/modals.json";
 import enEditor from "../locales/en/editor.json";
 import enIssues from "../locales/en/issues.json";
+import { issueStatusListOptions } from "@multica/core/issue-statuses/queries";
 
 const TEST_RESOURCES = {
   // `editor` carries the shared upload-gate copy ("Uploading...").
@@ -228,6 +229,11 @@ let mockUploadIdSeq = 0;
 
 // Mocked at the context module rather than the barrel so <AppLink> stays the
 // real component and its click contract is what the test exercises.
+const mockSquadPrepare = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../squads/use-squad-setup", () => ({
+  useSquadSetup: () => ({ prepare: mockSquadPrepare, dialog: null }),
+}));
+
 vi.mock("../navigation/context", () => ({
   useNavigation: () => ({ push: mockPush }),
   useOptionalNavigation: () => ({ push: mockPush }),
@@ -678,10 +684,10 @@ import {
   ManualCreatePanel,
 } from "./create-issue";
 
-function renderModal(element: React.ReactElement) {
-  const qc = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+function renderModal(
+  element: React.ReactElement,
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
     <I18nWrapper>
       <QueryClientProvider client={qc}>{element}</QueryClientProvider>
@@ -2585,6 +2591,42 @@ describe("CreateIssueModal", () => {
       });
       expect(mockUpdateIssue).not.toHaveBeenCalled();
       openSpy.mockRestore();
+    });
+
+    it("skips squad setup only where the workspace parks agents", async () => {
+      const user = userEvent.setup();
+      mockDraftStore.draft.manual.status = "backlog";
+      mockDraftStore.draft.manual.assigneeType = "squad";
+      mockDraftStore.draft.manual.assigneeId = "squad-1";
+      mockCreateIssue.mockResolvedValue({ id: "issue-squad-1", identifier: "MUL-7", title: "Squad task", status: "backlog" });
+
+      // Default catalog: Backlog parks, so nothing starts and nothing needs setup.
+      const first = renderModal(<CreateIssueModal onClose={vi.fn()} />);
+      await user.type(screen.getByPlaceholderText("Issue title"), "Squad task");
+      await user.click(screen.getByRole("button", { name: "Create & park" }));
+      await waitFor(() => expect(mockCreateIssue).toHaveBeenCalledWith(expect.objectContaining({ suppress_run: true })));
+      expect(mockSquadPrepare).not.toHaveBeenCalled();
+      first.unmount();
+
+      // A workspace where Backlog auto-starts: the squad runs, so set it up first.
+      mockCreateIssue.mockClear();
+      mockDraftStore.draft.manual.status = "backlog";
+      mockDraftStore.draft.manual.assigneeType = "squad";
+      mockDraftStore.draft.manual.assigneeId = "squad-1";
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      qc.setQueryData(issueStatusListOptions("ws-test").queryKey, {
+        statuses: [{
+          id: "st-backlog", workspace_id: "ws-test", key: "backlog", name: "Backlog", description: "", category: "backlog",
+          color: "#888888", is_system: true, parks_agent: false, position: 0, archived_at: null, created_at: "", updated_at: "",
+        }],
+        categories: [], total: 1,
+      } as never);
+      renderModal(<CreateIssueModal onClose={vi.fn()} />, qc);
+      await user.type(screen.getByPlaceholderText("Issue title"), "Squad task");
+      await user.click(screen.getByRole("button", { name: /^Create/ }));
+      await waitFor(() => expect(mockSquadPrepare).toHaveBeenCalledWith("squad-1"));
+      await waitFor(() => expect(mockCreateIssue).toHaveBeenCalledWith(expect.objectContaining({ status: "backlog", assignee_id: "squad-1" })));
+      expect(mockCreateIssue).toHaveBeenCalledWith(expect.not.objectContaining({ suppress_run: true }));
     });
 
     it("surfaces run_suppressed as not started without offering Move to Todo & start", async () => {
