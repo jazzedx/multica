@@ -834,6 +834,35 @@ OQ/待确认知识处理写入结构化决定评论（`<!-- analysis:decision re
 | --- | --- | --- |
 | `server/internal/handler/requirement_flow.go` | G2 分支内加载项目知识库状态并调用 `requirementmgmt.G2RangeProblems` 追加预检 problems | Low. One conditional block inside the existing gate decision; G3–G5 unchanged. |
 
+### MULT-100 G3 PRD 自动生成、自动登记产物与确认卡
+
+G2 通过后的标准需求进入 G3 时，前端基于分析包与项目 `02 业务知识` 规则资产确定性生成
+PRD 草稿（`cockpit/docs/prd-model.ts` 复用 `studio-model.ts` 的 `parsePrdSpec`/
+`generatePrdDraft`/`renderSpecRequirement`），写入 `03 阶段文档` 的 `PRD` 分类，元信息头记录
+项目、关联需求、文档类型、来源知识条目/规则 ID、上游 revision（如有）与生成方式（AI 草稿），
+并自动在需求 Issue 写入 `pipeline:artifact stage=station_3 kind=prd` 登记评论；无需人工选择
+文档或点击登记。G3 确认卡（`cockpit/docs/prd-confirmation.tsx`）展示 REQ 数量、AC 覆盖、
+已确认 `BR-*` 规则覆盖、待确认/风险项、PRD 文档链接与 revision、相对上一版差异摘要；支持
+`通过 G3 PRD 确认`（调用既有 `/api/requirements/gate`，`gateId=gate_3`，人工身份）、`继续修改`
+（会话反馈 → 可审阅差异 → 基于最新 revision 应用，409 冲突时不覆盖人工编辑并重新生成差异）与
+`自动修订`（最多 1 轮，补齐缺失验收标准与未覆盖已确认规则，未知引用保留给人工）。人直接编辑
+PRD 文档后自动重算预检并刷新确认卡；无新增表、存储或路由。
+
+- 前端：`cockpit/docs/prd-model.ts`（生成/预检/差异/修订/自动修订纯模型）、
+  `cockpit/docs/prd-confirmation.tsx`（G3 确认卡）、`model.ts`（阶段文档元信息头可选
+  `上游 revision` / `生成方式` 字段）、`requirement-analysis.tsx`（自动生成与登记、G3 卡挂载、
+  文档编辑后刷新）、`copy.ts`、`index.ts`。
+- 服务端：`server/internal/custom/requirementmgmt/prd.go` 提供 `G3PRDProblems`（在既有
+  `PRDApprovalProblems` 基础上校验已确认 `BR-*` 规则覆盖与未知资产引用），G3 门禁在
+  `requirement_flow.go` 中复用同一目录加载并调用它。
+- 新增单测：`cockpit/docs/prd-model.test.ts`、`cockpit/docs/docs-workbench.test.tsx`
+  自动生成/预检/直接编辑刷新/自动修订/继续修改与 409 冲突用例、
+  `server/internal/custom/requirementmgmt/prd_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/requirement_flow.go` | 门禁入口在 G2/G3 时加载项目知识库状态与素材 ID；G3 文档校验改调 `requirementmgmt.G3PRDProblems`（内部先调用既有 `PRDApprovalProblems`） | Low. Extends the existing conditional catalog load and swaps one PRD check call; ordering/artifact checks unchanged. |
+
 ### MULT-93 调研工作台四 Zone
 
 `/cockpit/research` now renders `ResearchWorkbench`

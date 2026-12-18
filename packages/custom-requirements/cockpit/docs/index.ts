@@ -1,4 +1,6 @@
 export * from "./analysis-model";
+export * from "./prd-model";
+export { G3ConfirmationCard } from "./prd-confirmation";
 export { DocsWorkbench, type DocsWorkbenchProps } from "./docs-workbench";
 export { DOCS_COPY } from "./copy";
 export { RequirementAnalysis } from "./requirement-analysis";

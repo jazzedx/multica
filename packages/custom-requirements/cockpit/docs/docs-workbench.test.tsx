@@ -41,6 +41,7 @@ const mocks = vi.hoisted(() => ({
   changesEntries: {} as Record<string, unknown>,
   assistantReply: { available: true, reply: "" } as unknown,
   assistantError: null as unknown,
+  docVersion: null as { content: string; revision?: number } | null,
 }));
 
 vi.mock("@multica/core/docs", () => ({
@@ -57,6 +58,10 @@ vi.mock("@multica/core/docs", () => ({
   docVersionsOptions: (wsId: string, id: string) => ({
     queryKey: ["test-doc-versions", wsId, id],
     queryFn: async () => [],
+  }),
+  docVersionOptions: (wsId: string, id: string, number: number) => ({
+    queryKey: ["test-doc-version", wsId, id, number],
+    queryFn: async () => mocks.docVersion,
   }),
 }));
 
@@ -417,6 +422,7 @@ beforeEach(() => {
   mocks.changesEntries = {};
   mocks.assistantReply = { available: true, reply: "建议补充超期 >30 天禁用逻辑" };
   mocks.assistantError = null;
+  mocks.docVersion = null;
   mocks.onSelectRequirement.mockReset();
   mocks.onChanged.mockReset();
   mocks.onOpenWorkbench.mockReset();
@@ -942,6 +948,342 @@ describe("DocsWorkbench four zones", () => {
     expect(alert.textContent).toContain("门禁记录失败");
     expect(alert.textContent).toContain("G2 预检：需求正文缺少「## 来源追溯」");
     expect(mocks.updateIssue).not.toHaveBeenCalled();
+  });
+});
+
+function g3CatalogRaw(stageDocs: unknown[] = []) {
+  const base = baseCatalogRaw();
+  return {
+    ...base,
+    knowledge: [
+      ...base.knowledge,
+      {
+        key: "br",
+        title: "业务规则",
+        prefix: "BR",
+        documents: [{ id: "doc-br", title: "业务规则", revision: 2 }],
+        entries: [
+          {
+            id: "BR-001",
+            title: "超期退货特批限额",
+            content: "超期 VIP 客户金额不超过 5000 元可特批",
+            related_requirements: ["REQ-0241"],
+            status: "已确认",
+          },
+        ],
+      },
+    ],
+    stage_docs: stageDocs,
+  };
+}
+
+const G3_DESCRIPTION = [
+  "支持列表导出。",
+  "",
+  "## 来源追溯",
+  "",
+  "- 来源：客户",
+  "- 素材：M-001",
+  "- 知识条目：BIZ-001、BR-001、OQ-001",
+  "",
+  "## 范围",
+  "",
+  "- 列表导出",
+  "",
+  "## 排除项",
+  "",
+  "- 导入",
+].join("\n");
+
+const G3_BROKEN_PRD = [
+  "- 项目：项目一",
+  "- 关联需求：REQ-0241",
+  "- 文档类型：PRD",
+  "- 状态/版本说明：v1",
+  "- 来源知识条目：BR-001",
+  "",
+  "## 正文",
+  "",
+  "### REQ-001 列表导出",
+  "- 优先级：P0",
+  "- 关联规则：XX-999",
+  "- 业务规则：导出仅限已审批订单",
+  "",
+].join("\n");
+
+const G3_VALID_PRD = [
+  "- 项目：项目一",
+  "- 关联需求：REQ-0241",
+  "- 文档类型：PRD",
+  "- 状态/版本说明：v1",
+  "- 来源知识条目：BR-001",
+  "",
+  "## 正文",
+  "",
+  "### REQ-001 列表导出",
+  "- 优先级：P1",
+  "- 关联规则：BR-001",
+  "- 验收标准：",
+  "  - 导出列表仅包含已审批订单",
+  "",
+].join("\n");
+
+function g3StageDocDoc(revision = 2, content = G3_BROKEN_PRD): DocRecord {
+  return {
+    id: "doc-prd",
+    title: "PRD - REQ-0241 跨端消息已读同步",
+    revision,
+    content,
+  };
+}
+
+const G3_STAGE_DOCS = [
+  {
+    doc_id: "doc-prd",
+    doc_title: "PRD - REQ-0241 跨端消息已读同步",
+    revision: 2,
+    category: "PRD",
+    project: "项目一",
+    related_requirements: ["REQ-0241"],
+    version_note: "v1",
+    source_knowledge_ids: ["BR-001"],
+  },
+];
+
+describe("G3 PRD generation and confirmation card", () => {
+  it("auto-generates a PRD draft, auto-registers the artifact and approves G3 from the card", async () => {
+    mocks.catalogRaw = g3CatalogRaw();
+    mocks.timelineComments = [
+      { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_2 -->", created_at: "2026-12-16T00:00:00Z" },
+    ];
+    mocks.issueDescription = G3_DESCRIPTION;
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
+    const created = mocks.createDoc.mock.calls[0]?.[0] as {
+      title: string;
+      content: string;
+      folderId: string;
+      message: string;
+    };
+    expect(created.title).toBe("PRD - REQ-0241 跨端消息已读同步");
+    expect(created.folderId).toBe("folder-stages");
+    expect(created.message).toBe("AI 生成 PRD 草稿");
+    expect(created.content).toContain("- 项目：项目一");
+    expect(created.content).toContain("- 关联需求：REQ-0241");
+    expect(created.content).toContain("- 文档类型：PRD");
+    expect(created.content).toContain("- 生成方式：AI 草稿");
+    expect(created.content).toContain("- 来源知识条目：");
+    expect(created.content).toContain("BR-001");
+    expect(created.content).toContain("### REQ-001 列表导出");
+    expect(created.content).toContain("- 验收标准：");
+
+    await waitFor(() =>
+      expect(
+        mocks.createComment.mock.calls.some((call) =>
+          String((call[0] as { content?: string }).content ?? "").includes(
+            "<!-- pipeline:artifact stage=station_3 kind=prd -->",
+          ),
+        ),
+      ).toBe(true),
+    );
+    const artifactCall = mocks.createComment.mock.calls.find((call) =>
+      String((call[0] as { content?: string }).content ?? "").includes(
+        "<!-- pipeline:artifact stage=station_3 kind=prd -->",
+      ),
+    );
+    expect((artifactCall?.[0] as { content: string }).content).toContain(
+      "[PRD - REQ-0241 跨端消息已读同步](mention://doc/doc-created-1)",
+    );
+
+    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    await waitFor(() =>
+      expect(within(card).getByText("PRD - REQ-0241 跨端消息已读同步")).toBeTruthy(),
+    );
+    expect(card.querySelector('[data-prd-revision="1"]')).toBeTruthy();
+    await waitFor(() =>
+      expect(card.querySelector('[data-prd-metric="reqCount"]')?.textContent).toContain("1"),
+    );
+    expect(card.querySelector('[data-prd-metric="acceptance"]')?.textContent).toContain("1/1");
+    expect(card.querySelector('[data-prd-metric="rules"]')?.textContent).toContain("1/1（100%）");
+    expect(card.textContent).toContain("OQ-001");
+    expect(card.querySelector('[data-prd-diff-summary]')?.textContent).toContain(
+      "首个版本，无上一版差异",
+    );
+    expect(within(card).getByText("G3 预检通过，可提交人工确认。")).toBeTruthy();
+
+    fireEvent.click(within(card).getByRole("button", { name: "通过 G3 PRD 确认" }));
+    await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
+    expect(mocks.gateRequest).toEqual({ issueId: "issue-REQ-0241", gateId: "gate_3" });
+    await waitFor(() =>
+      expect(mocks.updateIssue).toHaveBeenCalledWith({
+        id: "issue-REQ-0241",
+        status: "gate_3",
+        suppress_run: true,
+      }),
+    );
+  });
+
+  it("shows precheck problems, blocks G3 and refreshes the card after direct PRD edits", async () => {
+    mocks.catalogRaw = g3CatalogRaw(G3_STAGE_DOCS);
+    mocks.docs = { ...baseDocs(), "doc-prd": g3StageDocDoc(2, G3_BROKEN_PRD) };
+    mocks.timelineComments = [
+      { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_2 -->", created_at: "2026-12-16T00:00:00Z" },
+    ];
+    mocks.issueDescription = G3_DESCRIPTION;
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    await waitFor(() =>
+      expect(card.querySelector('[data-prd-problems]')?.textContent).toContain(
+        "REQ-001 缺少可验证验收标准",
+      ),
+    );
+    const problems = card.querySelector('[data-prd-problems]')?.textContent ?? "";
+    expect(problems).toContain("G3 预检：REQ-001 引用了不存在的资产 XX-999");
+    expect(problems).toContain("G3 预检：已确认规则 BR-001 未被 PRD 覆盖");
+    expect(card.querySelector('[data-prd-metric="acceptance"]')?.textContent).toContain("0/1");
+    expect(card.querySelector('[data-prd-metric="rules"]')?.textContent).toContain("0/1（0%）");
+    const approve = within(card).getByRole("button", {
+      name: "通过 G3 PRD 确认",
+    }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+
+    const prdCard = await screen.findByRole("article", { name: "PRD" });
+    const editor = within(prdCard).getByLabelText("文档正文") as HTMLTextAreaElement;
+    const fixed = [
+      "- 项目：项目一",
+      "- 关联需求：REQ-0241",
+      "- 文档类型：PRD",
+      "- 状态/版本说明：v1",
+      "- 来源知识条目：BR-001",
+      "",
+      "## 正文",
+      "",
+      "### REQ-001 列表导出",
+      "- 优先级：P1",
+      "- 关联规则：BR-001",
+      "- 验收标准：",
+      "  - 导出列表仅包含已审批订单及特批记录",
+      "",
+    ].join("\n");
+    fireEvent.change(editor, { target: { value: fixed } });
+    fireEvent.click(within(prdCard).getByRole("button", { name: "保存文档" }));
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    expect((mocks.updateDoc.mock.calls[0]?.[0] as { baseRevision: number }).baseRevision).toBe(2);
+    await waitFor(() => expect(card.querySelector('[data-prd-revision="3"]')).toBeTruthy());
+    await waitFor(() =>
+      expect(within(card).getByText("G3 预检通过，可提交人工确认。")).toBeTruthy(),
+    );
+    expect(
+      (within(card).getByRole("button", { name: "通过 G3 PRD 确认" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+  });
+
+  it("auto-repairs one round of missing acceptance and uncovered rules", async () => {
+    mocks.catalogRaw = g3CatalogRaw(G3_STAGE_DOCS);
+    mocks.docs = { ...baseDocs(), "doc-prd": g3StageDocDoc(2, G3_BROKEN_PRD) };
+    mocks.timelineComments = [
+      { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_2 -->", created_at: "2026-12-16T00:00:00Z" },
+    ];
+    mocks.issueDescription = G3_DESCRIPTION;
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    const repairButton = await within(card).findByRole("button", { name: "自动修订" });
+    fireEvent.click(repairButton);
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    const repaired = mocks.updateDoc.mock.calls[0]?.[0] as {
+      baseRevision: number;
+      content: string;
+      message: string;
+    };
+    expect(repaired.baseRevision).toBe(2);
+    expect(repaired.message).toBe("PRD 自动修订");
+    expect(repaired.content).toContain("- 关联规则：XX-999、BR-001");
+    expect(repaired.content).toContain("- 验收标准：");
+
+    await waitFor(() => expect(card.querySelector('[data-prd-revision="3"]')).toBeTruthy());
+    await waitFor(() =>
+      expect(card.querySelector('[data-prd-problems]')?.textContent).toContain(
+        "G3 预检：REQ-001 引用了不存在的资产 XX-999",
+      ),
+    );
+    const problems = card.querySelector('[data-prd-problems]')?.textContent ?? "";
+    expect(problems).not.toContain("缺少可验证验收标准");
+    expect(problems).not.toContain("BR-001 未被 PRD 覆盖");
+    expect(
+      (within(card).getByRole("button", { name: "已自动修订（1 轮）" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
+  it("continues modifying through a reviewable diff and never overwrites a concurrent human edit", async () => {
+    mocks.catalogRaw = g3CatalogRaw(G3_STAGE_DOCS);
+    mocks.docs = { ...baseDocs(), "doc-prd": g3StageDocDoc(2, G3_VALID_PRD) };
+    mocks.timelineComments = [
+      { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_2 -->", created_at: "2026-12-16T00:00:00Z" },
+    ];
+    mocks.issueDescription = G3_DESCRIPTION;
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    await within(card).findByText("G3 预检通过，可提交人工确认。");
+    fireEvent.change(within(card).getByLabelText("修改意见"), {
+      target: { value: "补充超期禁用规则 BR-001" },
+    });
+    fireEvent.click(within(card).getByRole("button", { name: "继续修改" }));
+
+    await waitFor(() =>
+      expect(card.querySelector('[data-prd-diff-summary]')?.textContent).toContain(
+        "新增 REQ-002",
+      ),
+    );
+    expect(card.textContent).toContain("待应用修订差异（基于 revision 2）");
+    expect(mocks.request).toHaveBeenCalledWith(
+      "/api/workbench/assistant",
+      expect.objectContaining({ method: "POST" }),
+    );
+
+    // A human edited the PRD while the revision draft was pending.
+    mocks.docs["doc-prd"] = g3StageDocDoc(
+      3,
+      `${G3_VALID_PRD.trimEnd()}\n- 说明：人工补充要求\n`,
+    );
+    mocks.updateDoc.mockImplementationOnce(async () => {
+      throw Object.assign(new Error("revision conflict"), {
+        status: 409,
+        body: { code: "revision_conflict" },
+      });
+    });
+    fireEvent.click(within(card).getByRole("button", { name: "应用修订并重新预检" }));
+
+    await waitFor(() =>
+      expect(card.querySelector("[data-prd-diff]")?.textContent).toContain(
+        "检测到 PRD 已被人工编辑（最新 revision 3）",
+      ),
+    );
+    expect(card.textContent).toContain("待应用修订差异（基于 revision 3）");
+    await waitFor(() => expect(card.querySelector('[data-prd-revision="3"]')).toBeTruthy());
+
+    fireEvent.click(within(card).getByRole("button", { name: "应用修订并重新预检" }));
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(2));
+    const second = mocks.updateDoc.mock.calls[1]?.[0] as {
+      baseRevision: number;
+      content: string;
+    };
+    expect(second.baseRevision).toBe(3);
+    expect(second.content).toContain("人工补充要求");
+    expect(second.content).toContain("修订：补充超期禁用规则 BR-001");
+    await waitFor(() => expect(card.querySelector('[data-prd-revision="4"]')).toBeTruthy());
+    expect(await within(card).findByText("PRD 修订已应用并生成新 revision。")).toBeTruthy();
   });
 });
 

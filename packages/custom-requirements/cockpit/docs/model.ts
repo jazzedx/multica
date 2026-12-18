@@ -486,6 +486,10 @@ export interface StageDocInput {
   versionNote: string;
   sourceKnowledgeIds: readonly string[];
   body?: string;
+  /** Optional generation method recorded in the metadata header (e.g. AI 草稿). */
+  generationMethod?: string;
+  /** Optional upstream revision trail recorded in the metadata header. */
+  upstreamRevision?: string;
 }
 
 /**
@@ -495,18 +499,21 @@ export interface StageDocInput {
 export function buildStageDocContent(input: StageDocInput): string {
   const version = input.versionNote.trim() || "v1";
   const body = (input.body ?? "").trim() || "<!-- 填写本阶段产物正文 -->";
-  return [
+  const lines = [
     `- 项目：${input.project.trim()}`,
     `- 关联需求：${joinIdList(input.relatedRequirements)}`,
     `- 文档类型：${input.category}`,
     `- 状态/版本说明：${version}`,
     `- 来源知识条目：${joinIdList(input.sourceKnowledgeIds)}`,
-    "",
-    "## 正文",
-    "",
-    body,
-    "",
-  ].join("\n");
+  ];
+  if (input.upstreamRevision?.trim()) {
+    lines.push(`- 上游 revision：${input.upstreamRevision.trim()}`);
+  }
+  if (input.generationMethod?.trim()) {
+    lines.push(`- 生成方式：${input.generationMethod.trim()}`);
+  }
+  lines.push("", "## 正文", "", body, "");
+  return lines.join("\n");
 }
 
 function replaceHeaderField(content: string, field: string, value: string): string {

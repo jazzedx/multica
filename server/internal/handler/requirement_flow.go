@@ -221,6 +221,8 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	approved, artifacts := requirementmgmt.ReadFlowMarkers(contents)
 
 	problems := []string{}
+	knowledgeStatus := map[string]string{}
+	materialIDs := map[string]bool{}
 	if isDevGate {
 		problems = append(problems, requirementmgmt.DevGateProblems(req.GateID, requirementType, approved)...)
 		if req.GateID == requirementmgmt.GateGranularity && len(problems) == 0 {
@@ -236,8 +238,7 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	} else {
 		problems = append(problems, requirementmgmt.AnalysisGateProblems(req.GateID, approved)...)
 		problems = append(problems, requirementmgmt.GateArtifactProblems(req.GateID, artifacts, req.ArchitectureChanged)...)
-		if req.GateID == requirementmgmt.GateRange {
-			knowledgeStatus := map[string]string{}
+		if req.GateID == requirementmgmt.GateRange || req.GateID == requirementmgmt.GatePRD {
 			if issue.ProjectID.Valid {
 				if project, err := h.Queries.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{
 					ID: issue.ProjectID, WorkspaceID: workspaceUUID,
@@ -248,11 +249,18 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 								knowledgeStatus[strings.ToUpper(strings.TrimSpace(entry.ID))] = entry.Status
 							}
 						}
+						for _, material := range catalog.Materials {
+							if id := strings.ToUpper(strings.TrimSpace(material.MaterialID)); id != "" {
+								materialIDs[id] = true
+							}
+						}
 					} else if err != nil {
 						slog.Warn("requirement gate: load knowledge base failed", append(logger.RequestAttrs(r), "error", err)...)
 					}
 				}
 			}
+		}
+		if req.GateID == requirementmgmt.GateRange {
 			problems = append(problems, requirementmgmt.G2RangeProblems(issue.Description.String, contents, knowledgeStatus)...)
 		}
 	}
@@ -320,7 +328,7 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 			continue
 		}
 		if req.GateID == requirementmgmt.GatePRD && kind.label == "PRD" {
-			problems = append(problems, requirementmgmt.PRDApprovalProblems(doc.Content)...)
+			problems = append(problems, requirementmgmt.G3PRDProblems(doc.Content, knowledgeStatus, materialIDs)...)
 		}
 		docs = append(docs, recordedDocument{
 			Kind: kind.label, DocID: kind.artifact.DocID, Title: doc.Title, Revision: doc.Revision,
