@@ -14,6 +14,12 @@ import (
 
 var groupPathPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$`)
 
+// ValidPath reports whether path is a GitLab group or project path that Sync
+// accepts, so callers can filter paths by the same rule.
+func ValidPath(path string) bool {
+	return groupPathPattern.MatchString(path)
+}
+
 // Keep checkout paths under the selected directory. Never follow a symlink
 // from a previously imported project into a different working tree.
 func groupDestination(root, path string) (string, error) {

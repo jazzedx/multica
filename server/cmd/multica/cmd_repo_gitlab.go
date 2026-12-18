@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -60,8 +59,6 @@ type gitLabProject struct {
 	Default string `json:"default_branch"`
 }
 
-var groupPathPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$`)
-
 func parseGitLabGroup(raw string) (string, string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -69,7 +66,7 @@ func parseGitLabGroup(raw string) (string, string, error) {
 	}
 	path := strings.Trim(strings.TrimPrefix(u.Path, "/groups/"), "/")
 	path, _, _ = strings.Cut(path, "/-/")
-	if !groupPathPattern.MatchString(path) {
+	if !gitlabgroup.ValidPath(path) {
 		return "", "", errors.New("invalid GitLab group path")
 	}
 	return "https://" + u.Host, path, nil
@@ -102,7 +99,7 @@ func listGitLabGroup(ctx context.Context, client *http.Client, base, group, toke
 		}
 		before := len(seen)
 		for _, p := range batch {
-			if !groupPathPattern.MatchString(p.Path) || !strings.HasPrefix(p.Path, group+"/") || seen[p.Path] {
+			if !gitlabgroup.ValidPath(p.Path) || !strings.HasPrefix(p.Path, group+"/") || seen[p.Path] {
 				continue
 			}
 			if !subgroups && strings.Contains(strings.TrimPrefix(p.Path, group+"/"), "/") {

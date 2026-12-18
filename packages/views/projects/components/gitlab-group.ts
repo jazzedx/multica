@@ -4,6 +4,7 @@ import type { VCSConnection } from "@multica/core/types";
 export type GroupRepo = { path: string; url: string; branch: string; name?: string };
 export type GroupSource = { connectionId: string; base: string; group: string };
 
+// Mirrors groupPathPattern in server/internal/gitlabgroup/checkout.go; change both together.
 const namespace = /^[a-z0-9_][a-z0-9_.-]*(\/[a-z0-9_][a-z0-9_.-]*)*$/i;
 
 // A pasted address is a selector, never a target for an authenticated request.
