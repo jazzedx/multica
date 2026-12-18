@@ -429,7 +429,7 @@ function MemberDetail({ row, codeVisible }: { row: WorkloadRow; codeVisible: boo
                       ? t(($) => $.wl_status_closed)
                       : t(($) => $.wl_status_active)}
                 </span>
-                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5">
+                <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5">
                   {t(($) => $[priorityLabelKey(issue.priority ?? "")])}
                 </span>
                 <span className="w-8 shrink-0 text-right font-medium tabular-nums" title={t(($) => $.wl_task_value_title)}>

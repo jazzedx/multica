@@ -659,9 +659,6 @@ importers:
       '@types/react':
         specifier: ^19.2.0
         version: 19.2.14
-      '@typescript-eslint/parser':
-        specifier: 'catalog:'
-        version: 8.58.1(@typescript/typescript6@6.0.2)(eslint@9.39.4(jiti@2.7.0))
       '@typescript/native':
         specifier: 'catalog:'
         version: typescript@7.0.2

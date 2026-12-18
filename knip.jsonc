@@ -27,7 +27,8 @@
     },
 
     "apps/web": {
-      "entry": ["eslint.config.mjs"],
+      // The board route reads the frame from disk at request time.
+      "entry": ["eslint.config.mjs", "board-templates/frame.js"],
       // Referenced only by the `@type {import('postcss-load-config').Config}`
       // JSDoc annotation in postcss.config.mjs. Declaring it would add a
       // runtime dependency to satisfy a type comment.

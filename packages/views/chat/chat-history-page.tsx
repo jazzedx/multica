@@ -366,7 +366,7 @@ export function ChatHistoryPage() {
           <div className="h-full overflow-y-auto px-2 py-1.5">
             {sessionsQuery.isPending && !roleBlocks ? (
               <div className="flex items-center justify-center py-16">
-                <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" />
               </div>
             ) : sessions.length === 0 ? (
               <p className="px-3 py-10 text-center text-caption text-muted-foreground">
@@ -433,7 +433,7 @@ export function ChatHistoryPage() {
                     )}
                     {transcriptQuery.isPending ? (
                       <div className="flex flex-1 items-center justify-center py-16">
-                        <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                        <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" />
                       </div>
                     ) : messages.length === 0 ? (
                       <p className="text-caption text-muted-foreground">
