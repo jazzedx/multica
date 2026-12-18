@@ -80,7 +80,7 @@ it("sends personal ONES authorization only to the selected relay in a verified b
   } finally {
     document.cookie = "multica_csrf=; Max-Age=0";
   }
-  expect(String(fetch.mock.calls[0][0])).toBe("https://api.example.test/api/workspaces/ws/mcp-servers/server/ones-authorization?relay_id=station");
-  expect(fetch.mock.calls[0][1]).toMatchObject({ method: "PUT", redirect: "error", cache: "no-store", body: JSON.stringify({token:"fixture"}) });
+  expect(String(fetch.mock.calls[0]?.[0])).toBe("https://api.example.test/api/workspaces/ws/mcp-servers/server/ones-authorization?relay_id=station");
+  expect(fetch.mock.calls[0]?.[1]).toMatchObject({ method: "PUT", redirect: "error", cache: "no-store", body: JSON.stringify({token:"fixture"}) });
   expect(observer.onStart).not.toHaveBeenCalled();
 });

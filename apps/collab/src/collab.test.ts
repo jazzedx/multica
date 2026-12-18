@@ -552,16 +552,22 @@ describe("collaboration server", () => {
 
   it("serializes concurrent agent edits so neither is lost", async () => {
     resetDoc("Alpha\n\nBeta\n\nGamma");
+    const kappa = { ...agent, id: "44444444-4444-4444-4444-444444444444", name: "Kappa" };
     const [first, second] = await Promise.all([
       internal("edit", { actor: agent, edits: [{ old_text: "Alpha", new_text: "Alpha 1" }] }),
-      internal("edit", { actor: { ...agent, id: "44444444-4444-4444-4444-444444444444", name: "Kappa" }, edits: [{ old_text: "Gamma", new_text: "Gamma 2" }] }),
+      internal("edit", { actor: kappa, edits: [{ old_text: "Gamma", new_text: "Gamma 2" }] }),
     ]);
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
     expect(fake.content).toBe("Alpha 1\n\nBeta\n\nGamma 2");
-    expect(fake.stores.map((s) => s.contributors)).toEqual([
-      [agent.id],
-      ["44444444-4444-4444-4444-444444444444"],
+    // Either request can arrive first. Match each save to its actual author.
+    const alphaFirst = fake.stores[0]?.content === "Alpha 1\n\nBeta\n\nGamma";
+    expect(fake.stores).toMatchObject([
+      {
+        content: alphaFirst ? "Alpha 1\n\nBeta\n\nGamma" : "Alpha\n\nBeta\n\nGamma 2",
+        contributors: [alphaFirst ? agent.id : kappa.id],
+      },
+      { content: fake.content, contributors: [alphaFirst ? kappa.id : agent.id] },
     ]);
   });
 

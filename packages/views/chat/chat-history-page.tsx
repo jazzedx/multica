@@ -543,7 +543,7 @@ function SessionRow({
           <span
             className={cn(
               "line-clamp-2 text-caption",
-              session.match_snippet ? "text-foreground/80" : "text-muted-foreground",
+              session.match_snippet ? "text-foreground" : "text-muted-foreground",
             )}
           >
             {preview}
@@ -569,7 +569,7 @@ function TranscriptMessage({
   return (
     <div className="flex flex-col gap-1 items-start">
       <div className="flex items-center gap-1.5 text-caption text-muted-foreground">
-        <span className="font-medium text-foreground/80">
+        <span className="font-medium text-foreground">
           {isUser ? t(($) => $.history.role_user) : agentName || t(($) => $.history.role_agent)}
         </span>
         <span title={formatTimestamp(message.created_at, locale)}>
