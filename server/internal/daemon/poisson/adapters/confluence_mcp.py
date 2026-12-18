@@ -21,7 +21,11 @@ URL = 'https://' + HOST
 STATION_FILE_TOOLS = frozenset({'confluence_upload_attachment', 'confluence_upload_attachments'})
 BASE64_UPLOAD = 'confluence_upload_attachment'
 MULTI_UPLOAD = 'confluence_upload_attachments'
-UPLOAD_LIMIT = 10 * 1024 * 1024
+# The relay accepts JSON-RPC requests of at most 1 MiB, and base64 adds a
+# third, so one call may carry at most this much file data in total.
+UPLOAD_LIMIT = 700 * 1024
+ENCODED_LIMIT = 4 * ((UPLOAD_LIMIT + 2) // 3)
+UPLOAD_LIMIT_TEXT = 'at most 700 KiB of file data in total per call'
 
 
 def available():
@@ -62,7 +66,8 @@ def _upload_schema(tool):
         return None
     properties = {name: value for name, value in fields.items() if name != 'file_path'}
     required = [name for name in schema.get('required') or [] if name != 'file_path']
-    return {**tool, 'description': str(tool.get('description') or '').split('\n\nProvide the file either')[0],
+    description = str(tool.get('description') or '').split('\n\nProvide the file either')[0]
+    return {**tool, 'description': f'{description}\n\nSend the file as content_base64 with a filename; {UPLOAD_LIMIT_TEXT}.',
             'inputSchema': {**schema, 'properties': properties, 'required': required}}
 
 
@@ -75,7 +80,7 @@ def _multi_upload_schema(tool):
     properties = {name: value for name, value in fields.items() if name != 'file_paths'}
     properties['files'] = {
         'type': 'array', 'minItems': 1,
-        'description': 'Files to upload; each needs a plain filename and base64-encoded content.',
+        'description': f'Files to upload; each needs a plain filename and base64-encoded content, {UPLOAD_LIMIT_TEXT}.',
         'items': {'type': 'object', 'additionalProperties': False,
                   'properties': {'filename': {'type': 'string', 'minLength': 1, 'maxLength': 255},
                                  'content_base64': {'type': 'string', 'minLength': 1}},
@@ -83,7 +88,8 @@ def _multi_upload_schema(tool):
     }
     required = [name for name in schema.get('required') or [] if name != 'file_paths'] + ['files']
     description = ('Upload multiple attachments to Confluence content in a single operation. '
-                   'Provide files as base64 content with filenames; new versions are created when a name already exists.')
+                   'Provide files as base64 content with filenames; new versions are created when a name already exists. '
+                   f'Send {UPLOAD_LIMIT_TEXT}; split larger sets across several calls.')
     return {**tool, 'description': description,
             'inputSchema': {**schema, 'properties': properties, 'required': required}}
 
@@ -128,6 +134,7 @@ def _upload_files(arguments):
     if type(files) is not list or not files or len(files) > 20:
         return None, 'Provide one to twenty files.'
     items = []
+    total = 0
     for entry in files:
         if (type(entry) is not dict or set(entry) - {'filename', 'content_base64'}
                 or type(entry.get('filename')) is not str or not entry['filename'].strip()
@@ -140,17 +147,16 @@ def _upload_files(arguments):
             raw = base64.b64decode(entry['content_base64'], validate=True)
         except (ValueError, binascii.Error):
             return None, 'Invalid base64 upload content.'
-        if not raw or len(raw) > UPLOAD_LIMIT:
-            return None, 'Each uploaded file must be between 1 byte and 10 MiB.'
+        total += len(raw)
+        if not raw or total > UPLOAD_LIMIT:
+            return None, f'Each file needs at least 1 byte, and a call carries {UPLOAD_LIMIT_TEXT}; split larger uploads across calls.'
         items.append({'filename': filename, 'content_base64': entry['content_base64']})
     return {'content_id': content_id, 'files': items,
             'comment': arguments.get('comment'), 'minor_edit': arguments.get('minor_edit')}, None
 
 
-def _multi_upload(session, arguments):
-    upload, problem = _upload_files(arguments)
-    if problem:
-        return {'error': {'code': -32602, 'message': problem}}
+def _multi_upload(session, upload):
+    """Upload files already checked by _upload_files, one call per file."""
     results = []
     failed = []
     for item in upload['files']:
@@ -184,7 +190,7 @@ def call(name, arguments, username, password):
             return {'error': {'code': -32602, 'message': problem}}
         session = _session(username, password)
         try:
-            return _multi_upload(session, arguments)
+            return _multi_upload(session, upload)
         finally:
             _close(session)
     if name == BASE64_UPLOAD:
@@ -194,6 +200,10 @@ def call(name, arguments, username, password):
                               'Uploading files from the relay station is not available; send content_base64 and filename.'}}
         if not arguments.get('content_base64') or not arguments.get('filename'):
             return {'error': {'code': -32602, 'message': 'Provide content_base64 and filename.'}}
+        content = arguments['content_base64']
+        # Decoded size, without rejecting input mcp-atlassian would accept.
+        if type(content) is str and len(content.rstrip('=')) * 3 // 4 > UPLOAD_LIMIT:
+            return {'error': {'code': -32602, 'message': f'Send {UPLOAD_LIMIT_TEXT}.'}}
     session = _session(username, password)
     try:
         return session.request('tools/call', {'name': name, 'arguments': arguments or {}})

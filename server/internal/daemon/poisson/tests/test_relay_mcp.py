@@ -1,3 +1,4 @@
+import base64
 import contextlib
 import io
 import json
@@ -251,6 +252,30 @@ class AdapterToolsetTest(unittest.TestCase):
                 'content_id': '1', 'file_paths': '/etc/passwd'}, 'u', 'p')
             session.assert_not_called()
         self.assertIn('error', reply)
+
+    def test_confluence_upload_states_and_enforces_the_relay_budget(self):
+        tool = {'name': 'confluence_upload_attachment', 'description': 'Upload.',
+                'inputSchema': {'type': 'object', 'properties': {'file_path': {'type': 'string'}}}}
+        bulk = {'name': 'confluence_upload_attachments', 'description': 'Bulk',
+                'inputSchema': {'type': 'object', 'properties': {'file_paths': {'type': 'string'}}}}
+        limit = relay_mcp.confluence_mcp.UPLOAD_LIMIT_TEXT
+        self.assertIn(limit, relay_mcp.confluence_mcp._upload_schema(tool)['description'])
+        self.assertIn(limit, relay_mcp.confluence_mcp._multi_upload_schema(bulk)['description'])
+        # The whole request, base64 included, must fit the relay's 1 MiB body cap.
+        self.assertLess(relay_mcp.confluence_mcp.ENCODED_LIMIT + 64 * 1024, 1 << 20)
+        half = base64.b64encode(b'x' * (relay_mcp.confluence_mcp.UPLOAD_LIMIT // 2 + 1)).decode()
+        with patch.object(relay_mcp.confluence_mcp, '_session') as session:
+            reply = relay_mcp.confluence_mcp.call('confluence_upload_attachments', {
+                'content_id': '1', 'files': [{'filename': 'a.bin', 'content_base64': half},
+                                             {'filename': 'b.bin', 'content_base64': half}]}, 'u', 'p')
+            session.assert_not_called()
+        self.assertIn(limit, reply['error']['message'])
+        whole = base64.b64encode(b'x' * (relay_mcp.confluence_mcp.UPLOAD_LIMIT + 1)).decode()
+        with patch.object(relay_mcp.confluence_mcp, '_session') as session:
+            reply = relay_mcp.confluence_mcp.call('confluence_upload_attachment', {
+                'content_id': '1', 'filename': 'a.bin', 'content_base64': whole}, 'u', 'p')
+            session.assert_not_called()
+        self.assertIn(limit, reply['error']['message'])
 
     def test_confluence_upload_refuses_a_station_path(self):
         with patch.object(relay_mcp.confluence_mcp, '_session') as session:
