@@ -320,6 +320,7 @@
     "queue_fallback": "웨이크업"
   },
   "history": {
+    "load_more": "Load more",
     "load_failed": "Couldn't load chat history.",
     "retry": "Retry",
     "title": "채팅 기록",

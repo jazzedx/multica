@@ -42,7 +42,7 @@ import { memberListOptions } from "@multica/core/workspace/queries";
 import { api } from "@multica/core/api";
 import {
   ADMIN_CHAT_TRANSCRIPT_PAGE,
-  adminChatSessionsOptions,
+  adminChatSessionsInfiniteOptions,
   chatKeys,
 } from "@multica/core/chat/queries";
 import type {
@@ -125,15 +125,30 @@ export function ChatHistoryPage() {
       from: from ? localDayStartIso(from) : undefined,
       to: to ? localDayEndIso(to) : undefined,
       q: debouncedKeyword || undefined,
-      limit: 50,
     }),
     [userScope, from, to, debouncedKeyword],
   );
 
-  const sessionsQuery = useQuery(
-    adminChatSessionsOptions(wsId ?? "", filters, !!wsId && !roleBlocks),
+  const sessionsQuery = useInfiniteQuery(
+    adminChatSessionsInfiniteOptions(wsId ?? "", filters, !!wsId && !roleBlocks),
   );
-  const sessions = sessionsQuery.data?.sessions ?? [];
+  // The total and the per-user facet describe the whole filter, so they come
+  // from the first page; later pages only append rows.
+  const firstSessionsPage = sessionsQuery.data?.pages[0];
+  const sessions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: AdminChatSession[] = [];
+    // Offset paging can repeat a row when activity reorders the list between
+    // pages; keep its first position.
+    for (const page of sessionsQuery.data?.pages ?? []) {
+      for (const session of page.sessions) {
+        if (seen.has(session.id)) continue;
+        seen.add(session.id);
+        out.push(session);
+      }
+    }
+    return out;
+  }, [sessionsQuery.data]);
   const activeId = selectedId ?? sessions[0]?.id ?? null;
   const activeSession = sessions.find((s) => s.id === activeId) ?? null;
 
@@ -180,11 +195,11 @@ export function ChatHistoryPage() {
   // each person would mean under the active time and keyword filters, so an
   // admin can pick the heaviest conversation owner without opening each one.
   const countByUser = new Map(
-    (sessionsQuery.data?.user_counts ?? []).map((entry) => [entry.user_id, entry.count]),
+    (firstSessionsPage?.user_counts ?? []).map((entry) => [entry.user_id, entry.count]),
   );
-  const allCount = sessionsQuery.data?.user_counts?.length
+  const allCount = firstSessionsPage?.user_counts?.length
     ? [...countByUser.values()].reduce((sum, count) => sum + count, 0)
-    : (sessionsQuery.data?.total ?? 0);
+    : (firstSessionsPage?.total ?? 0);
   const countFor = (value: string) => {
     if (value === "all") return allCount;
     if (value === "me") return userId ? (countByUser.get(userId) ?? 0) : 0;
@@ -265,7 +280,7 @@ export function ChatHistoryPage() {
           </h1>
         </div>
         <p className="hidden shrink-0 px-2 text-caption text-muted-foreground sm:block">
-          {t(($) => $.history.result_count, { count: sessionsQuery.data?.total ?? 0 })}
+          {t(($) => $.history.result_count, { count: firstSessionsPage?.total ?? 0 })}
         </p>
       </PageHeader>
 
@@ -371,7 +386,7 @@ export function ChatHistoryPage() {
               <div className="flex items-center justify-center py-16">
                 <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" />
               </div>
-            ) : sessionsQuery.isError ? (
+            ) : sessionsQuery.isError && sessions.length === 0 ? (
               // Anything but the 403 handled above is a failure to load, not
               // an empty workspace: say so and offer a retry.
               <LoadFailed onRetry={() => void sessionsQuery.refetch()} />
@@ -392,6 +407,20 @@ export function ChatHistoryPage() {
                     />
                   </li>
                 ))}
+                {sessionsQuery.hasNextPage && (
+                  <li className="flex justify-center py-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={sessionsQuery.isFetchingNextPage}
+                      onClick={() => void sessionsQuery.fetchNextPage()}
+                    >
+                      {sessionsQuery.isFetchingNextPage
+                        ? t(($) => $.history.loading)
+                        : t(($) => $.history.load_more)}
+                    </Button>
+                  </li>
+                )}
               </ul>
             )}
           </div>

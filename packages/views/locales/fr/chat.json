@@ -325,6 +325,7 @@
     "queue_fallback": "Réveil"
   },
   "history": {
+    "load_more": "Load more",
     "load_failed": "Couldn't load chat history.",
     "retry": "Retry",
     "title": "Historique des discussions",

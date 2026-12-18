@@ -119,25 +119,44 @@ export function adminChatFilterKey(filters: AdminChatFilters): string {
   });
 }
 
+/** Conversations fetched per admin chat-history list page. */
+export const ADMIN_CHAT_SESSIONS_PAGE = 50;
+
 /**
- * Every member's conversations, as an owner/admin sees them. Kept short-stale:
- * the browser is a review surface, so returning to it should show what is there
- * now rather than an indefinitely cached page.
+ * Every member's conversations, as an owner/admin sees them, paged with
+ * offset = rows already loaded until the first page's total is reached. The
+ * total and the per-user facet are read from the first page. Kept
+ * short-stale: the browser is a review surface, so returning to it should
+ * show what is there now rather than an indefinitely cached page.
  */
-export function adminChatSessionsOptions(
+export function adminChatSessionsInfiniteOptions(
   wsId: string,
   filters: AdminChatFilters,
   enabled = true,
 ) {
-  return queryOptions({
-    queryKey: chatKeys.adminSessions(wsId, adminChatFilterKey(filters)),
-    queryFn: () =>
-      api.listAdminChatSessions(filters, { workspaceId: wsId }),
+  const limit = filters.limit ?? ADMIN_CHAT_SESSIONS_PAGE;
+  return infiniteQueryOptions({
+    queryKey: chatKeys.adminSessions(
+      wsId,
+      adminChatFilterKey({ ...filters, limit, offset: undefined }),
+    ),
+    queryFn: ({ pageParam }) =>
+      api.listAdminChatSessions(
+        { ...filters, limit, offset: pageParam },
+        { workspaceId: wsId },
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((count, page) => count + page.sessions.length, 0);
+      const total = pages[0]?.total ?? 0;
+      if (last.sessions.length === 0 || loaded >= total) return undefined;
+      return loaded;
+    },
     enabled: enabled && wsId.length > 0,
     staleTime: 15_000,
     placeholderData: keepPreviousData as (
-      previous: AdminChatSessionListResponse | undefined,
-    ) => AdminChatSessionListResponse | undefined,
+      previous: InfiniteData<AdminChatSessionListResponse, number> | undefined,
+    ) => InfiniteData<AdminChatSessionListResponse, number> | undefined,
   });
 }
 

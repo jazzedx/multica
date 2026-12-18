@@ -21,6 +21,9 @@ const mockSessions = vi.hoisted(() => ({
   departedOwner: false,
   // The filters of the most recent sessions request.
   lastFilters: null as null | Record<string, unknown>,
+  // Offsets requested so far, and an optional page size for paging tests.
+  offsets: [] as number[],
+  pageSize: null as number | null,
 }));
 
 vi.mock("@multica/core/permissions", () => ({
@@ -107,55 +110,64 @@ const DEPARTED_SESSION = {
   title: "Handover notes",
 };
 
-vi.mock("@multica/core/chat/queries", () => ({
-  ADMIN_CHAT_TRANSCRIPT_PAGE: 200,
-  chatKeys: {
-    adminTranscript: (_wsId: string, sessionId: string, cursor: string) => [
-      "chat",
-      "admin-transcript",
-      sessionId,
-      cursor,
-    ],
-  },
-  adminChatSessionsOptions: (
-    _wsId: string,
-    _filters: unknown,
-    enabled: boolean,
-  ) => ({
-    queryKey: [
-      "chat",
-      "admin-sessions",
-      JSON.stringify(_filters),
-      mockSessions.status,
-      mockSessions.departedOwner,
-    ],
-    queryFn: async () => {
-      mockSessions.lastFilters = _filters as Record<string, unknown>;
-      if (mockSessions.status !== 200) {
-        throw Object.assign(new Error("forbidden"), {
-          status: mockSessions.status,
-        });
-      }
-      const sessions = mockSessions.departedOwner
-        ? [SESSION, DEPARTED_SESSION]
-        : [SESSION];
-      return {
-        sessions,
-        total: sessions.length,
-        limit: 50,
-        offset: 0,
-        // The dropdown facet: Rina owns the one conversation in this filter.
-        user_counts: [
-          { user_id: "user-2", count: 1 },
-          ...(mockSessions.departedOwner
-            ? [{ user_id: "user-9", count: 1 }]
-            : []),
-        ],
-      };
+vi.mock("@multica/core/chat/queries", async (importOriginal) => {
+  // The real infinite options decide paging (offset = rows loaded until the
+  // first page's total); only the fetch is replaced by the fixture.
+  const actual = await importOriginal<typeof import("@multica/core/chat/queries")>();
+  return {
+    ADMIN_CHAT_TRANSCRIPT_PAGE: 200,
+    chatKeys: {
+      adminTranscript: (_wsId: string, sessionId: string, cursor: string) => [
+        "chat",
+        "admin-transcript",
+        sessionId,
+        cursor,
+      ],
     },
-    enabled,
-  }),
-}));
+    adminChatSessionsInfiniteOptions: (
+      wsId: string,
+      filters: Record<string, unknown>,
+      enabled: boolean,
+    ) => ({
+      ...actual.adminChatSessionsInfiniteOptions(wsId, filters, enabled),
+      queryKey: [
+        "chat",
+        "admin-sessions",
+        JSON.stringify(filters),
+        mockSessions.status,
+        mockSessions.departedOwner,
+      ],
+      queryFn: async ({ pageParam }: { pageParam: number }) => {
+        mockSessions.lastFilters = filters;
+        mockSessions.offsets.push(pageParam);
+        if (mockSessions.status !== 200) {
+          throw Object.assign(new Error("forbidden"), {
+            status: mockSessions.status,
+          });
+        }
+        const all = mockSessions.departedOwner
+          ? [SESSION, DEPARTED_SESSION]
+          : [SESSION];
+        // A page size below the fixture lets one test page through it.
+        const pageSize = mockSessions.pageSize ?? all.length;
+        const sessions = all.slice(pageParam, pageParam + pageSize);
+        return {
+          sessions,
+          total: all.length,
+          limit: pageSize,
+          offset: pageParam,
+          // The dropdown facet: Rina owns the one conversation in this filter.
+          user_counts: [
+            { user_id: "user-2", count: 1 },
+            ...(mockSessions.departedOwner
+              ? [{ user_id: "user-9", count: 1 }]
+              : []),
+          ],
+        };
+      },
+    }),
+  };
+});
 
 const mockTranscript = vi.hoisted(() => vi.fn());
 vi.mock("@multica/core/api", () => ({
@@ -201,6 +213,8 @@ describe("ChatHistoryPage", () => {
     mockSessions.status = 200;
     mockSessions.departedOwner = false;
     mockSessions.lastFilters = null;
+    mockSessions.offsets = [];
+    mockSessions.pageSize = null;
     mockTranscript.mockReset();
     mockTranscript.mockResolvedValue({
       session: SESSION,
@@ -292,6 +306,24 @@ describe("ChatHistoryPage", () => {
     mockSessions.status = 403;
     renderPage();
     expect(await screen.findByText(enChat.history.admin_only_title)).toBeTruthy();
+  });
+
+  // Past the first page the list keeps going: "load more" asks for the next
+  // offset and appends, so no match beyond the first page is unreachable.
+  it("loads more conversations past the first page", async () => {
+    mockSessions.departedOwner = true;
+    mockSessions.pageSize = 1;
+    renderPage();
+    expect((await screen.findAllByText("Billing invoice export")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Handover notes")).toBeNull();
+
+    fireEvent.click(await screen.findByRole("button", { name: enChat.history.load_more }));
+    expect(await screen.findByText("Handover notes")).toBeTruthy();
+    expect(mockSessions.offsets).toEqual([0, 1]);
+    // Everything is loaded now, so the button goes away.
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: enChat.history.load_more })).toBeNull(),
+    );
   });
 
   // A server failure is not an empty workspace: the list says it failed and

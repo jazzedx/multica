@@ -320,6 +320,7 @@
     "queue_fallback": "喚醒"
   },
   "history": {
+    "load_more": "Load more",
     "load_failed": "Couldn't load chat history.",
     "retry": "Retry",
     "title": "聊天記錄",

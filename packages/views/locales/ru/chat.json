@@ -335,6 +335,7 @@
     "queue_fallback": "Напоминание"
   },
   "history": {
+    "load_more": "Load more",
     "load_failed": "Couldn't load chat history.",
     "retry": "Retry",
     "title": "История чатов",

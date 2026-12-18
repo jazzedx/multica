@@ -325,6 +325,7 @@
     "queue_fallback": "Wakeup"
   },
   "history": {
+    "load_more": "Load more",
     "load_failed": "Couldn't load chat history.",
     "retry": "Retry",
     "title": "Chat history",
