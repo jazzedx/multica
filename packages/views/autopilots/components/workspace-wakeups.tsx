@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { AlarmClock, Bell, Clock3, AlertCircle, ListChecks, TriangleAlert } from "@multica/ui/icons";
+import { AlarmClock, Bell, Clock3, AlertCircle, ListChecks, Lock, TriangleAlert } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
@@ -52,8 +52,8 @@ import {
 import {
   CollectionBatchBar,
   CollectionList,
-  CollectionNameCell,
   type CollectionColumn,
+  type CollectionColumnGroup,
 } from "../../layout/collection-list";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { TranscriptButton } from "../../common/task-transcript";
@@ -66,6 +66,7 @@ import { IssuePickerModal } from "../../modals/issue-picker-modal";
 import {
   isActiveWakeupRun,
   useWakeupText,
+  wakeupState,
 } from "../../issues/components/wakeup-presentation";
 import { wakeupCountsOptions } from "./wakeups-tab";
 import { WakeupsIntro } from "./wakeups-intro";
@@ -74,11 +75,6 @@ import { SystemWakeupDefaults } from "./system-wakeup-defaults";
 const SCOPES = ["active", "paused", "disabled", "ended", "all"] as const;
 
 type WakeupFilters = Omit<WorkspaceWakeupFilters, "offset">;
-
-// Per-row controls (prompt editing, the last run's transcript) stay out of the
-// way until the pointer or focus is on the row.
-const rowIntent =
-  "opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100";
 
 const rowId = (row: WorkspaceWakeup) => (row.source === "system" ? `system-${row.id}` : row.id);
 
@@ -90,7 +86,60 @@ function useSystemTitle() {
       : t(($) => $.wakeups.system.title_all);
 }
 
-/** Identifier and title, then what wakes it as the row's description. */
+type WakeupVisualState = "waiting" | "running" | "attention" | "paused" | "disabled" | "ended";
+
+/**
+ * The row's headline state, highest priority first: a finished rule, an
+ * active run, an error to handle, an automatic pause, a rule waiting to
+ * fire, then the remaining off states. Kept pure so it can be unit-tested
+ * and reused by the pill, the expiry cell, and the controls.
+ */
+export function presentWakeup(row: WorkspaceWakeup): WakeupVisualState {
+  if (row.issue_closed || row.timed_out_at) return "ended";
+  if (isActiveWakeupRun(row.task?.status)) return "running";
+  if (row.last_error) return "attention";
+  if (row.paused_reason) return "paused";
+  if (row.enabled) return "waiting";
+  const state = wakeupState(row, row.issue_closed);
+  return state === "triggered" || state === "expired" ? "ended" : "disabled";
+}
+
+// Same recipe as the feedback type tag: a 10% tint, a 25-35% border and an
+// 8px dot, with the label left in `--foreground` so it stays legible. The
+// label carries the state; the dot and tint only reinforce it.
+const STATE_TONE: Record<WakeupVisualState, { tag: string; dot: string }> = {
+  waiting: { tag: "border-info/25 bg-info/10 dark:bg-info/15", dot: "bg-info" },
+  running: {
+    tag: "border-info/35 bg-info/15 dark:bg-info/[0.18]",
+    dot: "bg-info animate-pulse motion-reduce:animate-none",
+  },
+  attention: {
+    tag: "border-destructive/25 bg-destructive/10 dark:bg-destructive/15",
+    dot: "bg-destructive",
+  },
+  paused: { tag: "border-warning/35 bg-warning/10 dark:bg-warning/15", dot: "bg-warning" },
+  ended: { tag: "border-success/25 bg-success/10 dark:bg-success/15", dot: "bg-success" },
+  disabled: { tag: "border-border bg-muted", dot: "bg-muted-foreground/60" },
+};
+
+function StatePill({ state }: { state: WakeupVisualState }) {
+  const { t } = useT("autopilots");
+  const tone = STATE_TONE[state];
+  return (
+    <span
+      data-state={state}
+      className={cn(
+        "inline-flex h-5.5 min-w-19 shrink-0 items-center justify-center gap-1 rounded-full border px-2 text-micro font-semibold whitespace-nowrap text-foreground",
+        tone.tag,
+      )}
+    >
+      <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", tone.dot)} />
+      {t(($) => $.wakeups.state[state])}
+    </span>
+  );
+}
+
+/** State pill and title, then the identifier and what wakes it. */
 function IssueCell({ row }: { row: WorkspaceWakeup }) {
   const text = useWakeupText();
   const systemTitle = useSystemTitle();
@@ -100,32 +149,67 @@ function IssueCell({ row }: { row: WorkspaceWakeup }) {
     : (conditionIcon(row.condition) ?? (row.kind === "event" ? Bell : Clock3));
   const trigger = system ? systemTitle(row) : text.trigger(row);
   const detail = system ? undefined : row.kind === "cron" ? row.timezone : text.frequency(row);
+  const state = presentWakeup(row);
+  const fullTitle = `${row.issue_identifier} ${row.issue_title}`;
   return (
-    <CollectionNameCell
-      icon={<Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
-      title={
-        <span title={`${row.issue_identifier} ${row.issue_title}`}>
-          <span className="mr-2 font-normal tabular-nums text-muted-foreground">
-            {row.issue_identifier}
-          </span>
+    <span className="flex min-w-0 flex-1 flex-col items-stretch gap-0.5">
+      <span className="flex min-w-0 items-center gap-2">
+        <StatePill state={state} />
+        <span className="min-w-0 flex-1 truncate text-body font-medium text-foreground" title={fullTitle}>
           {row.issue_title}
         </span>
-      }
-      description={<span title={detail ? `${trigger} · ${detail}` : trigger}>{trigger}</span>}
-    />
+      </span>
+      <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+        <span className="inline-flex h-4.5 shrink-0 items-center rounded-xs bg-muted px-1.5 font-mono text-micro tabular-nums tracking-[-0.01em]">
+          {row.issue_identifier}
+        </span>
+        <span
+          className="inline-flex min-w-0 items-center gap-1"
+          title={detail ? `${trigger} · ${detail}` : trigger}
+        >
+          <Icon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="truncate">{trigger}</span>
+        </span>
+        {detail && (
+          <>
+            <span aria-hidden="true" className="shrink-0 text-faint-foreground">
+              ·
+            </span>
+            <span className="shrink-0 whitespace-nowrap">{detail}</span>
+          </>
+        )}
+      </span>
+    </span>
   );
 }
 
 function AgentCell({ row }: { row: WorkspaceWakeup }) {
   const { t } = useT("autopilots");
-  if (!row.agent_id) return <>{t(($) => $.wakeups.no_target)}</>;
+  if (!row.agent_id) {
+    const label = t(($) => $.wakeups.no_target);
+    return (
+      <>
+        <span
+          aria-hidden="true"
+          className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-dashed border-input text-micro text-faint-foreground"
+        >
+          —
+        </span>
+        <span className="truncate text-muted-foreground" title={label}>
+          {label}
+        </span>
+      </>
+    );
+  }
+  const label =
+    row.source === "system"
+      ? t(($) => $.wakeups.assignee_target, { name: row.agent_name })
+      : row.agent_name;
   return (
     <>
       <ActorAvatar actorType="agent" actorId={row.agent_id} name={row.agent_name} size="sm" />
-      <span className="truncate">
-        {row.source === "system"
-          ? t(($) => $.wakeups.assignee_target, { name: row.agent_name })
-          : row.agent_name}
+      <span className="truncate text-label text-foreground" title={label}>
+        {label}
       </span>
     </>
   );
@@ -135,13 +219,23 @@ function AgentCell({ row }: { row: WorkspaceWakeup }) {
 function SourceCell({ row }: { row: WorkspaceWakeup }) {
   const { t } = useT("autopilots");
   if (row.source === "system") {
+    const label = t(($) => $.wakeups.sources.system);
     return (
-      <span className="rounded-xs bg-muted px-1.5 text-caption leading-5">
-        {t(($) => $.wakeups.sources.system)}
-      </span>
+      <>
+        <span
+          aria-hidden="true"
+          className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground"
+        >
+          <ListChecks className="size-3" aria-hidden="true" />
+        </span>
+        <span className="truncate text-label text-foreground" title={label}>
+          {label}
+        </span>
+      </>
     );
   }
   const agent = row.source === "agent" && row.source_agent_id;
+  const label = agent ? row.source_agent_name : row.created_by_name;
   return (
     <>
       <ActorAvatar
@@ -150,34 +244,58 @@ function SourceCell({ row }: { row: WorkspaceWakeup }) {
         name={agent ? (row.source_agent_name ?? "") : (row.created_by_name ?? "")}
         size="sm"
       />
-      <span className="truncate">{agent ? row.source_agent_name : row.created_by_name}</span>
+      <span className="truncate text-label text-foreground" title={label ?? undefined}>
+        {label}
+      </span>
     </>
   );
 }
 
 function EndsCell({ row }: { row: WorkspaceWakeup }) {
   const { t } = useT("autopilots");
-  const { t: ti } = useT("issues");
   const locale = useLocale();
   const text = useWakeupText();
   const viewTZ = useViewingTimezone();
-  if (row.source === "system") return <>{t(($) => $.wakeups.until_issue_ends)}</>;
+  if (row.source === "system") {
+    const label = t(($) => $.wakeups.until_issue_ends);
+    return <span className="truncate text-label text-muted-foreground" title={label}>{label}</span>;
+  }
+  const state = presentWakeup(row);
+  const paused = state === "paused";
   // While enabled, a rule reads as when it ends; otherwise as its state.
   const ends = row.enabled && !row.issue_closed
     ? (text.ending(row) ?? (row.mode === "once" ? t(($) => $.wakeups.fires_once) : text.state(row)))
-    : (text.paused(row) ?? text.state(row, row.issue_closed));
+    : paused
+      ? t(($) => $.wakeups.state.paused)
+      : text.state(row, row.issue_closed);
+  const muted = state === "ended" || state === "disabled";
+  const sub = paused
+    ? text.pausedReason(row)
+    : row.last_error
+      ? t(($) => $.wakeups.last_run_failed)
+      : null;
   return (
-    <span
-      className={cn("flex min-w-0 items-center gap-1.5", row.paused_reason && "text-warning")}
-      title={
-        row.next_fire_at && row.enabled
-          ? `${new Date(row.next_fire_at).toLocaleString(locale, { timeZone: viewTZ })} · ${viewTZ}`
-          : undefined
-      }
-    >
-      <span className="truncate">{ends}</span>
-      {row.last_error && (
-        <span className="shrink-0 text-destructive">{ti(($) => $.wakeups.needs_attention)}</span>
+    <span className="flex min-w-0 flex-col items-start gap-px">
+      <span
+        className={cn("max-w-full truncate text-label", muted ? "text-muted-foreground" : "text-foreground")}
+        title={
+          row.next_fire_at && row.enabled
+            ? `${new Date(row.next_fire_at).toLocaleString(locale, { timeZone: viewTZ })} · ${viewTZ}`
+            : undefined
+        }
+      >
+        {ends}
+      </span>
+      {sub && (
+        <span
+          className={cn(
+            "max-w-full truncate text-caption",
+            paused ? "text-(--state-paused-fg)" : "text-(--state-attention-fg)",
+          )}
+          title={paused ? text.paused(row) ?? undefined : sub}
+        >
+          {sub}
+        </span>
       )}
     </span>
   );
@@ -191,23 +309,36 @@ function RunsCell({ row }: { row: WorkspaceWakeup }) {
   const status = row.task?.status;
   const active = isActiveWakeupRun(status);
   return (
-    <span className="flex min-w-0 items-center gap-1 tabular-nums">
-      <span className="text-foreground">{row.runs_7d}</span>
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span className="text-label text-foreground">
+        {t(($) => $.wakeups.runs_count, { count: row.runs_7d })}
+      </span>
       {row.task && active && (
         <>
-          <span aria-hidden="true">·</span>
+          <span aria-hidden="true" className="text-faint-foreground">
+            ·
+          </span>
           <span
-            className="truncate text-primary"
+            className="inline-flex min-w-0 items-center gap-1 text-caption text-(--state-running-fg)"
             title={row.active_runs > 1 ? t(($) => $.wakeups.active_runs, { count: row.active_runs }) : undefined}
           >
-            {text.runState(status)}
+            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-info animate-pulse motion-reduce:animate-none" />
+            <span className="truncate">{text.runState(status)}</span>
+          </span>
+        </>
+      )}
+      {row.task && !active && row.last_error && (
+        <>
+          <span aria-hidden="true" className="text-faint-foreground">
+            ·
+          </span>
+          <span className="whitespace-nowrap text-caption text-(--state-attention-fg)">
+            {t(($) => $.wakeups.last_run_failed_short)}
           </span>
         </>
       )}
       {row.task && (
-        <span className={cn("shrink-0", !active && rowIntent)}>
-          <TranscriptButton task={row.task} agentName={row.agent_name} title={ti(($) => $.wakeups.last_run)} isLive={active} />
-        </span>
+        <TranscriptButton task={row.task} agentName={row.agent_name} title={ti(($) => $.wakeups.last_run)} isLive={active} />
       )}
     </span>
   );
@@ -216,20 +347,44 @@ function RunsCell({ row }: { row: WorkspaceWakeup }) {
 /** The sub-issue system rule's per-issue switch. */
 function SystemWakeupControl({ row, busy }: { row: WorkspaceWakeup; busy: boolean }) {
   const { t } = useT("issues");
+  const { t: ta } = useT("autopilots");
   const wsId = useWorkspaceId();
   const update = useUpdateIssueSystemWakeup(wsId, row.issue_id);
+  const readonly = !row.can_manage;
   return (
-    <Switch
-      size="sm"
-      checked={row.enabled}
-      disabled={busy || update.isPending}
-      aria-label={`${row.issue_identifier} · ${t(($) => $.wakeups.system.toggle)}`}
-      onCheckedChange={(enabled) =>
-        void update.mutateAsync({ rule: "child_done", enabled }).catch(() =>
-          toast.error(t(($) => $.wakeups.system.save_error)),
-        )
-      }
-    />
+    <span
+      className="flex items-center gap-1.5"
+      title={readonly ? ta(($) => $.wakeups.read_only) : undefined}
+    >
+      {readonly ? (
+        <ReadOnlyTag />
+      ) : (
+        <span className="text-caption whitespace-nowrap text-muted-foreground">
+          {row.enabled ? ta(($) => $.wakeups.switch_on) : ta(($) => $.wakeups.switch_off)}
+        </span>
+      )}
+      <Switch
+        size="sm"
+        checked={row.enabled}
+        disabled={busy || readonly || update.isPending}
+        aria-label={`${row.issue_identifier} · ${t(($) => $.wakeups.system.toggle)}`}
+        onCheckedChange={(enabled) =>
+          void update.mutateAsync({ rule: "child_done", enabled }).catch(() =>
+            toast.error(t(($) => $.wakeups.system.save_error)),
+          )
+        }
+      />
+    </span>
+  );
+}
+
+function ReadOnlyTag() {
+  const { t } = useT("autopilots");
+  return (
+    <span className="inline-flex items-center gap-0.5 text-caption whitespace-nowrap text-muted-foreground">
+      <Lock className="size-3 shrink-0" aria-hidden="true" />
+      {t(($) => $.wakeups.read_only_short)}
+    </span>
   );
 }
 
@@ -240,44 +395,56 @@ function WakeupControls({ row, busy }: { row: WorkspaceWakeup; busy: boolean }) 
   const text = useWakeupText();
   const disable = useDisableIssueWakeup(wsId, row.issue_id);
   const enable = useEnableIssueWakeup(wsId, row.issue_id);
+  const readonly = !row.can_manage;
+  const ended = presentWakeup(row) === "ended";
+  const saving = busy || disable.isPending || enable.isPending;
+  const hint = readonly
+    ? t(($) => $.wakeups.read_only)
+    : row.issue_closed
+      ? ti(($) => $.wakeups.closed_hint)
+      : undefined;
+  const stateText = saving
+    ? t(($) => $.wakeups.saving)
+    : row.enabled
+      ? t(($) => $.wakeups.switch_on)
+      : t(($) => $.wakeups.switch_off);
   return (
-    <span
-      className="flex items-center gap-1"
-      title={
-        !row.can_manage
-          ? t(($) => $.wakeups.read_only)
-          : row.issue_closed
-            ? ti(($) => $.wakeups.closed_hint)
-            : undefined
-      }
-    >
-      <span className={rowIntent}>
-        <WakeupInstructionEditor
-          workspaceId={wsId}
-          issueId={row.issue_id}
-          wakeupId={row.id}
-          disabled={busy || !row.can_manage}
-          triggerStyle="icon"
+    <span className="flex items-center gap-1.5" title={hint}>
+      <WakeupInstructionEditor
+        workspaceId={wsId}
+        issueId={row.issue_id}
+        wakeupId={row.id}
+        disabled={busy || readonly || ended}
+        triggerStyle="icon"
+      />
+      <span className="flex items-center gap-1.5">
+        {readonly ? (
+          <span id={`wakeup-ro-${row.id}`}>
+            <ReadOnlyTag />
+          </span>
+        ) : (
+          <span className="text-caption whitespace-nowrap text-muted-foreground">{stateText}</span>
+        )}
+        <WakeupControl
+          size="xs"
+          wakeup={row}
+          task={row.task ?? undefined}
+          closed={row.issue_closed}
+          pending={busy || readonly || disable.isPending || enable.isPending}
+          onDisable={() =>
+            void disable.mutateAsync(row.id).catch((err) =>
+              toast.error(text.error(err, ti(($) => $.wakeups.disable_error))),
+            )
+          }
+          onEnable={async (input = {}) => {
+            await enable.mutateAsync({ id: row.id, revision: row.revision ?? 0, ...input });
+          }}
         />
       </span>
-      <WakeupControl
-        size="xs"
-        wakeup={row}
-        task={row.task ?? undefined}
-        closed={row.issue_closed}
-        pending={busy || !row.can_manage || disable.isPending || enable.isPending}
-        onDisable={() =>
-          void disable.mutateAsync(row.id).catch((err) =>
-            toast.error(text.error(err, ti(($) => $.wakeups.disable_error))),
-          )
-        }
-        onEnable={async (input = {}) => {
-          await enable.mutateAsync({ id: row.id, revision: row.revision ?? 0, ...input });
-        }}
-      />
     </span>
   );
 }
+
 
 /**
  * "New wakeup" from the workspace list: a wakeup belongs to one issue, so pick
@@ -447,32 +614,32 @@ export function WorkspaceWakeups() {
     {
       key: "agent",
       header: t(($) => $.wakeups.target_agent),
-      width: 128,
+      width: 164,
       cell: (row) => <AgentCell row={row} />,
     },
     {
       key: "source",
       header: t(($) => $.wakeups.source),
-      width: 112,
+      width: 104,
       cell: (row) => <SourceCell row={row} />,
     },
     {
       key: "ends",
       header: t(($) => $.wakeups.ends),
-      width: 128,
+      width: 150,
       cell: (row) => <EndsCell row={row} />,
     },
     {
       key: "runs",
       header: t(($) => $.wakeups.runs_7d),
-      width: 88,
+      width: 126,
       interactive: true,
       cell: (row) => <RunsCell row={row} />,
     },
     {
       key: "enabled",
-      header: t(($) => $.wakeups.enabled),
-      width: 96,
+      header: t(($) => $.wakeups.columns.action),
+      width: 124,
       align: "end",
       core: true,
       interactive: true,
@@ -483,6 +650,11 @@ export function WorkspaceWakeups() {
           <WakeupControls row={row} busy={busy} />
         ),
     },
+  ];
+  const columnGroups: CollectionColumnGroup[] = [
+    { key: "relation", label: t(($) => $.wakeups.groups.relation), columns: ["agent"] },
+    { key: "source_ends", label: t(($) => $.wakeups.groups.source_ends), columns: ["source", "ends"] },
+    { key: "runs", label: t(($) => $.wakeups.groups.runs), columns: ["runs"] },
   ];
   let body: ReactNode;
   if (query.isError) {
@@ -523,6 +695,9 @@ export function WorkspaceWakeups() {
         scrollKey="wakeups"
         label={t(($) => $.wakeups.scopes[filters.scope])}
         columns={columns}
+        columnGroups={columnGroups}
+        stackedRows
+        rowHeight={60}
         rows={rows}
         getRowId={rowId}
         getRowHref={(row) => paths.issueDetail(issueRouteRef({ id: row.issue_id, identifier: row.issue_identifier }))}

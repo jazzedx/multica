@@ -521,6 +521,28 @@
     "issue": "Issue",
     "trigger": "Trigger",
     "enabled": "Enabled",
+    "columns": {
+      "action": "Actions"
+    },
+    "groups": {
+      "relation": "Wakeup",
+      "source_ends": "Source & expiry",
+      "runs": "Recent runs"
+    },
+    "state": {
+      "waiting": "Waiting",
+      "running": "Running",
+      "attention": "Needs attention",
+      "paused": "Paused",
+      "disabled": "Turned off",
+      "ended": "Ended"
+    },
+    "switch_on": "On",
+    "switch_off": "Off",
+    "saving": "Saving...",
+    "read_only_short": "Read-only",
+    "last_run_failed": "Last run failed",
+    "last_run_failed_short": "Last run failed",
     "all_triggers": "All triggers",
     "event": "Event",
     "at": "One-time",
@@ -559,6 +581,8 @@
       "system": "System"
     },
     "runs_7d": "Runs (7 days)",
+    "runs_count_one": "{{count}} run",
+    "runs_count_other": "{{count}} runs",
     "ends": "Ends",
     "until_issue_ends": "Until the issue ends",
     "fires_once": "Triggers once",

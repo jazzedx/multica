@@ -519,6 +519,28 @@
     "issue": "任務",
     "trigger": "觸發條件",
     "enabled": "開啟",
+    "columns": {
+      "action": "操作"
+    },
+    "groups": {
+      "relation": "喚醒關係",
+      "source_ends": "來源與有效期",
+      "runs": "近期運行"
+    },
+    "state": {
+      "waiting": "待喚醒",
+      "running": "執行中",
+      "attention": "需要處理",
+      "paused": "已暫停",
+      "disabled": "已關閉",
+      "ended": "已結束"
+    },
+    "switch_on": "已開啟",
+    "switch_off": "已關閉",
+    "saving": "儲存中…",
+    "read_only_short": "唯讀",
+    "last_run_failed": "上次執行失敗",
+    "last_run_failed_short": "上次失敗",
     "all_triggers": "所有觸發方式",
     "event": "事件",
     "at": "單次定時",
@@ -557,6 +579,7 @@
       "system": "系統"
     },
     "runs_7d": "近 7 天執行",
+    "runs_count_other": "{{count}} 次",
     "ends": "有效期",
     "until_issue_ends": "任務結束前",
     "fires_once": "觸發一次",

@@ -519,6 +519,28 @@
     "issue": "任务",
     "trigger": "触发条件",
     "enabled": "开启",
+    "columns": {
+      "action": "操作"
+    },
+    "groups": {
+      "relation": "唤醒关系",
+      "source_ends": "来源与有效期",
+      "runs": "近期运行"
+    },
+    "state": {
+      "waiting": "待唤醒",
+      "running": "执行中",
+      "attention": "需要处理",
+      "paused": "已暂停",
+      "disabled": "已关闭",
+      "ended": "已结束"
+    },
+    "switch_on": "已开启",
+    "switch_off": "已关闭",
+    "saving": "保存中...",
+    "read_only_short": "只读",
+    "last_run_failed": "上次运行失败",
+    "last_run_failed_short": "上次失败",
     "all_triggers": "所有触发方式",
     "event": "事件",
     "at": "单次定时",
@@ -557,6 +579,7 @@
       "system": "系统"
     },
     "runs_7d": "近 7 天运行",
+    "runs_count_other": "{{count}} 次",
     "ends": "有效期",
     "until_issue_ends": "任务结束前",
     "fires_once": "触发一次",

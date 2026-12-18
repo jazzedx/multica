@@ -521,6 +521,28 @@
     "issue": "Tarea",
     "trigger": "Disparador",
     "enabled": "Activada",
+    "columns": {
+      "action": "Acciones"
+    },
+    "groups": {
+      "relation": "Relación de activación",
+      "source_ends": "Origen y vencimiento",
+      "runs": "Ejecuciones recientes"
+    },
+    "state": {
+      "waiting": "En espera",
+      "running": "En ejecución",
+      "attention": "Requiere atención",
+      "paused": "Pausada",
+      "disabled": "Desactivada",
+      "ended": "Finalizada"
+    },
+    "switch_on": "Activada",
+    "switch_off": "Desactivada",
+    "saving": "Guardando…",
+    "read_only_short": "Solo lectura",
+    "last_run_failed": "Falló la última ejecución",
+    "last_run_failed_short": "Último fallo",
     "all_triggers": "Todos los disparadores",
     "event": "Evento",
     "at": "Puntual",
@@ -559,6 +581,8 @@
       "system": "Sistema"
     },
     "runs_7d": "Ejecuciones (7 días)",
+    "runs_count_one": "{{count}} ejecución",
+    "runs_count_other": "{{count}} ejecuciones",
     "ends": "Finaliza",
     "until_issue_ends": "Hasta que la tarea finalice",
     "fires_once": "Se dispara una vez",

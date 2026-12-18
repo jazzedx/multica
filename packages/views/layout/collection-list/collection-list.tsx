@@ -80,6 +80,14 @@ export interface CollectionGroup<T> {
   rows: readonly T[];
 }
 
+/** A named band above a run of columns, rendered as a second header row. */
+export interface CollectionColumnGroup {
+  key: string;
+  label: string;
+  /** Column keys in the band, in display order. */
+  columns: readonly string[];
+}
+
 export interface CollectionListProps<T> {
   /** Accessible name of the grid. */
   label: string;
@@ -117,6 +125,20 @@ export interface CollectionListProps<T> {
   /** J/K and arrows reach the list while nothing else has focus. */
   pageShortcuts?: boolean;
   className?: string;
+  /**
+   * Groups columns under a band label on the wide layout. The header becomes
+   * two rows (band + column label) and `stackedRows` is required for the
+   * responsive row placement to match.
+   */
+  columnGroups?: readonly CollectionColumnGroup[];
+  /**
+   * Roomier rows that stack under the primary column: wide layout keeps the
+   * full grid at ≥1060px, 640–1059px folds metadata under the row, and
+   * <640px turns each row into a card. Opt-in; default rows are unchanged.
+   */
+  stackedRows?: boolean;
+  /** Wide-layout row height in px; defaults to 36. */
+  rowHeight?: number;
 }
 
 const EDGE = 4;
@@ -190,7 +212,12 @@ export function CollectionList<T>({
   scrollKey = "collection",
   pageShortcuts = !embedded,
   className,
+  columnGroups,
+  stackedRows = false,
+  rowHeight: rowHeightProp,
 }: CollectionListProps<T>) {
+  const rowHeight = rowHeightProp ?? ROW_HEIGHT;
+  const headerHeight = columnGroups ? 48 : HEADER_HEIGHT;
   const { t } = useT("layout");
   const listId = useId();
   const rowLink = useRowLink();
@@ -257,9 +284,9 @@ export function CollectionList<T>({
   const virtualizer = useVirtualizer({
     count: virtualize ? items.length : 0,
     getScrollElement: () => scrollRef.current,
-    estimateSize: (i) => (items[i]?.kind === "group" ? GROUP_HEIGHT : ROW_HEIGHT),
-    paddingStart: HEADER_HEIGHT,
-    scrollPaddingStart: HEADER_HEIGHT,
+    estimateSize: (i) => (items[i]?.kind === "group" ? GROUP_HEIGHT : rowHeight),
+    paddingStart: headerHeight,
+    scrollPaddingStart: headerHeight,
     overscan: 12,
     // The virtualizer scrolls its element to this offset when it attaches,
     // even while it has nothing to window; the default 0 would undo the
@@ -509,6 +536,8 @@ export function CollectionList<T>({
         }
         rangeSelect={anySelected ? (range) => toggleRow(id, range) : null}
         active={showActive && activeId === id}
+        stackedRows={stackedRows}
+        rowHeight={rowHeight}
         onPointerActivate={() => {
           setActiveId(id);
           setShowActive(false);
@@ -546,7 +575,13 @@ export function CollectionList<T>({
   let body: ReactNode;
   if (loading) {
     body = Array.from({ length: 6 }).map((_, i) => (
-      <SkeletonRow key={i} columns={columns} selectable={selectable} menu={hasMenu} />
+      <SkeletonRow
+        key={i}
+        columns={columns}
+        selectable={selectable}
+        menu={hasMenu}
+        stackedRows={stackedRows}
+      />
     ));
   } else if (flatRows.length === 0 && !groups?.length) {
     body = empty ? <div className="col-span-full">{empty}</div> : null;
@@ -554,12 +589,12 @@ export function CollectionList<T>({
     const virtualItems = virtualizer.getVirtualItems();
     const first = virtualItems[0];
     const last = virtualItems[virtualItems.length - 1];
-    const top = first ? first.start - HEADER_HEIGHT : 0;
+    const top = first ? first.start - headerHeight : 0;
     // Before the virtualizer has measured the viewport it yields no items;
     // the spacer still spans every row, so a restored offset is not clamped.
     const bottom = last
       ? virtualizer.getTotalSize() - last.end
-      : virtualizer.getTotalSize() - HEADER_HEIGHT;
+      : virtualizer.getTotalSize() - headerHeight;
     body = (
       <>
         {top > 0 ? <div aria-hidden className="col-span-full" style={{ height: top }} /> : null}
@@ -594,13 +629,17 @@ export function CollectionList<T>({
       style={gridStyle}
       className={cn(
         "grid min-w-0 content-start gap-x-3 px-2 outline-none",
-        "grid-cols-(--cl-narrow) @2xl:min-w-(--cl-minw) @2xl:grid-cols-(--cl-wide)",
+        stackedRows
+          ? "grid-cols-1 @min-[640px]:grid-cols-[minmax(0,1fr)_auto] @min-[1060px]:min-w-(--cl-minw) @min-[1060px]:grid-cols-(--cl-wide)"
+          : "grid-cols-(--cl-narrow) @2xl:min-w-(--cl-minw) @2xl:grid-cols-(--cl-wide)",
         !embedded && "pb-16",
         className,
       )}
     >
       <HeaderRow
         columns={columns}
+        columnGroups={columnGroups}
+        stackedRows={stackedRows}
         sort={sort}
         selection={
           selection
@@ -652,11 +691,15 @@ export function CollectionList<T>({
 
 function HeaderRow<T>({
   columns,
+  columnGroups,
+  stackedRows,
   sort,
   selection,
   menu,
 }: {
   columns: readonly CollectionColumn<T>[];
+  columnGroups?: readonly CollectionColumnGroup[];
+  stackedRows: boolean;
   sort?: CollectionSort;
   selection: {
     all: boolean;
@@ -667,6 +710,93 @@ function HeaderRow<T>({
   } | null;
   menu: boolean;
 }) {
+  // The wide layout always reserves the selection slot for subgrid alignment.
+  const firstColumnTrack = 2 + (selection ? 1 : 0);
+  if (columnGroups && stackedRows) {
+    const groupOf = (key: string) =>
+      columnGroups.find((group) => group.columns.includes(key));
+    const groupStart = (col: CollectionColumn<T>, i: number) => {
+      if (i === 0) return false;
+      const group = groupOf(col.key);
+      return !group || group.columns[0] === col.key;
+    };
+    return (
+      <div
+        role="row"
+        className="group/header sticky top-0 z-10 col-span-full hidden grid-cols-(--cl-wide) grid-rows-[20px_28px] gap-x-3 bg-background text-caption text-muted-foreground shadow-[-8px_0_0_0_var(--background),8px_0_0_0_var(--background)] @min-[1060px]:grid"
+      >
+        {selection ? (
+          <div role="columnheader" className="col-start-2 flex items-center justify-center">
+            <button
+              type="button"
+              role="checkbox"
+              tabIndex={-1}
+              aria-label={selection.label}
+              aria-checked={selection.all ? true : selection.some ? "mixed" : false}
+              disabled={selection.disabled}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={selection.onToggle}
+              className={cn(
+                "-m-1.5 flex items-center p-1.5",
+                !selection.all &&
+                  !selection.some &&
+                  "opacity-0 transition-opacity group-hover/header:opacity-100 focus-visible:opacity-100",
+              )}
+            >
+              <Checkbox
+                aria-hidden
+                checked={selection.all}
+                indeterminate={selection.some}
+                tabIndex={-1}
+                className="pointer-events-none"
+              />
+            </button>
+          </div>
+        ) : null}
+        {columnGroups.map((group) => {
+          const firstIndex = columns.findIndex((col) => col.key === group.columns[0]);
+          if (firstIndex < 0) return null;
+          const span = columns.filter((col) => group.columns.includes(col.key)).length;
+          return (
+            <div
+              key={group.key}
+              role="columnheader"
+              aria-colspan={span}
+              style={{ gridColumn: `${firstColumnTrack + firstIndex} / span ${span}`, gridRow: 1 }}
+              className="flex h-3 items-center self-center border-l border-border pl-2.5 text-micro leading-4 tracking-[0.04em]"
+            >
+              <span className="truncate">{group.label}</span>
+            </div>
+          );
+        })}
+        {columns.map((col, i) => {
+          const sorted = sort && col.sortKey && sort.field === col.sortKey ? sort.direction : null;
+          return (
+            <div
+              key={col.key}
+              role="columnheader"
+              aria-sort={
+                sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined
+              }
+              style={{
+                gridColumn: firstColumnTrack + i,
+                gridRow: i === 0 ? "1 / span 2" : 2,
+              }}
+              className={cn(
+                "flex min-w-0 items-center pb-1.5",
+                i === 0 && "self-end",
+                col.align === "end" && "justify-end",
+                groupStart(col, i) && "border-l border-border pl-2.5",
+              )}
+            >
+              <span className="truncate">{col.header}</span>
+            </div>
+          );
+        })}
+        {menu ? <span aria-hidden style={{ gridColumn: firstColumnTrack + columns.length }} /> : null}
+      </div>
+    );
+  }
   return (
     <div
       role="row"
@@ -769,6 +899,8 @@ function CollectionRow<T>({
   selection,
   rangeSelect,
   active,
+  stackedRows,
+  rowHeight,
   onPointerActivate,
 }: {
   domId: string;
@@ -786,6 +918,8 @@ function CollectionRow<T>({
   selection: RowSelectionProps | null;
   rangeSelect: ((range: boolean) => void) | null;
   active: boolean;
+  stackedRows: boolean;
+  rowHeight: number;
   onPointerActivate: () => void;
 }) {
   const [menuState, setMenu] = useState<RowMenuState>({ open: false, point: null });
@@ -798,6 +932,73 @@ function CollectionRow<T>({
   const inside = (e: ReactMouseEvent<HTMLDivElement>) =>
     e.currentTarget.contains(e.target as Node);
 
+  const selectionCell = selection ? (
+    <div
+      role="gridcell"
+      className={cn(
+        "hidden items-center justify-center",
+        stackedRows ? "@min-[1060px]:flex" : "@2xl:flex",
+      )}
+    >
+      {selection.selectable ? (
+        <button
+          type="button"
+          role="checkbox"
+          tabIndex={-1}
+          aria-label={selection.label}
+          aria-checked={selection.selected}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            selection.onToggle(e.shiftKey);
+          }}
+          onAuxClick={(e) => e.stopPropagation()}
+          className={cn(
+            "-m-1.5 flex items-center p-1.5",
+            !selection.selected &&
+              !selection.revealed &&
+              "opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100",
+          )}
+        >
+          <Checkbox
+            aria-hidden
+            checked={selection.selected}
+            tabIndex={-1}
+            className="pointer-events-none"
+          />
+        </button>
+      ) : null}
+    </div>
+  ) : null;
+
+  const renderCell = (col: CollectionColumn<T>, i: number) => (
+    <div
+      key={col.key}
+      role="gridcell"
+      data-label={stackedRows ? col.header : undefined}
+      className={cn(
+        "flex min-w-0 items-center",
+        col.align === "end" && "justify-end",
+        !stackedRows && i > 0 && !col.core && "hidden @2xl:flex",
+        i > 0 && "gap-1.5 whitespace-nowrap text-caption text-muted-foreground",
+        stackedRows && i === 0 && "@max-[1059px]:col-start-1 @max-[1059px]:row-start-1",
+        stackedRows &&
+          i > 0 &&
+          col.core &&
+          "@max-[1059px]:col-start-2 @max-[1059px]:row-start-1 @max-[1059px]:justify-self-end @max-[1059px]:self-center @max-[639px]:col-start-1 @max-[639px]:row-start-3 @max-[639px]:w-full @max-[639px]:justify-between @max-[639px]:self-stretch @max-[639px]:border-t @max-[639px]:border-border @max-[639px]:pt-2",
+        stackedRows &&
+          i > 0 &&
+          !col.core &&
+          "@max-[1059px]:before:mr-1.5 @max-[1059px]:before:shrink-0 @max-[1059px]:before:text-micro @max-[1059px]:before:leading-4 @max-[1059px]:before:text-muted-foreground @max-[1059px]:before:content-[attr(data-label)] @max-[639px]:flex-col @max-[639px]:items-start @max-[639px]:gap-0.5 @max-[639px]:before:block @max-[639px]:before:mr-0 @min-[1060px]:border-l @min-[1060px]:border-border @min-[1060px]:pl-2.5",
+        col.className,
+      )}
+      onClick={col.interactive ? (e) => e.stopPropagation() : undefined}
+      onAuxClick={col.interactive ? (e) => e.stopPropagation() : undefined}
+    >
+      {col.cell(row)}
+    </div>
+  );
+
   return (
     <CollectionRowContext.Provider value={context}>
       <div
@@ -808,8 +1009,12 @@ function CollectionRow<T>({
         data-active={active || undefined}
         data-menu-open={menuState.open || undefined}
         data-row-id={id}
+        style={stackedRows ? { minHeight: rowHeight } : undefined}
         className={cn(
-          "group/row col-span-full grid h-9 scroll-mt-9 grid-cols-subgrid items-center rounded-md text-body",
+          "group/row col-span-full grid scroll-mt-9 grid-cols-subgrid items-center rounded-md text-body",
+          stackedRows
+            ? "gap-x-3 py-2 @max-[1059px]:items-start @max-[1059px]:gap-y-2 @max-[1059px]:py-2.5 @max-[639px]:gap-y-3 @max-[639px]:py-3"
+            : "h-9",
           interactive && "hover:bg-surface-hover data-menu-open:bg-surface-hover",
           clickable && "cursor-pointer",
           "data-selected:bg-surface-selected data-selected:hover:bg-surface-selected",
@@ -839,67 +1044,50 @@ function CollectionRow<T>({
           setMenu({ open: true, point: { x: e.clientX, y: e.clientY } });
         }}
       >
-        <span aria-hidden />
-        {selection ? (
-          <div role="gridcell" className="hidden items-center justify-center @2xl:flex">
-            {selection.selectable ? (
-              <button
-                type="button"
-                role="checkbox"
-                tabIndex={-1}
-                aria-label={selection.label}
-                aria-checked={selection.selected}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  selection.onToggle(e.shiftKey);
-                }}
+        {stackedRows ? (
+          <>
+            <span aria-hidden className="@max-[1059px]:hidden" />
+            {selectionCell}
+            {columns.map((col, i) => (i === 0 ? renderCell(col, i) : null))}
+            <div
+              className={cn(
+                "contents",
+                "@max-[1059px]:col-span-full @max-[1059px]:col-start-1 @max-[1059px]:row-start-2 @max-[1059px]:flex @max-[1059px]:flex-wrap @max-[1059px]:items-center @max-[1059px]:gap-x-4 @max-[1059px]:gap-y-1 @max-[639px]:grid @max-[639px]:grid-cols-2 @max-[639px]:gap-x-3 @max-[639px]:gap-y-2.5",
+              )}
+            >
+              {columns.map((col, i) => (i > 0 && !col.core ? renderCell(col, i) : null))}
+            </div>
+            {columns.map((col, i) => (i > 0 && col.core ? renderCell(col, i) : null))}
+            {hasMenuSlot ? (
+              <div
+                role="gridcell"
+                className="flex items-center justify-end @max-[1059px]:hidden"
+                onClick={(e) => e.stopPropagation()}
                 onAuxClick={(e) => e.stopPropagation()}
-                className={cn(
-                  "-m-1.5 flex items-center p-1.5",
-                  !selection.selected &&
-                    !selection.revealed &&
-                    "opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100",
-                )}
               >
-                <Checkbox
-                  aria-hidden
-                  checked={selection.selected}
-                  tabIndex={-1}
-                  className="pointer-events-none"
-                />
-              </button>
+                {menu}
+              </div>
             ) : null}
-          </div>
-        ) : null}
-        {columns.map((col, i) => (
-          <div
-            key={col.key}
-            role="gridcell"
-            className={cn(
-              "flex min-w-0 items-center",
-              col.align === "end" && "justify-end",
-              i > 0 && !col.core && "hidden @2xl:flex",
-              i > 0 && "gap-1.5 whitespace-nowrap text-caption text-muted-foreground",
-              col.className,
-            )}
-            onClick={col.interactive ? (e) => e.stopPropagation() : undefined}
-            onAuxClick={col.interactive ? (e) => e.stopPropagation() : undefined}
-          >
-            {col.cell(row)}
-          </div>
-        ))}
-        {hasMenuSlot ? (
-          <div
-            role="gridcell"
-            className="flex items-center justify-end"
-            onClick={(e) => e.stopPropagation()}
-            onAuxClick={(e) => e.stopPropagation()}
-          >
-            {menu}
-          </div>
-        ) : null}
-        <span aria-hidden />
+            <span aria-hidden className="@max-[1059px]:hidden" />
+          </>
+        ) : (
+          <>
+            <span aria-hidden />
+            {selectionCell}
+            {columns.map(renderCell)}
+            {hasMenuSlot ? (
+              <div
+                role="gridcell"
+                className="flex items-center justify-end"
+                onClick={(e) => e.stopPropagation()}
+                onAuxClick={(e) => e.stopPropagation()}
+              >
+                {menu}
+              </div>
+            ) : null}
+            <span aria-hidden />
+          </>
+        )}
       </div>
     </CollectionRowContext.Provider>
   );
@@ -909,11 +1097,24 @@ function SkeletonRow<T>({
   columns,
   selectable,
   menu,
+  stackedRows,
 }: {
   columns: readonly CollectionColumn<T>[];
   selectable: boolean;
   menu: boolean;
+  stackedRows: boolean;
 }) {
+  if (stackedRows) {
+    return (
+      <div aria-hidden className="col-span-full flex min-h-[60px] flex-col justify-center gap-1.5 py-2">
+        <span className="flex items-center gap-2">
+          <Skeleton className="h-5 w-16 shrink-0 rounded-full" />
+          <Skeleton className="h-4 w-48 max-w-full" />
+        </span>
+        <Skeleton className="h-3 w-40 max-w-full" />
+      </div>
+    );
+  }
   return (
     <div aria-hidden className="col-span-full grid h-9 grid-cols-subgrid items-center">
       <span />

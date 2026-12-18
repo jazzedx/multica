@@ -519,6 +519,28 @@
     "issue": "작업",
     "trigger": "트리거",
     "enabled": "활성화",
+    "columns": {
+      "action": "작업"
+    },
+    "groups": {
+      "relation": "깨우기 관계",
+      "source_ends": "출처 및 만료",
+      "runs": "최근 실행"
+    },
+    "state": {
+      "waiting": "대기 중",
+      "running": "실행 중",
+      "attention": "조치 필요",
+      "paused": "일시 중지됨",
+      "disabled": "꺼짐",
+      "ended": "종료됨"
+    },
+    "switch_on": "켜짐",
+    "switch_off": "꺼짐",
+    "saving": "저장 중…",
+    "read_only_short": "읽기 전용",
+    "last_run_failed": "마지막 실행 실패",
+    "last_run_failed_short": "마지막 실패",
     "all_triggers": "모든 트리거",
     "event": "이벤트",
     "at": "일회성",
@@ -557,6 +579,7 @@
       "system": "시스템"
     },
     "runs_7d": "최근 7일 실행",
+    "runs_count_other": "{{count}}회",
     "ends": "종료",
     "until_issue_ends": "태스크 종료 시까지",
     "fires_once": "한 번 실행",

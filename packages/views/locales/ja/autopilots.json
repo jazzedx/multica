@@ -519,6 +519,28 @@
     "issue": "タスク",
     "trigger": "トリガー",
     "enabled": "有効",
+    "columns": {
+      "action": "操作"
+    },
+    "groups": {
+      "relation": "ウェイクアップ",
+      "source_ends": "送信元と有効期限",
+      "runs": "最近の実行"
+    },
+    "state": {
+      "waiting": "待機中",
+      "running": "実行中",
+      "attention": "要対応",
+      "paused": "一時停止中",
+      "disabled": "無効",
+      "ended": "終了"
+    },
+    "switch_on": "オン",
+    "switch_off": "オフ",
+    "saving": "保存中…",
+    "read_only_short": "読み取り専用",
+    "last_run_failed": "前回の実行に失敗",
+    "last_run_failed_short": "前回失敗",
     "all_triggers": "すべてのトリガー",
     "event": "イベント",
     "at": "一回限り",
@@ -557,6 +579,7 @@
       "system": "システム"
     },
     "runs_7d": "直近 7 日の実行",
+    "runs_count_other": "{{count}} 回",
     "ends": "期限",
     "until_issue_ends": "タスク終了まで",
     "fires_once": "一度だけ起動",

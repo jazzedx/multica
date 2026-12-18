@@ -1,6 +1,7 @@
 export {
   CollectionList,
   type CollectionColumn,
+  type CollectionColumnGroup,
   type CollectionGroup,
   type CollectionListProps,
   type CollectionSelection,

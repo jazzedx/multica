@@ -521,6 +521,28 @@
     "issue": "Tarefa",
     "trigger": "Acionador",
     "enabled": "Ativada",
+    "columns": {
+      "action": "Ações"
+    },
+    "groups": {
+      "relation": "Relação de ativação",
+      "source_ends": "Origem e validade",
+      "runs": "Execuções recentes"
+    },
+    "state": {
+      "waiting": "Aguardando",
+      "running": "Em execução",
+      "attention": "Precisa de atenção",
+      "paused": "Pausada",
+      "disabled": "Desativada",
+      "ended": "Encerrada"
+    },
+    "switch_on": "Ativada",
+    "switch_off": "Desativada",
+    "saving": "Salvando…",
+    "read_only_short": "Somente leitura",
+    "last_run_failed": "Última execução falhou",
+    "last_run_failed_short": "Última falhou",
     "all_triggers": "Todos os acionadores",
     "event": "Evento",
     "at": "Única",
@@ -559,6 +581,8 @@
       "system": "Sistema"
     },
     "runs_7d": "Execuções (7 dias)",
+    "runs_count_one": "{{count}} execução",
+    "runs_count_other": "{{count}} execuções",
     "ends": "Termina",
     "until_issue_ends": "Até a tarefa terminar",
     "fires_once": "Dispara uma vez",

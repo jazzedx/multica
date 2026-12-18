@@ -521,6 +521,28 @@
     "issue": "Tâche",
     "trigger": "Déclencheur",
     "enabled": "Activé",
+    "columns": {
+      "action": "Actions"
+    },
+    "groups": {
+      "relation": "Relation de réveil",
+      "source_ends": "Source et échéance",
+      "runs": "Exécutions récentes"
+    },
+    "state": {
+      "waiting": "En attente",
+      "running": "En cours",
+      "attention": "À traiter",
+      "paused": "En pause",
+      "disabled": "Désactivée",
+      "ended": "Terminée"
+    },
+    "switch_on": "Activée",
+    "switch_off": "Désactivée",
+    "saving": "Enregistrement…",
+    "read_only_short": "Lecture seule",
+    "last_run_failed": "Dernière exécution en échec",
+    "last_run_failed_short": "Dernier échec",
     "all_triggers": "Tous les déclencheurs",
     "event": "Événement",
     "at": "Ponctuel",
@@ -559,6 +581,8 @@
       "system": "Système"
     },
     "runs_7d": "Exécutions (7 jours)",
+    "runs_count_one": "{{count}} exécution",
+    "runs_count_other": "{{count}} exécutions",
     "ends": "Fin",
     "until_issue_ends": "Jusqu’à la fin de la tâche",
     "fires_once": "Se déclenche une fois",
