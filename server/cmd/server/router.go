@@ -3091,7 +3091,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/local-skills/import", h.InitiateImportLocalSkill)
 					r.Get("/local-skills/import/{requestId}", h.GetLocalSkillImportRequest)
 					r.Post("/directories", h.InitiateListRuntimeDirectory)
-					r.With(handler.RequireHumanActor).Post("/checkout", h.InitiateRuntimeCheckout)
+					r.Post("/checkout", h.InitiateRuntimeCheckout)
 					r.Get("/directories/{requestId}", h.GetRuntimeDirectoryRequest)
 					r.Delete("/", h.DeleteAgentRuntime)
 					// Confirmed variant of DELETE: unbind every agent bound to

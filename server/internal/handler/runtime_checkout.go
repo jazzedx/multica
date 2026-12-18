@@ -43,6 +43,11 @@ func (h *Handler) InitiateRuntimeCheckout(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	// Hide inaccessible machines before checking the caller's credential type.
+	if isMachineCredentialActor(r) {
+		writeError(w, http.StatusForbidden, humanActorOnlyMessage)
+		return
+	}
 	if !roleAllowed(member.Role, "member", "admin", "owner") || !h.canManageRuntimeAsOwner(r, member, rt) {
 		writeError(w, 403, "only a machine manager may import repositories")
 		return

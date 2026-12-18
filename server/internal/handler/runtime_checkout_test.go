@@ -60,6 +60,11 @@ func TestRuntimeCheckoutWebAndLegacyDaemon(t *testing.T) {
 	submit := func(user, repo, id string) *http.Request {
 		return withURLParam(newRequestAs(user, http.MethodPost, "/", map[string]any{"connection_id": id, "repository": repo, "branch": "dev", "path": "/work"}), "runtimeId", rt)
 	}
+	for _, source := range []string{"task_token", "mcp"} {
+		machine := submit(testUserID, "team/app", conn)
+		machine.Header.Set("X-Actor-Source", source)
+		testutil.Call(t, testHandler.InitiateRuntimeCheckout, machine).Want(http.StatusForbidden)
+	}
 	member := plainMember(t, "checkout-viewer")
 	testutil.Call(t, testHandler.InitiateRuntimeCheckout, submit(member, "team/app", conn)).Want(http.StatusForbidden)
 	testutil.Call(t, testHandler.InitiateRuntimeCheckout, submit(testUserID, "team/../app", conn)).Want(http.StatusBadRequest)
