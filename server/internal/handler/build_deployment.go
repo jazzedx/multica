@@ -252,15 +252,25 @@ WHERE workspace_id = $1 AND year_offset = $2 AND month = $3`, wsUUID, yearOffset
 		versionText = version.String()
 	}
 
-	row, err := scanBuildDeployment(h.DB.QueryRow(r.Context(), `INSERT INTO build_deployments
+	// Serialize the insert with LockWorkspaceForDelete. A delayed report must
+	// not recreate a build after the workspace has been removed.
+	row, err := scanBuildDeployment(h.DB.QueryRow(r.Context(), `WITH live AS (
+    SELECT id FROM workspace WHERE id = $1 FOR KEY SHARE
+)
+INSERT INTO build_deployments
     (workspace_id, repository_id, version, year_offset, month, seq,
      commit_sha, commit_subject, branch, status, image, environment, triggered_by,
      started_at, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'building', $10, $11, $12, now(), now(), now())
+SELECT live.id, $2, $3, $4, $5, $6, $7, $8, $9, 'building', $10, $11, $12, now(), now(), now()
+FROM live
 RETURNING `+buildDeploymentColumns,
 		wsUUID, repoUUID, versionText, version.YearOffset, version.Month, version.Seq,
 		req.CommitSHA, req.CommitSubject, req.Branch, req.Image, req.Environment, req.TriggeredBy))
 	if err != nil {
+		if isNotFound(err) {
+			writeError(w, http.StatusNotFound, "workspace not found")
+			return
+		}
 		if isUniqueViolation(err) {
 			writeJSON(w, http.StatusConflict, map[string]string{
 				"error":        "version_taken",
