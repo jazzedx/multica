@@ -431,6 +431,91 @@ func TestLoadCatalogReportsConventionViolations(t *testing.T) {
 	}
 }
 
+func TestLoadCatalogMarksMaterialExtractionState(t *testing.T) {
+	store := newFakeStore()
+	ensured, err := Ensure(context.Background(), store, testEnsureInput())
+	if err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	tree := ensured.Catalog.Tree
+
+	addMaterial := func(id, status string) {
+		title, content, err := BuildMaterialDoc(MaterialInput{
+			MaterialID:     id,
+			Title:          "素材 " + id,
+			MaterialType:   "访谈纪要",
+			Source:         "客户现场",
+			CollectedAt:    "2026-12-18",
+			Status:         status,
+			SearchableText: "素材正文 " + id,
+		})
+		if err != nil {
+			t.Fatalf("build material %s: %v", id, err)
+		}
+		store.addDoc(parseResultUUID(tree.Folders.Materials.ID), title, content)
+	}
+	addMaterial("MAT-001", MaterialStatusPending)
+	addMaterial("MAT-002", MaterialStatusPending)
+	addMaterial("MAT-003", MaterialStatusPending)
+	addMaterial("MAT-004", MaterialStatusProcessed)
+
+	renderEntry := func(id, source, status string) string {
+		rendered, err := RenderKnowledgeEntry(KnowledgeEntryInput{
+			ID:                  id,
+			Title:               "规则 " + id,
+			Content:             "规则内容 " + id,
+			Source:              source,
+			RelatedRequirements: []string{},
+			Status:              status,
+		})
+		if err != nil {
+			t.Fatalf("render entry %s: %v", id, err)
+		}
+		return rendered
+	}
+	knowledgeFolderID := parseResultUUID(tree.Folders.Knowledge.ID)
+	for i := range store.docs {
+		if store.docs[i].FolderID != knowledgeFolderID || store.docs[i].Title != "业务规则" {
+			continue
+		}
+		store.docs[i].Content = "# 业务规则\n\n" +
+			renderEntry("BR-001", "MAT-001", EntryStatusPending) + "\n" +
+			renderEntry("BR-002", "MAT-002", EntryStatusDeprecated) + "\n" +
+			renderEntry("BR-003", "MAT-003", EntryStatusConfirmed) + "\n"
+	}
+
+	catalog, err := LoadCatalog(context.Background(), store, store.workspaceID, sampleProjectID, "支付中台")
+	if err != nil {
+		t.Fatalf("load catalog: %v", err)
+	}
+	byID := map[string]MaterialDoc{}
+	for _, material := range catalog.Materials {
+		byID[material.MaterialID] = material
+	}
+	assertExtracted := func(id string, want bool, wantEntries ...string) {
+		t.Helper()
+		material, ok := byID[id]
+		if !ok {
+			t.Fatalf("material %s missing", id)
+		}
+		if material.Extracted != want {
+			t.Fatalf("material %s extracted=%v, want %v", id, material.Extracted, want)
+		}
+		if len(material.ExtractedEntryIDs) != len(wantEntries) {
+			t.Fatalf("material %s extracted entries=%v, want %v", id, material.ExtractedEntryIDs, wantEntries)
+		}
+		for i, wantEntry := range wantEntries {
+			if material.ExtractedEntryIDs[i] != wantEntry {
+				t.Fatalf("material %s extracted entries=%v, want %v", id, material.ExtractedEntryIDs, wantEntries)
+			}
+		}
+	}
+	assertExtracted("MAT-001", true, "BR-001")
+	assertExtracted("MAT-002", false)
+	assertExtracted("MAT-003", true, "BR-003")
+	assertExtracted("MAT-004", true)
+}
+
 func TestLoadCatalogOnMissingTreeDoesNotCreate(t *testing.T) {
 	store := newFakeStore()
 	before := len(store.folders)

@@ -2318,3 +2318,196 @@ describe("ResearchWorkbench assistant structured answers", () => {
     expect(mocks.createDocComment).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("ResearchWorkbench topbar delivery, extraction badges and material multi-select", () => {
+  function addMaterial(
+    fixture: Record<string, unknown>,
+    id: string,
+    name: string,
+    status: string,
+    overrides: Record<string, unknown> = {},
+  ) {
+    (fixture.materials as Record<string, unknown>[]).push({
+      doc_id: `doc-${id}`,
+      doc_title: `${id} ${name}`,
+      revision: 1,
+      material_id: id,
+      name,
+      material_type: "访谈纪要",
+      source: "客户现场",
+      collected_at: "2026-12-18",
+      related_requirements: [],
+      status,
+      searchable_text: `正文 ${id}`,
+      issues: [],
+      ...overrides,
+    });
+  }
+
+  function addRuleEntry(
+    fixture: Record<string, unknown>,
+    id: string,
+    sourceMaterialId: string,
+    status: string,
+  ) {
+    const rule = (fixture.knowledge as { key: string; entries: Record<string, unknown>[] }[]).find(
+      (category) => category.key === "business_rule",
+    )!;
+    rule.entries.push({
+      id,
+      title: `规则 ${id}`,
+      content: "规则内容",
+      source: sourceMaterialId,
+      related_requirements: [],
+      status,
+      source_material_ids: [sourceMaterialId],
+      line: 9,
+      issues: [],
+    });
+  }
+
+  it("opens the shared delivery flow from the topbar + 投递素材 action and archives text and file materials", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+
+    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
+    const topButton = within(center).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen });
+    const leftButton = document.querySelector("[data-deliver-open]") as HTMLButtonElement;
+    expect(topButton.getAttribute("aria-expanded")).toBe("false");
+    expect(leftButton.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(topButton);
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
+    expect(topButton.getAttribute("aria-expanded")).toBe("true");
+    expect(leftButton.getAttribute("aria-expanded")).toBe("true");
+
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: { files: [new File(["a"], "访谈一.pdf", { type: "application/pdf" })] },
+    });
+    fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
+    const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
+    expect(created.title).toBe("MAT-002 访谈一");
+    expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
+    expect(created.content).toContain("- [补充附件.png](https://files/补充附件.png)");
+    expect(await screen.findByText("已归档 MAT-002，画布已刷新。")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }));
+    expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
+    expect(topButton.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(leftButton);
+    await waitFor(() => expect(topButton.getAttribute("aria-expanded")).toBe("true"));
+    expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+  });
+
+  it("shows extracted and unextracted badges with token colors and legacy status support", async () => {
+    const fixture = catalogFixture();
+    (fixture.materials as Record<string, unknown>[])[0]!.status = "待处理";
+    addMaterial(fixture, "MAT-002", "现场录音", "待处理");
+    addMaterial(fixture, "MAT-003", "历史整理", "已处理");
+    addMaterial(fixture, "MAT-004", "废弃引用", "待处理");
+    addRuleEntry(fixture, "BR-002", "MAT-004", "已废弃");
+    mocks.catalog = fixture;
+
+    renderWorkbench();
+    await waitForCatalog();
+
+    const badgeOf = (materialId: string) =>
+      document.querySelector(
+        `[data-material="${materialId}"] [data-extraction-state]`,
+      ) as HTMLElement | null;
+
+    expect(badgeOf("MAT-001")?.getAttribute("data-extraction-state")).toBe("extracted");
+    expect(badgeOf("MAT-001")?.textContent).toContain(RESEARCH_COPY.materialExtractedBadge);
+    expect(badgeOf("MAT-001")?.className).toContain("text-success");
+    expect(badgeOf("MAT-002")?.getAttribute("data-extraction-state")).toBe("unextracted");
+    expect(badgeOf("MAT-002")?.textContent).toContain(RESEARCH_COPY.materialUnextractedBadge);
+    expect(badgeOf("MAT-002")?.className).toContain("text-info");
+    expect(badgeOf("MAT-003")?.getAttribute("data-extraction-state")).toBe("extracted");
+    expect(badgeOf("MAT-004")?.getAttribute("data-extraction-state")).toBe("unextracted");
+  });
+
+  it("toggles a material checkbox without changing preview, and previewing keeps the selection", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+
+    const materialButton = document.querySelector('[data-material="MAT-001"]') as HTMLElement;
+    const checkbox = screen.getByRole("checkbox", {
+      name: RESEARCH_COPY.materialSelectLabel("MAT-001"),
+    });
+    expect(checkbox.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(checkbox);
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
+    expect(materialButton.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeTruthy();
+    expect(document.querySelector("[data-selection-count]")?.textContent).toContain(
+      RESEARCH_COPY.materialSelectionCount(1),
+    );
+
+    fireEvent.click(materialButton);
+    await waitFor(() => expect(materialButton.getAttribute("aria-pressed")).toBe("true"));
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeNull();
+  });
+
+  it("scopes select-all and select-all-unextracted to the visible filtered and searched list", async () => {
+    const fixture = catalogFixture();
+    addMaterial(fixture, "MAT-002", "现场录音", "待处理", {
+      material_type: "音视频",
+      source: "现场走访",
+    });
+    addMaterial(fixture, "MAT-003", "退款规则摘录", "待处理", {
+      material_type: "制度文档",
+      source: "财务部",
+    });
+    addRuleEntry(fixture, "BR-002", "MAT-003", "待确认");
+    mocks.catalog = fixture;
+
+    renderWorkbench();
+    await waitForCatalog();
+
+    const checkboxFor = (materialId: string) =>
+      screen.getByRole("checkbox", { name: RESEARCH_COPY.materialSelectLabel(materialId) });
+    const selectionCount = () =>
+      document.querySelector("[data-selection-count]")?.textContent ?? "";
+
+    fireEvent.click(checkboxFor("MAT-003"));
+    expect(checkboxFor("MAT-003").getAttribute("aria-checked")).toBe("true");
+
+    const search = screen.getByLabelText(RESEARCH_COPY.navSearch);
+    fireEvent.change(search, { target: { value: "现场" } });
+    expect(document.querySelector('[data-material="MAT-003"]')).toBeNull();
+    expect(selectionCount()).toContain(RESEARCH_COPY.materialSelectionCount(1));
+
+    const selectAll = screen.getByRole("checkbox", { name: RESEARCH_COPY.materialSelectAll });
+    fireEvent.click(selectAll);
+    await waitFor(() => expect(selectionCount()).toContain(RESEARCH_COPY.materialSelectionCount(3)));
+    expect(checkboxFor("MAT-001").getAttribute("aria-checked")).toBe("true");
+    expect(checkboxFor("MAT-002").getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(selectAll);
+    await waitFor(() => expect(selectionCount()).toContain(RESEARCH_COPY.materialSelectionCount(1)));
+    expect(checkboxFor("MAT-001").getAttribute("aria-checked")).toBe("false");
+    expect(checkboxFor("MAT-002").getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.change(search, { target: { value: "" } });
+    expect(checkboxFor("MAT-003").getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(document.querySelector('[data-material-filter="pending"]') as HTMLElement);
+    fireEvent.click(
+      screen.getByRole("button", { name: RESEARCH_COPY.materialSelectAllUnextracted }),
+    );
+    await waitFor(() => expect(selectionCount()).toContain(RESEARCH_COPY.materialSelectionCount(2)));
+    expect(checkboxFor("MAT-002").getAttribute("aria-checked")).toBe("true");
+    expect(checkboxFor("MAT-003").getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(document.querySelector('[data-material-filter="all"]') as HTMLElement);
+    expect(checkboxFor("MAT-001").getAttribute("aria-checked")).toBe("false");
+  });
+});

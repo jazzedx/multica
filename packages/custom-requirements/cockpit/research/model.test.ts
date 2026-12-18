@@ -6,6 +6,7 @@ import {
   allocateDraftEntries,
   allocateDraftEntriesForMaterials,
   appendMaterialAttachment,
+  applyMaterialSelection,
   assistantTraceComment,
   buildConfirmationMarkdown,
   buildNewGapOpenQuestion,
@@ -18,9 +19,11 @@ import {
   domainForCategoryKey,
   entryBodyText,
   evidenceForEntry,
+  filterResearchMaterials,
   flowStepsForEntry,
   hasKnowledgeEntry,
   isLockedEntry,
+  isMaterialExtracted,
   isOpenQuestion,
   isRevisionConflict,
   isPendingEntry,
@@ -51,6 +54,7 @@ import {
   ruleTripleForEntry,
   shouldCollapseEntryBody,
   splitIdField,
+  toggleMaterialSelection,
   upsertKnowledgeEntry,
   type EntryChangeInfo,
   type GapQuestion,
@@ -1058,5 +1062,130 @@ describe("structured assistant answers", () => {
     expect(buildSuggestedQuestionOpenQuestion(catalog, { question: "  ", askedQuestion: "问", contextRef: "" })).toBeNull();
     expect(buildSuggestedQuestionOpenQuestion(null, { question: "问题？", askedQuestion: "问", contextRef: "" })).toBeNull();
     expect(suggestedQuestionKey(" 退款超时，如何处理？ ")).toBe(suggestedQuestionKey("退款超时如何处理"));
+  });
+});
+
+describe("material extraction state, filtering and selection", () => {
+  const rawMaterial = (materialId: string, overrides: Record<string, unknown> = {}) => ({
+    doc_id: `d-${materialId}`,
+    doc_title: `${materialId} 素材`,
+    revision: 1,
+    material_id: materialId,
+    name: `素材 ${materialId}`,
+    material_type: "访谈纪要",
+    source: "客户现场",
+    collected_at: "2026-12-18",
+    related_requirements: [],
+    status: "待处理",
+    searchable_text: `正文 ${materialId}`,
+    issues: [],
+    ...overrides,
+  });
+  const rawEntry = (id: string, source: string, overrides: Record<string, unknown> = {}) => ({
+    id,
+    title: `条目 ${id}`,
+    content: "内容",
+    source,
+    related_requirements: [],
+    status: "待确认",
+    source_material_ids: [source],
+    line: 3,
+    issues: [],
+    ...overrides,
+  });
+  const rawCatalog = (materials: unknown[], entries: unknown[] = []) => ({
+    project_id: "p1",
+    exists: true,
+    materials,
+    knowledge: entries.length
+      ? [
+          {
+            key: "business_rule",
+            title: "业务规则",
+            prefix: "BR",
+            documents: [{ id: "d-br", title: "业务规则", revision: 1 }],
+            entries,
+          },
+        ]
+      : [],
+  });
+
+  it("parses server-derived material extraction fields with safe defaults", () => {
+    const catalog = parseKnowledgeBase(
+      rawCatalog([
+        rawMaterial("MAT-001", { extracted: true, extracted_entry_ids: ["BR-001", "BR-002"] }),
+        rawMaterial("MAT-002"),
+      ]),
+    )!;
+    expect(catalog.materials[0]?.extracted).toBe(true);
+    expect(catalog.materials[0]?.extractedEntryIds).toEqual(["BR-001", "BR-002"]);
+    expect(catalog.materials[1]?.extracted).toBeNull();
+    expect(catalog.materials[1]?.extractedEntryIds).toEqual([]);
+  });
+
+  it("derives extraction from non-deprecated citations and legacy processed status", () => {
+    const catalog = parseKnowledgeBase(
+      rawCatalog(
+        [
+          rawMaterial("MAT-001"),
+          rawMaterial("MAT-002", { status: "已处理" }),
+          rawMaterial("MAT-003"),
+          rawMaterial("MAT-004"),
+          rawMaterial("MAT-005", { extracted: true }),
+          rawMaterial("MAT-006"),
+        ],
+        [
+          rawEntry("BR-001", "MAT-001"),
+          rawEntry("BR-002", "MAT-003", { status: "已废弃" }),
+          rawEntry("BR-003", "MAT-004 说明", { source_material_ids: [] }),
+        ],
+      ),
+    )!;
+    const material = (id: string) => catalog.materials.find((item) => item.materialId === id)!;
+    expect(isMaterialExtracted(material("MAT-001"), catalog)).toBe(true);
+    expect(isMaterialExtracted(material("MAT-002"), catalog)).toBe(true);
+    expect(isMaterialExtracted(material("MAT-003"), catalog)).toBe(false);
+    expect(isMaterialExtracted(material("MAT-004"), catalog)).toBe(true);
+    expect(isMaterialExtracted(material("MAT-005"), catalog)).toBe(true);
+    expect(isMaterialExtracted(material("MAT-006"), catalog)).toBe(false);
+    expect(isMaterialExtracted(material("MAT-002"), null)).toBe(true);
+    expect(isMaterialExtracted(material("MAT-006"), null)).toBe(false);
+  });
+
+  it("filters materials by pending state and search across ids, names, types and sources", () => {
+    const catalog = parseKnowledgeBase(
+      rawCatalog([
+        rawMaterial("MAT-001", { name: "客户访谈", material_type: "访谈纪要", source: "客户现场", status: "已处理" }),
+        rawMaterial("MAT-002", { name: "现场录音", material_type: "音视频", source: "现场走访", status: "待处理" }),
+        rawMaterial("MAT-003", { name: "退款规则", material_type: "制度文档", source: "财务部", status: "待处理" }),
+      ]),
+    )!;
+    const ids = (items: typeof catalog.materials) => items.map((item) => item.materialId);
+    expect(ids(filterResearchMaterials(catalog.materials, "all", ""))).toEqual(["MAT-001", "MAT-002", "MAT-003"]);
+    expect(ids(filterResearchMaterials(catalog.materials, "pending", ""))).toEqual(["MAT-002", "MAT-003"]);
+    expect(ids(filterResearchMaterials(catalog.materials, "all", " 现场 "))).toEqual(["MAT-001", "MAT-002"]);
+    expect(ids(filterResearchMaterials(catalog.materials, "pending", "录音"))).toEqual(["MAT-002"]);
+    expect(ids(filterResearchMaterials(catalog.materials, "all", "制度"))).toEqual(["MAT-003"]);
+    expect(ids(filterResearchMaterials(catalog.materials, "all", "不存在"))).toEqual([]);
+  });
+
+  it("adds and removes single or bulk selections without duplicates or clobbering others", () => {
+    let selected = toggleMaterialSelection([], "MAT-001", true);
+    expect(selected).toEqual(["MAT-001"]);
+    selected = toggleMaterialSelection(selected, "MAT-001", true);
+    expect(selected).toEqual(["MAT-001"]);
+    selected = toggleMaterialSelection(selected, "MAT-002", true);
+    expect(selected).toEqual(["MAT-001", "MAT-002"]);
+    expect(toggleMaterialSelection(selected, "MAT-001", false)).toEqual(["MAT-002"]);
+    expect(toggleMaterialSelection(selected, " ", true)).toEqual(["MAT-001", "MAT-002"]);
+
+    expect(applyMaterialSelection(selected, ["MAT-002", "MAT-003"], true)).toEqual([
+      "MAT-001",
+      "MAT-002",
+      "MAT-003",
+    ]);
+    expect(applyMaterialSelection(selected, ["MAT-002"], false)).toEqual(["MAT-001"]);
+    expect(applyMaterialSelection(selected, ["MAT-001", "MAT-002"], false)).toEqual([]);
+    expect(applyMaterialSelection(selected, [], false)).toEqual(["MAT-001", "MAT-002"]);
   });
 });

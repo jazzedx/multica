@@ -37,6 +37,7 @@ import {
 } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Switch } from "@multica/ui/components/ui/switch";
 import { cn } from "@multica/ui/lib/utils";
 import type { ContractRecord, OmacRequirementContext } from "@multica/custom-omac/model";
@@ -79,6 +80,7 @@ import {
   allocateDraftEntries,
   allocateDraftEntriesForMaterials,
   appendMaterialAttachment,
+  applyMaterialSelection,
   assistantTraceComment,
   buildNewGapOpenQuestion,
   buildSuggestedQuestionOpenQuestion,
@@ -88,9 +90,11 @@ import {
   constraintMetaForEntry,
   domainEntries,
   evidenceForEntry,
+  filterResearchMaterials,
   flowStepsForEntry,
   hasKnowledgeEntry,
   isLockedEntry,
+  isMaterialExtracted,
   isRevisionConflict,
   isOpenQuestion,
   isPendingMaterial,
@@ -115,6 +119,7 @@ import {
   splitIdField,
   suggestedQuestionKey,
   todayISO,
+  toggleMaterialSelection,
   type AssistantCitation,
   type DraftKnowledgeEntry,
   type DraftMaterialInput,
@@ -316,6 +321,7 @@ export function ResearchWorkbench({
   const [focusDropTick, setFocusDropTick] = useState(0);
   const [deliverOpen, setDeliverOpen] = useState(false);
   const [deliverMode, setDeliverMode] = useState<DeliverMode>("text");
+  const [selectedMaterialIds, setSelectedMaterialIds] = useState<string[]>([]);
   const [rightView, setRightView] = useState<RightPanelView>("assistant");
   const [candidateSeed, setCandidateSeed] = useState<CandidateSeed | null>(null);
   const draftBusyRef = useRef(false);
@@ -679,6 +685,14 @@ export function ResearchWorkbench({
     setFocusDropTick((tick) => tick + 1);
   };
 
+  const toggleMaterialSelected = (materialId: string, selected: boolean) => {
+    setSelectedMaterialIds((current) => toggleMaterialSelection(current, materialId, selected));
+  };
+
+  const selectMaterials = (materialIds: readonly string[], selected: boolean) => {
+    setSelectedMaterialIds((current) => applyMaterialSelection(current, materialIds, selected));
+  };
+
   const selectConflicts = () => {
     setFilter("conflict");
     setActiveDomain("all");
@@ -774,6 +788,19 @@ export function ResearchWorkbench({
 
   const topActions = (
     <>
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        onClick={() => openDeliver()}
+        aria-label={RESEARCH_COPY.topDeliverOpen}
+        aria-expanded={deliverOpen}
+        aria-controls="research-deliver-panel"
+        data-top-deliver
+      >
+        <Plus aria-hidden="true" />
+        {RESEARCH_COPY.deliverOpen}
+      </Button>
       <label className="flex cursor-pointer items-center gap-2 text-caption" title={RESEARCH_COPY.diffToggleHint}>
         <Switch checked={diffEnabled} onCheckedChange={setDiffEnabled} size="sm" aria-label={RESEARCH_COPY.diffToggle} />
         {RESEARCH_COPY.diffToggle}
@@ -815,12 +842,15 @@ export function ResearchWorkbench({
             canvasMode={canvasMode}
             navQuery={navQuery}
             materialFilter={materialFilter}
+            selectedMaterialIds={selectedMaterialIds}
             onNavQuery={setNavQuery}
             onSelectDomain={selectDomain}
             onSelectMaterial={selectMaterial}
             onSelectConflicts={selectConflicts}
             onSelectOutput={selectOutput}
             onMaterialFilter={setMaterialFilter}
+            onToggleMaterialSelection={toggleMaterialSelected}
+            onSelectMaterials={selectMaterials}
             candidateCount={candidates.length}
             selectedEntryId={selectedEntryId}
             deliverOpen={deliverOpen}
@@ -982,12 +1012,15 @@ function NavTree({
   canvasMode,
   navQuery,
   materialFilter,
+  selectedMaterialIds,
   onNavQuery,
   onSelectDomain,
   onSelectMaterial,
   onSelectConflicts,
   onSelectOutput,
   onMaterialFilter,
+  onToggleMaterialSelection,
+  onSelectMaterials,
   candidateCount,
   selectedEntryId,
   deliverOpen,
@@ -1002,32 +1035,37 @@ function NavTree({
   canvasMode: "research" | "output";
   navQuery: string;
   materialFilter: MaterialFilter;
+  selectedMaterialIds: readonly string[];
   onNavQuery: (value: string) => void;
   onSelectDomain: (key: ResearchDomainKey | "all") => void;
   onSelectMaterial: (material: KnowledgeBaseMaterial) => void;
   onSelectConflicts: () => void;
   onSelectOutput: () => void;
   onMaterialFilter: (filter: MaterialFilter) => void;
+  onToggleMaterialSelection: (materialId: string, selected: boolean) => void;
+  onSelectMaterials: (materialIds: readonly string[], selected: boolean) => void;
   candidateCount: number;
   selectedEntryId: string | null;
   deliverOpen: boolean;
   onOpenDeliver: () => void;
   deliverPanel: React.ReactNode;
 }) {
-  const query = navQuery.trim().toLowerCase();
+  const query = navQuery.trim();
   const pendingMaterialsCount = catalog.materials.filter((material) =>
     isPendingMaterial(material),
   ).length;
-  const searchedMaterials = catalog.materials.filter((material) =>
-    [material.materialId, material.name, material.materialType, material.source]
-      .join(" ")
-      .toLowerCase()
-      .includes(query),
-  );
-  const materials =
-    materialFilter === "pending"
-      ? searchedMaterials.filter((material) => isPendingMaterial(material))
-      : searchedMaterials;
+  const materials = filterResearchMaterials(catalog.materials, materialFilter, navQuery);
+  const visibleMaterialIds = materials.map((material) => material.materialId).filter(Boolean);
+  const selectedVisibleCount = visibleMaterialIds.filter((materialId) =>
+    selectedMaterialIds.includes(materialId),
+  ).length;
+  const allVisibleSelected =
+    visibleMaterialIds.length > 0 && selectedVisibleCount === visibleMaterialIds.length;
+  const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
+  const visibleUnextractedIds = materials
+    .filter((material) => !isMaterialExtracted(material, catalog))
+    .map((material) => material.materialId)
+    .filter(Boolean);
   const conflictsActive =
     canvasMode === "research" &&
     activeFilter === "conflict" &&
@@ -1104,6 +1142,43 @@ function NavTree({
             </button>
           ))}
         </div>
+        {catalog.materials.length > 0 ? (
+          <div className="grid gap-1 rounded-md border bg-background/60 px-2 py-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1.5">
+                <Checkbox
+                  id="research-material-select-all"
+                  checked={allVisibleSelected}
+                  indeterminate={someVisibleSelected}
+                  disabled={visibleMaterialIds.length === 0}
+                  onCheckedChange={(checked) => onSelectMaterials(visibleMaterialIds, checked === true)}
+                  aria-label={RESEARCH_COPY.materialSelectAll}
+                />
+                <span className="text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectAll}</span>
+              </div>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-select-unextracted
+                disabled={visibleUnextractedIds.length === 0}
+                title={RESEARCH_COPY.materialSelectScopeHint}
+                onClick={() => onSelectMaterials(visibleUnextractedIds, true)}
+              >
+                {RESEARCH_COPY.materialSelectAllUnextracted}
+              </Button>
+              {selectedMaterialIds.length > 0 ? (
+                <span
+                  data-selection-count
+                  className="ml-auto text-caption tabular-nums text-muted-foreground"
+                >
+                  {RESEARCH_COPY.materialSelectionCount(selectedMaterialIds.length)}
+                </span>
+              ) : null}
+            </div>
+            <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectScopeHint}</p>
+          </div>
+        ) : null}
         <ul className="grid gap-0.5">
           {materials.length === 0 ? (
             <li className="text-caption text-muted-foreground">
@@ -1117,24 +1192,62 @@ function NavTree({
             materials.map((material) => {
               const active = focusMaterialId === material.materialId && canvasMode === "research";
               const pending = isPendingMaterial(material);
+              const extracted = isMaterialExtracted(material, catalog);
+              const selected = Boolean(material.materialId && selectedMaterialIds.includes(material.materialId));
               return (
                 <li key={material.docId ?? material.materialId}>
-                  <button
-                    type="button"
-                    data-material={material.materialId}
-                    aria-pressed={active}
-                    onClick={() => onSelectMaterial(material)}
-                    className={cn(navRowClass, active && navRowActive)}
-                  >
-                    <MaterialTypeIcon type={material.materialType} />
-                    <span className="min-w-0 flex-1 truncate">
-                      <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
-                      {material.name || RESEARCH_COPY.navMaterialUntitled}
-                    </span>
-                    {pending ? (
-                      <Badge variant="secondary" className="shrink-0">{RESEARCH_COPY.materialPendingBadge}</Badge>
-                    ) : null}
-                  </button>
+                  <div className="flex min-w-0 items-start gap-1">
+                    <Checkbox
+                      className="ml-1 mt-1.5"
+                      checked={selected}
+                      disabled={!material.materialId}
+                      onCheckedChange={(checked) =>
+                        onToggleMaterialSelection(material.materialId, checked === true)
+                      }
+                      aria-label={RESEARCH_COPY.materialSelectLabel(
+                        material.materialId || material.name || RESEARCH_COPY.navMaterialUntitled,
+                      )}
+                    />
+                    <button
+                      type="button"
+                      data-material={material.materialId}
+                      aria-pressed={active}
+                      onClick={() => onSelectMaterial(material)}
+                      className={cn(navRowClass, "min-w-0 flex-1 items-start", active && navRowActive)}
+                    >
+                      <MaterialTypeIcon type={material.materialType} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">
+                          <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
+                          {material.name || RESEARCH_COPY.navMaterialUntitled}
+                        </span>
+                        <span className="mt-0.5 flex flex-wrap items-center gap-1">
+                          <Badge
+                            variant="outline"
+                            data-extraction-state={extracted ? "extracted" : "unextracted"}
+                            className={cn(
+                              "shrink-0",
+                              extracted
+                                ? "border-success/30 bg-success/10 text-success"
+                                : "border-info/30 bg-info/10 text-info",
+                            )}
+                          >
+                            {extracted ? (
+                              <Check className="size-3" aria-hidden="true" />
+                            ) : (
+                              <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                            )}
+                            {extracted
+                              ? RESEARCH_COPY.materialExtractedBadge
+                              : RESEARCH_COPY.materialUnextractedBadge}
+                          </Badge>
+                          {pending ? (
+                            <Badge variant="secondary" className="shrink-0">{RESEARCH_COPY.materialPendingBadge}</Badge>
+                          ) : null}
+                        </span>
+                      </span>
+                    </button>
+                  </div>
                 </li>
               );
             })

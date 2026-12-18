@@ -61,6 +61,8 @@ type MaterialDoc struct {
 	SourceDocIDs        []string             `json:"source_doc_ids,omitempty"`
 	SearchableText      string               `json:"searchable_text"`
 	Attachments         []MaterialAttachment `json:"attachments,omitempty"`
+	Extracted           bool                 `json:"extracted"`
+	ExtractedEntryIDs   []string             `json:"extracted_entry_ids,omitempty"`
 	Issues              []string             `json:"issues,omitempty"`
 }
 

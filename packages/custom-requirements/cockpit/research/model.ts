@@ -85,6 +85,9 @@ export interface KnowledgeBaseMaterial {
   searchableText: string;
   attachments: readonly MaterialAttachment[];
   issues: readonly string[];
+  /** Server-derived extraction flag; null when an older server omits it. */
+  extracted: boolean | null;
+  extractedEntryIds: readonly string[];
 }
 
 export interface KnowledgeBaseEntry {
@@ -250,6 +253,8 @@ function parseMaterial(value: unknown): KnowledgeBaseMaterial | null {
     searchableText: asString(record.searchable_text),
     attachments: parseAttachments(record.attachments),
     issues: asStringArray(record.issues),
+    extracted: typeof record.extracted === "boolean" ? record.extracted : null,
+    extractedEntryIds: asStringArray(record.extracted_entry_ids),
   };
 }
 
@@ -925,6 +930,81 @@ export function isPendingEntry(entry: KnowledgeBaseEntry): boolean {
 export function isPendingMaterial(material: Pick<KnowledgeBaseMaterial, "status">): boolean {
   const status = material.status.trim();
   return status === "" || status === "待处理" || status === "处理中";
+}
+
+export type ResearchMaterialFilter = "all" | "pending";
+
+/** Materials visible for the current sidebar filter and search query. */
+export function filterResearchMaterials(
+  materials: readonly KnowledgeBaseMaterial[],
+  filter: ResearchMaterialFilter,
+  query: string,
+): KnowledgeBaseMaterial[] {
+  const needle = query.trim().toLowerCase();
+  return materials.filter((material) => {
+    if (filter === "pending" && !isPendingMaterial(material)) return false;
+    if (!needle) return true;
+    return [material.materialId, material.name, material.materialType, material.source]
+      .join(" ")
+      .toLowerCase()
+      .includes(needle);
+  });
+}
+
+/**
+ * Whether a material's knowledge drafts already exist. Uses the server-derived
+ * flag when present, then falls back to the legacy status and non-deprecated
+ * entries citing the material id (same reference shape as evidenceForEntry).
+ */
+export function isMaterialExtracted(
+  material: Pick<KnowledgeBaseMaterial, "materialId" | "status" | "extracted">,
+  catalog: ProjectKnowledgeBase | null = null,
+): boolean {
+  if (typeof material.extracted === "boolean") return material.extracted;
+  if (material.status.trim() === "已处理") return true;
+  const materialId = material.materialId.trim();
+  if (!catalog || !materialId) return false;
+  return catalog.knowledge.some((category) =>
+    category.entries.some(
+      (entry) =>
+        entry.status !== "已废弃" &&
+        (entry.sourceMaterialIds.includes(materialId) ||
+          entry.source.includes(materialId)),
+    ),
+  );
+}
+
+/** Add or remove one material id from the selection set without duplicates. */
+export function toggleMaterialSelection(
+  selected: readonly string[],
+  materialId: string,
+  checked: boolean,
+): string[] {
+  const id = materialId.trim();
+  if (!id) return [...selected];
+  const exists = selected.includes(id);
+  if (checked && !exists) return [...selected, id];
+  if (!checked && exists) return selected.filter((item) => item !== id);
+  return [...selected];
+}
+
+/** Add or remove every listed material id while preserving the rest. */
+export function applyMaterialSelection(
+  selected: readonly string[],
+  materialIds: readonly string[],
+  checked: boolean,
+): string[] {
+  const ids = materialIds.map((id) => id.trim()).filter(Boolean);
+  if (ids.length === 0) return [...selected];
+  if (checked) {
+    const next = [...selected];
+    for (const id of ids) {
+      if (!next.includes(id)) next.push(id);
+    }
+    return next;
+  }
+  const remove = new Set(ids);
+  return selected.filter((id) => !remove.has(id));
 }
 
 /** Stable pending-first order within a group:待确认 entries surface without hiding the rest. */
