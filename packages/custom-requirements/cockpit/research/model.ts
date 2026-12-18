@@ -267,7 +267,7 @@ function parseMaterial(value: unknown): KnowledgeBaseMaterial | null {
     relatedRequirements: asStringArray(record.related_requirements),
     status: asString(record.status),
     sourceDocIds: asStringArray(record.source_doc_ids),
-    searchableText: asString(record.searchable_text),
+    searchableText: asString(record.searchable_text).replace(/<!--[\s\S]*?-->/g, "").trim(),
     attachments: parseAttachments(record.attachments),
     issues: asStringArray(record.issues),
     extracted: typeof record.extracted === "boolean" ? record.extracted : null,

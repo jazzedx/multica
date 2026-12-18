@@ -622,6 +622,25 @@ describe("ResearchWorkbench material verification and intake", () => {
     expect(mocks.updateDoc).not.toHaveBeenCalled();
   });
 
+  it("shows material detail and the text-fill action for an unextracted material without linked entries", async () => {
+    const empty = catalogFixture({ knowledge: [] });
+    (empty.materials as Record<string, unknown>[])[0]!.status = "待处理";
+    (empty.materials as Record<string, unknown>[])[0]!.searchable_text =
+      "<!-- 补充人或智能体提炼的可检索文本（摘要、转写、表格文本等）；原始文件作为附件上传 -->";
+    mocks.catalog = empty;
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+
+    const detail = await screen.findByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    expect(detail.textContent).toContain(RESEARCH_COPY.materialBodyEmpty);
+    expect(within(detail).getByRole("button", { name: RESEARCH_COPY.materialEditBody })).toBeTruthy();
+    expect(
+      (within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(screen.getByText(RESEARCH_COPY.materialLinkedKnowledgeEmpty)).toBeTruthy();
+  });
+
   it("extracts pending knowledge drafts from a material and cites the material id", async () => {
     mocks.draftsReply = {
       available: true,
@@ -1944,6 +1963,22 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     });
     expect(within(notice).queryByRole("button")).toBeNull();
     expect(mocks.request.mock.calls.length).toBe(beforeNoMaterials);
+  });
+
+  it("guides text-fill when all unextracted materials lack searchable text", async () => {
+    const noText = catalogFixture({ knowledge: [] });
+    (noText.materials as Record<string, unknown>[])[0]!.status = "待处理";
+    (noText.materials as Record<string, unknown>[])[0]!.searchable_text = "";
+    mocks.catalog = noText;
+    renderWorkbench();
+    await waitForCatalog();
+    const panel = openPanel();
+    const before = mocks.request.mock.calls.length;
+    clickChip(panel, "extract_unextracted");
+
+    expect(await within(panel).findByText(RESEARCH_COPY.assistantDraftNoSearchableText)).toBeTruthy();
+    expect(mocks.request.mock.calls.length).toBe(before);
+    expect(mocks.knowledgeWrites).toHaveLength(0);
   });
 
   it("shows the unavailable reason without fake drafts when the model is unavailable", async () => {

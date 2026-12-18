@@ -232,6 +232,14 @@ func TestParseMaterialDocAttachmentsAndStructuredKnowledgeFields(t *testing.T) {
 	if headerOnly.SearchableText != "" {
 		t.Fatalf("header-only material must have no searchable text: %q", headerOnly.SearchableText)
 	}
+	placeholderOnly := "- 素材类型：PDF\n- 来源：随手记\n- 采集时间：2026-12-18\n- 关联需求：无\n- 处理状态：待处理\n\n## 可检索文本\n\n<!-- 补充人或智能体提炼的可检索文本（摘要、转写、表格文本等）；原始文件作为附件上传 -->\n\n## 附件\n\n- [final_v2.pdf](https://files/final_v2.pdf)\n"
+	parsedPlaceholder := ParseMaterialDoc("MAT-001 final_v2", placeholderOnly)
+	if parsedPlaceholder.SearchableText != "" {
+		t.Fatalf("placeholder comment must not count as searchable text: %q", parsedPlaceholder.SearchableText)
+	}
+	if issues := parsedPlaceholder.Issues; len(issues) == 0 || !strings.Contains(strings.Join(issues, "|"), "附件尚未转写") {
+		t.Fatalf("attachment with only the placeholder comment must be flagged untranscribed: %v", issues)
+	}
 
 	category, _ := KnowledgeCategoryForDocTitle("业务规则")
 	entry, err := RenderKnowledgeEntry(KnowledgeEntryInput{

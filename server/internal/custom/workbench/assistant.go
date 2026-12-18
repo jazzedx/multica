@@ -47,8 +47,10 @@ const assistantModel = ""
 const maxCompletionTokens int64 = 2000
 
 // defaultReplyTimeout bounds one reply end to end. An upstream that hangs must
-// degrade the chat to the comment thread, not hold the request open.
-const defaultReplyTimeout = 30 * time.Second
+// degrade the chat to the comment thread, not hold the request open; it still
+// needs headroom for reasoning-capable models (e.g. glm-5.3-flash), whose
+// workbench extraction calls can take 30–100s.
+const defaultReplyTimeout = 120 * time.Second
 
 // maxMessageRunes caps the question a caller may ask. The endpoint is a
 // workbench assistant, not a document ingestion path.

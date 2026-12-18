@@ -1711,7 +1711,18 @@ function StructuredCanvas({
         ) : null}
       </div>
 
-      {groups.length === 0 ? (
+      {view === "cards" && focusMaterial ? (
+        <MaterialDetail
+          catalog={catalog}
+          material={focusMaterial}
+          refreshKnowledgeBase={refreshKnowledgeBase}
+          draftBusyMaterialId={draftBusyMaterialId}
+          onGenerateDrafts={onGenerateDrafts}
+          onSelectEntryId={onSelectEntryId}
+        />
+      ) : null}
+
+      {groups.length === 0 && !(view === "cards" && focusMaterial) ? (
         <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center text-caption text-muted-foreground">
           {trimmedQuery ? (
             <div className="grid max-w-sm justify-items-center gap-2">
@@ -1830,16 +1841,6 @@ function StructuredCanvas({
         <GraphView groups={groups} selectedEntryId={selectedEntryId} onSelectEntry={onSelectEntry} />
       ) : (
         <div className="grid gap-3">
-          {focusMaterial ? (
-            <MaterialDetail
-              catalog={catalog}
-              material={focusMaterial}
-              refreshKnowledgeBase={refreshKnowledgeBase}
-              draftBusyMaterialId={draftBusyMaterialId}
-              onGenerateDrafts={onGenerateDrafts}
-              onSelectEntryId={onSelectEntryId}
-            />
-          ) : null}
           {groups.map((group) => {
             const isCollapsed = collapsed[group.key] ?? false;
             return (
@@ -3202,11 +3203,16 @@ function AssistantPanel({
       appendNotice(RESEARCH_COPY.agentFriendlyNoMaterial);
       return;
     }
-    const unextracted = catalog.materials
-      .filter((material) => material.searchableText.trim().length > 0 && !isMaterialExtracted(material, catalog))
+    const unextractedAll = catalog.materials.filter((material) => !isMaterialExtracted(material, catalog));
+    const unextracted = unextractedAll
+      .filter((material) => material.searchableText.trim().length > 0)
       .map((material) => material.materialId);
     if (unextracted.length === 0) {
-      appendNotice(RESEARCH_COPY.agentFriendlyNoUnextracted);
+      appendNotice(
+        unextractedAll.length > 0
+          ? RESEARCH_COPY.assistantDraftNoSearchableText
+          : RESEARCH_COPY.agentFriendlyNoUnextracted,
+      );
       return;
     }
     void executeRequest(
@@ -4766,7 +4772,11 @@ function DropBox({
       });
       setNote("");
       setFiles([]);
-      setDone(RESEARCH_COPY.dropDone(materialId));
+      setDone(
+        searchableText
+          ? RESEARCH_COPY.dropDone(materialId)
+          : RESEARCH_COPY.dropDoneNeedsText(materialId),
+      );
       refreshKnowledgeBase();
       onMaterialCreated(materialId);
       if (searchableText) {
@@ -5016,7 +5026,7 @@ function MaterialDetail({
               {draftBusy ? RESEARCH_COPY.materialGeneratingDrafts : RESEARCH_COPY.materialGenerateDrafts}
             </Button>
             {!editing ? (
-              <Button type="button" size="xs" variant="outline" disabled={!docId} onClick={() => { setBodyText(material.searchableText); setSaveError(null); setEditing(true); }}>
+              <Button type="button" size="xs" variant={material.searchableText.trim() ? "outline" : "default"} disabled={!docId} onClick={() => { setBodyText(material.searchableText); setSaveError(null); setEditing(true); }}>
                 {RESEARCH_COPY.materialEditBody}
               </Button>
             ) : null}

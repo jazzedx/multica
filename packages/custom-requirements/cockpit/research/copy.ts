@@ -61,7 +61,7 @@ export const RESEARCH_COPY = {
   materialNone: "无",
   materialIssuesTitle: "规范提示",
   materialBodyTitle: "可检索文本",
-  materialBodyEmpty: "暂无正文，可点击补充正文。",
+  materialBodyEmpty: "还没有可供 AI 阅读的正文。点击上方「补录正文」粘贴或录入正文并保存，然后点「生成知识草稿」。",
   materialEditBody: "补录正文",
   materialSaveBody: "保存正文",
   materialCancelEdit: "取消",
@@ -348,7 +348,7 @@ export const RESEARCH_COPY = {
   assistantDraftCompactHint: "先投递素材，助手才能从中抽取待确认知识草稿。",
   assistantDraftNoTextBadge: "无可检索文本",
   assistantDraftNoMaterial: "请先选择至少一份素材，再整理知识草稿。",
-  assistantDraftNoSearchableText: "所选素材没有可检索文本，请先补录正文，再整理知识草稿。",
+  assistantDraftNoSearchableText: "所选素材还没有可供 AI 阅读的正文。请在左栏点击该素材，在「素材详情」点「补录正文」并保存，再点「生成知识草稿」或「整理所选素材为知识草稿」。",
   assistantDraftAction: "把当前素材整理为知识草稿",
   assistantDraftGenerating: "正在整理知识草稿…",
   assistantDraftBatchAdopt: "批量确认",
@@ -409,7 +409,7 @@ export const RESEARCH_COPY = {
   assistantGapGenerating: "正在分析缺口…",
   assistantGapNoMaterial: "当前项目还没有素材，无法生成待追问问题。",
   assistantGapCompactHint: "先投递素材，助手才能识别待追问问题。",
-  assistantGapNoSearchableText: "当前素材没有可检索文本，请先补录正文，再生成待追问问题。",
+  assistantGapNoSearchableText: "当前素材还没有可供 AI 阅读的正文。请在左栏点击该素材，在「素材详情」点「补录正文」并保存，再点「扫描知识缺口」。",
   assistantGapReady: (count: number) => `已生成 ${count} 条待追问问题，写入后才会成为 OQ 条目。`,
   assistantGapEmpty: "未发现新的缺口，暂无待追问问题。",
   assistantGapUnavailable: "主动追问助手暂时不可用：",
@@ -468,6 +468,8 @@ export const RESEARCH_COPY = {
   dropQuestionRequired: "请输入随手记或添加附件。",
   dropFailed: "投递素材失败：",
   dropDone: (id: string) => `已归档 ${id}，画布已刷新。`,
+  dropDoneNeedsText: (id: string) =>
+    `已归档 ${id}。请在「素材详情」点「补录正文」保存后，再点「生成知识草稿」；附件本身不会被 AI 自动读取。`,
   uploadFileTooLarge: (name: string) => `文件超过 100 MB 上限（${name}）`,
 
   // Unified Agent conversation, context capsule, generative cards and the

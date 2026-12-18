@@ -186,6 +186,14 @@ describe("parseKnowledgeBase", () => {
     expect(catalog?.validationIssues).toHaveLength(1);
   });
 
+  it("does not treat the generated placeholder comment as searchable text", () => {
+    const raw = structuredClone(RAW_CATALOG);
+    raw.materials[0]!.searchable_text =
+      "<!-- 补充人或智能体提炼的可检索文本（摘要、转写、表格文本等）；原始文件作为附件上传 -->";
+    const catalog = parseKnowledgeBase(raw);
+    expect(catalog?.materials[0]?.searchableText).toBe("");
+  });
+
   it("fills safe defaults for malformed or partial bodies", () => {
     expect(parseKnowledgeBase(null)).toBeNull();
     expect(parseKnowledgeBase("oops")).toBeNull();

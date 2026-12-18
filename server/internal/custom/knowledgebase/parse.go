@@ -22,6 +22,7 @@ var (
 	sectionHeadingPattern   = regexp.MustCompile(`^##\s+`)
 	anyHeadingAfterH1       = regexp.MustCompile(`^#{2,6}\s+`)
 	attachmentLinePattern   = regexp.MustCompile(`^[-*]\s+\[([^\]]+)\]\(([^)\s]+)\)\s*$`)
+	htmlCommentPattern      = regexp.MustCompile(`(?s)<!--.*?-->`)
 )
 
 var nonRequirementPrefixes = map[string]bool{
@@ -530,18 +531,22 @@ func headerContent(content string) string {
 	return strings.Join(kept, "\n")
 }
 
+func normalizeSearchableText(text string) string {
+	return strings.TrimSpace(htmlCommentPattern.ReplaceAllString(text, ""))
+}
+
 func hasSearchableTextSection(content string) bool {
 	text, found := sectionText(content, "可检索文本")
-	return found && strings.TrimSpace(text) != ""
+	return found && normalizeSearchableText(text) != ""
 }
 
 func searchableText(content string) string {
 	text, found := sectionText(content, "可检索文本")
 	if found {
-		return text
+		return normalizeSearchableText(text)
 	}
 	if text, ok := sectionText(content, "正文"); ok {
-		return text
+		return normalizeSearchableText(text)
 	}
 	// Legacy plain materials without section headings fall back to their
 	// non-metadata body lines. Structured materials (for example header plus
@@ -562,7 +567,7 @@ func searchableText(content string) string {
 		}
 		body = append(body, line)
 	}
-	return strings.TrimSpace(strings.Join(body, "\n"))
+	return normalizeSearchableText(strings.Join(body, "\n"))
 }
 
 func sectionText(content, title string) (string, bool) {
