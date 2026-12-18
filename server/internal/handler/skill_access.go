@@ -322,25 +322,36 @@ func (h *Handler) agentRunSkillViewer(ctx context.Context, workspaceID pgtype.UU
 	if err != nil {
 		return v, nil
 	}
-	bound, err := h.Queries.ListAgentSkillIDs(ctx, agentUUID)
-	if err != nil {
-		return skillViewer{}, err
-	}
-	for _, id := range bound {
-		v.bound[id.Bytes] = true
-	}
-	taskUUID, err := util.ParseUUID(taskID)
-	if err != nil {
-		return v, nil
-	}
-	task, err := h.Queries.GetAgentTask(ctx, taskUUID)
+	agent, err := h.Queries.GetAgent(ctx, agentUUID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, nil
 	}
 	if err != nil {
 		return skillViewer{}, err
 	}
-	agent, err := h.Queries.GetAgent(ctx, agentUUID)
+	// A personal agent bound to a shared definition runs with the source's
+	// skills (claim and resolve mount them), so those are its bound skills.
+	// Without a usable definition nothing is mounted and nothing is bound.
+	boundAgent, definitionUsable := agent.ID, true
+	if agent.DefinitionSourceID.Valid {
+		var source db.Agent
+		source, definitionUsable = h.sharedDefinition(ctx, agent)
+		boundAgent = source.ID
+	}
+	if definitionUsable {
+		bound, err := h.Queries.ListAgentSkillIDs(ctx, boundAgent)
+		if err != nil {
+			return skillViewer{}, err
+		}
+		for _, id := range bound {
+			v.bound[id.Bytes] = true
+		}
+	}
+	taskUUID, err := util.ParseUUID(taskID)
+	if err != nil {
+		return v, nil
+	}
+	task, err := h.Queries.GetAgentTask(ctx, taskUUID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return v, nil
 	}

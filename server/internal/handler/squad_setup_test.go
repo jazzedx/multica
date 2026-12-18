@@ -134,3 +134,31 @@ func TestRestorePersonalCopyRefusesSecondActiveCopy(t *testing.T) {
 	dbfx.Exec(t, "UPDATE agent SET archived_at=now() WHERE id=$1", second)
 	restore(200)
 }
+
+func TestAgentRunSkillViewerUsesSharedDefinitionSkills(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	authorRT, author, member := runtimeVisibilityFixture(t)
+	source := dbfx.Agent(t, "skills shared worker", authorRT, testutil.Cols{"owner_id": author, "permission_mode": "public_to", "visibility": "workspace", "share_definition": true})
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": source, "target_type": "workspace", "target_id": testWorkspaceID})
+	skill := dbfx.Insert(t, "skill", testutil.Cols{"workspace_id": testWorkspaceID, "name": "shared definition skill", "content": "x", "created_by": author, "visibility": "members"})
+	dbfx.InsertNoID(t, "agent_skill", testutil.Cols{"agent_id": source, "skill_id": skill}, "agent_id=$1", source)
+	own := dbfx.Runtime(t, "skills computer", testutil.Cols{"owner_id": member})
+	copyID := dbfx.Agent(t, "skills copy", own, testutil.Cols{"owner_id": member, "permission_mode": "private", "visibility": "private", "definition_source_id": source})
+	bound := func() bool {
+		t.Helper()
+		v, err := testHandler.agentRunSkillViewer(t.Context(), parseUUID(testWorkspaceID), copyID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.canViewSkill(skillAccess{ID: parseUUID(skill), CreatedBy: parseUUID(author), Visibility: skillVisibilityMembers})
+	}
+	if !bound() {
+		t.Fatal("the copy's run cannot see a skill its shared definition mounts")
+	}
+	dbfx.Exec(t, "UPDATE agent SET share_definition=false WHERE id=$1", source)
+	if bound() {
+		t.Fatal("a revoked definition still lends its skills")
+	}
+}
