@@ -214,6 +214,24 @@ export const buildDeploymentSchema = z.object({
 export const buildDeploymentsSchema = z.object({
   build_deployments: z.array(buildDeploymentSchema).default([]),
 });
+// One malformed row drops out instead of failing the whole lookup.
+const issueOwner = z.object({
+  identifier: z.string(),
+  issue_id: z.string().default(""),
+  owner_id: z.string().nullish().transform((value) => value ?? null),
+});
+export const issueOwnersSchema = z.object({
+  owners: z
+    .array(z.unknown())
+    .default([])
+    .transform((rows) =>
+      rows.flatMap((row) => {
+        const parsed = issueOwner.safeParse(row);
+        return parsed.success ? [parsed.data] : [];
+      }),
+    ),
+});
+export type IssueOwner = z.infer<typeof issueOwner>;
 export const changesSchema = z.object({
   commit,
   files: list(file),

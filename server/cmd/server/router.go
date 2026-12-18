@@ -2241,6 +2241,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/github/installations", h.ListGitHubInstallations)
 					h.RegisterRepositoryActivity(r)
 					r.Get("/build-deployments", h.ListBuildDeployments)
+					// Task owners for identifiers named in commits and merges on
+					// the pipeline board.
+					r.Post("/issue-owners", h.ResolveIssueOwners)
 					// VCS connections (Forgejo / Gitea / GitLab) — member-visible
 					// for the same reason as GitHub installations; connect /
 					// disconnect are admin-gated in the group below.

@@ -8,6 +8,7 @@ import {
   buildDeploymentsSchema,
   changesSchema,
   diffSchema,
+  issueOwnersSchema,
   repositoriesSchema,
   sampleSchema,
   serverSchema,
@@ -180,6 +181,34 @@ export const buildDeploymentsOptions = (ws: string, limit = 20) =>
     enabled: !!ws,
     staleTime: 30_000,
     refetchInterval: 60_000,
+  });
+
+/** The most identifiers one owner lookup accepts (the server's cap). */
+export const ISSUE_OWNERS_MAX_IDENTIFIERS = 1000;
+/**
+ * Owners of the tasks named by `identifiers`, from any time range. Pass the
+ * identifiers sorted and de-duplicated so equal sets share one cache entry.
+ */
+export const issueOwnersOptions = (ws: string, identifiers: readonly string[]) =>
+  queryOptions({
+    queryKey: ["issue-owners", ws, identifiers],
+    queryFn: async ({ signal }) => {
+      const path = `${base(ws)}/issue-owners`;
+      const payload = await api.request(path, {
+        method: "POST",
+        body: JSON.stringify({ identifiers }),
+        signal,
+      });
+      const parsed = parseWithFallback<z.output<typeof issueOwnersSchema>>(
+        payload,
+        issueOwnersSchema,
+        { owners: [] },
+        { endpoint: path },
+      );
+      return parsed.owners;
+    },
+    enabled: !!ws && identifiers.length > 0,
+    staleTime: 60_000,
   });
 
 export const changesOptions = (

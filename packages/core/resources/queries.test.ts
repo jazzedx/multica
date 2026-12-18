@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { api } from "../api";
-import { serverListOptions } from "./queries";
+import { issueOwnersOptions, serverListOptions } from "./queries";
 vi.mock("../api", () => ({ api: { request: vi.fn() } }));
 it("reads every server page and deduplicates IDs that move between pages", async () => {
   const row = (id: number) => ({
@@ -55,4 +55,17 @@ it("stops when a server repeats a full page instead of returning the next page",
   expect(request).toHaveBeenCalledTimes(2);
   expect(request.mock.calls[1]?.[0]).toContain("offset=256&include_samples=true");
   client.clear();
+});
+
+it("posts the identifiers for an owner lookup and survives a malformed answer", async () => {
+  const request = vi
+    .mocked(api.request)
+    .mockReset()
+    .mockResolvedValueOnce({ owners: [{ identifier: "VTX-1", issue_id: "i-1", owner_id: "u-1" }] })
+    .mockResolvedValueOnce({ owners: "nope" });
+  const owners = await new QueryClient().fetchQuery(issueOwnersOptions("ws", ["VTX-1"]));
+  expect(owners).toEqual([{ identifier: "VTX-1", issue_id: "i-1", owner_id: "u-1" }]);
+  expect(request.mock.calls[0]?.[0]).toBe("/api/workspaces/ws/issue-owners");
+  expect(request.mock.calls[0]?.[1]).toMatchObject({ method: "POST", body: '{"identifiers":["VTX-1"]}' });
+  expect(await new QueryClient().fetchQuery(issueOwnersOptions("ws", ["VTX-2"]))).toEqual([]);
 });

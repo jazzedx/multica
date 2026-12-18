@@ -5,6 +5,7 @@ import {
   sampleSchema,
   changesSchema,
   diffSchema,
+  issueOwnersSchema,
 } from "./schemas";
 
 describe("workspace resources", () => {
@@ -75,5 +76,22 @@ describe("workspace resources", () => {
       false,
     );
     expect(diffSchema.safeParse({ patch: null }).success).toBe(false);
+  });
+  it("keeps well-formed issue owners and drops malformed rows", () => {
+    const parsed = issueOwnersSchema.parse({
+      owners: [
+        { identifier: "VTX-1", issue_id: "i-1", owner_id: "u-1" },
+        { identifier: "VTX-2", issue_id: "i-2", owner_id: null },
+        { identifier: "VTX-3" },
+        { issue_id: "broken" },
+        "junk",
+      ],
+    });
+    expect(parsed.owners).toEqual([
+      { identifier: "VTX-1", issue_id: "i-1", owner_id: "u-1" },
+      { identifier: "VTX-2", issue_id: "i-2", owner_id: null },
+      { identifier: "VTX-3", issue_id: "", owner_id: null },
+    ]);
+    expect(issueOwnersSchema.parse({}).owners).toEqual([]);
   });
 });

@@ -108,4 +108,46 @@ describe("aggregateMemberOutput", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.memberId).toBe(UNLINKED_CONTRIBUTOR_ID);
   });
+
+  it("attributes tasks outside the snapshot through the resolved owners", () => {
+    const rows = aggregateMemberOutput({
+      commits: [
+        commit({ key: "1", taskId: "vtx-120", isAgent: true }),
+        commit({ key: "2", taskId: "VTX-121", isAgent: false }),
+        commit({ key: "3", taskId: "VTX-9", isAgent: false }),
+      ],
+      merges: [merge({ key: "1", taskId: "VTX-120", isAgent: true })],
+      collaborationIndex: indexWith([
+        { identifier: "VTX-9", creator_type: "member", creator_id: "u-bob", requester_id: null },
+      ]),
+      // VTX-121 resolved to nobody; VTX-9 is only in the snapshot.
+      issueOwners: new Map([
+        ["VTX-120", "u-ann"],
+        ["VTX-121", null],
+      ]),
+      memberNames: new Map([
+        ["u-ann", "Ann"],
+        ["u-bob", "Bob"],
+      ]),
+    });
+    const ann = rows.find((row) => row.memberId === "u-ann")!;
+    expect(ann.agentCommits).toBe(1);
+    expect(ann.agentMerges).toBe(1);
+    expect(ann.taskCount).toBe(1);
+    expect(rows.find((row) => row.memberId === "u-bob")?.selfCommits).toBe(1);
+    expect(rows.find((row) => row.memberId === UNLINKED_CONTRIBUTOR_ID)?.unlinkedCommits).toBe(1);
+  });
+
+  it("prefers the resolved owner over the snapshot", () => {
+    const rows = aggregateMemberOutput({
+      commits: [commit({ taskId: "VTX-5" })],
+      merges: [],
+      collaborationIndex: indexWith([
+        { identifier: "VTX-5", creator_type: "member", creator_id: "u-bob", requester_id: null },
+      ]),
+      issueOwners: new Map([["VTX-5", "u-ann"]]),
+      memberNames: new Map(),
+    });
+    expect(rows.map((row) => row.memberId)).toEqual(["u-ann"]);
+  });
 });

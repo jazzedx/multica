@@ -17,18 +17,23 @@ export type ContributorRow = {
   unlinkedMerges: number;
 };
 
-type IssueOwner = { ownerId: string | null };
+/** Task identifier (upper case) → owning member id, or null for nobody. */
+export type IssueOwnerMap = ReadonlyMap<string, string | null>;
 
-function issueOwner(index: CollaborationIndex, taskId: string): IssueOwner | null {
-  const key = taskId.toUpperCase();
-  const issue = index.snapshot.issues.find(
-    (row) => row.identifier.toUpperCase() === key,
-  );
-  if (!issue) return null;
-  const ownerId =
-    issue.requester_id ??
-    (issue.creator_type === "member" && issue.creator_id ? issue.creator_id : null);
-  return { ownerId };
+/**
+ * Owners from the collaboration snapshot, keyed once by identifier. Only a
+ * fallback: the snapshot covers recent work, so tasks from older commits are
+ * resolved by the owner lookup instead.
+ */
+function snapshotOwners(index: CollaborationIndex | null): IssueOwnerMap {
+  const owners = new Map<string, string | null>();
+  for (const issue of index?.snapshot.issues ?? []) {
+    const ownerId =
+      issue.requester_id ??
+      (issue.creator_type === "member" && issue.creator_id ? issue.creator_id : null);
+    owners.set(issue.identifier.toUpperCase(), ownerId);
+  }
+  return owners;
 }
 
 /**
@@ -40,13 +45,22 @@ export function aggregateMemberOutput({
   commits,
   merges,
   collaborationIndex,
+  issueOwners = null,
   memberNames,
 }: {
   commits: PipelineCommitRow[];
   merges: PipelineMergeRow[];
   collaborationIndex: CollaborationIndex | null;
+  /** Owners resolved for the window's task identifiers; wins over the snapshot. */
+  issueOwners?: IssueOwnerMap | null;
   memberNames: Map<string, string>;
 }): ContributorRow[] {
+  const fallback = snapshotOwners(collaborationIndex);
+  const ownerOf = (taskId: string): string | null => {
+    const key = taskId.toUpperCase();
+    if (issueOwners?.has(key)) return issueOwners.get(key) ?? null;
+    return fallback.get(key) ?? null;
+  };
   const byMember = new Map<string, ContributorRow>();
   const unlinked: ContributorRow = {
     memberId: UNLINKED_CONTRIBUTOR_ID,
@@ -90,13 +104,13 @@ export function aggregateMemberOutput({
       unlinked.unlinkedCommits += 1;
       continue;
     }
-    const owner = collaborationIndex ? issueOwner(collaborationIndex, commit.taskId) : null;
-    if (!owner?.ownerId) {
+    const ownerId = ownerOf(commit.taskId);
+    if (!ownerId) {
       unlinked.unlinkedCommits += 1;
       continue;
     }
-    countTask(commit.taskId, owner.ownerId);
-    const row = rowFor(owner.ownerId);
+    countTask(commit.taskId, ownerId);
+    const row = rowFor(ownerId);
     if (commit.isAgent) row.agentCommits += 1;
     else row.selfCommits += 1;
   }
@@ -106,13 +120,13 @@ export function aggregateMemberOutput({
       unlinked.unlinkedMerges += 1;
       continue;
     }
-    const owner = collaborationIndex ? issueOwner(collaborationIndex, merge.taskId) : null;
-    if (!owner?.ownerId) {
+    const ownerId = ownerOf(merge.taskId);
+    if (!ownerId) {
       unlinked.unlinkedMerges += 1;
       continue;
     }
-    countTask(merge.taskId, owner.ownerId);
-    const row = rowFor(owner.ownerId);
+    countTask(merge.taskId, ownerId);
+    const row = rowFor(ownerId);
     if (merge.isAgent) row.agentMerges += 1;
     else row.selfMerges += 1;
   }

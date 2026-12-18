@@ -10,6 +10,8 @@ import {
   activityOptions,
   activityWindowOptions,
   buildDeploymentsOptions,
+  ISSUE_OWNERS_MAX_IDENTIFIERS,
+  issueOwnersOptions,
   repositoryListOptions,
 } from "@multica/core/resources";
 import { indexCollaboration, type CollaborationIndex } from "../boards-model";
@@ -112,15 +114,32 @@ export function usePipelineActivity(filters: PipelineFilterState) {
         .sort((a, b) => b.committedAt.localeCompare(a.committedAt)),
     [repoRows, prefix],
   );
+  // Resolve every task the window's commits and merges name, not only the
+  // ones in the recent collaboration snapshot.
+  const taskIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const row of [...commits, ...merges]) {
+      if (row.taskId) ids.add(row.taskId.toUpperCase());
+    }
+    return [...ids].sort().slice(0, ISSUE_OWNERS_MAX_IDENTIFIERS);
+  }, [commits, merges]);
+  const ownersQuery = useQuery(issueOwnersOptions(wsId, taskIds));
+  const issueOwners = useMemo(() => {
+    if (!ownersQuery.data) return null;
+    const map = new Map<string, string | null>();
+    for (const owner of ownersQuery.data) map.set(owner.identifier.toUpperCase(), owner.owner_id);
+    return map;
+  }, [ownersQuery.data]);
   const memberOutput = useMemo(
     () =>
       aggregateMemberOutput({
         commits,
         merges,
         collaborationIndex,
+        issueOwners,
         memberNames,
       }),
-    [collaborationIndex, commits, memberNames, merges],
+    [collaborationIndex, commits, issueOwners, memberNames, merges],
   );
   const openRows = useMemo(
     () => openRowsFromActivity(openQuery?.data, openQuery?.dataUpdatedAt ?? Date.now(), prefix),
@@ -141,6 +160,8 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     activityQueries,
     toolQuery,
     collaborationQuery,
+    ownersQuery,
+    ownersEnabled: !!wsId && taskIds.length > 0,
     membersQuery,
     deploymentsQuery,
     needsTool,
@@ -150,6 +171,8 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     activityQueries,
     toolQuery,
     collaborationQuery,
+    ownersQuery,
+    ownersEnabled: !!wsId && taskIds.length > 0,
     membersQuery,
     deploymentsQuery,
     needsTool,
@@ -161,6 +184,7 @@ export function usePipelineActivity(filters: PipelineFilterState) {
       ...q.activityQueries.map((query) => query.refetch()),
       ...(q.needsTool ? [q.toolQuery.refetch()] : []),
       q.collaborationQuery.refetch(),
+      ...(q.ownersEnabled ? [q.ownersQuery.refetch()] : []),
       q.membersQuery.refetch(),
       q.deploymentsQuery.refetch(),
     ]);
