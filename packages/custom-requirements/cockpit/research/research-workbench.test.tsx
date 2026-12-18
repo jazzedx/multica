@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Project } from "@multica/core/types";
 import type { WorkbenchRequirement } from "../workbench-model";
-import { RESEARCH_COPY } from "./copy";
+import { GAP_QUESTION_PRIORITY_LABELS, GAP_QUESTION_TYPE_LABELS, RESEARCH_COPY } from "./copy";
 
 const mocks = vi.hoisted(() => {
   const m = {
@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
     catalog: null as Record<string, unknown> | null,
     assistantReply: { available: true, reply: "客户希望支持导出（MAT-001）。" } as Record<string, unknown>,
     draftsReply: { available: true, entries: [] } as Record<string, unknown>,
+    gapReply: { available: true, questions: [] } as Record<string, unknown>,
     request: vi.fn(),
     getDoc: vi.fn(),
     updateDoc: vi.fn(),
@@ -331,6 +332,7 @@ function resetFixtures() {
   mocks.catalog = catalogFixture();
   mocks.assistantReply = { available: true, reply: "客户希望支持导出（MAT-001）。" };
   mocks.draftsReply = { available: true, entries: [] };
+  mocks.gapReply = { available: true, questions: [] };
 
   mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
     if (path.endsWith("/knowledge-base")) {
@@ -378,7 +380,10 @@ function resetFixtures() {
       mocks.knowledgeWrites.push(body);
       return { documents: [], entries: [] };
     }
-    if (path === "/api/workbench/assistant") return mocks.assistantReply;
+    if (path === "/api/workbench/assistant") {
+      const body = JSON.parse(init?.body ?? "{}") as { intent?: string };
+      return body.intent === "gap_questions" ? mocks.gapReply : mocks.assistantReply;
+    }
     if (path === "/api/workbench/knowledge-drafts") return mocks.draftsReply;
     throw new Error(`unexpected request ${path}`);
   });
@@ -1630,5 +1635,274 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     ).toBeTruthy();
     expect(draftArea.querySelector('[data-draft="BR-002"]')).toBeTruthy();
     expect(mocks.knowledgeWrites).toHaveLength(0);
+  });
+});
+
+describe("ResearchWorkbench assistant gap questions", () => {
+  function openAssistant() {
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.composerTabAsk }));
+    return screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
+  }
+
+  function gapSection(panel: HTMLElement) {
+    return within(panel).getByRole("region", { name: RESEARCH_COPY.assistantGapSectionTitle });
+  }
+
+  function applyOpenQuestionWriteToCatalog(requestBody: Record<string, unknown>) {
+    const catalog = mocks.catalog as {
+      knowledge: { key: string; entries: Record<string, unknown>[] }[];
+    };
+    const category = catalog.knowledge.find((item) => item.key === "open_question");
+    if (!category) return;
+    const entry = requestBody.entry as Record<string, unknown>;
+    const existing = category.entries.find((item) => item.id === entry.id);
+    const next = {
+      ...(existing ?? {}),
+      ...entry,
+      related_requirements: entry.relatedRequirements ?? [],
+    };
+    if (existing) Object.assign(existing, next);
+    else category.entries.push(next);
+  }
+
+  it("generates pending follow-up questions, writes/updates OQ entries and feeds the gap radar", async () => {
+    mocks.gapReply = {
+      available: true,
+      questions: [
+        {
+          title: "退款超期如何处理？",
+          content: "补充超期处理",
+          gapType: "missing_rule",
+          reason: "素材未说明超期",
+          sources: ["MAT-001", "BR-001"],
+          priority: "high",
+          existingOqId: null,
+          updateable: false,
+        },
+        {
+          title: "发票规则",
+          content: "补充专票规则",
+          gapType: "missing_boundary",
+          reason: "现有 OQ 未说明专票",
+          sources: ["MAT-001", "OQ-001"],
+          priority: "low",
+          existingOqId: "OQ-001",
+          updateable: true,
+        },
+      ],
+    };
+    const baseRequest = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path === "/api/workbench/knowledge-entries") {
+        const body = JSON.parse(init?.body ?? "{}") as Record<string, unknown>;
+        mocks.knowledgeWrites.push(body);
+        applyOpenQuestionWriteToCatalog(body);
+        return { documents: [], entries: [] };
+      }
+      return baseRequest(path, init);
+    });
+
+    renderWorkbench();
+    await waitForCatalog();
+    const panel = openAssistant();
+    const gapArea = gapSection(panel);
+    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.assistantGapAction }));
+
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
+        method: "POST",
+        body: JSON.stringify({ projectId: "p1", intent: "gap_questions" }),
+      }),
+    );
+    await within(gapArea).findByText(RESEARCH_COPY.assistantGapReady(2));
+    expect(mocks.knowledgeWrites).toHaveLength(0);
+
+    const firstCard = gapArea.querySelector(
+      '[data-gap-question="new:退款超期如何处理？"]',
+    ) as HTMLElement;
+    expect(firstCard).toBeTruthy();
+    expect(firstCard.textContent).toContain("退款超期如何处理？");
+    expect(firstCard.textContent).toContain(GAP_QUESTION_TYPE_LABELS.missing_rule);
+    expect(firstCard.textContent).toContain(GAP_QUESTION_PRIORITY_LABELS.high);
+    expect(firstCard.textContent).toContain(RESEARCH_COPY.assistantGapReasonLabel);
+    expect(firstCard.textContent).toContain("素材未说明超期");
+    expect(firstCard.querySelector('[data-gap-source="MAT-001"]')).toBeTruthy();
+    expect(firstCard.querySelector('[data-gap-source="BR-001"]')).toBeTruthy();
+    expect(within(firstCard).getByRole("button", { name: RESEARCH_COPY.assistantGapWrite })).toBeTruthy();
+
+    const updateCard = gapArea.querySelector(
+      '[data-gap-question="OQ-001:发票规则"]',
+    ) as HTMLElement;
+    expect(updateCard).toBeTruthy();
+    expect(updateCard.textContent).toContain("OQ-001");
+    expect(within(updateCard).getByRole("button", { name: RESEARCH_COPY.assistantGapUpdate })).toBeTruthy();
+
+    fireEvent.click(within(firstCard).getByRole("button", { name: RESEARCH_COPY.assistantGapWrite }));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    const createWrite = mocks.knowledgeWrites[0]!;
+    expect(createWrite.categoryKey).toBe("open_question");
+    expect(createWrite.docId).toBe("doc-oq");
+    expect(createWrite.baseRevision).toBe(1);
+    expect(createWrite.action).toBe("upsert");
+    const createdEntry = createWrite.entry as {
+      id: string;
+      title: string;
+      content: string;
+      source: string;
+      status: string;
+      relatedRequirements: string[];
+    };
+    expect(createdEntry.id).toBe("OQ-002");
+    expect(createdEntry.title).toBe("退款超期如何处理？");
+    expect(createdEntry.status).toBe("待确认");
+    expect(createdEntry.source).toBe("MAT-001、BR-001");
+    expect(createdEntry.content).toContain("补充超期处理");
+    expect(createdEntry.relatedRequirements).toEqual(["MULT-101"]);
+    expect(await within(gapArea).findByText(RESEARCH_COPY.assistantGapWritten("OQ-002"))).toBeTruthy();
+    expect(gapArea.querySelector('[data-gap-question="new:退款超期如何处理？"]')).toBeNull();
+
+    const radar = screen.getByRole("region", { name: RESEARCH_COPY.gapRadarTitle });
+    await waitFor(() => expect(radar.textContent).toContain("OQ-002"));
+    expect(radar.textContent).toContain("退款超期如何处理？");
+    expect(radar.textContent).toContain("待确认");
+    expect(radar.textContent).toContain("OQ-001");
+
+    const retryUpdateCard = gapArea.querySelector(
+      '[data-gap-question="OQ-001:发票规则"]',
+    ) as HTMLElement;
+    fireEvent.click(within(retryUpdateCard).getByRole("button", { name: RESEARCH_COPY.assistantGapUpdate }));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(2));
+    const updateWrite = mocks.knowledgeWrites[1]!;
+    expect(updateWrite.categoryKey).toBe("open_question");
+    expect(updateWrite.docId).toBe("doc-oq");
+    expect(updateWrite.baseRevision).toBe(1);
+    expect(updateWrite.action).toBe("upsert");
+    expect(updateWrite.entryId).toBe("OQ-001");
+    const updatedEntry = updateWrite.entry as {
+      id: string;
+      title: string;
+      content: string;
+      source: string;
+      status: string;
+    };
+    expect(updatedEntry.id).toBe("OQ-001");
+    expect(updatedEntry.title).toBe("发票规则");
+    expect(updatedEntry.status).toBe("待确认");
+    expect(updatedEntry.content).toContain("电子发票待确认");
+    expect(updatedEntry.content).toContain("补充：补充专票规则");
+    expect(updatedEntry.source).toContain("MAT-001");
+    expect(updatedEntry.source).toContain("OQ-001");
+    expect(await within(gapArea).findByText(RESEARCH_COPY.assistantGapUpdated("OQ-001"))).toBeTruthy();
+  });
+
+  it("shows explicit empty and unavailable gap states without fabricating questions", async () => {
+    mocks.gapReply = { available: false, reason: "服务端未配置模型，助手不可用" };
+    renderWorkbench();
+    await waitForCatalog();
+    let panel = openAssistant();
+    let gapArea = gapSection(panel);
+    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.assistantGapAction }));
+    expect(
+      await within(gapArea).findByText(
+        `${RESEARCH_COPY.assistantGapUnavailable}服务端未配置模型，助手不可用`,
+      ),
+    ).toBeTruthy();
+    expect(gapArea.querySelector("[data-gap-question]")).toBeNull();
+    expect(mocks.knowledgeWrites).toHaveLength(0);
+    cleanup();
+
+    resetFixtures();
+    mocks.gapReply = { available: true, questions: [] };
+    renderWorkbench();
+    await waitForCatalog();
+    panel = openAssistant();
+    gapArea = gapSection(panel);
+    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.assistantGapAction }));
+    expect(await within(gapArea).findByText(RESEARCH_COPY.assistantGapEmpty)).toBeTruthy();
+    expect(gapArea.querySelector("[data-gap-question]")).toBeNull();
+    cleanup();
+
+    resetFixtures();
+    mocks.catalog = catalogFixture({ materials: [] });
+    renderWorkbench();
+    await waitForCatalog();
+    panel = openAssistant();
+    gapArea = gapSection(panel);
+    mocks.request.mockClear();
+    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.assistantGapAction }));
+    expect(await within(gapArea).findByText(RESEARCH_COPY.assistantGapNoMaterial)).toBeTruthy();
+    expect(mocks.request.mock.calls.some(([path]) => path === "/api/workbench/assistant")).toBe(false);
+    expect(mocks.knowledgeWrites).toHaveLength(0);
+    cleanup();
+
+    resetFixtures();
+    const emptyTextCatalog = catalogFixture();
+    (emptyTextCatalog.materials as Record<string, unknown>[])[0]!.searchable_text = "";
+    mocks.catalog = emptyTextCatalog;
+    renderWorkbench();
+    await waitForCatalog();
+    panel = openAssistant();
+    gapArea = gapSection(panel);
+    mocks.request.mockClear();
+    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.assistantGapAction }));
+    expect(await within(gapArea).findByText(RESEARCH_COPY.assistantGapNoSearchableText)).toBeTruthy();
+    expect(mocks.request.mock.calls.some(([path]) => path === "/api/workbench/assistant")).toBe(false);
+  });
+
+  it("keeps a pending gap question on 409 conflict and succeeds after refresh retry", async () => {
+    mocks.gapReply = {
+      available: true,
+      questions: [
+        {
+          title: "退款超期如何处理？",
+          content: "补充超期处理",
+          gapType: "missing_rule",
+          reason: "素材未说明超期",
+          sources: ["MAT-001"],
+          priority: "high",
+          existingOqId: null,
+          updateable: false,
+        },
+      ],
+    };
+    const baseRequest = mocks.request.getMockImplementation()!;
+    let attempts = 0;
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path === "/api/workbench/knowledge-entries") {
+        attempts += 1;
+        if (attempts === 1) {
+          throw Object.assign(new Error("版本已更新"), { status: 409 });
+        }
+      }
+      return baseRequest(path, init);
+    });
+
+    renderWorkbench();
+    await waitForCatalog();
+    const panel = openAssistant();
+    const gapArea = gapSection(panel);
+    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.assistantGapAction }));
+    await within(gapArea).findByText(RESEARCH_COPY.assistantGapReady(1));
+
+    const card = gapArea.querySelector(
+      '[data-gap-question="new:退款超期如何处理？"]',
+    ) as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: RESEARCH_COPY.assistantGapWrite }));
+    expect(
+      await within(card).findByText(`${RESEARCH_COPY.assistantGapConflict}版本已更新`),
+    ).toBeTruthy();
+    expect(gapArea.querySelector('[data-gap-question="new:退款超期如何处理？"]')).toBeTruthy();
+    expect(mocks.knowledgeWrites).toHaveLength(0);
+
+    const retryCard = gapArea.querySelector(
+      '[data-gap-question="new:退款超期如何处理？"]',
+    ) as HTMLElement;
+    fireEvent.click(within(retryCard).getByRole("button", { name: RESEARCH_COPY.assistantGapWrite }));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    expect(mocks.knowledgeWrites[0]!.entry).toMatchObject({
+      id: "OQ-002",
+      status: "待确认",
+      source: "MAT-001",
+    });
   });
 });

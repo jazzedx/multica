@@ -2,10 +2,12 @@ import { api } from "@multica/core/api";
 import { parseAssistantReply, type AssistantReply } from "../../collab/assistant";
 import {
   parseConfirmationSheetResult,
+  parseGapQuestionsReply,
   parseKnowledgeBase,
   parseKnowledgeBaseChanges,
   parseKnowledgeDraftReply,
   type ConfirmationSheetResult,
+  type GapQuestionsReply,
   type KnowledgeBaseChanges,
   type KnowledgeDraftReply,
   type KnowledgeEntryAction,
@@ -120,5 +122,20 @@ export async function extractKnowledgeDrafts(input: {
   });
   const reply = parseKnowledgeDraftReply(raw);
   if (!reply) throw new Error("知识草稿返回内容无法识别");
+  return reply;
+}
+
+export async function generateGapQuestions(input: {
+  projectId: string;
+}): Promise<GapQuestionsReply> {
+  const raw = await api.request(RESEARCH_ASSISTANT_ENDPOINT, {
+    method: "POST",
+    body: JSON.stringify({
+      projectId: input.projectId,
+      intent: "gap_questions",
+    }),
+  });
+  const reply = parseGapQuestionsReply(raw);
+  if (!reply) throw new Error("待追问问题返回内容无法识别");
   return reply;
 }

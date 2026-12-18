@@ -1263,3 +1263,286 @@ export function allocateDraftEntries(
     drafts.map((draft) => ({ ...draft, source: material.materialId })),
   );
 }
+
+// ---------------------------------------------------------------------------
+// Assistant proactive gap questions (MULT-111). The server projects the
+// project materials and six-category knowledge entries and returns structured
+// 待追问 questions; the workbench writes them through the existing
+// knowledge-entries endpoint as 待确认 OQ entries, never a second store.
+// ---------------------------------------------------------------------------
+
+export const GAP_QUESTION_TYPES = [
+  "missing_rule",
+  "missing_process",
+  "missing_role",
+  "ambiguous_term",
+  "missing_boundary",
+  "unresolved_conflict",
+] as const;
+export type GapQuestionType = (typeof GAP_QUESTION_TYPES)[number];
+
+export const GAP_QUESTION_PRIORITIES = ["high", "medium", "low"] as const;
+export type GapQuestionPriority = (typeof GAP_QUESTION_PRIORITIES)[number];
+
+export interface GapQuestion {
+  title: string;
+  content: string;
+  gapType: GapQuestionType;
+  reason: string;
+  sources: string[];
+  priority: GapQuestionPriority;
+  existingOqId: string | null;
+  updateable: boolean;
+}
+
+export type GapQuestionsReply =
+  | { available: true; questions: GapQuestion[] }
+  | { available: false; reason: string };
+
+function isGapQuestionType(value: string): value is GapQuestionType {
+  return (GAP_QUESTION_TYPES as readonly string[]).includes(value);
+}
+
+const MAX_GAP_QUESTIONS = 8;
+const MAX_GAP_SOURCES = 5;
+
+/** Normalizes one proactive gap-questions response. Returns null for a non-object body. */
+export function parseGapQuestionsReply(raw: unknown): GapQuestionsReply | null {
+  const record = asRecord(raw);
+  if (!record || typeof record.available !== "boolean") return null;
+  if (!record.available) {
+    return {
+      available: false,
+      reason: asString(record.reason).trim() || "主动追问助手暂时不可用",
+    };
+  }
+  const questions: GapQuestion[] = [];
+  if (Array.isArray(record.questions)) {
+    for (const value of record.questions) {
+      if (questions.length >= MAX_GAP_QUESTIONS) break;
+      const item = asRecord(value);
+      if (!item) continue;
+      const title = asString(item.title).trim();
+      const gapTypeRaw = asString(item.gapType).trim().toLowerCase();
+      const content = asString(item.content).trim();
+      const reason = asString(item.reason).trim();
+      if (!title || !isGapQuestionType(gapTypeRaw) || (!content && !reason)) continue;
+      const sources: string[] = [];
+      if (Array.isArray(item.sources)) {
+        for (const rawSource of item.sources) {
+          if (typeof rawSource !== "string") continue;
+          const source = rawSource.trim();
+          if (!source) continue;
+          if (!sources.some((existing) => existing.toLowerCase() === source.toLowerCase())) {
+            sources.push(source);
+          }
+          if (sources.length >= MAX_GAP_SOURCES) break;
+        }
+      }
+      if (sources.length === 0) continue;
+      const priorityRaw = asString(item.priority).trim().toLowerCase();
+      const priority: GapQuestionPriority = (
+        GAP_QUESTION_PRIORITIES as readonly string[]
+      ).includes(priorityRaw)
+        ? (priorityRaw as GapQuestionPriority)
+        : "medium";
+      const existingRaw = asString(item.existingOqId).trim().toUpperCase();
+      const existingOqId = /^OQ-\d+$/.test(existingRaw) ? existingRaw : null;
+      questions.push({
+        title,
+        content,
+        gapType: gapTypeRaw,
+        reason,
+        sources,
+        priority,
+        existingOqId,
+        updateable: existingOqId !== null || item.updateable === true,
+      });
+    }
+  }
+  return { available: true, questions };
+}
+
+export function openQuestionCategory(
+  catalog: ProjectKnowledgeBase | null,
+): KnowledgeBaseCategory | null {
+  if (!catalog) return null;
+  return (
+    catalog.knowledge.find(
+      (category) =>
+        category.key === "open_question" ||
+        category.prefix.toUpperCase() === OPEN_QUESTION_PREFIX,
+    ) ?? null
+  );
+}
+
+function normalizeGapQuestionTitle(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[\s，。、；;：:,.!?！？（）()【】「」『』"'“”‘’_\-—/\\]+/g, "");
+}
+
+export interface GapQuestionWriteTarget {
+  category: KnowledgeBaseCategory;
+  existing: KnowledgeBaseEntry | null;
+  /** A same-title entry that is 已确认/已废弃 must not be overwritten. */
+  lockedExisting: KnowledgeBaseEntry | null;
+}
+
+/**
+ * Resolves which OQ entry a gap question targets in a fresh catalog: an
+ * explicit existingOqId, or a pending OQ with the same normalized title
+ * (defensive against another writer creating it meanwhile). A confirmed or
+ * deprecated entry is reported as lockedExisting so the caller refuses to
+ * overwrite it.
+ */
+export function resolveGapQuestionWriteTarget(
+  catalog: ProjectKnowledgeBase | null,
+  question: GapQuestion,
+): GapQuestionWriteTarget | null {
+  const category = openQuestionCategory(catalog);
+  if (!catalog || !category) return null;
+  const entries = category.entries;
+  const wanted = question.existingOqId?.trim().toUpperCase() ?? "";
+  const normalizedTitle = normalizeGapQuestionTitle(question.title);
+  const findLocked = () =>
+    entries.find(
+      (entry) =>
+        (entry.status === "已确认" || entry.status === "已废弃") &&
+        (entry.id.toUpperCase() === wanted ||
+          normalizeGapQuestionTitle(entry.title) === normalizedTitle),
+    ) ?? null;
+
+  if (wanted) {
+    const matched = entries.find((entry) => entry.id.toUpperCase() === wanted) ?? null;
+    if (matched) {
+      if (matched.status === "已确认" || matched.status === "已废弃") {
+        return { category, existing: null, lockedExisting: matched };
+      }
+      return { category, existing: matched, lockedExisting: null };
+    }
+  }
+  const pendingMatch =
+    entries.find(
+      (entry) =>
+        (entry.status === "待确认" || entry.status === "") &&
+        normalizedTitle !== "" &&
+        normalizeGapQuestionTitle(entry.title) === normalizedTitle,
+    ) ?? null;
+  if (pendingMatch) {
+    return { category, existing: pendingMatch, lockedExisting: null };
+  }
+  const locked = findLocked();
+  return { category, existing: null, lockedExisting: locked };
+}
+
+function gapRelatedRequirements(catalog: ProjectKnowledgeBase, sources: readonly string[]): string[] {
+  const wanted = new Set(sources.map((source) => source.trim().toUpperCase()).filter(Boolean));
+  const related: string[] = [];
+  const add = (values: readonly string[]) => {
+    for (const value of values) {
+      const trimmed = value.trim();
+      if (trimmed && !related.includes(trimmed)) related.push(trimmed);
+    }
+  };
+  for (const material of catalog.materials) {
+    if (wanted.has(material.materialId.trim().toUpperCase())) {
+      add(material.relatedRequirements);
+    }
+  }
+  for (const category of catalog.knowledge) {
+    for (const entry of category.entries) {
+      if (wanted.has(entry.id.trim().toUpperCase())) add(entry.relatedRequirements);
+    }
+  }
+  return related;
+}
+
+function gapQuestionContent(question: GapQuestion): string {
+  const pieces: string[] = [];
+  const content = question.content.trim();
+  if (content) pieces.push(content);
+  const reason = question.reason.trim();
+  if (reason) pieces.push(`缺口说明：${reason}`);
+  return pieces.join("\n");
+}
+
+/**
+ * Allocates a new 待确认 OQ entry draft for a gap question. Returns null when
+ * the catalog has no open_question category/doc or the question is incomplete.
+ */
+export function buildNewGapOpenQuestion(
+  catalog: ProjectKnowledgeBase | null,
+  question: GapQuestion,
+  reservedIds: readonly string[] = [],
+): KnowledgeEntryDraft | null {
+  const category = openQuestionCategory(catalog);
+  if (!catalog || !category) return null;
+  const title = question.title.trim();
+  const sources = question.sources.map((source) => source.trim()).filter(Boolean);
+  if (!title || sources.length === 0) return null;
+  const existingIds = [
+    ...catalog.knowledge.flatMap((item) => item.entries.map((entry) => entry.id)),
+    ...reservedIds,
+  ];
+  const id = nextKnowledgeId(category.prefix || OPEN_QUESTION_PREFIX, existingIds);
+  return {
+    id,
+    title,
+    content: gapQuestionContent(question) || title,
+    source: sources.join("、"),
+    relatedRequirements: gapRelatedRequirements(catalog, sources),
+    status: "待确认",
+  };
+}
+
+/**
+ * Builds a 待确认 update for an existing pending OQ: keeps its id, title and
+ * structured fields, appends the new supplement/reason, and merges sources.
+ */
+export function buildUpdatedGapOpenQuestion(
+  existing: KnowledgeBaseEntry,
+  question: GapQuestion,
+  catalog: ProjectKnowledgeBase | null = null,
+): KnowledgeEntryDraft {
+  const baseContent = existing.content.trim();
+  const additions: string[] = [];
+  const content = question.content.trim();
+  if (content && !baseContent.includes(content)) additions.push(`补充：${content}`);
+  const reason = question.reason.trim();
+  if (reason && !baseContent.includes(reason)) additions.push(`缺口说明：${reason}`);
+  const mergedContent = [baseContent, ...additions].filter(Boolean).join("\n") || question.title.trim();
+
+  const sources: string[] = [];
+  const addSource = (raw: string) => {
+    const source = raw.trim();
+    if (!source) return;
+    if (!sources.some((value) => value.toLowerCase() === source.toLowerCase())) sources.push(source);
+  };
+  for (const value of splitIdField(existing.source)) addSource(value);
+  for (const value of question.sources) addSource(value);
+
+  const related = [...existing.relatedRequirements];
+  if (catalog) {
+    for (const value of gapRelatedRequirements(catalog, question.sources)) {
+      if (!related.includes(value)) related.push(value);
+    }
+  }
+  return {
+    id: existing.id,
+    title: existing.title.trim() || question.title.trim(),
+    content: mergedContent,
+    condition: existing.condition || undefined,
+    action: existing.action || undefined,
+    exception: existing.exception || undefined,
+    flowSteps: existing.flowSteps || undefined,
+    flowException: existing.flowException || undefined,
+    constraintCategory: existing.constraintCategory || undefined,
+    constraintImpact: existing.constraintImpact || undefined,
+    arbitration: existing.arbitration || undefined,
+    arbitratedAt: existing.arbitratedAt || undefined,
+    source: sources.join("、"),
+    relatedRequirements: related,
+    status: "待确认",
+  };
+}

@@ -62,11 +62,16 @@ import {
   askResearchAssistant,
   extractKnowledgeDrafts,
   fetchProjectKnowledgeBase,
+  generateGapQuestions,
   requestConfirmationSheet,
   writeKnowledgeEntry,
   type ResearchAssistantZone,
 } from "./api";
-import { RESEARCH_COPY } from "./copy";
+import {
+  GAP_QUESTION_PRIORITY_LABELS,
+  GAP_QUESTION_TYPE_LABELS,
+  RESEARCH_COPY,
+} from "./copy";
 import {
   KNOWLEDGE_ENTRY_STATUSES,
   PRIORITY_OPTIONS,
@@ -75,6 +80,8 @@ import {
   allocateDraftEntriesForMaterials,
   appendMaterialAttachment,
   assistantTraceComment,
+  buildNewGapOpenQuestion,
+  buildUpdatedGapOpenQuestion,
   candidateInitialStatus,
   categoryForEntry,
   constraintMetaForEntry,
@@ -101,6 +108,7 @@ import {
   researchEntryChangeKind,
   researchFilterCounts,
   researchStats,
+  resolveGapQuestionWriteTarget,
   ruleTripleForEntry,
   shouldCollapseEntryBody,
   splitIdField,
@@ -108,6 +116,7 @@ import {
   type DraftKnowledgeEntry,
   type DraftMaterialInput,
   type EntryChangeInfo,
+  type GapQuestion,
   type KnowledgeBaseCategory,
   type KnowledgeBaseEntry,
   type KnowledgeBaseMaterial,
@@ -149,6 +158,10 @@ const CONFLICT_DOMAIN: ResearchDomain = {
   title: RESEARCH_COPY.navConflicts,
   categoryKeys: [],
 };
+
+function gapQuestionKey(question: GapQuestion): string {
+  return `${question.existingOqId ?? "new"}:${question.title}`;
+}
 
 function errorText(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
@@ -1869,6 +1882,7 @@ function EvidencePanel({
         <h3 className="flex items-center gap-1.5 text-label font-semibold">
           <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
           {RESEARCH_COPY.gapRadarTitle}
+          <Badge variant="outline" className="ml-auto tabular-nums">{gaps.length}</Badge>
         </h3>
         {gaps.length === 0 ? (
           <p className="text-caption text-muted-foreground">{RESEARCH_COPY.gapRadarEmpty}</p>
@@ -1876,10 +1890,16 @@ function EvidencePanel({
           <ul className="grid gap-1.5">
             {gaps.map((entry) => (
               <li key={entry.id} className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5">
-                <p className="break-words text-caption">
-                  <span className="mr-1 font-mono text-muted-foreground">{entry.id}</span>
-                  {entry.title}
-                </p>
+                <div className="flex items-start gap-1.5">
+                  <p className="min-w-0 flex-1 break-words text-caption">
+                    <span className="mr-1 font-mono text-muted-foreground">{entry.id}</span>
+                    {entry.title}
+                  </p>
+                  <EntryStatusBadge entry={entry} />
+                </div>
+                {entry.source ? (
+                  <p className="mt-0.5 break-words text-caption text-muted-foreground">{`${RESEARCH_COPY.assistantGapSourceLabel}：${entry.source}`}</p>
+                ) : null}
                 <Button type="button" size="xs" variant="outline" className="mt-1" onClick={() => onFillGap(entry)}>
                   {RESEARCH_COPY.gapRadarAdd}
                 </Button>
@@ -2062,6 +2082,12 @@ function AssistantPanel({
   const [editContent, setEditContent] = useState("");
   const [adoptingDraftId, setAdoptingDraftId] = useState<string | null>(null);
   const [draftErrors, setDraftErrors] = useState<Record<string, string>>({});
+  const [gapGenerating, setGapGenerating] = useState(false);
+  const [gapQuestions, setGapQuestions] = useState<GapQuestion[]>([]);
+  const [gapGenerated, setGapGenerated] = useState(false);
+  const [gapNotice, setGapNotice] = useState<string | null>(null);
+  const [gapErrors, setGapErrors] = useState<Record<string, string>>({});
+  const [gapWritingKey, setGapWritingKey] = useState<string | null>(null);
 
   const defaultScopeKey = defaultMaterialIds
     .map((id) => id.trim().toUpperCase())
@@ -2220,6 +2246,135 @@ function AssistantPanel({
       if (conflict) refreshKnowledgeBase();
     } finally {
       setAdoptingDraftId(null);
+    }
+  };
+
+  const generateAssistantGapQuestions = async () => {
+    if (gapGenerating) return;
+    setGapNotice(null);
+    setGapErrors({});
+    if (catalog.materials.length === 0) {
+      setGapQuestions([]);
+      setGapGenerated(false);
+      setGapNotice(RESEARCH_COPY.assistantGapNoMaterial);
+      return;
+    }
+    if (!catalog.materials.some((material) => material.searchableText.trim().length > 0)) {
+      setGapQuestions([]);
+      setGapGenerated(false);
+      setGapNotice(RESEARCH_COPY.assistantGapNoSearchableText);
+      return;
+    }
+    setGapGenerating(true);
+    try {
+      const result = await generateGapQuestions({ projectId });
+      if (!result.available) {
+        setGapQuestions([]);
+        setGapGenerated(true);
+        setGapNotice(`${RESEARCH_COPY.assistantGapUnavailable}${result.reason}`);
+        return;
+      }
+      if (result.questions.length === 0) {
+        setGapQuestions([]);
+        setGapGenerated(true);
+        setGapNotice(RESEARCH_COPY.assistantGapEmpty);
+        return;
+      }
+      setGapQuestions(result.questions);
+      setGapGenerated(true);
+      setGapNotice(RESEARCH_COPY.assistantGapReady(result.questions.length));
+    } catch (failure) {
+      setGapNotice(`${RESEARCH_COPY.assistantGapFailed}${errorText(failure)}`);
+    } finally {
+      setGapGenerating(false);
+    }
+  };
+
+  const writeGapQuestion = async (question: GapQuestion) => {
+    if (gapWritingKey) return;
+    const key = gapQuestionKey(question);
+    let updating = Boolean(question.existingOqId && question.updateable);
+    setGapNotice(null);
+    setGapErrors((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setGapWritingKey(key);
+    try {
+      const fresh = await fetchProjectKnowledgeBase(projectId);
+      const target = resolveGapQuestionWriteTarget(fresh, question);
+      if (!target) {
+        setGapErrors((current) => ({ ...current, [key]: RESEARCH_COPY.assistantGapCategoryMissing }));
+        return;
+      }
+      if (target.lockedExisting) {
+        setGapErrors((current) => ({ ...current, [key]: RESEARCH_COPY.assistantGapExistingLocked }));
+        return;
+      }
+      if (question.existingOqId && !target.existing) {
+        setGapErrors((current) => ({ ...current, [key]: RESEARCH_COPY.assistantGapExistingMissing }));
+        return;
+      }
+      if (target.category.documents.length === 0) {
+        setGapErrors((current) => ({ ...current, [key]: RESEARCH_COPY.assistantGapDocMissing }));
+        return;
+      }
+      let doc = await api.getDoc(target.category.documents[0]!.id);
+      if (target.existing) {
+        updating = true;
+        for (const summary of target.category.documents) {
+          const candidate = await api.getDoc(summary.id);
+          if (hasKnowledgeEntry(candidate.content, target.existing.id)) {
+            doc = candidate;
+            break;
+          }
+        }
+      }
+      if (target.existing) {
+        const entry = buildUpdatedGapOpenQuestion(target.existing, question, fresh);
+        await writeKnowledgeEntry({
+          projectId,
+          categoryKey: target.category.key,
+          docId: doc.id,
+          baseRevision: doc.revision,
+          action: "upsert",
+          entryId: target.existing.id,
+          entry,
+          message: `助手追问更新 ${entry.id}`,
+        });
+        setGapQuestions((current) => current.filter((item) => gapQuestionKey(item) !== key));
+        setGapNotice(RESEARCH_COPY.assistantGapUpdated(entry.id));
+      } else {
+        const entry = buildNewGapOpenQuestion(fresh, question);
+        if (!entry) {
+          setGapErrors((current) => ({ ...current, [key]: RESEARCH_COPY.assistantGapCategoryMissing }));
+          return;
+        }
+        await writeKnowledgeEntry({
+          projectId,
+          categoryKey: target.category.key,
+          docId: doc.id,
+          baseRevision: doc.revision,
+          action: "upsert",
+          entry,
+          message: `助手追问写入 ${entry.id}`,
+        });
+        setGapQuestions((current) => current.filter((item) => gapQuestionKey(item) !== key));
+        setGapNotice(RESEARCH_COPY.assistantGapWritten(entry.id));
+      }
+      refreshKnowledgeBase();
+    } catch (failure) {
+      const conflict = isRevisionConflict(failure);
+      const prefix = conflict
+        ? RESEARCH_COPY.assistantGapConflict
+        : updating
+          ? RESEARCH_COPY.assistantGapUpdateFailed
+          : RESEARCH_COPY.assistantGapWriteFailed;
+      setGapErrors((current) => ({ ...current, [key]: `${prefix}${errorText(failure)}` }));
+      if (conflict) refreshKnowledgeBase();
+    } finally {
+      setGapWritingKey(null);
     }
   };
 
@@ -2508,6 +2663,135 @@ function AssistantPanel({
                 </ul>
               </section>
             ))}
+          </div>
+        ) : null}
+      </section>
+      <section
+        aria-label={RESEARCH_COPY.assistantGapSectionTitle}
+        className="grid gap-2 rounded-lg border bg-background p-3"
+      >
+        <h3 className="text-label font-semibold">{RESEARCH_COPY.assistantGapSectionTitle}</h3>
+        <p className="text-caption text-muted-foreground">{RESEARCH_COPY.assistantGapHint}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={gapGenerating}
+            aria-busy={gapGenerating || undefined}
+            onClick={() => void generateAssistantGapQuestions()}
+          >
+            {gapGenerating ? (
+              <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            ) : (
+              <Sparkles aria-hidden="true" />
+            )}
+            {gapGenerating
+              ? RESEARCH_COPY.assistantGapGenerating
+              : gapGenerated
+                ? RESEARCH_COPY.assistantGapRefresh
+                : RESEARCH_COPY.assistantGapAction}
+          </Button>
+        </div>
+        {gapNotice ? (
+          <p role="status" className="rounded-md border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground">
+            {gapNotice}
+          </p>
+        ) : null}
+        {gapQuestions.length > 0 ? (
+          <div className="grid gap-2">
+            <p className="text-caption font-medium text-muted-foreground">
+              {RESEARCH_COPY.assistantGapPendingTitle(gapQuestions.length)}
+            </p>
+            <ul className="grid gap-2">
+              {gapQuestions.map((item) => {
+                const key = gapQuestionKey(item);
+                const writing = gapWritingKey === key;
+                const updating = Boolean(item.existingOqId && item.updateable);
+                return (
+                  <li key={key} data-gap-question={key}>
+                    <article className="grid gap-1.5 rounded-md border bg-card p-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="outline">
+                          {GAP_QUESTION_TYPE_LABELS[item.gapType] ?? item.gapType}
+                        </Badge>
+                        <Badge variant="outline">
+                          {GAP_QUESTION_PRIORITY_LABELS[item.priority] ?? item.priority}
+                        </Badge>
+                        {item.existingOqId ? (
+                          <Badge variant="outline" className="font-mono">
+                            {item.existingOqId}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <p className="break-words text-label font-medium">{item.title}</p>
+                      {item.content ? (
+                        <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">
+                          {item.content}
+                        </p>
+                      ) : null}
+                      {item.reason ? (
+                        <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">
+                          {`${RESEARCH_COPY.assistantGapReasonLabel}：${item.reason}`}
+                        </p>
+                      ) : null}
+                      <p className="flex flex-wrap items-center gap-1 text-caption text-muted-foreground">
+                        <span>{`${RESEARCH_COPY.assistantGapSourceLabel}：`}</span>
+                        {item.sources.map((source) => {
+                          const material = catalog.materials.find(
+                            (entry) => entry.materialId.toUpperCase() === source.toUpperCase(),
+                          );
+                          return material ? (
+                            <button
+                              key={source}
+                              type="button"
+                              data-gap-source={source}
+                              title={RESEARCH_COPY.assistantDraftSourceJump(source)}
+                              onClick={() => onSelectMaterial(material)}
+                              className={cn(
+                                "rounded-sm font-mono text-primary hover:underline",
+                                focusRing(),
+                              )}
+                            >
+                              {source}
+                            </button>
+                          ) : (
+                            <span key={source} data-gap-source={source} className="font-mono">
+                              {source}
+                            </span>
+                          );
+                        })}
+                      </p>
+                      {gapErrors[key] ? <ErrorLine>{gapErrors[key]}</ErrorLine> : null}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="xs"
+                          disabled={gapWritingKey !== null}
+                          onClick={() => void writeGapQuestion(item)}
+                        >
+                          {writing ? (
+                            <LoaderCircle
+                              className="size-3.5 animate-spin motion-reduce:animate-none"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Check aria-hidden="true" />
+                          )}
+                          {writing
+                            ? updating
+                              ? RESEARCH_COPY.assistantGapUpdating
+                              : RESEARCH_COPY.assistantGapWriting
+                            : updating
+                              ? RESEARCH_COPY.assistantGapUpdate
+                              : RESEARCH_COPY.assistantGapWrite}
+                        </Button>
+                      </div>
+                    </article>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         ) : null}
       </section>

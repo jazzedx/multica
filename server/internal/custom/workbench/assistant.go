@@ -101,17 +101,21 @@ type Endpoint struct {
 
 // Request is what the page sends: which requirement issue (or, for the
 // project research workbench, which project), which stage or zone the reader
-// has selected, and the question.
+// has selected, and the question. Intent selects the project-only gap
+// questions mode; it does not allow a caller to supply a prompt or model.
 type Request struct {
-	IssueID   string `json:"issueId"`
-	ProjectID string `json:"projectId"`
-	StageID   string `json:"stageId"`
-	Message   string `json:"message"`
+	IssueID     string   `json:"issueId"`
+	ProjectID   string   `json:"projectId"`
+	StageID     string   `json:"stageId"`
+	Message     string   `json:"message"`
+	Intent      string   `json:"intent"`
+	MaterialIDs []string `json:"materialIds"`
 
 	// issue and project are the ids parsed once at the edge, so nothing
 	// downstream handles a raw string that might not be a UUID.
-	issue   pgtype.UUID
-	project pgtype.UUID
+	issue       pgtype.UUID
+	project     pgtype.UUID
+	materialIDs []string
 }
 
 // ProjectGuard lets the caller's transport confirm the project is visible to
@@ -161,6 +165,10 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 		return
 	}
 
+	if request.Intent == IntentGapQuestions {
+		e.answerGapQuestions(w, r, request, actor)
+		return
+	}
 	if !request.issue.Valid {
 		e.replyProject(w, r, request, actor)
 		return
@@ -280,6 +288,16 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 	request.ProjectID = strings.TrimSpace(request.ProjectID)
 	request.StageID = strings.TrimSpace(request.StageID)
 	request.Message = strings.TrimSpace(request.Message)
+	request.Intent = strings.ToLower(strings.TrimSpace(request.Intent))
+	switch request.Intent {
+	case "", "question":
+		request.Intent = ""
+	case IntentGapQuestions:
+		return decodeGapRequest(w, request)
+	default:
+		writeError(w, http.StatusBadRequest, "unknown intent")
+		return Request{}, false
+	}
 	if request.IssueID == "" && request.ProjectID == "" {
 		writeError(w, http.StatusBadRequest, "issueId or projectId is required")
 		return Request{}, false
@@ -306,6 +324,55 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 	if utf8.RuneCountInString(request.Message) > maxMessageRunes {
 		writeError(w, http.StatusBadRequest, "message is too long")
 		return Request{}, false
+	}
+	return request, true
+}
+
+// decodeGapRequest validates the project-scoped gap-questions mode. A caller
+// names only the project and an optional material scope: no question text is
+// accepted into the prompt.
+func decodeGapRequest(w http.ResponseWriter, request Request) (Request, bool) {
+	if request.ProjectID == "" {
+		writeError(w, http.StatusBadRequest, "projectId is required")
+		return Request{}, false
+	}
+	if request.IssueID != "" {
+		writeError(w, http.StatusBadRequest, "issueId is not supported for gap_questions")
+		return Request{}, false
+	}
+	projectID, err := util.ParseUUID(request.ProjectID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "projectId must be a UUID")
+		return Request{}, false
+	}
+	request.project = projectID
+	request.IssueID = ""
+	request.Message = ""
+	request.StageID = ""
+	if request.MaterialIDs != nil {
+		if len(request.MaterialIDs) == 0 {
+			writeError(w, http.StatusBadRequest, "materialIds must not be empty")
+			return Request{}, false
+		}
+		if len(request.MaterialIDs) > maxGapMaterialIDs {
+			writeError(w, http.StatusBadRequest, "materialIds supports at most 10 materials")
+			return Request{}, false
+		}
+		seen := map[string]bool{}
+		normalized := make([]string, 0, len(request.MaterialIDs))
+		for _, raw := range request.MaterialIDs {
+			id := strings.ToUpper(strings.TrimSpace(raw))
+			if id == "" {
+				writeError(w, http.StatusBadRequest, "materialIds must not contain empty values")
+				return Request{}, false
+			}
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			normalized = append(normalized, id)
+		}
+		request.materialIDs = normalized
 	}
 	return request, true
 }
