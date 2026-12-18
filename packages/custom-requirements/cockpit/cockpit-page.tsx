@@ -290,7 +290,10 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
       ) : (
         <section
           aria-label={COCKPIT_COPY.workbenchLabels[workbench]}
-          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 sm:p-6"
+          className={cn(
+            "flex min-h-0 flex-1 flex-col gap-3 p-4 sm:p-6",
+            workbench === "research" ? "overflow-hidden" : "overflow-y-auto",
+          )}
         >
           {requirementsState.isLoading ? (
             <StateCard role="status" text={COCKPIT_COPY.loadingRequirements} loading />
