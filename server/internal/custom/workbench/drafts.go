@@ -36,8 +36,9 @@ const draftSystemPrompt = `你是项目调研工作台的「知识草稿提取�
   - open_question（待确认问题）
 - title 简洁明确，不超过 40 字；content 必须自包含、可验证，保留素材中的条件、时限、角色、数字等关键信息。
 - source 填写该条内容出自的素材 ID（只能使用【素材】里给出的 MAT-NNN 编号）；只有一份素材时可省略，服务端会校验并强制写入真实来源。
+- 如果某条草稿与【已有知识条目】中的某个条目主题相同但口径矛盾，填写 conflictWith 为该条目的 ID（只能使用【已有知识条目】里出现的编号），并在 conflictReason 用一句话说明矛盾点；没有冲突时不要输出这两个字段。
 - 素材中明确表达为疑问、待确认或没有结论的内容，归入 open_question。
-- 【已有知识条目】只用于避免重复；已被它们覆盖的内容不要再输出。
+- 【已有知识条目】只用于避免重复；已被它们覆盖且不矛盾的内容不要再输出。
 - 最多返回 12 条；素材没有可提取的新内容时返回 {"entries":[]}。
 - 不要输出任何 HTML 注释或流程标记（例如 <!-- ... -->）。`
 
@@ -50,6 +51,7 @@ const (
 	maxDraftTitleRunes          = 120
 	maxDraftContentRunes        = 2000
 	maxDraftCompletionTokens    = 3000
+	maxDraftConflictReasonRunes = 240
 )
 
 // draftRequest names the project knowledge base and the material(s) to
@@ -67,10 +69,12 @@ type draftRequest struct {
 }
 
 type draftItem struct {
-	Category string `json:"category"`
-	Title    string `json:"title"`
-	Content  string `json:"content"`
-	Source   string `json:"source"`
+	Category       string `json:"category"`
+	Title          string `json:"title"`
+	Content        string `json:"content"`
+	Source         string `json:"source"`
+	ConflictWith   string `json:"conflictWith,omitempty"`
+	ConflictReason string `json:"conflictReason,omitempty"`
 }
 
 type draftsAvailableReply struct {
@@ -211,6 +215,28 @@ func (e Endpoint) extractDraftsForProject(rctx context.Context, request draftReq
 		} else {
 			drafts[i].Source = fallbackSource
 		}
+	}
+	existingByID := make(map[string]string, len(existing))
+	for _, entry := range existing {
+		id := strings.TrimSpace(entry.ID)
+		if id == "" || strings.TrimSpace(entry.Status) == knowledgebase.EntryStatusDeprecated {
+			continue
+		}
+		existingByID[strings.ToUpper(id)] = id
+	}
+	for i := range drafts {
+		canonical, ok := existingByID[strings.ToUpper(strings.TrimSpace(drafts[i].ConflictWith))]
+		if !ok {
+			drafts[i].ConflictWith = ""
+			drafts[i].ConflictReason = ""
+			continue
+		}
+		drafts[i].ConflictWith = canonical
+		reason := truncateRunes(strings.TrimSpace(drafts[i].ConflictReason), maxDraftConflictReasonRunes)
+		if reason == "" {
+			reason = "与现有知识条目存在口径冲突"
+		}
+		drafts[i].ConflictReason = reason
 	}
 	return draftExtractionOutcome{available: true, entries: drafts}, nil
 }
@@ -368,10 +394,12 @@ func draftPrompt(projectTitle string, materials []knowledgebase.MaterialDoc, exi
 func parseDraftReply(raw string) ([]draftItem, bool) {
 	var parsed struct {
 		Entries []struct {
-			Category string `json:"category"`
-			Title    string `json:"title"`
-			Content  string `json:"content"`
-			Source   string `json:"source"`
+			Category       string `json:"category"`
+			Title          string `json:"title"`
+			Content        string `json:"content"`
+			Source         string `json:"source"`
+			ConflictWith   string `json:"conflictWith"`
+			ConflictReason string `json:"conflictReason"`
 		} `json:"entries"`
 	}
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
@@ -413,7 +441,14 @@ func parseDraftReply(raw string) ([]draftItem, bool) {
 			continue
 		}
 		seen[key] = true
-		drafts = append(drafts, draftItem{Category: category, Title: title, Content: content, Source: source})
+		drafts = append(drafts, draftItem{
+			Category:       category,
+			Title:          title,
+			Content:        content,
+			Source:         source,
+			ConflictWith:   truncateRunes(strings.TrimSpace(item.ConflictWith), 40),
+			ConflictReason: truncateRunes(strings.TrimSpace(item.ConflictReason), maxDraftConflictReasonRunes),
+		})
 	}
 	if len(parsed.Entries) > 0 && len(drafts) == 0 {
 		return nil, false

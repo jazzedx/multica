@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => {
     assistantReply: { available: true, reply: "客户希望支持导出（MAT-001）。" } as Record<string, unknown>,
     draftsReply: { available: true, entries: [] } as Record<string, unknown>,
     gapReply: { available: true, questions: [] } as Record<string, unknown>,
+    changesEntries: null as Record<string, unknown> | null,
     request: vi.fn(),
     getDoc: vi.fn(),
     updateDoc: vi.fn(),
@@ -333,6 +334,7 @@ function resetFixtures() {
   mocks.assistantReply = { available: true, reply: "客户希望支持导出（MAT-001）。" };
   mocks.draftsReply = { available: true, entries: [] };
   mocks.gapReply = { available: true, questions: [] };
+  mocks.changesEntries = null;
 
   mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
     if (path.endsWith("/knowledge-base")) {
@@ -344,24 +346,26 @@ function resetFixtures() {
     if (path.endsWith("/knowledge-base/changes")) {
       return {
         project_id: "p1",
-        entries: {
-          "BR-001": {
-            change: "unchanged",
-            doc_id: "doc-br",
-            revision: 4,
-            version_number: 4,
-            previous_version: 3,
-            changed_fields: [],
+        entries:
+          mocks.changesEntries ??
+          {
+            "BR-001": {
+              change: "unchanged",
+              doc_id: "doc-br",
+              revision: 4,
+              version_number: 4,
+              previous_version: 3,
+              changed_fields: [],
+            },
+            "OQ-001": {
+              change: "added",
+              doc_id: "doc-oq",
+              revision: 1,
+              version_number: 1,
+              previous_version: 0,
+              changed_fields: [],
+            },
           },
-          "OQ-001": {
-            change: "added",
-            doc_id: "doc-oq",
-            revision: 1,
-            version_number: 1,
-            previous_version: 0,
-            changed_fields: [],
-          },
-        },
       };
     }
     if (path.endsWith("/knowledge-base/confirmation-sheets")) {
@@ -1223,12 +1227,9 @@ describe("ResearchWorkbench review fixes", () => {
     );
 
     expect(screen.getAllByText(RESEARCH_COPY.emptyDropTitle).length).toBeGreaterThan(0);
-    expect(
-      (screen.getByRole("button", { name: RESEARCH_COPY.exportSheet }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    expect(
-      (screen.getByRole("button", { name: RESEARCH_COPY.lockAndPush }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect(screen.queryByRole("button", { name: RESEARCH_COPY.exportSheet })).toBeNull();
+    expect(screen.queryByRole("button", { name: RESEARCH_COPY.lockAndPush })).toBeNull();
+    expect(document.querySelector('[role="alert"]')).toBeNull();
     expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.emptyDropCta }));
@@ -2759,5 +2760,251 @@ describe("MULT-108 research deliverable entry", () => {
     expect(entry.textContent).toContain(RESEARCH_COPY.deliverable.navTitle);
     fireEvent.click(entry);
     expect(await screen.findByRole("region", { name: RESEARCH_COPY.deliverable.title })).toBeTruthy();
+  });
+});
+
+describe("ResearchWorkbench structured review, conflict diff and inline actions (MULT-122)", () => {
+  function openAgentPanel() {
+    return screen.getByRole("region", { name: RESEARCH_COPY.agentRailTitle });
+  }
+
+  it("shows asset category, review state, source anchor and accessible quick actions; ignore deprecates", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="OQ-001"]')).toBeTruthy());
+
+    const rule = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
+    expect(rule.querySelector('[data-asset-category="RULE"]')).toBeTruthy();
+    expect(rule.getAttribute("data-review-state")).toBe("confirmed");
+    expect(rule.querySelector('[data-source-anchor="BR-001"]')?.textContent).toContain(
+      "来源: 客户访谈 · 客户现场",
+    );
+    expect(within(rule).getByRole("button", { name: `${RESEARCH_COPY.knowledgeEditEntry} BR-001` })).toBeTruthy();
+    expect(within(rule).getByRole("button", { name: RESEARCH_COPY.unlockAction })).toBeTruthy();
+
+    const oq = document.querySelector('[data-entry="OQ-001"]') as HTMLElement;
+    expect(oq.querySelector('[data-asset-category="RULE"]')).toBeTruthy();
+    expect(oq.querySelector('[data-review-status="conflict"]')?.textContent).toContain(
+      RESEARCH_COPY.conflictBadge,
+    );
+    expect(oq.querySelector("[data-conflict-diff]")).toBeTruthy();
+    expect(oq.querySelector('[data-conflict-column="existing"]')?.textContent).toContain("电子发票待确认");
+    expect(oq.querySelector('[data-conflict-column="incoming"]')?.textContent).toContain("电子发票待确认");
+    expect(oq.querySelector("[data-conflict-degraded]")?.textContent).toContain(
+      RESEARCH_COPY.conflictOldMissing,
+    );
+    expect(within(oq).getByRole("button", { name: `${RESEARCH_COPY.cardConfirmAdopt} OQ-001` })).toBeTruthy();
+    expect(within(oq).getByRole("button", { name: `${RESEARCH_COPY.cardIgnore} OQ-001` })).toBeTruthy();
+
+    fireEvent.click(within(oq).getByRole("button", { name: `${RESEARCH_COPY.cardIgnore} OQ-001` }));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    const write = mocks.knowledgeWrites[0]!;
+    expect(write.action).toBe("deprecate");
+    expect(write.entryId).toBe("OQ-001");
+    expect(String(write.message)).toContain("忽略调研资产 OQ-001");
+    expect(await screen.findByText(RESEARCH_COPY.cardIgnored("OQ-001"))).toBeTruthy();
+  });
+
+  it("arbitrates conflict cards with structured decision codes and keeps the legacy action compatible", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    const oq = await waitFor(() => {
+      const node = document.querySelector('[data-entry="OQ-001"]') as HTMLElement | null;
+      if (!node) throw new Error("conflict card missing");
+      return node;
+    });
+
+    fireEvent.click(within(oq).getByRole("button", { name: RESEARCH_COPY.conflictAdoptNew }));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    const adopt = mocks.knowledgeWrites[0]!;
+    expect(adopt.action).toBe("arbitrate");
+    expect(adopt.entryId).toBe("OQ-001");
+    expect(adopt.decisionCode).toBe("adopt_new");
+    expect(adopt.decision).toBe(RESEARCH_COPY.conflictAdoptNew);
+    expect((adopt.entry as { id: string; content: string }).id).toBe("OQ-001");
+    expect((adopt.entry as { content: string }).content).toBe("电子发票待确认");
+    expect(String(adopt.message)).toContain("裁决冲突 OQ-001");
+
+    cleanup();
+    resetFixtures();
+    renderWorkbench();
+    await waitForCatalog();
+    const keepOq = await waitFor(() => {
+      const node = document.querySelector('[data-entry="OQ-001"]') as HTMLElement | null;
+      if (!node) throw new Error("conflict card missing");
+      return node;
+    });
+    fireEvent.click(within(keepOq).getByRole("button", { name: RESEARCH_COPY.conflictKeepExisting }));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    const keep = mocks.knowledgeWrites[0]!;
+    expect(keep.action).toBe("arbitrate");
+    expect(keep.decisionCode).toBe("keep_existing");
+    expect(keep.decision).toBe(RESEARCH_COPY.conflictKeepExisting);
+    expect(keep.entry).toBeUndefined();
+  });
+
+  it("uses the previous-version snapshot for the left column and degrades honestly when absent", async () => {
+    mocks.changesEntries = {
+      "OQ-001": {
+        change: "revised",
+        doc_id: "doc-oq",
+        revision: 2,
+        version_number: 2,
+        previous_version: 1,
+        changed_fields: ["content"],
+        previous: {
+          id: "OQ-001",
+          title: "发票旧规则",
+          content: "纸质发票需盖章",
+          source: "MAT-001",
+          status: "已确认",
+        },
+      },
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    const oq = await waitFor(() => {
+      const node = document.querySelector('[data-entry="OQ-001"]') as HTMLElement | null;
+      if (!node) throw new Error("conflict card missing");
+      return node;
+    });
+    expect(oq.querySelector('[data-conflict-column="existing"]')?.textContent).toContain("纸质发票需盖章");
+    expect(oq.querySelector('[data-conflict-column="existing"]')?.textContent).toContain("发票旧规则");
+    expect(oq.querySelector('[data-conflict-column="incoming"]')?.textContent).toContain("电子发票待确认");
+    expect(oq.querySelector("[data-conflict-degraded]")).toBeNull();
+  });
+
+  it("shows amber draft conflict diff and arbitrates adopt_new against the existing entry", async () => {
+    mocks.draftsReply = {
+      available: true,
+      entries: [
+        {
+          category: "business_rule",
+          title: "退款新口径",
+          content: "14 天内可退款",
+          source: "MAT-001",
+          conflictWith: "BR-001",
+          conflictReason: "与现行 7 天口径冲突",
+        },
+        { category: "business_rule", title: "导出规则", content: "支持导出", source: "MAT-001" },
+      ],
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    const panel = openAgentPanel();
+    fireEvent.click(panel.querySelector('[data-agent-chip="extract_selected"]') as HTMLElement);
+    const draftCard = await waitFor(() => {
+      const node = panel.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
+      if (!node?.textContent?.includes(RESEARCH_COPY.draftCardTitle(2))) throw new Error("draft card missing");
+      return node;
+    });
+    const conflictDraft = draftCard.querySelector('[data-draft="BR-002"]') as HTMLElement;
+    expect(conflictDraft.querySelector('[data-draft-conflict="BR-001"]')).toBeTruthy();
+    expect(conflictDraft.querySelector('[data-conflict-column="existing"]')?.textContent).toContain("7 天内可退款");
+    expect(conflictDraft.querySelector('[data-conflict-column="incoming"]')?.textContent).toContain("14 天内可退款");
+    expect(conflictDraft.textContent).toContain(RESEARCH_COPY.assistantDraftConflictReasonLabel);
+
+    fireEvent.click(within(conflictDraft).getByRole("button", { name: RESEARCH_COPY.conflictAdoptNew }));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    const write = mocks.knowledgeWrites[0]!;
+    expect(write.categoryKey).toBe("business_rule");
+    expect(write.action).toBe("arbitrate");
+    expect(write.entryId).toBe("BR-001");
+    expect(write.decisionCode).toBe("adopt_new");
+    expect(write.decision).toBe(RESEARCH_COPY.conflictAdoptNew);
+    expect((write.entry as { title: string; content: string; source: string }).title).toBe("退款新口径");
+    expect((write.entry as { content: string }).content).toBe("14 天内可退款");
+    expect((write.entry as { source: string }).source).toBe("MAT-001");
+    expect(draftCard.querySelector('[data-draft="BR-002"]')).toBeNull();
+    expect(await within(panel).findByText(RESEARCH_COPY.assistantDraftConflictResolved("采用新规则", "BR-001"))).toBeTruthy();
+  });
+
+  it("batch confirms non-conflicting drafts across categories in one click", async () => {
+    mocks.draftsReply = {
+      available: true,
+      entries: [
+        { category: "business_rule", title: "导出规则", content: "支持导出", source: "MAT-001" },
+        { category: "open_question", title: "导出格式", content: "格式待确认", source: "MAT-001" },
+      ],
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    const panel = openAgentPanel();
+    fireEvent.click(panel.querySelector('[data-agent-chip="extract_selected"]') as HTMLElement);
+    const draftCard = await waitFor(() => {
+      const node = panel.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
+      if (!node?.textContent?.includes(RESEARCH_COPY.draftCardTitle(2))) throw new Error("draft card missing");
+      return node;
+    });
+    expect(mocks.knowledgeWrites).toHaveLength(0);
+
+    fireEvent.click(within(draftCard).getByRole("button", { name: RESEARCH_COPY.assistantDraftBatchAdopt }));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(2));
+    expect(mocks.knowledgeWrites[0]!.categoryKey).toBe("business_rule");
+    expect((mocks.knowledgeWrites[0]!.entries as { id: string }[])[0]!.id).toBe("BR-002");
+    expect(mocks.knowledgeWrites[1]!.categoryKey).toBe("open_question");
+    expect((mocks.knowledgeWrites[1]!.entries as { id: string }[])[0]!.id).toBe("OQ-002");
+    expect(await within(panel).findByText(RESEARCH_COPY.assistantDraftBatchAdopted(2))).toBeTruthy();
+    expect(draftCard.querySelector("[data-draft]")).toBeNull();
+  });
+
+  it("edits, ignores and batch writes gap questions", async () => {
+    mocks.gapReply = {
+      available: true,
+      questions: [
+        {
+          title: "退款超期如何处理？",
+          content: "补充超期处理",
+          gapType: "missing_rule",
+          reason: "素材未说明超期",
+          sources: ["MAT-001"],
+          priority: "high",
+          existingOqId: null,
+          updateable: false,
+        },
+        {
+          title: "发票规则",
+          content: "补充专票规则",
+          gapType: "missing_boundary",
+          reason: "现有 OQ 未说明专票",
+          sources: ["MAT-001"],
+          priority: "low",
+          existingOqId: "OQ-001",
+          updateable: true,
+        },
+      ],
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    const panel = openAgentPanel();
+    fireEvent.click(panel.querySelector('[data-agent-chip="gap_scan"]') as HTMLElement);
+    const gapCard = await waitFor(() => {
+      const node = panel.querySelector('[data-agent-card="gaps"]') as HTMLElement | null;
+      if (!node?.textContent?.includes(RESEARCH_COPY.gapCardTitle(2))) throw new Error("gap card missing");
+      return node;
+    });
+
+    const first = gapCard.querySelector('[data-gap-question="new:退款超期如何处理？"]') as HTMLElement;
+    fireEvent.click(within(first).getByRole("button", { name: RESEARCH_COPY.assistantGapEdit }));
+    fireEvent.change(within(first).getByLabelText(RESEARCH_COPY.assistantGapEditTitleLabel), {
+      target: { value: "退款超期如何处理（修订）？" },
+    });
+    fireEvent.click(within(first).getByRole("button", { name: RESEARCH_COPY.assistantGapSaveEdit }));
+    expect(first.textContent).toContain("退款超期如何处理（修订）？");
+
+    const second = gapCard.querySelector('[data-gap-question="OQ-001:发票规则"]') as HTMLElement;
+    fireEvent.click(within(second).getByRole("button", { name: RESEARCH_COPY.assistantGapIgnore }));
+    expect(gapCard.querySelector('[data-gap-question="OQ-001:发票规则"]')).toBeNull();
+
+    fireEvent.click(within(gapCard).getByRole("button", { name: RESEARCH_COPY.assistantGapBatchWrite }));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    const write = mocks.knowledgeWrites[0]!;
+    expect(write.categoryKey).toBe("open_question");
+    expect(write.action).toBe("upsert");
+    expect((write.entry as { title: string }).title).toBe("退款超期如何处理（修订）？");
+    expect(await within(panel).findByText(RESEARCH_COPY.assistantGapBatchWritten(1))).toBeTruthy();
+    expect(gapCard.querySelector("[data-gap-question]")).toBeNull();
   });
 });

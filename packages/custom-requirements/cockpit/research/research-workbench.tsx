@@ -13,8 +13,11 @@ import { projectDetailOptions } from "@multica/core/projects/queries";
 import type { IssuePriority, Project } from "@multica/core/types";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
+  Ban,
   Check,
+  CheckCheck,
   ChevronDown,
   ChevronRight,
   FileAudio,
@@ -81,6 +84,8 @@ import {
   appendMaterialAttachment,
   applyMaterialSelection,
   assistantTraceComment,
+  buildDraftConflictDiff,
+  buildEntryConflictDiff,
   buildNewGapOpenQuestion,
   buildSuggestedQuestionOpenQuestion,
   buildUpdatedGapOpenQuestion,
@@ -88,6 +93,8 @@ import {
   chunkMaterialIds,
   constraintMetaForEntry,
   domainEntries,
+  entryReviewState,
+  entrySourceAnchor,
   evidenceForEntry,
   filterResearchMaterials,
   flowStepsForEntry,
@@ -124,6 +131,8 @@ import {
   type DraftKnowledgeEntry,
   type DraftMaterialInput,
   type EntryChangeInfo,
+  type EntryConflictDiff,
+  type EntryReviewState,
   type GapQuestion,
   type KnowledgeBaseCategory,
   type KnowledgeBaseEntry,
@@ -147,6 +156,37 @@ type CanvasView = "cards" | "graph";
 type ChangeFilter = ResearchChangeFilter;
 type MaterialFilter = "all" | "pending";
 type DeliverMode = "text" | "file";
+type ArbitrateDecisionCode = "adopt_new" | "keep_existing" | "merge_branch";
+interface ArbitrateInput {
+  decision?: string;
+  decisionCode?: ArbitrateDecisionCode;
+  entry?: KnowledgeEntryDraft;
+}
+
+function entryToDraft(entry: KnowledgeBaseEntry): KnowledgeEntryDraft {
+  return {
+    id: entry.id,
+    title: entry.title,
+    content: entry.content,
+    condition: entry.condition,
+    action: entry.action,
+    exception: entry.exception,
+    flowSteps: entry.flowSteps,
+    flowException: entry.flowException,
+    constraintCategory: entry.constraintCategory,
+    constraintImpact: entry.constraintImpact,
+    source: entry.source,
+    relatedRequirements: [...entry.relatedRequirements],
+    status: entry.status || "待确认",
+  };
+}
+
+function reviewStateLabel(state: EntryReviewState): string | null {
+  if (state === "conflict") return RESEARCH_COPY.conflictBadge;
+  if (state === "added") return RESEARCH_COPY.reviewAdded;
+  if (state === "revised") return RESEARCH_COPY.reviewRevised;
+  return null;
+}
 
 interface EvidenceTarget {
   materialId?: string;
@@ -483,6 +523,7 @@ export function ResearchWorkbench({
     category: KnowledgeBaseCategory,
     draft: KnowledgeEntryDraft,
     message: string,
+    confirmOverwrite = false,
   ) => {
     const target = await locateEntryDoc(category, draft.id);
     await writeKnowledgeEntry({
@@ -492,6 +533,7 @@ export function ResearchWorkbench({
       baseRevision: target.revision,
       action: "upsert",
       entry: draft,
+      ...(confirmOverwrite ? { confirmOverwrite: true } : {}),
       message,
     });
     knowledgeBase.refresh();
@@ -502,7 +544,11 @@ export function ResearchWorkbench({
     entryId: string,
     action: KnowledgeEntryAction,
     message: string,
-    decision?: string,
+    extra: {
+      decision?: string;
+      decisionCode?: ArbitrateDecisionCode;
+      entry?: KnowledgeEntryDraft;
+    } = {},
   ) => {
     const target = await locateEntryDoc(category, entryId);
     await writeKnowledgeEntry({
@@ -512,7 +558,9 @@ export function ResearchWorkbench({
       baseRevision: target.revision,
       action,
       entryId,
-      decision,
+      ...(extra.decision !== undefined ? { decision: extra.decision } : {}),
+      ...(extra.decisionCode !== undefined ? { decisionCode: extra.decisionCode } : {}),
+      ...(extra.entry !== undefined ? { entry: extra.entry } : {}),
       message,
     });
     knowledgeBase.refresh();
@@ -608,7 +656,12 @@ export function ResearchWorkbench({
     setBusy(true);
     setNotice(null);
     try {
-      await writeEntry(editing.category, draft, `${editing.entry ? "编辑" : "新增"}调研资产 ${draft.id}`);
+      await writeEntry(
+        editing.category,
+        draft,
+        `${editing.entry ? "编辑" : "新增"}调研资产 ${draft.id}`,
+        editing.entry ? isLockedEntry(editing.entry) : false,
+      );
       setNotice(RESEARCH_COPY.entrySaved(draft.id));
       setSelectedEntryId(draft.id);
       setEditing(null);
@@ -638,8 +691,16 @@ export function ResearchWorkbench({
     }
   };
 
-  const arbitrate = async (row: CanvasEntry, decision: string) => {
+  const arbitrate = async (row: CanvasEntry, input: string | ArbitrateInput) => {
     if (busy) return;
+    const spec: ArbitrateInput = typeof input === "string" ? { decision: input } : input;
+    const decision =
+      spec.decision ??
+      (spec.decisionCode === "adopt_new"
+        ? RESEARCH_COPY.conflictAdoptNew
+        : spec.decisionCode === "keep_existing"
+          ? RESEARCH_COPY.conflictKeepExisting
+          : RESEARCH_COPY.conflictMerge);
     setBusy(true);
     try {
       await writeEntryAction(
@@ -647,9 +708,31 @@ export function ResearchWorkbench({
         row.entry.id,
         "arbitrate",
         `裁决冲突 ${row.entry.id}：${decision}`,
-        decision,
+        {
+          decision,
+          decisionCode: spec.decisionCode,
+          entry: spec.entry,
+        },
       );
       setNotice(`${RESEARCH_COPY.conflictResolved}${decision}`);
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const ignoreEntry = async (row: CanvasEntry) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await writeEntryAction(
+        row.category,
+        row.entry.id,
+        "deprecate",
+        `忽略调研资产 ${row.entry.id}`,
+      );
+      setNotice(RESEARCH_COPY.cardIgnored(row.entry.id));
     } catch (error) {
       setNotice(errorText(error));
     } finally {
@@ -873,25 +956,29 @@ export function ResearchWorkbench({
         <Switch checked={diffEnabled} onCheckedChange={setDiffEnabled} size="sm" aria-label={RESEARCH_COPY.diffToggle} />
         {RESEARCH_COPY.diffToggle}
       </label>
-      <Button
-        type="button"
-        size="xs"
-        variant="outline"
-        onClick={() => void exportSheet()}
-        disabled={busy || !catalog || !hasAnyEntries}
-        title={hasAnyEntries ? RESEARCH_COPY.exportSheetHint : RESEARCH_COPY.knowledgeEmpty}
-      >
-        {RESEARCH_COPY.exportSheet}
-      </Button>
-      <Button
-        type="button"
-        size="xs"
-        onClick={() => void lockAndPush()}
-        disabled={busy || !catalog || stats.locked === 0}
-        title={stats.locked === 0 ? RESEARCH_COPY.lockAndPushEmpty : RESEARCH_COPY.lockAndPushHint}
-      >
-        {RESEARCH_COPY.lockAndPush}
-      </Button>
+      {hasAnyEntries ? (
+        <>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => void exportSheet()}
+            disabled={busy || !catalog}
+            title={RESEARCH_COPY.exportSheetHint}
+          >
+            {RESEARCH_COPY.exportSheet}
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            onClick={() => void lockAndPush()}
+            disabled={busy || !catalog || stats.locked === 0}
+            title={stats.locked === 0 ? RESEARCH_COPY.lockAndPushEmpty : RESEARCH_COPY.lockAndPushHint}
+          >
+            {RESEARCH_COPY.lockAndPush}
+          </Button>
+        </>
+      ) : null}
     </>
   );
 
@@ -1006,7 +1093,8 @@ export function ResearchWorkbench({
               selectedEntryId={selectedEntryId}
               onSelectEntry={selectEntry}
               onToggleLock={(row) => void toggleLock(row)}
-              onArbitrate={(row, decision) => void arbitrate(row, decision)}
+              onArbitrate={(row, input) => void arbitrate(row, input)}
+              onIgnore={(row) => void ignoreEntry(row)}
               onStartCreate={(domain) => {
                 const category = catalog?.knowledge.find((item) => domain.categoryKeys.includes(item.key));
                 if (category) {
@@ -1031,7 +1119,6 @@ export function ResearchWorkbench({
               onGenerateDrafts={(material) => void generateDrafts(material)}
               query={navQuery}
               onClearQuery={() => setNavQuery("")}
-              hasAnyEntries={hasAnyEntries}
               onFocusDrop={openDeliver}
               topActions={topActions}
             />
@@ -1461,6 +1548,7 @@ function StructuredCanvas({
   onSelectEntry,
   onToggleLock,
   onArbitrate,
+  onIgnore,
   onStartCreate,
   onStartCreateOpenQuestion,
   onStartEdit,
@@ -1473,7 +1561,6 @@ function StructuredCanvas({
   onGenerateDrafts,
   query,
   onClearQuery,
-  hasAnyEntries,
   onFocusDrop,
   topActions,
 }: {
@@ -1495,7 +1582,8 @@ function StructuredCanvas({
   selectedEntryId: string | null;
   onSelectEntry: (row: CanvasEntry) => void;
   onToggleLock: (row: CanvasEntry) => void;
-  onArbitrate: (row: CanvasEntry, decision: string) => void;
+  onArbitrate: (row: CanvasEntry, input: string | ArbitrateInput) => void;
+  onIgnore: (row: CanvasEntry) => void;
   onStartCreate: (domain: ResearchDomain) => void;
   onStartCreateOpenQuestion: () => void;
   onStartEdit: (row: CanvasEntry) => void;
@@ -1508,7 +1596,6 @@ function StructuredCanvas({
   onGenerateDrafts: (material: DraftMaterialInput) => void;
   query: string;
   onClearQuery: () => void;
-  hasAnyEntries: boolean;
   onFocusDrop: (mode?: DeliverMode) => void;
   topActions: React.ReactNode;
 }) {
@@ -1643,7 +1730,7 @@ function StructuredCanvas({
             </div>
           ) : focusMaterial ? (
             <p>{RESEARCH_COPY.materialLinkedKnowledgeEmpty}</p>
-          ) : !hasAnyEntries ? (
+          ) : catalog.materials.length === 0 ? (
             <div data-coldstart className="grid w-full max-w-2xl gap-4 rounded-xl border border-dashed border-surface-border bg-background p-5 text-left">
               <div className="grid justify-items-center gap-2 text-center">
                 <p className="font-medium text-foreground">{RESEARCH_COPY.emptyDropTitle}</p>
@@ -1697,6 +1784,24 @@ function StructuredCanvas({
                     {RESEARCH_COPY.coldStartPreviewConfirm}
                   </li>
                 </ol>
+                <div data-coldstart-sample aria-hidden="true" className="grid gap-1.5 rounded-md border border-surface-border bg-surface p-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="outline" className="font-mono">RULE</Badge>
+                    <Badge variant="outline" className="border-warning/50 bg-warning/10 text-foreground">
+                      {RESEARCH_COPY.coldStartSampleStatus}
+                    </Badge>
+                  </div>
+                  <p className="text-caption font-medium text-foreground">
+                    {RESEARCH_COPY.coldStartSampleTitle}
+                  </p>
+                  <p className="text-caption text-muted-foreground">
+                    {RESEARCH_COPY.coldStartSampleBody}
+                  </p>
+                  <p className="flex items-center gap-1 text-caption text-muted-foreground">
+                    <FileText className="size-3 shrink-0" aria-hidden="true" />
+                    {RESEARCH_COPY.coldStartSampleSource}
+                  </p>
+                </div>
               </div>
               <div className="flex justify-center">
                 <Button type="button" size="sm" onClick={() => onFocusDrop()}>
@@ -1773,7 +1878,8 @@ function StructuredCanvas({
                           selected={selectedEntryId === row.entry.id}
                           onSelect={() => onSelectEntry(row)}
                           onToggleLock={() => onToggleLock(row)}
-                          onArbitrate={(decision) => onArbitrate(row, decision)}
+                          onArbitrate={(input) => onArbitrate(row, input)}
+                          onIgnore={() => onIgnore(row)}
                           onEdit={() => onStartEdit(row)}
                           onOpenEvidence={() => onOpenEvidence(row)}
                           onGoDocsAnalysis={onGoDocsAnalysis}
@@ -1843,6 +1949,41 @@ function GraphView({
   );
 }
 
+function ConflictDiffColumns({ diff }: { diff: EntryConflictDiff }) {
+  const columns: { key: "existing" | "incoming"; title: string; side: EntryConflictDiff["existing"] }[] = [
+    { key: "existing", title: RESEARCH_COPY.conflictExistingTitle, side: diff.existing },
+    { key: "incoming", title: RESEARCH_COPY.conflictIncomingTitle, side: diff.incoming },
+  ];
+  return (
+    <div data-conflict-diff className="grid gap-2 sm:grid-cols-2">
+      {columns.map((column) => (
+        <section
+          key={column.key}
+          data-conflict-column={column.key}
+          aria-label={column.title}
+          className="grid content-start gap-1 rounded-md border border-warning/40 bg-background/70 p-2"
+        >
+          <h5 className="text-caption font-semibold text-foreground">{column.title}</h5>
+          <p className="break-words text-caption font-medium text-foreground">{column.side.title || "—"}</p>
+          <p className="whitespace-pre-wrap break-words text-caption text-foreground">
+            {column.side.content || "—"}
+          </p>
+          {column.side.condition || column.side.action || column.side.exception ? (
+            <dl className="grid gap-0.5 text-caption text-muted-foreground">
+              {column.side.condition ? <div><dt className="inline font-medium">{RESEARCH_COPY.conflictFieldCondition}</dt><dd className="inline">{column.side.condition}</dd></div> : null}
+              {column.side.action ? <div><dt className="inline font-medium">{RESEARCH_COPY.conflictFieldAction}</dt><dd className="inline">{column.side.action}</dd></div> : null}
+              {column.side.exception ? <div><dt className="inline font-medium">{RESEARCH_COPY.conflictFieldException}</dt><dd className="inline">{column.side.exception}</dd></div> : null}
+            </dl>
+          ) : null}
+          {column.side.source ? (
+            <p className="break-words text-caption text-muted-foreground">{`来源：${column.side.source}`}</p>
+          ) : null}
+        </section>
+      ))}
+    </div>
+  );
+}
+
 function KnowledgeCard({
   row,
   catalog,
@@ -1852,6 +1993,7 @@ function KnowledgeCard({
   onSelect,
   onToggleLock,
   onArbitrate,
+  onIgnore,
   onEdit,
   onOpenEvidence,
   onGoDocsAnalysis,
@@ -1864,7 +2006,8 @@ function KnowledgeCard({
   selected: boolean;
   onSelect: () => void;
   onToggleLock: () => void;
-  onArbitrate: (decision: string) => void;
+  onArbitrate: (input: string | ArbitrateInput) => void;
+  onIgnore: () => void;
   onEdit: () => void;
   onOpenEvidence: () => void;
   onGoDocsAnalysis: () => void;
@@ -1872,10 +2015,16 @@ function KnowledgeCard({
 }) {
   const { entry, domain } = row;
   const kind = researchEntryChangeKind(entry, change);
+  const review = entryReviewState(entry, change);
   const locked = isLockedEntry(entry);
+  const deprecated = entry.status === "已废弃";
   const conflict = kind === "conflict";
   const dim = diffEnabled && (kind === "locked" || kind === "stable");
   const evidenceCount = evidenceForEntry(catalog, entry).length;
+  const anchor = entrySourceAnchor(catalog, entry);
+  const conflictDiff = conflict ? buildEntryConflictDiff(entry, change) : null;
+  const categoryCode = domain.code === "OQ" ? "RULE" : domain.code;
+  const reviewLabel = reviewStateLabel(review);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const collapsible = shouldCollapseEntryBody(entry, domain.key);
   const showBody = !collapsible || detailsOpen;
@@ -1884,12 +2033,13 @@ function KnowledgeCard({
     <article
       data-entry={entry.id}
       data-kind={kind}
+      data-review-state={review}
       data-selected={selected}
       data-surface="card"
       className={cn(
-        "rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)] transition-colors duration-150 motion-reduce:transition-none",
-        conflict && "border-destructive/50 border-l-2 border-l-destructive bg-destructive/5",
-        selected && "border-primary/60 border-l-2 border-l-primary bg-primary/5",
+        "rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)] transition-colors duration-150 motion-reduce:transition-none focus-within:border-primary/50",
+        conflict && "border-warning/60 border-l-2 border-l-warning bg-warning/10",
+        selected && "border-primary/70 border-l-2 border-l-primary bg-primary/5 ring-1 ring-primary/25",
         dim && "opacity-60",
       )}
     >
@@ -1904,15 +2054,33 @@ function KnowledgeCard({
           <span className="min-w-0 truncate text-label font-semibold">{entry.title}</span>
         </button>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          {diffEnabled && ["added", "revised"].includes(kind) ? (
-            <Badge variant="secondary">{kind === "added" ? RESEARCH_COPY.filterAdded : RESEARCH_COPY.filterRevised}</Badge>
+          <Badge variant="outline" data-asset-category={categoryCode} className="font-mono">
+            {categoryCode}
+          </Badge>
+          {reviewLabel ? (
+            <Badge
+              variant={conflict ? "outline" : "secondary"}
+              data-review-status={review}
+              className={cn(conflict && "border-warning/60 bg-warning/15 text-foreground")}
+            >
+              {conflict ? <AlertTriangle className="mr-1 size-3" aria-hidden="true" /> : null}
+              {reviewLabel}
+            </Badge>
           ) : null}
-          {conflict ? <Badge variant="destructive">{RESEARCH_COPY.conflictBadge}</Badge> : null}
           <EntryStatusBadge entry={entry} />
-          <Button type="button" size="xs" variant="outline" aria-label={locked ? RESEARCH_COPY.unlockAction : RESEARCH_COPY.lockAction} title={RESEARCH_COPY.lockHint} onClick={onToggleLock}>
-            {locked ? <Check aria-hidden="true" /> : <Lock aria-hidden="true" />}
-            {locked ? RESEARCH_COPY.unlockAction : RESEARCH_COPY.lockAction}
-          </Button>
+          {locked ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              aria-label={RESEARCH_COPY.unlockAction}
+              title={RESEARCH_COPY.lockHint}
+              onClick={onToggleLock}
+            >
+              <Lock aria-hidden="true" />
+              {RESEARCH_COPY.unlockAction}
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -1971,24 +2139,91 @@ function KnowledgeCard({
         </button>
       </div>
 
-      {conflict ? (
-        <div role="alert" className="mt-2 rounded-lg border border-destructive/30 bg-destructive/10 p-2">
-          <p className="flex items-center gap-1.5 text-caption font-medium text-destructive">
-            <AlertCircle className="size-3.5" aria-hidden="true" />
+      {conflict && conflictDiff ? (
+        <div role="alert" data-conflict-block className="mt-2 grid gap-2 rounded-lg border border-warning/50 bg-warning/10 p-2">
+          <p className="flex items-center gap-1.5 text-caption font-medium text-foreground">
+            <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
             {RESEARCH_COPY.conflictArbitrationTitle}
           </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <Button type="button" size="xs" variant="outline" onClick={() => onArbitrate(RESEARCH_COPY.conflictKeep)}>{RESEARCH_COPY.conflictKeep}</Button>
-            <Button type="button" size="xs" variant="outline" onClick={() => onArbitrate(RESEARCH_COPY.conflictOverwrite)}>{RESEARCH_COPY.conflictOverwrite}</Button>
-            <Button type="button" size="xs" variant="outline" onClick={() => onArbitrate(RESEARCH_COPY.conflictMerge)}>{RESEARCH_COPY.conflictMerge}</Button>
+          {conflictDiff.degraded ? (
+            <p data-conflict-degraded className="text-caption text-muted-foreground">
+              {RESEARCH_COPY.conflictOldMissing}
+            </p>
+          ) : null}
+          <ConflictDiffColumns diff={conflictDiff} />
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              type="button"
+              size="xs"
+              data-arbitrate="adopt_new"
+              onClick={() =>
+                onArbitrate({
+                  decision: RESEARCH_COPY.conflictAdoptNew,
+                  decisionCode: "adopt_new",
+                  entry: entryToDraft(entry),
+                })
+              }
+            >
+              <Check aria-hidden="true" />
+              {RESEARCH_COPY.conflictAdoptNew}
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-arbitrate="keep_existing"
+              onClick={() =>
+                onArbitrate({
+                  decision: RESEARCH_COPY.conflictKeepExisting,
+                  decisionCode: "keep_existing",
+                })
+              }
+            >
+              {RESEARCH_COPY.conflictKeepExisting}
+            </Button>
+            <Button type="button" size="xs" variant="outline" onClick={() => onArbitrate(RESEARCH_COPY.conflictMerge)}>
+              {RESEARCH_COPY.conflictMerge}
+            </Button>
           </div>
         </div>
       ) : null}
 
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Button type="button" size="xs" variant="outline" aria-label={`${RESEARCH_COPY.knowledgeEditEntry} ${entry.id}`} onClick={onEdit}>
+      <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5 border-t pt-2">
+        {!locked && !deprecated ? (
+          <Button
+            type="button"
+            size="xs"
+            data-quick-action="confirm"
+            aria-label={`${RESEARCH_COPY.cardConfirmAdopt} ${entry.id}`}
+            onClick={onToggleLock}
+          >
+            <Check aria-hidden="true" />
+            {RESEARCH_COPY.cardConfirmAdopt}
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          data-quick-action="edit"
+          aria-label={`${RESEARCH_COPY.knowledgeEditEntry} ${entry.id}`}
+          onClick={onEdit}
+        >
           {RESEARCH_COPY.knowledgeEditEntry}
         </Button>
+        {!locked && !deprecated ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-quick-action="ignore"
+            aria-label={`${RESEARCH_COPY.cardIgnore} ${entry.id}`}
+            onClick={onIgnore}
+          >
+            <Ban aria-hidden="true" />
+            {RESEARCH_COPY.cardIgnore}
+          </Button>
+        ) : null}
         <Button type="button" size="xs" variant="outline" aria-label={`${RESEARCH_COPY.cardCreateCandidate} ${entry.id}`} onClick={onCreateCandidate}>
           {RESEARCH_COPY.cardCreateCandidate}
         </Button>
@@ -1998,6 +2233,24 @@ function KnowledgeCard({
             {RESEARCH_COPY.knowledgeAnalyzeEntry}
           </Button>
         ) : null}
+      </div>
+
+      <div className="mt-2 border-t pt-2">
+        <button
+          type="button"
+          data-source-anchor={entry.id}
+          data-source-material={anchor.materialId ?? undefined}
+          aria-label={`${RESEARCH_COPY.cardSourceAnchorLabel} ${entry.id}`}
+          title={anchor.label}
+          onClick={onOpenEvidence}
+          className={cn(
+            "flex min-w-0 items-center gap-1.5 rounded-md text-left text-caption text-muted-foreground hover:text-foreground",
+            focusRing(),
+          )}
+        >
+          <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="min-w-0 break-words">{anchor.label}</span>
+        </button>
       </div>
     </article>
   );
@@ -2545,11 +2798,19 @@ function AssistantPanel({
   const [editTitle, setEditTitle] = useState("");
   const [editContent, setEditContent] = useState("");
   const [adoptingDraftId, setAdoptingDraftId] = useState<string | null>(null);
+  const [batchAdopting, setBatchAdopting] = useState(false);
   const [draftErrors, setDraftErrors] = useState<Record<string, string>>({});
+  const [draftConflictBusy, setDraftConflictBusy] = useState<string | null>(null);
+  const [draftConflictErrors, setDraftConflictErrors] = useState<Record<string, string>>({});
   const [gapNotice, setGapNotice] = useState<string | null>(null);
   const [gapErrors, setGapErrors] = useState<Record<string, string>>({});
   const [gapWritingKey, setGapWritingKey] = useState<string | null>(null);
   const [gapAnswers, setGapAnswers] = useState<Record<string, string>>({});
+  const [gapBatchWriting, setGapBatchWriting] = useState(false);
+  const [editingGapKey, setEditingGapKey] = useState<string | null>(null);
+  const [gapEditTitle, setGapEditTitle] = useState("");
+  const [gapEditContent, setGapEditContent] = useState("");
+  const [gapEdits, setGapEdits] = useState<Record<string, { title: string; content: string }>>({});
   const [suggestedOqIds, setSuggestedOqIds] = useState<Record<string, string>>({});
   const [suggestedErrors, setSuggestedErrors] = useState<Record<string, string>>({});
   const [suggestedWritingKey, setSuggestedWritingKey] = useState<string | null>(null);
@@ -3012,18 +3273,30 @@ function AssistantPanel({
     setEditingDraftId(null);
   };
 
+  const removePendingDrafts = (ids: readonly string[]) => {
+    const remove = new Set(ids);
+    pendingDraftsRef.current = pendingDraftsRef.current.filter((item) => !remove.has(item.id));
+    setPendingDrafts(pendingDraftsRef.current);
+    if (editingDraftId && remove.has(editingDraftId)) setEditingDraftId(null);
+  };
+
   const deleteDraft = (draftId: string) => {
-    setPendingDrafts((current) => current.filter((item) => item.id !== draftId));
+    removePendingDrafts([draftId]);
     setDraftErrors((current) => {
       const next = { ...current };
       delete next[draftId];
       return next;
     });
-    if (editingDraftId === draftId) setEditingDraftId(null);
+    setDraftConflictErrors((current) => {
+      const next = { ...current };
+      delete next[draftId];
+      return next;
+    });
+    setDraftNotice(RESEARCH_COPY.assistantDraftIgnoreNotice(draftId));
   };
 
   const adoptDraft = async (draft: DraftKnowledgeEntry) => {
-    if (adoptingDraftId) return;
+    if (adoptingDraftId || batchAdopting || draftConflictBusy) return;
     const category = catalog.knowledge.find((item) => item.key === draft.categoryKey);
     if (!category) {
       setDraftErrors((current) => ({
@@ -3065,8 +3338,12 @@ function AssistantPanel({
         },
         message: `助手整理素材 ${draft.source} 写入知识草稿`,
       });
-      setPendingDrafts((current) => current.filter((item) => item.id !== draft.id));
-      if (editingDraftId === draft.id) setEditingDraftId(null);
+      removePendingDrafts([draft.id]);
+      setDraftErrors((current) => {
+        const next = { ...current };
+        delete next[draft.id];
+        return next;
+      });
       setDraftNotice(RESEARCH_COPY.assistantDraftAdopted(draft.id));
       refreshKnowledgeBase();
     } catch (failure) {
@@ -3081,36 +3358,253 @@ function AssistantPanel({
     }
   };
 
-  const writeGapQuestion = async (turnId: string, question: GapQuestion) => {
-    if (gapWritingKey) return;
+  const adoptDraftsBatch = async (draftIds: readonly string[]) => {
+    if (adoptingDraftId || batchAdopting || draftConflictBusy) return;
+    const items = pendingDraftsRef.current.filter((draft) => draftIds.includes(draft.id));
+    const eligible = items.filter((draft) => !draft.conflictWith);
+    if (eligible.length === 0) {
+      setDraftNotice(RESEARCH_COPY.assistantDraftConflictFriendly);
+      return;
+    }
+    setBatchAdopting(true);
+    setDraftNotice(null);
+    try {
+      let fresh = catalog;
+      try {
+        fresh = await fetchProjectKnowledgeBase(projectId);
+      } catch {
+        fresh = catalog;
+      }
+      const groups = new Map<string, DraftKnowledgeEntry[]>();
+      for (const draft of eligible) {
+        const list = groups.get(draft.categoryKey);
+        if (list) list.push(draft);
+        else groups.set(draft.categoryKey, [draft]);
+      }
+      const writtenIds: string[] = [];
+      const nextErrors: Record<string, string> = {};
+      for (const [categoryKey, group] of groups) {
+        const category = fresh.knowledge.find((item) => item.key === categoryKey);
+        const docSummary = category?.documents[0];
+        if (!category || !docSummary) {
+          for (const draft of group) {
+            nextErrors[draft.id] = category
+              ? RESEARCH_COPY.assistantDraftDocMissing
+              : RESEARCH_COPY.assistantDraftCategoryMissing;
+          }
+          continue;
+        }
+        try {
+          const doc = await api.getDoc(docSummary.id);
+          await writeKnowledgeEntry({
+            projectId,
+            categoryKey,
+            docId: doc.id,
+            baseRevision: doc.revision,
+            action: "upsert",
+            entries: group.map((draft) => ({
+              id: draft.id,
+              title: draft.title,
+              content: draft.content,
+              source: draft.source,
+              relatedRequirements: draft.relatedRequirements,
+              status: "待确认",
+            })),
+            message: `助手批量写入 ${group.length} 条知识草稿`,
+          });
+          writtenIds.push(...group.map((draft) => draft.id));
+        } catch (failure) {
+          const conflict = isRevisionConflict(failure);
+          const message = `${conflict ? RESEARCH_COPY.assistantDraftConflict : RESEARCH_COPY.assistantDraftWriteFailed}${errorText(failure)}`;
+          for (const draft of group) nextErrors[draft.id] = message;
+          if (conflict) refreshKnowledgeBase();
+        }
+      }
+      if (writtenIds.length > 0) {
+        removePendingDrafts(writtenIds);
+        setDraftNotice(RESEARCH_COPY.assistantDraftBatchAdopted(writtenIds.length));
+        refreshKnowledgeBase();
+      }
+      if (Object.keys(nextErrors).length > 0) {
+        setDraftErrors((current) => ({ ...current, ...nextErrors }));
+      }
+    } finally {
+      setBatchAdopting(false);
+    }
+  };
+
+  const arbitrateDraftConflict = async (
+    draft: DraftKnowledgeEntry,
+    decisionCode: "adopt_new" | "keep_existing",
+  ) => {
+    if (draftConflictBusy || adoptingDraftId || batchAdopting) return;
+    const targetId = draft.conflictWith?.trim();
+    if (!targetId) return;
+    setDraftConflictBusy(draft.id);
+    setDraftNotice(null);
+    setDraftConflictErrors((current) => {
+      const next = { ...current };
+      delete next[draft.id];
+      return next;
+    });
+    try {
+      const fresh = await fetchProjectKnowledgeBase(projectId);
+      const category = fresh.knowledge.find((item) =>
+        item.entries.some((entry) => entry.id.toUpperCase() === targetId.toUpperCase()),
+      );
+      const existing = category?.entries.find(
+        (entry) => entry.id.toUpperCase() === targetId.toUpperCase(),
+      );
+      if (!category || !existing) {
+        setDraftConflictErrors((current) => ({
+          ...current,
+          [draft.id]: RESEARCH_COPY.assistantDraftConflictTargetMissing,
+        }));
+        refreshKnowledgeBase();
+        return;
+      }
+      if (category.documents.length === 0) {
+        setDraftConflictErrors((current) => ({
+          ...current,
+          [draft.id]: RESEARCH_COPY.assistantDraftConflictDocMissing,
+        }));
+        return;
+      }
+      let doc = await api.getDoc(category.documents[0]!.id);
+      for (const summary of category.documents) {
+        const candidate = await api.getDoc(summary.id);
+        if (hasKnowledgeEntry(candidate.content, existing.id)) {
+          doc = candidate;
+          break;
+        }
+      }
+      const decision =
+        decisionCode === "adopt_new"
+          ? RESEARCH_COPY.conflictAdoptNew
+          : RESEARCH_COPY.conflictKeepExisting;
+      await writeKnowledgeEntry({
+        projectId,
+        categoryKey: category.key,
+        docId: doc.id,
+        baseRevision: doc.revision,
+        action: "arbitrate",
+        entryId: existing.id,
+        decision,
+        decisionCode,
+        ...(decisionCode === "adopt_new"
+          ? {
+              entry: {
+                id: existing.id,
+                title: draft.title,
+                content: draft.content,
+                source: draft.source,
+                relatedRequirements: [...existing.relatedRequirements],
+                status: "已确认",
+              },
+            }
+          : {}),
+        message: `裁决知识草稿冲突 ${existing.id}：${decision}`,
+      });
+      removePendingDrafts([draft.id]);
+      setDraftNotice(RESEARCH_COPY.assistantDraftConflictResolved(decision, existing.id));
+      refreshKnowledgeBase();
+    } catch (failure) {
+      const conflict = isRevisionConflict(failure);
+      const prefix = conflict
+        ? RESEARCH_COPY.assistantDraftConflict
+        : decisionCode === "adopt_new"
+          ? RESEARCH_COPY.assistantDraftConflictAdoptFailed
+          : RESEARCH_COPY.assistantDraftConflictKeepFailed;
+      setDraftConflictErrors((current) => ({
+        ...current,
+        [draft.id]: `${prefix}${errorText(failure)}`,
+      }));
+      if (conflict) refreshKnowledgeBase();
+    } finally {
+      setDraftConflictBusy(null);
+    }
+  };
+
+  const gapQuestionWithEdit = (question: GapQuestion): GapQuestion => {
+    const edit = gapEdits[gapQuestionKey(question)];
+    if (!edit) return question;
+    return {
+      ...question,
+      title: edit.title.trim() || question.title,
+      content: edit.content.trim() || question.content,
+    };
+  };
+
+  const startEditGap = (question: GapQuestion) => {
     const key = gapQuestionKey(question);
-    const answer = gapAnswers[key] ?? "";
-    let updating = Boolean(question.existingOqId && question.updateable);
-    setGapNotice(null);
+    const edit = gapEdits[key];
+    setEditingGapKey(key);
+    setGapEditTitle(edit?.title ?? question.title);
+    setGapEditContent(edit?.content ?? question.content);
+  };
+
+  const saveEditGap = (question: GapQuestion) => {
+    const key = gapQuestionKey(question);
+    const title = gapEditTitle.trim();
+    if (!title) {
+      setGapErrors((current) => ({ ...current, [key]: RESEARCH_COPY.assistantGapEditInvalid }));
+      return;
+    }
+    setGapEdits((current) => ({
+      ...current,
+      [key]: { title, content: gapEditContent.trim() },
+    }));
     setGapErrors((current) => {
       const next = { ...current };
       delete next[key];
       return next;
     });
-    setGapWritingKey(key);
+    setEditingGapKey(null);
+  };
+
+  const removeGapQuestionsFromTurn = (turnId: string, keys: ReadonlySet<string>) => {
+    setTurns((current) =>
+      current.map((turn) =>
+        turn.id === turnId && turn.role === "agent" && turn.kind === "gaps"
+          ? {
+              ...turn,
+              questions: turn.questions.filter((item) => !keys.has(gapQuestionKey(item))),
+            }
+          : turn,
+      ),
+    );
+  };
+
+  const ignoreGapQuestion = (turnId: string, question: GapQuestion) => {
+    const key = gapQuestionKey(question);
+    removeGapQuestionsFromTurn(turnId, new Set([key]));
+    setGapErrors((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    if (editingGapKey === key) setEditingGapKey(null);
+    setGapNotice(RESEARCH_COPY.assistantGapIgnoredNotice(question.title));
+  };
+
+  const persistGapQuestion = async (
+    question: GapQuestion,
+    answer: string,
+  ): Promise<
+    | { ok: true; entryId: string; action: "updated" | "created" }
+    | { ok: false; error: string }
+  > => {
+    let updating = Boolean(question.existingOqId && question.updateable);
     try {
       const fresh = await fetchProjectKnowledgeBase(projectId);
       const target = resolveGapQuestionWriteTarget(fresh, question);
-      if (!target) {
-        setGapErrors((current) => ({ ...current, [key]: RESEARCH_COPY.assistantGapCategoryMissing }));
-        return;
-      }
-      if (target.lockedExisting) {
-        setGapErrors((current) => ({ ...current, [key]: RESEARCH_COPY.assistantGapExistingLocked }));
-        return;
-      }
+      if (!target) return { ok: false, error: RESEARCH_COPY.assistantGapCategoryMissing };
+      if (target.lockedExisting) return { ok: false, error: RESEARCH_COPY.assistantGapExistingLocked };
       if (question.existingOqId && !target.existing) {
-        setGapErrors((current) => ({ ...current, [key]: RESEARCH_COPY.assistantGapExistingMissing }));
-        return;
+        return { ok: false, error: RESEARCH_COPY.assistantGapExistingMissing };
       }
       if (target.category.documents.length === 0) {
-        setGapErrors((current) => ({ ...current, [key]: RESEARCH_COPY.assistantGapDocMissing }));
-        return;
+        return { ok: false, error: RESEARCH_COPY.assistantGapDocMissing };
       }
       let doc = await api.getDoc(target.category.documents[0]!.id);
       if (target.existing) {
@@ -3122,8 +3616,6 @@ function AssistantPanel({
             break;
           }
         }
-      }
-      if (target.existing) {
         const entry = buildUpdatedGapOpenQuestion(target.existing, question, fresh, answer);
         await writeKnowledgeEntry({
           projectId,
@@ -3135,39 +3627,20 @@ function AssistantPanel({
           entry,
           message: `助手追问更新 ${entry.id}`,
         });
-        setTurns((current) =>
-          current.map((turn) =>
-            turn.id === turnId && turn.role === "agent" && turn.kind === "gaps"
-              ? { ...turn, questions: turn.questions.filter((item) => gapQuestionKey(item) !== key) }
-              : turn,
-          ),
-        );
-        setGapNotice(RESEARCH_COPY.assistantGapUpdated(entry.id));
-      } else {
-        const entry = buildNewGapOpenQuestion(fresh, question, [], answer);
-        if (!entry) {
-          setGapErrors((current) => ({ ...current, [key]: RESEARCH_COPY.assistantGapCategoryMissing }));
-          return;
-        }
-        await writeKnowledgeEntry({
-          projectId,
-          categoryKey: target.category.key,
-          docId: doc.id,
-          baseRevision: doc.revision,
-          action: "upsert",
-          entry,
-          message: `助手追问写入 ${entry.id}`,
-        });
-        setTurns((current) =>
-          current.map((turn) =>
-            turn.id === turnId && turn.role === "agent" && turn.kind === "gaps"
-              ? { ...turn, questions: turn.questions.filter((item) => gapQuestionKey(item) !== key) }
-              : turn,
-          ),
-        );
-        setGapNotice(RESEARCH_COPY.assistantGapWritten(entry.id));
+        return { ok: true, entryId: entry.id, action: "updated" };
       }
-      refreshKnowledgeBase();
+      const entry = buildNewGapOpenQuestion(fresh, question, [], answer);
+      if (!entry) return { ok: false, error: RESEARCH_COPY.assistantGapCategoryMissing };
+      await writeKnowledgeEntry({
+        projectId,
+        categoryKey: target.category.key,
+        docId: doc.id,
+        baseRevision: doc.revision,
+        action: "upsert",
+        entry,
+        message: `助手追问写入 ${entry.id}`,
+      });
+      return { ok: true, entryId: entry.id, action: "created" };
     } catch (failure) {
       const conflict = isRevisionConflict(failure);
       const prefix = conflict
@@ -3175,10 +3648,63 @@ function AssistantPanel({
         : updating
           ? RESEARCH_COPY.assistantGapUpdateFailed
           : RESEARCH_COPY.assistantGapWriteFailed;
-      setGapErrors((current) => ({ ...current, [key]: `${prefix}${errorText(failure)}` }));
       if (conflict) refreshKnowledgeBase();
+      return { ok: false, error: `${prefix}${errorText(failure)}` };
+    }
+  };
+
+  const writeGapQuestion = async (turnId: string, question: GapQuestion) => {
+    if (gapWritingKey || gapBatchWriting) return;
+    const key = gapQuestionKey(question);
+    const answer = gapAnswers[key] ?? "";
+    setGapNotice(null);
+    setGapErrors((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setGapWritingKey(key);
+    try {
+      const outcome = await persistGapQuestion(gapQuestionWithEdit(question), answer);
+      if (!outcome.ok) {
+        setGapErrors((current) => ({ ...current, [key]: outcome.error }));
+        return;
+      }
+      removeGapQuestionsFromTurn(turnId, new Set([key]));
+      setGapNotice(
+        outcome.action === "updated"
+          ? RESEARCH_COPY.assistantGapUpdated(outcome.entryId)
+          : RESEARCH_COPY.assistantGapWritten(outcome.entryId),
+      );
+      refreshKnowledgeBase();
     } finally {
       setGapWritingKey(null);
+    }
+  };
+
+  const writeGapQuestionsBatch = async (turnId: string, questions: readonly GapQuestion[]) => {
+    if (gapWritingKey || gapBatchWriting || questions.length === 0) return;
+    setGapBatchWriting(true);
+    setGapNotice(null);
+    const writtenKeys = new Set<string>();
+    const nextErrors: Record<string, string> = {};
+    try {
+      for (const question of questions) {
+        const key = gapQuestionKey(question);
+        const outcome = await persistGapQuestion(gapQuestionWithEdit(question), gapAnswers[key] ?? "");
+        if (outcome.ok) writtenKeys.add(key);
+        else nextErrors[key] = outcome.error;
+      }
+      if (writtenKeys.size > 0) {
+        removeGapQuestionsFromTurn(turnId, writtenKeys);
+        setGapNotice(RESEARCH_COPY.assistantGapBatchWritten(writtenKeys.size));
+        refreshKnowledgeBase();
+      }
+      if (Object.keys(nextErrors).length > 0) {
+        setGapErrors((current) => ({ ...current, ...nextErrors }));
+      }
+    } finally {
+      setGapBatchWriting(false);
     }
   };
 
@@ -3285,16 +3811,43 @@ function AssistantPanel({
         items: items.filter((draft) => draft.categoryKey === category.key),
       }))
       .filter((group) => group.items.length > 0);
+    const draftBusy = adoptingDraftId !== null || batchAdopting || draftConflictBusy !== null;
     return (
       <article
         key={turn.id}
         data-agent-card="drafts"
         className="grid gap-2 rounded-lg border bg-background p-2.5"
       >
-        <h4 className="flex items-center gap-1.5 text-caption font-semibold">
-          <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
-          {RESEARCH_COPY.draftCardTitle(items.length)}
-        </h4>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="flex items-center gap-1.5 text-caption font-semibold">
+            <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+            {RESEARCH_COPY.draftCardTitle(items.length)}
+          </h4>
+          {items.length > 0 ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-draft-batch-adopt
+              disabled={draftBusy}
+              onClick={() =>
+                void adoptDraftsBatch(items.map((draft) => draft.id))
+              }
+            >
+              {batchAdopting ? (
+                <LoaderCircle
+                  className="size-3.5 animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              ) : (
+                <CheckCheck aria-hidden="true" />
+              )}
+              {batchAdopting
+                ? RESEARCH_COPY.assistantDraftBatchAdopting
+                : RESEARCH_COPY.assistantDraftBatchAdopt}
+            </Button>
+          ) : null}
+        </div>
         {items.length === 0 ? (
           <p role="status" className="text-caption text-muted-foreground">
             {turn.notice || RESEARCH_COPY.draftCardEmpty}
@@ -3308,122 +3861,190 @@ function AssistantPanel({
                 <span className="tabular-nums text-muted-foreground">{groupItems.length}</span>
               </h5>
               <ul className="grid gap-2">
-                {groupItems.map((draft) => (
-                  <li key={draft.id}>
-                    <article data-draft={draft.id} className="grid gap-1.5 rounded-md border bg-card p-2.5">
-                      {editingDraftId === draft.id ? (
-                        <div className="grid gap-1.5">
-                          <label htmlFor={`research-draft-title-${draft.id}`} className="sr-only">
-                            {RESEARCH_COPY.assistantDraftEditTitleLabel}
-                          </label>
-                          <input
-                            id={`research-draft-title-${draft.id}`}
-                            aria-label={RESEARCH_COPY.assistantDraftEditTitleLabel}
-                            value={editTitle}
-                            onChange={(event) => setEditTitle(event.target.value)}
-                            className={inputClass}
-                          />
-                          <label htmlFor={`research-draft-content-${draft.id}`} className="sr-only">
-                            {RESEARCH_COPY.assistantDraftEditContentLabel}
-                          </label>
-                          <textarea
-                            id={`research-draft-content-${draft.id}`}
-                            aria-label={RESEARCH_COPY.assistantDraftEditContentLabel}
-                            value={editContent}
-                            onChange={(event) => setEditContent(event.target.value)}
-                            rows={3}
-                            className={inputClass}
-                          />
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Button
-                              type="button"
-                              size="xs"
-                              disabled={adoptingDraftId !== null}
-                              onClick={() => saveEditDraft(draft.id)}
-                            >
-                              {RESEARCH_COPY.assistantDraftSaveEdit}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="outline"
-                              disabled={adoptingDraftId !== null}
-                              onClick={() => setEditingDraftId(null)}
-                            >
-                              {RESEARCH_COPY.materialCancelEdit}
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <p className="break-words text-label font-medium">
-                            <span className="mr-1.5 font-mono text-caption text-muted-foreground">
-                              {draft.id}
-                            </span>
-                            {draft.title}
-                          </p>
-                          <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">
-                            {draft.content}
-                          </p>
-                        </>
-                      )}
-                      <p className="flex flex-wrap items-center gap-1 text-caption text-muted-foreground">
-                        <span>{`${RESEARCH_COPY.assistantDraftSourceLabel}：`}</span>
-                        <button
-                          type="button"
-                          data-draft-source={draft.source}
-                          title={RESEARCH_COPY.evidenceDrawerOpen(draft.source)}
-                          onClick={() => onOpenEvidenceMaterial(draft.source, { label: draft.source })}
-                          className={cn(
-                            "rounded-sm font-mono text-primary hover:underline",
-                            focusRing(),
-                          )}
-                        >
-                          {draft.source}
-                        </button>
-                      </p>
-                      {draftErrors[draft.id] ? <ErrorLine>{draftErrors[draft.id]}</ErrorLine> : null}
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Button
-                          type="button"
-                          size="xs"
-                          disabled={adoptingDraftId !== null}
-                          onClick={() => void adoptDraft(draft)}
-                        >
-                          {adoptingDraftId === draft.id ? (
-                            <LoaderCircle
-                              className="size-3.5 animate-spin motion-reduce:animate-none"
-                              aria-hidden="true"
+                {groupItems.map((draft) => {
+                  const conflictEntry = draft.conflictWith
+                    ? catalog.knowledge
+                        .flatMap((item) => item.entries)
+                        .find(
+                          (entry) =>
+                            entry.id.toUpperCase() === draft.conflictWith!.toUpperCase(),
+                        ) ?? null
+                    : null;
+                  const conflictDiff = draft.conflictWith
+                    ? buildDraftConflictDiff(conflictEntry, draft)
+                    : null;
+                  const conflictWriting = draftConflictBusy === draft.id;
+                  return (
+                    <li key={draft.id}>
+                      <article data-draft={draft.id} className="grid gap-1.5 rounded-md border bg-card p-2.5">
+                        {editingDraftId === draft.id ? (
+                          <div className="grid gap-1.5">
+                            <label htmlFor={`research-draft-title-${draft.id}`} className="sr-only">
+                              {RESEARCH_COPY.assistantDraftEditTitleLabel}
+                            </label>
+                            <input
+                              id={`research-draft-title-${draft.id}`}
+                              aria-label={RESEARCH_COPY.assistantDraftEditTitleLabel}
+                              value={editTitle}
+                              onChange={(event) => setEditTitle(event.target.value)}
+                              className={inputClass}
                             />
-                          ) : (
-                            <Check aria-hidden="true" />
-                          )}
-                          {adoptingDraftId === draft.id
-                            ? RESEARCH_COPY.assistantDraftAdopting
-                            : RESEARCH_COPY.assistantDraftAdopt}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          disabled={adoptingDraftId !== null}
-                          onClick={() => startEditDraft(draft)}
-                        >
-                          {RESEARCH_COPY.assistantDraftEdit}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          disabled={adoptingDraftId !== null}
-                          onClick={() => deleteDraft(draft.id)}
-                        >
-                          {RESEARCH_COPY.assistantDraftDelete}
-                        </Button>
-                      </div>
-                    </article>
-                  </li>
-                ))}
+                            <label htmlFor={`research-draft-content-${draft.id}`} className="sr-only">
+                              {RESEARCH_COPY.assistantDraftEditContentLabel}
+                            </label>
+                            <textarea
+                              id={`research-draft-content-${draft.id}`}
+                              aria-label={RESEARCH_COPY.assistantDraftEditContentLabel}
+                              value={editContent}
+                              onChange={(event) => setEditContent(event.target.value)}
+                              rows={3}
+                              className={inputClass}
+                            />
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="xs"
+                                disabled={draftBusy}
+                                onClick={() => saveEditDraft(draft.id)}
+                              >
+                                {RESEARCH_COPY.assistantDraftSaveEdit}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                disabled={draftBusy}
+                                onClick={() => setEditingDraftId(null)}
+                              >
+                                {RESEARCH_COPY.materialCancelEdit}
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <p className="break-words text-label font-medium">
+                              <span className="mr-1.5 font-mono text-caption text-muted-foreground">
+                                {draft.id}
+                              </span>
+                              {draft.title}
+                            </p>
+                            <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">
+                              {draft.content}
+                            </p>
+                          </>
+                        )}
+                        <p className="flex flex-wrap items-center gap-1 text-caption text-muted-foreground">
+                          <span>{`${RESEARCH_COPY.assistantDraftSourceLabel}：`}</span>
+                          <button
+                            type="button"
+                            data-draft-source={draft.source}
+                            title={RESEARCH_COPY.evidenceDrawerOpen(draft.source)}
+                            onClick={() => onOpenEvidenceMaterial(draft.source, { label: draft.source })}
+                            className={cn(
+                              "rounded-sm font-mono text-primary hover:underline",
+                              focusRing(),
+                            )}
+                          >
+                            {draft.source}
+                          </button>
+                        </p>
+                        {draft.conflictWith && conflictDiff ? (
+                          <div
+                            role="alert"
+                            data-draft-conflict={draft.conflictWith}
+                            className="grid gap-2 rounded-md border border-warning/50 bg-warning/10 p-2"
+                          >
+                            <p className="flex items-center gap-1.5 text-caption font-medium text-foreground">
+                              <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
+                              {RESEARCH_COPY.assistantDraftConflictTitle}
+                            </p>
+                            {draft.conflictReason ? (
+                              <p className="break-words text-caption text-foreground">
+                                {`${RESEARCH_COPY.assistantDraftConflictReasonLabel}${draft.conflictReason}`}
+                              </p>
+                            ) : null}
+                            {conflictDiff.degraded ? (
+                              <p className="text-caption text-muted-foreground">
+                                {RESEARCH_COPY.conflictOldMissing}
+                              </p>
+                            ) : null}
+                            <ConflictDiffColumns diff={conflictDiff} />
+                            {draftConflictErrors[draft.id] ? (
+                              <ErrorLine>{draftConflictErrors[draft.id]}</ErrorLine>
+                            ) : null}
+                            <div className="flex flex-wrap gap-1.5">
+                              <Button
+                                type="button"
+                                size="xs"
+                                data-draft-arbitrate="adopt_new"
+                                disabled={draftBusy}
+                                onClick={() => void arbitrateDraftConflict(draft, "adopt_new")}
+                              >
+                                {conflictWriting ? (
+                                  <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                                ) : (
+                                  <Check aria-hidden="true" />
+                                )}
+                                {RESEARCH_COPY.conflictAdoptNew}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                data-draft-arbitrate="keep_existing"
+                                disabled={draftBusy}
+                                onClick={() => void arbitrateDraftConflict(draft, "keep_existing")}
+                              >
+                                {RESEARCH_COPY.conflictKeepExisting}
+                              </Button>
+                            </div>
+                          </div>
+                        ) : null}
+                        {draftErrors[draft.id] ? <ErrorLine>{draftErrors[draft.id]}</ErrorLine> : null}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {!draft.conflictWith ? (
+                            <Button
+                              type="button"
+                              size="xs"
+                              disabled={draftBusy}
+                              onClick={() => void adoptDraft(draft)}
+                            >
+                              {adoptingDraftId === draft.id ? (
+                                <LoaderCircle
+                                  className="size-3.5 animate-spin motion-reduce:animate-none"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Check aria-hidden="true" />
+                              )}
+                              {adoptingDraftId === draft.id
+                                ? RESEARCH_COPY.assistantDraftAdopting
+                                : RESEARCH_COPY.assistantDraftAdopt}
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={draftBusy}
+                            onClick={() => startEditDraft(draft)}
+                          >
+                            {RESEARCH_COPY.assistantDraftEdit}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={draftBusy}
+                            onClick={() => deleteDraft(draft.id)}
+                          >
+                            {RESEARCH_COPY.assistantDraftDelete}
+                          </Button>
+                        </div>
+                      </article>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ))
@@ -3438,10 +4059,31 @@ function AssistantPanel({
       data-agent-card="gaps"
       className="grid gap-2 rounded-lg border bg-background p-2.5"
     >
-      <h4 className="flex items-center gap-1.5 text-caption font-semibold">
-        <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
-        {RESEARCH_COPY.gapCardTitle(turn.questions.length)}
-      </h4>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="flex items-center gap-1.5 text-caption font-semibold">
+          <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+          {RESEARCH_COPY.gapCardTitle(turn.questions.length)}
+        </h4>
+        {turn.questions.length > 0 ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-gap-batch-write
+            disabled={gapBatchWriting || gapWritingKey !== null}
+            onClick={() => void writeGapQuestionsBatch(turn.id, turn.questions)}
+          >
+            {gapBatchWriting ? (
+              <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            ) : (
+              <CheckCheck aria-hidden="true" />
+            )}
+            {gapBatchWriting
+              ? RESEARCH_COPY.assistantGapBatchWriting
+              : RESEARCH_COPY.assistantGapBatchWrite}
+          </Button>
+        ) : null}
+      </div>
       {turn.questions.length === 0 ? (
         <p role="status" className="text-caption text-muted-foreground">
           {turn.notice || RESEARCH_COPY.gapCardEmpty}
@@ -3453,6 +4095,10 @@ function AssistantPanel({
             const writing = gapWritingKey === key;
             const updating = Boolean(item.existingOqId && item.updateable);
             const answer = gapAnswers[key] ?? "";
+            const edit = gapEdits[key];
+            const displayTitle = edit?.title ?? item.title;
+            const displayContent = edit?.content ?? item.content;
+            const editing = editingGapKey === key;
             return (
               <li key={key} data-gap-question={key}>
                 <article className="grid gap-1.5 rounded-md border bg-card p-2.5">
@@ -3469,12 +4115,59 @@ function AssistantPanel({
                       </Badge>
                     ) : null}
                   </div>
-                  <p className="break-words text-label font-medium">{item.title}</p>
-                  {item.content ? (
-                    <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">
-                      {item.content}
-                    </p>
-                  ) : null}
+                  {editing ? (
+                    <div className="grid gap-1.5">
+                      <label htmlFor={`research-gap-title-${key}`} className="text-caption text-muted-foreground">
+                        {RESEARCH_COPY.assistantGapEditTitleLabel}
+                      </label>
+                      <input
+                        id={`research-gap-title-${key}`}
+                        aria-label={RESEARCH_COPY.assistantGapEditTitleLabel}
+                        value={gapEditTitle}
+                        onChange={(event) => setGapEditTitle(event.target.value)}
+                        className={inputClass}
+                      />
+                      <label htmlFor={`research-gap-content-${key}`} className="text-caption text-muted-foreground">
+                        {RESEARCH_COPY.assistantGapEditContentLabel}
+                      </label>
+                      <textarea
+                        id={`research-gap-content-${key}`}
+                        aria-label={RESEARCH_COPY.assistantGapEditContentLabel}
+                        value={gapEditContent}
+                        onChange={(event) => setGapEditContent(event.target.value)}
+                        rows={2}
+                        className={inputClass}
+                      />
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="xs"
+                          disabled={gapBatchWriting || gapWritingKey !== null}
+                          onClick={() => saveEditGap(item)}
+                        >
+                          {RESEARCH_COPY.assistantGapSaveEdit}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          disabled={gapBatchWriting || gapWritingKey !== null}
+                          onClick={() => setEditingGapKey(null)}
+                        >
+                          {RESEARCH_COPY.materialCancelEdit}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <p className="break-words text-label font-medium">{displayTitle}</p>
+                      {displayContent ? (
+                        <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">
+                          {displayContent}
+                        </p>
+                      ) : null}
+                    </>
+                  )}
                   {item.reason ? (
                     <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">
                       {`${RESEARCH_COPY.assistantGapReasonLabel}：${item.reason}`}
@@ -3511,7 +4204,7 @@ function AssistantPanel({
                     <span>{RESEARCH_COPY.gapAnswerLabel}</span>
                     <textarea
                       data-gap-answer={key}
-                      aria-label={`${RESEARCH_COPY.gapAnswerLabel} ${item.title}`}
+                      aria-label={`${RESEARCH_COPY.gapAnswerLabel} ${displayTitle}`}
                       value={answer}
                       onChange={(event) =>
                         setGapAnswers((current) => ({ ...current, [key]: event.target.value }))
@@ -3526,7 +4219,7 @@ function AssistantPanel({
                     <Button
                       type="button"
                       size="xs"
-                      disabled={gapWritingKey !== null}
+                      disabled={gapWritingKey !== null || gapBatchWriting}
                       onClick={() => void writeGapQuestion(turn.id, item)}
                     >
                       {writing ? (
@@ -3544,6 +4237,27 @@ function AssistantPanel({
                         : updating
                           ? RESEARCH_COPY.assistantGapUpdate
                           : RESEARCH_COPY.assistantGapWrite}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      data-gap-edit
+                      disabled={gapWritingKey !== null || gapBatchWriting}
+                      onClick={() => startEditGap(item)}
+                    >
+                      {RESEARCH_COPY.assistantGapEdit}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      data-gap-ignore
+                      disabled={gapWritingKey !== null || gapBatchWriting}
+                      onClick={() => ignoreGapQuestion(turn.id, item)}
+                    >
+                      <Ban aria-hidden="true" />
+                      {RESEARCH_COPY.assistantGapIgnore}
                     </Button>
                   </div>
                 </article>

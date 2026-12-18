@@ -16,16 +16,18 @@ import (
 )
 
 type knowledgeEntryWriteRequest struct {
-	ProjectID    string                              `json:"projectId"`
-	CategoryKey  string                              `json:"categoryKey"`
-	DocID        string                              `json:"docId"`
-	BaseRevision int64                               `json:"baseRevision"`
-	Action       string                              `json:"action"`
-	Entry        *knowledgebase.KnowledgeEntryInput  `json:"entry"`
-	Entries      []knowledgebase.KnowledgeEntryInput `json:"entries"`
-	EntryID      string                              `json:"entryId"`
-	Decision     string                              `json:"decision"`
-	Message      string                              `json:"message"`
+	ProjectID        string                              `json:"projectId"`
+	CategoryKey      string                              `json:"categoryKey"`
+	DocID            string                              `json:"docId"`
+	BaseRevision     int64                               `json:"baseRevision"`
+	Action           string                              `json:"action"`
+	Entry            *knowledgebase.KnowledgeEntryInput  `json:"entry"`
+	Entries          []knowledgebase.KnowledgeEntryInput `json:"entries"`
+	EntryID          string                              `json:"entryId"`
+	Decision         string                              `json:"decision"`
+	DecisionCode     string                              `json:"decisionCode"`
+	ConfirmOverwrite bool                                `json:"confirmOverwrite"`
+	Message          string                              `json:"message"`
 }
 
 func (h *Handler) knowledgeActor(r *http.Request, userID string, userUUID pgtype.UUID, workspaceID string) knowledgebase.WriteActor {
@@ -129,18 +131,20 @@ func (h *Handler) WorkbenchKnowledgeEntries(w http.ResponseWriter, r *http.Reque
 	defer tx.Rollback(ctx)
 	qtx := h.Queries.WithTx(tx)
 	result, err := knowledgebase.WriteEntries(ctx, qtx, knowledgebase.WriteInput{
-		WorkspaceID:  workspaceUUID,
-		ProjectID:    project.ID,
-		ProjectName:  project.Title,
-		CategoryKey:  request.CategoryKey,
-		DocID:        request.DocID,
-		BaseRevision: request.BaseRevision,
-		Action:       request.Action,
-		Entries:      entries,
-		EntryID:      request.EntryID,
-		Decision:     request.Decision,
-		Message:      request.Message,
-		Actor:        h.knowledgeActor(r, userID, userUUID, workspaceID),
+		WorkspaceID:      workspaceUUID,
+		ProjectID:        project.ID,
+		ProjectName:      project.Title,
+		CategoryKey:      request.CategoryKey,
+		DocID:            request.DocID,
+		BaseRevision:     request.BaseRevision,
+		Action:           request.Action,
+		Entries:          entries,
+		EntryID:          request.EntryID,
+		Decision:         request.Decision,
+		DecisionCode:     request.DecisionCode,
+		ConfirmOverwrite: request.ConfirmOverwrite,
+		Message:          request.Message,
+		Actor:            h.knowledgeActor(r, userID, userUUID, workspaceID),
 	})
 	if err != nil {
 		writeKnowledgeWriteError(w, err)

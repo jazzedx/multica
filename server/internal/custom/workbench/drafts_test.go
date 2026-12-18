@@ -266,7 +266,7 @@ func addTestMaterial(t *testing.T, store *projectFakeStore, suffix, title, text 
 		FolderID:    materialsFolder,
 		Title:       title,
 		Revision:    1,
-		Content: "- 素材类型：访谈纪要\n- 来源：客户访谈\n- 采集时间：2026-12-02\n- 关联需求：无\n- 处理状态：已处理\n\n## 可检索文本\n\n" + text + "\n",
+		Content:     "- 素材类型：访谈纪要\n- 来源：客户访谈\n- 采集时间：2026-12-02\n- 关联需求：无\n- 处理状态：已处理\n\n## 可检索文本\n\n" + text + "\n",
 	})
 }
 
@@ -412,6 +412,34 @@ func TestExtractDraftsSkipsEmptyMaterialsWhenOtherSelectedMaterialsHaveText(t *t
 	}
 	if strings.Contains(model.userPrompt, "MAT-005") || strings.Contains(model.userPrompt, "空文本素材") {
 		t.Fatalf("prompt included a material without searchable text:\n%s", model.userPrompt)
+	}
+}
+
+func TestExtractDraftsValidatesConflictMarkers(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	model := &fakeModel{
+		enabled: true,
+		raw: `{"entries":[
+			{"category":"business_rule","title":"退款新口径","content":"14 天内可退款","source":"MAT-001","conflictWith":"br-001","conflictReason":"与现行 7 天口径冲突"},
+			{"category":"business_rule","title":"越界冲突","content":"未知旧条目","source":"MAT-001","conflictWith":"BR-999","conflictReason":"不存在的条目"}
+		]}`,
+	}
+
+	var out draftsAvailableReply
+	callDrafts(t, Endpoint{Store: store, Model: model}, draftQuestion()).Want(http.StatusOK).JSON(&out)
+	if !out.Available || len(out.Entries) != 2 {
+		t.Fatalf("response = %+v, want two drafts", out)
+	}
+	if out.Entries[0].ConflictWith != "BR-001" || out.Entries[0].ConflictReason != "与现行 7 天口径冲突" {
+		t.Fatalf("valid conflict marker must be canonicalized and kept: %+v", out.Entries[0])
+	}
+	if out.Entries[1].ConflictWith != "" || out.Entries[1].ConflictReason != "" {
+		t.Fatalf("unknown conflict target must be cleared: %+v", out.Entries[1])
+	}
+	for _, want := range []string{"conflictWith", "conflictReason"} {
+		if !strings.Contains(draftSystemPrompt, want) {
+			t.Fatalf("draft system prompt must mention %q", want)
+		}
 	}
 }
 
