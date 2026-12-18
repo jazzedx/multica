@@ -2,16 +2,13 @@
 import { describe, expect, it } from "vitest";
 import {
   EXPERIENCE_FEEDBACK_STATUS_ORDER,
-  EXPERIENCE_FEEDBACK_WORKFLOW_CHOICES,
   experienceFeedbackDeclineConfirmMessage,
   experienceFeedbackStatusDotVariant,
   experienceFeedbackStatusLabel,
   experienceFeedbackTypeDocumentLabel,
   experienceFeedbackTypeLabel,
-  experienceFeedbackTypeTextClass,
   experienceFeedbackTypeTone,
   experienceFeedbackVerifyPassConfirmMessage,
-  isExperienceFeedbackTerminalStatus,
 } from "./feedback-labels";
 
 describe("experienceFeedbackStatusLabel", () => {
@@ -43,22 +40,6 @@ describe("experienceFeedbackTypeTone", () => {
     expect(experienceFeedbackTypeTone("mystery")).toBe("unknown");
   });
 
-  it("maps each type to a distinct text colour", () => {
-    const problem = experienceFeedbackTypeTextClass("problem");
-    const optimization = experienceFeedbackTypeTextClass("optimization");
-    const requirement = experienceFeedbackTypeTextClass("requirement");
-    expect(new Set([problem, optimization, requirement]).size).toBe(3);
-    expect(experienceFeedbackTypeTextClass("mystery")).toBe("text-muted-foreground");
-  });
-
-  it("keeps requirement apart from optimization's blue and problem's red", () => {
-    const requirement = experienceFeedbackTypeTextClass("requirement");
-    expect(requirement).toBe("text-warning");
-    expect(requirement).not.toBe("text-brand");
-    expect(requirement).not.toBe("text-info");
-    expect(requirement).not.toBe("text-destructive");
-  });
-
   it("still names types and their document forms", () => {
     expect(experienceFeedbackTypeLabel("problem")).toBe("问题");
     expect(experienceFeedbackTypeDocumentLabel("problem")).toBe("问题单");
@@ -66,7 +47,7 @@ describe("experienceFeedbackTypeTone", () => {
   });
 });
 
-describe("workflow order and terminal states", () => {
+describe("workflow order", () => {
   it("orders the main line before the declined branch", () => {
     expect(EXPERIENCE_FEEDBACK_STATUS_ORDER).toEqual([
       "pending",
@@ -75,23 +56,6 @@ describe("workflow order and terminal states", () => {
       "awaiting_verification",
       "closed",
       "declined",
-    ]);
-  });
-
-  it("treats closed and declined as terminal, everything else as live", () => {
-    expect(isExperienceFeedbackTerminalStatus("closed")).toBe(true);
-    expect(isExperienceFeedbackTerminalStatus("declined")).toBe(true);
-    expect(isExperienceFeedbackTerminalStatus("pending")).toBe(false);
-    expect(isExperienceFeedbackTerminalStatus("awaiting_verification")).toBe(false);
-  });
-
-  it("terminal rows offer admin rollback transitions", () => {
-    expect(EXPERIENCE_FEEDBACK_WORKFLOW_CHOICES.closed).toContainEqual({
-      to_status: "awaiting_verification",
-      action: "rollback",
-    });
-    expect(EXPERIENCE_FEEDBACK_WORKFLOW_CHOICES.declined).toEqual([
-      { to_status: "pending", action: "rollback" },
     ]);
   });
 });

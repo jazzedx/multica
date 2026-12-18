@@ -24,34 +24,6 @@ export function experienceFeedbackTypeTone(typeKey: string): FeedbackTypeTone {
     : "unknown";
 }
 
-/** Foreground/text colour for a type hue. */
-export function experienceFeedbackTypeTextClass(typeKey: string): string {
-  switch (experienceFeedbackTypeTone(typeKey)) {
-    case "problem":
-      return "text-destructive";
-    case "optimization":
-      return "text-info";
-    case "requirement":
-      return "text-warning";
-    default:
-      return "text-muted-foreground";
-  }
-}
-
-/** Small solid dot in the type hue. */
-export function experienceFeedbackTypeDotClass(typeKey: string): string {
-  switch (experienceFeedbackTypeTone(typeKey)) {
-    case "problem":
-      return "bg-destructive";
-    case "optimization":
-      return "bg-info";
-    case "requirement":
-      return "bg-warning";
-    default:
-      return "bg-muted-foreground/60";
-  }
-}
-
 export function experienceFeedbackTypeDocumentLabel(typeKey: string): string {
   return TYPE_DOCUMENT_LABELS[typeKey] ?? typeKey;
 }
@@ -71,12 +43,6 @@ export const EXPERIENCE_FEEDBACK_STATUS_ORDER = [
   "closed",
   "declined",
 ] as const;
-
-export const EXPERIENCE_FEEDBACK_TERMINAL_STATUSES: readonly string[] = ["closed", "declined"];
-
-export function isExperienceFeedbackTerminalStatus(status: string): boolean {
-  return EXPERIENCE_FEEDBACK_TERMINAL_STATUSES.includes(status);
-}
 
 /** List + drawer display labels (not raw DB enums). */
 export function experienceFeedbackStatusLabel(status: string, typeKey?: string): string {
@@ -133,42 +99,3 @@ export function experienceFeedbackVerifyPassConfirmMessage(
   const to = experienceFeedbackStatusLabel("closed", typeKey);
   return `${displayId}流程状态将由${from}流转到${to}，是否继续？`;
 }
-
-/**
- * The workflow edges the state machine allows, keyed by the state they start
- * from and carrying the action the server expects. This mirrors the server's
- * permission matrix for the ADMIN view; the list rows normally narrow it with
- * the per-row `transitions` the server hands to the current viewer, and this
- * table is the fallback for a stale cached row.
- */
-export const EXPERIENCE_FEEDBACK_WORKFLOW_CHOICES: Record<
-  string,
-  { to_status: string; action: string }[]
-> = {
-  pending: [
-    { to_status: "accepted", action: "accept" },
-    { to_status: "declined", action: "decline" },
-  ],
-  accepted: [
-    { to_status: "in_progress", action: "start_progress" },
-    { to_status: "pending", action: "rollback" },
-  ],
-  in_progress: [
-    { to_status: "awaiting_verification", action: "request_verification" },
-    { to_status: "accepted", action: "rollback" },
-    { to_status: "pending", action: "rollback" },
-  ],
-  awaiting_verification: [
-    { to_status: "closed", action: "verify_pass" },
-    { to_status: "in_progress", action: "verify_reject" },
-    { to_status: "accepted", action: "rollback" },
-    { to_status: "pending", action: "rollback" },
-  ],
-  closed: [
-    { to_status: "awaiting_verification", action: "rollback" },
-    { to_status: "in_progress", action: "rollback" },
-    { to_status: "accepted", action: "rollback" },
-    { to_status: "pending", action: "rollback" },
-  ],
-  declined: [{ to_status: "pending", action: "rollback" }],
-};

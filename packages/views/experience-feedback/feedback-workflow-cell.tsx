@@ -19,17 +19,6 @@ import {
   experienceFeedbackStatusLabel,
 } from "./feedback-labels";
 
-/**
- * The workflow options the current viewer may pick for this row. The server
- * authors the list, so a row without any transition still renders a static
- * pill.
- */
-function feedbackRowStatusChoices(
-  row: ExperienceFeedbackListItem,
-): { to_status: string; action: string }[] {
-  return row.transitions;
-}
-
 function StatusDot({ variant }: { variant: ReturnType<typeof experienceFeedbackStatusDotVariant> }) {
   return (
     <span
@@ -66,7 +55,9 @@ export function FeedbackWorkflowCell({
   const { t } = useT("issues");
   const label = experienceFeedbackStatusLabel(row.status, row.type_key);
   const dot = experienceFeedbackStatusDotVariant(row.status, row.type_key);
-  const choices = feedbackRowStatusChoices(row);
+  // The server authors the options the viewer may pick; a row without any
+  // transition still renders a static pill.
+  const choices = row.transitions;
 
   const pill = (
     <span className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap">
