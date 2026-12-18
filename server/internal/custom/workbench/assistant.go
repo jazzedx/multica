@@ -104,18 +104,20 @@ type Endpoint struct {
 // has selected, and the question. Intent selects the project-only gap
 // questions mode; it does not allow a caller to supply a prompt or model.
 type Request struct {
-	IssueID     string   `json:"issueId"`
-	ProjectID   string   `json:"projectId"`
-	StageID     string   `json:"stageId"`
-	Message     string   `json:"message"`
-	Intent      string   `json:"intent"`
-	MaterialIDs []string `json:"materialIds"`
+	IssueID     string          `json:"issueId"`
+	ProjectID   string          `json:"projectId"`
+	StageID     string          `json:"stageId"`
+	Message     string          `json:"message"`
+	Intent      string          `json:"intent"`
+	MaterialIDs []string        `json:"materialIds"`
+	Context     *RequestContext `json:"context"`
 
 	// issue and project are the ids parsed once at the edge, so nothing
 	// downstream handles a raw string that might not be a UUID.
-	issue       pgtype.UUID
-	project     pgtype.UUID
-	materialIDs []string
+	issue        pgtype.UUID
+	project      pgtype.UUID
+	materialIDs  []string
+	contextScope string
 }
 
 // ProjectGuard lets the caller's transport confirm the project is visible to
@@ -192,6 +194,14 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 
 	if request.Intent == IntentGapQuestions {
 		e.answerGapQuestions(w, r, request, actor)
+		return
+	}
+	if request.Intent == IntentExtractDrafts {
+		e.replyExtractDraftsIntent(w, r, request, actor)
+		return
+	}
+	if request.Intent == IntentAuto {
+		e.replyAutoIntent(w, r, request, actor)
 		return
 	}
 	if !request.issue.Valid {
@@ -272,54 +282,80 @@ func (e Endpoint) replyProject(w http.ResponseWriter, r *http.Request, request R
 	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
 		return
 	}
-	project, err := e.Store.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{
+	e.writeProjectQuestionReply(w, r, request, actor)
+}
+
+type projectAnswerOutcome struct {
+	available bool
+	reason    string
+	answer    projectAvailableReply
+}
+
+func (e Endpoint) writeProjectQuestionReply(w http.ResponseWriter, r *http.Request, request Request, actor Actor) {
+	outcome, err := e.answerProjectQuestion(r.Context(), request, actor)
+	if err != nil {
+		writeProjectLookupError(w, err, "failed to read the workbench context")
+		return
+	}
+	if !outcome.available {
+		writeJSON(w, http.StatusOK, unavailableReply{Reason: outcome.reason})
+		return
+	}
+	writeJSON(w, http.StatusOK, outcome.answer)
+}
+
+// answerProjectQuestion runs one project-scoped answer with optional material
+// scope filtering. It assumes membership and visibility were already checked.
+func (e Endpoint) answerProjectQuestion(rctx context.Context, request Request, actor Actor) (projectAnswerOutcome, error) {
+	project, err := e.Store.GetProjectInWorkspace(rctx, db.GetProjectInWorkspaceParams{
 		ID:          request.project,
 		WorkspaceID: actor.WorkspaceID,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "project not found")
-			return
+			return projectAnswerOutcome{}, errProjectNotFound
 		}
 		slog.Warn("workbench assistant project lookup failed", "project_id", request.ProjectID, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
-		return
+		return projectAnswerOutcome{}, err
 	}
 
-	facts, err := loadProjectFacts(r.Context(), e.Store, actor.WorkspaceID, request.project, project.Title, request.StageID)
+	facts, err := loadProjectFacts(rctx, e.Store, actor.WorkspaceID, request.project, project.Title, request.StageID, request.materialIDs)
 	if err != nil {
+		if errors.Is(err, errMaterialNotFound) {
+			return projectAnswerOutcome{}, errMaterialNotFound
+		}
 		slog.Warn("workbench assistant project context failed", "project_id", request.ProjectID, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
-		return
+		return projectAnswerOutcome{}, err
 	}
 
 	timeout := e.Timeout
 	if timeout <= 0 {
 		timeout = defaultReplyTimeout
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	ctx, cancel := context.WithTimeout(rctx, timeout)
 	defer cancel()
 
 	raw, err := e.Model.GenerateJSON(ctx, assistantModel, projectSystemPromptForStage(request.StageID), facts.prompt(request.Message), 0, maxCompletionTokens)
 	if err != nil {
 		slog.Warn("workbench assistant model call failed", "project_id", request.ProjectID, "error", err)
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonUpstreamFailed})
-		return
+		return projectAnswerOutcome{available: false, reason: reasonUpstreamFailed}, nil
 	}
 
 	parsed, ok := parseProjectReply(raw, facts)
 	if !ok {
 		slog.Warn("workbench assistant model output was unusable", "project_id", request.ProjectID)
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonBadModelOutput})
-		return
+		return projectAnswerOutcome{available: false, reason: reasonBadModelOutput}, nil
 	}
-	writeJSON(w, http.StatusOK, projectAvailableReply{
-		Available:          true,
-		Reply:              parsed.Reply,
-		Grounded:           parsed.Grounded,
-		Citations:          parsed.Citations,
-		SuggestedQuestions: parsed.SuggestedQuestions,
-	})
+	return projectAnswerOutcome{
+		available: true,
+		answer: projectAvailableReply{
+			Available:          true,
+			Reply:              parsed.Reply,
+			Grounded:           parsed.Grounded,
+			Citations:          parsed.Citations,
+			SuggestedQuestions: parsed.SuggestedQuestions,
+		},
+	}, nil
 }
 
 // parseAnalysisExtras reads the optional G2 draft fields from an analysis
@@ -420,12 +456,33 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 	request.Intent = strings.ToLower(strings.TrimSpace(request.Intent))
 	switch request.Intent {
 	case "", "question":
-		request.Intent = ""
-	case IntentGapQuestions:
-		return decodeGapRequest(w, request)
+		request.Intent = IntentQuestion
+	case IntentGapQuestions, IntentExtractDrafts, IntentAuto:
 	default:
 		writeError(w, http.StatusBadRequest, "unknown intent")
 		return Request{}, false
+	}
+	if request.Context != nil {
+		request.Context.Scope = strings.TrimSpace(request.Context.Scope)
+		request.Context.EntryID = strings.TrimSpace(request.Context.EntryID)
+	}
+	if request.Intent == IntentGapQuestions {
+		return decodeGapRequest(w, request)
+	}
+	if request.Intent == IntentExtractDrafts || request.Intent == IntentAuto {
+		request, ok := decodeProjectIntentRequest(w, request, request.Intent)
+		if !ok {
+			return Request{}, false
+		}
+		if request.Intent == IntentAuto && request.Message == "" {
+			writeError(w, http.StatusBadRequest, "message is required")
+			return Request{}, false
+		}
+		if request.MaterialIDs != nil && len(request.MaterialIDs) == 0 {
+			writeError(w, http.StatusBadRequest, "materialIds must not be empty")
+			return Request{}, false
+		}
+		return normalizeRequestContext(w, request)
 	}
 	if request.IssueID == "" && request.ProjectID == "" {
 		writeError(w, http.StatusBadRequest, "issueId or projectId is required")
@@ -455,6 +512,13 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 		writeError(w, http.StatusBadRequest, "message is too long")
 		return Request{}, false
 	}
+	if request.project.Valid {
+		if request.MaterialIDs != nil && len(request.MaterialIDs) == 0 {
+			writeError(w, http.StatusBadRequest, "materialIds must not be empty")
+			return Request{}, false
+		}
+		return normalizeRequestContext(w, request)
+	}
 	return request, true
 }
 
@@ -479,32 +543,11 @@ func decodeGapRequest(w http.ResponseWriter, request Request) (Request, bool) {
 	request.IssueID = ""
 	request.Message = ""
 	request.StageID = ""
-	if request.MaterialIDs != nil {
-		if len(request.MaterialIDs) == 0 {
-			writeError(w, http.StatusBadRequest, "materialIds must not be empty")
-			return Request{}, false
-		}
-		if len(request.MaterialIDs) > maxGapMaterialIDs {
-			writeError(w, http.StatusBadRequest, "materialIds supports at most 10 materials")
-			return Request{}, false
-		}
-		seen := map[string]bool{}
-		normalized := make([]string, 0, len(request.MaterialIDs))
-		for _, raw := range request.MaterialIDs {
-			id := strings.ToUpper(strings.TrimSpace(raw))
-			if id == "" {
-				writeError(w, http.StatusBadRequest, "materialIds must not contain empty values")
-				return Request{}, false
-			}
-			if seen[id] {
-				continue
-			}
-			seen[id] = true
-			normalized = append(normalized, id)
-		}
-		request.materialIDs = normalized
+	if request.MaterialIDs != nil && len(request.MaterialIDs) == 0 {
+		writeError(w, http.StatusBadRequest, "materialIds must not be empty")
+		return Request{}, false
 	}
-	return request, true
+	return normalizeRequestContext(w, request)
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

@@ -382,7 +382,9 @@ function resetFixtures() {
     }
     if (path === "/api/workbench/assistant") {
       const body = JSON.parse(init?.body ?? "{}") as { intent?: string };
-      return body.intent === "gap_questions" ? mocks.gapReply : mocks.assistantReply;
+      if (body.intent === "gap_questions") return mocks.gapReply;
+      if (body.intent === "extract_drafts") return mocks.draftsReply;
+      return mocks.assistantReply;
     }
     if (path === "/api/workbench/knowledge-drafts") return mocks.draftsReply;
     throw new Error(`unexpected request ${path}`);
@@ -510,7 +512,7 @@ describe("ResearchWorkbench three-column layout", () => {
       expect(document.querySelector(`[data-domain="${key}"]`)).toBeTruthy();
     }
     expect(screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle })).toBeTruthy();
-    expect(screen.getByRole("complementary", { name: RESEARCH_COPY.evidenceTitle })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle })).toBeTruthy();
 
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
     const oq = document.querySelector('[data-entry="OQ-001"]') as HTMLElement;
@@ -529,7 +531,7 @@ describe("ResearchWorkbench three-column layout", () => {
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
 
     const nav = screen.getByRole("navigation", { name: RESEARCH_COPY.zonesLabel });
-    const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.evidenceTitle });
+    const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
     const group = document.querySelector('[data-group="rule"]') as HTMLElement;
     const card = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
     const conflict = document.querySelector('[data-entry="OQ-001"]') as HTMLElement;
@@ -1031,50 +1033,29 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     expect(within(restored).getByText("访谈一.pdf")).toBeTruthy();
   });
 
-  it("keeps delivery out of the right panel and switches between assistant and source trace", async () => {
+  it("keeps delivery out of the unified Agent rail and opens evidence in a temporary drawer", async () => {
     renderWorkbench();
     await waitForCatalog();
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
 
-    const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.evidenceTitle });
+    const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
     expect(within(panel).queryByRole("button", { name: RESEARCH_COPY.dropTitle })).toBeNull();
-    expect(within(panel).queryByText("统一素材投递")).toBeNull();
-    expect(within(panel).queryByText("投递与追问")).toBeNull();
-    expect(within(panel).getByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeTruthy();
-    expect(within(panel).getByRole("region", { name: RESEARCH_COPY.gapRadarTitle })).toBeTruthy();
-
-    const evidenceTab = within(panel).getByRole("button", { name: RESEARCH_COPY.rightViewEvidence });
-    const assistantTab = within(panel).getByRole("button", { name: RESEARCH_COPY.rightViewAssistant });
-    expect(assistantTab.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(evidenceTab);
-    expect(evidenceTab.getAttribute("aria-pressed")).toBe("true");
-    expect(within(panel).getByText(RESEARCH_COPY.evidenceNoEntry)).toBeTruthy();
-    expect(within(panel).queryByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: RESEARCH_COPY.rightViewAssistant })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: RESEARCH_COPY.rightViewEvidence })).toBeNull();
+    expect(within(panel).getByRole("region", { name: RESEARCH_COPY.agentRailTitle })).toBeTruthy();
     expect(within(panel).queryByRole("region", { name: RESEARCH_COPY.gapRadarTitle })).toBeNull();
 
-    fireEvent.click(assistantTab);
-    expect(within(panel).getByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeTruthy();
-
     const br = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
-    fireEvent.click(br.querySelector("button") as HTMLElement);
-    await waitFor(() =>
-      expect(within(panel).getByRole("button", { name: RESEARCH_COPY.rightViewEvidence }).getAttribute("aria-pressed")).toBe("true"),
-    );
-    expect(within(panel).queryByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeNull();
-    expect(panel.querySelector('[data-evidence="MAT-001"]')).toBeTruthy();
-    expect(await within(panel).findByText("客户希望支持导出。")).toBeTruthy();
-    expect(await within(panel).findByRole("link", { name: "访谈.pdf" })).toBeTruthy();
+    fireEvent.click(within(br).getByRole("button", { name: RESEARCH_COPY.evidenceDrawerOpen("BR-001") }));
+    const drawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
+    expect(drawer.querySelector('[data-evidence-material="MAT-001"]')).toBeTruthy();
+    expect(await within(drawer).findByText("客户希望支持导出。")).toBeTruthy();
+    expect(await within(drawer).findByRole("link", { name: "访谈.pdf" })).toBeTruthy();
 
-    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
-    expect(within(panel).getByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeTruthy();
-    expect(panel.textContent).toContain(RESEARCH_COPY.copilotTarget("业务规则"));
-
-    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
-    await waitFor(() =>
-      expect(within(panel).getByRole("button", { name: RESEARCH_COPY.rightViewEvidence }).getAttribute("aria-pressed")).toBe("true"),
-    );
-    expect(panel.querySelector('[data-evidence="MAT-001"]')).toBeTruthy();
-    expect(panel.querySelector('[data-evidence-entry="BR-001"]')).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole("button", { name: RESEARCH_COPY.evidenceDrawerBack }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle })).toBeNull());
+    expect(within(panel).getByRole("region", { name: RESEARCH_COPY.agentRailTitle })).toBeTruthy();
+    expect(within(panel).getByLabelText(RESEARCH_COPY.agentInputLabel)).toBeTruthy();
   });
 
   it("uses one delivery name across copy and removes legacy labels", () => {
@@ -1163,21 +1144,26 @@ describe("ResearchWorkbench assistant", () => {
     await waitForCatalog();
     fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
     await screen.findByRole("link", { name: "访谈.pdf" });
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
 
-    const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
-    fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel), {
+    const panel = screen.getByRole("region", { name: RESEARCH_COPY.agentRailTitle });
+    fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.agentInputLabel), {
       target: { value: "这个素材说了什么？" },
     });
-    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.assistantAsk }));
+    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.agentSend }));
 
     await waitFor(() =>
       expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
         method: "POST",
         body: JSON.stringify({
           projectId: "p1",
-          stageId: "research.materials",
+          intent: "auto",
           message: "这个素材说了什么？",
+          context: {
+            scope: "preview",
+            materialIds: ["MAT-001"],
+            previewMaterialId: "MAT-001",
+            entryId: "MAT-001",
+          },
         }),
       }),
     );
@@ -1193,7 +1179,6 @@ describe("ResearchWorkbench assistant", () => {
     expect(comment.anchorQuote).toBe("MAT-001 客户访谈");
     expect(mocks.updateDoc).not.toHaveBeenCalled();
     expect(await within(panel).findByText("客户希望支持导出（MAT-001）。")).toBeTruthy();
-    expect(await within(panel).findByText(/问：之前的问题/)).toBeTruthy();
   });
 
   it("shows an unavailable assistant reply and still records the question trace", async () => {
@@ -1204,13 +1189,12 @@ describe("ResearchWorkbench assistant", () => {
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
     const card = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
     fireEvent.click(card.querySelector("button") as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
 
-    const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
-    fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel), {
+    const panel = screen.getByRole("region", { name: RESEARCH_COPY.agentRailTitle });
+    fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.agentInputLabel), {
       target: { value: "退款规则是什么？" },
     });
-    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.assistantAsk }));
+    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.agentSend }));
 
     await waitFor(() => expect(mocks.createDocComment).toHaveBeenCalledTimes(1));
     const [docId, comment] = mocks.createDocComment.mock.calls[0]! as [string, { content: string }];
@@ -1218,7 +1202,7 @@ describe("ResearchWorkbench assistant", () => {
     expect(comment.content).toContain("助手暂时不可用：服务端未配置模型，助手不可用");
     expect(mocks.updateDoc).not.toHaveBeenCalled();
     await waitFor(() =>
-      expect(panel.querySelector("[data-assistant-reply]")?.textContent).toContain(
+      expect(panel.querySelector("[data-agent-error]")?.textContent).toContain(
         "助手暂时不可用：服务端未配置模型，助手不可用",
       ),
     );
@@ -1301,25 +1285,25 @@ describe("ResearchWorkbench review fixes", () => {
     expect(mocks.request.mock.calls.length).toBe(requestCount);
   });
 
-  it("collapses assistant draft and gap sections to compact delivery guidance when no materials exist", async () => {
+  it("guides the empty agent state to deliver the first material without stale fixed cards", async () => {
     mocks.catalog = catalogFixture({ materials: [] });
     renderWorkbench();
     await waitForCatalog();
 
-    const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.evidenceTitle });
-    const draftRegion = within(panel).getByRole("region", { name: RESEARCH_COPY.assistantDraftSectionTitle });
-    expect(draftRegion.getAttribute("data-assistant-compact")).toBe("draft");
-    expect(draftRegion.textContent).toContain(RESEARCH_COPY.assistantDraftCompactHint);
-    expect(within(draftRegion).queryByRole("button", { name: RESEARCH_COPY.assistantDraftAction })).toBeNull();
+    const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    const emptyGuide = panel.querySelector("[data-agent-empty]") as HTMLElement;
+    expect(emptyGuide).toBeTruthy();
+    expect(emptyGuide.textContent).toContain(RESEARCH_COPY.agentEmptyGuide);
+    expect(within(panel).queryByRole("region", { name: RESEARCH_COPY.assistantDraftSectionTitle })).toBeNull();
+    expect(within(panel).queryByRole("region", { name: RESEARCH_COPY.assistantGapSectionTitle })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: RESEARCH_COPY.rightViewAssistant })).toBeNull();
+    expect(within(panel).queryByRole("button", { name: RESEARCH_COPY.rightViewEvidence })).toBeNull();
 
-    const gapRegion = within(panel).getByRole("region", { name: RESEARCH_COPY.assistantGapSectionTitle });
-    expect(gapRegion.getAttribute("data-assistant-compact")).toBe("gap");
-    expect(gapRegion.textContent).toContain(RESEARCH_COPY.assistantGapCompactHint);
-    expect(within(gapRegion).queryByRole("button", { name: RESEARCH_COPY.assistantGapAction })).toBeNull();
-
-    fireEvent.click(within(draftRegion).getByRole("button", { name: RESEARCH_COPY.deliverOpen }));
+    const requestCount = mocks.request.mock.calls.length;
+    fireEvent.click(within(emptyGuide).getByRole("button", { name: RESEARCH_COPY.agentEmptyDeliver }));
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
     expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    expect(mocks.request.mock.calls.length).toBe(requestCount);
   });
 
   it("keeps the conflict nav, filter and per-domain counts in sync", async () => {
@@ -1353,24 +1337,20 @@ describe("ResearchWorkbench review fixes", () => {
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
   });
 
-  it("resets selection and assistant context when switching from an entry to a material", async () => {
+  it("updates the context capsule when switching from an entry to a material preview", async () => {
     renderWorkbench();
     await waitForCatalog();
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
 
+    const capsule = () => document.querySelector("[data-context-capsule]")?.textContent ?? "";
+    expect(capsule()).toContain(RESEARCH_COPY.contextGlobal);
     const br = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
     fireEvent.click(br.querySelector("button") as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
-    const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
-    expect(panel.textContent).toContain(RESEARCH_COPY.copilotTarget("业务规则"));
+    expect(capsule()).toContain(RESEARCH_COPY.contextGlobal);
 
     fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
-    await waitFor(() =>
-      expect(panel.textContent).toContain(RESEARCH_COPY.copilotTarget("MAT-001 客户访谈")),
-    );
-    expect(
-      document.querySelector('[data-entry="BR-001"] button[aria-pressed="true"]'),
-    ).toBeNull();
+    await waitFor(() => expect(capsule()).toContain(RESEARCH_COPY.contextPreview("客户访谈")));
+    expect(document.querySelector('[data-entry="BR-001"] button[aria-pressed="true"]')).toBeNull();
   });
 
   it("seeds a candidate requirement from a knowledge card with its trace", async () => {
@@ -1443,22 +1423,22 @@ describe("ResearchWorkbench visibility guardrails", () => {
   it("answers a global research question without a selection and traces it to the index doc", async () => {
     renderWorkbench();
     await waitForCatalog();
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
 
-    const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
-    expect(panel.textContent).toContain(RESEARCH_COPY.copilotGlobalTarget("00 项目知识索引"));
-    const input = within(panel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel) as HTMLTextAreaElement;
+    const panel = screen.getByRole("region", { name: RESEARCH_COPY.agentRailTitle });
+    expect(document.querySelector("[data-context-capsule]")?.textContent).toContain(RESEARCH_COPY.contextGlobal);
+    const input = within(panel).getByLabelText(RESEARCH_COPY.agentInputLabel) as HTMLTextAreaElement;
     expect(input.disabled).toBe(false);
     fireEvent.change(input, { target: { value: "项目里有哪些待确认问题？" } });
-    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.assistantAsk }));
+    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.agentSend }));
 
     await waitFor(() =>
       expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
         method: "POST",
         body: JSON.stringify({
           projectId: "p1",
-          stageId: "research.global",
+          intent: "auto",
           message: "项目里有哪些待确认问题？",
+          context: { scope: "global", entryId: "00 项目知识索引" },
         }),
       }),
     );
@@ -1479,40 +1459,38 @@ describe("ResearchWorkbench visibility guardrails", () => {
     mocks.catalog = fixture;
     renderWorkbench();
     await waitForCatalog();
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
 
-    const panel = screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
-    expect(panel.textContent).toContain(RESEARCH_COPY.copilotGlobalTarget("业务流程"));
+    const panel = screen.getByRole("region", { name: RESEARCH_COPY.agentRailTitle });
+    expect(document.querySelector("[data-context-capsule]")?.textContent).toContain(RESEARCH_COPY.contextGlobal);
     expect(panel.textContent).not.toContain(RESEARCH_COPY.assistantTraceUnavailable);
-
-    fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel), {
+    fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.agentInputLabel), {
       target: { value: "项目背景是什么？" },
     });
-    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.assistantAsk }));
-
+    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.agentSend }));
     await waitFor(() => expect(mocks.createDocComment).toHaveBeenCalledTimes(1));
     const [docId] = mocks.createDocComment.mock.calls[0]! as [string, { content: string }];
     expect(docId).toBe("doc-bp");
   });
 
-  it("links a focused material to its knowledge entries and back to the entry's evidence", async () => {
+  it("links a focused material to its knowledge entries and opens its evidence from the card anchor", async () => {
     renderWorkbench();
     await waitForCatalog();
     fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector("[data-context-capsule]")?.textContent).toContain(
+        RESEARCH_COPY.contextPreview("客户访谈"),
+      ),
+    );
 
-    const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.evidenceTitle });
-    const linked = await waitFor(() => {
-      const button = panel.querySelector('[data-evidence-entry="BR-001"]');
-      if (!button) throw new Error("linked knowledge button missing");
-      return button as HTMLElement;
+    const card = await waitFor(() => {
+      const node = document.querySelector('[data-entry="BR-001"]') as HTMLElement | null;
+      if (!node) throw new Error("linked knowledge card missing");
+      return node;
     });
-    fireEvent.click(linked);
-
-    await waitFor(() => expect(panel.textContent).toContain(RESEARCH_COPY.copilotTarget("业务规则")));
-    expect(panel.querySelector('[data-evidence="MAT-001"]')).toBeTruthy();
-    expect(
-      panel.querySelector('[data-evidence-entry="BR-001"]')?.getAttribute("aria-pressed"),
-    ).toBe("true");
+    fireEvent.click(within(card).getByRole("button", { name: RESEARCH_COPY.evidenceDrawerOpen("BR-001") }));
+    const drawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
+    expect(drawer.querySelector('[data-evidence-material="MAT-001"]')).toBeTruthy();
+    expect(await within(drawer).findByText("客户希望支持导出。")).toBeTruthy();
   });
 
   it("orders pending entries first and folds long bodies while keeping card identity visible", async () => {
@@ -1579,13 +1557,29 @@ describe("ResearchWorkbench visibility guardrails", () => {
 });
 
 describe("ResearchWorkbench assistant knowledge drafts", () => {
-  function openAssistant() {
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
-    return screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
+  function openPanel() {
+    return screen.getByRole("region", { name: RESEARCH_COPY.agentRailTitle });
   }
 
-  function draftSection(panel: HTMLElement) {
-    return within(panel).getByRole("region", { name: RESEARCH_COPY.assistantDraftSectionTitle });
+  function clickChip(panel: HTMLElement, key: string) {
+    fireEvent.click(panel.querySelector(`[data-agent-chip="${key}"]`) as HTMLElement);
+  }
+
+  function addSecondMaterial(fixture: Record<string, unknown>) {
+    (fixture.materials as Record<string, unknown>[]).push({
+      doc_id: "doc-mat-2",
+      doc_title: "MAT-002 工单访谈",
+      revision: 1,
+      material_id: "MAT-002",
+      name: "工单访谈",
+      material_type: "访谈纪要",
+      source: "客户现场",
+      collected_at: "2026-12-02",
+      related_requirements: ["MULT-102"],
+      status: "已处理",
+      searchable_text: "工单需在 24 小时内响应。",
+      issues: [],
+    });
   }
 
   it("previews pending drafts for the focused material and writes one only after confirmation", async () => {
@@ -1599,27 +1593,40 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     renderWorkbench();
     await waitForCatalog();
     fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
-    const panel = openAssistant();
-    const draftArea = draftSection(panel);
-    expect((within(draftArea).getByRole("checkbox", { name: /MAT-001/ }) as HTMLInputElement).checked).toBe(true);
-
-    fireEvent.click(within(draftArea).getByRole("button", { name: RESEARCH_COPY.assistantDraftAction }));
+    const panel = openPanel();
+    clickChip(panel, "extract_selected");
 
     await waitFor(() =>
-      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/knowledge-drafts", {
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
         method: "POST",
-        body: JSON.stringify({ projectId: "p1", materialId: "MAT-001" }),
+        body: JSON.stringify({
+          projectId: "p1",
+          intent: "extract_drafts",
+          message: RESEARCH_COPY.chipExtractSelected,
+          context: {
+            scope: "preview",
+            materialIds: ["MAT-001"],
+            previewMaterialId: "MAT-001",
+            entryId: "MAT-001",
+          },
+        }),
       }),
     );
-    await within(draftArea).findByText(RESEARCH_COPY.assistantDraftReady(2));
+    const draftCard = await waitFor(() => {
+      const node = panel.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
+      if (!node?.textContent?.includes(RESEARCH_COPY.draftCardTitle(2))) {
+        throw new Error("draft card missing");
+      }
+      return node;
+    });
     expect(mocks.knowledgeWrites).toHaveLength(0);
 
-    const ruleGroup = draftArea.querySelector('[data-draft-group="business_rule"]') as HTMLElement;
+    const ruleGroup = draftCard.querySelector('[data-draft-group="business_rule"]') as HTMLElement;
     expect(ruleGroup.textContent).toContain("导出规则");
     expect(ruleGroup.textContent).toContain("客户希望支持导出。");
     expect(ruleGroup.querySelector('[data-draft="BR-002"]')).toBeTruthy();
     expect(within(ruleGroup).getByRole("button", { name: "MAT-001" })).toBeTruthy();
-    const oqGroup = draftArea.querySelector('[data-draft-group="open_question"]') as HTMLElement;
+    const oqGroup = draftCard.querySelector('[data-draft-group="open_question"]') as HTMLElement;
     expect(oqGroup.textContent).toContain("导出格式");
     expect(oqGroup.querySelector('[data-draft="OQ-002"]')).toBeTruthy();
 
@@ -1646,28 +1653,15 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     expect(entry.source).toBe("MAT-001");
     expect(entry.status).toBe("待确认");
     expect(entry.relatedRequirements).toEqual(["MULT-101"]);
-    expect(await within(draftArea).findByText(RESEARCH_COPY.assistantDraftAdopted("BR-002"))).toBeTruthy();
-    expect(draftArea.querySelector('[data-draft="BR-002"]')).toBeNull();
-    expect(draftArea.querySelector('[data-draft="OQ-002"]')).toBeTruthy();
+    expect(await within(panel).findByText(RESEARCH_COPY.assistantDraftAdopted("BR-002"))).toBeTruthy();
+    expect(draftCard.querySelector('[data-draft="BR-002"]')).toBeNull();
+    expect(draftCard.querySelector('[data-draft="OQ-002"]')).toBeTruthy();
     expect(mocks.knowledgeWrites).toHaveLength(1);
   });
 
   it("merges selected materials, keeps sources in scope, and supports editing and deleting drafts", async () => {
     const base = catalogFixture();
-    (base.materials as Record<string, unknown>[]).push({
-      doc_id: "doc-mat-2",
-      doc_title: "MAT-002 工单访谈",
-      revision: 1,
-      material_id: "MAT-002",
-      name: "工单访谈",
-      material_type: "访谈纪要",
-      source: "客户现场",
-      collected_at: "2026-12-02",
-      related_requirements: ["MULT-102"],
-      status: "已处理",
-      searchable_text: "工单需在 24 小时内响应。",
-      issues: [],
-    });
+    addSecondMaterial(base);
     mocks.catalog = base;
     mocks.draftsReply = {
       available: true,
@@ -1679,30 +1673,43 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     };
     renderWorkbench();
     await waitForCatalog();
-    fireEvent.click(document.querySelector('[data-material="MAT-002"]') as HTMLElement);
-    const panel = openAssistant();
-    const draftArea = draftSection(panel);
-    expect((within(draftArea).getByRole("checkbox", { name: /MAT-002/ }) as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(within(draftArea).getByRole("checkbox", { name: /MAT-001/ }));
-    fireEvent.click(within(draftArea).getByRole("button", { name: RESEARCH_COPY.assistantDraftAction }));
+    fireEvent.click(screen.getByRole("checkbox", { name: RESEARCH_COPY.materialSelectLabel("MAT-001") }));
+    fireEvent.click(screen.getByRole("checkbox", { name: RESEARCH_COPY.materialSelectLabel("MAT-002") }));
+    const panel = openPanel();
+    clickChip(panel, "extract_selected");
 
     await waitFor(() =>
-      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/knowledge-drafts", {
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
         method: "POST",
-        body: JSON.stringify({ projectId: "p1", materialIds: ["MAT-001", "MAT-002"] }),
+        body: JSON.stringify({
+          projectId: "p1",
+          intent: "extract_drafts",
+          message: RESEARCH_COPY.chipExtractSelected,
+          context: {
+            scope: "selection",
+            materialIds: ["MAT-001", "MAT-002"],
+            entryId: "00 项目知识索引",
+          },
+        }),
       }),
     );
-    await within(draftArea).findByText(RESEARCH_COPY.assistantDraftReady(3));
+    const draftCard = await waitFor(() => {
+      const node = panel.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
+      if (!node?.textContent?.includes(RESEARCH_COPY.draftCardTitle(3))) throw new Error("draft card missing");
+      return node;
+    });
     expect(mocks.knowledgeWrites).toHaveLength(0);
-    expect((draftArea.querySelector('[data-draft="BR-002"] [data-draft-source]') as HTMLElement).textContent).toBe("MAT-001");
-    expect((draftArea.querySelector('[data-draft="BR-003"] [data-draft-source]') as HTMLElement).textContent).toBe("MAT-002");
-    expect((draftArea.querySelector('[data-draft="BR-004"] [data-draft-source]') as HTMLElement).textContent).toBe("MAT-001");
-    fireEvent.click(draftArea.querySelector('[data-draft="BR-002"] [data-draft-source]') as HTMLElement);
-    await waitFor(() =>
-      expect(screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle }).textContent).toContain("MAT-001"),
-    );
+    expect((draftCard.querySelector('[data-draft="BR-002"] [data-draft-source]') as HTMLElement).textContent).toBe("MAT-001");
+    expect((draftCard.querySelector('[data-draft="BR-003"] [data-draft-source]') as HTMLElement).textContent).toBe("MAT-002");
+    expect((draftCard.querySelector('[data-draft="BR-004"] [data-draft-source]') as HTMLElement).textContent).toBe("MAT-001");
 
-    const first = draftArea.querySelector('[data-draft="BR-002"]') as HTMLElement;
+    fireEvent.click(draftCard.querySelector('[data-draft="BR-002"] [data-draft-source]') as HTMLElement);
+    const drawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
+    expect(drawer.querySelector('[data-evidence-material="MAT-001"]')).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole("button", { name: RESEARCH_COPY.evidenceDrawerBack }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle })).toBeNull());
+
+    const first = draftCard.querySelector('[data-draft="BR-002"]') as HTMLElement;
     fireEvent.click(within(first).getByRole("button", { name: RESEARCH_COPY.assistantDraftEdit }));
     fireEvent.change(within(first).getByLabelText(RESEARCH_COPY.assistantDraftEditTitleLabel), {
       target: { value: "退款时限（修订）" },
@@ -1714,11 +1721,11 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     expect(first.textContent).toContain("退款时限（修订）");
     expect(first.textContent).toContain("签收后 7 天内可申请退款。");
 
-    const second = draftArea.querySelector('[data-draft="BR-003"]') as HTMLElement;
+    const second = draftCard.querySelector('[data-draft="BR-003"]') as HTMLElement;
     fireEvent.click(within(second).getByRole("button", { name: RESEARCH_COPY.assistantDraftDelete }));
-    expect(draftArea.querySelector('[data-draft="BR-003"]')).toBeNull();
-    expect(draftArea.querySelector('[data-draft="BR-002"]')).toBeTruthy();
-    expect(draftArea.querySelector('[data-draft="BR-004"]')).toBeTruthy();
+    expect(draftCard.querySelector('[data-draft="BR-003"]')).toBeNull();
+    expect(draftCard.querySelector('[data-draft="BR-002"]')).toBeTruthy();
+    expect(draftCard.querySelector('[data-draft="BR-004"]')).toBeTruthy();
     expect(mocks.knowledgeWrites).toHaveLength(0);
 
     fireEvent.click(within(first).getByRole("button", { name: RESEARCH_COPY.assistantDraftAdopt }));
@@ -1730,35 +1737,46 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     expect(entry.source).toBe("MAT-001");
   });
 
-  it("prompts without calling the drafts endpoint when no material is selected or text is empty", async () => {
+  it("prompts without calling the assistant when no material is selected or text is empty", async () => {
     renderWorkbench();
     await waitForCatalog();
-    const panel = openAssistant();
-    const draftArea = draftSection(panel);
-    expect(within(draftArea).queryAllByRole("checkbox").filter((box) => (box as HTMLInputElement).checked)).toHaveLength(0);
-
-    fireEvent.click(within(draftArea).getByRole("button", { name: RESEARCH_COPY.assistantDraftAction }));
-    expect(await within(draftArea).findByText(RESEARCH_COPY.assistantDraftNoMaterial)).toBeTruthy();
-    expect(
-      mocks.request.mock.calls.some(([path]) => path === "/api/workbench/knowledge-drafts"),
-    ).toBe(false);
+    let panel = openPanel();
+    const before = mocks.request.mock.calls.length;
+    clickChip(panel, "extract_selected");
+    expect(await within(panel).findByText(RESEARCH_COPY.agentFriendlyNoSelection)).toBeTruthy();
+    expect(mocks.request.mock.calls.length).toBe(before);
     expect(mocks.knowledgeWrites).toHaveLength(0);
     cleanup();
 
+    resetFixtures();
     const emptyCatalog = catalogFixture();
     (emptyCatalog.materials as Record<string, unknown>[])[0]!.searchable_text = "";
     mocks.catalog = emptyCatalog;
     renderWorkbench();
     await waitForCatalog();
     fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
-    const emptyPanel = openAssistant();
-    const emptyArea = draftSection(emptyPanel);
-    fireEvent.click(within(emptyArea).getByRole("button", { name: RESEARCH_COPY.assistantDraftAction }));
-    expect(await within(emptyArea).findByText(RESEARCH_COPY.assistantDraftNoSearchableText)).toBeTruthy();
-    expect(
-      mocks.request.mock.calls.some(([path]) => path === "/api/workbench/knowledge-drafts"),
-    ).toBe(false);
+    panel = openPanel();
+    const beforeEmptyText = mocks.request.mock.calls.length;
+    clickChip(panel, "extract_selected");
+    expect(await within(panel).findByText(RESEARCH_COPY.assistantDraftNoSearchableText)).toBeTruthy();
+    expect(mocks.request.mock.calls.length).toBe(beforeEmptyText);
     expect(mocks.knowledgeWrites).toHaveLength(0);
+    cleanup();
+
+    resetFixtures();
+    mocks.catalog = catalogFixture({ materials: [] });
+    renderWorkbench();
+    await waitForCatalog();
+    panel = openPanel();
+    const beforeNoMaterials = mocks.request.mock.calls.length;
+    clickChip(panel, "extract_selected");
+    const notice = await waitFor(() => {
+      const node = panel.querySelector("[data-agent-notice]") as HTMLElement | null;
+      if (!node?.textContent?.includes(RESEARCH_COPY.agentFriendlyNoMaterial)) throw new Error("notice missing");
+      return node;
+    });
+    expect(within(notice).getByRole("button", { name: RESEARCH_COPY.agentEmptyDeliver })).toBeTruthy();
+    expect(mocks.request.mock.calls.length).toBe(beforeNoMaterials);
   });
 
   it("shows the unavailable reason without fake drafts when the model is unavailable", async () => {
@@ -1766,16 +1784,13 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     renderWorkbench();
     await waitForCatalog();
     fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
-    const panel = openAssistant();
-    const draftArea = draftSection(panel);
-    fireEvent.click(within(draftArea).getByRole("button", { name: RESEARCH_COPY.assistantDraftAction }));
+    const panel = openPanel();
+    clickChip(panel, "extract_selected");
 
     expect(
-      await within(draftArea).findByText(
-        `${RESEARCH_COPY.draftUnavailable}服务端未配置模型，助手不可用`,
-      ),
+      await within(panel).findByText(`${RESEARCH_COPY.agentUnavailable}服务端未配置模型，助手不可用`),
     ).toBeTruthy();
-    expect(draftArea.querySelector('[data-draft]')).toBeNull();
+    expect(panel.querySelector("[data-draft]")).toBeNull();
     expect(mocks.knowledgeWrites).toHaveLength(0);
   });
 
@@ -1796,30 +1811,94 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     renderWorkbench();
     await waitForCatalog();
     fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
-    const panel = openAssistant();
-    const draftArea = draftSection(panel);
-    fireEvent.click(within(draftArea).getByRole("button", { name: RESEARCH_COPY.assistantDraftAction }));
-    await within(draftArea).findByText(RESEARCH_COPY.assistantDraftReady(1));
+    const panel = openPanel();
+    clickChip(panel, "extract_selected");
+    const draftCard = await waitFor(() => {
+      const node = panel.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
+      if (!node?.textContent?.includes(RESEARCH_COPY.draftCardTitle(1))) throw new Error("draft card missing");
+      return node;
+    });
 
-    const card = draftArea.querySelector('[data-draft="BR-002"]') as HTMLElement;
+    const card = draftCard.querySelector('[data-draft="BR-002"]') as HTMLElement;
     fireEvent.click(within(card).getByRole("button", { name: RESEARCH_COPY.assistantDraftAdopt }));
 
     expect(
       await within(card).findByText(`${RESEARCH_COPY.assistantDraftConflict}revision mismatch`),
     ).toBeTruthy();
-    expect(draftArea.querySelector('[data-draft="BR-002"]')).toBeTruthy();
+    expect(draftCard.querySelector('[data-draft="BR-002"]')).toBeTruthy();
     expect(mocks.knowledgeWrites).toHaveLength(0);
+  });
+
+  it("sends all unextracted materials for extraction from the dedicated chip", async () => {
+    const fixture = catalogFixture();
+    (fixture.materials as Record<string, unknown>[]).push(
+      {
+        doc_id: "doc-mat-2",
+        doc_title: "MAT-002 现场录音",
+        revision: 1,
+        material_id: "MAT-002",
+        name: "现场录音",
+        material_type: "音视频",
+        source: "现场走访",
+        collected_at: "2026-12-02",
+        related_requirements: [],
+        status: "待处理",
+        searchable_text: "现场录音正文",
+        issues: [],
+      },
+      {
+        doc_id: "doc-mat-3",
+        doc_title: "MAT-003 空白记录",
+        revision: 1,
+        material_id: "MAT-003",
+        name: "空白记录",
+        material_type: "访谈纪要",
+        source: "客户现场",
+        collected_at: "2026-12-02",
+        related_requirements: [],
+        status: "待处理",
+        searchable_text: "空白记录正文",
+        issues: [],
+      },
+    );
+    mocks.catalog = fixture;
+    mocks.draftsReply = { available: true, entries: [] };
+    renderWorkbench();
+    await waitForCatalog();
+    const panel = openPanel();
+    clickChip(panel, "extract_unextracted");
+
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
+        method: "POST",
+        body: JSON.stringify({
+          projectId: "p1",
+          intent: "extract_drafts",
+          message: RESEARCH_COPY.chipExtractUnextracted,
+          context: {
+            scope: "selection",
+            materialIds: ["MAT-002", "MAT-003"],
+            entryId: "00 项目知识索引",
+          },
+        }),
+      }),
+    );
+    const emptyCard = await waitFor(() => {
+      const node = panel.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
+      if (!node) throw new Error("empty draft card missing");
+      return node;
+    });
+    expect(emptyCard.textContent).toContain(RESEARCH_COPY.draftCardEmpty);
   });
 });
 
 describe("ResearchWorkbench assistant gap questions", () => {
-  function openAssistant() {
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
-    return screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
+  function openPanel() {
+    return screen.getByRole("region", { name: RESEARCH_COPY.agentRailTitle });
   }
 
-  function gapSection(panel: HTMLElement) {
-    return within(panel).getByRole("region", { name: RESEARCH_COPY.assistantGapSectionTitle });
+  function clickChip(panel: HTMLElement, key: string) {
+    fireEvent.click(panel.querySelector(`[data-agent-chip="${key}"]`) as HTMLElement);
   }
 
   function applyOpenQuestionWriteToCatalog(requestBody: Record<string, unknown>) {
@@ -1839,7 +1918,7 @@ describe("ResearchWorkbench assistant gap questions", () => {
     else category.entries.push(next);
   }
 
-  it("generates pending follow-up questions, writes/updates OQ entries and feeds the gap radar", async () => {
+  it("generates gap cards, writes a new OQ with an inline answer and updates an existing OQ", async () => {
     mocks.gapReply = {
       available: true,
       questions: [
@@ -1878,22 +1957,28 @@ describe("ResearchWorkbench assistant gap questions", () => {
 
     renderWorkbench();
     await waitForCatalog();
-    const panel = openAssistant();
-    const gapArea = gapSection(panel);
-    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.assistantGapAction }));
+    const panel = openPanel();
+    clickChip(panel, "gap_scan");
 
     await waitFor(() =>
       expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
         method: "POST",
-        body: JSON.stringify({ projectId: "p1", intent: "gap_questions" }),
+        body: JSON.stringify({
+          projectId: "p1",
+          intent: "gap_questions",
+          message: RESEARCH_COPY.chipGapScan,
+          context: { scope: "global", entryId: "00 项目知识索引" },
+        }),
       }),
     );
-    await within(gapArea).findByText(RESEARCH_COPY.assistantGapReady(2));
+    const gapCard = await waitFor(() => {
+      const node = panel.querySelector('[data-agent-card="gaps"]') as HTMLElement | null;
+      if (!node?.textContent?.includes(RESEARCH_COPY.gapCardTitle(2))) throw new Error("gap card missing");
+      return node;
+    });
     expect(mocks.knowledgeWrites).toHaveLength(0);
 
-    const firstCard = gapArea.querySelector(
-      '[data-gap-question="new:退款超期如何处理？"]',
-    ) as HTMLElement;
+    const firstCard = gapCard.querySelector('[data-gap-question="new:退款超期如何处理？"]') as HTMLElement;
     expect(firstCard).toBeTruthy();
     expect(firstCard.textContent).toContain("退款超期如何处理？");
     expect(firstCard.textContent).toContain(GAP_QUESTION_TYPE_LABELS.missing_rule);
@@ -1904,13 +1989,13 @@ describe("ResearchWorkbench assistant gap questions", () => {
     expect(firstCard.querySelector('[data-gap-source="BR-001"]')).toBeTruthy();
     expect(within(firstCard).getByRole("button", { name: RESEARCH_COPY.assistantGapWrite })).toBeTruthy();
 
-    const updateCard = gapArea.querySelector(
-      '[data-gap-question="OQ-001:发票规则"]',
-    ) as HTMLElement;
+    const updateCard = gapCard.querySelector('[data-gap-question="OQ-001:发票规则"]') as HTMLElement;
     expect(updateCard).toBeTruthy();
     expect(updateCard.textContent).toContain("OQ-001");
     expect(within(updateCard).getByRole("button", { name: RESEARCH_COPY.assistantGapUpdate })).toBeTruthy();
 
+    const firstAnswer = firstCard.querySelector("[data-gap-answer]") as HTMLTextAreaElement;
+    fireEvent.change(firstAnswer, { target: { value: "客户确认超期不退" } });
     fireEvent.click(within(firstCard).getByRole("button", { name: RESEARCH_COPY.assistantGapWrite }));
     await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
     const createWrite = mocks.knowledgeWrites[0]!;
@@ -1931,19 +2016,25 @@ describe("ResearchWorkbench assistant gap questions", () => {
     expect(createdEntry.status).toBe("待确认");
     expect(createdEntry.source).toBe("MAT-001、BR-001");
     expect(createdEntry.content).toContain("补充超期处理");
+    expect(createdEntry.content).toContain("现场回答：客户确认超期不退");
     expect(createdEntry.relatedRequirements).toEqual(["MULT-101"]);
-    expect(await within(gapArea).findByText(RESEARCH_COPY.assistantGapWritten("OQ-002"))).toBeTruthy();
-    expect(gapArea.querySelector('[data-gap-question="new:退款超期如何处理？"]')).toBeNull();
+    expect(await within(panel).findByText(RESEARCH_COPY.assistantGapWritten("OQ-002"))).toBeTruthy();
+    expect(gapCard.querySelector('[data-gap-question="new:退款超期如何处理？"]')).toBeNull();
 
-    const radar = screen.getByRole("region", { name: RESEARCH_COPY.gapRadarTitle });
-    await waitFor(() => expect(radar.textContent).toContain("OQ-002"));
-    expect(radar.textContent).toContain("退款超期如何处理？");
-    expect(radar.textContent).toContain("待确认");
-    expect(radar.textContent).toContain("OQ-001");
+    const updatedCatalog = mocks.catalog as {
+      knowledge: { key: string; entries: { id: string }[] }[];
+    };
+    await waitFor(() =>
+      expect(
+        updatedCatalog.knowledge
+          .find((category) => category.key === "open_question")
+          ?.entries.some((entry) => entry.id === "OQ-002"),
+      ).toBe(true),
+    );
 
-    const retryUpdateCard = gapArea.querySelector(
-      '[data-gap-question="OQ-001:发票规则"]',
-    ) as HTMLElement;
+    const retryUpdateCard = gapCard.querySelector('[data-gap-question="OQ-001:发票规则"]') as HTMLElement;
+    const updateAnswer = retryUpdateCard.querySelector("[data-gap-answer]") as HTMLTextAreaElement;
+    fireEvent.change(updateAnswer, { target: { value: "专票需财务额外审核" } });
     fireEvent.click(within(retryUpdateCard).getByRole("button", { name: RESEARCH_COPY.assistantGapUpdate }));
     await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(2));
     const updateWrite = mocks.knowledgeWrites[1]!;
@@ -1964,24 +2055,22 @@ describe("ResearchWorkbench assistant gap questions", () => {
     expect(updatedEntry.status).toBe("待确认");
     expect(updatedEntry.content).toContain("电子发票待确认");
     expect(updatedEntry.content).toContain("补充：补充专票规则");
+    expect(updatedEntry.content).toContain("现场回答：专票需财务额外审核");
     expect(updatedEntry.source).toContain("MAT-001");
     expect(updatedEntry.source).toContain("OQ-001");
-    expect(await within(gapArea).findByText(RESEARCH_COPY.assistantGapUpdated("OQ-001"))).toBeTruthy();
+    expect(await within(panel).findByText(RESEARCH_COPY.assistantGapUpdated("OQ-001"))).toBeTruthy();
   });
 
   it("shows explicit empty and unavailable gap states without fabricating questions", async () => {
     mocks.gapReply = { available: false, reason: "服务端未配置模型，助手不可用" };
     renderWorkbench();
     await waitForCatalog();
-    let panel = openAssistant();
-    let gapArea = gapSection(panel);
-    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.assistantGapAction }));
+    let panel = openPanel();
+    clickChip(panel, "gap_scan");
     expect(
-      await within(gapArea).findByText(
-        `${RESEARCH_COPY.assistantGapUnavailable}服务端未配置模型，助手不可用`,
-      ),
+      await within(panel).findByText(`${RESEARCH_COPY.agentUnavailable}服务端未配置模型，助手不可用`),
     ).toBeTruthy();
-    expect(gapArea.querySelector("[data-gap-question]")).toBeNull();
+    expect(panel.querySelector("[data-gap-question]")).toBeNull();
     expect(mocks.knowledgeWrites).toHaveLength(0);
     cleanup();
 
@@ -1989,26 +2078,34 @@ describe("ResearchWorkbench assistant gap questions", () => {
     mocks.gapReply = { available: true, questions: [] };
     renderWorkbench();
     await waitForCatalog();
-    panel = openAssistant();
-    gapArea = gapSection(panel);
-    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.assistantGapAction }));
-    expect(await within(gapArea).findByText(RESEARCH_COPY.assistantGapEmpty)).toBeTruthy();
-    expect(gapArea.querySelector("[data-gap-question]")).toBeNull();
+    panel = openPanel();
+    clickChip(panel, "gap_scan");
+    const emptyCard = await waitFor(() => {
+      const node = panel.querySelector('[data-agent-card="gaps"]') as HTMLElement | null;
+      if (!node) throw new Error("empty gap card missing");
+      return node;
+    });
+    expect(emptyCard.textContent).toContain(RESEARCH_COPY.gapCardEmpty);
+    expect(emptyCard.querySelector("[data-gap-question]")).toBeNull();
     cleanup();
 
     resetFixtures();
     mocks.catalog = catalogFixture({ materials: [] });
     renderWorkbench();
     await waitForCatalog();
-    panel = openAssistant();
-    gapArea = gapSection(panel);
-    expect(gapArea.getAttribute("data-assistant-compact")).toBe("gap");
-    expect(within(gapArea).queryByRole("button", { name: RESEARCH_COPY.assistantGapAction })).toBeNull();
-    mocks.request.mockClear();
-    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.deliverOpen }));
+    panel = openPanel();
+    const emptyGuide = panel.querySelector("[data-agent-empty]") as HTMLElement;
+    expect(emptyGuide.textContent).toContain(RESEARCH_COPY.agentEmptyGuide);
+    const beforeNoMaterials = mocks.request.mock.calls.length;
+    clickChip(panel, "gap_scan");
+    const notice = await waitFor(() => {
+      const node = panel.querySelector("[data-agent-notice]") as HTMLElement | null;
+      if (!node?.textContent?.includes(RESEARCH_COPY.agentFriendlyNoMaterial)) throw new Error("notice missing");
+      return node;
+    });
+    expect(mocks.request.mock.calls.length).toBe(beforeNoMaterials);
+    fireEvent.click(within(notice).getByRole("button", { name: RESEARCH_COPY.agentEmptyDeliver }));
     expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
-    expect(mocks.request.mock.calls.some(([path]) => path === "/api/workbench/assistant")).toBe(false);
-    expect(mocks.knowledgeWrites).toHaveLength(0);
     cleanup();
 
     resetFixtures();
@@ -2017,12 +2114,12 @@ describe("ResearchWorkbench assistant gap questions", () => {
     mocks.catalog = emptyTextCatalog;
     renderWorkbench();
     await waitForCatalog();
-    panel = openAssistant();
-    gapArea = gapSection(panel);
-    mocks.request.mockClear();
-    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.assistantGapAction }));
-    expect(await within(gapArea).findByText(RESEARCH_COPY.assistantGapNoSearchableText)).toBeTruthy();
-    expect(mocks.request.mock.calls.some(([path]) => path === "/api/workbench/assistant")).toBe(false);
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    panel = openPanel();
+    const beforeEmptyText = mocks.request.mock.calls.length;
+    clickChip(panel, "gap_scan");
+    expect(await within(panel).findByText(RESEARCH_COPY.assistantGapNoSearchableText)).toBeTruthy();
+    expect(mocks.request.mock.calls.length).toBe(beforeEmptyText);
   });
 
   it("keeps a pending gap question on 409 conflict and succeeds after refresh retry", async () => {
@@ -2055,24 +2152,23 @@ describe("ResearchWorkbench assistant gap questions", () => {
 
     renderWorkbench();
     await waitForCatalog();
-    const panel = openAssistant();
-    const gapArea = gapSection(panel);
-    fireEvent.click(within(gapArea).getByRole("button", { name: RESEARCH_COPY.assistantGapAction }));
-    await within(gapArea).findByText(RESEARCH_COPY.assistantGapReady(1));
+    const panel = openPanel();
+    clickChip(panel, "gap_scan");
+    const gapCard = await waitFor(() => {
+      const node = panel.querySelector('[data-agent-card="gaps"]') as HTMLElement | null;
+      if (!node?.textContent?.includes(RESEARCH_COPY.gapCardTitle(1))) throw new Error("gap card missing");
+      return node;
+    });
 
-    const card = gapArea.querySelector(
-      '[data-gap-question="new:退款超期如何处理？"]',
-    ) as HTMLElement;
+    const card = gapCard.querySelector('[data-gap-question="new:退款超期如何处理？"]') as HTMLElement;
     fireEvent.click(within(card).getByRole("button", { name: RESEARCH_COPY.assistantGapWrite }));
     expect(
       await within(card).findByText(`${RESEARCH_COPY.assistantGapConflict}版本已更新`),
     ).toBeTruthy();
-    expect(gapArea.querySelector('[data-gap-question="new:退款超期如何处理？"]')).toBeTruthy();
+    expect(gapCard.querySelector('[data-gap-question="new:退款超期如何处理？"]')).toBeTruthy();
     expect(mocks.knowledgeWrites).toHaveLength(0);
 
-    const retryCard = gapArea.querySelector(
-      '[data-gap-question="new:退款超期如何处理？"]',
-    ) as HTMLElement;
+    const retryCard = gapCard.querySelector('[data-gap-question="new:退款超期如何处理？"]') as HTMLElement;
     fireEvent.click(within(retryCard).getByRole("button", { name: RESEARCH_COPY.assistantGapWrite }));
     await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
     expect(mocks.knowledgeWrites[0]!.entry).toMatchObject({
@@ -2084,9 +2180,8 @@ describe("ResearchWorkbench assistant gap questions", () => {
 });
 
 describe("ResearchWorkbench assistant structured answers", () => {
-  function openAssistant() {
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.rightViewAssistant }));
-    return screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle });
+  function openPanel() {
+    return screen.getByRole("region", { name: RESEARCH_COPY.agentRailTitle });
   }
 
   function applyOpenQuestionWriteToCatalog(requestBody: Record<string, unknown>) {
@@ -2121,26 +2216,26 @@ describe("ResearchWorkbench assistant structured answers", () => {
   }
 
   function ask(panel: HTMLElement, question: string) {
-    fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.assistantQuestionLabel), {
+    fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.agentInputLabel), {
       target: { value: question },
     });
-    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.assistantAsk }));
+    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.agentSend }));
   }
 
-  it("shows validated citations and jumps to the cited knowledge entry or material", async () => {
+  it("shows validated citations and opens the cited source in the evidence drawer with highlight", async () => {
     mocks.assistantReply = {
       available: true,
       reply: "签收后 7 天内可退款（BR-001，已确认）。",
       grounded: true,
       citations: [
-        { type: "material", id: "MAT-001", title: "客户访谈" },
+        { type: "material", id: "MAT-001", title: "客户访谈", quote: "客户希望支持导出。" },
         { type: "knowledge", id: "BR-001", title: "退款规则" },
       ],
       suggestedQuestions: [],
     };
     renderWorkbench();
     await waitForCatalog();
-    const panel = openAssistant();
+    const panel = openPanel();
     ask(panel, "退款规则是什么？");
 
     const replyBlock = (await waitFor(() => {
@@ -2156,19 +2251,21 @@ describe("ResearchWorkbench assistant structured answers", () => {
     expect(knowledgeCitation.textContent).toContain("退款规则");
     expect(materialCitation.textContent).toContain("客户访谈");
 
-    fireEvent.click(knowledgeCitation);
-    await waitFor(() =>
-      expect(screen.getByText(RESEARCH_COPY.copilotTarget("业务规则"))).toBeTruthy(),
-    );
+    fireEvent.click(materialCitation);
+    const drawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
+    expect(drawer.querySelector('[data-evidence-material="MAT-001"]')).toBeTruthy();
+    const highlight = drawer.querySelector("[data-evidence-highlight]") as HTMLElement;
+    expect(highlight.textContent).toBe("客户希望支持导出。");
+    fireEvent.click(within(drawer).getByRole("button", { name: RESEARCH_COPY.evidenceDrawerBack }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle })).toBeNull());
 
-    const materialCitationAgain = panel.querySelector('[data-citation-id="MAT-001"]') as HTMLElement;
-    fireEvent.click(materialCitationAgain);
-    await waitFor(() =>
-      expect(screen.getByText(RESEARCH_COPY.copilotTarget("MAT-001 客户访谈"))).toBeTruthy(),
-    );
+    const citationAgain = panel.querySelector('[data-citation-id="BR-001"]') as HTMLElement;
+    fireEvent.click(citationAgain);
+    const entryDrawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
+    expect(entryDrawer.querySelector('[data-evidence-material="MAT-001"]')).toBeTruthy();
   });
 
-  it("shows the ungrounded notice and converts a suggested question into a pending OQ feeding the radar", async () => {
+  it("shows the ungrounded notice and converts a suggested question into a pending OQ", async () => {
     mocks.assistantReply = {
       available: true,
       reply: "知识库中没有找到关于退货的依据。",
@@ -2184,7 +2281,7 @@ describe("ResearchWorkbench assistant structured answers", () => {
     renderWorkbench();
     await waitForCatalog();
     fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
-    const panel = openAssistant();
+    const panel = openPanel();
     ask(panel, "退货怎么办？");
 
     const replyBlock = (await waitFor(() => {
@@ -2239,11 +2336,14 @@ describe("ResearchWorkbench assistant structured answers", () => {
       within(convertedCard).queryByRole("button", { name: RESEARCH_COPY.assistantSuggestedConvert }),
     ).toBeNull();
     expect(mocks.knowledgeWrites).toHaveLength(1);
-
-    const radar = screen.getByRole("region", { name: RESEARCH_COPY.gapRadarTitle });
-    await waitFor(() => expect(radar.textContent).toContain("OQ-002"));
-    expect(radar.textContent).toContain("退货超期如何处理？");
-    expect(radar.textContent).toContain("待确认");
+    const catalog = mocks.catalog as { knowledge: { key: string; entries: { id: string }[] }[] };
+    await waitFor(() =>
+      expect(
+        catalog.knowledge
+          .find((category) => category.key === "open_question")
+          ?.entries.some((item) => item.id === "OQ-002"),
+      ).toBe(true),
+    );
   });
 
   it("keeps the suggested question on a 409 conflict and converts it after retry", async () => {
@@ -2272,7 +2372,7 @@ describe("ResearchWorkbench assistant structured answers", () => {
 
     renderWorkbench();
     await waitForCatalog();
-    const panel = openAssistant();
+    const panel = openPanel();
     ask(panel, "超期退款怎么办？");
 
     const card = (await waitFor(() => {
@@ -2304,7 +2404,7 @@ describe("ResearchWorkbench assistant structured answers", () => {
     mocks.assistantReply = { available: true, reply: "旧版纯文本回答。" };
     renderWorkbench();
     await waitForCatalog();
-    const panel = openAssistant();
+    const panel = openPanel();
     ask(panel, "旧问题？");
 
     const replyBlock = (await waitFor(() => {
@@ -2316,6 +2416,137 @@ describe("ResearchWorkbench assistant structured answers", () => {
     expect(replyBlock.querySelector("[data-assistant-citations]")).toBeNull();
     expect(replyBlock.querySelector("[data-assistant-suggestions]")).toBeNull();
     expect(mocks.createDocComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows loading, retries a failed natural-language request, and renders compound cards", async () => {
+    mocks.assistantReply = {
+      available: true,
+      intent: "compound",
+      reply: "已完成整理与缺口扫描。",
+      results: [
+        {
+          kind: "drafts",
+          available: true,
+          entries: [
+            { category: "business_rule", title: "复合草稿", content: "复合内容", source: "MAT-001" },
+          ],
+        },
+        {
+          kind: "gap_questions",
+          available: true,
+          questions: [
+            {
+              title: "复合缺口？",
+              content: "补充",
+              gapType: "missing_rule",
+              reason: "原因",
+              sources: ["MAT-001"],
+              priority: "medium",
+              existingOqId: null,
+              updateable: false,
+            },
+          ],
+        },
+      ],
+    };
+    const baseRequest = mocks.request.getMockImplementation()!;
+    let attempts = 0;
+    let rejectFirst: ((error: Error) => void) | null = null;
+    mocks.request.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
+      if (path === "/api/workbench/assistant") {
+        attempts += 1;
+        if (attempts === 1) {
+          return new Promise((_, reject) => {
+            rejectFirst = reject;
+          });
+        }
+      }
+      return baseRequest(path, init);
+    });
+
+    renderWorkbench();
+    await waitForCatalog();
+    const panel = openPanel();
+    ask(panel, "先整理所选素材，再扫描知识缺口");
+    await waitFor(() => expect(rejectFirst).not.toBeNull());
+    expect(panel.querySelector("[data-agent-loading]")).toBeTruthy();
+    rejectFirst!(new Error("网络中断"));
+
+    expect(
+      await within(panel).findByText(`${RESEARCH_COPY.agentRequestFailed}网络中断`),
+    ).toBeTruthy();
+    const retry = panel.querySelector("[data-agent-retry]") as HTMLButtonElement;
+    expect(retry).toBeTruthy();
+    fireEvent.click(retry);
+    await waitFor(() => expect(panel.querySelectorAll("[data-agent-card]").length).toBe(2));
+    expect(panel.textContent).toContain(RESEARCH_COPY.draftCardTitle(1));
+    expect(panel.textContent).toContain(RESEARCH_COPY.gapCardTitle(1));
+    expect(attempts).toBe(2);
+  });
+
+  it("resolves the context capsule across selection, preview, manual @ reference and removal", async () => {
+    const fixture = catalogFixture();
+    (fixture.materials as Record<string, unknown>[]).push({
+      doc_id: "doc-mat-2",
+      doc_title: "MAT-002 现场录音",
+      revision: 1,
+      material_id: "MAT-002",
+      name: "现场录音",
+      material_type: "音视频",
+      source: "现场走访",
+      collected_at: "2026-12-02",
+      related_requirements: [],
+      status: "待处理",
+      searchable_text: "现场录音正文",
+      issues: [],
+    });
+    mocks.catalog = fixture;
+    renderWorkbench();
+    await waitForCatalog();
+
+    const capsule = () => document.querySelector("[data-context-capsule]") as HTMLElement;
+    expect(capsule().textContent).toContain(RESEARCH_COPY.contextGlobal);
+
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    await waitFor(() => expect(capsule().textContent).toContain(RESEARCH_COPY.contextPreview("客户访谈")));
+
+    fireEvent.click(screen.getByRole("checkbox", { name: RESEARCH_COPY.materialSelectLabel("MAT-002") }));
+    await waitFor(() => expect(capsule().textContent).toContain(RESEARCH_COPY.contextSelection(1)));
+    expect(capsule().querySelector('[data-context-material="MAT-002"]')).toBeTruthy();
+
+    fireEvent.click(within(capsule()).getByRole("button", { name: RESEARCH_COPY.contextRemove("现场录音") }));
+    await waitFor(() => expect(capsule().textContent).toContain(RESEARCH_COPY.contextPreview("客户访谈")));
+
+    fireEvent.change(capsule().querySelector("[data-context-add]") as HTMLSelectElement, {
+      target: { value: "MAT-002" },
+    });
+    await waitFor(() => expect(capsule().textContent).toContain(RESEARCH_COPY.contextReference(1)));
+    expect(capsule().querySelector('[data-context-material="MAT-002"]')).toBeTruthy();
+
+    fireEvent.click(within(capsule()).getByRole("button", { name: RESEARCH_COPY.contextRemove("现场录音") }));
+    await waitFor(() => expect(capsule().textContent).toContain(RESEARCH_COPY.contextPreview("客户访谈")));
+
+    fireEvent.click(within(capsule()).getByRole("button", { name: RESEARCH_COPY.contextRemove("客户访谈") }));
+    await waitFor(() => expect(capsule().textContent).toContain(RESEARCH_COPY.contextGlobal));
+  });
+
+  it("moves focus into the evidence drawer, closes with Escape and restores the trigger focus", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+    const card = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
+    const trigger = within(card).getByRole("button", { name: RESEARCH_COPY.evidenceDrawerOpen("BR-001") }) as HTMLElement;
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const drawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
+    const back = within(drawer).getByRole("button", { name: RESEARCH_COPY.evidenceDrawerBack });
+    expect(document.activeElement).toBe(back);
+    fireEvent.keyDown(drawer, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle })).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+    expect(screen.getByLabelText(RESEARCH_COPY.agentInputLabel)).toBeTruthy();
+    expect(document.querySelector('[data-context-capsule]')).toBeTruthy();
   });
 });
 
@@ -2445,15 +2676,22 @@ describe("ResearchWorkbench topbar delivery, extraction badges and material mult
     fireEvent.click(checkbox);
     expect(checkbox.getAttribute("aria-checked")).toBe("true");
     expect(materialButton.getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeTruthy();
     expect(document.querySelector("[data-selection-count]")?.textContent).toContain(
       RESEARCH_COPY.materialSelectionCount(1),
+    );
+    await waitFor(() =>
+      expect(document.querySelector("[data-context-capsule]")?.textContent).toContain(
+        RESEARCH_COPY.contextSelection(1),
+      ),
     );
 
     fireEvent.click(materialButton);
     await waitFor(() => expect(materialButton.getAttribute("aria-pressed")).toBe("true"));
     expect(checkbox.getAttribute("aria-checked")).toBe("true");
-    expect(screen.queryByRole("region", { name: RESEARCH_COPY.assistantTitle })).toBeNull();
+    // Selection keeps priority over the preview in the shared context capsule.
+    expect(document.querySelector("[data-context-capsule]")?.textContent).toContain(
+      RESEARCH_COPY.contextSelection(1),
+    );
   });
 
   it("scopes select-all and select-all-unextracted to the visible filtered and searched list", async () => {

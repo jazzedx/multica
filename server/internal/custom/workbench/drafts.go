@@ -111,36 +111,66 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
 		return
 	}
-	project, err := e.Store.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{
+	result, err := e.extractDraftsForProject(r.Context(), request, actor)
+	if err != nil {
+		writeProjectLookupError(w, err, "failed to read the project knowledge base")
+		return
+	}
+	if !result.available {
+		writeJSON(w, http.StatusOK, unavailableReply{Reason: result.reason})
+		return
+	}
+	writeJSON(w, http.StatusOK, draftsAvailableReply{Available: true, Entries: result.entries})
+}
+
+type draftExtractionOutcome struct {
+	available bool
+	reason    string
+	entries   []draftItem
+}
+
+// extractDraftsForProject runs the fixed draft extraction for a validated
+// request. Membership and visibility are checked by the caller. An empty
+// material scope selects all materials with searchable text (up to the cap),
+// which lets auto-routed global requests extract from the whole project.
+func (e Endpoint) extractDraftsForProject(rctx context.Context, request draftRequest, actor Actor) (draftExtractionOutcome, error) {
+	project, err := e.Store.GetProjectInWorkspace(rctx, db.GetProjectInWorkspaceParams{
 		ID:          request.project,
 		WorkspaceID: actor.WorkspaceID,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "project not found")
-			return
+			return draftExtractionOutcome{}, errProjectNotFound
 		}
-		writeError(w, http.StatusInternalServerError, "failed to read the project knowledge base")
-		return
+		return draftExtractionOutcome{}, err
 	}
 
 	knowledgeStore, ok := e.Store.(knowledgebase.Store)
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "failed to read the project knowledge base")
-		return
+		return draftExtractionOutcome{}, errKnowledgeBaseUnavail
 	}
-	catalog, err := knowledgebase.LoadCatalog(r.Context(), knowledgeStore, actor.WorkspaceID, util.UUIDToString(request.project), project.Title)
+	catalog, err := knowledgebase.LoadCatalog(rctx, knowledgeStore, actor.WorkspaceID, util.UUIDToString(request.project), project.Title)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to read the project knowledge base")
-		return
+		return draftExtractionOutcome{}, err
 	}
 
-	materials := make([]knowledgebase.MaterialDoc, 0, len(request.materialIDs))
-	for _, materialID := range request.materialIDs {
+	materialIDs := request.materialIDs
+	if len(materialIDs) == 0 {
+		for _, material := range catalog.Materials {
+			if strings.TrimSpace(material.SearchableText) == "" {
+				continue
+			}
+			materialIDs = append(materialIDs, material.MaterialID)
+			if len(materialIDs) >= maxDraftMaterials {
+				break
+			}
+		}
+	}
+	materials := make([]knowledgebase.MaterialDoc, 0, len(materialIDs))
+	for _, materialID := range materialIDs {
 		material := findMaterial(catalog, materialID)
 		if material == nil {
-			writeError(w, http.StatusNotFound, "material not found")
-			return
+			return draftExtractionOutcome{}, errMaterialNotFound
 		}
 		materials = append(materials, *material)
 	}
@@ -151,8 +181,7 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 		}
 	}
 	if len(usable) == 0 {
-		writeJSON(w, http.StatusOK, draftsAvailableReply{Available: true, Entries: []draftItem{}})
-		return
+		return draftExtractionOutcome{available: true, entries: []draftItem{}}, nil
 	}
 
 	existing := make([]knowledgebase.KnowledgeEntry, 0)
@@ -160,18 +189,16 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 		existing = append(existing, category.Entries...)
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
+	ctx, cancel := context.WithTimeout(rctx, e.timeout())
 	defer cancel()
 
 	raw, err := e.Model.GenerateJSON(ctx, assistantModel, draftSystemPrompt, draftPrompt(project.Title, usable, existing), 0, maxDraftCompletionTokens)
 	if err != nil {
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonUpstreamFailed})
-		return
+		return draftExtractionOutcome{available: false, reason: reasonUpstreamFailed}, nil
 	}
 	drafts, ok := parseDraftReply(raw)
 	if !ok {
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonBadModelOutput})
-		return
+		return draftExtractionOutcome{available: false, reason: reasonBadModelOutput}, nil
 	}
 	allowed := make(map[string]string, len(usable))
 	for _, material := range usable {
@@ -185,7 +212,7 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 			drafts[i].Source = fallbackSource
 		}
 	}
-	writeJSON(w, http.StatusOK, draftsAvailableReply{Available: true, Entries: drafts})
+	return draftExtractionOutcome{available: true, entries: drafts}, nil
 }
 
 func (e Endpoint) timeout() time.Duration {

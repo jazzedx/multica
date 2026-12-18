@@ -22,8 +22,9 @@ const projectSystemPrompt = `你是项目调研工作台的「追问助手」。
 - 检索片段只覆盖与问题最相关的部分；没有检索到依据时，要说明知识库里没有找到依据，不要猜测或补全。
 - 用与用户提问相同的语言回答。
 - 只输出一个 JSON 对象，不要输出任何其他文字，也不要包在代码块里。
-- JSON 的形状是：{"reply": "给用户看的回答", "grounded": true, "citations": [{"type": "material", "id": "MAT-001"}], "suggestedQuestions": [{"question": "可直接追问客户或业务方的问句", "reason": "为什么需要追问"}]}
+- JSON 的形状是：{"reply": "给用户看的回答", "grounded": true, "citations": [{"type": "material", "id": "MAT-001", "quote": "素材中的原文片段"}], "suggestedQuestions": [{"question": "可直接追问客户或业务方的问句", "reason": "为什么需要追问"}]}
 - grounded 表示回答是否有给出的项目素材、知识条目或未决 OQ 作为依据：有依据时为 true，并在 citations 中列出支撑回答的真实来源（type 只能是 material、knowledge、open_question，id 填素材 MAT-NNN 或知识条目 BP/BR/TM/RL/PN/OQ-NNN）；只能引用索引或片段里出现过的编号，不要编造 ID。
+- 引用素材时，如果回答基于素材正文中的具体句子，请在 citation 的 quote 中填写该句在素材可检索文本中的原文片段（逐字摘录，不要改写）；不确定时可以省略 quote。
 - 没有检索到依据或知识库无法回答时，grounded 必须为 false，不得编造；reply 必须明确说明知识库中没有找到依据，citations 为空数组，并在 suggestedQuestions 中给出 1-3 条可直接用于追问客户或业务方的问句。
 - 有依据但存在明显缺口时，也可以在 suggestedQuestions 中给出 0-3 条建议追问问句；建议问句要简洁、具体、可直接提问。
 - 回答要简洁、具体、可执行；需要人确认或操作的事项，说明由人在页面上操作。
@@ -61,6 +62,7 @@ func loadProjectFacts(
 	projectID pgtype.UUID,
 	projectTitle string,
 	zone string,
+	materialScope []string,
 ) (projectFacts, error) {
 	knowledgeStore, ok := store.(knowledgebase.Store)
 	if !ok {
@@ -79,7 +81,31 @@ func loadProjectFacts(
 	if catalog == nil {
 		return facts, nil
 	}
+	scopeSet := map[string]bool{}
+	for _, rawID := range materialScope {
+		id := strings.ToUpper(strings.TrimSpace(rawID))
+		if id != "" {
+			scopeSet[id] = true
+		}
+	}
+	if len(scopeSet) > 0 {
+		found := map[string]bool{}
+		for _, material := range catalog.Materials {
+			key := strings.ToUpper(strings.TrimSpace(material.MaterialID))
+			if scopeSet[key] {
+				found[key] = true
+			}
+		}
+		for id := range scopeSet {
+			if !found[id] {
+				return projectFacts{}, errMaterialNotFound
+			}
+		}
+	}
 	for _, material := range catalog.Materials {
+		if len(scopeSet) > 0 && !scopeSet[strings.ToUpper(strings.TrimSpace(material.MaterialID))] {
+			continue
+		}
 		meta := fmt.Sprintf("%s；来源：%s；采集时间：%s；处理状态：%s", material.MaterialType, material.Source, material.CollectedAt, material.Status)
 		if len(material.Attachments) > 0 {
 			names := make([]string, 0, len(material.Attachments))
@@ -310,6 +336,13 @@ type projectCitation struct {
 	Type  string `json:"type"`
 	ID    string `json:"id"`
 	Title string `json:"title"`
+	// Quote is an optional server-validated excerpt from the cited material's
+	// searchable text; Start/End are rune offsets into that text. Missing when
+	// the model supplied no exact substring, so the page can degrade to the
+	// material-level preview.
+	Quote string `json:"quote,omitempty"`
+	Start int    `json:"start,omitempty"`
+	End   int    `json:"end,omitempty"`
 }
 
 type projectSuggestedQuestion struct {
@@ -366,6 +399,16 @@ func (f projectFacts) citationIndex() map[string]projectCitation {
 	return index
 }
 
+func materialBody(facts projectFacts, materialID string) (string, bool) {
+	wanted := strings.ToUpper(strings.TrimSpace(materialID))
+	for _, material := range facts.Materials {
+		if strings.ToUpper(strings.TrimSpace(material.ID)) == wanted {
+			return material.Body, true
+		}
+	}
+	return "", false
+}
+
 // parseProjectReply validates and cleans one structured project assistant
 // reply. Citations are filtered against the server projection; a grounded
 // answer without at least one valid citation is downgraded to ungrounded so
@@ -398,8 +441,9 @@ func parseProjectReply(raw string, facts projectFacts) (parsedProjectReply, bool
 			break
 		}
 		var item struct {
-			Type string `json:"type"`
-			ID   string `json:"id"`
+			Type  string `json:"type"`
+			ID    string `json:"id"`
+			Quote string `json:"quote"`
 		}
 		if err := json.Unmarshal(itemRaw, &item); err != nil {
 			continue
@@ -413,6 +457,16 @@ func parseProjectReply(raw string, facts projectFacts) (parsedProjectReply, bool
 			continue
 		}
 		seenCitations[key] = true
+		if quote := strings.TrimSpace(item.Quote); quote != "" && canonical.Type == "material" {
+			if body, exists := materialBody(facts, canonical.ID); exists {
+				if offset := strings.Index(body, quote); offset >= 0 {
+					exact := body[offset : offset+len(quote)]
+					canonical.Quote = exact
+					canonical.Start = utf8.RuneCountInString(body[:offset])
+					canonical.End = canonical.Start + utf8.RuneCountInString(exact)
+				}
+			}
+		}
 		citations = append(citations, canonical)
 	}
 	grounded := payload.Grounded != nil && *payload.Grounded && len(citations) > 0

@@ -292,6 +292,15 @@ type gapQuestionItem struct {
 type gapQuestionsAvailableReply struct {
 	Available bool              `json:"available"`
 	Questions []gapQuestionItem `json:"questions"`
+	Intent    string            `json:"intent,omitempty"`
+	Reply     string            `json:"reply,omitempty"`
+	Results   []assistantResult `json:"results,omitempty"`
+}
+
+type gapExtractionOutcome struct {
+	available bool
+	reason    string
+	questions []gapQuestionItem
 }
 
 func (e Endpoint) answerGapQuestions(w http.ResponseWriter, r *http.Request, request Request, actor Actor) {
@@ -299,57 +308,80 @@ func (e Endpoint) answerGapQuestions(w http.ResponseWriter, r *http.Request, req
 	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
 		return
 	}
-	project, err := e.Store.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{
+	outcome, err := e.answerGapQuestionsForProject(r.Context(), request, actor)
+	if err != nil {
+		writeProjectLookupError(w, err, "failed to read the project knowledge base")
+		return
+	}
+	if !outcome.available {
+		writeJSON(w, http.StatusOK, unavailableReply{Reason: outcome.reason})
+		return
+	}
+	questions := outcome.questions
+	if questions == nil {
+		questions = []gapQuestionItem{}
+	}
+	writeJSON(w, http.StatusOK, gapQuestionsAvailableReply{
+		Available: true,
+		Questions: questions,
+		Intent:    IntentGapQuestions,
+		Reply:     gapResultReply(questions),
+		Results: []assistantResult{{
+			Kind:      "gap_questions",
+			Available: true,
+			Questions: questions,
+		}},
+	})
+}
+
+// answerGapQuestionsForProject runs the fixed gap analysis for a validated
+// request. Membership and visibility are checked by the caller.
+func (e Endpoint) answerGapQuestionsForProject(rctx context.Context, request Request, actor Actor) (gapExtractionOutcome, error) {
+	project, err := e.Store.GetProjectInWorkspace(rctx, db.GetProjectInWorkspaceParams{
 		ID:          request.project,
 		WorkspaceID: actor.WorkspaceID,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "project not found")
-			return
+			return gapExtractionOutcome{}, errProjectNotFound
 		}
-		writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
-		return
+		return gapExtractionOutcome{}, err
 	}
 
 	knowledgeStore, ok := e.Store.(knowledgebase.Store)
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "failed to read the project knowledge base")
-		return
+		return gapExtractionOutcome{}, errKnowledgeBaseUnavail
 	}
-	catalog, err := knowledgebase.LoadCatalog(r.Context(), knowledgeStore, actor.WorkspaceID, util.UUIDToString(request.project), project.Title)
+	catalog, err := knowledgebase.LoadCatalog(rctx, knowledgeStore, actor.WorkspaceID, util.UUIDToString(request.project), project.Title)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to read the project knowledge base")
-		return
+		return gapExtractionOutcome{}, err
 	}
 
 	gapCtx, err := buildGapContext(catalog, request.materialIDs)
 	if err != nil {
 		if errors.Is(err, errGapMaterialNotFound) {
-			writeError(w, http.StatusNotFound, "material not found")
-			return
+			return gapExtractionOutcome{}, errGapMaterialNotFound
 		}
-		writeError(w, http.StatusInternalServerError, "failed to read the project knowledge base")
-		return
+		return gapExtractionOutcome{}, err
 	}
 	if !gapCtx.hasUsableMaterial() {
-		writeJSON(w, http.StatusOK, gapQuestionsAvailableReply{Available: true, Questions: []gapQuestionItem{}})
-		return
+		return gapExtractionOutcome{available: true, questions: []gapQuestionItem{}}, nil
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
+	ctx, cancel := context.WithTimeout(rctx, e.timeout())
 	defer cancel()
 	raw, err := e.Model.GenerateJSON(ctx, assistantModel, gapSystemPrompt, gapCtx.prompt(project.Title), 0, maxGapCompletionTokens)
 	if err != nil {
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonUpstreamFailed})
-		return
+		return gapExtractionOutcome{available: false, reason: reasonUpstreamFailed}, nil
 	}
 	questions, ok := parseGapQuestionReply(raw, gapCtx)
 	if !ok {
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonBadModelOutput})
-		return
+		return gapExtractionOutcome{available: false, reason: reasonBadModelOutput}, nil
 	}
-	writeJSON(w, http.StatusOK, gapQuestionsAvailableReply{Available: true, Questions: questions})
+	if questions == nil {
+		questions = []gapQuestionItem{}
+	}
+	return gapExtractionOutcome{available: true, questions: questions}, nil
 }
 
 var gapQuestionTypes = map[string]bool{

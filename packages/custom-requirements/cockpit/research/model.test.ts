@@ -43,7 +43,10 @@ import {
   parseGapQuestionsReply,
   parseMaterialAttachments,
   parseResearchAssistantReply,
+  parseWorkbenchAssistantReply,
   resolveGapQuestionWriteTarget,
+  resolveResearchContext,
+  chunkMaterialIds,
   suggestedQuestionKey,
   renderKnowledgeEntry,
   renderMaterialDoc,
@@ -1187,5 +1190,186 @@ describe("material extraction state, filtering and selection", () => {
     expect(applyMaterialSelection(selected, ["MAT-002"], false)).toEqual(["MAT-001"]);
     expect(applyMaterialSelection(selected, ["MAT-001", "MAT-002"], false)).toEqual([]);
     expect(applyMaterialSelection(selected, [], false)).toEqual(["MAT-001", "MAT-002"]);
+  });
+});
+
+describe("unified agent context, intent replies and inline gap answers (MULT-121)", () => {
+  it("resolves context capsule priority across selection, preview, manual reference and global", () => {
+    expect(resolveResearchContext({})).toEqual({
+      scope: "global",
+      source: "global",
+      materialIds: [],
+      previewMaterialId: null,
+    });
+    expect(resolveResearchContext({ previewMaterialId: " mat-001 " })).toEqual({
+      scope: "preview",
+      source: "preview",
+      materialIds: ["MAT-001"],
+      previewMaterialId: "MAT-001",
+    });
+    expect(
+      resolveResearchContext({
+        selectedMaterialIds: ["MAT-002", "mat-002", " "],
+        previewMaterialId: "MAT-001",
+      }),
+    ).toEqual({
+      scope: "selection",
+      source: "selection",
+      materialIds: ["MAT-002"],
+      previewMaterialId: "MAT-001",
+    });
+    expect(
+      resolveResearchContext({ referencedMaterialIds: ["mat-003"], previewMaterialId: "MAT-001" }),
+    ).toEqual({
+      scope: "selection",
+      source: "reference",
+      materialIds: ["MAT-003"],
+      previewMaterialId: "MAT-001",
+    });
+    expect(
+      resolveResearchContext({
+        selectedMaterialIds: ["MAT-001"],
+        referencedMaterialIds: ["MAT-002", "MAT-001"],
+      }),
+    ).toEqual({
+      scope: "selection",
+      source: "selection",
+      materialIds: ["MAT-001", "MAT-002"],
+      previewMaterialId: null,
+    });
+  });
+
+  it("chunks material scopes into server-sized batches without duplicates", () => {
+    const ids = Array.from({ length: 13 }, (_, index) => `MAT-${String(index + 1).padStart(3, "0")}`);
+    ids.push("mat-001", " ");
+    expect(chunkMaterialIds(ids, 10)).toEqual([
+      ids.slice(0, 10),
+      ["MAT-011", "MAT-012", "MAT-013"],
+    ]);
+    expect(chunkMaterialIds([], 10)).toEqual([]);
+  });
+
+  it("parses unified intent replies into results and keeps legacy question replies readable", () => {
+    const extract = parseWorkbenchAssistantReply({
+      available: true,
+      intent: "extract_drafts",
+      reply: "已整理出 1 条待确认知识草稿。",
+      entries: [{ category: "business_rule", title: "导出规则", content: "支持导出", source: "MAT-001" }],
+      results: [
+        {
+          kind: "drafts",
+          available: true,
+          entries: [{ category: "business_rule", title: "导出规则", content: "支持导出", source: "MAT-001" }],
+        },
+      ],
+    });
+    expect(extract).toMatchObject({
+      available: true,
+      intent: "extract_drafts",
+      results: [
+        {
+          kind: "drafts",
+          available: true,
+          entries: [{ category: "business_rule", title: "导出规则", content: "支持导出", source: "MAT-001" }],
+        },
+      ],
+    });
+
+    const legacyGap = parseWorkbenchAssistantReply({
+      available: true,
+      reply: "已识别 1 条缺口。",
+      questions: [
+        {
+          title: "退款超期如何处理？",
+          content: "补充",
+          gapType: "missing_rule",
+          reason: "未说明",
+          sources: ["MAT-001"],
+          priority: "high",
+        },
+      ],
+    });
+    expect(legacyGap).toMatchObject({
+      available: true,
+      intent: "gap_questions",
+      results: [{ kind: "gap_questions", available: true }],
+    });
+
+    const compound = parseWorkbenchAssistantReply({
+      available: true,
+      intent: "compound",
+      reply: "已完成。",
+      results: [
+        { kind: "drafts", available: true, entries: [] },
+        { kind: "gap_questions", available: false, reason: "模型不可用" },
+      ],
+    });
+    expect(compound).toMatchObject({ available: true, intent: "compound" });
+    if (compound.available) {
+      expect(compound.results).toHaveLength(2);
+      expect(compound.results[1]).toMatchObject({
+        kind: "gap_questions",
+        available: false,
+        reason: "模型不可用",
+      });
+    }
+
+    expect(parseWorkbenchAssistantReply({ available: false, reason: "未配置" })).toEqual({
+      available: false,
+      reason: "未配置",
+    });
+  });
+
+  it("appends inline gap answers when building or updating pending OQ entries", () => {
+    const catalog = parseKnowledgeBase({
+      ...RAW_CATALOG,
+      knowledge: RAW_CATALOG.knowledge.map((category) =>
+        category.key === "open_question"
+          ? {
+              ...category,
+              entries: [
+                {
+                  id: "OQ-001",
+                  title: "发票规则",
+                  content: "电子发票待确认",
+                  source: "MAT-001",
+                  status: "待确认",
+                  line: 3,
+                  issues: [],
+                },
+              ],
+            }
+          : category,
+      ),
+    })!;
+    const question: GapQuestion = {
+      title: "退款超期如何处理？",
+      content: "补充超期处理",
+      gapType: "missing_rule",
+      reason: "素材未说明超期",
+      sources: ["MAT-001"],
+      priority: "high",
+      existingOqId: null,
+      updateable: false,
+    };
+    const created = buildNewGapOpenQuestion(catalog, question, [], "客户确认超期不退");
+    expect(created?.content).toContain("补充超期处理");
+    expect(created?.content).toContain("现场回答：客户确认超期不退");
+    expect(created?.status).toBe("待确认");
+
+    const existing = catalog.knowledge
+      .find((category) => category.key === "open_question")!
+      .entries.find((entry) => entry.id === "OQ-001")!;
+    const updated = buildUpdatedGapOpenQuestion(
+      existing,
+      { ...question, title: "发票规则", existingOqId: "OQ-001", updateable: true },
+      catalog,
+      "专票需财务审核",
+    );
+    expect(updated.id).toBe("OQ-001");
+    expect(updated.content).toContain("电子发票待确认");
+    expect(updated.content).toContain("补充：补充超期处理");
+    expect(updated.content).toContain("现场回答：专票需财务审核");
+    expect(updated.status).toBe("待确认");
   });
 });
