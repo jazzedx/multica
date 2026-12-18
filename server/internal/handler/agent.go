@@ -2297,6 +2297,10 @@ func redactAgentResponseForActor(resp *AgentResponse, r *http.Request, actorType
 	}
 }
 
+// agentPersonalCopyExistsCode marks a refused restore of a personal copy of
+// a shared definition while its owner already has another active copy.
+const agentPersonalCopyExistsCode = "agent_personal_copy_exists"
+
 // agentDefinitionInUseCode marks a refused share_definition change: the
 // agent still runs for other people somewhere, listed in "usages".
 const agentDefinitionInUseCode = "agent_definition_in_use"
@@ -3428,7 +3432,39 @@ func (h *Handler) RestoreAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	restored, err := h.Queries.RestoreAgent(r.Context(), agent.ID)
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to restore agent")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := h.Queries.WithTx(tx)
+	if agent.DefinitionSourceID.Valid {
+		// One active personal copy per definition and owner: a second one
+		// makes every run of the shared role a binding conflict. Take the
+		// owner's member lock CreateAgent takes before it checks the same.
+		owner, err := qtx.GetMemberByUserAndWorkspace(r.Context(), db.GetMemberByUserAndWorkspaceParams{UserID: agent.OwnerID, WorkspaceID: agent.WorkspaceID})
+		if err == nil {
+			_, err = qtx.GetMemberForUpdate(r.Context(), owner.ID)
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusInternalServerError, "failed to restore agent")
+			return
+		}
+		copies, err := qtx.ListSquadPersonalExecutors(r.Context(), db.ListSquadPersonalExecutorsParams{WorkspaceID: agent.WorkspaceID, OwnerID: agent.OwnerID, SourceID: agent.DefinitionSourceID})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to check personal bindings")
+			return
+		}
+		if len(copies) > 0 {
+			writeErrorCode(w, http.StatusConflict, agentPersonalCopyExistsCode, "a personal agent already exists for this definition; archive it before restoring")
+			return
+		}
+	}
+	restored, err := qtx.RestoreAgent(r.Context(), agent.ID)
+	if err == nil {
+		err = tx.Commit(r.Context())
+	}
 	if err != nil {
 		// Archiving freed the name, so an active agent may have taken it since.
 		if isAgentNameConflict(err) {

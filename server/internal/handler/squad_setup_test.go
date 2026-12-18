@@ -112,3 +112,25 @@ func TestSquadPersonalSetup(t *testing.T) {
 		t.Fatal("binding was not repaired")
 	}
 }
+
+func TestRestorePersonalCopyRefusesSecondActiveCopy(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	authorRT, author, member := runtimeVisibilityFixture(t)
+	own := dbfx.Runtime(t, "restore computer", testutil.Cols{"owner_id": member})
+	source := dbfx.Agent(t, "restore shared worker", authorRT, testutil.Cols{"owner_id": author, "permission_mode": "public_to", "visibility": "workspace", "share_definition": true})
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": source, "target_type": "workspace", "target_id": testWorkspaceID})
+	copyCols := testutil.Cols{"owner_id": member, "permission_mode": "private", "visibility": "private", "definition_source_id": source}
+	first := dbfx.Agent(t, "restore copy one", own, copyCols)
+	dbfx.Exec(t, "UPDATE agent SET archived_at=now() WHERE id=$1", first)
+	second := dbfx.Agent(t, "restore copy two", own, copyCols)
+	restore := func(status int) {
+		t.Helper()
+		req := withURLParam(newRequestAs(member, "POST", "/api/agents/"+first+"/restore", nil), "id", first)
+		testutil.Call(t, testHandler.RestoreAgent, req).Want(status)
+	}
+	restore(409)
+	dbfx.Exec(t, "UPDATE agent SET archived_at=now() WHERE id=$1", second)
+	restore(200)
+}
