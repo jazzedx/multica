@@ -30,9 +30,9 @@ const (
 )
 
 const (
-	buildReportTokenEnv = "MULTICA_BUILD_REPORT_TOKEN"
-	buildDeploymentsDefaultLimit   = 20
-	buildDeploymentsMaxLimit       = 100
+	buildReportTokenEnv          = "MULTICA_BUILD_REPORT_TOKEN"
+	buildDeploymentsDefaultLimit = 20
+	buildDeploymentsMaxLimit     = 100
 )
 
 type BuildDeploymentResponse struct {

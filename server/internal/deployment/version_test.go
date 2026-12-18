@@ -52,10 +52,6 @@ func TestParseVersionInvalid(t *testing.T) {
 		} else if !errors.Is(err, ErrInvalidVersion) {
 			t.Errorf("ParseVersion(%q) error = %v, want ErrInvalidVersion", in, err)
 		}
-		if in != "" {
-			// also make sure the no-error path is not accidentally taken by Format
-			_ = in
-		}
 	}
 }
 
