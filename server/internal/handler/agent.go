@@ -407,6 +407,8 @@ type TaskCancellationActor struct {
 
 type AgentTaskResponse struct {
 	RelayGitTokens map[string]string `json:"relay_git_tokens,omitempty"`
+	// RelayGitCacheScopes are opaque reuse boundaries, never credentials.
+	RelayGitCacheScopes map[string]string `json:"relay_git_cache_scopes,omitempty"`
 	// RelayGitUpstreams maps each proxied repository URL to the configured
 	// code-host URL it stands for, so the daemon also resolves the latter.
 	RelayGitUpstreams map[string]string `json:"relay_git_upstreams,omitempty"`

@@ -164,7 +164,9 @@ func runGitWithTimeoutContext(parent context.Context, timeout time.Duration, arg
 
 // RepoInfo describes a repository to cache.
 type RepoInfo struct {
-	URL string
+	URL             string
+	RelayCacheScope string
+	RelayBranch     string
 }
 
 // CachedRepo describes a cached bare clone ready for worktree creation.
@@ -500,8 +502,7 @@ func (c *Cache) SyncContext(ctx context.Context, workspaceID string, repos []Rep
 				unlock()
 				return err
 			}
-			c.logger.Info("repo cache: cloning", "url", repo.URL, "path", barePath, "partial_clone", c.partialClone.Load())
-			if err := gitCloneBareWithOptionsContext(repoCtx, repo.URL, barePath, c.partialClone.Load(), c.logger); err != nil {
+			if err := c.cloneForRun(repoCtx, repo, barePath); err != nil {
 				c.logger.Error("repo cache: clone failed", "url", repo.URL, "error", err)
 				if firstErr == nil {
 					firstErr = err
@@ -512,7 +513,7 @@ func (c *Cache) SyncContext(ctx context.Context, workspaceID string, repos []Rep
 		// A relay URL's cache is shared by every worktree of that repository,
 		// so a reset written here also covers checkouts that already existed
 		// before this build and were never reopened.
-		if wire.GitTaskID(repo.URL) != "" {
+		if wire.GitTaskID(repo.URL) != "" && isBareRepo(barePath) {
 			if err := c.suppressRelayCredentialPromptsContext(ctx, barePath, repo.URL); err != nil {
 				c.logger.Warn("repo cache: relay credential reset failed", "url", repo.URL, "error", err)
 			}
@@ -797,6 +798,13 @@ func gitCloneBareContext(ctx context.Context, url, dest string) error {
 }
 
 func gitCloneBareWithOptionsContext(ctx context.Context, url, dest string, partialClone bool, logger *slog.Logger) error {
+	if err := cloneBareSource(ctx, url, dest, partialClone, logger); err != nil {
+		return err
+	}
+	return finishBareCloneContext(ctx, dest)
+}
+
+func cloneBareSource(ctx context.Context, url, dest string, partialClone bool, logger *slog.Logger) error {
 	if partialClone {
 		args := append(caCloneArgs(), "clone", "--bare", "--filter="+partialCloneFilter, url, dest)
 		out, err := runGitCombinedOutputContext(ctx, args...)
@@ -808,7 +816,7 @@ func gitCloneBareWithOptionsContext(ctx context.Context, url, dest string, parti
 				}
 				return gitCloneBareFullContext(ctx, url, dest)
 			}
-			return fmt.Errorf("git clone --bare --filter=%s: %s: %w", partialCloneFilter, strings.TrimSpace(string(out)), err)
+			return fmt.Errorf("git clone --bare --filter=%s: %s: %w", partialCloneFilter, scrubGitSecrets(strings.TrimSpace(string(out))), err)
 		}
 		// Some servers ignore --filter without failing the clone while Git
 		// still records promisor config in the destination repo. Clear those
@@ -820,7 +828,7 @@ func gitCloneBareWithOptionsContext(ctx context.Context, url, dest string, parti
 			}
 			_ = clearPromisorConfigContext(ctx, dest)
 		}
-		return finishBareCloneContext(ctx, dest)
+		return nil
 	}
 	return gitCloneBareFullContext(ctx, url, dest)
 }
@@ -832,7 +840,7 @@ func gitCloneBareFullContext(ctx context.Context, url, dest string) error {
 		os.RemoveAll(dest)
 		return fmt.Errorf("git clone --bare: %s: %w", scrubGitSecrets(strings.TrimSpace(string(out))), err)
 	}
-	return finishBareCloneContext(ctx, dest)
+	return nil
 }
 
 func finishBareCloneContext(ctx context.Context, dest string) error {
@@ -1116,6 +1124,15 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 		return nil, authErr
 	}
 
+	// A task can change its worktree's Git configuration. A successful
+	// fetch from a replacement upstream cannot authorize a cached checkout.
+	if auth, ok := ctx.Value(gitAuthKey{}).(gitHTTPAuth); ok && auth.relayURL != "" {
+		origin, err := runGitOutputContext(ctx, "-C", barePath, "remote", "get-url", "origin")
+		if err != nil || strings.TrimSpace(string(origin)) != auth.relayURL {
+			return nil, fmt.Errorf("unexpected task repository origin")
+		}
+	}
+
 	// Fetch latest from origin. This also migrates the bare cache's refspec
 	// to the modern remote-tracking layout on first run, so subsequent fetches
 	// never collide with the refs/heads/agent/* branches that worktree creation
@@ -1124,6 +1141,10 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 	if err := gitFetchContext(ctx, barePath); err != nil {
 		if ctx.Err() != nil {
 			return nil, context.Cause(ctx)
+		}
+		// A relay must authorize this run even when all objects are local.
+		if wire.GitTaskID(params.RepoURL) != "" {
+			return nil, fmt.Errorf("refresh task repository: %w", err)
 		}
 		// Non-fatal: preserve cached state and continue. The agent will
 		// receive an older snapshot than the remote head, so the result

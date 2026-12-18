@@ -81,6 +81,8 @@ type ProjectWorkflowData struct {
 // Agent data (name, skills) is populated by the claim endpoint.
 type Task struct {
 	RelayGitTokens map[string]string `json:"relay_git_tokens,omitempty"`
+	// RelayGitCacheScopes are opaque reuse boundaries, never credentials.
+	RelayGitCacheScopes map[string]string `json:"relay_git_cache_scopes,omitempty"`
 	// RelayGitUpstreams maps a proxied repository URL to its code-host URL.
 	RelayGitUpstreams map[string]string `json:"relay_git_upstreams,omitempty"`
 	// CodeHostTokenMissing lists code hosts this run writes to as the requesting

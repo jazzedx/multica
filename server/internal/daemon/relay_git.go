@@ -20,6 +20,10 @@ func (d *Daemon) registerRelayGit(task *Task) func() {
 			ws.relayGitTokens = make(map[string]map[string]string)
 		}
 		ws.relayGitTokens[task.ID] = task.RelayGitTokens
+		if ws.relayGitCacheScopes == nil {
+			ws.relayGitCacheScopes = make(map[string]map[string]string)
+		}
+		ws.relayGitCacheScopes[task.ID] = task.RelayGitCacheScopes
 		if len(task.RelayGitUpstreams) > 0 {
 			if ws.relayGitUpstreams == nil {
 				ws.relayGitUpstreams = make(map[string]map[string]string)
@@ -36,6 +40,14 @@ func (d *Daemon) registerRelayGit(task *Task) func() {
 			}
 		}
 		ws.taskRepoRefs[task.ID] = refs
+		// Relay URLs are excluded from registerTaskRepos, which normally
+		// records sparse defaults for the checkout handler.
+		if paths := repoSparsePathsMap(task.Repos); len(paths) > 0 {
+			if ws.taskRepoSparsePaths == nil {
+				ws.taskRepoSparsePaths = make(map[string]map[string][]string)
+			}
+			ws.taskRepoSparsePaths[task.ID] = paths
+		}
 	}
 	d.mu.Unlock()
 	return func() {
@@ -43,6 +55,7 @@ func (d *Daemon) registerRelayGit(task *Task) func() {
 		defer d.mu.Unlock()
 		if ws != nil {
 			delete(ws.relayGitTokens, task.ID)
+			delete(ws.relayGitCacheScopes, task.ID)
 			delete(ws.relayGitUpstreams, task.ID)
 		}
 	}
@@ -78,16 +91,28 @@ func normalizeRepoURL(raw string) string {
 	return strings.ToLower(strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(raw), "/"), ".git"))
 }
 
-func (d *Daemon) ensureTaskRepoReady(ctx context.Context, workspace, task, repo string) (string, error) {
+func (d *Daemon) ensureTaskRepoReady(ctx context.Context, workspace, task, repo, requestedRef string, sparse bool) (string, error) {
 	if wire.GitTaskID(repo) == "" {
 		if proxied := d.proxiedTaskRepo(workspace, task, repo); proxied != "" {
 			repo = proxied
 		}
 	}
-	if wire.GitTaskID(repo) != "" && d.relayGitToken(workspace, task, repo) == "" {
+	if wire.GitTaskID(repo) == "" {
+		return d.ensureRepoReady(ctx, workspace, repo)
+	}
+	if d.relayGitToken(workspace, task, repo) == "" {
 		return "", ErrRepoNotConfigured
 	}
-	return d.ensureRepoReady(ctx, workspace, repo)
+	// Only warm an explicitly selected branch of a full checkout. Sparse
+	// checkouts and detached revisions retain their ordinary lazy fetch.
+	var branch string
+	if !sparse && len(d.taskRepoDefaultSparsePaths(workspace, task, repo)) == 0 {
+		branch = strings.TrimSpace(requestedRef)
+		if branch == "" {
+			branch = d.taskRepoDefaultRef(workspace, task, repo)
+		}
+	}
+	return d.ensureRepoReadyForRef(ctx, workspace, repo, branch)
 }
 func directTaskRepos(repos []RepoData, tokens map[string]string) []RepoData {
 	if len(tokens) == 0 {

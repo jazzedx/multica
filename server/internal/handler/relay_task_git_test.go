@@ -22,6 +22,25 @@ import (
 	"time"
 )
 
+func TestRelayGitCacheScope(t *testing.T) {
+	key := []byte("scope")
+	conn := db.VcsConnection{InstanceUrl: "https://code.example.test", AuthMode: "personal"}
+	claims := relayGitClaims{Run: poissonRun{Task: "first", Agent: "agent", Workspace: "ws", User: "member"}, Connection: "connection", Relay: "relay", Repository: "group/repo", Project: "project"}
+	scope := relayGitCacheScope(key, claims, conn)
+	claims.Run.Task, claims.Run.Agent, claims.Run.Dispatch = "second", "other", 100
+	if scope == "" || relayGitCacheScope(key, claims, conn) != scope {
+		t.Fatal("run-specific scope")
+	}
+	for _, field := range []*string{&claims.Run.Workspace, &claims.Run.User, &claims.Connection, &claims.Relay, &claims.Repository, &claims.Project, &conn.AuthMode, &conn.InstanceUrl} {
+		before := *field
+		*field = "changed"
+		if relayGitCacheScope(key, claims, conn) == scope {
+			t.Fatalf("scope did not isolate %s", before)
+		}
+		*field = before
+	}
+}
+
 func TestWorkspaceRelayGitTaskScope(t *testing.T) {
 	if testPool == nil {
 		t.Skip("database required")
@@ -87,7 +106,8 @@ func TestWorkspaceRelayGitTaskScope(t *testing.T) {
 	}
 	endpoint := "https://multica.example.test/api/relay/git/" + id + "/" + conn + "/team/repo.git"
 	token := resp.RelayGitTokens[endpoint]
-	if token == "" || resp.Repos[0].URL != endpoint {
+	scope := resp.RelayGitCacheScopes[endpoint]
+	if token == "" || resp.Repos[0].URL != endpoint || scope == "" {
 		t.Fatal("missing scoped checkout URL")
 	}
 	call := func(path, bearer string, want int) {
@@ -135,6 +155,9 @@ func TestWorkspaceRelayGitTaskScope(t *testing.T) {
 		if err := h.addRelayGitForClaim(ctx, row, workspaceCtx, &result); err != nil || len(result.Repos) != 1 || len(result.RelayGitTokens) != 1 {
 			t.Fatal("chat without project should receive workspace relay checkout", err, len(result.Repos), len(result.RelayGitTokens))
 		}
+		if result.RelayGitCacheScopes[result.Repos[0].URL] != scope {
+			t.Fatal("different cache scopes for the same workspace repository")
+		}
 	})
 	call("team/repo", token, 502)
 	testutil.Call(t, settings.ServeHTTP, settingsRequest("DELETE", settingsPath+"/"+conn, nil)).Want(204)
@@ -152,8 +175,8 @@ func TestWorkspaceRelayGitTaskScope(t *testing.T) {
 	endpoint = "https://multica.example.test/api/relay/git/" + id + "/" + conn + "/team/repo.git"
 	call("team/repo", token, 403)
 	token = resp.RelayGitTokens[endpoint]
-	if token == "" {
-		t.Fatal("missing task token for recreated GitLab connection")
+	if token == "" || resp.RelayGitCacheScopes[endpoint] == scope {
+		t.Fatal("missing task token or stale scope for recreated GitLab connection")
 	}
 	t.Run("smart HTTP over station", func(t *testing.T) { testRelayGitHTTP(t, &h, ws, f.UserID, station, conn, id, token, "fixture") })
 	if _, err = testPool.Exec(ctx, "UPDATE agent_task_queue SET dispatched_at=dispatched_at+interval '1 second' WHERE id=$1", id); err != nil {

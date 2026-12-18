@@ -792,7 +792,7 @@ func (d *Daemon) repoCheckoutHandler() http.HandlerFunc {
 			return
 		}
 
-		registeredURL, err := d.ensureTaskRepoReady(r.Context(), req.WorkspaceID, req.TaskID, req.URL)
+		registeredURL, err := d.ensureTaskRepoReady(r.Context(), req.WorkspaceID, req.TaskID, req.URL, req.Ref, len(reqSparsePaths) > 0)
 		if err != nil {
 			if r.Context().Err() != nil {
 				d.logger.Debug("repo checkout readiness cancelled", "url", req.URL, "error", err)

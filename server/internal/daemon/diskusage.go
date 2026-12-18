@@ -333,6 +333,7 @@ func scanDiskUsage(workspacesRoot string, artifactPatterns, excludedRoots []stri
 // cached bare repository with both logical and physical bytes plus live
 // linked-worktree count.
 func scanRepoCaches(reposRoot string, excludedRoots []string) (caches []RepoCacheDiskUsage, totalSize int64, totalPhysical int64) {
+	shared := make(map[inodeKey]struct{})
 	wsEntries, err := os.ReadDir(reposRoot)
 	if err != nil {
 		return nil, 0, 0
@@ -357,7 +358,7 @@ func scanRepoCaches(reposRoot string, excludedRoots []string) (caches []RepoCach
 			if isExcludedDiskUsageRoot(repoPath, excludedRoots) {
 				continue
 			}
-			m := measureDirFootprint(repoPath, time.Now().Add(diskUsageTaskScanTimeout), excludedRoots)
+			m := measureDirFootprint(repoPath, time.Now().Add(diskUsageTaskScanTimeout), excludedRoots, shared)
 			wtCount := countLinkedWorktreesInBareRepo(repoPath)
 			var modTime time.Time
 			if info, statErr := os.Stat(repoPath); statErr == nil {
@@ -374,8 +375,8 @@ func scanRepoCaches(reposRoot string, excludedRoots []string) (caches []RepoCach
 				SafeToRemove:  wtCount == 0,
 			}
 			caches = append(caches, item)
-			totalSize += m.logicalBytes
-			totalPhysical += m.reclaimableBytes
+			totalSize += m.logicalBytes - m.sharedBytes
+			totalPhysical += m.physicalBytes - m.sharedPhysicalBytes
 		}
 	}
 	sort.Slice(caches, func(i, j int) bool {
@@ -601,13 +602,14 @@ type hardlinkRecord struct {
 }
 
 type dirFootprint struct {
-	logicalBytes             int64
-	artifactLogicalBytes     int64
-	physicalBytes            int64
-	reclaimableBytes         int64
-	artifactReclaimableBytes int64
-	hasPnpmVirtualStore      bool
-	truncated                bool
+	sharedBytes, sharedPhysicalBytes int64
+	logicalBytes                     int64
+	artifactLogicalBytes             int64
+	physicalBytes                    int64
+	reclaimableBytes                 int64
+	artifactReclaimableBytes         int64
+	hasPnpmVirtualStore              bool
+	truncated                        bool
 }
 
 // measureTaskFootprint walks taskDir with hardlink deduplication, pnpm virtual
@@ -766,7 +768,7 @@ func measureTaskFootprintExcluding(taskDir string, matcher artifactMatcher, excl
 	return out
 }
 
-func measureDirFootprint(dir string, deadline time.Time, excludedRoots []string) dirFootprint {
+func measureDirFootprint(dir string, deadline time.Time, excludedRoots []string, shared map[inodeKey]struct{}) dirFootprint {
 	var out dirFootprint
 	if dir == "" {
 		return out
@@ -831,6 +833,17 @@ func measureDirFootprint(dir string, deadline time.Time, excludedRoots []string)
 		}
 		key := inodeKey{dev: meta.dev, ino: meta.ino}
 		rec, exists := linked[key]
+		// Report each cache independently, but charge objects shared by
+		// multiple relay runs only once to the aggregate.
+		if shared != nil {
+			if _, seen := shared[key]; seen {
+				out.sharedBytes += info.Size()
+				if !exists {
+					out.sharedPhysicalBytes += meta.allocatedBytes
+				}
+			}
+			shared[key] = struct{}{}
+		}
 		if !exists {
 			rec = &hardlinkRecord{nlink: meta.nlink, allocated: meta.allocatedBytes}
 			linked[key] = rec
@@ -850,7 +863,7 @@ func measureDirFootprint(dir string, deadline time.Time, excludedRoots []string)
 }
 
 func physicalReclaimableDirBytes(dir string) int64 {
-	return measureDirFootprint(dir, time.Now().Add(diskUsageTaskScanTimeout), nil).reclaimableBytes
+	return measureDirFootprint(dir, time.Now().Add(diskUsageTaskScanTimeout), nil, nil).reclaimableBytes
 }
 
 // containsNestedDiskUsageRoot reports whether any of roots lives strictly

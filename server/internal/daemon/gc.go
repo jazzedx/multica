@@ -1923,7 +1923,7 @@ func isPathWithin(root, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
-// dirSize returns the total size of all regular files under root, in bytes.
+// dirSize counts each regular file once, including shared Git packs.
 // Linked content is not counted: os.RemoveAll would drop the link and leave
 // the target, so counting it would overstate what a removal reclaims.
 // Non-fatal: errors during the walk are ignored so callers can report a
@@ -1935,6 +1935,7 @@ func dirSize(root string) int64 {
 
 func dirSizeContext(ctx context.Context, root string) (int64, error) {
 	var total int64
+	links := make(map[inodeKey]uint64)
 	err := filepath.WalkDir(root, func(_ string, entry os.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
@@ -1956,6 +1957,17 @@ func dirSizeContext(ctx context.Context, root string) (int64, error) {
 			return nil
 		}
 		if info.Mode().IsRegular() {
+			// A linked pack is reclaimed only with its final name. The quota
+			// scan spans all caches, whereas an eviction scans just one.
+			// Use stat only: Windows relay clones disable hardlinks, and
+			// opening a second handle per file would stall the GC walk.
+			if meta := readFilePhysicalMeta(info, ""); meta.valid && meta.ino != 0 && meta.nlink > 1 {
+				key := inodeKey{dev: meta.dev, ino: meta.ino}
+				links[key]++
+				if links[key] != meta.nlink {
+					return nil
+				}
+			}
 			total += info.Size()
 		}
 		return nil

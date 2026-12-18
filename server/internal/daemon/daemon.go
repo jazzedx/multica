@@ -443,6 +443,7 @@ type workspaceState struct {
 	settings                 json.RawMessage                // workspace settings (JSONB)
 	repoRefreshMu            contextLock
 	relayGitTokens           map[string]map[string]string
+	relayGitCacheScopes      map[string]map[string]string
 	// relayGitUpstreams: taskID -> proxied repo URL -> configured code-host URL
 	relayGitUpstreams map[string]map[string]string
 	// coAuthorPublishMu serializes publication of the Co-authored-by verdict
@@ -3993,9 +3994,9 @@ func (d *Daemon) syncWorkspaceReposContext(ctx context.Context, workspaceID stri
 	if cache, ok := d.repoCache.(interface {
 		SyncContext(context.Context, string, []repocache.RepoInfo) error
 	}); ok {
-		err = cache.SyncContext(ctx, workspaceID, repoDataToInfo(repos))
+		err = cache.SyncContext(ctx, workspaceID, d.repoDataToInfo(workspaceID, repos))
 	} else {
-		err = d.repoCache.Sync(workspaceID, repoDataToInfo(repos))
+		err = d.repoCache.Sync(workspaceID, d.repoDataToInfo(workspaceID, repos))
 	}
 	if err != nil {
 		d.logger.Warn("repo cache sync failed", "workspace_id", workspaceID, "error", err)
@@ -4514,6 +4515,10 @@ func (d *Daemon) convergeWorkspaceRuntimesToZero(ctx context.Context, workspaceI
 // ensureRepoReady returns the registered URL after refreshing authorization
 // and preparing its cache. Callers must carry that URL through the checkout.
 func (d *Daemon) ensureRepoReady(ctx context.Context, workspaceID, repoURL string) (string, error) {
+	return d.ensureRepoReadyForRef(ctx, workspaceID, repoURL, "")
+}
+
+func (d *Daemon) ensureRepoReadyForRef(ctx context.Context, workspaceID, repoURL, relayBranch string) (string, error) {
 	if d.repoCache == nil {
 		return "", fmt.Errorf("repo cache not initialized")
 	}
@@ -4572,7 +4577,9 @@ func (d *Daemon) ensureRepoReady(ctx context.Context, workspaceID, repoURL strin
 	// Relay Git and other task-scoped URLs are not listed in the daemon's
 	// workspace repo payload (GitLab entries are filtered server-side). The
 	// checkout path must still clone the resolved URL the task registered.
-	if registeredURL != "" && !workspaceRepoListIncludes(reposToSync, registeredURL) {
+	if wire.GitTaskID(registeredURL) != "" {
+		reposToSync = []RepoData{{URL: registeredURL, Ref: relayBranch}}
+	} else if registeredURL != "" && !workspaceRepoListIncludes(reposToSync, registeredURL) {
 		reposToSync = append(reposToSync, RepoData{URL: registeredURL})
 	}
 
@@ -12021,10 +12028,18 @@ func mergeUsage(a, b map[string]agent.TokenUsage) map[string]agent.TokenUsage {
 }
 
 // repoDataToInfo converts daemon RepoData to repocache RepoInfo.
-func repoDataToInfo(repos []RepoData) []repocache.RepoInfo {
+func (d *Daemon) repoDataToInfo(workspaceID string, repos []RepoData) []repocache.RepoInfo {
 	info := make([]repocache.RepoInfo, len(repos))
 	for i, r := range repos {
 		info[i] = repocache.RepoInfo{URL: r.URL}
+		if id := wire.GitTaskID(r.URL); id != "" {
+			d.mu.Lock()
+			if ws := d.workspaces[workspaceID]; ws != nil && ws.relayGitTokens[id][r.URL] != "" {
+				info[i].RelayCacheScope = ws.relayGitCacheScopes[id][r.URL]
+				info[i].RelayBranch = r.Ref
+			}
+			d.mu.Unlock()
+		}
 	}
 	return info
 }

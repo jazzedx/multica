@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/go-chi/chi/v5"
@@ -69,6 +70,18 @@ func proxiedGitConnection(c db.VcsConnection) bool {
 	return relayGitProvider(c.Provider) && (c.RelayID.Valid || c.AuthMode == "fixed" || c.AuthMode == "personal")
 }
 
+// relayGitCacheScope groups only equivalent upstream reads. A personal
+// connection uses the requesting member, a fixed connection its configured
+// account. Task and agent identities remain part of the per-request token.
+func relayGitCacheScope(key []byte, claims relayGitClaims, conn db.VcsConnection) string {
+	mac := hmac.New(sha256.New, key)
+	fields := []string{"git-cache-v1", claims.Run.Workspace, claims.Project, claims.Connection,
+		claims.Relay, conn.InstanceUrl, conn.AuthMode, claims.Run.User,
+		conn.UpdatedAt.Time.UTC().Format(time.RFC3339Nano), claims.Repository}
+	mac.Write([]byte(strings.Join(fields, "\x00")))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueue, project claimProjectContext, resp *AgentTaskResponse) error {
 	if len(project.Repos) == 0 {
 		return nil
@@ -130,6 +143,10 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 			resp.RelayGitTokens = map[string]string{}
 		}
 		resp.RelayGitTokens[repo.URL] = token
+		if resp.RelayGitCacheScopes == nil {
+			resp.RelayGitCacheScopes = map[string]string{}
+		}
+		resp.RelayGitCacheScopes[repo.URL] = relayGitCacheScope(key, claims, conn)
 		if resp.RelayGitUpstreams == nil {
 			resp.RelayGitUpstreams = map[string]string{}
 		}
