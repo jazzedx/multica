@@ -3,7 +3,7 @@
 import type { DeliveryRiskItem, DeliveryRow } from "@multica/core/types";
 import type { CollaborationIndex } from "../boards-model";
 import { useBoardsT } from "../i18n";
-import { DeliveryRowGroup, deliveryGrid } from "./delivery-row";
+import { DeliveryRowGroup, NO_PROJECT_GROUP_ID, NoProjectRowGroup, deliveryGrid } from "./delivery-row";
 import type { DeliveryCtx } from "./delivery-model";
 
 export function DeliveryTable({
@@ -14,6 +14,7 @@ export function DeliveryTable({
   editingId,
   index,
   risksByProject,
+  noProject,
   onToggle,
   onEdit,
   onCloseEdit,
@@ -26,6 +27,13 @@ export function DeliveryTable({
   editingId: string | null;
   index: CollaborationIndex | null;
   risksByProject?: Map<string, DeliveryRiskItem[]>;
+  /** The 无项目 group: tasks with no visible project, shown as a row beside the projects. */
+  noProject?: {
+    items: DeliveryRiskItem[];
+    isLoading: boolean;
+    isError: boolean;
+    onRetry: () => void;
+  };
   onToggle: (projectId: string) => void;
   onEdit: (projectId: string) => void;
   onCloseEdit: () => void;
@@ -60,6 +68,17 @@ export function DeliveryTable({
           onOpenIssue={onOpenIssue}
         />
       ))}
+      {noProject ? (
+        <NoProjectRowGroup
+          expanded={expandedId === NO_PROJECT_GROUP_ID}
+          items={noProject.items}
+          isLoading={noProject.isLoading}
+          isError={noProject.isError}
+          onRetry={noProject.onRetry}
+          onToggle={onToggle}
+          onOpenIssue={onOpenIssue}
+        />
+      ) : null}
     </section>
   );
 }

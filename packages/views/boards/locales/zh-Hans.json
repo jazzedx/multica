@@ -699,6 +699,7 @@
       "priority_low": "低",
       "priority_none": "无",
       "no_project": "无项目",
+      "no_project_count": "{{total}} 项风险任务",
       "no_project_hint": "未关联项目，或所属项目不在当前可见范围内的风险与阻塞任务"
     },
     "workload_title": "工作量与贡献度"

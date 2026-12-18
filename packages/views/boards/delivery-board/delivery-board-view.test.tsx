@@ -101,10 +101,9 @@ vi.mock("../use-board-day", () => {
   };
 });
 
-// Only the header-sync contract is under test here: the table, the risk group
-// and the embedded workload board each own their own queries and render tests.
+// Only the header-sync contract is under test here: the table and the embedded
+// workload board each own their own queries and render tests.
 vi.mock("./delivery-table", () => ({ DeliveryTable: () => <div>table</div> }));
-vi.mock("./delivery-risk-section", () => ({ UnassignedRiskGroup: () => null }));
 vi.mock("./workload/workload-board", () => ({ WorkloadBoard: () => <div>workload</div> }));
 vi.mock("../task-board/task-detail-drawer", () => ({ TaskDetailDrawer: () => null }));
 

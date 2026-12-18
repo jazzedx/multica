@@ -120,23 +120,16 @@ export function ProjectRiskList({
 }
 
 /**
- * Risk and blocker tasks whose project is missing or invisible. They belong to
- * the "无项目" group so nothing with a due date or a blocker silently drops off
- * the board just because it was never attached to a project.
+ * Risk and blocker tasks whose project is missing or invisible, rendered inside
+ * the "无项目" row's expanded panel alongside the project rows.
  */
-export function UnassignedRiskGroup({
-  wsId,
-  today,
-  timeZone,
+export function NoProjectRiskContent({
   items,
   isLoading,
   isError,
   onRetry,
   onOpenIssue,
 }: {
-  wsId: string;
-  today: string;
-  timeZone?: string;
   items: DeliveryRiskItem[];
   isLoading: boolean;
   isError: boolean;
@@ -144,43 +137,38 @@ export function UnassignedRiskGroup({
   onOpenIssue: (id: string) => void;
 }) {
   const { t } = useBoardsT();
-  void wsId;
-  void today;
-  void timeZone;
+  if (isLoading && items.length === 0) {
+    return (
+      <div className="space-y-2 px-4 pb-3">
+        <Skeleton className="h-10 rounded-lg" />
+        <Skeleton className="h-10 rounded-lg" />
+      </div>
+    );
+  }
+  if (isError && items.length === 0) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 px-4 pb-3 text-caption text-destructive">
+        {t(($) => $.delivery.risk_section.error)}
+        <Button size="sm" variant="outline" onClick={onRetry}>
+          {t(($) => $.delivery.risk_section.retry)}
+        </Button>
+      </div>
+    );
+  }
+  if (items.length === 0) {
+    return (
+      <p className="px-4 pb-3 text-caption text-muted-foreground">
+        {t(($) => $.delivery.risk_section.empty)}
+      </p>
+    );
+  }
   return (
-    <section
-      className="overflow-hidden rounded-xl border bg-card"
-      aria-label={t(($) => $.delivery.risk_section.no_project)}
-    >
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/60 px-4 py-3">
-        <AlertTriangle className="size-4 shrink-0 text-destructive" aria-hidden="true" />
-        <div className="min-w-0">
-          <h2 className="text-title-sm font-semibold">{t(($) => $.delivery.risk_section.no_project)}</h2>
-          <p className="text-caption text-muted-foreground">{t(($) => $.delivery.risk_section.no_project_hint)}</p>
-        </div>
-        <span className="ml-auto text-caption text-muted-foreground tabular-nums">{items.length}</span>
-      </header>
-      {isLoading ? (
-        <div className="space-y-2 p-4">
-          <Skeleton className="h-10 rounded-lg" />
-          <Skeleton className="h-10 rounded-lg" />
-        </div>
-      ) : isError && items.length === 0 ? (
-        <div role="alert" className="flex flex-wrap items-center gap-2 px-4 py-4 text-caption text-destructive">
-          {t(($) => $.delivery.risk_section.error)}
-          <Button size="sm" variant="outline" onClick={onRetry}>
-            {t(($) => $.delivery.risk_section.retry)}
-          </Button>
-        </div>
-      ) : items.length === 0 ? (
-        <p className="px-4 py-5 text-caption text-muted-foreground">{t(($) => $.delivery.risk_section.empty)}</p>
-      ) : (
-        <ul className="max-h-72 overflow-y-auto">
-          {items.map((item) => (
-            <RiskTaskItem key={item.id} item={item} onOpenIssue={onOpenIssue} />
-          ))}
-        </ul>
-      )}
-    </section>
+    <div className="mx-4 mb-3 overflow-hidden rounded-lg border border-destructive/20 bg-card">
+      <ul className="max-h-72 overflow-y-auto">
+        {items.map((item) => (
+          <RiskTaskItem key={item.id} item={item} compact onOpenIssue={onOpenIssue} />
+        ))}
+      </ul>
+    </div>
   );
 }

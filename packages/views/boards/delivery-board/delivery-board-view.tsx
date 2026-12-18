@@ -24,7 +24,6 @@ import { columnIdForStatus } from "../task-board/columns";
 import { TaskDetailDrawer } from "../task-board/task-detail-drawer";
 import type { TaskBoardEntry } from "../task-board/task-board-data";
 import { DeliveryTable } from "./delivery-table";
-import { UnassignedRiskGroup } from "./delivery-risk-section";
 import { WorkloadBoard } from "./workload/workload-board";
 import {
   DELIVERY_CATEGORY_IDS,
@@ -210,6 +209,17 @@ export function DeliveryBoardView({
     }
   }
 
+  const search = filters.search.trim().toLowerCase();
+  const visibleNoProjectRisks = search
+    ? noProjectRisks.filter((item) =>
+        [item.identifier, item.title, item.project_title ?? ""].some((text) =>
+          text.toLowerCase().includes(search),
+        ),
+      )
+    : noProjectRisks;
+  const showNoProject =
+    risksQuery.isLoading || risksQuery.isError || visibleNoProjectRisks.length > 0;
+
   const statusOptions = [
     { value: "rows", label: t(($) => $.delivery.kpi.rows), count: kpis.rows },
     { value: "mine", label: t(($) => $.delivery.kpi.mine), count: kpis.mine },
@@ -295,6 +305,16 @@ export function DeliveryBoardView({
           editingId={editingId}
           index={index}
           risksByProject={risksByProject}
+          noProject={
+            showNoProject
+              ? {
+                  items: visibleNoProjectRisks,
+                  isLoading: risksQuery.isLoading,
+                  isError: risksQuery.isError,
+                  onRetry: () => void risksQuery.refetch(),
+                }
+              : undefined
+          }
           onToggle={toggleRow}
           onEdit={openEdit}
           onCloseEdit={() => setEditingId(null)}
@@ -302,16 +322,6 @@ export function DeliveryBoardView({
         />
       )}
 
-      <UnassignedRiskGroup
-        wsId={wsId}
-        today={today}
-        timeZone={calendar.timeZone}
-        items={noProjectRisks}
-        isLoading={risksQuery.isLoading}
-        isError={risksQuery.isError}
-        onRetry={() => void risksQuery.refetch()}
-        onOpenIssue={setIssueId}
-      />
     </div>
   );
 

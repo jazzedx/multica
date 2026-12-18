@@ -10,7 +10,7 @@ import { useBoardsT } from "../i18n";
 import type { CollaborationIndex } from "../boards-model";
 import { DeliveryInlineEdit } from "./delivery-inline-edit";
 import { DeliveryDrilldown } from "./delivery-drilldown";
-import { ProjectRiskList } from "./delivery-risk-section";
+import { NoProjectRiskContent, ProjectRiskList } from "./delivery-risk-section";
 import { BoardCompactProgress } from "./board-compact-progress";
 import {
   dayDifference,
@@ -247,6 +247,92 @@ export function DeliveryRowGroup({
         {editing && editable ? <DeliveryInlineEdit row={row} onClose={onCloseEdit} /> : null}
         <ProjectRiskList items={risks} onOpenIssue={onOpenIssue} />
         <DeliveryDrilldown project={project} index={index} onOpenIssue={onOpenIssue} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** Key used in the board's expanded state for the 无项目 group. */
+export const NO_PROJECT_GROUP_ID = "__no_project__";
+
+/**
+ * The "无项目" group, rendered as a regular row in the project table so tasks
+ * without a project sit beside the project groups and expand in place instead
+ * of living in a separate card below the table.
+ */
+export function NoProjectRowGroup({
+  expanded,
+  items,
+  isLoading,
+  isError,
+  onRetry,
+  onToggle,
+  onOpenIssue,
+}: {
+  expanded: boolean;
+  items: DeliveryRiskItem[];
+  isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
+  onToggle: (id: string) => void;
+  onOpenIssue: (id: string) => void;
+}) {
+  const { t } = useBoardsT();
+  return (
+    <Collapsible
+      open={expanded}
+      onOpenChange={() => onToggle(NO_PROJECT_GROUP_ID)}
+      className="border-t border-border"
+    >
+      <div
+        className={cn(
+          deliveryGrid,
+          "grid py-3 text-caption transition-colors hover:bg-surface-hover/40",
+          expanded && "bg-brand/5",
+        )}
+      >
+        <CollapsibleTrigger
+          className="col-span-2 flex min-w-0 cursor-pointer items-center gap-2 rounded-input text-left focus-visible:ring-2 focus-visible:ring-ring @2xl:col-span-1"
+          aria-label={t(($) => $.delivery.risk_section.no_project)}
+        >
+          <ChevronRight
+            aria-hidden="true"
+            className={cn(
+              "size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+              expanded && "rotate-90",
+            )}
+          />
+          <span className="min-w-0">
+            <span className="block break-words text-body font-medium text-foreground">
+              {t(($) => $.delivery.risk_section.no_project)}
+            </span>
+            <span className="mt-1 block break-words text-muted-foreground">
+              {t(($) => $.delivery.risk_section.no_project_hint)}
+            </span>
+          </span>
+        </CollapsibleTrigger>
+        <span className="min-w-0 pl-6 text-muted-foreground @2xl:pl-0">—</span>
+        <span className="min-w-0 tabular-nums">
+          {t(($) => $.delivery.risk_section.no_project_count, { total: items.length })}
+        </span>
+        <span className="col-span-2 min-w-0 pl-6 text-muted-foreground @2xl:col-span-1 @2xl:pl-0">
+          {isLoading && items.length === 0
+            ? t(($) => $.delivery.risk_section.loading)
+            : isError && items.length === 0
+              ? t(($) => $.delivery.risk_section.error)
+              : items.length === 0
+                ? t(($) => $.delivery.risk_section.empty)
+                : t(($) => $.delivery.risk_section.title)}
+        </span>
+      </div>
+      <CollapsibleContent className="bg-surface-hover/30">
+        <NoProjectRiskContent
+          items={items}
+          isLoading={isLoading}
+          isError={isError}
+          onRetry={onRetry}
+          onOpenIssue={onOpenIssue}
+        />
       </CollapsibleContent>
     </Collapsible>
   );

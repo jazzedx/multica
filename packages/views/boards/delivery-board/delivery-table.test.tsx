@@ -217,6 +217,76 @@ describe("DeliveryTable", () => {
     expect(onToggle).toHaveBeenCalledWith("p-1");
   });
 
+  it("renders the 无项目 group as a row in the same table and opens its tasks on expansion", async () => {
+    const { onToggle, onOpenIssue, onEdit } = renderTable({
+      noProject: {
+        items: [
+          {
+            id: "t-1",
+            identifier: "MERO-135",
+            title: "Watchdog collector failing",
+            status: "blocked",
+            status_category: "started",
+            project_id: null,
+            project_title: "",
+            assignee_type: null,
+            assignee_id: null,
+            due_date: "2026-12-10",
+            kinds: ["overdue", "blocked"],
+            days_overdue: 5,
+            days_left: 0,
+            priority: "none",
+            priority_weight: 1,
+          },
+        ],
+        isLoading: false,
+        isError: false,
+        onRetry: vi.fn(),
+      },
+    });
+    // Same card as the projects, not a separate section.
+    const table = screen.getByRole("region", { name: "Project delivery" });
+    const toggle = screen.getByRole("button", { name: "No project" });
+    expect(table).toContainElement(toggle);
+    expect(screen.getByText("1 risk tasks")).toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(onToggle).toHaveBeenCalledWith("__no_project__");
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(onOpenIssue).not.toHaveBeenCalled();
+    expect(screen.queryByText("MERO-135")).not.toBeInTheDocument();
+
+    cleanup();
+    renderTable({
+      expandedId: "__no_project__",
+      noProject: {
+        items: [
+          {
+            id: "t-1",
+            identifier: "MERO-135",
+            title: "Watchdog collector failing",
+            status: "blocked",
+            status_category: "started",
+            project_id: null,
+            project_title: "",
+            assignee_type: null,
+            assignee_id: null,
+            due_date: "2026-12-10",
+            kinds: ["overdue", "blocked"],
+            days_overdue: 5,
+            days_left: 0,
+            priority: "none",
+            priority_weight: 1,
+          },
+        ],
+        isLoading: false,
+        isError: false,
+        onRetry: vi.fn(),
+      },
+    });
+    expect(screen.getByText("MERO-135")).toBeInTheDocument();
+    expect(screen.getByText("Watchdog collector failing")).toBeInTheDocument();
+  });
+
   it("keeps a project with no lead readable", () => {
     renderTable({
       rows: [row({ project: project({ lead_type: null, lead_id: null }) })],
