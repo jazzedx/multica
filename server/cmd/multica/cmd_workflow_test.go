@@ -186,6 +186,13 @@ func TestProjectWorkflowSetDefaultSendsNull(t *testing.T) {
 	}
 }
 
+func TestWorkflowHandoffInitiator(t *testing.T) {
+	handler, err := resolveHandoffHandler(t.Context(), nil, "initiator")
+	if err != nil || handler["type"] != "initiator" || handler["id"] != nil {
+		t.Fatalf("relative handler = %v, err = %v", handler, err)
+	}
+}
+
 func TestWorkflowHandoffSetKeepsUnchangedFields(t *testing.T) {
 	_, reqs := workflowTestServer(t)
 	cmd := &cobra.Command{}

@@ -1820,6 +1820,7 @@
       "agent": "에이전트",
       "squad": "스쿼드",
       "member": "멤버",
+      "initiator": "태스크 요청자",
       "project_lead": "프로젝트 리드",
       "creator": "태스크 작성자",
       "project_lead_named": "{{name}} (프로젝트 리드)"
@@ -2012,6 +2013,7 @@
       "saved": "인계를 저장했습니다",
       "error": "인계를 저장하지 못했습니다",
       "read_only": "인계는 워크플로에 속하며, 소유자와 워크스페이스 관리자만 변경할 수 있습니다.",
+      "initiator_hint": "태스크를 만든 멤버에게, 에이전트가 대신 만들었다면 기록된 요청자에게 넘깁니다. 요청자가 없거나 접근할 수 없으면 프로젝트 리드에게 넘깁니다.",
       "project_lead_hint": "프로젝트 리드가 에이전트라면 실행을 시작합니다.",
       "instructions": "이 단계에서 할 일",
       "scope_line": "{{workflow}} 워크플로의 일부",
@@ -2027,6 +2029,7 @@
       "effect_agent": "에이전트 · 바로 실행",
       "effect_squad": "스쿼드 · 리더가 바로 실행",
       "effect_member": "멤버 · 담당자만 변경",
+      "effect_initiator": "태스크별 지정",
       "effect_project_lead": "프로젝트별 · 리드가 에이전트면 실행",
       "pick_handler": "넘길 대상 선택",
       "search_handlers": "에이전트, 스쿼드, 멤버 검색",

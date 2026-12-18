@@ -374,6 +374,9 @@ export function HandoffFields({
     <div className="space-y-5">
       <Field label={t(($) => $.workflows.editor.on_enter)}>
         <HandlerPicker value={step.handler} disabled={!canEdit} onChange={pickHandler} />
+        {step.handler.type === "initiator" && (
+          <p className="text-caption leading-5 text-muted-foreground">{t(($) => $.workflows.handoff.initiator_hint)}</p>
+        )}
         {step.handler.type === "project_lead" && (
           <p className="text-caption leading-5 text-muted-foreground">{t(($) => $.workflows.handoff.project_lead_hint)}</p>
         )}
@@ -483,8 +486,8 @@ function RoutingPane({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Who a column hands the issue to — nobody, an agent, a squad, a member or
- * the project lead — in one picker that says what entering the step does.
+ * Who a column hands the issue to — nobody, an agent, a squad, a member,
+ * the project lead or the issue initiator — in one picker that says what entering the step does.
  */
 function HandlerPicker({
   value,
@@ -507,7 +510,11 @@ function HandlerPicker({
   const agentRows = agents.filter((a) => !a.archived_at && matches(a.name));
   const squadRows = squads.filter((s) => !s.archived_at && matches(s.name));
   const memberRows = humanMembers(members).filter((m) => matches(m.name));
-  const leadLabel = t(($) => $.workflows.handler.project_lead);
+  const relativeHandlers = [
+    { type: "project_lead", label: t(($) => $.workflows.handler.project_lead) },
+    { type: "initiator", label: t(($) => $.workflows.handler.initiator) },
+  ] as const;
+  const relativeRows = relativeHandlers.filter(({ label }) => matches(label));
   const noneLabel = t(($) => $.workflows.handler.none);
   const pick = (handler: IssueWorkflowStep["handler"]) => {
     onChange(handler);
@@ -515,8 +522,8 @@ function HandlerPicker({
   };
   const is = (type: string, id?: string) => value.type === type && (id === undefined || value.id === id);
   const name =
-    value.type === "project_lead"
-      ? leadLabel
+    value.type === "project_lead" || value.type === "initiator"
+      ? t(($) => $.workflows.handler[value.type])
       : value.id
         ? (value.type === "agent"
             ? agents.find((a) => a.id === value.id)?.name
@@ -532,6 +539,7 @@ function HandlerPicker({
     squad: t(($) => $.workflows.handoff.effect_squad),
     member: t(($) => $.workflows.handoff.effect_member),
     project_lead: t(($) => $.workflows.handoff.effect_project_lead),
+    initiator: t(($) => $.workflows.handoff.effect_initiator),
     creator: "",
   }[value.type];
   const placeholder = t(($) => $.workflows.handoff.pick_handler);
@@ -592,14 +600,14 @@ function HandlerPicker({
           ))}
         </PickerSection>
       )}
-      {(memberRows.length > 0 || !q) && (
+      {(memberRows.length > 0 || relativeRows.length > 0) && (
         <PickerSection label={t(($) => $.workflows.handoff.group_members)}>
-          {!q && (
-            <PickerItem selected={is("project_lead")} onClick={() => pick({ type: "project_lead" })}>
+          {relativeRows.map(({ type, label }) => (
+            <PickerItem key={type} selected={is(type)} onClick={() => pick({ type })}>
               <UserRound aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate">{leadLabel}</span>
+              <span className="truncate">{label}</span>
             </PickerItem>
-          )}
+          ))}
           {memberRows.map((member) => (
             <PickerItem
               key={member.user_id}
@@ -612,7 +620,7 @@ function HandlerPicker({
           ))}
         </PickerSection>
       )}
-      {q && agentRows.length === 0 && squadRows.length === 0 && memberRows.length === 0 && <PickerEmpty />}
+      {q && agentRows.length === 0 && squadRows.length === 0 && memberRows.length === 0 && relativeRows.length === 0 && <PickerEmpty />}
     </PropertyPicker>
   );
 }

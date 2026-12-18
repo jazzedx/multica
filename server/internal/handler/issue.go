@@ -3682,19 +3682,6 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 			writeIssueWorkflowError(w, err)
 			return
 		}
-		if req.AssigneeType == nil && req.AssigneeID == nil {
-			if step, ok := createWorkflow.Step(status); ok && step.HandsOff() {
-				handoffCreatorType, handoffCreatorID := h.resolveActor(r, creatorID, workspaceID)
-				if t, id, ok := issueworkflow.ResolveHandler(step, createWorkflowProject, handoffCreatorType, parseUUID(handoffCreatorID)); ok && !h.handoffTargetRetired(r.Context(), wsUUID, t, id) {
-					assigneeType = pgtype.Text{String: t, Valid: true}
-					assigneeID = id
-					if status, msg := h.validateAssigneePair(r.Context(), r, workspaceID, assigneeType, assigneeID); status != 0 {
-						writeError(w, status, msg)
-						return
-					}
-				}
-			}
-		}
 	}
 	// Project existence and the final parent boundary check are enforced inside
 	// IssueService.Create atomically with the create. The handler preloads a
@@ -3788,6 +3775,29 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 				if task, terr := h.Queries.GetAgentTask(r.Context(), taskUUID); terr == nil && uuidToString(task.AgentID) == actualCreatorID {
 					originType = pgtype.Text{String: "agent_create", Valid: true}
 					originID = taskUUID
+				}
+			}
+		}
+	}
+
+	if createWorkflow != nil && req.AssigneeType == nil && req.AssigneeID == nil {
+		if step, ok := createWorkflow.Step(status); ok && step.HandsOff() {
+			candidate := db.Issue{CreatorType: creatorType, CreatorID: parseUUID(actualCreatorID), OriginType: originType, OriginID: originID}
+			t, id, resolved, err := h.resolveWorkflowHandler(r.Context(), step, createWorkflowProject, candidate)
+			if err != nil {
+				slog.Error("create issue: resolve workflow handler", append(logger.RequestAttrs(r), "error", err)...)
+				writeError(w, http.StatusInternalServerError, "failed to resolve workflow handler")
+				return
+			}
+			if resolved && !h.handoffTargetRetired(r.Context(), wsUUID, t, id) {
+				assigneeType = pgtype.Text{String: t, Valid: true}
+				assigneeID = id
+				if status, msg := h.validateAssigneePair(r.Context(), r, workspaceID, assigneeType, assigneeID); status != 0 {
+					writeError(w, status, msg)
+					return
+				}
+				if !h.requireAssigneeCanAccessProject(w, r, wsUUID, assigneeType, assigneeID, workflowProjectID) {
+					return
 				}
 			}
 		}

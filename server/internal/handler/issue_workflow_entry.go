@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
+	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -111,13 +112,79 @@ func (h *Handler) applyIssueWorkflow(ctx context.Context, prev db.Issue, params 
 	if !ok || !step.HandsOff() {
 		return nil, nil
 	}
-	assigneeType, assigneeID, ok := issueworkflow.ResolveHandler(step, project, prev.CreatorType, prev.CreatorID)
+	assigneeType, assigneeID, ok, err := h.resolveWorkflowHandler(ctx, step, project, prev)
+	if err != nil {
+		return nil, err
+	}
 	if !ok || h.handoffTargetRetired(ctx, prev.WorkspaceID, assigneeType, assigneeID) {
 		return nil, nil
 	}
 	params.AssigneeType = pgtype.Text{String: assigneeType, Valid: true}
 	params.AssigneeID = assigneeID
 	return &workflowHandoff{def: *def, step: step, project: project}, nil
+}
+
+// resolveWorkflowHandler keeps the human requester distinct from the agent
+// that created the issue. Only a new issue needs its origin resolved here;
+// existing issues use their recorded requester, even if the run is gone.
+func (h *Handler) resolveWorkflowHandler(ctx context.Context, step issueworkflow.Step, project db.Project, issue db.Issue) (string, pgtype.UUID, bool, error) {
+	if step.Handler.Type == issueworkflow.HandlerInitiator {
+		var userID pgtype.UUID
+		switch issue.CreatorType {
+		case "member":
+			userID = issue.CreatorID
+		case "agent":
+			userID = issue.RequesterUserID
+			if !issue.ID.Valid && issue.OriginID.Valid && issue.OriginType.Valid {
+				id, err := h.Queries.ResolveIssueRequester(ctx, db.ResolveIssueRequesterParams{
+					WorkspaceID: project.WorkspaceID, CreatorID: issue.CreatorID, OriginID: issue.OriginID, OriginType: issue.OriginType.String,
+				})
+				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return "", pgtype.UUID{}, false, err
+				}
+				userID = id
+			}
+		}
+		if userID.Valid {
+			eligible, err := h.workflowMemberEligible(ctx, project, userID)
+			if err != nil {
+				return "", pgtype.UUID{}, false, err
+			}
+			if eligible {
+				return "member", userID, true, nil
+			}
+		}
+		if project.LeadType.String == "member" && project.LeadID.Valid {
+			eligible, err := h.workflowMemberEligible(ctx, project, project.LeadID)
+			if err != nil || !eligible {
+				return "", pgtype.UUID{}, false, err
+			}
+		}
+		step.Handler.Type = issueworkflow.HandlerProjectLead
+	}
+	kind, id, ok := issueworkflow.ResolveHandler(step, project, issue.CreatorType, issue.CreatorID)
+	return kind, id, ok, nil
+}
+
+func (h *Handler) workflowMemberEligible(ctx context.Context, project db.Project, userID pgtype.UUID) (bool, error) {
+	member, err := h.Queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{WorkspaceID: project.WorkspaceID, UserID: userID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if serviceAccount, err := h.Queries.IsServiceAccountUser(ctx, userID); err != nil || serviceAccount {
+		return false, err
+	}
+	if project.Visibility != projectaccess.VisibilityPrivate && !projectaccess.IsGuestRole(member.Role) {
+		return true, nil
+	}
+	hidden, err := projectaccess.ForMember(ctx, h.Queries, member)
+	if err != nil {
+		return false, err
+	}
+	return hidden.CanSeeProject(project.ID), nil
 }
 
 // handoffTargetRetired reports whether a resolved handler can no longer take
@@ -463,11 +530,13 @@ func taskRunsForAssignee(issue db.Issue, task *db.AgentTaskQueue) bool {
 
 // stepHandlerName describes who a step hands the issue to, for briefs.
 func (h *Handler) stepHandlerName(ctx context.Context, issue db.Issue, project db.Project, step issueworkflow.Step) string {
-	t, id, ok := issueworkflow.ResolveHandler(step, project, issue.CreatorType, issue.CreatorID)
-	if !ok {
+	t, id, ok, err := h.resolveWorkflowHandler(ctx, step, project, issue)
+	if !ok || err != nil {
 		switch step.Handler.Type {
 		case issueworkflow.HandlerProjectLead:
 			return "the project lead (none set)"
+		case issueworkflow.HandlerInitiator:
+			return "the issue initiator or project lead (none available)"
 		case issueworkflow.HandlerCreator:
 			return "the issue creator"
 		}
@@ -477,6 +546,8 @@ func (h *Handler) stepHandlerName(ctx context.Context, issue db.Issue, project d
 	switch step.Handler.Type {
 	case issueworkflow.HandlerProjectLead:
 		return name + " (project lead)"
+	case issueworkflow.HandlerInitiator:
+		return name
 	case issueworkflow.HandlerCreator:
 		return name + " (issue creator)"
 	}

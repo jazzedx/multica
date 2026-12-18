@@ -40,6 +40,7 @@ const (
 	HandlerSquad       = "squad"
 	HandlerMember      = "member"
 	HandlerProjectLead = "project_lead"
+	HandlerInitiator   = "initiator"
 	HandlerCreator     = "creator"
 )
 
@@ -178,7 +179,7 @@ type Definition struct {
 // HandsOff reports whether entering the step reassigns the issue.
 func (s Step) HandsOff() bool {
 	switch s.Handler.Type {
-	case HandlerAgent, HandlerSquad, HandlerMember, HandlerProjectLead, HandlerCreator:
+	case HandlerAgent, HandlerSquad, HandlerMember, HandlerProjectLead, HandlerInitiator, HandlerCreator:
 		return true
 	}
 	return false
@@ -547,13 +548,13 @@ func ValidateHandoff(s Step, def Definition) error {
 		return invalid("status %q is not part of this workflow", s.StatusKey)
 	}
 	switch s.Handler.Type {
-	case HandlerNone, HandlerProjectLead:
+	case HandlerNone, HandlerProjectLead, HandlerInitiator:
 	case HandlerAgent, HandlerSquad, HandlerMember:
 		if s.Handler.ID == "" {
 			return invalid("choose a %s to hand off to", s.Handler.Type)
 		}
 	case HandlerCreator:
-		return invalid("hand off to an agent, a squad, a member or the project lead")
+		return invalid("hand off to an agent, a squad, a member, the issue initiator or the project lead")
 	default:
 		return invalid("unknown handler type %q", s.Handler.Type)
 	}

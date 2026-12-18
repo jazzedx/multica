@@ -1434,6 +1434,8 @@ func (h *Handler) PreviewIssueWorkflowBrief(w http.ResponseWriter, r *http.Reque
 				return h.actorDisplayName(ctx, wsUUID, s.Handler.Type, id)
 			case issueworkflow.HandlerProjectLead:
 				return "the project lead"
+			case issueworkflow.HandlerInitiator:
+				return "the issue initiator, or the project lead if unavailable"
 			case issueworkflow.HandlerCreator:
 				return "the issue creator"
 			}

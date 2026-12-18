@@ -44,6 +44,8 @@ export function useStepHandlerLabel(
                 name: getActorName(project.lead_type, project.lead_id),
               })
             : t(($) => $.workflows.handler.project_lead);
+        case "initiator":
+          return t(($) => $.workflows.handler.initiator);
         case "creator":
           return t(($) => $.workflows.handler.creator);
         default:

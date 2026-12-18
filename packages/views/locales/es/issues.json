@@ -1881,6 +1881,7 @@
       "agent": "Agente",
       "squad": "Squad",
       "member": "Miembro",
+      "initiator": "Solicitante de la tarea",
       "project_lead": "Líder del proyecto",
       "creator": "Creador de la tarea",
       "project_lead_named": "{{name}} (líder del proyecto)"
@@ -2088,6 +2089,7 @@
       "saved": "Traspaso guardado",
       "error": "No se ha podido guardar el traspaso",
       "read_only": "Los traspasos pertenecen al flujo de trabajo; solo su propietario y los administradores del espacio de trabajo pueden cambiarlos.",
+      "initiator_hint": "Se asigna a quien creó la tarea o a quien se la pidió al agente. Si no está disponible, se asigna al responsable del proyecto.",
       "project_lead_hint": "Si el líder del proyecto es un agente, inicia una ejecución.",
       "instructions": "Qué hace este paso",
       "scope_line": "Forma parte del flujo de trabajo {{workflow}}",
@@ -2103,6 +2105,7 @@
       "effect_agent": "Agente · se ejecuta al momento",
       "effect_squad": "Escuadrón · el líder se ejecuta al momento",
       "effect_member": "Miembro · solo cambia el responsable",
+      "effect_initiator": "Por tarea",
       "effect_project_lead": "Según el proyecto · se ejecuta si el líder es un agente",
       "pick_handler": "Elige a quién entregar",
       "search_handlers": "Buscar agentes, escuadrones y miembros",

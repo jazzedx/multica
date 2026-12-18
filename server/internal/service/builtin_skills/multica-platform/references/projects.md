@@ -275,7 +275,7 @@ issue inside a workflow needs none of them.
   `multica project workflow get <project-id>`, which returns the effective
   workflow with `uses_default: true` when the project has none set.
 - One step: `multica workflow handoff set <workflow> <status-key>` with
-  `--handler` (`none`, `project_lead`, `creator`, or a member/agent/squad),
+  `--handler` (`none`, `project_lead`, `initiator`, or a member/agent/squad),
   `--instructions` / `--instructions-file`, `--next`, `--back`, or
   `--route-by-instructions`. Flags you do not pass keep their current value,
   except for routing. `--route-by-instructions` lets the handler pick the

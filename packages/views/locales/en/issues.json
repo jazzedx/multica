@@ -1888,6 +1888,7 @@
       "agent": "Agent",
       "squad": "Squad",
       "member": "Member",
+      "initiator": "Issue initiator",
       "project_lead": "Project lead",
       "creator": "Issue creator",
       "project_lead_named": "{{name}} (project lead)"
@@ -2095,6 +2096,7 @@
       "saved": "Handoff saved",
       "error": "Couldn't save the handoff",
       "read_only": "Handoffs belong to the workflow; only its owner and workspace admins can change them.",
+      "initiator_hint": "The issue goes to the member who created it or the recorded requester if an agent created it for them. If unavailable, it goes to the project lead.",
       "project_lead_hint": "If the project lead is an agent, it starts a run.",
       "instructions": "What this step does",
       "scope_line": "Part of the {{workflow}} workflow",
@@ -2110,6 +2112,7 @@
       "effect_agent": "Agent · runs right away",
       "effect_squad": "Squad · leader runs right away",
       "effect_member": "Member · changes the assignee only",
+      "effect_initiator": "Per issue",
       "effect_project_lead": "Per project · runs if the lead is an agent",
       "pick_handler": "Choose who to hand to",
       "search_handlers": "Search agents, squads and members",

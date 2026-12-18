@@ -89,7 +89,7 @@ var workflowHandoffSetCmd = &cobra.Command{
 	Long: `Set the handoff of one step. Only the flags you pass change; the rest of
 the step is kept, except for routing below.
 
---handler accepts none, project_lead, creator, or a member, agent, or squad
+--handler accepts none, project_lead, initiator, or a member, agent, or squad
 name or UUID.
 
 --route-by-instructions leaves where the issue goes next to the handler's
@@ -157,7 +157,7 @@ func init() {
 
 	workflowDeleteCmd.Flags().String("output", "table", "Output format: table or json")
 
-	workflowHandoffSetCmd.Flags().String("handler", "", "none, project_lead, creator, or a member/agent/squad name or UUID")
+	workflowHandoffSetCmd.Flags().String("handler", "", "none, project_lead, initiator, or a member/agent/squad name or UUID")
 	workflowHandoffSetCmd.Flags().String("instructions", "", "Instructions the handler's run gets")
 	workflowHandoffSetCmd.Flags().String("instructions-file", "", "Read instructions from a file")
 	workflowHandoffSetCmd.Flags().String("next", "", "Status the handler moves the issue to when done (empty to clear)")
@@ -374,7 +374,7 @@ func resolveHandoffHandler(ctx context.Context, client *cli.APIClient, value str
 	switch strings.ToLower(v) {
 	case "", "none":
 		return map[string]any{"type": "none"}, nil
-	case "project_lead", "creator":
+	case "project_lead", "initiator", "creator":
 		return map[string]any{"type": strings.ToLower(v)}, nil
 	}
 	var typ, id string

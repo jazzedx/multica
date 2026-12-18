@@ -386,7 +386,15 @@ func (h *Handler) PreviewIssueTrigger(w http.ResponseWriter, r *http.Request) {
 			if projectUUID, err := util.ParseUUID(*req.ProjectID); err == nil && hidden.CanSeeProject(projectUUID) {
 				if def, project, err := issueworkflow.ForProject(r.Context(), h.Queries, wsUUID, projectUUID); err == nil && def != nil {
 					if step, ok := def.Step(candidate.Status); ok && step.HandsOff() && !hasNewAssignee {
-						if t, id, ok := issueworkflow.ResolveHandler(step, project, actorType, parseUUID(actorID)); ok {
+						candidate.CreatorType = actorType
+						candidate.CreatorID = parseUUID(actorID)
+						if actorType == "agent" {
+							if origin, err := util.ParseUUID(r.Header.Get("X-Task-ID")); err == nil {
+								candidate.OriginType = pgtype.Text{String: "agent_create", Valid: true}
+								candidate.OriginID = origin
+							}
+						}
+						if t, id, ok, err := h.resolveWorkflowHandler(r.Context(), step, project, candidate); err == nil && ok && !h.handoffTargetRetired(r.Context(), wsUUID, t, id) {
 							candidate.AssigneeType = pgtype.Text{String: t, Valid: true}
 							candidate.AssigneeID = id
 						}

@@ -1820,6 +1820,7 @@
       "agent": "AI 代理",
       "squad": "小隊",
       "member": "成員",
+      "initiator": "任務發起人",
       "project_lead": "專案負責人",
       "creator": "任務建立者",
       "project_lead_named": "{{name}}（專案負責人）"
@@ -2012,6 +2013,7 @@
       "saved": "交接已儲存",
       "error": "無法儲存交接",
       "read_only": "交接屬於工作流程，僅工作流程擁有者與工作區管理員可修改。",
+      "initiator_hint": "任務交給建立它的成員。AI 代理代建時，交給系統記錄的委託人。找不到發起人或發起人無權存取專案時，交給專案負責人。",
       "project_lead_hint": "專案負責人是 AI 代理時，會開始執行。",
       "instructions": "這一步要做什麼",
       "scope_line": "屬於「{{workflow}}」工作流",
@@ -2027,6 +2029,7 @@
       "effect_agent": "智慧體 · 立即開始執行",
       "effect_squad": "小隊 · 隊長立即開始執行",
       "effect_member": "成員 · 只改負責人",
+      "effect_initiator": "依任務決定",
       "effect_project_lead": "按專案解析 · 負責人是智慧體時開始執行",
       "pick_handler": "選擇交給誰",
       "search_handlers": "搜尋智慧體、小隊或成員",

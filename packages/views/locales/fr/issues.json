@@ -1888,6 +1888,7 @@
       "agent": "Agent",
       "squad": "Squad",
       "member": "Membre",
+      "initiator": "Demandeur de la tâche",
       "project_lead": "Responsable du projet",
       "creator": "Créateur de la tâche",
       "project_lead_named": "{{name}} (responsable du projet)"
@@ -2095,6 +2096,7 @@
       "saved": "Passage de relais enregistré",
       "error": "Impossible d’enregistrer le passage de relais",
       "read_only": "Les transferts appartiennent au workflow ; seuls son propriétaire et les administrateurs de l'espace de travail peuvent les modifier.",
+      "initiator_hint": "La tâche revient au membre qui l’a créée ou à la personne qui a demandé à un agent de la créer. À défaut, elle revient au responsable du projet.",
       "project_lead_hint": "Si le responsable du projet est un agent, il démarre une exécution.",
       "instructions": "Ce que fait cette étape",
       "scope_line": "Fait partie du workflow {{workflow}}",
@@ -2110,6 +2112,7 @@
       "effect_agent": "Agent · s’exécute aussitôt",
       "effect_squad": "Escouade · le responsable s’exécute aussitôt",
       "effect_member": "Membre · change seulement l’assigné",
+      "effect_initiator": "Par tâche",
       "effect_project_lead": "Selon le projet · s’exécute si le responsable est un agent",
       "pick_handler": "Choisir à qui confier",
       "search_handlers": "Rechercher agents, escouades et membres",

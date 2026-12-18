@@ -66,6 +66,21 @@ describe("HandoffFields", () => {
     expect(onPatch).toHaveBeenCalledWith({ handler: { type: "agent", id: "agent-1" }, route_by_instructions: true });
   });
 
+  it("finds the initiator by name without binding a specific member", async () => {
+    const onPatch = renderFields({ status_key: "in_review", handler: { type: "project_lead" }, instructions: "" });
+    fireEvent.click(screen.getByRole("button", { name: PICKER }));
+    fireEvent.change(await screen.findByPlaceholderText("Search agents, squads and members"), { target: { value: "initiator" } });
+    expect(screen.queryByText("Ada")).toBeNull();
+    fireEvent.click(screen.getByText("Issue initiator"));
+    expect(onPatch).toHaveBeenCalledWith({ handler: { type: "initiator" } });
+  });
+
+  it("shows the saved initiator and its fallback", () => {
+    renderFields({ status_key: "in_review", handler: { type: "initiator" }, instructions: "" });
+    expect(screen.getByRole("button", { name: PICKER }).textContent).toContain("Issue initiator");
+    expect(screen.getByText(/If unavailable, it goes to the project lead/)).toBeTruthy();
+  });
+
   it("searches across agents, squads and members", async () => {
     const onPatch = renderFields({ status_key: "in_progress", handler: { type: "none" }, instructions: "" });
     fireEvent.click(screen.getByRole("button", { name: PICKER }));

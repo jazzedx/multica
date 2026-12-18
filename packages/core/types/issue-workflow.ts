@@ -18,6 +18,7 @@ export type IssueWorkflowHandlerType =
   | "squad"
   | "member"
   | "project_lead"
+  | "initiator"
   | "creator";
 
 export interface IssueWorkflowHandler {

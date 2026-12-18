@@ -1888,6 +1888,7 @@
       "agent": "Agente",
       "squad": "Squad",
       "member": "Membro",
+      "initiator": "Solicitante da tarefa",
       "project_lead": "Líder do projeto",
       "creator": "Criador da tarefa",
       "project_lead_named": "{{name}} (líder do projeto)"
@@ -2095,6 +2096,7 @@
       "saved": "Repasse salvo",
       "error": "Não foi possível salvar o repasse",
       "read_only": "Os repasses pertencem ao fluxo de trabalho; apenas o proprietário e os administradores do espaço de trabalho podem alterá-los.",
+      "initiator_hint": "A tarefa vai para o membro que a criou ou para o solicitante registrado se um agente a criou em seu nome. Se não estiver disponível, ela vai para o líder do projeto.",
       "project_lead_hint": "Se o líder do projeto for um agente, ele inicia uma execução.",
       "instructions": "O que esta etapa faz",
       "scope_line": "Parte do fluxo de trabalho {{workflow}}",
@@ -2110,6 +2112,7 @@
       "effect_agent": "Agente · executa na hora",
       "effect_squad": "Squad · o líder executa na hora",
       "effect_member": "Membro · só troca o responsável",
+      "effect_initiator": "Por tarefa",
       "effect_project_lead": "Por projeto · executa se o líder for um agente",
       "pick_handler": "Escolha para quem passar",
       "search_handlers": "Buscar agentes, squads e membros",
