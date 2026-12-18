@@ -1453,7 +1453,7 @@ describe("ResearchWorkbench review fixes", () => {
     expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
   });
 
-  it("renders cold-start entries with a static extraction preview and presets the delivery mode", async () => {
+  it("renders cold-start entries without a sample extraction preview and presets the delivery mode", async () => {
     const empty = catalogFixture({ materials: [] });
     empty.knowledge = empty.knowledge.map((category) => ({ ...category, entries: [] }));
     mocks.catalog = empty;
@@ -1467,13 +1467,17 @@ describe("ResearchWorkbench review fixes", () => {
     expect(uploadEntry).toBeTruthy();
     expect(pasteEntry).toBeTruthy();
     expect(importEntry).toBeTruthy();
+    expect(center.querySelectorAll("[data-coldstart-entry]")).toHaveLength(3);
+    expect(center.querySelector("[data-coldstart] svg")).toBeNull();
+    expect(within(center).getByRole("button", { name: RESEARCH_COPY.emptyDropCta })).toBeTruthy();
 
-    const preview = center.querySelector("[data-coldstart-preview]") as HTMLElement;
-    expect(preview).toBeTruthy();
-    expect(preview.textContent).toContain("RULE / FLOW / MOD");
-    expect(preview.textContent).toContain(RESEARCH_COPY.coldStartPreviewDeliver);
-    expect(preview.textContent).toContain(RESEARCH_COPY.coldStartPreviewDraft);
-    expect(preview.textContent).toContain(RESEARCH_COPY.coldStartPreviewConfirm);
+    expect(center.querySelector("[data-coldstart-preview]")).toBeNull();
+    expect(center.querySelector("[data-coldstart-sample]")).toBeNull();
+    expect(center.textContent).not.toContain("抽取效果示意");
+    expect(center.textContent).not.toContain("示例");
+    expect(center.textContent).not.toContain("客户现场");
+    expect(center.textContent).not.toContain("客户访谈纪要");
+    expect(center.textContent).not.toContain("RULE / FLOW / MOD");
 
     const requestCount = mocks.request.mock.calls.length;
     fireEvent.click(uploadEntry);
@@ -1491,6 +1495,42 @@ describe("ResearchWorkbench review fixes", () => {
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-attachment")));
     expect((document.querySelector('[data-drop-mode="file"]') as HTMLElement).getAttribute("aria-pressed")).toBe("true");
     expect(mocks.request.mock.calls.length).toBe(requestCount);
+  });
+
+  it("uses plain task-focused assistant copy without AI jargon or emoji", async () => {
+    expect(RESEARCH_COPY.agentRailTitle).toBe("调研助手");
+    expect(RESEARCH_COPY.agentLabel).toBe(RESEARCH_COPY.agentRailTitle);
+    const visibleCopy = [
+      RESEARCH_COPY.agentRailHint,
+      RESEARCH_COPY.agentInputLabel,
+      RESEARCH_COPY.agentInputPlaceholder,
+      RESEARCH_COPY.agentEmptyGuide,
+      RESEARCH_COPY.agentConversationLabel,
+      RESEARCH_COPY.evidenceDrawerBack,
+      RESEARCH_COPY.contextGlobal,
+      RESEARCH_COPY.contextSelection(2),
+      RESEARCH_COPY.contextPreview("客户访谈"),
+    ];
+    for (const text of visibleCopy) {
+      expect(text).not.toMatch(/Agent|复合指令|意图识别|Generative UI|示例|📎|📄|🌐/);
+    }
+    expect(RESEARCH_COPY.contextGlobal).toBe("全局项目知识库");
+    expect(RESEARCH_COPY.contextSelection(2)).toBe("已选 2 份素材");
+    expect(RESEARCH_COPY.contextPreview("客户访谈")).toBe("当前预览：客户访谈");
+
+    const empty = catalogFixture({ materials: [] });
+    empty.knowledge = empty.knowledge.map((category) => ({ ...category, entries: [] }));
+    mocks.catalog = empty;
+    renderWorkbench();
+    await waitForCatalog();
+
+    const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    expect(within(panel).getByRole("heading", { name: RESEARCH_COPY.agentRailTitle }).querySelector("svg")).toBeNull();
+    const input = within(panel).getByLabelText(RESEARCH_COPY.agentInputLabel) as HTMLTextAreaElement;
+    expect(input.placeholder).toBe(RESEARCH_COPY.agentInputPlaceholder);
+    expect(within(panel).getByRole("button", { name: RESEARCH_COPY.agentSend }).querySelector("svg")).toBeNull();
+    expect(document.querySelector("[data-context-capsule]")?.textContent).toContain(RESEARCH_COPY.contextGlobal);
+    expect(document.querySelector("[data-context-capsule]")?.textContent).not.toMatch(/📎|📄|🌐/);
   });
 
   it("guides the empty agent state to deliver the first material without stale fixed cards", async () => {

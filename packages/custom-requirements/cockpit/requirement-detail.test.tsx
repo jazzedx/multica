@@ -382,7 +382,7 @@ describe("RequirementDetail", () => {
       contracts: [{ ...contract, sourceRequirement: requirementSnapshot(sourceContext) }],
       requirementContext: { ...sourceContext, issueContent: "新正文" },
     });
-    expect(screen.getByText("请在下方蓝图与任务中确认变更")).toBeTruthy();
+    expect(screen.getByText("请在下方许愿台中确认变更")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "前往研发工作台确认变更" })).toBeNull();
   });
 });

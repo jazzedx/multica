@@ -20,12 +20,7 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronRight,
-  FileAudio,
-  FileImage,
-  FileSpreadsheet,
   FileText,
-  FolderOpen,
-  GitBranch,
   LayoutGrid,
   LoaderCircle,
   Lock,
@@ -33,8 +28,6 @@ import {
   Paperclip,
   Plus,
   Search,
-  Send,
-  Sparkles,
   Workflow,
   X,
 } from "@multica/ui/icons";
@@ -1265,7 +1258,6 @@ function NavTree({
 
       <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="grid min-w-0 grid-cols-1 gap-1">
         <h3 data-nav-evidence-header className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
-          <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span data-nav-evidence-title className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navEvidenceTitle}</span>
           <Badge data-material-count variant="outline" className="shrink-0 tabular-nums">{stats.materials}</Badge>
           {catalog.materials.length > 0 ? (
@@ -1385,7 +1377,6 @@ function NavTree({
                       onClick={() => onSelectMaterial(material)}
                       className={cn(navRowClass, "min-w-0 flex-1 items-start", active && navRowActive)}
                     >
-                      <MaterialTypeIcon type={material.materialType} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">
                           <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
@@ -1427,7 +1418,6 @@ function NavTree({
 
       <section aria-label={RESEARCH_COPY.navOutputsTitle} className="grid min-w-0 grid-cols-1 gap-1 border-t pt-3">
         <h3 className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
-          <Network className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navOutputsTitle}</span>
         </h3>
         <ul className="grid min-w-0 grid-cols-1 gap-0.5">
@@ -1442,7 +1432,6 @@ function NavTree({
                 activeDomain === "all" && !focusMaterialId && canvasMode === "research" && !conflictsActive && navRowActive,
               )}
             >
-              <LayoutGrid className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.scopeAll}</span>
             </button>
           </li>
@@ -1473,7 +1462,6 @@ function NavTree({
               onClick={onSelectConflicts}
               className={cn(navRowClass, conflictsActive && navRowActive)}
             >
-              <AlertCircle className="size-3.5 shrink-0 text-destructive" aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.navConflicts}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{stats.conflicts}</Badge>
             </button>
@@ -1485,7 +1473,6 @@ function NavTree({
               onClick={onSelectOutput}
               className={cn(navRowClass, canvasMode === "output" && navRowActive)}
             >
-              <GitBranch className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.zoneLabels.output}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{candidateCount}</Badge>
             </button>
@@ -1498,7 +1485,6 @@ function NavTree({
               onClick={onSelectDeliverable}
               className={cn(navRowClass, canvasMode === "deliverable" && navRowActive)}
             >
-              <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.deliverable.navTitle}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{deliverableCount}</Badge>
             </button>
@@ -1507,17 +1493,6 @@ function NavTree({
       </section>
     </nav>
   );
-}
-
-function MaterialTypeIcon({ type }: { type: string }) {
-  const Icon = /音频|录音|音视频|m4a|mp3/i.test(type)
-    ? FileAudio
-    : /图片|截图|照片|jpg|png/i.test(type)
-      ? FileImage
-      : /PDF|制度/i.test(type)
-        ? FileSpreadsheet
-        : FileText;
-  return <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />;
 }
 
 // ---------------------------------------------------------------------------
@@ -1625,32 +1600,24 @@ function StructuredCanvas({
     title: string;
     hint: string;
     mode: DeliverMode;
-    modeLabel: string;
-    icon: React.ReactNode;
   }[] = [
     {
       key: "upload",
       title: RESEARCH_COPY.coldStartUploadTitle,
       hint: RESEARCH_COPY.coldStartUploadHint,
       mode: "file",
-      modeLabel: RESEARCH_COPY.coldStartModeFile,
-      icon: <FileAudio className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />,
     },
     {
       key: "paste",
       title: RESEARCH_COPY.coldStartPasteTitle,
       hint: RESEARCH_COPY.coldStartPasteHint,
       mode: "text",
-      modeLabel: RESEARCH_COPY.coldStartModeText,
-      icon: <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />,
     },
     {
       key: "import",
       title: RESEARCH_COPY.coldStartImportTitle,
       hint: RESEARCH_COPY.coldStartImportHint,
       mode: "file",
-      modeLabel: RESEARCH_COPY.coldStartModeFile,
-      icon: <FileSpreadsheet className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />,
     },
   ];
 
@@ -1683,7 +1650,6 @@ function StructuredCanvas({
       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         {diffEnabled ? (
           <Badge variant="secondary" className="shrink-0">
-            <Sparkles className="mr-1 size-3" aria-hidden="true" />
             {RESEARCH_COPY.diffChangedCount(changedCount)}
           </Badge>
         ) : null}
@@ -1765,59 +1731,10 @@ function StructuredCanvas({
                       focusRing(),
                     )}
                   >
-                    <span className="flex min-w-0 items-start gap-2">
-                      {entry.icon}
-                      <span className="min-w-0 flex-1 text-label font-medium text-foreground">{entry.title}</span>
-                    </span>
+                    <span className="min-w-0 text-label font-medium text-foreground">{entry.title}</span>
                     <span className="text-caption text-muted-foreground">{entry.hint}</span>
-                    <Badge variant="outline" className="w-fit">{entry.modeLabel}</Badge>
                   </button>
                 ))}
-              </div>
-              <div
-                data-coldstart-preview
-                aria-label={RESEARCH_COPY.coldStartPreviewTitle}
-                className="grid gap-2 rounded-lg border border-surface-border bg-muted/20 p-3"
-              >
-                <p className="text-caption font-medium text-foreground">{RESEARCH_COPY.coldStartPreviewTitle}</p>
-                <ol className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
-                  <li className="flex items-center gap-1 rounded-md border border-surface-border bg-surface px-2 py-1">
-                    <FileText className="size-3.5 shrink-0" aria-hidden="true" />
-                    {RESEARCH_COPY.coldStartPreviewDeliver}
-                  </li>
-                  <li aria-hidden="true"><ChevronRight className="size-3.5" /></li>
-                  <li className="flex items-center gap-1 rounded-md border border-surface-border bg-surface px-2 py-1">
-                    <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                    {RESEARCH_COPY.coldStartPreviewExtract}
-                  </li>
-                  <li aria-hidden="true"><ChevronRight className="size-3.5" /></li>
-                  <li className="flex items-center gap-1 rounded-md border border-surface-border bg-surface px-2 py-1">
-                    {RESEARCH_COPY.coldStartPreviewDraft}
-                  </li>
-                  <li aria-hidden="true"><ChevronRight className="size-3.5" /></li>
-                  <li className="flex items-center gap-1 rounded-md border border-surface-border bg-surface px-2 py-1">
-                    <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                    {RESEARCH_COPY.coldStartPreviewConfirm}
-                  </li>
-                </ol>
-                <div data-coldstart-sample aria-hidden="true" className="grid gap-1.5 rounded-md border border-surface-border bg-surface p-2.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="outline" className="font-mono">RULE</Badge>
-                    <Badge variant="outline" className="border-warning/50 bg-warning/10 text-foreground">
-                      {RESEARCH_COPY.coldStartSampleStatus}
-                    </Badge>
-                  </div>
-                  <p className="text-caption font-medium text-foreground">
-                    {RESEARCH_COPY.coldStartSampleTitle}
-                  </p>
-                  <p className="text-caption text-muted-foreground">
-                    {RESEARCH_COPY.coldStartSampleBody}
-                  </p>
-                  <p className="flex items-center gap-1 text-caption text-muted-foreground">
-                    <FileText className="size-3 shrink-0" aria-hidden="true" />
-                    {RESEARCH_COPY.coldStartSampleSource}
-                  </p>
-                </div>
               </div>
               <div className="flex justify-center">
                 <Button type="button" size="sm" data-primary-deliver onClick={() => onFocusDrop()}>
@@ -2418,7 +2335,6 @@ function EvidencePanel({
     >
       <div className="grid min-w-0 grid-cols-1 gap-1">
         <h2 className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
-          <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
           <span className="min-w-0 flex-1 break-words">{RESEARCH_COPY.agentRailTitle}</span>
         </h2>
         <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.agentRailHint}</p>
@@ -2589,7 +2505,6 @@ function EvidenceDrawer({
                       : "bg-background text-muted-foreground",
                   )}
                 >
-                  <MaterialTypeIcon type={material.materialType} />
                   <span className="max-w-36 truncate">{material.name || material.materialId}</span>
                 </button>
               );
@@ -2661,14 +2576,12 @@ function EvidencePreview({
     enabled: Boolean(targetDocId),
     staleTime: 0,
   });
-  const type = resolved?.materialType ?? "";
   const body = resolved?.searchableText ?? query.data?.content ?? "";
   const attachments = query.data ? parseMaterialAttachments(query.data.content) : [];
   const range = resolveHighlightRange(body, highlight);
   return (
     <div data-evidence-preview className="grid gap-2 rounded-lg border bg-muted/20 p-3">
       <div className="flex items-center gap-2 text-caption text-muted-foreground">
-        <MaterialTypeIcon type={type} />
         <span className="min-w-0 flex-1 truncate font-medium text-foreground">
           {resolved?.name || resolved?.materialId || targetDocId || RESEARCH_COPY.evidenceDrawerTitle}
         </span>
@@ -3826,7 +3739,6 @@ function AssistantPanel({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="flex items-center gap-1.5 text-caption font-semibold">
-            <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
             {RESEARCH_COPY.draftCardTitle(items.length)}
           </h4>
           {items.length > 0 ? (
@@ -4067,7 +3979,6 @@ function AssistantPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="flex items-center gap-1.5 text-caption font-semibold">
-          <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
           {RESEARCH_COPY.gapCardTitle(turn.questions.length)}
         </h4>
         {turn.questions.length > 0 ? (
@@ -4444,7 +4355,6 @@ function AssistantPanel({
             className="grid gap-2 rounded-lg border border-dashed bg-background p-3"
           >
             <p className="flex items-center gap-1.5 text-label font-medium">
-              <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
               {RESEARCH_COPY.agentRailTitle}
             </p>
             <p className="text-caption text-muted-foreground">{RESEARCH_COPY.agentEmptyGuide}</p>
@@ -4555,9 +4465,7 @@ function AssistantPanel({
           <Button type="submit" size="sm" variant="outline" disabled={sending} data-agent-send>
             {sending ? (
               <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            ) : (
-              <Send aria-hidden="true" />
-            )}
+            ) : null}
             {sending ? RESEARCH_COPY.agentSending : RESEARCH_COPY.agentSend}
           </Button>
           {error ? <ErrorLine>{error}</ErrorLine> : null}
@@ -5022,7 +4930,7 @@ function MaterialDetail({
               aria-busy={draftBusy}
               onClick={() => onGenerateDrafts(material)}
             >
-              {draftBusy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
+              {draftBusy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
               {draftBusy ? RESEARCH_COPY.materialGeneratingDrafts : RESEARCH_COPY.materialGenerateDrafts}
             </Button>
             {!editing ? (
