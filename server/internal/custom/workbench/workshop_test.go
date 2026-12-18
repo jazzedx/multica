@@ -10,7 +10,7 @@ func TestProjectSystemPromptForStage(t *testing.T) {
 	if workshop != workshopSystemPrompt {
 		t.Fatalf("docs.workshop should select the workshop prompt")
 	}
-	for _, want := range []string{"待确认", "（待补充", "JSON"} {
+	for _, want := range []string{"待确认", "（待补充", "JSON", "变更说明", "用户手册", "验收清单", "上线/交付公告", "不得编造"} {
 		if !strings.Contains(workshop, want) {
 			t.Fatalf("workshop prompt missing %q", want)
 		}

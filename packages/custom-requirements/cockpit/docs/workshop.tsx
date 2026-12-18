@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { docDetailOptions, useCreateDoc, useUpdateDoc } from "@multica/core/docs";
 import type { Project } from "@multica/core/types";
+import type { ContractRecord } from "@multica/custom-omac/model";
 import { AlertCircle, FileText, LoaderCircle } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
@@ -38,6 +39,7 @@ import {
   workshopTemplate,
   type WorkshopContext,
   type WorkshopDiffLine,
+  type WorkshopDocSnapshot,
   type WorkshopDocStatus,
   type WorkshopLength,
   type WorkshopParams,
@@ -51,6 +53,10 @@ export interface WorkshopZoneProps {
   project: Project;
   catalog: DocsCatalog;
   requirements: readonly WorkbenchRequirement[];
+  /** Optional full project requirement pool (including delivered requirements). */
+  projectRequirements?: readonly WorkbenchRequirement[];
+  /** Optional dev-workbench contracts for delivery evidence / release facts. */
+  contracts?: readonly ContractRecord[];
   onRefreshCatalog: () => void;
   onChanged: () => void;
   onOpenStageDoc: (docId: string) => void;
@@ -58,8 +64,71 @@ export interface WorkshopZoneProps {
 
 type WorkshopStep = "params" | "outline" | "body" | "review";
 
+const EMPTY_CONTRACTS: readonly ContractRecord[] = [];
+
 function errorText(error: unknown): string {
   return error instanceof Error && error.message ? error.message : String(error);
+}
+
+/**
+ * Loads current content and (when doc version history is available) the
+ * previous version of each included stage doc so change notices can cite
+ * old → new revision differences and PRD acceptance criteria can be parsed.
+ * Failures degrade to no snapshot; the offline body marks the gap.
+ */
+async function loadWorkshopDocSnapshots(
+  context: WorkshopContext,
+): Promise<WorkshopDocSnapshot[]> {
+  const unique = new Map<string, WorkshopSource>();
+  for (const source of context.stageDocs) {
+    if (!source.docId || unique.has(source.docId)) continue;
+    unique.set(source.docId, source);
+  }
+  const sources = [...unique.values()].slice(0, 8);
+  const loaded = await Promise.all(
+    sources.map(async (source): Promise<WorkshopDocSnapshot | null> => {
+      const docId = source.docId!;
+      try {
+        const detail = await api.getDoc(docId);
+        let previousContent: string | undefined;
+        let previousRevision: number | null = null;
+        const listVersions = (api as unknown as {
+          listDocVersions?: (id: string) => Promise<{ number: number }[]>;
+        }).listDocVersions;
+        const getDocVersion = (api as unknown as {
+          getDocVersion?: (id: string, number: number) => Promise<{ content?: string } | null>;
+        }).getDocVersion;
+        if (
+          typeof listVersions === "function" &&
+          typeof getDocVersion === "function" &&
+          detail.revision > 1
+        ) {
+          const versions = await listVersions(docId).catch(() => []);
+          const sorted = [...versions].sort((left, right) => right.number - left.number);
+          const previous =
+            sorted.find((version) => version.number < detail.revision) ?? sorted[1] ?? null;
+          if (previous) {
+            const version = await getDocVersion(docId, previous.number).catch(() => null);
+            if (version?.content !== undefined) {
+              previousContent = version.content;
+              previousRevision = previous.number;
+            }
+          }
+        }
+        return {
+          docId,
+          title: detail.title || source.title,
+          category: source.status || "其他",
+          revision: detail.revision ?? source.revision ?? null,
+          content: detail.content,
+          ...(previousContent !== undefined ? { previousRevision, previousContent } : {}),
+        };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return loaded.filter((entry): entry is WorkshopDocSnapshot => entry !== null);
 }
 
 function focusRing() {
@@ -146,7 +215,11 @@ function ContextSources({ context }: { context: WorkshopContext }) {
     context.openQuestions.length +
     context.requirements.length +
     context.stageDocs.length +
-    context.materials.length;
+    context.materials.length +
+    context.changeDiffs.length +
+    context.prdRequirements.length +
+    context.deliveryEvidence.length +
+    context.releaseFacts.length;
   return (
     <section aria-label={DOCS_COPY.workshop.sourcesTitle} className="grid gap-2 rounded-xl border bg-muted/20 p-3">
       <h3 className="text-label font-semibold">{DOCS_COPY.workshop.sourcesTitle}</h3>
@@ -159,6 +232,108 @@ function ContextSources({ context }: { context: WorkshopContext }) {
           <SourceGroup label={sourceKindLabel("requirement")} sources={context.requirements} />
           <SourceGroup label={sourceKindLabel("stage_doc")} sources={context.stageDocs} />
           <SourceGroup label={sourceKindLabel("material")} sources={context.materials} />
+          {context.changeDiffs.length > 0 ? (
+            <div className="grid gap-1">
+              <h4 className="text-caption font-medium text-muted-foreground">
+                {DOCS_COPY.workshop.changeDiffsTitle}
+              </h4>
+              <ul className="grid gap-1">
+                {context.changeDiffs.map((diff) => (
+                  <li
+                    key={diff.docId}
+                    data-workshop-change={diff.docId}
+                    className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-caption"
+                  >
+                    <span className="font-mono text-muted-foreground">{diff.docId}</span>
+                    <span className="min-w-0 flex-1 break-words text-label">{diff.title}</span>
+                    <Badge variant="outline">
+                      {DOCS_COPY.workshop.changeDiffItem(
+                        diff.docId,
+                        diff.fromRevision,
+                        diff.toRevision,
+                        diff.addedLines.length,
+                        diff.removedLines.length,
+                      )}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {context.prdRequirements.length > 0 ? (
+            <div className="grid gap-1">
+              <h4 className="text-caption font-medium text-muted-foreground">
+                {DOCS_COPY.workshop.prdRequirementsTitle}
+              </h4>
+              <ul className="grid gap-1">
+                {context.prdRequirements.map((requirement) => (
+                  <li
+                    key={`${requirement.sourceRef}-${requirement.reqId}`}
+                    data-workshop-req={requirement.reqId}
+                    className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-caption"
+                  >
+                    <span className="font-mono text-muted-foreground">{requirement.sourceRef}</span>
+                    <span className="min-w-0 flex-1 break-words text-label">
+                      {DOCS_COPY.workshop.prdRequirementItem(
+                        requirement.reqId,
+                        requirement.title,
+                        requirement.acceptance.length,
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {context.deliveryEvidence.length > 0 || context.releaseFacts.length > 0 ? (
+            <div className="grid gap-1">
+              <h4 className="text-caption font-medium text-muted-foreground">
+                {DOCS_COPY.workshop.deliveryEvidenceTitle}
+              </h4>
+              {context.deliveryEvidence.length === 0 && context.releaseFacts.length === 0 ? (
+                <p className="text-caption text-muted-foreground">
+                  {DOCS_COPY.workshop.deliveryEvidenceEmpty}
+                </p>
+              ) : (
+                <ul className="grid gap-1">
+                  {context.deliveryEvidence.map((evidence, index) => (
+                    <li
+                      key={`${evidence.ref}-${evidence.taskId}-${index}`}
+                      data-workshop-evidence={`${evidence.requirementId}-${evidence.taskId}`}
+                      className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-caption"
+                    >
+                      <span className="min-w-0 flex-1 break-words text-label">
+                        {DOCS_COPY.workshop.deliveryEvidenceItem(
+                          evidence.requirementId,
+                          evidence.criterion,
+                          evidence.evidenceLabel,
+                          evidence.ref,
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                  {context.releaseFacts.map((fact) => (
+                    <li
+                      key={`release-${fact.requirementId}`}
+                      data-workshop-release={fact.requirementId}
+                      className="flex min-w-0 items-center justify-between gap-2 rounded-md border bg-background px-2 py-1 text-caption"
+                    >
+                      <span className="min-w-0 break-words text-label">
+                        {DOCS_COPY.workshop.releaseFactItem(
+                          fact.requirementId,
+                          fact.status,
+                          fact.released,
+                        )}
+                      </span>
+                      <Badge variant={fact.released ? "secondary" : "outline"}>
+                        {fact.lifecycleLabel}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : null}
         </>
       )}
       {context.gaps.length > 0 ? (
@@ -182,12 +357,17 @@ export function WorkshopZone({
   project,
   catalog,
   requirements,
+  projectRequirements,
+  contracts,
   onRefreshCatalog,
   onChanged,
   onOpenStageDoc,
 }: WorkshopZoneProps) {
   const createDoc = useCreateDoc();
   const projectName = catalog.projectName || project.title;
+  const requirementOptions =
+    projectRequirements && projectRequirements.length > 0 ? projectRequirements : requirements;
+  const contractList = contracts ?? EMPTY_CONTRACTS;
   const [templateKey, setTemplateKey] = useState<WorkshopTemplateKey>("progress_report");
   const [params, setParams] = useState<WorkshopParams>(() =>
     defaultWorkshopParams("progress_report"),
@@ -205,19 +385,33 @@ export function WorkshopZone({
   const [creating, setCreating] = useState(false);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [panel, setPanel] = useState<"workshop" | "architecture">("workshop");
+  const [snapshots, setSnapshots] = useState<WorkshopDocSnapshot[]>([]);
 
   const template = workshopTemplate(templateKey);
-  const context = useMemo(
-    () =>
-      assembleWorkshopContext({
-        projectName,
-        catalog,
-        requirements,
-        templateKey,
-        params,
-      }),
-    [projectName, catalog, requirements, templateKey, params],
+  const assemblyInput = useMemo(
+    () => ({
+      projectName,
+      catalog,
+      requirements: requirementOptions,
+      templateKey,
+      params,
+      contracts: contractList,
+    }),
+    [projectName, catalog, requirementOptions, templateKey, params, contractList],
   );
+  const context = useMemo(
+    () => assembleWorkshopContext({ ...assemblyInput, docSnapshots: snapshots }),
+    [assemblyInput, snapshots],
+  );
+  const loadContext = async (): Promise<WorkshopContext> => {
+    const base = assembleWorkshopContext({ ...assemblyInput, docSnapshots: snapshots });
+    const nextSnapshots = await loadWorkshopDocSnapshots(base);
+    if (nextSnapshots.length > 0) setSnapshots(nextSnapshots);
+    return assembleWorkshopContext({
+      ...assemblyInput,
+      docSnapshots: nextSnapshots.length > 0 ? nextSnapshots : snapshots,
+    });
+  };
   const existingDocs = useMemo(() => workshopDocsFromCatalog(catalog), [catalog]);
 
   const selectTemplate = (key: WorkshopTemplateKey) => {
@@ -233,6 +427,7 @@ export function WorkshopZone({
     setSelectedDocId(null);
     setOutline("");
     setBody("");
+    setSnapshots([]);
     setAssistantNotice(null);
     setNotice(null);
     setError(null);
@@ -250,6 +445,7 @@ export function WorkshopZone({
         }),
       );
       setTitle(workshopDocTitle(workshopTemplate(nextKey), projectName));
+      setSnapshots([]);
       setAssistantNotice(null);
     } else {
       setParams((current) => ({ ...current, instruction: value }));
@@ -292,20 +488,20 @@ export function WorkshopZone({
     }
   };
 
-  const generateBody = async () => {
+  const generateBody = async (targetContext: WorkshopContext) => {
     setError(null);
     setAssistantNotice(null);
     setBusy("body");
     try {
       const reply = await askWorkshopAssistant({
         projectId: project.id,
-        message: buildWorkshopAssistantMessage({ mode: "body", context, outline }),
+        message: buildWorkshopAssistantMessage({ mode: "body", context: targetContext, outline }),
       });
       if (!reply.available) {
         setAssistantNotice(
           `${DOCS_COPY.workshop.assistantUnavailable(reply.reason)}；${DOCS_COPY.workshop.assistantManualHint}`,
         );
-        setBody(buildLocalWorkshopBody(context, outline));
+        setBody(buildLocalWorkshopBody(targetContext, outline));
         return;
       }
       setBody(reply.reply);
@@ -313,7 +509,7 @@ export function WorkshopZone({
       setAssistantNotice(
         `${DOCS_COPY.workshop.assistantFailed}${errorText(sendError)}；${DOCS_COPY.workshop.assistantManualHint}`,
       );
-      setBody(buildLocalWorkshopBody(context, outline));
+      setBody(buildLocalWorkshopBody(targetContext, outline));
     } finally {
       setBusy(null);
     }
@@ -329,14 +525,16 @@ export function WorkshopZone({
     setError(null);
     setNotice(null);
     setStep("outline");
-    await generateOutline(context);
+    const targetContext = await loadContext();
+    await generateOutline(targetContext);
   };
 
   const confirmOutline = async () => {
     setError(null);
     setNotice(null);
     setStep("body");
-    await generateBody();
+    const targetContext = await loadContext();
+    await generateBody(targetContext);
   };
 
   const submitCreate = async (event: FormEvent) => {
@@ -393,11 +591,17 @@ export function WorkshopZone({
     setNotice(null);
   };
 
+  const regenerateBody = async () => {
+    const targetContext = await loadContext();
+    await generateBody(targetContext);
+  };
+
   const startNew = () => {
     setSelectedDocId(null);
     setStep("params");
     setOutline("");
     setBody("");
+    setSnapshots([]);
     setAssistantNotice(null);
     setError(null);
     setNotice(null);
@@ -442,7 +646,7 @@ export function WorkshopZone({
           wsId={wsId}
           project={project}
           catalog={catalog}
-          requirements={requirements}
+          requirements={requirementOptions}
           onRefreshCatalog={onRefreshCatalog}
           onChanged={onChanged}
           onOpenStageDoc={onOpenStageDoc}
@@ -478,7 +682,9 @@ export function WorkshopZone({
           wsId={wsId}
           projectId={project.id}
           catalog={catalog}
-          requirements={requirements}
+          requirements={requirementOptions}
+          contracts={contractList}
+          snapshots={snapshots}
           docId={selectedDocId}
           onRefreshCatalog={onRefreshCatalog}
           onChanged={onChanged}
@@ -488,7 +694,7 @@ export function WorkshopZone({
         <>
           <section aria-label={DOCS_COPY.workshop.templateLabel} className="grid gap-2">
             <h3 className="text-label font-semibold">{DOCS_COPY.workshop.templateLabel}</h3>
-            <div role="group" aria-label={DOCS_COPY.workshop.templateLabel} className="grid gap-2 sm:grid-cols-3">
+            <div role="group" aria-label={DOCS_COPY.workshop.templateLabel} className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {WORKSHOP_TEMPLATES.map((entry) => {
                 const active = entry.key === templateKey;
                 return (
@@ -637,13 +843,47 @@ export function WorkshopZone({
                   className="text-caption"
                 />
               </Field>
+              {templateKey === "change_notice" || templateKey === "solution_report" ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field id="workshop-scope-items" label={DOCS_COPY.workshop.scopeItemsLabel}>
+                    <Textarea
+                      id="workshop-scope-items"
+                      value={(params.scopeItems ?? []).join("\n")}
+                      onChange={(event) =>
+                        setParams((current) => ({
+                          ...current,
+                          scopeItems: event.target.value.split(/\r?\n/),
+                        }))
+                      }
+                      rows={2}
+                      placeholder={DOCS_COPY.workshop.scopeItemsPlaceholder}
+                      className="text-caption"
+                    />
+                  </Field>
+                  <Field id="workshop-exclusion-items" label={DOCS_COPY.workshop.exclusionItemsLabel}>
+                    <Textarea
+                      id="workshop-exclusion-items"
+                      value={(params.exclusionItems ?? []).join("\n")}
+                      onChange={(event) =>
+                        setParams((current) => ({
+                          ...current,
+                          exclusionItems: event.target.value.split(/\r?\n/),
+                        }))
+                      }
+                      rows={2}
+                      placeholder={DOCS_COPY.workshop.exclusionItemsPlaceholder}
+                      className="text-caption"
+                    />
+                  </Field>
+                </div>
+              ) : null}
               <fieldset className="grid gap-1.5 rounded-lg border p-3">
                 <legend className="px-1 text-label font-medium">{DOCS_COPY.workshop.relatedLabel}</legend>
-                {requirements.length === 0 ? (
+                {requirementOptions.length === 0 ? (
                   <p className="text-caption text-muted-foreground">{DOCS_COPY.workshop.relatedEmpty}</p>
                 ) : (
                   <div className="grid max-h-36 gap-1 overflow-y-auto sm:grid-cols-2">
-                    {requirements.map((row) => (
+                    {requirementOptions.map((row) => (
                       <label key={row.id} className="flex min-w-0 items-center gap-2 text-label">
                         <input
                           type="checkbox"
@@ -752,7 +992,7 @@ export function WorkshopZone({
                   size="sm"
                   variant="outline"
                   disabled={busy !== null || creating}
-                  onClick={() => void generateBody()}
+                  onClick={() => void regenerateBody()}
                 >
                   {busy === "body" ? (
                     <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -779,6 +1019,8 @@ function ReviewPanel({
   projectId,
   catalog,
   requirements,
+  contracts,
+  snapshots,
   docId,
   onRefreshCatalog,
   onChanged,
@@ -788,6 +1030,8 @@ function ReviewPanel({
   projectId: string;
   catalog: DocsCatalog;
   requirements: readonly WorkbenchRequirement[];
+  contracts: readonly ContractRecord[];
+  snapshots: readonly WorkshopDocSnapshot[];
   docId: string;
   onRefreshCatalog: () => void;
   onChanged: () => void;
@@ -885,6 +1129,8 @@ function ReviewPanel({
           relatedRequirements: latestMeta.relatedRequirements,
           instruction: revisionInput.trim(),
         },
+        contracts,
+        docSnapshots: snapshots,
       });
       const reply = await askWorkshopAssistant({
         projectId,
