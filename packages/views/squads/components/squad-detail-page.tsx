@@ -127,7 +127,7 @@ export function SquadDetailPage() {
   });
 
   const { data: members = [], refetch: refetchMembers } = useQuery<SquadMember[]>({
-    queryKey: [...workspaceKeys.squads(wsId), squadId, "members"],
+    queryKey: workspaceKeys.squadMembers(wsId, squadId),
     queryFn: () => api.listSquadMembers(squadId),
     enabled: !!workspace?.id && !!squadId,
   });

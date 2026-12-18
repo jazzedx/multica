@@ -43,7 +43,11 @@ vi.mock("@multica/core/workspace/queries", () => ({
   memberListOptions: () => ({ queryKey: ["members"] }),
   squadMemberStatusOptions: () => ({ queryKey: ["member-status"] }),
   squadBriefsOptions: () => ({ queryKey: ["briefs"] }),
-  workspaceKeys: { squads: () => ["squads"], squadBriefs: () => ["briefs"] },
+  workspaceKeys: {
+    squads: () => ["squads"],
+    squadMembers: (_wsId: string, squadId: string) => ["squads", squadId, "members"],
+    squadBriefs: () => ["briefs"],
+  },
 }));
 vi.mock("@multica/core/api", () => ({ api: mocks.api }));
 vi.mock("@multica/core/auth", () => ({

@@ -13,6 +13,7 @@ export const workspaceKeys = {
   agent: (wsId: string, agentId: string) =>
     ["workspaces", wsId, "agents", "detail", agentId] as const,
   squads: (wsId: string) => ["workspaces", wsId, "squads"] as const,
+  squadMembers: (wsId: string, squadId: string) => ["workspaces", wsId, "squads", squadId, "members"] as const,
   /** Under `squads` so membership changes refetch it. */
   involvedSquads: (wsId: string) => ["workspaces", wsId, "squads", "involved"] as const,
   // Per-squad member status. Lives under the workspace key tree so

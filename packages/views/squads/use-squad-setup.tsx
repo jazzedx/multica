@@ -6,8 +6,9 @@ import { createPersonalCopy } from "@multica/core/agents";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useSquadComputerStore } from "@multica/core/issues/stores/squad-computer-store";
-import { isRuntimeUsableForUser, runtimeDisplayLabel } from "@multica/core/runtimes";
-import type { AgentRuntime } from "@multica/core/types";
+import { isRuntimeUsableForUser, runtimeDisplayLabel, runtimeListOptions } from "@multica/core/runtimes";
+import type { AgentRuntime, SquadMember } from "@multica/core/types";
+import { workspaceKeys } from "@multica/core/workspace/queries";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
@@ -89,6 +90,13 @@ export function useSquadSetup(wsId: string) {
     const current = () => generation.current === attempt && useAuthStore.getState().user?.id === user?.id;
     try {
       if (!user) return false;
+      // A squad without shared roles needs no setup. Only trust a fresh
+      // roster: squad events merely invalidate the cached query once the
+      // squad page is gone, so an invalidated or missing roster may lack a
+      // newly added shared role; ask the server then.
+      const rosterState = qc.getQueryState<SquadMember[]>(workspaceKeys.squadMembers(wsId, squadId));
+      const roster = rosterState && !rosterState.isInvalidated ? rosterState.data : undefined;
+      if (roster && !roster.some((m) => m.use_personal_runtime)) return true;
       const check = async () => {
         const setup = await api.getSquadPersonalSetup(squadId);
         if (!current() || setup.workspace_id !== wsId || setup.user_id !== user.id) return null;
@@ -98,7 +106,9 @@ export function useSquadSetup(wsId: string) {
       if (!items) return false;
       if (!items.length) return true;
       const ownComputers = async () =>
-        (await api.listRuntimes({ workspace_id: wsId, owner: "me" })).filter((rt) =>
+        // Always fetch live (and refresh the shared cache): a computer
+        // connected moments ago must be offered.
+        (await qc.fetchQuery({ ...runtimeListOptions(wsId), staleTime: 0 })).filter((rt) =>
           rt.workspace_id === wsId && rt.owner_id === user.id && isRuntimeUsableForUser(rt, user.id),
         );
       const computers = await ownComputers();

@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "@multica/core/api";
+import { workspaceKeys } from "@multica/core/workspace/queries";
 import { useSquadComputerStore } from "@multica/core/issues/stores/squad-computer-store";
 import { renderWithI18n } from "../test/i18n";
 import { useSquadSetup } from "./use-squad-setup";
@@ -26,9 +27,8 @@ function Composer() {
 
 const own = { id: "own", workspace_id: "ws", owner_id: "person", name: "Laptop", status: "offline" };
 let missing: { id: string; name: string; existing_id?: string }[];
-function setup() {
+function setup(qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const user = userEvent.setup();
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   renderWithI18n(<QueryClientProvider client={qc}><Composer /></QueryClientProvider>);
   return (name: string) => user.click(screen.getByRole("button", { name }));
 }
@@ -94,6 +94,28 @@ describe("first squad assignment", () => {
     await waitFor(() => expect(calls.fail).toHaveBeenCalledTimes(2));
     expect(calls.send).not.toHaveBeenCalled();
     expect(useSquadComputerStore.getState().defaults).toEqual({});
+  });
+
+  it("skips the preflight for a loaded roster without shared roles", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(workspaceKeys.squadMembers("ws", "team"), [{ member_type: "agent", member_id: "x", use_personal_runtime: false }]);
+    const click = setup(qc);
+    await click("Assign");
+    await waitFor(() => expect(calls.send).toHaveBeenCalledTimes(1));
+    expect(calls.check).not.toHaveBeenCalled();
+  });
+
+  it("asks the server when the cached roster was invalidated", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(workspaceKeys.squadMembers("ws", "team"), [{ member_type: "agent", member_id: "x", use_personal_runtime: false }]);
+    // A squad event while the squad page is closed only marks the roster
+    // invalidated; another member may have added a shared role.
+    await qc.invalidateQueries({ queryKey: workspaceKeys.squadMembers("ws", "team") });
+    missing = [];
+    const click = setup(qc);
+    await click("Assign");
+    await waitFor(() => expect(calls.send).toHaveBeenCalledTimes(1));
+    expect(calls.check).toHaveBeenCalledTimes(1);
   });
 
   it("retries a taken name with a suffix", async () => {

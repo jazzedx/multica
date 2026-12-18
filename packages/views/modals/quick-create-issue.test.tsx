@@ -179,8 +179,8 @@ vi.mock("@tanstack/react-query", () => ({
         return { data: [] };
     }
   },
-  // The squad setup hook creates personal copies through the query client.
-  useQueryClient: () => ({}),
+  // The squad setup hook reads cached rosters and runtimes; nothing is cached.
+  useQueryClient: () => ({ getQueryState: () => undefined, fetchQuery: async () => [] }),
 }));
 
 const { ApiError } = vi.hoisted(() => {
@@ -233,6 +233,9 @@ vi.mock("@multica/core/workspace/queries", () => ({
   squadListOptions: (wsId: string) => ({
     queryKey: ["workspaces", wsId, "squads"],
   }),
+  workspaceKeys: {
+    squadMembers: (wsId: string, squadId: string) => ["workspaces", wsId, "squads", squadId, "members"],
+  },
 }));
 
 vi.mock("@multica/core/projects/queries", () => ({
