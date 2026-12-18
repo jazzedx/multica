@@ -896,6 +896,42 @@ G3 通过后的标准需求进入 G4 时，前端基于当前 PRD 文档及其 r
 | --- | --- | --- |
 | `server/internal/handler/requirement_flow.go` | G4 门禁分支捕获已加载的 PRD/UED 文档并调用 `requirementmgmt.G4UEDProblems` 追加预检 problems；缺少 PRD 产物时追加问题 | Low. Extends the existing GateDesign docs loop and adds one post-loop check; ordering/artifact/recording behavior unchanged. |
 
+### MULT-102 G5 4A 架构影响、契约/ADR 生成、预检与交接清单
+
+G4 通过后的标准需求进入 G5 时，前端基于已确认的 PRD/UED 确定性分析 4A 架构影响
+（`cockpit/docs/g5-model.ts` 的 `analyzeArchitectureImpact`：业务/应用/数据/技术四维影响点、
+`architectureChanged` 结论与依据），并生成契约与决策草稿（`契约与决策` 分类：接口/能力契约
+输入/输出/错误/边界、数据模型、关键决策与 ADR、PRD/UED 覆盖映射，未确认规则/缺失项显式标注
+待确认）。项目不存在 4A 架构基线且存在架构影响时自动新建包含四章的项目级 4A 架构草稿，并
+自动登记 `pipeline:artifact stage=station_5 kind=architecture`；已有基线时仅生成受影响的章节
+更新草稿（`buildArchitectureUpdate` 保留人工内容、按需求块插入/替换并记录上游需求/PRD/UED
+revision 与插入位置），由人在确认卡应用后才写入并登记。契约草稿写入 `03 阶段文档` 并自动登记
+`pipeline:artifact stage=station_5 kind=contract`。架构影响结论持久化在需求评论
+`<!-- analysis:impact ... -->`，刷新后可恢复。G5 确认卡（`cockpit/docs/g5-confirmation.tsx`）
+展示 PRD/UED/契约/4A 链接与 revision、REQ→契约/字段/交互/数据模型覆盖、4A 影响结论与更新
+diff、待确认/风险项、契约 diff 与预检 problems；支持 `通过 G5`（调用既有
+`/api/requirements/gate`，`gateId=gate_5`，传 `architectureChanged`，人工身份）、`继续修改`
+（会话反馈 → 可审阅 diff → 409 冲突不覆盖人工编辑）与 `按最新 PRD/UED 重新生成契约`。G5 预检
+校验产物已登记、PRD/UED/契约/4A 上游 revision 一致、契约覆盖全部 PRD REQ 与 UED 字段/交互、
+数据模型字段与约束一致、架构变更时 4A 已记录 revision、未决 OQ/待确认知识有结论或显式豁免。
+G5 通过后自动生成交接清单评论 `<!-- analysis:handoff ... -->`（REQ→AC 矩阵、UED 状态覆盖、
+契约/数据模型/ADR 入口与 `docId@revision`、4A 引用、排除项/未覆盖项），既有 gate+artifact
+标记不变，需求自动进入研发工作台「分析通过的需求」。无新增表、存储或路由。
+
+- 前端：`cockpit/docs/g5-model.ts`（架构影响/基准草稿/更新/契约生成/解析/G5 预检/交接清单）、
+  `cockpit/docs/g5-confirmation.tsx`（G5 确认卡）、`model.ts` 既有阶段文档元信息头复用、
+  `requirement-analysis.tsx`（G4 后自动生成/登记契约与 4A、影响标记持久化、G5 卡挂载、G5 通过
+  后写交接清单）、`copy.ts`、`index.ts`。
+- 服务端：`server/internal/custom/requirementmgmt/g5.go` 提供 `G5ContractProblems`（契约覆盖/
+  数据模型/上游 revision/4A revision）与 `G5KnowledgeProblems`（未决 OQ/待确认知识豁免），
+  G5 门禁在 `requirement_flow.go` 中加载知识库状态并追加检查；产物登记与门禁记录沿用既有逻辑。
+- 新增单测：`cockpit/docs/g5-model.test.ts`、`cockpit/docs/docs-workbench.test.tsx` G5 用例、
+  `server/internal/custom/requirementmgmt/g5_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/requirement_flow.go` | G5 分支加载项目知识库状态与调用 `G5KnowledgeProblems`；文档循环捕获 PRD/UED/契约/4A 并调用 `G5ContractProblems` 追加预检 problems | Low. Extends the existing catalog load/docs loop with one conditional G5 block; ordering/artifact/recording behavior unchanged. |
+
 ### MULT-93 调研工作台四 Zone
 
 `/cockpit/research` now renders `ResearchWorkbench`

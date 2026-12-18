@@ -238,7 +238,7 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	} else {
 		problems = append(problems, requirementmgmt.AnalysisGateProblems(req.GateID, approved)...)
 		problems = append(problems, requirementmgmt.GateArtifactProblems(req.GateID, artifacts, req.ArchitectureChanged)...)
-		if req.GateID == requirementmgmt.GateRange || req.GateID == requirementmgmt.GatePRD {
+		if req.GateID == requirementmgmt.GateRange || req.GateID == requirementmgmt.GatePRD || req.GateID == requirementmgmt.GateContract {
 			if issue.ProjectID.Valid {
 				if project, err := h.Queries.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{
 					ID: issue.ProjectID, WorkspaceID: workspaceUUID,
@@ -262,6 +262,9 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		}
 		if req.GateID == requirementmgmt.GateRange {
 			problems = append(problems, requirementmgmt.G2RangeProblems(issue.Description.String, contents, knowledgeStatus)...)
+		}
+		if req.GateID == requirementmgmt.GateContract {
+			problems = append(problems, requirementmgmt.G5KnowledgeProblems(issue.Description.String, contents, knowledgeStatus)...)
 		}
 	}
 
@@ -314,6 +317,10 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	seenDocs := map[string]bool{}
 	var g4PRDDoc *db.Doc
 	var g4UEDDoc *db.Doc
+	var g5PRDDoc *db.Doc
+	var g5UEDDoc *db.Doc
+	var g5ContractDoc *db.Doc
+	var g5ArchDoc *db.Doc
 	for _, kind := range kinds {
 		if kind.artifact == nil || kind.artifact.DocID == "" || seenDocs[kind.artifact.DocID] {
 			continue
@@ -341,6 +348,19 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 				g4UEDDoc = &copied
 			}
 		}
+		if req.GateID == requirementmgmt.GateContract {
+			copied := doc
+			switch kind.label {
+			case "PRD":
+				g5PRDDoc = &copied
+			case "UED":
+				g5UEDDoc = &copied
+			case "契约":
+				g5ContractDoc = &copied
+			case "4A 架构":
+				g5ArchDoc = &copied
+			}
+		}
 		docs = append(docs, recordedDocument{
 			Kind: kind.label, DocID: kind.artifact.DocID, Title: doc.Title, Revision: doc.Revision,
 		})
@@ -351,6 +371,23 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		} else if g4PRDDoc != nil && g4UEDDoc != nil {
 			problems = append(problems, requirementmgmt.G4UEDProblems(g4UEDDoc.Content, g4PRDDoc.Content, report.CurrentPRD.DocID, g4PRDDoc.Revision)...)
 		}
+	}
+	if req.GateID == requirementmgmt.GateContract && report.CurrentPRD != nil && report.CurrentUED != nil && report.CurrentContract != nil && g5PRDDoc != nil && g5UEDDoc != nil && g5ContractDoc != nil {
+		archContent := ""
+		if g5ArchDoc != nil {
+			archContent = g5ArchDoc.Content
+		}
+		problems = append(problems, requirementmgmt.G5ContractProblems(requirementmgmt.G5ContractInput{
+			PRDContent:          g5PRDDoc.Content,
+			UEDContent:          g5UEDDoc.Content,
+			ContractContent:     g5ContractDoc.Content,
+			ArchitectureContent: archContent,
+			PRDDocID:            report.CurrentPRD.DocID,
+			PRDRevision:         g5PRDDoc.Revision,
+			UEDDocID:            report.CurrentUED.DocID,
+			UEDRevision:         g5UEDDoc.Revision,
+			ArchitectureChanged: req.ArchitectureChanged,
+		})...)
 	}
 
 	if len(problems) > 0 {
