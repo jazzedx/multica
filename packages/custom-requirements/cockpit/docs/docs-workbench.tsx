@@ -57,13 +57,15 @@ import { RequirementAnalysis } from "./requirement-analysis";
 import { SpecStudio } from "./spec-studio";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
 import { useProjectKnowledgeBase } from "./use-knowledge-base";
+import { WorkshopZone } from "./workshop";
 
-type DocsZone = "studio" | "overview" | "analysis" | "stageDocs" | "knowledge";
+type DocsZone = "studio" | "overview" | "analysis" | "workshop" | "stageDocs" | "knowledge";
 
 const DOCS_ZONES: readonly DocsZone[] = [
   "studio",
   "overview",
   "analysis",
+  "workshop",
   "stageDocs",
   "knowledge",
 ];
@@ -302,6 +304,21 @@ export function DocsWorkbench({
                   }}
                 />,
               )
+            : zone === "workshop"
+              ? knowledgeGate(
+                  <WorkshopZone
+                    wsId={wsId}
+                    project={project}
+                    catalog={catalog!}
+                    requirements={requirements}
+                    onRefreshCatalog={knowledgeBase.refresh}
+                    onChanged={onChanged}
+                    onOpenStageDoc={(docId) => {
+                      setSelectedDocId(docId);
+                      setZone("stageDocs");
+                    }}
+                  />,
+                )
             : zone === "stageDocs"
               ? knowledgeGate(
                   <StageDocsZone

@@ -300,7 +300,7 @@ func (e Endpoint) replyProject(w http.ResponseWriter, r *http.Request, request R
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
-	raw, err := e.Model.GenerateJSON(ctx, assistantModel, projectSystemPrompt, facts.prompt(request.Message), 0, maxCompletionTokens)
+	raw, err := e.Model.GenerateJSON(ctx, assistantModel, projectSystemPromptForStage(request.StageID), facts.prompt(request.Message), 0, maxCompletionTokens)
 	if err != nil {
 		slog.Warn("workbench assistant model call failed", "project_id", request.ProjectID, "error", err)
 		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonUpstreamFailed})

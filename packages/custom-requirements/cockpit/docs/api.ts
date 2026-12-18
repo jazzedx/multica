@@ -11,6 +11,7 @@ import {
   type DocsCatalog,
   type DocsKnowledgeChanges,
 } from "./model";
+import { WORKSHOP_STAGE_ID } from "./workshop-model";
 
 /**
  * The project knowledge-base REST endpoints and the requirement gate decision
@@ -59,6 +60,22 @@ export async function askDocsAssistant(input: {
       projectId: input.projectId,
       stageId: DOCS_ASSISTANT_STAGE,
       message: `${input.message.trim()}${contextLine}`,
+    }),
+  });
+  return parseAssistantReply(raw);
+}
+
+/** Asks the project-scoped workshop assistant to draft or revise a workshop doc. */
+export async function askWorkshopAssistant(input: {
+  projectId: string;
+  message: string;
+}): Promise<AssistantReply> {
+  const raw = await api.request("/api/workbench/assistant", {
+    method: "POST",
+    body: JSON.stringify({
+      projectId: input.projectId,
+      stageId: WORKSHOP_STAGE_ID,
+      message: input.message.trim(),
     }),
   });
   return parseAssistantReply(raw);
