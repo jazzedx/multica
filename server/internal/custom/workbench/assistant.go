@@ -1,5 +1,6 @@
 // Package workbench is the Go-side customization package for the requirement
-// collaboration workbench's research assistant endpoint.
+// collaboration workbench's research assistant endpoint. It also owns the
+// project material -> knowledge draft extraction endpoint (drafts.go).
 //
 // The endpoint answers one question about one requirement issue. Everything
 // that decides what the model sees is fixed here, server-side: the system

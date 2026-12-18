@@ -1,4 +1,8 @@
 import type { IssuePriority } from "@multica/core/types";
+import {
+  attachmentDownloadPath,
+  attachmentIdFromLocalUploadURL,
+} from "@multica/core/types/attachment-url";
 
 /**
  * MULT-93 pure model for the research workbench: projects the server's
@@ -51,6 +55,21 @@ export interface KnowledgeBaseTree {
   indexDoc: KnowledgeDocSummary | null;
 }
 
+export interface MaterialAttachment {
+  name: string;
+  url: string;
+}
+
+/**
+ * Resolve a persisted material attachment link for the browser. New uploads
+ * persist the durable attachment download path; historical `/uploads/...`
+ * storage links are rewritten to the authenticated endpoint by attachment id.
+ */
+export function materialAttachmentHref(url: string): string {
+  const id = attachmentIdFromLocalUploadURL(url);
+  return id ? attachmentDownloadPath(id) : url;
+}
+
 export interface KnowledgeBaseMaterial {
   docId: string | null;
   docTitle: string;
@@ -64,6 +83,7 @@ export interface KnowledgeBaseMaterial {
   status: string;
   sourceDocIds: readonly string[];
   searchableText: string;
+  attachments: readonly MaterialAttachment[];
   issues: readonly string[];
 }
 
@@ -71,6 +91,18 @@ export interface KnowledgeBaseEntry {
   id: string;
   title: string;
   content: string;
+  condition: string;
+  action: string;
+  exception: string;
+  flowSteps: string;
+  flowException: string;
+  constraintCategory: string;
+  constraintImpact: string;
+  arbitration: string;
+  arbitratedAt: string;
+  confirmedBy: string;
+  confirmedAt: string;
+  confirmedRevision: number;
   source: string;
   relatedRequirements: readonly string[];
   status: string;
@@ -78,6 +110,30 @@ export interface KnowledgeBaseEntry {
   sourceMaterialIds: readonly string[];
   line: number;
   issues: readonly string[];
+}
+
+export interface EntryChangeInfo {
+  change: "added" | "revised" | "unchanged";
+  docId: string;
+  revision: number;
+  versionNumber: number;
+  previousVersion: number;
+  changedFields: readonly string[];
+}
+
+export interface KnowledgeBaseChanges {
+  projectId: string;
+  entries: Readonly<Record<string, EntryChangeInfo>>;
+}
+
+export type KnowledgeEntryAction = "upsert" | "confirm" | "unconfirm" | "deprecate" | "arbitrate";
+
+export interface ConfirmationSheetResult {
+  docId: string;
+  docTitle: string;
+  created: boolean;
+  updated: boolean;
+  entryCount: number;
 }
 
 export interface KnowledgeBaseCategory {
@@ -159,6 +215,19 @@ function parseDocSummaries(value: unknown): KnowledgeDocSummary[] {
     .filter((entry): entry is KnowledgeDocSummary => entry !== null);
 }
 
+function parseAttachments(value: unknown): MaterialAttachment[] {
+  if (!Array.isArray(value)) return [];
+  const result: MaterialAttachment[] = [];
+  for (const entry of value) {
+    const record = asRecord(entry);
+    if (!record) continue;
+    const name = asString(record.name).trim();
+    const url = asString(record.url).trim();
+    if (name && url) result.push({ name, url });
+  }
+  return result;
+}
+
 function parseMaterial(value: unknown): KnowledgeBaseMaterial | null {
   const record = asRecord(value);
   if (!record) return null;
@@ -179,6 +248,7 @@ function parseMaterial(value: unknown): KnowledgeBaseMaterial | null {
     status: asString(record.status),
     sourceDocIds: asStringArray(record.source_doc_ids),
     searchableText: asString(record.searchable_text),
+    attachments: parseAttachments(record.attachments),
     issues: asStringArray(record.issues),
   };
 }
@@ -192,6 +262,18 @@ function parseEntry(value: unknown): KnowledgeBaseEntry | null {
     id,
     title: asString(record.title),
     content: asString(record.content),
+    condition: asString(record.condition),
+    action: asString(record.action),
+    exception: asString(record.exception),
+    flowSteps: asString(record.flow_steps),
+    flowException: asString(record.flow_exception),
+    constraintCategory: asString(record.constraint_category),
+    constraintImpact: asString(record.constraint_impact),
+    arbitration: asString(record.arbitration),
+    arbitratedAt: asString(record.arbitrated_at),
+    confirmedBy: asString(record.confirmed_by),
+    confirmedAt: asString(record.confirmed_at),
+    confirmedRevision: asNumber(record.confirmed_revision),
     source: asString(record.source),
     relatedRequirements: asStringArray(record.related_requirements),
     status: asString(record.status),
@@ -199,6 +281,46 @@ function parseEntry(value: unknown): KnowledgeBaseEntry | null {
     sourceMaterialIds: asStringArray(record.source_material_ids),
     line: asNumber(record.line),
     issues: asStringArray(record.issues),
+  };
+}
+
+export function parseKnowledgeBaseChanges(raw: unknown): KnowledgeBaseChanges | null {
+  const record = asRecord(raw);
+  if (!record) return null;
+  const entries: Record<string, EntryChangeInfo> = {};
+  const rawEntries = asRecord(record.entries);
+  if (rawEntries) {
+    for (const [id, value] of Object.entries(rawEntries)) {
+      const item = asRecord(value);
+      if (!item || !id) continue;
+      const change = asString(item.change);
+      if (change !== "added" && change !== "revised" && change !== "unchanged") continue;
+      entries[id] = {
+        change,
+        docId: asString(item.doc_id),
+        revision: asNumber(item.revision),
+        versionNumber: asNumber(item.version_number),
+        previousVersion: asNumber(item.previous_version),
+        changedFields: asStringArray(item.changed_fields),
+      };
+    }
+  }
+  return { projectId: asString(record.project_id), entries };
+}
+
+export function parseConfirmationSheetResult(raw: unknown): ConfirmationSheetResult | null {
+  const record = asRecord(raw);
+  if (!record) return null;
+  const doc = asRecord(record.doc) ?? {};
+  const docId = asString(doc.id);
+  const docTitle = asString(doc.title);
+  if (!docId && !docTitle) return null;
+  return {
+    docId,
+    docTitle,
+    created: record.created === true,
+    updated: record.updated === true,
+    entryCount: asNumber(record.entry_count),
   };
 }
 
@@ -441,20 +563,55 @@ export interface KnowledgeEntryDraft {
   id: string;
   title: string;
   content: string;
+  condition?: string;
+  action?: string;
+  exception?: string;
+  flowSteps?: string;
+  flowException?: string;
+  constraintCategory?: string;
+  constraintImpact?: string;
+  arbitration?: string;
+  arbitratedAt?: string;
+  confirmedBy?: string;
+  confirmedAt?: string;
+  confirmedRevision?: number;
   source: string;
   relatedRequirements: readonly string[];
   status: string;
 }
 
 export function renderKnowledgeEntry(entry: KnowledgeEntryDraft): string {
-  return [
+  const lines = [
     `### ${entry.id.trim()} ${entry.title.trim()}`,
     `- 标题：${entry.title.trim()}`,
     `- 内容：${entry.content.trim()}`,
+  ];
+  const optional: [string, string | undefined][] = [
+    ["条件", entry.condition],
+    ["动作", entry.action],
+    ["例外", entry.exception],
+    ["流程步骤", entry.flowSteps],
+    ["流程异常分支", entry.flowException],
+    ["约束类别", entry.constraintCategory],
+    ["影响", entry.constraintImpact],
+    ["裁决", entry.arbitration],
+    ["裁决时间", entry.arbitratedAt],
+    ["确认人", entry.confirmedBy],
+    ["确认时间", entry.confirmedAt],
+  ];
+  for (const [label, value] of optional) {
+    const trimmed = value?.trim();
+    if (trimmed) lines.push(`- ${label}：${trimmed}`);
+  }
+  if (entry.confirmedRevision && entry.confirmedRevision > 0) {
+    lines.push(`- 确认版本：${entry.confirmedRevision}`);
+  }
+  lines.push(
     `- 来源：${entry.source.trim()}`,
     `- 关联需求：${joinIdField(entry.relatedRequirements)}`,
     `- 状态：${entry.status.trim() || "待确认"}`,
-  ].join("\n");
+  );
+  return lines.join("\n");
 }
 
 const ENTRY_HEADING = /^###\s+(\S+)(?:\s+.*)?$/;
@@ -521,11 +678,6 @@ export function replaceMaterialSearchableText(content: string, text: string): st
   const headingBlock = [lines[start]!, "", body];
   const merged = tail.length > 0 ? [...lines.slice(0, start), ...headingBlock, "", ...tail] : [...lines.slice(0, start), ...headingBlock];
   return `${merged.join("\n").trimEnd()}\n`;
-}
-
-export interface MaterialAttachment {
-  name: string;
-  url: string;
 }
 
 export function parseMaterialAttachments(content: string): MaterialAttachment[] {
@@ -598,10 +750,16 @@ export const PRIORITY_OPTIONS: readonly { value: IssuePriority; label: string }[
   { value: "none", label: "无" },
 ];
 
-/** Initial column for a new candidate requirement: station_1 when listed, else the workflow's first middle column. */
+/**
+ * Initial column for a new candidate requirement. Lifecycle only classifies
+ * `station_1` / `todo` / `backlog` as candidate, so workflows without
+ * `station_1` start in `todo` instead of a custom middle column that would
+ * make the candidate vanish from the research slice.
+ */
 export function candidateInitialStatus(middleKeys: readonly string[]): string {
   if (middleKeys.includes("station_1")) return "station_1";
-  return middleKeys[0] ?? "backlog";
+  if (middleKeys.length > 0) return "todo";
+  return "backlog";
 }
 
 // ---------------------------------------------------------------------------
@@ -690,49 +848,26 @@ export interface RuleTriple {
   structured: boolean;
 }
 
-const CONDITION_MARKER = /^(?:前置条件|触发条件|条件|如果|若|IF|WHEN)\s*[:：]?\s*/i;
-const ACTION_MARKER = /^(?:动作|执行|处理|则|THEN|DO)\s*[:：]?\s*/i;
-const EXCEPTION_MARKER = /^(?:例外|异常|否则|但|ELSE|EXCEPT)\s*[:：]?\s*/i;
+function splitStructuredValue(value: string): string[] {
+  return value
+    .replace(/\r\n?/g, "\n")
+    .split(/\n+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
 
 /**
- * Splits rule prose into IF / THEN / ELSE blocks when explicit markers are
- * present. Without markers the whole body becomes the action and `structured`
- * is false, so the card can fall back to plain text rather than inventing a
- * structure the source never stated.
+ * Reads the persisted 条件/动作/例外 fields. Entries without those fields are
+ * rendered as plain prose (`structured: false`) instead of guessing structure
+ * from the content text.
  */
-export function parseRuleTriple(content: string): RuleTriple {
-  const result: RuleTriple = { condition: [], action: [], exception: [], structured: false };
-  let section: keyof Pick<RuleTriple, "condition" | "action" | "exception"> = "action";
-  for (const raw of content.replace(/\r\n?/g, "\n").split("\n")) {
-    const line = raw.trim();
-    if (!line) continue;
-    const condition = CONDITION_MARKER.exec(line);
-    if (condition) {
-      section = "condition";
-      result.structured = true;
-      const rest = line.slice(condition[0].length).trim();
-      if (rest) result.condition.push(rest);
-      continue;
-    }
-    const exception = EXCEPTION_MARKER.exec(line);
-    if (exception) {
-      section = "exception";
-      result.structured = true;
-      const rest = line.slice(exception[0].length).trim();
-      if (rest) result.exception.push(rest);
-      continue;
-    }
-    const action = ACTION_MARKER.exec(line);
-    if (action) {
-      section = "action";
-      result.structured = true;
-      const rest = line.slice(action[0].length).trim();
-      if (rest) result.action.push(rest);
-      continue;
-    }
-    result[section].push(line);
-  }
-  return result;
+export function ruleTripleForEntry(
+  entry: Pick<KnowledgeBaseEntry, "condition" | "action" | "exception">,
+): RuleTriple {
+  const condition = splitStructuredValue(entry.condition);
+  const action = splitStructuredValue(entry.action);
+  const exception = splitStructuredValue(entry.exception);
+  return { condition, action, exception, structured: condition.length > 0 || action.length > 0 || exception.length > 0 };
 }
 
 export interface FlowSteps {
@@ -740,27 +875,23 @@ export interface FlowSteps {
   exception: string[];
 }
 
-/** Splits flow prose into a main path and an exception path (if any). */
-export function parseFlowSteps(content: string): FlowSteps {
-  const rawLines = content
+function splitFlowValue(value: string): string[] {
+  const trimmed = value.trim();
+  if (!trimmed) return [];
+  const rawLines = trimmed
     .replace(/\r\n?/g, "\n")
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-  const lines =
-    rawLines.length > 1
-      ? rawLines
-      : (rawLines[0] ?? "")
-          .split(/→|->|=>|、|；|;/)
-          .map((part) => part.trim())
-          .filter(Boolean);
-  const main: string[] = [];
-  const exception: string[] = [];
-  for (const line of lines) {
-    if (/异常|例外|否则|失败|exception|else/i.test(line)) exception.push(line);
-    else main.push(line);
-  }
-  return { main, exception };
+  const parts = rawLines.length > 1 ? rawLines : (rawLines[0] ?? "").split(/→|->|=>|；|;/);
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+/** Reads the persisted 流程步骤 / 流程异常分支 fields. */
+export function flowStepsForEntry(
+  entry: Pick<KnowledgeBaseEntry, "flowSteps" | "flowException">,
+): FlowSteps {
+  return { main: splitFlowValue(entry.flowSteps), exception: splitFlowValue(entry.flowException) };
 }
 
 /** Materials that back a knowledge entry, by cited id or by name in 来源. */
@@ -777,18 +908,132 @@ export function evidenceForEntry(
 }
 
 export type ResearchChangeKind = "added" | "revised" | "conflict" | "locked" | "stable";
+export type ResearchChangeFilter = "all" | "added" | "revised" | "conflict" | "locked" | "pending";
 
 /**
- * View-only change classification for the Diff lens. Derived from the fields
- * the catalog already carries (status, issues, evidence count, OQ prefix); it
- * is a heuristic for highlighting, not an authoritative revision history.
+ * An entry still waiting for a human decision: not an open question, not
+ * confirmed and not deprecated. Open questions are tracked by the conflict
+ * filter instead, so the two lists never double-count.
  */
-export function researchEntryChangeKind(entry: KnowledgeBaseEntry): ResearchChangeKind {
-  if (entry.issues.length > 0 || isOpenQuestion(entry)) return "conflict";
+export function isPendingEntry(entry: KnowledgeBaseEntry): boolean {
+  if (isOpenQuestion(entry)) return false;
+  if (isLockedEntry(entry)) return false;
+  return entry.status !== "已废弃";
+}
+
+/** A material still waiting to be processed/classified; shown as 待归类, never hidden. */
+export function isPendingMaterial(material: Pick<KnowledgeBaseMaterial, "status">): boolean {
+  const status = material.status.trim();
+  return status === "" || status === "待处理" || status === "处理中";
+}
+
+/** Stable pending-first order within a group:待确认 entries surface without hiding the rest. */
+export function orderEntriesPendingFirst<T extends { entry: KnowledgeBaseEntry }>(
+  rows: readonly T[],
+): T[] {
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((left, right) => {
+      const pendingDelta =
+        Number(isPendingEntry(right.row.entry)) - Number(isPendingEntry(left.row.entry));
+      return pendingDelta !== 0 ? pendingDelta : left.index - right.index;
+    })
+    .map((item) => item.row);
+}
+
+export const ENTRY_BODY_COLLAPSE_THRESHOLD = 160;
+
+/** The long-form body a card may fold, depending on its domain's structured fields. */
+export function entryBodyText(entry: KnowledgeBaseEntry, domainKey: ResearchDomainKey): string {
+  if (domainKey === "rule") {
+    const structured = [entry.condition, entry.action, entry.exception]
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .join("\n");
+    return structured || entry.content;
+  }
+  if (domainKey === "flow") {
+    const structured = [entry.flowSteps, entry.flowException]
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .join("\n");
+    return structured || entry.content;
+  }
+  return entry.content;
+}
+
+/**
+ * Long bodies start collapsed so card density stays low; the title, status
+ * and evidence count always remain on screen.
+ */
+export function shouldCollapseEntryBody(
+  entry: KnowledgeBaseEntry,
+  domainKey: ResearchDomainKey,
+): boolean {
+  return entryBodyText(entry, domainKey).trim().length > ENTRY_BODY_COLLAPSE_THRESHOLD;
+}
+
+/**
+ * View classification for the Diff lens. Open questions stay "conflict" until
+ * a human confirms or deprecates them; field issues alone do not turn an
+ * entry into a conflict. added/revised come from the server's doc-version
+ * comparison (`GET /api/projects/{id}/knowledge-base/changes`), never from
+ * guessed evidence counts. Missing change history is treated as stable.
+ */
+export function researchEntryChangeKind(
+  entry: KnowledgeBaseEntry,
+  change?: EntryChangeInfo | null,
+): ResearchChangeKind {
+  if (isOpenQuestion(entry)) {
+    if (entry.status === "已废弃") return "stable";
+    return isLockedEntry(entry) ? "locked" : "conflict";
+  }
   if (isLockedEntry(entry)) return "locked";
   if (entry.status === "已废弃") return "stable";
-  if (entry.sourceMaterialIds.length > 1) return "revised";
-  return "added";
+  if (change?.change === "revised") return "revised";
+  if (change?.change === "added") return "added";
+  return "stable";
+}
+
+/**
+ * Single predicate shared by the canvas filter and the filter counts so the
+ * capsule numbers always match the visible rows.
+ */
+export function matchesResearchFilter(
+  entry: KnowledgeBaseEntry,
+  change: EntryChangeInfo | null | undefined,
+  filter: ResearchChangeFilter,
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "pending") return isPendingEntry(entry);
+  return researchEntryChangeKind(entry, change) === filter;
+}
+
+/**
+ * Capsule counts for the change filters. `all` is every visible entry; the
+ * other keys count entries matching that filter. `stable` entries are
+ * deliberately excluded from every change filter: they carry no change
+ * signal, so no filter should claim them (the Diff lens dims them instead).
+ */
+export function researchFilterCounts(
+  entries: readonly KnowledgeBaseEntry[],
+  changes?: Readonly<Record<string, EntryChangeInfo>>,
+): Record<ResearchChangeFilter, number> {
+  const counts: Record<ResearchChangeFilter, number> = {
+    all: entries.length,
+    added: 0,
+    revised: 0,
+    conflict: 0,
+    locked: 0,
+    pending: 0,
+  };
+  for (const entry of entries) {
+    if (isPendingEntry(entry)) counts.pending += 1;
+    const kind = researchEntryChangeKind(entry, changes?.[entry.id] ?? null);
+    if (kind === "stable") continue;
+    counts[kind] += 1;
+  }
+  return counts;
 }
 
 export interface ConstraintMeta {
@@ -796,22 +1041,14 @@ export interface ConstraintMeta {
   impact: "高" | "中" | "低";
 }
 
-/** Best-effort view classification of a constraint card, derived from prose. */
-export function constraintMeta(content: string): ConstraintMeta {
-  const category = /合规|法规|审计|财务/.test(content)
-    ? "合规"
-    : /接口|API|系统|集成|字段/.test(content)
-      ? "接口"
-      : /性能|时延|并发|容量|响应/.test(content)
-        ? "性能"
-        : /排期|上线|里程碑|交付/.test(content)
-          ? "排期"
-          : "业务约束";
-  const impact: "高" | "中" | "低" = /阻塞|必须|禁止|高/.test(content)
-    ? "高"
-    : /建议|可选|低/.test(content)
-      ? "低"
-      : "中";
+/** Reads the persisted 约束类别 / 影响 fields instead of guessing from prose. */
+export function constraintMetaForEntry(
+  entry: Pick<KnowledgeBaseEntry, "constraintCategory" | "constraintImpact">,
+): ConstraintMeta {
+  const category = entry.constraintCategory.trim() || "未分类";
+  const rawImpact = entry.constraintImpact.trim();
+  const impact: "高" | "中" | "低" =
+    rawImpact === "高" || rawImpact === "中" || rawImpact === "低" ? rawImpact : "中";
   return { category, impact };
 }
 
@@ -854,4 +1091,175 @@ export function buildConfirmationMarkdown(
     lines.push("");
   }
   return `${lines.join("\n").trimEnd()}\n`;
+}
+
+// ---------------------------------------------------------------------------
+// Material -> knowledge draft extraction (MULT-93 follow-up). The server owns
+// the prompt and returns candidate entries; the workbench assigns stable IDs,
+// keeps the source tied to the material, and writes them as 待确认 entries.
+// ---------------------------------------------------------------------------
+
+export const KNOWLEDGE_DRAFT_CATEGORY_KEYS = [
+  "business_process",
+  "business_rule",
+  "business_term",
+  "role_responsibility",
+  "pain_goal",
+  "open_question",
+] as const;
+export type KnowledgeDraftCategoryKey = (typeof KNOWLEDGE_DRAFT_CATEGORY_KEYS)[number];
+
+export interface KnowledgeDraft {
+  category: KnowledgeDraftCategoryKey;
+  title: string;
+  content: string;
+  source: string;
+}
+
+export type KnowledgeDraftReply =
+  | { available: true; entries: KnowledgeDraft[] }
+  | { available: false; reason: string };
+
+function isKnowledgeDraftCategoryKey(value: string): value is KnowledgeDraftCategoryKey {
+  return (KNOWLEDGE_DRAFT_CATEGORY_KEYS as readonly string[]).includes(value);
+}
+
+/** Normalizes one knowledge-draft extraction response. Returns null for a non-object body. */
+export function parseKnowledgeDraftReply(raw: unknown): KnowledgeDraftReply | null {
+  const record = asRecord(raw);
+  if (!record || typeof record.available !== "boolean") return null;
+  if (!record.available) {
+    return {
+      available: false,
+      reason: asString(record.reason) || "知识草稿助手暂时不可用",
+    };
+  }
+  const entries: KnowledgeDraft[] = [];
+  if (Array.isArray(record.entries)) {
+    for (const value of record.entries) {
+      const item = asRecord(value);
+      if (!item) continue;
+      const category = asString(item.category).trim().toLowerCase();
+      const title = asString(item.title).trim();
+      const content = asString(item.content).trim();
+      if (!isKnowledgeDraftCategoryKey(category) || !title || !content) continue;
+      entries.push({
+        category,
+        title,
+        content,
+        source: asString(item.source).trim(),
+      });
+    }
+  }
+  return { available: true, entries };
+}
+
+export type DraftMaterialInput = Pick<
+  KnowledgeBaseMaterial,
+  "materialId" | "searchableText" | "relatedRequirements"
+>;
+
+export interface DraftKnowledgeEntry {
+  categoryKey: string;
+  id: string;
+  title: string;
+  content: string;
+  source: string;
+  relatedRequirements: string[];
+  status: string;
+}
+
+/**
+ * True when a knowledge-entry write failed because the caller's baseRevision
+ * is stale (HTTP 409). The caller should refresh the catalog and retry while
+ * keeping the draft in place.
+ */
+export function isRevisionConflict(error: unknown): boolean {
+  if (typeof error === "object" && error !== null) {
+    const status = (error as { status?: unknown }).status;
+    if (status === 409) return true;
+  }
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /\b409\b/.test(message) || /revision|版本冲突|版本已更新/i.test(message);
+}
+
+/**
+ * Turns extracted drafts into 待确认 entry drafts for one or more material
+ * inputs: resolves the category prefix, allocates the next stable ID, skips
+ * drafts whose title already exists in the category, repeats in the same
+ * batch or is reserved by already pending drafts, and keeps every source on a
+ * real provided material (falling back to the first provided material when the
+ * server/model source is not in scope).
+ */
+export function allocateDraftEntriesForMaterials(
+  catalog: ProjectKnowledgeBase,
+  materials: readonly DraftMaterialInput[],
+  drafts: readonly KnowledgeDraft[],
+  reserved: readonly Pick<DraftKnowledgeEntry, "id" | "categoryKey" | "title">[] = [],
+): DraftKnowledgeEntry[] {
+  const materialByKey = new Map<string, DraftMaterialInput>();
+  for (const material of materials) {
+    const key = material.materialId.trim().toUpperCase();
+    if (key && !materialByKey.has(key)) materialByKey.set(key, material);
+  }
+  const orderedMaterials = materials.filter((material) => material.materialId.trim());
+  const fallbackMaterial = materialByKey.get(orderedMaterials[0]?.materialId.trim().toUpperCase() ?? "") ?? null;
+  const categoryByKey = new Map(catalog.knowledge.map((category) => [category.key, category]));
+  const existingIds = catalog.knowledge.flatMap((category) =>
+    category.entries.map((entry) => entry.id),
+  );
+  const existingTitles = new Set(
+    catalog.knowledge.flatMap((category) =>
+      category.entries.map((entry) => `${category.key}:${entry.title.trim().toLowerCase()}`),
+    ),
+  );
+  for (const item of reserved) {
+    if (!existingIds.includes(item.id)) existingIds.push(item.id);
+    const title = item.title.trim().toLowerCase();
+    if (title) existingTitles.add(`${item.categoryKey}:${title}`);
+  }
+  const allocated: DraftKnowledgeEntry[] = [];
+  for (const draft of drafts) {
+    const category = categoryByKey.get(draft.category);
+    if (!category) continue;
+    const title = draft.title.trim();
+    const content = draft.content.trim();
+    if (!title || !content) continue;
+    const dedupeKey = `${category.key}:${title.toLowerCase()}`;
+    if (existingTitles.has(dedupeKey)) continue;
+    const requestedSource = draft.source.trim().toUpperCase();
+    const material = (requestedSource ? materialByKey.get(requestedSource) : undefined) ?? fallbackMaterial;
+    if (!material) continue;
+    const source = material.materialId.trim();
+    if (!source) continue;
+    const id = nextKnowledgeId(category.prefix, existingIds);
+    existingIds.push(id);
+    existingTitles.add(dedupeKey);
+    allocated.push({
+      categoryKey: category.key,
+      id,
+      title,
+      content,
+      source,
+      relatedRequirements: [...material.relatedRequirements],
+      status: "待确认",
+    });
+  }
+  return allocated;
+}
+
+/**
+ * Single-material wrapper retained for the existing material-card flow; the
+ * source is always the material being extracted.
+ */
+export function allocateDraftEntries(
+  catalog: ProjectKnowledgeBase,
+  material: DraftMaterialInput,
+  drafts: readonly KnowledgeDraft[],
+): DraftKnowledgeEntry[] {
+  return allocateDraftEntriesForMaterials(
+    catalog,
+    [material],
+    drafts.map((draft) => ({ ...draft, source: material.materialId })),
+  );
 }

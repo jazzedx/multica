@@ -39,8 +39,6 @@ export const COCKPIT_COPY = {
 
   requirementSelectorLabel: "需求选择器",
   requirementPlaceholder: "选择需求",
-  requirementSelectorDisabledHint: "先选择项目",
-  requirementSelectorEmptyHint: "当前切片暂无需求",
 
   requirementsTitle: "项目需求池",
   requirementsHint: {

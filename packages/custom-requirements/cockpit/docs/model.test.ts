@@ -423,6 +423,7 @@ describe("knowledge entry conventions", () => {
     ]);
     expect(candidateInitialStatus(["station_1", "station_2"])).toBe("station_1");
     expect(candidateInitialStatus(["todo", "review"])).toBe("todo");
+    expect(candidateInitialStatus(["started_2", "started_3", "prd"])).toBe("todo");
     expect(candidateInitialStatus([])).toBe("backlog");
   });
 

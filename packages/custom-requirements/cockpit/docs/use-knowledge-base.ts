@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ensureProjectKnowledgeBase, fetchProjectKnowledgeBase } from "./api";
-import type { DocsCatalog } from "./model";
+import { ensureProjectKnowledgeBase, fetchDocsKnowledgeChanges, fetchProjectKnowledgeBase } from "./api";
+import type { DocsCatalog, DocsKnowledgeChanges } from "./model";
 
 export const docsKnowledgeBaseKeys = {
   all: (wsId: string) => ["custom-requirements", "docs-knowledge-base", wsId] as const,
@@ -69,4 +69,30 @@ export function useProjectKnowledgeBase(
     error: query.error ?? ensure.error,
     refresh,
   };
+}
+
+/**
+ * Loads the server-computed knowledge entry changes for the studio ripple
+ * bar. A failed read degrades to an empty map so the studio keeps working.
+ */
+export function useDocsKnowledgeChanges(
+  wsId: string | undefined,
+  projectId: string | null | undefined,
+  enabled: boolean,
+): DocsKnowledgeChanges | null {
+  const key = [...docsKnowledgeBaseKeys.project(wsId ?? "", projectId ?? ""), "changes"] as const;
+  const query = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      try {
+        return await fetchDocsKnowledgeChanges(projectId!);
+      } catch {
+        return { projectId: projectId ?? "", entries: {} } satisfies DocsKnowledgeChanges;
+      }
+    },
+    enabled: Boolean(wsId && projectId && enabled),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+  return query.data ?? null;
 }

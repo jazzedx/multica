@@ -7,6 +7,7 @@ export const DEV_COPY = {
   zoneLabels: {
     overview: "概览",
     delivery: "需求交付",
+    collab: "协同工作台",
     blueprint: "蓝图与任务",
     release: "发布与复盘",
   },
@@ -31,6 +32,9 @@ export const DEV_COPY = {
   recentTitle: "最近动态",
   recentEmpty: "暂无蓝图合同动态。",
   recentContract: (version: number, wish: string) => `蓝图 v${version}：${wish}`,
+
+  collabTitle: "人机协同工作台",
+  collabNoSelected: "请先在「需求交付」选择一条需求，再进入人机协同工作台。",
 
   deliveryTitle: "需求交付切片",
   deliveryHint: "分析通过的标准需求与工程师直接输入的需求自动进入对应切片，无需人工接收。",

@@ -80,6 +80,25 @@ func (f *fakeStore) GetDoc(_ context.Context, arg db.GetDocParams) (db.Doc, erro
 	return db.Doc{}, fmt.Errorf("doc not found")
 }
 
+func (f *fakeStore) GetDocForUpdate(ctx context.Context, arg db.GetDocForUpdateParams) (db.Doc, error) {
+	return f.GetDoc(ctx, db.GetDocParams{ID: arg.ID, WorkspaceID: arg.WorkspaceID})
+}
+
+func (f *fakeStore) UpdateDocContent(_ context.Context, arg db.UpdateDocContentParams) (db.Doc, error) {
+	for i := range f.docs {
+		if f.docs[i].ID == arg.ID && f.docs[i].WorkspaceID == arg.WorkspaceID {
+			f.docs[i].Title = arg.Title
+			f.docs[i].Content = arg.Content
+			f.docs[i].Revision++
+			f.docs[i].VersionCount = arg.VersionCount
+			f.docs[i].UpdatedByType = arg.UpdatedByType
+			f.docs[i].UpdatedByID = arg.UpdatedByID
+			return f.docs[i], nil
+		}
+	}
+	return db.Doc{}, fmt.Errorf("doc not found")
+}
+
 func (f *fakeStore) CreateDoc(_ context.Context, arg db.CreateDocParams) (db.Doc, error) {
 	doc := db.Doc{
 		ID:            f.nextUUID(),
@@ -101,6 +120,21 @@ func (f *fakeStore) CreateDoc(_ context.Context, arg db.CreateDocParams) (db.Doc
 func (f *fakeStore) InsertDocVersion(_ context.Context, arg db.InsertDocVersionParams) (db.DocVersion, error) {
 	f.versions = append(f.versions, arg)
 	return db.DocVersion{}, nil
+}
+
+func (f *fakeStore) GetDocVersion(_ context.Context, arg db.GetDocVersionParams) (db.DocVersion, error) {
+	for _, version := range f.versions {
+		if version.DocID == arg.DocID && version.Number == arg.Number {
+			return db.DocVersion{
+				DocID:       version.DocID,
+				WorkspaceID: version.WorkspaceID,
+				Number:      version.Number,
+				Title:       version.Title,
+				Content:     version.Content,
+			}, nil
+		}
+	}
+	return db.DocVersion{}, fmt.Errorf("doc version not found")
 }
 
 func (f *fakeStore) InsertDocRevision(_ context.Context, arg db.InsertDocRevisionParams) error {

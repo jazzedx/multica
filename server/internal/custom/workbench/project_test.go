@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -143,9 +144,9 @@ func TestProjectReplyAnswersFromProjectKnowledgeBase(t *testing.T) {
 	for _, want := range []string{
 		"智能客服项目",
 		"research.knowledge",
+		"项目知识库索引",
 		"MAT-001",
 		"客户访谈纪要",
-		"客户希望微信渠道也能查询订单。",
 		"BR-001",
 		"退款时限",
 		"签收后 7 天内可退款。",
@@ -159,11 +160,92 @@ func TestProjectReplyAnswersFromProjectKnowledgeBase(t *testing.T) {
 			t.Fatalf("prompt does not carry %q:\n%s", want, prompt)
 		}
 	}
+	for _, unwanted := range []string{
+		"客户希望微信渠道也能查询订单。",
+		"是否支持电子发票待确认。",
+	} {
+		if strings.Contains(prompt, unwanted) {
+			t.Fatalf("prompt dumped unrelated content %q:\n%s", unwanted, prompt)
+		}
+	}
 	if model.systemPrompt != projectSystemPrompt {
 		t.Fatal("the model was not given the fixed project system prompt")
 	}
-	if !strings.Contains(model.systemPrompt, "已确认") {
-		t.Fatal("project system prompt must protect 已确认 entries")
+	for _, want := range []string{"已确认", "待确认", "已废弃", "标明来源 ID"} {
+		if !strings.Contains(model.systemPrompt, want) {
+			t.Fatalf("project system prompt must mention %q", want)
+		}
+	}
+}
+
+func TestProjectReplyRetrievesBuriedMaterialInsteadOfTruncating(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	materialsFolder := store.folders[2].ID
+	store.docs = append(store.docs, db.Doc{
+		ID:          mustUUID(t, "bbbbbbbb-0000-0000-0000-000000000003"),
+		WorkspaceID: store.folders[0].WorkspaceID,
+		FolderID:    materialsFolder,
+		Title:       "MAT-002 长访谈记录",
+		Revision:    1,
+		Content: "- 素材类型：访谈纪要\n- 来源：客户访谈\n- 采集时间：2026-12-02\n- 关联需求：无\n- 处理状态：已处理\n\n## 可检索文本\n\n" +
+			"开头填充标记。" + strings.Repeat("背景描述内容。", 1400) + "退款相关：签收后 7 天内可退款。\n",
+	})
+	model := &fakeModel{enabled: true, raw: `{"reply":"签收后 7 天内可退款（BR-001，已确认）。"}`}
+
+	var out availableReply
+	callAssistant(t, Endpoint{
+		Store: store,
+		Model: model,
+		ProjectGuard: func(_ http.ResponseWriter, _ *http.Request, _ string, _ pgtype.UUID) bool {
+			return true
+		},
+	}, projectQuestion()).Want(http.StatusOK).JSON(&out)
+	if !out.Available {
+		t.Fatalf("response = %+v, want an available reply", out)
+	}
+
+	prompt := model.userPrompt
+	if !strings.Contains(prompt, "签收后 7 天内可退款。") {
+		t.Fatalf("prompt lost the buried fact:\n%s", prompt)
+	}
+	if strings.Contains(prompt, "开头填充标记。") {
+		t.Fatalf("prompt dumped the start of the long material:\n%s", prompt)
+	}
+	if runes := utf8.RuneCountInString(prompt); runes > 5000 {
+		t.Fatalf("prompt has %d runes, want a bounded retrieved context", runes)
+	}
+}
+
+func TestProjectReplyScopesRetrievalToTheRequestedProject(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	workspace := store.folders[0].WorkspaceID
+	otherProjectID := "44444444-4444-4444-4444-444444444445"
+	otherProjectFolderID := mustUUID(t, "aaaaaaaa-0000-0000-0000-000000000011")
+	otherMaterialsID := mustUUID(t, "aaaaaaaa-0000-0000-0000-000000000012")
+	store.folders = append(store.folders,
+		db.DocFolder{ID: otherProjectFolderID, WorkspaceID: workspace, ParentID: store.folders[0].ID, Title: fmt.Sprintf("其他项目 (%s)", otherProjectID)},
+		db.DocFolder{ID: otherMaterialsID, WorkspaceID: workspace, ParentID: otherProjectFolderID, Title: "01 原始素材"},
+	)
+	store.docs = append(store.docs, db.Doc{
+		ID:          mustUUID(t, "bbbbbbbb-0000-0000-0000-000000000099"),
+		WorkspaceID: workspace,
+		FolderID:    otherMaterialsID,
+		Title:       "MAT-099 其他项目访谈",
+		Revision:    1,
+		Content:     "- 素材类型：访谈纪要\n- 来源：客户访谈\n- 采集时间：2026-12-03\n- 关联需求：无\n- 处理状态：已处理\n\n## 可检索文本\n\n其他项目的退款时限为签收后 30 天。\n",
+	})
+	model := &fakeModel{enabled: true, raw: `{"reply":"签收后 7 天内可退款（BR-001，已确认）。"}`}
+
+	callAssistant(t, Endpoint{
+		Store: store,
+		Model: model,
+		ProjectGuard: func(_ http.ResponseWriter, _ *http.Request, _ string, _ pgtype.UUID) bool {
+			return true
+		},
+	}, projectQuestion()).Want(http.StatusOK)
+
+	if strings.Contains(model.userPrompt, "MAT-099") || strings.Contains(model.userPrompt, "30 天") {
+		t.Fatalf("prompt leaked another project's material:\n%s", model.userPrompt)
 	}
 }
 

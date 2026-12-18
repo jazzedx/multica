@@ -211,6 +211,52 @@ func TestParseRequirementTraceAndGateRevisionMarkers(t *testing.T) {
 	}
 }
 
+func TestParseMaterialDocAttachmentsAndStructuredKnowledgeFields(t *testing.T) {
+	material := "- 素材类型：访谈纪要\n- 来源：客户现场\n- 采集时间：2026-12-01\n- 关联需求：MULT-1\n- 处理状态：已处理\n\n## 可检索文本\n\n正文\n\n## 附件\n\n- [访谈.pdf](https://files/1)\n- [截图.png](https://files/2)\n"
+	parsedMaterial := ParseMaterialDoc("MAT-001 客户访谈", material)
+	if len(parsedMaterial.Issues) != 0 {
+		t.Fatalf("material with transcription must parse cleanly: %v", parsedMaterial.Issues)
+	}
+	if len(parsedMaterial.Attachments) != 2 || parsedMaterial.Attachments[0].Name != "访谈.pdf" {
+		t.Fatalf("attachments not parsed: %+v", parsedMaterial.Attachments)
+	}
+	untranscribed := strings.Replace(material, "## 可检索文本\n\n正文\n", "", 1)
+	parsedUntranscribed := ParseMaterialDoc("MAT-001 客户访谈", untranscribed)
+	if issues := parsedUntranscribed.Issues; len(issues) == 0 || !strings.Contains(strings.Join(issues, "|"), "附件尚未转写") {
+		t.Fatalf("attachments without transcription must be flagged: %v", issues)
+	}
+	if parsedUntranscribed.SearchableText != "" {
+		t.Fatalf("structured material without searchable section must not expose body text: %q", parsedUntranscribed.SearchableText)
+	}
+	headerOnly := ParseMaterialDoc("MAT-001 客户访谈", "- 素材类型：访谈纪要\n- 来源：客户现场\n- 采集时间：2026-12-01\n- 关联需求：无\n- 处理状态：待处理\n")
+	if headerOnly.SearchableText != "" {
+		t.Fatalf("header-only material must have no searchable text: %q", headerOnly.SearchableText)
+	}
+
+	category, _ := KnowledgeCategoryForDocTitle("业务规则")
+	entry, err := RenderKnowledgeEntry(KnowledgeEntryInput{
+		ID: "BR-001", Title: "退款规则", Content: "7 天内可退款",
+		Condition: "已支付且未发货", Action: "自动退款", Exception: "超期人工审核",
+		ConstraintCategory: "合规", ConstraintImpact: "高",
+		ConfirmedBy: "张三", ConfirmedAt: "2026-12-17T10:00:00Z", ConfirmedRevision: 4,
+		Arbitration: "保留旧版", ArbitratedAt: "2026-12-17T10:00:00Z",
+		Source: "MAT-001", RelatedRequirements: []string{"MULT-1"}, Status: EntryStatusConfirmed,
+	})
+	if err != nil {
+		t.Fatalf("render structured entry: %v", err)
+	}
+	parsed := ParseKnowledgeDoc(category, "业务规则", "# 业务规则\n\n"+entry)
+	if len(parsed.Entries) != 1 || len(parsed.Entries[0].Issues) != 0 {
+		t.Fatalf("structured entry must parse cleanly: %+v", parsed.Entries)
+	}
+	got := parsed.Entries[0]
+	if got.Condition != "已支付且未发货" || got.Action != "自动退款" || got.Exception != "超期人工审核" ||
+		got.ConstraintCategory != "合规" || got.ConstraintImpact != "高" ||
+		got.ConfirmedBy != "张三" || got.ConfirmedRevision != 4 || got.Arbitration != "保留旧版" {
+		t.Fatalf("structured fields lost: %+v", got)
+	}
+}
+
 func containsString(values []string, want string) bool {
 	for _, value := range values {
 		if value == want {

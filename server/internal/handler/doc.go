@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/custom/knowledgebase"
 	"github.com/multica-ai/multica/server/internal/fieldlimit"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -492,6 +494,13 @@ func (h *Handler) UpdateDoc(w http.ResponseWriter, r *http.Request) {
 	taskID, issueID := h.docTaskContext(r, actorType)
 
 	ctx := r.Context()
+	if actorType != "member" && req.Action == "edit" && req.Content != nil {
+		if current, err := h.Queries.GetDoc(ctx, db.GetDocParams{ID: docUUID, WorkspaceID: wsUUID}); err == nil &&
+			!knowledgebase.ConfirmedEntriesPreserved(current.Title, current.Content, *req.Content) {
+			writeError(w, http.StatusForbidden, errConfirmedKnowledgeEntry.Error())
+			return
+		}
+	}
 	if h.Collab != nil {
 		actor := h.collabActor(ctx, actorType, actorID)
 		if h.updateDocViaCollab(w, r, wsUUID, docUUID, req, actor, taskID) {
@@ -555,6 +564,10 @@ func (h *Handler) UpdateDoc(w http.ResponseWriter, r *http.Request) {
 		taskID: taskID, issueID: issueID,
 	})
 	if err != nil {
+		if errors.Is(err, errConfirmedKnowledgeEntry) {
+			writeError(w, http.StatusForbidden, errConfirmedKnowledgeEntry.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to update doc")
 		return
 	}

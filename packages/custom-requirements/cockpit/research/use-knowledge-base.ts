@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ensureProjectKnowledgeBase, fetchProjectKnowledgeBase } from "./api";
-import type { ProjectKnowledgeBase } from "./model";
+import { ensureProjectKnowledgeBase, fetchKnowledgeBaseChanges, fetchProjectKnowledgeBase } from "./api";
+import type { KnowledgeBaseChanges, ProjectKnowledgeBase } from "./model";
 
 export const knowledgeBaseKeys = {
   all: (wsId: string) => ["custom-requirements", "knowledge-base", wsId] as const,
@@ -69,4 +69,32 @@ export function useProjectKnowledgeBase(
     error: query.error ?? ensure.error,
     refresh,
   };
+}
+
+/**
+ * Loads the server-computed entry changes (current doc vs previous version).
+ * Shares the knowledge-base query-key prefix so `refresh()` invalidates it.
+ * A failed read degrades to an empty map: entries then render as stable rather
+ * than being classified by guesswork.
+ */
+export function useKnowledgeBaseChanges(
+  wsId: string | undefined,
+  projectId: string | null | undefined,
+  enabled: boolean,
+): KnowledgeBaseChanges | null {
+  const key = [...knowledgeBaseKeys.project(wsId ?? "", projectId ?? ""), "changes"] as const;
+  const query = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      try {
+        return await fetchKnowledgeBaseChanges(projectId!);
+      } catch {
+        return { projectId: projectId ?? "", entries: {} } satisfies KnowledgeBaseChanges;
+      }
+    },
+    enabled: Boolean(wsId && projectId && enabled),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+  return query.data ?? null;
 }

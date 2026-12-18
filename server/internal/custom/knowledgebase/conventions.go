@@ -12,6 +12,7 @@ package knowledgebase
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -38,6 +39,98 @@ var SubfolderTitles = []string{
 // MaxDocChars is the doc body limit in Unicode code points. Material and
 // knowledge documents must be split by topic before they exceed it.
 const MaxDocChars = 65536
+
+// SplitThresholdChars is the server-side write threshold for splitting a
+// business-knowledge category into `业务规则（2）`-style documents. It leaves
+// headroom below MaxDocChars for the next entry and manual edits.
+const SplitThresholdChars = 60000
+
+// ConstraintCategories and ConstraintImpacts are the agreed values of the
+// structured `约束类别` / `影响` fields on a knowledge entry. Persisting them
+// removes the need for the client to guess categories from prose.
+var (
+	ConstraintCategories = []string{"合规", "接口", "性能", "排期", "业务约束", "其他"}
+	ConstraintImpacts    = []string{"高", "中", "低"}
+)
+
+// KnowledgeCategoriesByKey returns the category with the given stable key.
+func KnowledgeCategoryByKey(key string) (KnowledgeCategory, bool) {
+	trimmed := strings.TrimSpace(key)
+	for _, category := range KnowledgeCategories {
+		if category.Key == trimmed {
+			return category, true
+		}
+	}
+	return KnowledgeCategory{}, false
+}
+
+// ValidConstraintCategory reports whether category is an accepted 约束类别.
+func ValidConstraintCategory(category string) bool {
+	trimmed := strings.TrimSpace(category)
+	for _, candidate := range ConstraintCategories {
+		if trimmed == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidConstraintImpact reports whether impact is an accepted 影响 level.
+func ValidConstraintImpact(impact string) bool {
+	trimmed := strings.TrimSpace(impact)
+	for _, candidate := range ConstraintImpacts {
+		if trimmed == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+// KnowledgeDocSplitTitle formats the n-th document of a knowledge category.
+// n=1 is the base title (`业务规则`); n>=2 uses `业务规则（n）`.
+func KnowledgeDocSplitTitle(category KnowledgeCategory, n int) string {
+	if n <= 1 {
+		return category.Title
+	}
+	return fmt.Sprintf("%s（%d）", category.Title, n)
+}
+
+// KnowledgeDocSplitIndex returns the 1-based split index of a category doc
+// title: the base title is 1 and `业务规则（2）` is 2. Unknown titles return 1.
+func KnowledgeDocSplitIndex(category KnowledgeCategory, title string) int {
+	trimmed := strings.TrimSpace(title)
+	if trimmed == category.Title {
+		return 1
+	}
+	rest := strings.TrimPrefix(trimmed, category.Title)
+	rest = strings.TrimSpace(rest)
+	if strings.HasPrefix(rest, "（") && strings.HasSuffix(rest, "）") {
+		rest = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(rest, "（"), "）"))
+	} else if strings.HasPrefix(rest, "(") && strings.HasSuffix(rest, ")") {
+		rest = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(rest, "("), ")"))
+	} else {
+		return 1
+	}
+	number, err := strconv.Atoi(rest)
+	if err != nil || number < 2 {
+		return 1
+	}
+	return number
+}
+
+// ConfirmationSheetTitle is the stable title of a project's confirmation
+// sheet document. It carries no date so repeated exports update one document
+// instead of creating a new one each day. Sheets live in `04 复盘归档`.
+func ConfirmationSheetTitle(projectName string, lockedOnly bool) string {
+	name := strings.TrimSpace(projectName)
+	if name == "" {
+		name = "未命名项目"
+	}
+	if lockedOnly {
+		return name + " 已锁定调研确认单"
+	}
+	return name + " 调研确认单"
+}
 
 // KnowledgeCategory is one of the six project business-knowledge documents.
 type KnowledgeCategory struct {

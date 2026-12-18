@@ -1958,6 +1958,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// endpoint checks membership itself so a non-member gets a 403, not a
 		// 404.
 		r.With(handler.RequireHumanActor).Post("/api/workbench/assistant", h.WorkbenchAssistantReply)
+		r.With(handler.RequireHumanActor).Post("/api/workbench/knowledge-drafts", h.WorkbenchKnowledgeDrafts)
+		r.Post("/api/workbench/knowledge-entries", h.WorkbenchKnowledgeEntries)
 
 		// Requirement flow endpoints (custom, MULT-92). Auth-only for the same
 		// reason: both check workspace membership themselves and answer 403 for
@@ -2586,6 +2588,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/knowledge-base", h.GetProjectKnowledgeBase)
 					r.Post("/knowledge-base", h.EnsureProjectKnowledgeBase)
 					r.Get("/knowledge-base/trace", h.GetProjectKnowledgeBaseTrace)
+					r.Get("/knowledge-base/changes", h.GetProjectKnowledgeChanges)
+					r.Post("/knowledge-base/confirmation-sheets", h.WriteProjectKnowledgeConfirmationSheet)
 					r.Put("/", h.UpdateProject)
 					r.Delete("/", h.DeleteProject)
 					r.With(handler.RequireHumanActor).Post("/join", h.JoinPrivateProject)
