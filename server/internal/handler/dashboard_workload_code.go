@@ -33,7 +33,8 @@ import (
 const (
 	// WorkloadCodeOK — every connected repository answered.
 	WorkloadCodeOK = "ok"
-	// WorkloadCodePartial — at least one repository answered, at least one did not.
+	// WorkloadCodePartial — at least one repository answered, and at least one
+	// did not or returned a history truncated at the provider page cap.
 	WorkloadCodePartial = "partial"
 	// WorkloadCodeUnavailable — repositories are connected but none could be read.
 	WorkloadCodeUnavailable = "unavailable"
@@ -92,19 +93,21 @@ func (h *Handler) listWorkloadCode(
 	var mu sync.Mutex
 	totals := map[string]*workloadCodeTotals{}
 	answered := 0
+	truncated := false
 	var group sync.WaitGroup
 	for _, source := range ready {
 		source := source
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			folded, failed := h.loadRepositoryCode(ctx, wsID, member, source, since, until, owners)
+			folded, partial, failed := h.loadRepositoryCode(ctx, wsID, member, source, since, until, owners)
 			mu.Lock()
 			defer mu.Unlock()
 			if failed {
 				return
 			}
 			answered++
+			truncated = truncated || partial
 			for userID, row := range folded {
 				current := totals[userID]
 				if current == nil {
@@ -123,22 +126,33 @@ func (h *Handler) listWorkloadCode(
 	}
 	group.Wait()
 
-	// A connected repository the board could not even start reading is as much
-	// a gap as one that timed out: the totals cover fewer repositories than the
-	// workspace connected, so the block is partial rather than complete.
+	status := workloadCodeStatus(connected, len(ready), answered, truncated)
+	if status == WorkloadCodeUnavailable {
+		return nil, status, connected, 0
+	}
+	return totals, status, connected, answered
+}
+
+// workloadCodeStatus grades a sweep of the connected repositories. A connected
+// repository the board could not even start reading is as much a gap as one
+// that timed out: the totals cover fewer repositories than the workspace
+// connected, so the block is partial rather than complete. So is a repository
+// whose history stopped at the provider page cap.
+func workloadCodeStatus(connected, ready, answered int, truncated bool) string {
 	switch {
-	case answered == len(ready) && answered == connected:
-		return totals, WorkloadCodeOK, connected, answered
+	case answered == ready && answered == connected && !truncated:
+		return WorkloadCodeOK
 	case answered > 0:
-		return totals, WorkloadCodePartial, connected, answered
+		return WorkloadCodePartial
 	default:
-		return nil, WorkloadCodeUnavailable, connected, 0
+		return WorkloadCodeUnavailable
 	}
 }
 
 // loadRepositoryCode reads one repository and folds its commits and merges onto
 // members. `failed` distinguishes "the code host did not answer" from "nobody
-// in this repository matched a member", which is a legitimate zero.
+// in this repository matched a member", which is a legitimate zero. `partial`
+// reports a history cut off at the provider page cap, so the totals undercount.
 func (h *Handler) loadRepositoryCode(
 	ctx context.Context,
 	wsID pgtype.UUID,
@@ -146,10 +160,10 @@ func (h *Handler) loadRepositoryCode(
 	source repositorySource,
 	since, until time.Time,
 	owners map[string]string,
-) (map[string]*workloadCodeTotals, bool) {
+) (map[string]*workloadCodeTotals, bool, bool) {
 	client, done, err := h.activityClient(ctx, source)
 	if err != nil {
-		return nil, true
+		return nil, false, true
 	}
 	defer done()
 	client.Stats = activityStatsStore{h: h, repoID: source.ID}
@@ -158,7 +172,7 @@ func (h *Handler) loadRepositoryCode(
 		return client.History(ctx, window.since, window.until)
 	})
 	if err != nil {
-		return nil, true
+		return nil, false, true
 	}
 
 	out := map[string]*workloadCodeTotals{}
@@ -212,7 +226,7 @@ func (h *Handler) loadRepositoryCode(
 			target.deletions += int64(*merge.Deletions)
 		}
 	}
-	return out, false
+	return out, history.Partial, false
 }
 
 // workloadCodeOwners maps a normalized author identity to a member's user id.

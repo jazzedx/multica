@@ -267,7 +267,7 @@ export function WorkloadPlot({
         })
       : null;
   const codeVisible = workloadCodeVisible(rows, codeStatus);
-  const codeNoteKey = workloadCodeNote(rows, codeStatus);
+  const codeNoteKey = workloadCodeNote(rows, codeStatus, codeCoverage);
   const coverage = codeCoverage && codeCoverage.connected > 0 ? codeCoverage : null;
   const coverageNote = coverage
     ? t(($) => $.wl_code_read, { read: coverage.read, total: coverage.connected })
@@ -276,8 +276,9 @@ export function WorkloadPlot({
     codeNoteKey === "none" ? t(($) => $.wl_code_none)
       : codeNoteKey === "unavailable" ? t(($) => $.wl_code_unavailable)
         : codeNoteKey === "partial" ? t(($) => $.wl_code_partial)
-          : codeNoteKey === "empty" ? t(($) => $.wl_code_empty)
-            : null;
+          : codeNoteKey === "truncated" ? t(($) => $.wl_code_truncated)
+            : codeNoteKey === "empty" ? t(($) => $.wl_code_empty)
+              : null;
   return (
     <PlotFrame
       title={t(($) => $.viz_work)}

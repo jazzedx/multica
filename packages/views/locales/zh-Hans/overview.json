@@ -1,4 +1,5 @@
 {
+  "wl_code_truncated": "代码仓均已读取，但有仓库的提交历史过长、超出分页上限被截断，数字偏少。",
   "title": "总览",
   "online_count": "{{online}} / {{total}} 个智能体在线",
   "pulse": "工作区脉搏",

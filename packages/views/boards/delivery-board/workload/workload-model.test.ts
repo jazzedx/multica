@@ -382,6 +382,8 @@ describe("workloadCodeVisible / workloadCodeNote", () => {
     expect(workloadCodeNote([withCode], undefined)).toBe("none");
     expect(workloadCodeNote([withCode], "unavailable")).toBe("unavailable");
     expect(workloadCodeNote([withCode], "partial")).toBe("partial");
+    expect(workloadCodeNote([withCode], "partial", { connected: 3, read: 2 })).toBe("partial");
+    expect(workloadCodeNote([withCode], "partial", { connected: 2, read: 2 })).toBe("truncated");
     expect(workloadCodeNote([withCode], "ok")).toBeNull();
     expect(workloadCodeNote([withoutCode], "ok")).toBe("empty");
     expect(workloadCodeNote([], "ok")).toBe("empty");
