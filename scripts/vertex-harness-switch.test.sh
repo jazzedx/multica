@@ -7,12 +7,15 @@ trap 'rm -r -- "$fixture"' EXIT
 export VERTEX_NGINX_SITE="$fixture/enabled" COMMIT=next
 export site_file="$fixture/site" calls="$fixture/calls" route="$fixture/active"
 ln -s "$site_file" "$VERTEX_NGINX_SITE"
+export VERTEX_RELEASE_STATE="$fixture/links" previous_dir="$fixture/old release"
+mkdir "$VERTEX_RELEASE_STATE" "$previous_dir"
 
 docker() {
   echo "docker $*" >>"$calls"
   case "$1" in
     inspect)
       case "$*" in
+        *working_dir*) echo "$previous_dir" ;;
         *Gateway*) echo "192.0.2.1 192.0.2.5" ;;
         *Networks*) echo multica_green ;;
         *ExitCode*) echo 0 ;;
@@ -79,8 +82,11 @@ run_case() {
   printf '    proxy_pass http://127.0.0.1:%s;\n' "$old_web" "$old_api" "$old_api" >"$site_file"
   cp "$site_file" "$route"
   : >"$calls"
+  ln -sfnT "$previous_dir" "$VERTEX_RELEASE_STATE/current"
   if bash scripts/vertex-harness-switch.sh backend frontend collab >"$fixture/out" 2>&1; then
     [[ -z $failure ]] || { echo "ignored $failure";exit 1; }
+    [[ $(readlink "$VERTEX_RELEASE_STATE/current") == "$(pwd -P)" ]]
+    [[ $(readlink "$VERTEX_RELEASE_STATE/previous") == "$previous_dir" ]]
     grep -q ":$next_web;" "$route"
     [[ $(grep -c ":$next_api;" "$route") == 2 ]]
     grep -q "^docker stop .* $old-backend-1" "$calls"
@@ -91,6 +97,7 @@ run_case() {
     [[ $(grep -n 'readyz' "$calls"|head -1|cut -d: -f1) -lt $(grep -n '^nginx -s' "$calls"|head -1|cut -d: -f1) ]]
   else
     [[ -n $failure ]] || { cat "$fixture/out";exit 1; }
+    [[ $(readlink "$VERTEX_RELEASE_STATE/current") == "$previous_dir" ]]
     grep -q ":$old_web;" "$route"
     if grep -q '^reconnect$' "$calls";then exit 1;fi
     grep -q ":$old_api;" "$site_file"
@@ -107,4 +114,9 @@ run_case() {
 for direction in blue green; do
   for stage in '' up readiness collab proxy webproxy syntax public;do run_case "$direction" "$stage";done
 done
+mkdir "$fixture/occupied"
+touch "$fixture/occupied/current"
+if VERTEX_RELEASE_STATE="$fixture/occupied" bash scripts/vertex-harness-switch.sh backend frontend collab >"$fixture/out" 2>&1; then exit 1; fi
+grep -q 'Refusing to overwrite' "$fixture/out"
+[[ -f $fixture/occupied/current && ! -L $fixture/occupied/current ]]
 echo "Both switches and rollback checks passed"

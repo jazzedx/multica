@@ -511,15 +511,13 @@ func (h *Handler) serveSample(w http.ResponseWriter, r *http.Request, s savedSer
 }
 func (h *Handler) collectServerSample(ctx context.Context, s savedServer) (serverconn.Sample, error) {
 	result := serverconn.EmptySample(s.Target)
-	if h.VCSSecretBox == nil {
-		result.Reason = "credential_key_unavailable"
-	} else if b, e := h.VCSSecretBox.OpenWithAAD(s.cipher, s.aad()); e != nil {
+	if monitor, secret, e := h.samplingConnection(s); e != nil {
 		result.Reason = "credential_key_unavailable"
 	} else {
-		v, e := h.runServer(ctx, s, string(b), serverconn.Operation{Operation: "sample"})
+		v, e := h.runServer(ctx, monitor, secret, serverconn.Operation{Operation: "sample"})
 		if e == nil {
 			result = v.(serverconn.Sample)
-			h.fillRelayContainers(ctx, s, string(b), &result)
+			h.fillRelayContainers(ctx, monitor, secret, &result)
 		} else {
 			var key *serverconn.HostKey
 			if errors.As(e, &key) {

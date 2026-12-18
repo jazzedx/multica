@@ -730,6 +730,10 @@ func main() {
 		LLMMaxRetries:       llmMaxRetries,
 		LLMDisableThinking:  llmDisableThinking,
 	})
+	if err := h.ConfigureSSHSamplers(os.Getenv("MULTICA_SSH_SAMPLER_CONFIG")); err != nil {
+		slog.Error("refusing to start with invalid SSH sampler configuration")
+		os.Exit(1)
+	}
 	// member_delegation_day exists only for self-host telemetry; DO_NOT_TRACK
 	// stops writing it as well as sending the snapshot.
 	h.TaskService.RecordMemberActivity = telemetryConfig.Enabled

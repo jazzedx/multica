@@ -28,6 +28,19 @@ origin=${origin%/}
 public_health() { probe --resolve "${origin#https://}:443:127.0.0.1" "$origin/health"; }
 previous=$(probe "http://127.0.0.1:$old_api/health")
 [[ $previous == *'"status":"ok"'* && $(public_health) == "$previous" ]]
+# Keep the operational entry points independent of the release directory names.
+# Discover the rollback target from the running project even on the first switch.
+state=${VERTEX_RELEASE_STATE:-/var/lib/multica-release}
+[[ $state == /* && ! -L $state ]] || exit 1
+mkdir -p -m 700 "$state"
+for name in current previous; do
+  if [[ -e $state/$name && ! -L $state/$name ]]; then
+    echo "Refusing to overwrite $state/$name" >&2
+    exit 1
+  fi
+done
+old_dir=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$old-backend-1")
+[[ $old_dir == /* && -d $old_dir ]]
 docker volume inspect multica_backend_uploads >/dev/null
 if [[ $new == multica-green ]]; then
   docker network inspect multica_green >/dev/null 2>&1 || docker network create multica_green
@@ -44,6 +57,7 @@ sed -E "s@^([[:space:]]*proxy_pass http://127\\.0\\.0\\.1:)$old_web;@\\1$FRONTEN
 live=false
 modified=false
 stored=false
+links=
 recover() {
   local code=$?
   trap - EXIT
@@ -68,11 +82,15 @@ recover() {
     fi
     compose stop -t 30 "${services[@]}" || true
   fi
+  if [[ -n $links ]]; then rm -r -- "$links"; fi
   rm -r -- "$tmp"
   exit "$code"
 }
 trap recover EXIT
 trap 'exit 1' INT TERM
+links=$(mktemp -d "$state/.switch.XXXXXXXX")
+ln -s "$old_dir" "$links/previous"
+ln -s "$(pwd -P)" "$links/current"
 
 echo "==> Starting $new and checking readiness"
 start_slot() {
@@ -157,6 +175,8 @@ SELECT pg_notify('workspace_relay_session_end', session_id::text || ':replaced')
 FROM workspace_relay WHERE revoked_at IS NULL AND session_id = ANY(:'sessions'::uuid[]);
 SQL
 fi
+mv -Tf "$links/previous" "$state/previous"
+mv -Tf "$links/current" "$state/current"
 live=true
 echo "==> Verified $new. Draining $old."
 # Old nginx workers may have accepted TLS connections whose first request

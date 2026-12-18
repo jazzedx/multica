@@ -44,3 +44,17 @@
 
 - 营销页（`apps/web/app/(landing)`、`apps/web/features/landing`）：带上游品牌和对外内容。
 - 商业许可证目录 `server/ee`、`packages/ee`。
+
+## 分离服务器看板和任务的 SSH 授权
+
+直连 SSH 的服务器可以为看板单独设置只读密钥。定时采集和看板刷新使用该密钥。连接测试和任务执行仍使用工作区保存的账号。未配置独立密钥的服务器保持原有行为。
+
+在目标主机上为采集创建专用普通账号，每台主机生成独立的密钥对。将公钥限制为仅允许后端来源、禁止转发和交互登录、强制执行固定的只读采集程序。程序只接受与 `server/internal/serverconn/sample.go` 中 `sampleCommand` 完全一致的请求，其他命令一律拒绝。只允许读取所需的容器列表和端口信息，避免给账号授予 Docker 管理权限。修改采集命令时，同步检查目标主机的限制。
+
+将配置文件放在仓库外，仅允许服务账号读取。通用部署用 `MULTICA_SSH_SAMPLER_CONFIG` 指定服务端文件路径。使用 `docker-compose.vertex-harness.yml` 时，部署前准备好宿主机文件 `/etc/multica/ssh-samplers.json`，也可以通过 `MULTICA_SSH_SAMPLER_FILE` 指定其他路径。文件以只读方式挂载，权限设为 0600。
+
+配置是非空的 JSON 数组。每项包含 `workspace_id`、`server_id`、`host`、`port`（数字）、`host_fingerprint`、`username`（采集账号）和 `private_key`（私钥文本）。前五项应与工作区记录一致。配置无效时服务拒绝启动。目标变化、改走中转或密钥失效时，采集会失败，系统不会改用任务账号重试。更新文件后重新部署，核对连续两次采集和目标机的登录记录。
+
+## 核对发布目录
+
+使用双环境发布脚本时，`/var/lib/multica-release/current` 指向验收通过的版本，`previous` 指向切换前的版本。可以用 `VERTEX_RELEASE_STATE` 指定其他受保护的绝对路径。清理旧目录前，核实这两个链接、当前服务实际挂载的目录及未提交的内容。首次使用前的历史版本可能没有链接记录。
