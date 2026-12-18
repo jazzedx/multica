@@ -126,6 +126,43 @@ func (h *Handler) fillExperienceFeedbackActorName(r *http.Request, actorType str
 	return ""
 }
 
+type feedbackActorRef struct {
+	kind string
+	id   pgtype.UUID
+}
+
+// feedbackActorNames resolves the names of many timeline or comment actors in
+// one query. Missing actors and lookup errors leave the name empty, the same
+// as fillExperienceFeedbackActorName.
+func (h *Handler) feedbackActorNames(r *http.Request, refs []feedbackActorRef) map[feedbackActorRef]string {
+	names := map[feedbackActorRef]string{}
+	params := db.ListFeedbackActorNamesByIDsParams{UserIds: []pgtype.UUID{}, AgentIds: []pgtype.UUID{}}
+	seen := map[feedbackActorRef]bool{}
+	for _, ref := range refs {
+		if !ref.id.Valid || seen[ref] {
+			continue
+		}
+		seen[ref] = true
+		switch ref.kind {
+		case "member":
+			params.UserIds = append(params.UserIds, ref.id)
+		case "agent":
+			params.AgentIds = append(params.AgentIds, ref.id)
+		}
+	}
+	if len(params.UserIds) == 0 && len(params.AgentIds) == 0 {
+		return names
+	}
+	rows, err := h.Queries.ListFeedbackActorNamesByIDs(r.Context(), params)
+	if err != nil {
+		return names
+	}
+	for _, row := range rows {
+		names[feedbackActorRef{row.ActorType, row.ID}] = row.Name
+	}
+	return names
+}
+
 func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Request) {
 	if !h.requireExperienceFeedbackV1(w, r) {
 		return
@@ -177,6 +214,14 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		writeError(w, http.StatusInternalServerError, "failed to load feedback")
 		return ExperienceFeedbackDetailResponse{}, false
 	}
+	refs := make([]feedbackActorRef, 0, len(events)+1)
+	for _, ev := range events {
+		refs = append(refs, feedbackActorRef{ev.ActorType, ev.ActorID})
+	}
+	if row.SubmittedByType.Valid {
+		refs = append(refs, feedbackActorRef{row.SubmittedByType.String, row.SubmittedByID})
+	}
+	names := h.feedbackActorNames(r, refs)
 	eventViews := make([]ExperienceFeedbackEventView, 0, len(events))
 	var sourceIDs []pgtype.UUID
 	for _, ev := range events {
@@ -198,7 +243,7 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 			ActorID:   uuidToString(ev.ActorID),
 			CreatedAt: timestampToString(ev.CreatedAt),
 		}
-		view.ActorName = h.fillExperienceFeedbackActorName(r, ev.ActorType, ev.ActorID)
+		view.ActorName = names[feedbackActorRef{ev.ActorType, ev.ActorID}]
 		if ev.FromStatus.Valid {
 			view.FromStatus = ev.FromStatus.String
 		}
@@ -220,7 +265,7 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 			Type: row.SubmittedByType.String,
 			ID:   uuidToString(row.SubmittedByID),
 		}
-		submittedBy.Name = h.fillExperienceFeedbackActorName(r, submittedBy.Type, parseUUID(submittedBy.ID))
+		submittedBy.Name = names[feedbackActorRef{row.SubmittedByType.String, row.SubmittedByID}]
 		detail.SubmittedBy = submittedBy
 	}
 	attachments, err := h.Queries.ListFeedbackAttachments(r.Context(), row.ID)
@@ -310,6 +355,11 @@ func (h *Handler) ListExperienceFeedbackComments(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusInternalServerError, "failed to list comments")
 		return
 	}
+	refs := make([]feedbackActorRef, 0, len(rows))
+	for _, c := range rows {
+		refs = append(refs, feedbackActorRef{c.AuthorType, c.AuthorID})
+	}
+	names := h.feedbackActorNames(r, refs)
 	out := make([]ExperienceFeedbackCommentView, 0, len(rows))
 	for _, c := range rows {
 		view := ExperienceFeedbackCommentView{
@@ -319,7 +369,7 @@ func (h *Handler) ListExperienceFeedbackComments(w http.ResponseWriter, r *http.
 			Content:    c.Content,
 			CreatedAt:  timestampToString(c.CreatedAt),
 		}
-		view.AuthorName = h.fillExperienceFeedbackActorName(r, c.AuthorType, c.AuthorID)
+		view.AuthorName = names[feedbackActorRef{c.AuthorType, c.AuthorID}]
 		out = append(out, view)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})

@@ -984,6 +984,48 @@ func (q *Queries) ListFeedbackActorNames(ctx context.Context, arg ListFeedbackAc
 	return items, nil
 }
 
+const listFeedbackActorNamesByIDs = `-- name: ListFeedbackActorNamesByIDs :many
+SELECT 'member'::text AS actor_type, id, name FROM "user"
+WHERE id = ANY($1::uuid[])
+UNION ALL
+SELECT 'agent'::text AS actor_type, id, name FROM agent
+WHERE id = ANY($2::uuid[])
+`
+
+type ListFeedbackActorNamesByIDsParams struct {
+	UserIds  []pgtype.UUID `json:"user_ids"`
+	AgentIds []pgtype.UUID `json:"agent_ids"`
+}
+
+type ListFeedbackActorNamesByIDsRow struct {
+	ActorType string      `json:"actor_type"`
+	ID        pgtype.UUID `json:"id"`
+	Name      string      `json:"name"`
+}
+
+// Names of the members and agents in a feedback's timeline and comments. The
+// rows were already authorized through the feedback, and agents of source
+// workspaces act on it too, so agents are not scoped to one workspace.
+func (q *Queries) ListFeedbackActorNamesByIDs(ctx context.Context, arg ListFeedbackActorNamesByIDsParams) ([]ListFeedbackActorNamesByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listFeedbackActorNamesByIDs, arg.UserIds, arg.AgentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFeedbackActorNamesByIDsRow{}
+	for rows.Next() {
+		var i ListFeedbackActorNamesByIDsRow
+		if err := rows.Scan(&i.ActorType, &i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFeedbackLinkedIssues = `-- name: ListFeedbackLinkedIssues :many
 SELECT id, number, status, project_id
 FROM issue

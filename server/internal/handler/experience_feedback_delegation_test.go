@@ -132,6 +132,30 @@ func TestExperienceFeedbackAgentCreateUsesTokenOriginator(t *testing.T) {
 	if len(resp.Events) == 0 || resp.Events[0].ActorType != "agent" || resp.Events[0].ActorID != agentID {
 		t.Fatalf("events = %+v, want the create event attributed to the agent", resp.Events)
 	}
+	// Timeline and submitter names are resolved in one batch.
+	if resp.SubmittedBy.Name != "feedback-delegated-agent" || resp.Events[0].ActorName != "feedback-delegated-agent" {
+		t.Fatalf("names submitted_by=%q event=%q, want the agent name", resp.SubmittedBy.Name, resp.Events[0].ActorName)
+	}
+
+	// Comment authors are resolved in one batch as well.
+	commentReq := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+resp.DisplayID+"/comments", map[string]any{
+			"content": "first",
+		}), testUserID),
+		"id", testWorkspaceID, "ref", resp.DisplayID,
+	)
+	testutil.Call(t, testHandler.CreateExperienceFeedbackComment, commentReq).Want(http.StatusCreated)
+	listReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+resp.DisplayID+"/comments", nil), testUserID),
+		"id", testWorkspaceID, "ref", resp.DisplayID,
+	)
+	var comments struct {
+		Items []ExperienceFeedbackCommentView `json:"items"`
+	}
+	testutil.Call(t, testHandler.ListExperienceFeedbackComments, listReq).Want(http.StatusOK).JSON(&comments)
+	if len(comments.Items) != 1 || comments.Items[0].AuthorName == "" {
+		t.Fatalf("comments = %+v, want one comment with its author name", comments.Items)
+	}
 }
 
 func TestExperienceFeedbackAgentWriteRefusedWithoutInitiator(t *testing.T) {
