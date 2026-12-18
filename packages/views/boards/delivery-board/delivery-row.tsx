@@ -282,7 +282,7 @@ export function NoProjectRowGroup({
     <Collapsible
       open={expanded}
       onOpenChange={() => onToggle(NO_PROJECT_GROUP_ID)}
-      className="border-t border-border"
+      className="border-t border-border first:border-t-0"
     >
       <div
         className={cn(
@@ -306,24 +306,33 @@ export function NoProjectRowGroup({
             <span className="block break-words text-body font-medium text-foreground">
               {t(($) => $.delivery.risk_section.no_project)}
             </span>
-            <span className="mt-1 block break-words text-muted-foreground">
-              {t(($) => $.delivery.risk_section.no_project_hint)}
+            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption">
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+                {t(($) => $.delivery.risk_section.no_project_hint)}
+              </span>
             </span>
           </span>
         </CollapsibleTrigger>
-        <span className="min-w-0 pl-6 text-muted-foreground @2xl:pl-0">—</span>
-        <span className="min-w-0 tabular-nums">
-          {t(($) => $.delivery.risk_section.no_project_count, { total: items.length })}
-        </span>
-        <span className="col-span-2 min-w-0 pl-6 text-muted-foreground @2xl:col-span-1 @2xl:pl-0">
-          {isLoading && items.length === 0
-            ? t(($) => $.delivery.risk_section.loading)
-            : isError && items.length === 0
-              ? t(($) => $.delivery.risk_section.error)
-              : items.length === 0
-                ? t(($) => $.delivery.risk_section.empty)
-                : t(($) => $.delivery.risk_section.title)}
-        </span>
+        <div className="min-w-0 pl-6 @2xl:pl-0">
+          <span className="block truncate font-medium text-muted-foreground">—</span>
+        </div>
+        <div className="min-w-0">
+          <span className="tabular-nums text-muted-foreground">
+            {t(($) => $.delivery.risk_section.no_project_count, { total: items.length })}
+          </span>
+        </div>
+        <div className="col-span-2 min-w-0 pl-6 @2xl:col-span-1 @2xl:pl-0">
+          {isLoading && items.length === 0 ? (
+            <span className="text-muted-foreground">{t(($) => $.delivery.risk_section.loading)}</span>
+          ) : isError && items.length === 0 ? (
+            <span className="text-muted-foreground">{t(($) => $.delivery.risk_section.error)}</span>
+          ) : items.length === 0 ? (
+            <span className="text-muted-foreground">{t(($) => $.delivery.risk_section.empty)}</span>
+          ) : (
+            <span className="text-muted-foreground">{t(($) => $.delivery.risk_section.title)}</span>
+          )}
+        </div>
       </div>
       <CollapsibleContent className="bg-surface-hover/30">
         <NoProjectRiskContent

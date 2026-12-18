@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -88,20 +89,23 @@ function renderTable(props: Partial<React.ComponentProps<typeof DeliveryTable>> 
   const onToggle = vi.fn();
   const onEdit = vi.fn();
   const onOpenIssue = vi.fn();
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <DeliveryTable
-      rows={[row()]}
-      ctx={ctx}
-      canEdit={() => true}
-      expandedId={null}
-      editingId={null}
-      index={null}
-      onToggle={onToggle}
-      onEdit={onEdit}
-      onCloseEdit={vi.fn()}
-      onOpenIssue={onOpenIssue}
-      {...props}
-    />,
+    <QueryClientProvider client={queryClient}>
+      <DeliveryTable
+        rows={[row()]}
+        ctx={ctx}
+        canEdit={() => true}
+        expandedId={null}
+        editingId={null}
+        index={null}
+        onToggle={onToggle}
+        onEdit={onEdit}
+        onCloseEdit={vi.fn()}
+        onOpenIssue={onOpenIssue}
+        {...props}
+      />
+    </QueryClientProvider>,
   );
   return { onToggle, onEdit, onOpenIssue };
 }
