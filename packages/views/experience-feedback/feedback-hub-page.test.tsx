@@ -29,8 +29,9 @@ vi.mock("../layout/collection-page", () => ({
     <div role="alert">{description}{actions}</div>
   ),
 }));
-vi.mock("./feedback-scene-catalog", () => ({ useFeedbackSceneCatalog: () => ({}) }));
-vi.mock("./feedback-handover", () => ({ openExperienceFeedbackHandover: vi.fn() }));
+vi.mock("./feedback-scene-catalog", () => ({ useFeedbackSceneCatalog: () => ({ sceneLineFor: () => "" }) }));
+const handover = vi.hoisted(() => ({ open: vi.fn() }));
+vi.mock("./feedback-handover", () => ({ openExperienceFeedbackHandover: handover.open }));
 vi.mock("./feedback-create-dialog", () => ({
   FeedbackCreateDialog: ({ open }: { open: boolean }) => (open ? <div role="dialog">create-dialog</div> : null),
 }));
@@ -76,14 +77,21 @@ vi.mock("./feedback-list", () => ({
     rows,
     onTransitionStatus,
     onViewWorkflow,
+    onHandover,
+    handoverPending,
   }: {
     footer: ReactNode;
     rows: unknown[];
     onTransitionStatus: (row: unknown, choice: { to_status: string; action: string }) => void;
     onViewWorkflow: (row: unknown) => void;
+    onHandover: (row: unknown) => void;
+    handoverPending?: boolean;
   }) => (
     <>
       {footer}
+      <button disabled={handoverPending} onClick={() => onHandover(verifyRow)}>
+        row-handover
+      </button>
       {rows[0] ? <button onClick={() => onViewWorkflow(rows[0])}>row-view-workflow</button> : null}
       <button onClick={() => onTransitionStatus(verifyRow, { to_status: "closed", action: "verify_pass" })}>
         row-verify-pass
@@ -389,5 +397,22 @@ describe("Feedback hub URL state", () => {
     await screen.findByText("Total 40");
     expect(last()).not.toHaveProperty("view");
     expect(last()).not.toHaveProperty("bucket");
+  });
+});
+
+describe("Feedback hub handover", () => {
+  it("opens one handover at a time and disables the action meanwhile", async () => {
+    let finish = () => {};
+    handover.open.mockReset();
+    handover.open.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+    renderHub("admin");
+    await screen.findByText("Total 40");
+    const button = screen.getByRole("button", { name: "row-handover" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(handover.open).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(button).toBeDisabled());
+    finish();
+    await waitFor(() => expect(button).toBeEnabled());
   });
 });

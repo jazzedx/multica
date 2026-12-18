@@ -1,4 +1,7 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
+import { experienceFeedbackDetailOptions } from "@multica/core/experience-feedback/queries";
+import { isProjectArchived, projectListOptions } from "@multica/core/projects";
 import type { Issue, Project } from "@multica/core/types";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { useModalStore } from "@multica/core/modals";
@@ -49,16 +52,22 @@ export function buildFeedbackHandoverDescription({
 }
 
 export async function openExperienceFeedbackHandover(opts: {
+  queryClient: QueryClient;
   workspaceId: string;
   row: ExperienceFeedbackListItem;
   sceneLine: string;
   onLinked?: () => void | Promise<void>;
 }): Promise<void> {
-  const { workspaceId, row, sceneLine, onLinked } = opts;
-  const detail = await api.getExperienceFeedbackDetail(workspaceId, row.display_id);
+  const { queryClient, workspaceId, row, sceneLine, onLinked } = opts;
+  // Both reads go through the query cache, which realtime events keep
+  // fresh, so a handover usually needs no request at all.
+  const [detail, projectList] = await Promise.all([
+    queryClient.fetchQuery(experienceFeedbackDetailOptions(workspaceId, row.display_id)),
+    queryClient.fetchQuery(projectListOptions(workspaceId)),
+  ]);
   if (!detail) return;
 
-  const { projects } = await api.listProjects({ include_archived: false });
+  const projects = projectList.projects.filter((p) => !isProjectArchived(p));
   const project = feedbackHandoverProject(projects, detail.type_key);
 
   const displayId = row.display_id;

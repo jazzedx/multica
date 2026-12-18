@@ -293,10 +293,18 @@ export function FeedbackHubPage() {
     onError: () => toast.error("删除失败"),
   });
 
+  // A handover reads the detail and projects before the create-issue modal
+  // opens; the ref drops repeat clicks before the disabled state renders.
+  const [handoverPending, setHandoverPending] = useState(false);
+  const handoverInFlight = useRef(false);
   const handleHandover = useCallback(
     async (row: ExperienceFeedbackListItem) => {
+      if (handoverInFlight.current) return;
+      handoverInFlight.current = true;
+      setHandoverPending(true);
       try {
         await openExperienceFeedbackHandover({
+          queryClient,
           workspaceId: wsId,
           row,
           sceneLine: sceneLineFor(row.scene_key),
@@ -304,9 +312,12 @@ export function FeedbackHubPage() {
         });
       } catch {
         toast.error("无法打开创建任务");
+      } finally {
+        handoverInFlight.current = false;
+        setHandoverPending(false);
       }
     },
-    [wsId, sceneLineFor, invalidateFeedback],
+    [queryClient, wsId, sceneLineFor, invalidateFeedback],
   );
 
   const handleTransitionStatus = useCallback(
@@ -529,7 +540,7 @@ export function FeedbackHubPage() {
             onViewWorkflow={handleViewWorkflow}
             onHandover={handleHandover}
             statusPending={transitionStatusMutation.isPending}
-            handoverPending={false}
+            handoverPending={handoverPending}
             deletePending={deleteMutation.isPending}
             submitterFilter={{
               wsId,
