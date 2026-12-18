@@ -78,7 +78,11 @@ function buildFeedbackColumns({
           <TruncatedTooltip content={row.display_id}>
             <span data-feedback-text={row.id} className="block truncate font-mono text-caption tabular-nums select-text">{row.display_id}</span>
           </TruncatedTooltip>
-          <FeedbackCopyButton target={{ display_id: row.display_id, title: row.title, url: row.url }} size="xs" />
+          <FeedbackCopyButton
+            target={{ display_id: row.display_id, title: row.title, url: row.url }}
+            size="xs"
+            revealOnHover
+          />
         </span>
       ),
     },
@@ -471,7 +475,7 @@ function FeedbackCardList({
             <li
               key={row.id}
               className={cn(
-                "border-b border-border px-4 py-3 transition-colors hover:bg-surface-hover",
+                "group border-b border-border px-4 py-3 transition-colors hover:bg-surface-hover",
                 onOpenRow && "cursor-pointer",
               )}
               onClick={onOpenRow ? () => onOpenRow(row) : undefined}
@@ -480,7 +484,11 @@ function FeedbackCardList({
                 <span data-feedback-text={row.id} className="font-mono text-caption tabular-nums text-muted-foreground select-text">
                   {row.display_id}
                 </span>
-                <FeedbackCopyButton target={{ display_id: row.display_id, title: row.title, url: row.url }} size="xs" />
+                <FeedbackCopyButton
+                  target={{ display_id: row.display_id, title: row.title, url: row.url }}
+                  size="xs"
+                  revealOnHover
+                />
                 <FeedbackTypeTag typeKey={row.type_key} />
                 <span className="ml-auto">
                   <FeedbackWorkflowCell

@@ -42,7 +42,7 @@ describe("FeedbackCopyButton", () => {
     expect(onRowClick).not.toHaveBeenCalled();
   });
 
-  it("offers the bare id and Markdown link formats", async () => {
+  it("opens the format menu on hover and copies the chosen format", async () => {
     const writeText = stubClipboard();
     renderWithI18n(
       <FeedbackCopyButton
@@ -51,14 +51,38 @@ describe("FeedbackCopyButton", () => {
       { locale: "zh-Hans" },
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "更多复制格式" }));
+    const trigger = screen.getByRole("button", { name: "复制单号和标题" });
+    fireEvent.pointerEnter(trigger.parentElement!);
     fireEvent.click(await screen.findByText("仅复制单号"));
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("VERT-BUG-3"));
 
-    fireEvent.click(screen.getByRole("button", { name: "更多复制格式" }));
+    fireEvent.pointerEnter(trigger.parentElement!);
     fireEvent.click(await screen.findByText("复制为 Markdown 链接"));
     await vi.waitFor(() =>
       expect(writeText).toHaveBeenCalledWith("[VERT-BUG-3 崩溃](https://x/feedback?ref=VERT-BUG-3)"),
     );
+  });
+
+  it("highlights the trigger in primary blue while hovered/open", async () => {
+    stubClipboard();
+    renderWithI18n(
+      <FeedbackCopyButton
+        target={{ display_id: "VERT-BUG-4", title: "高亮" }}
+        revealOnHover
+      />,
+      { locale: "zh-Hans" },
+    );
+
+    const trigger = screen.getByRole("button", { name: "复制单号和标题" });
+    const wrapper = trigger.parentElement!;
+    expect(wrapper.className).toContain("opacity-0");
+    expect(wrapper.className).toContain("group-hover:opacity-100");
+    expect(trigger.className.split(" ")).not.toContain("bg-primary/10");
+
+    fireEvent.pointerEnter(wrapper);
+    await vi.waitFor(() =>
+      expect(trigger.className.split(" ")).toContain("bg-primary/10"),
+    );
+    expect(wrapper.className).toContain("opacity-100");
   });
 });

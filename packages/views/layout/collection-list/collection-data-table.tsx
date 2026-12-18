@@ -234,7 +234,7 @@ export function CollectionDataTable<T>({
       <tr
         key={getRowId(row)}
         className={cn(
-          "transition-colors hover:bg-surface-hover",
+          "group transition-colors hover:bg-surface-hover",
           onRowClick && "cursor-pointer",
         )}
         onClick={onRowClick ? () => onRowClick(row) : undefined}
