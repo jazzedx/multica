@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
-import { useCreateDoc, useUpdateDoc } from "@multica/core/docs";
+import { docDetailOptions, docVersionOptions, useCreateDoc, useUpdateDoc } from "@multica/core/docs";
 import { issueDetailOptions, issueTimelineOptions, useCreateComment, useUpdateIssue } from "@multica/core/issues";
 import type { IssueStatus, Project } from "@multica/core/types";
 import { AlertCircle, Check, FileText, LoaderCircle } from "@multica/ui/icons";
@@ -30,6 +30,17 @@ import {
 import { AnalysisSessionPanel, G2ConfirmationCard } from "./analysis-session";
 import { askAnalysisAssistant, gateProblemsFromError, submitRequirementGate } from "./api";
 import { DOCS_COPY } from "./copy";
+import {
+  G3ConfirmationCard,
+  type PrdPendingRevision,
+} from "./prd-confirmation";
+import {
+  diffPrdDocuments,
+  g3Precheck,
+  generatePrdDraftForRequirement,
+  repairPrdContent,
+  revisePrdFromFeedback,
+} from "./prd-model";
 import {
   ANALYSIS_ARTIFACT_CONFIGS,
   allKnowledgeEntries,
@@ -71,6 +82,13 @@ export interface RequirementAnalysisProps {
 
 function errorText(error: unknown): string {
   return error instanceof Error && error.message ? error.message : String(error);
+}
+
+function isRevisionConflict(error: unknown): boolean {
+  const record = error as { status?: unknown; body?: { code?: unknown } } | null;
+  if (record?.status === 409) return true;
+  const code = record?.body?.code;
+  return code === "revision_conflict" || code === "doc_merge_conflict";
 }
 
 function ReqMatrix({ content }: { content: string }) {
@@ -821,12 +839,15 @@ export function RequirementAnalysis({
 }: RequirementAnalysisProps) {
   const issueId = requirement.issueId ?? requirement.id;
   const timeline = useQuery(issueTimelineOptions(issueId));
+  const refetchTimeline = timeline.refetch;
   const issueDetail = useQuery({
     ...issueDetailOptions(wsId, issueId),
     enabled: Boolean(wsId && issueId),
   });
   const createComment = useCreateComment(issueId);
   const updateIssue = useUpdateIssue();
+  const createDoc = useCreateDoc();
+  const updateDoc = useUpdateDoc();
   const description = issueDetail.data?.description ?? "";
   const comments = useMemo(
     () =>
@@ -856,6 +877,40 @@ export function RequirementAnalysis({
     () => analysisSessionTurns(comments, requirement.id),
     [comments, requirement.id],
   );
+  const artifactReport = useMemo(() => analysisArtifacts(markers.artifacts), [markers.artifacts]);
+  const registeredPrd = artifactReport.current.prd;
+  const stagePrd = useMemo(
+    () => stageDocForRequirement(catalog.stageDocs, requirement.id, "PRD"),
+    [catalog.stageDocs, requirement.id],
+  );
+  const [autoPrdDoc, setAutoPrdDoc] = useState<{
+    docId: string;
+    title: string;
+    revision: number | null;
+  } | null>(null);
+  const prdDocId = registeredPrd?.docId ?? stagePrd?.docId ?? autoPrdDoc?.docId ?? "";
+  const prdDetail = useQuery({
+    ...docDetailOptions(wsId, prdDocId),
+    enabled: Boolean(wsId && prdDocId),
+  });
+  const prdRevision =
+    prdDetail.data?.revision ?? stagePrd?.revision ?? autoPrdDoc?.revision ?? null;
+  const previousPrdVersion = useQuery({
+    ...docVersionOptions(wsId, prdDocId, Math.max(0, (prdRevision ?? 0) - 1)),
+    enabled: Boolean(wsId && prdDocId) && (prdRevision ?? 0) > 1,
+  });
+  const prdContent = prdDetail.data?.content ?? "";
+  const prdPrecheck = useMemo(
+    () => g3Precheck({ content: prdContent, catalog, pkg: analysisPackage }),
+    [analysisPackage, catalog, prdContent],
+  );
+  const previousPrdDiff = useMemo(
+    () =>
+      previousPrdVersion.data?.content
+        ? diffPrdDocuments(previousPrdVersion.data.content, prdContent)
+        : null,
+    [previousPrdVersion.data?.content, prdContent],
+  );
   const [assistantSuggestions, setAssistantSuggestions] =
     useState<AnalysisAssistantSuggestion | null>(null);
   const [chatBusy, setChatBusy] = useState(false);
@@ -867,6 +922,14 @@ export function RequirementAnalysis({
   const [gateError, setGateError] = useState<string | null>(null);
   const [gateProblems, setGateProblems] = useState<string[]>([]);
   const [gateNotice, setGateNotice] = useState<string | null>(null);
+  const [autoGenBusy, setAutoGenBusy] = useState(false);
+  const [autoGenError, setAutoGenError] = useState<string | null>(null);
+  const [prdBusy, setPrdBusy] = useState(false);
+  const [prdNotice, setPrdNotice] = useState<string | null>(null);
+  const [prdError, setPrdError] = useState<string | null>(null);
+  const [pendingRevision, setPendingRevision] = useState<PrdPendingRevision | null>(null);
+  const [autoRepairUsed, setAutoRepairUsed] = useState(false);
+  const autoGenRef = useRef<string | null>(null);
 
   useEffect(() => {
     setAssistantSuggestions(null);
@@ -878,7 +941,81 @@ export function RequirementAnalysis({
     setGateError(null);
     setGateProblems([]);
     setGateNotice(null);
+    setAutoPrdDoc(null);
+    setAutoGenBusy(false);
+    setAutoGenError(null);
+    setPrdBusy(false);
+    setPrdNotice(null);
+    setPrdError(null);
+    setPendingRevision(null);
+    setAutoRepairUsed(false);
+    autoGenRef.current = null;
   }, [requirement.id]);
+
+  useEffect(() => {
+    if (nextGate !== "gate_3") return;
+    if (prdDocId) return;
+    if (timeline.data === undefined) return;
+    if (autoGenRef.current === requirement.id) return;
+    const folderId = catalog.tree.folders.stages.id;
+    if (!folderId) {
+      setAutoGenError(DOCS_COPY.artifactNoStagesFolder);
+      return;
+    }
+    autoGenRef.current = requirement.id;
+    setAutoGenBusy(true);
+    setAutoGenError(null);
+    const bundle = generatePrdDraftForRequirement({
+      requirementId: requirement.id,
+      requirementTitle: requirement.title,
+      projectName: catalog.projectName || project.title,
+      catalog,
+      pkg: analysisPackage,
+    });
+    void (async () => {
+      try {
+        const created = await createDoc.mutateAsync({
+          title: bundle.title,
+          content: bundle.content,
+          folderId,
+          message: "AI 生成 PRD 草稿",
+        });
+        setAutoPrdDoc({
+          docId: created.id,
+          title: created.title || bundle.title,
+          revision: created.revision ?? 1,
+        });
+        await createComment.mutateAsync({
+          content: artifactRegistrationComment("prd", {
+            id: created.id,
+            title: created.title || bundle.title,
+          }),
+        });
+        await refetchTimeline();
+        onRefreshCatalog();
+        onChanged();
+        setPrdNotice(DOCS_COPY.prdGeneratedNotice);
+      } catch (error) {
+        setAutoGenError(`${DOCS_COPY.prdGenerateFailed}${errorText(error)}`);
+      } finally {
+        setAutoGenBusy(false);
+      }
+    })();
+  }, [
+    analysisPackage,
+    catalog,
+    createComment,
+    createDoc,
+    nextGate,
+    onChanged,
+    onRefreshCatalog,
+    prdDocId,
+    project.title,
+    refetchTimeline,
+    requirement.id,
+    requirement.title,
+    timeline.data,
+  ]);
 
   const sendAnalysisMessage = async (raw: string): Promise<boolean> => {
     if (chatBusy) return false;
@@ -962,6 +1099,138 @@ export function RequirementAnalysis({
       setGateProblems(gateProblemsFromError(error));
     } finally {
       setGateBusy(false);
+    }
+  };
+
+  const getLatestPrdDoc = async (docId: string): Promise<{ content: string; revision: number }> => {
+    const latest = (await api.getDoc(docId)) as { content?: string; revision?: number };
+    return {
+      content: latest?.content ?? "",
+      revision: typeof latest?.revision === "number" ? latest.revision : 0,
+    };
+  };
+
+  const requestPrdChanges = async (raw: string): Promise<boolean> => {
+    const feedback = raw.trim();
+    if (!feedback || !prdDocId || prdBusy) return false;
+    setPrdBusy(true);
+    setPrdError(null);
+    setPrdNotice(null);
+    try {
+      await sendAnalysisMessage(feedback);
+      const latest = await getLatestPrdDoc(prdDocId);
+      const revised = revisePrdFromFeedback(latest.content, feedback);
+      setPendingRevision({
+        baseRevision: latest.revision,
+        content: revised.content,
+        feedback,
+        diff: diffPrdDocuments(latest.content, revised.content),
+        conflict: false,
+      });
+      return true;
+    } catch (error) {
+      setPrdError(`${DOCS_COPY.prdReviseFailed}${errorText(error)}`);
+      return false;
+    } finally {
+      setPrdBusy(false);
+    }
+  };
+
+  const applyPendingRevision = async (): Promise<void> => {
+    if (!pendingRevision || !prdDocId || prdBusy) return;
+    setPrdBusy(true);
+    setPrdError(null);
+    setPrdNotice(null);
+    try {
+      await updateDoc.mutateAsync({
+        id: prdDocId,
+        baseRevision: pendingRevision.baseRevision,
+        content: pendingRevision.content,
+        message: "PRD 会话修订",
+      });
+      setPendingRevision(null);
+      setPrdNotice(DOCS_COPY.prdRevisionApplied);
+      onRefreshCatalog();
+      onChanged();
+      await prdDetail.refetch();
+      void previousPrdVersion.refetch();
+    } catch (error) {
+      if (isRevisionConflict(error)) {
+        try {
+          const latest = await getLatestPrdDoc(prdDocId);
+          const revised = revisePrdFromFeedback(latest.content, pendingRevision.feedback);
+          setPendingRevision({
+            baseRevision: latest.revision,
+            content: revised.content,
+            feedback: pendingRevision.feedback,
+            diff: diffPrdDocuments(latest.content, revised.content),
+            conflict: true,
+          });
+          await prdDetail.refetch();
+        } catch (reloadError) {
+          setPrdError(`${DOCS_COPY.prdRevisionApplyFailed}${errorText(reloadError)}`);
+        }
+      } else {
+        setPrdError(`${DOCS_COPY.prdRevisionApplyFailed}${errorText(error)}`);
+      }
+    } finally {
+      setPrdBusy(false);
+    }
+  };
+
+  const autoRepairPrd = async (): Promise<void> => {
+    if (!prdDocId || prdBusy || autoRepairUsed) return;
+    setPrdBusy(true);
+    setPrdError(null);
+    setPrdNotice(null);
+    try {
+      const latest = await getLatestPrdDoc(prdDocId);
+      const repaired = repairPrdContent({
+        content: latest.content,
+        catalog,
+        pkg: analysisPackage,
+      });
+      setAutoRepairUsed(true);
+      if (!repaired.changed) {
+        setPrdNotice(DOCS_COPY.prdAutoRepairNoChange);
+        return;
+      }
+      try {
+        await updateDoc.mutateAsync({
+          id: prdDocId,
+          baseRevision: latest.revision,
+          content: repaired.content,
+          message: "PRD 自动修订",
+        });
+        setPrdNotice(DOCS_COPY.prdAutoRepairApplied);
+        onRefreshCatalog();
+        onChanged();
+        await prdDetail.refetch();
+        void previousPrdVersion.refetch();
+      } catch (error) {
+        if (isRevisionConflict(error)) {
+          const latestAgain = await getLatestPrdDoc(prdDocId);
+          const repairedAgain = repairPrdContent({
+            content: latestAgain.content,
+            catalog,
+            pkg: analysisPackage,
+          });
+          setPendingRevision({
+            baseRevision: latestAgain.revision,
+            content: repairedAgain.content,
+            feedback: "自动修订",
+            diff: diffPrdDocuments(latestAgain.content, repairedAgain.content),
+            conflict: true,
+          });
+          await prdDetail.refetch();
+        } else {
+          setPrdError(`${DOCS_COPY.prdAutoRepairFailed}${errorText(error)}`);
+        }
+      }
+    } catch (error) {
+      setPrdError(`${DOCS_COPY.prdAutoRepairFailed}${errorText(error)}`);
+    } finally {
+      setPrdBusy(false);
     }
   };
 
@@ -1063,6 +1332,40 @@ export function RequirementAnalysis({
               onApproveG2={(note) => approveNextGate("gate_2", note)}
               onRequestChanges={sendAnalysisMessage}
             />
+          ) : nextGate === "gate_3" ? (
+            <G3ConfirmationCard
+              requirementId={requirement.id}
+              doc={
+                prdDocId
+                  ? {
+                      docId: prdDocId,
+                      title:
+                        prdDetail.data?.title ??
+                        stagePrd?.docTitle ??
+                        autoPrdDoc?.title ??
+                        "PRD",
+                      revision: prdRevision,
+                      content: prdContent,
+                    }
+                  : null
+              }
+              pkg={analysisPackage}
+              precheck={prdPrecheck}
+              previousDiff={previousPrdDiff}
+              pendingRevision={pendingRevision}
+              generating={autoGenBusy}
+              gateBusy={gateBusy}
+              busy={prdBusy || chatBusy}
+              autoRepairUsed={autoRepairUsed}
+              notice={prdNotice}
+              error={prdError}
+              generateError={autoGenError}
+              onApproveG3={() => approveNextGate("gate_3")}
+              onRequestChanges={requestPrdChanges}
+              onApplyRevision={applyPendingRevision}
+              onDiscardRevision={() => setPendingRevision(null)}
+              onAutoRepair={autoRepairPrd}
+            />
           ) : (
             <form
               aria-label={DOCS_COPY.gateApprove(ANALYSIS_GATE_TITLES[nextGate])}
@@ -1158,7 +1461,10 @@ export function RequirementAnalysis({
               prd={prd}
               markers={markers}
               timelineRefetch={timeline.refetch}
-              onChanged={onChanged}
+              onChanged={() => {
+                onChanged();
+                if (prdDocId) void prdDetail.refetch();
+              }}
               onRefreshCatalog={onRefreshCatalog}
             />
           ))}
