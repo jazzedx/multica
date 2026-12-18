@@ -514,3 +514,128 @@ func TestExperienceFeedbackFollowUpUploadFromSource(t *testing.T) {
 		t.Fatalf("still attached: %+v", got)
 	}
 }
+
+// feedbackSharedRuntimeRun seeds a run on a runtime that runtimeOwner shares:
+// the agent belongs to agentOwner and originator triggered the task. It
+// returns a request builder that stamps the task-token headers the way Auth
+// does (X-User-ID is the runtime owner).
+func feedbackSharedRuntimeRun(t *testing.T, runtimeOwner, agentOwner, originator string) func(method, path string, body any, params ...string) *http.Request {
+	t.Helper()
+	rt := dbfx.Runtime(t, "feedback-shared-rt-"+uuid.NewString()[:8], testutil.Cols{"owner_id": runtimeOwner})
+	agentID := dbfx.Agent(t, "feedback-run-agent-"+uuid.NewString()[:8], rt, testutil.Cols{"owner_id": agentOwner})
+	taskID := dbfx.Insert(t, "agent_task_queue", testutil.Cols{
+		"agent_id":            agentID,
+		"runtime_id":          rt,
+		"status":              "running",
+		"priority":            1,
+		"originator_user_id":  originator,
+		"accountable_user_id": originator,
+		"originator_source":   "human",
+	})
+	return func(method, path string, body any, params ...string) *http.Request {
+		req := newRequestAs(runtimeOwner, method, path, body)
+		req.Header.Set("X-Workspace-ID", testWorkspaceID)
+		req.Header.Set("X-Actor-Source", "task_token")
+		req.Header.Set("X-Agent-ID", agentID)
+		req.Header.Set("X-Task-ID", taskID)
+		return withURLParams(req, params...)
+	}
+}
+
+// viaTriggerRoute runs handler behind RequireTrigger or PreferTrigger, as the
+// router mounts the feedback routes, after seeding the run like Auth does.
+func viaTriggerRoute(next http.HandlerFunc, required bool) http.HandlerFunc {
+	mw := testHandler.PreferTrigger(next)
+	if required {
+		mw = testHandler.RequireTrigger(next)
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		if run, ok := testHandler.taskRun(r); ok {
+			r = r.WithContext(middleware.WithTaskRun(r.Context(), run))
+		}
+		mw.ServeHTTP(w, r)
+	}
+}
+
+// A run on someone else's runtime files feedback for the person who
+// triggered it and then acts as that person, never as the runtime owner.
+func TestExperienceFeedbackDelegatedRunActsAsTrigger(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	setupExperienceFeedbackHub(t) // testWorkspaceID is a source workspace
+	originator := seedMemberInWorkspace(t, testWorkspaceID, "member")
+	runtimeOwner := seedMemberInWorkspace(t, testWorkspaceID, "member")
+	run := feedbackSharedRuntimeRun(t, runtimeOwner, originator, originator)
+	base := "/api/workspaces/" + testWorkspaceID + "/experience-feedback"
+
+	var created ExperienceFeedbackCreateResponse
+	testutil.Call(t, viaTriggerRoute(testHandler.CreateExperienceFeedbackItem, true), run(http.MethodPost, base, map[string]any{
+		"type_key":  "problem",
+		"title":     "Filed by a shared-runtime run " + uuid.NewString()[:8],
+		"body":      "",
+		"scene_key": "feedback.hub",
+	}, "id", testWorkspaceID)).Want(http.StatusCreated).JSON(&created)
+	if created.Reporter.ID != originator {
+		t.Fatalf("reporter = %s, want the originator %s", created.Reporter.ID, originator)
+	}
+
+	// The run may edit and attach to the feedback it just filed.
+	ref := created.DisplayID
+	testutil.Call(t, viaTriggerRoute(testHandler.UpdateExperienceFeedbackContent, true), run(http.MethodPut, base+"/"+ref, map[string]any{
+		"title":     "Edited by the run",
+		"body":      "",
+		"scene_key": "feedback.hub",
+	}, "id", testWorkspaceID, "ref", ref)).Want(http.StatusOK)
+	attID := dbfx.Insert(t, "attachment", testutil.Cols{
+		"workspace_id": testWorkspaceID, "uploader_type": "agent", "uploader_id": run(http.MethodGet, "/", nil).Header.Get("X-Agent-ID"),
+		"filename": "f.png", "url": "https://cdn.example.com/" + uuid.NewString() + ".png", "content_type": "image/png", "size_bytes": 10,
+	})
+	testutil.Call(t, viaTriggerRoute(testHandler.AddExperienceFeedbackAttachment, true), run(http.MethodPost, base+"/"+ref+"/attachments", map[string]any{
+		"attachment_id": attID,
+	}, "id", testWorkspaceID, "ref", ref)).Want(http.StatusCreated)
+
+	// Feedback the runtime owner reported stays theirs: the run can neither
+	// edit it nor decide its verification.
+	ownerFeedback := createHubFeedbackFrom(t, testWorkspaceID, runtimeOwner, "Runtime owner's own feedback")
+	dbfx.Exec(t, `UPDATE experience_feedback SET status = 'awaiting_verification' WHERE id = $1`, ownerFeedback.ID)
+	testutil.Call(t, viaTriggerRoute(testHandler.UpdateExperienceFeedbackContent, true), run(http.MethodPut, base+"/"+ownerFeedback.DisplayID, map[string]any{
+		"title":     "Hijacked",
+		"body":      "",
+		"scene_key": "feedback.hub",
+	}, "id", testWorkspaceID, "ref", ownerFeedback.DisplayID)).Want(http.StatusForbidden)
+	testutil.Call(t, viaTriggerRoute(testHandler.TransitionExperienceFeedback, true), run(http.MethodPost, base+"/"+ownerFeedback.DisplayID+"/transitions", map[string]any{
+		"action": "verify_pass",
+	}, "id", testWorkspaceID, "ref", ownerFeedback.DisplayID)).Want(http.StatusForbidden)
+
+	// Reads see the trigger's slice too: the detail of their own feedback
+	// says they may edit it.
+	var detail ExperienceFeedbackDetailResponse
+	testutil.Call(t, viaTriggerRoute(testHandler.GetExperienceFeedbackDetail, false), run(http.MethodGet, base+"/"+ref, nil,
+		"id", testWorkspaceID, "ref", ref)).Want(http.StatusOK).JSON(&detail)
+	if !detail.Permissions.CanEdit {
+		t.Fatalf("permissions = %+v, want the trigger's own feedback editable", detail.Permissions)
+	}
+}
+
+// A run of another person's agent has no trigger, so it cannot file feedback
+// for whoever started it.
+func TestExperienceFeedbackRunOfAnotherPersonsAgentCannotFile(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	originator := seedMemberInWorkspace(t, testWorkspaceID, "member")
+	agentOwner := seedMemberInWorkspace(t, testWorkspaceID, "member")
+	run := feedbackSharedRuntimeRun(t, agentOwner, agentOwner, originator)
+	before := experienceFeedbackCount(t)
+
+	body := map[string]any{
+		"type_key":  "problem",
+		"title":     "Should not be filed " + uuid.NewString()[:8],
+		"body":      "",
+		"scene_key": "feedback.hub",
+	}
+	path := "/api/workspaces/" + testWorkspaceID + "/experience-feedback"
+	testutil.Call(t, viaTriggerRoute(testHandler.CreateExperienceFeedbackItem, true), run(http.MethodPost, path, body, "id", testWorkspaceID)).Want(http.StatusForbidden)
+	// Even without the route guard the handler refuses to file it.
+	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, run(http.MethodPost, path, body, "id", testWorkspaceID)).Want(http.StatusForbidden)
+	if got := experienceFeedbackCount(t); got != before {
+		t.Fatalf("feedback count changed from %d to %d", before, got)
+	}
+}

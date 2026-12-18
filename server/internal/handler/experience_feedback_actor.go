@@ -8,9 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/util"
-	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 // RequireFeedbackWriter guards the experience-feedback write routes. People
@@ -41,10 +39,12 @@ type feedbackActor struct {
 const delegatedActorUnresolved = "delegated_actor_unresolved"
 
 // resolveFeedbackActor resolves the actor for an experience-feedback write.
-// For a task-token request the initiator is the human who triggered the run;
-// when the token carries no initiator, or that person is not a member of the
-// workspace, the write is refused rather than falling back to the runtime
-// owner.
+// For a task-token request the reporter is the person who triggered the run
+// (TaskRun.Trigger). The write routes record the run for that person
+// (RequireTrigger), so X-User-ID, the membership and every permission check
+// already speak for them. A run with no trigger, such as a run nobody started
+// or a run of another person's agent, or a request that was not moved onto
+// the trigger, is refused rather than filed for someone it does not act as.
 func (h *Handler) resolveFeedbackActor(w http.ResponseWriter, r *http.Request, workspaceID string) (feedbackActor, bool) {
 	userID, ok := requireUserID(w, r)
 	if !ok {
@@ -52,28 +52,20 @@ func (h *Handler) resolveFeedbackActor(w http.ResponseWriter, r *http.Request, w
 	}
 	if r.Header.Get("X-Actor-Source") == "task_token" {
 		agentID := r.Header.Get("X-Agent-ID")
-		run, hasRun := middleware.TaskRunFromContext(r.Context())
-		if !hasRun || !run.OriginatorID.Valid || strings.TrimSpace(agentID) == "" {
+		run, hasRun := h.taskRun(r)
+		if !hasRun || strings.TrimSpace(agentID) == "" {
 			writeError(w, http.StatusForbidden, delegatedActorUnresolved)
 			return feedbackActor{}, false
 		}
-		originator := uuidToString(run.OriginatorID)
-		wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace_id")
-		if !ok {
-			return feedbackActor{}, false
-		}
-		member, err := h.Queries.GetMemberByUserAndWorkspace(r.Context(), db.GetMemberByUserAndWorkspaceParams{
-			UserID:      run.OriginatorID,
-			WorkspaceID: wsUUID,
-		})
-		if err != nil || !member.UserID.Valid {
+		trigger, ok := run.Trigger()
+		if !ok || uuidToString(trigger) != userID || !run.RecordsFor(trigger) {
 			writeError(w, http.StatusForbidden, delegatedActorUnresolved)
 			return feedbackActor{}, false
 		}
 		return feedbackActor{
 			Type:       "agent",
 			ID:         agentID,
-			ReporterID: originator,
+			ReporterID: userID,
 			Delegated:  true,
 		}, true
 	}
