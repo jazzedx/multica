@@ -102,7 +102,7 @@ func TestGapQuestionsAssembleProjectContextParseAndDeduplicate(t *testing.T) {
 	if model.systemPrompt != gapSystemPrompt {
 		t.Fatal("the model was not given the fixed gap system prompt")
 	}
-	for _, want := range []string{"待追问", "missing_rule", "missing_process", "missing_role", "ambiguous_term", "missing_boundary", "unresolved_conflict", "existingOq", "不要编造", "不要输出任何 HTML 注释"} {
+	for _, want := range []string{"待追问", "missing_rule", "missing_process", "missing_role", "ambiguous_term", "missing_boundary", "unresolved_conflict", "existingOq", "不得编造", "不要输出任何 HTML 注释"} {
 		if !strings.Contains(model.systemPrompt, want) {
 			t.Fatalf("gap system prompt does not carry %q", want)
 		}
