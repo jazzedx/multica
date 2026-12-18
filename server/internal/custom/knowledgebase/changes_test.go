@@ -25,6 +25,9 @@ func TestLoadChangesComparesEntryAgainstPreviousDocVersion(t *testing.T) {
 	if !found || record.Change != "added" {
 		t.Fatalf("new entry must come from revision history as added: %+v", changes.Entries)
 	}
+	if record.Previous != nil {
+		t.Fatalf("added entry must not carry a previous snapshot: %+v", record.Previous)
+	}
 
 	var ruleRevision int64
 	for _, doc := range store.docs {
@@ -48,6 +51,9 @@ func TestLoadChangesComparesEntryAgainstPreviousDocVersion(t *testing.T) {
 	record, found = changes.Entries["BR-001"]
 	if !found || record.Change != "revised" {
 		t.Fatalf("revised entry must be reported from the previous version: %+v", changes.Entries)
+	}
+	if record.Previous == nil || record.Previous.Content != "7 天内可退款" || record.Previous.Title != "退款规则" {
+		t.Fatalf("revised entry must carry the previous-version snapshot: %+v", record.Previous)
 	}
 	hasContent := false
 	for _, field := range record.ChangedFields {

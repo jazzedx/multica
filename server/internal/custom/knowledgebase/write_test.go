@@ -176,6 +176,119 @@ func TestWriteEntriesArbitrationRecordsStructuredDecisionWithoutAppendingContent
 	}
 }
 
+func TestWriteEntriesRequiresConfirmOverwriteForConfirmedUpsert(t *testing.T) {
+	store := newFakeStore()
+	_ = testRuleDoc(t, store)
+
+	create := writeTestInput(WriteActionUpsert)
+	create.Entries = []KnowledgeEntryInput{{
+		ID: "BR-001", Title: "退款规则", Content: "7 天内可退款",
+		Source: "MAT-001", RelatedRequirements: []string{}, Status: EntryStatusConfirmed,
+	}}
+	if _, err := WriteEntries(context.Background(), store, create); err != nil {
+		t.Fatalf("create confirmed: %v", err)
+	}
+	var revision int64 = 1
+	for _, doc := range store.docs {
+		if doc.Title == "业务规则" {
+			revision = doc.Revision
+		}
+	}
+
+	overwrite := writeTestInput(WriteActionUpsert)
+	overwrite.BaseRevision = revision
+	overwrite.Entries = []KnowledgeEntryInput{{
+		ID: "BR-001", Title: "退款规则", Content: "14 天内可退款",
+		Source: "MAT-001", RelatedRequirements: []string{}, Status: EntryStatusConfirmed,
+	}}
+	_, err := WriteEntries(context.Background(), store, overwrite)
+	writeErr, ok := err.(*WriteError)
+	if !ok || writeErr.Status != 409 || writeErr.Code != "confirmed_locked" {
+		t.Fatalf("confirmed overwrite without consent must be rejected with 409 confirmed_locked, got %v", err)
+	}
+
+	overwrite.ConfirmOverwrite = true
+	result, err := WriteEntries(context.Background(), store, overwrite)
+	if err != nil {
+		t.Fatalf("explicit confirmOverwrite overwrite: %v", err)
+	}
+	if len(result.Entries) != 1 || result.Entries[0].Content != "14 天内可退款" || result.Entries[0].Status != EntryStatusConfirmed {
+		t.Fatalf("explicit overwrite result = %+v", result.Entries)
+	}
+}
+
+func TestWriteEntriesArbitrateDecisionCodeAppliesNewRuleAndKeepsExisting(t *testing.T) {
+	store := newFakeStore()
+	_ = testRuleDoc(t, store)
+
+	create := writeTestInput(WriteActionUpsert)
+	create.Entries = []KnowledgeEntryInput{{
+		ID: "BR-001", Title: "退款规则", Content: "7 天内可退款",
+		Source: "MAT-001", RelatedRequirements: []string{"MULT-1"}, Status: EntryStatusConfirmed,
+	}}
+	if _, err := WriteEntries(context.Background(), store, create); err != nil {
+		t.Fatalf("create confirmed: %v", err)
+	}
+	var revision int64 = 1
+	for _, doc := range store.docs {
+		if doc.Title == "业务规则" {
+			revision = doc.Revision
+		}
+	}
+
+	adopt := writeTestInput(WriteActionArbitrate)
+	adopt.EntryID = "BR-001"
+	adopt.BaseRevision = revision
+	adopt.DecisionCode = DecisionAdoptNew
+	adopt.Entries = []KnowledgeEntryInput{{
+		ID: "BR-001", Title: "退款规则", Content: "14 天内可退款",
+		Source: "MAT-002", RelatedRequirements: []string{"MULT-1"}, Status: EntryStatusConfirmed,
+	}}
+	result, err := WriteEntries(context.Background(), store, adopt)
+	if err != nil {
+		t.Fatalf("adopt_new arbitrate: %v", err)
+	}
+	if len(result.Entries) != 1 {
+		t.Fatalf("adopt_new entries = %+v", result.Entries)
+	}
+	entry := result.Entries[0]
+	if entry.Content != "14 天内可退款" || entry.Source != "MAT-002" || entry.Status != EntryStatusConfirmed ||
+		entry.Arbitration != ArbitrationLabelAdoptNew || entry.ArbitratedAt == "" {
+		t.Fatalf("adopt_new must apply incoming fields and record arbitration: %+v", entry)
+	}
+	if len(store.versions) == 0 {
+		t.Fatal("arbitration must keep the previous value in doc version history")
+	}
+
+	for _, doc := range store.docs {
+		if doc.Title == "业务规则" {
+			revision = doc.Revision
+		}
+	}
+	keep := writeTestInput(WriteActionArbitrate)
+	keep.EntryID = "BR-001"
+	keep.BaseRevision = revision
+	keep.DecisionCode = DecisionKeepExisting
+	keep.Entries = nil
+	result, err = WriteEntries(context.Background(), store, keep)
+	if err != nil {
+		t.Fatalf("keep_existing arbitrate: %v", err)
+	}
+	entry = result.Entries[0]
+	if entry.Content != "14 天内可退款" || entry.Source != "MAT-002" ||
+		entry.Arbitration != ArbitrationLabelKeepExisting || entry.Status != EntryStatusConfirmed {
+		t.Fatalf("keep_existing must not change business fields but record arbitration: %+v", entry)
+	}
+
+	bad := writeTestInput(WriteActionArbitrate)
+	bad.EntryID = "BR-001"
+	bad.BaseRevision = revision + 1
+	bad.DecisionCode = "unknown"
+	if _, err := WriteEntries(context.Background(), store, bad); err == nil {
+		t.Fatal("unknown decisionCode must be rejected")
+	}
+}
+
 func TestWriteEntriesSplitsKnowledgeDocAtThreshold(t *testing.T) {
 	store := newFakeStore()
 	_ = testRuleDoc(t, store)
