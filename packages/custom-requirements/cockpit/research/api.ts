@@ -104,14 +104,19 @@ export async function askResearchAssistant(input: {
 
 export async function extractKnowledgeDrafts(input: {
   projectId: string;
-  materialId: string;
+  materialIds: readonly string[];
 }): Promise<KnowledgeDraftReply> {
+  const materialIds = input.materialIds
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0);
+  if (materialIds.length === 0) throw new Error("至少选择一份可整理的素材");
+  const body =
+    materialIds.length === 1
+      ? { projectId: input.projectId, materialId: materialIds[0] }
+      : { projectId: input.projectId, materialIds };
   const raw = await api.request(KNOWLEDGE_DRAFTS_ENDPOINT, {
     method: "POST",
-    body: JSON.stringify({
-      projectId: input.projectId,
-      materialId: input.materialId,
-    }),
+    body: JSON.stringify(body),
   });
   const reply = parseKnowledgeDraftReply(raw);
   if (!reply) throw new Error("知识草稿返回内容无法识别");
