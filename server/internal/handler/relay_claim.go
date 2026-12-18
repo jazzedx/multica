@@ -59,7 +59,7 @@ func relayBrokerPrincipalMatches(claims, live poissonRun) bool {
 	if claims.User != "" && live.User != claims.User {
 		return false
 	}
-	if claims.Issue != "" && live.Issue != claims.Issue {
+	if claims.Squad != live.Squad || claims.Issue != "" && live.Issue != claims.Issue {
 		return false
 	}
 	// Minting and PostgreSQL epoch extraction may round the same dispatch

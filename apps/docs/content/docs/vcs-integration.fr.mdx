@@ -111,4 +111,8 @@ Multica authentifie chaque livraison à l'aide du secret stocké : un webhook qu
 
 ## Agents qui ouvrent des pull requests
 
+Pour un dépôt utilisant un accès Git personnel, Multica vérifie qui a assigné la tâche ou publié la demande. Toute délégation du squad doit remonter à cette action sur la même tâche. La forge vérifie toujours les droits sur le dépôt et la branche.
+
+### Accès direct
+
 La création de PR ne nécessite aucune configuration de fournisseur dans Multica. Les agents récupèrent les dépôts dans le runtime, puis poussent leurs branches et ouvrent les PR avec les identifiants Git propres à la machine du runtime. Pour permettre aux agents de travailler avec un fournisseur, assurez-vous que la machine du daemon peut s'y authentifier (par exemple avec une clé de déploiement SSH, ou un jeton dans le gestionnaire d'identifiants Git, credential helper, de la machine) et ajoutez l'URL du dépôt comme d'habitude. La récupération des dépôts fonctionne avec n'importe quelle URL Git : aucun câblage propre au fournisseur n'est nécessaire.

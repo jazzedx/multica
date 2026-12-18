@@ -104,6 +104,10 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 403, "active workspace task required")
 			return
 		}
+		if run.Squad != "" && !h.codeHostAPIInProject(r, run, conns, conn, in.APIRequest) {
+			writeError(w, 403, "squad Git access is limited to the assigned project's repositories")
+			return
+		}
 		if conn.AuthMode != "personal" && !h.codeHostAPIInProject(r, run, conns, conn, in.APIRequest) {
 			writeError(w, 403, "this code host uses a shared token; a task may only call paths under its project's repositories (GitLab projects/<url-encoded path>/…, Gitea repos/<owner>/<repo>/…)")
 			return

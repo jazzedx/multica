@@ -83,10 +83,11 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 	for _, repo := range project.Repos {
 		conn, path, ok := boundGitRepo(conns, repo.URL)
 		relayed := conn.RelayID.Valid
-		// A direct repository that cannot be proxied keeps its own URL and the
-		// daemon's direct credential; a relay-bound one is never reachable directly.
+		// Never let a denied squad or automated run fall back to the
+		// computer owner's credentials on a personal connection.
+		scopedPersonal := conn.AuthMode == "personal" && task.IssueID.Valid && (task.SquadID.Valid || task.UsageSquadID.Valid || !task.OriginatorUserID.Valid)
 		unproxied := func() {
-			if relayed {
+			if relayed || scopedPersonal {
 				replacements[repo.URL] = ""
 			} else {
 				retained = append(retained, repo)
@@ -102,6 +103,9 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 			byMode[conn.AuthMode] = run
 		}
 		if run.Task == "" || run.Workspace != resp.WorkspaceID || !relayClaimBoundToTask(task, run) {
+			if scopedPersonal && !checked && resp.Agent != nil {
+				resp.Agent.Instructions += "\n\nPersonal Git access is unavailable for this run. Ask a member to request the operation directly on the assigned issue. Do not use another account or local credentials."
+			}
 			unproxied()
 			continue
 		}
@@ -166,10 +170,18 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 }
 
 func (h *Handler) relayGitRun(ctx context.Context, taskID string, personal bool) (poissonRun, bool) {
-	if personal {
-		return h.relayPersonalPrincipalForBroker(ctx, taskID)
+	bound, ok := h.relayMCPTask(ctx, taskID)
+	if !ok || !personal {
+		return bound, ok
 	}
-	return h.relayMCPTask(ctx, taskID)
+	task, err := h.Queries.GetAgentTask(ctx, parseUUID(bound.Task))
+	if err != nil {
+		return poissonRun{}, false
+	}
+	if task.SquadID.Valid || task.UsageSquadID.Valid && task.OriginatorSource.String == "delegation" {
+		return h.squadGitPrincipal(ctx, task, bound)
+	}
+	return h.relayTaskPrincipalForClaim(ctx, task, bound)
 }
 
 func (h *Handler) currentGitProject(ctx context.Context, run poissonRun) (claimProjectContext, error) {

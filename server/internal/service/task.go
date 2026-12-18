@@ -524,9 +524,22 @@ func (s *TaskService) attributionFromComment(ctx context.Context, comment db.Com
 	// invalid, which ClassifyComment maps to unattributed.
 	if comment.AuthorType == "agent" && comment.SourceTaskID.Valid {
 		facts.SourceTaskID = comment.SourceTaskID
-		if parent, err := s.Queries.GetAgentTask(ctx, comment.SourceTaskID); err == nil {
+		if parent, err := s.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: comment.SourceTaskID, WorkspaceID: comment.WorkspaceID}); err == nil {
 			facts.ParentOriginator = parent.OriginatorUserID
 			facts.ParentAccountable = parent.AccountableUserID
+			// A scheduled monitor commenting on an existing squad issue is
+			// resuming someone else's work. Preserve credit through subsequent
+			// delegations without lending either person's authority to the run.
+			if parent.AutopilotRunID.Valid && !parent.IssueID.Valid && parent.OriginatorSource.String == string(attribution.SourceTriggerOwner) {
+				issue, err := s.Queries.GetIssueInWorkspace(ctx, db.GetIssueInWorkspaceParams{ID: comment.IssueID, WorkspaceID: comment.WorkspaceID})
+				if err != nil || parent.AgentID != comment.AuthorID || comment.DeletedAt.Valid || comment.ViaPluginID.Valid {
+					return attribution.Unattributed(attribution.EvidenceComment, comment.ID)
+				}
+				if issue.AssigneeType.String == "squad" && issue.CreatorType == "member" {
+					facts.ParentOriginator = pgtype.UUID{}
+					facts.ParentAccountable = issue.CreatorID
+				}
+			}
 		}
 	}
 	return attribution.ClassifyComment(facts, agentAuthoredSource)

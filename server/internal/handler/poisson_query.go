@@ -55,6 +55,7 @@ type poissonRun struct {
 	Agent     string `json:"agent"`
 	Chat      string `json:"chat"`
 	Issue     string `json:"issue,omitempty"`
+	Squad     string `json:"squad,omitempty"`
 	Runtime   string `json:"runtime"`
 	Dispatch  int64  `json:"dispatch"`
 	// A secondary origin is authorized by the stored registration of the pinned host.

@@ -8,6 +8,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
@@ -154,7 +155,7 @@ func TestWorkspaceRelayGitTaskScope(t *testing.T) {
 	if token == "" {
 		t.Fatal("missing task token for recreated GitLab connection")
 	}
-	t.Run("smart HTTP over station", func(t *testing.T) { testRelayGitHTTP(t, &h, ws, f.UserID, station, conn, id, token) })
+	t.Run("smart HTTP over station", func(t *testing.T) { testRelayGitHTTP(t, &h, ws, f.UserID, station, conn, id, token, "fixture") })
 	if _, err = testPool.Exec(ctx, "UPDATE agent_task_queue SET dispatched_at=dispatched_at+interval '1 second' WHERE id=$1", id); err != nil {
 		t.Fatal(err)
 	}
@@ -207,6 +208,38 @@ func TestWorkspaceRelayGitTaskScope(t *testing.T) {
 	personal := checkPersonal(true)
 	f.Exec(t, "UPDATE agent_task_queue SET initiator_user_id=NULL WHERE id=$1", id)
 	call("team/repo", personal, 403)
+	t.Run("squad push uses only the verified member", func(t *testing.T) {
+		t.Setenv("APP_ENV", "production")
+		t.Setenv("FRONTEND_ORIGIN", h.cfg.PublicURL)
+		t.Setenv("MULTICA_DEV_VERIFICATION_CODE", "")
+		t.Setenv("SMTP_HOST", "smtp.example.test")
+		t.Setenv("MULTICA_POISSON_ACCOUNT_KEY", strings.Repeat("ab", 32))
+		t.Setenv("MULTICA_POISSON_ACCOUNT_KEY_FILE", "")
+		h.PoissonAccounts = poissonaccount.FromEnv(testPool, h.cfg.PublicURL, h.cfg.PublicURL)
+		defer func() { h.PoissonAccounts = nil }()
+		requester := f.User(t, "Requester", uuid.NewString()+"@example.test")
+		f.Member(t, ws, requester, "member")
+		f.Cleanup(t, "DELETE FROM user_code_host_token WHERE user_id=$1", requester)
+		if err := h.PoissonAccounts.SetCodeHostToken(ctx, requester, "https://git.example.test", "gitlab", "requester", "requester-token"); err != nil {
+			t.Fatal(err)
+		}
+		squad := f.Squad(t, "delivery", agent)
+		f.Exec(t, "UPDATE agent SET permission_mode='public_to', visibility='workspace' WHERE id=$1", agent)
+		f.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": agent, "target_type": "workspace", "target_id": ws})
+		f.Exec(t, "UPDATE issue SET assignee_type='squad', assignee_id=$2 WHERE id=$1", issue, squad)
+		comment := f.Comment(t, issue, "deliver", testutil.Cols{"author_id": requester})
+		f.Exec(t, `UPDATE agent_task_queue SET squad_id=$2,is_leader_task=true,trigger_comment_id=$3,
+			trigger_evidence_kind='comment',trigger_evidence_ref_id=$3,originator_user_id=$4,initiator_user_id=$4,accountable_user_id=$4 WHERE id=$1`, id, squad, comment, requester)
+		task, err = h.Queries.GetAgentTask(ctx, parseUUID(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		bearer := checkPersonal(true)
+		testRelayGitHTTP(t, &h, ws, requester, station, conn, id, bearer, "requester-token")
+		f.Exec(t, "UPDATE comment SET deleted_at=now() WHERE id=$1", comment)
+		call("team/repo", bearer, 403)
+		checkPersonal(false)
+	})
 	f.Exec(t, "UPDATE vcs_connection SET auth_mode='fixed',access_token_encrypted=$2 WHERE id=$1", conn, secret)
 	if _, err = testPool.Exec(ctx, "UPDATE workspace SET repos='[]' WHERE id=$1", ws); err != nil {
 		t.Fatal(err)
@@ -221,7 +254,7 @@ func TestWorkspaceRelayGitTaskScope(t *testing.T) {
 	call("team/repo", token, 403)
 }
 
-func testRelayGitHTTP(t *testing.T, h *Handler, ws, user, station, conn, task, token string) {
+func testRelayGitHTTP(t *testing.T, h *Handler, ws, user, station, conn, task, token, expectedSecret string) {
 	t.Helper()
 	stationKey := newRelayToken(stationPrefix, parseUUID(station))
 	if _, err := testPool.Exec(t.Context(), "UPDATE workspace_relay SET credential_hash=$2,platform='linux' WHERE id=$1", station, auth.HashToken(stationKey)); err != nil {
@@ -275,7 +308,14 @@ func testRelayGitHTTP(t *testing.T, h *Handler, ws, user, station, conn, task, t
 		op, path, body, media string
 		status                int
 	}
-	for _, x := range []exchange{{"list_projects", member + "/projects?query=team&target=https%3A%2F%2Fother.example.test&operation=whoami", "", "application/json", 200}, {"discover_fetch", taskPath + "/info/refs?service=git-upload-pack", "", "application/x-git-upload-pack-advertisement", 200}, {"fetch", taskPath + "/git-upload-pack", "fetch-data", "application/x-git-upload-pack-result", 200}, {"discover_push", memberPath + "/info/refs?service=git-receive-pack", "", "application/x-git-receive-pack-advertisement", 200}, {"push", memberPath + "/git-receive-pack", "push-data", "application/x-git-receive-pack-result", 200}, {"fetch", taskPath + "/git-upload-pack", "fixture", "text/plain", 502}} {
+	exchanges := []exchange{{"list_projects", member + "/projects?query=team&target=https%3A%2F%2Fother.example.test&operation=whoami", "", "application/json", 200}, {"discover_fetch", taskPath + "/info/refs?service=git-upload-pack", "", "application/x-git-upload-pack-advertisement", 200}, {"fetch", taskPath + "/git-upload-pack", "fetch-data", "application/x-git-upload-pack-result", 200}, {"discover_push", memberPath + "/info/refs?service=git-receive-pack", "", "application/x-git-receive-pack-advertisement", 200}, {"push", memberPath + "/git-receive-pack", "push-data", "application/x-git-receive-pack-result", 200}, {"fetch", taskPath + "/git-upload-pack", "fixture", "text/plain", 502}}
+	if expectedSecret == "requester-token" {
+		exchanges = []exchange{
+			{"discover_push", taskPath + "/info/refs?service=git-receive-pack", "", "application/x-git-receive-pack-advertisement", 200},
+			{"push", taskPath + "/git-receive-pack", "push-data", "application/x-git-receive-pack-result", 200},
+		}
+	}
+	for _, x := range exchanges {
 		method := "GET"
 		if x.body != "" {
 			method = "POST"
@@ -304,7 +344,7 @@ func testRelayGitHTTP(t *testing.T, h *Handler, ws, user, station, conn, task, t
 		}
 		c := dial("/calls/" + inv.ID)
 		var request wire.Request
-		if err := c.ReadJSON(&request); err != nil || request.Auth.Secret != "fixture" || request.Target != "https://git.example.test" || request.Operation != x.op {
+		if err := c.ReadJSON(&request); err != nil || request.Auth.Secret != expectedSecret || request.Target != "https://git.example.test" || request.Operation != x.op {
 			t.Fatal("bad Git request metadata", err)
 		}
 		if x.op == "list_projects" {
