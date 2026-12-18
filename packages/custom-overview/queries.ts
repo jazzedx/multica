@@ -136,12 +136,6 @@ export function usageProjectListOptions(wsId: string) {
   });
 }
 
-export {
-  dashboardWorkloadOptions,
-  dashboardWorkloadRangeOptions,
-  type WorkloadScope,
-} from "@multica/views/boards/delivery-board/workload/queries";
-
 export function issueUsageOptions(issueId: string) {
   return queryOptions({
     queryKey: usageKeys.issueUsage(issueId),

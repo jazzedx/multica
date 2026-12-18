@@ -23,7 +23,6 @@
     "./common/plot-frame": "./common/plot-frame.tsx",
     "./common/overview-select": "./common/overview-select.tsx",
     "./common/format-token-count": "./common/format-token-count.ts",
-    "./boards/delivery-board/workload/queries": "./boards/delivery-board/workload/queries.ts",
     "./common/shortcut-keycaps": "./common/shortcut-keycaps.tsx",
     "./editor": "./editor/index.ts",
     "./editor/schema": "./editor/schema/index.ts",

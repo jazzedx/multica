@@ -64,28 +64,7 @@ func (v Version) String() string {
 	return FormatVersion(v.YearOffset, v.Month, v.Seq)
 }
 
-// Next returns the following sequence number in the same month.
-func (v Version) Next() Version {
-	v.Seq++
-	return v
-}
-
 // FormatVersion formats the raw components as vx.y.z.
 func FormatVersion(yearOffset, month, seq int) string {
 	return fmt.Sprintf("v%d.%d.%d", yearOffset, month, seq)
-}
-
-// VersionFor formats a calendar year, month and sequence number as vx.y.z.
-func VersionFor(year, month, seq int) string {
-	return FormatVersion(year-FirstVersionYear, month, seq)
-}
-
-// NextVersion returns the version that follows v in the same month.
-func NextVersion(v Version) Version {
-	return v.Next()
-}
-
-// CurrentVersion returns the version for seq builds in the month containing t.
-func CurrentVersion(year, month, seq int) Version {
-	return Version{YearOffset: year - FirstVersionYear, Month: month, Seq: seq}
 }
