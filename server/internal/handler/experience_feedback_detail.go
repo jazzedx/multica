@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -369,6 +370,10 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 	req.Content = strings.TrimSpace(req.Content)
 	if req.Content == "" {
 		writeError(w, http.StatusBadRequest, "content required")
+		return
+	}
+	if utf8.RuneCountInString(req.Content) > experienceFeedbackCommentMaxChars {
+		writeError(w, http.StatusBadRequest, "content too long")
 		return
 	}
 	created, err := h.Queries.CreateExperienceFeedbackComment(r.Context(), db.CreateExperienceFeedbackCommentParams{
@@ -819,8 +824,7 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	req.Title = strings.TrimSpace(req.Title)
 	req.Body = strings.TrimSpace(req.Body)
 	req.SceneKey = strings.TrimSpace(req.SceneKey)
-	if req.Title == "" || len([]rune(req.Title)) > 500 ||
-		req.SceneKey == "" || len(req.SceneKey) > 128 || len(req.Body) > 50000 {
+	if !validExperienceFeedbackFields(req.Title, req.Body, req.SceneKey) {
 		writeError(w, http.StatusBadRequest, "invalid feedback fields")
 		return
 	}

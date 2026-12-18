@@ -973,3 +973,41 @@ func TestExperienceFeedbackListMultiValueFilters(t *testing.T) {
 		}
 	}
 }
+
+// Field limits match the table's CHECK constraints in characters: an
+// over-long field is a 400, never a failed insert reported as a 500.
+func TestExperienceFeedbackFieldLimits(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	create := func(title, body, scene string) *testutil.Response {
+		return testutil.Call(t, testHandler.CreateExperienceFeedbackItem, withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback", map[string]any{
+				"type_key": "problem", "title": title, "body": body, "scene_key": scene,
+			}), testUserID),
+			"id", testWorkspaceID,
+		))
+	}
+	create(strings.Repeat("t", 501), "", "feedback.hub").Want(http.StatusBadRequest)
+	create("Too long scene", "", strings.Repeat("s", 129)).Want(http.StatusBadRequest)
+	create("Too long body", strings.Repeat("b", 50001), "feedback.hub").Want(http.StatusBadRequest)
+
+	// CJK text counts characters, not bytes.
+	var created ExperienceFeedbackListItem
+	create(strings.Repeat("标", 500), "", "feedback.hub").Want(http.StatusCreated).JSON(&created)
+	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, withURLParams(
+		asUser(newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, map[string]any{
+			"title": "CJK body", "body": strings.Repeat("体", 30000), "scene_key": "feedback.hub",
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)).Want(http.StatusOK)
+
+	comment := func(content string) *testutil.Response {
+		return testutil.Call(t, testHandler.CreateExperienceFeedbackComment, withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/comments", map[string]any{
+				"content": content,
+			}), testUserID),
+			"id", testWorkspaceID, "ref", created.DisplayID,
+		))
+	}
+	comment(strings.Repeat("c", 20001)).Want(http.StatusBadRequest)
+	comment(strings.Repeat("评", 20000)).Want(http.StatusCreated)
+}

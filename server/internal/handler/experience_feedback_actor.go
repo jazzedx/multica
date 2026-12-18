@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -83,6 +84,26 @@ func experienceFeedbackRequestHash(req CreateExperienceFeedbackRequest) string {
 		req.TypeKey, req.Title, req.Body, req.SceneKey,
 	}, "\x00")))
 	return hex.EncodeToString(sum[:])
+}
+
+// Length limits of the experience_feedback CHECK constraints (migration 878),
+// counted in characters like char_length.
+const (
+	experienceFeedbackTitleMaxChars   = 500
+	experienceFeedbackSceneMaxChars   = 128
+	experienceFeedbackBodyMaxChars    = 50000
+	experienceFeedbackCommentMaxChars = 20000
+)
+
+// validExperienceFeedbackFields checks trimmed create/update input against
+// the table's CHECK constraints, so an over-long field is a 400 instead of a
+// failed insert that a retrying client would repeat forever.
+func validExperienceFeedbackFields(title, body, scene string) bool {
+	titleLen := utf8.RuneCountInString(title)
+	sceneLen := utf8.RuneCountInString(scene)
+	return titleLen >= 1 && titleLen <= experienceFeedbackTitleMaxChars &&
+		sceneLen >= 1 && sceneLen <= experienceFeedbackSceneMaxChars &&
+		utf8.RuneCountInString(body) <= experienceFeedbackBodyMaxChars
 }
 
 func validExperienceFeedbackStatus(status string) bool {

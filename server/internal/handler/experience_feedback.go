@@ -872,7 +872,7 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	req.Title = strings.TrimSpace(req.Title)
 	req.Body = strings.TrimSpace(req.Body)
 	req.SceneKey = strings.TrimSpace(req.SceneKey)
-	if req.Title == "" || !validExperienceFeedbackTypeKey(req.TypeKey) || req.SceneKey == "" {
+	if !validExperienceFeedbackTypeKey(req.TypeKey) || !validExperienceFeedbackFields(req.Title, req.Body, req.SceneKey) {
 		writeError(w, http.StatusBadRequest, "invalid feedback fields")
 		return
 	}
