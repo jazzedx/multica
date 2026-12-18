@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collaborationOptions } from "@multica/core/collaboration";
 import {
@@ -43,6 +43,23 @@ import {
   type DeliveryFocus,
   type DeliveryFilters,
 } from "./delivery-model";
+
+/**
+ * The delivery section rides inside the workload board. Handing it over as a
+ * fresh element would re-render the whole workload board (roster, plot, trend
+ * panel) on every keystroke in the delivery search box, so the board receives
+ * one constant slot element instead and the section itself travels by context:
+ * only the slot re-renders when the section changes.
+ */
+const ProjectsSectionContext = createContext<ReactNode>(null);
+
+function ProjectsSectionSlot() {
+  return <>{useContext(ProjectsSectionContext)}</>;
+}
+
+const PROJECTS_SECTION_SLOT = <ProjectsSectionSlot />;
+
+const MemoWorkloadBoard = memo(WorkloadBoard);
 
 /**
  * The project delivery board: every project the caller can see, one row each,
@@ -180,6 +197,22 @@ export function DeliveryBoardView({
     };
   }, [index, openedIssue]);
 
+  // Risk tasks are grouped under their project so the board reads project by
+  // project; tasks without a project fall into the 无项目 group.
+  const { byProject: risksByProject, noProject: noProjectRisks } = useMemo(
+    () =>
+      groupRisksByProject(
+        risksQuery.data?.items ?? [],
+        new Set(rows.map((row) => row.project.id)),
+      ),
+    [risksQuery.data, rows],
+  );
+  // Exact counts from the server; the task list itself may be capped.
+  const riskCounts = useMemo(
+    () => riskCountsByProject(risksQuery.data?.project_counts),
+    [risksQuery.data],
+  );
+
   if (rowsQuery.isLoading) return <DeliveryBoardSkeleton />;
 
   if (rowsQuery.isError && !rowsQuery.data) {
@@ -209,15 +242,6 @@ export function DeliveryBoardView({
   const categoryValue =
     filters.category === null ? "all" : filters.category === "" ? "none" : filters.category;
 
-  // Risk tasks are grouped under their project so the board reads project by
-  // project; tasks without a project fall into the 无项目 group.
-  const riskItems = risksQuery.data?.items ?? [];
-  const { byProject: risksByProject, noProject: noProjectRisks } = groupRisksByProject(
-    riskItems,
-    new Set(rows.map((row) => row.project.id)),
-  );
-  // Exact counts from the server; the task list itself may be capped.
-  const riskCounts = riskCountsByProject(risksQuery.data?.project_counts);
   const noProjectRiskTotal = riskCounts?.get(NO_PROJECT_RISK_KEY)?.total ?? 0;
 
   const noProjectTotal = noProjectCount.data ?? 0;
@@ -354,12 +378,14 @@ export function DeliveryBoardView({
         </p>
       ) : null}
 
-      <WorkloadBoard
-        key={wsId}
-        wsId={wsId}
-        workspaceName={workspaceName}
-        projectsSection={projectsSection}
-      />
+      <ProjectsSectionContext.Provider value={projectsSection}>
+        <MemoWorkloadBoard
+          key={wsId}
+          wsId={wsId}
+          workspaceName={workspaceName}
+          projectsSection={PROJECTS_SECTION_SLOT}
+        />
+      </ProjectsSectionContext.Provider>
 
       <TaskDetailDrawer
         entry={detailEntry}

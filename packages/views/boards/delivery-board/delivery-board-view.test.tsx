@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +24,7 @@ vi.mock("../i18n", async () => {
 const mocks = vi.hoisted(() => ({
   risks: { fail: false, calls: 0 },
   tableProps: [] as Array<Record<string, unknown>>,
+  workloadRenders: 0,
 }));
 
 // Each call builds a fresh options object, exactly like the real
@@ -126,7 +127,10 @@ vi.mock("./delivery-table", () => ({
   },
 }));
 vi.mock("./workload/workload-board", () => ({
-  WorkloadBoard: ({ projectsSection }: { projectsSection?: React.ReactNode }) => <div>{projectsSection}</div>,
+  WorkloadBoard: ({ projectsSection }: { projectsSection?: React.ReactNode }) => {
+    mocks.workloadRenders += 1;
+    return <div>{projectsSection}</div>;
+  },
 }));
 vi.mock("../task-board/task-detail-drawer", () => ({ TaskDetailDrawer: () => null }));
 
@@ -137,6 +141,7 @@ afterEach(() => {
   mocks.risks.fail = false;
   mocks.risks.calls = 0;
   mocks.tableProps.length = 0;
+  mocks.workloadRenders = 0;
 });
 
 /**
@@ -223,5 +228,22 @@ describe("DeliveryBoardView header sync", () => {
     await waitFor(() =>
       expect(mocks.tableProps.at(-1)?.riskState).toMatchObject({ isLoading: false, isError: false }),
     );
+  });
+
+  it("re-renders only the delivery section, not the workload board, while searching", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeliveryBoardView />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(mocks.tableProps.length).toBeGreaterThan(0));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const workloadRenders = mocks.workloadRenders;
+    const search = screen.getByRole("textbox", { name: "Search project, deliverable or next task" });
+    fireEvent.change(search, { target: { value: "z" } });
+    fireEvent.change(search, { target: { value: "zz" } });
+    expect(screen.getByText(/No projects match/)).toBeInTheDocument();
+    expect(mocks.workloadRenders).toBe(workloadRenders);
   });
 });
