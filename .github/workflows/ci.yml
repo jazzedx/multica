@@ -1018,6 +1018,12 @@ jobs:
       - name: Test build output naming
         run: bash scripts/makefile-build.test.sh
 
+      - name: Test blue/green release switch
+        run: bash scripts/vertex-harness-switch.test.sh
+
+      - name: Test build reporting
+        run: bash scripts/build-report.test.sh
+
   frontend-quality:
     needs: changes
     if: ${{ needs.changes.outputs.quality_only == 'true' }}
