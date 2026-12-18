@@ -486,6 +486,53 @@ beforeEach(() => {
         if (mocks.gateError) throw mocks.gateError;
         const body = init?.body ? JSON.parse(init.body) : {};
         mocks.gateRequest = body;
+        if (body.gateId === "gate_5") {
+          const contractDoc = Object.values(mocks.docs).find((doc) =>
+            doc.title.startsWith("契约与决策 - "),
+          );
+          const archDoc = Object.values(mocks.docs).find((doc) =>
+            doc.title.startsWith("4A 架构基线"),
+          );
+          mocks.timelineComments = [
+            ...mocks.timelineComments,
+            {
+              type: "comment",
+              content: "/note\n<!-- pipeline:gate gate=gate_5 -->",
+              created_at: "2026-12-18T02:00:00Z",
+            },
+          ];
+          return {
+            issueId: body.issueId,
+            gateId: "gate_5",
+            gateTitle: "G5 契约确认",
+            approvedGates: ["gate_2", "gate_3", "gate_4", "gate_5"],
+            recordedDocuments: [
+              { kind: "PRD", docId: "doc-prd", title: "PRD - REQ-0241 跨端消息已读同步", revision: 2 },
+              { kind: "UED", docId: "doc-ued", title: "UED - REQ-0241 跨端消息已读同步", revision: 2 },
+              ...(contractDoc
+                ? [
+                    {
+                      kind: "契约",
+                      docId: contractDoc.id,
+                      title: contractDoc.title,
+                      revision: contractDoc.revision,
+                    },
+                  ]
+                : []),
+              ...(archDoc
+                ? [
+                    {
+                      kind: "4A 架构",
+                      docId: archDoc.id,
+                      title: archDoc.title,
+                      revision: archDoc.revision,
+                    },
+                  ]
+                : []),
+            ],
+            comment: "/note\n<!-- pipeline:gate gate=gate_5 -->",
+          };
+        }
         return {
           issueId: body.issueId,
           gateId: body.gateId,
@@ -1630,6 +1677,277 @@ describe("G4 UED generation and confirmation card", () => {
     await waitFor(() => expect(card.querySelector("[data-ued-stale]")).toBeNull());
     await waitFor(() =>
       expect(within(card).getByText("G4 预检通过，可提交人工确认。")).toBeTruthy(),
+    );
+  });
+});
+
+const G5_DECISION_COMMENT = [
+  "/note",
+  "<!-- analysis:decision requirement=REQ-0241 -->",
+  "",
+  "G2 范围与 OQ 处理记录：",
+  "",
+  "- 范围：列表导出",
+  "- 排除项：导入",
+  "- BIZ-001：延后｜责任人：张三｜说明：下期处理",
+  "- OQ-001：转需求｜责任人：李四",
+].join("\n");
+
+const G5_GATE_COMMENTS = [
+  { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_2 -->", created_at: "2026-12-16T00:00:00Z" },
+  { type: "comment", content: "/note\n<!-- pipeline:artifact stage=station_3 kind=prd -->\n\nPRD：[PRD - REQ-0241 跨端消息已读同步](mention://doc/doc-prd)", created_at: "2026-12-16T01:00:00Z" },
+  { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_3 -->", created_at: "2026-12-17T00:00:00Z" },
+  { type: "comment", content: "/note\n<!-- pipeline:artifact stage=station_4 kind=ued -->\n\nUED：[UED - REQ-0241 跨端消息已读同步](mention://doc/doc-ued)", created_at: "2026-12-17T01:00:00Z" },
+  { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_4 -->", created_at: "2026-12-17T06:00:00Z" },
+  { type: "comment", content: G5_DECISION_COMMENT, created_at: "2026-12-17T07:00:00Z" },
+];
+
+describe("G5 architecture impact, contract generation and handoff manifest", () => {
+  it("auto-generates contract and 4A architecture drafts after G4, approves G5 and writes the handoff manifest", async () => {
+    mocks.catalogRaw = g3CatalogRaw(g4StageDocs(true));
+    mocks.docs = { ...baseDocs(), "doc-prd": g4PrdDoc(2), "doc-ued": g4UedDoc(2) };
+    mocks.timelineComments = [...G5_GATE_COMMENTS];
+    mocks.issueDescription = G4_DESCRIPTION;
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    await waitFor(() =>
+      expect(
+        mocks.createDoc.mock.calls.some(
+          (call) => (call[0] as { message?: string }).message === "AI 生成契约与决策草稿",
+        ),
+      ).toBe(true),
+    );
+    const contractCall = mocks.createDoc.mock.calls.find(
+      (call) => (call[0] as { message?: string }).message === "AI 生成契约与决策草稿",
+    );
+    const contractInput = contractCall?.[0] as {
+      title: string;
+      content: string;
+      folderId: string;
+      message: string;
+    };
+    expect(contractInput.title).toBe("契约与决策 - REQ-0241 跨端消息已读同步");
+    expect(contractInput.folderId).toBe("folder-stages");
+    expect(contractInput.content).toContain("- 文档类型：契约与决策");
+    expect(contractInput.content).toContain("- 来源 REQ：REQ-001");
+    expect(contractInput.content).toContain("- 上游 revision：PRD doc-prd@2；UED doc-ued@2");
+    expect(contractInput.content).toContain("## REQ-001 列表导出");
+    expect(contractInput.content).toContain("- 覆盖 UED 字段：导出范围");
+    expect(contractInput.content).toContain("- 数据模型：");
+    expect(contractInput.content).toContain("关键决策与替代方案（ADR）");
+    expect(contractInput.content).toContain("- 待确认项：无");
+
+    await waitFor(() =>
+      expect(
+        mocks.createDoc.mock.calls.some(
+          (call) => (call[0] as { message?: string }).message === "AI 生成 4A 架构草稿",
+        ),
+      ).toBe(true),
+    );
+    const archCall = mocks.createDoc.mock.calls.find(
+      (call) => (call[0] as { message?: string }).message === "AI 生成 4A 架构草稿",
+    );
+    const archInput = archCall?.[0] as { title: string; content: string; folderId: string };
+    expect(archInput.title).toBe("4A 架构基线 - 项目一");
+    expect(archInput.content).toContain("- 文档类型：4A 架构");
+    expect(archInput.content).toContain("- 上游 revision：PRD doc-prd@2；UED doc-ued@2；需求 REQ-0241");
+    expect(archInput.content).toContain("## 业务架构");
+    expect(archInput.content).toContain("## 应用架构");
+    expect(archInput.content).toContain("## 数据架构");
+    expect(archInput.content).toContain("## 技术架构");
+    expect(archInput.content).toContain("<!-- 4a:req REQ-0241 dimension=business -->");
+
+    await waitFor(() =>
+      expect(
+        mocks.createComment.mock.calls.some((call) =>
+          String((call[0] as { content?: string }).content ?? "").includes(
+            "<!-- pipeline:artifact stage=station_5 kind=contract -->",
+          ),
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(
+        mocks.createComment.mock.calls.some((call) =>
+          String((call[0] as { content?: string }).content ?? "").includes(
+            "<!-- pipeline:artifact stage=station_5 kind=architecture -->",
+          ),
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(
+        mocks.createComment.mock.calls.some((call) =>
+          String((call[0] as { content?: string }).content ?? "").includes(
+            "<!-- analysis:impact requirement=REQ-0241 changed=yes prd=doc-prd@2 ued=doc-ued@2 -->",
+          ),
+        ),
+      ).toBe(true),
+    );
+
+    const card = await screen.findByRole("region", { name: "G5 契约确认卡" });
+    await waitFor(() =>
+      expect(within(card).getByText("G5 预检通过，可提交人工确认。")).toBeTruthy(),
+    );
+    expect(card.querySelector('[data-g5-doc="prd"]')?.textContent).toContain("revision 2");
+    expect(card.querySelector('[data-g5-doc="ued"]')?.textContent).toContain("revision 2");
+    expect(card.querySelector('[data-g5-doc="contract"]')?.textContent).toContain(
+      "契约与决策 - REQ-0241 跨端消息已读同步",
+    );
+    expect(card.querySelector('[data-g5-doc="architecture"]')?.textContent).toContain(
+      "4A 架构基线 - 项目一",
+    );
+    expect(card.querySelector('[data-g5-metric="req"]')?.textContent).toContain("1/1");
+    expect(card.querySelector('[data-g5-metric="data"]')?.textContent).toContain("1/1");
+    expect(card.querySelector('[data-g5-impact]')?.textContent).toContain("涉及架构变更");
+    expect(card.querySelector("[data-g5-impact-conclusion]")?.textContent).toContain("4A 架构");
+    expect(card.querySelector("[data-g5-impact-dimensions]")?.textContent).toContain("数据架构");
+    expect((card.querySelector("[data-g5-arch-toggle]") as HTMLInputElement).checked).toBe(true);
+    expect(card.querySelector("[data-g5-pending]")?.textContent ?? "").toContain("BIZ-001");
+
+    fireEvent.click(within(card).getByRole("button", { name: "通过 G5" }));
+    await waitFor(() =>
+      expect(mocks.gateRequest).toEqual({
+        issueId: "issue-REQ-0241",
+        gateId: "gate_5",
+        architectureChanged: true,
+      }),
+    );
+    await waitFor(() =>
+      expect(mocks.updateIssue).toHaveBeenCalledWith({
+        id: "issue-REQ-0241",
+        status: "gate_5",
+        suppress_run: true,
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        mocks.createComment.mock.calls.some((call) =>
+          String((call[0] as { content?: string }).content ?? "").includes(
+            "<!-- analysis:handoff requirement=REQ-0241",
+          ),
+        ),
+      ).toBe(true),
+    );
+    const handoffCall = mocks.createComment.mock.calls.find((call) =>
+      String((call[0] as { content?: string }).content ?? "").includes(
+        "<!-- analysis:handoff requirement=REQ-0241",
+      ),
+    );
+    const handoffContent = String((handoffCall?.[0] as { content?: string }).content ?? "");
+    expect(handoffContent).toContain("prd=doc-prd@2");
+    expect(handoffContent).toContain("ued=doc-ued@2");
+    expect(handoffContent).toMatch(/contract=doc-created-\d+@1/);
+    expect(handoffContent).toMatch(/arch=doc-created-\d+@1/);
+    expect(handoffContent).toContain("REQ → AC 矩阵");
+    expect(handoffContent).toContain("REQ-001「列表导出」：导出列表仅包含已审批订单");
+    expect(handoffContent).toContain("UED 状态覆盖");
+    expect(handoffContent).toContain("正常=已覆盖");
+    expect(handoffContent).toContain("契约 / 数据模型 / ADR 覆盖");
+    expect(handoffContent).toContain("4A 架构：");
+    expect(handoffContent).toContain("排除项：导入");
+    expect(await screen.findByText("已生成 G5 交接清单并写入需求 Issue。")).toBeTruthy();
+  });
+
+  it("shows a pending 4A update for an existing baseline and preserves human content when applied", async () => {
+    const archDoc: DocRecord = {
+      id: "doc-arch",
+      title: "4A 架构基线 - 项目一",
+      revision: 1,
+      content: [
+        "- 项目：项目一",
+        "- 文档类型：4A 架构",
+        "- 上游 revision：无",
+        "",
+        "## 业务架构",
+        "人工维护的业务架构约定。",
+        "",
+        "## 数据架构",
+        "人工维护的数据架构约定。",
+        "",
+      ].join("\n"),
+    };
+    mocks.catalogRaw = g3CatalogRaw([
+      ...g4StageDocs(true),
+      {
+        doc_id: "doc-arch",
+        doc_title: "4A 架构基线 - 项目一",
+        revision: 1,
+        category: "4A 架构",
+        project: "项目一",
+        related_requirements: ["REQ-0241"],
+        version_note: "v1",
+        source_knowledge_ids: [],
+      },
+    ]);
+    mocks.docs = {
+      ...baseDocs(),
+      "doc-prd": g4PrdDoc(2),
+      "doc-ued": g4UedDoc(2),
+      "doc-arch": archDoc,
+    };
+    mocks.timelineComments = [...G5_GATE_COMMENTS];
+    mocks.issueDescription = G4_DESCRIPTION;
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    await waitFor(() =>
+      expect(
+        mocks.createDoc.mock.calls.some(
+          (call) => (call[0] as { message?: string }).message === "AI 生成契约与决策草稿",
+        ),
+      ).toBe(true),
+    );
+    expect(
+      mocks.createDoc.mock.calls.some(
+        (call) => (call[0] as { message?: string }).message === "AI 生成 4A 架构草稿",
+      ),
+    ).toBe(false);
+
+    const card = await screen.findByRole("region", { name: "G5 契约确认卡" });
+    await waitFor(() =>
+      expect(card.querySelector("[data-g5-arch-update]")?.textContent).toContain("更新章节："),
+    );
+    expect(card.querySelector("[data-g5-arch-update]")?.textContent).toContain("应用 4A 架构更新");
+    expect(
+      (within(card).getByRole("button", { name: "通过 G5" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(card.querySelector("[data-g5-problems]")?.textContent).toContain(
+      "G5 预检：4A 架构尚未登记产物",
+    );
+
+    fireEvent.click(within(card).getByRole("button", { name: "应用 4A 架构更新" }));
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    const archUpdate = mocks.updateDoc.mock.calls.find(
+      (call) => (call[0] as { id?: string }).id === "doc-arch",
+    )?.[0] as { id: string; baseRevision: number; content: string; message: string };
+    expect(archUpdate.baseRevision).toBe(1);
+    expect(archUpdate.message).toBe("更新 4A 架构章节（AI 草稿）");
+    expect(archUpdate.content).toContain("人工维护的业务架构约定。");
+    expect(archUpdate.content).toContain("人工维护的数据架构约定。");
+    expect(archUpdate.content).toContain("<!-- 4a:req REQ-0241 dimension=business -->");
+    expect(archUpdate.content).toContain(
+      "- 上游 revision：PRD doc-prd@2；UED doc-ued@2；需求 REQ-0241",
+    );
+
+    await waitFor(() =>
+      expect(
+        mocks.createComment.mock.calls.some((call) =>
+          String((call[0] as { content?: string }).content ?? "").includes(
+            "<!-- pipeline:artifact stage=station_5 kind=architecture -->",
+          ),
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(card.querySelector('[data-g5-doc="architecture"]')?.textContent).toContain(
+        "revision 2",
+      ),
+    );
+    await waitFor(() =>
+      expect(within(card).getByText("G5 预检通过，可提交人工确认。")).toBeTruthy(),
     );
   });
 });

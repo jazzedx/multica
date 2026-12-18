@@ -41,6 +41,23 @@ import {
   repairPrdContent,
   revisePrdFromFeedback,
 } from "./prd-model";
+import { G5ConfirmationCard, type G5PendingRevision } from "./g5-confirmation";
+import {
+  analyzeArchitectureImpact,
+  architectureImpactComment,
+  architectureUpstreamText,
+  buildArchitectureUpdate,
+  buildHandoffManifest,
+  diffArchitectureDocuments,
+  diffContractDocuments,
+  g5Precheck,
+  generateArchitectureBaselineDraft,
+  generateContractDraftForRequirement,
+  parseArchitectureImpact,
+  reviseContractFromFeedback,
+  type ArchitectureBaseline,
+  type G5DocRef,
+} from "./g5-model";
 import { G4ConfirmationCard, type UedPendingRevision } from "./ued-confirmation";
 import {
   diffUedDocuments,
@@ -951,17 +968,171 @@ export function RequirementAnalysis({
         : null,
     [previousUedVersion.data?.content, uedContent],
   );
+
+  const registeredContract = artifactReport.current.contract;
+  const stageContract = useMemo(
+    () => stageDocForRequirement(catalog.stageDocs, requirement.id, "契约与决策"),
+    [catalog.stageDocs, requirement.id],
+  );
+  const [autoContractDoc, setAutoContractDoc] = useState<{
+    docId: string;
+    title: string;
+    revision: number | null;
+  } | null>(null);
+  const contractDocId =
+    registeredContract?.docId ?? stageContract?.docId ?? autoContractDoc?.docId ?? "";
+  const contractDetail = useQuery({
+    ...docDetailOptions(wsId, contractDocId),
+    enabled: Boolean(wsId && contractDocId),
+  });
+  const contractRevision =
+    contractDetail.data?.revision ?? stageContract?.revision ?? autoContractDoc?.revision ?? null;
+  const previousContractVersion = useQuery({
+    ...docVersionOptions(wsId, contractDocId, Math.max(0, (contractRevision ?? 0) - 1)),
+    enabled: Boolean(wsId && contractDocId) && (contractRevision ?? 0) > 1,
+  });
+  const contractContent = contractDetail.data?.content ?? "";
+  const previousContractDiff = useMemo(
+    () =>
+      previousContractVersion.data?.content
+        ? diffContractDocuments(previousContractVersion.data.content, contractContent)
+        : null,
+    [previousContractVersion.data?.content, contractContent],
+  );
+
+  const registeredArch = artifactReport.current.architecture;
+  const projectArchDoc = useMemo(() => {
+    if (registeredArch?.docId) {
+      const registered = catalog.stageDocs.find((doc) => doc.docId === registeredArch.docId);
+      if (registered) return registered;
+    }
+    const docs = stageDocsForCategory(catalog.stageDocs, "4A 架构").filter(
+      (doc) => Boolean(doc.docId),
+    );
+    if (docs.length === 0) return null;
+    return [...docs].sort((left, right) => (right.revision ?? 0) - (left.revision ?? 0))[0]!;
+  }, [catalog.stageDocs, registeredArch?.docId]);
+  const [autoArchDoc, setAutoArchDoc] = useState<{
+    docId: string;
+    title: string;
+    revision: number | null;
+  } | null>(null);
+  const archDocId = registeredArch?.docId ?? projectArchDoc?.docId ?? autoArchDoc?.docId ?? "";
+  const archDetail = useQuery({
+    ...docDetailOptions(wsId, archDocId),
+    enabled: Boolean(wsId && archDocId),
+  });
+  const archRevision =
+    archDetail.data?.revision ?? autoArchDoc?.revision ?? projectArchDoc?.revision ?? null;
+  const archTitle =
+    archDetail.data?.title ??
+    autoArchDoc?.title ??
+    registeredArch?.title ??
+    projectArchDoc?.docTitle ??
+    "";
+  const archContent = archDetail.data?.content ?? "";
+  const architectureBaseline = useMemo<ArchitectureBaseline | null>(() => {
+    if (!archDocId) return null;
+    if (!archDetail.data) return null;
+    return {
+      docId: archDocId,
+      title: archTitle,
+      revision: archRevision,
+      content: archContent,
+    };
+  }, [archContent, archDocId, archRevision, archDetail.data, archTitle]);
+
+  const g5DocsReady = Boolean(
+    prdDocId &&
+      prdDetail.data !== undefined &&
+      uedDocId &&
+      uedDetail.data !== undefined,
+  );
+  const prdDocRef = useMemo<G5DocRef | null>(
+    () =>
+      prdDocId
+        ? {
+            docId: prdDocId,
+            title: prdDetail.data?.title ?? stagePrd?.docTitle ?? autoPrdDoc?.title ?? "PRD",
+            revision: prdRevision,
+            content: prdContent,
+          }
+        : null,
+    [autoPrdDoc?.title, prdContent, prdDetail.data?.title, prdDocId, prdRevision, stagePrd?.docTitle],
+  );
+  const uedDocRef = useMemo<G5DocRef | null>(
+    () =>
+      uedDocId
+        ? {
+            docId: uedDocId,
+            title: uedDetail.data?.title ?? stageUed?.docTitle ?? autoUedDoc?.title ?? "UED",
+            revision: uedRevision,
+            content: uedContent,
+          }
+        : null,
+    [autoUedDoc?.title, stageUed?.docTitle, uedContent, uedDetail.data?.title, uedDocId, uedRevision],
+  );
+  const contractDocRef = useMemo<G5DocRef | null>(
+    () =>
+      contractDocId
+        ? {
+            docId: contractDocId,
+            title:
+              contractDetail.data?.title ??
+              stageContract?.docTitle ??
+              autoContractDoc?.title ??
+              "契约与决策",
+            revision: contractRevision,
+            content: contractContent,
+          }
+        : null,
+    [
+      autoContractDoc?.title,
+      contractContent,
+      contractDetail.data?.title,
+      contractDocId,
+      contractRevision,
+      stageContract?.docTitle,
+    ],
+  );
+  const architectureDocRef = useMemo<G5DocRef | null>(
+    () =>
+      archDocId
+        ? {
+            docId: archDocId,
+            title: archTitle || "4A 架构",
+            revision: archRevision,
+            content: archContent,
+          }
+        : null,
+    [archContent, archDocId, archRevision, archTitle],
+  );
+  const architectureAnalysis = useMemo(
+    () =>
+      g5DocsReady
+        ? analyzeArchitectureImpact({
+            requirementId: requirement.id,
+            requirementTitle: requirement.title,
+            prdContent,
+            uedContent,
+            baseline: architectureBaseline,
+          })
+        : null,
+    [architectureBaseline, g5DocsReady, prdContent, requirement.id, requirement.title, uedContent],
+  );
   const [assistantSuggestions, setAssistantSuggestions] =
     useState<AnalysisAssistantSuggestion | null>(null);
   const [chatBusy, setChatBusy] = useState(false);
   const [chatUnavailable, setChatUnavailable] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
   const [gateNote, setGateNote] = useState("");
-  const [architectureChanged, setArchitectureChanged] = useState(false);
+  const [architectureOverride, setArchitectureOverride] = useState<boolean | null>(null);
   const [gateBusy, setGateBusy] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
   const [gateProblems, setGateProblems] = useState<string[]>([]);
   const [gateNotice, setGateNotice] = useState<string | null>(null);
+  const [handoffNotice, setHandoffNotice] = useState<string | null>(null);
+  const [handoffError, setHandoffError] = useState<string | null>(null);
   const [autoGenBusy, setAutoGenBusy] = useState(false);
   const [autoGenError, setAutoGenError] = useState<string | null>(null);
   const [prdBusy, setPrdBusy] = useState(false);
@@ -978,6 +1149,89 @@ export function RequirementAnalysis({
   const [pendingUedRevision, setPendingUedRevision] = useState<UedPendingRevision | null>(null);
   const [uedRegenerating, setUedRegenerating] = useState(false);
   const autoUedGenRef = useRef<string | null>(null);
+  const [autoContractBusy, setAutoContractBusy] = useState(false);
+  const [autoContractError, setAutoContractError] = useState<string | null>(null);
+  const [contractBusy, setContractBusy] = useState(false);
+  const [contractNotice, setContractNotice] = useState<string | null>(null);
+  const [contractError, setContractError] = useState<string | null>(null);
+  const [pendingContractRevision, setPendingContractRevision] =
+    useState<G5PendingRevision | null>(null);
+  const [contractRegenerating, setContractRegenerating] = useState(false);
+  const autoContractGenRef = useRef<string | null>(null);
+  const [autoArchBusy, setAutoArchBusy] = useState(false);
+  const [autoArchError, setAutoArchError] = useState<string | null>(null);
+  const [archBusy, setArchBusy] = useState(false);
+  const [archNotice, setArchNotice] = useState<string | null>(null);
+  const [archError, setArchError] = useState<string | null>(null);
+  const [archConflictRevision, setArchConflictRevision] = useState<number | null>(null);
+  const autoArchGenRef = useRef<string | null>(null);
+  const impactMarkerRef = useRef<string | null>(null);
+
+  const architectureChanged = architectureOverride ?? architectureAnalysis?.changed ?? false;
+  const g5Registered = useMemo(
+    () => ({
+      prd: Boolean(registeredPrd?.docId),
+      ued: Boolean(registeredUed?.docId),
+      contract: Boolean(registeredContract?.docId),
+      architecture: Boolean(registeredArch?.docId),
+    }),
+    [registeredArch?.docId, registeredContract?.docId, registeredPrd?.docId, registeredUed?.docId],
+  );
+  const g5PrecheckResult = useMemo(
+    () =>
+      g5Precheck({
+        prd: prdDocRef,
+        ued: uedDocRef,
+        contract: contractDocRef,
+        architecture: architectureDocRef,
+        registered: g5Registered,
+        architectureChanged,
+        pkg: analysisPackage,
+      }),
+    [
+      analysisPackage,
+      architectureChanged,
+      architectureDocRef,
+      contractDocRef,
+      g5Registered,
+      prdDocRef,
+      uedDocRef,
+    ],
+  );
+  const architectureUpstream = useMemo(
+    () =>
+      prdDocId && uedDocId && prdRevision !== null && uedRevision !== null
+        ? architectureUpstreamText({
+            requirementId: requirement.id,
+            prd: { docId: prdDocId, revision: prdRevision },
+            ued: { docId: uedDocId, revision: uedRevision },
+          })
+        : "",
+    [prdDocId, prdRevision, requirement.id, uedDocId, uedRevision],
+  );
+  const architectureUpdate = useMemo(() => {
+    if (!g5DocsReady || !architectureAnalysis || !architectureAnalysis.changed) return null;
+    if (!architectureBaseline || !architectureUpstream) return null;
+    const updated = buildArchitectureUpdate({
+      existingContent: architectureBaseline.content,
+      analysis: architectureAnalysis,
+      upstreamRevision: architectureUpstream,
+    });
+    if (!updated.changed) return null;
+    return {
+      content: updated.content,
+      diff: diffArchitectureDocuments(architectureBaseline.content, updated.content),
+    };
+  }, [architectureAnalysis, architectureBaseline, architectureUpstream, g5DocsReady]);
+  const architecturePending =
+    architectureChanged && architectureUpdate && archRevision !== null
+      ? {
+          baseRevision: archRevision,
+          content: architectureUpdate.content,
+          diff: architectureUpdate.diff,
+          conflict: archConflictRevision === archRevision,
+        }
+      : null;
 
   useEffect(() => {
     setAssistantSuggestions(null);
@@ -985,10 +1239,12 @@ export function RequirementAnalysis({
     setChatUnavailable(null);
     setChatError(null);
     setGateNote("");
-    setArchitectureChanged(false);
+    setArchitectureOverride(null);
     setGateError(null);
     setGateProblems([]);
     setGateNotice(null);
+    setHandoffNotice(null);
+    setHandoffError(null);
     setAutoPrdDoc(null);
     setAutoGenBusy(false);
     setAutoGenError(null);
@@ -1007,6 +1263,24 @@ export function RequirementAnalysis({
     setPendingUedRevision(null);
     setUedRegenerating(false);
     autoUedGenRef.current = null;
+    setAutoContractDoc(null);
+    setAutoContractBusy(false);
+    setAutoContractError(null);
+    setContractBusy(false);
+    setContractNotice(null);
+    setContractError(null);
+    setPendingContractRevision(null);
+    setContractRegenerating(false);
+    autoContractGenRef.current = null;
+    setAutoArchDoc(null);
+    setAutoArchBusy(false);
+    setAutoArchError(null);
+    setArchBusy(false);
+    setArchNotice(null);
+    setArchError(null);
+    setArchConflictRevision(null);
+    autoArchGenRef.current = null;
+    impactMarkerRef.current = null;
   }, [requirement.id]);
 
   useEffect(() => {
@@ -1150,6 +1424,229 @@ export function RequirementAnalysis({
     uedDocId,
   ]);
 
+  useEffect(() => {
+    if (nextGate !== "gate_5") return;
+    if (contractDocId) return;
+    if (timeline.data === undefined) return;
+    if (!prdDocId || prdDetail.data === undefined || prdRevision === null) return;
+    if (!uedDocId || uedDetail.data === undefined || uedRevision === null) return;
+    if (autoContractGenRef.current === requirement.id) return;
+    const folderId = catalog.tree.folders.stages.id;
+    if (!folderId) {
+      setAutoContractError(DOCS_COPY.artifactNoStagesFolder);
+      return;
+    }
+    autoContractGenRef.current = requirement.id;
+    setAutoContractBusy(true);
+    setAutoContractError(null);
+    const bundle = generateContractDraftForRequirement({
+      requirementId: requirement.id,
+      requirementTitle: requirement.title,
+      projectName: catalog.projectName || project.title,
+      catalog,
+      prd: {
+        docId: prdDocId,
+        title: prdDetail.data.title ?? stagePrd?.docTitle ?? autoPrdDoc?.title ?? "PRD",
+        revision: prdRevision,
+        content: prdContent,
+      },
+      ued: {
+        docId: uedDocId,
+        title: uedDetail.data.title ?? stageUed?.docTitle ?? autoUedDoc?.title ?? "UED",
+        revision: uedRevision,
+        content: uedContent,
+      },
+    });
+    void (async () => {
+      try {
+        const created = await createDoc.mutateAsync({
+          title: bundle.title,
+          content: bundle.content,
+          folderId,
+          message: "AI 生成契约与决策草稿",
+        });
+        setAutoContractDoc({
+          docId: created.id,
+          title: created.title || bundle.title,
+          revision: created.revision ?? 1,
+        });
+        await createComment.mutateAsync({
+          content: artifactRegistrationComment("contract", {
+            id: created.id,
+            title: created.title || bundle.title,
+          }),
+        });
+        await refetchTimeline();
+        onRefreshCatalog();
+        onChanged();
+        setContractNotice(DOCS_COPY.g5GeneratedNotice);
+      } catch (error) {
+        setAutoContractError(`${DOCS_COPY.g5GenerateFailed}${errorText(error)}`);
+      } finally {
+        setAutoContractBusy(false);
+      }
+    })();
+  }, [
+    autoPrdDoc?.title,
+    autoUedDoc?.title,
+    catalog,
+    contractDocId,
+    createComment,
+    createDoc,
+    nextGate,
+    onChanged,
+    onRefreshCatalog,
+    prdContent,
+    prdDetail.data,
+    prdDocId,
+    prdRevision,
+    project.title,
+    refetchTimeline,
+    requirement.id,
+    requirement.title,
+    stagePrd?.docTitle,
+    stageUed?.docTitle,
+    timeline.data,
+    uedContent,
+    uedDetail.data,
+    uedDocId,
+    uedRevision,
+  ]);
+
+  useEffect(() => {
+    if (nextGate !== "gate_5") return;
+    if (timeline.data === undefined) return;
+    if (!g5DocsReady || !architectureAnalysis) return;
+    if (!prdDocId || prdRevision === null) return;
+    if (!uedDocId || uedRevision === null) return;
+    const markerKey = `${requirement.id}:${prdDocId}@${prdRevision}:${uedDocId}@${uedRevision}`;
+    const existing = parseArchitectureImpact(comments, requirement.id);
+    if (
+      existing &&
+      existing.prdDocId === prdDocId &&
+      existing.prdRevision === prdRevision &&
+      existing.uedDocId === uedDocId &&
+      existing.uedRevision === uedRevision
+    ) {
+      return;
+    }
+    if (impactMarkerRef.current === markerKey) return;
+    impactMarkerRef.current = markerKey;
+    void (async () => {
+      try {
+        await createComment.mutateAsync({
+          content: architectureImpactComment({
+            analysis: architectureAnalysis,
+            prd: { docId: prdDocId, revision: prdRevision },
+            ued: { docId: uedDocId, revision: uedRevision },
+          }),
+        });
+        await refetchTimeline();
+        onChanged();
+      } catch {
+        // The analysis remains visible on the card even if persistence fails.
+      }
+    })();
+  }, [
+    architectureAnalysis,
+    comments,
+    createComment,
+    g5DocsReady,
+    nextGate,
+    onChanged,
+    prdDocId,
+    prdRevision,
+    refetchTimeline,
+    requirement.id,
+    timeline.data,
+    uedDocId,
+    uedRevision,
+  ]);
+
+  useEffect(() => {
+    if (nextGate !== "gate_5") return;
+    if (timeline.data === undefined) return;
+    if (!g5DocsReady || !architectureAnalysis || !architectureAnalysis.changed) return;
+    if (prdRevision === null || uedRevision === null) return;
+    if (archDocId) return;
+    if (autoArchGenRef.current === requirement.id) return;
+    const folderId = catalog.tree.folders.stages.id;
+    if (!folderId) {
+      setAutoArchError(DOCS_COPY.artifactNoStagesFolder);
+      return;
+    }
+    autoArchGenRef.current = requirement.id;
+    setAutoArchBusy(true);
+    setAutoArchError(null);
+    const bundle = generateArchitectureBaselineDraft({
+      requirementId: requirement.id,
+      requirementTitle: requirement.title,
+      projectName: catalog.projectName || project.title,
+      catalog,
+      prd: {
+        docId: prdDocId,
+        revision: prdRevision,
+        content: prdContent,
+      },
+      ued: {
+        docId: uedDocId,
+        revision: uedRevision,
+        content: uedContent,
+      },
+      analysis: architectureAnalysis,
+    });
+    void (async () => {
+      try {
+        const created = await createDoc.mutateAsync({
+          title: bundle.title,
+          content: bundle.content,
+          folderId,
+          message: "AI 生成 4A 架构草稿",
+        });
+        setAutoArchDoc({
+          docId: created.id,
+          title: created.title || bundle.title,
+          revision: created.revision ?? 1,
+        });
+        await createComment.mutateAsync({
+          content: artifactRegistrationComment("architecture", {
+            id: created.id,
+            title: created.title || bundle.title,
+          }),
+        });
+        await refetchTimeline();
+        onRefreshCatalog();
+        onChanged();
+        setArchNotice(DOCS_COPY.g5ArchGeneratedNotice);
+      } catch (error) {
+        setAutoArchError(`${DOCS_COPY.g5ArchGenerateFailed}${errorText(error)}`);
+      } finally {
+        setAutoArchBusy(false);
+      }
+    })();
+  }, [
+    archDocId,
+    architectureAnalysis,
+    catalog,
+    createComment,
+    createDoc,
+    g5DocsReady,
+    nextGate,
+    onChanged,
+    onRefreshCatalog,
+    prdContent,
+    prdDocId,
+    prdRevision,
+    project.title,
+    refetchTimeline,
+    requirement.id,
+    requirement.title,
+    timeline.data,
+    uedContent,
+    uedDocId,
+    uedRevision,
+  ]);
+
   const sendAnalysisMessage = async (raw: string): Promise<boolean> => {
     if (chatBusy) return false;
     const message = raw.trim();
@@ -1198,6 +1695,8 @@ export function RequirementAnalysis({
     setGateError(null);
     setGateProblems([]);
     setGateNotice(null);
+    setHandoffNotice(null);
+    setHandoffError(null);
     try {
       const result = await submitRequirementGate({
         issueId,
@@ -1216,7 +1715,7 @@ export function RequirementAnalysis({
         // comment itself is still recorded and drives the lifecycle.
       }
       setGateNote("");
-      setArchitectureChanged(false);
+      setArchitectureOverride(null);
       const recorded = result.recordedDocuments
         .map((doc) => `${doc.kind}《${doc.title}》revision=${doc.revision}`)
         .join("、");
@@ -1225,6 +1724,26 @@ export function RequirementAnalysis({
           recorded ? ` ${DOCS_COPY.gateRecordedDocs(recorded)}` : ""
         }`,
       );
+      if (gateId === "gate_5" && prdDocRef && uedDocRef && contractDocRef) {
+        try {
+          const manifest = buildHandoffManifest({
+            requirementId: requirement.id,
+            requirementTitle: requirement.title,
+            prd: prdDocRef,
+            ued: uedDocRef,
+            contract: contractDocRef,
+            architecture: architectureDocRef,
+            architectureChanged,
+            impact: architectureAnalysis,
+            pkg: analysisPackage,
+            recordedDocuments: result.recordedDocuments,
+          });
+          await createComment.mutateAsync({ content: manifest.comment });
+          setHandoffNotice(DOCS_COPY.g5HandoffNotice);
+        } catch (handoffFailure) {
+          setHandoffError(`生成交接清单失败：${errorText(handoffFailure)}`);
+        }
+      }
       await timeline.refetch();
       onChanged();
     } catch (error) {
@@ -1484,6 +2003,164 @@ export function RequirementAnalysis({
     }
   };
 
+  const requestContractChanges = async (raw: string): Promise<boolean> => {
+    const feedback = raw.trim();
+    if (!feedback || !contractDocId || contractBusy) return false;
+    setContractBusy(true);
+    setContractError(null);
+    setContractNotice(null);
+    try {
+      await sendAnalysisMessage(feedback);
+      const latest = await getLatestDoc(contractDocId);
+      const revised = reviseContractFromFeedback(latest.content, feedback);
+      setPendingContractRevision({
+        baseRevision: latest.revision,
+        content: revised.content,
+        feedback,
+        diff: diffContractDocuments(latest.content, revised.content),
+        conflict: false,
+      });
+      return true;
+    } catch (error) {
+      setContractError(`${DOCS_COPY.g5ReviseFailed}${errorText(error)}`);
+      return false;
+    } finally {
+      setContractBusy(false);
+    }
+  };
+
+  const applyPendingContractRevision = async (): Promise<void> => {
+    if (!pendingContractRevision || !contractDocId || contractBusy) return;
+    setContractBusy(true);
+    setContractError(null);
+    setContractNotice(null);
+    try {
+      await updateDoc.mutateAsync({
+        id: contractDocId,
+        baseRevision: pendingContractRevision.baseRevision,
+        content: pendingContractRevision.content,
+        message: "契约与决策会话修订",
+      });
+      setPendingContractRevision(null);
+      setContractNotice(DOCS_COPY.g5RevisionApplied);
+      onRefreshCatalog();
+      onChanged();
+      await contractDetail.refetch();
+      void previousContractVersion.refetch();
+    } catch (error) {
+      if (isRevisionConflict(error)) {
+        try {
+          const latest = await getLatestDoc(contractDocId);
+          const revised = reviseContractFromFeedback(
+            latest.content,
+            pendingContractRevision.feedback,
+          );
+          setPendingContractRevision({
+            baseRevision: latest.revision,
+            content: revised.content,
+            feedback: pendingContractRevision.feedback,
+            diff: diffContractDocuments(latest.content, revised.content),
+            conflict: true,
+          });
+          await contractDetail.refetch();
+        } catch (reloadError) {
+          setContractError(`${DOCS_COPY.g5RevisionApplyFailed}${errorText(reloadError)}`);
+        }
+      } else {
+        setContractError(`${DOCS_COPY.g5RevisionApplyFailed}${errorText(error)}`);
+      }
+    } finally {
+      setContractBusy(false);
+    }
+  };
+
+  const regenerateContractFromSources = async (): Promise<void> => {
+    if (!contractDocId || !prdDocId || !uedDocId || contractBusy || contractRegenerating) return;
+    setContractRegenerating(true);
+    setContractError(null);
+    setContractNotice(null);
+    try {
+      const latestPrd = await getLatestDoc(prdDocId);
+      const latestUed = await getLatestDoc(uedDocId);
+      const latestContract = await getLatestDoc(contractDocId);
+      const bundle = generateContractDraftForRequirement({
+        requirementId: requirement.id,
+        requirementTitle: requirement.title,
+        projectName: catalog.projectName || project.title,
+        catalog,
+        prd: {
+          docId: prdDocId,
+          title: prdDetail.data?.title ?? stagePrd?.docTitle ?? "PRD",
+          revision: latestPrd.revision || prdRevision || 0,
+          content: latestPrd.content || prdContent,
+        },
+        ued: {
+          docId: uedDocId,
+          title: uedDetail.data?.title ?? stageUed?.docTitle ?? "UED",
+          revision: latestUed.revision || uedRevision || 0,
+          content: latestUed.content || uedContent,
+        },
+      });
+      setPendingContractRevision({
+        baseRevision: latestContract.revision,
+        content: bundle.content,
+        feedback: "按最新 PRD/UED 重新生成",
+        diff: diffContractDocuments(latestContract.content, bundle.content),
+        conflict: false,
+      });
+      setContractNotice(DOCS_COPY.g5RegeneratedPending);
+    } catch (error) {
+      setContractError(`${DOCS_COPY.g5RegenerateFailed}${errorText(error)}`);
+    } finally {
+      setContractRegenerating(false);
+    }
+  };
+
+  const applyArchitectureUpdate = async (): Promise<void> => {
+    if (!architectureUpdate || !archDocId || archBusy || archRevision === null) return;
+    setArchBusy(true);
+    setArchError(null);
+    setArchNotice(null);
+    try {
+      await updateDoc.mutateAsync({
+        id: archDocId,
+        baseRevision: architecturePending?.baseRevision ?? archRevision,
+        content: architectureUpdate.content,
+        message: "更新 4A 架构章节（AI 草稿）",
+      });
+      setArchConflictRevision(null);
+      if (!registeredArch?.docId) {
+        await createComment.mutateAsync({
+          content: artifactRegistrationComment("architecture", {
+            id: archDocId,
+            title: archTitle || "4A 架构",
+          }),
+        });
+      }
+      setArchNotice(DOCS_COPY.g5ArchApplied);
+      await archDetail.refetch();
+      await timeline.refetch();
+      onRefreshCatalog();
+      onChanged();
+    } catch (error) {
+      if (isRevisionConflict(error)) {
+        try {
+          const latest = (await api.getDoc(archDocId)) as { revision?: number };
+          const nextRevision =
+            typeof latest?.revision === "number" ? latest.revision : archRevision + 1;
+          setArchConflictRevision(nextRevision);
+          await archDetail.refetch();
+        } catch (reloadError) {
+          setArchError(`${DOCS_COPY.g5ArchApplyFailed}${errorText(reloadError)}`);
+        }
+      } else {
+        setArchError(`${DOCS_COPY.g5ArchApplyFailed}${errorText(error)}`);
+      }
+    } finally {
+      setArchBusy(false);
+    }
+  };
+
   const openCollab = () => {
     const href =
       requirement.href ??
@@ -1663,49 +2340,36 @@ export function RequirementAnalysis({
               onRegenerate={regenerateUedFromPrd}
             />
           ) : (
-            <form
-              aria-label={DOCS_COPY.gateApprove(ANALYSIS_GATE_TITLES[nextGate])}
-              onSubmit={(event) => {
-                event.preventDefault();
-                void approveNextGate(nextGate);
-              }}
-              className="grid gap-2"
-            >
-              <label className="grid gap-1">
-                <span className="text-caption text-muted-foreground">{DOCS_COPY.gateNoteLabel}</span>
-                <Textarea
-                  aria-label={DOCS_COPY.gateNoteLabel}
-                  value={gateNote}
-                  onChange={(event) => setGateNote(event.target.value)}
-                  placeholder={DOCS_COPY.gateNotePlaceholder}
-                  rows={2}
-                  className="text-caption"
-                />
-              </label>
-              {nextGate === "gate_5" ? (
-                <label className="flex items-center gap-2 text-caption">
-                  <input
-                    type="checkbox"
-                    checked={architectureChanged}
-                    onChange={(event) => setArchitectureChanged(event.target.checked)}
-                  />
-                  {DOCS_COPY.gateArchitectureChanged}
-                </label>
-              ) : null}
-              <div className="flex flex-wrap items-center gap-2">
-                <Button type="submit" size="sm" disabled={gateBusy}>
-                  {gateBusy ? (
-                    <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                  ) : null}
-                  {gateBusy
-                    ? DOCS_COPY.gateApproving
-                    : DOCS_COPY.gateApprove(ANALYSIS_GATE_TITLES[nextGate])}
-                </Button>
-                <span className="text-caption text-muted-foreground">
-                  {DOCS_COPY.gatePassedStatusNote}
-                </span>
-              </div>
-            </form>
+            <G5ConfirmationCard
+              requirementId={requirement.id}
+              prd={prdDocRef}
+              ued={uedDocRef}
+              contract={contractDocRef}
+              architecture={architectureDocRef}
+              impact={architectureAnalysis}
+              architectureChanged={architectureChanged}
+              architecturePending={architecturePending}
+              precheck={g5PrecheckResult}
+              previousDiff={previousContractDiff}
+              pendingRevision={pendingContractRevision}
+              generating={autoContractBusy}
+              gateBusy={gateBusy}
+              busy={contractBusy || chatBusy}
+              archBusy={archBusy || autoArchBusy}
+              regenerating={contractRegenerating}
+              notice={contractNotice}
+              error={contractError}
+              generateError={autoContractError}
+              archNotice={archNotice}
+              archError={archError ?? autoArchError}
+              onApproveG5={() => approveNextGate("gate_5")}
+              onToggleArchitectureChanged={(changed) => setArchitectureOverride(changed)}
+              onRequestChanges={requestContractChanges}
+              onApplyRevision={applyPendingContractRevision}
+              onDiscardRevision={() => setPendingContractRevision(null)}
+              onRegenerateContract={regenerateContractFromSources}
+              onApplyArchitectureUpdate={applyArchitectureUpdate}
+            />
           )
         ) : (
           <p role="status" className="rounded-lg border bg-primary/5 px-3 py-2 text-caption">
@@ -1716,6 +2380,21 @@ export function RequirementAnalysis({
         {gateNotice ? (
           <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption">
             {gateNotice}
+          </p>
+        ) : null}
+        {handoffNotice ? (
+          <p
+            role="status"
+            data-g5-handoff-notice
+            className="rounded-lg border bg-primary/5 px-3 py-2 text-caption"
+          >
+            {handoffNotice}
+          </p>
+        ) : null}
+        {handoffError ? (
+          <p role="alert" className="flex items-start gap-1.5 text-caption text-destructive">
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">{handoffError}</span>
           </p>
         ) : null}
         {gateError ? (
