@@ -167,22 +167,15 @@ def adapter_tools(adapter, username=None, secret=None):
         fallback = _degraded_upstream_list(adapter, basic)
         fallback[-1]['description'] = str(exc)
         return fallback
-    except mcp_client.UpstreamError:
-        return _degraded_upstream_list(adapter, basic)
     except Exception:
         return _degraded_upstream_list(adapter, basic)
     if type(extra) is not list:
         return _degraded_upstream_list(adapter, basic)
     # The service's own list is authoritative while it is reachable: the
     # built-in fallbacks are hidden so the advertised count stays truthful.
+    # A fitted list already serialized within the relay budget.
     fitted = _fit_tools_for_relay(pinned, extra)
     if fitted is None:
-        return _degraded_upstream_list(adapter, basic)
-    try:
-        json.dumps({'jsonrpc': '2.0', 'id': 1, 'result': {'tools': fitted}}, ensure_ascii=False, allow_nan=False)
-    except (TypeError, ValueError):
-        return _degraded_upstream_list(adapter, basic)
-    if _tools_list_reply_size(fitted) > RELAY_TOOLS_JSON_BUDGET:
         return _degraded_upstream_list(adapter, basic)
     return fitted
 
