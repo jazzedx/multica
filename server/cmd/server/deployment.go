@@ -41,8 +41,9 @@ func applyDeploymentEnvDefaults() {
 // here.
 var (
 	// Whole path segments of a pattern: the messaging channels other than
-	// Feishu, and runtimes hosted by a vendor.
-	closedRouteSegments = []string{"slack", "dingtalk", "wecom", "weixin", "telegram", "qoder"}
+	// Feishu, runtimes hosted by a vendor, and the prompt that has a member's
+	// daemon star the upstream repository on GitHub.
+	closedRouteSegments = []string{"slack", "dingtalk", "wecom", "weixin", "telegram", "qoder", "star-prompt", "github-star"}
 	// Patterns at or under these: the hosted product's billing and its sales
 	// form.
 	closedRoutePrefixes = []string{

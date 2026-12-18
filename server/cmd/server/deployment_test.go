@@ -50,6 +50,8 @@ func TestCloseDeploymentRoutes(t *testing.T) {
 		})
 	})
 	r.Get("/api/skills/{name}", ok)
+	r.Post("/api/me/star-prompt/claim", ok)
+	r.Post("/api/daemon/runtimes/{runtimeId}/github-star/{requestId}/complete", ok)
 	handler := closeDeploymentRoutes(r)
 
 	for _, tc := range []struct {
@@ -62,6 +64,8 @@ func TestCloseDeploymentRoutes(t *testing.T) {
 		{http.MethodGet, "/api/workspaces/w1/telegram/installations", http.StatusNotFound},
 		{http.MethodPut, "/api/workspaces/w1/qoder", http.StatusNotFound},
 		{http.MethodGet, "/api/workspaces/w1/lark/installations", http.StatusNoContent},
+		{http.MethodPost, "/api/me/star-prompt/claim", http.StatusNotFound},
+		{http.MethodPost, "/api/daemon/runtimes/r1/github-star/q1/complete", http.StatusNotFound},
 		// A closed name as a parameter value is someone's own resource.
 		{http.MethodGet, "/api/workspaces/slack/", http.StatusNoContent},
 		{http.MethodGet, "/api/skills/telegram", http.StatusNoContent},
