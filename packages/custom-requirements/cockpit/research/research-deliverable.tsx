@@ -58,6 +58,19 @@ function errorText(error: unknown): string {
   return String(error);
 }
 
+async function fetchDocVersions(docId: string): Promise<{ number: number }[]> {
+  const listVersions = (api as unknown as {
+    listDocVersions?: (id: string) => Promise<{ number: number }[]>;
+  }).listDocVersions;
+  if (typeof listVersions !== "function") return [];
+  try {
+    const rows = await listVersions(docId);
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
 function Field({
   id,
   label,
@@ -183,6 +196,7 @@ export function ResearchDeliverablePanel({
   const [saving, setSaving] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
   const [reviseInstruction, setReviseInstruction] = useState("");
+  const [generationMethod, setGenerationMethod] = useState("AI 对话生成");
   const [versions, setVersions] = useState<{ number: number }[]>([]);
   const [writebackBusyKey, setWritebackBusyKey] = useState<string | null>(null);
   const [writebackNotice, setWritebackNotice] = useState<string | null>(null);
@@ -218,18 +232,25 @@ export function ResearchDeliverablePanel({
         if (cancelled || selectedDocRef.current !== selectedDocId) return;
         setLiveDoc({ id: doc.id, title: doc.title, content: doc.content, revision: doc.revision });
         setEditBody(deliverableDocBody(doc.content));
+        const meta = parseDeliverableDocMeta(doc.content);
+        const docTemplateKey: DeliverableTemplateKey = meta.docType.includes("会议")
+          ? "meeting_summary"
+          : "research_report";
+        const docTemplate = deliverableTemplate(docTemplateKey);
+        setTemplateKey(docTemplateKey);
+        setParams(
+          defaultDeliverableParams(docTemplateKey, {
+            audience: meta.audience || docTemplate.defaultAudience,
+            purpose: meta.purpose || docTemplate.defaultPurpose,
+            scope: meta.scope === "对外" ? "对外" : "内部",
+            relatedRequirements: meta.relatedRequirements,
+            materialIds: meta.materialIds,
+          }),
+        );
+        setGenerationMethod(meta.generationMethod || "AI 对话生成");
         setVersions([]);
-        const listVersions = (api as unknown as {
-          listDocVersions?: (id: string) => Promise<{ number: number }[]>;
-        }).listDocVersions;
-        if (typeof listVersions === "function") {
-          try {
-            const rows = await listVersions(doc.id);
-            if (!cancelled) setVersions(Array.isArray(rows) ? rows : []);
-          } catch {
-            if (!cancelled) setVersions([]);
-          }
-        }
+        const rows = await fetchDocVersions(doc.id);
+        if (!cancelled) setVersions(rows);
       } catch (loadError) {
         if (!cancelled) setError(`${RESEARCH_COPY.deliverable.saveFailed}${errorText(loadError)}`);
       }
@@ -253,6 +274,7 @@ export function ResearchDeliverablePanel({
     setNotice(null);
     setError(null);
     setReviseInstruction("");
+    setGenerationMethod("AI 对话生成");
     setWritebackNotice(null);
     setWritebackErrors({});
     setWrittenIds({});
@@ -270,6 +292,7 @@ export function ResearchDeliverablePanel({
     setNotice(null);
     setError(null);
     setReviseInstruction("");
+    setGenerationMethod("AI 对话生成");
     setWritebackNotice(null);
     setWritebackErrors({});
     setWrittenIds({});
@@ -332,14 +355,17 @@ export function ResearchDeliverablePanel({
         setAssistantNotice(
           `${RESEARCH_COPY.deliverable.assistantUnavailable}${reply.reason}；${RESEARCH_COPY.deliverable.assistantFallback}`,
         );
+        setGenerationMethod("本地离线草稿");
         setBody(buildLocalDeliverableBody(targetContext, outline));
         return;
       }
+      setGenerationMethod("AI 对话生成");
       setBody(reply.reply);
     } catch (sendError) {
       setAssistantNotice(
         `${RESEARCH_COPY.deliverable.assistantFailed}${errorText(sendError)}；${RESEARCH_COPY.deliverable.assistantFallback}`,
       );
+      setGenerationMethod("本地离线草稿");
       setBody(buildLocalDeliverableBody(targetContext, outline));
     } finally {
       setBusy(null);
@@ -409,6 +435,7 @@ export function ResearchDeliverablePanel({
         context: nextContext,
         body,
         status: "AI 草稿",
+        generationMethod,
       });
       const created = await createDoc.mutateAsync({
         title: title.trim(),
@@ -457,6 +484,8 @@ export function ResearchDeliverablePanel({
       };
       setLiveDoc(next);
       setEditBody(deliverableDocBody(next.content));
+      const rows = await fetchDocVersions(next.id);
+      if (selectedDocRef.current === next.id) setVersions(rows);
       setNotice(RESEARCH_COPY.deliverable.savedNotice(next.revision));
       refreshKnowledgeBase();
     } catch (saveError) {
@@ -524,6 +553,8 @@ export function ResearchDeliverablePanel({
       };
       setLiveDoc(next);
       setEditBody(deliverableDocBody(next.content));
+      const rows = await fetchDocVersions(next.id);
+      if (selectedDocRef.current === next.id) setVersions(rows);
       setNotice(RESEARCH_COPY.deliverable.statusChanged(target));
       refreshKnowledgeBase();
     } catch (statusError) {

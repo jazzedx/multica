@@ -405,6 +405,7 @@ export function buildDeliverableDocContent(input: {
   context: DeliverableContext;
   body: string;
   status: DeliverableStatus;
+  generationMethod?: string;
 }): string {
   const related =
     input.params.relatedRequirements.length > 0
@@ -433,7 +434,7 @@ export function buildDeliverableDocContent(input: {
     `- 用途：${input.params.purpose.trim()}`,
     `- 可见范围：${input.params.scope}`,
     `- 文档状态：${input.status}`,
-    "- 生成方式：AI 对话生成",
+    "- 生成方式：" + (input.generationMethod?.trim() || "AI 对话生成"),
     "",
     "## 正文",
     "",
@@ -709,11 +710,13 @@ export function checkDeliverableDocument(input: {
   }
 
   const hasSources = meta.materialIds.length > 0 || meta.sourceKnowledgeIds.length > 0 || meta.relatedRequirements.length > 0;
-  if (hasSources && citedSources.length === 0) {
+  if (!hasSources || citedSources.length === 0) {
     issues.push({
       kind: "missing_sources",
       severity: "warning",
-      message: "正文缺少来源引用，请为关键事实补充（来源：MAT-* / 知识条目 ID）。",
+      message: hasSources
+        ? "正文缺少来源引用，请为关键事实补充（来源：MAT-* / 知识条目 ID）。"
+        : "文档没有可引用的素材、知识或关联需求来源，请先补充依据，不得编造事实。",
     });
   }
   for (const cited of citedSources) {

@@ -354,6 +354,37 @@ describe("MULT-108 metadata, revisions and self-check", () => {
     );
     const clean = checkDeliverableDocument({ meta: cleanMeta, catalog: catalog(), context });
     expect(clean.ok).toBe(true);
+
+    // A doc with no citable sources and no citations at all must not pass silently.
+    const noSourcesMeta = parseDeliverableDocMeta(
+      [
+        "- 项目：项目一",
+        "- 文档类型：调研成稿",
+        "- 状态/版本说明：AI 草稿 · v1",
+        "- 关联素材：无",
+        "- 来源知识条目：无",
+        "- 关联需求：无",
+        "- 文档状态：AI 草稿",
+        "",
+        "## 正文",
+        "",
+        "- 未经来源支撑的结论",
+      ].join("\n"),
+    );
+    const noSources = checkDeliverableDocument({ meta: noSourcesMeta });
+    expect(noSources.ok).toBe(false);
+    expect(noSources.issues.some((issue) => issue.kind === "missing_sources")).toBe(true);
+
+    const offlineContent = buildDeliverableDocContent({
+      projectName: "项目一",
+      template: deliverableTemplate("research_report"),
+      params: context.params,
+      context,
+      body: "## 结论\n- 离线草稿（来源：MAT-001@2）",
+      status: "AI 草稿",
+      generationMethod: "本地离线草稿",
+    });
+    expect(offlineContent).toContain("- 生成方式：本地离线草稿");
   });
 });
 

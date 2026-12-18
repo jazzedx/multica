@@ -146,6 +146,7 @@ function SourceGroup({
               <button
                 type="button"
                 data-architecture-source-open={source.docId}
+                title={DOCS_COPY.architecture.sourceOpenHint(source.ref)}
                 onClick={() => onOpenDoc(source.docId!)}
                 className={cn("rounded-sm font-mono text-primary hover:underline", focusRing())}
               >

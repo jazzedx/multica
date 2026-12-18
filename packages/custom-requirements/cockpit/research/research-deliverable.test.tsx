@@ -313,6 +313,7 @@ describe("MULT-108 research deliverable panel", () => {
     expect(createdPayload.content).toContain("- 关联需求：MULT-101");
     expect(createdPayload.content).toContain("- 状态/版本说明：AI 草稿 · v1");
     expect(createdPayload.content).toContain("- 文档状态：AI 草稿");
+    expect(createdPayload.content).toContain("- 生成方式：AI 对话生成");
     expect(refresh).toHaveBeenCalled();
 
     const editor = (await screen.findByLabelText("成稿正文编辑")) as HTMLTextAreaElement;
@@ -330,6 +331,8 @@ describe("MULT-108 research deliverable panel", () => {
     expect(saved.baseRevision).toBe(1);
     expect(saved.content).toContain("- 文档类型：会议纪要");
     expect(saved.content).toContain("人工补充：待办请区域负责人在周五前确认");
+    await waitFor(() => expect(screen.getByText("版本历史（2 个版本）")).toBeTruthy());
+    expect(screen.getByText("v2")).toBeTruthy();
 
     // Human-only status transitions: AI 草稿 → 待审 → 已定稿.
     fireEvent.click(screen.getByRole("button", { name: "标记待审" }));
@@ -404,10 +407,34 @@ describe("MULT-108 research deliverable panel", () => {
     expect(body).toContain("（来源：MAT-001@2）");
     expect(body).toContain("待确认");
     expect(body).toContain("待补充");
+    fireEvent.click(screen.getByRole("button", { name: "保存为 AI 草稿" }));
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
+    const createdPayload = mocks.createDoc.mock.calls[0]?.[0] as { content: string };
+    expect(createdPayload.content).toContain("- 生成方式：本地离线草稿");
   });
 
   it("restores an existing deliverable doc with status and version history after refresh", async () => {
     const raw = catalogRaw({
+      materials: [
+        ...(catalogRaw().materials as Record<string, unknown>[]),
+        {
+          doc_id: "doc-mat-2",
+          doc_title: "MAT-002 财务会议",
+          revision: 1,
+          material_id: "MAT-002",
+          name: "财务会议",
+          material_type: "其他",
+          source: "内部会议",
+          collected_at: "2026-12-02",
+          related_requirements: [],
+          status: "待处理",
+          searchable_text: "讨论了开票流程，发票类型尚未确认。",
+          attachments: [],
+          issues: [],
+          extracted: false,
+          extracted_entry_ids: [],
+        },
+      ],
       stage_docs: [
         {
           doc_id: "doc-report",
@@ -433,9 +460,9 @@ describe("MULT-108 research deliverable panel", () => {
       "- 关联素材：MAT-001",
       "- 素材来源版本：MAT-001@2",
       "- 文档模板：调研成稿 / 调研报告",
-      "- 受众：项目组 / 业务方",
-      "- 用途：沉淀调研发现、规则与待确认问题",
-      "- 可见范围：内部",
+      "- 受众：财务部",
+      "- 用途：季度经营复盘",
+      "- 可见范围：对外",
       "- 文档状态：待审",
       "- 生成方式：AI 对话生成",
       "",
@@ -468,5 +495,17 @@ describe("MULT-108 research deliverable panel", () => {
     expect(screen.getByText("revision 3")).toBeTruthy();
     expect(screen.getByText("关联素材：MAT-001")).toBeTruthy();
     expect(mocks.listDocVersions).toHaveBeenCalledWith("doc-report");
+
+    // Revising an existing draft restores its parameters/material scope from the doc metadata.
+    mocks.assistantReplies.push({ available: true, reply: "## 三、关键发现\n- 修订稿（来源：MAT-001@2）" });
+    fireEvent.change(screen.getByLabelText("AI 按意见修订正文"), { target: { value: "补充风险" } });
+    fireEvent.click(screen.getByRole("button", { name: "生成修订建议" }));
+    await waitFor(() => expect(mocks.assistantRequests).toHaveLength(1));
+    const reviseRequest = mocks.assistantRequests[0] as {
+      message: string;
+      context?: { materialIds?: string[] };
+    };
+    expect(reviseRequest.message).toContain("受众：财务部；用途：季度经营复盘；可见范围：对外");
+    expect(reviseRequest.context?.materialIds).toEqual(["MAT-001"]);
   });
 });

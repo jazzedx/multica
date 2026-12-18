@@ -461,6 +461,104 @@ describe("MULT-105 4A architecture baseline model", () => {
     ]);
   });
 
+  it("tracks research report / meeting minutes baseline refs without false removals", () => {
+    const raw = catalogRaw();
+    const researchDocs = [
+      {
+        doc_id: "doc-research",
+        doc_title: "调研成稿 - 项目一",
+        revision: 3,
+        category: "调研成稿",
+        project: "项目一",
+        related_requirements: ["REQ-0241"],
+        version_note: "已定稿 · v1",
+        source_knowledge_ids: ["BR-001"],
+      },
+      {
+        doc_id: "doc-minutes",
+        doc_title: "会议纪要 - 项目一",
+        revision: 2,
+        category: "会议纪要",
+        project: "项目一",
+        related_requirements: ["REQ-0241"],
+        version_note: "已定稿 · v1",
+        source_knowledge_ids: [],
+      },
+    ];
+    const buildCatalog = (researchRevision = 3) => {
+      const parsed = parseDocsCatalog({
+        ...raw,
+        stage_docs: [
+          ...raw.stage_docs,
+          ...researchDocs.map((doc) =>
+            doc.doc_id === "doc-research" ? { ...doc, revision: researchRevision } : doc,
+          ),
+        ],
+      });
+      if (!parsed) throw new Error("catalog parse failed");
+      return parsed;
+    };
+    const sourceCatalog = buildCatalog();
+    const params = defaultArchitectureParams({ relatedRequirements: ["REQ-0241"] });
+    const context = assembleArchitectureContext({
+      projectName: "项目一",
+      catalog: sourceCatalog,
+      requirements: ROWS,
+      params,
+    });
+    expect(context.stageDocs.map((source) => source.ref)).toEqual(
+      expect.arrayContaining(["doc-research@3", "doc-minutes@2"]),
+    );
+    const upstream = buildArchitectureUpstreamRevision(context);
+    expect(upstream).toContain("调研成稿 doc-research@3");
+    expect(upstream).toContain("会议纪要 doc-minutes@2");
+    expect(parseArchitectureUpstreamRefs(upstream).map((ref) => `${ref.kind}|${ref.docId}@${ref.revision}`)).toEqual(
+      expect.arrayContaining(["调研成稿|doc-research@3", "会议纪要|doc-minutes@2"]),
+    );
+
+    const baselineContent = EXISTING_BASELINE.replace(
+      "知识 doc-br@2、doc-pn@1、doc-oq@1",
+      "知识 doc-br@2；知识 doc-pn@1；知识 doc-oq@1",
+    ).replace(
+      "需求 REQ-0241",
+      "调研成稿 doc-research@3；会议纪要 doc-minutes@2；需求 REQ-0241",
+    );
+    const unchanged = detectArchitectureChanges({
+      baseline: {
+        docId: "doc-arch-old",
+        title: "4A 架构基线 - 项目一",
+        revision: 1,
+        content: baselineContent,
+      },
+      catalog: sourceCatalog,
+      requirements: ROWS,
+    });
+    expect(
+      unchanged.items.filter(
+        (item) => item.id === "doc-research" || item.id === "doc-minutes",
+      ),
+    ).toEqual([]);
+    expect(unchanged.items.some((item) => item.operation === "remove")).toBe(false);
+
+    const revised = detectArchitectureChanges({
+      baseline: {
+        docId: "doc-arch-old",
+        title: "4A 架构基线 - 项目一",
+        revision: 1,
+        content: baselineContent,
+      },
+      catalog: buildCatalog(4),
+      requirements: ROWS,
+    });
+    const researchItem = revised.items.find((item) => item.id === "doc-research")!;
+    expect(researchItem.operation).toBe("modify");
+    expect(researchItem.category).toBe("调研成稿");
+    expect(researchItem.fromRevision).toBe(3);
+    expect(researchItem.toRevision).toBe(4);
+    expect(researchItem.affectedChapters).toEqual(["business", "application"]);
+    expect(revised.items.some((item) => item.operation === "remove")).toBe(false);
+  });
+
   it("builds a revision diff draft that preserves human edits and updates only affected chapters", () => {
     const params = defaultArchitectureParams({
       relatedRequirements: ["REQ-0241", "REQ-0300"],
