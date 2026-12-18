@@ -105,6 +105,15 @@ func isExperienceFeedbackAdmin(role string) bool {
 	return role == "owner" || role == "admin"
 }
 
+// hubSlugForVisitor returns the hub's slug when the viewer is a hub member
+// browsing from another workspace, and "" otherwise.
+func hubSlugForVisitor(acc experienceFeedbackAccess) string {
+	if acc.hubEnabled && acc.seesHub() && !acc.isHub {
+		return acc.hubSlug
+	}
+	return ""
+}
+
 // experienceFeedbackCanTriage reports whether the viewer may use 「待受理」,
 // the intake queue: managers of the hub, or without a hub the workspace's
 // owners and admins. The list and the summary share it so they cannot drift.
@@ -136,6 +145,9 @@ type ExperienceFeedbackPermissions struct {
 	CanVerify   bool `json:"can_verify"`
 	CanEdit     bool `json:"can_edit"`
 	CanDelete   bool `json:"can_delete"`
+	// CanLink allows linking, adding and removing tasks (issues of the
+	// workspace that stores the feedback).
+	CanLink bool `json:"can_link"`
 }
 
 // ExperienceFeedbackTransitionOption is one status the list's workflow column
@@ -191,6 +203,9 @@ type ExperienceFeedbackSummaryResponse struct {
 	// CanManage tells the web whether the viewer may open the 「待受理」
 	// intake queue, so it never offers a view the list would refuse.
 	CanManage bool `json:"can_manage"`
+	// HubWorkspaceSlug names the hub for a hub member browsing from another
+	// workspace, where nothing can be managed, so the web can link there.
+	HubWorkspaceSlug string `json:"hub_workspace_slug,omitempty"`
 }
 
 // experienceFeedbackListFilters resolves the list query into column filters.
@@ -527,6 +542,7 @@ func experienceFeedbackItem(
 		// edit, delete, assign, hand over and move it through its workflow.
 		item.Permissions.CanEdit = true
 		item.Permissions.CanDelete = true
+		item.Permissions.CanLink = true
 		item.Transitions = experienceFeedbackAvailableTransitions(row.Status)
 		if row.Status == "pending" {
 			item.Permissions.CanAccept = true
@@ -786,13 +802,14 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 	}
 
 	writeJSON(w, http.StatusOK, ExperienceFeedbackSummaryResponse{
-		All:             all,
-		AcceptedBucket:  accepted,
-		ClosedBucket:    closed,
-		PendingForAdmin: pendingAdmin,
-		NeedsVerifyMine: needsVerify,
-		Sources:         sources,
-		CanManage:       admin,
+		All:              all,
+		AcceptedBucket:   accepted,
+		ClosedBucket:     closed,
+		PendingForAdmin:  pendingAdmin,
+		NeedsVerifyMine:  needsVerify,
+		Sources:          sources,
+		CanManage:        admin,
+		HubWorkspaceSlug: hubSlugForVisitor(acc),
 	})
 }
 

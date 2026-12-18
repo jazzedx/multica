@@ -7,6 +7,8 @@ export const ExperienceFeedbackPermissionsSchema = z.object({
   can_verify: z.boolean().catch(false),
   can_edit: z.boolean().catch(false),
   can_delete: z.boolean().catch(false),
+  /** Link, add or remove tasks; only managers in the hub (or without a hub). */
+  can_link: z.boolean().catch(false),
 });
 
 /** One status the workflow column may move this feedback to. */
@@ -24,6 +26,7 @@ export const EXPERIENCE_FEEDBACK_EMPTY_PERMISSIONS = {
   can_verify: false,
   can_edit: false,
   can_delete: false,
+  can_link: false,
 };
 
 const feedbackIssueSchema = z.object({
@@ -95,6 +98,8 @@ export const ExperienceFeedbackSummarySchema = z.object({
   sources: z.array(ExperienceFeedbackSourceSchema).catch([]),
   /** Server decision: may the viewer use the 待受理 intake queue. */
   can_manage: z.boolean().catch(false),
+  /** Set for a hub member browsing from another workspace: manage there. */
+  hub_workspace_slug: z.string().optional().catch(undefined),
 });
 
 export type ExperienceFeedbackSummary = z.infer<typeof ExperienceFeedbackSummarySchema>;

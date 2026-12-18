@@ -21,7 +21,8 @@ import { Button } from "@multica/ui/components/ui/button";
 import { CollectionPageState } from "../layout/collection-page";
 import { TablePager } from "../common/table-pager";
 import { useT } from "../i18n";
-import { useNavigation } from "../navigation";
+import { AppLink, useNavigation } from "../navigation";
+import { paths } from "@multica/core/paths";
 import { FeedbackKpiStrip, type FeedbackBucket } from "./feedback-kpi-strip";
 import { ExperienceFeedbackList } from "./feedback-list";
 import { FeedbackToolbar, type FeedbackView } from "./feedback-toolbar";
@@ -369,6 +370,17 @@ export function FeedbackHubPage() {
       <header className="flex flex-col gap-1">
         <h1 className="text-title font-semibold text-foreground">{t(($) => $.feedback_board.hub)}</h1>
         <p className="text-caption text-muted-foreground">{t(($) => $.feedback_board.scope)}</p>
+        {summary?.hub_workspace_slug ? (
+          <p className="text-caption text-muted-foreground">
+            {t(($) => $.feedback_board.manage_in_hub)}{" "}
+            <AppLink
+              href={paths.workspace(summary.hub_workspace_slug).feedback()}
+              className="text-info hover:underline"
+            >
+              {t(($) => $.feedback_board.open_hub)}
+            </AppLink>
+          </p>
+        ) : null}
       </header>
 
       <FeedbackKpiStrip

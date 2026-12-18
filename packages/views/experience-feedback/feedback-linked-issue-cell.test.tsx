@@ -49,6 +49,7 @@ function buildRow(overrides: Partial<ExperienceFeedbackListItem> = {}): Experien
       can_verify: false,
       can_edit: true,
       can_delete: true,
+      can_link: true,
     },
     transitions: [],
     ...overrides,
@@ -71,6 +72,16 @@ describe("FeedbackLinkedIssueCell", () => {
     const trigger = screen.getByRole("button", { name: "管理关联" });
     expect(trigger).toBeVisible();
     expect(screen.getByRole("link", { name: "VERT-FEAT-6" })).toHaveAttribute("href", "/test/issues/VERT-FEAT-6");
+  });
+
+  it("offers no picker without can_link, even when a handler is passed", () => {
+    const row = buildRow({ linked_issue: { id: "i-1", identifier: "VERT-FEAT-6" } });
+    renderCell(
+      <FeedbackLinkedIssueCell row={{ ...row, permissions: { ...row.permissions, can_link: false } }} onLink={vi.fn()} />,
+    );
+    expect(screen.queryByRole("button", { name: "管理关联" })).toBeNull();
+    expect(screen.getByRole("link", { name: "VERT-FEAT-6" })).toBeInTheDocument();
+    expect(listIssues).not.toHaveBeenCalled();
   });
 
   it("opens the task list and adds a link", async () => {

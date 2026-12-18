@@ -27,7 +27,7 @@ const row: ExperienceFeedbackListItem = {
   handler: null, linked_issue: null, transitions: [],
   permissions: {
     can_accept: false, can_assign: false, can_handover: false,
-    can_verify: false, can_edit: false, can_delete: false,
+    can_verify: false, can_edit: false, can_delete: false, can_link: false,
   },
 };
 

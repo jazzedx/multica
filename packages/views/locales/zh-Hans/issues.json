@@ -1,5 +1,7 @@
 {
   "feedback_board": {
+    "manage_in_hub": "受理、指派和关联任务需在反馈中心工作区进行。",
+    "open_hub": "前往反馈中心",
     "rail": "反馈",
     "comment": "发表评论",
     "send": "发送",

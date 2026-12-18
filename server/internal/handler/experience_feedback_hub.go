@@ -99,6 +99,7 @@ type experienceFeedbackAccess struct {
 	hubEnabled  bool
 	isHub       bool
 	isHubMember bool
+	hubSlug     string
 }
 
 // experienceFeedbackAccessFor computes the viewer's standing for a request.
@@ -121,6 +122,7 @@ func (h *Handler) experienceFeedbackAccessFor(r *http.Request, requestWS pgtype.
 	}
 	acc.hubEnabled = true
 	acc.storageWS = hub.ID
+	acc.hubSlug = hub.Slug
 	acc.isHub = hub.ID == requestWS
 	acc.isHubMember = acc.isHub
 	if !acc.isHub {

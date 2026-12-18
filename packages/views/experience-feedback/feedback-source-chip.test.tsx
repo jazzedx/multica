@@ -28,6 +28,7 @@ function buildRow(overrides: Partial<ExperienceFeedbackListItem> = {}): Experien
       can_verify: false,
       can_edit: true,
       can_delete: true,
+      can_link: true,
     },
     transitions: [],
     ...overrides,

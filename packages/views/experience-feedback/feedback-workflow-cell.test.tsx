@@ -31,6 +31,7 @@ function buildRow(overrides: Partial<ExperienceFeedbackListItem> = {}): Experien
       can_verify: false,
       can_edit: true,
       can_delete: true,
+      can_link: true,
     },
     transitions: [
       { to_status: "accepted", action: "accept" },
@@ -105,6 +106,7 @@ describe("FeedbackWorkflowCell", () => {
             can_verify: true,
             can_edit: true,
             can_delete: true,
+            can_link: true,
           },
           transitions: [{ to_status: "closed", action: "verify_pass" }],
         })}

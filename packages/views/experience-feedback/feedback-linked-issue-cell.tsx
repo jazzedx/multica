@@ -28,7 +28,7 @@ export type LinkedIssueChoice = {
 
 export function FeedbackLinkedIssueCell({
   row,
-  onLink,
+  onLink: onLinkProp,
   className,
   label,
   showEmptyValue = true,
@@ -43,6 +43,9 @@ export function FeedbackLinkedIssueCell({
   fullCell?: boolean;
 }) {
   const wsId = useWorkspaceId() ?? "";
+  // The picker lists the current workspace's issues, which the server only
+  // accepts where the viewer manages the feedback (can_link).
+  const onLink = row.permissions.can_link ? onLinkProp : undefined;
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
   const query = useDebouncedValue(filter.trim(), 250);

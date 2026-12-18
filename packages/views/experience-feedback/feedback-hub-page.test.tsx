@@ -15,7 +15,7 @@ vi.mock("@multica/core/permissions", async (importOriginal) => ({
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/config", () => ({ useFeatureEnabled: () => true }));
-vi.mock("../navigation", () => ({ useNavigation: () => ({ searchParams: new URLSearchParams() }) }));
+vi.mock("../navigation", () => ({ useNavigation: () => ({ searchParams: new URLSearchParams() }), AppLink: "a" }));
 
 vi.mock("../layout/collection-page", () => ({ CollectionPageState: () => null }));
 vi.mock("./feedback-scene-catalog", () => ({ useFeedbackSceneCatalog: () => ({}) }));
@@ -41,12 +41,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderHub(role: string, pending = 23, verify = 2, canManage = role === "owner" || role === "admin") {
+function renderHub(
+  role: string,
+  pending = 23,
+  verify = 2,
+  canManage = role === "owner" || role === "admin",
+  hubSlug?: string,
+) {
   member.role = role;
   const summary = {
     all: 40, accepted_bucket: 10, closed_bucket: 7,
     pending_for_admin: pending, needs_verify_for_reporter: verify,
-    can_manage: canManage,
+    can_manage: canManage, hub_workspace_slug: hubSlug,
   };
   const requests: URLSearchParams[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
@@ -132,6 +138,17 @@ describe("Feedback hub action cards", () => {
     const { last } = renderHub("member", 4, 0, true);
     fireEvent.click(await screen.findByRole("button", { name: "待受理 4" }));
     await waitFor(() => expect(last().view).toBe("pending_admin"));
+  });
+
+  it("points a visiting hub member to the hub", async () => {
+    renderHub("member", 0, 0, false, "vertex-ai");
+    const link = await screen.findByRole("link", { name: "前往反馈中心" });
+    expect(link).toHaveAttribute("href", "/vertex-ai/feedback");
+    cleanup();
+
+    renderHub("member", 0, 0, false);
+    await screen.findByText("Total 40");
+    expect(screen.queryByRole("link", { name: "前往反馈中心" })).toBeNull();
   });
 
   it("keeps both empty queues selectable for an admin", async () => {

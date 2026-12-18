@@ -551,7 +551,7 @@ func TestExperienceFeedbackHubMemberManagesOnlyFromTheHub(t *testing.T) {
 	if row == nil {
 		t.Fatalf("hub member list from source workspace = %+v, want the hub feedback", outside)
 	}
-	if row.Permissions.CanAssign || row.Permissions.CanHandover || row.Permissions.CanAccept || len(row.Transitions) != 0 {
+	if row.Permissions.CanAssign || row.Permissions.CanHandover || row.Permissions.CanAccept || row.Permissions.CanLink || len(row.Transitions) != 0 {
 		t.Fatalf("permissions outside the hub = %+v transitions=%+v, want none", row.Permissions, row.Transitions)
 	}
 	postFeedbackTransition(t, testWorkspaceID, hubMember, created.DisplayID, map[string]any{
@@ -564,9 +564,25 @@ func TestExperienceFeedbackHubMemberManagesOnlyFromTheHub(t *testing.T) {
 	// In the hub the same person keeps full rights.
 	inside := listFeedbackFrom(t, hubID, hubMember, "")
 	for _, it := range inside {
-		if it.ID == created.ID && (!it.Permissions.CanAssign || !it.Permissions.CanHandover) {
-			t.Fatalf("permissions in the hub = %+v, want assign and handover", it.Permissions)
+		if it.ID == created.ID && (!it.Permissions.CanAssign || !it.Permissions.CanHandover || !it.Permissions.CanLink) {
+			t.Fatalf("permissions in the hub = %+v, want assign, handover and link", it.Permissions)
 		}
+	}
+
+	// The summary points a visiting hub member to the hub, and only them.
+	summaryFrom := func(wsID string) ExperienceFeedbackSummaryResponse {
+		var out ExperienceFeedbackSummaryResponse
+		testutil.Call(t, testHandler.GetExperienceFeedbackSummary, withURLParams(
+			asUser(newRequest(http.MethodGet, "/api/workspaces/"+wsID+"/experience-feedback/summary", nil), hubMember),
+			"id", wsID,
+		)).Want(http.StatusOK).JSON(&out)
+		return out
+	}
+	if got := summaryFrom(testWorkspaceID); got.HubWorkspaceSlug != testHandler.cfg.ExperienceFeedbackHubSlug || got.CanManage {
+		t.Fatalf("summary outside the hub = slug %q can_manage %v, want the hub slug and no management", got.HubWorkspaceSlug, got.CanManage)
+	}
+	if got := summaryFrom(hubID); got.HubWorkspaceSlug != "" || !got.CanManage {
+		t.Fatalf("summary in the hub = slug %q can_manage %v, want no slug and management", got.HubWorkspaceSlug, got.CanManage)
 	}
 	postFeedbackTransition(t, hubID, hubMember, created.DisplayID, map[string]any{
 		"action": "set_handler", "handler_type": "member", "handler_id": hubMember,
