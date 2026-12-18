@@ -72,10 +72,16 @@ type poissonClaims struct {
 func (c poissonClaims) matches(live poissonRun) bool {
 	// Keep the shared dispatch rounding tolerance. Personal grants also
 	// require the original conversation or issue and host registration.
-	return relayBrokerPrincipalMatches(c.Run, live) &&
-		c.Run.Chat == live.Chat && c.Run.Issue == live.Issue &&
-		c.Run.Egress == live.Egress && c.Run.RuntimeOwner == live.RuntimeOwner &&
-		c.Run.Daemon == live.Daemon
+	if !relayBrokerPrincipalMatches(c.Run, live) || c.Run.Chat != live.Chat || c.Run.Issue != live.Issue || c.Run.Egress != live.Egress {
+		return false
+	}
+	// Grants for the pinned host itself were once minted without the host
+	// registration. poissonRun now always fills it, so only such earlier
+	// grants lack both fields, and they expire within their 12h lifetime.
+	if live.Egress == "" && c.Run.RuntimeOwner == "" && c.Run.Daemon == "" {
+		return true
+	}
+	return c.Run.RuntimeOwner == live.RuntimeOwner && c.Run.Daemon == live.Daemon
 }
 
 func (h *Handler) relayTaskPrincipal(ctx context.Context, taskID string) (poissonRun, bool) {

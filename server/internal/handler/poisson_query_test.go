@@ -242,7 +242,18 @@ func TestPoissonQueryPrivateClaim(t *testing.T) {
 		rounded.Dispatch += delta
 		rpc(sign(rounded, time.Now().Add(time.Hour)), "ping", "{}", 200)
 	}
+	// A direct grant minted before the host registration was recorded keeps
+	// working until it expires; a partial or secondary one does not.
+	if run.Egress != "" {
+		t.Fatal("fixture must be a direct run")
+	}
+	legacy := run
+	legacy.RuntimeOwner, legacy.Daemon = "", ""
+	rpc(sign(legacy, time.Now().Add(time.Hour)), "ping", "{}", 200)
 	for _, change := range []func(*poissonRun){
+		func(r *poissonRun) { r.RuntimeOwner = "" },
+		func(r *poissonRun) { r.Daemon = "" },
+		func(r *poissonRun) { r.RuntimeOwner, r.Daemon, r.Egress = "", "", uuid.NewString() },
 		func(r *poissonRun) { r.Chat = uuid.NewString() },
 		func(r *poissonRun) { r.Egress = uuid.NewString() },
 		func(r *poissonRun) { r.RuntimeOwner = uuid.NewString() },
