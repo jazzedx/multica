@@ -8,6 +8,8 @@ import {
   appendMaterialAttachment,
   assistantTraceComment,
   buildConfirmationMarkdown,
+  buildNewGapOpenQuestion,
+  buildUpdatedGapOpenQuestion,
   candidateInitialStatus,
   categoryForEntry,
   constraintMetaForEntry,
@@ -34,7 +36,9 @@ import {
   parseKnowledgeBase,
   parseKnowledgeBaseChanges,
   parseKnowledgeDraftReply,
+  parseGapQuestionsReply,
   parseMaterialAttachments,
+  resolveGapQuestionWriteTarget,
   renderKnowledgeEntry,
   renderMaterialDoc,
   replaceMaterialSearchableText,
@@ -46,6 +50,7 @@ import {
   splitIdField,
   upsertKnowledgeEntry,
   type EntryChangeInfo,
+  type GapQuestion,
   type KnowledgeBaseEntry,
 } from "./model";
 
@@ -801,5 +806,136 @@ describe("research visibility helpers", () => {
 
     const longRule = entry({ condition: "条件".repeat(90), action: "动作" });
     expect(shouldCollapseEntryBody(longRule, "rule")).toBe(true);
+  });
+});
+
+describe("assistant gap questions", () => {
+  const gapQuestion = (overrides: Partial<GapQuestion> = {}): GapQuestion => ({
+    title: "退款超期如何处理？",
+    content: "补充超期处理",
+    gapType: "missing_rule",
+    reason: "素材未说明超期",
+    sources: ["MAT-001", "BR-001"],
+    priority: "high",
+    existingOqId: null,
+    updateable: false,
+    ...overrides,
+  });
+
+  it("normalizes structured gap responses and filters malformed questions", () => {
+    const parsed = parseGapQuestionsReply({
+      available: true,
+      questions: [
+        {
+          title: " 退款超期如何处理？ ",
+          gapType: " missing_rule ",
+          content: "补充流程",
+          reason: "缺少依据",
+          sources: [" MAT-001 ", "mat-001", "BR-001"],
+          priority: "high",
+          existingOqId: "",
+          updateable: false,
+        },
+        { title: "", gapType: "missing_rule", reason: "x", sources: ["MAT-001"] },
+        { title: "非法分类", gapType: "nope", reason: "x", sources: ["MAT-001"] },
+        { title: "无描述", gapType: "missing_rule", content: "", reason: "", sources: ["MAT-001"] },
+        { title: "无来源", gapType: "missing_rule", reason: "x", sources: [] },
+        {
+          title: "发票规则",
+          gapType: "ambiguous_term",
+          content: "",
+          reason: "现有问题补充",
+          sources: ["OQ-001"],
+          priority: "urgent",
+          existingOqId: "oq-001",
+        },
+      ],
+    });
+    expect(parsed).toEqual({
+      available: true,
+      questions: [
+        {
+          title: "退款超期如何处理？",
+          content: "补充流程",
+          gapType: "missing_rule",
+          reason: "缺少依据",
+          sources: ["MAT-001", "BR-001"],
+          priority: "high",
+          existingOqId: null,
+          updateable: false,
+        },
+        {
+          title: "发票规则",
+          content: "",
+          gapType: "ambiguous_term",
+          reason: "现有问题补充",
+          sources: ["OQ-001"],
+          priority: "medium",
+          existingOqId: "OQ-001",
+          updateable: true,
+        },
+      ],
+    });
+    expect(parseGapQuestionsReply({ available: false, reason: " 模型不可用 " })).toEqual({
+      available: false,
+      reason: "模型不可用",
+    });
+    expect(parseGapQuestionsReply({ available: false })).toEqual({
+      available: false,
+      reason: "主动追问助手暂时不可用",
+    });
+    expect(parseGapQuestionsReply({ available: true, questions: [] })).toEqual({
+      available: true,
+      questions: [],
+    });
+    expect(parseGapQuestionsReply(null)).toBeNull();
+    expect(parseGapQuestionsReply({})).toBeNull();
+  });
+
+  it("builds new OQ drafts and updates pending ones without touching locked entries", () => {
+    const catalog = parseKnowledgeBase(RAW_CATALOG)!;
+    const created = buildNewGapOpenQuestion(catalog, gapQuestion());
+    expect(created).toMatchObject({
+      id: "OQ-003",
+      title: "退款超期如何处理？",
+      source: "MAT-001、BR-001",
+      status: "待确认",
+      relatedRequirements: ["MULT-1"],
+    });
+    expect(created?.content).toContain("补充超期处理");
+    expect(created?.content).toContain("缺口说明：素材未说明超期");
+
+    const existing = catalog.knowledge
+      .flatMap((category) => category.entries)
+      .find((entry) => entry.id === "OQ-001")!;
+    const updated = buildUpdatedGapOpenQuestion(
+      existing,
+      gapQuestion({
+        title: "发票规则",
+        existingOqId: "OQ-001",
+        updateable: true,
+      }),
+      catalog,
+    );
+    expect(updated.id).toBe("OQ-001");
+    expect(updated.title).toBe("发票规则");
+    expect(updated.status).toBe("待确认");
+    expect(updated.content).toContain("电子发票待确认");
+    expect(updated.content).toContain("补充：补充超期处理");
+    expect(updated.content).toContain("缺口说明：素材未说明超期");
+    expect(updated.source).toContain("客户访谈");
+    expect(updated.source).toContain("MAT-001");
+    expect(updated.source).toContain("BR-001");
+
+    const pending = resolveGapQuestionWriteTarget(catalog, gapQuestion({ title: "发票规则" }));
+    expect(pending?.existing?.id).toBe("OQ-001");
+    expect(pending?.lockedExisting).toBeNull();
+
+    const locked = resolveGapQuestionWriteTarget(
+      catalog,
+      gapQuestion({ title: "旧问题", existingOqId: "OQ-002" }),
+    );
+    expect(locked?.existing).toBeNull();
+    expect(locked?.lockedExisting?.id).toBe("OQ-002");
   });
 });
