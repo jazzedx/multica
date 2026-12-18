@@ -572,7 +572,10 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerUserID)
+	acc, ok := h.requireExperienceFeedbackAccess(w, r, wsUUID, viewerUserID)
+	if !ok {
+		return
+	}
 	if title := strings.TrimSpace(r.URL.Query().Get("similar_title")); title != "" {
 		h.similarFeedback(w, r, acc, title, r.URL.Query().Get("similar_scene"))
 		return
@@ -699,7 +702,10 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 	}
 	userID := parseUUID(uuidToString(member.UserID))
 	viewerID := uuidToString(member.UserID)
-	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerID)
+	acc, ok := h.requireExperienceFeedbackAccess(w, r, wsUUID, viewerID)
+	if !ok {
+		return
+	}
 
 	// Counts always cover what the viewer may see: the whole hub for hub
 	// members, their visible slice for everyone else.
@@ -830,7 +836,10 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	// Feedback is stored in the hub workspace; source_workspace_id keeps the
 	// workspace the reporter submitted from. Idempotency keys and attachments
 	// stay scoped to the request workspace.
-	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerUserID)
+	acc, ok := h.requireExperienceFeedbackAccess(w, r, wsUUID, viewerUserID)
+	if !ok {
+		return
+	}
 
 	var req CreateExperienceFeedbackRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

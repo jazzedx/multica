@@ -2,12 +2,17 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 // setupExperienceFeedbackHub creates a hub workspace, points the handler's hub
@@ -424,5 +429,86 @@ func TestExperienceFeedbackHubNonHubPermissionsShape(t *testing.T) {
 	}
 	if len(hubRow.Transitions) == 0 {
 		t.Fatalf("hub member transitions = %+v, want non-empty", hubRow.Transitions)
+	}
+}
+
+// hubLookupDBTX passes every query through to the test pool except the hub
+// slug lookup, which it counts and optionally fails.
+type hubLookupDBTX struct {
+	db.DBTX
+	fail    bool
+	lookups int
+}
+
+func (d *hubLookupDBTX) QueryRow(ctx context.Context, sql string, args ...interface{}) pgx.Row {
+	if strings.Contains(sql, "-- name: GetWorkspaceBySlug ") {
+		d.lookups++
+		if d.fail {
+			return failingRow{}
+		}
+	}
+	return d.DBTX.QueryRow(ctx, sql, args...)
+}
+
+type failingRow struct{}
+
+func (failingRow) Scan(...any) error { return errors.New("connection reset") }
+
+func TestExperienceFeedbackHubLookupFailureFailsClosed(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	setupExperienceFeedbackHub(t)
+	dbtx := &hubLookupDBTX{DBTX: testPool, fail: true}
+	h := *testHandler
+	h.Queries = db.New(dbtx)
+	h.feedbackHub = &feedbackHubCache{}
+
+	before := experienceFeedbackCount(t)
+	req := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback", map[string]any{
+			"type_key":  "problem",
+			"title":     "Hub lookup failed",
+			"body":      "",
+			"scene_key": "feedback.hub",
+		}), testUserID),
+		"id", testWorkspaceID,
+	)
+	testutil.Call(t, h.CreateExperienceFeedbackItem, req).Want(http.StatusServiceUnavailable)
+	if got := experienceFeedbackCount(t); got != before {
+		t.Fatalf("feedback count in the request workspace changed from %d to %d, want no row outside the hub", before, got)
+	}
+
+	// The failure is not cached: once the lookup recovers the hub is used.
+	dbtx.fail = false
+	created := ExperienceFeedbackListItem{}
+	testutil.Call(t, h.CreateExperienceFeedbackItem, withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback", map[string]any{
+			"type_key":  "problem",
+			"title":     "Hub lookup recovered",
+			"body":      "",
+			"scene_key": "feedback.hub",
+		}), testUserID),
+		"id", testWorkspaceID,
+	)).Want(http.StatusCreated).JSON(&created)
+	if created.SourceWorkspace == nil || created.SourceWorkspace.ID != testWorkspaceID {
+		t.Fatalf("source_workspace = %+v, want the feedback stored in the hub", created.SourceWorkspace)
+	}
+}
+
+func TestExperienceFeedbackHubResolvedOnce(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	hubID := setupExperienceFeedbackHub(t)
+	dbtx := &hubLookupDBTX{DBTX: testPool}
+	h := *testHandler
+	h.Queries = db.New(dbtx)
+	h.feedbackHub = &feedbackHubCache{}
+
+	for range 3 {
+		ws, ok, err := h.experienceFeedbackHubWorkspace(context.Background())
+		if err != nil || !ok || uuidToString(ws.ID) != hubID {
+			t.Fatalf("hub = %s ok=%v err=%v, want %s", uuidToString(ws.ID), ok, err, hubID)
+		}
+	}
+	if dbtx.lookups != 1 {
+		t.Fatalf("hub lookups = %d, want 1", dbtx.lookups)
 	}
 }

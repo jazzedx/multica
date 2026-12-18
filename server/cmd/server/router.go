@@ -523,6 +523,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	h := handler.New(queries, pool, hub, bus, emailSvc, store, cfSigner, analyticsClient, signupConfig, daemonHub)
 	h.ActivityHistoryCache = handler.NewActivityHistoryCache(0)
 	if pool != nil {
+		h.ResolveExperienceFeedbackHub(context.Background())
 		h.RelaySessions = relay.NewSessions(pool)
 		h.RelayUpgradeStatus = relayUpgradeStatus
 		h.RelayUpgradeArchive = relayUpgradeArchive

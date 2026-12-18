@@ -2,11 +2,17 @@ package handler
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -16,20 +22,71 @@ import (
 // EXPERIENCE_FEEDBACK_HUB_WORKSPACE_SLUG.
 const defaultExperienceFeedbackHubSlug = "vertex-ai"
 
-// experienceFeedbackHubWorkspace resolves the hub workspace that stores every
-// experience feedback. It returns false when the configured slug (or the
-// default) does not name an existing workspace; callers then fall back to the
-// workspace-scoped behaviour they had before the hub existed.
-func (h *Handler) experienceFeedbackHubWorkspace(ctx context.Context) (db.Workspace, bool) {
+// feedbackHubCache remembers which workspace the configured hub slug resolved
+// to, so a request does not look the hub up again. The hub is a deployment
+// setting: a hub workspace created after the server started takes effect on
+// the next restart. Changing the slug (tests do) resolves it again.
+type feedbackHubCache struct {
+	mu       sync.Mutex
+	resolved bool
+	slug     string
+	ws       db.Workspace
+	enabled  bool
+}
+
+// errExperienceFeedbackHubUnavailable is returned when the hub lookup fails
+// for a reason other than the hub not existing. Callers fail closed with 503
+// instead of storing feedback outside the hub.
+var errExperienceFeedbackHubUnavailable = errors.New("experience feedback hub unavailable")
+
+func (h *Handler) experienceFeedbackHubSlug() string {
 	slug := strings.TrimSpace(h.cfg.ExperienceFeedbackHubSlug)
 	if slug == "" {
 		slug = defaultExperienceFeedbackHubSlug
 	}
-	ws, err := h.Queries.GetWorkspaceBySlug(ctx, slug)
-	if err != nil || !ws.ID.Valid {
-		return db.Workspace{}, false
+	return slug
+}
+
+// experienceFeedbackHubWorkspace resolves the hub workspace that stores every
+// experience feedback. It returns enabled=false only when the configured slug
+// (or the default) names no workspace; callers then fall back to the
+// workspace-scoped behaviour they had before the hub existed. Any other lookup
+// failure is an error, so a transient database problem never silently stores
+// feedback where the hub cannot see it.
+func (h *Handler) experienceFeedbackHubWorkspace(ctx context.Context) (db.Workspace, bool, error) {
+	slug := h.experienceFeedbackHubSlug()
+	cache := h.feedbackHub
+	if cache != nil {
+		cache.mu.Lock()
+		defer cache.mu.Unlock()
+		if cache.resolved && cache.slug == slug {
+			return cache.ws, cache.enabled, nil
+		}
 	}
-	return ws, true
+	ws, err := h.Queries.GetWorkspaceBySlug(ctx, slug)
+	enabled := true
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		ws, enabled = db.Workspace{}, false
+	case err != nil:
+		return db.Workspace{}, false, fmt.Errorf("%w: %v", errExperienceFeedbackHubUnavailable, err)
+	case !ws.ID.Valid:
+		ws, enabled = db.Workspace{}, false
+	}
+	if cache != nil {
+		cache.resolved, cache.slug, cache.ws, cache.enabled = true, slug, ws, enabled
+		slog.Info("experience feedback hub resolved", "slug", slug, "enabled", enabled, "workspace_id", uuidToString(ws.ID))
+	}
+	return ws, enabled, nil
+}
+
+// ResolveExperienceFeedbackHub resolves the hub once at startup so the log
+// states which hub is in effect. A failure is logged and left unresolved;
+// the first feedback request retries it.
+func (h *Handler) ResolveExperienceFeedbackHub(ctx context.Context) {
+	if _, _, err := h.experienceFeedbackHubWorkspace(ctx); err != nil {
+		slog.Warn("resolve experience feedback hub failed", "slug", h.experienceFeedbackHubSlug(), "error", err)
+	}
 }
 
 // experienceFeedbackAccess is the viewer's standing over experience feedback
@@ -46,8 +103,8 @@ type experienceFeedbackAccess struct {
 
 // experienceFeedbackAccessFor computes the viewer's standing for a request.
 // Without a resolvable hub every member manages the workspace's own feedback,
-// which is exactly the pre-hub behaviour.
-func (h *Handler) experienceFeedbackAccessFor(r *http.Request, requestWS pgtype.UUID, viewerID string) experienceFeedbackAccess {
+// which is exactly the pre-hub behaviour. It fails when the hub lookup fails.
+func (h *Handler) experienceFeedbackAccessFor(r *http.Request, requestWS pgtype.UUID, viewerID string) (experienceFeedbackAccess, error) {
 	acc := experienceFeedbackAccess{
 		requestWS:   requestWS,
 		storageWS:   requestWS,
@@ -55,9 +112,12 @@ func (h *Handler) experienceFeedbackAccessFor(r *http.Request, requestWS pgtype.
 		isHub:       true,
 		isHubMember: true,
 	}
-	hub, ok := h.experienceFeedbackHubWorkspace(r.Context())
+	hub, ok, err := h.experienceFeedbackHubWorkspace(r.Context())
+	if err != nil {
+		return experienceFeedbackAccess{}, err
+	}
 	if !ok {
-		return acc
+		return acc, nil
 	}
 	acc.hubEnabled = true
 	acc.storageWS = hub.ID
@@ -66,7 +126,19 @@ func (h *Handler) experienceFeedbackAccessFor(r *http.Request, requestWS pgtype.
 	if !acc.isHub {
 		acc.isHubMember = h.feedbackWorkspaceMember(r, hub.ID)
 	}
-	return acc
+	return acc, nil
+}
+
+// requireExperienceFeedbackAccess is experienceFeedbackAccessFor for a
+// handler: it answers 503 when the hub cannot be resolved.
+func (h *Handler) requireExperienceFeedbackAccess(w http.ResponseWriter, r *http.Request, requestWS pgtype.UUID, viewerID string) (experienceFeedbackAccess, bool) {
+	acc, err := h.experienceFeedbackAccessFor(r, requestWS, viewerID)
+	if err != nil {
+		slog.Warn("resolve experience feedback hub failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusServiceUnavailable, "feedback hub unavailable")
+		return experienceFeedbackAccess{}, false
+	}
+	return acc, true
 }
 
 // A cross-workspace feedback does not extend the scope of a machine or

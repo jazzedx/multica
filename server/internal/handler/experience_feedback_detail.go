@@ -141,7 +141,10 @@ func (h *Handler) GetExperienceFeedbackDetail(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerUserID)
+	acc, ok := h.requireExperienceFeedbackAccess(w, r, wsUUID, viewerUserID)
+	if !ok {
+		return
+	}
 	ref := chi.URLParam(r, "ref")
 	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
 	if !ok {
@@ -285,7 +288,10 @@ func (h *Handler) ListExperienceFeedbackComments(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
-	acc := h.experienceFeedbackAccessFor(r, wsUUID, uuidToString(member.UserID))
+	acc, ok := h.requireExperienceFeedbackAccess(w, r, wsUUID, uuidToString(member.UserID))
+	if !ok {
+		return
+	}
 	ref := chi.URLParam(r, "ref")
 	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
 	if !ok {
@@ -342,7 +348,10 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerUserID)
+	acc, ok := h.requireExperienceFeedbackAccess(w, r, wsUUID, viewerUserID)
+	if !ok {
+		return
+	}
 	ref := chi.URLParam(r, "ref")
 	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
 	if !ok {
@@ -407,7 +416,10 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerUserID)
+	acc, ok := h.requireExperienceFeedbackAccess(w, r, wsUUID, viewerUserID)
+	if !ok {
+		return
+	}
 	ref := chi.URLParam(r, "ref")
 	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
 	if !ok {
@@ -780,7 +792,10 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	acc := h.experienceFeedbackAccessFor(r, wsUUID, viewerUserID)
+	acc, ok := h.requireExperienceFeedbackAccess(w, r, wsUUID, viewerUserID)
+	if !ok {
+		return
+	}
 	ref := chi.URLParam(r, "ref")
 	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
 	if !ok {
@@ -866,7 +881,10 @@ func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	acc := h.experienceFeedbackAccessFor(r, wsUUID, uuidToString(member.UserID))
+	acc, ok := h.requireExperienceFeedbackAccess(w, r, wsUUID, uuidToString(member.UserID))
+	if !ok {
+		return
+	}
 	ref := chi.URLParam(r, "ref")
 	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
 	if !ok {
@@ -955,7 +973,10 @@ func (h *Handler) AddExperienceFeedbackAttachment(w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	acc := h.experienceFeedbackAccessFor(r, wsUUID, uuidToString(member.UserID))
+	acc, ok := h.requireExperienceFeedbackAccess(w, r, wsUUID, uuidToString(member.UserID))
+	if !ok {
+		return
+	}
 	ref := chi.URLParam(r, "ref")
 	row, ok := h.loadExperienceFeedbackForMember(w, r, acc.storageWS, ref)
 	if !ok {
