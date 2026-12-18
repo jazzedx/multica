@@ -2776,26 +2776,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Post("/", h.CreateDoc)
 				r.Get("/search", h.SearchDocs)
 				r.Post("/reorder", h.ReorderDocTree)
-				// One-way external knowledge base sync. Creating a source is
-				// a person's act: the sync reads with their domain account.
-				r.Route("/sync", func(r chi.Router) {
-					r.Get("/sources", h.ListDocSyncSources)
-					r.With(handler.RequireHumanActor).Post("/sources", h.CreateDocSyncSource)
-					// The source picker reads remote spaces and page trees with
-					// the caller's own domain account before a source exists.
-					r.With(handler.RequireHumanActor).Post("/remote/teams", h.ListDocSyncRemoteTeams)
-					r.With(handler.RequireHumanActor).Post("/remote/spaces", h.ListDocSyncRemoteSpaces)
-					r.With(handler.RequireHumanActor).Post("/remote/tree", h.ListDocSyncRemoteTree)
-					r.Route("/sources/{id}", func(r chi.Router) {
-						r.Patch("/", h.UpdateDocSyncSource)
-						r.With(handler.RequireHumanActor).Delete("/", h.DeleteDocSyncSource)
-						// Editing a source's page range re-reads its remote tree
-						// with the connection the source already stores.
-						r.Post("/remote/tree", h.ListDocSyncSourceTree)
-						r.Post("/run", h.RunDocSync)
-						r.Get("/runs", h.ListDocSyncRuns)
-					})
-				})
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", h.GetDoc)
 					r.Patch("/", h.UpdateDoc)

@@ -37,6 +37,7 @@ import {
   FolderPlus,
   Globe,
   Link as LinkIcon,
+  ListChecks,
   ListChevronsDownUp,
   ListChevronsUpDown,
   Lock,
@@ -52,6 +53,7 @@ import { copyText } from "@multica/ui/lib/clipboard";
 import { cn } from "@multica/ui/lib/utils";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import { Input } from "@multica/ui/components/ui/input";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Switch } from "@multica/ui/components/ui/switch";
 import {
   Popover,
@@ -143,8 +145,7 @@ import {
   type DocDropIntent,
   type DocTreeItem,
 } from "./doc-tree-dnd";
-import { DocSyncDialog } from "./doc-sync-dialog";
-import { DocSyncSourcesPanel } from "./doc-sync-sources-panel";
+import { collapseDocSelection, docDeletionImpact } from "./doc-tree-selection";
 
 export { canDropInto, folderAndDescendants };
 
@@ -220,6 +221,7 @@ export function DeleteDocDialog({
   const p = useWorkspacePaths();
   const wsId = useWorkspaceId();
   const { pathname, push } = useNavigation();
+  const tree = useQuery(docTreeOptions(wsId));
   const docDelete = useDeleteDoc();
   const folderDelete = useDeleteDocFolder();
   const pending = docDelete.isPending || folderDelete.isPending;
@@ -231,9 +233,16 @@ export function DeleteDocDialog({
         removeDocDraft(`${wsId}:${target.item.id}`);
       } else await folderDelete.mutateAsync(target.item.id);
       onOpenChange(false);
+      const impact = docDeletionImpact(
+        [target],
+        tree.data?.folders ?? [],
+        tree.data?.docs ?? [],
+      );
       if (
-        pathname === p.docFolder(target.item.id) ||
-        pathname.startsWith(p.docDetail(target.item.id))
+        [...impact.folderIds].some((id) => pathname === p.docFolder(id)) ||
+        [...impact.docIds].some(
+          (id) => pathname === p.docDetail(id) || pathname.startsWith(p.docDetail(id)),
+        )
       )
         push(p.docs());
     } catch (error) {
@@ -264,6 +273,98 @@ export function DeleteDocDialog({
               : t(($) => $.delete.description, {
                   title: target?.item.title ?? "",
                 })}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={pending}>
+            {t(($) => $.actions.cancel)}
+          </AlertDialogCancel>
+          <Button
+            variant="destructive"
+            disabled={pending}
+            onClick={() => void confirm()}
+          >
+            {t(($) => $.delete.confirm)}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** Confirms and deletes a batch of selected docs and folders. A selected
+ *  folder takes every doc and subfolder under it; a partial failure keeps the
+ *  failed items selected so the caller can retry or adjust the selection. */
+export function BulkDeleteDialog({
+  targets,
+  folders,
+  docs,
+  onOpenChange,
+  onDeleted,
+}: {
+  targets: Item[] | null;
+  folders: readonly DocFolder[];
+  docs: readonly DocSummary[];
+  onOpenChange: (open: boolean) => void;
+  onDeleted: (failed: Item[]) => void;
+}) {
+  const { t } = useT("docs");
+  const p = useWorkspacePaths();
+  const wsId = useWorkspaceId();
+  const { pathname, push } = useNavigation();
+  const docDelete = useDeleteDoc();
+  const folderDelete = useDeleteDocFolder();
+  const list = targets ?? [];
+  const pending = docDelete.isPending || folderDelete.isPending;
+  const confirm = async () => {
+    if (list.length === 0) return;
+    const impact = docDeletionImpact(list, folders, docs);
+    const settled = await Promise.allSettled(
+      list.map((target) =>
+        target.kind === "doc"
+          ? docDelete
+              .mutateAsync(target.item.id)
+              .then(() => removeDocDraft(`${wsId}:${target.item.id}`))
+          : folderDelete.mutateAsync(target.item.id),
+      ),
+    );
+    const failed = list.filter((_, index) => settled[index]?.status === "rejected");
+    if (failed.length > 0) {
+      const first = settled.find(
+        (result): result is PromiseRejectedResult => result.status === "rejected",
+      );
+      toast.error(
+        first?.reason instanceof Error && first.reason.message
+          ? first.reason.message
+          : t(($) => $.errors.delete),
+      );
+      onDeleted(failed);
+    } else {
+      onDeleted([]);
+    }
+    onOpenChange(false);
+    if (
+      [...impact.folderIds].some((id) => pathname === p.docFolder(id)) ||
+      [...impact.docIds].some(
+        (id) => pathname === p.docDetail(id) || pathname.startsWith(p.docDetail(id)),
+      )
+    )
+      push(p.docs());
+  };
+  return (
+    <AlertDialog
+      open={list.length > 0}
+      onOpenChange={(open) => {
+        if (!pending) onOpenChange(open);
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {t(($) => $.bulk.delete_title, { count: list.length })}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {t(($) => $.bulk.delete_description)}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -587,8 +688,6 @@ function DocTreeSettingsPopover({
 }
 
 export function DocTree() {
-  const [syncing, setSyncing] = useState(false);
-  const [managing, setManaging] = useState(false);
   const { t } = useT("docs");
   const p = useWorkspacePaths();
   const wsId = useWorkspaceId();
@@ -708,10 +807,52 @@ export function DocTree() {
   const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null);
   const [moving, setMoving] = useState<MoveTarget | null>(null);
   const [deleting, setDeleting] = useState<Item | null>(null);
+  // Multi-select: only active in selection mode; keys are docTreeItemId().
+  const [selecting, setSelecting] = useState(false);
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
+  const [bulkDeleting, setBulkDeleting] = useState<Item[] | null>(null);
+  const [bulkMoving, setBulkMoving] = useState<Item[] | null>(null);
   const [visibilityTarget, setVisibilityTarget] =
     useState<VisibilityChangeTarget | null>(null);
   const canDelete = useCanDeleteDoc();
   const canReclaim = useCanReclaimDoc();
+
+  const selectedRaw = useMemo(() => {
+    const folderMap = new Map(folders.map((folder) => [folder.id, folder]));
+    const docMap = new Map(docs.map((doc) => [doc.id, doc]));
+    const items: Item[] = [];
+    for (const key of selectedKeys) {
+      const sep = key.indexOf(":");
+      const kind = key.slice(0, sep);
+      const id = key.slice(sep + 1);
+      if (kind === "folder") {
+        const folder = folderMap.get(id);
+        if (folder) items.push({ kind: "folder", item: folder });
+      } else if (kind === "doc") {
+        const doc = docMap.get(id);
+        if (doc) items.push({ kind: "doc", item: doc });
+      }
+    }
+    return items;
+  }, [selectedKeys, folders, docs]);
+  // A selected folder already covers everything inside it for both actions.
+  const selectedItems = useMemo(
+    () => collapseDocSelection(selectedRaw, folders),
+    [selectedRaw, folders],
+  );
+  const toggleSelected = useCallback((item: Item) => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      const key = docTreeItemId(item);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+  const exitSelection = useCallback(() => {
+    setSelecting(false);
+    setSelectedKeys(new Set());
+  }, []);
 
   // --- Drag & drop (@dnd-kit) ---
   const [dragged, setDragged] = useState<Item | null>(null);
@@ -1191,6 +1332,9 @@ export function DocTree() {
               isDragging={
                 dragged?.kind === "folder" && dragged.item.id === folder.id
               }
+              selectable={selecting}
+              selected={selectedKeys.has(docTreeItemId(item))}
+              onToggleSelect={() => toggleSelected(item)}
               actions={(rowMenu) => (
                 <>
                   <button
@@ -1248,6 +1392,9 @@ export function DocTree() {
               dropLine={dropLine}
               isDragging={dragged?.kind === "doc" && dragged.item.id === doc.id}
               linkProps={prefetchDoc(doc.id)}
+              selectable={selecting}
+              selected={selectedKeys.has(docTreeItemId(item))}
+              onToggleSelect={() => toggleSelected(item)}
               actions={(rowMenu) => menu(item, rowMenu)}
             />
           );
@@ -1282,16 +1429,6 @@ export function DocTree() {
           <FolderPlus />
           {t(($) => $.actions.new_folder)}
         </DropdownMenuItem>
-        {scope === "workspace" && (
-          <>
-            <DropdownMenuItem onClick={() => setSyncing(true)}>
-              {t(($) => $.sync.action)}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setManaging(true)}>
-              {t(($) => $.sync.manage_action)}
-            </DropdownMenuItem>
-          </>
-        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -1308,12 +1445,63 @@ export function DocTree() {
           </AppLink>
         }
       >
+        <IconButton
+          label={selecting ? t(($) => $.bulk.exit) : t(($) => $.bulk.select)}
+          tooltipSide="bottom"
+          aria-pressed={selecting}
+          onClick={() => {
+            if (selecting) exitSelection();
+            else {
+              setSelectedKeys(new Set());
+              setSelecting(true);
+            }
+          }}
+          className={cn(
+            "text-muted-foreground",
+            selecting && "bg-surface-selected text-foreground",
+          )}
+        >
+          <ListChecks />
+        </IconButton>
         <DocTreeSettingsPopover
           folderIds={allFolderIds}
           expandedCount={expandedExistingCount}
         />
       </PanelHeader>
       <PanelBody>
+        {selecting && (
+          <div
+            role="toolbar"
+            aria-label={t(($) => $.bulk.toolbar)}
+            className="mb-1 flex items-center gap-1 rounded-md border border-surface-border bg-surface-raised px-1.5 py-1"
+          >
+            <span className="min-w-0 flex-1 truncate px-1 text-caption text-muted-foreground">
+              {t(($) => $.bulk.selected_count, { count: selectedRaw.length })}
+            </span>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={selectedItems.length === 0}
+              onClick={() => setBulkMoving(selectedItems)}
+            >
+              <FolderInput />
+              {t(($) => $.actions.move)}
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              className="text-destructive hover:text-destructive"
+              disabled={selectedItems.length === 0}
+              onClick={() => setBulkDeleting(selectedItems)}
+            >
+              <Trash2 />
+              {t(($) => $.actions.delete)}
+            </Button>
+            <Button size="xs" variant="ghost" onClick={exitSelection}>
+              {t(($) => $.actions.cancel)}
+            </Button>
+          </div>
+        )}
         <DndContext
           sensors={sensors}
           collisionDetection={docTreeCollisionDetection}
@@ -1440,8 +1628,35 @@ export function DocTree() {
           if (!open) setDeleting(null);
         }}
       />
-      <DocSyncDialog open={syncing} onOpenChange={setSyncing} />
-      <DocSyncSourcesPanel open={managing} onOpenChange={setManaging} />
+      <BulkDeleteDialog
+        targets={bulkDeleting}
+        folders={folders}
+        docs={docs}
+        onOpenChange={(open) => {
+          if (!open) setBulkDeleting(null);
+        }}
+        onDeleted={(failed) => {
+          if (failed.length === 0) exitSelection();
+          else setSelectedKeys(new Set(failed.map(docTreeItemId)));
+        }}
+      />
+      <MoveDialog
+        targets={
+          bulkMoving
+            ? bulkMoving.map((target) => ({
+                kind: target.kind,
+                id: target.item.id,
+                title: target.item.title,
+              }))
+            : undefined
+        }
+        onOpenChange={(open) => {
+          if (!open) {
+            setBulkMoving(null);
+            exitSelection();
+          }
+        }}
+      />
     </>
   );
 }
@@ -1486,6 +1701,9 @@ function DocItem({
   dropLine,
   isDragging,
   linkProps,
+  selectable,
+  selected,
+  onToggleSelect,
   actions,
 }: {
   item: Extract<Item, { kind: "doc" }>;
@@ -1498,6 +1716,9 @@ function DocItem({
   dropLine: "before" | "after" | null;
   isDragging: boolean;
   linkProps: Record<string, unknown>;
+  selectable: boolean;
+  selected: boolean;
+  onToggleSelect: () => void;
   actions: (rowMenu: RowMenu) => ReactNode;
 }) {
   const { t } = useT("docs");
@@ -1506,7 +1727,7 @@ function DocItem({
   const { listeners, setNodeRef: setDragRef } = useDraggable({
     id,
     data: { item },
-    disabled: isRenaming,
+    disabled: isRenaming || selectable,
   });
   const { setNodeRef: setDropRef } = useDroppable({
     id,
@@ -1538,6 +1759,16 @@ function DocItem({
       )}
     >
       {dropLine && <DropInsertionLine position={dropLine} />}
+      {selectable && (
+        <Checkbox
+          checked={selected}
+          onCheckedChange={() => onToggleSelect()}
+          aria-label={t(($) => $.bulk.select_item, { title })}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className="relative z-10 shrink-0"
+        />
+      )}
       <FileText className="size-4 shrink-0" />
       {isRenaming ? (
         <InlineNameInput
@@ -1550,19 +1781,31 @@ function DocItem({
       ) : (
         <>
           <TruncatedTooltip content={title} side="right">
-            {/* Stretched over the row, under its actions, so the whole
-                row opens the doc. */}
-            <AppLink
-              href={href}
-              draggable={false}
-              aria-current={active ? "page" : undefined}
-              {...linkProps}
-              className="min-w-0 flex-1 truncate outline-none after:absolute after:inset-0 after:rounded-nav-item focus-visible:after:outline-2 focus-visible:after:outline-ring"
-            >
-              {title}
-            </AppLink>
+            {selectable ? (
+              <button
+                type="button"
+                onClick={onToggleSelect}
+                className="min-w-0 flex-1 cursor-pointer truncate text-left outline-none after:absolute after:inset-0 after:rounded-nav-item focus-visible:after:outline-2 focus-visible:after:outline-ring"
+              >
+                {title}
+              </button>
+            ) : (
+              /* Stretched over the row, under its actions, so the whole
+                  row opens the doc. */
+              <AppLink
+                href={href}
+                draggable={false}
+                aria-current={active ? "page" : undefined}
+                {...linkProps}
+                className="min-w-0 flex-1 truncate outline-none after:absolute after:inset-0 after:rounded-nav-item focus-visible:after:outline-2 focus-visible:after:outline-ring"
+              >
+                {title}
+              </AppLink>
+            )}
           </TruncatedTooltip>
-          <span className={ROW_ACTIONS_CLASS}>{actions(rowMenu)}</span>
+          {!selectable && (
+            <span className={ROW_ACTIONS_CLASS}>{actions(rowMenu)}</span>
+          )}
         </>
       )}
     </li>
@@ -1581,6 +1824,9 @@ function DocFolderItem({
   isDropTarget,
   dropLine,
   isDragging,
+  selectable,
+  selected,
+  onToggleSelect,
   actions,
   children,
 }: {
@@ -1595,6 +1841,9 @@ function DocFolderItem({
   isDropTarget: boolean;
   dropLine: "before" | "after" | null;
   isDragging: boolean;
+  selectable: boolean;
+  selected: boolean;
+  onToggleSelect: () => void;
   actions: (rowMenu: RowMenu) => ReactNode;
   children: ReactNode;
 }) {
@@ -1605,7 +1854,7 @@ function DocFolderItem({
   const { listeners, setNodeRef: setDragRef } = useDraggable({
     id,
     data: { item },
-    disabled: isRenaming,
+    disabled: isRenaming || selectable,
   });
   const { setNodeRef: setDropRef } = useDroppable({
     id,
@@ -1620,6 +1869,7 @@ function DocFolderItem({
   );
 
   const onKeyDown = (event: React.KeyboardEvent) => {
+    if (selectable) return;
     if (event.key === "ArrowRight" && !open) {
       event.preventDefault();
       onOpenChange(true);
@@ -1650,6 +1900,16 @@ function DocFolderItem({
         )}
       >
         {dropLine && <DropInsertionLine position={dropLine} />}
+        {selectable && (
+          <Checkbox
+            checked={selected}
+            onCheckedChange={() => onToggleSelect()}
+            aria-label={t(($) => $.bulk.select_item, { title: folder.title })}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 shrink-0"
+          />
+        )}
         {/* Matches Work panel's TreeToggleRow: FolderOpen/Folder at rest, ChevronRight on hover/focus. */}
         <span className="relative flex size-4 shrink-0 items-center justify-center">
           <span
@@ -1690,8 +1950,8 @@ function DocFolderItem({
                   toggles the folder while the actions stay sibling controls. */}
               <button
                 type="button"
-                aria-expanded={open}
-                onClick={() => onOpenChange(!open)}
+                aria-expanded={selectable ? undefined : open}
+                onClick={() => (selectable ? onToggleSelect() : onOpenChange(!open))}
                 onKeyDown={onKeyDown}
                 className="min-w-0 flex-1 cursor-pointer truncate text-left outline-none after:absolute after:inset-0 after:rounded-nav-item focus-visible:after:outline-2 focus-visible:after:outline-ring"
               >
@@ -1704,7 +1964,9 @@ function DocFolderItem({
                 className="group-hover/row:hidden group-has-[:focus-visible]/row:hidden group-data-menu-open/row:hidden [@media(pointer:coarse)]:hidden"
               />
             )}
-            <span className={ROW_ACTIONS_CLASS}>{actions(rowMenu)}</span>
+            {!selectable && (
+              <span className={ROW_ACTIONS_CLASS}>{actions(rowMenu)}</span>
+            )}
           </>
         )}
       </div>

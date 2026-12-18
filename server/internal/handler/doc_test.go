@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
@@ -84,7 +85,7 @@ func TestDocDeleteHumanOnlyAndHistoryCleanup(t *testing.T) {
 	}
 }
 
-func TestDocFolderCycleAndNonemptyDelete(t *testing.T) {
+func TestDocFolderCycleAndRecursiveDelete(t *testing.T) {
 	create := func(parent *string) DocFolderResponse {
 		var f DocFolderResponse
 		testutil.Call(t, testHandler.CreateDocFolder, newRequest("POST", "/api/doc-folders", map[string]any{"title": "Guides", "parent_id": parent})).Want(http.StatusCreated).JSON(&f)
@@ -94,12 +95,78 @@ func TestDocFolderCycleAndNonemptyDelete(t *testing.T) {
 	root := create(nil)
 	child := create(&root.ID)
 	testutil.Call(t, testHandler.MoveDocFolder, withURLParam(newRequest("POST", "/move", map[string]any{"parent_id": child.ID}), "id", root.ID)).Want(http.StatusBadRequest)
-	testutil.Call(t, testHandler.DeleteDocFolder, withURLParam(newRequest("DELETE", "/folder", nil), "id", root.ID)).Want(http.StatusConflict)
+
+	var subtreeDoc DocResponse
+	testutil.Call(t, testHandler.CreateDoc, newRequest("POST", "/api/docs", map[string]any{"title": "Nested", "content": "body", "folder_id": child.ID})).Want(http.StatusCreated).JSON(&subtreeDoc)
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), "DELETE FROM doc_version WHERE doc_id = $1", subtreeDoc.ID)
+		testPool.Exec(context.Background(), "DELETE FROM doc_revision WHERE doc_id = $1", subtreeDoc.ID)
+		testPool.Exec(context.Background(), "DELETE FROM doc WHERE id = $1", subtreeDoc.ID)
+	})
+
 	req := withURLParam(newRequest("DELETE", "/folder", nil), "id", child.ID)
 	req.Header.Set("X-Actor-Source", "task_token")
 	testutil.Call(t, testHandler.DeleteDocFolder, req).Want(http.StatusForbidden)
-	testutil.Call(t, testHandler.MoveDocFolder, withURLParam(newRequest("POST", "/move", map[string]any{"parent_id": nil}), "id", child.ID)).Want(http.StatusOK)
+
+	// Deleting a non-empty folder removes the folder, its subfolders and the
+	// docs inside them together with their history.
 	testutil.Call(t, testHandler.DeleteDocFolder, withURLParam(newRequest("DELETE", "/folder", nil), "id", root.ID)).Want(http.StatusNoContent)
+	if count := dbfx.Count(t, "SELECT count(*) FROM doc_folder WHERE id IN ($1, $2)", root.ID, child.ID); count != 0 {
+		t.Fatalf("recursive folder delete left %d folders", count)
+	}
+	if count := dbfx.Count(t, "SELECT count(*) FROM doc WHERE id = $1", subtreeDoc.ID); count != 0 {
+		t.Fatalf("recursive folder delete left %d docs", count)
+	}
+	if count := dbfx.Count(t, "SELECT count(*) FROM doc_version WHERE doc_id = $1", subtreeDoc.ID); count != 0 {
+		t.Fatalf("recursive folder delete left %d snapshots", count)
+	}
+}
+
+func TestDocFolderDeleteRequiresSubtreePermission(t *testing.T) {
+	ws := dbfx.Workspace(t, "folder delete permissions", "folder-del-"+uuid.NewString())
+	alice := dbfx.User(t, "Alice", "alice-fdel-"+uuid.NewString()+"@example.test")
+	bob := dbfx.User(t, "Bob", "bob-fdel-"+uuid.NewString()+"@example.test")
+	dbfx.Member(t, ws, alice, "member")
+	dbfx.Member(t, ws, bob, "member")
+	reqAs := func(user, method, path string, body any) *http.Request {
+		req := newRequestAs(user, method, path, body)
+		req.Header.Set("X-Workspace-ID", ws)
+		return req
+	}
+
+	var folder DocFolderResponse
+	testutil.Call(t, testHandler.CreateDocFolder, reqAs(alice, "POST", "/api/doc-folders", map[string]any{"title": "Shared"})).Want(http.StatusCreated).JSON(&folder)
+	t.Cleanup(func() { dbfx.Exec(t, "DELETE FROM doc_folder WHERE id = $1", folder.ID) })
+	var child DocFolderResponse
+	testutil.Call(t, testHandler.CreateDocFolder, reqAs(alice, "POST", "/api/doc-folders", map[string]any{"title": "Child", "parent_id": folder.ID})).Want(http.StatusCreated).JSON(&child)
+	t.Cleanup(func() { dbfx.Exec(t, "DELETE FROM doc_folder WHERE id = $1", child.ID) })
+	var aliceDoc DocResponse
+	testutil.Call(t, testHandler.CreateDoc, reqAs(alice, "POST", "/api/docs", map[string]any{"title": "Alice doc", "folder_id": child.ID})).Want(http.StatusCreated).JSON(&aliceDoc)
+	t.Cleanup(func() {
+		dbfx.Exec(t, "DELETE FROM doc_version WHERE doc_id = $1", aliceDoc.ID)
+		dbfx.Exec(t, "DELETE FROM doc_revision WHERE doc_id = $1", aliceDoc.ID)
+		dbfx.Exec(t, "DELETE FROM doc WHERE id = $1", aliceDoc.ID)
+	})
+	var bobDoc DocResponse
+	testutil.Call(t, testHandler.CreateDoc, reqAs(bob, "POST", "/api/docs", map[string]any{"title": "Bob doc", "folder_id": child.ID})).Want(http.StatusCreated).JSON(&bobDoc)
+	t.Cleanup(func() {
+		dbfx.Exec(t, "DELETE FROM doc_version WHERE doc_id = $1", bobDoc.ID)
+		dbfx.Exec(t, "DELETE FROM doc_revision WHERE doc_id = $1", bobDoc.ID)
+		dbfx.Exec(t, "DELETE FROM doc WHERE id = $1", bobDoc.ID)
+	})
+
+	// Alice created the folder, but Bob's doc inside it is not hers to delete.
+	testutil.Call(t, testHandler.DeleteDocFolder, withURLParam(reqAs(alice, "DELETE", "/api/doc-folders/"+folder.ID, nil), "id", folder.ID)).Want(http.StatusForbidden)
+	if count := dbfx.Count(t, "SELECT count(*) FROM doc WHERE id IN ($1, $2)", aliceDoc.ID, bobDoc.ID); count != 2 {
+		t.Fatalf("refused folder delete removed docs: %d left", count)
+	}
+
+	// A workspace owner/admin may delete the whole subtree, other members' docs included.
+	dbfx.Exec(t, "UPDATE member SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2", ws, bob)
+	testutil.Call(t, testHandler.DeleteDocFolder, withURLParam(reqAs(bob, "DELETE", "/api/doc-folders/"+folder.ID, nil), "id", folder.ID)).Want(http.StatusNoContent)
+	if count := dbfx.Count(t, "SELECT count(*) FROM doc WHERE id IN ($1, $2)", aliceDoc.ID, bobDoc.ID); count != 0 {
+		t.Fatalf("admin folder delete left %d docs", count)
+	}
 }
 
 func TestDocEditsMergeIntoOneVersionPerEditingStretch(t *testing.T) {

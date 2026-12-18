@@ -6,13 +6,11 @@ import type {
   CreateDocCommentRequest,
   CreateDocFolderRequest,
   CreateDocRequest,
-  CreateDocSyncSourceRequest,
   Doc,
   DocTree,
   DocVisibility,
   ReorderDocTreeRequest,
   UpdateDocRequest,
-  UpdateDocSyncSourceRequest,
 } from "../types";
 import { docKeys } from "./queries";
 import { canMoveFolder } from "./tree";
@@ -402,48 +400,5 @@ export function useDeleteDocComment(docId: string) {
   return useMutation({
     mutationFn: (commentId: string) => api.deleteDocComment(docId, commentId),
     onSettled: () => invalidate(docId),
-  });
-}
-
-/** Starts one external knowledge base sync. The run continues in the
- *  background; the source list polls until its status settles. */
-export function useRunDocSync() {
-  const { qc, wsId } = useDocTreeCache();
-  return useMutation({
-    mutationFn: (sourceId: string) => api.runDocSync(sourceId),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: docKeys.syncSources(wsId) });
-    },
-  });
-}
-
-export function useCreateDocSyncSource() {
-  const { qc, wsId } = useDocTreeCache();
-  return useMutation({
-    mutationFn: (data: CreateDocSyncSourceRequest) => api.createDocSyncSource(data),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: docKeys.syncSources(wsId) });
-    },
-  });
-}
-
-export function useUpdateDocSyncSource() {
-  const { qc, wsId } = useDocTreeCache();
-  return useMutation({
-    mutationFn: ({ id, ...data }: { id: string } & UpdateDocSyncSourceRequest) =>
-      api.updateDocSyncSource(id, data),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: docKeys.syncSources(wsId) });
-    },
-  });
-}
-
-export function useDeleteDocSyncSource() {
-  const { qc, wsId } = useDocTreeCache();
-  return useMutation({
-    mutationFn: (sourceId: string) => api.deleteDocSyncSource(sourceId),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: docKeys.syncSources(wsId) });
-    },
   });
 }
