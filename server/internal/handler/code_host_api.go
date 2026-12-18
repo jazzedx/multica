@@ -99,16 +99,16 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	var user string
 	if isMachineCredentialActor(r) {
-		run, ok := h.relayGitRun(ctx, r.Header.Get("X-Task-ID"), conn.AuthMode == "personal")
+		run, task, ok := h.relayGitRun(ctx, r.Header.Get("X-Task-ID"), conn.AuthMode == "personal")
 		if !ok || run.Workspace != ws {
 			writeError(w, 403, "active workspace task required")
 			return
 		}
-		if run.Squad != "" && !h.codeHostAPIInProject(r, run, conns, conn, in.APIRequest) {
+		if run.Squad != "" && !h.codeHostAPIInProject(r, run, task, conns, conn, in.APIRequest) {
 			writeError(w, 403, "squad Git access is limited to the assigned project's repositories")
 			return
 		}
-		if conn.AuthMode != "personal" && !h.codeHostAPIInProject(r, run, conns, conn, in.APIRequest) {
+		if conn.AuthMode != "personal" && !h.codeHostAPIInProject(r, run, task, conns, conn, in.APIRequest) {
 			writeError(w, 403, "this code host uses a shared token; a task may only call paths under its project's repositories (GitLab projects/<url-encoded path>/…, Gitea repos/<owner>/<repo>/…)")
 			return
 		}
@@ -146,12 +146,12 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 
-func (h *Handler) codeHostAPIInProject(r *http.Request, run poissonRun, conns []db.VcsConnection, conn db.VcsConnection, in pullrequest.APIRequest) bool {
+func (h *Handler) codeHostAPIInProject(r *http.Request, run poissonRun, task db.AgentTaskQueue, conns []db.VcsConnection, conn db.VcsConnection, in pullrequest.APIRequest) bool {
 	target := in.Repository(conn.Provider)
 	if target == "" {
 		return false
 	}
-	project, err := h.currentGitProject(r.Context(), run)
+	project, err := h.currentGitProject(r.Context(), run, task)
 	if err != nil {
 		return false
 	}

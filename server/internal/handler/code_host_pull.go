@@ -78,12 +78,12 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 	var user string
 	if isMachineCredentialActor(r) {
 		taskID := r.Header.Get("X-Task-ID")
-		run, ok := h.relayGitRun(ctx, taskID, conn.AuthMode == "personal")
+		run, task, ok := h.relayGitRun(ctx, taskID, conn.AuthMode == "personal")
 		if !ok || run.Workspace != ws {
 			writeError(w, 403, "active workspace task required")
 			return
 		}
-		project, err := h.currentGitProject(ctx, run)
+		project, err := h.currentGitProject(ctx, run, task)
 		if err != nil {
 			writeError(w, 403, "task project unavailable")
 			return

@@ -93,7 +93,7 @@ func TestWorkspaceRelayGitTaskScope(t *testing.T) {
 	if !ok {
 		t.Fatal("no live task principal")
 	}
-	project, err := h.currentGitProject(ctx, run)
+	project, err := h.currentGitProject(ctx, run, task)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,12 +133,12 @@ func TestWorkspaceRelayGitTaskScope(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		live, ok := h.relayGitRun(ctx, chatID, false)
+		live, liveTask, ok := h.relayGitRun(ctx, chatID, false)
 		if !ok {
 			t.Fatal("missing fixed task")
 		}
 		f.Insert(t, "project_resource", testutil.Cols{"project_id": proj, "workspace_id": ws, "resource_type": "github_repo", "resource_ref": `{"url":"https://git.example.test/project/repo.git"}`, "position": 0})
-		p, err := h.currentGitProject(ctx, live)
+		p, err := h.currentGitProject(ctx, live, liveTask)
 		if err != nil || p.ProjectID != proj || len(p.Repos) != 1 {
 			t.Fatal("missing chat project", err)
 		}
@@ -147,7 +147,7 @@ func TestWorkspaceRelayGitTaskScope(t *testing.T) {
 			t.Fatal("missing chat project credential", err)
 		}
 		f.Exec(t, "UPDATE chat_session SET project_id=NULL WHERE id=$1", chat)
-		workspaceCtx, err := h.currentGitProject(ctx, live)
+		workspaceCtx, err := h.currentGitProject(ctx, live, liveTask)
 		if err != nil || len(workspaceCtx.Repos) != 1 || workspaceCtx.Repos[0].URL != "https://git.example.test/team/repo.git" {
 			t.Fatal("chat without project should fall back to workspace repos", err, workspaceCtx.Repos)
 		}

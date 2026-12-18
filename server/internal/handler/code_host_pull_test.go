@@ -79,11 +79,11 @@ func TestCodeHostDirectGitAndPullRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, ok := h.relayGitRun(ctx, id, false)
+	run, live, ok := h.relayGitRun(ctx, id, false)
 	if !ok {
 		t.Fatal("no live task")
 	}
-	project, err := h.currentGitProject(ctx, run)
+	project, err := h.currentGitProject(ctx, run, live)
 	if err != nil {
 		t.Fatal(err)
 	}

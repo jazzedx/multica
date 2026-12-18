@@ -17,7 +17,7 @@ func TestSquadGitRequiresLiveMemberEvidence(t *testing.T) {
 	id := dbfx.Task(t, agent, cols)
 	check := func(id string, want bool) {
 		t.Helper()
-		got, ok := testHandler.relayGitRun(ctx, id, true)
+		got, _, ok := testHandler.relayGitRun(ctx, id, true)
 		if ok != want || ok && (got.User != testUserID || got.Issue != issue) {
 			t.Fatalf("personal Git allowed=%v, want %v, user=%s", ok, want, got.User)
 		}

@@ -112,7 +112,7 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 		}
 		run, checked := byMode[conn.AuthMode]
 		if !checked {
-			run, _ = h.relayGitRun(ctx, task.ID.String(), conn.AuthMode == "personal")
+			run, _, _ = h.relayGitRun(ctx, task.ID.String(), conn.AuthMode == "personal")
 			byMode[conn.AuthMode] = run
 		}
 		if run.Task == "" || run.Workspace != resp.WorkspaceID || !relayClaimBoundToTask(task, run) {
@@ -186,27 +186,37 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 	return nil
 }
 
-func (h *Handler) relayGitRun(ctx context.Context, taskID string, personal bool) (poissonRun, bool) {
+// relayGitRun also returns the task row it loaded, so callers can hand it to
+// currentGitProject instead of reading the same row again on every Git
+// request.
+func (h *Handler) relayGitRun(ctx context.Context, taskID string, personal bool) (poissonRun, db.AgentTaskQueue, bool) {
 	bound, ok := h.relayMCPTask(ctx, taskID)
-	if !ok || !personal {
-		return bound, ok
+	if !ok {
+		return poissonRun{}, db.AgentTaskQueue{}, false
 	}
 	task, err := h.Queries.GetAgentTask(ctx, parseUUID(bound.Task))
 	if err != nil {
-		return poissonRun{}, false
+		return poissonRun{}, db.AgentTaskQueue{}, false
 	}
+	if !personal {
+		return bound, task, true
+	}
+	var run poissonRun
 	if task.SquadID.Valid || task.UsageSquadID.Valid && task.OriginatorSource.String == "delegation" {
-		return h.squadGitPrincipal(ctx, task, bound)
+		run, ok = h.squadGitPrincipal(ctx, task, bound)
+	} else {
+		run, ok = h.relayTaskPrincipalForClaim(ctx, task, bound)
 	}
-	return h.relayTaskPrincipalForClaim(ctx, task, bound)
+	return run, task, ok
 }
 
-func (h *Handler) currentGitProject(ctx context.Context, run poissonRun) (claimProjectContext, error) {
+// currentGitProject resolves the project of the run's task. The task must be
+// the row relayGitRun returned for the same run.
+func (h *Handler) currentGitProject(ctx context.Context, run poissonRun, task db.AgentTaskQueue) (claimProjectContext, error) {
 	ws := parseUUID(run.Workspace)
 	unavailable := errors.New("task Git project unavailable")
-	task, err := h.Queries.GetAgentTask(ctx, parseUUID(run.Task))
-	if err != nil {
-		return claimProjectContext{}, err
+	if uuidToString(task.ID) != run.Task {
+		return claimProjectContext{}, unavailable
 	}
 	agent, err := h.Queries.GetAgent(ctx, parseUUID(run.Agent))
 	if err != nil {
@@ -307,12 +317,12 @@ func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	run, ok := h.relayGitRun(ctx, claims.Run.Task, claims.Run.User != "")
+	run, task, ok := h.relayGitRun(ctx, claims.Run.Task, claims.Run.User != "")
 	if !ok || !relayBrokerPrincipalMatches(claims.Run, run) {
 		w.WriteHeader(403)
 		return
 	}
-	project, err := h.currentGitProject(ctx, run)
+	project, err := h.currentGitProject(ctx, run, task)
 	if err != nil || project.ProjectID != claims.Project {
 		w.WriteHeader(403)
 		return
