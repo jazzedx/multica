@@ -24,12 +24,13 @@ var _ ChangeStore = (*db.Queries)(nil)
 // previous saved version. The diff lens reads this instead of guessing from
 // status or evidence counts on the client.
 type EntryChange struct {
-	Change          string   `json:"change"` // added | revised | unchanged
-	DocID           string   `json:"doc_id"`
-	Revision        int64    `json:"revision"`
-	VersionNumber   int32    `json:"version_number"`
-	PreviousVersion int32    `json:"previous_version"`
-	ChangedFields   []string `json:"changed_fields"`
+	Change          string          `json:"change"` // added | revised | unchanged
+	DocID           string          `json:"doc_id"`
+	Revision        int64           `json:"revision"`
+	VersionNumber   int32           `json:"version_number"`
+	PreviousVersion int32           `json:"previous_version"`
+	ChangedFields   []string        `json:"changed_fields"`
+	Previous        *KnowledgeEntry `json:"previous,omitempty"`
 }
 
 // ChangeSet maps every current knowledge entry ID to its revision change.
@@ -103,6 +104,8 @@ func LoadChanges(ctx context.Context, store ChangeStore, workspaceID pgtype.UUID
 					} else {
 						record.Change = "revised"
 						record.ChangedFields = fields
+						snapshot := previous
+						record.Previous = &snapshot
 					}
 				}
 				changes.Entries[entry.ID] = record

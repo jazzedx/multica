@@ -122,6 +122,8 @@ export interface EntryChangeInfo {
   versionNumber: number;
   previousVersion: number;
   changedFields: readonly string[];
+  /** Previous-version entry snapshot for revised entries (absent on old servers). */
+  previous?: KnowledgeBaseEntry | null;
 }
 
 export interface KnowledgeBaseChanges {
@@ -300,7 +302,11 @@ export function parseKnowledgeBaseChanges(raw: unknown): KnowledgeBaseChanges | 
       if (!item || !id) continue;
       const change = asString(item.change);
       if (change !== "added" && change !== "revised" && change !== "unchanged") continue;
-      entries[id] = {
+      const previousRecord = asRecord(item.previous);
+      const previous = previousRecord
+        ? parseEntry({ ...previousRecord, id: asString(previousRecord.id, id) })
+        : null;
+      const info: EntryChangeInfo = {
         change,
         docId: asString(item.doc_id),
         revision: asNumber(item.revision),
@@ -308,6 +314,8 @@ export function parseKnowledgeBaseChanges(raw: unknown): KnowledgeBaseChanges | 
         previousVersion: asNumber(item.previous_version),
         changedFields: asStringArray(item.changed_fields),
       };
+      if (previous) info.previous = previous;
+      entries[id] = info;
     }
   }
   return { projectId: asString(record.project_id), entries };
@@ -1076,6 +1084,177 @@ export function researchEntryChangeKind(
 }
 
 /**
+ * Review state shown on the structured card header: conflict wins over
+ * pending/confirmed, then the doc-version change signal, then entry status.
+ */
+export type EntryReviewState = "conflict" | "added" | "revised" | "pending" | "confirmed" | "deprecated";
+
+export function entryReviewState(
+  entry: KnowledgeBaseEntry,
+  change?: EntryChangeInfo | null,
+): EntryReviewState {
+  const kind = researchEntryChangeKind(entry, change);
+  if (kind === "conflict") return "conflict";
+  if (kind === "locked") return "confirmed";
+  if (entry.status === "已废弃") return "deprecated";
+  if (kind === "added") return "added";
+  if (kind === "revised") return "revised";
+  return "pending";
+}
+
+export interface MaterialSourceAnchor {
+  materialId: string;
+  display: string;
+  meta: string;
+  label: string;
+}
+
+/**
+ * Builds a source anchor only from persisted material metadata (attachment
+ * name, material name, source, collectedAt). Never fabricates timestamps.
+ */
+export function materialSourceAnchor(
+  material: Pick<
+    KnowledgeBaseMaterial,
+    "materialId" | "name" | "source" | "collectedAt" | "attachments"
+  > & { docTitle?: string },
+): MaterialSourceAnchor {
+  const attachment = material.attachments?.[0];
+  const display =
+    attachment?.name?.trim() ||
+    material.name.trim() ||
+    material.docTitle?.trim() ||
+    material.materialId.trim();
+  const source = material.source.trim();
+  const meta = source || material.collectedAt.trim() || material.materialId.trim();
+  return {
+    materialId: material.materialId,
+    display,
+    meta,
+    label: meta ? `来源: ${display} · ${meta}` : `来源: ${display}`,
+  };
+}
+
+export interface EntrySourceAnchor {
+  materialId: string | null;
+  label: string;
+}
+
+/** The card's fixed bottom anchor, sourced from real material metadata or entry.source. */
+export function entrySourceAnchor(
+  catalog: ProjectKnowledgeBase | null,
+  entry: KnowledgeBaseEntry,
+): EntrySourceAnchor {
+  const material = catalog ? evidenceForEntry(catalog, entry)[0] : undefined;
+  if (material) {
+    const anchor = materialSourceAnchor(material);
+    return { materialId: anchor.materialId, label: anchor.label };
+  }
+  const raw = entry.source.trim();
+  const label = raw ? `来源: ${raw}` : "来源: 未登记";
+  return { materialId: null, label };
+}
+
+export interface ConflictFieldSnapshot {
+  title: string;
+  content: string;
+  condition: string;
+  action: string;
+  exception: string;
+  flowSteps: string;
+  flowException: string;
+  constraintCategory: string;
+  constraintImpact: string;
+  source: string;
+  status: string;
+}
+
+export function conflictSnapshotForEntry(entry: KnowledgeBaseEntry): ConflictFieldSnapshot {
+  return {
+    title: entry.title,
+    content: entry.content,
+    condition: entry.condition,
+    action: entry.action,
+    exception: entry.exception,
+    flowSteps: entry.flowSteps,
+    flowException: entry.flowException,
+    constraintCategory: entry.constraintCategory,
+    constraintImpact: entry.constraintImpact,
+    source: entry.source,
+    status: entry.status,
+  };
+}
+
+export interface EntryConflictDiff {
+  /** Existing knowledge-base side; current entry snapshot when no previous value exists. */
+  existing: ConflictFieldSnapshot;
+  /** Incoming extracted side represented by the conflict entry/draft. */
+  incoming: ConflictFieldSnapshot;
+  degraded: boolean;
+  existingId: string | null;
+}
+
+/**
+ * Left/right conflict comparison. Uses the previous-version snapshot when
+ * available; otherwise degrades to the current entry snapshot on the left
+ * (stage 1 fallback) and flags `degraded` so the UI can say so honestly.
+ */
+export function buildEntryConflictDiff(
+  entry: KnowledgeBaseEntry,
+  change?: EntryChangeInfo | null,
+): EntryConflictDiff {
+  const incoming = conflictSnapshotForEntry(entry);
+  const previous = change?.previous ?? null;
+  if (previous) {
+    return {
+      existing: conflictSnapshotForEntry(previous),
+      incoming,
+      degraded: false,
+      existingId: previous.id || entry.id,
+    };
+  }
+  return {
+    existing: conflictSnapshotForEntry(entry),
+    incoming,
+    degraded: true,
+    existingId: entry.id,
+  };
+}
+
+export function buildDraftConflictDiff(
+  existing: KnowledgeBaseEntry | null,
+  draft: Pick<KnowledgeDraft, "title" | "content" | "source">,
+): EntryConflictDiff {
+  const incoming: ConflictFieldSnapshot = {
+    title: draft.title,
+    content: draft.content,
+    condition: "",
+    action: "",
+    exception: "",
+    flowSteps: "",
+    flowException: "",
+    constraintCategory: "",
+    constraintImpact: "",
+    source: draft.source,
+    status: "待确认",
+  };
+  if (existing) {
+    return {
+      existing: conflictSnapshotForEntry(existing),
+      incoming,
+      degraded: false,
+      existingId: existing.id,
+    };
+  }
+  return {
+    existing: { ...incoming },
+    incoming,
+    degraded: true,
+    existingId: draft.source || null,
+  };
+}
+
+/**
  * Single predicate shared by the canvas filter and the filter counts so the
  * capsule numbers always match the visible rows.
  */
@@ -1194,6 +1373,9 @@ export interface KnowledgeDraft {
   title: string;
   content: string;
   source: string;
+  /** Existing entry id this draft conflicts with (server-validated). */
+  conflictWith?: string;
+  conflictReason?: string;
 }
 
 export type KnowledgeDraftReply =
@@ -1223,12 +1405,18 @@ export function parseKnowledgeDraftReply(raw: unknown): KnowledgeDraftReply | nu
       const title = asString(item.title).trim();
       const content = asString(item.content).trim();
       if (!isKnowledgeDraftCategoryKey(category) || !title || !content) continue;
-      entries.push({
+      const draft: KnowledgeDraft = {
         category,
         title,
         content,
         source: asString(item.source).trim(),
-      });
+      };
+      const conflictWith = asString(item.conflictWith).trim();
+      if (conflictWith) {
+        draft.conflictWith = conflictWith;
+        draft.conflictReason = asString(item.conflictReason).trim();
+      }
+      entries.push(draft);
     }
   }
   return { available: true, entries };
@@ -1247,6 +1435,8 @@ export interface DraftKnowledgeEntry {
   source: string;
   relatedRequirements: string[];
   status: string;
+  conflictWith?: string;
+  conflictReason?: string;
 }
 
 /**
@@ -1323,6 +1513,8 @@ export function allocateDraftEntriesForMaterials(
       source,
       relatedRequirements: [...material.relatedRequirements],
       status: "待确认",
+      ...(draft.conflictWith ? { conflictWith: draft.conflictWith } : {}),
+      ...(draft.conflictWith && draft.conflictReason ? { conflictReason: draft.conflictReason } : {}),
     });
   }
   return allocated;

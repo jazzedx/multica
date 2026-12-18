@@ -8,6 +8,8 @@ import {
   appendMaterialAttachment,
   applyMaterialSelection,
   assistantTraceComment,
+  buildDraftConflictDiff,
+  buildEntryConflictDiff,
   buildConfirmationMarkdown,
   buildNewGapOpenQuestion,
   buildSuggestedQuestionOpenQuestion,
@@ -18,6 +20,8 @@ import {
   domainEntries,
   domainForCategoryKey,
   entryBodyText,
+  entryReviewState,
+  entrySourceAnchor,
   evidenceForEntry,
   filterResearchMaterials,
   flowStepsForEntry,
@@ -31,6 +35,7 @@ import {
   knowledgeBaseSummary,
   knowledgeLinkedToMaterial,
   materialAttachmentHref,
+  materialSourceAnchor,
   matchesResearchFilter,
   nextKnowledgeId,
   nextMaterialId,
@@ -1371,5 +1376,165 @@ describe("unified agent context, intent replies and inline gap answers (MULT-121
     expect(updated.content).toContain("补充：补充超期处理");
     expect(updated.content).toContain("现场回答：专票需财务审核");
     expect(updated.status).toBe("待确认");
+  });
+});
+
+describe("structured review cards, conflict diff and source anchors (MULT-122)", () => {
+  it("parses previous snapshots and draft conflict markers without breaking legacy shapes", () => {
+    const changes = parseKnowledgeBaseChanges({
+      project_id: "p1",
+      entries: {
+        "BR-001": {
+          change: "revised",
+          doc_id: "d-br",
+          revision: 5,
+          version_number: 5,
+          previous_version: 4,
+          changed_fields: ["content"],
+          previous: {
+            id: "BR-001",
+            title: "退款时限",
+            content: "7 天内可退款",
+            source: "MAT-001",
+            related_requirements: [],
+            status: "已确认",
+          },
+        },
+      },
+    });
+    expect(changes?.entries["BR-001"]?.previous).toMatchObject({
+      id: "BR-001",
+      title: "退款时限",
+      content: "7 天内可退款",
+      status: "已确认",
+    });
+    expect(
+      parseKnowledgeBaseChanges({
+        project_id: "p1",
+        entries: { "BR-001": { change: "added" } },
+      })?.entries["BR-001"]?.previous,
+    ).toBeUndefined();
+
+    expect(
+      parseKnowledgeDraftReply({
+        available: true,
+        entries: [
+          {
+            category: "business_rule",
+            title: "退款新口径",
+            content: "14 天内可退款",
+            source: "MAT-001",
+            conflictWith: "BR-001",
+            conflictReason: "与现行 7 天口径冲突",
+          },
+        ],
+      }),
+    ).toEqual({
+      available: true,
+      entries: [
+        {
+          category: "business_rule",
+          title: "退款新口径",
+          content: "14 天内可退款",
+          source: "MAT-001",
+          conflictWith: "BR-001",
+          conflictReason: "与现行 7 天口径冲突",
+        },
+      ],
+    });
+  });
+
+  it("carries conflict markers through draft allocation while keeping pending status", () => {
+    const catalog = parseKnowledgeBase(RAW_CATALOG)!;
+    const material = {
+      materialId: "MAT-001",
+      searchableText: "客户希望支持导出。",
+      relatedRequirements: ["MULT-1"],
+    };
+    const [allocated] = allocateDraftEntries(catalog, material, [
+      {
+        category: "business_rule",
+        title: "退款新口径",
+        content: "14 天内可退款",
+        source: "MAT-001",
+        conflictWith: "BR-001",
+        conflictReason: "与现行 7 天口径冲突",
+      },
+    ]);
+    expect(allocated).toMatchObject({
+      id: "BR-002",
+      status: "待确认",
+      conflictWith: "BR-001",
+      conflictReason: "与现行 7 天口径冲突",
+    });
+  });
+
+  it("derives review state, source anchors and conflict diff columns from real metadata", () => {
+    const catalog = parseKnowledgeBase(RAW_CATALOG)!;
+    const br = catalog.knowledge[0]!.entries[0]!;
+    const oq = catalog.knowledge[1]!.entries[0]!;
+    const change = (value: EntryChangeInfo["change"], previous?: KnowledgeBaseEntry): EntryChangeInfo => ({
+      change: value,
+      docId: "d-br",
+      revision: 5,
+      versionNumber: 5,
+      previousVersion: 4,
+      changedFields: ["content"],
+      ...(previous ? { previous } : {}),
+    });
+
+    expect(entryReviewState(br, change("unchanged"))).toBe("confirmed");
+    expect(entryReviewState(oq, change("unchanged"))).toBe("conflict");
+    expect(entryReviewState({ ...br, status: "待确认" }, change("added"))).toBe("added");
+    expect(entryReviewState({ ...br, status: "待确认" }, change("revised"))).toBe("revised");
+    expect(entryReviewState({ ...br, status: "待确认" }, change("unchanged"))).toBe("pending");
+    expect(entryReviewState({ ...br, status: "已废弃" }, change("unchanged"))).toBe("deprecated");
+
+    expect(
+      materialSourceAnchor({
+        materialId: "MAT-001",
+        name: "客户访谈",
+        source: "",
+        collectedAt: "2026-12-01",
+        attachments: [{ name: "客户访谈录音.mp3", url: "https://files/a.mp3" }],
+      }).label,
+    ).toBe("来源: 客户访谈录音.mp3 · 2026-12-01");
+    expect(evidenceForEntry(catalog, br)).toHaveLength(1);
+    expect(entrySourceAnchor(catalog, br)).toEqual({
+      materialId: "MAT-001",
+      label: "来源: 访谈.pdf · 客户现场",
+    });
+    expect(entrySourceAnchor(null, { ...br, source: "MAT-009" })).toEqual({
+      materialId: null,
+      label: "来源: MAT-009",
+    });
+
+    const previous = { ...br, content: "7 天内可退款", source: "MAT-001" };
+    const diff = buildEntryConflictDiff({ ...br, content: "14 天内可退款", source: "MAT-002" }, change("revised", previous));
+    expect(diff.degraded).toBe(false);
+    expect(diff.existingId).toBe("BR-001");
+    expect(diff.existing.content).toBe("7 天内可退款");
+    expect(diff.incoming.content).toBe("14 天内可退款");
+    expect(diff.incoming.source).toBe("MAT-002");
+
+    const degraded = buildEntryConflictDiff({ ...br, content: "14 天内可退款" }, change("added"));
+    expect(degraded.degraded).toBe(true);
+    expect(degraded.existing.content).toBe("14 天内可退款");
+
+    const draftDiff = buildDraftConflictDiff(br, {
+      title: "退款新口径",
+      content: "14 天内可退款",
+      source: "MAT-002",
+    });
+    expect(draftDiff.degraded).toBe(false);
+    expect(draftDiff.existing.title).toBe(br.title);
+    expect(draftDiff.incoming).toMatchObject({
+      title: "退款新口径",
+      content: "14 天内可退款",
+      source: "MAT-002",
+    });
+    expect(
+      buildDraftConflictDiff(null, { title: "x", content: "y", source: "MAT-002" }).degraded,
+    ).toBe(true);
   });
 });

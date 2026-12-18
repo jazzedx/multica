@@ -34,6 +34,31 @@ const (
 	WriteActionArbitrate = "arbitrate"
 )
 
+// Decision codes extend arbitrate with explicit conflict outcomes while the
+// legacy free-text decision stays supported for older clients.
+const (
+	DecisionAdoptNew     = "adopt_new"
+	DecisionKeepExisting = "keep_existing"
+	DecisionMergeBranch  = "merge_branch"
+
+	ArbitrationLabelAdoptNew     = "采用新规则"
+	ArbitrationLabelKeepExisting = "保留原规则"
+	ArbitrationLabelMergeBranch  = "合并为条件分支"
+)
+
+func arbitrationLabelForCode(code string) (string, bool) {
+	switch code {
+	case DecisionAdoptNew:
+		return ArbitrationLabelAdoptNew, true
+	case DecisionKeepExisting:
+		return ArbitrationLabelKeepExisting, true
+	case DecisionMergeBranch:
+		return ArbitrationLabelMergeBranch, true
+	default:
+		return "", false
+	}
+}
+
 // WriteError is a business rejection that maps straight to an HTTP status.
 type WriteError struct {
 	Status          int
@@ -64,19 +89,21 @@ func (a WriteActor) label() string {
 
 // WriteInput describes one knowledge-entry write request.
 type WriteInput struct {
-	WorkspaceID  pgtype.UUID
-	ProjectID    pgtype.UUID
-	ProjectName  string
-	CategoryKey  string
-	DocID        string
-	BaseRevision int64
-	Action       string
-	Entries      []KnowledgeEntryInput
-	EntryID      string
-	Decision     string
-	Message      string
-	Actor        WriteActor
-	Now          time.Time
+	WorkspaceID      pgtype.UUID
+	ProjectID        pgtype.UUID
+	ProjectName      string
+	CategoryKey      string
+	DocID            string
+	BaseRevision     int64
+	Action           string
+	Entries          []KnowledgeEntryInput
+	EntryID          string
+	Decision         string
+	DecisionCode     string
+	ConfirmOverwrite bool
+	Message          string
+	Actor            WriteActor
+	Now              time.Time
 }
 
 // WriteResult reports the documents and entries touched by a write.
@@ -225,7 +252,7 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 			return &WriteError{
 				Status: 409, Code: "revision_conflict",
 				Message: "知识文档已被更新，请刷新后重试",
-				DocID: util.UUIDToString(state.doc.ID), CurrentRevision: state.doc.Revision,
+				DocID:   util.UUIDToString(state.doc.ID), CurrentRevision: state.doc.Revision,
 			}
 		}
 		return nil
@@ -271,6 +298,9 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 				if existing != nil && strings.TrimSpace(existing.Status) == EntryStatusConfirmed {
 					return nil, &WriteError{Status: 403, Code: "confirmed_locked", Message: "已确认的知识条目只能由人修改"}
 				}
+			}
+			if existing != nil && strings.TrimSpace(existing.Status) == EntryStatusConfirmed && !input.ConfirmOverwrite {
+				return nil, &WriteError{Status: 409, Code: "confirmed_locked", Message: "已确认的知识条目需显式确认覆盖"}
 			}
 
 			entry := KnowledgeEntry{}
@@ -383,10 +413,53 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 			}
 		case WriteActionArbitrate:
 			decision := strings.TrimSpace(input.Decision)
-			if decision == "" {
+			decisionCode := strings.TrimSpace(input.DecisionCode)
+			if decisionCode != "" {
+				label, ok := arbitrationLabelForCode(decisionCode)
+				if !ok {
+					return nil, &WriteError{Status: 400, Code: "invalid_request", Message: "unknown decisionCode"}
+				}
+				if decision == "" {
+					decision = label
+				}
+			} else if decision == "" {
 				return nil, &WriteError{Status: 400, Code: "invalid_request", Message: "decision is required"}
 			}
-			if entry.Arbitration != decision || entry.Status != EntryStatusConfirmed {
+			if decisionCode == DecisionAdoptNew || decisionCode == DecisionMergeBranch {
+				if len(input.Entries) > 0 {
+					apply := input.Entries[0]
+					entry.Title = strings.TrimSpace(apply.Title)
+					entry.Content = strings.TrimSpace(apply.Content)
+					entry.Condition = strings.TrimSpace(apply.Condition)
+					entry.Action = strings.TrimSpace(apply.Action)
+					entry.Exception = strings.TrimSpace(apply.Exception)
+					entry.FlowSteps = strings.TrimSpace(apply.FlowSteps)
+					entry.FlowException = strings.TrimSpace(apply.FlowException)
+					entry.ConstraintCategory = strings.TrimSpace(apply.ConstraintCategory)
+					entry.ConstraintImpact = strings.TrimSpace(apply.ConstraintImpact)
+					entry.Source = strings.TrimSpace(apply.Source)
+					entry.RelatedRequirements = uniqueStrings(append([]string(nil), apply.RelatedRequirements...))
+					entry.SourceDocIDs = uniqueStrings(extractDocMentionIDs(entry.Source))
+					entry.SourceMaterialIDs = uniqueStrings(extractMaterialIDs(entry.Source))
+				}
+				entry.Arbitration = decision
+				entry.ArbitratedAt = now.Format(time.RFC3339)
+				entry.Status = EntryStatusConfirmed
+				entry.ConfirmedBy = input.Actor.label()
+				entry.ConfirmedAt = now.Format(time.RFC3339)
+				entry.ConfirmedRevision = sourceRevision(target)
+				changed = true
+			} else if decisionCode == DecisionKeepExisting {
+				entry.Arbitration = decision
+				entry.ArbitratedAt = now.Format(time.RFC3339)
+				if entry.Status != EntryStatusConfirmed {
+					entry.Status = EntryStatusConfirmed
+					entry.ConfirmedBy = input.Actor.label()
+					entry.ConfirmedAt = now.Format(time.RFC3339)
+					entry.ConfirmedRevision = sourceRevision(target)
+				}
+				changed = true
+			} else if entry.Arbitration != decision || entry.Status != EntryStatusConfirmed {
 				entry.Arbitration = decision
 				entry.ArbitratedAt = now.Format(time.RFC3339)
 				entry.Status = EntryStatusConfirmed
