@@ -38,6 +38,8 @@ import {
   filterRows,
   focusRows,
   groupRisksByProject,
+  NO_PROJECT_RISK_KEY,
+  riskCountsByProject,
   type DeliveryFocus,
   type DeliveryFilters,
 } from "./delivery-model";
@@ -207,13 +209,17 @@ export function DeliveryBoardView({
     riskItems,
     new Set(rows.map((row) => row.project.id)),
   );
+  // Exact counts from the server; the task list itself may be capped.
+  const riskCounts = riskCountsByProject(risksQuery.data?.project_counts);
+  const noProjectRiskTotal = riskCounts?.get(NO_PROJECT_RISK_KEY)?.total ?? 0;
 
   const noProjectTotal = noProjectCount.data ?? 0;
   const showNoProject =
     noProjectCount.isLoading ||
     noProjectCount.isError ||
     noProjectTotal > 0 ||
-    noProjectRisks.length > 0;
+    noProjectRisks.length > 0 ||
+    noProjectRiskTotal > 0;
 
   const statusOptions = [
     { value: "rows", label: t(($) => $.delivery.kpi.rows), count: kpis.rows },
@@ -300,6 +306,7 @@ export function DeliveryBoardView({
           editingId={editingId}
           index={index}
           risksByProject={risksByProject}
+          riskCounts={riskCounts}
           noProject={
             showNoProject
               ? {

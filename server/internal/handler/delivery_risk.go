@@ -42,7 +42,7 @@ type DeliveryRiskItem struct {
 	DaysLeft       int      `json:"days_left"`
 }
 
-// deliveryRiskSQL lists open tasks that carry at least one risk kind. The
+// deliveryRiskSQL lists every open task that carry at least one risk kind. The
 // blocked test mirrors ListProjectDeliveryHealth (explicit blocked status, an
 // open effective blocker, or an open blocked_by dependency) so the section and
 // the project row count the same tasks.
@@ -114,8 +114,22 @@ ORDER BY (b.explicit_blocked OR bl.issue_id IS NOT NULL) DESC,
          CASE b.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1
                          WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,
          b.number DESC
-LIMIT 200
 `
+
+// deliveryRiskItemLimit caps the task list the risk section receives. The
+// per-project counts cover every risk task, so the badges stay exact when the
+// list is cut. A variable so tests can lower it.
+var deliveryRiskItemLimit = 200
+
+// DeliveryRiskProjectCount is the number of risk tasks of each kind in one
+// project, or among tasks without a project (ProjectID nil).
+type DeliveryRiskProjectCount struct {
+	ProjectID *string `json:"project_id"`
+	Blocked   int     `json:"blocked"`
+	Overdue   int     `json:"overdue"`
+	DueSoon   int     `json:"due_soon"`
+	Total     int     `json:"total"`
+}
 
 // ListDeliveryRisks serves GET /api/workspaces/{id}/delivery-risks: the tasks
 // behind the delivery board's risk and blocker section, across every project
@@ -166,6 +180,9 @@ func (h *Handler) ListDeliveryRisks(w http.ResponseWriter, r *http.Request) {
 
 	todayDate, _ := time.Parse(time.DateOnly, today)
 	items := make([]DeliveryRiskItem, 0, 32)
+	total := 0
+	counts := map[string]*DeliveryRiskProjectCount{}
+	countOrder := []string{}
 	for rows.Next() {
 		var item DeliveryRiskItem
 		var dueDate, projectID, assigneeType, assigneeID pgtype.Text
@@ -176,7 +193,8 @@ func (h *Handler) ListDeliveryRisks(w http.ResponseWriter, r *http.Request) {
 			&assigneeType, &assigneeID, &isBlocked, &overdue, &dueSoon,
 		); err != nil {
 			slog.Warn("scan delivery risk failed", "error", err)
-			break
+			writeError(w, http.StatusInternalServerError, "failed to list delivery risks")
+			return
 		}
 		item.PriorityWeight = workloadPriorityWeight(item.Priority)
 		item.DueDate = textToPtr(dueDate)
@@ -202,17 +220,47 @@ func (h *Handler) ListDeliveryRisks(w http.ResponseWriter, r *http.Request) {
 		if len(item.Kinds) == 0 {
 			continue
 		}
-		items = append(items, item)
+		total++
+		key := ""
+		if item.ProjectID != nil {
+			key = *item.ProjectID
+		}
+		count := counts[key]
+		if count == nil {
+			count = &DeliveryRiskProjectCount{ProjectID: item.ProjectID}
+			counts[key] = count
+			countOrder = append(countOrder, key)
+		}
+		count.Total++
+		for _, kind := range item.Kinds {
+			switch kind {
+			case deliveryRiskBlocked:
+				count.Blocked++
+			case deliveryRiskOverdue:
+				count.Overdue++
+			case deliveryRiskDueSoon:
+				count.DueSoon++
+			}
+		}
+		if len(items) < deliveryRiskItemLimit {
+			items = append(items, item)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		slog.Warn("read delivery risks failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to list delivery risks")
 		return
 	}
+	projectCounts := make([]DeliveryRiskProjectCount, 0, len(countOrder))
+	for _, key := range countOrder {
+		projectCounts = append(projectCounts, *counts[key])
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"items":         items,
-		"total":         len(items),
-		"today":         today,
-		"due_soon_days": dueSoonDays,
+		"items":          items,
+		"total":          total,
+		"truncated":      total > len(items),
+		"project_counts": projectCounts,
+		"today":          today,
+		"due_soon_days":  dueSoonDays,
 	})
 }

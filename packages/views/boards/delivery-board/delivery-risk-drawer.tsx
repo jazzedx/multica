@@ -1,13 +1,13 @@
 "use client";
 
 import { useActorName } from "@multica/core/workspace/hooks";
-import type { DeliveryRiskItem } from "@multica/core/types";
+import type { DeliveryRiskItem, DeliveryRiskProjectCount } from "@multica/core/types";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@multica/ui/components/ui/sheet";
 import { ArrowRight } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useBoardsT } from "../i18n";
 import { RISK_KIND_STYLE, RiskKindBadges } from "./delivery-risk-section";
-import { countRiskKinds } from "./delivery-model";
+import { riskBadgeCounts } from "./delivery-model";
 
 const RISK_KINDS = ["blocked", "overdue", "due_soon"] as const;
 
@@ -40,18 +40,21 @@ export function DeliveryRiskDrawer({
   open,
   title,
   items,
+  counts: serverCounts,
   onOpenChange,
   onOpenIssue,
 }: {
   open: boolean;
   title: string;
   items: DeliveryRiskItem[];
+  /** The server's exact counts for this group, when it sends them. */
+  counts?: DeliveryRiskProjectCount;
   onOpenChange: (open: boolean) => void;
   onOpenIssue: (id: string) => void;
 }) {
   const { t } = useBoardsT();
   const { getActorName } = useActorName();
-  const counts = countRiskKinds(items);
+  const counts = riskBadgeCounts(items, serverCounts);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -68,8 +71,16 @@ export function DeliveryRiskDrawer({
           <SheetHeader className="shrink-0 space-y-2 p-0 text-left">
             <SheetTitle className="pr-8">{t(($) => $.delivery.risk_drawer.title)}</SheetTitle>
             <p className="text-caption text-muted-foreground">
-              {t(($) => $.delivery.risk_drawer.subtitle, { title, total: String(items.length) })}
+              {t(($) => $.delivery.risk_drawer.subtitle, { title, total: String(counts.total) })}
             </p>
+            {counts.total > items.length ? (
+              <p role="status" className="text-caption text-warning">
+                {t(($) => $.delivery.risk_drawer.partial, {
+                  shown: String(items.length),
+                  total: String(counts.total),
+                })}
+              </p>
+            ) : null}
             <span className="flex flex-wrap items-center gap-2 text-caption">
               {RISK_KINDS.map((kind) => (
                 <span
@@ -148,15 +159,18 @@ export function DeliveryRiskDrawer({
 export function DeliveryRiskCounts({
   title,
   items,
+  counts: serverCounts,
   onClick,
 }: {
   title: string;
   items: DeliveryRiskItem[];
+  /** The server's exact counts for this group, when it sends them. */
+  counts?: DeliveryRiskProjectCount;
   onClick: () => void;
 }) {
   const { t } = useBoardsT();
-  const counts = countRiskKinds(items);
-  const total = items.length;
+  const counts = riskBadgeCounts(items, serverCounts);
+  const total = counts.total;
   if (total === 0) {
     return <span className="text-muted-foreground">{t(($) => $.delivery.risk_drawer.none)}</span>;
   }
@@ -181,6 +195,11 @@ export function DeliveryRiskCounts({
           </span>
         ))}
       </span>
+      {total > items.length ? (
+        <span className="text-caption text-warning">
+          {t(($) => $.delivery.risk_drawer.partial, { shown: String(items.length), total: String(total) })}
+        </span>
+      ) : null}
     </button>
   );
 }

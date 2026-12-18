@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import type { DeliveryRiskItem, DeliveryRow } from "@multica/core/types";
+import type { DeliveryRiskItem, DeliveryRiskProjectCount, DeliveryRow } from "@multica/core/types";
 import type { CollaborationIndex } from "../boards-model";
 import { useBoardsT } from "../i18n";
 import { DeliveryRowGroup, NO_PROJECT_GROUP_ID, NoProjectRowGroup, deliveryGrid } from "./delivery-row";
 import { DeliveryRiskDrawer } from "./delivery-risk-drawer";
-import type { DeliveryCtx } from "./delivery-model";
+import { NO_PROJECT_RISK_KEY, type DeliveryCtx } from "./delivery-model";
 
 export function DeliveryTable({
   rows,
@@ -16,6 +16,7 @@ export function DeliveryTable({
   editingId,
   index,
   risksByProject,
+  riskCounts,
   noProject,
   onToggle,
   onEdit,
@@ -29,6 +30,8 @@ export function DeliveryTable({
   editingId: string | null;
   index: CollaborationIndex | null;
   risksByProject?: Map<string, DeliveryRiskItem[]>;
+  /** Exact risk counts per project id (no-project under NO_PROJECT_RISK_KEY). */
+  riskCounts?: Map<string, DeliveryRiskProjectCount> | null;
   /** The 无项目 group: tasks outside every project, shown as a row beside the projects. */
   noProject?: {
     total: number;
@@ -54,6 +57,12 @@ export function DeliveryTable({
     riskTarget === NO_PROJECT_GROUP_ID
       ? (noProject?.risks ?? [])
       : (risksByProject?.get(riskTarget ?? "") ?? []);
+  const drawerCounts =
+    riskTarget === NO_PROJECT_GROUP_ID
+      ? riskCounts?.get(NO_PROJECT_RISK_KEY)
+      : riskTarget
+        ? riskCounts?.get(riskTarget)
+        : undefined;
   return (
     <section className="overflow-hidden rounded-xl border bg-card" aria-label={t(($) => $.delivery.title)}>
       <div
@@ -77,6 +86,7 @@ export function DeliveryTable({
           editing={editingId === row.project.id}
           index={index}
           risks={risksByProject?.get(row.project.id) ?? []}
+          riskCounts={riskCounts?.get(row.project.id)}
           onOpenRisks={setRiskTarget}
           onToggle={onToggle}
           onEdit={onEdit}
@@ -89,6 +99,7 @@ export function DeliveryTable({
           expanded={expandedId === NO_PROJECT_GROUP_ID}
           total={noProject.total}
           risks={noProject.risks}
+          riskCounts={riskCounts?.get(NO_PROJECT_RISK_KEY)}
           index={index}
           isLoading={noProject.isLoading}
           isError={noProject.isError}
@@ -101,6 +112,7 @@ export function DeliveryTable({
         open={riskTarget != null}
         title={drawerTitle}
         items={drawerItems}
+        counts={drawerCounts}
         onOpenChange={(open) => {
           if (!open) setRiskTarget(null);
         }}

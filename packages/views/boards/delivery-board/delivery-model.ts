@@ -1,4 +1,11 @@
-import type { DeliveryRiskItem, DeliveryRiskKind, DeliveryRow, Issue, ProjectProgress } from "@multica/core/types";
+import type {
+  DeliveryRiskItem,
+  DeliveryRiskKind,
+  DeliveryRiskProjectCount,
+  DeliveryRow,
+  Issue,
+  ProjectProgress,
+} from "@multica/core/types";
 
 export type DeliveryCtx = { today: string };
 export type RiskReason = "started_without_task" | "overdue" | "blocked_or_failed";
@@ -227,4 +234,40 @@ export function groupRisksByProject(
     }
   }
   return { byProject, noProject };
+}
+
+/** Key of the no-project group in {@link riskCountsByProject}. */
+export const NO_PROJECT_RISK_KEY = "";
+
+/**
+ * The server's exact per-project risk counts, keyed by project id (the
+ * no-project group under {@link NO_PROJECT_RISK_KEY}). Null when the server
+ * sends none, so callers fall back to counting the listed items.
+ */
+export function riskCountsByProject(
+  counts: readonly DeliveryRiskProjectCount[] | undefined,
+): Map<string, DeliveryRiskProjectCount> | null {
+  if (!counts) return null;
+  const map = new Map<string, DeliveryRiskProjectCount>();
+  for (const count of counts) map.set(count.project_id ?? NO_PROJECT_RISK_KEY, count);
+  return map;
+}
+
+/**
+ * The risk badge numbers of one group: the server's count when there is one
+ * (exact even when the task list is capped), else the listed items' kinds.
+ */
+export function riskBadgeCounts(
+  items: readonly DeliveryRiskItem[],
+  counts: DeliveryRiskProjectCount | undefined,
+): Record<DeliveryRiskKind, number> & { total: number } {
+  if (counts) {
+    return {
+      blocked: counts.blocked,
+      overdue: counts.overdue,
+      due_soon: counts.due_soon,
+      total: Math.max(counts.total, items.length),
+    };
+  }
+  return { ...countRiskKinds(items), total: items.length };
 }

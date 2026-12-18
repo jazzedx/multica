@@ -1,7 +1,7 @@
 "use client";
 
 import { useActorName } from "@multica/core/workspace/hooks";
-import type { DeliveryRiskItem, DeliveryRow } from "@multica/core/types";
+import type { DeliveryRiskItem, DeliveryRiskProjectCount, DeliveryRow } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
 import { ChevronRight, Lock, Pencil, ArrowRight } from "@multica/ui/icons";
@@ -79,6 +79,7 @@ export function DeliveryRowGroup({
   editing,
   index,
   risks = [],
+  riskCounts,
   onOpenRisks,
   onToggle,
   onEdit,
@@ -92,6 +93,7 @@ export function DeliveryRowGroup({
   editing: boolean;
   index: CollaborationIndex | null;
   risks?: DeliveryRiskItem[];
+  riskCounts?: DeliveryRiskProjectCount;
   onOpenRisks: (id: string) => void;
   onToggle: (id: string) => void;
   onEdit: (id: string) => void;
@@ -164,6 +166,7 @@ export function DeliveryRowGroup({
           <DeliveryRiskCounts
             title={project.title}
             items={risks}
+            counts={riskCounts}
             onClick={() => onOpenRisks(project.id)}
           />
         </div>
@@ -273,6 +276,7 @@ export function NoProjectRowGroup({
   expanded,
   total,
   risks,
+  riskCounts,
   index,
   isLoading,
   isError,
@@ -283,6 +287,7 @@ export function NoProjectRowGroup({
   expanded: boolean;
   total: number;
   risks: DeliveryRiskItem[];
+  riskCounts?: DeliveryRiskProjectCount;
   index: CollaborationIndex | null;
   isLoading: boolean;
   isError: boolean;
@@ -331,6 +336,7 @@ export function NoProjectRowGroup({
           <DeliveryRiskCounts
             title={t(($) => $.delivery.risk_section.no_project)}
             items={risks}
+            counts={riskCounts}
             onClick={() => onOpenRisks(NO_PROJECT_GROUP_ID)}
           />
         </div>

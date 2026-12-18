@@ -6254,6 +6254,7 @@ export class ApiClient {
     return parseWithFallback(raw, DeliveryRisksResponseSchema, {
       items: [],
       total: 0,
+      truncated: false,
       today: params?.today ?? "",
       due_soon_days: params?.due_soon_days ?? 3,
     }, {

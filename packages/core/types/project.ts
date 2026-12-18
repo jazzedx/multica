@@ -285,9 +285,23 @@ export interface DeliveryRiskItem {
   days_left: number;
 }
 
+/** Risk task counts of one project; `project_id` null is the no-project group. */
+export interface DeliveryRiskProjectCount {
+  project_id: string | null;
+  blocked: number;
+  overdue: number;
+  due_soon: number;
+  total: number;
+}
+
 export interface DeliveryRisksResponse {
   items: DeliveryRiskItem[];
+  /** Every risk task, including those past the `items` cap. */
   total: number;
+  /** True when `items` lists fewer tasks than `total`. */
+  truncated: boolean;
+  /** Exact per-project counts; absent from servers that predate them. */
+  project_counts?: DeliveryRiskProjectCount[];
   today: string;
   due_soon_days: number;
 }

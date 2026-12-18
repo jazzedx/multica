@@ -131,3 +131,25 @@ describe("delivery package API boundary", () => {
     ).toBeNull();
   });
 });
+
+describe("delivery risks schema", () => {
+  it("reads truncation and per-project counts, tolerating older servers", async () => {
+    const { DeliveryRisksResponseSchema } = await import("./schemas");
+    const parsed = DeliveryRisksResponseSchema.parse({
+      items: [],
+      total: 260,
+      truncated: true,
+      project_counts: [
+        { project_id: "p1", blocked: 2, overdue: "bad", due_soon: 1, total: 3 },
+        { project_id: null, blocked: 0, overdue: 1, due_soon: 0, total: 1 },
+      ],
+    });
+    expect(parsed.truncated).toBe(true);
+    expect(parsed.project_counts?.[0]).toMatchObject({ project_id: "p1", blocked: 2, overdue: 0, total: 3 });
+    expect(parsed.project_counts?.[1]?.project_id).toBeNull();
+
+    const legacy = DeliveryRisksResponseSchema.parse({ items: [], total: 0 });
+    expect(legacy.truncated).toBe(false);
+    expect(legacy.project_counts).toBeUndefined();
+  });
+});

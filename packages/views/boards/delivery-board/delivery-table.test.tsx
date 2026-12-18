@@ -313,6 +313,38 @@ describe("DeliveryTable", () => {
     expect(screen.getByText("Watchdog collector failing")).toBeInTheDocument();
   });
 
+  it("uses the server's exact risk counts and flags a capped task list", async () => {
+    const listed = {
+      id: "t-1",
+      identifier: "MERO-135",
+      title: "Watchdog collector failing",
+      status: "blocked",
+      status_category: "started",
+      project_id: "p-1",
+      project_title: "交付包",
+      assignee_type: null,
+      assignee_id: null,
+      due_date: null,
+      kinds: ["blocked"] as "blocked"[],
+      days_overdue: 0,
+      days_left: 0,
+      priority: "high",
+      priority_weight: 4,
+    };
+    renderTable({
+      risksByProject: new Map([["p-1", [listed]]]),
+      riskCounts: new Map([
+        ["p-1", { project_id: "p-1", blocked: 3, overdue: 2, due_soon: 0, total: 4 }],
+      ]),
+    });
+    const cell = screen.getByRole("button", { name: "View risks & blockers for 交付包 (4)" });
+    expect(cell).toHaveTextContent("Blocked3");
+    expect(cell).toHaveTextContent("Overdue2");
+    expect(cell).toHaveTextContent("Showing 1 of 4 tasks");
+    await userEvent.click(cell);
+    expect(screen.getByText("交付包 · 4 risk or blocker tasks")).toBeInTheDocument();
+  });
+
   it("shows a dash in the risk column when a project has no risks", () => {
     renderTable();
     for (const dash of screen.getAllByText("—")) expect(dash).toBeInTheDocument();

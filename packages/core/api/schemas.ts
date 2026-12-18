@@ -2609,9 +2609,22 @@ export const DeliveryRiskItemSchema = z.object({
   days_left: z.number().default(0),
 }).loose();
 
+// Risk task counts of one project (project_id null: tasks without a project).
+// They cover every risk task even when `items` is capped.
+const DeliveryRiskProjectCountSchema = z.object({
+  project_id: z.string().nullable().catch(null),
+  blocked: z.number().catch(0),
+  overdue: z.number().catch(0),
+  due_soon: z.number().catch(0),
+  total: z.number().catch(0),
+}).loose();
+
 export const DeliveryRisksResponseSchema = z.object({
   items: z.array(DeliveryRiskItemSchema).default([]),
   total: z.number().default(0),
+  truncated: z.boolean().catch(false),
+  // Older servers send no counts; the client then counts the listed items.
+  project_counts: z.array(DeliveryRiskProjectCountSchema).optional().catch(undefined),
   today: z.string().default(""),
   due_soon_days: z.number().default(3),
 }).loose();

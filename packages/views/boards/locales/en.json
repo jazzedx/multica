@@ -745,6 +745,7 @@
     },
     "workload_title": "Workload and contribution",
     "risk_drawer": {
+      "partial": "Showing {{shown}} of {{total}} tasks",
       "title": "Risks & blockers",
       "subtitle": "{{title}} · {{total}} risk or blocker tasks",
       "open": "View risks & blockers for {{title}} ({{total}})",

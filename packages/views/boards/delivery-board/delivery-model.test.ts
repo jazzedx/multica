@@ -7,6 +7,8 @@ import {
   filterRows,
   formatPlanRange,
   groupRisksByProject,
+  riskBadgeCounts,
+  riskCountsByProject,
   isProgressActive,
   focusRows,
   loadedIssues,
@@ -383,5 +385,37 @@ describe("groupRisksByProject", () => {
     expect(byProject.get("p1")?.map((item) => item.id)).toEqual(["a", "d"]);
     expect(byProject.has("archived")).toBe(false);
     expect(noProject.map((item) => item.id)).toEqual(["b"]);
+  });
+});
+
+describe("riskBadgeCounts", () => {
+  const item: DeliveryRiskItem = {
+    id: "a",
+    identifier: "A-1",
+    title: "a",
+    status: "blocked",
+    status_category: "started",
+    priority: "none",
+    priority_weight: 1,
+    due_date: null,
+    project_id: null,
+    project_title: "",
+    assignee_type: null,
+    assignee_id: null,
+    kinds: ["blocked", "overdue"],
+    days_overdue: 1,
+    days_left: 0,
+  };
+
+  it("prefers the server's counts, keyed with no-project under the empty key", () => {
+    const counts = riskCountsByProject([
+      { project_id: null, blocked: 5, overdue: 1, due_soon: 2, total: 7 },
+    ]);
+    expect(riskBadgeCounts([item], counts?.get(""))).toEqual({ blocked: 5, overdue: 1, due_soon: 2, total: 7 });
+  });
+
+  it("counts the listed items when the server sends no counts", () => {
+    expect(riskCountsByProject(undefined)).toBeNull();
+    expect(riskBadgeCounts([item], undefined)).toEqual({ blocked: 1, overdue: 1, due_soon: 0, total: 1 });
   });
 });

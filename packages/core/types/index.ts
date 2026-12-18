@@ -277,6 +277,7 @@ export type {
   DeliveryRiskKind,
   DeliveryRiskItem,
   DeliveryRisksResponse,
+  DeliveryRiskProjectCount,
   UpdateDeliveryFieldsRequest,
   ArchiveProjectResponse,
   ProjectResource,

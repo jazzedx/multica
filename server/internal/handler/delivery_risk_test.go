@@ -98,3 +98,42 @@ func TestDeliveryRisksSkipsArchivedProjects(t *testing.T) {
 		t.Fatalf("risk list includes a task of an archived project")
 	}
 }
+
+// TestDeliveryRisksReportsTruncation guards the risk badges against the list
+// cap: the task list is cut, but total, truncated and the per-project counts
+// cover every risk task.
+func TestDeliveryRisksReportsTruncation(t *testing.T) {
+	previous := deliveryRiskItemLimit
+	deliveryRiskItemLimit = 1
+	t.Cleanup(func() { deliveryRiskItemLimit = previous })
+
+	project := newDeliveryProject(t, "Delivery risk capped project", nil, "workspace")
+	for _, title := range []string{"Capped risk one", "Capped risk two", "Capped risk three"} {
+		dbfx.Issue(t, title, testutil.Cols{"project_id": project, "status": "blocked", "due_date": "2026-12-01"})
+	}
+
+	req := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/delivery-risks?today=2026-12-18", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	resp := testutil.Decode[struct {
+		Items         []DeliveryRiskItem         `json:"items"`
+		Total         int                        `json:"total"`
+		Truncated     bool                       `json:"truncated"`
+		ProjectCounts []DeliveryRiskProjectCount `json:"project_counts"`
+	}](t, testHandler.ListDeliveryRisks, req, http.StatusOK)
+
+	if len(resp.Items) != 1 || resp.Total < 3 || !resp.Truncated {
+		t.Fatalf("items=%d total=%d truncated=%v, want 1 item of at least 3 and truncated",
+			len(resp.Items), resp.Total, resp.Truncated)
+	}
+	for _, count := range resp.ProjectCounts {
+		if count.ProjectID != nil && *count.ProjectID == project {
+			if count.Total != 3 || count.Blocked != 3 || count.Overdue != 3 {
+				t.Fatalf("project count = %+v, want 3 blocked and overdue tasks", count)
+			}
+			return
+		}
+	}
+	t.Fatalf("project_counts has no entry for the capped project: %+v", resp.ProjectCounts)
+}
