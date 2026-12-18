@@ -66,8 +66,21 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      # Mobile sources can be present without being part of the pnpm workspace.
+      - name: Check mobile workspace membership
+        id: workspace
+        shell: bash
+        run: |
+          pnpm list -r --depth=-1 --json | node -e '
+            const projects = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            const mobile = projects.some(project => project.name === "@multica/mobile");
+            console.log("mobile=" + mobile);
+          ' >> "$GITHUB_OUTPUT"
+
       - name: Install dependencies
-        run: pnpm install
+        if: steps.workspace.outputs.mobile == 'true'
+        run: pnpm install --frozen-lockfile
 
       - name: Type check, lint, and test
+        if: steps.workspace.outputs.mobile == 'true'
         run: pnpm exec turbo typecheck lint test --filter=@multica/mobile

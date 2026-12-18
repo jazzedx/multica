@@ -462,3 +462,22 @@ test("the Go test scan follows relative paths, constants and repo-root helpers",
   assert.equal(missingFilterMessage(missing).split("\n").at(-1),
     '  ".multica/environments.toml"  (read by server/pkg/a/a_test.go)');
 });
+
+test("web checks work with mobile excluded and mobile checks follow workspace membership", () => {
+  for (const job of ["frontend-build", "frontend-test"]) {
+    assert.doesNotMatch(jobs[job], /@multica\/mobile/);
+    assert.match(jobs[job], /--filter='!\.\/apps\/mobile'/);
+  }
+  const mobile = readFileSync(new URL("../.github/workflows/mobile-verify.yml", import.meta.url), "utf8");
+  const check = field(mobile, /pnpm list -r --depth=-1 --json \| node -e '([^']+)'/);
+  for (const enabled of [false, true]) {
+    const projects = [{ name: "@multica/web" }];
+    if (enabled) projects.push({ name: "@multica/mobile" });
+    const result = spawnSync(process.execPath, ["-e", check], {
+      input: JSON.stringify(projects), encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), `mobile=${enabled}`);
+  }
+  assert.match(mobile, /if: steps.workspace.outputs.mobile == 'true'\n        run: pnpm exec turbo .*--filter=@multica\/mobile/);
+});
