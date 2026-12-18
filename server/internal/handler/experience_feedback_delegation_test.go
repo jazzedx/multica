@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -637,5 +638,63 @@ func TestExperienceFeedbackRunOfAnotherPersonsAgentCannotFile(t *testing.T) {
 	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, run(http.MethodPost, path, body, "id", testWorkspaceID)).Want(http.StatusForbidden)
 	if got := experienceFeedbackCount(t); got != before {
 		t.Fatalf("feedback count changed from %d to %d", before, got)
+	}
+}
+
+// Deleting a feedback removes its attachment rows and their stored objects.
+func TestExperienceFeedbackDeleteRemovesAttachmentObjects(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	store := &recordingStorage{}
+	h := *testHandler
+	h.Storage = store
+	created := createFeedbackViaHandler(t, "Delete with attachment "+uuid.NewString()[:8], "")
+	key := "workspaces/" + testWorkspaceID + "/" + uuid.NewString() + ".txt"
+	attID := dbfx.Insert(t, "attachment", testutil.Cols{
+		"workspace_id": testWorkspaceID, "uploader_type": "member", "uploader_id": testUserID,
+		"filename": "evidence.txt", "url": "https://cdn.example.com/" + key, "content_type": "text/plain", "size_bytes": 7,
+	})
+	testutil.Call(t, h.AddExperienceFeedbackAttachment, withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID+"/attachments", map[string]any{
+			"attachment_id": attID,
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)).Want(http.StatusCreated)
+
+	testutil.Call(t, h.DeleteExperienceFeedbackItem, withURLParams(
+		asUser(newRequest(http.MethodDelete, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)).Want(http.StatusNoContent)
+
+	if n := dbfx.Count(t, `SELECT count(*) FROM attachment WHERE id = $1`, attID); n != 0 {
+		t.Fatalf("attachment rows after delete = %d, want 0", n)
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if !slices.Contains(store.deleted, key) {
+		t.Fatalf("deleted objects = %v, want %s", store.deleted, key)
+	}
+}
+
+// Deleting the workspace that stores feedback also drops attachments bound to
+// it from the source workspaces that accepted the uploads.
+func TestDeleteAttachmentsOfWorkspaceFeedbackReachesSourceWorkspaces(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	hubID := setupExperienceFeedbackHub(t)
+	created := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Hub feedback with a source upload")
+	url := "https://cdn.example.com/workspaces/" + testWorkspaceID + "/" + uuid.NewString() + ".png"
+	attID := dbfx.Insert(t, "attachment", testutil.Cols{
+		"workspace_id": testWorkspaceID, "uploader_type": "member", "uploader_id": testUserID, "feedback_id": created.ID,
+		"filename": "f.png", "url": url, "content_type": "image/png", "size_bytes": 10,
+	})
+
+	urls, err := testHandler.Queries.DeleteAttachmentsOfWorkspaceFeedback(context.Background(), parseUUID(hubID))
+	if err != nil {
+		t.Fatalf("delete feedback attachments: %v", err)
+	}
+	if !slices.Contains(urls, url) {
+		t.Fatalf("returned urls = %v, want %s", urls, url)
+	}
+	if n := dbfx.Count(t, `SELECT count(*) FROM attachment WHERE id = $1`, attID); n != 0 {
+		t.Fatalf("source workspace attachment rows = %d, want 0", n)
 	}
 }

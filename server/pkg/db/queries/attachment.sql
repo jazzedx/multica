@@ -414,6 +414,19 @@ WHERE id = $1 AND workspace_id = $2 AND feedback_id IS NULL
   AND task_id IS NULL AND source_context_id IS NULL
 RETURNING *;
 
--- name: DeleteFeedbackAttachments :exec
+-- name: DeleteFeedbackAttachments :many
+-- Returns the storage URLs so the caller can delete the objects after commit.
 DELETE FROM attachment
-WHERE feedback_id = $1;
+WHERE feedback_id = $1
+RETURNING url;
+
+-- name: DeleteAttachmentsOfWorkspaceFeedback :many
+-- Attachments live in the workspace that accepted the upload, which may differ
+-- from the hub that stores the feedback. Deleting the hub removes its feedback,
+-- so drop the attachments bound to it wherever they live and return their URLs.
+DELETE FROM attachment
+WHERE feedback_id IN (
+    SELECT experience_feedback.id FROM experience_feedback
+    WHERE experience_feedback.workspace_id = sqlc.arg(workspace_id)
+)
+RETURNING url;

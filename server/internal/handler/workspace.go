@@ -1697,6 +1697,7 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 	qtx := h.Queries.WithTx(tx)
 	var sourceContextAttachmentURLs []string
 	var sourceContextIntentURLs []string
+	var feedbackAttachmentURLs []string
 
 	// SET LOCAL is transaction-scoped, so pgxpool hands this connection back
 	// out with the default (unbounded) lock_timeout after COMMIT / ROLLBACK.
@@ -1939,6 +1940,16 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 			run:  func() error { return qtx.DeleteWorkspaceAgents(ctx, wsID) },
 		},
 		{
+			// Before the feedback rows go: attachments bound to them may
+			// live in other (source) workspaces.
+			name: "delete experience feedback attachments",
+			run: func() error {
+				urls, err := qtx.DeleteAttachmentsOfWorkspaceFeedback(ctx, wsID)
+				feedbackAttachmentURLs = urls
+				return err
+			},
+		},
+		{
 			name: "delete runtimes and projects",
 			run:  func() error { return qtx.DeleteWorkspaceRuntimesAndProjects(ctx, wsID) },
 		},
@@ -2009,7 +2020,7 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 	for _, runtimeID := range runtimeIDs {
 		h.NotifyRuntimeGone(uuidToString(runtimeID))
 	}
-	h.deleteS3Objects(ctx, append(sourceContextAttachmentURLs, sourceContextIntentURLs...))
+	h.deleteS3Objects(ctx, append(append(sourceContextAttachmentURLs, sourceContextIntentURLs...), feedbackAttachmentURLs...))
 	if h.WorkspaceObjectPurger != nil {
 		purgeCtx, cancel := context.WithTimeout(ctx, workspaceDeletePurgeBudget)
 		h.WorkspaceObjectPurger.PurgeNow(purgeCtx, wsID)

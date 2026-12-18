@@ -926,7 +926,8 @@ func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
 		return
 	}
-	if err := qtx.DeleteFeedbackAttachments(r.Context(), row.ID); err != nil {
+	attachmentURLs, err := qtx.DeleteFeedbackAttachments(r.Context(), row.ID)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
 		return
 	}
@@ -945,6 +946,8 @@ func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, "failed to delete feedback")
 		return
 	}
+	// Only drop the stored objects once the rows are really gone.
+	h.deleteS3Objects(r.Context(), attachmentURLs)
 	h.publishExperienceFeedbackChange(workspaceID, storageWS)
 	w.WriteHeader(http.StatusNoContent)
 }

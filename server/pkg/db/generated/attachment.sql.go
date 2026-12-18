@@ -439,6 +439,38 @@ func (q *Queries) DeleteAttachmentsBySourceContext(ctx context.Context, arg Dele
 	return items, nil
 }
 
+const deleteAttachmentsOfWorkspaceFeedback = `-- name: DeleteAttachmentsOfWorkspaceFeedback :many
+DELETE FROM attachment
+WHERE feedback_id IN (
+    SELECT experience_feedback.id FROM experience_feedback
+    WHERE experience_feedback.workspace_id = $1
+)
+RETURNING url
+`
+
+// Attachments live in the workspace that accepted the upload, which may differ
+// from the hub that stores the feedback. Deleting the hub removes its feedback,
+// so drop the attachments bound to it wherever they live and return their URLs.
+func (q *Queries) DeleteAttachmentsOfWorkspaceFeedback(ctx context.Context, workspaceID pgtype.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteAttachmentsOfWorkspaceFeedback, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var url string
+		if err := rows.Scan(&url); err != nil {
+			return nil, err
+		}
+		items = append(items, url)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteCommentAttachments = `-- name: DeleteCommentAttachments :many
 DELETE FROM attachment
 WHERE comment_id = $1 AND workspace_id = $2
@@ -472,14 +504,31 @@ func (q *Queries) DeleteCommentAttachments(ctx context.Context, arg DeleteCommen
 	return items, nil
 }
 
-const deleteFeedbackAttachments = `-- name: DeleteFeedbackAttachments :exec
+const deleteFeedbackAttachments = `-- name: DeleteFeedbackAttachments :many
 DELETE FROM attachment
 WHERE feedback_id = $1
+RETURNING url
 `
 
-func (q *Queries) DeleteFeedbackAttachments(ctx context.Context, feedbackID pgtype.UUID) error {
-	_, err := q.db.Exec(ctx, deleteFeedbackAttachments, feedbackID)
-	return err
+// Returns the storage URLs so the caller can delete the objects after commit.
+func (q *Queries) DeleteFeedbackAttachments(ctx context.Context, feedbackID pgtype.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteFeedbackAttachments, feedbackID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var url string
+		if err := rows.Scan(&url); err != nil {
+			return nil, err
+		}
+		items = append(items, url)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteSourceContextAttachmentsByWorkspace = `-- name: DeleteSourceContextAttachmentsByWorkspace :exec
